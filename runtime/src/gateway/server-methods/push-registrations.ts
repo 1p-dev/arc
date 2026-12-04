@@ -1,6 +1,7 @@
 import { companionKeyUserIdForDevice } from "../../infra/companion-keys.js";
 import { getPairedDevice } from "../../infra/device-pairing.js";
 import { checkPushToken, isPushAppId, isPushKind, PUSH_APPS, pushAppTakesKind } from "../../infra/push-apps.js";
+import { registerLiveActivityToken } from "../../infra/push-live-activities.js";
 import { registerPushToken, unregisterPushToken } from "../../infra/push-registrations.js";
 import { peekProcessPushService } from "../../push/process.js";
 import type { PushService } from "../../push/service.js";
@@ -26,6 +27,10 @@ import type { GatewayClient, GatewayRequestHandlers, RespondFn } from "./types.j
  * nobody else's. A connection with no paired device (a bare token, the CLI)
  * has nothing to bind a token to and is refused.
  *
+ * With `liveActivity` the token is a Live Activity's on an iPhone, not the
+ * phone's own (`infra/push-live-activities.ts`): kept apart, so a reply is
+ * never sent to it, and taken back by the same `push.unregister`.
+ *
  * Registering succeeds whether or not this instance can send: a phone should
  * not be told to try again because an Apple key is missing on the server. What
  * is configured is said once in the gateway's log at start (`push/service.ts`).
@@ -37,6 +42,7 @@ export type PushRegistrationHandlerDeps = {
   /** The person signed in on the device: by its browser session, else by its renewal key. */
   userIdOf: (deviceId: string) => Promise<string | null>;
   register: typeof registerPushToken;
+  registerLiveActivity: typeof registerLiveActivityToken;
   unregister: typeof unregisterPushToken;
   pushService: () => PushService | null;
 };
@@ -46,6 +52,7 @@ const defaultDeps: PushRegistrationHandlerDeps = {
   userIdOf: async (deviceId) =>
     peekProcessPlayerOneAuthService()?.getUserByDeviceId(deviceId)?.id ?? (await companionKeyUserIdForDevice(deviceId)),
   register: registerPushToken,
+  registerLiveActivity: registerLiveActivityToken,
   unregister: unregisterPushToken,
   pushService: peekProcessPushService,
 };
@@ -92,27 +99,57 @@ export function createPushRegistrationHandlers(
         refuse(respond, token.error);
         return;
       }
+      const liveActivity = params.liveActivity;
+      if (liveActivity && kind === "fcm") {
+        refuse(respond, "a Live Activity token is an APNs token");
+        return;
+      }
       await respondUnavailableOnThrow(respond, async () => {
         const deviceId = await callerDevice(client, respond, deps);
         if (!deviceId) {
           return;
         }
+        if (liveActivity && kind !== "fcm") {
+          const row = await deps.registerLiveActivity({
+            deviceId,
+            // As for the phone's own registration below: a phone signed in to the platform names its person itself.
+            userId: client?.internal?.platformToken?.subject ?? (await deps.userIdOf(deviceId)),
+            token: token.token,
+            kind,
+            appId,
+            ...(liveActivity.chatId ? { chatId: liveActivity.chatId } : {}),
+            ...(liveActivity.accountId ? { accountId: liveActivity.accountId } : {}),
+            preview: params.preview,
+            ...(params.platformDeviceId ? { platformDeviceId: params.platformDeviceId } : {}),
+          });
+          // Never the token, and never the chat: its key can carry a person's words.
+          context.logGateway.info(
+            `live activity token registered device=${deviceId} kind=${kind} ` +
+              `for=${row.chatId ? "run" : "start"} preview=${row.preview ? "yes" : "no"}`,
+          );
+          // The key the activity's pushes name their chat under: the phone's own registration's when it has one.
+          respond(true, { registered: true, refKey: row.refKey }, undefined);
+          return;
+        }
         const registration = await deps.register({
           deviceId,
-          userId: await deps.userIdOf(deviceId),
+          // A phone signed in to the platform names its person on the connection itself: the instance token's `sub`.
+          userId: client?.internal?.platformToken?.subject ?? (await deps.userIdOf(deviceId)),
           token: token.token,
           kind,
           appId,
           deviceName: params.deviceName,
           locale: params.locale,
           preview: params.preview,
+          platformDeviceId: params.platformDeviceId,
         });
         // Never the token: it is the address a notification is sent to.
         context.logGateway.info(
           `push token registered device=${deviceId} kind=${kind} appId=${appId} ` +
             `preview=${registration.preview ? "yes" : "no"} user=${registration.userId ? "known" : "unknown"}`,
         );
-        respond(true, { registered: true }, undefined);
+        // The key the phone works out a notification's `chatRef` with (`push/notification.ts`): its own, over its own socket.
+        respond(true, { registered: true, refKey: registration.refKey }, undefined);
       });
     },
 

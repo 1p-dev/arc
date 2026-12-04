@@ -42,6 +42,8 @@ export type {
   ProviderMessagesSignInHeadersContext,
   PlayerOnePluginService,
   PlayerOnePluginServiceContext,
+  PlayerOnePluginPreListenTask,
+  PlayerOnePluginPreListenContext,
   ProviderAuthContext,
   ProviderAuthDoctorHintContext,
   ProviderAuthMethodNonInteractiveContext,

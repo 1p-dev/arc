@@ -8,7 +8,7 @@ import {
 } from "../agents/compaction-status.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { openTranscriptSync } from "../sessions/transcript-file.js";
-import { type CompactionReportRecord, readExactAt } from "./compaction-reports-store.js";
+import { type CompactionReportRecord, type CompactionStartedBy, readExactAt } from "./compaction-reports-store.js";
 
 // What started each finished compaction and the sizes its completed entry
 // carries, for the session's list of compactions (`chat.reports.list` with a
@@ -23,23 +23,15 @@ import { type CompactionReportRecord, readExactAt } from "./compaction-reports-s
 // missing a fact, as an older build's are, has that fact absent.
 
 /** What started a compaction, as the modal names it. */
-export type CompactionStartedBy =
-  /** "Compact now" or `/compact`. */
-  | "operator"
-  /** The session's own agent. */
-  | "agent"
-  /** The session's trigger, or Pi's own threshold in its compaction mode. */
-  | "trigger"
-  /** The idle timer (task 4.2), once it is built. */
-  | "idle"
-  /** A request that did not fit: the provider's overflow, or no room left to reply. */
-  | "overflow";
+export type { CompactionStartedBy };
 
 /** The completed entry's sizes: the part replaced, what replaced it, and the difference. */
 export type CompactionReportSizes = {
   sourcePrefixTokens: number;
   replacementTokens: number;
   savingsTokens: number;
+  /** Provider-reported thinking/reasoning tokens on the summary call, when exposed. */
+  reasoningTokens?: number;
 };
 
 export type CompactionReportFacts = {
@@ -64,12 +56,32 @@ function nonNegativeInteger(value: unknown): number | undefined {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 }
 
+function resolveProviderSummaryTokens(
+  details: Record<string, unknown>,
+): { replacementTokens: number; reasoningTokens: number } | undefined {
+  const usage = details.summaryUsage;
+  if (!usage || typeof usage !== "object" || Array.isArray(usage)) {
+    return undefined;
+  }
+  const record = usage as Record<string, unknown>;
+  const output = nonNegativeInteger(record.output); // secret-scan-ok -- token count
+  const reasoning = nonNegativeInteger(record.reasoning); // secret-scan-ok -- token count
+  if (output === undefined || output <= 0 || reasoning === undefined || reasoning > output) {
+    return undefined;
+  }
+  return {
+    replacementTokens: output - reasoning, // secret-scan-ok -- token count
+    reasoningTokens: reasoning, // secret-scan-ok -- token count
+  };
+}
+
 function readSizes(completed: CompactionStatusEdgeData | undefined): CompactionReportSizes | undefined {
   const details = completed?.data.details;
-  const reductiveness =
+  const detailsRecord =
     details && typeof details === "object" && !Array.isArray(details)
-      ? (details as { reductiveness?: unknown }).reductiveness
+      ? (details as Record<string, unknown>)
       : undefined;
+  const reductiveness = detailsRecord?.reductiveness;
   if (!reductiveness || typeof reductiveness !== "object" || Array.isArray(reductiveness)) {
     return undefined;
   }
@@ -78,12 +90,27 @@ function readSizes(completed: CompactionStatusEdgeData | undefined): CompactionR
   const replacementTokens = nonNegativeInteger(record.replacementTokens); // secret-scan-ok -- token count
   const savingsTokens = nonNegativeInteger(record.savingsTokens); // secret-scan-ok -- token count
   // The chat's result reads the same figures under the same check (ui/src/lib/message-converter.ts).
-  return sourcePrefixTokens !== undefined &&
-    replacementTokens !== undefined &&
-    savingsTokens !== undefined &&
-    sourcePrefixTokens - replacementTokens === savingsTokens
-    ? { sourcePrefixTokens, replacementTokens, savingsTokens }
-    : undefined;
+  if (
+    sourcePrefixTokens === undefined ||
+    replacementTokens === undefined ||
+    savingsTokens === undefined ||
+    sourcePrefixTokens - replacementTokens !== savingsTokens
+  ) {
+    return undefined;
+  }
+  // When the provider split thinking/reasoning out of output, the report shows
+  // output minus reasoning (the true summary size) while reductiveness decisions
+  // stay on the matched-basis estimate above.
+  const providerSummary = detailsRecord ? resolveProviderSummaryTokens(detailsRecord) : undefined;
+  if (providerSummary) {
+    return {
+      sourcePrefixTokens,
+      replacementTokens: providerSummary.replacementTokens, // secret-scan-ok -- token count
+      savingsTokens: Math.max(0, sourcePrefixTokens - providerSummary.replacementTokens),
+      reasoningTokens: providerSummary.reasoningTokens, // secret-scan-ok -- token count
+    };
+  }
+  return { sourcePrefixTokens, replacementTokens, savingsTokens };
 }
 
 /**

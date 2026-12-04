@@ -1,10 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { ArcRole } from "../sessions/session-role.js";
 import { getJournalDb, runJournalDbWrite } from "./database.js";
-import type { JournalCursor, JournalKind, JournalScale, JournalStatus, JournalUrgency } from "./fields.js";
+import type { JournalCursor, JournalKind, JournalScale, JournalStatus, JournalUrgency, JournalWait } from "./fields.js";
 import { deleteJournalBatch, type JournalPruneBatchParams, type JournalPruneBatchResult } from "./prune-batch.js";
 import { readJournalPage, type JournalPage, type JournalReadParams } from "./read-page.js";
-import { inWriteTransaction, insertJournalEntry, latestRuntimeStatusOf } from "./write-entry.js";
+import { findJournalReplay, inWriteTransaction, insertJournalEntry, latestRuntimeStatusOf } from "./write-entry.js";
 
 /**
  * The arc journal's rows in journal.db (`./database.ts`, schema in
@@ -42,6 +42,8 @@ export type NewJournalEntry = {
   runtime: boolean;
   /** The entry's short human line; absent or null when it has none. */
   headline?: string | null;
+  /** What a waiting or blocked status waits on (`fields.ts`); absent or null when it names nothing. */
+  waitsOn?: JournalWait | null;
 };
 
 export type JournalStoreDeps = {
@@ -72,6 +74,8 @@ export type JournalStore = {
   reclaim(pages: number): Promise<number>;
   /** Pages on the free list now: a read, no write lock. */
   freePages(): number;
+  /** The row a write of `entry` would replay (`write-entry.ts`), read with no write lock; null when it would be new. */
+  findReplay?(entry: Pick<NewJournalEntry, "sessionKey" | "idemKey" | "at">): { id: number; at: number } | null;
 };
 
 export function createJournalStore(deps: JournalStoreDeps = defaultDeps): JournalStore {
@@ -127,6 +131,10 @@ export function createJournalStore(deps: JournalStoreDeps = defaultDeps): Journa
 
     freePages() {
       return Number((deps.db().prepare("PRAGMA freelist_count").get() as { freelist_count: number }).freelist_count);
+    },
+
+    findReplay(entry) {
+      return findJournalReplay(deps.db(), entry);
     },
   };
 }

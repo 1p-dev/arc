@@ -12,3 +12,19 @@ import { TOOLS_LOAD_NAME } from "../../canon/tools-load-call.js";
 export const SESSION_TOOLS_SEARCH_NAME = "tools_search";
 export const SESSION_TOOLS_LOAD_NAME = TOOLS_LOAD_NAME;
 export const SESSION_TOOLS_CALL_NAME = "tools_call";
+
+/**
+ * Prefixes a coding harness's MCP client attaches to this server's tool names (`mcp__player-one__` in Claude Code and
+ * Codex, `mcp_player-one_` in Antigravity). Stripped at most once by `tools_search`, `tools_call`, and `calledToolNames`
+ * so a harness naming its own prefixed tool resolves to the exact bare name and still counts against that tool's budget.
+ */
+const HARNESS_MCP_TOOL_PREFIXES = ["mcp__player-one__", "mcp_player-one_"] as const;
+
+export function stripHarnessMcpToolPrefix(name: string): string {
+  for (const prefix of HARNESS_MCP_TOOL_PREFIXES) {
+    if (name.startsWith(prefix)) {
+      return name.slice(prefix.length);
+    }
+  }
+  return name;
+}

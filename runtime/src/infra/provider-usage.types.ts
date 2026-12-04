@@ -169,6 +169,19 @@ export type ProviderUsageSnapshot = {
    */
   usageKind?: "router-accounts" | "cpa-key-billing";
   routerAccounts?: RouterUsageAccount[];
+  /**
+   * The upstream account is resting on its own provider or router cooldown until `until` (not an Arc-owned cooldown,
+   * so the UI pauses its tile without offering Clear cooldown). Used by harness sign-ins and cooling router-derived
+   * accounts.
+   */
+  resting?: { until: number; reason: string };
+  /**
+   * For a snapshot projected from a router's `router-accounts` read (`projectRouterDerivedUsage`), that upstream
+   * account's own status from the last-good read. Carried apart from `error` / `refreshIssue` so a stale router
+   * refresh failure never masks `needs-sign-in`, `error`, `cooling`, or `blocked` into Idle or No limits, and an
+   * active account with no observed windows yet reads Idle rather than No limits.
+   */
+  routerAccountStatus?: RouterUsageAccount["status"];
   // Per-account cooldown is NOT carried here: it is owned by the cooldown
   // subsystem and reaches the header via the cooldown RPCs (keyed by profileId).
   // The chip joins cooldown to this snapshot by `profileId`.

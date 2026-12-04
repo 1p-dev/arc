@@ -44,7 +44,6 @@ import { listProjectsForEntity } from "../../../projects/store.js";
 import type { InputProvenance } from "../../../sessions/input-provenance.js";
 import type { WorkspaceCallerContext } from "../../../workspaces/access.js";
 import { jobNoticeProvenance } from "../../turn-origin.js";
-import { JobCreateInput } from "../registry/tool-schemas.js";
 
 /**
  * Has the sealed source or review drifted from what is on disk?
@@ -292,9 +291,21 @@ export const JobProvideInputInput = {
       description: "The operator's decision, verbatim and specific enough for the coordinator to act on.",
     },
     workflow: {
-      ...JobCreateInput.properties.workflow,
+      type: "object",
       description:
-        "For an active Flowdown compile whose operator answer amended FLOW.md or REVIEW.md, include the fresh operation compile workflow returned by the final capability check. The server replaces this same job's verified snapshot before resuming it. Omit for ordinary jobs and answers that do not change the sealed files.",
+        "For an active Flowdown compile whose operator answer amended FLOW.md or REVIEW.md, pass the fresh operation 'compile' workflow with the same permit shape as job_create.workflow (flowPath, credentials, workspaceId, operatorPreflight, readiness when required, and dispatchPermit from flowdown_check_capabilities). Verified server-side before replacing this job's snapshot and resuming it. Omit for ordinary jobs and answers that do not change the sealed files.",
+      properties: {
+        kind: {
+          type: "string",
+          enum: ["flowdown-compile"],
+          description: "Identifies this as a managed Flowdown compile job.",
+        },
+        operation: {
+          type: "string",
+          enum: ["compile"],
+          description: "Refreshes the active compile seal.",
+        },
+      },
     },
   },
 } as const;

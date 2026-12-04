@@ -349,6 +349,33 @@ describe("lost-update regression: a lifecycle write must not revert a mid-run to
     expect(SessionStore.get(storePath, KEY)?.harnessAccounts).toBeUndefined();
   });
 
+  it("keeps live postCompactionHold across stale snapshots and clears it on explicit reset", async () => {
+    const hold = { operationId: "op-1", armedAt: 100, pinIds: ["text:11111111"], checkTurns: 0 };
+    await SessionStore.upsert(storePath, KEY, { sessionId: "s1", updatedAt: 1 } as SessionEntry);
+    const before = SessionStore.get(storePath, KEY)!;
+    await SessionStore.update(storePath, KEY, async () => ({ postCompactionHold: hold, updatedAt: 2 }));
+    await SessionStore.mutate(storePath, KEY, () => ({ ...before, updatedAt: 3 }) as SessionEntry);
+    expect(SessionStore.get(storePath, KEY)?.postCompactionHold).toEqual(hold);
+
+    const armedSnapshot = SessionStore.get(storePath, KEY)!;
+    await SessionStore.update(storePath, KEY, async () => ({ postCompactionHold: undefined, updatedAt: 4 }));
+    await SessionStore.mutate(storePath, KEY, () => ({ ...armedSnapshot, updatedAt: 5 }) as SessionEntry);
+    expect(SessionStore.get(storePath, KEY)?.postCompactionHold).toBeUndefined();
+
+    await SessionStore.update(storePath, KEY, async () => ({ postCompactionHold: hold, updatedAt: 6 }));
+    await upsertSessionStoreEntry({
+      storePath,
+      sessionKey: KEY,
+      entry: {
+        ...resetSessionConversationAccounting(SessionStore.get(storePath, KEY)!),
+        sessionId: "s2",
+        updatedAt: 7,
+      },
+      preserveLoadState: false,
+    });
+    expect(SessionStore.get(storePath, KEY)?.postCompactionHold).toBeUndefined();
+  });
+
   it("keeps the live harness account pin when a compaction rotates sessionId and a stale full snapshot lands", async () => {
     const keys = [{ itemId: "item-1", env: "P1_KEY_FILE_DEPLOY_TOKEN", label: "Deploy token" }];
     const pin = { anthropic: { profileId: "anthropic:d4", at: 2 } };
@@ -714,5 +741,68 @@ describe("lost-update regression: a lifecycle write must not revert a mid-run to
     });
 
     expect(SessionStore.get(storePath, KEY)?.loadedTools).toEqual([]); // explicit clear honoured
+  });
+
+  it("preserves live pairedWith against a stale run-start snapshot", async () => {
+    await upsertSessionStoreEntry({
+      storePath,
+      sessionKey: KEY,
+      entry: { sessionId: "paired-1", updatedAt: 1 } as SessionEntry,
+    });
+    const stale = SessionStore.get(storePath, KEY)!;
+    const pair = { sessionKey: "agent:arc-coder:acp:author-1", pairedBy: "agent:arc-manager:subagent:lead-1" };
+    await SessionStore.update(storePath, KEY, async () => ({ pairedWith: pair, updatedAt: 2 }));
+
+    await upsertSessionStoreEntry({
+      storePath,
+      sessionKey: KEY,
+      entry: { ...stale, updatedAt: 3 } as SessionEntry,
+      preserveLoadState: true,
+    });
+
+    expect(SessionStore.get(storePath, KEY)?.pairedWith).toEqual(pair);
+  });
+
+  it("preserves live poolId and poolAssignedBy against a stale run-start snapshot, including explicit clears", async () => {
+    await upsertSessionStoreEntry({
+      storePath,
+      sessionKey: KEY,
+      entry: { sessionId: "pool-1", updatedAt: 1 } as SessionEntry,
+    });
+    const stale = SessionStore.get(storePath, KEY)!;
+
+    await SessionStore.update(storePath, KEY, async () => ({
+      poolId: "studio",
+      poolAssignedBy: "operator",
+      updatedAt: 2,
+    }));
+
+    await upsertSessionStoreEntry({
+      storePath,
+      sessionKey: KEY,
+      entry: { ...stale, updatedAt: 3 } as SessionEntry,
+      preserveLoadState: true,
+    });
+
+    expect(SessionStore.get(storePath, KEY)?.poolId).toBe("studio");
+    expect(SessionStore.get(storePath, KEY)?.poolAssignedBy).toBe("operator");
+
+    // A stale snapshot carrying the old pool must not resurrect it after an explicit clear.
+    const staleWithPool = SessionStore.get(storePath, KEY)!;
+    await SessionStore.update(storePath, KEY, async () => ({
+      poolId: undefined,
+      poolAssignedBy: undefined,
+      updatedAt: 4,
+    }));
+
+    await upsertSessionStoreEntry({
+      storePath,
+      sessionKey: KEY,
+      entry: { ...staleWithPool, updatedAt: 5 } as SessionEntry,
+      preserveLoadState: true,
+    });
+
+    expect(SessionStore.get(storePath, KEY)?.poolId).toBeUndefined();
+    expect(SessionStore.get(storePath, KEY)?.poolAssignedBy).toBeUndefined();
   });
 });

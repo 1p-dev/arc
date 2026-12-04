@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
@@ -71,6 +72,7 @@ interface PairedDevice {
   lastDisconnectedAtMs?: number;
   connected?: boolean;
   stale?: boolean;
+  pushStatus?: "ready" | "not-configured";
   tokens?: Record<string, DeviceTokenSummary>;
   reserved?: boolean;
 }
@@ -217,13 +219,11 @@ export default function Devices() {
   }, [load]);
 
   // A device asking to pair should appear without the operator reloading the
-  // page. There is no gateway event feed here, so re-read on a modest beat.
-  useEffect(() => {
-    const timer = setInterval(() => {
-      void load({ quiet: true });
-    }, REFRESH_INTERVAL_MS);
-    return () => clearInterval(timer);
-  }, [load]);
+  // page. There is no gateway event feed here, so re-read on a modest beat
+  // while the tab is visible.
+  useVisiblePolling(() => {
+    void load({ quiet: true });
+  }, true, REFRESH_INTERVAL_MS);
 
   const currentDevice = useMemo(
     () => devices.find((d) => d.deviceId === thisDeviceId) ?? null,
@@ -653,6 +653,14 @@ export default function Devices() {
                   <span className="text-[10px] font-medium px-1.5 py-px rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 shrink-0">
                     Connected
                   </span>
+                  {currentDevice.pushStatus === "not-configured" && (
+                    <span
+                      title="This installation has no push provider or relay configured for this device"
+                      className="text-[10px] font-medium px-1.5 py-px rounded bg-amber-500/10 text-amber-700 dark:text-amber-400 shrink-0"
+                    >
+                      push not set up on this installation
+                    </span>
+                  )}
                 </div>
                 <div className="text-[11px] text-muted-foreground truncate">
                   <span title={absTime(currentDevice.createdAtMs ?? currentDevice.approvedAtMs)}>
@@ -833,7 +841,7 @@ export default function Devices() {
                         </div>
                       ) : (
                         <>
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
                             <span className="text-sm font-medium text-foreground truncate">
                               {name}
                             </span>
@@ -848,6 +856,14 @@ export default function Devices() {
                             {note && (
                               <span className="text-[10px] font-medium px-1.5 py-px rounded bg-muted text-muted-foreground shrink-0">
                                 {note}
+                              </span>
+                            )}
+                            {d.pushStatus === "not-configured" && (
+                              <span
+                                title="This installation has no push provider or relay configured for this device"
+                                className="text-[10px] font-medium px-1.5 py-px rounded bg-amber-500/10 text-amber-700 dark:text-amber-400 shrink-0"
+                              >
+                                push not set up on this installation
                               </span>
                             )}
                           </div>

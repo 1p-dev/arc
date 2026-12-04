@@ -166,27 +166,181 @@ describe("onboard.status: a router's address", () => {
     });
     setRouterManagementView("cliproxy", {
       observedAt: 1,
-      accounts: [account("8640a1b2c3d4e5f6", "a1", { disabled: true })],
+      accounts: [
+        account("8640a1b2c3d4e5f6", "a1", {
+          disabled: true,
+          requiresSignIn: true,
+          quotaBlocked: true,
+          unavailable: true,
+          nextRetryAt: 1_900_000_000_000,
+        }),
+      ],
     } as never);
     try {
-      expect(rowOf("cliproxy:a1")?.routerAccount).toEqual({
+      const a1 = rowOf("cliproxy:a1");
+      expect(a1?.routerAccount).toEqual({
         prefix: "a1",
+        ref: "8640a1b2c3d4e5f6",
+        type: "claude",
+        label: "label-a1",
+        plan: "max",
+        disabledInRouter: true,
+        signInFailed: true,
+        quotaBlocked: true,
+        unavailable: true,
+        retryAt: 1_900_000_000_000,
+        from: ROUTER_PROFILE,
+      });
+      // Derived accounts do not inherit the router's own address, panel type or management-key state.
+      expect(a1).not.toHaveProperty("baseUrl");
+      expect(a1).not.toHaveProperty("needsAddress");
+      expect(a1).not.toHaveProperty("routerKeyLinked");
+      expect(a1).not.toHaveProperty("routerType");
+      // The router's latest read doesn't list a2 (yet, or any more): only its prefix, and where it comes from.
+      expect(rowOf("cliproxy:a2")?.routerAccount).toEqual({
+        prefix: "a2",
+        from: ROUTER_PROFILE,
+      });
+      // The connection's own account is not derived and keeps the router's own address and type.
+      const own = rowOf(ROUTER_PROFILE);
+      expect(own).not.toHaveProperty("routerAccount");
+      expect(own?.baseUrl).toBe("https://a.example.com/v1");
+      expect(own?.routerType).toBe("cliproxy");
+      expect(rowOf("cliproxy:a3")).not.toHaveProperty("routerAccount");
+    } finally {
+      clearRouterManagementViews();
+    }
+  });
+
+  it("marks a 0-model carried account disabledInRouter when switched off, or notServing when still active", () => {
+    const authFile = path.join(resolvePlayerOneCanonicalAuthDir(), "auth-profiles.json");
+    const store = JSON.parse(fs.readFileSync(authFile, "utf-8")) as { profiles: Record<string, unknown> };
+    const derived = (prefix: string, ref: string) => ({
+      type: "api_key",
+      provider: "cliproxy",
+      key: ROUTER_KEY,
+      metadata: { routerDerivedFrom: ROUTER_PROFILE, routerPrefix: prefix, routerRef: ref },
+    });
+    store.profiles["cliproxy:a1"] = derived("a1", "8640a1b2c3d4e5f6");
+    store.profiles["cliproxy:a2"] = derived("a2", "ca70a1b2c3d4e5f6");
+    fs.writeFileSync(authFile, JSON.stringify(store), "utf-8");
+    upsertProvider(
+      { id: "cliproxy", type: "cliproxy", baseUrl: "https://a.example.com/v1", enabled: true, discovery: true },
+      "seed",
+    );
+    setRouterManagementView("cliproxy", {
+      observedAt: 1,
+      accounts: [
+        {
+          ref: "8640a1b2c3d4e5f6",
+          type: "claude",
+          signIn: true,
+          label: "label-a1",
+          plan: "max",
+          disabled: true,
+          unavailable: false,
+          requiresSignIn: false,
+          quotaBlocked: false,
+          cooldowns: [],
+          models: [],
+        },
+        {
+          ref: "ca70a1b2c3d4e5f6",
+          type: "antigravity",
+          signIn: true,
+          label: "label-a2",
+          disabled: false,
+          unavailable: false,
+          requiresSignIn: false,
+          quotaBlocked: false,
+          cooldowns: [],
+          models: [],
+        },
+      ],
+    } as never);
+    try {
+      const a1 = rowOf("cliproxy:a1")?.routerAccount;
+      expect(a1).toMatchObject({
+        prefix: "a1",
+        ref: "8640a1b2c3d4e5f6",
         type: "claude",
         label: "label-a1",
         plan: "max",
         disabledInRouter: true,
         from: ROUTER_PROFILE,
-        billingDigest: expect.stringMatching(/^[0-9a-f]{64}$/u),
       });
-      // The router's latest read doesn't list a2 (yet, or any more): only its prefix, and where it comes from.
-      expect(rowOf("cliproxy:a2")?.routerAccount).toEqual({
+      expect(a1).not.toHaveProperty("notServing");
+
+      const a2 = rowOf("cliproxy:a2")?.routerAccount;
+      expect(a2).toMatchObject({
         prefix: "a2",
+        ref: "ca70a1b2c3d4e5f6",
+        type: "antigravity",
+        label: "label-a2",
+        notServing: true,
         from: ROUTER_PROFILE,
-        billingDigest: expect.stringMatching(/^[0-9a-f]{64}$/u),
       });
-      // The connection's own account is not derived.
-      expect(rowOf(ROUTER_PROFILE)).not.toHaveProperty("routerAccount");
-      expect(rowOf("cliproxy:a3")).not.toHaveProperty("routerAccount");
+      expect(a2).not.toHaveProperty("disabledInRouter");
+    } finally {
+      clearRouterManagementViews();
+    }
+  });
+
+  it("inherits flat-rate router billing onto derived sign-ins in onboard.status while keeping keys pay per use and explicit settings winning", () => {
+    const authFile = path.join(resolvePlayerOneCanonicalAuthDir(), "auth-profiles.json");
+    const store = JSON.parse(fs.readFileSync(authFile, "utf-8")) as {
+      profiles: Record<string, unknown>;
+      ownerBilling?: Record<string, unknown>;
+    };
+    const derived = (prefix: string) => ({
+      type: "api_key",
+      provider: "cliproxy",
+      key: ROUTER_KEY,
+      metadata: { routerDerivedFrom: ROUTER_PROFILE, routerPrefix: prefix },
+    });
+    store.profiles["cliproxy:a1"] = derived("a1");
+    store.profiles["cliproxy:a2"] = derived("a2");
+    store.profiles["cliproxy:a3"] = derived("a3");
+    store.ownerBilling = {
+      [ROUTER_PROFILE]: { default: { mode: "flat_rate", by: "operator", at: "2026-12-01T22:00:00.000Z" } },
+      "cliproxy:a3": { default: { mode: "pay_per_use", by: "operator", at: "2026-12-01T22:05:00.000Z" } },
+    };
+    fs.writeFileSync(authFile, JSON.stringify(store), "utf-8");
+    upsertProvider(
+      { id: "cliproxy", type: "cliproxy", baseUrl: "https://a.example.com/v1", enabled: true, discovery: true },
+      "seed",
+    );
+    const base = {
+      disabled: false,
+      unavailable: false,
+      requiresSignIn: false,
+      quotaBlocked: false,
+      cooldowns: [],
+      models: [{ id: "claude-opus-5-5" }],
+    };
+    setRouterManagementView("cliproxy", {
+      observedAt: 1,
+      accounts: [
+        { ...base, ref: "ref-a1", type: "claude", signIn: true, label: "label-a1", prefix: "a1" },
+        { ...base, ref: "ref-a2", type: "claude", signIn: false, prefix: "a2" },
+        { ...base, ref: "ref-a3", type: "codex", signIn: true, label: "label-a3", prefix: "a3" },
+      ],
+    } as never);
+    try {
+      const a1 = rowOf("cliproxy:a1");
+      expect(a1?.accountKind).toBe("subscription");
+      expect(a1?.billing).toBe("in_your_plan");
+      expect(a1?.ownerBilling?.default?.mode).toBe("flat_rate");
+
+      const a2 = rowOf("cliproxy:a2");
+      expect(a2?.accountKind).toBe("api");
+      expect(a2?.billing).toBe("pay_per_use");
+      expect(a2?.ownerBilling?.default).toBeUndefined();
+
+      const a3 = rowOf("cliproxy:a3");
+      expect(a3?.accountKind).toBe("api");
+      expect(a3?.billing).toBe("pay_per_use");
+      expect(a3?.ownerBilling?.default?.mode).toBe("pay_per_use");
     } finally {
       clearRouterManagementViews();
     }

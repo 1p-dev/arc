@@ -1655,13 +1655,19 @@ export const sessionsHandlers: GatewayRequestHandlers = {
             modelRefused:
               applied.modelRefused.kind === "MODEL_TOO_SMALL"
                 ? {
+                    kind: applied.modelRefused.kind,
                     candidate: applied.modelRefused.candidate,
                     required: applied.modelRefused.required,
                     candidateContextWindow: applied.modelRefused.candidateContextWindow,
+                    ...(applied.modelRefused.reason ? { reason: applied.modelRefused.reason } : {}),
+                    ...(applied.modelRefused.canBill !== undefined ? { canBill: applied.modelRefused.canBill } : {}),
                     message: formatModelFitRefusal(applied.modelRefused),
                   }
                 : {
+                    kind: applied.modelRefused.kind,
                     candidate: applied.modelRefused.candidate,
+                    ...(applied.modelRefused.reason ? { reason: applied.modelRefused.reason } : {}),
+                    ...(applied.modelRefused.canBill !== undefined ? { canBill: applied.modelRefused.canBill } : {}),
                     message: applied.modelRefused.message,
                   },
           }

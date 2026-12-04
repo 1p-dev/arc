@@ -46,7 +46,12 @@ const NODE_ROLE_METHODS = new Set([
  * well -- READ in METHOD_SCOPE_GROUPS -- so a read-only operator token can call
  * it and a write-scoped one is not required.
  */
-const DUAL_ROLE_METHODS = new Set(["instance.overview"]);
+const DUAL_ROLE_METHODS = new Set([
+  "instance.overview",
+  // A connection on an instance token hands over the next one (`server-methods/auth-renew.ts`): a phone's node runs on
+  // one as its chat client does (contract v1). READ below is the operator side.
+  "auth.renew",
+]);
 
 const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
   [APPROVALS_SCOPE]: [
@@ -119,6 +124,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "channels.status",
     "channels.ingress.check",
     "channels.inbound.get",
+    // Declared notification channels with their capabilities and live availability.
+    "notifications.channels.list",
     "status",
     "usage.status",
     "usage.clients",
@@ -163,6 +170,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // A harness's pool for the Admin Harnesses page: its routing rule, its accounts' standing
     // (resting, can bill) and its sessions' accounts. No credential, no write.
     "harnesses.pool.get",
+    // Unified account pools list: no credentials, read-only summary with ready/account counts.
+    "pools.list",
     // Side-effect-free model discovery for the add-provider confirm step. READ
     // like providers.test: it persists nothing, and the key it sends only ever
     // goes to the operator-supplied/stored endpoint (no privilege escalation).
@@ -176,6 +185,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // draw. A read: version, agents, counts, branding. Nodes reach it through
     // DUAL_ROLE_METHODS; this entry is the operator side of the same method.
     "instance.overview",
+    // Renewing the calling connection's own instance token; it carries its own proof, and grants nothing new.
+    "auth.renew",
     "agents.list",
     "agent.identity.get",
     // Homepage prompt rotator -- a read of the agent's example-prompts file
@@ -589,6 +600,12 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "teams.duplicate",
     "teams.update",
     "teams.delete",
+    // Unified account pools (D-1203): create/update/delete pools and assign project/agent pool bindings.
+    "pools.create",
+    "pools.update",
+    "pools.delete",
+    "pools.assignProject",
+    "pools.assignAgent",
     "teams.member.set",
     "teams.member.remove",
     // The rest of the session index and the typed Trash (plugin-migration
@@ -961,6 +978,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "contacts.channels.update",
     "contacts.channels.delete",
     "contacts.channels.reorder",
+    "contacts.channels.test",
     "contacts.avatar.set",
     "contacts.avatar.remove",
     "contacts.operator.get",
@@ -1112,6 +1130,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // owner/admin territory). Reads + the connectivity probe are READ-scoped.
     "providers.set",
     "providers.delete",
+    // Asks the platform for this install's Player One AI plans and writes their accounts (A-1201-11).
+    "providers.plans.check",
+    // Brings back a plan the operator removed and writes its account (A-1201-11).
+    "providers.plans.use",
     "providers.setEnabled",
     "providers.setAccountOrder",
     "providers.setAccountName",
@@ -1130,7 +1152,6 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // `isOperatorCaller(client)` inside the handlers so loopback agent tools and non-owner apps are refused.
     "providers.setBilling",
     "providers.setModelBilling",
-    "providers.setRouterBilling",
     // Isolated CLIProxyAPI Management UI (A-1128-06 Step 4): operator-only
     // Vault management-key binding and one-time sign-in handoff. Each handler
     // also enforces `isOperatorCaller(client)` so tools over loopback are refused.
@@ -1138,6 +1159,12 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "routers.panel.setManagementKey",
     "routers.panel.clearManagementKey",
     "routers.panel.signin",
+    // Arc names the router's unnamed accounts through its management key (A-1201-12): the operator's dialog is the
+    // confirm; agents use the providers tool's name_router_accounts, which asks its own.
+    "routers.panel.nameAccounts",
+    // Operator-only forced router account sync from Admin -> Accounts (T-1203): bypasses the 5-minute management read
+    // floor while keeping the 401/403 ban hold and single-flight dedupe.
+    "routers.panel.sync",
     // A coding harness's own list of accounts (Admin, Harnesses and the harness_pools tool): which accounts it may
     // use and in what order, account placement like the above. An account that bills goes in only with the
     // operator's yes, checked inside the method.

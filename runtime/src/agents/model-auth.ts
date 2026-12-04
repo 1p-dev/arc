@@ -28,10 +28,13 @@ import {
   resolveAuthStorePathForDisplay,
 } from "./auth-profiles.js";
 import { AccountKeptOutError, type AccountUse } from "./auth-profiles/routability.js";
+import { virtualAccountServesModel, virtualProfilesNotServingModel } from "./auth-profiles/virtual-account-fields.js";
 import { bedrockHostCredentialsEnabled, detectAwsCredentialSource } from "./aws-credentials.js";
+import { FailoverError } from "./failover-error.js";
 import { resolveHostCloudCredential } from "./host-cloud-credentials.js";
 import { CUSTOM_LOCAL_AUTH_MARKER, isNonSecretApiKeyMarker, OLLAMA_LOCAL_AUTH_MARKER } from "./model-auth-markers.js";
 import { normalizeProviderId } from "./model-selection.js";
+import { mayServePlanRow } from "./providers/player-one-plan-in-use.js";
 import { assertSignInDestination } from "./providers/sign-in-destination.js";
 import {
   TEST_HARNESS_API_KEY,
@@ -263,6 +266,8 @@ export function hasVaultCutoverForProvider(
 // auth-profiles, never in curated-models.ts.
 export async function resolveApiKeyForProvider(params: {
   provider: string;
+  /** Optional model id; when set, derived router accounts that do not serve it are skipped. */
+  modelId?: string;
   cfg?: PlayerOneConfig;
   profileId?: string;
   preferredProfile?: string;
@@ -306,7 +311,10 @@ export async function resolveApiKeyForProvider(params: {
     throw new Error(`Provider "${provider}" does not use an API-key credential.`);
   }
 
-  if (profileId) {
+  const explicitProfileNotServing =
+    profileId && params.modelId ? !virtualAccountServesModel(store.profiles[profileId], params.modelId) : false;
+
+  if (profileId && !explicitProfileNotServing) {
     if (params.apiKeyOnly && store.profiles[profileId]?.type !== "api_key") {
       throw new Error(`Profile "${profileId}" is not an API-key credential.`);
     }
@@ -346,7 +354,25 @@ export async function resolveApiKeyForProvider(params: {
   if (refused && params.routableFor) {
     throw new AccountKeptOutError(provider, params.routableFor);
   }
-  for (const candidate of order) {
+  const nonServing =
+    params.modelId && order.length > 0
+      ? new Set(
+          virtualProfilesNotServingModel({
+            profiles: store.profiles,
+            profileIds: order,
+            modelId: params.modelId,
+          }),
+        )
+      : undefined;
+  const servingOrder = nonServing && nonServing.size > 0 ? order.filter((id) => !nonServing.has(id)) : order;
+  if (params.modelId && order.length > 0 && servingOrder.length === 0) {
+    throw new FailoverError(`No account on "${provider}" serves model "${params.modelId}".`, {
+      reason: "model_unavailable_on_account",
+      provider,
+      model: params.modelId,
+    });
+  }
+  for (const candidate of servingOrder) {
     try {
       const resolved = await resolveApiKeyForProfile({
         cfg,
@@ -560,8 +586,16 @@ export async function getApiKeyForModel(params: {
   routableFor?: RoutableKind;
   use?: AccountUse;
 }): Promise<ResolvedProviderAuth> {
+  // The Player One AI row runs on its plan's account alone, even when a caller names another (a pin, a probe): it is
+  // priced at $0, and an operator's own key of the provider bills per use. Without the plan's account, the row fails.
+  if (params.profileId && !mayServePlanRow(params.model.provider, params.profileId)) {
+    throw new Error(
+      `Player One AI runs only on its Player One plan's account, not on "${params.profileId}". Use Check again on the Player One Provider card, or pick another model.`,
+    );
+  }
   const auth = await resolveApiKeyForProvider({
     provider: params.model.provider,
+    modelId: params.model.id,
     cfg: params.cfg,
     profileId: params.profileId,
     preferredProfile: params.preferredProfile,

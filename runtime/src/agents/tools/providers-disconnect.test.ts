@@ -142,3 +142,99 @@ describe("providers action=disconnect", () => {
     ).rejects.toThrow("auth profile storage is unavailable");
   });
 });
+
+// Player One AI (A-1201-11): removing the plan accounts is a confirm, never a refusal (Frank's standing rule).
+describe("providers action=disconnect on Player One Provider's plan accounts", () => {
+  function planGateway(answer: (params: Record<string, unknown>) => unknown) {
+    const deletes: Array<Record<string, unknown>> = [];
+    const request = vi.fn(async (method: string, params: Record<string, unknown>) => {
+      if (method === "providers.list") {
+        return { providers: [{ id: "player-one-provider" }] };
+      }
+      if (method === "providers.delete") {
+        deletes.push(params);
+        const result = answer(params);
+        if (result instanceof Error) {
+          throw result;
+        }
+        return result;
+      }
+      return {};
+    });
+    return { client: { request } as never, deletes };
+  }
+  const planRefusal = () =>
+    Object.assign(new Error("Player One AI is your only AI"), {
+      gatewayCode: "player_one_plan_remove_confirm",
+      details: { planProfiles: ["player-one-provider:plan-trial"] },
+    });
+
+  it("asks with the plain words, removes nothing, then removes it on the confirmed call", async () => {
+    const gw = planGateway((params) => (params.confirmPlayerOnePlanRemove === true ? { ok: true } : planRefusal()));
+    const params = { action: "disconnect", provider: "player-one-provider" };
+    const asked = (await executeDisconnect(params, CTX, gw.client)) as Record<string, unknown>;
+    expect(asked.error).toBe("confirm_required");
+    expect(String(asked.message)).toContain(
+      "Player One AI is your only AI; removing it leaves no AI until you connect one, or choose Use this plan on the Player One Provider card.",
+    );
+    expect(gw.deletes).toEqual([{ id: "player-one-provider" }]);
+
+    const token = /confirm: "(confirm-[^"]+)"/.exec(String(asked.message))?.[1];
+    const done = (await executeDisconnect(
+      { ...params, confirm: token, reason: "the owner asked" },
+      CTX,
+      gw.client,
+    )) as Record<string, unknown>;
+    expect(done.status).toBe("ok");
+    expect(String(done.note)).toContain("Player One AI was removed and stays removed");
+    expect(gw.deletes.at(-1)).toEqual({ id: "player-one-provider", confirmPlayerOnePlanRemove: true });
+  });
+
+  it("covers the references and the plan accounts with one confirm when both are asked", async () => {
+    const both = () =>
+      Object.assign(refusal("fp-9"), {
+        details: {
+          ...(refusal("fp-9") as unknown as { details: Record<string, unknown> }).details,
+          playerOnePlan: { planProfiles: ["player-one-provider:plan-trial"] },
+        },
+      });
+    const gw = planGateway((params) =>
+      params.acknowledgeReferences === "fp-9" && params.confirmPlayerOnePlanRemove === true ? { ok: true } : both(),
+    );
+    const params = { action: "disconnect", provider: "player-one-provider" };
+    const asked = (await executeDisconnect(params, CTX, gw.client)) as Record<string, unknown>;
+    expect(String(asked.message)).toContain("3 chats still name cliproxy");
+    expect(String(asked.message)).toContain("Player One AI is your only AI");
+    const token = /confirm: "(confirm-[^"]+)"/.exec(String(asked.message))?.[1];
+    const done = (await executeDisconnect({ ...params, confirm: token, reason: "x" }, CTX, gw.client)) as Record<
+      string,
+      unknown
+    >;
+    expect(done.status).toBe("ok");
+    expect(gw.deletes.at(-1)).toEqual({
+      id: "player-one-provider",
+      acknowledgeReferences: "fp-9",
+      confirmPlayerOnePlanRemove: true,
+    });
+  });
+
+  it("reports routerClientKeyLeftovers clearly when disconnect could not remove the minted key from CLIProxyAPI", async () => {
+    const gw = gateway(() => ({
+      ok: true,
+      routerClientKeyLeftovers: [
+        { label: "default", message: "the router answered HTTP 500 when Arc tried to read the client keys" },
+      ],
+    }));
+    const done = (await executeDisconnect({ action: "disconnect", provider: "cliproxy" }, CTX, gw.client)) as Record<
+      string,
+      unknown
+    >;
+    expect(done.status).toBe("ok");
+    expect(done.routerClientKeyLeftovers).toEqual([
+      { label: "default", message: "the router answered HTTP 500 when Arc tried to read the client keys" },
+    ]);
+    expect(String(done.note)).toContain("could not be removed from CLIProxyAPI");
+    expect(String(done.note)).toContain("cliproxy:default");
+    expect(String(done.note)).toContain("remove the unused key in CLIProxyAPI's panel");
+  });
+});

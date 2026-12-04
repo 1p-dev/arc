@@ -198,6 +198,13 @@ export type CronServiceDepsInternal = Omit<CronServiceDeps, "nowMs"> & {
   nowMs: () => number;
 };
 
+export type CronStoreFileMeta = {
+  mtimeMs: number;
+  size: number;
+  ctimeMs: number;
+  ino: number;
+};
+
 export type CronServiceState = {
   deps: CronServiceDepsInternal;
   store: CronStoreFile | null;
@@ -215,6 +222,8 @@ export type CronServiceState = {
   warnedDisabled: boolean;
   storeLoadedAtMs: number | null;
   storeFileMtimeMs: number | null;
+  /** Full stat signature paired with `storeFileMtimeMs` to skip unchanged reloads. */
+  storeFileMeta?: CronStoreFileMeta | null;
   /**
    * In-flight executions by job id, so removing or disabling a schedule can
    * abort the run it is cancelling instead of only stopping the next one
@@ -235,6 +244,7 @@ export function createCronServiceState(deps: CronServiceDeps): CronServiceState 
     warnedDisabled: false,
     storeLoadedAtMs: null,
     storeFileMtimeMs: null,
+    storeFileMeta: null,
     activeRuns: new Map(),
   };
 }

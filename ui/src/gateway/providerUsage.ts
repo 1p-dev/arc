@@ -143,8 +143,14 @@ export type ProviderUsageSnapshot = {
    *  not an account of Arc's: it has no profileId, so no Used for answer and no cooldown of Arc's to clear (runtime
    *  `runtime/src/acp/harness-client/antigravity/usage.ts`). */
   signIn?: { harness: string; nodeId: string; computerName: string; agentIds: string[] };
-  /** The sign-in is at its limit until `until` (its own resting state, not Arc's cooldown). */
+  /** The upstream account is resting on its own provider or router cooldown until `until` (not Arc's cooldown). */
   resting?: { until: number; reason: string };
+  /**
+   * For a snapshot projected from a router's `router-accounts` read, that upstream account's own status from the
+   * last-good read. Kept apart from `refreshIssue` so a stale refresh failure never hides `needs-sign-in`, `error`,
+   * `cooling` or `blocked`, and an active windowless account reads Idle rather than No limits.
+   */
+  routerAccountStatus?: RouterUsageAccount["status"];
   /**
    * `"router-accounts"`: a router's one tile (`windows` holds one window per plan behind it, at that plan's best
    * account, and `routerAccounts` lists every account; runtime, router plan v2 B-5a).
@@ -274,7 +280,7 @@ export type ProviderAccountIssue = ProviderIssue & {
    *  sentence fragment the surface composes after its own subject. */
   refreshReason?: string;
   credentialType: "api_key" | "token" | "oauth";
-  source: "disabled" | "cooldown" | "usage_cooldown" | "oauth_refresh";
+  source: "disabled" | "cooldown" | "usage_cooldown" | "oauth_refresh" | "fault_injection" | "local_router";
   until?: number;
   stateReason?: string;
   lastFailureAt?: number;
@@ -653,6 +659,9 @@ export function providerUsageAccountIssue(
 export function providerUsageIndicatesSignedOut(
   provider: ProviderUsageSnapshot,
 ): boolean {
+  if (provider.routerAccountStatus === "needs-sign-in") {
+    return true;
+  }
   if (provider.refreshIssue) {
     const reason = provider.refreshIssue.issue?.reason;
     return reason === "auth" || reason === "auth_permanent";

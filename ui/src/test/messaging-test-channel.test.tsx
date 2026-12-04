@@ -58,8 +58,41 @@ function connectedStatus() {
   };
 }
 
+function channelDeclarations() {
+  return {
+    ok: true,
+    payload: {
+      channels: [
+        {
+          id: "telegram",
+          label: "Telegram",
+          addressing: { kind: "configured", fields: [{ key: "chat_id", label: "Chat ID" }], multiple: true },
+          payload: { content: "full", markdown: true },
+          answering: { modes: ["buttons", "native-reply"] },
+          canUpdate: true,
+          navigation: { openItem: false, openChat: false, openFreshChat: false },
+          testable: true,
+          availability: { ok: true },
+        },
+        {
+          id: "email",
+          label: "Email",
+          addressing: { kind: "configured", fields: [{ key: "address", label: "Email" }], multiple: true },
+          payload: { content: "full", markdown: false },
+          answering: { modes: ["native-reply"] },
+          canUpdate: false,
+          navigation: { openItem: false, openChat: false, openFreshChat: false },
+          testable: false,
+          availability: { ok: true },
+        },
+      ],
+    },
+  };
+}
+
 function respondWith(testResult: unknown) {
   state.request.mockImplementation(async (method: string) => {
+    if (method === "notifications.channels.list") return channelDeclarations();
     if (method === "operator.testChannel") return testResult;
     return connectedStatus();
   });
@@ -67,7 +100,10 @@ function respondWith(testResult: unknown) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  state.request.mockResolvedValue(connectedStatus());
+  state.request.mockImplementation(async (method: string) => {
+    if (method === "notifications.channels.list") return channelDeclarations();
+    return connectedStatus();
+  });
 });
 
 describe("Communications channel test", () => {
@@ -107,6 +143,7 @@ describe("Communications channel test", () => {
     function noTargetThen(allowEntries: Array<{ id: string; label?: string }>) {
       let targetSaved = false;
       state.request.mockImplementation(async (method: string, params?: unknown) => {
+        if (method === "notifications.channels.list") return channelDeclarations();
         if (method === "operator.testChannel") {
           return targetSaved
             ? { ok: true, payload: { ok: true } }
@@ -158,20 +195,64 @@ describe("Communications channel test", () => {
   });
 
   it("offers no test until the channel is connected", async () => {
-    state.request.mockResolvedValue({
-      ok: true,
-      payload: {
-        channelOrder: ["telegram"],
-        channelLabels: { telegram: "Telegram" },
-        channels: { telegram: { configured: false } },
-        channelAccounts: { telegram: [] },
-        channelDefaultAccountId: { telegram: "default" },
-      },
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "notifications.channels.list") return channelDeclarations();
+      return {
+        ok: true,
+        payload: {
+          channelOrder: ["telegram"],
+          channelLabels: { telegram: "Telegram" },
+          channels: { telegram: { configured: false } },
+          channelAccounts: { telegram: [] },
+          channelDefaultAccountId: { telegram: "default" },
+        },
+      };
     });
 
     render(<Messaging />);
 
     await screen.findByRole("button", { name: "Set up Telegram" });
     expect(screen.queryByRole("button", { name: "Test Telegram" })).toBeNull();
+  });
+
+  it("reads testable from notifications.channels.list for any newly registered plugin channel (D11)", async () => {
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "notifications.channels.list") {
+        return {
+          ok: true,
+          payload: {
+            channels: [
+              {
+                id: "carrier-pigeon",
+                label: "Carrier Pigeon",
+                addressing: { kind: "configured", fields: [{ key: "coop_id", label: "Coop ID" }], multiple: true },
+                payload: { content: "full", markdown: false },
+                answering: { modes: ["text-reply"] },
+                canUpdate: false,
+                navigation: { openItem: false, openChat: false, openFreshChat: false },
+                testable: true,
+                availability: { ok: true },
+              },
+            ],
+          },
+        };
+      }
+      return {
+        ok: true,
+        payload: {
+          channelOrder: ["carrier-pigeon"],
+          channelLabels: { "carrier-pigeon": "Carrier Pigeon" },
+          channels: { "carrier-pigeon": { configured: true } },
+          channelAccounts: {
+            "carrier-pigeon": [{ accountId: "default", configured: true, connected: true }],
+          },
+          channelDefaultAccountId: { "carrier-pigeon": "default" },
+        },
+      };
+    });
+
+    render(<Messaging />);
+
+    expect(await screen.findByRole("button", { name: "Test Carrier Pigeon" })).toBeInTheDocument();
   });
 });

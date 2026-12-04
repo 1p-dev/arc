@@ -18,11 +18,13 @@ import type { ProviderCapabilities } from "../agents/provider-capabilities.js";
 import type { ProviderAccountTest } from "../agents/providers/account-test/contract.js";
 import type {
   EnrichedRouterModel,
+  ProviderAssignRouterAccountPrefixesContext,
   ProviderDescribeUpstreamsContext,
   ProviderEnrichDiscoveredModelsContext,
   ProviderProbeRouterCapabilitiesContext,
   ProviderReadRouterManagementContext,
   ProviderRouterWireBaseUrlsFn,
+  RouterAccountNamingWrite,
   RouterAccountRoute,
   RouterCapabilityReport,
   RouterManagementRead,
@@ -130,6 +132,8 @@ export type PlayerOnePluginToolContext = {
   modelProvider?: string;
   /** Model serving the current attempt. */
   modelId?: string;
+  /** The provider account (auth profile id) serving the current attempt, when the runner chose one. */
+  authProfileId?: string;
   /** Ephemeral session UUID, regenerated when the chat is reset. Use for per-conversation isolation. */
   sessionId?: string;
   /** The run this tool set serves: one turn, the same across its attempts. Use for per-turn state. */
@@ -518,6 +522,18 @@ export type ProviderFetchUsageSnapshotContext = {
    * or undefined. While it holds, `fetchFn` answers the router's last refusal without sending the key.
    */
   routerManagementHeldUntil?: () => number | undefined;
+  /**
+   * `"router-management"` per-account usage only: one derived sign-in account behind the router (`cliproxy:aN`), read
+   * on its own profile schedule through the router's `requests/api-call` with the router's management key.
+   */
+  routerAccount?: {
+    ref: string;
+    type: "claude" | "codex" | "antigravity" | "kimi" | "xai";
+    prefix: string;
+    plan?: string;
+  };
+  /** Optional clock override for deterministic tests and orchestrated time-aligned reads. */
+  now?: () => number;
   timeoutMs: number;
   fetchFn: typeof fetch;
 };
@@ -544,11 +560,19 @@ export type ProviderAccountLimitContext = {
  *   is the cooldown store's name for the window (`5h-limit`, `weekly-limit`, `usage-limit`).
  * - `model`: the window is one model's, so the account still serves its other models and is not rested.
  * - `unstated`: a usage limit on the account whose reset the refusal does not give; the runtime's burst rule decides.
+ * - `throttle`: a passing refusal, not the account's usage (too many requests at once): nothing rests, a short retry
+ *   on the same account serves.
+ * - `recheck`: the key no longer serves this request as it was given (the model was refused under the key's rules, or
+ *   the key itself was refused): whoever gave the key is worth asking again, once. Only an account whose key comes
+ *   from a source the runtime can ask again acts on it (Player One AI plan accounts, `agents/providers/
+ *   player-one-plan-refusal.ts`); for every other caller it is no limit at all.
  */
 export type ProviderAccountLimit =
   | { kind: "account"; until: number; reason: string }
   | { kind: "model" }
-  | { kind: "unstated" };
+  | { kind: "unstated" }
+  | { kind: "throttle" }
+  | { kind: "recheck"; cause: "model-refused" | "key-refused" };
 
 /**
  * What the placer is told about one of the provider's accounts (account placement, part 4): the plan facts the auth
@@ -1408,6 +1432,8 @@ export type ProviderPlugin = {
   id: string;
   pluginId?: string;
   label: string;
+  /** Optional short description shown on the Add an account chooser card and connect dialog. */
+  description?: string;
   docsPath?: string;
   aliases?: string[];
   /**
@@ -1604,6 +1630,13 @@ export type ProviderPlugin = {
    */
   readRouterManagement?: (ctx: ProviderReadRouterManagementContext) => Promise<RouterManagementRead>;
   /**
+   * Names accounts behind a router through its management API (A-1201-12): one allow-listed write per account, with
+   * the same key, root and guarded fetch as `readRouterManagement`, and only on the same bundled owner. Core decides
+   * which accounts and which names; the plugin writes each in order, never one the router shows as already named, and
+   * stops at the first failure.
+   */
+  assignRouterAccountPrefixes?: (ctx: ProviderAssignRouterAccountPrefixesContext) => Promise<RouterAccountNamingWrite>;
+  /**
    * Provider-owned binary thinking toggle.
    *
    * Return true when the provider exposes a coarse on/off reasoning control
@@ -1791,7 +1824,12 @@ export type WebSearchProviderId = string;
  * access seam just before the call. Never a key from the environment or the
  * config (plan one-provider-connection, phase 4).
  */
-export type WebSearchConnection = { apiKey: string; baseUrl?: string };
+export type WebSearchConnection = {
+  apiKey: string;
+  baseUrl?: string;
+  wireModelId?: string;
+  fetch?: typeof fetch;
+};
 
 export type WebSearchProviderToolDefinition = {
   description: string;
@@ -2246,6 +2284,38 @@ export type PlayerOnePluginService = {
   stop?: (ctx: PlayerOnePluginServiceContext) => void | Promise<void>;
 };
 
+/** Context passed to an operator-extension pre-listen boot task. */
+export type PlayerOnePluginPreListenContext = {
+  config: PlayerOneConfig;
+  workspaceDir?: string;
+  stateDir: string;
+  logger: PluginLogger;
+  signal: AbortSignal;
+};
+
+/**
+ * Async boot task registered by a trusted operator extension during `register(api)`.
+ * Runs after plugins load and before the gateway binds HTTP/WS listeners, starts
+ * provider discovery, or accepts turns. Always bounded and fail-open.
+ */
+export type PlayerOnePluginPreListenTask = {
+  id: string;
+  /** Maximum wait before failing open (clamped to [100, 15_000] ms; default 10_000 ms). */
+  timeoutMs?: number;
+  /**
+   * When true, owns host-app boot reconciliation so core skips its default pass
+   * (kept on timeout so the task's own `finally` reconciles without racing core;
+   * core falls back only if the task throws).
+   */
+  claimsHostAppReconcile?: boolean;
+  /**
+   * When true (the default), runs at most once per container process so in-process
+   * SIGUSR1 reloads do not repeat boot waits while preserving `claimsHostAppReconcile`.
+   */
+  oncePerProcess?: boolean;
+  run: (ctx: PlayerOnePluginPreListenContext) => void | Promise<void>;
+};
+
 export type PlayerOnePluginChannelRegistration = {
   plugin: ChannelPlugin;
 };
@@ -2293,6 +2363,11 @@ export type PlayerOnePluginApi = {
   registerGatewayMethod: (method: string, handler: GatewayRequestHandler) => void;
   registerCli: (registrar: PlayerOnePluginCliRegistrar, opts?: { commands?: string[] }) => void;
   registerService: (service: PlayerOnePluginService) => void;
+  /**
+   * Register an async pre-listen boot task that runs after plugins load and
+   * before HTTP/WS listen, provider discovery, and turns (operator extensions only).
+   */
+  registerPreListenTask: (task: PlayerOnePluginPreListenTask) => void;
   /** Register a native model/provider plugin (text inference capability). */
   registerProvider: (provider: ProviderPlugin, opts?: ProviderRegistrationOptions) => void;
   /**

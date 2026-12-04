@@ -46,7 +46,23 @@ vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn()
 vi.mock("@/site-assist/AssistPrompt", () => ({ ASSIST_PILL_CLASS: "", AssistPromptButton: () => null }));
 vi.mock("@/components/setup/ProviderSetupScreen", () => ({ ProviderSetupScreen: () => null }));
 vi.mock("@/components/ProviderLogo", () => ({ ProviderLogo: () => null }));
-vi.mock("@/components/ProviderDetailModal", () => ({ ProviderDetailModal: () => null }));
+vi.mock("@/components/ProviderDetailModal", async () => {
+  const { AccountActionBar } = await import("@/components/provider-detail/AccountActionBar");
+  const { UsedForSection } = await import("@/components/provider-detail/UsedForSection");
+  return {
+    ProviderDetailModal: (props: {
+      profileId?: string;
+      actions?: Parameters<typeof AccountActionBar>[0]["actions"];
+      usedFor?: Parameters<typeof UsedForSection>[0];
+      focusSection?: "used-for";
+    }) => (
+      <div data-test-modal={props.profileId} data-focus-section={props.focusSection ?? ""}>
+        {props.actions ? <AccountActionBar actions={props.actions} /> : null}
+        {props.usedFor ? <UsedForSection {...props.usedFor} /> : null}
+      </div>
+    ),
+  };
+});
 vi.mock("@/components/ModelPickerModal", () => ({ isModelFresh: () => true, modelVersion: () => 1 }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 
@@ -125,21 +141,33 @@ const calls = (method: string) =>
   state.request.mock.calls.filter(([name]) => name === method).map(([, params]) => params) as Array<Record<string, unknown>>;
 
 /**
- * Every Used for panel starts collapsed. Most of these tests are about what is inside one, so by default the page
- * is rendered and each panel opened by hand, the way a person would; `open: false` leaves them as they start.
+ * Accounts rows stay slim with no inline Used for panels; clicking an account
+ * opens its unified window showing its Used for switches. `openAccount` clicks
+ * the named row so its modal opens.
  */
-async function renderPage(rows: Row[] = [CLAUDE, CHATGPT, KEY], { open = true }: { open?: boolean } = {}) {
+async function renderPage(rows: Row[] = [CLAUDE, CHATGPT, KEY]) {
   answer(rows);
   render(<ProvidersSection />);
-  await waitFor(() => expect(document.querySelectorAll("[data-used-for]").length).toBe(rows.length));
-  if (open) {
-    for (const button of document.querySelectorAll<HTMLElement>('[data-used-for] button[aria-expanded="false"]')) fireEvent.click(button);
+  await waitFor(() => expect(document.querySelectorAll("[data-routing-row]").length).toBe(rows.length));
+  const profileCount = rows.filter((r) => r.source === "profile").length;
+  if (profileCount > 0) {
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(profileCount));
   }
 }
 
-const panel = (profileId: string) => document.querySelector(`[data-used-for="${profileId}"]`) as HTMLElement;
+async function openAccount(profileId: string): Promise<HTMLElement> {
+  const row = document.querySelector(`[data-routing-row="${profileId}"]`) as HTMLElement;
+  fireEvent.click(within(row).getByRole("button", { name: /: details$/ }));
+  return waitFor(() => {
+    const found = document.querySelector(`[data-used-for="${profileId}"]`);
+    if (!found) throw new Error(`no used-for section for ${profileId}`);
+    return found as HTMLElement;
+  });
+}
+
+const panel = (profileId: string) => document.querySelector(`[data-used-for="${profileId}"]`) as HTMLElement | null;
 const kindsIn = (profileId: string) =>
-  [...panel(profileId).querySelectorAll("[data-used-for-kind]")].map((row) => row.getAttribute("data-used-for-kind"));
+  [...(panel(profileId)?.querySelectorAll("[data-used-for-kind]") ?? [])].map((row) => row.getAttribute("data-used-for-kind"));
 
 beforeEach(() => {
   usedFor = USED_FOR;
@@ -150,28 +178,21 @@ beforeEach(() => {
   state.routing.setTable.mockClear();
 });
 
-describe("the Used for panel", () => {
-  it("starts every panel collapsed, even one with uses that can bill and kinds switched off", async () => {
-    await renderPage(undefined, { open: false });
-    for (const id of ["anthropic:max", "openai-codex:plus", "openai:default"]) {
-      expect(within(panel(id)).getByRole("button", { expanded: false })).toBeInTheDocument();
-      expect(panel(id).querySelector("[data-used-for-kind]")).toBeNull();
-    }
-    // The chevron is inline, after the summary text, in the same button.
-    const summary = within(panel("openai:default")).getByRole("button", { expanded: false });
-    // It is kept with the summary's last word (one no-wrap span), so a wrapped line never leaves it alone.
-    const tail = summary.lastElementChild as HTMLElement;
-    expect(tail.textContent?.trim().length).toBeGreaterThan(0);
-    expect(tail.lastElementChild?.tagName.toLowerCase()).toBe("svg");
+describe("the Used for section in the account window", () => {
+  it("keeps rows slim with no inline Used for panels until an account window is opened", async () => {
+    await renderPage();
+    expect(document.querySelectorAll("[data-used-for]")).toHaveLength(0);
+    expect(document.querySelectorAll("[data-used-for-kind]")).toHaveLength(0);
   });
 
-  it("still opens the panel a ?account= link names, and only that one", async () => {
+  it("opens the account window focused on Used for when a ?account= link names one", async () => {
     window.history.replaceState({}, "", "/admin/accounts?account=openai:default");
     try {
-      await renderPage(undefined, { open: false });
+      await renderPage();
       await waitFor(() => expect(kindsIn("openai:default").length).toBe(5));
-      expect(panel("anthropic:max").querySelector("[data-used-for-kind]")).toBeNull();
-      expect(panel("openai-codex:plus").querySelector("[data-used-for-kind]")).toBeNull();
+      expect(document.querySelector('[data-test-modal="openai:default"]')).toHaveAttribute("data-focus-section", "used-for");
+      expect(panel("anthropic:max")).toBeNull();
+      expect(panel("openai-codex:plus")).toBeNull();
     } finally {
       window.history.replaceState({}, "", "/");
     }
@@ -179,26 +200,24 @@ describe("the Used for panel", () => {
 
   it("draws the runtime's rows for each account, in its order, and no kind the runtime did not send", async () => {
     await renderPage();
+    const keyPanel = await openAccount("openai:default");
     expect(kindsIn("openai:default")).toEqual(["chat", "image-generation", "transcription", "spoken-replies", "embedding"]);
-    const key = within(panel("openai:default"));
+    const key = within(keyPanel);
     expect(key.getByRole("switch", { name: /^Spoken replies:/ })).toHaveAttribute("aria-checked", "true");
     expect(key.getByRole("switch", { name: /^Chat:/ })).toHaveAttribute("aria-checked", "false");
     expect(key.getAllByText("Pay per use")).toHaveLength(5);
-    expect(panel("openai:default").textContent).toContain("2 on, 3 off, 2 can bill");
   });
 
-  it("is one line on an account with nothing that can bill and nothing off, and opens on request", async () => {
-    await renderPage(undefined, { open: false });
-    const claude = panel("anthropic:max");
-    expect(claude.textContent).toContain("Used for Chat, Describing images and Reading PDFs. All in your plan.");
-    expect(claude.querySelector("[data-used-for-kind]")).toBeNull();
-    fireEvent.click(within(claude).getByRole("button", { expanded: false }));
+  it("shows a plan account's Used for rows inside its window when opened", async () => {
+    await renderPage();
+    await openAccount("anthropic:max");
     expect(kindsIn("anthropic:max")).toEqual(["chat", "image-description", "pdf-reading"]);
   });
 
   it("asks once before a use that can bill is switched on, and writes only on the yes", async () => {
     await renderPage();
-    fireEvent.click(within(panel("openai:default")).getByRole("switch", { name: /^Chat:/ }));
+    const keyPanel = await openAccount("openai:default");
+    fireEvent.click(within(keyPanel).getByRole("switch", { name: /^Chat:/ }));
     const dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByText("OpenAI bills for this.", { exact: false })).toBeInTheDocument();
     expect(calls("providers.setAccountPlace")).toEqual([]);
@@ -210,7 +229,8 @@ describe("the Used for panel", () => {
 
   it("writes nothing when the question is answered no", async () => {
     await renderPage();
-    fireEvent.click(within(panel("openai:default")).getByRole("switch", { name: /^Making images:/ }));
+    const keyPanel = await openAccount("openai:default");
+    fireEvent.click(within(keyPanel).getByRole("switch", { name: /^Making images:/ }));
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Keep it for when I pick it" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(calls("providers.setAccountPlace")).toEqual([]);
@@ -222,8 +242,10 @@ describe("the Used for panel", () => {
       "anthropic:max": { stepOpen: false, rows: [wire("chat", true, "in_your_plan"), wire("pdf-reading", false, "in_your_plan")] },
     };
     await renderPage();
-    fireEvent.click(within(panel("anthropic:max")).getByRole("switch", { name: /^Reading PDFs:/ }));
-    fireEvent.click(within(panel("openai:default")).getByRole("switch", { name: /^Embeddings:/ }));
+    const claudePanel = await openAccount("anthropic:max");
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Reading PDFs:/ }));
+    const keyPanel = await openAccount("openai:default");
+    fireEvent.click(within(keyPanel).getByRole("switch", { name: /^Embeddings:/ }));
     await waitFor(() =>
       expect(calls("providers.setAccountPlace")).toEqual([
         { profileId: "anthropic:max", kind: "pdf-reading", place: "routable" },
@@ -235,11 +257,12 @@ describe("the Used for panel", () => {
 
   it("draws the runtime's answer after a write it refused, not the switch as it was moved", async () => {
     await renderPage();
+    await openAccount("openai:default");
     const base = state.request.getMockImplementation();
     state.request.mockImplementation(async (method: string, params: Record<string, unknown> = {}) =>
       method === "providers.setAccountPlace" ? { ok: false, error: { message: "refused" } } : base?.(method, params),
     );
-    const spoken = () => within(panel("openai:default")).getByRole("switch", { name: /^Spoken replies:/ });
+    const spoken = () => within(panel("openai:default")!).getByRole("switch", { name: /^Spoken replies:/ });
     fireEvent.click(spoken());
     await waitFor(() => expect(state.toast.error).toHaveBeenCalledWith(expect.stringContaining("refused")));
     await waitFor(() => expect(spoken()).toHaveAttribute("aria-checked", "true"));
@@ -247,13 +270,14 @@ describe("the Used for panel", () => {
 
   it("says how many models allowed one by one went with the provider's last account", async () => {
     await renderPage();
+    const keyPanel = await openAccount("openai:default");
     const base = state.request.getMockImplementation();
     state.request.mockImplementation(async (method: string, params: Record<string, unknown> = {}) =>
       method === "providers.setAccountPlace"
         ? { ok: true, payload: { ok: true, clearedAllowed: ["openai/tts-1", "openai/gpt-4o-mini-tts"] } }
         : base?.(method, params),
     );
-    fireEvent.click(within(panel("openai:default")).getByRole("switch", { name: /^Spoken replies:/ }));
+    fireEvent.click(within(keyPanel).getByRole("switch", { name: /^Spoken replies:/ }));
     await waitFor(() => expect(state.toast.success).toHaveBeenCalledWith(expect.stringContaining("2 models allowed one by one")));
   });
 });
@@ -275,8 +299,9 @@ describe("why a use is where it is", () => {
       },
     };
     await renderPage();
+    const keyPanel = await openAccount("openai:default");
     const note = (kind: string) =>
-      panel("openai:default").querySelector(`[data-used-for-kind="${kind}"] [data-used-for-note]`)?.textContent;
+      keyPanel.querySelector(`[data-used-for-kind="${kind}"] [data-used-for-note]`)?.textContent;
     expect(note("chat")).toBe("Off: Claude and ChatGPT cover Chat.");
     expect(note("image-generation")).toBe("Off: ChatGPT covers Making images.");
     expect(note("transcription")).toBe("Off: only when you pick it.");
@@ -295,36 +320,45 @@ describe("the top line", () => {
 
   it("starts collapsed, as one line with the count", async () => {
     await renderPage();
-    const line = document.querySelector('[data-bill-line="bills"]') as HTMLElement;
+    const line = await waitFor(() => {
+      const el = document.querySelector('[data-bill-line="bills"]') as HTMLElement | null;
+      if (!el) throw new Error("bill line not rendered");
+      return el;
+    });
     expect(line.textContent).toContain("2 uses can add to a bill");
     expect(toggle().getAttribute("aria-expanded")).toBe("false");
     expect(line.textContent).not.toContain("Spoken replies and Embeddings, on OpenAI.");
     expect(within(line).queryByRole("button", { name: "Show OpenAI" })).toBeNull();
   });
 
-  it("opens on a click to name each use that can add to a bill with its account, and Show opens that account", async () => {
-    await renderPage(undefined, { open: false });
+  it("opens on a click to name each use that can add to a bill with its account, and Show opens that account window on Used for", async () => {
+    await renderPage();
+    await waitFor(() => expect(toggle()).not.toBeNull());
     fireEvent.click(toggle());
     const line = document.querySelector('[data-bill-line="bills"]') as HTMLElement;
     expect(toggle().getAttribute("aria-expanded")).toBe("true");
     expect(line.textContent).toContain("Spoken replies and Embeddings, on OpenAI.");
-    // The key's panel is collapsed until Show opens it.
+    // No modal open until Show opens it.
     expect(kindsIn("openai:default")).toEqual([]);
     fireEvent.click(within(line).getByRole("button", { name: "Show OpenAI" }));
     await waitFor(() => expect(kindsIn("openai:default").length).toBe(5));
+    expect(document.querySelector('[data-test-modal="openai:default"]')).toHaveAttribute("data-focus-section", "used-for");
   });
 
   it("remembers whether it was left open, in this browser", async () => {
     await renderPage();
+    await waitFor(() => expect(toggle()).not.toBeNull());
     fireEvent.click(toggle());
     expect(window.localStorage.getItem(BILL_LINE_OPEN_KEY)).toBe("1");
     cleanup();
     await renderPage();
+    await waitFor(() => expect(toggle()).not.toBeNull());
     expect(toggle().getAttribute("aria-expanded")).toBe("true");
     fireEvent.click(toggle());
     expect(window.localStorage.getItem(BILL_LINE_OPEN_KEY)).toBe("0");
     cleanup();
     await renderPage();
+    await waitFor(() => expect(toggle()).not.toBeNull());
     expect(toggle().getAttribute("aria-expanded")).toBe("false");
   });
 
@@ -337,6 +371,7 @@ describe("the top line", () => {
     });
     try {
       await renderPage();
+      await waitFor(() => expect(toggle()).not.toBeNull());
       expect(toggle().getAttribute("aria-expanded")).toBe("false");
       fireEvent.click(toggle());
       expect(toggle().getAttribute("aria-expanded")).toBe("true");
@@ -355,9 +390,7 @@ describe("the top line", () => {
 
     // A legacy key the runtime gives no answer for is no evidence that nothing bills.
     const env = { id: "groq:env", provider: "groq", source: "env", type: "api_key", preview: "gsk_" };
-    answer([CLAUDE, env]);
-    render(<ProvidersSection />);
-    await waitFor(() => expect(panel("anthropic:max")).not.toBeNull());
+    await renderPage([CLAUDE, env]);
     expect(document.querySelector("[data-bill-line]")).toBeNull();
   });
 
@@ -384,7 +417,7 @@ describe("the top line", () => {
 });
 
 describe("an account whose last step was closed early", () => {
-  it("offers the step again, and closing it once more writes nothing", async () => {
+  it("shows Finish setup on the row, offers the step in the account window, and closing it once more writes nothing", async () => {
     usedFor = {
       ...USED_FOR,
       "openai:default": {
@@ -396,6 +429,8 @@ describe("an account whose last step was closed early", () => {
       },
     };
     await renderPage([CLAUDE, CHATGPT, { ...KEY, placeStepOpen: true }]);
+    expect(document.querySelector('[data-step-offered-chip="openai:default"]')).toHaveTextContent("Finish setup");
+    await openAccount("openai:default");
     fireEvent.click(screen.getByRole("button", { name: "Choose what it is used for" }));
     const dialog = await screen.findByRole("dialog");
     expect(await within(dialog).findByText("OpenAI is connected")).toBeInTheDocument();

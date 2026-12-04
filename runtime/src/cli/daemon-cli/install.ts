@@ -4,7 +4,7 @@ import { DEFAULT_GATEWAY_DAEMON_RUNTIME, isGatewayDaemonRuntime } from "../../co
 import { resolveGatewayInstallToken } from "../../commands/gateway-install-token.js";
 import { readBestEffortConfig, resolveGatewayPort } from "../../config/config.js";
 import { resolveGatewayService } from "../../daemon/service.js";
-import { isNonFatalSystemdInstallProbeError } from "../../daemon/systemd.js";
+import { ensureSystemdKillModeDropIn, isNonFatalSystemdInstallProbeError } from "../../daemon/systemd.js";
 import { defaultRuntime } from "../../runtime.js";
 import { formatCliCommand } from "../command-format.js";
 import { buildDaemonServiceSnapshot, installDaemonServiceAndEmit } from "./response.js";
@@ -77,6 +77,18 @@ export async function runDaemonInstall(opts: DaemonInstallOptions) {
           defaultRuntime.log(message);
         }
       } else {
+        if (process.platform === "linux") {
+          const killModeResult = await ensureSystemdKillModeDropIn(process.env);
+          if (killModeResult.status === "applied") {
+            const message =
+              "Applied systemd KillMode=mixed drop-in (60-killmode-mixed.conf) while preserving existing unit settings.";
+            if (json) {
+              warnings.push(message);
+            } else {
+              defaultRuntime.log(message);
+            }
+          }
+        }
         emit({
           ok: true,
           result: "already-installed",

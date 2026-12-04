@@ -133,7 +133,9 @@ type SnapshotWorkerReply =
 /** Runs one `eval` worker to completion and returns the one message it posts. */
 export function runEvalWorker<T>(source: string, workerData: unknown): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const worker = new Worker(source, { eval: true, workerData });
+    // Plain CJS eval worker using only Node built-ins: clear execArgv so parent
+    // flags such as --import tsx or --input-type=module are not inherited.
+    const worker = new Worker(source, { eval: true, execArgv: [], workerData });
     let settled = false;
     worker.once("message", (message: T) => {
       settled = true;
@@ -212,13 +214,23 @@ export function createSqliteSnapshotSync(
   const timeoutMs = options.timeoutMs ?? SQLITE_SNAPSHOT_SYNC_TIMEOUT_MS;
   const worker = new Worker(SNAPSHOT_WORKER_SOURCE, {
     eval: true,
+    // Plain CJS eval worker using only Node built-ins: clear execArgv so parent
+    // flags such as --import tsx or --input-type=module are not inherited.
+    execArgv: [],
     workerData: { sourcePath, destinationPath, rate: options.rate ?? DEFAULT_RATE, done, replyPort },
     transferList: [replyPort],
   });
   // The worker reports its own failures as a reply. A fault outside that (it
-  // could not start) has no reply, and is what the wait's limit turns into an
-  // error; without a listener the event would be an uncaught exception later.
-  worker.on("error", () => {});
+  // could not start) has no reply: wake the wait right away instead of parking
+  // for the full timeout, and keep an error listener so it never becomes an
+  // uncaught exception.
+  const wakeOnFault = () => {
+    if (Atomics.compareExchange(done, 0, 0, 1) === 0) {
+      Atomics.notify(done, 0);
+    }
+  };
+  worker.on("error", wakeOnFault);
+  worker.on("exit", wakeOnFault);
   worker.unref();
   let reply: SnapshotWorkerReply | undefined;
   try {

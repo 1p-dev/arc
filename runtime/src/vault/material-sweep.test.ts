@@ -3,6 +3,7 @@
 // pid decided by the test unless the test says it is using a real one.
 
 import { spawn, spawnSync } from "node:child_process";
+import { randomInt } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -418,7 +419,13 @@ linuxOnly("a dead launcher whose command is still running", () => {
   });
 
   it("keeps the directory of a real process that has the path in its environment, and removes it when that process ends", async () => {
-    const directory = launcherDir(DEAD);
+    // Scans the real /proc by directory basename and launcher pid/group, so use a unique name and
+    // a freshly exited pid rather than DEAD (which parallel sibling material-lock.test.ts also holds).
+    const deadLauncherPid = spawnSync(process.execPath, ["-e", ""]).pid;
+    expect(deadLauncherPid).toBeGreaterThan(1);
+    const directory = launcherDir(
+      `.player-one-vault-materials-${deadLauncherPid}-${randomInt(100_000_000, 1_000_000_000)}`,
+    );
     const child = spawn("sleep", ["60"], {
       env: { ...process.env, KEY_FILE: `${directory}/material-1` },
       stdio: "ignore",
@@ -433,9 +440,11 @@ linuxOnly("a dead launcher whose command is still running", () => {
       );
       expect(fs.existsSync(directory)).toBe(true);
     } finally {
-      const ended = new Promise((resolve) => child.once("exit", resolve));
-      child.kill("SIGKILL");
-      await ended;
+      if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) {
+        const ended = new Promise((resolve) => child.once("exit", resolve));
+        child.kill("SIGKILL");
+        await ended;
+      }
     }
 
     await expect(sweepStaleVaultMaterialDirs({ roots: [root], isPidAlive: () => false })).resolves.toEqual(

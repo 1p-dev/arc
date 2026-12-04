@@ -122,6 +122,11 @@ export interface VaultItemProvenance {
   importedAt?: number;
   conflictGroupId?: string;
   duplicateOf?: string;
+  /**
+   * The one connection endpoint a key the gateway made for a router may go to (`router-minted`,
+   * `gateway/router-panel/client-key.ts`). Written only by the gateway; changing it is the operator's alone.
+   */
+  boundEndpoint?: string;
 }
 export interface VaultItemMetadata {
   kind: VaultItemKind;

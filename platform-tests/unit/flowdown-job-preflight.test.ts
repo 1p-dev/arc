@@ -1375,6 +1375,116 @@ Do it.
     expect(created.id).toEqual(expect.any(String));
   });
 
+  it("verifies a full job_run revise workflow through Pi validation without duplicating permit sub-schemas", async () => {
+    for (const schema of [JobRunInput.properties.workflow, JobProvideInputInput.properties.workflow]) {
+      expect(schema.description).toContain("job_create.workflow");
+      expect(schema.description).toContain("flowdown_check_capabilities");
+      for (const field of ["credentials", "operatorPreflight", "readiness", "dispatchPermit"]) {
+        expect(schema.properties).not.toHaveProperty(field);
+      }
+    }
+
+    const originalSource = "# Flow: preflight-example\n\n## Trigger\n\nManual run.\n\n## Steps\n\n### Process\n\nProcess the input.\n";
+    const original = createSignedFlow({ source: originalSource });
+    const running = await createRunningFlowdownJob(original.workflow, "validated-job-run-revise");
+    const baseBuild = createFlowBuild({
+      workspaceId: setup.defaultWorkspace.id,
+      flowName: "preflight-example",
+      flowPath: original.flowPath,
+      executionProjectId: setup.project.id,
+      artifact: {
+        command: "node",
+        args: ["artifact.mjs"],
+        cwd: dirname(original.flowPath),
+      },
+      status: "built",
+    });
+    getDb().prepare("UPDATE runs SET status = 'done' WHERE id = ?").run(running.runId);
+    const completedJob = await getJob(running.jobId);
+    if (!completedJob) throw new Error("missing completed Flowdown job");
+    completedJob.status = "completed";
+    await saveJob(completedJob);
+
+    const revised = createSignedFlow({
+      source: originalSource.replace("Process the input.", "Validate input before processing."),
+    });
+    const rawReviseArgs = {
+      jobId: running.jobId,
+      resumeRunId: running.runId,
+      task: "Apply the sealed validation revision and re-accept the build.",
+      workflow: {
+        ...revised.workflow,
+        operation: "revise" as const,
+        baseBuildId: baseBuild.id,
+      },
+    };
+    const validatedReviseArgs = validateToolArguments(
+      {
+        name: "job_run",
+        description: "",
+        parameters: JobRunInput as never,
+      },
+      {
+        type: "toolCall",
+        id: "validated-job-run-revise",
+        name: "job_run",
+        arguments: rawReviseArgs,
+      },
+    ) as typeof rawReviseArgs;
+
+    expect(validatedReviseArgs.workflow.dispatchPermit.readinessReportId).toBeNull();
+    const runResult = await createJobRunTool(
+      2,
+      setup.defaultWorkspace.localPath,
+      {
+        agentId: "main",
+        sessionKey: "agent:main:aa:validated-job-run-revise",
+        projectId: setup.project.id,
+      },
+    ).execute("validated-job-run-revise", validatedReviseArgs);
+    const runDetails = JSON.parse(String(runResult.content.at(-1)?.text));
+    expect(runDetails).toMatchObject({
+      runId: running.runId,
+      sessionKey: running.coordinatorSessionKey,
+      resumed: true,
+    });
+    const resumedJob = await getJob(running.jobId);
+    expect(resumedJob?.team.config.workflow).toMatchObject({
+      kind: "flowdown-compile",
+      operation: "revise",
+      baseBuildId: baseBuild.id,
+      verification: {
+        sourceHash: revised.permit.sourceHash,
+        operation: "revise",
+        baseBuildId: baseBuild.id,
+      },
+    });
+
+    const rawProvideArgs = {
+      jobId: running.jobId,
+      answer: "Use the amended validation step.",
+      workflow: {
+        ...revised.workflow,
+        operation: "compile" as const,
+      },
+    };
+    const validatedProvideArgs = validateToolArguments(
+      {
+        name: "job_provide_input",
+        description: "",
+        parameters: JobProvideInputInput as never,
+      },
+      {
+        type: "toolCall",
+        id: "validated-job-provide-input",
+        name: "job_provide_input",
+        arguments: rawProvideArgs,
+      },
+    ) as typeof rawProvideArgs;
+    expect(validatedProvideArgs.workflow.dispatchPermit.readinessReportId).toBeNull();
+    expect(validatedProvideArgs.workflow.operatorPreflight.token).toBe(revised.permit.token);
+  });
+
   it("stores only a server-created verification snapshot on an accepted job", async () => {
     const fixture = createSignedFlow();
     const created = await createFlowdownJob({

@@ -95,9 +95,7 @@ export const OUTSIDE_ROUTING_TOOL_RULE =
 
 /** The `instruction` param's words, after the tool's own actions: which of the operator's recorded words to read. */
 export const OUTSIDE_ROUTING_INSTRUCTION_PARAM =
-  "the operator's words that name it, which Arc reads itself: 'message' (the words that started this turn: " +
-  "their own message, or a scheduled job they wrote), 'pins' (inside an arc they approved: the brief and directives " +
-  "pinned to you by your manager or the operator), or leave it out to read both. Anything else asks the operator on a card.";
+  "which recorded operator words to check ('message', 'pins', or omit to check both). Anything else asks the operator on a card.";
 
 /**
  * The warning a tool's answer carries whenever an agent's choice lands on a
@@ -105,9 +103,16 @@ export const OUTSIDE_ROUTING_INSTRUCTION_PARAM =
  * or it asked on a card: it bills per token, it is not to be done unasked, and
  * where the switch stands.
  */
-export function outsideRoutingWarning(params: { subject: string; agentsMayAsk: boolean; toldBy?: string }): string {
+export function outsideRoutingWarning(params: {
+  subject: string;
+  agentsMayAsk: boolean;
+  toldBy?: string;
+  /** When explicitly false (in-plan/included/free account), omit any "may bill per use" billing language. */
+  canBill?: boolean;
+}): string {
+  const billingClause = params.canBill === false ? "" : ", and it may bill per use";
   return [
-    `${params.subject} is used only when picked: Arc does not use it by itself (its account's switch for the kind is off on Accounts, or the operator switched the model off), and it may bill per use.`,
+    `${params.subject} is used only when picked: Arc does not use it by itself (its account's switch for the kind is off on Accounts, or the operator switched the model off)${billingClause}.`,
     "Do not choose a model like this unless the operator asked for it.",
     params.toldBy ? `You chose it because ${params.toldBy} names it.` : undefined,
     params.agentsMayAsk
@@ -118,10 +123,11 @@ export function outsideRoutingWarning(params: { subject: string; agentsMayAsk: b
     .join(" ");
 }
 
-/** The refusal while the switch is off: no card, and where the operator picks it. */
-export function outsideRoutingSwitchOffRefusal(subject: string): string {
+/** The refusal while the switch is off: no card, and where the operator picks it. Only mentions billing when `canBill !== false`. */
+export function outsideRoutingSwitchOffRefusal(subject: string, opts?: { canBill?: boolean }): string {
+  const billingPhrase = opts?.canBill === false ? "" : " and may bill per use";
   return (
-    `Not changed: ${subject} is used only when picked and may bill per use, and the operator has not allowed agents ` +
+    `Not changed: ${subject} is used only when picked${billingPhrase}, and the operator has not allowed agents ` +
     `to ask for it ("${AGENTS_MAY_ASK_SWITCH_NAME}" is off), so no agent can choose it and no card can ask. ` +
     "The operator can pick it in the model picker. Nothing was asked."
   );

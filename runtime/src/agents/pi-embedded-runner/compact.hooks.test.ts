@@ -19,6 +19,7 @@ import {
   createTestHarnessContextWrapperMock,
   ensureRuntimePluginsLoaded,
   estimateTokensMock,
+  getSessionEntryMock,
   hookRunner,
   loadWorkspaceSkillEntriesMock,
   loadCompactHooksHarness,
@@ -42,6 +43,7 @@ let compactTesting: typeof import("./compact.js").__testing;
 let getApiProvider: typeof import("../pi-api-registry.js").getApiProvider;
 let unregisterApiProviders: typeof import("../pi-api-registry.js").unregisterApiProviders;
 let onSessionTranscriptUpdate: typeof import("../../sessions/transcript-events.js").onSessionTranscriptUpdate;
+let embeddedLogger: typeof import("./logger.js").log;
 let resolveCompactionPolicySpy: Awaited<ReturnType<typeof loadCompactHooksHarness>>["resolveCompactionPolicySpy"];
 
 const TEST_SESSION_ID = "session-1";
@@ -104,6 +106,7 @@ beforeAll(async () => {
   getApiProvider = loaded.getApiProvider;
   unregisterApiProviders = loaded.unregisterApiProviders;
   onSessionTranscriptUpdate = loaded.onSessionTranscriptUpdate;
+  embeddedLogger = (await import("./logger.js")).log;
   resolveCompactionPolicySpy = loaded.resolveCompactionPolicySpy;
 });
 
@@ -929,6 +932,139 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
     expect(requested?.request).toMatchObject({ requestSource: "auto", autoCause: "overflow" });
   });
 
+  it("passes due pre-compaction pins to the completed notice on asked-for and unreminded auto compactions, and omits them when reminded", async () => {
+    const status = await import("../compaction-status.js");
+    const writeLive = vi.mocked(status.appendCompactionStatusToLiveSession);
+    const duePin = {
+      id: "file:a1b2c3d4",
+      kind: "file" as const,
+      value: "arc/WORKING.md",
+      by: { operator: true as const },
+      at: 1_000,
+      triggers: ["pre-compaction" as const],
+    };
+    const baseBranch = [
+      {
+        type: "message",
+        id: "t1-u",
+        parentId: null,
+        timestamp: 1,
+        message: { role: "user", content: "request 1", timestamp: 1 },
+      },
+      {
+        type: "message",
+        id: "t1-a",
+        parentId: "t1-u",
+        timestamp: 2,
+        message: { role: "assistant", content: [{ type: "text", text: "answer 1" }], stopReason: "stop", timestamp: 2 },
+      },
+      {
+        type: "message",
+        id: "t2-u",
+        parentId: "t1-a",
+        timestamp: 3,
+        message: { role: "user", content: "request 2", timestamp: 3 },
+      },
+      {
+        type: "message",
+        id: "t2-a",
+        parentId: "t2-u",
+        timestamp: 4,
+        message: { role: "assistant", content: [{ type: "text", text: "answer 2" }], stopReason: "stop", timestamp: 4 },
+      },
+    ];
+    const remindedBranch = [
+      baseBranch[0],
+      baseBranch[1],
+      {
+        type: "message",
+        id: "n-80",
+        parentId: "t1-a",
+        timestamp: 2.5,
+        message: {
+          role: "user",
+          content: "[system] [Context notice]",
+          playerOneSystem: {
+            type: "context-notice",
+            severity: "info",
+            forwardToModel: true,
+            data: { mark: 80, triggeredPins: [duePin.id] },
+          },
+        },
+      },
+      { ...baseBranch[2], parentId: "n-80" },
+      baseBranch[3],
+    ];
+    sessionCompactImpl.mockResolvedValue({
+      summary: "summary",
+      firstKeptEntryId: "t2-u",
+      tokensBefore: 120,
+      details: { ok: true },
+    });
+
+    const runCase = async (opts: {
+      requestSource: "user" | "agent" | "auto";
+      trigger: "manual" | "local_player_one";
+      branch: unknown[];
+      confirmedPins?: string[];
+    }) => {
+      writeLive.mockClear();
+      getSessionEntryMock.mockReturnValue({
+        sessionId: "session-due-pins",
+        pins: [duePin],
+        loadedTools: ["journal"],
+      });
+      sanitizeSessionHistoryMock.mockImplementation(async (params: { messages: unknown[] }) => {
+        Object.assign(sessionManagerRef.current ?? {}, { getBranch: vi.fn(() => opts.branch) });
+        return params.messages;
+      });
+      const result = await compactEmbeddedPiSessionDirect({
+        sessionId: "session-due-pins",
+        runId: `run-${opts.requestSource}`,
+        diagId: `diag-${opts.requestSource}`,
+        sessionKey: "agent:main:aa:due-pins",
+        sessionFile: "/tmp/session.jsonl",
+        workspaceDir: "/tmp",
+        trigger: opts.trigger,
+        requestSource: opts.requestSource,
+        ...(opts.confirmedPins ? { confirmedPins: opts.confirmedPins } : {}),
+        force: true,
+        tokenBudget: 32_000,
+      });
+      expect(result.ok, JSON.stringify(result)).toBe(true);
+      return writeLive.mock.calls.map(([params]) => params).find((params) => params.state === "completed");
+    };
+
+    // Asked-for (user /compact or button): names due pins even if an 80% notice existed earlier.
+    const userCompleted = await runCase({ requestSource: "user", trigger: "manual", branch: remindedBranch });
+    expect(userCompleted?.duePreCompactionPins).toEqual([duePin]);
+
+    // Asked-for (agent oc_subagents compact) after confirming its pins at the gate: omits confirmed pins.
+    const agentConfirmed = await runCase({
+      requestSource: "agent",
+      trigger: "local_player_one",
+      branch: baseBranch,
+      confirmedPins: [duePin.id],
+    });
+    expect(agentConfirmed?.duePreCompactionPins).toBeUndefined();
+
+    // Asked-for (agent) with an unconfirmed pin: still names it.
+    const agentUnconfirmed = await runCase({
+      requestSource: "agent",
+      trigger: "local_player_one",
+      branch: baseBranch,
+    });
+    expect(agentUnconfirmed?.duePreCompactionPins).toEqual([duePin]);
+
+    // Auto with no reminder (lowered ceiling or idle): names due pins.
+    const autoUnreminded = await runCase({ requestSource: "auto", trigger: "local_player_one", branch: baseBranch });
+    expect(autoUnreminded?.duePreCompactionPins).toEqual([duePin]);
+
+    // Auto with an 80% reminder followed by an assistant reply: omits due pins.
+    const autoReminded = await runCase({ requestSource: "auto", trigger: "local_player_one", branch: remindedBranch });
+    expect(autoReminded?.duePreCompactionPins).toBeUndefined();
+  });
+
   it("emits the live compaction activity from the manual direct path", async () => {
     // A manual /compact takes THIS path, not the in-run one. The 2026-08-08
     // liveness work missed it, so the durable notice appeared with no banner
@@ -1573,6 +1709,155 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
     });
 
     expect(createPlayerOneCodingToolsMock).toHaveBeenCalledWith(expect.objectContaining({ agentId: "helper" }));
+  });
+
+  it("writes the compaction report row with startedBy into compaction_reports immediately on compaction end", async () => {
+    const { getCompactionReport } = await import("../../gateway/compaction-reports-store.js");
+    const sessionKey = "agent:general:subagent:a2a-8501ed9e-7732-41ac-b314-4ffbe39f4423";
+    const operationId = "cmp-idle-write-through";
+    const persistedEntry = {
+      type: "compaction",
+      id: "cmp-entry-8501",
+      parentId: "prior-1",
+      timestamp: "2026-12-02T00:18:52.500Z",
+      summary: "Idle compaction summary persisted immediately.",
+      firstKeptEntryId: "entry-1",
+      tokensBefore: 194_300,
+      details: {
+        operationId,
+        coveredRange: {
+          firstEntryId: "e-1",
+          lastEntryId: "e-20",
+          firstTurnNo: 1,
+          lastTurnNo: 5,
+          fromTs: 1_000,
+          toTs: 5_000,
+        },
+      },
+    };
+    sanitizeSessionHistoryMock.mockImplementationOnce(async (params: { messages: unknown[] }) => {
+      Object.assign(sessionManagerRef.current ?? {}, {
+        getBranch: vi.fn(() => [persistedEntry]),
+        getEntries: vi.fn(() => [persistedEntry]),
+      });
+      return params.messages;
+    });
+    sessionCompactImpl.mockResolvedValueOnce({
+      summary: persistedEntry.summary,
+      firstKeptEntryId: persistedEntry.firstKeptEntryId,
+      tokensBefore: persistedEntry.tokensBefore,
+      details: persistedEntry.details,
+    });
+    const result = await compactEmbeddedPiSessionDirect({
+      sessionId: TEST_SESSION_ID,
+      runId: `compact-${operationId}`,
+      operationId,
+      sessionKey,
+      sessionFile: TEST_SESSION_FILE,
+      workspaceDir: TEST_WORKSPACE_DIR,
+      trigger: "manual",
+      requestSource: "auto",
+      autoCause: "idle",
+    });
+    expect(result.ok && result.compacted).toBe(true);
+    const saved = getCompactionReport(sessionKey, operationId);
+    expect(saved).toMatchObject({
+      sessionKey,
+      operationId,
+      compactionEntryId: "cmp-entry-8501",
+      report: persistedEntry.summary,
+      startedBy: "idle",
+    });
+  });
+
+  it("logs trigger=idle mechanism=manual in compaction-diag for idle compactions and keeps manual for operator compactions", async () => {
+    const enabledSpy = vi.spyOn(embeddedLogger, "isEnabled").mockReturnValue(true);
+    const debugSpy = vi.spyOn(embeddedLogger, "debug").mockImplementation(() => {});
+    const warnSpy = vi.spyOn(embeddedLogger, "warn").mockImplementation(() => {});
+    try {
+      await compactEmbeddedPiSessionDirect({
+        sessionId: TEST_SESSION_ID,
+        runId: "compact-cmp-idle-1",
+        sessionKey: TEST_SESSION_KEY,
+        sessionFile: TEST_SESSION_FILE,
+        workspaceDir: TEST_WORKSPACE_DIR,
+        trigger: "manual",
+        requestSource: "auto",
+        autoCause: "idle",
+      });
+      const idleLines = debugSpy.mock.calls.map(([line]) => String(line));
+      expect(
+        idleLines.some(
+          (line) =>
+            line.includes("[compaction-diag] start runId=compact-cmp-idle-1") &&
+            line.includes("trigger=idle mechanism=manual"),
+        ),
+      ).toBe(true);
+      expect(
+        idleLines.some(
+          (line) =>
+            line.includes("[compaction-diag] end runId=compact-cmp-idle-1") &&
+            line.includes("trigger=idle mechanism=manual"),
+        ),
+      ).toBe(true);
+
+      debugSpy.mockClear();
+      await compactEmbeddedPiSessionDirect({
+        sessionId: TEST_SESSION_ID,
+        runId: "compact-cmp-manual-1",
+        sessionKey: TEST_SESSION_KEY,
+        sessionFile: TEST_SESSION_FILE,
+        workspaceDir: TEST_WORKSPACE_DIR,
+        trigger: "manual",
+        requestSource: "user",
+      });
+      const manualLines = debugSpy.mock.calls.map(([line]) => String(line));
+      expect(
+        manualLines.some(
+          (line) =>
+            line.includes("[compaction-diag] start runId=compact-cmp-manual-1") &&
+            line.includes("trigger=manual mechanism=manual"),
+        ),
+      ).toBe(true);
+      expect(
+        manualLines.some(
+          (line) =>
+            line.includes("[compaction-diag] end runId=compact-cmp-manual-1") &&
+            line.includes("trigger=manual mechanism=manual"),
+        ),
+      ).toBe(true);
+
+      warnSpy.mockClear();
+      resolveModelMock.mockReturnValueOnce({
+        model: null,
+        error: "Unknown model: openai/fake",
+        authStorage: { setRuntimeApiKey: vi.fn() },
+        modelRegistry: {},
+      });
+      await compactEmbeddedPiSessionDirect({
+        sessionId: TEST_SESSION_ID,
+        runId: "compact-cmp-idle-fail",
+        sessionKey: TEST_SESSION_KEY,
+        sessionFile: TEST_SESSION_FILE,
+        workspaceDir: TEST_WORKSPACE_DIR,
+        trigger: "manual",
+        requestSource: "auto",
+        autoCause: "idle",
+      });
+      const failLines = warnSpy.mock.calls.map(([line]) => String(line));
+      expect(
+        failLines.some(
+          (line) =>
+            line.includes("[compaction-diag] end runId=compact-cmp-idle-fail") &&
+            line.includes("trigger=idle mechanism=manual") &&
+            line.includes("outcome=failed"),
+        ),
+      ).toBe(true);
+    } finally {
+      enabledSpy.mockRestore();
+      debugSpy.mockRestore();
+      warnSpy.mockRestore();
+    }
   });
 
   it("aborts in-flight compaction when the caller abort signal fires", async () => {

@@ -34,11 +34,21 @@ import { resolveAgentName } from "../agent-name.js";
 import { harnessSessionHasArcMcp } from "../harness-permissions/index.js";
 import { joinPromptFileBlocks } from "../prompt/file-blocks.js";
 import { readHarnessInstructionFiles, readHarnessRole } from "./hand-over-files.js";
-import { harnessSessionBrief } from "./hand-over-session.js";
+import { buildHarnessSessionBrief, harnessSessionBrief } from "./hand-over-session.js";
 import { HARNESS_HOME_INSTRUCTIONS_FILE, HARNESS_HOME_ROLE_FILE } from "./home.js";
 import { type HarnessAgentTarget, resolveHarnessAgentTarget } from "./start-target.js";
 
 const log = createSubsystemLogger("agent-harness");
+
+/**
+ * What every harness session is told to do when Arc's tools fail to load
+ * (Frank, 1 Dec 2026, after T-137011162840): stop rather than run blind. Owned
+ * by the code preamble here rather than `DEFAULT_HARNESS_PRACTICES`, so every
+ * installation receives it regardless of whether its `HARNESS-AGENTS.md` was
+ * edited, emptied, or left untouched from an earlier release.
+ */
+export const HARNESS_MISSING_TOOLS_RULE =
+  "If Arc's tools you need cannot be loaded (journal, teammate, run notices, memory search), stop before any work and tell whoever started you what is missing, then wait for their instructions. Never carry on without them. If you cannot reach them at all, say so as your answer and end.";
 
 export type HarnessHandOverInput = {
   agentId: string;
@@ -47,7 +57,13 @@ export type HarnessHandOverInput = {
   cwdSubfolder?: string;
 };
 
-export type HarnessHandOver = { cwd: string; extraDirs: string[]; systemPrompt: string };
+export type HarnessHandOver = {
+  cwd: string;
+  extraDirs: string[];
+  systemPrompt: string;
+  inArc: boolean;
+  arcSkill: boolean;
+};
 
 /** What the hand-over reads besides the agent's own files; the real ones unless a test gives its own. */
 export type HarnessHandOverDeps = {
@@ -91,16 +107,27 @@ export async function buildHarnessHandOver(
 ): Promise<HarnessHandOver> {
   const target = harnessTargetOrThrow(input.agentId, input.cwdSubfolder);
   const connected = deps.hasArcMcp({ sessionKey: input.sessionKey });
-  const [agentPart, sessionPart] = await Promise.all([
+  const [agentPart, sessionDetails] = await Promise.all([
     buildHarnessAgentBrief(target, input.sessionKey, deps, connected),
-    deps.sessionPart({ sessionKey: input.sessionKey, starterSessionKey: input.starterSessionKey, connected }),
+    deps.sessionPart === harnessSessionBrief
+      ? buildHarnessSessionBrief({
+          sessionKey: input.sessionKey,
+          starterSessionKey: input.starterSessionKey,
+          connected,
+        })
+      : deps
+          .sessionPart({ sessionKey: input.sessionKey, starterSessionKey: input.starterSessionKey, connected })
+          .then((brief) => ({ brief, inArc: false, arcSkill: false })),
   ]);
+  const sessionPart = sessionDetails.brief;
   return {
     cwd: target.cwd,
     // Its home is open to it from a folder inside, so it can read and update its own files. On a paired
     // computer its home here is not there, and the transport starts it in its home on that computer (lane B).
     extraDirs: target.machine !== null || target.cwd === target.home ? [] : [target.home],
     systemPrompt: deps.hostRules(joinPromptFileBlocks([agentPart, ...(sessionPart ? [sessionPart] : [])])),
+    inArc: sessionDetails.inArc,
+    arcSkill: sessionDetails.arcSkill,
   };
 }
 
@@ -188,11 +215,12 @@ async function buildHarnessAgentBrief(
       // Its harness's own messaging between its sessions stays its own (Frank, 21 Nov), so the line names both.
       `This session is one of your chats in Arc, as agent \`${target.agentId}\`.${
         connected
-          ? " You reach Arc's other agents and chats with `teammate` on the Player One MCP; your harness's own messaging, where it has one, reaches only its own sessions."
+          ? " You reach Arc's existing agents and chats with `teammate_send` on the Player One MCP (load `teammate` with `tools_load` only when you need to start a new chat); your harness's own messaging, where it has one, reaches only its own sessions."
           : ""
       }`,
       ...home,
       "When you move into a repository, read its own instruction files (such as AGENTS.md or CLAUDE.md) and follow them; Arc never writes those files for you.",
+      HARNESS_MISSING_TOOLS_RULE,
       // Searching and the journal are the session part's (`HARNESS_JOURNAL_SEARCH_BRIEF`), said once there.
       "What your starter or the person writes to you comes after these instructions, and where the two differ, theirs wins.",
     ].join("\n"),

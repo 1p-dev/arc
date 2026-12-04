@@ -6,10 +6,8 @@ import {
   logJobIgnoresSubagentsModel,
   logKindRouteDecision,
   logModelRouteDecision,
-  logPinMovedToPlan,
   MODEL_ROUTE_DECISION_EVT,
   modelRouteDecisionFields,
-  PIN_MOVED_TO_PLAN_EVT,
 } from "./decision-log.js";
 import type { KindRow } from "./kind-resolver.js";
 import type { ResolvedRoute } from "./router.js";
@@ -148,21 +146,6 @@ describe("the kind decision line", () => {
   it("says none when nothing can serve", () => {
     logKindRouteDecision("embedding", { candidates: [], passedOver: [] });
     expect(lines[0]).toContain("first=none");
-  });
-});
-
-describe("the pin's move to a plan", () => {
-  it("names the chat, the key's row and the subscription", () => {
-    logPinMovedToPlan({
-      session: "agent:main:aa:5208330e",
-      from: { provider: "openai", model: "gpt-6-sol" },
-      to: { provider: "openai-codex", model: "gpt-6-sol" },
-    });
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain(`evt=${PIN_MOVED_TO_PLAN_EVT}`);
-    expect(lines[0]).toContain("session=agent:main:aa:5208330e");
-    expect(lines[0]).toContain("from=openai/gpt-6-sol");
-    expect(lines[0]).toContain("to=openai-codex/gpt-6-sol");
   });
 });
 

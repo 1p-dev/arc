@@ -39,6 +39,8 @@ const LISTS_OF_KIND: Partial<Record<RoutingKind, (payload: ModelPurposesPayload)
 
 const KEEP_MS = 1_000;
 let kept: { at: number; orders: Map<RoutingKind, string[]> } | undefined;
+let inFlight: Promise<Map<RoutingKind, string[]>> | undefined;
+let epoch = 0;
 
 /** Each kind's providers, in the order its upper list tries them, each once. */
 export function providerOrdersOfKinds(payload: ModelPurposesPayload): Map<RoutingKind, string[]> {
@@ -74,21 +76,42 @@ export async function currentProviderOrders(
   if (kept && now - kept.at < KEEP_MS) {
     return kept.orders;
   }
-  try {
-    const read = deps.read ?? (async () => (await import("./model-purposes.js")).modelPurposesPayload());
-    const orders = providerOrdersOfKinds(await read());
-    kept = { at: now, orders };
-    return orders;
-  } catch (err) {
-    // No position is said rather than a wrong one; the Used for rows stand without it.
-    log.debug(`evt=used_for_positions_unread error=${String(err)}`);
-    return new Map();
+  if (inFlight) {
+    return inFlight;
   }
+  const myEpoch = epoch;
+  let settled = false;
+  let run: Promise<Map<RoutingKind, string[]>> | undefined;
+  run = (async (): Promise<Map<RoutingKind, string[]>> => {
+    try {
+      const read = deps.read ?? (async () => (await import("./model-purposes.js")).modelPurposesPayload());
+      const orders = providerOrdersOfKinds(await read());
+      if (epoch === myEpoch) {
+        kept = { at: now, orders };
+      }
+      return orders;
+    } catch (err) {
+      // No position is said rather than a wrong one; the Used for rows stand without it.
+      log.debug(`evt=used_for_positions_unread error=${String(err)}`);
+      return new Map();
+    } finally {
+      settled = true;
+      if (inFlight && inFlight === run) {
+        inFlight = undefined;
+      }
+    }
+  })();
+  if (!settled) {
+    inFlight = run;
+  }
+  return run;
 }
 
 /** After a write to an account's place: the next read builds the orders again. */
 export function forgetProviderOrders(): void {
+  epoch += 1;
   kept = undefined;
+  inFlight = undefined;
 }
 
 /** Where `provider` comes in `kind`'s order, 1 first; undefined when it is not in its upper list or the kind has none. */

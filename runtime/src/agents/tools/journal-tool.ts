@@ -9,6 +9,7 @@ import {
   JOURNAL_SCOPES,
   JOURNAL_STATUSES,
   JOURNAL_URGENCIES,
+  JOURNAL_WAIT_KINDS,
 } from "../../journal/fields.js";
 import type { JournalEntryView } from "../../journal/read-page.js";
 import { appendJournalEntry, queryJournal, type JournalServiceDeps } from "../../journal/service.js";
@@ -38,49 +39,45 @@ export const JOURNAL_TOOL_NAME = "journal";
 export const JOURNAL_TOOL_MAX_BYTES = 24_000;
 
 export const JOURNAL_TOOL_DESCRIPTION =
-  "Arc's journal: the shared record of what each session in a tree is doing and has done. " +
-  "action=write records one entry for THIS session: kind, scale, urgency, status (active, waiting, blocked, stopped, completed or failed; stopped is a task stopped or called off before it was done) and a short note are all required; taskId is required on a status entry that is active, waiting or blocked, and optional otherwise; files (paths you touched, as data) are optional. " +
-  "kind is status (where your work stands) or event (something happened: a task in or out, blocked, handed off, escalated, a decision; one short plain line). " +
-  "scale says what it is about: step (a micro-task inside a task), task (one agent's task), milestone (a team's or division's deliverable) or goal (the arc's or project's direction). " +
-  "urgency is routine, notable, major or emergency. " +
-  "Give every write a headline too: plain words, no ids, hashes or paths. " +
-  "Put the detail of your work here rather than in messages up the tree. " +
-  "action=read returns entries newest first, from your own branch (you and every session below you) unless scope says tree or all; filter by since, until or withinMinutes, status, kind, minScale (that scale and everything above it: goal is the board view, step shows all), minUrgency (that urgency and above), file (a file name or the tail of a path), taskId, who (a label or session key), division, arc, role and text. " +
-  "Read at the resolution you need: minScale milestone for a summary, minUrgency major for what needs attention. " +
-  "Every entry is stamped with its writer's role and the division ids it belongs to (its own division, the one it leads, and every division above it); division reads a division and every division below it, across your whole tree unless scope says otherwise. " +
-  "Every entry is stamped with its writer's project too, and every read keeps to your chat's project unless project names another (its id or exact name) or says all, which an arc over several projects needs. " +
-  "A task's status is its latest entry's: write a new entry with the same taskId to change it (entries are never edited), and give every entry about a piece of work its taskId so the latest says where it stands. A read shows each task's latest entry only, so status waiting is what still waits; history true adds the entries a later one superseded, each with its task's currentStatus. " +
-  "A read also leaves out the runtime's own rows (a teammate's start, and the finish, hand-off, stop or stuck run that ends its work); runtime true adds them. " +
-  "A result with nextCursor has more: pass it back as cursor.";
+  "Arc's shared work journal. Put work detail here instead of messages up the tree. " +
+  "action=write logs one entry for THIS session: requires kind, scale, urgency, status and note; taskId is required on active, waiting or blocked status entries (keep the same taskId across entries for one task: entries are append-only, and a task's status is its latest entry's). " +
+  "Add a plain-word headline (no ids, hashes or paths). " +
+  "On a waiting or blocked status, waitsOn ({ kind, ref }) names what it waits on; it is checked when written, stored and shown on reads, and the runtime wakes you when a watched session dies or closes, another session ends that task, or that time arrives. " +
+  "When your run ends with a waiting or blocked task that names nothing, or names what has ended, it is put back to you once, and your manager is told if your next run leaves it so. " +
+  "Entries are stamped with your role, division chain and project. " +
+  "action=read returns entries newest first from your branch (default) and chat's project (use project=all across projects), showing each task's latest entry only and omitting runtime lifecycle rows unless history or runtime is true. " +
+  "Use minScale=milestone for a summary, minUrgency=major for what needs attention, and pass nextCursor back as cursor for more.";
 
 /** The tool's arguments, which a coding harness's `journal` on the Player One MCP takes too (`mcp-server/tools/session-arc.ts`). */
 export const JournalInput = Type.Object(
   {
     action: stringEnum(["write", "read"] as const, {
-      description: "write: add an entry for this session. read: list entries.",
+      description: "write: log an entry for this session. read: list entries.",
     }),
     status: optionalStringEnum(JOURNAL_STATUSES, {
-      description: "write (required): where this session's work stands. read: only entries with this status.",
+      description:
+        "write (required): work state (stopped means called off before it was done). read: only entries with this status.",
     }),
     kind: optionalStringEnum(JOURNAL_KINDS, {
-      description: "write (required): status or event. read: only entries of this kind.",
+      description:
+        "write (required): status (where work stands) or event (something happened: a task in or out, blocked, handed off, escalated, a decision). read: only entries of this kind.",
     }),
     scale: optionalStringEnum(JOURNAL_SCALES, {
-      description: "write (required): step, task, milestone or goal.",
+      description: "write (required): step (micro-task), task, milestone (team deliverable) or goal (arc direction).",
     }),
     urgency: optionalStringEnum(JOURNAL_URGENCIES, {
       description: "write (required): routine, notable, major or emergency.",
     }),
     minScale: optionalStringEnum(JOURNAL_SCALES, {
-      description: "read: this scale and everything above it (goal: the board view; step: all).",
+      description: "read: this scale and above (goal: board view; step: all).",
     }),
     minUrgency: optionalStringEnum(JOURNAL_URGENCIES, {
-      description: "read: this urgency and everything above it.",
+      description: "read: this urgency and above.",
     }),
     arc: Type.Optional(
       Type.String({
         maxLength: JOURNAL_LIMITS.arcChars,
-        description: "read: only entries written in this arc, by the identifier entries carry.",
+        description: "read: only entries written in this arc, by its identifier.",
       }),
     ),
     project: Type.Optional(
@@ -92,14 +89,29 @@ export const JournalInput = Type.Object(
     note: Type.Optional(
       Type.String({
         maxLength: JOURNAL_LIMITS.noteInputChars,
-        description: `write (required): what you are doing or have done, in a line or two: at most ${JOURNAL_LIMITS.eventNoteChars} characters for an event, ${JOURNAL_LIMITS.noteChars} for a status. A longer note is written cut to fit, with a warning.`,
+        description: `write (required): one or two lines (at most ${JOURNAL_LIMITS.eventNoteChars} characters for an event, ${JOURNAL_LIMITS.noteChars} for a status; longer is cut with a warning).`,
       }),
     ),
     headline: Type.Optional(
       Type.String({
         maxLength: JOURNAL_LIMITS.noteInputChars,
-        description: `write: a few plain words a person reads in a list, e.g. Delete guard fix ready for review; at most ${HEADLINE_MAX_CHARS} characters (longer is cut, with a warning).`,
+        description: `write: plain-word summary, e.g. Delete guard fix ready (at most ${HEADLINE_MAX_CHARS} characters; longer is cut with a warning).`,
       }),
+    ),
+    waitsOn: Type.Optional(
+      Type.Object(
+        {
+          kind: stringEnum(JOURNAL_WAIT_KINDS, {
+            description:
+              "session, task (another session's taskId), run (the id run_notice gave you), question (your operator question's id), lock (one you hold or wait for), time (ISO 8601 with its zone, at most 7 days ahead) or report (steady-block).",
+          }),
+          ref: Type.String({ maxLength: JOURNAL_LIMITS.waitRefChars, description: "What the kind names." }),
+        },
+        {
+          additionalProperties: false,
+          description: "write: on a waiting or blocked status, what it waits on.",
+        },
+      ),
     ),
     taskId: Type.Optional(
       Type.String({
@@ -110,11 +122,11 @@ export const JournalInput = Type.Object(
     files: Type.Optional(
       Type.Array(Type.String({ maxLength: JOURNAL_LIMITS.pathChars }), {
         maxItems: JOURNAL_LIMITS.files,
-        description: "write: the files this entry is about, as paths relative to the workspace.",
+        description: "write: workspace-relative paths you touched.",
       }),
     ),
     scope: optionalStringEnum(JOURNAL_SCOPES, {
-      description: "read: branch (default: you and everything below you), tree (your whole tree) or all.",
+      description: "read: branch (default: you and every session below you), tree (your whole tree) or all.",
     }),
     since: Type.Optional(Type.String({ description: "read: entries at or after this ISO 8601 time." })),
     until: Type.Optional(Type.String({ description: "read: entries at or before this ISO 8601 time." })),
@@ -128,7 +140,7 @@ export const JournalInput = Type.Object(
     file: Type.Optional(
       Type.String({
         maxLength: JOURNAL_LIMITS.pathChars,
-        description: "read: entries naming this file: a file name (store.ts) or the tail of a path (journal/store.ts).",
+        description: "read: a file name (store.ts) or the tail of a path (journal/store.ts).",
       }),
     ),
     who: Type.Optional(
@@ -137,10 +149,11 @@ export const JournalInput = Type.Object(
     division: Type.Optional(
       Type.String({
         maxLength: JOURNAL_LIMITS.teamChars,
-        description: "read: entries of this division and every division below it, by its id (scope defaults to tree).",
+        description:
+          "read: entries of this division and every division below it, by its id, across your whole tree unless scope says otherwise.",
       }),
     ),
-    role: optionalStringEnum(ARC_ROLES, { description: "read: entries by managers, or by workers." }),
+    role: optionalStringEnum(ARC_ROLES, { description: "read: entries by managers or by workers." }),
     text: Type.Optional(
       Type.String({ maxLength: JOURNAL_LIMITS.textChars, description: "read: entries whose note contains this text." }),
     ),
@@ -153,11 +166,13 @@ export const JournalInput = Type.Object(
     ),
     runtime: Type.Optional(
       Type.Boolean({
-        description: "read: true adds the runtime's own rows of each teammate's work starting and ending.",
+        description: "read: true adds the runtime's own start and end lifecycle rows.",
       }),
     ),
     history: Type.Optional(
-      Type.Boolean({ description: "read: true adds the entries a later entry of their task superseded." }),
+      Type.Boolean({
+        description: "read: true adds entries a later one of their task superseded, with currentStatus.",
+      }),
     ),
     cursor: Type.Optional(
       Type.String({ maxLength: 32, description: "read: the nextCursor value of a previous read." }),
@@ -166,7 +181,7 @@ export const JournalInput = Type.Object(
   { additionalProperties: false },
 );
 
-const WRITE_ONLY: readonly string[] = ["note", "files", "scale", "urgency", "headline"];
+const WRITE_ONLY: readonly string[] = ["note", "files", "scale", "urgency", "headline", "waitsOn"];
 const READ_ONLY: readonly string[] = [
   "minScale",
   "minUrgency",
@@ -228,6 +243,7 @@ function entryForModel(entry: JournalEntryView, show: { root: boolean; project: 
     ...(entry.taskId ? { taskId: entry.taskId } : {}),
     ...(entry.files.length > 0 ? { files: entry.files } : {}),
     ...(entry.headline ? { headline: entry.headline } : {}),
+    ...(entry.waitsOn ? { waitsOn: entry.waitsOn } : {}),
     note: entry.note,
   };
 }

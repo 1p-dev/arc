@@ -98,6 +98,18 @@ export type HarnessContextFill = {
   memorySearchAt?: number;
   /** Arc's turns that ended on it: above zero, the session has history. */
   turns: number;
+  /** Cumulative assistant steps (tool calls and reply segments) recorded for periodic drift checks. */
+  steps?: number;
+  /** Highest 200-step drift bucket already nudged (`acp/harness-nudge/drift.ts`). */
+  driftNudgeBucket?: number;
+};
+
+/** One-shot marks recording when a worker's lead was nudged about task count or size (`gateway/worker-overload-check.ts`). */
+export type WorkerOverloadNudged = {
+  /** Epoch ms when the lead was nudged that this worker reached the task-count threshold. */
+  tasksAt?: number;
+  /** Epoch ms when the lead was nudged that this worker reached the very-large context/compaction threshold. */
+  sizeAt?: number;
 };
 
 export type SessionAcpMeta = {
@@ -233,8 +245,23 @@ export type SessionParticipant = {
 /** Who chose a chat's pinned model when it was not the operator: an agent through its `models` tool, or Auto. */
 export type ModelInitiatedBy = "agent" | "auto";
 
-/** Lifecycle events on which the runtime reminds the session to review and confirm a pin. */
-export type PinTrigger = "pre-compaction";
+/** Who assigned a session's account pool (`operator`, `agent`, or `inherited` from a delegating parent). */
+export type SessionPoolAssignedBy = "operator" | "agent" | "inherited";
+
+/** Lifecycle events on which the runtime reminds or holds the session to review and confirm a pin. */
+export type PinTrigger = "pre-compaction" | "post-compaction";
+
+/** Durable after-compaction check hold armed on a session with `post-compaction` pins. */
+export type PostCompactionHold = {
+  /** Compaction episode id that armed this hold (used for idempotency). */
+  operationId: string;
+  /** Epoch ms when the hold was armed. */
+  armedAt: number;
+  /** Active `post-compaction` pin ids captured when compaction completed. */
+  pinIds: string[];
+  /** Number of hidden post-compaction check turns already run for this hold. */
+  checkTurns: number;
+};
 
 /**
  * One pin on a session (`sessions/session-pins.ts`). A file or a text is the
@@ -259,6 +286,13 @@ export type MeasuredBasePrompt = {
   tokens: number;
   provider: string;
   model: string;
+};
+
+export type SessionPair = {
+  /** Canonical session key of the paired partner (for example, an author paired with a reviewer). */
+  sessionKey: string;
+  /** Canonical session key of the lead that created the pairing. */
+  pairedBy: string;
 };
 
 export type SessionEntry = {
@@ -333,6 +367,13 @@ export type SessionEntry = {
   operatorDeviceDenial?: string;
   /** Explicit parent session linkage for dashboard-created child sessions. */
   parentSessionKey?: string;
+  /**
+   * Optional one-job peer pairing set by `teammate(action="start", pairWith=...)`
+   * (`sessions/paired-session.ts`). Stored only on the started worker's row; its
+   * lead stays `leadKeyOf`. Written via partial update before the first turn, so
+   * the live row owns it (`merge-load-state.ts`).
+   */
+  pairedWith?: SessionPair;
   /**
    * Forward index of the child sessions this session spawned (sub-agents),
    * kept on the spawner's own record so a session's children can be read in one
@@ -472,6 +513,25 @@ export type SessionEntry = {
    * `sessions/session-account.ts` is its one reader.
    */
   harnessAccounts?: Record<string, SessionHarnessAccount>;
+  /**
+   * Account pool bound to this session/task (`routing.db` `account_pools.id`).
+   * Absent inherits from parent task/agent/project/Default Pool.
+   */
+  poolId?: string;
+  /** Who assigned `poolId` (`operator`, `agent`, or `inherited` from parent task/session). */
+  poolAssignedBy?: SessionPoolAssignedBy;
+  /**
+   * Whether an explicit session `poolId` propagates to spawned child sessions/teammates.
+   * `false` means "this chat/task only" (set from a `pool-assign` card with `coversChildren: false`).
+   * Absent or `true` propagates to children.
+   */
+  poolCoversChildren?: boolean;
+  /**
+   * Active after-compaction check hold armed when compaction completes on a
+   * session with `post-compaction` pins (`agents/pins/post-compaction-hold.ts`).
+   * Cleared once confirmed, after the check-turn escape cap, or on reset.
+   */
+  postCompactionHold?: PostCompactionHold;
   groupActivation?: "mention" | "always";
   groupActivationNeedsSystemIntro?: boolean;
   sendPolicy?: "allow" | "deny";
@@ -508,6 +568,12 @@ export type SessionEntry = {
    * (agents/pi-embedded-runner/run/session-last-turn-store.ts).
    */
   lastTurn?: StoredSessionLastTurn;
+  /**
+   * Recorded when an idle compaction check fails for `lastRequestStartedAt`
+   * (`gateway/idle-compaction.ts`), so restarts and re-arms do not retry the
+   * same request until a new turn updates `lastTurn`. Cleared on the next turn.
+   */
+  idleCompactionFailure?: StoredIdleCompactionFailure;
   /**
    * When the operator last wrote in this chat themselves (epoch ms), stored with the last turn whenever that turn is
    * the operator's own (`isOperatorsOwnLastTurn`). It keeps a person's chat theirs for idle's default when an agent's
@@ -583,6 +649,21 @@ export type SessionEntry = {
   fallbackNoticeSelectedModel?: string;
   fallbackNoticeActiveModel?: string;
   fallbackNoticeReason?: string;
+  /** Per-turn temporary fallback while a pinned model's accounts are cooling (pin stays intact; D-1203). */
+  temporaryFallback?: {
+    active: boolean;
+    pinnedModel: string;
+    fallbackModel: string;
+    reason: string;
+    retryAt?: number;
+  };
+  /** One-shot notice emitted when a genuinely disabled/removed session pin was lazily repinned to the active default (D-1203). */
+  repinNotice?: {
+    oldModel: string;
+    newModel: string;
+    reason: string;
+    at: number;
+  };
   contextTokens?: number;
   compactionCount?: number;
   /** Next turn-boundary time at which a conversation-memory reminder is due. */
@@ -595,6 +676,11 @@ export type SessionEntry = {
    * (`acp/harness-nudges.ts`). Absent for any other session, and for a harness session that has had no turn since.
    */
   harnessContextFill?: HarnessContextFill;
+  /**
+   * Once-per-threshold marks for proactive worker-overload nudges to the worker's lead
+   * (`gateway/worker-overload-check.ts`), so each threshold fires at most once per worker session.
+   */
+  workerOverloadNudged?: WorkerOverloadNudged;
   /**
    * Until when (ms) a connected instance may tell this chat that a late reply
    * is ready. Passive: nothing fires at expiry, it is only compared with now
@@ -1065,6 +1151,8 @@ export function resetSessionConversationAccounting<T extends Partial<SessionEntr
     // Harness account pins belong to one conversation; a reset lets the next
     // conversation pick fresh on the harness pool (unlike harnessKeys).
     harnessAccounts: undefined,
+    // An after-compaction check hold belongs to one conversation; a reset clears it.
+    postCompactionHold: undefined,
   };
 }
 
@@ -1181,6 +1269,21 @@ export type StoredSessionLastTurn = {
   /** The turn ran on the row's own skills snapshot, which is not stored twice. */
   skillsSnapshotFromRow?: true;
   request: SessionLastRequest;
+};
+
+/**
+ * Recorded on a session row when an idle compaction check fails, so a gateway
+ * restart or config re-arm does not retry the same request until a new turn
+ * replaces `lastTurn`. Cleared when the next turn persists.
+ */
+export type StoredIdleCompactionFailure = {
+  at: number;
+  lastRequestStartedAt: number;
+  step: string;
+  reason: string;
+  error?: string;
+  route?: string;
+  episodeId?: string;
 };
 
 /** A turn's start as its row stores it: its transcript, and its origin and scheduled jobs, absent when it had none. */

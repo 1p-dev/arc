@@ -1,12 +1,16 @@
 import type { NotRoutableReason } from "../../canon/account-routability.js";
+import type { AvailabilityVerdict } from "../../canon/availability-verdict.js";
 import type { RoutingKind } from "../../canon/routing-kinds.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
 import { needsOkAccountOf, type ProviderRoutability, providerRoutability } from "../auth-profiles/routability.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
+import { isVirtualAccountCredential } from "../auth-profiles/virtual-account-fields.js";
+import { evaluateAvailability } from "../availability/evaluate.js";
 import { accountsServeModel } from "../providers/github-copilot-models.js";
 import { noteNeedsOk } from "./consent-held.js";
 import { isTurnedOff, type KindRow, type ListedKind, type KindStoredLists } from "./kind-resolver.js";
+import { DEFAULT_ACCOUNT_POOL_ID, deriveProviderOrderFromPool, readAccountPool } from "./pools-store.js";
 import { readKindLists, readOperatorIgnoredModelKeys, readRoutingTable } from "./store.js";
 
 /**
@@ -22,12 +26,38 @@ export type KindSources = {
   ignored: () => ReadonlySet<string>;
 };
 
-export function productionKindSources(kind: ListedKind): KindSources {
+export function productionKindSources(
+  kind: ListedKind,
+  options?: { poolId?: string; authStore?: AuthProfileStore; agentDir?: string },
+): KindSources {
   return {
     stored: () => readKindLists(kind),
     providerOrder: () => {
       try {
-        return readRoutingTable().providerOrder ?? [];
+        const legacy = readRoutingTable().providerOrder ?? [];
+        const pool = readAccountPool(options?.poolId ?? DEFAULT_ACCOUNT_POOL_ID);
+        if (!pool || pool.accountOrder.length === 0) {
+          return legacy;
+        }
+        let store = options?.authStore;
+        if (!store) {
+          try {
+            store = ensureAuthProfileStore(options?.agentDir ?? resolvePlayerOneCodingAgentDir(), {
+              allowKeychainPrompt: false,
+            });
+          } catch {
+            store = undefined;
+          }
+        }
+        const fromPool = deriveProviderOrderFromPool(
+          pool.accountOrder,
+          store ? (profileId) => store?.profiles?.[profileId]?.provider : undefined,
+        );
+        if (fromPool.length === 0) {
+          return legacy;
+        }
+        const seen = new Set(fromPool);
+        return [...fromPool, ...legacy.filter((provider) => !seen.has(provider))];
       } catch {
         // No routing store (embedded and test contexts): no operator order.
         return [];
@@ -117,7 +147,9 @@ export function kindAccountFacts(params: {
   /** The credential store in hand. Absent: the agent's own, read when first asked. */
   authStore?: AuthProfileStore;
   agentDir?: string;
-}): KindAccountFacts {
+  /** Active account pool id (defaults to Default Pool). */
+  poolId?: string;
+}): KindAccountFacts & { availability: (row: Pick<KindRow, "key" | "provider">) => AvailabilityVerdict | undefined } {
   let store: AuthProfileStore | null | undefined = params.authStore;
   const readStore = (): AuthProfileStore | undefined => {
     if (store === undefined) {
@@ -152,17 +184,77 @@ export function kindAccountFacts(params: {
     }
     return verdicts.get(cacheKey);
   };
+  const availabilityCache = new Map<string, AvailabilityVerdict | undefined>();
+  const availabilityOf = (row: Pick<KindRow, "key" | "provider">): AvailabilityVerdict | undefined => {
+    const model = splitKindKey(row.key)?.model;
+    if (!model) {
+      return undefined;
+    }
+    const cacheKey = `${row.provider}\u0000${model.trim().toLowerCase()}`;
+    if (!availabilityCache.has(cacheKey)) {
+      const accounts = readStore();
+      if (!accounts) {
+        availabilityCache.set(cacheKey, undefined);
+      } else {
+        const verdict = evaluateAvailability(
+          {
+            kind: params.kind,
+            modelRef: { provider: row.provider, model },
+            poolId: params.poolId,
+            caller: "automatic",
+          },
+          {
+            store: accounts,
+            // Model-level switches/ignores are applied by `resolveKindOrder` itself from its stored lists.
+            ignoredModelKeys: new Set(),
+            modelSwitches: { allowed: [], blocked: [], off: [] },
+            // Let keyless / provider-block checks stay handled by the kind's own `providerBlock`.
+            providers: [],
+          },
+        );
+        // Only surface availability blocks when accounts actually exist for the provider or pool disables the kind,
+        // and never block non-curated direct sign-in test/plugin adapters as `model_not_served_by_account` when the
+        // provider has no virtual accounts.
+        const hasVirtualAccount = Object.values(accounts.profiles ?? {}).some(
+          (cred) =>
+            isVirtualAccountCredential(cred) &&
+            cred.provider.trim().toLowerCase() === row.provider.trim().toLowerCase(),
+        );
+        const suppress =
+          (verdict.reason === "not_connected" && verdict.accounts.length === 0) ||
+          (verdict.reason === "model_not_served_by_account" && !hasVirtualAccount);
+        availabilityCache.set(cacheKey, suppress ? undefined : verdict);
+      }
+    }
+    return availabilityCache.get(cacheKey);
+  };
   return {
+    availability: availabilityOf,
     accountReason: (row) => {
       const answer = verdictOf(row.provider, modelIdOf(row));
       return answer && !answer.routable ? answer.reason : undefined;
     },
-    // A model the account's plan does not serve (GitHub Copilot) is passed over, so a kind's default never lands on it.
+    // A model the account's plan does not serve (GitHub Copilot or a virtual account's servedModels/servedKinds)
+    // or a capability disabled in the active pool is passed over so a kind's default never lands on it.
     modelUnserved: (row) => {
       const model = splitKindKey(row.key)?.model;
-      return model && !accountsServeModel(readStore(), row.provider, model)
-        ? "the account's plan does not serve this model"
-        : undefined;
+      if (!model) {
+        return undefined;
+      }
+      if (!accountsServeModel(readStore(), row.provider, model)) {
+        return "the account's plan does not serve this model";
+      }
+      const verdict = availabilityOf(row);
+      if (
+        verdict &&
+        (verdict.reason === "model_not_served_by_account" ||
+          verdict.reason === "disabled_capability_for_pool" ||
+          verdict.reason === "disabled_upstream" ||
+          verdict.reason === "not_in_pool")
+      ) {
+        return verdict.explanation;
+      }
+      return undefined;
     },
     // Asked only of a kept-out row, whose answer was read: anything else is read as an account that can bill.
     accountCanBill: (row) => {

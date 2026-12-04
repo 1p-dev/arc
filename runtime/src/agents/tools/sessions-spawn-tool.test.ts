@@ -185,12 +185,17 @@ describe("sessions_spawn takes the new session's compaction settings", () => {
     expect(hoisted.spawnSubagentDirectMock).not.toHaveBeenCalled();
   });
 
-  it("describes idle in the schema an agent reads", () => {
-    const schema = createSessionsSpawnTool().parameters as {
-      properties?: { compaction?: { description?: string; properties?: { idleEnabled?: { description?: string } } } };
+  it('keeps a minimal stub schema pointing to teammate(action="start") without duplicating compaction prose', () => {
+    const tool = createSessionsSpawnTool();
+    const schema = tool.parameters as {
+      properties?: { compaction?: { type?: string; properties?: Record<string, unknown> } };
     };
-    expect(schema.properties?.compaction?.description).toContain("before its first turn");
-    expect(schema.properties?.compaction?.properties?.idleEnabled?.description).toContain("prompt cache");
+    expect(tool.description).toContain("legacy helper session");
+    expect(tool.description).toContain('teammate(action="start")');
+    expect(schema.properties?.compaction?.type).toBe("object");
+    expect(Object.keys(schema.properties?.compaction?.properties ?? {})).toEqual([]);
+    const wire = JSON.stringify({ name: tool.name, description: tool.description, input_schema: schema });
+    expect(wire.length).toBeLessThan(1400);
   });
 
   // Arc's live check, roll 35: models send the nested shape, and sometimes as JSON text.

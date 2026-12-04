@@ -4,7 +4,13 @@ import {
   getActiveEmbeddedRunCount,
   waitForActiveEmbeddedRuns,
 } from "../../agents/pi-embedded-runner/runs.js";
+import {
+  markHostAppsGatewayShuttingDown,
+  signalRegisteredHostAppsForGatewayShutdownSync,
+  stopRegisteredHostAppsForGatewayShutdown,
+} from "../../agents/tools/host-app/shutdown-state.js";
 import { isKubernetesPod } from "../../dev-fake/gate.js";
+import { CLOSE_CGROUP_STOP_GRACE_MS, terminateSystemdCgroupChildren } from "../../gateway/cgroup-shutdown.js";
 import { describeOpenCloseStep } from "../../gateway/close-steps.js";
 import type { startGatewayServer } from "../../gateway/server.js";
 import { openLateBootStepNames } from "../../infra/boot-profiler.js";
@@ -137,6 +143,18 @@ export async function runGatewayLoop(params: {
     // Release the lock BEFORE spawning so the child can acquire it immediately.
     const respawn = restartGatewayProcessWithFreshPid();
     if (respawn.mode === "spawned" || respawn.mode === "supervised") {
+      try {
+        await stopRegisteredHostAppsForGatewayShutdown();
+      } catch (err) {
+        gatewayLog.warn(`host apps stop before full-process restart failed: ${String(err)}`);
+      }
+      if (respawn.mode === "supervised") {
+        try {
+          await terminateSystemdCgroupChildren({ waitMs: CLOSE_CGROUP_STOP_GRACE_MS });
+        } catch (err) {
+          gatewayLog.warn(`cgroup children stop before supervised restart failed: ${String(err)}`);
+        }
+      }
       const modeLabel = respawn.mode === "spawned" ? `spawned pid ${respawn.pid ?? "unknown"}` : "supervisor restart";
       gatewayLog.info(`restart mode: full process restart (${modeLabel})`);
       exitProcess(0);
@@ -191,6 +209,9 @@ export async function runGatewayLoop(params: {
     }
     shuttingDown = true;
     const isRestart = action === "restart";
+    if (!isRestart) {
+      markHostAppsGatewayShuttingDown();
+    }
     gatewayLog.info(`received ${signal}; ${isRestart ? "restarting" : "shutting down"}`);
 
     // #138 Phase 4: intent-based clean-shutdown sentinel, written at request
@@ -209,6 +230,7 @@ export async function runGatewayLoop(params: {
         `shutdown timed out in close step: ${describeOpenCloseStep() ?? "none open (past close, or in a step with its own bound)"}`,
       );
       gatewayLog.error("shutdown timed out; exiting without full cleanup");
+      signalRegisteredHostAppsForGatewayShutdownSync();
       // Keep the in-process watchdog below the supervisor stop budget so this
       // path wins before launchd/systemd escalates to a hard kill. Exit
       // non-zero on any timeout so supervised installs restart cleanly.

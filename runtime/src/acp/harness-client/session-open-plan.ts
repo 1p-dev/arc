@@ -124,12 +124,15 @@ export async function prepareHarnessOpen(params: {
   // the CLI it starts for each session. A path, never a secret.
   const home = homeEnv ? read.facts.env[homeEnv] : undefined;
   const processEnv = ownProcess ? first.processEnv : homeEnv && home ? { [homeEnv]: home } : undefined;
-  // On a paired computer, the place supplies the adapter's command (and resolves any CLI path it finds there).
+  // On a paired computer, the place supplies the adapter's command (and resolves any CLI path it finds there)
+  // and any computer-side launch environment (such as PATH with ~/.local/bin on a POSIX computer).
   const adapter = place ? await computerSide?.adapterCommand() : undefined;
+  const placeEnv = place ? await computerSide?.launchEnv() : undefined;
   const launch = harnessAdapterLaunch({
     definition: plan.definition,
     cwd: place ? (ownProcess ? place.cwd : place.processCwd) : ownProcess ? plan.cwd : deps.sharedProcessCwd(),
     ...(processEnv ? { sessionEnv: processEnv } : {}),
+    ...(placeEnv && Object.keys(placeEnv).length > 0 ? { placeEnv } : {}),
     ...(place ? { onComputer: true } : {}),
     ...(adapter ? { adapter } : {}),
   });

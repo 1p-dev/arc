@@ -6,7 +6,7 @@
  * (`server.runtime.ts`).
  */
 
-import { SESSION_TOOLS_CALL_NAME } from "./tools/session-tool-loading-names.js";
+import { SESSION_TOOLS_CALL_NAME, stripHarnessMcpToolPrefix } from "./tools/session-tool-loading-names.js";
 
 function messagesOf(body: unknown): Array<Record<string, unknown> | undefined> {
   const messages = Array.isArray(body) ? body : [body];
@@ -32,7 +32,7 @@ export function calledToolNames(body: unknown): string[] {
       return [];
     }
     const through = params.name === SESSION_TOOLS_CALL_NAME ? fieldsOf(params.arguments)?.name : undefined;
-    return typeof through === "string" ? [params.name, through] : [params.name];
+    return typeof through === "string" ? [params.name, stripHarnessMcpToolPrefix(through)] : [params.name];
   });
 }
 

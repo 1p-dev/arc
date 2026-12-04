@@ -1,3 +1,4 @@
+import { withAuthProfileStoreReadScope } from "../../agents/auth-profiles/store.js";
 import { modelKey } from "../../agents/model-key.js";
 import { jobAccount, modelRefFor, parseModelRef, resolveDefaultModelForAgent } from "../../agents/model-selection.js";
 import { chatRoutingContext } from "../../agents/routing/chat-context.js";
@@ -7,6 +8,7 @@ import { emitRouteEvent } from "../../agents/routing/events.js";
 import { describeDefaultRules } from "../../agents/routing/needs.js";
 import { ROUTING_PREDICATE_PROVIDERS, type RoutingContext } from "../../agents/routing/providers.js";
 import { MODEL_ROLES } from "../../agents/routing/roles.js";
+import { buildRouteDecisionFromRoute } from "../../agents/routing/route-decision.js";
 import { primeRouterCatalog, resolveProviderFlagships, resolveRoute } from "../../agents/routing/router.js";
 import {
   activateRoute,
@@ -393,32 +395,34 @@ export const routingHandlers: GatewayRequestHandlers = {
       // with no chat-level input: a chat's own level would win over each row.
       // Simulation therefore proves effort, not only the chain.
       const catalog = await context?.loadGatewayModelCatalog?.();
-      const effort = [
-        ...(route.primary ? [modelKey(route.primary.provider, route.primary.model)] : []),
-        ...route.fallbacks,
-      ].flatMap((raw) => {
-        const ref = parseModelRef(raw, undefined, cfg);
-        if (!ref) {
-          return [];
-        }
-        const resolved = resolveAttemptThinking({
-          cfg,
-          provider: ref.provider,
-          model: ref.model,
-          catalog,
-          route,
-          agentId: routingContext.agentId,
-        });
-        return [
-          {
-            model: raw,
-            level: resolved.level,
-            source: resolved.source,
-            ...(resolved.ruleId ? { ruleId: resolved.ruleId } : {}),
-            ...(resolved.requested ? { requested: resolved.requested } : {}),
+      // One accounts store for every row's effort, however long the chain (whole-scan audit, row 3).
+      const effort = withAuthProfileStoreReadScope(() =>
+        [...(route.primary ? [modelKey(route.primary.provider, route.primary.model)] : []), ...route.fallbacks].flatMap(
+          (raw) => {
+            const ref = parseModelRef(raw, undefined, cfg);
+            if (!ref) {
+              return [];
+            }
+            const resolved = resolveAttemptThinking({
+              cfg,
+              provider: ref.provider,
+              model: ref.model,
+              catalog,
+              route,
+              agentId: routingContext.agentId,
+            });
+            return [
+              {
+                model: raw,
+                level: resolved.level,
+                source: resolved.source,
+                ...(resolved.ruleId ? { ruleId: resolved.ruleId } : {}),
+                ...(resolved.requested ? { requested: resolved.requested } : {}),
+              },
+            ];
           },
-        ];
-      });
+        ),
+      );
       // What was passed over and why, in words: a row the router left out of
       // the chain (ignored, not connected, kept out of automatic use...), so a
       // simulation says what a call would skip, not only what it would use.
@@ -427,12 +431,24 @@ export const routingHandlers: GatewayRequestHandlers = {
         reason: row.reason,
         why: describeTraceReason(row.reason),
       }));
+      const primaryEffort = effort[0]?.level;
+      const primaryCatalogLabel =
+        route.source !== "none"
+          ? catalog?.find((item) => item.provider === route.primary.provider && item.id === route.primary.model)?.name
+          : undefined;
+      const routeDecision = buildRouteDecisionFromRoute({
+        route,
+        rules: readRoutingTable().rules,
+        modelLabel: primaryCatalogLabel,
+        effort: primaryEffort,
+      });
       respond(
         true,
         {
           route,
           // What chose the route's model, for the chat's model chip (agents/routing/chosen-by.ts).
           chosenBy: routeModelChosenBy(route, readRoutingTable().rules) ?? null,
+          ...(routeDecision ? { routeDecision } : {}),
           effort,
           passedOver,
           // A job by need: where its model came from, as resolveModelForJob names it (`session-model` when the

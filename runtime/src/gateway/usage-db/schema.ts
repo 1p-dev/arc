@@ -79,6 +79,23 @@ function ensureRouterTraceColumns(db: DatabaseSync): void {
 }
 
 /**
+ * Additive column recording which model actually served a turn (Player One AI
+ * plan §8, PR A4).
+ *
+ * Filled from the wire response's model name when present, else the requested
+ * model id. Events only — never rolled up into `usage_rollups` and never
+ * selected by `listUsageEvents` (`usage.log`) — so a Player One AI plan's real
+ * model stays internal to the instance and never reaches the UI, cost rows, or
+ * agent tools.
+ */
+function ensureServedModelColumn(db: DatabaseSync): void {
+  const events = columnNames(db, "usage_events");
+  if (!events.has("served_model")) {
+    db.exec("ALTER TABLE usage_events ADD COLUMN served_model TEXT");
+  }
+}
+
+/**
  * Stamp the moment this instance started metering system model calls.
  *
  * Figures before and after are not measured the same way -- compaction and its
@@ -244,6 +261,7 @@ export function migrateUsageDb(db: DatabaseSync): void {
 
   ensureTurnColumns(db);
   ensureRouterTraceColumns(db);
+  ensureServedModelColumn(db);
   ensureMeteringStamp(db, Date.now());
   importLegacyApiKeyUsage(db);
 }

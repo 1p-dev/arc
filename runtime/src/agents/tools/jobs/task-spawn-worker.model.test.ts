@@ -101,7 +101,7 @@ describe("task_spawn_worker — naming the worker's model and effort", () => {
     expect(TaskSpawnWorkerInput.required).not.toContain("effort");
     // The cost rule is the skill's, but the tool says it too: an agent reading
     // only the schema must still know not to upgrade itself unasked.
-    expect(properties.model?.description).toMatch(/operator asked/i);
+    expect(properties.model?.description).toMatch(/operator or your instructions/i);
   });
 
   it("refuses an unreadable effort by name, before the claim and without spawning", async () => {

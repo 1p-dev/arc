@@ -13,6 +13,7 @@ import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { type AgentToolDoorOutcome, invokeAgentDoorTool } from "../../gateway/agent-tool-door-invoke.js";
 import { type AgentToolDoorRefusal, openAgentToolDoor } from "../../gateway/agent-tool-door.js";
 import { isSessionHalted } from "../../gateway/session-lifecycle-state.js";
+import { recordLoopHolderAround } from "../../infra/loop-holders.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { TurnOrigin } from "../../sessions/message-origin.js";
 import { teamChatTurnChain } from "../../sessions/team-chat-turn-chain.js";
@@ -74,17 +75,6 @@ const STANDING_REFUSAL =
 
 const HALTED_REFUSAL =
   "This session is halted: its manager's message, or the operator's, resumes it. Nothing was done.";
-
-/**
- * One messaging tool: `teammate`, which sends as `teammate_send` does and starts work besides. `teammate_send` is
- * served only to an agent whose policy holds it in teammate's place (`harnessTeammateTool`, which names the same one
- * in a message's reply route). Two left a harness trying the one whose reach it did not have first (host.example.com, 21 Nov).
- */
-function oneMessagingTool(tools: readonly AnyAgentTool[]): AnyAgentTool[] {
-  return tools.some((tool) => tool.name === TEAMMATE_TOOL_NAME)
-    ? tools.filter((tool) => tool.name !== TEAMMATE_SEND_TOOL_NAME)
-    : [...tools];
-}
 
 export type SessionAgentToolDeps = {
   loadConfig: () => PlayerOneConfig;
@@ -175,6 +165,22 @@ function refusalError(refusal: AgentToolDoorRefusal, toolName: string): McpToolE
   return new McpToolError(code, refusal.error.message, refusal.error.type);
 }
 
+export type BuildSessionAgentToolsOptions = {
+  /**
+   * Restrict schema conversion and returned definitions to these exact tool
+   * names (single-tool MCP `tools/call` dispatch). Every policy, sandbox,
+   * Vault, standing, and halt check still runs identically; omitted means the
+   * whole served universe (`tools/list`, `tools_search`, `tools_load`).
+   */
+  onlyToolNames?: ReadonlySet<string>;
+  /**
+   * Whether a between-turns request needs `sendDoorFor` (only true when the
+   * request actually calls `teammate` or `teammate_send`). Defaults to true
+   * when omitted so direct callers keep their prior contract.
+   */
+  includeSendDoor?: boolean;
+};
+
 /**
  * The tools the actor's agent may use here, as session tools, minus the names
  * in `reserved` (the session tools it already holds). Empty when the door
@@ -184,6 +190,19 @@ export function buildSessionAgentTools(
   actor: McpSessionActor,
   reserved: ReadonlySet<string>,
   deps: SessionAgentToolDeps = DEFAULT_DEPS,
+  options?: BuildSessionAgentToolsOptions,
+): McpSessionToolDefinition[] {
+  return recordLoopHolderAround(
+    () => "mcp:build-session-tools",
+    () => buildSessionAgentToolsInner(actor, reserved, deps, options),
+  );
+}
+
+function buildSessionAgentToolsInner(
+  actor: McpSessionActor,
+  reserved: ReadonlySet<string>,
+  deps: SessionAgentToolDeps,
+  options?: BuildSessionAgentToolsOptions,
 ): McpSessionToolDefinition[] {
   const cfg = deps.loadConfig();
   const sessionKey = actor.sessionKey;
@@ -193,6 +212,14 @@ export function buildSessionAgentTools(
     log.info(`evt=mcp_agent_tools_refused ${actor.logId} type=not_a_harness_agent session=${sessionKey}`);
     return [];
   }
+  const wantedNames = options?.onlyToolNames
+    ? [...options.onlyToolNames].filter((name) => !reserved.has(name) && harnessToolServed(name, row))
+    : undefined;
+  if (wantedNames && wantedNames.length === 0) {
+    return [];
+  }
+  const wantedSet = wantedNames ? new Set(wantedNames) : undefined;
+  const singleToolName = wantedNames?.length === 1 ? wantedNames[0] : undefined;
   const turn = actor.turn();
   const chain = deps.chainOf(sessionKey);
   // What a harness is never served, and as whom, are the harness rules' (`harness-permissions/tools.ts`).
@@ -201,6 +228,7 @@ export function buildSessionAgentTools(
     deps.openDoor({
       cfg,
       sessionKey,
+      ...(singleToolName ? { toolName: singleToolName } : {}),
       deny: limits.deny,
       clampToAgentAllowlist: limits.clampToAgentAllowlist,
       turn: {
@@ -216,18 +244,35 @@ export function buildSessionAgentTools(
         ...(chain ? { teamChatChain: chain } : {}),
       },
     });
-  const door = openFor(turn);
-  if (!door.ok) {
-    log.info(`evt=mcp_agent_tools_refused ${actor.logId} type=${door.error.type} session=${sessionKey}`);
-    return [];
+  const wantsMessaging = wantedNames ? wantedNames.some((name) => MESSAGING_TOOL_NAMES.has(name)) : true;
+  const needsSendDoor = !turn.runId && wantsMessaging && options?.includeSendDoor !== false;
+  const onlyMessaging = Boolean(wantedNames && wantedNames.every((name) => MESSAGING_TOOL_NAMES.has(name)));
+  let door: ReturnType<typeof openAgentToolDoor>;
+  let sendDoor: AnyAgentTool[] | undefined;
+  if (needsSendDoor && onlyMessaging) {
+    // Between turns, a messaging-only call needs only the report-turn door (1 open instead of 2).
+    const send = actor.reportTurn ? actor.reportTurn() : turn;
+    door = openFor(send.origin.origin !== undefined ? send : turn);
+    if (!door.ok) {
+      log.info(`evt=mcp_agent_tools_refused ${actor.logId} type=${door.error.type} session=${sessionKey}`);
+      return [];
+    }
+  } else {
+    door = openFor(turn);
+    if (!door.ok) {
+      log.info(`evt=mcp_agent_tools_refused ${actor.logId} type=${door.error.type} session=${sessionKey}`);
+      return [];
+    }
+    // A message sent between Arc's prompts speaks as the harness's report on its work does (`readHarnessReportTurn`);
+    // its messaging tool alone comes through a door opened for that turn.
+    sendDoor = needsSendDoor ? sendDoorFor(actor, openFor) : undefined;
   }
-  // A message sent between Arc's prompts speaks as the harness's report on its work does (`readHarnessReportTurn`);
-  // its messaging tool alone comes through a door opened for that turn.
-  const sendDoor = turn.runId ? undefined : sendDoorFor(actor, openFor);
   // The policy decides whether the Vault is served; what is served is the harness's own form of it. A read-only
-  // agent is served only reads (`harness-permissions/tools.ts`, review M4).
-  const tools = oneMessagingTool(withSendTools(door.tools, sendDoor))
-    .filter((tool) => harnessToolServed(tool.name, row))
+  // agent is served only reads (`harness-permissions/tools.ts`, review M4). Both `teammate_send` and `teammate`
+  // stay in the served universe when policy permits both: `HARNESS_TOOL_KERNEL` lists `teammate_send` up front and
+  // `teammate` loads on demand via `tools_load` when starting a chat (B2 option b).
+  const tools = withSendTools(door.tools, sendDoor)
+    .filter((tool) => (!wantedSet || wantedSet.has(tool.name)) && harnessToolServed(tool.name, row))
     .flatMap((tool) =>
       tool.name === VAULT_TOOL_NAME
         ? [deps.vaultTool(cfg, sessionKey)].filter((own): own is AnyAgentTool => Boolean(own))

@@ -6,6 +6,7 @@ import { callGateway } from "../../gateway/call.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { CompactionSettingsRead } from "../compaction-settings-read.js";
 import { stringEnum } from "../schema/typebox.js";
+import { readRunTurnOrigin } from "../turn-origin.js";
 import { jsonResult } from "./common.js";
 import {
   COMPACTION_SETTING_ARGS,
@@ -17,6 +18,11 @@ import {
 } from "./compaction-settings-args.js";
 import { resolveCompactionTarget } from "./compaction-tool-target.js";
 import { INSIDE_TURN_WHO, type InsideTurnCaller, OUTSIDE_TURN_WHO, readInsideTurnRefusal } from "./inside-turn.js";
+import {
+  describeOperatorDeviceDenial,
+  isUnverifiedTurnOrigin,
+  UNVERIFIED_TURN_ORIGIN_NEXT_STEP,
+} from "./policy/operator-devices.js";
 import { isGatewayInvalidRequestRefusal } from "./tool-refusal.js";
 
 /**
@@ -160,12 +166,20 @@ export function createCompactionTool(caller: CompactionToolContext) {
       }
       const turn = readInsideTurnRefusal({ ...caller, sessionKey });
       if (turn) {
+        const runOrigin = turn === "outside" ? readRunTurnOrigin(caller.runId) : undefined;
         log.info("compaction settings refused", {
           evt: "compaction-settings-refused",
           caller: sessionKey,
           reason: turn,
+          ...(runOrigin?.unverifiedReason ? { unverified: runOrigin.unverifiedReason } : {}),
         });
-        return jsonResult({ status: "forbidden", error: turn === "reach" ? NOT_AVAILABLE : FROM_OUTSIDE });
+        const error =
+          turn === "reach"
+            ? NOT_AVAILABLE
+            : isUnverifiedTurnOrigin(runOrigin)
+              ? `This turn cannot read or change compaction settings because ${describeOperatorDeviceDenial("passed-on", runOrigin)}. ${INSIDE_TURN_WHO} ${UNVERIFIED_TURN_ORIGIN_NEXT_STEP}`
+              : FROM_OUTSIDE;
+        return jsonResult({ status: "forbidden", error });
       }
       const action = params.action as CompactionAction;
       if (!COMPACTION_ACTIONS.includes(action)) {

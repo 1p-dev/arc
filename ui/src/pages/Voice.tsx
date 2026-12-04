@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { useProjectOptional } from "@/contexts/ProjectContext";
 import { useVoiceSettings, type VoiceSettings } from "@/contexts/VoiceSettingsContext";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import {
   endPreparedVoiceSession,
   getPreparedVoiceSession,
@@ -421,16 +422,10 @@ export default function VoicePage() {
     };
   }, [endCallResources]);
 
-  // Poll server status while call is active.
-  useEffect(() => {
-    if (!call?.callId) return;
-
-    const timer = window.setInterval(() => {
-      void refreshStatus();
-    }, 2000);
-
-    return () => window.clearInterval(timer);
-  }, [call?.callId, refreshStatus]);
+  // Poll server status while call is active and the tab is visible.
+  useVisiblePolling(() => {
+    void refreshStatus();
+  }, Boolean(call?.callId), 2000);
 
   const startCall = useCallback(async () => {
     if (!ready) {

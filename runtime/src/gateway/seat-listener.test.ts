@@ -12,7 +12,9 @@
 import http from "node:http";
 import net from "node:net";
 import type { AddressInfo } from "node:net";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import openaiPlugin from "../../extensions/openai/index.js";
+import { useBundledProviderPlugins } from "../../test/helpers/bundled-provider-plugins.js";
 import type { PlayerOneConfig } from "../config/types.player-one.js";
 import { endHarnessSessionKey } from "../seat-keys/harness-session.js";
 import {
@@ -34,6 +36,17 @@ import {
   seatListenerAddressForTests,
   seatListenerDeps,
 } from "./seat-listener.js";
+
+// The OpenAI plugin through vitest's own import, not the plugin loader: the model-list check calls
+// listProtocolProxyModels -> carriesNonApiKeyCredential -> resolveProviderCarriesSignIn, which would otherwise
+// jiti-transpile extensions/openai/index.ts and the runtime source graph behind it on one core (50-70 s alone on
+// runner-host, tipping past the 120 s timeout on a busy shard; test/helpers/bundled-provider-plugins.ts).
+vi.mock("../plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../plugins/providers.runtime.js")>(),
+  ),
+);
+useBundledProviderPlugins([openaiPlugin]);
 
 let config: PlayerOneConfig = {};
 let server: http.Server | undefined;

@@ -1,16 +1,8 @@
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import PageShell from "@/components/PageShell";
-import PageHeader, { type PageHeaderProps } from "@/components/PageHeader";
+import PageHeader from "@/components/PageHeader";
 import { Binary, Bug, Globe, Plug, Scale } from "lucide-react";
-import { ProvidersHeaderActions, ProvidersSection } from "@/components/settings/ProvidersSection";
-import { MemoryAccountsSection } from "@/components/memory-providers/MemoryAccountsSection";
-import { ProviderAddButton, ProviderAddTriggerProvider, useAccountCount } from "@/components/settings/provider-add-trigger";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
-import { RoutingSection } from "@/components/settings/RoutingSection";
-import { MemoryModelsSection } from "@/components/settings/MemoryModelsSection";
-import { DecisionModelsSection } from "@/components/settings/DecisionModelsSection";
-import { ProviderStatusBar } from "@/components/settings/ProviderStatusBar";
-import { DevelopmentTestingSection } from "@/components/settings/DevelopmentTestingSection";
 import {
   settingsTabLabel,
   type SettingsTab,
@@ -20,8 +12,8 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
 // Page-level site-assist definition. autoOpen brings the panel up in its
 // greeter state when the operator lands anywhere in Settings (no session, no
-// chat runtime until they engage). Tab-level definitions (e.g. the Models
-// sub-tabs in RoutingSection) override this one while their tab is active.
+// chat runtime until they engage). Tab-level definitions override this one
+// while their page is active.
 const SETTINGS_ASSIST = defineAssist({
   id: "admin",
   title: "Admin",
@@ -104,17 +96,6 @@ const PAGE_HEADERS: Record<SettingsTab, { icon: typeof Globe; title: string; des
   },
 };
 
-/**
- * The page header. On the Accounts page the title carries the count in
- * brackets, "Accounts (17)", so the list below needs no heading of its own. It
- * sits inside ProviderAddTriggerProvider, which is where the section reports
- * the count, so the title and the list never disagree.
- */
-function SettingsPageHeader({ showAccountCount, title, ...props }: PageHeaderProps & { showAccountCount: boolean }) {
-  const accountCount = useAccountCount();
-  return <PageHeader {...props} title={showAccountCount && accountCount !== null ? `${title} (${accountCount})` : title} />;
-}
-
 /** A stable assist id per page, derived from its tab key. */
 function settingsTabSlugFor(tab: SettingsTab): string {
   return tab.toLowerCase().replace(/\s+/g, "-");
@@ -123,9 +104,23 @@ function settingsTabSlugFor(tab: SettingsTab): string {
 export interface SettingsSurfaceProps {
   /** Which Admin page to render. Supplied by the route, not by a tab bar. */
   tab: SettingsTab;
+  /** This route's body. Kept out of Settings.tsx so each Admin route only bundles its own tab. */
+  children?: ReactNode;
+  /** Optional title node (e.g. Accounts carries its live count in brackets). */
+  title?: ReactNode;
+  /** Optional row beneath the page description. */
+  underDescription?: ReactNode;
+  /** Optional right-aligned header actions. */
+  actions?: ReactNode;
 }
 
-export default function Settings({ tab: activeTab }: SettingsSurfaceProps) {
+export default function Settings({
+  tab: activeTab,
+  children,
+  title,
+  underDescription,
+  actions,
+}: SettingsSurfaceProps) {
   // Site assist: register the page definition (auto-opens the greeter panel).
   useAssistDefinition(SETTINGS_ASSIST, "page");
   // ...and a tab-level definition for the page in view, so the panel heads
@@ -156,13 +151,11 @@ export default function Settings({ tab: activeTab }: SettingsSurfaceProps) {
   const header = PAGE_HEADERS[activeTab];
 
   return (
-    <ProviderAddTriggerProvider>
     <PageShell
       pageHeader={(
-        <SettingsPageHeader
-          showAccountCount={activeTab === "Providers"}
+        <PageHeader
           icon={header.icon}
-          title={header.title}
+          title={title ?? header.title}
           description={header.description}
           // Providers is the exception: its assistant affordance is the
           // routing button in the row under the description, so a second
@@ -173,8 +166,8 @@ export default function Settings({ tab: activeTab }: SettingsSurfaceProps) {
               title={`Help with ${header.title}`}
             />
           ) : undefined}
-          underDescription={activeTab === "Providers" ? <ProvidersHeaderActions /> : undefined}
-          actions={activeTab === "Providers" ? <ProviderAddButton /> : undefined}
+          underDescription={underDescription}
+          actions={actions}
         />
       )}
     >
@@ -182,34 +175,8 @@ export default function Settings({ tab: activeTab }: SettingsSurfaceProps) {
           scans visible markers at send time so the agent knows which tab the
           operator is on even when the tab has no assist definition. */}
       <div className="space-y-6" data-assist-surface={`Admin › ${settingsTabLabel(activeTab)}`}>
-
-        {activeTab === "Providers" ? (
-          <div className="space-y-6">
-            <ProviderStatusBar />
-            {/* Provider connection + order live in the providers store (the
-                ProvidersSection card order). The old auth-profile ordering
-                section was removed -- provider/account order is set here now. */}
-            <ProvidersSection />
-            <MemoryAccountsSection />
-          </div>
-        ) : null}
-
-        {activeTab === "Models" ? (
-          <RoutingSection />
-        ) : null}
-
-        {activeTab === "Memory" ? <MemoryModelsSection /> : null}
-
-        {activeTab === "Decision" ? <DecisionModelsSection /> : null}
-
-        {activeTab === "Development Testing" ? (
-          <DevelopmentTestingSection />
-        ) : null}
-
-
-
+        {children}
       </div>
     </PageShell>
-    </ProviderAddTriggerProvider>
   );
 }

@@ -7,12 +7,9 @@ metadata:
   player-one:
     emoji: "💻"
 disable-model-invocation: true
-# dev (not loaded -- frontmatter comment): sidekick-bridge. The "Until the next release" paragraph under the title, and the app's own labels below that still read Sidekick, change when the Sidekick release that renames the app's own strings ships (plan, Phase D).
 ---
 
 # Devices (/admin/devices)
-
-Until the next release, the app, its tray or menu bar menu, the browser extension and the download page still show the name "Sidekick": when you point a person at something on their screen, use the name they will see there.
 
 In the sidebar: Admin → Security → Devices. One list of everything that holds a credential for this installation: each browser a person signed in from, and each computer or browser paired through Sidekick. The page re-reads itself every fifteen seconds while open, so a request or a reconnect shows without a reload. From the top: the requests waiting (only while there are any), a **This device** card for the browser the operator is in, a **System device** card for the installation's own internal network, then **Other devices** with its count.
 
@@ -28,7 +25,7 @@ A device asking to pair sits at the top, with the name and hardware it claims an
 
 ## The list
 
-One row per device: its name (the operator's own label wins over the machine's name everywhere on the page, and a device with neither is named by its platform), when it was added and when it was last used. No two devices show the same name. The device in use keeps the plain one and the others are numbered, "Brave on Windows (2)". A name moves, when a device pairs or connects, only off a device that is not connected and is stale, so two computers in use never swap names: a numbered device takes its plain name back once the device showing it is stale or forgotten. A Sidekick computer or browser keeps a name before a browser someone only signed in from, because the Sidekick one is what an agent names. A name given with Rename is never changed. It is the name on the device's standing line in a chat, and the name an agent passes as `node` to work in that browser or computer. A row is marked **Connected** while it holds a live connection; a row not connected and not seen for fourteen days is marked stale, with how long it has been away or "never connected".
+One row per device: its name (the operator's own label wins over the machine's name everywhere on the page, and a device with neither is named by its platform), when it was added and when it was last used. No two devices show the same name. The device in use keeps the plain one and the others are numbered, "Brave on Windows (2)". A name moves, when a device pairs or connects, only off a device that is not connected and is stale, so two computers in use never swap names: a numbered device takes its plain name back once the device showing it is stale or forgotten. A Sidekick computer or browser keeps a name before a browser someone only signed in from, because the Sidekick one is what an agent names. A name given with Rename is never changed. It is the name on the device's standing line in a chat, and the name an agent passes as `node` to work in that browser or computer. A row is marked **Connected** while it holds a live connection; a row not connected and not seen for fourteen days is marked stale, with how long it has been away or "never connected". A phone that registered for push notifications on an installation without push configured for its platform is marked **push not set up on this installation**.
 
 Each row has **Forget** beside it and a "..." menu (also on right-click) with **Rename**, **Forget** and **Revoke**:
 
@@ -47,6 +44,7 @@ Above the list of other devices: **Forget stale devices** forgets every stale ro
 - The `oc_nodes` tool's `rename` action is the page's Rename for a Sidekick computer or browser (`node`, `name`): it answers with the name the device now has, refuses a name another device shows with the page's own words, and an empty `name` gives the device its own name back.
 - No tool approves a request, revokes a device, signs a browser out, or makes or approves a phone's QR code. Name the control and wait.
 - A computer forgotten here can pair again with a browser sign in from the app; one revoked here cannot, and the person needs a fresh install identity. When a Sidekick owner says their app reads "Access revoked", this page is where it happened.
+- A phone signed in to the Player One platform, rather than paired here, appears in the list like any other device and connects again by itself after Forget. Revoke shuts out that phone's platform sign-in too, so it stays out until the person signs out of Player One in the app and in again, which makes it a new device on the platform. Ending it everywhere at once is on the person's own account page on the platform, not here.
 
 ## Related places
 

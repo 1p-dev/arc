@@ -4,11 +4,6 @@ import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { providerAccountFailureTesting } from "./cooldown/provider-account-failure.js";
 
 const streamSimpleMock = vi.fn();
-const routerRoute = vi.hoisted(() => vi.fn((_params: unknown): unknown => undefined));
-vi.mock("./providers/router-account-route.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./providers/router-account-route.js")>()),
-  resolveRouterAccountRouteForAgent: (params: unknown) => routerRoute(params),
-}));
 const buildSessionContextMock = vi.fn();
 const getLeafEntryMock = vi.fn();
 const branchMock = vi.fn();
@@ -244,56 +239,6 @@ describe("runBtwSideQuestion", () => {
       text: "Side answer.",
       btw: { question: "What changed?" },
     });
-  });
-
-  // Full-integration S5 (review re-read P3): a side question on a derived router account names its prefix.
-  it("names a derived router account's prefix, and the plain id otherwise", async () => {
-    const done = {
-      type: "done",
-      reason: "stop",
-      message: {
-        role: "assistant",
-        content: [{ type: "text", text: "Final answer." }],
-        provider: "anthropic",
-        api: "anthropic-messages",
-        model: "claude-sonnet-4-5",
-        stopReason: "stop",
-        usage: {
-          input: 1,
-          output: 2,
-          cacheRead: 0,
-          cacheWrite: 0,
-          totalTokens: 3,
-          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-        },
-        timestamp: Date.now(),
-      },
-    };
-    const sent = async (route: unknown) => {
-      routerRoute.mockReset().mockReturnValue(route);
-      streamSimpleMock.mockReset().mockReturnValue(makeAsyncEvents([done]));
-      await runBtwSideQuestion({
-        cfg: {} as never,
-        agentDir: "/tmp/agent",
-        provider: "anthropic",
-        model: "claude-sonnet-4-5",
-        question: "What changed?",
-        sessionEntry: createSessionEntry(),
-        resolvedReasoningLevel: "off",
-        opts: {},
-        isNewSession: false,
-      });
-      const options = streamSimpleMock.mock.calls.at(-1)?.[2] as {
-        onPayload?: (p: unknown, m: unknown) => Promise<unknown>;
-      };
-      const body: Record<string, unknown> = { model: "claude-sonnet-4-5" };
-      await options?.onPayload?.(body, { id: "claude-sonnet-4-5" });
-      return body.model;
-    };
-    expect(await sent({ route: { profileId: "cliproxy:a1", prefix: "a1" }, ref: "8640a1b2c3d4e5f6" })).toBe(
-      "a1/claude-sonnet-4-5",
-    );
-    expect(await sent(undefined)).toBe("claude-sonnet-4-5");
   });
 
   it("returns a final payload when block streaming is unavailable", async () => {

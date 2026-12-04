@@ -209,6 +209,10 @@ export type ManifestProject = {
    * a parent this archive also carries (private-repo/1p/plans/projects/sections/07-project-parents.md C4).
    */
   parentSourceId?: string | null;
+  /** Optional account pool IDs allowed for this project; absent inherits Default Pool. */
+  allowedPools?: string[];
+  /** Optional default account pool ID for this project; absent inherits Default Pool. */
+  defaultPoolId?: string;
 };
 
 /**
@@ -382,10 +386,25 @@ export function validateManifestProjectIds(manifest: MasterManifest): void {
   if (manifest.scope.kind === "project") {
     assertProjectId(manifest.scope.projectId);
   }
+  const poolIdPattern = /^[a-z0-9][a-z0-9._-]{0,119}$/;
   for (const project of manifest.projects) {
     assertProjectId(project.sourceId);
     if (project.parentSourceId !== undefined && project.parentSourceId !== null) {
       assertProjectId(project.parentSourceId);
+    }
+    if (project.defaultPoolId !== undefined) {
+      const poolId = typeof project.defaultPoolId === "string" ? project.defaultPoolId.trim().toLowerCase() : "";
+      if (!poolId || !poolIdPattern.test(poolId)) {
+        throw new Error("invalid project pool binding");
+      }
+    }
+    if (project.allowedPools !== undefined) {
+      if (
+        !Array.isArray(project.allowedPools) ||
+        project.allowedPools.some((id) => typeof id !== "string" || !poolIdPattern.test(id.trim().toLowerCase()))
+      ) {
+        throw new Error("invalid project pool binding");
+      }
     }
   }
   for (const membership of manifest.memberships) {

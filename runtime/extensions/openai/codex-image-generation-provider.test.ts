@@ -1,5 +1,11 @@
 import * as providerAuth from "player-one/plugin-sdk/provider-auth";
+import {
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+} from "player-one/plugin-sdk/virtual-account-adapter";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createCliProxyVirtualAccountAdapter } from "../cliproxy/src/virtual-account-adapter.js";
+import { clearCliProxyConnectionHealth } from "../cliproxy/src/virtual-account-errors.js";
 import { buildOpenAICodexImageGenerationProvider } from "./codex-image-generation-provider.js";
 
 /** A ChatGPT access token is a JWT whose auth claim carries the account id. */
@@ -41,6 +47,8 @@ function mockCodexAuth(accountId?: string) {
 describe("OpenAI Codex image-generation provider", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    clearVirtualAccountAdaptersForTests();
+    clearCliProxyConnectionHealth();
   });
 
   it("generates PNG buffers from the ChatGPT Responses stream", async () => {
@@ -195,5 +203,70 @@ describe("OpenAI Codex image-generation provider", () => {
     expect(capabilities.generate.supportsAspectRatio).toBe(false);
     expect(capabilities.generate.supportsResolution).toBe(false);
     expect(capabilities.edit.enabled).toBe(true);
+  });
+
+  it("routes virtual via openai-codex accounts through resolveOutboundTransport (skips deriveCodexAccountId, rewrites baseUrl and model)", async () => {
+    registerVirtualAccountAdapter(createCliProxyVirtualAccountAdapter());
+    const clientKey = "cpa-opaque-client-key-not-a-jwt"; // secret-scan-ok: unit test fixture
+    vi.spyOn(providerAuth, "resolveApiKeyForProvider").mockResolvedValue({
+      apiKey: clientKey,
+      profileId: "openai-codex:via:cliproxy:a6",
+      source: "profile:openai-codex:via:cliproxy:a6",
+      mode: "api-key",
+    });
+    const b64 = Buffer.from("via-png").toString("base64");
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(sseStream([imageDoneEvent(b64)]), {
+        status: 200,
+        headers: { "content-type": "text/event-stream", "x-cpa-trace-id": "20261204000000-abcdef0123456789-req-66" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const authStore = {
+      version: 1,
+      profiles: {
+        "cliproxy:default": {
+          type: "api_key" as const,
+          provider: "cliproxy",
+          key: clientKey,
+        },
+        "openai-codex:via:cliproxy:a6": {
+          type: "api_key" as const,
+          provider: "openai-codex",
+          key: clientKey,
+          accountKind: "subscription" as const,
+          servedModels: ["gpt-image-2"],
+          servedKinds: ["chat" as const, "image-generation" as const],
+          via: {
+            adapter: "cliproxy",
+            connectionProfileId: "cliproxy:default",
+            prefix: "a6",
+            ref: "auth-codex-6",
+            label: "CLIProxyAPI",
+          },
+        },
+      },
+    };
+
+    const provider = buildOpenAICodexImageGenerationProvider();
+    const result = await provider.generateImage({
+      provider: "openai-codex",
+      model: "gpt-image-2",
+      prompt: "draw a lighthouse",
+      cfg: { models: { providers: { cliproxy: { baseUrl: "http://127.0.0.1:8317/v1", models: [] } } } },
+      authStore,
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("http://127.0.0.1:8317/v1/responses");
+    const headers = init.headers as Record<string, string>;
+    expect(headers["chatgpt-account-id"]).toBeUndefined();
+    expect(headers.authorization).toBe(`Bearer ${clientKey}`);
+    const body = JSON.parse(String(init.body)) as { model: string };
+    expect(body.model).toBe("a6/gpt-image-2");
+    expect(result.images).toHaveLength(1);
+    expect(result.images[0].buffer.toString()).toBe("via-png");
   });
 });

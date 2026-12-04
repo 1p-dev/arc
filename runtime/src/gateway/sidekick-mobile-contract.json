@@ -1,0 +1,798 @@
+{
+  "about": "What the Sidekick Mobile engine needs from an Arc gateway: every method it calls with the params it sends, the fields it reads back, and every event it listens to. Kept in step with the engine by tests/arc_contract.rs, which also checks it against the Arc runtime's own method list and protocol schemas (SIDEKICK_ARC_RUNTIME) and against a live instance (SIDEKICK_MOBILE_LIVE=1). A copy lives in the Arc repository beside its own test, so a gateway change that would break the phones fails there first. A path in `reads` is dotted; `[]` steps into every item of an array; a trailing `?` means the engine copes without it.",
+  "methods": [
+    {
+      "method": "connect",
+      "schema": "ConnectParams",
+      "sends": [
+        {
+          "minProtocol": 3,
+          "maxProtocol": 3,
+          "client": {
+            "id": "player-one-ios",
+            "displayName": "Ada's phone",
+            "version": "1.0.0",
+            "platform": "ios",
+            "deviceFamily": "iPhone",
+            "mode": "ui"
+          },
+          "caps": ["tool-events"],
+          "role": "operator",
+          "scopes": ["operator.admin", "operator.read", "operator.write", "operator.approvals", "operator.pairing"],
+          "device": {
+            "id": "cd53178b7a1217427673ff27ede3c2ab591f35761551d1f1c9b707bfea75ebf5",
+            "publicKey": "mx7JxQklSsJIDvicRwSeE42xZ-TgKL9QQeL63gHA8Ho",
+            "signature": "Hc1f_plqsgvoJnQYX_AiFm1j1fFUsXw2O-wLjg2vFEHhdamuRo_-7zTQZaWeW2Bdu6rTcxqfLVRlPt18Rr6lDw",
+            "signedAt": 1795796146856,
+            "nonce": "nonce-1"
+          },
+          "auth": {
+            "deviceToken": "device"
+          },
+          "locale": "en-GB",
+          "userAgent": "sidekick-mobile/1.0.0 (ios)"
+        },
+        {
+          "minProtocol": 3,
+          "maxProtocol": 3,
+          "client": {
+            "id": "player-one-android",
+            "displayName": "Ada's phone",
+            "version": "1.0.0",
+            "platform": "android",
+            "deviceFamily": "Android",
+            "mode": "webchat"
+          },
+          "caps": ["tool-events"],
+          "role": "operator",
+          "scopes": ["operator.admin", "operator.read", "operator.write", "operator.approvals", "operator.pairing"],
+          "device": {
+            "id": "cd53178b7a1217427673ff27ede3c2ab591f35761551d1f1c9b707bfea75ebf5",
+            "publicKey": "mx7JxQklSsJIDvicRwSeE42xZ-TgKL9QQeL63gHA8Ho",
+            "signature": "Hc1f_plqsgvoJnQYX_AiFm1j1fFUsXw2O-wLjg2vFEHhdamuRo_-7zTQZaWeW2Bdu6rTcxqfLVRlPt18Rr6lDw",
+            "signedAt": 1795796146856,
+            "nonce": "nonce-1"
+          },
+          "auth": {
+            "bootstrapToken": "boot"
+          },
+          "locale": "en-GB",
+          "userAgent": "sidekick-mobile/1.0.0 (android)"
+        },
+        {
+          "minProtocol": 3,
+          "maxProtocol": 3,
+          "client": {
+            "id": "player-one-ios",
+            "displayName": "Ada's phone",
+            "version": "1.0.0",
+            "platform": "ios",
+            "deviceFamily": "iPhone",
+            "mode": "ui"
+          },
+          "caps": ["tool-events"],
+          "role": "operator",
+          "scopes": ["operator.admin", "operator.read", "operator.write", "operator.approvals", "operator.pairing"],
+          "device": {
+            "id": "cd53178b7a1217427673ff27ede3c2ab591f35761551d1f1c9b707bfea75ebf5",
+            "publicKey": "mx7JxQklSsJIDvicRwSeE42xZ-TgKL9QQeL63gHA8Ho",
+            "signature": "Hc1f_plqsgvoJnQYX_AiFm1j1fFUsXw2O-wLjg2vFEHhdamuRo_-7zTQZaWeW2Bdu6rTcxqfLVRlPt18Rr6lDw",
+            "signedAt": 1795796146856,
+            "nonce": "nonce-1"
+          },
+          "auth": {
+            "platformToken": "eyJhbGciOiJSUzI1NiIsInR5cCI6ImF0K2p3dCJ9.instance-token.signature"
+          },
+          "locale": "en-GB",
+          "userAgent": "sidekick-mobile/1.0.0 (ios)"
+        }
+      ],
+      "reads": [],
+      "note": "The params as conn::build_connect_params builds them (the test checks the shape matches); the hello is checked as HelloOk. `auth.platformToken` (an instance token from the platform, by exchange) is sent only to a gateway whose /api/auth/gateway-status says signIn.platformToken: true, and the device's signature covers it as the one token slot filled."
+    },
+    {
+      "method": "auth.renew",
+      "sends": [
+        {
+          "platformToken": "eyJhbGciOiJSUzI1NiIsInR5cCI6ImF0K2p3dCJ9.instance-token.signature"
+        }
+      ],
+      "reads": [],
+      "when": "signIn.platformToken",
+      "note": "A fresh instance token for the same sub and device_id, before the one the connection holds ends; the operator and the node connection each renew their own. The engine schedules the next renewal from the exchange's expires_in, not from the answer's expiresAtMs, so the two clocks never meet."
+    },
+    {
+      "method": "agents.list",
+      "schema": "AgentsListParams",
+      "result_schema": "AgentsListResult",
+      "sends": [{}],
+      "reads": ["defaultId?", "agents[].id", "agents[].name?", "agents[].identity?"],
+      "live": {}
+    },
+    {
+      "method": "project.list",
+      "sends": [{}],
+      "reads": ["projects[].id", "projects[].name"],
+      "live": {}
+    },
+    {
+      "method": "session_index.list",
+      "sends": [
+        {
+          "isArchived": false,
+          "limit": 30,
+          "offset": 0,
+          "orderBy": "lastTextAt",
+          "order": "desc",
+          "includeTotal": true,
+          "kinds": ["chat"],
+          "excludeSessionKeyContains": [":cron:"],
+          "allowSessionKeyContains": [":aa:"]
+        },
+        {
+          "unread": true,
+          "isArchived": false,
+          "limit": 1,
+          "micro": true,
+          "includeTotal": true
+        }
+      ],
+      "reads": [
+        "sessions[].sessionKey",
+        "sessions[].title?",
+        "sessions[].agentId?",
+        "sessions[].chatKind?",
+        "sessions[].lastText?",
+        "sessions[].lastTextAt?",
+        "sessions[].updatedAt?",
+        "sessions[].unreadAgentCount?",
+        "sessions[].isPinned?",
+        "sessions[].isArchived?",
+        "sessions[].projectId?",
+        "total?"
+      ],
+      "live": {
+        "isArchived": false,
+        "limit": 5,
+        "offset": 0,
+        "orderBy": "lastTextAt",
+        "order": "desc",
+        "includeTotal": true
+      }
+    },
+    {
+      "method": "session_index.get",
+      "sends": [
+        {
+          "sessionKey": "agent:main:aa:chat"
+        }
+      ],
+      "reads": ["session?"],
+      "live": {
+        "sessionKey": "$chat"
+      }
+    },
+    {
+      "method": "session_index.search",
+      "sends": [
+        {
+          "query": "words",
+          "limit": 20
+        }
+      ],
+      "reads": ["sessions[].sessionKey"],
+      "live": {
+        "query": "a",
+        "limit": 3
+      }
+    },
+    {
+      "method": "session_index.markRead",
+      "sends": [
+        {
+          "sessionKey": "agent:main:aa:chat"
+        }
+      ],
+      "reads": []
+    },
+    {
+      "method": "session_index.mark_all_read",
+      "sends": [{}],
+      "reads": []
+    },
+    {
+      "method": "session_index.pin",
+      "sends": [
+        {
+          "sessionKey": "agent:main:aa:chat"
+        }
+      ],
+      "reads": []
+    },
+    {
+      "method": "session_index.unpin",
+      "sends": [
+        {
+          "sessionKey": "agent:main:aa:chat"
+        }
+      ],
+      "reads": []
+    },
+    {
+      "method": "session_index.archive",
+      "sends": [
+        {
+          "sessionKey": "agent:main:aa:chat"
+        }
+      ],
+      "reads": []
+    },
+    {
+      "method": "session_index.unarchive",
+      "sends": [
+        {
+          "sessionKey": "agent:main:aa:chat"
+        }
+      ],
+      "reads": []
+    },
+    {
+      "method": "session_index.assignInitial",
+      "sends": [
+        {
+          "sessionKey": "agent:main:aa:chat",
+          "projectId": "p1"
+        }
+      ],
+      "reads": []
+    },
+    {
+      "method": "sessions.title.set",
+      "sends": [
+        {
+          "sessionKey": "agent:main:aa:chat",
+          "title": "A title"
+        }
+      ],
+      "reads": []
+    },
+    {
+      "method": "trash.move",
+      "sends": [
+        {
+          "type": "chat",
+          "key": "agent:main:aa:chat"
+        }
+      ],
+      "reads": []
+    },
+    {
+      "method": "trash.restore",
+      "sends": [
+        {
+          "type": "chat",
+          "key": "agent:main:aa:chat"
+        }
+      ],
+      "reads": []
+    },
+    {
+      "method": "sessions.subscribe",
+      "sends": [{}],
+      "reads": []
+    },
+    {
+      "method": "sessions.active",
+      "schema": "SessionsActiveParams",
+      "sends": [{}],
+      "reads": ["runs[].sessionKey?"],
+      "live": {}
+    },
+    {
+      "method": "sessions.messages.open",
+      "schema": "SessionsMessagesOpenParams",
+      "sends": [
+        {
+          "key": "agent:main:aa:chat",
+          "limit": 60
+        }
+      ],
+      "reads": ["sessionPending?", "history?", "history.messages[]?", "activity?"],
+      "live": {
+        "key": "$chat",
+        "limit": 5
+      }
+    },
+    {
+      "method": "sessions.messages.unsubscribe",
+      "schema": "SessionsMessagesUnsubscribeParams",
+      "sends": [
+        {
+          "key": "agent:main:aa:chat"
+        }
+      ],
+      "reads": [],
+      "live": {
+        "key": "$chat"
+      }
+    },
+    {
+      "method": "chat.history.page",
+      "schema": "ChatHistoryPageParams",
+      "sends": [
+        {
+          "sessionKey": "agent:main:aa:chat",
+          "limit": 60
+        },
+        {
+          "sessionKey": "agent:main:aa:chat",
+          "before": 120,
+          "limit": 60
+        },
+        {
+          "sessionKey": "agent:main:aa:chat",
+          "aroundEntryId": "2db4df28",
+          "limit": 20
+        }
+      ],
+      "reads": [
+        "messages[].role",
+        "messages[].content?",
+        "messages[].timestamp?",
+        "messages[].__playerOne.id?",
+        "messages[].__playerOne.seq?",
+        "messages[].__playerOne.clientMessageId?",
+        "hasMore?",
+        "sessionId?"
+      ],
+      "live": {
+        "sessionKey": "$chat",
+        "limit": 5
+      }
+    },
+    {
+      "method": "chat.send",
+      "schema": "ChatSendParams",
+      "sends": [
+        {
+          "sessionKey": "agent:main:aa:chat",
+          "message": "hello",
+          "idempotencyKey": "c8dfa723-b981-453e-8e52-947708ecbf75"
+        },
+        {
+          "sessionKey": "agent:main:aa:chat",
+          "message": "<chat-attachments>[]</chat-attachments>",
+          "idempotencyKey": "c8dfa723-b981-453e-8e52-947708ecbf76",
+          "attachments": [
+            {
+              "mimeType": "audio/mp4",
+              "fileName": "note.m4a",
+              "workspaceId": "w1",
+              "path": "attachments/note.m4a",
+              "size": 10,
+              "origin": "voice-recorder"
+            }
+          ]
+        }
+      ],
+      "reads": ["status?"]
+    },
+    {
+      "method": "chat.abort",
+      "schema": "ChatAbortParams",
+      "sends": [
+        {
+          "sessionKey": "agent:main:aa:chat"
+        },
+        {
+          "sessionKey": "agent:main:aa:chat",
+          "runId": "r1"
+        }
+      ],
+      "reads": []
+    },
+    {
+      "method": "ui.cards.list",
+      "sends": [
+        {
+          "sessionKey": "agent:main:aa:chat"
+        }
+      ],
+      "reads": ["cards[]?"],
+      "live": {
+        "sessionKey": "$chat"
+      }
+    },
+    {
+      "method": "orchestration.events.cursor",
+      "sends": [{}],
+      "reads": ["cursor"],
+      "live": {}
+    },
+    {
+      "method": "orchestration.events.since",
+      "sends": [
+        {
+          "cursor": 10,
+          "limit": 200
+        }
+      ],
+      "reads": ["events[]", "nextCursor?"],
+      "live": {
+        "cursor": "$cursor",
+        "limit": 5
+      }
+    },
+    {
+      "method": "operator.listRequests",
+      "sends": [
+        {
+          "limit": 100
+        }
+      ],
+      "reads": ["requests[]"],
+      "live": {
+        "limit": 5
+      }
+    },
+    {
+      "method": "operator.markNoticesRead",
+      "sends": [
+        {
+          "requestIds": ["op_a"]
+        }
+      ],
+      "reads": []
+    },
+    {
+      "method": "operator.respondToRequest",
+      "sends": [
+        {
+          "requestId": "op_a",
+          "answer": "Yes",
+          "via": "in-app"
+        }
+      ],
+      "reads": []
+    },
+    {
+      "method": "exec.approval.list",
+      "sends": [{}],
+      "reads": ["approvals[]"],
+      "live": {}
+    },
+    {
+      "method": "exec.approval.resolve",
+      "schema": "ExecApprovalResolveParams",
+      "sends": [
+        {
+          "id": "a1",
+          "decision": "allow-once"
+        },
+        {
+          "id": "a1",
+          "decision": "deny"
+        }
+      ],
+      "reads": []
+    },
+    {
+      "method": "workspace.list",
+      "sends": [
+        {
+          "agentId": "main",
+          "kind": "agent",
+          "limit": 1
+        },
+        {
+          "agentId": "main"
+        }
+      ],
+      "reads": [],
+      "live": {
+        "agentId": "$agent"
+      }
+    },
+    {
+      "method": "workspace.files.list",
+      "sends": [
+        {
+          "workspaceId": "ws-1"
+        },
+        {
+          "workspaceId": "ws-1",
+          "path": "docs"
+        }
+      ],
+      "reads": [
+        "entries[].name",
+        "entries[].path",
+        "entries[].kind",
+        "entries[].size?",
+        "entries[].childCount?",
+        "entries[].modifiedAt?"
+      ],
+      "live": {
+        "workspaceId": "$workspace"
+      }
+    },
+    {
+      "method": "panels.get",
+      "sends": [
+        {
+          "sessionKey": "agent:main:aa:chat"
+        }
+      ],
+      "reads": [
+        "state?",
+        "state.tabs[].kind?",
+        "state.tabs[].title?",
+        "state.tabs[].source.workspaceId?",
+        "state.tabs[].source.path?",
+        "state.tabs[].openedAt?"
+      ],
+      "live": {
+        "sessionKey": "$chat"
+      }
+    },
+    {
+      "method": "search.query",
+      "sends": [
+        {
+          "q": "words",
+          "limit": 20
+        }
+      ],
+      "reads": ["hits[]?"]
+    },
+    {
+      "method": "device.pair.remove",
+      "schema": "DevicePairRemoveParams",
+      "sends": [
+        {
+          "deviceId": "d1"
+        }
+      ],
+      "reads": []
+    },
+    {
+      "method": "push.register",
+      "schema": "PushRegisterParams",
+      "result_schema": "PushRegisterResult",
+      "sends": [
+        {
+          "token": "t",
+          "kind": "apns",
+          "appId": "playerone.sidekick",
+          "preview": false,
+          "deviceName": "Ada's phone",
+          "locale": "en-GB"
+        },
+        {
+          "token": "t",
+          "kind": "fcm",
+          "appId": "playerone.sidekick",
+          "preview": true
+        }
+      ],
+      "reads": ["registered?"]
+    },
+    {
+      "method": "push.unregister",
+      "schema": "PushUnregisterParams",
+      "sends": [
+        {
+          "token": "t"
+        }
+      ],
+      "reads": []
+    },
+    {
+      "method": "device.token.rotate",
+      "schema": "DeviceTokenRotateParams",
+      "sends": [
+        {
+          "deviceId": "d1",
+          "role": "node",
+          "scopes": []
+        }
+      ],
+      "reads": ["token"]
+    },
+    {
+      "method": "device.pair.approve",
+      "schema": "DevicePairApproveParams",
+      "sends": [
+        {
+          "requestId": "r1"
+        }
+      ],
+      "reads": []
+    },
+    {
+      "method": "node.invoke.result",
+      "schema": "NodeInvokeResultParams",
+      "sends": [
+        {
+          "id": "i1",
+          "nodeId": "d1",
+          "ok": true,
+          "payloadJSON": "{\"photos\":[]}"
+        },
+        {
+          "id": "i1",
+          "nodeId": "d1",
+          "ok": false,
+          "error": {
+            "code": "NOT_ALLOWED",
+            "message": "not allowed on this phone"
+          }
+        }
+      ],
+      "reads": []
+    },
+    {
+      "method": "node.event",
+      "schema": "NodeEventParams",
+      "sends": [
+        {
+          "event": "place.event",
+          "payloadJSON": "{\"id\":\"e1\",\"placeId\":\"p1\",\"name\":\"Home\",\"event\":\"arrived\",\"at\":\"2026-11-28T18:05:00.000Z\",\"radiusMeters\":150,\"agentId\":\"main\",\"sessionKey\":\"agent:main:main\"}"
+        }
+      ],
+      "reads": []
+    },
+    {
+      "method": "chat.activity",
+      "sends": [
+        {
+          "sessionKey": "agent:main:aa:chat"
+        }
+      ],
+      "reads": [
+        "providerOverride?",
+        "modelOverride?",
+        "thinkingLevel?",
+        "thinkingLevelIsOverride?",
+        "activeRunId?",
+        "sessionActivity?"
+      ],
+      "live": {
+        "sessionKey": "$chat"
+      }
+    },
+    {
+      "method": "routing.test",
+      "sends": [
+        {
+          "context": {
+            "agentId": "main",
+            "chatSessionKey": "agent:main:aa:chat"
+          }
+        },
+        {
+          "context": {}
+        }
+      ],
+      "reads": ["route?", "effort?", "passedOver?"],
+      "live": {
+        "context": {
+          "agentId": "$agent",
+          "chatSessionKey": "$chat"
+        }
+      }
+    },
+    {
+      "method": "routing.get",
+      "sends": [{}],
+      "reads": ["table?"],
+      "live": {}
+    },
+    {
+      "method": "models.list",
+      "schema": "ModelsListParams",
+      "sends": [{}],
+      "reads": [
+        "models[].provider",
+        "models[].id",
+        "models[].name?",
+        "models[].connected?",
+        "models[].chatCapable?",
+        "models[].capabilities?",
+        "models[].effort?",
+        "models[].contextWindow?",
+        "models[].releasedAt?",
+        "models[].billing?",
+        "models[].availability?",
+        "models[].configuredEffort?"
+      ],
+      "live": {}
+    },
+    {
+      "method": "models.get",
+      "sends": [
+        {
+          "provider": "anthropic",
+          "id": "claude-opus-5-5"
+        }
+      ],
+      "reads": ["model?"]
+    },
+    {
+      "method": "sessions.patch",
+      "schema": "SessionsPatchParams",
+      "sends": [
+        {
+          "key": "agent:main:aa:chat",
+          "model": "anthropic/claude-haiku-5-5"
+        },
+        {
+          "key": "agent:main:aa:chat",
+          "model": "anthropic/claude-haiku-5-5",
+          "thinkingLevel": "low"
+        },
+        {
+          "key": "agent:main:aa:chat",
+          "model": null
+        },
+        {
+          "key": "agent:main:aa:chat",
+          "thinkingLevel": "low"
+        },
+        {
+          "key": "agent:main:aa:chat",
+          "thinkingLevel": null
+        }
+      ],
+      "reads": ["entry?", "resolved?", "modelRefused?"]
+    }
+  ],
+  "events": [
+    {
+      "event": "connect.challenge",
+      "reads": ["nonce"]
+    },
+    {
+      "event": "session.message",
+      "reads": ["sessionKey"]
+    },
+    {
+      "event": "session.tool",
+      "reads": ["sessionKey?"]
+    },
+    {
+      "event": "sessions.changed",
+      "reads": ["sessionKey?", "phase?", "reason?"]
+    },
+    {
+      "event": "chat",
+      "schema": "ChatEvent",
+      "reads": ["sessionKey", "state", "runId"]
+    },
+    {
+      "event": "agent",
+      "schema": "AgentEvent",
+      "reads": ["runId", "stream", "data"]
+    },
+    {
+      "event": "ui.cards.changed",
+      "reads": ["sessionKey?"]
+    },
+    {
+      "event": "exec.approval.requested",
+      "reads": ["id"]
+    },
+    {
+      "event": "exec.approval.resolved",
+      "reads": ["id", "decision?"]
+    },
+    {
+      "event": "node.invoke.request",
+      "reads": ["id", "command", "paramsJSON?", "timeoutMs?", "nodeId?"]
+    },
+    {
+      "event": "routing.event",
+      "reads": ["type?"]
+    }
+  ]
+}

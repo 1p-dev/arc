@@ -32,10 +32,9 @@ export const LOCK_TOOL_NAME = "lock";
 const ACTIONS = ["claim", "wait", "release", "status", "break"] as const;
 
 const DESCRIPTION =
-  "Locks on things only one session may use at a time (a test runner, a deploy target, a file one writer at a time), or a few at once (a machine's seats: kind shared). One pool for this installation. " +
-  "claim takes it now or says who holds it; wait takes it now or queues you and wakes you when it is yours; release gives it back or leaves the queue; status shows holders and queue. " +
-  "Give a reason and the shortest ttl_minutes that covers the job: a claim times out on its own and you are told, by on_expire. Release the moment the work is done. " +
-  "break (operator only) releases a holder, with a reason.";
+  "Locks across this installation on things only one session may use at a time (a test runner, a deploy target, a file one writer edits at a time), or a few at once (a machine's seats: kind shared). " +
+  "claim takes it now or says who holds it; wait takes it now or queues and wakes you when granted; release frees it or leaves the queue; status shows holders and queue; break (operator only) releases a holder with a reason. " +
+  "Pass a reason and the shortest ttl_minutes that covers the job, and release immediately when done; expired claims notify you via on_expire.";
 
 /** The tool's arguments, which a coding harness's `lock` on the Player One MCP narrows (`mcp-server/tools/session-arc.ts`). */
 export const LockInput = Type.Object(

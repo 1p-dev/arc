@@ -14,6 +14,7 @@ import {
   clampPercent,
   withTimeout,
   type ProviderUsageSnapshot,
+  type RouterAccountProfileData,
   type RouterUsageAccount,
   type UsageWindow,
 } from "player-one/plugin-sdk/provider-usage";
@@ -143,6 +144,30 @@ function bucketLabel(group: string | undefined, window: string | undefined): str
 }
 
 /** Windows from the router's quota plugin (`QuotaFetchResponse.groups[].buckets[]`, a fraction remaining). */
+/**
+ * CLIProxyAPI marks a whole credential `quota_blocked` when one model group is spent (Antigravity's "Claude and GPT
+ * models" week while Gemini still serves). An account with a group that still serves is serving: it reads active, and
+ * the spent group's window keeps its block and retry time for the detail (4.0.47 soak, A-1201-10).
+ */
+export function servingGroupsLift(account: RouterUsageAccount): RouterUsageAccount {
+  if (account.status !== "blocked") {
+    return account;
+  }
+  const groups = new Map<string, boolean>();
+  for (const window of account.windows) {
+    if (window.accountWide !== false) {
+      return account;
+    }
+    const group = window.label.split(" · ")[0] ?? window.label;
+    groups.set(group, (groups.get(group) ?? false) || window.blocked === true);
+  }
+  if (groups.size < 2 || ![...groups.values()].some((blocked) => !blocked)) {
+    return account;
+  }
+  const { retryAt: _retryAt, ...rest } = account;
+  return { ...rest, status: "active" };
+}
+
 export function parseCliProxyQuotaFetch(payload: unknown): UsageWindow[] {
   if (!isRecord(payload) || !Array.isArray(payload.groups)) {
     return [];
@@ -155,7 +180,7 @@ export function parseCliProxyQuotaFetch(payload: unknown): UsageWindow[] {
     }
     const groupName = several ? (text(group.displayName) ?? text(group.display_name)) : undefined;
     for (const bucket of group.buckets) {
-      if (!isRecord(bucket)) {
+      if (!isRecord(bucket) || bucket.disabled === true) {
         continue;
       }
       const remaining = finite(bucket.remainingFraction ?? bucket.remaining_fraction);
@@ -168,6 +193,9 @@ export function parseCliProxyQuotaFetch(payload: unknown): UsageWindow[] {
       windows.push({
         label: bucketLabel(groupName, text(bucket.window)),
         usedPercent,
+        // One model group's limit (Antigravity's "Claude and GPT models" beside "Gemini Models") stops that group,
+        // not the account: the other group still serves.
+        ...(several ? { accountWide: false } : {}),
         ...(resetAt !== undefined ? { resetAt } : {}),
         ...(blocked ? { blocked: true, ...(resetAt !== undefined ? { retryAt: resetAt } : {}) } : {}),
       });
@@ -227,6 +255,31 @@ function codexTier(entry: Record<string, unknown>): string | undefined {
  * an API-key account is named by its plan and number, because its `account` (and possibly its label) is the key.
  * Nothing else from an entry is kept: no `account`, `id_token` (beyond Codex's tier), path or project id.
  */
+/**
+ * A window as it stands now, from the router's last reading of it. The router keeps the vendor's figures from the
+ * account's last request, which can be hours old (A-1201-10): a window whose reset time has passed has reset since, so
+ * it reads 0% and not blocked, with no reset time (never "Now"); a blocked window with no reset time whose retry time
+ * has passed is no longer blocked.
+ */
+export function settlePassedWindows(windows: readonly UsageWindow[], now: number): UsageWindow[] {
+  return windows.map((window) => {
+    if (window.resetAt !== undefined && window.resetAt <= now) {
+      return {
+        label: window.label,
+        usedPercent: 0,
+        ...(window.accountWide !== undefined ? { accountWide: window.accountWide } : {}),
+      };
+    }
+    // Only a window with no reset time of its own: one whose reset is still ahead stays blocked until it resets, so a
+    // cooldown it holds is never lifted early (review-768 P2-2).
+    if (window.blocked && window.resetAt === undefined && window.retryAt !== undefined && window.retryAt <= now) {
+      const { blocked: _blocked, retryAt: _retryAt, ...rest } = window;
+      return rest;
+    }
+    return window;
+  });
+}
+
 export function parseCliProxyCredentials(payload: unknown, now: number): CredentialAccount[] | null {
   if (!isRecord(payload) || !Array.isArray(payload.files)) {
     return null;
@@ -257,12 +310,14 @@ export function parseCliProxyCredentials(payload: unknown, now: number): Credent
     }
     const quota = isRecord(entry.quota) ? entry.quota : undefined;
     const signals = isRecord(quota?.signals) ? quota.signals : {};
-    const windows =
+    const windows = settlePassedWindows(
       type === "claude"
         ? claudeSignalWindows(signals)
         : type === "codex"
           ? codexSignalWindows(signals, isoTime(quota?.observed_at))
-          : [];
+          : [],
+      now,
+    );
     const tier = type === "codex" ? codexTier(entry) : undefined;
     const requests = recentRequests(entry);
     accounts.push({
@@ -354,10 +409,260 @@ export function cliProxyPoolWindows(accounts: readonly RouterUsageAccount[]): Us
  */
 export const CLIPROXY_QUOTA_FETCH_FLOOR_MS = 10 * 60 * 1000;
 const quotaFetched = new Map<string, { at: number; windows: UsageWindow[] }>();
+/**
+ * Transient in-process per-account metadata populated from the latest `GET /v8/management/credentials` response for
+ * each router root:
+ * - `codexAccountId`: Codex `ChatGPT-Account-Id` for multi-workspace `wham/usage` reads.
+ * - `antigravityProjectId`: Antigravity GCP `project_id` for `v1internal:retrieveUserQuotaSummary` POSTs.
+ * - `kimiDomain`: explicit Kimi host (`"ai"` or `"com"`) when the credential names one.
+ * - `xaiUserId`: Grok/xAI `x-userid` header for `cli-chat-proxy.grok.com/v1/billing` reads.
+ * - `routerAccountFallback`: router-reported status/signals from the same credentials read, used only for forgiving
+ *   fallback on vendors without live verified accounts when HTTP 200 returns an unknown shape.
+ *
+ * Bounded in memory and cleared on test reset; NEVER persisted or exposed on snapshots, views, or disk.
+ */
+export type TransientRouterAccountHints = {
+  codexAccountId?: string;
+  antigravityProjectId?: string;
+  kimiDomain?: "ai" | "com";
+  xaiUserId?: string;
+  routerAccountFallback?: Pick<RouterUsageAccount, "status" | "retryAt" | "windows" | "plan">;
+};
+
+const MAX_TRANSIENT_ROUTER_HINTS = 256;
+const transientRouterAccountHints = new Map<string, Map<string, TransientRouterAccountHints>>();
+/** How long a parsed Claude subscription tier (e.g. "Claude Max 20x") is cached in memory per router account. */
+export const CLIPROXY_CLAUDE_PLAN_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+/** How long a failed or unparseable Claude profile read is cached as a miss so refreshes do not hammer Anthropic. */
+export const CLIPROXY_CLAUDE_PLAN_MISS_TTL_MS = 30 * 60 * 1000;
+const transientClaudePlans = new Map<
+  string,
+  { at: number; plan: string | undefined; profile?: RouterAccountProfileData }
+>();
+
+function transientRootKey(root: URL): string {
+  return `${root.origin}${root.pathname}`;
+}
+
+function validTransientHeaderToken(value: unknown): string | undefined {
+  const raw = text(value);
+  return raw && raw.length <= 256 && !/[\r\n$]/u.test(raw) ? raw : undefined;
+}
+
+function validAntigravityProjectId(value: unknown): string | undefined {
+  const raw = text(value);
+  return raw && /^[A-Za-z0-9._:/-]{1,256}$/u.test(raw) ? raw : undefined;
+}
+
+function detectKimiDomain(entry: Record<string, unknown>): "ai" | "com" | undefined {
+  const candidates = [entry.domain, entry.provider, entry.type, entry.id, entry.name]
+    .map((candidate) => text(candidate)?.toLowerCase())
+    .filter((value): value is string => Boolean(value));
+  for (const raw of candidates) {
+    if (raw === "ai" || raw === "kimi-ai" || raw === "kimi.ai" || raw.includes("kimi-ai") || raw.includes("kimi.ai")) {
+      return "ai";
+    }
+  }
+  for (const raw of candidates) {
+    if (raw === "com" || raw === "kimi" || raw === "kimi-com" || raw === "kimi.com" || raw.includes("kimi.com")) {
+      return "com";
+    }
+  }
+  return undefined;
+}
+
+function extractXaiUserId(entry: Record<string, unknown>): string | undefined {
+  const claims = isRecord(entry.id_token) ? entry.id_token : undefined;
+  const metadata = isRecord(entry.metadata) ? entry.metadata : undefined;
+  const oauth = isRecord(claims?.oauth) ? claims.oauth : isRecord(metadata?.oauth) ? metadata.oauth : undefined;
+  const user = isRecord(entry.user)
+    ? entry.user
+    : isRecord(claims?.user)
+      ? claims.user
+      : isRecord(metadata?.user)
+        ? metadata.user
+        : undefined;
+  for (const candidate of [
+    entry.sub,
+    entry.subject,
+    entry.user_id,
+    entry.userId,
+    claims?.sub,
+    claims?.subject,
+    claims?.user_id,
+    claims?.userId,
+    metadata?.sub,
+    metadata?.subject,
+    metadata?.user_id,
+    metadata?.userId,
+    oauth?.sub,
+    oauth?.subject,
+    user?.sub,
+    user?.id,
+  ]) {
+    const valid = validTransientHeaderToken(candidate);
+    if (valid) {
+      return valid;
+    }
+  }
+  return undefined;
+}
+
+/** Populate transient in-process vendor hints from a `GET /v8/management/credentials` payload (never persisted). */
+export function recordTransientRouterAccountHints(root: URL, payload: unknown, now = Date.now()): void {
+  if (!isRecord(payload) || !Array.isArray(payload.files)) {
+    return;
+  }
+  const parsedAccounts = parseCliProxyCredentials(payload, now) ?? [];
+  const parsedByRef = new Map(parsedAccounts.map((account) => [account.ref, account]));
+  const existingByRef = transientRouterAccountHints.get(transientRootKey(root));
+  const byRef = new Map<string, TransientRouterAccountHints>();
+  for (const entry of payload.files) {
+    if (byRef.size >= MAX_TRANSIENT_ROUTER_HINTS) {
+      break;
+    }
+    if (!isRecord(entry)) {
+      continue;
+    }
+    const ref = text(entry.auth_index);
+    const type = (text(entry.provider) ?? text(entry.type))?.toLowerCase();
+    if (!ref || !type) {
+      continue;
+    }
+    const signIn = text(entry.account_type) === "oauth";
+    const hints: TransientRouterAccountHints = {};
+    if (type === "codex" && signIn) {
+      const claims = isRecord(entry.id_token) ? entry.id_token : undefined;
+      const accountId = validTransientHeaderToken(claims?.chatgpt_account_id);
+      if (accountId) {
+        hints.codexAccountId = accountId;
+      }
+    } else if (type === "antigravity") {
+      const metadata = isRecord(entry.metadata) ? entry.metadata : undefined;
+      const projectId =
+        validAntigravityProjectId(entry.project_id) ??
+        validAntigravityProjectId(entry.projectId) ??
+        validAntigravityProjectId(metadata?.project_id) ??
+        validAntigravityProjectId(metadata?.projectId) ??
+        existingByRef?.get(ref)?.antigravityProjectId;
+      if (projectId) {
+        hints.antigravityProjectId = projectId;
+      }
+    } else if (type === "kimi" || type === "kimi-ai" || type === "kimi-code" || type === "kimi-coding") {
+      const domain = detectKimiDomain(entry);
+      if (domain) {
+        hints.kimiDomain = domain;
+      }
+    } else if (type === "xai" || type === "grok") {
+      const userId = extractXaiUserId(entry);
+      if (userId) {
+        hints.xaiUserId = userId;
+      }
+    }
+    const parsed = parsedByRef.get(ref);
+    if (parsed) {
+      hints.routerAccountFallback = {
+        status: parsed.status,
+        ...(parsed.retryAt !== undefined ? { retryAt: parsed.retryAt } : {}),
+        windows: parsed.windows,
+        plan: parsed.plan,
+      };
+    }
+    if (Object.keys(hints).length > 0) {
+      byRef.set(ref, hints);
+    }
+  }
+  transientRouterAccountHints.set(transientRootKey(root), byRef);
+}
+
+/** Transient in-process lookup for per-account vendor hints from the latest credentials read on `root`. */
+export function lookupTransientRouterAccountHints(root: URL, ref: string): TransientRouterAccountHints | undefined {
+  return transientRouterAccountHints.get(transientRootKey(root))?.get(ref);
+}
+
+/** Cache an Antigravity `project_id` learned from `loadCodeAssist` in the bounded transient hint map. */
+export function cacheTransientAntigravityProjectId(root: URL, ref: string, projectId: string): void {
+  const valid = validAntigravityProjectId(projectId);
+  const trimmedRef = text(ref);
+  if (!valid || !trimmedRef) {
+    return;
+  }
+  const key = transientRootKey(root);
+  let byRef = transientRouterAccountHints.get(key);
+  if (!byRef) {
+    byRef = new Map();
+    transientRouterAccountHints.set(key, byRef);
+  }
+  const existing = byRef.get(trimmedRef);
+  if (!existing && byRef.size >= MAX_TRANSIENT_ROUTER_HINTS) {
+    return;
+  }
+  byRef.set(trimmedRef, { ...existing, antigravityProjectId: valid });
+}
+
+/** Transient in-process lookup for Codex `ChatGPT-Account-Id` from the latest credentials read on `root`. */
+export function lookupTransientCodexAccountId(root: URL, ref: string): string | undefined {
+  return lookupTransientRouterAccountHints(root, ref)?.codexAccountId;
+}
+
+/**
+ * Transient in-process lookup for a cached Claude tier read (`{ hit: true, plan }`). A cached miss carries
+ * `plan: undefined` for `CLIPROXY_CLAUDE_PLAN_MISS_TTL_MS` so failing/rate-limited accounts do not re-hit
+ * `/api/oauth/profile` on every refresh.
+ */
+export function lookupTransientClaudePlan(
+  root: URL,
+  ref: string,
+  now: number,
+): { hit: true; plan: string | undefined; profile?: RouterAccountProfileData } | undefined {
+  const trimmedRef = text(ref);
+  if (!trimmedRef) {
+    return undefined;
+  }
+  const key = `${transientRootKey(root)}\u0000${trimmedRef}`;
+  const entry = transientClaudePlans.get(key);
+  if (!entry) {
+    return undefined;
+  }
+  const ttlMs = entry.plan !== undefined ? CLIPROXY_CLAUDE_PLAN_CACHE_TTL_MS : CLIPROXY_CLAUDE_PLAN_MISS_TTL_MS;
+  if (now - entry.at >= ttlMs) {
+    transientClaudePlans.delete(key);
+    return undefined;
+  }
+  return { hit: true, plan: entry.plan, ...(entry.profile ? { profile: entry.profile } : {}) };
+}
+
+/**
+ * Cache the parsed branded Claude tier string (and non-secret profile facts for `onboard.status`) — or `undefined`
+ * to record a miss — in bounded process memory. Never persisted to disk or exposed on `usage.status`.
+ */
+export function cacheTransientClaudePlan(
+  root: URL,
+  ref: string,
+  plan: string | undefined,
+  now: number,
+  profile?: RouterAccountProfileData,
+): void {
+  const trimmedRef = text(ref);
+  if (!trimmedRef) {
+    return;
+  }
+  const trimmedPlan = plan !== undefined ? text(plan) : undefined;
+  const key = `${transientRootKey(root)}\u0000${trimmedRef}`;
+  if (!transientClaudePlans.has(key) && transientClaudePlans.size >= MAX_TRANSIENT_ROUTER_HINTS) {
+    const oldestKey = transientClaudePlans.keys().next().value;
+    if (oldestKey !== undefined) {
+      transientClaudePlans.delete(oldestKey);
+    }
+  }
+  transientClaudePlans.set(key, { at: now, plan: trimmedPlan, ...(profile ? { profile } : {}) });
+}
 
 /** Test isolation only. */
 export function resetCliProxyQuotaCacheForTests(): void {
   quotaFetched.clear();
+  transientRouterAccountHints.clear();
+  transientClaudePlans.clear();
 }
 
 async function fetchQuotaWindowsAtFloor(params: {
@@ -443,7 +748,9 @@ async function readCliProxyUsage(params: {
       buildUsageHttpErrorSnapshot({ provider: CLIPROXY_PROVIDER_ID, status: res.status, response: res, now }),
     );
   }
-  const parsed = parseCliProxyCredentials((await res.json().catch(() => null)) as unknown, now);
+  const rawPayload = (await res.json().catch(() => null)) as unknown;
+  recordTransientRouterAccountHints(root, rawPayload, now);
+  const parsed = parseCliProxyCredentials(rawPayload, now);
   if (!parsed) {
     return routerErrorSnapshot(buildUsageErrorSnapshot(CLIPROXY_PROVIDER_ID, "Unsupported response shape"));
   }
@@ -461,7 +768,9 @@ async function readCliProxyUsage(params: {
         ref: account.ref,
         now,
       });
-      return fetched.length > 0 ? { ...account, windows: fetched } : account;
+      return fetched.length > 0
+        ? servingGroupsLift({ ...account, windows: settlePassedWindows(fetched, now) })
+        : account;
     }),
   );
   return {
@@ -484,12 +793,12 @@ function routerErrorSnapshot(snapshot: ProviderUsageSnapshot): ProviderUsageSnap
  * the management key was rejected. Core holds the key (`gateway/router-panel/management-hold.ts`, shared with the
  * declaration read) so Arc never walks the address into a ban; the snapshot's `retryAt` is that hold.
  */
-function managementKeyRejectedSnapshot(
+export function managementKeyRejectedFields(
   status: 401 | 403,
   body: string,
   now: number,
   heldUntil: number | undefined,
-): ProviderUsageSnapshot {
+): Pick<ProviderUsageSnapshot, "provider" | "displayName" | "windows" | "error" | "issue" | "refreshIssue"> {
   const banned = status === 403 && /banned/iu.test(body);
   const message = banned
     ? "CLIProxyAPI has locked this address out of its management API after wrong management keys. Link the right key in the router's panel on Accounts; Arc waits for the lock to lift before it reads usage again."
@@ -504,7 +813,7 @@ function managementKeyRejectedSnapshot(
     detail: `HTTP ${status}`,
     attention: true,
   };
-  return routerErrorSnapshot({
+  return {
     provider: CLIPROXY_PROVIDER_ID,
     displayName: CLIPROXY_USAGE_LABEL,
     windows: [],
@@ -516,7 +825,16 @@ function managementKeyRejectedSnapshot(
       ...(heldUntil !== undefined ? { retryAt: heldUntil } : {}),
       issue,
     },
-  });
+  };
+}
+
+function managementKeyRejectedSnapshot(
+  status: 401 | 403,
+  body: string,
+  now: number,
+  heldUntil: number | undefined,
+): ProviderUsageSnapshot {
+  return routerErrorSnapshot(managementKeyRejectedFields(status, body, now, heldUntil));
 }
 
 /** The `fetchUsageSnapshot` hook: `token` is the management key, `routerRoot` the root it was linked on. */

@@ -4,6 +4,7 @@ import { ExternalLink, RotateCcw, X } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useJobsApi, type Task, type TaskActivity } from "@/gateway/jobsApi";
+import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import ActivityTimeline from "./ActivityTimeline";
 import ArtifactViewer from "./ArtifactViewer";
 import TaskAssignmentNote from "./TaskAssignmentNote";
@@ -48,9 +49,9 @@ export default function TaskDetail({ task, jobId, onClose }: Props) {
 
   useEffect(() => {
     loadActivities();
-    const id = setInterval(loadActivities, 10_000);
-    return () => clearInterval(id);
   }, [loadActivities]);
+
+  useVisiblePolling(loadActivities, true, 10_000);
 
   const [retrying, setRetrying] = useState(false);
   const canRetry = task.status === "failed";

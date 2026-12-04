@@ -33,6 +33,7 @@ Levels are ordered: `silent < fatal < error < warn < info < debug < trace`. Prod
 diagnostics.enabled                       -- master toggle
 diagnostics.flags[]                       -- enable targeted diagnostics (e.g. ["telegram.http"]); supports wildcards "telegram.*", "*"
 diagnostics.stuckSessionWarnMs            -- ms a running turn may go without progress before its chat shows a stuck notice and the log a stuck-session warning (default 300000; on whatever diagnostics.enabled says; never stops the turn)
+diagnostics.reportOwner                   -- optional session key or unique label that receives one visible waiting journal entry (file name, size, block count only) when a steady-block report lands with no report:steady-block subscriber
 diagnostics.otel.enabled
 diagnostics.otel.endpoint                 -- collector URL
 diagnostics.otel.protocol                 -- "http/protobuf" | "grpc"

@@ -201,8 +201,19 @@ async function declaredToolsFor(sessionKey: string, turn: Turn): Promise<string[
   await expect(
     runEmbeddedAttempt({
       ...params,
+      // PR #868 gated `modelSupportsDeferredToolUniverse` on direct `anthropic-messages`
+      // routes (`appliesAnthropicRunToolPlan`), so the deferred-universe fixture must
+      // use a direct Anthropic Messages model rather than the default OpenAI `testModel`.
+      provider: "anthropic",
+      modelId: "claude-sonnet-4-5",
       modelRegistry: { modelRuntime: { hasConfiguredAuth: () => true } } as never,
-      model: { ...testModel, compat: DEFERRED_UNIVERSE_COMPAT } as unknown as typeof testModel,
+      model: {
+        ...testModel,
+        api: "anthropic-messages",
+        provider: "anthropic",
+        id: "claude-sonnet-4-5",
+        compat: DEFERRED_UNIVERSE_COMPAT,
+      } as unknown as typeof testModel,
     }),
   ).rejects.toThrow(STOP);
   expect(declared).toBeDefined();

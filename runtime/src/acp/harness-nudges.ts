@@ -53,7 +53,7 @@ export function withHarnessNewBriefLine(
 
 /** R3's advice for the lead, in tokens rounded to thousands. */
 export function harnessReuseAdviceText(used: number): string {
-  return `This coder carries ${Math.round(used / 1000)}k. A new piece of work does better on a fresh coder; send it to this one only for a follow-up.`;
+  return `This coder carries ${Math.round(used / 1000)}k. A new piece of work does better on a fresh coder; a follow-up on this coder's own work still goes to this coder.`;
 }
 
 /**

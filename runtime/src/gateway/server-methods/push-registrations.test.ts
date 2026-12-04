@@ -3,7 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { approveDevicePairing, getPairedDevice, requestDevicePairing } from "../../infra/device-pairing.js";
-import { listPushRegistrations, registerPushToken, unregisterPushToken } from "../../infra/push-registrations.js";
+import { listLiveActivityRegistrations, registerLiveActivityToken } from "../../infra/push-live-activities.js";
+import {
+  listPushRegistrations,
+  registerPushToken,
+  removePushRegistrationsForDevices,
+  unregisterPushToken,
+} from "../../infra/push-registrations.js";
 import type { PushService, PushTestResult } from "../../push/service.js";
 import { authorizeOperatorScopesForMethod, resolveRequiredOperatorScopeForMethod } from "../method-scopes.js";
 import { ErrorCodes } from "../protocol/index.js";
@@ -34,13 +40,19 @@ function handlers() {
     isPaired: async (deviceId) => (await getPairedDevice(deviceId, baseDir)) !== null,
     userIdOf: async (deviceId) => usersByDevice[deviceId] ?? null,
     register: async (params) => await registerPushToken({ ...params, baseDir }),
+    registerLiveActivity: async (params) => await registerLiveActivityToken({ ...params, baseDir }),
     unregister: async (params) => await unregisterPushToken({ ...params, baseDir }),
     pushService: () => (serviceRunning ? ({ sendTest } as unknown as PushService) : null),
   };
   return createPushRegistrationHandlers(deps);
 }
 
-async function call(method: (typeof METHODS)[number], params: unknown, deviceId?: string): Promise<Answer> {
+async function call(
+  method: (typeof METHODS)[number],
+  params: unknown,
+  deviceId?: string,
+  internal?: { platformToken: { subject: string } },
+): Promise<Answer> {
   let answer: Answer | undefined;
   const handler = handlers()[method] as unknown as (options: unknown) => Promise<void>;
   await handler({
@@ -48,7 +60,7 @@ async function call(method: (typeof METHODS)[number], params: unknown, deviceId?
     client:
       deviceId === undefined
         ? { connect: { role: "operator" } }
-        : { connect: { role: "operator", device: { id: deviceId } } },
+        : { connect: { role: "operator", device: { id: deviceId } }, ...(internal ? { internal } : {}) },
     context: { logGateway: { info } },
     respond: (ok: boolean, payload?: unknown, error?: Answer["error"]) => {
       answer = { ok, payload, error };
@@ -100,7 +112,10 @@ describe("push.register", () => {
       "sams-phone",
     );
 
-    expect(answer).toEqual({ ok: true, payload: { registered: true }, error: undefined });
+    const [stored] = await listPushRegistrations(baseDir);
+    // The phone is handed the key its notifications name their chat under, and it is the row's own.
+    expect(answer).toEqual({ ok: true, payload: { registered: true, refKey: stored?.refKey }, error: undefined });
+    expect(stored?.refKey).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(await listPushRegistrations(baseDir)).toEqual([
       expect.objectContaining({
         deviceId: "sams-phone",
@@ -112,6 +127,16 @@ describe("push.register", () => {
         locale: "en-GB",
         preview: false,
       }),
+    ]);
+  });
+
+  it("binds a phone signed in to the platform to the person its instance token named", async () => {
+    const answer = await call("push.register", iosRegistration, "sams-phone", {
+      platformToken: { subject: "platform-person" },
+    });
+    expect(answer.ok).toBe(true);
+    expect(await listPushRegistrations(baseDir)).toEqual([
+      expect.objectContaining({ deviceId: "sams-phone", userId: "platform-person" }),
     ]);
   });
 
@@ -146,6 +171,14 @@ describe("push.register", () => {
     expect((await listPushRegistrations(baseDir))[0]).toMatchObject({ deviceId: "a-tablet", userId: null });
   });
 
+  it("keeps the phone's platform device id, for the relay to check the device by", async () => {
+    await call("push.register", { ...iosRegistration, platformDeviceId: "dev_7Hq2" }, "sams-phone");
+    expect((await listPushRegistrations(baseDir))[0]?.platformDeviceId).toBe("dev_7Hq2");
+    // Registering again without one says the phone has none now.
+    await call("push.register", iosRegistration, "sams-phone");
+    expect((await listPushRegistrations(baseDir))[0]).not.toHaveProperty("platformDeviceId");
+  });
+
   it("succeeds though nothing can be sent: the answer does not depend on a provider", async () => {
     serviceRunning = false;
     expect(await call("push.register", iosRegistration, "sams-phone")).toMatchObject({
@@ -173,6 +206,8 @@ describe("push.register", () => {
     ["a property that is not in the contract", { ...iosRegistration, deviceId: "somebody-elses-phone" }],
     ["a preview that is not a boolean", { ...iosRegistration, preview: "yes" }],
     ["an oversized device name", { ...iosRegistration, deviceName: "n".repeat(257) }],
+    ["an oversized platform device id", { ...iosRegistration, platformDeviceId: "d".repeat(129) }],
+    ["a platform device id with a space in it", { ...iosRegistration, platformDeviceId: "dev 1" }],
     ["no params at all", undefined],
   ])("refuses %s, and stores nothing", async (_name, params) => {
     const answer = await call("push.register", params, "sams-phone");
@@ -244,6 +279,117 @@ describe("push.unregister", () => {
 
   it("refuses a connection that is not a paired device", async () => {
     expect((await call("push.unregister", { token: APNS_TOKEN }, "a-stranger")).ok).toBe(false);
+  });
+});
+
+describe("push.register with liveActivity", () => {
+  const activityToken = "cd".repeat(40); // secret-scan-ok: a made-up value for the test
+  const startToken = "ef".repeat(40); // secret-scan-ok: a made-up value for the test
+  const forRun = (chatId: string, token?: string) => ({
+    ...iosRegistration,
+    token: token ?? activityToken, // secret-scan-ok: a made-up value for the test
+    liveActivity: { chatId, accountId: "acct-1" },
+  });
+
+  it("keeps an activity's token apart from the phone's own, bound to the device, its chat and the preview choice", async () => {
+    const answer = await call("push.register", { ...forRun("agent:main:aa:1"), preview: true }, "sams-phone");
+    expect(answer).toMatchObject({ ok: true, payload: { registered: true } });
+    expect(await listPushRegistrations(baseDir)).toEqual([]);
+    expect(await listLiveActivityRegistrations({ baseDir })).toEqual([
+      expect.objectContaining({
+        deviceId: "sams-phone",
+        userId: "sam",
+        token: activityToken, // secret-scan-ok: a made-up value for the test
+        kind: "apns",
+        chatId: "agent:main:aa:1",
+        accountId: "acct-1",
+        preview: true,
+      }),
+    ]);
+  });
+
+  it("binds an activity of a phone signed in to the platform to the person its instance token named", async () => {
+    await call("push.register", forRun("agent:main:aa:1"), "sams-phone", {
+      platformToken: { subject: "platform-person" },
+    });
+    expect(await listLiveActivityRegistrations({ baseDir })).toEqual([
+      expect.objectContaining({ deviceId: "sams-phone", userId: "platform-person" }),
+    ]);
+  });
+
+  it("answers the phone's own refKey and keeps its platform device on the activity", async () => {
+    const phone = await call("push.register", { ...iosRegistration, platformDeviceId: "dev_7Hq2" }, "sams-phone");
+    const phoneKey = (phone.payload as { refKey: string }).refKey;
+    const answer = await call("push.register", forRun("agent:main:aa:1"), "sams-phone");
+    expect(answer).toEqual({ ok: true, payload: { registered: true, refKey: phoneKey }, error: undefined });
+    expect(await listLiveActivityRegistrations({ baseDir })).toEqual([
+      expect.objectContaining({ refKey: phoneKey, platformDeviceId: "dev_7Hq2" }),
+    ]);
+    // The log names neither the token nor the chat.
+    const logged = JSON.stringify(info.mock.calls);
+    expect(logged).not.toContain(activityToken);
+    expect(logged).not.toContain("agent:main:aa:1");
+  });
+
+  it("holds one token per chat, and one push-to-start token, each replaced by a new one", async () => {
+    await call("push.register", forRun("agent:main:aa:1"), "sams-phone");
+    await call("push.register", forRun("agent:main:aa:1", "12".repeat(40)), "sams-phone");
+    await call("push.register", forRun("agent:main:aa:2", "34".repeat(40)), "sams-phone");
+    await call("push.register", { ...iosRegistration, token: startToken, liveActivity: {} }, "sams-phone");
+    await call("push.register", { ...iosRegistration, token: "56".repeat(40), liveActivity: {} }, "sams-phone");
+    const rows = await listLiveActivityRegistrations({ baseDir });
+    expect(rows.map((row) => [row.chatId ?? "start", row.token])).toEqual([
+      ["agent:main:aa:1", "12".repeat(40)],
+      ["agent:main:aa:2", "34".repeat(40)],
+      ["start", "56".repeat(40)],
+    ]);
+  });
+
+  it("refuses an Android token: a Live Activity is an iPhone's", async () => {
+    const answer = await call(
+      "push.register",
+      { token: FCM_TOKEN, kind: "fcm", appId: "playerone.sidekick", liveActivity: { chatId: "agent:main:aa:1" } },
+      "sams-phone",
+    );
+    expect(answer).toMatchObject({ ok: false, error: { code: ErrorCodes.INVALID_REQUEST } });
+    expect(await listLiveActivityRegistrations({ baseDir })).toEqual([]);
+  });
+
+  it.each([
+    ["an unknown field", { chatId: "agent:main:aa:1", runId: "r1" }],
+    ["an empty chat", { chatId: "" }],
+  ])("refuses %s in liveActivity", async (_name, liveActivity) => {
+    const answer = await call(
+      "push.register",
+      { ...iosRegistration, token: activityToken, liveActivity }, // secret-scan-ok: a made-up value for the test
+      "sams-phone",
+    );
+    expect(answer.error?.code).toBe(ErrorCodes.INVALID_REQUEST);
+  });
+
+  it("logs neither the token nor the chat", async () => {
+    await call("push.register", forRun("agent:main:secret-words:1"), "sams-phone");
+    const logged = info.mock.calls.map(([line]) => line).join("\n");
+    expect(logged).toContain("live activity token registered device=sams-phone kind=apns for=run");
+    expect(logged).not.toContain(activityToken);
+    expect(logged).not.toContain("secret-words");
+  });
+
+  it("push.unregister takes an activity's token back, only for the device that holds it", async () => {
+    await pair("alexs-phone");
+    await call("push.register", forRun("agent:main:aa:1"), "sams-phone");
+    const exact = { token: activityToken }; // secret-scan-ok: a made-up value for the test
+    const upper = { token: activityToken.toUpperCase() }; // secret-scan-ok: a made-up value for the test
+    expect((await call("push.unregister", exact, "alexs-phone")).payload).toEqual({ unregistered: false });
+    expect((await call("push.unregister", upper, "sams-phone")).payload).toEqual({ unregistered: true });
+    expect(await listLiveActivityRegistrations({ baseDir })).toEqual([]);
+  });
+
+  it("a device that goes takes its activities' tokens with it", async () => {
+    await call("push.register", forRun("agent:main:aa:1"), "sams-phone");
+    await call("push.register", { ...iosRegistration, token: startToken, liveActivity: {} }, "sams-phone");
+    await removePushRegistrationsForDevices(["sams-phone"], baseDir);
+    expect(await listLiveActivityRegistrations({ baseDir })).toEqual([]);
   });
 });
 

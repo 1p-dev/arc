@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { stripHostPaths, workspaceFailureMessage } from "./failure-message.js";
+import { sourcePathNotFoundMessage, stripHostPaths, workspaceFailureMessage } from "./failure-message.js";
 
 /**
  * 0.3.197 shakedown, 14.2. `workspace_write_file` with an empty `path` answered
@@ -71,5 +71,27 @@ describe("stripHostPaths", () => {
 
   it("does not mistake a workspace-relative path for a host path", () => {
     expect(stripHostPaths("notes/report.md is protected", "notes/report.md")).toBe("notes/report.md is protected");
+  });
+});
+
+describe("sourcePathNotFoundMessage", () => {
+  it("names the missing source_path, the gateway host, and the text/binary paths that work", () => {
+    const message = sourcePathNotFoundMessage("/home/operator/shots/01.png", "mai");
+
+    expect(message).toBe(
+      "'/home/operator/shots/01.png': that path does not exist (ENOENT). " +
+        "source_path is read on the gateway (mai), not your computer. " +
+        "For text, pass content instead; for a binary, commit and push it, or scp it to mai:<path> first, then pass that path.",
+    );
+  });
+
+  it("omits parenthetical host when hostname is blank", () => {
+    const message = sourcePathNotFoundMessage("/tmp/shot.png", "  ");
+
+    expect(message).toBe(
+      "'/tmp/shot.png': that path does not exist (ENOENT). " +
+        "source_path is read on the gateway, not your computer. " +
+        "For text, pass content instead; for a binary, commit and push it, or scp it to the gateway first, then pass that path.",
+    );
   });
 });

@@ -150,9 +150,12 @@ describe("createPlayerOneCodingTools", () => {
     expect(schema.type).toBe("object");
     expect(schema.anyOf).toBeUndefined();
   });
-  it("mentions user browser profile in browser tool description", () => {
+  it("delegates local-host user browser profile guidance to the browser-login skill", async () => {
     const browser = createBrowserTool();
-    expect(browser.description).toMatch(/profile="user"/i);
+    expect(browser.description).toMatch(/browser-login/i);
+    expect(browser.description).toMatch(/local-host browser rules/i);
+    const skill = await fs.readFile(new URL("../../assets/skill-data/browser-login/SKILL.md", import.meta.url), "utf8");
+    expect(skill).toMatch(/profile="user"/i);
   });
   it("keeps browser tool schema properties after normalization", () => {
     const browser = defaultTools.find((tool) => tool.name === "oc_browser");

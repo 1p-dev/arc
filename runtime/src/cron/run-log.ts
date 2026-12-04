@@ -76,6 +76,92 @@ export function resolveCronRunLogPath(params: { storePath: string; jobId: string
 
 const writesByPath = new Map<string, Promise<void>>();
 
+type CachedRunLogFile = {
+  mtimeMs: number;
+  size: number;
+  ctimeMs: number;
+  ino: number;
+  /** Entries in original file order. */
+  entries: CronRunLogEntry[];
+  /** Entries sorted descending by ts (stable relative to file order). */
+  entriesDesc: CronRunLogEntry[];
+  minTs: number;
+  maxTs: number;
+  /** Count per `${status ?? ""}\0${deliveryStatus ?? "not-requested"}` bucket. */
+  bucketCounts: Map<string, number>;
+  /** Distinct jobIds present in this file. */
+  jobIds: Set<string>;
+};
+
+type CachedRunsDir = {
+  mtimeMs: number;
+  size: number;
+  ctimeMs: number;
+  ino: number;
+  jsonlFiles: string[];
+};
+
+const MAX_CACHED_RUN_LOG_FILES = 2_048;
+const RUN_LOG_STAT_CONCURRENCY = 32;
+const runLogFileCache = new Map<string, CachedRunLogFile>();
+const runsDirCache = new Map<string, CachedRunsDir>();
+
+function bucketKeyFor(entry: Pick<CronRunLogEntry, "status" | "deliveryStatus">): string {
+  return `${entry.status ?? ""}\0${entry.deliveryStatus ?? "not-requested"}`;
+}
+
+function buildCachedRunLogFile(
+  stat: { mtimeMs: number; size: number; ctimeMs: number; ino: number },
+  entries: CronRunLogEntry[],
+): CachedRunLogFile {
+  const entriesDesc = entries.toSorted((a, b) => b.ts - a.ts);
+  const bucketCounts = new Map<string, number>();
+  const jobIds = new Set<string>();
+  let minTs = Number.POSITIVE_INFINITY;
+  let maxTs = Number.NEGATIVE_INFINITY;
+  for (const entry of entries) {
+    if (entry.ts < minTs) {
+      minTs = entry.ts;
+    }
+    if (entry.ts > maxTs) {
+      maxTs = entry.ts;
+    }
+    const key = bucketKeyFor(entry);
+    bucketCounts.set(key, (bucketCounts.get(key) ?? 0) + 1);
+    jobIds.add(entry.jobId);
+  }
+  return {
+    mtimeMs: stat.mtimeMs,
+    size: stat.size,
+    ctimeMs: stat.ctimeMs,
+    ino: stat.ino,
+    entries,
+    entriesDesc,
+    minTs,
+    maxTs,
+    bucketCounts,
+    jobIds,
+  };
+}
+
+function setCachedRunLogFile(resolvedPath: string, value: CachedRunLogFile): void {
+  if (runLogFileCache.has(resolvedPath)) {
+    runLogFileCache.delete(resolvedPath);
+  } else if (runLogFileCache.size >= MAX_CACHED_RUN_LOG_FILES) {
+    const oldestKey = runLogFileCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      runLogFileCache.delete(oldestKey);
+    }
+  }
+  runLogFileCache.set(resolvedPath, value);
+}
+
+/** Clear in-memory run-log caches (primarily for tests). */
+export function clearCronRunLogCacheForTests(): void {
+  runLogFileCache.clear();
+  runsDirCache.clear();
+}
+
 async function setSecureFileMode(filePath: string): Promise<void> {
   await fs.chmod(filePath, 0o600).catch(() => undefined);
 }
@@ -116,10 +202,10 @@ async function drainPendingWrite(filePath: string): Promise<void> {
   }
 }
 
-async function pruneIfNeeded(filePath: string, opts: { maxBytes: number; keepLines: number }) {
+async function pruneIfNeeded(filePath: string, opts: { maxBytes: number; keepLines: number }): Promise<boolean> {
   const stat = await fs.stat(filePath).catch(() => null);
   if (!stat || stat.size <= opts.maxBytes) {
-    return;
+    return false;
   }
 
   const raw = await fs.readFile(filePath, "utf-8").catch(() => "");
@@ -142,6 +228,8 @@ async function pruneIfNeeded(filePath: string, opts: { maxBytes: number; keepLin
     await fs.rm(tmp, { force: true }).catch(() => undefined);
   }
   await setSecureFileMode(filePath);
+  runLogFileCache.delete(path.resolve(filePath));
+  return true;
 }
 
 async function enqueueRunLogWrite(filePath: string, fn: () => Promise<void>): Promise<void> {
@@ -168,15 +256,51 @@ export async function appendCronRunLog(
     const runDir = path.dirname(resolved);
     await fs.mkdir(runDir, { recursive: true, mode: 0o700 });
     await fs.chmod(runDir, 0o700).catch(() => undefined);
-    await fs.appendFile(resolved, `${JSON.stringify(entry)}\n`, {
+    const serialized = JSON.stringify(entry);
+    await fs.appendFile(resolved, `${serialized}\n`, {
       encoding: "utf-8",
       mode: 0o600,
     });
     await setSecureFileMode(resolved);
-    await pruneIfNeeded(resolved, {
+    const pruned = await pruneIfNeeded(resolved, {
       maxBytes: opts?.maxBytes ?? DEFAULT_CRON_RUN_LOG_MAX_BYTES,
       keepLines: opts?.keepLines ?? DEFAULT_CRON_RUN_LOG_KEEP_LINES,
     });
+    runsDirCache.delete(runDir);
+    if (pruned) {
+      runLogFileCache.delete(resolved);
+      return;
+    }
+    // Incrementally update a warm per-file cache entry so the next poll does
+    // not re-read the whole JSONL file after a single append.
+    const existing = runLogFileCache.get(resolved);
+    if (existing) {
+      const stat = await fs.stat(resolved).catch(() => null);
+      const parsed = parseRunLogLine(serialized);
+      if (stat && parsed) {
+        existing.entries.push(parsed);
+        if (existing.entriesDesc.length === 0 || parsed.ts > existing.entriesDesc[0].ts) {
+          existing.entriesDesc.unshift(parsed);
+        } else {
+          existing.entriesDesc = existing.entries.toSorted((a, b) => b.ts - a.ts);
+        }
+        if (parsed.ts < existing.minTs) {
+          existing.minTs = parsed.ts;
+        }
+        if (parsed.ts > existing.maxTs) {
+          existing.maxTs = parsed.ts;
+        }
+        const key = bucketKeyFor(parsed);
+        existing.bucketCounts.set(key, (existing.bucketCounts.get(key) ?? 0) + 1);
+        existing.jobIds.add(parsed.jobId);
+        existing.mtimeMs = stat.mtimeMs;
+        existing.size = stat.size;
+        existing.ctimeMs = stat.ctimeMs;
+        existing.ino = stat.ino;
+      } else {
+        runLogFileCache.delete(resolved);
+      }
+    }
   });
 }
 
@@ -209,12 +333,12 @@ export async function pruneAllCronRunLogs(opts?: {
     const filePath = path.join(runsDir, name);
     try {
       const before = (await fs.stat(filePath)).size;
-      await enqueueRunLogWrite(filePath, () =>
-        pruneIfNeeded(filePath, {
+      await enqueueRunLogWrite(filePath, async () => {
+        await pruneIfNeeded(filePath, {
           maxBytes: opts?.maxBytes ?? DEFAULT_CRON_RUN_LOG_MAX_BYTES,
           keepLines: opts?.keepLines ?? DEFAULT_CRON_RUN_LOG_KEEP_LINES,
-        }),
-      );
+        });
+      });
       const after = await fs.stat(filePath).then((s) => s.size);
       if (after < before) {
         pruned += 1;
@@ -292,6 +416,74 @@ function normalizeDeliveryStatuses(opts?: {
   return null;
 }
 
+function parseRunLogLine(line: string, jobId?: string): CronRunLogEntry | null {
+  try {
+    const obj = JSON.parse(line) as Partial<CronRunLogEntry> | null;
+    if (!obj || typeof obj !== "object") {
+      return null;
+    }
+    if (obj.action !== "finished") {
+      return null;
+    }
+    if (typeof obj.jobId !== "string" || obj.jobId.trim().length === 0) {
+      return null;
+    }
+    if (typeof obj.ts !== "number" || !Number.isFinite(obj.ts)) {
+      return null;
+    }
+    if (jobId && obj.jobId !== jobId) {
+      return null;
+    }
+    const usage = obj.usage && typeof obj.usage === "object" ? (obj.usage as Record<string, unknown>) : undefined;
+    const entry: CronRunLogEntry = {
+      ts: obj.ts,
+      jobId: obj.jobId,
+      action: "finished",
+      status: obj.status,
+      error: obj.error,
+      summary: obj.summary,
+      runAtMs: obj.runAtMs,
+      durationMs: obj.durationMs,
+      nextRunAtMs: obj.nextRunAtMs,
+      model: typeof obj.model === "string" && obj.model.trim() ? obj.model : undefined,
+      provider: typeof obj.provider === "string" && obj.provider.trim() ? obj.provider : undefined,
+      usage: usage
+        ? {
+            input_tokens: typeof usage.input_tokens === "number" ? usage.input_tokens : undefined,
+            output_tokens: typeof usage.output_tokens === "number" ? usage.output_tokens : undefined,
+            total_tokens: typeof usage.total_tokens === "number" ? usage.total_tokens : undefined,
+            cache_read_tokens: typeof usage.cache_read_tokens === "number" ? usage.cache_read_tokens : undefined,
+            cache_write_tokens: typeof usage.cache_write_tokens === "number" ? usage.cache_write_tokens : undefined,
+          }
+        : undefined,
+    };
+    if (typeof obj.delivered === "boolean") {
+      entry.delivered = obj.delivered;
+    }
+    if (
+      obj.deliveryStatus === "delivered" ||
+      obj.deliveryStatus === "not-delivered" ||
+      obj.deliveryStatus === "unknown" ||
+      obj.deliveryStatus === "not-requested"
+    ) {
+      entry.deliveryStatus = obj.deliveryStatus;
+    }
+    if (typeof obj.deliveryError === "string") {
+      entry.deliveryError = obj.deliveryError;
+    }
+    if (typeof obj.sessionId === "string" && obj.sessionId.trim().length > 0) {
+      entry.sessionId = obj.sessionId;
+    }
+    if (typeof obj.sessionKey === "string" && obj.sessionKey.trim().length > 0) {
+      entry.sessionKey = obj.sessionKey;
+    }
+    return entry;
+  } catch {
+    // ignore invalid lines
+    return null;
+  }
+}
+
 function parseAllRunLogEntries(raw: string, opts?: { jobId?: string }): CronRunLogEntry[] {
   const jobId = opts?.jobId?.trim() || undefined;
   if (!raw.trim()) {
@@ -304,72 +496,219 @@ function parseAllRunLogEntries(raw: string, opts?: { jobId?: string }): CronRunL
     if (!line) {
       continue;
     }
-    try {
-      const obj = JSON.parse(line) as Partial<CronRunLogEntry> | null;
-      if (!obj || typeof obj !== "object") {
-        continue;
-      }
-      if (obj.action !== "finished") {
-        continue;
-      }
-      if (typeof obj.jobId !== "string" || obj.jobId.trim().length === 0) {
-        continue;
-      }
-      if (typeof obj.ts !== "number" || !Number.isFinite(obj.ts)) {
-        continue;
-      }
-      if (jobId && obj.jobId !== jobId) {
-        continue;
-      }
-      const usage = obj.usage && typeof obj.usage === "object" ? (obj.usage as Record<string, unknown>) : undefined;
-      const entry: CronRunLogEntry = {
-        ts: obj.ts,
-        jobId: obj.jobId,
-        action: "finished",
-        status: obj.status,
-        error: obj.error,
-        summary: obj.summary,
-        runAtMs: obj.runAtMs,
-        durationMs: obj.durationMs,
-        nextRunAtMs: obj.nextRunAtMs,
-        model: typeof obj.model === "string" && obj.model.trim() ? obj.model : undefined,
-        provider: typeof obj.provider === "string" && obj.provider.trim() ? obj.provider : undefined,
-        usage: usage
-          ? {
-              input_tokens: typeof usage.input_tokens === "number" ? usage.input_tokens : undefined,
-              output_tokens: typeof usage.output_tokens === "number" ? usage.output_tokens : undefined,
-              total_tokens: typeof usage.total_tokens === "number" ? usage.total_tokens : undefined,
-              cache_read_tokens: typeof usage.cache_read_tokens === "number" ? usage.cache_read_tokens : undefined,
-              cache_write_tokens: typeof usage.cache_write_tokens === "number" ? usage.cache_write_tokens : undefined,
-            }
-          : undefined,
-      };
-      if (typeof obj.delivered === "boolean") {
-        entry.delivered = obj.delivered;
-      }
-      if (
-        obj.deliveryStatus === "delivered" ||
-        obj.deliveryStatus === "not-delivered" ||
-        obj.deliveryStatus === "unknown" ||
-        obj.deliveryStatus === "not-requested"
-      ) {
-        entry.deliveryStatus = obj.deliveryStatus;
-      }
-      if (typeof obj.deliveryError === "string") {
-        entry.deliveryError = obj.deliveryError;
-      }
-      if (typeof obj.sessionId === "string" && obj.sessionId.trim().length > 0) {
-        entry.sessionId = obj.sessionId;
-      }
-      if (typeof obj.sessionKey === "string" && obj.sessionKey.trim().length > 0) {
-        entry.sessionKey = obj.sessionKey;
-      }
+    const entry = parseRunLogLine(line, jobId);
+    if (entry) {
       parsed.push(entry);
-    } catch {
-      // ignore invalid lines
     }
   }
   return parsed;
+}
+
+function matchesStatusAndDelivery(
+  entry: Pick<CronRunLogEntry, "status" | "deliveryStatus">,
+  statuses: CronRunStatus[] | null,
+  deliveryStatuses: CronDeliveryStatus[] | null,
+): boolean {
+  if (statuses && (!entry.status || !statuses.includes(entry.status))) {
+    return false;
+  }
+  if (deliveryStatuses) {
+    const deliveryStatus = entry.deliveryStatus ?? "not-requested";
+    if (!deliveryStatuses.includes(deliveryStatus)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function countMatchingInCachedFile(
+  cached: CachedRunLogFile,
+  statuses: CronRunStatus[] | null,
+  deliveryStatuses: CronDeliveryStatus[] | null,
+): number {
+  if (!statuses && !deliveryStatuses) {
+    return cached.entries.length;
+  }
+  let total = 0;
+  for (const [key, count] of cached.bucketCounts) {
+    const sep = key.indexOf("\0");
+    const status = sep > 0 ? (key.slice(0, sep) as CronRunStatus) : undefined;
+    const deliveryStatus = key.slice(sep + 1) as CronDeliveryStatus;
+    if (matchesStatusAndDelivery({ status, deliveryStatus }, statuses, deliveryStatuses)) {
+      total += count;
+    }
+  }
+  return total;
+}
+
+async function readCachedRunLogFile(filePath: string): Promise<CachedRunLogFile | null> {
+  const resolved = path.resolve(filePath);
+  const stat = await fs.stat(resolved).catch(() => null);
+  if (!stat) {
+    runLogFileCache.delete(resolved);
+    return null;
+  }
+  const cached = runLogFileCache.get(resolved);
+  if (
+    cached &&
+    cached.mtimeMs === stat.mtimeMs &&
+    cached.size === stat.size &&
+    cached.ctimeMs === stat.ctimeMs &&
+    cached.ino === stat.ino
+  ) {
+    return cached;
+  }
+  const raw = await fs.readFile(resolved, "utf-8").catch(() => "");
+  const entries = parseAllRunLogEntries(raw);
+  const next = buildCachedRunLogFile(stat, entries);
+  setCachedRunLogFile(resolved, next);
+  return next;
+}
+
+async function listRunsDirJsonlFiles(runsDir: string): Promise<string[]> {
+  const dirStat = await fs.stat(runsDir).catch(() => null);
+  if (!dirStat) {
+    runsDirCache.delete(runsDir);
+    return [];
+  }
+  const cached = runsDirCache.get(runsDir);
+  if (
+    cached &&
+    cached.mtimeMs === dirStat.mtimeMs &&
+    cached.size === dirStat.size &&
+    cached.ctimeMs === dirStat.ctimeMs &&
+    cached.ino === dirStat.ino
+  ) {
+    return cached.jsonlFiles;
+  }
+  const files = await fs.readdir(runsDir, { withFileTypes: true }).catch(() => []);
+  const jsonlFiles = files
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".jsonl"))
+    .map((entry) => path.join(runsDir, entry.name));
+  runsDirCache.set(runsDir, {
+    mtimeMs: dirStat.mtimeMs,
+    size: dirStat.size,
+    ctimeMs: dirStat.ctimeMs,
+    ino: dirStat.ino,
+    jsonlFiles,
+  });
+  return jsonlFiles;
+}
+
+async function mapWithConcurrency<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results = Array.from<R>({ length: items.length });
+  let nextIndex = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (nextIndex < items.length) {
+      const idx = nextIndex++;
+      results[idx] = await fn(items[idx]);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
+function kWayMergeRunLogFiles(params: {
+  files: readonly { file: CachedRunLogFile; order: number }[];
+  sortDir: CronRunLogSortDir;
+  statuses: CronRunStatus[] | null;
+  deliveryStatuses: CronDeliveryStatus[] | null;
+  offset: number;
+  limit: number;
+}): CronRunLogEntry[] {
+  const { files, sortDir, statuses, deliveryStatuses, offset, limit } = params;
+  const need = offset + limit;
+  if (need <= 0 || files.length === 0) {
+    return [];
+  }
+  const desc = sortDir === "desc";
+  const ordered = files.toSorted((a, b) => {
+    const primary = desc ? b.file.maxTs - a.file.maxTs : a.file.minTs - b.file.minTs;
+    return primary !== 0 ? primary : a.order - b.order;
+  });
+
+  type Cursor = {
+    list: readonly CronRunLogEntry[];
+    idx: number;
+    order: number;
+  };
+
+  const findNextMatching = (list: readonly CronRunLogEntry[], start: number): number => {
+    for (let i = start; i < list.length; i++) {
+      if (matchesStatusAndDelivery(list[i], statuses, deliveryStatuses)) {
+        return i;
+      }
+    }
+    return -1;
+  };
+
+  const openCursor = (entry: { file: CachedRunLogFile; order: number }): Cursor | null => {
+    const list = desc ? entry.file.entriesDesc : entry.file.entries.toSorted((a, b) => a.ts - b.ts);
+    const first = findNextMatching(list, 0);
+    return first >= 0 ? { list, idx: first, order: entry.order } : null;
+  };
+
+  const active: Cursor[] = [];
+  let nextFileIdx = 0;
+  const page: CronRunLogEntry[] = [];
+  let emitted = 0;
+
+  while (emitted < need) {
+    // Open any next file whose extreme timestamp could beat (or tie) the best active cursor.
+    let bestActiveTs = desc ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY;
+    for (const c of active) {
+      const ts = c.list[c.idx].ts;
+      if (desc ? ts > bestActiveTs : ts < bestActiveTs) {
+        bestActiveTs = ts;
+      }
+    }
+    while (nextFileIdx < ordered.length) {
+      const candidate = ordered[nextFileIdx];
+      const extreme = desc ? candidate.file.maxTs : candidate.file.minTs;
+      if (active.length > 0 && (desc ? extreme < bestActiveTs : extreme > bestActiveTs)) {
+        break;
+      }
+      nextFileIdx += 1;
+      const cursor = openCursor(candidate);
+      if (cursor) {
+        active.push(cursor);
+        const ts = cursor.list[cursor.idx].ts;
+        if (desc ? ts > bestActiveTs : ts < bestActiveTs) {
+          bestActiveTs = ts;
+        }
+      }
+    }
+    if (active.length === 0) {
+      break;
+    }
+
+    // Select winning cursor: highest ts for desc (lowest for asc), tie-break by original file order.
+    let bestPos = 0;
+    for (let i = 1; i < active.length; i++) {
+      const cur = active[i];
+      const best = active[bestPos];
+      const curTs = cur.list[cur.idx].ts;
+      const bestTs = best.list[best.idx].ts;
+      if ((desc ? curTs > bestTs : curTs < bestTs) || (curTs === bestTs && cur.order < best.order)) {
+        bestPos = i;
+      }
+    }
+
+    const winner = active[bestPos];
+    if (emitted >= offset) {
+      page.push({ ...winner.list[winner.idx] });
+    }
+    emitted += 1;
+
+    const nextIdx = findNextMatching(winner.list, winner.idx + 1);
+    if (nextIdx >= 0) {
+      winner.idx = nextIdx;
+    } else {
+      active.splice(bestPos, 1);
+    }
+  }
+
+  return page;
 }
 
 function filterRunLogEntries(
@@ -404,12 +743,23 @@ export async function readCronRunLogEntriesPage(
 ): Promise<CronRunLogPageResult> {
   await drainPendingWrite(filePath);
   const limit = Math.max(1, Math.min(200, Math.floor(opts?.limit ?? 50)));
-  const raw = await fs.readFile(path.resolve(filePath), "utf-8").catch(() => "");
   const statuses = normalizeRunStatuses(opts);
   const deliveryStatuses = normalizeDeliveryStatuses(opts);
   const query = opts?.query?.trim().toLowerCase() ?? "";
   const sortDir: CronRunLogSortDir = opts?.sortDir === "asc" ? "asc" : "desc";
-  const all = parseAllRunLogEntries(raw, { jobId: opts?.jobId });
+  const jobId = opts?.jobId?.trim() || undefined;
+  const cached = await readCachedRunLogFile(filePath);
+  if (!cached || cached.entries.length === 0) {
+    return {
+      entries: [],
+      total: 0,
+      offset: 0,
+      limit,
+      hasMore: false,
+      nextOffset: null,
+    };
+  }
+  const all = jobId ? cached.entries.filter((entry) => entry.jobId === jobId) : cached.entries;
   const filtered = filterRunLogEntries(all, {
     statuses,
     deliveryStatuses,
@@ -420,7 +770,7 @@ export async function readCronRunLogEntriesPage(
     sortDir === "asc" ? filtered.toSorted((a, b) => a.ts - b.ts) : filtered.toSorted((a, b) => b.ts - a.ts);
   const total = sorted.length;
   const offset = Math.max(0, Math.min(total, Math.floor(opts?.offset ?? 0)));
-  const entries = sorted.slice(offset, offset + limit);
+  const entries = sorted.slice(offset, offset + limit).map((entry) => ({ ...entry }));
   const nextOffset = offset + entries.length;
   return {
     entries,
@@ -439,10 +789,7 @@ export async function readCronRunLogEntriesPageAll(opts: ReadCronRunLogAllPageOp
   const query = opts.query?.trim().toLowerCase() ?? "";
   const sortDir: CronRunLogSortDir = opts.sortDir === "asc" ? "asc" : "desc";
   const runsDir = path.resolve(path.dirname(path.resolve(opts.storePath)), "runs");
-  const files = await fs.readdir(runsDir, { withFileTypes: true }).catch(() => []);
-  const jsonlFiles = files
-    .filter((entry) => entry.isFile() && entry.name.endsWith(".jsonl"))
-    .map((entry) => path.join(runsDir, entry.name));
+  const jsonlFiles = await listRunsDirJsonlFiles(runsDir);
   if (jsonlFiles.length === 0) {
     return {
       entries: [],
@@ -453,28 +800,89 @@ export async function readCronRunLogEntriesPageAll(opts: ReadCronRunLogAllPageOp
       nextOffset: null,
     };
   }
-  await Promise.all(jsonlFiles.map((f) => drainPendingWrite(f)));
-  const chunks = await Promise.all(
-    jsonlFiles.map(async (filePath) => {
-      const raw = await fs.readFile(filePath, "utf-8").catch(() => "");
-      return parseAllRunLogEntries(raw);
-    }),
+  const pendingWrites = jsonlFiles.filter((f) => writesByPath.has(path.resolve(f)));
+  if (pendingWrites.length > 0) {
+    await Promise.all(pendingWrites.map((f) => drainPendingWrite(f)));
+  }
+
+  const loadedFiles = await mapWithConcurrency(jsonlFiles, RUN_LOG_STAT_CONCURRENCY, (filePath) =>
+    readCachedRunLogFile(filePath),
   );
-  const all = opts.jobIds ? chunks.flat().filter((entry) => opts.jobIds!.has(entry.jobId)) : chunks.flat();
-  const filtered = filterRunLogEntries(all, {
-    statuses,
-    deliveryStatuses,
-    query,
-    queryTextForEntry: (entry) => {
-      const jobName = opts.jobNameById?.[entry.jobId] ?? "";
-      return [entry.summary ?? "", entry.error ?? "", entry.jobId, jobName].join(" ");
-    },
-  });
-  const sorted =
-    sortDir === "asc" ? filtered.toSorted((a, b) => a.ts - b.ts) : filtered.toSorted((a, b) => b.ts - a.ts);
-  const total = sorted.length;
-  const offset = Math.max(0, Math.min(total, Math.floor(opts.offset ?? 0)));
-  const entries = sorted.slice(offset, offset + limit);
+
+  let canUseFastMerge = !query;
+  const candidateFiles: Array<{ file: CachedRunLogFile; order: number }> = [];
+  for (let i = 0; i < loadedFiles.length; i++) {
+    const file = loadedFiles[i];
+    if (!file || file.entries.length === 0) {
+      continue;
+    }
+    if (opts.jobIds) {
+      let hasIncluded = false;
+      let hasExcluded = false;
+      for (const id of file.jobIds) {
+        if (opts.jobIds.has(id)) {
+          hasIncluded = true;
+        } else {
+          hasExcluded = true;
+        }
+      }
+      if (!hasIncluded) {
+        continue;
+      }
+      if (hasExcluded) {
+        canUseFastMerge = false;
+      }
+    }
+    candidateFiles.push({ file, order: i });
+  }
+
+  let total = 0;
+  let offset = 0;
+  let entries: CronRunLogEntry[];
+
+  if (canUseFastMerge) {
+    const matchingFiles: Array<{ file: CachedRunLogFile; order: number }> = [];
+    for (const candidate of candidateFiles) {
+      const count = countMatchingInCachedFile(candidate.file, statuses, deliveryStatuses);
+      if (count > 0) {
+        total += count;
+        matchingFiles.push(candidate);
+      }
+    }
+    offset = Math.max(0, Math.min(total, Math.floor(opts.offset ?? 0)));
+    entries = kWayMergeRunLogFiles({
+      files: matchingFiles,
+      sortDir,
+      statuses,
+      deliveryStatuses,
+      offset,
+      limit,
+    });
+  } else {
+    const all: CronRunLogEntry[] = [];
+    for (const { file } of candidateFiles) {
+      for (const entry of file.entries) {
+        if (!opts.jobIds || opts.jobIds.has(entry.jobId)) {
+          all.push(entry);
+        }
+      }
+    }
+    const filtered = filterRunLogEntries(all, {
+      statuses,
+      deliveryStatuses,
+      query,
+      queryTextForEntry: (entry) => {
+        const jobName = opts.jobNameById?.[entry.jobId] ?? "";
+        return [entry.summary ?? "", entry.error ?? "", entry.jobId, jobName].join(" ");
+      },
+    });
+    const sorted =
+      sortDir === "asc" ? filtered.toSorted((a, b) => a.ts - b.ts) : filtered.toSorted((a, b) => b.ts - a.ts);
+    total = sorted.length;
+    offset = Math.max(0, Math.min(total, Math.floor(opts.offset ?? 0)));
+    entries = sorted.slice(offset, offset + limit).map((entry) => ({ ...entry }));
+  }
+
   if (opts.jobNameById) {
     for (const entry of entries) {
       const jobName = opts.jobNameById[entry.jobId];

@@ -7,6 +7,7 @@ import type { AttemptOutcome } from "./protocol-proxy-account-attempts.js";
 import type { ProtocolProxyModel } from "./protocol-proxy-inference.js";
 import { readResponsesLead, type ResponsesLead } from "./protocol-proxy-responses-lead.js";
 import { upstreamResponsesHeaders } from "./protocol-proxy-responses-wire.js";
+import { virtualTransportNetworkRefusal } from "./protocol-proxy-virtual-transport.js";
 
 const log = createSubsystemLogger("gateway/protocol-proxy-responses-forward");
 
@@ -35,31 +36,49 @@ export async function sendResponsesAttempt(params: {
   apiKey: string;
   signal: AbortSignal;
   cfg?: PlayerOneConfig;
+  /** The upstream provider family whose `readAccountLimit` hook reads refusals. */
+  limitProvider?: string;
+  /** True when this attempt targets a `profile.via` virtual account so pre-response failures classify via the adapter. */
+  isVirtualAttempt?: boolean;
+  /** Pre-built upstream headers for a `profile.via` virtual account (bypasses direct OAuth hooks like `deriveCodexAccountId`). */
+  virtualHeaders?: Record<string, string>;
   /** The upstream sent something: it is alive. */
   onChunk: () => void;
 }): Promise<AttemptOutcome<ResponsesServed>> {
   const { resolved, body } = params;
   let headers: Record<string, string>;
+  if (params.virtualHeaders) {
+    headers = params.virtualHeaders;
+  } else {
+    try {
+      headers = upstreamResponsesHeaders({
+        req: params.req,
+        model: resolved.model,
+        apiKey: params.apiKey, // secret-scan-ok: the account's credential going into the upstream call, never logged
+        streaming: body.streaming,
+        cacheKey: body.cacheKey,
+        forward: params.forward,
+      });
+    } catch (error) {
+      log.warn(`responses forward not sent for ${resolved.id}: ${(error as Error).message}`);
+      throw error;
+    }
+  }
+  let upstream: Response;
   try {
-    headers = upstreamResponsesHeaders({
-      req: params.req,
-      model: resolved.model,
-      apiKey: params.apiKey, // secret-scan-ok: the account's credential going into the upstream call, never logged
-      streaming: body.streaming,
-      cacheKey: body.cacheKey,
-      forward: params.forward,
+    upstream = await fetch(params.url, {
+      method: "POST",
+      headers,
+      body: body.json,
+      signal: params.signal,
+      redirect: "error",
     });
   } catch (error) {
-    log.warn(`responses forward not sent for ${resolved.id}: ${(error as Error).message}`);
+    if (params.isVirtualAttempt && !params.signal.aborted) {
+      return { refusal: virtualTransportNetworkRefusal(error) };
+    }
     throw error;
   }
-  const upstream = await fetch(params.url, {
-    method: "POST",
-    headers,
-    body: body.json,
-    signal: params.signal,
-    redirect: "error",
-  });
   if (!upstream.ok) {
     return { refusal: { status: upstream.status, headers: upstream.headers, body: await readCapped(upstream) } };
   }
@@ -70,7 +89,14 @@ export async function sendResponsesAttempt(params: {
   if (lead.failure) {
     // Read as the refusal it would be: a 429 carrying the failure's error. Only the provider's own word makes it one.
     const refusal = { status: 429, headers: upstream.headers, body: JSON.stringify({ error: lead.failure }) };
-    if (providerReadsLimit({ provider: resolved.model.provider, refusal, cfg: params.cfg, now: Date.now() })) {
+    if (
+      providerReadsLimit({
+        provider: params.limitProvider ?? resolved.model.provider,
+        refusal,
+        cfg: params.cfg,
+        now: Date.now(),
+      })
+    ) {
       // Nothing of this stream reaches the caller: it is closed, and the call is a refusal like any other.
       try {
         await lead.rest.return?.();

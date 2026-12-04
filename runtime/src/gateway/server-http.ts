@@ -74,8 +74,10 @@ import { resolveRequestClientIp } from "./net.js";
 import { handleOpenAiHttpRequest } from "./openai-http.js";
 import { handleOpenAiModelsHttpRequest } from "./openai-models-http.js";
 import { handleOpenResponsesHttpRequest } from "./openresponses-http.js";
+import { handlePlayerOnePlansHttpRequest } from "./player-one-plans-http.js";
 import { handleProtocolProxyHttpRequest } from "./protocol-proxy-http.js";
 import { handlePublicUrlHttpRequest } from "./public-url-http.js";
+import { handlePushGatewayKeyHttpRequest } from "./push-gateway-key-http.js";
 import { answerRouterHostRequest, isRouterHostRequest } from "./router-origin.js";
 import { DEDUPE_MAX, DEDUPE_TTL_MS } from "./server-constants.js";
 import { authorizeCanvasRequest, enforcePluginRouteGatewayAuth, isCanvasPath } from "./server/http-auth.js";
@@ -1195,6 +1197,22 @@ export function createGatewayHttpServer(opts: {
             }),
         },
         {
+          // The gateway's public key, read by the push relay without credentials.
+          name: "push-gateway-key",
+          run: () => Promise.resolve(handlePushGatewayKeyHttpRequest(req, res)),
+        },
+        {
+          // The platform's nudge that this install's AI plans changed (A-1201-11).
+          name: "player-one-plans",
+          run: () =>
+            handlePlayerOnePlansHttpRequest(req, res, {
+              auth: resolvedAuth,
+              trustedProxies,
+              allowRealIpFallback,
+              rateLimiter,
+            }),
+        },
+        {
           name: "public-url",
           run: () =>
             handlePublicUrlHttpRequest(req, res, {
@@ -1409,13 +1427,16 @@ export function createGatewayHttpServer(opts: {
 
 /**
  * Narrow HTTP listener used while deployments move the former sidecar ports
- * to the Node process. It intentionally exposes only Player One auth/health routes
- * plus plugin-owned /internal compatibility routes, never the Control UI or
- * WebSocket endpoint.
+ * to the Node process. It intentionally exposes only Player One auth/health routes,
+ * the unauthenticated `GET`/`HEAD /api/push/gateway-key` public-key route on the
+ * public compatibility listener (`allowPushGatewayKey: true`), and plugin-owned
+ * /internal compatibility routes on the internal listener — never the Control UI
+ * or WebSocket endpoint.
  */
 export function createPlayerOneCompatibilityHttpServer(opts: {
   handlePlayerOneRequest: PlayerOneHttpRequestHandler;
   handlePluginRequest?: PluginHttpRequestHandler;
+  allowPushGatewayKey?: boolean;
   strictTransportSecurityHeader?: string;
 }): HttpServer {
   const httpServer = createHttpServer((req, res) => {
@@ -1432,6 +1453,9 @@ export function createPlayerOneCompatibilityHttpServer(opts: {
         return;
       }
       if (await opts.handlePlayerOneRequest(req, res)) {
+        return;
+      }
+      if (opts.allowPushGatewayKey && handlePushGatewayKeyHttpRequest(req, res)) {
         return;
       }
       const requestPath = new URL(req.url ?? "/", "http://localhost").pathname;

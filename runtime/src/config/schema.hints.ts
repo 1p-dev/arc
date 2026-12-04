@@ -1,12 +1,9 @@
 import { z } from "zod";
-import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { ConfigUiHints } from "../shared/config-ui-hints-types.js";
 import { FIELD_HELP } from "./schema.help.js";
 import { FIELD_LABELS } from "./schema.labels.js";
 import { applyDerivedTags } from "./schema.tags.js";
 import { sensitive } from "./zod-schema.sensitive.js";
-
-const log = createSubsystemLogger("config/schema");
 
 export type { ConfigUiHint, ConfigUiHints } from "../shared/config-ui-hints-types.js";
 
@@ -82,8 +79,7 @@ const FIELD_PLACEHOLDERS: Record<string, string> = {
 
 /**
  * Non-sensitive field names that happen to match sensitive patterns.
- * These are explicitly excluded from redaction (plugin config) and
- * warnings about not being marked sensitive (base config).
+ * These are explicitly excluded from pattern-based redaction (plugin config).
  */
 const SENSITIVE_KEY_WHITELIST_SUFFIXES = [
   "maxtokens",
@@ -184,8 +180,6 @@ export function mapSensitivePaths(schema: z.ZodType, path: string, hints: Config
 
   if (isSensitive) {
     next[path] = { ...next[path], sensitive: true };
-  } else if (isSensitiveConfigPath(path) && !next[path]?.sensitive) {
-    log.debug(`possibly sensitive key found: (${path})`);
   }
 
   if (currentSchema instanceof z.ZodObject) {

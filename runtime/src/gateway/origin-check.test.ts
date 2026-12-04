@@ -194,6 +194,10 @@ describe("checkBrowserOrigin and the Sidekick extensions", () => {
 
   it.each([
     { name: "another extension", origin: `chrome-extension://${"a".repeat(32)}` },
+    {
+      name: "the retired pre-rename publisher extension",
+      origin: "chrome-extension://flnabefpklgfgenlnjgkibgiieliholn",
+    },
     { name: "the same id under another scheme", origin: `moz-extension://${id}` },
     { name: "a host that starts with the id", origin: `chrome-extension://${id}.evil.example` },
     { name: "a host that ends with the id", origin: `chrome-extension://evil.${id}` },

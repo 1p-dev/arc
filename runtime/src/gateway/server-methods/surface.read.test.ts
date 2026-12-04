@@ -25,13 +25,27 @@ const { surfaceHandlers } = await import("./surface.js");
 let seq = 0;
 const nextKey = () => `agent:main:aa:read${(seq += 1)}`;
 
-async function presence(params: Record<string, unknown>): Promise<void> {
-  const handler = (surfaceHandlers as Record<string, any>)["surface.presence"];
+type PresenceReply = {
+  ok: boolean;
+  payload?: unknown;
+  error?: { code?: string; message?: string };
+};
+
+async function presence(params: Record<string, unknown>): Promise<PresenceReply> {
+  let reply: PresenceReply = { ok: false };
+  const handler = surfaceHandlers["surface.presence"] as unknown as (ctx: {
+    params: Record<string, unknown>;
+    respond: (ok: boolean, payload?: unknown, error?: { code?: string; message?: string }) => void;
+    context: { logGateway: { warn: ReturnType<typeof vi.fn> } };
+  }) => Promise<void>;
   await handler({
     params: { instanceId: "i-1", ...params },
-    respond: () => undefined,
+    respond: (ok, payload, error) => {
+      reply = { ok, payload, error };
+    },
     context: { logGateway: { warn: vi.fn() } },
   });
+  return reply;
 }
 
 beforeEach(() => {
@@ -50,10 +64,12 @@ describe("surface.presence marks a chat read when a reader opens it", () => {
     },
   );
 
-  it("an installed Sidekick on its pre-rename surface name still marks read", async () => {
+  it("rejects the retired Easy Rider surface names and leaves the read mark alone", async () => {
     const sessionKey = nextKey();
-    await presence({ sessionKey, surface: "rider-browser", event: "attach" });
-    expect(mocks.sessionIndexMarkRead).toHaveBeenCalledWith(sessionKey);
+    const res = await presence({ sessionKey, surface: "rider-browser", event: "attach" });
+    expect(res.ok).toBe(false);
+    expect(res.error?.code).toBe("surface_presence_unknown_surface");
+    expect(mocks.sessionIndexMarkRead).not.toHaveBeenCalled();
   });
 
   it("a viewer beside a chat, not a reader of it, leaves the mark alone", async () => {

@@ -43,9 +43,10 @@ import type { PoolLimit } from "./answer.js";
 import { type HarnessCaller, resolveHarnessCaller } from "./caller.js";
 import { harnessConversationOf, type HarnessRequestView } from "./conversation.js";
 import { readHarnessOnLimit } from "./limit-option.js";
-import { pluginFamilyReader, readHarnessPoolList } from "./list-store.js";
+import { pluginFamilyReader, readHarnessPoolList, readHarnessPoolRecord } from "./list-store.js";
 import { harnessPoolList, usableListedAccounts } from "./list.js";
 import { placeHarnessAccount } from "./place.js";
+import { resolveHarnessBoundPool } from "./pool-binding.js";
 import type { AccountRest } from "./resting.js";
 import { clearSessionAccount, recordSessionAccount } from "./session-pin.js";
 import { firstToReturn, readPoolStanding, type PoolStanding } from "./standing.js";
@@ -67,6 +68,8 @@ export type PoolWalkOptions = {
   probeStatedRest: boolean;
   /** A harness session's own list: the only accounts the walk offers, in its order (`protocol-proxy-account-walk.ts`). */
   listed?: readonly string[];
+  /** Bound Account Pool ID for `evaluateAvailability` candidate filtering (Mode 1 endpoint-routed harnesses). */
+  poolId?: string;
 };
 
 /** How the pool ends a walk that found no account to serve. */
@@ -244,6 +247,22 @@ export function openHarnessPool(params: {
         sticky = placed;
       }
     }
+    const boundPoolId = caller.harness
+      ? (() => {
+          let rawBoundId: string | undefined;
+          try {
+            const existing = readHarnessPoolRecord(caller.harness);
+            rawBoundId = existing?.poolId?.trim().toLowerCase() || undefined;
+            if (!rawBoundId) {
+              return undefined;
+            }
+            return resolveHarnessBoundPool({ harness: caller.harness, store, cfg, migrate: false }).poolId;
+          } catch {
+            // Fail closed: preserve an explicit bound poolId rather than falling open to undefined.
+            return rawBoundId;
+          }
+        })()
+      : undefined;
     return {
       caller,
       onLimit,
@@ -254,6 +273,7 @@ export function openHarnessPool(params: {
         probeStatedRest: false,
         // Its list is the whole pool, in the order the operator set: a key that bills is in it only with their yes.
         ...(listed ? { listed } : {}),
+        ...(boundPoolId ? { poolId: boundPoolId } : {}),
       },
       limitMet: (profileId, rest) => {
         if (!waits) {
@@ -336,7 +356,7 @@ function readListed(
   cfg: PlayerOneConfig | undefined,
 ): string[] {
   try {
-    return usableListedAccounts(readHarnessPoolList({ harness, store, ...(cfg ? { cfg } : {}) }), provider);
+    return usableListedAccounts(readHarnessPoolList({ harness, store, ...(cfg ? { cfg } : {}) }), provider, store);
   } catch (error) {
     log.warn(`evt=harness-pool-list-unread harness=${harness} error=${String(error)}`);
     const defaults = harnessPoolList({
@@ -349,6 +369,7 @@ function readListed(
     return usableListedAccounts(
       defaults.filter((account) => !account.canBill),
       provider,
+      store,
     );
   }
 }

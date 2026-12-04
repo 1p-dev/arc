@@ -24,21 +24,35 @@ import {
 import { serveAgentAvatarToOutside } from "../../agents/avatar-outside.js";
 import { handleGeneratedAvatarRequest } from "../../agents/generated-avatar.js";
 import { abortEmbeddedPiRun } from "../../agents/pi-embedded-runner/runs.js";
-import { initHostSite, reconcileHostApps } from "../../agents/tools/host-site.js";
+import {
+  listDiscoverableProviderSnapshots,
+  refreshProviderDiscoveryNow,
+} from "../../agents/providers/discovery-cache.js";
+import { providersStoreRevision } from "../../agents/providers/store.js";
+import {
+  getHostAppRuntime,
+  initHostSite,
+  launchHostApp,
+  listHostApps,
+  reconcileHostApps,
+} from "../../agents/tools/host-site.js";
 import { serveFileHttpHandler } from "../../agents/tools/serve-file.js";
 import { APP_INSTALL_ROUTE, createAppInstallHttpHandler } from "../../apps/app-install.js";
 import { installBackupMove } from "../../backup/move/consumer.js";
 import { BACKUP_MOVE_LISTING_ROUTE_PATH, backupMoveListingHttpHandler } from "../../backup/move/listing-route.js";
+import { isRestoreHoldActive } from "../../backup/restore-hold-marker.js";
 import { createBrandingHttpHandler } from "../../branding/http-handler.js";
 import { readBrandingIndex } from "../../branding/materialise.js";
 import { resolveAvatarPoolDir } from "../../canon/avatar-assets.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
+import { notifyOpenChat } from "../../channels/operator/registry.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { mcpHttpHandler } from "../../mcp-server/http-route.js";
 import { MCP_HTTP_PATH } from "../../mcp-server/path.js";
 import { registerPlayerOneAdminCompatibilityRoute } from "../../platform/player-one-admin/compat-http.js";
 import { readSiteSettings, toClientSettings } from "../../platform/site-settings.js";
 import { registerCoreHttpRoute } from "../../plugins/core-registrations.js";
+import { registerHostAppsBridge } from "../../plugins/host-apps-bridge.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
 import { configureProjectAvatarStorage, handleProjectAvatarHttpRequest } from "../../projects/avatars.js";
 import { isValidAgentId } from "../../routing/session-key.js";
@@ -105,24 +119,33 @@ export function installPlayerOneHttpRoutes(): void {
     match: "prefix",
   });
   initHostSite(stateDir, api);
-  // Autostart permanently-hosted apps so a gateway/pod restart doesn't take the
-  // operator's properties down. The container only relaunches the runtime on
-  // boot, so this in-process reconciler IS the autostart. Guarded so an
-  // in-process SIGUSR1 restart (PLAYER_ONE_NO_RESPAWN=1) doesn't double-run, and
-  // fired async so it never blocks plugin registration.
-  const bootGlobal = globalThis as Record<string, unknown>;
-  if (!bootGlobal.__hostAppReconcilerStarted) {
-    bootGlobal.__hostAppReconcilerStarted = true;
-    void reconcileHostApps()
-      .then((r) => {
-        if (r.total > 0) {
-          api.logger.info(`[host_site] autostart: launched ${r.launched}/${r.total} permanent app(s)`);
-        }
-      })
-      .catch((err) =>
-        api.logger.warn(`[host_site] boot autostart failed: ${err instanceof Error ? err.message : String(err)}`),
-      );
-  }
+  // Expose the single supervisor, registry, discovery cache, and operator bell
+  // to trusted operator extensions through the leaf `plugin-sdk/host-apps` seam.
+  // Default boot autostart runs later in `server.impl.ts`, right after operator
+  // pre-listen tasks (skipped when an operator extension claims it).
+  registerHostAppsBridge({
+    listHostApps,
+    launchHostApp,
+    reconcileHostApps,
+    getHostAppRuntime,
+    isRestoreHoldActive,
+    getProvidersRevision: providersStoreRevision,
+    listDiscoverableProviders: listDiscoverableProviderSnapshots,
+    refreshProviderDiscoveryNow: (opts) => refreshProviderDiscoveryNow(opts),
+    notifyOperator: async (params) => {
+      try {
+        await notifyOpenChat({
+          message: params.message,
+          prompt: params.prompt,
+          buttonLabel: params.buttonLabel,
+          dedupeKey: params.dedupeKey,
+          urgency: "normal",
+        });
+      } catch (err) {
+        api.logger.warn(`[host_site] operator notice failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    },
+  });
   api.registerHttpRoute({
     path: "/__files__",
     handler: serveFileHttpHandler,

@@ -128,6 +128,22 @@ describe("an answer of arc.records.list", () => {
     expect(got.items?.map((r) => [r.id, r.title, r.status, r.owner])).toEqual([["T-aaaa111111", "Write the copy", "in progress", "copywriter"]]);
   });
 
+  it("accepts date-prefixed task ids alongside hex task ids, while still dropping non-ids", () => {
+    const got = records.answerOf(
+      ok([
+        item("T-1201-confirm-places-test-mock-missing-store-export", "Fix confirm-places mock", "open"),
+        item("T-261201-same-day-task", "Same-day task", "active"),
+        { id: "T-not-an-id", title: "No record", status: "open" },
+      ]),
+      "task",
+    );
+    expect(got.phase).toBe("ok");
+    expect(got.items?.map((r) => [r.id, r.title])).toEqual([
+      ["T-1201-confirm-places-test-mock-missing-store-export", "Fix confirm-places mock"],
+      ["T-261201-same-day-task", "Same-day task"],
+    ]);
+  });
+
   it("takes what a record replaces and what replaced it as lists of up to ten ids, and nothing else as one", () => {
     const many = Array.from({ length: 12 }, (_, i) => `D-${String(i).padStart(8, "a")}`);
     const [one, two, three] = filed(
@@ -243,7 +259,7 @@ describe("the tasks", () => {
   });
 
   it("names the record ids the journal's task ids could be, for the feed", () => {
-    expect(records.recordIdsNamedBy(["T-6147ada791e4-lint", "T-bbbb22222", "sketch", "T-6147ada791e4", "T-aaaa111111x", "D-1126-a-whole-name"], 10)).toEqual(["T-6147ada791e4", "T-bbbb22222", "T-aaaa111111", "D-1126-a-whole-name"]);
+    expect(records.recordIdsNamedBy(["T-6147ada791e4-lint", "T-bbbb22222", "sketch", "T-6147ada791e4", "T-aaaa111111x", "D-1126-a-whole-name", "T-1201-confirm-places-mock"], 10)).toEqual(["T-6147ada791e4", "T-bbbb22222", "T-aaaa111111", "D-1126-a-whole-name", "T-1201-confirm-places-mock"]);
     expect(records.recordIdsNamedBy(Array.from({ length: 20 }, (_, i) => `T-${String(i).padStart(10, "a")}`), 5)).toHaveLength(5);
   });
 
@@ -392,12 +408,16 @@ describe("decisions filed under their whole name", () => {
     expect(got.map((r) => r.id)).toEqual([...TODAY.map(([id]) => id), "D-167ee89880cc"]);
   });
 
-  it("are no task, and a name with a space, a slash or past 255 characters is no id", () => {
-    expect(filed([item("T-1125-not-a-task", "No", "open")], "task")).toEqual([]);
+  it("leaves non-date prose tasks out, and rejects a space, a slash, a hidden slug or past 255 characters", () => {
+    expect(filed([item("T-not-a-task", "No", "open")], "task")).toEqual([]);
     // At most 252: the file name's 255 bytes less `.md`, as the runtime reads it.
     expect(filed([item(`D-${"a".repeat(250)}`, "Longest", "decided", day)], "decision")).toHaveLength(1);
+    expect(filed([item(`T-1201-${"a".repeat(245)}`, "Longest task", "open")], "task")).toHaveLength(1);
     for (const id of ["D-1125 two words", "D-1125/../x", `D-${"a".repeat(251)}`, "D-", "D-.hidden"]) {
       expect(filed([item(id, "No", "decided", day)], "decision"), id).toEqual([]);
+    }
+    for (const id of ["T-1201 two words", "T-1201/../x", `T-1201-${"a".repeat(246)}`, "T-1201-", "T-1201-.hidden", "T-1201"]) {
+      expect(filed([item(id, "No", "open")], "task"), id).toEqual([]);
     }
   });
 

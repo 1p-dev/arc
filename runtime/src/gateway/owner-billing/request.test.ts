@@ -88,6 +88,11 @@ describe("the account-billing card", () => {
     await expect(applyAccountBillingRequest(card(), RECORD, deps(changed))).rejects.toThrow(
       "billing changed since this was asked",
     );
+    // Review-801 P2-1: marked stale, so the card drops Allow and says billing changed, as a use_for card does.
+    await expect(applyAccountBillingRequest(card(), RECORD, deps(changed))).rejects.toMatchObject({
+      name: "PermissionRequestStaleError",
+      what: "billing",
+    });
     await expect(applyAccountBillingRequest(card(), RECORD, deps(null))).rejects.toThrow("Nothing was changed");
     expect(writers.setAccount).not.toHaveBeenCalled();
     expect(invalidate).not.toHaveBeenCalled();

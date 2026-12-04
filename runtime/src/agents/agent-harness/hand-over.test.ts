@@ -11,7 +11,12 @@ import { resolveAllAgentsFilePath, resolveHarnessAgentsFilePath } from "../../in
 import { changeMachine } from "../../machines/store.js";
 import { closePlayerOneDb } from "../../player-one-db/database.js";
 import { harnessSessionBrief } from "./hand-over-session.js";
-import { buildHarnessHandOver, harnessAgentFirstPromptBrief, type HarnessHandOverDeps } from "./hand-over.js";
+import {
+  buildHarnessHandOver,
+  HARNESS_MISSING_TOOLS_RULE,
+  harnessAgentFirstPromptBrief,
+  type HarnessHandOverDeps,
+} from "./hand-over.js";
 import { DEFAULT_HARNESS_PRACTICES } from "./practices.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "./store.js";
 
@@ -89,7 +94,9 @@ describe("a harness agent's hand-over", () => {
   it("tells the session whose chat it is and how it reaches Arc's agents and chats, leaving its harness's own messaging to it", async () => {
     const prompt = (await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY }, deps)).systemPrompt;
     expect(prompt).toContain("This session is one of your chats in Arc, as agent `robin`.");
-    expect(prompt).toContain("You reach Arc's other agents and chats with `teammate` on the Player One MCP");
+    expect(prompt).toContain(
+      "You reach Arc's existing agents and chats with `teammate_send` on the Player One MCP (load `teammate` with `tools_load` only when you need to start a new chat)",
+    );
     expect(prompt).toContain("your harness's own messaging, where it has one, reaches only its own sessions");
   });
 
@@ -211,6 +218,27 @@ describe("a harness agent's hand-over", () => {
     expect(brief).not.toContain("HOST RULES");
     expect(await harnessAgentFirstPromptBrief({ sessionKey: "agent:claude:acp:4f1c" }, deps)).toBeUndefined();
     expect(await harnessAgentFirstPromptBrief({ sessionKey: "agent:main:main" }, deps)).toBeUndefined();
+  });
+
+  // Frank, 1 Dec 2026 (after T-137011162840): every harness session stops rather than run blind when Arc's tools fail
+  // to load, from the code-owned preamble so an edited or empty HARNESS-AGENTS.md cannot drop it.
+  it.each([
+    ["missing", undefined],
+    ["empty", ""],
+    ["edited", "# Practices\n\n- Keep commits tiny.\n"],
+    ["default", DEFAULT_HARNESS_PRACTICES],
+  ])("carries the missing-Arc-tools stop rule once with a %s HARNESS-AGENTS.md", async (_kind, practicesContent) => {
+    const expected =
+      "If Arc's tools you need cannot be loaded (journal, teammate, run notices, memory search), stop before any work and tell whoever started you what is missing, then wait for their instructions. Never carry on without them. If you cannot reach them at all, say so as your answer and end.";
+    expect(HARNESS_MISSING_TOOLS_RULE).toBe(expected);
+    expect(DEFAULT_HARNESS_PRACTICES).not.toContain(expected);
+    if (practicesContent !== undefined) {
+      fs.writeFileSync(resolveHarnessAgentsFilePath(), practicesContent);
+    }
+    const prompt = (await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY }, deps)).systemPrompt;
+    expect(prompt.split(expected)).toHaveLength(2);
+    const firstPrompt = await harnessAgentFirstPromptBrief({ sessionKey: KEY }, deps);
+    expect(firstPrompt?.split(expected)).toHaveLength(2);
   });
 });
 

@@ -20,6 +20,7 @@ import { loadModelCatalog } from "../agents/model-catalog.js";
 import { ModelFallbackFailureError } from "../agents/model-fallback-failure.js";
 import * as modelSelectionModule from "../agents/model-selection.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
+import { applyPlayerOnePlanModel } from "../agents/providers/player-one-plan-models.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
 import { __testing as decisionLogTesting } from "../agents/routing/decision-log.js";
 import { flagModelUnavailable, writeRoutingTable } from "../agents/routing/store.js";
@@ -3330,6 +3331,68 @@ describe("agentCommand", () => {
       >;
       expect(saved["agent:main:subagent:catalog-override"]?.providerOverride).toBe("anthropic");
       expect(saved["agent:main:subagent:catalog-override"]?.modelOverride).toBe("claude-test-opus-d");
+    });
+  });
+
+  it("runs a chat pinned to Player One AI on the default while no plan holds it, says so once, and keeps the pin", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      const key = "agent:main:subagent:player-one-ai-pin";
+      writeSessionStoreSeed(store, {
+        [key]: {
+          sessionId: "session-player-one-ai-pin",
+          updatedAt: Date.now(),
+          providerOverride: "player-one-provider",
+          modelOverride: "player-one-ai",
+        },
+      });
+      const pinOf = () => {
+        const saved = readSessionStore<{ providerOverride?: string; modelOverride?: string }>(store)[key];
+        return JSON.stringify([saved?.providerOverride, saved?.modelOverride]);
+      };
+      const pinned = pinOf();
+      seedRoutingDefaultChain(["openai/gpt-4.1-mini"]);
+      mockConfig(home, store, {
+        models: { "openai/gpt-4.1-mini": {}, "player-one-provider/player-one-ai": {} },
+      });
+
+      // No plan holds a model: the catalogue in hand has no Player One AI.
+      vi.mocked(loadModelCatalog).mockResolvedValueOnce([
+        { id: "gpt-4.1-mini", name: "GPT-4.1 Mini", provider: "openai" },
+      ]);
+      await runAgentWithSessionKey(key);
+      expectLastRunProviderModel("openai", "gpt-4.1-mini");
+      expect(getLastEmbeddedCall()?.preDispatchFallbackTransition).toMatchObject({
+        fromProvider: "player-one-provider",
+        fromModel: "player-one-ai",
+        toProvider: "openai",
+        toModel: "gpt-4.1-mini",
+        reason: "Player One AI is no longer on this install",
+        detail: "Player One AI is no longer on this install, so this chat now uses openai/gpt-4.1-mini",
+      });
+      expect(getLastEmbeddedCall()?.preDispatchFallbackTransition?.why).toContain(
+        "The chat stays pinned to player-one-provider/player-one-ai",
+      );
+      expect(pinOf()).toBe(pinned);
+
+      // A plan brings it back: the same pin serves on it again.
+      applyPlayerOnePlanModel({
+        planId: "trial",
+        displayName: "Player One AI",
+        model: { ref: "anthropic/claude-haiku-5-5", tools: [] },
+      });
+      try {
+        vi.mocked(loadModelCatalog).mockResolvedValueOnce([
+          { id: "gpt-4.1-mini", name: "GPT-4.1 Mini", provider: "openai" },
+          { id: "player-one-ai", name: "Player One AI", provider: "player-one-provider" },
+        ]);
+        await runAgentWithSessionKey(key);
+        expectLastRunProviderModel("player-one-provider", "player-one-ai");
+        expect(getLastEmbeddedCall()?.preDispatchFallbackTransition).toBeUndefined();
+        expect(pinOf()).toBe(pinned);
+      } finally {
+        applyPlayerOnePlanModel(undefined);
+      }
     });
   });
 

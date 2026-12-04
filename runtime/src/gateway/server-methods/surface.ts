@@ -1,4 +1,3 @@
-import { normalizeLegacySidekickSurface } from "../../canon/legacy-names.js";
 import { sessionIndexMarkRead } from "../../chat-catalog/session-index.js";
 import { emitSessionIndexRead } from "../../infra/domain-events/publishers.js";
 import {
@@ -81,8 +80,7 @@ export const surfaceHandlers: GatewayRequestHandlers = {
   "surface.presence": async ({ params, respond, context }) => {
     try {
       const sessionKey = typeof params?.sessionKey === "string" ? params.sessionKey.trim() : "";
-      // An installed Sidekick from before the rename reports its old surface name (ruling 45).
-      const surface = normalizeLegacySidekickSurface(typeof params?.surface === "string" ? params.surface.trim() : "");
+      const surface = typeof params?.surface === "string" ? params.surface.trim() : "";
       const instanceId = typeof params?.instanceId === "string" ? params.instanceId.trim() : "";
       const event = typeof params?.event === "string" ? params.event.trim() : "";
       const env = sanitizeSurfaceEnv(params?.env);

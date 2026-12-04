@@ -43,6 +43,14 @@ export const StateVersionSchema = Type.Object(
   { additionalProperties: false },
 );
 
+export const OnboardingSnapshotSchema = Type.Object(
+  {
+    hasCredentials: Type.Boolean(), // secret-scan-ok: boolean readiness flag
+    onboarded: Type.Boolean(),
+  },
+  { additionalProperties: false },
+);
+
 export const SnapshotSchema = Type.Object(
   {
     presence: Type.Array(PresenceEntrySchema),
@@ -72,6 +80,11 @@ export const SnapshotSchema = Type.Object(
         channel: NonEmptyString,
       }),
     ),
+    // Onboarding gate readiness for authorized operator connects (role=operator
+    // with write scope; omitted for nodes, sandboxed apps and local-runtime
+    // capability sockets). Lets the UI open OnboardingGate and BootstrapGate
+    // directly from hello-ok without serializing onboard.status -> onboarding.status.
+    onboarding: Type.Optional(OnboardingSnapshotSchema),
   },
   { additionalProperties: false },
 );

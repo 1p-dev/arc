@@ -92,7 +92,8 @@ export function getImageGenerationProvider(
   const providers = cfg?.models?.providers as
     | Record<string, { baseUrl?: string; api?: string } | undefined>
     | undefined;
-  if (isOpenAiCompatibleImageConnection(providers?.[normalized]) && !isKnownNonImageProvider(normalized)) {
+  const connection = providers?.[normalized];
+  if (isOpenAiCompatibleImageConnection(connection) && !isKnownNonImageProvider(normalized)) {
     return buildOpenAICompatibleImageGenerationProvider(normalized);
   }
   return undefined;

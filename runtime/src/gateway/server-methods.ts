@@ -45,6 +45,7 @@ import { agentTagsHandlers } from "./server-methods/agent-tags.js";
 import { agentHandlers } from "./server-methods/agent.js";
 import { agentsHandlers } from "./server-methods/agents.js";
 import { apiKeysHandlers } from "./server-methods/api-keys.js";
+import { authRenewHandlers } from "./server-methods/auth-renew.js";
 import { browserHandlers } from "./server-methods/browser.js";
 import { channelAllowHandlers } from "./server-methods/channel-allow.js";
 import { channelPairingHandlers } from "./server-methods/channel-pairing.js";
@@ -91,11 +92,13 @@ import { modelsHandlers } from "./server-methods/models.js";
 import { nodePendingHandlers } from "./server-methods/nodes-pending.js";
 import { nodeUnpairHandlers } from "./server-methods/nodes-unpair.js";
 import { nodeHandlers } from "./server-methods/nodes.js";
+import { notificationsHandlers } from "./server-methods/notifications.js";
 import { observeHandlers } from "./server-methods/observe.js";
 import { onboardHandlers } from "./server-methods/onboard.js";
 import { operatorHandlers } from "./server-methods/operator.js";
 import { platformStatusHandlers } from "./server-methods/platform-status.js";
 import { platformUpgradeHandlers } from "./server-methods/platform-upgrade.js";
+import { poolsHandlers } from "./server-methods/pools.js";
 import { projectAvatarHandlers } from "./server-methods/project-avatars.js";
 import { projectSetupHandlers } from "./server-methods/project-setup.js";
 import { projectsHandlers } from "./server-methods/projects.js";
@@ -307,6 +310,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...observeHandlers,
   ...operatorHandlers,
   ...contactModesHandlers,
+  ...notificationsHandlers,
   ...projectsHandlers,
   ...projectAvatarHandlers,
   ...promptConfigHandlers,
@@ -316,6 +320,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...skillsRpcHandlers,
   ...cooldownsHandlers,
   ...harnessesHandlers,
+  ...poolsHandlers,
   ...faultsHandlers,
   ...configHandlers,
   ...wizardHandlers,
@@ -341,6 +346,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...nodeUnpairHandlers,
   ...pushHandlers,
   ...pushRegistrationHandlers,
+  ...authRenewHandlers,
   ...sendHandlers,
   ...sidebarHandlers,
   ...usageHandlers,

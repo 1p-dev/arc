@@ -1,5 +1,6 @@
 import { isSessionRunQueued } from "../agents/pi-embedded-runner/queued-runs.js";
 import { isEmbeddedPiRunActive } from "../agents/pi-embedded-runner/runs.js";
+import type { SessionInputQueueSummary } from "../agents/session-input/queue-view.js";
 import {
   readSessionTeamBranch,
   readSessionTeamBranchPages,
@@ -86,6 +87,8 @@ export type SessionTreeNode = {
   role?: ArcRole;
   division?: string;
   divisionsLed?: string[];
+  /** Waiting `session_input_queue` summary for a session below its lead; absent when empty. */
+  queue?: SessionInputQueueSummary;
 };
 
 export type SessionSubtree = {

@@ -9,6 +9,7 @@
  * may be narrowed by explicit selection.
  */
 
+import { agentProfileForceLoadsSkill } from "../agents/agent-profiles/resolve.js";
 import { LEGACY_FOLD_TAG_PREFIX } from "../canon/memory-space-ref-legacy.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { getSessionProjectId } from "../projects/store.js";
@@ -145,11 +146,16 @@ export function createContextSearchTool(
   sessionKey?: string,
   options: ContextSearchToolOptions = {},
 ) {
+  const hasNanoLoop = agentProfileForceLoadsSkill(agentId, "nano-loop");
+  const boundaryPrefix = hasNanoLoop
+    ? ""
+    : "Your first call at every boundary: a new conversation, a new task, or a change of direction. Skip it only when the answer is the same for everyone and touches nothing this person owns, chose or configured. ";
   return {
     name: "context_search",
     label: "Context Search",
     description:
-      "Your first call at every boundary: a new conversation, a new task, a change of direction. Skip it only when the answer is the same for everyone and touches nothing this person owns, chose or configured. It finds what you need for the task in front of you and brings it into this chat. It looks through their memory and files, past chats and jobs, and the platform's skills, tools, flows and agents; a judge reads what it found against your `brief`, and you get back what someone doing this work needs: the notes and files that answer it, the skills in full, the tools attached and ready to call, and pointers to the rest with their sizes. What this chat already has is named, not repeated; after a compaction it comes back. Write the brief the way you'd ask a colleague to fetch what you need: what you're doing, what you're looking for, what you already know, exact names or error text. `query` and `keywords` decide what can be found; the brief decides what you get. Work from the result, and search again for a different subject. A skill or tool you can already name: load it with skills_load or tools_load. `attach: []` returns pointers only; `budget` sets the size; `raw: true` is for an exact lookup or a catalogue sweep, not alongside a ranked search.",
+      boundaryPrefix +
+      "Searches memory, files, past chats, jobs, skills, tools, flows and agents; a judge reads the results against your `brief` and returns what you need: matching notes and files, full skills, attached tools ready to call, and pointers with sizes to the rest. Items this chat already holds are named rather than repeated, and return after compaction. `query` and `keywords` decide what can be found; `brief` decides what you get. Work from the result and search again for a different subject. If you can already name a skill or tool, load it directly with skills_load or tools_load. Do not run `raw: true` alongside a ranked search.",
     parameters: {
       type: "object",
       properties: {
@@ -234,27 +240,25 @@ export function createContextSearchTool(
         },
         timeout: {
           type: "number",
-          description: "Timeout for every source, in ms (raw only; ranked ignores it).",
+          description: "Per-source timeout in ms (raw only).",
         },
         types: {
           type: "array",
           items: { type: "string" },
           description:
-            "Full-text document types, default all: job, task, session, session_message, compaction_report, workspace_file, agent, skill (raw only; ranked ignores it).",
+            "Full-text document types, default all: job, task, session, session_message, compaction_report, workspace_file, agent, skill (raw only).",
         },
         verbose: {
           type: "boolean",
-          description:
-            "Each forge_templates hit as its full catalogue section, for Forge matching (raw only; ranked ignores it).",
+          description: "Return each forge_templates hit as its full catalogue section (raw only).",
         },
         detail: {
           type: "boolean",
-          description: "Diagnostic metadata such as transcript lineage (raw only; ranked ignores it).",
+          description: "Include diagnostic metadata such as transcript lineage (raw only).",
         },
         relaxed: {
           type: "boolean",
-          description:
-            "Looser forge_templates matching, for Forge matching with verbose (raw only; ranked ignores it).",
+          description: "Looser forge_templates matching when used with verbose (raw only).",
         },
         action: {
           type: "string",

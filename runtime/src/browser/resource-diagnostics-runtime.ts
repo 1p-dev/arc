@@ -3,21 +3,28 @@ import { getBrowserAgentActivity } from "./agent-activity.js";
 import { isInsideManagedBrowserRoots } from "./chrome-mcp-orphans.js";
 import { createBrowserControlContext, getBrowserControlState } from "./control-service.js";
 import { readBrowserResourceDiagnostics, type BrowserResourceDiagnostics } from "./resource-diagnostics.js";
-import type { NativeBrowserRuntimeInfo, ProfileStatus } from "./server-context.js";
+import { listBrowserProfileStatuses, type NativeBrowserRuntimeInfo, type ProfileStatus } from "./server-context.js";
 
 type RuntimeProfileStatusReader = () => Promise<ProfileStatus[]>;
 type NativeRuntimeReader = (nowMs: number) => NativeBrowserRuntimeInfo[];
 
-const PROFILE_STATUS_CACHE_TTL_MS = 5_000;
+// UI polls system.resources.status every 15 s per visible tab; a 60 s TTL keeps
+// routine status polls off the profile-inspection path while explicit fresh
+// reads still bypass the cache.
+const PROFILE_STATUS_CACHE_TTL_MS = 60_000;
 
 async function listStartedBrowserProfileStatuses(): Promise<ProfileStatus[]> {
-  // Resource reads must not start the browser control service (or any browser).
+  // Resource reads must not start the browser control service (or any browser),
+  // nor pay 200 ms port timeouts probing stopped profiles on every poll.
   // The runtime starts this service as part of its normal lifecycle; when it is
   // absent, the process-backed diagnostics remain the complete known answer.
   if (!getBrowserControlState()) {
     return [];
   }
-  return await createBrowserControlContext().listProfiles();
+  return await listBrowserProfileStatuses(
+    { getState: getBrowserControlState, refreshConfigFromDisk: true },
+    { probeStopped: false },
+  );
 }
 
 function listStartedNativeBrowserRuntimes(nowMs: number): NativeBrowserRuntimeInfo[] {

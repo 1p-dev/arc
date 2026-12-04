@@ -2,8 +2,10 @@ import { createContext, useEffect, useState, type ReactNode } from "react";
 import { createElement } from "react";
 import { toast } from "../components/ui/sonner";
 import { GatewayClient } from "./client";
+import { hasStoredDeviceToken } from "./device-identity";
 import { loadConfig, isConfigured, isDirectMode } from "./settings";
-import { refreshSession, startSessionRenewal } from "./sessionRefresh";
+import { discardSessionAfterRevoke, refreshSession, startSessionRenewal } from "./sessionRefresh";
+import type { GatewayConfig } from "./types";
 import { wireModelChoiceEvents } from "./modelCatalogRevision";
 import { refreshProvidersAfterConfigChange } from "./providerChanges";
 import { agentsMonitor } from "../monitors/instances";
@@ -28,14 +30,68 @@ if (new URLSearchParams(window.location.search).has("_v")) {
   window.history.replaceState(null, "", cleaned.toString());
 }
 
+/**
+ * Whether this browser can safely open the WebSocket immediately on its stored
+ * per-device token while the Player One auth refresh runs in parallel.
+ *
+ * Requires BOTH:
+ *  - a stamped, unexpired session on the browser's own clock (an expired or
+ *    legacy unstamped session waits for `/api/auth/refresh` first so a lapsed
+ *    browser never opens a socket before sign-out), and
+ *  - a stored v1 device identity + per-device gateway token (so the WS connect
+ *    authenticates cryptographically with the device token rather than needing
+ *    a freshly minted bootstrapToken from `/api/auth/refresh`).
+ */
+function canConnectWithDeviceToken(config: GatewayConfig, now = Date.now()): boolean {
+  return (
+    typeof config.sidecarExpiresAtMs === "number" &&
+    Number.isFinite(config.sidecarExpiresAtMs) &&
+    config.sidecarExpiresAtMs > now &&
+    hasStoredDeviceToken()
+  );
+}
+
+// Whether GatewayProvider can render immediately on first mount rather than
+// returning null while initialConnectPromise waits for `/api/auth/refresh`.
+// Flipped to false synchronously before the first await on the non-fast path.
+let initialRenderReady = true;
+
 async function tryInitialConnect(): Promise<void> {
   const savedConfig = loadConfig();
   if (!isConfigured(savedConfig)) return;
 
-  // If we have a Player One auth token, refresh it first (skip in direct mode).
+  // If we have a Player One auth token, refresh it (skip in direct mode).
   // Every tab shares that token, so the refresh runs once across them and
   // only a session the server has ended signs out (sessionRefresh.ts, #892).
   if (savedConfig.sidecarToken && !isDirectMode()) {
+    if (canConnectWithDeviceToken(savedConfig)) {
+      const revokeEpochBefore = gatewayClient.revokeEpoch ?? 0;
+      const refreshPromise = refreshSession(savedConfig.sidecarToken);
+      gatewayClient.connect(savedConfig, {
+        awaitBootstrapConfig: async () => {
+          const outcome = await refreshPromise;
+          if ((gatewayClient.revokeEpoch ?? 0) !== revokeEpochBefore) return null;
+          return outcome.kind === "signed-out" ? null : outcome.config;
+        },
+      });
+      const connectGen = gatewayClient.connectionGeneration;
+      const outcome = await refreshPromise;
+      if ((gatewayClient.revokeEpoch ?? 0) !== revokeEpochBefore) {
+        discardSessionAfterRevoke(outcome);
+        return;
+      }
+      if (outcome.kind === "signed-out") {
+        gatewayClient.disconnect();
+      } else {
+        gatewayClient.updateConfig?.(outcome.config, {
+          generation: connectGen,
+          revokeEpoch: revokeEpochBefore,
+        });
+      }
+      return;
+    }
+
+    initialRenderReady = false;
     const outcome = await refreshSession(savedConfig.sidecarToken);
     if (outcome.kind !== "signed-out") gatewayClient.connect(outcome.config);
     return;
@@ -55,7 +111,12 @@ export const initialConnectPromise = tryInitialConnect();
 // render. Exported as its stop function, so a test can end one tab's renewal.
 export const sessionRenewal: Promise<() => void> = initialConnectPromise
   .catch(() => undefined)
-  .then(() => startSessionRenewal(() => gatewayClient.disconnect()));
+  .then(() =>
+    startSessionRenewal(
+      () => gatewayClient.disconnect(),
+      () => gatewayClient.revokeEpoch ?? 0,
+    ),
+  );
 
 // Subscribe to session lifecycle events on every (re)connect so the UI
 // receives `sessions.changed` broadcasts for activity detection.
@@ -247,7 +308,7 @@ wireModelChoiceEvents(gatewayClient);
 export const GatewayContext = createContext<GatewayClient>(gatewayClient);
 
 export function GatewayProvider({ children }: { children: ReactNode }) {
-  const [ready, setReady] = useState(false);
+  const [ready, setReady] = useState(initialRenderReady);
 
   useEffect(() => {
     agentsMonitor.start(gatewayClient);
@@ -257,8 +318,12 @@ export function GatewayProvider({ children }: { children: ReactNode }) {
     // the Memories page, so starting them here pulled ~205 KB skills.status and
     // ~13 KB memory_systems.list on every route (incl. new-chat) for nothing.
 
-    // Wait for initial connect (started at module load) to finish.
-    initialConnectPromise.finally(() => setReady(true));
+    // Wait for initial connect (started at module load) only when it is
+    // holding back on the auth refresh (no stored device token or expired/
+    // unstamped session). On the device-token fast path we render at once.
+    if (!initialRenderReady) {
+      initialConnectPromise.finally(() => setReady(true));
+    }
 
     return () => {
       agentsMonitor.stop();

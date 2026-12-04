@@ -1,17 +1,18 @@
 import { describe, expect, it } from "vitest";
-import type { HarnessPoolListEntry, HarnessPoolSession, HarnessPoolView } from "@/gateway/harnessPool";
+import type { HarnessPoolListEntry, HarnessPoolSession, HarnessPoolView, HarnessReadyAccount } from "@/gateway/harnessPool";
 import {
-  accountCount,
   coolingChipText,
-  coolingCount,
   coolingLine,
+  endpointHarnessTabs,
+  ENDPOINTS_TAB_PATH,
   harnessFromPath,
   harnessPath,
   harnessTabs,
-  inOrder,
+  harnessTransportMode,
   isCooling,
+  isEndpointsTab,
+  MACHINE_HARNESSES,
   nextDeadline,
-  poolAccountName,
   ruleUseLine,
   sessionAccountNames,
   sessionStanding,
@@ -37,8 +38,13 @@ const entry = (profileId: string, patch: Partial<HarnessPoolListEntry> = {}): Ha
   provider: "anthropic",
   phrase: "in_your_plan",
   canBill: false,
-  family: false,
-  served: true,
+  state: "ready",
+  ...patch,
+});
+
+const ready = (profileId: string, patch: Partial<HarnessReadyAccount> = {}): HarnessReadyAccount => ({
+  profileId,
+  provider: "anthropic",
   state: "ready",
   ...patch,
 });
@@ -49,34 +55,48 @@ const view = (patch: Partial<HarnessPoolView> = {}): HarnessPoolView => ({
   rule: null,
   onLimit: "fallover",
   list: [],
-  addable: [],
   pools: [],
   sessions: [],
   now: NOW,
   ...patch,
 });
 
-describe("the harness tabs", () => {
+describe("the harness tabs and modes", () => {
   it("opens Claude Code at the bare route and any other harness at its own, never a query", () => {
     expect(harnessFromPath("/admin/harnesses")).toBe("claude");
     expect(harnessFromPath("/admin/harnesses/")).toBe("claude");
     expect(harnessFromPath("/admin/harnesses/codex")).toBe("codex");
+    expect(harnessFromPath("/admin/harnesses/antigravity")).toBe("antigravity");
     expect(harnessFromPath("/admin/harnesses/Codex/extra")).toBe("codex");
     expect(harnessFromPath("/admin/harnesses/not a name")).toBe("claude");
     expect(harnessPath("claude")).toBe("/admin/harnesses");
     expect(harnessPath("codex")).toBe("/admin/harnesses/codex");
+    expect(harnessPath("antigravity")).toBe("/admin/harnesses/antigravity");
   });
 
-  it("always has the harnesses Arc runs through its endpoint, then the ones the table names, then the open one", () => {
+  it("splits endpoint-routed harnesses from machine-signed-in harnesses cleanly", () => {
     const always = ["claude", "codex", "kimi", "opencode", "gemini", "copilot"];
-    expect(harnessTabs([], "claude")).toEqual(always);
-    expect(harnessTabs(["pi", "codex"], "claude")).toEqual([...always, "pi"]);
-    expect(harnessTabs(["pi"], "aider")).toEqual([...always, "pi", "aider"]);
+    expect(endpointHarnessTabs([], "claude")).toEqual(always);
+    expect(endpointHarnessTabs(["pi", "codex", "antigravity"], "claude")).toEqual([...always, "pi"]);
+    expect(endpointHarnessTabs(["pi"], "aider")).toEqual([...always, "pi", "aider"]);
+    expect(harnessTabs([], "claude")).toEqual([...always, ...MACHINE_HARNESSES]);
+
+    expect(harnessTransportMode("claude")).toBe("endpoint-routed");
+    expect(harnessTransportMode("codex")).toBe("endpoint-routed");
+    expect(harnessTransportMode("antigravity")).toBe("machine-signed-in");
+    expect(harnessTransportMode("custom", { transportMode: "machine-signed-in" })).toBe("machine-signed-in");
+  });
+
+  it("identifies the LLM Endpoints tab query cleanly", () => {
+    expect(ENDPOINTS_TAB_PATH).toBe("/admin/harnesses?tab=endpoints");
+    expect(isEndpointsTab("?tab=endpoints")).toBe(true);
+    expect(isEndpointsTab("?tab=other")).toBe(false);
+    expect(isEndpointsTab("")).toBe(false);
   });
 });
 
 describe("a cooling account", () => {
-  it("cools only until its time: a cooldown that has passed is spent, with no event to say so", () => {
+  it("cools only until its time: a cooldown that has passed is spent", () => {
     expect(isCooling({ restingUntil: NOW + MIN }, NOW)).toBe(true);
     expect(isCooling({ restingUntil: NOW }, NOW)).toBe(false);
     expect(isCooling({ restingUntil: NOW - MIN }, NOW)).toBe(false);
@@ -86,50 +106,27 @@ describe("a cooling account", () => {
   it("says the time left and why, in the words Accounts uses for a cooldown", () => {
     expect(coolingChipText(NOW + 164 * MIN, NOW)).toBe("Cooling 2h 44m");
     expect(coolingChipText(NOW + 10_000, NOW)).toBe("Cooling 1m");
-    expect(coolingLine({ profileId: "a:b", canBill: false, restingUntil: NOW + 3 * 60 * MIN, reason: "weekly-limit" }, NOW)).toMatch(
+    expect(coolingLine({ restingUntil: NOW + 3 * 60 * MIN, reason: "weekly-limit" }, NOW)).toMatch(
       /^Weekly usage limit reached\. Back /,
     );
-    expect(coolingLine({ profileId: "a:b", canBill: false, restingUntil: NOW + 3 * 60 * MIN }, NOW)).toMatch(/^Cooling\. Back /);
-  });
-
-  it("names an account as Accounts does: its own name, else the provider's", () => {
-    expect(poolAccountName({ label: "work@example.com" }, "anthropic")).toBe("work@example.com");
-    expect(poolAccountName({}, "openai-codex")).toBe("ChatGPT");
+    expect(coolingLine({ restingUntil: NOW + 3 * 60 * MIN }, NOW)).toMatch(/^Cooling\. Back /);
   });
 });
 
-describe("the list", () => {
-  it("counts the listed accounts and the ones cooling now, not the ones whose cooldown has passed", () => {
-    const v = view({
-      list: [
-        entry("anthropic:a"),
-        entry("anthropic:b", { state: "cooling", restingUntil: NOW + 5 * MIN }),
-        entry("anthropic:c", { state: "cooling", restingUntil: NOW - MIN }),
-      ],
-    });
-    expect(accountCount(v)).toBe(3);
-    expect(coolingCount(v, NOW)).toBe(1);
-  });
-
-  it("reads a cooldown that has passed as Ready, and every other state as the runtime said it", () => {
-    expect(standingOf(entry("a", { state: "cooling", restingUntil: NOW + MIN }), NOW)).toBe("cooling");
-    expect(standingOf(entry("a", { state: "cooling", restingUntil: NOW - MIN }), NOW)).toBe("ready");
-    for (const state of ["ready", "parked", "signed-out", "needs-ok"] as const) {
-      expect(standingOf(entry("a", { state }), NOW)).toBe(state);
+describe("standing and session names", () => {
+  it("reads an expired cooldown as Ready and preserves router/operator states", () => {
+    expect(standingOf(ready("a", { state: "cooling", restingUntil: NOW + MIN }), NOW)).toBe("cooling");
+    expect(standingOf(ready("a", { state: "cooling", restingUntil: NOW - MIN }), NOW)).toBe("ready");
+    for (const state of ["ready", "parked", "signed-out", "needs-ok", "disabled-in-router", "router-down", "not-serving"] as const) {
+      expect(standingOf(ready("a", { state }), NOW)).toBe(state);
     }
   });
 
-  it("is shown in the order a move left it, an account the order does not name keeping its place after", () => {
-    const list = [entry("a"), entry("b"), entry("c")];
-    expect(inOrder(list, null).map((one) => one.profileId)).toEqual(["a", "b", "c"]);
-    expect(inOrder(list, ["c", "a", "b"]).map((one) => one.profileId)).toEqual(["c", "a", "b"]);
-    expect(inOrder(list, ["c"]).map((one) => one.profileId)).toEqual(["c", "a", "b"]);
-    // An id that left the list is ignored.
-    expect(inOrder(list, ["z", "b"]).map((one) => one.profileId)).toEqual(["b", "a", "c"]);
-  });
-
-  it("names a session's account from the list, and by its provider when the list no longer holds it", () => {
-    const v = view({ list: [entry("anthropic:a", { label: "work@example.com" })] });
+  it("names a session's account from readyAccounts or list, falling back to provider display name", () => {
+    const v = view({
+      readyAccounts: [ready("anthropic:a", { label: "work@example.com" })],
+      list: [entry("anthropic:a", { label: "work@example.com" })],
+    });
     const on = session({
       accounts: [
         { provider: "anthropic", profileId: "anthropic:a" },
@@ -155,9 +152,9 @@ describe("a session's standing", () => {
 describe("what changes by the clock", () => {
   it("is the nearest cooldown or wait still ahead, and nothing once they have passed", () => {
     const v = view({
-      list: [
-        entry("anthropic:a", { state: "cooling", restingUntil: NOW + 30 * MIN }),
-        entry("anthropic:b", { state: "cooling", restingUntil: NOW - MIN }),
+      readyAccounts: [
+        ready("anthropic:a", { state: "cooling", restingUntil: NOW + 30 * MIN }),
+        ready("anthropic:b", { state: "cooling", restingUntil: NOW - MIN }),
       ],
       sessions: [session({ waiting: { until: NOW + 10 * MIN, since: NOW - MIN, reason: "all-accounts-resting" } })],
     });

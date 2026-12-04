@@ -47,7 +47,35 @@ vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn()
 vi.mock("@/site-assist/AssistPrompt", () => ({ ASSIST_PILL_CLASS: "", AssistPromptButton: () => null }));
 vi.mock("@/components/setup/ProviderSetupScreen", () => ({ ProviderSetupScreen: () => null }));
 vi.mock("@/components/ProviderLogo", () => ({ ProviderLogo: () => null }));
-vi.mock("@/components/ProviderDetailModal", () => ({ ProviderDetailModal: () => null }));
+vi.mock("@/components/ProviderDetailModal", async () => {
+  const { AccountAgentUse } = await import("@/components/settings/agent-use/AccountAgentUse");
+  const { UsedForSection } = await import("@/components/provider-detail/UsedForSection");
+  return {
+    ProviderDetailModal: (props: {
+      profileId?: string;
+      title?: string;
+      defaultName?: string;
+      customName?: string;
+      usedFor?: Parameters<typeof UsedForSection>[0];
+      agentUse?: Parameters<typeof AccountAgentUse>[0]["agentUse"];
+      onSetAgentUse?: (allowed: boolean) => void;
+      settingAgentUse?: boolean;
+    }) => (
+      <div data-test-modal>
+        {props.usedFor ? <UsedForSection {...props.usedFor} /> : null}
+        {props.agentUse && props.profileId ? (
+          <AccountAgentUse
+            profileId={props.profileId}
+            accountName={props.customName ?? props.defaultName ?? props.title ?? ""}
+            agentUse={props.agentUse}
+            busy={props.settingAgentUse}
+            onChange={props.onSetAgentUse}
+          />
+        ) : null}
+      </div>
+    ),
+  };
+});
 vi.mock("@/components/ModelPickerModal", () => ({ isModelFresh: () => true, modelVersion: () => 1 }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 
@@ -139,7 +167,17 @@ beforeEach(() => {
   state.usage = [];
 });
 
+async function openRow(profileId: string): Promise<void> {
+  const row = await waitFor(() => {
+    const found = document.querySelector(`[data-routing-row="${profileId}"]`);
+    if (!found) throw new Error(`no row for ${profileId}`);
+    return found as HTMLElement;
+  });
+  fireEvent.click(within(row).getByRole("button", { name: /: details$/ }));
+}
+
 async function agentUseOf(profileId: string): Promise<HTMLElement> {
+  await openRow(profileId);
   return waitFor(() => {
     const found = document.querySelector(`[data-agent-use="${profileId}"]`);
     if (!found) throw new Error(`no agent-use switch for ${profileId}`);
@@ -253,6 +291,7 @@ describe("an account's Let my agents use it switch", () => {
   it("is not on a row that carries no agentUse: nothing there would honour it", async () => {
     answer([CLAUDE]);
     render(<ProvidersSection />);
+    await openRow("anthropic:max");
     await waitFor(() => expect(document.querySelector('[data-used-for="anthropic:max"]')).not.toBeNull());
     expect(document.querySelector("[data-agent-use]")).toBeNull();
   });

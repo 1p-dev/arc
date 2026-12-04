@@ -6,11 +6,9 @@ import { openHarnessAgentChat } from "../../agents/agent-harness/open-chat.js";
 import { isRegisteredAgentId } from "../../agents/agent-scope.js";
 import { isAuthorizedAcpSession } from "../../agents/harness-permissions/index.js";
 import type { AgentInternalEvent } from "../../agents/internal-events.js";
-import type { ModelPinRefusal } from "../../agents/model-selection.js";
 import { readQueuedRun } from "../../agents/pi-embedded-runner/queued-runs.js";
 import { isEmbeddedPiRunActive } from "../../agents/pi-embedded-runner/runs.js";
 import { markGatewayEntry } from "../../agents/pi-embedded-runner/turn-timing.js";
-import type { AgentModelNotInCatalogueRefusal } from "../../agents/session-model-authority.js";
 import {
   resolveSessionOwnerAuthority,
   senderIsMcpHarness,
@@ -67,7 +65,6 @@ import {
   type InputProvenance,
 } from "../../sessions/input-provenance.js";
 import { placeJailedChatWebUploads } from "../../sessions/jailed-chat-web-uploads.js";
-import type { ModelFitRefusal } from "../../sessions/model-fit-check.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import { loadSessionMetaPoint } from "../../sessions/session-files.js";
 import { harnessModeOf } from "../../sessions/session-kind.js";
@@ -121,7 +118,7 @@ import {
   migrateAndPruneGatewaySessionStoreKey,
   resolveGatewaySessionStoreTarget,
 } from "../session-utils.js";
-import { applySessionsPatchToStore } from "../sessions-patch.js";
+import { applySessionsPatchToStore, type SessionPatchModelRefusal } from "../sessions-patch.js";
 import { appendModelFitRefusalSystemEntry } from "../system-entry.js";
 import { formatForLog } from "../ws-log.js";
 import { transcribeAudioAttachments, webchatTranscribableAttachments } from "./agent-audio-transcription.js";
@@ -776,6 +773,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     const cfg = loadConfig();
     const idem = request.idempotencyKey;
     const chatUiClient = isChatUiClient(client?.connect?.client);
+    const initiatorConnId = chatUiClient ? client?.connId?.trim() || undefined : undefined;
     const operatorWriteClient =
       client?.connect?.role === "operator" && client.connect.scopes?.includes("operator.write") === true;
     // A card press is matched back to its card by its key, which is the
@@ -1198,7 +1196,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     let sessionEntry: SessionEntry | undefined;
     let sessionOverridesError: ReturnType<typeof errorShape> | undefined;
     let sessionOverridesChanges: SessionSettingsDelta | undefined;
-    let sessionOverridesModelRefused: ModelFitRefusal | ModelPinRefusal | AgentModelNotInCatalogueRefusal | undefined;
+    let sessionOverridesModelRefused: SessionPatchModelRefusal | undefined;
     let bestEffortDeliver = requestedBestEffortDeliver ?? false;
     let cfgForAgent: ReturnType<typeof loadConfig> | undefined;
     let resolvedSessionKey = requestedSessionKey;
@@ -1610,6 +1608,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       }
       registerAgentRunContext(idem, {
         sessionKey: canonicalSessionKey,
+        ...(initiatorConnId ? { initiatorConnId } : {}),
         ...(inputProvenance ? { inputProvenance } : {}),
         ...(inputSystemEntry ? { inputSystemEntry } : {}),
         ...(teamChat
@@ -1748,6 +1747,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     if (resolvedSessionKey) {
       registerAgentRunContext(idem, {
         sessionKey: resolvedSessionKey,
+        ...(initiatorConnId ? { initiatorConnId } : {}),
         ...(inputSystemEntry ? { inputSystemEntry } : {}),
         delivery: {
           deliver,

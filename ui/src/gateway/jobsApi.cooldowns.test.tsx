@@ -3,8 +3,14 @@
 import type { ReactNode } from "react";
 import { act } from "react";
 import { renderHook, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { GatewayClient } from "./client";
+
+const { toastWarning } = vi.hoisted(() => ({ toastWarning: vi.fn() }));
+vi.mock("sonner", () => ({
+  toast: { warning: toastWarning, success: vi.fn(), error: vi.fn(), info: vi.fn() },
+}));
+
 import { useProviderCooldowns } from "./jobsApi";
 import type { ProviderAccountCooldown } from "./providerUsage";
 import { GatewayContext } from "./store";
@@ -65,6 +71,10 @@ function wrapperFor(gateway: MockGatewayClient) {
 }
 
 describe("useProviderCooldowns", () => {
+  beforeEach(() => {
+    toastWarning.mockClear();
+  });
+
   it("refreshes immediately when a cooldown is cleared", async () => {
     const gateway = new MockGatewayClient();
     const { result } = renderHook(() => useProviderCooldowns(), {
@@ -88,5 +98,42 @@ describe("useProviderCooldowns", () => {
       expect(result.current).toEqual({});
     });
     expect(gateway.request).toHaveBeenCalledTimes(2);
+  });
+
+  it("toasts a used-up Player One AI plan without the internal provider id or Back around", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.cooldowns = [];
+    renderHook(() => useProviderCooldowns(), {
+      wrapper: wrapperFor(gateway),
+    });
+
+    await waitFor(() => {
+      expect(gateway.request).toHaveBeenCalledTimes(1);
+    });
+    expect(toastWarning).not.toHaveBeenCalled();
+
+    gateway.cooldowns = [
+      {
+        profileId: "player-one-provider:plan-free-trial",
+        provider: "player-one-provider",
+        label: "Player One · Free trial",
+        until: Date.now() + 31 * 24 * 60 * 60 * 1000,
+        reason: "plan-limit",
+      },
+    ];
+    act(() => {
+      gateway.emit("cooldowns.changed", {
+        type: "set",
+        profileId: "player-one-provider:plan-free-trial",
+        provider: "player-one-provider",
+      });
+    });
+
+    await waitFor(() => {
+      expect(toastWarning).toHaveBeenCalledTimes(1);
+    });
+    expect(toastWarning).toHaveBeenCalledWith("Player One · Free trial paused", {
+      description: "Plan allowance used up.",
+    });
   });
 });

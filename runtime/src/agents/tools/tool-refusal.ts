@@ -320,10 +320,13 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "outside_routing_off",
   "ask_refused",
   // `models` allow or block on a model the operator turned off for the kind
-  // (`turned_off`): it serves nothing there, named or not, and the sentence
-  // says only the operator turns it back on, under Turned off on the kind's
-  // page. Nothing was changed.
+  // (`turned_off`, `disabled_model_for_kind`, `disabled_provider`, `disabled_capability_for_pool`):
+  // it serves nothing there, named or not, and the sentence says only the
+  // operator turns it back on. Nothing was changed.
   "turned_off",
+  "disabled_model_for_kind",
+  "disabled_provider",
+  "disabled_capability_for_pool",
   // `task_spawn_worker` with `auto`: no decision model can answer, so Auto
   // cannot choose the worker's model; the sentence says to spawn without it.
   "auto_unavailable",
@@ -720,6 +723,26 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "no_project_workspace",
   "not_allowed",
   "coding_profile",
+  // ── Shared confirm-token flow (`agents/confirm/facts-confirm.ts`) and
+  // `notification_modes` (`agents/tools/operator/notification-modes.ts`, N-09):
+  // deliberate refusals naming the confirm token or the invalid mode/input.
+  "confirm_required",
+  "confirm_reason_required",
+  "contact_not_found",
+  "mode_not_found",
+  "mode_name_required",
+  "mode_name_too_long",
+  "mode_name_exists",
+  "mode_instructions_too_long",
+  "invalid_mode_channel_ref",
+  "invalid_mode_strategy",
+  "invalid_mode_routing",
+  "mode_is_active",
+  "invalid_ends_at",
+  "invalid_mode_switch",
+  "invalid_mode_actor",
+  // `providers` action=use_plan: a sandboxed session cannot restore a Player One AI plan.
+  "sandboxed",
 ]);
 
 /**
@@ -745,6 +768,8 @@ export const PLATFORM_FAULT_CODES: ReadonlySet<string> = new Set([
   "trash_failed",
   // `instructions`: a read or an ask failed with no code of its own.
   "instructions_failed",
+  // `notification_modes`: an unexpected failure with no coded ContactModeError.
+  "notification_modes_failed",
   // The installation does not know its own public address, so nothing elsewhere has an address to call.
   "no_public_address",
   "no_agent",

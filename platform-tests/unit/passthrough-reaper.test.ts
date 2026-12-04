@@ -2992,7 +2992,9 @@ describe("passthrough reaper throughput (#10)", () => {
       },
     ]);
     expect(candidateWork).toBe(0);
-    expect(listings).toBe(2);
+    // The first run seeds the in-memory quarantine manifest index; the second
+    // idle run reuses it without re-listing the sessions directory.
+    expect(listings).toBe(1);
     expect(state.log.info).not.toHaveBeenCalled();
   });
 

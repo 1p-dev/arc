@@ -81,6 +81,12 @@ export interface NewAccountPreview {
 export interface ConnectableProvider {
   id: string;
   label: string;
+  /** Non-empty label explicitly supplied by an extension row, when `fromExtension` is true. */
+  extensionLabel?: string;
+  /** Optional short description supplied by an extension row on `providers.available`. */
+  description?: string;
+  /** True when this provider row was supplied by a non-bundled extension (e.g. an operator pack). */
+  fromExtension?: true;
   /** The endpoint a connect uses when the card asks for none. */
   baseUrl?: string;
   card?: ConnectCardCopy;
@@ -207,10 +213,16 @@ export function parseConnectableProviders(payload: unknown): ConnectableProvider
     const kinds = parseProviderOfferKinds(row.kinds);
     const newAccount = parseNewAccount(row.newAccount);
     const baseUrl = text(row.baseUrl);
+    const explicitLabel = text(row.label);
+    const description = text(row.description);
+    const fromExtension = row.fromExtension === true;
     return [
       {
         id,
-        label: text(row.label) ?? id,
+        label: explicitLabel ?? id,
+        ...(fromExtension && explicitLabel ? { extensionLabel: explicitLabel } : {}),
+        ...(description ? { description } : {}),
+        ...(fromExtension ? { fromExtension: true as const } : {}),
         ...(baseUrl ? { baseUrl } : {}),
         ...(card ? { card } : {}),
         ...(account ? { account } : {}),

@@ -90,10 +90,17 @@ export type Project = {
   defaultWorkspaceId: string | null;
   /** The one parent project; null for a top-level project. */
   parentId: string | null;
+  /** Optional account pool IDs this project's agents may use freely; absent inherits Default Pool. */
+  allowedPools?: string[];
+  /** Optional default account pool ID for this project; absent inherits Default Pool. */
+  defaultPoolId?: string;
   createdAt: string;
   updatedAt: string;
   counts: ProjectLinkCounts;
 };
+
+/** Alias matching unified routing / pool architecture terminology. */
+export type ProjectRecord = Project;
 
 export type ProjectLink = {
   projectId: string;
@@ -210,6 +217,10 @@ export type ProjectGraphProject = {
   isDefault: boolean;
   /** Source-side parent. Portable import maps it through the archive's own project map. */
   parentSourceId: string | null;
+  /** Optional account pool IDs allowed for this project. */
+  allowedPools?: string[];
+  /** Optional default account pool ID for this project. */
+  defaultPoolId?: string;
 };
 
 export type ProjectGraphMembership = {
@@ -255,6 +266,10 @@ export type ProjectGraphApplyProject = {
    * `droppedParents`.
    */
   parentTargetId?: string | null;
+  /** Undefined leaves account pool bindings as-is; null clears. */
+  allowedPools?: string[] | null;
+  /** Undefined leaves default pool as-is; null clears. */
+  defaultPoolId?: string | null;
 };
 
 export type ProjectGraphApplyMembership = {
@@ -333,6 +348,10 @@ export type ProjectsBackupState = {
     defaultWorkspaceId?: string | null;
     /** Optional for compatibility with snapshots created before project parents: absent means top level. */
     parentId?: string | null;
+    /** Optional for compatibility with snapshots created before project account pool bindings. */
+    allowedPools?: string[] | null;
+    /** Optional for compatibility with snapshots created before project account pool bindings. */
+    defaultPoolId?: string | null;
     createdAt: string;
     updatedAt: string;
   }>;

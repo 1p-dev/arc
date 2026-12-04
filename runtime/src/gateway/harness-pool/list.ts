@@ -54,6 +54,12 @@ export type HarnessPoolRecord = {
   out?: string[];
   reporting?: HarnessSettingChoice;
   connectors?: HarnessSettingChoice;
+  /** Mode 1 (`endpoint-routed`): bound Account Pool ID (`"default"` or named pool). */
+  poolId?: string;
+  /** Mode 1 (`endpoint-routed`): optional routing profile ID bound to this harness. */
+  routingProfile?: string;
+  /** Mode 2 (`machine-signed-in`): explicit default Sidekick machine `nodeId` for new sessions. */
+  defaultMachineId?: string;
 };
 
 function readChoice(raw: unknown): HarnessSettingChoice | undefined {
@@ -115,11 +121,22 @@ export function parseHarnessPoolRecord(raw: unknown): HarnessPoolRecord | undefi
     : [];
   const reporting = readChoice(value.reporting);
   const connectors = readChoice(value.connectors);
+  const poolId =
+    typeof value.poolId === "string" && value.poolId.trim() ? value.poolId.trim().toLowerCase() : undefined;
+  const routingProfile =
+    typeof value.routingProfile === "string" && value.routingProfile.trim() ? value.routingProfile.trim() : undefined;
+  const defaultMachineId =
+    typeof value.defaultMachineId === "string" && value.defaultMachineId.trim()
+      ? value.defaultMachineId.trim()
+      : undefined;
   return {
     accounts,
     ...(out.length > 0 ? { out } : {}),
     ...(reporting ? { reporting } : {}),
     ...(connectors ? { connectors } : {}),
+    ...(poolId ? { poolId } : {}),
+    ...(routingProfile ? { routingProfile } : {}),
+    ...(defaultMachineId ? { defaultMachineId } : {}),
   };
 }
 
@@ -146,7 +163,7 @@ export function harnessPoolList(params: {
 }): HarnessListedAccount[] {
   const { harness, record, store, cfg } = params;
   const families = new Map<string, boolean>();
-  const inFamily = (provider: string): boolean => {
+  const providerInFamily = (provider: string): boolean => {
     const key = normalizeProviderIdForAuth(provider);
     let known = families.get(key);
     if (known === undefined) {
@@ -165,7 +182,7 @@ export function harnessPoolList(params: {
       provider,
       phrase,
       canBill,
-      family: !canBill && inFamily(provider),
+      family: !canBill && providerInFamily(provider),
       ...(yes ? { yes } : {}),
       // A yes is for how the account billed when it was given, and for the credential it held: billing another way
       // now, or holding another key under the same id, it is asked again.
@@ -182,7 +199,7 @@ export function harnessPoolList(params: {
     ...new Set(Object.values(store.profiles).map((cred) => normalizeProviderIdForAuth(cred.provider))),
   ];
   const joining = providers
-    .filter((provider) => inFamily(provider))
+    .filter((provider) => providerInFamily(provider))
     .flatMap((provider) => accountOrder(store, cfg, provider))
     .filter((id) => !listed.has(id) && !out.has(id))
     .map((id) => describe(id))
@@ -192,8 +209,15 @@ export function harnessPoolList(params: {
   return [...stored.slice(0, at), ...joining, ...stored.slice(at)];
 }
 
-/** The accounts of one provider the pool may use, in the list's order: listed, and not waiting for the operator's OK. */
-export function usableListedAccounts(list: readonly HarnessListedAccount[], provider: string): string[] {
+/**
+ * The accounts of one provider the pool may use, in the list's order: listed, and not waiting for the operator's OK.
+ * Synced virtual accounts already carry their real upstream provider, so one uniform check handles direct and routed accounts.
+ */
+export function usableListedAccounts(
+  list: readonly HarnessListedAccount[],
+  provider: string,
+  _store?: Pick<AuthProfileStore, "profiles">,
+): string[] {
   const key = normalizeProviderIdForAuth(provider);
   return list
     .filter((account) => !account.needsOk && normalizeProviderIdForAuth(account.provider) === key)

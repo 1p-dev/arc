@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildAccountFacts } from "@/components/provider-detail/account-facts";
+import { buildAccountFacts, buildCredentialFacts } from "@/components/provider-detail/account-facts";
 import type { ProviderAccount } from "@/gateway/providerAccounts";
 
 const account = (over: Partial<ProviderAccount>): ProviderAccount => ({
@@ -24,5 +24,95 @@ describe("account facts", () => {
 
   it("takes the id from the details when the account has none of its own", () => {
     expect(idFacts(account({ details: { accountId: "acct_2" } }))).toEqual(["Identifiers"]);
+  });
+
+  it("matches router-derived accounts by upstream service rather than cliproxy and omits stripped fields with no placeholders", () => {
+    const codexFacts = buildAccountFacts(
+      account({
+        provider: "cliproxy",
+        email: ["owner", "example.com"].join("@"),
+        plan: "plus",
+        planLabel: "ChatGPT Plus",
+        accountId: "5eed0006-7e57-4a66-8b0b-c0ffee000006",
+        details: { planType: "plus" },
+        routerAccount: { prefix: "a6", type: "codex" },
+      }),
+    );
+    expect(codexFacts.groups).toEqual([
+      {
+        title: "Account",
+        description: "Who this sign-in belongs to.",
+        facts: [
+          { label: "Email", value: ["owner", "example.com"].join("@") },
+          { label: "Plan", value: "ChatGPT Plus", mono: false },
+          { label: "Plan type", value: "Plus", mono: false },
+          { label: "Sign-in", value: "OAuth", mono: false },
+        ],
+      },
+      {
+        title: "Identifiers",
+        description: "The provider's own ids for this account.",
+        facts: [{ label: "Account ID", value: "5eed0006-7e57-4a66-8b0b-c0ffee000006", mono: true }],
+      },
+    ]);
+
+    const claudeFacts = buildAccountFacts(
+      account({
+        provider: "cliproxy",
+        email: ["claude", "example.com"].join("@"),
+        name: "Sam Example",
+        planLabel: "Claude Max 20x",
+        orgName: "Example Org",
+        rateTier: "default_claude_max_20x",
+        accountId: "11111111-2222-3333-4444-555555555555",
+        details: {
+          subscriptionStatus: "active",
+          createdAt: "2025-03-01T00:00:00Z",
+          organizationType: "claude_max",
+          organizationUuid: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+          billingType: "stripe_subscription",
+          hasExtraUsageEnabled: true,
+          application: "Claude Code",
+        },
+        routerAccount: { prefix: "a1", type: "claude" },
+      }),
+    );
+    expect(claudeFacts.groups.map((g) => g.title)).toEqual(["Account", "Organisation", "Identifiers"]);
+    expect(claudeFacts.groups.find((g) => g.title === "Organisation")?.facts).toContainEqual({
+      label: "Organisation ID",
+      value: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+      mono: true,
+    });
+    expect(claudeFacts.billing).toEqual([
+      { label: "Rate tier", value: "default_claude_max_20x", mono: true },
+      { label: "Extra usage", value: "Yes" },
+      { label: "Billing type", value: "Stripe Subscription", mono: false },
+      { label: "Application", value: "Claude Code", mono: false },
+    ]);
+
+    const agFacts = buildAccountFacts(
+      account({
+        provider: "cliproxy",
+        email: ["ag", "example.com"].join("@"),
+        planLabel: "Google AI Ultra",
+        routerAccount: { prefix: "a2", type: "antigravity" },
+      }),
+    );
+    expect(agFacts.groups).toEqual([
+      {
+        title: "Account",
+        description: "Who this sign-in belongs to.",
+        facts: [
+          { label: "Email", value: ["ag", "example.com"].join("@"), mono: false },
+          { label: "Plan", value: "Google AI Ultra", mono: false },
+          { label: "Sign-in", value: "OAuth", mono: false },
+        ],
+      },
+    ]);
+  });
+
+  it("uses Arc rather than Player One in credential connection copy", () => {
+    const groups = buildCredentialFacts({ authType: "No key" });
+    expect(groups[0]?.description).toBe("How Arc connects to it.");
   });
 });

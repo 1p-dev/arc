@@ -3,12 +3,20 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { listPreMigrationCopies, PRE_MIGRATION_COPY_DIRNAME } from "../../player-one-db/pre-migration-copy.js";
+import { captureEnv } from "../../test-utils/env.js";
 import {
   onStoreSchemaUnknown,
   resetStoreSchemaUnknownListenersForTest,
   type StoreSchemaUnknownEvent,
 } from "../store-open-events.js";
-import { closeProvidersStore, countProviders, setProvidersDbPathForTests } from "./store.js";
+import {
+  closeProvidersStore,
+  countProviders,
+  findProvidersByRouterManagementKey,
+  PROVIDERS_SCHEMA_VERSION,
+  setProvidersDbPathForTests,
+} from "./store.js";
 
 /**
  * #560. Every migration block is `current < N`, so a store recorded at or above
@@ -87,5 +95,107 @@ describe("providers store opened at a schema this build does not know", () => {
     writeSchemaVersion("99");
     expect(() => countProviders()).not.toThrow();
     expect(typeof countProviders()).toBe("number");
+  });
+
+  it("upgrades a version 2 store to version 3 with a pre-migration copy and creates the router key index", () => {
+    const env = captureEnv(["PLAYER_ONE_STATE_DIR"]);
+    process.env.PLAYER_ONE_STATE_DIR = root;
+    try {
+      const db = new DatabaseSync(dbPath);
+      db.exec(`
+        CREATE TABLE providers (
+          id TEXT PRIMARY KEY, type TEXT NOT NULL, base_url TEXT, api TEXT,
+          enabled INTEGER NOT NULL DEFAULT 1, discovery INTEGER NOT NULL DEFAULT 0,
+          meta_json TEXT, position INTEGER NOT NULL DEFAULT 0,
+          updated_at INTEGER, updated_by TEXT
+        );
+        CREATE INDEX idx_providers_position ON providers(position);
+        CREATE TABLE providers_settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL);
+      `);
+      db.prepare(
+        `INSERT INTO providers (id, type, base_url, enabled, discovery, meta_json, position)
+         VALUES ('cliproxy-prod', 'cliproxy', 'https://router.example.test', 1, 1, ?, 0)`,
+      ).run(JSON.stringify({ routerPanel: { managementKeyVaultItemId: "v-router-1" } }));
+      db.prepare(
+        `INSERT INTO providers (id, type, enabled, discovery, meta_json, position)
+         VALUES ('bad-json', 'openai', 1, 0, '{not-json', 1)`,
+      ).run();
+      db.prepare(`INSERT INTO providers_settings (key, value_json) VALUES ('schema_version', '2')`).run();
+      db.close();
+
+      expect(findProvidersByRouterManagementKey("v-router-1").map((p) => p.id)).toEqual(["cliproxy-prod"]);
+      expect(seen).toEqual([]);
+
+      const copies = listPreMigrationCopies(path.join(root, PRE_MIGRATION_COPY_DIRNAME), "providers.db");
+      expect(copies).toHaveLength(1);
+      expect(path.basename(copies[0])).toMatch(new RegExp(`^providers\\.db\\.pre-v${PROVIDERS_SCHEMA_VERSION}-`));
+
+      closeProvidersStore();
+      const migrated = new DatabaseSync(dbPath, { readOnly: true });
+      try {
+        const version = migrated
+          .prepare(`SELECT value_json FROM providers_settings WHERE key = 'schema_version'`)
+          .get() as { value_json: string };
+        expect(JSON.parse(version.value_json)).toBe(PROVIDERS_SCHEMA_VERSION);
+        const index = migrated
+          .prepare(`SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_providers_router_mgmt_key'`)
+          .get() as { name: string } | undefined;
+        expect(index?.name).toBe("idx_providers_router_mgmt_key");
+      } finally {
+        migrated.close();
+      }
+    } finally {
+      env.restore();
+    }
+  });
+
+  it("leaves a store ahead of version 3 uncopied and preserves its recorded version while serving lookups", () => {
+    const env = captureEnv(["PLAYER_ONE_STATE_DIR"]);
+    process.env.PLAYER_ONE_STATE_DIR = root;
+    try {
+      const aheadVersion = PROVIDERS_SCHEMA_VERSION + 1;
+      const db = new DatabaseSync(dbPath);
+      db.exec(`
+        CREATE TABLE providers (
+          id TEXT PRIMARY KEY, type TEXT NOT NULL, base_url TEXT, api TEXT,
+          enabled INTEGER NOT NULL DEFAULT 1, discovery INTEGER NOT NULL DEFAULT 0,
+          meta_json TEXT, position INTEGER NOT NULL DEFAULT 0,
+          updated_at INTEGER, updated_by TEXT
+        );
+        CREATE INDEX idx_providers_position ON providers(position);
+        CREATE TABLE providers_settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL);
+      `);
+      db.prepare(
+        `INSERT INTO providers (id, type, base_url, enabled, discovery, meta_json, position)
+         VALUES ('cliproxy-ahead', 'cliproxy', 'https://router.example.test', 1, 1, ?, 0)`,
+      ).run(JSON.stringify({ routerPanel: { managementKeyVaultItemId: "v-ahead-1" } }));
+      db.prepare(`INSERT INTO providers_settings (key, value_json) VALUES ('schema_version', ?)`).run(
+        String(aheadVersion),
+      );
+      db.close();
+
+      expect(findProvidersByRouterManagementKey("v-ahead-1").map((p) => p.id)).toEqual(["cliproxy-ahead"]);
+      expect(seen).toHaveLength(1);
+      expect(seen[0]).toMatchObject({
+        store: "providers",
+        recorded: String(aheadVersion),
+        expected: PROVIDERS_SCHEMA_VERSION,
+        readable: true,
+      });
+      expect(listPreMigrationCopies(path.join(root, PRE_MIGRATION_COPY_DIRNAME), "providers.db")).toEqual([]);
+
+      closeProvidersStore();
+      const after = new DatabaseSync(dbPath, { readOnly: true });
+      try {
+        const version = after
+          .prepare(`SELECT value_json FROM providers_settings WHERE key = 'schema_version'`)
+          .get() as { value_json: string };
+        expect(JSON.parse(version.value_json)).toBe(aheadVersion);
+      } finally {
+        after.close();
+      }
+    } finally {
+      env.restore();
+    }
   });
 });

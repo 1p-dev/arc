@@ -341,12 +341,12 @@ describe.skipIf(process.platform !== "linux")("the agent confirms a recursive fo
     expect(await exists(home)).toBe(true);
   });
 
-  it("keeps the permission-file words for a write that is no hard stop", async () => {
+  it("asks to confirm once for a direct permission-file write that is no hard stop", async () => {
     await writeApprovals({ defaults: { mode: "everything" } });
 
-    const refused = await exec(`rm -f ${resolvePlayerOneConfigPath(process.env)}`);
-    expect(refused.status).toBe("refused");
-    expect(refused.refusal).toContain("agents never change permissions");
+    const asked = await exec(`rm -f ${resolvePlayerOneConfigPath(process.env)}`);
+    expect(asked.status).toBe("confirm-required");
+    expect(asked.details).toMatchObject({ class: "permission-file-write" });
   });
 
   it("refuses an unattended run in a mode that asks, naming both steps, before any token", async () => {

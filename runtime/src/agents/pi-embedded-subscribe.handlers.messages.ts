@@ -36,6 +36,14 @@ const stripTrailingDirective = (text: string): string => {
   return text.slice(0, openIndex);
 };
 
+function isSilentReplyStreamPrefix(text: string): boolean {
+  const trimmed = text.trimStart();
+  if (!trimmed || trimmed.length >= SILENT_REPLY_TOKEN.length) {
+    return false;
+  }
+  return SILENT_REPLY_TOKEN.startsWith(trimmed);
+}
+
 function isTranscriptOnlyPlayerOneAssistantMessage(message: AgentMessage | undefined): boolean {
   if (!message || message.role !== "assistant") {
     return false;
@@ -267,9 +275,10 @@ export function handleMessageUpdate(
     const hasAudio = Boolean(parsedDelta?.audioAsVoice);
     const previousCleaned = ctx.state.lastStreamedAssistantCleaned ?? "";
 
+    const holdSilentPrefix = !hasMedia && !hasAudio && !previousCleaned && isSilentReplyStreamPrefix(cleanedText);
     let shouldEmit = false;
     let deltaText = "";
-    if (!hasAssistantVisibleReply({ text: cleanedText, mediaUrls, audioAsVoice: hasAudio })) {
+    if (holdSilentPrefix || !hasAssistantVisibleReply({ text: cleanedText, mediaUrls, audioAsVoice: hasAudio })) {
       shouldEmit = false;
     } else if (previousCleaned && !cleanedText.startsWith(previousCleaned)) {
       shouldEmit = false;
@@ -279,7 +288,9 @@ export function handleMessageUpdate(
     }
 
     ctx.state.lastStreamedAssistant = next;
-    ctx.state.lastStreamedAssistantCleaned = cleanedText;
+    if (!holdSilentPrefix) {
+      ctx.state.lastStreamedAssistantCleaned = cleanedText;
+    }
 
     if (shouldEmit && !ctx.params.suppressAssistantDisplay) {
       const data = buildAssistantStreamData({
@@ -380,7 +391,7 @@ export function handleMessageEnd(ctx: EmbeddedPiSubscribeContext, evt: AgentEven
   let cleanedText = parsedText?.text ?? "";
   let { mediaUrls, hasMedia } = resolveSendableOutboundReplyParts(parsedText ?? {});
 
-  if (!cleanedText && !hasMedia && !ctx.params.enforceFinalTag) {
+  if (!cleanedText && !hasMedia && !parsedText?.isSilent && !ctx.params.enforceFinalTag) {
     const rawTrimmed = rawText.trim();
     const rawStrippedFinal = rawTrimmed.replace(/<\s*\/?\s*final\s*>/gi, "").trim();
     const rawCandidate = rawStrippedFinal || rawTrimmed;

@@ -44,6 +44,7 @@ export type MessagingNotificationSendParams = {
   readonly channel: string;
   readonly to: string;
   readonly text: string;
+  readonly subject?: string;
   readonly accountId?: string;
   readonly interactive?: InteractiveReply;
   readonly idempotencyKey?: string;
@@ -135,6 +136,54 @@ function hasOutboundTransport(plugin: ChannelPlugin): boolean {
   return typeof plugin.outbound?.sendText === "function" || typeof plugin.outbound?.sendPayload === "function";
 }
 
+const HOST_CACHE_KEYS = new WeakMap<MessagingNotificationHost, { configKey: symbol; snapshotKey: symbol }>();
+
+function getHostCacheKeys(host: MessagingNotificationHost): { configKey: symbol; snapshotKey: symbol } {
+  let keys = HOST_CACHE_KEYS.get(host);
+  if (!keys) {
+    keys = {
+      configKey: Symbol("messaging-notifications.config"),
+      snapshotKey: Symbol("messaging-notifications.runtime-snapshot"),
+    };
+    HOST_CACHE_KEYS.set(host, keys);
+  }
+  return keys;
+}
+
+function readHostConfig(host: MessagingNotificationHost, context?: NotificationDeliveryCheckContext): PlayerOneConfig {
+  const cache = context?.snapshotCache;
+  if (!cache) {
+    return host.getConfig();
+  }
+  const { configKey } = getHostCacheKeys(host);
+  if (cache.has(configKey)) {
+    return cache.get(configKey) as PlayerOneConfig;
+  }
+  const cfg = host.getConfig();
+  cache.set(configKey, cfg);
+  return cfg;
+}
+
+function readHostRuntimeSnapshot(
+  host: MessagingNotificationHost,
+  context?: NotificationDeliveryCheckContext,
+): ChannelRuntimeSnapshot | null | undefined {
+  if (!host.getRuntimeSnapshot) {
+    return undefined;
+  }
+  const cache = context?.snapshotCache;
+  if (!cache) {
+    return host.getRuntimeSnapshot();
+  }
+  const { snapshotKey } = getHostCacheKeys(host);
+  if (cache.has(snapshotKey)) {
+    return cache.get(snapshotKey) as ChannelRuntimeSnapshot | null | undefined;
+  }
+  const snapshot = host.getRuntimeSnapshot();
+  cache.set(snapshotKey, snapshot);
+  return snapshot;
+}
+
 function checkPluginAvailability(
   plugin: ChannelPlugin,
   host: MessagingNotificationHost,
@@ -147,7 +196,7 @@ function checkPluginAvailability(
   let cfg: PlayerOneConfig;
   let accountIds: string[];
   try {
-    cfg = host.getConfig();
+    cfg = readHostConfig(host, context);
     accountIds = plugin.config.listAccountIds(cfg);
   } catch {
     return { ok: false, reason: "config_error" };
@@ -168,7 +217,7 @@ function checkPluginAvailability(
     return { ok: false, reason: "not_configured" };
   }
 
-  const snapshot = host.getRuntimeSnapshot?.();
+  const snapshot = readHostRuntimeSnapshot(host, context);
   const accountSnap =
     snapshot?.channelAccounts?.[plugin.id]?.[accountId] ??
     (accountIds.length === 1 ? snapshot?.channels?.[plugin.id] : undefined);
@@ -223,7 +272,7 @@ export function createMessagingNotificationChannel(
   host: MessagingNotificationHost,
 ): NotificationChannel {
   const declare = (context?: NotificationDeliveryCheckContext): NotificationChannelCapabilities => {
-    const cfg = host.getConfig();
+    const cfg = readHostConfig(host, context);
     const accountId = context?.accountId ?? context?.target?.account ?? context?.target?.accountId ?? null;
     const discovery = resolveMessageActionDiscoveryForPlugin({
       pluginId: plugin.id,
@@ -290,7 +339,11 @@ export function createMessagingNotificationChannel(
         return { ok: false, error: "no_target_configured" };
       }
 
-      const rawBaseText = input.context?.trim() ? `${input.text}\n\n${input.context}` : input.text;
+      const rawBodyText =
+        input.kind === "reply" && input.senderName.trim()
+          ? `**${input.senderName.trim()}** replied:\n\n${input.text}`
+          : input.text;
+      const rawBaseText = input.context?.trim() ? `${rawBodyText}\n\n${input.context}` : rawBodyText;
       const hasChoices = operatorChoiceAnswers(input.options, input.recommendation).length > 0;
       const explain = input.expectReply && input.explainable === true;
       const numbered = hasChoices ? numberedOperatorOptions(input.options, input.recommendation) : "";
@@ -335,6 +388,7 @@ export function createMessagingNotificationChannel(
             channel: plugin.id,
             to,
             text: channelText,
+            ...(input.subject?.trim() ? { subject: input.subject.trim() } : {}),
             ...(accountId ? { accountId } : {}),
             ...(drawsButtons && interactive ? { interactive } : {}),
             ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),

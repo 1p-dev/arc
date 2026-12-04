@@ -1,26 +1,19 @@
-import {
-  existsSync,
-  mkdtempSync,
-  mkdirSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
-import {
-  closePlayerOneDb,
-  setPlayerOneDbPathForTests,
-} from "../../runtime/src/player-one-db/database.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
-import { setProjectMemoryAccess } from "../../runtime/src/memory-space-registry/attach.js";
 import { createProject } from "player-one/plugin-sdk/projects";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { recordChosenAgentProfile } from "../../runtime/src/agents/agent-profiles/store.js";
 import { createSaveMemoryTool } from "../../runtime/src/agents/memory/save-memory.js";
-import { createWorkspaceWriteFileTool } from "../../runtime/src/workspaces/tools.js";
+import { setProjectMemoryAccess } from "../../runtime/src/memory-space-registry/attach.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
+import {
+  closeOrchestrationDb as closeDb,
+  getOrchestrationDb as getDb,
+  setOrchestrationDbPathForTests as setDbPathForTests,
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 import { workspaceCreate } from "../../runtime/src/workspaces/manager.js";
+import { createWorkspaceWriteFileTool } from "../../runtime/src/workspaces/tools.js";
 
 let directory: string;
 
@@ -53,14 +46,16 @@ function insertWritableMemory(input: {
   createContracts(input.systemRoot);
   const now = new Date().toISOString();
   const spaceKind = input.spaceKind ?? "shared";
-  const ownerAgentId = spaceKind === "agent" ? input.ownerAgentId ?? "worker" : null;
-  const agents = input.legacyDirectWrite === false
-    ? { "*": { r: false, w: false, s: false } }
-    : {
-        "*": { r: false, w: false, s: false },
-        worker: { r: true, w: true, s: true },
-      };
-  getDb().prepare(`INSERT INTO memory_systems (
+  const ownerAgentId = spaceKind === "agent" ? (input.ownerAgentId ?? "worker") : null;
+  const agents =
+    input.legacyDirectWrite === false
+      ? { "*": { r: false, w: false, s: false } }
+      : {
+          "*": { r: false, w: false, s: false },
+          worker: { r: true, w: true, s: true },
+        };
+  getDb()
+    .prepare(`INSERT INTO memory_systems (
     slug, workspace_path, system_root, audience, purpose, categories, access_json,
     is_legacy_engram, created_at, updated_at, space_kind, owner_agent_id
   ) VALUES (?, ?, ?, 'internal', NULL, '[]', ?, ?, ?, ?, ?, ?)`)
@@ -111,18 +106,34 @@ afterEach(() => {
 });
 
 describe("save_memory guarded Workspace targets", () => {
-  it("describes skill notes as future-use guidance rather than task history", () => {
-    const tool = createSaveMemoryTool(undefined, { agentId: "worker" });
-    expect(tool.description).toContain("one future-facing correction or addition");
-    expect(tool.parameters.properties.lesson.description).toContain(
-      "could belong in the skill body",
+  it("describes skill notes as future-use guidance and gates nano-saving-memory sentences by profile", async () => {
+    const workerTool = createSaveMemoryTool(undefined, { agentId: "worker" });
+    expect(workerTool.description).toContain("one future-facing correction or addition");
+    expect(workerTool.description).toContain("4 KiB persisted UTF-8");
+    // Worker carries nano-saving-memory in NANO_BASELINE, so B4 omits the repeated two-part test and job-facts lines.
+    expect(workerTool.description).not.toContain("no memory search or memory skill load is required first");
+    expect(workerTool.parameters.properties.lesson.description).toContain(
+      "one concise, future-facing rule distilled from experience",
     );
-    expect(tool.parameters.properties.lesson.description).toContain(
-      "Usage history stays in the task or session record",
+    expect(workerTool.parameters.properties.notes.description).toContain("anything you leave out is deleted");
+    expect(workerTool.parameters.properties.notes.description).toContain(
+      "The replacement plus its stored final newline must fit the 4 KiB persisted UTF-8 file limit.",
     );
-    expect(tool.parameters.properties.kind.description).not.toContain("[preference]");
-    expect(tool.parameters.properties.kind.description).not.toContain("[decision]");
-    expect(tool.parameters.properties.kind.description).not.toContain("[fact]");
+    expect(workerTool.parameters.properties.kind.description).not.toContain("[preference]");
+    expect(workerTool.parameters.properties.kind.description).not.toContain("[decision]");
+    expect(workerTool.parameters.properties.kind.description).not.toContain("[fact]");
+
+    // Profiles without nano-saving-memory (harness, coding) keep the full F1 + D-1201 Repair #1 intro.
+    await recordChosenAgentProfile({ agentId: "claude-test", profile: "harness" });
+    await recordChosenAgentProfile({ agentId: "coder-test", profile: "coding" });
+    for (const agentId of ["claude-test", "coder-test"]) {
+      const fullTool = createSaveMemoryTool(undefined, { agentId });
+      expect(fullTool.description, agentId).toContain("no memory search or memory skill load is required first");
+      expect(fullTool.description, agentId).toContain("since every load pays for it");
+      expect(fullTool.description, agentId).toContain(
+        "Job facts, outputs, paths, IDs, dates and status stay in the task or session record.",
+      );
+    }
   });
 
   it("returns an exact UUID and basePath which can write inside a nested Memory root", async () => {
@@ -187,8 +198,9 @@ describe("save_memory guarded Workspace targets", () => {
     expect(discovered).toEqual(expect.any(String));
     expect(discovered).toContain("## READ.md");
 
-    const repeated = await createSaveMemoryTool(undefined, conversation)
-      .execute("repeat", { target_slug: "cached-memory" });
+    const repeated = await createSaveMemoryTool(undefined, conversation).execute("repeat", {
+      target_slug: "cached-memory",
+    });
     expect(repeated).toMatchObject({
       status: "unchanged",
       target_slug: "cached-memory",
@@ -196,11 +208,7 @@ describe("save_memory guarded Workspace targets", () => {
     });
     expect(JSON.stringify(repeated)).not.toContain("## READ.md");
 
-    writeFileSync(
-      join(systemRoot, "WRITE.md"),
-      "# WRITE\n\nUpdated writer guidance.\n",
-      "utf8",
-    );
+    writeFileSync(join(systemRoot, "WRITE.md"), "# WRITE\n\nUpdated writer guidance.\n", "utf8");
     const changed = await tool.execute("changed", { target_slug: "cached-memory" });
     expect(changed).toEqual(expect.any(String));
     expect(changed).toContain("Updated writer guidance.");
@@ -232,11 +240,7 @@ describe("save_memory guarded Workspace targets", () => {
       workspacePath: container,
       systemRoot,
     });
-    writeFileSync(
-      join(systemRoot, "WRITE.md"),
-      "new engram space, not slept yet\n\n# Writing\n",
-      "utf8",
-    );
+    writeFileSync(join(systemRoot, "WRITE.md"), "new engram space, not slept yet\n\n# Writing\n", "utf8");
 
     const result = await createSaveMemoryTool(undefined, {
       agentId: "worker",
@@ -249,9 +253,7 @@ describe("save_memory guarded Workspace targets", () => {
     expect(firstJsonBlock(output)).toMatchObject({
       path: "memory/inbox/YYYY-MM-DD-short-slug.md",
     });
-    expect(output).toContain(
-      "This Space has not slept yet. Use the inbox for every ordinary note",
-    );
+    expect(output).toContain("This Space has not slept yet. Use the inbox for every ordinary note");
   });
 
   it("uses the real inbox and library routes for a wrapped legacy Space", async () => {
@@ -310,11 +312,7 @@ describe("save_memory guarded Workspace targets", () => {
     const systemRoot = join(container, "marker-memory");
     await workspaceCreate({ name: "Marker container", localPath: container });
     insertWritableMemory({ slug: "marker-memory", workspacePath: container, systemRoot });
-    writeFileSync(
-      join(systemRoot, "WRITE.md"),
-      "  new engram space, not slept yet\n\n# Existing rules\n",
-      "utf8",
-    );
+    writeFileSync(join(systemRoot, "WRITE.md"), "  new engram space, not slept yet\n\n# Existing rules\n", "utf8");
 
     const result = await createSaveMemoryTool(undefined, { agentId: "worker" }).execute("guide", {
       target_slug: "marker-memory",
@@ -382,7 +380,9 @@ describe("save_memory guarded Workspace targets", () => {
     expect(output.match(/^- \*\*instance\*\*: /gm)).toHaveLength(1);
     expect(output).toContain("1. `dedicated` (system: instance)");
     expect(output).toContain("2. `nested` (system: instance)");
-    expect(output).toContain(`workspace_write_file({"workspaceId":"${nestedWorkspace.id}","basePath":"memories/nested"`);
+    expect(output).toContain(
+      `workspace_write_file({"workspaceId":"${nestedWorkspace.id}","basePath":"memories/nested"`,
+    );
     expect(output).toContain(`workspace_write_file({"workspaceId":"${dedicatedWorkspace.id}","path":`);
 
     const nested = (await tool.execute("guide", { target_slug: "nested" })) as string;
@@ -429,9 +429,11 @@ describe("save_memory guarded Workspace targets", () => {
     const output = result as string;
     expect(output).toMatch(/1\. `z-project` \(system: instance\)[\s\S]*?This project's memory/);
     expect(output).toMatch(/2\. `a-primary` \(system: instance\)[\s\S]*?Your own memory/);
-    expect(await tool.execute("guide", {
-      target_slug: "z-project",
-    })).toContain("**Writable through**: current project");
+    expect(
+      await tool.execute("guide", {
+        target_slug: "z-project",
+      }),
+    ).toContain("**Writable through**: current project");
   });
 
   it("fails instead of inferring a Workspace from a matching name", async () => {
@@ -447,11 +449,13 @@ describe("save_memory guarded Workspace targets", () => {
       systemRoot: join(configuredContainer, "orphan-memory"),
     });
 
-    expect(await createSaveMemoryTool(undefined, {
-      agentId: "worker",
-    }).execute("guide", {
-      target_slug: "orphan-memory",
-    })).toMatchObject({
+    expect(
+      await createSaveMemoryTool(undefined, {
+        agentId: "worker",
+      }).execute("guide", {
+        target_slug: "orphan-memory",
+      }),
+    ).toMatchObject({
       status: "error",
       error: "memory_workspace_not_registered",
       message: expect.stringContaining("configured container path"),
@@ -470,11 +474,13 @@ describe("save_memory guarded Workspace targets", () => {
       systemRoot: join(directory, "outside-memory"),
     });
 
-    expect(await createSaveMemoryTool(undefined, {
-      agentId: "worker",
-    }).execute("guide", {
-      target_slug: "outside-memory",
-    })).toMatchObject({
+    expect(
+      await createSaveMemoryTool(undefined, {
+        agentId: "worker",
+      }).execute("guide", {
+        target_slug: "outside-memory",
+      }),
+    ).toMatchObject({
       status: "error",
       error: "memory_workspace_path_mismatch",
       message: expect.stringContaining("outside its registered Workspace"),

@@ -53,6 +53,10 @@ const TIER_POLICY: Record<string, TierPolicy> = {
     filtering: "restrict-call",
     why: "Operator-written chains are filtered and the shrink is reported, unless the rule is catalogue-derived via a { role } ref.",
   },
+  pool_strategy: {
+    filtering: "restrict-call",
+    why: "Active pool strategy chains (named profile or auto list) are filtered with restrictToConnectedProviders and dropped entries are reported.",
+  },
   need: {
     filtering: "connection-aware-chain",
     why: "pickFor ranks only the job's account and keeps to what resolveNeedChain's usable check passes (connected()), and resolveNeedChain also restricts the compiled chain, so an operator pick on an unconnected provider falls through.",
@@ -78,17 +82,17 @@ const TIER_POLICY: Record<string, TierPolicy> = {
 function declaredSources(): string[] {
   // A route that names a model declares its tiers as a union; the route with
   // no model (NoRoute) declares its one source on its own.
-  const match = /source:\s*((?:"[a-z]+"\s*\|\s*)+"[a-z]+");/.exec(routerSource);
-  const none = /export type NoRoute = \{[^}]*source:\s*"([a-z]+)";/.exec(routerSource);
+  const match = /source:\s*((?:"[a-z_]+"|\s*\|\s*)+);/.exec(routerSource);
+  const none = /export type NoRoute = \{[^}]*source:\s*"([a-z_]+)";/.exec(routerSource);
   if (!match || !none) {
     throw new Error("could not read the ResolvedRoute source union; the guard cannot pass vacuously");
   }
-  return [...[...match[1].matchAll(/"([a-z]+)"/g)].map((entry) => entry[1]), none[1]].toSorted();
+  return [...[...match[1].matchAll(/"([a-z_]+)"/g)].map((entry) => entry[1]), none[1]].toSorted();
 }
 
 /** Every `source: "x"` the resolver actually emits, in file order. */
 function emittedSources(): Array<{ source: string; index: number }> {
-  return [...routerSource.matchAll(/source:\s*"([a-z]+)",/g)].map((match) => ({
+  return [...routerSource.matchAll(/source:\s*"([a-z_]+)",/g)].map((match) => ({
     source: match[1],
     index: match.index,
   }));

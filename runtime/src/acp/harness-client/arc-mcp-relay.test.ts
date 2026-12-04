@@ -1,5 +1,10 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { connect as connectSocket, createServer } from "node:net";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CODEX_HARNESS } from "../../canon/harnesses/index.js";
+import { ANTIGRAVITY_HARNESS, CODEX_HARNESS } from "../../canon/harnesses/index.js";
+import { registerLogTransport, resetLogger, setLoggerOverride } from "../../logging/logger.js";
 import {
   ensureHarnessSessionCredential,
   readHarnessSessionMcpAccess,
@@ -8,6 +13,8 @@ import {
   revokeHarnessSessionCredential,
 } from "../../mcp-server/harness-session/credential.js";
 import type { HarnessMcpAnswer } from "../../mcp-server/harness-session/in-process.js";
+import { isArcMcpMissingMessage } from "../runtime/arc-mcp-missing.js";
+import { ARC_MCP_ATTACHED_NOTIFICATION } from "./arc-mcp-bridge-script.js";
 import { ArcMcpRelaySockets } from "./arc-mcp-relay-socket.js";
 import {
   ARC_MCP_RELAY_ERROR,
@@ -250,6 +257,30 @@ describe("the gateway's end of Arc's MCP bridge", () => {
     expect(relay.greeting().toString()).not.toContain("eh_");
   });
 
+  it("does not cache an undefined catalogue, so a later prepare asks again and populates the greeting", async () => {
+    let calls = 0;
+    const catalogue = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) {
+        return undefined;
+      }
+      return {
+        protocolVersion: "2025-06-18",
+        capabilities: { tools: {} },
+        tools: [{ name: "journal" }],
+      };
+    });
+    const { relay } = relayWith(echo, { catalogue });
+    await relay.prepare();
+    expect(JSON.parse(relay.greeting().toString())).toEqual({});
+    await relay.prepare();
+    expect(catalogue).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(relay.greeting().toString())).toMatchObject({ tools: [{ name: "journal" }] });
+    // Once a catalogue succeeded for this token, a subsequent prepare uses the cached one.
+    await relay.prepare();
+    expect(catalogue).toHaveBeenCalledTimes(2);
+  });
+
   it("ends every connection and lets their requests go when the session's relay is closed", async () => {
     const { relay, asked } = relayWith(() => new Promise<HarnessMcpAnswer>(() => {}));
     const one = connection(relay);
@@ -487,5 +518,183 @@ describe("a load that changed the session's tool list (lane U)", () => {
     conn.send({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "tools_search" } });
     await settle();
     expect(conn.answers()).toEqual([{ jsonrpc: "2.0", id: 5, result: { method: "tools/call" } }]);
+  });
+});
+
+describe("arcMcpFor fail-closed local socket", () => {
+  const KEY = "agent:codex:acp:socket-fail";
+
+  afterEach(() => {
+    resetHarnessSessionCredentialsForTests();
+  });
+
+  it("throws instead of returning NONE when a credentialed session cannot open its local relay socket", async () => {
+    ensureHarnessSessionCredential({ sessionKey: KEY, starterSessionKey: "agent:main:main", agent: "codex" });
+    const failingSockets = {
+      socketPath: async () => undefined,
+      close: async () => {},
+      closeAll: async () => {},
+    } as unknown as ArcMcpRelaySockets;
+    const holders = { sockets: failingSockets, relays: new Map() };
+    const error = await arcMcpFor({
+      sessionKey: KEY,
+      definition: CODEX_HARNESS,
+      onComputer: false,
+      overAcp: undefined,
+      holders,
+    }).catch((err: unknown) => err);
+    expect(error).toBeInstanceOf(Error);
+    const message = (error as Error).message;
+    expect(isArcMcpMissingMessage(message)).toBe(true);
+    expect(message).toMatch(/local MCP relay socket could not be opened/u);
+  });
+});
+
+describe("ArcMcpRelay attach tracking", () => {
+  it("marks a connection attached on notifications/arc_mcp_attached and clears on close", async () => {
+    const { relay } = relayWith(async () => ({ kind: "answer" }));
+    expect(relay.hasAttachedConnection()).toBe(false);
+    expect(await relay.waitForAttached(15)).toBe(false);
+
+    const conn = connection(relay);
+    const waiting = relay.waitForAttached(1_000);
+    conn.send({ jsonrpc: "2.0", method: ARC_MCP_ATTACHED_NOTIFICATION });
+    expect(await waiting).toBe(true);
+    expect(relay.hasAttachedConnection()).toBe(true);
+
+    conn.handler.onClosed();
+    expect(relay.hasAttachedConnection()).toBe(false);
+  });
+
+  it("marks a connection attached on a clean upstream tools/list answer, never on error or stale run", async () => {
+    let run = "run-1";
+    let shouldError = true;
+    const { relay } = relayWith(
+      async ({ message }) =>
+        shouldError
+          ? {
+              kind: "answer",
+              message: { jsonrpc: "2.0", id: message.id, error: { code: -32000, message: "boom" } } as never,
+            }
+          : { kind: "answer", message: { jsonrpc: "2.0", id: message.id, result: { tools: [] } } as never },
+      { run: () => run },
+    );
+
+    const conn = connection(relay, "run-1");
+    conn.send({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    await vi.waitFor(() => expect(conn.answers()).toHaveLength(1));
+    expect(relay.hasAttachedConnection()).toBe(false);
+
+    shouldError = false;
+    conn.send({ jsonrpc: "2.0", id: 2, method: "tools/list" });
+    await vi.waitFor(() => expect(conn.answers()).toHaveLength(2));
+    expect(relay.hasAttachedConnection()).toBe(true);
+
+    relay.closeAll();
+    expect(relay.hasAttachedConnection()).toBe(false);
+
+    // Stale run connection cannot mark the relay attached.
+    run = "run-2";
+    const stale = connection(relay, "run-1");
+    stale.send({ jsonrpc: "2.0", method: ARC_MCP_ATTACHED_NOTIFICATION });
+    expect(relay.hasAttachedConnection()).toBe(false);
+  });
+
+  it("lets one poll phase read a buffered attach line after an event-loop stall exceeds waitForAttached", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "arc-mcp-stall-"));
+    const socketPath = path.join(dir, "s");
+    const { relay } = relayWith(async () => ({ kind: "answer" }));
+    let serverReadyResolve!: () => void;
+    const serverReady = new Promise<void>((resolve) => {
+      serverReadyResolve = resolve;
+    });
+    const server = createServer((socket) => {
+      const handler = relay.serverFor(relay.run())({
+        write: async (data) => {
+          socket.write(data);
+        },
+        close: () => {
+          socket.destroy();
+        },
+      });
+      socket.on("data", (chunk) => handler.onData(typeof chunk === "string" ? Buffer.from(chunk) : chunk));
+      socket.on("close", () => handler.onClosed());
+      serverReadyResolve();
+    });
+    await new Promise<void>((resolve) => server.listen(socketPath, resolve));
+    const client = connectSocket(socketPath);
+    try {
+      await Promise.all([new Promise<void>((resolve) => client.once("connect", resolve)), serverReady]);
+      const waiting = relay.waitForAttached(20);
+      client.write(`${JSON.stringify({ jsonrpc: "2.0", method: ARC_MCP_ATTACHED_NOTIFICATION })}\n`);
+      // Stall the event loop past the 20 ms timer so the timer expires before libuv's poll phase reads the socket.
+      const until = performance.now() + 60;
+      while (performance.now() < until) {
+        // busy wait
+      }
+      expect(await waiting).toBe(true);
+      expect(relay.hasAttachedConnection()).toBe(true);
+    } finally {
+      client.destroy();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("warns on closed-unattached only for harnesses that declare attachesAtOpen", async () => {
+    const logDir = await mkdtemp(path.join(os.tmpdir(), "arc-mcp-warn-"));
+    const records: string[] = [];
+    setLoggerOverride({ level: "info", file: path.join(logDir, "gateway.log") });
+    const unregister = registerLogTransport((record) => {
+      records.push(JSON.stringify(record));
+    });
+    try {
+      const codexKey = "agent:codex:acp:warn-check";
+      const agyKey = "agent:agy-pc:acp:warn-check";
+      ensureHarnessSessionCredential({ sessionKey: codexKey, starterSessionKey: "agent:lead:main", agent: "codex" });
+      ensureHarnessSessionCredential({
+        sessionKey: agyKey,
+        starterSessionKey: "agent:lead:main",
+        agent: "antigravity",
+      });
+      const holders = {
+        sockets: {
+          socketPath: async () => "/tmp/unused",
+          close: async () => {},
+          closeAll: async () => {},
+        } as unknown as ArcMcpRelaySockets,
+        relays: new Map<string, ArcMcpRelay>(),
+        relayDeps: { catalogue: async () => undefined },
+      };
+
+      // Codex does not declare attachesAtOpen: unattached close must stay silent.
+      await arcMcpFor({
+        sessionKey: codexKey,
+        definition: CODEX_HARNESS,
+        onComputer: true,
+        overAcp: undefined,
+        holders,
+      });
+      const codexRelay = holders.relays.get(codexKey)!;
+      connection(codexRelay).handler.onClosed();
+      expect(records.some((r) => r.includes("evt=arc-mcp-relay-closed-unattached"))).toBe(false);
+
+      // Antigravity declares attachesAtOpen: unattached close logs the warning.
+      await arcMcpFor({
+        sessionKey: agyKey,
+        definition: ANTIGRAVITY_HARNESS,
+        onComputer: true,
+        overAcp: undefined,
+        holders,
+      });
+      const agyRelay = holders.relays.get(agyKey)!;
+      connection(agyRelay).handler.onClosed();
+      expect(records.some((r) => r.includes("evt=arc-mcp-relay-closed-unattached") && r.includes(agyKey))).toBe(true);
+    } finally {
+      unregister();
+      resetLogger();
+      resetHarnessSessionCredentialsForTests();
+      await rm(logDir, { recursive: true, force: true });
+    }
   });
 });

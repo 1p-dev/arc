@@ -633,8 +633,8 @@ describe("the tool definition", () => {
     // Reworded on 2026-11-07 with the hydrated search, whose result is the
     // context itself: the rules stay, in fewer words.
     // Reworded again on 2026-11-08 (Frank: say what it is for, carefully keep the rules).
-    const load = "A skill or tool you can already name: load it with skills_load or tools_load.";
-    const once = "Work from the result, and search again for a different subject.";
+    const load = "If you can already name a skill or tool, load it directly with skills_load or tools_load.";
+    const once = "Work from the result and search again for a different subject.";
     expect(tool.description).toContain(load);
     expect(tool.description).toContain(once);
     const { readFileSync } = await import("node:fs");
@@ -659,9 +659,9 @@ describe("the tool definition", () => {
     expect(brief).toContain("No contact details");
   });
 
-  it("marks each raw-only parameter as one ranked mode ignores, and `limit` as taken by both (2026-09-29)", () => {
+  it("marks each raw-only parameter as raw only, and `limit` as taken by both (2026-09-29)", () => {
     for (const name of ["timeout", "types", "verbose", "detail", "relaxed"]) {
-      expect(properties[name]?.description, name).toMatch(/ \(raw only; ranked ignores it\)\.$/);
+      expect(properties[name]?.description, name).toMatch(/ \(raw only\)\.$/);
     }
     expect(properties.limit.description).toBe(
       "Result cap. Ranked: the rows shown, never more than 10. Raw: top-level results, a chat counting as one.",
@@ -676,9 +676,7 @@ describe("the tool definition", () => {
   it("says raw is a second step, never a hedge run beside a ranked search (2026-09-29)", () => {
     // On mai an agent ran a ranked and a raw search in parallel for one
     // question and read the two as one answer.
-    expect(tool.description).toContain(
-      "`raw: true` is for an exact lookup or a catalogue sweep, not alongside a ranked search.",
-    );
+    expect(tool.description).toContain("Do not run `raw: true` alongside a ranked search.");
   });
 
   it("offers the read action with its three parameters, and a ranked search ignores them", () => {

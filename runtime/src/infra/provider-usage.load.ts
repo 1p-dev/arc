@@ -1,6 +1,10 @@
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
 import { describeProviderIssue, presentProviderIssue } from "../agents/providers/provider-issue.js";
 import { getRouterDerivedAccounts } from "../agents/providers/router-management-view.js";
+import {
+  type AdapterConnectionContext,
+  getVirtualAccountAdapter,
+} from "../agents/providers/virtual-account-adapter.js";
 import { hasInFlightOAuthRefresh, hasTerminalOAuthRefreshEvidence } from "../canon/availability.js";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 import { guardRouterManagementFetch } from "../gateway/router-panel/management-hold.js";
@@ -88,6 +92,7 @@ async function resolveProviderUsageSnapshotRaw(params: {
   workspaceDir?: string;
   timeoutMs: number;
   fetchFn: typeof fetch;
+  now: number;
 }): Promise<ProviderUsageSnapshot> {
   // A connected account whose token couldn't be resolved has an empty token --
   // render a chip, don't hit the network. "Signed out" is a VERDICT and must
@@ -121,6 +126,46 @@ async function resolveProviderUsageSnapshotRaw(params: {
       ...(issue ? { issue } : {}),
     };
   }
+  const virtual = params.auth.virtualAccount;
+  if (virtual) {
+    const adapter = getVirtualAccountAdapter(virtual.via.adapter);
+    if (!adapter) {
+      return {
+        provider: params.auth.provider,
+        displayName: resolveUsageProviderLabel(params.auth.provider, {
+          config: params.config,
+          workspaceDir: params.workspaceDir,
+          env: params.env,
+        }),
+        windows: [],
+        error: "Unsupported provider",
+      };
+    }
+    // Every management call passes through `guardRouterManagementFetch` so a bad management key
+    // is held immediately with zero retries (CLIProxyAPI 5-strike IP ban guard).
+    const virtualGuard = guardRouterManagementFetch({
+      provider: virtual.connectionProviderId,
+      managementKey: params.auth.token,
+      fetchFn: params.fetchFn,
+      now: () => params.now,
+    });
+    const conn: AdapterConnectionContext = {
+      connectionProfileId: virtual.via.connectionProfileId,
+      providerId: virtual.connectionProviderId,
+      baseUrl: virtual.baseUrl,
+      managementRoot: virtual.routerRoot,
+      managementToken: params.auth.token, // secret-scan-ok: parent router management key (never client key)
+      managementFetch: virtualGuard.fetchFn,
+      managementHeldUntil: virtualGuard.heldUntil,
+      fetchFn: params.fetchFn,
+      timeoutMs: params.timeoutMs,
+      now: () => params.now,
+      operatorScoped: false,
+      upstreamProvider: virtual.upstreamProvider,
+      ...(virtual.planHint ? { planHint: virtual.planHint } : {}),
+    };
+    return await adapter.fetchAccountUsage(conn, virtual.via);
+  }
   const context = {
     config: params.config,
     agentDir: params.agentDir,
@@ -140,6 +185,7 @@ async function resolveProviderUsageSnapshotRaw(params: {
         provider: params.auth.provider,
         managementKey: params.auth.token,
         fetchFn: params.fetchFn,
+        now: () => params.now,
       })
     : undefined;
   const pluginSnapshot =
@@ -155,6 +201,8 @@ async function resolveProviderUsageSnapshotRaw(params: {
             fetchFn: guard.fetchFn,
             routerRoot: router.routerRoot,
             routerManagementHeldUntil: guard.heldUntil,
+            ...(router.account ? { routerAccount: router.account } : {}),
+            now: () => params.now,
           },
         })
       : await resolveProviderUsageSnapshotWithPlugin({
@@ -187,6 +235,7 @@ async function fetchProviderUsageSnapshot(params: {
   workspaceDir?: string;
   timeoutMs: number;
   fetchFn: typeof fetch;
+  now: number;
 }): Promise<ProviderUsageSnapshot> {
   return stampAccountIdentity(
     stampProviderIssue(await resolveProviderUsageSnapshotRaw(params), params.auth),
@@ -229,6 +278,7 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
 
   // Stamp manifest-declared usageKind on every auth (including caller-supplied auths in tests)
   // so orchestrator placeholder snapshots, outer Timeouts, thrown reads and unsupported fallbacks keep it.
+  // Per-profile derived router accounts are ordinary per-account snapshots, never `"router-accounts"` tiles.
   const auths = resolvedAuths.map((auth) => {
     if (auth.usageKind) {
       return auth;
@@ -239,7 +289,10 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
       workspaceDir: opts.workspaceDir,
       env,
     })?.usageKind;
-    return usageKind ? { ...auth, usageKind } : auth;
+    if (!usageKind || (usageKind === "router-accounts" && (auth.routerManagement?.account || auth.virtualAccount))) {
+      return auth;
+    }
+    return { ...auth, usageKind };
   });
 
   const summary = await providerUsageOrchestrator.load({
@@ -279,6 +332,7 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
               workspaceDir: opts.workspaceDir,
               timeoutMs,
               fetchFn,
+              now,
             });
           },
           { timeoutMs: timeoutMs + 1000, label: `${auth.provider} usage read` },
@@ -345,11 +399,19 @@ function withRouterDerivedUsage(snapshots: ProviderUsageSnapshot[]): ProviderUsa
   if (!storedProfiles) {
     return snapshots;
   }
+  // Any derived account that already owns a per-profile orchestrated snapshot keeps it without duplication.
+  const orchestratedProfiles = new Set(
+    snapshots.map((entry) => entry.profileId).filter((id): id is string => Boolean(id)),
+  );
   return snapshots.flatMap((entry) => [
     entry,
     ...projectRouterDerivedUsage(
       entry,
-      entry.usageKind === "router-accounts" ? getRouterDerivedAccounts(entry.provider, { storedProfiles }) : [],
+      entry.usageKind === "router-accounts"
+        ? getRouterDerivedAccounts(entry.provider, { storedProfiles }).filter(
+            (account) => !orchestratedProfiles.has(account.profileId),
+          )
+        : [],
     ),
   ]);
 }

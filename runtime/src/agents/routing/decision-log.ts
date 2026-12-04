@@ -23,8 +23,6 @@ import type { ResolvedRoute } from "./router.js";
 export const MODEL_ROUTE_DECISION_EVT = "model-route-decision";
 /** The `evt` of the line a call of another kind logs for the order it tries. */
 export const KIND_ROUTE_DECISION_EVT = "kind-route-decision";
-/** The `evt` of the line logged when a chat's pin on a per-token key moves to a subscription. */
-export const PIN_MOVED_TO_PLAN_EVT = "pin-moved-to-plan";
 /** A scheduled job that no longer takes `subagents.model` (Frank, 2026-11-16), once per job per process. */
 export const JOB_SUBAGENTS_MODEL_IGNORED_EVT = "job-subagents-model-ignored";
 
@@ -155,23 +153,6 @@ export function logKindRouteDecision(
     ...(passedWhy ? { passedWhy } : {}),
     sig: `${kind}|${order.candidates.map((row) => row.key).join(",")}|${passedWhy}`,
   });
-}
-
-/** Logs a chat's pin moved from a per-token key to a subscription serving the same model, once the move is stored. */
-export function logPinMovedToPlan(params: {
-  session: string;
-  from: { provider: string; model: string };
-  to: { provider: string; model: string };
-}): void {
-  decisionLogger().info(
-    {
-      evt: PIN_MOVED_TO_PLAN_EVT,
-      session: params.session,
-      from: refKey(params.from),
-      to: refKey(params.to),
-    },
-    "the operator's provider order puts that subscription first",
-  );
 }
 
 const jobsToldSubagentsModelIgnored = new Set<string>();

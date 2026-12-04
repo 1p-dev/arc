@@ -3,12 +3,13 @@
  *
  * Every page is a lazy chunk of its own (App.tsx), and the current URL's chunks start while the entry evaluates
  * (route-preload.ts). This is the next page. Reaching an in-app link with the pointer, the keyboard or a finger starts
- * that page's chunks, so the click usually finds them in hand. And once the page has loaded and gone quiet, the chat
- * and Admin's overview are fetched as well, the two places people most often go next. That second fetch is for a
- * desktop-class device: a coarse pointer or a phone-width viewport skips it, as does a connection that asks to save
- * data or one on 2G, because /admin alone is about 650 KB and a phone is where that cost lands. Those get only the
- * first, which waits on a person's intent. A Sidekick window gets neither: it keeps every destination but its own out of
- * its web view (presentation.ts), so it has no next page.
+ * that page's chunks, so the click usually finds them in hand. And once the page has loaded and gone quiet, Admin's
+ * overview is fetched as well. The chat page (`/`) stays on pointer and focus intent rather than idle prefetch: it
+ * pulls ~63 chunks (~657 KB gz), which otherwise lands on every non-chat cold open two seconds after load. The idle
+ * fetch is for a desktop-class device: a coarse pointer or a phone-width viewport skips it, as does a connection that
+ * asks to save data or one on 2G. Those get only the link-intent fetch, which waits on a person's intent. A Sidekick
+ * window gets neither: it keeps every destination but its own out of its web view (presentation.ts), so it has no next
+ * page.
  *
  * A prefetch is the page's own `preload` (lazyWithRetry.ts): the same import its render makes later, so nothing is
  * fetched twice, and a failure is left to the render's retry policy.
@@ -20,8 +21,8 @@ import type { PreloadableLazyComponent } from "@/lib/lazyWithRetry";
 import { isSidekickPresentation, parsePresentation } from "@/lib/presentation";
 import { lazyPagesFor } from "@/lib/route-preload";
 
-/** Fetched once the page has settled: the chat (`/` renders the page every chat URL does) and Admin's overview. */
-export const IDLE_PREFETCH_ROUTES = ["/", "/admin"];
+/** Fetched once the page has settled: Admin's overview (`/` stays on hover/focus intent to avoid pulling chat chunks on non-chat cold opens). */
+export const IDLE_PREFETCH_ROUTES = ["/admin"];
 /** How long after the load event the idle prefetch waits, so it never competes with the first screen's requests. */
 export const IDLE_PREFETCH_AFTER_LOAD_MS = 2_000;
 

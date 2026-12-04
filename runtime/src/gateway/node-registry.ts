@@ -51,6 +51,7 @@ export class NodeRegistry {
   private nodesById = new Map<string, NodeSession>();
   private nodesByConn = new Map<string, string>();
   private pendingInvokes = new Map<string, PendingInvoke>();
+  private connectWaiters = new Map<string, Set<() => void>>();
 
   register(client: GatewayWsClient, opts: { remoteIp?: string | undefined; label?: string | undefined }) {
     const connect = client.connect;
@@ -100,6 +101,13 @@ export class NodeRegistry {
     }
     this.nodesById.set(nodeId, session);
     this.nodesByConn.set(client.connId, nodeId);
+    const waiters = this.connectWaiters.get(nodeId);
+    if (waiters) {
+      this.connectWaiters.delete(nodeId);
+      for (const wake of waiters) {
+        wake();
+      }
+    }
     return session;
   }
 
@@ -182,6 +190,50 @@ export class NodeRegistry {
 
   get(nodeId: string): NodeSession | undefined {
     return this.nodesById.get(nodeId);
+  }
+
+  /**
+   * Wait for `nodeId` to register a live connection, up to `timeoutMs` (or until `signal` aborts).
+   * Resolves `true` immediately when the node is already connected or as soon as `register` runs
+   * for `nodeId`, and `false` on timeout or abort. Event-driven: no polling loop and no scan.
+   */
+  waitForNode(nodeId: string, opts: { timeoutMs: number; signal?: AbortSignal }): Promise<boolean> {
+    if (this.nodesById.has(nodeId)) {
+      return Promise.resolve(true);
+    }
+    if (opts.timeoutMs <= 0 || opts.signal?.aborted) {
+      return Promise.resolve(false);
+    }
+    return new Promise<boolean>((resolve) => {
+      let settled = false;
+      let waiters = this.connectWaiters.get(nodeId);
+      if (!waiters) {
+        waiters = new Set();
+        this.connectWaiters.set(nodeId, waiters);
+      }
+      const finish = (connected: boolean) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        opts.signal?.removeEventListener("abort", onAbort);
+        const current = this.connectWaiters.get(nodeId);
+        if (current) {
+          current.delete(onConnected);
+          if (current.size === 0) {
+            this.connectWaiters.delete(nodeId);
+          }
+        }
+        resolve(connected);
+      };
+      const onConnected = () => finish(true);
+      const onAbort = () => finish(false);
+      waiters.add(onConnected);
+      const timer = setTimeout(() => finish(this.nodesById.has(nodeId)), opts.timeoutMs);
+      timer.unref?.();
+      opts.signal?.addEventListener("abort", onAbort, { once: true });
+    });
   }
 
   /**

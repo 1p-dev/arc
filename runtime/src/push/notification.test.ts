@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   buildApnsPushMessage,
@@ -5,6 +6,7 @@ import {
   previewLine,
   PUSH_PREVIEW_MAX_CHARS,
   pushApnsCategory,
+  pushChatRef,
   pushCollapseId,
   type PushInstanceFacts,
   type PushNotification,
@@ -12,6 +14,10 @@ import {
 
 const NOW_MS = 1_700_000_000_000;
 const CHAT = "agent:main:webchat:6f0c2d5e";
+/** 32 bytes, base64url, as `push.register` hands a phone its key. */
+const REF_KEY = Buffer.alloc(32, 7).toString("base64url");
+const OTHER_REF_KEY = Buffer.alloc(32, 9).toString("base64url");
+const CHAT_REF = pushChatRef(REF_KEY, CHAT);
 
 const closed: PushInstanceFacts = { instanceOrigin: "https://arc.example.com", allowPreviews: false, nowMs: NOW_MS };
 const open: PushInstanceFacts = { ...closed, allowPreviews: true };
@@ -32,8 +38,39 @@ const request: PushNotification = {
   previewSource: "Shall I send the invoice to Sam?",
 };
 
-const wantsPreview = { preview: true, token: "fcm-token" };
-const noPreview = { preview: false, token: "fcm-token" };
+const wantsPreview = { preview: true, token: "fcm-token", refKey: REF_KEY };
+const noPreview = { preview: false, token: "fcm-token", refKey: REF_KEY };
+
+describe("the chat's name in a notification", () => {
+  it("is HMAC-SHA256 of the session key under the phone's refKey, base64url, its first 22 characters", () => {
+    const expected = createHmac("sha256", Buffer.from(REF_KEY, "base64url"))
+      .update(CHAT, "utf8")
+      .digest("base64url")
+      .slice(0, 22);
+    expect(CHAT_REF).toBe(expected);
+    expect(CHAT_REF).toMatch(/^[A-Za-z0-9_-]{22}$/);
+  });
+
+  it("is stable for a chat and a key, differs by chat, and differs by phone", () => {
+    expect(pushChatRef(REF_KEY, CHAT)).toBe(CHAT_REF);
+    expect(pushChatRef(REF_KEY, "agent:main:webchat:other")).not.toBe(CHAT_REF);
+    expect(pushChatRef(OTHER_REF_KEY, CHAT)).not.toBe(CHAT_REF);
+  });
+
+  it("a session key that names a contact reaches no field of either payload", () => {
+    const contactChat = "agent:main:whatsapp:direct:+447700900123";
+    const contact: PushNotification = { ...request, chatId: contactChat };
+    for (const message of [
+      buildApnsPushMessage(contact, wantsPreview, open),
+      buildFcmPushMessage(contact, wantsPreview, open),
+    ]) {
+      const wire = JSON.stringify(message);
+      expect(wire).not.toContain("+447700900123");
+      expect(wire).not.toContain("chatId");
+      expect(wire).toContain(pushChatRef(REF_KEY, contactChat));
+    }
+  });
+});
 
 describe("the APNs payload", () => {
   it("carries no message text by default: who it is from and a fixed line", () => {
@@ -44,20 +81,21 @@ describe("the APNs payload", () => {
           alert: { title: "Ready", body: "New message" },
           sound: "default",
           category: "messages",
-          "thread-id": CHAT,
+          "thread-id": CHAT_REF,
           badge: 3,
+          "content-available": 1,
         },
         instance: "https://arc.example.com",
-        chatId: CHAT,
+        chatRef: CHAT_REF,
         kind: "reply",
       },
-      collapseId: pushCollapseId(reply),
+      collapseId: pushCollapseId(reply, REF_KEY),
       expiresAtSec: 1_700_086_400,
     });
   });
 
   it("carries the reply's first line only when the phone asked and the instance allows it", () => {
-    const body = (registration: { preview: boolean }, facts: PushInstanceFacts) =>
+    const body = (registration: { preview: boolean; refKey: string }, facts: PushInstanceFacts) =>
       (buildApnsPushMessage(reply, registration, facts).payload.aps as { alert: { body: string } }).alert.body;
     expect(body(wantsPreview, open)).toBe("The build is green.");
     expect(body(wantsPreview, closed)).toBe("New message");
@@ -68,8 +106,8 @@ describe("the APNs payload", () => {
   it("names the request a tap opens, and says it needs an answer", () => {
     const { payload } = buildApnsPushMessage(request, noPreview, closed);
     expect(payload).toMatchObject({
-      aps: { alert: { title: "Ready", body: "Needs your answer" }, "thread-id": CHAT },
-      chatId: CHAT,
+      aps: { alert: { title: "Ready", body: "Needs your answer" }, "thread-id": CHAT_REF },
+      chatRef: CHAT_REF,
       requestId: "op_123",
       kind: "request",
     });
@@ -79,7 +117,12 @@ describe("the APNs payload", () => {
   it("a request from no chat groups with the other requests and names no chat", () => {
     const { payload } = buildApnsPushMessage({ kind: "notice", title: "Arc", requestId: "op_9" }, noPreview, closed);
     expect(payload).toEqual({
-      aps: { alert: { title: "Arc", body: "New notice" }, sound: "default", "thread-id": "requests" },
+      aps: {
+        alert: { title: "Arc", body: "New notice" },
+        sound: "default",
+        "thread-id": "requests",
+        "content-available": 1,
+      },
       instance: "https://arc.example.com",
       requestId: "op_9",
       kind: "notice",
@@ -138,13 +181,13 @@ describe("answering from the notification", () => {
 
 describe("the FCM message", () => {
   it("is an HTTP v1 message with a notification and string data, on the replies channel", () => {
-    const collapseId = pushCollapseId(reply);
+    const collapseId = pushCollapseId(reply, REF_KEY);
     expect(buildFcmPushMessage(reply, noPreview, closed)).toEqual({
       family: "fcm",
       message: {
         token: "fcm-token",
         notification: { title: "Ready", body: "New message" },
-        data: { instance: "https://arc.example.com", chatId: CHAT, kind: "reply" },
+        data: { instance: "https://arc.example.com", chatRef: CHAT_REF, kind: "reply" },
         android: {
           collapse_key: collapseId,
           priority: "HIGH",
@@ -166,12 +209,17 @@ describe("the FCM message", () => {
 
   it("every data value is a string, as FCM requires", () => {
     const { data } = buildFcmPushMessage(request, wantsPreview, open).message as { data: Record<string, unknown> };
-    expect(data).toEqual({ instance: "https://arc.example.com", chatId: CHAT, requestId: "op_123", kind: "request" });
+    expect(data).toEqual({
+      instance: "https://arc.example.com",
+      chatRef: CHAT_REF,
+      requestId: "op_123",
+      kind: "request",
+    });
     expect(Object.values(data).every((value) => typeof value === "string")).toBe(true);
   });
 
   it("carries the first line under the same two conditions as APNs", () => {
-    const body = (registration: { preview: boolean; token: string }, facts: PushInstanceFacts) =>
+    const body = (registration: { preview: boolean; token: string; refKey: string }, facts: PushInstanceFacts) =>
       (buildFcmPushMessage(request, registration, facts).message.notification as { body: string }).body;
     expect(body(wantsPreview, open)).toBe("Shall I send the invoice to Sam?");
     expect(body(wantsPreview, closed)).toBe("Needs your answer");
@@ -220,18 +268,24 @@ describe("the preview line", () => {
 describe("the collapse id", () => {
   it("is one per chat for replies, so a later reply replaces an earlier one", () => {
     const later: PushNotification = { ...reply, previewSource: "Another reply", badge: 9 };
-    expect(pushCollapseId(later)).toBe(pushCollapseId(reply));
-    expect(pushCollapseId({ ...reply, chatId: "agent:main:webchat:other" })).not.toBe(pushCollapseId(reply));
+    expect(pushCollapseId(later, REF_KEY)).toBe(pushCollapseId(reply, REF_KEY));
+    expect(pushCollapseId({ ...reply, chatId: "agent:main:webchat:other" }, REF_KEY)).not.toBe(
+      pushCollapseId(reply, REF_KEY),
+    );
   });
 
   it("is one per request, and a request never replaces its chat's reply", () => {
-    expect(pushCollapseId({ ...request, requestId: "op_124" })).not.toBe(pushCollapseId(request));
-    expect(pushCollapseId(request)).not.toBe(pushCollapseId(reply));
+    expect(pushCollapseId({ ...request, requestId: "op_124" }, REF_KEY)).not.toBe(pushCollapseId(request, REF_KEY));
+    expect(pushCollapseId(request, REF_KEY)).not.toBe(pushCollapseId(reply, REF_KEY));
   });
 
   it("fits the 64 bytes apns-collapse-id allows, however long the session key", () => {
-    const id = pushCollapseId({ ...reply, chatId: `agent:main:${"k".repeat(500)}` });
+    const id = pushCollapseId({ ...reply, chatId: `agent:main:${"k".repeat(500)}` }, REF_KEY);
     expect(id).toMatch(/^[0-9a-f]{32}$/);
+  });
+
+  it("is keyed: nobody without the phone's key can match it against a guessed session key", () => {
+    expect(pushCollapseId(reply, OTHER_REF_KEY)).not.toBe(pushCollapseId(reply, REF_KEY));
   });
 });
 

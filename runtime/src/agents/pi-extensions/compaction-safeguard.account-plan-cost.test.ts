@@ -73,16 +73,13 @@ const CHECKPOINT = [
 
 const seenCosts: unknown[] = [];
 const seenSessionKeys: Array<string | undefined> = [];
-const seenRouterAccounts: unknown[] = [];
 
 beforeEach(() => {
   seenCosts.length = 0;
   seenSessionKeys.length = 0;
-  seenRouterAccounts.length = 0;
   __testing.setSummarizeInStagesV2ForTest(async (params) => {
     seenCosts.push((params.model as Model<Api>).cost);
     seenSessionKeys.push(params.sessionKey);
-    seenRouterAccounts.push(params.routerAccount);
     if (seenCosts.length === 1 && state.accounts.length > 1) {
       throw new Error("401 invalid api key");
     }
@@ -128,7 +125,6 @@ beforeEach(() => {
 
 afterEach(() => {
   __testing.setSummarizeInStagesV2ForTest();
-  __testing.setResolveRouterAccountRouteForTest();
 });
 
 function stubSessionManager(): ExtensionContext["sessionManager"] {
@@ -309,45 +305,5 @@ describe("the session the compaction safeguard summarizes for", () => {
     await compactUnder({ runModel, accounts: [`${plan.provider}:flat`], sessionKey: "agent:main:aa:chat" });
 
     expect(seenSessionKeys).toEqual(["agent:main:aa:chat"]);
-  });
-});
-
-// Full-integration S5 (review P2-3): a session on a derived router account compacts on that same account. Each
-// account the safeguard compacts under resolves its own route, so a rotation to an ordinary account sends plain ids.
-describe("the compaction safeguard on a derived router account", () => {
-  useFixtureCatalogue();
-
-  beforeEach(() => {
-    const plan = fixtureModel("plan-priced");
-    state.store = {
-      version: 1,
-      profiles: {
-        [`${plan.provider}:a1`]: { type: "api_key", provider: plan.provider },
-        [`${plan.provider}:metered`]: { type: "api_key", provider: plan.provider },
-      } as AuthProfileStore["profiles"],
-    };
-  });
-
-  it("hands each attempt's own account to the route, and the route to the summary", async () => {
-    const plan = fixtureModel("plan-priced");
-    const asked: unknown[] = [];
-    __testing.setResolveRouterAccountRouteForTest((params) => {
-      asked.push(params);
-      return params.profileId === `${plan.provider}:a1`
-        ? { route: { profileId: params.profileId, prefix: "a1" }, ref: "8640a1b2c3d4e5f6" }
-        : undefined;
-    });
-
-    await compactUnder({
-      runModel: modelFor(plan.provider, plan.id),
-      accounts: [`${plan.provider}:a1`, `${plan.provider}:metered`],
-    });
-
-    expect(asked).toEqual([
-      { provider: plan.provider, profileId: `${plan.provider}:a1`, modelId: plan.id, agentDir: "/tmp/agent" },
-      { provider: plan.provider, profileId: `${plan.provider}:metered`, modelId: plan.id, agentDir: "/tmp/agent" },
-    ]);
-    // The first attempt (a1) failed and rotated: it carried the route, the ordinary account carries none.
-    expect(seenRouterAccounts).toEqual([{ profileId: `${plan.provider}:a1`, prefix: "a1" }, undefined]);
   });
 });

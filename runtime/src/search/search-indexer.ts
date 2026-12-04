@@ -185,6 +185,9 @@ type PendingWorkspaceReindex = {
   inFlight?: Promise<void>;
 };
 
+/** Past this many named paths in one debounce window, the next crawl sweeps instead. */
+const MAX_PENDING_CHANGED_PATHS = 512;
+
 /**
  * The paths a `workspace.files.updated` event names completely, or null.
  *
@@ -520,6 +523,11 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
     } else if (state.changedPaths) {
       for (const changed of namedPaths) {
         state.changedPaths.add(changed);
+      }
+      // Watcher batches that keep arriving inside the debounce would grow this
+      // without end; past a few hundred paths a sweep is the cheaper crawl anyway.
+      if (state.changedPaths.size > MAX_PENDING_CHANGED_PATHS) {
+        state.changedPaths = null;
       }
     }
     state.dirty = true;

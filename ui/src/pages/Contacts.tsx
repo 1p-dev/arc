@@ -4,7 +4,7 @@ import PageShell from "@/components/PageShell";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { useGateway } from "@/gateway/hooks";
-import { Plus, Trash2, Star, Contact2, Mail, MessageCircle, Phone, AtSign, Globe, BadgeCheck, X, GripVertical, Network, Link2, Merge, Terminal, Bot } from "lucide-react";
+import { Plus, Trash2, Star, Contact2, Mail, MessageCircle, Phone, AtSign, Globe, BadgeCheck, X, GripVertical, Network, Link2, Merge, Terminal, Bot, AlertTriangle, Check, Clock, Loader2, Radio, Send } from "lucide-react";
 import { DragDropContext, Droppable, Draggable, type DropResult, type DraggableProvidedDragHandleProps } from "@hello-pangea/dnd";
 import PageHeader from "@/components/PageHeader";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
@@ -75,6 +75,19 @@ import { reconcileProjectEntities } from "@/monitors/projects";
 import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardTooltip";
 import { useProjectActionGuard } from "@/hooks/useProjectActionGuard";
 import { Notice, NoticeText } from "@/components/ui/notice";
+import {
+  buildChannelRowTargetPayload,
+  formatAvailabilityBadge,
+  formatModeActor,
+  formatModeUntil,
+  testContactChannel,
+  useActiveContactMode,
+  useNotificationChannelDeclarations,
+  type ActiveContactMode,
+  type NotificationChannelDeclaration,
+  type TestContactChannelResult,
+} from "@/gateway/notificationsApi";
+import { ChannelGlyph } from "@/components/alerts/ChannelGlyph";
 
 // ---------------------------------------------------------------------------
 // Types matching plugin/src/runtime/types.ts
@@ -97,6 +110,8 @@ type ContactChannel = {
   channel: string;
   account: string | null;
   address: string;
+  label?: string | null;
+  targetMetadata?: Record<string, string> | null;
   urgencies: string[];
   priority: number;
   verified: boolean;
@@ -343,6 +358,11 @@ export default function Contacts() {
   // is shown above the lists whatever the scope hides.
   const [operatorCard, setOperatorCard] = useState<Contact | null>(null);
   const [operatorCardContext, setOperatorCardContext] = useState<OperatorCardContext>({});
+  const { active: activeNotificationMode } = useActiveContactMode(gw);
+  const {
+    declarations: channelDeclarations,
+    byId: channelDeclarationsById,
+  } = useNotificationChannelDeclarations(gw);
   const refreshOperatorCard = useCallback(async () => {
     try {
       const data = await gwCall<{ contact?: Contact } & OperatorCardContext>(gw, "contacts.operator.get");
@@ -593,7 +613,11 @@ export default function Contacts() {
         })()}
 
         {operatorCard ? (
-          <OperatorCardStrip contact={operatorCard} onOpen={() => setEditingContactId(operatorCard.id)} />
+          <OperatorCardStrip
+            contact={operatorCard}
+            activeMode={activeNotificationMode}
+            onOpen={() => setEditingContactId(operatorCard.id)}
+          />
         ) : null}
 
         {/* Lists row: the list tabs and New list share the same rounded-full
@@ -739,6 +763,9 @@ export default function Contacts() {
               lists={projectLists}
               gw={gw}
               operatorCardContext={operatorCardContext}
+              activeMode={activeNotificationMode}
+              channelDeclarations={channelDeclarations}
+              channelDeclarationsById={channelDeclarationsById}
               onRefreshOperatorCard={() => { void refreshOperatorCard(); }}
               onClose={() => setEditingContactId(null)}
               onPictureChanged={() => {
@@ -809,23 +836,58 @@ export default function Contacts() {
  * name, description and picture here are how the operator appears in chats and
  * to their connections, and Admin > User links here to edit them.
  */
-function OperatorCardStrip({ contact, onOpen }: { contact: Contact; onOpen: () => void }) {
+function OperatorCardStrip({
+  contact,
+  activeMode,
+  onOpen,
+}: {
+  contact: Contact;
+  activeMode: ActiveContactMode | null;
+  onOpen: () => void;
+}) {
+  const until = formatModeUntil(activeMode?.endsAt);
   return (
-    <button
-      type="button"
-      data-operator-card={contact.id}
-      onClick={onOpen}
-      className="flex w-full max-w-md items-center gap-3 rounded-lg border border-border bg-card px-3 py-2 text-left transition-colors hover:border-primary/50"
-    >
-      <ContactFace contact={contact} className="h-9 w-9 shrink-0 rounded-full object-cover" />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium">{contact.displayName}</span>
-        {contact.description ? (
-          <span className="block truncate text-xs text-muted-foreground">{contact.description}</span>
-        ) : null}
-      </span>
-      <span className="shrink-0 text-xs text-muted-foreground">Your card</span>
-    </button>
+    <div className="w-full max-w-lg rounded-lg border border-border bg-card overflow-hidden">
+      <button
+        type="button"
+        data-operator-card={contact.id}
+        onClick={onOpen}
+        className="flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-accent/40"
+      >
+        <ContactFace contact={contact} className="h-9 w-9 shrink-0 rounded-full object-cover" />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium">{contact.displayName}</span>
+          {contact.description ? (
+            <span className="block truncate text-xs text-muted-foreground">{contact.description}</span>
+          ) : null}
+        </span>
+        <span className="shrink-0 text-xs text-muted-foreground">Your card</span>
+      </button>
+      {activeMode ? (
+        <div
+          data-testid="operator-card-active-mode"
+          className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/20 px-3 py-2 text-xs"
+        >
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+            <Radio className="h-3.5 w-3.5 text-primary shrink-0" aria-hidden="true" />
+            <span className="font-semibold text-foreground">{activeMode.modeName}</span>
+            <span className="text-muted-foreground">· set by {formatModeActor(activeMode.setBy)}</span>
+            {until ? (
+              <span className="inline-flex items-center gap-1 text-muted-foreground">
+                <Clock className="h-3 w-3" aria-hidden="true" />
+                {until.short}
+              </span>
+            ) : null}
+          </div>
+          <RouterLink
+            to="/admin/alerts"
+            className="shrink-0 font-medium text-primary underline-offset-4 hover:underline"
+          >
+            Edit modes
+          </RouterLink>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -899,7 +961,9 @@ function ContactCard({ contact, onClick }: { contact: Contact; onClick: () => vo
             <div key={ch.id} className="flex items-center gap-1.5 text-xs text-muted-foreground" data-channel-row={ch.id}>
               <Icon className="w-3 h-3 shrink-0" aria-hidden="true" />
               <span className="truncate" title={shown}>{shown}</span>
-              <VerifiedTick channel={ch} className="w-3 h-3" />
+              {(!contact.operatorCard || (ch.verified && ch.verifiedBy === "operator")) && (
+                <VerifiedTick channel={ch} className="w-3 h-3" />
+              )}
             </div>
           );
         })}
@@ -941,6 +1005,9 @@ function ContactEditor({
   lists,
   gw,
   operatorCardContext,
+  activeMode,
+  channelDeclarations,
+  channelDeclarationsById,
   onRefreshOperatorCard,
   onClose,
   onPictureChanged,
@@ -954,6 +1021,9 @@ function ContactEditor({
   gw: GwClient;
   /** Beside the operator card: the browser's timezone hint and the notes limit. */
   operatorCardContext: OperatorCardContext;
+  activeMode: ActiveContactMode | null;
+  channelDeclarations: readonly NotificationChannelDeclaration[];
+  channelDeclarationsById: ReadonlyMap<string, NotificationChannelDeclaration>;
   /** Read the operator card again (its notes, after a conflict). */
   onRefreshOperatorCard: () => void;
   onClose: () => void;
@@ -1244,6 +1314,8 @@ function ContactEditor({
       if (ch._state === "new") {
         const addr = ch.address.trim();
         if (!addr) continue; // skip empty drafts
+        const decl = channelDeclarationsById.get(ch.channel.trim().toLowerCase());
+        const built = decl ? buildChannelRowTargetPayload(decl, { address: addr, account: ch.account ?? "", label: ch.label ?? "" }, ch.targetMetadata) : null;
         tasks.push({
           label: `add channel ${ch.channel}`,
           run: () => gwCall(gw, "contacts.channels.add", {
@@ -1251,23 +1323,38 @@ function ContactEditor({
             channel: ch.channel,
             address: addr,
             account: (ch.account ?? "").trim() || null,
+            ...(built?.targetMetadata ? { targetMetadata: built.targetMetadata } : {}),
             priority: desiredPriority,
-            urgencies: ch.urgencies ?? [],
             // Recorded as the operator's by the runtime (`verifiedBy`).
             verified: ch.verified,
           }),
         });
       } else if (ch._state === "dirty" || priorityChanged) {
-        const verifiedChanged = original ? original.verified !== ch.verified : false;
+        const legacyOperatorPromotion =
+          operatorCard &&
+          Boolean(original?.verified) &&
+          original?.verifiedBy == null &&
+          ch.verified &&
+          ch.verifiedBy === "operator";
+        const verifiedChanged = original ? original.verified !== ch.verified || legacyOperatorPromotion : false;
+        const decl = channelDeclarationsById.get(ch.channel.trim().toLowerCase());
+        const built =
+          decl && (ch.targetMetadata || ch.address !== original?.address)
+            ? buildChannelRowTargetPayload(
+                decl,
+                { address: ch.address.trim(), account: ch.account ?? "", label: ch.label ?? "" },
+                ch.targetMetadata,
+              )
+            : null;
         tasks.push({
           label: `update channel ${ch.channel}`,
           run: () => gwCall(gw, "contacts.channels.update", {
             id: ch.id,
             address: ch.address.trim(),
             account: (ch.account ?? "").trim() || null,
+            ...(built?.targetMetadata ? { targetMetadata: built.targetMetadata } : {}),
             priority: desiredPriority,
-            urgencies: ch.urgencies ?? [],
-            // Only a change: the runtime records who verified, and when, as the operator.
+            // Only a change or explicit operator promotion: the runtime checks the caller is the operator.
             ...(verifiedChanged ? { verified: ch.verified } : {}),
           }),
         });
@@ -1311,6 +1398,31 @@ function ContactEditor({
       setErr((e as Error).message);
     }
   };
+
+  const selfRegisteredDeclarations = useMemo(
+    () => (operatorCard ? channelDeclarations.filter((d) => d.addressing.kind === "self-registered") : []),
+    [channelDeclarations, operatorCard],
+  );
+  const selectableChannels = useMemo(() => {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const decl of channelDeclarations) {
+      if (decl.addressing.kind !== "configured") continue;
+      const id = decl.id.trim().toLowerCase();
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        out.push(id);
+      }
+    }
+    for (const id of COMMON_CHANNELS) {
+      if (!seen.has(id)) {
+        seen.add(id);
+        out.push(id);
+      }
+    }
+    return out;
+  }, [channelDeclarations]);
+  const editorModeUntil = formatModeUntil(activeMode?.endsAt);
 
   return (
     <>
@@ -1359,6 +1471,26 @@ function ContactEditor({
       </SheetHeader>
 
       <div className="mt-6 space-y-6">
+        {operatorCard && activeMode ? (
+          <div className="rounded-lg border border-border bg-muted/20 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              <Radio className="h-3.5 w-3.5 text-primary shrink-0" aria-hidden="true" />
+              <span className="text-muted-foreground">Active alert mode:</span>
+              <span className="font-semibold text-foreground">{activeMode.modeName}</span>
+              <span className="text-muted-foreground">· set by {formatModeActor(activeMode.setBy)}</span>
+              {editorModeUntil ? (
+                <span className="text-muted-foreground">· {editorModeUntil.full}</span>
+              ) : null}
+            </div>
+            <RouterLink
+              to="/admin/alerts"
+              className="shrink-0 font-medium text-primary underline-offset-4 hover:underline"
+            >
+              Admin &gt; Alerts
+            </RouterLink>
+          </div>
+        ) : null}
+
         {/* Details */}
         <section className="space-y-3">
           <h3 className="text-sm font-semibold text-foreground">Details</h3>
@@ -1464,7 +1596,7 @@ function ContactEditor({
         <section className="space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-semibold text-foreground">
-              Channels <span className="text-muted-foreground font-normal">({channels.length + agentLinks.length})</span>
+              Channels <span className="text-muted-foreground font-normal">({channels.length + agentLinks.length + selfRegisteredDeclarations.length})</span>
             </h3>
             <Button variant="outline" size="sm" onClick={addDraftChannel}>
               <Plus className="w-4 h-4 mr-1" />
@@ -1472,7 +1604,20 @@ function ContactEditor({
             </Button>
           </div>
 
-          {channels.length === 0 && agentLinks.length === 0 && (
+          {selfRegisteredDeclarations.length > 0 && (
+            <div className="space-y-2">
+              {selfRegisteredDeclarations.map((decl) => (
+                <SelfRegisteredChannelRow
+                  key={decl.id}
+                  contactId={contact.id}
+                  declaration={decl}
+                  gw={gw}
+                />
+              ))}
+            </div>
+          )}
+
+          {channels.length === 0 && agentLinks.length === 0 && selfRegisteredDeclarations.length === 0 && (
             <p className="text-sm text-muted-foreground italic">
               No channels yet. Add one to let agents reach this contact.
             </p>
@@ -1484,7 +1629,7 @@ function ContactEditor({
 
           {channels.length > 1 && (
             <p className="text-xs text-muted-foreground">
-              Drag to reorder. Higher in the list = higher priority.
+              Drag to reorder. Modes try channels in this order.
             </p>
           )}
 
@@ -1513,6 +1658,9 @@ function ContactEditor({
                             index={index}
                             gw={gw}
                             metadata={contact.metadata}
+                            operatorCard={operatorCard}
+                            declaration={channelDeclarationsById.get(ch.channel.trim().toLowerCase())}
+                            selectableChannels={selectableChannels}
                             dragHandleProps={dragProvided.dragHandleProps}
                             onChange={(patch) => markChannelDirty(ch.id, patch)}
                             onRemove={() => removeChannel(ch.id)}
@@ -1600,11 +1748,84 @@ function AgentCardLinkRow({ channel }: { channel: ContactChannel }) {
   );
 }
 
+function SelfRegisteredChannelRow({
+  contactId,
+  declaration,
+  gw,
+}: {
+  contactId: string;
+  declaration: NotificationChannelDeclaration;
+  gw: GwClient;
+}) {
+  const avail = formatAvailabilityBadge(declaration);
+  const [testing, setTesting] = useState(false);
+  const [result, setResult] = useState<TestContactChannelResult | null>(null);
+
+  const runTest = async () => {
+    setTesting(true);
+    setResult(null);
+    try {
+      const res = await testContactChannel(gw, { contactId, channel: declaration.id });
+      setResult(res);
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  return (
+    <div
+      data-testid={`self-registered-row-${declaration.id}`}
+      className="rounded-md border border-border bg-muted/30 p-3 space-y-1.5"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2 py-1 rounded bg-muted">
+          <ChannelGlyph declaration={declaration} active={avail.available} className="w-3.5 h-3.5" />
+          {declaration.label}
+        </span>
+        <Badge variant="outline" className="text-[10px] font-normal">
+          Self-registered
+        </Badge>
+        <span
+          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+            avail.available
+              ? "bg-[hsl(var(--status-done))/0.12] text-[hsl(var(--status-done))]"
+              : "bg-muted text-muted-foreground"
+          }`}
+        >
+          {avail.available ? <Check className="w-2.5 h-2.5" aria-hidden="true" /> : <AlertTriangle className="w-2.5 h-2.5" aria-hidden="true" />}
+          {avail.label}
+        </span>
+        {declaration.testable && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="ml-auto h-7 px-2.5 text-xs"
+            disabled={testing}
+            onClick={() => void runTest()}
+          >
+            {testing ? <Loader2 className="w-3 h-3 animate-spin mr-1" aria-hidden="true" /> : <Send className="w-3 h-3 mr-1" aria-hidden="true" />}
+            {testing ? "Testing…" : "Test"}
+          </Button>
+        )}
+      </div>
+      {result && (
+        <p className={`text-xs ${result.ok ? "text-[hsl(var(--status-done))]" : "text-destructive"}`}>
+          {result.ok ? "Test sent" : `Test failed: ${result.availabilityReason || result.error || "send_failed"}`}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function ChannelEditor({
   draft,
   index,
   gw,
   metadata,
+  operatorCard,
+  declaration,
+  selectableChannels,
   dragHandleProps,
   onChange,
   onRemove,
@@ -1614,14 +1835,34 @@ function ChannelEditor({
   gw: GwClient;
   /** The contact's metadata, for the connection a remote channel belongs to. */
   metadata: Record<string, unknown> | null;
+  operatorCard: boolean;
+  declaration?: NotificationChannelDeclaration;
+  selectableChannels: readonly string[];
   dragHandleProps: DraggableProvidedDragHandleProps | null | undefined;
   onChange: (patch: Partial<DraftChannel>) => void;
   onRemove: () => void;
 }) {
   const isNew = draft._state === "new";
+  const isDirty = draft._state === "dirty";
+  const needsOperatorPromotion = operatorCard && !isNew && draft.verified && draft.verifiedBy == null;
+  const isEffectivelyVerified = operatorCard ? draft.verified && draft.verifiedBy === "operator" : draft.verified;
   const Icon = CHANNEL_ICON[draft.channel] ?? Globe;
   // A connection's channel: its address is an internal key, never shown or edited.
   const remote = isNew ? undefined : remoteChannelLabel(draft, metadata);
+  const canTestRow = operatorCard && !isNew && declaration?.testable === true;
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<TestContactChannelResult | null>(null);
+
+  const runRowTest = async () => {
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const res = await testContactChannel(gw, { contactId: draft.contactId, rowId: draft.id });
+      setTestResult(res);
+    } finally {
+      setTesting(false);
+    }
+  };
 
   // Provider suggestion (hint when address matches a known provider).
   // Only meaningful when a new channel is being drafted.
@@ -1675,7 +1916,7 @@ function ChannelEditor({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {COMMON_CHANNELS.map((c) => (
+              {selectableChannels.map((c) => (
                 <SelectItem key={c} value={c}>{c}</SelectItem>
               ))}
             </SelectContent>
@@ -1687,16 +1928,46 @@ function ChannelEditor({
           </span>
         )}
 
-        {draft.verified && !isNew && draft._state !== "dirty" && <VerifiedTick channel={draft} className="w-4 h-4" />}
+        {isEffectivelyVerified && !isNew && draft._state !== "dirty" && <VerifiedTick channel={draft} className="w-4 h-4" />}
+        {operatorCard && !isNew && !isEffectivelyVerified && (
+          <span
+            data-testid={`channel-unverified-${draft.id}`}
+            className="inline-flex items-center gap-1 text-[11px] font-medium text-[hsl(var(--status-warn))]"
+          >
+            <AlertTriangle className="w-3 h-3" aria-hidden="true" />
+            Not verified
+          </span>
+        )}
         <Button
           type="button"
           variant="outline"
           size="sm"
           className="h-7 px-2 text-xs"
-          onClick={() => onChange({ verified: !draft.verified })}
+          onClick={() =>
+            needsOperatorPromotion
+              ? onChange({ verified: true, verifiedBy: "operator" })
+              : onChange({
+                  verified: !draft.verified,
+                  ...(operatorCard ? { verifiedBy: !draft.verified ? "operator" : null } : {}),
+                })
+          }
         >
-          {draft.verified ? "Unverify" : "Verify"}
+          {isEffectivelyVerified ? "Unverify" : "Verify"}
         </Button>
+        {canTestRow && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 px-2 text-xs"
+            disabled={isDirty || testing}
+            title={isDirty ? "Save changes before testing" : `Send a test alert to ${draft.address}`}
+            onClick={() => void runRowTest()}
+          >
+            {testing ? <Loader2 className="w-3 h-3 animate-spin mr-1" aria-hidden="true" /> : <Send className="w-3 h-3 mr-1" aria-hidden="true" />}
+            {testing ? "Testing…" : "Test"}
+          </Button>
+        )}
         {isNew && (
           <Badge variant="outline" className="text-[10px] border-primary/30 text-primary bg-primary/5">
             new
@@ -1725,37 +1996,38 @@ function ChannelEditor({
         </p>
       ) : null}
 
-      <div className="grid gap-2 sm:grid-cols-2">
-        {remote ? null : (<>
-        <div className="grid gap-1 sm:col-span-2">
-          <Label className="text-xs">Address</Label>
-          <Input
-            data-channel-address="1"
-            value={draft.address}
-            onChange={(e) => onChange({ address: e.target.value })}
-            placeholder={draft.channel === "email" ? "alice@example.com" : "chat id / handle / number"}
-          />
+      {remote ? null : (
+        <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid gap-1 sm:col-span-2">
+            <Label className="text-xs">Address</Label>
+            <Input
+              data-channel-address="1"
+              value={draft.address}
+              onChange={(e) => onChange({ address: e.target.value })}
+              placeholder={draft.channel === "email" ? "alice@example.com" : "chat id / handle / number"}
+            />
+          </div>
+          <div className="grid gap-1 sm:col-span-2">
+            <Label className="text-xs">Account (optional)</Label>
+            <Input
+              value={draft.account ?? ""}
+              onChange={(e) => onChange({ account: e.target.value })}
+              placeholder="provider account id"
+            />
+          </div>
         </div>
-        <div className="grid gap-1 sm:col-span-2">
-          <Label className="text-xs">Account (optional)</Label>
-          <Input
-            value={draft.account ?? ""}
-            onChange={(e) => onChange({ account: e.target.value })}
-            placeholder="provider account id"
-          />
-        </div>
-        </>)}
-        <div className="grid gap-1 sm:col-span-2">
-          <Label className="text-xs">Urgencies</Label>
-          <Input
-            value={(draft.urgencies ?? []).join(", ")}
-            onChange={(e) =>
-              onChange({ urgencies: e.target.value.split(",").map((s) => s.trim()).filter(Boolean) })
-            }
-            placeholder="Comma separated (e.g. high, urgent)"
-          />
-        </div>
-      </div>
+      )}
+
+      {testResult && (
+        <p
+          data-testid={`channel-test-result-${draft.id}`}
+          className={`text-xs ${testResult.ok ? "text-[hsl(var(--status-done))]" : "text-destructive"}`}
+        >
+          {testResult.ok
+            ? "Test sent"
+            : `Test failed: ${testResult.availabilityReason || testResult.error || "send_failed"}`}
+        </p>
+      )}
 
       {suggestion && suggestion.accountId && (draft.account ?? "").trim() !== suggestion.accountId && (
         <div className="text-xs text-brand-icon bg-brand-icon/10 border border-brand-icon/30 rounded px-2 py-1 flex items-center justify-between gap-2">

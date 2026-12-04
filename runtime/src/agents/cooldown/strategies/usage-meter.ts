@@ -1,4 +1,4 @@
-import type { ProviderUsageSnapshot } from "../../../infra/provider-usage.types.js";
+import type { ProviderUsageSnapshot, UsageWindow } from "../../../infra/provider-usage.types.js";
 import type { CooldownContext, CooldownDecision, CooldownStrategy } from "../types.js";
 
 /**
@@ -27,6 +27,19 @@ import type { CooldownContext, CooldownDecision, CooldownStrategy } from "../typ
 export const FULL_UTILIZATION = 100;
 
 /**
+ * A blocked window counts against capacity only while it is account-wide and has a time still ahead. An untimed block
+ * is what CLIProxyAPI reports when one model is blocked (its `quota_blocked` is true for any blocked model, with no
+ * `next_retry_after`), and a supplemental window blocks only its own model: neither may bench the whole account, or
+ * the account's other models fall through to pay per use (review-739-billing P1).
+ */
+function windowBlockedUntilLater(window: UsageWindow, now: number): boolean {
+  if (window.blocked !== true || window.accountWide === false) {
+    return false;
+  }
+  return [window.retryAt, window.resetAt].some((at) => typeof at === "number" && Number.isFinite(at) && at > now);
+}
+
+/**
  * Positive proof that a live meter has usable capacity again. At least one
  * bounded window must be readable, and then either extra usage can pay for the
  * next request or every bounded window still in force is below the limit.
@@ -34,17 +47,33 @@ export const FULL_UTILIZATION = 100;
  * recovery.
  */
 export function usageSnapshotShowsAvailableCapacity(snapshot: ProviderUsageSnapshot | null, now: number): boolean {
-  if (!snapshot) {
+  if (!snapshot || (snapshot.resting && snapshot.resting.until > now)) {
     return false;
   }
   const activeBoundedWindows = snapshot.windows.filter(
-    (window) => window.accountWide !== false && typeof window.resetAt === "number" && window.resetAt > now,
+    (window) =>
+      window.accountWide !== false &&
+      ((typeof window.resetAt === "number" && window.resetAt > now) ||
+        // cpa-key-billing one-off trial windows have no resetAt (they do not reset),
+        // yet carry authoritative usedPercent/blocked capacity so a top-up clears cooldown.
+        (snapshot.usageKind === "cpa-key-billing" &&
+          window.resetAt === undefined &&
+          Number.isFinite(window.usedPercent))),
   );
   if (activeBoundedWindows.length === 0) {
     return false;
   }
   if (snapshot.extraUsage?.canServe === true) {
     return true;
+  }
+  if (
+    snapshot.windows.some(
+      (window) =>
+        windowBlockedUntilLater(window, now) ||
+        (snapshot.usageKind === "cpa-key-billing" && window.accountWide !== false && window.blocked === true),
+    )
+  ) {
+    return false;
   }
   return activeBoundedWindows.every((window) => window.usedPercent < FULL_UTILIZATION);
 }

@@ -1,7 +1,14 @@
+import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { loadOrCreateDeviceIdentity } from "../infra/device-identity.js";
+import { withEnvAsync } from "../test-utils/env.js";
 import { createPlayerOneAuthHttpHandler } from "./player-one-auth-http.js";
 import { createPlayerOneAuthService } from "./player-one-auth-service.js";
+import { PUSH_GATEWAY_KEY_HTTP_PATH } from "./push-gateway-key-http.js";
 import { createPlayerOneCompatibilityHttpServer } from "./server-http.js";
 import {
   AUTH_NONE,
@@ -138,6 +145,90 @@ describe("Player One HTTP integration", () => {
       expect(pluginHandler).toHaveBeenCalledTimes(1);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it("serves GET/HEAD /api/push/gateway-key on the public 8080 compatibility socket while keeping other non-auth paths 404 (T-838ac74f33a5)", async () => {
+    const stateDir = mkdtempSync(path.join(tmpdir(), "compat-push-gateway-key-"));
+    try {
+      await withEnvAsync({ PLAYER_ONE_STATE_DIR: stateDir }, async () => {
+        const service = await createPlayerOneAuthService({
+          seedUsername: "admin",
+          seedPassword: "admin-password",
+          bootstrapIssuer: async () => "bootstrap-token",
+        });
+        const publicPlayerOneHandler = createPlayerOneAuthHttpHandler({ service });
+        const publicServer = createPlayerOneCompatibilityHttpServer({
+          handlePlayerOneRequest: publicPlayerOneHandler,
+          allowPushGatewayKey: true,
+        });
+        const internalServer = createPlayerOneCompatibilityHttpServer({
+          handlePlayerOneRequest: publicPlayerOneHandler,
+        });
+
+        try {
+          await new Promise<void>((resolve, reject) => {
+            publicServer.once("error", reject);
+            publicServer.listen(0, "127.0.0.1", () => resolve());
+          });
+          await new Promise<void>((resolve, reject) => {
+            internalServer.once("error", reject);
+            internalServer.listen(0, "127.0.0.1", () => resolve());
+          });
+          const publicAddr = publicServer.address();
+          const internalAddr = internalServer.address();
+          if (!publicAddr || typeof publicAddr === "string" || !internalAddr || typeof internalAddr === "string") {
+            throw new Error("missing compatibility listener address");
+          }
+          const publicUrl = `http://127.0.0.1:${publicAddr.port}`;
+          const internalUrl = `http://127.0.0.1:${internalAddr.port}`;
+
+          // GET returns 200 with Cache-Control: no-store and the gateway's raw Ed25519 public key.
+          const getRes = await fetch(`${publicUrl}${PUSH_GATEWAY_KEY_HTTP_PATH}`);
+          expect(getRes.status).toBe(200);
+          expect(getRes.headers.get("cache-control")).toBe("no-store");
+          expect(getRes.headers.get("content-type")).toContain("application/json");
+          const body = (await getRes.json()) as { publicKey: string };
+          expect(Object.keys(body)).toEqual(["publicKey"]);
+          expect(body.publicKey).toMatch(/^[A-Za-z0-9_-]{43}$/);
+          const own = loadOrCreateDeviceIdentity(path.join(stateDir, "identity", "device.json"));
+          expect(createHash("sha256").update(Buffer.from(body.publicKey, "base64url")).digest("hex")).toBe(
+            own.deviceId,
+          );
+
+          // HEAD returns 200 with Cache-Control: no-store and empty body.
+          const headRes = await fetch(`${publicUrl}${PUSH_GATEWAY_KEY_HTTP_PATH}`, { method: "HEAD" });
+          expect(headRes.status).toBe(200);
+          expect(headRes.headers.get("cache-control")).toBe("no-store");
+          expect(await headRes.text()).toBe("");
+
+          // POST returns 405 with Allow: GET, HEAD.
+          const postRes = await fetch(`${publicUrl}${PUSH_GATEWAY_KEY_HTTP_PATH}`, { method: "POST" });
+          expect(postRes.status).toBe(405);
+          expect(postRes.headers.get("allow")).toBe("GET, HEAD");
+
+          // All other non-auth paths stay strictly 404 on the public compatibility listener.
+          for (const forbiddenPath of [
+            "/api/push/gateway-keys",
+            "/api/push/other",
+            "/__jobs__/status",
+            "/internal/health",
+            "/",
+          ]) {
+            const res = await fetch(`${publicUrl}${forbiddenPath}`);
+            expect(res.status, forbiddenPath).toBe(404);
+          }
+
+          // Internal compatibility listener (allowPushGatewayKey omitted/false) keeps /api/push/gateway-key 404.
+          const internalKeyRes = await fetch(`${internalUrl}${PUSH_GATEWAY_KEY_HTTP_PATH}`);
+          expect(internalKeyRes.status).toBe(404);
+        } finally {
+          await new Promise<void>((resolve) => publicServer.close(() => resolve()));
+          await new Promise<void>((resolve) => internalServer.close(() => resolve()));
+        }
+      });
+    } finally {
+      rmSync(stateDir, { recursive: true, force: true });
     }
   });
 });

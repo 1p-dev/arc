@@ -1,5 +1,14 @@
 import { appAnswerer } from "../../apps/permissions/index.js";
 import {
+  classifyInboxItem,
+  isInboxListPresetId,
+  isInboxView,
+  mergeNotificationTagFilters,
+  queryInboxView,
+  resolveInboxPresetTagFilter,
+  type InboxItemKind,
+} from "../../channels/operator/inbox-query.js";
+import {
   askOperator,
   cancelOperatorRequest,
   claimOperatorRequestAction,
@@ -9,6 +18,7 @@ import {
   listOperatorRequests,
   markOperatorNoticesRead,
   normaliseChannelTargets,
+  normalizeOperatorRequestRecipientFilter,
   notifyOperator,
   operatorRequestExplainable,
   releaseOperatorRequestAction,
@@ -105,12 +115,18 @@ function withProjectId<
 }
 
 /**
- * A request as the inbox reads it: its project, and `explainable: true` when
- * "Explain more" can reach a chat (`operatorRequestExplainable`), worked out
- * here on every read and never stored. Absent otherwise.
+ * A request as the inbox reads it: its canonical `inboxKind`, its project, and
+ * `explainable: true` when "Explain more" can reach a chat (`operatorRequestExplainable`),
+ * worked out here on every read and never stored.
  */
-function forTheInbox(request: OperatorRequest): OperatorRequest & { projectId?: string; explainable?: true } {
-  return { ...withProjectId(request), ...(operatorRequestExplainable(request) ? { explainable: true as const } : {}) };
+function forTheInbox(
+  request: OperatorRequest,
+): OperatorRequest & { inboxKind: InboxItemKind; projectId?: string; explainable?: true } {
+  return {
+    ...withProjectId(request),
+    inboxKind: classifyInboxItem(request),
+    ...(operatorRequestExplainable(request) ? { explainable: true as const } : {}),
+  };
 }
 
 function coerceTarget(obj: Record<string, unknown>): Record<string, string> {
@@ -190,7 +206,10 @@ export const operatorHandlers: GatewayRequestHandlers = {
           ? parseFreeFormNotificationTags(params.tags)
           : { ok: false as const, error: "invalid_tag_type" };
     if (!parsedTags.ok) {
-      return respond(false, { error: "invalid_tags", message: `Invalid tags: ${parsedTags.error}` });
+      return respond(false, {
+        error: "invalid_tags",
+        message: `Invalid tags: ${parsedTags.error}`,
+      });
     }
     try {
       const result = await askOperator({
@@ -241,10 +260,16 @@ export const operatorHandlers: GatewayRequestHandlers = {
       return respond(false, { error: "missing_param", message: "requestId is required" });
     }
     try {
-      const result = await explainOperatorRequest({ requestId: id, ...resolveAnswerer(client, {}) });
+      const result = await explainOperatorRequest({
+        requestId: id,
+        ...resolveAnswerer(client, {}),
+      });
       respond(result.ok, result.ok ? { ok: true, explained: result.explained } : { ok: false, error: result.error });
     } catch (e: unknown) {
-      respond(false, { error: "explain_failed", message: e instanceof Error ? e.message : String(e) });
+      respond(false, {
+        error: "explain_failed",
+        message: e instanceof Error ? e.message : String(e),
+      });
     }
   },
 
@@ -314,6 +339,25 @@ export const operatorHandlers: GatewayRequestHandlers = {
         message: "after must be { createdAt, id } from a request this method returned.",
       });
     }
+    const before = readRequestCursor(params?.before);
+    if (before === null) {
+      return respond(false, {
+        error: "invalid_before",
+        message: "before must be { createdAt, id } from a request this method returned.",
+      });
+    }
+    if (params?.view !== undefined && !isInboxView(params.view)) {
+      return respond(false, {
+        error: "invalid_view",
+        message: "view must be one of 'bell', 'needs-you', 'org-popup', 'alerts-waiting', or 'alerts-history'.",
+      });
+    }
+    if (params?.preset !== undefined && !isInboxListPresetId(params.preset)) {
+      return respond(false, {
+        error: "invalid_preset",
+        message: "preset must be one of 'all', 'questions', 'notices', 'flows', or 'agents'.",
+      });
+    }
     const parsedTagFilter = normalizeNotificationTagFilter(params?.tags ?? params?.tag);
     if (!parsedTagFilter.ok) {
       return respond(false, {
@@ -321,12 +365,41 @@ export const operatorHandlers: GatewayRequestHandlers = {
         message: "tags must be a tag string or { all?, any?, exclude? }.",
       });
     }
+    const parsedRecipient = normalizeOperatorRequestRecipientFilter(params?.recipient);
+    if (!parsedRecipient.ok) {
+      return respond(false, {
+        error: "invalid_recipient",
+        message: "recipient must be 'mine', 'others', 'all', or a contact id.",
+      });
+    }
     try {
+      if (params?.view !== undefined) {
+        const result = queryInboxView({
+          view: params.view,
+          preset: params.preset,
+          ...(parsedTagFilter.filter ? { tags: parsedTagFilter.filter } : {}),
+          recipient: parsedRecipient.recipient,
+          limit: typeof params?.limit === "number" ? params.limit : undefined,
+          ...(before ? { before } : {}),
+          includeCounts: params?.includeCounts === true,
+        });
+        return respond(true, {
+          requests: result.requests.map(forTheInbox),
+          hasMore: result.hasMore,
+          nextCursor: result.nextCursor,
+          ...(result.counts ? { counts: result.counts } : {}),
+        });
+      }
+      const combinedTags = mergeNotificationTagFilters(
+        resolveInboxPresetTagFilter(params?.preset),
+        parsedTagFilter.filter,
+      );
       const requests = listOperatorRequests({
         status: params?.status,
         limit: typeof params?.limit === "number" ? params.limit : undefined,
         ...(after ? { after } : {}),
-        ...(parsedTagFilter.filter ? { tags: parsedTagFilter.filter } : {}),
+        ...(combinedTags ? { tags: combinedTags } : {}),
+        recipient: parsedRecipient.recipient,
         // The notices the bell still shows (#880); they are closed rows, so no
         // status finds them.
         ...(params?.unreadNotices === true ? { unreadNotices: true } : {}),
@@ -501,7 +574,11 @@ export const operatorHandlers: GatewayRequestHandlers = {
       }
       const source: OperatorRequestSource =
         identity.kind === "api-key"
-          ? { kind: "harness", contactId: identity.caller.contactId, displayName: identity.caller.displayName }
+          ? {
+              kind: "harness",
+              contactId: identity.caller.contactId,
+              displayName: identity.caller.displayName,
+            }
           : { kind: "agent", agentId: "ui" };
       const { requestId, notifiedChannels, failedChannels } = await notifyOperator({
         message,
@@ -516,7 +593,10 @@ export const operatorHandlers: GatewayRequestHandlers = {
         failedChannels,
       });
     } catch (e: unknown) {
-      respond(false, { error: "notify_failed", message: e instanceof Error ? e.message : String(e) });
+      respond(false, {
+        error: "notify_failed",
+        message: e instanceof Error ? e.message : String(e),
+      });
     }
   },
 };

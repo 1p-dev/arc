@@ -35,6 +35,7 @@ import {
 } from "../../infra/restart-sentinel.js";
 import { scheduleGatewaySigusr1Restart } from "../../infra/restart.js";
 import { loadPlayerOnePlugins } from "../../plugins/loader.js";
+import { PUSH_AGENT_WRITE_REFUSAL, changedOperatorOnlyPushPaths } from "../../push/config-write-guard.js";
 import {
   changedOperatorOnlySignedRequestPaths,
   SIGNED_REQUESTS_AGENT_WRITE_REFUSAL,
@@ -211,8 +212,9 @@ function requireAgentLeavesChannelExecApprovals(params: {
  * operator's (`signed-requests/agent-write-guard.ts`), and so is the `arc`
  * section that names the pretend projects (`arc-live/pretend-guard.ts`), and
  * the two keys that decide which code the operator's browser runs
- * (`gateway/control-ui-agent-write-guard.ts`). An agent's write that changes
- * any of them is refused; the operator's is not.
+ * (`gateway/control-ui-agent-write-guard.ts`), and where phone notifications
+ * go and what they may say (`push/config-write-guard.ts`). An agent's write
+ * that changes any of them is refused; the operator's is not.
  */
 function requireAgentLeavesOperatorOnlyConfig(params: {
   client: GatewayClient | null | undefined;
@@ -227,7 +229,8 @@ function requireAgentLeavesOperatorOnlyConfig(params: {
   const signed = changedOperatorOnlySignedRequestPaths(params.currentSource, params.next);
   const arc = changedOperatorOnlyArcPaths(params.currentSource, params.next);
   const controlUi = changedOperatorOnlyControlUiPaths(params.currentSource, params.next);
-  if (signed.length === 0 && arc.length === 0 && controlUi.length === 0) {
+  const push = changedOperatorOnlyPushPaths(params.currentSource, params.next);
+  if (signed.length === 0 && arc.length === 0 && controlUi.length === 0 && push.length === 0) {
     return true;
   }
   const refusal =
@@ -235,13 +238,15 @@ function requireAgentLeavesOperatorOnlyConfig(params: {
       ? SIGNED_REQUESTS_AGENT_WRITE_REFUSAL
       : arc.length > 0
         ? ARC_AGENT_WRITE_REFUSAL
-        : CONTROL_UI_AGENT_WRITE_REFUSAL;
+        : controlUi.length > 0
+          ? CONTROL_UI_AGENT_WRITE_REFUSAL
+          : PUSH_AGENT_WRITE_REFUSAL;
   params.respond(
     false,
     undefined,
     errorShape(
       ErrorCodes.INVALID_REQUEST,
-      `${params.methodName} refused: ${refusal} (${[...signed, ...arc, ...controlUi].join(", ")}).`,
+      `${params.methodName} refused: ${refusal} (${[...signed, ...arc, ...controlUi, ...push].join(", ")}).`,
     ),
   );
   return false;

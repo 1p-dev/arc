@@ -1,0 +1,226 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { sessionIndexSetLineage } from "../chat-catalog/session-index.js";
+import { closeChatCatalogDbForTests, setChatCatalogDbPathForTests } from "../chat-catalog/store.js";
+import { PlayerOneSchema } from "../config/zod-schema.js";
+import { setProcessPlayerOneAuthServiceForTest } from "./player-one-auth-process.js";
+import type { PlayerOneAuthService } from "./player-one-auth-service.js";
+import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "./protocol/client-info.js";
+import { listChatViewers, readReplyChatFacts, type ReplyAlertGatewayConnection } from "./server-reply-alerts.js";
+
+/**
+ * Who is looking at a chat and what kind of chat a reply finished in, as the
+ * routed reply-alert service reads them from live gateway connections and the
+ * session catalogue (D6, A2, N-10).
+ */
+
+const CHAT = "agent:main:webchat:6f0c2d5e";
+
+function connection(
+  connId: string,
+  clientId: string,
+  deviceId?: string,
+  role: "operator" | "node" = "operator",
+): ReplyAlertGatewayConnection {
+  return {
+    connId,
+    connect: {
+      role,
+      client: { id: clientId, version: "1.0.0", platform: "test", mode: GATEWAY_CLIENT_MODES.UI },
+      ...(deviceId ? { device: { id: deviceId, publicKey: "k", signature: "s", signedAt: 1, nonce: "n" } } : {}),
+    } as ReplyAlertGatewayConnection["connect"],
+  };
+}
+
+function signedIn(usersByDevice: Record<string, string>): void {
+  setProcessPlayerOneAuthServiceForTest({
+    getUserByDeviceId: (deviceId: string) => {
+      const id = usersByDevice[deviceId];
+      return id ? { id, username: id, role: "admin", createdAt: "2026-11-26T10:00:00.000Z" } : null;
+    },
+  } as unknown as PlayerOneAuthService);
+}
+
+function viewers(connections: ReplyAlertGatewayConnection[], subscribed: string[], sessionKey = CHAT) {
+  return listChatViewers(
+    {
+      connections: () => connections,
+      messageSubscribersOf: (key) => new Set(key === CHAT ? subscribed : []),
+    },
+    sessionKey,
+  );
+}
+
+afterEach(() => {
+  setProcessPlayerOneAuthServiceForTest(undefined);
+  closeChatCatalogDbForTests();
+  setChatCatalogDbPathForTests(null);
+});
+
+describe("who is looking at a chat", () => {
+  it("is every chat client subscribed to its messages, with the person signed in there", () => {
+    signedIn({ "sams-laptop": "sam" });
+    const connections = [
+      connection("c1", GATEWAY_CLIENT_IDS.WEBCHAT_UI, "sams-laptop"),
+      connection("c2", GATEWAY_CLIENT_IDS.IOS_APP, "sams-phone"),
+      connection("c3", GATEWAY_CLIENT_IDS.ANDROID_APP, "alexs-phone"),
+    ];
+    expect(viewers(connections, ["c1", "c2", "c3"])).toEqual([
+      { deviceId: "sams-laptop", userId: "sam" },
+      { deviceId: "sams-phone", userId: null },
+      { deviceId: "alexs-phone", userId: null },
+    ]);
+  });
+
+  it("names the person a phone signed in to the platform showed in its instance token", () => {
+    signedIn({});
+    const phone = {
+      ...connection("c1", GATEWAY_CLIENT_IDS.IOS_APP, "sams-phone"),
+      internal: { platformToken: { subject: "platform-person" } },
+    };
+    expect(viewers([phone], ["c1"])).toEqual([{ deviceId: "sams-phone", userId: "platform-person" }]);
+  });
+
+  it("leaves out a connection that is open but showing another chat", () => {
+    signedIn({ "sams-laptop": "sam" });
+    const connections = [connection("c1", GATEWAY_CLIENT_IDS.WEBCHAT_UI, "sams-laptop")];
+    expect(viewers(connections, [])).toEqual([]);
+    expect(viewers(connections, ["c1"], "agent:main:webchat:another")).toEqual([]);
+  });
+
+  it.each([
+    ["the runtime's own connection", GATEWAY_CLIENT_IDS.GATEWAY_CLIENT],
+    ["a command line", GATEWAY_CLIENT_IDS.CLI],
+    ["a paired computer", GATEWAY_CLIENT_IDS.NODE_HOST],
+    ["an Arc app", GATEWAY_CLIENT_IDS.APP],
+  ])("does not count %s as a person reading, though it is subscribed", (_name, clientId) => {
+    expect(viewers([connection("c1", clientId, "a-device")], ["c1"])).toEqual([]);
+  });
+
+  it("counts a chat client with no device as a reader nobody can name", () => {
+    expect(viewers([connection("c1", GATEWAY_CLIENT_IDS.WEBCHAT_UI)], ["c1"])).toEqual([
+      { deviceId: null, userId: null },
+    ]);
+  });
+
+  it("names nobody when the gateway runs without sign-in", () => {
+    expect(viewers([connection("c1", GATEWAY_CLIENT_IDS.WEBCHAT_UI, "sams-laptop")], ["c1"])).toEqual([
+      { deviceId: "sams-laptop", userId: null },
+    ]);
+  });
+
+  it("counts the live chat-UI connection that started the turn even if it momentarily unsubscribed", () => {
+    signedIn({ "franks-laptop": "frank" });
+    const liveUi = connection("conn-active-turn", GATEWAY_CLIENT_IDS.WEBCHAT_UI, "franks-laptop");
+    expect(
+      listChatViewers(
+        {
+          connections: () => [liveUi],
+          messageSubscribersOf: () => new Set(),
+        },
+        CHAT,
+        { initiatorConnId: "conn-active-turn" },
+      ),
+    ).toEqual([{ deviceId: "franks-laptop", userId: "frank" }]);
+  });
+
+  it("does not count the turn initiator once that chat-UI connection disconnects or if it is not a chat UI", () => {
+    signedIn({ "franks-laptop": "frank" });
+    expect(
+      listChatViewers(
+        {
+          connections: () => [],
+          messageSubscribersOf: () => new Set(),
+        },
+        CHAT,
+        { initiatorConnId: "conn-closed-tab" },
+      ),
+    ).toEqual([]);
+
+    const cli = connection("conn-cli", GATEWAY_CLIENT_IDS.CLI, "franks-laptop");
+    expect(
+      listChatViewers(
+        {
+          connections: () => [cli],
+          messageSubscribersOf: () => new Set(),
+        },
+        CHAT,
+        { initiatorConnId: "conn-cli" },
+      ),
+    ).toEqual([]);
+  });
+
+  it("finds subscribers stored under the canonical lowercase sessionKey when queried with mixed case", () => {
+    signedIn({ "franks-laptop": "frank" });
+    const liveUi = connection("c1", GATEWAY_CLIENT_IDS.WEBCHAT_UI, "franks-laptop");
+    expect(
+      listChatViewers(
+        {
+          connections: () => [liveUi],
+          messageSubscribersOf: (key) => new Set(key === CHAT ? ["c1"] : []),
+        },
+        CHAT.toUpperCase(),
+      ),
+    ).toEqual([{ deviceId: "franks-laptop", userId: "frank" }]);
+  });
+});
+
+describe("what kind of chat a reply finished in", () => {
+  it.each([
+    ["a chat in the web UI", "agent:main:webchat:6f0c2d5e", { chatKind: "chat", agentId: "main", onChannel: false }],
+    ["the main chat", "agent:main:main", { chatKind: "chat", agentId: "main", onChannel: false }],
+    ["a chat on Telegram", "agent:main:telegram:direct:12345", { chatKind: "chat", agentId: "main", onChannel: true }],
+    ["a chat on WhatsApp", "agent:main:whatsapp:direct:4915", { chatKind: "chat", agentId: "main", onChannel: true }],
+    ["a scheduled run", "agent:main:cron:nightly:run:1", { chatKind: "scheduled", agentId: "main", onChannel: false }],
+    ["a flow run", "agent:main:flowdown:invoice:run-1", { chatKind: "flow", agentId: "main", onChannel: false }],
+  ])("%s", (_name, sessionKey, expected) => {
+    expect(readReplyChatFacts(sessionKey)).toMatchObject({
+      ...expected,
+      startedElsewhere: false,
+      voiceCallLive: false,
+    });
+  });
+
+  it("always has a name to put in the title", () => {
+    expect(readReplyChatFacts("agent:main:webchat:6f0c2d5e").agentName.length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ["an ACP harness worker (agy-pc)", "agent:agy-pc:acp:e44ad7d7-9951-42fa-89c9-b5cd3a5fe57b"],
+    ["an ACP harness worker (arc-coder)", "agent:arc-coder:acp:5d06abdb"],
+    ["a subagent session", "agent:arc-manager:subagent:a2a-c43eb3df"],
+    ["a nested subagent session", "agent:main:aa:x:subagent:y"],
+    ["an agent-to-agent session", "agent:main:a2a:digest-1"],
+  ])("marks %s as a worker session", (_name, sessionKey) => {
+    expect(readReplyChatFacts(sessionKey).workerSession).toBe(true);
+  });
+
+  it("marks sessions with a parent in the index as worker sessions and keeps root operator chats clear", () => {
+    setChatCatalogDbPathForTests(":memory:");
+    const rootChat = "agent:main:aa:operator-root";
+    const childChat = "agent:main:aa:spawned-child";
+    const leadOnlyChat = "agent:main:aa:lead-linked";
+    sessionIndexSetLineage(rootChat, { leadKey: null, rootKey: rootChat, depth: 0 });
+    sessionIndexSetLineage(childChat, { leadKey: rootChat, rootKey: rootChat, depth: 1 });
+    sessionIndexSetLineage(leadOnlyChat, { leadKey: rootChat, rootKey: rootChat, depth: 0 });
+
+    expect(readReplyChatFacts(rootChat).workerSession).toBeUndefined();
+    expect(readReplyChatFacts(childChat).workerSession).toBe(true);
+    expect(readReplyChatFacts(leadOnlyChat).workerSession).toBe(true);
+  });
+});
+
+describe("gateway.notifications.replyAlerts.enabled config schema (T-2b616525581c)", () => {
+  it("accepts boolean enabled and rejects unknown sibling keys", () => {
+    const off = PlayerOneSchema.safeParse({ gateway: { notifications: { replyAlerts: { enabled: false } } } });
+    expect(off.success).toBe(true);
+
+    const on = PlayerOneSchema.safeParse({ gateway: { notifications: { replyAlerts: { enabled: true } } } });
+    expect(on.success).toBe(true);
+
+    const bad = PlayerOneSchema.safeParse({ gateway: { notifications: { replyAlerts: { enabled: "nope" } } } });
+    expect(bad.success).toBe(false);
+
+    const extra = PlayerOneSchema.safeParse({ gateway: { notifications: { replyAlerts: { unknown: true } } } });
+    expect(extra.success).toBe(false);
+  });
+});

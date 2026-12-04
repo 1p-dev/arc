@@ -23,4 +23,10 @@ describe("the Settings surface", () => {
     expect(settings).not.toMatch(/id: "admin-site"/);
     expect(settings).not.toMatch(/Restart Runtime|Flush Caches/);
   });
+
+  it("imports no individual Admin tab bodies so each route bundles only its own tab", () => {
+    expect(settings).not.toMatch(
+      /ProvidersSection|MemoryAccountsSection|ProviderStatusBar|RoutingSection|MemoryModelsSection|DecisionModelsSection|DevelopmentTestingSection|provider-add-trigger/,
+    );
+  });
 });
