@@ -258,7 +258,7 @@ describe("pinned @profileId chain entry display on Routing & Models", () => {
     const tileState = headerChipTileState(
       {
         key: "google-antigravity:via:cliproxy:a8",
-        family: "google-antigravity",
+        family: "Antigravity",
         providerId: "google-antigravity",
         profileId: "google-antigravity:via:cliproxy:a8",
         name: "D2",
