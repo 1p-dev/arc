@@ -75,6 +75,7 @@ describe("Sign in a phone", () => {
       await screen.findByText("The phone used the code. It is in Devices once it has signed in.", {}, { timeout: 5000 }),
     ).toBeTruthy();
     cleanup();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(state.withdrawDeviceCode).not.toHaveBeenCalled();
   }, 15_000);
 
@@ -94,7 +95,7 @@ describe("Sign in a phone", () => {
     await waitFor(() => expect(state.createDeviceCode).toHaveBeenCalledTimes(2));
     await screen.findByRole("img", { name: "QR code to sign in Sidekick on your phone" });
     cleanup();
-    expect(state.withdrawDeviceCode).toHaveBeenLastCalledWith("second");
+    await waitFor(() => expect(state.withdrawDeviceCode).toHaveBeenLastCalledWith("second"));
   });
 
   it("a phone that is not the person's spends the code", async () => {
