@@ -199,10 +199,7 @@ describe("usageMeterStrategy with Anthropic extra usage", () => {
 });
 
 describe("usageMeterStrategy with multi-group Antigravity accounts", () => {
-  function agSnapshot(
-    status: ProviderUsageSnapshot["status"],
-    windows: UsageWindow[],
-  ): ProviderUsageSnapshot {
+  function agSnapshot(status: ProviderUsageSnapshot["status"], windows: UsageWindow[]): ProviderUsageSnapshot {
     return {
       provider: "google-antigravity",
       displayName: "Antigravity",

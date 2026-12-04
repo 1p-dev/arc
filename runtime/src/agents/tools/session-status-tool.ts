@@ -9,12 +9,12 @@ import { findSessionEntriesBySessionId } from "../../config/sessions.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { resolveGatewaySessionStoreTargets } from "../../gateway/session-utils.js";
 import { canonicalizeSessionKeyForAgent } from "../../gateway/session-utils.lookup.js";
+import { isMeteredVirtualAccountCredential } from "../../infra/provider-usage.auth.js";
 import {
   formatUsageWindowSummary,
   loadProviderUsageSummary,
   resolveUsageProviderId,
 } from "../../infra/provider-usage.js";
-import { isMeteredVirtualAccountCredential } from "../../infra/provider-usage.auth.js";
 import {
   buildAgentMainSessionKey,
   DEFAULT_AGENT_ID,
