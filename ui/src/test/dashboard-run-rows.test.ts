@@ -206,9 +206,10 @@ describe("the bar for running work", () => {
   });
 
   it("shows Paused: disk on a background waiter held by disk-critical (T-1202)", () => {
+    const holds = [{ key: "disk-critical", reason: "disk critical: free space is nearly exhausted", sinceMs: NOW - 5_000 }];
     const held = queuedRunFromWaiter(
       { class: "background", sessionKey: "agent:daedalus:subagent:a2a-roller", enqueuedAtMs: NOW, position: 1 },
-      [{ key: "disk-critical", reason: "disk critical: free space is nearly exhausted", sinceMs: NOW - 5_000 }],
+      holds,
     )!;
     expect(held.phase).toBe("paused");
     expect(held.phaseLabel).toBe("Paused: disk");
@@ -217,6 +218,12 @@ describe("the bar for running work", () => {
       bar: { shape: "held" },
       status: "Paused: disk",
     });
+
+    const operatorWaiter = queuedRunFromWaiter(
+      { class: "background", sessionKey: "agent:daedalus:subagent:a2a-roller", enqueuedAtMs: NOW, position: 2, operator: true },
+      holds,
+    )!;
+    expect(operatorWaiter.phase).toBe("queued");
   });
 
   it("orders work waiting on the operator first, then newest, then the queue", () => {
