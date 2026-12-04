@@ -1,6 +1,19 @@
-import { describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { writeMigratedProfiles } from "../agents/routing/migration-redirects.js";
+import { setRoutingDbPathForTests } from "../agents/routing/store.js";
+import { SessionStore } from "../config/sessions/session-store.js";
+import { saveSessionStore } from "../config/sessions/store.js";
 import type { SessionEntry } from "../config/sessions/types.js";
-import { harnessAccountsOf, resolveSessionAccount, withHarnessAccount } from "./session-account.js";
+import { settleOffPathEntryWrites } from "./off-path-entry-writes.js";
+import {
+  harnessAccountsOf,
+  redirectMigratedSessionAccount,
+  resolveSessionAccount,
+  withHarnessAccount,
+} from "./session-account.js";
 
 // Account placement part 3: every session's account is on record, and one reader says which it is. The row's override
 // (the placer's or the operator's pick), else the harness endpoint's pin, else the account the last request went out on.
@@ -228,5 +241,121 @@ describe("the harness pin on the row", () => {
       anthropic: { profileId: "anthropic:d4", at: 2 },
     });
     expect(withHarnessAccount(entry, "openai-codex", undefined)).toBeUndefined();
+  });
+});
+
+describe("lazy single-session redirect via migrated_profiles", () => {
+  const tempDirs: string[] = [];
+
+  function withRoutingDb(): string {
+    const dir = mkdtempSync(join(tmpdir(), "session-account-redirect-"));
+    tempDirs.push(dir);
+    setRoutingDbPathForTests(join(dir, "routing.db"));
+    return dir;
+  }
+
+  afterEach(async () => {
+    await settleOffPathEntryWrites();
+    setRoutingDbPathForTests(null);
+    while (tempDirs.length > 0) {
+      rmSync(tempDirs.pop()!, { recursive: true, force: true });
+    }
+  });
+
+  it("lazily resolves and rewrites migrated authProfileOverride and harnessAccounts on a single session", async () => {
+    const dir = withRoutingDb();
+    writeMigratedProfiles({
+      "cliproxy:a1": "anthropic:via:cliproxy:a1",
+      "cliproxy:a2": "openai-codex:via:cliproxy:a2",
+    });
+
+    const storePath = join(dir, "sessions.json");
+    const sessionKey = "agent:main:aa:chat-redirect";
+    const entry: SessionEntry = {
+      sessionId: "s-1",
+      updatedAt: 100,
+      authProfileOverride: "cliproxy:a1",
+      authProfileOverrideSource: "user",
+      harnessAccounts: {
+        cliproxy: { profileId: "cliproxy:a2", at: 50 },
+      },
+    };
+    await saveSessionStore(storePath, { [sessionKey]: entry });
+
+    const resolved = resolveSessionAccount(entry, "anthropic", { storePath, sessionKey });
+    expect(resolved).toEqual({
+      profileId: "anthropic:via:cliproxy:a1",
+      source: "override-user",
+    });
+    expect(entry.authProfileOverride).toBe("anthropic:via:cliproxy:a1");
+    expect(entry.harnessAccounts).toEqual({
+      "openai-codex": { profileId: "openai-codex:via:cliproxy:a2", at: 50 },
+    });
+
+    await settleOffPathEntryWrites();
+    const persisted = SessionStore.get(storePath, sessionKey);
+    expect(persisted?.authProfileOverride).toBe("anthropic:via:cliproxy:a1");
+    expect(persisted?.harnessAccounts).toEqual({
+      "openai-codex": { profileId: "openai-codex:via:cliproxy:a2", at: 50 },
+    });
+  });
+
+  it("redirects harnessAccounts on provider-specific lookup even without store persistence", () => {
+    withRoutingDb();
+    writeMigratedProfiles({
+      "cliproxy:a1": "anthropic:via:cliproxy:a1",
+    });
+
+    const entry = {
+      harnessAccounts: {
+        cliproxy: { profileId: "cliproxy:a1", at: 20 },
+      },
+    };
+    expect(resolveSessionAccount(entry, "anthropic")).toEqual({
+      profileId: "anthropic:via:cliproxy:a1",
+      source: "harness-pin",
+    });
+    expect(entry.harnessAccounts).toEqual({
+      anthropic: { profileId: "anthropic:via:cliproxy:a1", at: 20 },
+    });
+  });
+
+  it("preserves concurrent operator updates via compare-and-swap when persisting a lazy redirect", async () => {
+    const dir = withRoutingDb();
+    writeMigratedProfiles({
+      "cliproxy:a1": "anthropic:via:cliproxy:a1",
+    });
+
+    const storePath = join(dir, "sessions.json");
+    const sessionKey = "agent:main:aa:chat-cas";
+    // Store already moved to a newer direct account before the stale row's lazy write runs.
+    await saveSessionStore(storePath, {
+      [sessionKey]: {
+        sessionId: "s-2",
+        updatedAt: 200,
+        authProfileOverride: "anthropic:direct",
+        authProfileOverrideSource: "user",
+      },
+    });
+
+    const staleRow = {
+      authProfileOverride: "cliproxy:a1",
+      authProfileOverrideSource: "user",
+    };
+    expect(redirectMigratedSessionAccount({ entry: staleRow, storePath, sessionKey })).toBe(true);
+    await settleOffPathEntryWrites();
+
+    const persisted = SessionStore.get(storePath, sessionKey);
+    expect(persisted?.authProfileOverride).toBe("anthropic:direct");
+  });
+
+  it("handles frozen rows cleanly without throwing while returning the redirected profile ID", () => {
+    withRoutingDb();
+    writeMigratedProfiles({ "cliproxy:a1": "anthropic:via:cliproxy:a1" });
+    const frozen = Object.freeze({ authProfileOverride: "cliproxy:a1", authProfileOverrideSource: "auto" as const });
+    expect(resolveSessionAccount(frozen, "anthropic")).toEqual({
+      profileId: "anthropic:via:cliproxy:a1",
+      source: "override-auto",
+    });
   });
 });

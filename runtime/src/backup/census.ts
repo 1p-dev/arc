@@ -357,7 +357,7 @@ export const CENSUS: readonly CensusEntry[] = [
   pathOwner("leave", "state", "usage.db-*", LIVE_DB_FILE),
   snapshot("state", "providers.db", "Provider connections and their order."),
   pathOwner("leave", "state", "providers.db-*", LIVE_DB_FILE),
-  snapshot("state", "routing.db", "The model router's lists, rules and settings."),
+  snapshot("state", "routing.db", "The model router's lists, rules, account pools, agent pools and settings."),
   pathOwner("leave", "state", "routing.db-*", LIVE_DB_FILE),
   snapshot("state", "team-chat.db", "Team chat threads and posts."),
   pathOwner("leave", "state", "team-chat.db-*", LIVE_DB_FILE),
