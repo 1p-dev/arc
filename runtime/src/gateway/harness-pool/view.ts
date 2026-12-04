@@ -81,6 +81,7 @@ export type HarnessReadyAccountPreview = {
   state: "ready" | "cooling" | "parked" | "signed-out";
   via?: string;
   viaLabel?: string;
+  viaRef?: string;
 };
 
 export type HarnessPoolView = {
@@ -318,10 +319,10 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
     const readyAccounts: HarnessReadyAccountPreview[] = [];
     if (bound && store) {
       const storedAccounts = readStoredAccounts(store);
-      const usagePlanByProfile = new Map<string, string>();
+      const usagePlanByProfile = new Map<string, { plan: string; viaRef: string }>();
       for (const snap of peekProviderUsageSnapshots(deps.now)) {
-        if (snap.profileId && snap.plan) {
-          usagePlanByProfile.set(snap.profileId, snap.plan);
+        if (snap.profileId && snap.plan && snap.viaRef && !snap.stale && !snap.error) {
+          usagePlanByProfile.set(snap.profileId, { plan: snap.plan, viaRef: snap.viaRef });
         }
       }
       for (const profileId of bound.pool.accountOrder) {
@@ -335,16 +336,23 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
         const rawStoredAccount = storedAccounts[profileId];
         const storedViaRef =
           typeof rawStoredAccount?.details?.viaRef === "string" ? rawStoredAccount.details.viaRef.trim() : undefined;
-        const validStoredAccount =
-          isVirtual && storedViaRef && storedViaRef !== cred.via.ref ? undefined : rawStoredAccount;
+        const validStoredAccount = isVirtual
+          ? storedViaRef === cred.via.ref
+            ? rawStoredAccount
+            : undefined
+          : rawStoredAccount;
+        const observedUsage = isVirtual ? usagePlanByProfile.get(profileId) : undefined;
+        const matchedUsagePlan =
+          isVirtual && cred.accountKind !== "api" && observedUsage && observedUsage.viaRef === cred.via.ref
+            ? observedUsage.plan
+            : undefined;
         const planLabel = isVirtual
-          ? formatVirtualAccountPlanLabel(
-              provider,
-              validStoredAccount?.planLabel ??
-                validStoredAccount?.plan ??
-                cred.display?.plan ??
-                usagePlanByProfile.get(profileId),
-            )
+          ? cred.accountKind === "api"
+            ? undefined
+            : formatVirtualAccountPlanLabel(
+                provider,
+                cred.display?.plan ?? validStoredAccount?.planLabel ?? validStoredAccount?.plan ?? matchedUsagePlan,
+              )
           : validStoredAccount?.planLabel;
         const parked = isOperatorDisableActive(store.operatorDisabled?.[profileId], deps.now);
         const dead = hasTerminalOAuthRefreshEvidence(store.usageStats?.[profileId]?.oauthRefreshFailure);
@@ -364,7 +372,7 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
             ...(label ? { label } : {}),
             ...(planLabel ? { planLabel } : {}),
             state,
-            ...(isVirtual ? { via: cred.via.adapter, viaLabel: cred.via.label } : {}),
+            ...(isVirtual ? { via: cred.via.adapter, viaLabel: cred.via.label, viaRef: cred.via.ref } : {}),
           });
         }
       }

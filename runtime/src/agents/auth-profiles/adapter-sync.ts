@@ -230,6 +230,10 @@ function clearPerProfileStoreState(store: AuthProfileStore, profileId: string): 
   if (store.usageStats) {
     delete store.usageStats[profileId];
   }
+  const storeWithAccounts = store as AuthProfileStore & { accounts?: Record<string, unknown> };
+  if (storeWithAccounts.accounts) {
+    delete storeWithAccounts.accounts[profileId];
+  }
 }
 
 type CapturedPerProfileState = {
@@ -240,9 +244,11 @@ type CapturedPerProfileState = {
   operatorDisabled?: NonNullable<AuthProfileStore["operatorDisabled"]>[string];
   ownerBilling?: NonNullable<AuthProfileStore["ownerBilling"]>[string];
   usageStats?: NonNullable<AuthProfileStore["usageStats"]>[string];
+  account?: unknown;
 };
 
 function capturePerProfileStoreState(store: AuthProfileStore, profileId: string): CapturedPerProfileState {
+  const storeWithAccounts = store as AuthProfileStore & { accounts?: Record<string, unknown> };
   return {
     ...(store.accountPlace?.[profileId] !== undefined ? { accountPlace: store.accountPlace[profileId] } : {}),
     ...(store.accountKindPlaces?.[profileId] !== undefined
@@ -260,6 +266,9 @@ function capturePerProfileStoreState(store: AuthProfileStore, profileId: string)
       : {}),
     ...(store.usageStats?.[profileId] !== undefined
       ? { usageStats: structuredClone(store.usageStats[profileId]) }
+      : {}),
+    ...(storeWithAccounts.accounts?.[profileId] !== undefined
+      ? { account: structuredClone(storeWithAccounts.accounts[profileId]) }
       : {}),
   };
 }
@@ -290,6 +299,10 @@ function restorePerProfileStoreState(
   }
   if (captured.usageStats !== undefined) {
     store.usageStats = { ...store.usageStats, [profileId]: structuredClone(captured.usageStats) };
+  }
+  if (captured.account !== undefined) {
+    const storeWithAccounts = store as AuthProfileStore & { accounts?: Record<string, unknown> };
+    storeWithAccounts.accounts = { ...storeWithAccounts.accounts, [profileId]: structuredClone(captured.account) };
   }
 }
 
@@ -360,6 +373,10 @@ function removeOrphanedVirtualAccounts(
     const parent = store.profiles[stored.via.connectionProfileId];
     if (!parent || parent.type !== "api_key") {
       delete store.profiles[profileId];
+      const storeWithAccounts = store as AuthProfileStore & { accounts?: Record<string, unknown> };
+      if (storeWithAccounts.accounts) {
+        delete storeWithAccounts.accounts[profileId];
+      }
       result.removed.push(profileId);
     }
   }

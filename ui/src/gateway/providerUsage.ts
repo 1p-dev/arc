@@ -149,6 +149,8 @@ export type ProviderUsageSnapshot = {
   externalCooldown?: ProviderUsageExternalCooldown;
   /** Optional adapter/router transport display label (e.g. "CLIProxyAPI"), shown inside detail popups only. */
   viaLabel?: string;
+  /** Stable adapter-side account handle (`via.ref`), stamped on virtual-account snapshots. */
+  viaRef?: string;
   /** A harness's own sign-in on a paired computer (Antigravity CLI: one per computer, shared by the agents there),
    *  not an account of Arc's: it has no profileId, so no Used for answer and no cooldown of Arc's to clear (runtime
    *  `runtime/src/acp/harness-client/antigravity/usage.ts`). */

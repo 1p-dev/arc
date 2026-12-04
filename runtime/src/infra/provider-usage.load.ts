@@ -46,11 +46,12 @@ type UsageSummaryOptions = {
 function stampAccountIdentity(snapshot: ProviderUsageSnapshot, auth: ProviderAuth): ProviderUsageSnapshot {
   const usageKind = snapshot.usageKind ?? auth.usageKind;
   const viaLabel = snapshot.viaLabel ?? auth.viaLabel;
+  const viaRef = snapshot.viaRef ?? auth.virtualAccount?.via.ref;
   if (!auth.profileId && !auth.account) {
     return usageKind && snapshot.usageKind !== usageKind
-      ? { ...snapshot, usageKind, ...(viaLabel ? { viaLabel } : {}) }
-      : viaLabel && snapshot.viaLabel !== viaLabel
-        ? { ...snapshot, viaLabel }
+      ? { ...snapshot, usageKind, ...(viaLabel ? { viaLabel } : {}), ...(viaRef ? { viaRef } : {}) }
+      : (viaLabel && snapshot.viaLabel !== viaLabel) || (viaRef && snapshot.viaRef !== viaRef)
+        ? { ...snapshot, ...(viaLabel ? { viaLabel } : {}), ...(viaRef ? { viaRef } : {}) }
         : snapshot;
   }
   return {
@@ -58,6 +59,7 @@ function stampAccountIdentity(snapshot: ProviderUsageSnapshot, auth: ProviderAut
     profileId: snapshot.profileId ?? auth.profileId,
     accountLabel: snapshot.accountLabel ?? auth.displayName ?? auth.account?.email ?? auth.account?.name,
     ...(viaLabel ? { viaLabel } : {}),
+    ...(viaRef ? { viaRef } : {}),
     accountId: snapshot.accountId ?? auth.account?.accountId ?? auth.accountId,
     plan: snapshot.plan ?? auth.account?.planLabel ?? auth.account?.plan,
     ...(usageKind ? { usageKind } : {}),
@@ -294,7 +296,7 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
           expectedIdentity,
         }).catch(() => {});
       }
-      if (auth.virtualAccount && snapshot.plan) {
+      if (auth.virtualAccount) {
         await syncVirtualAccountPlanFromUsageSnapshot({
           snapshot,
           agentDir: opts.agentDir,

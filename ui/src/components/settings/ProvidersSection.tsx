@@ -19,6 +19,7 @@ import {
   providerUsageIndicatesSignedOut,
   type CooldownRouterHold,
   type ProviderIssue,
+  type ProviderUsageSnapshot,
 } from "@/gateway/providerUsage";
 import { useProviderCooldowns, useProviderHealth, useProviderUsage } from "@/gateway/jobsApi";
 import { accountTestFailureTitle, accountTestPassLine, testAccount } from "@/gateway/accountTest";
@@ -222,6 +223,16 @@ type ProviderInfo = {
   billing?: unknown;
   billingPhrase?: BillingPhrase;
 };
+
+function usagePlanForVirtualRow(
+  row: Pick<ProviderInfo, "id" | "via" | "accountKind">,
+  snapshots: readonly ProviderUsageSnapshot[] | undefined,
+): string | undefined {
+  if (!row.via || row.accountKind === "api") return undefined;
+  const snap = snapshots?.find((candidate) => candidate.profileId === row.id);
+  if (!snap || snap.stale || snap.error || !snap.viaRef || snap.viaRef !== row.via.ref) return undefined;
+  return snap.plan;
+}
 
 function connectionDisconnectCountOf(res: {
   ok: boolean;
@@ -806,9 +817,7 @@ export function ProvidersSection({
     const machineUsage = machine
       ? machineSignInUsage(providerUsage?.providers, { profileId: row.id, nodeId: machine.nodeId })
       : undefined;
-    const usagePlan = isViaAccount(row)
-      ? providerUsage?.providers?.find((snap) => snap.profileId === row.id)?.plan
-      : undefined;
+    const usagePlan = usagePlanForVirtualRow(row, providerUsage?.providers);
     const machineComputer = machine ? computerOf(machine, machineUsage) : undefined;
     const tag = accountRowTag(row, {
       routerLabel: routerNameFor(row),
@@ -1928,9 +1937,7 @@ export function ProvidersSection({
   const selectablePoolAccounts: PoolSelectableAccount[] = useMemo(
     () =>
       accountEntries.map((row) => {
-        const usagePlan = isViaAccount(row)
-          ? providerUsage?.providers?.find((snap) => snap.profileId === row.id)?.plan
-          : undefined;
+        const usagePlan = usagePlanForVirtualRow(row, providerUsage?.providers);
         return {
           id: row.id,
           name: accountName(row),
@@ -2133,7 +2140,9 @@ export function ProvidersSection({
           }
         : undefined;
 
-    const usagePlan = providerUsage?.providers?.find((snap) => snap.profileId === p.id)?.plan;
+    const usagePlan = isVia
+      ? usagePlanForVirtualRow(p, providerUsage?.providers)
+      : providerUsage?.providers?.find((snap) => snap.profileId === p.id && !snap.stale && !snap.error)?.plan;
     const planTier = p.account?.planLabel ?? usagePlan;
 
     return { p, providerName, routerName, planTier, statusBadge, actions, usedForProp };

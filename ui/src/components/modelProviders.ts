@@ -335,8 +335,10 @@ function credentialRank(row: {
   // one: they carry no `type` at all. They fill in only when the provider has
   // no profile row -- agreed seam with the server half of #524.
   if (row.source && row.source !== "profile") return 0;
-  // The rows that can prove a subscription (including virtual subscription accounts
-  // whose underlying transport credential is `api_key` with `accountKind: "subscription"`).
+  // Explicit runtime accountKind wins over transport credential type (virtual
+  // subscription accounts carry `type: "api_key"` with `accountKind: "subscription"`,
+  // while API virtual accounts stay at rank 2).
+  if (row.accountKind === "api") return 2;
   if (row.accountKind === "subscription" || row.accountKind === "included") return 3;
   if (SIGN_IN_CREDENTIAL_TYPES.includes(row.type ?? "") || row.accountPlan === true) return 3;
   if (row.type === "api_key" || row.type === "api-key") return 2;

@@ -163,11 +163,45 @@ type AuthProfileStoreWithAccounts = AuthProfileStore & {
   accounts?: Record<string, StoredVirtualAccountRecord>;
 };
 
+/** Providers whose tier comes from a separate best-effort profile call that may transiently miss. */
+const TRANSIENT_PLAN_PROFILE_PROVIDERS = new Set(["anthropic", "google-antigravity"]);
+
+function clearPersistedVirtualPlan(
+  accounts: Record<string, StoredVirtualAccountRecord> | undefined,
+  profileId: string,
+  viaRef: string,
+): boolean {
+  const prev = accounts?.[profileId];
+  if (!prev) {
+    return false;
+  }
+  const prevViaRef = typeof prev.details?.viaRef === "string" ? prev.details.viaRef.trim() : undefined;
+  const sameSlot = prevViaRef === viaRef;
+  if (!sameSlot) {
+    delete accounts[profileId];
+    return true;
+  }
+  if (prev.plan === undefined && prev.planLabel === undefined) {
+    return false;
+  }
+  const { plan: _plan, planLabel: _planLabel, ...rest } = prev;
+  if (!rest.email && !rest.orgName && !rest.accountId) {
+    delete accounts[profileId];
+  } else {
+    accounts[profileId] = rest;
+  }
+  return true;
+}
+
 /**
  * Persist an observed virtual-account plan tier (`snapshot.plan`, e.g. `"Claude Max 20x"`,
  * `"ChatGPT Plus"`, `"Google AI Pro"`) into `store.accounts[profileId]` keyed with
  * `details.viaRef` so `onboard.status` and `harnesses.pool.get` display the real tier immediately
  * without waiting for a fresh usage poll or fabricating unobserved tiers.
+ *
+ * Clears stale persisted tiers when `accountKind === "api"`, or when a fresh authoritative usage
+ * read reports no tier (preserving Claude/Antigravity's persisted tier across transient best-effort
+ * profile misses).
  */
 export async function syncVirtualAccountPlanFromUsageSnapshot(
   params: {
@@ -186,10 +220,6 @@ export async function syncVirtualAccountPlanFromUsageSnapshot(
   if (!profileId || params.snapshot.error || params.snapshot.refreshIssue || params.snapshot.stale === true) {
     return false;
   }
-  const rawPlan = typeof params.snapshot.plan === "string" ? params.snapshot.plan.trim() : "";
-  if (!rawPlan) {
-    return false;
-  }
   const currentStore = (params.store ??
     (deps.loadStore ?? loadAuthProfileStoreForRuntime)(params.agentDir)) as AuthProfileStoreWithAccounts;
   const currentCred = currentStore.profiles?.[profileId];
@@ -199,13 +229,64 @@ export async function syncVirtualAccountPlanFromUsageSnapshot(
   if (!matchesExpectedAccount(currentCred, params.snapshot, params.expectedIdentity)) {
     return false;
   }
-  const formattedPlan = formatVirtualAccountPlanLabel(currentCred.provider, rawPlan);
-  if (!formattedPlan) {
+  if (params.snapshot.viaRef && params.snapshot.viaRef !== currentCred.via.ref) {
     return false;
   }
+  const isApi = currentCred.accountKind === "api";
+  const rawPlan = isApi ? "" : typeof params.snapshot.plan === "string" ? params.snapshot.plan.trim() : "";
+  const formattedPlan = rawPlan ? formatVirtualAccountPlanLabel(currentCred.provider, rawPlan) : undefined;
+  const normalizedProvider = normalizeProviderId(currentCred.provider);
+  const shouldClear =
+    isApi ||
+    (!formattedPlan && !TRANSIENT_PLAN_PROFILE_PROVIDERS.has(normalizedProvider) && !currentCred.display?.plan);
+
   const existingAccount = currentStore.accounts?.[profileId];
   const existingViaRef =
     typeof existingAccount?.details?.viaRef === "string" ? existingAccount.details.viaRef.trim() : undefined;
+
+  if (shouldClear) {
+    const needsClear =
+      Boolean(existingAccount) &&
+      (existingViaRef !== currentCred.via.ref ||
+        existingAccount?.plan !== undefined ||
+        existingAccount?.planLabel !== undefined);
+    if (!needsClear) {
+      return false;
+    }
+    const update = deps.update ?? updateAuthProfileStoreWithLock;
+    let wrote = false;
+    await update({
+      ...(params.agentDir ? { agentDir: params.agentDir } : {}),
+      updater: (fresh) => {
+        const freshWithAccounts = fresh as AuthProfileStoreWithAccounts;
+        const cred = freshWithAccounts.profiles?.[profileId];
+        if (!cred || !isVirtualAccountCredential(cred)) {
+          return false;
+        }
+        if (!matchesExpectedAccount(cred, params.snapshot, params.expectedIdentity)) {
+          return false;
+        }
+        if (clearPersistedVirtualPlan(freshWithAccounts.accounts, profileId, cred.via.ref)) {
+          wrote = true;
+          return true;
+        }
+        return false;
+      },
+    });
+    const storeWithAccounts = params.store as AuthProfileStoreWithAccounts | undefined;
+    if (
+      wrote &&
+      storeWithAccounts?.profiles?.[profileId] &&
+      isVirtualAccountCredential(storeWithAccounts.profiles[profileId])
+    ) {
+      clearPersistedVirtualPlan(storeWithAccounts.accounts, profileId, storeWithAccounts.profiles[profileId].via.ref);
+    }
+    return wrote;
+  }
+
+  if (!formattedPlan) {
+    return false;
+  }
   if (existingAccount?.planLabel === formattedPlan && existingViaRef === currentCred.via.ref) {
     return false;
   }
@@ -217,7 +298,7 @@ export async function syncVirtualAccountPlanFromUsageSnapshot(
     updater: (fresh) => {
       const freshWithAccounts = fresh as AuthProfileStoreWithAccounts;
       const cred = freshWithAccounts.profiles?.[profileId];
-      if (!cred || !isVirtualAccountCredential(cred)) {
+      if (!cred || !isVirtualAccountCredential(cred) || cred.accountKind === "api") {
         return false;
       }
       if (!matchesExpectedAccount(cred, params.snapshot, params.expectedIdentity)) {
@@ -228,13 +309,13 @@ export async function syncVirtualAccountPlanFromUsageSnapshot(
       if (prev?.planLabel === formattedPlan && prevViaRef === cred.via.ref) {
         return false;
       }
-      const sameSlot = !prevViaRef || prevViaRef === cred.via.ref;
+      const sameSlot = prevViaRef === cred.via.ref;
       const baseDetails = sameSlot && prev?.details ? { ...prev.details } : {};
       freshWithAccounts.accounts ??= {};
       freshWithAccounts.accounts[profileId] = {
         ...(sameSlot && prev ? prev : {}),
         provider: cred.provider,
-        profileSource: cred.accountKind === "api" ? "api_key" : "oauth",
+        profileSource: "oauth",
         ...(cred.display?.email ? { email: cred.display.email } : {}),
         ...(cred.display?.orgName ? { orgName: cred.display.orgName } : {}),
         ...(cred.display?.accountId ? { accountId: cred.display.accountId } : {}),
@@ -256,12 +337,12 @@ export async function syncVirtualAccountPlanFromUsageSnapshot(
     const cred = storeWithAccounts.profiles[profileId];
     const prev = storeWithAccounts.accounts?.[profileId];
     const prevViaRef = typeof prev?.details?.viaRef === "string" ? prev.details.viaRef.trim() : undefined;
-    const sameSlot = !prevViaRef || prevViaRef === cred.via.ref;
+    const sameSlot = prevViaRef === cred.via.ref;
     storeWithAccounts.accounts ??= {};
     storeWithAccounts.accounts[profileId] = {
       ...(sameSlot && prev ? prev : {}),
       provider: cred.provider,
-      profileSource: cred.accountKind === "api" ? "api_key" : "oauth",
+      profileSource: "oauth",
       ...(cred.display?.email ? { email: cred.display.email } : {}),
       ...(cred.display?.orgName ? { orgName: cred.display.orgName } : {}),
       ...(cred.display?.accountId ? { accountId: cred.display.accountId } : {}),

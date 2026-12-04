@@ -346,4 +346,106 @@ describe("a harness's pool as the Admin Harnesses page reads it", () => {
       expect(view.readyAccounts).toEqual([]);
     }
   });
+
+  it("exposes virtual viaRef and enforces fail-closed persisted plans and fresh display.plan precedence in readyAccounts", async () => {
+    const virtualStore = (): AuthProfileStore =>
+      ({
+        version: 1,
+        profiles: {
+          "anthropic:via:cliproxy:a1": {
+            type: "api_key",
+            provider: "anthropic",
+            key: "inert-router-key", // secret-scan-ok: test fixture
+            accountKind: "subscription",
+            servedModels: ["claude-opus-5-5"],
+            servedKinds: ["chat"],
+            metadata: { displayName: "D1" },
+            display: { status: "active" },
+            via: {
+              adapter: "cliproxy",
+              connectionProfileId: "cliproxy:default",
+              prefix: "a1",
+              ref: "ref-a1",
+              label: "CLIProxyAPI",
+            },
+          },
+          "anthropic:via:cliproxy:a2": {
+            type: "api_key",
+            provider: "anthropic",
+            key: "inert-router-key", // secret-scan-ok: test fixture
+            accountKind: "subscription",
+            servedModels: ["claude-opus-5-5"],
+            servedKinds: ["chat"],
+            metadata: { displayName: "Legacy" },
+            display: { status: "active" },
+            via: {
+              adapter: "cliproxy",
+              connectionProfileId: "cliproxy:default",
+              prefix: "a2",
+              ref: "ref-a2",
+              label: "CLIProxyAPI",
+            },
+          },
+          "anthropic:via:cliproxy:a3": {
+            type: "api_key",
+            provider: "anthropic",
+            key: "inert-router-key", // secret-scan-ok: test fixture
+            accountKind: "subscription",
+            servedModels: ["claude-opus-5-5"],
+            servedKinds: ["chat"],
+            metadata: { displayName: "Downgraded" },
+            display: { plan: "free", status: "active" },
+            via: {
+              adapter: "cliproxy",
+              connectionProfileId: "cliproxy:default",
+              prefix: "a3",
+              ref: "ref-a3",
+              label: "CLIProxyAPI",
+            },
+          },
+        },
+        accounts: {
+          "anthropic:via:cliproxy:a1": {
+            provider: "anthropic",
+            profileSource: "oauth",
+            planLabel: "Claude Max 20x",
+            fetchedAt: NOW,
+            details: { viaRef: "ref-a1" },
+          },
+          // Missing details.viaRef -> must fail closed (P1-2).
+          "anthropic:via:cliproxy:a2": {
+            provider: "anthropic",
+            profileSource: "oauth",
+            planLabel: "Claude Max 20x",
+            fetchedAt: NOW,
+          },
+          // Fresh display.plan ("free") must beat stale persisted "Claude Max 20x" (P1-3).
+          "anthropic:via:cliproxy:a3": {
+            provider: "anthropic",
+            profileSource: "oauth",
+            planLabel: "Claude Max 20x",
+            fetchedAt: NOW,
+            details: { viaRef: "ref-a3" },
+          },
+        },
+      }) as unknown as AuthProfileStore;
+
+    const view = await readHarnessPoolView(
+      "claude",
+      deps({
+        store: virtualStore,
+        readRecord: () => ({ accounts: [], poolId: "default" }),
+      }),
+    );
+
+    const byId = new Map((view.readyAccounts ?? []).map((a) => [a.profileId, a]));
+    expect(byId.get("anthropic:via:cliproxy:a1")).toMatchObject({
+      via: "cliproxy",
+      viaLabel: "CLIProxyAPI",
+      viaRef: "ref-a1",
+      planLabel: "Claude Max 20x",
+    });
+    expect(byId.get("anthropic:via:cliproxy:a2")?.planLabel).toBeUndefined();
+    expect(byId.get("anthropic:via:cliproxy:a3")?.planLabel).toBe("Claude Free");
+  });
 });

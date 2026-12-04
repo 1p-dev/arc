@@ -42,7 +42,9 @@ export type HarnessReadyAccount = {
   provider: string;
   label?: string;
   planLabel?: string;
+  via?: string;
   viaLabel?: string;
+  viaRef?: string;
   phrase?: BillingPhrase;
   canBill?: boolean;
   state: HarnessPoolEntryState | "disabled-in-router" | "router-down" | "not-serving";

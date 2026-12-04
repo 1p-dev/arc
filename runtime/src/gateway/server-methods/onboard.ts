@@ -181,14 +181,14 @@ export function withVirtualUsagePlans(status: OnboardStatus, snapshots = peekPro
   if (snapshots.length === 0) {
     return status;
   }
-  const planByProfile = new Map<string, string>();
+  const planByProfile = new Map<string, { plan: string; viaRef: string }>();
   for (const snap of snapshots) {
-    if (!snap.profileId || !snap.plan) {
+    if (!snap.profileId || !snap.plan || !snap.viaRef || snap.stale || snap.error) {
       continue;
     }
     const formatted = formatVirtualAccountPlanLabel(snap.provider, snap.plan);
     if (formatted) {
-      planByProfile.set(snap.profileId, formatted);
+      planByProfile.set(snap.profileId, { plan: formatted, viaRef: snap.viaRef });
     }
   }
   if (planByProfile.size === 0) {
@@ -197,11 +197,11 @@ export function withVirtualUsagePlans(status: OnboardStatus, snapshots = peekPro
   return {
     ...status,
     providers: status.providers.map((row) => {
-      if (!row.via || row.account?.planLabel) {
+      if (!row.via || row.accountKind === "api" || row.account?.planLabel) {
         return row;
       }
-      const observedPlan = planByProfile.get(row.id);
-      if (!observedPlan) {
+      const observed = planByProfile.get(row.id);
+      if (!observed || observed.viaRef !== row.via.ref) {
         return row;
       }
       return {
@@ -209,11 +209,11 @@ export function withVirtualUsagePlans(status: OnboardStatus, snapshots = peekPro
         account: {
           ...(row.account ?? {
             provider: row.provider,
-            profileSource: row.accountKind === "api" ? ("api_key" as const) : ("oauth" as const),
+            profileSource: "oauth" as const,
             fetchedAt: 0,
           }),
-          plan: row.account?.plan ?? observedPlan,
-          planLabel: observedPlan,
+          plan: row.account?.plan ?? observed.plan,
+          planLabel: observed.plan,
         },
       };
     }),

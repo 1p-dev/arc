@@ -403,6 +403,17 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
     });
     expect(onDisconnect).toHaveBeenCalledTimes(1);
 
+    // Seed cached store.accounts entries for the router's virtual profiles; disconnecting must drop them (P1-3).
+    const beforeDisconnect = readStore() as AuthProfileStore & {
+      accounts?: Record<string, { planLabel?: string; details?: { viaRef?: string } }>;
+    };
+    beforeDisconnect.accounts = {
+      "anthropic:via:cliproxy:a1": { planLabel: "Claude Max 20x", details: { viaRef: "ref-claude-1" } },
+      "openai-codex:via:cliproxy:a6": { planLabel: "ChatGPT Plus", details: { viaRef: "ref-codex-6" } },
+    };
+    fs.writeFileSync(authPath, JSON.stringify(beforeDisconnect), "utf8");
+    clearRuntimeAuthProfileStoreSnapshots();
+
     // Disconnecting `cliproxy` removes parent + all its `:via:cliproxy:*` virtual accounts (and marks them derived).
     const routerDel = await deleteAuthProfilesForProvider({ provider: "cliproxy", agentDir });
     expect(routerDel.status).toBe("updated");
@@ -417,7 +428,10 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
         "openai-codex:via:cliproxy:a6",
       ]);
     }
-    expect(Object.keys(readStore().profiles)).toEqual([]);
+    const afterDisconnect = readStore() as AuthProfileStore & { accounts?: Record<string, unknown> };
+    expect(Object.keys(afterDisconnect.profiles)).toEqual([]);
+    expect(afterDisconnect.accounts?.["anthropic:via:cliproxy:a1"]).toBeUndefined();
+    expect(afterDisconnect.accounts?.["openai-codex:via:cliproxy:a6"]).toBeUndefined();
   });
 
   it("refuses solo removal of a virtual account in handleOnboardAuthRemove", async () => {
@@ -930,5 +944,62 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
     // Neither swapped live ID is written as a cyclic redirect in migrated_profiles.
     expect(lookupMigratedProfile(idA1)).toBeUndefined();
     expect(lookupMigratedProfile(idA2)).toBeUndefined();
+  });
+
+  it("clears store.accounts[profileId] on vacate, removal, and orphan cleanup while preserving it across prefix rename (P1-3)", () => {
+    type StoreWithAccounts = AuthProfileStore & {
+      accounts?: Record<string, { planLabel?: string; details?: { viaRef?: string } }>;
+    };
+    const store: StoreWithAccounts = {
+      version: 1,
+      profiles: {
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", keyRef: KEY_REF },
+      },
+    };
+    applyAdapterAccountsToStore(store, {
+      adapterId: "cliproxy",
+      provider: "cliproxy",
+      snapshots: [claudeSnapshot({ ref: "ref-a1", prefix: "a1" }), codexSnapshot({ ref: "ref-a6", prefix: "a6" })],
+      now: NOW,
+    });
+    store.accounts = {
+      "anthropic:via:cliproxy:a1": { planLabel: "Claude Max 20x", details: { viaRef: "ref-a1" } },
+      "openai-codex:via:cliproxy:a6": { planLabel: "ChatGPT Plus", details: { viaRef: "ref-a6" } },
+    };
+
+    // Rename a1 -> a9 (same via.ref), remove a6: a1's account entry moves to a9; a6's entry is deleted.
+    applyAdapterAccountsToStore(store, {
+      adapterId: "cliproxy",
+      provider: "cliproxy",
+      snapshots: [claudeSnapshot({ ref: "ref-a1", prefix: "a9" })],
+      now: NOW + 1000,
+    });
+    expect(store.accounts["anthropic:via:cliproxy:a1"]).toBeUndefined();
+    expect(store.accounts["anthropic:via:cliproxy:a9"]).toEqual({
+      planLabel: "Claude Max 20x",
+      details: { viaRef: "ref-a1" },
+    });
+    expect(store.accounts["openai-codex:via:cliproxy:a6"]).toBeUndefined();
+
+    // Replace a9 with a different via.ref ("ref-a9-new"): stale account entry is deleted on vacate.
+    applyAdapterAccountsToStore(store, {
+      adapterId: "cliproxy",
+      provider: "cliproxy",
+      snapshots: [claudeSnapshot({ ref: "ref-a9-new", prefix: "a9" })],
+      now: NOW + 2000,
+    });
+    expect(store.accounts["anthropic:via:cliproxy:a9"]).toBeUndefined();
+
+    // Orphan cleanup when parent connection disappears also removes store.accounts[profileId].
+    store.accounts["anthropic:via:cliproxy:a9"] = { planLabel: "Claude Max 5x", details: { viaRef: "ref-a9-new" } };
+    delete store.profiles["cliproxy:default"];
+    applyAdapterAccountsToStore(store, {
+      adapterId: "cliproxy",
+      provider: "cliproxy",
+      snapshots: [claudeSnapshot({ ref: "ref-a9-new", prefix: "a9" })],
+      now: NOW + 3000,
+    });
+    expect(store.profiles["anthropic:via:cliproxy:a9"]).toBeUndefined();
+    expect(store.accounts["anthropic:via:cliproxy:a9"]).toBeUndefined();
   });
 });

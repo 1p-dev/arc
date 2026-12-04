@@ -117,6 +117,8 @@ export type ProviderUsageSnapshot = {
   accountLabel?: string;
   /** Optional transport adapter label (e.g. `"CLIProxyAPI"`) shown in popup detail, kept separate from `accountLabel`. */
   viaLabel?: string;
+  /** Stable adapter-side account handle (`via.ref`), stamped on virtual-account snapshots to prevent cross-account bleed. */
+  viaRef?: string;
   /** Provider account id (e.g. the ChatGPT account id), when known. */
   accountId?: string;
   /** Standard account status reported by the provider or transport adapter. */

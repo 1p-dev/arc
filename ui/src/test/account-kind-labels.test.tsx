@@ -144,10 +144,17 @@ describe("the account kind of an onboard.status row", () => {
     expect(accountKindFor(virtualAg)).toBe("subscription");
     expect(isSubscriptionServed(virtualAg)).toBe(true);
     const collapsed = collapseProviderRows([
-      { provider: "google-antigravity", source: "profile", type: "api_key" },
+      { provider: "google-antigravity", source: "profile", type: "api_key", accountKind: "api" },
       virtualAg,
     ]);
     expect(accountKindFor(providerRow(collapsed, "google-antigravity"))).toBe("subscription");
+
+    // Explicit accountKind="api" ranks below subscription even if paired with an OAuth/subscription sibling.
+    const apiFirst = collapseProviderRows([
+      { provider: "anthropic", source: "profile", type: "oauth", accountKind: "api" },
+      { provider: "anthropic", source: "profile", type: "api_key", accountKind: "subscription" },
+    ]);
+    expect(accountKindFor(providerRow(apiFirst, "anthropic"))).toBe("subscription");
   });
 });
 

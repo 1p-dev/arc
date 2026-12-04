@@ -982,6 +982,7 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
       const virtualCred = isVirtualAccountCredential(c as CoreAuthProfileCredential)
         ? (c as CoreAuthProfileCredential & {
             via: VirtualAccountVia;
+            accountKind: AccountKind;
             display?: { email?: string; plan?: string; orgName?: string; accountId?: string; status?: string };
           })
         : undefined;
@@ -989,28 +990,38 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
       const rawStoredAccount = store.accounts?.[profileId];
       const storedViaRef =
         typeof rawStoredAccount?.details?.viaRef === "string" ? rawStoredAccount.details.viaRef.trim() : undefined;
-      const validStoredAccount =
-        virtualCred && storedViaRef && storedViaRef !== virtualCred.via.ref ? undefined : rawStoredAccount;
+      const validStoredAccount = virtualCred
+        ? storedViaRef === virtualCred.via.ref
+          ? rawStoredAccount
+          : undefined
+        : rawStoredAccount;
       const mergedAccount = (() => {
         if (!virtualCred) {
           return validStoredAccount;
         }
+        const isApiVirtual = virtualCred.accountKind === "api";
         const email = virtualDisplay?.email ?? validStoredAccount?.email;
         const orgName = virtualDisplay?.orgName ?? validStoredAccount?.orgName;
         const accountId = virtualDisplay?.accountId ?? validStoredAccount?.accountId;
-        const rawPlan = validStoredAccount?.planLabel ?? validStoredAccount?.plan ?? virtualDisplay?.plan;
+        const rawPlan = isApiVirtual
+          ? undefined
+          : (virtualDisplay?.plan ?? validStoredAccount?.planLabel ?? validStoredAccount?.plan);
         const planLabel = formatVirtualAccountPlanLabel(provider, rawPlan);
-        const plan = validStoredAccount?.plan ?? virtualDisplay?.plan;
+        const plan = isApiVirtual ? undefined : (virtualDisplay?.plan ?? validStoredAccount?.plan);
         if (!validStoredAccount && !email && !planLabel && !orgName && !accountId) {
           return undefined;
         }
+        const { plan: _droppedPlan, planLabel: _droppedPlanLabel, ...storedRest } = validStoredAccount ?? {};
         return {
-          ...(validStoredAccount ?? {
-            provider,
-            profileSource: "oauth" as const,
-            fetchedAt: 0,
-          }),
+          ...(validStoredAccount
+            ? storedRest
+            : {
+                provider,
+                profileSource: isApiVirtual ? ("api_key" as const) : ("oauth" as const),
+                fetchedAt: 0,
+              }),
           provider,
+          profileSource: isApiVirtual ? ("api_key" as const) : ("oauth" as const),
           ...(email ? { email } : {}),
           ...(plan ? { plan } : {}),
           ...(planLabel ? { planLabel } : {}),

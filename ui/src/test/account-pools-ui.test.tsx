@@ -23,7 +23,15 @@ const state = vi.hoisted(() => {
       setTable: vi.fn(async () => undefined),
     },
     toast: { success: vi.fn(), error: vi.fn() },
-    usageProviders: [] as Array<{ provider: string; profileId?: string; plan?: string; windows: unknown[] }>,
+    usageProviders: [] as Array<{
+      provider: string;
+      profileId?: string;
+      viaRef?: string;
+      plan?: string;
+      stale?: boolean;
+      error?: string;
+      windows: unknown[];
+    }>,
   };
 });
 
@@ -374,7 +382,17 @@ describe("Admin Accounts & Pools UI", () => {
       {
         provider: "anthropic",
         profileId: "anthropic:via:cliproxy:a1",
+        viaRef: "ref-1",
         plan: "Claude Max 20x",
+        windows: [],
+      },
+      // Stale snapshot for VIA_ANTIGRAVITY must NOT leak its plan onto the row (P1-1).
+      {
+        provider: "google-antigravity",
+        profileId: "via:cliproxy:a2",
+        viaRef: "ref-2",
+        plan: "Google AI Pro",
+        stale: true,
         windows: [],
       },
     ];
@@ -423,6 +441,7 @@ describe("Admin Accounts & Pools UI", () => {
     expect(container.textContent).toContain("Claude · via CLIProxyAPI · Claude Max 20x");
     expect(container.textContent).toContain("ChatGPT · via CLIProxyAPI · ChatGPT Plus");
     expect(container.textContent).toContain("Antigravity · via CLIProxyAPI");
+    expect(container.textContent).not.toContain("Google AI Pro");
     const chip = container.querySelector('[data-account-filter="via:cliproxy"]');
     expect(chip).not.toBeNull();
     expect(chip?.textContent).toContain("CLIProxyAPI");
