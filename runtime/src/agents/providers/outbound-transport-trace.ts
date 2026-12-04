@@ -83,7 +83,8 @@ export function sanitizeFailureTrace(
   const viaRef = sanitizeIdentifier(trace.viaRef, 128);
   const modelId = sanitizeIdentifier(trace.modelId, 160);
   const upstreamError = sanitizeFailureTraceText(trace.upstreamError, secrets);
-  const status = typeof trace.status === "number" && Number.isFinite(trace.status) ? Math.trunc(trace.status) : undefined;
+  const status =
+    typeof trace.status === "number" && Number.isFinite(trace.status) ? Math.trunc(trace.status) : undefined;
   const retryAfterSec =
     typeof trace.retryAfterSec === "number" && Number.isFinite(trace.retryAfterSec) && trace.retryAfterSec > 0
       ? Math.ceil(trace.retryAfterSec)
@@ -105,10 +106,7 @@ export function sanitizeFailureTrace(
  * Never includes credentials, operator emails, or prompt content.
  */
 export function formatVirtualAccountFailureLogLine(trace: VirtualAccountFailureTrace): string {
-  const parts: string[] = [
-    "evt=virtual_account_failure",
-    `connectionProfileId=${trace.connectionProfileId}`,
-  ];
+  const parts: string[] = ["evt=virtual_account_failure", `connectionProfileId=${trace.connectionProfileId}`];
   if (trace.profileId) {
     parts.push(`profileId=${trace.profileId}`);
   }

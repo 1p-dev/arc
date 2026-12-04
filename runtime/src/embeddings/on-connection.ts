@@ -43,7 +43,9 @@ export async function createRemoteEmbeddingOnConnection(
   const requestedModelId =
     use.modelId?.trim() ||
     options.model?.trim() ||
-    (adapter ? resolveEmbeddingModel({ provider: adapter.id, model: "", prefixes: [`${adapter.id}/`, `${provider}/`] }) : undefined);
+    (adapter
+      ? resolveEmbeddingModel({ provider: adapter.id, model: "", prefixes: [`${adapter.id}/`, `${provider}/`] })
+      : undefined);
   const access = await resolveProviderAccess({
     ...use,
     kind: use.kind ?? "embedding",

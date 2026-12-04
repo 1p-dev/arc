@@ -60,10 +60,7 @@ function sameOriginUrl(baseUrl: string, targetUrl: string): string | undefined {
 }
 
 /** Build and same-origin-verify the Anthropic Messages or count_tokens URL for a virtual account. */
-export function buildVirtualAnthropicUrl(
-  baseUrl: string,
-  route: "messages" | "count_tokens",
-): string | undefined {
+export function buildVirtualAnthropicUrl(baseUrl: string, route: "messages" | "count_tokens"): string | undefined {
   const path = route === "messages" ? "/v1/messages" : "/v1/messages/count_tokens";
   const trimmed = baseUrl.trim().replace(/\/+$/u, "");
   return sameOriginUrl(trimmed, `${trimmed}${path}`);
@@ -127,11 +124,7 @@ export function buildVirtualResponsesHeaders(
  * Build and same-origin-verify the Gemini upstream URL for a virtual account:
  * `<baseUrl>/models/<prefix>/<wireId>:<method>` (plus `?alt=sse` for streaming).
  */
-export function buildVirtualGoogleUrl(
-  baseUrl: string,
-  wireModelId: string,
-  method: GeminiMethod,
-): string | undefined {
+export function buildVirtualGoogleUrl(baseUrl: string, wireModelId: string, method: GeminiMethod): string | undefined {
   const trimmed = baseUrl.trim().replace(/\/+$/u, "");
   const slash = wireModelId.indexOf("/");
   if (slash <= 0) {

@@ -25,7 +25,6 @@ import {
   priceProtocolProxyModel,
   type RouterProxyTarget,
 } from "./protocol-proxy-router-target.js";
-import { buildVirtualResponsesHeaders, buildVirtualResponsesUrl } from "./protocol-proxy-virtual-transport.js";
 import { pinKey, pinProfile } from "./protocol-proxy-session-pin.js";
 import {
   isObject,
@@ -37,6 +36,7 @@ import {
   type ProxyUsageKey,
 } from "./protocol-proxy-shared.js";
 import { StreamStalledError, type StreamWriter } from "./protocol-proxy-stream-writer.js";
+import { buildVirtualResponsesHeaders, buildVirtualResponsesUrl } from "./protocol-proxy-virtual-transport.js";
 import type { PromptSummary } from "./usage-db/prompt-summary.js";
 
 const log = createSubsystemLogger("gateway/protocol-proxy-responses-forward");

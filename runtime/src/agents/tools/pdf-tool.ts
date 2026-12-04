@@ -213,7 +213,7 @@ async function runPdfPrompt(params: {
           {
             api: provider === "anthropic" ? "anthropic-messages" : "google-generative-ai",
             clientToken: apiKey, // secret-scan-ok: resolved runtime credential
-            cfg: params.config,
+            cfg: params.cfg,
           },
         );
         if (!pdfTransport.ok) {
@@ -227,9 +227,7 @@ async function runPdfPrompt(params: {
             pdfs,
             maxTokens: resolvePdfToolMaxTokens(model.maxTokens),
             baseUrl: pdfTransport.mode === "virtual" ? pdfTransport.baseUrl : model.baseUrl,
-            ...(pdfTransport.mode === "virtual"
-              ? { fetchFn: pdfTransport.fetch, virtualTransport: true }
-              : {}),
+            ...(pdfTransport.mode === "virtual" ? { fetchFn: pdfTransport.fetch, virtualTransport: true } : {}),
           });
           return { text, provider, model: modelId, native: true };
         }
@@ -241,9 +239,7 @@ async function runPdfPrompt(params: {
             prompt: params.prompt,
             pdfs,
             baseUrl: pdfTransport.mode === "virtual" ? pdfTransport.baseUrl : model.baseUrl,
-            ...(pdfTransport.mode === "virtual"
-              ? { fetchFn: pdfTransport.fetch, virtualTransport: true }
-              : {}),
+            ...(pdfTransport.mode === "virtual" ? { fetchFn: pdfTransport.fetch, virtualTransport: true } : {}),
           });
           return { text, provider, model: modelId, native: true };
         }

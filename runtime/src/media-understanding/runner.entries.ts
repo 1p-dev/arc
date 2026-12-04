@@ -429,7 +429,12 @@ export async function runProviderEntry(params: {
       timeoutMs,
     });
     assertMinAudioSize({ size: media.size, attachmentIndex: params.attachmentIndex });
-    const { apiKey, baseUrl, wireModelId, fetch: transportFetch } = await resolveMediaConnection({
+    const {
+      apiKey,
+      baseUrl,
+      wireModelId,
+      fetch: transportFetch,
+    } = await resolveMediaConnection({
       providerId,
       cfg,
       entry,
@@ -489,7 +494,12 @@ export async function runProviderEntry(params: {
       `Video attachment ${params.attachmentIndex + 1} base64 payload ${estimatedBase64Bytes} exceeds ${maxBase64Bytes}`,
     );
   }
-  const { apiKey, baseUrl, wireModelId, fetch: transportFetch } = await resolveMediaConnection({
+  const {
+    apiKey,
+    baseUrl,
+    wireModelId,
+    fetch: transportFetch,
+  } = await resolveMediaConnection({
     providerId,
     cfg,
     entry,

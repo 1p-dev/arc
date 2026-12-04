@@ -61,7 +61,7 @@ function makeViaProfile(params: {
 function inactivePool(store: AuthProfileStore, listed?: string[]): HarnessPool {
   return {
     caller: undefined,
-    onLimit: "rotate",
+    onLimit: "fallover",
     walkOptions: {
       probeStatedRest: true,
       ...(listed ? { listed } : {}),
@@ -123,7 +123,9 @@ describe("protocol-proxy virtual account transport seam (/proxy/anthropic, /prox
     });
 
     const attempted: Array<{ profileId?: string; url?: string; wireModelId?: string; xApiKey?: string }> = [];
-    const req = { headers: { "anthropic-beta": "prompt-caching-2024-07-31", accept: "text/event-stream" } } as IncomingMessage;
+    const req = {
+      headers: { "anthropic-beta": "prompt-caching-2024-07-31", accept: "text/event-stream" },
+    } as unknown as IncomingMessage;
 
     const result = await attemptAccounts<string>({
       provider: "anthropic",
@@ -151,7 +153,9 @@ describe("protocol-proxy virtual account transport seam (/proxy/anthropic, /prox
                 "retry-after": "120",
                 "x-cpa-trace-id": "20261204000000-abcdef0123456789-req-11",
               }),
-              body: JSON.stringify({ error: { code: "auth_unavailable", message: "account a1 cooling for claude-sonnet-5-5" } }),
+              body: JSON.stringify({
+                error: { code: "auth_unavailable", message: "account a1 cooling for claude-sonnet-5-5" },
+              }),
             },
           };
         }
@@ -213,11 +217,7 @@ describe("protocol-proxy virtual account transport seam (/proxy/anthropic, /prox
         },
       },
       order: {
-        "openai-codex": [
-          "openai-codex:via:cliproxy:a6",
-          "openai-codex:via:cliproxy:a7",
-          "openai-codex:direct",
-        ],
+        "openai-codex": ["openai-codex:via:cliproxy:a6", "openai-codex:via:cliproxy:a7", "openai-codex:direct"],
       },
     };
 
@@ -300,7 +300,11 @@ describe("protocol-proxy virtual account transport seam (/proxy/anthropic, /prox
 
     const walk = createAccountWalk({
       provider: "google",
-      model: { provider: "google", api: "google-generative-ai", baseUrl: "https://generativelanguage.googleapis.com/v1beta" },
+      model: {
+        provider: "google",
+        api: "google-generative-ai",
+        baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+      },
       modelId: "gemini-3.1-pro",
       api: "google-generative-ai",
       apiKeyOnly: true,

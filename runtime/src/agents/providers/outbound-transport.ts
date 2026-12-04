@@ -533,8 +533,8 @@ function parseErrorStatus(error: unknown): number | undefined {
   if (!error || typeof error !== "object") {
     return undefined;
   }
-  const status = (error as { status?: unknown; statusCode?: unknown }).status ??
-    (error as { statusCode?: unknown }).statusCode;
+  const status =
+    (error as { status?: unknown; statusCode?: unknown }).status ?? (error as { statusCode?: unknown }).statusCode;
   return typeof status === "number" && Number.isFinite(status) ? status : undefined;
 }
 
@@ -578,7 +578,10 @@ type StreamCallOptionsLike = {
  * Returns `{ handled: false }` for direct accounts or already-wrapped calls; fails closed
  * by throwing `OutboundTransportError` if a virtual account cannot be prepared.
  */
-export function prepareOutboundStreamCall<TModel extends Model<Api>, TOptions extends StreamCallOptionsLike | undefined>(
+export function prepareOutboundStreamCall<
+  TModel extends Model<Api>,
+  TOptions extends StreamCallOptionsLike | undefined,
+>(
   model: TModel,
   options: TOptions,
   ctx: StreamOutboundTransportContext = {},
@@ -708,7 +711,12 @@ export function decorateVirtualTransportStream<TStream>(
   const { transport, readLastTrace, onFailureTrace } = params;
   let failureRecorded = false;
 
-  const recordStreamError = (err: { status?: number; message?: string; headers?: ResponseHeaderInput; networkError?: boolean }) => {
+  const recordStreamError = (err: {
+    status?: number;
+    message?: string;
+    headers?: ResponseHeaderInput;
+    networkError?: boolean;
+  }) => {
     if (failureRecorded) {
       return;
     }
@@ -845,11 +853,7 @@ export function createOutboundTransportStreamWrapper(
       return baseStreamFn(model, context, options);
     }
     try {
-      const stream = baseStreamFn(
-        prepared.model,
-        context,
-        prepared.options as Parameters<StreamFn>[2],
-      );
+      const stream = baseStreamFn(prepared.model, context, prepared.options as Parameters<StreamFn>[2]);
       return decorateVirtualTransportStream(stream, {
         transport: prepared.transport,
         readLastTrace: prepared.readLastTrace,

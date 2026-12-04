@@ -149,8 +149,10 @@ import { turnOriginIsOperator } from "../../pins/turn-origin-is-operator.js";
 import { wrapStreamFnPromptShapeLog } from "../../prompt-shape-log.js";
 import { operatorTimeZoneForTurn } from "../../prompt/operator-section.js";
 import { sidekickEntriesHiddenFrom } from "../../prompt/sidekick-lines.js";
+import { createOutboundTransportStreamWrapper } from "../../providers/outbound-transport.js";
 import { getDiscoveredModelMetadata } from "../../providers/router-feature-carry.js";
 import { withStreamAuthProfileId } from "../../providers/served-model-capture.js";
+import type { VirtualAccountFailureTrace } from "../../providers/virtual-account-adapter.js";
 import { withRequestContractStream } from "../../request-contract.js";
 import { resolveSandboxContext } from "../../sandbox.js";
 import { resolveSandboxRuntimeStatus } from "../../sandbox/runtime-status.js";
@@ -266,8 +268,6 @@ import {
   resolveAttemptUserPrompt,
   shouldLoadAttemptPromptImages,
 } from "./attempt-prompt-isolation.js";
-import { createOutboundTransportStreamWrapper } from "../../providers/outbound-transport.js";
-import type { VirtualAccountFailureTrace } from "../../providers/virtual-account-adapter.js";
 import { routerAccountForAttempt } from "./attempt-router-account.js";
 import {
   assembleAttemptContextEngine,

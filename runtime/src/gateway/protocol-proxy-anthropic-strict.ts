@@ -35,11 +35,6 @@ import {
   type RouterProxyTarget,
 } from "./protocol-proxy-router-target.js";
 import {
-  buildVirtualAnthropicHeaders,
-  buildVirtualAnthropicUrl,
-  virtualTransportNetworkRefusal,
-} from "./protocol-proxy-virtual-transport.js";
-import {
   createIdleAbortScope,
   DEFAULT_MAX_BODY_BYTES,
   isObject,
@@ -48,6 +43,11 @@ import {
   requiredString,
   type ProxyUsageKey,
 } from "./protocol-proxy-shared.js";
+import {
+  buildVirtualAnthropicHeaders,
+  buildVirtualAnthropicUrl,
+  virtualTransportNetworkRefusal,
+} from "./protocol-proxy-virtual-transport.js";
 
 const log = createSubsystemLogger("gateway/protocol-proxy-anthropic-strict");
 

@@ -446,7 +446,8 @@ export async function resolveProviderAccess(
   const selectedProfile = store?.profiles[profileId];
   if (store && isVirtualAccountCredential(selectedProfile)) {
     const modelRef = params.modelId?.trim() ? `${provider}/${params.modelId.trim()}` : `${provider}/`;
-    const parentProvider = store.profiles[selectedProfile.via.connectionProfileId]?.provider ?? selectedProfile.via.adapter;
+    const parentProvider =
+      store.profiles[selectedProfile.via.connectionProfileId]?.provider ?? selectedProfile.via.adapter;
     const parentBaseUrl = providerEndpoint(parentProvider, deps);
     const transport = resolveOutboundTransport(store, profileId, modelRef, params.kind ?? "chat", {
       clientToken: apiKey, // secret-scan-ok: resolved runtime credential

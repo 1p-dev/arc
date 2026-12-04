@@ -214,7 +214,11 @@ export function createAccountWalk(
   const hasUntriedDirectFallback = (now: number): boolean => {
     const storedProfiles = store.profiles as Record<string, unknown>;
     const isUsableDirect = (id: string): boolean => {
-      if (tried.has(id) || isRouterDerivedProfile(storedProfiles, id) || isVirtualAccountCredential(store.profiles[id])) {
+      if (
+        tried.has(id) ||
+        isRouterDerivedProfile(storedProfiles, id) ||
+        isVirtualAccountCredential(store.profiles[id])
+      ) {
         return false;
       }
       if (!store.profiles[id]) {

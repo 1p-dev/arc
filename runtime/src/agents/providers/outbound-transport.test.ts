@@ -76,7 +76,11 @@ function makeStore(profiles: AuthProfileStore["profiles"]): AuthProfileStore {
   };
 }
 
-function depsFor(store: AuthProfileStore, baseUrl = ROUTER_BASE_URL, now = () => 1_700_000_000_000): ProviderAccessDeps {
+function depsFor(
+  store: AuthProfileStore,
+  baseUrl = ROUTER_BASE_URL,
+  now = () => 1_700_000_000_000,
+): ProviderAccessDeps {
   return {
     ...providerAccessDepsForStore(store),
     authStore: () => store,
@@ -84,8 +88,10 @@ function depsFor(store: AuthProfileStore, baseUrl = ROUTER_BASE_URL, now = () =>
       provider === "cliproxy"
         ? {
             id: "cliproxy",
-            name: "CLIProxyAPI",
+            type: "cliproxy",
             enabled: true,
+            discovery: false,
+            position: 0,
             baseUrl,
             createdAt: 1,
             updatedAt: 1,
@@ -93,7 +99,7 @@ function depsFor(store: AuthProfileStore, baseUrl = ROUTER_BASE_URL, now = () =>
         : undefined,
     resolveKey: async ({ profileId }) => {
       const cred = store.profiles[profileId];
-      return cred && "key" in cred ? cred.key : undefined;
+      return cred && "key" in cred && typeof cred.key === "string" ? cred.key : undefined;
     },
     now,
   };
@@ -136,10 +142,16 @@ describe("outbound-transport choke-point", () => {
     const direct = resolveOutboundTransport(store, "anthropic:default", "anthropic/claude-sonnet-5-5", "chat");
     expect(direct).toEqual({ ok: true, mode: "direct" });
 
-    const virtual = resolveOutboundTransport(store, "anthropic:via:cliproxy:a1", "anthropic/claude-sonnet-5-5", "chat", {
-      baseUrl: ROUTER_BASE_URL,
-      clientToken: CLIENT_KEY, // secret-scan-ok: unit test fixture
-    });
+    const virtual = resolveOutboundTransport(
+      store,
+      "anthropic:via:cliproxy:a1",
+      "anthropic/claude-sonnet-5-5",
+      "chat",
+      {
+        baseUrl: ROUTER_BASE_URL,
+        clientToken: CLIENT_KEY, // secret-scan-ok: unit test fixture
+      },
+    );
     expect(virtual.ok).toBe(true);
     if (!virtual.ok || virtual.mode !== "virtual") {
       throw new Error("expected virtual transport");
@@ -321,7 +333,7 @@ describe("outbound-transport choke-point", () => {
       }),
     });
     expect(seen[1]?.url).toContain("/v1beta/models/a4%2Fgemini-embedding-001:batchEmbedContents");
-    expect(JSON.parse(seen[1]!.body!).requests[0].model).toBe("models/a4/gemini-embedding-001");
+    expect(JSON.parse(seen[1]?.body ?? "{}").requests[0].model).toBe("models/a4/gemini-embedding-001");
 
     // /v1 preservation on OpenAI wire when caller omits /v1.
     const openaiTransport = resolveOutboundTransport(
@@ -344,7 +356,7 @@ describe("outbound-transport choke-point", () => {
       body: JSON.stringify({ model: "text-embedding-3-small", input: ["hi"] }),
     });
     expect(seen[2]?.url).toBe("http://127.0.0.1:8317/v1/embeddings");
-    expect(JSON.parse(seen[2]!.body!).model).toBe("a2/text-embedding-3-small");
+    expect(JSON.parse(seen[2]?.body ?? "{}").model).toBe("a2/text-embedding-3-small");
 
     // Failed call retains redacted trace (no email, no API key).
     nextStatus = 503;
@@ -390,7 +402,9 @@ describe("outbound-transport choke-point", () => {
       const payload = { model: model.id };
       const onPayload = options?.onPayload as ((p: unknown, m: { id: string }) => Promise<unknown>) | undefined;
       await onPayload?.(payload, { id: model.id });
-      const onResponse = options?.onResponse as ((r: { headers: Headers; status: number }, m: unknown) => Promise<void>) | undefined;
+      const onResponse = options?.onResponse as
+        | ((r: { headers: Headers; status: number }, m: unknown) => Promise<void>)
+        | undefined;
       await onResponse?.(
         {
           status: 200,
@@ -602,7 +616,9 @@ describe("outbound-transport choke-point", () => {
     ).rejects.toBeInstanceOf(VoiceConnectionError);
 
     // 4. TTS core honors injected fetchFn for openaiTTS and elevenLabsTTS.
-    const ttsFetch = vi.fn(async () => new Response(new Uint8Array([1, 2, 3]), { status: 200 })) as unknown as typeof fetch;
+    const ttsFetch = vi.fn(
+      async () => new Response(new Uint8Array([1, 2, 3]), { status: 200 }),
+    ) as unknown as typeof fetch;
     const openAiAudio = await openaiTTS({
       text: "hello",
       apiKey: CLIENT_KEY,
@@ -636,16 +652,16 @@ describe("outbound-transport choke-point", () => {
     const seenJudgeReq: Array<{ model: string; baseUrl?: string; fetchFn?: typeof fetch }> = [];
     const fakeAdapter: JudgementAdapter = {
       provider: "openai",
-      supports: ["bool"],
+      supports: ["noul"],
       async judge(req) {
         seenJudgeReq.push({ model: req.model, baseUrl: req.baseUrl, fetchFn: req.fetchFn });
-        return { model: req.model, answers: { ok: { type: "bool", value: true, confidence: 0.99 } } };
+        return { model: req.model, answers: { ok: { type: "noul", noul: 0.99 } } };
       },
     };
     const judgeRes = await judge(
       {
         state: { text: "hello" },
-        questions: { ok: { type: "bool", question: "is ok?" } },
+        questions: { ok: { type: "noul", instructions: "is ok?" } },
         model: "openai/gpt-6-luna",
       },
       {
