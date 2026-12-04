@@ -18,6 +18,12 @@ import { useGateway } from "@/gateway/hooks";
 import type { RoutingUnavailableModel } from "@/gateway/routing";
 import { formatChainEntry, isChainEntryThinkingLevel, splitTrailingThinkingLevel } from "@/lib/chainEntry";
 import {
+  findPinnedProviderRow,
+  formatPinnedAccountLabel,
+  parseChainEntryRef,
+  resolveChainEntryModel,
+} from "@/lib/chainEntryDisplay";
+import {
   chatModelKey,
   chatModelLevel,
   chatModelNeedsOk,
@@ -142,22 +148,14 @@ export function ModelRoutingEditor({
   const models = connectedModels as ChatModelRow[];
   const bareRef = (raw: string) => splitTrailingThinkingLevel(raw).ref;
   const resolveModel = useCallback(
-    (raw: string): ChatModelRow | undefined => {
-      const ref = splitTrailingThinkingLevel(raw).ref;
-      return (
-        models.find((m) => chatModelKey(m) === ref || m.id === ref) ??
-        models.find((m) =>
-          Boolean(m.foldedIds?.some((fid) => `${m.provider}/${fid}` === ref || fid === ref)),
-        )
-      );
-    },
+    (raw: string): ChatModelRow | undefined => resolveChainEntryModel(raw, models),
     [models],
   );
-  // The model key of a chain entry: the catalogue row it resolves to, else the ref as written.
+  // The model key of a chain entry: the catalogue row it resolves to, else the bare model ref (without @profileId).
   const keyOf = useCallback(
     (raw: string) => {
       const model = resolveModel(raw);
-      return model ? chatModelKey(model) : bareRef(raw);
+      return model ? chatModelKey(model) : parseChainEntryRef(raw).modelRef;
     },
     [resolveModel],
   );
@@ -283,10 +281,10 @@ export function ModelRoutingEditor({
   const notConnectedIds = new Set<string>();
   const rows: RoutingRow[] = modelList.map((raw, index) => {
     const model = resolveModel(raw);
-    const ref = bareRef(raw);
-    const provider = model?.provider ?? (ref.includes("/") ? ref.split("/")[0] : undefined);
-    const name = displayModelName(model ?? { id: ref.split("/").pop() ?? ref, provider });
-    const state = resolveChainEntryState({ ref, models, flags: unavailableModels, now: Date.now() });
+    const { modelRef, profile } = parseChainEntryRef(raw);
+    const provider = model?.provider ?? (modelRef.includes("/") ? modelRef.split("/")[0] : undefined);
+    const name = displayModelName(model ?? { id: modelRef.split("/").pop() ?? modelRef, provider });
+    const state = resolveChainEntryState({ ref: modelRef, models, flags: unavailableModels, now: Date.now() });
     const grade = role ? model?.capabilities?.[role] : undefined;
     const roleGrade = grade === "limited" || grade === "unsupported" ? grade : undefined;
     const level = model ? levelOf(model) : undefined;
@@ -336,15 +334,27 @@ export function ModelRoutingEditor({
           )}
         </>
       ) : undefined;
+    const pinnedRow = findPinnedProviderRow(profile, provider, connectedProviders);
+    const account = profile
+      ? formatPinnedAccountLabel(profile, {
+          provider,
+          providers: connectedProviders,
+          includeProviderWhenUnnamed: true,
+        })
+      : provider
+        ? resolveProviderFamily(provider).label
+        : undefined;
     return {
       id: ids[index],
       place: "routable",
       name,
       provider,
-      account: provider ? resolveProviderFamily(provider).label : undefined,
+      account,
       accountKind: entryAccountKind(raw) ?? (provider ? accountKindFor(providerRow(providerRows, provider)) : undefined),
       // A model the list lacks still bills as its account does (the runtime's phrase on the account row).
-      billing: notConnected ? undefined : (chatModelBilling(model) ?? billingPhraseFromWire(providerRow(providerRows, provider ?? "")?.billing)),
+      billing: notConnected
+        ? undefined
+        : (chatModelBilling(model) ?? billingPhraseFromWire((pinnedRow ?? providerRow(providerRows, provider ?? ""))?.billing)),
       badges,
       muted: state.unavailable || notConnected,
       fix: unconnectedProvider !== undefined
@@ -444,9 +454,9 @@ export function ModelRoutingEditor({
   const busy = saving || writing || asking.writing;
   const refusedNames = refusal?.keys.map((key) => {
     const model = resolveModel(key);
-    const ref = bareRef(key);
-    const provider = model?.provider ?? (ref.includes("/") ? ref.split("/")[0] : undefined);
-    return displayModelName(model ?? { id: ref.split("/").pop() ?? ref, provider });
+    const { modelRef } = parseChainEntryRef(key);
+    const provider = model?.provider ?? (modelRef.includes("/") ? modelRef.split("/")[0] : undefined);
+    return displayModelName(model ?? { id: modelRef.split("/").pop() ?? modelRef, provider });
   });
 
   return (

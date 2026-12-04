@@ -122,4 +122,30 @@ describe("account facts", () => {
     const groups = buildCredentialFacts({ authType: "No key" });
     expect(groups[0]?.description).toBe("How Arc connects to it.");
   });
+
+  it("hides internal viaRef hash from the Other facts table without mutating stored details", () => {
+    const details = { viaRef: "a1b2c3d4e5f60718", tierNote: "Early access" };
+    const facts = buildAccountFacts(
+      account({
+        provider: "google-antigravity",
+        email: ["ag", "example.com"].join("@"),
+        details,
+      }),
+    );
+    const otherGroup = facts.groups.find((g) => g.title === "Other");
+    expect(otherGroup?.facts).toEqual([{ label: "Tier Note", value: "Early access", mono: false }]);
+    expect(JSON.stringify(facts)).not.toContain("a1b2c3d4e5f60718");
+    expect(JSON.stringify(facts)).not.toContain("Via Ref");
+    // Stored details.viaRef remains untouched.
+    expect(details.viaRef).toBe("a1b2c3d4e5f60718");
+
+    // When viaRef is the only detail key, no empty Other group is emitted.
+    const onlyViaRef = buildAccountFacts(
+      account({
+        provider: "google-antigravity",
+        details: { viaRef: "a1b2c3d4e5f60718" },
+      }),
+    );
+    expect(onlyViaRef.groups.find((g) => g.title === "Other")).toBeUndefined();
+  });
 });

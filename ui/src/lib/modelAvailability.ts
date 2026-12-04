@@ -27,6 +27,8 @@
  */
 
 import type { BillingPhrase } from "@/lib/billingPhrase";
+import { splitTrailingThinkingLevel } from "@/lib/chainEntry";
+import { splitEntryProfile } from "@/lib/providerAccountKind";
 
 /** UI mirror of the runtime's ModelAvailabilityAnnotation (additive wire
  * field; absent = usable-as-today, including on older runtimes). */
@@ -291,6 +293,7 @@ export function routingFlagChip(
 export interface AvailabilityModelRow {
   provider: string;
   id: string;
+  foldedIds?: string[];
   availability?: ModelAvailabilityInfo;
 }
 
@@ -334,8 +337,11 @@ export function resolveChainEntryState(params: {
   flags?: readonly RoutingFlagRow[];
   now: number;
 }): ChainEntryState {
-  const { ref, models, flags, now } = params;
-  const model = models.find((m) => `${m.provider}/${m.id}` === ref || m.id === ref);
+  const { ref: rawRef, models, flags, now } = params;
+  const ref = splitEntryProfile(splitTrailingThinkingLevel(rawRef).ref).model;
+  const model =
+    models.find((m) => `${m.provider}/${m.id}` === ref || m.id === ref) ??
+    models.find((m) => Boolean(m.foldedIds?.some((fid) => `${m.provider}/${fid}` === ref || fid === ref)));
 
   // A bare-id entry is flagged under the runtime's normalized "provider/id"
   // key, so bare rows also match a flag by its model segment.
