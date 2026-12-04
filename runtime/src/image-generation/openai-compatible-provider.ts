@@ -211,6 +211,7 @@ export function buildOpenAICompatibleImageGenerationProvider(providerId: string)
   return {
     id: providerId,
     label: providerId,
+    supportsVirtualTransport: true,
     capabilities: {
       // Conservative, OpenAI-standard params only (model/prompt/n/size); no
       // aspect_ratio/resolution, which some compatible hosts reject.
@@ -272,9 +273,9 @@ export function buildOpenAICompatibleImageGenerationProvider(providerId: string)
           ? setTimeout(() => controller.abort(), timeoutMs)
           : undefined;
 
-      const wireModel = req.connection?.routerAccount
-        ? prefixRouterModelId(model, req.connection.routerAccount)
-        : model;
+      const wireModel =
+        req.connection?.wireModelId ??
+        (req.connection?.routerAccount ? prefixRouterModelId(model, req.connection.routerAccount) : model);
 
       const body: Record<string, unknown> = {
         model: wireModel,
@@ -286,7 +287,8 @@ export function buildOpenAICompatibleImageGenerationProvider(providerId: string)
         body.size = req.size;
       }
 
-      const response = await fetch(`${baseUrl.replace(/\/+$/u, "")}/images/generations`, {
+      const fetchFn = req.connection?.fetch ?? fetch;
+      const response = await fetchFn(`${baseUrl.replace(/\/+$/u, "")}/images/generations`, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${apiKey}`,

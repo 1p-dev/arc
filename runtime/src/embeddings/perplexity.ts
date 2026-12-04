@@ -8,6 +8,7 @@ export type PerplexityEmbeddingClient = {
   baseUrl: string;
   headers: Record<string, string>;
   ssrfPolicy?: SsrFPolicy;
+  fetchFn?: typeof fetch;
   model: string;
 };
 
@@ -64,6 +65,7 @@ export function createPerplexityEmbeddingProvider(
       url,
       headers: client.headers,
       ssrfPolicy: client.ssrfPolicy,
+      ...(client.fetchFn ? { fetchFn: client.fetchFn } : {}),
       body,
       errorPrefix: "perplexity embeddings failed",
       parse: (payload) => {
@@ -91,7 +93,7 @@ export function resolvePerplexityEmbeddingClient(
   options: EmbeddingProviderOptions,
   connection: EmbeddingConnection,
 ): PerplexityEmbeddingClient {
-  const { baseUrl, headers, ssrfPolicy } = remoteEmbeddingBearerClient(connection);
-  const model = normalizePerplexityModel(options.model);
-  return { baseUrl, headers, ssrfPolicy, model };
+  const { baseUrl, headers, ssrfPolicy, fetchFn } = remoteEmbeddingBearerClient(connection);
+  const model = connection.wireModelId ?? normalizePerplexityModel(options.model);
+  return { baseUrl, headers, ssrfPolicy, ...(fetchFn ? { fetchFn } : {}), model };
 }

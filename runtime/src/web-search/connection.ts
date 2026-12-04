@@ -67,7 +67,15 @@ export async function resolveWebToolConnection(
       result: connectionUnavailableResult({ tool: params.tool, provider: access.provider, reason: access.reason }),
     };
   }
-  return { ok: true, connection: { apiKey: access.apiKey, ...(access.baseUrl ? { baseUrl: access.baseUrl } : {}) } }; // secret-scan-ok: the seam's key passed on, no literal
+  return {
+    ok: true,
+    connection: {
+      apiKey: access.apiKey, // secret-scan-ok: the seam's key passed on, no literal
+      ...(access.baseUrl ? { baseUrl: access.baseUrl } : {}),
+      ...(access.wireModelId ? { wireModelId: access.wireModelId } : {}),
+      ...(access.fetch ? { fetch: access.fetch } : {}),
+    },
+  };
 }
 
 /** The endpoint a call goes to: the connection's, else the provider's own default. Never a configured one. */

@@ -44,7 +44,9 @@ export async function listElevenLabsVoices(params: { apiKey: string; baseUrl?: s
  * a key in the speech settings nor one in the environment (plan
  * one-provider-connection, phase 6).
  */
-function requireConnection(connection: { apiKey: string; baseUrl?: string } | undefined) {
+function requireConnection(
+  connection: { apiKey: string; baseUrl?: string; wireModelId?: string; fetch?: typeof fetch } | undefined,
+) {
   if (!connection?.apiKey) {
     throw new Error("ElevenLabs is not connected. Connect ElevenLabs on the Accounts page (Admin → Accounts).");
   }
@@ -63,7 +65,7 @@ export function buildElevenLabsSpeechProvider(): SpeechProviderPlugin {
     listVoices: async (req) => listElevenLabsVoices(requireConnection(req.connection)),
     testAccount: testElevenLabsAccount,
     synthesize: async (req) => {
-      const { apiKey, baseUrl } = requireConnection(req.connection);
+      const { apiKey, baseUrl, fetch: fetchFn } = requireConnection(req.connection);
       const outputFormat =
         req.overrides?.elevenlabs?.outputFormat ?? (req.target === "voice-note" ? "opus_48000_64" : "mp3_44100_128");
       const audioBuffer = await elevenLabsTTS({
@@ -82,6 +84,7 @@ export function buildElevenLabsSpeechProvider(): SpeechProviderPlugin {
           ...req.overrides?.elevenlabs?.voiceSettings,
         },
         timeoutMs: req.config.timeoutMs,
+        ...(fetchFn ? { fetchFn } : {}),
       });
       return {
         audioBuffer,
@@ -91,7 +94,7 @@ export function buildElevenLabsSpeechProvider(): SpeechProviderPlugin {
       };
     },
     synthesizeTelephony: async (req) => {
-      const { apiKey, baseUrl } = requireConnection(req.connection);
+      const { apiKey, baseUrl, fetch: fetchFn } = requireConnection(req.connection);
       const outputFormat = "pcm_22050";
       const sampleRate = 22_050;
       const audioBuffer = await elevenLabsTTS({
@@ -106,6 +109,7 @@ export function buildElevenLabsSpeechProvider(): SpeechProviderPlugin {
         languageCode: req.config.elevenlabs.languageCode,
         voiceSettings: req.config.elevenlabs.voiceSettings,
         timeoutMs: req.config.timeoutMs,
+        ...(fetchFn ? { fetchFn } : {}),
       });
       return { audioBuffer, outputFormat, sampleRate };
     },

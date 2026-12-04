@@ -8,6 +8,7 @@ import type { AttemptOutcome } from "./protocol-proxy-account-attempts.js";
 import type { ProtocolProxyModel } from "./protocol-proxy-inference.js";
 import { readResponsesLead, type ResponsesLead } from "./protocol-proxy-responses-lead.js";
 import { upstreamResponsesHeaders } from "./protocol-proxy-responses-wire.js";
+import { virtualTransportNetworkRefusal } from "./protocol-proxy-virtual-transport.js";
 
 const log = createSubsystemLogger("gateway/protocol-proxy-responses-forward");
 
@@ -40,23 +41,31 @@ export async function sendResponsesAttempt(params: {
   limitProvider?: string;
   /** True when this attempt targets a router-derived account so pre-response transport failures fail over cleanly. */
   isRouterAttempt?: boolean;
+  /** True when this attempt targets a `profile.via` virtual account so pre-response failures classify via the adapter. */
+  isVirtualAttempt?: boolean;
+  /** Pre-built upstream headers for a `profile.via` virtual account (bypasses direct OAuth hooks like `deriveCodexAccountId`). */
+  virtualHeaders?: Record<string, string>;
   /** The upstream sent something: it is alive. */
   onChunk: () => void;
 }): Promise<AttemptOutcome<ResponsesServed>> {
   const { resolved, body } = params;
   let headers: Record<string, string>;
-  try {
-    headers = upstreamResponsesHeaders({
-      req: params.req,
-      model: resolved.model,
-      apiKey: params.apiKey, // secret-scan-ok: the account's credential going into the upstream call, never logged
-      streaming: body.streaming,
-      cacheKey: body.cacheKey,
-      forward: params.forward,
-    });
-  } catch (error) {
-    log.warn(`responses forward not sent for ${resolved.id}: ${(error as Error).message}`);
-    throw error;
+  if (params.virtualHeaders) {
+    headers = params.virtualHeaders;
+  } else {
+    try {
+      headers = upstreamResponsesHeaders({
+        req: params.req,
+        model: resolved.model,
+        apiKey: params.apiKey, // secret-scan-ok: the account's credential going into the upstream call, never logged
+        streaming: body.streaming,
+        cacheKey: body.cacheKey,
+        forward: params.forward,
+      });
+    } catch (error) {
+      log.warn(`responses forward not sent for ${resolved.id}: ${(error as Error).message}`);
+      throw error;
+    }
   }
   let upstream: Response;
   try {
@@ -68,6 +77,9 @@ export async function sendResponsesAttempt(params: {
       redirect: "error",
     });
   } catch (error) {
+    if (params.isVirtualAttempt && !params.signal.aborted) {
+      return { refusal: virtualTransportNetworkRefusal(error) };
+    }
     if (params.isRouterAttempt && !params.signal.aborted) {
       return { refusal: routerUnreachableRefusal() };
     }

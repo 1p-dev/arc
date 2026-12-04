@@ -8,6 +8,7 @@ export type OpenAiEmbeddingClient = {
   baseUrl: string;
   headers: Record<string, string>;
   ssrfPolicy?: SsrFPolicy;
+  fetchFn?: typeof fetch;
   model: string;
 };
 
