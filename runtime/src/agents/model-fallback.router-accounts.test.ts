@@ -55,7 +55,7 @@ describe("runWithModelFallback – non-serving virtual accounts never mask a coo
     registerVirtualAccountAdapter({
       id: "cliproxy",
       listAccounts: async () => [],
-      nameAccounts: async () => ({ assigned: [], failed: [] }),
+      nameAccounts: async () => ({ ok: true, results: [] }),
       prepareRequest: () => ({
         baseUrl: "http://127.0.0.1:8317",
         api: "anthropic-messages",
@@ -64,7 +64,12 @@ describe("runWithModelFallback – non-serving virtual accounts never mask a coo
         headers: {},
       }),
       fetchAccountUsage: async () => ({ provider: "anthropic" as never, displayName: "Anthropic", windows: [] }),
-      classifyError: () => ({ kind: "upstream_error", retryable: false }),
+      classifyError: () => ({
+        kind: "upstream_error",
+        retryable: false,
+        reason: "err",
+        trace: { connectionProfileId: "cliproxy:default" },
+      }),
       connectionHealth: () => ({ healthy: true }),
     });
     const authProfilesModule = await import("./auth-profiles.js");

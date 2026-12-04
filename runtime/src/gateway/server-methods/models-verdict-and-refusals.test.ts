@@ -42,8 +42,8 @@ afterEach(() => {
 });
 
 function seedAnthropicSubscriptionAndOpenAiApi(): void {
-  upsertProvider({ id: "anthropic", enabled: true }, "operator");
-  upsertProvider({ id: "openai", enabled: true }, "operator");
+  upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
+  upsertProvider({ id: "openai", type: "openai", enabled: true, discovery: false }, "operator");
   const store: AuthProfileStore = {
     version: 1,
     profiles: {

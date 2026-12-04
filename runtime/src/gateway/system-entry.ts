@@ -591,34 +591,32 @@ export async function appendModelFitRefusalSystemEntry(params: {
     severity: "warn",
     rollupKey: `model-refused:${refusal.candidate}`,
     data:
-      refusal.kind === "PROVIDER_SWITCHED_OFF"
+      refusal.kind === "MODEL_TOO_SMALL"
         ? {
             candidate: refusal.candidate,
-            provider: refusal.provider,
-            reason: "provider_disabled",
+            required: refusal.required,
+            candidateContextWindow: refusal.candidateContextWindow,
             why,
           }
-        : refusal.kind === "MODEL_IGNORED"
-          ? { candidate: refusal.candidate, reason: "model_ignored", why }
-          : refusal.kind === "MODEL_NOT_IN_CATALOGUE"
-            ? { candidate: refusal.candidate, reason: "model_not_in_catalogue", why }
-            : refusal.kind === "PROVIDER_NOT_CONNECTED"
-              ? { candidate: refusal.candidate, reason: "provider_not_connected", why }
-              : refusal.kind === "MODEL_NOT_ROUTABLE"
-                ? { candidate: refusal.candidate, reason: "model_not_routable", why }
-                : refusal.kind === "PROVIDER_DISABLED" ||
-                    refusal.kind === "POOL_CAPABILITY_DISABLED" ||
-                    refusal.kind === "MODEL_DISABLED"
-                  ? {
+        : refusal.kind === "PROVIDER_SWITCHED_OFF"
+          ? {
+              candidate: refusal.candidate,
+              provider: refusal.provider,
+              reason: "provider_disabled",
+              why,
+            }
+          : refusal.kind === "MODEL_IGNORED"
+            ? { candidate: refusal.candidate, reason: "model_ignored", why }
+            : refusal.kind === "MODEL_NOT_IN_CATALOGUE"
+              ? { candidate: refusal.candidate, reason: "model_not_in_catalogue", why }
+              : refusal.kind === "PROVIDER_NOT_CONNECTED"
+                ? { candidate: refusal.candidate, reason: "provider_not_connected", why }
+                : refusal.kind === "MODEL_NOT_ROUTABLE"
+                  ? { candidate: refusal.candidate, reason: "model_not_routable", why }
+                  : {
                       candidate: refusal.candidate,
                       reason: refusal.reason ?? "model_disabled",
                       ...(refusal.canBill !== undefined ? { canBill: refusal.canBill } : {}),
-                      why,
-                    }
-                  : {
-                      candidate: refusal.candidate,
-                      required: refusal.required,
-                      candidateContextWindow: refusal.candidateContextWindow,
                       why,
                     },
   });
