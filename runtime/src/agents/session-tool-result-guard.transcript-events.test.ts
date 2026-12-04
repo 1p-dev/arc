@@ -87,7 +87,7 @@ describe("guardSessionManager transcript updates", () => {
     });
   });
 
-  it("omits closing assistant text from JSONL when omitAssistantTextPersistence is enabled while keeping tool-call pairing", () => {
+  it("omits closing assistant text from JSONL when omitAssistantTextPersistence is set", () => {
     const updates: SessionTranscriptUpdate[] = [];
     listeners.push(onSessionTranscriptUpdate((update) => updates.push(update)));
 
@@ -114,7 +114,12 @@ describe("guardSessionManager transcript updates", () => {
       content: [
         { type: "thinking", thinking: "checking pins" },
         { type: "text", text: "Let me confirm the pin first." },
-        { type: "toolCall", id: "call-1", name: "oc_subagents", arguments: { action: "compact", confirmedPins: ["p1"] } },
+        {
+          type: "toolCall",
+          id: "call-1",
+          name: "oc_subagents",
+          arguments: { action: "compact", confirmedPins: ["p1"] },
+        },
       ],
       stopReason: "toolUse",
       timestamp: 2,
