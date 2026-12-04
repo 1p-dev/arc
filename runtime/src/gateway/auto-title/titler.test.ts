@@ -491,7 +491,7 @@ describe("scheduleAutoTitle", () => {
           "anthropic:work": { type: "api_key", provider: "anthropic", key: "test-work-key" },
         },
         accountPlace: {
-          "anthropic:work": { chat: "routable" },
+          "anthropic:work": "routable",
         },
       });
       writeAccountPool({
