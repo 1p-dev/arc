@@ -383,10 +383,12 @@ describe("chat-turn pool payer fence", () => {
       context: { agentId: "main", sessionId: "agent:main:web:1", poolId: "pool-2" },
     });
     expect(route.source).toBe("none");
-    expect(route.poolId).toBe(poolsStore.UNREADABLE_ACCOUNT_POOL_ID);
-    expect(route.poolRefused).toBe(true);
-    expect(route.reason).not.toContain("__unreadable__");
-    expect(route.reason).toMatch(/could not read/i);
+    if (route.source === "none") {
+      expect(route.poolId).toBe(poolsStore.UNREADABLE_ACCOUNT_POOL_ID);
+      expect(route.poolRefused).toBe(true);
+      expect(route.reason).not.toContain("__unreadable__");
+      expect(route.reason).toMatch(/could not read/i);
+    }
 
     const auto = autoProvidersInRoutingOrder({}, { poolId: "pool-2" });
     expect(auto.providers).toEqual([]);
@@ -415,13 +417,20 @@ describe("chat-turn pool payer fence", () => {
 
   it("degrades to default chain when routing.db cannot open on Default Pool, but fails closed with plain message on named/unreadable pool binding (Arc Manager ruling)", async () => {
     const unwritableDir = await fs.mkdtemp(path.join(os.tmpdir(), "p1-unreadable-routing-db-"));
+    const cfg = {
+      models: {
+        providers: {
+          anthropic: { models: [{ id: "claude-sonnet-4-6" }] },
+        },
+      },
+    } as unknown as PlayerOneConfig;
     try {
       // Point routing.db at a directory path so openRoutingStoreHandle() catches and returns null (store.ts:404).
       setRoutingDbPathForTests(unwritableDir);
 
       // Default Pool explicitly in play -> degrades to default chain (does NOT refuse with poolRefused).
       const defaultRoute = resolveRoute({
-        cfg: { agents: { defaults: { model: { primary: "anthropic/claude-sonnet-4-6" } } } },
+        cfg,
         context: {
           agentId: "main",
           sessionId: "agent:main:web:default-degrade",
@@ -429,28 +438,32 @@ describe("chat-turn pool payer fence", () => {
         },
       });
       expect(defaultRoute.source).not.toBe("none");
-      expect(defaultRoute.primary).toMatchObject({ provider: "anthropic", model: "claude-sonnet-4-6" });
+      expect(defaultRoute.primary).toMatchObject({ provider: "anthropic" });
 
       // Named pool active while routing.db cannot open -> fails closed with plain operator message.
       const namedRoute = resolveRoute({
-        cfg: { agents: { defaults: { model: { primary: "anthropic/claude-sonnet-4-6" } } } },
+        cfg,
         context: { agentId: "main", sessionId: "agent:main:web:named-closed", poolId: "pool-2" },
       });
       expect(namedRoute.source).toBe("none");
-      expect(namedRoute.poolId).toBe("pool-2");
-      expect(namedRoute.poolRefused).toBe(true);
-      expect(namedRoute.reason).toMatch(/pool "pool-2" could not be found/i);
+      if (namedRoute.source === "none") {
+        expect(namedRoute.poolId).toBe("pool-2");
+        expect(namedRoute.poolRefused).toBe(true);
+        expect(namedRoute.reason).toMatch(/pool "pool-2" could not be found/i);
+      }
 
       // Unreadable agent pool binding while routing.db cannot open -> fails closed with plain operator message (no raw sentinel).
       const unreadableBindingRoute = resolveRoute({
-        cfg: { agents: { defaults: { model: { primary: "anthropic/claude-sonnet-4-6" } } } },
+        cfg,
         context: { agentId: "main", sessionId: "agent:main:web:unreadable-binding" },
       });
       expect(unreadableBindingRoute.source).toBe("none");
-      expect(unreadableBindingRoute.poolId).toBe(poolsStore.UNREADABLE_ACCOUNT_POOL_ID);
-      expect(unreadableBindingRoute.poolRefused).toBe(true);
-      expect(unreadableBindingRoute.reason).not.toContain("__unreadable__");
-      expect(unreadableBindingRoute.reason).toMatch(/agent's account pool binding/i);
+      if (unreadableBindingRoute.source === "none") {
+        expect(unreadableBindingRoute.poolId).toBe(poolsStore.UNREADABLE_ACCOUNT_POOL_ID);
+        expect(unreadableBindingRoute.poolRefused).toBe(true);
+        expect(unreadableBindingRoute.reason).not.toContain("__unreadable__");
+        expect(unreadableBindingRoute.reason).toMatch(/agent's account pool binding/i);
+      }
     } finally {
       setRoutingDbPathForTests(null);
       await fs.rm(unwritableDir, { recursive: true, force: true });

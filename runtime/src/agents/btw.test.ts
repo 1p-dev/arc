@@ -1130,7 +1130,7 @@ describe("runBtwSideQuestion", () => {
         providerOverride: "anthropic",
         modelOverride: "claude-sonnet-4-5@anthropic:via:cliproxy:b1",
         poolId: "pool-client-b",
-        poolAssignedBy: "user",
+        poolAssignedBy: "operator",
       }),
       resolvedReasoningLevel: "off",
       opts: {},

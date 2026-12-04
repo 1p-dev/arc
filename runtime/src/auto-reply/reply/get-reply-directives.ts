@@ -433,7 +433,7 @@ export async function resolveReplyDirectives(params: {
   // failure every other turn path gives (the auth arm, naming no provider).
   if (!modelState.model) {
     typing.cleanup();
-    if (route.source === "none" && route.poolRefused) {
+    if (route?.source === "none" && route.poolRefused) {
       return {
         kind: "reply",
         reply: { text: route.reason, isError: true },

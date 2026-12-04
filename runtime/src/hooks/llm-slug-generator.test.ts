@@ -128,7 +128,7 @@ describe("generateSlugViaLLM lifecycle", () => {
         cfg: {},
         agentId: "main",
         poolId: "pool-client-b",
-        poolAssignedBy: "user",
+        poolAssignedBy: "operator",
       }),
     ).resolves.toBe("pooled-slug");
 

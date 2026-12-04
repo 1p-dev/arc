@@ -479,6 +479,13 @@ describe("scheduleAutoTitle", () => {
   });
 
   it("threads the chat's poolId into auto-title completion and fails closed on a missing named pool", async () => {
+    loadConfig.mockReturnValue({
+      models: {
+        providers: {
+          "player-one-dev-fake": { models: [{ id: "echo-32k" }] },
+        },
+      },
+    });
     writeAccountPool({
       id: "pool-client-b",
       name: "Client B",
@@ -502,7 +509,7 @@ describe("scheduleAutoTitle", () => {
       title: null,
       titleSource: null,
       poolId: "pool-client-b",
-      poolAssignedBy: "user",
+      poolAssignedBy: "operator",
     });
 
     scheduleAutoTitle({ sessionKey: CHAT });
@@ -522,7 +529,7 @@ describe("scheduleAutoTitle", () => {
       title: null,
       titleSource: null,
       poolId: "pool-deleted",
-      poolAssignedBy: "user",
+      poolAssignedBy: "operator",
     });
 
     scheduleAutoTitle({ sessionKey: CHAT });

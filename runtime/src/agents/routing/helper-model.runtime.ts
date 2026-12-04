@@ -49,7 +49,7 @@ export type HelperModelContext = {
 export function resolveHelperPoolScope(ctx: HelperModelContext): { poolId?: string; projectId?: string } {
   const projectId = ctx.projectId ?? (ctx.sessionKey ? readSessionProjectId(ctx.sessionKey) : undefined);
   let sessionPoolId = ctx.poolId?.trim() || undefined;
-  let sessionPoolAssignedBy: SessionPoolAssignedBy | undefined = sessionPoolId ? "user" : undefined;
+  let sessionPoolAssignedBy: SessionPoolAssignedBy | undefined = sessionPoolId ? "operator" : undefined;
   if (!sessionPoolId && ctx.sessionKey) {
     try {
       const cfg = ctx.config ?? loadConfig();

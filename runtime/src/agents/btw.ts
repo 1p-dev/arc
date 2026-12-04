@@ -266,7 +266,7 @@ export async function runBtwSideQuestion(params: RunBtwSideQuestionParams): Prom
   const sessionProjectId = params.sessionKey ? readSessionProjectId(params.sessionKey) : undefined;
   const resolvedPool = resolveActivePoolForContext({
     sessionPoolId: params.poolId ?? params.sessionEntry.poolId,
-    sessionPoolAssignedBy: params.poolId ? "user" : params.sessionEntry.poolAssignedBy,
+    sessionPoolAssignedBy: params.poolId ? "operator" : params.sessionEntry.poolAssignedBy,
     ...(sessionAgentId ? { agentId: sessionAgentId } : {}),
     ...(sessionProjectId ? { projectId: sessionProjectId } : {}),
   });

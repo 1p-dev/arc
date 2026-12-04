@@ -147,9 +147,9 @@ const saveSessionToMemory: HookHandler = async (event) => {
             ? sessionEntry.poolId.trim()
             : undefined;
         const sessionPoolAssignedBy =
-          sessionEntry.poolAssignedBy === "user" ||
-          sessionEntry.poolAssignedBy === "inherited" ||
-          sessionEntry.poolAssignedBy === "default"
+          sessionEntry.poolAssignedBy === "operator" ||
+          sessionEntry.poolAssignedBy === "agent" ||
+          sessionEntry.poolAssignedBy === "inherited"
             ? sessionEntry.poolAssignedBy
             : undefined;
         // Use LLM to generate a descriptive slug

@@ -317,7 +317,7 @@ describe("the spoken-reply summariser's model", () => {
         modelProvider: MINI.provider,
         model: MINI.id,
         poolId: "pool-client-b",
-        poolAssignedBy: "user",
+        poolAssignedBy: "operator",
       },
     });
     expect(mocks.resolveModelForJob).toHaveBeenCalledWith(

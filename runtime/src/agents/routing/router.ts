@@ -1551,8 +1551,9 @@ function autoProvidersInRoutingOrderInScope(
 function resolveEffectivePoolWithMeta(
   ctx: Pick<RoutingContext, "poolId" | "agentId" | "projectId">,
 ): ResolvedActivePool {
+  const explicitPoolId = ctx.poolId?.trim().toLowerCase();
   try {
-    return resolveActivePoolForContext(
+    const resolved = resolveActivePoolForContext(
       {
         sessionPoolId: ctx.poolId,
         agentId: ctx.agentId,
@@ -1563,22 +1564,36 @@ function resolveEffectivePoolWithMeta(
         readDefaultPool: readDefaultAccountPool,
       },
     );
-  } catch {
-    const explicitPoolId = ctx.poolId?.trim().toLowerCase();
-    // Degrade to Default Pool ONLY when Default Pool is explicitly in play (store.ts:404).
-    // Any named pool or unreadable pool binding fails closed with a plain operator message.
-    if (explicitPoolId === DEFAULT_ACCOUNT_POOL_ID) {
+    // Degrade to Default Pool ONLY when Default Pool is in play (store.ts:404).
+    // Any named pool or unreadable agent/project pool binding fails closed.
+    if (
+      resolved.poolId === UNREADABLE_ACTIVE_POOL_ID &&
+      (explicitPoolId === DEFAULT_ACCOUNT_POOL_ID || resolved.source === "default")
+    ) {
       return {
         poolId: DEFAULT_ACCOUNT_POOL_ID,
         pool: undefined,
-        source: "session_explicit",
+        source: explicitPoolId === DEFAULT_ACCOUNT_POOL_ID ? "session_explicit" : "default",
+        exists: true,
+      };
+    }
+    return resolved;
+  } catch {
+    if (
+      explicitPoolId === DEFAULT_ACCOUNT_POOL_ID ||
+      (!explicitPoolId && !ctx.agentId?.trim() && !ctx.projectId?.trim())
+    ) {
+      return {
+        poolId: DEFAULT_ACCOUNT_POOL_ID,
+        pool: undefined,
+        source: explicitPoolId === DEFAULT_ACCOUNT_POOL_ID ? "session_explicit" : "default",
         exists: true,
       };
     }
     return {
       poolId: UNREADABLE_ACTIVE_POOL_ID,
       pool: emptyFailClosedPool(UNREADABLE_ACTIVE_POOL_ID),
-      source: explicitPoolId ? "session_explicit" : ctx.agentId?.trim() ? "agent" : "default",
+      source: explicitPoolId ? "session_explicit" : ctx.agentId?.trim() ? "agent" : "project",
       exists: false,
     };
   }
