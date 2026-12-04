@@ -56,21 +56,16 @@ export function applyHarnessBindingRequest(
 ): void {
   const definition = harnessDefinitionOf(change.harness);
   if (!definition) {
-    throw new PermissionRequestStaleError(
-      `Nothing was changed: Arc defines no harness ${change.harness}.`,
-      "harness-missing",
-    );
+    throw new Error(`Nothing was changed: Arc defines no harness ${change.harness}.`);
   }
   if (change.poolId !== undefined && definition.transportMode !== "endpoint-routed") {
-    throw new PermissionRequestStaleError(
+    throw new Error(
       `Nothing was changed: ${definition.displayName} runs in machine-signed-in mode and cannot bind to an account pool.`,
-      "harness-mode-mismatch",
     );
   }
   if (change.defaultMachineId !== undefined && definition.transportMode !== "machine-signed-in") {
-    throw new PermissionRequestStaleError(
+    throw new Error(
       `Nothing was changed: ${definition.displayName} runs in endpoint-routed mode and does not use defaultMachineId.`,
-      "harness-mode-mismatch",
     );
   }
   if (change.poolId !== undefined && change.poolId !== null && change.poolId !== DEFAULT_ACCOUNT_POOL_ID) {

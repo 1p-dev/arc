@@ -163,7 +163,7 @@ export function createAccountWalk(
         poolDerivedListed = inPoolOrder.filter((id) => routableSet.has(id));
       }
     }
-  } else if (isNonDefaultBoundPool) {
+  } else if (isNonDefaultBoundPool && normalizedBoundPoolId) {
     const boundPool = (() => {
       try {
         return readAccountPool(normalizedBoundPoolId);
