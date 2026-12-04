@@ -4,7 +4,9 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
+import { AccountStatusBadge } from "@/components/provider-detail/account-status-badge";
 import { ChainRefs } from "@/components/settings/RoutingSection";
+import { headerChipTileState } from "@/components/shell/provider-status/tile-state";
 import { buildWhatDecidesTrace } from "@/components/settings/what-decides-trace";
 import { formatChainRefDisplay } from "@/lib/chainEntryDisplay";
 import { formatModelRefLabel } from "@/lib/chatModelNotices";
@@ -222,5 +224,83 @@ describe("pinned @profileId chain entry display on Routing & Models", () => {
 
     expect(trace.skipped[0]?.modelLabel).toBe("Gemini 4 Neon");
     expect(JSON.stringify(trace.skipped.map((s) => s.modelLabel))).not.toMatch(/via:cliproxy|@|Xhigh/i);
+  });
+
+  it("renders amber model-scoped cooldown pill and honest tooltip without claiming account is skipped", () => {
+    const now = new Date(2026, 10, 17, 9, 0, 0).getTime();
+    const fiveDaysMs = 5 * 24 * 60 * 60_000;
+
+    const { container, rerender } = render(
+      <AccountStatusBadge
+        profileId="google-antigravity:via:cliproxy:a8"
+        cooldown={{
+          reason: "model_cooldown",
+          until: now + fiveDaysMs,
+          scope: "model",
+          models: ["claude-opus-5-5"],
+        }}
+        nowMs={now}
+        formatRemaining={() => "5d"}
+      />,
+    );
+
+    const modelBadge = container.querySelector('[data-cooldown-scope="model"]') as HTMLElement;
+    expect(modelBadge).not.toBeNull();
+    expect(modelBadge).toHaveTextContent("1 model cooling");
+    expect(modelBadge.className).toContain("amber");
+    expect(modelBadge.className).not.toContain("bg-destructive");
+    expect(modelBadge.getAttribute("title")).toMatch(
+      /^claude-opus-5-5 cooling until .+; other models still serve\.$/,
+    );
+    expect(modelBadge.getAttribute("title")).not.toContain("Routing is skipping this account");
+
+    // Header tile keeps showing healthy 38% Gemini usage meter instead of greying out as Paused.
+    const tileState = headerChipTileState(
+      {
+        key: "google-antigravity:via:cliproxy:a8",
+        family: "google-antigravity",
+        providerId: "google-antigravity",
+        profileId: "google-antigravity:via:cliproxy:a8",
+        name: "D2",
+        percents: [38],
+        max: 38,
+        tokenUsage: null,
+        account: null,
+        provider: {
+          provider: "google-antigravity",
+          displayName: "Google Antigravity",
+          profileId: "google-antigravity:via:cliproxy:a8",
+          windows: [{ label: "Gemini", usedPercent: 38 }],
+        },
+      },
+      {
+        profileId: "google-antigravity:via:cliproxy:a8",
+        provider: "google-antigravity",
+        label: "via:cliproxy:a8",
+        reason: "model_cooldown",
+        until: now + fiveDaysMs,
+        scope: "model",
+        models: ["claude-opus-5-5"],
+      },
+    );
+    expect(tileState).toEqual({ kind: "meter", percent: 38, label: "Gemini" });
+
+    // Legacy account-wide cooldown (no scope/models) remains red "Cooling 5d" + "Routing is skipping this account."
+    rerender(
+      <AccountStatusBadge
+        profileId="google-antigravity:via:cliproxy:a8"
+        cooldown={{
+          reason: "weekly-limit",
+          until: now + fiveDaysMs,
+        }}
+        nowMs={now}
+        formatRemaining={() => "5d"}
+      />,
+    );
+    const accountBadge = container.querySelector('[data-cooldown-scope="account"]') as HTMLElement;
+    expect(accountBadge).not.toBeNull();
+    expect(accountBadge).toHaveTextContent("Cooling 5d");
+    expect(accountBadge.className).toContain("bg-destructive");
+    expect(accountBadge.getAttribute("title")).toContain("Routing is skipping this account.");
   });
 });
