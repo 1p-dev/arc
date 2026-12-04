@@ -625,7 +625,7 @@ type Reads = {
   records: Array<{ pattern: Pattern; reader: string; fields: readonly string[]; unique?: string }>;
   /** Paths whose recursive or union shapes are owned by the canon's data validators (OrgChart.root, sparkline points). */
   canonOwned: Set<string>;
-  /** Patterns where a list item may legitimately be `null` (groupedBar `points/*/values/*` missing-series gaps). */
+  /** Patterns where a list item may legitimately be `null` (groupedBar `points/<index>/values/<series>` missing-series gaps). */
   nullableItems: Set<string>;
 };
 
