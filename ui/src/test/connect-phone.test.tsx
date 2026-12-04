@@ -38,8 +38,10 @@ vi.mock("@/gateway/playerOneAuthApi", async (importOriginal) => ({
 import { PlayerOneAuthHttpError } from "@/gateway/playerOneAuthApi";
 import ConnectPhone from "@/pages/ConnectPhone";
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  // The page takes its code back after it unmounts; let that land in this test, not the next.
+  await new Promise((resolve) => setTimeout(resolve, 0));
   vi.clearAllMocks();
   state.sidecarToken = "session-token";
 });
