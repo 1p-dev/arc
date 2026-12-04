@@ -23,7 +23,13 @@ import {
   readSystemdUserLingerStatus,
   type SystemdUserLingerStatus,
 } from "./systemd-linger.js";
-import { buildSystemdUnit, parseSystemdEnvAssignment, parseSystemdExecStart } from "./systemd-unit.js";
+import {
+  buildSystemdUnit,
+  GATEWAY_SYSTEMD_KILL_MODE,
+  GATEWAY_SYSTEMD_KILL_MODE_DROP_IN_NAME,
+  parseSystemdEnvAssignment,
+  parseSystemdExecStart,
+} from "./systemd-unit.js";
 
 function resolveSystemdUnitPathForName(env: GatewayServiceEnv, name: string): string {
   const home = toPosixPath(resolveHomeDir(env));
@@ -521,6 +527,127 @@ export async function uninstallSystemdService({ env, stdout }: GatewayServiceMan
   }
 }
 
+export type EnsureSystemdKillModeResult =
+  | { status: "missing-unit" }
+  | { status: "already-configured"; killMode: string }
+  | { status: "skipped-operator-dropin" }
+  | { status: "skipped-external-override"; activeKillMode: string }
+  | { status: "applied"; dropInPath: string; reloaded: boolean }
+  | { status: "error"; detail: string };
+
+function parseSystemdKillModeDirective(content: string): {
+  hasDirective: boolean;
+  killMode: string | undefined;
+} {
+  let hasDirective = false;
+  let killMode: string | undefined;
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#") || line.startsWith(";") || line.startsWith("[")) {
+      continue;
+    }
+    const idx = line.indexOf("=");
+    if (idx <= 0) {
+      continue;
+    }
+    const key = line.slice(0, idx).trim();
+    if (key !== "KillMode") {
+      continue;
+    }
+    hasDirective = true;
+    const value = line.slice(idx + 1).trim();
+    killMode = value || undefined;
+  }
+  return { hasDirective, killMode };
+}
+
+/**
+ * Idempotently add the KillMode=mixed drop-in to an existing systemd user unit
+ * that still uses control-group (default or explicit), without rewriting the
+ * unit file or overriding any operator-configured KillMode drop-in. Never throws.
+ */
+export async function ensureSystemdKillModeDropIn(
+  env: GatewayServiceEnv = process.env as GatewayServiceEnv,
+): Promise<EnsureSystemdKillModeResult> {
+  let unitPath: string;
+  try {
+    unitPath = resolveSystemdUnitPath(env);
+  } catch (err) {
+    return { status: "error", detail: String(err) };
+  }
+  let unitContent: string;
+  try {
+    unitContent = await fs.readFile(unitPath, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+      return { status: "missing-unit" };
+    }
+    return { status: "error", detail: String(err) };
+  }
+
+  let effectiveKillMode = parseSystemdKillModeDirective(unitContent).killMode;
+  let hasDropInKillMode = false;
+  const dropInDir = `${unitPath}.d`;
+  try {
+    const entries = (await fs.readdir(dropInDir)).filter((name) => name.endsWith(".conf")).toSorted();
+    for (const name of entries) {
+      try {
+        const dropInContent = await fs.readFile(path.posix.join(dropInDir, name), "utf8");
+        const parsed = parseSystemdKillModeDirective(dropInContent);
+        if (parsed.hasDirective) {
+          hasDropInKillMode = true;
+          effectiveKillMode = parsed.killMode;
+        }
+      } catch {
+        // Ignore unreadable drop-ins; match service-audit.ts resilience.
+      }
+    }
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
+      return { status: "error", detail: String(err) };
+    }
+  }
+
+  if (effectiveKillMode && effectiveKillMode !== "control-group") {
+    return { status: "already-configured", killMode: effectiveKillMode };
+  }
+  if (hasDropInKillMode) {
+    return { status: "skipped-operator-dropin" };
+  }
+
+  const dropInPath = path.posix.join(dropInDir, GATEWAY_SYSTEMD_KILL_MODE_DROP_IN_NAME);
+  try {
+    await fs.mkdir(dropInDir, { recursive: true });
+    await fs.writeFile(dropInPath, `[Service]\nKillMode=${GATEWAY_SYSTEMD_KILL_MODE}\n`, "utf8");
+  } catch (err) {
+    return { status: "error", detail: String(err) };
+  }
+
+  const serviceName = resolveSystemdServiceName(env);
+  const unitName = `${serviceName}.service`;
+  try {
+    const reload = await execSystemctlUser(env, ["daemon-reload"]);
+    if (reload.code !== 0) {
+      return { status: "applied", dropInPath, reloaded: false };
+    }
+
+    const show = await execSystemctlUser(env, ["show", unitName, "--no-page", "--property", "LoadState,KillMode"]);
+    if (show.code === 0) {
+      const entries = parseKeyValueOutput(show.stdout, "=");
+      const loadState = entries.loadstate?.toLowerCase();
+      const activeKillMode = entries.killmode?.trim();
+      if ((!loadState || loadState === "loaded") && activeKillMode && activeKillMode !== GATEWAY_SYSTEMD_KILL_MODE) {
+        await fs.rm(dropInPath, { force: true }).catch(() => undefined);
+        await execSystemctlUser(env, ["daemon-reload"]).catch(() => undefined);
+        return { status: "skipped-external-override", activeKillMode };
+      }
+    }
+    return { status: "applied", dropInPath, reloaded: true };
+  } catch {
+    return { status: "applied", dropInPath, reloaded: false };
+  }
+}
+
 async function runSystemdServiceAction(params: {
   stdout: NodeJS.WritableStream;
   env?: GatewayServiceEnv;
@@ -529,6 +656,9 @@ async function runSystemdServiceAction(params: {
 }) {
   const env = params.env ?? process.env;
   await assertSystemdAvailable(env);
+  if (params.action === "restart") {
+    await ensureSystemdKillModeDropIn(env);
+  }
   const serviceName = resolveSystemdServiceName(env);
   const unitName = `${serviceName}.service`;
   const res = await execSystemctlUser(env, [params.action, unitName]);
