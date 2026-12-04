@@ -79,6 +79,7 @@ vi.mock("./harness-pool/caller.js", () => ({ resolveHarnessCaller: () => world.c
 // end to end).
 vi.mock("./harness-pool/list-store.js", () => ({
   pluginFamilyReader: () => () => [],
+  readHarnessPoolRecordStrict: () => ({ status: "absent" as const }),
   readHarnessPoolList: () =>
     Object.entries(world.store.profiles)
       .toSorted(([a], [b]) => {

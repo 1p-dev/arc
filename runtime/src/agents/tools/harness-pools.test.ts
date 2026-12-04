@@ -323,4 +323,67 @@ describe("the harness_pools tool's settings", () => {
     expect(removedFallback.list[0]).toMatchObject({ profileId: "anthropic:work" });
     expect(removedFallback.list[0]).not.toHaveProperty("served");
   });
+
+  it("raises a harness-binding operator confirmation card for Mode 1 and Mode 2 binding changes without calling harnesses.settings.set directly", async () => {
+    mocks.request.mockImplementation(async (method: string) =>
+      method === "pools.list" ? { pools: [{ id: "studio", name: "Studio Pool" }] } : { ok: true },
+    );
+
+    const mode1 = (await run({
+      action: "set",
+      harness: "claude",
+      poolId: "studio",
+      routingProfile: "coding",
+      reason: "Route Claude Code through Studio Pool.",
+    })) as Record<string, unknown>;
+    expect(mode1).toMatchObject({
+      status: "ok",
+      asked: true,
+      pending: true,
+      poolId: "studio",
+      routingProfile: "coding",
+    });
+    expect(mocks.askForAccess).toHaveBeenCalledWith(
+      expect.objectContaining({
+        requesterId: "main",
+        change: {
+          kind: "harness-binding",
+          harness: "claude",
+          harnessLabel: "Claude Code",
+          poolId: "studio",
+          poolName: "Studio Pool",
+          routingProfile: "coding",
+        },
+      }),
+    );
+    expect(mocks.request).not.toHaveBeenCalledWith("harnesses.settings.set", expect.anything());
+
+    const mode2 = (await run({
+      action: "set",
+      harness: "antigravity",
+      defaultMachineId: "mac-studio",
+    })) as Record<string, unknown>;
+    expect(mode2).toMatchObject({ status: "ok", asked: true, pending: true, defaultMachineId: "mac-studio" });
+    expect(mocks.askForAccess).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        change: {
+          kind: "harness-binding",
+          harness: "antigravity",
+          harnessLabel: "Antigravity CLI",
+          defaultMachineId: "mac-studio",
+        },
+      }),
+    );
+    expect(mocks.request).not.toHaveBeenCalledWith("harnesses.settings.set", expect.anything());
+
+    // Mode mismatch and nonexistent pool are rejected before raising a card.
+    expect(await run({ action: "set", harness: "claude", defaultMachineId: "mac-studio" })).toMatchObject({
+      status: "error",
+      error: "invalid_params",
+    });
+    expect(await run({ action: "set", harness: "claude", poolId: "missing-pool" })).toMatchObject({
+      status: "error",
+      error: "not_found",
+    });
+  });
 });

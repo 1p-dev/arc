@@ -3,6 +3,8 @@ import {
   acquireTurnSlot,
   configureTurnBudget,
   getTurnBudgetSnapshot,
+  getTurnHoldForSession,
+  isSessionWaitingInTurnBudget,
   onTurnHoldCleared,
   onTurnHeld,
   resetTurnBudgetForTests,
@@ -357,6 +359,36 @@ describe("the one turn limit: the operator first", () => {
     for (const release of held) {
       release();
     }
+  });
+
+  it("reports per-session hold and waiting state in O(1) while a background turn is held for disk", async () => {
+    configureTurnBudget({ budget: 4, reservedInteractive: 1 });
+    const sessionKey = "agent:daedalus:subagent:a2a-roller";
+    expect(getTurnHoldForSession(sessionKey)).toBeUndefined();
+    expect(isSessionWaitingInTurnBudget(sessionKey)).toBe(false);
+
+    setTurnBackgroundHold("disk-critical", "disk critical: free space is nearly exhausted");
+    // No turn waiting yet for this session -> not held.
+    expect(getTurnHoldForSession(sessionKey)).toBeUndefined();
+
+    const pending = acquireTurnSlot({ class: "background", sessionKey, lane: "subagent", runId: "run-held" });
+    expect(isSessionWaitingInTurnBudget(sessionKey)).toBe(true);
+    expect(getTurnHoldForSession(sessionKey)).toMatchObject({
+      key: "disk-critical",
+      pauseReason: "disk",
+    });
+
+    // Priority/interactive turns are never reported as held.
+    const otherKey = "agent:main:main";
+    const interactive = await acquireTurnSlot({ class: "interactive", sessionKey: otherKey });
+    expect(getTurnHoldForSession(otherKey)).toBeUndefined();
+    interactive();
+
+    // Clearing the hold releases the waiter and clears both lookups.
+    setTurnBackgroundHold("disk-critical", null);
+    expect(getTurnHoldForSession(sessionKey)).toBeUndefined();
+    expect(isSessionWaitingInTurnBudget(sessionKey)).toBe(false);
+    (await pending)();
   });
 
   it("assigns monotonic episodeId per hold activation and emits onTurnHeld / onTurnHoldCleared", async () => {

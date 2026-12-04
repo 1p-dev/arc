@@ -30,10 +30,17 @@ import { harnessDisplayName, isEndpointRoutedHarness } from "../../canon/harness
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { generateUniquePoolId } from "../server-methods/pools.js";
-import { pluginFamilyReader, readHarnessPoolRecord, writeHarnessPoolRecord } from "./list-store.js";
+import {
+  pluginFamilyReader,
+  readHarnessPoolRecord,
+  readHarnessPoolRecordStrict,
+  writeHarnessPoolRecord,
+  type HarnessPoolRecordReadResult,
+} from "./list-store.js";
 import { harnessPoolList, type HarnessFamilyReader, type HarnessPoolRecord } from "./list.js";
 
 const log = createSubsystemLogger("gateway/harness-pool-binding");
+const UNREADABLE_HARNESS_POOL_ID = "__unreadable__";
 
 export type HarnessBoundPoolResult = {
   poolId: string;
@@ -45,6 +52,7 @@ export type HarnessBoundPoolResult = {
 
 export type HarnessBoundPoolDeps = {
   readRecord?: typeof readHarnessPoolRecord;
+  readRecordStrict?: typeof readHarnessPoolRecordStrict;
   writeRecord?: typeof writeHarnessPoolRecord;
   readPool?: typeof readAccountPool;
   listPools?: typeof listAccountPools;
@@ -142,14 +150,37 @@ export function resolveHarnessBoundPool(
   },
   deps: HarnessBoundPoolDeps = {},
 ): HarnessBoundPoolResult {
-  const readRecord = deps.readRecord ?? readHarnessPoolRecord;
   const writeRecord = deps.writeRecord ?? writeHarnessPoolRecord;
   const readPool = deps.readPool ?? readAccountPool;
   const listPools = deps.listPools ?? listAccountPools;
   const writePool = deps.writePool ?? writeAccountPool;
   const seedDefault = deps.seedDefaultPool ?? seedDefaultAccountPoolFromLegacy;
 
-  const record = readRecord(params.harness);
+  let record: HarnessPoolRecord | undefined;
+  if (deps.readRecordStrict || !deps.readRecord) {
+    const strict: HarnessPoolRecordReadResult = (deps.readRecordStrict ?? readHarnessPoolRecordStrict)(params.harness);
+    if (strict.status === "unavailable" || strict.status === "malformed") {
+      log.warn(
+        `evt=harness-pool-binding-unread harness=${params.harness} status=${strict.status}${strict.error ? ` error=${strict.error}` : ""}`,
+      );
+      const unreadablePool: AccountPool = {
+        id: UNREADABLE_HARNESS_POOL_ID,
+        name: "Unavailable",
+        isDefault: false,
+        accountOrder: [],
+        strategy: { kind: "inherit" },
+      };
+      return {
+        poolId: unreadablePool.id,
+        poolName: unreadablePool.name,
+        pool: unreadablePool,
+        migrated: false,
+      };
+    }
+    record = strict.status === "present" ? strict.record : undefined;
+  } else {
+    record = deps.readRecord(params.harness);
+  }
   const routingProfile = record?.routingProfile;
 
   // Already bound to a pool: return it directly (default fallback only when bound to "default").
@@ -305,11 +336,21 @@ export function writeHarnessBinding(
     routingProfile?: string | null;
     defaultMachineId?: string | null;
   },
-  deps: Pick<HarnessBoundPoolDeps, "readRecord" | "writeRecord"> = {},
+  deps: Pick<HarnessBoundPoolDeps, "readRecord" | "readRecordStrict" | "writeRecord"> = {},
 ): HarnessPoolRecord {
-  const readRecord = deps.readRecord ?? readHarnessPoolRecord;
   const writeRecord = deps.writeRecord ?? writeHarnessPoolRecord;
-  const current = readRecord(harness);
+  let current: HarnessPoolRecord | undefined;
+  if (deps.readRecordStrict || !deps.readRecord) {
+    const strict = (deps.readRecordStrict ?? readHarnessPoolRecordStrict)(harness);
+    if (strict.status === "unavailable" || strict.status === "malformed") {
+      throw new Error(
+        `Cannot update ${harness}'s binding: stored record is ${strict.status}${strict.error ? ` (${strict.error})` : ""}.`,
+      );
+    }
+    current = strict.status === "present" ? strict.record : undefined;
+  } else {
+    current = deps.readRecord(harness);
+  }
   const next: HarnessPoolRecord = {
     accounts: current?.accounts ?? [],
     ...(current?.out ? { out: current.out } : {}),

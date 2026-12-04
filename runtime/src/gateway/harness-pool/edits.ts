@@ -15,7 +15,13 @@ import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { type BillingPhrase, phraseCanBill } from "../../canon/billing-phrase.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { credentialIdentity } from "./credential-identity.js";
-import { pluginFamilyReader, readHarnessPoolRecord, writeHarnessPoolRecord } from "./list-store.js";
+import {
+  pluginFamilyReader,
+  readHarnessPoolRecord,
+  readHarnessPoolRecordStrict,
+  writeHarnessPoolRecord,
+  type HarnessPoolRecordReadResult,
+} from "./list-store.js";
 import {
   harnessPoolList,
   storedEntries,
@@ -53,6 +59,8 @@ export type HarnessPoolEditDeps = {
   cfg?: PlayerOneConfig;
   now: () => number;
   read: (harness: string) => HarnessPoolRecord | undefined;
+  /** Strict read used by default to refuse editing when the stored record is unavailable or malformed. */
+  readStrict?: (harness: string) => HarnessPoolRecordReadResult;
   write: (harness: string, record: HarnessPoolRecord) => void;
   familyHarnessesOf: HarnessFamilyReader;
 };
@@ -63,6 +71,7 @@ export function defaultHarnessPoolEditDeps(cfg?: PlayerOneConfig): HarnessPoolEd
     ...(cfg ? { cfg } : {}),
     now: Date.now,
     read: readHarnessPoolRecord,
+    readStrict: readHarnessPoolRecordStrict,
     write: writeHarnessPoolRecord,
     familyHarnessesOf: pluginFamilyReader(cfg),
   };
@@ -127,7 +136,18 @@ export function editHarnessPool(params: {
 }): HarnessPoolEditOutcome {
   const { harness, edit, deps } = params;
   const store = deps.store();
-  const record = deps.read(harness);
+  let record: HarnessPoolRecord | undefined;
+  if (deps.readStrict) {
+    const strict = deps.readStrict(harness);
+    if (strict.status === "unavailable" || strict.status === "malformed") {
+      throw new Error(
+        `Cannot edit ${harness}'s harness pool: stored record is ${strict.status}${strict.error ? ` (${strict.error})` : ""}.`,
+      );
+    }
+    record = strict.status === "present" ? strict.record : undefined;
+  } else {
+    record = deps.read(harness);
+  }
   const read = (from: HarnessPoolRecord | undefined) =>
     harnessPoolList({
       harness,
@@ -177,11 +197,14 @@ export function editHarnessPool(params: {
     JSON.stringify(kept) !==
     JSON.stringify(normalized({ accounts: storedEntries(list), ...(record?.out ? { out: record.out } : {}) }, store));
   if (changed) {
-    // The harness's own settings ride on its list's record (A-1125-41): an edit of the accounts keeps them.
+    // The harness's own settings and Mode 1/Mode 2 bindings ride on its record: an edit of the accounts keeps all of them.
     deps.write(harness, {
       ...kept,
       ...(record?.reporting ? { reporting: record.reporting } : {}),
       ...(record?.connectors ? { connectors: record.connectors } : {}),
+      ...(record?.poolId ? { poolId: record.poolId } : {}),
+      ...(record?.routingProfile ? { routingProfile: record.routingProfile } : {}),
+      ...(record?.defaultMachineId ? { defaultMachineId: record.defaultMachineId } : {}),
     });
   }
   return { ok: true, changed, list: read(changed ? kept : record) };

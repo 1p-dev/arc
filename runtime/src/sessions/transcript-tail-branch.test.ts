@@ -233,4 +233,35 @@ describe("readTranscriptTailBranch", () => {
     expect(largeBytes).toBeLessThan(smallBytes * 1.5);
     expect(largeBytes).toBeLessThan(2 * 1024 * 1024);
   });
+
+  it("stops early when stopWhen matches the leaf on a 7.3 MB tail instead of exhausting the 4 MiB window", () => {
+    const file = path.join(dir, "huge-tail-stop-early.jsonl");
+    let out = header();
+    let parentId: string | null = null;
+    for (let index = 0; index < 260; index += 1) {
+      const id = `big${index}`;
+      out += messageEntry({ id, parentId, text: "x".repeat(30 * 1024) });
+      parentId = id;
+    }
+    out += messageEntry({ id: "leaf-reply", parentId, text: "short leaf reply" });
+    fs.writeFileSync(file, out);
+    expect(fs.statSync(file).size).toBeGreaterThan(7.3 * 1024 * 1024);
+
+    // Without stopWhen, a 256-hop walk refuses at the 4 MiB ceiling.
+    expect(readTranscriptTailBranch({ transcriptPath: file, maxEntries: 256 })).toEqual({
+      refused: "tail_scan_window_exhausted",
+    });
+
+    // With stopWhen matching the leaf, the very first 64 KiB window answers immediately.
+    const result = readTranscriptTailBranch({
+      transcriptPath: file,
+      maxEntries: Number.POSITIVE_INFINITY,
+      stopWhen: (entry) => entry.id === "leaf-reply",
+    });
+    expect("reader" in result).toBe(true);
+    if (!("reader" in result)) {
+      return;
+    }
+    expect((result.reader.getLeafEntry() as { id: string }).id).toBe("leaf-reply");
+  });
 });

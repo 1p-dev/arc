@@ -3,14 +3,23 @@ import { toast } from "sonner";
 import { AddAccountDialog, type AddAccountOpening } from "@/components/add-account/AddAccountDialog";
 import { ProviderDetailModal } from "@/components/ProviderDetailModal";
 import { DisconnectReferencesDialog } from "@/components/settings/DisconnectReferencesDialog";
-import { RouterDerivedRemoveDialog } from "@/components/settings/RouterDerivedRemoveDialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { referencesLeftOf, type ReferencesLeft } from "@/gateway/disconnectReferences";
-import { routerDerivedRemoveAskOf, type RouterDerivedRemoveAsk } from "@/gateway/routerDerivedRemove";
 import { useGateway } from "@/gateway/hooks";
 import type { ProviderAccount } from "@/gateway/jobsApi";
 import {
   clearAccountCooldown,
   invalidateProviderUsage,
+  type CooldownRouterHold,
   type ProviderAccountCooldown,
   type ProviderAccountIssue,
 } from "@/gateway/providerUsage";
@@ -18,6 +27,7 @@ import { readUsedFor, setUsedForPlace, type AccountPlace, type UsedForAnswer, ty
 import { accountTestFailureTitle, accountTestPassLine, testAccount } from "@/gateway/accountTest";
 import { setConnectionOwnerBilling, setModelOwnerBilling } from "@/gateway/ownerBillingApi";
 import type { AccountKind } from "@/lib/accountKind";
+import { parseVirtualVia, type VirtualAccountVia } from "@/lib/accountPoolDisplay";
 import type { AgentUseView } from "@/lib/agentUse";
 import type { OwnerBillingMode, OwnerBillingView } from "@/lib/ownerBilling";
 import { cooldownSentence } from "@/lib/cooldown-copy";
@@ -28,7 +38,6 @@ import type { ProviderAccountNotes } from "@/lib/providerConnectCards";
 import { ROUTING_KIND_LABELS, type RoutingKind } from "@/lib/provider-kinds";
 import type { ProviderPageLinks } from "@/lib/provider-links";
 import { signInNoAnswerMessage } from "@/lib/signInErrors";
-import { parseRouterAccount, routerAccountTitle, routerPlanName, type RouterAccountFacts } from "@/lib/routerDerivedAccount";
 import { isCliProxyRouterProviderId, syncRouterPanel } from "@/gateway/routerPanelApi";
 import type { AccountDetailActions, AccountDetailRefreshState, AccountDetailTestState } from "./AccountActionBar";
 import { AccountStatusBadge } from "./account-status-badge";
@@ -49,10 +58,30 @@ interface StatusAccountRow {
   needsAddress?: boolean;
   baseUrl?: string;
   routerType?: "cliproxy";
-  routerAccount?: RouterAccountFacts;
+  via?: VirtualAccountVia;
+  routerDown?: boolean;
+  disabledInRouter?: boolean;
+  notServing?: boolean;
   agentUse?: AgentUseView;
   ownerBilling?: OwnerBillingView;
   machineSignIn?: { nodeId: string; status: string };
+}
+
+type ConnectionDisconnectAsk = {
+  name: string;
+  syncedCount: number;
+  acknowledgeReferences?: string;
+};
+
+function connectionDisconnectCountOf(res: {
+  ok: boolean;
+  error?: { code?: string; details?: unknown };
+}): number | undefined {
+  if (res.ok || res.error?.code !== "onboard_auth_remove_confirm") return undefined;
+  const details = (res.error.details ?? {}) as { derivedCount?: unknown };
+  return typeof details.derivedCount === "number" && Number.isInteger(details.derivedCount) && details.derivedCount >= 1
+    ? details.derivedCount
+    : undefined;
 }
 
 function formatRemainingShort(until: number, now: number): string {
@@ -107,6 +136,7 @@ export function ConnectedProviderDetailModal({
   const [refreshing, setRefreshing] = useState(false);
   const [refreshMsg, setRefreshMsg] = useState<AccountDetailRefreshState | undefined>(undefined);
   const [clearingCooldown, setClearingCooldown] = useState(false);
+  const [routerHold, setRouterHold] = useState<CooldownRouterHold | null>(null);
   const [disabling, setDisabling] = useState(false);
   const [switchingProvider, setSwitchingProvider] = useState(false);
   const [settingAgentUse, setSettingAgentUse] = useState(false);
@@ -120,11 +150,7 @@ export function ConnectedProviderDetailModal({
     left: ReferencesLeft;
     removeDerivedCount?: number;
   } | null>(null);
-  const [derivedAsk, setDerivedAsk] = useState<{
-    name: string;
-    ask: RouterDerivedRemoveAsk;
-    acknowledgeReferences?: string;
-  } | null>(null);
+  const [disconnectAsk, setDisconnectAsk] = useState<ConnectionDisconnectAsk | null>(null);
   const [addOpening, setAddOpening] = useState<AddAccountOpening | null>(null);
 
   const loadAccount = useCallback(async () => {
@@ -155,7 +181,10 @@ export function ConnectedProviderDetailModal({
             needsAddress?: boolean;
             baseUrl?: string;
             routerType?: "cliproxy";
-            routerAccount?: unknown;
+            via?: unknown;
+            routerDown?: boolean;
+            disabledInRouter?: boolean;
+            notServing?: boolean;
             agentUse?: AgentUseView;
             ownerBilling?: OwnerBillingView;
             machineSignIn?: { nodeId: string; status: string };
@@ -164,18 +193,17 @@ export function ConnectedProviderDetailModal({
         const names: Record<string, string> = {};
         for (const entry of payload.providers ?? []) {
           const id = (entry as { id?: string }).id ?? entry.profileId ?? `${entry.provider}:default`;
-          const parsedRouterAccount = parseRouterAccount(entry.routerAccount);
+          const parsedVia = parseVirtualVia(entry.via);
           const providerLabel = providerDisplayName(entry.provider);
           names[id] =
             entry.customName?.trim() ||
-            (parsedRouterAccount ? routerAccountTitle(parsedRouterAccount, providerLabel) : undefined) ||
             entry.account?.email ||
             providerLabel;
           if (id === profileId) {
             setRow({
               ...entry,
               profileId: id,
-              ...(parsedRouterAccount ? { routerAccount: parsedRouterAccount } : { routerAccount: undefined }),
+              ...(parsedVia ? { via: parsedVia } : { via: undefined }),
             });
           }
         }
@@ -191,6 +219,7 @@ export function ConnectedProviderDetailModal({
       setConfirmRemove(false);
       setTestState({ status: "idle" });
       setRefreshMsg(undefined);
+      setRouterHold(null);
       return;
     }
     void loadAccount();
@@ -205,25 +234,24 @@ export function ConnectedProviderDetailModal({
 
   const effectiveAccount = row?.account ?? account ?? null;
   const effectiveCustomName = row?.customName ?? effectiveAccount?.customName;
+  const effectiveVia = row?.via ?? effectiveAccount?.via;
   const displayTitle = providerDisplayName(row?.provider ?? providerId) || title;
-  const derivedDefaultName = row?.routerAccount ? routerAccountTitle(row.routerAccount, displayTitle) : undefined;
-  const displayName = effectiveCustomName || derivedDefaultName || effectiveAccount?.email || displayTitle;
+  const displayName = effectiveCustomName || effectiveAccount?.email || displayTitle;
   const operatorDisabled = activeDisable(row);
   const providerSwitchedOff = row?.providerSwitchedOff === true;
-  const routerSwitchedOff = !operatorDisabled && row?.routerAccount?.disabledInRouter === true;
-  const routerNotServing = !operatorDisabled && !routerSwitchedOff && row?.routerAccount?.notServing === true;
+  const routerSwitchedOff = !operatorDisabled && row?.disabledInRouter === true;
+  const routerNotServing = !operatorDisabled && !routerSwitchedOff && row?.notServing === true;
   const signedOut = healthIssue?.reason === "auth_permanent";
   const isOAuth = row ? row.type === "oauth" : effectiveAccount?.profileSource === "oauth";
   const isProfile = row ? row.source === "profile" : Boolean(profileId);
   const isMachine = Boolean(row?.machineSignIn);
-  const isRouterDerived = Boolean(row?.routerAccount);
-  const routerInstanceId = row?.provider ?? providerId;
+  const isVia = Boolean(effectiveVia);
+  const routerInstanceId = effectiveVia?.connectionProfileId?.split(":")[0] ?? (row?.provider ?? providerId);
   const isRouterOwn =
-    !isRouterDerived && (row?.routerType === "cliproxy" || isCliProxyRouterProviderId(routerInstanceId));
+    !isVia && (row?.routerType === "cliproxy" || isCliProxyRouterProviderId(row?.provider ?? providerId));
   const canRouterSync =
-    !providerSwitchedOff && (isRouterDerived || (isRouterOwn && isProfile && !row?.needsAddress));
-  const routerName =
-    (row?.routerAccount?.from ? accountNames[row.routerAccount.from] : undefined) || displayTitle;
+    !providerSwitchedOff && (isVia || (isRouterOwn && isProfile && !row?.needsAddress));
+  const routerName = effectiveVia?.label ?? displayTitle;
 
   const notifyAfterChange = useCallback(() => {
     invalidateProviderUsage();
@@ -321,18 +349,29 @@ export function ConnectedProviderDetailModal({
     }
   }, [gw, routerInstanceId, routerName, notifyAfterChange, loadAccount]);
 
-  const handleClearCooldown = useCallback(async () => {
-    setClearingCooldown(true);
-    try {
-      await clearAccountCooldown(gw, profileId);
-      toast.success(`${displayTitle} cooldown cleared`);
-      notifyAfterChange();
-    } catch (err) {
-      toast.error(`Couldn't clear cooldown: ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setClearingCooldown(false);
-    }
-  }, [gw, profileId, displayTitle, notifyAfterChange]);
+  const handleClearCooldown = useCallback(
+    async (confirm = false) => {
+      setClearingCooldown(true);
+      try {
+        const result = confirm
+          ? await clearAccountCooldown(gw, profileId, { confirm: true })
+          : await clearAccountCooldown(gw, profileId);
+        const activeHold = result?.routerHolds?.find((hold) => hold.routerStillHolding) ?? null;
+        setRouterHold(activeHold);
+        if (activeHold) {
+          toast.info(activeHold.note ?? `${displayTitle}: still held by ${effectiveVia?.label ?? "the router"}`);
+        } else {
+          toast.success(`${displayTitle} cooldown cleared`);
+        }
+        notifyAfterChange();
+      } catch (err) {
+        toast.error(`Couldn't clear cooldown: ${err instanceof Error ? err.message : String(err)}`);
+      } finally {
+        setClearingCooldown(false);
+      }
+    },
+    [gw, profileId, displayTitle, effectiveVia?.label, notifyAfterChange],
+  );
 
   const handleTurnOff = useCallback(
     async (durationMs?: number) => {
@@ -495,11 +534,11 @@ export function ConnectedProviderDetailModal({
           });
           return;
         }
-        const derived = routerDerivedRemoveAskOf(res);
-        if (derived) {
-          setDerivedAsk({
+        const syncedCount = connectionDisconnectCountOf(res);
+        if (syncedCount !== undefined) {
+          setDisconnectAsk({
             name: displayName,
-            ask: derived,
+            syncedCount,
             ...(opts.acknowledgeReferences ? { acknowledgeReferences: opts.acknowledgeReferences } : {}),
           });
           return;
@@ -532,38 +571,18 @@ export function ConnectedProviderDetailModal({
   }, [confirmRemove, removeAccount]);
 
   const effectiveNow = nowMs ?? Date.now();
-  const routerCooldown =
-    row?.routerAccount?.retryAt && row.routerAccount.retryAt > effectiveNow
-      ? {
-          reason: (row.routerAccount.quotaBlocked ? "rate_limit" : "overloaded") as ProviderAccountCooldown["reason"],
-          until: row.routerAccount.retryAt,
-        }
-      : null;
-  const effectiveCooldown = cooldown ?? routerCooldown;
-  const routerUnavailableIssue =
-    !signedOut && !operatorDisabled && !routerSwitchedOff && !providerSwitchedOff && row?.routerAccount?.unavailable
-      ? {
-          reason: "unknown" as const,
-          title: "Unavailable in CLIProxyAPI",
-          message: "The router marked this account unavailable.",
-        }
-      : null;
-  const routerSignInFailed =
-    row?.routerAccount?.signInFailed === true
-      ? "Sign-in failed in CLIProxyAPI. Sign in again in the router's own panel."
-      : undefined;
   const statusBadge = (
     <AccountStatusBadge
       profileId={profileId}
       operatorDisabled={operatorDisabled}
       routerSwitchedOff={routerSwitchedOff}
       routerNotServing={routerNotServing}
+      routerUnreachable={row?.routerDown === true}
       providerSwitchedOff={providerSwitchedOff}
-      needsAddress={!isRouterDerived && row?.needsAddress}
+      needsAddress={!isVia && row?.needsAddress}
       signedOut={signedOut}
-      cooldown={effectiveCooldown}
-      accountIssue={!signedOut ? (healthIssue ?? routerUnavailableIssue) : null}
-      lastSignInFailed={routerSignInFailed}
+      cooldown={cooldown}
+      accountIssue={!signedOut ? healthIssue : null}
       nowMs={effectiveNow}
       compact
       alwaysShowText
@@ -578,7 +597,7 @@ export function ConnectedProviderDetailModal({
         accountName: displayName,
         isMachine,
         isOAuth,
-        routerAccount: Boolean(row?.routerAccount),
+        managedInLabel: effectiveVia?.label,
         providerSwitchedOff,
         switchingProvider,
         onTurnProviderOn: providerSwitchedOff ? () => void handleTurnProviderOn() : undefined,
@@ -591,17 +610,23 @@ export function ConnectedProviderDetailModal({
         onSignInAgain: signedOut ? () => setAddOpening({ step: "connect", providerId, profileId }) : undefined,
         cooldownDescription: cooldown?.profileId ? cooldownSentence(cooldown.reason, cooldown.until, effectiveNow) : undefined,
         clearingCooldown,
-        onClearCooldown: cooldown?.profileId ? () => void handleClearCooldown() : undefined,
+        onClearCooldown: cooldown?.profileId ? () => void handleClearCooldown(false) : undefined,
+        routerHold,
+        onConfirmRouterHoldClear: routerHold?.requiresConfirm ? () => void handleClearCooldown(true) : undefined,
+        onDismissRouterHold: routerHold ? () => setRouterHold(null) : undefined,
+        nowMs: effectiveNow,
         test: testState,
         onTest: !isMachine ? () => void handleTest() : undefined,
         refreshing,
-        onRefresh: isOAuth ? () => void handleRefresh() : canRouterSync ? () => void handleSyncRouter() : undefined,
-        refreshTitle: !isOAuth && canRouterSync ? `Refresh accounts and status from ${routerName}.` : undefined,
+        onRefresh:
+          isOAuth && !isVia ? () => void handleRefresh() : canRouterSync ? () => void handleSyncRouter() : undefined,
+        refreshTitle:
+          (isVia || !isOAuth) && canRouterSync ? `Refresh accounts and status from ${routerName}.` : undefined,
         refreshMsg,
         onDismissRefreshMsg: () => setRefreshMsg(undefined),
         removing,
         confirmRemove,
-        onRemoveClick: !row?.routerAccount ? handleRemoveClick : undefined,
+        onRemoveClick: !isVia ? handleRemoveClick : undefined,
       }
     : undefined;
 
@@ -610,29 +635,18 @@ export function ConnectedProviderDetailModal({
       <ProviderDetailModal
         open={open}
         onOpenChange={onOpenChange}
-        providerId={providerId}
+        providerId={row?.provider ?? providerId}
         profileId={profileId}
-        {...(row?.routerAccount
-          ? {
-              routerAccount: {
-                type: row.routerAccount.type,
-                routerName,
-                ...(row.routerAccount.label ? { label: row.routerAccount.label } : {}),
-              },
-            }
-          : {})}
+        viaLabel={effectiveVia?.label}
         title={displayTitle}
-        defaultName={row?.routerAccount ? routerAccountTitle(row.routerAccount, displayTitle) : effectiveAccount?.email || displayTitle}
+        defaultName={effectiveAccount?.email || displayTitle}
         account={effectiveAccount}
-        planTier={
-          planTier ??
-          (row?.routerAccount ? routerPlanName(row.routerAccount.type, row.routerAccount.plan) : undefined)
-        }
+        planTier={planTier}
         customName={effectiveCustomName}
         onRename={isProfile && gw?.request ? handleRename : undefined}
         catalogueAccount={row?.catalogueAccount}
         catalogueLinks={row?.catalogueLinks}
-        accountKind={row?.accountKind}
+        accountKind={row?.accountKind ?? effectiveAccount?.accountKind}
         onPlan={row?.source === "profile" ? row.accountPlan === true : undefined}
         uses={usedForAnswer?.rows ?? fallbackUses}
         onlyHarness={usedForAnswer?.onlyHarness}
@@ -643,7 +657,6 @@ export function ConnectedProviderDetailModal({
                 accountName: displayName,
                 biller: displayTitle,
                 nameOf: (id) => accountNames[id],
-                ...(row?.routerAccount ? { routerName } : {}),
                 onSwitch: handleSwitchUsedFor,
               }
             : undefined
@@ -651,16 +664,16 @@ export function ConnectedProviderDetailModal({
         agentUse={row?.agentUse}
         onSetAgentUse={row?.agentUse ? (allowed) => void handleSetAgentUse(allowed) : undefined}
         settingAgentUse={settingAgentUse}
-        ownerBilling={row?.source === "profile" && !isRouterDerived ? row.ownerBilling : undefined}
-        onSetOwnerBilling={row?.source === "profile" && !isRouterDerived ? (mode) => void handleSetOwnerBilling(mode) : undefined}
+        ownerBilling={row?.source === "profile" && !isVia ? row.ownerBilling : undefined}
+        onSetOwnerBilling={row?.source === "profile" && !isVia ? (mode) => void handleSetOwnerBilling(mode) : undefined}
         onSetModelOwnerBilling={
-          row?.source === "profile" && !isRouterDerived ? (modelId, mode) => void handleSetModelOwnerBilling(modelId, mode) : undefined
+          row?.source === "profile" && !isVia ? (modelId, mode) => void handleSetModelOwnerBilling(modelId, mode) : undefined
         }
-        onClearModelOwnerBilling={row?.source === "profile" && !isRouterDerived ? () => void handleClearModelOwnerBilling() : undefined}
+        onClearModelOwnerBilling={row?.source === "profile" && !isVia ? () => void handleClearModelOwnerBilling() : undefined}
         settingOwnerBilling={settingOwnerBilling}
         settingOwnerBillingModel={settingOwnerBillingModel}
-        showRouterPanelControls={!isRouterDerived && (row?.routerType === "cliproxy" || isCliProxyRouterProviderId(providerId))}
-        routerType={isRouterDerived ? undefined : row?.routerType}
+        showRouterPanelControls={!isVia && (row?.routerType === "cliproxy" || isCliProxyRouterProviderId(row?.provider ?? providerId))}
+        routerType={isVia ? undefined : row?.routerType}
         statusBadge={statusBadge}
         actions={actions}
       />
@@ -697,22 +710,45 @@ export function ConnectedProviderDetailModal({
           }
         }}
       />
-      <RouterDerivedRemoveDialog
-        name={derivedAsk?.name ?? ""}
-        ask={derivedAsk?.ask ?? null}
-        nameOf={(id) => accountNames[id]}
-        onCancel={() => setDerivedAsk(null)}
-        onConfirm={(ask) => {
-          const target = derivedAsk;
-          setDerivedAsk(null);
-          if (target) {
-            void removeAccount({
-              removeDerivedCount: ask.derivedCount,
-              ...(target.acknowledgeReferences ? { acknowledgeReferences: target.acknowledgeReferences } : {}),
-            });
-          }
+      <AlertDialog
+        open={disconnectAsk !== null}
+        onOpenChange={(next) => {
+          if (!next) setDisconnectAsk(null);
         }}
-      />
+      >
+        <AlertDialogContent data-router-disconnect-confirm>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Disconnect {disconnectAsk?.name} and remove{" "}
+              {disconnectAsk?.syncedCount === 1
+                ? "1 synced account"
+                : `${disconnectAsk?.syncedCount ?? 0} synced accounts`}
+              ?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Disconnecting this router connection removes its synced accounts from Arc. Nothing changes in the router
+              itself.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const target = disconnectAsk;
+                setDisconnectAsk(null);
+                if (target) {
+                  void removeAccount({
+                    removeDerivedCount: target.syncedCount,
+                    ...(target.acknowledgeReferences ? { acknowledgeReferences: target.acknowledgeReferences } : {}),
+                  });
+                }
+              }}
+            >
+              Disconnect
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }

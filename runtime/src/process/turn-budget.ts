@@ -90,6 +90,15 @@ export interface TurnHoldClearedEvent {
   remainingHolds: TurnHold[];
 }
 
+export type TurnPauseReason = "disk" | "operator";
+
+export interface SessionTurnHold {
+  key: string;
+  pauseReason: TurnPauseReason;
+  reason: string;
+  sinceMs: number;
+}
+
 export interface TurnWaiterInfo {
   class: TurnClass;
   sessionKey?: string;
@@ -148,12 +157,31 @@ const state = resolveGlobalSingleton(TURN_BUDGET_STATE_KEY, () => ({
   interactiveWaiters: [] as Waiter[],
   priorityBackgroundWaiters: [] as Waiter[],
   backgroundWaiters: [] as Waiter[],
+  backgroundWaitersBySession: new Map<string, number>(),
+  allWaitersBySession: new Map<string, number>(),
   holds: new Map<string, TurnHold>(),
   nextHoldEpisodeId: 0,
   changeSubscribers: new Set<() => void>(),
   heldSubscribers: new Set<(event: TurnHeldEvent) => void>(),
   holdClearedSubscribers: new Set<(event: TurnHoldClearedEvent) => void>(),
 }));
+
+function adjustSessionWaitCount(map: Map<string, number>, sessionKey: string | undefined, delta: number): void {
+  const key = sessionKey?.trim();
+  if (!key) {
+    return;
+  }
+  const next = (map.get(key) ?? 0) + delta;
+  if (next <= 0) {
+    map.delete(key);
+  } else {
+    map.set(key, next);
+  }
+}
+
+function pauseReasonForHoldKey(key: string): TurnPauseReason {
+  return key === "disk-critical" || key === "disk-safeguard" ? "disk" : "operator";
+}
 
 function executingTotal(): number {
   return state.executingInteractive + state.executingBackground;
@@ -274,6 +302,7 @@ function pump(): void {
   let dispatched = false;
   while (state.operatorWaiters.length > 0 && canDispatchOperator()) {
     const waiter = state.operatorWaiters.shift() as Waiter;
+    adjustSessionWaitCount(state.allWaitersBySession, waiter.request.sessionKey, -1);
     state.executingInteractive += 1;
     state.executingOperator += 1;
     dispatched = true;
@@ -281,18 +310,22 @@ function pump(): void {
   }
   while (state.interactiveWaiters.length > 0 && canDispatchInteractive()) {
     const waiter = state.interactiveWaiters.shift() as Waiter;
+    adjustSessionWaitCount(state.allWaitersBySession, waiter.request.sessionKey, -1);
     state.executingInteractive += 1;
     dispatched = true;
     waiter.grant();
   }
   while (state.priorityBackgroundWaiters.length > 0 && canDispatchBackground(true)) {
     const waiter = state.priorityBackgroundWaiters.shift() as Waiter;
+    adjustSessionWaitCount(state.allWaitersBySession, waiter.request.sessionKey, -1);
     state.executingBackground += 1;
     dispatched = true;
     waiter.grant();
   }
   while (state.backgroundWaiters.length > 0 && canDispatchBackground()) {
     const waiter = state.backgroundWaiters.shift() as Waiter;
+    adjustSessionWaitCount(state.allWaitersBySession, waiter.request.sessionKey, -1);
+    adjustSessionWaitCount(state.backgroundWaitersBySession, waiter.request.sessionKey, -1);
     state.executingBackground += 1;
     dispatched = true;
     waiter.grant();
@@ -443,8 +476,10 @@ export function acquireTurnSlot(requested: TurnSlotRequest): Promise<() => void>
       state.priorityBackgroundWaiters.push(waiter);
     } else {
       state.backgroundWaiters.push(waiter);
+      adjustSessionWaitCount(state.backgroundWaitersBySession, request.sessionKey, 1);
       heldBy = primaryHold(state.holds);
     }
+    adjustSessionWaitCount(state.allWaitersBySession, request.sessionKey, 1);
     diag.info(
       `turn queued: class=${request.class}${operator ? " operator" : ""} lane=${request.lane ?? "?"} ` +
         `executing=${executingTotal()}/${state.budget ?? "∞"} ` +
@@ -604,6 +639,33 @@ export function isTurnLimitOperatorFirst(): boolean {
   return state.operatorFirst;
 }
 
+/** O(1) lookup: active hold pausing a queued background turn for this session, if any. */
+export function getTurnHoldForSession(sessionKey: string | undefined): SessionTurnHold | undefined {
+  if (state.holds.size === 0) {
+    return undefined;
+  }
+  const key = sessionKey?.trim();
+  if (!key || (state.backgroundWaitersBySession.get(key) ?? 0) <= 0) {
+    return undefined;
+  }
+  const hold = primaryHold(state.holds);
+  if (!hold) {
+    return undefined;
+  }
+  return {
+    key: hold.key,
+    pauseReason: pauseReasonForHoldKey(hold.key),
+    reason: hold.reason,
+    sinceMs: hold.sinceMs,
+  };
+}
+
+/** O(1) lookup: whether this session currently has any turn waiting in the turn budget. */
+export function isSessionWaitingInTurnBudget(sessionKey: string | undefined): boolean {
+  const key = sessionKey?.trim();
+  return Boolean(key && (state.allWaitersBySession.get(key) ?? 0) > 0);
+}
+
 /** Subscribe to queue changes (dispatch, release, hold, resize). */
 export function onTurnBudgetChange(cb: () => void): () => void {
   state.changeSubscribers.add(cb);
@@ -643,6 +705,8 @@ export function resetTurnBudgetRuntime(): void {
   state.interactiveWaiters = [];
   state.priorityBackgroundWaiters = [];
   state.backgroundWaiters = [];
+  state.backgroundWaitersBySession.clear();
+  state.allWaitersBySession.clear();
   notifyChanged();
 }
 
@@ -669,6 +733,8 @@ export function resetTurnBudgetForTests(): void {
   state.interactiveWaiters = [];
   state.priorityBackgroundWaiters = [];
   state.backgroundWaiters = [];
+  state.backgroundWaitersBySession.clear();
+  state.allWaitersBySession.clear();
   state.holds.clear();
   state.nextHoldEpisodeId = 0;
   state.changeSubscribers.clear();

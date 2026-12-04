@@ -58,4 +58,51 @@ describe("a harness's reporting settings", () => {
     }
     expect(harnessSettingsView(HARNESSES.copilot, undefined).reporting?.switches).toBe("--disable-client-telemetry");
   });
+
+  it("writeHarnessSetting refuses to overwrite unavailable or malformed rows and preserves bindings on healthy rows (Fable P2)", async () => {
+    const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { closeRoutingStore, openRoutingStoreHandle, setRoutingDbPathForTests } =
+      await import("../../agents/routing/store.js");
+    const { readHarnessPoolRecord, writeHarnessPoolRecord } = await import("./list-store.js");
+    const { writeHarnessSetting } = await import("./reporting-store.js");
+    const dir = mkdtempSync(join(tmpdir(), "p3-1-reporting-strict-"));
+    try {
+      // 1. Corrupt DB -> refuses to write.
+      const corruptDb = join(dir, "corrupt.db");
+      writeFileSync(corruptDb, "not-sqlite", "utf8");
+      setRoutingDbPathForTests(corruptDb);
+      expect(() => writeHarnessSetting("claude", "reporting", "on")).toThrow(/unavailable/);
+
+      // 2. Malformed row in healthy DB -> refuses to overwrite and preserves raw row intact.
+      const healthyDb = join(dir, "healthy.db");
+      setRoutingDbPathForTests(healthyDb);
+      const handle = openRoutingStoreHandle();
+      if (!handle) {
+        throw new Error("expected healthy routing.db");
+      }
+      handle.db
+        .prepare("INSERT OR REPLACE INTO routing_settings (key, value_json) VALUES (?, ?)")
+        .run("harnessPool:claude", "{broken-json");
+      expect(() => writeHarnessSetting("claude", "reporting", "on")).toThrow(/malformed/);
+      const rowAfter = handle.db
+        .prepare("SELECT value_json FROM routing_settings WHERE key = ?")
+        .get("harnessPool:claude") as { value_json: string } | undefined;
+      expect(rowAfter?.value_json).toBe("{broken-json");
+
+      // 3. Healthy record with poolId -> writeHarnessSetting preserves poolId & routingProfile.
+      writeHarnessPoolRecord("claude", { accounts: [], poolId: "studio", routingProfile: "coding" });
+      writeHarnessSetting("claude", "reporting", "on");
+      expect(readHarnessPoolRecord("claude")).toMatchObject({
+        poolId: "studio",
+        routingProfile: "coding",
+        reporting: "on",
+      });
+    } finally {
+      setRoutingDbPathForTests(null);
+      closeRoutingStore();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

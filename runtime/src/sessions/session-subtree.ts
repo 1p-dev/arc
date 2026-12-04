@@ -8,6 +8,7 @@ import {
   type SessionTeamRow,
 } from "../chat-catalog/session-team.js";
 import type { SessionEntry } from "../config/sessions/types.js";
+import { getTurnHoldForSession, isSessionWaitingInTurnBudget, type TurnPauseReason } from "../process/turn-budget.js";
 import { isAcpSessionKey, isSubagentSessionKey } from "./session-key-utils.js";
 import { readLeadEntryFromStore } from "./session-lineage-stamp.js";
 import { MAX_LINEAGE_DEPTH, resolveLineageChain, type LineageEntryReader } from "./session-lineage.js";
@@ -44,16 +45,25 @@ export type SessionTreeKind = "acp" | "subagent" | "chat";
  * is a turn accepted for it and waiting in a lane to start: its last run's
  * outcome is not where it stands.
  */
-export type SessionTreeState = "running" | "queued" | "idle" | "done" | "failed" | "killed" | "timeout" | "error";
+export type SessionTreeState =
+  | "running"
+  | "queued"
+  | "paused"
+  | "idle"
+  | "done"
+  | "failed"
+  | "killed"
+  | "timeout"
+  | "error";
 
 /**
- * A session with a turn going or about to: running, or queued in a lane to
- * start (d986138fba). Whatever decides whether a session is still at work, a
- * stop's sweep or a take-over, reads both: a queued turn starts as soon as its
- * lane frees.
+ * A session with a turn going or about to: running, queued in a lane to start
+ * (d986138fba), or paused under a turn-budget hold (T-1202). Whatever decides
+ * whether a session is still at work, a stop's sweep or a take-over, reads all
+ * three: a queued or paused turn starts as soon as its lane or hold clears.
  */
 export function isLiveTreeState(state: SessionTreeState): boolean {
-  return state === "running" || state === "queued";
+  return state === "running" || state === "queued" || state === "paused";
 }
 
 export type SessionTreeNode = {
@@ -69,6 +79,8 @@ export type SessionTreeNode = {
   agentId: string;
   kind: SessionTreeKind;
   state: SessionTreeState;
+  /** Why a queued turn is held in the turn budget (`disk` or `operator`); absent when not paused. */
+  pauseReason?: TurnPauseReason;
   /** What the session is for, as the session that created it wrote it. */
   description?: string;
   /** What the session says it is doing now, as it wrote it itself. */
@@ -127,12 +139,16 @@ export function sessionTreeState(input: {
   acpState?: "idle" | "running" | "error";
   runActive: boolean;
   runQueued?: boolean;
+  pauseReason?: TurnPauseReason;
 }): SessionTreeState {
   if (input.acpState) {
     return input.acpState;
   }
   if (input.runActive) {
     return "running";
+  }
+  if (input.pauseReason) {
+    return "paused";
   }
   if (input.runQueued) {
     return "queued";
@@ -147,6 +163,9 @@ function toNode(row: SessionTeamRow, parentKey: string | null, depth: number): S
   const title = row.displayName?.trim() || undefined;
   const description = row.description?.trim() || undefined;
   const statusLine = row.statusLine?.trim() || undefined;
+  const runActive = Boolean(row.sessionId && isEmbeddedPiRunActive(row.sessionId));
+  const hold = getTurnHoldForSession(row.key);
+  const pauseReason = !row.acp && !runActive ? (hold?.pauseReason ?? row.pauseReason) : undefined;
   return {
     key: row.key,
     parentKey,
@@ -158,9 +177,12 @@ function toNode(row: SessionTeamRow, parentKey: string | null, depth: number): S
     state: sessionTreeState({
       status: row.status,
       acpState: row.acp?.state,
-      runActive: Boolean(row.sessionId && isEmbeddedPiRunActive(row.sessionId)),
-      runQueued: isSessionRunQueued({ sessionKey: row.key, sessionId: row.sessionId }),
+      runActive,
+      runQueued:
+        isSessionRunQueued({ sessionKey: row.key, sessionId: row.sessionId }) || isSessionWaitingInTurnBudget(row.key),
+      ...(pauseReason ? { pauseReason } : {}),
     }),
+    ...(pauseReason ? { pauseReason } : {}),
     ...(description ? { description } : {}),
     ...(statusLine ? { statusLine } : {}),
     ...(typeof row.haltedAt === "number" ? { halted: true as const } : {}),

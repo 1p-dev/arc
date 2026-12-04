@@ -7,12 +7,11 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ModelChoice, ModelRouterDeclaration } from "@/monitors/hooks";
+import type { ModelChoice } from "@/monitors/hooks";
 import { liveRouterModelsList } from "@/test/helpers/router-models";
 
 const mocks = vi.hoisted(() => ({
   models: [] as unknown[],
-  routers: [] as unknown[],
   ctx: null as Record<string, unknown> | null,
 }));
 
@@ -20,7 +19,7 @@ vi.mock("@/monitors/hooks", () => ({
   useConnectedModels: () => ({
     models: mocks.models,
     allModels: mocks.models,
-    routers: mocks.routers,
+    routers: [],
     providers: [],
     loading: false,
     error: null,
@@ -62,18 +61,20 @@ const UNKNOWN_ONLY = [
   { provider: "lan-box", id: "local-model-a", name: "local-model-a", connected: true },
 ] as ModelChoice[];
 
-let live: { models: ModelChoice[]; routers: ModelRouterDeclaration[] };
+let liveModels: ModelChoice[];
 const ref = (m: ModelChoice) => `${m.provider}/${m.id}`;
-const liveRow = (id: string) => live.models.find((m) => m.id === id)!;
+const liveRow = (id: string) => liveModels.find((m) => m.id === id)!;
 
 beforeEach(() => {
-  live = liveRouterModelsList();
+  liveModels = liveRouterModelsList()
+    .models.filter((m) => m.upstreams?.[0] === "anthropic")
+    .map((m) => ({ ...m, provider: "anthropic" }));
 });
 afterEach(cleanup);
 
 describe("splitUnclassified", () => {
   it("keeps the catalogue's models first and folds the rest, each in its own order", () => {
-    const anthropic = live.models.filter((m) => m.upstreams?.[0] === "anthropic");
+    const anthropic = liveModels;
     const { main, folded } = splitUnclassified(anthropic);
     expect(main.map((m) => m.id)).toEqual(anthropic.filter(isCataloguedModel).map((m) => m.id));
     expect(folded.map((m) => m.id)).toEqual(anthropic.filter((m) => !isCataloguedModel(m)).map((m) => m.id));
@@ -82,7 +83,7 @@ describe("splitUnclassified", () => {
 
   it("shows a group of unknown models whole, and never folds a model in use", () => {
     expect(splitUnclassified(UNKNOWN_ONLY)).toEqual({ main: UNKNOWN_ONLY, folded: [] });
-    const anthropic = live.models.filter((m) => m.upstreams?.[0] === "anthropic");
+    const anthropic = liveModels;
     const { main, folded } = splitUnclassified(anthropic, (m) => m.id === "claude-opus-4-7");
     expect(main.map((m) => m.id)).toContain("claude-opus-4-7");
     expect(folded.map((m) => m.id)).not.toContain("claude-opus-4-7");
@@ -94,8 +95,7 @@ describe("the full-screen picker", () => {
   const open = (extra: ModelChoice[] = [], currentModel?: string) =>
     render(
       <ModelPickerModal
-        models={[...live.models, ...extra]}
-        routers={live.routers}
+        models={[...liveModels, ...extra]}
         currentModel={currentModel}
         onSelect={vi.fn()}
         onClose={vi.fn()}
@@ -107,8 +107,8 @@ describe("the full-screen picker", () => {
 
   it("folds a group's unknown models behind a closed More models toggle, then shows them muted and selectable", () => {
     const onSelect = vi.fn();
-    render(<ModelPickerModal models={live.models} routers={live.routers} onSelect={onSelect} onClose={vi.fn()} />);
-    const anthropic = section("cliproxy/anthropic");
+    render(<ModelPickerModal models={liveModels} onSelect={onSelect} onClose={vi.fn()} />);
+    const anthropic = section("anthropic");
     const toggle = within(anthropic).getByRole("button", { name: "More models (14)" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(cardRefs(anthropic)).toHaveLength(6);
@@ -122,7 +122,7 @@ describe("the full-screen picker", () => {
     expect(cardRefs(anthropic)).toHaveLength(20);
     expect([...anthropic.querySelectorAll("button[aria-pressed]")].slice(0, 6).every((b) => !b.closest("[data-unclassified]"))).toBe(true);
     fireEvent.click(within(fold).getByRole("button", { name: "Use Claude Opus 4.7" }));
-    expect(onSelect).toHaveBeenCalledWith("cliproxy/claude-opus-4-7");
+    expect(onSelect).toHaveBeenCalledWith("anthropic/claude-opus-4-7");
   });
 
   it("shows a group with only unknown models directly, muted, with no toggle", () => {
@@ -133,8 +133,8 @@ describe("the full-screen picker", () => {
   });
 
   it("never folds the model in use, and leaves it out of the count", () => {
-    open([], "cliproxy/claude-opus-4-7");
-    const anthropic = section("cliproxy/anthropic");
+    open([], "anthropic/claude-opus-4-7");
+    const anthropic = section("anthropic");
     expect(within(anthropic).getByRole("button", { name: "More models (13)" })).toHaveAttribute("aria-expanded", "false");
     const inUse = within(anthropic).getByRole("button", { name: "Clear Claude Opus 4.7" });
     expect(inUse.closest("[data-unclassified-models]")).toBeNull();
@@ -145,13 +145,13 @@ describe("the full-screen picker", () => {
     open();
     // Matches one catalogue row (Opus 4.6) and unknown ones (4.7, 4.8, ...) in the same group, so the group has a fold.
     fireEvent.change(screen.getByPlaceholderText("Search models..."), { target: { value: "claude-opus-4" } });
-    const anthropic = section("cliproxy/anthropic");
+    const anthropic = section("anthropic");
     expect(within(anthropic).getByRole("button", { name: "Use Claude Opus 4.7" })).toBeInTheDocument();
     expect(within(anthropic).getByRole("button", { name: "Use Claude Opus 4.6" })).toBeInTheDocument();
     // The fold is open for the search, and its toggle, which could change nothing meanwhile, is hidden.
     expect(within(anthropic).queryByRole("button", { name: /^More models/ })).toBeNull();
     fireEvent.change(screen.getByPlaceholderText("Search models..."), { target: { value: "" } });
-    expect(within(section("cliproxy/anthropic")).getByRole("button", { name: "More models (14)" })).toHaveAttribute(
+    expect(within(section("anthropic")).getByRole("button", { name: "More models (14)" })).toHaveAttribute(
       "aria-expanded",
       "false",
     );
@@ -202,13 +202,12 @@ describe("the chat picker", () => {
   };
   const rowRefs = () => [...document.querySelectorAll("[data-model-row]")].map((el) => el.getAttribute("data-model-row"));
   beforeEach(() => {
-    mocks.models = [...live.models, ...UNKNOWN_ONLY];
-    mocks.routers = live.routers;
+    mocks.models = [...liveModels, ...UNKNOWN_ONLY];
   });
 
   it("folds the unknown models behind More models, closed, then shows them muted and selectable", async () => {
     await openPicker();
-    await showGroup("cliproxy/anthropic");
+    await showGroup("anthropic");
     expect(rowRefs()).toHaveLength(6);
     const toggle = screen.getByRole("button", { name: "More models (14)" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
@@ -216,11 +215,11 @@ describe("the chat picker", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(rowRefs()).toHaveLength(20);
     const fold = screen.getByRole("group", { name: "More models" });
-    const opus47 = fold.querySelector<HTMLElement>('[data-model-row="cliproxy/claude-opus-4-7"]')!;
+    const opus47 = fold.querySelector<HTMLElement>('[data-model-row="anthropic/claude-opus-4-7"]')!;
     expect(opus47).toHaveAttribute("data-unclassified", "true");
     fireEvent.click(opus47.querySelector("[data-picker-item]")!);
     fireEvent.click(document.querySelector("[data-model-use]")!);
-    expect(mocks.ctx!.selectModel).toHaveBeenLastCalledWith("cliproxy/claude-opus-4-7", null);
+    expect(mocks.ctx!.selectModel).toHaveBeenLastCalledWith("anthropic/claude-opus-4-7", null);
   });
 
   it("shows a group with only unknown models directly, muted, with no toggle", async () => {
@@ -231,10 +230,10 @@ describe("the chat picker", () => {
   });
 
   it("keeps the model in use out of the fold and its count", async () => {
-    await openPicker("cliproxy/claude-opus-4-7");
-    await showGroup("cliproxy/anthropic");
+    await openPicker("anthropic/claude-opus-4-7");
+    await showGroup("anthropic");
     expect(screen.getByRole("button", { name: "More models (13)" })).toHaveAttribute("aria-expanded", "false");
-    const inUse = document.querySelector<HTMLElement>('[data-model-row="cliproxy/claude-opus-4-7"]')!;
+    const inUse = document.querySelector<HTMLElement>('[data-model-row="anthropic/claude-opus-4-7"]')!;
     expect(inUse).toHaveAttribute("data-unclassified", "true");
     expect(inUse.closest("[data-unclassified-models]")).toBeNull();
   });
@@ -242,33 +241,33 @@ describe("the chat picker", () => {
   it("lists a search match on an unknown model, muted", async () => {
     await openPicker();
     fireEvent.change(screen.getByLabelText("Search all models"), { target: { value: "claude-opus-4-7" } });
-    const row = document.querySelector<HTMLElement>('[data-model-row="cliproxy/claude-opus-4-7"]');
+    const row = document.querySelector<HTMLElement>('[data-model-row="anthropic/claude-opus-4-7"]');
     expect(row).not.toBeNull();
     expect(row).toHaveAttribute("data-unclassified", "true");
   });
 
   // The in-use rule covers the chat's pin and the routed model too, not only the model the chat runs.
   it("keeps a pinned unknown model out of the fold and its count", async () => {
-    await openPicker(ref(liveRow("claude-opus-5-5")), { active: "cliproxy/claude-opus-4-7" });
-    await showGroup("cliproxy/anthropic");
+    await openPicker(ref(liveRow("claude-opus-5-5")), { active: "anthropic/claude-opus-4-7" });
+    await showGroup("anthropic");
     expect(screen.getByRole("button", { name: "More models (13)" })).toBeInTheDocument();
-    const row = document.querySelector<HTMLElement>('[data-model-row="cliproxy/claude-opus-4-7"]')!;
+    const row = document.querySelector<HTMLElement>('[data-model-row="anthropic/claude-opus-4-7"]')!;
     expect(row).not.toBeNull();
     expect(row.closest("[data-unclassified-models]")).toBeNull();
   });
 
   it("keeps a routed unknown model out of the fold and its count", async () => {
-    await openPicker(ref(liveRow("claude-opus-5-5")), { routing: "cliproxy/claude-sonnet-4-6" });
-    await showGroup("cliproxy/anthropic");
+    await openPicker(ref(liveRow("claude-opus-5-5")), { routing: "anthropic/claude-sonnet-4-6" });
+    await showGroup("anthropic");
     expect(screen.getByRole("button", { name: "More models (13)" })).toBeInTheDocument();
-    const row = document.querySelector<HTMLElement>('[data-model-row="cliproxy/claude-sonnet-4-6"]')!;
+    const row = document.querySelector<HTMLElement>('[data-model-row="anthropic/claude-sonnet-4-6"]')!;
     expect(row).not.toBeNull();
     expect(row.closest("[data-unclassified-models]")).toBeNull();
   });
 
   it("puts the toggle in the arrow-key path between the last main row and the folded rows", async () => {
     await openPicker();
-    await showGroup("cliproxy/anthropic");
+    await showGroup("anthropic");
     const toggle = screen.getByRole("button", { name: "More models (14)" });
     const mainItems = [...document.querySelectorAll<HTMLElement>("[data-model-row] [data-picker-item]")];
     const last = mainItems[mainItems.length - 1];
