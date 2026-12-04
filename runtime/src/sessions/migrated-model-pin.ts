@@ -33,6 +33,8 @@ export type MigratedSessionModelPinMatch = {
   beforeModel: string;
   afterProvider?: string;
   afterModel: string;
+  /** True when the session's legacy `authProfileOverride` was consumed by this redirect and should be cleared. */
+  clearAuthProfileOverride?: boolean;
   fromRef: string;
   toRef: string;
 };
@@ -55,7 +57,7 @@ function parseModelRef(raw: string): { provider: string; model: string } | undef
  * preserving any trailing `[thinking]` or remapped `@profile` suffix.
  */
 export function resolveMigratedSessionModelPin(
-  entry: Pick<SessionEntry, "providerOverride" | "modelOverride"> | undefined,
+  entry: Pick<SessionEntry, "providerOverride" | "modelOverride" | "authProfileOverride"> | undefined,
   resolveMigratedModelRef: (modelRef: string) => string | undefined = lookupMigratedModelRef,
   resolveMigratedProfile: (profileId: string) => string | undefined = lookupMigratedProfile,
 ): MigratedSessionModelPinMatch | undefined {
@@ -94,7 +96,19 @@ export function resolveMigratedSessionModelPin(
     combinedShape = true;
   }
 
-  const migratedProfile = rawProfile ? resolveMigratedProfile(rawProfile) : undefined;
+  const entryAuthProfile = entry.authProfileOverride?.trim() || undefined;
+  const effectiveRawProfile = rawProfile ?? entryAuthProfile;
+  const migratedProfile = effectiveRawProfile ? resolveMigratedProfile(effectiveRawProfile) : undefined;
+  const oldProvider = normalizeProviderIdForAuth(parseModelRef(fromRef)?.provider ?? "");
+  const rawProfileColon = effectiveRawProfile ? effectiveRawProfile.indexOf(":") : -1;
+  const rawProfileProvider =
+    effectiveRawProfile && rawProfileColon > 0
+      ? normalizeProviderIdForAuth(effectiveRawProfile.slice(0, rawProfileColon))
+      : undefined;
+  const isParentConnectionPin = Boolean(
+    effectiveRawProfile && !migratedProfile && rawProfileProvider && oldProvider && rawProfileProvider === oldProvider,
+  );
+
   let toRef: string | undefined;
   if (migratedProfile) {
     const viaMatch = /:via:[^:]+:([^:]+)$/u.exec(migratedProfile);
@@ -103,35 +117,47 @@ export function resolveMigratedSessionModelPin(
     if (viaPrefix && parsedFrom) {
       toRef = resolveMigratedModelRef(`${parsedFrom.provider}/${viaPrefix}/${parsedFrom.model}`);
     }
+    toRef ??= resolveMigratedModelRef(fromRef);
+  } else if (isParentConnectionPin && effectiveRawProfile) {
+    // Require an exact connection-scoped mapping (`cliproxy/<model>@cliproxy:default`) so a
+    // second router connection with the same provider can never hijack this pin.
+    toRef = resolveMigratedModelRef(`${fromRef}@${effectiveRawProfile}`);
+  } else {
+    toRef = resolveMigratedModelRef(fromRef);
   }
-  toRef ??= resolveMigratedModelRef(fromRef);
   if (!toRef) {
     return undefined;
   }
-  const target = parseModelRef(toRef);
+  const { model: targetBare, profile: targetProfile } = splitTrailingAuthProfile(toRef);
+  const target = parseModelRef(targetBare);
   if (!target) {
     return undefined;
   }
 
-  let nextProfile = rawProfile;
-  if (rawProfile) {
+  let nextProfile = effectiveRawProfile;
+  if (effectiveRawProfile) {
     if (migratedProfile) {
       nextProfile = migratedProfile;
-    } else {
-      const colon = rawProfile.indexOf(":");
-      const profileProvider = colon > 0 ? normalizeProviderIdForAuth(rawProfile.slice(0, colon)) : undefined;
-      const oldProvider = normalizeProviderIdForAuth(parseModelRef(fromRef)?.provider ?? "");
-      if (profileProvider && oldProvider && profileProvider === oldProvider) {
-        nextProfile = undefined;
+    } else if (isParentConnectionPin) {
+      // Never drop a parent-connection pin to a bare `upstream/model` ref: either carry the
+      // resolved `:via:` account constraint or leave the pin untouched.
+      if (!targetProfile) {
+        return undefined;
       }
+      nextProfile = targetProfile;
     }
+  } else if (targetProfile) {
+    // Carry the migrated `:via:` account pin so same-upstream direct or other-router accounts
+    // can never be selected in place of the source router connection.
+    nextProfile = targetProfile;
   }
 
+  const clearAuthProfileOverride = Boolean(entryAuthProfile && (!rawProfile || entryAuthProfile !== nextProfile));
   const baseAfterModel = combinedShape ? `${target.provider}/${target.model}` : target.model;
   const withProfile = nextProfile ? `${baseAfterModel}@${nextProfile}` : baseAfterModel;
   const afterProvider = combinedShape ? undefined : target.provider;
   const afterModel = formatChainEntry(withProfile, thinking);
-  if (entry.providerOverride === afterProvider && entry.modelOverride === afterModel) {
+  if (entry.providerOverride === afterProvider && entry.modelOverride === afterModel && !clearAuthProfileOverride) {
     return undefined;
   }
   return {
@@ -139,8 +165,9 @@ export function resolveMigratedSessionModelPin(
     beforeModel: entry.modelOverride!,
     afterProvider,
     afterModel,
+    ...(clearAuthProfileOverride ? { clearAuthProfileOverride: true } : {}),
     fromRef,
-    toRef: `${target.provider}/${target.model}`,
+    toRef: nextProfile ? `${target.provider}/${target.model}@${nextProfile}` : `${target.provider}/${target.model}`,
   };
 }
 
@@ -167,6 +194,10 @@ export function redirectMigratedSessionModelPin(params: {
     entry.providerOverride = match.afterProvider;
   }
   entry.modelOverride = match.afterModel;
+  if (match.clearAuthProfileOverride) {
+    delete entry.authProfileOverride;
+    delete entry.authProfileOverrideSource;
+  }
 
   const { storePath, sessionKey } = params;
   const flightKey = storePath && sessionKey ? `${storePath}\u0000${sessionKey}` : undefined;
@@ -187,6 +218,9 @@ export function redirectMigratedSessionModelPin(params: {
           return {
             providerOverride: match.afterProvider,
             modelOverride: match.afterModel,
+            ...(match.clearAuthProfileOverride
+              ? { authProfileOverride: undefined, authProfileOverrideSource: undefined }
+              : {}),
           };
         },
       }),

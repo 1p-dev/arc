@@ -469,6 +469,7 @@ export async function runPreparedReply(
   const shouldSteer = resolvedQueue.mode === "steer" || resolvedQueue.mode === "steer-backlog";
   const shouldFollowup =
     resolvedQueue.mode === "followup" || resolvedQueue.mode === "collect" || resolvedQueue.mode === "steer-backlog";
+  const effectiveTurnPoolId = modelState.route?.poolId ?? sessionEntry?.poolId?.trim() ?? undefined;
   const authProfileId = await resolveSessionAuthProfileOverride({
     cfg,
     provider,
@@ -477,12 +478,17 @@ export async function runPreparedReply(
     sessionStore,
     sessionKey,
     storePath,
+    ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
     // Only a turn that starts now may move a cold session (part 6): never a steer or follow-up into an active run.
     ...(isActive ? {} : { coldMove: { agentId } }),
   });
   const authProfileIdSource = sessionEntry?.authProfileOverrideSource;
   // The chat's own pick rotates through every account that serves it before another model (T-15b94974f8f3).
   const pickedModel = modelState.pinned === true && provider === modelState.provider && model === modelState.model;
+  const primaryAllowedProfileIds =
+    modelState.pinnedProfileId && provider === modelState.provider && model === modelState.model
+      ? [modelState.pinnedProfileId]
+      : undefined;
   const enqueuedAt = Date.now();
   const requestSystemContext = [
     // In the operator's zone, except for a sandboxed agent or a chat another
@@ -542,6 +548,8 @@ export async function runPreparedReply(
       authProfileId,
       authProfileIdSource,
       ...(pickedModel ? { pickedModel: true } : {}),
+      ...(primaryAllowedProfileIds ? { primaryAllowedProfileIds } : {}),
+      ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
       thinkLevel: resolvedThinkLevel,
       attemptThinking: {
         route: modelState.route,

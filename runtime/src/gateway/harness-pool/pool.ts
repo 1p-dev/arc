@@ -57,6 +57,7 @@ import { placeHarnessAccount } from "./place.js";
 import { resolveHarnessBoundPool } from "./pool-binding.js";
 import type { AccountRest } from "./resting.js";
 import { clearSessionAccount, recordSessionAccount } from "./session-pin.js";
+import { pinnedAccountsOfKey } from "./session-serving.js";
 import { firstToReturn, readPoolStanding, type PoolStanding } from "./standing.js";
 import { admitConversation, forgetStickyAccount, rememberStickyAccount, stickyAccountOf } from "./sticky.js";
 import { clearSessionWaiting, recordSessionWaiting } from "./waiting.js";
@@ -167,6 +168,7 @@ export function openHarnessPool(params: {
     // (when no `poolId` is stored). Distinguish an absent binding from an unreadable binding: any fault reading the
     // harness binding or bound pool fails closed (`listed: []`) so payer boundaries are never bypassed.
     const ownChat = params.personsOwnChat ?? readHarnessTurnOrigin(caller.sessionKey).personsOwnChat === true;
+    const pinnedAccounts = pinnedAccountsOfKey(caller.keyId, provider);
     let listed: string[] | undefined;
     let boundPoolId: string | undefined;
     if (caller.harness) {
@@ -176,6 +178,7 @@ export function openHarnessPool(params: {
         provider,
         cfg,
         ownChat,
+        pinnedAccounts,
       });
       if (resolvedBinding.unreadable) {
         return {
@@ -406,8 +409,9 @@ function readHarnessListedAndPool(params: {
   provider: string;
   cfg: PlayerOneConfig | undefined;
   ownChat: boolean;
+  pinnedAccounts: readonly string[] | undefined;
 }): { unreadable: true; poolId?: string } | { unreadable: false; listed: string[]; poolId?: string } {
-  const { harness, store, provider, cfg, ownChat } = params;
+  const { harness, store, provider, cfg, ownChat, pinnedAccounts } = params;
   const recordRead = readHarnessPoolRecordStrict(harness);
   if (recordRead.status === "unavailable" || recordRead.status === "malformed") {
     log.warn(
@@ -445,6 +449,9 @@ function readHarnessListedAndPool(params: {
         if (!(ownChat || agentsMayUseAccount(store, profileId))) {
           continue;
         }
+        if (pinnedAccounts && !pinnedAccounts.includes(profileId)) {
+          continue;
+        }
         listed.push(profileId);
       }
       return { unreadable: false, listed, poolId: bound.poolId };
@@ -461,7 +468,10 @@ function readHarnessListedAndPool(params: {
       readHarnessPoolList({ harness, store, ...(cfg ? { cfg } : {}), record: record ?? null }),
       provider,
       store,
-    ).filter((profileId) => ownChat || agentsMayUseAccount(store, profileId));
+    ).filter(
+      (profileId) =>
+        (ownChat || agentsMayUseAccount(store, profileId)) && (!pinnedAccounts || pinnedAccounts.includes(profileId)),
+    );
     return { unreadable: false, listed };
   } catch (error) {
     log.warn(`evt=harness-pool-list-unread harness=${harness} error=${String(error)}`);

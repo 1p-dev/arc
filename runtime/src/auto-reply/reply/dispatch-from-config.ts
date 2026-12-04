@@ -34,6 +34,7 @@ import {
 } from "../../plugins/conversation-binding.js";
 import { coreOwnsPluginId } from "../../plugins/core-registrations.js";
 import { getGlobalHookRunner, getGlobalPluginRegistry } from "../../plugins/hook-runner-global.js";
+import { readSessionProjectId } from "../../projects/pool-read.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import { normalizeTtsAutoMode, resolveConfiguredTtsMode } from "../../tts/tts-config.js";
 import { INTERNAL_MESSAGE_CHANNEL, normalizeMessageChannel } from "../../utils/message-channel.js";
@@ -216,11 +217,16 @@ export async function dispatchReplyFromConfig(params: {
   const sessionTtsAuto = normalizeTtsAutoMode(sessionStoreEntry.entry?.ttsAuto);
   // The chat a spoken reply answers: a long reply's summary runs on its account.
   const ttsSessionEntry = sessionStoreEntry.entry;
+  const ttsSessionKey = sessionStoreEntry.sessionKey ?? sessionKey;
+  const ttsProjectId = ttsSessionKey ? readSessionProjectId(ttsSessionKey) : undefined;
   const ttsSession = {
-    agentId: resolveSessionAgentId({ sessionKey: sessionStoreEntry.sessionKey ?? sessionKey, config: cfg }),
+    agentId: resolveSessionAgentId({ sessionKey: ttsSessionKey, config: cfg }),
+    ...(ttsProjectId ? { projectId: ttsProjectId } : {}),
     ...(ttsSessionEntry?.modelProvider ? { modelProvider: ttsSessionEntry.modelProvider } : {}),
     ...(ttsSessionEntry?.model ? { model: ttsSessionEntry.model } : {}),
     ...(ttsSessionEntry?.authProfileOverride ? { authProfileOverride: ttsSessionEntry.authProfileOverride } : {}),
+    ...(ttsSessionEntry?.poolId ? { poolId: ttsSessionEntry.poolId } : {}),
+    ...(ttsSessionEntry?.poolAssignedBy ? { poolAssignedBy: ttsSessionEntry.poolAssignedBy } : {}),
   };
   const hookRunner = getGlobalHookRunner();
 

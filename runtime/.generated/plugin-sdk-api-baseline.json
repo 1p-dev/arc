@@ -2778,11 +2778,11 @@
           }
         },
         {
-          "declaration": "export function resolveStoredModelOverride(params: { sessionEntry?: SessionEntry | undefined; storePath?: string | undefined; sessionKey?: string | undefined; parentSessionKey?: string | undefined; cfg?: PlayerOneConfig | undefined; }): StoredModelOverride | null;",
+          "declaration": "export function resolveStoredModelOverride(params: { sessionEntry?: SessionEntry | undefined; storePath?: string | undefined; sessionKey?: string | undefined; parentSessionKey?: string | undefined; cfg?: PlayerOneConfig | undefined; poolId?: string | undefined; }): StoredModelOverride | null;",
           "exportName": "resolveStoredModelOverride",
           "kind": "function",
           "source": {
-            "line": 104,
+            "line": 126,
             "path": "src/auto-reply/reply/model-selection.ts"
           }
         },
@@ -3025,7 +3025,7 @@
           "exportName": "StoredModelOverride",
           "kind": "type",
           "source": {
-            "line": 74,
+            "line": 82,
             "path": "src/auto-reply/reply/model-selection.ts"
           }
         }

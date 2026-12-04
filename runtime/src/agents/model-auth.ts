@@ -36,6 +36,7 @@ import { CUSTOM_LOCAL_AUTH_MARKER, isNonSecretApiKeyMarker, OLLAMA_LOCAL_AUTH_MA
 import { normalizeProviderId } from "./model-selection.js";
 import { mayServePlanRow } from "./providers/player-one-plan-in-use.js";
 import { assertSignInDestination } from "./providers/sign-in-destination.js";
+import { isHardPoolFenceId } from "./routing/pools-store.js";
 import {
   TEST_HARNESS_API_KEY,
   TEST_HARNESS_PROVIDER_ID,
@@ -284,6 +285,16 @@ export async function resolveApiKeyForProvider(params: {
    */
   routableFor?: RoutableKind;
   /**
+   * Hard payer-affinity allowlist of profile IDs permitted for this call.
+   * When provided, credentials outside this list and env/host fallbacks are never used.
+   */
+  allowedProfiles?: readonly string[];
+  /**
+   * Optional active account pool ID (D-1203). When set to a non-default or unreadable pool,
+   * restricts credential resolution strictly to accounts in that pool with zero env/host fallback.
+   */
+  poolId?: string;
+  /**
    * Who chose the provider, with `routableFor` (`AccountUse`). Every kind but
    * chat is `automatic` unless the caller says otherwise, the safe answer:
    * with no account the kind may use by itself it throws
@@ -311,10 +322,28 @@ export async function resolveApiKeyForProvider(params: {
     throw new Error(`Provider "${provider}" does not use an API-key credential.`);
   }
 
+  const hasHardPoolFence = isHardPoolFenceId(params.poolId);
+  const explicitProfileAllowed =
+    !params.allowedProfiles || (profileId ? params.allowedProfiles.includes(profileId) : false);
+  const explicitProfileInPool = (() => {
+    if (!profileId || !params.poolId) {
+      return true;
+    }
+    const poolOrder = resolveAuthProfileOrder({
+      cfg,
+      store,
+      provider,
+      ...(params.modelId ? { modelId: params.modelId } : {}),
+      poolId: params.poolId,
+      ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
+      ...(params.routableFor ? { routableFor: params.routableFor, named: [profileId] } : {}),
+    });
+    return poolOrder.includes(profileId);
+  })();
   const explicitProfileNotServing =
     profileId && params.modelId ? !virtualAccountServesModel(store.profiles[profileId], params.modelId) : false;
 
-  if (profileId && !explicitProfileNotServing) {
+  if (profileId && explicitProfileAllowed && explicitProfileInPool && !explicitProfileNotServing) {
     if (params.apiKeyOnly && store.profiles[profileId]?.type !== "api_key") {
       throw new Error(`Profile "${profileId}" is not an API-key credential.`);
     }
@@ -336,18 +365,24 @@ export async function resolveApiKeyForProvider(params: {
     };
   }
 
-  if (authOverride === "aws-sdk") {
+  if (authOverride === "aws-sdk" && !hasHardPoolFence && params.allowedProfiles === undefined) {
     return resolveAwsSdkAuthInfo();
   }
 
   // With keys only, the order is narrowed to keys before the kind leaves out the kept-out accounts, so a call that
   // may use a kept-out key still finds it where the provider's routable account is a sign-in it cannot carry.
   const use = params.use ?? (params.routableFor && params.routableFor !== "chat" ? "automatic" : undefined);
-  const { order, refused } = resolveAuthProfileOrderForUse({
+  const { order, refused, poolFenced } = resolveAuthProfileOrderForUse({
     cfg,
     store,
     provider,
-    preferredProfile,
+    ...(params.modelId ? { modelId: params.modelId } : {}),
+    ...(params.poolId ? { poolId: params.poolId } : {}),
+    preferredProfile:
+      preferredProfile && (!params.allowedProfiles || params.allowedProfiles.includes(preferredProfile))
+        ? preferredProfile
+        : undefined,
+    ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
     ...(params.routableFor ? { routableFor: params.routableFor, ...(use ? { use } : {}) } : {}),
     ...(params.apiKeyOnly ? { apiKeyOnly: true } : {}),
   });
@@ -392,6 +427,19 @@ export async function resolveApiKeyForProvider(params: {
     } catch (err) {
       log.debug?.(`auth profile "${candidate}" failed for provider "${provider}": ${String(err)}`);
     }
+  }
+
+  if (params.allowedProfiles !== undefined || hasHardPoolFence || poolFenced) {
+    throw new FailoverError(
+      hasHardPoolFence || poolFenced
+        ? `No eligible auth profile in pool "${params.poolId ?? "default"}" for provider "${provider}".`
+        : `No eligible allowed auth profile found for provider "${provider}".`,
+      {
+        reason: "auth",
+        provider,
+        ...(params.modelId ? { model: params.modelId } : {}),
+      },
+    );
   }
 
   if (vaultCutover) {
@@ -579,6 +627,8 @@ export async function getApiKeyForModel(params: {
   cfg?: PlayerOneConfig;
   profileId?: string;
   preferredProfile?: string;
+  allowedProfiles?: readonly string[];
+  poolId?: string;
   store?: AuthProfileStore;
   agentDir?: string;
   allowProviderPlugins?: boolean;
@@ -599,6 +649,8 @@ export async function getApiKeyForModel(params: {
     cfg: params.cfg,
     profileId: params.profileId,
     preferredProfile: params.preferredProfile,
+    ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
+    ...(params.poolId ? { poolId: params.poolId } : {}),
     store: params.store,
     agentDir: params.agentDir,
     allowProviderPlugins: params.allowProviderPlugins,

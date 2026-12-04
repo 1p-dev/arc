@@ -34,6 +34,7 @@ import {
   type AgentPoolReadResult,
   DEFAULT_ACCOUNT_POOL_ID,
   DEFAULT_ACCOUNT_POOL_NAME,
+  UNREADABLE_ACCOUNT_POOL_ID,
   listAccountPools,
   readAccountPool,
   readAgentPool,
@@ -41,7 +42,7 @@ import {
   readDefaultAccountPool,
 } from "./pools-store.js";
 
-const UNREADABLE_ACTIVE_POOL_ID = "__unreadable__";
+export const UNREADABLE_ACTIVE_POOL_ID = UNREADABLE_ACCOUNT_POOL_ID;
 
 export type ActivePoolSource = "session_explicit" | "session_inherited" | "agent" | "project" | "default";
 
@@ -66,7 +67,7 @@ function defaultReadProjectDefaultPool(projectId: string): string | undefined {
   return readProjectDefaultPoolId(projectId);
 }
 
-function emptyFailClosedPool(id: string): AccountPool {
+export function emptyFailClosedPool(id: string): AccountPool {
   return {
     id,
     name: id,
@@ -101,7 +102,17 @@ export function resolveActivePoolForContext(
   const readProjectDefault = deps?.readProjectDefaultPool ?? defaultReadProjectDefaultPool;
 
   const lookupPool = (poolId: string, source: ActivePoolSource): ResolvedActivePool => {
-    const found = readPool(poolId);
+    let found: AccountPool | undefined;
+    try {
+      found = readPool(poolId);
+    } catch {
+      return {
+        poolId: UNREADABLE_ACTIVE_POOL_ID,
+        pool: emptyFailClosedPool(UNREADABLE_ACTIVE_POOL_ID),
+        source,
+        exists: false,
+      };
+    }
     if (found) {
       return { poolId: found.id, pool: found, source, exists: true };
     }
@@ -141,7 +152,16 @@ export function resolveActivePoolForContext(
       }
       agentPoolId = strict.status === "present" ? normalizePoolRef(strict.poolId) : undefined;
     } else {
-      agentPoolId = normalizePoolRef(readAgent(agentId));
+      try {
+        agentPoolId = normalizePoolRef(readAgent(agentId));
+      } catch {
+        return {
+          poolId: UNREADABLE_ACTIVE_POOL_ID,
+          pool: emptyFailClosedPool(UNREADABLE_ACTIVE_POOL_ID),
+          source: "agent",
+          exists: false,
+        };
+      }
     }
     if (agentPoolId) {
       return lookupPool(agentPoolId, "agent");
@@ -166,14 +186,33 @@ export function resolveActivePoolForContext(
     }
     projectPoolId = strict.status === "present" ? normalizePoolRef(strict.poolId) : undefined;
   } else {
-    projectPoolId = normalizePoolRef(readProjectDefault(projectId));
+    try {
+      projectPoolId = normalizePoolRef(readProjectDefault(projectId));
+    } catch {
+      return {
+        poolId: UNREADABLE_ACTIVE_POOL_ID,
+        pool: emptyFailClosedPool(UNREADABLE_ACTIVE_POOL_ID),
+        source: "project",
+        exists: false,
+      };
+    }
   }
   if (projectPoolId) {
     return lookupPool(projectPoolId, "project");
   }
 
   // Tier 5: built-in Default Pool.
-  const defaultPool = readDefault();
+  let defaultPool: AccountPool | undefined;
+  try {
+    defaultPool = readDefault();
+  } catch {
+    return {
+      poolId: UNREADABLE_ACTIVE_POOL_ID,
+      pool: emptyFailClosedPool(UNREADABLE_ACTIVE_POOL_ID),
+      source: "default",
+      exists: false,
+    };
+  }
   return {
     poolId: DEFAULT_ACCOUNT_POOL_ID,
     pool: defaultPool,

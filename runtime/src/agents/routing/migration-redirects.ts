@@ -372,8 +372,15 @@ export function clearVirtualAccountMigrationMarkerForTests(): void {
 
 export const VIRTUAL_ACCOUNT_SAVED_CHOICES_V1_KEY = "virtualAccountSavedChoicesV1";
 
+/**
+ * Current saved-choices replay schema version:
+ * - v1: initial Fix B replay (bare `upstream/model` refs)
+ * - v2: payer-affinity-preserving `@<viaProfileId>` refs + safe v1 tightening
+ */
+export const VIRTUAL_ACCOUNT_SAVED_CHOICES_CURRENT_VERSION = 2 as const;
+
 export type VirtualAccountSavedChoicesMarker = {
-  version: 1;
+  version: 1 | 2;
   completedAt: number;
   modelRefCount: number;
 };
@@ -396,11 +403,11 @@ export function readVirtualAccountSavedChoicesMarker(): VirtualAccountSavedChoic
       parsed &&
       typeof parsed === "object" &&
       !Array.isArray(parsed) &&
-      (parsed as Record<string, unknown>).version === 1
+      ((parsed as Record<string, unknown>).version === 1 || (parsed as Record<string, unknown>).version === 2)
     ) {
       const rec = parsed as Record<string, unknown>;
       return {
-        version: 1,
+        version: rec.version as 1 | 2,
         completedAt: typeof rec.completedAt === "number" && Number.isFinite(rec.completedAt) ? rec.completedAt : 0,
         modelRefCount:
           typeof rec.modelRefCount === "number" && Number.isFinite(rec.modelRefCount) ? rec.modelRefCount : 0,

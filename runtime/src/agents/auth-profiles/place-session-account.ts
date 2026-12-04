@@ -14,6 +14,7 @@
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { readProviderPlacementProfileWithPlugin } from "../../plugins/provider-runtime.js";
+import { isHardPoolFenceId } from "../routing/pools-store.js";
 import { readStoredAccounts } from "./accounts.js";
 import { isProfileUnavailableForModel, resolveAuthProfileOrder } from "./order.js";
 import { heldReadingOf, type PlacementReading, requestUsageRead } from "./placement-reading.js";
@@ -87,6 +88,8 @@ export function placeSessionAccount(params: {
   provider: string;
   /** Optional model id so accounts with an active per-model cooldown or unreachable router are skipped. */
   modelId?: string;
+  /** Optional active account pool ID (D-1203) restricting placement strictly to accounts in the active pool. */
+  poolId?: string;
   /** Reserve only: the session may take the reserved account (a manager's session, an operator's chat). */
   mayUseReserved?: boolean;
   /**
@@ -107,6 +110,7 @@ export function placeSessionAccount(params: {
     provider,
     now,
     ...(params.modelId ? { modelId: params.modelId } : {}),
+    ...(params.poolId ? { poolId: params.poolId } : {}),
     ...(params.listed ? { listed: params.listed } : { routableFor: "chat" as const }),
   });
   if (order.length === 0) {
@@ -184,19 +188,35 @@ export function settleSessionAccount(params: {
   store: AuthProfileStore;
   provider: string;
   modelId?: string;
+  poolId?: string;
   mayUseReserved?: boolean;
   now?: number;
   deps?: SessionPlacementDeps;
 }): string | undefined {
   const { entry } = params;
   const current = entry.authProfileOverride?.trim() || undefined;
-  if (current) {
+  const currentOutsideHardPool =
+    Boolean(current && isHardPoolFenceId(params.poolId)) &&
+    !resolveAuthProfileOrder({
+      cfg: params.cfg,
+      store: params.store,
+      provider: params.provider,
+      ...(params.modelId ? { modelId: params.modelId } : {}),
+      poolId: params.poolId,
+      routableFor: "chat",
+      ...(current && sessionAccountSource(entry) === "user" ? { named: [current] } : {}),
+      now: params.now,
+    }).includes(current as string);
+  if (current && !currentOutsideHardPool) {
     if (sessionAccountSource(entry) === "user") {
       return undefined;
     }
     if (!isProfileUnavailableForModel(params.store, current, params.modelId, params.now)) {
       return undefined;
     }
+  }
+  if (current && currentOutsideHardPool && sessionAccountSource(entry) === "user") {
+    return undefined;
   }
   const placed = placeSessionAccount({ ...params, mayUseReserved: params.mayUseReserved ?? entry.role === "manager" });
   // Only an account stored under the provider's own id: the agent path clears a row's account whose stored provider

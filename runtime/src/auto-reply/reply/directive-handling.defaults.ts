@@ -2,6 +2,7 @@ import { buildModelAliasIndex, type ModelAliasIndex } from "../../agents/model-s
 import { deriveRoutingContextFromSessionKey, type RoutingContext } from "../../agents/routing/providers.js";
 import { type ResolvedRoute, resolveRoute } from "../../agents/routing/router.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { readSessionProjectId } from "../../projects/pool-read.js";
 
 export function resolveDefaultModel(params: {
   cfg: PlayerOneConfig;
@@ -10,6 +11,8 @@ export function resolveDefaultModel(params: {
   sessionKey?: string;
   messageChannel?: string;
   surface?: string;
+  poolId?: string;
+  projectId?: string;
 }): {
   /**
    * The route's provider, which a bare id in a directive is read against.
@@ -34,12 +37,17 @@ export function resolveDefaultModel(params: {
   // flow and voice segments first, the caller's explicit fields over them.
   // Without the derived half a `scope=` rule matched the fallbacks and the
   // chip but never the primary of a webchat turn (mai, 2026-09-04).
+  const poolId = params.poolId?.trim();
+  const projectId =
+    params.projectId?.trim() || (params.sessionKey ? readSessionProjectId(params.sessionKey) : undefined);
   const routingContext: RoutingContext = {
     ...deriveRoutingContextFromSessionKey(params.sessionKey),
     agentId: params.agentId,
     sessionId: params.sessionKey,
     messageChannel: params.messageChannel,
     surface: params.surface,
+    ...(poolId ? { poolId } : {}),
+    ...(projectId ? { projectId } : {}),
   };
   const route = resolveRoute({ cfg: params.cfg, context: routingContext });
   const mainModel = route.primary;

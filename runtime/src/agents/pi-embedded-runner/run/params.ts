@@ -190,6 +190,18 @@ export type RunEmbeddedPiAgentParams = {
   authProfileId?: string;
   authProfileIdSource?: "auto" | "user";
   /**
+   * Hard payer-affinity profile allowlist (from `@profileId` chain entries or migrated
+   * router pins). Restricts selection and in-run rotation strictly to these profiles so
+   * dispatch never widens onto a direct or other-router account.
+   */
+  allowedProfileIds?: readonly string[];
+  /**
+   * Active account pool ID (D-1203). When set to a non-default or unreadable pool,
+   * acts as a hard payer fence restricting account selection, rotation, and key resolution
+   * strictly to accounts in that pool (intersected with `allowedProfileIds` if both are set).
+   */
+  poolId?: string;
+  /**
    * Explicit provider/account-health probe. Provider failures always surface
    * as FailoverError to the direct probe caller. When a profile is selected it
    * may be tried through an existing cooldown, but sibling-account rotation is

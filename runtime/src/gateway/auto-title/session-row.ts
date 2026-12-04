@@ -14,6 +14,7 @@ import {
   resolveSessionFilePathOptions,
   resolveStorePath,
 } from "../../config/sessions/paths.js";
+import type { SessionPoolAssignedBy } from "../../config/sessions/types.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import type { SessionTitleSource } from "../../sessions/session-title-authority.js";
 
@@ -27,6 +28,8 @@ export type AutoTitleSessionRow = {
   modelProvider?: string;
   model?: string;
   authProfileOverride?: string;
+  poolId?: string;
+  poolAssignedBy?: SessionPoolAssignedBy;
 };
 
 /** Read the chat's row, or undefined when the store has no entry for the key. */
@@ -47,5 +50,7 @@ export function readAutoTitleSessionRow(sessionKey: string): AutoTitleSessionRow
     ...(entry.modelProvider ? { modelProvider: entry.modelProvider } : {}),
     ...(entry.model ? { model: entry.model } : {}),
     ...(entry.authProfileOverride ? { authProfileOverride: entry.authProfileOverride } : {}),
+    ...(entry.poolId ? { poolId: entry.poolId } : {}),
+    ...(entry.poolAssignedBy ? { poolAssignedBy: entry.poolAssignedBy } : {}),
   };
 }

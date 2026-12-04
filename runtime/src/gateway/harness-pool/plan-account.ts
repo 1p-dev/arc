@@ -21,6 +21,7 @@
 
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
+import { resolvePayerAffinityProfilesForSet } from "../../agents/auth-profiles/payer-affinity.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { harnessProviderOf } from "../../agents/harness-model.js";
 import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
@@ -128,10 +129,34 @@ export function harnessPoolRoutingAccount(params: {
     params.readList ?? ((harness, s, cfg) => readHarnessPoolList({ harness, store: s, ...(cfg ? { cfg } : {}) }))
   )(params.harness, store, params.cfg);
   const familyHarnessesOf = params.familyHarnessesOf ?? pluginFamilyReader(params.cfg);
+  const pinnedForProvider = (provider: string): HarnessListedAccount[] => {
+    const relevantModels = candidates.pinned
+      ? [candidates.pinned]
+      : candidates.models.filter((candidate) => candidate.provider === provider);
+    if (relevantModels.length === 0 || relevantModels.some((candidate) => !candidate.profileId)) {
+      return list;
+    }
+    const allowed = new Set(
+      resolvePayerAffinityProfilesForSet({
+        store,
+        profileIds: relevantModels.map((candidate) => candidate.profileId!),
+        provider,
+        includeSameConnectionSiblings: true,
+      }),
+    );
+    return list.filter((entry) => allowed.has(entry.profileId));
+  };
   return providers.some(
     (provider) =>
-      harnessListServes({ harness: params.harness, provider, list, store, cfg: params.cfg, now, familyHarnessesOf }) !==
-      "none",
+      harnessListServes({
+        harness: params.harness,
+        provider,
+        list: pinnedForProvider(provider),
+        store,
+        cfg: params.cfg,
+        now,
+        familyHarnessesOf,
+      }) !== "none",
   )
     ? "routes"
     : "no-account";

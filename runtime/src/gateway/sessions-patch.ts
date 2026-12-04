@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
+import { virtualAccountServesModel } from "../agents/auth-profiles/virtual-account-fields.js";
 import { autoModelUnavailable } from "../agents/auto-model/available.js";
 import { evaluateAvailability } from "../agents/availability/evaluate.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
@@ -743,12 +744,18 @@ export async function applySessionsPatchToStore(params: {
       // replaces it. One that is not an account of the model's provider is refused.
       const namedAccount = splitTrailingAuthProfile(trimmed).profile;
       if (namedAccount) {
-        const namedProvider = ensureAuthProfileStore().profiles[namedAccount]?.provider;
+        const namedCred = ensureAuthProfileStore().profiles[namedAccount];
+        const namedProvider = namedCred?.provider;
         if (
           !namedProvider ||
           normalizeProviderIdForAuth(namedProvider) !== normalizeProviderIdForAuth(resolved.ref.provider)
         ) {
           return invalid(`unknown account: ${namedAccount}`);
+        }
+        if (!virtualAccountServesModel(namedCred, resolved.ref.model)) {
+          return invalid(
+            `account "${namedAccount}" does not serve model "${resolved.ref.provider}/${resolved.ref.model}"`,
+          );
         }
       }
       // A CONCRETE pick pins, even when it happens to equal the resolved

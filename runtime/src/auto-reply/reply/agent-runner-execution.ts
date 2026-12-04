@@ -212,6 +212,14 @@ async function runAgentTurnWithFallbackUnchecked(
         ...embeddedContext,
         ...senderContext,
         ...runBaseParams,
+        ...(candidate.allowedProfileIds !== undefined
+          ? {
+              allowedProfileIds: candidate.allowedProfileIds,
+              ...(runBaseParams.authProfileId && !candidate.allowedProfileIds.includes(runBaseParams.authProfileId)
+                ? { authProfileId: undefined }
+                : {}),
+            }
+          : {}),
         groupId: resolveGroupSessionKey(params.sessionCtx)?.id,
         groupChannel: params.sessionCtx.GroupChannel?.trim() ?? params.sessionCtx.GroupSubject?.trim(),
         groupSpace: params.sessionCtx.GroupSpace?.trim() ?? undefined,
@@ -497,6 +505,16 @@ async function runAgentTurnWithFallbackUnchecked(
                 groupSpace: params.sessionCtx.GroupSpace?.trim() ?? undefined,
                 ...senderContext,
                 ...runBaseParams,
+                ...(runOptions?.allowedProfileIds !== undefined
+                  ? {
+                      allowedProfileIds: runOptions.allowedProfileIds,
+                      ...(runOptions.allowedProfileIds.length > 0 &&
+                      (!runBaseParams.authProfileId ||
+                        !runOptions.allowedProfileIds.includes(runBaseParams.authProfileId))
+                        ? { authProfileId: runOptions.allowedProfileIds[0], authProfileIdSource: "auto" as const }
+                        : {}),
+                    }
+                  : {}),
                 // The effort an agent's mid-turn switch set, over the turn's own.
                 ...(runOptions?.thinkLevel ? { thinkLevel: runOptions.thinkLevel } : {}),
                 prompt: attemptPrompt,

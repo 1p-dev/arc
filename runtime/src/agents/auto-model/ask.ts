@@ -186,9 +186,10 @@ export async function askAutoBeforeTurn(params: {
         ...(params.signal ? { signal: params.signal } : {}),
       });
       if (outcome.kind === "chosen") {
+        const pinnedModel = outcome.profileId ? `${outcome.model}@${outcome.profileId}` : outcome.model;
         applyModelOverrideToSessionEntry({
           entry,
-          selection: { provider: outcome.provider, model: outcome.model },
+          selection: { provider: outcome.provider, model: pinnedModel },
           initiatedBy: "auto",
         });
         // A chat started on Auto asked for the model and the effort. A chat

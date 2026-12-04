@@ -151,6 +151,36 @@ describe("active-pool resolution hierarchy", () => {
     expect(resolved.pool?.isDefault).toBe(false);
   });
 
+  it("fails closed when readPool or readDefaultPool throws", () => {
+    const throwingPool = resolveActivePoolForContext(
+      { sessionPoolId: "studio" },
+      {
+        ...deps,
+        readPool: () => {
+          throw new Error("pool row read failure");
+        },
+      },
+    );
+    expect(throwingPool.exists).toBe(false);
+    expect(throwingPool.poolId).toBe("__unreadable__");
+    expect(throwingPool.pool?.accountOrder).toEqual([]);
+    expect(throwingPool.pool?.isDefault).toBe(false);
+
+    const throwingDefault = resolveActivePoolForContext(
+      { agentId: "general", projectId: "proj-none" },
+      {
+        ...deps,
+        readDefaultPool: () => {
+          throw new Error("default pool read failure");
+        },
+      },
+    );
+    expect(throwingDefault.exists).toBe(false);
+    expect(throwingDefault.poolId).toBe("__unreadable__");
+    expect(throwingDefault.pool?.accountOrder).toEqual([]);
+    expect(throwingDefault.pool?.isDefault).toBe(false);
+  });
+
   it("resolves inherited pool for child sessions only when parent has an assigned/inherited/agent/project pool", () => {
     expect(
       resolveInheritedPoolIdForChild({ parentSessionPoolId: "studio", parentSessionPoolAssignedBy: "operator" }, deps),

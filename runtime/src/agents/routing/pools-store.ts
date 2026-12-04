@@ -12,6 +12,17 @@ import { openRoutingStoreHandle, readRoutingTable } from "./store.js";
 
 export const DEFAULT_ACCOUNT_POOL_ID = "default";
 export const DEFAULT_ACCOUNT_POOL_NAME = "Default Pool";
+export const UNREADABLE_ACCOUNT_POOL_ID = "__unreadable__";
+
+/**
+ * True when `poolId` names a non-default or unreadable pool that acts as a hard
+ * payer fence (no `outside` accounts, no managed-infra/env fallback, fail closed
+ * when missing/empty/unreadable).
+ */
+export function isHardPoolFenceId(poolId: string | undefined): boolean {
+  const normalized = poolId?.trim().toLowerCase();
+  return Boolean(normalized && normalized !== DEFAULT_ACCOUNT_POOL_ID);
+}
 
 const POOL_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,119}$/;
 

@@ -57,6 +57,8 @@ export type AvailabilityQuery = {
   modelRef: AvailabilityModelRef;
   /** Optional: evaluate one account, or all eligible accounts in the active pool. */
   profileId?: string;
+  /** Optional: restrict evaluation strictly to a payer-affinity set of profile IDs. */
+  allowedProfileIds?: readonly string[];
   /** Active pool id (defaults to `"default"`). */
   poolId?: string;
   caller: AvailabilityCaller;

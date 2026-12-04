@@ -1,3 +1,7 @@
+import {
+  parsePinnedModelOverride,
+  resolveStoredSessionPinProfileId,
+} from "../../agents/auth-profiles/payer-affinity.js";
 import { loadModelCatalog } from "../../agents/model-catalog.js";
 import { formatTerminalModelFailureForUser } from "../../agents/model-fallback-failure.js";
 import { modelKey } from "../../agents/model-key.js";
@@ -28,6 +32,8 @@ import type { CronJob } from "../types.js";
 type CronSessionModelOverrides = {
   modelOverride?: string;
   providerOverride?: string;
+  authProfileOverride?: string;
+  authProfileOverrideSource?: "auto" | "user";
   /** The session's pinned effort level, read as the other half of its pin. */
   thinkingLevel?: string;
 };
@@ -57,6 +63,8 @@ export type ResolveCronModelSelectionResult =
       ok: true;
       provider: string;
       model: string;
+      /** Optional `@profileId` payer-affinity pin carried from the route primary, job pin, or session pin. */
+      profileId?: string;
       /**
        * The level somebody named for this run, when anybody did. Absent means
        * nothing did and the thinking ladder decides
@@ -118,7 +126,10 @@ export function cronFallbacks(selection: {
   if (selection.decidedBy === "route" || !route.primary) {
     return route.fallbacks;
   }
-  return [modelKey(route.primary.provider, route.primary.model), ...route.fallbacks];
+  const primaryEntry = route.primaryProfileId
+    ? `${modelKey(route.primary.provider, route.primary.model)}@${route.primaryProfileId}`
+    : modelKey(route.primary.provider, route.primary.model);
+  return [primaryEntry, ...route.fallbacks];
 }
 
 /** The run scope every fire of the scheduler carries, as a rule names it (Advanced Routing's "Scheduled jobs"). */
@@ -139,11 +150,17 @@ export function cronRoutingContext(params: {
   agentId: string;
   sessionKey: string;
   fromScheduler: boolean;
+  poolId?: string;
+  projectId?: string;
 }): RoutingContext {
+  const poolId = params.poolId?.trim();
+  const projectId = params.projectId?.trim();
   return {
     agentId: params.agentId,
     ...deriveRoutingContextFromSessionKey(params.sessionKey),
     ...(params.fromScheduler ? { scope: CRON_ROUTING_SCOPE } : {}),
+    ...(poolId ? { poolId } : {}),
+    ...(projectId ? { projectId } : {}),
   };
 }
 
@@ -302,10 +319,12 @@ export async function resolveCronModelSelection(
     provider: string,
     model: string,
     decidedBy: CronModelDecidedBy,
+    profileId?: string,
   ): ResolveCronModelSelectionResult => ({
     ok: true,
     provider,
     model,
+    ...(profileId ? { profileId } : {}),
     route,
     decidedBy,
     ...(effort ? { effort } : {}),
@@ -320,6 +339,10 @@ export async function resolveCronModelSelection(
     const configuredGmailModelRef = params.isGmailHook ? resolveHooksGmailModel({ cfg: params.cfg }) : null;
     const hooksGmailModelRef = configuredGmailModelRef ? supersededRef(configuredGmailModelRef) : null;
     if (hooksGmailModelRef) {
+      const gmailProfileId =
+        typeof params.cfg.hooks?.gmail?.model === "string"
+          ? parsePinnedModelOverride(params.cfg.hooks.gmail.model).profileId
+          : undefined;
       const status = getModelRefStatus({
         cfg: params.cfg,
         catalog: await loadCatalogOnce(),
@@ -328,7 +351,7 @@ export async function resolveCronModelSelection(
         defaultModel,
       });
       if (status.allowed) {
-        return selected(hooksGmailModelRef.provider, hooksGmailModelRef.model, "job-pin");
+        return selected(hooksGmailModelRef.provider, hooksGmailModelRef.model, "job-pin", gmailProfileId);
       }
     }
   }
@@ -339,11 +362,21 @@ export async function resolveCronModelSelection(
     // it, so a bare pinned id never reaches the alias index. Every other tier
     // is passed as written, aliases and all.
     const pinProvider = candidate.source === "session-pin" ? (candidate.provider ?? defaultProvider) : undefined;
+    const rawCandidate = pinProvider
+      ? `${pinProvider}/${candidate.model}`
+      : bareOrQualified(params.cfgWithAgentDefaults, candidate.model);
+    const candidateProfileId =
+      parsePinnedModelOverride(rawCandidate).profileId ??
+      (candidate.source === "session-pin"
+        ? resolveStoredSessionPinProfileId({
+            modelOverride: params.sessionEntry.modelOverride,
+            authProfileOverride: params.sessionEntry.authProfileOverride,
+            authProfileOverrideSource: params.sessionEntry.authProfileOverrideSource,
+          })
+        : undefined);
     const raw = supersedeRawModel({
       cfg: params.cfgWithAgentDefaults,
-      raw: pinProvider
-        ? `${pinProvider}/${candidate.model}`
-        : bareOrQualified(params.cfgWithAgentDefaults, candidate.model),
+      raw: rawCandidate,
       defaultProvider,
     });
     const resolved = resolveAllowedModelRef({
@@ -403,14 +436,18 @@ export async function resolveCronModelSelection(
       resolved.ref.provider,
       resolved.ref.model,
       cronTierDecidedBy(candidate.source, params.runsInChat === true),
+      candidateProfileId,
     );
   }
 
   if (!resolvedDefault) {
+    if (route.source === "none" && route.poolRefused) {
+      return { ok: false, error: route.reason };
+    }
     // Nothing names a model: no route (no provider connected), no job model,
     // no pin. The fire refuses before dispatch, with the terminal failure's
     // auth arm every other turn path gives; it never picks a model.
     return { ok: false, error: formatTerminalModelFailureForUser(noModelToRunOnFailure(params.cfgWithAgentDefaults)) };
   }
-  return selected(resolvedDefault.provider, resolvedDefault.model, "route");
+  return selected(resolvedDefault.provider, resolvedDefault.model, "route", route.primaryProfileId);
 }

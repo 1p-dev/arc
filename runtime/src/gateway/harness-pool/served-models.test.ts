@@ -424,4 +424,21 @@ describe("the models a routed harness may name, from its routing profile", () =>
       default: "high",
     });
   });
+
+  it("carries profilePins for @<viaProfileId>-pinned harness candidates so dispatch fences to that payer", async () => {
+    const models = await readHarnessEndpointModels({
+      harness: "opencode",
+      listServed: listed("anthropic/claude-opus-5-5"),
+      readCandidates: () => ({
+        profile: "opencode",
+        pinned: { provider: "anthropic", id: "claude-opus-5-5", profileId: "anthropic:via:cliproxy:a1" },
+        models: [{ provider: "anthropic", id: "claude-opus-5-5", profileId: "anthropic:via:cliproxy:a1" }],
+        providers: ["anthropic"],
+      }),
+      ready: () => true,
+    });
+    expect(models.profilePins).toEqual({
+      anthropic: ["anthropic:via:cliproxy:a1"],
+    });
+  });
 });

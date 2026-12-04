@@ -18,6 +18,7 @@ import {
   readHarnessPoolValueStrict,
   setRoutingDbPathForTests,
 } from "../../agents/routing/store.js";
+import { holdHarnessSessionKey, resetHarnessSessionKeysForTests } from "../../seat-keys/harness-session-registry.js";
 import { createAccountWalk } from "../protocol-proxy-account-walk.js";
 import { readHarnessPoolRecord, readHarnessPoolRecordStrict, writeHarnessPoolRecord } from "./list-store.js";
 import {
@@ -453,6 +454,85 @@ describe("Mode 1 harness pool binding & legacy harnessPool:<name> migration", ()
     } finally {
       setRoutingDbPathForTests(null);
       closeRoutingStore();
+    }
+  });
+
+  it("intersects pinnedAccountsOfKey in both bound-pool and legacy-list branches", () => {
+    const pinStore: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "anthropic:sub-1": {
+          type: "oauth",
+          provider: "anthropic",
+          access: "a1",
+          refresh: "r1",
+          expires: Date.now() + 3_600_000,
+        },
+        "anthropic:via:openrouter:work": {
+          type: "oauth",
+          provider: "anthropic",
+          access: "a2",
+          refresh: "r2",
+          expires: Date.now() + 3_600_000,
+        },
+      },
+      accountPlace: {
+        "anthropic:sub-1": "routable",
+        "anthropic:via:openrouter:work": "routable",
+      },
+    };
+    const keyId = "ak_pinned_intersection";
+    const sessionKey = "agent:coder:acp:pinned-intersection";
+    holdHarnessSessionKey({
+      keyId,
+      sessionKey,
+      harness: "claude",
+      access: {
+        token: "tok",
+        endpoints: {},
+        models: {
+          provider: "anthropic",
+          main: "claude-sonnet-4-6",
+          served: [],
+          profilePins: { anthropic: ["anthropic:via:openrouter:work"] },
+        },
+      },
+    });
+    try {
+      // 1. Bound pool branch: both accounts are in the bound pool, pin narrows to the @<viaProfileId>.
+      writeAccountPool({
+        id: "pool-pin",
+        name: "Pin Pool",
+        isDefault: false,
+        accountOrder: ["anthropic:sub-1", "anthropic:via:openrouter:work"],
+        strategy: { kind: "inherit" },
+      });
+      writeHarnessPoolRecord("claude", { accounts: [], poolId: "pool-pin" });
+      const boundPool = openHarnessPool({
+        apiKeyId: keyId,
+        provider: "anthropic",
+        caller: { keyId, sessionKey, harness: "claude" },
+        store: () => pinStore,
+        personsOwnChat: true,
+      });
+      expect(boundPool.walkOptions.poolId).toBe("pool-pin");
+      expect(boundPool.walkOptions.listed).toEqual(["anthropic:via:openrouter:work"]);
+
+      // 2. Legacy list branch (no poolId): both accounts are in the legacy list, pin narrows to the @<viaProfileId>.
+      writeHarnessPoolRecord("claude", {
+        accounts: [{ profileId: "anthropic:sub-1" }, { profileId: "anthropic:via:openrouter:work" }],
+      });
+      const legacyPool = openHarnessPool({
+        apiKeyId: keyId,
+        provider: "anthropic",
+        caller: { keyId, sessionKey, harness: "claude" },
+        store: () => pinStore,
+        personsOwnChat: true,
+      });
+      expect(legacyPool.walkOptions.poolId).toBeUndefined();
+      expect(legacyPool.walkOptions.listed).toEqual(["anthropic:via:openrouter:work"]);
+    } finally {
+      resetHarnessSessionKeysForTests();
     }
   });
 });

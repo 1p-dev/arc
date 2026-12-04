@@ -5,8 +5,10 @@ import {
   resolveAgentWorkspaceDir,
   resolveDefaultAgentId,
 } from "../../agents/agent-scope.js";
+import { resolvePayerAffinityProfiles } from "../../agents/auth-profiles/payer-affinity.js";
 import { resolveProviderScopedAuthProfile } from "../../agents/auth-profiles/provider-scope.js";
 import { resolveSessionAuthProfileOverride } from "../../agents/auth-profiles/session-override.js";
+import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import { resolveBootstrapWarningSignaturesSeen } from "../../agents/bootstrap-budget.js";
 import { runCliAgent } from "../../agents/cli-runner.js";
 import { getCliSessionId, setCliSessionId } from "../../agents/cli-session.js";
@@ -63,6 +65,7 @@ import {
 } from "../../infra/agent-events.js";
 import { logInfo, logWarn } from "../../logger.js";
 import { CommandLaneWithdrawnError } from "../../process/command-queue.js";
+import { readSessionProjectId } from "../../projects/pool-read.js";
 import { isValidAgentId, normalizeAgentId } from "../../routing/session-key.js";
 import {
   buildSafeExternalPrompt,
@@ -389,6 +392,7 @@ export async function runCronIsolatedAgentTurn(params: {
     cronSession.sessionEntry.label = `Cron: ${labelSuffix}`;
   }
 
+  const sessionProjectId = readSessionProjectId(agentSessionKey);
   const resolvedModelSelection = await resolveCronModelSelection({
     cfg: params.cfg,
     cfgWithAgentDefaults,
@@ -400,6 +404,8 @@ export async function runCronIsolatedAgentTurn(params: {
       agentId,
       sessionKey: agentSessionKey,
       fromScheduler: params.messageOrigin !== "hook",
+      ...(cronSession.sessionEntry.poolId ? { poolId: cronSession.sessionEntry.poolId } : {}),
+      ...(sessionProjectId ? { projectId: sessionProjectId } : {}),
     }),
     payload: params.job.payload,
     isGmailHook,
@@ -408,6 +414,8 @@ export async function runCronIsolatedAgentTurn(params: {
   if (!resolvedModelSelection.ok) {
     return { status: "error", error: resolvedModelSelection.error };
   }
+  const effectiveTurnPoolId =
+    resolvedModelSelection.route?.poolId ?? cronSession.sessionEntry.poolId?.trim() ?? undefined;
   let provider = resolvedModelSelection.provider;
   let model = resolvedModelSelection.model;
   // One line for the model this fire starts on and what decided it
@@ -616,6 +624,7 @@ export async function runCronIsolatedAgentTurn(params: {
     sessionStore: { [agentSessionKey]: cronSession.sessionEntry },
     sessionKey: agentSessionKey,
     storePath: cronSession.storePath,
+    ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
   });
   const authProfileIdSource = cronSession.sessionEntry.authProfileOverrideSource;
   const resolveCronCandidateAuthProfile = (candidateProvider: string) =>
@@ -699,7 +708,18 @@ export async function runCronIsolatedAgentTurn(params: {
           skillsSnapshot,
           provider: candidate.provider,
           model: candidate.model,
-          authProfileId: resolveCronCandidateAuthProfile(candidate.provider).authProfileId,
+          ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
+          ...(() => {
+            const rawAuth = resolveCronCandidateAuthProfile(candidate.provider).authProfileId;
+            const allowed = candidate.allowedProfileIds;
+            if (allowed !== undefined) {
+              return {
+                allowedProfileIds: allowed,
+                ...(rawAuth && allowed.includes(rawAuth) ? { authProfileId: rawAuth } : {}),
+              };
+            }
+            return { authProfileId: rawAuth };
+          })(),
           thinkLevel,
           tokenBudget: candidate.contextWindowTokens,
           force: true,
@@ -710,6 +730,23 @@ export async function runCronIsolatedAgentTurn(params: {
         }),
     });
 
+    const primaryAllowedProfileIds = (() => {
+      const pinnedProfileId = resolvedModelSelection.profileId?.trim();
+      if (!pinnedProfileId) {
+        return undefined;
+      }
+      if (resolvedModelSelection.decidedBy === "route") {
+        return [pinnedProfileId];
+      }
+      return resolvePayerAffinityProfiles({
+        store: ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }),
+        profileId: pinnedProfileId,
+        provider,
+        modelId: model,
+        includeSameConnectionSiblings: true,
+      });
+    })();
+
     const runPrompt = async (promptText: string) => {
       fallbackCompaction.includePendingInputTokens(estimateModelFallbackPendingInputTokens(promptText));
       let fallbackAttemptIndex = 0;
@@ -718,6 +755,8 @@ export async function runCronIsolatedAgentTurn(params: {
         cfg: cfgWithAgentDefaults,
         provider,
         model,
+        ...(primaryAllowedProfileIds ? { primaryAllowedProfileIds } : {}),
+        ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
         runId: cronSession.sessionEntry.sessionId,
         agentDir,
         ...(authProfileId && authProfileIdSource === "user" ? { namedProfileId: authProfileId } : {}),
@@ -828,7 +867,25 @@ export async function runCronIsolatedAgentTurn(params: {
             // oxlint-disable-next-line typescript/unbound-method -- the compaction controller is a closure-backed object literal with no `this`.
             onProviderPromptTokens: fallbackCompaction.observeProviderPromptTokens, // secret-scan-ok -- token callback
             fallbackTransition: runOptions?.fallbackTransition,
-            ...resolveCronCandidateAuthProfile(providerOverride),
+            ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
+            ...(() => {
+              const rawCronAuth = resolveCronCandidateAuthProfile(providerOverride);
+              if (runOptions?.allowedProfileIds === undefined) {
+                return rawCronAuth;
+              }
+              const allowed = runOptions.allowedProfileIds;
+              if (allowed.length === 0) {
+                return { allowedProfileIds: allowed };
+              }
+              if (rawCronAuth.authProfileId && allowed.includes(rawCronAuth.authProfileId)) {
+                return { ...rawCronAuth, allowedProfileIds: allowed };
+              }
+              return {
+                allowedProfileIds: allowed,
+                authProfileId: allowed[0],
+                authProfileIdSource: "auto" as const,
+              };
+            })(),
             // An agent's mid-turn switch may have set this candidate's effort.
             thinkLevel: runOptions?.thinkLevel ?? thinkLevelFor(providerOverride, modelOverride),
             fastMode: resolveFastModeState({

@@ -1,6 +1,8 @@
 import { rmSync, statSync } from "node:fs";
 import type { SimpleStreamOptions, TextContent } from "@earendil-works/pi-ai";
 import { EdgeTTS } from "node-edge-tts";
+import { parsePinnedModelOverride, resolvePayerAffinityProfiles } from "../agents/auth-profiles/payer-affinity.js";
+import { ensureAuthProfileStore } from "../agents/auth-profiles/store.js";
 import {
   createDirectProviderAccountFailureReporter,
   isAbortLikeError,
@@ -21,10 +23,13 @@ import { resolveModelAsync } from "../agents/pi-embedded-runner/model.js";
 import { mapThinkingLevel } from "../agents/pi-embedded-runner/utils.js";
 import { withStreamRoutingKind } from "../agents/providers/outbound-transport.js";
 import { withStreamAuthProfileId } from "../agents/providers/served-model-capture.js";
+import { resolveActivePoolForContext } from "../agents/routing/active-pool.js";
 import { prepareModelForSimpleCompletion } from "../agents/simple-completion-transport.js";
 import { speechVoiceSettingsToSend } from "../canon/voice-speech-models.js";
 import { curatedKindDispatchId, curatedKindModel, curatedKindModels } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import type { SessionPoolAssignedBy } from "../config/sessions/types.js";
+import { readSessionProjectId } from "../projects/pool-read.js";
 import type {
   ResolvedTtsConfig,
   ResolvedTtsModelOverrides,
@@ -424,6 +429,8 @@ type SummaryModelSelection = {
   thinking?: ThinkLevel;
   /** The chat's own credential, when its account pins one. */
   profileId?: string;
+  /** Optional hard payer-affinity allowlist carried from a `@<viaProfileId>` pin or routed job. */
+  allowedProfileIds?: readonly string[];
 };
 
 /**
@@ -436,15 +443,41 @@ type SummaryModelSelection = {
 /** The chat a spoken reply answers, as its dispatch read it: the account its summary runs on. */
 export type TtsSummarySession = {
   agentId?: string;
+  sessionKey?: string;
   modelProvider?: string;
   model?: string;
   authProfileOverride?: string;
+  poolId?: string;
+  poolAssignedBy?: SessionPoolAssignedBy;
+  projectId?: string;
 };
+
+function resolveSummaryPoolScope(session?: TtsSummarySession): { poolId?: string; projectId?: string } {
+  if (!session) {
+    return {};
+  }
+  const projectId = session.projectId ?? (session.sessionKey ? readSessionProjectId(session.sessionKey) : undefined);
+  if (!session.poolId && !session.agentId && !projectId) {
+    return {};
+  }
+  const resolved = resolveActivePoolForContext({
+    ...(session.poolId ? { sessionPoolId: session.poolId } : {}),
+    ...(session.poolAssignedBy ? { sessionPoolAssignedBy: session.poolAssignedBy } : {}),
+    ...(session.agentId ? { agentId: session.agentId } : {}),
+    ...(projectId ? { projectId } : {}),
+  });
+  const poolId = resolved.source === "default" ? undefined : resolved.poolId;
+  return {
+    ...(poolId ? { poolId } : {}),
+    ...(projectId ? { projectId } : {}),
+  };
+}
 
 function resolveSummaryModelRef(
   cfg: PlayerOneConfig,
   config: ResolvedTtsConfig,
   session?: TtsSummarySession,
+  poolScope?: { poolId?: string; projectId?: string },
 ): SummaryModelSelection | undefined {
   const cheap = (): SummaryModelSelection | undefined => {
     // A reply being spoken: attended, as the chat it answers is, and on that
@@ -453,12 +486,16 @@ function resolveSummaryModelRef(
       cfg,
       ...(session?.agentId ? { agentId: session.agentId } : {}),
       ...(session ? { session } : {}),
+      ...(poolScope?.poolId ? { poolId: poolScope.poolId } : {}),
+      ...(poolScope?.projectId ? { projectId: poolScope.projectId } : {}),
     });
     const pick = resolveModelForJob({
       cfg,
       ...(session?.agentId ? { agentId: session.agentId } : {}),
       need: "cheap",
       ...(job ? { account: job.account } : {}),
+      ...(poolScope?.poolId ? { poolId: poolScope.poolId } : {}),
+      ...(poolScope?.projectId ? { projectId: poolScope.projectId } : {}),
       attended: true,
     });
     return pick?.ref
@@ -467,6 +504,7 @@ function resolveSummaryModelRef(
           source: "default",
           ...(pick.thinking ? { thinking: pick.thinking } : {}),
           ...(pick.profileId ? { profileId: pick.profileId } : {}),
+          ...(pick.allowedProfileIds ? { allowedProfileIds: pick.allowedProfileIds } : {}),
         }
       : undefined;
   };
@@ -476,11 +514,12 @@ function resolveSummaryModelRef(
   }
 
   // A bare override is read against the default's provider; with none, through the catalogue.
+  const parsedOverride = parsePinnedModelOverride(override);
   const defaultRef = resolveDefaultModelForAgent({ cfg });
   const defaultProvider = defaultRef?.provider;
   const aliasIndex = buildModelAliasIndex({ cfg, defaultProvider });
   const resolved = resolveModelRefFromString({
-    raw: override,
+    raw: parsedOverride.model,
     defaultProvider,
     cfg,
     aliasIndex,
@@ -488,7 +527,29 @@ function resolveSummaryModelRef(
   if (!resolved) {
     return cheap();
   }
-  return { ref: resolved.ref, source: "summaryModel" };
+  const pinnedProfileId = parsedOverride.profileId;
+  const allowedProfileIds = pinnedProfileId
+    ? (() => {
+        try {
+          return resolvePayerAffinityProfiles({
+            store: ensureAuthProfileStore(undefined, { allowKeychainPrompt: false }),
+            profileId: pinnedProfileId,
+            provider: resolved.ref.provider,
+            modelId: resolved.ref.model,
+            includeSameConnectionSiblings: true,
+          });
+        } catch {
+          return [pinnedProfileId];
+        }
+      })()
+    : undefined;
+  return {
+    ref: resolved.ref,
+    source: "summaryModel",
+    ...(parsedOverride.thinking ? { thinking: parsedOverride.thinking } : {}),
+    ...(pinnedProfileId ? { profileId: pinnedProfileId } : {}),
+    ...(allowedProfileIds ? { allowedProfileIds } : {}),
+  };
 }
 
 function isTextContentBlock(block: { type: string }): block is TextContent {
@@ -510,7 +571,8 @@ export async function summarizeText(params: {
   }
 
   const startTime = Date.now();
-  const selection = resolveSummaryModelRef(cfg, config, params.session);
+  const poolScope = resolveSummaryPoolScope(params.session);
+  const selection = resolveSummaryModelRef(cfg, config, params.session, poolScope);
   if (!selection) {
     throw new Error("No model to summarise with: no model provider is connected");
   }
@@ -530,7 +592,13 @@ export async function summarizeText(params: {
   const auth = await getApiKeyForModel({
     model: completionModel,
     cfg,
-    ...(selection.profileId ? { profileId: selection.profileId } : { routableFor: "chat" as const }),
+    ...(poolScope.poolId ? { poolId: poolScope.poolId } : {}),
+    ...(selection.allowedProfileIds ? { allowedProfiles: selection.allowedProfileIds } : {}),
+    ...(selection.profileId && (!selection.allowedProfileIds || selection.allowedProfileIds.length <= 1)
+      ? { profileId: selection.profileId }
+      : selection.profileId && selection.allowedProfileIds?.includes(selection.profileId)
+        ? { preferredProfile: selection.profileId, routableFor: "chat" as const }
+        : { routableFor: "chat" as const }),
   });
   // Undefined only where the host's AWS credentials sign the call (Amazon Bedrock).
   const apiKey = requireApiKeyUnlessAwsSdk(auth, ref.provider); // secret-scan-ok: resolved credential

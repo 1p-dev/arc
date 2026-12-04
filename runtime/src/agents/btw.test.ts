@@ -1085,4 +1085,68 @@ describe("runBtwSideQuestion", () => {
     expect(markProfileProbeFloorMock.mock.calls[0]?.[0]).toMatchObject({ profileId: "anthropic:acct-a" });
     expect(noteGenuineProviderRateLimitAsyncMock).toHaveBeenCalledTimes(1);
   });
+
+  it("fences getApiKeyForModel with allowedProfiles when the session modelOverride carries @<viaProfileId>", async () => {
+    getApiKeyForModelMock.mockClear();
+    resolveSessionAuthProfileOverrideMock.mockResolvedValueOnce(undefined);
+    streamSimpleMock.mockReturnValue(makeAsyncEvents([{ type: "text_delta", delta: "Side answer." }]));
+
+    await runBtwSideQuestion({
+      cfg: {} as never,
+      agentDir: "/tmp/agent",
+      provider: "anthropic",
+      model: "claude-sonnet-4-5",
+      question: "Quick question?",
+      sessionEntry: createSessionEntry({
+        providerOverride: "anthropic",
+        modelOverride: "claude-sonnet-4-5@anthropic:via:cliproxy:a1",
+        authProfileOverride: undefined,
+      }),
+      resolvedReasoningLevel: "off",
+      opts: {},
+      isNewSession: false,
+    });
+
+    expect(getApiKeyForModelMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        allowedProfiles: ["anthropic:via:cliproxy:a1"],
+      }),
+    );
+  });
+
+  it("threads session poolId into resolveSessionAuthProfileOverride and getApiKeyForModel alongside allowedProfiles", async () => {
+    getApiKeyForModelMock.mockClear();
+    resolveSessionAuthProfileOverrideMock.mockClear();
+    resolveSessionAuthProfileOverrideMock.mockResolvedValueOnce(undefined);
+    streamSimpleMock.mockReturnValue(makeAsyncEvents([{ type: "text_delta", delta: "Pooled side answer." }]));
+
+    await runBtwSideQuestion({
+      cfg: {} as never,
+      agentDir: "/tmp/agent",
+      provider: "anthropic",
+      model: "claude-sonnet-4-5",
+      question: "Quick pooled question?",
+      sessionEntry: createSessionEntry({
+        providerOverride: "anthropic",
+        modelOverride: "claude-sonnet-4-5@anthropic:via:cliproxy:b1",
+        poolId: "pool-client-b",
+        poolAssignedBy: "operator",
+      }),
+      resolvedReasoningLevel: "off",
+      opts: {},
+      isNewSession: false,
+    });
+
+    expect(resolveSessionAuthProfileOverrideMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        poolId: "pool-client-b",
+      }),
+    );
+    expect(getApiKeyForModelMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        poolId: "pool-client-b",
+        allowedProfiles: ["anthropic:via:cliproxy:b1"],
+      }),
+    );
+  });
 });

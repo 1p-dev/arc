@@ -1,5 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import anthropicPlugin from "../../../extensions/anthropic/index.js";
+import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { harnessPoolRoutingAccount } from "./plan-account.js";
 import { chainEntryCandidate, readHarnessSessionCandidates, type SessionProfileReads } from "./session-profile.js";
+
+vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../../plugins/providers.runtime.js")>(),
+  ),
+);
+useBundledProviderPlugins([anthropicPlugin]);
 
 // The models a harness session may start on (lane W): its pin alone, else its routing profile's chain, else what its
 // harness's rule resolves to; the route decision and the served models read these same candidates.
@@ -13,7 +24,7 @@ function reads(profiles: Record<string, string[]>, rule?: string, pool: string[]
 }
 
 describe("a harness session's candidate models", () => {
-  it("are its agent's profile's chain, accounts off and entry levels kept, in order, with their providers", () => {
+  it("are its agent's profile's chain, entry levels and @profileId payer pins kept, in order, with their providers", () => {
     const out = readHarnessSessionCandidates(
       { harness: "claude", profile: "gpt-coding" },
       reads({
@@ -28,7 +39,7 @@ describe("a harness session's candidate models", () => {
       profile: "gpt-coding",
       models: [
         { provider: "openai-codex", id: "gpt-6.2-sol", thinking: "high" },
-        { provider: "openrouter", id: "z-ai/glm-5", thinking: "low" },
+        { provider: "openrouter", id: "z-ai/glm-5", thinking: "low", profileId: "work" },
         { provider: "anthropic", id: "claude-opus-5-5" },
       ],
       providers: ["openai-codex", "openrouter", "anthropic"],
@@ -92,5 +103,34 @@ describe("a harness session's candidate models", () => {
     expect(chainEntryCandidate("gpt-6")).toBeUndefined();
     expect(chainEntryCandidate("openai/")).toBeUndefined();
     expect(chainEntryCandidate("/gpt-6")).toBeUndefined();
+  });
+
+  it("preserves @<viaProfileId> payer affinity on migrated harness rules/pins and refuses direct keys in Default Pool", () => {
+    const candidate = chainEntryCandidate("anthropic/claude-opus-5-5@anthropic:via:cliproxy:a1[high]");
+    expect(candidate).toEqual({
+      provider: "anthropic",
+      id: "claude-opus-5-5",
+      thinking: "high",
+      profileId: "anthropic:via:cliproxy:a1",
+    });
+
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "anthropic:api": { type: "api_key", provider: "anthropic", key: "sk-ant-direct", accountKind: "api" }, // secret-scan-ok
+      },
+      accountPlace: { "anthropic:api": "routable" },
+    };
+    // Direct key in Default Pool must NOT satisfy a harness model pinned to `@anthropic:via:cliproxy:a1`.
+    const decision = harnessPoolRoutingAccount({
+      harness: "opencode",
+      pinned: "anthropic/claude-opus-5-5@anthropic:via:cliproxy:a1",
+      store,
+      readList: () => [
+        { profileId: "anthropic:api", provider: "anthropic", phrase: "pay_per_use", canBill: true, family: false },
+      ],
+      readCandidates: (input) => readHarnessSessionCandidates(input, reads({}, undefined, ["anthropic"])),
+    });
+    expect(decision).toBe("no-account");
   });
 });

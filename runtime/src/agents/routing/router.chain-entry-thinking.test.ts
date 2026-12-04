@@ -78,11 +78,11 @@ describe("thinking level on chain entries", () => {
     expect(route.thinking).toEqual({ [A]: "high" });
   });
 
-  it("treats [default] as no level and an account suffix as part of the ref", () => {
+  it("treats [default] as no level and preserves an account suffix as part of the ref", () => {
     freshStore();
     writeRoutingTable({ default: { models: [`${A}[default]`, `${B}@work[off]`] } });
     const route = resolveRoute({ cfg: {}, context: {} });
-    expect(route.fallbacks).toEqual([B]);
+    expect(route.fallbacks).toEqual([`${B}@work`]);
     expect(route.thinking).toEqual({ [B]: "off" });
   });
 

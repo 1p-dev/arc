@@ -139,4 +139,16 @@ describe("autoModelChoices", () => {
   it("is empty when no connected provider has an eligible row", () => {
     expect(choose({ providers: ["nobody"] })).toEqual([]);
   });
+
+  it("still narrows when Auto pick entries carry migrated @<viaProfileId> suffixes", () => {
+    const choices = autoModelChoices({
+      providers: ["anthropic", "gateway"],
+      ignored: new Set(),
+      only: new Set(["anthropic/opus-5.5@anthropic:via:cliproxy:a1"]),
+      kindOf: (provider) => kinds[provider],
+      rowsOf: (provider) => catalogue[provider] ?? [],
+    });
+    expect(choices.map((choice) => choice.key)).toEqual(["opus"]);
+    expect(choices[0].rows.map((r) => r.provider)).toEqual(["anthropic"]);
+  });
 });
