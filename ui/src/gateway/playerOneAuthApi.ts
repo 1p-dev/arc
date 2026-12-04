@@ -67,6 +67,7 @@ export interface PlayerOneAuthApi {
   // A phone's QR code: has a phone scanned it, and this page's answer about that phone.
   deviceCodeStatus(code: string): Promise<DeviceCodeStatus>;
   decideDeviceCode(code: string, approve: boolean): Promise<void>;
+  withdrawDeviceCode(code: string): Promise<void>;
   // The second half of "Sign in with Player One": the one-time code from
   // /login?code= with the verifier this browser kept, answered in the login
   // shape so what follows is exactly what follows a password login.
