@@ -2,6 +2,14 @@ import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../../agents/model-catalog.runtime.js", () => ({
+  loadModelCatalog: vi.fn(async () => [
+    { id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6", provider: "anthropic" },
+    { id: "gpt-5", name: "GPT-5", provider: "openai" },
+  ]),
+}));
+
 import * as authProfilesRuntime from "../../agents/auth-profiles.runtime.js";
 import * as poolsStore from "../../agents/routing/pools-store.js";
 import { setRoutingDbPathForTests } from "../../agents/routing/store.js";

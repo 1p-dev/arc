@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { getApiKeyForModel } from "../model-auth.js";
@@ -38,57 +38,55 @@ vi.mock("../models-config.js", async (importOriginal) => {
   };
 });
 
-const installRunEmbeddedMocks = () => {
-  vi.doMock("../../plugins/hook-runner-global.js", () => ({
-    getGlobalHookRunner: vi.fn(() => undefined),
-  }));
-  vi.doMock("../../context-engine/index.js", () => ({
-    ensureContextEnginesInitialized: vi.fn(),
-    resolveContextEngine: vi.fn(async () => ({
-      dispose: async () => undefined,
-    })),
-  }));
-  vi.doMock("../runtime-plugins.js", () => ({
-    ensureRuntimePluginsLoaded: vi.fn(),
-  }));
-  vi.doMock("../pi-embedded-runner/model.js", () => ({
-    resolveModelAsync: async (provider: string, modelId: string) => ({
-      model: {
-        id: modelId,
-        name: modelId,
-        api: "anthropic-messages",
-        provider,
-        baseUrl: `https://example.com/${provider}`,
-        reasoning: false,
-        input: ["text"],
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-        contextWindow: 16_000,
-        maxTokens: 2048,
-      },
-      error: undefined,
-      authStorage: {
-        setRuntimeApiKey: vi.fn(),
-      },
-      modelRegistry: {},
-    }),
-  }));
-  vi.doMock("../../plugins/provider-runtime.js", async (importOriginal) => {
-    const actual = await importOriginal<typeof import("../../plugins/provider-runtime.js")>();
-    return {
-      ...actual,
-      prepareProviderRuntimeAuth: vi.fn(async () => undefined),
-      resolveProviderCapabilitiesWithPlugin: vi.fn(() => undefined),
-    };
-  });
-};
+vi.mock("../../plugins/hook-runner-global.js", () => ({
+  getGlobalHookRunner: vi.fn(() => undefined),
+}));
 
-let runEmbeddedPiAgent: typeof import("../pi-embedded-runner/run.js").runEmbeddedPiAgent;
+vi.mock("../../context-engine/index.js", () => ({
+  ensureContextEnginesInitialized: vi.fn(),
+  resolveContextEngine: vi.fn(async () => ({
+    dispose: async () => undefined,
+  })),
+}));
 
-beforeAll(async () => {
-  vi.resetModules();
-  installRunEmbeddedMocks();
-  ({ runEmbeddedPiAgent } = await import("../pi-embedded-runner/run.js"));
+vi.mock("../runtime-plugins.js", () => ({
+  ensureRuntimePluginsLoaded: vi.fn(),
+}));
+
+vi.mock("../pi-embedded-runner/model.js", () => ({
+  resolveModelAsync: async (provider: string, modelId: string) => ({
+    model: {
+      id: modelId,
+      name: modelId,
+      api: "anthropic-messages",
+      provider,
+      baseUrl: `https://example.com/${provider}`,
+      reasoning: false,
+      input: ["text"],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 16_000,
+      maxTokens: 2048,
+    },
+    error: undefined,
+    authStorage: {
+      setRuntimeApiKey: vi.fn(),
+    },
+    modelRegistry: {},
+  }),
+}));
+
+vi.mock("../../plugins/provider-runtime.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../plugins/provider-runtime.js")>();
+  return {
+    ...actual,
+    prepareProviderRuntimeAuth: vi.fn(async () => undefined),
+    resolveProviderCapabilitiesWithPlugin: vi.fn(() => undefined),
+    readProviderPlacementProfileWithPlugin: vi.fn(() => undefined),
+    formatProviderAuthProfileApiKeyWithPlugin: vi.fn(() => undefined),
+  };
 });
+
+import { runEmbeddedPiAgent } from "../pi-embedded-runner/run.js";
 
 function makeTwoAccountStore(overrides?: Partial<AuthProfileStore>): AuthProfileStore {
   return {
