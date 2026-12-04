@@ -21,15 +21,30 @@ import type { ModelAvailabilityVerdict } from "@/lib/modelAvailability";
 const NOW = new Date("2026-12-04T02:00:00Z").getTime();
 const RETRY_AT = NOW + 30 * 60_000;
 
-const mocks = vi.hoisted(() => ({
-  models: [] as ModelChoice[],
-  routingTestPayload: {} as Record<string, unknown>,
-  patchResponder: null as
-    | ((params: Record<string, unknown>) => Promise<{ ok: boolean; payload?: unknown; error?: { message: string } }>)
-    | null,
-  request: vi.fn(),
-  toastError: vi.fn(),
-}));
+const mocks = vi.hoisted(() => {
+  const request = vi.fn();
+  const emptyList: never[] = [];
+  const gateway = {
+    status: "connected" as const,
+    request,
+    on: () => () => {},
+  };
+  const routingApi = { getTable: async () => ({}) };
+  const purposesResult = { purposes: null };
+  return {
+    models: [] as ModelChoice[],
+    routingTestPayload: {} as Record<string, unknown>,
+    patchResponder: null as
+      | ((params: Record<string, unknown>) => Promise<{ ok: boolean; payload?: unknown; error?: { message: string } }>)
+      | null,
+    request,
+    gateway,
+    routingApi,
+    purposesResult,
+    emptyList,
+    toastError: vi.fn(),
+  };
+});
 
 vi.mock("sonner", () => ({
   toast: {
@@ -39,11 +54,7 @@ vi.mock("sonner", () => ({
 }));
 
 vi.mock("@/gateway/hooks", () => ({
-  useGateway: () => ({
-    status: "connected",
-    request: mocks.request,
-    on: () => () => {},
-  }),
+  useGateway: () => mocks.gateway,
 }));
 
 vi.mock("@/gateway/routingTestShared", () => ({
@@ -57,20 +68,20 @@ vi.mock("@/gateway/modelCatalogRevision", () => ({
 }));
 
 vi.mock("@/gateway/modelPurposesApi", () => ({
-  useModelPurposes: () => ({ purposes: null }),
+  useModelPurposes: () => mocks.purposesResult,
 }));
 
 vi.mock("@/gateway/routing", () => ({
-  useRoutingApi: () => ({ getTable: async () => ({}) }),
+  useRoutingApi: () => mocks.routingApi,
 }));
 
 vi.mock("@/monitors/hooks", () => ({
-  useAgentList: () => [],
+  useAgentList: () => mocks.emptyList,
   useConnectedModels: () => ({
     models: mocks.models,
     allModels: mocks.models,
-    routers: [],
-    providers: [],
+    routers: mocks.emptyList,
+    providers: mocks.emptyList,
     loading: false,
     error: null,
   }),
