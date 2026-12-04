@@ -226,13 +226,6 @@
     opacity: 0;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .ui-card :is(.uc-chart-grow, .uc-chart-line, .uc-chart-late) {
-    animation: none;
-  }
-}
-
-
 /* ── Added under T-1204 / D-1204 (five visualisations) ─────────────────── */
 .ui-card [data-entrance="move"] .uc-stack-bar {
   animation: uc-stack-wipe 0.28s var(--uc-ease) backwards;
@@ -277,6 +270,9 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .ui-card :is(.uc-chart-grow, .uc-chart-line, .uc-chart-late) {
+    animation: none;
+  }
   .ui-card :is(.uc-stack-bar, .uc-spark-line, .uc-spark-area, .uc-spark-dot, .uc-timeline-bar),
   .ui-card [data-entrance="move"] .uc-flow-enter {
     animation: none;

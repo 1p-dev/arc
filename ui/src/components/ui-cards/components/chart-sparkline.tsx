@@ -58,7 +58,7 @@ function sparklineSummary(points: readonly ChartPoint[], unit: string | undefine
 export function SparklineChart({ reading, unit, caption, accessibility, weight }: SparklineChartProps) {
   const box = useRef<HTMLElement>(null);
   const [width, setWidth] = useState(0);
-  const gradId = `uc-spark-grad-${useId().replace(/\W/g, "")}`;
+  const gradId = `spark-grad-${useId().replace(/\W/g, "")}`;
   const points = reading.points;
   const drawn = points.length > 0;
 

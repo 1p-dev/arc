@@ -104,7 +104,7 @@ describe("SparklineChart", () => {
 
     const grad = svg?.querySelector("linearGradient");
     const gradId = grad?.getAttribute("id");
-    expect(gradId).toMatch(/^uc-spark-grad-/);
+    expect(gradId).toMatch(/^spark-grad-/);
     expect(svg?.querySelector("path.uc-spark-area")?.getAttribute("fill")).toBe(`url(#${gradId})`);
 
     const dot = svg?.querySelector("circle.uc-spark-dot");
