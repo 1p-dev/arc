@@ -1620,7 +1620,7 @@ export async function runWithModelFallback<T>(params: {
           ...(namedProfile ? { named: namedProfile } : {}),
         });
         profileIds = fenced.order;
-        poolFenced = fenced.poolFenced;
+        poolFenced = fenced.poolFenced === true;
       } else {
         profileIds = resolveAuthProfileOrder({
           cfg: params.cfg,
@@ -1633,16 +1633,17 @@ export async function runWithModelFallback<T>(params: {
           ...(namedProfile ? { named: namedProfile } : {}),
         });
         if (profileIds.length === 0 && authStore.profiles && Object.keys(authStore.profiles).length > 0) {
-          poolFenced = resolveAuthProfileOrderForUse({
-            cfg: params.cfg,
-            store: authStore,
-            provider: candidate.provider,
-            modelId: candidate.model,
-            ...(params.poolId ? { poolId: params.poolId } : {}),
-            ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
-            routableFor: "chat",
-            ...(namedProfile ? { named: namedProfile } : {}),
-          }).poolFenced;
+          poolFenced =
+            resolveAuthProfileOrderForUse({
+              cfg: params.cfg,
+              store: authStore,
+              provider: candidate.provider,
+              modelId: candidate.model,
+              ...(params.poolId ? { poolId: params.poolId } : {}),
+              ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
+              routableFor: "chat",
+              ...(namedProfile ? { named: namedProfile } : {}),
+            }).poolFenced === true;
         }
       }
       if ((candidateAllowedProfiles !== undefined || hasHardPoolFence || poolFenced) && profileIds.length === 0) {
