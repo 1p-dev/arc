@@ -199,9 +199,13 @@ describe("reconcileSessionModelPin", () => {
         evaluate: (query) => {
           observedAllowedProfileIds = query.allowedProfileIds;
           return makeVerdict({
-            status: "unavailable",
+            automatic: false,
+            pickable: false,
+            enabled: false,
             reason: "disabled_account",
             explanation: "Account disabled",
+            readyProfiles: [],
+            accounts: [],
           });
         },
         resolveDefaultRoute: () => ({

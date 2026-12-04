@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
-import { harnessRoutingAccount } from "./plan-account.js";
+import { harnessPoolRoutingAccount } from "./plan-account.js";
 import { chainEntryCandidate, readHarnessSessionCandidates, type SessionProfileReads } from "./session-profile.js";
 
 // The models a harness session may start on (lane W): its pin alone, else its routing profile's chain, else what its
@@ -113,7 +113,7 @@ describe("a harness session's candidate models", () => {
       accountPlace: { "anthropic:api": "routable" },
     };
     // Direct key in Default Pool must NOT satisfy a harness model pinned to `@anthropic:via:cliproxy:a1`.
-    const decision = harnessRoutingAccount({
+    const decision = harnessPoolRoutingAccount({
       harness: "opencode",
       pinned: "anthropic/claude-opus-5-5@anthropic:via:cliproxy:a1",
       store,

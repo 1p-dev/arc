@@ -32,6 +32,8 @@ import type { CronJob } from "../types.js";
 type CronSessionModelOverrides = {
   modelOverride?: string;
   providerOverride?: string;
+  authProfileOverride?: string;
+  authProfileOverrideSource?: "auto" | "user";
   /** The session's pinned effort level, read as the other half of its pin. */
   thinkingLevel?: string;
 };

@@ -1212,7 +1212,7 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
     const routedCron = await resolveCronModelSelection({
       cfg: {},
       cfgWithAgentDefaults: {},
-      sessionEntry: { sessionId: "cron-1", updatedAt: NOW },
+      sessionEntry: {},
       routingContext: { agentId: "main", scope: "cron" },
       payload: { kind: "agentTurn", message: "ping" },
       isGmailHook: false,
@@ -1228,8 +1228,6 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
       cfg: {},
       cfgWithAgentDefaults: {},
       sessionEntry: {
-        sessionId: "cron-2",
-        updatedAt: NOW,
         providerOverride: "anthropic",
         modelOverride: "claude-opus-5-5",
         authProfileOverride: "anthropic:via:cliproxy:a1",
@@ -1359,8 +1357,8 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
     }
 
     // P1 #4b: Quarantine fail-open preserves `@<viaProfileId>` on restored primary & fallbacks (never bare!).
-    flagModelUnavailable({ modelKey: "anthropic/claude-opus-5-5", reason: "rate_limited", catalogSignature: "" });
-    flagModelUnavailable({ modelKey: "anthropic/claude-haiku-5-5", reason: "rate_limited", catalogSignature: "" });
+    flagModelUnavailable({ modelKey: "anthropic/claude-opus-5-5", reason: "model_not_found", catalogSignature: "" });
+    flagModelUnavailable({ modelKey: "anthropic/claude-haiku-5-5", reason: "model_not_found", catalogSignature: "" });
     flushRouterCaches();
     const restoredRoute = resolveRoute({ cfg: {}, context: {} });
     expect(restoredRoute.source).not.toBe("none");

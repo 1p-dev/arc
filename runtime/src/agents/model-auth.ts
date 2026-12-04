@@ -271,7 +271,6 @@ export async function resolveApiKeyForProvider(params: {
   cfg?: PlayerOneConfig;
   profileId?: string;
   preferredProfile?: string;
-  allowedProfiles?: readonly string[];
   store?: AuthProfileStore;
   agentDir?: string;
   /** Skip extension-owned diagnostics for hard runtime trust boundaries. */
