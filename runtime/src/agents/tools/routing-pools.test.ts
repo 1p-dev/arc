@@ -104,4 +104,77 @@ describe("routing tool pool actions & cross-payer confirm guard", () => {
       coversChildren: true,
     });
   });
+
+  it("always raises a pool-assign confirmation card for scope='agent' even inside caller project's allowedPools (P1-2)", async () => {
+    const rpc = vi.fn();
+    const askAccess = vi.fn(async () => ({
+      ok: true as const,
+      message: "Waiting for operator confirmation.",
+      requestId: "req-agent-1",
+      question: "main asks to bind agent worker to Studio Pool...",
+      alreadyAsked: false,
+    }));
+
+    const res = await runRoutingPoolAction(
+      "assign_pool",
+      { poolId: "studio", scope: "agent", agentId: "worker" },
+      {
+        sessionKey: "agent:main:aa:chat-1",
+        rpc,
+        askAccess,
+        readPool: (id) => (id === "studio" ? STUDIO : undefined),
+        readSessionProject: () => ({
+          id: "proj-1",
+          name: "Studio Project",
+          allowedPools: ["default", "studio"],
+          defaultPoolId: "studio",
+        }),
+      },
+    );
+
+    expect(rpc).not.toHaveBeenCalled();
+    expect(askAccess).toHaveBeenCalledWith(
+      expect.objectContaining({
+        requesterId: "main",
+        change: expect.objectContaining({
+          kind: "pool-assign",
+          poolId: "studio",
+          targetKind: "agent",
+          targetId: "worker",
+        }),
+      }),
+    );
+    expect(res).toMatchObject({
+      status: "pending",
+      requiresConfirmation: true,
+      requestId: "req-agent-1",
+      poolId: "studio",
+    });
+  });
+
+  it("reports the calling session's Tier 1 poolId in action='pools' (P2-3)", async () => {
+    const rpcMock = vi.fn(async () => ({ pools: [STUDIO], defaultPoolId: "default" }));
+    const rpc = rpcMock as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["rpc"]>;
+
+    const res = await runRoutingPoolAction(
+      "pools",
+      {},
+      {
+        sessionKey: "agent:main:aa:chat-1",
+        rpc,
+        readSessionEntry: () => ({ poolId: "studio", poolAssignedBy: "operator" }),
+        readSessionProject: () => ({
+          id: "proj-1",
+          name: "Studio Project",
+          allowedPools: ["studio"],
+        }),
+      },
+    );
+
+    expect(res).toMatchObject({
+      status: "ok",
+      activePoolId: "studio",
+      activePoolSource: "session_explicit",
+    });
+  });
 });

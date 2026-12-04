@@ -701,6 +701,7 @@ async function createTeamChatSession(params: {
       resolveInheritedPoolIdForChild({
         parentSessionPoolId: parentEntry?.poolId,
         parentSessionPoolAssignedBy: parentEntry?.poolAssignedBy,
+        parentSessionPoolCoversChildren: parentEntry?.poolCoversChildren,
         parentAgentId: params.oriented.senderAgentId,
         parentProjectId,
       });

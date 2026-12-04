@@ -155,15 +155,22 @@ export function resolveInheritedPoolIdForChild(
   params: {
     parentSessionPoolId?: string;
     parentSessionPoolAssignedBy?: SessionPoolAssignedBy;
+    /** When `false`, the parent's explicit session pool applies only to that chat/task and does not propagate. */
+    parentSessionPoolCoversChildren?: boolean;
     parentAgentId?: string;
     parentProjectId?: string;
   },
   deps?: ActivePoolResolutionDeps,
 ): string | undefined {
+  const inheritParentSession = params.parentSessionPoolCoversChildren !== false;
   const resolved = resolveActivePoolForContext(
     {
-      sessionPoolId: params.parentSessionPoolId,
-      sessionPoolAssignedBy: params.parentSessionPoolAssignedBy,
+      ...(inheritParentSession
+        ? {
+            sessionPoolId: params.parentSessionPoolId,
+            sessionPoolAssignedBy: params.parentSessionPoolAssignedBy,
+          }
+        : {}),
       agentId: params.parentAgentId,
       projectId: params.parentProjectId,
     },

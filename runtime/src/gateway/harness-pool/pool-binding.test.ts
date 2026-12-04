@@ -12,6 +12,7 @@ import {
   recordMachineQuotaRenewed,
   resetMachineFreshnessForTests,
 } from "./machine-sessions.js";
+import { createAccountWalk } from "../protocol-proxy-account-walk.js";
 import { resolveHarnessBoundPool, writeHarnessBinding } from "./pool-binding.js";
 
 describe("Mode 1 harness pool binding & legacy harnessPool:<name> migration", () => {
@@ -111,6 +112,38 @@ describe("Mode 1 harness pool binding & legacy harnessPool:<name> migration", ()
 
     writeHarnessBinding("antigravity", { defaultMachineId: "node-workstation" });
     expect(readHarnessPoolRecord("antigravity")?.defaultMachineId).toBe("node-workstation");
+  });
+
+  it("fails closed on a deleted/missing non-default bound pool and never falls open to Default Pool or env keys (P1-3)", async () => {
+    writeHarnessPoolRecord("claude", {
+      accounts: [],
+      poolId: "deleted-client-pool",
+    });
+
+    const resolved = resolveHarnessBoundPool({ harness: "claude", store, migrate: false });
+    expect(resolved.poolId).toBe("deleted-client-pool");
+    expect(resolved.pool.isDefault).toBe(false);
+    expect(resolved.pool.accountOrder).toEqual([]);
+
+    const prevKey = process.env.ANTHROPIC_API_KEY;
+    process.env.ANTHROPIC_API_KEY = "sk-ant-env-should-not-leak"; // secret-scan-ok: unit test fixture
+    try {
+      const walk = createAccountWalk({
+        provider: "anthropic",
+        model: { provider: "anthropic", api: "anthropic-messages", baseUrl: "https://api.anthropic.com" },
+        modelId: "claude-sonnet-4-6",
+        store,
+        poolId: "deleted-client-pool",
+      });
+      const attempt = await walk.next();
+      expect(attempt).toBeUndefined();
+    } finally {
+      if (prevKey === undefined) {
+        delete process.env.ANTHROPIC_API_KEY;
+      } else {
+        process.env.ANTHROPIC_API_KEY = prevKey;
+      }
+    }
   });
 });
 

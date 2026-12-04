@@ -376,6 +376,7 @@ export function createAgentChatRuntime(
     let startProjectId: string | undefined;
     // Explicit account pool `start` named (already cross-payer checked).
     let explicitStartPoolId: string | undefined;
+    let explicitStartPoolAssignedBy: "agent" | "inherited" = "agent";
     // Optional paired partner (`pairWith`), validated before creating the session.
     let pairWith: ResolvedPairTarget | undefined;
     if (action === "start") {
@@ -521,7 +522,20 @@ export function createAgentChatRuntime(
         const effectiveProjectId = startProjectId ?? deps.projectOf(context.requesterSessionKey);
         const project = effectiveProjectId ? getProject(effectiveProjectId) : null;
         const access = checkCrossPayerPoolAccess({ requestedPool: targetPool, project });
-        if (!access.allowed) {
+        const parentEntry = (() => {
+          try {
+            return (options.loadSessionEntry ?? loadSessionEntry)(context.requesterSessionKey).entry;
+          } catch {
+            return undefined;
+          }
+        })();
+        const alreadyApprovedOnParent =
+          parentEntry?.poolId?.trim().toLowerCase() === explicitStartPoolId &&
+          parentEntry.poolAssignedBy === "operator" &&
+          parentEntry.poolCoversChildren !== false;
+        if (alreadyApprovedOnParent) {
+          explicitStartPoolAssignedBy = "inherited";
+        } else if (!access.allowed) {
           const asked = await askForAccess({
             requesterId: context.requesterAgentId,
             change: {
@@ -820,7 +834,7 @@ export function createAgentChatRuntime(
     const chain = nextTeamChatWakeChain(parentChain);
     const started = await startTeamChatExchange({
       ...(startProjectId ? { projectId: startProjectId } : {}),
-      ...(explicitStartPoolId ? { poolId: explicitStartPoolId, poolAssignedBy: "agent" as const } : {}),
+      ...(explicitStartPoolId ? { poolId: explicitStartPoolId, poolAssignedBy: explicitStartPoolAssignedBy } : {}),
       // What the new chat is called and what it is for, in the starter's own
       // words. Only `start` creates a session, so only `start` carries them;
       // the message's first line names a chat nobody titled.

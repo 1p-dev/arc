@@ -249,14 +249,17 @@ export function openHarnessPool(params: {
     }
     const boundPoolId = caller.harness
       ? (() => {
+          let rawBoundId: string | undefined;
           try {
             const existing = readHarnessPoolRecord(caller.harness);
-            if (!existing?.poolId) {
+            rawBoundId = existing?.poolId?.trim().toLowerCase() || undefined;
+            if (!rawBoundId) {
               return undefined;
             }
             return resolveHarnessBoundPool({ harness: caller.harness, store, cfg, migrate: false }).poolId;
           } catch {
-            return undefined;
+            // Fail closed: preserve an explicit bound poolId rather than falling open to undefined.
+            return rawBoundId;
           }
         })()
       : undefined;

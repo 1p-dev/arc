@@ -835,6 +835,7 @@ export async function spawnSubagentDirect(
   const inheritedPoolId = resolveInheritedPoolIdForChild({
     parentSessionPoolId: requesterEntry?.poolId,
     parentSessionPoolAssignedBy: requesterEntry?.poolAssignedBy,
+    parentSessionPoolCoversChildren: requesterEntry?.poolCoversChildren,
     parentAgentId: requesterAgentId,
     parentProjectId: (() => {
       try {

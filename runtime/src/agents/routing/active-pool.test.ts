@@ -118,6 +118,31 @@ describe("active-pool resolution hierarchy", () => {
     expect(
       resolveInheritedPoolIdForChild({ parentAgentId: "general", parentProjectId: "proj-none" }, deps),
     ).toBeUndefined();
+    // Explicit parent session pool with coversChildren=false ("this chat/task only") does not propagate to children.
+    expect(
+      resolveInheritedPoolIdForChild(
+        {
+          parentSessionPoolId: "client-x",
+          parentSessionPoolAssignedBy: "operator",
+          parentSessionPoolCoversChildren: false,
+          parentAgentId: "designer",
+          parentProjectId: "proj-none",
+        },
+        deps,
+      ),
+    ).toBe("studio");
+    expect(
+      resolveInheritedPoolIdForChild(
+        {
+          parentSessionPoolId: "client-x",
+          parentSessionPoolAssignedBy: "operator",
+          parentSessionPoolCoversChildren: false,
+          parentAgentId: "general",
+          parentProjectId: "proj-none",
+        },
+        deps,
+      ),
+    ).toBeUndefined();
   });
 });
 

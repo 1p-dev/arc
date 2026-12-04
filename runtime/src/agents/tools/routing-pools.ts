@@ -11,11 +11,14 @@
  */
 
 import { isRoutingKind, ROUTING_KINDS } from "../../canon/routing-kinds.js";
+import type { SessionPoolAssignedBy } from "../../config/sessions/types.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
+import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { getProject, getSessionProjectId } from "../../projects/store.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import {
   checkCrossPayerPoolAccess,
+  describePoolPayer,
   effectiveAllowedPoolsForProject,
   evaluatePoolCapabilityWithAlternative,
   resolveActivePoolForContext,
@@ -50,6 +53,9 @@ export type RoutingPoolToolDeps = {
     allowedPools?: readonly string[];
     defaultPoolId?: string;
   } | null;
+  readSessionEntry?: (
+    sessionKey: string,
+  ) => { poolId?: string; poolAssignedBy?: SessionPoolAssignedBy } | undefined;
 };
 
 function ok(data: Record<string, unknown>) {
@@ -84,8 +90,18 @@ export async function runRoutingPoolAction(
   const rpc = deps.rpc ?? defaultRpc;
   const readPool = deps.readPool ?? readAccountPool;
   const readProject = deps.readSessionProject ?? defaultReadSessionProject;
+  const readSessionEntry =
+    deps.readSessionEntry ??
+    ((key: string) => {
+      try {
+        return loadSessionEntry(key).entry;
+      } catch {
+        return undefined;
+      }
+    });
   const sessionKey = deps.sessionKey?.trim() || "";
   const requesterAgentId = deps.agentId?.trim() || (sessionKey ? resolveAgentIdFromSessionKey(sessionKey) : "main");
+  const callerSession = sessionKey ? readSessionEntry(sessionKey) : undefined;
   const project = sessionKey ? readProject(sessionKey) : null;
   const allowedPools = effectiveAllowedPoolsForProject(project ?? undefined);
 
@@ -95,6 +111,8 @@ export async function runRoutingPoolAction(
       defaultPoolId?: string;
     }>("pools.list", {});
     const active = resolveActivePoolForContext({
+      sessionPoolId: callerSession?.poolId,
+      sessionPoolAssignedBy: callerSession?.poolAssignedBy,
       agentId: requesterAgentId,
       projectId: project?.id,
     });
@@ -121,6 +139,8 @@ export async function runRoutingPoolAction(
       typeof params.poolId === "string" && params.poolId.trim()
         ? params.poolId.trim().toLowerCase()
         : resolveActivePoolForContext({
+            sessionPoolId: callerSession?.poolId,
+            sessionPoolAssignedBy: callerSession?.poolAssignedBy,
             agentId: requesterAgentId,
             projectId: project?.id,
           }).poolId;
@@ -200,12 +220,18 @@ export async function runRoutingPoolAction(
     project,
   });
 
-  if (!decision.allowed) {
+  // Agent-level pool bindings (`agent_pools`) are global across projects and take precedence
+  // over `project.defaultPoolId` (Tier 3 > Tier 4), so agents always require operator confirmation
+  // via a `pool-assign` card rather than silently mutating global agent bindings over loopback.
+  if (scope === "agent" || !decision.allowed) {
+    const payerSummary = !decision.allowed ? decision.payerSummary : describePoolPayer(targetPool);
     const coversChildren = params.coversChildren !== false;
     const reason =
       typeof params.reason === "string" && params.reason.trim()
         ? params.reason.trim()
-        : `Use account pool ${decision.requestedPoolName} (${decision.payerSummary}) for this work.`;
+        : scope === "agent"
+          ? `Set default account pool for agent ${targetAgentId} to ${decision.requestedPoolName} (${payerSummary}).`
+          : `Use account pool ${decision.requestedPoolName} (${payerSummary}) for this work.`;
     const ask = deps.askAccess ?? askForAccess;
     const asked: AskForAccessResult = await ask({
       requesterId: requesterAgentId,
@@ -213,12 +239,12 @@ export async function runRoutingPoolAction(
         kind: "pool-assign",
         poolId: decision.requestedPoolId,
         poolName: decision.requestedPoolName,
-        payerSummary: decision.payerSummary,
+        payerSummary,
         targetKind: scope,
         targetId: scope === "session" ? sessionKey : targetAgentId,
         coversChildren,
-        ...(decision.projectId ? { projectId: decision.projectId } : {}),
-        ...(decision.projectName ? { projectName: decision.projectName } : {}),
+        ...(project?.id ? { projectId: project.id } : {}),
+        ...(project?.name ? { projectName: project.name } : {}),
       },
       reason,
       sessionKey: sessionKey || undefined,
@@ -229,7 +255,7 @@ export async function runRoutingPoolAction(
         requiresConfirmation: true,
         poolId: decision.requestedPoolId,
         poolName: decision.requestedPoolName,
-        payerSummary: decision.payerSummary,
+        payerSummary,
         allowedPools: decision.allowedPools,
       });
     }
@@ -240,23 +266,12 @@ export async function runRoutingPoolAction(
       question: asked.question,
       poolId: decision.requestedPoolId,
       poolName: decision.requestedPoolName,
-      payerSummary: decision.payerSummary,
+      payerSummary,
       coversChildren,
       allowedPools: decision.allowedPools,
       message: asked.message,
       ...(asked.alreadyAsked ? { alreadyAsked: true } : {}),
     };
-  }
-
-  if (scope === "agent") {
-    await rpc("pools.assignAgent", { agentId: targetAgentId, poolId: decision.requestedPoolId });
-    return ok({
-      scope: "agent",
-      agentId: targetAgentId,
-      poolId: decision.requestedPoolId,
-      poolName: decision.requestedPoolName,
-      note: `Agent "${targetAgentId}" now defaults to pool "${decision.requestedPoolName}".`,
-    });
   }
 
   await rpc("sessions.patch", {

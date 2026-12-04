@@ -440,6 +440,7 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
   const inheritedPoolId = resolveInheritedPoolIdForChild({
     parentSessionPoolId: requesterEntry?.poolId,
     parentSessionPoolAssignedBy: requesterEntry?.poolAssignedBy,
+    parentSessionPoolCoversChildren: requesterEntry?.poolCoversChildren,
     parentAgentId: resolveAgentIdFromSessionKey(requesterInternalKey),
     parentProjectId:
       params.projectId ??

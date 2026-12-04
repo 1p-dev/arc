@@ -72,8 +72,15 @@ describe("pool-assign permission request (cross-payer confirm card)", () => {
       writeSessionPool,
       writeAgentPool,
     });
-    expect(writeSessionPool).toHaveBeenCalledWith("agent:main:aa:chat-1", "client-x");
+    expect(writeSessionPool).toHaveBeenCalledWith("agent:main:aa:chat-1", "client-x", true);
     expect(writeAgentPool).not.toHaveBeenCalled();
+
+    // coversChildren: false ("this chat/task only") is persisted onto the session entry (P1-4).
+    await applyPoolAssignRequest(
+      { ...norm.change, coversChildren: false },
+      { readPool: () => livePool, writeSessionPool, writeAgentPool },
+    );
+    expect(writeSessionPool).toHaveBeenLastCalledWith("agent:main:aa:chat-1", "client-x", false);
 
     // Deleted pool -> stale error, nothing written.
     await expect(

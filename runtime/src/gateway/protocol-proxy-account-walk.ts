@@ -107,28 +107,39 @@ export function createAccountWalk(
 
   // When a Mode 1 poolId is bound and modelId is known, consult the single availability verdict engine
   // so pool `disabledKinds` and per-pool account membership govern candidate eligibility cleanly.
+  const normalizedBoundPoolId = params.poolId?.trim().toLowerCase() || undefined;
+  const isNonDefaultBoundPool = Boolean(normalizedBoundPoolId && normalizedBoundPoolId !== "default");
   const initialExcluded = new Set<string>(
     Object.keys(store.profiles).filter((id) => keysOnly && store.profiles[id]?.type !== "api_key"),
   );
   let poolDisabledForChat = false;
-  if (params.poolId && requestedModelId) {
+  if (normalizedBoundPoolId && requestedModelId) {
     const verdict = evaluateAvailability(
       {
         kind: "chat",
         modelRef: { provider: normalizeProviderId(params.provider), model: requestedModelId },
-        poolId: params.poolId,
+        poolId: normalizedBoundPoolId,
         caller: params.caller ?? "automatic",
         ...(params.now ? { now: params.now() } : {}),
       },
       { store, agentDir },
     );
-    if (verdict.reason === "disabled_capability_for_pool") {
+    if (
+      verdict.reason === "disabled_capability_for_pool" ||
+      (isNonDefaultBoundPool && verdict.reason === "not_in_pool")
+    ) {
       poolDisabledForChat = true;
     } else if (verdict.accounts.length > 0) {
+      let inPoolCount = 0;
       for (const account of verdict.accounts) {
         if (account.status === "not_in_pool") {
           initialExcluded.add(account.profileId);
+        } else {
+          inPoolCount += 1;
         }
+      }
+      if (isNonDefaultBoundPool && inPoolCount === 0) {
+        poolDisabledForChat = true;
       }
     }
   }
@@ -142,7 +153,7 @@ export function createAccountWalk(
   let skippedUnreachableRouter = false;
   let held: Set<string> | undefined;
   let narrowed = false;
-  let endedByPool = params.listed !== undefined || poolDisabledForChat;
+  let endedByPool = params.listed !== undefined || isNonDefaultBoundPool || poolDisabledForChat;
 
   const narrow = (): void => {
     if (narrowed) {

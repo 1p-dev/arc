@@ -155,4 +155,86 @@ describe("sessions-patch cross-payer pool guard (defense in depth)", () => {
     expect(store[CHILD]?.poolId).toBe("client-b");
     expect(store[CHILD]?.poolAssignedBy).toBe("inherited");
   });
+
+  it("blocks spoofed inherited pool on new child, respects poolCoversChildren=false, and guards poolId=null fallback (P1-1, P1-4)", async () => {
+    const store: Record<string, SessionEntry> = {
+      [SESSION]: {
+        sessionId: "s-1",
+        updatedAt: 1,
+        poolId: "studio",
+        poolAssignedBy: "agent",
+      } as SessionEntry,
+    };
+    projectWorld.projectBySession.set(CHILD, "proj-studio");
+
+    // Parent holds "studio", NOT "client-b": agent cannot spoof inherited "client-b" on a new child.
+    const spoofNewChild = await applySessionsPatchToStore({
+      cfg: EMPTY_CFG,
+      store,
+      storeKey: CHILD,
+      patch: {
+        key: CHILD,
+        failIfExists: true,
+        spawnedBy: SESSION,
+        poolId: "client-b",
+        poolAssignedBy: "inherited",
+        initiatedBy: "agent",
+      },
+    });
+    expect(spoofNewChild.ok).toBe(false);
+    if (!spoofNewChild.ok) {
+      expect(spoofNewChild.error.message).toContain("cross_payer_confirmation_required");
+    }
+    expect(store[CHILD]).toBeUndefined();
+
+    // Parent approved for "client-b" with poolCoversChildren: false ("this chat/task only"): child cannot inherit it.
+    store[SESSION] = {
+      sessionId: "s-1",
+      updatedAt: 2,
+      poolId: "client-b",
+      poolAssignedBy: "operator",
+      poolCoversChildren: false,
+    } as SessionEntry;
+    const blockedByCoversFalse = await applySessionsPatchToStore({
+      cfg: EMPTY_CFG,
+      store,
+      storeKey: CHILD,
+      patch: {
+        key: CHILD,
+        failIfExists: true,
+        spawnedBy: SESSION,
+        poolId: "client-b",
+        poolAssignedBy: "inherited",
+        initiatedBy: "agent",
+      },
+    });
+    expect(blockedByCoversFalse.ok).toBe(false);
+
+    // Agent cannot change poolCoversChildren directly.
+    const mutateCovers = await applySessionsPatchToStore({
+      cfg: EMPTY_CFG,
+      store,
+      storeKey: SESSION,
+      patch: { key: SESSION, poolCoversChildren: true, initiatedBy: "agent" },
+    });
+    expect(mutateCovers.ok).toBe(false);
+
+    // Clearing poolId (null) by an agent is blocked when the fallback pool ("default") is outside project.allowedPools.
+    projectWorld.projects.set("proj-restricted", {
+      id: "proj-restricted",
+      name: "Restricted Project",
+      allowedPools: ["studio"],
+    });
+    projectWorld.projectBySession.set(SESSION, "proj-restricted");
+    const clearToUnauthorizedFallback = await applySessionsPatchToStore({
+      cfg: EMPTY_CFG,
+      store,
+      storeKey: SESSION,
+      patch: { key: SESSION, poolId: null, initiatedBy: "agent" },
+    });
+    expect(clearToUnauthorizedFallback.ok).toBe(false);
+    if (!clearToUnauthorizedFallback.ok) {
+      expect(clearToUnauthorizedFallback.error.message).toContain("cross_payer_confirmation_required");
+    }
+  });
 });

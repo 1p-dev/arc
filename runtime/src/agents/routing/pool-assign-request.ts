@@ -20,10 +20,10 @@ const log = createSubsystemLogger("routing/pool-assign");
 export type ApplyPoolAssignDeps = {
   readPool?: typeof readAccountPool;
   writeAgentPool?: typeof writeAgentPool;
-  writeSessionPool?: (sessionKey: string, poolId: string) => Promise<void>;
+  writeSessionPool?: (sessionKey: string, poolId: string, coversChildren: boolean) => Promise<void>;
 };
 
-async function defaultWriteSessionPool(sessionKey: string, poolId: string): Promise<void> {
+async function defaultWriteSessionPool(sessionKey: string, poolId: string, coversChildren: boolean): Promise<void> {
   const cfg = loadConfig();
   const agentId = resolveAgentIdFromSessionKey(sessionKey);
   const storePath = resolveStorePath(cfg.session?.store, { agentId });
@@ -34,6 +34,7 @@ async function defaultWriteSessionPool(sessionKey: string, poolId: string): Prom
       ...existing,
       poolId,
       poolAssignedBy: "operator",
+      poolCoversChildren: coversChildren,
       updatedAt: Date.now(),
     }),
   });
@@ -66,7 +67,7 @@ export async function applyPoolAssignRequest(
     return;
   }
 
-  await (deps.writeSessionPool ?? defaultWriteSessionPool)(change.targetId, change.poolId);
+  await (deps.writeSessionPool ?? defaultWriteSessionPool)(change.targetId, change.poolId, change.coversChildren);
   log.info(
     `evt=pool-assign-approved targetKind=session target=${change.targetId} pool=${change.poolId} coversChildren=${change.coversChildren}`,
   );

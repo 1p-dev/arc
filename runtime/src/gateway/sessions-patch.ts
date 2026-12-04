@@ -18,7 +18,11 @@ import {
   resolveSubagentConfiguredModelSelection,
 } from "../agents/model-selection.js";
 import { normalizeProviderIdForAuth } from "../agents/provider-id.js";
-import { checkCrossPayerPoolAccess } from "../agents/routing/active-pool.js";
+import {
+  checkCrossPayerPoolAccess,
+  resolveActivePoolForContext,
+  resolveInheritedPoolIdForChild,
+} from "../agents/routing/active-pool.js";
 import {
   DEFAULT_ACCOUNT_POOL_ID,
   DEFAULT_ACCOUNT_POOL_NAME,
@@ -925,11 +929,32 @@ export async function applySessionsPatchToStore(params: {
   }
 
   // Account pool binding on the session/task (D-1203; `null` clears back to agent/project/default inheritance).
+  const readSessionProject = (key: string) => {
+    try {
+      const projectId = getSessionProjectId(key)?.trim();
+      return { projectId: projectId || undefined, project: projectId ? getProject(projectId) : null };
+    } catch {
+      return { projectId: undefined, project: null };
+    }
+  };
   if ("poolId" in patch) {
     const rawPool = patch.poolId;
     if (rawPool === null) {
+      if (patch.initiatedBy === "agent") {
+        const { projectId, project } = readSessionProject(storeKey);
+        const fallback = resolveActivePoolForContext({ agentId: sessionAgentId, projectId });
+        if (fallback.pool) {
+          const access = checkCrossPayerPoolAccess({ requestedPool: fallback.pool, project });
+          if (!access.allowed) {
+            return invalid(
+              `cross_payer_confirmation_required: clearing this session's pool would fall back to "${access.requestedPoolName}" (${access.payerSummary}), which is outside this project's allowed pools (${access.allowedPools.join(", ")}); request operator confirmation before switching payers`,
+            );
+          }
+        }
+      }
       delete next.poolId;
       delete next.poolAssignedBy;
+      delete next.poolCoversChildren;
     } else if (rawPool !== undefined) {
       let normalizedPoolId: string;
       try {
@@ -942,11 +967,28 @@ export async function applySessionsPatchToStore(params: {
           ? patch.poolAssignedBy
           : undefined;
       // An agent-initiated patch (`initiatedBy: "agent"`) can never claim `"operator"` authority,
-      // and may only stamp `"inherited"` when creating a new child session with explicit parentage.
-      const isNewChildWithParentage = !existing && Boolean(next.spawnedBy || next.parentSessionKey);
+      // and may only stamp `"inherited"` on a newly created child when the claimed pool matches
+      // what its parent session actually propagates (`resolveInheritedPoolIdForChild`).
+      const parentKey = next.spawnedBy ?? next.parentSessionKey;
+      const isNewChildWithParentage = !existing && Boolean(parentKey);
+      let verifiedInherited = false;
+      if (patch.initiatedBy === "agent" && requestedAssignedBy === "inherited" && isNewChildWithParentage && parentKey) {
+        const parentEntry = readAncestorEntryForArcCompaction({ cfg, store, sessionKey: parentKey });
+        const parentParsed = parseAgentSessionKey(parentKey);
+        const parentAgentId = normalizeAgentId(parentParsed?.agentId ?? resolveDefaultAgentId(cfg));
+        const { projectId: parentProjectId } = readSessionProject(parentKey);
+        const expectedInherited = resolveInheritedPoolIdForChild({
+          parentSessionPoolId: parentEntry?.poolId,
+          parentSessionPoolAssignedBy: parentEntry?.poolAssignedBy,
+          parentSessionPoolCoversChildren: parentEntry?.poolCoversChildren,
+          parentAgentId,
+          parentProjectId,
+        });
+        verifiedInherited = expectedInherited !== undefined && expectedInherited === normalizedPoolId;
+      }
       const assignedBy =
         patch.initiatedBy === "agent"
-          ? requestedAssignedBy === "inherited" && isNewChildWithParentage
+          ? verifiedInherited
             ? "inherited"
             : "agent"
           : (requestedAssignedBy ?? "operator");
@@ -965,14 +1007,7 @@ export async function applySessionsPatchToStore(params: {
         if (!targetPool) {
           return invalid(`account pool "${normalizedPoolId}" does not exist`);
         }
-        const project = (() => {
-          try {
-            const projectId = getSessionProjectId(storeKey);
-            return projectId ? getProject(projectId) : null;
-          } catch {
-            return null;
-          }
-        })();
+        const { project } = readSessionProject(storeKey);
         const access = checkCrossPayerPoolAccess({ requestedPool: targetPool, project });
         if (!access.allowed) {
           return invalid(
@@ -982,6 +1017,15 @@ export async function applySessionsPatchToStore(params: {
       }
       next.poolId = normalizedPoolId;
       next.poolAssignedBy = assignedBy;
+      if (patch.initiatedBy === "agent") {
+        delete next.poolCoversChildren;
+      } else if ("poolCoversChildren" in patch) {
+        if (patch.poolCoversChildren === null) {
+          delete next.poolCoversChildren;
+        } else if (typeof patch.poolCoversChildren === "boolean") {
+          next.poolCoversChildren = patch.poolCoversChildren;
+        }
+      }
     }
   } else if ("poolAssignedBy" in patch) {
     if (patch.initiatedBy === "agent") {
@@ -991,6 +1035,15 @@ export async function applySessionsPatchToStore(params: {
       delete next.poolAssignedBy;
     } else if (patch.poolAssignedBy !== undefined && next.poolId) {
       next.poolAssignedBy = patch.poolAssignedBy;
+    }
+  } else if ("poolCoversChildren" in patch) {
+    if (patch.initiatedBy === "agent") {
+      return invalid("agents cannot change poolCoversChildren directly");
+    }
+    if (patch.poolCoversChildren === null) {
+      delete next.poolCoversChildren;
+    } else if (typeof patch.poolCoversChildren === "boolean" && next.poolId) {
+      next.poolCoversChildren = patch.poolCoversChildren;
     }
   }
 
@@ -1003,10 +1056,12 @@ export async function applySessionsPatchToStore(params: {
       const pinned = `${next.providerOverride ? `${next.providerOverride}/` : ""}${next.modelOverride}`;
       return invalid(`this chat is pinned to ${pinned}; Auto chooses only for a chat with no pinned model.`);
     }
+    const { projectId: autoProjectId } = readSessionProject(storeKey);
     const unavailable = autoModelUnavailable({
       cfg,
       agentId: sessionAgentId,
       ...(next.poolId ? { poolId: next.poolId } : {}),
+      ...(autoProjectId ? { projectId: autoProjectId } : {}),
     });
     if (unavailable) {
       return invalid(unavailable);

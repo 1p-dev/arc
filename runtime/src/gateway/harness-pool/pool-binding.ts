@@ -175,12 +175,19 @@ export function resolveHarnessBoundPool(
         ...(routingProfile ? { routingProfile } : {}),
       };
     }
-    // Bound pool was deleted: fall back to Default Pool cleanly.
-    const def = readPool(DEFAULT_ACCOUNT_POOL_ID) ?? fallbackDefaultPool(params.store);
+    // Bound non-default pool was deleted or is missing: fail closed with an empty
+    // non-default pool rather than silently falling open to Default Pool (cross-payer invariant).
+    const emptyMissingPool: AccountPool = {
+      id: boundId,
+      name: boundId,
+      isDefault: false,
+      accountOrder: [],
+      strategy: { kind: "inherit" },
+    };
     return {
-      poolId: def.id,
-      poolName: def.name,
-      pool: def,
+      poolId: boundId,
+      poolName: boundId,
+      pool: emptyMissingPool,
       migrated: false,
       ...(routingProfile ? { routingProfile } : {}),
     };
