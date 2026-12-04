@@ -47,6 +47,11 @@ import {
 import { KNOWN_PROVIDERS } from "./known-providers.js";
 import type { RouterManagementView } from "./router-provider.types.js";
 import type { ProviderRecord } from "./store.js";
+import {
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+  type VirtualAccountAdapter,
+} from "./virtual-account-adapter.js";
 
 const model = (id: string): ModelDefinitionConfig => ({
   id,
@@ -462,16 +467,46 @@ describe("a CLIProxyAPI router's per-account prefixed copies (router full integr
   };
 
   it("keeps one row per model in a CLIProxyAPI router's cached list, raw rows too", async () => {
-    await refreshProviderDiscovery({
-      discover,
-      providers: [rec({ id: "cliproxy", type: "cliproxy" }), rec({ id: "vllm-box" })],
-      readManagement: async () => undefined,
-      now: 1,
-    });
-    expect(getDiscoveredModels("cliproxy").map((row) => row.id)).toEqual(["claude-opus-5-5", "gpt-6-sol"]);
-    expect(getDiscoveredRawModels("cliproxy").map((row) => row.id)).toEqual(["claude-opus-5-5", "gpt-6-sol"]);
-    // Another router's slashes mean what that router says: its list is kept as it came.
-    expect(getDiscoveredModels("vllm-box").map((row) => row.id)).toEqual(listed);
+    const adapterStub: VirtualAccountAdapter = {
+      id: "cliproxy",
+      listAccounts: async () => [],
+      nameAccounts: async () => ({ ok: true, results: [] }),
+      prepareRequest: () => null,
+      fetchAccountUsage: async () => ({
+        provider: "anthropic",
+        displayName: "Anthropic",
+        windows: [],
+      }),
+      classifyError: () => ({
+        kind: "upstream_error",
+        retryable: true,
+        reason: "stub",
+        trace: { connectionProfileId: "cliproxy:default" },
+      }),
+      connectionHealth: () => ({ healthy: true }),
+      filterDiscoveredModels: <T extends { id: string }>(rows: readonly T[]): T[] => {
+        const plain = new Set(rows.map((r) => r.id));
+        return rows.filter((r) => {
+          const slash = r.id.indexOf("/");
+          return slash < 0 || !plain.has(r.id.slice(slash + 1));
+        });
+      },
+    };
+    registerVirtualAccountAdapter(adapterStub);
+    try {
+      await refreshProviderDiscovery({
+        discover,
+        providers: [rec({ id: "cliproxy", type: "cliproxy" }), rec({ id: "vllm-box" })],
+        readManagement: async () => undefined,
+        now: 1,
+      });
+      expect(getDiscoveredModels("cliproxy").map((row) => row.id)).toEqual(["claude-opus-5-5", "gpt-6-sol"]);
+      expect(getDiscoveredRawModels("cliproxy").map((row) => row.id)).toEqual(["claude-opus-5-5", "gpt-6-sol"]);
+      // Another router's slashes mean what that router says: its list is kept as it came.
+      expect(getDiscoveredModels("vllm-box").map((row) => row.id)).toEqual(listed);
+    } finally {
+      clearVirtualAccountAdaptersForTests();
+    }
   });
 });
 
