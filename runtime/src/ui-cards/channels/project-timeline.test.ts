@@ -220,8 +220,8 @@ describe("timeline-bars recipe", () => {
     expect(minimal.ok ? [] : minimal.errors).toEqual([]);
     if (minimal.ok) {
       const checked = validateCardStructure({
-        components: minimal.card.components,
-        data: minimal.card.data,
+        components: minimal.show.components,
+        data: minimal.show.data,
       });
       expect(checked.ok ? [] : checked.errors).toEqual([]);
     }
