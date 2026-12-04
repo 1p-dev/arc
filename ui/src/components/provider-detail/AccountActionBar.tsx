@@ -15,8 +15,10 @@ import {
 } from "lucide-react";
 import { Notice, NoticeText } from "@/components/ui/notice";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { formatAvailabilityUntil } from "@/lib/modelAvailability";
+import { formatTimeUntil } from "@/lib/duration";
 import { cn } from "@/lib/utils";
-import type { ProviderIssue } from "@/gateway/providerUsage";
+import type { CooldownRouterHold, ProviderIssue } from "@/gateway/providerUsage";
 
 export const ACCOUNT_TEST_RESULT_LINE_CLASSES = "min-w-0 flex-1 truncate text-xs leading-5";
 
@@ -45,7 +47,8 @@ export interface AccountDetailActions {
   accountName: string;
   isMachine?: boolean;
   isOAuth?: boolean;
-  routerAccount?: boolean;
+  /** External manager label for synced virtual accounts (e.g. "CLIProxyAPI"), replacing Remove with "Managed in <label>". */
+  managedInLabel?: string;
   providerSwitchedOff?: boolean;
   switchingProvider?: boolean;
   onTurnProviderOn?: () => void;
@@ -66,6 +69,11 @@ export interface AccountDetailActions {
   cooldownDescription?: string;
   clearingCooldown?: boolean;
   onClearCooldown?: () => void;
+  /** Plain router-side hold returned by `cooldowns.clear` when the upstream router is still holding the account. */
+  routerHold?: CooldownRouterHold | null;
+  onConfirmRouterHoldClear?: () => void;
+  onDismissRouterHold?: () => void;
+  nowMs?: number;
   /** Account test & its result. */
   test?: AccountDetailTestState;
   activeIssueTitle?: string;
@@ -119,12 +127,13 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
     Boolean(!actions.isMachine && actions.onTest) ||
     Boolean(actions.onRefresh) ||
     Boolean(!actions.operatorDisabled && !actions.providerSwitchedOff && actions.canDisable && actions.onTurnOff);
-  const hasRightAction = Boolean(actions.routerAccount || actions.onRemoveClick);
+  const hasRightAction = Boolean(actions.managedInLabel || actions.onRemoveClick);
 
   const hasNotices =
     Boolean(actions.providerSwitchedOff && actions.onTurnProviderOn) ||
     Boolean(actions.needsAddress && actions.onSetAddress) ||
     Boolean(actions.stepOffered && actions.onChooseUsedFor) ||
+    Boolean(actions.routerHold?.routerStillHolding) ||
     Boolean(actions.lastSignInText) ||
     Boolean(actions.refreshMsg) ||
     test.status !== "idle";
@@ -270,13 +279,13 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
 
           {hasRightAction ? (
             <div className="ml-auto flex shrink-0 items-center">
-              {actions.routerAccount ? (
+              {actions.managedInLabel ? (
                 <span
                   className="px-2 text-xs text-muted-foreground"
-                  title="This account comes from the router. Remove it in CLIProxyAPI, or take off its prefix there."
-                  data-router-remove-hint={actions.profileId}
+                  title={`This account is synced through ${actions.managedInLabel}. Manage or remove it there.`}
+                  data-managed-in-hint={actions.profileId}
                 >
-                  Remove it in CLIProxyAPI
+                  Managed in {actions.managedInLabel}
                 </span>
               ) : actions.onRemoveClick ? (
                 <button
@@ -340,6 +349,46 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
                   Choose what it is used for
                 </button>
               </NoticeText>
+            </Notice>
+          ) : null}
+
+          {actions.routerHold?.routerStillHolding ? (
+            <Notice tone="warning" compact data-router-cooldown-hold={actions.profileId}>
+              <NoticeText>
+                {actions.routerHold.note ??
+                  `Arc's cooldown was cleared, but ${actions.managedInLabel ?? "the router"} is still holding this account.`}
+                {actions.routerHold.retryAt && actions.routerHold.retryAt > (actions.nowMs ?? Date.now()) ? (
+                  <>
+                    {" "}
+                    Resets {formatAvailabilityUntil(actions.routerHold.retryAt)} (
+                    {formatTimeUntil(actions.routerHold.retryAt, actions.nowMs ?? Date.now()) || "<1m"}).
+                  </>
+                ) : null}
+              </NoticeText>
+              {actions.routerHold.requiresConfirm && actions.onConfirmRouterHoldClear ? (
+                <NoticeText>
+                  <button
+                    type="button"
+                    disabled={actions.clearingCooldown}
+                    onClick={actions.onConfirmRouterHoldClear}
+                    className={NOTICE_ACTION_BTN}
+                  >
+                    {actions.clearingCooldown
+                      ? "Clearing…"
+                      : `Clear in ${actions.managedInLabel ?? "router"}`}
+                  </button>
+                </NoticeText>
+              ) : actions.onDismissRouterHold ? (
+                <NoticeText>
+                  <button
+                    type="button"
+                    onClick={actions.onDismissRouterHold}
+                    className={NOTICE_ACTION_BTN}
+                  >
+                    Dismiss
+                  </button>
+                </NoticeText>
+              ) : null}
             </Notice>
           ) : null}
 
