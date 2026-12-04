@@ -16,7 +16,7 @@ import {
   getModelCatalogRevision,
   subscribeModelCatalogRevision,
 } from "../gateway/modelCatalogRevision";
-import type { ModelAvailabilityInfo } from "../lib/modelAvailability";
+import type { ModelAvailabilityInfo, ModelAvailabilityVerdict } from "../lib/modelAvailability";
 import type { ModelNotRoutable } from "../lib/notRoutable";
 
 // ---------------------------------------------------------------------------
@@ -680,6 +680,12 @@ export interface ModelChoice {
   /** From models.list: ids of the router's upstreams that serve this row, into the reply's `routers` block. More
    * than one when the router picks which account runs it. Grouping reads them through `resolveModelFamily`. */
   upstreams?: string[];
+  /** Additive unified availability verdict from `evaluateAvailability` (Unified Routing Phase 2). */
+  verdict?: ModelAvailabilityVerdict;
+  /** True when the model is switched off for chat (folds under "Switched off"). */
+  off?: boolean;
+  /** Optional human summary of what decided this row's eligibility/routing. */
+  decidedBy?: string;
 }
 
 /** One company and plan behind a router, as models.list's `routers` block carries it (runtime RouterUpstream). Its
