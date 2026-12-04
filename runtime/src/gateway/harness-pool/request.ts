@@ -5,10 +5,17 @@
  * why.
  */
 
-import type { HarnessPoolRequestChange } from "../../canon/permission-requests-harness-pool.js";
+import { DEFAULT_ACCOUNT_POOL_ID, readAccountPool } from "../../agents/routing/pools-store.js";
+import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
+import type {
+  HarnessBindingRequestChange,
+  HarnessPoolRequestChange,
+} from "../../canon/permission-requests-harness-pool.js";
 import { loadConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { PermissionRequestStaleError } from "../../permission-requests/registry.js";
 import { defaultHarnessPoolEditDeps, editHarnessPool, type HarnessPoolEditDeps } from "./edits.js";
+import { writeHarnessBinding, type HarnessBoundPoolDeps } from "./pool-binding.js";
 
 const log = createSubsystemLogger("gateway/harness-pool");
 
@@ -34,4 +41,59 @@ export function applyHarnessPoolRequest(change: HarnessPoolRequestChange, deps?:
     );
   }
   log.info(`evt=harness-pool-edited harness=${change.harness} action=add profile=${change.profileId} by=card`);
+}
+
+export type ApplyHarnessBindingDeps = Pick<HarnessBoundPoolDeps, "readRecord" | "writeRecord" | "readPool">;
+
+/**
+ * Apply an approved `harness-binding` confirmation card inside the gateway host:
+ * re-checks the harness definition, transport mode, and target pool existence/name
+ * before writing the binding as the operator's confirmed choice.
+ */
+export function applyHarnessBindingRequest(
+  change: HarnessBindingRequestChange,
+  deps: ApplyHarnessBindingDeps = {},
+): void {
+  const definition = harnessDefinitionOf(change.harness);
+  if (!definition) {
+    throw new Error(`Nothing was changed: Arc defines no harness ${change.harness}.`);
+  }
+  if (change.poolId !== undefined && definition.transportMode !== "endpoint-routed") {
+    throw new Error(
+      `Nothing was changed: ${definition.displayName} runs in machine-signed-in mode and cannot bind to an account pool.`,
+    );
+  }
+  if (change.defaultMachineId !== undefined && definition.transportMode !== "machine-signed-in") {
+    throw new Error(
+      `Nothing was changed: ${definition.displayName} runs in endpoint-routed mode and does not use defaultMachineId.`,
+    );
+  }
+  if (change.poolId !== undefined && change.poolId !== null && change.poolId !== DEFAULT_ACCOUNT_POOL_ID) {
+    const livePool = (deps.readPool ?? readAccountPool)(change.poolId);
+    if (!livePool) {
+      throw new PermissionRequestStaleError(
+        `Nothing was changed: account pool ${change.poolName ?? change.poolId} (${change.poolId}) no longer exists.`,
+        "pool-missing",
+      );
+    }
+    if (change.poolName && livePool.name.trim() !== change.poolName.trim()) {
+      throw new PermissionRequestStaleError(
+        `Nothing was changed: account pool ${change.poolId} was renamed to ${livePool.name} since this was asked. Ask again.`,
+        "pool-renamed",
+      );
+    }
+  }
+
+  const updated = writeHarnessBinding(
+    change.harness,
+    {
+      ...(change.poolId !== undefined ? { poolId: change.poolId } : {}),
+      ...(change.routingProfile !== undefined ? { routingProfile: change.routingProfile } : {}),
+      ...(change.defaultMachineId !== undefined ? { defaultMachineId: change.defaultMachineId } : {}),
+    },
+    deps,
+  );
+  log.info(
+    `evt=harness-binding-set harness=${change.harness} mode=${definition.transportMode} pool=${updated.poolId ?? "-"} profile=${updated.routingProfile ?? "-"} machine=${updated.defaultMachineId ?? "-"} by=card`,
+  );
 }

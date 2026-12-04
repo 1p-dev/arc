@@ -42,7 +42,6 @@ import {
   type AccountPool,
   deriveProviderOrderFromPool,
   readAccountPool,
-  readAgentPool,
   readDefaultAccountPool,
 } from "./pools-store.js";
 import {
@@ -1540,7 +1539,6 @@ function resolveEffectivePool(ctx: Pick<RoutingContext, "poolId" | "agentId" | "
       {
         readPool: readAccountPool,
         readDefaultPool: readDefaultAccountPool,
-        readAgentPool,
       },
     ).pool;
   } catch {

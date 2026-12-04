@@ -9,7 +9,12 @@
  */
 
 import { BILLING_PHRASE_LABELS, isBillingPhrase, type BillingPhrase } from "../../canon/billing-phrase.js";
-import { ENDPOINT_HARNESS_IDS, harnessDisplayName, harnessRoster } from "../../canon/harnesses/index.js";
+import {
+  ENDPOINT_HARNESS_IDS,
+  harnessDefinitionOf,
+  harnessDisplayName,
+  harnessRoster,
+} from "../../canon/harnesses/index.js";
 import { type LoopbackGatewayClient, withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { HARNESS_NAME_PATTERN } from "../harness-scope.js";
 import { readRunOperatorText } from "../run-operator-text.js";
@@ -277,17 +282,131 @@ async function add(ctx: HarnessPoolsToolContext, agentId: string, harness: strin
 }
 
 /**
+ * Global harness binding changes (`poolId`, `routingProfile`, `defaultMachineId`) alter payer,
+ * routing, or machine boundaries across sessions. Direct RPC writes require trusted operator origin,
+ * so the agent path always raises a `harness-binding` confirmation card for the operator to approve.
+ */
+async function requestBindingChange(
+  ctx: HarnessPoolsToolContext,
+  agentId: string,
+  harness: string,
+  params: Record<string, unknown>,
+) {
+  const definition = harnessDefinitionOf(harness);
+  if (!definition) {
+    return err("invalid_params", `Arc defines no harness ${harness}.`);
+  }
+  const name = definition.displayName;
+
+  let poolId: string | null | undefined;
+  let poolName: string | undefined;
+  if ("poolId" in params && params.poolId !== undefined) {
+    if (definition.transportMode !== "endpoint-routed") {
+      return err("invalid_params", `${name} runs in machine-signed-in mode and cannot bind to an account pool.`);
+    }
+    if (params.poolId === null || params.poolId === "") {
+      poolId = null;
+      poolName = "Default Pool";
+    } else if (
+      typeof params.poolId === "string" &&
+      /^[a-z0-9][a-z0-9._-]{0,119}$/u.test(params.poolId.trim().toLowerCase())
+    ) {
+      poolId = params.poolId.trim().toLowerCase();
+      if (poolId === "default") {
+        poolName = "Default Pool";
+      } else {
+        const listed = await rpc<{ pools?: Array<{ id: string; name: string }> }>("pools.list", {});
+        const found = listed.pools?.find((pool) => pool.id === poolId);
+        if (!found) {
+          return err("not_found", `Account pool "${poolId}" does not exist.`);
+        }
+        poolName = found.name;
+      }
+    } else {
+      return err("invalid_params", "poolId must be a valid account pool id or null.");
+    }
+  }
+
+  let routingProfile: string | null | undefined;
+  if ("routingProfile" in params && params.routingProfile !== undefined) {
+    if (params.routingProfile === null || params.routingProfile === "") {
+      routingProfile = null;
+    } else if (typeof params.routingProfile === "string" && params.routingProfile.trim().length <= 120) {
+      routingProfile = params.routingProfile.trim();
+    } else {
+      return err("invalid_params", "routingProfile must be a short string or null.");
+    }
+  }
+
+  let defaultMachineId: string | null | undefined;
+  if ("defaultMachineId" in params && params.defaultMachineId !== undefined) {
+    if (definition.transportMode !== "machine-signed-in") {
+      return err("invalid_params", `${name} runs in endpoint-routed mode and does not use defaultMachineId.`);
+    }
+    if (params.defaultMachineId === null || params.defaultMachineId === "") {
+      defaultMachineId = null;
+    } else if (typeof params.defaultMachineId === "string" && params.defaultMachineId.trim().length <= 200) {
+      defaultMachineId = params.defaultMachineId.trim();
+    } else {
+      return err("invalid_params", "defaultMachineId must be a short node id or null.");
+    }
+  }
+
+  const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : undefined;
+  const reason =
+    typeof params.reason === "string" && params.reason.trim()
+      ? params.reason.trim()
+      : `Update ${name}'s binding as requested.`;
+  const asking = await askForAccess({
+    requesterId: agentId,
+    change: {
+      kind: "harness-binding",
+      harness,
+      harnessLabel: name,
+      ...(poolId !== undefined ? { poolId } : {}),
+      ...(poolName ? { poolName } : {}),
+      ...(routingProfile !== undefined ? { routingProfile } : {}),
+      ...(defaultMachineId !== undefined ? { defaultMachineId } : {}),
+    },
+    reason,
+    sessionKey,
+    operatorDeviceTurn: ctx.operatorDeviceTurn ?? { sessionKey, agentId },
+  });
+  if (!asking.ok) {
+    return err(asking.denial ? "operator_only" : "ask_refused", asking.message);
+  }
+  return ok({
+    harness,
+    asked: true,
+    pending: true,
+    requestId: asking.requestId,
+    question: asking.question,
+    ...(asking.alreadyAsked ? { alreadyAsked: true } : {}),
+    ...(poolId !== undefined ? { poolId } : {}),
+    ...(routingProfile !== undefined ? { routingProfile } : {}),
+    ...(defaultMachineId !== undefined ? { defaultMachineId } : {}),
+    note: `${asking.message} Changing ${name}'s binding requires the operator's Allow on the card in this chat. Nothing changes until they answer.`,
+  });
+}
+
+/**
  * One of the harness's settings, set only on the operator's own message in this turn, as the page sets it only for
  * them (Frank, 25 Nov 2026: "make it an option on the harness page"): their typed message, or their harness's on
  * their authority (`run-operator-text.ts`). Anyone else's turn is refused, and told to ask them.
+ * Binding changes (`poolId`, `routingProfile`, `defaultMachineId`) always raise an operator confirmation card.
  */
-async function set(ctx: HarnessPoolsToolContext, harness: string, params: Record<string, unknown>) {
+async function set(ctx: HarnessPoolsToolContext, agentId: string, harness: string, params: Record<string, unknown>) {
+  const hasBindingPatch =
+    params.poolId !== undefined || params.routingProfile !== undefined || params.defaultMachineId !== undefined;
+  if (hasBindingPatch) {
+    return await requestBindingChange(ctx, agentId, harness, params);
+  }
   const setting = SETTINGS.find((one) => one === params.setting);
   const value = SETTING_VALUES.find((one) => one === params.value);
   if (!setting || !value) {
     return err(
       "invalid_params",
-      "set needs setting (reporting or connectors) and value (on, off, or default, which is off).",
+      "set needs setting (reporting or connectors) and value (on, off, or default, which is off), or a binding field (poolId, routingProfile, defaultMachineId).",
     );
   }
   const name = harnessDisplayName(harness);
@@ -354,7 +473,7 @@ async function run(
       return ok({ harness, changed: ordered.changed, list: await refreshedList(harness, ordered.list) });
     }
     case "set":
-      return await set(ctx, harness, params);
+      return await set(ctx, agentId, harness, params);
   }
 }
 
@@ -401,6 +520,21 @@ export function createHarnessPoolsTool(ctx: HarnessPoolsToolContext = {}) {
           type: "string",
           enum: [...SETTING_VALUES],
           description: "set: on, off, or default (off).",
+        },
+        poolId: {
+          type: ["string", "null"],
+          description:
+            "set: bind a Mode 1 harness to an account pool id (or null for Default Pool); raises an operator confirmation card.",
+        },
+        routingProfile: {
+          type: ["string", "null"],
+          description:
+            "set: bind a harness's routing profile id (or null to clear); raises an operator confirmation card.",
+        },
+        defaultMachineId: {
+          type: ["string", "null"],
+          description:
+            "set: bind a Mode 2 harness's default Sidekick machine id (or null to clear); raises an operator confirmation card.",
         },
       },
       required: ["harness"],

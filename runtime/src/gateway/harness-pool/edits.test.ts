@@ -117,6 +117,61 @@ describe("editing a harness's list", () => {
       code: "unknown_account",
     });
   });
+
+  it("preserves poolId, routingProfile, and defaultMachineId across add, remove, and order edits (Fable P1)", () => {
+    const w = world();
+    w.records.set("claude", {
+      accounts: [{ profileId: "anthropic:work" }, { profileId: "anthropic:home" }],
+      reporting: "off",
+      connectors: "on",
+      poolId: "studio",
+      routingProfile: "coding",
+      defaultMachineId: "mac-studio",
+    });
+
+    expect(w.edit({ action: "order", order: ["anthropic:home", "anthropic:work"] }).ok).toBe(true);
+    expect(w.records.get("claude")).toMatchObject({
+      poolId: "studio",
+      routingProfile: "coding",
+      defaultMachineId: "mac-studio",
+      reporting: "off",
+      connectors: "on",
+    });
+
+    expect(w.edit({ action: "remove", profileId: "anthropic:work" }).ok).toBe(true);
+    expect(w.records.get("claude")).toMatchObject({
+      poolId: "studio",
+      routingProfile: "coding",
+      defaultMachineId: "mac-studio",
+      out: ["anthropic:work"],
+    });
+
+    expect(w.edit({ action: "add", profileId: "anthropic:work", position: 0 }).ok).toBe(true);
+    expect(w.records.get("claude")).toMatchObject({
+      poolId: "studio",
+      routingProfile: "coding",
+      defaultMachineId: "mac-studio",
+    });
+  });
+
+  it("throws and writes nothing when readStrict reports unavailable or malformed (Fable P1)", () => {
+    const w = world();
+    const writeSpy = vi.fn();
+    for (const status of ["unavailable", "malformed"] as const) {
+      expect(() =>
+        editHarnessPool({
+          harness: "claude",
+          edit: { action: "remove", profileId: "anthropic:work" },
+          deps: {
+            ...w.deps,
+            readStrict: () => ({ status, error: `db ${status}` }),
+            write: writeSpy,
+          },
+        }),
+      ).toThrow(new RegExp(status));
+    }
+    expect(writeSpy).not.toHaveBeenCalled();
+  });
 });
 
 describe("the operator's Allow on a harness-pool card", () => {

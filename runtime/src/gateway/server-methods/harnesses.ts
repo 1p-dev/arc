@@ -145,8 +145,27 @@ const setSetting: GatewayRequestHandler = async ({ params, respond, client }) =>
   }
 
   // Unified binding fields (D-1203): poolId, routingProfile (Mode 1), defaultMachineId (Mode 2).
-  const hasBindingPatch = "poolId" in params || "routingProfile" in params || "defaultMachineId" in params;
+  // Global harness bindings alter payer/routing/machine boundaries across sessions, so direct RPC
+  // mutations require trusted operator provenance (`isOperatorCaller`); agents request binding
+  // changes via a `harness-binding` operator confirmation card (`harness_pools` action="set").
+  const hasBindingPatch =
+    params.poolId !== undefined || params.routingProfile !== undefined || params.defaultMachineId !== undefined;
   if (hasBindingPatch) {
+    if (!isOperatorCaller(client)) {
+      respond(
+        false,
+        {
+          code: "needs_operator_confirmation",
+          requiresConfirmation: true,
+          harness,
+        },
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `Changing ${definition.displayName}'s pool, routing profile, or default machine requires the operator's own connection or approval on a confirmation card.`,
+        ),
+      );
+      return;
+    }
     let poolId: string | null | undefined;
     if ("poolId" in params && params.poolId !== undefined) {
       if (definition.transportMode !== "endpoint-routed") {
@@ -233,7 +252,7 @@ const setSetting: GatewayRequestHandler = async ({ params, respond, client }) =>
         writeHarnessSetting(harness, setting, value);
       }
       log.info(
-        `evt=harness-binding-set harness=${harness} mode=${definition.transportMode} pool=${updated.poolId ?? "-"} profile=${updated.routingProfile ?? "-"} machine=${updated.defaultMachineId ?? "-"} by=${isOperatorCaller(client) ? "operator" : "agent"}`,
+        `evt=harness-binding-set harness=${harness} mode=${definition.transportMode} pool=${updated.poolId ?? "-"} profile=${updated.routingProfile ?? "-"} machine=${updated.defaultMachineId ?? "-"} by=operator`,
       );
       respond(
         true,
