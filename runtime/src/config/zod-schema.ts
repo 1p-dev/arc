@@ -256,6 +256,7 @@ export const PlayerOneSchema = z
           .strict()
           .optional(),
         promptCapture: z.boolean().optional(),
+        reportOwner: z.string().optional(),
       })
       .strict()
       .optional(),
@@ -778,6 +779,7 @@ export const PlayerOneSchema = z
             token: SecretInputSchema.optional().register(sensitive),
             password: SecretInputSchema.optional().register(sensitive),
             allowTailscale: z.boolean().optional(),
+            platformDeviceSignIn: z.boolean().optional(),
             rateLimit: z
               .object({
                 maxAttempts: z.number().optional(),
@@ -943,6 +945,17 @@ export const PlayerOneSchema = z
           })
           .strict()
           .optional(),
+        notifications: z
+          .object({
+            replyAlerts: z
+              .object({
+                enabled: z.boolean().optional(),
+              })
+              .strict()
+              .optional(),
+          })
+          .strict()
+          .optional(),
         nodes: z
           .object({
             browser: z
@@ -979,6 +992,12 @@ export const PlayerOneSchema = z
     mcp: McpConfigSchema,
     signedRequests: SignedRequestsSchema,
     arc: ArcSchema,
+    workspaces: z
+      .object({
+        watchIgnore: z.array(z.string()).optional(),
+      })
+      .strict()
+      .optional(),
     skills: z
       .object({
         allowBundled: z.array(z.string()).optional(),

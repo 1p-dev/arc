@@ -1007,15 +1007,36 @@ describe("queries", () => {
     expect(sessionIndexGet("agent:main:aa:from-the-browser")).toBeNull();
   });
 
-  it("context_usage needs a key, reports not_found for an unknown chat and answers for a known one", async () => {
+  it("context_usage needs a key, returns empty usage for an unsaved chat and answers for a known one", async () => {
     const methods = install();
     expect(await call(methods, "session_index.context_usage", {})).toEqual({
       ok: false,
       payload: { error: "sessionKey is required" },
     });
     expect(await call(methods, "session_index.context_usage", { sessionKey: "agent:main:aa:nope" })).toEqual({
-      ok: false,
-      payload: { error: "not_found", message: "no session_index row for this sessionKey" },
+      ok: true,
+      payload: {
+        sessionKey: "agent:main:aa:nope",
+        model: null,
+        modelProvider: null,
+        modelOverride: null,
+        providerOverride: null,
+        authProfileId: null,
+        thinkingLevel: null,
+        fastMode: null,
+        usageModel: null,
+        usageModelProvider: null,
+        measuredOnEffective: null,
+        contextWindow: null,
+        contextWindowSource: "none",
+        lastTurnPromptTokens: 0,
+        inputTokens: 0,
+        tokenUsage: { supported: false, schemaVersion: 0 },
+        effective: 0,
+        pct: null,
+        bucket: "unknown",
+        source: "none",
+      },
     });
     insertRow({ sessionKey: "agent:main:aa:usage", inputTokens: 120 });
     const response = await call(methods, "session_index.context_usage", { sessionKey: " agent:main:aa:usage " });

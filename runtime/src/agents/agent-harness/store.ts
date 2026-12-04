@@ -233,6 +233,40 @@ export function removeAgentHarness(agentId: string): void {
 }
 
 /**
+ * Rewrite saved model refs (`model` and `models`) across all `agent_harness` rows through
+ * `setAgentHarness`, keeping `store.ts` as the single writer of `agent_harness`.
+ */
+export async function rewriteAgentHarnessModels(params: {
+  rewriteModel: (model: string) => string | undefined;
+  rewriteModels: (models: readonly string[]) => string[] | undefined;
+}): Promise<number> {
+  const rows = listAgentHarnesses();
+  let updated = 0;
+  for (const row of rows) {
+    let changed = false;
+    let nextModel = row.model;
+    if (typeof row.model === "string" && row.model.trim()) {
+      const moved = params.rewriteModel(row.model);
+      if (moved && moved !== row.model) {
+        nextModel = moved;
+        changed = true;
+      }
+    }
+    const movedModels = row.models.length > 0 ? params.rewriteModels(row.models) : undefined;
+    const nextModels = movedModels ?? row.models;
+    if (movedModels) {
+      changed = true;
+    }
+    if (!changed) {
+      continue;
+    }
+    await setAgentHarness({ ...row, model: nextModel, models: nextModels });
+    updated += 1;
+  }
+  return updated;
+}
+
+/**
  * A new harness agent's row before anyone changes it: this instance, its
  * harness's own routing profile, its home and extra folders (decision 16), writes
  * allowed (decision 18), the harness's own default model and effort, and no

@@ -1,5 +1,6 @@
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
 import type { ProviderAccountTest } from "../agents/providers/account-test/contract.js";
+import type { RouterAccountRoute } from "../agents/providers/router-provider.types.js";
 import type { PlayerOneConfig } from "../config/config.js";
 
 export type GeneratedImageAsset = {
@@ -25,7 +26,16 @@ export type ImageGenerationSourceImage = {
  * `baseUrl` is the connection's own endpoint, else the known-providers
  * registry's; an adapter sends the key there and nowhere else.
  */
-export type ImageGenerationConnection = { apiKey: string; baseUrl?: string };
+export type ImageGenerationConnection = {
+  apiKey: string;
+  baseUrl?: string;
+  /** Resolved derived router account route (`a6` -> send `a6/<model>` on the wire). */
+  routerAccount?: RouterAccountRoute;
+  /** Prefixed wire model id when routed through a virtual account adapter (`aN/<model>`). */
+  wireModelId?: string;
+  /** Adapter-wrapped fetch that enforces URL/body rewriting and failure trace recording. */
+  fetch?: typeof fetch;
+};
 
 export type ImageGenerationRequest = {
   provider: string;
@@ -122,6 +132,13 @@ export type ImageGenerationProvider = {
   id: string;
   /** Absent: "connection". */
   auth?: ImageGenerationAuth;
+  /**
+   * True when this adapter honours `request.connection.wireModelId` and
+   * `request.connection.fetch` for virtual-account routing. Absent/false
+   * adapters fail closed when a virtual transport is resolved so an unprefixed
+   * model id can never reach a router's unpinned pool.
+   */
+  supportsVirtualTransport?: boolean;
   aliases?: string[];
   label?: string;
   defaultModel?: string;

@@ -7,6 +7,7 @@ vi.mock("./push-voip-tokens.js", () => ({
   removeVoipTokensForDevices: vi.fn(async () => {
     throw new Error("the VoIP token file could not be written");
   }),
+  removeVoipTokensOfOtherUsers: vi.fn(async () => 0),
 }));
 
 const { listPushRegistrations, registerPushToken, removePushRegistrationsForDevices } =

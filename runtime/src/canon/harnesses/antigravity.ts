@@ -111,6 +111,7 @@ const DEFAULT_MODELS = ["gemini-4-neon", "gemini-4-hydrogen"] as const;
  */
 export const ANTIGRAVITY_HARNESS = {
   id: "antigravity",
+  transportMode: "machine-signed-in",
   displayName: "Antigravity CLI",
   description:
     "Google's agent for the terminal, the successor to Gemini CLI for personal Google accounts and Google AI Pro and Ultra, with a plan mode and an auto mode.",

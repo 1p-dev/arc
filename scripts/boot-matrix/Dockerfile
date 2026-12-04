@@ -109,7 +109,8 @@ RUN GIT_COMMIT="${BUILD_COMMIT}" pnpm build:docker
 # ============================================
 FROM runtime-build AS runtime-assets
 RUN CI=true pnpm prune --prod && \
-    find dist -type f \( -name '*.d.ts' -o -name '*.d.mts' -o -name '*.d.cts' -o -name '*.map' \) -delete
+    find dist -type f \( -name '*.d.ts' -o -name '*.d.mts' -o -name '*.d.cts' -o -name '*.map' \) -delete && \
+    node -e 'import("@parcel/watcher").then((m) => { const api = m.default ?? m; if (typeof api.subscribe !== "function" || typeof api.getEventsSince !== "function" || typeof api.writeSnapshot !== "function") { console.error("parcel-watcher native binding missing"); process.exit(1); } console.log("parcel-watcher native ok"); })'
 
 # ============================================
 # Stage 4: the bootable rehearsal runtime

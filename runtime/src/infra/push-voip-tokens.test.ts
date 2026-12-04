@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { approveDevicePairing, removePairedDevice, requestDevicePairing } from "./device-pairing.js";
-import { listPushRegistrations, registerPushToken } from "./push-registrations.js";
+import { listPushRegistrations, registerPushToken, removePushRegistrationsOfOtherUsers } from "./push-registrations.js";
 import {
   listVoipTokens,
   pruneVoipToken,
@@ -77,6 +77,13 @@ describe("VoIP tokens", () => {
     await voip("phone-1", VOIP_A);
     await voip("phone-2", VOIP_B);
     await removePairedDevice("phone-1", baseDir);
+    expect((await listVoipTokens(baseDir)).map((row) => row.deviceId)).toEqual(["phone-2"]);
+  });
+
+  it("drops another user's VoIP token when the device's signed-in user changes", async () => {
+    await voip("phone-1", VOIP_A);
+    await voip("phone-2", VOIP_B);
+    await removePushRegistrationsOfOtherUsers({ deviceId: "phone-1", userId: "alex", baseDir });
     expect((await listVoipTokens(baseDir)).map((row) => row.deviceId)).toEqual(["phone-2"]);
   });
 });

@@ -72,15 +72,22 @@ export type Placement = {
 
 function countedWindows(profile: PlacementProfile, windows: readonly UsageWindow[]): UsageWindow[] {
   const labels = profile.windows;
-  if (labels.length === 0) {
-    const primary = windows.find((w) => w.accountWide !== false);
-    return primary ? [primary] : [];
+  if (labels.length > 0) {
+    const matched = labels.flatMap((label) => windows.filter((w) => w.label === label));
+    if (matched.length > 0) {
+      return matched;
+    }
   }
-  return labels.flatMap((label) => windows.filter((w) => w.label === label));
+  const primary = windows.find((w) => w.accountWide !== false);
+  return primary ? [primary] : [];
 }
 
 function isKnown(candidate: PlacementCandidate): boolean {
-  return candidate.windows !== undefined && candidate.fresh !== false;
+  return (
+    candidate.windows !== undefined &&
+    candidate.fresh !== false &&
+    countedWindows(candidate.profile, candidate.windows).length > 0
+  );
 }
 
 function primaryOf(candidate: PlacementCandidate): number | undefined {

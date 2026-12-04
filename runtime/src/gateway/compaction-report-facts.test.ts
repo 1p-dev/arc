@@ -78,6 +78,93 @@ describe("deriveCompactionReportFacts", () => {
     ).toBeUndefined();
     expect(deriveCompactionReportFacts([edge("completed", { details: {} })]).sizes).toBeUndefined();
   });
+
+  it("uses provider output minus reasoning for the report summary size when reasoning is present", () => {
+    const facts = deriveCompactionReportFacts([
+      edge("completed", {
+        details: {
+          reductiveness: {
+            sourcePrefixTokens: 648_336,
+            replacementTokens: 16_687,
+            minimumSavingsTokens: 1_000,
+            savingsTokens: 631_649,
+          },
+          summaryUsage: {
+            input: 1_843,
+            output: 28_123,
+            cacheRead: 729_059,
+            cacheWrite: 0,
+            reasoning: 11_800,
+          },
+        },
+      }),
+    ]);
+
+    expect(facts.sizes).toEqual({
+      sourcePrefixTokens: 648_336,
+      replacementTokens: 16_323,
+      savingsTokens: 632_013,
+      reasoningTokens: 11_800,
+    });
+  });
+
+  it("falls back to the model-aware reductiveness estimate when provider reasoning is absent", () => {
+    const facts = deriveCompactionReportFacts([
+      edge("completed", {
+        details: {
+          reductiveness: {
+            sourcePrefixTokens: 648_336,
+            replacementTokens: 16_687,
+            minimumSavingsTokens: 1_000,
+            savingsTokens: 631_649,
+          },
+          summaryUsage: {
+            input: 1_843,
+            output: 28_123,
+            cacheRead: 729_059,
+            cacheWrite: 0,
+          },
+        },
+      }),
+    ]);
+
+    expect(facts.sizes).toEqual({
+      sourcePrefixTokens: 648_336,
+      replacementTokens: 16_687,
+      savingsTokens: 631_649,
+    });
+  });
+
+  it("handles zero reasoning tokens and ignores malformed reasoning > output", () => {
+    const zeroReasoning = deriveCompactionReportFacts([
+      edge("completed", {
+        details: {
+          reductiveness: REDUCTIVENESS,
+          summaryUsage: { input: 500, output: 7_500, cacheRead: 80_000, cacheWrite: 0, reasoning: 0 },
+        },
+      }),
+    ]);
+    expect(zeroReasoning.sizes).toEqual({
+      sourcePrefixTokens: 90_000,
+      replacementTokens: 7_500,
+      savingsTokens: 82_500,
+      reasoningTokens: 0,
+    });
+
+    const invalidReasoning = deriveCompactionReportFacts([
+      edge("completed", {
+        details: {
+          reductiveness: REDUCTIVENESS,
+          summaryUsage: { input: 500, output: 5_000, cacheRead: 80_000, cacheWrite: 0, reasoning: 6_000 },
+        },
+      }),
+    ]);
+    expect(invalidReasoning.sizes).toEqual({
+      sourcePrefixTokens: 90_000,
+      replacementTokens: 8_000,
+      savingsTokens: 82_000,
+    });
+  });
 });
 
 describe("withCompactionReportFacts on a real transcript", () => {

@@ -62,6 +62,8 @@ function createFakeOidc(): Fake {
     revoke: async (token) => {
       fake.revoked.push(token);
     },
+    verifyPlatformToken: async () => ({ ok: false, reason: "unavailable", detail: "unused" }),
+    offersTokenExchange: async () => false,
   };
   return fake;
 }

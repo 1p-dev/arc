@@ -52,6 +52,18 @@ describe("one definition per harness", () => {
     expect(HARNESS_IDS.filter(isCanonicalLoginHarness)).toEqual(["claude", "codex"]);
   });
 
+  it("declares the two technical harness transport modes (D-1203)", () => {
+    expect(Object.fromEntries(HARNESS_IDS.map((id) => [id, HARNESSES[id].transportMode]))).toEqual({
+      claude: "endpoint-routed",
+      codex: "endpoint-routed",
+      kimi: "endpoint-routed",
+      opencode: "endpoint-routed",
+      gemini: "endpoint-routed",
+      copilot: "endpoint-routed",
+      antigravity: "machine-signed-in",
+    });
+  });
+
   it("keeps the endpoint key, and any GitHub token, out of Copilot CLI's shell", () => {
     // Copilot CLI's `--secret-env-vars` takes the named variables out of its shell and its MCP servers' environment
     // (a test instance, 22 Nov 2026): its endpoint key and a GitHub token the environment might carry, by name only.

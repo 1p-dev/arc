@@ -19,6 +19,8 @@ import {
 import { completeSimple } from "../agents/pi-api-registry.js";
 import { resolveModelAsync } from "../agents/pi-embedded-runner/model.js";
 import { mapThinkingLevel } from "../agents/pi-embedded-runner/utils.js";
+import { withStreamRoutingKind } from "../agents/providers/outbound-transport.js";
+import { withStreamAuthProfileId } from "../agents/providers/served-model-capture.js";
 import { prepareModelForSimpleCompletion } from "../agents/simple-completion-transport.js";
 import { speechVoiceSettingsToSend } from "../canon/voice-speech-models.js";
 import { curatedKindDispatchId, curatedKindModel, curatedKindModels } from "../catalog/curated-models.js";
@@ -558,17 +560,23 @@ export async function summarizeText(params: {
           },
         ],
       },
-      {
-        apiKey,
-        // No temperature: it bought a summary nothing, and a model may refuse one (the
-        // catalogue's refusedParams; Moonshot answers anything but its own fixed value with an error).
-        maxTokens: Math.ceil(targetLength / 2), // secret-scan-ok: token budget, not a credential
-        // The cheap pick's level; none for off or a configured summaryModel (the provider's own default).
-        ...(selection.thinking && selection.thinking !== "off"
-          ? { reasoning: mapThinkingLevel(selection.thinking) as SimpleStreamOptions["reasoning"] }
-          : {}),
-        signal: controller.signal,
-      },
+      withStreamRoutingKind(
+        withStreamAuthProfileId(
+          {
+            apiKey,
+            // No temperature: it bought a summary nothing, and a model may refuse one (the
+            // catalogue's refusedParams; Moonshot answers anything but its own fixed value with an error).
+            maxTokens: Math.ceil(targetLength / 2), // secret-scan-ok: token budget, not a credential
+            // The cheap pick's level; none for off or a configured summaryModel (the provider's own default).
+            ...(selection.thinking && selection.thinking !== "off"
+              ? { reasoning: mapThinkingLevel(selection.thinking) as SimpleStreamOptions["reasoning"] }
+              : {}),
+            signal: controller.signal,
+          },
+          auth.profileId,
+        ),
+        "chat",
+      ),
     );
   } catch (err) {
     const error = err as Error;
@@ -629,6 +637,7 @@ export async function elevenLabsTTS(params: {
   languageCode?: string;
   voiceSettings: ResolvedTtsConfig["elevenlabs"]["voiceSettings"];
   timeoutMs: number;
+  fetchFn?: typeof fetch;
 }): Promise<Buffer> {
   const {
     text,
@@ -665,7 +674,7 @@ export async function elevenLabsTTS(params: {
       url.searchParams.set("output_format", outputFormat);
     }
 
-    const response = await fetch(url.toString(), {
+    const response = await (params.fetchFn ?? fetch)(url.toString(), {
       method: "POST",
       headers: {
         "xi-api-key": apiKey,
@@ -715,6 +724,7 @@ export async function openaiTTS(params: {
   instructions?: string;
   responseFormat: "mp3" | "opus" | "pcm";
   timeoutMs: number;
+  fetchFn?: typeof fetch;
 }): Promise<Buffer> {
   const { text, apiKey, baseUrl, voice, speed, instructions, responseFormat, timeoutMs } = params;
   if (!params.model.trim()) {
@@ -738,7 +748,7 @@ export async function openaiTTS(params: {
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const response = await fetch(`${baseUrl}/audio/speech`, {
+    const response = await (params.fetchFn ?? fetch)(`${baseUrl}/audio/speech`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`,

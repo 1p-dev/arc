@@ -19,6 +19,12 @@ vi.mock("@/gateway/hooks", () => ({
   useGatewayStatus: () => ({ status: "connected" }),
 }));
 
+// The Player One Provider card reads the plan account's usage; no usage here (player-one-plans-card.test.tsx has it).
+vi.mock("@/gateway/jobsApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/gateway/jobsApi")>()),
+  useProviderUsage: () => ({ data: null, loading: false, refreshing: false, error: null, refetch: () => {} }),
+}));
+
 vi.mock("@/gateway/vaultApi", () => ({
   createVaultApi: () => ({
     create: mocks.vaultCreate,
@@ -70,7 +76,7 @@ const ROWS = [
     connectableByAgent: true,
     card: {
       auth: "api_key",
-      description: "Hosted multi-model router billed through Player One (Claude, GPT, Gemini, Grok)",
+      description: "AI that comes with your Player One plan.",
       keyPlaceholder: "Player One Provider client key",
       keyHelp: {
         url: "https://providers.1p.dev/v0/resource/plugins/cpa-key-billing/ui#account",
@@ -107,6 +113,10 @@ beforeEach(() => {
     if (method === "providers.connect") {
       const provider = (params.provider as { id?: string } | undefined)?.id ?? "unknown";
       return { ok: true, payload: { ok: true, profileId: `${provider}:default`, provider } };
+    }
+    if (method === "providers.plans.check") {
+      // A self-hosted install: no plan source, so the Player One Provider card offers its key form.
+      return { ok: true, payload: { status: "no-source" } };
     }
     if (method === "models.flushCaches") {
       return { ok: true, payload: { ok: true } };
@@ -169,7 +179,10 @@ describe("CLIProxyAPI and Player One Provider connect cards", () => {
     fireEvent.change(search, { target: { value: "" } });
     const p1Card = cardOf("player-one-provider")!;
     expect(p1Card).toHaveTextContent("Player One");
-    expect(p1Card).toHaveTextContent("API key");
+    // It comes with the Player One plan: "Included", and no billing chip of its own (A-1201-11).
+    expect(p1Card).toHaveTextContent("Included");
+    expect(p1Card).not.toHaveTextContent("API key");
+    expect(p1Card.querySelector("[data-billing]")).toBeNull();
     expect(p1Card.querySelector("img")?.getAttribute("src")).toBe("/icon-192.png");
   });
 
@@ -230,6 +243,7 @@ describe("CLIProxyAPI and Player One Provider connect cards", () => {
     await waitFor(() => expect(hasCard("player-one-provider")).toBe(true));
 
     fireEvent.click(cardOf("player-one-provider")!);
+    fireEvent.click(await screen.findByRole("button", { name: "Connect with a key" }));
     const keyInput = await screen.findByLabelText("API key");
     expect(screen.getByRole("link", { name: /Open your Player One Provider account/ })).toHaveAttribute(
       "href",
@@ -295,7 +309,7 @@ describe("CLIProxyAPI and Player One Provider connect cards", () => {
     });
   });
 
-  it("names what else a new address moves (other accounts, the management key) and saves only once that is ticked", async () => {
+  it("names what else a new address moves and notes the management key is unlinked, saving only once ticked", async () => {
     renderAddAccount({
       step: "connect",
       providerId: "cliproxy",
@@ -313,16 +327,27 @@ describe("CLIProxyAPI and Player One Provider connect cards", () => {
     expect(document.querySelector("[data-address-also-moves]")).toBeNull();
     await waitFor(() => expect(saveButton).not.toBeDisabled());
 
-    // A new one moves the router's other account and its management key with it: named, and asked once.
+    // Bare root of the same router matches the server's root normalisation: still no question.
+    fireEvent.change(addressInput, { target: { value: "https://providers.1p.dev" } });
+    expect(document.querySelector("[data-address-also-moves]")).toBeNull();
+
+    // A new address sends the router's other account's key there and unlinks the old management key.
     fireEvent.change(addressInput, { target: { value: "https://other.example.com/v1" } });
     // The data terms are the endpoint's, so a new address asks them again.
     const newTerms = screen.getByRole("checkbox", { name: /I understand/ }) as HTMLInputElement;
     if (!newTerms.checked) fireEvent.click(newTerms);
     const notice = document.querySelector("[data-address-also-moves]") as HTMLElement;
     expect(notice).toHaveTextContent("Work router");
-    expect(notice).toHaveTextContent("the router's management key");
+    expect(notice).toHaveTextContent(/sends the key of its other account \(Work router\) to the new address/i);
+    expect(notice).toHaveTextContent(/management key is unlinked/i);
+    expect(notice).not.toHaveTextContent(/sends[^.]*management key/i);
+    expect(notice).not.toHaveTextContent(/Move them/i);
     expect(saveButton).toBeDisabled();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Move them to the new address too" }));
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: "Also send the key of the 1 other account behind this router to the new address and unlink the old management key",
+      }),
+    );
     await waitFor(() => expect(saveButton).not.toBeDisabled());
     fireEvent.click(saveButton);
 
@@ -335,7 +360,24 @@ describe("CLIProxyAPI and Player One Provider connect cards", () => {
     });
   });
 
-  it("does not start the field from a shown address with a hidden segment", async () => {
+  it("explains management-key unlink cleanly when no other accounts share the router", async () => {
+    renderAddAccount({
+      step: "connect",
+      providerId: "cliproxy",
+      profileId: "cliproxy:providers-1p-dev",
+      address: { current: "https://providers.1p.dev/v1", alsoMoves: { accounts: [], managementKey: true } },
+    });
+    const addressInput = (await screen.findByLabelText("Router address")) as HTMLInputElement;
+    fireEvent.change(addressInput, { target: { value: "https://other.example.com/v1" } });
+    const notice = document.querySelector("[data-address-also-moves]") as HTMLElement;
+    expect(notice).toHaveTextContent(/unlinks the router's management key/i);
+    expect(notice).not.toHaveTextContent(/Move them/i);
+    expect(
+      screen.getByRole("checkbox", { name: "Unlink the old management key and save this address" }),
+    ).toBeInTheDocument();
+  });
+
+  it("does not start the field from a shown address with a hidden segment, and states unlink conditionally", async () => {
     renderAddAccount({
       step: "connect",
       providerId: "cliproxy",
@@ -345,8 +387,13 @@ describe("CLIProxyAPI and Player One Provider connect cards", () => {
     const addressInput = (await screen.findByLabelText("Router address")) as HTMLInputElement;
     expect(addressInput.value).toBe("");
     fireEvent.change(addressInput, { target: { value: "https://router.example.com/team/v1" } });
-    // Whatever is typed, the stored address is unknown here, so the question stands.
-    expect(document.querySelector("[data-address-also-moves]")).not.toBeNull();
+    // Whatever is typed, the stored address is unknown here, so the notice states the unlink conditionally.
+    const notice = document.querySelector("[data-address-also-moves]") as HTMLElement;
+    expect(notice).not.toBeNull();
+    expect(notice).toHaveTextContent(/If the address is different, saving it unlinks the router's management key/i);
+    expect(
+      screen.getByRole("checkbox", { name: "Unlink the old management key if this address is different, and save" }),
+    ).toBeInTheDocument();
   });
 
   it("titles an address-less router's card Set, starting from an empty field", async () => {
@@ -371,6 +418,7 @@ describe("CLIProxyAPI and Player One Provider connect cards", () => {
 
   it("a new account (no reconnect) still sends no label, so the runtime names it default", async () => {
     renderAddAccount({ step: "connect", providerId: "player-one-provider" });
+    fireEvent.click(await screen.findByRole("button", { name: "Connect with a key" }));
     fireEvent.change(await screen.findByLabelText("API key"), { target: { value: "p1-client-key" } });
     fireEvent.click(screen.getByRole("checkbox"));
     const saveButton = screen.getByRole("button", { name: "Save provider" });

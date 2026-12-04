@@ -124,6 +124,10 @@ export type ArcAttachRequest = {
   underKey: string;
   arcDivision?: string;
   role?: string;
+  /** May this session pass an inside origin on now (the inside rule, `insideSessionPassesOn`)? */
+  passesInsideOn?: (sessionKey: string) => boolean;
+  /** Caller confirmed crossing a project boundary (or missing project); neither session's project changes. */
+  allowCrossProject?: boolean;
   /** The undo of a detach made by the caller or below it. */
   undoOfOwnDetach?: boolean;
   dryRun?: boolean;
@@ -136,12 +140,16 @@ export async function attachArcSession(
   const session = loadSessionEntry(request.sessionKey).entry;
   // The origin the session was started with, which no place changes (`sessions/session-origin.ts`).
   const origin = originOfSessionRow(request.sessionKey, session);
+  const outsideOrigin = origin !== undefined && !turnIsInside({ origin, passedOn: false });
+  const outsideSession =
+    session !== undefined && request.passesInsideOn !== undefined && !request.passesInsideOn(request.sessionKey);
   const refused = decideArcAttachAuthority({
     callerKey: request.callerKey,
     caller: loadSessionEntry(request.callerKey).entry,
     session,
-    // A recorded origin, read by the inside rule's own answer for a turn that carries it (#208).
-    outside: origin !== undefined && !turnIsInside({ origin, passedOn: false }),
+    inTrash: Boolean(sessionIndexGet(request.sessionKey)?.deletedAt),
+    // A recorded outside origin or an outside/channel/contact/hosted session stays out of an arc (#208).
+    outside: outsideOrigin || outsideSession,
     ...(request.turnRefusal ? { turnRefusal: request.turnRefusal } : {}),
     sessionKey: request.sessionKey,
     underKey: request.underKey,
@@ -160,6 +168,7 @@ export async function attachArcSession(
     ...(closed ? { closed } : {}),
     ...(underClosed ? { underClosed } : {}),
     ...(request.role ? { role: request.role } : {}),
+    ...(request.allowCrossProject ? { allowCrossProject: true } : {}),
     ...(request.dryRun ? { dryRun: true } : {}),
   });
 }

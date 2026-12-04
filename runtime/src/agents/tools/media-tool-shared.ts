@@ -324,7 +324,7 @@ export function allowedRowsOf(order: Pick<KindOrder, "routable">): (provider: st
   return (provider, model) => allowed.has(modelKey(provider, model).toLowerCase());
 }
 
-export async function resolveModelRuntimeApiKey(params: {
+export async function resolveModelRuntimeAuth(params: {
   model: Model<Api>;
   cfg: PlayerOneConfig | undefined;
   agentDir: string;
@@ -340,7 +340,7 @@ export async function resolveModelRuntimeApiKey(params: {
   onPurpose?: boolean;
   /** The operator allowed the model, which the tool's list chose: a kept-out account serves it only if it cannot bill. */
   allowed?: boolean;
-}): Promise<string | undefined> {
+}): Promise<{ apiKey: string | undefined; profileId: string | undefined }> {
   const apiKeyInfo = await getApiKeyForModel({
     model: params.model,
     cfg: params.cfg,
@@ -354,5 +354,11 @@ export async function resolveModelRuntimeApiKey(params: {
   if (apiKey) {
     params.authStorage.setRuntimeApiKey(params.model.provider, apiKey);
   }
-  return apiKey;
+  return { apiKey, profileId: apiKeyInfo.profileId };
+}
+
+export async function resolveModelRuntimeApiKey(
+  params: Parameters<typeof resolveModelRuntimeAuth>[0],
+): Promise<string | undefined> {
+  return (await resolveModelRuntimeAuth(params)).apiKey;
 }

@@ -6,11 +6,7 @@ import type { SpawnedToolContext } from "../spawned-context.js";
 import { SUBAGENT_SPAWN_MODES, spawnSubagentDirect } from "../subagent-spawn.js";
 import type { AnyAgentTool } from "./common.js";
 import { jsonResult, readStringParam, ToolInputError } from "./common.js";
-import {
-  compactionSettingsParameter,
-  normalizeCompactionArgument,
-  readCompactionSettingsParam,
-} from "./compaction-settings-param.js";
+import { normalizeCompactionArgument, readCompactionSettingsParam } from "./compaction-settings-param.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 
 /**
@@ -57,27 +53,9 @@ export function routeRoleForTaskType(taskType: string | undefined): string | und
 
 const SessionsSpawnToolSchema = Type.Object({
   task: Type.String(),
-  // Required: routes the worker's model to match the work (coding/research),
-  // and "general" for everything else.
-  taskType: stringEnum(SESSIONS_SPAWN_TASK_TYPES, {
-    description:
-      'REQUIRED. The kind of work the worker will do, so its model is routed to match: "coding" = build / write / test / debug / refactor / review code; "research" = research, analysis, or deep reasoning; "general" = everything else (writing, planning, design, ops, comms, mixed). Pick the closest; use "general" when unsure. coding/research get a model graded for that capability; general uses the agent default.',
-  }),
-  // What the new chat is called and what it is for, in the spawner's own
-  // words. Optional in the schema so an older caller still spawns, but the
-  // descriptions ask for a title every time: without one the chat is named
-  // after the first line of its task.
-  title: Type.Optional(
-    Type.String({
-      description:
-        'Give one. A few words naming the job, like "Working on UI" or "Chasing the login bug" -- what you would call this chat in a list. Under 48 characters; longer titles are trimmed at a word boundary.',
-    }),
-  ),
-  description: Type.Optional(
-    Type.String({
-      description: "Optional. One sentence saying what this chat is for, shown under the title. Under 200 characters.",
-    }),
-  ),
+  taskType: stringEnum(SESSIONS_SPAWN_TASK_TYPES),
+  title: Type.Optional(Type.String()),
+  description: Type.Optional(Type.String()),
   label: Type.Optional(Type.String()),
   agentId: Type.Optional(Type.String()),
   model: Type.Optional(Type.String()),
@@ -89,7 +67,7 @@ const SessionsSpawnToolSchema = Type.Object({
   mode: optionalStringEnum(SUBAGENT_SPAWN_MODES),
   cleanup: optionalStringEnum(["delete", "keep"] as const),
   sandbox: optionalStringEnum(SESSIONS_SPAWN_SANDBOX_MODES),
-  compaction: compactionSettingsParameter(),
+  compaction: Type.Optional(Type.Object({}, { additionalProperties: true })),
 
   // Inline attachments (snapshot-by-value).
   // NOTE: Attachment contents are redacted from transcript persistence by sanitizeToolCallInputs.
@@ -106,8 +84,6 @@ const SessionsSpawnToolSchema = Type.Object({
   ),
   attachAs: Type.Optional(
     Type.Object({
-      // Where the spawned agent should look for attachments.
-      // Kept as a hint; implementation materializes into the child workspace.
       mountPath: Type.Optional(Type.String()),
     }),
   ),
@@ -135,7 +111,7 @@ export function createSessionsSpawnTool(
     label: "Sessions",
     name: "sessions_spawn",
     description:
-      "Deprecated compatibility: starts a legacy helper session. Use teammate(action=start) for a new Arc agent chat, and for a coding harness start its harness agent with teammate(action=start, agentId); update durable notes, memory, prompts, or skills that name sessions_spawn.",
+      'Deprecated compatibility: starts a legacy helper session. Use teammate(action="start") to start a new chat or coding harness agent.',
     parameters: SessionsSpawnToolSchema,
     // A `compaction` argument in the nested shape or as JSON text, read onto its flat fields (compaction-settings-param.ts).
     prepareArguments: normalizeCompactionArgument,

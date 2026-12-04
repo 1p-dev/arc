@@ -51,8 +51,10 @@ export type PushSendOutcome =
     };
 
 /**
- * What a send needs of a token's row: a phone's own registration, or a VoIP
- * token's with the relay device id of the same phone's own registration.
+ * What a send needs of a token's row: a phone's own registration, a Live
+ * Activity's, or a VoIP token's with the relay device id of the same phone's
+ * own registration. `platformDeviceId` rides along so a relayed send names the
+ * phone's platform device and the relay can refuse one the platform ended.
  */
 export type PushSendTarget = Pick<
   PushRegistration,
@@ -87,11 +89,8 @@ export type PushProvidersDeps = {
 const APNS_GONE_REASON = "Unregistered";
 /** Apple's suffix on the app id for a PushKit VoIP push. */
 export const APNS_VOIP_TOPIC_SUFFIX = ".voip";
-
-/** The topic a push goes on: the app id, with Apple's suffix for a VoIP push. */
-export function apnsTopicFor(appId: string, message: Pick<ApnsPushMessage, "pushType">): string {
-  return message.pushType === "voip" ? `${appId}${APNS_VOIP_TOPIC_SUFFIX}` : appId;
-}
+/** Apple's suffix on the app id for a Live Activity's push. */
+export const APNS_LIVE_ACTIVITY_TOPIC_SUFFIX = ".push-type.liveactivity";
 
 /**
  * The platform relay's own refusals of a phone, answered with HTTP 410: the
@@ -118,6 +117,17 @@ function fcmMessage(message: BuiltPushMessage): FcmPushMessage {
     throw new Error("an FCM token was handed an APNs message");
   }
   return message;
+}
+
+/** The topic a push goes on: the app id, with Apple's suffix for a VoIP or Live Activity push. */
+export function apnsTopicFor(appId: string, message: Pick<ApnsPushMessage, "pushType">): string {
+  if (message.pushType === "voip") {
+    return `${appId}${APNS_VOIP_TOPIC_SUFFIX}`;
+  }
+  if (message.pushType === "liveactivity") {
+    return `${appId}${APNS_LIVE_ACTIVITY_TOPIC_SUFFIX}`;
+  }
+  return appId;
 }
 
 function apnsOutcome(
@@ -182,6 +192,7 @@ export function createPushProviders(deps: PushProvidersDeps = {}): PushProviders
               delivery: { ...(collapseId ? { collapseId } : {}), expiresAtSec },
               requestSender: deps.apnsRequestSender,
               pushType: built.pushType ?? "alert",
+              priority: built.priority ?? "10",
             });
             return apnsOutcome("direct", result, result.apnsId);
           },
@@ -207,7 +218,7 @@ export function createPushProviders(deps: PushProvidersDeps = {}): PushProviders
             topic: apnsTopicFor(registration.appId, built),
             environment: registration.kind === "apns-sandbox" ? "sandbox" : "production",
             pushType: built.pushType ?? "alert",
-            priority: "10",
+            priority: built.priority ?? "10",
             payload,
             collapseId,
             expiresAtSec,

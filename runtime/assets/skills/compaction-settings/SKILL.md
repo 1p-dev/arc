@@ -18,7 +18,7 @@ Compaction replaces the older part of a chat with a summary, so the chat keeps f
 
 - **When it compacts (the trigger).** A percent of the room above the base prompt, which is the system prompt and tools that no compaction removes. The session compacts once a reply's measured prompt passes it. The built-in default is 95. `"full"` compacts only when a request no longer fits the window. A trigger too low to free anything is raised to the lowest point that still does, and the read shows it as a clamp.
 - **How large the summary is.** A number of tokens (built-in default 10,000), or a percent of the window, up to 50. It is capped at what the model can write in one reply, with room left for its thinking.
-- **Compacting while idle.** While the session sits unused, it is compacted just before the provider's prompt cache for it expires, if the conversation is past idle's percent of the room above the base prompt (built-in default 30, or 60 for an arc's operator chat). Its next turn then starts from a small context, rather than resending the whole conversation once the cache has gone cold. It is on by default for the operator's own chat (including the Admin help chat), also after an agent's message or a scheduled run in it, and off for every other kind: a session an agent starts, a scheduled task, a hook, an app on the API, another instance's chat, and a contact's or a group's chat on a channel. It applies only where the route's prompt cache lasts long enough to be worth it.
+- **Compacting while idle.** While the session sits unused, it is compacted just before the provider's prompt cache for it expires, if the conversation is past idle's percent of the room above the base prompt (built-in default 30, or 60 for an arc's operator chat). Its next turn then starts from a small context, rather than resending the whole conversation once the cache has gone cold. It is on by default for the operator's own chat (including the Admin help chat), also after an agent's message or a scheduled run in it, and off for every other kind: a session an agent starts outside an arc, a scheduled task, a hook, an app on the API, another instance's chat, and a contact's or a group's chat on a channel. A lead started with explicit compaction settings (`arc-setup`, `arc-operator-chat`) keeps them; otherwise every lead, worker and helper started inside an arc gets idle compaction on at 35% by default when created unless the start or configuration sets idle otherwise (coding harnesses compact themselves). It applies only where the route's prompt cache lasts long enough to be worth it.
 
 ## Read before you change
 
@@ -54,7 +54,7 @@ Change a session's values only for a reason, since they decide what it costs.
 
 A value out of range is refused with the range, and nothing changes. `set` and `clear` answer with the read after the change.
 
-A change applies from the session's next run, not the turn that is running now, and the session is sent one notice saying what changed ("Compaction settings changed by the agent: ...").
+A change applies from the session's next run, not the turn that is running now, and the session is sent one notice saying what changed ("Compaction settings changed by the agent: ..."). A trigger set below what the session already holds compacts it on that run, without the notices that usually come first: tell the session before you set it, so it can tidy.
 
 ## Whose settings
 

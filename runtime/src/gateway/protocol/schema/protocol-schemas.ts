@@ -94,7 +94,6 @@ import {
   ProvidersRetargetParamsSchema,
   ProvidersSetBillingParamsSchema,
   ProvidersSetModelBillingParamsSchema,
-  ProvidersSetRouterBillingParamsSchema,
   ProvidersRedeemPlaceGrantParamsSchema,
   ProvidersSetParamsSchema,
   ProvidersTestParamsSchema,
@@ -128,6 +127,7 @@ import {
   ToolsCatalogParamsSchema,
   ToolsCatalogResultSchema,
 } from "./agents-models-skills.js";
+import { AuthRenewParamsSchema, AuthRenewResultSchema } from "./auth.js";
 import {
   ChannelPairApproveParamsSchema,
   ChannelPairApproveResultSchema,
@@ -296,6 +296,8 @@ export const ProtocolSchemas = {
   ResponseFrame: ResponseFrameSchema,
   EventFrame: EventFrameSchema,
   GatewayFrame: GatewayFrameSchema,
+  AuthRenewParams: AuthRenewParamsSchema,
+  AuthRenewResult: AuthRenewResultSchema,
   PresenceEntry: PresenceEntrySchema,
   StateVersion: StateVersionSchema,
   Snapshot: SnapshotSchema,
@@ -450,7 +452,6 @@ export const ProtocolSchemas = {
   ProvidersRetargetParams: ProvidersRetargetParamsSchema,
   ProvidersSetBillingParams: ProvidersSetBillingParamsSchema,
   ProvidersSetModelBillingParams: ProvidersSetModelBillingParamsSchema,
-  ProvidersSetRouterBillingParams: ProvidersSetRouterBillingParamsSchema,
   ProvidersRedeemPlaceGrantParams: ProvidersRedeemPlaceGrantParamsSchema,
   ProvidersTestParams: ProvidersTestParamsSchema,
   ProvidersDiscoverParams: ProvidersDiscoverParamsSchema,

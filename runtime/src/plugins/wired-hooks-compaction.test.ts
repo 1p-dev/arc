@@ -174,10 +174,10 @@ describe("compaction hook wiring", () => {
         },
       },
       {
-        // The completed entry carries the model's instruction to continue
-        // (ccc0d24aa, operator ruling 2026-09-16), not a bare status line.
+        // The completed entry carries the model's post-compaction check and
+        // continuation instruction (operator ruling 2026-09-16, amended 2026-12-01).
         content:
-          "[system] The conversation was compacted once, here: the summary and the messages between it and this notice come from before the compaction, so a step both show happened once; continue where you left off.",
+          "[system] The conversation was compacted once, here: the summary and the messages between it and this notice come from before the compaction, so a step both show happened once. If your instructions, skills or pins give you checks to run after a compaction, run them now, before anything else, including any message that follows this notice; then continue where you left off.",
         playerOneSystem: {
           type: "compaction",
           data: {

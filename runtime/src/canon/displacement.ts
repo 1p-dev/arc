@@ -42,7 +42,20 @@ export type DisplacementReason =
   | RouteDroppedModel["reason"]
   | "provider_switched_off"
   | "model_ignored"
-  | "not_allowed";
+  | "not_allowed"
+  /**
+   * The chat is pinned to Player One AI (`player-one-provider/player-one-ai`) and this install no longer has it: its
+   * plan went (own AI connected, a check found none). The pin is kept and serves again if the plan comes back.
+   */
+  | "plan_model_gone"
+  /**
+   * The chat is pinned to one of Player One Provider's own rows while a Player One AI plan holds a model, which the
+   * provider then offers alone. The pin is kept and serves again when the plan goes.
+   */
+  | "plan_hides_model";
+
+/** The plan model's notice, before the model the chat now uses (A-1201-11). Its own name, never the real model's. */
+const PLAYER_ONE_AI_GONE = "Player One AI is no longer on this install,";
 
 /** Operator-intent reasons whose displacement is not news on a default chat. */
 const SILENT_ON_DEFAULT: ReadonlySet<DisplacementReason> = new Set<DisplacementReason>([
@@ -88,6 +101,8 @@ export function formatDisplacementDetail(params: {
   from: string;
   /** With `account_not_routable`: the model is allowed, but its account bills and was never allowed for chat. */
   needsOk?: boolean;
+  /** With `plan_model_gone`: the model the chat now uses, `<provider>/<model>`. */
+  to?: string;
 }): string | undefined {
   if (params.reason === "account_not_routable" && params.needsOk) {
     return `You allowed ${params.from} for chat, but its account bills and was never allowed for chat, so it needs your OK first: Allow on Agent Models`;
@@ -103,6 +118,10 @@ export function formatDisplacementDetail(params: {
       return `The accounts of ${params.from}'s provider are used for chat only when you pick them`;
     case "model_not_routable":
       return `You've switched ${params.from} off for chat`;
+    case "plan_model_gone":
+      return `${PLAYER_ONE_AI_GONE} so this chat now uses ${params.to ?? "the default model"}`;
+    case "plan_hides_model":
+      return `${params.from} is not offered while Player One AI is on this install, so this chat now uses ${params.to ?? "the default model"}`;
     default:
       return undefined;
   }
@@ -177,6 +196,10 @@ export function describeTraceReason(
     case "flagged_unavailable":
     case "model_not_found":
       return "model not found";
+    case "plan_model_gone":
+      return "no longer on this install";
+    case "plan_hides_model":
+      return "not offered while Player One AI is on this install";
     case "not_in_catalog":
       return "not in the model catalogue";
     case "unparseable":
@@ -260,6 +283,10 @@ function describeSelectedModelReason(
       return "Selected model not found";
     case "not_in_catalog":
       return "Selected model not in the model catalogue";
+    case "plan_model_gone":
+      return "Selected model is no longer on this install";
+    case "plan_hides_model":
+      return "Selected model is not offered while Player One AI is on this install";
     case "unparseable":
       return "Selected model reference invalid";
     case "provider_not_connected":

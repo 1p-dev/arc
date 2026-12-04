@@ -1,3 +1,4 @@
+import { isPlayerOnePlanAccount } from "../../canon/player-one-plans.js";
 import { coerceSecretRef, normalizeSecretInputString } from "../../config/types.secrets.js";
 import type { AuthProfileCredential } from "./types.js";
 
@@ -26,6 +27,16 @@ export function resolveTokenExpiryState(expires: unknown, now = Date.now()): Tok
  */
 export function isManagedInfrastructureCredential(credential: AuthProfileCredential): boolean {
   return credential.metadata?.vaultManaged?.startsWith("managed-infrastructure-") === true;
+}
+
+/**
+ * A profile the platform owns rather than the operator: an infrastructure key
+ * (`isManagedInfrastructureCredential`) or a Player One AI plan account
+ * (`canon/player-one-plans.ts`, which this install's platform gave it). A backup
+ * never carries one into another install, and a restore keeps the target's own.
+ */
+export function isPlatformOwnedProfile(profileId: string, entry: AuthProfileCredential): boolean {
+  return isManagedInfrastructureCredential(entry) || isPlayerOnePlanAccount(profileId);
 }
 
 function hasConfiguredSecretRef(value: unknown): boolean {

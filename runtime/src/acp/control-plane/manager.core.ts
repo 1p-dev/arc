@@ -937,6 +937,9 @@ export class AcpSessionManager {
         mode: input.mode,
         cwd: effectiveCwd,
       });
+      if (start.handOver && delivered && !input.resumeSessionId?.trim()) {
+        this.logHarnessHandOver({ sessionKey, via: "systemPrompt", handOver: start.handOver });
+      }
       return {
         runtime,
         handle,
@@ -1414,6 +1417,9 @@ export class AcpSessionManager {
           ? (await this.harnessSessionStart({ cfg: input.cfg, sessionKey, cwd: resolveAcpSessionCwd(meta) })).handOver
           : undefined;
         handOverDelivered = handOver?.hash;
+        if (handOver) {
+          this.logHarnessHandOver({ sessionKey, via: "first-prompt", handOver });
+        }
         // A hand-over carries the skill itself, so it is loaded here only for the first-prompt brief.
         const arcSkill =
           carriesOperatorPrompt && !handOver ? await this.harnessArcSkillOf(sessionKey, connectedToPlayerOneMcp) : {};
@@ -1435,6 +1441,9 @@ export class AcpSessionManager {
                     connected: connectedToPlayerOneMcp,
                     keys: this.harnessKeysOf(input.cfg, sessionKey),
                     ...arcSkill,
+                    ...(this.harnessPairedPartnerOf(input.cfg, sessionKey)
+                      ? { pairedPartner: this.harnessPairedPartnerOf(input.cfg, sessionKey) }
+                      : {}),
                   }),
                   operatorPackages,
                 )
@@ -2178,6 +2187,7 @@ export class AcpSessionManager {
             agent,
             mode,
             ...(resumeSessionId ? { resumeSessionId } : {}),
+            ...(params.backendWait ? { waitForComputer: params.backendWait } : {}),
             ...harnessEnsureInputs({ start, cwd, delivered }),
           }),
         fallbackCode: "ACP_SESSION_INIT_FAILED",
@@ -2285,6 +2295,9 @@ export class AcpSessionManager {
       appliedControlSignature: undefined,
       resumed,
     });
+    if (start.handOver && delivered && !resumed) {
+      this.logHarnessHandOver({ sessionKey: params.sessionKey, via: "systemPrompt", handOver: start.handOver });
+    }
     return {
       runtime,
       handle: nextHandle,
@@ -2856,6 +2869,28 @@ export class AcpSessionManager {
     return manager ? harnessManagerName(manager, readEntry) : undefined;
   }
 
+  /** The paired teammate set by `teammate(action="start", pairWith=...)` when still under the same manager. */
+  private harnessPairedPartnerOf(
+    cfg: PlayerOneConfig,
+    sessionKey: string,
+  ): { sessionKey: string; name: string; managerName: string } | undefined {
+    const readEntry = (key: string) => this.deps.readSessionEntry({ cfg, sessionKey: key })?.entry;
+    const entry = readEntry(sessionKey);
+    const manager = harnessSessionStarter(entry);
+    const pair = entry?.pairedWith;
+    if (!manager || !pair?.sessionKey?.trim() || !pair?.pairedBy?.trim()) {
+      return undefined;
+    }
+    if (pair.pairedBy.trim().toLowerCase() !== manager.trim().toLowerCase()) {
+      return undefined;
+    }
+    return {
+      sessionKey: pair.sessionKey.trim(),
+      name: harnessManagerName(pair.sessionKey.trim(), readEntry),
+      managerName: harnessManagerName(manager, readEntry),
+    };
+  }
+
   /** The keys this session was started with (`teammate` start, `keys`): ids and variable names, never values. */
   private harnessKeysOf(cfg: PlayerOneConfig, sessionKey: string): HarnessKeyRef[] {
     return readHarnessKeyRefs(this.deps.readSessionEntry({ cfg, sessionKey })?.entry?.harnessKeys);
@@ -2906,6 +2941,17 @@ export class AcpSessionManager {
       return await this.deps.harnessSessionStart(params);
     }
     return await (await import("./manager.hand-over.js")).readHarnessSessionStart(params);
+  }
+
+  /** One structured line per hand-over delivery so operators and logs can see what reached the harness. */
+  private logHarnessHandOver(params: {
+    sessionKey: string;
+    via: "systemPrompt" | "first-prompt";
+    handOver: NonNullable<HarnessSessionStart["handOver"]>;
+  }): void {
+    log.info(
+      `evt=harness_hand_over session=${params.sessionKey} via=${params.via} hash=${params.handOver.hash} inArc=${Boolean(params.handOver.inArc)} arcSkill=${Boolean(params.handOver.arcSkill)}`,
+    );
   }
 
   /** Connects the session to Player One's MCP when it should be; see `connectHarnessSessionMcp`. */

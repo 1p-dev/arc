@@ -17,6 +17,7 @@ import {
 import { getSessionTranscriptSeqForEntry, installSessionTranscriptSeqTracker } from "../sessions/transcript-seq.js";
 import { stampExternalUserCustomMessageTurn, stampExternalUserMessageTurn } from "../sessions/turn-stamping.js";
 import { HARD_MAX_TOOL_RESULT_CHARS, truncateToolResultMessage } from "./pi-embedded-runner/tool-result-truncation.js";
+import { carryInternalServedModel } from "./providers/served-model-capture.js";
 import { redactSensitiveToolResult } from "./sensitive-tool-result.js";
 import { createPendingToolCallState } from "./session-tool-result-state.js";
 import { makeMissingToolResult, sanitizeToolCallInputs } from "./session-transcript-repair.js";
@@ -84,6 +85,26 @@ function normalizePersistedToolResultName(message: AgentMessage, fallbackName?: 
   return toolResult;
 }
 
+function stripAssistantTextBlocksForPersistence(message: AgentMessage): AgentMessage {
+  if ((message as { role?: unknown }).role !== "assistant") {
+    return message;
+  }
+  const content = (message as { content?: unknown }).content;
+  if (!Array.isArray(content)) {
+    return message;
+  }
+  const filtered = content.filter(
+    (block) => !(block && typeof block === "object" && (block as { type?: unknown }).type === "text"),
+  );
+  if (filtered.length === content.length) {
+    return message;
+  }
+  return {
+    ...(message as unknown as Record<string, unknown>),
+    content: filtered,
+  } as unknown as AgentMessage;
+}
+
 /**
  * Return the unguarded appendMessage implementation for a session manager.
  */
@@ -114,6 +135,13 @@ export function installSessionToolResultGuard(
      * Defaults to true.
      */
     allowSyntheticToolResults?: boolean;
+    /**
+     * Omit assistant text from JSONL persistence (used by hidden
+     * `pre-compaction-check` turns): text-only closing assistant rows are not
+     * persisted, and `text` blocks are stripped from tool-calling assistant
+     * rows while preserving `toolCall` blocks for tool-result pairing.
+     */
+    omitAssistantTextPersistence?: boolean;
     /**
      * Synchronous hook invoked before any message is written to the session JSONL.
      * If the hook returns { block: true }, the message is silently dropped.
@@ -310,15 +338,25 @@ export function installSessionToolResultGuard(
       flushPendingToolResults();
     }
 
-    const finalMessage = applyBeforeWriteHook(persistMessage(redactRunNoticeMessage(nextMessage)));
-    if (!finalMessage) {
+    const hookMessage = applyBeforeWriteHook(persistMessage(redactRunNoticeMessage(nextMessage)));
+    if (!hookMessage) {
       return undefined;
+    }
+    let finalMessage = hookMessage;
+    if (nextRole === "assistant" && opts?.omitAssistantTextPersistence) {
+      if (toolCalls.length === 0) {
+        return undefined;
+      }
+      finalMessage = stripAssistantTextBlocksForPersistence(finalMessage);
     }
     const stampedMessage = stampExternalUserMessageTurn({
       sessionManager,
       sessionKey: opts?.sessionKey,
       message: finalMessage,
     });
+    if (nextRole === "assistant") {
+      carryInternalServedModel(message, stampedMessage);
+    }
     const result = originalAppend(stampedMessage as never);
 
     const sessionFile = (sessionManager as { getSessionFile?: () => string | null }).getSessionFile?.();

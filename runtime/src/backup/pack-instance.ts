@@ -80,6 +80,7 @@ import {
   measureTableRows,
   openDatabaseCopy,
   redactDatabaseCopy,
+  stripUsageServedModelFromSnapshot,
 } from "./instance-databases.js";
 import { packVaultForBackup } from "./instance-vault.js";
 import type { ManifestEntity } from "./manifest.js";
@@ -697,6 +698,9 @@ async function packDatabaseSnapshots(state: PackState, roots: InstanceRoots, tem
     }
     const copy = join(tempDir, `snapshot-${index++}-${basename(path)}`);
     const { userVersion } = await createSqliteSnapshot(source, copy);
+    if (root === "state" && path === "usage.db") {
+      stripUsageServedModelFromSnapshot(copy);
+    }
     let maskedValues = 0;
     if (ctx.includeSecrets) {
       await finishDatabaseCopy(copy);

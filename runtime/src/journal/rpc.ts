@@ -43,6 +43,7 @@ const APPEND_PARAMS = new Set([
   "idempotencyKey",
   // Checked with the rest by the one validator (`fields.ts`), as the `journal` tool's is.
   "headline",
+  "waitsOn",
 ]);
 const QUERY_PARAMS = new Set([
   "sessionKey",

@@ -459,11 +459,19 @@ async function prompt(id, params) {
     if (text.includes("#near-full")) {
       update(params.sessionId, { sessionUpdate: "usage_update", used: 990_000, size: 1_000_000 });
     }
-    // `#hunt`: 41 code searches with no memory search, each ending while t1 still runs (a memory nudge's R1).
+    // `#hunt`: 61 code searches with no memory search, each ending while t1 still runs (a memory nudge's R1).
     if (text.includes("#hunt")) {
-      for (let n = 0; n < 41; n++) {
+      for (let n = 0; n < 61; n++) {
         const toolCallId = `h${n}`;
         update(params.sessionId, { sessionUpdate: "tool_call", toolCallId, title: `grep -rn x${n}`, kind: "execute" });
+        update(params.sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: "completed" });
+      }
+    }
+    // `#drift-200`: 199 non-hunting read calls while t1 runs (200 tool calls total), for the 200-step drift nudge.
+    if (text.includes("#drift-200")) {
+      for (let n = 0; n < 199; n++) {
+        const toolCallId = `d${n}`;
+        update(params.sessionId, { sessionUpdate: "tool_call", toolCallId, title: `Read f${n}.ts`, kind: "read" });
         update(params.sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: "completed" });
       }
     }

@@ -206,7 +206,15 @@ describe("openai plugin", () => {
       ),
     ).toEqual(["openai", "openai-codex"]);
     expect(speechProviders).toHaveLength(1);
-    expect(mediaProviders).toHaveLength(1);
+    // Describing images on the plan too (T-1201): `openai-codex` reads images with the ChatGPT sign-in's models.
+    expect(mediaProviders).toHaveLength(2);
+    expect(
+      mediaProviders.map(
+        (provider) =>
+          // oxlint-disable-next-line typescript/no-explicit-any
+          (provider as any).id,
+      ),
+    ).toEqual(["openai", "openai-codex"]);
     // Two image surfaces on the same OpenAI account, deliberately distinct:
     // `openai` bills API credits via the Images API, `openai-codex` spends the
     // connected ChatGPT plan's quota via OAuth.

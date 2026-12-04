@@ -282,11 +282,11 @@ export function ProviderStatusTileFace({
           family={tab.chip.family}
           providerId={tab.chip.provider?.provider ?? headerChipProviderId(tab.chip)}
           usageKind={tab.chip.provider?.usageKind ?? tab.chip.usageKind}
-          company={tab.chip.routerFamily?.company}
+          company={tab.chip.routerAccount?.company}
         />
       }
       name={tab.label}
-      via={tab.chip.routerFamily ? `via ${tab.chip.routerFamily.routerLabel}` : undefined}
+      // No "via CLIProxyAPI" line on the small tile (Frank, 1 Dec 16:26): the detail says where the account comes from.
       selected={selected}
       mark={mark}
       value={tileValueText(state)}

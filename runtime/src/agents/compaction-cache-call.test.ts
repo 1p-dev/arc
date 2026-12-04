@@ -436,4 +436,44 @@ describe("how far back the call may cut on the route's cache", () => {
       setSystemUsageSink(null);
     }
   });
+
+  it("keeps the provider's reasoning token count on the usage record and logs it when present", async () => {
+    const logs = captureVerboseLogs();
+    try {
+      const { agent } = makeAgent([
+        answer({
+          usage: {
+            input: 1_843,
+            cacheRead: 729_059,
+            cacheWrite: 0,
+            output: 28_123,
+            reasoning: 11_436,
+            totalTokens: 759_025,
+          },
+        } as never),
+      ]);
+
+      const result = await run(agent);
+
+      expect(result).toMatchObject({
+        ok: true,
+        usage: { input: 1_843, output: 28_123, cacheRead: 729_059, cacheWrite: 0, reasoning: 11_436 },
+      });
+      expect(logs.text()).toContain("output=28123");
+      expect(logs.text()).toContain("reasoning=11436");
+    } finally {
+      logs.restore();
+    }
+  });
+
+  it("omits reasoning on the usage record when the provider does not report it", async () => {
+    const { agent } = makeAgent([answer()]);
+
+    const result = await run(agent);
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.usage).not.toHaveProperty("reasoning");
+    }
+  });
 });

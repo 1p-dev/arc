@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { emitArcChanged } from "../arc-live/events.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveProjectIdByIdOrName } from "../projects/store.js";
 import { readJournalBranch, type JournalBranchReader } from "./branch.js";
 import { JOURNAL_ALL_PROJECTS, parseJournalWrite, type JournalStatus, type JournalWriteFields } from "./fields.js";
@@ -8,6 +9,7 @@ import type { JournalScopeResolved } from "./query-plan.js";
 import { parseJournalRead } from "./read-filters.js";
 import type { JournalPage } from "./read-page.js";
 import { createJournalStore, type JournalStore, type NewJournalEntry } from "./store.js";
+import type { WaitRefCheck } from "./wait-refs.js";
 
 /**
  * The arc journal's two operations, shared by the `journal` tool and the
@@ -24,6 +26,21 @@ export type JournalServiceDeps = {
   branch: JournalBranchReader;
   /** A project's id from its id or exact name; null when it names no single project. */
   findProject: (idOrName: string) => string | null;
+  /**
+   * A named wait's ref, read where it lives and held nowhere (`wait-refs.ts`). Absent, a write's wait is checked for
+   * its shape only.
+   */
+  checkWait?: (
+    writer: string,
+    wait: NonNullable<NewJournalEntry["waitsOn"]>,
+    context: { project: string | null; nowMs: number },
+  ) => Promise<WaitRefCheck>;
+  /**
+   * Called after a non-duplicate entry commits: wakes open `task` waiters when a task's status changed, cancels
+   * superseded `time` waits for that task, and schedules a `journal-wait` durable wake when the entry waits on a
+   * `time` (`gateway/wait-wakes.ts`).
+   */
+  afterAppend?: (entry: NewJournalEntry, written: { id: number; at: number }) => Promise<void>;
 };
 
 /** `resolveProjectIdByIdOrName`, with a name that matches no project, or several, as null. */
@@ -52,6 +69,19 @@ export function defaultJournalServiceDeps(): JournalServiceDeps {
     identify: identifyJournalSession,
     branch: readJournalBranch,
     findProject: findProjectInStore,
+    checkWait: async (writer, wait, context) => {
+      // Loaded on the first write that names a wait: the stores it reads are no journal importer's to load.
+      const { checkWaitRef } = await import("./wait-refs.runtime.js");
+      return checkWaitRef(writer, wait, context);
+    },
+    afterAppend: async (entry, written) => {
+      if (!entry.taskId && entry.waitsOn?.kind !== "time") {
+        return;
+      }
+      // Loaded lazily on a write that can wake or schedule a wait: keeps session-input out of journal's import graph.
+      const { notifyJournalWriteWaiters } = await import("../gateway/wait-wakes.runtime.js");
+      await notifyJournalWriteWaiters(entry, written);
+    },
   };
 }
 
@@ -88,6 +118,8 @@ export type JournalQueryResult =
     }
   | JournalRefusal;
 
+const log = createSubsystemLogger("journal");
+
 const unknownSession = (sessionKey: string): JournalRefusal => ({
   ok: false,
   code: "unknown_session",
@@ -118,6 +150,8 @@ function duplicateKey(callerKey: string | null, fields: JournalWriteFields): str
         fields.files,
         // Only when given, so a write without one keeps the key it had before headlines existed.
         ...(fields.headline ? [fields.headline] : []),
+        // The same: a write naming no wait keeps the key it had before waits existed.
+        ...(fields.waitsOn ? [fields.waitsOn.kind, fields.waitsOn.ref] : []),
       ]),
     )
     .digest("base64url")
@@ -132,7 +166,8 @@ function entryOf(
   params: WriteParams,
   deps: JournalServiceDeps,
 ): { ok: true; entry: NewJournalEntry; identity: JournalIdentity; warning: string | null } | JournalRefusal {
-  const fields = parseJournalWrite(params.raw);
+  const at = deps.now();
+  const fields = parseJournalWrite(params.raw, { nowMs: at });
   if (!fields.ok) {
     return { ok: false, code: "invalid_field", field: fields.field, message: fields.message };
   }
@@ -141,7 +176,7 @@ function entryOf(
     return unknownSession(params.sessionKey);
   }
   const entry: NewJournalEntry = {
-    at: deps.now(),
+    at,
     who: identity.who,
     sessionKey: identity.sessionKey,
     managerKey: identity.managerKey,
@@ -160,6 +195,7 @@ function entryOf(
     project: identity.project,
     runtime: false,
     headline: fields.value.headline ?? null,
+    waitsOn: fields.value.waitsOn ?? null,
   };
   return { ok: true, entry, identity, warning: fields.value.warning };
 }
@@ -173,16 +209,42 @@ export async function appendJournalEntry(
   if (!made.ok) {
     return made;
   }
-  const written = await deps.store.append(made.entry);
+  let warning = made.warning;
+  let entry = made.entry;
+  // A replay is answered as one before the wait is checked again: what it names may have moved on since the write it
+  // repeats (review of #722).
+  if (entry.waitsOn && deps.checkWait && !deps.store.findReplay?.(entry)) {
+    const checked = await deps.checkWait(entry.sessionKey, entry.waitsOn, { project: entry.project, nowMs: entry.at });
+    if (!checked.ok) {
+      return { ok: false, code: "invalid_field", field: "waitsOn.ref", message: checked.message };
+    }
+    if (checked.warning) {
+      warning = warning ? `${warning} ${checked.warning}` : checked.warning;
+    }
+    if (checked.ref && checked.ref !== entry.waitsOn.ref) {
+      // Stored as the store names it (a session's canonical key), so a later lookup by it matches.
+      entry = { ...entry, waitsOn: { ...entry.waitsOn, ref: checked.ref } };
+    }
+  }
+  const written = await deps.store.append(entry);
   if (!written.duplicate) {
-    announceEntry(made.entry, written.id);
+    announceEntry(entry, written.id);
+    if (deps.afterAppend) {
+      try {
+        await deps.afterAppend(entry, written);
+      } catch (error) {
+        log.warn(
+          `journal wait wake failed after entry ${written.id}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
   }
   return {
     ok: true,
     ...written,
     identity: made.identity,
-    taskId: made.entry.taskId,
-    ...(made.warning ? { warning: made.warning } : {}),
+    taskId: entry.taskId,
+    ...(warning ? { warning } : {}),
   };
 }
 

@@ -50,6 +50,10 @@ export type TerminalModelFailurePresentation = {
     // runtime/src/agents/model-fallback-failure.ts.
     path: "/admin/accounts" | "/admin/models" | "/";
   };
+  /** Further ways on beside `action`: an https page outside Arc or an Arc path.
+   *  Only the Player One AI used-up card sends them ("Buy a plan"); mirrors
+   *  runtime/src/agents/model-fallback-failure.ts. */
+  links?: Array<{ label: string; href: string }>;
   attempts: ModelFailureAttempt[];
   availableProviders: Array<{ provider: string; label: string }>;
   /** Canon-composed explanation of the whole turn, rendered verbatim in the
@@ -68,6 +72,29 @@ export type TerminalModelFailurePresentation = {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+/** A link the card may draw: an https page, or a path inside Arc. Anything else is dropped. */
+export function isSafeFailureLinkHref(href: string): boolean {
+  if (href.startsWith("/") && !href.startsWith("//")) {
+    return true;
+  }
+  try {
+    return new URL(href).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function parseFailureLinks(value: unknown[]): Array<{ label: string; href: string }> {
+  return value.flatMap((link) =>
+    isRecord(link) &&
+    typeof link.label === "string" &&
+    typeof link.href === "string" &&
+    isSafeFailureLinkHref(link.href)
+      ? [{ label: link.label, href: link.href }]
+      : [],
+  );
 }
 
 export function parseTerminalModelFailure(value: unknown): TerminalModelFailurePresentation | null {
@@ -127,6 +154,7 @@ export function parseTerminalModelFailure(value: unknown): TerminalModelFailureP
       errors: value.errors.filter(isRecord) as Array<Record<string, unknown>>,
     }),
     ...(typeof value.remedy === "string" && { remedy: value.remedy }),
+    ...(Array.isArray(value.links) && { links: parseFailureLinks(value.links) }),
     title: value.title,
     message: value.message,
     action: {

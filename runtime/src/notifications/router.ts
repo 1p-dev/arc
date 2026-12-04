@@ -35,13 +35,20 @@ import {
   normalizeNotificationLevel,
   type NotificationChannel,
   type NotificationChannelDeclaration,
+  type NotificationDeliveryCheckContext,
   type NotificationDeliveryInput,
   type NotificationDeliveryRecord,
   type NotificationDeliveryResult,
   type NotificationLevel,
   type NotificationTarget,
+  type NotificationTargetFailure,
 } from "./contract.js";
-import { readChannelDeclaration } from "./declarations.js";
+import {
+  normalizeNotificationAddress,
+  readChannelDeclaration,
+  resolveNotificationTargetAddress,
+} from "./declarations.js";
+import { defaultNotificationTargetAddress } from "./formatting.js";
 import {
   DEFAULT_CONTACT_LEVEL_RULE,
   DEFAULT_ONE_AFTER_ANOTHER_WAIT_MS,
@@ -123,6 +130,13 @@ export type RouteChannelDeliveredParams = {
   readonly result: NotificationDeliveryResult;
 };
 
+export type ExcludedNotificationTarget = {
+  readonly channel: string;
+  readonly accountId?: string | null;
+  readonly address?: string | null;
+  readonly rowId?: string | null;
+};
+
 export type RouteNotificationOptions = {
   /** Optional pre-loaded card rows (for unit tests or synthetic config seams). */
   readonly cardRows?: readonly ContactChannelCardRow[];
@@ -147,11 +161,19 @@ export type RouteNotificationOptions = {
    */
   readonly reportMissingExplicit?: boolean;
   /**
-   * Optional channel ids already delivered for this item (used by escalation
+   * Optional channel ids already delivered for this item without per-target
+   * delivery records (e.g. self-registered `in-app`/`push`, used by escalation
    * sweeps so a mode switch from `one-after-another` to `all-at-once` never
    * sends a second alert to an already-notified channel like `in-app`, P3-2).
    */
   readonly excludeChannels?: readonly string[];
+  /**
+   * Optional per-target deliveries already sent for this item (sourced from
+   * `operator_request_deliveries`). Excludes only the already-delivered rows/targets
+   * rather than whole channel ids so a later step on the same channel with a
+   * different row (e.g. `["row:<email 1>", "telegram", "row:<email 2>"]`) still delivers.
+   */
+  readonly excludeTargets?: readonly ExcludedNotificationTarget[];
   /**
    * Optional fallback sender used only when a channel is not registered in the
    * notification channel registry (legacy test seams).
@@ -190,12 +212,13 @@ type ChannelSnapshot = {
 function snapshotRegisteredChannels(): ChannelSnapshot {
   const byId = new Map<string, ChannelSnapshotEntry>();
   const declarations: NotificationChannelDeclaration[] = [];
+  const checkContext: NotificationDeliveryCheckContext = { snapshotCache: new Map<symbol, unknown>() };
   for (const channel of listNotificationChannels()) {
     const id = normalizeNotificationChannelId(channel.id);
     if (!id || byId.has(id)) {
       continue;
     }
-    const declaration = readChannelDeclaration(channel);
+    const declaration = readChannelDeclaration(channel, checkContext);
     if (!declaration) {
       continue;
     }
@@ -515,6 +538,71 @@ function withCanonicalChannelTag(tags: readonly string[], channelId: string): re
   return [...tags.slice(0, insertAt), channelTag, ...tags.slice(insertAt)];
 }
 
+async function dispatchStepSendTest(
+  step: NotificationRouteStep,
+  recipientContactId: string,
+): Promise<NotificationDeliveryResult> {
+  const channel = step.channel;
+  if (!channel?.sendTest) {
+    return { ok: false, error: step.unavailableReason ?? "channel_not_registered" };
+  }
+  if (step.targets.length === 0) {
+    return await channel.sendTest({ recipientId: recipientContactId });
+  }
+  if (step.targets.length === 1) {
+    const target = step.targets[0];
+    const accountId = target.account?.trim() || target.accountId?.trim() || undefined;
+    return await channel.sendTest({
+      recipientId: recipientContactId,
+      target,
+      ...(accountId ? { accountId } : {}),
+    });
+  }
+  const deliveries: NotificationDeliveryRecord[] = [];
+  const failedTargets: NotificationTargetFailure[] = [];
+  for (let i = 0; i < step.targets.length; i += 1) {
+    const target = step.targets[i];
+    const targetLabel = target.label?.trim() || `#${i}`;
+    const accountId = target.account?.trim() || target.accountId?.trim() || undefined;
+    try {
+      const outcome = await channel.sendTest({
+        recipientId: recipientContactId,
+        target,
+        ...(accountId ? { accountId } : {}),
+      });
+      if (outcome.ok) {
+        if (outcome.deliveries?.length) {
+          deliveries.push(...outcome.deliveries);
+        }
+        if (outcome.failedTargets?.length) {
+          failedTargets.push(...outcome.failedTargets);
+        }
+      } else if (outcome.failedTargets?.length) {
+        failedTargets.push(...outcome.failedTargets);
+      } else {
+        failedTargets.push({ target: targetLabel, error: outcome.error || "send_failed" });
+      }
+    } catch (error) {
+      failedTargets.push({
+        target: targetLabel,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  if (deliveries.length > 0 || failedTargets.length < step.targets.length) {
+    return {
+      ok: true,
+      ...(deliveries.length > 0 ? { deliveries } : {}),
+      ...(failedTargets.length > 0 ? { failedTargets } : {}),
+    };
+  }
+  return {
+    ok: false,
+    error: failedTargets[0]?.error ?? "send_failed",
+    ...(failedTargets.length > 0 ? { failedTargets } : {}),
+  };
+}
+
 async function dispatchStep(
   step: NotificationRouteStep,
   item: NotificationRouteItem,
@@ -522,19 +610,21 @@ async function dispatchStep(
   options?: RouteNotificationOptions,
 ): Promise<StepDispatchOutcome> {
   const level = plan.level;
+  const recipientContactId = plan.contactId;
   const tags = withCanonicalChannelTag(item.tags, step.channelId);
   // Only the plan says whether the operator's mode chose this: a caller's own field is dropped.
   const {
     routedByOperatorMode: _callerClaim,
     ...itemFields
   }: NotificationRouteItem & { routedByOperatorMode?: unknown } = item;
+  const idempotencyScope = step.ref !== step.channelId ? step.ref : step.channelId;
   const deliveryInput: NotificationDeliveryInput = {
     ...itemFields,
     tags,
     level,
     ...(plan.viaOperatorMode === true ? { routedByOperatorMode: true } : {}),
     ...(step.targets.length > 0 ? { targets: step.targets } : {}),
-    idempotencyKey: item.idempotencyKey ?? (item.itemId ? `op_${item.itemId}_${step.channelId}` : undefined),
+    idempotencyKey: item.idempotencyKey ?? (item.itemId ? `op_${item.itemId}_${idempotencyScope}` : undefined),
   };
 
   let result: NotificationDeliveryResult;
@@ -542,7 +632,7 @@ async function dispatchStep(
     if (step.channel) {
       result =
         item.kind === "test" && step.channel.sendTest
-          ? await step.channel.sendTest(step.targets[0] ? { target: step.targets[0] } : undefined)
+          ? await dispatchStepSendTest(step, recipientContactId)
           : await step.channel.deliver(deliveryInput);
     } else if (options?.fallbackSender) {
       result = await options.fallbackSender({
@@ -653,6 +743,87 @@ function canAttemptStep(step: NotificationRouteStep, options?: RouteNotification
   return false;
 }
 
+function targetMatchesExcluded(
+  channelId: string,
+  row: ContactChannelCardRow,
+  target: NotificationTarget,
+  excluded: ExcludedNotificationTarget,
+): boolean {
+  const excludedRowId = excluded.rowId?.trim();
+  if (excludedRowId && excludedRowId === row.id) {
+    return true;
+  }
+  const excludedAddr = excluded.address?.trim();
+  if (!excludedAddr) {
+    return false;
+  }
+  const normExcludedAddr = normalizeNotificationAddress(channelId, excludedAddr);
+  if (!normExcludedAddr) {
+    return false;
+  }
+  const resolvedRowAddr =
+    resolveNotificationTargetAddress(channelId, target) ?? defaultNotificationTargetAddress(target) ?? row.address;
+  const normResolvedRowAddr = normalizeNotificationAddress(channelId, resolvedRowAddr);
+  const normRawRowAddr = normalizeNotificationAddress(channelId, row.address);
+  if (normExcludedAddr !== normResolvedRowAddr && normExcludedAddr !== normRawRowAddr) {
+    return false;
+  }
+  const excludedAcc = excluded.accountId?.trim().toLowerCase() ?? "";
+  const rowAcc = (row.account ?? target.account ?? target.accountId ?? "").trim().toLowerCase();
+  if (excludedAcc && rowAcc && excludedAcc !== rowAcc) {
+    return false;
+  }
+  return true;
+}
+
+function applyStepExclusions(
+  step: NotificationRouteStep,
+  excludedChannels: ReadonlySet<string> | null,
+  excludedTargets: readonly ExcludedNotificationTarget[] | null,
+): NotificationRouteStep | null {
+  if (excludedChannels?.has(step.channelId)) {
+    return null;
+  }
+  if (!excludedTargets || excludedTargets.length === 0 || step.targets.length === 0) {
+    return step;
+  }
+  const matchingForChannel = excludedTargets.filter(
+    (entry) => normalizeNotificationChannelId(entry.channel) === step.channelId,
+  );
+  if (matchingForChannel.length === 0) {
+    return step;
+  }
+  const keptRows: ContactChannelCardRow[] = [];
+  const keptTargets: NotificationTarget[] = [];
+  let targetIndex = 0;
+  for (const row of step.rows) {
+    if (row.selfRegistered) {
+      keptRows.push(row);
+      continue;
+    }
+    const target = step.targets[targetIndex++];
+    if (!target) {
+      continue;
+    }
+    if (matchingForChannel.some((excluded) => targetMatchesExcluded(step.channelId, row, target, excluded))) {
+      continue;
+    }
+    keptRows.push(row);
+    keptTargets.push(target);
+  }
+  if (keptTargets.length === 0) {
+    return null;
+  }
+  if (keptTargets.length === step.targets.length) {
+    return step;
+  }
+  return {
+    ...step,
+    rows: keptRows,
+    targets: keptTargets,
+  };
+}
+
 /**
  * Route and deliver one notification item for `(item, level, recipientContactId)`
  * according to the recipient contact's card rows and active mode.
@@ -693,13 +864,15 @@ export async function routeNotification(
   const excludedChannels = options?.excludeChannels
     ? new Set(options.excludeChannels.map((ch) => normalizeNotificationChannelId(ch)).filter(Boolean))
     : null;
+  const excludedTargets = options?.excludeTargets && options.excludeTargets.length > 0 ? options.excludeTargets : null;
 
   if (plan.rule.strategy === "all-at-once") {
     const strict = options?.strictAvailability === true;
     const reportMissing = options?.reportMissingExplicit === true;
     const stepsToDispatch: NotificationRouteStep[] = [];
-    for (const step of plan.steps) {
-      if (excludedChannels?.has(step.channelId)) {
+    for (const rawStep of plan.steps) {
+      const step = applyStepExclusions(rawStep, excludedChannels, excludedTargets);
+      if (!step) {
         continue;
       }
       if (canAttemptStep(step, options)) {
@@ -714,14 +887,9 @@ export async function routeNotification(
           error,
         });
       } else if (
-        step.unavailableReason === "no_target_configured" &&
-        (reportMissing || options?.ruleOverride !== undefined)
+        reportMissing &&
+        (step.unavailableReason === "no_target_configured" || (!step.channel && step.targets.length === 0))
       ) {
-        failedChannels.push({
-          channel: step.channelId,
-          error: "no_target_configured",
-        });
-      } else if (reportMissing && !step.channel && step.targets.length === 0) {
         failedChannels.push({
           channel: step.channelId,
           error: "no_target_configured",
@@ -765,8 +933,9 @@ export async function routeNotification(
 
   if (plan.rule.strategy === "best-one") {
     let deliveredStepIndex: number | null = null;
-    for (const step of plan.steps) {
-      if (excludedChannels?.has(step.channelId) || !canAttemptStep(step, options)) {
+    for (const rawStep of plan.steps) {
+      const step = applyStepExclusions(rawStep, excludedChannels, excludedTargets);
+      if (!step || !canAttemptStep(step, options)) {
         continue;
       }
       attemptedStepIndexes.push(step.index);
@@ -796,8 +965,8 @@ export async function routeNotification(
   const startIdx = Math.max(0, Math.floor(options?.startStepIndex ?? 0));
   let deliveredStepIndex: number | null = null;
   for (let i = startIdx; i < plan.steps.length; i += 1) {
-    const step = plan.steps[i];
-    if (excludedChannels?.has(step.channelId) || !canAttemptStep(step, options)) {
+    const step = applyStepExclusions(plan.steps[i], excludedChannels, excludedTargets);
+    if (!step || !canAttemptStep(step, options)) {
       continue;
     }
     attemptedStepIndexes.push(step.index);

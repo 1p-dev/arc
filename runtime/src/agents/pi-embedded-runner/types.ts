@@ -2,6 +2,7 @@ import type { SessionSystemPromptReport } from "../../config/sessions/types.js";
 import type { AbortReason } from "../abort-reason.js";
 import type { CompactionImpossibleFitReason } from "../compaction-policy.js";
 import type { MessagingToolSend } from "../pi-embedded-messaging.js";
+import type { VirtualAccountFailureTrace } from "../providers/virtual-account-adapter.js";
 import type { CompactOnlyOutcome } from "./run/compact-only.js";
 import type { AssembledPromptInput } from "./run/prompt-dry-run.js";
 
@@ -57,7 +58,11 @@ export type EmbeddedPiRunMeta = {
       | "output_spent_on_thinking"
       | CompactionImpossibleFitReason;
     message: string;
+    /** Structured failure trace (secrets/emails stripped) when a virtual account failed. */
+    failureTrace?: VirtualAccountFailureTrace;
   };
+  /** Structured failure trace (secrets/emails stripped) recorded on a failed virtual-account turn. */
+  virtualAccountFailureTrace?: VirtualAccountFailureTrace;
   /** Stop reason for the agent run (e.g., "completed", "tool_calls"). */
   stopReason?: string;
   /** Structured cancellation cause once the whole run, including fallbacks, is terminal. */

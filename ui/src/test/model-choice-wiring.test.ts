@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  configChangeMovesModelChoice,
   getModelCatalogRevision,
+  MODEL_CHOICE_COALESCE_MS,
   routingEventInvalidatesModelCatalog,
   subscribeModelCatalogRevision,
   wireModelChoiceEvents,
@@ -52,7 +54,12 @@ describe("which gateway events move the model choice", () => {
     expect(routingEventInvalidatesModelCatalog(undefined)).toBe(false);
   });
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("bumps the revision, and tells every reader, on reconnect, config, routing-table and cooldown events", () => {
+    vi.useFakeTimers();
     const client = fakeClient();
     const unwire = wireModelChoiceEvents(client);
     let heard = 0;
@@ -61,22 +68,103 @@ describe("which gateway events move the model choice", () => {
     });
     const start = getModelCatalogRevision();
 
+    // A reconnect bumps at once.
     client.status("connected");
-    client.emit("config.changed", { reasons: ["catalog:providers.setEnabled"] });
-    client.emit("routing.event", { type: "route.table_updated" });
-    client.emit("cooldowns.changed", { type: "set" });
-    expect(getModelCatalogRevision() - start).toBe(4);
+    expect(getModelCatalogRevision() - start).toBe(1);
+
+    for (const fire of [
+      () => client.emit("config.changed", { reasons: ["catalog:providers.setEnabled"] }),
+      () => client.emit("routing.event", { type: "route.table_updated" }),
+      () => client.emit("cooldowns.changed", { type: "set" }),
+    ]) {
+      const before = getModelCatalogRevision();
+      fire();
+      expect(getModelCatalogRevision()).toBe(before);
+      vi.advanceTimersByTime(MODEL_CHOICE_COALESCE_MS);
+      expect(getModelCatalogRevision()).toBe(before + 1);
+    }
     expect(heard).toBe(4);
 
     client.status("reconnecting");
     client.emit("routing.event", { type: "route.resolved" });
     client.emit("sessions.changed", {});
+    vi.advanceTimersByTime(MODEL_CHOICE_COALESCE_MS * 3);
     expect(getModelCatalogRevision() - start).toBe(4);
 
     unsubscribe();
     unwire();
     client.emit("config.changed", {});
+    vi.advanceTimersByTime(MODEL_CHOICE_COALESCE_MS * 3);
     expect(getModelCatalogRevision() - start).toBe(4);
+  });
+
+  it("gathers a burst of events into one bump, and still bumps within the cap during a steady stream", () => {
+    vi.useFakeTimers();
+    const client = fakeClient();
+    const unwire = wireModelChoiceEvents(client);
+    const start = getModelCatalogRevision();
+
+    // One provider edit plus a usage read that moves 20 accounts' cooldowns.
+    client.emit("config.changed", { changedPaths: ["models.providers.x"], hot: true });
+    client.emit("config.changed", { reasons: ["models.providers.x"] });
+    for (let i = 0; i < 20; i += 1) client.emit("cooldowns.changed", { type: "set", profileId: `p${i}` });
+    vi.advanceTimersByTime(MODEL_CHOICE_COALESCE_MS);
+    expect(getModelCatalogRevision() - start).toBe(1);
+
+    // An event every 100 ms for 5 s: one bump per window, not never and not 50 times.
+    for (let t = 0; t < 5_000; t += 100) {
+      client.emit("cooldowns.changed", { type: "set" });
+      vi.advanceTimersByTime(100);
+    }
+    vi.advanceTimersByTime(MODEL_CHOICE_COALESCE_MS);
+    const bumps = getModelCatalogRevision() - start - 1;
+    expect(bumps).toBeGreaterThanOrEqual(Math.floor(5_000 / MODEL_CHOICE_COALESCE_MS) - 1);
+    expect(bumps).toBeLessThanOrEqual(Math.ceil(5_000 / MODEL_CHOICE_COALESCE_MS) + 1);
+
+    // A reconnect folds a waiting bump into its own.
+    client.emit("cooldowns.changed", { type: "set" });
+    const beforeReconnect = getModelCatalogRevision();
+    client.status("connected");
+    vi.advanceTimersByTime(MODEL_CHOICE_COALESCE_MS * 3);
+    expect(getModelCatalogRevision()).toBe(beforeReconnect + 1);
+    unwire();
+  });
+
+  it("ignores a config change that touches no model, agent, credential or routing path", () => {
+    vi.useFakeTimers();
+    const client = fakeClient();
+    const unwire = wireModelChoiceEvents(client);
+    const start = getModelCatalogRevision();
+    client.emit("config.changed", { reasons: ["cron.jobs", "hooks.gmail", "resources.limits"] });
+    client.emit("config.changed", { changedPaths: ["ui.theme", "channels.email"], hot: true });
+    client.emit("config.changed", { reasons: [] });
+    vi.advanceTimersByTime(MODEL_CHOICE_COALESCE_MS * 3);
+    expect(getModelCatalogRevision()).toBe(start);
+    unwire();
+  });
+
+  it("reads which config changes move the model choice from their reasons and paths", () => {
+    for (const payload of [
+      { reasons: ["catalog:flush"] },
+      { reasons: ["auth:providers.changed"] },
+      { reasons: ["models.providers.openai"] },
+      { reasons: ["agents.defaults.models"] },
+      { changedPaths: ["routing.rules"], hot: true },
+      { changedPaths: ["env.vars.OPENAI_API_KEY"], hot: true },
+      { changedPaths: ["auth.profiles.x"], hot: true },
+      {},
+      undefined,
+    ]) {
+      expect(configChangeMovesModelChoice(payload), JSON.stringify(payload)).toBe(true);
+    }
+    for (const payload of [
+      { reasons: ["cron"] },
+      { reasons: ["hooks.gmail", "browser.profiles"] },
+      { changedPaths: ["ui.sidebar", "logging.level"], hot: true },
+      { reasons: [] },
+    ]) {
+      expect(configChangeMovesModelChoice(payload), JSON.stringify(payload)).toBe(false);
+    }
   });
 });
 

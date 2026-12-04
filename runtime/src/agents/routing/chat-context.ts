@@ -8,6 +8,7 @@
  * scope or surface for one run is not known before it, and is not guessed.
  */
 
+import { readSessionProjectId } from "../../projects/pool-read.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
 import { deriveRoutingContextFromSessionKey, type RoutingContext } from "./providers.js";
@@ -17,15 +18,21 @@ export function chatRoutingContext(params: {
   /** The agent the caller names; the session key's agent otherwise. */
   agentId?: string;
   /** The chat's stored row, when it exists yet. */
-  entry?: { subagentRoutingScope?: string };
+  entry?: { subagentRoutingScope?: string; poolId?: string };
+  /** Explicit project ID override when already resolved by the caller. */
+  projectId?: string;
 }): RoutingContext {
   const { sessionKey } = params;
   const scope = params.entry?.subagentRoutingScope?.trim();
+  const poolId = params.entry?.poolId?.trim();
+  const projectId = params.projectId?.trim() || readSessionProjectId(sessionKey);
   return {
     agentId: params.agentId ?? resolveAgentIdFromSessionKey(sessionKey),
     sessionId: sessionKey,
     messageChannel: INTERNAL_MESSAGE_CHANNEL,
     ...deriveRoutingContextFromSessionKey(sessionKey),
     ...(scope ? { scope } : {}),
+    ...(poolId ? { poolId } : {}),
+    ...(projectId ? { projectId } : {}),
   };
 }

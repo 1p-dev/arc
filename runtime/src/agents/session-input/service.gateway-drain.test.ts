@@ -529,6 +529,85 @@ describe("a turn that started is never run a second time", () => {
       held.idempotencyKey,
     ]);
   });
+
+  it("settles an interrupted turn's row from the transcript once its old lease expires even while the restart continuation stays busy", async () => {
+    const cutShort = teammateMessage("mid-turn-stop");
+    let clock = Date.now();
+    const oldTurnStarted = deferred();
+    const oldTurnNeverEnds = deferred();
+
+    const oldService = createGatewaySessionInputDeliveryService({
+      store: createSessionInputQueueStore(getPlayerOneDb()),
+      logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn() },
+      now: () => clock,
+      subagent: {
+        waitForRun: vi.fn(async () => {
+          await oldTurnNeverEnds.promise;
+          return { status: "ok" as const };
+        }),
+      },
+      runFromStoredAuthority: vi.fn(async (params: SubagentRunParams) => {
+        await startEmbeddedRun(params);
+        oldTurnStarted.resolve();
+        return { runId: params.idempotencyKey ?? "run" };
+      }),
+    });
+    instances.push(oldService);
+    oldService.start();
+    await oldService.deliver(cutShort);
+    await oldTurnStarted.promise;
+
+    // Gateway stops while waitForRun is still in flight: row remains leased with attempts=0.
+    nextProcess();
+    expect(queueEntry(cutShort.idempotencyKey)).toMatchObject({
+      status: "processing",
+      row: { attempts: 0 },
+    });
+
+    const continuationStarted = deferred();
+    const continuationFinish = deferred();
+    const newRuns: string[] = [];
+    const newService = createGatewaySessionInputDeliveryService({
+      store: createSessionInputQueueStore(getPlayerOneDb()),
+      logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn() },
+      now: () => clock,
+      subagent: {
+        waitForRun: vi.fn(async () => {
+          await continuationFinish.promise;
+          return { status: "ok" as const };
+        }),
+      },
+      runFromStoredAuthority: vi.fn(async (params: SubagentRunParams) => {
+        newRuns.push(params.clientMessageId ?? "");
+        await startEmbeddedRun(params);
+        continuationStarted.resolve();
+        return { runId: params.idempotencyKey ?? "run" };
+      }),
+    });
+    instances.push(newService);
+    await recoverInterruptedRuns({
+      deliver: (params) => newService.deliver(params),
+      deliverWithRunAuthority: (params, runAuthority) => newService.deliverWithRunAuthority(params, runAuthority),
+    });
+    newService.start();
+    await newService.drainNow();
+    await continuationStarted.promise;
+
+    // Advance past the 30 s lease while the restart continuation is still running.
+    clock += 31_000;
+    await newService.drainNow();
+    await vi.waitFor(() => {
+      expect(newService.deliveryStatus({ sessionKey: CHAT, idempotencyKey: cutShort.idempotencyKey }).status).toBe(
+        "processed",
+      );
+    });
+    expect(createSessionInputQueueStore(getPlayerOneDb()).countQueued(CHAT)).toBe(0);
+    expect(newRuns).toEqual([expect.stringContaining(":gateway-restart:")]);
+
+    continuationFinish.resolve();
+    await newService.waitForIdle();
+    expect(writtenInputs()).toEqual([cutShort.idempotencyKey, expect.stringContaining(":gateway-restart:")]);
+  });
 });
 
 describe("an ordinary failure is not a drain", () => {

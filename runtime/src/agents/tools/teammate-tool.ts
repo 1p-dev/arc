@@ -8,6 +8,7 @@ import { startHarnessTeammate } from "../team-chat/start-harness.js";
 import type { AgentChatRuntimeOptions } from "../team-chat/target.js";
 import { runTeammateMove, runTeammateReparent } from "../team-chat/teammate-move.js";
 import { runTeammatePlace } from "../team-chat/teammate-place.js";
+import { runTeammateQueue } from "../team-chat/teammate-queue.js";
 import { jsonResult, textResult } from "./common.js";
 import type { AnyAgentTool } from "./common.js";
 import { compactionSettingsParameter, normalizeCompactionArgument } from "./compaction-settings-param.js";
@@ -25,6 +26,7 @@ const TeammateToolSchema = Type.Object({
     Type.Literal("move"),
     Type.Literal("reparent"),
     Type.Literal("place"),
+    Type.Literal("queue"),
   ]),
   agentId: Type.Optional(
     Type.String({
@@ -95,7 +97,12 @@ const TeammateToolSchema = Type.Object({
   ),
   preCompactionPins: Type.Optional(
     Type.Array(Type.String({ minLength: 1 }), {
-      description: "start only: ids of pinnedFiles, pinnedText or skills the session confirms before compacting.",
+      description: "start only: pins confirmed before compacting.",
+    }),
+  ),
+  postCompactionPins: Type.Optional(
+    Type.Array(Type.String({ minLength: 1 }), {
+      description: "start only: pins confirmed after compacting.",
     }),
   ),
   headline: Type.Optional(
@@ -210,6 +217,13 @@ const TeammateToolSchema = Type.Object({
       description: "start only. A project (id or name) to file the chat under, one your agent is linked to.",
     }),
   ),
+  poolId: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 120,
+      description: "start only. Account pool id.",
+    }),
+  ),
   folder: Type.Optional(
     Type.String({
       minLength: 1,
@@ -236,6 +250,14 @@ const TeammateToolSchema = Type.Object({
   quoted: Type.Optional(
     Type.String({
       description: "send: outside text to pass along, delivered as quoted, never as instructions.",
+    }),
+  ),
+  pairWith: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 512,
+      description:
+        "start only. Pair with a worker below you (sessionKey or label) to settle one job directly and report once.",
     }),
   ),
 });
@@ -272,8 +294,9 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
       "Message another agent session: start a chat, send, move a running session to another manager, or reparent a division. action=start creates a chat with agentId, or places the work when it is left off; action=send targets an exact sessionKey or label.\n" +
       "action=move: hand a running session below you to another manager without restarting it, when work changes hands.\n" +
       "action=reparent: give a division a new parent; its managers and all below move.\n" +
-      "action=place: take finished sessions off your tree as top-level chats (top), or attach a top-level chat (under, top chat only).\n" +
-      "Delivery is durable: an active target is interrupted or steered and an idle target starts a turn. Accepted sends report hopsRemaining for the causal chain. How sends show is the operator's team_chat_display setting; never narrate, repeat or announce one. A coding harness answers with teammate when it chooses to, or not at all: nothing relays its reply. To a busy coding harness, harnessDelivery says whether it joined the running turn. An agent on a connected instance answers in this chat, up to 24 hours after each send; action=wait with agentId and hours changes that. wait returns at once and never blocks; the answer wakes you.",
+      "action=place: take finished sessions off your tree as top-level chats (top), or attach a top-level chat (under).\n" +
+      "action=queue: show a session's waiting queue.\n" +
+      "Delivery is durable: an active target is interrupted or steered and an idle target starts a turn. Accepted sends report hopsRemaining for the causal chain. How sends show is the operator's team_chat_display setting; never narrate, repeat or announce one. A coding harness replies with teammate if it chooses; nothing relays its reply. To a busy coding harness, harnessDelivery says whether it joined the running turn. A connected instance's agent answers here for 24 h; action=wait (agentId, hours) changes that. wait returns at once and never blocks; the answer wakes you.",
     parameters: TeammateToolSchema,
     // A `compaction` argument in the nested shape or as JSON text, read onto its flat fields
     // (compaction-settings-param.ts); `arcTeam`, the old name of `arcDivision`, read as it.
@@ -281,6 +304,12 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
     execute: async (toolCallId, args, _signal, onUpdate) => {
       const input = args as Record<string, unknown>;
       const action = input.action;
+      if (action !== "start" && input.pairWith !== undefined) {
+        return jsonResult({
+          status: "error",
+          error: `${String(action)} does not accept pairWith. pairWith pairs a new worker created by action=start with an existing worker below you.`,
+        });
+      }
       if (action === "move") {
         // Re-organising (sessions/arc-move.ts): one write on the moved row, and nothing sent.
         return jsonResult(await runTeammateMove(input, options ?? {}, `teammate:${toolCallId}`));
@@ -288,6 +317,10 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
       if (action === "place") {
         // Detach to the top, or attach under a lead (sessions/arc-place.ts), in batches that can be undone.
         return jsonResult(await runTeammatePlace(input, options ?? {}, `teammate:${toolCallId}`));
+      }
+      if (action === "queue") {
+        // Read-only queue summary (count, age, origin) for self, lead, or prior sender (T-7e2c9a14b5f3 item 5).
+        return jsonResult(await runTeammateQueue(input, options ?? {}));
       }
       if (action === "reparent") {
         // A division's parent is wherever its managers sit, so this moves its lead and the managers beside it.
@@ -411,8 +444,27 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
           ? {
               harnessDelivery: details.harnessDelivery,
               harnessDeliveryNote: details.harnessDeliveryNote,
+              ...(details.queuedReason !== undefined ? { queuedReason: details.queuedReason } : {}),
             }
           : {}),
+        // An embedded target whose running turn cannot take this message mid-turn (T-7e2c9a14b5f3): queued and why.
+        ...(details.queuedBehindTurn === true
+          ? {
+              queuedBehindTurn: true,
+              queuedReason: details.queuedReason,
+              queuedNote: details.queuedNote,
+            }
+          : {}),
+        // A background target whose turn is paused for disk (T-1202): held and why.
+        ...(details.turnHeld === true
+          ? {
+              turnHeld: true,
+              holdReason: details.holdReason,
+              holdNote: details.holdNote,
+            }
+          : {}),
+        // Aggregate waiting queue summary on the target when queued or backlogged (T-7e2c9a14b5f3 item 5).
+        ...(details.targetQueue !== undefined ? { targetQueue: details.targetQueue } : {}),
         // From its lead, a new turn on a coder carrying a large context: use a fresh one for new work (R3).
         ...(typeof details.harnessReuseAdvice === "string" ? { harnessReuseAdvice: details.harnessReuseAdvice } : {}),
         // A stopped target its sender cannot resume: the message waits for its lead or the operator, or was not kept
@@ -427,6 +479,7 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         // action=start: the new session's arc division and its role.
         ...(details.arcDivision !== undefined ? { arcDivision: details.arcDivision } : {}),
         ...(details.role !== undefined ? { role: details.role } : {}),
+        ...(details.pairedWith !== undefined ? { pairedWith: details.pairedWith } : {}),
         // action=start: the core team the new session works in, and, with no
         // agentId, what placement did (status not_placed when it started no one).
         ...(details.team !== undefined ? { team: details.team } : {}),

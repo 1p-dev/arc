@@ -8,7 +8,7 @@
  * list; the `providers` tool turns it into its confirm step. A check that cannot run never stops a disconnect.
  */
 
-import { routerDerivedFrom } from "../../agents/auth-profiles/router-derived.js";
+import { virtualAccountConnectionOf } from "../../agents/auth-profiles/adapter-sync.js";
 import { loadAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileCredential } from "../../agents/auth-profiles/types.js";
 import {
@@ -111,14 +111,14 @@ export function lastAccountProvider(
   if (!provider) {
     return undefined;
   }
-  // The router accounts derived from it (router full integration, S3) go with it in the same removal, so they keep
-  // no part of the provider connected.
+  // Synced virtual accounts (and legacy router-derived accounts) belonging to `profileId` go with it in the same
+  // removal, so they keep no part of the provider connected.
   const others = Object.entries(store.profiles).some(
     ([id, other]) =>
       id !== profileId &&
       other &&
       providerOfProfile(id, other) === provider &&
-      routerDerivedFrom(other as AuthProfileCredential) !== profileId,
+      virtualAccountConnectionOf(other as AuthProfileCredential) !== profileId,
   );
   return others ? undefined : provider;
 }

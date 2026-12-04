@@ -6,6 +6,7 @@ import {
   MAX_SUBTREE_DEPTH,
   type SessionTreeNode,
 } from "../../sessions/session-subtree.js";
+import { formatQueueSummaryPhrase, tryReadSessionInputQueueSummaries } from "../session-input/queue-view.js";
 
 /**
  * The tree view of `subagents action=list`: the sessions below this one, some
@@ -98,7 +99,15 @@ export function buildSubagentTreeView(params: {
       maxDepth: levels,
       limit: TREE_VIEW_MAX_SESSIONS,
     });
-    view.below = { levels, sessions: subtree.nodes, truncated: subtree.truncated };
+    const queues = tryReadSessionInputQueueSummaries(subtree.nodes.map((node) => node.key));
+    const sessions =
+      queues.size > 0
+        ? subtree.nodes.map((node) => {
+            const queue = queues.get(node.key);
+            return queue ? { ...node, queue } : node;
+          })
+        : subtree.nodes;
+    view.below = { levels, sessions, truncated: subtree.truncated };
   }
   if (params.beside) {
     view.beside = besideOf(params.sessionKey);
@@ -145,7 +154,8 @@ export function sessionLine(node: SessionTreeNode): string {
   const head = `${name ? `${name} ` : ""}[${node.kind}, ${state}${halted}${place ? `, ${place}` : ""}] ${node.key}`;
   const description = node.description ? ` - ${node.description}` : "";
   const statusLine = node.statusLine ? ` (now: ${node.statusLine})` : "";
-  return `${head}${description}${statusLine}`;
+  const queue = node.queue && node.queue.count > 0 ? ` · ${formatQueueSummaryPhrase(node.queue)}` : "";
+  return `${head}${description}${statusLine}${queue}`;
 }
 
 /**

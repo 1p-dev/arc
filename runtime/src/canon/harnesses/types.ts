@@ -17,6 +17,15 @@ export const HARNESS_IDS = ["claude", "codex", "kimi", "opencode", "gemini", "co
 export type HarnessId = (typeof HARNESS_IDS)[number];
 
 /**
+ * The two technical transport modes for coding harnesses (D-1203; plan 03-pools-and-harnesses.md §3).
+ * Gated strictly on technical wire capability, never vendor commercial policy:
+ * - `endpoint-routed`: accepts a custom API endpoint + key from Arc and consumes an Account Pool by reference.
+ * - `machine-signed-in`: cannot point at a custom endpoint today; runs via paired Sidekick machines' own sign-in.
+ */
+export const HARNESS_TRANSPORT_MODES = ["endpoint-routed", "machine-signed-in"] as const;
+export type HarnessTransportMode = (typeof HARNESS_TRANSPORT_MODES)[number];
+
+/**
  * How a harness's CLI signs in on its own: a canonical OAuth account of Arc's projected into its on-disk login
  * (`agents/claude-cli-provision.ts`), its own login in its own home, or `none`: it has no sign-in of its family. No
  * harness session uses the first three: those harnesses run only through Arc's endpoint, on an account of their own
@@ -245,6 +254,8 @@ export type HarnessComputerOs = "linux" | "macos" | "windows";
 export type HarnessDefinition = {
   /** Its routing name: the session key's agent segment, its `harness:<id>` scope, its folder in the state dir. */
   id: HarnessId;
+  /** Technical transport mode: endpoint-routed (pool consumer) or machine-signed-in (paired Sidekick machine). */
+  transportMode: HarnessTransportMode;
   /** Its name as the pages say it. */
   displayName: string;
   /**

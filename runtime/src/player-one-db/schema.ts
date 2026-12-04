@@ -188,8 +188,10 @@ const SEAT_KEYS_SCHEMA_VERSION = MACHINES_SCHEMA_VERSION + 1;
 /**
  * Memory accounts (private-repo/1p/plans/memory-space-providers/sections/
  * 03-accounts-billing-and-access.md): the `memory_accounts` table and its
- * index, owned by `ensureMemoryAccountsSchema` in `memory-accounts-schema.ts`.
- * A new table only. Chained after seat keys, never a literal.
+ * indexes (address uniqueness, plus the vault-item index added in
+ * `MEMORY_ACCOUNTS_VAULT_INDEX_SCHEMA_VERSION`), owned by
+ * `ensureMemoryAccountsSchema` in `memory-accounts-schema.ts`. A new table
+ * only. Chained after seat keys, never a literal.
  */
 const MEMORY_ACCOUNTS_SCHEMA_VERSION = SEAT_KEYS_SCHEMA_VERSION + 1;
 /**
@@ -247,7 +249,35 @@ const AGENT_HARNESS_SCHEMA_VERSION = MEMORY_SPACES_SCHEMA_VERSION + 1;
  * agents' table, never a literal.
  */
 const AGENT_MCP_SERVERS_SCHEMA_VERSION = AGENT_HARNESS_SCHEMA_VERSION + 1;
-export const PLAYER_ONE_DB_SCHEMA_VERSION = AGENT_MCP_SERVERS_SCHEMA_VERSION;
+/**
+ * Vault deletion reference lookup for connected memory accounts (#806): adds
+ * the partial expression index `idx_memory_accounts_vault_item` on
+ * `memory_accounts(json_extract(credential_ref, '$.id'))` in
+ * `ensureMemoryAccountsSchema`. Additive index only; the version moves so
+ * `1p.db` is copied before the migration on first boot (D-687ad6f74548).
+ * Chained after agent MCP servers, never a literal.
+ */
+const MEMORY_ACCOUNTS_VAULT_INDEX_SCHEMA_VERSION = AGENT_MCP_SERVERS_SCHEMA_VERSION + 1;
+/**
+ * Compaction report attribution (T-8c41f6a3e0b9): adds the nullable
+ * `startedBy` column (`operator`, `agent`, `trigger`, `idle`, `overflow`) to
+ * `compaction_reports` in `ensureCompactionReportColumns`. Additive column only
+ * with no boot backfill; the version moves so `1p.db` is copied before the
+ * migration on first boot (D-687ad6f74548). Chained after memory accounts vault
+ * index, never a literal.
+ */
+const COMPACTION_REPORTS_STARTED_BY_SCHEMA_VERSION = MEMORY_ACCOUNTS_VAULT_INDEX_SCHEMA_VERSION + 1;
+/**
+ * Per-(target session, sender session) latest-delivered watermark for queued
+ * inter-session messages (T-7e2c9a14b5f3): adds `session_input_sender_watermarks`
+ * so delayed queued messages overtaken by a newer delivery from the same sender
+ * can be flagged `"superseded by <time> message"` in O(1) without scanning
+ * receipts or transcripts. Additive table only; the version moves so `1p.db`
+ * is copied before the migration on first boot (D-687ad6f74548). Chained after
+ * compaction report attribution, never a literal.
+ */
+const SESSION_INPUT_SENDER_WATERMARKS_SCHEMA_VERSION = COMPACTION_REPORTS_STARTED_BY_SCHEMA_VERSION + 1;
+export const PLAYER_ONE_DB_SCHEMA_VERSION = SESSION_INPUT_SENDER_WATERMARKS_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -1027,6 +1057,16 @@ function ensureProjectDefaultWorkspaceColumn(db: DatabaseSync): void {
   }
 }
 
+function ensureProjectPoolColumns(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(projects)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "allowed_pools_json")) {
+    db.exec("ALTER TABLE projects ADD COLUMN allowed_pools_json TEXT");
+  }
+  if (!columns.some((column) => column.name === "default_pool_id")) {
+    db.exec("ALTER TABLE projects ADD COLUMN default_pool_id TEXT");
+  }
+}
+
 function ensureProjectLinkAccessColumn(db: DatabaseSync): void {
   const columns = db.prepare("PRAGMA table_info(project_links)").all() as Array<{ name: string }>;
   if (!columns.some((column) => column.name === "access")) {
@@ -1103,6 +1143,13 @@ function ensureSessionReportRepairColumns(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_session_locator_state_report_pruning
       ON session_locator_state(sessionKey) WHERE reportState = 'pruning'
   `);
+}
+
+function ensureCompactionReportColumns(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(compaction_reports)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "startedBy")) {
+    db.exec("ALTER TABLE compaction_reports ADD COLUMN startedBy TEXT");
+  }
 }
 
 function ensureEngramTargetBindingColumns(db: DatabaseSync): void {
@@ -1675,6 +1722,8 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
       avatar_value TEXT,
       is_pinned   INTEGER NOT NULL DEFAULT 0 CHECK (is_pinned IN (0, 1)),
       default_workspace_id TEXT,
+      allowed_pools_json TEXT,
+      default_pool_id TEXT,
       created_at  TEXT NOT NULL,
       updated_at  TEXT NOT NULL
     );
@@ -2222,6 +2271,7 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
       toTs              INTEGER,
       report            TEXT,
       createdAt         TEXT,
+      startedBy         TEXT,
       PRIMARY KEY (sessionKey, operationId)
     );
 
@@ -2261,6 +2311,14 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
 
     CREATE INDEX IF NOT EXISTS idx_session_input_receipts_completed
       ON session_input_receipts(completed_at);
+
+    CREATE TABLE IF NOT EXISTS session_input_sender_watermarks (
+      session_key TEXT NOT NULL,
+      source_session_key TEXT NOT NULL,
+      latest_created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (session_key, source_session_key)
+    );
 
     CREATE TABLE IF NOT EXISTS media_audio_transcript_checkpoints (
       delivery_id        TEXT NOT NULL,
@@ -2768,6 +2826,7 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   ensureProjectAvatarColumns(db);
   ensureProjectPinnedColumn(db);
   ensureProjectDefaultWorkspaceColumn(db);
+  ensureProjectPoolColumns(db);
   ensureProjectLinkAccessColumn(db);
   ensureProjectParentsSchema(db);
   ensureAgentProfilesSchema(db);
@@ -2781,6 +2840,7 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   ensureMemoryCopiesSchema(db);
   ensureChatHistoryColumns(db);
   ensureSessionReportRepairColumns(db);
+  ensureCompactionReportColumns(db);
   ensureSessionIndexMetadataColumns(db);
   rebuildChatFolderAssignments(db);
   ensureFoldSourceIdentityColumns(db);

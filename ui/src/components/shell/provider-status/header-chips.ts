@@ -6,7 +6,12 @@
  * (Layout.headerChips.test.ts). What a tile says is ./tile-state.ts; the
  * control that renders them is ./ProviderStatusIndicator.tsx.
  */
-import type { ProviderAccount, ProviderAccountsMap, ProviderUsageSnapshot } from "@/gateway/jobsApi";
+import type {
+  ProviderAccount,
+  ProviderAccountsMap,
+  ProviderUsageSnapshot,
+  ProviderUsageWindow,
+} from "@/gateway/jobsApi";
 import {
   formatProviderUsageFreshness,
   providerUsageAccountIssue,
@@ -17,7 +22,8 @@ import { allAccountsOperatorDisabled, isDisableStanding, providerFamilySwitchedO
 import type { ModelRouterDeclaration } from "@/monitors/hooks";
 import { formatDurationSpan } from "@/lib/duration";
 import { accountDisplayName } from "@/lib/accountName";
-import { buildRouterFamilyChips, type RouterFamilyNonServingState } from "./router-family-chips";
+import { providerDisplayName } from "@/lib/provider-display";
+import { routerAccountFamilyLabel, routerAccountLogoId, routerPlanName } from "@/lib/routerDerivedAccount";
 
 function pickHeaderWindows(windows: { label: string; usedPercent: number }[]): number[] {
   const clamp = (w: { usedPercent: number }) => Math.round(Math.max(0, Math.min(100, w.usedPercent)));
@@ -152,27 +158,55 @@ export function cooldownForChip(
   return profileId ? (cooldowns[profileId] ?? null) : null;
 }
 
-/** A chip's pause: its account's cooldown, or, for a harness's own sign-in (Antigravity CLI), the resting state its
- *  usage entry carries. The latter has no profileId, so nothing offers to clear it. */
+/**
+ * The windows a tile's meter reads: a spent model group (`accountWide: false`, Antigravity's "Claude and GPT models")
+ * leaves the account serving its other groups, so the meter follows those (4.0.47 soak, A-1201-10). All of them when
+ * every window is a spent group.
+ */
+export function servingWindows(windows: ProviderUsageWindow[]): ProviderUsageWindow[] {
+  const serving = windows.filter(
+    (window) => !(window.accountWide === false && (window.blocked === true || window.usedPercent >= 100)),
+  );
+  return serving.length > 0 ? serving : windows;
+}
+
+function hasRouterSnapshotFailure(snap: ProviderUsageSnapshot | null | undefined): boolean {
+  return Boolean(snap && (snap.error || snap.issue || snap.refreshIssue));
+}
+
+/** A chip's pause: its account's cooldown, an external pause carried by the snapshot (a harness's own sign-in
+ *  resting, or a cooling router account), or an active router-side cooldown from `onboard.status`. Router-side and
+ *  harness pauses have no profileId, so nothing offers to clear them. */
 export function chipCooldown(
   cooldowns: Record<string, ProviderAccountCooldown>,
   chip: HeaderChip,
+  now: number = Date.now(),
 ): ProviderAccountCooldown | null {
   const own = cooldownForChip(cooldowns, chip.profileId);
   if (own) return own;
-  if (chip.routerFamily?.cooldownUntil !== undefined) {
+  const resting = chip.provider?.resting;
+  if (resting) {
     return {
       profileId: "",
-      provider: headerChipProviderId(chip) ?? "cliproxy",
-      label: chip.routerFamily.label,
-      until: chip.routerFamily.cooldownUntil,
-      reason: "rate_limit",
+      provider: chip.provider!.provider,
+      label: chip.name ?? chip.family,
+      until: resting.until,
+      reason: resting.reason,
     };
   }
-  const resting = chip.provider?.signIn ? chip.provider.resting : undefined;
-  return resting
-    ? { profileId: "", provider: chip.provider.provider, label: chip.name ?? chip.family, until: resting.until, reason: resting.reason }
-    : null;
+  const routerRetryAt = chip.routerAccount?.retryAt ?? chip.account?.routerAccount?.retryAt;
+  if (typeof routerRetryAt === "number" && routerRetryAt > now) {
+    const quotaBlocked = chip.routerAccount?.quotaBlocked ?? chip.account?.routerAccount?.quotaBlocked;
+    const unavailable = chip.routerAccount?.unavailable ?? chip.account?.routerAccount?.unavailable;
+    return {
+      profileId: "",
+      provider: chip.providerId ?? chip.account?.provider ?? chip.provider?.provider ?? "cliproxy",
+      label: chip.name ?? chip.family,
+      until: routerRetryAt,
+      reason: quotaBlocked ? "rate_limit" : unavailable ? "router_unavailable" : "overloaded",
+    };
+  }
+  return null;
 }
 
 /** Compact, live-counting "time remaining" for the cooldown banner. Shows
@@ -190,20 +224,26 @@ export function formatRemaining(ms: number): string {
   return `${s}s`;
 }
 
-/** Metadata for one per-family tile behind a router (`usageKind: "router-accounts"`). */
-export type RouterFamilyChipMeta = {
-  /** Canonical upstream id matching B-2/B-3 (`"claude-code"`, `"codex"`, `"antigravity"`, `"grok"`). */
-  id: string;
-  /** Operator-facing family label ("Claude Code", "Codex", "Antigravity", "Grok"). */
-  label: string;
-  /** Company behind the family ("anthropic", "openai", "google", "xai"), for its brand glyph. */
+/** Metadata for one per-account tile derived from a router (`cliproxy:<prefix>`, D-1201). */
+export type RouterAccountChipMeta = {
+  /** Router-side prefix (`"a1"`, `"d2"`). */
+  prefix: string;
+  /** Router credential type (`"claude"`, `"codex"`, `"antigravity"`, `"xai"`, ...). */
+  type?: string;
+  /** Upstream company (`"anthropic"`, `"openai"`, `"google"`, `"xai"`, `"kimi"`), for its brand glyph. */
   company?: string;
-  /** Display name of the router serving this family ("CLIProxyAPI"), rendered as "via <routerLabel>". */
+  /** Display name of the router serving this account ("CLIProxyAPI"), shown in the detail header. */
   routerLabel: string;
-  /** Earliest retry time when every account in this family is cooling down. */
-  cooldownUntil?: number;
-  /** Family-level non-serving state, kept apart from the router snapshot's refresh state. */
-  state?: RouterFamilyNonServingState;
+  /** Upstream family label when known ("Claude Code", "Codex", "Antigravity", "Grok", "Kimi"). */
+  familyLabel?: string;
+  /** Marketed plan name ("Claude Max", "ChatGPT Plus", or router plan string), matching Accounts. */
+  planName?: string;
+  /** The router marked this account unavailable (from onboard.status). */
+  unavailable?: true;
+  /** The router marked this account blocked on quota (from onboard.status). */
+  quotaBlocked?: true;
+  /** When the router will try this account again (epoch ms, from onboard.status). */
+  retryAt?: number;
 };
 
 export type HeaderChip = {
@@ -214,8 +254,8 @@ export type HeaderChip = {
   providerId?: string;
   /** Usage kind carried onto placeholder tiles before a usage snapshot arrives. */
   usageKind?: ProviderUsageSnapshot["usageKind"];
-  /** Present on a per-family router tile ("Claude Code" via CLIProxyAPI). */
-  routerFamily?: RouterFamilyChipMeta;
+  /** Present on a per-account router-derived tile (`cliproxy:<prefix>` via CLIProxyAPI). */
+  routerAccount?: RouterAccountChipMeta;
   profileId?: string;
   provider: ProviderUsageSnapshot | null;
   percents: number[];
@@ -224,7 +264,7 @@ export type HeaderChip = {
   account: ProviderAccount | null;
   /** The tile counts tokens from the local session index (`tokenUsage`) rather than reading a usage snapshot. */
   countsTokens?: true;
-  /** The tile's name when no account names it: a harness sign-in's computer. */
+  /** The tile's name when no account names it: a harness sign-in's computer or router account label. */
   name?: string;
 };
 
@@ -255,7 +295,7 @@ export function buildHeaderChips(args: {
    *  filter below needs a "now" the tests can pin. */
   now?: number;
 }): HeaderChip[] {
-  const { providers, accounts, routers, ollamaTokens, grokTokens } = args;
+  const { providers, accounts, ollamaTokens, grokTokens } = args;
   const now = args.now ?? Date.now();
 
   const familyChips = (family: "Claude" | "ChatGPT" | "Grok"): HeaderChip[] => {
@@ -554,11 +594,186 @@ export function buildHeaderChips(args: {
         };
       });
 
-  // A router that reports the accounts behind it (CLIProxyAPI with its management key linked): one tile per upstream
-  // family (Claude Code, Codex, Antigravity, Grok) built from the single cached `router-accounts` snapshot, reusing
-  // B-3's upstream grouping and carrying over P2-1 placeholder tiles before `usage.status` answers or on timeout.
-  const routerChips = (): HeaderChip[] =>
-    buildRouterFamilyChips({ providers, accounts, routers, pickHeaderWindows, now });
+  // Each derived router account (`cliproxy:aN`) gets its own ordinary per-profile header tile, fed from its
+  // orchestrated (Claude/Codex) or projected (Antigravity/Grok/Kimi) per-profile snapshot. The unscoped
+  // `usageKind: "router-accounts"` snapshot is used solely to surface router-level management-key errors or IP bans.
+  const routerChips = (): HeaderChip[] => {
+    const unscopedByProvider = new Map<string, ProviderUsageSnapshot>();
+    const derivedSnapByProfile = new Map<string, ProviderUsageSnapshot>();
+    const perProfileSnapsByProvider = new Map<string, ProviderUsageSnapshot[]>();
+    for (const snap of providers) {
+      if (snap.usageKind === "router-accounts" && !snap.profileId) {
+        const id = snap.provider.toLowerCase();
+        if (!unscopedByProvider.has(id)) unscopedByProvider.set(id, snap);
+      } else if (snap.profileId) {
+        derivedSnapByProfile.set(snap.profileId, snap);
+        if (snap.routerAccountStatus !== undefined) {
+          const id = snap.provider.toLowerCase();
+          const list = perProfileSnapsByProvider.get(id) ?? [];
+          list.push(snap);
+          perProfileSnapsByProvider.set(id, list);
+        }
+      }
+    }
+
+    const profileMap = accounts?.profiles ?? accounts?.byProfile ?? {};
+    const routerProviderIds = new Set<string>(unscopedByProvider.keys());
+    for (const [id, meta] of Object.entries(accounts?.usageKinds ?? {})) {
+      if (meta.usageKind === "router-accounts") routerProviderIds.add(id.toLowerCase());
+    }
+    for (const entry of Object.values(profileMap)) {
+      if (entry.routerAccount) routerProviderIds.add(entry.provider.toLowerCase());
+    }
+    if (!accounts) {
+      for (const id of perProfileSnapsByProvider.keys()) {
+        routerProviderIds.add(id);
+      }
+    }
+
+    const makeRouterAlertChip = (providerId: string, snap: ProviderUsageSnapshot, routerLabel: string): HeaderChip => ({
+      key: `router:${providerId}`,
+      family: "Router",
+      providerId: snap.provider,
+      usageKind: "router-accounts",
+      provider: {
+        ...snap,
+        windows: [],
+        routerAccounts: undefined,
+      },
+      percents: [],
+      max: 0,
+      tokenUsage: null,
+      account: null,
+      name: routerLabel,
+    });
+
+    const chips: HeaderChip[] = [];
+
+    for (const providerId of routerProviderIds) {
+      const own = (provider: string) => provider.toLowerCase() === providerId;
+      if (accounts && !accounts.providerIds.some(own)) continue;
+      if (providerFamilySwitchedOff(accounts, own)) continue;
+      if (allAccountsOperatorDisabled(accounts, own, now)) continue;
+
+      const snap = unscopedByProvider.get(providerId) ?? null;
+      const routerLabel =
+        snap?.displayName ?? accounts?.usageKinds?.[providerId]?.displayName ?? providerDisplayName(providerId);
+      const snapHasFailure = hasRouterSnapshotFailure(snap);
+
+      const derivedEntries = Object.entries(profileMap).filter(
+        ([, entry]) => own(entry.provider) && Boolean(entry.routerAccount),
+      );
+      if (derivedEntries.length > 0) {
+        let visibleDerivedCount = 0;
+        for (const [profileId, entry] of derivedEntries) {
+          const routerAccount = entry.routerAccount!;
+          if (isDisableStanding(entry.disabled, now)) continue;
+          if (routerAccount.disabledInRouter) continue;
+          visibleDerivedCount += 1;
+
+          const ownSnap = derivedSnapByProfile.get(profileId) ?? null;
+          const effectiveSnap: ProviderUsageSnapshot | null =
+            ownSnap ??
+            (snap && snapHasFailure
+              ? {
+                  provider: snap.provider,
+                  displayName: snap.displayName,
+                  profileId,
+                  windows: [],
+                  ...(snap.error ? { error: snap.error } : {}),
+                  ...(snap.issue ? { issue: snap.issue } : {}),
+                  ...(snap.refreshIssue ? { refreshIssue: snap.refreshIssue } : {}),
+                  ...(snap.stale !== undefined ? { stale: snap.stale } : {}),
+                  ...(snap.refreshing !== undefined ? { refreshing: snap.refreshing } : {}),
+                  ...(snap.observedAt !== undefined ? { observedAt: snap.observedAt } : {}),
+                  ...(snap.lastSuccessAt !== undefined ? { lastSuccessAt: snap.lastSuccessAt } : {}),
+                  ...(snap.nextRefreshAt !== undefined ? { nextRefreshAt: snap.nextRefreshAt } : {}),
+                }
+              : null);
+          const company = routerAccountLogoId(routerAccount.type);
+          const familyLabel = routerAccountFamilyLabel(routerAccount.type) ?? ownSnap?.plan;
+          const planName = routerPlanName(routerAccount.type, routerAccount.plan ?? ownSnap?.plan);
+          const customName = entry.customName?.trim();
+          const operatorLabel = routerAccount.label?.trim();
+          const nonOperatorLabel =
+            ownSnap?.accountLabel?.trim() ||
+            (planName
+              ? `${planName} ${routerAccount.prefix}`
+              : familyLabel
+                ? `${familyLabel} ${routerAccount.prefix}`
+                : `${routerLabel} ${routerAccount.prefix}`);
+          const name = customName || operatorLabel || nonOperatorLabel;
+          const percents = effectiveSnap?.windows.length ? pickHeaderWindows(servingWindows(effectiveSnap.windows)) : [];
+          chips.push({
+            key: profileId,
+            family: "Router",
+            providerId: snap?.provider ?? providerId,
+            profileId,
+            routerAccount: {
+              prefix: routerAccount.prefix,
+              ...(routerAccount.type ? { type: routerAccount.type } : {}),
+              ...(company ? { company } : {}),
+              routerLabel,
+              ...(familyLabel ? { familyLabel } : {}),
+              ...(planName ? { planName } : {}),
+              ...(routerAccount.unavailable ? { unavailable: true as const } : {}),
+              ...(routerAccount.quotaBlocked ? { quotaBlocked: true as const } : {}),
+              ...(routerAccount.retryAt !== undefined ? { retryAt: routerAccount.retryAt } : {}),
+            },
+            provider: effectiveSnap,
+            percents,
+            max: percents.length > 0 ? Math.max(...percents) : 0,
+            tokenUsage: null,
+            account: accounts?.byProfile[profileId] ?? null,
+            name,
+          });
+        }
+        // Keep the unscoped router alert visible if every derived account is hidden/disabled while the management key is rejected/banned.
+        if (visibleDerivedCount === 0 && snap && snapHasFailure) {
+          chips.push(makeRouterAlertChip(providerId, snap, routerLabel));
+        }
+        continue;
+      }
+
+      if (!accounts) {
+        const directPerProfile = perProfileSnapsByProvider.get(providerId) ?? [];
+        if (directPerProfile.length > 0) {
+          for (const ownSnap of directPerProfile) {
+            const profileId = ownSnap.profileId!;
+            const prefix = profileId.includes(":") ? profileId.slice(profileId.indexOf(":") + 1) : profileId;
+            const company = routerAccountLogoId(ownSnap.plan);
+            const percents = ownSnap.windows.length ? pickHeaderWindows(servingWindows(ownSnap.windows)) : [];
+            chips.push({
+              key: profileId,
+              family: "Router",
+              providerId: ownSnap.provider,
+              profileId,
+              routerAccount: {
+                prefix,
+                ...(company ? { company } : {}),
+                routerLabel,
+                ...(ownSnap.plan ? { familyLabel: ownSnap.plan } : {}),
+              },
+              provider: ownSnap,
+              percents,
+              max: percents.length > 0 ? Math.max(...percents) : 0,
+              tokenUsage: null,
+              account: null,
+              name: ownSnap.accountLabel?.trim() || `${ownSnap.plan ?? routerLabel} ${prefix}`,
+            });
+          }
+          continue;
+        }
+      }
+
+      // Unscoped router snapshot: surfaced solely for router-level management-key errors or IP ban alerts.
+      if (snap && snapHasFailure) {
+        chips.push(makeRouterAlertChip(providerId, snap, routerLabel));
+      }
+    }
+
+    return chips;
+  };
 
   return [
     ...cpaKeyBillingChips(),
@@ -669,9 +884,9 @@ export function buildHeaderStatusTabs(chips: HeaderChip[]): HeaderStatusTab[] {
     const repeated = (totals.get(chip.family) ?? 0) > 1;
     const customName = chip.account?.customName?.trim();
     // The account's name by the one rule: its name, else its email, else the provider's (told apart by a number
-    // when the family repeats).
-    const label = chip.routerFamily
-      ? chip.routerFamily.label
+    // when the family repeats). A router-derived account names itself by operator label or plan + prefix.
+    const label = chip.routerAccount
+      ? customName || chip.name || `${chip.routerAccount.routerLabel} ${chip.routerAccount.prefix}`
       : accountDisplayName({
           accountName: customName || chip.name,
           email: chip.account?.email,
@@ -682,8 +897,8 @@ export function buildHeaderStatusTabs(chips: HeaderChip[]): HeaderStatusTab[] {
     return {
       value: `provider:${chip.key}`,
       label,
-      title: chip.routerFamily
-        ? `${chip.routerFamily.label} (via ${chip.routerFamily.routerLabel})`
+      title: chip.routerAccount
+        ? `${label} (via ${chip.routerAccount.routerLabel})`
         : chip.family === "Router"
           ? (chip.name ?? chip.family)
           : identity
@@ -718,30 +933,14 @@ export function resolveHeaderProviderAlert(
     return { kind: "issue", issue };
   }
 
-  // A router family's own non-serving account state lives on `routerFamily` so a
-  // stale router read carrying `refreshIssue` (timeout/5xx/429) never masks it into Idle.
-  const familyState = chip.routerFamily?.state;
-  if (familyState) {
-    if (familyState.kind === "signed-out") {
-      return { kind: "error", error: "Signed out" };
-    }
-    if (familyState.kind === "error") {
-      return { kind: "error", error: "Account unavailable" };
-    }
-    if (familyState.kind === "mixed") {
-      return {
-        kind: "issue",
-        issue: {
-          reason: "unknown",
-          severity: "error",
-          title: "Unavailable",
-          message: `${familyState.summary}.`,
-          action: "review_setup",
-          actionLabel: "Open Accounts",
-          attention: true,
-        },
-      };
-    }
+  // A router-derived account's own non-serving state (`routerAccountStatus`) stays apart from the router's
+  // refresh state so a stale router read carrying `refreshIssue` never masks Signed out or Error into Idle.
+  const routerAccountStatus = chip.provider?.routerAccountStatus;
+  if (routerAccountStatus === "needs-sign-in") {
+    return { kind: "error", error: "Signed out" };
+  }
+  if (routerAccountStatus === "error") {
+    return { kind: "error", error: "Account unavailable" };
   }
 
   // New snapshots separate refresh failures from account health. Ignore the
@@ -753,6 +952,10 @@ export function resolveHeaderProviderAlert(
 
   if (cooled) {
     return { kind: "cooldown", cooldown: cooled };
+  }
+
+  if (chip.routerAccount?.unavailable || chip.account?.routerAccount?.unavailable) {
+    return { kind: "error", error: `Unavailable in ${chip.routerAccount?.routerLabel ?? "CLIProxyAPI"}` };
   }
 
   if (issue) {

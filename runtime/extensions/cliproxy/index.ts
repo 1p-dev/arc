@@ -2,7 +2,9 @@ import { definePluginEntry } from "player-one/plugin-sdk/plugin-entry";
 import { createProviderApiKeyAuthMethod } from "player-one/plugin-sdk/provider-auth-api-key";
 import { applyProviderConfigWithDefaultModels, type PlayerOneConfig } from "player-one/plugin-sdk/provider-onboard";
 import { probeRouterCapabilitiesDefault } from "player-one/plugin-sdk/router-provider";
+import { registerVirtualAccountAdapter } from "player-one/plugin-sdk/virtual-account-adapter";
 import { readCliProxyManagement } from "./src/management-read.js";
+import { assignCliProxyAccountPrefixes } from "./src/management-write.js";
 import {
   enrichCliProxyDiscoveredModels,
   generateCliProxyModelAliasesYaml,
@@ -15,6 +17,7 @@ import {
   type CliProxyOperatorModelMap,
   type CliProxyPluginConfig,
 } from "./src/model-map.js";
+import { buildCliProxyMessagesForward, buildCliProxyResponsesForward } from "./src/proxy-forward.js";
 import {
   applyCliProxySessionAffinity,
   createCliProxyStreamWrapper,
@@ -22,6 +25,8 @@ import {
 } from "./src/stream-wrappers.js";
 import { describeCliProxyUpstreams } from "./src/upstreams.js";
 import { fetchCliProxyUsageSnapshot } from "./src/usage.js";
+import { fetchCliProxyAccountUsageSnapshot } from "./src/vendor-usage.js";
+import { createCliProxyVirtualAccountAdapter } from "./src/virtual-account-adapter.js";
 import {
   buildCliProxyWireBaseUrls,
   CLIPROXY_DEFAULT_BASE_URL,
@@ -35,6 +40,7 @@ export {
   CLIPROXY_DEFAULT_BASE_URL,
   CLIPROXY_PROVIDER_ID,
   createCliProxyStreamWrapper,
+  createCliProxyVirtualAccountAdapter,
   enrichCliProxyDiscoveredModels,
   generateCliProxyModelAliasesYaml,
   getBundledCliProxyModelMap,
@@ -129,6 +135,9 @@ export default definePluginEntry({
       // What is behind the router from its management API (router plan v2, B-2): core calls this only on the bundled
       // owner of the `"router-management"` usage below, with the key it resolved and a fetch it guards.
       readRouterManagement: async (ctx) => await readCliProxyManagement(ctx),
+      // The one management write (A-1201-12): names unnamed accounts once, after the owner's confirm, on the same
+      // terms as the read.
+      assignRouterAccountPrefixes: async (ctx) => await assignCliProxyAccountPrefixes(ctx),
       probeRouterCapabilities: (ctx) =>
         probeRouterCapabilitiesDefault({
           ...ctx,
@@ -136,18 +145,33 @@ export default definePluginEntry({
         }),
       // A derived account (cliproxy:a1) sends its own prefix, so only that account behind the router answers.
       wrapStreamFn: (ctx) => createCliProxyStreamWrapper(ctx.streamFn, ctx.routerAccount),
+      messagesForward: buildCliProxyMessagesForward(),
+      responsesForward: buildCliProxyResponsesForward(),
       // Usage from the router's management API (router plan v2, B-5a). Core resolves the management key the router
       // panel linked and hands it, with that row's root, only to this hook; there is no resolveUsageAuth, so the chat
       // client key is never read for usage.
       usage: { authMode: "router-management", cooldownMeter: false, usageKind: "router-accounts" },
       fetchUsageSnapshot: async (ctx) =>
-        await fetchCliProxyUsageSnapshot({
-          token: ctx.token,
-          routerRoot: ctx.routerRoot,
-          routerManagementHeldUntil: ctx.routerManagementHeldUntil,
-          timeoutMs: ctx.timeoutMs,
-          fetchFn: ctx.fetchFn,
-        }),
+        ctx.routerAccount
+          ? await fetchCliProxyAccountUsageSnapshot({
+              provider: ctx.provider,
+              token: ctx.token,
+              routerRoot: ctx.routerRoot,
+              routerAccount: ctx.routerAccount,
+              routerManagementHeldUntil: ctx.routerManagementHeldUntil,
+              timeoutMs: ctx.timeoutMs,
+              fetchFn: ctx.fetchFn,
+              ...(ctx.now ? { now: ctx.now } : {}),
+            })
+          : await fetchCliProxyUsageSnapshot({
+              token: ctx.token,
+              routerRoot: ctx.routerRoot,
+              routerManagementHeldUntil: ctx.routerManagementHeldUntil,
+              timeoutMs: ctx.timeoutMs,
+              fetchFn: ctx.fetchFn,
+              ...(ctx.now ? { now: ctx.now } : {}),
+            }),
     });
+    registerVirtualAccountAdapter(createCliProxyVirtualAccountAdapter());
   },
 });

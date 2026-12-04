@@ -12,12 +12,80 @@ import {
   runOrchestrationWrite,
   sqlParams,
 } from "../../player-one-db/orchestration-store.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { NON_TERMINAL_RUN_STATUSES } from "../store/runs.js";
 import { type AskKind, type FlowEvent, type PendingAsk, type PendingAskStatus } from "./types.js";
 
 const TERMINAL_ASK_STATUSES: readonly PendingAskStatus[] = ["completed", "timed_out", "cancelled", "failed"];
 const TERMINAL_ASK_STATUS_SQL = TERMINAL_ASK_STATUSES.map((status) => `'${status}'`).join(",");
+
+export type PendingAskTerminalHook = (ask: PendingAsk) => void | Promise<void>;
+export type PendingAskCompletedHook = (ask: PendingAsk) => void | Promise<void>;
+
+const terminalHooks = resolveGlobalSingleton(
+  Symbol.for("player-one.flowdown.pending-asks.terminal-hooks"),
+  () => new Map<string, PendingAskTerminalHook>(),
+);
+
+const completedHooks = resolveGlobalSingleton(
+  Symbol.for("player-one.flowdown.pending-asks.completed-hooks"),
+  () => new Map<string, PendingAskCompletedHook>(),
+);
+
+/**
+ * Register a callback invoked whenever a pending ask transitions from open to
+ * a non-completed terminal state (`cancelled`, `failed`, or `timed_out`).
+ * Keyed by `id` so repeated registrations in boot or tests overwrite cleanly.
+ */
+export function registerPendingAskTerminalHook(id: string, hook: PendingAskTerminalHook): void {
+  terminalHooks.set(id, hook);
+}
+
+/**
+ * Register a callback invoked whenever a pending ask transitions from a
+ * non-terminal state to `completed`. Keyed by `id` so repeated registrations
+ * overwrite cleanly.
+ */
+export function registerPendingAskCompletedHook(id: string, hook: PendingAskCompletedHook): void {
+  completedHooks.set(id, hook);
+}
+
+function notifyTerminalHooks(ask: PendingAsk | null): void {
+  if (!ask) {
+    return;
+  }
+  for (const hook of terminalHooks.values()) {
+    try {
+      const maybePromise = hook(ask);
+      if (maybePromise && typeof (maybePromise as PromiseLike<unknown>).then === "function") {
+        void Promise.resolve(maybePromise).catch(() => {
+          // Cleanup hooks are best-effort and must never fail ask state writes.
+        });
+      }
+    } catch {
+      // Cleanup hooks are best-effort and must never fail ask state writes.
+    }
+  }
+}
+
+/**
+ * Run all registered completed hooks for a newly completed ask, awaiting async
+ * hooks and isolating failures so callers (such as `completeAskWithReply`) can
+ * guarantee linked inbox rows are settled before returning.
+ */
+export async function runPendingAskCompletedHooks(ask: PendingAsk | null): Promise<void> {
+  if (!ask) {
+    return;
+  }
+  for (const hook of completedHooks.values()) {
+    try {
+      await hook(ask);
+    } catch {
+      // Sync hooks are best-effort and must never fail ask completion.
+    }
+  }
+}
 
 // ---------------------------------------------------------------------------
 // The idle timer rule
@@ -267,25 +335,31 @@ export function findOpenAskAwaitingInboundFrom(params: {
   const candidates: PendingAsk[] = [];
   for (const row of rows) {
     const ask = rowToAsk(row);
-    const resolved = (
-      ask.target as {
-        resolved?: { channel?: string; accountId?: string; address?: string; contactId?: string };
+    const targetObj = ask.target as {
+      resolved?: { channel?: string; accountId?: string; address?: string; contactId?: string };
+      resolvedDestinations?: Array<{ channel?: string; accountId?: string; address?: string; contactId?: string }>;
+    };
+    const destinations = [
+      ...(targetObj?.resolved ? [targetObj.resolved] : []),
+      ...(Array.isArray(targetObj?.resolvedDestinations) ? targetObj.resolvedDestinations : []),
+    ];
+    const matched = destinations.some((resolved) => {
+      if (!resolved?.channel) {
+        return false;
       }
-    )?.resolved;
-    if (!resolved?.channel) {
-      continue;
-    }
-    if (resolved.channel.toLowerCase() !== channel) {
-      continue;
-    }
-    // accountId mismatch is OK if either side is null (some channels don't
-    // multiplex accounts) but if both sides specify, they must match.
-    if (accountId && resolved.accountId && resolved.accountId !== accountId) {
-      continue;
-    }
-    const addrMatch = !!resolved.address && resolved.address.toLowerCase() === address;
-    const contactMatch = !!contactId && !!resolved.contactId && resolved.contactId === contactId;
-    if (addrMatch || contactMatch) {
+      if (resolved.channel.toLowerCase() !== channel) {
+        return false;
+      }
+      // accountId mismatch is OK if either side is null (some channels don't
+      // multiplex accounts) but if both sides specify, they must match.
+      if (accountId && resolved.accountId && resolved.accountId !== accountId) {
+        return false;
+      }
+      const addrMatch = !!resolved.address && resolved.address.toLowerCase() === address;
+      const contactMatch = !!contactId && !!resolved.contactId && resolved.contactId === contactId;
+      return addrMatch || contactMatch;
+    });
+    if (matched) {
       candidates.push(ask);
     }
   }
@@ -404,7 +478,11 @@ export function setStatus(correlationId: string, status: PendingAskStatus): void
 // Completion paths
 // ---------------------------------------------------------------------------
 
-export function markCompleted(correlationId: string, resultPayload: Record<string, unknown>): PendingAsk | null {
+export function markCompleted(
+  correlationId: string,
+  resultPayload: Record<string, unknown>,
+  options?: { deferHooks?: boolean },
+): PendingAsk | null {
   const ask = getAskByCorrelationId(correlationId);
   if (!ask) {
     return null;
@@ -413,17 +491,22 @@ export function markCompleted(correlationId: string, resultPayload: Record<strin
     return ask;
   }
   const now = nowIso();
-  getDb()
+  const res = getDb()
     .prepare(
       `UPDATE pending_asks
          SET status = 'completed',
              resultPayload = ?,
              lastActivityAt = ?,
              completedAt = ?
-         WHERE correlationId = ?`,
+         WHERE correlationId = ?
+           AND status NOT IN (${TERMINAL_ASK_STATUS_SQL})`,
     )
     .run(...sqlParams(JSON.stringify(resultPayload), now, now, correlationId));
-  return getAskByCorrelationId(correlationId);
+  const updated = getAskByCorrelationId(correlationId);
+  if (Number(res.changes) > 0 && !options?.deferHooks) {
+    void runPendingAskCompletedHooks(updated);
+  }
+  return updated;
 }
 
 export function markTimedOut(correlationId: string, reason: "idle" | "hard_deadline"): PendingAsk | null {
@@ -435,17 +518,22 @@ export function markTimedOut(correlationId: string, reason: "idle" | "hard_deadl
     return ask;
   }
   const now = nowIso();
-  getDb()
+  const res = getDb()
     .prepare(
       `UPDATE pending_asks
          SET status = 'timed_out',
              failureReason = ?,
              lastActivityAt = ?,
              completedAt = ?
-         WHERE correlationId = ?`,
+         WHERE correlationId = ?
+           AND status NOT IN (${TERMINAL_ASK_STATUS_SQL})`,
     )
     .run(...sqlParams(reason, now, now, correlationId));
-  return getAskByCorrelationId(correlationId);
+  const updated = getAskByCorrelationId(correlationId);
+  if (Number(res.changes) > 0) {
+    notifyTerminalHooks(updated);
+  }
+  return updated;
 }
 
 export function markFailed(correlationId: string, reason: string, detail?: Record<string, unknown>): PendingAsk | null {
@@ -457,7 +545,7 @@ export function markFailed(correlationId: string, reason: string, detail?: Recor
     return ask;
   }
   const now = nowIso();
-  getDb()
+  const res = getDb()
     .prepare(
       `UPDATE pending_asks
          SET status = 'failed',
@@ -465,10 +553,15 @@ export function markFailed(correlationId: string, reason: string, detail?: Recor
              resultPayload = ?,
              lastActivityAt = ?,
              completedAt = ?
-         WHERE correlationId = ?`,
+         WHERE correlationId = ?
+           AND status NOT IN (${TERMINAL_ASK_STATUS_SQL})`,
     )
     .run(...sqlParams(reason, detail == null ? null : JSON.stringify({ reason, detail }), now, now, correlationId));
-  return getAskByCorrelationId(correlationId);
+  const updated = getAskByCorrelationId(correlationId);
+  if (Number(res.changes) > 0) {
+    notifyTerminalHooks(updated);
+  }
+  return updated;
 }
 
 export function markCancelled(correlationId: string, reason: string): PendingAsk | null {
@@ -480,17 +573,22 @@ export function markCancelled(correlationId: string, reason: string): PendingAsk
     return ask;
   }
   const now = nowIso();
-  getDb()
+  const res = getDb()
     .prepare(
       `UPDATE pending_asks
          SET status = 'cancelled',
              failureReason = ?,
              lastActivityAt = ?,
              completedAt = ?
-         WHERE correlationId = ?`,
+         WHERE correlationId = ?
+           AND status NOT IN (${TERMINAL_ASK_STATUS_SQL})`,
     )
     .run(...sqlParams(reason, now, now, correlationId));
-  return getAskByCorrelationId(correlationId);
+  const updated = getAskByCorrelationId(correlationId);
+  if (Number(res.changes) > 0) {
+    notifyTerminalHooks(updated);
+  }
+  return updated;
 }
 
 // ---------------------------------------------------------------------------

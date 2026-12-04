@@ -9,7 +9,7 @@ import {
 import type { AddressInfo } from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   closeProvidersStore,
   getProvider,
@@ -23,14 +23,24 @@ import { ADMIN_SCOPE, isAdminOnlyMethod, resolveRequiredOperatorScopeForMethod }
 import { AGENT_TOOL_CLIENT_DISPLAY_NAME, GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
 import { providersHandlers } from "../server-methods/providers.js";
 import type { GatewayClient } from "../server-methods/types.js";
+import type { RouterAccountsView } from "./accounts.js";
 import {
   injectRouterPanelBootstrap,
   isAllowedPanelSha256,
   obfuscateManagementCenterAuth,
   sha256Hex,
 } from "./bootstrap-html.js";
-import { DEFAULT_PINNED_MANAGEMENT_CENTER_SHA256, normalizeRouterUpstreamRootUrl } from "./config.js";
-import { createRouterPanelHttpHandler, hasUnsafeRawPath, ROUTER_PANEL_CSP } from "./proxy.js";
+import {
+  DEFAULT_PINNED_MANAGEMENT_CENTER_SHA256,
+  normalizeRouterUpstreamRootUrl,
+  resolveEnabledRouterTarget,
+} from "./config.js";
+import {
+  createRouterPanelHttpHandler,
+  hasUnsafeRawPath,
+  resetRouterPanelWriteSyncForTests,
+  ROUTER_PANEL_CSP,
+} from "./proxy.js";
 import { createRouterPanelRpcHandlers, isAuthoritativeRouterOperator, type RouterPanelStatusResponse } from "./rpc.js";
 import {
   forgetRouterPanelSessions,
@@ -99,11 +109,13 @@ describe("router-panel bootstrap & config", () => {
     expect(deobfuscateV2(obfuscated, host)).toBe(json);
   });
 
-  it("accepts built-in v1.27.2 SHA-256 and per-instance pinned override while rejecting unknown hashes", () => {
-    expect(isAllowedPanelSha256(DEFAULT_PINNED_MANAGEMENT_CENTER_SHA256[0])).toBe(true);
-    expect(isAllowedPanelSha256(FIXTURE_SHA256)).toBe(false);
+  it("keeps pinnedSha256 strictly optional (no mandatory v1.27.2 pin) while enforcing an explicit operator pin", () => {
+    expect(DEFAULT_PINNED_MANAGEMENT_CENTER_SHA256).toEqual([]);
+    expect(isAllowedPanelSha256(FIXTURE_SHA256)).toBe(true);
+    expect(isAllowedPanelSha256("not-a-sha")).toBe(false);
     expect(isAllowedPanelSha256(FIXTURE_SHA256, FIXTURE_SHA256)).toBe(true);
     expect(isAllowedPanelSha256("0".repeat(64), FIXTURE_SHA256)).toBe(false);
+    expect(isAllowedPanelSha256(FIXTURE_SHA256, "not-a-sha")).toBe(false);
   });
 
   it("injects bootstrap script before the bundle and escapes script-closing sequences", () => {
@@ -223,12 +235,14 @@ describe("router-panel signin store", () => {
 });
 
 describe("routers.panel.* RPCs & scopes", () => {
-  it("registers all four methods under ADMIN_SCOPE", () => {
+  it("registers all six methods under ADMIN_SCOPE", () => {
     for (const method of [
       "routers.panel.status",
       "routers.panel.setManagementKey",
       "routers.panel.clearManagementKey",
       "routers.panel.signin",
+      "routers.panel.nameAccounts",
+      "routers.panel.sync",
     ]) {
       expect(resolveRequiredOperatorScopeForMethod(method), method).toBe("operator.admin");
       expect(isAdminOnlyMethod(method), method).toBe(true);
@@ -254,7 +268,12 @@ describe("routers.panel.* RPCs & scopes", () => {
       },
     };
     let routerOrigin: string | undefined = undefined;
+    const namings: string[] = [];
     const handlers = createRouterPanelRpcHandlers({
+      nameAccounts: async (provider) => {
+        namings.push(provider);
+        return { ok: true, named: [], unverified: [], skipped: [], unknown: [] };
+      },
       resolveRouterOrigin: () => routerOrigin,
       getProvider: (id) => stored[id],
       upsertProvider: (rec) => {
@@ -291,6 +310,13 @@ describe("routers.panel.* RPCs & scopes", () => {
     const fromAgent = await call("routers.panel.signin", { instanceId: "cliproxy" }, makeAgentToolClient());
     expect(fromAgent.ok).toBe(false);
     expect(fromAgent.error?.message).toContain("operator-only");
+    // Naming the router's accounts is the operator's dialog alone (A-1201-12): an agent names them with its own confirm.
+    const namingFromAgent = await call("routers.panel.nameAccounts", { instanceId: "cliproxy" }, makeAgentToolClient());
+    expect(namingFromAgent.ok).toBe(false);
+    expect(namingFromAgent.error?.message).toContain("operator-only");
+    const namingNonRouter = await call("routers.panel.nameAccounts", { instanceId: "openai" });
+    expect(namingNonRouter.ok).toBe(false);
+    expect(namings).toEqual([]);
 
     // Non-cliproxy provider is refused.
     const nonRouter = await call("routers.panel.setManagementKey", {
@@ -337,6 +363,176 @@ describe("routers.panel.* RPCs & scopes", () => {
     const cleared = await call("routers.panel.clearManagementKey", { instanceId: "cliproxy" });
     expect(cleared.ok).toBe(true);
     expect((cleared.payload as RouterPanelStatusResponse).managementKeyLinked).toBe(false);
+  });
+
+  it("exposes needsAutoNamingConsent on routers.panel.status only for linked routers with unnamed accounts and no saved or carried consent", async () => {
+    const unnamedAccountsView: RouterAccountsView = {
+      usageDays: 30,
+      upstreams: [
+        {
+          id: "claude-code",
+          company: "anthropic",
+          kind: "subscription",
+          label: "Claude Code",
+          source: "management",
+          modelCount: 2,
+          accounts: [
+            {
+              ref: "r1",
+              label: "claude-1",
+              status: "active",
+              nameState: "unnamed",
+            },
+          ],
+        },
+      ],
+    };
+    const namedAccountsView: RouterAccountsView = {
+      usageDays: 30,
+      upstreams: [
+        {
+          id: "claude-code",
+          company: "anthropic",
+          kind: "subscription",
+          label: "Claude Code",
+          source: "management",
+          modelCount: 2,
+          accounts: [
+            {
+              ref: "r1",
+              label: "claude-1",
+              status: "active",
+              profileId: "cliproxy:a1",
+            },
+          ],
+        },
+      ],
+    };
+
+    let record: ProviderRecord = {
+      id: "cliproxy",
+      type: "cliproxy",
+      baseUrl: "http://127.0.0.1:8317/v1",
+      enabled: true,
+      discovery: true,
+      position: 0,
+      meta: { routerPanel: { managementKeyVaultItemId: VAULT_ITEM_ID } },
+    };
+    let accountsView: RouterAccountsView | undefined = unnamedAccountsView;
+    let vaultLocked = false;
+
+    const handlers = createRouterPanelRpcHandlers({
+      resolveRouterOrigin: () => undefined,
+      getProvider: (id) => (id === "cliproxy" ? record : undefined),
+      upsertProvider: (rec) => {
+        record = { ...record, ...rec, enabled: rec.enabled ?? true, discovery: rec.discovery ?? false };
+        return record;
+      },
+      readAccounts: () => accountsView,
+      validateVaultItem: async (itemId) =>
+        vaultLocked
+          ? { ok: false, code: "locked", message: "Vault locked" }
+          : itemId === VAULT_ITEM_ID || itemId === "vault-item-2"
+            ? { ok: true, item: { id: itemId, name: "cliproxy-mgmt", title: "CLIProxy Management Key" } }
+            : { ok: false, code: "unsafe_provenance", message: "unsafe" },
+    });
+
+    const getStatus = async () => {
+      let payload: RouterPanelStatusResponse | undefined;
+      await handlers["routers.panel.status"]({
+        params: { instanceId: "cliproxy" },
+        respond: (_ok: boolean, res?: unknown) => {
+          payload = res as RouterPanelStatusResponse;
+        },
+        client: makeOperatorClient(),
+        req: { type: "req", id: "1", method: "routers.panel.status" },
+      } as never);
+      return payload!;
+    };
+
+    // Pre-existing never-named router with linked key & unnamed accounts (even without PLAYER_ONE_ROUTER_URL) -> true.
+    expect((await getStatus()).needsAutoNamingConsent).toBe(true);
+
+    // No unnamed accounts -> falsy.
+    accountsView = namedAccountsView;
+    expect((await getStatus()).needsAutoNamingConsent).toBeFalsy();
+    accountsView = unnamedAccountsView;
+
+    // Vault locked -> falsy.
+    vaultLocked = true;
+    expect((await getStatus()).needsAutoNamingConsent).toBeFalsy();
+    vaultLocked = false;
+
+    // Disabled router -> falsy.
+    record = { ...record, enabled: false };
+    expect((await getStatus()).needsAutoNamingConsent).toBeFalsy();
+    record = { ...record, enabled: true };
+
+    // Carried consent via nextAccountNumber > 1 (mai shape) -> falsy.
+    record = { ...record, meta: { routerPanel: { managementKeyVaultItemId: VAULT_ITEM_ID, nextAccountNumber: 7 } } };
+    expect((await getStatus()).needsAutoNamingConsent).toBeFalsy();
+
+    // Customer's own `a1` prefix with no Arc-advanced counter (nextAccountNumber unset or 1) -> still true!
+    const customerA1AndUnnamedView: RouterAccountsView = {
+      usageDays: 30,
+      upstreams: [
+        {
+          id: "claude-code",
+          company: "anthropic",
+          kind: "subscription",
+          label: "Claude Code",
+          source: "management",
+          modelCount: 2,
+          accounts: [
+            {
+              ref: "acc-1",
+              label: "claude-1",
+              status: "active",
+              profileId: "cliproxy:a1",
+            },
+            { ref: "acc-2", nameState: "unnamed", label: "claude-2", status: "active" },
+          ],
+        },
+      ],
+    };
+    accountsView = customerA1AndUnnamedView;
+    record = { ...record, meta: { routerPanel: { managementKeyVaultItemId: VAULT_ITEM_ID } } };
+    expect((await getStatus()).needsAutoNamingConsent).toBe(true);
+    record = { ...record, meta: { routerPanel: { managementKeyVaultItemId: VAULT_ITEM_ID, nextAccountNumber: 1 } } };
+    expect((await getStatus()).needsAutoNamingConsent).toBe(true);
+    accountsView = unnamedAccountsView;
+
+    // After clearManagementKey + unconfirmed setManagementKey (even with counter > 1) -> true!
+    record = { ...record, meta: { routerPanel: { managementKeyVaultItemId: VAULT_ITEM_ID, nextAccountNumber: 7 } } };
+    await handlers["routers.panel.clearManagementKey"]({
+      params: { instanceId: "cliproxy" },
+      respond: () => {},
+      client: makeOperatorClient(),
+      req: { type: "req", id: "2", method: "routers.panel.clearManagementKey" },
+    } as never);
+    // Unlinked -> falsy.
+    expect((await getStatus()).needsAutoNamingConsent).toBeFalsy();
+
+    await handlers["routers.panel.setManagementKey"]({
+      params: { instanceId: "cliproxy", vaultItemId: "vault-item-2" },
+      respond: () => {},
+      client: makeOperatorClient(),
+      req: { type: "req", id: "3", method: "routers.panel.setManagementKey" },
+    } as never);
+    expect((await getStatus()).needsAutoNamingConsent).toBe(true);
+
+    // Explicit saved consent for the active root + key -> falsy.
+    record = {
+      ...record,
+      meta: {
+        routerPanel: {
+          managementKeyVaultItemId: "vault-item-2",
+          nextAccountNumber: 7,
+          namingConsent: { routerRoot: "http://127.0.0.1:8317", managementKeyVaultItemId: "vault-item-2" },
+        },
+      },
+    };
+    expect((await getStatus()).needsAutoNamingConsent).toBeFalsy();
   });
 });
 
@@ -811,10 +1007,52 @@ describe("router-panel P1 provider RPC protections, revocation & authoritative o
     expect(getProvider("cliproxy")?.meta?.routerPanel).toEqual(linkedMeta.routerPanel);
     expect(resolveRouterSession(cookieHeader, binding, true, 3_000)).toBeNull();
 
-    // 5. Re-enable and open a new session; operator endpoint change revokes it and preserves meta.routerPanel.
+    // 5a. A raw spelling change that keeps the same router root (bare root -> /v1) preserves the linked key and pin.
     expect((await callProviderRpc("providers.setEnabled", { id: "cliproxy", enabled: true }, operatorClient)).ok).toBe(
       true,
     );
+    upsertProvider(
+      {
+        id: "cliproxy",
+        type: "cliproxy",
+        baseUrl: trustedRoot,
+        enabled: true,
+        discovery: true,
+        meta: {
+          customNote: "updated-note",
+          routerPanel: {
+            managementKeyVaultItemId: VAULT_ITEM_ID,
+            pinnedSha256: FIXTURE_SHA256,
+            nextAccountNumber: 4,
+          },
+        },
+      },
+      "operator",
+    );
+    const sameRootSet = await callProviderRpc(
+      "providers.set",
+      {
+        provider: {
+          id: "cliproxy",
+          type: "cliproxy",
+          baseUrl: trustedBase,
+          meta: { customNote: "same-root-note" },
+        },
+      },
+      operatorClient,
+    );
+    expect(sameRootSet.ok).toBe(true);
+    expect(getProvider("cliproxy")?.meta).toEqual({
+      customNote: "same-root-note",
+      routerPanel: {
+        managementKeyVaultItemId: VAULT_ITEM_ID,
+        pinnedSha256: FIXTURE_SHA256,
+        nextAccountNumber: 4,
+      },
+    });
+
+    // 5b. Open a new session; operator endpoint change to a different root revokes it and unlinks the old management
+    // key (G29) so the old router's key is never sent to the new address.
     const { code: code2 } = mintRouterSigninCode(binding, 4_000);
     const redeemed2 = redeemRouterSigninCode(code2, binding, 5_000);
     if (!redeemed2) {
@@ -828,12 +1066,17 @@ describe("router-panel P1 provider RPC protections, revocation & authoritative o
           id: "cliproxy",
           type: "cliproxy",
           baseUrl: "http://127.0.0.1:8318/v1",
+          meta: { customNote: "moved-note" },
         },
       },
       operatorClient,
     );
     expect(moveEndpoint.ok).toBe(true);
-    expect(getProvider("cliproxy")?.meta?.routerPanel).toEqual(linkedMeta.routerPanel);
+    expect(getProvider("cliproxy")?.meta).toEqual({
+      customNote: "moved-note",
+      routerPanel: { nextAccountNumber: 4, namingConsentRevoked: true },
+    });
+    expect(resolveEnabledRouterTarget("cliproxy", getProvider)).toBeNull();
     expect(resolveRouterSession(cookie2, binding, true, 6_000)).toBeNull();
   });
 });
@@ -1024,11 +1267,51 @@ describe("router-panel P2 Vault fail-closed & credential kind/provenance validat
     const read = await readRouterManagementKeySecret("dummy-vault-item-1", { getService: service });
     expect(read.ok).toBe(true);
 
-    // What every mode still refuses: a chat-prompt capture, an inference key, an expiring or legacy-exposed item.
+    // The operator's own permanent secret-field capture is their key: owner-held and linked take it (review-750 P1-2),
+    // and the operator's Accounts link keeps its own source list.
+    const capture = makeVaultItem({ projectId: "project-a", metadata: { provenance: { sourceType: "user-prompt" } } });
+    const captureService = async () => makeMockVaultService(capture);
+    await expect(
+      validateRouterManagementKeyVaultItem(
+        "dummy-vault-item-1",
+        { getService: captureService },
+        { mode: "owner-held", projectId: "project-a", noProjectId: "project-default" },
+      ),
+    ).resolves.toMatchObject({ ok: true, facts: { sourceType: "user-prompt" } });
+    await expect(
+      validateRouterManagementKeyVaultItem("dummy-vault-item-1", { getService: captureService }, { mode: "linked" }),
+    ).resolves.toMatchObject({ ok: true });
+    await expect(
+      readRouterManagementKeySecret("dummy-vault-item-1", { getService: captureService }),
+    ).resolves.toMatchObject({ ok: true });
+    await expect(
+      validateRouterManagementKeyVaultItem("dummy-vault-item-1", { getService: captureService }),
+    ).resolves.toMatchObject({ ok: false, code: "unsafe_provenance" });
+
+    // What every mode still refuses: another project's capture, an expiring capture, an inference key, an expiring or
+    // legacy-exposed item.
+    await expect(
+      validateRouterManagementKeyVaultItem(
+        "dummy-vault-item-1",
+        { getService: captureService },
+        { mode: "owner-held", projectId: "project-b", noProjectId: "project-default" },
+      ),
+    ).resolves.toMatchObject({ ok: false, code: "unsafe_provenance" });
     for (const [label, item] of [
       [
-        "user-prompt",
-        makeVaultItem({ projectId: "project-a", metadata: { provenance: { sourceType: "user-prompt" } } }),
+        "expiring user-prompt",
+        makeVaultItem({
+          projectId: "project-a",
+          expiresAt: 9_999_999,
+          metadata: { provenance: { sourceType: "user-prompt" } },
+        }),
+      ],
+      [
+        "legacy-exposed user-prompt",
+        makeVaultItem({
+          projectId: "project-a",
+          metadata: { exposure: "legacy-exposed", provenance: { sourceType: "user-prompt" } },
+        }),
       ],
       [
         "inference key",
@@ -1209,6 +1492,514 @@ describe("router-panel P2 Vault fail-closed & credential kind/provenance validat
       });
       expect(res.status).toBe(503);
       expect(await res.text()).toContain("Vault is locked");
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  });
+
+  it("refuses empty, whitespace, and placeholder management keys at link time, Vault read, and HTTP proxy before any upstream call", async () => {
+    // 1. Link-time validation (operator-link and owner-held) refuses blank and placeholder Vault items up front,
+    // while linked-mode status checks remain metadata-only.
+    for (const blank of ["", "   ", "\t\r\n"]) {
+      const opLink = await validateRouterManagementKeyVaultItem("dummy-vault-item-1", {
+        getService: async () => makeMockVaultService(makeVaultItem({}), Buffer.from(blank, "utf8")),
+      });
+      expect(opLink, `operator-link ${JSON.stringify(blank)}`).toEqual({
+        ok: false,
+        code: "empty",
+        message: "Router management key is empty: relink it on Accounts",
+      });
+
+      const ownerLink = await validateRouterManagementKeyVaultItem(
+        "dummy-vault-item-1",
+        {
+          getService: async () =>
+            makeMockVaultService(makeVaultItem({ projectId: "project-a" }), Buffer.from(blank, "utf8")),
+        },
+        { mode: "owner-held", projectId: "project-a", noProjectId: "project-default" },
+      );
+      expect(ownerLink, `owner-held ${JSON.stringify(blank)}`).toEqual({
+        ok: false,
+        code: "empty",
+        message: "Router management key is empty: relink it on Accounts",
+      });
+
+      const read = await readRouterManagementKeySecret("dummy-vault-item-1", {
+        getService: async () => makeMockVaultService(makeVaultItem({}), Buffer.from(blank, "utf8")),
+      });
+      expect(read, `read ${JSON.stringify(blank)}`).toEqual({
+        ok: false,
+        code: "empty",
+        message: "Router management key is empty: relink it on Accounts",
+      });
+    }
+
+    for (const placeholder of ["undefined", "null", "${MANAGEMENT_KEY}", "vault:item-1"]) {
+      const opLink = await validateRouterManagementKeyVaultItem("dummy-vault-item-1", {
+        getService: async () => makeMockVaultService(makeVaultItem({}), Buffer.from(placeholder, "utf8")),
+      });
+      expect(opLink, `operator-link ${placeholder}`).toEqual({
+        ok: false,
+        code: "placeholder",
+        message: "Router management key looks like an unresolved placeholder: relink it on Accounts",
+      });
+
+      const read = await readRouterManagementKeySecret("dummy-vault-item-1", {
+        getService: async () => makeMockVaultService(makeVaultItem({}), Buffer.from(placeholder, "utf8")),
+      });
+      expect(read, `read ${placeholder}`).toEqual({
+        ok: false,
+        code: "placeholder",
+        message: "Router management key looks like an unresolved placeholder: relink it on Accounts",
+      });
+    }
+
+    const materialReadSpy = vi.fn(async () => Buffer.from("", "utf8"));
+    const linkedMetaOnly = await validateRouterManagementKeyVaultItem(
+      "dummy-vault-item-1",
+      {
+        getService: async () =>
+          ({
+            getManagedItem: async () => makeVaultItem({}),
+            readManagedMaterialForValidation: materialReadSpy,
+          }) as unknown as VaultService,
+      },
+      { mode: "linked" },
+    );
+    expect(linkedMetaOnly.ok).toBe(true);
+    expect(materialReadSpy).not.toHaveBeenCalled();
+
+    // 2. HTTP proxy refuses empty/whitespace/placeholder secrets returned by readManagementKey with 503 and 0 fetch calls.
+    const cases = [
+      {
+        label: "empty secret",
+        result: { ok: true as const, secret: "" },
+        expectedBody: "Router management key is empty: relink it on Accounts.",
+      },
+      {
+        label: "spaces secret",
+        result: { ok: true as const, secret: "   " },
+        expectedBody: "Router management key is empty: relink it on Accounts.",
+      },
+      {
+        label: "tab/newline secret",
+        result: { ok: true as const, secret: "\t\r\n" },
+        expectedBody: "Router management key is empty: relink it on Accounts.",
+      },
+      {
+        label: "vault empty code",
+        result: {
+          ok: false as const,
+          code: "empty" as const,
+          message: "Router management key is empty: relink it on Accounts",
+        },
+        expectedBody: "Router management key is empty: relink it on Accounts.",
+      },
+      {
+        label: "placeholder undefined secret",
+        result: { ok: true as const, secret: "undefined" },
+        expectedBody: "Router management key looks like an unresolved placeholder: relink it on Accounts.",
+      },
+      {
+        label: "placeholder vault ref secret",
+        result: { ok: true as const, secret: "vault:item-1" }, // secret-scan-ok: inert placeholder fixture
+        expectedBody: "Router management key looks like an unresolved placeholder: relink it on Accounts.",
+      },
+      {
+        label: "placeholder template secret",
+        result: { ok: true as const, secret: "${MANAGEMENT_KEY}" },
+        expectedBody: "Router management key looks like an unresolved placeholder: relink it on Accounts.",
+      },
+      {
+        label: "vault placeholder code",
+        result: {
+          ok: false as const,
+          code: "placeholder" as const,
+          message: "Router management key looks like an unresolved placeholder: relink it on Accounts",
+        },
+        expectedBody: "Router management key looks like an unresolved placeholder: relink it on Accounts.",
+      },
+    ];
+    for (const tc of cases) {
+      let srvOrigin = "";
+      const upstreamFetch = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+      const handler = createRouterPanelHttpHandler({
+        resolveRouterOrigin: () => srvOrigin,
+        getProvider: (id) =>
+          id === "cliproxy"
+            ? {
+                id: "cliproxy",
+                type: "cliproxy",
+                baseUrl: "http://127.0.0.1:8317/v1",
+                enabled: true,
+                discovery: true,
+                position: 0,
+                meta: { routerPanel: { managementKeyVaultItemId: VAULT_ITEM_ID, pinnedSha256: FIXTURE_SHA256 } },
+              }
+            : undefined,
+        readManagementKey: async () => tc.result,
+        fetchImpl: upstreamFetch as unknown as typeof fetch,
+      });
+      const srv = createServer((req, res) => {
+        void handler(req, res);
+      });
+      await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+      srvOrigin = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+      try {
+        const binding = {
+          instanceId: "cliproxy",
+          managementKeyVaultItemId: VAULT_ITEM_ID,
+          upstreamRoot: "http://127.0.0.1:8317",
+        };
+        const { code } = mintRouterSigninCode(binding);
+        const redeemed = redeemRouterSigninCode(code, binding);
+        if (!redeemed) {
+          throw new Error("expected redeemed session");
+        }
+        const res = await fetch(`${srvOrigin}/__router__/cliproxy/v8/management/config`, {
+          headers: {
+            Cookie: `p1_router_ui=${redeemed.sessionToken}`,
+            Authorization: `Bearer ${redeemed.csrfToken}`,
+            Origin: srvOrigin,
+            "Sec-Fetch-Site": "same-origin",
+          },
+        });
+        expect(res.status, tc.label).toBe(503);
+        expect(await res.text(), tc.label).toBe(tc.expectedBody);
+        expect(upstreamFetch, tc.label).not.toHaveBeenCalled();
+      } finally {
+        await new Promise<void>((resolve) => srv.close(() => resolve()));
+      }
+    }
+  });
+});
+
+describe("routers.panel.sync RPC & post-write proxy sync (T-1203)", () => {
+  afterEach(() => {
+    resetRouterPanelWriteSyncForTests();
+  });
+
+  it("enforces operator-only access, validates router state, and runs forced sync on routers.panel.sync", async () => {
+    const synced: string[] = [];
+    const stored: Record<string, ProviderRecord> = {
+      cliproxy: {
+        id: "cliproxy",
+        type: "cliproxy",
+        baseUrl: "http://127.0.0.1:8317/v1",
+        enabled: true,
+        discovery: true,
+        position: 0,
+      },
+      "cliproxy-off": {
+        id: "cliproxy-off",
+        type: "cliproxy",
+        baseUrl: "http://127.0.0.1:8317/v1",
+        enabled: false,
+        discovery: true,
+        position: 1,
+      },
+      "cliproxy-no-url": {
+        id: "cliproxy-no-url",
+        type: "cliproxy",
+        enabled: true,
+        discovery: true,
+        position: 2,
+      },
+      openai: {
+        id: "openai",
+        type: "openai",
+        enabled: true,
+        discovery: false,
+        position: 3,
+      },
+    };
+    let nextReadOutcome: "ok" | "failed" = "ok";
+    const handlers = createRouterPanelRpcHandlers({
+      resolveRouterOrigin: () => "https://mai-router.1p-ugc.example",
+      getProvider: (id) => stored[id],
+      syncRouter: async (provider) => {
+        synced.push(provider);
+        return { read: nextReadOutcome };
+      },
+    });
+    const call = async (params: unknown, client: GatewayClient | null = makeOperatorClient()) => {
+      let result: { ok: boolean; payload?: unknown; error?: { code: string; message: string } } = { ok: false };
+      await handlers["routers.panel.sync"]({
+        params: (params ?? {}) as Record<string, unknown>,
+        respond: (ok: boolean, payload?: unknown, error?: { code: string; message: string }) => {
+          result = { ok, payload, error };
+        },
+        client,
+        req: { type: "req", id: "1", method: "routers.panel.sync" },
+      } as never);
+      return result;
+    };
+
+    const fromAgent = await call({ instanceId: "cliproxy" }, makeAgentToolClient());
+    expect(fromAgent.ok).toBe(false);
+    expect(fromAgent.error?.message).toContain("operator-only");
+
+    const invalidId = await call({ instanceId: "../bad" });
+    expect(invalidId.ok).toBe(false);
+
+    const nonRouter = await call({ instanceId: "openai" });
+    expect(nonRouter.ok).toBe(false);
+
+    const disabled = await call({ instanceId: "cliproxy-off" });
+    expect(disabled.ok).toBe(false);
+
+    const noUrl = await call({ instanceId: "cliproxy-no-url" });
+    expect(noUrl.ok).toBe(false);
+
+    expect(synced).toEqual([]);
+
+    const okRes = await call({ instanceId: "cliproxy" });
+    expect(okRes.ok).toBe(true);
+    expect(synced).toEqual(["cliproxy"]);
+    expect(okRes.payload).toMatchObject({
+      ok: true,
+      instanceId: "cliproxy",
+      read: "ok",
+      status: { instanceId: "cliproxy", supported: true, enabled: true, hasBaseUrl: true },
+    });
+
+    // When the management read failed or was held, routers.panel.sync reports read: "failed" honestly.
+    nextReadOutcome = "failed";
+    const failedReadRes = await call({ instanceId: "cliproxy" });
+    expect(failedReadRes.ok).toBe(true);
+    expect(failedReadRes.payload).toMatchObject({
+      ok: true,
+      instanceId: "cliproxy",
+      read: "failed",
+    });
+  });
+
+  it("debounces post-write forced syncs after 2xx non-GET management calls, dedupes in-flight bursts, and ignores GET or non-2xx", async () => {
+    let srvOrigin = "";
+    let activeSyncs = 0;
+    let maxConcurrentSyncs = 0;
+    const gate: { release: (() => void) | null } = { release: null };
+    const syncCalls: string[] = [];
+
+    const upstreamFetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith("/fail")) {
+        return new Response(JSON.stringify({ error: "bad request" }), { status: 400 });
+      }
+      if (init?.method === "GET") {
+        return new Response(JSON.stringify({ files: [] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ status: "ok" }), { status: 200 });
+    });
+
+    const handler = createRouterPanelHttpHandler({
+      resolveRouterOrigin: () => srvOrigin,
+      getProvider: (id) =>
+        id === "cliproxy"
+          ? {
+              id: "cliproxy",
+              type: "cliproxy",
+              baseUrl: "http://127.0.0.1:8317/v1",
+              enabled: true,
+              discovery: true,
+              position: 0,
+              meta: { routerPanel: { managementKeyVaultItemId: VAULT_ITEM_ID, pinnedSha256: FIXTURE_SHA256 } },
+            }
+          : undefined,
+      readManagementKey: async () => ({ ok: true as const, secret: "mgmt-secret-fixture" }), // secret-scan-ok
+      fetchImpl: upstreamFetch as unknown as typeof fetch,
+      writeSyncDebounceMs: 30,
+      syncRouter: async (instanceId) => {
+        activeSyncs += 1;
+        maxConcurrentSyncs = Math.max(maxConcurrentSyncs, activeSyncs);
+        syncCalls.push(instanceId);
+        try {
+          if (syncCalls.length === 1) {
+            await new Promise<void>((resolve) => {
+              gate.release = resolve;
+            });
+          }
+        } finally {
+          activeSyncs -= 1;
+        }
+      },
+    });
+
+    const srv = createServer((req, res) => {
+      void handler(req, res);
+    });
+    await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+    srvOrigin = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+    try {
+      const binding = {
+        instanceId: "cliproxy",
+        managementKeyVaultItemId: VAULT_ITEM_ID,
+        upstreamRoot: "http://127.0.0.1:8317",
+      };
+      const { code } = mintRouterSigninCode(binding);
+      const redeemed = redeemRouterSigninCode(code, binding);
+      if (!redeemed) {
+        throw new Error("expected redeemed session");
+      }
+      const headers = {
+        Cookie: `p1_router_ui=${redeemed.sessionToken}`,
+        Authorization: `Bearer ${redeemed.csrfToken}`,
+        Origin: srvOrigin,
+        "Sec-Fetch-Site": "same-origin",
+        "Content-Type": "application/json",
+      };
+
+      // 1. GET and failed POST never trigger a sync.
+      const getRes = await fetch(`${srvOrigin}/__router__/cliproxy/v8/management/auth-files`, {
+        method: "GET",
+        headers,
+      });
+      expect(getRes.status).toBe(200);
+      const badPost = await fetch(`${srvOrigin}/__router__/cliproxy/v8/management/fail`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({}),
+      });
+      expect(badPost.status).toBe(400);
+      await new Promise((r) => setTimeout(r, 60));
+      expect(syncCalls).toEqual([]);
+
+      // 2. Burst of 3 writes collapses into ONE sync after the debounce window.
+      for (const req of [
+        { method: "POST", path: "/v8/management/oauth-callback" },
+        { method: "PATCH", path: "/v8/management/auth-files/fields" },
+        { method: "POST", path: "/v8/management/auth-files" },
+      ]) {
+        const res = await fetch(`${srvOrigin}/__router__/cliproxy${req.path}`, {
+          method: req.method,
+          headers,
+          body: JSON.stringify({ provider: "antigravity" }),
+        });
+        expect(res.status).toBe(200);
+      }
+      await vi.waitFor(() => expect(syncCalls).toEqual(["cliproxy"]));
+
+      // 3. Another burst arriving WHILE the first sync is still in flight never overlaps; it runs ONE trailing sync.
+      for (let i = 0; i < 2; i += 1) {
+        const res = await fetch(`${srvOrigin}/__router__/cliproxy/v8/management/auth-files`, {
+          method: "DELETE",
+          headers,
+        });
+        expect(res.status).toBe(200);
+      }
+      await new Promise((r) => setTimeout(r, 60));
+      expect(syncCalls).toEqual(["cliproxy"]);
+      expect(maxConcurrentSyncs).toBe(1);
+
+      gate.release?.();
+      await vi.waitFor(() => expect(syncCalls).toEqual(["cliproxy", "cliproxy"]));
+      expect(maxConcurrentSyncs).toBe(1);
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  });
+
+  it("triggers one debounced forced sync per state when GET /v8/management/oauth/status?state=... completes with status ok, ignoring wait/error/stateless polls", async () => {
+    let srvOrigin = "";
+    const syncCalls: string[] = [];
+    const statusByState: Record<string, { status: number; body: Record<string, unknown> }> = {
+      "state-wait": { status: 200, body: { status: "wait" } },
+      "state-error": { status: 200, body: { status: "error", error: "OAuth flow timed out" } },
+      "state-ok-1": { status: 200, body: { status: "ok" } },
+      "state-ok-2": { status: 200, body: { status: "ok" } },
+      "state-500": { status: 500, body: { status: "ok" } },
+    };
+
+    const upstreamFetch = vi.fn(async (input: string | URL | Request) => {
+      const rawUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const parsed = new URL(rawUrl);
+      const state = parsed.searchParams.get("state");
+      if (!state) {
+        // CLIProxyAPI v8.0.52 returns 200 {"status":"ok"} when state is empty; Arc must NOT sync on stateless polls.
+        return new Response(JSON.stringify({ status: "ok" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      const entry = statusByState[state] ?? { status: 200, body: { status: "wait" } };
+      return new Response(JSON.stringify(entry.body), {
+        status: entry.status,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+
+    const handler = createRouterPanelHttpHandler({
+      resolveRouterOrigin: () => srvOrigin,
+      getProvider: (id) =>
+        id === "cliproxy"
+          ? {
+              id: "cliproxy",
+              type: "cliproxy",
+              baseUrl: "http://127.0.0.1:8317/v1",
+              enabled: true,
+              discovery: true,
+              position: 0,
+              meta: { routerPanel: { managementKeyVaultItemId: VAULT_ITEM_ID, pinnedSha256: FIXTURE_SHA256 } },
+            }
+          : undefined,
+      readManagementKey: async () => ({ ok: true as const, secret: "mgmt-secret-fixture" }), // secret-scan-ok
+      fetchImpl: upstreamFetch as unknown as typeof fetch,
+      writeSyncDebounceMs: 25,
+      syncRouter: async (instanceId) => {
+        syncCalls.push(instanceId);
+      },
+    });
+
+    const srv = createServer((req, res) => {
+      void handler(req, res);
+    });
+    await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+    srvOrigin = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+    try {
+      const binding = {
+        instanceId: "cliproxy",
+        managementKeyVaultItemId: VAULT_ITEM_ID,
+        upstreamRoot: "http://127.0.0.1:8317",
+      };
+      const { code } = mintRouterSigninCode(binding);
+      const redeemed = redeemRouterSigninCode(code, binding);
+      if (!redeemed) {
+        throw new Error("expected redeemed session");
+      }
+      const headers = {
+        Cookie: `p1_router_ui=${redeemed.sessionToken}`,
+        Authorization: `Bearer ${redeemed.csrfToken}`,
+        Origin: srvOrigin,
+        "Sec-Fetch-Site": "same-origin",
+      };
+
+      // 1. Wait, error, non-2xx, and stateless oauth/status polls never trigger a sync.
+      for (const query of ["", "?state=%20", "?state=state-wait", "?state=state-error", "?state=state-500"]) {
+        await fetch(`${srvOrigin}/__router__/cliproxy/v8/management/oauth/status${query}`, { headers });
+      }
+      await new Promise((r) => setTimeout(r, 60));
+      expect(syncCalls).toEqual([]);
+
+      // 2. Completing OAuth for state-ok-1 triggers ONE forced sync; repeated polls of the same state dedupe.
+      const ok1 = await fetch(`${srvOrigin}/__router__/cliproxy/v8/management/oauth/status?state=state-ok-1`, {
+        headers,
+      });
+      expect(ok1.status).toBe(200);
+      await vi.waitFor(() => expect(syncCalls).toEqual(["cliproxy"]));
+
+      const ok1Repeat = await fetch(`${srvOrigin}/__router__/cliproxy/v8/management/oauth/status?state=state-ok-1`, {
+        headers,
+      });
+      expect(ok1Repeat.status).toBe(200);
+      await new Promise((r) => setTimeout(r, 60));
+      expect(syncCalls).toEqual(["cliproxy"]);
+
+      // 3. Completing a second distinct OAuth session triggers another sync.
+      const ok2 = await fetch(`${srvOrigin}/__router__/cliproxy/v8/management/oauth/status?state=state-ok-2`, {
+        headers,
+      });
+      expect(ok2.status).toBe(200);
+      await vi.waitFor(() => expect(syncCalls).toEqual(["cliproxy", "cliproxy"]));
     } finally {
       await new Promise<void>((resolve) => srv.close(() => resolve()));
     }

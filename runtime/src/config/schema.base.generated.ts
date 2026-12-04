@@ -181,6 +181,9 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
           promptCapture: {
             type: "boolean",
           },
+          reportOwner: {
+            type: "string",
+          },
         },
         additionalProperties: false,
       },
@@ -9411,6 +9414,9 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
               allowTailscale: {
                 type: "boolean",
               },
+              platformDeviceSignIn: {
+                type: "boolean",
+              },
               rateLimit: {
                 type: "object",
                 properties: {
@@ -10045,6 +10051,21 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
             },
             additionalProperties: false,
           },
+          notifications: {
+            type: "object",
+            properties: {
+              replyAlerts: {
+                type: "object",
+                properties: {
+                  enabled: {
+                    type: "boolean",
+                  },
+                },
+                additionalProperties: false,
+              },
+            },
+            additionalProperties: false,
+          },
           nodes: {
             type: "object",
             properties: {
@@ -10232,6 +10253,18 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
               type: "string",
               minLength: 1,
               maxLength: 100,
+            },
+          },
+        },
+        additionalProperties: false,
+      },
+      workspaces: {
+        type: "object",
+        properties: {
+          watchIgnore: {
+            type: "array",
+            items: {
+              type: "string",
             },
           },
         },
@@ -11087,6 +11120,11 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       help: "Milliseconds a running turn may go without progress (any provider, tool or lifecycle event) before it counts as stuck: the gateway logs a stuck-session warning and the chat shows a notice pointing at Stop. Default 300000 (5 minutes). Runs whether or not diagnostics are enabled, and never stops the turn.",
       tags: ["observability", "storage"],
     },
+    "diagnostics.reportOwner": {
+      label: "Diagnostics Report Owner",
+      help: "Optional session key or unique session label that owns unsubscribed steady-block diagnostic reports. When unset (or when a report records 0 blocks), reports with no subscriber write only a pointer line to the gateway log; when set and at least one block was recorded, one visible waiting journal entry is written as this owner with the file name, size and block count only (never frames or paths).",
+      tags: ["access", "observability"],
+    },
     "diagnostics.otel.enabled": {
       label: "OpenTelemetry Enabled",
       help: "Enables OpenTelemetry export pipeline for traces, metrics, and logs based on configured endpoint/protocol settings. Keep disabled unless your collector endpoint and auth are fully configured.",
@@ -11281,6 +11319,11 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       label: "Gateway Auth Allow Tailscale Identity",
       help: "Allows trusted Tailscale identity paths to satisfy gateway auth checks when configured. Use this only when your tailnet identity posture is strong and operator workflows depend on it.",
       tags: ["access", "network"],
+    },
+    "gateway.auth.platformDeviceSignIn": {
+      label: "Gateway Device Sign-In Through Player One",
+      help: "Lets phones and other devices signed in to the Player One platform connect with instance tokens the platform mints for this instance, with no pairing approval. Unset, it is on when sign-in with Player One is configured and off otherwise; set false to make every device pair the old way. Pairing keeps working either way for devices that do not sign in through the platform. Takes effect on restart.",
+      tags: ["network"],
     },
     "gateway.auth.rateLimit": {
       label: "Gateway Auth Rate Limit",
@@ -12258,6 +12301,21 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       help: "Lets a phone notification carry the first line of a reply or a request, for phones that asked for previews. Off by default, because the text then passes through Apple's and Google's servers; when off, a notification says only who it is from and that there is a new message or a request.",
       tags: ["access", "network"],
     },
+    "gateway.notifications": {
+      label: "Gateway Notifications",
+      help: "Notification subsystem toggles for the gateway.",
+      tags: ["network"],
+    },
+    "gateway.notifications.replyAlerts": {
+      label: "Unread Chat Reply Alerts",
+      help: "Controls routed alerts when an agent replies in an operator chat nobody is reading.",
+      tags: ["network"],
+    },
+    "gateway.notifications.replyAlerts.enabled": {
+      label: "Enable Unread Chat Reply Alerts",
+      help: "Route unread chat reply alerts through the active notification mode (default: true). Set false to silence reply alerts immediately without rolling back.",
+      tags: ["network"],
+    },
     "gateway.http.endpoints.chatCompletions.enabled": {
       label: "OpenAI Chat Completions Endpoint",
       help: "Enable the OpenAI-compatible `POST /v1/chat/completions` endpoint (default: false).",
@@ -13187,6 +13245,16 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     "arc.pretendProjectIds": {
       label: "Pretend Arc Projects",
       help: "Project ids whose Live arc is a pretend one, built from that project's own records (a test project). An app opened in one reaches nothing outside it: it cannot answer a question another project asked, nor name another project. Empty by default; changing it applies at once.",
+      tags: ["advanced"],
+    },
+    workspaces: {
+      label: "Workspaces",
+      help: "Workspace-wide file watching and storage controls.",
+      tags: ["advanced"],
+    },
+    "workspaces.watchIgnore": {
+      label: "Workspace Watch Ignore Patterns",
+      help: 'Literal relative folder names and paths skipped by the workspace file watcher (optional leading "**/" matches a subpath at any depth; a plain single name such as "arc-repos" matches at every depth below the watched root; glob wildcards * ? [ ] { } ! are not supported and are skipped with a warning). Applies only to the file watcher and takes effect after a gateway restart.',
       tags: ["advanced"],
     },
     signedRequests: {

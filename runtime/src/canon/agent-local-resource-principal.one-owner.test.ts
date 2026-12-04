@@ -216,7 +216,7 @@ const ROUTED_THROUGH_THE_RESOLVER = [
   // A flow webhook's Vault ask: a jailed agent gets no project workspace (2026-11-20).
   "agents/tools/oc-vault-tool.flow-webhook.ts",
   "agents/tools/onboarding-complete.ts",
-  "agents/tools/operator-notes.ts",
+  "agents/tools/operator/card-tool-access.ts",
   "agents/tools/operator/notify.ts",
   "agents/tools/policy/allowlist.ts",
   // The inside rule's session half: a sandboxed or public agent's session neither drives nor passes inside on (#208).

@@ -69,6 +69,127 @@ export const FELL_BACK_MODELS = [
 ];
 
 /**
+ * `?honest=1`: Unified Routing Phase 2 showcase — honest verdict badges
+ * (In your plan, Included, Free, Pay per use, Plan can cost extra, Only when
+ * picked, Cooling until ...), Google Antigravity separate from Claude/Gemini,
+ * and collapsed "Switched off (2)" models with exact explanations.
+ */
+const HONEST_COOLING_UNTIL = new Date("2026-12-04T03:30:00Z").getTime();
+export const HONEST_MODELS = [
+  row("anthropic", "claude-opus-5-5", "Claude Opus 5.5", {
+    tagline: "Most capable Claude for long-running agentic work",
+    recommended: true,
+    releasedAt: "2026-11-15",
+    verdict: {
+      automatic: true,
+      pickable: true,
+      enabled: true,
+      canBill: false,
+      billingPhrase: "in_your_plan",
+      reason: "ready",
+      explanation: "Ready on Claude Max plan.",
+    },
+  }),
+  row("anthropic", "claude-sonnet-5", "Claude Sonnet 5", {
+    tagline: "Fast and strong for everyday work",
+    releasedAt: "2026-10-10",
+    verdict: {
+      automatic: false,
+      pickable: true,
+      enabled: true,
+      canBill: true,
+      billingPhrase: "plan_can_cost_extra",
+      reason: "only_when_picked_model",
+      explanation: "Only used when you pick it (may draw on paid extra usage).",
+    },
+  }),
+  row("anthropic", "claude-haiku-5", "Claude Haiku 5", {
+    tagline: "Quick, lightweight tier",
+    releasedAt: "2026-09-01",
+    effort: EFFORT_SWITCH,
+    verdict: {
+      automatic: false,
+      pickable: true,
+      enabled: true,
+      canBill: false,
+      billingPhrase: "in_your_plan",
+      reason: "cooldown_account_model",
+      explanation: "Rate limited on Claude account until window resets.",
+      retryAt: HONEST_COOLING_UNTIL,
+    },
+  }),
+  row("anthropic", "claude-legacy-off", "Claude 3.7 Legacy", {
+    tagline: "Older generation",
+    releasedAt: "2026-03-01",
+    off: true,
+    verdict: {
+      automatic: false,
+      pickable: false,
+      enabled: false,
+      canBill: false,
+      billingPhrase: "in_your_plan",
+      reason: "disabled_model_for_kind",
+      explanation: "Switched off for chat",
+    },
+  }),
+  row("anthropic", "claude-studio-off", "Claude Opus 4.7", {
+    tagline: "Disabled for this pool",
+    releasedAt: "2026-05-01",
+    verdict: {
+      automatic: false,
+      pickable: false,
+      enabled: false,
+      canBill: false,
+      billingPhrase: "in_your_plan",
+      reason: "disabled_capability_for_pool",
+      explanation: "Disabled in Studio Pool",
+    },
+  }),
+  row("google-antigravity", "claude-opus-5-5", "Claude Opus 5.5", {
+    tagline: "Served via Google Antigravity quota",
+    releasedAt: "2026-11-15",
+    verdict: {
+      automatic: true,
+      pickable: true,
+      enabled: true,
+      canBill: false,
+      billingPhrase: "included",
+      reason: "ready",
+      explanation: "Included on Google Antigravity.",
+    },
+  }),
+  row("google", "gemini-3-pro", "Gemini 3 Pro", {
+    tagline: "Google API pay-per-use flagship",
+    releasedAt: "2026-11-01",
+    verdict: {
+      automatic: true,
+      pickable: true,
+      enabled: true,
+      canBill: true,
+      billingPhrase: "pay_per_use",
+      reason: "ready",
+      explanation: "Billed per token on Google API.",
+    },
+  }),
+  row("ollama", "nemotron-3-super", "Nemotron 3 Super", {
+    tagline: "Runs locally on your own server",
+    contextWindow: 262_144,
+    capabilities: { agentic: "limited" },
+    effort: EFFORT_SWITCH,
+    releasedAt: "2026-06-01",
+    verdict: {
+      automatic: true,
+      pickable: true,
+      enabled: true,
+      canBill: false,
+      billingPhrase: "free",
+      reason: "ready",
+      explanation: "Free local model.",
+    },
+  }),
+];
+
+/**
  * The chat model chip's states (`?chosen=`): what the router says chose a chat that follows routing, sent on
  * routing.test as the runtime sends it. The pinned states are restored by the page (gallery-model-picker.tsx).
  */
@@ -92,28 +213,63 @@ export function installModelsRuntime(gateway: GatewayClient, routed = "openai-co
   const chosen = query.get("chosen") ?? "";
   const autoPick = query.get("autopick") === "1";
   const noAuto = query.get("noauto") === "1";
+  const honest = query.get("honest") === "1";
+  const refusePatch = query.get("refuse") === "1";
   const original = gateway.request.bind(gateway);
   const reply = (method: string, payload: unknown): ResponseFrame => ({ type: "res", id: method, ok: true, payload });
-  const [provider, model] = routed.split("/");
+  const [provider, model] = (honest ? "anthropic/claude-opus-5-5" : routed).split("/");
   gateway.request = async (method: string, params: Record<string, unknown> = {}) => {
     const fellBack = query.get("fellback") === "1" || query.get("peruse") === "1" ? FELL_BACK_MODELS : [];
+    const activeModels = honest ? HONEST_MODELS : [...MODELS, ...fellBack];
     if (method === "models.list") {
       return reply(
         method,
         query.get("router") === "1"
           ? { models: [...MODELS, ...fellBack, ...ROUTER_MODELS, ...UNKNOWN_ONLY_MODELS], routers: ROUTERS }
-          : { models: [...MODELS, ...fellBack] },
+          : { models: activeModels },
       );
     }
     if (method === "models.get") {
-      const found = [...MODELS, ...fellBack].find((m) => m.provider === params.provider && m.id === params.id);
+      const found = activeModels.find((m) => m.provider === params.provider && m.id === params.id);
       return reply(method, { model: found ?? null });
+    }
+    if (method === "sessions.patch" && honest) {
+      if (refusePatch) {
+        return reply(method, {
+          entry: { providerOverride: "anthropic", modelOverride: "claude-opus-5-5" },
+          modelRefused: {
+            kind: "disabled_model_for_kind",
+            reason: "disabled_model_for_kind",
+            canBill: false,
+            message: "Claude Sonnet 5 is switched off for chat.",
+          },
+        });
+      }
+      const ref = typeof params.model === "string" ? params.model : "";
+      const [p, m] = ref.split("/");
+      return reply(method, {
+        entry: p && m ? { providerOverride: p, modelOverride: m } : {},
+      });
     }
     if (method === "routing.test") {
       return reply(method, {
         route: { primary: { provider, model }, ...(autoPick ? { autoPick: true } : {}) },
-        effort: [{ model: routed, level: "high", source: "model-default" }],
+        effort: [{ model: `${provider}/${model}`, level: "high", source: "model-default" }],
         chosenBy: ROUTED_CHOSEN_BY[chosen] ?? null,
+        ...(honest
+          ? {
+              routeDecision: {
+                source: "rule",
+                label: "Rule: Lead chats",
+                effectiveModel: {
+                  provider,
+                  model,
+                  label: "Claude Opus 5.5",
+                  effort: "high",
+                },
+              },
+            }
+          : {}),
       });
     }
     if (method === "models.purposes") {

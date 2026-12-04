@@ -7,6 +7,8 @@ import type {
   JournalScale,
   JournalStatus,
   JournalUrgency,
+  JournalWait,
+  JournalWaitKind,
 } from "./fields.js";
 import { parseJournalTeams, planJournalScan, type JournalRow, type JournalScopeResolved } from "./query-plan.js";
 import { createTaskLatestReader } from "./task-status.js";
@@ -38,6 +40,8 @@ export type JournalEntryView = {
   note: string;
   /** The entry's headline (`shared/headline.ts`); absent when it has none, as on every entry written before headlines. */
   headline?: string;
+  /** What a waiting or blocked status waits on (`fields.ts`); absent when it names nothing. */
+  waitsOn?: JournalWait;
   role: ArcRole | null;
   /** Empty for an entry written before teams. */
   teams: string[];
@@ -92,6 +96,9 @@ function view(row: JournalRow, files: string[], currentStatus: JournalStatus | n
     currentStatus,
     runtime: row.runtime === 1,
     ...(row.headline ? { headline: row.headline } : {}),
+    ...(row.wait_kind && row.wait_ref
+      ? { waitsOn: { kind: row.wait_kind as JournalWaitKind, ref: row.wait_ref } }
+      : {}),
   };
 }
 

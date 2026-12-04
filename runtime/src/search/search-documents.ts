@@ -8,6 +8,7 @@ import { listRuns } from "../jobs/store/runs.js";
 import { listTasks } from "../jobs/store/tasks.js";
 import type { Job, Run, Task, TaskActivity } from "../orchestration/types.js";
 import { workspaceGet, workspaceList } from "../workspaces/manager.js";
+import { isWorkspaceIgnoredCaptureRelativePath, isWorkspaceIgnoredDirName } from "../workspaces/watch-ignore.js";
 
 export type SearchDocumentType = "job" | "task" | "workspace_file";
 
@@ -363,8 +364,6 @@ const TEXT_NAMES = new Set([
   "contributing",
 ]);
 
-const SKIP_DIRS = new Set(["node_modules", "__pycache__", ".venv", "venv"]);
-
 const MAX_WORKSPACE_FILES = 5000;
 
 function isTextFile(name: string): boolean {
@@ -617,7 +616,7 @@ async function crawlWorkspaceFiles(
           continue;
         }
         if (entry.isDirectory()) {
-          if (!SKIP_DIRS.has(entry.name)) {
+          if (!isWorkspaceIgnoredDirName(entry.name)) {
             folder.subfolders.push(entry.name);
           }
           continue;
@@ -625,9 +624,13 @@ async function crawlWorkspaceFiles(
         if (!entry.isFile() || !isTextFile(entry.name)) {
           continue;
         }
+        const relativePath = path.relative(root, path.join(current, entry.name)).replace(/\\/g, "/");
+        if (isWorkspaceIgnoredCaptureRelativePath(relativePath)) {
+          continue;
+        }
         folder.textFiles.push({
           name: entry.name,
-          relativePath: path.relative(root, path.join(current, entry.name)).replace(/\\/g, "/"),
+          relativePath,
           dir: current,
         });
       }

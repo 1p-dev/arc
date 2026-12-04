@@ -14,20 +14,26 @@ import { harnessWaitOf } from "../../acp/harness-wait.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { isProfileInCooldown } from "../../agents/auth-profiles/usage.js";
+import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-account-fields.js";
 import { harnessRoutingScope } from "../../agents/harness-scope.js";
-import { normalizeProviderIdForAuth } from "../../agents/provider-id.js";
+import { normalizeProviderId, normalizeProviderIdForAuth } from "../../agents/provider-id.js";
 import { findHarnessRule } from "../../agents/routing/harness-rule.js";
 import { listRefModels } from "../../agents/routing/list-ref.js";
 import { readRoutingTable } from "../../agents/routing/store.js";
 import { authProfileDisplayName } from "../../canon/account-name.js";
-import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
+import { hasTerminalOAuthRefreshEvidence, isOperatorDisableActive } from "../../canon/availability.js";
+import { harnessDefinitionOf, type HarnessTransportMode } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionAcpMeta, SessionAcpWaiting, SessionEntry } from "../../config/sessions/types.js";
 import { DEFAULT_ON_LIMIT, type RoutingOnLimit, type RoutingRule } from "../../config/types.model-routing.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { harnessAccountsOf } from "../../sessions/session-account.js";
+import type { NodeListNode } from "../../shared/node-list-types.js";
 import { readHarnessPoolList, readHarnessPoolRecord } from "./list-store.js";
 import { type HarnessListedAccount, type HarnessPoolRecord, usableListedAccounts } from "./list.js";
+import { buildHarnessMachinesSummary, type HarnessMachineSummary } from "./machine-sessions.js";
+import { resolveHarnessBoundPool } from "./pool-binding.js";
 import { chainEntryProviderReader, harnessPoolProviders } from "./providers.js";
 import { harnessSettingsView, type HarnessSettingsView } from "./reporting.js";
 import { readPoolStanding, type PoolAccount } from "./standing.js";
@@ -58,8 +64,29 @@ export type HarnessPoolSession = {
   waiting?: SessionAcpWaiting;
 };
 
+export type HarnessReadyAccountPreview = {
+  profileId: string;
+  provider: string;
+  label?: string;
+  state: "ready" | "cooling" | "parked" | "signed-out";
+  via?: string;
+};
+
 export type HarnessPoolView = {
   harness: string;
+  /** Technical transport mode (`"endpoint-routed"` or `"machine-signed-in"`). */
+  transportMode: HarnessTransportMode;
+  /** Mode 1 (`endpoint-routed`): bound Account Pool ID and display name. */
+  poolId?: string;
+  poolName?: string;
+  /** Mode 1 (`endpoint-routed`): bound routing profile ID (falls back to built-in profile). */
+  routingProfile?: string;
+  /** Mode 1 (`endpoint-routed`): preview of ready accounts from the bound Account Pool. */
+  readyAccounts?: HarnessReadyAccountPreview[];
+  /** Mode 2 (`machine-signed-in`): paired Sidekick machines with sign-in/quota/session freshness. */
+  machines?: HarnessMachineSummary[];
+  /** Mode 2 (`machine-signed-in`): explicit default Sidekick machine `nodeId` for new sessions. */
+  defaultMachineId?: string;
   /** The routing scope the harness's rule names: `harness:<name>`. */
   scope: string;
   /**
@@ -103,11 +130,13 @@ export type HarnessPoolViewDeps = {
   readList: (harness: string, store: AuthProfileStore) => HarnessListedAccount[];
   /** The harness's stored record, for its settings (`list-store.ts`); none stored when absent. */
   readRecord?: (harness: string) => HarnessPoolRecord | undefined;
+  /** Paired Sidekick nodes for Mode 2 (`machine-signed-in`) harnesses. */
+  nodes?: () => Promise<NodeListNode[]> | NodeListNode[];
 };
 
 export function defaultHarnessPoolViewDeps(
   cfg: PlayerOneConfig,
-  rest: Pick<HarnessPoolViewDeps, "sessions" | "seatKeysOf" | "hasLiveTurn">,
+  rest: Pick<HarnessPoolViewDeps, "sessions" | "seatKeysOf" | "hasLiveTurn" | "nodes">,
 ): HarnessPoolViewDeps {
   return {
     cfg,
@@ -137,8 +166,18 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
   const providers = harnessPoolProviders(harness, rule, deps);
   const store = readOr("accounts", harness, undefined, () => deps.store());
   const listed = store ? readOr("list", harness, [], () => deps.readList(harness, store)) : [];
-  const served = (provider: string) =>
+  const servedByProvider = (provider: string) =>
     providers.some((one) => normalizeProviderIdForAuth(one) === normalizeProviderIdForAuth(provider));
+  const served = (provider: string, profileId: string): boolean => {
+    if (!store) {
+      return servedByProvider(provider);
+    }
+    const cred = store.profiles[profileId];
+    if (isVirtualAccountCredential(cred) && cred.display?.status === "not_serving") {
+      return false;
+    }
+    return servedByProvider(provider);
+  };
   const pools = providers.map((provider) => ({
     provider,
     accounts: store
@@ -148,7 +187,7 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
             provider,
             cfg: deps.cfg,
             now: deps.now,
-            listed: usableListedAccounts(listed, provider),
+            listed: usableListedAccounts(listed, provider, store),
           }).accounts.map((account) => {
             const label = authProfileDisplayName(store.profiles[account.profileId]);
             return label ? { ...account, label } : account;
@@ -156,33 +195,42 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
         )
       : [],
   }));
-  // A listed account of a provider no model of the harness names stands as its provider's pool would read it.
+  // A listed account not covered by any harness provider pool stands as its own provider's pool would read it.
   const standing = new Map<string, PoolAccount>();
-  for (const provider of new Set(listed.map((account) => account.provider))) {
-    const pool = pools.find((one) => normalizeProviderIdForAuth(one.provider) === normalizeProviderIdForAuth(provider));
-    const accounts =
-      pool?.accounts ??
-      (store
-        ? readOr(
-            "accounts",
-            harness,
-            [],
-            () =>
-              readPoolStanding({
-                store,
-                provider,
-                cfg: deps.cfg,
-                now: deps.now,
-                listed: usableListedAccounts(listed, provider),
-              }).accounts,
-          )
-        : []);
-    for (const account of accounts) {
+  for (const pool of pools) {
+    for (const account of pool.accounts) {
       standing.set(account.profileId, account);
     }
   }
+  const missingProviders = new Set(
+    listed.filter((account) => !standing.has(account.profileId)).map((account) => account.provider),
+  );
+  for (const provider of missingProviders) {
+    const accounts = store
+      ? readOr(
+          "accounts",
+          harness,
+          [],
+          () =>
+            readPoolStanding({
+              store,
+              provider,
+              cfg: deps.cfg,
+              now: deps.now,
+              listed: usableListedAccounts(listed, provider, store),
+            }).accounts,
+        )
+      : [];
+    for (const account of accounts) {
+      if (!standing.has(account.profileId)) {
+        standing.set(account.profileId, account);
+      }
+    }
+  }
   const list = store
-    ? listed.map((account) => listEntry(account, standing, store, served(account.provider), deps.now))
+    ? listed.map((account) =>
+        listEntry(account, standing, store, served(account.provider, account.profileId), deps.now),
+      )
     : [];
   const addable = store ? addableAccounts(store, listed, served) : [];
   const rows = (await deps.sessions()).filter(({ acp }) => acp.agent?.trim().toLowerCase() === harness);
@@ -214,12 +262,76 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
     })
     .toSorted((a, b) => b.lastActivityAt - a.lastActivityAt);
   const definition = harnessDefinitionOf(harness);
+  const transportMode: HarnessTransportMode = definition?.transportMode ?? "endpoint-routed";
   const record = readOr("settings", harness, undefined, () => deps.readRecord?.(harness));
   const settings = definition ? harnessSettingsView(definition, record) : undefined;
+
+  let modeFields: Partial<HarnessPoolView>;
+  if (transportMode === "machine-signed-in") {
+    const nodes = deps.nodes ? await Promise.resolve(deps.nodes()).catch((): NodeListNode[] => []) : [];
+    const machines = buildHarnessMachinesSummary({
+      harness,
+      store,
+      nodes,
+      sessions: rows,
+      now: deps.now,
+    });
+    modeFields = {
+      machines,
+      ...(record?.defaultMachineId ? { defaultMachineId: record.defaultMachineId } : {}),
+    };
+  } else {
+    const bound = readOr("pool-binding", harness, undefined, () =>
+      resolveHarnessBoundPool(
+        { harness, store, cfg: deps.cfg },
+        deps.readRecord ? { readRecord: deps.readRecord } : undefined,
+      ),
+    );
+    const readyAccounts: HarnessReadyAccountPreview[] = [];
+    if (bound && store) {
+      for (const profileId of bound.pool.accountOrder) {
+        const cred = store.profiles[profileId];
+        if (!cred || cred.type === "machine") {
+          continue;
+        }
+        const provider = normalizeProviderId(cred.provider);
+        const label = authProfileDisplayName(cred);
+        const parked = isOperatorDisableActive(store.operatorDisabled?.[profileId], deps.now);
+        const dead = hasTerminalOAuthRefreshEvidence(store.usageStats?.[profileId]?.oauthRefreshFailure);
+        const cooling = isProfileInCooldown(store, profileId, deps.now);
+        const notServing = isVirtualAccountCredential(cred) && cred.display?.status === "not_serving";
+        const state: HarnessReadyAccountPreview["state"] = parked
+          ? "parked"
+          : dead || notServing
+            ? "signed-out"
+            : cooling
+              ? "cooling"
+              : "ready";
+        if (state === "ready") {
+          readyAccounts.push({
+            profileId,
+            provider,
+            ...(label ? { label } : {}),
+            state,
+            ...(isVirtualAccountCredential(cred) ? { via: cred.via.adapter } : {}),
+          });
+        }
+      }
+    }
+    const routingProfile = record?.routingProfile ?? definition?.routingProfile;
+    modeFields = {
+      ...(bound ? { poolId: bound.poolId, poolName: bound.poolName } : { poolId: "default", poolName: "Default Pool" }),
+      ...(routingProfile ? { routingProfile } : {}),
+      readyAccounts,
+    };
+  }
+
   return {
     harness,
+    transportMode,
+    ...modeFields,
     scope: harnessRoutingScope(harness),
-    ...(harnessDefinitionOf(harness) ? { profile: harnessDefinitionOf(harness)?.routingProfile } : {}),
+    ...(definition ? { profile: definition.routingProfile } : {}),
     rule: rule ?? null,
     onLimit: rule?.onLimit ?? DEFAULT_ON_LIMIT,
     list,

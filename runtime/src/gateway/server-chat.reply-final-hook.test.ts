@@ -9,7 +9,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../config/config.js";
-import { resetAgentRunContextForTest } from "../infra/agent-events.js";
+import { registerAgentRunContext, resetAgentRunContextForTest } from "../infra/agent-events.js";
 
 // Resolves, because the handler defers durability with `.catch()` on whatever this returns.
 const persistGatewaySessionLifecycleEvent = vi.hoisted(() => vi.fn(async () => undefined));
@@ -36,6 +36,7 @@ import {
   createAgentEventHandler,
   createChatRunState,
   createSessionEventSubscriberRegistry,
+  createSessionMessageSubscriberRegistry,
   createToolEventRecipientRegistry,
 } from "./server-chat.js";
 
@@ -157,5 +158,49 @@ describe("agent-event handler: a finished reply is announced to its listener", (
     expect(() => handler(event("lifecycle", 3, { phase: "end" }))).not.toThrow();
     expect(finalFrames(broadcast)).toHaveLength(1);
     expect(finalFrames(broadcast)[0]?.message).toBeDefined();
+  });
+
+  it("hears nothing and emits no final message when a truncated NO_RE silent fragment is stranded in the buffer", () => {
+    const listener = vi.fn();
+    const { handler, broadcast } = build(listener);
+
+    handler(event("lifecycle", 1, { phase: "start" }));
+    handler(event("assistant", 2, { text: "NO_RE", delta: "NO_RE" }));
+    handler(event("lifecycle", 3, { phase: "end" }));
+
+    expect(finalFrames(broadcast)).toHaveLength(1);
+    expect(finalFrames(broadcast)[0]?.message).toBeUndefined();
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it("forwards the live chat-UI initiatorConnId from the run context to onChatReplyFinal", () => {
+    const heard: ReplyFinal[] = [];
+    const { handler } = build((reply) => heard.push(reply));
+    registerAgentRunContext(RUNNER_RUN_ID, {
+      sessionKey: CHAT_KEY,
+      initiatorConnId: "conn-ui-42",
+    });
+
+    handler(event("lifecycle", 1, { phase: "start" }));
+    handler(event("assistant", 2, { text: "All set." }));
+    handler(event("lifecycle", 3, { phase: "end" }));
+
+    expect(heard).toEqual([
+      {
+        sessionKey: CHAT_KEY,
+        runId: CLIENT_RUN_ID,
+        text: "All set.",
+        aborted: false,
+        initiatorConnId: "conn-ui-42",
+      },
+    ]);
+  });
+
+  it("matches session message subscribers case-insensitively on sessionKey", () => {
+    const registry = createSessionMessageSubscriberRegistry();
+    registry.subscribe("conn-1", "agent:main:aa:0d1f2e3a");
+    expect(registry.get("agent:main:AA:0D1F2E3A")).toEqual(new Set(["conn-1"]));
+    registry.unsubscribe("conn-1", "agent:main:AA:0D1F2E3A");
+    expect(registry.get("agent:main:aa:0d1f2e3a")).toEqual(new Set());
   });
 });

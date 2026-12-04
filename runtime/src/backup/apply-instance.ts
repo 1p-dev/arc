@@ -42,9 +42,11 @@ import {
 import { Transform, type Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { resolveA2aExpectedOrigin } from "../a2a/http/request-url.js";
-import { isManagedInfrastructureCredential } from "../agents/auth-profiles/credential-state.js";
+import { isPlatformOwnedProfile } from "../agents/auth-profiles/credential-state.js";
 import type { AuthProfileCredential } from "../agents/auth-profiles/types.js";
+import { keepTargetProviderMetaKey } from "../agents/providers/store.js";
 import { shouldAutostart, type AutostartCandidate } from "../agents/tools/host-app/reconciler.js";
+import { PLAYER_ONE_PLAN_META_KEY, PLAYER_ONE_PLAN_PROVIDER_ID } from "../canon/player-one-plans.js";
 import { instanceSpaceNames, MEMORY_SPACES_TABLE, restorableConnectedRows } from "../memory-space-registry/restore.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { getOrchestrationDb } from "../player-one-db/orchestration-store.js";
@@ -142,6 +144,7 @@ const preparedByImport = new Map<string, PreparedInstanceRestore>();
 
 /** The state root's database file a phone-line hold is applied to. */
 const PHONE_LINES_DB_PATH = "phone-lines.db";
+const PROVIDERS_DB_PATH = "providers.db";
 /** The hosted-site mounts file, whose absolute paths name the source's roots. */
 const SITE_MOUNTS_PATH = "site-mounts.json";
 /** The canonical auth store, where the target keeps its own platform credentials. */
@@ -324,21 +327,21 @@ export function keepTargetPlatformProfiles(staged: unknown, live: unknown): unkn
       ? (profiles as Record<string, unknown>)
       : {};
   };
-  const managed = (credential: unknown): boolean =>
+  const managed = (id: string, credential: unknown): boolean =>
     Boolean(credential) &&
     typeof credential === "object" &&
-    isManagedInfrastructureCredential(credential as AuthProfileCredential);
+    isPlatformOwnedProfile(id, credential as AuthProfileCredential);
   if (!staged || typeof staged !== "object" || Array.isArray(staged)) {
     return staged;
   }
   const profiles: Record<string, unknown> = {};
   for (const [id, credential] of Object.entries(profilesOf(staged))) {
-    if (!managed(credential)) {
+    if (!managed(id, credential)) {
       profiles[id] = credential;
     }
   }
   for (const [id, credential] of Object.entries(profilesOf(live))) {
-    if (managed(credential)) {
+    if (managed(id, credential)) {
       profiles[id] = credential;
     }
   }
@@ -456,6 +459,16 @@ export const instanceApplier: EntityApplier = {
       await copyVerified(archive, database.archivePath, dir, staged, database.sha256);
       // Without secrets a line's key does not travel, so it cannot answer on
       // the target anyway and the checklist lists it to reconnect instead.
+      // The Player One AI plan marker (`meta.planCheck`: the revision handled, the plans the operator removed) is this
+      // install's, like its platform accounts (`keepTargetPlatformProfiles`): the source's would replay its own state.
+      if (root === "state" && database.path === PROVIDERS_DB_PATH) {
+        keepTargetProviderMetaKey(
+          staged,
+          resolveUnderRoot(dir, database.path),
+          PLAYER_ONE_PLAN_PROVIDER_ID,
+          PLAYER_ONE_PLAN_META_KEY,
+        );
+      }
       if (root === "state" && database.path === PHONE_LINES_DB_PATH && bundle.includesSecrets) {
         const { holdPhoneLinesInStagedStore } = await import("../voice/telephony/line-store.js");
         for (const lineId of holdPhoneLinesInStagedStore(staged, heldAt)) {

@@ -320,6 +320,7 @@ RELOAD_RULES: list[tuple[str, str]] = (
         ("gateway.channelStaleEventThresholdMinutes", "hot"),
         ("gateway.channelMaxRestartsPerHour", "hot"),
         ("diagnostics.stuckSessionWarnMs", "read"),
+        ("diagnostics.reportOwner", "read"),
         ("hooks.gmail", "hot"),
         ("hooks", "hot"),
         ("agents.defaults.sentry", "hot"),

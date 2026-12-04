@@ -65,6 +65,11 @@ export function noteConfigSourcesChanged(): void {
   state.generation += 1;
 }
 
+/** Process-wide monotonic counter bumped on every committed config write. */
+export function getConfigSourcesGeneration(): number {
+  return state.generation;
+}
+
 /**
  * Cache key for a view composed from the config file plus the per-agent files.
  * Returns null when the config file cannot be statted, which callers treat as

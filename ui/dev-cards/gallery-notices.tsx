@@ -31,6 +31,8 @@ import { FailedAttemptNotice, SegmentErrorNotice } from "../src/components/assis
 import { SubagentErrorNotice } from "../src/components/chat/SubagentInline";
 import { SITE_CASES } from "./gallery-notices.site";
 import type { NoticeCase } from "./gallery-notices.types";
+import { GatewayContext } from "../src/gateway/store";
+import type { GatewayClient } from "../src/gateway/client";
 
 const params = new URLSearchParams(window.location.search);
 const theme = params.get("theme") === "dark" ? "dark" : "light";
@@ -40,6 +42,21 @@ document.documentElement.classList.toggle("dark", theme === "dark");
 document.body.classList.add("bg-background", "text-foreground");
 
 const sys = (type: string, severity: "info" | "warn" | "error", data?: Record<string, unknown>) => ({ type, severity, data });
+/** Answers every resolve as the runtime answers a card whose billing changed since it was asked (A-1201). */
+const STALE_GATEWAY = {
+  status: "connected",
+  error: null,
+  onStatus: () => () => {},
+  on: () => () => {},
+  request: async () => ({
+    ok: false,
+    error: {
+      message: "Nothing was changed: CLIProxyAPI's billing changed since this was asked. Ask again.",
+      details: { reason: "terms_changed", what: "billing" },
+    },
+  }),
+} as unknown as GatewayClient;
+
 const notice = (type: string, severity: "info" | "warn" | "error", text: string, data?: Record<string, unknown>) => (
   <SystemNoticeCard system={sys(type, severity, data)} text={text} />
 );
@@ -170,6 +187,39 @@ const THREAD_CASES: NoticeCase[] = [
       change: { kind: "mode", mode: "everything" },
       reason: "Helper builds the site and keeps being asked about npm",
     }),
+  },
+  {
+    // A-1201: a use_for card raised before its account's billing changed. Press Allow: the stub answers as the runtime
+    // does for a stale card, and the card drops Allow and says why where the buttons were.
+    id: "permission-request-account-place-stale",
+    group: "Thread notices",
+    where: "PermissionRequestNoticeCard, PermissionRequestCard.tsx (account-place: Allow refused as stale)",
+    thread: true,
+    node: (
+      <GatewayContext.Provider value={STALE_GATEWAY}>
+        {notice("permission-request", "info", "Nova asks to use CLIProxyAPI for Chat and Making images.", {
+          source: "permission-request",
+          requestId: "req-stale",
+          requesterId: "main",
+          requesterName: "Nova",
+          targetId: "main",
+          targetName: "Nova",
+          question: "Nova asks to use CLIProxyAPI for Chat and Making images",
+          asked: "use CLIProxyAPI for Chat and Making images",
+          change: {
+            kind: "account-place",
+            provider: "cliproxy",
+            label: "CLIProxyAPI",
+            routingKind: "chat",
+            routingKinds: ["chat", "image-generation"],
+            phrase: "pay_per_use",
+            costs: [],
+            stayOff: [],
+          },
+          reason: "Finishing the setup of CLIProxyAPI, as you asked.",
+        })}
+      </GatewayContext.Provider>
+    ),
   },
   {
     id: "permission-request-account-billing",

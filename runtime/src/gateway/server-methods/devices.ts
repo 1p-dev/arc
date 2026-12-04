@@ -19,6 +19,8 @@ import {
   rotateDeviceToken,
   summarizeDeviceTokens,
 } from "../../infra/device-pairing.js";
+import { peekProcessPushService } from "../../push/process.js";
+import type { DevicePushStatus } from "../../push/service.js";
 import { normalizeDeviceAuthScopes } from "../../shared/device-auth.js";
 import { resolveShownDeviceName } from "../../shared/device-name.js";
 import { resolveMissingRequestedScope } from "../../shared/operator-scope-compat.js";
@@ -60,6 +62,7 @@ function isReservedGatewayDevice(deviceId: string, reservedDeviceId: string): bo
 type PairedDeviceLiveFlags = {
   connected: boolean;
   stale: boolean;
+  pushStatus?: DevicePushStatus;
 };
 
 function redactPairedDevice(
@@ -84,7 +87,7 @@ function redactPairedDevice(
       displayName: PLAYER_ONE_INTERNAL_NETWORK_DEVICE_NAME,
       tokens: summarizeDeviceTokens(tokens), // secret-scan-ok -- summaries omit token values
       reserved: true,
-      ...(live ? { ...live, stale: false } : {}),
+      ...(live ? { connected: live.connected, stale: false } : {}),
     };
   }
   return {
@@ -145,6 +148,15 @@ export const deviceHandlers: GatewayRequestHandlers = {
     const connectedDeviceIds = context.listConnectedDeviceIds();
     const shownNames = buildShownNameIndex(list.paired, reservedDeviceId);
     const now = Date.now();
+    let pushStatuses: ReadonlyMap<string, DevicePushStatus> = new Map();
+    const pushService = peekProcessPushService();
+    if (pushService?.devicePushStatus) {
+      try {
+        pushStatuses = await pushService.devicePushStatus();
+      } catch {
+        // Push status is advisory; never fail device listing if push state cannot be read.
+      }
+    }
     respond(
       true,
       {
@@ -164,9 +176,11 @@ export const deviceHandlers: GatewayRequestHandlers = {
         ),
         paired: list.paired.map((device) => {
           const connected = connectedDeviceIds.has(device.deviceId);
+          const pushStatus = pushStatuses.get(device.deviceId);
           return redactPairedDevice(device, reservedDeviceId, {
             connected,
             stale: isPairedDeviceStale({ device, connected, now }),
+            ...(pushStatus ? { pushStatus } : {}),
           });
         }),
       },
@@ -268,7 +282,7 @@ export const deviceHandlers: GatewayRequestHandlers = {
     );
     respond(true, rejected, undefined);
   },
-  "device.pair.remove": async ({ params, respond, context }) => {
+  "device.pair.remove": async ({ params, respond, context, client }) => {
     if (!validateDevicePairRemoveParams(params)) {
       respond(
         false,
@@ -285,7 +299,11 @@ export const deviceHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, RESERVED_DEVICE_MUTATION_DENIED_MESSAGE));
       return;
     }
-    const revokes = revoke !== false;
+    // A phone signed in to the platform that removes itself is signing out of this instance: its record is forgotten,
+    // never revoked, so it comes back with its next instance token (contract v1.1). Revoking would denylist its
+    // platform device here for good, which is the operator's call on the Devices page, not the phone's.
+    const signsItselfOut = client?.internal?.platformToken !== undefined && client.connect.device?.id === deviceId;
+    const revokes = revoke !== false && !signsItselfOut;
     const removed = await removePairedDevice(deviceId, undefined, { revoke: revokes });
     if (!removed) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "unknown deviceId"));

@@ -526,6 +526,8 @@ and explicitly confirmed the per-token cost.** The routing tool attaches a
 BILLING WARNING to any write that breaks subscription coverage -- relay it
 verbatim and treat it as a stop unless confirmation already happened.
 
+- **Billing-order approval card:** A `set_default`, `set_agent`, or `set_rule` chain that puts a pay-per-use model (`Pay per use`, or `Plan, can cost extra`) ahead of models in the operator's plan is not written at once; it raises an operator approval card in chat (pass `reason` in one sentence), even for the main agent. `set_provider_order` (or clearing it) does the same when it puts a pay-per-use provider ahead of plan providers. Putting a plan model or plan provider first needs no card, and an instance with no plan needs no card. A new rule cannot ask for this card in one call: create the rule with a plan model first, then call `set_rule` again with the pay-per-use model ahead.
+
 **What the runtime does about it: used automatically, or only when picked.**
 Every row, a model on its provider for one kind, is decided by one rule. The
 first line that answers wins:

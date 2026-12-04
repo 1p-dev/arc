@@ -3,10 +3,12 @@ import { normalizeProviderId } from "../agents/provider-id.js";
 import { filterSameOriginWireBaseUrls } from "../agents/providers/router-origin-guard.js";
 import type {
   EnrichedRouterModel,
+  ProviderAssignRouterAccountPrefixesContext,
   ProviderDescribeUpstreamsContext,
   ProviderEnrichDiscoveredModelsContext,
   ProviderProbeRouterCapabilitiesContext,
   ProviderReadRouterManagementContext,
+  RouterAccountNamingWrite,
   RouterCapabilityReport,
   RouterManagementRead,
   RouterUpstream,
@@ -788,6 +790,27 @@ export async function readRouterManagementWithPlugin(params: {
     env: params.env,
   }).find((candidate) => candidate.pluginId === params.pluginId && matchesProviderId(candidate, params.provider));
   return await plugin?.readRouterManagement?.(params.context);
+}
+
+/**
+ * The naming write (A-1201-12): the named bundled plugin's own `assignRouterAccountPrefixes`, loaded alone exactly as
+ * `readRouterManagementWithPlugin` is, so the management key reaches only that bundled plugin.
+ */
+export async function assignRouterAccountPrefixesWithPlugin(params: {
+  pluginId: string;
+  provider: string;
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+  context: ProviderAssignRouterAccountPrefixesContext;
+}): Promise<RouterAccountNamingWrite | undefined> {
+  const plugin = resolveBundledProviderPluginsForceEnabled({
+    bundledPluginIds: [params.pluginId],
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  }).find((candidate) => candidate.pluginId === params.pluginId && matchesProviderId(candidate, params.provider));
+  return await plugin?.assignRouterAccountPrefixes?.(params.context);
 }
 
 export function formatProviderAuthProfileApiKeyWithPlugin(params: {

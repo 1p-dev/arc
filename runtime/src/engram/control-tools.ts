@@ -1,5 +1,6 @@
 import type { AnyAgentTool } from "../agents/tools/common.js";
 import { getEngramCoordinator } from "./coordinator.js";
+import { flushEngramFoldNotifications } from "./fold-notify.js";
 
 export type NativeEngramToolContext = {
   agentId?: string;
@@ -9,6 +10,7 @@ export type NativeEngramToolContext = {
 
 type NativeEngramControlToolDependencies = {
   getCoordinator?: typeof getEngramCoordinator;
+  flushFoldNotifications?: (slug: string) => Promise<unknown>;
 };
 
 export function engramToolResult(data: Record<string, unknown>) {
@@ -155,6 +157,7 @@ export function createEngramSleepCompleteTool(
         if (completion.status === "rejected") {
           return engramToolResult({ error: "completion_rejected", message: completion.message });
         }
+        void (dependencies.flushFoldNotifications ?? flushEngramFoldNotifications)(completion.slug);
         const { cleanupCompleted: returnedCleanupCompleted, ...completionResult } = completion;
         const response = engramToolResult({
           result:

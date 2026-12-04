@@ -1093,12 +1093,7 @@ const SIDEKICK_STALE_ELEMENT_TEXT = "snapshot again, the element token is stale"
  * read, and the sentence is the constant below rather than a second copy of it.
  */
 export function isSidekickStaleElementRefusal(message: string): boolean {
-  if (message.includes(SIDEKICK_STALE_ELEMENT_CODE) || message.includes(SIDEKICK_STALE_ELEMENT_TEXT)) {
-    return true;
-  }
-  // An Easy Rider build's code, under its old prefix, read as the one it now is.
-  const code = sidekickCodeInMessage(message)?.[0];
-  return sidekickRefusalCode(code) === SIDEKICK_STALE_ELEMENT_CODE;
+  return message.includes(SIDEKICK_STALE_ELEMENT_CODE) || message.includes(SIDEKICK_STALE_ELEMENT_TEXT);
 }
 
 /**

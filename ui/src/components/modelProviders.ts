@@ -40,6 +40,9 @@ export const PROVIDER_FAMILIES: ProviderFamily[] = [
   { id: "openai", label: "OpenAI", providers: ["openai"], logo: "/chatgpt-logo.png" },
   { id: "openai-codex", label: "ChatGPT", providers: ["openai-codex"], logo: "/chatgpt-logo.png" },
   { id: "google", label: "Gemini", providers: ["google", "gemini", "google-vertex"], logo: "/google-logo.png" },
+  // Google Antigravity is its own service with its own third-party quota:
+  // never folded into Anthropic or Gemini.
+  { id: "google-antigravity", label: "Google Antigravity", providers: ["google-antigravity"], logo: "/google-logo.png" },
   { id: "xai", label: "xAI", providers: ["xai"], logo: "/grok-logo.png" },
   { id: "zai", label: "Z.AI", providers: ["zai", "z-ai"], logo: "/zai-logo.svg" },
   // Kimi is deliberately TWO families, mirroring the OpenAI split: Kimi Code
@@ -214,9 +217,10 @@ export function resolveModelFamily(
   }
   return served.map((upstream) => {
     const company = resolveProviderFamily(upstream.company);
+    const cleanLabel = upstream.label.replace(/(?::|\s*\(?|\b)via:[a-z0-9_-]+(?::[a-z0-9_-]+)+\)?/gi, "").replace(/\s{2,}/g, " ").trim() || upstream.label;
     return {
       id: routerGroupId(row.provider, upstream.id),
-      label: upstream.label,
+      label: cleanLabel,
       providers: [row.provider],
       ...(company.logo ? { logo: company.logo, logoId: upstream.company } : {}),
       router: via,

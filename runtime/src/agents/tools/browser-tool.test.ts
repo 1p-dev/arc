@@ -382,20 +382,11 @@ describe("browser tool managed profiles", () => {
     expect(observed).toEqual([true, false]);
   });
 
-  it("states the complete model-facing handoff and preview sequence", () => {
+  it("directs human-input handoffs to the browser-login skill", () => {
     const description = createBrowserTool().description;
 
-    expect(description).toContain("load the browser-login skill before calling start_login");
-    expect(description).toContain('tools_load({ tools: ["panels"] })');
-    expect(description).toContain(
-      'panels({ action: "open", kind: "browser", title: "Browser", url: "<returned url>" })',
-    );
-    expect(description).toContain("before saying the browser is ready");
-    expect(description).toContain(
-      "when a browser-control-request asks you to upgrade an already-open View only browser tab",
-    );
-    expect(description).toContain("call only start_login and do not open another tab");
-    expect(description).toContain("completed downloads with exact sourcePath values");
+    expect(description).toContain("Load the browser-login skill before calling observe or start_login");
+    expect(description).toContain("Keep routine work unobserved.");
   });
 
   // A model reads this every turn, so what it says about choosing a browser has

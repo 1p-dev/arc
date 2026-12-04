@@ -2,8 +2,11 @@ import { listAgentEntries, resolveDefaultAgentId } from "../agents/agent-scope.j
 import { listDeliveryBindings } from "../config/bindings.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
+import { resolveStateDir } from "../config/paths.js";
 import { SessionStore } from "../config/sessions.js";
 import { resolveStorePath } from "../config/sessions/paths.js";
+import { dbGetMeta, dbSetMeta, sessionsDbReady } from "../config/sessions/sessions-db.js";
+import { listSessionKeys, listSessionKeysMatching } from "../config/sessions/store.js";
 import type { AgentDeliveryBinding } from "../config/types.js";
 import { readLegacyDirectMarker } from "./legacy-dm-resume.js";
 import { isMainChatSenderUnlinked } from "./main-chat-links.js";
@@ -13,6 +16,18 @@ import {
   normalizeAgentId,
   normalizeMainKey,
 } from "./session-key.js";
+
+function legacySweepDoneMetaKey(): string {
+  return `legacy_dm_link_sweep:v1:done:${resolveStateDir(process.env)}`;
+}
+
+function listDirectKeysWithPrefix(storePath: string, directPrefix: string): string[] {
+  const normalizedPrefix = directPrefix.toLowerCase();
+  const candidates = sessionsDbReady()
+    ? listSessionKeysMatching(storePath, [`${normalizedPrefix}%`])
+    : listSessionKeys(storePath);
+  return candidates.filter((key) => key.toLowerCase().startsWith(normalizedPrefix));
+}
 
 export type LegacyLinkSweepSummary = {
   written: number;
@@ -42,9 +57,15 @@ export async function runLegacyDeliveryLinkSweep(params: {
   log?: (message: string) => void;
   /** The gateway's close (`gateway/boot-jobs.ts`): a sweep it stops rejects and writes nothing. */
   signal?: AbortSignal;
+  /** Bypass the one-time done-marker when explicitly re-running the sweep. */
+  force?: boolean;
 }): Promise<LegacyLinkSweepSummary> {
   const summary: LegacyLinkSweepSummary = { written: 0, skipped: [] };
   const log = params.log ?? (() => {});
+  const doneKey = legacySweepDoneMetaKey();
+  if (!params.force && sessionsDbReady() && dbGetMeta(doneKey) !== undefined) {
+    return summary;
+  }
   try {
     const cfg = params.cfg;
     const { pinnedSessionKeys, pinnedPeers } = pinnedDeliveries(cfg);
@@ -107,9 +128,7 @@ export async function runLegacyDeliveryLinkSweep(params: {
       // main would show this peer everyone else's history, which is the leak #437
       // closed.
       const directPrefix = `agent:${agentId}:${marker.channel}:${marker.accountId}:direct:`;
-      const otherSenders = SessionStore.list(storePath).filter((row) =>
-        row.sessionKey.toLowerCase().startsWith(directPrefix),
-      );
+      const otherSenders = listDirectKeysWithPrefix(storePath, directPrefix);
       if (otherSenders.length > 0) {
         skip(`channel already has ${otherSenders.length} per-sender session(s)`);
         continue;
@@ -130,6 +149,13 @@ export async function runLegacyDeliveryLinkSweep(params: {
     }
 
     if (additions.length === 0) {
+      if (sessionsDbReady()) {
+        try {
+          dbSetMeta(doneKey, JSON.stringify({ doneAt: new Date().toISOString(), written: 0 }));
+        } catch {
+          // Best-effort marker write.
+        }
+      }
       return summary;
     }
 
@@ -160,6 +186,13 @@ export async function runLegacyDeliveryLinkSweep(params: {
       log(
         `[legacy-link-sweep] linked ${addition.sessionKey} -> ${addition.destination.channel}:${addition.destination.to}`,
       );
+    }
+    if (sessionsDbReady()) {
+      try {
+        dbSetMeta(doneKey, JSON.stringify({ doneAt: new Date().toISOString(), written: summary.written }));
+      } catch {
+        // Best-effort marker write.
+      }
     }
     return summary;
   } catch (error) {

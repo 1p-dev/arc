@@ -593,6 +593,8 @@ export async function applyImport(
               if (!targetId) {
                 throw new Error(`source project is not mapped: ${source.sourceId}`);
               }
+              const create = getProject(targetId) === null;
+              const carryPoolBindings = create || v2Master.scope.kind === "instance";
               return {
                 sourceId: source.sourceId,
                 targetId,
@@ -603,7 +605,13 @@ export async function applyImport(
                   (source.icon
                     ? { kind: "icon" as const, value: `lucide:${source.icon}` }
                     : { kind: "default" as const }),
-                create: getProject(targetId) === null,
+                create,
+                ...(carryPoolBindings && source.allowedPools !== undefined
+                  ? { allowedPools: source.allowedPools }
+                  : {}),
+                ...(carryPoolBindings && source.defaultPoolId !== undefined
+                  ? { defaultPoolId: source.defaultPoolId }
+                  : {}),
               };
             });
         })()

@@ -1,7 +1,11 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context, Model } from "@earendil-works/pi-ai";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { CURATED, curatedFastMode, recommendedModelForProvider, toModelEntry } from "../../catalog/curated-models.js";
+import type { ResolvedRouterAccount } from "../providers/router-account-trace-check.js";
+import { clearDiscoveredModelMetadata, setDiscoveredModelMetadata } from "../providers/router-feature-carry.js";
+import { clearRouterManagementViews, setRouterManagementView } from "../providers/router-management-view.js";
+import { withStreamAuthProfileId } from "../providers/served-model-capture.js";
 import { createCatalogueFastModeWrapper } from "./catalogue-fast-mode.js";
 
 // Real catalogue rows, read rather than named where possible: the wrapper's
@@ -17,6 +21,8 @@ function send(params: {
   enabled: boolean;
   payload?: Record<string, unknown>;
   apiKey?: string;
+  routerAccount?: ResolvedRouterAccount;
+  authProfileId?: string;
 }): { payload: Record<string, unknown>; modelId: string } {
   const payload = params.payload ?? {};
   let modelId = "";
@@ -25,10 +31,16 @@ function send(params: {
     options?.onPayload?.(payload, model);
     return {} as ReturnType<StreamFn>;
   };
-  void createCatalogueFastModeWrapper(underlying, params.enabled)(
+  const baseOptions = params.apiKey ? { apiKey: params.apiKey } : {}; // secret-scan-ok: test fixture option
+  const callOptions = params.authProfileId ? withStreamAuthProfileId(baseOptions, params.authProfileId) : baseOptions;
+  void createCatalogueFastModeWrapper(
+    underlying,
+    params.enabled,
+    params.routerAccount ? { routerAccount: params.routerAccount } : undefined,
+  )(
     { provider: params.provider, id: params.id, api: params.api, baseUrl: params.baseUrl } as Model<"openai-responses">,
     { messages: [] } as Context,
-    params.apiKey ? { apiKey: params.apiKey } : {},
+    callOptions,
   );
   return { payload, modelId };
 }
@@ -168,5 +180,266 @@ describe("catalogue fast mode declarations", () => {
 
   it("resolves a dated snapshot to its row's mechanism", () => {
     expect(curatedFastMode("openai", `${API_SOL}-2026-09-22`)).toEqual(curatedFastMode("openai", API_SOL));
+  });
+});
+
+describe("catalogue fast mode: router models via canonicalRef (sample shapes)", () => {
+  const anthropicSpeedRow = Object.values(CURATED)
+    .flat()
+    .find((candidate) => candidate.fast?.kind === "speed")!;
+  // pragma: allowlist nextline secret
+  const CLIENT_KEY = "cliproxy-client-test-key";
+
+  afterEach(() => {
+    clearDiscoveredModelMetadata();
+    clearRouterManagementViews();
+  });
+
+  function seedSampleRouterView(extraAccounts: Array<Record<string, unknown>> = []) {
+    setRouterManagementView("cliproxy", {
+      observedAt: Date.now(),
+      accounts: [
+        {
+          ref: "ref-a1",
+          type: "claude",
+          signIn: true,
+          prefix: "a1",
+          disabled: false,
+          unavailable: false,
+          requiresSignIn: false,
+          quotaBlocked: false,
+          cooldowns: [],
+          models: [{ id: anthropicSpeedRow.id }, { id: `a1/${anthropicSpeedRow.id}` }],
+        },
+        {
+          ref: "ref-a6",
+          type: "codex",
+          signIn: true,
+          plan: "plus",
+          prefix: "a6",
+          disabled: false,
+          unavailable: false,
+          requiresSignIn: false,
+          quotaBlocked: false,
+          cooldowns: [],
+          models: [{ id: API_SOL }, { id: `a6/${API_SOL}` }],
+        },
+        ...(extraAccounts as never[]),
+      ],
+    });
+  }
+
+  it("sends service_tier=priority on a router Codex Responses model and skips non-Responses / unmapped rows", () => {
+    seedSampleRouterView();
+    // A CLIProxyAPI mapping (`gpt-6.2-sol` -> `openai/gpt-6.2-sol`).
+    setDiscoveredModelMetadata("cliproxy", API_SOL, { canonicalRef: `openai/${API_SOL}` });
+
+    const routed = send({
+      provider: "cliproxy",
+      id: API_SOL,
+      api: "openai-responses",
+      baseUrl: "http://127.0.0.1:8317/v1",
+      enabled: true,
+      apiKey: CLIENT_KEY,
+      routerAccount: { route: { profileId: "cliproxy:a6", prefix: "a6" }, ref: "ref-a6" },
+    });
+    expect(routed.payload.service_tier).toBe("priority");
+
+    // Explicit service_tier wins and fastMode=false stays untouched.
+    expect(
+      send({
+        provider: "cliproxy",
+        id: API_SOL,
+        api: "openai-responses",
+        enabled: true,
+        payload: { service_tier: "flex" },
+      }).payload.service_tier,
+    ).toBe("flex");
+    expect(
+      send({
+        provider: "cliproxy",
+        id: API_SOL,
+        api: "openai-responses",
+        enabled: false,
+      }).payload,
+    ).toEqual({});
+
+    // Chat Completions wire cannot carry Responses service_tier; unmapped models send nothing.
+    expect(
+      send({
+        provider: "cliproxy",
+        id: API_SOL,
+        api: "openai-completions",
+        enabled: true,
+      }).payload,
+    ).toEqual({});
+    expect(
+      send({
+        provider: "cliproxy",
+        id: "custom-unmapped-model",
+        api: "openai-responses",
+        enabled: true,
+      }).payload,
+    ).toEqual({});
+  });
+
+  it("suppresses Anthropic speed=fast on Claude OAuth sign-ins behind CLIProxyAPI but allows it on router API-key accounts", () => {
+    setDiscoveredModelMetadata("cliproxy", anthropicSpeedRow.id, {
+      canonicalRef: `${anthropicSpeedRow.provider}/${anthropicSpeedRow.id}`,
+    });
+
+    // Without a management view, a discovered router model fails closed so an uninspected Claude sign-in never hits 429.
+    expect(
+      send({
+        provider: "cliproxy",
+        id: anthropicSpeedRow.id,
+        api: "anthropic-messages",
+        enabled: true,
+        apiKey: CLIENT_KEY,
+      }).payload,
+    ).toEqual({});
+
+    // With a1 (Claude sign-in) and a9 (Anthropic API key) in the router view:
+    seedSampleRouterView([
+      {
+        ref: "ref-a9",
+        type: "anthropic",
+        signIn: false,
+        prefix: "a9",
+        disabled: false,
+        unavailable: false,
+        requiresSignIn: false,
+        quotaBlocked: false,
+        cooldowns: [],
+        models: [{ id: anthropicSpeedRow.id }, { id: `a9/${anthropicSpeedRow.id}` }],
+      },
+    ]);
+
+    // Targeted Claude sign-in (a1) via routerAccount OR via stream auth profile id -> suppressed.
+    expect(
+      send({
+        provider: "cliproxy",
+        id: anthropicSpeedRow.id,
+        api: "anthropic-messages",
+        enabled: true,
+        apiKey: CLIENT_KEY,
+        routerAccount: { route: { profileId: "cliproxy:a1", prefix: "a1" }, ref: "ref-a1" },
+      }).payload,
+    ).toEqual({});
+    expect(
+      send({
+        provider: "cliproxy",
+        id: anthropicSpeedRow.id,
+        api: "anthropic-messages",
+        enabled: true,
+        apiKey: CLIENT_KEY,
+        authProfileId: "cliproxy:a1",
+      }).payload,
+    ).toEqual({});
+
+    // Targeted Anthropic API-key account behind the router (a9) -> sends speed=fast.
+    expect(
+      send({
+        provider: "cliproxy",
+        id: anthropicSpeedRow.id,
+        api: "anthropic-messages",
+        enabled: true,
+        apiKey: CLIENT_KEY,
+        routerAccount: { route: { profileId: "cliproxy:a9", prefix: "a9" }, ref: "ref-a9" },
+      }).payload,
+    ).toEqual({ speed: "fast" });
+
+    // Pooled turn over mixed sign-in + API key -> suppressed to protect the sign-in from 429 cooldown.
+    expect(
+      send({
+        provider: "cliproxy",
+        id: anthropicSpeedRow.id,
+        api: "anthropic-messages",
+        enabled: true,
+        apiKey: CLIENT_KEY,
+      }).payload,
+    ).toEqual({});
+
+    // Pooled turn when every active serving router account is an API key -> sends speed=fast.
+    setRouterManagementView("cliproxy", {
+      observedAt: Date.now(),
+      accounts: [
+        {
+          ref: "ref-a9",
+          type: "anthropic",
+          signIn: false,
+          prefix: "a9",
+          disabled: false,
+          unavailable: false,
+          requiresSignIn: false,
+          quotaBlocked: false,
+          cooldowns: [],
+          models: [{ id: anthropicSpeedRow.id }, { id: `a9/${anthropicSpeedRow.id}` }],
+        },
+      ],
+    });
+    expect(
+      send({
+        provider: "cliproxy",
+        id: anthropicSpeedRow.id,
+        api: "anthropic-messages",
+        enabled: true,
+        apiKey: CLIENT_KEY,
+      }).payload,
+    ).toEqual({ speed: "fast" });
+  });
+
+  it("leaves direct openai-codex, openai, and anthropic fast-mode behavior unchanged when router state is present", () => {
+    seedSampleRouterView();
+    setDiscoveredModelMetadata("cliproxy", API_SOL, { canonicalRef: `openai/${API_SOL}` });
+    setDiscoveredModelMetadata("cliproxy", anthropicSpeedRow.id, {
+      canonicalRef: `${anthropicSpeedRow.provider}/${anthropicSpeedRow.id}`,
+    });
+
+    // pragma: allowlist nextline secret
+    const SIGN_IN_TOKEN = "sk-ant-oat01-test-token"; // secret-scan-ok: inert test token
+    // pragma: allowlist nextline secret
+    const API_KEY = "sk-ant-api03-test-key"; // secret-scan-ok: inert test key
+
+    expect(
+      send({ provider: "openai-codex", id: CODEX_SOL, api: "openai-codex-responses", enabled: true }).payload
+        .service_tier,
+    ).toBe("priority");
+    expect(
+      send({
+        provider: "openai",
+        id: API_SOL,
+        api: "openai-responses",
+        baseUrl: "https://api.openai.com/v1",
+        enabled: true,
+      }).payload.service_tier,
+    ).toBe("priority");
+    expect(
+      send({
+        provider: "openai",
+        id: API_SOL,
+        api: "openai-responses",
+        baseUrl: "https://proxy.example/v1",
+        enabled: true,
+      }).payload.service_tier,
+    ).toBeUndefined();
+    expect(
+      send({
+        provider: anthropicSpeedRow.provider,
+        id: anthropicSpeedRow.id,
+        api: anthropicSpeedRow.api!,
+        enabled: true,
+        apiKey: API_KEY,
+      }).payload,
+    ).toEqual({ speed: "fast" });
+    expect(
+      send({
+        provider: anthropicSpeedRow.provider,
+        id: anthropicSpeedRow.id,
+        api: anthropicSpeedRow.api!,
+        enabled: true,
+        apiKey: SIGN_IN_TOKEN,
+      }).payload,
+    ).toEqual({});
   });
 });

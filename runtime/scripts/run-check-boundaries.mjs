@@ -37,16 +37,21 @@
  * hides whatever twenty-four and twenty-six would have said. It runs them all
  * and lists every failure at the end.
  *
- *   node scripts/run-check-boundaries.mjs           run them
+ *   node scripts/run-check-boundaries.mjs           run them (pool of 2)
+ *   node scripts/run-check-boundaries.mjs --serial  run them one at a time
  *   node scripts/run-check-boundaries.mjs --list    print the derived list only
+ *   CHECK_BOUNDARIES_SERIAL=1 node scripts/run-check-boundaries.mjs
  */
 
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const RUNTIME_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+export const DEFAULT_CONCURRENCY = 2;
+export const SERIAL_ENV_VAR = "CHECK_BOUNDARIES_SERIAL";
 
 /**
  * The steps another battery lane already runs, and the lane that runs each.
@@ -86,7 +91,166 @@ export function boundarySteps(packageJsonText) {
   return checkChainSteps(packageJsonText).filter((name) => !OWNED_BY_ANOTHER_LANE.has(name));
 }
 
-function main() {
+/** Pool size: 1 when `--serial` or `CHECK_BOUNDARIES_SERIAL=1|true` is set, else 2. */
+export function resolveConcurrency(argv = process.argv.slice(2), env = process.env) {
+  if (argv.includes("--serial")) {
+    return 1;
+  }
+  const raw = env?.[SERIAL_ENV_VAR]?.trim().toLowerCase();
+  if (raw === "1" || raw === "true") {
+    return 1;
+  }
+  return DEFAULT_CONCURRENCY;
+}
+
+/** Spawn `pnpm run <name>` and either inherit stdio (serial) or buffer chunks (pooled). */
+export function runStepProcess(name, options = {}) {
+  const cwd = options.cwd ?? RUNTIME_ROOT;
+  const inheritStdio = options.inheritStdio ?? false;
+  const activeChildren = options.activeChildren;
+
+  return new Promise((resolve) => {
+    const started = Date.now();
+    const chunks = [];
+    let settled = false;
+
+    const child = spawn("pnpm", ["run", name], {
+      cwd,
+      stdio: inheritStdio ? "inherit" : ["ignore", "pipe", "pipe"],
+      shell: process.platform === "win32",
+    });
+
+    activeChildren?.add(child);
+
+    if (!inheritStdio) {
+      child.stdout?.on("data", (chunk) => {
+        chunks.push({ stream: "stdout", chunk });
+      });
+      child.stderr?.on("data", (chunk) => {
+        chunks.push({ stream: "stderr", chunk });
+      });
+    }
+
+    const finish = (result) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      activeChildren?.delete(child);
+      resolve({
+        ...result,
+        durationMs: Date.now() - started,
+        chunks,
+      });
+    };
+
+    child.on("error", (err) => {
+      const message = `run-check-boundaries: failed to spawn \`pnpm run ${name}\`: ${err.message}\n`;
+      if (inheritStdio) {
+        process.stderr.write(message);
+      } else {
+        chunks.push({ stream: "stderr", chunk: Buffer.from(message) });
+      }
+      finish({ ok: false, status: null, signal: null });
+    });
+
+    child.on("close", (code, signal) => {
+      // A signal (a runner OOM-killing a step) has a null status, which `=== 0`
+      // rejects and a truthiness test would not.
+      finish({ ok: code === 0 && signal === null, status: code, signal });
+    });
+  });
+}
+
+function flushStepResult(entry, stdout, stderr) {
+  const chunks = entry.chunks ?? [];
+  if (chunks.length > 0) {
+    for (const part of chunks) {
+      const target = part.stream === "stderr" ? stderr : stdout;
+      target.write(part.chunk);
+    }
+    const last = chunks[chunks.length - 1];
+    const lastBuf = typeof last.chunk === "string" ? Buffer.from(last.chunk) : last.chunk;
+    if (lastBuf.length > 0 && lastBuf[lastBuf.length - 1] !== 0x0a) {
+      (last.stream === "stderr" ? stderr : stdout).write("\n");
+    }
+  }
+  const seconds = (entry.durationMs / 1000).toFixed(1);
+  stdout.write(`check:boundaries: ${entry.ok ? "ok" : "FAILED"}  ${entry.name}  ${seconds}s\n`);
+}
+
+/**
+ * Run boundary steps serially (`concurrency === 1`) or in a fixed-size pool.
+ *
+ * In pooled mode each step's stdout/stderr is buffered and flushed as one
+ * contiguous block in `steps` order so concurrent steps never interleave and
+ * the log layout matches serial runs.
+ */
+export async function runBoundarySteps(steps, options = {}) {
+  const concurrency = Math.max(1, Math.floor(options.concurrency ?? DEFAULT_CONCURRENCY));
+  const stdout = options.stdout ?? process.stdout;
+  const stderr = options.stderr ?? process.stderr;
+  const cwd = options.cwd ?? RUNTIME_ROOT;
+  const activeChildren = options.activeChildren;
+  const runStep = options.runStep ?? ((name, stepOpts) => runStepProcess(name, { cwd, activeChildren, ...stepOpts }));
+
+  const failures = [];
+
+  if (concurrency === 1) {
+    for (const name of steps) {
+      const result = await runStep(name, { inheritStdio: true });
+      if (!result.ok) {
+        failures.push(name);
+      }
+      flushStepResult({ name, ...result }, stdout, stderr);
+    }
+  } else {
+    const completed = Array.from({ length: steps.length });
+    let nextIndex = 0;
+    let nextToPrint = 0;
+
+    const drainOrdered = () => {
+      while (nextToPrint < steps.length && completed[nextToPrint] !== undefined) {
+        const entry = completed[nextToPrint];
+        completed[nextToPrint] = undefined;
+        if (!entry.ok) {
+          failures.push(entry.name);
+        }
+        flushStepResult(entry, stdout, stderr);
+        nextToPrint += 1;
+      }
+    };
+
+    const worker = async () => {
+      while (true) {
+        const index = nextIndex;
+        if (index >= steps.length) {
+          return;
+        }
+        nextIndex += 1;
+        const name = steps[index];
+        const result = await runStep(name, { inheritStdio: false });
+        completed[index] = { name, ...result };
+        drainOrdered();
+      }
+    };
+
+    const workerCount = Math.min(concurrency, steps.length);
+    await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  }
+
+  if (failures.length > 0) {
+    stderr.write(`\ncheck:boundaries: ${failures.length} of ${steps.length} step(s) failed:\n`);
+    for (const name of failures) {
+      stderr.write(`  ${name}   (reproduce with: pnpm --dir runtime run ${name})\n`);
+    }
+    return { exitCode: 1, failures };
+  }
+  stdout.write(`\ncheck:boundaries: ok -- all ${steps.length} step(s) passed.\n`);
+  return { exitCode: 0, failures };
+}
+
+async function main() {
   const packageJsonText = readFileSync(path.join(RUNTIME_ROOT, "package.json"), "utf8");
   const steps = boundarySteps(packageJsonText);
 
@@ -97,42 +261,42 @@ function main() {
     return 0;
   }
 
+  const concurrency = resolveConcurrency(process.argv.slice(2), process.env);
+  const mode = concurrency === 1 ? "serial" : `pool of ${concurrency}`;
   const skipped = checkChainSteps(packageJsonText).filter((name) => OWNED_BY_ANOTHER_LANE.has(name));
-  console.log(`check:boundaries: ${steps.length} step(s) from \`pnpm check\`.`);
+  console.log(`check:boundaries: ${steps.length} step(s) from \`pnpm check\` (${mode}).`);
   for (const name of skipped) {
     console.log(`  skipped: ${name} -- the ${OWNED_BY_ANOTHER_LANE.get(name)} lane runs it`);
   }
 
-  const failures = [];
-  for (const name of steps) {
-    const started = Date.now();
-    const result = spawnSync("pnpm", ["run", name], {
-      cwd: RUNTIME_ROOT,
-      stdio: "inherit",
-      shell: process.platform === "win32",
-    });
-    const seconds = ((Date.now() - started) / 1000).toFixed(1);
-    // A signal (a runner OOM-killing a step) has a null status, which `!== 0`
-    // catches and a truthiness test would not.
-    const ok = result.status === 0;
-    if (!ok) {
-      failures.push(name);
+  const activeChildren = new Set();
+  const forwardSignal = (signal) => {
+    for (const child of activeChildren) {
+      child.kill(signal);
     }
-    console.log(`check:boundaries: ${ok ? "ok" : "FAILED"}  ${name}  ${seconds}s`);
-  }
+    process.exit(signal === "SIGINT" ? 130 : 143);
+  };
+  process.on("SIGINT", forwardSignal);
+  process.on("SIGTERM", forwardSignal);
 
-  if (failures.length > 0) {
-    console.error(`\ncheck:boundaries: ${failures.length} of ${steps.length} step(s) failed:`);
-    for (const name of failures) {
-      console.error(`  ${name}   (reproduce with: pnpm --dir runtime run ${name})`);
-    }
-    return 1;
+  try {
+    const { exitCode } = await runBoundarySteps(steps, { concurrency, activeChildren });
+    return exitCode;
+  } finally {
+    process.off("SIGINT", forwardSignal);
+    process.off("SIGTERM", forwardSignal);
   }
-  console.log(`\ncheck:boundaries: ok -- all ${steps.length} step(s) passed.`);
-  return 0;
 }
 
 // Importable by its own test without running anything.
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  process.exit(main());
+  main().then(
+    (code) => {
+      process.exit(code);
+    },
+    (err) => {
+      console.error(err);
+      process.exit(1);
+    },
+  );
 }

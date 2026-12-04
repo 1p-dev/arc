@@ -9,7 +9,7 @@ import { formatErrorMessage } from "../../infra/errors.js";
 import { redactSensitiveText } from "../../logging/redact.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
-import { inheritSessionProjectId, setSessionProjectId } from "../../projects/store.js";
+import { getSessionProjectId, inheritSessionProjectId, setSessionProjectId } from "../../projects/store.js";
 import { isAcpSessionKey, isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import type { findArcTeamLeadInTree, writeArcTeam } from "../../sessions/arc-team-store.js";
 import {
@@ -24,6 +24,7 @@ import {
   type MessageOrigin,
   type TurnOrigin,
 } from "../../sessions/message-origin.js";
+import type { writePairedWith } from "../../sessions/paired-session-store.js";
 import type { SessionHandOver } from "../../sessions/session-hand-over.js";
 import { leadKeyOf, starterKeyOf } from "../../sessions/session-lineage.js";
 import { writeSpawnChatTitle } from "../../sessions/spawn-chat-identity.js";
@@ -34,6 +35,7 @@ import type { Team } from "../../teams/types.js";
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
 import type { HaltedInput } from "../halted-inputs.js";
 import { harnessDriverStamp, isAuthorizedAcpSession } from "../harness-permissions/index.js";
+import { resolveInheritedPoolIdForChild } from "../routing/active-pool.js";
 import type { ApplySessionHandOver, HandOverNotes } from "../session-hand-over-apply.js";
 import type { HaltedWake } from "../session-wakes.js";
 import { resolveSubagentReach, type SubagentReach } from "../subagent-reach.js";
@@ -43,6 +45,7 @@ import { createSessionVisibilityGuard } from "../tools/sessions-helpers.js";
 import type { claimLabelFromHolder } from "./label-claim.js";
 import { LabelHeldError } from "./label-holder.js";
 import type { LabelTakeoverPlan, planLabelTakeover, positionAgentBelow } from "./label-takeover.js";
+import type { ResolvedPairTarget, ResolvePairWithDeps } from "./pair-with.js";
 import {
   type carryPositionInputs,
   type inheritPositionPins,
@@ -77,6 +80,8 @@ export type TeamChatRuntimeDeps = {
    * Tests answer it here.
    */
   takeOnCard?: TakeOnCardDeps;
+  /** Optional `pairWith` target resolution and persistence overrides for tests. */
+  pairWith?: { resolve?: ResolvePairWithDeps; write?: typeof writePairedWith };
   deliverSessionInput: PluginRuntime["sessionInput"]["deliver"];
   inheritSessionProjectId: typeof inheritSessionProjectId;
   /** Files a new chat under the project a start named (`start-project.ts`), which it did not inherit. */
@@ -246,6 +251,8 @@ export type StartedTeamChatExchange = {
   role?: string;
   /** The team the new session works in (core teams), when it has one. */
   coreTeam?: TeamRef;
+  /** Paired partner session key when started with `pairWith`. */
+  pairedWith?: string;
 };
 
 export function teamChatThreadStatus(thread: TeamChatThread) {
@@ -514,6 +521,11 @@ async function createTeamChatSession(params: {
   handOver?: SessionHandOver;
   /** The project the start named, already checked (`start-project.ts`); left out, the new chat takes the starter's. */
   projectId?: string;
+  /** Explicit account pool assigned on start (already cross-payer checked); omitted inherits parent pool. */
+  poolId?: string;
+  poolAssignedBy?: "operator" | "agent" | "inherited";
+  /** Optional paired partner session (`pairWith`), already validated. */
+  pairWith?: ResolvedPairTarget;
   cfg: AgentChatToolContext["cfg"];
   /** How far the starter reaches below it: whether it may take a label from an ended session there. */
   reach: SubagentReach;
@@ -655,6 +667,49 @@ async function createTeamChatSession(params: {
         `The new session's team ${coreTeam.name} could not be recorded: the session store has no row for it. No session was created.`,
       );
     }
+    if (
+      params.pairWith &&
+      params.deps.pairWith?.write &&
+      !(await params.deps.pairWith.write({
+        sessionKey: params.oriented.recipientSessionKey,
+        partnerSessionKey: params.pairWith.sessionKey,
+        pairedBy: params.oriented.senderSessionKey,
+      }))
+    ) {
+      throw new Error(
+        "The new session's pairing could not be recorded: the session store has no row for it. No session was created.",
+      );
+    }
+    const parentEntry = (() => {
+      try {
+        return loadSessionEntry(parentKey).entry;
+      } catch {
+        return undefined;
+      }
+    })();
+    const parentProjectId =
+      params.projectId ??
+      (() => {
+        try {
+          return getSessionProjectId(parentKey)?.trim();
+        } catch {
+          return undefined;
+        }
+      })();
+    const childPoolId =
+      params.poolId ??
+      resolveInheritedPoolIdForChild({
+        parentSessionPoolId: parentEntry?.poolId,
+        parentSessionPoolAssignedBy: parentEntry?.poolAssignedBy,
+        parentSessionPoolCoversChildren: parentEntry?.poolCoversChildren,
+        parentAgentId: params.oriented.senderAgentId,
+        parentProjectId,
+      });
+    const childPoolAssignedBy = params.poolId
+      ? (params.poolAssignedBy ?? "agent")
+      : childPoolId
+        ? "inherited"
+        : undefined;
     const patched = await params.deps.callGateway<
       { modelRefused?: { message?: string; candidate?: string } } | undefined
     >({
@@ -662,6 +717,7 @@ async function createTeamChatSession(params: {
       params: {
         key: params.oriented.recipientSessionKey,
         spawnedBy: parentKey,
+        ...(childPoolId ? { poolId: childPoolId, poolAssignedBy: childPoolAssignedBy } : {}),
         // Where the turn that starts it came from, with its parentage, so every
         // later turn of the new chat is judged by it, not only the one this
         // message wakes.
@@ -895,6 +951,9 @@ export async function startTeamChatExchange(params: {
   oriented: OrientedThread;
   /** The project a start named for its new chat (`start-project.ts`), already checked. */
   projectId?: string;
+  /** Explicit account pool assigned on start (already cross-payer checked); omitted inherits parent pool. */
+  poolId?: string;
+  poolAssignedBy?: "operator" | "agent" | "inherited";
   message: string;
   context: AgentChatToolContext;
   options: AgentChatRuntimeOptions;
@@ -916,6 +975,8 @@ export async function startTeamChatExchange(params: {
   identity?: TeamChatSessionIdentity;
   /** Only read on first contact, for the same reason as `pin`. */
   handOver?: SessionHandOver;
+  /** Only read on first contact: paired partner for one job (`pairWith`). */
+  pairWith?: ResolvedPairTarget;
 }): Promise<{ ok: true; exchange: StartedTeamChatExchange } | { ok: false; result: ReturnType<typeof jsonResult> }> {
   // `start` creates an explicit thread, so orienting the persisted thread
   // again inside the lock cannot infer first contact from `kind`. Preserve the
@@ -959,6 +1020,12 @@ export async function startTeamChatExchange(params: {
       taskId: params.taskId,
       // Masked as the message is (`redactTeamChatMessage`), so the record, the delivery and a take-on card agree.
       ...(params.headline ? { headline: redactSensitiveText(params.headline) } : {}),
+      ...(shouldCreateSession && params.pairWith
+        ? {
+            replyTargetSessionKey: params.pairWith.sessionKey,
+            ...(params.pairWith.label ? { replyTargetLabel: params.pairWith.label } : {}),
+          }
+        : {}),
       chain: params.chain,
     };
     const provenance = {
@@ -985,6 +1052,8 @@ export async function startTeamChatExchange(params: {
             identity: params.identity,
             handOver: params.handOver,
             ...(params.projectId ? { projectId: params.projectId } : {}),
+            ...(params.poolId ? { poolId: params.poolId, poolAssignedBy: params.poolAssignedBy } : {}),
+            ...(params.pairWith ? { pairWith: params.pairWith } : {}),
             cfg: params.context.cfg,
             origin: originToRecord(params.senderOrigin),
             scheduledJobs: params.senderOrigin,
@@ -1066,6 +1135,7 @@ export async function startTeamChatExchange(params: {
           ...(created?.team ? { team: created.team } : {}),
           ...(created?.role ? { role: created.role } : {}),
           ...(created?.coreTeam ? { coreTeam: created.coreTeam } : {}),
+          ...(shouldCreateSession && params.pairWith ? { pairedWith: params.pairWith.sessionKey } : {}),
         },
       };
     } catch (error) {

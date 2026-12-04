@@ -31,7 +31,7 @@
 
 import { resolveA2aHostedTurn } from "../../a2a/conversation/hosted-turn.js";
 import { DEFAULT_OPERATOR_NAME } from "../../canon/default-names.js";
-import { readOperatorCardFacts } from "../../infra/operator-card-facts.js";
+import { readOperatorCardFacts, type OperatorActiveModeFact } from "../../infra/operator-card-facts.js";
 import { resolveOperatorLanguage } from "../../infra/operator-language.js";
 import { resolveOperatorTimeZone } from "../../infra/operator-time-zone.js";
 import { speechLanguageName } from "../../infra/speech-language.js";
@@ -102,6 +102,62 @@ export const OPERATOR_NAME_BLOCK_LABEL = "Operator";
 
 export type OperatorPromptScope = "notes" | "name-only";
 
+function formatModeEndClock(endsAt: string, timeZone: string | undefined): string | null {
+  const ms = Date.parse(endsAt);
+  if (!Number.isFinite(ms)) {
+    return null;
+  }
+  const date = new Date(ms);
+  const zone = timeZone?.trim() || "UTC";
+  try {
+    return new Intl.DateTimeFormat("en-GB", {
+      timeZone: zone,
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).format(date);
+  } catch {
+    return new Intl.DateTimeFormat("en-GB", {
+      timeZone: "UTC",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).format(date);
+  }
+}
+
+function singleLinePromptField(raw: string | undefined, maxLen = 100): string {
+  if (!raw) {
+    return "";
+  }
+  return raw
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maxLen);
+}
+
+/** One static active-mode line on the operator's card (A7, N-09). Never a ticking countdown. */
+function operatorModeSentence(activeMode: OperatorActiveModeFact | undefined, timeZone: string | undefined): string {
+  const modeName = singleLinePromptField(activeMode?.name, 100);
+  if (!modeName) {
+    return "";
+  }
+  const parts: string[] = [];
+  const setBy = singleLinePromptField(activeMode?.setBy, 80);
+  if (setBy) {
+    parts.push(`set by ${setBy}`);
+  }
+  if (activeMode?.endsAt) {
+    const until = formatModeEndClock(activeMode.endsAt, timeZone);
+    if (until) {
+      parts.push(`until ${until}`);
+    }
+  }
+  const suffix = parts.length > 0 ? ` (${parts.join(", ")})` : "";
+  return `Notification mode: ${modeName}${suffix}.`;
+}
+
 /** The operator's block for this turn, as a prompt file block, or "". */
 export function buildOperatorPromptBlock(scope: OperatorPromptScope): string {
   const facts = readOperatorCardFacts();
@@ -115,13 +171,15 @@ export function buildOperatorPromptBlock(scope: OperatorPromptScope): string {
   const notes = facts.agentNotes?.trim();
   const who = operatorNameSentence(name);
   const language = operatorLanguageSentence(facts.language);
+  const modeLine = operatorModeSentence(facts.activeMode, facts.timezone);
+  const modeSuffix = modeLine ? ` ${modeLine}` : "";
   if (!notes) {
     return renderPromptFileBlock(
       OPERATOR_NOTES_BLOCK_LABEL,
-      `${who} Keep what they tell you about themselves with \`operator_notes\`. ${language}`,
+      `${who} Keep what they tell you about themselves with \`operator_notes\`. ${language}${modeSuffix}`,
     );
   }
-  const lead = `${who} These notes about them are on their contact card and shared by every agent here; keep them current with \`operator_notes\`. ${language}`;
+  const lead = `${who} These notes about them are on their contact card and shared by every agent here; keep them current with \`operator_notes\`. ${language}${modeSuffix}`;
   return renderPromptFileBlock(OPERATOR_NOTES_BLOCK_LABEL, `${lead}\n\n${notes}`);
 }
 

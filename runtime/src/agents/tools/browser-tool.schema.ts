@@ -61,10 +61,13 @@ const BROWSER_LOCATE_KINDS = ["click", "type", "select"] as const;
 const FIND_DESCRIPTION =
   'Instead of ref: what to act on, in your own words ("the Continue button under the delivery address"). Another model picks the element from the page, so no snapshot is needed; the result says what was pressed. For click, type and select.';
 
+const STEP_FIND_DESCRIPTION =
+  "Same as top-level `find`: what to act on in your own words, instead of `ref` (for click, type and select).";
+
 // One step of a sequence: what to act on in words, and the action's own fields.
 const BrowserLocateStepSchema = Type.Object({
   kind: stringEnum(BROWSER_LOCATE_KINDS),
-  find: Type.Optional(Type.String({ description: FIND_DESCRIPTION })),
+  find: Type.Optional(Type.String({ description: STEP_FIND_DESCRIPTION })),
   ref: Type.Optional(
     Type.String({
       description:
@@ -88,7 +91,7 @@ const STEPS_DESCRIPTION =
   "Up to 8 steps run in order in one call, each naming its element with find (in words) or ref (one you hold): a login or a form. Every find step is located at once; after a click that is not the last step the rest are located again. Steps that all have a ref run as one batch. Stops at the first step it is not sure of, or that fails, and says which steps did not run.";
 
 const EXPECT_DESCRIPTION =
-  'What the page should show once this act has worked ("the cart shows 2 items", "a message says you are logged in"). Another model looks at the page after the act and the result says yes, no or not sure, so no snapshot is needed to confirm it. Say what should be there, not what should be gone. With steps, it is checked after the last one.';
+  "What the page should show after the act (state what should be present, not absent; checked after the last step when using `steps`). Returns yes, no or not sure.";
 
 const GOAL_DESCRIPTION =
   'A short task a decision model does on the page with no chat model in the loop ("log in", "reach the delivery step"); give doneWhen too. Per call: at most 16 actions, one site unless sites names more, and it never presses pay, order, send, delete or publish. It stops before such a press and hands back with the page\'s snapshot, as it also does when unsure, when it needs something it was not given, or when a password or card field holds a value it did not type. Every step is reported. Needs a decision model; otherwise use steps.';
@@ -164,7 +167,7 @@ export const BrowserToolSchema = Type.Object({
   node: Type.Optional(
     Type.String({
       description:
-        "The browser to work in by its name: the person's own browser as its standing line names it ([Sidekick in <name>: ...]), or a node-hosted one. A call that names no browser is refused with the names you can use.",
+        "Browser name: the person's browser from its standing line (`[Sidekick in <name>: ...]`) or a node-hosted browser.",
     }),
   ),
   relay: Type.Optional(
@@ -194,7 +197,7 @@ export const BrowserToolSchema = Type.Object({
   read: Type.Optional(
     Type.String({
       description:
-        'With snapshot: one question about the page ("the item total", "the error message"). Another model finds the passage that answers it and the result is that passage, copied from the page, instead of the whole page; or it says nothing on the page answers it. Take a snapshot without read to read widely.',
+        'With snapshot: one question about the page (for example "the item total"); returns only the answering passage instead of the full page.',
     }),
   ),
   snapshotFormat: optionalStringEnum(BROWSER_SNAPSHOT_FORMATS, {

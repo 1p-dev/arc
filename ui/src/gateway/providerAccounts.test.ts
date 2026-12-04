@@ -167,6 +167,89 @@ describe("loadProviderAccounts per-profile de-collapse", () => {
     expect(data!.usageKinds?.["off-router"]).toBeUndefined();
   });
 
+  it("parses S6 routerAccount onto both profiles and byProfile, dropping malformed entries without a prefix", async () => {
+    const gw = fakeGw([
+      {
+        id: "cliproxy:default",
+        provider: "cliproxy",
+        source: "profile",
+        type: "api_key",
+        usageKind: "router-accounts",
+        usageLabel: "CLIProxyAPI",
+      },
+      {
+        id: "cliproxy:d2",
+        provider: "cliproxy",
+        source: "profile",
+        type: "api_key",
+        routerAccount: {
+          prefix: "d2",
+          type: "claude",
+          label: "d2@example.com",
+          plan: "max",
+          from: "cliproxy:default",
+        },
+      },
+      {
+        id: "cliproxy:off",
+        provider: "cliproxy",
+        source: "profile",
+        type: "api_key",
+        routerAccount: {
+          prefix: "off",
+          type: "codex",
+          plan: "plus",
+          disabledInRouter: true,
+          from: "cliproxy:default",
+        },
+      },
+      {
+        id: "cliproxy:idle",
+        provider: "cliproxy",
+        source: "profile",
+        type: "api_key",
+        routerAccount: {
+          prefix: "idle",
+          ref: "ca70a1b2c3d4e5f6",
+          type: "antigravity",
+          notServing: true,
+          from: "cliproxy:default",
+        },
+      },
+      {
+        id: "cliproxy:bad",
+        provider: "cliproxy",
+        source: "profile",
+        type: "api_key",
+        routerAccount: { type: "claude", label: "missing-prefix" },
+      },
+    ]);
+
+    const data = await loadProviderAccounts(gw, { force: true });
+    expect(data!.profiles?.["cliproxy:d2"]?.routerAccount).toEqual({
+      prefix: "d2",
+      type: "claude",
+      label: "d2@example.com",
+      plan: "max",
+      from: "cliproxy:default",
+    });
+    // Even without `account` or `customName`, a derived profile enters byProfile with its routerAccount facts.
+    expect(data!.byProfile["cliproxy:d2"]?.routerAccount).toEqual({
+      prefix: "d2",
+      type: "claude",
+      label: "d2@example.com",
+      plan: "max",
+      from: "cliproxy:default",
+    });
+    expect(data!.profiles?.["cliproxy:off"]?.routerAccount?.disabledInRouter).toBe(true);
+    expect(data!.byProfile["cliproxy:off"]?.routerAccount?.disabledInRouter).toBe(true);
+    expect(data!.profiles?.["cliproxy:idle"]?.routerAccount?.notServing).toBe(true);
+    expect(data!.byProfile["cliproxy:idle"]?.routerAccount?.notServing).toBe(true);
+    // Malformed routerAccount (no prefix) is ignored and stays out of byProfile.
+    expect(data!.profiles?.["cliproxy:bad"]?.routerAccount).toBeUndefined();
+    expect(data!.byProfile["cliproxy:bad"]).toBeUndefined();
+  });
+
   it("captures EVERY configured provider id (incl. keyless/account-less) in providerIds", async () => {
     const gw = fakeGw([
       { id: "anthropic:default", provider: "anthropic", account: account("solo@example.com", "Pro") },

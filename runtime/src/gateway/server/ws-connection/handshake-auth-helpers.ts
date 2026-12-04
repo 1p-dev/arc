@@ -81,8 +81,15 @@ export function shouldSkipBackendSelfPairing(params: {
   );
 }
 
+/** The credential the device signed beside its nonce: whichever one the frame presents (an instance token is alone). */
 function resolveSignatureToken(connectParams: ConnectParams): string | null {
-  return connectParams.auth?.token ?? connectParams.auth?.deviceToken ?? connectParams.auth?.bootstrapToken ?? null;
+  return (
+    connectParams.auth?.token ??
+    connectParams.auth?.deviceToken ??
+    connectParams.auth?.bootstrapToken ??
+    connectParams.auth?.platformToken ??
+    null
+  );
 }
 
 function buildUnauthorizedHandshakeContext(params: {

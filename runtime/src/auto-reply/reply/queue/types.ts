@@ -134,8 +134,8 @@ export type FollowupRun = {
     model: string;
     authProfileId?: string;
     authProfileIdSource?: "auto" | "user";
-    /** The row the chat's pin was picked as, when it moved to a plan: the walk tries it next (sessions/moved-pin-fallbacks.ts). */
-    pickedRow?: string;
+    /** The run is on the chat's own pick: the walk tries it on every account that serves it first (T-15b94974f8f3). */
+    pickedModel?: boolean;
     thinkLevel?: ThinkLevel;
     /**
      * The inputs each fallback candidate resolves its own level from

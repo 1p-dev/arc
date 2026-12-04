@@ -126,7 +126,7 @@ export function pushBodyFor(
   facts: Pick<PushInstanceFacts, "allowPreviews">,
 ): string {
   const fixed = PUSH_FIXED_BODY[notification.kind];
-  if (!facts.allowPreviews || !registration.preview || !notification.previewSource) {
+  if (!previewAllowed(registration, facts) || !notification.previewSource) {
     return fixed;
   }
   return previewLine(notification.previewSource) || fixed;
@@ -194,6 +194,18 @@ function optionsAllowed(
   registration: Pick<PushRegistration, "preview">,
   facts: Pick<PushInstanceFacts, "allowPreviews">,
 ): boolean {
+  return previewAllowed(registration, facts);
+}
+
+/**
+ * Whether a push to this token may carry the agent's or the person's words:
+ * the token asked for previews and the instance allows them. The one rule for
+ * every push, a run's status on the phone (`live-activity.ts`) included.
+ */
+export function previewAllowed(
+  registration: Pick<PushRegistration, "preview">,
+  facts: Pick<PushInstanceFacts, "allowPreviews">,
+): boolean {
   return facts.allowPreviews && registration.preview;
 }
 
@@ -229,8 +241,10 @@ export type ApnsPushMessage = {
   payload: Record<string, unknown>;
   collapseId?: string;
   expiresAtSec: number;
-  /** `alert` when left out. An incoming call (`incoming-call.ts`) is `voip`, on its own topic. */
-  pushType?: "alert" | "voip";
+  /** `alert` when left out. A Live Activity (`live-activity.ts`) is `liveactivity`; an incoming call (`incoming-call.ts`) is `voip`, each on its own topic. */
+  pushType?: "alert" | "liveactivity" | "voip";
+  /** 10 when left out. */
+  priority?: "10" | "5";
 };
 
 export type FcmPushMessage = {

@@ -29,6 +29,21 @@ export const PushTestResultSchema = Type.Object(
 );
 
 /**
+ * `liveActivity` on `push.register`: the token is not the phone's own but a
+ * Live Activity's (APNs only). With `chatId` it is the token of the activity
+ * that shows the run in that chat; without, the phone's push-to-start token.
+ * `accountId` is the app's own name for the account, handed back in the
+ * attributes of an activity the instance starts.
+ */
+export const PushLiveActivitySchema = Type.Object(
+  {
+    chatId: Type.Optional(Type.String({ minLength: 1, maxLength: 512 })),
+    accountId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+  },
+  { additionalProperties: false },
+);
+
+/**
  * `push.register`: a Sidekick phone app hands this instance its notification
  * token. The contract is read by apps that are not deployed with the runtime,
  * so it changes only by adding optional fields.
@@ -41,6 +56,7 @@ export const PushRegisterParamsSchema = Type.Object(
     deviceName: Type.Optional(Type.String({ maxLength: 256 })),
     locale: Type.Optional(Type.String({ maxLength: 64 })),
     preview: Type.Optional(Type.Boolean()),
+    liveActivity: Type.Optional(PushLiveActivitySchema),
     /**
      * The token is the iPhone's PushKit VoIP token (APNs only), for incoming
      * calls (`push/incoming-call.ts`), not the phone's own: kept apart, so a

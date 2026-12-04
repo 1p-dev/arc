@@ -91,4 +91,37 @@ describe("the two workspace crawlers", () => {
     expect(pluginPaths.at(-1)).toBe("dir-49/file-04949.md");
     expect(pluginPaths).not.toContain("dir-49/file-04999.md");
   });
+
+  it("agree on skipping tmp/ (any depth below workspace root), scratch/dep dirs, and prompt captures", async () => {
+    const write = (rel: string) => {
+      const abs = path.join(workspace!.localPath, rel);
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
+      fs.writeFileSync(abs, `content for ${rel}`);
+    };
+
+    // Kept (even though workspace.localPath itself sits under os.tmpdir() / /tmp):
+    write("notes.md");
+    write("tmp.txt");
+    write("captures/notes.json");
+    write("sub/keep.md");
+
+    // Ignored by both crawlers:
+    write("tmp/scratch.md");
+    write("sub/deep/tmp/fixture.md");
+    write(".cache/index.json");
+    write("node_modules/pkg/readme.md");
+    write("__pycache__/mod.txt");
+    write("venv/info.txt");
+    write("captures/0123456789abcdef0123456789abcdef.json");
+
+    const pluginScope = await buildWorkspaceFileSearchScope("ws-x");
+    const pluginPaths = pluginScope.documents().map((document) => document.workspace_path as string);
+
+    const scopes = [...iterateWorkspaceScopes(dbPath, path.join(root, "unused-base"))];
+    expect(scopes).toHaveLength(1);
+    const indexerPaths = scopes[0]!.documents.map((document) => document.workspace_path as string);
+
+    expect(pluginPaths).toEqual(["captures/notes.json", "notes.md", "sub/keep.md", "tmp.txt"]);
+    expect(indexerPaths).toEqual(pluginPaths);
+  });
 });

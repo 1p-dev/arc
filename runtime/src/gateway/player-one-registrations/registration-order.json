@@ -89,6 +89,7 @@
     "contacts.channels.update",
     "contacts.channels.delete",
     "contacts.channels.reorder",
+    "contacts.channels.test",
     "contacts.avatar.set",
     "contacts.avatar.remove",
     "contacts.operator.get",

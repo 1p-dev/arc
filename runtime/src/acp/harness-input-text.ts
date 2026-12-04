@@ -27,6 +27,7 @@ import {
   buildHarnessManagerInputText,
   inputFromHarnessManager,
   teamChatFromHarnessManager,
+  teamChatFromPairedPeer,
 } from "./harness-manager.js";
 import { withHarnessNewBriefLine } from "./harness-nudges.js";
 
@@ -34,6 +35,8 @@ export function buildHarnessInputText(params: {
   body: string;
   sessionEntry: SessionEntry | undefined;
   sessionAgentId: string;
+  /** The harness session's own key, for paired-peer lookup when `startsTurn` is absent (e.g. a steer). */
+  sessionKey?: string;
   teamChat?: TeamChatRunContext;
   inputProvenance?: InputProvenance;
   /** The message starts a turn of its own on the session (never a steer): the session's key, for R0. */
@@ -51,7 +54,14 @@ export function buildHarnessInputText(params: {
       : text;
   if (teamChat && !isToolsLoadContinuationInputProvenance(params.inputProvenance)) {
     const fromManager = teamChatFromHarnessManager({ entry: sessionEntry, record: teamChat.record });
-    const text = buildTeamChatModelText(body, teamChat.record, { fromManager });
+    const fromPairedPeer = fromManager
+      ? undefined
+      : teamChatFromPairedPeer({
+          recipientKey: params.sessionKey ?? params.startsTurn?.sessionKey ?? teamChat.record.toSessionKey,
+          entry: sessionEntry,
+          record: teamChat.record,
+        });
+    const text = buildTeamChatModelText(body, teamChat.record, { fromManager, fromPairedPeer });
     const guidance = buildTeamChatInboundSystemContext(teamChat.record, harnessTeammateTool(params.sessionAgentId));
     return newBrief(guidance ? `${text}\n\n[How to answer this message] ${guidance}` : text, fromManager !== undefined);
   }

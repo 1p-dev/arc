@@ -1,4 +1,5 @@
-import { PROVIDER_OWN_SOURCE_TYPES } from "./provenance.js";
+import { PLATFORM_MANAGED_KEY_LINK_REFUSAL, isPlatformManagedVaultItem } from "./managed-items.js";
+import { PROVIDER_OWN_SOURCE_TYPES, ROUTER_MINTED_SOURCE_TYPE } from "./provenance.js";
 import type { VaultStoredItem } from "./types.js";
 
 /**
@@ -154,6 +155,16 @@ export function providerCredentialDestinationProblem(params: {
     return `credentialRef was not entered for ${provider}: a token stored for something else does not become a ${provider} account. Enter it for ${provider} (its card on Accounts, or a secret field asked for it)`;
   }
   const target = destination.baseUrl?.trim() ? trimSlash(destination.baseUrl) : undefined;
+  // A key Arc made for one router goes to the endpoint it was made for and nowhere else: no other rule below (a known
+  // endpoint, the row's stored address, a fresh capture) may send it on (review-750 P1-1).
+  const boundTo = routerMintedEndpoint(item);
+  if (boundTo !== undefined || item.metadata.provenance?.sourceType?.trim() === ROUTER_MINTED_SOURCE_TYPE) {
+    const namedProvider = item.metadata.provenance?.provider?.trim().toLowerCase();
+    if (namedProvider === provider && target !== undefined && boundTo === target) {
+      return undefined;
+    }
+    return `credentialRef is a client key Arc made for ${namedProvider ?? "a router"} at ${item.metadata.provenance?.boundEndpoint ?? "one address"}, and it goes only there. To connect a router at another address, run providers connect_router with that address: it makes a key for it`;
+  }
   if (destination.ownEndpoint || (target && destination.official.map(trimSlash).includes(target))) {
     return undefined;
   }
@@ -173,6 +184,18 @@ export function providerCredentialDestinationProblem(params: {
     return undefined;
   }
   return "credentialRef is a key already in the Vault, and a custom endpoint takes only a key entered for it: enter the key for this endpoint (the Accounts page, or a secret field)";
+}
+
+/**
+ * The endpoint a key the gateway made for a router is bound to (`router-minted`, written by the gateway alone), in
+ * the spelling `trimSlash` compares; undefined for any other item.
+ */
+export function routerMintedEndpoint(item: VaultStoredItem): string | undefined {
+  const provenance = item.metadata.provenance;
+  if (provenance?.sourceType?.trim() !== ROUTER_MINTED_SOURCE_TYPE || !provenance.boundEndpoint?.trim()) {
+    return undefined;
+  }
+  return trimSlash(provenance.boundEndpoint);
 }
 
 /** The URL origin (scheme, host and port) of an http(s) endpoint, or undefined for anything else. */
@@ -262,7 +285,16 @@ export function otherProviderKeyLink(params: {
   destination: ProviderCredentialDestination;
 }): { facts: KeyLinkConfirmFacts } | { problem: string } {
   const { provider, originalProvider, item, destination } = params;
+  // A key the platform owns is no one's to move to another provider, so there is nothing to confirm.
+  if (isPlatformManagedVaultItem(item.metadata)) {
+    return { problem: PLATFORM_MANAGED_KEY_LINK_REFUSAL };
+  }
   const refused = `credentialRef provenance belongs to a different provider (${originalProvider})`;
+  if (item.metadata.provenance?.sourceType?.trim() === ROUTER_MINTED_SOURCE_TYPE) {
+    return {
+      problem: `${refused}: Arc made it for that router connection alone, and it goes to no other. Connect ${provider} with a key of its own`,
+    };
+  }
   if (destination.attributedOnly) {
     return {
       problem: `${refused}, and ${provider} takes only a key entered for it. Enter it for ${provider} (its card on Accounts, or a secret field asked for it)`,

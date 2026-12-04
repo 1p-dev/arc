@@ -33,7 +33,9 @@ vi.mock("./runtime-plugins.js", () => ({
   ensureRuntimePluginsLoaded: mocks.ensureRuntimePluginsLoaded,
 }));
 
-vi.mock("./subagent-registry-state.js", () => ({
+vi.mock("./subagent-registry-state.js", async (importOriginal) => ({
+  // The run map and its relationship index are the real ones; only the disk is faked.
+  ...(await importOriginal<typeof import("./subagent-registry-state.js")>()),
   getSubagentRunsSnapshotForRead: vi.fn((runs: Map<string, unknown>) => new Map(runs)),
   persistSubagentRunsToDisk: mocks.persistSubagentRunsToDisk,
   restoreSubagentRunsFromDisk: vi.fn(() => 0),

@@ -64,7 +64,7 @@ export interface ManagedGroqCredentialSyncDependencies {
 }
 
 /** Drop profiles in one locked update, with their order, last-good and usage entries. */
-async function removeAuthProfilesWithLock(profileIds: readonly string[]): Promise<boolean> {
+export async function removeAuthProfilesWithLock(profileIds: readonly string[]): Promise<boolean> {
   const doomed = new Set(profileIds);
   const updated = await updateAuthProfileStoreWithLock({
     updater: (store) => {

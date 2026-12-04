@@ -6,6 +6,16 @@
 import { useCallback, useEffect, useState } from "react";
 import { ExternalLink, KeyRound, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useGateway } from "@/gateway/hooks";
@@ -13,20 +23,22 @@ import {
   clearRouterPanelManagementKey,
   getRouterPanelStatus,
   isRouterManagementLink,
+  nameRouterPanelAccounts,
   ROUTER_INSTANCE_ID_RE,
   routerPanelLaunchPath,
   setRouterPanelManagementKey,
+  type RouterNamingResult,
   type RouterPanelStatus,
 } from "@/gateway/routerPanelApi";
 import { captureVaultMaterial } from "@/gateway/vaultApi";
 import { DETAIL_CARD } from "./DetailSection";
-import { RouterUnnamedAccounts } from "./RouterUnnamedAccounts";
 
 export function RouterPanelSection({ instanceId }: { instanceId: string }) {
   const gateway = useGateway();
   const [status, setStatus] = useState<RouterPanelStatus | null>(null);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState<"save" | "clear" | null>(null);
+  const [busy, setBusy] = useState<"save" | "clear" | "name" | null>(null);
+  const [askingAutoName, setAskingAutoName] = useState(false);
   const [keyInput, setKeyInput] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -112,6 +124,27 @@ export function RouterPanelSection({ instanceId }: { instanceId: string }) {
     }
   };
 
+  // One-time operator consent for pre-existing routers that never named accounts (option a).
+  const handleEnableAutoNaming = async () => {
+    setAskingAutoName(false);
+    setBusy("name");
+    setError(null);
+    try {
+      const { naming, status: updated } = await nameRouterPanelAccounts(gateway, instanceId);
+      setStatus(updated);
+      const message = namingToast(naming);
+      if (naming.ok) {
+        toast.success(message);
+      } else {
+        setError(message);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not enable automatic naming.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
   // One "Open management": the built-in panel (key injected server-side) when it is ready, otherwise the
   // router's own Management Center at its address. Setup of the built-in panel is never explained here.
   const directManagementHref = isRouterManagementLink(status.links?.management, "")
@@ -125,6 +158,7 @@ export function RouterPanelSection({ instanceId }: { instanceId: string }) {
     !status.ready && (status.reason === "management_key_invalid" || status.reason === "vault_unavailable")
       ? status.reasonDetail
       : undefined;
+  const showAutoNamingPrompt = status.needsAutoNamingConsent === true && status.managementKeyLinked && !keyProblem;
 
   return (
     <section className="space-y-2" data-router-panel-section>
@@ -218,8 +252,67 @@ export function RouterPanelSection({ instanceId }: { instanceId: string }) {
           </div>
         ) : null}
 
-        <RouterUnnamedAccounts view={status.accounts} />
+        {showAutoNamingPrompt ? (
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3"
+            data-router-auto-naming-consent
+          >
+            <p className="min-w-0 flex-1 text-xs text-muted-foreground">
+              This router has unnamed accounts and automatic naming is not enabled yet. Enable it once so Arc names
+              them automatically and shows each account on its own.
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              className="h-7 shrink-0 text-xs"
+              disabled={busy !== null}
+              onClick={() => setAskingAutoName(true)}
+              data-router-enable-auto-naming
+            >
+              {busy === "name" ? "Enabling…" : "Enable automatic naming"}
+            </Button>
+            <AlertDialog open={askingAutoName} onOpenChange={(next) => (next ? undefined : setAskingAutoName(false))}>
+              <AlertDialogContent data-router-auto-naming-dialog>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Enable automatic naming?</AlertDialogTitle>
+                  <AlertDialogDescription asChild>
+                    <div className="space-y-3 text-left">
+                      <p>
+                        Arc will name unnamed accounts behind this router (a1, a2, and so on) now and automatically as
+                        new accounts are added, so each appears as its own account here.
+                      </p>
+                      <p data-router-auto-naming-shared>
+                        Other apps that use this router will see these names too: its model list will also show each
+                        model as a1/&lt;model&gt;, a2/&lt;model&gt;.
+                      </p>
+                      <p>Accounts that already have a name keep it. The router still decides their order.</p>
+                    </div>
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction onClick={() => void handleEnableAutoNaming()}>
+                    Enable automatic naming
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </div>
+        ) : null}
       </div>
     </section>
   );
+}
+
+/** One line on what enabling automatic naming did. */
+export function namingToast(naming: RouterNamingResult): string {
+  if (!naming.ok) {
+    return naming.message ?? "Could not enable automatic naming.";
+  }
+  const named = [...(naming.named ?? []), ...(naming.unverified ?? [])].map((n) => n.prefix);
+  if (named.length === 0) {
+    return "Automatic naming enabled. No account needed a name.";
+  }
+  return `Named ${named.length === 1 ? "1 account" : `${named.length} accounts`}: ${named.join(", ")}. Each starts switched off for every use.`;
 }

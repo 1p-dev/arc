@@ -7,6 +7,7 @@ import {
   listRecentIdleSessions,
   loadIdleSessionTurn,
   readIdleSession,
+  recordIdleCompactionFailure,
 } from "./idle-compaction-session.js";
 import { createIdleCompactionTimer, type IdleCompactionTimerDeps } from "./idle-compaction.js";
 
@@ -40,6 +41,7 @@ export function liveIdleCompactionDeps(): IdleCompactionTimerDeps {
       );
     },
     listRecentSessions: listRecentIdleSessions,
+    onFailure: recordIdleCompactionFailure,
   };
 }
 

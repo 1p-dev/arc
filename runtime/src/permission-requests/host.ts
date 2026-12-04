@@ -58,6 +58,7 @@ import {
   type PermissionRequestCheckContext,
   type PermissionRequestHost,
   type PermissionRequestRecord,
+  PermissionRequestStaleError,
 } from "./registry.js";
 
 type Log = { info: (message: string) => void; warn: (message: string) => void };
@@ -288,8 +289,17 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
           if (written === "gone") {
             throw new Error(`Nothing was changed: the account ${change.label} is no longer connected.`);
           }
-          if (written === "changed") {
-            throw new Error(`Nothing was changed: ${change.label} changed since this was asked. Ask again.`);
+          if (written === "billing") {
+            throw new PermissionRequestStaleError(
+              `Nothing was changed: ${change.label}'s billing changed since this was asked. Ask again.`,
+              "billing",
+            );
+          }
+          if (written === "uses") {
+            throw new PermissionRequestStaleError(
+              `Nothing was changed: what ${change.label} can be used for changed since this was asked. Ask again.`,
+              "uses",
+            );
           }
           return;
         }
@@ -341,6 +351,12 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
           // Exactly the card's text, through the instruction store, or nothing when the file changed since.
           const { applyInstructionsEditRequest } = await import("../instructions/edit-request.js");
           await applyInstructionsEditRequest(change);
+          return;
+        }
+        case "pool-assign": {
+          // Cross-payer pool assignment approved by the operator on the card (D-1203).
+          const { applyPoolAssignRequest } = await import("../agents/routing/pool-assign-request.js");
+          await applyPoolAssignRequest(change);
           return;
         }
         default: {

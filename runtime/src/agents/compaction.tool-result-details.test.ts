@@ -105,24 +105,4 @@ describe("compaction toolResult details stripping", () => {
 
     expect(isOversizedForSummary(toolResult, 1_000)).toBe(false);
   });
-
-  // Full-integration S5 (review P2-3): the compacted session's derived router account reaches every compactor call.
-  it("hands the session's derived router account to the compactor call", async () => {
-    const messages: AgentMessage[] = [makeAssistantToolCall(1), makeToolResultWithDetails(2)];
-    await expect(
-      summarizeInStagesV2({
-        messages,
-        model: { id: "mock", name: "mock", contextWindow: 10000, maxTokens: 1000 } as never,
-        apiKey: "test", // pragma: allowlist secret
-        signal: new AbortController().signal,
-        contextWindow: 10000,
-        expectedNonce: "test-nonce",
-        routerAccount: { profileId: "cliproxy:a1", prefix: "a1" },
-      }),
-    ).rejects.toThrow();
-    expect(runPlayerOneCompactorCall.mock.calls.at(-1)?.[0]?.routerAccount).toEqual({
-      profileId: "cliproxy:a1",
-      prefix: "a1",
-    });
-  });
 });

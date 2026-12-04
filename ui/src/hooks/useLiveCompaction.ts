@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { GatewayClient } from "@/gateway/client";
+import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import {
   isCompactionAutoCause,
   isCompactionRequestSource,
@@ -324,24 +325,30 @@ export function useLiveCompaction(params: {
   // The chat's own state, read now and then, as the end event's backstop. A request this tab sent that the runtime has
   // not announced is left to its send.
   const polling = live !== null && state.endedAt === 0 && (state.origin !== "send" || live.stage === "running");
+  const pollGenRef = useRef(0);
   useEffect(() => {
-    if (!polling || !sessionKey) return;
-    let alive = true;
-    const timer = setInterval(() => {
+    pollGenRef.current += 1;
+    return () => {
+      pollGenRef.current += 1;
+    };
+  }, [polling, gateway, sessionKey]);
+
+  useVisiblePolling(
+    () => {
+      if (!sessionKey) return;
+      const gen = pollGenRef.current;
       void readCompacting(gateway, sessionKey).then((reading) => {
-        if (!alive || reading === null) return;
+        if (pollGenRef.current !== gen || reading === null) return;
         dispatch(
           reading.compacting
             ? { type: "compacting", at: Date.now(), episodeId: reading.episodeId }
             : { type: "quiet" },
         );
       });
-    }, LIVE_COMPACTION_POLL_MS);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-    };
-  }, [polling, gateway, sessionKey]);
+    },
+    polling && Boolean(sessionKey),
+    LIVE_COMPACTION_POLL_MS,
+  );
 
   // Where the transcript stood when the record began, so the entries written since are known as this compaction's
   // whatever id they carry. Taken in the render the record first shows in, which holds the history that came with it

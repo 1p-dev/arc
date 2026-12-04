@@ -6,13 +6,23 @@
  * profile and workspace checks).
  */
 
+import { lstat } from "node:fs/promises";
+import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { getAppCredentialStore, type AppCredentialStore } from "./app-credential.js";
 import type { AppWriteFailure } from "./app-files.js";
 import { APP_REMOVE_REFUSED_EVT, APP_REMOVED_EVT, appsLog, type AppsLog } from "./apps-log.js";
 import { emitAppsChanged } from "./events.js";
-import { DEFAULT_APP_ROOTS, type AppRoots } from "./folders.js";
+import {
+  DEFAULT_APP_ROOTS,
+  resolveAppDirFromRoot,
+  resolveAppsRoot,
+  type AppRoots,
+  type AppsFolderFailure,
+  type AppsRoot,
+} from "./folders.js";
+import { APP_ENTRY_FILE, APP_MANIFEST_FILE } from "./manifest.js";
 import {
   placeApp,
   placementsEqual,
@@ -84,14 +94,150 @@ export function createAppsService(
     return result;
   }
 
+  type CachedAppView = {
+    dir: string;
+    manifestSig: string;
+    entrySig: string;
+    entry: AppEntry;
+  };
+  const appViewCache = new Map<string, CachedAppView>();
+
+  function invalidateAppCache(ref: AppRef): void {
+    appViewCache.delete(appRefKey(ref));
+  }
+
+  async function regularFileSig(filePath: string): Promise<string | null> {
+    try {
+      const st = await lstat(filePath);
+      if (st.isSymbolicLink() || !st.isFile() || st.nlink !== 1) {
+        return null;
+      }
+      return `${st.mtimeMs}:${st.size}:${st.ctimeMs}:${st.ino}`;
+    } catch {
+      return null;
+    }
+  }
+
+  type RootLookupResult = { ok: true; root: AppsRoot } | AppsFolderFailure;
+
+  async function readPlacedEntry(
+    ref: AppRef,
+    rootResult: RootLookupResult,
+    memoizedRoots: AppRoots,
+  ): Promise<AppEntry | null> {
+    const key = appRefKey(ref);
+    if (!rootResult.ok) {
+      appViewCache.delete(key);
+      return rootResult.code === "not_found" || rootResult.code === "no_project_workspace"
+        ? null
+        : { ref, key, ok: false, problems: [rootResult.message] };
+    }
+    const dirResult = await resolveAppDirFromRoot(rootResult.root, ref.name).catch(() => null);
+    if (!dirResult) {
+      appViewCache.delete(key);
+      return null;
+    }
+    if (!dirResult.ok) {
+      appViewCache.delete(key);
+      return dirResult.code === "not_found" || dirResult.code === "invalid_name"
+        ? null
+        : { ref, key, ok: false, problems: [dirResult.message] };
+    }
+    const [manifestSig, entrySig] = await Promise.all([
+      regularFileSig(path.join(dirResult.dir, APP_MANIFEST_FILE)),
+      regularFileSig(path.join(dirResult.dir, APP_ENTRY_FILE)),
+    ]);
+    if (manifestSig && entrySig) {
+      const cached = appViewCache.get(key);
+      if (
+        cached &&
+        cached.dir === dirResult.dir &&
+        cached.manifestSig === manifestSig &&
+        cached.entrySig === entrySig
+      ) {
+        return cached.entry;
+      }
+    } else {
+      appViewCache.delete(key);
+    }
+    const entry = await getApp(ref, memoizedRoots).catch(() => null);
+    if (entry?.ok && manifestSig && entrySig) {
+      appViewCache.set(key, { dir: dirResult.dir, manifestSig, entrySig, entry });
+    } else {
+      appViewCache.delete(key);
+    }
+    return entry;
+  }
+
+  function rootKeyOf(ref: AppRef): string {
+    return ref.source === "arc" ? "arc" : `project:${ref.projectId}`;
+  }
+
   async function view(stored: AppPlacements): Promise<PlacementsView> {
+    // Deduplicate roots (one projectWorkspace/resolveAppsRoot per unique
+    // project/arc, shared with cold getApp misses too) and unique refs across
+    // places, then read all placed apps in parallel with stat caching.
+    const uniqueRefs = new Map<string, AppRef>();
+    const rootReps = new Map<string, AppRef>();
+    for (const place of APP_PLACES) {
+      for (const ref of stored[place]) {
+        const key = appRefKey(ref);
+        if (!uniqueRefs.has(key)) {
+          uniqueRefs.set(key, ref);
+        }
+        const rk = rootKeyOf(ref);
+        if (!rootReps.has(rk)) {
+          rootReps.set(rk, ref);
+        }
+      }
+    }
+
+    const projectWorkspaceMemo = new Map<string, Promise<Awaited<ReturnType<AppRoots["projectWorkspace"]>>>>();
+    const memoizedRoots: AppRoots = {
+      arcDir: roots.arcDir,
+      projectWorkspace: (projectId: string) => {
+        let pending = projectWorkspaceMemo.get(projectId);
+        if (!pending) {
+          pending = roots.projectWorkspace(projectId);
+          projectWorkspaceMemo.set(projectId, pending);
+        }
+        return pending;
+      },
+    };
+
+    const resolvedRoots = new Map<string, RootLookupResult>();
+    await Promise.all(
+      [...rootReps.entries()].map(async ([rk, rep]) => {
+        const res: RootLookupResult = await resolveAppsRoot(rep, memoizedRoots).catch(() => ({
+          ok: false as const,
+          code: "not_found" as const,
+          message: "There is no apps folder.",
+        }));
+        resolvedRoots.set(rk, res);
+      }),
+    );
+
+    const entriesByKey = new Map<string, AppEntry | null>();
+    await Promise.all(
+      [...uniqueRefs.entries()].map(async ([key, ref]) => {
+        const rootResult = resolvedRoots.get(rootKeyOf(ref)) ?? {
+          ok: false as const,
+          code: "not_found" as const,
+          message: "There is no apps folder.",
+        };
+        const entry = await readPlacedEntry(ref, rootResult, memoizedRoots);
+        entriesByKey.set(key, entry);
+      }),
+    );
+
     const out: PlacementsView = emptyPlaceLists<PlacedApp>();
     for (const place of APP_PLACES) {
       for (const ref of stored[place]) {
-        const entry = await getApp(ref, roots).catch(() => null);
+        const key = appRefKey(ref);
+        const entry = entriesByKey.get(key) ?? null;
         out[place].push({
           ref,
-          key: appRefKey(ref),
+          key,
           title: entry?.ok ? entry.manifest.title : ref.name,
           missing: entry === null,
           ...(entry && !entry.ok ? { problems: entry.problems } : {}),
@@ -107,6 +253,7 @@ export function createAppsService(
     async add(params) {
       const result = await addApp(params, roots);
       if (result.ok) {
+        invalidateAppCache(result.ref);
         emitAppsChanged();
       }
       return result;
@@ -114,6 +261,7 @@ export function createAppsService(
     async copy(params) {
       const result = await copyApp(params, roots);
       if (result.ok) {
+        invalidateAppCache(result.ref);
         emitAppsChanged();
       }
       return result;
@@ -128,6 +276,7 @@ export function createAppsService(
         return result;
       }
       if (result.removed) {
+        invalidateAppCache(params.ref);
         // An open copy of the app ends with its folder: its credential goes, and that closes its sockets.
         sessions().revokeForApp(params.ref);
         updateAppPlacements((current) => ({ ok: true, placements: unplaceApp(current, { ref: params.ref }) }), db());

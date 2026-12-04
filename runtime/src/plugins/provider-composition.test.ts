@@ -518,6 +518,7 @@ export default {
     const codexEntries = available.filter((entry) => entry.id === "openai-codex");
     expect(codexEntries).toHaveLength(1);
     expect(codexEntries[0]?.label).toBe("ChatGPT (dev pack)");
+    expect(codexEntries[0]?.fromExtension).toBe(true);
   });
 });
 

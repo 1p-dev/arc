@@ -8,6 +8,7 @@ import type { ModelInitiatedBy } from "../../config/sessions/types.js";
 import { registerUnhandledRejectionHandler } from "../../infra/unhandled-rejections.js";
 import { inheritPluginToolMeta } from "../../plugins/tool-provenance.js";
 import { stripMessageDisplayMetadata } from "../../sessions/message-display.js";
+import { getTailPreCompactionMetadata } from "../../sessions/session-manager-tail.js";
 import { isTeamChatOutgoingMirror } from "../../sessions/team-chat.js";
 import { toolResultNotesForModel } from "../../sessions/tool-result-note.js";
 import { neutraliseUiResponseMarkersForModel } from "../../ui-cards/model-context.js";
@@ -404,6 +405,10 @@ function readLastModelSnapshot(sessionManager: SessionManager): ModelSnapshotEnt
         return data;
       }
     }
+    const tailSnapshot = getTailPreCompactionMetadata(sessionManager)?.lastModelSnapshot;
+    if (tailSnapshot) {
+      return tailSnapshot as ModelSnapshotEntry;
+    }
   } catch {
     return null;
   }
@@ -455,6 +460,10 @@ function readLastThinkingSnapshotLevel(sessionManager: SessionManager): string |
         return data.thinkingLevel;
       }
     }
+    const tailLevel = getTailPreCompactionMetadata(sessionManager)?.lastThinkingSnapshotLevel;
+    if (typeof tailLevel === "string") {
+      return tailLevel;
+    }
   } catch {
     return null;
   }
@@ -474,13 +483,18 @@ function appendThinkingSnapshot(sessionManager: SessionManager, thinkingLevel: s
 
 function hasGoogleTurnOrderingMarker(sessionManager: SessionManager): boolean {
   try {
-    return sessionManager
-      .getEntries()
-      .some(
-        (entry) =>
-          (entry as CustomEntryLike)?.type === "custom" &&
-          (entry as CustomEntryLike)?.customType === GOOGLE_TURN_ORDERING_CUSTOM_TYPE,
-      );
+    if (
+      sessionManager
+        .getEntries()
+        .some(
+          (entry) =>
+            (entry as CustomEntryLike)?.type === "custom" &&
+            (entry as CustomEntryLike)?.customType === GOOGLE_TURN_ORDERING_CUSTOM_TYPE,
+        )
+    ) {
+      return true;
+    }
+    return getTailPreCompactionMetadata(sessionManager)?.hasGoogleTurnOrderingMarker === true;
   } catch {
     return false;
   }

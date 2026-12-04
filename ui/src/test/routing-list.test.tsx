@@ -459,3 +459,36 @@ describe("below the line there is no order", () => {
     expect(names(listOf("Only when you pick it"))).toEqual(["x", "y"]);
   });
 });
+
+describe("separateGroupCards with cardKey", () => {
+  it("starts a new standalone card whenever cardKey changes while keeping groups intact and individual moves working", () => {
+    const start: RoutingRow[] = [
+      { id: "g1", place: "routable", name: "g1", group: "start" },
+      { id: "g2", place: "routable", name: "g2", group: "end" },
+      { id: "s0", place: "routable", name: "s0" },
+      { id: "r1", place: "routable", name: "r1", cardKey: "router:a" },
+      { id: "r2", place: "routable", name: "r2", cardKey: "router:a" },
+      { id: "r3", place: "routable", name: "r3", cardKey: "router:b" },
+      { id: "s1", place: "routable", name: "s1" },
+      { id: "s2", place: "routable", name: "s2" },
+    ];
+    const moves: RoutingMove[] = [];
+    const { container } = render(
+      <RoutingList rows={start} line={false} separateGroupCards onChange={(_next, move) => moves.push(move)} />,
+    );
+    const cards = [...container.querySelectorAll<HTMLElement>("[data-group-card]")].map((card) => ({
+      kind: card.getAttribute("data-group-card"),
+      rows: [...card.querySelectorAll<HTMLElement>("[data-routing-row]")].map((el) => el.getAttribute("data-routing-row")),
+    }));
+    expect(cards).toEqual([
+      { kind: "group", rows: ["g1", "g2"] },
+      { kind: "standalone", rows: ["s0"] },
+      { kind: "standalone", rows: ["r1", "r2"] },
+      { kind: "standalone", rows: ["r3"] },
+      { kind: "standalone", rows: ["s1", "s2"] },
+    ]);
+    // Moving a cardKey row steps one slot at a time (never snaps like a linked group).
+    fireEvent.keyDown(screen.getByLabelText("Reorder r2, or press for options"), { key: "ArrowUp", altKey: true });
+    expect(moves).toEqual([expect.objectContaining({ kind: "reorder", id: "r2", from: { place: "routable", index: 4 }, to: { place: "routable", index: 3 } })]);
+  });
+});

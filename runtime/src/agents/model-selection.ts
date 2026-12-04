@@ -4,6 +4,7 @@ import {
   resolveOperatorDisabledProviderIds,
   resolveOperatorIgnoredModelKeys,
 } from "../canon/availability.js";
+import { isPlayerOneAiModel, PLAYER_ONE_AI_MODEL_ID, PLAYER_ONE_PLAN_PROVIDER_ID } from "../canon/player-one-plans.js";
 import { isVoiceOnlyProvider, voiceOnlyProviderRefusal } from "../canon/player-one-voice.js";
 import { isCatalogueModelIdOf } from "../catalog/catalogue-model-ids.js";
 import {
@@ -25,8 +26,6 @@ import { modelKey } from "./model-key.js";
 // Re-exported so the seven existing importers keep their path; the derivation
 // itself lives in the leaf module that the routing store can also afford.
 export { modelKey };
-import { preferredSubscription } from "../canon/provider-preference.js";
-import { ensureAuthProfileStore } from "./auth-profiles/store.js";
 import { splitTrailingAuthProfile } from "./model-ref-profile.js";
 import {
   findNormalizedProviderKey,
@@ -35,10 +34,8 @@ import {
   normalizeProviderIdForAuth,
 } from "./provider-id.js";
 import { readProviders } from "./providers/store.js";
-import { type ChatRowJudge, readChatRowJudge } from "./routing/chat-row-routability.js";
 import { resolveNeedPickOnAccount, resolveProviderConnectivity, resolveRoute } from "./routing/router.js";
 import { readRoutingTable, readUnavailableModels } from "./routing/store.js";
-import { isSubscriptionServedByStore } from "./subscription-served.js";
 
 export type ModelRef = {
   provider: string;
@@ -218,102 +215,6 @@ function firstInOperatorProviderOrder<T extends { provider: string }>(candidates
     }
   }
   return best?.candidate;
-}
-
-/**
- * What the subscription step reads, when the caller already holds it (the
- * router, once for a resolution). Each one absent is read here.
- */
-export type SubscriptionStepFacts = {
-  /** The one rule for a chat row (routing/chat-row-routability.ts). */
-  judge?: ChatRowJudge;
-  /** The connected providers, asked only when another provider serves the model. */
-  connectivity?: () => { ids: readonly string[]; disabled: ReadonlySet<string> };
-  /** Model keys the routing store has flagged or the operator ignored. */
-  unavailable?: ReadonlySet<string>;
-  /** The operator's provider order. */
-  providerOrder?: readonly string[];
-};
-
-/**
- * The subscription step's answer for one row (canon/provider-preference.ts):
- * the subscription that should serve `ref` instead of the per-token key it
- * names, or undefined. Another connected provider, not switched off, that
- * serves the same model and that the operator's provider order puts first, or
- * that the order leaves level while it is plan-billed. The model must not be
- * flagged unavailable or ignored there, and the row must be one the rule lets
- * run by itself for chat: a subscription switched off for chat, or a model the
- * operator blocked on it, is never put ahead of the model asked for (the
- * routing experience; the audit's item 4). Undefined when `ref` is itself
- * plan-billed, or when nothing outranks it.
- *
- * The router takes the step for every chain it answers (`putSubscriptionsFirst`),
- * so Simulate shows it; the walk asks it again for a pin, which no chain
- * carried, and the chat-pin reconciliation moves a pin by it.
- *
- * Cheap when it cannot apply: a model that only one catalogue provider serves
- * returns before any store or credential is read.
- */
-export function subscriptionAlternativeFor(
-  ref: ModelRef,
-  cfg: PlayerOneConfig | undefined,
-  facts: SubscriptionStepFacts = {},
-): ModelRef | undefined {
-  if (!cfg) {
-    return undefined;
-  }
-  const current = normalizeProviderId(ref.provider);
-  const candidates = curatedBareModelCandidates(ref.model);
-  // Only fold among curated providers that share this catalog model (for
-  // example openai -> openai-codex). A custom or uncurated provider reusing a
-  // curated model id (for example 1p-provider/claude-sonnet-5-5) names a
-  // distinct endpoint and never folds to a curated subscription.
-  if (!candidates.some((candidate) => normalizeProviderId(candidate.provider) === current)) {
-    return undefined;
-  }
-  const others = candidates.filter((candidate) => normalizeProviderId(candidate.provider) !== current);
-  if (others.length === 0) {
-    return undefined;
-  }
-  try {
-    // From the auth profile store the runtime already holds, never a file read:
-    // this runs on the turn path (scripts/check-turn-path-whole-reads.mjs) and
-    // on every read of a chat's pin. A pin already on a subscription, the usual
-    // case, answers here before any provider or routing store is read.
-    const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
-    if (isSubscriptionServedByStore(ref.provider, store)) {
-      return undefined;
-    }
-    const { ids, disabled } = facts.connectivity ? facts.connectivity() : resolveProviderConnectivity(cfg);
-    const connected = new Set(ids.map((id) => normalizeProviderId(id)));
-    const unavailable = facts.unavailable ?? new Set(readUnavailableModels().map((row) => row.modelKey));
-    // Read only when a candidate gets this far: the switches are a store query.
-    let judge = facts.judge;
-    const reachable = others.filter((candidate) => {
-      const provider = normalizeProviderId(candidate.provider);
-      return (
-        connected.has(provider) &&
-        !isProviderSwitchedOff(candidate.provider, disabled, normalizeProviderIdForAuth) &&
-        !unavailable.has(modelKey(candidate.provider, candidate.id)) &&
-        (judge ??= readChatRowJudge({ store }))({ provider: candidate.provider, model: candidate.id }).routable
-      );
-    });
-    if (reachable.length === 0) {
-      return undefined;
-    }
-    const best = preferredSubscription(
-      { provider: ref.provider, subscription: false },
-      reachable.map((candidate) => ({
-        ...candidate,
-        subscription: isSubscriptionServedByStore(candidate.provider, store),
-      })),
-      facts.providerOrder ?? readRoutingTable().providerOrder ?? [],
-    );
-    return best ? normalizeModelRef(best.provider, best.id) : undefined;
-  } catch {
-    // An optimisation of whose account pays, never a reason to fail a turn.
-    return undefined;
-  }
 }
 
 /**
@@ -1025,7 +926,14 @@ export type RunPrimaryRefusal =
   /** Outside this agent's allowlist (catalogue member, not allowed). */
   | "not_allowed"
   /** Not a catalogue member at all. */
-  | "not_in_catalog";
+  | "not_in_catalog"
+  /**
+   * Player One AI (`player-one-provider/player-one-ai`) while no plan holds a model: the pin is kept and passed over,
+   * and serves again when a plan brings it back (A-1201-11). Never a refusal of the turn.
+   */
+  | "plan_model_gone"
+  /** One of Player One Provider's own rows while a plan's Player One AI stands in for them: kept, passed over. */
+  | "plan_hides_model";
 
 /**
  * May this model become the RUN PRIMARY? The ONE admission question, asked
@@ -1060,6 +968,18 @@ export function resolveRunPrimaryRefusal(params: {
   const key = modelKey(params.provider, params.model);
   if (params.ignoredModelKeys?.has(key)) {
     return "model_ignored";
+  }
+  // Asked of the catalogue in hand, where the plan row lives while a plan holds a model: a caller's catalogue may be
+  // one it did not load (no allowlist), and this pin must never be dispatched to a provider that has no such model.
+  if (isPlayerOneAiModel(params.provider, params.model) && !isCuratedModel(params.provider, params.model)) {
+    return "plan_model_gone";
+  }
+  if (
+    normalizeProviderId(params.provider) === PLAYER_ONE_PLAN_PROVIDER_ID &&
+    !isCuratedModel(PLAYER_ONE_PLAN_PROVIDER_ID, params.model) &&
+    isCuratedModel(PLAYER_ONE_PLAN_PROVIDER_ID, PLAYER_ONE_AI_MODEL_ID)
+  ) {
+    return "plan_hides_model";
   }
   if (isCliProvider(params.provider, params.cfg)) {
     return null;

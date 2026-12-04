@@ -1,3 +1,4 @@
+import type { CompactionGenerationPreTailSeed } from "../sessions/session-manager-tail.js";
 import { normalizeSystemEntryMeta } from "../sessions/system-entry.js";
 import { readCompletedCompactionOperationId } from "./compaction-status.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "./usage.js";
@@ -85,6 +86,8 @@ export function scanCompactionGeneration(params: {
   rearmBoundaryTokens: number;
   /** Optional trigger boundary to check whether any reply since compaction measured under it. */
   triggerBoundaryTokens?: number;
+  /** Pre-compaction facts captured off-loop when `entries` holds only a compacted tail. */
+  preTailSeed?: CompactionGenerationPreTailSeed;
 }): CompactionGenerationScan {
   const scan: CompactionGenerationScan = {
     observedBelowRearm: false,
@@ -185,6 +188,27 @@ export function scanCompactionGeneration(params: {
     }
     if (!inGeneration && scan.latestWarning && scan.latestReplyModel !== undefined && phase === "done") {
       break;
+    }
+  }
+  if (params.preTailSeed) {
+    if (!scan.latestWarning && params.preTailSeed.latestWarning) {
+      scan.latestWarning = { ...params.preTailSeed.latestWarning };
+    }
+    if (scan.latestReplyModel === undefined && params.preTailSeed.lastAssistantModel !== undefined) {
+      scan.latestReplyModel = params.preTailSeed.lastAssistantModel;
+    }
+    if (phase === "request" && scan.compactionMarker) {
+      const requestSource = params.preTailSeed.requestSourceByOperationId[scan.compactionMarker];
+      if (requestSource !== undefined) {
+        scan.startedByAgent = requestSource === "agent";
+        phase = scan.startedByAgent ? "previous" : "done";
+      }
+    }
+    if (phase === "previous") {
+      const previousMark = params.preTailSeed.previousGenHighestMarkByModel[params.model];
+      if (typeof previousMark === "number") {
+        scan.previousHighestMark = Math.max(scan.previousHighestMark, previousMark);
+      }
     }
   }
   return scan;

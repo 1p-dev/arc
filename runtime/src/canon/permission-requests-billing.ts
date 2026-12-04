@@ -38,11 +38,18 @@ export type AccountBillingRequestChange = {
   before: AccountBillingMode;
   /** sha256 of the account's whole billing setting as shown: the same at Allow, or nothing is written. */
   digest: string;
+  /**
+   * Derived sign-in accounts behind a router connection that have no setting of their own and will inherit this
+   * change (e.g. `a1 Claude`, `a2 Antigravity`), so the operator sees every account the Allow covers (review-813 P2-2).
+   */
+  inheritingAccounts?: string[];
 };
 
 const DIGEST = /^[0-9a-f]{64}$/u;
 const ID = /^[^\s]{1,200}$/u;
 const MODEL = /^[^\r\n]{1,256}$/u;
+const INHERITING_ACCOUNT = /^[^\r\n]{1,60}$/u;
+const MAX_INHERITING_ACCOUNTS = 64;
 
 function isMode(value: unknown): value is AccountBillingMode {
   return typeof value === "string" && (ACCOUNT_BILLING_MODES as readonly string[]).includes(value);
@@ -88,6 +95,23 @@ export function normalizeAccountBillingRequestChange(
     typeof raw.overrides === "number" && Number.isInteger(raw.overrides) && raw.overrides >= 0 && raw.overrides <= 1000
       ? raw.overrides
       : undefined;
+  let inheritingAccounts: string[] | undefined;
+  if (raw.inheritingAccounts !== undefined) {
+    if (!Array.isArray(raw.inheritingAccounts) || raw.inheritingAccounts.length > MAX_INHERITING_ACCOUNTS) {
+      return { ok: false, reason: "inheritingAccounts is a short list of sign-in accounts behind the router" };
+    }
+    const normalized: string[] = [];
+    for (const entry of raw.inheritingAccounts) {
+      const text = typeof entry === "string" ? entry.trim() : "";
+      if (!text || !INHERITING_ACCOUNT.test(text)) {
+        return { ok: false, reason: "each inheritingAccounts entry is one short line" };
+      }
+      normalized.push(text);
+    }
+    if (normalized.length > 0) {
+      inheritingAccounts = normalized;
+    }
+  }
   return {
     ok: true,
     change: {
@@ -101,8 +125,18 @@ export function normalizeAccountBillingRequestChange(
       ...(overrides !== undefined ? { overrides } : {}),
       before: raw.before,
       digest: raw.digest,
+      ...(inheritingAccounts ? { inheritingAccounts } : {}),
     },
   };
+}
+
+/** Shared wording for the router sign-in accounts that follow a router row's billing change (review-813 P2-2). */
+export function formatInheritingRouterAccountsNote(accounts: readonly string[] | undefined): string {
+  if (!accounts || accounts.length === 0) {
+    return "";
+  }
+  const n = accounts.length;
+  return `and the ${n === 1 ? "1 sign-in account" : `${n} sign-in accounts`} behind it that ${n === 1 ? "has" : "have"} no setting of ${n === 1 ? "its" : "their"} own (${accounts.join(", ")}); API-key accounts stay as they are`;
 }
 
 /** What it does, as the end of "... to <this>": "set how cliproxy bills from Not set to Flat rate". */
@@ -118,7 +152,9 @@ function whatWords(change: AccountBillingRequestChange): string {
       `drop ${change.label}'s ${n === 1 ? "1 per-model setting" : `${n} per-model settings`}, so those models bill as the connection does`,
     );
   }
-  return parts.join(", and ");
+  const base = parts.join(", and ");
+  const inheriting = formatInheritingRouterAccountsNote(change.inheritingAccounts);
+  return inheriting ? `${base}, ${inheriting}` : base;
 }
 
 /** What the change does, as the end of "Nova asks to <this>". */

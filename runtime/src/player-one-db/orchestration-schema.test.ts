@@ -74,6 +74,7 @@ export const ORCHESTRATION_TABLES = [
   "oauth_sessions",
   "operator_channel_routing",
   "operator_request_deliveries",
+  "operator_request_tags",
   "operator_requests",
   "pending_asks",
   "runs",

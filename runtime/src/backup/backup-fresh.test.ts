@@ -325,13 +325,50 @@ describe("the databases a restore replaces whole", () => {
     }
   });
 
-  it("finds the provider connections a person made, never the ones the boot seeded", () => {
+  it("ignores an empty auto-seeded Default Pool, and detects customized pools and agent_pools bindings", () => {
+    const { db, done } = database(`
+      CREATE TABLE routing_settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL);
+      CREATE TABLE account_pools (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        is_default INTEGER NOT NULL DEFAULT 0,
+        account_order_json TEXT NOT NULL,
+        disabled_kinds_json TEXT,
+        strategy_json TEXT NOT NULL,
+        position INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE TABLE agent_pools (
+        agent_id TEXT PRIMARY KEY,
+        pool_id TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      INSERT INTO routing_settings VALUES ('schema_version', '2');
+      INSERT INTO account_pools VALUES ('default', 'Default Pool', 1, '[]', NULL, '{"kind":"inherit"}', 0, 1, 1);
+    `);
+    try {
+      expect(operatorRoutingEntries(db)).toEqual([]);
+
+      db.exec(`
+        UPDATE account_pools SET account_order_json = '["anthropic:direct"]' WHERE id = 'default';
+        INSERT INTO account_pools VALUES ('studio', 'Studio', 0, '["openai:work"]', NULL, '{"kind":"inherit"}', 1, 2, 2);
+        INSERT INTO agent_pools VALUES ('coder', 'studio', 2);
+      `);
+      expect(operatorRoutingEntries(db)).toEqual(["pool Default Pool", "pool Studio", "agent pool coder"]);
+    } finally {
+      done();
+    }
+  });
+
+  it("finds the provider connections a person made, never the ones the boot seeded or the plan check wrote", () => {
     const { db, done } = database(`
       CREATE TABLE providers (id TEXT PRIMARY KEY, type TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
         position INTEGER NOT NULL DEFAULT 0, updated_at INTEGER, updated_by TEXT);
       INSERT INTO providers (id, type, updated_by) VALUES ('anthropic', 'anthropic', 'seed');
       INSERT INTO providers (id, type, updated_by) VALUES ('xai', 'xai', 'migration');
       INSERT INTO providers (id, type, updated_by) VALUES ('legacy', 'openai', NULL);
+      INSERT INTO providers (id, type, updated_by) VALUES ('player-one-provider', 'player-one-provider', 'plan-check');
     `);
     try {
       expect(operatorProviderConnections(db)).toEqual([]);

@@ -186,6 +186,23 @@ export async function removeVoipTokensForDevices(deviceIds: Iterable<string>, ba
   return await withLock(async () => await dropWhere((row) => gone.has(row.deviceId), baseDir));
 }
 
+/**
+ * A device whose person changed keeps only that person's VoIP tokens (`removePushRegistrationsOfOtherUsers`).
+ */
+export async function removeVoipTokensOfOtherUsers(params: {
+  deviceId: string;
+  userId: string;
+  baseDir?: string;
+}): Promise<number> {
+  const deviceId = params.deviceId.trim();
+  if (!deviceId) {
+    return 0;
+  }
+  return await withLock(
+    async () => await dropWhere((row) => row.deviceId === deviceId && row.userId !== params.userId, params.baseDir),
+  );
+}
+
 /** Apple said this token is gone. */
 export async function pruneVoipToken(params: { token: string; baseDir?: string }): Promise<boolean> {
   return await withLock(async () => (await dropWhere((row) => row.token === params.token, params.baseDir)) > 0);

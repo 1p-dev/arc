@@ -74,6 +74,8 @@ Anything sent to a contact goes where that contact's mode in force says for its 
 
 If no channel can deliver (`no_route`), flow `ask_human` returns `no_destination` and `notify_human` returns `notify_no_destination`. If no primary operator exists at all, target resolution falls back to a fresh mediator with no destination context.
 
+What a flow asks or tells a contact is an item in the one inbox, tagged with where it came from and who it is for: the person answers it like any other, and the owner sees it among what waits on others. The flow's own back-and-forth with them stays in the flow.
+
 ## Inbound enrichment
 
 When a `channel.message` event arrives (an inbound email, telegram

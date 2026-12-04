@@ -21,7 +21,10 @@ import { isSessionRunQueued } from "../../agents/pi-embedded-runner/queued-runs.
 import { abortEmbeddedPiRunFor, findActiveEmbeddedRunForChat } from "../../agents/pi-embedded-runner/runs.js";
 import { rewriteTranscriptEntriesInSessionFile } from "../../agents/pi-embedded-runner/transcript-rewrite.js";
 import { aliasGatewayEntry, dropGatewayEntry, markGatewayEntry } from "../../agents/pi-embedded-runner/turn-timing.js";
+import { chatRoutingContext } from "../../agents/routing/chat-context.js";
 import { sessionModelChosenBy } from "../../agents/routing/chosen-by.js";
+import { buildSessionRouteDecision, resolveSessionTemporaryFallback } from "../../agents/routing/route-decision.js";
+import { resolveRoute } from "../../agents/routing/router.js";
 import { isAuthorizedSessionAgent } from "../../agents/session-agent-authority.js";
 import { hasQueuedSessionInput } from "../../agents/session-input/store.js";
 import {
@@ -43,6 +46,7 @@ import { recordExternalUserActivity } from "../../chat-catalog/store.js";
 import { loadConfig } from "../../config/config.js";
 import { mergeSessionEntry, updateSessionStoreKeys } from "../../config/sessions.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
+import { attachChatUiConnToSessionRuns, registerAgentRunContext } from "../../infra/agent-events.js";
 import { traceChat } from "../../logging/chat-trace.js";
 import { getStuckTurnNotice } from "../../logging/diagnostic.js";
 import { RECORDING_TRANSCRIPTION_FAILED } from "../../media-understanding/recording-transcription-messages.js";
@@ -139,6 +143,7 @@ import { acpBridgeProvenanceRefusal } from "./chat-acp-bridge.js";
 import { sendHarnessChatMessage } from "./chat-send-harness.js";
 import { chatSendReplyIsHarnessTurn, chatSendReplyText } from "./chat-send-reply-text.js";
 import { sanitizeChatSendMessageInput } from "./chat-send-sanitize.js";
+import { chatAccountBilling } from "./chat-served-billing.js";
 import {
   appendAssistantTranscriptMessage,
   appendUserTranscriptMessage,
@@ -896,13 +901,33 @@ export async function resolveChatActivitySnapshot(sessionKey: string, context: G
   // Effort/fast state for the composer chip: the effective level plus its
   // provenance, so a model switch can distinguish an inherited default from
   // an explicit chat override.
+  const agentId = resolveSessionAgentId({ sessionKey, config: cfg });
+  const catalog = await context.loadGatewayModelCatalog();
   const activityThinking = resolveSessionThinkingState({
     cfg,
     entry,
-    agentId: resolveSessionAgentId({ sessionKey, config: cfg }),
-    catalog: await context.loadGatewayModelCatalog(),
+    agentId,
+    catalog,
     sessionKey,
   });
+  const resolvedRoute = resolveRoute({
+    cfg,
+    context: chatRoutingContext({
+      sessionKey: canonicalKey ?? sessionKey,
+      agentId,
+      entry,
+    }),
+  });
+  const resolveModelLabel = (provider: string, model: string): string | undefined =>
+    catalog.find((item) => item.provider === provider && item.id === model)?.name;
+  const routeDecision = buildSessionRouteDecision({
+    entry,
+    route: resolvedRoute,
+    resolveModelLabel,
+    effort: activityThinking.level ?? undefined,
+  });
+  const temporaryFallback = resolveSessionTemporaryFallback(entry);
+  const repinNotice = entry?.repinNotice;
 
   return {
     sessionKey,
@@ -924,6 +949,10 @@ export async function resolveChatActivitySnapshot(sessionKey: string, context: G
     // What chose the chat's model, from its own records (agents/routing/chosen-by.ts):
     // null when it follows routing, which routing.test then answers.
     modelChosenBy: sessionModelChosenBy(entry) ?? null,
+    // Shared wire contract (D-1203): transparent route decision, per-turn temporary fallback, and one-shot repin notice.
+    ...(routeDecision ? { routeDecision } : {}),
+    ...(temporaryFallback ? { temporaryFallback } : {}),
+    ...(repinNotice ? { repinNotice } : {}),
     thinkingLevel: activityThinking.level,
     thinkingLevelIsOverride: activityThinking.isOverride,
     // Which tier of the ladder answered, and the route's per-entry levels, so
@@ -953,6 +982,9 @@ export async function resolveChatActivitySnapshot(sessionKey: string, context: G
             reason: entry.fallbackNoticeReason ?? null,
           }
         : null,
+    // How the chat's own accounts bill, per provider (chat-served-billing.ts): the chip's "Pay per use" note follows
+    // the account that serves the turn, not the provider's best account (T-cbf778d4a8f4).
+    accountBilling: chatAccountBilling(entry),
   };
 }
 
@@ -1099,6 +1131,27 @@ export const chatHandlers: GatewayRequestHandlers = {
       modelOverride: entry?.modelOverride ?? null,
       modelInitiatedBy: entry?.modelInitiatedBy ?? null,
       modelChosenBy: sessionModelChosenBy(entry) ?? null,
+      ...(() => {
+        const historyRoute = resolveRoute({
+          cfg,
+          context: chatRoutingContext({
+            sessionKey: canonicalKey ?? sessionKey,
+            agentId: resolveSessionAgentId({ sessionKey, config: cfg }),
+            entry,
+          }),
+        });
+        const decision = buildSessionRouteDecision({
+          entry,
+          route: historyRoute,
+          effort: thinking.level ?? undefined,
+        });
+        const tempFb = resolveSessionTemporaryFallback(entry);
+        return {
+          ...(decision ? { routeDecision: decision } : {}),
+          ...(tempFb ? { temporaryFallback: tempFb } : {}),
+          ...(entry?.repinNotice ? { repinNotice: entry.repinNotice } : {}),
+        };
+      })(),
     });
   },
   "chat.abort": ({ params, respond, context, client }) => {
@@ -2161,6 +2214,7 @@ export const chatHandlers: GatewayRequestHandlers = {
           provenance: inputProvenance,
           timestamp: now,
           createIfMissing: true,
+          appendedWithoutRun: true,
         });
         if (persisted.ok) {
           commandTurnPersisted = true;
@@ -2271,6 +2325,9 @@ export const chatHandlers: GatewayRequestHandlers = {
             },
             onAccepted: () => {
               steerAccepted = true;
+              if (chatUiClient && client?.connId) {
+                attachChatUiConnToSessionRuns(sessionKey, client.connId);
+              }
               // The message joined the running turn and starts no run: its entry mark is not the next run's.
               dropGatewayEntry(sessionKey);
               traceChat("chat.steer.accepted", {
@@ -2330,6 +2387,9 @@ export const chatHandlers: GatewayRequestHandlers = {
           onAgentRunStart: (runId) => {
             agentRunStarted = true;
             const connId = typeof client?.connId === "string" ? client.connId : undefined;
+            if (chatUiClient && connId) {
+              registerAgentRunContext(runId, { sessionKey, initiatorConnId: connId });
+            }
             const wantsToolEvents = hasGatewayClientCap(client?.connect?.caps, GATEWAY_CLIENT_CAPS.TOOL_EVENTS);
             if (connId && wantsToolEvents) {
               context.registerToolEventRecipient(runId, connId);

@@ -48,47 +48,12 @@ export interface RouterPanelStatus {
   reasonDetail?: string;
   /** Links to the router's own Management Center and its priority list, built server-side from the stored address. */
   links?: RouterManagementLinks;
-  /** The accounts behind the router, by the service each signs in to (router full integration S6). */
-  accounts?: RouterAccountsView;
+  /**
+   * True only when a pre-existing router has a linked management key, unnamed accounts, and neither saved nor carried
+   * automatic-naming consent (option a). Absent or false on consented routers (including mai).
+   */
+  needsAutoNamingConsent?: boolean;
 }
-
-export type RouterAccountStatus = "active" | "cooling" | "blocked" | "needs-sign-in" | "disabled" | "error";
-
-export type RouterAccountUsage = {
-  turns: number;
-  inputTokens: number;
-  outputTokens: number;
-  cacheReadTokens: number;
-  cacheWriteTokens: number;
-  totalTokens: number;
-  costUsd: number;
-};
-
-export type RouterAccountView = {
-  ref: string;
-  label: string;
-  status: RouterAccountStatus;
-  retryAt?: number;
-  /** The Arc account derived from it; absent when the router gives it no prefix ("not named yet"). */
-  profileId?: string;
-  usage?: RouterAccountUsage;
-};
-
-export type RouterUpstreamView = {
-  id: string;
-  company: string;
-  kind: string;
-  label: string;
-  plan?: string;
-  source: string;
-  modelCount: number;
-  accounts: RouterAccountView[];
-};
-
-export type RouterAccountsView = {
-  usageDays: number;
-  upstreams: RouterUpstreamView[];
-};
 
 export interface RouterManagementLinks {
   management: string;
@@ -190,4 +155,43 @@ export async function mintRouterPanelSignin(
     throw new Error("Gateway returned an invalid router sign-in URL.");
   }
   return result;
+}
+
+/**
+ * What a naming run did (runtime `RouterNamingResult`), flat: ui/ has strictNullChecks off, so a union on `ok` would
+ * not narrow. With `ok`, the name lists; without, `code` and `message`.
+ */
+export type RouterNamingResult = {
+  ok: boolean;
+  named?: Array<{ ref: string; prefix: string }>;
+  unverified?: Array<{ ref: string; prefix: string }>;
+  skipped?: Array<{ ref: string; reason: string }>;
+  unknown?: string[];
+  code?: string;
+  message?: string;
+  leftNamed?: Array<{ ref: string; prefix: string }>;
+};
+
+/** Enables automatic naming and names unnamed accounts behind a pre-existing router after operator confirmation. */
+export async function nameRouterPanelAccounts(
+  gateway: RouterPanelGateway,
+  instanceId: string,
+): Promise<{ naming: RouterNamingResult; status: RouterPanelStatus }> {
+  return requestOrThrow<{ naming: RouterNamingResult; status: RouterPanelStatus }>(
+    gateway,
+    "routers.panel.nameAccounts",
+    { instanceId },
+  );
+}
+
+/** Forces a fresh router discovery and management read for `instanceId` (operator-only, T-1203). */
+export async function syncRouterPanel(
+  gateway: RouterPanelGateway,
+  instanceId: string,
+): Promise<{ ok: true; instanceId: string; read?: "ok" | "failed"; status: RouterPanelStatus }> {
+  return requestOrThrow<{ ok: true; instanceId: string; read?: "ok" | "failed"; status: RouterPanelStatus }>(
+    gateway,
+    "routers.panel.sync",
+    { instanceId },
+  );
 }

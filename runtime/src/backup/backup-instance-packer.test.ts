@@ -569,6 +569,48 @@ describe("the instance packer without secrets", () => {
     ]);
   });
 
+  it("clears usage_events.served_model in exported usage.db snapshots whether secrets are included or not", async () => {
+    const secretServed = "claude-haiku-5-5-internal-only";
+    const usagePath = path.join(state, "usage.db");
+    const seed = new DatabaseSync(usagePath);
+    seed.exec(`
+      CREATE TABLE usage_events (
+        id INTEGER PRIMARY KEY,
+        model TEXT NOT NULL,
+        served_model TEXT
+      );
+      INSERT INTO usage_events (model, served_model) VALUES ('player-one-ai', '${secretServed}');
+    `);
+    seed.close();
+
+    for (const includeSecrets of [true, false]) {
+      const packed = await pack(includeSecrets);
+      const dbEntry = packed.bundle.databases.find((database) => database.path === "usage.db")!;
+      const bytes = packed.entries.get(dbEntry.archivePath)!;
+      expect(bytes.toString("latin1")).not.toContain(secretServed);
+      const copy = path.join(root, `exported-usage-${includeSecrets ? "secrets" : "no-secrets"}.db`);
+      fs.writeFileSync(copy, bytes);
+      const check = new DatabaseSync(copy, { readOnly: true });
+      try {
+        expect(check.prepare("SELECT model, served_model FROM usage_events").all()).toEqual([
+          { model: "player-one-ai", served_model: null },
+        ]);
+      } finally {
+        check.close();
+      }
+    }
+
+    // Live usage.db keeps its internal served_model intact.
+    const live = new DatabaseSync(usagePath, { readOnly: true });
+    try {
+      expect(live.prepare("SELECT model, served_model FROM usage_events").all()).toEqual([
+        { model: "player-one-ai", served_model: secretServed },
+      ]);
+    } finally {
+      live.close();
+    }
+  });
+
   it("scrubs one database copy the same way, whichever kind of FTS index it holds", async () => {
     const file = path.join(root, "search.db");
     seedSearchDatabase(file, canary("unit"));

@@ -871,3 +871,153 @@ describe("isSupervisedGatewayEnvironment", () => {
     expect(isSupervised({ PLAYER_ONE_SUPERVISED: "0" })).toBe(false);
   });
 });
+
+describe("hosted-app shutdown ordering around drain", () => {
+  it("keeps hosted apps alive while a live streaming turn drains on SIGTERM and tears them down in close after drain", async () => {
+    vi.clearAllMocks();
+    const events: string[] = [];
+    let finishStreamingTurn!: () => void;
+    getActiveEmbeddedRunCount.mockReturnValueOnce(1).mockReturnValue(0);
+    waitForActiveEmbeddedRuns.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          events.push("drain-start");
+          finishStreamingTurn = () => {
+            events.push("streaming-turn-finished");
+            resolve({ drained: true });
+          };
+        }),
+    );
+
+    const { registerHostAppsShutdownHandlers, resetHostAppsGatewayShuttingDownForTests } =
+      await import("../../agents/tools/host-app/shutdown-state.js");
+    resetHostAppsGatewayShuttingDownForTests();
+    const stopAll = vi.fn(async () => {
+      events.push("host-apps-stop");
+    });
+    const signalAllSync = vi.fn(() => {
+      events.push("host-apps-signal-sync");
+    });
+    registerHostAppsShutdownHandlers({ stopAll, signalAllSync });
+
+    try {
+      await withIsolatedSignals(async ({ captureSignal }) => {
+        const close = vi.fn(async () => {
+          events.push("server-close");
+          await stopAll();
+        });
+        const { start, started } = createSignaledStart(close);
+        const { runtime, exited } = createRuntimeWithExitSignal();
+        await runLoopWithStart({ start, runtime });
+        await waitForStart(started);
+
+        const sigterm = captureSignal("SIGTERM");
+        sigterm();
+
+        await vi.waitFor(() => {
+          expect(events).toContain("drain-start");
+        });
+        // While the streaming turn is still draining, hosted apps must NOT be stopped yet.
+        expect(stopAll).not.toHaveBeenCalled();
+        expect(signalAllSync).not.toHaveBeenCalled();
+        expect(close).not.toHaveBeenCalled();
+
+        finishStreamingTurn();
+        await expect(exited).resolves.toBe(0);
+        expect(events).toEqual(["drain-start", "streaming-turn-finished", "server-close", "host-apps-stop"]);
+      });
+    } finally {
+      resetHostAppsGatewayShuttingDownForTests();
+    }
+  });
+
+  it("stops hosted apps after drain on full-process SIGUSR1 respawn, but leaves them running on in-process SIGUSR1", async () => {
+    vi.clearAllMocks();
+    const { registerHostAppsShutdownHandlers, resetHostAppsGatewayShuttingDownForTests } =
+      await import("../../agents/tools/host-app/shutdown-state.js");
+    resetHostAppsGatewayShuttingDownForTests();
+    const stopAll = vi.fn(async () => {});
+    const signalAllSync = vi.fn();
+    registerHostAppsShutdownHandlers({ stopAll, signalAllSync });
+
+    try {
+      // 1. Full-process supervised SIGUSR1 restart stops hosted apps after server.close().
+      restartGatewayProcessWithFreshPid.mockReturnValueOnce({ mode: "supervised" });
+      await withIsolatedSignals(async ({ captureSignal }) => {
+        const order: string[] = [];
+        const close = vi.fn(async () => {
+          order.push("close");
+        });
+        stopAll.mockImplementationOnce(async () => {
+          order.push("host-apps-stop");
+        });
+        const { start, started } = createSignaledStart(close);
+        const { runtime, exited } = createRuntimeWithExitSignal();
+        await runLoopWithStart({ start, runtime });
+        await waitForStart(started);
+
+        captureSignal("SIGUSR1")();
+        await expect(exited).resolves.toBe(0);
+        expect(order).toEqual(["close", "host-apps-stop"]);
+      });
+
+      // 2. In-process SIGUSR1 restart (PLAYER_ONE_NO_RESPAWN) must NOT stop hosted apps.
+      stopAll.mockClear();
+      restartGatewayProcessWithFreshPid.mockReturnValueOnce({ mode: "disabled" });
+      await withIsolatedSignals(async ({ captureSignal }) => {
+        const close = vi.fn(async () => {});
+        let secondStartedResolve!: () => void;
+        const secondStarted = new Promise<void>((resolve) => {
+          secondStartedResolve = resolve;
+        });
+        let startCount = 0;
+        const start = vi.fn(async () => {
+          startCount += 1;
+          if (startCount === 2) {
+            secondStartedResolve();
+          }
+          return { close };
+        });
+        const { runtime } = createRuntimeWithExitSignal();
+        await runLoopWithStart({ start, runtime });
+        await vi.waitFor(() => expect(startCount).toBe(1));
+        await new Promise<void>((resolve) => setImmediate(resolve));
+
+        captureSignal("SIGUSR1")();
+        await secondStarted;
+        expect(stopAll).not.toHaveBeenCalled();
+      });
+    } finally {
+      resetHostAppsGatewayShuttingDownForTests();
+    }
+  });
+
+  it("signals hosted apps synchronously before force-exit if shutdown times out", async () => {
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+    const { registerHostAppsShutdownHandlers, resetHostAppsGatewayShuttingDownForTests } =
+      await import("../../agents/tools/host-app/shutdown-state.js");
+    resetHostAppsGatewayShuttingDownForTests();
+    const signalAllSync = vi.fn();
+    registerHostAppsShutdownHandlers({ stopAll: async () => {}, signalAllSync });
+
+    try {
+      await withIsolatedSignals(async ({ captureSignal }) => {
+        const close = vi.fn(() => new Promise<void>(() => undefined));
+        const { start, started } = createSignaledStart(close);
+        const { runtime, exited } = createRuntimeWithExitSignal();
+        await runLoopWithStart({ start, runtime });
+        await started;
+        await Promise.resolve();
+
+        captureSignal("SIGTERM")();
+        await vi.advanceTimersByTimeAsync(25_000);
+        await expect(exited).resolves.toBe(1);
+        expect(signalAllSync).toHaveBeenCalledTimes(1);
+      });
+    } finally {
+      vi.useRealTimers();
+      resetHostAppsGatewayShuttingDownForTests();
+    }
+  });
+});

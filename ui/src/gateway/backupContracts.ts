@@ -129,6 +129,10 @@ export type ManifestProject = {
   isDefault: boolean;
   /** The parent project's id in the source instance; absent or null for a top-level project. */
   parentSourceId?: string | null;
+  /** Optional account pool IDs allowed for this project; absent inherits Default Pool. */
+  allowedPools?: string[];
+  /** Optional default account pool ID for this project; absent inherits Default Pool. */
+  defaultPoolId?: string;
 };
 
 export type ProjectMappingProposal = {

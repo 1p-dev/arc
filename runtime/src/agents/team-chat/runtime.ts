@@ -12,11 +12,12 @@ import { parseHeadlineField } from "../../journal/headline-field.js";
 import { redactSensitiveText } from "../../logging/redact.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
-import { inheritSessionProjectId, setSessionProjectId } from "../../projects/store.js";
+import { getProject, inheritSessionProjectId, setSessionProjectId } from "../../projects/store.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { findArcTeamLeadInTree, readArcTeamEntryFromStore, writeArcTeam } from "../../sessions/arc-team-store.js";
 import { parseArcStart } from "../../sessions/arc-team.js";
 import { turnProvenanceStamp, type TurnOrigin } from "../../sessions/message-origin.js";
+import { writePairedWith } from "../../sessions/paired-session-store.js";
 import { isEmptyHandOver, readSessionHandOver, type SessionHandOver } from "../../sessions/session-hand-over.js";
 import { isSessionAncestor } from "../../sessions/session-subtree.js";
 import { spawnChatDescription, spawnChatTitle } from "../../sessions/spawn-chat-identity.js";
@@ -44,16 +45,33 @@ import {
   withQuotedText,
 } from "../harness-permissions/index.js";
 import type { QueuedRunState } from "../pi-embedded-runner/queued-runs.js";
+import { findActiveEmbeddedRunForChat } from "../pi-embedded-runner/runs.js";
+import { checkCrossPayerPoolAccess } from "../routing/active-pool.js";
+import {
+  DEFAULT_ACCOUNT_POOL_ID,
+  DEFAULT_ACCOUNT_POOL_NAME,
+  normalizeAccountPoolId,
+  readAccountPool,
+} from "../routing/pools-store.js";
 import { applySessionHandOver } from "../session-hand-over-apply.js";
+import { tryReadSessionInputQueueSummary } from "../session-input/queue-view.js";
 import { resolveNamedEffortChoice } from "../session-model-authority.js";
 import { jsonResult, textResult } from "../tools/common.js";
 import { compactionSettingsTurnRefusal, readCompactionSettingsParam } from "../tools/compaction-settings-param.js";
+import { askForAccess } from "../tools/permission-request-tool.js";
 import { raiseTakeOnApprovalCard, TAKE_ON_CARD_BUSY, takeOnCardWaiting } from "../tools/policy/take-on-card.js";
+import {
+  diskHoldFields,
+  diskHoldOutlook,
+  embeddedDeliveryFields,
+  embeddedDeliveryOutlook,
+} from "./embedded-delivery.js";
 import { harnessDeliveryFields, harnessReuseAdviceFor } from "./harness-delivery.js";
 import { keepHeadlineHere, postHeadlineWarning } from "./headline-warnings.js";
 import { answerHostedPeerSend } from "./hosted-peer-send.js";
 import { claimLabelFromHolder } from "./label-claim.js";
 import { planLabelTakeover, positionAgentBelow } from "./label-takeover.js";
+import { type ResolvedPairTarget, resolvePairWithTarget } from "./pair-with.js";
 import {
   carryPositionInputs,
   inheritPositionPins,
@@ -79,6 +97,7 @@ import {
   resolveAgentChatToolContext,
   type AgentChatRuntimeOptions,
 } from "./target.js";
+import { canSeeTargetQueueSummary } from "./teammate-queue.js";
 import { findPairTeamChatThread } from "./thread-store.js";
 
 const log = createSubsystemLogger("agents/team-chat");
@@ -107,7 +126,9 @@ const NON_START_FIELD_REFUSALS: Record<
   | "role"
   | "team"
   | "among"
-  | "project",
+  | "project"
+  | "poolId"
+  | "pairWith",
   (action: string) => string
 > = {
   pinnedFiles: (action) =>
@@ -140,6 +161,10 @@ const NON_START_FIELD_REFUSALS: Record<
   among: (action) => `${action} does not accept among. among says whom action=start considers when it names no agent.`,
   project: (action) =>
     `${action} does not accept project. project files the chat action=start creates under a project; a live session stays in its own.`,
+  pairWith: (action) =>
+    `${action} does not accept pairWith. pairWith pairs a new worker created by action=start with an existing worker below you.`,
+  poolId: (action) =>
+    `${action} does not accept poolId. An account pool is assigned by action=start or via routing(action=assign_pool).`,
 };
 
 // Resolved on first use, never at module scope. `plugins/runtime/index.ts` reaches this
@@ -242,6 +267,7 @@ export function createAgentChatRuntime(
     },
     teams: overrides?.teams ?? START_TEAM_DEPS,
     ...(overrides?.takeOnCard ? { takeOnCard: overrides.takeOnCard } : {}),
+    pairWith: overrides?.pairWith ?? { write: writePairedWith },
   };
   // `approved` is the operator's yes on a take-on card for this very send (below), passed only by this runtime when
   // the card is answered: never an argument the agent can give.
@@ -353,6 +379,11 @@ export function createAgentChatRuntime(
     let arcPlace: { team?: string; role?: string } = {};
     // The project `start` named for its new chat, when it is not the starter's (`start-project.ts`).
     let startProjectId: string | undefined;
+    // Explicit account pool `start` named (already cross-payer checked).
+    let explicitStartPoolId: string | undefined;
+    let explicitStartPoolAssignedBy: "agent" | "inherited" = "agent";
+    // Optional paired partner (`pairWith`), validated before creating the session.
+    let pairWith: ResolvedPairTarget | undefined;
     if (action === "start") {
       // A team and a placement are resolved inside a project, the starter's; refused beside a project of its own.
       if (
@@ -428,6 +459,7 @@ export function createAgentChatRuntime(
         skills: args.skills,
         tools: args.tools,
         preCompactionPins: args.preCompactionPins,
+        postCompactionPins: args.postCompactionPins,
       });
       if (!readHandOver.ok) {
         return jsonResult({ status: "error", error: readHandOver.message });
@@ -469,6 +501,88 @@ export function createAgentChatRuntime(
         }
         startProjectId = filing.projectId;
       }
+      if (typeof args.poolId === "string" && args.poolId.trim()) {
+        try {
+          explicitStartPoolId = normalizeAccountPoolId(args.poolId);
+        } catch {
+          return jsonResult({
+            status: "error",
+            error: `Invalid poolId "${args.poolId}". Nothing was started.`,
+          });
+        }
+        const targetPool =
+          explicitStartPoolId === DEFAULT_ACCOUNT_POOL_ID
+            ? (readAccountPool(DEFAULT_ACCOUNT_POOL_ID) ?? {
+                id: DEFAULT_ACCOUNT_POOL_ID,
+                name: DEFAULT_ACCOUNT_POOL_NAME,
+                isDefault: true,
+              })
+            : readAccountPool(explicitStartPoolId);
+        if (!targetPool) {
+          return jsonResult({
+            status: "error",
+            error: `Account pool "${explicitStartPoolId}" does not exist. Nothing was started.`,
+          });
+        }
+        const effectiveProjectId = startProjectId ?? deps.projectOf(context.requesterSessionKey);
+        const project = effectiveProjectId ? getProject(effectiveProjectId) : null;
+        const access = checkCrossPayerPoolAccess({ requestedPool: targetPool, project });
+        const parentEntry = (() => {
+          try {
+            return (options.loadSessionEntry ?? loadSessionEntry)(context.requesterSessionKey).entry;
+          } catch {
+            return undefined;
+          }
+        })();
+        const alreadyApprovedOnParent =
+          parentEntry?.poolId?.trim().toLowerCase() === explicitStartPoolId &&
+          parentEntry.poolAssignedBy === "operator" &&
+          parentEntry.poolCoversChildren !== false;
+        if (alreadyApprovedOnParent) {
+          explicitStartPoolAssignedBy = "inherited";
+        } else if (!access.allowed) {
+          const asked = await askForAccess({
+            requesterId: context.requesterAgentId,
+            change: {
+              kind: "pool-assign",
+              poolId: access.requestedPoolId,
+              poolName: access.requestedPoolName,
+              payerSummary: access.payerSummary,
+              targetKind: "session",
+              targetId: context.requesterSessionKey,
+              coversChildren: true,
+              ...(access.projectId ? { projectId: access.projectId } : {}),
+              ...(access.projectName ? { projectName: access.projectName } : {}),
+            },
+            reason:
+              typeof args.reason === "string" && args.reason.trim()
+                ? args.reason.trim()
+                : `Use account pool ${access.requestedPoolName} (${access.payerSummary}) for this task and its delegated teammate.`,
+            sessionKey: context.requesterSessionKey,
+            operatorDeviceTurn: options.operatorDeviceTurn,
+          });
+          if (!asked.ok) {
+            return jsonResult({
+              status: "error",
+              error: asked.message,
+              requiresConfirmation: true,
+              poolId: access.requestedPoolId,
+              payerSummary: access.payerSummary,
+            });
+          }
+          return jsonResult({
+            status: "pending",
+            requiresConfirmation: true,
+            requestId: asked.requestId,
+            question: asked.question,
+            poolId: access.requestedPoolId,
+            poolName: access.requestedPoolName,
+            payerSummary: access.payerSummary,
+            coversChildren: true,
+            message: asked.message,
+          });
+        }
+      }
       // The core team the new session works in, and, when the start names no
       // agent, the one placement chooses, which is then started as if named. A chat filed in another project joins
       // no team of the starter's: that team is a team of the starter's project.
@@ -484,6 +598,14 @@ export function createAgentChatRuntime(
       }
       startTeam = resolvedTeam.value;
       args = { ...args, agentId: startTeam.agentId };
+      const paired = resolvePairWithTarget(
+        { raw: args.pairWith, starterKey: context.requesterSessionKey },
+        deps.pairWith?.resolve,
+      );
+      if (!paired.ok) {
+        return jsonResult({ status: paired.status, error: paired.error });
+      }
+      pairWith = paired.pair;
     }
 
     const resolved = await resolveTeamChatThread({
@@ -699,6 +821,8 @@ export function createAgentChatRuntime(
         "team",
         "among",
         "project",
+        "poolId",
+        "pairWith",
       ] as const) {
         if (args[key] !== undefined) {
           // Named where it cannot apply. Refuse with the alternative in the
@@ -715,6 +839,7 @@ export function createAgentChatRuntime(
     const chain = nextTeamChatWakeChain(parentChain);
     const started = await startTeamChatExchange({
       ...(startProjectId ? { projectId: startProjectId } : {}),
+      ...(explicitStartPoolId ? { poolId: explicitStartPoolId, poolAssignedBy: explicitStartPoolAssignedBy } : {}),
       // What the new chat is called and what it is for, in the starter's own
       // words. Only `start` creates a session, so only `start` carries them;
       // the message's first line names a chat nobody titled.
@@ -752,6 +877,7 @@ export function createAgentChatRuntime(
       ...(headline.value.headline ? { headline: headline.value.headline } : {}),
       pin,
       ...(compaction ? { compaction } : {}),
+      ...(pairWith ? { pairWith } : {}),
     });
     if (!started.ok) {
       return started.result;
@@ -788,6 +914,33 @@ export function createAgentChatRuntime(
             replyId: exchange.replyId,
           })
         : undefined;
+    // An embedded target with a running turn that cannot take this message mid-turn (T-7e2c9a14b5f3): tell the sender
+    // it is queued behind the running turn and why (`origin_mismatch` or `busy`), instead of plain "accepted".
+    const targetSessionKey = exchange.incoming.toSessionKey;
+    const activeTargetRun =
+      action === "send" && targetSessionKey ? findActiveEmbeddedRunForChat([targetSessionKey]) : undefined;
+    const targetEntry = targetSessionKey ? readTargetEntry(targetSessionKey, options.loadSessionEntry) : undefined;
+    const embeddedQueued =
+      action === "send" && targetSessionKey && !outlook && !stopped
+        ? embeddedDeliveryOutlook({
+            sessionKey: targetSessionKey,
+            sessionId: activeTargetRun?.sessionId ?? targetEntry?.sessionId,
+            inputProvenance: outgoingDescriptor.provenance,
+          })
+        : undefined;
+    // Background turns paused for disk (T-1202): tell the sender immediately when their new turn will wait on a disk hold.
+    const diskHold =
+      (action === "start" || action === "send") && targetSessionKey && !outlook && !stopped
+        ? diskHoldOutlook({
+            sessionKey: targetSessionKey,
+            entry:
+              targetEntry ??
+              (action === "start"
+                ? { spawnedBy: exchange.outgoing.fromSessionKey, ...(exchange.role ? { role: exchange.role } : {}) }
+                : undefined),
+            activeRunWillSteer: Boolean(activeTargetRun) && embeddedQueued === undefined,
+          })
+        : undefined;
     // From the harness's lead, a new turn on a coder carrying a large context: the advice to use a fresh one (R3).
     const reuseAdvice =
       action === "send" && exchange.incoming.toSessionKey && !stopped
@@ -798,10 +951,28 @@ export function createAgentChatRuntime(
             readEntry: readTargetEntry,
           })
         : undefined;
+    // Show the target's waiting queue (count, oldest age, origins) to the sender whenever other rows are already
+    // waiting or this send itself is queued behind a running turn, gated on the same reach check as action=queue
+    // (T-7e2c9a14b5f3 item 5). Aggregate metadata only; sends themselves are never refused here.
+    const rawTargetQueue =
+      action === "send" &&
+      exchange.incoming.toSessionKey &&
+      !stopped &&
+      canSeeTargetQueueSummary(context.requesterSessionKey, options)
+        ? tryReadSessionInputQueueSummary(exchange.incoming.toSessionKey)
+        : undefined;
+    const harnessQueued = Boolean(outlook && typeof outlook === "object" && "queued" in outlook);
+    const targetQueue =
+      rawTargetQueue && (rawTargetQueue.count > 1 || Boolean(embeddedQueued) || harnessQueued)
+        ? rawTargetQueue
+        : undefined;
     return publicResult(
       {
         status: "accepted",
         ...(outlook ? harnessDeliveryFields(outlook) : {}),
+        ...(embeddedQueued ? embeddedDeliveryFields(embeddedQueued) : {}),
+        ...(diskHold ? diskHoldFields(diskHold) : {}),
+        ...(targetQueue ? { targetQueue } : {}),
         ...(reuseAdvice ? { harnessReuseAdvice: reuseAdvice } : {}),
         ...stopped,
         runId: exchange.runId,
@@ -820,6 +991,7 @@ export function createAgentChatRuntime(
         ...(exchange.pins ? { pins: exchange.pins } : {}),
         ...(exchange.team ? { arcDivision: exchange.team } : {}),
         ...(exchange.role ? { role: exchange.role } : {}),
+        ...(exchange.pairedWith ? { pairedWith: exchange.pairedWith } : {}),
         // The core team it works in, and what placement did when it chose the agent.
         ...(exchange.coreTeam ? { team: exchange.coreTeam } : {}),
         ...(startTeam?.placement ? { placement: startTeam.placement } : {}),
@@ -944,9 +1116,12 @@ export const __testing = {
 
 /** The stopped-session fields for a send's result (`stopped-target.ts`), from the target's row; none when unread. */
 /** The target's row, or undefined when it cannot be read: what reads it only advises. */
-function readTargetEntry(sessionKey: string): SessionEntry | undefined {
+function readTargetEntry(
+  sessionKey: string,
+  loader: typeof loadSessionEntry = loadSessionEntry,
+): SessionEntry | undefined {
   try {
-    return loadSessionEntry(sessionKey).entry;
+    return loader(sessionKey).entry;
   } catch {
     return undefined;
   }

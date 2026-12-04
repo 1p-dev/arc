@@ -1,44 +1,62 @@
 // ask_human + notify_human verbs.
 //
 // `rt.ask_human` is the "stop the flow until a human gives me a typed
-// answer" primitive. SURFACE.md § 3. The runtime:
+// answer" primitive. SURFACE.md § 3.
 //
-//   1. Resolves the target via targetResolver — either Pattern A
-//      (sessionKey already exists, inject) or spawn_fresh (no live
-//      session, mediator subagent must be spawned).
-//   2. For spawn_fresh: calls spawnFreshMediator to mint a sessionKey
-//      and spawn the mediator subagent (system `mediator` agent for
-//      Pattern B, named agent for Pattern C).
-//   3. Creates the pending_asks row with mediatorSessionKey bound; the
-//      before_prompt_build hook renders it as PENDING_FLOW_ASKS for
-//      that session (whether pre-existing or freshly spawned).
-//   4. Optionally sends a greeting on the resolved destination (for
-//      Pattern A on a real channel — spawn-fresh sends its own brief
-//      via subagent.run, no extra greeting needed).
-//   5. Returns { correlationId } immediately. The owning artifact
-//      consumes ask.completed / ask.timeout / ask.failed via rt.await.
+// Every one-shot `rt.ask_human` question and `rt.notify_human` notice sent to
+// any contact (primary operator, teammate, or customer) enters the unified
+// inbox (`operator_requests`) via `askOperatorRegistry` / `notifyOperatorRegistry`
+// and routes through the one notification router (`router.ts`, D1/D5/D10/D13/N-14).
+// Inbound reply correlation (`onInbound`) settles the inbox item and triggers
+// the `"flow"` source callback -> `completeAskWithReply` -> resumes the run.
 //
-// `rt.notify_human` is one-way: it sends a message and returns. No
+// What stays in flows (explicit A1/D13 boundary):
+//   - `deliver: "inject"` (agent-to-agent flow driver step injection)
+//   - Multi-turn back-and-forth conversations (`pending_asks` / conversation locks)
+//   - Build acceptance smoke runs (external sends suppressed)
+//
+// `rt.notify_human` is one-way: it records & delivers a notice and returns. No
 // pending_asks row, no correlationId.
 
 import { randomUUID } from "node:crypto";
+import { resolveConversationBindingRecord } from "../../../bindings/records.js";
 import { claimConversationForRun } from "../../../channels/flow-conversation-locks.js";
 import {
   askOperator as askOperatorRegistry,
+  cancelOperatorRequest,
+  getOperatorRequest,
+  listOperatorRequestDeliveries,
   notifyOperator as notifyOperatorRegistry,
   registerOperatorSourceCallback,
+  respondToOperatorRequest,
+  type AskOperatorParams,
+  type NotifyOperatorParams,
   type OperatorRequest,
   type OperatorRequestSource,
 } from "../../../channels/operator/registry.js";
 import { sendRuntimeChannelMessage } from "../../../channels/runtime-channel-send.js";
 import { completeAskWithReply } from "../../../flowdown/runtime/ask-reply.js";
-import { DEFAULT_CONTACTS_WORKSPACE_ID, getPrimaryContact, MAIN_LIST_ID } from "../../../flowdown/runtime/contacts.js";
-import { createAsk, getAskByCorrelationId } from "../../../flowdown/runtime/pending-asks.js";
-import type { AskHumanTarget } from "../../../flowdown/runtime/types.js";
+import {
+  DEFAULT_CONTACTS_WORKSPACE_ID,
+  getContact,
+  getPrimaryContact,
+  MAIN_LIST_ID,
+} from "../../../flowdown/runtime/contacts.js";
+import {
+  createAsk,
+  getAskByCorrelationId,
+  isTerminalAskStatus,
+  registerPendingAskCompletedHook,
+  registerPendingAskTerminalHook,
+} from "../../../flowdown/runtime/pending-asks.js";
+import type { AskHumanTarget, Contact, PendingAsk } from "../../../flowdown/runtime/types.js";
 import { appendRuntimeEvent, getRun } from "../../../flowdown/store/runs.js";
 import {
   formatTextWithUrgentReason,
+  normalizeNotificationChannelId,
   normalizeNotificationLevel,
+  planNotificationRoute,
+  resolveContactRouteRows,
   validateUrgentReason,
   WEB_UI_NOTIFICATION_CHANNEL_ID,
   type NotificationLevel,
@@ -52,6 +70,14 @@ import { resolveAskTarget } from "./targetResolver.js";
 const DEFAULT_IDLE_MS = 5 * 60_000;
 const DEFAULT_HARD_MS = 24 * 3600_000;
 
+type DeliveredDestination = {
+  channel: string;
+  accountId?: string;
+  address: string;
+  contactId?: string;
+  displayName?: string;
+};
+
 async function handleFlowOperatorAnswer(
   source: OperatorRequestSource,
   request: OperatorRequest,
@@ -60,7 +86,7 @@ async function handleFlowOperatorAnswer(
     return { handled: false };
   }
   const ask = getAskByCorrelationId(source.dispatchId);
-  if (!ask || ask.status !== "open") {
+  if (!ask || isTerminalAskStatus(ask.status)) {
     return { handled: false };
   }
   const via = request.answeredVia ?? WEB_UI_NOTIFICATION_CHANNEL_ID;
@@ -69,37 +95,241 @@ async function handleFlowOperatorAnswer(
     request.answer ?? "",
     {
       via,
+      channel: via,
       requestId: request.id,
       ...(request.answeredFrom ? { from: request.answeredFrom } : {}),
+      ...(request.answeredFrom?.senderId ? { senderId: request.answeredFrom.senderId } : {}),
+      ...(request.answeredAt ? { receivedAt: request.answeredAt } : {}),
     },
     `operator:${via}`,
   );
   return { handled: true };
 }
 
-function ensureFlowOperatorCallbackRegistered(): void {
-  registerOperatorSourceCallback("flow", handleFlowOperatorAnswer);
+function readLinkedOperatorRequestId(ask: PendingAsk): string {
+  return typeof (ask.metadata as { operatorRequestId?: unknown } | null)?.operatorRequestId === "string"
+    ? (ask.metadata as { operatorRequestId: string }).operatorRequestId.trim()
+    : "";
+}
+
+function handleFlowAskTerminal(ask: PendingAsk): void {
+  if (ask.status !== "cancelled" && ask.status !== "failed" && ask.status !== "timed_out") {
+    return;
+  }
+  const operatorRequestId = readLinkedOperatorRequestId(ask);
+  if (!operatorRequestId) {
+    return;
+  }
+  const reason = ask.failureReason ? `flow_ask_${ask.status}:${ask.failureReason}` : `flow_ask_${ask.status}`;
+  void cancelOperatorRequest({ requestId: operatorRequestId, reason }).catch(() => {
+    // Best-effort cleanup: the linked inbox row may already be answered, cancelled, or timed out.
+  });
 }
 
 /**
- * True when a flow target addresses the primary operator — either explicitly
- * (`kind: "operator"`) or by their primary operator contact card (`kind: "contact"`).
- * Only the operator has an inbox floor (D5); non-operator contacts without a
- * reachable channel still surface `no_destination` / `notify_no_destination`.
+ * When a flow ask is completed from outside the inbox path (e.g. a non-threaded
+ * email reply matched by the flow dispatcher via `findOpenAskAwaitingInboundFrom`),
+ * settle the linked `operator_requests` row so it never stays orphaned as pending.
+ * When completed from `handleFlowOperatorAnswer`, the inbox row is already
+ * `answered` and this hook exits immediately.
  */
-function isPrimaryOperatorTarget(target: AskHumanTarget): boolean {
+async function handleFlowAskCompleted(ask: PendingAsk): Promise<void> {
+  if (ask.status !== "completed") {
+    return;
+  }
+  const operatorRequestId = readLinkedOperatorRequestId(ask);
+  if (!operatorRequestId) {
+    return;
+  }
+  const existing = getOperatorRequest(operatorRequestId);
+  if (!existing || existing.status !== "pending") {
+    return;
+  }
+  const payload = isPlainObject(ask.resultPayload) ? ask.resultPayload : null;
+  const resolved = (ask.target as { resolved?: { channel?: string; address?: string } } | null | undefined)?.resolved;
+  const answer = typeof payload?.text === "string" ? payload.text : payload ? JSON.stringify(payload) : "";
+  const via =
+    (typeof payload?.channel === "string" && payload.channel.trim()) ||
+    (typeof payload?.via === "string" && payload.via.trim()) ||
+    resolved?.channel ||
+    WEB_UI_NOTIFICATION_CHANNEL_ID;
+  const senderId =
+    typeof payload?.senderId === "string" && payload.senderId.trim() ? payload.senderId.trim() : undefined;
+  const conversationId =
+    (typeof payload?.conversationId === "string" && payload.conversationId.trim()) ||
+    senderId ||
+    resolved?.address ||
+    undefined;
+
+  try {
+    await respondToOperatorRequest({
+      requestId: operatorRequestId,
+      answer,
+      via,
+      ...(senderId || conversationId
+        ? { from: { ...(senderId ? { senderId } : {}), ...(conversationId ? { conversationId } : {}) } }
+        : {}),
+    });
+  } catch {
+    // Best-effort sync: never fail ask completion if the inbox row raced to terminal.
+  }
+}
+
+function ensureFlowOperatorCallbackRegistered(): void {
+  registerOperatorSourceCallback("flow", handleFlowOperatorAnswer);
+  registerPendingAskTerminalHook("operator-inbox-floor", handleFlowAskTerminal);
+  registerPendingAskCompletedHook("operator-inbox-sync", handleFlowAskCompleted);
+}
+
+type ContactTargetResolution =
+  | { ok: true; kind: "operator"; contact: Contact | null; isOperator: true }
+  | { ok: true; kind: "contact"; contact: Contact; isOperator: boolean }
+  | { ok: true; kind: "direct" }
+  | { ok: false; error: string; message: string };
+
+function resolveContactTarget(target: AskHumanTarget): ContactTargetResolution {
   if (target.kind === "operator") {
-    return true;
+    const primary = getPrimaryContact({ listId: MAIN_LIST_ID }, "operator");
+    return { ok: true, kind: "operator", contact: primary, isOperator: true };
   }
   if (target.kind === "contact") {
     const id = target.id?.trim();
     if (!id) {
-      return false;
+      return { ok: false, error: "missing_field", message: "target.id is required when kind='contact'" };
+    }
+    const contact = getContact(id);
+    if (!contact) {
+      return {
+        ok: false,
+        error: "invalid_target",
+        message: `Contact ${id} not found in the directory.`,
+      };
     }
     const primary = getPrimaryContact({ listId: MAIN_LIST_ID }, "operator");
-    return Boolean(primary && (primary.id === id || primary.handle === id));
+    const isOperator = Boolean(primary && primary.id === contact.id);
+    return { ok: true, kind: "contact", contact, isOperator };
   }
-  return false;
+  return { ok: true, kind: "direct" };
+}
+
+function resolveDeliveredPhysicalDestinations(params: {
+  requestId: string;
+  notifiedChannels: readonly string[];
+  contact: Contact | null;
+  level: NotificationLevel;
+}): DeliveredDestination[] {
+  const { requestId, notifiedChannels, contact, level } = params;
+  const out: DeliveredDestination[] = [];
+  const seen = new Set<string>();
+  const addDest = (entry: DeliveredDestination): void => {
+    const ch = normalizeNotificationChannelId(entry.channel);
+    const addr = entry.address.trim();
+    if (!ch || !addr || ch === "session" || ch === WEB_UI_NOTIFICATION_CHANNEL_ID) {
+      return;
+    }
+    const key = `${ch}|${(entry.accountId ?? "").trim().toLowerCase()}|${addr.toLowerCase()}`;
+    if (seen.has(key)) {
+      return;
+    }
+    seen.add(key);
+    out.push({
+      channel: ch,
+      ...(entry.accountId?.trim() ? { accountId: entry.accountId.trim() } : {}),
+      address: addr,
+      ...(contact ? { contactId: contact.id, displayName: contact.displayName } : {}),
+    });
+  };
+
+  const deliveries = listOperatorRequestDeliveries(requestId);
+  for (const d of deliveries) {
+    addDest({
+      channel: d.channel,
+      ...(d.accountId ? { accountId: d.accountId } : {}),
+      address: d.conversationId,
+    });
+  }
+
+  const notifiedSet = new Set(notifiedChannels.map((ch) => normalizeNotificationChannelId(ch)).filter(Boolean));
+  if (notifiedSet.size > 0) {
+    const coveredChannels = new Set(out.map((entry) => entry.channel));
+    const missingPhysical = [...notifiedSet].filter((ch) => !coveredChannels.has(ch));
+    if (missingPhysical.length > 0) {
+      try {
+        const plan = planNotificationRoute({
+          ...(contact ? { recipientContactId: contact.id } : {}),
+          level,
+        });
+        for (const step of plan.steps) {
+          if (!notifiedSet.has(step.channelId)) {
+            continue;
+          }
+          for (const row of step.rows) {
+            if (row.selfRegistered) {
+              continue;
+            }
+            addDest({
+              channel: row.channel,
+              ...(row.account ? { accountId: row.account } : {}),
+              address: row.address,
+            });
+          }
+        }
+      } catch {
+        // Advisory lookup only; `deliveries` already captured provider-tracked sends.
+      }
+    }
+  }
+
+  return out;
+}
+
+function findActiveSessionForDestination(dest: DeliveredDestination | null): string | null {
+  if (!dest || dest.address === "new") {
+    return null;
+  }
+  try {
+    const binding = resolveConversationBindingRecord({
+      channel: dest.channel,
+      accountId: dest.accountId ?? "",
+      conversationId: dest.address,
+    });
+    if (binding && binding.status === "active") {
+      return binding.targetSessionKey;
+    }
+  } catch {
+    // Binding lookup is best-effort for Pattern A prompt hints.
+  }
+  return null;
+}
+
+function warnEmailAllowFromIfNeeded(
+  api: PlayerOnePluginApi,
+  ownerRunId: string,
+  dest: Pick<DeliveredDestination, "channel" | "accountId" | "address">,
+): void {
+  if (dest.channel !== "email" || isEmailSenderAllowed(dest.accountId, dest.address)) {
+    return;
+  }
+  const acct = dest.accountId ?? "<account>";
+  const warning =
+    `Asked ${dest.address} by email, but that address is not on this email account's ` +
+    `allowFrom list, so their reply will be dropped before it reaches the flow and the ask ` +
+    `will only time out. Add ${dest.address} to ` +
+    `channels.email.accounts.${acct}.filters.allowFrom (the exact address — do not use a ` +
+    `wildcard) so the answer can land.`;
+  api.logger?.warn?.(`[runtime ask_human] allowFrom gap: ${warning}`);
+  try {
+    appendRuntimeEvent(ownerRunId, "runtime_log", {
+      level: "warn",
+      event: "allowfrom_not_permitted",
+      channel: "email",
+      account: dest.accountId ?? null,
+      address: dest.address,
+      message: warning,
+    });
+  } catch {
+    /* advisory only — never block the ask */
+  }
 }
 
 export function registerAskHumanVerbs(api: PlayerOnePluginApi): void {
@@ -124,33 +354,23 @@ async function askHuman(
 ): Promise<{ correlationId: string } | { error: string; message: string }> {
   const ownerRunId = requiredString(params.runId, "runId");
   const goalText = requiredString(params.goal, "goal");
-  // skills: optional list of skill names. We resolve bodies and prepend
-  // them under an instructional preamble so the mediator (or any agent
-  // the ask binds to) reads them BEFORE the goal. Replaces the v3
-  // skillPreamble shape. See engram/2026-05-18-skills-as-runtime-injection.md.
+  // skills: optional list of skill names. Parsed for API compatibility; not applied to human sends.
   const skillNames = parseSkillNames(params.skills);
   const schema = requireObject(params.schema, "schema");
   const target = requireTarget(params.target);
   const ownerStep = typeof params.ownerStep === "string" ? params.ownerStep : null;
-  // Absent: the human default. 0 turns the idle timer off, so only the hard
-  // timeout ends the ask (pending-asks `hasIdleTimer`).
+  const hasExplicitIdleTimeout = params.idleTimeoutMs != null;
   const idleTimeoutMs = numberOrDefault(params.idleTimeoutMs, DEFAULT_IDLE_MS);
   const hardTimeoutMs = numberOrDefault(params.hardTimeoutMs, DEFAULT_HARD_MS);
   const metadata = isPlainObject(params.metadata) ? params.metadata : null;
   const greeting = typeof params.greeting === "string" && params.greeting.trim() ? params.greeting.trim() : null;
   const idempotencyKey =
     typeof params.idempotencyKey === "string" && params.idempotencyKey ? params.idempotencyKey : undefined;
-  // Opt-in muzzle: when the caller passes `lock: true` (the agent shape's
-  // non-email asks — telegram etc.), hold the chat for this run so the main
-  // agent stays silent while we await the reply. Email needs no lock (its
-  // inbound runs through a NOOP dispatcher). Default false → existing askHuman
-  // callers are unaffected.
+  // Opt-in muzzle: when the caller passes `lock: true`, hold the chat for this
+  // run so the main agent stays silent while we await the reply.
   const lock = params.lock === true;
-  // Delivery mode. Default: resolve a channel and send (the human ask). "inject":
-  // deliver the question straight into a target SESSION's transcript (no channel),
-  // for asking a driving AGENT session — the conductor backbone injecting a step
-  // into the driver's session (Option A). The reply arrives via flow_step /
-  // flow_response completing this ask, not via a channel inbound.
+  // Delivery mode. "inject" delivers straight into a driving AGENT session's
+  // transcript (stays in flows — never creates a human inbox item).
   const deliverMode = params.deliver === "inject" ? "inject" : null;
   const urgency = parseUrgency(params.urgency ?? (metadata as { urgency?: unknown } | null)?.urgency);
   const reasonCheck = validateUrgentReason(urgency, params.reason ?? (metadata as { reason?: unknown } | null)?.reason);
@@ -164,30 +384,13 @@ async function askHuman(
   if (!run) {
     return { error: "run_not_found", message: `Owner run ${ownerRunId} not found` };
   }
-  // Is this the flow_build acceptance smoke? Detected from the RUN (these runtime
-  // verbs execute in the runtime, NOT the artifact child, so the artifact's
-  // FLOWDOWN_ACCEPTANCE_SMOKE env is not visible here). runAcceptanceSmoke starts
-  // the run with triggeredBy {kind:"validation", ref:"flow.build.acceptance_smoke"}.
   const tb = run.triggeredBy as { kind?: string; ref?: string } | undefined;
   const smoke = tb?.kind === "validation" || /acceptance_smoke|flow\.build/.test(tb?.ref ?? "");
 
-  // A human ask sends its goal STRAIGHT to a person's channel, so it must not
-  // carry the agent skills preamble. That preamble existed for a mediator
-  // subagent that read the goal and drafted the operator's reply; the mediator
-  // was removed (asks now send-and-await on the channel, see below), so
-  // prepending skill bodies just dumped the whole skill into the operator's
-  // email -- as both the body and, via subject derivation, the subject line.
-  // Skills are a no-op for a human ask: a person does not follow
-  // british-writing-style. Agent prompts still inject skills via callAgent.
-  // `skills` is still parsed for API compatibility but intentionally not applied.
   void skillNames;
   const goal = goalText;
 
-  // INJECT delivery: ask a driving AGENT session by injecting the question into
-  // its transcript (no channel resolution). The conductor backbone uses this to
-  // put a step in front of the driver session; the driver reports via flow_step
-  // (which completes this ask). We register the pending ask exactly like a channel
-  // ask so flow_step / flow_response / the await all work unchanged.
+  // INJECT delivery: stays internal to flow runs (A1/D13). Never creates an inbox item.
   if (deliverMode === "inject") {
     const sessionKey =
       typeof (target as { sessionKey?: unknown }).sessionKey === "string"
@@ -217,8 +420,6 @@ async function askHuman(
       kind: "human",
       ownerRunId,
       ownerStep,
-      // Bind the ask to the driver session so its PENDING_FLOW_ASKS hint shows the
-      // step is awaiting a flow_step report.
       mediatorSessionKey: sessionKey,
       target: {
         original: target,
@@ -237,10 +438,154 @@ async function askHuman(
     return { correlationId };
   }
 
-  // Contacts directory is single-tenant in v1 (see
-  // DEFAULT_CONTACTS_WORKSPACE_ID). The run's workspaceId carries the
-  // flow's own scoping, not the contacts partition — until multi-
-  // tenancy ships, we look up against the constant.
+  const askMetadata = {
+    ...metadata,
+    urgency,
+    ...(urgentReason ? { reason: urgentReason } : {}),
+  };
+  const correlationId = idempotencyKey ?? `cor_${randomUUID().replace(/-/g, "")}`;
+  const rawSubject = (askMetadata as { subject?: unknown }).subject;
+  const subject = typeof rawSubject === "string" && rawSubject.trim() ? rawSubject.trim() : undefined;
+
+  // Unified inbox path (N-14, D1/D5/D10/D13): every one-shot flow ask addressed
+  // to any contact (primary operator, teammate, or customer) enters the one inbox
+  // (`operator_requests`) and delivers through the unified router (`router.ts`).
+  const contactTarget = resolveContactTarget(target);
+  if (!contactTarget.ok) {
+    return { error: contactTarget.error, message: contactTarget.message };
+  }
+
+  if (!smoke && contactTarget.kind !== "direct") {
+    const { contact, isOperator } = contactTarget;
+
+    // Non-operator contacts have no Arc inbox login (A6/P3-10): if their card
+    // has no reachable channel row for this level, refuse cleanly with
+    // `no_destination` without creating an orphaned inbox item.
+    if (!isOperator && contact) {
+      const routePreview = resolveContactRouteRows({
+        contactId: contact.id,
+        level: urgency,
+      });
+      if (routePreview.rows.length === 0) {
+        return {
+          error: "no_destination",
+          message:
+            `Cannot ask: no reachable channel for this target. Contact ${contact.id} (${contact.displayName}) has no reachable channel for level='${urgency}' (no_route). ` +
+            `Add a verified channel to the contact (see contacts-manage) or use target.kind='channel' with explicit channel + to.`,
+        };
+      }
+    }
+
+    ensureFlowOperatorCallbackRegistered();
+    const plainQuestion = renderQuestionMessage({ goal, schema });
+    let posted: Awaited<ReturnType<typeof askOperatorRegistry>>;
+    try {
+      const registryParams: AskOperatorParams = {
+        question: plainQuestion,
+        source: {
+          kind: "flow",
+          runId: ownerRunId,
+          dispatchId: correlationId,
+          stepName: ownerStep ?? "ask_human",
+        },
+        urgency,
+        ...(urgentReason ? { reason: urgentReason } : {}),
+        timeoutMs: hardTimeoutMs,
+        ...(contact ? { recipientContactId: contact.id, recipientDisplayName: contact.displayName } : {}),
+        ...(run.flowName ? { flowName: run.flowName } : {}),
+        ...(subject ? { subject } : {}),
+      };
+      posted = await askOperatorRegistry(registryParams);
+    } catch (err) {
+      return {
+        error: "send_failed",
+        message: `Failed to post flow inbox question: ${(err as Error).message}`,
+      };
+    }
+
+    // For a non-operator contact, if every attempted channel failed to deliver,
+    // cancel the newly created inbox item so no undelivered pending item lingers.
+    if (!isOperator && posted.notifiedChannels.length === 0) {
+      await cancelOperatorRequest({
+        requestId: posted.requestId,
+        reason: "flow_ask_send_failed",
+      }).catch(() => {});
+      const detail =
+        posted.failedChannels.map((entry) => `${entry.channel}: ${entry.error}`).join(", ") || "no channel delivered";
+      return {
+        error: "send_failed",
+        message: `Failed to send question to ${contact?.displayName ?? "contact"}: ${detail}`,
+      };
+    }
+
+    const deliveredDestinations = resolveDeliveredPhysicalDestinations({
+      requestId: posted.requestId,
+      notifiedChannels: posted.notifiedChannels,
+      contact,
+      level: urgency,
+    });
+    const dest = deliveredDestinations[0] ?? null;
+
+    for (const delivered of deliveredDestinations) {
+      warnEmailAllowFromIfNeeded(api, ownerRunId, delivered);
+    }
+
+    if (lock && dest) {
+      await claimConversationForRun({
+        channel: dest.channel,
+        accountId: dest.accountId ?? null,
+        conversationId: dest.address,
+        flowName: run.flowName,
+        runId: ownerRunId,
+        workspaceId: run.workspaceId,
+        reason: "ask_human_lock",
+        logger: api.logger,
+      });
+    }
+
+    // When no physical external channel was delivered yet (e.g. operator under
+    // Sleep/Home/Work-Low, or Work Normal starting at in-app before escalating),
+    // keep `idleTimeoutMs: 0` unless the caller passed one explicitly (P3-9).
+    const effectiveIdleTimeoutMs = hasExplicitIdleTimeout ? idleTimeoutMs : dest ? DEFAULT_IDLE_MS : 0;
+    const mediatorSessionKey = findActiveSessionForDestination(dest);
+
+    const ask = createAsk({
+      correlationId,
+      kind: "human",
+      ownerRunId,
+      ownerStep,
+      mediatorSessionKey,
+      target: {
+        original: target,
+        resolved: dest
+          ? { ...dest }
+          : {
+              channel: WEB_UI_NOTIFICATION_CHANNEL_ID,
+              address: WEB_UI_NOTIFICATION_CHANNEL_ID,
+              ...(contact ? { contactId: contact.id, displayName: contact.displayName } : {}),
+            },
+        ...(deliveredDestinations.length > 1 ? { resolvedDestinations: deliveredDestinations } : {}),
+        pattern: mediatorSessionKey ? "A" : "channel_send",
+      },
+      goal,
+      schema,
+      idleTimeoutMs: effectiveIdleTimeoutMs,
+      hardTimeoutMs,
+      metadata: { ...askMetadata, operatorRequestId: posted.requestId },
+    });
+
+    api.logger?.info?.(
+      `[runtime ask_human] posted flow inbox question requestId=${posted.requestId}` +
+        (contact ? ` recipient=${contact.id}` : "") +
+        ` channels=${posted.notifiedChannels.join(",") || "inbox"}` +
+        ` correlationId=${correlationId}`,
+    );
+    void greeting;
+    return { correlationId: ask.correlationId };
+  }
+
+  // Direct channel / session targets and build acceptance smoke runs stay on
+  // the direct path (no contact card or external sends suppressed for smoke).
   const resolution = await resolveAskTarget(api, target, {
     workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
     urgency,
@@ -249,111 +594,19 @@ async function askHuman(
     return { error: resolution.code, message: resolution.message };
   }
 
-  // Carry urgency and Urgent reason into metadata so the prompt renderer can sort/style.
-  const askMetadata = {
-    ...metadata,
-    urgency,
-    ...(urgentReason ? { reason: urgentReason } : {}),
-  };
-
-  const correlationId = idempotencyKey ?? `cor_${randomUUID().replace(/-/g, "")}`;
-
-  // Per private-repo/1p/plans/flowdown-v5/: ask is "send a message on the
-  // resolved channel + register a pending await on (conversation,
-  // correlationId)". The dispatcher matches the next inbound on that
-  // conversation to the pending ask and fires `ask.completed`. No LLM-in-
-  // the-middle deciding for the operator; no mediator subagent that can
-  // self-answer from context alone. The only way to complete is a real
-  // inbound from the addressed human, or a timeout/cancel.
-  //
-  // Three resolved-destination cases:
-  //   1. Real channel destination (telegram/email/etc.) — Pattern A or
-  //      spawn_fresh-with-resolved. We just SEND + AWAIT. No subagent.
-  //   2. kind:"session" target — message goes into that session's
-  //      channel adapter; same shape.
-  //   3. spawn_fresh with NO resolved destination — contact has no
-  //      reachable channel. We can't fire and forget; surface as an
-  //      error so the flow can ask the operator to fix the contact.
   let resolvedPattern: "A" | "channel_send" = "channel_send";
   let dest: { channel: string; accountId?: string; address: string; contactId?: string } | null = null;
   if (resolution.pattern === "A") {
-    // Pre-existing live session bound to a channel destination. Send via
-    // that channel (the existing session may also see the message via its
-    // own host-LLM hook, which is fine; the runtime owns ask matching).
     resolvedPattern = "A";
     dest = pickDest(resolution.resolved);
   } else if (resolution.resolved) {
-    // spawn_fresh from the resolver — we no longer spawn a mediator subagent.
-    // A destination resolved → treat it like Pattern A (send-and-wait).
     resolvedPattern = "channel_send";
     dest = pickDest(resolution.resolved);
   }
   if (!dest) {
-    // Build acceptance smoke: there's no real human/contact to deliver to (and
-    // the send is suppressed anyway). Use a placeholder destination so the ask
-    // still REGISTERS with its schema and the run suspends — the live-resume build
-    // check then drives the scripted reply through. Live runs still fail cleanly.
     if (smoke) {
       resolvedPattern = "channel_send";
       dest = { channel: "email", address: "smoke@acceptance.local" };
-    } else if (isPrimaryOperatorTarget(target)) {
-      // D5 inbox floor: when the operator's active mode lists only self-registered
-      // channels (in-app/push) or nothing (e.g. Sleep/Home Normal+Low, Work Low,
-      // or Current without a named external channel), record the question in the
-      // operator inbox and route per the active mode instead of failing with
-      // `no_destination`. Answering in the inbox completes the pending flow ask
-      // via the registered `"flow"` source callback.
-      ensureFlowOperatorCallbackRegistered();
-      const plainQuestion = renderQuestionMessage({ goal, schema });
-      let operatorRequestId: string;
-      try {
-        const posted = await askOperatorRegistry({
-          question: plainQuestion,
-          source: {
-            kind: "flow",
-            runId: ownerRunId,
-            dispatchId: correlationId,
-            stepName: ownerStep ?? "ask_human",
-          },
-          urgency,
-          ...(urgentReason ? { reason: urgentReason } : {}),
-          timeoutMs: hardTimeoutMs,
-        });
-        operatorRequestId = posted.requestId;
-      } catch (err) {
-        return {
-          error: "send_failed",
-          message: `Failed to post operator inbox question: ${(err as Error).message}`,
-        };
-      }
-      // Inbox-floor asks share the inbox question's full `hardTimeoutMs` lifetime
-      // with no 5-minute idle timer (P3-9), so an overnight answer under Sleep
-      // still completes the flow instead of being dropped after 5 minutes.
-      const ask = createAsk({
-        correlationId,
-        kind: "human",
-        ownerRunId,
-        ownerStep,
-        mediatorSessionKey: null,
-        target: {
-          original: target,
-          resolved: {
-            channel: WEB_UI_NOTIFICATION_CHANNEL_ID,
-            address: WEB_UI_NOTIFICATION_CHANNEL_ID,
-          },
-          pattern: "channel_send",
-        },
-        goal,
-        schema,
-        idleTimeoutMs: 0,
-        hardTimeoutMs,
-        metadata: { ...askMetadata, operatorRequestId },
-      });
-      api.logger?.info?.(
-        `[runtime ask_human] posted operator inbox question requestId=${operatorRequestId} correlationId=${correlationId}`,
-      );
-      void greeting;
-      return { correlationId: ask.correlationId };
     } else {
       return {
         error: "no_destination",
@@ -364,46 +617,11 @@ async function askHuman(
     }
   }
 
-  // allowFrom guard. A human ask emails the contact and then awaits their REPLY.
-  // If that address is not on the email account's allowFrom list, the reply is
-  // dropped at the spam gate before this flow ever sees it, so the ask can only
-  // time out — looking like the human simply never answered. We can't (and must
-  // not) widen the operator's allowFrom from here, so we make the dead-end loud:
-  // log it and record a runtime_log event on the run. The fix is to add the
-  // specific address — never a wildcard, which would let anyone drive the flow.
-  if (!smoke && dest.channel === "email" && !isEmailSenderAllowed(dest.accountId, dest.address)) {
-    const acct = dest.accountId ?? "<account>";
-    const warning =
-      `Asked ${dest.address} by email, but that address is not on this email account's ` +
-      `allowFrom list, so their reply will be dropped before it reaches the flow and the ask ` +
-      `will only time out. Add ${dest.address} to ` +
-      `channels.email.accounts.${acct}.filters.allowFrom (the exact address — do not use a ` +
-      `wildcard) so the answer can land.`;
-    api.logger?.warn?.(`[runtime ask_human] allowFrom gap: ${warning}`);
-    try {
-      appendRuntimeEvent(ownerRunId, "runtime_log", {
-        level: "warn",
-        event: "allowfrom_not_permitted",
-        channel: "email",
-        account: dest.accountId ?? null,
-        address: dest.address,
-        message: warning,
-      });
-    } catch {
-      /* advisory only — never block the ask */
-    }
+  if (!smoke) {
+    warnEmailAllowFromIfNeeded(api, ownerRunId, dest);
   }
 
-  // SEND the question on the resolved channel. We render the question as
-  // a structured plain-text message: goal as the body, with an envelope
-  // marker line so reply matching can recognise it. For email the subject
-  // is set to "Question from <agent>"; channel adapters render plain
-  // text for other channels.
-  const subject = (askMetadata as { subject?: unknown }).subject;
   const renderedQuestion = formatTextWithUrgentReason(renderQuestionMessage({ goal, schema }), urgency, urgentReason);
-  // In the build acceptance smoke, do NOT actually send (no real human, and the
-  // box must not email anyone during a build) — just register the ask below so the
-  // run suspends and the live-resume check can drive the scripted reply.
   if (smoke) {
     api.logger?.info?.(
       `[runtime ask_human] smoke: send suppressed for ${dest.channel}:${dest.address} correlationId=${correlationId}`,
@@ -415,7 +633,7 @@ async function askHuman(
         to: dest.address,
         text: renderedQuestion,
         accountId: dest.accountId,
-        ...(typeof subject === "string" ? { subject } : {}),
+        ...(subject ? { subject } : {}),
         idempotencyKey: `ask_send_${correlationId}`,
       });
       if (!send.ok) {
@@ -429,9 +647,6 @@ async function askHuman(
           (dest.accountId ? ` (account=${dest.accountId})` : "") +
           ` correlationId=${correlationId}`,
       );
-      // Muzzle: hold this chat for the run so the main agent does not also reply
-      // to the partner's inbound while we await it. Opt-in (lock:true) and
-      // best-effort — claimConversationForRun never throws.
       if (lock) {
         await claimConversationForRun({
           channel: dest.channel,
@@ -457,10 +672,6 @@ async function askHuman(
     kind: "human",
     ownerRunId,
     ownerStep,
-    // mediatorSessionKey: only set for Pattern A so the existing host LLM
-    // sees PENDING_FLOW_ASKS as a hint that an ask is in flight. The
-    // ask still completes via inbound match in the dispatcher, NOT via
-    // the host LLM calling complete_ask.
     mediatorSessionKey: resolution.pattern === "A" ? resolution.mediatorSessionKey : null,
     target: {
       original: target,
@@ -474,9 +685,6 @@ async function askHuman(
     metadata: askMetadata,
   });
 
-  // Greeting is now redundant — the question itself is the first message
-  // on the channel. Kept the param for backwards-compat with callers that
-  // still pass it; ignored.
   void greeting;
 
   return { correlationId: ask.correlationId };
@@ -510,10 +718,6 @@ function pickDest(
  * against it server-side when the inbound arrives.
  */
 function renderQuestionMessage(params: { goal: string; schema: Record<string, unknown> }): string {
-  // For now: send goal as-is. The schema is server-side metadata used to
-  // shape the parsed reply, not something the human needs to see. A future
-  // version may render channel-specific structured controls (Yes/No
-  // buttons for telegram, form for web) when the schema is a known shape.
   void params.schema;
   return params.goal;
 }
@@ -554,15 +758,82 @@ async function notifyHuman(
     return { error: reasonCheck.error, message: reasonCheck.message };
   }
   const urgentReason = reasonCheck.reason;
-  // Email subject line (ignored by non-email channels). Flows pass this via
-  // notify_human({subject}); without it the email send falls back to a
-  // body-derived subject rather than an empty one.
   const subject = typeof params.subject === "string" && params.subject.trim() ? params.subject.trim() : undefined;
 
-  // Single-tenant v1: use the shared contacts partition.
-  // (params.workspaceId / params.runId are accepted by callers for
-  // API forward-compatibility but are currently ignored — multi-tenant
-  // routing lands later.)
+  const contactTarget = resolveContactTarget(target);
+  if (!contactTarget.ok) {
+    return { error: contactTarget.error, message: contactTarget.message };
+  }
+
+  // Unified inbox path (N-14, D1/D5/D10/D13): every one-shot flow notice to
+  // any contact enters `operator_requests` and routes through `router.ts`.
+  if (contactTarget.kind !== "direct") {
+    const { contact, isOperator } = contactTarget;
+    if (!isOperator && contact) {
+      const routePreview = resolveContactRouteRows({
+        contactId: contact.id,
+        level: urgency,
+      });
+      if (routePreview.rows.length === 0) {
+        return {
+          error: "notify_no_destination",
+          message:
+            "notify_human requires a concrete (channel, address) destination — kind='session' targets and " +
+            "contacts with no eligible channel row cannot be notified. Pass target.kind='channel' or wire a " +
+            "channel row on the contact.",
+        };
+      }
+    }
+
+    const rawRunId = typeof params.runId === "string" && params.runId.trim() ? params.runId.trim() : "";
+    const run = rawRunId ? getRun(rawRunId) : null;
+    const runId = run?.id ?? (rawRunId || "flow");
+    const stepName =
+      typeof params.ownerStep === "string" && params.ownerStep.trim() ? params.ownerStep.trim() : "notify_human";
+    const dispatchId =
+      typeof params.idempotencyKey === "string" && params.idempotencyKey.trim()
+        ? params.idempotencyKey.trim()
+        : `notify_${randomUUID().replace(/-/g, "")}`;
+
+    try {
+      const registryParams: NotifyOperatorParams = {
+        message,
+        source: { kind: "flow", runId, dispatchId, stepName },
+        urgency,
+        ...(urgentReason ? { reason: urgentReason } : {}),
+        ...(contact ? { recipientContactId: contact.id, recipientDisplayName: contact.displayName } : {}),
+        ...(run?.flowName ? { flowName: run.flowName } : {}),
+        ...(subject ? { subject } : {}),
+        // Only notices addressed to the operator light up the operator's unread bell badge.
+        showInBell: isOperator,
+      };
+      const posted = await notifyOperatorRegistry(registryParams);
+      const delivered: Array<{ channel: string; ok: boolean; error?: string }> = [
+        ...posted.notifiedChannels.map((channel) => ({ channel, ok: true })),
+        ...posted.failedChannels.map((entry) => ({
+          channel: entry.channel,
+          ok: false,
+          error: entry.error,
+        })),
+      ];
+      if (isOperator && !delivered.some((entry) => entry.ok)) {
+        delivered.unshift({ channel: WEB_UI_NOTIFICATION_CHANNEL_ID, ok: true });
+      }
+      return { delivered };
+    } catch (err) {
+      return {
+        delivered: [
+          {
+            channel: WEB_UI_NOTIFICATION_CHANNEL_ID,
+            ok: false,
+            error: (err as Error).message,
+          },
+        ],
+      };
+    }
+  }
+
+  // Direct channel / session targets stay on the direct path.
   const resolution = await resolveAskTarget(api, target, {
     workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
     urgency,
@@ -571,49 +842,8 @@ async function notifyHuman(
     return { error: resolution.code, message: resolution.message };
   }
 
-  // notify_human is one-shot, no pending ask row, no mediator spawn.
-  // It needs a concrete (channel, address) to push to. The
-  // pseudo-channel "session" marker (from kind="session" targets) is
-  // not pushable; spawn_fresh resolutions without a destination are
-  // also not pushable.
   const dest = resolution.pattern === "A" ? resolution.resolved : resolution.resolved;
   if (!dest || dest.channel === "session") {
-    if (isPrimaryOperatorTarget(target)) {
-      // D5 inbox floor: an operator notice never fails with `notify_no_destination`
-      // when the active mode lists only in-app/push or nothing (Sleep, Home,
-      // Travelling, Work Low, or Current without a named external channel).
-      // Record in the operator inbox and route per the active mode.
-      const runId = typeof params.runId === "string" && params.runId.trim() ? params.runId.trim() : "flow";
-      const stepName =
-        typeof params.ownerStep === "string" && params.ownerStep.trim() ? params.ownerStep.trim() : "notify_human";
-      const dispatchId =
-        typeof params.idempotencyKey === "string" && params.idempotencyKey.trim()
-          ? params.idempotencyKey.trim()
-          : `notify_${randomUUID().replace(/-/g, "")}`;
-      try {
-        const posted = await notifyOperatorRegistry({
-          message,
-          source: { kind: "flow", runId, dispatchId, stepName },
-          urgency,
-          ...(urgentReason ? { reason: urgentReason } : {}),
-        });
-        const delivered = posted.notifiedChannels.map((channel) => ({ channel, ok: true }));
-        if (!delivered.some((entry) => entry.channel === WEB_UI_NOTIFICATION_CHANNEL_ID)) {
-          delivered.unshift({ channel: WEB_UI_NOTIFICATION_CHANNEL_ID, ok: true });
-        }
-        return { delivered };
-      } catch (err) {
-        return {
-          delivered: [
-            {
-              channel: WEB_UI_NOTIFICATION_CHANNEL_ID,
-              ok: false,
-              error: (err as Error).message,
-            },
-          ],
-        };
-      }
-    }
     return {
       error: "notify_no_destination",
       message:

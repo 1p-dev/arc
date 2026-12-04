@@ -223,6 +223,28 @@ describe("the trigger reads model and effort", () => {
 
   // T-01ba3cb8b672: a turn that runs on an account billing per use says so on the chip, whether or not it is a
   // fallback (a pin left on Player One Provider while the plan rests), and a plan says nothing.
+  // T-cbf778d4a8f4: a provider with a plan sign-in and a key reads as in-plan on its own, so the chip asks the chat's
+  // own account (chat.activity `accountBilling`) for the model's provider when the chat names one.
+  it("follows the chat's own account on the model's provider, not the provider's phrase", () => {
+    mocks.models = [{ ...FLAGSHIP, billing: "in_your_plan" }, MINI, THINKER, PLAN];
+    mocks.ctx = chatModel({ accountBilling: [{ provider: FLAGSHIP.provider, billing: "pay_per_use" }] });
+    const movedToKey = renderPicker();
+    expect(trigger().querySelector("[data-composer-model-billing]")?.textContent).toBe("Pay per use");
+    movedToKey.unmount();
+
+    // The account on the sign-in quiets a provider phrase that bills.
+    mocks.models = [{ ...FLAGSHIP, billing: "pay_per_use" }, MINI, THINKER, PLAN];
+    mocks.ctx = chatModel({ accountBilling: [{ provider: FLAGSHIP.provider, billing: "in_your_plan" }] });
+    const onPlan = renderPicker();
+    expect(trigger().querySelector("[data-composer-model-billing]")).toBeNull();
+    onPlan.unmount();
+
+    // Another provider's account says nothing about this model: the provider's phrase answers.
+    mocks.ctx = chatModel({ accountBilling: [{ provider: "elsewhere", billing: "in_your_plan" }] });
+    renderPicker();
+    expect(trigger().querySelector("[data-composer-model-billing]")?.textContent).toBe("Pay per use");
+  });
+
   it("says Pay per use on the chip for a model that bills per use, fallback or not", () => {
     mocks.models = [{ ...FLAGSHIP, billing: "pay_per_use" }, { ...MINI, billing: "in_your_plan" }, THINKER, PLAN];
     mocks.ctx = chatModel();

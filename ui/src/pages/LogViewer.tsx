@@ -15,6 +15,7 @@ import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -154,7 +155,6 @@ export default function LogViewer() {
   // Auto-follow
   const [autoFollow, setAutoFollow] = useState(true);
   const streamRef = useRef<HTMLDivElement>(null);
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Subtitle
   usePageSubtitle(`${entries.length} entries`);
@@ -213,17 +213,9 @@ export default function LogViewer() {
   }, [status, fetchLogs]);
 
   // Polling
-  useEffect(() => {
-    if (!autoFollow) {
-      if (pollRef.current) clearInterval(pollRef.current);
-      pollRef.current = null;
-      return;
-    }
-    pollRef.current = setInterval(() => fetchLogs({ quiet: true }), POLL_INTERVAL);
-    return () => {
-      if (pollRef.current) clearInterval(pollRef.current);
-    };
-  }, [autoFollow, fetchLogs]);
+  useVisiblePolling(() => {
+    void fetchLogs({ quiet: true });
+  }, autoFollow && status === "connected", POLL_INTERVAL);
 
   // Auto-scroll: scroll to bottom when new entries arrive and following
   useEffect(() => {

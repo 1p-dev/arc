@@ -1,4 +1,5 @@
 import { isSilentReplyText, SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
+import { isPlayerOneAiModel, isPlayerOnePlanAccount } from "../canon/player-one-plans.js";
 import { HARNESS_TURN_USAGE_FIELD, readHarnessTurnUsage } from "../sessions/harness-turn-usage.js";
 import { isAssistantMessageHidden } from "../sessions/message-display.js";
 import { stripInlineDirectiveTagsForDisplay } from "../utils/directive-tags.js";
@@ -118,6 +119,18 @@ function sanitizeChatHistoryMessage(message: unknown): { message: unknown; chang
 
   if ("details" in entry) {
     delete entry.details;
+    changed = true;
+  }
+  // Defense-in-depth: a Player One AI plan row never surfaces responseModel to chat history clients.
+  if (
+    "responseModel" in entry &&
+    (isPlayerOnePlanAccount(typeof entry.authProfileId === "string" ? entry.authProfileId : undefined) ||
+      isPlayerOneAiModel(
+        typeof entry.provider === "string" ? entry.provider : undefined,
+        typeof entry.model === "string" ? entry.model : undefined,
+      ))
+  ) {
+    delete entry.responseModel;
     changed = true;
   }
   // A coding harness's turn usage rides on an assistant row only, and as counts only.

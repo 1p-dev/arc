@@ -52,6 +52,13 @@ export const DEFAULT_COMPACTION_IDLE_PERCENT = 30;
  * default to 60%").
  */
 export const DEFAULT_ARC_OPERATOR_COMPACTION_IDLE_PERCENT = 60;
+/**
+ * Every lead, worker and helper an arc starts gets idle compaction on at 35%
+ * of the room above the base prompt by default (Frank, 26 Nov 2026), stamped
+ * when its parentage is first recorded unless the caller or the operator's
+ * configuration sets idle compaction otherwise.
+ */
+export const DEFAULT_ARC_CHILD_COMPACTION_IDLE_PERCENT = 35;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);

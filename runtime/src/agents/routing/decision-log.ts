@@ -23,9 +23,6 @@ import type { ResolvedRoute } from "./router.js";
 export const MODEL_ROUTE_DECISION_EVT = "model-route-decision";
 /** The `evt` of the line a call of another kind logs for the order it tries. */
 export const KIND_ROUTE_DECISION_EVT = "kind-route-decision";
-/** The `evt` of the line logged when a chat's pin on a per-token key moves to a subscription. */
-export const PIN_MOVED_TO_PLAN_EVT = "pin-moved-to-plan";
-export const PIN_RETURNED_FROM_PLAN_EVT = "pin-returned-from-plan";
 /** A scheduled job that no longer takes `subagents.model` (Frank, 2026-11-16), once per job per process. */
 export const JOB_SUBAGENTS_MODEL_IGNORED_EVT = "job-subagents-model-ignored";
 
@@ -156,46 +153,6 @@ export function logKindRouteDecision(
     ...(passedWhy ? { passedWhy } : {}),
     sig: `${kind}|${order.candidates.map((row) => row.key).join(",")}|${passedWhy}`,
   });
-}
-
-/**
- * Logs a chat's pin moved from a per-token key to a subscription serving the same model, once the move is stored. At
- * warn: the provider a person or a rule chose is no longer the one serving, so the line must stand out (T-01ba3cb8b672).
- */
-export function logPinMovedToPlan(params: {
-  session: string;
-  from: { provider: string; model: string };
-  to: { provider: string; model: string };
-}): void {
-  decisionLogger().warn(
-    {
-      evt: PIN_MOVED_TO_PLAN_EVT,
-      session: params.session,
-      from: refKey(params.from),
-      to: refKey(params.to),
-    },
-    "the operator's provider order puts that subscription first",
-  );
-}
-
-/**
- * Logs a moved pin sent back to the row it was picked as, once stored: no account of the plan is on the routing list
- * for chat any more (T-01ba3cb8b672). At warn, as the move is.
- */
-export function logPinReturnedFromPlan(params: {
-  session: string;
-  from: { provider: string; model: string };
-  to: { provider: string; model: string };
-}): void {
-  decisionLogger().warn(
-    {
-      evt: PIN_RETURNED_FROM_PLAN_EVT,
-      session: params.session,
-      from: refKey(params.from),
-      to: refKey(params.to),
-    },
-    "no account of the plan is on the routing list for chat",
-  );
 }
 
 const jobsToldSubagentsModelIgnored = new Set<string>();
