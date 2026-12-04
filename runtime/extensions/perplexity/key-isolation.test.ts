@@ -20,7 +20,22 @@ import { listBundledWebSearchProviders } from "../../src/plugins/bundled-web-sea
 import { getProviderEnvVars } from "../../src/secrets/provider-env-vars.js";
 import { discoverProviderEnvironmentCandidates } from "../../src/vault/migration/provider-env.js";
 import { resolveWebToolConnection } from "../../src/web-search/connection.js";
+import { useBundledProviderPlugins } from "../../test/helpers/bundled-provider-plugins.js";
+import perplexityPlugin from "./index.js";
 import { PERPLEXITY_BASE_URL } from "./provider-catalog.js";
+
+// The Perplexity plugin through vitest's own import, not the plugin loader: when
+// resolveApiKeyForProvider finds no Perplexity key and falls through to
+// buildProviderMissingAuthMessageWithPlugin, the loader would otherwise
+// jiti-transpile extensions/perplexity/index.ts and the runtime source graph
+// behind it on one core (~84 s cold, timing out past 120 s in the rtext shard;
+// test/helpers/bundled-provider-plugins.ts).
+vi.mock("../../src/plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../../src/plugins/providers.runtime.js")>(),
+  ),
+);
+useBundledProviderPlugins([perplexityPlugin]);
 
 // Perplexity's Sonar is reachable on an OpenRouter key, and Perplexity is also a
 // chat provider. If an OpenRouter key ever served Perplexity, the first chat
