@@ -22,7 +22,7 @@ import { formatChainEntry, splitTrailingThinkingLevel } from "../../canon/chain-
 import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { listAgentHarnesses, setAgentHarness, type AgentHarnessRow } from "../agent-harness/store.js";
+import { rewriteAgentHarnessModels, type AgentHarnessRow } from "../agent-harness/store.js";
 import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import type { RoutingReferenceRewrite } from "../routing/store.js";
@@ -531,7 +531,7 @@ function walkConfigNode(
     }
   }
 
-  // Handle `{ primary, fallbacks }` objects (e.g. `agents.defaults.model`, `agents.list[].model`).
+  // Handle `{ primary, fallbacks }` model-choice objects (default and per-agent model lists).
   const handledPrimaryFallbacks =
     typeof node.primary === "string" || (Array.isArray(node.fallbacks) && node.fallbacks.length > 0);
   if (handledPrimaryFallbacks) {
@@ -650,7 +650,7 @@ export async function applySavedChoicesConfigRewrite(
 
 /**
  * Rewrite saved router model choices in `1p.db` `agent_harness` rows (`model` and `models`)
- * via the canonical `agent-harness/store.ts` reader & writer.
+ * via the canonical `agent-harness/store.ts` one-owner helper.
  */
 export async function rewriteHarnessAgentsSavedChoices(
   plan: MigratedModelRefPlan,
@@ -666,25 +666,44 @@ export async function rewriteHarnessAgentsSavedChoices(
   if (!deps?.list && !deps?.set && shouldSkipGlobalStoresInVitest()) {
     return true;
   }
+  const rewriteModel = (model: string): string | undefined => {
+    const moved = rewriteMigratedModelEntry(model, plan, profileMap, { expandChain: false });
+    return moved && moved[0] && moved[0] !== model ? moved[0] : undefined;
+  };
+  const rewriteModels = (models: readonly string[]): string[] | undefined =>
+    rewriteMigratedModelChain(models, plan, profileMap);
+
+  if (!deps?.list && !deps?.set) {
+    try {
+      await rewriteAgentHarnessModels({ rewriteModel, rewriteModels });
+      return true;
+    } catch (err) {
+      log.warn(`evt=virtual_account_saved_choices_harness_rewrite_failed err=${String(err)}`);
+      return false;
+    }
+  }
+
   let rows: AgentHarnessRow[];
   try {
-    rows = (deps?.list ?? listAgentHarnesses)();
+    rows = deps.list ? deps.list() : [];
   } catch (err) {
     log.warn(`evt=virtual_account_saved_choices_harness_read_failed err=${String(err)}`);
     return false;
   }
-  const setFn = deps?.set ?? setAgentHarness;
+  if (!deps.set) {
+    return true;
+  }
   for (const row of rows) {
     let changed = false;
     let nextModel = row.model;
     if (typeof row.model === "string" && row.model.trim()) {
-      const moved = rewriteMigratedModelEntry(row.model, plan, profileMap, { expandChain: false });
-      if (moved && moved[0] && moved[0] !== row.model) {
-        nextModel = moved[0];
+      const moved = rewriteModel(row.model);
+      if (moved) {
+        nextModel = moved;
         changed = true;
       }
     }
-    const movedModels = row.models.length > 0 ? rewriteMigratedModelChain(row.models, plan, profileMap) : undefined;
+    const movedModels = row.models.length > 0 ? rewriteModels(row.models) : undefined;
     const nextModels = movedModels ?? row.models;
     if (movedModels) {
       changed = true;
@@ -693,7 +712,7 @@ export async function rewriteHarnessAgentsSavedChoices(
       continue;
     }
     try {
-      await setFn({ ...row, model: nextModel, models: nextModels });
+      await deps.set({ ...row, model: nextModel, models: nextModels });
     } catch (err) {
       log.warn(`evt=virtual_account_saved_choices_harness_write_failed agent=${row.agentId} err=${String(err)}`);
       return false;
