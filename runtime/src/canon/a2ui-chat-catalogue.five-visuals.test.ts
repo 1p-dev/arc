@@ -653,7 +653,7 @@ describe("Visual 4: Timeline", () => {
     expect(read.rows[0]?.rawStart).toBe(Date.UTC(2026, 11, 4));
     expect(read.rows[0]?.rawEnd).toBe(Date.UTC(2026, 11, 4));
     // Inclusive calendar day span: 1 full day = 86_400_000 ms
-    expect(read.rows[0]!.end - read.rows[0]!.start).toBe(86_400_000);
+    expect(read.rows[0].end - read.rows[0].start).toBe(86_400_000);
     expect(read.today).toBe(Date.UTC(2026, 11, 8));
     expect(read.todayPosition).toBe("in");
 
