@@ -12,10 +12,13 @@
 
 import { harnessWaitOf } from "../../acp/harness-wait.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
-import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
+import { ensureAuthProfileStore, readStoredAccounts } from "../../agents/auth-profiles.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { isProfileInCooldown } from "../../agents/auth-profiles/usage.js";
-import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-account-fields.js";
+import {
+  formatVirtualAccountPlanLabel,
+  isVirtualAccountCredential,
+} from "../../agents/auth-profiles/virtual-account-fields.js";
 import { harnessRoutingScope } from "../../agents/harness-scope.js";
 import { normalizeProviderId, normalizeProviderIdForAuth } from "../../agents/provider-id.js";
 import { findHarnessRule } from "../../agents/routing/harness-rule.js";
@@ -27,6 +30,7 @@ import { harnessDefinitionOf, type HarnessTransportMode } from "../../canon/harn
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionAcpMeta, SessionAcpWaiting, SessionEntry } from "../../config/sessions/types.js";
 import { DEFAULT_ON_LIMIT, type RoutingOnLimit, type RoutingRule } from "../../config/types.model-routing.js";
+import { peekProviderUsageSnapshots } from "../../infra/provider-usage.load.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { harnessAccountsOf } from "../../sessions/session-account.js";
 import type { NodeListNode } from "../../shared/node-list-types.js";
@@ -73,8 +77,11 @@ export type HarnessReadyAccountPreview = {
   profileId: string;
   provider: string;
   label?: string;
+  planLabel?: string;
   state: "ready" | "cooling" | "parked" | "signed-out";
   via?: string;
+  viaLabel?: string;
+  viaRef?: string;
 };
 
 export type HarnessPoolView = {
@@ -311,6 +318,13 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
         );
     const readyAccounts: HarnessReadyAccountPreview[] = [];
     if (bound && store) {
+      const storedAccounts = readStoredAccounts(store);
+      const usagePlanByProfile = new Map<string, { plan: string; viaRef: string }>();
+      for (const snap of peekProviderUsageSnapshots(deps.now)) {
+        if (snap.profileId && snap.plan && snap.viaRef && !snap.stale && !snap.error) {
+          usagePlanByProfile.set(snap.profileId, { plan: snap.plan, viaRef: snap.viaRef });
+        }
+      }
       for (const profileId of bound.pool.accountOrder) {
         const cred = store.profiles[profileId];
         if (!cred || cred.type === "machine") {
@@ -318,10 +332,32 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
         }
         const provider = normalizeProviderId(cred.provider);
         const label = authProfileDisplayName(cred);
+        const isVirtual = isVirtualAccountCredential(cred);
+        const rawStoredAccount = storedAccounts[profileId];
+        const storedViaRef =
+          typeof rawStoredAccount?.details?.viaRef === "string" ? rawStoredAccount.details.viaRef.trim() : undefined;
+        const validStoredAccount = isVirtual
+          ? storedViaRef === cred.via.ref
+            ? rawStoredAccount
+            : undefined
+          : rawStoredAccount;
+        const observedUsage = isVirtual ? usagePlanByProfile.get(profileId) : undefined;
+        const matchedUsagePlan =
+          isVirtual && cred.accountKind !== "api" && observedUsage && observedUsage.viaRef === cred.via.ref
+            ? observedUsage.plan
+            : undefined;
+        const planLabel = isVirtual
+          ? cred.accountKind === "api"
+            ? undefined
+            : formatVirtualAccountPlanLabel(
+                provider,
+                cred.display?.plan ?? validStoredAccount?.planLabel ?? validStoredAccount?.plan ?? matchedUsagePlan,
+              )
+          : validStoredAccount?.planLabel;
         const parked = isOperatorDisableActive(store.operatorDisabled?.[profileId], deps.now);
         const dead = hasTerminalOAuthRefreshEvidence(store.usageStats?.[profileId]?.oauthRefreshFailure);
         const cooling = isProfileInCooldown(store, profileId, deps.now);
-        const notServing = isVirtualAccountCredential(cred) && cred.display?.status === "not_serving";
+        const notServing = isVirtual && cred.display?.status === "not_serving";
         const state: HarnessReadyAccountPreview["state"] = parked
           ? "parked"
           : dead || notServing
@@ -334,8 +370,9 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
             profileId,
             provider,
             ...(label ? { label } : {}),
+            ...(planLabel ? { planLabel } : {}),
             state,
-            ...(isVirtualAccountCredential(cred) ? { via: cred.via.adapter } : {}),
+            ...(isVirtual ? { via: cred.via.adapter, viaLabel: cred.via.label, viaRef: cred.via.ref } : {}),
           });
         }
       }

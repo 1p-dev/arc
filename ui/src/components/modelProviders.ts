@@ -276,6 +276,8 @@ export const SIGN_IN_CREDENTIAL_TYPES: readonly string[] = ["oauth", "token"];
 export interface BillingEvidence {
   /** The credential type (`oauth`, `api_key`, `token`); absent on env rows, `api_key` on config rows. */
   type?: string;
+  /** Canonical account kind computed by the runtime (`"api" | "subscription" | "included"`). */
+  accountKind?: AccountKind;
   /** The operator marked this account on a plan when connecting it. */
   accountPlan?: boolean;
   /** The operator unticked "this account is on a plan" for this account. */
@@ -306,6 +308,8 @@ function catalogueBilling(account: unknown): {
 }
 
 export function isSubscriptionServed(evidence: BillingEvidence | undefined): boolean {
+  if (evidence?.accountKind === "subscription") return true;
+  if (evidence?.accountKind === "api" || evidence?.accountKind === "included") return false;
   const billing = catalogueBilling(evidence?.catalogueAccount);
   if (billing.plan === "always") return !(billing.planUnlessDeclined && evidence?.accountPlanDeclined === true);
   if (billing.plan === "oauth" && SIGN_IN_CREDENTIAL_TYPES.includes(evidence?.type ?? "")) return true;
@@ -321,13 +325,21 @@ export function isSubscriptionServed(evidence: BillingEvidence | undefined): boo
  * row says "subscription". Both describe the same provider and only one of them
  * can win the lookup.
  */
-function credentialRank(row: { source?: string; type?: string; accountPlan?: boolean }): number {
+function credentialRank(row: {
+  source?: string;
+  type?: string;
+  accountPlan?: boolean;
+  accountKind?: AccountKind;
+}): number {
   // Env and config rows never establish a billing story and must never negate
   // one: they carry no `type` at all. They fill in only when the provider has
   // no profile row -- agreed seam with the server half of #524.
   if (row.source && row.source !== "profile") return 0;
-  // The rows that can prove a subscription: a sign-in (OAuth, or a static
-  // sign-in token), or an account the operator marked on a plan.
+  // Explicit runtime accountKind wins over transport credential type (virtual
+  // subscription accounts carry `type: "api_key"` with `accountKind: "subscription"`,
+  // while API virtual accounts stay at rank 2).
+  if (row.accountKind === "api") return 2;
+  if (row.accountKind === "subscription" || row.accountKind === "included") return 3;
   if (SIGN_IN_CREDENTIAL_TYPES.includes(row.type ?? "") || row.accountPlan === true) return 3;
   if (row.type === "api_key" || row.type === "api-key") return 2;
   if (row.type) return 1; // some other typed profile row
@@ -358,7 +370,9 @@ function normaliseProviderId(provider: string): string {
  * full-screen picker and the composer popover, and a rule implemented twice is
  * a rule that drifts.
  */
-export function collapseProviderRows<T extends { provider: string; source?: string; type?: string; accountPlan?: boolean }>(
+export function collapseProviderRows<
+  T extends { provider: string; source?: string; type?: string; accountPlan?: boolean; accountKind?: AccountKind },
+>(
   rows: readonly T[] | null | undefined,
 ): Map<string, T> {
   const map = new Map<string, T>();

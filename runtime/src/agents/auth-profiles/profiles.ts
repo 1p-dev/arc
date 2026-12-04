@@ -1307,6 +1307,13 @@ export async function deleteAuthProfile(params: {
         type: credential.type,
       };
       delete store.profiles[params.profileId];
+      const storeWithAccounts = store as AuthProfileStore & { accounts?: Record<string, unknown> };
+      if (storeWithAccounts.accounts) {
+        delete storeWithAccounts.accounts[params.profileId];
+        for (const profileId of derived) {
+          delete storeWithAccounts.accounts[profileId];
+        }
+      }
       return true;
     },
   });
@@ -1420,7 +1427,7 @@ export async function deleteAuthProfilesForProvider(params: {
           store.lastGood = undefined;
         }
       }
-      // usageStats is keyed by profileId -- drop the accounts we just removed.
+      // usageStats and cached accounts entries are keyed by profileId -- drop the accounts we just removed.
       if (store.usageStats) {
         for (const profileId of removed) {
           if (profileId in store.usageStats) {
@@ -1430,6 +1437,15 @@ export async function deleteAuthProfilesForProvider(params: {
         }
         if (Object.keys(store.usageStats).length === 0) {
           store.usageStats = undefined;
+        }
+      }
+      const storeWithAccounts = store as AuthProfileStore & { accounts?: Record<string, unknown> };
+      if (storeWithAccounts.accounts) {
+        for (const profileId of removed) {
+          if (profileId in storeWithAccounts.accounts) {
+            delete storeWithAccounts.accounts[profileId];
+            changed = true;
+          }
         }
       }
       return changed;

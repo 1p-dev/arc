@@ -149,6 +149,8 @@ export type ProviderUsageSnapshot = {
   externalCooldown?: ProviderUsageExternalCooldown;
   /** Optional adapter/router transport display label (e.g. "CLIProxyAPI"), shown inside detail popups only. */
   viaLabel?: string;
+  /** Stable adapter-side account handle (`via.ref`), stamped on virtual-account snapshots. */
+  viaRef?: string;
   /** A harness's own sign-in on a paired computer (Antigravity CLI: one per computer, shared by the agents there),
    *  not an account of Arc's: it has no profileId, so no Used for answer and no cooldown of Arc's to clear (runtime
    *  `runtime/src/acp/harness-client/antigravity/usage.ts`). */
@@ -382,22 +384,25 @@ class ProviderUsageStore implements ProviderUsageExternalStore {
   };
 
   private start(): void {
-    this.statusUnsubscribe = this.gw.onStatus((status, error) => {
-      if (status === "connected") {
-        this.startPolling();
-        // Reconnect asks for the shared summary. Server-side account state owns
-        // eligibility and throttling, so this is deliberately not forced.
-        void this.request(false, true);
-      } else {
-        this.stopPolling();
-        this.clearFollowUp();
-        this.publish({
-          loading: false,
-          refreshing: false,
-          error: error ?? null,
-        });
-      }
-    });
+    this.statusUnsubscribe =
+      typeof this.gw.onStatus === "function"
+        ? this.gw.onStatus((status, error) => {
+            if (status === "connected") {
+              this.startPolling();
+              // Reconnect asks for the shared summary. Server-side account state owns
+              // eligibility and throttling, so this is deliberately not forced.
+              void this.request(false, true);
+            } else {
+              this.stopPolling();
+              this.clearFollowUp();
+              this.publish({
+                loading: false,
+                refreshing: false,
+                error: error ?? null,
+              });
+            }
+          })
+        : null;
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", this.onVisibilityChange);
     }

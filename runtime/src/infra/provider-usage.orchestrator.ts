@@ -265,6 +265,7 @@ function stripCoordinatorMetadata(snapshot: ProviderUsageSnapshot): ProviderUsag
 }
 
 function placeholderSnapshot(state: AccountState): ProviderUsageSnapshot {
+  const viaRef = state.auth.virtualAccount?.via.ref;
   return {
     provider: state.auth.provider,
     displayName: resolveUsageProviderLabel(state.auth.provider),
@@ -273,6 +274,7 @@ function placeholderSnapshot(state: AccountState): ProviderUsageSnapshot {
     accountId: state.auth.accountId,
     accountLabel: state.auth.displayName ?? state.auth.account?.email ?? state.auth.account?.name,
     ...(state.auth.viaLabel ? { viaLabel: state.auth.viaLabel } : {}),
+    ...(viaRef ? { viaRef } : {}),
     plan: state.auth.account?.planLabel ?? state.auth.account?.plan,
     ...(state.auth.usageKind ? { usageKind: state.auth.usageKind } : {}),
   };
@@ -283,6 +285,7 @@ function projectState(state: AccountState, now: number): ProviderUsageSnapshot {
   const currentAccountLabel = state.auth.displayName ?? state.auth.account?.email ?? state.auth.account?.name;
   const currentAccountId = state.auth.account?.accountId ?? state.auth.accountId;
   const viaLabel = state.auth.viaLabel ?? base.viaLabel;
+  const viaRef = base.viaRef ?? state.auth.virtualAccount?.via.ref;
   const stale =
     state.invalidated ||
     Boolean(state.refreshIssue) ||
@@ -295,6 +298,7 @@ function projectState(state: AccountState, now: number): ProviderUsageSnapshot {
     profileId: state.auth.profileId ?? base.profileId,
     accountLabel: currentAccountLabel ?? base.accountLabel,
     ...(viaLabel ? { viaLabel } : {}),
+    ...(viaRef ? { viaRef } : {}),
     accountId: currentAccountId ?? base.accountId,
     plan: base.plan ?? state.auth.account?.planLabel ?? state.auth.account?.plan,
     ...(status ? { status } : {}),
@@ -455,6 +459,13 @@ export class ProviderUsageOrchestrator {
           state.invalidated = true;
           state.nextRefreshAt = options.now;
           state.rateLimitFailures = 0;
+          if (viaRefChanged) {
+            state.lastSuccessful = undefined;
+            state.lastObserved = undefined;
+            state.observedAt = undefined;
+            state.lastSuccessAt = undefined;
+            state.refreshIssue = undefined;
+          }
         }
       }
       if (options.force) {

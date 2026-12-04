@@ -122,6 +122,62 @@ export function accountServiceLabel(info: Pick<PoolAccountDescriptor, "provider"
   return providerDisplayName(info.canonicalProvider ?? info.provider);
 }
 
+const CODEX_PLAN_CODE_LABELS: Readonly<Record<string, string>> = {
+  free: "Free",
+  plus: "Plus",
+  pro: "Pro",
+  team: "Team",
+  business: "Business",
+  enterprise: "Enterprise",
+  edu: "Edu",
+};
+
+const CLAUDE_PLAN_CODE_LABELS: Readonly<Record<string, string>> = {
+  free: "Claude Free",
+  pro: "Claude Pro",
+  max: "Claude Max",
+  "max 5x": "Claude Max 5x",
+  max_5x: "Claude Max 5x",
+  "max 20x": "Claude Max 20x",
+  max_20x: "Claude Max 20x",
+  team: "Claude Team",
+  enterprise: "Claude Enterprise",
+};
+
+const ANTIGRAVITY_PLAN_CODE_LABELS: Readonly<Record<string, string>> = {
+  free: "Free",
+  pro: "Pro",
+  ultra: "Ultra",
+  "ultra-lite": "Ultra Lite",
+};
+
+function formatPoolPlanLabel(
+  info: Pick<PoolAccountDescriptor, "provider" | "canonicalProvider">,
+  rawPlan: string | undefined,
+): string | undefined {
+  const cleaned = stripInternalViaIds(rawPlan);
+  if (!cleaned) return undefined;
+  const lower = cleaned.toLowerCase();
+  const key = accountServiceKey(info);
+  if (key === "openai-codex" || key === "codex") {
+    if (lower.startsWith("chatgpt ")) return cleaned;
+    const match = /^([a-z][a-z0-9_-]{0,23})(\s+\(\$[0-9.,]+\))?$/iu.exec(cleaned);
+    if (match) {
+      const known = CODEX_PLAN_CODE_LABELS[match[1].toLowerCase()];
+      if (known) return `ChatGPT ${known}${match[2] ?? ""}`;
+    }
+    return cleaned;
+  }
+  if (key === "anthropic" || key === "claude") {
+    if (lower.startsWith("claude ")) return cleaned;
+    return CLAUDE_PLAN_CODE_LABELS[lower] ?? cleaned;
+  }
+  if (key === "google-antigravity" || key === "antigravity") {
+    return ANTIGRAVITY_PLAN_CODE_LABELS[lower] ?? cleaned;
+  }
+  return cleaned;
+}
+
 /**
  * Concise tag shown on every flat account row:
  * - Synced virtual account: `<Service> · via <Router>` (plus optional plan tier)
@@ -147,7 +203,7 @@ export function accountRowTag(
   const rawPlan = info.account?.planLabel ?? opts.usagePlan;
   const plan =
     rawPlan && rawPlan.trim().toLowerCase() !== service.toLowerCase()
-      ? stripInternalViaIds(rawPlan)
+      ? formatPoolPlanLabel(info, rawPlan)
       : undefined;
 
   if (viaLabel && isViaAccount(info)) {

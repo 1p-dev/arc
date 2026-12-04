@@ -16,6 +16,7 @@ import {
   getModelCatalogRevision,
   subscribeModelCatalogRevision,
 } from "../gateway/modelCatalogRevision";
+import type { AccountKind } from "../lib/accountKind";
 import type { ModelAvailabilityInfo, ModelAvailabilityVerdict } from "../lib/modelAvailability";
 import type { ModelNotRoutable } from "../lib/notRoutable";
 
@@ -852,6 +853,8 @@ export interface ProviderMeta {
   catalogueBilling?: unknown;
   /** The provider is the platform's own, provided with Player One. */
   catalogueIncluded?: boolean;
+  /** Canonical account kind computed by the runtime (`"api" | "subscription" | "included"`). */
+  accountKind?: AccountKind;
   /** How the account bills, as the runtime's phrase (read it through `billingPhraseFromWire`). */
   billing?: unknown;
 }

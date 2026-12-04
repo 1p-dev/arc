@@ -117,6 +117,8 @@ export type ProviderUsageSnapshot = {
   accountLabel?: string;
   /** Optional transport adapter label (e.g. `"CLIProxyAPI"`) shown in popup detail, kept separate from `accountLabel`. */
   viaLabel?: string;
+  /** Stable adapter-side account handle (`via.ref`), stamped on virtual-account snapshots to prevent cross-account bleed. */
+  viaRef?: string;
   /** Provider account id (e.g. the ChatGPT account id), when known. */
   accountId?: string;
   /** Standard account status reported by the provider or transport adapter. */
@@ -156,9 +158,7 @@ export type ProviderUsageSnapshot = {
    * cooldowns so the UI and availability verdicts can explain a router-side hold truthfully).
    */
   externalCooldown?: ProviderUsageExternalCooldown;
-  /**
-   * The upstream account is resting on its own provider or harness cooldown until `until` (used by machine sign-ins).
-   */
+  /** The upstream account is resting on its own provider or harness cooldown until `until` (used by machine sign-ins). */
   resting?: { until: number; reason: string };
   // Per-account cooldown is NOT carried here: it is owned by the cooldown
   // subsystem and reaches the header via the cooldown RPCs (keyed by profileId).

@@ -51,6 +51,7 @@ function providerColor(provider: string): string {
 
 function credTypeBadge(meta: ProviderMeta): string {
   if (meta.source === "env") return "Env var";
+  if (meta.accountKind === "subscription") return "Subscription";
   if (meta.type === "oauth") return "OAuth";
   if (meta.type === "token") return "Token";
   if (meta.type === "api_key") return "API key";
