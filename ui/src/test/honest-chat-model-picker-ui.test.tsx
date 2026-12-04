@@ -162,13 +162,14 @@ function Harness({
   const appliedRef = useChatModelSessionSettingsAppliedRef();
   latestCtx = ctx;
 
+  const { notifyRunState } = ctx;
   useEffect(() => {
     startedRef.current = live;
     keyRef.current = live ? SESSION_KEY : null;
     queueRef.current = onQueued ?? null;
     appliedRef.current = onApplied ?? null;
-    ctx.notifyRunState(running);
-  }, [appliedRef, ctx, keyRef, live, onApplied, onQueued, queueRef, running, startedRef]);
+    notifyRunState(running);
+  }, [appliedRef, keyRef, live, notifyRunState, onApplied, onQueued, queueRef, running, startedRef]);
 
   return (
     <div>
@@ -179,7 +180,7 @@ function Harness({
 }
 
 beforeEach(() => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
   latestCtx = null;
   mocks.toastError.mockReset();

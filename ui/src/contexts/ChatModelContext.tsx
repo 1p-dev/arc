@@ -793,10 +793,14 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
       if (refusal) {
         // Soft refusal (`{ ok: true, modelRefused }`): keep state honest with
         // the server's kept model in `entry` and surface the truthful refusal
-        // notice instead of silently reverting.
+        // notice instead of silently reverting. Context-fit refusals (no
+        // policy reason / `MODEL_TOO_SMALL`) already write a durable transcript
+        // entry, so only policy/availability refusals fire an extra toast.
         setApplyError(refusal.message);
         setModelRefusal(refusal);
-        toast.error(refusal.message);
+        const isPolicyRefusal =
+          Boolean(refusal.reason) || (Boolean(refusal.kind) && refusal.kind !== "MODEL_TOO_SMALL");
+        if (isPolicyRefusal) toast.error(refusal.message);
         if (!runActiveRef.current) setPendingApply(false);
         return false;
       }
