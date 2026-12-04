@@ -1,3 +1,4 @@
+import { applyModelCooldownUpdate } from "../agents/auth-profiles/model-cooldowns.js";
 import { recordProfileModelCooldown } from "../agents/auth-profiles/usage.js";
 import { recordVirtualAccountFailureTrace } from "../agents/providers/outbound-transport.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -161,7 +162,18 @@ export async function attemptAccounts<T>(params: {
               now,
             });
           } catch {
-            // Best-effort persistence: never block failover on cooldown store write failure.
+            // Disk lock/write failed: still record in-memory so subsequent walk candidates skip this model.
+            const updatedStats = applyModelCooldownUpdate(walk.store.usageStats?.[account.profileId], {
+              modelId,
+              until: classified.retryAt,
+              reason: classified.reason,
+              traceId: classified.trace.traceId,
+              upstreamError: classified.trace.upstreamError,
+              now,
+            });
+            if (updatedStats) {
+              walk.store.usageStats = { ...walk.store.usageStats, [account.profileId]: updatedStats };
+            }
           }
         }
         lastWasLimit = true;

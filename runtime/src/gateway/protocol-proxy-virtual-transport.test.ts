@@ -1,4 +1,7 @@
+import { mkdtempSync, rmSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCliProxyVirtualAccountAdapter } from "../../extensions/cliproxy/src/virtual-account-adapter.js";
 import { clearCliProxyConnectionHealth } from "../../extensions/cliproxy/src/virtual-account-errors.js";
@@ -76,7 +79,10 @@ function inactivePool(store: AuthProfileStore, listed?: string[]): HarnessPool {
 }
 
 describe("protocol-proxy virtual account transport seam (/proxy/anthropic, /proxy/responses, /proxy/google)", () => {
+  let tempAgentDir: string;
+
   beforeEach(() => {
+    tempAgentDir = mkdtempSync(path.join(tmpdir(), "p1-5-proxy-vt-"));
     clearVirtualAccountAdaptersForTests();
     clearCliProxyConnectionHealth();
     clearVirtualAccountFailureTracesForTests();
@@ -87,11 +93,12 @@ describe("protocol-proxy virtual account transport seam (/proxy/anthropic, /prox
     clearVirtualAccountAdaptersForTests();
     clearCliProxyConnectionHealth();
     clearVirtualAccountFailureTracesForTests();
+    rmSync(tempAgentDir, { recursive: true, force: true });
     vi.restoreAllMocks();
   });
 
   it("wires /proxy/anthropic via accounts, records per-model modelCooldowns on 503 auth_unavailable, and rotates to sibling", async () => {
-    const now = 1_700_000_000_000;
+    const now = Date.now();
     const store: AuthProfileStore = {
       version: 1,
       profiles: {
@@ -118,6 +125,7 @@ describe("protocol-proxy virtual account transport seam (/proxy/anthropic, /prox
       modelId: "claude-sonnet-5-5",
       api: "anthropic-messages",
       cfg: ROUTER_CFG,
+      agentDir: tempAgentDir,
       store,
       now: () => now,
     });
@@ -193,7 +201,7 @@ describe("protocol-proxy virtual account transport seam (/proxy/anthropic, /prox
   });
 
   it("sets 20 s connectionHealth hold on network failure and fails over immediately to direct account without cooling sibling router accounts", async () => {
-    const now = 1_700_000_000_000;
+    const now = Date.now();
     const store: AuthProfileStore = {
       version: 1,
       profiles: {
@@ -227,6 +235,7 @@ describe("protocol-proxy virtual account transport seam (/proxy/anthropic, /prox
       modelId: "gpt-6-codex",
       api: "openai-responses",
       cfg: ROUTER_CFG,
+      agentDir: tempAgentDir,
       store,
       now: () => now,
     });
@@ -269,6 +278,7 @@ describe("protocol-proxy virtual account transport seam (/proxy/anthropic, /prox
       modelId: "gpt-6-codex",
       api: "openai-responses",
       cfg: ROUTER_CFG,
+      agentDir: tempAgentDir,
       store,
       now: () => now + 5_000,
     });
@@ -278,7 +288,7 @@ describe("protocol-proxy virtual account transport seam (/proxy/anthropic, /prox
   });
 
   it("wires /proxy/google via accounts onto /v1beta/models/<prefix>/<model>:<method> and records 429 Retry-After cooldowns", async () => {
-    const now = 1_700_000_000_000;
+    const now = Date.now();
     const store: AuthProfileStore = {
       version: 1,
       profiles: {
@@ -309,6 +319,7 @@ describe("protocol-proxy virtual account transport seam (/proxy/anthropic, /prox
       api: "google-generative-ai",
       apiKeyOnly: true,
       cfg: ROUTER_CFG,
+      agentDir: tempAgentDir,
       store,
       now: () => now,
     });
