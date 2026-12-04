@@ -27,13 +27,30 @@
 import fs from "node:fs";
 import path from "node:path";
 import { placeFor } from "../../acp/harness-client/place/place-for.js";
-import { harnessDefinition, type HarnessId } from "../../canon/harnesses/index.js";
+import { harnessDefinition, type HarnessId, isMachineSignedInHarness } from "../../canon/harnesses/index.js";
 import { isSamePath, isWithin, playerOneWorkspaceDir, resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
-import { readMachine } from "../../machines/store.js";
+import { listMachines, readMachine } from "../../machines/store.js";
 import type { MachineRecord } from "../../machines/types.js";
 import { agentProfileRowKey } from "../agent-profiles/store.js";
+import { readHarnessPoolValue } from "../routing/store.js";
 import { CREATABLE_HARNESSES } from "./creatable.js";
 import { type AgentHarnessRow, getAgentHarnessOrUnavailable, type UnavailableAgentHarness } from "./store.js";
+
+/** Read Mode 2 default Sidekick machine ID directly from routing store without pulling gateway/config into config/io's graph. */
+function readHarnessDefaultMachineId(harness: string): string | undefined {
+  try {
+    const raw = readHarnessPoolValue(harness);
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      const id = (raw as { defaultMachineId?: unknown }).defaultMachineId;
+      if (typeof id === "string" && id.trim().length > 0 && id.trim().length <= 200) {
+        return id.trim();
+      }
+    }
+  } catch {
+    // Best effort: fall back to undefined when routing store is unavailable.
+  }
+  return undefined;
+}
 
 /** The computer paired through Sidekick a harness agent runs on. */
 export type HarnessAgentMachine = { name: string; nodeId: string };
@@ -109,8 +126,31 @@ export function resolveHarnessAgentTarget(params: {
   if (!place.ok) {
     return { kind: "refused", error: place.error };
   }
-  const machine: HarnessAgentMachine | null =
+  let machine: HarnessAgentMachine | null =
     place.ref.kind === "sidekick" ? { name: place.ref.name, nodeId: place.ref.nodeId } : null;
+  // Mode 2 (`machine-signed-in`, e.g. Antigravity): when an agent has no per-agent machine pinned,
+  // honour the operator's explicit `defaultMachineId` from Admin > Harnesses (`harnesses.settings.set`).
+  if (machine === null && isMachineSignedInHarness(row.harness)) {
+    const defaultNodeId = (() => {
+      try {
+        return readHarnessDefaultMachineId(row.harness);
+      } catch {
+        return undefined;
+      }
+    })();
+    if (defaultNodeId) {
+      const matched = (() => {
+        try {
+          return listMachines().find(
+            (candidate) => candidate.kind === "sidekick" && candidate.nodeId === defaultNodeId,
+          );
+        } catch {
+          return undefined;
+        }
+      })();
+      machine = { name: matched?.name ?? defaultNodeId, nodeId: defaultNodeId };
+    }
+  }
   if (machine !== null && params.folder?.trim()) {
     return {
       kind: "refused",

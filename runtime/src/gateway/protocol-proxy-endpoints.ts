@@ -49,7 +49,7 @@ export type ProtocolProxyEndpoint = {
   countTokensPath?: string;
   /**
    * Full path of the model-listing route. On the Gemini wire a model's own calls are under it too:
-   * `<modelsPath>/<model>:generateContent` (`protocol-proxy-google-path.ts`).
+   * `<modelsPath>/<model>:generateContent` (`protocol-proxy-google-wire.ts`).
    */
   modelsPath: string;
   /** API key scope (api-keys-store.ts) required to call this endpoint. */

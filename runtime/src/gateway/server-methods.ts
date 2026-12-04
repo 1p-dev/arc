@@ -98,6 +98,7 @@ import { onboardHandlers } from "./server-methods/onboard.js";
 import { operatorHandlers } from "./server-methods/operator.js";
 import { platformStatusHandlers } from "./server-methods/platform-status.js";
 import { platformUpgradeHandlers } from "./server-methods/platform-upgrade.js";
+import { poolsHandlers } from "./server-methods/pools.js";
 import { projectAvatarHandlers } from "./server-methods/project-avatars.js";
 import { projectSetupHandlers } from "./server-methods/project-setup.js";
 import { projectsHandlers } from "./server-methods/projects.js";
@@ -319,6 +320,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...skillsRpcHandlers,
   ...cooldownsHandlers,
   ...harnessesHandlers,
+  ...poolsHandlers,
   ...faultsHandlers,
   ...configHandlers,
   ...wizardHandlers,

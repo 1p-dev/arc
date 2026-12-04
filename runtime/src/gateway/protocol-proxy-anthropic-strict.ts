@@ -17,7 +17,6 @@ import { resolveHarnessCaller } from "./harness-pool/caller.js";
 import type { Refusal } from "./harness-pool/limit-signal.js";
 import { logHarnessModelMapped } from "./harness-pool/model-id.js";
 import { openHarnessPool } from "./harness-pool/pool.js";
-import { routerUnreachableRefusal } from "./harness-pool/router-connection-health.js";
 import {
   outsideProfileRefusal,
   profiledSessionOfKey,
@@ -29,12 +28,8 @@ import { createAccountWalk } from "./protocol-proxy-account-walk.js";
 import { holdSwappedAnthropicBody } from "./protocol-proxy-anthropic-swap.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
 import { listProtocolProxyModels, type ProtocolProxyModel } from "./protocol-proxy-inference.js";
+import { priceProtocolProxyModel } from "./protocol-proxy-pricing.js";
 import { withoutSecret } from "./protocol-proxy-relay-scrub.js";
-import {
-  createRouterProxyTargetCache,
-  priceProtocolProxyModel,
-  type RouterProxyTarget,
-} from "./protocol-proxy-router-target.js";
 import {
   createIdleAbortScope,
   DEFAULT_MAX_BODY_BYTES,
@@ -609,8 +604,6 @@ async function tryAnthropicAccounts(params: {
   forward?: ProviderMessagesForward;
 }): Promise<AttemptResult> {
   const provider = params.model.provider;
-  const routerTargets = createRouterProxyTargetCache({ cfg: params.cfg, api: "anthropic-messages" });
-  const resolvedTargets = new Map<string, RouterProxyTarget>();
   // A harness's key names its pool: the account it keeps, what it does at a limit, the session that waits. Any other
   // key gets the plain walk (`harness-pool/pool.ts`).
   // Its request names its harness's own conversation, where the harness declares one (Claude Code's session id): the
@@ -630,21 +623,7 @@ async function tryAnthropicAccounts(params: {
     cfg: params.cfg,
     ...(pool.store ? { store: pool.store } : {}),
     ...pool.walkOptions,
-    resolveRouterTarget: async ({ routerProvider, requestedProvider, requestedModelId, info }) => {
-      if (normalizeProviderId(routerProvider) === normalizeProviderId(requestedProvider)) {
-        return info.models.includes(requestedModelId)
-          ? { model: params.model, routerModelId: requestedModelId }
-          : undefined;
-      }
-      const found = await routerTargets.resolve({ routerProvider, requestedProvider, requestedModelId, info });
-      if (!found) {
-        return undefined;
-      }
-      resolvedTargets.set(info.profileId, found);
-      return { model: found.resolved.model, routerModelId: found.routerModelId };
-    },
   });
-  const path = params.route === "messages" ? "/v1/messages" : "/v1/messages/count_tokens";
   const result = await attemptAccounts<ServedAnthropicAttempt>({
     provider,
     modelId: params.model.id,
@@ -696,82 +675,35 @@ async function tryAnthropicAccounts(params: {
         return { refusal: { status: response.status, headers: response.headers, body: errorText } };
       }
 
-      const routerRoute = account.routerRoute;
-      const attemptProvider = normalizeProviderId(account.provider ?? provider);
-      const isRouterAttempt = routerRoute !== undefined || attemptProvider !== normalizeProviderId(provider);
-      let attemptModel = params.model;
-      let attemptUnpricedCost = params.unpricedCost;
-      let attemptForward = params.forward;
-      let attemptUrl = params.url;
-      let attemptEdited = params.edited;
-      let attemptRewritten = params.rewritten;
-      let wireModelId: string | undefined;
-
-      if (isRouterAttempt) {
-        const cached = account.profileId ? resolvedTargets.get(account.profileId) : undefined;
-        if (attemptProvider !== normalizeProviderId(provider) && !cached) {
-          throw new Error(`router target unavailable for ${attemptProvider}/${params.model.id}`);
-        }
-        if (cached) {
-          attemptModel = cached.resolved.model;
-          attemptUnpricedCost = cached.resolved.unpricedCost;
-          attemptForward = resolveMessagesForward(attemptModel, params.route, params.cfg);
-          const baseDefaultUrl = `${attemptModel.baseUrl.replace(/\/+$/, "")}${path}`;
-          attemptUrl = attemptForward?.upstreamUrl
-            ? attemptForward.upstreamUrl({ model: attemptModel, route: params.route })
-            : baseDefaultUrl;
-          if (new URL(attemptUrl).origin !== new URL(attemptModel.baseUrl).origin) {
-            log.warn(
-              `anthropic strict forward not sent for ${attemptModel.provider}/${attemptModel.id}: the upstream URL leaves the row's origin`,
-            );
-            throw new Error("the upstream URL leaves the row's origin");
-          }
-        }
-        if (routerRoute) {
-          wireModelId = `${routerRoute.prefix}/${routerRoute.routerModelId}`;
-          attemptEdited = { ...params.edited, model: wireModelId };
-          attemptRewritten = true;
-        }
-      }
-
-      let response: Response;
-      try {
-        response = await fetch(attemptUrl, {
-          method: "POST",
-          headers: upstreamHeadersFor({
-            req: params.req,
-            model: attemptModel,
-            apiKey: account.apiKey, // secret-scan-ok: the account's credential, never logged
-            route: params.route,
-            cfg: params.cfg,
-            forward: attemptForward,
-          }),
-          body: bodyForAccount({
-            raw: params.raw,
-            edited: attemptEdited,
-            rewritten: attemptRewritten,
-            ...(wireModelId ? { wireModelId } : {}),
-            apiKey: account.apiKey, // secret-scan-ok: the account's credential, never logged
-            model: attemptModel,
-            route: params.route,
-            forward: attemptForward,
-          }),
-          signal: params.scope.signal,
-        });
-      } catch (error) {
-        if (routerRoute && !params.scope.signal.aborted) {
-          return { refusal: routerUnreachableRefusal() };
-        }
-        throw error;
-      }
+      const response = await fetch(params.url, {
+        method: "POST",
+        headers: upstreamHeadersFor({
+          req: params.req,
+          model: params.model,
+          apiKey: account.apiKey, // secret-scan-ok: the account's credential, never logged
+          route: params.route,
+          cfg: params.cfg,
+          forward: params.forward,
+        }),
+        body: bodyForAccount({
+          raw: params.raw,
+          edited: params.edited,
+          rewritten: params.rewritten,
+          apiKey: account.apiKey, // secret-scan-ok: the account's credential, never logged
+          model: params.model,
+          route: params.route,
+          forward: params.forward,
+        }),
+        signal: params.scope.signal,
+      });
       params.scope.touch();
       if (response.ok) {
         return {
           served: {
             response,
-            model: attemptModel,
-            ...(attemptUnpricedCost ? { unpricedCost: attemptUnpricedCost } : {}),
-            forward: attemptForward,
+            model: params.model,
+            ...(params.unpricedCost ? { unpricedCost: params.unpricedCost } : {}),
+            forward: params.forward,
           },
         };
       }

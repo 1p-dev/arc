@@ -27,6 +27,9 @@ export function writeHarnessPoolRecord(harness: string, record: HarnessPoolRecor
     ...(record.out && record.out.length > 0 ? { out: record.out } : {}),
     ...(record.reporting ? { reporting: record.reporting } : {}),
     ...(record.connectors ? { connectors: record.connectors } : {}),
+    ...(record.poolId ? { poolId: record.poolId } : {}),
+    ...(record.routingProfile ? { routingProfile: record.routingProfile } : {}),
+    ...(record.defaultMachineId ? { defaultMachineId: record.defaultMachineId } : {}),
   });
 }
 

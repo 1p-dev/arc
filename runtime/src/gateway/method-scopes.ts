@@ -170,6 +170,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // A harness's pool for the Admin Harnesses page: its routing rule, its accounts' standing
     // (resting, can bill) and its sessions' accounts. No credential, no write.
     "harnesses.pool.get",
+    // Unified account pools list: no credentials, read-only summary with ready/account counts.
+    "pools.list",
     // Side-effect-free model discovery for the add-provider confirm step. READ
     // like providers.test: it persists nothing, and the key it sends only ever
     // goes to the operator-supplied/stored endpoint (no privilege escalation).
@@ -598,6 +600,12 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "teams.duplicate",
     "teams.update",
     "teams.delete",
+    // Unified account pools (D-1203): create/update/delete pools and assign project/agent pool bindings.
+    "pools.create",
+    "pools.update",
+    "pools.delete",
+    "pools.assignProject",
+    "pools.assignAgent",
     "teams.member.set",
     "teams.member.remove",
     // The rest of the session index and the typed Trash (plugin-migration

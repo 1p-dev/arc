@@ -39,6 +39,7 @@ const ADAPTER = { package: "@agentclientprotocol/codex-acp", version: CODEX_ACP_
  */
 export const CODEX_HARNESS = {
   id: "codex",
+  transportMode: "endpoint-routed",
   displayName: "Codex",
   description:
     "OpenAI's coding agent for the terminal. It can review uncommitted changes, a commit or a branch and report findings without touching your files. Arc cannot set it read-only.",
