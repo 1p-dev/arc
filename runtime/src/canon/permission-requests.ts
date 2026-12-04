@@ -139,6 +139,12 @@ import {
   type MemoryRequestChange,
 } from "./permission-requests-memory.js";
 import {
+  describePoolAssignChangeAsked,
+  describePoolAssignRequestOutcome,
+  normalizePoolAssignRequestChange,
+  type PoolAssignRequestChange,
+} from "./permission-requests-pool-assign.js";
+import {
   describeShareChangeAsked,
   describeShareRequestOutcome,
   normalizeShareRequestChange,
@@ -169,6 +175,7 @@ export const PERMISSION_REQUEST_KINDS = [
   "mcp-server",
   "harness-reach",
   "instructions-edit",
+  "pool-assign",
 ] as const;
 
 export type PermissionRequestKind = (typeof PERMISSION_REQUEST_KINDS)[number];
@@ -369,7 +376,8 @@ export type PermissionRequestChange =
   | ShareRequestChange
   | McpServerRequestChange
   | HarnessReachRequestChange
-  | InstructionsEditRequestChange;
+  | InstructionsEditRequestChange
+  | PoolAssignRequestChange;
 
 /**
  * What an `account-place` card shows beside the question, as the last step of adding an account shows it: every kind
@@ -429,7 +437,8 @@ export function permissionRequestKindIsInstanceWide(kind: PermissionRequestKind)
     kind === "harness-pool" ||
     kind === "trash-purge" ||
     kind === "share" ||
-    kind === "instructions-edit"
+    kind === "instructions-edit" ||
+    kind === "pool-assign"
   );
 }
 
@@ -821,6 +830,8 @@ export function normalizePermissionRequestChange(
       return normalizeHarnessReachRequestChange(raw);
     case "instructions-edit":
       return normalizeInstructionsEditRequestChange(raw);
+    case "pool-assign":
+      return normalizePoolAssignRequestChange(raw);
     default:
       return { ok: false, reason: 'kind must be "mode", "tools", "workspaces" or "sandbox-admin"' };
   }
@@ -906,6 +917,8 @@ export function describePermissionChangeAsked(change: PermissionRequestChange): 
       return describeHarnessReachChangeAsked(change);
     case "instructions-edit":
       return describeInstructionsEditChangeAsked(change);
+    case "pool-assign":
+      return describePoolAssignChangeAsked(change);
   }
 }
 
@@ -1030,6 +1043,9 @@ export function describePermissionRequestOutcome(
   }
   if (change.kind === "instructions-edit") {
     return describeInstructionsEditRequestOutcome(change, status);
+  }
+  if (change.kind === "pool-assign") {
+    return describePoolAssignRequestOutcome(change, status);
   }
   if (change.kind === "model-default") {
     if (change.setting === CHAT_ROUTE_SETTING) {

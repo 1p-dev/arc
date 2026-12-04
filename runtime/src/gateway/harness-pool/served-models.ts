@@ -30,15 +30,9 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { HarnessEndpointModel, HarnessEndpointModels } from "../../seat-keys/harness-session-registry.js";
 import { surfaceForModel } from "../protocol-proxy-endpoints.js";
 import { pluginFamilyReader, readHarnessPoolList } from "./list-store.js";
-import { type HarnessFamilyReader, type HarnessListedAccount, usableListedAccounts } from "./list.js";
+import { type HarnessFamilyReader, type HarnessListedAccount } from "./list.js";
 import { harnessListServes } from "./plan-account.js";
 import { readHarnessPoolProviders } from "./providers.js";
-import {
-  resolveRouterAccountFamily,
-  resolveRouterCanonicalModelId,
-  routerAccountServesProvider,
-  type RouterAccountFamilyInfo,
-} from "./router-family.js";
 import {
   type HarnessModelCandidate,
   type HarnessSessionCandidates,
@@ -105,11 +99,10 @@ type ListedModel = {
 
 type PoolLookup = {
   ready: (provider: string) => boolean;
-  routerAccounts: (provider: string) => RouterAccountFamilyInfo[];
 };
 
 /**
- * Lazy reader of the harness's pool standing and usable router-derived accounts. Accounts that cannot be read are no
+ * Lazy reader of the harness's pool standing. Accounts that cannot be read are no
  * reason to move along the profile: the session starts on the first model, as before profiles.
  */
 function createPoolLookup(params: {
@@ -175,23 +168,6 @@ function createPoolLookup(params: {
   };
   return {
     ready: (provider) => standing(provider) === "ready",
-    routerAccounts: (provider) => {
-      if (standing(provider) === "none") {
-        return [];
-      }
-      const loaded = load();
-      if (!loaded) {
-        return [];
-      }
-      const out: RouterAccountFamilyInfo[] = [];
-      for (const profileId of usableListedAccounts(loaded.list, provider, loaded.store)) {
-        const info = resolveRouterAccountFamily(loaded.store, profileId);
-        if (info && !info.disabledInRouter && info.models.length > 0 && routerAccountServesProvider(info, provider)) {
-          out.push(info);
-        }
-      }
-      return out;
-    },
   };
 }
 
@@ -249,35 +225,6 @@ export async function readHarnessEndpointModels(params: {
     const key = `${provider}/${entry.model.id}`;
     if (candidates.providers.includes(provider) && !byKey.has(key)) {
       byKey.set(key, { ...entry.model, provider });
-    }
-  }
-  // Router-only and mixed installs: when a candidate provider has usable router-derived accounts in this harness's
-  // list (ready or resting), project matching router rows onto their canonical provider/model id without shadowing
-  // any direct row already present in `byKey`.
-  for (const provider of candidates.providers) {
-    const routerInfos = pool.routerAccounts(provider);
-    if (routerInfos.length === 0) {
-      continue;
-    }
-    for (const entry of listed) {
-      const entryProvider = normalizeProviderId(entry.model.provider);
-      let canonicalId: string | undefined;
-      for (const info of routerInfos) {
-        if (normalizeProviderId(info.routerProvider) !== entryProvider) {
-          continue;
-        }
-        canonicalId = resolveRouterCanonicalModelId({ info, targetProvider: provider, routerModel: entry.model });
-        if (canonicalId) {
-          break;
-        }
-      }
-      if (!canonicalId) {
-        continue;
-      }
-      const key = `${provider}/${canonicalId}`;
-      if (!byKey.has(key)) {
-        byKey.set(key, { ...entry.model, provider, id: canonicalId });
-      }
     }
   }
   const several = candidates.providers.length > 1;

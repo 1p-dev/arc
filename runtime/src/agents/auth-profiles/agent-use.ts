@@ -21,70 +21,8 @@ import { isMachineSignInProvider } from "../../canon/machine-sign-in.js";
 import { curatedProviderAccount } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveProviderAgentUseSwitchWithPlugin } from "../../plugins/provider-runtime.js";
-import { normalizeProviderId } from "../provider-id.js";
-import {
-  getRouterDerivedAccounts,
-  getRouterManagementView,
-  isRouterDerivedProfile,
-} from "../providers/router-management-view.js";
-import { resolveRouterServiceFamily } from "../providers/router-service-family.js";
-import { isRouterSubscriptionAccount } from "./owner-billing-read.js";
 import { updateAuthProfileStoreWithLock } from "./store.js";
 import type { AuthProfileCredential, AuthProfileStore } from "./types.js";
-
-type RouterDerivedAgentUseLookup =
-  | { kind: "subscription"; canonicalProvider?: string }
-  | { kind: "cold" }
-  | { kind: "stored-setting"; canonicalProvider?: string };
-
-function routerDerivedAgentUseLookup(
-  store: Pick<AuthProfileStore, "profiles" | "agentUse"> | undefined,
-  profileId: string | undefined,
-): RouterDerivedAgentUseLookup | undefined {
-  if (!store?.profiles || !profileId) {
-    return undefined;
-  }
-  const storedProfiles = store.profiles as Record<string, unknown>;
-  if (!isRouterDerivedProfile(storedProfiles, profileId)) {
-    return undefined;
-  }
-  const entry = store.profiles[profileId];
-  if (!entry) {
-    return undefined;
-  }
-  const routerProvider = normalizeProviderId(entry.provider);
-  if (!routerProvider) {
-    return undefined;
-  }
-  const hasStoredSetting = store.agentUse?.[profileId] !== undefined;
-  const view = getRouterManagementView(routerProvider);
-  if (!view) {
-    // Management view is cold (e.g. right after gateway startup): treat derived profiles as carrying the
-    // switch so `agentsMayUseAccount` fails closed (default off) rather than silently allowing off or unknown accounts.
-    return { kind: "cold" };
-  }
-  const account = getRouterDerivedAccounts(routerProvider, { storedProfiles }).find(
-    (candidate) => candidate.profileId === profileId,
-  );
-  if (!account) {
-    return hasStoredSetting ? { kind: "stored-setting" } : { kind: "cold" };
-  }
-  const mgmtAccount = view.accounts.find((candidate) => candidate.ref === account.ref);
-  const family = resolveRouterServiceFamily(account.type);
-  if (isRouterSubscriptionAccount(mgmtAccount)) {
-    return {
-      kind: "subscription",
-      ...(family.canonicalProvider ? { canonicalProvider: family.canonicalProvider } : {}),
-    };
-  }
-  if (hasStoredSetting) {
-    return {
-      kind: "stored-setting",
-      ...(family.canonicalProvider ? { canonicalProvider: family.canonicalProvider } : {}),
-    };
-  }
-  return undefined;
-}
 
 type VirtualAccountAgentUseMeta = {
   accountKind?: "api" | "subscription" | "included";
@@ -109,7 +47,7 @@ function readVirtualAccountAgentUseMeta(
   return accountKind ? { accountKind } : {};
 }
 
-/** Whether this account is a sign-in (direct, routed virtual subscription/included, or legacy router-derived subscription), which carries the switch. */
+/** Whether this account is a sign-in (direct or routed virtual subscription/included), which carries the switch. */
 export function carriesAgentUseSwitch(
   entry: AuthProfileCredential | undefined,
   store?: Pick<AuthProfileStore, "profiles" | "agentUse">,
@@ -125,7 +63,7 @@ export function carriesAgentUseSwitch(
     }
     return Boolean(profileId && store?.agentUse?.[profileId] !== undefined);
   }
-  return Boolean(entry && routerDerivedAgentUseLookup(store, profileId));
+  return false;
 }
 
 /**
@@ -189,14 +127,7 @@ export function accountAgentUse(store: AuthProfileStore, profileId: string): Age
     }
     return agentUseOfProvider(entry.provider, setting);
   }
-  const routerLookup = routerDerivedAgentUseLookup(store, profileId);
-  if (!routerLookup) {
-    return undefined;
-  }
-  if (routerLookup.kind === "cold") {
-    return resolveAgentUse({ ...(setting ? { setting } : {}), provider: { default: "off" } });
-  }
-  return agentUseOfProvider(routerLookup.canonicalProvider ?? entry.provider, setting);
+  return undefined;
 }
 
 /** Whether agents may use this account: yes for one with no switch (a key), else what its switch says. */

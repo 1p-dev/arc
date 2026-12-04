@@ -23,18 +23,13 @@
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { normalizeProviderId } from "../../agents/provider-id.js";
 import { prepareProviderDispatch } from "../../agents/providers/provider-dispatch-prepare.js";
-import { isRouterDerivedProfile } from "../../agents/providers/router-management-view.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { createAccountWalk } from "../protocol-proxy-account-walk.js";
 import { carriesNonApiKeyCredential } from "../protocol-proxy-carried-credentials.js";
 import { ProtocolRequestError } from "../protocol-proxy-errors.js";
 import type { ProtocolProxyModel } from "../protocol-proxy-inference.js";
-import {
-  createRouterProxyTargetCache,
-  priceProtocolProxyModel,
-  type RouterProxyTarget,
-} from "../protocol-proxy-router-target.js";
+import { priceProtocolProxyModel } from "../protocol-proxy-virtual-transport.js";
 import type { HarnessCaller } from "./caller.js";
 import type { HarnessRequestView } from "./conversation.js";
 import { openHarnessPool, type HarnessPool } from "./pool.js";
@@ -76,16 +71,10 @@ export async function servedFromHarnessList(params: {
     return resolved;
   }
   const pinned = pool.walkOptions.restrictTo ?? pool.walkOptions.preferredProfile;
-  const resolvedIsRouterDerived =
-    resolved.profileId !== undefined &&
-    pool.store !== undefined &&
-    isRouterDerivedProfile(pool.store.profiles as Record<string, unknown>, resolved.profileId);
-  if (!pinned && resolved.profileId !== undefined && listed.includes(resolved.profileId) && !resolvedIsRouterDerived) {
+  if (!pinned && resolved.profileId !== undefined && listed.includes(resolved.profileId)) {
     params.onPool?.(pool);
     return resolved;
   }
-  const routerTargets = createRouterProxyTargetCache({ cfg });
-  const resolvedTargets = new Map<string, RouterProxyTarget>();
   const walk = createAccountWalk({
     provider: resolved.model.provider,
     // The account the list chooses is sent with this row: a sign-in only where it may (sign-in-destination.ts).
@@ -95,19 +84,6 @@ export async function servedFromHarnessList(params: {
     ...(pool.store ? { store: pool.store } : {}),
     ...pool.walkOptions,
     apiKeyOnly: !carriesNonApiKeyCredential(resolved.model, cfg),
-    resolveRouterTarget: async ({ routerProvider, requestedProvider, requestedModelId, info }) => {
-      if (normalizeProviderId(routerProvider) === normalizeProviderId(requestedProvider)) {
-        return info.models.includes(requestedModelId)
-          ? { model: resolved.model, routerModelId: requestedModelId }
-          : undefined;
-      }
-      const found = await routerTargets.resolve({ routerProvider, requestedProvider, requestedModelId, info });
-      if (!found) {
-        return undefined;
-      }
-      resolvedTargets.set(info.profileId, found);
-      return { model: found.resolved.model, routerModelId: found.routerModelId };
-    },
   });
   const account = await walk.next();
   if (!account?.profileId) {
@@ -123,19 +99,15 @@ export async function servedFromHarnessList(params: {
     );
   }
   const targetProvider = normalizeProviderId(account.provider ?? resolved.model.provider);
-  const cachedTarget = resolvedTargets.get(account.profileId);
-  const effectiveResolved = cachedTarget?.resolved ?? resolved;
   const effectiveModel =
-    account.profileId !== resolved.profileId ||
-    account.routerRoute ||
-    targetProvider !== normalizeProviderId(resolved.model.provider)
+    account.profileId !== resolved.profileId || targetProvider !== normalizeProviderId(resolved.model.provider)
       ? priceProtocolProxyModel(
-          effectiveResolved.model,
+          resolved.model,
           account.profileId,
           { agentDir: walk.agentDir, loadStore: () => walk.store },
-          effectiveResolved.unpricedCost,
+          resolved.unpricedCost,
         )
-      : effectiveResolved.model;
+      : resolved.model;
   // What the provider needs read for the account the list chose, as resolution read it for the one it found (GitHub
   // Copilot: that account's API host; re-review of lane O, E).
   try {
@@ -153,17 +125,11 @@ export async function servedFromHarnessList(params: {
   }
   params.onPool?.(pool);
   return {
-    ...effectiveResolved,
+    ...resolved,
     id: resolved.id,
     model: effectiveModel,
     apiKey: account.apiKey, // secret-scan-ok -- the walk's credential going into the call, never logged
     profileId: account.profileId,
-    ...(account.routerRoute
-      ? {
-          routerRoute: { profileId: account.profileId, prefix: account.routerRoute.prefix },
-          routerConnectionFrom: account.routerRoute.from,
-        }
-      : {}),
   };
 }
 

@@ -8,8 +8,7 @@
 
 import { createHash } from "node:crypto";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
-import { isRouterDerivedProfile } from "../../agents/providers/router-management-view.js";
-import { resolveRouterAccountFamily } from "./router-family.js";
+import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-account-fields.js";
 
 const fingerprint = (value: string) => createHash("sha256").update(value).digest("hex").slice(0, 16);
 
@@ -26,17 +25,16 @@ export function credentialIdentity(store: AuthProfileStore, profileId: string): 
     credential.type === "api_key" ? credential.keyRef : credential.type === "token" ? credential.tokenRef : undefined;
   const secret =
     credential.type === "api_key" ? credential.key : credential.type === "token" ? credential.token : undefined;
-  // A derived router account's billing yes is bound to both the router client credential and the upstream routerRef,
-  // so rotating the router key or swapping the upstream account behind aN invalidates the yes.
-  if (isRouterDerivedProfile(store.profiles as Record<string, unknown>, profileId)) {
-    const metadataRef = typeof credential.metadata?.routerRef === "string" ? credential.metadata.routerRef.trim() : "";
-    const routerRef = metadataRef || resolveRouterAccountFamily(store, profileId)?.ref || "";
+  // A virtual account's billing yes is bound to its transport connection and remote account id,
+  // so rotating the connection key or swapping the upstream account behind a prefix invalidates the yes.
+  if (isVirtualAccountCredential(credential)) {
     const keyPart = ref?.id
       ? `ref:${ref.source}:${ref.provider}:${ref.id}`
       : secret
         ? `key:${fingerprint(secret)}`
         : "";
-    return routerRef || keyPart ? `router:${fingerprint(`${keyPart}:${routerRef}`)}` : undefined;
+    const viaPart = `${credential.via.adapterId}:${credential.via.connectionProfileId}:${credential.via.remoteAccountId}`;
+    return `virtual:${fingerprint(`${keyPart}:${viaPart}`)}`;
   }
   if (ref?.id) {
     return `ref:${fingerprint(`${ref.source}:${ref.provider}:${ref.id}`)}`;

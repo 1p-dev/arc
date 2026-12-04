@@ -12,7 +12,8 @@ import { checkGovernor, getResourceGovernorStatus } from "../infra/resource-gove
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { getTurnBudgetSnapshot } from "../process/turn-budget.js";
-import { inheritSessionProjectId } from "../projects/store.js";
+import { getSessionProjectId, inheritSessionProjectId } from "../projects/store.js";
+import { resolveInheritedPoolIdForChild } from "./routing/active-pool.js";
 import { isValidAgentId, isCronSessionKey, normalizeAgentId, parseAgentSessionKey } from "../routing/session-key.js";
 import { type InputProvenance, runtimeNoticeInputProvenance } from "../sessions/input-provenance.js";
 import {
@@ -831,12 +832,25 @@ export async function spawnSubagentDirect(
     }
   };
 
+  const inheritedPoolId = resolveInheritedPoolIdForChild({
+    parentSessionPoolId: requesterEntry?.poolId,
+    parentSessionPoolAssignedBy: requesterEntry?.poolAssignedBy,
+    parentAgentId: requesterAgentId,
+    parentProjectId: (() => {
+      try {
+        return getSessionProjectId(requesterInternalKey)?.trim();
+      } catch {
+        return undefined;
+      }
+    })(),
+  });
   const initialChildSessionPatch: Record<string, unknown> = {
     // This patch makes the child's row, and only a row that does not exist
     // yet: a key that already has one is refused under the store lock, before
     // anything is written. Every cleanup below deletes a row this call made.
     failIfExists: true,
     spawnDepth: childDepth,
+    ...(inheritedPoolId ? { poolId: inheritedPoolId, poolAssignedBy: "inherited" as const } : {}),
     // Rides the patch that creates the row, so a description never needs a
     // round trip of its own and is unwound with the row if the patch fails.
     ...(chatDescription ? { description: chatDescription } : {}),

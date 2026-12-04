@@ -18,6 +18,14 @@ import {
   resolveSubagentConfiguredModelSelection,
 } from "../agents/model-selection.js";
 import { normalizeProviderIdForAuth } from "../agents/provider-id.js";
+import { checkCrossPayerPoolAccess } from "../agents/routing/active-pool.js";
+import {
+  DEFAULT_ACCOUNT_POOL_ID,
+  DEFAULT_ACCOUNT_POOL_NAME,
+  normalizeAccountPoolId,
+  readAccountPool,
+} from "../agents/routing/pools-store.js";
+import { getProject, getSessionProjectId } from "../projects/store.js";
 import { isKnownRole } from "../agents/routing/roles.js";
 import { noteVoiceRoutingModelSelection } from "../agents/routing/voice-session.js";
 import {
@@ -916,6 +924,76 @@ export async function applySessionsPatchToStore(params: {
     }
   }
 
+  // Account pool binding on the session/task (D-1203; `null` clears back to agent/project/default inheritance).
+  if ("poolId" in patch) {
+    const rawPool = patch.poolId;
+    if (rawPool === null) {
+      delete next.poolId;
+      delete next.poolAssignedBy;
+    } else if (rawPool !== undefined) {
+      let normalizedPoolId: string;
+      try {
+        normalizedPoolId = normalizeAccountPoolId(rawPool);
+      } catch {
+        return invalid("invalid poolId");
+      }
+      const requestedAssignedBy =
+        "poolAssignedBy" in patch && patch.poolAssignedBy !== null && patch.poolAssignedBy !== undefined
+          ? patch.poolAssignedBy
+          : undefined;
+      // An agent-initiated patch (`initiatedBy: "agent"`) can never claim `"operator"` authority,
+      // and may only stamp `"inherited"` when creating a new child session with explicit parentage.
+      const isNewChildWithParentage = !existing && Boolean(next.spawnedBy || next.parentSessionKey);
+      const assignedBy =
+        patch.initiatedBy === "agent"
+          ? requestedAssignedBy === "inherited" && isNewChildWithParentage
+            ? "inherited"
+            : "agent"
+          : (requestedAssignedBy ?? "operator");
+      // Defense-in-depth cross-payer guard: an agent-initiated session patch may only pick a pool
+      // inside its project's allowedPools (or "default" when unset). Crossing outside requires an
+      // operator confirmation card (`pool-assign`), applied with poolAssignedBy: "operator".
+      if (assignedBy === "agent") {
+        const targetPool =
+          normalizedPoolId === DEFAULT_ACCOUNT_POOL_ID
+            ? (readAccountPool(DEFAULT_ACCOUNT_POOL_ID) ?? {
+                id: DEFAULT_ACCOUNT_POOL_ID,
+                name: DEFAULT_ACCOUNT_POOL_NAME,
+                isDefault: true,
+              })
+            : readAccountPool(normalizedPoolId);
+        if (!targetPool) {
+          return invalid(`account pool "${normalizedPoolId}" does not exist`);
+        }
+        const project = (() => {
+          try {
+            const projectId = getSessionProjectId(storeKey);
+            return projectId ? getProject(projectId) : null;
+          } catch {
+            return null;
+          }
+        })();
+        const access = checkCrossPayerPoolAccess({ requestedPool: targetPool, project });
+        if (!access.allowed) {
+          return invalid(
+            `cross_payer_confirmation_required: account pool "${access.requestedPoolName}" (${access.payerSummary}) is outside this project's allowed pools (${access.allowedPools.join(", ")}); request operator confirmation before switching payers`,
+          );
+        }
+      }
+      next.poolId = normalizedPoolId;
+      next.poolAssignedBy = assignedBy;
+    }
+  } else if ("poolAssignedBy" in patch) {
+    if (patch.initiatedBy === "agent") {
+      return invalid("agents cannot change poolAssignedBy directly");
+    }
+    if (patch.poolAssignedBy === null) {
+      delete next.poolAssignedBy;
+    } else if (patch.poolAssignedBy !== undefined && next.poolId) {
+      next.poolAssignedBy = patch.poolAssignedBy;
+    }
+  }
+
   // Auto for a chat that has not chosen: its next turn asks the decision
   // model for its model and effort and pins the answer (commands/agent.ts).
   // The spawns start their chats on Auto through here, so the refusals live
@@ -925,7 +1003,11 @@ export async function applySessionsPatchToStore(params: {
       const pinned = `${next.providerOverride ? `${next.providerOverride}/` : ""}${next.modelOverride}`;
       return invalid(`this chat is pinned to ${pinned}; Auto chooses only for a chat with no pinned model.`);
     }
-    const unavailable = autoModelUnavailable({ cfg, agentId: sessionAgentId });
+    const unavailable = autoModelUnavailable({
+      cfg,
+      agentId: sessionAgentId,
+      ...(next.poolId ? { poolId: next.poolId } : {}),
+    });
     if (unavailable) {
       return invalid(unavailable);
     }

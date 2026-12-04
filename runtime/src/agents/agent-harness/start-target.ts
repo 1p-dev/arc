@@ -27,9 +27,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { placeFor } from "../../acp/harness-client/place/place-for.js";
-import { harnessDefinition, type HarnessId } from "../../canon/harnesses/index.js";
+import { harnessDefinition, type HarnessId, isMachineSignedInHarness } from "../../canon/harnesses/index.js";
 import { isSamePath, isWithin, playerOneWorkspaceDir, resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
-import { readMachine } from "../../machines/store.js";
+import { readHarnessDefaultMachineId } from "../../gateway/harness-pool/machine-sessions.js";
+import { listMachines, readMachine } from "../../machines/store.js";
 import type { MachineRecord } from "../../machines/types.js";
 import { agentProfileRowKey } from "../agent-profiles/store.js";
 import { CREATABLE_HARNESSES } from "./creatable.js";
@@ -109,8 +110,31 @@ export function resolveHarnessAgentTarget(params: {
   if (!place.ok) {
     return { kind: "refused", error: place.error };
   }
-  const machine: HarnessAgentMachine | null =
+  let machine: HarnessAgentMachine | null =
     place.ref.kind === "sidekick" ? { name: place.ref.name, nodeId: place.ref.nodeId } : null;
+  // Mode 2 (`machine-signed-in`, e.g. Antigravity): when an agent has no per-agent machine pinned,
+  // honour the operator's explicit `defaultMachineId` from Admin > Harnesses (`harnesses.settings.set`).
+  if (machine === null && isMachineSignedInHarness(row.harness)) {
+    const defaultNodeId = (() => {
+      try {
+        return readHarnessDefaultMachineId(row.harness);
+      } catch {
+        return undefined;
+      }
+    })();
+    if (defaultNodeId) {
+      const matched = (() => {
+        try {
+          return listMachines().find(
+            (candidate) => candidate.kind === "sidekick" && candidate.nodeId === defaultNodeId,
+          );
+        } catch {
+          return undefined;
+        }
+      })();
+      machine = { name: matched?.name ?? defaultNodeId, nodeId: defaultNodeId };
+    }
+  }
   if (machine !== null && params.folder?.trim()) {
     return {
       kind: "refused",

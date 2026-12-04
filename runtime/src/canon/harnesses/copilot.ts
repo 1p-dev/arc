@@ -36,6 +36,7 @@ import type { HarnessDefinition } from "./types.js";
  */
 export const COPILOT_HARNESS = {
   id: "copilot",
+  transportMode: "endpoint-routed",
   displayName: "GitHub Copilot CLI",
   description:
     "GitHub's coding agent for the terminal. It runs its own subagents and reads AGENTS.md; its plan mode blocks file edits but is no guarantee.",
