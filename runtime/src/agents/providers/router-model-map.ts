@@ -7,6 +7,7 @@ import {
   SELF_HOSTED_DEFAULT_COST,
   SELF_HOSTED_DEFAULT_MAX_TOKENS,
 } from "../self-hosted-provider-defaults.js";
+import { stripEffortFromModelName } from "./effort-variant-folding.js";
 import { getOwnWireBaseUrl, isSupportedModelApi } from "./router-origin-guard.js";
 import type {
   DiscoveredRouterModelRaw,
@@ -65,18 +66,6 @@ const OWNED_BY_TO_PROVIDER: ReadonlyMap<string, string> = new Map<string, string
   ["zai", "zai"],
   ["zhipu", "zai"],
 ]);
-
-/** What a person reads for a level pinned in a router id (`model(xhigh)`). */
-const PINNED_EFFORT_LABELS: Readonly<Record<string, string>> = {
-  off: "Off",
-  minimal: "Minimal",
-  low: "Low",
-  medium: "Medium",
-  high: "High",
-  xhigh: "XHigh",
-  max: "Max",
-  adaptive: "Auto",
-};
 
 const DEFAULT_MATCHERS: Required<RouterModelMapMatchers> = {
   stripThinkingSuffix: true,
@@ -333,16 +322,13 @@ export function resolveRouterModelMapping(params: {
           ? defaultApi
           : "openai-completions";
   const wireBaseUrl = getOwnWireBaseUrl(wireBaseUrls, chosenApi);
-  const routerGivenName =
+  const rawRouterName =
     rawModel.displayName?.trim() ||
     (rawModel.name && rawModel.name.trim() !== routerId ? rawModel.name.trim() : undefined);
-  // A pinned id (`claude-opus-5-5(high)`) named from its canonical row says its level, so it never reads as the
-  // adjustable row beside it.
-  const pinnedLabel = stripped.pinnedEffort ? PINNED_EFFORT_LABELS[stripped.pinnedEffort] : undefined;
-  const displayName =
-    routerGivenName ||
-    (canonicalRow?.name && pinnedLabel ? `${canonicalRow.name} (${pinnedLabel})` : canonicalRow?.name) ||
-    routerId;
+  const routerGivenName = rawRouterName ? stripEffortFromModelName(rawRouterName) : undefined;
+  // Effort levels never appear in model names (Frank, 4 Dec 2026); pinned ids
+  // express their level solely through their fixed effort spec.
+  const displayName = routerGivenName || canonicalRow?.name || routerId;
 
   const routerContext =
     typeof rawModel.contextWindow === "number" && Number.isFinite(rawModel.contextWindow) && rawModel.contextWindow > 0

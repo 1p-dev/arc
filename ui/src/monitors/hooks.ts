@@ -686,6 +686,10 @@ export interface ModelChoice {
   off?: boolean;
   /** Optional human summary of what decided this row's eligibility/routing. */
   decidedBy?: string;
+  /** Option A effort-to-id dispatch map when effort-suffixed variants fold into this row. */
+  effortVariants?: Record<string, string>;
+  /** Underlying sibling model ids folded into this display row (always includes `id`). */
+  foldedIds?: string[];
 }
 
 /** One company and plan behind a router, as models.list's `routers` block carries it (runtime RouterUpstream). Its
