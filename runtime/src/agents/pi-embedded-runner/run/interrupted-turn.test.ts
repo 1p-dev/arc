@@ -393,7 +393,7 @@ describe("the closer says when the response was interrupted", () => {
       savedImages: [],
       sessionKey: "agent:main:aa:compact-test",
       sessionId: "compact-test",
-      storePath: undefined,
+      storePath: path.join(dir, "sessions.json"),
       sessionFile,
       timestamp: 3,
       appendedWithoutRun: true,
