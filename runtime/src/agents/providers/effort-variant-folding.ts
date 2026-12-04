@@ -129,7 +129,7 @@ function pickRepresentative<T extends FoldableModelRow>(bucket: readonly T[]): T
   if (bare) {
     return bare;
   }
-  let best = bucket[0]!;
+  let best = bucket[0];
   for (const candidate of bucket.slice(1)) {
     const bestParsed = parseEffortVariantId(best.id);
     const candParsed = parseEffortVariantId(candidate.id);
@@ -213,7 +213,7 @@ function buildCombinedEffort<T extends FoldableModelRow>(
       ? representative.effort
       : specs.find((spec) => spec.levels.some((l) => l !== "off"))) ?? representative.effort;
   const seed: EffortSpec = {
-    ...(baseSpec ?? { levels, native: levels[0]!, default: levels[0]! }),
+    ...(baseSpec ?? { levels, native: levels[0], default: levels[0] }),
     levels,
   };
   if (allowsAdaptive) {
@@ -221,7 +221,7 @@ function buildCombinedEffort<T extends FoldableModelRow>(
   } else {
     delete seed.adaptive;
   }
-  seed.default = clampEffortLevel(baseSpec?.default ?? levels[0]!, seed);
+  seed.default = clampEffortLevel(baseSpec?.default ?? levels[0], seed);
   seed.native = clampEffortLevel(baseSpec?.native ?? seed.default, seed);
   return seed;
 }
@@ -340,7 +340,10 @@ export function foldEffortVariantEntries<T extends FoldableModelRow>(
   const groupByMemberKey = new Map<string, FoldedEffortGroup>();
 
   for (const key of bucketOrder) {
-    const bucket = buckets.get(key)!;
+    const bucket = buckets.get(key);
+    if (!bucket || bucket.length === 0) {
+      continue;
+    }
     const hasEffortVariant = bucket.some((row) => parseEffortVariantId(row.id).effort !== undefined);
 
     if (bucket.length < 2 || !hasEffortVariant) {
