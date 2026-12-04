@@ -107,7 +107,7 @@ const MAX_DEFERRED_URL_TAIL = 256;
 const BEARER_HEADER_RE =
   /(?<![A-Za-z0-9_-])(?:Proxy-)?Authorization["']?[ \t]{0,16}[:=][ \t]{0,16}["']?Bearer[ \t]{1,16}/giu;
 const JSON_SECRET_FIELD_RE = /"([A-Za-z_][A-Za-z0-9_.-]{0,127})"[ \t]{0,16}:[ \t]{0,16}"/gu;
-const JSON_KEY_BOUNDARY_BEFORE = /[\s{,+\-]/u;
+const JSON_KEY_BOUNDARY_BEFORE = /[\s{,+-]/u;
 const YAML_SECRET_FIELD_LINE_START_RE =
   /(?:^|(?<=[\r\n]))(?:[+-](?=[ \t]*[A-Za-z_]))?[ \t]{0,32}(?:-[ \t]{1,8})?([A-Za-z_][A-Za-z0-9_.-]{0,127}):[ \t]{1,16}/gu;
 const YAML_SECRET_FIELD_AFTER_NL_RE =
