@@ -1,12 +1,15 @@
 import { resolveAgentDir, resolveDefaultAgentId, resolveSessionAgentId } from "../../agents/agent-scope.js";
+import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
 import { resolveFastModeState } from "../../agents/fast-mode.js";
 import { resolveModelAuthLabel } from "../../agents/model-auth-label.js";
+import { normalizeProviderId } from "../../agents/provider-id.js";
 import { listSubagentRunsForRequester } from "../../agents/subagent-registry.js";
 import { resolveInternalSessionKey, resolveMainSessionAlias } from "../../agents/tools/sessions-helpers.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { toAgentModelListLike } from "../../config/model-input.js";
 import type { SessionEntry, SessionScope } from "../../config/sessions.js";
 import { logVerbose } from "../../globals.js";
+import { isMeteredVirtualAccountCredential } from "../../infra/provider-usage.auth.js";
 import {
   formatUsageWindowSummary,
   loadProviderUsageSummary,
@@ -103,20 +106,42 @@ export async function buildStatusReply(params: {
         agentDir: statusAgentDir,
       })
     : selectedModelAuth;
-  const currentUsageProvider = (() => {
+  const statusProfileOverride = sessionEntry?.authProfileOverride?.trim() || undefined;
+  const { currentUsageProvider, meteredViaAccount } = (() => {
+    let builtIn: string | undefined;
     try {
-      return resolveUsageProviderId(provider);
+      builtIn = resolveUsageProviderId(provider);
     } catch {
-      return undefined;
+      builtIn = undefined;
     }
+    let hasMeteredVia = false;
+    try {
+      const store = ensureAuthProfileStore(statusAgentDir, { allowKeychainPrompt: false });
+      const targetProvider = normalizeProviderId(provider);
+      const candidateCreds = statusProfileOverride
+        ? [store.profiles[statusProfileOverride]]
+        : Object.values(store.profiles ?? {});
+      hasMeteredVia = candidateCreds.some(
+        (cred) =>
+          isMeteredVirtualAccountCredential(cred, { config: cfg }) &&
+          normalizeProviderId(cred.provider) === targetProvider,
+      );
+    } catch {
+      hasMeteredVia = false;
+    }
+    return {
+      currentUsageProvider: builtIn ?? (hasMeteredVia ? normalizeProviderId(provider) : undefined),
+      meteredViaAccount: hasMeteredVia,
+    };
   })();
   let usageLine: string | null = null;
   if (
     currentUsageProvider &&
-    shouldLoadUsageSummary({
-      provider: currentUsageProvider,
-      selectedModelAuth,
-    })
+    (meteredViaAccount ||
+      shouldLoadUsageSummary({
+        provider: currentUsageProvider,
+        selectedModelAuth,
+      }))
   ) {
     try {
       const usageSummaryTimeoutMs = 3500;
@@ -135,7 +160,10 @@ export async function buildStatusReply(params: {
           clearTimeout(usageTimeout);
         }
       });
-      const usageEntry = usageSummary.providers[0];
+      const usageEntry =
+        (statusProfileOverride
+          ? usageSummary.providers.find((entry) => entry.profileId === statusProfileOverride)
+          : undefined) ?? usageSummary.providers[0];
       if (usageEntry && !usageEntry.error && usageEntry.windows.length > 0) {
         const summaryLine = formatUsageWindowSummary(usageEntry, {
           now: Date.now(),

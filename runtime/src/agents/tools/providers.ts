@@ -21,6 +21,7 @@ import { ACCOUNT_USE_KINDS, isRoutingKind, ROUTING_KIND_LABELS, type RoutingKind
 import { JUDGEMENT_APIS } from "../../catalog/catalogue-format.js";
 import { curatedProviderBillingFacts } from "../../catalog/curated-models.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
+import { issueSharedRouterClearApproval } from "../../gateway/server-methods/shared-router-clear-approval.js";
 import {
   DECISIONS_API_META_KEY,
   DECISIONS_ENDPOINT_TYPE,
@@ -39,6 +40,7 @@ import { liveRetargetStores } from "../providers/retarget/stores.js";
 import { readAccountUsage } from "./account-usage-load.js";
 import { modelRoutingKey, type RoutingUnavailableModel } from "./model-routing-status.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
+import { raiseTakeOnApprovalCard, TAKE_ON_CARD_BUSY } from "./policy/take-on-card.js";
 import { executeAgentUse } from "./providers-agent-use.js";
 import { executeConnectRouter } from "./providers-connect-router.js";
 import { executeDisconnect } from "./providers-disconnect.js";
@@ -480,11 +482,6 @@ export function createProvidersTool(ctx?: {
             "connect_router (optional): replace an existing Arc-minted client key in place on the same router without disconnecting or resetting places/billing.",
         },
         dryRun: { type: "boolean", description: "retarget: list the references only." },
-        confirmSharedRouter: {
-          type: "boolean",
-          description:
-            "clear_cooldown (optional): set true only after the operator confirms resetting a cooldown on a remote/shared router (briefly disables and re-enables that account on the router).",
-        },
         confirm: CALL_CONFIRM_PROPERTIES.confirm,
         signInId: {
           type: "string",
@@ -1190,45 +1187,85 @@ export function createProvidersTool(ctx?: {
                 `'${providerId}' looks like an account id, not a provider id. Pass it as profileId to lift that one account; \`provider\` takes a bare provider id and lifts every account of it.`,
               );
             }
-            const confirmSharedRouter = params.confirmSharedRouter === true;
-            const clearPayload = {
-              ...(profileId ? { profileId } : { provider: providerId }),
-              ...(confirmSharedRouter ? { confirmSharedRouter: true } : {}),
+            // Never trust or forward an agent-supplied `confirmSharedRouter` boolean over loopback:
+            // remote/shared router cooldown resets require a real operator approval card redeemed
+            // via a scoped, server-verified one-shot token.
+            type CooldownClearHold = {
+              profileId: string;
+              routerStillHolding: boolean;
+              retryAt?: number;
+              note?: string;
+              requiresConfirm?: boolean;
+              upstreamNotChecked?: boolean;
             };
-            const cleared = await withLoopbackGateway(async (client) =>
-              client.request<{
-                ok?: boolean;
-                cleared?: string[];
-                routerHolds?: Array<{
-                  profileId: string;
-                  routerStillHolding: boolean;
-                  retryAt?: number;
-                  note?: string;
-                  requiresConfirm?: boolean;
-                }>;
-              }>("cooldowns.clear", clearPayload),
+            type CooldownClearResponse = {
+              ok?: boolean;
+              cleared?: string[];
+              routerHolds?: CooldownClearHold[];
+            };
+            const baseClearPayload = profileId ? { profileId } : { provider: providerId };
+            let cleared = await withLoopbackGateway(async (client) =>
+              client.request<CooldownClearResponse>("cooldowns.clear", baseClearPayload),
             );
-            const routerHolds = Array.isArray(cleared?.routerHolds) ? cleared.routerHolds : [];
-            const needsConfirm = routerHolds.some((hold) => hold.requiresConfirm === true);
-            if (profileId) {
-              return ok({
-                profileId,
-                ...(routerHolds.length > 0 ? { routerHolds } : {}),
-                note: needsConfirm
-                  ? "Arc cleared its own cooldowns for that account, but its remote/shared router still holds it in cooldown. Ask the operator to confirm and call clear_cooldown again with confirmSharedRouter=true to reset the router-side hold."
-                  : routerHolds.length > 0
-                    ? "Arc cleared its own cooldowns for that account, but the upstream router is still holding it (see routerHolds)."
-                    : "Cooldown lifted for that account only. The router will route to it again; it re-cools automatically if it is still over its limit.",
-              });
+            let routerHolds = Array.isArray(cleared?.routerHolds) ? cleared.routerHolds : [];
+            const confirmProfileIds = routerHolds
+              .filter((hold) => hold.requiresConfirm === true)
+              .map((hold) => hold.profileId);
+            let approvalOutcome: "yes" | "no" | "expired" | "busy" | "unavailable" | undefined;
+            if (confirmProfileIds.length > 0) {
+              const sessionKey = typeof ctx?.sessionKey === "string" ? ctx.sessionKey.trim() : "";
+              if (!sessionKey) {
+                approvalOutcome = "unavailable";
+              } else {
+                const accountList = confirmProfileIds.join(", ");
+                approvalOutcome = await raiseTakeOnApprovalCard({
+                  line: `Clear cooldown on upstream router for ${accountList} (briefly disables and re-enables the account on the router)?`,
+                  turn: ctx?.operatorDeviceTurn ?? { sessionKey, ...(requestedBy ? { agentId: requestedBy } : {}) },
+                  ...(requestedBy ? { agentId: requestedBy } : {}),
+                });
+                if (approvalOutcome === "yes") {
+                  const { token } = issueSharedRouterClearApproval({ profileIds: confirmProfileIds });
+                  cleared = await withLoopbackGateway(async (client) =>
+                    client.request<CooldownClearResponse>("cooldowns.clear", {
+                      ...baseClearPayload,
+                      sharedRouterApprovalToken: token,
+                    }),
+                  );
+                  routerHolds = Array.isArray(cleared?.routerHolds) ? cleared.routerHolds : [];
+                }
+              }
+            }
+            const stillHolding = routerHolds.some((hold) => hold.routerStillHolding === true);
+            const stillNeedsConfirm = routerHolds.some((hold) => hold.requiresConfirm === true);
+            const upstreamNotChecked = routerHolds.some((hold) => hold.upstreamNotChecked === true);
+            const scopeWords = profileId ? "that account" : "every account of that provider";
+            let note: string;
+            if (stillNeedsConfirm) {
+              if (approvalOutcome === "busy") {
+                note = `Arc cleared its own cooldowns for ${scopeWords}, but its upstream router still holds it. ${TAKE_ON_CARD_BUSY}`;
+              } else if (approvalOutcome === "no") {
+                note = `Arc cleared its own cooldowns for ${scopeWords}, but the operator declined resetting the upstream router hold (see routerHolds).`;
+              } else if (approvalOutcome === "expired") {
+                note = `Arc cleared its own cooldowns for ${scopeWords}, but the operator approval card for resetting the upstream router hold expired (see routerHolds).`;
+              } else {
+                note = `Arc cleared its own cooldowns for ${scopeWords}, but resetting the upstream router hold requires direct operator approval (use Admin -> Accounts or retry from an operator chat).`;
+              }
+            } else if (stillHolding) {
+              note = `Arc cleared its own cooldowns for ${scopeWords}, but the upstream router is still holding it (see routerHolds).`;
+            } else if (upstreamNotChecked) {
+              note = `Arc cleared its own cooldowns for ${scopeWords}, but the upstream router adapter has no cooldown-clear hook so upstream router state was not checked (see routerHolds).`;
+            } else if (profileId) {
+              note =
+                "Cooldown lifted for that account only. The router will route to it again; it re-cools automatically if it is still over its limit.";
+            } else {
+              note =
+                "Cooldown lifted for EVERY account of that provider. Each re-cools automatically if it is still over its limit; to lift a single account next time, pass profileId from action=cooldowns.";
             }
             return ok({
-              provider: providerId,
+              ...(profileId ? { profileId } : { provider: providerId }),
               ...(routerHolds.length > 0 ? { routerHolds } : {}),
-              note: needsConfirm
-                ? "Arc cleared its own cooldowns for every account of that provider, but a remote/shared router still holds one or more accounts. Ask the operator to confirm and call clear_cooldown again with confirmSharedRouter=true to reset router-side holds."
-                : routerHolds.length > 0
-                  ? "Arc cleared its own cooldowns for every account of that provider, but an upstream router is still holding one or more accounts (see routerHolds)."
-                  : "Cooldown lifted for EVERY account of that provider. Each re-cools automatically if it is still over its limit; to lift a single account next time, pass profileId from action=cooldowns.",
+              ...(approvalOutcome && approvalOutcome !== "yes" ? { approvalRequired: true, approvalOutcome } : {}),
+              note,
             });
           }
           case "test": {

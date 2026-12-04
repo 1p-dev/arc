@@ -440,4 +440,69 @@ describe("provider-usage via virtual account delegation", () => {
     expect(auths).toEqual([]);
     expect(mocks.usageAuthWithPlugin).not.toHaveBeenCalled();
   });
+
+  it("loads google-antigravity:via:cliproxy accounts directly without cold-loading a plugin or metering Mode 2 machine sign-ins", async () => {
+    mocks.usageKey.mockResolvedValue({
+      ok: true,
+      secret: MANAGEMENT_KEY, // secret-scan-ok: inert fixture
+      routerRoot: "https://router.example.test",
+    });
+    replaceRuntimeAuthProfileStoreSnapshots([
+      {
+        store: {
+          version: 1,
+          profiles: {
+            "cliproxy:default": { type: "api_key", provider: "cliproxy", key: ROUTER_CLIENT_KEY },
+            "google-antigravity:via:cliproxy:a8": makeVirtualProfile({
+              provider: "google-antigravity",
+              via: {
+                adapter: "cliproxy",
+                connectionProfileId: "cliproxy:default",
+                prefix: "a8",
+                ref: "d2-ref",
+                label: "CLIProxyAPI",
+              },
+            }),
+            "google-antigravity:node-pc": {
+              type: "machine",
+              provider: "google-antigravity",
+              nodeId: "node-pc",
+              status: "signed-in",
+              statusAt: Date.parse("2026-12-04T09:16:00Z"),
+            },
+          },
+        } as AuthProfileStore,
+      },
+    ]);
+
+    registerVirtualAccountAdapter(
+      makeStubAdapter(async (conn, via) => ({
+        provider: conn.upstreamProvider ?? "google-antigravity",
+        displayName: "Antigravity",
+        viaLabel: via.label,
+        windows: [
+          { label: "Gemini Models · 5h", usedPercent: 0, accountWide: false },
+          { label: "Gemini Models · Week", usedPercent: 45, accountWide: false },
+        ],
+      })),
+    );
+
+    const summary = await loadProviderUsageSummary({
+      providers: ["google-antigravity"],
+      config: {},
+      now: Date.parse("2026-12-04T09:16:00Z"),
+    });
+
+    expect(mocks.usageAuthWithPlugin).not.toHaveBeenCalled();
+    expect(summary.providers).toHaveLength(1);
+    expect(summary.providers[0]).toMatchObject({
+      provider: "google-antigravity",
+      profileId: "google-antigravity:via:cliproxy:a8",
+      viaLabel: "CLIProxyAPI",
+      windows: [
+        { label: "Gemini Models · 5h", usedPercent: 0, accountWide: false },
+        { label: "Gemini Models · Week", usedPercent: 45, accountWide: false },
+      ],
+    });
+  });
 });

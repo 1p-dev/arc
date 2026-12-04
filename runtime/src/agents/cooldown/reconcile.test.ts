@@ -134,6 +134,8 @@ describe("reconcileProviderUsageCooldowns", () => {
       store,
       profileId: PROFILE_ID,
       now: NOW,
+      observedAt: NOW,
+      clearModelCooldowns: true,
     });
     expect(fired).toEqual([{ type: "cleared", profileId: PROFILE_ID, provider: "openai-codex" }]);
   });
@@ -160,6 +162,8 @@ describe("reconcileProviderUsageCooldowns", () => {
       store,
       profileId: PROFILE_ID,
       now: NOW,
+      observedAt: NOW,
+      clearModelCooldowns: true,
     });
   });
 
@@ -417,6 +421,8 @@ describe("reconcileProviderUsageCooldowns", () => {
       store,
       profileId: PROFILE_ID,
       now: NOW,
+      observedAt: NOW,
+      clearModelCooldowns: true,
     });
   });
 });
@@ -484,5 +490,82 @@ describe("reconcileProviderUsageCooldowns with Anthropic extra usage", () => {
       expect.objectContaining({ profileId: ANTHROPIC_PROFILE_ID, until: RESET + 60_000, reason: "weekly-limit" }),
     );
     expect(mocks.syncUsageSummaryPaidExtra).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("reconcileProviderUsageCooldowns for multi-group Antigravity via accounts", () => {
+  const AG_PROFILE = "google-antigravity:via:cliproxy:a2";
+
+  it("benches an all-groups-blocked Antigravity account and clears it when all groups recover", async () => {
+    const store = makeStore({ [AG_PROFILE]: {} });
+    store.profiles[AG_PROFILE] = {
+      type: "api_key",
+      provider: "google-antigravity",
+      key: "router-client-key", // secret-scan-ok: inert fixture
+      accountKind: "subscription",
+      servedModels: ["gemini-3.1-pro"],
+      servedKinds: ["chat"],
+      via: {
+        adapter: "cliproxy",
+        connectionProfileId: "cliproxy:default",
+        prefix: "a2",
+        ref: "d1-ref",
+        label: "CLIProxyAPI",
+      },
+    };
+    mocks.loadAuthProfileStoreForRuntime.mockReturnValue(store);
+
+    const blockedSummary = makeSummary({
+      provider: "google-antigravity",
+      profileId: AG_PROFILE,
+      windows: [
+        { label: "Gemini Models · Week", usedPercent: 100, resetAt: COOLDOWN, blocked: true, accountWide: false },
+        {
+          label: "Claude and GPT models · Week",
+          usedPercent: 100,
+          resetAt: COOLDOWN,
+          blocked: true,
+          accountWide: false,
+        },
+      ],
+    });
+    blockedSummary.providers[0].status = "blocked";
+
+    await reconcileProviderUsageCooldowns(blockedSummary, NOW);
+    expect(mocks.markProfileUsageCooldown).toHaveBeenCalledWith({
+      store,
+      profileId: AG_PROFILE,
+      until: COOLDOWN,
+      reason: "weekly-limit",
+    });
+
+    vi.clearAllMocks();
+    store.usageStats![AG_PROFILE] = {
+      usageCooldownUntil: COOLDOWN,
+      usageCooldownReason: "weekly-limit",
+      lastFailureAt: NOW - 60_000,
+    };
+    mocks.loadAuthProfileStoreForRuntime.mockReturnValue(store);
+
+    const recoveredSummary = makeSummary({
+      provider: "google-antigravity",
+      profileId: AG_PROFILE,
+      windows: [
+        { label: "Gemini Models · 5h", usedPercent: 0, resetAt: RESET, accountWide: false },
+        { label: "Gemini Models · Week", usedPercent: 45, resetAt: COOLDOWN, accountWide: false },
+        { label: "Claude and GPT models · Week", usedPercent: 10, resetAt: COOLDOWN, accountWide: false },
+      ],
+    });
+    recoveredSummary.providers[0].status = "active";
+
+    const cleared = await reconcileProviderUsageCooldowns(recoveredSummary, NOW);
+    expect(cleared).toEqual([AG_PROFILE]);
+    expect(mocks.clearProfileUsageAndRateLimitCooldowns).toHaveBeenCalledWith({
+      store,
+      profileId: AG_PROFILE,
+      now: NOW,
+      observedAt: NOW,
+      clearModelCooldowns: true,
+    });
   });
 });

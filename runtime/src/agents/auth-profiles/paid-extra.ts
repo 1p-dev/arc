@@ -14,8 +14,22 @@
 import { PAID_EXTRA_METADATA_KEY } from "../../canon/billing-phrase.js";
 import type { ProviderUsageSnapshot, UsageSummary } from "../../infra/provider-usage.types.js";
 import { accountKindForCredential } from "../account-plan-predicate.js";
+import { normalizeProviderId } from "../provider-id.js";
 import { loadAuthProfileStoreForRuntime, updateAuthProfileStoreWithLock } from "./store.js";
-import type { AuthProfileStore } from "./types.js";
+import type { AuthProfileCredential, AuthProfileStore } from "./types.js";
+import { isVirtualAccountCredential } from "./virtual-account-fields.js";
+
+/**
+ * Optional identity assertion captured when the usage request started, so a
+ * delayed or reordered response can never persist `metadata.paidExtra` onto a
+ * profile slot that was replaced or re-bound to another account.
+ */
+export type PaidExtraExpectedIdentity = {
+  provider?: string;
+  isVirtual?: boolean;
+  viaRef?: string;
+  accountId?: string;
+};
 
 function desiredPaidExtraValue(snapshot: ProviderUsageSnapshot): "on" | "off" | undefined {
   if (!snapshot.profileId || snapshot.error || snapshot.refreshIssue || snapshot.stale === true) {
@@ -35,6 +49,40 @@ function isSubscriptionSignIn(store: AuthProfileStore, profileId: string): boole
   return accountKindForCredential(cred.provider, cred) === "subscription";
 }
 
+function matchesExpectedAccount(
+  cred: AuthProfileCredential,
+  snapshot: ProviderUsageSnapshot,
+  expected?: PaidExtraExpectedIdentity,
+): boolean {
+  const expectedProvider = normalizeProviderId(expected?.provider ?? snapshot.provider);
+  const actualProvider = normalizeProviderId(cred.provider);
+  if (expectedProvider && actualProvider && expectedProvider !== actualProvider) {
+    return false;
+  }
+  const actualVirtual = isVirtualAccountCredential(cred);
+  if (expected?.isVirtual !== undefined && actualVirtual !== expected.isVirtual) {
+    return false;
+  }
+  if (expected?.viaRef) {
+    if (!actualVirtual || cred.via.ref !== expected.viaRef) {
+      return false;
+    }
+  }
+  const expectedAccountId = expected?.accountId?.trim() || snapshot.accountId?.trim();
+  if (expectedAccountId) {
+    let actualAccountId: string | undefined;
+    if (actualVirtual) {
+      actualAccountId = cred.display?.accountId?.trim();
+    } else if (cred.type === "oauth" && "accountId" in cred && typeof cred.accountId === "string") {
+      actualAccountId = cred.accountId.trim();
+    }
+    if (actualAccountId && actualAccountId !== expectedAccountId) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Persist `metadata.paidExtra` for one authoritative per-profile usage snapshot when its
  * observed paid-extra state differs from what is stored. Returns true when a write occurred.
@@ -44,6 +92,7 @@ export async function syncProfilePaidExtraFromUsageSnapshot(
     snapshot: ProviderUsageSnapshot;
     store?: AuthProfileStore;
     agentDir?: string;
+    expectedIdentity?: PaidExtraExpectedIdentity;
   },
   deps: {
     loadStore?: (agentDir?: string) => AuthProfileStore;
@@ -59,7 +108,11 @@ export async function syncProfilePaidExtraFromUsageSnapshot(
   if (!isSubscriptionSignIn(currentStore, profileId)) {
     return false;
   }
-  const currentValue = currentStore.profiles[profileId]?.metadata?.[PAID_EXTRA_METADATA_KEY];
+  const currentCred = currentStore.profiles[profileId];
+  if (!currentCred || !matchesExpectedAccount(currentCred, params.snapshot, params.expectedIdentity)) {
+    return false;
+  }
+  const currentValue = currentCred.metadata?.[PAID_EXTRA_METADATA_KEY];
   const alreadyMatches =
     (nextValue === "on" && (currentValue === "on" || (currentValue as unknown) === true)) ||
     (nextValue === "off" && (currentValue === "off" || (currentValue as unknown) === false));
@@ -75,7 +128,7 @@ export async function syncProfilePaidExtraFromUsageSnapshot(
         return false;
       }
       const cred = fresh.profiles[profileId];
-      if (!cred) {
+      if (!cred || !matchesExpectedAccount(cred, params.snapshot, params.expectedIdentity)) {
         return false;
       }
       const existing = cred.metadata?.[PAID_EXTRA_METADATA_KEY];

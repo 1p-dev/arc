@@ -211,6 +211,8 @@ type LoadAccountsOptions = {
   now: number;
   force?: boolean;
   read: (auth: ProviderAuth) => Promise<ProviderUsageSnapshot>;
+  /** Invoked ONLY when a non-error snapshot is accepted for the current state generation. */
+  onCommit?: (snapshot: ProviderUsageSnapshot, auth: ProviderAuth) => void | Promise<void>;
 };
 
 function accountKey(auth: ProviderAuth): string {
@@ -438,12 +440,17 @@ export class ProviderUsageOrchestrator {
         };
         this.states.set(key, state);
       } else {
-        credentialChanged = auth.token.length > 0 && state.auth.token !== auth.token;
+        const viaRefChanged = auth.virtualAccount?.via.ref !== state.auth.virtualAccount?.via.ref;
+        const accountIdChanged =
+          (auth.account?.accountId ?? auth.accountId) !== (state.auth.account?.accountId ?? state.auth.accountId);
+        credentialChanged =
+          (auth.token.length > 0 && state.auth.token !== auth.token) || viaRefChanged || accountIdChanged;
         state.auth = auth;
         if (credentialChanged) {
-          // A newly issued credential is the one safe reason to bypass the old
-          // credential's request floor or auth-error backoff. Invalidate its
-          // generation so a late response cannot restore the signed-out state.
+          // A newly issued credential (or re-bound virtual account ref/accountId) is
+          // the one safe reason to bypass the old credential's request floor or
+          // auth-error backoff. Invalidate its generation so a late response cannot
+          // overwrite or persist metadata for the current account.
           state.epoch += 1;
           state.invalidated = true;
           state.nextRefreshAt = options.now;
@@ -458,7 +465,7 @@ export class ProviderUsageOrchestrator {
 
       if (!policy.scheduled) {
         if (!state.lastObserved) {
-          const pending = this.startRefresh(state, policy, options.now, options.read);
+          const pending = this.startRefresh(state, policy, options.now, options.read, options.onCommit);
           if (pending) {
             firstLoads.push(pending);
           }
@@ -468,8 +475,8 @@ export class ProviderUsageOrchestrator {
 
       const hadObservation = Boolean(state.lastObserved || state.lastSuccessful);
       const pending = credentialChanged
-        ? this.startRefreshAfterInFlight(state, policy, options.now, options.read)
-        : this.startRefresh(state, policy, options.now, options.read);
+        ? this.startRefreshAfterInFlight(state, policy, options.now, options.read, options.onCommit)
+        : this.startRefresh(state, policy, options.now, options.read, options.onCommit);
       if (pending && (!hadObservation || options.force || credentialChanged)) {
         firstLoads.push(pending);
       }
@@ -489,13 +496,14 @@ export class ProviderUsageOrchestrator {
     policy: ProviderUsagePolicy,
     now: number,
     read: (auth: ProviderAuth) => Promise<ProviderUsageSnapshot>,
+    onCommit?: (snapshot: ProviderUsageSnapshot, auth: ProviderAuth) => void | Promise<void>,
   ): Promise<void> | undefined {
     const obsolete = state.inFlight;
     if (!obsolete) {
-      return this.startRefresh(state, policy, now, read);
+      return this.startRefresh(state, policy, now, read, onCommit);
     }
     return obsolete.then(async () => {
-      await this.startRefresh(state, policy, now, read);
+      await this.startRefresh(state, policy, now, read, onCommit);
     });
   }
 
@@ -536,6 +544,7 @@ export class ProviderUsageOrchestrator {
     policy: ProviderUsagePolicy,
     now: number,
     read: (auth: ProviderAuth) => Promise<ProviderUsageSnapshot>,
+    onCommit?: (snapshot: ProviderUsageSnapshot, auth: ProviderAuth) => void | Promise<void>,
   ): Promise<void> | undefined {
     if (state.inFlight || now < state.nextRefreshAt) {
       return state.inFlight;
@@ -548,13 +557,16 @@ export class ProviderUsageOrchestrator {
     pending = this.gate
       .run(auth.provider, async () => await read(auth))
       .then(
-        (snapshot) => {
+        async (snapshot) => {
           // An empty token returns before loading the provider plugin (load.ts),
           // so only a read that carried a token actually warmed that provider.
           if (auth.token.length > 0 && this.states.get(state.key) === state) {
             this.warmProviders.add(auth.provider);
           }
-          this.commitSnapshot(state, epoch, policy, now, snapshot);
+          const accepted = this.commitSnapshot(state, epoch, policy, now, snapshot);
+          if (accepted && onCommit) {
+            await Promise.resolve(onCommit(snapshot, auth)).catch(() => {});
+          }
         },
         (error: unknown) => this.commitThrownError(state, epoch, policy, now, error),
       )
@@ -573,9 +585,9 @@ export class ProviderUsageOrchestrator {
     policy: ProviderUsagePolicy,
     now: number,
     snapshot: ProviderUsageSnapshot,
-  ): void {
+  ): boolean {
     if (state.epoch !== epoch || this.states.get(state.key) !== state) {
-      return;
+      return false;
     }
     const value = stripCoordinatorMetadata(snapshot);
     state.observedAt = now;
@@ -589,7 +601,7 @@ export class ProviderUsageOrchestrator {
       state.rateLimitFailures = 0;
       state.firstReadFailures = 0;
       state.nextRefreshAt = now + policy.normalIntervalMs;
-      return;
+      return true;
     }
 
     const refreshIssue = issueFromSnapshot(snapshot, now);
@@ -608,6 +620,7 @@ export class ProviderUsageOrchestrator {
     } else {
       state.nextRefreshAt = Math.max(now + policy.minimumIntervalMs, refreshIssue.retryAt ?? 0);
     }
+    return false;
   }
 
   private commitThrownError(

@@ -107,12 +107,27 @@ export async function reconcileProviderUsageCooldowns(
     if (
       typeof lastFailureAt === "number" &&
       Number.isFinite(lastFailureAt) &&
-      (!Number.isFinite(lastSuccessfulObservation) || lastSuccessfulObservation < lastFailureAt)
+      (!Number.isFinite(lastSuccessfulObservation) || lastSuccessfulObservation <= lastFailureAt)
     ) {
       continue;
     }
 
-    await clearProfileUsageAndRateLimitCooldowns({ store, profileId, now });
+    // Only clear per-model holds when the snapshot shows no blocked/full supplemental
+    // or group-scoped window; an account-level reading must never wipe a still-blocked
+    // supplemental model hold.
+    const hasBlockedScopedWindow = snapshot.windows.some(
+      (window) => window.accountWide === false && (window.usedPercent >= 100 || window.blocked === true),
+    );
+    const didClear = await clearProfileUsageAndRateLimitCooldowns({
+      store,
+      profileId,
+      now,
+      observedAt: lastSuccessfulObservation,
+      clearModelCooldowns: !hasBlockedScopedWindow,
+    });
+    if (didClear === false) {
+      continue;
+    }
     emitCooldownEvent({
       type: "cleared",
       profileId,

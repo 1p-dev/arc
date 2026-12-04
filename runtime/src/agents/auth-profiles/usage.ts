@@ -1122,50 +1122,112 @@ export function hasActiveUsageOrRateLimitCooldown(
 
 /**
  * Clear usage/rate-limit cooldown layers (`usageCooldownUntil`, transient `cooldownUntil`,
- * `modelCooldowns`, and `nextProbeAt`) when a fresh authoritative usage snapshot proves
- * quota has reopened. Preserves permanent/billing `disabledUntil` untouched. Lock-aware.
+ * covered `modelCooldowns`, and `nextProbeAt`) when a fresh authoritative usage snapshot
+ * proves quota has reopened. Preserves permanent/billing `disabledUntil` untouched.
+ *
+ * Lock-aware: when `observedAt` is supplied, rechecks strictly newer (`observedAt > lastFailureAt`)
+ * inside the cross-process store lock so a concurrent later 429 can never be erased.
+ * When `clearModelCooldowns` is `false` (or a predicate), uncovered model holds are preserved.
+ * Returns `true` ONLY when stored cooldown state actually changed.
  */
 export async function clearProfileUsageAndRateLimitCooldowns(params: {
   store: AuthProfileStore;
   profileId: string;
   now?: number;
+  observedAt?: number;
+  clearModelCooldowns?: boolean | ((modelId: string) => boolean);
   agentDir?: string;
-}): Promise<void> {
-  const { store, profileId, agentDir } = params;
+}): Promise<boolean> {
+  const { store, profileId, agentDir, observedAt } = params;
   const now = params.now ?? Date.now();
+  const clearModels = params.clearModelCooldowns ?? true;
+
+  const shouldClearModel = (modelId: string): boolean =>
+    typeof clearModels === "function" ? clearModels(modelId) : clearModels;
+
+  const canClearStats = (existing: ProfileUsageStats | undefined): boolean => {
+    if (!existing) {
+      return false;
+    }
+    if (observedAt !== undefined) {
+      if (!Number.isFinite(observedAt)) {
+        return false;
+      }
+      const lastFailureAt = existing.lastFailureAt;
+      if (typeof lastFailureAt === "number" && Number.isFinite(lastFailureAt) && observedAt <= lastFailureAt) {
+        return false;
+      }
+    }
+    const hasAccountCooldown =
+      (typeof existing.usageCooldownUntil === "number" &&
+        Number.isFinite(existing.usageCooldownUntil) &&
+        existing.usageCooldownUntil > now) ||
+      (typeof existing.cooldownUntil === "number" &&
+        Number.isFinite(existing.cooldownUntil) &&
+        existing.cooldownUntil > now);
+    if (hasAccountCooldown) {
+      return true;
+    }
+    const activeModels = pruneModelCooldowns(existing.modelCooldowns, now);
+    if (!activeModels) {
+      return false;
+    }
+    return Object.keys(activeModels).some((modelId) => shouldClearModel(modelId));
+  };
+
   const clear = (existing: ProfileUsageStats | undefined): ProfileUsageStats => {
     const keepDisableCounters =
       typeof existing?.disabledUntil === "number" &&
       Number.isFinite(existing.disabledUntil) &&
       existing.disabledUntil > now;
+    const activeModels = pruneModelCooldowns(existing?.modelCooldowns, now);
+    let remainingModels: ProfileUsageStats["modelCooldowns"] = undefined;
+    if (activeModels) {
+      for (const [modelId, entry] of Object.entries(activeModels)) {
+        if (!shouldClearModel(modelId)) {
+          remainingModels ??= {};
+          remainingModels[modelId] = entry;
+        }
+      }
+    }
+    const keepFailureCounters = keepDisableCounters || remainingModels !== undefined;
     return {
       ...existing,
       usageCooldownUntil: undefined,
       usageCooldownReason: undefined,
       cooldownUntil: undefined,
-      modelCooldowns: undefined,
+      modelCooldowns: remainingModels,
       nextProbeAt: undefined,
-      ...(keepDisableCounters ? {} : { errorCount: 0, failureCounts: undefined }),
+      ...(keepFailureCounters ? {} : { errorCount: 0, failureCounts: undefined }),
     };
   };
+
+  let lockUpdaterRan = false;
+  let changed = false;
   const updated = await authProfileUsageDeps.updateAuthProfileStoreWithLock({
     agentDir,
     updater: (freshStore) => {
-      if (!hasActiveUsageOrRateLimitCooldown(freshStore.usageStats?.[profileId], now)) {
+      lockUpdaterRan = true;
+      if (!canClearStats(freshStore.usageStats?.[profileId])) {
         return false;
       }
       updateUsageStatsEntry(freshStore, profileId, clear);
+      changed = true;
       return true;
     },
   });
   if (updated) {
     store.usageStats = updated.usageStats;
-    return;
+    return changed;
   }
-  if (!hasActiveUsageOrRateLimitCooldown(store.usageStats?.[profileId], now)) {
-    return;
+  if (lockUpdaterRan) {
+    return false;
+  }
+  if (!canClearStats(store.usageStats?.[profileId])) {
+    return false;
   }
   updateUsageStatsEntry(store, profileId, clear);
+  return true;
 }
 
 /**
