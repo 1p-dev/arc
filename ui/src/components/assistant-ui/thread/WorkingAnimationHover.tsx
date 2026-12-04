@@ -156,6 +156,8 @@ export function WorkingAnimationHover({
         }}
         className="w-auto p-2"
         data-working-animation-popup
+        // A passive hover toggle: never owns focus or suppresses composer Escape-to-stop.
+        holdFocus={false}
         // A hover pop-up must not take the caret out of the chat input.
         onOpenAutoFocus={(event) => event.preventDefault()}
         onCloseAutoFocus={(event) => event.preventDefault()}
