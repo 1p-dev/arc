@@ -1,4 +1,4 @@
-import { Ban, MapPinOff, PowerOff, Snowflake, UserX, AlertCircle } from "lucide-react";
+import { Ban, MapPinOff, PowerOff, Snowflake, UserX, AlertCircle, WifiOff } from "lucide-react";
 import { cooldownSentence } from "@/lib/cooldown-copy";
 import { availabilityToneClasses, formatAvailabilityUntil } from "@/lib/modelAvailability";
 import { cn } from "@/lib/utils";
@@ -9,6 +9,7 @@ export interface AccountStatusBadgeInput {
   operatorDisabled?: { until: number | null; note?: string } | null;
   routerSwitchedOff?: boolean;
   routerNotServing?: boolean;
+  routerUnreachable?: boolean;
   providerSwitchedOff?: boolean;
   needsAddress?: boolean;
   signedOut?: boolean;
@@ -36,6 +37,7 @@ export function AccountStatusBadge({
   operatorDisabled,
   routerSwitchedOff,
   routerNotServing,
+  routerUnreachable,
   providerSwitchedOff,
   needsAddress,
   signedOut,
@@ -109,6 +111,23 @@ export function AccountStatusBadge({
       >
         <PowerOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span className={textClass}>Not serving</span>
+      </span>
+    );
+  }
+
+  if (routerUnreachable && !providerSwitchedOff) {
+    return (
+      <span
+        className={cn(
+          "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md font-medium",
+          sizeClass,
+          availabilityToneClasses("automatic"),
+        )}
+        title="The router is unreachable right now (20 s backoff). Arc routes to other accounts until it returns."
+        data-router-unreachable={profileId}
+      >
+        <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span className={textClass}>Router unreachable</span>
       </span>
     );
   }

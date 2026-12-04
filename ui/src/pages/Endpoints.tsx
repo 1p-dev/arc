@@ -92,7 +92,7 @@ function EndpointsSkeleton() {
   );
 }
 
-export default function Endpoints() {
+export default function Endpoints({ stickyHeader }: { stickyHeader?: ReactNode } = {}) {
   useAssistDefinition(ENDPOINTS_ASSIST_DEF, "page");
   const gw = useGateway();
 
@@ -162,6 +162,8 @@ export default function Endpoints() {
 
   return (
     <PageShell
+      stickyHeader={stickyHeader}
+      fullBleedHeader={Boolean(stickyHeader)}
       pageHeader={(
         <PageHeader
           icon={PlugZap}
