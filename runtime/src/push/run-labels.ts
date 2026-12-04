@@ -50,7 +50,7 @@ const RUN_TOOL_LABELS: Record<string, string> = {
   skills_search: "Searching skills",
   skills_load: "Using skill",
   tools_search: "Searching tools",
-  tools_load: "Loading tool",
+  tools_load: "Grabbing tool",
   think: "Thinking",
   user_prompt: "Asking you",
   operator_ask: "Asking you",

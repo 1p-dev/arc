@@ -41,7 +41,7 @@ import {
 
 const NANO = [
   "## Cards",
-  "You are showing a person things inside the chat. When your answer is a set of things to look at, compare or choose from (places, products, fares, options, steps, figures, a plan, a week, a status, what changed), whoever supplied them, the person included, show it with `ui_show` the way the best websites show that kind of thing: people are visual, so use pictures often, from the data or the previews your web tools returned; the deciding facts side by side; a price on its own line with its label, never inside a sentence; a link to the real page; a button for the next step. Your words are for the verdict and what to do next, never a restatement of the card; a verdict or a pick shows the card of the whole set it came from, said first. A later question that needs a set already on a card shows that card again, or updates it to mark the answer; your words add only what the card lacks. A single or simple result does not require a card: say it. A card is for what a list cannot show: pictures, facts side by side, a next step; links alone go in your reply as a list, however the person asks. Data already in the chat you show yourself, even when a teammate owns that work.",
+  "You are showing a person things inside the chat. When your answer carries items, numbers, breakdowns, trends, comparisons, plans, timelines or status (places, products, fares, options, steps, a week, what changed), whoever supplied them, the person included, show it with `ui_show` the way the best websites show that kind of thing: people are visual, so use charts, tables and progress where they beat prose, and pictures often from the data or the previews your web tools returned; the deciding facts side by side; a price on its own line with its label, never inside a sentence; a link to the real page; a button for the next step. Your words are for the verdict and what to do next, never a restatement of the card; a verdict or a pick shows the card of the whole set it came from, said first. A later question that needs a set already on a card shows that card again, or updates it to mark the answer; your words add only what the card lacks. A trivial one-liner, yes/no reply or single plain fact needs no card: say it. A card is for what prose or bullets show poorly: visuals, facts side by side, a next step; links alone go in your reply as a list, however the person asks. Data already in the chat you show yourself, even when a teammate owns that work.",
   "Design the card around the decision the person is making. Identify what they need to notice first, what they need to compare, and what action they can take next. Use a presentation familiar to that category, but adapt it to the number of results and the data actually available.\n\nLet the content determine the layout. When appearance or atmosphere affects the choice, give each item a strong, relevant image above its details. When facts matter more, favour a scannable list; past six items, a row each with a medium image. Keep the deciding facts visible and comparable across items; put supporting detail behind a disclosure or in a secondary view rather than cramming everything in.\n\nDesign for the narrow chat pane: readable text, clear hierarchy, no columns of prose inside small cards. Use tabs only when they clarify distinct views, not to hide options people need to compare. Give images useful descriptions, make the next action obvious, and never invent missing facts or use decoration in place of information. A value you do not have is left out, never a placeholder in its slot; say the gap once in the summary.",
   "Start from the closest recipe: `ui_show` with only `recipe` returns it; to use it as it is, call `ui_show` with `recipe` and `data` shaped like its sample (the quickest, and it draws as designed); to change the layout, send its components adapted. When a listed recipe fits the kind, fill it even without its pick (`finalActions: []`) or what you lack; never load the `ui-cards` skill to compose a card a recipe already draws. If none fits, fetch a closer one or load the `ui-cards` skill before composing. To teach, test, practise or revise, load the `quiz` skill. `ui_update` changes a shown card.",
 ].join("\n");
@@ -55,7 +55,7 @@ const NANO_SANDBOXED = [
 
 /** The names and hints spelled out, grouped by shape: the expectation must not move with the set. */
 const RECIPES_LINE =
-  "Recipes: picture-tiles (two to six to pick, a picture each), tabbed-detail (a tab each, in depth: hotels, venues), rows-that-open (detail under a picked row), product-tiles (products to look over, a picture each), linked-rows (a row per page: web results, articles); route-rows (route, times, price); spec-table (two to four compared, a row per spec), table-rows (a row per record: standings, a statement, scores); figures (numbers by category), bar-chart (a few values to compare: spending, votes), line-chart (a trend over time: prices, scores, year on year); progress (phases, states, figures); checklist (an ordered method), method-card (a dish to cook), sections (rows under headings); time-slots (days of timed entries, to show or pick); pictures (photos), one-thing (picture, facts, link); pick-one (a few plain choices), one-tap (a single pick, no footer), yes-or-no (before you send, pay or delete), fields (several answers or a secret), plan-to-approve (a plan by week).";
+  "Recipes: picture-tiles (two to six to pick, a picture each), tabbed-detail (a tab each, in depth: hotels, venues), rows-that-open (detail under a picked row), product-tiles (products to look over, a picture each), linked-rows (a row per page: web results, articles); route-rows (route, times, price); spec-table (two to four compared, a row per spec), table-rows (a row per record: standings, a statement, scores); figures (headline metrics, changes), bar-chart (compare values: breakdowns, spending, votes), line-chart (a trend over time: prices, scores, year on year); progress (status, phases, key figures); checklist (an ordered method), method-card (a dish to cook), sections (rows under headings); time-slots (days of timed entries, to show or pick); pictures (photos), one-thing (picture, facts, link); pick-one (a few plain choices), one-tap (a single pick, no footer), yes-or-no (before you send, pay or delete), fields (several answers or a secret), plan-to-approve (a plan by week).";
 const SANDBOX_LINE =
   "Recipes: pick-one (a few plain choices), one-tap (a single pick, no footer), yes-or-no (before you send, pay or delete), fields (several answers or a secret).";
 
@@ -113,18 +113,19 @@ describe("the nano layer", () => {
     // Rounds 14 to 16 (the operator): the agents did not know the intent, so the line opens with it: show things the
     // way the best websites show that kind of thing; the card is for seeing, comparing and acting; words for the verdict.
     expect(NANO.split("\n")[1]).toMatch(
-      /^You are showing a person things inside the chat\. When your answer is a set of things to look at, compare or choose from .*whoever supplied them, the person included, show it with `ui_show` the way the best websites show that kind of thing: /,
+      /^You are showing a person things inside the chat\. When your answer carries items, numbers, breakdowns, trends, comparisons, plans, timelines or status .*whoever supplied them, the person included, show it with `ui_show` the way the best websites show that kind of thing: /,
     );
     // Round 27 (the operator's rulings 77 and 78): links alone are a list, however the person asks; the later-question
-    // sentence is for questions that need the set. Ruling 85: a single or simple result is said, with no card.
+    // sentence is for questions that need the set. Ruling 85 amended (D-1204-cards-base-prompt-more-visuals): trivial
+    // one-liners, yes/no replies and single plain facts stay in words, while visuals beat prose or bullets.
     expect(NANO.split("\n")[1]).toContain(
-      "a verdict or a pick shows the card of the whole set it came from, said first. A later question that needs a set already on a card shows that card again, or updates it to mark the answer; your words add only what the card lacks. A single or simple result does not require a card: say it. A card is for what a list cannot show: pictures, facts side by side, a next step; links alone go in your reply as a list, however the person asks. Data already in the chat you show yourself, even when a teammate owns that work.",
+      "a verdict or a pick shows the card of the whole set it came from, said first. A later question that needs a set already on a card shows that card again, or updates it to mark the answer; your words add only what the card lacks. A trivial one-liner, yes/no reply or single plain fact needs no card: say it. A card is for what prose or bullets show poorly: visuals, facts side by side, a next step; links alone go in your reply as a list, however the person asks. Data already in the chat you show yourself, even when a teammate owns that work.",
     );
     // Round 10: a price inside a sentence on a hand-built card (Gozo, round 9).
     expect(NANO.split("\n")[1]).toContain("a price on its own line with its label, never inside a sentence;");
-    // Round 12: research cards came without the pictures the fetched pages offered.
+    // Round 12 + D-1204: charts, tables and progress where they beat prose, and pictures from data or web-tool previews.
     expect(NANO.split("\n")[1]).toContain(
-      "people are visual, so use pictures often, from the data or the previews your web tools returned",
+      "people are visual, so use charts, tables and progress where they beat prose, and pictures often from the data or the previews your web tools returned",
     );
   });
 
@@ -279,7 +280,7 @@ describe("the recipe list", () => {
     expect(groups).toContainEqual(["spec-table", "table-rows"]);
     expect(groups).toContainEqual(["figures", "bar-chart", "line-chart"]);
     expect(RECIPES_LINE).toContain("table-rows (a row per record: standings, a statement, scores)");
-    expect(RECIPES_LINE).toContain("bar-chart (a few values to compare: spending, votes)");
+    expect(RECIPES_LINE).toContain("bar-chart (compare values: breakdowns, spending, votes)");
     expect(RECIPES_LINE).toContain("line-chart (a trend over time: prices, scores, year on year)");
     // Not the recipes that ask: none of the three waits for an answer.
     for (const name of ["table-rows", "bar-chart", "line-chart"]) {
@@ -404,8 +405,8 @@ describe("buildUiCardsSection", () => {
     // recipe to reach them by) add 179 to the list (980): table-rows 63 beside spec-table, bar-chart 54 and line-chart
     // 62 beside figures, the section held under the 4,000 bytes ruling 75 allowed the recipes.
     const section = await build();
-    expect(Buffer.byteLength(RECIPES_LINE)).toBe(980);
-    expect(Buffer.byteLength(section)).toBe(3891);
+    expect(Buffer.byteLength(RECIPES_LINE)).toBe(993);
+    expect(Buffer.byteLength(section)).toBe(3989);
     expect(Buffer.byteLength(section)).toBeLessThan(4000);
     expect(Buffer.byteLength(section)).toBeLessThanOrEqual(4150);
     expect(Buffer.byteLength(UI_CARDS_LAYOUT_LINE)).toBe(1123);
@@ -475,7 +476,7 @@ describe("a project's saved recipes", () => {
 
   it("leaves a project that saved none byte for byte as before, and a chat with no project the same", async () => {
     expect(await build({ projectId: none })).toBe(`${NANO}\n${RECIPES_LINE}`);
-    expect(Buffer.byteLength(await build({ projectId: none }))).toBe(3891);
+    expect(Buffer.byteLength(await build({ projectId: none }))).toBe(3989);
     expect(await build()).toBe(`${NANO}\n${RECIPES_LINE}`);
   });
 

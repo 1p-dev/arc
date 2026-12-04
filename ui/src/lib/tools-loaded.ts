@@ -53,6 +53,12 @@ export function parseToolsLoadResult(result: unknown): ParsedToolsLoaded | null 
   };
 }
 
+/** True when a tools_load returned a coded error or refusal envelope (`{ status: "error", ... }`). */
+export function isToolsLoadErrorResult(result: unknown): boolean {
+  const data = resultRecord(result);
+  return data?.status === "error";
+}
+
 /** True only when a successful tools load scheduled the synthetic next turn. */
 export function isScheduledToolsLoadResult(result: unknown): boolean {
   const data = resultRecord(result);
