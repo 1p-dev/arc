@@ -666,12 +666,126 @@ describe("createNodesTool on a Sidekick phone", () => {
     fs.rmSync(path.dirname(details.documents[0]?.path ?? ""), { recursive: true, force: true });
   });
 
+  it("asks the person to take a new photo, and keeps it as a file", async () => {
+    gatewayMocks.callGatewayTool.mockResolvedValue({
+      payload: { photos: [{ base64: "ZmFrZQ==", format: "jpeg", width: 1600, height: 1200 }] },
+    });
+    nodesCameraMocks.cameraTempPath.mockReturnValueOnce("/tmp/taken.jpg");
+    const tool = createNodesTool({ agentSessionKey: "agent:main:chat-7" });
+    const result = await tool.execute("call-1", {
+      action: "camera_take",
+      node: "phone",
+      facing: "back",
+      reason: "To see the meter",
+    });
+    const params = gatewayMocks.callGatewayTool.mock.calls[0]?.[2] as Record<string, unknown>;
+    expect(params.command).toBe("camera.take");
+    expect(params.timeoutMs).toBe(120_000);
+    expect(params.params).toMatchObject({
+      facing: "back",
+      reason: "To see the meter",
+      requestedBy: { agentId: "main", sessionKey: "agent:main:chat-7" },
+    });
+    expect(result?.content).toEqual([{ type: "text", text: "MEDIA:/tmp/taken.jpg" }]);
+  });
+
+  it("sends each new phone action as its command, with who asks and in which chat", async () => {
+    const tool = createNodesTool({ agentSessionKey: "agent:main:chat-7" });
+    const cases: Array<[Record<string, unknown>, string, Record<string, unknown>]> = [
+      [{ action: "contacts_pick", query: "  Ada  ", limit: 40 }, "contacts.pick", { query: "Ada", limit: 10 }],
+      [{ action: "reminders_list", limit: 5 }, "reminders.list", { limit: 5 }],
+      [
+        { action: "reminders_add", title: "Buy milk", dueISO: "2026-12-01T09:00:00Z", notes: "Oat" },
+        "reminders.propose",
+        { title: "Buy milk", dueISO: "2026-12-01T09:00:00Z", notes: "Oat" },
+      ],
+      [{ action: "clipboard_read" }, "clipboard.read", {}],
+      [
+        { action: "place_watch", placeName: "Home", lat: 44.81, lon: 20.46, radiusMeters: 20, on: "arrive" },
+        "place.watch",
+        { name: "Home", lat: 44.81, lon: 20.46, radiusMeters: 100, on: "arrive" },
+      ],
+      [{ action: "place_watch", placeName: "Here" }, "place.watch", { name: "Here", radiusMeters: 150, on: "both" }],
+      [{ action: "place_list" }, "place.list", {}],
+      [{ action: "place_unwatch", placeId: "pl-1" }, "place.unwatch", { placeId: "pl-1" }],
+    ];
+    for (const [args, command, expected] of cases) {
+      gatewayMocks.callGatewayTool.mockReset();
+      gatewayMocks.callGatewayTool.mockResolvedValue({ payload: { ok: true } });
+      await tool.execute("call-1", { node: "phone", reason: "Because", ...args });
+      const sent = gatewayMocks.callGatewayTool.mock.calls[0]?.[2] as Record<string, unknown>;
+      expect([args.action, sent.command]).toEqual([args.action, command]);
+      expect(sent.timeoutMs).toBe(120_000);
+      expect(sent.params).toEqual({
+        ...expected,
+        reason: "Because",
+        requestedBy: expect.objectContaining({ agentId: "main", sessionKey: "agent:main:chat-7" }),
+      });
+    }
+  });
+
+  it("cuts a long clipboard text and says so", async () => {
+    const tool = createNodesTool({ agentSessionKey: "agent:main:chat-7" });
+    gatewayMocks.callGatewayTool.mockReset();
+    gatewayMocks.callGatewayTool.mockResolvedValue({ payload: { text: "x".repeat(20_000) } });
+    const result = await tool.execute("call-1", { node: "phone", reason: "Paste", action: "clipboard_read" });
+    const first = result?.content?.[0] as { text?: string } | undefined;
+    const body = JSON.parse(first?.text ?? "{}") as Record<string, unknown>;
+    expect(body).toMatchObject({ truncated: true, totalChars: 20_000 });
+    expect((body.text as string).length).toBe(8000);
+  });
+
+  it("refuses a phone action that lacks what it needs before asking the phone", async () => {
+    const tool = createNodesTool();
+    const bad: Array<[Record<string, unknown>, RegExp]> = [
+      [{ action: "contacts_pick", query: "  " }, /query required/],
+      [{ action: "reminders_add" }, /title required/],
+      [{ action: "reminders_add", title: "x", dueISO: "soon" }, /dueISO must be/],
+      [{ action: "place_watch" }, /placeName required/],
+      [{ action: "place_watch", placeName: "Home", lat: 1 }, /lat and lon together/],
+      [{ action: "place_watch", placeName: "Home", lat: 91, lon: 0 }, /lat must be/],
+      [{ action: "place_watch", placeName: "Home", on: "sometimes" }, /on must be/],
+      [{ action: "place_unwatch" }, /placeId required/],
+    ];
+    gatewayMocks.callGatewayTool.mockReset();
+    for (const [args, error] of bad) {
+      await expect(tool.execute("call-1", { node: "phone", ...args })).rejects.toThrow(error);
+    }
+    expect(gatewayMocks.callGatewayTool).not.toHaveBeenCalled();
+  });
+
   it("blocks a raw invoke of the phone's media commands", async () => {
     const tool = createNodesTool();
-    for (const invokeCommand of ["photos.pick", "documents.pick"]) {
+    for (const invokeCommand of ["photos.pick", "documents.pick", "camera.take"]) {
       await expect(tool.execute("call-1", { action: "invoke", node: "phone", invokeCommand })).rejects.toThrow(
         /blocked to prevent base64 context bloat/,
       );
     }
+  });
+
+  it("sends a raw invoke of the other phone verbs to their own actions, so who asks and why cannot be left out", async () => {
+    const tool = createNodesTool({ allowMediaInvokeCommands: true });
+    const verbs = {
+      "location.get": "location_get",
+      "calendar.events": "calendar_events",
+      "contacts.pick": "contacts_pick",
+      "reminders.list": "reminders_list",
+      "reminders.propose": "reminders_add",
+      "clipboard.read": "clipboard_read",
+      "place.watch": "place_watch",
+      "place.list": "place_list",
+      "Place.Unwatch": "place_unwatch",
+    };
+    for (const [invokeCommand, action] of Object.entries(verbs)) {
+      await expect(
+        tool.execute("call-1", {
+          action: "invoke",
+          node: "phone",
+          invokeCommand,
+          invokeParamsJson: '{"requestedBy":{"agentId":"other","sessionKey":"agent:other:main"}}',
+        }),
+      ).rejects.toThrow(`use action="${action}"`);
+    }
+    expect(gatewayMocks.callGatewayTool).not.toHaveBeenCalled();
   });
 });

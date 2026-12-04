@@ -26,6 +26,8 @@ export type NodeEventContext = {
   logGateway: { warn: (msg: string) => void };
   /** Rewrite a live node's declared capabilities; see NodeRegistry.updateCaps. */
   updateNodeCaps?: (nodeId: string, update: (caps: string[]) => string[]) => boolean;
+  /** The platform a connected node declared (`ios`, `android`, `macos`…); see NodeRegistry.get. */
+  nodePlatform?: (nodeId: string) => string | undefined;
 };
 
 export type NodeEvent = {
