@@ -1,5 +1,5 @@
 import { describeStoredProviderAccount } from "../../agents/auth-profiles/account-subject.js";
-import { routerConnectionProfileId } from "../../agents/auth-profiles/router-derived.js";
+import { adapterConnectionProfileId } from "../../agents/auth-profiles/adapter-sync.js";
 import { loadAuthProfileStoreForRuntime } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore, ProfileUsageStats } from "../../agents/auth-profiles/types.js";
 import { resolveProfilesUnavailableReason } from "../../agents/auth-profiles/usage.js";
@@ -103,7 +103,7 @@ function resolveLocalRouterProfile(
   store: AuthProfileStore,
   providerId: string,
 ): { profileId: string; credentialType: "api_key" | "token" | "oauth"; hasProfile: boolean } {
-  const connectionProfileId = routerConnectionProfileId(store, providerId);
+  const connectionProfileId = adapterConnectionProfileId(store, providerId);
   if (connectionProfileId) {
     const cred = store.profiles[connectionProfileId]; // secret-scan-ok -- metadata only
     const credType = cred && cred.type !== "machine" ? cred.type : "api_key";

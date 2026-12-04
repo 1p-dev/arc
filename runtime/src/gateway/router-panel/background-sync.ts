@@ -14,12 +14,16 @@
  *   read floor, the 401/403 ban hold, and last-good-view preservation on failure.
  */
 
+import {
+  resolveVirtualAccountAdapterForProvider,
+  syncAdapterAccounts,
+} from "../../agents/auth-profiles/adapter-sync.js";
 import { isDiscoverableProvider } from "../../agents/providers/discoverable-routers.js";
 import { syncRouterProviderBackground } from "../../agents/providers/discovery-cache.js";
 import { type ProviderRecord, readProviders } from "../../agents/providers/store.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { MaintenanceJob } from "../maintenance-scheduler.js";
-import { resolveEnabledRouterTarget } from "./config.js";
+import { isCliProxyProviderRecord, normalizeRouterUpstreamRootUrl, resolveEnabledRouterTarget } from "./config.js";
 
 const log = createSubsystemLogger("router-background-sync");
 
@@ -42,9 +46,10 @@ export interface RouterBackgroundSyncDeps {
 }
 
 /**
- * Connected routers eligible for a background management read: enabled, discoverable
- * CLIProxyAPI rows in `providers.db` with a valid upstream root and a linked
- * management key. Reads the store only; never scans.
+ * Connected adapter/router connections eligible for background account sync:
+ * every enabled row in `providers.db` that either maps to a registered
+ * `VirtualAccountAdapter` (with a valid upstream root) or is a discoverable
+ * CLIProxyAPI router with a linked management key. Reads the store only; never scans.
  */
 export function listConnectedRouterIds(readProvidersFn: () => ProviderRecord[] = readProviders): string[] {
   let records: ProviderRecord[];
@@ -55,15 +60,42 @@ export function listConnectedRouterIds(readProvidersFn: () => ProviderRecord[] =
   }
   const ids: string[] = [];
   for (const rec of records) {
-    if (!isDiscoverableProvider(rec)) {
+    if (!rec.enabled) {
       continue;
     }
-    if (!resolveEnabledRouterTarget(rec.id, () => rec)) {
+    if (isDiscoverableProvider(rec) && resolveEnabledRouterTarget(rec.id, () => rec)) {
+      ids.push(rec.id);
       continue;
     }
-    ids.push(rec.id);
+    // Generalized VirtualAccountAdapter connections (non-CLIProxyAPI or registered adapter plugins).
+    if (
+      !isCliProxyProviderRecord(rec) &&
+      resolveVirtualAccountAdapterForProvider(rec.id, rec) &&
+      normalizeRouterUpstreamRootUrl(rec.baseUrl)
+    ) {
+      ids.push(rec.id);
+    }
   }
   return ids;
+}
+
+async function defaultSyncConnection(id: string): Promise<{ read: "ok" | "failed" | "skipped" }> {
+  const records = (() => {
+    try {
+      return readProviders();
+    } catch {
+      return [];
+    }
+  })();
+  const rec = records.find((entry) => entry.id === id);
+  if (rec && !isCliProxyProviderRecord(rec)) {
+    const adapter = resolveVirtualAccountAdapterForProvider(rec.id, rec);
+    if (adapter) {
+      const result = await syncAdapterAccounts({ provider: rec.id, adapter });
+      return { read: result ? "ok" : "failed" };
+    }
+  }
+  return await syncRouterProviderBackground(id);
 }
 
 let inFlightPass: Promise<RouterBackgroundSyncResult> | null = null;
@@ -78,7 +110,7 @@ export function runRouterBackgroundSync(deps: RouterBackgroundSyncDeps = {}): Pr
     return inFlightPass;
   }
   const listIds = deps.listRouterIds ?? (() => listConnectedRouterIds());
-  const syncOne = deps.syncRouter ?? ((id: string) => syncRouterProviderBackground(id));
+  const syncOne = deps.syncRouter ?? ((id: string) => defaultSyncConnection(id));
 
   const pass = (async (): Promise<RouterBackgroundSyncResult> => {
     const routerIds = listIds();
