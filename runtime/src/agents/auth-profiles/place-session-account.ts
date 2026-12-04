@@ -15,7 +15,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { readProviderPlacementProfileWithPlugin } from "../../plugins/provider-runtime.js";
 import { readStoredAccounts } from "./accounts.js";
-import { resolveAuthProfileOrder } from "./order.js";
+import { isProfileUnavailableForModel, resolveAuthProfileOrder } from "./order.js";
 import { heldReadingOf, type PlacementReading, requestUsageRead } from "./placement-reading.js";
 import { type RecentPlacements, sessionPlacements } from "./placement-recent.js";
 import {
@@ -28,7 +28,7 @@ import {
   type PlacementStrategy,
 } from "./placer.js";
 import type { AuthProfileStore } from "./types.js";
-import { isProfileInCooldown, isProfileInUsageCooldown } from "./usage.js";
+import { isProfileInUsageCooldown } from "./usage.js";
 
 export type SessionPlacementDeps = {
   /** The account's held usage reading (`placement-reading.ts`); undefined when it has never been read. */
@@ -85,6 +85,8 @@ export function placeSessionAccount(params: {
   cfg?: PlayerOneConfig;
   store: AuthProfileStore;
   provider: string;
+  /** Optional model id so accounts with an active per-model cooldown or unreachable router are skipped. */
+  modelId?: string;
   /** Reserve only: the session may take the reserved account (a manager's session, an operator's chat). */
   mayUseReserved?: boolean;
   /**
@@ -103,12 +105,14 @@ export function placeSessionAccount(params: {
     cfg,
     store,
     provider,
+    now,
+    ...(params.modelId ? { modelId: params.modelId } : {}),
     ...(params.listed ? { listed: params.listed } : { routableFor: "chat" as const }),
   });
   if (order.length === 0) {
     return undefined;
   }
-  const available = order.filter((id) => !isProfileInCooldown(store, id, now));
+  const available = order.filter((id) => !isProfileUnavailableForModel(store, id, params.modelId, now));
   if (available.length === 0) {
     return order[0];
   }
@@ -179,6 +183,7 @@ export function settleSessionAccount(params: {
   cfg?: PlayerOneConfig;
   store: AuthProfileStore;
   provider: string;
+  modelId?: string;
   mayUseReserved?: boolean;
   now?: number;
   deps?: SessionPlacementDeps;
@@ -189,7 +194,7 @@ export function settleSessionAccount(params: {
     if (sessionAccountSource(entry) === "user") {
       return undefined;
     }
-    if (!isProfileInCooldown(params.store, current, params.now)) {
+    if (!isProfileUnavailableForModel(params.store, current, params.modelId, params.now)) {
       return undefined;
     }
   }
