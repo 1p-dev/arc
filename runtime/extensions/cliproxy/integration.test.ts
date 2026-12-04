@@ -12,15 +12,15 @@ import { applyExtraParamsToAgent } from "../../src/agents/pi-embedded-runner/ext
 import { resolvePromptCacheLifetime } from "../../src/agents/pi-embedded-runner/prompt-cache-lifetime.js";
 import { appliesAnthropicNativeCacheControl } from "../../src/agents/pi-embedded-runner/proxy-stream-wrappers.js";
 import { registerDiscoveredProviders } from "../../src/agents/pi-model-discovery.js";
+import {
+  clearDiscoveredModelMetadata,
+  getDiscoveredModelMetadata,
+} from "../../src/agents/providers/discovered-model-metadata.js";
 import { refreshProviderDiscovery, resetDiscoveryCacheForTests } from "../../src/agents/providers/discovery-cache.js";
 import {
   clearRouterCapabilitiesCache,
   setCachedRouterCapabilities,
 } from "../../src/agents/providers/router-capabilities.js";
-import {
-  clearDiscoveredModelMetadata,
-  getDiscoveredModelMetadata,
-} from "../../src/agents/providers/discovered-model-metadata.js";
 import { getRouterUpstreams } from "../../src/agents/providers/router-upstreams.js";
 import { rowWire } from "../../src/agents/providers/row-wire.js";
 import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "../../src/agents/providers/store.js";

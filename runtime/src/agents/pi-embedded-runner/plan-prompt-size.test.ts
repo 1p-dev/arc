@@ -13,12 +13,12 @@ import { PLAYER_ONE_AI_MODEL_ID, PLAYER_ONE_PLAN_PROVIDER_ID } from "../../canon
 import { curatedRowsForProvider } from "../../catalog/curated-models.js";
 import { getCachedGatewayModelPricing } from "../../gateway/model-pricing-cache.js";
 import { estimateTokensFromText } from "../../sessions/tokenizer-calibration.js";
-import { applyPlayerOnePlanModel } from "../providers/player-one-plan-models.js";
 import {
   clearDiscoveredModelMetadata,
   resolveCuratedCanonicalTarget,
   setDiscoveredModelMetadata,
 } from "../providers/discovered-model-metadata.js";
+import { applyPlayerOnePlanModel } from "../providers/player-one-plan-models.js";
 import {
   resolveTurnToolDispatch,
   resolveTurnToolPlan,

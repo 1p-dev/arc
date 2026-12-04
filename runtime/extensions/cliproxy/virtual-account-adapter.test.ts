@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AdapterConnectionContext, VirtualAccountVia } from "player-one/plugin-sdk/virtual-account-adapter";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { resetRouterManagementHoldsForTests } from "../../src/gateway/router-panel/management-hold.js";
 import { createCliProxyVirtualAccountAdapter } from "./src/virtual-account-adapter.js";
 import { clearCliProxyConnectionHealth } from "./src/virtual-account-errors.js";

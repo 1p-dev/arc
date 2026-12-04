@@ -1,8 +1,5 @@
 import type { PlayerOneConfig } from "../../config/config.js";
-import {
-  resolveVirtualAccountUsageAuthForProfile,
-  type ProviderAuth,
-} from "../../infra/provider-usage.auth.js";
+import { resolveVirtualAccountUsageAuthForProfile, type ProviderAuth } from "../../infra/provider-usage.auth.js";
 import { loadProviderUsageSummary } from "../../infra/provider-usage.load.js";
 import { resolveUsageProviderId } from "../../infra/provider-usage.shared.js";
 import type { UsageProviderId } from "../../infra/provider-usage.types.js";

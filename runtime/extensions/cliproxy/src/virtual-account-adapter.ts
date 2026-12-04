@@ -19,17 +19,10 @@ import {
   type VirtualAccountSnapshot,
   type VirtualAccountVia,
 } from "player-one/plugin-sdk/virtual-account-adapter";
-import {
-  isLocalCliProxyRoot,
-  requestCliProxyManagement,
-  resolveCliProxyManagementRoot,
-} from "./management-api.js";
+import { isLocalCliProxyRoot, requestCliProxyManagement, resolveCliProxyManagementRoot } from "./management-api.js";
 import { readCliProxyManagement } from "./management-read.js";
 import { assignCliProxyAccountPrefixes } from "./management-write.js";
-import {
-  fetchCliProxyAccountUsageSnapshot,
-  fetchCliProxyRouterObservedAccountUsageSnapshot,
-} from "./vendor-usage.js";
+import { fetchCliProxyAccountUsageSnapshot, fetchCliProxyRouterObservedAccountUsageSnapshot } from "./vendor-usage.js";
 import {
   classifyCliProxyWireError,
   clearCliProxyConnectionHealth,
@@ -305,15 +298,12 @@ function extractAuthFilesList(payload: unknown): Array<Record<string, unknown>> 
   const raw = Array.isArray(payload)
     ? payload
     : payload && typeof payload === "object" && Array.isArray((payload as { files?: unknown }).files)
-      ? ((payload as { files: unknown[] }).files)
+      ? (payload as { files: unknown[] }).files
       : [];
   return raw.filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === "object");
 }
 
-function findMatchingAuthFile(
-  files: Array<Record<string, unknown>>,
-  ref: string,
-): Record<string, unknown> | undefined {
+function findMatchingAuthFile(files: Array<Record<string, unknown>>, ref: string): Record<string, unknown> | undefined {
   const target = ref.trim();
   if (!target) {
     return undefined;

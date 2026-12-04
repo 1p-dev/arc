@@ -8,7 +8,6 @@ import {
 } from "../../catalog/curated-models.js";
 import { hasRouterEffortLimits, limitEffortSpecForRouterId, routerPinnedEffort } from "../../catalog/effort-ladder.js";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { getCachedRouterCapabilities } from "./router-capabilities.js";
 import {
   getConfiguredModelMetadata,
   getDiscoveredModelMetadata,
@@ -16,6 +15,7 @@ import {
   resolveConfiguredMetadataFromConfig,
   resolveCuratedCanonicalTarget,
 } from "./discovered-model-metadata.js";
+import { getCachedRouterCapabilities } from "./router-capabilities.js";
 import { splitCanonicalRef } from "./router-model-map.js";
 import type { RouterCapabilityReport } from "./router-provider.types.js";
 

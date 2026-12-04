@@ -47,10 +47,7 @@ import { describeConnectionUnavailable } from "../providers/provider-access-mess
 import { isRouterDerivedProfile } from "../providers/router-management-view.js";
 import { writeYesInStore, yesRecord, type YesSource } from "./account-yes.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
-import {
-  accountOwnerBillingSetting,
-  resolveStoredProfileOwnerBilling,
-} from "./owner-billing-read.js";
+import { accountOwnerBillingSetting, resolveStoredProfileOwnerBilling } from "./owner-billing-read.js";
 import type { AuthProfileStore } from "./types.js";
 import { isVirtualAccountCredential, virtualProfilesNotServingModel } from "./virtual-account-fields.js";
 
@@ -125,11 +122,7 @@ function storedProfileGainedKindCanBill(store: AuthProfileStore, profileId: stri
 }
 
 /** The place the stored entries give, before the operator's yes is asked: the stored place, or the gained-kind answer. */
-function placeBeforeYes(
-  store: AuthProfileStore,
-  profileId: string,
-  kind: RoutableKind,
-): AccountPlace | undefined {
+function placeBeforeYes(store: AuthProfileStore, profileId: string, kind: RoutableKind): AccountPlace | undefined {
   if (kind === "chat") {
     return store.accountPlace?.[profileId];
   }

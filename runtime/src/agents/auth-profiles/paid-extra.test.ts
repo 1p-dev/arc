@@ -345,7 +345,7 @@ describe("D-1204: paid extra usage on subscription sign-ins ('Plan, can cost ext
     expect(allowed.reason).toBe("ready");
 
     // When paid extra is later turned off, billing phrase cleanly reverts to in_your_plan (canBill: false).
-    store.profiles["openai-codex:via:cliproxy:a6"]!.metadata = { paidExtra: "off" };
+    store.profiles["openai-codex:via:cliproxy:a6"].metadata = { paidExtra: "off" };
     const reverted = evaluateAvailability(
       {
         kind: "chat",

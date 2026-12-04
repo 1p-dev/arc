@@ -427,7 +427,10 @@ function buildCodexExtraUsage(data: CodexUsageResponse): ProviderUsageExtraUsage
     return undefined;
   }
   const enabled =
-    hasCreditsFlag === true || unlimitedFlag === true || autoReloadFlag === true || (balance !== undefined && balance > 0);
+    hasCreditsFlag === true ||
+    unlimitedFlag === true ||
+    autoReloadFlag === true ||
+    (balance !== undefined && balance > 0);
   const spendLimitReached = enabled && unlimitedFlag !== true && balance !== undefined && balance <= 0;
   const canServe = enabled && !spendLimitReached;
   return {

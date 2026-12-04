@@ -1093,11 +1093,7 @@ export function hasActiveUsageOrRateLimitCooldown(
   ) {
     return true;
   }
-  if (
-    typeof stats.cooldownUntil === "number" &&
-    Number.isFinite(stats.cooldownUntil) &&
-    stats.cooldownUntil > now
-  ) {
+  if (typeof stats.cooldownUntil === "number" && Number.isFinite(stats.cooldownUntil) && stats.cooldownUntil > now) {
     return true;
   }
   return pruneModelCooldowns(stats.modelCooldowns, now) !== undefined;

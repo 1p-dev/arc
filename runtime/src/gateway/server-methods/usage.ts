@@ -27,6 +27,7 @@ import type { SessionUsageEntry, SessionsUsageAggregates, SessionsUsageResult } 
 import { listApiKeys } from "../api-keys-store.js";
 import { getClientUsageStats } from "../client-usage-store.js";
 import { ErrorCodes, errorShape, formatValidationErrors, validateSessionsUsageParams } from "../protocol/index.js";
+import { isAuthoritativeRouterOperator } from "../router-panel/rpc.js";
 import {
   findSessionEntriesByCanonicalKey,
   listAgentsForGateway,
@@ -43,7 +44,6 @@ import {
   USAGE_LOG_MAX_LIMIT,
   type UsageRollupRow,
 } from "../usage-db/store.js";
-import { isAuthoritativeRouterOperator } from "../router-panel/rpc.js";
 import type { GatewayClient, GatewayRequestHandlers, RespondFn } from "./types.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;

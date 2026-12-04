@@ -87,13 +87,7 @@ export type ProviderUsageRefreshIssue = {
 };
 
 /** Status of a per-account usage snapshot (direct or virtual account). */
-export type ProviderUsageAccountStatus =
-  | "active"
-  | "cooling"
-  | "blocked"
-  | "needs-sign-in"
-  | "disabled"
-  | "error";
+export type ProviderUsageAccountStatus = "active" | "cooling" | "blocked" | "needs-sign-in" | "disabled" | "error";
 
 /** External/router-side cooldown holding an account unavailable apart from Arc's own cooldowns. */
 export type ProviderUsageExternalCooldown = {

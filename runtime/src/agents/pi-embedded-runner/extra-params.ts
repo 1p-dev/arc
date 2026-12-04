@@ -2,13 +2,13 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { SimpleStreamOptions } from "@earendil-works/pi-ai";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { normalizeFastMode } from "../../auto-reply/thinking.shared.js";
+import type { AccountKind } from "../../canon/account-kind.js";
 import { curatedModelParams, isCuratedModel, isCuratedProvider } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import {
   prepareProviderExtraParams as prepareProviderExtraParamsRuntime,
   wrapProviderStreamFn as wrapProviderStreamFnRuntime,
 } from "../../plugins/provider-runtime.js";
-import type { AccountKind } from "../../canon/account-kind.js";
 import { streamSimple } from "../pi-api-registry.js";
 import { resolveCuratedCanonicalTarget } from "../providers/discovered-model-metadata.js";
 import {

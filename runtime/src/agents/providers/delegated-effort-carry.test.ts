@@ -40,7 +40,6 @@ import { prepareModelForSimpleCompletion } from "../simple-completion-transport.
 import { resolveAttemptThinking } from "../thinking-resolution.js";
 import { describeModelLevels } from "../tools/models.js";
 import { resolveEffectiveAnthropicThinkingTarget, resolveEffectiveEffortTarget } from "./delegated-effort.js";
-import { clearRouterCapabilitiesCache, setCachedRouterCapabilities } from "./router-capabilities.js";
 import {
   clearConfiguredModelMetadata,
   clearDiscoveredModelMetadata,
@@ -48,6 +47,7 @@ import {
   setDiscoveredModelMetadata,
   syncConfiguredModelMetadata,
 } from "./discovered-model-metadata.js";
+import { clearRouterCapabilitiesCache, setCachedRouterCapabilities } from "./router-capabilities.js";
 
 const TEST_API_KEY = "sk-ant-api03-test-delegated-effort"; // secret-scan-ok: test fixture
 

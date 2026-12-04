@@ -35,7 +35,11 @@ vi.mock("../auth-profiles/usage.js", () => ({
     if (!stats) {
       return false;
     }
-    if (typeof stats.usageCooldownUntil === "number" && Number.isFinite(stats.usageCooldownUntil) && stats.usageCooldownUntil > now) {
+    if (
+      typeof stats.usageCooldownUntil === "number" &&
+      Number.isFinite(stats.usageCooldownUntil) &&
+      stats.usageCooldownUntil > now
+    ) {
       return true;
     }
     if (typeof stats.cooldownUntil === "number" && Number.isFinite(stats.cooldownUntil) && stats.cooldownUntil > now) {

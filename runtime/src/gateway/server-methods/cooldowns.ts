@@ -198,9 +198,11 @@ export const cooldownsHandlers: GatewayRequestHandlers = {
             managementFetch: guarded.fetchFn,
             managementHeldUntil: guarded.heldUntil,
           };
-          const clearedRouter = await adapter.clearCooldown(conn, cred.via, {
-            ...(confirmSharedRouter ? { confirmSharedRouter: true } : {}),
-          });
+          const clearedRouter = await adapter.clearCooldown(
+            conn,
+            cred.via,
+            confirmSharedRouter ? { confirmSharedRouter: true } : undefined,
+          );
           if (clearedRouter.routerStillHolding) {
             routerHolds.push({
               profileId: id,

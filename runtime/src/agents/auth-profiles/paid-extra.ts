@@ -55,8 +55,7 @@ export async function syncProfilePaidExtraFromUsageSnapshot(
   if (!nextValue || !profileId) {
     return false;
   }
-  const currentStore =
-    params.store ?? (deps.loadStore ?? loadAuthProfileStoreForRuntime)(params.agentDir);
+  const currentStore = params.store ?? (deps.loadStore ?? loadAuthProfileStoreForRuntime)(params.agentDir);
   if (!isSubscriptionSignIn(currentStore, profileId)) {
     return false;
   }
