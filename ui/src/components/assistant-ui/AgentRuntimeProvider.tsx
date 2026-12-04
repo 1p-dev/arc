@@ -61,6 +61,7 @@ import {
   useChatModelChatStartedRef,
   useChatModelSessionSettingsCancelRef,
   useChatModelSessionSettingsQueueRef,
+  useChatModelSessionSettingsAppliedRef,
   useChatModelSessionKeyRef,
 } from "@/contexts/ChatModelContext";
 import { useServerPinSync } from "@/lib/sessionPinSync";
@@ -545,6 +546,7 @@ export function AgentRuntimeProvider({
   const chatModelSendRef = useChatModelSendRef();
   const chatStartedRef = useChatModelChatStartedRef();
   const chatSessionSettingsQueueRef = useChatModelSessionSettingsQueueRef();
+  const chatSessionSettingsAppliedRef = useChatModelSessionSettingsAppliedRef();
   const chatSessionSettingsCancelRef = useChatModelSessionSettingsCancelRef();
   const chatSessionKeyRef = useChatModelSessionKeyRef();
   const {
@@ -554,6 +556,9 @@ export function AgentRuntimeProvider({
     isModelPickPending,
     restoreSettings,
     restoreFallback,
+    restoreRouteDecision,
+    restoreTemporaryFallback,
+    restoreRepinNotice,
     restoreAccountBilling,
     notifyRunState,
     activeModel,
@@ -616,6 +621,10 @@ export function AgentRuntimeProvider({
     sessionFastMode,
     a2aRepliesAllowedUntil,
     sessionModelFallback,
+    sessionRouteDecision,
+    sessionTemporaryFallback,
+    sessionRepinNotice,
+    notifyDirectSessionSettingsApplied,
     sessionAccountBilling,
     hasMoreOlder,
     loadOlder,
@@ -757,11 +766,21 @@ export function AgentRuntimeProvider({
 
   useEffect(() => {
     chatSessionSettingsQueueRef.current = readOnly ? null : enqueueSessionSettingsChange;
+    chatSessionSettingsAppliedRef.current = readOnly ? null : notifyDirectSessionSettingsApplied;
     chatSessionSettingsCancelRef.current = readOnly ? null : cancelSessionSettingsChange;
     return () => {
       chatSessionSettingsQueueRef.current = null;
+      chatSessionSettingsAppliedRef.current = null;
     };
-  }, [chatSessionSettingsQueueRef, chatSessionSettingsCancelRef, enqueueSessionSettingsChange, cancelSessionSettingsChange, readOnly]);
+  }, [
+    chatSessionSettingsQueueRef,
+    chatSessionSettingsAppliedRef,
+    chatSessionSettingsCancelRef,
+    enqueueSessionSettingsChange,
+    notifyDirectSessionSettingsApplied,
+    cancelSessionSettingsChange,
+    readOnly,
+  ]);
 
   // Hold a screen wake lock while the agent is replying: phones otherwise dim
   // and sleep mid-run, which suspends the tab and cut off long responses.
@@ -913,6 +932,18 @@ export function AgentRuntimeProvider({
   useEffect(() => {
     restoreFallback(sessionModelFallback);
   }, [sessionModelFallback, restoreFallback]);
+
+  useEffect(() => {
+    restoreRouteDecision?.(sessionRouteDecision);
+  }, [sessionRouteDecision, restoreRouteDecision]);
+
+  useEffect(() => {
+    restoreTemporaryFallback?.(sessionTemporaryFallback);
+  }, [sessionTemporaryFallback, restoreTemporaryFallback]);
+
+  useEffect(() => {
+    restoreRepinNotice?.(sessionRepinNotice);
+  }, [sessionRepinNotice, restoreRepinNotice]);
 
   // How the chat's own accounts bill, for the chip's "Pay per use" note (T-cbf778d4a8f4).
   useEffect(() => {

@@ -111,6 +111,15 @@ describe("the session's last turn", () => {
     recordSessionLastTurn(turnParams({ promptDryRun: true }));
     recordSessionLastTurn(turnParams({ compactOnly: { operationId: "cmp-1", requestSource: "user" } }));
     recordSessionLastTurn(turnParams({ authProfileProbe: true }));
+    recordSessionLastTurn(
+      turnParams({
+        inputSystemEntry: {
+          type: "pre-compaction-check",
+          text: "Run pre-compaction pinned saves.",
+          idempotencyKey: "pre-compaction-check:cmp-1",
+        },
+      }),
+    );
     recordSessionLastTurn(turnParams({ sessionKey: undefined }));
 
     expect(readSessionLastTurn([SESSION_KEY])).toBeUndefined();

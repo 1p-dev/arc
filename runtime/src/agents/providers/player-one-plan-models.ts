@@ -204,11 +204,23 @@ const GENERIC_LADDER: EffortSpec = {
 /**
  * The row's effort: one level, the plan's, so no picker offers a choice and every stored or asked level snaps onto it
  * (`clampEffortLevel` returns a one-level ladder's level whatever it is asked). A level the real model does not list
- * snaps onto its ladder; with no level from the plan, the real model's default. No reasoning: off.
+ * snaps onto its ladder; with no level from the plan, the real model's native level (never raising spend above the
+ * model's own default). No reasoning: off.
  */
 function fixedEffort(real: CuratedModel | undefined, model: PlayerOnePlanModelFacts, reasoning: boolean): EffortSpec {
   if (!reasoning) {
-    return { levels: ["off"], native: "off", default: "off" };
+    // Keep adaptive shaping active on Anthropic adaptive Claude rows even when the plan sets reasoning:false so models
+    // that support thinkingOff (e.g. Haiku 5.5) send thinking:{type:"disabled"} instead of thinking by default,
+    // while always-on models (Sonnet/Opus 5.5, where disabled is a 400) omit thinking and still enforce
+    // refusedParams, refusedToolTypes and forcedToolChoice (T-1202-plan-model-effort-dropped).
+    return real?.compat?.anthropicAdaptiveThinking === true && real?.effort?.adaptive
+      ? {
+          levels: ["off"],
+          native: real.thinkingOff ? real.effort.native : "off",
+          default: "off",
+          adaptive: true,
+        }
+      : { levels: ["off"], native: "off", default: "off" };
   }
   const planLadder: EffortSpec | undefined =
     model.effortLevels && model.effortLevels.length > 0
@@ -220,7 +232,7 @@ function fixedEffort(real: CuratedModel | undefined, model: PlayerOnePlanModelFa
       : undefined;
   const ladder: EffortSpec = (real?.reasoning ? real.effort : undefined) ?? planLadder ?? GENERIC_LADDER;
   const asked = model.effort;
-  const level = asked ? (ladder.levels.includes(asked) ? asked : clampEffortLevel(asked, ladder)) : ladder.default;
+  const level = asked ? (ladder.levels.includes(asked) ? asked : clampEffortLevel(asked, ladder)) : ladder.native;
   // Toggles (fast, verbosity) and the on/off rendering are choices too: the row offers none.
   const { toggles: _toggles, binary: _binary, note: _note, ...rest } = ladder;
   return { ...rest, levels: [level], default: level };
@@ -266,9 +278,14 @@ export function buildPlayerOneAiRow(real: CuratedModel | undefined, inUse: Playe
     tagline: _tagline,
     description: _description,
     capabilities,
+    compat,
     refusedToolTypes,
     ...facts
   } = real ?? ({} as Partial<CuratedModel>);
+  // Drop supportsDeferredToolUniverse on the plan row until defer_loading billing through providers.1p.dev is proven
+  // (T-1202): keeps a fresh chat bounded to the kernel tools instead of risking ~200k cache writes.
+  const { supportsDeferredToolUniverse: _droppedDeferred, ...keptCompat } = compat ?? {};
+  const planCompat = Object.keys(keptCompat).length > 0 ? keptCompat : undefined;
   // The real row's wire only when Player One Provider serves it (trust review of #782, P2-2): any other would be
   // refused at dispatch (`buildPlayerOneWireBaseUrls`) and fail every turn on the plan.
   const realWire = PLAYER_ONE_PLAN_WIRES.find((wire) => wire === real?.api);
@@ -304,12 +321,18 @@ export function buildPlayerOneAiRow(real: CuratedModel | undefined, inUse: Playe
     effort: fixedEffort(real, model, reasoning),
     tagline: ROW_TAGLINE,
     description: ROW_DESCRIPTION,
+    ...(planCompat ? { compat: planCompat } : {}),
     ...(chatCapabilities && Object.keys(chatCapabilities).length > 0 ? { capabilities: chatCapabilities } : {}),
     ...(refusedTools.length > 0 ? { refusedToolTypes: refusedTools } : {}),
   };
 }
 
-type Built = { snapshot: CatalogueSnapshot; wireModelId: string; known: boolean };
+type Built = {
+  snapshot: CatalogueSnapshot;
+  wireModelId: string;
+  canonicalRef: string | undefined;
+  known: boolean;
+};
 
 type State = {
   inUse: PlayerOnePlanModelInUse | undefined;
@@ -360,7 +383,10 @@ function build(base: CatalogueSnapshot, inUse: PlayerOnePlanModelInUse): Built {
             at === index ? { ...entry, models: [row], disabled: [], superseded: {} } : entry,
           ),
         };
-  const built: Built = { snapshot, wireModelId, known: Boolean(real) };
+  const canonicalRef = real
+    ? (real.inheritsFrom ?? (real.provider !== PLAYER_ONE_PLAN_PROVIDER_ID ? `${real.provider}/${real.id}` : undefined))
+    : undefined;
+  const built: Built = { snapshot, wireModelId, canonicalRef, known: Boolean(real) };
   state.built.set(base, built);
   return built;
 }
@@ -415,6 +441,20 @@ export function playerOnePlanWireModelId(model: { provider: string; id: string }
     return undefined;
   }
   return build(heldCatalogue(), inUse).wireModelId;
+}
+
+/**
+ * Gateway-only canonical `<maker>/<id>` ref behind the plan row while a plan holds a curated model (T-1202).
+ * Keeps `row.inheritsFrom` undefined on the public row so no client, RPC, whoami, usage record or customer-visible
+ * log ever sees the real model name, while internal wire/cache wrappers still resolve native prompt caching and
+ * cache lifetime.
+ */
+export function playerOnePlanCanonicalRef(model: { provider: string; id: string }): string | undefined {
+  const inUse = state.inUse;
+  if (!inUse || !isPlayerOneAiModel(model.provider, model.id)) {
+    return undefined;
+  }
+  return build(heldCatalogue(), inUse).canonicalRef;
 }
 
 function escapeRegExp(value: string): string {

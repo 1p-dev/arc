@@ -9,10 +9,14 @@
  * card's presenter imports nothing heavier than this.
  */
 import {
+  parsePlayerOnePlanTier,
+  PLAYER_ONE_PLAN_PAID_UPGRADE_MESSAGE,
+  PLAYER_ONE_PLAN_PAID_USED_UP_TITLE,
   PLAYER_ONE_PLAN_PROVIDER_ID,
   PLAYER_ONE_PLAN_USED_UP_CODE,
   PLAYER_ONE_PLAN_USED_UP_MESSAGE,
   PLAYER_ONE_PLAN_USED_UP_TITLE,
+  type PlayerOnePlanTier,
 } from "../canon/player-one-plans.js";
 import { FailoverError } from "./failover-error.js";
 
@@ -22,11 +26,22 @@ export const PLAYER_ONE_PLAN_BUY_FALLBACK_PATH = "/admin/accounts";
 export class PlayerOnePlanUsedUpError extends FailoverError {
   /** The plan's own buy page (https), when the platform gave one. */
   readonly buyUrl?: string;
+  /** The plan's tier (`"free-trial"` or `"paid"`), when the platform gave a valid one. */
+  readonly tier?: PlayerOnePlanTier;
 
-  constructor(params: { model?: string; profileId?: string; until?: number; now: number; buyUrl?: string }) {
+  constructor(params: {
+    model?: string;
+    profileId?: string;
+    until?: number;
+    now: number;
+    buyUrl?: string;
+    tier?: PlayerOnePlanTier;
+  }) {
     const retryAfterMs =
       params.until !== undefined && params.until > params.now ? params.until - params.now : undefined;
-    super(`${PLAYER_ONE_PLAN_USED_UP_TITLE}.`, {
+    const tier = parsePlayerOnePlanTier(params.tier);
+    const title = tier === "paid" ? PLAYER_ONE_PLAN_PAID_USED_UP_TITLE : PLAYER_ONE_PLAN_USED_UP_TITLE;
+    super(`${title}.`, {
       reason: "rate_limit",
       provider: PLAYER_ONE_PLAN_PROVIDER_ID,
       ...(params.model ? { model: params.model } : {}),
@@ -38,6 +53,9 @@ export class PlayerOnePlanUsedUpError extends FailoverError {
     this.name = "PlayerOnePlanUsedUpError";
     if (params.buyUrl) {
       this.buyUrl = params.buyUrl;
+    }
+    if (tier) {
+      this.tier = tier;
     }
   }
 }
@@ -53,10 +71,22 @@ type CardFields = {
   links: Array<{ label: string; href: string }>;
 };
 
-/** The used-up card's words and its two ways on: connect your own AI, or buy a plan (its page, else Accounts). */
-export function playerOnePlanUsedUpCard(buyUrl: string | undefined): CardFields {
+/**
+ * The used-up card's words and its two ways on: connect your own AI, or buy/upgrade a plan.
+ * Only an explicit `"paid"` tier uses the paid wording; absent or unknown values keep the free-trial wording.
+ */
+export function playerOnePlanUsedUpCard(buyUrl: string | undefined, tier?: PlayerOnePlanTier): CardFields {
+  const paid = parsePlayerOnePlanTier(tier) === "paid";
+  if (paid && buyUrl) {
+    return {
+      title: PLAYER_ONE_PLAN_PAID_USED_UP_TITLE,
+      message: PLAYER_ONE_PLAN_PAID_UPGRADE_MESSAGE,
+      action: { label: "Connect your own AI", path: "/admin/accounts" },
+      links: [{ label: "Upgrade your plan", href: buyUrl }],
+    };
+  }
   return {
-    title: PLAYER_ONE_PLAN_USED_UP_TITLE,
+    title: paid ? PLAYER_ONE_PLAN_PAID_USED_UP_TITLE : PLAYER_ONE_PLAN_USED_UP_TITLE,
     message: PLAYER_ONE_PLAN_USED_UP_MESSAGE,
     action: { label: "Connect your own AI", path: "/admin/accounts" },
     links: [{ label: "Buy a plan", href: buyUrl ?? PLAYER_ONE_PLAN_BUY_FALLBACK_PATH }],

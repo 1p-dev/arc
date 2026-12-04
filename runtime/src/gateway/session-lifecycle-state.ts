@@ -503,6 +503,11 @@ export async function persistGatewaySessionLifecycleEvent(params: {
         row: sessionEntry.entry,
         ...(startedAt === undefined ? {} : { runStartedAt: startedAt }),
       });
+      const { checkWorkerOverloadAtRunEnd } = await import("./worker-overload-check.runtime.js");
+      await checkWorkerOverloadAtRunEnd({
+        sessionKey: sessionEntry.canonicalKey,
+        row: sessionEntry.entry,
+      });
     }
   }
 }

@@ -13,7 +13,7 @@ import { checkOnboardStatus, type OnboardStatus } from "../../agents/auth-profil
 import { listProfilesForProvider } from "../../agents/auth-profiles/profiles.js";
 import { getAuthStoreLoadError, loadAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
-import { forgetProviderDiscovery } from "../../agents/providers/discovery-cache.js";
+import { forgetProviderDiscovery, maybeRefreshProviderDiscovery } from "../../agents/providers/discovery-cache.js";
 import { emitCatalogChanged } from "../../agents/providers/events.js";
 import { recordRemovedPlayerOnePlan } from "../../agents/providers/player-one-plans.js";
 import type { RouterUpstream } from "../../agents/providers/router-provider.types.js";
@@ -32,7 +32,7 @@ import {
   curatedProviderBillingFacts,
   curatedProviderPageLinks,
 } from "../../catalog/curated-models.js";
-import { curatedProviderOffers } from "../../catalog/provider-offers.js";
+import { curatedProviderOffers, routerAccountCatalogueProviderId } from "../../catalog/provider-offers.js";
 import { resolveUsageProviderLabel } from "../../infra/provider-usage.shared.js";
 import { resolveProviderDeviceSignInWithPlugin } from "../../plugins/provider-runtime.runtime.js";
 import { resolveProviderUsageMetadataFromManifests } from "../../plugins/providers.js";
@@ -72,6 +72,24 @@ export function withCatalogueAccounts(status: OnboardStatus): OnboardStatus {
   return {
     ...status,
     providers: status.providers.map((row) => {
+      if (row.routerAccount) {
+        const upstream = routerAccountCatalogueProviderId(row.routerAccount.type);
+        if (!upstream) {
+          return row;
+        }
+        const account = curatedProviderAccount(upstream);
+        const links = curatedProviderPageLinks(upstream);
+        const termsNote = account?.termsNote;
+        if (!termsNote && !links) {
+          return row;
+        }
+        // Display only: attach upstream links and termsNote, never billing, included, plan, or offered kinds.
+        return {
+          ...row,
+          ...(termsNote ? { catalogueAccount: { termsNote } } : {}),
+          ...(links ? { catalogueLinks: links } : {}),
+        };
+      }
       const provider = row.canonicalProvider ?? row.provider;
       const account = curatedProviderAccount(provider);
       const links = curatedProviderPageLinks(provider);
@@ -287,7 +305,12 @@ export const onboardHandlers: GatewayRequestHandlers = {
           }
         }
         broadcastProviderAuthChanged(context);
-        respond(true, { ok: true });
+        respond(true, {
+          ok: true,
+          ...(result.routerClientKeyLeftovers?.length
+            ? { routerClientKeyLeftovers: result.routerClientKeyLeftovers }
+            : {}),
+        });
       } else if (result.confirm) {
         // The router connection's own account: removing it takes its derived accounts too, on the operator's confirm.
         respond(false, undefined, {
@@ -481,6 +504,10 @@ export const onboardHandlers: GatewayRequestHandlers = {
   "onboard.status": async ({ respond, context }) => {
     const startedAt = Date.now();
     try {
+      // Fire-and-forget discovery nudge so opening Accounts refreshes stale router/custom
+      // discovery without waiting for an unrelated agent turn; respects the 5-minute TTL
+      // and single-flight dedupe inside discovery-cache.
+      maybeRefreshProviderDiscovery();
       const stateDir = resolvePlayerOneStateDir();
       const result = checkOnboardStatus(stateDir);
       await backfillAccountProfiles(stateDir, result, context.logGateway);

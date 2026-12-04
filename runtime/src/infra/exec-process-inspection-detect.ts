@@ -305,7 +305,19 @@ function isInsideAnyProtectedRoot(
   return false;
 }
 
-function globComponentToRegex(component: string): RegExp {
+const NEVER_MATCH_REGEX = /(?!)/u;
+
+function globBracketClassToRegex(rawBody: string): string | null {
+  const negated = rawBody.startsWith("!");
+  const chars = negated ? rawBody.slice(1) : rawBody;
+  if (chars.length === 0) {
+    return null;
+  }
+  const escaped = chars.replace(/[.+^${}()|[\]\\]/gu, "\\$&");
+  return `[${negated ? "^" : ""}${escaped}]`;
+}
+
+function globComponentToRegex(component: string): RegExp | null {
   let source = "";
   for (let i = 0; i < component.length; i += 1) {
     const ch = component[i] ?? "";
@@ -318,20 +330,28 @@ function globComponentToRegex(component: string): RegExp {
       continue;
     }
     if (ch === "[") {
-      const close = component.indexOf("]", component[i + 1] === "!" || component[i + 1] === "]" ? i + 2 : i + 1);
+      const start = component[i + 1] === "!" ? i + 2 : i + 1;
+      const searchFrom = component[start] === "]" ? start + 1 : start;
+      const close = component.indexOf("]", searchFrom);
       if (close !== -1 && !component.slice(i + 1, close).includes("/")) {
-        const body = component.slice(i + 1, close).replace(/^!/u, "^");
-        source += `[${body.replace(/\\/gu, "\\\\")}]`;
-        i = close;
-        continue;
+        const bracketClass = globBracketClassToRegex(component.slice(i + 1, close));
+        if (bracketClass !== null) {
+          source += bracketClass;
+          i = close;
+          continue;
+        }
       }
     }
     source += ch.replace(/[.+^${}()|[\]\\]/gu, "\\$&");
   }
-  return new RegExp(`^${source}$`, "u");
+  try {
+    return new RegExp(`^${source}$`, "u");
+  } catch {
+    return null;
+  }
 }
 
-function globPathToRegex(patternPath: string): RegExp {
+function globPathToRegex(patternPath: string): RegExp | null {
   let source = "";
   for (let i = 0; i < patternPath.length; i += 1) {
     const ch = patternPath[i] ?? "";
@@ -355,17 +375,25 @@ function globPathToRegex(patternPath: string): RegExp {
       continue;
     }
     if (ch === "[") {
-      const close = patternPath.indexOf("]", patternPath[i + 1] === "!" || patternPath[i + 1] === "]" ? i + 2 : i + 1);
+      const start = patternPath[i + 1] === "!" ? i + 2 : i + 1;
+      const searchFrom = patternPath[start] === "]" ? start + 1 : start;
+      const close = patternPath.indexOf("]", searchFrom);
       if (close !== -1 && !patternPath.slice(i + 1, close).includes("/")) {
-        const body = patternPath.slice(i + 1, close).replace(/^!/u, "^");
-        source += `[${body.replace(/\\/gu, "\\\\")}]`;
-        i = close;
-        continue;
+        const bracketClass = globBracketClassToRegex(patternPath.slice(i + 1, close));
+        if (bracketClass !== null) {
+          source += bracketClass;
+          i = close;
+          continue;
+        }
       }
     }
     source += ch.replace(/[.+^${}()|[\]\\]/gu, "\\$&");
   }
-  return new RegExp(`^${source}$`, "u");
+  try {
+    return new RegExp(`^${source}$`, "u");
+  } catch {
+    return null;
+  }
 }
 
 function hasGlobOrBraceSyntax(value: string): boolean {
@@ -410,6 +438,9 @@ function globPatternCanReachProtectedRoot(
     const patParts = normalized.split("/").filter(Boolean);
     const hasGlobstar = patParts.includes("**");
     const fullRegex = globPathToRegex(normalized);
+    if (!fullRegex) {
+      continue;
+    }
 
     for (const root of protectedRoots) {
       const probePaths = [
@@ -434,7 +465,8 @@ function globPatternCanReachProtectedRoot(
       for (let i = 0; i < rootParts.length; i += 1) {
         const patPart = patParts[i] ?? "";
         const rootPart = rootParts[i] ?? "";
-        if (!globComponentToRegex(patPart).test(rootPart)) {
+        const partRegex = globComponentToRegex(patPart);
+        if (!partRegex || !partRegex.test(rootPart)) {
           allRootPartsMatch = false;
           break;
         }
@@ -484,7 +516,7 @@ function globTokenReachesProtectedDiagnostics(
     if (globPatternCanReachProtectedRoot(patternPath, protectedRoots, pendingLinks)) {
       return true;
     }
-    const fsMatches = globExpansions(patternPath, globComponentToRegex);
+    const fsMatches = globExpansions(patternPath, (part) => globComponentToRegex(part) ?? NEVER_MATCH_REGEX);
     if (fsMatches === null) {
       // Expansion exceeded cap: fail closed when rooted at stateDir or an ancestor of diagnostics.
       const prefix = stripGlobTail(patternPath);

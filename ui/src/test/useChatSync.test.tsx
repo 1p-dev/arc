@@ -9200,6 +9200,54 @@ describe("useChatSync", () => {
     expect(order).toEqual(["settings", "message"]);
   });
 
+  it("ignores an out-of-order chat.activity poll that resolves after a direct sessions.patch applies", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:direct-patch-newest-wins";
+    let resolveStaleActivity!: (value: unknown) => void;
+    const originalRequest = gateway.request.getMockImplementation()!;
+    gateway.request.mockImplementation((method, params) => {
+      if (method === "chat.activity") {
+        return new Promise((resolve) => {
+          resolveStaleActivity = resolve;
+        });
+      }
+      return originalRequest(method, params);
+    });
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(resolveStaleActivity).toBeTypeOf("function"));
+
+    // Direct idle sessions.patch completes while the earlier chat.activity poll is still in flight.
+    act(() => {
+      result.current.notifyDirectSessionSettingsApplied({
+        modelOverride: "anthropic/claude-opus-5-5",
+        thinkingLevel: "high",
+        thinkingLevelIsOverride: true,
+        thinkingLevelSource: "session",
+      });
+    });
+    expect(result.current.modelOverride).toBe("anthropic/claude-opus-5-5");
+
+    // The stale chat.activity poll lands out of order with the old model and must NOT revert the applied pick.
+    await act(async () => {
+      resolveStaleActivity({
+        ok: true,
+        payload: {
+          status: "idle",
+          providerOverride: "openai",
+          modelOverride: "gpt-6",
+          thinkingLevel: "low",
+        },
+      });
+      await Promise.resolve();
+    });
+
+    expect(result.current.modelOverride).toBe("anthropic/claude-opus-5-5");
+    expect(result.current.sessionThinkingLevel).toBe("high");
+  });
+
   it("takes a field off the waiting settings boundary when a change sets it to undefined (B53)", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:settings-boundary-drops-level";

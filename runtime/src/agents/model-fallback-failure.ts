@@ -269,12 +269,19 @@ function availabilityHint(providers: readonly AvailableFallbackProvider[]): stri
  * Said in the card's own sentence, so a reader of the entry as text (a
  * harness's `chat_read`) learns when to try again without opening the trace.
  */
+const MAX_RESET_DISPLAY_SPAN_MS = 366 * 24 * 60 * 60 * 1_000;
+
 function formatSoonestLimitReset(attempts: readonly FallbackAttempt[], now: number): string | undefined {
   const soonest = attempts
     .map((attempt) => (attempt.reason === "rate_limit" ? attempt.until : undefined))
-    // A value no clock can show (Infinity, past the Date range) is no time.
+    // A value no clock can show (Infinity, past the Date range, or a multi-year sentinel
+    // such as a 285-year one-off trial window) is not a real reset clock.
     .filter(
-      (until): until is number => typeof until === "number" && until > now && !Number.isNaN(new Date(until).getTime()),
+      (until): until is number =>
+        typeof until === "number" &&
+        until > now &&
+        until - now <= MAX_RESET_DISPLAY_SPAN_MS &&
+        !Number.isNaN(new Date(until).getTime()),
     )
     .reduce<number | undefined>((best, until) => (best === undefined || until < best ? until : best), undefined);
   if (soonest === undefined) {
@@ -736,7 +743,7 @@ export function createModelFallbackFailureError(params: {
   const usedUp = isPlayerOnePlanUsedUpError(params.lastError) ? params.lastError : undefined;
   return new ModelFallbackFailureError(params.message, {
     attempts: params.attempts,
-    presentation: usedUp ? { ...presentation, ...playerOnePlanUsedUpCard(usedUp.buyUrl) } : presentation,
+    presentation: usedUp ? { ...presentation, ...playerOnePlanUsedUpCard(usedUp.buyUrl, usedUp.tier) } : presentation,
     profileId,
     retryAfterMs: params.retryAfterMs,
     cause: params.lastError,

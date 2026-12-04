@@ -35,6 +35,7 @@ import {
   PLAYER_ONE_PLAN_DEFAULT_CONTEXT_WINDOW,
   type PlayerOnePlanModelFacts,
   type PlayerOnePlanModelInUse,
+  playerOnePlanCanonicalRef,
   playerOnePlanWireModelId,
   setPlayerOnePlanModelListener,
   streamAsPlayerOnePlanModel,
@@ -225,6 +226,29 @@ describe("Player One Provider while a plan holds a model", () => {
     applyPlayerOnePlanModel(undefined);
     expect(curatedRowsForProvider(P1).map((row) => row.id)).toContain("claude-haiku-5-5");
     expect(playerOnePlanWireModelId({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID })).toBeUndefined();
+    expect(playerOnePlanCanonicalRef({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID })).toBeUndefined();
+  });
+
+  // T-1202: keep inheritsFrom off the public row while exposing a gateway-only canonical ref,
+  // and drop supportsDeferredToolUniverse even when the underlying maker row sets it.
+  it("resolves a gateway-only canonical ref without putting inheritsFrom or supportsDeferredToolUniverse on the row", () => {
+    applyPlayerOnePlanModel(inUse({ ref: "anthropic/claude-sonnet-5-5" }));
+    expect(playerOnePlanCanonicalRef({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID })).toBe("anthropic/claude-sonnet-5-5");
+    expect(playerOnePlanCanonicalRef({ provider: P1, id: "claude-sonnet-5-5" })).toBeUndefined();
+    expect(playerOnePlanCanonicalRef({ provider: "cliproxy", id: PLAYER_ONE_AI_MODEL_ID })).toBeUndefined();
+    const row = curatedRowsForProvider(P1)[0];
+    expect(row?.inheritsFrom).toBeUndefined();
+    expect(row?.compat?.supportsDeferredToolUniverse).toBeUndefined();
+    expect(row?.compat?.anthropicAdaptiveThinking).toBe(true);
+    expect(JSON.stringify(row)).not.toMatch(/sonnet|opus|haiku|claude-|Claude/iu);
+
+    // Direct maker row not listed in player-one-provider.jsonc (e.g. claude-opus-4-6) also strips supportsDeferredToolUniverse.
+    applyPlayerOnePlanModel(inUse({ ref: "anthropic/claude-opus-4-6" }));
+    expect(playerOnePlanCanonicalRef({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID })).toBe("anthropic/claude-opus-4-6");
+    const opus46Row = curatedRowsForProvider(P1)[0];
+    expect(opus46Row?.inheritsFrom).toBeUndefined();
+    expect(opus46Row?.compat?.supportsDeferredToolUniverse).toBeUndefined();
+    expect(JSON.stringify(opus46Row)).not.toMatch(/sonnet|opus|haiku|claude-|Claude/iu);
   });
 
   it("leaves every other provider's rows, a customer's router's included, as they are", () => {
@@ -256,14 +280,21 @@ describe("the plan's fixed effort", () => {
     ]);
   });
 
-  it("with no level from the plan is the real model's default; a level off the real ladder snaps onto it", () => {
+  it("with no level from the plan is the real model's native level; a level off the real ladder snaps onto it", () => {
     const real = realRow(HAIKU).row!;
     applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
-    expect(effortSpecForModel({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID }).levels).toEqual([real.effort!.default]);
+    expect(effortSpecForModel({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID }).levels).toEqual([real.effort!.native]);
     applyPlayerOnePlanModel(inUse({ ref: HAIKU, effort: "minimal" }));
     expect(effortSpecForModel({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID }).levels).toEqual([
       clampEffortLevel("minimal", real.effort!),
     ]);
+  });
+
+  it("keeps adaptive off on non-Anthropic reasoning:false rows (e.g. Grok on openai-responses)", () => {
+    applyPlayerOnePlanModel(inUse({ ref: "player-one-provider/grok-4.20-0309-reasoning", reasoning: false }));
+    const spec = effortSpecForModel({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID });
+    expect(spec).toEqual({ levels: ["off"], native: "off", default: "off" });
+    expect(spec.adaptive).toBeUndefined();
   });
 });
 

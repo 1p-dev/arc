@@ -44,6 +44,9 @@ export async function anthropicAnalyzePdf(params: {
   pdfs: PdfInput[];
   maxTokens?: number;
   baseUrl?: string;
+  fetchFn?: typeof fetch;
+  /** True when routed through a virtual account adapter (skip direct Anthropic sign-in hooks). */
+  virtualTransport?: boolean;
 }): Promise<string> {
   const apiKey = normalizeSecretInput(params.apiKey);
   if (!apiKey) {
@@ -76,7 +79,7 @@ export async function anthropicAnalyzePdf(params: {
     contextWindow: 0,
     maxTokens: params.maxTokens ?? 4096, // secret-scan-ok: output token cap
   } as ProviderRuntimeModel;
-  const forward = resolveProviderMessagesForward({ provider: "anthropic" });
+  const forward = params.virtualTransport ? undefined : resolveProviderMessagesForward({ provider: "anthropic" });
   const baseHeaders: Record<string, string> = {
     "content-type": "application/json",
     "anthropic-version": "2023-06-01",
@@ -117,7 +120,7 @@ export async function anthropicAnalyzePdf(params: {
       route: "messages",
       body: Object.freeze({ ...rawBody }),
     }) ?? rawBody;
-  const res = await fetch(`${baseUrl}/v1/messages`, {
+  const res = await (params.fetchFn ?? fetch)(`${baseUrl}/v1/messages`, {
     method: "POST",
     headers,
     body: JSON.stringify(body),
@@ -168,6 +171,9 @@ export async function geminiAnalyzePdf(params: {
   prompt: string;
   pdfs: PdfInput[];
   baseUrl?: string;
+  fetchFn?: typeof fetch;
+  /** True when routed through a virtual account adapter (send x-goog-api-key header instead of query key). */
+  virtualTransport?: boolean;
 }): Promise<string> {
   const apiKey = normalizeSecretInput(params.apiKey);
   if (!apiKey) {
@@ -188,11 +194,17 @@ export async function geminiAnalyzePdf(params: {
   const baseUrl = (params.baseUrl ?? "https://generativelanguage.googleapis.com")
     .replace(/\/+$/, "")
     .replace(/\/v1beta$/, "");
-  const url = `${baseUrl}/v1beta/models/${encodeURIComponent(params.modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const encodedModel = encodeURIComponent(params.modelId);
+  const url = params.virtualTransport
+    ? `${baseUrl}/v1beta/models/${encodedModel}:generateContent`
+    : `${baseUrl}/v1beta/models/${encodedModel}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const headers: Record<string, string> = params.virtualTransport
+    ? { "Content-Type": "application/json", "x-goog-api-key": apiKey }
+    : { "Content-Type": "application/json" };
 
-  const res = await fetch(url, {
+  const res = await (params.fetchFn ?? fetch)(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: JSON.stringify({
       contents: [{ role: "user", parts }],
     }),

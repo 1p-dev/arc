@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   __testing,
   acpBackendStartupWaitMs,
+  acpComputerStartupWaitMs,
   holdAcpBackendsForStartup,
   requireAcpBackendWhenReady,
 } from "./backend-startup.js";
@@ -128,5 +129,16 @@ describe("ACP backend startup window", () => {
     }).catch((caught: unknown) => caught);
     expect((error as Error).message).toBe("boom");
     expect(clock.wait).not.toHaveBeenCalled();
+  });
+
+  it("bounds paired-computer Sidekick reconnect waits independently of plugin services finishing", () => {
+    expect(acpComputerStartupWaitMs()).toBe(0);
+    const started = holdAcpBackendsForStartup({ now: 1_000, maxWaitMs: 120_000, computerMaxWaitMs: 60_000 });
+    expect(acpComputerStartupWaitMs({ now: 11_000 })).toBe(50_000);
+    // Plugin services finishing does not cut off Sidekick's reconnect window.
+    started();
+    expect(acpComputerStartupWaitMs({ now: 21_000 })).toBe(40_000);
+    expect(acpComputerStartupWaitMs({ now: 61_000 })).toBe(0);
+    expect(acpComputerStartupWaitMs({ now: 90_000 })).toBe(0);
   });
 });

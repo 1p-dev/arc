@@ -4,6 +4,8 @@
  * that; one that is a session's own also gets the session's variables (`delivery.ts`).
  */
 
+import fs from "node:fs";
+import path from "node:path";
 import { findHarnessCli } from "../../agents/harnesses/cli-install.js";
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { buildAgentRuntimeBaseEnv } from "../../infra/agent-runtime-env.js";
@@ -51,6 +53,8 @@ export function harnessAdapterLaunch(params: {
   definition: HarnessDefinition;
   cwd: string;
   sessionEnv?: Readonly<Record<string, string>>;
+  /** Place-side environment resolved for a paired computer (`SidekickPosixPlace.launchEnv`). */
+  placeEnv?: Readonly<Record<string, string>>;
   sourceEnv?: Record<string, string | undefined>;
   onComputer?: boolean;
   /** The harness's CLI on the computer by absolute path, for a harness Arc finds there (`computer-cli.ts`). */
@@ -61,10 +65,15 @@ export function harnessAdapterLaunch(params: {
   const { command, args } = params.adapter ?? harnessAdapterCommand(params.definition);
   const env: Record<string, string> = {
     ...(params.onComputer
-      ? {}
-      : withoutHarnessOptOuts(
-          params.definition,
-          buildAgentRuntimeBaseEnv({ sourceEnv: params.sourceEnv ?? process.env, installationProfile: "vault-native" }),
+      ? params.placeEnv
+      : withUserLocalBinOnPath(
+          withoutHarnessOptOuts(
+            params.definition,
+            buildAgentRuntimeBaseEnv({
+              sourceEnv: params.sourceEnv ?? process.env,
+              installationProfile: "vault-native",
+            }),
+          ),
         )),
     ...HARNESS_SHELL_ENV,
     ...params.definition.spawnEnv,
@@ -106,6 +115,33 @@ function withoutHarnessOptOuts(
     delete env[name];
   }
   return env;
+}
+
+/**
+ * Prepends `$HOME/.local/bin` to `PATH` on POSIX when that directory exists and is not already on `PATH`, so harness
+ * child shells find user-installed tools such as `gh` even when started from a non-login service environment.
+ */
+function withUserLocalBinOnPath(base: Record<string, string>): Record<string, string> {
+  if (process.platform === "win32") {
+    return base;
+  }
+  const home = base.HOME;
+  if (!home || !home.startsWith("/")) {
+    return base;
+  }
+  const localBin = path.posix.join(home, ".local", "bin");
+  const currentPath = base.PATH ?? "";
+  if (currentPath.split(":").filter(Boolean).includes(localBin)) {
+    return base;
+  }
+  try {
+    if (!fs.statSync(localBin).isDirectory()) {
+      return base;
+    }
+  } catch {
+    return base;
+  }
+  return { ...base, PATH: currentPath ? `${localBin}:${currentPath}` : localBin };
 }
 
 /**

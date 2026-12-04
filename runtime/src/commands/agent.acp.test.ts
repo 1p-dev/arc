@@ -18,7 +18,7 @@ import { onAgentEvent } from "../infra/agent-events.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { GatewayDrainingError, markGatewayDraining, resetAllLanes } from "../process/command-queue.js";
 import type { RuntimeEnv } from "../runtime.js";
-import { MCP_HARNESS_CHANNEL } from "../sessions/remote-author.js";
+import { buildHarnessSessionRemoteAuthor, MCP_HARNESS_CHANNEL } from "../sessions/remote-author.js";
 import { isTypedSystemEntry, readSystemEntryType } from "../sessions/system-entry-reader.js";
 import { queueTeamChatChainForNextTurn, teamChatTurnChain } from "../sessions/team-chat-turn-chain.js";
 import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
@@ -1752,5 +1752,286 @@ describe("agentCommand ACP runtime routing", () => {
       );
       expect(runEmbeddedPiAgentSpy).not.toHaveBeenCalled();
     });
+  });
+
+  describe("blank and silent ACP harness turns (T-1203)", () => {
+    const createSilentRunTurn = () =>
+      vi.fn(async (paramsUnknown: unknown) => {
+        const params = paramsUnknown as {
+          onEvent?: (event: { type: string; stopReason?: string }) => Promise<void> | void;
+        };
+        await params.onEvent?.({ type: "done", stopReason: "end_turn" });
+      });
+
+    const recordLifecyclePhases = (runId: string) => {
+      const phases: string[] = [];
+      const stop = onAgentEvent((event) => {
+        if (event.runId === runId && event.stream === "lifecycle" && typeof event.data.phase === "string") {
+          phases.push(event.data.phase);
+        }
+      });
+      return { phases, stop };
+    };
+
+    it("ends a silent turn on an incoming inter-session team-chat message quietly without failing", async () => {
+      await withAcpSessionEnvInfo(async ({ storePath }) => {
+        const runTurn = createSilentRunTurn();
+        mockAcpManager({ runTurn: (input: unknown) => runTurn(input) });
+        const runId = "acp-silent-team-chat";
+        const { phases, stop } = recordLifecyclePhases(runId);
+        const relay = startAcpSpawnParentStreamRelay({
+          runId,
+          parentSessionKey: "agent:arc-manager:subagent:lead",
+          childSessionKey: "agent:codex:acp:test",
+          agentId: "codex",
+        });
+
+        let result: Awaited<ReturnType<typeof agentCommand>>;
+        try {
+          result = await agentCommand(
+            {
+              message: "Info for the plan. No reply needed.",
+              sessionKey: "agent:codex:acp:test",
+              runId,
+              deliver: false,
+              inputProvenance: {
+                kind: "inter_session",
+                sourceSessionKey: "agent:arc-manager:subagent:lead",
+                sourceChannel: "webchat",
+                sourceTool: "teammate",
+                origin: "operator",
+              },
+              teamChat: {
+                record: {
+                  threadId: "thread-info",
+                  replyId: "reply-info-1",
+                  fromAgentId: "arc-manager",
+                  fromSessionKey: "agent:arc-manager:subagent:lead",
+                  toAgentId: "codex",
+                  toSessionKey: "agent:codex:acp:test",
+                  deliveryMode: "wake",
+                  direction: "incoming",
+                  runId,
+                },
+                captureReply: false,
+                runId,
+                sessionKey: "agent:codex:acp:test",
+                replyRoute: { deliver: false, channel: "webchat" },
+              },
+            },
+            runtime,
+          );
+        } finally {
+          relay.dispose();
+          stop();
+        }
+
+        expect(result?.payloads).toEqual([]);
+        expect(phases).toEqual(["start", "end"]);
+        expect(deliverSystemSessionInputMock).not.toHaveBeenCalled();
+
+        const persistedStore = loadSessionStore(storePath, "test") as Record<string, { sessionFile?: string }>;
+        const sessionFile = persistedStore["agent:codex:acp:test"]?.sessionFile;
+        const messages = readSessionMessages("acp-session-1", storePath, sessionFile);
+        expect(messages).toHaveLength(1);
+        expect(messages[0]).toMatchObject({
+          role: "user",
+          content: "Info for the plan. No reply needed.",
+          idempotencyKey: runId,
+        });
+      });
+    });
+
+    it("ends a silent turn quietly on other session-originated inputs (plain inter_session and harness reports)", async () => {
+      await withAcpSessionEnv(async () => {
+        const cases = [
+          {
+            runId: "acp-silent-inter-session",
+            inputProvenance: {
+              kind: "inter_session" as const,
+              sourceSessionKey: "agent:main:main",
+              sourceTool: "sessions_send",
+              origin: "operator" as const,
+            },
+          },
+          {
+            runId: "acp-silent-harness-report",
+            inputProvenance: {
+              kind: "remote_peer" as const,
+              sourceChannel: MCP_HARNESS_CHANNEL,
+              remoteAuthor: buildHarnessSessionRemoteAuthor({
+                sessionKey: "agent:claude:acp:worker-1",
+                displayName: "claude",
+              }),
+              origin: "operator" as const,
+            },
+          },
+        ];
+
+        for (const testCase of cases) {
+          const runTurn = createSilentRunTurn();
+          mockAcpManager({ runTurn: (input: unknown) => runTurn(input) });
+          const { phases, stop } = recordLifecyclePhases(testCase.runId);
+          try {
+            const result = await agentCommand(
+              {
+                message: "FYI only.",
+                sessionKey: "agent:codex:acp:test",
+                runId: testCase.runId,
+                deliver: false,
+                inputProvenance: testCase.inputProvenance,
+              },
+              runtime,
+            );
+            expect(result?.payloads).toEqual([]);
+          } finally {
+            stop();
+          }
+          expect(phases).toEqual(["start", "end"]);
+        }
+      });
+    });
+
+    it("still fails with ACP_TURN_FAILED when the person's own message gets a blank turn", async () => {
+      await withAcpSessionEnv(async () => {
+        const cases = [
+          { runId: "acp-blank-unstated", inputProvenance: undefined },
+          {
+            runId: "acp-blank-external-user",
+            inputProvenance: { kind: "external_user" as const, sourceChannel: "webchat" },
+          },
+        ];
+
+        for (const testCase of cases) {
+          const runTurn = createSilentRunTurn();
+          mockAcpManager({ runTurn: (input: unknown) => runTurn(input) });
+          const { phases, stop } = recordLifecyclePhases(testCase.runId);
+          try {
+            await expect(
+              agentCommand(
+                {
+                  message: "Can you check this?",
+                  sessionKey: "agent:codex:acp:test",
+                  runId: testCase.runId,
+                  deliver: false,
+                  ...(testCase.inputProvenance ? { inputProvenance: testCase.inputProvenance } : {}),
+                },
+                runtime,
+              ),
+            ).rejects.toMatchObject({
+              code: "ACP_TURN_FAILED",
+              message: "codex finished the turn without replying or running any step. Send your message again.",
+            });
+          } finally {
+            stop();
+          }
+          expect(phases).toEqual(["start", "error"]);
+        }
+      });
+    });
+
+    it("still fails when an inter-session harness turn actually throws an error", async () => {
+      await withAcpSessionEnv(async () => {
+        mockAcpManager({
+          runTurn: vi.fn(async () => {
+            throw new Error("adapter crashed");
+          }),
+        });
+        const runId = "acp-inter-session-crash";
+        const { phases, stop } = recordLifecyclePhases(runId);
+        try {
+          await expect(
+            agentCommand(
+              {
+                message: "Info message.",
+                sessionKey: "agent:codex:acp:test",
+                runId,
+                deliver: false,
+                inputProvenance: {
+                  kind: "inter_session",
+                  sourceSessionKey: "agent:main:main",
+                  sourceTool: "teammate",
+                  origin: "operator",
+                },
+              },
+              runtime,
+            ),
+          ).rejects.toMatchObject({
+            code: "ACP_TURN_FAILED",
+            message: "adapter crashed",
+          });
+        } finally {
+          stop();
+        }
+        expect(phases).toEqual(["start", "error"]);
+      });
+    });
+
+    it.each(["codex", "claude", "antigravity"] as const)(
+      "applies the same silent-vs-blank rule across %s on the shared ACP turn path",
+      async (agent) => {
+        await withTempHome(async (home) => {
+          const storePath = path.join(home, "sessions.json");
+          const sessionKey = `agent:${agent}:acp:test`;
+          writeAcpSessionStore(storePath, agent);
+          mockConfigWithAcpOverrides(home, storePath, {
+            allowedAgents: ["codex", "claude", "antigravity"],
+          });
+
+          const runTurn = createSilentRunTurn();
+          mockAcpManager({
+            runTurn: (input: unknown) => runTurn(input),
+            resolveSession: ({ sessionKey: key }) => resolveReadySession(key, agent),
+          });
+
+          const silentRunId = `acp-silent-${agent}`;
+          const silentLifecycle = recordLifecyclePhases(silentRunId);
+          try {
+            const result = await agentCommand(
+              {
+                message: "No reply needed.",
+                sessionKey,
+                runId: silentRunId,
+                deliver: false,
+                inputProvenance: {
+                  kind: "inter_session",
+                  sourceSessionKey: "agent:main:main",
+                  sourceTool: "teammate",
+                  origin: "operator",
+                },
+              },
+              runtime,
+            );
+            expect(result?.payloads).toEqual([]);
+          } finally {
+            silentLifecycle.stop();
+          }
+          expect(silentLifecycle.phases).toEqual(["start", "end"]);
+
+          const blankRunId = `acp-blank-${agent}`;
+          const blankLifecycle = recordLifecyclePhases(blankRunId);
+          try {
+            await expect(
+              agentCommand(
+                {
+                  message: "Hello?",
+                  sessionKey,
+                  runId: blankRunId,
+                  deliver: false,
+                  inputProvenance: { kind: "external_user", sourceChannel: "webchat" },
+                },
+                runtime,
+              ),
+            ).rejects.toMatchObject({
+              code: "ACP_TURN_FAILED",
+              message: `${agent} finished the turn without replying or running any step. Send your message again.`,
+            });
+          } finally {
+            blankLifecycle.stop();
+          }
+          expect(blankLifecycle.phases).toEqual(["start", "error"]);
+        });
+      },
+    );
   });
 });

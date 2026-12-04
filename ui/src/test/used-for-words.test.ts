@@ -44,3 +44,54 @@ describe("the operator's yes on a Used for row", () => {
     expect(usedForNote(off("chat", { why: "needs_ok" }), false, () => undefined)).toBe(USED_FOR_WORDS.needsOk);
   });
 });
+
+describe("the Used for note on a derived router account", () => {
+  const nameOf = (id: string) =>
+    id === "anthropic:frank" ? "Frank" : id === "openai-codex:sent" ? "SENT" : undefined;
+
+  it("says the router covers the kind instead of Off when the per-account switch is off", () => {
+    expect(
+      usedForNote(
+        off("chat", { phrase: "in_your_plan", canBill: false, coveredBy: ["anthropic:frank", "openai-codex:sent"] }),
+        false,
+        nameOf,
+        false,
+        "CLIProxyAPI",
+      ),
+    ).toBe("CLIProxyAPI covers Chat.");
+    expect(
+      usedForNote(
+        off("image-generation", { phrase: "in_your_plan", canBill: false, coveredBy: ["openai-codex:sent"] }),
+        false,
+        nameOf,
+        false,
+        "CLIProxyAPI",
+      ),
+    ).toBe("CLIProxyAPI covers Making images.");
+    expect(
+      usedForNote(
+        off("chat", { phrase: "in_your_plan", canBill: false, why: "placed_off" }),
+        false,
+        nameOf,
+        false,
+        "Home Router",
+      ),
+    ).toBe("Home Router covers Chat.");
+  });
+
+  it("keeps ordinary on, needs_ok, and held wording on a derived router account", () => {
+    expect(
+      usedForNote(
+        { kind: "chat", place: "routable", routable: true, phrase: "in_your_plan", canBill: false, position: 1 } as UsedForRow,
+        true,
+        nameOf,
+        false,
+        "CLIProxyAPI",
+      ),
+    ).toBe("First choice.");
+    expect(usedForNote(off("chat", { why: "needs_ok" }), false, nameOf, false, "CLIProxyAPI")).toBe(
+      USED_FOR_WORDS.needsOk,
+    );
+    expect(usedForNote(off("chat", { why: "held" }), false, nameOf, false, "CLIProxyAPI")).toBe(USED_FOR_WORDS.held);
+  });
+});

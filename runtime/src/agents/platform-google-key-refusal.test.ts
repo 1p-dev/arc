@@ -14,6 +14,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import googlePlugin from "../../extensions/google/index.js";
+import { useBundledProviderPlugins } from "../../test/helpers/bundled-provider-plugins.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { buildOpenAICompatibleImageGenerationProvider } from "../image-generation/openai-compatible-provider.js";
 import { isImageGenerationProviderConnected } from "../image-generation/runtime.js";
@@ -23,6 +25,17 @@ import { checkOnboardStatus } from "./auth-profiles/onboard-status.js";
 import { collectProviderApiKeys } from "./live-test-keys.js";
 import { resolveEnvApiKey } from "./model-auth-env.js";
 import { resolveApiKeyForProvider } from "./model-auth.js";
+
+// The Google plugin through vitest's own import, not the plugin loader: when resolveApiKeyForProvider
+// refuses GOOGLE_API_KEY and falls through to buildProviderMissingAuthMessageWithPlugin, the loader
+// would otherwise jiti-transpile extensions/google/index.ts and the runtime source graph behind it on
+// one core (40-120 s cold, timing out on a busy runner; test/helpers/bundled-provider-plugins.ts).
+vi.mock("../plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../plugins/providers.runtime.js")>(),
+  ),
+);
+useBundledProviderPlugins([googlePlugin]);
 
 // Inert fixtures: neither looks like a real key.
 const PLATFORM_KEY = "zq9fold-embedding-key"; // secret-scan-ok: inert fixture

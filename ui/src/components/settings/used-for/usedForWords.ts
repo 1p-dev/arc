@@ -65,6 +65,7 @@ export function usedForNote(
   on: boolean,
   nameOf: (profileId: string) => string | undefined,
   inStep = false,
+  routerName?: string,
 ): string {
   if (on) {
     const position = row.routable ? row.position : undefined;
@@ -74,13 +75,17 @@ export function usedForNote(
     return yes ? `${lead} ${yes}` : lead;
   }
   if (row.why === "needs_ok" && !inStep) return USED_FOR_WORDS.needsOk;
+  if (row.why === "held" && !inStep) return USED_FOR_WORDS.held;
+  const trimmedRouter = routerName?.trim();
+  if (trimmedRouter && !inStep) {
+    return `${trimmedRouter} covers ${ROUTING_KIND_LABELS[row.kind]}.`;
+  }
   if (row.why === "plan_covers") {
     const names = [...new Set((row.coveredBy ?? []).map(nameOf).filter((name): name is string => Boolean(name)))];
     const kind = ROUTING_KIND_LABELS[row.kind];
     if (names.length > 0) return `Off: ${listSentence(names)} ${names.length === 1 ? "covers" : "cover"} ${kind}.`;
     return `Off: a plan you have covers ${kind}.`;
   }
-  if (row.why === "held" && !inStep) return USED_FOR_WORDS.held;
   return inStep ? USED_FOR_WORDS.off : `Off: ${USED_FOR_WORDS.off.charAt(0).toLowerCase()}${USED_FOR_WORDS.off.slice(1)}`;
 }
 

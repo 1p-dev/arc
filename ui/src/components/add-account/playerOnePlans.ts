@@ -76,7 +76,8 @@ export function plansStateOf(payload: unknown): PlansState {
 
 /** A window's name as the line says it: "this week" for the provider's "Weekly", else the name itself. */
 function windowWords(label: string): string {
-  switch (label.trim().toLowerCase()) {
+  const trimmed = label.trim();
+  switch (trimmed.toLowerCase()) {
     case "weekly":
       return "this week";
     case "daily":
@@ -84,7 +85,7 @@ function windowWords(label: string): string {
     case "monthly":
       return "this month";
     default:
-      return `the ${label.trim()} allowance`;
+      return /\ballowance$/i.test(trimmed) ? `the ${trimmed}` : `the ${trimmed} allowance`;
   }
 }
 

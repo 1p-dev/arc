@@ -59,7 +59,11 @@ vi.mock("../../runtime/src/config/mutate.js", async (importOriginal) => {
   };
 });
 
+import { invalidateAgentProfileFactsCache } from "../../runtime/src/agents/agent-profiles/guess.js";
+import { recordChosenAgentProfile } from "../../runtime/src/agents/agent-profiles/store.js";
+import { invalidateAgentLocalResourcePrincipalCache } from "../../runtime/src/agents/policy/local-resource-principal.js";
 import { SKIP_WRITE } from "../../runtime/src/config/mutate.js";
+import { closePlayerOneDb } from "../../runtime/src/player-one-db/database.js";
 
 import { registerAgentToolsRpc } from "../../runtime/src/agents/tools/rpc.js";
 
@@ -111,6 +115,9 @@ describe("agent tools RPC policy authority", () => {
   });
 
   afterEach(() => {
+    closePlayerOneDb();
+    invalidateAgentProfileFactsCache();
+    invalidateAgentLocalResourcePrincipalCache();
     if (previousStateDir === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
     else process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
     if (previousConfigPath === undefined) delete process.env.PLAYER_ONE_CONFIG_PATH;
@@ -139,6 +146,7 @@ describe("agent tools RPC policy authority", () => {
       ok: true,
       payload: expect.objectContaining({
         agentId: "scout",
+        agentProfile: "worker",
         stored: false,
         policySource: "agent-config",
         group: null,
@@ -173,7 +181,46 @@ describe("agent tools RPC policy authority", () => {
 
     expect(response).toEqual({
       ok: true,
-      payload: expect.objectContaining({ agentId: "shopbot", stored: false, group: "support" }),
+      payload: expect.objectContaining({
+        agentId: "shopbot",
+        agentProfile: "public",
+        stored: false,
+        group: "support",
+      }),
+    });
+  });
+
+  it("exposes the agent's real profile from agent_profiles alongside the worker tool group", async () => {
+    const workerEntry = {
+      id: "ui-coder",
+      tools: { profile: "coding" },
+    };
+    fs.mkdirSync(path.join(directory, "agents", "ui-coder"), { recursive: true });
+    fs.writeFileSync(
+      path.join(directory, "agents", "ui-coder", "agent.json"),
+      `${JSON.stringify({ schemaVersion: 1, agent: workerEntry }, null, 2)}\n`,
+    );
+    await recordChosenAgentProfile({ agentId: "ui-coder", profile: "worker" });
+
+    const workerRes = await call("agent.tools.get", { agentId: "ui-coder" });
+    expect(workerRes).toEqual({
+      ok: true,
+      payload: expect.objectContaining({
+        agentId: "ui-coder",
+        agentProfile: "worker",
+        group: "worker",
+      }),
+    });
+
+    await recordChosenAgentProfile({ agentId: "ui-coder", profile: "coding" });
+    const codingRes = await call("agent.tools.get", { agentId: "ui-coder" });
+    expect(codingRes).toEqual({
+      ok: true,
+      payload: expect.objectContaining({
+        agentId: "ui-coder",
+        agentProfile: "coding",
+        group: "worker",
+      }),
     });
   });
 

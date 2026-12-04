@@ -18,7 +18,7 @@ const { onboardHandlers } = await import("./onboard.js");
 
 const PLAN = "player-one-provider:plan-trial";
 const CONFIRM_TEXT =
-  "Player One AI is your only AI; removing it leaves no AI until you connect one, or use Check again on the Player One Provider card.";
+  "Player One AI is your only AI; removing it leaves no AI until you connect one, or choose Use this plan on the Player One Provider card.";
 
 async function removeAccount(params: Record<string, unknown>) {
   const respond = vi.fn();

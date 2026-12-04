@@ -1144,7 +1144,6 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // `isOperatorCaller(client)` inside the handlers so loopback agent tools and non-owner apps are refused.
     "providers.setBilling",
     "providers.setModelBilling",
-    "providers.setRouterBilling",
     // Isolated CLIProxyAPI Management UI (A-1128-06 Step 4): operator-only
     // Vault management-key binding and one-time sign-in handoff. Each handler
     // also enforces `isOperatorCaller(client)` so tools over loopback are refused.
@@ -1155,6 +1154,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // Arc names the router's unnamed accounts through its management key (A-1201-12): the operator's dialog is the
     // confirm; agents use the providers tool's name_router_accounts, which asks its own.
     "routers.panel.nameAccounts",
+    // Operator-only forced router account sync from Admin -> Accounts (T-1203): bypasses the 5-minute management read
+    // floor while keeping the 401/403 ban hold and single-flight dedupe.
+    "routers.panel.sync",
     // A coding harness's own list of accounts (Admin, Harnesses and the harness_pools tool): which accounts it may
     // use and in what order, account placement like the above. An account that bills goes in only with the
     // operator's yes, checked inside the method.

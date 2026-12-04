@@ -9,7 +9,8 @@
  * from `kindsServedByAccount`): an API key, a sign-in, a router's or custom endpoint's own account, and a hand-pasted
  * `player-one-provider:default` key (the operator's own). Never a plan account, Player One Voice (voice only), an
  * account derived from a router's list (the router's own account counts, once) or a machine sign-in
- * (`google-antigravity`, which serves only its harness and so no kind).
+ * (`credential.type === "machine"`, which serves only its harness and so no kind; routed `:via:` accounts
+ * on the same provider follow their served kinds).
  *
  * Routable for chat is the account's place for chat (`profileRoutabilityOfKind`, canon `account-routability.ts`): Arc
  * uses it by itself. A pay-per-use key whose chat use is held until the last step of adding is not, so it removes
@@ -24,6 +25,7 @@ import {
   resolveAccountAvailability,
   resolveOperatorDisabledProviderIds,
 } from "../../canon/availability.js";
+import { isMachineSignInCredentialType } from "../../canon/machine-sign-in.js";
 import { isPlayerOnePlanAccount } from "../../canon/player-one-plans.js";
 import { isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import { DECISIONS_ENDPOINT_TYPE, DECISIONS_MODELS_META_KEY } from "../../judge/decisions-endpoints.js";
@@ -92,7 +94,12 @@ function isSwitchedOff(store: AuthProfileStore, profileId: string, provider: str
 /** Whether `profileId` is an account of the operator's own that can serve chat. */
 export function isOwnChatAccount(store: AuthProfileStore, profileId: string): boolean {
   const credential = store.profiles[profileId]; // secret-scan-ok: a stored shape, read for its provider and type
-  if (!credential || isPlayerOnePlanAccount(profileId) || isVoiceOnlyProvider(credential.provider)) {
+  if (
+    !credential ||
+    isMachineSignInCredentialType(credential) ||
+    isPlayerOnePlanAccount(profileId) ||
+    isVoiceOnlyProvider(credential.provider)
+  ) {
     return false;
   }
   if (isRouterDerivedProfile(store.profiles, profileId)) {

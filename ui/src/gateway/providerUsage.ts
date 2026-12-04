@@ -280,7 +280,7 @@ export type ProviderAccountIssue = ProviderIssue & {
    *  sentence fragment the surface composes after its own subject. */
   refreshReason?: string;
   credentialType: "api_key" | "token" | "oauth";
-  source: "disabled" | "cooldown" | "usage_cooldown" | "oauth_refresh";
+  source: "disabled" | "cooldown" | "usage_cooldown" | "oauth_refresh" | "fault_injection" | "local_router";
   until?: number;
   stateReason?: string;
   lastFailureAt?: number;

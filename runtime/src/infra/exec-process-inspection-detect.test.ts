@@ -317,4 +317,19 @@ describe("detectGatewayDiagnosticsAccess", () => {
       expect(res.detected, `expected to allow: ${command}`).toBe(false);
     }
   });
+
+  it("never throws on jq bracket syntax or malformed glob character classes", () => {
+    const jqConfigRead = `echo '--- man dockerd: reload list'; (man -P cat dockerd 2>/dev/null || zcat /usr/share/man/man8/dockerd.8.gz 2>/dev/null) | col -b 2>/dev/null | grep -n -i -A22 'reload behavior\\|can be reloaded\\|can be reconfigured' | cut -c1-200 | head -45; echo '--- man present?'; ls -la /usr/share/man/man8/dockerd* 2>&1 | head -3; echo '--- mai sandbox extraHosts in config (key only)'; jq -c '{defaults: (.agents.defaults.sandbox.docker.extraHosts // null), agents: [(.agents.list // [])[]? | select(.sandbox.docker.extraHosts != null) | .id]}' ${homeDir}/.1p/1p.json 2>&1 | head -3`;
+    expect(() => check(jqConfigRead)).not.toThrow();
+
+    // Unescaped regex metacharacters inside brackets and invalid ranges (like [z-a]) must never throw.
+    for (const command of [
+      "echo '[])[]?'",
+      "echo '[()[]{}^$.+*?|\\\\]'",
+      "ls '[z-a]' '[!]' '[]'",
+      `ls '${stateDir}/[z-a]/file'`,
+    ]) {
+      expect(() => check(command), command).not.toThrow();
+    }
+  });
 });

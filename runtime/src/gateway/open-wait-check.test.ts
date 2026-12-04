@@ -27,6 +27,7 @@ import {
 import { appendJournalEntry, type JournalServiceDeps } from "../journal/service.js";
 import { createJournalStore } from "../journal/store.js";
 import { inWriteTransaction } from "../journal/write-entry.js";
+import { JOURNAL_DB_SCHEMA_VERSION } from "../player-one-db/journal-schema.js";
 
 /**
  * Open waits nothing will wake, at a run's end (arc-arc
@@ -556,7 +557,7 @@ describe("journal.db version 8", () => {
     `);
     made.close();
     stores.db = openJournalDb(file);
-    expect(stores.db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 8 });
+    expect(stores.db.prepare("PRAGMA user_version").get()).toEqual({ user_version: JOURNAL_DB_SCHEMA_VERSION });
     expect(stores.db.prepare("SELECT id, note FROM journal_entries").all()).toEqual([{ id: 7, note: "old" }]);
     inWriteTransaction(stores.db, (db) => markOpenWaitsTold(db, { sessionKey: WORKER, entryIds: [7], at: 5 }));
     expect(readOpenWaitMarks(stores.db, WORKER, [{ entryId: 7, taskId: "T-7", project: "proj-build" }]).get(7)).toEqual(

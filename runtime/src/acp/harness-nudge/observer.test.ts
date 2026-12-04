@@ -45,7 +45,8 @@ describe("a hunting call", () => {
 });
 
 describe("what the observer sees", () => {
-  it("marks hunting only after more than the threshold of calls with no memory search", () => {
+  it("marks hunting only after more than the threshold (60) of calls with no memory search", () => {
+    expect(HUNT_AFTER_CALLS).toBe(60);
     const observer = new HarnessNudgeObserver(HARNESSES.claude);
     callsOf(observer, HUNT_AFTER_CALLS - 1);
     observer.heard(call("grep -rn foo", "execute"));
@@ -112,12 +113,53 @@ describe("what the observer sees", () => {
     expect(observer.view.generation).toBe(0);
   });
 
-  it("ignores what is neither a call nor usage, and usage with no figures", () => {
+  it("ignores what is neither a call nor usage for memory rules, and counts non-empty reply chunks as one step per segment", () => {
     const observer = new HarnessNudgeObserver(HARNESSES.claude);
     observer.heard(null);
     observer.heard("text");
+    observer.heard({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "   " } });
     observer.heard({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "grep" } });
+    observer.heard({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: " more" } });
     observer.heard({ sessionUpdate: "usage_update", used: "lots" });
-    expect(observer.view).toEqual({ callsSinceSearch: 0, calls: 0, hunting: false, generation: 0 });
+    expect(observer.view).toEqual({ callsSinceSearch: 0, calls: 0, steps: 1, hunting: false, generation: 0 });
+  });
+
+  it("counts every non-compaction tool call (including memory searches) and each contiguous reply segment as assistant steps", () => {
+    const observer = new HarnessNudgeObserver(HARNESSES.claude);
+    observer.heard({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "First " } });
+    observer.heard({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "reply." } });
+    expect(observer.view.steps).toBe(1);
+
+    // A tool call closes the reply segment and counts as a step; its updates do not.
+    observer.heard(call("Read file"));
+    observer.heard({ sessionUpdate: "tool_call_update", toolCallId: `t${next}`, status: "completed" });
+    expect(observer.view.steps).toBe(2);
+
+    // A memory search tool call resets R1's callsSinceSearch, leaves R1's calls alone, and counts as an assistant step.
+    const searchId = `t${++next}`;
+    observer.heard({
+      sessionUpdate: "tool_call",
+      toolCallId: searchId,
+      title: HARNESSES.claude.acp.memorySearchCall!.title,
+      kind: "other",
+    });
+    observer.heard({
+      sessionUpdate: "tool_call_update",
+      toolCallId: searchId,
+      title: HARNESSES.claude.acp.memorySearchCall!.title,
+      status: "completed",
+    });
+    expect(observer.view).toMatchObject({ callsSinceSearch: 0, calls: 1, steps: 3 });
+
+    // A compaction tool call is not an assistant step.
+    observer.heard({ sessionUpdate: "tool_call", toolCallId: "c1", title: "Compact conversation", kind: "think" });
+    expect(observer.view.steps).toBe(3);
+
+    // Reply after a tool call counts as a new step; turnEnded closes it so the next turn's reply counts too.
+    observer.heard({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done." } });
+    expect(observer.view.steps).toBe(4);
+    observer.turnEnded();
+    observer.heard({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Next turn." } });
+    expect(observer.view.steps).toBe(5);
   });
 });

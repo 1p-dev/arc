@@ -34,6 +34,12 @@ export function withRouterAccountPrefix<T extends { onPayload?: unknown }>(
   };
 }
 
+/** Formats a model id with a derived router account's prefix (`a6/gpt-image-2`), idempotent when already prefixed. */
+export function prefixRouterModelId(modelId: string, route: RouterAccountRoute): string {
+  const prefix = `${route.prefix}/`;
+  return modelId.startsWith(prefix) ? modelId : `${prefix}${modelId}`;
+}
+
 /** A router's echo of the prefixed id, as the call's own: `a1/gpt-6` on a route for `a1` reads `gpt-6`. */
 export function stripRouterAccountPrefix(modelId: string, route: RouterAccountRoute): string {
   const prefix = `${route.prefix}/`;
