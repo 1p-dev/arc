@@ -1445,8 +1445,9 @@ function routerChatJudge(compiled: CompiledRoutes, keptOut: () => KeptOutProvide
     return keptOut().get(row.provider);
   };
   return chatRowJudge({
-    accountReason: (row) => (row.profileId ? named.accountReason(row) : keptOutFor(row)?.reason),
-    accountCanBill: (row) => (row.profileId ? named.accountCanBill(row) : (keptOutFor(row)?.canBill ?? true)),
+    accountReason: (row) => (named.hasNamedAccount?.(row) ? named.accountReason(row) : keptOutFor(row)?.reason),
+    accountCanBill: (row) =>
+      named.hasNamedAccount?.(row) ? named.accountCanBill(row) : (keptOutFor(row)?.canBill ?? true),
     allowed: compiled.allowedModels,
     blocked: compiled.notRoutableModels,
     noteNeedsOk: noteChatNeedsOk,

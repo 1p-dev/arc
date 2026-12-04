@@ -50,7 +50,12 @@ export type ChatAccountReason = (row: ChatRow) => NotRoutableReason | undefined;
 export type ChatAccountCanBill = (row: ChatRow) => boolean;
 
 /** The account level of a chat row, as the judge takes it. */
-export type ChatAccountFacts = { accountReason: ChatAccountReason; accountCanBill: ChatAccountCanBill };
+export type ChatAccountFacts = {
+  accountReason: ChatAccountReason;
+  accountCanBill: ChatAccountCanBill;
+  /** True when the row names a specific account that this store must judge directly (not fall through to provider level). */
+  hasNamedAccount?: (row: ChatRow) => boolean;
+};
 
 const NONE: ReadonlySet<string> = new Set();
 
@@ -93,7 +98,7 @@ export function chatRowJudge(facts: {
  */
 export function chatAccountFactsFromStore(store: AuthProfileStore | null, now?: number): ChatAccountFacts {
   if (!store) {
-    return { accountReason: () => undefined, accountCanBill: () => true };
+    return { accountReason: () => undefined, accountCanBill: () => true, hasNamedAccount: () => false };
   }
   const providerHasStoredProfiles = (provider: string): boolean => {
     const want = normalizeProviderIdForAuth(provider);
@@ -163,6 +168,7 @@ export function chatAccountFactsFromStore(store: AuthProfileStore | null, now?: 
       const answer = providerAnswer(row.provider, row.model);
       return answer.routable ? true : answer.canBill;
     },
+    hasNamedAccount: (row) => named(row).specified,
   };
 }
 
@@ -191,7 +197,11 @@ function readAuthProfileStoreSafely(): AuthProfileStore | null {
 export function readChatAccountFacts(now?: number): ChatAccountFacts {
   let facts: ChatAccountFacts | undefined;
   const read = () => (facts ??= chatAccountFactsFromStore(readAuthProfileStoreSafely(), now));
-  return { accountReason: (row) => read().accountReason(row), accountCanBill: (row) => read().accountCanBill(row) };
+  return {
+    accountReason: (row) => read().accountReason(row),
+    accountCanBill: (row) => read().accountCanBill(row),
+    hasNamedAccount: (row) => read().hasNamedAccount?.(row) ?? false,
+  };
 }
 
 /** Log an allowed chat row held for the operator's OK, once per boot. */
