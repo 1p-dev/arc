@@ -40,9 +40,16 @@ export async function createRemoteEmbeddingOnConnection(
     // which holds the platform's own voice key) is never sent text to embed.
     return { ok: false, unavailable: { reason: "does-not-embed", provider } };
   }
+  const requestedModelId =
+    use.modelId?.trim() ||
+    options.model?.trim() ||
+    (adapter
+      ? resolveEmbeddingModel({ provider: adapter.id, model: "", prefixes: [`${adapter.id}/`, `${provider}/`] })
+      : undefined);
   const access = await resolveProviderAccess({
     ...use,
-    ...(options.model && !use.modelId ? { modelId: options.model } : {}),
+    kind: use.kind ?? "embedding",
+    ...(requestedModelId ? { modelId: requestedModelId } : {}),
     provider,
     cfg: options.config,
     agentDir: options.agentDir,
@@ -55,7 +62,12 @@ export async function createRemoteEmbeddingOnConnection(
     // one that can be called.
     return { ok: false, unavailable: { reason: "not-connected", provider } };
   }
-  const connection: EmbeddingConnection = { apiKey: access.apiKey, baseUrl: access.baseUrl }; // secret-scan-ok: the connection's key, passed through
+  const connection: EmbeddingConnection = {
+    apiKey: access.apiKey, // secret-scan-ok: the connection's key, passed through
+    baseUrl: access.baseUrl,
+    ...(access.wireModelId ? { wireModelId: access.wireModelId } : {}),
+    ...(access.fetch ? { fetch: access.fetch } : {}),
+  };
   switch (adapter?.id) {
     case "openai": {
       const { provider: made, client } = createOpenAiEmbeddingProvider(options, connection);

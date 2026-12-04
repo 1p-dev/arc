@@ -184,6 +184,7 @@ export function buildGoogleImageGenerationProvider(): ImageGenerationProvider {
   return {
     id: "google",
     label: "Google",
+    supportsVirtualTransport: true,
     // The catalogue's Google image rows, read when asked: the first is the default.
     get defaultModel() {
       return curatedImageModelIdsForProvider("google")[0];
@@ -227,6 +228,7 @@ export function buildGoogleImageGenerationProvider(): ImageGenerationProvider {
       // The Google connection's key and endpoint, resolved by the runtime (plan one-provider-connection, phase 5).
       const connection = imageConnection(req, DEFAULT_GOOGLE_IMAGE_BASE_URL);
       const model = normalizeGoogleImageModel(req.model);
+      const wireModel = connection.wireModelId ? encodeURIComponent(connection.wireModelId) : model;
       const baseUrl = normalizeBaseUrl(connection.baseUrl, DEFAULT_GOOGLE_IMAGE_BASE_URL);
       // Only an endpoint of the connection's own, not Google's public one, may be on a private network.
       const allowPrivate = baseUrl !== normalizeBaseUrl(undefined, DEFAULT_GOOGLE_IMAGE_BASE_URL);
@@ -247,7 +249,7 @@ export function buildGoogleImageGenerationProvider(): ImageGenerationProvider {
 
       const send = () =>
         postJsonRequest({
-          url: `${baseUrl}/models/${model}:generateContent`,
+          url: `${baseUrl}/models/${wireModel}:generateContent`,
           headers,
           body: {
             contents: [
@@ -262,7 +264,7 @@ export function buildGoogleImageGenerationProvider(): ImageGenerationProvider {
             },
           },
           timeoutMs: 60_000,
-          fetchFn: fetch,
+          fetchFn: connection.fetch ?? fetch,
           allowPrivateNetwork: allowPrivate,
         });
 

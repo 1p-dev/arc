@@ -1,3 +1,6 @@
+import { applyModelCooldownUpdate, getActiveModelCooldown } from "../agents/auth-profiles/model-cooldowns.js";
+import { recordProfileModelCooldown } from "../agents/auth-profiles/usage.js";
+import { recordVirtualAccountFailureTrace } from "../agents/providers/outbound-transport.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { PoolLimit } from "./harness-pool/answer.js";
@@ -13,6 +16,7 @@ import {
 } from "./harness-pool/router-connection-health.js";
 import { resolveRouterServiceFamily } from "./harness-pool/router-family.js";
 import { shouldTryNextAccount, type AccountAttempt, type AccountWalk } from "./protocol-proxy-account-walk.js";
+import { isVirtualTransportNetworkRefusal } from "./protocol-proxy-virtual-transport.js";
 
 /**
  * One forwarded request tried on a provider's accounts until one serves it or none is left: the loop the model
@@ -65,6 +69,10 @@ export async function attemptAccounts<T>(params: {
    * would refuse the state. A limit that rests the account still moves on, as it must.
    */
   boundToAccount?: boolean;
+  /** Optional canonical model id for per-account/per-model cooldowns on `profile.via` accounts. */
+  modelId?: string;
+  /** Optional clock override for deterministic tests. */
+  now?: () => number;
   attempt: (account: AccountAttempt) => Promise<AttemptOutcome<T>>;
 }): Promise<AccountAttemptsResult<T>> {
   const { provider, cfg, pool, walk, modelCall } = params;
@@ -106,6 +114,109 @@ export async function attemptAccounts<T>(params: {
       return { served: outcome.served, ...(account.profileId ? { profileId: account.profileId } : {}) };
     }
     refusal = outcome.refusal;
+    if (account.virtualTransport) {
+      const now = params.now?.() ?? Date.now();
+      const networkError = isVirtualTransportNetworkRefusal(refusal);
+      const modelId = params.modelId ?? account.virtualTransport.modelId;
+      const classified = account.virtualTransport.classifyError({
+        ...(networkError ? { networkError: true } : { status: refusal.status }),
+        message: refusal.body,
+        headers: refusal.headers,
+        modelId,
+        profileId: account.profileId,
+        modelServedByAccount: true,
+        now,
+      });
+      recordVirtualAccountFailureTrace(classified.trace, {
+        secrets: [account.apiKey], // secret-scan-ok: runtime credential passed for redaction
+      });
+
+      if (classified.kind === "connection_unreachable") {
+        // Adapter already recorded the 20 s connectionHealth hold: fail over immediately
+        // to direct or other-router accounts without cooling sibling accounts on this router.
+        walk.skipRouterConnection?.(account.virtualTransport.via.connectionProfileId);
+        if (account.profileId) {
+          pool.accountRefused(account.profileId);
+        }
+        walk.liftRestriction();
+        lastNonLimitRefusal = refusal;
+        lastWasLimit = false;
+        log.debug?.(
+          `virtual router ${account.virtualTransport.via.connectionProfileId} unreachable (${classified.reason}), skipping sibling accounts`,
+        );
+        continue;
+      }
+
+      if (classified.kind === "account_model_cooldown") {
+        if (modelCall && account.profileId) {
+          try {
+            await recordProfileModelCooldown({
+              store: walk.store,
+              profileId: account.profileId,
+              modelId,
+              until: classified.retryAt,
+              reason: classified.reason,
+              traceId: classified.trace.traceId,
+              upstreamError: classified.trace.upstreamError,
+              agentDir: walk.agentDir,
+              now,
+            });
+          } catch {
+            // Fall through to in-memory update below.
+          }
+          if (!getActiveModelCooldown(walk.store, account.profileId, modelId, now)) {
+            const updatedStats = applyModelCooldownUpdate(walk.store.usageStats?.[account.profileId], {
+              modelId,
+              until: classified.retryAt,
+              reason: classified.reason,
+              traceId: classified.trace.traceId,
+              upstreamError: classified.trace.upstreamError,
+              now,
+            });
+            if (updatedStats) {
+              walk.store.usageStats = { ...walk.store.usageStats, [account.profileId]: updatedStats };
+            }
+          }
+        }
+        lastWasLimit = true;
+        const stay = account.profileId
+          ? pool.limitMet(account.profileId, { until: classified.retryAt, reason: classified.reason })
+          : undefined;
+        if (stay) {
+          return await answer(stay.answer);
+        }
+        walk.liftRestriction();
+        log.debug?.(
+          `virtual account ${account.profileId ?? "unknown"} model-cooled for ${modelId} (${classified.reason}), trying next`,
+        );
+        continue;
+      }
+
+      if (classified.kind === "auth_expired") {
+        if (account.profileId) {
+          pool.accountRefused(account.profileId);
+        }
+        walk.liftRestriction();
+        lastNonLimitRefusal = refusal;
+        lastWasLimit = false;
+        continue;
+      }
+
+      if (classified.kind === "model_not_found") {
+        return { refusal };
+      }
+
+      if (classified.retryable || shouldTryNextAccount(refusal.status, refusal.body)) {
+        if (account.profileId) {
+          pool.accountRefused(account.profileId);
+        }
+        walk.liftRestriction();
+        lastNonLimitRefusal = refusal;
+        lastWasLimit = false;
+        continue;
+      }
+      return { refusal };
+    }
     if (account.routerRoute && isSharedRouterConnectionRefusal(refusal)) {
       // Router process unreachable, restarting, or rejecting the shared client key: skip remaining sibling
       // router accounts immediately and fail over to direct accounts without cooling individual profiles.
