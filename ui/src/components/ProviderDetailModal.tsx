@@ -2,12 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { Dialog, DialogClose, DialogContent, DialogDescription } from "@/components/ui/dialog";
 import { ProviderLogo } from "@/components/ProviderLogo";
-import {
-  routerAccountFamilyLabel,
-  routerAccountLogoId,
-  routerAccountSubtitle,
-  routerPlanName,
-} from "@/lib/routerDerivedAccount";
+import { accountServiceLogoId, stripInternalViaIds } from "@/lib/accountPoolDisplay";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
 import { AccountTestControl } from "@/components/account-test/AccountTestControl";
 import { PANEL_BAND_BUTTON } from "@/components/panels/panel-controls-slot";
@@ -92,16 +87,16 @@ function CloseButton() {
 }
 
 /** The window's facts: a sign-in's account facts, else the credential's, each with a router's Address when given.
- *  A derived account behind a router shows only a read-only "Through <router>" fact, never the router's address or key. */
+ *  A synced virtual account (`viaLabel` present) shows only a read-only "Through <router>" fact, never the router's
+ *  address or shared client key. */
 function accountWindowFacts(
   account: ProviderAccount | null | undefined,
   credential: { authType?: string; keyPreview?: string; source?: string } | undefined,
   address: AddressFact | undefined,
-  routerAccount: { type?: string; routerName?: string } | undefined,
+  viaLabel: string | undefined,
 ): AccountFacts {
-  if (routerAccount) {
-    const built = account ? buildAccountFacts(account, routerAccount.type) : { billing: [], groups: [] };
-    if (!routerAccount.routerName) return built;
+  if (viaLabel) {
+    const built = account ? buildAccountFacts(account) : { billing: [], groups: [] };
     return {
       ...built,
       groups: [
@@ -109,7 +104,7 @@ function accountWindowFacts(
         {
           title: "Connection",
           description: "How Arc reaches this account.",
-          facts: [{ label: "Through", value: routerAccount.routerName }],
+          facts: [{ label: "Through", value: viaLabel }],
         },
       ],
     };
@@ -170,7 +165,7 @@ export function ProviderDetailModal({
   routerType,
   address,
   statusBadge,
-  routerAccount,
+  viaLabel,
   actions,
   usedFor,
   focusSection,
@@ -230,9 +225,9 @@ export function ProviderDetailModal({
   address?: AddressFact;
   /** Active abnormal status pill (Cooling, Off until ..., Signed out, Needs address, issue) shown in the subtitle. */
   statusBadge?: ReactNode;
-  /** An account behind a router (`cliproxy:a1`): its credential type picks the logo and service subtitle, label adds the router label for custom-named accounts, and routerName its read-only Through fact and "via <Router>" subtitle. */
-  routerAccount?: { type?: string; routerName?: string; label?: string };
-  /** Unified header action strip (Clear cooldown, Turn back on, Sign in again, Migrate, Test, Refresh, Turn off, Remove). */
+  /** Transport label for a synced virtual account (e.g. "CLIProxyAPI"): shows "Through CLIProxyAPI" and hides router-connection-only controls. */
+  viaLabel?: string;
+  /** Unified header action strip (Clear cooldown, Turn back on, Sign in again, Migrate, Test, Refresh, Turn off, Remove / Managed in). */
   actions?: AccountDetailActions;
   /** Interactive Used for section inside the modal; replaces the read-only CapabilitiesSection when present. */
   usedFor?: UsedForSectionProps;
@@ -242,10 +237,12 @@ export function ProviderDetailModal({
   const [editingName, setEditingName] = useState(false);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const resolvedCustomName = customName ?? account?.customName;
-  const effectiveCredential = routerAccount ? undefined : credential;
-  const effectiveAddress = routerAccount ? undefined : address;
-  const effectiveOwnerBilling = routerAccount ? undefined : ownerBilling;
-  const facts = accountWindowFacts(account, effectiveCredential, effectiveAddress, routerAccount);
+  const resolvedViaLabel = viaLabel?.trim() || account?.via?.label?.trim() || undefined;
+  const isVia = Boolean(resolvedViaLabel);
+  const effectiveCredential = isVia ? undefined : credential;
+  const effectiveAddress = isVia ? undefined : address;
+  const effectiveOwnerBilling = isVia ? undefined : ownerBilling;
+  const facts = accountWindowFacts(account, effectiveCredential, effectiveAddress, resolvedViaLabel);
   const effectiveUses = uses ?? usedFor?.answer.rows;
   const lines = billingLines(effectiveUses);
   const synced = account ? fmtDateTime(account.fetchedAt) : undefined;
@@ -283,21 +280,21 @@ export function ProviderDetailModal({
     : titleIsEmail
       ? undefined
       : effectiveCredential?.keyPreview || undefined;
-  const displayName = resolvedCustomName ?? defaultName ?? title;
+  const displayName = stripInternalViaIds(resolvedCustomName ?? defaultName) ?? title;
   const hasAbout = Boolean(statusUrl) || pageLinks.length > 0 || Boolean(catalogueAccount?.termsNote);
   const nothingToSay = facts.groups.length === 0 && !hasAbout;
-  const subtitle = routerAccount
-    ? routerAccountSubtitle({
-        type: routerAccount.type,
-        routerLabel: routerAccount.routerName?.trim() || title,
-        accountLabel: routerAccount.label,
-        displayName,
-        named: titleIsName,
-      })
-    : [titleIsName || titleIsEmail ? title : undefined, identity].filter((part): part is string => Boolean(part));
+  const subtitle = [
+    titleIsName || titleIsEmail ? title : undefined,
+    identity,
+    resolvedViaLabel ? `Through ${resolvedViaLabel}` : undefined,
+  ].filter((part): part is string => Boolean(part));
 
   const body = (usage: ProviderUsageSnapshot | undefined, refresh?: UsageRefresh): ReactNode => {
-    const resolvedPlanTier = planTier ?? (routerAccount ? routerPlanName(routerAccount.type, usage?.plan) : undefined);
+    const usagePlan =
+      usage?.plan && usage.plan.trim().toLowerCase() !== title.toLowerCase()
+        ? usage.plan.replace(/^(claude|chatgpt)\s+/i, "").trim() || usage.plan
+        : undefined;
+    const resolvedPlanTier = planTier ?? usagePlan;
     const badge = planBadge(account, resolvedPlanTier);
     const hasLeftColumn =
       Boolean(usage) ||
@@ -308,7 +305,7 @@ export function ProviderDetailModal({
     const twoColumns = hasLeftColumn;
     const noDetails = nothingToSay && !twoColumns && !hasBilling;
     const routerPanelEligible =
-      Boolean(showRouterPanelControls) && !routerAccount && (isCliProxyRouterProviderId(providerId) || routerType === "cliproxy");
+      Boolean(showRouterPanelControls) && !isVia && (isCliProxyRouterProviderId(providerId) || routerType === "cliproxy");
     const billingNode = (
       <BillingSection
         lines={lines}
@@ -330,12 +327,11 @@ export function ProviderDetailModal({
           ) : null}
         </div>
       ) : null;
-    const aboutProviderName = routerAccount ? (routerAccountFamilyLabel(routerAccount.type) ?? title) : title;
     const aboutRow =
       hasAbout || synced ? (
         <div className={cn(COLUMN, "col-span-full")} data-provider-detail-row="about">
           <ProviderAbout
-            providerName={aboutProviderName}
+            providerName={title}
             termsNote={catalogueAccount?.termsNote}
             statusUrl={statusUrl}
             links={pageLinks}
@@ -358,15 +354,15 @@ export function ProviderDetailModal({
       >
         <div className="group/header flex shrink-0 items-start gap-3.5 px-5 pb-3 pt-5 sm:px-6">
           <ProviderLogo
-            providerId={routerAccountLogoId(routerAccount?.type) ?? providerId}
+            providerId={accountServiceLogoId({ provider: providerId })}
             name={title}
             className="mt-0.5 h-11 w-11 rounded-xl"
           />
           <div className="min-w-0 flex-1">
             <ConnectionTitle
-              name={resolvedCustomName ?? defaultName ?? title}
+              name={displayName}
               customName={resolvedCustomName}
-              defaultName={defaultName ?? title}
+              defaultName={stripInternalViaIds(defaultName) ?? title}
               onRename={onRename}
               editing={editingName}
               onEditingChange={setEditingName}
@@ -390,7 +386,7 @@ export function ProviderDetailModal({
               <AccountTestControl
                 provider={providerId}
                 account={profileId}
-                label={`Test ${resolvedCustomName ?? defaultName ?? title}`}
+                label={`Test ${displayName}`}
                 className="-ml-2.5 mt-1.5 flex min-w-0 items-start gap-1"
               />
             ) : null}
@@ -408,7 +404,6 @@ export function ProviderDetailModal({
                 {hasInteractiveUsedFor && usedFor ? (
                   <UsedForSection
                     {...usedFor}
-                    routerName={usedFor.routerName ?? (routerAccount ? routerAccount.routerName?.trim() || title : undefined)}
                     highlighted={focusSection === "used-for"}
                   />
                 ) : null}

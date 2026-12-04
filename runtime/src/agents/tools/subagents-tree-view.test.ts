@@ -107,6 +107,27 @@ describe("the tree with divisions", () => {
     expect(text).toBe("beside: (none: nothing created this session, so it has no manager)");
   });
 
+  it("renders paused: disk on a held session row (T-1202)", () => {
+    const text = renderSubagentTreeView({
+      status: "ok",
+      action: "list",
+      sessionKey: "agent:ops-manager:subagent:a2a-lead",
+      self: { sessionKey: "agent:ops-manager:subagent:a2a-lead", divisionsLed: [] },
+      below: {
+        levels: 1,
+        truncated: false,
+        sessions: [
+          {
+            ...node("agent:daedalus:subagent:a2a-roller", "paused"),
+            title: "Roll 42 roller",
+            pauseReason: "disk",
+          },
+        ],
+      },
+    });
+    expect(text).toContain("Roll 42 roller [subagent, paused: disk] agent:daedalus:subagent:a2a-roller");
+  });
+
   it("shows waiting queue count, oldest age, and origins on a below session only when non-empty", () => {
     const text = renderSubagentTreeView({
       status: "ok",

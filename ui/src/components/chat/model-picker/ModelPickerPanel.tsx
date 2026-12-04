@@ -14,10 +14,8 @@ import {
 import {
   collapseProviderRows,
   displayModelName,
-  groupNamesRowUpstream,
   isSubscriptionServed,
   providerRow,
-  routerPicksAccount,
   isCataloguedModel,
   splitUnclassified,
   UNCLASSIFIED_MODELS,
@@ -506,8 +504,6 @@ export function ModelPickerPanel({
           providerLogo={
             showProvider ? { logo: family.logo, providerId: family.logoId ?? family.id, label: family.label } : undefined
           }
-          routerPicks={routerPicksAccount(model, connected.routers)}
-          hideUpstream={!showProvider && groupNamesRowUpstream(family.id, model)}
           muted={!isCataloguedModel(model)}
         />
       );
