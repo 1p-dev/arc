@@ -1,9 +1,10 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Activity, Snowflake, X } from "lucide-react";
 import { toast } from "sonner";
 import { clearAccountCooldown } from "@/gateway/jobsApi";
 import { useGateway } from "@/gateway/hooks";
-import type { ProviderAccountCooldown, ProviderAccountIssue } from "@/gateway/providerUsage";
+import type { CooldownRouterHold, ProviderAccountCooldown, ProviderAccountIssue } from "@/gateway/providerUsage";
+import { formatAvailabilityUntil } from "@/lib/modelAvailability";
 import { cn } from "@/lib/utils";
 import { ShellTouchReach } from "../corner-segments";
 import { formatRemaining, resolveHeaderProviderAlert, type HeaderChip } from "./header-chips";
@@ -33,15 +34,75 @@ export function AccountAlertLine({
   onStatusRefresh: () => void;
 }) {
   const gw = useGateway();
+  const [holdChipKey, setHoldChipKey] = useState(chip.key);
+  const [routerHold, setRouterHold] = useState<CooldownRouterHold | null>(null);
+  const [clearing, setClearing] = useState(false);
+  if (holdChipKey !== chip.key) {
+    setHoldChipKey(chip.key);
+    setRouterHold(null);
+  }
   const alert = resolveHeaderProviderAlert(chip, cooled, healthIssue);
-  if (!alert) return null;
-  const line = (icon: ReactNode, children: ReactNode) => (
-    <p data-account-alert={alert.kind} className={cn("flex items-start gap-2 px-4 pb-2 text-[13px] leading-7", ALERT_TEXT)}>
+  if (!alert && !routerHold) return null;
+  const line = (icon: ReactNode, children: ReactNode, alertKind: string = alert?.kind ?? "cooldown") => (
+    <p data-account-alert={alertKind} className={cn("flex items-start gap-2 px-4 pb-2 text-[13px] leading-7", ALERT_TEXT)}>
       <span className="flex h-7 shrink-0 items-center">{icon}</span>
       <span className="min-w-0">{children}</span>
     </p>
   );
   const icon = (Icon: typeof X) => <Icon aria-hidden className="h-3.5 w-3.5" />;
+
+  const runClearCooldown = async (profileId: string, confirm = false) => {
+    setClearing(true);
+    try {
+      const result = confirm
+        ? await clearAccountCooldown(gw, profileId, { confirm: true })
+        : await clearAccountCooldown(gw, profileId);
+      const activeHold = result?.routerHolds?.find((hold) => hold.routerStillHolding) ?? null;
+      setRouterHold(activeHold);
+      onStatusRefresh();
+      if (activeHold) {
+        toast.info(activeHold.note ?? `${name}: still held by ${chip.viaLabel ?? "the router"}`);
+      } else {
+        toast.success(`${name}: cooldown cleared`);
+      }
+    } catch (error) {
+      toast.error(`Couldn't clear ${name}'s cooldown: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setClearing(false);
+    }
+  };
+
+  if (routerHold?.routerStillHolding) {
+    const holdUntil = routerHold.retryAt;
+    return line(
+      icon(Snowflake),
+      <span data-router-cooldown-hold={routerHold.profileId}>
+        <span className="font-semibold">Router hold:</span>{" "}
+        {routerHold.note ?? `Still held by ${chip.viaLabel ?? "the router"}.`}
+        {holdUntil && holdUntil > now ? (
+          <>
+            {" "}
+            Resets {formatAvailabilityUntil(holdUntil)} (
+            <span className="whitespace-nowrap font-semibold tabular-nums">{formatRemaining(holdUntil - now)}</span>).
+          </>
+        ) : null}{" "}
+        {routerHold.requiresConfirm ? (
+          <button
+            type="button"
+            disabled={clearing}
+            onClick={() => void runClearCooldown(routerHold.profileId, true)}
+            className={cn(QUIET_ACTION_CLASS, "-my-1 ml-0.5 h-7 align-middle")}
+          >
+            {clearing ? "Clearing…" : `Clear in ${chip.viaLabel ?? "router"}`}
+            <ShellTouchReach className="-inset-2" />
+          </button>
+        ) : null}
+      </span>,
+      "cooldown",
+    );
+  }
+
+  if (!alert) return null;
 
   if (alert.kind === "issue") {
     return line(
@@ -58,8 +119,8 @@ export function AccountAlertLine({
       alert.error === "Signed out" ? (
         <>
           <span className="font-semibold">Signed out:</span> the sign-in has expired.{" "}
-          {chip.routerAccount
-            ? `Reconnect it in ${chip.routerAccount.routerLabel}.`
+          {chip.viaLabel
+            ? `Reconnect it in ${chip.viaLabel}.`
             : "Reconnect it on the Accounts page."}
         </>
       ) : (
@@ -73,7 +134,7 @@ export function AccountAlertLine({
     const { profileId, until, reason } = alert.cooldown;
     const pauseCause =
       reason === "router_unavailable"
-        ? `unavailable in ${chip.routerAccount?.routerLabel ?? "CLIProxyAPI"}`
+        ? `unavailable in ${chip.viaLabel ?? "CLIProxyAPI"}`
         : "over its usage limit";
     return line(
       icon(Snowflake),
@@ -91,18 +152,11 @@ export function AccountAlertLine({
         {profileId ? (
           <button
             type="button"
-            onClick={async () => {
-              try {
-                await clearAccountCooldown(gw, profileId);
-                onStatusRefresh();
-                toast.success(`${name}: cooldown cleared`);
-              } catch (error) {
-                toast.error(`Couldn't clear ${name}'s cooldown: ${error instanceof Error ? error.message : String(error)}`);
-              }
-            }}
+            disabled={clearing}
+            onClick={() => void runClearCooldown(profileId, false)}
             className={cn(QUIET_ACTION_CLASS, "-my-1 ml-0.5 h-7 align-middle")}
           >
-            Clear cooldown
+            {clearing ? "Clearing…" : "Clear cooldown"}
             {/* 28px tall to keep the sentence's line, so the reach is 8px a side for a finger's 44. */}
             <ShellTouchReach className="-inset-2" />
           </button>

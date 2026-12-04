@@ -8,7 +8,6 @@ import {
   displayModelName,
   formatReleaseDate,
   groupModelsByFamily,
-  upstreamAccountKind,
   NON_REASONING_AGENTIC_WARNING,
 } from "@/components/modelProviders";
 import { formatContextWindow, getModelFitStatus, isModelFresh } from "@/components/ModelPickerModal";
@@ -63,7 +62,6 @@ export function buildPickerFamilies(params: {
       providerOrder: params.providerOrder,
       isSubscriptionProvider: params.isSubscriptionProvider,
     },
-    params.routers,
   ).map(({ family, models }) => {
     const kinds = new Set(models.map((m) => params.accountKindOf(m.provider)));
     const [only] = [...kinds];
@@ -71,10 +69,8 @@ export function buildPickerFamilies(params: {
       id: family.id,
       label: family.label,
       logo: family.logo,
-      ...(family.logoId ? { logoId: family.logoId } : {}),
-      ...(family.router ? { via: family.router.label } : {}),
       models: [...models].sort(family.id === "ollama" ? compareOllamaModels : compareModelsByRelease),
-      accountKind: upstreamAccountKind(family) ?? (kinds.size === 1 ? only : undefined),
+      accountKind: kinds.size === 1 ? only : undefined,
     };
   });
 }

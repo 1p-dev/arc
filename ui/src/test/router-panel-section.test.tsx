@@ -303,19 +303,19 @@ describe("ProviderDetailModal CLIProxyAPI-only router panel gating", () => {
     );
   });
 
-  it("never mounts RouterPanelSection or shows router address/key for a derived router account, showing only Through <router>", () => {
+  it("never mounts RouterPanelSection or shows router address/key for a synced virtual account, showing only Through <router>", () => {
     const onChange = vi.fn();
     render(
       <ProviderDetailModal
         open
         onOpenChange={() => {}}
-        providerId="cliproxy"
-        profileId="cliproxy:a1"
-        title="CLIProxyAPI"
+        providerId="anthropic"
+        profileId="anthropic:via:cliproxy:a1"
+        title="Claude"
         defaultName="claude-1"
         showRouterPanelControls
         routerType="cliproxy"
-        routerAccount={{ type: "claude", routerName: "providers.1p.dev" }}
+        viaLabel="providers.1p.dev"
         address={{ value: "https://providers.1p.dev/v1", onChange }}
         credential={{ authType: "API key", keyPreview: "Vault key", source: "Saved profile" }}
       />,
@@ -330,59 +330,52 @@ describe("ProviderDetailModal CLIProxyAPI-only router panel gating", () => {
     expect(screen.getByText("providers.1p.dev")).toBeInTheDocument();
   });
 
-  it("renders a derived account modal subtitle as '<Service> · via <Router>' matching the header pop-up, never bare 'CLIProxyAPI'", () => {
+  it("renders a synced virtual account modal subtitle with 'Through <Router>', never bare router id or raw via: id", () => {
     const { rerender } = render(
       <ProviderDetailModal
         open
         onOpenChange={() => {}}
-        providerId="cliproxy"
-        profileId="cliproxy:a2"
-        title="CLIProxyAPI"
+        providerId="google-antigravity"
+        profileId="google-antigravity:via:cliproxy:a2"
+        title="Antigravity"
         defaultName="alice@example.com"
         customName="D1"
-        routerAccount={{ type: "antigravity", routerName: "CLIProxyAPI", label: "alice@example.com" }}
+        viaLabel="CLIProxyAPI"
+        account={{
+          provider: "google-antigravity",
+          profileSource: "oauth",
+          email: "alice@example.com",
+          fetchedAt: 0,
+        }}
       />,
     );
 
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText("Antigravity")).toBeInTheDocument();
-    expect(within(dialog).getByText("alice@example.com")).toBeInTheDocument();
-    expect(within(dialog).getByText("via CLIProxyAPI")).toBeInTheDocument();
-    // Subtitle never shows bare "CLIProxyAPI" (the Through fact still shows the router name below).
-    const desc = dialog.querySelector("p");
-    expect(desc?.textContent).toContain("Antigravity");
-    expect(desc?.textContent).toContain("via CLIProxyAPI");
-    expect(desc?.textContent).not.toMatch(/^CLIProxyAPI$/);
+    expect(within(dialog).getAllByText("alice@example.com").length).toBeGreaterThanOrEqual(1);
+    expect(within(dialog).getByText("Through CLIProxyAPI")).toBeInTheDocument();
+    expect(dialog.textContent).not.toContain("via:cliproxy:a2");
 
-    // Unnamed account titled by email: shows "<Service> · via CLIProxyAPI".
+    // Unnamed account titled by email: shows "<Service> · Through CLIProxyAPI".
     rerender(
       <ProviderDetailModal
         open
         onOpenChange={() => {}}
-        providerId="cliproxy"
-        profileId="cliproxy:a1"
-        title="CLIProxyAPI"
+        providerId="anthropic"
+        profileId="anthropic:via:cliproxy:a1"
+        title="Claude"
         defaultName="bob@example.com"
-        routerAccount={{ type: "claude", routerName: "CLIProxyAPI" }}
+        viaLabel="CLIProxyAPI"
+        account={{
+          provider: "anthropic",
+          profileSource: "oauth",
+          email: "bob@example.com",
+          fetchedAt: 0,
+        }}
       />,
     );
     expect(within(screen.getByRole("dialog")).getByText("Claude")).toBeInTheDocument();
-    expect(within(screen.getByRole("dialog")).getByText("via CLIProxyAPI")).toBeInTheDocument();
-
-    // Name already starting with the service name drops the duplicate service prefix.
-    rerender(
-      <ProviderDetailModal
-        open
-        onOpenChange={() => {}}
-        providerId="cliproxy"
-        profileId="cliproxy:a3"
-        title="CLIProxyAPI"
-        defaultName="Claude a3"
-        routerAccount={{ type: "claude", routerName: "CLIProxyAPI" }}
-      />,
-    );
-    expect(within(screen.getByRole("dialog")).queryByText("Claude")).not.toBeInTheDocument();
-    expect(within(screen.getByRole("dialog")).getByText("via CLIProxyAPI")).toBeInTheDocument();
+    expect(within(screen.getByRole("dialog")).getByText("Through CLIProxyAPI")).toBeInTheDocument();
   });
 });
 

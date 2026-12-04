@@ -1,6 +1,5 @@
 import { billingPhraseFromWire, type BillingPhrase } from "@/lib/billingPhrase";
-import { providerDisplayName } from "@/lib/provider-display";
-import { routerAccountFamilyLabel, routerAccountLogoId } from "@/lib/routerDerivedAccount";
+import { accountServiceLabel, accountServiceLogoId } from "@/lib/accountPoolDisplay";
 
 /**
  * A `harness-pool` permission request's change, as the card reads it off the wire: the `harness_pools` tool's add of an
@@ -54,19 +53,18 @@ export function readHarnessPoolChange(raw: Record<string, unknown>): HarnessPool
   };
 }
 
-/** Provider logo id for a `harness-pool` card: upstream service logo when router-derived, else provider id. */
-export function harnessPoolChangeLogoId(change: Pick<HarnessPoolChange, "provider" | "routerType">): string {
-  return routerAccountLogoId(change.routerType) ?? change.provider;
+/** Provider logo id for a `harness-pool` card: upstream service logo. */
+export function harnessPoolChangeLogoId(change: Pick<HarnessPoolChange, "provider">): string {
+  return accountServiceLogoId({ provider: change.provider });
 }
 
 /** Who bills, as shown on the `harness-pool` permission card: `<Service> via CLIProxyAPI` or provider name. */
-export function harnessPoolChangeBiller(change: Pick<HarnessPoolChange, "provider" | "routerType" | "routerLabel">): string {
-  if (change.routerType) {
-    const service = routerAccountFamilyLabel(change.routerType);
-    const router = change.routerLabel || providerDisplayName(change.provider);
-    return service ? `${service} via ${router}` : router;
+export function harnessPoolChangeBiller(change: Pick<HarnessPoolChange, "provider" | "routerLabel">): string {
+  const service = accountServiceLabel({ provider: change.provider });
+  if (change.routerLabel) {
+    return `${service} via ${change.routerLabel}`;
   }
-  return providerDisplayName(change.provider);
+  return service;
 }
 
 /** Where the account goes, as the card says it: the end of the list, or a place in it (from 1, as a person counts). */

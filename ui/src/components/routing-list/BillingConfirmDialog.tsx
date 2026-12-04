@@ -40,7 +40,9 @@ export function BillingConfirmDialog({
             <div className="space-y-3 text-left">
               <p>
                 {copy?.intro ??
-                  `${biller} bills for this. Once it is on, Player One may use it without asking, and each use is charged to you.`}
+                  (phrase === "plan_can_cost_extra"
+                    ? `${biller} can charge extra beyond your plan. Once allowed, Player One may use it automatically even when paid extra usage applies.`
+                    : `${biller} bills for this. Once it is on, Player One may use it without asking, and each use is charged to you.`)}
               </p>
               <p className="flex flex-wrap items-center gap-2 text-foreground" data-billing-uses>
                 <BillingChip phrase={phrase} />

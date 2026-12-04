@@ -112,9 +112,9 @@ const isChatGPT = (p: string) => /codex|chatgpt|openai|gpt/i.test(p);
 const kept = (facts: (Fact | null)[]): Fact[] =>
   facts.filter((f): f is Fact => f != null && f.value != null && f.value !== "");
 
-export function buildAccountFacts(account: ProviderAccount, serviceType?: string): AccountFacts {
+export function buildAccountFacts(account: ProviderAccount): AccountFacts {
   const d = account.details ?? {};
-  const service = serviceType?.trim() || account.routerAccount?.type?.trim() || account.provider;
+  const service = account.provider;
   const consumed = new Set<string>();
   const str = (k: string): string | undefined => {
     consumed.add(k);
