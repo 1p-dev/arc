@@ -622,7 +622,7 @@ async function dispatchStep(
     ...itemFields,
     tags,
     level,
-    ...(plan.viaOperatorMode === true ? { routedByOperatorMode: true } : {}),
+    ...(plan.viaOperatorMode === true && plan.rule.ring !== false ? { routedByOperatorMode: true } : {}),
     ...(step.targets.length > 0 ? { targets: step.targets } : {}),
     idempotencyKey: item.idempotencyKey ?? (item.itemId ? `op_${item.itemId}_${idempotencyScope}` : undefined),
   };

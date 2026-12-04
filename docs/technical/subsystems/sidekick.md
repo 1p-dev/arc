@@ -205,7 +205,7 @@ Both carry, all as strings: `kind: "call"`, `instance` (when a public origin is 
 
 When a phone could be rung and no provider took the ring, the phone channel's delivery fails (`call_not_rung`), so the router fails over as for any failed send; the ordinary notification is queued all the same. Nothing is written into the chat before a provider took a ring; after, and only when the reason was shown on a phone that took it, the chat gets `<agent> is calling you: <reason>` as a system notice. The phone says a decline or a ring that ran out with `push.declineCall { chatId, callId, missed? }` (the chat it matched `chatRef` to), which writes it into the chat for a call this instance remembers ringing (ten minutes) and only from a phone that call rang.
 
-Which modes ring is the mode table's: a mode that sends Urgent to the phone (Work's `*`, and Home, Travelling and Sleep as seeded) rings for an Urgent item routed by it. To try a ring, ask an agent in a chat to send an Urgent notice with a reason, with a mode in force that sends Urgent to the phone.
+Which modes ring is the mode table's: a mode that sends Urgent to the phone (Work's `*`, and Home and Travelling as seeded) rings for an Urgent item routed by it, unless its `urgent` rule sets `ring: false` (stock Sleep does, so Urgent at night sends a normal phone push and Telegram without ringing). To try a ring, ask an agent in a chat to send an Urgent notice with a reason, with a mode in force that sends Urgent to the phone and allows ringing.
 
 ### Not proven
 
