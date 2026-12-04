@@ -13,14 +13,6 @@ import { redactSensitiveText } from "../../logging/redact.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
 import { getProject, inheritSessionProjectId, setSessionProjectId } from "../../projects/store.js";
-import { checkCrossPayerPoolAccess } from "../routing/active-pool.js";
-import {
-  DEFAULT_ACCOUNT_POOL_ID,
-  DEFAULT_ACCOUNT_POOL_NAME,
-  normalizeAccountPoolId,
-  readAccountPool,
-} from "../routing/pools-store.js";
-import { askForAccess } from "../tools/permission-request-tool.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { findArcTeamLeadInTree, readArcTeamEntryFromStore, writeArcTeam } from "../../sessions/arc-team-store.js";
 import { parseArcStart } from "../../sessions/arc-team.js";
@@ -54,11 +46,19 @@ import {
 } from "../harness-permissions/index.js";
 import type { QueuedRunState } from "../pi-embedded-runner/queued-runs.js";
 import { findActiveEmbeddedRunForChat } from "../pi-embedded-runner/runs.js";
+import { checkCrossPayerPoolAccess } from "../routing/active-pool.js";
+import {
+  DEFAULT_ACCOUNT_POOL_ID,
+  DEFAULT_ACCOUNT_POOL_NAME,
+  normalizeAccountPoolId,
+  readAccountPool,
+} from "../routing/pools-store.js";
 import { applySessionHandOver } from "../session-hand-over-apply.js";
 import { tryReadSessionInputQueueSummary } from "../session-input/queue-view.js";
 import { resolveNamedEffortChoice } from "../session-model-authority.js";
 import { jsonResult, textResult } from "../tools/common.js";
 import { compactionSettingsTurnRefusal, readCompactionSettingsParam } from "../tools/compaction-settings-param.js";
+import { askForAccess } from "../tools/permission-request-tool.js";
 import { raiseTakeOnApprovalCard, TAKE_ON_CARD_BUSY, takeOnCardWaiting } from "../tools/policy/take-on-card.js";
 import { embeddedDeliveryFields, embeddedDeliveryOutlook } from "./embedded-delivery.js";
 import { harnessDeliveryFields, harnessReuseAdviceFor } from "./harness-delivery.js";

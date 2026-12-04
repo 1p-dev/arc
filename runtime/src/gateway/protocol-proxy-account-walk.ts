@@ -12,8 +12,8 @@ import { classifyFailoverReasonFromHttpStatus } from "../agents/pi-embedded-help
 import { normalizeProviderId } from "../agents/provider-id.js";
 import { resolveOutboundTransport, type ResolvedVirtualTransport } from "../agents/providers/outbound-transport.js";
 import { type SignInTarget, signInDestinationRefusal } from "../agents/providers/sign-in-destination.js";
-import { isProviderStatedUsageCooldownActive } from "../canon/availability.js";
 import type { AvailabilityCaller } from "../canon/availability-verdict.js";
+import { isProviderStatedUsageCooldownActive } from "../canon/availability.js";
 import { REASON_POLICY } from "../canon/reason-policy.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelApi } from "../config/types.models.js";

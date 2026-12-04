@@ -15,11 +15,15 @@
  * would cross a payer boundary). It resolves to an empty non-default pool view.
  */
 
-import { evaluateAvailability, type EvaluateAvailabilityDeps } from "../availability/evaluate.js";
-import type { AvailabilityCaller, AvailabilityModelRef, AvailabilityVerdict } from "../../canon/availability-verdict.js";
+import type {
+  AvailabilityCaller,
+  AvailabilityModelRef,
+  AvailabilityVerdict,
+} from "../../canon/availability-verdict.js";
 import type { RoutingKind } from "../../canon/routing-kinds.js";
 import type { SessionPoolAssignedBy } from "../../config/sessions/types.js";
 import { readProjectDefaultPoolId } from "../../projects/pool-read.js";
+import { evaluateAvailability, type EvaluateAvailabilityDeps } from "../availability/evaluate.js";
 import {
   type AccountPool,
   DEFAULT_ACCOUNT_POOL_ID,

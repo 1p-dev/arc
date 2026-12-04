@@ -228,7 +228,9 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
     }
   }
   const list = store
-    ? listed.map((account) => listEntry(account, standing, store, served(account.provider, account.profileId), deps.now))
+    ? listed.map((account) =>
+        listEntry(account, standing, store, served(account.provider, account.profileId), deps.now),
+      )
     : [];
   const addable = store ? addableAccounts(store, listed, served) : [];
   const rows = (await deps.sessions()).filter(({ acp }) => acp.agent?.trim().toLowerCase() === harness);
@@ -266,9 +268,7 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
 
   let modeFields: Partial<HarnessPoolView>;
   if (transportMode === "machine-signed-in") {
-    const nodes = deps.nodes
-      ? await Promise.resolve(deps.nodes()).catch((): NodeListNode[] => [])
-      : [];
+    const nodes = deps.nodes ? await Promise.resolve(deps.nodes()).catch((): NodeListNode[] => []) : [];
     const machines = buildHarnessMachinesSummary({
       harness,
       store,

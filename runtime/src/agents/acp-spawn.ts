@@ -34,7 +34,6 @@ import { loadSessionEntry } from "../gateway/session-utils.js";
 import { checkGovernor } from "../infra/resource-governor.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getSessionProjectId, inheritSessionProjectId, setSessionProjectId } from "../projects/store.js";
-import { resolveInheritedPoolIdForChild } from "./routing/active-pool.js";
 import { normalizeAgentId, resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import { runtimeNoticeInputProvenance, stampInputProvenanceOrigin } from "../sessions/input-provenance.js";
 import { originToRecord } from "../sessions/message-origin.js";
@@ -52,6 +51,7 @@ import {
   isAcpEnabledByPolicy,
   resolveAcpAgentPolicyError,
 } from "./harness-permissions/index.js";
+import { resolveInheritedPoolIdForChild } from "./routing/active-pool.js";
 import { isAuthorizedSessionAgent } from "./session-agent-authority.js";
 import type { OperatorDeviceTurn } from "./tools/policy/operator-devices.js";
 import { resolveInternalSessionKey, resolveMainSessionAlias } from "./tools/sessions-helpers.js";

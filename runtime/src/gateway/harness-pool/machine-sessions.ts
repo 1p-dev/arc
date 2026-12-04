@@ -82,11 +82,9 @@ export function recordMachineQuotaExhausted(params: {
  * operator re-signed in after an outage/expiry). Marks any pre-outage sessions
  * started before `now` as stale so they can be replaced cleanly.
  */
-export function recordMachineQuotaRenewed(params: {
-  provider?: string;
-  nodeId: string;
-  now?: number;
-}): { renewedAt: number } {
+export function recordMachineQuotaRenewed(params: { provider?: string; nodeId: string; now?: number }): {
+  renewedAt: number;
+} {
   const provider = params.provider ?? GOOGLE_ANTIGRAVITY_PROVIDER;
   const key = machineKey(provider, params.nodeId);
   const now = params.now ?? Date.now();

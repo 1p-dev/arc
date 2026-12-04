@@ -15,10 +15,7 @@ import {
   isMachineSignInProvider,
   machineSignInProfileId,
 } from "../../canon/machine-sign-in.js";
-import {
-  recordMachineQuotaExhausted,
-  recordMachineQuotaRenewed,
-} from "../../gateway/harness-pool/machine-sessions.js";
+import { recordMachineQuotaExhausted, recordMachineQuotaRenewed } from "../../gateway/harness-pool/machine-sessions.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isMachineSignInCredential } from "../auth-profiles/machine-sign-in-credential.js";
 import { loadAuthProfileStore, updateAuthProfileStoreWithLock } from "../auth-profiles/store.js";
@@ -217,8 +214,7 @@ export async function recordMachineSignIn(
       );
     } else if (
       account &&
-      (params.change.kind === "turn-ok" ||
-        (params.change.kind === "told" && params.change.status === "signed-in"))
+      (params.change.kind === "turn-ok" || (params.change.kind === "told" && params.change.status === "signed-in"))
     ) {
       recordMachineQuotaRenewed({ provider, nodeId: params.nodeId, now: params.now });
     }

@@ -1,11 +1,7 @@
 import { getAcpSessionManager } from "../../acp/control-plane/manager.js";
 import { listAcpSessionEntries } from "../../acp/runtime/session-meta.js";
 import { HARNESS_NAME_PATTERN } from "../../agents/harness-scope.js";
-import {
-  DEFAULT_ACCOUNT_POOL_ID,
-  normalizeAccountPoolId,
-  readAccountPool,
-} from "../../agents/routing/pools-store.js";
+import { DEFAULT_ACCOUNT_POOL_ID, normalizeAccountPoolId, readAccountPool } from "../../agents/routing/pools-store.js";
 import { isBillingPhrase } from "../../canon/billing-phrase.js";
 import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import { loadConfig } from "../../config/config.js";
@@ -149,8 +145,7 @@ const setSetting: GatewayRequestHandler = async ({ params, respond, client }) =>
   }
 
   // Unified binding fields (D-1203): poolId, routingProfile (Mode 1), defaultMachineId (Mode 2).
-  const hasBindingPatch =
-    "poolId" in params || "routingProfile" in params || "defaultMachineId" in params;
+  const hasBindingPatch = "poolId" in params || "routingProfile" in params || "defaultMachineId" in params;
   if (hasBindingPatch) {
     let poolId: string | null | undefined;
     if ("poolId" in params && params.poolId !== undefined) {

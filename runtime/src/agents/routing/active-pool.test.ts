@@ -75,10 +75,7 @@ describe("active-pool resolution hierarchy", () => {
     ).toMatchObject({ poolId: "studio", source: "session_inherited", exists: true });
 
     expect(
-      resolveActivePoolForContext(
-        { parentPoolId: "studio", agentId: "other", projectId: "proj-client" },
-        deps,
-      ),
+      resolveActivePoolForContext({ parentPoolId: "studio", agentId: "other", projectId: "proj-client" }, deps),
     ).toMatchObject({ poolId: "studio", source: "session_inherited", exists: true });
 
     expect(resolveActivePoolForContext({ agentId: "designer", projectId: "proj-client" }, deps)).toMatchObject({
@@ -113,15 +110,14 @@ describe("active-pool resolution hierarchy", () => {
 
   it("resolves inherited pool for child sessions only when parent has an assigned/inherited/agent/project pool", () => {
     expect(
-      resolveInheritedPoolIdForChild(
-        { parentSessionPoolId: "studio", parentSessionPoolAssignedBy: "operator" },
-        deps,
-      ),
+      resolveInheritedPoolIdForChild({ parentSessionPoolId: "studio", parentSessionPoolAssignedBy: "operator" }, deps),
     ).toBe("studio");
     expect(resolveInheritedPoolIdForChild({ parentAgentId: "designer" }, deps)).toBe("studio");
     expect(resolveInheritedPoolIdForChild({ parentProjectId: "proj-client" }, deps)).toBe("client-x");
     // Implicit default leaves child unbound so child agent's own binding still applies.
-    expect(resolveInheritedPoolIdForChild({ parentAgentId: "general", parentProjectId: "proj-none" }, deps)).toBeUndefined();
+    expect(
+      resolveInheritedPoolIdForChild({ parentAgentId: "general", parentProjectId: "proj-none" }, deps),
+    ).toBeUndefined();
   });
 });
 

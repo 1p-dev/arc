@@ -13,7 +13,6 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { getTurnBudgetSnapshot } from "../process/turn-budget.js";
 import { getSessionProjectId, inheritSessionProjectId } from "../projects/store.js";
-import { resolveInheritedPoolIdForChild } from "./routing/active-pool.js";
 import { isValidAgentId, isCronSessionKey, normalizeAgentId, parseAgentSessionKey } from "../routing/session-key.js";
 import { type InputProvenance, runtimeNoticeInputProvenance } from "../sessions/input-provenance.js";
 import {
@@ -30,6 +29,7 @@ import { normalizeDeliveryContext } from "../utils/delivery-context.js";
 import { resolveAgentProjectScope } from "./agent-project-scope.js";
 import { isRegisteredAgentId, resolveAgentConfig } from "./agent-scope.js";
 import { AGENT_LANE_SUBAGENT } from "./lanes.js";
+import { resolveInheritedPoolIdForChild } from "./routing/active-pool.js";
 import { isKnownRole } from "./routing/roles.js";
 import { resolveSandboxRuntimeStatus } from "./sandbox/runtime-status.js";
 import { isAuthorizedSessionAgent } from "./session-agent-authority.js";

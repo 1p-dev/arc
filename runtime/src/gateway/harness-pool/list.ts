@@ -121,7 +121,8 @@ export function parseHarnessPoolRecord(raw: unknown): HarnessPoolRecord | undefi
     : [];
   const reporting = readChoice(value.reporting);
   const connectors = readChoice(value.connectors);
-  const poolId = typeof value.poolId === "string" && value.poolId.trim() ? value.poolId.trim().toLowerCase() : undefined;
+  const poolId =
+    typeof value.poolId === "string" && value.poolId.trim() ? value.poolId.trim().toLowerCase() : undefined;
   const routingProfile =
     typeof value.routingProfile === "string" && value.routingProfile.trim() ? value.routingProfile.trim() : undefined;
   const defaultMachineId =

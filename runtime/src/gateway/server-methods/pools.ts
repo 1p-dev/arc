@@ -195,7 +195,11 @@ const createPool: GatewayRequestHandler = ({ params, respond }) => {
     const id = generateUniquePoolId(name, existingIds);
 
     if (params.accountOrder !== undefined && !Array.isArray(params.accountOrder)) {
-      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "accountOrder must be an array of profile IDs."));
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "accountOrder must be an array of profile IDs."),
+      );
       return;
     }
     const accountOrder = Array.isArray(params.accountOrder) ? normalizeAccountPoolOrder(params.accountOrder) : [];
@@ -332,9 +336,7 @@ const deletePool: GatewayRequestHandler = ({ params, respond }) => {
         if (!hasAllowed && !hasDefault) {
           continue;
         }
-        const nextAllowed = hasAllowed
-          ? (project.allowedPools ?? []).filter((poolId) => poolId !== id)
-          : undefined;
+        const nextAllowed = hasAllowed ? (project.allowedPools ?? []).filter((poolId) => poolId !== id) : undefined;
         updateProject(project.id, {
           ...(hasAllowed ? { allowedPools: nextAllowed && nextAllowed.length > 0 ? nextAllowed : null } : {}),
           ...(hasDefault ? { defaultPoolId: null } : {}),

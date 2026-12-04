@@ -85,16 +85,15 @@ export async function runRoutingPoolAction(
   const readPool = deps.readPool ?? readAccountPool;
   const readProject = deps.readSessionProject ?? defaultReadSessionProject;
   const sessionKey = deps.sessionKey?.trim() || "";
-  const requesterAgentId =
-    deps.agentId?.trim() || (sessionKey ? resolveAgentIdFromSessionKey(sessionKey) : "main");
+  const requesterAgentId = deps.agentId?.trim() || (sessionKey ? resolveAgentIdFromSessionKey(sessionKey) : "main");
   const project = sessionKey ? readProject(sessionKey) : null;
   const allowedPools = effectiveAllowedPoolsForProject(project ?? undefined);
 
   if (action === "pools") {
-    const payload = await rpc<{ pools?: Array<AccountPool & { readyCount?: number; accountCount: number }>; defaultPoolId?: string }>(
-      "pools.list",
-      {},
-    );
+    const payload = await rpc<{
+      pools?: Array<AccountPool & { readyCount?: number; accountCount: number }>;
+      defaultPoolId?: string;
+    }>("pools.list", {});
     const active = resolveActivePoolForContext({
       agentId: requesterAgentId,
       projectId: project?.id,
@@ -112,10 +111,7 @@ export async function runRoutingPoolAction(
   if (action === "check_pool_capability") {
     const rawKind = typeof params.kind === "string" ? params.kind.trim() : "";
     if (!isRoutingKind(rawKind)) {
-      return err(
-        "invalid_params",
-        `check_pool_capability needs kind: one of ${ROUTING_KINDS.join(", ")}.`,
-      );
+      return err("invalid_params", `check_pool_capability needs kind: one of ${ROUTING_KINDS.join(", ")}.`);
     }
     const modelRef = typeof params.modelRef === "string" ? params.modelRef.trim() : "";
     if (!modelRef) {
@@ -179,7 +175,9 @@ export async function runRoutingPoolAction(
   const scope = params.scope === "agent" ? "agent" : "session";
   const targetAgentId =
     scope === "agent"
-      ? (typeof params.agentId === "string" && params.agentId.trim() ? params.agentId.trim() : requesterAgentId)
+      ? typeof params.agentId === "string" && params.agentId.trim()
+        ? params.agentId.trim()
+        : requesterAgentId
       : requesterAgentId;
   if (scope === "session" && !sessionKey) {
     return err("no_session", "No calling session to assign a pool to; pass scope='agent' with agentId instead.");

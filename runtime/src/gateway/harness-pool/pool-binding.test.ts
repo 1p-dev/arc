@@ -3,11 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
-import {
-  DEFAULT_ACCOUNT_POOL_ID,
-  listAccountPools,
-  readAccountPool,
-} from "../../agents/routing/pools-store.js";
+import { DEFAULT_ACCOUNT_POOL_ID, listAccountPools, readAccountPool } from "../../agents/routing/pools-store.js";
 import { closeRoutingStore } from "../../agents/routing/store.js";
 import { readHarnessPoolRecord, writeHarnessPoolRecord } from "./list-store.js";
 import {

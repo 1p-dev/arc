@@ -28,6 +28,7 @@ import { createAccountWalk } from "./protocol-proxy-account-walk.js";
 import { holdSwappedAnthropicBody } from "./protocol-proxy-anthropic-swap.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
 import { listProtocolProxyModels, type ProtocolProxyModel } from "./protocol-proxy-inference.js";
+import { priceProtocolProxyModel } from "./protocol-proxy-pricing.js";
 import { withoutSecret } from "./protocol-proxy-relay-scrub.js";
 import {
   createIdleAbortScope,
@@ -38,7 +39,6 @@ import {
   requiredString,
   type ProxyUsageKey,
 } from "./protocol-proxy-shared.js";
-import { priceProtocolProxyModel } from "./protocol-proxy-pricing.js";
 import {
   buildVirtualAnthropicHeaders,
   buildVirtualAnthropicUrl,

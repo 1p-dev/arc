@@ -25,7 +25,6 @@ import {
   normalizeAccountPoolId,
   readAccountPool,
 } from "../agents/routing/pools-store.js";
-import { getProject, getSessionProjectId } from "../projects/store.js";
 import { isKnownRole } from "../agents/routing/roles.js";
 import { noteVoiceRoutingModelSelection } from "../agents/routing/voice-session.js";
 import {
@@ -49,6 +48,7 @@ import { applyCompactionSettingsPatch } from "../config/compaction-settings.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { CURRENT_PLAYER_ONE_SESSION_VERSION, isSessionLabelTaken, type SessionEntry } from "../config/sessions.js";
 import { isTeamChatDisplayMode, TEAM_CHAT_DISPLAY_MODES } from "../infra/team-chat-display.js";
+import { getProject, getSessionProjectId } from "../projects/store.js";
 import {
   isAcpSessionKey,
   isSubagentSessionKey,

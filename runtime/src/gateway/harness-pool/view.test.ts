@@ -3,7 +3,11 @@ import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import type { SessionAcpMeta, SessionEntry } from "../../config/sessions/types.js";
 import type { RoutingRule } from "../../config/types.model-routing.js";
 import { harnessPoolList, type HarnessPoolRecord } from "./list.js";
-import { recordMachineQuotaExhausted, recordMachineQuotaRenewed, resetMachineFreshnessForTests } from "./machine-sessions.js";
+import {
+  recordMachineQuotaExhausted,
+  recordMachineQuotaRenewed,
+  resetMachineFreshnessForTests,
+} from "./machine-sessions.js";
 import { forgetStickyAccountsForTests, rememberStickyAccount } from "./sticky.js";
 import { readHarnessPoolView, type HarnessPoolViewDeps } from "./view.js";
 
@@ -238,9 +242,11 @@ describe("a harness's pool as the Admin Harnesses page reads it", () => {
     expect(view.addable.map((account) => account.profileId)).toEqual(["anthropic-a"]);
   });
 
-
   it("reports Mode 1 transportMode, bound poolId/poolName, routingProfile, and readyAccounts preview for endpoint-routed harnesses", async () => {
-    const view = await readHarnessPoolView("claude", deps({ readRecord: () => ({ accounts: [], poolId: "default", routingProfile: "fast-claude" }) }));
+    const view = await readHarnessPoolView(
+      "claude",
+      deps({ readRecord: () => ({ accounts: [], poolId: "default", routingProfile: "fast-claude" }) }),
+    );
 
     expect(view.transportMode).toBe("endpoint-routed");
     expect(view.poolId).toBe("default");

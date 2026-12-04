@@ -10,7 +10,6 @@ import { redactSensitiveText } from "../../logging/redact.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
 import { getSessionProjectId, inheritSessionProjectId, setSessionProjectId } from "../../projects/store.js";
-import { resolveInheritedPoolIdForChild } from "../routing/active-pool.js";
 import { isAcpSessionKey, isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import type { findArcTeamLeadInTree, writeArcTeam } from "../../sessions/arc-team-store.js";
 import {
@@ -36,6 +35,7 @@ import type { Team } from "../../teams/types.js";
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
 import type { HaltedInput } from "../halted-inputs.js";
 import { harnessDriverStamp, isAuthorizedAcpSession } from "../harness-permissions/index.js";
+import { resolveInheritedPoolIdForChild } from "../routing/active-pool.js";
 import type { ApplySessionHandOver, HandOverNotes } from "../session-hand-over-apply.js";
 import type { HaltedWake } from "../session-wakes.js";
 import { resolveSubagentReach, type SubagentReach } from "../subagent-reach.js";
@@ -704,7 +704,11 @@ async function createTeamChatSession(params: {
         parentAgentId: params.oriented.senderAgentId,
         parentProjectId,
       });
-    const childPoolAssignedBy = params.poolId ? (params.poolAssignedBy ?? "agent") : childPoolId ? "inherited" : undefined;
+    const childPoolAssignedBy = params.poolId
+      ? (params.poolAssignedBy ?? "agent")
+      : childPoolId
+        ? "inherited"
+        : undefined;
     const patched = await params.deps.callGateway<
       { modelRefused?: { message?: string; candidate?: string } } | undefined
     >({

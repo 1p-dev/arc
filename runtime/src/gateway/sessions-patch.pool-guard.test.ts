@@ -33,8 +33,20 @@ describe("sessions-patch cross-payer pool guard (defense in depth)", () => {
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "sessions-patch-pool-guard-"));
     setRoutingDbPathForTests(path.join(tmpDir, "routing.db"));
-    writeAccountPool({ id: "studio", name: "Studio Pool", isDefault: false, accountOrder: [], strategy: { kind: "inherit" } });
-    writeAccountPool({ id: "client-b", name: "Client B", isDefault: false, accountOrder: [], strategy: { kind: "inherit" } });
+    writeAccountPool({
+      id: "studio",
+      name: "Studio Pool",
+      isDefault: false,
+      accountOrder: [],
+      strategy: { kind: "inherit" },
+    });
+    writeAccountPool({
+      id: "client-b",
+      name: "Client B",
+      isDefault: false,
+      accountOrder: [],
+      strategy: { kind: "inherit" },
+    });
     projectWorld.projectBySession.clear();
     projectWorld.projects.clear();
     projectWorld.projects.set("proj-studio", {
