@@ -24,6 +24,8 @@ const builder = createCardBuilder({
   schemas: { serverToClient, commonTypes, catalog: playerOneCatalogueSchema(serverToClient) },
 });
 
+const TEST_IDENTITY = { uiId: "ui_flowdiagram00000001", at: "2026-12-04T00:00:00.000Z" };
+
 describe("flow-diagram recipe", () => {
   const recipePath = path.join(resolveBundledRecipesDir(), "flow-diagram.json");
 
@@ -49,6 +51,7 @@ describe("flow-diagram recipe", () => {
         data: recipe.data,
       },
       { sessionKey: "agent:main:main" },
+      TEST_IDENTITY,
     );
     expect(built.ok).toBe(true);
   });
@@ -77,7 +80,7 @@ describe("flow-diagram recipe", () => {
     });
     expect(minimalFill.ok).toBe(true);
     if (minimalFill.ok) {
-      const built = builder.build(minimalFill.show, { sessionKey: "agent:main:main" });
+      const built = builder.build(minimalFill.show, { sessionKey: "agent:main:main" }, TEST_IDENTITY);
       expect(built.ok).toBe(true);
     }
 
