@@ -35,10 +35,15 @@ export function resolveFcmRelayConfigFromEnv(
   });
 }
 
-/** One relayed send. `message` is the HTTP v1 `message` object, token included, exactly as a direct send posts it. */
+/**
+ * One relayed send. `message` is the HTTP v1 `message` object, token included,
+ * exactly as a direct send posts it. `platformDeviceId` goes beside it as
+ * `deviceId`, as on an APNs relay send (`sendApnsRelayTokenPush`).
+ */
 export async function sendFcmRelayPush(params: {
   relayConfig: ApnsRelayConfig;
   bearerToken?: string;
+  platformDeviceId?: string;
   message: object;
   gatewayIdentity?: Pick<DeviceIdentity, "deviceId" | "privateKeyPem">;
   fetchImpl?: typeof fetch;
@@ -47,7 +52,7 @@ export async function sendFcmRelayPush(params: {
     relayConfig: params.relayConfig,
     path: FCM_RELAY_SEND_PATH,
     bearerToken: params.bearerToken, // secret-scan-ok: the caller's value passed on, no literal
-    body: { message: params.message },
+    body: { ...(params.platformDeviceId ? { deviceId: params.platformDeviceId } : {}), message: params.message },
     gatewayIdentity: params.gatewayIdentity,
     fetchImpl: params.fetchImpl,
   });

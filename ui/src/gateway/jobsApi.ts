@@ -10,10 +10,11 @@ import { normaliseUsageLog, type UsageLogEvent, type UsageLogResult } from "@/li
 import { isForgeBootstrapMessage } from "@/lib/forgeBootstrap";
 import { isHiddenKickoffMessage } from "@/lib/hiddenKickoff";
 import { moveChatToTrash, permanentlyDeleteChat } from "@/lib/chat-trash";
-import { describeCooldownReason } from "@/lib/cooldown-copy";
+import { cooldownToastCopy } from "@/lib/cooldown-copy";
 import { explainRequest, type ExplainResult } from "@/lib/operator-explain";
 import type { NotificationLevel } from "@/lib/notification-level";
 import { toast } from "sonner";
+import { createThrottledTask } from "@/lib/throttledTask";
 import {
   clearAccountCooldown,
   getCachedProviderHealth,
@@ -2078,11 +2079,59 @@ export function useJobsApi() {
 
       // ----- Operator channel --------------------------------------------------
       listOperatorRequests: async (
-        params: { status?: OperatorRequest["status"]; limit?: number; unreadNotices?: boolean } = {},
+        params: {
+          status?: OperatorRequest["status"];
+          limit?: number;
+          unreadNotices?: boolean;
+          recipient?: OperatorRequestRecipientFilter;
+          tags?: string | { all?: string[]; any?: string[]; exclude?: string[] };
+          view?: InboxView;
+          preset?: string;
+          before?: OperatorRequestCursor;
+          includeCounts?: boolean;
+        } = {},
       ): Promise<OperatorRequest[]> => {
         const res = await gw.request("operator.listRequests", params);
         if (!res.ok || !res.payload) return [];
         return (res.payload as { requests?: OperatorRequest[] }).requests ?? [];
+      },
+
+      queryOperatorInboxView: async (params: {
+        view: InboxView;
+        preset?: string;
+        recipient?: OperatorRequestRecipientFilter;
+        limit?: number;
+        before?: OperatorRequestCursor;
+        includeCounts?: boolean;
+      }): Promise<OperatorInboxViewPage> => {
+        const res = await gw.request("operator.listRequests", params);
+        if (!res.ok) {
+          const errPayload = res.payload as { message?: string; error?: string } | undefined;
+          return {
+            ok: false,
+            requests: [],
+            hasMore: false,
+            nextCursor: null,
+            error:
+              errPayload?.message ??
+              (res.error as { message?: string } | undefined)?.message ??
+              errPayload?.error ??
+              "Could not reach the gateway.",
+          };
+        }
+        const payload = (res.payload ?? {}) as {
+          requests?: OperatorRequest[];
+          hasMore?: boolean;
+          nextCursor?: OperatorRequestCursor | null;
+          counts?: InboxFacetCounts;
+        };
+        return {
+          ok: true,
+          requests: payload.requests ?? [],
+          hasMore: payload.hasMore === true,
+          nextCursor: payload.nextCursor ?? null,
+          ...(payload.counts ? { counts: payload.counts } : {}),
+        };
       },
 
       getOperatorRequest: async (requestId: string): Promise<OperatorRequest | null> => {
@@ -2200,17 +2249,62 @@ export type OperatorRequestAction =
       label?: string;
     };
 
+export type OperatorRequestSenderKind = "agent" | "flow" | "harness" | "contact" | "system";
+
+export type OperatorRequestSender = {
+  kind: OperatorRequestSenderKind;
+  id: string;
+  label: string;
+  runId?: string;
+  stepName?: string;
+  sessionKey?: string;
+};
+
+export type OperatorRequestRecipientFilter = "mine" | "others" | "all" | (string & {});
+
+export type InboxView = "bell" | "needs-you" | "org-popup" | "alerts-waiting" | "alerts-history";
+
+export type OperatorRequestCursor = {
+  createdAt: string;
+  id: string;
+};
+
+export type InboxFacetCounts = {
+  total: number;
+  presets: Record<"all" | "questions" | "notices" | "flows" | "agents", number>;
+  tags: Record<string, number>;
+};
+
+export type OperatorInboxViewPage = {
+  ok: boolean;
+  requests: OperatorRequest[];
+  hasMore: boolean;
+  nextCursor: OperatorRequestCursor | null;
+  counts?: InboxFacetCounts;
+  error?: string;
+};
+
 export type OperatorRequest = {
   id: string;
   token: string;
   question: string;
   context?: string;
   source: { kind: string; [k: string]: unknown };
+  /** Normalized sender identity (N-13). */
+  sender?: OperatorRequestSender;
+  /** Target contact id (defaults to the primary operator contact). */
+  recipientContactId?: string;
+  /** Target contact display name (live from contacts or denormalized snapshot). */
+  recipientDisplayName?: string;
   urgency: NotificationLevel | "critical" | "fyi";
   /** One-line reason why an Urgent item needs the person now (D7, N-08). */
   reason?: string;
   channels: string[];
   status: "pending" | "answered" | "timed_out" | "cancelled";
+  /** Authoritative server inbox classification (`question` | `notice` | `approval` | `action`, N-12). */
+  inboxKind?: "question" | "notice" | "approval" | "action";
+  /** Fixed system tags (`source:*`, `kind:*`, `recipient:*`, `channel:*`, `project:*`) + free-form tags. */
+  tags?: string[];
   projectId?: string;
   action?: OperatorRequestAction;
   /** A question's choices: answering with one resolves it on every channel it went to. */
@@ -2248,19 +2342,33 @@ export type OperatorActionClaim = {
 
 export function useOperatorRequests(
   options: {
-    status?: OperatorRequest["status"];
+    status?: OperatorRequest["status"] | null;
     limit?: number;
     poll?: boolean;
     pollIntervalMs?: number;
     /** Also fetch the unread notices the bell shows (#880). */
     includeUnreadNotices?: boolean;
+    /** Recipient scope filter (`"mine"` default, `"others"`, `"all"`, or a contact id). */
+    recipient?: OperatorRequestRecipientFilter;
+    /** Unified server inbox view (`bell`, `alerts-waiting`, `alerts-history`, etc., N-12). */
+    view?: InboxView;
+    /** Named tag filter preset (`all`, `questions`, `notices`, `flows`, `agents`). */
+    preset?: string;
+    /** Request indexed facet counts alongside the list. */
+    includeCounts?: boolean;
   } = {},
 ) {
   const api = useJobsApi();
   const { status: gwStatus } = useGatewayStatus();
   const [requests, setRequests] = useState<OperatorRequest[]>([]);
   const [notices, setNotices] = useState<OperatorRequest[]>([]);
+  const [counts, setCounts] = useState<InboxFacetCounts | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [nextCursor, setNextCursor] = useState<OperatorRequestCursor | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const seqRef = useRef(0);
   const connected = gwStatus === "connected";
   const {
     status = "pending",
@@ -2268,31 +2376,132 @@ export function useOperatorRequests(
     poll = true,
     pollIntervalMs = POLL_INTERVAL,
     includeUnreadNotices = false,
+    recipient,
+    view,
+    preset,
+    includeCounts = false,
   } = options;
 
   const refresh = useCallback(() => {
     if (!connected) return;
+    const seq = ++seqRef.current;
+    if (view) {
+      api
+        .queryOperatorInboxView({
+          view,
+          ...(preset ? { preset } : {}),
+          ...(recipient !== undefined ? { recipient } : {}),
+          limit,
+          ...(includeCounts ? { includeCounts: true } : {}),
+        })
+        .then((page) => {
+          if (seq !== seqRef.current) return;
+          if (!page.ok) {
+            setError(page.error ?? "Could not load alerts.");
+            setLoading(false);
+            return;
+          }
+          setError(null);
+          if (view === "bell") {
+            setRequests(page.requests.filter((r) => r.status === "pending"));
+            setNotices(page.requests.filter((r) => r.status !== "pending"));
+          } else {
+            setRequests(page.requests);
+          }
+          setHasMore(page.hasMore);
+          setNextCursor(page.nextCursor);
+          if (page.counts) {
+            setCounts(page.counts);
+          }
+          setLoading(false);
+        })
+        .catch((err) => {
+          if (seq !== seqRef.current) return;
+          setError(err instanceof Error ? err.message : "Could not load alerts.");
+          setLoading(false);
+        });
+      return;
+    }
+
     api
-      .listOperatorRequests({ status, limit })
+      .listOperatorRequests({
+        ...(status !== null ? { status } : {}),
+        limit,
+        ...(recipient !== undefined ? { recipient } : {}),
+      })
       .then((rs) => {
+        if (seq !== seqRef.current) return;
         setRequests(rs);
+        setError(null);
         setLoading(false);
       })
-      .catch(() => setLoading(false));
+      .catch((err) => {
+        if (seq !== seqRef.current) return;
+        setError(err instanceof Error ? err.message : "Could not load alerts.");
+        setLoading(false);
+      });
     if (includeUnreadNotices) {
       api
-        .listOperatorRequests({ unreadNotices: true, limit })
-        .then(setNotices)
+        .listOperatorRequests({
+          unreadNotices: true,
+          limit,
+          ...(recipient !== undefined ? { recipient } : {}),
+        })
+        .then((ns) => {
+          if (seq !== seqRef.current) return;
+          setNotices(ns);
+        })
         .catch(() => {});
     }
-  }, [api, connected, status, limit, includeUnreadNotices]);
+  }, [api, connected, status, limit, includeUnreadNotices, recipient, view, preset, includeCounts]);
+
+  const loadMore = useCallback(async () => {
+    if (!connected || !view || !nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const page = await api.queryOperatorInboxView({
+        view,
+        ...(preset ? { preset } : {}),
+        ...(recipient !== undefined ? { recipient } : {}),
+        limit,
+        before: nextCursor,
+      });
+      if (!page.ok) {
+        setError(page.error ?? "Could not load more items.");
+        return;
+      }
+      setError(null);
+      if (view === "bell") {
+        const morePending = page.requests.filter((r) => r.status === "pending");
+        const moreNotices = page.requests.filter((r) => r.status !== "pending");
+        setRequests((prev) => {
+          const seen = new Set(prev.map((r) => r.id));
+          return [...prev, ...morePending.filter((r) => !seen.has(r.id))];
+        });
+        setNotices((prev) => {
+          const seen = new Set(prev.map((r) => r.id));
+          return [...prev, ...moreNotices.filter((r) => !seen.has(r.id))];
+        });
+      } else {
+        setRequests((prev) => {
+          const seen = new Set(prev.map((r) => r.id));
+          return [...prev, ...page.requests.filter((r) => !seen.has(r.id))];
+        });
+      }
+      setHasMore(page.hasMore);
+      setNextCursor(page.nextCursor);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load more items.");
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [api, connected, view, preset, recipient, limit, nextCursor, loadingMore]);
 
   useEffect(() => {
     refresh();
-    if (!poll) return;
-    const id = setInterval(refresh, pollIntervalMs);
-    return () => clearInterval(id);
-  }, [refresh, poll, pollIntervalMs]);
+  }, [refresh]);
+
+  useVisiblePolling(refresh, connected && poll, pollIntervalMs);
 
   const respond = useCallback(
     async (requestId: string, answer: string) => {
@@ -2353,6 +2562,13 @@ export function useOperatorRequests(
   return {
     requests,
     notices,
+    counts,
+    hasMore,
+    loadingMore,
+    loadMore,
+    error,
+    retry: refresh,
+    serverFiltered: Boolean(view),
     loading,
     refresh,
     respond,
@@ -2374,6 +2590,8 @@ const POLL_INTERVAL = 10_000;
 // anything had changed — the dominant source of the dashboard's repeated fat
 // job.list traffic.
 const LIST_SAFETY_POLL_INTERVAL = 60_000;
+/** Job, task and run events read the list at most once per this window. */
+const JOB_LIST_EVENT_WINDOW_MS = 1_000;
 
 interface JobListSnapshot {
   key: string;
@@ -2505,13 +2723,24 @@ export function useJobList(params?: ListJobsParams) {
 
   useEffect(() => {
     void refresh();
-    const id = setInterval(() => void refresh(), LIST_SAFETY_POLL_INTERVAL);
     return () => {
-      clearInterval(id);
       requestId.current += 1;
     };
   }, [refresh]);
+  // The safety net runs only while the tab is shown, and once on its return:
+  // a hidden dashboard read up to 1,000 jobs a minute for nobody.
+  useVisiblePolling(() => void refresh(), true, LIST_SAFETY_POLL_INTERVAL);
 
+  // A run's steps arrive as a burst of job, task and run events; the list is
+  // read at most once per window for them (lib/throttledTask.ts), not once
+  // per event.
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+  const eventRead = useMemo(
+    () => createThrottledTask(() => void refreshRef.current(), { windowMs: JOB_LIST_EVENT_WINDOW_MS, leading: true }),
+    [],
+  );
+  useEffect(() => () => eventRead.cancel(), [eventRead]);
   useOrchestrationEvents(
     useCallback(
       (event: OrchestrationEvent) => {
@@ -2521,10 +2750,10 @@ export function useJobList(params?: ListJobsParams) {
           event.type === "tasks.updated" ||
           event.type === "runs.updated"
         ) {
-          refresh();
+          eventRead.request();
         }
       },
-      [refresh],
+      [eventRead],
     ),
   );
 
@@ -2576,9 +2805,9 @@ export function useJobDetail(jobId: string | null) {
     }
 
     refresh();
-    const id = setInterval(refresh, POLL_INTERVAL);
-    return () => clearInterval(id);
   }, [jobId, refresh]);
+
+  useVisiblePolling(refresh, Boolean(jobId) && connected, POLL_INTERVAL);
 
   useOrchestrationEvents(
     useCallback(
@@ -2622,9 +2851,9 @@ export function useJobActivities(jobId: string | null) {
       return;
     }
     refresh();
-    const id = setInterval(refresh, POLL_INTERVAL);
-    return () => clearInterval(id);
   }, [jobId, refresh]);
+
+  useVisiblePolling(refresh, Boolean(jobId) && connected, POLL_INTERVAL);
 
   useOrchestrationEvents(
     useCallback(
@@ -2724,10 +2953,9 @@ export function useOperatorInbox(options: UseOperatorInboxOptions = {}) {
 
   useEffect(() => {
     refresh();
-    if (!poll) return;
-    const id = setInterval(refresh, pollIntervalMs);
-    return () => clearInterval(id);
-  }, [refresh, poll, pollIntervalMs]);
+  }, [refresh]);
+
+  useVisiblePolling(refresh, connected && enabled && poll, pollIntervalMs);
 
   useOrchestrationEvents(
     useCallback(
@@ -3204,16 +3432,6 @@ export function useProviderUsage(): {
 /** Active per-account cooldowns keyed by profileId (e.g. "anthropic:work"). */
 export type ActiveProviderCooldowns = Record<string, ProviderAccountCooldown>;
 
-const COOLDOWN_PROVIDER_LABELS: Record<string, string> = {
-  anthropic: "Claude",
-  "openai-codex": "ChatGPT",
-  openai: "ChatGPT",
-};
-
-function cooldownProviderLabel(provider: string): string {
-  return COOLDOWN_PROVIDER_LABELS[provider] ?? provider;
-}
-
 /** Lift one account's cooldown (always by profileId -- never provider, which
  *  would clear every account of the provider). Re-exported for the header chip's
  *  "Clear cooldown" button. */
@@ -3254,12 +3472,12 @@ export function useProviderCooldownState(): {
         if (id !== fetchRef.current) return;
         const next = indexAccountCooldowns(list);
         if (knownRef.current) {
+          const now = Date.now();
           for (const c of Object.values(next)) {
             if (!knownRef.current.has(c.profileId)) {
-              toast.warning(`${cooldownProviderLabel(c.provider)} (${c.label}) paused`, {
-                description: `${describeCooldownReason(c.reason)}. Back around ${new Date(
-                  c.until,
-                ).toLocaleTimeString()}.`,
+              const copy = cooldownToastCopy(c, now);
+              toast.warning(copy.title, {
+                description: copy.description,
               });
             }
           }
@@ -3585,28 +3803,27 @@ const HEALTH_CHECK_INTERVAL = 15_000;
 export function useJobHealthCheck() {
   const gw = useGateway();
   const { status } = useGatewayStatus();
-  const connectedRef = useRef(status === "connected");
-  connectedRef.current = status === "connected";
+  const connected = status === "connected";
 
   // The runtime does the work: `job.healthCheck` resumes a stalled coordinator
   // and sends a worker its restart nudge itself (runtime
   // jobs/orchestrator/task-resume-nudge.ts). This poll only makes both happen
   // sooner while a tab is open. The browser used to send the worker nudges; a
   // message the browser sends is recorded as a person writing in that chat.
-  useEffect(() => {
-    const poll = async () => {
-      if (!connectedRef.current) return;
-      try {
-        await gw.request("job.healthCheck");
-      } catch {
-        // Silently ignore when runtime is unavailable.
-      }
-    };
+  const poll = useCallback(() => {
+    if (!connected) return;
+    void gw.request("job.healthCheck").catch(() => {
+      // Silently ignore when runtime is unavailable.
+    });
+  }, [gw, connected]);
 
+  useEffect(() => {
+    if (!connected) return;
+    if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
     poll();
-    const id = setInterval(poll, HEALTH_CHECK_INTERVAL);
-    return () => clearInterval(id);
-  }, [gw]);
+  }, [connected, poll]);
+
+  useVisiblePolling(poll, connected, HEALTH_CHECK_INTERVAL);
 }
 
 // ---------------------------------------------------------------------------

@@ -710,6 +710,23 @@ describe("callGateway url override auth requirements", () => {
 
     await expect(callGateway({ method: "health" })).rejects.toThrow("explicit credentials");
   });
+
+  it("names PLAYER_ONE_GATEWAY_TOKEN and PLAYER_ONE_GATEWAY_PASSWORD in the url override error", async () => {
+    process.env.PLAYER_ONE_GATEWAY_LISTEN_URL = "wss://override.example/ws";
+    loadConfig.mockReturnValue({
+      gateway: {
+        mode: "local",
+        auth: { token: "local-token", password: "local-password" }, // secret-scan-ok: test fixture
+      },
+    });
+
+    await expect(callGateway({ method: "health" })).rejects.toThrow(
+      /PLAYER_ONE_GATEWAY_TOKEN.*PLAYER_ONE_GATEWAY_PASSWORD/,
+    );
+    await expect(callGateway({ method: "health", url: "wss://override.example/ws" })).rejects.toThrow(
+      /PLAYER_ONE_GATEWAY_TOKEN.*PLAYER_ONE_GATEWAY_PASSWORD/,
+    );
+  });
 });
 
 describe("callGateway password resolution", () => {

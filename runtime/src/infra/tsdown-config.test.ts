@@ -77,9 +77,12 @@ describe("tsdown config", () => {
     // dynamic requires and iconv data tables that do not survive bundling,
     // so they stay external and resolve at runtime from the staged
     // dist/extensions/email/node_modules -- see tsdown.config.ts.
+    // @parcel/watcher ships platform-specific native .node prebuilds resolved
+    // at runtime via node-gyp-build, so it also stays external.
     expect(distGraph?.deps?.neverBundle).toEqual([
       "@lancedb/lancedb",
       "@larksuiteoapi/node-sdk",
+      "@parcel/watcher",
       "imapflow",
       "mailparser",
       "nodemailer",

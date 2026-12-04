@@ -6,8 +6,10 @@ import { MAX_PINS } from "../../sessions/pinned-files.js";
 import { PIN_KINDS, PIN_TRIGGERS, type PinKind, readPinTriggers } from "../../sessions/session-pins.js";
 import { addPin, listPins, type PinContext, removePin, updatePinTriggers } from "../pins/pins-service.js";
 import { readPinTargetEntry } from "../pins/pins-store.js";
+import { confirmPostCompactionHold } from "../pins/post-compaction-hold.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
 import type { SessionOwnerAuthoritySource } from "../session-owner-authority.js";
+import { resolveSubagentReach } from "../subagent-reach.js";
 import { jsonResult } from "./common.js";
 import { INSIDE_TURN_WHO, OUTSIDE_TURN_WHO, readInsideTurnRefusal } from "./inside-turn.js";
 
@@ -32,18 +34,18 @@ export const PINS_TOOL_NAME = "pins";
 const log = createSubsystemLogger("agents/pins");
 
 const DESCRIPTION =
-  "Pin files, texts, skills and tools to your own session, so they stay with it through every compaction. " +
-  "action=add with kind and value: file (a path in your workspace or your project's workspace) and text (the text itself) are given in full at the start of your next run and again after every compaction; skill (a skill name) is kept in the prompt, as skills_load with persistent keeps it, and is not sent again while this chat already holds its text; tool (a tool name or toolset id) is loaded, as tools_load loads it. " +
-  'Optional triggers on file, text or skill (e.g. ["pre-compaction"]) make the runtime remind you before compaction and require confirmedPins on oc_subagents compact; action=update changes triggers on an existing pin by id. ' +
-  "action=list shows every pin with its id, triggers, who pinned it and when, and the size of each file, text and skill. action=remove takes an id from list. add, update and remove answer with the pins as they stand after. " +
-  `Up to ${MAX_PINS} files, texts and skills, at most 150 KB together; past 64 KB you are warned, because every pin is given again after each compaction. Tools count towards neither. To change a pinned file, edit it. ` +
-  "To pin for a session you start, hand it the pins in teammate start.";
+  "Pin files, texts, skills and tools to your own session so they survive every compaction. " +
+  "Pinned files and texts are given in full at the start of your next run and after compaction; pinned skills stay in the prompt (as skills_load with persistent, not repeated while held); pinned tools load as tools_load loads them. " +
+  'Triggers such as ["pre-compaction"] remind you before compaction and require confirmedPins on oc_subagents compact; ["post-compaction"] holds the next message after compaction until you confirm with action=confirm and confirmedPins. ' +
+  "action=list shows every pin with its id, triggers, who pinned it and when, and each pin's size; add, update and remove return the resulting pin list. " +
+  `Up to ${MAX_PINS} files, texts and skills (150 KB total; warned past 64 KB because every pin is given again after each compaction); tools do not count toward either limit. ` +
+  "To change a pinned file, edit it; to pin for a session you start, pass pins in teammate start.";
 
 const PinsInput = Type.Object(
   {
-    action: stringEnum(["list", "add", "update", "remove"] as const, {
+    action: stringEnum(["list", "add", "update", "remove", "confirm"] as const, {
       description:
-        "list: every pin. add: pin one thing. update: set triggers on a pin by id. remove: unpin one, by id.",
+        "list: every pin. add: pin one thing. update: set triggers on a pin by id. remove: unpin one, by id. confirm: confirm due post-compaction pins to release the after-compaction hold.",
     }),
     kind: optionalStringEnum(PIN_KINDS, { description: "add (required): file, text, skill or tool." }),
     value: Type.Optional(
@@ -55,10 +57,16 @@ const PinsInput = Type.Object(
     triggers: Type.Optional(
       Type.Array(stringEnum(PIN_TRIGGERS), {
         description:
-          'add/update: optional triggers for a file, text or skill (currently ["pre-compaction"]; [] clears triggers). Never tools.',
+          'add/update: optional triggers for a file, text or skill (["pre-compaction"], ["post-compaction"], or both; [] clears triggers). Never tools.',
       }),
     ),
     id: Type.Optional(Type.String({ minLength: 1, description: "update/remove (required): the pin's id from list." })),
+    confirmedPins: Type.Optional(
+      Type.Array(Type.String({ minLength: 1 }), {
+        description:
+          "confirm (required): ids of this session's post-compaction pinned directives you have reviewed and followed after compaction.",
+      }),
+    ),
   },
   { additionalProperties: false },
 );
@@ -134,6 +142,35 @@ export function createPinsTool(caller: Partial<PinsToolContext>) {
       const sessionKey = caller.sessionKey?.trim();
       if (!sessionKey) {
         return jsonResult({ status: "error", error: "This run has no session to pin for." });
+      }
+      if (params.action === "confirm") {
+        // Self-confirm clears only the calling session's own post-compaction
+        // hold (never adds, removes, or edits pins), so an external channel
+        // turn woken after compaction can release its hold. Keeps the full
+        // fail-closed reach gate (`resolveSubagentReach`): refuses sandboxed
+        // or unspecified-sandbox callers, HTTP `/tools/invoke` (no runId),
+        // hosted a2a chats, and remote-peer turns.
+        if (
+          resolveSubagentReach({
+            sessionKey,
+            sandboxed: caller.sandboxed,
+            runId: caller.runId,
+            senderIsOwner: caller.senderIsOwner,
+          }) !== "descendants"
+        ) {
+          log.info("pins confirm refused", {
+            evt: "pins-refused",
+            caller: sessionKey,
+            reason: "reach",
+          });
+          return jsonResult({ status: "forbidden", error: NOT_AVAILABLE });
+        }
+        const confirmed = await confirmPostCompactionHold({
+          cfg: caller.config ?? loadConfig(),
+          sessionKey,
+          confirmedPins: params.confirmedPins,
+        });
+        return jsonResult(confirmed);
       }
       const refused = turnRefusal({ ...caller, sessionKey });
       if (refused) {

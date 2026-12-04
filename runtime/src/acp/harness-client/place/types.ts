@@ -105,6 +105,11 @@ export interface HarnessPlace extends AcpTransport {
   home(): Promise<string>;
   /** The adapter's command and arguments for this place (never through a shell), before `findCli` resolves its path. */
   adapterCommand(definition: HarnessDefinition): { command: string; args: string[] };
+  /**
+   * Place-side environment variables to merge into the adapter's launch (for example, adding `$HOME/.local/bin` to
+   * `PATH` on a POSIX computer whose Sidekick service runs with a non-login `PATH`). Empty when nothing is needed.
+   */
+  launchEnv(): Promise<Readonly<Record<string, string>>>;
   /** The harness's CLI there by absolute path, for a harness Arc finds; none where it is resolved by name. */
   findCli(definition: HarnessDefinition): Promise<string | undefined>;
   /** After a launch failed: forgets the CLI's path when it could not be started by it; answers whether it did. */

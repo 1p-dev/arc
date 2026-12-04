@@ -1,6 +1,8 @@
 import { sessionIndexSetLineage } from "../chat-catalog/session-index.js";
 import { loadConfig } from "../config/config.js";
+import { resolveStateDir } from "../config/paths.js";
 import { SessionStore } from "../config/sessions.js";
+import { dbGetMeta, dbSetMeta, sessionsDbReady } from "../config/sessions/sessions-db.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { resolveGatewaySessionStoreTargets } from "../gateway/session-utils.js";
 import { loadSessionEntry } from "../gateway/session-utils.lookup.js";
@@ -8,6 +10,11 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { leadKeyOf } from "./session-lineage.js";
 
 const log = createSubsystemLogger("session-lineage-backfill");
+
+/** Done-marker stored in `sessions_meta` (sessions.db) so later boots skip the full scan. */
+function repairDoneMetaKey(): string {
+  return `harness_subagent_root_repair:v1:done:${resolveStateDir(process.env)}`;
+}
 
 /** How many keys the log names. */
 const LOGGED_FIXES = 10;
@@ -59,7 +66,13 @@ export function decideHarnessSubagentRoot(params: {
  * a move does, and the catalogue's row. Runs after the sweep on every boot; the
  * second run finds nothing. `dryRun` answers what it would write.
  */
-export async function repairHarnessSubagentRoots(params: { dryRun?: boolean } = {}): Promise<HarnessSubagentRootFix[]> {
+export async function repairHarnessSubagentRoots(
+  params: { dryRun?: boolean; force?: boolean } = {},
+): Promise<HarnessSubagentRootFix[]> {
+  const doneKey = repairDoneMetaKey();
+  if (!params.dryRun && !params.force && sessionsDbReady() && dbGetMeta(doneKey) !== undefined) {
+    return [];
+  }
   const fixes: HarnessSubagentRootFix[] = [];
   for (const target of resolveGatewaySessionStoreTargets(loadConfig())) {
     SessionStore.forEach(target.storePath, (row) => {
@@ -83,22 +96,31 @@ export async function repairHarnessSubagentRoots(params: { dryRun?: boolean } = 
       }
     });
   }
-  if (fixes.length === 0 || params.dryRun) {
+  if (params.dryRun) {
     return fixes;
   }
-  for (const fix of fixes) {
-    await SessionStore.update(fix.storePath, fix.key, async (current) =>
-      current.rootSessionKey === fix.toRoot ? null : { rootSessionKey: fix.toRoot, spawnDepth: fix.depth },
+  if (fixes.length > 0) {
+    for (const fix of fixes) {
+      await SessionStore.update(fix.storePath, fix.key, async (current) =>
+        current.rootSessionKey === fix.toRoot ? null : { rootSessionKey: fix.toRoot, spawnDepth: fix.depth },
+      );
+      sessionIndexSetLineage(fix.key, { leadKey: fix.leadKey, rootKey: fix.toRoot, depth: fix.depth });
+    }
+    log.info(
+      `harness subagents: ${fixes.length} row(s) moved under their harness chat's root: ` +
+        fixes
+          .slice(0, LOGGED_FIXES)
+          .map((fix) => `${fix.key} ${fix.fromRoot ?? "-"} -> ${fix.toRoot}@${fix.depth}`)
+          .join(", "),
+      { evt: "harness-subagent-root-repaired", count: fixes.length },
     );
-    sessionIndexSetLineage(fix.key, { leadKey: fix.leadKey, rootKey: fix.toRoot, depth: fix.depth });
   }
-  log.info(
-    `harness subagents: ${fixes.length} row(s) moved under their harness chat's root: ` +
-      fixes
-        .slice(0, LOGGED_FIXES)
-        .map((fix) => `${fix.key} ${fix.fromRoot ?? "-"} -> ${fix.toRoot}@${fix.depth}`)
-        .join(", "),
-    { evt: "harness-subagent-root-repaired", count: fixes.length },
-  );
+  if (sessionsDbReady()) {
+    try {
+      dbSetMeta(doneKey, JSON.stringify({ doneAt: new Date().toISOString(), fixed: fixes.length }));
+    } catch {
+      // Failing to persist the done-marker only costs repeating the scan on the next boot.
+    }
+  }
   return fixes;
 }

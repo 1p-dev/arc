@@ -1,7 +1,23 @@
+import { Buffer } from "node:buffer";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { readTranscriptFile } from "../sessions/transcript-file.js";
+import { recordLoopHolder } from "../infra/loop-holders.js";
+import {
+  advancePreCompactionMetadataForLinearAppend,
+  clonePreCompactionMetadata,
+  createPreCompactionMetadataScanBuilder,
+  resetTranscriptPreCompactionMetadataForTests,
+  setTranscriptPreCompactionMetadata,
+  type TranscriptPreCompactionMetadata,
+} from "../sessions/session-manager-tail.js";
+import { openTranscript, readTranscriptFile } from "../sessions/transcript-file.js";
 import { readTranscriptLinesOffLoop } from "../sessions/transcript-line-stream.js";
+import { onSessionTranscriptMutation, type TranscriptFileSnapshot } from "../sessions/transcript-mutations.js";
+import { isTranscriptSeqEntry } from "../sessions/transcript-records.js";
+import {
+  advanceSessionTranscriptSeqSeedFromOffLoopAppend,
+  seedSessionTranscriptSeqFromOffLoopScan,
+} from "../sessions/transcript-seq.js";
 
 type RepairReport = {
   repaired: boolean;
@@ -10,12 +26,168 @@ type RepairReport = {
   reason?: string;
 };
 
+type RepairWatermark = {
+  snapshot: TranscriptFileSnapshot;
+  verifiedBytes: number;
+  headerValid: boolean;
+  endsWithNewline: boolean;
+  preCompactionMeta: TranscriptPreCompactionMetadata;
+};
+
+const MAX_REPAIR_WATERMARKS = 1024;
+const NEWLINE_BYTE = 0x0a;
+const REPAIR_WATERMARKS = new Map<string, RepairWatermark>();
+
+onSessionTranscriptMutation((mutation) => {
+  if (mutation.kind !== "append") {
+    REPAIR_WATERMARKS.delete(mutation.path);
+  }
+});
+
+function setRepairWatermark(resolvedPath: string, watermark: RepairWatermark): void {
+  REPAIR_WATERMARKS.delete(resolvedPath);
+  while (REPAIR_WATERMARKS.size >= MAX_REPAIR_WATERMARKS) {
+    const oldest = REPAIR_WATERMARKS.keys().next().value;
+    if (oldest === undefined) {
+      break;
+    }
+    REPAIR_WATERMARKS.delete(oldest);
+  }
+  REPAIR_WATERMARKS.set(resolvedPath, watermark);
+}
+
+function sameFileIdentity(a: TranscriptFileSnapshot, b: TranscriptFileSnapshot): boolean {
+  return a.dev === b.dev && a.ino === b.ino && a.birthtimeNs === b.birthtimeNs;
+}
+
+function sameFileSnapshot(a: TranscriptFileSnapshot, b: TranscriptFileSnapshot): boolean {
+  return sameFileIdentity(a, b) && a.size === b.size && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs;
+}
+
+function statToSnapshot(stat: {
+  size: bigint;
+  mtimeNs: bigint;
+  ctimeNs: bigint;
+  birthtimeNs: bigint;
+  dev: bigint;
+  ino: bigint;
+}): TranscriptFileSnapshot | undefined {
+  if (stat.size > BigInt(Number.MAX_SAFE_INTEGER)) {
+    return undefined;
+  }
+  return {
+    size: Number(stat.size),
+    mtimeNs: stat.mtimeNs.toString(),
+    ctimeNs: stat.ctimeNs.toString(),
+    birthtimeNs: stat.birthtimeNs.toString(),
+    dev: stat.dev.toString(),
+    ino: stat.ino.toString(),
+  };
+}
+
+export function resetSessionFileRepairWatermarkForTests(): void {
+  REPAIR_WATERMARKS.clear();
+  resetTranscriptPreCompactionMetadataForTests();
+}
+
 function isSessionHeader(entry: unknown): entry is { type: string; id: string } {
   if (!entry || typeof entry !== "object") {
     return false;
   }
   const record = entry as { type?: unknown; id?: unknown };
   return record.type === "session" && typeof record.id === "string" && record.id.length > 0;
+}
+
+async function tryIncrementalWatermarkCheck(
+  resolvedPath: string,
+  cached: RepairWatermark,
+): Promise<{ status: "clean" } | { status: "fallback" } | { status: "error"; err: unknown }> {
+  if (!cached.headerValid || cached.verifiedBytes <= 0) {
+    return { status: "fallback" };
+  }
+  let current: TranscriptFileSnapshot | undefined;
+  let boundaryIsNewline = false;
+  let handle: Awaited<ReturnType<typeof openTranscript>> | undefined;
+  try {
+    handle = await openTranscript(resolvedPath);
+    current = statToSnapshot(await handle.stat({ bigint: true }));
+    if (!current || !sameFileIdentity(cached.snapshot, current)) {
+      return { status: "fallback" };
+    }
+    if (sameFileSnapshot(cached.snapshot, current)) {
+      setRepairWatermark(resolvedPath, cached);
+      setTranscriptPreCompactionMetadata(resolvedPath, cached.snapshot, cached.preCompactionMeta);
+      return { status: "clean" };
+    }
+    if (current.size <= cached.verifiedBytes || !cached.endsWithNewline) {
+      return { status: "fallback" };
+    }
+    const boundary = Buffer.allocUnsafe(1);
+    const { bytesRead } = await handle.read(boundary, 0, 1, cached.verifiedBytes - 1);
+    boundaryIsNewline = bytesRead === 1 && boundary[0] === NEWLINE_BYTE;
+  } catch (err) {
+    return { status: "error", err };
+  } finally {
+    await handle?.close().catch(() => undefined);
+  }
+  if (!boundaryIsNewline) {
+    return { status: "fallback" };
+  }
+
+  let droppedLines = 0;
+  let appendedRawSeq = 0;
+  let nonLinearAppend = false;
+  const nextPreCompactionMeta = clonePreCompactionMetadata(cached.preCompactionMeta);
+  let scan: Awaited<ReturnType<typeof readTranscriptLinesOffLoop>>;
+  try {
+    scan = await readTranscriptLinesOffLoop(
+      resolvedPath,
+      (line) => {
+        if (!line.trim()) {
+          return;
+        }
+        try {
+          const entry = JSON.parse(line);
+          if (isTranscriptSeqEntry(entry)) {
+            appendedRawSeq += 1;
+          }
+          if (!nonLinearAppend && !advancePreCompactionMetadataForLinearAppend(nextPreCompactionMeta, entry)) {
+            nonLinearAppend = true;
+          }
+        } catch {
+          droppedLines += 1;
+        }
+      },
+      { startOffset: cached.verifiedBytes },
+    );
+  } catch (err) {
+    return { status: "error", err };
+  }
+
+  if (scan.maxSliceMs >= 1) {
+    recordLoopHolder("turn:session-repair:watermark", Math.round(scan.maxSliceMs));
+  }
+  if (droppedLines > 0 || nonLinearAppend || scan.changedUnderRead || !scan.snapshotAfter) {
+    return { status: "fallback" };
+  }
+  if (!sameFileIdentity(cached.snapshot, scan.snapshotAfter) || scan.snapshotAfter.size < cached.verifiedBytes) {
+    return { status: "fallback" };
+  }
+  setRepairWatermark(resolvedPath, {
+    snapshot: scan.snapshotAfter,
+    verifiedBytes: scan.snapshotAfter.size,
+    headerValid: true,
+    endsWithNewline: scan.endsWithNewline,
+    preCompactionMeta: nextPreCompactionMeta,
+  });
+  setTranscriptPreCompactionMetadata(resolvedPath, scan.snapshotAfter, nextPreCompactionMeta);
+  advanceSessionTranscriptSeqSeedFromOffLoopAppend({
+    transcriptPath: resolvedPath,
+    fromSnapshot: cached.snapshot,
+    toSnapshot: scan.snapshotAfter,
+    appendedRawSeq,
+  });
+  return { status: "clean" };
 }
 
 export async function repairSessionFileIfNeeded(params: {
@@ -26,35 +198,41 @@ export async function repairSessionFileIfNeeded(params: {
   if (!sessionFile) {
     return { repaired: false, droppedLines: 0, reason: "missing session file" };
   }
+  const resolvedPath = path.resolve(sessionFile);
+
+  const cached = REPAIR_WATERMARKS.get(resolvedPath);
+  if (cached) {
+    const inc = await tryIncrementalWatermarkCheck(resolvedPath, cached);
+    if (inc.status === "clean") {
+      return { repaired: false, droppedLines: 0 };
+    }
+    REPAIR_WATERMARKS.delete(resolvedPath);
+    if (inc.status === "error") {
+      const code = (inc.err as { code?: unknown } | undefined)?.code;
+      if (code === "ENOENT") {
+        return { repaired: false, droppedLines: 0, reason: "missing session file" };
+      }
+      const reason = `failed to read session file: ${inc.err instanceof Error ? inc.err.message : "unknown error"}`;
+      params.warn?.(`session file repair skipped: ${reason} (${path.basename(sessionFile)})`);
+      return { repaired: false, droppedLines: 0, reason };
+    }
+  }
 
   // THE SCAN IS STREAMED, and only the repair itself materialises the file.
   //
-  // This ran `fs.readFile(sessionFile, "utf-8")`, then `split(/\r?\n/)`, then a
-  // `JSON.parse` per line -- on EVERY turn and every compaction, immediately
-  // before the session is opened. The read is asynchronous; the split and the
-  // parse are not, and they are linear in the transcript. Measured on this box
-  // against a 96 MB transcript with a warm page cache: 336 ms to read, 370 ms
-  // to split into 96,562 strings, 848 ms to parse them, and a single
-  // event-loop block of 1221 ms -- nearly three times what pi's own loader
-  // costs on the same file, and paid before it. That is the larger half of the
-  // 0.3.197 tenant's `blocked for 12848ms ... session:agent:main:main
-  // (1 task(s), 12948ms)` with `queueAhead=0`.
-  //
-  // Nothing in the common case needs the file in memory. What the scan needs is
-  // three facts -- is there a parseable entry at all, is the first one a session
-  // header, and did any line fail to parse -- and each is answerable a line at a
-  // time. `readTranscriptLinesOffLoop` supplies the lines in 1 MB chunks with an
-  // await between them, so the parse is sliced instead of summed.
-  //
-  // The REPAIR path below is unchanged, deliberately: it is rare (it needs a
-  // malformed line), it rewrites a file, and its output is byte for byte what it
-  // has always been. It re-reads the file, which under the session write lock
-  // every caller holds is the same file the scan saw.
+  // Warm turns hit the incremental watermark above and validate only newly
+  // appended bytes. Cold turns (first turn after boot, inode change, shrink, or
+  // malformed tail) stream the full file in 1 MB chunks with 10 ms `setImmediate`
+  // yields, establish the watermark, and seed `transcript-seq`'s cache off-loop
+  // so the next append avoids a synchronous `readFileSync` full-file scan.
   let droppedLines = 0;
   let parsedEntries = 0;
+  let rawSeq = 0;
   let firstEntry: unknown;
+  const preCompactionMetaBuilder = createPreCompactionMetadataScanBuilder();
+  let scan: Awaited<ReturnType<typeof readTranscriptLinesOffLoop>>;
   try {
-    await readTranscriptLinesOffLoop(sessionFile, (line) => {
+    scan = await readTranscriptLinesOffLoop(resolvedPath, (line) => {
       if (!line.trim()) {
         return;
       }
@@ -64,6 +242,10 @@ export async function repairSessionFileIfNeeded(params: {
           firstEntry = entry;
         }
         parsedEntries += 1;
+        if (isTranscriptSeqEntry(entry)) {
+          rawSeq += 1;
+        }
+        preCompactionMetaBuilder.observe(entry);
       } catch {
         droppedLines += 1;
       }
@@ -78,6 +260,10 @@ export async function repairSessionFileIfNeeded(params: {
     return { repaired: false, droppedLines: 0, reason };
   }
 
+  if (scan.maxSliceMs >= 1) {
+    recordLoopHolder("turn:session-repair:full", Math.round(scan.maxSliceMs));
+  }
+
   if (parsedEntries === 0) {
     return { repaired: false, droppedLines, reason: "empty session file" };
   }
@@ -88,6 +274,23 @@ export async function repairSessionFileIfNeeded(params: {
   }
 
   if (droppedLines === 0) {
+    if (!scan.changedUnderRead && scan.snapshotBefore && scan.snapshotAfter) {
+      const preCompactionMeta = preCompactionMetaBuilder.finalize();
+      setRepairWatermark(resolvedPath, {
+        snapshot: scan.snapshotAfter,
+        verifiedBytes: scan.snapshotAfter.size,
+        headerValid: true,
+        endsWithNewline: scan.endsWithNewline,
+        preCompactionMeta,
+      });
+      setTranscriptPreCompactionMetadata(resolvedPath, scan.snapshotAfter, preCompactionMeta);
+      seedSessionTranscriptSeqFromOffLoopScan({
+        transcriptPath: resolvedPath,
+        rawSeq,
+        snapshotBefore: scan.snapshotBefore,
+        snapshotAfter: scan.snapshotAfter,
+      });
+    }
     return { repaired: false, droppedLines: 0 };
   }
 
@@ -128,6 +331,7 @@ export async function repairSessionFileIfNeeded(params: {
       await fs.chmod(tmpPath, stat.mode);
     }
     await fs.rename(tmpPath, sessionFile);
+    REPAIR_WATERMARKS.delete(resolvedPath);
   } catch (err) {
     try {
       await fs.unlink(tmpPath);

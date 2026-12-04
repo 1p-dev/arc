@@ -4,7 +4,7 @@
  * The real catalogue, with the connections and the account store handed in.
  */
 import { describe, expect, it } from "vitest";
-import { curatedMediaFallbackChain } from "../../catalog/curated-models.js";
+import { curatedMediaFallbackChain, curatedRowsForProvider } from "../../catalog/curated-models.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { resolveApiKeyForProvider } from "../model-auth.js";
 import type { KindStoredLists } from "../routing/kind-resolver.js";
@@ -96,5 +96,27 @@ describe("the Reading PDFs list", () => {
       stored: { routable: [], notRoutable: [], off: ["anthropic/a-private-reader"] },
     });
     expect(answer.off.map((state) => state.row.key)).toEqual(["anthropic/a-private-reader"]);
+  });
+
+  it("leads openai-codex and openai with their recommended model, not an array-first non-recommended row", () => {
+    const codexRows = curatedRowsForProvider("openai-codex").filter((row) => row.api && row.input.includes("image"));
+    const codexRecommended = codexRows.find((row) => row.recommended === true)!;
+    const codexNonRecommended = codexRows.find((row) => !row.recommended)!;
+    expect(codexRecommended).toBeDefined();
+    expect(codexNonRecommended).toBeDefined();
+
+    const codex = order({
+      connected: ["openai-codex"],
+      authStore: store({ "openai-codex:default": plan("openai-codex") }),
+    });
+    expect(codex.candidates.map((row) => row.key)).toEqual([`openai-codex/${codexRecommended.id}`]);
+    expect(codex.notRoutable.some((state) => state.row.key === `openai-codex/${codexNonRecommended.id}`)).toBe(true);
+
+    const openaiRecommended = curatedRowsForProvider("openai").find(
+      (row) => row.api && row.input.includes("image") && row.recommended === true,
+    )!;
+    expect(openaiRecommended).toBeDefined();
+    const openai = order({ connected: ["openai"], authStore: store({ "openai:default": key("openai") }) });
+    expect(openai.candidates.map((row) => row.key)).toEqual([`openai/${openaiRecommended.id}`]);
   });
 });

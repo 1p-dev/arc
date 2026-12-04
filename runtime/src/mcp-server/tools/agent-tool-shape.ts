@@ -21,20 +21,60 @@ function saysNothing(schema: unknown): boolean {
   );
 }
 
+/**
+ * Pure schema-to-ZodRawShape caches. Hold only JSON-Schema-derived Zod shapes
+ * (zero agent, session, credential, or sandbox data). Every call returns a
+ * shallow copy `{ ...cached }` so callers cannot mutate cached entries.
+ */
+const zodShapeByObject = new WeakMap<object, z.ZodRawShape>();
+const zodShapeByJson = new Map<string, z.ZodRawShape>();
+const ZOD_SHAPE_JSON_CACHE_CAP = 512;
+let zodShapeConversions = 0;
+
+/** Count of real `z.fromJSONSchema` conversions in this process (for tests). */
+export function zodShapeConversionCountForTest(): number {
+  return zodShapeConversions;
+}
+
 /** An agent tool's TypeBox schema as the MCP server's raw zod shape, so the two cannot drift apart. */
 export function zodShapeOf(schema: unknown): z.ZodRawShape {
+  if (schema && typeof schema === "object") {
+    const byObject = zodShapeByObject.get(schema);
+    if (byObject) {
+      return { ...byObject };
+    }
+  }
   // Through JSON, which drops TypeBox's own symbol-keyed marks and leaves the plain JSON Schema.
-  const json: unknown = JSON.parse(JSON.stringify(schema ?? {}));
+  const rawJson = JSON.stringify(schema ?? {});
+  const byJson = zodShapeByJson.get(rawJson);
+  if (byJson) {
+    if (schema && typeof schema === "object") {
+      zodShapeByObject.set(schema, byJson);
+    }
+    return { ...byJson };
+  }
+  const json: unknown = JSON.parse(rawJson);
   // A tool that takes no arguments may say so with an empty schema (`workspace_list`'s `parameters: {}`), which zod
   // reads as any value: it is an object with none (host.example.com, 21 Nov 2026, where the session MCP skipped the tool).
+  let shape: z.ZodRawShape;
   if (saysNothing(json)) {
-    return {};
+    shape = {};
+  } else {
+    zodShapeConversions += 1;
+    const converted = z.fromJSONSchema(json as Parameters<typeof z.fromJSONSchema>[0]);
+    if (!(converted instanceof z.ZodObject)) {
+      throw new Error("an agent tool's arguments are not an object schema");
+    }
+    shape = converted.shape;
   }
-  const converted = z.fromJSONSchema(json as Parameters<typeof z.fromJSONSchema>[0]);
-  if (!(converted instanceof z.ZodObject)) {
-    throw new Error("an agent tool's arguments are not an object schema");
+  if (zodShapeByJson.size >= ZOD_SHAPE_JSON_CACHE_CAP) {
+    zodShapeByJson.clear();
   }
-  return converted.shape;
+  zodShapeByJson.set(rawJson, shape);
+  if (schema && typeof schema === "object") {
+    zodShapeByObject.set(schema, shape);
+  }
+  return { ...shape };
 }
 
 type AgentToolAnswer = { content?: Array<{ type: string; text?: string }>; details?: unknown; isError?: unknown };

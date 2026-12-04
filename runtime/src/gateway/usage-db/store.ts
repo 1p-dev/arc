@@ -51,6 +51,12 @@ export type UsageEventInput = {
   routerTrace?: { authIndex: string; requestId: string };
   /** The provider (router connection) the turn went through, recorded beside `routerTrace`. */
   routerProvider?: string;
+  /**
+   * The model that actually served the turn on the wire (`responseModel ?? model`).
+   * Stored in `usage_events.served_model` only — never rolled up into
+   * `usage_rollups` and never returned by `listUsageEvents` (`usage.log`).
+   */
+  servedModel?: string;
   now?: number;
 };
 
@@ -153,8 +159,8 @@ export function recordUsageEvent(input: UsageEventInput): boolean {
           input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
           cost_usd, duration_ms, outcome, streaming, tool_calls,
           prompt_chars, prompt_msgs, prompt_sha, preview, event_key,
-          router_auth_index, router_request_id, router_provider)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          router_auth_index, router_request_id, router_provider, served_model)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       ts,
       input.source,
@@ -181,6 +187,7 @@ export function recordUsageEvent(input: UsageEventInput): boolean {
       nullableText(input.routerTrace?.authIndex),
       nullableText(input.routerTrace?.requestId),
       input.routerTrace ? nullableText(input.routerProvider?.trim().toLowerCase()) : null,
+      nullableText(input.servedModel),
     );
 
     if (Number(inserted.changes ?? 0) === 0) {

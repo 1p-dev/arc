@@ -16,6 +16,7 @@ import { releaseRestartPause } from "../gateway/restart-release.js";
 import { noticeHaltedSessionStopped } from "../gateway/session-end-notices.js";
 import {
   cancelGatewayHarnessTurn,
+  endGatewayHarnessProcesses,
   quietGatewaySession,
   recordGatewaySessionStop,
   stopGatewaySessionRuns,
@@ -820,6 +821,9 @@ async function haltStoppedBranch(params: {
   // session, should this miss one.
   for (const key of new Set([...result.halted, ...result.left, ...result.failed])) {
     await endSeatKeysOfSession(key, "halted");
+    // And a harness's adapter process it keeps between turns: on a paired computer a process stream, which counts
+    // against that computer's cap until it ends (mai, 1 Dec 2026). The session resumes at its next message.
+    endGatewayHarnessProcesses(key);
   }
   return result;
 }

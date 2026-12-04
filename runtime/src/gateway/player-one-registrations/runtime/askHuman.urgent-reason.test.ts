@@ -1,9 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { listOperatorRequests, respondToOperatorRequest } from "../../../channels/operator/registry.js";
+import {
+  getOperatorRequest,
+  listOperatorRequests,
+  operatorTargetAddress,
+  respondToOperatorRequest,
+  setOperatorOutboundSender,
+  stopOperatorDeadlineTimer,
+} from "../../../channels/operator/registry.js";
 import { writeMigratedOperatorRouting } from "../../../channels/operator/store.js";
 import { addChannel, createContact, DEFAULT_CONTACTS_WORKSPACE_ID } from "../../../flowdown/runtime/contacts.js";
 import { getInternalBus } from "../../../flowdown/runtime/event-bus.js";
-import { findDueTimeouts, getAskByCorrelationId } from "../../../flowdown/runtime/pending-asks.js";
+import {
+  findDueTimeouts,
+  getAskByCorrelationId,
+  markCancelled,
+  markFailed,
+  markTimedOut,
+} from "../../../flowdown/runtime/pending-asks.js";
 import { createRun } from "../../../flowdown/store/runs.js";
 import { switchContactMode } from "../../../notifications/index.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../../player-one-db/orchestration-store.js";
@@ -54,15 +67,38 @@ function makeApi() {
     logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
   } as unknown as PlayerOnePluginApi;
   registerAskHumanVerbs(api);
+  setOperatorOutboundSender(async ({ channel, target, text, request }) => {
+    const to = operatorTargetAddress(channel, target);
+    if (!to) {
+      return { ok: false, error: "no_target_field" };
+    }
+    const accountId = target.account ?? target.accountId ?? undefined;
+    const res = await mockSend(api, {
+      channel,
+      to,
+      text,
+      accountId,
+      idempotencyKey: `op_${request.id}_${channel}`,
+    });
+    return {
+      ok: true,
+      messageId: res.messageId,
+      accountId,
+      conversationId: to,
+    };
+  });
   return { api, call: (name: string, params: Record<string, unknown>) => methods.get(name)!(params) };
 }
 
 beforeEach(() => {
   setOrchestrationDbPathForTests(":memory:");
   mockSend.mockClear();
+  setOperatorOutboundSender(null);
 });
 
 afterEach(() => {
+  setOperatorOutboundSender(null);
+  stopOperatorDeadlineTimer();
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(null);
 });
@@ -119,7 +155,9 @@ describe("flow askHuman / notifyHuman: N-08 levels and Urgent reason", () => {
       urgency: "urgent",
       reason: "Checkout completions have dropped to zero.",
     });
-    expect(sentNotify).toEqual({ delivered: [{ channel: "telegram", ok: true }] });
+    expect(sentNotify).toMatchObject({
+      delivered: expect.arrayContaining([{ channel: "telegram", ok: true }]),
+    });
     expect(mockSend).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
@@ -154,7 +192,7 @@ describe("flow askHuman / notifyHuman: N-08 levels and Urgent reason", () => {
       expect.objectContaining({
         channel: "telegram",
         to: "tg-oncall",
-        text: "Urgent: Duplicate invoice batch detected.\n\nPause outgoing invoices?",
+        text: expect.stringContaining("Urgent: Duplicate invoice batch detected.\n\nPause outgoing invoices?"),
       }),
     );
   });
@@ -215,7 +253,7 @@ describe("flow askHuman / notifyHuman: N-08 levels and Urgent reason", () => {
     const modes: Array<{
       label: string;
       setup: () => void;
-      expectExternalByLevel: Record<(typeof levels)[number], { channel: string; to: string } | null>;
+      expectExternalByLevel: Record<(typeof levels)[number], Array<{ channel: string; to: string }> | null>;
     }> = [
       {
         label: "current (empty routing)",
@@ -236,9 +274,9 @@ describe("flow askHuman / notifyHuman: N-08 levels and Urgent reason", () => {
           switchContactMode({ contactId: operator.id, modeId: "current" });
         },
         expectExternalByLevel: {
-          urgent: { channel: "telegram", to: "tg-frank" },
-          normal: { channel: "telegram", to: "tg-frank" },
-          low: { channel: "telegram", to: "tg-frank" },
+          urgent: [{ channel: "telegram", to: "tg-frank" }],
+          normal: [{ channel: "telegram", to: "tg-frank" }],
+          low: [{ channel: "telegram", to: "tg-frank" }],
         },
       },
       {
@@ -247,8 +285,11 @@ describe("flow askHuman / notifyHuman: N-08 levels and Urgent reason", () => {
           switchContactMode({ contactId: operator.id, modeId: "work" });
         },
         expectExternalByLevel: {
-          urgent: { channel: "email", to: "operator-primary@example.com" },
-          normal: { channel: "telegram", to: "tg-frank" },
+          urgent: [
+            { channel: "email", to: "operator-primary@example.com" },
+            { channel: "telegram", to: "tg-frank" },
+          ],
+          normal: null,
           low: null,
         },
       },
@@ -258,7 +299,7 @@ describe("flow askHuman / notifyHuman: N-08 levels and Urgent reason", () => {
           switchContactMode({ contactId: operator.id, modeId: "sleep" });
         },
         expectExternalByLevel: {
-          urgent: { channel: "telegram", to: "tg-frank" },
+          urgent: [{ channel: "telegram", to: "tg-frank" }],
           normal: null,
           low: null,
         },
@@ -269,7 +310,7 @@ describe("flow askHuman / notifyHuman: N-08 levels and Urgent reason", () => {
           switchContactMode({ contactId: operator.id, modeId: "home" });
         },
         expectExternalByLevel: {
-          urgent: { channel: "telegram", to: "tg-frank" },
+          urgent: [{ channel: "telegram", to: "tg-frank" }],
           normal: null,
           low: null,
         },
@@ -280,7 +321,7 @@ describe("flow askHuman / notifyHuman: N-08 levels and Urgent reason", () => {
           switchContactMode({ contactId: operator.id, modeId: "travelling" });
         },
         expectExternalByLevel: {
-          urgent: { channel: "telegram", to: "tg-frank" },
+          urgent: [{ channel: "telegram", to: "tg-frank" }],
           normal: null,
           low: null,
         },
@@ -310,21 +351,23 @@ describe("flow askHuman / notifyHuman: N-08 levels and Urgent reason", () => {
           `notifyHuman delivered ${mode.label}/${level}`,
         ).toBe(true);
         if (expectedExternal) {
-          expect(mockSend).toHaveBeenCalledWith(
-            expect.anything(),
-            expect.objectContaining({
-              channel: expectedExternal.channel,
-              to: expectedExternal.to,
-            }),
-          );
+          for (const expected of expectedExternal) {
+            expect(mockSend).toHaveBeenCalledWith(
+              expect.anything(),
+              expect.objectContaining({
+                channel: expected.channel,
+                to: expected.to,
+              }),
+            );
+          }
         } else {
           expect(mockSend).not.toHaveBeenCalled();
           expect(notifyResult.delivered).toEqual(expect.arrayContaining([{ channel: "in-app", ok: true }]));
-          const recorded = listOperatorRequests({ unreadNotices: true }).find((r) =>
-            r.question.includes(`Notice ${mode.label} ${level}`),
-          );
-          expect(recorded, `inbox notice recorded for ${mode.label}/${level}`).toBeDefined();
         }
+        const recorded = listOperatorRequests({ unreadNotices: true }).find((r) =>
+          r.question.includes(`Notice ${mode.label} ${level}`),
+        );
+        expect(recorded, `inbox notice recorded for ${mode.label}/${level}`).toBeDefined();
 
         mockSend.mockClear();
         const askResult = (await call("flow.runtime.askHuman", {
@@ -339,23 +382,25 @@ describe("flow askHuman / notifyHuman: N-08 levels and Urgent reason", () => {
         expect(askResult.error, `askHuman ${mode.label}/${level}`).toBeUndefined();
         expect(askResult.correlationId, `askHuman correlationId ${mode.label}/${level}`).toEqual(expect.any(String));
         if (expectedExternal) {
-          expect(mockSend).toHaveBeenCalledWith(
-            expect.anything(),
-            expect.objectContaining({
-              channel: expectedExternal.channel,
-              to: expectedExternal.to,
-            }),
-          );
+          for (const expected of expectedExternal) {
+            expect(mockSend).toHaveBeenCalledWith(
+              expect.anything(),
+              expect.objectContaining({
+                channel: expected.channel,
+                to: expected.to,
+              }),
+            );
+          }
         } else {
           expect(mockSend).not.toHaveBeenCalled();
-          const pending = listOperatorRequests({ status: "pending" }).find((r) =>
-            r.question.includes(`Question ${mode.label} ${level}?`),
-          );
-          expect(pending, `inbox question recorded for ${mode.label}/${level}`).toBeDefined();
-          if (mode.label === "sleep" && level === "normal" && askResult.correlationId && pending) {
-            inboxBridgedCorrelationId = askResult.correlationId;
-            inboxBridgedRequestId = pending.id;
-          }
+        }
+        const pending = listOperatorRequests({ status: "pending" }).find((r) =>
+          r.question.includes(`Question ${mode.label} ${level}?`),
+        );
+        expect(pending, `inbox question recorded for ${mode.label}/${level}`).toBeDefined();
+        if (mode.label === "sleep" && level === "normal" && askResult.correlationId && pending) {
+          inboxBridgedCorrelationId = askResult.correlationId;
+          inboxBridgedRequestId = pending.id;
         }
       }
     }
@@ -525,5 +570,74 @@ describe("flow askHuman / notifyHuman: N-08 levels and Urgent reason", () => {
     expect(
       listOperatorRequests({ unreadNotices: true }).find((r) => r.question.includes("Your order shipped")),
     ).toBeUndefined();
+  });
+
+  it("cancelling, failing, or timing out an inbox-floor flow ask also cancels its linked operator_requests row", async () => {
+    const { call } = makeApi();
+    const run = createRun({
+      flowName: "inbox-floor-terminal",
+      flowPath: "/tmp/inbox-floor-terminal/FLOW.md",
+      workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
+      projectId: "proj-test",
+      agentId: "main",
+      sessionId: "sess-test",
+      inputs: {},
+      triggeredBy: { kind: "manual", ref: "test" },
+    });
+
+    const operator = createContact({
+      displayName: "Frank",
+      kind: "operator",
+      isPrimary: true,
+    });
+    switchContactMode({ contactId: operator.id, modeId: "sleep" });
+
+    const cases = [
+      {
+        label: "cancelled",
+        goal: "Cancel me from flow?",
+        end: (correlationId: string) => markCancelled(correlationId, "run_stopped"),
+        expectedReason: "flow_ask_cancelled:run_stopped",
+      },
+      {
+        label: "failed",
+        goal: "Fail me from flow?",
+        end: (correlationId: string) => markFailed(correlationId, "step_aborted"),
+        expectedReason: "flow_ask_failed:step_aborted",
+      },
+      {
+        label: "timed_out",
+        goal: "Time me out from flow?",
+        end: (correlationId: string) => markTimedOut(correlationId, "hard_deadline"),
+        expectedReason: "flow_ask_timed_out:hard_deadline",
+      },
+    ] as const;
+
+    for (const c of cases) {
+      const asked = (await call("flow.runtime.askHuman", {
+        runId: run.id,
+        target: { kind: "operator" },
+        goal: c.goal,
+        schema: { type: "object" },
+        urgency: "normal",
+      })) as { correlationId?: string; error?: string };
+      expect(asked.error, c.label).toBeUndefined();
+      expect(asked.correlationId, c.label).toEqual(expect.any(String));
+
+      const ask = getAskByCorrelationId(asked.correlationId!);
+      const operatorRequestId = (ask?.metadata as { operatorRequestId?: string } | null)?.operatorRequestId;
+      expect(operatorRequestId, c.label).toEqual(expect.any(String));
+      expect(getOperatorRequest(operatorRequestId!)?.status, c.label).toBe("pending");
+
+      c.end(asked.correlationId!);
+
+      const after = getOperatorRequest(operatorRequestId!);
+      expect(after?.status, c.label).toBe("cancelled");
+      expect(after?.cancelReason, c.label).toBe(c.expectedReason);
+      expect(
+        listOperatorRequests({ status: "pending" }).find((r) => r.id === operatorRequestId),
+        c.label,
+      ).toBeUndefined();
+    }
   });
 });

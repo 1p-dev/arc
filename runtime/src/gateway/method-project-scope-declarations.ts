@@ -101,6 +101,8 @@ export const INSTANCE_WIDE_METHODS: ReadonlySet<string> = new Set([
   "arc.move",
   // The operator's page asks it for the selected project: instance-wide, and its handler refuses an app's connection.
   "arc.target",
+  // The calling connection's own instance token; its handler refuses any connection that did not sign in with one.
+  "auth.renew",
   "chat.deliveryCancel",
   "chat.deliveryStatus",
   "chat.redactCredentials",
@@ -236,6 +238,7 @@ export const INSTANCE_WIDE_FAMILIES: readonly string[] = [
   "memory_systems.",
   "models.",
   "node.",
+  "notifications.",
   "observe.",
   "onboard.",
   "onboarding.",
@@ -243,6 +246,7 @@ export const INSTANCE_WIDE_FAMILIES: readonly string[] = [
   "orchestration.",
   "pins.",
   "platform.",
+  "pools.",
   "prompt-config.",
   "provider.",
   "providers.",

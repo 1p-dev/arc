@@ -19,6 +19,43 @@ import {
   OPEN_TAB_DISCOVERY_WINDOW_MS,
 } from "./server-context.constants.js";
 import type { BrowserServerState, BrowserTab, ProfileRuntimeState } from "./server-context.types.js";
+import { findSessionKeyForTrackedTarget } from "./session-tab-registry.js";
+
+function isIdleBlankTabUrl(url: string | undefined): boolean {
+  const trimmed = (url ?? "").trim().toLowerCase();
+  return trimmed === "" || trimmed === "about:blank" || trimmed === "chrome://newtab" || trimmed === "chrome://newtab/";
+}
+
+/**
+ * Choose which excess tabs to close when a managed profile exceeds its page
+ * limit. Chromium's `/json/list` returns targets newest-first, so evicting from
+ * the front closed another session's freshly opened tab. Reverse so oldest tabs
+ * go first, prefer idle blank tabs, and never evict a tab held by a live session.
+ */
+export function selectManagedTabsToEvict(params: {
+  pageTabs: BrowserTab[];
+  keepTargetId: string;
+  limit: number;
+  isOwnedBySession: (targetId: string) => boolean;
+}): BrowserTab[] {
+  const excessCount = params.pageTabs.length - params.limit;
+  if (excessCount <= 0) {
+    return [];
+  }
+  const evictableOldestFirst = params.pageTabs
+    .filter((tab) => tab.targetId !== params.keepTargetId && !params.isOwnedBySession(tab.targetId))
+    .toReversed();
+  const idleBlank: BrowserTab[] = [];
+  const otherUnowned: BrowserTab[] = [];
+  for (const tab of evictableOldestFirst) {
+    if (isIdleBlankTabUrl(tab.url)) {
+      idleBlank.push(tab);
+    } else {
+      otherUnowned.push(tab);
+    }
+  }
+  return [...idleBlank, ...otherUnowned].slice(0, excessCount);
+}
 
 type TabOpsDeps = {
   profile: ResolvedBrowserProfile;
@@ -140,9 +177,13 @@ export function createProfileTabOps({ profile, state, getProfileState }: TabOpsD
       return;
     }
 
-    const candidates = pageTabs.filter((tab) => tab.targetId !== keepTargetId);
-    const excessCount = pageTabs.length - MANAGED_BROWSER_PAGE_TAB_LIMIT;
-    for (const tab of candidates.slice(0, excessCount)) {
+    const toEvict = selectManagedTabsToEvict({
+      pageTabs,
+      keepTargetId,
+      limit: MANAGED_BROWSER_PAGE_TAB_LIMIT,
+      isOwnedBySession: (targetId) => Boolean(findSessionKeyForTrackedTarget({ targetId, profile: profile.name })),
+    });
+    for (const tab of toEvict) {
       void fetchOk(appendCdpPath(cdpHttpBase, `/json/close/${tab.targetId}`)).catch(() => {
         // best-effort cleanup only
       });

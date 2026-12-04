@@ -111,6 +111,7 @@ const DEFAULT_MODELS = ["gemini-4-neon", "gemini-4-hydrogen"] as const;
  */
 export const ANTIGRAVITY_HARNESS = {
   id: "antigravity",
+  transportMode: "machine-signed-in",
   displayName: "Antigravity CLI",
   description:
     "Google's agent for the terminal, the successor to Gemini CLI for personal Google accounts and Google AI Pro and Ultra, with a plan mode and an auto mode.",
@@ -231,7 +232,7 @@ export const ANTIGRAVITY_HARNESS = {
   // Its `plan` mode is not yet seen to refuse a write, so it has no read-only flag; nor a sandbox for `folder` reach.
   reach: {},
   runsOn: ["linux", "macos", "windows"],
-  mcp: { arcMcp: "stdio-bridge", transports: [], overAcp: false, quirks: [] },
+  mcp: { arcMcp: "stdio-bridge", transports: [], overAcp: false, attachesAtOpen: true, quirks: [] },
   reporting: {
     maker: "Google",
     // Always off: `--disable-telemetry` is in its launch command, whatever the setting says.

@@ -1,6 +1,7 @@
 import { Type } from "@sinclair/typebox";
 import { ACCOUNT_YES_VIAS } from "../../../canon/account-routability.js";
 import { AGENT_EXECUTION_KINDS, type AgentExecutionKind } from "../../../canon/agent-execution-kind.js";
+import { AVAILABILITY_REASON_CODES, type AvailabilityReasonCode } from "../../../canon/availability-verdict.js";
 import { BILLING_PHRASES, type BillingPhrase } from "../../../canon/billing-phrase.js";
 import { DECIDING_LEVELS, type DecidingLevel } from "../../../canon/model-routability.js";
 import { ROUTING_KINDS, type RoutingKind } from "../../../canon/routing-kinds.js";
@@ -33,6 +34,22 @@ export const DecidingLevelSchema = Type.Unsafe<DecidingLevel>(
   Type.Union(DECIDING_LEVELS.map((level) => Type.Literal(level))),
 );
 export const AccountPlaceSchema = Type.Union([Type.Literal("routable"), Type.Literal("not_routable")]);
+export const AvailabilityReasonCodeSchema = Type.Unsafe<AvailabilityReasonCode>(
+  Type.Union(AVAILABILITY_REASON_CODES.map((code) => Type.Literal(code))),
+);
+export const ModelChoiceVerdictSchema = Type.Object(
+  {
+    automatic: Type.Boolean(),
+    pickable: Type.Boolean(),
+    enabled: Type.Boolean(),
+    canBill: Type.Boolean(),
+    billingPhrase: BillingPhraseSchema,
+    reason: AvailabilityReasonCodeSchema,
+    explanation: Type.String(),
+    retryAt: Type.Optional(Type.Integer({ minimum: 0 })),
+  },
+  { additionalProperties: false },
+);
 
 /** One grade: a whole number from 0 to 10. */
 const GradeSchema = Type.Integer({ minimum: 0, maximum: 10 });
@@ -155,6 +172,10 @@ export const ModelChoiceSchema = Type.Object(
     ),
     /** Ids of the router's upstreams that serve this row, into the reply's `routers` block. */
     upstreams: Type.Optional(Type.Array(NonEmptyString)),
+    /** Unified availability verdict from `evaluateAvailability` (D-1203 shared wire contract). */
+    verdict: Type.Optional(ModelChoiceVerdictSchema),
+    /** True whenever `!verdict.enabled` (D-1203 shared wire contract). */
+    off: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );
@@ -356,7 +377,12 @@ export const AgentsFilesSetResultSchema = Type.Object(
   { additionalProperties: false },
 );
 
-export const ModelsListParamsSchema = Type.Object({}, { additionalProperties: false });
+export const ModelsListParamsSchema = Type.Object(
+  {
+    poolId: Type.Optional(NonEmptyString),
+  },
+  { additionalProperties: false },
+);
 
 // ── Model Router (routing.*) ───────────────────────────────────────────────
 // Wire shapes stay permissive (Type.Unknown) for the routing table / chain
@@ -536,6 +562,11 @@ export const ProvidersDeleteParamsSchema = Type.Object(
      * or settings still name the connection. Taken only while that exact list stands.
      */
     acknowledgeReferences: Type.Optional(NonEmptyString),
+    /**
+     * Remove Player One AI's plan accounts with it (A-1201-11). Without it, a provider holding a plan account answers
+     * `player_one_plan_remove_confirm` and removes nothing: Player One AI may be the only AI.
+     */
+    confirmPlayerOnePlanRemove: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );
@@ -729,25 +760,6 @@ export const ProvidersSetBillingParamsSchema = Type.Object(
     profileId: NonEmptyString,
     mode: Type.Optional(Type.Union([OwnerBillingModeSchema, Type.Null()])),
     clearModelOverrides: Type.Optional(Type.Boolean()),
-  },
-  { additionalProperties: false },
-);
-
-/**
- * Sets the accounts behind one router to Flat rate at once, from the router's own
- * account window on Admin -> Accounts (router full integration S6). `shown` is
- * every derived account the confirm listed, each with the billing digest its row
- * carried; nothing is written when the router's derived accounts or any one's
- * billing changed since. Strictly operator-only.
- */
-export const ProvidersSetRouterBillingParamsSchema = Type.Object(
-  {
-    connectionProfileId: NonEmptyString,
-    shown: Type.Array(
-      Type.Object({ profileId: NonEmptyString, digest: NonEmptyString }, { additionalProperties: false }),
-      { minItems: 1, maxItems: 500 },
-    ),
-    set: Type.Array(NonEmptyString, { minItems: 1, maxItems: 500 }),
   },
   { additionalProperties: false },
 );

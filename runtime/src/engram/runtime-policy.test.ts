@@ -123,6 +123,14 @@ describe("Engram runtime policy", () => {
       // The operator pressed Clean up storage: a tool-free turn here would be
       // an agent that can only apologise. Engram still gets no exception.
       "storage-cleanup-requested",
+      // A run ended with waits nothing will wake: the session names them or closes
+      // the task, and a manager nudges the session below; both write with tools.
+      "open-wait",
+      // A worker session crossed its job-count or size threshold; its lead keeps tools to act.
+      "worker-overload",
+      // A named wait's subject ended or arrived: the session carries on with the
+      // work that waited for it. Engram still gets no exception.
+      "wait-ended",
       // The operator's request on a Fast voice call, passed on with ask_agent:
       // the turn is the agent doing it. Engram still gets no exception.
       "voice-request",

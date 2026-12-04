@@ -22,6 +22,7 @@ import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
  * agent's dynamic tools and a sandboxed agent stays pinned to the jail group.
  */
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
+import { resolveAgentProfileId } from "../agent-profiles/resolve.js";
 import {
   profileToolOverrideOfChosenRow,
   recordProfileOfChosenToolGroup,
@@ -129,8 +130,11 @@ async function handleGet(ctx: GatewayMethodContext): Promise<void> {
     ? retainedResolved
     : resolveAgentTools(agentId, deriveStoredRole(entry), !!entry.default, isSandbox);
 
+  const agentProfile = resolveAgentProfileId(agentId);
+
   ctx.respond(true, {
     agentId,
+    agentProfile,
     stored: stored !== null,
     policySource: retainedAgentPolicy ? "agent-config" : stored ? "operator-override" : "role-default",
     group,

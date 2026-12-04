@@ -43,8 +43,11 @@ export function resolveGatewayCliTimeoutMs(
 export const gatewayCallOpts = (cmd: Command) =>
   cmd
     .option("--url <url>", "Gateway WebSocket URL (defaults to gateway.remote.url when configured)")
-    .option("--token <token>", "Gateway token (if required)")
-    .option("--password <password>", "Gateway password (password auth)")
+    .option("--token <token>", "Gateway token (exposes value in process list; prefer PLAYER_ONE_GATEWAY_TOKEN)")
+    .option(
+      "--password <password>",
+      "Gateway password (exposes value in process list; prefer PLAYER_ONE_GATEWAY_PASSWORD)",
+    )
     .option("--timeout <ms>", "Timeout in ms", String(DEFAULT_GATEWAY_CALL_TIMEOUT_MS))
     .option("--expect-final", "Wait for final response (agent)", false)
     .option("--json", "Output JSON", false);

@@ -46,9 +46,9 @@ import { Switch } from "@/components/ui/switch";
 import { defaultEndpoint } from "@/lib/providerConnectCards";
 import { Notice, NoticeText } from "@/components/ui/notice";
 import {
-  ALL_PROVIDER_DEFS,
+  applyProviderRowCopy,
   catalogueIdOf,
-  genericProviderDefs,
+  providerDefs,
   type ProviderDef,
 } from "@/components/setup/provider-defs";
 import { cn } from "@/lib/utils";
@@ -205,7 +205,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
   // catalogue's account notes, links and what a new account would serve and
   // bill, for every provider. A failed read shows the hand-written cards alone.
   const { rows: connectable, loaded: connectableLoaded } = useConnectableProviders();
-  const genericDefs = useMemo(() => genericProviderDefs(connectable), [connectable]);
+  const allProviderDefs = useMemo(() => providerDefs(connectable), [connectable]);
   const accountNotesById = useMemo(
     () => new Map(connectable.flatMap((row) => (row.account ? [[row.id, row.account] as const] : []))),
     [connectable],
@@ -229,6 +229,11 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
   const previewRow = connectable.find((row) =>
     phase === "custom-provider" ? row.id === CUSTOM_CHOICE_ID : selected ? row.id === catalogueIdOf(selected) : false,
   );
+  const resolvedSelected = useMemo(
+    () => (selected ? applyProviderRowCopy(selected, phase === "custom-provider" ? undefined : previewRow) : null),
+    [selected, phase, previewRow],
+  );
+  const selectedName = resolvedSelected?.name ?? selected?.name ?? "";
   const selectedPreview = previewRow?.newAccount?.[selected && selected.auth !== "api-key" ? "signIn" : "key"];
   const [apiKey, setApiKey] = useState("");
   // The generic card's two questions: which regional endpoint, and whether
@@ -373,13 +378,14 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
 
   const needsUserBaseUrl = Boolean(selected?.baseUrlField);
   const validUserBaseUrl = !needsUserBaseUrl || isValidRouterAddress(endpointBaseUrl);
-  // A new address moves the router's other accounts and its management key with it: asked once, before Save.
+  // A new address sends the router's other accounts' keys to the new address and unlinks its management key: asked once, before Save.
   const [movesConfirmed, setMovesConfirmed] = useState(false);
+  const addressMasked = isMaskedAddress(initialBaseUrl);
   const addressMoves =
     needsUserBaseUrl &&
     addressAlsoMoves &&
     (addressAlsoMoves.accounts.length > 0 || addressAlsoMoves.managementKey) &&
-    (isMaskedAddress(initialBaseUrl) || comparableAddress(endpointBaseUrl) !== comparableAddress(initialBaseUrl))
+    (addressMasked || comparableAddress(endpointBaseUrl) !== comparableAddress(initialBaseUrl))
       ? addressAlsoMoves
       : undefined;
   const canSaveKey =
@@ -492,7 +498,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
         value: apiKey.trim(),
         provider: providerId,
         label,
-        title: `${selected.name} credential`,
+        title: `${selectedName} credential`,
       });
       const connectBaseUrl = selectedEndpoints
         ? endpointBaseUrl
@@ -530,7 +536,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
       setPhase("error");
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
-  }, [apiKey, canSaveKey, captureProviderCredential, endpointBaseUrl, gw, initialProfileId, onPlan, projectGuard.disabled, projectId, selected, selectedAccount?.accountPlan, selectedEndpoints, vault]);
+  }, [apiKey, canSaveKey, captureProviderCredential, endpointBaseUrl, gw, initialProfileId, onPlan, projectGuard.disabled, projectId, selected, selectedAccount?.accountPlan, selectedEndpoints, selectedName, vault]);
 
   // Save a custom provider connection and link only its captured vault ref.
   const canSaveCustom = cpName.trim().length > 0 && cpBaseUrl.trim().length > 0 && dataTermsConfirmed;
@@ -675,7 +681,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
         value: tokenValue.trim(),
         provider: providerId,
         label,
-        title: `${selected.name} token`,
+        title: `${selectedName} token`,
         kind: "secret-text",
       });
       setTokenValue("");
@@ -697,7 +703,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
       setPhase("error");
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
-  }, [canSaveToken, captureProviderCredential, gw, initialProfileId, projectGuard.disabled, projectId, selected, tokenValue]);
+  }, [canSaveToken, captureProviderCredential, gw, initialProfileId, projectGuard.disabled, projectId, selected, selectedName, tokenValue]);
 
   // Every sign-in failure lands here and stays on screen until the operator
   // goes Back, starts again or closes the dialog.
@@ -782,7 +788,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
       setPhase("custom-provider");
       return;
     }
-    const match = [...ALL_PROVIDER_DEFS, ...genericDefs].find((p) => p.id === initialProviderId);
+    const match = allProviderDefs.find((p) => p.id === initialProviderId);
     if (match) {
       autoSelectedRef.current = true;
       handleSelect(match);
@@ -790,7 +796,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
       autoSelectedRef.current = true;
       onBack?.();
     }
-  }, [initialProviderId, genericDefs, connectableLoaded]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [initialProviderId, allProviderDefs, connectableLoaded]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Finish the browser sign-in: send the pasted code or address to the runtime.
   // The dialog closes as a success ONLY on the runtime's confirmation, which
@@ -859,15 +865,17 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
   }
 
   const oauthProviderName =
-    selected?.oauthProvider === "anthropic"
-      ? "Anthropic"
-      : selected?.oauthProvider === "xai"
-        ? "xAI"
-        : "ChatGPT";
+    previewRow?.fromExtension && previewRow.extensionLabel
+      ? previewRow.extensionLabel
+      : selected?.oauthProvider === "anthropic"
+        ? "Anthropic"
+        : selected?.oauthProvider === "xai"
+          ? "xAI"
+          : "ChatGPT";
 
   const showSavingLoader = useDelayedTrue(phase === "saving" || phase === "pending", LOADER_DELAY_MS);
   const callbackInputId = useId();
-  const asideName = phase === "custom-provider" ? cpName.trim() || "this endpoint" : selected?.name;
+  const asideName = phase === "custom-provider" ? cpName.trim() || "this endpoint" : selectedName || undefined;
   const aside = asideName ? (
     <ConnectAside
       name={asideName}
@@ -948,7 +956,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
             {revealButton}
           </div>
         </Field>
-        {dataTerms(selected.name, selected.judgement)}
+        {dataTerms(selectedName, selected.judgement)}
         {primaryAction("Save and connect", () => void handleSaveToken(), canSaveToken)}
       </>
     );
@@ -1229,6 +1237,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
         {addressMoves ? (
           <AddressMoveConfirm
             moves={addressMoves}
+            maskedAddress={addressMasked}
             checked={movesConfirmed}
             onChange={setMovesConfirmed}
             disabled={projectGuard.disabled}
@@ -1259,7 +1268,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
                 This account is on a plan
               </label>
               <p className="text-xs leading-relaxed text-muted-foreground">
-                Turn this on if this {selected.name} account is paid by a flat fee rather than per use.
+                Turn this on if this {selectedName} account is paid by a flat fee rather than per use.
               </p>
             </div>
             <Switch id={planSwitchId} checked={onPlan} disabled={projectGuard.disabled} onCheckedChange={setOnPlan} />
@@ -1280,7 +1289,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
           Sign in with the GitHub account whose Copilot you want to use. Arc shows a code; you enter it on GitHub and
           approve Arc.
         </p>
-        {dataTerms(selected.name, selected.judgement)}
+        {dataTerms(selectedName, selected.judgement)}
         {primaryAction("Sign in with GitHub", () => void startGitHubSignIn(), dataTermsConfirmed)}
         <div className="space-y-4 border-t border-border pt-4" data-github-token-fallback>
           <button
@@ -1317,7 +1326,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
     ) : (
       <>
         {keyFields}
-        {dataTerms(selected.name, selected.judgement)}
+        {dataTerms(selectedName, selected.judgement)}
         {primaryAction("Save provider", () => void handleSaveKey(), canSaveKey)}
       </>
     );

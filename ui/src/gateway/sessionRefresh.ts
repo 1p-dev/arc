@@ -1,3 +1,4 @@
+import { clearAllDeviceTokens } from "./device-identity";
 import { createPlayerOneAuthApi, PlayerOneAuthHttpError } from "./playerOneAuthApi";
 import { getPlayerOneAuthUrl, isConfigured, loadConfig, resolveGatewayUrl, saveConfig, sessionFrom } from "./settings";
 import type { PlayerOneAuthLoginResponse, GatewayConfig } from "./types";
@@ -43,6 +44,35 @@ const LOCK_WAIT_MS = 15_000;
 const SIBLING_WAIT_MS = 3_000;
 const SIBLING_POLL_MS = 100;
 
+/**
+ * Undo a refresh/renewal write that settled after this device was revoked.
+ * Clears stored session and gateway credentials again so the login gate stays
+ * closed, and best-effort logs out the freshly minted session token on the
+ * auth service so the server ends it too.
+ */
+export function discardSessionAfterRevoke(outcome: SessionRefreshOutcome): void {
+  try {
+    const latest = loadConfig();
+    saveConfig({
+      ...latest,
+      url: "",
+      token: "",
+      bootstrapToken: "",
+      sidecarToken: "",
+      sidecarIssuedAtMs: undefined,
+      sidecarExpiresAtMs: undefined,
+    });
+  } catch {
+    /* ignore storage errors */
+  }
+  if (outcome.kind !== "signed-out" && outcome.config.sidecarToken) {
+    const token = outcome.config.sidecarToken; // secret-scan-ok: runtime session token reference
+    void createPlayerOneAuthApi(getPlayerOneAuthUrl(), () => token)
+      .logout()
+      .catch(() => {});
+  }
+}
+
 /** Refresh the session whose token this tab read from storage. */
 export function refreshSession(presented: string): Promise<SessionRefreshOutcome> {
   return withRefreshLock(
@@ -62,9 +92,20 @@ async function refreshOnce(presented: string, held: boolean): Promise<SessionRef
     if (!sessionIsGone(err)) return settle(presented, loadConfig());
     const latest = held ? loadConfig() : await waitForSibling(presented);
     if (latest.sidecarToken !== presented) return followSibling(latest);
-    // The session really is over. Clear the runtime credentials too, so the
-    // login form shows rather than a connect to a URL nobody vouches for.
-    saveConfig({ ...latest, url: "", token: "", sidecarToken: "" });
+    // The session really is over. Clear the runtime credentials and stored
+    // device token too (keeping the device identity keypair so re-login reuses
+    // the pairing), so the login form shows and re-sign-in connects with its
+    // fresh bootstrap token rather than a server-rotated device token.
+    clearAllDeviceTokens();
+    saveConfig({
+      ...latest,
+      url: "",
+      token: "",
+      bootstrapToken: "",
+      sidecarToken: "",
+      sidecarIssuedAtMs: undefined,
+      sidecarExpiresAtMs: undefined,
+    });
     return { kind: "signed-out" };
   }
 
@@ -167,7 +208,10 @@ const RENEW_RETRY_MAX_MS = 15 * 60_000;
  *
  * Returns a function that stops the renewal.
  */
-export function startSessionRenewal(onSignedOut: () => void): () => void {
+export function startSessionRenewal(
+  onSignedOut: () => void,
+  getRevokeEpoch?: () => number,
+): () => void {
   let lastUsedAt = 0;
   let failures = 0;
   let retryAt = 0;
@@ -182,9 +226,14 @@ export function startSessionRenewal(onSignedOut: () => void): () => void {
     if (now < issued + (expires - issued) * RENEW_AT_SHARE || now < retryAt) return;
     if (lastUsedAt <= issued) return;
 
+    const revokeEpochBefore = getRevokeEpoch?.() ?? 0;
     renewing = true;
     try {
       const outcome = await refreshSession(config.sidecarToken);
+      if (getRevokeEpoch && getRevokeEpoch() !== revokeEpochBefore) {
+        discardSessionAfterRevoke(outcome);
+        return;
+      }
       if (outcome.kind === "kept") {
         failures += 1;
         retryAt = Date.now() + Math.min(RENEW_RETRY_MS * 2 ** (failures - 1), RENEW_RETRY_MAX_MS);

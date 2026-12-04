@@ -30,6 +30,8 @@ export interface NotRoutablePresentation {
 /** The pages say "used automatically" and "only when you pick it" (the routing experience, section 05, "The words"). */
 export const NOT_ROUTABLE_CHIP = "Only when picked";
 
+import type { ModelAvailabilityVerdict } from "@/lib/modelAvailability";
+
 export function notRoutablePresentation(notRoutable: ModelNotRoutable | undefined): NotRoutablePresentation | undefined {
   if (!notRoutable) return undefined;
   return {
@@ -39,4 +41,40 @@ export function notRoutablePresentation(notRoutable: ModelNotRoutable | undefine
         ? "Player One does not use it by itself: its account is used for chat only when you pick it."
         : "Player One does not use it by itself: you switched it off for automatic use. It still works when you pick it.",
   };
+}
+
+const NON_PICK_ONLY_VERDICT_REASONS = new Set([
+  "cooldown_account_model",
+  "cooldown_account",
+  "connection_unreachable",
+  "auth_expired",
+  "billing_hold",
+]);
+
+/**
+ * Prefer unified `verdict` ("Only when picked" when enabled & pickable but not
+ * automatic for policy reasons, never for transient cooldowns), falling back
+ * cleanly to legacy `notRoutable` when `verdict` is absent.
+ */
+export function modelNotRoutablePresentation(model: {
+  verdict?: ModelAvailabilityVerdict;
+  notRoutable?: ModelNotRoutable;
+}): NotRoutablePresentation | undefined {
+  if (model.verdict) {
+    if (
+      model.verdict.enabled &&
+      model.verdict.pickable &&
+      !model.verdict.automatic &&
+      !NON_PICK_ONLY_VERDICT_REASONS.has(model.verdict.reason)
+    ) {
+      return {
+        chip: NOT_ROUTABLE_CHIP,
+        title:
+          model.verdict.explanation ||
+          "Player One does not use it by itself. It still works when you pick it.",
+      };
+    }
+    return undefined;
+  }
+  return notRoutablePresentation(model.notRoutable);
 }

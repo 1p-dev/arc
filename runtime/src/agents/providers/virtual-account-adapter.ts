@@ -1,0 +1,391 @@
+import type { AccountKind } from "../../canon/account-kind.js";
+import type { RoutableKind } from "../../canon/account-routability.js";
+import type { EffortLevel } from "../../catalog/catalogue-format.js";
+import type { ModelApi } from "../../config/types.models.js";
+import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
+import { resolveGlobalMap } from "../../shared/global-singleton.js";
+
+/**
+ * Generic transport binding carried on a virtual account stored in `auth-profiles.json`.
+ * Absent on direct accounts.
+ */
+export type VirtualAccountVia = {
+  /** Adapter plugin id (e.g. `"cliproxy"`). */
+  adapter: string;
+  /** Profile id of the parent router connection (e.g. `"cliproxy:default"`). */
+  connectionProfileId: string;
+  /** Adapter-assigned routing prefix (e.g. `"a1"`). */
+  prefix: string;
+  /** Stable adapter-side handle (e.g. CLIProxyAPI `auth_index`), survives 0-model syncs. */
+  ref: string;
+  /** Human label for UI chips/windows (e.g. `"CLIProxyAPI"`). */
+  label: string;
+};
+
+export const VIRTUAL_ACCOUNT_DISPLAY_STATUSES = [
+  "active",
+  "disabled_upstream",
+  "sign_in_failed",
+  "not_serving",
+] as const;
+
+export type VirtualAccountDisplayStatus = (typeof VIRTUAL_ACCOUNT_DISPLAY_STATUSES)[number];
+
+/** Standard non-secret display profile for a virtual account (redacted at non-operator read boundaries). */
+export type VirtualAccountDisplay = {
+  email?: string;
+  plan?: string;
+  orgName?: string;
+  accountId?: string;
+  status?: VirtualAccountDisplayStatus;
+};
+
+/** Optional virtual-account fields carried on `ApiKeyCredential` (absent on direct accounts). */
+export type VirtualAccountFields = {
+  /** True canon account kind: `"subscription" | "api" | "included"` (NEVER `"api_key"`). */
+  accountKind: AccountKind;
+  /** Canonical model IDs currently served by this account (empty when 0-model / not serving). */
+  servedModels: string[];
+  /** Routing kinds this account can actually serve over its adapter wire. */
+  servedKinds: RoutableKind[];
+  /** Optional map when adapter wire ID differs from canonical ID (e.g. Antigravity suffixes). */
+  wireModelIds?: Record<string, string>;
+  /** Standard non-secret display profile (redacted at non-operator read boundaries). */
+  display?: VirtualAccountDisplay;
+  /** Generic transport binding. */
+  via: VirtualAccountVia;
+};
+
+/** Effort capability definition reported by an adapter for a served model (e.g. Antigravity definitions). */
+export type VirtualAccountModelEffort = {
+  levels: EffortLevel[];
+  zeroAllowed: boolean;
+};
+
+/** One account reported by `VirtualAccountAdapter.listAccounts`, normalized to its real upstream provider. */
+export type VirtualAccountSnapshot = {
+  /** Canonical upstream Arc provider id (e.g. `"anthropic"`, `"openai-codex"`, `"google-antigravity"`). */
+  provider: string;
+  /** True canon account kind (`"subscription" | "api" | "included"`, NEVER `"api_key"`). */
+  accountKind: AccountKind;
+  /** Stable adapter-side handle (e.g. CLIProxyAPI `auth_index`). */
+  ref: string;
+  /** Adapter-assigned routing prefix (e.g. `"a1"`), omitted until named. */
+  prefix?: string;
+  /** Canonical model IDs currently served by this account (without account prefix). */
+  servedModels: string[];
+  /** Routing kinds this account can actually serve over this adapter wire. */
+  servedKinds: RoutableKind[];
+  /** Optional map from canonical model ID to adapter wire model ID (without account prefix). */
+  wireModelIds?: Record<string, string>;
+  /** Optional effort definitions reported by the adapter for served models. */
+  modelEfforts?: Record<string, VirtualAccountModelEffort>;
+  /** Non-secret display profile (raw keys stripped; emails stripped at non-operator boundaries). */
+  display?: VirtualAccountDisplay;
+  /** Human label for the adapter connection (e.g. `"CLIProxyAPI"`). */
+  label: string;
+  /** Observation timestamp (epoch ms). */
+  observedAt: number;
+  /** Adapter-reported credential/quota cooldown horizon (epoch ms), when cooling or blocked. */
+  nextRetryAt?: number;
+  /** Adapter-reported per-model cooldown horizons observed during listing. */
+  modelCooldowns?: Record<string, { until: number; reason: string }>;
+};
+
+/** Connection context passed by core into `VirtualAccountAdapter` methods. */
+export type AdapterConnectionContext = {
+  /** Profile id of the parent connection (e.g. `"cliproxy:default"`). */
+  connectionProfileId: string;
+  /** Connection provider id (e.g. `"cliproxy"`). */
+  providerId: string;
+  /** Normalized inference base URL of the connection (e.g. `"http://127.0.0.1:8317/v1"`). */
+  baseUrl: string;
+  /** Management API root URL when linked (e.g. `"http://127.0.0.1:8317"`). */
+  managementRoot?: string;
+  /** Resolved inference client bearer/key credential for the connection. */
+  clientToken?: string; // secret-scan-ok: type-only field
+  /** Resolved management API credential for listing/naming/usage reads. */
+  managementToken?: string; // secret-scan-ok: type-only field
+  /** Guarded management fetch (wrapped with `guardRouterManagementFetch`). */
+  managementFetch?: typeof fetch;
+  /** Returns epoch ms until which the management key is held after a 401/403 refusal. */
+  managementHeldUntil?: () => number | undefined;
+  /** Optional custom fetch implementation (for tests or custom transport). */
+  fetchFn?: typeof fetch;
+  /** Per-operation timeout in ms. */
+  timeoutMs?: number;
+  /** Clock injection for deterministic tests. */
+  now?: () => number;
+  /** Whether the read runs at an operator-scoped boundary (false strips PII such as email/orgName). */
+  operatorScoped?: boolean;
+  /** Previously stored prefixes keyed by `via.ref`, so 0-model syncs preserve prefixes. */
+  knownPrefixesByRef?: Readonly<Record<string, string>>;
+  /** Optional caller-chosen prefixes keyed by `via.ref` for `nameAccounts`. */
+  preferredPrefixes?: Readonly<Record<string, string>>;
+  /** Prefixes already assigned on this connection so `nameAccounts` allocates fresh ones. */
+  existingPrefixes?: ReadonlySet<string>;
+  /** Optional upstream credential type hint (e.g. `"claude"`, `"codex"`, `"antigravity"`) for usage reads. */
+  accountTypeHint?: string;
+  /** Optional canonical upstream provider id of the virtual account (for usage reads). */
+  upstreamProvider?: string;
+  /** Optional plan hint for usage reads. */
+  planHint?: string;
+};
+
+/** Outcome of naming one account inside `VirtualAccountAdapter.nameAccounts`. */
+export type NameAccountsOutcome = {
+  ref: string;
+  prefix: string;
+  outcome: "named" | "skipped" | "failed";
+  status?: number;
+  reason?: string;
+};
+
+/** Result of `VirtualAccountAdapter.nameAccounts`. */
+export type NameAccountsResult =
+  | { ok: true; results: NameAccountsOutcome[] }
+  | { ok: false; error: string; results: NameAccountsOutcome[] };
+
+/** Outbound provider request passed to `VirtualAccountAdapter.prepareRequest`. */
+export type OutboundProviderRequest = {
+  /** Canonical upstream provider id (e.g. `"anthropic"`, `"openai-codex"`, `"google-antigravity"`). */
+  provider: string;
+  /** Canonical model id requested by core (e.g. `"claude-sonnet-5-5"`, `"gpt-image-2"`). */
+  modelId: string;
+  /** Routing kind of the outbound call. */
+  kind: RoutableKind;
+  /** Preferred wire API when known. */
+  api?: ModelApi;
+  /** Optional canonical -> adapter wire model id map from the virtual account. */
+  wireModelIds?: Readonly<Record<string, string>>;
+  /** Optional prompt-cache / session affinity key. */
+  affinityKey?: string;
+};
+
+/** Parsed trace metadata captured from router response headers (e.g. `X-CPA-TRACE-ID`). */
+export type ResponseTraceMeta = {
+  traceId?: string;
+  authIndex?: string;
+  requestId?: string;
+  status?: number;
+};
+
+export type ResponseHeaderInput = Headers | Readonly<Record<string, string | string[] | undefined>>;
+
+/** Rewritten outbound request returned by `VirtualAccountAdapter.prepareRequest`. */
+export type PreparedProviderRequest = {
+  /** Target router wire base URL (same origin as the connection). */
+  baseUrl: string;
+  /** Wire protocol selected for this request. */
+  api: ModelApi;
+  /** Resolved connection credential sent to the router. */
+  token: string; // secret-scan-ok: type-only field
+  /** Rewritten outbound model id (`${prefix}/${wireId}`). */
+  wireModelId: string;
+  /** Outbound headers required by the router wire. */
+  headers: Record<string, string>;
+  /** Optional adapter-wrapped fetch for HTTP tool adapters (rewrites model in body/URL + captures trace). */
+  fetch?: typeof fetch;
+  /** Extracts trace metadata from response headers. */
+  onResponseTrace?: (headers: ResponseHeaderInput) => ResponseTraceMeta | undefined;
+};
+
+/** Wire-level error input passed to `VirtualAccountAdapter.classifyError`. */
+export type ProviderWireError = {
+  /** HTTP status code, or undefined for transport/network failures before a response. */
+  status?: number;
+  /** Upstream error code/type when parsed from response body. */
+  code?: string;
+  /** Response error message or excerpt (sanitized before retention). */
+  message?: string;
+  /** Response headers (`Retry-After`, `X-CPA-TRACE-ID`, etc.). */
+  headers?: ResponseHeaderInput;
+  /** Canonical model id that failed. */
+  modelId?: string;
+  /** Virtual account profile id that failed, when known. */
+  profileId?: string;
+  /** True when the account lists or recently served `modelId` (guards against false `model_not_found`). */
+  modelServedByAccount?: boolean;
+  /** True when the underlying fetch threw before receiving an HTTP response. */
+  networkError?: boolean;
+  /** Clock override (epoch ms) for deterministic tests. */
+  now?: number;
+};
+
+/** Structured failure trace retained in gateway logs and turn error metadata (secrets/emails stripped). */
+export type VirtualAccountFailureTrace = {
+  traceId?: string;
+  connectionProfileId: string;
+  profileId?: string;
+  viaRef?: string;
+  modelId?: string;
+  status?: number;
+  upstreamError?: string;
+  retryAfterSec?: number;
+};
+
+/** Provider-owned classification returned by `VirtualAccountAdapter.classifyError`. */
+export type ClassifiedProviderError =
+  | {
+      kind: "account_model_cooldown";
+      retryAt: number;
+      reason: string;
+      trace: VirtualAccountFailureTrace;
+    }
+  | {
+      kind: "auth_expired";
+      reason: string;
+      trace: VirtualAccountFailureTrace;
+    }
+  | {
+      kind: "connection_unreachable";
+      holdUntil: number;
+      reason: string;
+      trace: VirtualAccountFailureTrace;
+    }
+  | {
+      kind: "model_not_found";
+      reason: string;
+      trace: VirtualAccountFailureTrace;
+    }
+  | {
+      kind: "upstream_error";
+      retryable: boolean;
+      reason: string;
+      trace: VirtualAccountFailureTrace;
+    };
+
+/** Connection-level health returned by `VirtualAccountAdapter.connectionHealth`. */
+export type AdapterConnectionHealth =
+  | { healthy: true }
+  | {
+      healthy: false;
+      reason: "connection_unreachable" | "management_held";
+      until: number;
+      detail?: string;
+    };
+
+/**
+ * The 5-method contract implemented by router/virtual-account provider plugins (e.g. CLIProxyAPI).
+ * Everything outside these methods uses ordinary Arc account paths.
+ */
+export interface VirtualAccountAdapter {
+  readonly id: string;
+
+  /** 1. List accounts behind this connection, normalized to real upstream VirtualAccountSnapshot records. */
+  listAccounts(conn: AdapterConnectionContext): Promise<VirtualAccountSnapshot[]>;
+
+  /** 2. Assign stable opaque prefixes (`a1`, `a2`, ...) to unnamed accounts under connect consent. */
+  nameAccounts(conn: AdapterConnectionContext, refs: string[]): Promise<NameAccountsResult>;
+
+  /** 3. Rewrite ONE outbound call onto the router wire, or return null if this adapter does not proxy that kind/wire. */
+  prepareRequest(
+    conn: AdapterConnectionContext,
+    account: VirtualAccountVia,
+    req: OutboundProviderRequest,
+  ): PreparedProviderRequest | null;
+
+  /** 4. Read usage for ONE synced account as an ordinary per-profile ProviderUsageSnapshot. */
+  fetchAccountUsage(conn: AdapterConnectionContext, account: VirtualAccountVia): Promise<ProviderUsageSnapshot>;
+
+  /** 5. Classify wire errors, report connection health (20 s router-down / ban hold), and clean up on disconnect. */
+  classifyError(
+    conn: AdapterConnectionContext,
+    account: VirtualAccountVia | null,
+    err: ProviderWireError,
+  ): ClassifiedProviderError;
+  connectionHealth(connectionProfileId: string, now?: number): AdapterConnectionHealth;
+  onDisconnect?(conn: AdapterConnectionContext): Promise<void>;
+}
+
+const ADAPTER_REGISTRY_KEY = Symbol.for("player-one.virtual-account-adapters");
+
+function adapterRegistry(): Map<string, VirtualAccountAdapter> {
+  return resolveGlobalMap<string, VirtualAccountAdapter>(ADAPTER_REGISTRY_KEY);
+}
+
+function normalizeAdapterId(id: string): string {
+  return id.trim().toLowerCase();
+}
+
+/** Register a `VirtualAccountAdapter` by its id (idempotent replace on re-register). */
+export function registerVirtualAccountAdapter(adapter: VirtualAccountAdapter): void {
+  const key = normalizeAdapterId(adapter.id);
+  if (!key) {
+    throw new Error("VirtualAccountAdapter id must be a non-empty string");
+  }
+  adapterRegistry().set(key, adapter);
+}
+
+/** Unregister a `VirtualAccountAdapter` by id. Returns true when an entry was removed. */
+export function unregisterVirtualAccountAdapter(id: string): boolean {
+  const key = normalizeAdapterId(id);
+  return key ? adapterRegistry().delete(key) : false;
+}
+
+/** Look up a registered `VirtualAccountAdapter` by id. */
+export function getVirtualAccountAdapter(id: string): VirtualAccountAdapter | undefined {
+  const key = normalizeAdapterId(id);
+  return key ? adapterRegistry().get(key) : undefined;
+}
+
+/** List all currently registered `VirtualAccountAdapter` instances. */
+export function listVirtualAccountAdapters(): VirtualAccountAdapter[] {
+  return [...adapterRegistry().values()];
+}
+
+/** Test isolation only. */
+export function clearVirtualAccountAdaptersForTests(): void {
+  adapterRegistry().clear();
+}
+
+const VIA_PROFILE_ID_RE = /^([^:]+):via:([^:]+):([^:]+)$/u;
+
+/** Build the canonical profile id for a virtual account: `<upstreamProvider>:via:<adapter>:<prefix>`. */
+export function virtualAccountProfileId(provider: string, adapter: string, prefix: string): string {
+  return `${provider.trim().toLowerCase()}:via:${adapter.trim().toLowerCase()}:${prefix.trim()}`;
+}
+
+/** Parse `<upstreamProvider>:via:<adapter>:<prefix>`, or undefined for non-virtual profile ids. */
+export function parseVirtualAccountProfileId(
+  profileId: string,
+): { provider: string; adapter: string; prefix: string } | undefined {
+  const trimmed = profileId.trim();
+  const match = VIA_PROFILE_ID_RE.exec(trimmed);
+  if (!match) {
+    return undefined;
+  }
+  const provider = match[1].trim();
+  const adapter = match[2].trim();
+  const prefix = match[3].trim();
+  if (!provider || !adapter || !prefix) {
+    return undefined;
+  }
+  return { provider, adapter, prefix };
+}
+
+/** True when a profile id has the `<provider>:via:<adapter>:<prefix>` shape. */
+export function isVirtualAccountProfileId(profileId: string): boolean {
+  return parseVirtualAccountProfileId(profileId) !== undefined;
+}
+
+/**
+ * Strip operator PII (`email`, `orgName`, `accountId`) from a virtual account's display block at
+ * non-operator read boundaries (`usage.status`, `models.list`, sandboxed tools).
+ */
+export function redactVirtualAccountDisplay(
+  display: VirtualAccountDisplay | undefined,
+  options?: { operatorScoped?: boolean },
+): VirtualAccountDisplay | undefined {
+  if (!display) {
+    return undefined;
+  }
+  if (options?.operatorScoped === true) {
+    return { ...display };
+  }
+  const redacted: VirtualAccountDisplay = {
+    ...(display.plan ? { plan: display.plan } : {}),
+    ...(display.status ? { status: display.status } : {}),
+  };
+  return Object.keys(redacted).length > 0 ? redacted : undefined;
+}

@@ -39,6 +39,8 @@ export type SubscribeEmbeddedPiSessionParams = {
   onAgentEvent?: (evt: { stream: string; data: Record<string, unknown> }) => void | Promise<void>;
   /** Keep lifecycle events, but suppress assistant stream events for an internal turn. */
   suppressAssistantDisplay?: boolean;
+  /** Suppress lifecycle start/end/error events (for an internal pre-turn inside a parent run). */
+  suppressLifecycleEvents?: boolean;
   enforceFinalTag?: boolean;
   config?: PlayerOneConfig;
   sessionKey?: string;

@@ -1,4 +1,5 @@
 import { isCliProxyRouterTrace } from "../../agents/providers/cliproxy-trace.js";
+import { normaliseServedModelName, readInternalServedModel } from "../../agents/providers/served-model-capture.js";
 import { normalizeUsage, type UsageLike } from "../../agents/usage.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
 import { recordUsageEvent } from "./store.js";
@@ -21,6 +22,8 @@ import { recordUsageEvent } from "./store.js";
 type TranscriptMessage = {
   role?: unknown;
   model?: unknown;
+  responseModel?: unknown;
+  responseId?: unknown;
   usage?: unknown;
   content?: unknown;
   timestamp?: unknown;
@@ -125,12 +128,17 @@ export function recordSessionTurn(input: SessionTurnInput): boolean {
   // Spend is attributed to the agent that did the work. A session key without an
   // agent segment falls back to the key itself, so nothing is silently dropped.
   const agentId = parseAgentSessionKey(sessionKey)?.agentId?.trim() || sessionKey;
+  // Internal served model (for Player One AI plan turns, kept off the message
+  // object so it never reaches transcripts or clients), else responseModel
+  // (for unmasked turns such as a customer's cliproxy router), else model.
+  const servedModel = readInternalServedModel(typed) ?? normaliseServedModelName(typed.responseModel) ?? model;
 
   return recordUsageEvent({
     source: "session-turn",
     subjectId: agentId,
     sessionKey,
     model,
+    servedModel,
     channel: input.channel,
     tokens: { input: input_, output, cacheRead, cacheWrite, costUsd },
     toolCalls: countToolCalls(typed.content),

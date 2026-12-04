@@ -18,15 +18,16 @@ import { createTaggedLogger, type TaggedLogger } from "../logging/tagged-log.js"
  * own path always sees a whole document.
  *
  * Emptying the old file empties every name it has, so this is only for a
- * target the agent cannot put a link at: the live config, which the file tools
- * refuse to write and the shell guard refuses to write, link or copy onto
- * (`exec-permission-files.ts`). At a path the shell can write (an auth or
- * pairing store, a workspace file, a skill's notes) a planted link
- * (`cp -l ~/.1p/exec-approvals.json <that path>`) would make the gateway empty
- * the file it points at, a permission file included (#95 review). A hard link
- * to the config is never legitimate (the readers refuse hard-linked files, and
- * a `cp -al` snapshot of the state directory broke host.example.com on 2026-10-14), so
- * emptying one loses nothing that was meant to be kept.
+ * target the agent cannot put a link at through the file tools: the live
+ * config, which the file tools refuse to write and whose shell guard asks to
+ * confirm once on a plain direct write (`exec-permission-files.ts`). At a path
+ * the shell can write (an auth or pairing store, a workspace file, a skill's
+ * notes) a planted link (`cp -l ~/.1p/exec-approvals.json <that path>`) would
+ * make the gateway empty the file it points at, a permission file included
+ * (#95 review). A hard link to the config is never legitimate (the readers
+ * refuse hard-linked files, and a `cp -al` snapshot of the state directory
+ * broke host.example.com on 2026-10-14), so emptying one loses nothing that was meant to
+ * be kept.
  *
  * Not covered: the backup ring's pruning still unlinks its oldest copy
  * plainly, so a link made to `1p.json.bak` keeps that old config once the copy

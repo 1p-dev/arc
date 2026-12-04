@@ -1,11 +1,23 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context, Model } from "@earendil-works/pi-ai";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import openaiPlugin from "../../../extensions/openai/index.js";
+import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
 import { runExtraParamsCase } from "./extra-params.test-support.js";
 import {
   createOpenAICodexDeveloperInstructionsWrapper,
   OPENAI_CODEX_STUB_INSTRUCTIONS,
 } from "./openai-stream-wrappers.js";
+
+// Bundled plugins through vitest's own import, not the plugin loader: the
+// loader would jiti-transpile the runtime's source graph behind them, 40-120 s
+// on a busy runner (test/helpers/bundled-provider-plugins.ts).
+vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../../plugins/providers.runtime.js")>(),
+  ),
+);
+useBundledProviderPlugins([openaiPlugin]);
 
 function codexModel(id = "gpt-6.2-sol"): Model<"openai-codex-responses"> {
   return {

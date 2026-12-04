@@ -12,9 +12,10 @@
  * Edits and deletes must show on the very next call, so there is no TTL.
  * What is kept between calls is only what the disk itself says is unchanged:
  * a folder's listing while its mtime holds, and a FLOW.md's parse while its
- * inode, size and mtime hold. A call therefore stats each `flows/` folder and
- * each FLOW.md, and reads and parses only what moved. Trigger rows are built
- * fresh every call: they carry fire state from the database.
+ * inode, size, mtime and ctime hold. A call therefore stats each `flows/`
+ * folder and each FLOW.md, and reads and parses only what moved. Trigger rows
+ * carry fire state from the database, so they are kept only until the flow
+ * tables are next written (`flowStateStamp`).
  */
 
 import * as nodeFs from "node:fs";
@@ -87,6 +88,7 @@ const RACY_WINDOW_MS = 2_000;
 type CachedFolder = {
   ino: number;
   mtimeMs: number;
+  ctimeMs: number;
   readAt: number;
   hasFlowFile: boolean;
   subfolders: string[];
@@ -145,9 +147,17 @@ export function resetFlowListingCacheForTests(): void {
  */
 const FLOW_STATE_TABLES = ["flow_builds", "flow_trigger_state"] as const;
 
-let flowStateWatch: { db: DatabaseSync; read: () => string } | null = null;
+let flowStateWatch: { db: DatabaseSync; read: () => string | null } | null = null;
 
-function watchFlowState(db: DatabaseSync): { db: DatabaseSync; read: () => string } {
+/**
+ * Which connection the stamp belongs to. A reopened connection starts its
+ * write counter and `data_version` afresh, so without this its first stamp
+ * would match the last connection's and old rows would pass for current.
+ * Never reset: it only ever has to differ from every earlier connection's.
+ */
+let flowStateEpoch = 0;
+
+function watchFlowState(db: DatabaseSync): { db: DatabaseSync; read: () => string | null } {
   db.exec(
     "CREATE TEMP TABLE IF NOT EXISTS flow_listing_writes (n INTEGER NOT NULL);" +
       "INSERT INTO temp.flow_listing_writes (n) SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM temp.flow_listing_writes);",
@@ -162,12 +172,14 @@ function watchFlowState(db: DatabaseSync): { db: DatabaseSync; read: () => strin
   }
   const writes = db.prepare("SELECT n FROM temp.flow_listing_writes");
   const version = db.prepare("PRAGMA data_version");
+  const epoch = ++flowStateEpoch;
   return {
     db,
     read: () => {
-      const n = (writes.get() as { n?: number } | undefined)?.n;
-      const v = (version.get() as { data_version?: number } | undefined)?.data_version;
-      return `${n ?? "?"}:${v ?? "?"}`;
+      const n = (writes.get() as { n?: unknown } | undefined)?.n;
+      const v = (version.get() as { data_version?: unknown } | undefined)?.data_version;
+      // A reading that is not two numbers vouches for nothing.
+      return typeof n === "number" && typeof v === "number" ? `${epoch}:${n}:${v}` : null;
     },
   };
 }
@@ -214,6 +226,7 @@ function walkFlowFiles(flowsDir: string, previous: FlowsTreeCache | undefined, n
       !folder ||
       folder.ino !== stat.ino ||
       folder.mtimeMs !== stat.mtimeMs ||
+      folder.ctimeMs !== stat.ctimeMs ||
       isRacy(folder.readAt, folder.mtimeMs)
     ) {
       let entries: nodeFs.Dirent[];
@@ -223,7 +236,14 @@ function walkFlowFiles(flowsDir: string, previous: FlowsTreeCache | undefined, n
         return;
       }
       flowListingCounters.folderReads++;
-      folder = { ino: stat.ino, mtimeMs: stat.mtimeMs, readAt: Date.now(), hasFlowFile: false, subfolders: [] };
+      folder = {
+        ino: stat.ino,
+        mtimeMs: stat.mtimeMs,
+        ctimeMs: stat.ctimeMs,
+        readAt: Date.now(),
+        hasFlowFile: false,
+        subfolders: [],
+      };
       for (const e of entries) {
         if (e.isFile() && e.name === "FLOW.md") {
           folder.hasFlowFile = true;

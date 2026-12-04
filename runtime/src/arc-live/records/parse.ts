@@ -58,7 +58,7 @@ const PLAIN_TEXT_MAX_CHARS = 4_000;
  */
 export const HEADER_FIELDS_MAX = 40;
 /** A file name is at most 255 bytes on every file system a checkout is on; a longer one is no record's. */
-const DECISION_NAME_MAX_CHARS = 255;
+const RECORD_NAME_MAX_CHARS = 255;
 /** The most record ids a `Replaces` or `Replaced by` line answers. */
 export const LINKED_IDS_MAX = 10;
 
@@ -90,9 +90,10 @@ const OPEN_DECISION_FIELDS = new Set(["until decided", "answered, not yet resolv
 
 /**
  * The record id a file name carries, or null for a file that is not a record of `kind`. A task's id is its
- * `T-<hex>` prefix. A decision's is its `D-<hex>` prefix when it has one (the form `Replaces` lines link by), and
- * otherwise its whole name without `.md`: an arc writes its own decisions as `D-<date>-<slug>.md`, and every one
- * must show (Frank, 25 Nov 2026: "yes, ofc this needs to be a working product").
+ * `T-<hex>` prefix, or its whole name without `.md` when named with a date prefix (`T-1201-<slug>.md`,
+ * `T-261201-<slug>.md`, `T-20261201-<slug>.md`). A decision's is its `D-<hex>` prefix when it has one (the form
+ * `Replaces` lines link by), and otherwise its whole name without `.md`: an arc writes its own decisions as
+ * `D-<date>-<slug>.md`, and every one must show (Frank, 25 Nov 2026: "yes, ofc this needs to be a working product").
  */
 export function recordIdOfFile(kind: RecordKind, name: string): string | null {
   // A name that hides or reorders text (a bidi override, an escape) is no record's, whatever else it says.
@@ -100,22 +101,29 @@ export function recordIdOfFile(kind: RecordKind, name: string): string | null {
     return null;
   }
   const short = ID_OF_FILE[kind].exec(name)?.[1];
-  if (short && !(kind === "decision" && isDateLikeShortId(short))) {
+  if (short) {
+    if (kind === "decision" && isDateLikeShortId(short)) {
+      return wholeDecisionId(name);
+    }
+    if (kind === "task" && isDateLikeShortId(short)) {
+      return wholeDateTaskId(name) ?? short;
+    }
     return short;
   }
-  return kind === "decision" ? wholeDecisionId(name) : null;
+  return kind === "decision" ? wholeDecisionId(name) : wholeDateTaskId(name);
 }
 
-/** The length of the hex short ids Arc writes (`D-004d51d6b7c2`). */
+/** The length of the hex short ids Arc writes (`D-004d51d6b7c2`, `T-38349ddb27c2`). */
 const WRITTEN_SHORT_ID_HEX = 12;
 
 /**
- * Is a decision's hex prefix a date rather than an id: all digits, and not the length of the ids Arc writes? A name
- * like `D-251125-x.md` or `D-20261125-x.md` would otherwise take the date as its id, and every decision of that day
- * would share it and all but one be left out (5d06abdb's look at #312). Such a name takes its whole name instead.
+ * Is a record's hex prefix a date rather than an id: all digits, and not the length of the ids Arc writes? A name
+ * like `D-251125-x.md`, `D-20261125-x.md`, `T-261201-x.md` or `T-20261201-x.md` would otherwise take the date as its
+ * id, and every record of that day would share it and all but one be left out (5d06abdb's look at #312). Such a name
+ * takes its whole name instead.
  */
 function isDateLikeShortId(short: string): boolean {
-  const hex = short.slice("D-".length);
+  const hex = short.slice(2);
   if (hex.length === WRITTEN_SHORT_ID_HEX) {
     return false;
   }
@@ -129,12 +137,36 @@ function isDateLikeShortId(short: string): boolean {
 
 /** `D-<anything>.md`, plain string handling: the name without `.md`, or null when it is no such name. */
 function wholeDecisionId(name: string): string | null {
-  if (!name.startsWith("D-") || !name.endsWith(".md") || name.length > DECISION_NAME_MAX_CHARS) {
+  if (!name.startsWith("D-") || !name.endsWith(".md") || name.length > RECORD_NAME_MAX_CHARS) {
     return null;
   }
   const stem = name.slice(0, -".md".length);
   // Something after `D-`, and no path separator or space, which no record file name holds.
   return stem.length > 2 && !stem.includes("/") && !stem.includes("\\") && !stem.includes(" ") ? stem : null;
+}
+
+/** `T-<MMDD|YYMMDD|YYYYMMDD>-<slug>.md`, plain string handling: the name without `.md`, or null. */
+function wholeDateTaskId(name: string): string | null {
+  if (!name.startsWith("T-") || !name.endsWith(".md") || name.length > RECORD_NAME_MAX_CHARS) {
+    return null;
+  }
+  const stem = name.slice(0, -".md".length);
+  const dash = stem.indexOf("-", "T-".length);
+  if (dash < 0) {
+    return null;
+  }
+  const datePart = stem.slice("T-".length, dash);
+  if (datePart.length !== 4 && datePart.length !== 6 && datePart.length !== 8) {
+    return null;
+  }
+  for (const character of datePart) {
+    if (character < "0" || character > "9") {
+      return null;
+    }
+  }
+  const slug = stem.slice(dash + 1);
+  // Something after `T-<date>-`, and no path separator or space, which no record file name holds.
+  return slug.length > 0 && !stem.includes("/") && !stem.includes("\\") && !stem.includes(" ") ? stem : null;
 }
 
 /** Markdown links to their text, emphasis and code marks dropped, white space folded, hidden characters removed. */

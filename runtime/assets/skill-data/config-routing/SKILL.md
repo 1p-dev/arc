@@ -65,15 +65,7 @@ model. The first model a rule or a chat's route names is chosen on purpose
 and stays when only the model is blocked, but a first row on an account kept
 out of chat is dropped. A pin is on purpose and is not judged.
 
-**The subscription step.** When a chain names a model on an API key and a
-connected subscription serves the same model, routing puts the
-subscription's row ahead of the key's, for every source but a need. The step
-is taken in the router, so `simulate` shows it in `rows`, where the run will
-try it. A subscription goes ahead only when the rule lets it serve chat by
-itself: one kept out of chat, or a model blocked on it, is never put ahead.
-The row put ahead runs at the level written on the row it serves, unless its
-own carries one. A pin on an API row moves to the subscription the same way,
-unless that subscription is kept out of chat.
+**The subscription step.** When a chain names a model on an API key and a connected subscription serves the same model, routing puts the subscription's row ahead of the key's, for every source but a need. The step is taken in the router, so `simulate` shows it in `rows`, where the run will try it. A subscription goes ahead only when the rule lets it serve chat by itself: one kept out of chat, or a model blocked on it, is never put ahead. The row put ahead runs at the level written on the row it serves, unless its own carries one. A pin on an API row moves to the subscription the same way, unless that subscription is kept out of chat, or none of its accounts could take the turn now: an account counts only when it is routable for chat (not used only when picked) and not resting, cooling, switched off or signed out. A moved pin is asked again on every read, and goes back to the row it was picked as once no account of the plan is on that list. The move is a preference, never a dead end: the row the chat was picked as stays next in the walk, so when every plan account is out the turn lands on the same model where it was picked (for example Player One Provider), before any other model in the chain.
 
 A rule or the default can be an **Auto pick** (`{ auto: true }`, set with the `routing` tool's `auto: true` only when the operator asks for it): a chat it serves with no pinned model asks the decision model once, from its first message, for its model and effort, and pins the answer as Auto's choice. Listed `models` narrow the choice and serve until it picks; with none, the routing below the pick serves meanwhile. It needs a decision model connected, applies to the web app's chats, chats on messaging channels and the workers and teammates agents start, never to a pick by need or a per-chat route, and the first rule a context matches decides whether it applies. A scheduled job never asks: it takes the pick's listed models, or the routing below it. A decision call that fails or takes more than five seconds leaves routing's model, and that chat is not asked again. One chat can start on Auto without any routing change: the new-chat model picker's Auto, `teammate(action: "start", auto: true)` for a helper, and `task_spawn_worker(auto: true)` for a job worker. Each needs a decision model connected and is refused beside a named model or effort.
 
@@ -533,6 +525,8 @@ subscription model can serve the need, or (b) the operator has been asked
 and explicitly confirmed the per-token cost.** The routing tool attaches a
 BILLING WARNING to any write that breaks subscription coverage -- relay it
 verbatim and treat it as a stop unless confirmation already happened.
+
+- **Billing-order approval card:** A `set_default`, `set_agent`, or `set_rule` chain that puts a pay-per-use model (`Pay per use`, or `Plan, can cost extra`) ahead of models in the operator's plan is not written at once; it raises an operator approval card in chat (pass `reason` in one sentence), even for the main agent. `set_provider_order` (or clearing it) does the same when it puts a pay-per-use provider ahead of plan providers. Putting a plan model or plan provider first needs no card, and an instance with no plan needs no card. A new rule cannot ask for this card in one call: create the rule with a plan model first, then call `set_rule` again with the pay-per-use model ahead.
 
 **What the runtime does about it: used automatically, or only when picked.**
 Every row, a model on its provider for one kind, is decided by one rule. The

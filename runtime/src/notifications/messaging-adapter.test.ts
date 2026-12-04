@@ -560,15 +560,30 @@ describe("messaging-plugin notification channel adapter", () => {
       targets: [{ to: "ops-room" }],
     });
     expect(sends[1]?.text).toBe("Routine update");
+
+    // Routed reply alerts (`kind: "reply"`, N-10) attribute the sender cleanly for markdown channels.
+    await channel.deliver({
+      kind: "reply",
+      level: "normal",
+      tags: ["source:agent", "kind:reply"],
+      senderName: "Ready",
+      senderAgentId: "ready",
+      text: "The build is green.",
+      chatId: "agent:ready:webchat:1",
+      expectReply: false,
+      targets: [{ to: "ops-room" }],
+    });
+    expect(sends[2]?.text).toBe("**Ready** replied:\n\nThe build is green.");
   });
 
-  it("contains no hardcoded messaging channel names in notification adapter, router, formatting, operator setup, or operator registry", () => {
+  it("contains no hardcoded messaging channel names in notification adapter, router, formatting, reply alerts, operator setup, or operator registry", () => {
     const channelIdLiteral =
       /["'`](telegram|slack|discord|whatsapp|signal|email|msteams|line|mattermost|matrix|feishu|irc|imessage|bluebubbles)["'`]/;
     const filesToCheck = [
       nodePath.resolve(import.meta.dirname, "messaging-adapter.ts"),
       nodePath.resolve(import.meta.dirname, "router.ts"),
       nodePath.resolve(import.meta.dirname, "formatting.ts"),
+      nodePath.resolve(import.meta.dirname, "reply-alerts.ts"),
       nodePath.resolve(import.meta.dirname, "../channels/operator/setup.ts"),
       nodePath.resolve(import.meta.dirname, "../channels/operator/registry.ts"),
     ];

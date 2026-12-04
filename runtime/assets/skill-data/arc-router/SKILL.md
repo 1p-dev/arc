@@ -33,7 +33,7 @@ Intent is what people want and why, in their own words: what is asked, what done
 - **A lead** (`arc-lead`): holds its division's intent (its goal, list and decisions), groups its work into named rounds, checks each ask is clear, hands it to the worker that already knows that ground, and checks the work when the worker checks in. It never decides how, does no work, and settles what it can.
 - **Workers** (`arc-worker`): long-lived sessions of any kind, a coding harness included, that do the work end to end, the how included. They get up to speed from memory first, review their own work, update the record and save what they learned.
 
-**A fractal.** Every level is a copy of the one above: a division that grows too big for one lead becomes divisions of its own, each with a lead, its own goal and its own list, and its lead holds them as the operator's chat holds it. Add a level only when one lead can no longer hold its part: each level is one more hop for every decision.
+**A fractal.** Every level is a copy of the one above: a division that grows too big for one lead becomes divisions of its own, each with a lead, its own goal and its own list, and its lead holds them as the operator's chat holds it. A lead may also start a temporary sub-lead as Plan Owner for a big multi-step plan (`arc-plan`), reusing the division's workers and closing once seen in use. Add a level only when one lead can no longer hold its part: each level is one more hop for every decision.
 
 **Read as orders are read.** Information runs from intent to detail: the goal, the list, then each item and its work. Each level links down to the level below and never copies it, and each session reads only as deep as its job needs.
 
@@ -95,6 +95,7 @@ An arc's repos can be hosted (GitHub or similar) and shared with other teams, ea
 
 - **`arc-setup`:** setting up an arc, with the operator.
 - **`arc-operator-chat`, `arc-lead`, `arc-worker`:** one for each role, pinned to each session in it.
+- **`arc-plan`:** the plan a medium or big piece of work starts with; `arc-coding-plan` adds what code needs.
 - **`arc-team-room`:** only when other teams share the arc's repos.
 - **Packs** add what one kind of work needs on top of the roles, such as `arc-coding` for code; others, such as events, can follow.
 - **`arc-coding-setup`:** getting each repo ready before any coding division starts.

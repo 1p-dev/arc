@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import type { OAuthCredentials } from "@earendil-works/pi-ai";
 import { type AccountYes, isAccountPlace, isAccountYesVia } from "../../canon/account-routability.js";
 import { parseAgentUseSetting } from "../../canon/agent-use.js";
@@ -8,8 +9,10 @@ import { parseOwnerBillingSetting } from "../../canon/owner-billing.js";
 import { isRoutingKind, type RoutingKind } from "../../canon/routing-kinds.js";
 import { resolveOAuthPath } from "../../config/paths.js";
 import { coerceSecretRef, isValidEnvSecretRefId } from "../../config/types.secrets.js";
+import { fileChangeStamp } from "../../infra/file-change-stamp.js";
 import { loadJsonFile, saveJsonFileAtomic } from "../../infra/json-file.js";
 import { KeyedAsyncQueue } from "../../plugin-sdk/keyed-async-queue.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { COPILOT_MODELS_METADATA_KEY } from "../providers/github-copilot-api.js";
 import { withAuthStoreTransactionLock } from "./auth-store-transaction-lock.js";
 import {
@@ -27,8 +30,10 @@ import {
   parseMachineSignInCredential,
   storedSecretRefOf,
 } from "./machine-sign-in-credential.js";
+import { pruneModelCooldowns } from "./model-cooldowns.js";
 import { resolveAuthStorePath, resolveLegacyAuthStorePath } from "./paths.js";
 import type { AccountKindPlaces, AuthProfileCredential, AuthProfileStore, ProfileUsageStats } from "./types.js";
+import { sanitizeCredentialVirtualAccountFields } from "./virtual-account-fields.js";
 
 type LegacyAuthStore = Record<string, AuthProfileCredential>;
 type CredentialRejectReason =
@@ -93,6 +98,11 @@ export function collectForeignStoreKeys(source: object): Record<string, unknown>
 
 const runtimeAuthStoreSnapshots = new Map<string, AuthProfileStore>();
 const loadedAuthStoreCache = new Map<string, { mtimeMs: number | null; syncedAtMs: number; store: AuthProfileStore }>();
+/**
+ * The read-only load the snapshot overlay takes its live availability state from, per requested store, kept while
+ * neither file it read has changed (overlayFreshAvailabilityState). Never handed out: the overlay copies what it takes.
+ */
+const freshAvailabilityCache = new Map<string, { stamp: string; store: AuthProfileStore }>();
 
 // Every mutation reloads and replaces the whole JSON file. Serialise by resolved
 // store identity before taking the cross-process SQLite transaction lock.
@@ -160,15 +170,99 @@ function resolveRuntimeAuthProfileStore(agentDir?: string): AuthProfileStore | n
 export function replaceRuntimeAuthProfileStoreSnapshots(
   entries: Array<{ agentDir?: string; store: AuthProfileStore }>,
 ): void {
+  authProfileStoreGeneration.generation += 1;
   runtimeAuthStoreSnapshots.clear();
   for (const entry of entries) {
     runtimeAuthStoreSnapshots.set(resolveRuntimeStoreKey(entry.agentDir), cloneAuthProfileStore(entry.store));
   }
 }
 
+const AUTH_PROFILE_STORE_GENERATION_KEY = Symbol.for("player-one.auth-profiles.store-generation");
+const authProfileStoreGeneration = resolveGlobalSingleton<{ generation: number }>(
+  AUTH_PROFILE_STORE_GENERATION_KEY,
+  () => ({ generation: 0 }),
+);
+
+/**
+ * Process-wide monotonic counter bumped on every in-process auth-profile store
+ * write or cache clear. Held on a `Symbol.for` slot so plugin and gateway
+ * module graphs share the same counter.
+ */
+export function getAuthProfileStoreGeneration(): number {
+  return authProfileStoreGeneration.generation;
+}
+
+/**
+ * Stable file-change stamp for the on-disk auth-profiles file (inode, size,
+ * mtime, ctime, `"absent"` on ENOENT, or `undefined` when within the settle
+ * window or unreadable). Take before reading; skip caching when `undefined`.
+ */
+export function getAuthProfileStoreFileStamp(agentDir?: string, now?: number): string | undefined {
+  return fileChangeStamp(resolveAuthStorePath(agentDir), now);
+}
+
 export function clearRuntimeAuthProfileStoreSnapshots(): void {
+  authProfileStoreGeneration.generation += 1;
   runtimeAuthStoreSnapshots.clear();
   loadedAuthStoreCache.clear();
+  freshAvailabilityCache.clear();
+  if (readScope) {
+    readScope.stores.clear();
+  }
+}
+
+/**
+ * One synchronous piece of work that reads the accounts store many times, such
+ * as one route resolution judging every candidate row. Inside it,
+ * `ensureAuthProfileStore` loads each store once and hands every later reader
+ * the same object, so the cost of a resolution no longer grows with the number
+ * of rows it judges. Readers in a scope must not change the store they are
+ * given; writers load their own under the store lock and never see it.
+ *
+ * Synchronous only: the scope ends when `fn` returns, before any awaited work
+ * could run, so it can never hold a store across an await or leak into another
+ * caller's work. A function that returns a promise is refused.
+ */
+type AuthProfileStoreReadScope = { stores: Map<string, AuthProfileStore> };
+let readScope: AuthProfileStoreReadScope | undefined;
+
+function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
+  return (
+    (typeof value === "object" || typeof value === "function") &&
+    value !== null &&
+    typeof (value as { then?: unknown }).then === "function"
+  );
+}
+
+export function withAuthProfileStoreReadScope<T>(fn: () => T): T extends PromiseLike<unknown> ? never : T {
+  const outer = readScope;
+  if (!outer) {
+    readScope = { stores: new Map() };
+  }
+  try {
+    const result = fn();
+    if (isPromiseLike(result)) {
+      throw new Error(
+        "withAuthProfileStoreReadScope takes a synchronous function; an async one would outlive its scope",
+      );
+    }
+    return result as T extends PromiseLike<unknown> ? never : T;
+  } finally {
+    if (!outer) {
+      readScope = undefined;
+    }
+  }
+}
+
+/** Whether a read scope is open (for tests and diagnostics). */
+export function isAuthProfileStoreReadScopeOpen(): boolean {
+  return readScope !== undefined;
+}
+
+function readScopeKey(agentDir: string | undefined): string {
+  // Keyed by the file only: no load reads the prompt option (the external CLI sync it once reached takes none), so
+  // every reader of one file gets what a fresh load would have given it.
+  return resolveAuthStorePath(agentDir);
 }
 
 function readAuthStoreMtimeMs(authPath: string): number | null {
@@ -202,6 +296,11 @@ export async function updateAuthProfileStoreWithLock(params: {
   agentDir?: string;
   loadMode?: AuthProfileStoreLoadMode;
   updater: (store: AuthProfileStore) => boolean | Promise<boolean>;
+  /**
+   * The write sets an account's credential: drop the frozen runtime snapshots after it even when the stored profile
+   * reads the same, as a key rotated in place under the same Vault item does (the snapshot holds the old key).
+   */
+  accountWrite?: boolean;
   /** Runs synchronously after the atomic save, before the keyed mutation is released. */
   onSavedSync?: (store: AuthProfileStore) => void;
 }): Promise<AuthProfileStore | null> {
@@ -231,10 +330,22 @@ export async function updateAuthProfileStoreWithLock(params: {
           });
           return null;
         }
+        // The accounts as loaded, to tell whether this write adds, removes or replaces one (below).
+        const accountsBefore = structuredClone(store.profiles);
         const updaterChanged = await params.updater(store);
         if (updaterChanged || loaded.persistOnMutation) {
           reconcileAuthProfileStoreReferences(store);
           saveAuthProfileStore(store, params.agentDir);
+          // A write that adds, removes or replaces an account drops the frozen runtime snapshots, as an OAuth sign-in
+          // does, so the running gateway reads the accounts from disk from now on. The snapshot overlay refreshes only
+          // availability state and settings: without this, an account written while the gateway runs (a Player One
+          // plan from the platform's nudge, a managed key, a plugin's sign-in) stayed unseen until a restart, and a
+          // removed one kept serving. That covers a credential write that stores the same profile (a key rotated in
+          // place under its Vault item) and accounts the load itself brought in (a legacy file, a CLI sync, the main
+          // agent's), which are saved here too. A write that changes only usage, order or settings keeps the snapshots.
+          if (params.accountWrite || loaded.persistOnMutation || !isDeepStrictEqual(accountsBefore, store.profiles)) {
+            clearRuntimeAuthProfileStoreSnapshots();
+          }
           if (loaded.inheritedFromMain) {
             log.info("inherited auth-profiles from main agent", { agentDir: params.agentDir });
           }
@@ -355,6 +466,9 @@ function parseCredentialEntry(
   if (environmentReferenceOf(typed)) {
     return { ok: false, reason: "environment_reference" };
   }
+  if (typed.type === "api_key") {
+    sanitizeCredentialVirtualAccountFields(typed as Record<string, unknown>);
+  }
   return {
     ok: true,
     credential: {
@@ -468,10 +582,7 @@ function coerceAuthStore(raw: unknown): AuthProfileStore | null {
     order,
     lastGood:
       record.lastGood && typeof record.lastGood === "object" ? (record.lastGood as Record<string, string>) : undefined,
-    usageStats:
-      record.usageStats && typeof record.usageStats === "object"
-        ? (record.usageStats as Record<string, ProfileUsageStats>)
-        : undefined,
+    usageStats: coerceUsageStats(record.usageStats),
     operatorDisabled: coerceOperatorDisabled(record.operatorDisabled),
     accountPlace: coerceAccountPlace(record.accountPlace),
     accountKindPlaces: coerceAccountKindPlaces(record.accountKindPlaces),
@@ -480,6 +591,30 @@ function coerceAuthStore(raw: unknown): AuthProfileStore | null {
     agentUse: coerceAgentUse(record.agentUse),
     ownerBilling: coerceOwnerBilling(record.ownerBilling),
   };
+}
+
+/** Prune expired per-model cooldowns from loaded or outgoing `usageStats` maps. */
+function coerceUsageStats(raw: unknown, now: number = Date.now()): AuthProfileStore["usageStats"] {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return undefined;
+  }
+  const entries: Record<string, ProfileUsageStats> = {};
+  for (const [profileId, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      continue;
+    }
+    const stats = { ...(value as ProfileUsageStats) };
+    if ("modelCooldowns" in stats) {
+      const pruned = pruneModelCooldowns(stats.modelCooldowns, now);
+      if (pruned) {
+        stats.modelCooldowns = pruned;
+      } else {
+        delete stats.modelCooldowns;
+      }
+    }
+    entries[profileId] = stats;
+  }
+  return Object.keys(entries).length > 0 ? entries : undefined;
 }
 
 /** One well-formed yes, or undefined: a malformed record is no yes, so a use that bills waits for the operator. */
@@ -1156,6 +1291,31 @@ export function ensureAuthProfileStore(
   agentDir?: string,
   options?: { allowKeychainPrompt?: boolean },
 ): AuthProfileStore {
+  if (!readScope) {
+    return loadEnsuredAuthProfileStore(agentDir, options);
+  }
+  const key = readScopeKey(agentDir);
+  const held = readScope.stores.get(key);
+  if (held) {
+    return held;
+  }
+  const store = loadEnsuredAuthProfileStore(agentDir, options);
+  readScope.stores.set(key, store);
+  return store;
+}
+
+let ensuredStoreLoads = 0;
+
+/**
+ * How many stores `ensureAuthProfileStore` has loaded in this process: a read scope's later readers are not loads.
+ * For the tests that hold a piece of work to a fixed number of loads, however many rows it judges.
+ */
+export function ensuredAuthProfileStoreLoadCount(): number {
+  return ensuredStoreLoads;
+}
+
+function loadEnsuredAuthProfileStore(agentDir?: string, options?: { allowKeychainPrompt?: boolean }): AuthProfileStore {
+  ensuredStoreLoads += 1;
   const runtimeStore = resolveRuntimeAuthProfileStore(agentDir);
   if (runtimeStore) {
     // The secrets-runtime snapshot is frozen at activation and provides RESOLVED
@@ -1229,38 +1389,78 @@ function inlineSecretOf(entry: AuthProfileCredential): string | undefined {
   }
 }
 
+/**
+ * The live store the overlay reads its availability state from: the read-only load, served again while every file
+ * it can read (the requested store, the main store, their legacy files and the OAuth file) is unchanged, so a
+ * resolution no longer parses the file each time. A file that cannot be checked, or changed in the last second
+ * (fileChangeStamp), is read every time. Undefined when the store cannot be read: the overlay then keeps the
+ * snapshot's values, as it always did.
+ */
+function readFreshAvailabilityStore(
+  agentDir: string | undefined,
+  options?: { allowKeychainPrompt?: boolean },
+): AuthProfileStore | undefined {
+  const allowKeychainPrompt = options?.allowKeychainPrompt ?? false;
+  const paths = [
+    resolveAuthStorePath(agentDir),
+    resolveAuthStorePath(),
+    resolveLegacyAuthStorePath(agentDir),
+    resolveLegacyAuthStorePath(),
+    resolveOAuthPath(),
+  ];
+  const stamps = paths.map((filePath) => fileChangeStamp(filePath));
+  const trusted = stamps.every((stamp) => stamp !== undefined);
+  const stamp = paths.map((filePath, index) => `${filePath}=${stamps[index]}`).join("|");
+  const cacheKey = paths[0];
+  const cached = trusted ? freshAvailabilityCache.get(cacheKey) : undefined;
+  // A load elsewhere that found the file unreadable since is re-checked here, as the uncached read always did.
+  if (cached && cached.stamp === stamp && !getAuthStoreLoadError(agentDir) && !getAuthStoreLoadError(undefined)) {
+    return cached.store;
+  }
+  const fresh = loadAuthProfileStoreForRuntime(agentDir, {
+    readOnly: true,
+    allowKeychainPrompt,
+    // Only the availability state is read off this load, and the external CLI
+    // reconciliation writes none of it, so the sync would only mutate a store
+    // the overlay copies from. The other hot read-only callers load this way too.
+    mode: "canonical-no-external-sync",
+  });
+  if (getAuthStoreLoadError(agentDir) || getAuthStoreLoadError(undefined)) {
+    freshAvailabilityCache.delete(cacheKey);
+    return undefined;
+  }
+  if (!trusted) {
+    freshAvailabilityCache.delete(cacheKey);
+  } else {
+    // Stamped before the read: a write while reading changes the stamp, so the next overlay reads again.
+    freshAvailabilityCache.set(cacheKey, { stamp, store: fresh });
+  }
+  return fresh;
+}
+
 function overlayFreshAvailabilityState(
   target: AuthProfileStore,
   agentDir: string | undefined,
   options?: { allowKeychainPrompt?: boolean },
 ): void {
   try {
-    const fresh = loadAuthProfileStoreForRuntime(agentDir, {
-      readOnly: true,
-      allowKeychainPrompt: options?.allowKeychainPrompt ?? false,
-      // Only usageStats and operatorDisabled are read off this load, and the
-      // external CLI reconciliation writes neither -- it would mutate a store
-      // that is discarded a few lines below. Read-only loads bypass the store
-      // cache by design (the overlay must see live availability state), so
-      // leaving the sync on ran it once per credential resolution for nothing.
-      // The other hot read-only callers already load in this mode.
-      mode: "canonical-no-external-sync",
-    });
-    if (getAuthStoreLoadError(agentDir) || getAuthStoreLoadError(undefined)) {
+    const fresh = readFreshAvailabilityStore(agentDir, options);
+    if (!fresh) {
       return;
     }
-    target.usageStats = fresh.usageStats;
-    target.operatorDisabled = fresh.operatorDisabled;
+    // Copies: the fresh load is cached and shared by later overlays, and a caller may change the store it is given.
+    target.usageStats = structuredClone(fresh.usageStats);
+    target.operatorDisabled = structuredClone(fresh.operatorDisabled);
     // The account's place is changed from a page and a tool while the runtime
     // runs; the frozen snapshot must not keep answering with the old one.
-    target.accountPlace = fresh.accountPlace;
-    target.accountKindPlaces = fresh.accountKindPlaces;
-    target.accountYes = fresh.accountYes;
+    target.accountPlace = structuredClone(fresh.accountPlace);
+    target.accountKindPlaces = structuredClone(fresh.accountKindPlaces);
+    target.accountYes = structuredClone(fresh.accountYes);
     target.accountYesSince = fresh.accountYesSince;
     // The agent-use switch is changed from a page and a tool while the runtime runs, as the place is.
-    target.agentUse = fresh.agentUse;
+    target.agentUse = structuredClone(fresh.agentUse);
     // Owner-set router/custom billing changes from Admin -> Accounts while the runtime runs.
-    target.ownerBilling = fresh.ownerBilling;
+    target.ownerBilling = structuredClone(fresh.ownerBilling);
     // An account's facts its provider's reads refresh while the runtime runs (GitHub Copilot's paid extra and the
     // models its plan is served); the frozen snapshot must not keep the facts read at activation. Only those facts,
     // and only while the account on disk is the snapshot's own credential: a different token reconnected under the
@@ -1327,7 +1527,7 @@ export function saveAuthProfileStore(store: AuthProfileStore, agentDir?: string)
     profiles,
     order: store.order ?? undefined,
     lastGood: store.lastGood ?? undefined,
-    usageStats: store.usageStats ?? undefined,
+    usageStats: coerceUsageStats(store.usageStats) ?? undefined,
     operatorDisabled: store.operatorDisabled ?? undefined,
     accountPlace: store.accountPlace ?? undefined,
     accountKindPlaces: store.accountKindPlaces ?? undefined,
@@ -1338,4 +1538,7 @@ export function saveAuthProfileStore(store: AuthProfileStore, agentDir?: string)
   } satisfies AuthProfileStore;
   saveJsonFileAtomic(authPath, payload);
   writeCachedAuthProfileStore(authPath, readAuthStoreMtimeMs(authPath), payload);
+  authProfileStoreGeneration.generation += 1;
+  // A save inside an open read scope: later readers in it load the saved store, never the one held before it.
+  readScope?.stores.clear();
 }

@@ -11,6 +11,7 @@ import type { ExecApprovalManager } from "../exec-approval-manager.js";
 import type { LocalRuntimeGatewayCapabilityMetadata } from "../local-runtime-capability.js";
 import type { MaintenanceTasksControl } from "../maintenance-tasks.js";
 import type { NodeRegistry } from "../node-registry.js";
+import type { PlatformTokenConnection } from "../platform-token-connection.js";
 import type { ConnectParams, ErrorShape, RequestFrame } from "../protocol/index.js";
 import type { GatewayBroadcastFn, GatewayBroadcastToConnIdsFn } from "../server-broadcast.js";
 import type { ChannelRuntimeSnapshot } from "../server-channels.js";
@@ -79,6 +80,11 @@ export type GatewayClient = {
      * app it is, and the credential every call checks is still live (`apps/permissions/`).
      */
     app?: AppConnectionMark;
+    /**
+     * Server-issued only. The connection signed in with an instance token (`gateway/platform-token.ts`): the person and
+     * the platform device it named, and the clock `auth.renew` moves.
+     */
+    platformToken?: PlatformTokenConnection;
   };
 };
 

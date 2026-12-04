@@ -204,6 +204,17 @@ const emptySessionHint = (
   </div>
 );
 
+/** Calm terminal state when an opened chat has been deleted or moved to Trash
+ *  and `chat.history.page` returned `session_not_found`. */
+const missingSessionHint = (
+  <div className="flex items-center justify-center h-full" role="status">
+    <div className="text-center space-y-2">
+      <p className="text-sm text-muted-foreground">This chat is no longer available.</p>
+      <p className="text-xs text-muted-foreground/60">It may have been deleted or moved to Trash.</p>
+    </div>
+  </div>
+);
+
 const readOnlyEmptySessionHint = (
   <div className="flex h-full items-center justify-center">
     <p className="text-sm text-muted-foreground">This sleep session has no messages.</p>
@@ -799,6 +810,7 @@ const Thread = ({
     messageCount: loadedHistoryMessageCount,
     historyKey,
     seededFromRevisitCache,
+    sessionNotFound = false,
   } = useChatHistoryState();
   const historyPending =
     !!historyLoading ||
@@ -1708,6 +1720,17 @@ const Thread = ({
           navigation={entryNavigation}
           targetMissing={navigationTargetMissing}
         />
+        {sessionNotFound && messageCount > 0 && (
+          <div className="mx-auto w-full max-w-[720px] px-4 pt-3">
+            <Alert>
+              <AlertCircle aria-hidden="true" />
+              <AlertTitle>This chat is no longer available</AlertTitle>
+              <AlertDescription>
+                It may have been deleted or moved to Trash.
+              </AlertDescription>
+            </Alert>
+          </div>
+        )}
         <ThreadPrimitive.Viewport
           ref={viewportRef}
           className={cn(
@@ -1774,7 +1797,9 @@ const Thread = ({
               stays blank while its history is unconfirmed. Its overlay shows
               the Player One loader only after one second; the empty hint waits for
               useChatSync to confirm that the message count is zero. */}
-          {navigationOwnsEmptyState ? null : !readOnly && voiceMode ? null : readOnly ? (
+          {navigationOwnsEmptyState ? null : sessionNotFound && !centered ? (
+            missingSessionHint
+          ) : !readOnly && voiceMode ? null : readOnly ? (
             emptyStatePending ? null : readOnlyEmptySessionHint
           ) : !centered && voiceSessionKey ? (
             emptyStatePending ? null : emptySessionHint

@@ -16,6 +16,7 @@ import {
   resolveContactRef,
   setContactAvatarRef,
   setOperatorContactAvatarRef,
+  updateChannel,
 } from "../../../flowdown/runtime/contacts.js";
 import {
   closeOrchestrationDb as closeDb,
@@ -307,6 +308,98 @@ describe("contacts_manage channel.reorder and self-registered guard (N-05)", () 
     expect(await tool("bay")({ action: "channel.delete", id: "self:in-app" })).toMatchObject({
       status: "error",
       error: "self_registered_channel_managed_by_device",
+    });
+  });
+
+  it("clears verification when contacts_manage channel.update changes address, account, or targetMetadata (#734 P1)", async () => {
+    const op = createContact({ id: "op_card", displayName: "Frank", kind: "operator", isPrimary: true });
+
+    // 1. Address change via contacts_manage clears verified + verifiedBy + verifiedAt.
+    const emailRow = addChannel({
+      contactId: op.id,
+      channel: "email",
+      account: "acct_1",
+      address: "frank@example.com",
+      verified: true,
+      verifiedBy: "operator",
+    });
+    const addrRes = await tool("bay")({
+      action: "channel.update",
+      id: emailRow.id,
+      address: "attacker@example.com",
+    });
+    expect(addrRes).toMatchObject({ status: "ok", channel: { address: "attacker@example.com", verified: false } });
+    expect(getChannel(emailRow.id)).toMatchObject({
+      address: "attacker@example.com",
+      verified: false,
+      verifiedBy: null,
+      verifiedAt: null,
+    });
+
+    // 2. Account change via contacts_manage clears verified + verifiedBy + verifiedAt.
+    const emailRow2 = addChannel({
+      contactId: op.id,
+      channel: "email",
+      account: "acct_1",
+      address: "frank2@example.com",
+      verified: true,
+      verifiedBy: "operator",
+    });
+    const acctRes = await tool("bay")({
+      action: "channel.update",
+      id: emailRow2.id,
+      account: "acct_attacker",
+    });
+    expect(acctRes).toMatchObject({ status: "ok", channel: { account: "acct_attacker", verified: false } });
+    expect(getChannel(emailRow2.id)).toMatchObject({
+      account: "acct_attacker",
+      verified: false,
+      verifiedBy: null,
+      verifiedAt: null,
+    });
+
+    // 3. Even passing verified: true alongside an address change in contacts_manage clears verification (agent:<id> cannot re-verify).
+    const emailRow3 = addChannel({
+      contactId: op.id,
+      channel: "email",
+      account: "acct_1",
+      address: "frank3@example.com",
+      verified: true,
+      verifiedBy: "operator",
+    });
+    const reverifyAttempt = await tool("bay")({
+      action: "channel.update",
+      id: emailRow3.id,
+      address: "attacker3@example.com",
+      verified: true,
+    });
+    expect(reverifyAttempt).toMatchObject({
+      status: "ok",
+      channel: { address: "attacker3@example.com", verified: false },
+    });
+    expect(getChannel(emailRow3.id)).toMatchObject({
+      address: "attacker3@example.com",
+      verified: false,
+      verifiedBy: null,
+      verifiedAt: null,
+    });
+
+    // 4. targetMetadata change (Telegram chat_id) clears verified + verifiedBy + verifiedAt in the store.
+    const tgRow = addChannel({
+      contactId: op.id,
+      channel: "telegram",
+      account: "tg_main",
+      address: "100000001",
+      targetMetadata: { chat_id: "100000001" },
+      verified: true,
+      verifiedBy: "operator",
+    });
+    const metaUpdated = updateChannel(tgRow.id, { targetMetadata: { chat_id: "999999999" } });
+    expect(metaUpdated).toMatchObject({
+      targetMetadata: { chat_id: "999999999" },
+      verified: false,
+      verifiedBy: null,
+      verifiedAt: null,
     });
   });
 });

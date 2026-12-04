@@ -13,6 +13,15 @@
 
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
+export type OperatorActiveModeFact = {
+  /** Active notification mode name (e.g. "Current", "Work", "Sleep"). */
+  name: string;
+  /** Plain label of who set the active mode (e.g. "You", "Mai", "Existing routing"). */
+  setBy?: string;
+  /** Optional ISO-8601 end time when the active mode expires. */
+  endsAt?: string;
+};
+
 export type OperatorCardFacts = {
   /** The operator's name, or undefined while the card has the placeholder. */
   name?: string;
@@ -22,6 +31,8 @@ export type OperatorCardFacts = {
   timezone?: string;
   /** The language the operator speaks with their agents (ISO 639-1), or undefined. */
   language?: string;
+  /** One-line summary of the operator's active notification mode (A7, N-09). */
+  activeMode?: OperatorActiveModeFact;
 };
 
 type OperatorCardFactsState = { reader?: () => OperatorCardFacts | undefined };

@@ -17,8 +17,16 @@ const place = vi.hoisted(() => ({
 const storeRef = vi.hoisted(() => ({ store: undefined as unknown as AuthProfileStore }));
 
 vi.mock("../../agents/auth-profiles/account-place.js", () => place);
-vi.mock("../../agents/auth-profiles/store.js", () => ({ ensureAuthProfileStore: () => storeRef.store }));
+vi.mock("../../agents/auth-profiles/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/auth-profiles/store.js")>()),
+  ensureAuthProfileStore: () => storeRef.store,
+}));
 vi.mock("../../agents/providers/events.js", () => ({ emitCatalogChanged: vi.fn() }));
+vi.mock("./kind-positions.js", () => ({
+  currentProviderOrders: vi.fn(async () => new Map()),
+  forgetProviderOrders: vi.fn(),
+  providerPosition: vi.fn(() => undefined),
+}));
 
 const { providerPlacesHandlers } = await import("./providers-places.js");
 

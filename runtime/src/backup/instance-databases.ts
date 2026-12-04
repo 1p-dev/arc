@@ -442,6 +442,27 @@ export async function redactDatabaseCopy(path: string): Promise<ScrubResult> {
   return { maskedValues: tally.masked, leftOut };
 }
 
+/**
+ * Clears `usage_events.served_model` in a private `usage.db` snapshot copy so
+ * the internal real model id behind Player One AI plans never travels in a
+ * backup or Move archive (secrets-on or secrets-off). Runs before
+ * `finishDatabaseCopy` / `redactDatabaseCopy` so `compactSqliteFile` rewrites
+ * pages cleanly and leaves no bytes in free pages.
+ */
+export function stripUsageServedModelFromSnapshot(path: string): void {
+  const db = new DatabaseSync(path);
+  try {
+    const columns = tableColumns(db, "usage_events");
+    if (!columns.includes("served_model")) {
+      return;
+    }
+    db.exec("PRAGMA secure_delete = ON");
+    db.exec("UPDATE usage_events SET served_model = NULL WHERE served_model IS NOT NULL");
+  } finally {
+    db.close();
+  }
+}
+
 /** Rewrites a copy as one self-contained file (rollback-journal mode, compacted), for a snapshot carried as it is. */
 export async function finishDatabaseCopy(path: string): Promise<void> {
   await compactSqliteFile(path);

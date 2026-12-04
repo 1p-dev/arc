@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { useGateway } from "@/gateway/hooks";
+import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
 import { useNow } from "@/hooks/useNow";
 import { RevokeWebhookDialog } from "./webhooks/RevokeWebhookDialog";
@@ -113,10 +114,7 @@ export default function Webhooks() {
   }, [gw]);
 
   useEffect(() => { void refresh(); }, [refresh]);
-  useEffect(() => {
-    const id = window.setInterval(refresh, 15_000);
-    return () => window.clearInterval(id);
-  }, [refresh]);
+  useVisiblePolling(() => { void refresh(); }, true, 15_000);
 
   const entries = useMemo(() => webhookEntries(data), [data]);
 

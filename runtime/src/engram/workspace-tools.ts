@@ -6,6 +6,7 @@ import {
   type NativeEngramTargetDependencies,
 } from "./active-target.js";
 import { engramToolResult } from "./control-tools.js";
+import { recordEngramSleepFoldMutation } from "./fold-notify.js";
 import {
   assertEngramManifestWriteIsMonotonic,
   assertEngramMutationAllowed,
@@ -279,13 +280,21 @@ export function createEngramWorkspaceWriteFileTool(
           const request = { kind: "write", path } as const;
           assertEngramMutationAllowed(active.target, request);
           await active.assertActive();
-          return await active.provider.files.write({
+          const written = await active.provider.files.write({
             selector: { id: active.snapshot.id },
             path,
             content,
             overwrite: true,
             beforeCommit: mutationBeforeCommit({ active, request, path, content }),
           });
+          recordEngramSleepFoldMutation({
+            slug: active.snapshot.slug,
+            systemRoot: active.snapshot.workspace.canonicalRoot,
+            indexedRoot: active.snapshot.indexedRoot,
+            changed: [path],
+            notifyFn: dependencies?.notifyFold,
+          });
+          return written;
         });
         return engramToolResult({ result });
       } catch (cause) {
@@ -325,7 +334,7 @@ export function createEngramWorkspaceEditFileTool(
           const request = { kind: "edit", path } as const;
           assertEngramMutationAllowed(active.target, request);
           await active.assertActive();
-          return await active.provider.files.edit({
+          const edited = await active.provider.files.edit({
             selector: { id: active.snapshot.id },
             path,
             oldString,
@@ -333,6 +342,14 @@ export function createEngramWorkspaceEditFileTool(
             ...(typeof params.replace_all === "boolean" ? { replaceAll: params.replace_all } : {}),
             beforeCommit: mutationBeforeCommit({ active, request, path }),
           });
+          recordEngramSleepFoldMutation({
+            slug: active.snapshot.slug,
+            systemRoot: active.snapshot.workspace.canonicalRoot,
+            indexedRoot: active.snapshot.indexedRoot,
+            changed: [path],
+            notifyFn: dependencies?.notifyFold,
+          });
+          return edited;
         });
         return engramToolResult({ result });
       } catch (cause) {
@@ -369,12 +386,21 @@ export function createEngramWorkspaceMoveFileTool(
           const request = { kind: "move", path, destinationPath } as const;
           assertEngramMutationAllowed(active.target, request);
           await active.assertActive();
-          return await active.provider.files.move({
+          const moved = await active.provider.files.move({
             selector: { id: active.snapshot.id },
             path,
             destinationPath,
             beforeCommit: mutationBeforeCommit({ active, request, path }),
           });
+          recordEngramSleepFoldMutation({
+            slug: active.snapshot.slug,
+            systemRoot: active.snapshot.workspace.canonicalRoot,
+            indexedRoot: active.snapshot.indexedRoot,
+            removed: [path],
+            changed: [destinationPath],
+            notifyFn: dependencies?.notifyFold,
+          });
+          return moved;
         });
         return engramToolResult({ result });
       } catch (cause) {
@@ -407,11 +433,19 @@ export function createEngramWorkspaceDeleteFileTool(
           const request = { kind: "delete", path } as const;
           assertEngramMutationAllowed(active.target, request);
           await active.assertActive();
-          return await active.provider.files.delete({
+          const deleted = await active.provider.files.delete({
             selector: { id: active.snapshot.id },
             path,
             beforeCommit: mutationBeforeCommit({ active, request, path }),
           });
+          recordEngramSleepFoldMutation({
+            slug: active.snapshot.slug,
+            systemRoot: active.snapshot.workspace.canonicalRoot,
+            indexedRoot: active.snapshot.indexedRoot,
+            removed: [path],
+            notifyFn: dependencies?.notifyFold,
+          });
+          return deleted;
         });
         return engramToolResult({ result });
       } catch (cause) {

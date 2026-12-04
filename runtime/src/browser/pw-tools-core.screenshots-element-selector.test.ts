@@ -73,6 +73,55 @@ describe("pw-tools-core", () => {
     expect(sessionMocks.refLocator).toHaveBeenCalledWith(page, "76");
     expect(refScreenshot).toHaveBeenCalledWith(expect.objectContaining({ type: "jpeg" }));
   });
+  it("brings the page to front before taking a page, ref, or labeled screenshot", async () => {
+    const order: string[] = [];
+    const bringToFront = vi.fn(async () => {
+      order.push("bringToFront");
+    });
+    const pageScreenshot = vi.fn(async () => {
+      order.push("page.screenshot");
+      return Buffer.from("P");
+    });
+    const refScreenshot = vi.fn(async () => {
+      order.push("locator.screenshot");
+      return Buffer.from("R");
+    });
+    const evaluate = vi.fn(async () => ({ scrollX: 0, scrollY: 0, width: 1280, height: 720 }));
+    setPwToolsCoreCurrentRefLocator({ screenshot: refScreenshot });
+    setPwToolsCoreCurrentPage({
+      bringToFront,
+      evaluate,
+      locator: vi.fn(),
+      screenshot: pageScreenshot,
+    });
+
+    await mod.takeScreenshotViaPlaywright({
+      cdpUrl: "http://127.0.0.1:18792",
+      targetId: "T1",
+      type: "png",
+    });
+    await mod.takeScreenshotViaPlaywright({
+      cdpUrl: "http://127.0.0.1:18792",
+      targetId: "T1",
+      ref: "e5",
+      type: "png",
+    });
+    await mod.screenshotWithLabelsViaPlaywright({
+      cdpUrl: "http://127.0.0.1:18792",
+      targetId: "T1",
+      refs: {},
+      type: "png",
+    });
+
+    expect(order).toEqual([
+      "bringToFront",
+      "page.screenshot",
+      "bringToFront",
+      "locator.screenshot",
+      "bringToFront",
+      "page.screenshot",
+    ]);
+  });
   it("rejects fullPage for element or ref screenshots", async () => {
     setPwToolsCoreCurrentRefLocator({ screenshot: vi.fn(async () => Buffer.from("R")) });
     setPwToolsCoreCurrentPage({

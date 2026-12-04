@@ -2,6 +2,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import {
+  GOOGLE_ANTIGRAVITY_PROVIDER,
+  isMachineSignInCredentialType,
+  isVirtualAccountProfileId,
+  nodeIdOfMachineSignInProfile,
+} from "../../canon/machine-sign-in.js";
 
 /**
  * Every branch on a stored credential's type was audited for the `machine` type (a sign-in held on a computer, plan
@@ -28,15 +34,24 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "extensions/player-one-models/auth-state.ts": { branches: 3, machine: "allow-list of the three types skips it" },
   "src/agents/auth-health.ts": { branches: 5, machine: "filtered out before health is built" },
   "src/agents/auth-profiles/account-identity.ts": { branches: 2, machine: "OAuth only" },
+  "src/agents/auth-profiles/adapter-sync.ts": {
+    branches: 4,
+    machine: "API-key router connections and virtual accounts only; machine sign-ins never matched",
+  },
   "src/agents/auth-profiles/agent-use.ts": {
-    branches: 2,
-    machine: "its own case: a sign-in held on a computer carries the switch, a key does not",
+    branches: 4,
+    machine:
+      'its own case (`type === "machine"`): machine sign-ins keep provider off-by-default; routed `:via:` accounts follow `accountKind` and operator settings',
   },
   "src/agents/auth-profiles/auth-health.ts": { branches: 1, machine: "OAuth only" },
   "src/agents/auth-profiles/auth-refresh.ts": { branches: 1, machine: "refreshes OAuth only" },
   "src/agents/auth-profiles/credential-state.ts": { branches: 4, machine: "never eligible; no environment reference" },
   "src/agents/auth-profiles/external-cli-sync.ts": { branches: 2, machine: "syncs OAuth only" },
   "src/agents/auth-profiles/machine-sign-in-credential.ts": { branches: 3, machine: "its own case: no secret ref" },
+  "src/agents/auth-profiles/migrate-virtual-accounts.ts": {
+    branches: 4,
+    machine: "API-key router connections and legacy derived profiles only; machine sign-ins skipped",
+  },
   "src/agents/auth-profiles/oauth-refresh-attempt.ts": { branches: 1, machine: "OAuth only" },
   "src/agents/auth-profiles/oauth-refresh-rescue.ts": { branches: 1, machine: "OAuth only" },
   "src/agents/auth-profiles/oauth.ts": { branches: 9, machine: "resolveApiKeyForProfile returns null first" },
@@ -46,7 +61,11 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "src/agents/auth-profiles/repair.ts": { branches: 3, machine: "OAuth only" },
   "src/agents/auth-profiles/routability.ts": { branches: 3, machine: "serves no kind; no stand-in key" },
   "src/agents/auth-profiles/router-derived.ts": { branches: 3, machine: "key accounts only: never the connection" },
-  "src/agents/auth-profiles/store.ts": { branches: 9, machine: "parsed apart; no inline secret; saved as is" },
+  "src/agents/auth-profiles/store.ts": { branches: 10, machine: "parsed apart; no inline secret; saved as is" },
+  "src/agents/availability/evaluate.ts": {
+    branches: 2,
+    machine: 'explicitly skips `type === "machine"` in candidate enumeration; only oauth/token reads `expires`',
+  },
   "src/agents/claude-cli-provision.ts": {
     branches: 2,
     machine: "OAuth only (default selector + core provider/type ownership guard)",
@@ -67,7 +86,16 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "src/agents/pi-embedded-runner/run/attempt.ts": { branches: 1, machine: "API key only" },
   "src/agents/pi-model-discovery.ts": { branches: 3, machine: "API keys only" },
   "src/agents/providers/account-test/chat.ts": { branches: 4, machine: "no secrets to redact; OAuth refresh only" },
-  "src/agents/providers/provider-access.ts": { branches: 2, machine: "not an API key: refused" },
+  "src/agents/providers/outbound-transport.ts": {
+    branches: 1,
+    machine: "parent key fallback checks api_key only; machine has no via binding",
+  },
+  "src/agents/providers/player-one-plans-own-chat.ts": {
+    branches: 1,
+    machine:
+      'gated explicitly on credential.type === "machine" (isOwnChatAccount) and ineligible before the OAuth expiry check',
+  },
+  "src/agents/providers/provider-access.ts": { branches: 1, machine: "not an API key: refused" },
   "src/agents/tools/nodes-steps.text.ts": { branches: 1, machine: "a step target, not a credential" },
   "src/agents/tools/whoami-tool.ts": { branches: 1, machine: "never matches a model's provider" },
   "src/auto-reply/reply/directive-handling.auth.ts": { branches: 6, machine: "its own label, before the OAuth one" },
@@ -83,6 +111,10 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "src/gateway/protocol-proxy-account-walk.ts": { branches: 1, machine: "not a key; ineligible anyway" },
   "src/gateway/routable-keys-notice.ts": { branches: 1, machine: "API key only" },
   "src/gateway/server-methods/provider-health.ts": { branches: 1, machine: "skipped: its row shows its status" },
+  "src/gateway/server-methods/providers-minted-binding.ts": {
+    branches: 2,
+    machine: "Vault-ref read for api_key/token credentials, not a sign-in: a key Arc made for a router is a Vault item",
+  },
   "src/gateway/server-methods/providers.ts": {
     branches: 2,
     machine: "keys and tokens only: a sign-in on a computer holds no Vault item, so binds none (itemEndpointsVia)",
@@ -138,5 +170,24 @@ describe("every branch on a stored credential's type was audited for a sign-in h
   it("matches the audited census: review a new or changed branch for `machine` before updating it", () => {
     const expected = Object.fromEntries(Object.entries(CENSUS).map(([file, entry]) => [file, entry.branches]));
     expect(branchCensus()).toEqual(expected);
+  });
+
+  it("gates Mode 2 machine-only behaviour on credential.type === 'machine' and rejects :via: nodeIds", () => {
+    expect(isMachineSignInCredentialType({ type: "machine", provider: GOOGLE_ANTIGRAVITY_PROVIDER })).toBe(true);
+    expect(isMachineSignInCredentialType({ type: "api_key", provider: GOOGLE_ANTIGRAVITY_PROVIDER })).toBe(false);
+    expect(isMachineSignInCredentialType({ type: "oauth", provider: GOOGLE_ANTIGRAVITY_PROVIDER })).toBe(false);
+    expect(isMachineSignInCredentialType(undefined)).toBe(false);
+
+    expect(isVirtualAccountProfileId("google-antigravity:via:cliproxy:a8")).toBe(true);
+    expect(isVirtualAccountProfileId("anthropic:via:cliproxy:a1")).toBe(true);
+    expect(isVirtualAccountProfileId("google-antigravity:node-7f3a")).toBe(false);
+
+    expect(nodeIdOfMachineSignInProfile("google-antigravity:via:cliproxy:a8")).toBeUndefined();
+    expect(
+      nodeIdOfMachineSignInProfile("google-antigravity:via:cliproxy:a8", GOOGLE_ANTIGRAVITY_PROVIDER),
+    ).toBeUndefined();
+    expect(nodeIdOfMachineSignInProfile("google-antigravity:VIA:cliproxy:a8")).toBeUndefined();
+    expect(nodeIdOfMachineSignInProfile("google-antigravity:node-7f3a")).toBe("node-7f3a");
+    expect(nodeIdOfMachineSignInProfile("google-antigravity:node-7f3a", GOOGLE_ANTIGRAVITY_PROVIDER)).toBe("node-7f3a");
   });
 });

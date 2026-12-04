@@ -195,7 +195,40 @@ export type PairedDevice = {
    * now.
    */
   lastDisconnectedAtMs?: number;
+  /**
+   * The device signed in to the Player One platform and reaches this instance with instance tokens
+   * (`gateway/platform-token.ts`): its id on the platform's auth server and the person (`sub`). The connect handshake
+   * sets it (`platform-device-binding.ts`, which keeps one record per platform device). While it is here a hosted
+   * gateway takes nothing but an instance token from this device, so ending the device on the platform ends it here
+   * too, and revoking this record denylists the platform device as well as the key (`platformDeviceRevocationId`).
+   */
+  platformSignIn?: PlatformSignInBinding;
 };
+
+export type PlatformSignInBinding = { deviceId: string; subject: string };
+
+/**
+ * The denylist entry for a device on the platform. It sits in `devices/revoked.json` beside Arc's own device ids,
+ * which are 64 hex characters and so never begin with this prefix.
+ *
+ * Like a key's entry it stays for good, and nothing on the Devices page clears it. The way back is a new platform
+ * device, not this one: the auth server makes a new device, with a new `device_id`, for every sign-in to the platform,
+ * so the person signs out of Player One in the app and in again, and the phone connects as a device this instance has
+ * not revoked. Only removing the entry from `devices/revoked.json` while the gateway is stopped lets this `device_id`
+ * in again.
+ */
+export function platformDeviceRevocationId(platformDeviceId: string): string {
+  return `platform:${platformDeviceId.trim()}`;
+}
+
+/** Every denylist entry a revocation of this record adds: the key, and the platform device it is bound to. */
+function revocationIdsFor(deviceId: string, device: PairedDevice | undefined): string[] {
+  const ids = [normalizeDeviceId(deviceId)];
+  if (device?.platformSignIn?.deviceId) {
+    ids.push(platformDeviceRevocationId(device.platformSignIn.deviceId));
+  }
+  return ids;
+}
 
 /**
  * How long a paired device may go unseen before the list calls it stale.
@@ -1118,6 +1151,8 @@ export async function approveDevicePairing(
       labelNumbered: existing?.labelNumbered,
       lastConnectedAtMs: existing?.lastConnectedAtMs,
       lastDisconnectedAtMs: existing?.lastDisconnectedAtMs,
+      // A role or scope added to a device signed in to the platform keeps it signed in that way.
+      platformSignIn: existing?.platformSignIn,
       createdAtMs: existing?.createdAtMs ?? now,
       approvedAtMs: now,
     };
@@ -1195,13 +1230,18 @@ export async function removePairedDevice(
   return await withLock(async () => {
     const state = await loadState(baseDir);
     const normalized = normalizeDeviceId(deviceId);
-    if (!normalized || !state.pairedByDeviceId[normalized]) {
+    const removed = normalized ? state.pairedByDeviceId[normalized] : undefined;
+    if (!normalized || !removed) {
       return null;
     }
     delete state.pairedByDeviceId[normalized];
     if (revoke) {
-      // [patch:g1] Denylist so a still-open browser cannot silently re-pair.
-      state.revokedDeviceIds.add(normalized);
+      // [patch:g1] Denylist so a still-open browser cannot silently re-pair. A device signed in to the platform would
+      // otherwise come straight back under a new key with its next instance token, so its platform id goes too, for
+      // good (`platformDeviceRevocationId` says the way back: a new sign-in to the platform is a new device).
+      for (const id of revocationIdsFor(normalized, removed)) {
+        state.revokedDeviceIds.add(id);
+      }
     }
     await persistState(state, baseDir);
     // Here, in the store, so every path that takes a device away (the Devices
@@ -1499,6 +1539,82 @@ export async function updatePairedDeviceMetadata(
   });
 }
 
+/** What binding a record to a platform device came to (`platform-device-binding.ts`). */
+export type PlatformSignInBindOutcome =
+  | { kind: "bound"; previous: PlatformSignInBinding | null }
+  /** Another record, under another key, already holds this platform device; nothing was written. */
+  | { kind: "bound-elsewhere"; deviceId: string }
+  | { kind: "missing" };
+
+/**
+ * The Arc device id of the record bound to this platform device, or null. One record holds a platform device at a time
+ * (`bindPairedDeviceToPlatformDevice`), so there is at most one.
+ */
+export async function findPlatformDeviceRecord(platformDeviceId: string, baseDir?: string): Promise<string | null> {
+  const state = await loadState(baseDir);
+  return boundRecordOf(state, platformDeviceId.trim())?.deviceId ?? null;
+}
+
+/**
+ * Bind a record to the platform device it signed in as, unless another record already holds that platform device:
+ * the check and the write are one step under the store's lock, so two keys connecting with the same `device_id` at
+ * once cannot both bind. The record that holds it keeps it until the owner forgets or revokes it.
+ */
+export async function bindPairedDeviceToPlatformDevice(
+  deviceId: string,
+  binding: PlatformSignInBinding,
+  baseDir?: string,
+): Promise<PlatformSignInBindOutcome> {
+  return await withLock(async () => {
+    const state = await loadState(baseDir);
+    const normalized = normalizeDeviceId(deviceId);
+    const existing = state.pairedByDeviceId[normalized];
+    if (!existing) {
+      return { kind: "missing" };
+    }
+    const holder = boundRecordOf(state, binding.deviceId);
+    if (holder && holder.deviceId !== normalized) {
+      return { kind: "bound-elsewhere", deviceId: holder.deviceId };
+    }
+    const previous = existing.platformSignIn ?? null;
+    if (previous?.deviceId !== binding.deviceId || previous?.subject !== binding.subject) {
+      state.pairedByDeviceId[normalized] = { ...existing, platformSignIn: { ...binding } };
+      await persistState(state, baseDir);
+    }
+    return { kind: "bound", previous };
+  });
+}
+
+/**
+ * Put back the binding a record had before a connect bound it, when that connect did not go through after all (its
+ * socket closed before it was registered): only while the record still carries the binding that connect wrote, so a
+ * later connect's binding is never undone. False when there was nothing to put back.
+ */
+export async function restorePlatformSignInBinding(
+  deviceId: string,
+  written: PlatformSignInBinding,
+  previous: PlatformSignInBinding | null,
+  baseDir?: string,
+): Promise<boolean> {
+  return await withLock(async () => {
+    const state = await loadState(baseDir);
+    const normalized = normalizeDeviceId(deviceId);
+    const existing = state.pairedByDeviceId[normalized];
+    const current = existing?.platformSignIn;
+    if (!existing || current?.deviceId !== written.deviceId || current?.subject !== written.subject) {
+      return false;
+    }
+    const { platformSignIn: _written, ...rest } = existing;
+    state.pairedByDeviceId[normalized] = previous ? { ...rest, platformSignIn: { ...previous } } : rest;
+    await persistState(state, baseDir);
+    return true;
+  });
+}
+
+function boundRecordOf(state: DevicePairingStateFile, platformDeviceId: string): PairedDevice | undefined {
+  return Object.values(state.pairedByDeviceId).find((device) => device.platformSignIn?.deviceId === platformDeviceId);
+}
+
 export function summarizeDeviceTokens(
   tokens: Record<string, DeviceAuthToken> | undefined,
 ): DeviceAuthTokenSummary[] | undefined {
@@ -1660,7 +1776,9 @@ export async function rotateDeviceToken(params: {
     const { device, role, tokens, existing } = context;
     const requestedScopes = normalizeDeviceAuthScopes(params.scopes ?? existing?.scopes ?? device.scopes);
     const approvedScopes = resolveApprovedDeviceScopeBaseline(device);
-    if (!approvedScopes) {
+    // A node pairs with no scopes and its record keeps no baseline (`roleAllowsAbsentApprovedScopeBaseline`), so its
+    // zero-scope token rotates like `ensureDeviceToken` issues it; an operator record without one stays refused.
+    if (!approvedScopes && !roleAllowsAbsentApprovedScopeBaseline(role)) {
       return { ok: false, reason: "missing-approved-scope-baseline" };
     }
     if (
@@ -1711,8 +1829,10 @@ export async function revokeDeviceToken(params: {
     tokens[role] = entry;
     device.tokens = tokens;
     state.pairedByDeviceId[device.deviceId] = device;
-    // [patch:g1] Denylist the revoked device so it cannot silently re-pair.
-    state.revokedDeviceIds.add(normalizeDeviceId(params.deviceId));
+    // [patch:g1] Denylist the revoked device so it cannot silently re-pair, and the platform device it is bound to.
+    for (const id of revocationIdsFor(params.deviceId, device)) {
+      state.revokedDeviceIds.add(id);
+    }
     await persistState(state, params.baseDir);
     // A revoke of either role denylists the whole device, so it is told nothing more.
     await removePushRegistrationsForDevices([device.deviceId], params.baseDir);

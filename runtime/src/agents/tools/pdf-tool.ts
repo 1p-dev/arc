@@ -5,9 +5,12 @@ import { extractPdfContent, type PdfExtractedContent } from "../../media/pdf-ext
 import { loadWebMediaRaw } from "../../media/web-media.js";
 import { resolveWorkspaceRelativeMediaPath } from "../../media/workspace-relative-path.js";
 import { resolveUserPath } from "../../utils.js";
+import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import { decideOneCallModel } from "../one-call-model.js";
 import { complete } from "../pi-api-registry.js";
 import { BEDROCK_CONVERSE_API } from "../pi-embedded-runner/bedrock-request-shape.js";
+import { resolveOutboundTransport, withStreamRoutingKind } from "../providers/outbound-transport.js";
+import { withStreamAuthProfileId } from "../providers/served-model-capture.js";
 import { logKindRouteDecision } from "../routing/decision-log.js";
 import { prepareModelForSimpleCompletion } from "../simple-completion-transport.js";
 import type { ImageModelConfig } from "./image-tool.helpers.js";
@@ -20,7 +23,7 @@ import {
   resolveModelFromRegistry,
   resolveMediaToolLocalRoots,
   allowedRowsOf,
-  resolveModelRuntimeApiKey,
+  resolveModelRuntimeAuth,
   resolvePromptAndModelOverride,
 } from "./media-tool-shared.js";
 import { pdfReadingKindOrder } from "./pdf-kind.js";
@@ -172,7 +175,7 @@ async function runPdfPrompt(params: {
         resolvedModel.api === BEDROCK_CONVERSE_API
           ? prepareModelForSimpleCompletion({ model: resolvedModel, cfg: effectiveCfg })
           : resolvedModel;
-      const apiKey = await resolveModelRuntimeApiKey({
+      const { apiKey, profileId } = await resolveModelRuntimeAuth({
         model,
         cfg: effectiveCfg,
         agentDir: params.agentDir,
@@ -197,29 +200,59 @@ async function runPdfPrompt(params: {
         if (!apiKey) {
           throw new Error(`No API key resolved for native PDF provider ${provider}.`);
         }
+        const pdfAuthStore = profileId
+          ? ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false })
+          : undefined;
+        const pdfTransport = resolveOutboundTransport(
+          pdfAuthStore,
+          profileId,
+          `${provider}/${modelId}`,
+          "pdf-reading",
+          {
+            api: provider === "anthropic" ? "anthropic-messages" : "google-generative-ai",
+            clientToken: apiKey, // secret-scan-ok: resolved runtime credential
+            cfg: params.cfg,
+          },
+        );
+        if (!pdfTransport.ok) {
+          throw new Error(pdfTransport.message);
+        }
         if (provider === "anthropic") {
           const text = await anthropicAnalyzePdf({
-            apiKey,
-            modelId,
+            apiKey: pdfTransport.mode === "virtual" ? pdfTransport.token : apiKey, // secret-scan-ok: runtime credential
+            modelId: pdfTransport.mode === "virtual" ? pdfTransport.wireModelId : modelId,
             prompt: params.prompt,
             pdfs,
             maxTokens: resolvePdfToolMaxTokens(model.maxTokens),
-            baseUrl: model.baseUrl,
+            baseUrl: pdfTransport.mode === "virtual" ? pdfTransport.baseUrl : model.baseUrl,
+            ...(pdfTransport.mode === "virtual" ? { fetchFn: pdfTransport.fetch, virtualTransport: true } : {}),
           });
           return { text, provider, model: modelId, native: true };
         }
 
         if (provider === "google") {
           const text = await geminiAnalyzePdf({
-            apiKey,
-            modelId,
+            apiKey: pdfTransport.mode === "virtual" ? pdfTransport.token : apiKey, // secret-scan-ok: runtime credential
+            modelId: pdfTransport.mode === "virtual" ? pdfTransport.wireModelId : modelId,
             prompt: params.prompt,
             pdfs,
-            baseUrl: model.baseUrl,
+            baseUrl: pdfTransport.mode === "virtual" ? pdfTransport.baseUrl : model.baseUrl,
+            ...(pdfTransport.mode === "virtual" ? { fetchFn: pdfTransport.fetch, virtualTransport: true } : {}),
           });
           return { text, provider, model: modelId, native: true };
         }
       }
+
+      const completeOptions = withStreamRoutingKind(
+        withStreamAuthProfileId(
+          {
+            apiKey,
+            maxTokens: resolvePdfToolMaxTokens(model.maxTokens),
+          },
+          profileId,
+        ),
+        "pdf-reading",
+      );
 
       const extractions = await getExtractions();
       const hasImages = extractions.some((e) => e.images.length > 0);
@@ -233,19 +266,13 @@ async function runPdfPrompt(params: {
           images: [],
         }));
         const context = buildPdfExtractionContext(params.prompt, textOnlyExtractions);
-        const message = await complete(model, context, {
-          apiKey,
-          maxTokens: resolvePdfToolMaxTokens(model.maxTokens),
-        });
+        const message = await complete(model, context, completeOptions);
         const text = coercePdfAssistantText({ message, provider, model: modelId });
         return { text, provider, model: modelId, native: false };
       }
 
       const context = buildPdfExtractionContext(params.prompt, extractions);
-      const message = await complete(model, context, {
-        apiKey,
-        maxTokens: resolvePdfToolMaxTokens(model.maxTokens),
-      });
+      const message = await complete(model, context, completeOptions);
       const text = coercePdfAssistantText({ message, provider, model: modelId });
       return { text, provider, model: modelId, native: false };
     },

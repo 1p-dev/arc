@@ -37,6 +37,7 @@ import { chatPathForSessionKey } from "../src/lib/chat-routes";
 import { ModelPickerModal } from "../src/components/ModelPickerModal";
 import { useConnectedModels } from "../src/monitors/hooks";
 import { createShellGateway } from "./gallery-shell-gateway";
+import { SystemNoticeCard } from "../src/components/assistant-ui/thread/cards";
 import { PINNED_CHOSEN_BY, installModelsRuntime } from "./gallery-model-picker-runtime";
 import { GalleryChat, createGalleryThreads } from "./gallery-shell-thread";
 
@@ -66,7 +67,19 @@ const CHOSEN = params.get("chosen") ?? "";
 const PIN_PARAM = params.get("pin");
 const PIN = PIN_PARAM || "openai-codex/gpt-6-sol";
 const LIVE = params.get("live") === "1";
+const HONEST = params.get("honest") === "1";
+const TEMP_FALLBACK = params.get("tempfallback") === "1";
+const REPIN = params.get("repin") === "1";
 const MODAL = params.get("modal") === "1";
+// `?fellback=1`: the chat was picked as Player One Provider's Claude Sonnet 5.5, moved to the Anthropic plan, and every
+// plan account is out, so the turn fell through to Player One Provider (T-01ba3cb8b672): the chip, the picker's
+// fallback line and the transcript's Arc Routing card as the runtime sends them.
+const FELL_BACK = params.get("fellback") === "1";
+const FELL_BACK_PLAN = "anthropic/claude-sonnet-5-5";
+const FELL_BACK_PICKED = "player-one-provider/claude-sonnet-5-5";
+// `?peruse=1`: the same chat left on Player One Provider (its plan resting when the move was asked), no fallback:
+// the chip's Pay per use note (T-01ba3cb8b672 review P2-2).
+const PER_USE = params.get("peruse") === "1";
 
 /** The full-screen picker on the shared connected-models store, as its callers open it. */
 function GalleryFullPicker() {
@@ -76,7 +89,14 @@ function GalleryFullPicker() {
 }
 
 function GalleryChoice({ onRecord }: { onRecord: (patch: SessionOverridesDraft) => void }) {
-  const { restoreModel, restoreChatChoice, restoreSettings } = useChatModel();
+  const {
+    restoreModel,
+    restoreChatChoice,
+    restoreSettings,
+    restoreFallback,
+    restoreTemporaryFallback,
+    restoreRepinNotice,
+  } = useChatModel();
   const startedRef = useChatModelChatStartedRef();
   const sessionKeyRef = useChatModelSessionKeyRef();
   const queueRef = useChatModelSessionSettingsQueueRef();
@@ -90,11 +110,51 @@ function GalleryChoice({ onRecord }: { onRecord: (patch: SessionOverridesDraft) 
       };
       restoreSettings({ thinkingLevel: "high", thinkingLevelIsOverride: false, thinkingLevelSource: "model-default" });
     }
+    if (HONEST && TEMP_FALLBACK) {
+      restoreModel("anthropic/claude-opus-5-5");
+      restoreTemporaryFallback?.({
+        active: true,
+        pinnedModel: "anthropic/claude-opus-5-5",
+        fallbackModel: "anthropic/claude-sonnet-5",
+        reason: "All Opus accounts cooling",
+        retryAt: new Date("2026-12-04T03:30:00Z").getTime(),
+      });
+    }
+    if (HONEST && REPIN) {
+      restoreRepinNotice?.({
+        oldModel: "anthropic/claude-legacy-off",
+        newModel: "anthropic/claude-opus-5-5",
+        reason: "Switched off for chat",
+        at: 1764813600000,
+      });
+    }
+    if (PER_USE) {
+      restoreModel(FELL_BACK_PICKED);
+      restoreChatChoice({ sessionKey: SESSION_KEY, pin: FELL_BACK_PICKED, chosenBy: { by: "you" } as never });
+      return;
+    }
+    if (FELL_BACK) {
+      restoreModel(FELL_BACK_PLAN);
+      restoreChatChoice({ sessionKey: SESSION_KEY, pin: FELL_BACK_PLAN, chosenBy: { by: "plan", from: FELL_BACK_PICKED } as never });
+      restoreFallback({ selected: FELL_BACK_PLAN, active: FELL_BACK_PICKED, reason: "rate limit" });
+      return;
+    }
     const record = PINNED_CHOSEN_BY[CHOSEN] ?? (PIN_PARAM ? { by: "you" } : null);
     if (!record) return;
     restoreModel(PIN);
     restoreChatChoice({ sessionKey: SESSION_KEY, pin: PIN, chosenBy: record as never });
-  }, [onRecord, queueRef, restoreChatChoice, restoreModel, restoreSettings, sessionKeyRef, startedRef]);
+  }, [
+    onRecord,
+    queueRef,
+    restoreChatChoice,
+    restoreFallback,
+    restoreModel,
+    restoreRepinNotice,
+    restoreSettings,
+    restoreTemporaryFallback,
+    sessionKeyRef,
+    startedRef,
+  ]);
   return null;
 }
 
@@ -128,6 +188,24 @@ function ChatPage() {
                       {JSON.stringify(entry)}
                     </span>
                   ))}
+                </div>
+              )}
+              {FELL_BACK && (
+                <div data-gallery-fellback-card className="mx-auto mt-2 w-full max-w-3xl">
+                  <SystemNoticeCard
+                    system={{
+                      type: "model-fallback",
+                      severity: "warn",
+                      data: {
+                        fromProvider: "anthropic",
+                        fromModel: "claude-sonnet-5-5",
+                        toProvider: "player-one-provider",
+                        toModel: "claude-sonnet-5-5",
+                        reason: "rate limit",
+                      },
+                    }}
+                    text={`Model fell back from ${FELL_BACK_PLAN} to ${FELL_BACK_PICKED} (rate limit).`}
+                  />
                 </div>
               )}
               <Thread

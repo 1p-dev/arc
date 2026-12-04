@@ -27,12 +27,9 @@ import { PanelsInput } from "./registry/tool-schemas.js";
 export const PANELS_TOOL_NAME = "panels";
 
 export const PANELS_TOOL_DESCRIPTION =
-  "Show things to the person in tabs beside the chat, and manage those tabs. " +
-  "A tab can show a workspace file (documents, Markdown, PDF, Word, Excel, images, audio, video, code; a text file can open at highlighted lines), a workspace folder, a hosted site or any web page (a YouTube or Vimeo link plays in its player), the managed browser's live view, a flow, the agent templates, a provider approval, or a card you showed with ui_show. " +
-  "The person sees one tab at a time under a strip of tab names; while any tab is open the sidebar hides and the chat narrows beside it. " +
-  "Every tab needs a short title (at most 24 characters) naming the thing shown. Opening something already open focuses its tab instead of adding another. " +
+  "Show things to the person in tabs beside the chat and manage those tabs. " +
+  "The person sees one tab at a time under a tab strip (while any tab is open the sidebar hides and the chat narrows beside it). " +
   "Each result lists every open tab with its id; the person can switch and close tabs too, and you are told what they did. " +
-  "The person also chooses which side of the chat the tabs open on, left or right, for every chat: the side action reads or sets it. " +
   "Load the panels skill for when to use which kind.";
 
 /** The run's own facts, which decide whether a turn may change the person's layout setting (`inside-turn.ts`). */

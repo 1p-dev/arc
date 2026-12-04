@@ -64,9 +64,10 @@ export type GatewaySessionRow = {
   lastTo?: string;
   lastAccountId?: string;
   /**
-   * The provider account the session is on (`sessions/session-account.ts`): its override, else a harness session's
-   * endpoint pin, else the account its last request went out on, with which. Not `lastAccountId`, which is the
-   * channel account a reply was delivered through.
+   * The provider account the session is on (`sessions/session-account.ts`): the account its last request went out on
+   * when that is not its override (a model fallback, or a pin that yielded at a limit), with the override beside it
+   * (`override`, the next turn's first try); else its override, else a harness session's endpoint pin, else the last
+   * request's account, with which. Not `lastAccountId`, which is the channel account a reply was delivered through.
    */
   providerAccount?: SessionAccount;
   /**
@@ -119,7 +120,10 @@ export type SessionsPatchResult = SessionsPatchResultBase<SessionEntry> & {
    *  current model) and the client should surface this and not leave the
    *  picker showing the refused model. */
   modelRefused?: {
+    kind?: string;
     candidate: string;
+    reason?: string;
+    canBill?: boolean;
     required?: number;
     candidateContextWindow?: number;
     message: string;

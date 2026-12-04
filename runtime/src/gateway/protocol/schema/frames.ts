@@ -84,6 +84,10 @@ export const ConnectParamsSchema = Type.Object(
           // An Arc app's credential (`apps/app-credential.ts`), minted for one open app by the operator's page. It
           // connects alone: no device, no other auth field, and the scopes are the credential's, not the frame's.
           appCredential: Type.Optional(Type.String()), // secret-scan-ok -- the wire field, not a value
+          // An instance token from the Player One platform (`gateway/platform-token.ts`), for a device signed in
+          // there. Taken only on a hosted gateway, alone, beside the device's own signature; a gateway that takes it
+          // says `signIn.platformToken: true` on `/api/auth/gateway-status`.
+          platformToken: Type.Optional(Type.String()), // secret-scan-ok -- the wire field, not a value
         },
         { additionalProperties: false },
       ),

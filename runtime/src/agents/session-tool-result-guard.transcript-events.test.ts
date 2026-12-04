@@ -87,6 +87,91 @@ describe("guardSessionManager transcript updates", () => {
     });
   });
 
+  it("omits closing assistant text from JSONL when omitAssistantTextPersistence is set", () => {
+    const updates: SessionTranscriptUpdate[] = [];
+    listeners.push(onSessionTranscriptUpdate((update) => updates.push(update)));
+
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-pre-compact-omit-"));
+    cleanupPaths.push(dir);
+    const sm = SessionManager.create(dir, dir);
+    sm.appendMessage({ role: "user", content: "seed", timestamp: 1 });
+    const sessionFile = sm.getSessionFile();
+    if (!sessionFile) {
+      throw new Error("expected persisted session file");
+    }
+
+    const guarded = guardSessionManager(sm, {
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      suppressAssistantDisplay: true,
+      omitAssistantTextPersistence: true,
+    });
+    const appendMessage = guarded.appendMessage.bind(guarded) as unknown as (message: AgentMessage) => unknown;
+
+    // Assistant turn with toolCall + prose text: keeps toolCall & thinking, strips text block.
+    appendMessage({
+      role: "assistant",
+      content: [
+        { type: "thinking", thinking: "checking pins" },
+        { type: "text", text: "Let me confirm the pin first." },
+        {
+          type: "toolCall",
+          id: "call-1",
+          name: "oc_subagents",
+          arguments: { action: "compact", confirmedPins: ["p1"] },
+        },
+      ],
+      stopReason: "toolUse",
+      timestamp: 2,
+    } as AgentMessage);
+
+    appendMessage({
+      role: "toolResult",
+      toolCallId: "call-1",
+      toolName: "oc_subagents",
+      content: [{ type: "text", text: '{"accepted":true}' }],
+      isError: false,
+      timestamp: 3,
+    } as AgentMessage);
+
+    // Closing assistant prose with no tool calls: omitted from JSONL completely.
+    const closingResult = appendMessage({
+      role: "assistant",
+      content: [{ type: "text", text: "Compaction is queued. The journal had no entries, and I confirmed the pin." }],
+      stopReason: "stop",
+      timestamp: 4,
+    } as AgentMessage);
+
+    expect(closingResult).toBeUndefined();
+    expect(updates).toEqual([]);
+
+    const reopened = SessionManager.open(sessionFile);
+    const persistedMessages = reopened
+      .getEntries()
+      .filter((entry) => entry.type === "message")
+      .map((entry) => entry.message as unknown as Record<string, unknown>);
+    const assistantRows = persistedMessages.filter((msg) => msg.role === "assistant");
+    expect(assistantRows).toHaveLength(1);
+    expect(assistantRows[0]).toMatchObject({
+      role: "assistant",
+      playerOneDisplay: {
+        hidden: true,
+        reason: "internal-system-entry-turn",
+      },
+      content: [
+        { type: "thinking", thinking: "checking pins" },
+        { type: "toolCall", id: "call-1", name: "oc_subagents" },
+      ],
+    });
+    const rawJsonl = fs.readFileSync(sessionFile, "utf8");
+    expect(rawJsonl).not.toContain("Compaction is queued.");
+    expect(rawJsonl).not.toContain("Let me confirm the pin first.");
+    expect(persistedMessages.at(-1)).toMatchObject({
+      role: "toolResult",
+      toolCallId: "call-1",
+    });
+  });
+
   it("omits messageSeq after an external message creates a transcript gap", () => {
     const updates: SessionTranscriptUpdate[] = [];
     listeners.push(onSessionTranscriptUpdate((update) => updates.push(update)));

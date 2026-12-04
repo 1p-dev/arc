@@ -227,6 +227,7 @@ describe("the operator card's timezone and notes for agents", () => {
         });
       }
       if (method === "contacts.update") return Promise.resolve(update(params ?? {}));
+      if (method === "contacts.channels.update") return Promise.resolve({ ok: true, payload: {} });
       throw new Error(`Unexpected request ${method}`);
     });
   }
@@ -388,5 +389,85 @@ describe("the operator card's timezone and notes for agents", () => {
     expect(within(editor).getByRole("button", { name: "Save" })).toBeDisabled();
     expect(editor).toHaveTextContent("Too long to save");
     expect(within(editor).getByLabelText("Notes for agents")).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("offers one-click Verify promotion for a legacy verified:1/verifiedBy:null row on the primary operator card", async () => {
+    const cardWithLegacyRow = {
+      ...CARD_WITH_NOTES,
+      channels: [
+        {
+          id: "ch_legacy_email",
+          contactId: "contact_card",
+          listId: "list_main",
+          channel: "email",
+          account: "acct_mail",
+          address: "legacy-secondary@example.com",
+          urgencies: [],
+          priority: 2,
+          verified: true,
+          verifiedBy: null,
+          verifiedAt: null,
+          notifyVia: null,
+        },
+        {
+          id: "ch_op_email",
+          contactId: "contact_card",
+          listId: "list_main",
+          channel: "email",
+          account: "acct_mail",
+          address: "primary@example.com",
+          urgencies: [],
+          priority: 1,
+          verified: true,
+          verifiedBy: "operator",
+          verifiedAt: "2026-11-30T10:00:00.000Z",
+          notifyVia: null,
+        },
+      ],
+    };
+
+    const request = cardGateway(() => ({ ok: true, payload: {} }), cardWithLegacyRow);
+    render(<Tree request={request} />);
+    const editor = await openCard();
+
+    const legacyEl = editor.querySelector('[data-channel-id="ch_legacy_email"]') as HTMLElement;
+    const verifiedEl = editor.querySelector('[data-channel-id="ch_op_email"]') as HTMLElement;
+    expect(legacyEl).toBeTruthy();
+    expect(verifiedEl).toBeTruthy();
+
+    // Legacy verified:1 / verifiedBy:null row offers Verify (not Unverify); operator-verified row offers Unverify.
+    expect(within(legacyEl).getByRole("button", { name: "Verify" })).toBeInTheDocument();
+    expect(within(verifiedEl).getByRole("button", { name: "Unverify" })).toBeInTheDocument();
+
+    // One click on Verify + Save sends contacts.channels.update with verified: true for the legacy row.
+    fireEvent.click(within(legacyEl).getByRole("button", { name: "Verify" }));
+    expect(within(legacyEl).getByRole("button", { name: "Unverify" })).toBeInTheDocument();
+    fireEvent.click(within(editor).getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        "contacts.channels.update",
+        expect.objectContaining({ id: "ch_legacy_email", verified: true }),
+      ),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    cleanup();
+
+    // Editing another field on the legacy row without clicking Verify never sends verified: true.
+    const requestNoVerify = cardGateway(() => ({ ok: true, payload: {} }), cardWithLegacyRow);
+    render(<Tree request={requestNoVerify} />);
+    const editor2 = await openCard();
+    const legacyEl2 = editor2.querySelector('[data-channel-id="ch_legacy_email"]') as HTMLElement;
+    const addrInput = legacyEl2.querySelector('input[data-channel-address="1"]') as HTMLInputElement;
+    fireEvent.change(addrInput, { target: { value: "legacy-edited@example.com" } });
+    fireEvent.click(within(editor2).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(requestNoVerify).toHaveBeenCalledWith(
+        "contacts.channels.update",
+        expect.objectContaining({ id: "ch_legacy_email", address: "legacy-edited@example.com" }),
+      ),
+    );
+    const updateParams = requestNoVerify.mock.calls.find(([method]) => method === "contacts.channels.update")![1]!;
+    expect(updateParams).not.toHaveProperty("verified");
   });
 });

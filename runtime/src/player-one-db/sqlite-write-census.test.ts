@@ -145,6 +145,13 @@ const SQLITE_CONNECTIONS: Record<string, ConnectionEntry[]> = {
       contention: "cross-process-observed",
       note: "Traced: EVERY `1p` CLI invocation opens this file read-write (models, agents, cron, projects, skills, trash, workspaces, onboarding, vault, sessions). On a fresh store it also writes the schema. Its own writers are per-request operator actions, not a hot path, so they are listed rather than converted.",
     },
+    {
+      file: "a full restore's staged copy of providers.db",
+      busyTimeoutMs: null,
+      writable: true,
+      contention: "gateway-only",
+      note: "`keepTargetProviderMetaKey` reads the live row read-only, then opens the restore's staged snapshot, which no process has open, to put this install's Player One AI plan marker on it, then closes both.",
+    },
   ],
   "journal/database.ts": [
     {
@@ -806,7 +813,17 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   // ---- providers.db (1) ----
   "agents/providers/store.ts": { store: "providers.db", route: "sync" },
 
-  // ---- routing.db (1) ----
+  // ---- routing.db (3) ----
+  "agents/routing/migration-redirects.ts": {
+    store: "routing.db",
+    route: "sync",
+    note: "bounded migration redirect tables (`migrated_profiles`, `migrated_model_refs`): migration- and operator-paced writes in one `BEGIN IMMEDIATE` via `routing/store.ts`'s shared connection; hot-path lookups read an in-memory revision cache with zero SQLite statements.",
+  },
+  "agents/routing/pools-store.ts": {
+    store: "routing.db",
+    route: "sync",
+    note: "unified account pools (`account_pools`) and agent pool bindings (`agent_pools`): operator-paced CRUD and one-time additive Default Pool seeding via `routing/store.ts`'s shared connection; hot-path callers only read.",
+  },
   "agents/routing/store.ts": { store: "routing.db", route: "slot" },
 
   // ---- sessions.db (2) ----
@@ -816,7 +833,7 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   // ---- team-chat.db (1) ----
   "agents/team-chat/thread-store.ts": { store: "team-chat.db", route: "sync" },
 
-  // ---- journal.db (6) ----
+  // ---- journal.db (7) ----
   // The arc journal (private-repo/1p/plans/arc/): each entry and its file rows in one
   // BEGIN IMMEDIATE on the slot; the background prune one bounded batch (prune-batch.ts), then
   // one bounded incremental_vacuum step, per slot call.
@@ -825,6 +842,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     store: "journal.db",
     route: "sync",
     note: "the prune's batch statement (one DELETE of at most 100 of the oldest entries past the cap, its file rows cascading), called only from inside journal/store.ts's pruneBatch, which runs it through runJournalDbWrite.",
+  },
+  "journal/open-waits.ts": {
+    store: "journal.db",
+    route: "sync",
+    note: "the open-wait check's marks (journal_wait_checks: told and escalated times) and stale-wait flags (journal_stale_wait_flags), called only from gateway/open-wait-check.ts and gateway/stale-wait-sweep.ts, which run each inside inWriteTransaction through runJournalDbWrite.",
   },
   "journal/project-backfill.ts": {
     store: "journal.db",

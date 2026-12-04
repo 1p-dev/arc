@@ -76,6 +76,12 @@ export type AcpRuntimeEnsureInput = {
    * of this installation. Absent: this installation.
    */
   computer?: AcpRuntimeComputer;
+  /**
+   * Present for a turn ensuring its session (never for status, cancel, close, or interactive start). During a gateway
+   * boot window, lets a paired-computer session wait up to a bounded window for its Sidekick node to reconnect before
+   * failing.
+   */
+  waitForComputer?: { signal?: AbortSignal; maxWaitMs?: number };
 };
 
 export type AcpRuntimeTurnAttachment = {
@@ -303,6 +309,20 @@ export interface AcpRuntime {
 
   /** Whether `steer` can reach the session's agent now: an open session whose agent offers steering. */
   offersSteering?(input: { handle: AcpRuntimeHandle }): boolean;
+
+  /**
+   * Ends the processes the session keeps between turns (its own adapter process, on a paired computer a process
+   * stream that counts against that computer's cap) and keeps the session, to open again and resume at its next turn.
+   * Does nothing while it is in use (a turn, a control, a turn the harness started on its own). Answers whether it
+   * ended anything. Absent, a backend keeps them until `close`.
+   */
+  endProcesses?(input: { handle: AcpRuntimeHandle; reason: string }): Promise<boolean>;
+
+  /**
+   * Marks the session in use from the manager's turn start (its key files and controls, before `runTurn`) until the
+   * answer is called, so nothing that lets idle processes go takes it meanwhile. Absent, nothing is held.
+   */
+  holdForTurn?(input: { handle: AcpRuntimeHandle }): () => void;
 
   close(input: { handle: AcpRuntimeHandle; reason: string }): Promise<void>;
 }

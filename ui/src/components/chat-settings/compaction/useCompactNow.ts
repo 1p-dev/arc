@@ -3,6 +3,7 @@ import type { GatewayClient } from "@/gateway/client";
 import { useGateway } from "@/gateway/hooks";
 import type { OrchestrationEvent } from "@/gateway/orchestrationEvents";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
+import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import {
   compactFailedText,
   NOTHING_TO_COMPACT_TEXT,
@@ -107,16 +108,16 @@ export function useCompactNow(sessionKey: string, onEnded: () => void) {
     ),
   );
 
-  useEffect(() => {
-    if (state.phase === "idle" || state.phase === "asking") return;
-    const timer = setInterval(() => {
+  useVisiblePolling(
+    () => {
       void readActivity(gateway, sessionKey).then((activity) => {
         if (!alive.current || !activity) return;
         dispatch({ type: "activity", compacting: activity.compacting, turnRunning: activity.active });
       });
-    }, BACKSTOP_MS);
-    return () => clearInterval(timer);
-  }, [state.phase, gateway, sessionKey]);
+    },
+    state.phase !== "idle" && state.phase !== "asking",
+    BACKSTOP_MS,
+  );
 
   const press = useCallback(async () => {
     if (phaseRef.current !== "idle" || pressing.current) return;

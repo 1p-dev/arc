@@ -1,12 +1,14 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildAssistantStreamData,
   consumePendingToolMediaIntoReply,
   consumePendingToolMediaReply,
-  hasAssistantVisibleReply,
   handleMessageEnd,
+  handleMessageUpdate,
+  hasAssistantVisibleReply,
   resolveSilentReplyFallbackText,
 } from "./pi-embedded-subscribe.handlers.messages.js";
+import type { EmbeddedPiSubscribeContext } from "./pi-embedded-subscribe.handlers.types.js";
 import { __testingPendingSteers, registerPendingMidTurnSteer } from "./steering-pending.js";
 
 afterEach(() => {
@@ -181,5 +183,157 @@ describe("consumePendingToolMediaReply", () => {
     });
     expect(state.pendingToolMediaUrls).toEqual([]);
     expect(state.pendingToolAudioAsVoice).toBe(false);
+  });
+});
+
+function createStreamingTestCtx() {
+  const agentEvents: Array<{ stream: string; data: Record<string, unknown> }> = [];
+  const partialReplies: Array<{ text?: string; mediaUrls?: string[] }> = [];
+  const state = {
+    deltaBuffer: "",
+    blockBuffer: "",
+    streamReasoning: false,
+    includeReasoning: false,
+    blockState: { thinking: false, final: false, inlineCode: { inCode: false, backticks: 0 } },
+    partialBlockState: { thinking: false, final: false, inlineCode: { inCode: false, backticks: 0 } },
+    reasoningStreamOpen: false,
+    lastStreamedAssistant: undefined as string | undefined,
+    lastStreamedAssistantCleaned: undefined as string | undefined,
+    emittedAssistantUpdate: false,
+    shouldEmitPartialReplies: true,
+    blockReplyBreak: "message_end" as const,
+    assistantTexts: [] as string[],
+    assistantTextBaseline: 0,
+    messagingToolSentTexts: [] as string[],
+    deterministicApprovalPromptSent: false,
+  };
+  const ctx = {
+    params: {
+      runId: "run-silent-test",
+      session: { id: "session-silent-test" },
+      sessionKey: "agent:main:aa:test-silent",
+      onAgentEvent: (evt: { stream: string; data: Record<string, unknown> }) => {
+        agentEvents.push(evt);
+      },
+      onPartialReply: (payload: { text?: string; mediaUrls?: string[] }) => {
+        partialReplies.push(payload);
+      },
+    },
+    state,
+    log: { debug: vi.fn(), warn: vi.fn() },
+    stripBlockTags: (text: string) => text.replace(/<think>[\s\S]*?<\/think>/g, ""),
+    consumePartialReplyDirectives: () => null,
+    emitReasoningStream: vi.fn(),
+    emitBlockChunk: vi.fn(),
+    flushBlockReplyBuffer: vi.fn(),
+    noteLastAssistant: vi.fn(),
+    recordAssistantUsage: vi.fn(),
+    finalizeAssistantTexts: vi.fn(),
+  } as unknown as EmbeddedPiSubscribeContext;
+  return { ctx, agentEvents, partialReplies };
+}
+
+describe("silent reply NO_REPLY streaming suppression", () => {
+  it("holds NO_RE lead fragments so a chunked NO_REPLY emits nothing at all", () => {
+    const { ctx, agentEvents, partialReplies } = createStreamingTestCtx();
+
+    handleMessageUpdate(ctx, {
+      message: { role: "assistant", content: [] },
+      assistantMessageEvent: { type: "text_delta", delta: "NO_RE" },
+    } as never);
+    handleMessageUpdate(ctx, {
+      message: { role: "assistant", content: [] },
+      assistantMessageEvent: { type: "text_delta", delta: "PLY" },
+    } as never);
+    handleMessageEnd(ctx, {
+      message: {
+        role: "assistant",
+        content: [{ type: "text", text: "NO_REPLY" }],
+        timestamp: Date.now(),
+      },
+    } as never);
+
+    expect(agentEvents).toEqual([]);
+    expect(partialReplies).toEqual([]);
+  });
+
+  it("holds single-letter N prefix when NO_REPLY streams letter by letter", () => {
+    const { ctx, agentEvents, partialReplies } = createStreamingTestCtx();
+
+    for (const delta of ["N", "O", "_", "R", "E", "PLY"]) {
+      handleMessageUpdate(ctx, {
+        message: { role: "assistant", content: [] },
+        assistantMessageEvent: { type: "text_delta", delta },
+      } as never);
+    }
+    handleMessageEnd(ctx, {
+      message: {
+        role: "assistant",
+        content: [{ type: "text", text: "NO_REPLY" }],
+        timestamp: Date.now(),
+      },
+    } as never);
+
+    expect(agentEvents).toEqual([]);
+    expect(partialReplies).toEqual([]);
+  });
+
+  it("emits the complete text once a held NO prefix diverges into real words", () => {
+    const { ctx, agentEvents } = createStreamingTestCtx();
+
+    handleMessageUpdate(ctx, {
+      message: { role: "assistant", content: [] },
+      assistantMessageEvent: { type: "text_delta", delta: "NO" },
+    } as never);
+    expect(agentEvents).toEqual([]);
+
+    handleMessageUpdate(ctx, {
+      message: { role: "assistant", content: [] },
+      assistantMessageEvent: { type: "text_delta", delta: " problem!" },
+    } as never);
+    expect(agentEvents).toEqual([
+      {
+        stream: "assistant",
+        data: { text: "NO problem!", delta: "NO problem!" },
+      },
+    ]);
+  });
+
+  it("still emits a genuine standalone NO reply at message end", () => {
+    const { ctx, agentEvents } = createStreamingTestCtx();
+
+    handleMessageUpdate(ctx, {
+      message: { role: "assistant", content: [] },
+      assistantMessageEvent: { type: "text_delta", delta: "NO" },
+    } as never);
+    expect(agentEvents).toEqual([]);
+
+    handleMessageEnd(ctx, {
+      message: {
+        role: "assistant",
+        content: [{ type: "text", text: "NO" }],
+        timestamp: Date.now(),
+      },
+    } as never);
+    expect(agentEvents).toEqual([
+      {
+        stream: "assistant",
+        data: { text: "NO", delta: "NO" },
+      },
+    ]);
+  });
+
+  it("does not fall back to raw thinking text when a thinking-tagged turn ends with NO_REPLY", () => {
+    const { ctx, agentEvents } = createStreamingTestCtx();
+
+    handleMessageEnd(ctx, {
+      message: {
+        role: "assistant",
+        content: [{ type: "text", text: "<think>nothing to say</think>NO_REPLY" }],
+        timestamp: Date.now(),
+      },
+    } as never);
+
+    expect(agentEvents).toEqual([]);
   });
 });

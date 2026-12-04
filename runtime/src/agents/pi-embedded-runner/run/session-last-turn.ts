@@ -42,6 +42,7 @@ const PER_TURN_FIELDS = [
   "uiResponse",
   "replyToMessage",
   "suppressAssistantDisplay",
+  "suppressLifecycleEvents",
   // This run's place in a fallback walk or a retry.
   "isFallbackRetry",
   "resumeFailedTurn",
@@ -78,6 +79,8 @@ const PER_TURN_FIELDS = [
   "onToolResult",
   "onAgentEvent",
   "onQueued",
+  "onPreCompactionConfirmed",
+  "onRunStarted",
 ] as const satisfies ReadonlyArray<keyof RunEmbeddedPiAgentParams>;
 
 /** Sessions remembered at once; the oldest goes first. */
@@ -99,7 +102,11 @@ export function toSessionLastTurn(params: RunEmbeddedPiAgentParams): SessionLast
 /** Whether a run is a turn of its session: not a dry run, a run that only compacts or an account probe. */
 export function isSessionTurnRun(params: RunEmbeddedPiAgentParams): boolean {
   return Boolean(
-    params.sessionKey?.trim() && !params.promptDryRun && !params.compactOnly && params.authProfileProbe !== true,
+    params.sessionKey?.trim() &&
+    !params.promptDryRun &&
+    !params.compactOnly &&
+    params.authProfileProbe !== true &&
+    params.inputSystemEntry?.type !== "pre-compaction-check",
   );
 }
 

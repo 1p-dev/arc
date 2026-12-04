@@ -23,7 +23,6 @@ import { SidekickFrameBridge } from "./components/sidekick/SidekickFrameBridge";
 import { AppWindowOpenListener } from "./components/apps/AppWindowOpenListener";
 import { DocumentTitle } from "./components/shell/DocumentTitle";
 import { Favicon } from "./components/shell/Favicon";
-import { LEGACY_SIDEKICK_ROUTE, LEGACY_SIDEKICK_VIEW_ROUTE } from "./lib/chat-routes";
 import { PageSubtitleProvider } from "./contexts/PageSubtitleContext";
 import { SessionProvider } from "./contexts/SessionContext";
 import { ClipboardProvider } from "./contexts/ClipboardContext";
@@ -111,7 +110,6 @@ const Contacts = lazyWithRetry(() => import("./pages/Contacts"));
 const Teams = lazyWithRetry(() => import("./pages/Teams"));
 const TeamPage = lazyWithRetry(() => import("./pages/teams/TeamPage"));
 const Webhooks = lazyWithRetry(() => import("./pages/Webhooks"));
-const Endpoints = lazyWithRetry(() => import("./pages/Endpoints"));
 const ApiKeys = lazyWithRetry(() => import("./pages/ApiKeys"));
 const Memories = lazyWithRetry(() => import("./pages/Memories"));
 const Fold = lazyWithRetry(() => import("./pages/Fold"));
@@ -143,7 +141,11 @@ function LegacyRouteRedirect() {
   const location = useLocation();
   const target = adminRouteForLegacyPath(location.pathname);
   if (!target) return <NotFound />;
-  return <Navigate to={`${target}${location.search}${location.hash}`} replace />;
+  const search =
+    location.search && target.includes("?")
+      ? `&${location.search.replace(/^\?/, "")}`
+      : location.search;
+  return <Navigate to={`${target}${search}${location.hash}`} replace />;
 }
 
 /**
@@ -307,7 +309,6 @@ export const appRoutes = (
       <Route path="/admin/voice/calls" element={<AdminVoice />} />
       <Route path="/admin/voice/health" element={<AdminVoice />} />
       <Route path="/admin/decision-models" element={<AdminDecisionModels />} />
-      <Route path="/admin/endpoints" element={<Endpoints />} />
       <Route path="/admin/api-keys" element={<ApiKeys />} />
       <Route path="/admin/api-keys/mcp" element={<ApiKeys />} />
       <Route path="/admin/connections" element={<ExternalConnections />} />
@@ -366,10 +367,6 @@ export const appRoutes = (
         as an agent id. */}
     <Route path="/sidekick/view" element={<SidekickView />} />
     <Route path="/sidekick/*" element={<SidekickPanel />} />
-    {/* The same two pages under the base an Easy Rider build
-        still loads (chat-routes.ts, LEGACY_SIDEKICK_ROUTE). */}
-    <Route path={LEGACY_SIDEKICK_VIEW_ROUTE} element={<SidekickView />} />
-    <Route path={`${LEGACY_SIDEKICK_ROUTE}/*`} element={<SidekickPanel />} />
     {/* A read-only copy open only to people signed in here: behind the app's
         sign-in, outside <Layout>, it asks for the copy's one-time code and
         leaves for the copy's own page (sharing/readonly/signin.ts). */}

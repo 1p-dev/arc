@@ -374,6 +374,179 @@ export type AgentEntryFileReadResult = {
   retired: string[];
 };
 
+type CachedAgentEntryFile = {
+  mtimeMs: number;
+  size: number;
+  ctimeMs: number;
+  ino: number;
+  dirName: string;
+  entry?: AgentEntry;
+  issue?: string;
+  retired: string[];
+};
+
+type CachedAgentsDirList = {
+  mtimeMs: number;
+  size: number;
+  ctimeMs: number;
+  ino: number;
+  dirNames: string[];
+};
+
+const agentEntryFileCache = new Map<string, CachedAgentEntryFile>();
+const agentsDirListCache = new Map<string, CachedAgentsDirList>();
+
+/** Drop cached per-agent file reads and directory listings (in-process writes / test isolation). */
+export function clearAgentEntryFilesCache(filePath?: string): void {
+  if (filePath === undefined) {
+    agentEntryFileCache.clear();
+    agentsDirListCache.clear();
+    return;
+  }
+  agentEntryFileCache.delete(filePath);
+  agentsDirListCache.delete(path.dirname(path.dirname(filePath)));
+}
+
+function statSignatureMatches(
+  cached: { mtimeMs: number; size: number; ctimeMs: number; ino: number },
+  stat: fs.Stats,
+): boolean {
+  return (
+    cached.mtimeMs === stat.mtimeMs &&
+    cached.size === stat.size &&
+    cached.ctimeMs === stat.ctimeMs &&
+    cached.ino === stat.ino
+  );
+}
+
+function parseAgentEntryFile(
+  filePath: string,
+  dirName: string,
+  raw: string,
+): Omit<CachedAgentEntryFile, "mtimeMs" | "size" | "ctimeMs" | "ino"> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    return { dirName, issue: `${filePath}: invalid JSON (${String(err)})`, retired: [] };
+  }
+  const wrapper = parsed as { schemaVersion?: unknown; agent?: unknown };
+  if (typeof wrapper !== "object" || wrapper === null || wrapper.agent === undefined) {
+    return { dirName, issue: `${filePath}: missing "agent" field`, retired: [] };
+  }
+  const validated = AgentEntrySchema.safeParse(readableAgentEntry(wrapper.agent));
+  if (!validated.success) {
+    const detail = validated.error.issues.map((iss) => `${iss.path.join(".") || "<root>"}: ${iss.message}`).join("; ");
+    return { dirName, issue: `${filePath}: schema validation failed (${detail})`, retired: [] };
+  }
+  const entry = validated.data as AgentEntry;
+  const canonicalEntryId = normalizeAgentId(entry.id);
+  if (
+    !isValidAgentId(entry.id) ||
+    !isValidAgentId(dirName) ||
+    entry.id !== canonicalEntryId ||
+    dirName !== canonicalEntryId
+  ) {
+    return {
+      dirName,
+      issue: `${filePath}: agent id "${entry.id}" does not match directory "${dirName}"`,
+      retired: [],
+    };
+  }
+  return {
+    dirName,
+    entry,
+    retired: retiredMemorySearchSettingsInAgentEntry(entry.id, wrapper.agent),
+  };
+}
+
+function readCachedAgentEntryFile(
+  filePath: string,
+  dirName: string,
+  fsModule: typeof fs,
+): Omit<CachedAgentEntryFile, "mtimeMs" | "size" | "ctimeMs" | "ino"> | null {
+  const useCache = fsModule === fs;
+  if (useCache) {
+    let stat: fs.Stats;
+    try {
+      stat = fsModule.statSync(filePath);
+    } catch {
+      agentEntryFileCache.delete(filePath);
+      return null;
+    }
+    const cached = agentEntryFileCache.get(filePath);
+    if (cached && cached.dirName === dirName && statSignatureMatches(cached, stat)) {
+      return cached;
+    }
+    let raw: string;
+    try {
+      raw = fsModule.readFileSync(filePath, "utf-8");
+    } catch {
+      agentEntryFileCache.delete(filePath);
+      return null;
+    }
+    const parsed = parseAgentEntryFile(filePath, dirName, raw);
+    agentEntryFileCache.set(filePath, {
+      mtimeMs: stat.mtimeMs,
+      size: stat.size,
+      ctimeMs: stat.ctimeMs,
+      ino: stat.ino,
+      ...parsed,
+    });
+    return parsed;
+  }
+
+  let raw: string;
+  try {
+    raw = fsModule.readFileSync(filePath, "utf-8");
+  } catch {
+    return null;
+  }
+  return parseAgentEntryFile(filePath, dirName, raw);
+}
+
+function listAgentDirNames(agentsDir: string, fsModule: typeof fs): string[] | null {
+  const useCache = fsModule === fs;
+  if (useCache) {
+    let dirStat: fs.Stats;
+    try {
+      dirStat = fsModule.statSync(agentsDir);
+    } catch {
+      agentsDirListCache.delete(agentsDir);
+      return null;
+    }
+    const cached = agentsDirListCache.get(agentsDir);
+    if (cached && statSignatureMatches(cached, dirStat)) {
+      return cached.dirNames;
+    }
+    let dirs: fs.Dirent[];
+    try {
+      dirs = fsModule.readdirSync(agentsDir, { withFileTypes: true });
+    } catch {
+      agentsDirListCache.delete(agentsDir);
+      return null;
+    }
+    const dirNames = dirs.filter((dirent) => dirent.isDirectory()).map((dirent) => dirent.name);
+    agentsDirListCache.set(agentsDir, {
+      mtimeMs: dirStat.mtimeMs,
+      size: dirStat.size,
+      ctimeMs: dirStat.ctimeMs,
+      ino: dirStat.ino,
+      dirNames,
+    });
+    return dirNames;
+  }
+
+  try {
+    return fsModule
+      .readdirSync(agentsDir, { withFileTypes: true })
+      .filter((dirent) => dirent.isDirectory())
+      .map((dirent) => dirent.name);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Scan <state>/agents/<dir>/agent.json. Invalid files (bad JSON, schema
  * failure, id/dir mismatch) are skipped with an issue string -- one bad file
@@ -385,56 +558,24 @@ export function listAgentEntryFiles(
 ): AgentEntryFileReadResult {
   const result: AgentEntryFileReadResult = { entries: [], issues: [], retired: [] };
   const agentsDir = resolveAgentsDir(env);
-  let dirs: fs.Dirent[];
-  try {
-    dirs = fsModule.readdirSync(agentsDir, { withFileTypes: true });
-  } catch {
+  const dirNames = listAgentDirNames(agentsDir, fsModule);
+  if (!dirNames) {
     return result;
   }
-  for (const dirent of dirs) {
-    if (!dirent.isDirectory()) {
-      continue;
-    }
-    const filePath = path.join(agentsDir, dirent.name, AGENT_FILE_BASENAME);
-    let raw: string;
-    try {
-      raw = fsModule.readFileSync(filePath, "utf-8");
-    } catch {
+  for (const dirName of dirNames) {
+    const filePath = path.join(agentsDir, dirName, AGENT_FILE_BASENAME);
+    const parsed = readCachedAgentEntryFile(filePath, dirName, fsModule);
+    if (!parsed) {
       continue; // no agent.json in this dir -- normal for unmigrated agents
     }
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(raw);
-    } catch (err) {
-      result.issues.push(`${filePath}: invalid JSON (${String(err)})`);
+    if (parsed.issue) {
+      result.issues.push(parsed.issue);
       continue;
     }
-    const wrapper = parsed as { schemaVersion?: unknown; agent?: unknown };
-    if (typeof wrapper !== "object" || wrapper === null || wrapper.agent === undefined) {
-      result.issues.push(`${filePath}: missing "agent" field`);
-      continue;
+    if (parsed.entry) {
+      result.entries.push(structuredClone(parsed.entry));
+      result.retired.push(...parsed.retired);
     }
-    const validated = AgentEntrySchema.safeParse(readableAgentEntry(wrapper.agent));
-    if (!validated.success) {
-      const detail = validated.error.issues
-        .map((iss) => `${iss.path.join(".") || "<root>"}: ${iss.message}`)
-        .join("; ");
-      result.issues.push(`${filePath}: schema validation failed (${detail})`);
-      continue;
-    }
-    const entry = validated.data as AgentEntry;
-    const canonicalEntryId = normalizeAgentId(entry.id);
-    if (
-      !isValidAgentId(entry.id) ||
-      !isValidAgentId(dirent.name) ||
-      entry.id !== canonicalEntryId ||
-      dirent.name !== canonicalEntryId
-    ) {
-      result.issues.push(`${filePath}: agent id "${entry.id}" does not match directory "${dirent.name}"`);
-      continue;
-    }
-    result.entries.push(entry);
-    result.retired.push(...retiredMemorySearchSettingsInAgentEntry(entry.id, wrapper.agent));
   }
   return result;
 }
@@ -451,21 +592,11 @@ export function readAgentEntryFile(agentId: string, env: NodeJS.ProcessEnv = pro
   if (!isValidAgentId(agentId) || agentId !== normalizeAgentId(agentId)) {
     return undefined;
   }
-  try {
-    const raw = fs.readFileSync(agentFilePath(agentId, env), "utf-8");
-    const agent = (JSON.parse(raw) as { agent?: unknown })?.agent;
-    const validated = AgentEntrySchema.safeParse(readableAgentEntry(agent));
-    if (!validated.success) {
-      return undefined;
-    }
-    const entry = validated.data as AgentEntry;
-    if (!isValidAgentId(entry.id) || entry.id !== normalizeAgentId(entry.id)) {
-      return undefined;
-    }
-    return entry.id === agentId ? entry : undefined;
-  } catch {
+  const parsed = readCachedAgentEntryFile(agentFilePath(agentId, env), agentId, fs);
+  if (!parsed || parsed.issue || !parsed.entry || parsed.entry.id !== agentId) {
     return undefined;
   }
+  return structuredClone(parsed.entry);
 }
 
 /**
@@ -1141,8 +1272,12 @@ export function stageAgentEntryFileChanges(params: {
       mutationOrder.length = 0;
       createdAgentDirs.clear();
       createdAgentsDir = false;
+      clearAgentEntryFilesCache();
     },
-    rollback,
+    rollback: () => {
+      rollback();
+      clearAgentEntryFilesCache();
+    },
   };
 }
 
@@ -1176,6 +1311,7 @@ export function writeAgentEntryFileIfChanged(entry: AgentEntry, env: NodeJS.Proc
   const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
   fs.writeFileSync(tmp, next, "utf-8");
   fs.renameSync(tmp, filePath);
+  clearAgentEntryFilesCache(filePath);
   return true;
 }
 
@@ -1191,11 +1327,13 @@ export function deleteAgentEntryFile(agentId: string, env: NodeJS.ProcessEnv = p
   if (!id) {
     return;
   }
+  const filePath = agentFilePath(id, env);
   try {
-    fs.unlinkSync(agentFilePath(id, env));
+    fs.unlinkSync(filePath);
   } catch {
     // already gone -- fine
   }
+  clearAgentEntryFilesCache(filePath);
   try {
     writeAgentDeletionTombstone(id, env);
   } catch {

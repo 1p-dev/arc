@@ -35,6 +35,7 @@ import { listAgentIds } from "../agents/agent-scope.js";
 import { startAuthHealthCheck } from "../agents/auth-profiles/auth-health.js";
 import { prepareAuthProfilesForBoot } from "../agents/auth-profiles/boot-prepare.js";
 import { reconcileAuthProfileRegistrations } from "../agents/auth-profiles/registration-reconcile.js";
+import { installPlayerOnePlanModels } from "../agents/providers/player-one-plans.js";
 import { resolveDefaultAgentId, resolveDefaultAgentWorkspaceDirSync } from "../agents/registry/agent-workspace.js";
 import type { AgentProfile } from "../agents/registry/builtin-profiles.js";
 import { loadPreloadSkillsFromConfig, profilesForRegisteredAgents } from "../agents/registry/profiles.js";
@@ -45,7 +46,10 @@ import { ensureOrchestrationSkills } from "../agents/skills/sync.js";
 import { resolvePlayerOneBundledContentDir } from "../canon/bundled-content-dir.js";
 import { resolvePlayerOneConfigPath, resolvePlayerOneStateDir, playerOneWorkspaceStatePath } from "../canon/paths.js";
 import { confirmCatalogueCacheOnce } from "../catalog/catalogue-cache.js";
-import { startGatewayModelCatalogueRefresh } from "../catalog/catalogue-gateway.js";
+import {
+  reloadAfterPlayerOnePlanModelChange,
+  startGatewayModelCatalogueRefresh,
+} from "../catalog/catalogue-gateway.js";
 import { checkAndFixModelRouting } from "../catalog/model-routing-check.js";
 import { sessionIndexReconcileProjectMirror } from "../chat-catalog/session-index.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
@@ -72,6 +76,7 @@ import {
 } from "../infra/boot-state.js";
 import { startEventLoopMonitor } from "../infra/event-loop-monitor.js";
 import { captureHeapSnapshot, pruneHeapSnapshots, startHeapSnapshotRetentionTimer } from "../infra/heap-snapshot.js";
+import { registerSteadyReportListener } from "../infra/steady-block-profiler.js";
 import { initialiseFoldEndpointCredentials } from "../knowledge/fold-endpoint-credentials.js";
 import { getPlayerOneBuildInfo } from "../platform/build-info.js";
 import { startComponentVersionRefresh } from "../platform/component-versions.js";
@@ -194,6 +199,11 @@ export function runPlayerOneBootSequence({
     bootTime("config-lock:sweep-candidates", () => sweepDeadConfigLockCandidates(resolvePlayerOneConfigPath(), signal)),
   );
   bootTimeSync("model-catalogue:confirm", () => confirmCatalogueCacheOnce(log));
+  // A Player One AI plan's model, when a plan check stored one: the provider's one row from the first read, and a
+  // later check that changes it reloads what reads the catalogue, as a refresh's change does (A-1201-11).
+  bootTimeSync("player-one-plans:model", () =>
+    installPlayerOnePlanModels(() => reloadAfterPlayerOnePlanModelChange(log)),
+  );
   // Then check the published catalogue in the background, now and every 30
   // minutes; a newer verified one replaces it without a restart.
   startGatewayModelCatalogueRefresh(log);
@@ -226,8 +236,16 @@ export function runPlayerOneBootSequence({
   // function, and the interval used to be created inline with nothing to stop
   // the second one (#685).
   startEventLoopMonitor(log);
+  // Wake open `report:steady-block` waits (or fall back to `diagnostics.reportOwner`) when a steady-block report lands.
+  // Idempotent across SIGUSR1 reloads; lazy `.runtime.ts` keeps boot's static graph unchanged.
+  registerSteadyReportListener(async (notice) => {
+    const { notifySteadyBlockReport } = await import("./steady-block-report-notify.runtime.js");
+    await notifySteadyBlockReport(notice);
+  });
 
-  bootTimeSync("plugin-events:init", () => initializePluginEvents({ logger: log }));
+  bootTimeSync("plugin-events:init", () =>
+    initializePluginEvents({ logger: log, watchIgnore: cfg.workspaces?.watchIgnore }),
+  );
 
   // Component-versions cache (Runtime / Orchestrator / Fold / Voice /
   // Search). Module-scoped, no disk persistence -- cleared automatically

@@ -67,6 +67,7 @@ export function buildXaiImageGenerationProvider(): ImageGenerationProvider {
   return {
     id: "xai",
     label: "xAI",
+    supportsVirtualTransport: true,
     get defaultModel() {
       return xaiImageModels()[0];
     },
@@ -98,7 +99,7 @@ export function buildXaiImageGenerationProvider(): ImageGenerationProvider {
         throw new Error("xAI image generation provider does not support reference-image edits");
       }
       // The xAI connection's key and endpoint, resolved by the runtime (plan one-provider-connection, phase 5).
-      const { apiKey, baseUrl } = imageConnection(req, XAI_DEFAULT_IMAGE_BASE_URL);
+      const { apiKey, baseUrl, wireModelId, fetch: fetchFn } = imageConnection(req, XAI_DEFAULT_IMAGE_BASE_URL);
 
       const model = xaiRequestImageModel(req.model);
       const controller = new AbortController();
@@ -109,7 +110,7 @@ export function buildXaiImageGenerationProvider(): ImageGenerationProvider {
           : undefined;
 
       const body: Record<string, unknown> = {
-        model,
+        model: wireModelId ?? model,
         prompt: req.prompt,
         n: Math.min(req.count ?? 1, 4),
         response_format: "b64_json",
@@ -121,7 +122,7 @@ export function buildXaiImageGenerationProvider(): ImageGenerationProvider {
         body.resolution = req.resolution.toLowerCase();
       }
 
-      const response = await fetch(`${baseUrl}/images/generations`, {
+      const response = await (fetchFn ?? fetch)(`${baseUrl}/images/generations`, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${apiKey}`,

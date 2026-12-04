@@ -1,5 +1,6 @@
 import type { Server as HttpServer } from "node:http";
 import type { WebSocketServer } from "ws";
+import { getBrowserControlState, stopBrowserControlService } from "../browser/control-service.js";
 import { stopAllBrowserLoginSessions } from "../browser/human-login.js";
 import type { CanvasHostHandler, CanvasHostServer } from "../canvas-host/server.js";
 import { type ChannelId, listChannelPlugins } from "../channels/plugins/index.js";
@@ -10,6 +11,7 @@ import type { SentryRunner } from "../infra/sentry-runner.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { PluginServicesHandle } from "../plugins/services.js";
 import type { BootJobs } from "./boot-jobs.js";
+import { CLOSE_CGROUP_STOP_GRACE_MS, terminateSystemdCgroupChildren } from "./cgroup-shutdown.js";
 import {
   boundedCloseStep,
   CLOSE_BROWSER_STEP_BUDGET_MS,
@@ -62,6 +64,7 @@ export function createGatewayCloseHandler(params: {
   heartbeatUnsub: (() => void) | null;
   resourcePressureUnsub: (() => void) | null;
   resourceDiskUnsub: (() => void) | null;
+  diskHoldNoticesUnsub?: (() => void) | null;
   credentialDegradationUnsub?: (() => void) | null;
   providerTerminalUnsub?: (() => void) | null;
   providerDiscoveryUnsub?: (() => void) | null;
@@ -75,6 +78,16 @@ export function createGatewayCloseHandler(params: {
   clients: Set<{ socket: { close: (code: number, reason: string) => void } }>;
   configReloader: { stop: () => Promise<void> };
   browserControl: { stop: () => Promise<void> } | null;
+  /** Stop supervised permanent host apps on full gateway shutdown (never on in-process restart). */
+  hostAppsStop?: (() => Promise<void>) | null;
+  /**
+   * Under systemd KillMode=mixed, SIGTERM any remaining processes in our own
+   * `.service` cgroup after host apps stop so children the gateway does not
+   * signal directly (e.g. non-isolated ACP adapters, Sidekick bridges, or exec
+   * children like git) still get SIGTERM before systemd's SIGKILL backstop.
+   * Defaults to `terminateSystemdCgroupChildren`; pass `null` to skip in tests.
+   */
+  cgroupChildrenStop?: (() => Promise<void>) | null;
   wss: WebSocketServer;
   httpServer: HttpServer;
   httpServers?: HttpServer[];
@@ -272,6 +285,13 @@ export function createGatewayCloseHandler(params: {
           /* ignore */
         }
       }
+      if (params.diskHoldNoticesUnsub) {
+        try {
+          params.diskHoldNoticesUnsub();
+        } catch {
+          /* ignore */
+        }
+      }
       if (params.credentialDegradationUnsub) {
         try {
           params.credentialDegradationUnsub();
@@ -356,8 +376,55 @@ export function createGatewayCloseHandler(params: {
       const browserBudgetMs = restartExpectedMs === null ? timing.browserStepBudgetMs : Number.POSITIVE_INFINITY;
       await boundedCloseStep("browser login stop", browserBudgetMs, () => stopAllBrowserLoginSessions());
       const browserControl = params.browserControl;
-      if (browserControl) {
-        await boundedCloseStep("browser control stop", browserBudgetMs, () => browserControl.stop());
+      if (browserControl || getBrowserControlState()) {
+        await boundedCloseStep("browser control stop", browserBudgetMs, async () => {
+          // Start the in-process control service stop first (synchronously
+          // marking its tracked browsers stop-requested) and run
+          // browserControl.stop() alongside it inside the shared budget so a
+          // slow or hung service stop cannot starve the HTTP server teardown.
+          const stops: Promise<void>[] = [];
+          if (getBrowserControlState()) {
+            stops.push(
+              (async () => {
+                try {
+                  await stopBrowserControlService();
+                } catch (err) {
+                  warnStep("browser control service stop", err);
+                }
+              })(),
+            );
+          }
+          if (browserControl) {
+            stops.push(
+              (async () => {
+                try {
+                  await browserControl.stop();
+                } catch (err) {
+                  warnStep("browser control stop", err);
+                }
+              })(),
+            );
+          }
+          await Promise.allSettled(stops);
+        });
+      }
+      // Tear down supervised host apps (including any local router) only on
+      // full gateway shutdown, AFTER the run-loop drain and session-input stop
+      // have completed. In-process SIGUSR1 reloads keep hosted apps alive.
+      if (restartExpectedMs === null && params.hostAppsStop) {
+        const hostAppsStop = params.hostAppsStop;
+        await boundedCloseStep("host apps stop", timing.stepBudgetMs, () => hostAppsStop());
+      }
+      // Under KillMode=mixed, give any remaining processes in our own systemd
+      // service cgroup (non-isolated ACP adapters, Sidekick bridges, exec
+      // children such as git) a SIGTERM + bounded grace wait before exit so
+      // they can clean up instead of hitting systemd's final SIGKILL directly.
+      const cgroupChildrenStop =
+        params.cgroupChildrenStop === undefined
+          ? () => terminateSystemdCgroupChildren({ waitMs: CLOSE_CGROUP_STOP_GRACE_MS })
+          : params.cgroupChildrenStop;
+      if (restartExpectedMs === null && cgroupChildrenStop) {
+        await boundedCloseStep("cgroup children stop", CLOSE_CGROUP_STOP_GRACE_MS + 500, () => cgroupChildrenStop());
       }
     } finally {
       // Listener teardown must run no matter what failed above: the socket

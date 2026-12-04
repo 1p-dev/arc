@@ -104,6 +104,12 @@ describe("the tools a request calls", () => {
       "tools_call",
       "teammate",
     ]);
+    expect(
+      calledToolNames(call({ name: "tools_call", arguments: { name: "mcp__player-one__teammate", arguments: {} } })),
+    ).toEqual(["tools_call", "teammate"]);
+    expect(
+      calledToolNames(call({ name: "tools_call", arguments: { name: "mcp_player-one_journal", arguments: {} } })),
+    ).toEqual(["tools_call", "journal"]);
   });
 
   it("are tools_call alone when what it names is not a name", () => {

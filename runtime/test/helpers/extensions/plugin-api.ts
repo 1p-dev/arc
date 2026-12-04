@@ -14,6 +14,7 @@ export function createTestPluginApi(api: TestPluginApiInput): PlayerOnePluginApi
     registerGatewayMethod() {},
     registerCli() {},
     registerService() {},
+    registerPreListenTask() {},
     registerProvider() {},
     registerProviderAttachment() {},
     registerSpeechProvider() {},

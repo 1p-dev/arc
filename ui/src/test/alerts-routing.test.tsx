@@ -1,3 +1,5 @@
+/** @vitest-environment jsdom */
+
 import type { ReactNode } from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
@@ -8,14 +10,14 @@ const mocks = vi.hoisted(() => {
   const request = vi.fn();
   return {
     request,
-    gateway: { request },
+    gateway: { request, on: () => () => {} },
     operatorRequests: {
       requests: [] as unknown[],
       notices: [] as unknown[],
       respond: vi.fn(async () => true),
       cancel: vi.fn(async () => true),
     },
-    tabRoute: { tab: "routing" as const, setTab: vi.fn() },
+    tabRoute: { tab: "modes" as const, setTab: vi.fn() },
   };
 });
 
@@ -68,42 +70,116 @@ vi.mock("@/lib/tab-routes", () => ({
   useTabRoute: () => mocks.tabRoute,
 }));
 
-describe("Alerts routing canonical writes (N-08 P2-2)", () => {
+const DECLARATIONS = [
+  {
+    id: "in-app",
+    label: "In-app bell",
+    addressing: { kind: "self-registered", unit: "browser" },
+    payload: { content: "full", markdown: true },
+    answering: { modes: ["open-item"] },
+    canUpdate: true,
+    navigation: { openItem: true, openChat: true, openFreshChat: true },
+    testable: true,
+    availability: { ok: true },
+  },
+  {
+    id: "telegram",
+    label: "Telegram",
+    addressing: { kind: "configured", fields: [{ key: "chat_id", label: "Chat ID" }], multiple: true },
+    payload: { content: "full", markdown: true },
+    answering: { modes: ["buttons", "native-reply"] },
+    canUpdate: true,
+    navigation: { openItem: false, openChat: false, openFreshChat: false },
+    testable: true,
+    availability: { ok: true },
+  },
+  {
+    id: "slack",
+    label: "Slack",
+    addressing: { kind: "configured", fields: [{ key: "user_id", label: "Slack user ID" }], multiple: true },
+    payload: { content: "full", markdown: true },
+    answering: { modes: ["buttons", "native-reply"] },
+    canUpdate: true,
+    navigation: { openItem: false, openChat: false, openFreshChat: false },
+    testable: true,
+    availability: { ok: true },
+  },
+  {
+    id: "whatsapp",
+    label: "WhatsApp",
+    addressing: { kind: "configured", fields: [{ key: "jid", label: "JID" }], multiple: true },
+    payload: { content: "full", markdown: false },
+    answering: { modes: ["native-reply"] },
+    canUpdate: false,
+    navigation: { openItem: false, openChat: false, openFreshChat: false },
+    testable: true,
+    availability: { ok: true },
+  },
+];
+
+describe("Alerts routing canonical writes (N-08 / N-11)", () => {
   beforeEach(() => {
     mocks.request.mockReset();
   });
 
-  it("reads legacy critical routing and writes canonical urgent while clearing critical on toggle", async () => {
-    let config: { channels: Record<string, Array<Record<string, string>>>; routing: Record<string, string[]> } = {
-      channels: {
-        telegram: [{ chat_id: "100" }],
-        slack: [{ user_id: "U100" }],
-      },
+  it("writes canonical urgent/normal/low mode routing via contacts.modes.update", async () => {
+    let mode = {
+      id: "current",
+      contactId: "contact_op",
+      name: "Current",
+      builtIn: true,
       routing: {
-        critical: ["telegram"],
-        normal: ["telegram"],
-        fyi: ["telegram"],
+        urgent: { channels: ["telegram"], strategy: "all-at-once" },
+        normal: { channels: ["telegram"], strategy: "all-at-once" },
+        low: { channels: ["telegram"], strategy: "all-at-once" },
       },
+      instructions: "",
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
     };
 
     mocks.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
-      if (method === "operator.getConfig") {
-        return { ok: true, payload: config };
+      if (method === "notifications.channels.list") return { ok: true, payload: { channels: DECLARATIONS } };
+      if (method === "contacts.operator.get") {
+        return {
+          ok: true,
+          payload: {
+            contact: {
+              id: "contact_op",
+              channels: [
+                { id: "r_tg", channel: "telegram", address: "100", verified: true, verifiedBy: "operator" },
+                { id: "r_sl", channel: "slack", address: "U100", verified: true, verifiedBy: "operator" },
+              ],
+            },
+          },
+        };
+      }
+      if (method === "contacts.modes.list") {
+        return {
+          ok: true,
+          payload: {
+            contactId: "contact_op",
+            modes: [mode],
+            active: {
+              contactId: "contact_op",
+              modeId: "current",
+              modeName: "Current",
+              setBy: { kind: "operator", label: "You" },
+              setAt: "2026-12-01T00:00:00.000Z",
+            },
+          },
+        };
+      }
+      if (method === "contacts.modes.update") {
+        mode = {
+          ...mode,
+          routing: params?.routing as typeof mode.routing,
+          updatedAt: "2026-12-01T00:05:00.000Z",
+        };
+        return { ok: true, payload: { mode, warnings: [] } };
       }
       if (method === "operator.listRequests") {
         return { ok: true, payload: { requests: [] } };
-      }
-      if (method === "operator.setConfig") {
-        const incoming = (params?.routing ?? {}) as Record<string, string[]>;
-        const nextRouting: Record<string, string[]> = { ...config.routing, ...incoming };
-        if ("urgent" in incoming) {
-          delete nextRouting.critical;
-        }
-        if ("low" in incoming) {
-          delete nextRouting.fyi;
-        }
-        config = { ...config, routing: nextRouting };
-        return { ok: true, payload: config };
       }
       return { ok: true, payload: {} };
     });
@@ -114,53 +190,78 @@ describe("Alerts routing canonical writes (N-08 P2-2)", () => {
       </MemoryRouter>,
     );
 
-    const urgentHeading = await screen.findByText("Urgent");
-    const urgentCard = urgentHeading.closest("div.rounded-lg") as HTMLElement;
-    expect(urgentCard).not.toBeNull();
-
-    // Telegram starts enabled from legacy `critical`, Slack starts off.
-    expect(within(urgentCard).getByRole("button", { name: "Telegram" })).toHaveAttribute("title", "Click to remove");
-    const slackButton = within(urgentCard).getByRole("button", { name: "Slack" });
-    expect(slackButton).toHaveAttribute("title", "Click to add");
-
+    const urgentRow = await screen.findByTestId("mode-level-urgent");
+    const slackButton = within(urgentRow).getByRole("button", { name: /Slack/i });
     fireEvent.click(slackButton);
+    fireEvent.click(screen.getByRole("button", { name: /Save changes/i }));
 
     await waitFor(() => {
-      expect(mocks.request).toHaveBeenCalledWith("operator.setConfig", {
-        routing: { urgent: ["telegram", "slack"] },
-      });
+      expect(mocks.request).toHaveBeenCalledWith(
+        "contacts.modes.update",
+        expect.objectContaining({
+          modeId: "current",
+          routing: expect.objectContaining({
+            urgent: expect.objectContaining({ channels: ["telegram", "slack"], strategy: "all-at-once" }),
+            normal: expect.objectContaining({ channels: ["telegram"], strategy: "all-at-once" }),
+            low: expect.objectContaining({ channels: ["telegram"], strategy: "all-at-once" }),
+          }),
+        }),
+      );
     });
-
-    await waitFor(() => {
-      expect(within(urgentCard).getByRole("button", { name: "Slack" })).toHaveAttribute("title", "Click to remove");
-    });
-    expect(config.routing).toEqual({
-      urgent: ["telegram", "slack"],
-      normal: ["telegram"],
-      fyi: ["telegram"],
-    });
-    expect(config.routing).not.toHaveProperty("critical");
   });
 
-  it("shows a warning notice when operator.getConfig reports unverified operator card rows", async () => {
+  it("shows a warning notice when operator card has unverified rows", async () => {
     mocks.request.mockImplementation(async (method: string) => {
-      if (method === "operator.getConfig") {
+      if (method === "notifications.channels.list") return { ok: true, payload: { channels: DECLARATIONS } };
+      if (method === "contacts.operator.get") {
         return {
           ok: true,
           payload: {
-            channels: { telegram: [{ chat_id: "100" }] },
-            routing: { urgent: ["telegram"], normal: ["telegram"], low: ["telegram"] },
-            unverifiedChannels: [
+            contact: {
+              id: "contact_op",
+              channels: [
+                { id: "r_tg", channel: "telegram", address: "100", verified: true, verifiedBy: "operator" },
+                {
+                  id: "cch_wa_1",
+                  channel: "whatsapp",
+                  address: "+15550100001",
+                  label: "mobile",
+                  verified: false,
+                  verifiedBy: null,
+                },
+              ],
+            },
+          },
+        };
+      }
+      if (method === "contacts.modes.list") {
+        return {
+          ok: true,
+          payload: {
+            contactId: "contact_op",
+            modes: [
               {
-                id: "cch_wa_1",
-                channel: "whatsapp",
-                address: "+15550100001",
-                label: "mobile",
-                verified: false,
-                verifiedBy: null,
-                carriesRouting: true,
+                id: "current",
+                contactId: "contact_op",
+                name: "Current",
+                builtIn: true,
+                routing: {
+                  urgent: { channels: ["telegram"], strategy: "all-at-once" },
+                  normal: { channels: ["telegram"], strategy: "all-at-once" },
+                  low: { channels: ["telegram"], strategy: "all-at-once" },
+                },
+                instructions: "",
+                createdAt: "2026-12-01T00:00:00.000Z",
+                updatedAt: "2026-12-01T00:00:00.000Z",
               },
             ],
+            active: {
+              contactId: "contact_op",
+              modeId: "current",
+              modeName: "Current",
+              setBy: { kind: "operator", label: "You" },
+              setAt: "2026-12-01T00:00:00.000Z",
+            },
           },
         };
       }

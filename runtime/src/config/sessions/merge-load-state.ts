@@ -59,12 +59,20 @@ const LIVE_ROW_OWNS = [
   // The `pins` tool writes this mid-run too: a session pins for itself in its
   // own turn, and a run-start snapshot would put the old list back.
   "pins",
+  // Armed on compaction completion and cleared mid-run by `pins(action="confirm")`.
+  "postCompactionHold",
   // `teammate` start appends to it during the starter's own turn.
   "arcTeamsLed",
   // The keys a harness was started with are written in the spawn, before its first turn.
   "harnessKeys",
+  // One-job peer pairing written at `teammate(action="start", pairWith=...)` (`sessions/paired-session.ts`).
+  "pairedWith",
   // The account the harness pool serves the session's key on, written while the harness runs (`harness-pool/session-pin.ts`).
   "harnessAccounts",
+  // The account pool bound to this session/task and who assigned it, written out of band via partial updates.
+  "poolId",
+  "poolAssignedBy",
+  "poolCoversChildren",
   // The operator's go-ahead for an arc, set or withdrawn by `arc.approve` while its top chat may be mid-run.
   "arcApprovedAt",
   ...LIVE_ROW_PLACE_FIELDS,

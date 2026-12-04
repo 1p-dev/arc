@@ -6,6 +6,12 @@ import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-man
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { takeBusiestLoopHolderSinceLastRead } from "../infra/loop-holders.js";
 import { openSessionManagerOffLoop } from "./session-manager-open.js";
+import {
+  getSessionTranscriptSeqForEntry,
+  getSessionTranscriptSeqSeedCacheStatsForTest,
+  installSessionTranscriptSeqTracker,
+  resetSessionTranscriptSeqSeedCacheForTest,
+} from "./transcript-seq.js";
 
 /**
  * The 0.3.197 block, at the tenant's shape.
@@ -336,5 +342,49 @@ describe("openSessionManagerOffLoop", () => {
         Object.defineProperty(SessionManager, "length", original);
       }
     }
+  });
+
+  it("seeds the transcript-seq cache off-loop during open so subsequent appends avoid sync full-file reads", async () => {
+    resetSessionTranscriptSeqSeedCacheForTest();
+    const file = path.join(root, "seed-from-open.jsonl");
+    const header = {
+      type: "session",
+      version: 3,
+      id: "00000000-0000-4000-8000-000000000002",
+      timestamp: new Date(0).toISOString(),
+      cwd: root,
+    };
+    const rows = [
+      {
+        type: "message",
+        id: "00000001",
+        parentId: null,
+        timestamp: new Date(1000).toISOString(),
+        message: { role: "user", content: "first" },
+      },
+      {
+        type: "label",
+        id: "00000002",
+        parentId: "00000001",
+        timestamp: new Date(2000).toISOString(),
+        targetId: "00000001",
+        label: "pin",
+      },
+      {
+        type: "message",
+        id: "00000003",
+        parentId: "00000002",
+        timestamp: new Date(3000).toISOString(),
+        message: { role: "assistant", content: [{ type: "text", text: "second" }] },
+      },
+    ];
+    fs.writeFileSync(file, `${[header, ...rows].map((row) => JSON.stringify(row)).join("\n")}\n`, "utf-8");
+
+    const opened = await openSessionManagerOffLoop(file, "turn:session-load");
+    expect(opened.path).toBe("preloaded");
+    installSessionTranscriptSeqTracker(opened.manager);
+    const id = opened.manager.appendMessage({ role: "user", content: "third", timestamp: 4000 });
+    expect(getSessionTranscriptSeqForEntry(opened.manager, id)).toBe(3);
+    expect(getSessionTranscriptSeqSeedCacheStatsForTest().fullScans).toBe(0);
   });
 });

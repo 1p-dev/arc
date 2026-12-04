@@ -17,15 +17,53 @@ import {
   type AgentUseState,
   resolveAgentUse,
 } from "../../canon/agent-use.js";
+import { isMachineSignInProvider } from "../../canon/machine-sign-in.js";
 import { curatedProviderAccount } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveProviderAgentUseSwitchWithPlugin } from "../../plugins/provider-runtime.js";
 import { updateAuthProfileStoreWithLock } from "./store.js";
 import type { AuthProfileCredential, AuthProfileStore } from "./types.js";
 
-/** Whether this account is a sign-in, which carries the switch. */
-export function carriesAgentUseSwitch(entry: AuthProfileCredential | undefined): boolean {
-  return entry?.type === "oauth" || entry?.type === "token" || entry?.type === "machine";
+type VirtualAccountAgentUseMeta = {
+  accountKind?: "api" | "subscription" | "included";
+};
+
+/**
+ * Reads optional virtual-account transport fields carried on a routed credential (`via` + canon `accountKind`)
+ * without coupling this module to the adapter seam.
+ */
+function readVirtualAccountAgentUseMeta(
+  entry: AuthProfileCredential | undefined,
+): VirtualAccountAgentUseMeta | undefined {
+  if (!entry || typeof entry !== "object") {
+    return undefined;
+  }
+  const raw = entry as AuthProfileCredential & { via?: unknown; accountKind?: unknown };
+  if (!raw.via || typeof raw.via !== "object" || Array.isArray(raw.via)) {
+    return undefined;
+  }
+  const kind = raw.accountKind;
+  const accountKind = kind === "api" || kind === "subscription" || kind === "included" ? kind : undefined;
+  return accountKind ? { accountKind } : {};
+}
+
+/** Whether this account is a sign-in (direct or routed virtual subscription/included), which carries the switch. */
+export function carriesAgentUseSwitch(
+  entry: AuthProfileCredential | undefined,
+  store?: Pick<AuthProfileStore, "profiles" | "agentUse">,
+  profileId?: string,
+): boolean {
+  if (entry?.type === "oauth" || entry?.type === "token" || entry?.type === "machine") {
+    return true;
+  }
+  const virtualMeta = readVirtualAccountAgentUseMeta(entry);
+  if (virtualMeta) {
+    if (virtualMeta.accountKind === "subscription" || virtualMeta.accountKind === "included") {
+      return true;
+    }
+    return Boolean(profileId && store?.agentUse?.[profileId] !== undefined);
+  }
+  return false;
 }
 
 /**
@@ -70,10 +108,26 @@ export function agentUseOfProvider(provider: string, setting: AgentUseSetting | 
 /** An account's switch as the store holds it, or undefined for an account that is no sign-in (or is not there). */
 export function accountAgentUse(store: AuthProfileStore, profileId: string): AgentUseState | undefined {
   const entry = store.profiles[profileId];
-  if (!entry || !carriesAgentUseSwitch(entry)) {
+  if (!entry) {
     return undefined;
   }
-  return agentUseOfProvider(entry.provider, store.agentUse?.[profileId]);
+  if (entry.type === "oauth" || entry.type === "token" || entry.type === "machine") {
+    return agentUseOfProvider(entry.provider, store.agentUse?.[profileId]);
+  }
+  const setting = store.agentUse?.[profileId];
+  const virtualMeta = readVirtualAccountAgentUseMeta(entry);
+  if (virtualMeta) {
+    if (virtualMeta.accountKind !== "subscription" && virtualMeta.accountKind !== "included" && !setting) {
+      return undefined;
+    }
+    // A machine-sign-in provider's off-by-default switch is scoped strictly to `type: "machine"` credentials;
+    // routed virtual accounts follow standard `accountKind` and operator settings.
+    if (isMachineSignInProvider(entry.provider)) {
+      return resolveAgentUse(setting ? { setting } : {});
+    }
+    return agentUseOfProvider(entry.provider, setting);
+  }
+  return undefined;
 }
 
 /** Whether agents may use this account: yes for one with no switch (a key), else what its switch says. */
@@ -107,7 +161,7 @@ export async function setAccountAgentUse(
         refused = "unknown_account";
         return false;
       }
-      if (!carriesAgentUseSwitch(entry)) {
+      if (!carriesAgentUseSwitch(entry, fresh, params.profileId)) {
         refused = "no_switch";
         return false;
       }

@@ -101,6 +101,14 @@ describe("SystemNoticeCard explicit notice visibility", () => {
   });
 
   // Lane W's live check, 23 Nov 2026: a harness chat that could not resume its session carried on fresh, unsaid.
+  it("renders a Player One AI plan's running-low notice as a status strip", () => {
+    const text = "Player One AI: 82% of this plan's weekly allowance is used. It resets 2026-12-04 12:00 UTC.";
+
+    render(<SystemNoticeCard system={{ type: "usage-notice", severity: "warn" }} text={text} />);
+
+    expect(screen.getByText(text).closest("[data-notice]")).not.toBeNull();
+  });
+
   it("renders a harness chat's fresh-session notice as a status strip", () => {
     const text = "Claude Code could not resume this chat's earlier session, so it started a new one, which has none of the earlier turns.";
 
@@ -134,6 +142,16 @@ describe("SystemNoticeCard explicit notice visibility", () => {
       name: "harness memory nudge",
       data: { source: "harness-nudge", rule: "R1" },
       text: "Arc reminded this coder to search memory: 40 tool calls without a memory search.",
+    },
+    {
+      name: "pre-compaction check started",
+      data: { source: "pre-compaction-check", event: "started", episodeId: "cmp-1" },
+      text: "Running pre-compaction pinned saves first (up to 1 minute), then compacting.",
+    },
+    {
+      name: "pre-compaction check skipped",
+      data: { source: "pre-compaction-check", event: "skipped", episodeId: "cmp-2", reason: "acp" },
+      text: "Compacting now, without the pinned saves first: this is a coding-harness chat.",
     },
     {
       name: "voice error",

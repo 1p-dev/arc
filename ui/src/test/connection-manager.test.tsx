@@ -143,4 +143,21 @@ describe("ConnectionManager", () => {
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
     expect(mocks.toast.warning).not.toHaveBeenCalled();
   });
+
+  it("dismisses an active connecting card immediately when a parallel auth refresh signs out", () => {
+    mocks.status = "connecting";
+    mocks.loading = true;
+    mocks.hasModels = null;
+
+    const view = renderConnectionManager();
+    settleConnectionCard();
+    expect(screen.getByRole("heading", { name: "Connecting" })).toBeInTheDocument();
+
+    // Parallel POST /api/auth/refresh returned 401: config cleared and socket disconnected.
+    mocks.configured = false;
+    mocks.status = "disconnected";
+    view.rerender(connectionManagerElement());
+
+    expect(screen.queryByRole("heading", { name: "Connecting" })).not.toBeInTheDocument();
+  });
 });

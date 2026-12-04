@@ -33,6 +33,7 @@ Talking with the operator
 - [ ] What they keep for themselves: what needs their word first, what they want told after, and how to reach them when they are away
 - [ ] Whether Sidekick is on their computer and browser (`oc_nodes` `devices`); if not, set it up with them now (`sidekick-setup`), since the arc does setup work in their accounts through it, asking once per job
 - [ ] How reviews are done, which models, and how big a round should be (else each lead judges), for their rules
+- [ ] Lead compaction (leads only, so each keeps room to hold its division): suggest trigger 90%, 20,000-token summary and idle 60% on 1M+ windows; under 1M, trigger 90%, idle 60% and the 10,000-token default summary
 
 The layout, confirmed before anything is built
 - [ ] The divisions, each with its purpose and its lead
@@ -50,6 +51,6 @@ Building
 - [ ] The operator's rules written, short, where each role will see them
 
 Starting
-- [ ] The operator's chat started, pinned with `arc-operator-chat` (with the `pre-compaction` trigger), the map and the operator's rules
-- [ ] Each division with work given its lead, pinned with `arc-lead` (with the `pre-compaction` trigger), its directive, its goal, the operator's rules for leads and its memory list; workers left to the leads to start
+- [ ] The operator's chat started, pinned with `arc-operator-chat` (`pre-compaction` and `post-compaction`), the map and the operator's rules (both `post-compaction`)
+- [ ] Each division with work given its lead, pinned with `arc-lead` (`pre-compaction` and `post-compaction`), and its directive, its goal, the operator's rules for leads and its memory list (all `post-compaction`), with `compaction` set to the agreed lead values (1M+: `triggerPercent: 90`, `summaryTokens: 20000`, `idleEnabled: true`, `idlePercent: 60`; under 1M: omit `summaryTokens`); workers left to the leads to start
 - [ ] The operator told where to find their chat and Live arc (`/apps/arc/arc-live`), where they watch the arc and answer its questions; then you end

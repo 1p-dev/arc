@@ -1,0 +1,174 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { DEFAULT_ACCOUNT_POOL_ID, listAccountPools, readAccountPool } from "../../agents/routing/pools-store.js";
+import { closeRoutingStore } from "../../agents/routing/store.js";
+import { createAccountWalk } from "../protocol-proxy-account-walk.js";
+import { readHarnessPoolRecord, writeHarnessPoolRecord } from "./list-store.js";
+import {
+  isSessionStaleOnMachine,
+  recordMachineQuotaExhausted,
+  recordMachineQuotaRenewed,
+  resetMachineFreshnessForTests,
+} from "./machine-sessions.js";
+import { resolveHarnessBoundPool, writeHarnessBinding } from "./pool-binding.js";
+
+describe("Mode 1 harness pool binding & legacy harnessPool:<name> migration", () => {
+  let stateDir: string;
+  let prevStateDir: string | undefined;
+
+  const store: AuthProfileStore = {
+    version: 1,
+    profiles: {
+      "anthropic:sub-1": {
+        type: "oauth",
+        provider: "anthropic",
+        access: "a1",
+        refresh: "r1",
+        expires: Date.now() + 3_600_000,
+      },
+      "anthropic:api-1": {
+        type: "api_key",
+        provider: "anthropic",
+        key: "sk-ant-test",
+      },
+    },
+  };
+
+  beforeEach(() => {
+    prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    stateDir = mkdtempSync(join(tmpdir(), "p3-1-harness-binding-"));
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
+    closeRoutingStore();
+    resetMachineFreshnessForTests();
+  });
+
+  afterEach(() => {
+    closeRoutingStore();
+    resetMachineFreshnessForTests();
+    if (prevStateDir === undefined) {
+      delete process.env.PLAYER_ONE_STATE_DIR;
+    } else {
+      process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
+    }
+    rmSync(stateDir, { recursive: true, force: true });
+  });
+
+  it("migrates unmodified legacy harnessPool:<name> directly to Default Pool", () => {
+    const first = resolveHarnessBoundPool({ harness: "claude", store });
+    expect(first.poolId).toBe(DEFAULT_ACCOUNT_POOL_ID);
+    expect(first.poolName).toBe("Default Pool");
+    expect(first.migrated).toBe(true);
+    expect(readHarnessPoolRecord("claude")?.poolId).toBe("default");
+
+    // Second read is idempotent.
+    const second = resolveHarnessBoundPool({ harness: "claude", store });
+    expect(second.poolId).toBe("default");
+    expect(second.migrated).toBe(false);
+  });
+
+  it("migrates customized legacy harnessPool:<name> into an auto-created named pool (e.g. Claude Code Pool)", () => {
+    writeHarnessPoolRecord("claude", {
+      accounts: [
+        { profileId: "anthropic:sub-1" },
+        {
+          profileId: "anthropic:api-1",
+          yes: { at: 1_700_000_000_000, via: "page", phrase: "pay_per_use" },
+        },
+      ],
+      reporting: "off",
+    });
+
+    const migrated = resolveHarnessBoundPool(
+      { harness: "claude", store },
+      { familyHarnessesOf: (p) => (p === "anthropic" ? ["claude"] : []) },
+    );
+    expect(migrated.migrated).toBe(true);
+    expect(migrated.poolId).toBe("claude-code-pool");
+    expect(migrated.poolName).toBe("Claude Code Pool");
+    expect(migrated.pool.accountOrder).toEqual(["anthropic:sub-1"]);
+    expect(readAccountPool("claude-code-pool")).toBeDefined();
+    expect(readHarnessPoolRecord("claude")).toMatchObject({
+      poolId: "claude-code-pool",
+      reporting: "off",
+    });
+
+    // Idempotent: second read does not create a duplicate pool.
+    const countBefore = listAccountPools().length;
+    const second = resolveHarnessBoundPool({ harness: "claude", store });
+    expect(second.poolId).toBe("claude-code-pool");
+    expect(second.migrated).toBe(false);
+    expect(listAccountPools().length).toBe(countBefore);
+  });
+
+  it("persists poolId, routingProfile, and Mode 2 defaultMachineId via writeHarnessBinding", () => {
+    writeHarnessBinding("codex", { poolId: "default", routingProfile: "codex-fast" });
+    expect(readHarnessPoolRecord("codex")).toMatchObject({
+      poolId: "default",
+      routingProfile: "codex-fast",
+    });
+
+    writeHarnessBinding("antigravity", { defaultMachineId: "node-workstation" });
+    expect(readHarnessPoolRecord("antigravity")?.defaultMachineId).toBe("node-workstation");
+  });
+
+  it("fails closed on a deleted/missing non-default bound pool and never falls open to Default Pool or env keys (P1-3)", async () => {
+    writeHarnessPoolRecord("claude", {
+      accounts: [],
+      poolId: "deleted-client-pool",
+    });
+
+    const resolved = resolveHarnessBoundPool({ harness: "claude", store, migrate: false });
+    expect(resolved.poolId).toBe("deleted-client-pool");
+    expect(resolved.pool.isDefault).toBe(false);
+    expect(resolved.pool.accountOrder).toEqual([]);
+
+    const prevKey = process.env.ANTHROPIC_API_KEY;
+    process.env.ANTHROPIC_API_KEY = "sk-ant-env-should-not-leak"; // secret-scan-ok: unit test fixture
+    try {
+      const walk = createAccountWalk({
+        provider: "anthropic",
+        model: { provider: "anthropic", api: "anthropic-messages", baseUrl: "https://api.anthropic.com" },
+        modelId: "claude-sonnet-4-6",
+        store,
+        poolId: "deleted-client-pool",
+      });
+      const attempt = await walk.next();
+      expect(attempt).toBeUndefined();
+    } finally {
+      if (prevKey === undefined) {
+        delete process.env.ANTHROPIC_API_KEY;
+      } else {
+        process.env.ANTHROPIC_API_KEY = prevKey;
+      }
+    }
+  });
+});
+
+describe("Mode 2 machine-signed-in quota exhaustion & stale session freshness", () => {
+  afterEach(() => {
+    resetMachineFreshnessForTests();
+  });
+
+  it("reports quota exhaustion once per outage window and marks pre-outage sessions stale on renewal", () => {
+    const t0 = 1_800_000_000_000;
+    const until = t0 + 3_600_000;
+
+    expect(recordMachineQuotaExhausted({ nodeId: "pc-1", until, now: t0 })).toEqual({ shouldNotifyAssigner: true });
+    // Duplicate report for the same outage window does not spam the assigner.
+    expect(recordMachineQuotaExhausted({ nodeId: "pc-1", until: until + 10_000, now: t0 + 5_000 })).toEqual({
+      shouldNotifyAssigner: false,
+    });
+
+    // Before renewal, pre-outage session is not yet marked stale-post-renewal.
+    expect(isSessionStaleOnMachine({ nodeId: "pc-1", sessionCreatedAt: t0 - 60_000 })).toBe(false);
+
+    // After machine renews sign-in/quota, pre-outage sessions are stale while new sessions are fresh.
+    const tRenew = t0 + 120_000;
+    recordMachineQuotaRenewed({ nodeId: "pc-1", now: tRenew });
+    expect(isSessionStaleOnMachine({ nodeId: "pc-1", sessionCreatedAt: t0 - 60_000 })).toBe(true);
+    expect(isSessionStaleOnMachine({ nodeId: "pc-1", sessionCreatedAt: tRenew + 1_000 })).toBe(false);
+  });
+});

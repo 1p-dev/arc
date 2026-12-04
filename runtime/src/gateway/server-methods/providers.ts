@@ -11,10 +11,11 @@ import {
   PROVIDER_ACCOUNT_NAME_MAX_LENGTH,
   withAuthProfileDisplayName,
 } from "../../agents/auth-profiles/accounts.js";
+import { notifyAdapterOnDisconnect } from "../../agents/auth-profiles/adapter-sync.js";
 import { handleMigrateProviderFromEnv } from "../../agents/auth-profiles/migrate-from-env.js";
 import { clearOperatorDisable, setOperatorDisable } from "../../agents/auth-profiles/operator-disable.js";
 import { clearProviderOwnerBilling } from "../../agents/auth-profiles/owner-billing.js";
-import { updateAuthProfileStoreWithLock } from "../../agents/auth-profiles/store.js";
+import { loadAuthProfileStore, updateAuthProfileStoreWithLock } from "../../agents/auth-profiles/store.js";
 import { clearModelPicksPlanCache } from "../../agents/model-picks.js";
 import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
 import { normalizeProviderId } from "../../agents/model-selection.js";
@@ -25,8 +26,10 @@ import {
   providerCredentialCheck,
 } from "../../agents/providers/connect-checks.js";
 import { discoverProviderModels } from "../../agents/providers/discover.js";
+import { pruneDiscoveredRowsToLiveRouters } from "../../agents/providers/discoverable-routers.js";
 import {
   clearProviderDiscoveryBackoff,
+  forgetProviderDiscovery,
   refreshProviderDiscovery,
   resolveProviderApiKeyFromAuthStore,
 } from "../../agents/providers/discovery-cache.js";
@@ -38,6 +41,13 @@ import {
   type KnownProviderCard,
   knownProvidersWithoutPlugin,
 } from "../../agents/providers/known-providers.js";
+import {
+  heldPlayerOnePlanProfileIds,
+  keepPlayerOnePlanMarker,
+  readPlayerOnePlanMarker,
+  runPlayerOnePlanCheck,
+  usePlayerOnePlan,
+} from "../../agents/providers/player-one-plans.js";
 import { probeProviderConnection } from "../../agents/providers/probe.js";
 import { assertNoCredentialFields, ProviderWriteSchema } from "../../agents/providers/schema.js";
 import { fixedOriginUrlKey } from "../../agents/providers/sign-in-destination.js";
@@ -50,9 +60,21 @@ import {
   type ProviderRecord,
 } from "../../agents/providers/store.js";
 import { resetKeptOutProviderCache } from "../../agents/routing/kept-out-providers.js";
+import { removeProfilesFromAccountPools } from "../../agents/routing/pools-store.js";
 import { accountPlanMetadata } from "../../canon/account-plan.js";
 import { isMachineSignInProvider } from "../../canon/machine-sign-in.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
+import {
+  hasProtectedPlanCheckMetaKey,
+  isReservedPlayerOnePlanProfileId,
+  isValidPlayerOnePlanId,
+  mergePreservingPlanCheckMeta,
+  PLAYER_ONE_PLAN_LABEL_RESERVED_MESSAGE,
+  PLAYER_ONE_PLAN_PROVIDER_ID,
+  PLAYER_ONE_PLAN_REMOVE_CONFIRM_CODE,
+  PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT,
+  withoutPlanModelsMeta,
+} from "../../canon/player-one-plans.js";
 import { PLAYER_ONE_VOICE_DISPLAY_NAME, isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import type { ProviderAccount } from "../../catalog/catalogue-format.js";
 import {
@@ -80,6 +102,11 @@ import {
 } from "../../vault/provider-credentials.js";
 import type { VaultRef } from "../../vault/types.js";
 import {
+  afterChatUseMayHaveStarted,
+  isRoutableOwnChatAccountNow,
+  ownChatAccountsOfProvider,
+} from "../player-one-plans-own-account.js";
+import {
   ErrorCodes,
   errorShape,
   type ErrorShape,
@@ -96,12 +123,14 @@ import {
   validateProvidersTestParams,
   validateProvidersDiscoverParams,
 } from "../protocol/index.js";
+import { removeRouterMintedClientKeysOnDisconnect, type RouterClientKeyLeftover } from "../router-panel/client-key.js";
 import {
   hasProtectedRouterPanelMetaKey,
   isCliProxyProviderRecord,
   isLinkedRouterProvider,
   mergePreservingRouterPanelMeta,
   normalizeRouterUpstreamRootUrl,
+  readRouterPanelMeta,
   routerManagementLinks,
   type RouterManagementLinks,
 } from "../router-panel/config.js";
@@ -111,8 +140,11 @@ import { isOperatorCaller } from "./agent-config-writer.js";
 import { disconnectGate } from "./disconnect-references.js";
 import { forgetProviderOrders } from "./kind-positions.js";
 import { confirmedLinkCallerProblem } from "./providers-confirmed-link.js";
+import { mintedKeyMoveProblem } from "./providers-minted-binding.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
+const PLAN_CHECK_META_PROTECTED_MESSAGE =
+  "meta.planCheck is server-owned: only the Player One plan check writes it (providers.plans.check).";
 const ROUTER_PANEL_META_PROTECTED_MESSAGE =
   "meta.routerPanel is server-owned and can only be managed via operator router panel RPCs.";
 const LINKED_ROUTER_OPERATOR_ONLY_MESSAGE =
@@ -121,15 +153,22 @@ const LINKED_ROUTER_OPERATOR_ONLY_MESSAGE =
 function routerProviderSecurityChange(
   existing: ReturnType<typeof getProvider>,
   next: { baseUrl?: string; type: string; enabled: boolean },
-): { endpointOrTypeChanged: boolean; enabledChanged: boolean; disabled: boolean } {
+): { endpointOrTypeChanged: boolean; rootOrTypeChanged: boolean; enabledChanged: boolean; disabled: boolean } {
   if (!existing) {
-    return { endpointOrTypeChanged: false, enabledChanged: false, disabled: !next.enabled };
+    return {
+      endpointOrTypeChanged: false,
+      rootOrTypeChanged: false,
+      enabledChanged: false,
+      disabled: !next.enabled,
+    };
   }
   const existingRoot = normalizeRouterUpstreamRootUrl(existing.baseUrl);
   const nextRoot = normalizeRouterUpstreamRootUrl(next.baseUrl);
   const rawBaseChanged = (existing.baseUrl?.trim() || undefined) !== (next.baseUrl?.trim() || undefined);
+  const rootOrTypeChanged = nextRoot !== existingRoot || next.type !== existing.type;
   return {
-    endpointOrTypeChanged: nextRoot !== existingRoot || rawBaseChanged || next.type !== existing.type,
+    endpointOrTypeChanged: rootOrTypeChanged || rawBaseChanged,
+    rootOrTypeChanged,
     enabledChanged: next.enabled !== existing.enabled,
     disabled: !next.enabled,
   };
@@ -642,6 +681,12 @@ export function resolveUpsertEnabled(params: {
  * (`isUserAddressProvider`, CLIProxyAPI today) and the row holds none, so no request can reach the router. Accounts
  * reads it to say "Needs address" rather than look connected.
  */
+/** A provider row as a client sees it: the Player One AI plan check marker without the plans' real models. */
+export function withoutPlanModels<T extends ProviderRecord>(record: T): T {
+  const meta = withoutPlanModelsMeta(record.meta);
+  return meta === record.meta ? record : { ...record, meta };
+}
+
 export function withNeedsAddress(record: ProviderRecord): ProviderRecord & { needsAddress?: true } {
   return isUserAddressProvider(record.id) && !record.baseUrl?.trim() ? { ...record, needsAddress: true } : record;
 }
@@ -676,7 +721,7 @@ export const providersHandlers: GatewayRequestHandlers = {
     }
     respond(
       true,
-      { providers: readProviders().map((row) => withRouterManagementLinks(withNeedsAddress(row))) },
+      { providers: readProviders().map((row) => withRouterManagementLinks(withNeedsAddress(withoutPlanModels(row)))) },
       undefined,
     );
   },
@@ -694,7 +739,8 @@ export const providersHandlers: GatewayRequestHandlers = {
       return;
     }
     const { id } = params as { id: string };
-    respond(true, { provider: getProvider(id) ?? null }, undefined);
+    const record = getProvider(id);
+    respond(true, { provider: record ? withoutPlanModels(record) : null }, undefined);
   },
 
   "providers.set": async ({ params, respond, client }) => {
@@ -716,6 +762,10 @@ export const providersHandlers: GatewayRequestHandlers = {
     }
     if (hasProtectedRouterPanelMetaKey(parsed.value.meta)) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, ROUTER_PANEL_META_PROTECTED_MESSAGE));
+      return;
+    }
+    if (hasProtectedPlanCheckMetaKey(parsed.value.meta)) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, PLAN_CHECK_META_PROTECTED_MESSAGE));
       return;
     }
     const connectionProblem = providerConnectionProblem(parsed.value);
@@ -742,7 +792,23 @@ export const providersHandlers: GatewayRequestHandlers = {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, LINKED_ROUTER_OPERATOR_ONLY_MESSAGE));
         return;
       }
+      // A key Arc made for a router never follows the row to another address, whoever moves it (review-750 P2-1).
+      if (existing && change.endpointOrTypeChanged) {
+        const moveProblem = await mintedKeyMoveProblem({
+          provider: parsed.value.id,
+          nextEndpoint:
+            normalizeConnectionBaseUrl(parsed.value.id, parsed.value.type, parsed.value.baseUrl) ??
+            parsed.value.baseUrl,
+        });
+        if (moveProblem) {
+          respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, moveProblem));
+          return;
+        }
+      }
       const discovery = parsed.value.discovery ?? false;
+      // Re-enabling a disabled provider via providers.set can make its accounts the operator's AI for chat again.
+      const reenabledAccounts =
+        existing?.enabled === false && nextEnabled === true ? ownChatAccountsOfProvider(parsed.value.id) : [];
       upsertProvider(
         {
           id: parsed.value.id,
@@ -751,13 +817,24 @@ export const providersHandlers: GatewayRequestHandlers = {
           api: parsed.value.api,
           enabled: nextEnabled,
           discovery,
-          meta: mergePreservingRouterPanelMeta(parsed.value.meta, existing?.meta),
+          meta: mergePreservingPlanCheckMeta(
+            mergePreservingRouterPanelMeta(parsed.value.meta, existing?.meta, {
+              rootOrTypeChanged: change.rootOrTypeChanged,
+            }),
+            existing?.meta,
+          ),
         },
         "operator",
       );
       if (existing && (change.endpointOrTypeChanged || change.enabledChanged || change.disabled)) {
         forgetRouterPanelSessions(parsed.value.id);
       }
+      // Rows recorded from another endpoint are not this one's, and a router taken off discovery or switched off
+      // keeps none: routing must not offer them before the next discovery pass (#758 review P1-4).
+      if (existing && change.endpointOrTypeChanged) {
+        forgetProviderDiscovery(parsed.value.id);
+      }
+      pruneDiscoveredRowsToLiveRouters();
       // P2-3 (A-1129-01): when a non-operator changes a connection's endpoint or
       // type, clear its operator-set billing so a different target is never
       // silently treated as Flat rate or Free.
@@ -789,6 +866,9 @@ export const providersHandlers: GatewayRequestHandlers = {
       // own). For a discovery provider the refresh above lands the live list a
       // beat later and emits again, so the new models appear without a reload.
       emitCatalogChanged("providers.set");
+      for (const account of reenabledAccounts) {
+        afterChatUseMayHaveStarted(account);
+      }
       respond(true, { ok: true }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
@@ -807,18 +887,41 @@ export const providersHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    const { id, acknowledgeReferences } = params as { id: string; acknowledgeReferences?: string };
+    const { id, acknowledgeReferences, confirmPlayerOnePlanRemove } = params as {
+      id: string;
+      acknowledgeReferences?: string;
+      confirmPlayerOnePlanRemove?: boolean;
+    };
     const existing = getProvider(id);
     if (isLinkedRouterProvider(existing) && !isAuthoritativeRouterOperator(client)) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, LINKED_ROUTER_OPERATOR_ONLY_MESSAGE));
       return;
     }
+    // Player One AI's plan accounts go only on a confirm (Frank: confirm, never refuse), since they may be the only AI.
+    const isPlanProvider = normalizeProviderId(id) === PLAYER_ONE_PLAN_PROVIDER_ID;
+    const planProfiles = isPlanProvider ? heldPlayerOnePlanProfileIds(loadAuthProfileStore().profiles) : [];
+    const planPending = planProfiles.length > 0 && confirmPlayerOnePlanRemove !== true;
     try {
       // What still names it is checked first: with anything left and no acknowledgement of that exact list, nothing
-      // is removed and the answer lists it (`disconnect-references.ts`).
+      // is removed and the answer lists it (`disconnect-references.ts`). A pending plan confirm rides on the same
+      // answer, so one confirm covers both.
       const gate = await disconnectGate(id, acknowledgeReferences);
       if (!gate.go) {
-        respond(false, gate.payload, undefined);
+        respond(
+          false,
+          planPending
+            ? { ...gate.payload, playerOnePlan: { planProfiles, message: PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT } }
+            : gate.payload,
+          undefined,
+        );
+        return;
+      }
+      if (planPending) {
+        respond(false, undefined, {
+          code: PLAYER_ONE_PLAN_REMOVE_CONFIRM_CODE,
+          message: PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT,
+          details: { planProfiles },
+        });
         return;
       }
       // "Remove a provider" removes every runtime credential binding, not just
@@ -833,19 +936,67 @@ export const providersHandlers: GatewayRequestHandlers = {
           `Cannot remove provider ${id}: auth profile storage is unavailable. Provider configuration was left unchanged.`,
         );
       }
-      // Do not hide the provider row until durable credential removal has
-      // succeeded. Otherwise the UI reports a disconnect while the credential
-      // remains live and can reappear after a restart.
-      deleteProvider(id);
-      forgetRouterPanelSessions(id);
+      const existingProvider = getProvider(id);
       const removedProfiles = authRemoval.removedProfiles;
-      // A router's derived accounts share the connection's key and own no Vault item: their labels name none.
+      if (removedProfiles.length > 0) {
+        try {
+          removeProfilesFromAccountPools(removedProfiles);
+        } catch {
+          // best-effort pool cleanup; routing.db may be unavailable in unit tests
+        }
+      }
+      // A router's derived/virtual accounts share the connection's key and own no Vault item: their labels name none.
       const derivedProfiles = new Set(authRemoval.derivedProfiles);
       const ownProfiles = removedProfiles.filter((profileId) => !derivedProfiles.has(profileId));
       const labels = ownProfiles.map((profileId) => {
         const separator = profileId.indexOf(":");
         return separator >= 0 ? profileId.slice(separator + 1) : "default";
       });
+      // Notify any registered VirtualAccountAdapter of connection disconnect (never blocks local disconnect).
+      for (const connectionProfileId of ownProfiles) {
+        await notifyAdapterOnDisconnect({
+          provider: id,
+          connectionProfileId,
+          providerRecord: existingProvider,
+        });
+      }
+      // Before dropping the row and deleting the Vault item, remove any Arc-minted client key from CLIProxyAPI while
+      // the management key is still linked (T-ca59d142d96f). Failure never blocks local disconnect: report leftovers.
+      let routerClientKeyLeftovers: RouterClientKeyLeftover[] = [];
+      if (existingProvider && isCliProxyProviderRecord(existingProvider) && labels.length > 0) {
+        const managementKeyItemId = readRouterPanelMeta(existingProvider.meta)?.managementKeyVaultItemId;
+        const routerRoot = normalizeRouterUpstreamRootUrl(existingProvider.baseUrl);
+        if (managementKeyItemId && routerRoot) {
+          try {
+            routerClientKeyLeftovers = await removeRouterMintedClientKeysOnDisconnect({
+              provider: id,
+              labels,
+              routerRoot,
+              managementKeyItemId,
+            });
+          } catch (cleanupError) {
+            routerClientKeyLeftovers = [
+              {
+                label: labels[0] ?? "default",
+                message: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
+              },
+            ];
+          }
+        }
+      }
+      // Do not hide the provider row until durable credential removal has
+      // succeeded. Otherwise the UI reports a disconnect while the credential
+      // remains live and can reappear after a restart.
+      // The plan check's marker outlives the connection, so the removal holds: no start checks again, no check adds a
+      // removed plan back by itself, and a nudge revision already handled stays handled (`player-one-plans.ts`). It
+      // is read right before the row goes, so a check that ended during the awaits above is kept.
+      const planMarker = isPlanProvider ? readPlayerOnePlanMarker(existingProvider) : undefined;
+      deleteProvider(id);
+      if (isPlanProvider) {
+        keepPlayerOnePlanMarker(planMarker, planProfiles);
+      }
+      forgetProviderDiscovery(id);
+      forgetRouterPanelSessions(id);
       let removedVaultItems: string[] = [];
       let vaultCleanupPending = false;
       try {
@@ -870,9 +1021,51 @@ export const providersHandlers: GatewayRequestHandlers = {
       // data, while providers.delete tells clients credentials were removed.
       flushModelProviderCaches();
       emitCatalogChanged("providers.delete");
-      respond(true, { ok: true, removedProfiles, removedVaultItems, vaultCleanupPending }, undefined);
+      respond(
+        true,
+        {
+          ok: true,
+          removedProfiles,
+          removedVaultItems,
+          vaultCleanupPending,
+          ...(routerClientKeyLeftovers.length > 0 ? { routerClientKeyLeftovers } : {}),
+        },
+        undefined,
+      );
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  },
+
+  // Player One AI (A-1201-11): ask the platform once for this install's AI plans and bring the plan accounts in line
+  // (`agents/providers/player-one-plans.ts`). The Add an account card and `providers(action="discover",
+  // provider="player-one-provider")` call it; nothing else asks after the claim (the first platform sign-in). The answer carries no key.
+  "providers.plans.check": async ({ respond }) => {
+    try {
+      const result = await runPlayerOnePlanCheck({ trigger: "request" });
+      respond(true, result, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, err instanceof Error ? err.message : String(err)));
+    }
+  },
+
+  // The card's "Use this plan" (A-1201-11): bring back a plan the operator removed, then one check as above, whose
+  // answer it returns. Admin like providers.plans.check: it writes the plan's account.
+  "providers.plans.use": async ({ params, respond }) => {
+    const planId = (params as { planId?: unknown } | undefined)?.planId;
+    const keys = params && typeof params === "object" ? Object.keys(params) : [];
+    if (!isValidPlayerOnePlanId(planId) || keys.some((key) => key !== "planId")) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "invalid providers.plans.use params: planId must be a plan id"),
+      );
+      return;
+    }
+    try {
+      respond(true, await usePlayerOnePlan(planId), undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, err instanceof Error ? err.message : String(err)));
     }
   },
 
@@ -895,11 +1088,17 @@ export const providersHandlers: GatewayRequestHandlers = {
       return;
     }
     try {
+      // Switching a provider back on can make its accounts the operator's AI for chat again: read them first.
+      const before = enabled ? ownChatAccountsOfProvider(id) : [];
       setProviderEnabled(id, enabled, "operator");
+      pruneDiscoveredRowsToLiveRouters();
       if (!enabled || (existing && existing.enabled !== enabled)) {
         forgetRouterPanelSessions(id);
       }
       emitCatalogChanged("providers.setEnabled");
+      for (const account of before) {
+        afterChatUseMayHaveStarted(account);
+      }
       respond(true, { ok: true }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
@@ -1057,12 +1256,15 @@ export const providersHandlers: GatewayRequestHandlers = {
     }
     const { profileId } = params as { profileId: string };
     try {
+      const wasRoutableForChat = isRoutableOwnChatAccountNow(profileId);
       const cleared = await clearOperatorDisable({
         profileId,
         agentDir: resolvePlayerOneCodingAgentDir(),
       });
       invalidateProviderUsageSummaryCache({ profileId });
       emitCatalogChanged("providers.clearAccountDisabled");
+      // An own account switched back on while its chat place is routable removes Player One AI.
+      afterChatUseMayHaveStarted({ profileId, wasRoutableForChat });
       respond(true, { ok: true, profileId, cleared }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
@@ -1182,6 +1384,10 @@ export const providersHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, ROUTER_PANEL_META_PROTECTED_MESSAGE));
       return;
     }
+    if (hasProtectedPlanCheckMetaKey(parsed.value.meta)) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, PLAN_CHECK_META_PROTECTED_MESSAGE));
+      return;
+    }
     // Whether the account is on a plan is asked only where the provider's
     // catalogue file offers the question (`account.accountPlan`, or
     // `planUnlessDeclined`, where the answer starts on), and is checked before
@@ -1262,6 +1468,10 @@ export const providersHandlers: GatewayRequestHandlers = {
               .replace(/[^a-z0-9._-]+/g, "-")
           : "") || "default";
       const profileId = `${providerId}:${label}`;
+      if (isReservedPlayerOnePlanProfileId(profileId)) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, PLAYER_ONE_PLAN_LABEL_RESERVED_MESSAGE));
+        return;
+      }
       // Changing base_url on a provider row redirects EVERY profile on that
       // provider to the new host (pi-model-discovery reads rec.baseUrl per
       // provider, not per profile). Refuse non-operator base_url changes when
@@ -1290,6 +1500,18 @@ export const providersHandlers: GatewayRequestHandlers = {
               `Cannot change ${providerId}'s baseUrl while other accounts (${otherProfiles.join(", ")}) use this provider row; only the operator may change a shared provider endpoint.`,
             ),
           );
+          return;
+        }
+      }
+      // A key Arc made for a router never follows the row to another address, whoever moves it (review-750 P2-1).
+      if (baseUrlChanging) {
+        const moveProblem = await mintedKeyMoveProblem({
+          provider: providerId,
+          nextEndpoint: nextComparableBase,
+          exceptProfileId: profileId,
+        });
+        if (moveProblem) {
+          respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, moveProblem));
           return;
         }
       }
@@ -1331,6 +1553,8 @@ export const providersHandlers: GatewayRequestHandlers = {
             provenFacts = proven?.metadata ?? {};
           })
         : await linkProviderVaultCredential(vaultInput);
+      // Read before the write: an account already routable for chat (a reconnect) does not remove Player One AI.
+      const wasRoutableForChat = isRoutableOwnChatAccountNow(`${providerId}:${label}`);
       // 2) Native vault ref -> auth-profiles (the fail-safe locked writer).
       //    The cutover marker deliberately suppresses ENV/config fallback for
       //    this account after a successful connect.
@@ -1399,7 +1623,12 @@ export const providersHandlers: GatewayRequestHandlers = {
           // Reconnecting never silently re-enables a switched-off provider.
           enabled: nextEnabled,
           discovery,
-          meta: mergePreservingRouterPanelMeta(parsed.value.meta, existing?.meta),
+          meta: mergePreservingPlanCheckMeta(
+            mergePreservingRouterPanelMeta(parsed.value.meta, existing?.meta, {
+              rootOrTypeChanged: change.rootOrTypeChanged,
+            }),
+            existing?.meta,
+          ),
         },
         "connect",
       );
@@ -1409,6 +1638,11 @@ export const providersHandlers: GatewayRequestHandlers = {
           forgetRouterPanelSessions(providerId);
         }
       }
+      // As providers.set: the old endpoint's list and rows go, and a router switched off or off discovery keeps none.
+      if (existing && change.endpointOrTypeChanged) {
+        forgetProviderDiscovery(parsed.value.id);
+      }
+      pruneDiscoveredRowsToLiveRouters();
       if (discovery) {
         // A connect writes the credential, which is exactly the event a refused
         // key was backed off waiting for. Clear the back-off so the new key is
@@ -1421,6 +1655,8 @@ export const providersHandlers: GatewayRequestHandlers = {
       // `providers` tool, a second tab). Curated built-ins show immediately;
       // discovery providers reappear when the refresh above lands their live list.
       emitCatalogChanged("providers.connect");
+      // An own AI routable for chat removes Player One AI, in the background (never fails this connect).
+      afterChatUseMayHaveStarted({ profileId: `${providerId}:${label}`, wasRoutableForChat });
       respond(true, { ok: true, profileId: `${providerId}:${label}`, provider: providerId }, undefined);
     } catch (err) {
       respond(false, undefined, providerConnectErrorShape(err));
@@ -1468,10 +1704,12 @@ export const providersHandlers: GatewayRequestHandlers = {
         const known = getKnownProvider(id);
         available.push({
           id,
-          label: plugin.label || id,
+          label: (!plugin.fromExtension && known?.card?.title) || plugin.label || id,
+          ...(plugin.description ? { description: plugin.description } : {}),
           authKinds,
           // The agent can link a captured ref; oauth + device_code need the browser.
           connectableByAgent: authKinds.some((kind) => kind === "api_key" || kind === "token"),
+          ...(plugin.fromExtension ? { fromExtension: true } : {}),
           ...(known?.baseUrl ? { baseUrl: known.baseUrl } : {}),
         });
       }

@@ -46,20 +46,21 @@ import {
   countPendingDescendantRunsExcludingRunFromRuns,
   countPendingDescendantRunsFromRuns,
   findRunIdsByChildSessionKeyFromRuns,
-  indexLatestRunByChildSessionFromRuns,
-  indexRunsByControllerFromRuns,
   isStaleNeverEndedRun,
   listActiveDescendantRunsSinceFromRuns,
-  listRunsForControllerFromRuns,
   listDescendantRunsForRequesterFromRuns,
   listRunsForRequesterFromRuns,
   resolveRequesterForChildSessionFromRuns,
   shouldIgnorePostCompletionAnnounceForSessionFromRuns,
 } from "./subagent-registry-queries.js";
 import {
+  getSubagentRunRelationshipIndexForRead,
+  getSubagentRunStateRevisionForRead,
   getSubagentRunsSnapshotForRead,
   persistSubagentRunsToDisk,
   restoreSubagentRunsFromDisk,
+  SubagentRunMap,
+  type SubagentRunRelationshipIndex,
 } from "./subagent-registry-state.js";
 import { loadSubagentRegistryFromDisk, saveSubagentRegistryToDisk } from "./subagent-registry.store.js";
 import type { SubagentRunRecord } from "./subagent-registry.types.js";
@@ -68,7 +69,7 @@ import { resolveAgentTimeoutMs } from "./timeout.js";
 export type { SubagentRunRecord } from "./subagent-registry.types.js";
 const log = createSubsystemLogger("agents/subagent-registry");
 
-const subagentRuns = new Map<string, SubagentRunRecord>();
+const subagentRuns = new SubagentRunMap();
 /** Takes the sweep off the maintenance scheduler; null until something first needs it. */
 let unregisterSweeper: (() => void) | null = null;
 const SWEEP_INTERVAL_MS = 60_000;
@@ -151,6 +152,7 @@ function logAnnounceGiveUp(entry: SubagentRunRecord, reason: "retry-limit" | "ex
 }
 
 function persistSubagentRuns() {
+  subagentRuns.markStateChanged();
   persistSubagentRunsToDisk(subagentRuns);
 }
 
@@ -1788,25 +1790,26 @@ export function listSubagentRunsForRequester(
 }
 
 export function listSubagentRunsForController(controllerSessionKey: string): SubagentRunRecord[] {
-  return listRunsForControllerFromRuns(getSubagentRunsSnapshotForRead(subagentRuns), controllerSessionKey);
+  const key = controllerSessionKey.trim();
+  if (!key) {
+    return [];
+  }
+  return [...(getSubagentRunRelationshipIndex().runsByController.get(key) ?? [])];
 }
 
 /**
- * Bulk relationship view over ONE runs snapshot, for callers that would
- * otherwise call listSubagentRunsForController and
- * getSubagentRunByChildSessionKey once per session row. Each of those takes a
- * fresh snapshot (a full copy of the runs map) and scans it, so a session
- * listing paid 2 x rows x runs; this pays one snapshot and one pass.
+ * Bulk relationship view, for callers that would otherwise scan the runs once
+ * per session row. Built once over the merged runs and kept until the registry
+ * or runs.json changes (`getSubagentRunRelationshipIndexForRead`), so a lookup
+ * costs the runs it returns, not the instance's run history.
  */
-export function getSubagentRunRelationshipIndex(): {
-  runsByController: Map<string, SubagentRunRecord[]>;
-  runByChildSessionKey: Map<string, SubagentRunRecord>;
-} {
-  const snapshot = getSubagentRunsSnapshotForRead(subagentRuns);
-  return {
-    runsByController: indexRunsByControllerFromRuns(snapshot),
-    runByChildSessionKey: indexLatestRunByChildSessionFromRuns(snapshot),
-  };
+export function getSubagentRunRelationshipIndex(): SubagentRunRelationshipIndex {
+  return getSubagentRunRelationshipIndexForRead(subagentRuns);
+}
+
+/** Monotonic version over in-memory subagent-run mutations and persisted runs.json changes. */
+export function getSubagentRegistryStateRevision(): number {
+  return getSubagentRunStateRevisionForRead(subagentRuns);
 }
 
 /**
@@ -1839,6 +1842,9 @@ export function repointSubagentRunsToManager(childSessionKey: string, managerSes
     changed += 1;
   }
   if (changed > 0) {
+    // The controller is a linking field edited in place: the relationship
+    // index must hear about it.
+    subagentRuns.markChanged();
     persistSubagentRuns();
   }
   return changed;
@@ -1928,24 +1934,7 @@ export function getSubagentRunByChildSessionKey(childSessionKey: string): Subage
     return null;
   }
 
-  let latestActive: SubagentRunRecord | null = null;
-  let latestEnded: SubagentRunRecord | null = null;
-  for (const entry of getSubagentRunsSnapshotForRead(subagentRuns).values()) {
-    if (entry.childSessionKey !== key) {
-      continue;
-    }
-    if (typeof entry.endedAt !== "number") {
-      if (!latestActive || entry.createdAt > latestActive.createdAt) {
-        latestActive = entry;
-      }
-      continue;
-    }
-    if (!latestEnded || entry.createdAt > latestEnded.createdAt) {
-      latestEnded = entry;
-    }
-  }
-
-  return latestActive ?? latestEnded;
+  return getSubagentRunRelationshipIndex().runByChildSessionKey.get(key) ?? null;
 }
 
 export function initSubagentRegistry() {

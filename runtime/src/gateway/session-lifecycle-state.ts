@@ -493,5 +493,21 @@ export async function persistGatewaySessionLifecycleEvent(params: {
       ...(params.startedBy ? { startedBy: params.startedBy } : {}),
       row: startedAt === undefined ? sessionEntry.entry : { ...sessionEntry.entry, startedAt },
     });
+    // And its open waits that nothing will wake turned back to it, or told to its manager when it was asked before
+    // (`gateway/open-wait-check.ts`): only a clean end, and only a session whose runs the journal records. A stop is
+    // someone's decision, and a death is told above.
+    if (ended.outcome === "ended" && journalsItsRuns(sessionEntry.canonicalKey, sessionEntry.entry)) {
+      const { checkOpenWaitsAtRunEnd } = await import("./open-wait-check.runtime.js");
+      await checkOpenWaitsAtRunEnd({
+        sessionKey: sessionEntry.canonicalKey,
+        row: sessionEntry.entry,
+        ...(startedAt === undefined ? {} : { runStartedAt: startedAt }),
+      });
+      const { checkWorkerOverloadAtRunEnd } = await import("./worker-overload-check.runtime.js");
+      await checkWorkerOverloadAtRunEnd({
+        sessionKey: sessionEntry.canonicalKey,
+        row: sessionEntry.entry,
+      });
+    }
   }
 }

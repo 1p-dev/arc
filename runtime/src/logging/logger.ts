@@ -116,7 +116,13 @@ function resolveSettings(): ResolvedSettings {
 
   let cfg: PlayerOneConfig["logging"] | undefined =
     (loggingState.overrideSettings as LoggerSettings | null) ?? readLoggingConfig();
-  if (!cfg && !shouldSkipLoadConfigFallback()) {
+  if (
+    !cfg &&
+    !shouldSkipLoadConfigFallback() &&
+    !loggingState.resolvingLoggerSettings &&
+    !loggingState.resolvingConsoleSettings
+  ) {
+    loggingState.resolvingLoggerSettings = true;
     try {
       const loaded = requireConfig?.("../config/config.js") as
         | {
@@ -126,6 +132,8 @@ function resolveSettings(): ResolvedSettings {
       cfg = loaded?.loadConfig?.().logging;
     } catch {
       cfg = undefined;
+    } finally {
+      loggingState.resolvingLoggerSettings = false;
     }
   }
   const defaultLevel =
@@ -145,8 +153,9 @@ function settingsChanged(a: ResolvedSettings | null, b: ResolvedSettings) {
 }
 
 export function isFileLogLevelEnabled(level: LogLevel): boolean {
+  const resolvingConfig = loggingState.resolvingConsoleSettings || loggingState.resolvingLoggerSettings;
   const settings = (loggingState.cachedSettings as ResolvedSettings | null) ?? resolveSettings();
-  if (!loggingState.cachedSettings) {
+  if (!loggingState.cachedSettings && !resolvingConfig) {
     loggingState.cachedSettings = settings;
   }
   if (settings.level === "silent") {

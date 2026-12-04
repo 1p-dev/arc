@@ -61,6 +61,7 @@ import {
   useChatModelChatStartedRef,
   useChatModelSessionSettingsCancelRef,
   useChatModelSessionSettingsQueueRef,
+  useChatModelSessionSettingsAppliedRef,
   useChatModelSessionKeyRef,
 } from "@/contexts/ChatModelContext";
 import { useServerPinSync } from "@/lib/sessionPinSync";
@@ -191,12 +192,15 @@ interface ChatHistoryState {
   /** Mount painted from the revisit transcript cache: rows are the exact tail
    *  rendered moments ago, so Thread reveals without the settle heuristic. */
   seededFromRevisitCache: boolean;
+  /** True when the opened session no longer exists on the server (`session_not_found`). */
+  sessionNotFound?: boolean;
 }
 const ChatHistoryContext = createContext<ChatHistoryState>({
   loading: false,
   messageCount: 0,
   historyKey: "",
   seededFromRevisitCache: false,
+  sessionNotFound: false,
 });
 export function useChatHistoryState() { return useContext(ChatHistoryContext); }
 export function useChatLoadingHistory() { return useChatHistoryState().loading; }
@@ -545,6 +549,7 @@ export function AgentRuntimeProvider({
   const chatModelSendRef = useChatModelSendRef();
   const chatStartedRef = useChatModelChatStartedRef();
   const chatSessionSettingsQueueRef = useChatModelSessionSettingsQueueRef();
+  const chatSessionSettingsAppliedRef = useChatModelSessionSettingsAppliedRef();
   const chatSessionSettingsCancelRef = useChatModelSessionSettingsCancelRef();
   const chatSessionKeyRef = useChatModelSessionKeyRef();
   const {
@@ -554,6 +559,10 @@ export function AgentRuntimeProvider({
     isModelPickPending,
     restoreSettings,
     restoreFallback,
+    restoreRouteDecision,
+    restoreTemporaryFallback,
+    restoreRepinNotice,
+    restoreAccountBilling,
     notifyRunState,
     activeModel,
     consumePendingSessionSettings,
@@ -600,6 +609,7 @@ export function AgentRuntimeProvider({
     isCompacting,
     liveCompaction,
     replyStuck,
+    sessionNotFound = false,
     isLoadingHistory,
     initialHistoryReady,
     seededFromRevisitCache,
@@ -615,6 +625,11 @@ export function AgentRuntimeProvider({
     sessionFastMode,
     a2aRepliesAllowedUntil,
     sessionModelFallback,
+    sessionRouteDecision,
+    sessionTemporaryFallback,
+    sessionRepinNotice,
+    notifyDirectSessionSettingsApplied,
+    sessionAccountBilling,
     hasMoreOlder,
     loadOlder,
     loadEntryWindow,
@@ -755,11 +770,21 @@ export function AgentRuntimeProvider({
 
   useEffect(() => {
     chatSessionSettingsQueueRef.current = readOnly ? null : enqueueSessionSettingsChange;
+    chatSessionSettingsAppliedRef.current = readOnly ? null : notifyDirectSessionSettingsApplied;
     chatSessionSettingsCancelRef.current = readOnly ? null : cancelSessionSettingsChange;
     return () => {
       chatSessionSettingsQueueRef.current = null;
+      chatSessionSettingsAppliedRef.current = null;
     };
-  }, [chatSessionSettingsQueueRef, chatSessionSettingsCancelRef, enqueueSessionSettingsChange, cancelSessionSettingsChange, readOnly]);
+  }, [
+    chatSessionSettingsQueueRef,
+    chatSessionSettingsAppliedRef,
+    chatSessionSettingsCancelRef,
+    enqueueSessionSettingsChange,
+    notifyDirectSessionSettingsApplied,
+    cancelSessionSettingsChange,
+    readOnly,
+  ]);
 
   // Hold a screen wake lock while the agent is replying: phones otherwise dim
   // and sleep mid-run, which suspends the tab and cut off long responses.
@@ -911,6 +936,23 @@ export function AgentRuntimeProvider({
   useEffect(() => {
     restoreFallback(sessionModelFallback);
   }, [sessionModelFallback, restoreFallback]);
+
+  useEffect(() => {
+    restoreRouteDecision?.(sessionRouteDecision);
+  }, [sessionRouteDecision, restoreRouteDecision]);
+
+  useEffect(() => {
+    restoreTemporaryFallback?.(sessionTemporaryFallback);
+  }, [sessionTemporaryFallback, restoreTemporaryFallback]);
+
+  useEffect(() => {
+    restoreRepinNotice?.(sessionRepinNotice);
+  }, [sessionRepinNotice, restoreRepinNotice]);
+
+  // How the chat's own accounts bill, for the chip's "Pay per use" note (T-cbf778d4a8f4).
+  useEffect(() => {
+    restoreAccountBilling(sessionAccountBilling);
+  }, [sessionAccountBilling, restoreAccountBilling]);
 
   // Report run activity so a mid-run settings change shows its "applies next
   // turn" state until the next run picks it up.
@@ -1650,7 +1692,10 @@ export function AgentRuntimeProvider({
     messageCount: messages.length,
     historyKey: effectiveKey,
     seededFromRevisitCache,
-  }), [effectiveKey, isLoadingHistory, messages.length, seededFromRevisitCache]);
+    // Only surface a missing-chat state for an explicitly opened session (not a
+    // blank New Chat landing page whose client-minted key has not sent yet).
+    sessionNotFound: sessionNotFound && Boolean(sessionKey),
+  }), [effectiveKey, isLoadingHistory, messages.length, seededFromRevisitCache, sessionKey, sessionNotFound]);
 
   return (
     <AudioRecordingProvider onSendAudio={handleSendAudio} onSendAudioChunk={handleSendAudioChunk}>

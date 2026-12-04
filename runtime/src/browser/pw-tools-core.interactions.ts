@@ -480,6 +480,12 @@ export async function waitForViaPlaywright(opts: {
 /** A renderer that cannot paint within this is reported, not waited on (#625). */
 export const PLAYWRIGHT_SCREENSHOT_TIMEOUT_MS = 30_000;
 
+async function bringPageToFrontForScreenshot(page: { bringToFront?: () => Promise<void> }): Promise<void> {
+  if (typeof page.bringToFront === "function") {
+    await page.bringToFront();
+  }
+}
+
 export async function takeScreenshotViaPlaywright(opts: {
   cdpUrl: string;
   targetId?: string;
@@ -502,7 +508,10 @@ export async function takeScreenshotViaPlaywright(opts: {
       page,
       step: "screenshot",
       waitedMs: timeout,
-      run: () => locator.screenshot({ type, timeout }),
+      run: async () => {
+        await bringPageToFrontForScreenshot(page);
+        return await locator.screenshot({ type, timeout });
+      },
     });
     return { buffer };
   }
@@ -515,7 +524,10 @@ export async function takeScreenshotViaPlaywright(opts: {
       page,
       step: "screenshot",
       waitedMs: timeout,
-      run: () => locator.screenshot({ type, timeout }),
+      run: async () => {
+        await bringPageToFrontForScreenshot(page);
+        return await locator.screenshot({ type, timeout });
+      },
     });
     return { buffer };
   }
@@ -523,7 +535,10 @@ export async function takeScreenshotViaPlaywright(opts: {
     page,
     step: "screenshot",
     waitedMs: timeout,
-    run: () => page.screenshot({ type, fullPage: Boolean(opts.fullPage), timeout }),
+    run: async () => {
+      await bringPageToFrontForScreenshot(page);
+      return await page.screenshot({ type, fullPage: Boolean(opts.fullPage), timeout });
+    },
   });
   return { buffer };
 }
@@ -642,6 +657,7 @@ export async function screenshotWithLabelsViaPlaywright(opts: {
       }, boxes);
     }
 
+    await bringPageToFrontForScreenshot(page);
     const buffer = await page.screenshot({ type });
     return { buffer, labels: boxes.length, skipped };
   } finally {

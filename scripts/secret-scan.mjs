@@ -63,7 +63,7 @@ const ROOT = git(["rev-parse", "--show-toplevel"]).trim();
 const DEFAULTS = {
   allowFiles: [],
   allowedEmails: [],
-  allowedEmailDomains: ["example.com", "example.org", "example.net"],
+  allowedEmailDomains: ["example.com", "example.org", "example.net", "example.test"],
   allowPatterns: [],
   allowStrings: [],
   allowFingerprints: [],
@@ -158,6 +158,30 @@ function looksLikePlaceholder(v) {
   return false;
 }
 
+// Unquoted values in TypeScript/JS are often type annotations or identifier
+// references (`credential: AuthProfileCredential):`, `token: MANAGEMENT_KEY,`),
+// whereas real unquoted secrets in .env/config files do not end in code
+// delimiters or match bare SCREAMING_CASE / PascalCase identifiers.
+function looksLikeBareCodeToken(v) {
+  // Only identifier-shaped values, never ones carrying digits or base64/hex
+  // characters: a real unquoted key in an object literal or shell export
+  // also ends in a delimiter, so the delimiter alone proves nothing.
+  const core = v.replace(/[),;}:?]+$/, "");
+  if (!/^[A-Za-z_$][A-Za-z_$.<>|()[\]]*$/.test(core)) {
+    return false;
+  }
+  if (core !== v) {
+    return true; // identifier or type followed by a code delimiter
+  }
+  if (/^[A-Z]+(?:_[A-Z]+)+$/.test(v)) {
+    return true; // SCREAMING_CASE
+  }
+  if (/^(?:[A-Z]+(?=[A-Z][a-z])|[A-Z][a-z]+)+(?:[A-Z]{2,})?(?:\[\])?$/.test(v)) {
+    return true; // PascalCase
+  }
+  return false;
+}
+
 const NON_TLD = new Set([
   "png", "jpg", "jpeg", "gif", "svg", "webp", "ico", "css", "scss", "less",
   "js", "ts", "tsx", "jsx", "mjs", "cjs", "json", "md", "html", "xml", "yml",
@@ -175,7 +199,7 @@ function emailAllowed(email) {
 // ---------------------------------------------------------------------------
 // rules
 // ---------------------------------------------------------------------------
-// Each rule: { id, label, re (global), group?, validate?(value) }
+// Each rule: { id, label, re (global), group?, validate?(value, match) }
 const RULES = [
   { id: "aws-access-key", label: "AWS access key id", re: /\bA(?:KIA|SIA)[0-9A-Z]{16}\b/g },
   // Heuristic: long-term Bedrock API keys start ABSK per third-party write-ups.
@@ -206,11 +230,12 @@ const RULES = [
   {
     id: "generic-secret",
     label: "hardcoded secret assignment",
-    re: /([A-Za-z0-9_.\-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|client[_-]?secret|auth[_-]?token|private[_-]?key|credential)s?)\s*[:=]\s*["'`]?([^"'`\s]{6,})["'`]?/gi,
-    group: 2,
-    validate: (v) =>
+    re: /([A-Za-z0-9_.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|client[_-]?secret|auth[_-]?token|private[_-]?key|credential)s?)\s*[:=]\s*(["'`]?)([^"'`\s]{6,})["'`]?/gi,
+    group: 3,
+    validate: (v, m) =>
       v.length >= config.minSecretLength &&
       !looksLikePlaceholder(v) &&
+      (Boolean(m[2]) || !looksLikeBareCodeToken(v)) &&
       (shannonEntropy(v) >= config.entropyThreshold || v.length >= 25),
   },
 ];
@@ -224,7 +249,7 @@ function scanLine(rel, lineNo, text) {
     while ((m = rule.re.exec(text)) !== null) {
       const value = rule.group ? m[rule.group] : m[0];
       if (!value) continue;
-      if (rule.validate && !rule.validate(value)) continue;
+      if (rule.validate && !rule.validate(value, m)) continue;
       const start = m.index;
       const end = m.index + m[0].length;
       out.push({ rel, lineNo, ruleId: rule.id, label: rule.label, value, isEmail: false, start, end });

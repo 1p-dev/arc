@@ -25,7 +25,9 @@ import {
 import {
   accountOwnerBillingSetting,
   accountOwnerBillingView,
+  type RouterBillingInheritingAccount,
   resolveStoredProfileOwnerBilling,
+  routerBillingInheritingAccounts,
   supportsOwnerBillingProvider,
 } from "./owner-billing-read.js";
 import { updateAuthProfileStoreWithLock } from "./store.js";
@@ -34,7 +36,9 @@ import type { AuthProfileStore } from "./types.js";
 export {
   accountOwnerBillingSetting,
   accountOwnerBillingView,
+  type RouterBillingInheritingAccount,
   resolveStoredProfileOwnerBilling,
+  routerBillingInheritingAccounts,
   supportsOwnerBillingProvider,
 };
 

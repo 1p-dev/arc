@@ -1,0 +1,465 @@
+import { useState } from "react";
+import {
+  Check,
+  ChevronDown,
+  Key,
+  Loader2,
+  LogIn,
+  Power,
+  PowerOff,
+  RefreshCw,
+  Snowflake,
+  Trash2,
+  X,
+  Zap,
+} from "lucide-react";
+import { Notice, NoticeText } from "@/components/ui/notice";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { cn } from "@/lib/utils";
+import type { ProviderIssue } from "@/gateway/providerUsage";
+
+export const ACCOUNT_TEST_RESULT_LINE_CLASSES = "min-w-0 flex-1 truncate text-xs leading-5";
+
+export const ACCOUNT_DISABLE_DURATIONS: { label: string; durationMs?: number }[] = [
+  { label: "For 1 hour", durationMs: 60 * 60 * 1000 },
+  { label: "For 2 hours", durationMs: 2 * 60 * 60 * 1000 },
+  { label: "For 8 hours", durationMs: 8 * 60 * 60 * 1000 },
+  { label: "For 24 hours", durationMs: 24 * 60 * 60 * 1000 },
+  { label: "Until I turn it back on" },
+];
+
+export type AccountDetailTestState =
+  | { status: "idle" }
+  | { status: "testing" }
+  | { status: "ok"; line: string }
+  | { status: "fail"; title?: string; error?: string; method?: string; issue?: ProviderIssue };
+
+export interface AccountDetailRefreshState {
+  ok: boolean;
+  text: string;
+}
+
+export interface AccountDetailActions {
+  profileId: string;
+  providerName: string;
+  accountName: string;
+  isMachine?: boolean;
+  isOAuth?: boolean;
+  routerAccount?: boolean;
+  providerSwitchedOff?: boolean;
+  switchingProvider?: boolean;
+  onTurnProviderOn?: () => void;
+  /** Legacy env credential migration. */
+  migratable?: boolean;
+  migrating?: boolean;
+  onMigrate?: () => void;
+  /** Operator disable / re-enable. */
+  canDisable?: boolean;
+  operatorDisabled?: boolean;
+  disabling?: boolean;
+  onTurnOff?: (durationMs?: number) => void;
+  onTurnBackOn?: () => void;
+  /** Signed-out reconnect. */
+  signedOut?: boolean;
+  onSignInAgain?: () => void;
+  /** Cooldown clearing. */
+  cooldownDescription?: string;
+  clearingCooldown?: boolean;
+  onClearCooldown?: () => void;
+  /** Account test & its result. */
+  test?: AccountDetailTestState;
+  activeIssueTitle?: string;
+  onTest?: () => void;
+  /** OAuth token refresh or router account sync & its result. */
+  refreshing?: boolean;
+  onRefresh?: () => void;
+  refreshTitle?: string;
+  refreshMsg?: AccountDetailRefreshState;
+  onDismissRefreshMsg?: () => void;
+  /** Durable failed/unfinished last sign-in message. */
+  lastSignInText?: string;
+  onDismissLastSignIn?: () => void;
+  /** Setup warnings moved from inline row footers into the window. */
+  needsAddress?: boolean;
+  onSetAddress?: () => void;
+  stepOffered?: boolean;
+  onChooseUsedFor?: () => void;
+  /** Two-step removal (or router-managed hint). */
+  removing?: boolean;
+  confirmRemove?: boolean;
+  onRemoveClick?: () => void;
+}
+
+const PILL_BASE =
+  "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [@media(pointer:coarse)]:min-h-11";
+const PILL_PRIMARY = "bg-primary text-primary-foreground hover:bg-primary/90";
+const PILL_SECONDARY = "bg-card text-foreground shadow-surface hover:bg-accent";
+const PILL_DANGER = "bg-card text-destructive shadow-surface hover:bg-destructive/10";
+const PILL_DANGER_CONFIRM = "bg-destructive text-destructive-foreground hover:bg-destructive/90";
+const NOTICE_ACTION_BTN =
+  "inline-flex h-7 items-center rounded-full bg-card px-3 text-xs font-medium text-foreground shadow-surface transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11";
+
+/**
+ * Flush full-width header action strip for the unified account window: every
+ * account lifecycle action (Clear cooldown, Turn back on, Sign in again,
+ * Migrate, Test, Refresh, Turn off duration popover, and right-aligned Remove
+ * or router-managed hint) plus inline test/refresh/sign-in feedback and setup
+ * notices.
+ */
+export function AccountActionBar({ actions }: { actions: AccountDetailActions }) {
+  const [turnOffOpen, setTurnOffOpen] = useState(false);
+  const [detailOpen, setDetailOpen] = useState(false);
+
+  const test = actions.test ?? { status: "idle" };
+  const hasLeftAction =
+    Boolean(actions.migratable && actions.onMigrate) ||
+    Boolean(actions.operatorDisabled && !actions.providerSwitchedOff && actions.onTurnBackOn) ||
+    Boolean(!actions.operatorDisabled && actions.signedOut && actions.onSignInAgain) ||
+    Boolean(!actions.isMachine && !actions.operatorDisabled && !actions.signedOut && actions.cooldownDescription && actions.onClearCooldown) ||
+    Boolean(!actions.isMachine && actions.onTest) ||
+    Boolean(actions.onRefresh) ||
+    Boolean(!actions.operatorDisabled && !actions.providerSwitchedOff && actions.canDisable && actions.onTurnOff);
+  const hasRightAction = Boolean(actions.routerAccount || actions.onRemoveClick);
+
+  const hasNotices =
+    Boolean(actions.providerSwitchedOff && actions.onTurnProviderOn) ||
+    Boolean(actions.needsAddress && actions.onSetAddress) ||
+    Boolean(actions.stepOffered && actions.onChooseUsedFor) ||
+    Boolean(actions.lastSignInText) ||
+    Boolean(actions.refreshMsg) ||
+    test.status !== "idle";
+
+  if (!hasLeftAction && !hasRightAction && !hasNotices) {
+    return null;
+  }
+
+  return (
+    <div data-provider-detail-actions={actions.profileId} className="shrink-0">
+      {hasLeftAction || hasRightAction ? (
+        <div className="flex flex-wrap items-center gap-2 border-t border-border bg-muted/25 px-5 py-2.5 sm:px-6">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {actions.migratable && actions.onMigrate ? (
+              <button
+                type="button"
+                onClick={actions.onMigrate}
+                disabled={actions.migrating}
+                className={cn(PILL_BASE, PILL_PRIMARY)}
+              >
+                <Key className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                {actions.migrating ? "Migrating…" : "Migrate"}
+              </button>
+            ) : null}
+
+            {actions.operatorDisabled && !actions.providerSwitchedOff && actions.onTurnBackOn ? (
+              <button
+                type="button"
+                onClick={actions.onTurnBackOn}
+                disabled={actions.disabling}
+                className={cn(PILL_BASE, PILL_PRIMARY)}
+              >
+                <Power className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                {actions.disabling ? "Turning back on…" : "Turn back on"}
+              </button>
+            ) : null}
+
+            {!actions.operatorDisabled && actions.signedOut && actions.onSignInAgain ? (
+              <button
+                type="button"
+                onClick={actions.onSignInAgain}
+                className={cn(PILL_BASE, PILL_PRIMARY)}
+              >
+                <LogIn className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                Sign in again
+              </button>
+            ) : null}
+
+            {!actions.isMachine &&
+            !actions.operatorDisabled &&
+            !actions.signedOut &&
+            actions.cooldownDescription &&
+            actions.onClearCooldown ? (
+              <button
+                type="button"
+                onClick={actions.onClearCooldown}
+                disabled={actions.clearingCooldown}
+                title={actions.cooldownDescription}
+                className={cn(PILL_BASE, PILL_PRIMARY)}
+              >
+                <Snowflake className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                {actions.clearingCooldown ? "Clearing…" : "Clear cooldown"}
+              </button>
+            ) : null}
+
+            {!actions.isMachine && actions.onTest ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setDetailOpen(false);
+                  actions.onTest?.();
+                }}
+                disabled={test.status === "testing"}
+                title={`Check ${actions.accountName} works right now.`}
+                className={cn(PILL_BASE, PILL_SECONDARY)}
+              >
+                {test.status === "testing" ? (
+                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
+                ) : test.status === "ok" ? (
+                  <Check className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--status-done))]" aria-hidden="true" />
+                ) : test.status === "fail" ? (
+                  <X className="h-3.5 w-3.5 shrink-0 text-destructive" aria-hidden="true" />
+                ) : (
+                  <Zap className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                )}
+                {test.status === "testing" ? "Testing…" : "Test"}
+              </button>
+            ) : null}
+
+            {actions.onRefresh ? (
+              <button
+                type="button"
+                onClick={actions.onRefresh}
+                disabled={actions.refreshing}
+                title={actions.refreshTitle ?? "Re-authenticates if the refresh fails."}
+                className={cn(PILL_BASE, PILL_SECONDARY)}
+              >
+                <RefreshCw
+                  className={cn("h-3.5 w-3.5 shrink-0", actions.refreshing && "animate-spin")}
+                  aria-hidden="true"
+                />
+                {actions.refreshing ? "Refreshing…" : "Refresh"}
+              </button>
+            ) : null}
+
+            {!actions.operatorDisabled && !actions.providerSwitchedOff && actions.canDisable && actions.onTurnOff ? (
+              <Popover open={turnOffOpen} onOpenChange={setTurnOffOpen}>
+                <PopoverTrigger asChild>
+                  <button
+                    type="button"
+                    disabled={actions.disabling}
+                    className={cn(PILL_BASE, PILL_SECONDARY)}
+                  >
+                    <PowerOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    Turn off
+                    <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden="true" />
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent align="start" className="w-60 max-w-[calc(100vw-2rem)] p-2">
+                  <div className="space-y-0.5">
+                    <p className="px-2.5 pb-1.5 pt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+                      Stop using this account for a while. Your other accounts carry the work, and it stays connected:
+                      nothing is signed out or deleted.
+                    </p>
+                    {ACCOUNT_DISABLE_DURATIONS.map((option) => (
+                      <button
+                        key={option.label}
+                        type="button"
+                        onClick={() => {
+                          setTurnOffOpen(false);
+                          actions.onTurnOff?.(option.durationMs);
+                        }}
+                        className="flex w-full items-center rounded-lg px-2.5 py-2 text-left text-sm text-foreground transition-colors hover:bg-accent"
+                      >
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
+                </PopoverContent>
+              </Popover>
+            ) : null}
+          </div>
+
+          {hasRightAction ? (
+            <div className="ml-auto flex shrink-0 items-center">
+              {actions.routerAccount ? (
+                <span
+                  className="px-2 text-xs text-muted-foreground"
+                  title="This account comes from the router. Remove it in CLIProxyAPI, or take off its prefix there."
+                  data-router-remove-hint={actions.profileId}
+                >
+                  Remove it in CLIProxyAPI
+                </span>
+              ) : actions.onRemoveClick ? (
+                <button
+                  type="button"
+                  onClick={actions.onRemoveClick}
+                  disabled={actions.removing}
+                  title={
+                    actions.confirmRemove
+                      ? "This disconnects the account for good."
+                      : "Disconnect this account. You can reconnect it later."
+                  }
+                  className={cn(PILL_BASE, actions.confirmRemove ? PILL_DANGER_CONFIRM : PILL_DANGER)}
+                >
+                  <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  {actions.removing ? "Removing…" : actions.confirmRemove ? "Confirm remove" : "Remove"}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {hasNotices ? (
+        <div className="space-y-2 border-t border-border px-5 py-2.5 sm:px-6">
+          {actions.providerSwitchedOff && actions.onTurnProviderOn ? (
+            <Notice tone="warning" compact>
+              <NoticeText>
+                You switched {actions.providerName} off. Nothing routes to it and its models cannot be chosen to run.
+              </NoticeText>
+              <NoticeText>
+                <button
+                  type="button"
+                  disabled={actions.switchingProvider}
+                  onClick={actions.onTurnProviderOn}
+                  className={NOTICE_ACTION_BTN}
+                >
+                  {`Switch ${actions.providerName} on`}
+                </button>
+              </NoticeText>
+            </Notice>
+          ) : null}
+
+          {actions.needsAddress && actions.onSetAddress ? (
+            <Notice tone="warning" compact data-needs-address-notice={actions.profileId}>
+              <NoticeText>Needs its router address: nothing can reach this router until it has one.</NoticeText>
+              <NoticeText>
+                <button type="button" onClick={actions.onSetAddress} className={NOTICE_ACTION_BTN}>
+                  Set address
+                </button>
+              </NoticeText>
+            </Notice>
+          ) : null}
+
+          {actions.stepOffered && actions.onChooseUsedFor ? (
+            <Notice tone="warning" compact data-step-offered={actions.profileId}>
+              <NoticeText>
+                Not finished: anything it can bill for stays off until you choose what it is used for.
+              </NoticeText>
+              <NoticeText>
+                <button type="button" onClick={actions.onChooseUsedFor} className={NOTICE_ACTION_BTN}>
+                  Choose what it is used for
+                </button>
+              </NoticeText>
+            </Notice>
+          ) : null}
+
+          {actions.lastSignInText ? (
+            <div role="status" className="flex items-center gap-2 rounded-lg bg-destructive/10 px-3 py-1.5 text-xs">
+              <X className="h-3.5 w-3.5 shrink-0 text-destructive" aria-hidden="true" />
+              <span className="min-w-0 flex-1 text-destructive">{actions.lastSignInText}</span>
+              {actions.onDismissLastSignIn ? (
+                <button
+                  type="button"
+                  onClick={actions.onDismissLastSignIn}
+                  className="shrink-0 rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+                >
+                  Dismiss
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+
+          {actions.refreshMsg ? (
+            <div
+              role={actions.refreshMsg.ok ? "status" : "alert"}
+              className="flex items-center gap-2 rounded-lg bg-muted/50 px-3 py-1.5 text-xs"
+            >
+              {actions.refreshMsg.ok ? (
+                <Check className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--status-done))]" aria-hidden="true" />
+              ) : (
+                <X className="h-3.5 w-3.5 shrink-0 text-destructive" aria-hidden="true" />
+              )}
+              <span
+                className={cn(
+                  "min-w-0 flex-1",
+                  actions.refreshMsg.ok ? "text-[hsl(var(--status-done))]" : "text-destructive",
+                )}
+              >
+                {actions.refreshMsg.text}
+              </span>
+              {!actions.refreshMsg.ok && actions.onDismissRefreshMsg ? (
+                <button
+                  type="button"
+                  onClick={actions.onDismissRefreshMsg}
+                  className="shrink-0 rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+                >
+                  Dismiss
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+
+          {test.status !== "idle" ? (
+            <div
+              className="rounded-lg bg-muted/50 px-3 py-2 text-xs"
+              data-account-test={test.status}
+              role={test.status === "fail" ? "alert" : "status"}
+            >
+              {test.status === "testing" ? (
+                <div className="flex items-center gap-2 text-muted-foreground">
+                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
+                  <span className={`${ACCOUNT_TEST_RESULT_LINE_CLASSES} text-muted-foreground`}>
+                    Testing this account…
+                  </span>
+                </div>
+              ) : test.status === "ok" ? (
+                <div className="flex items-center gap-2">
+                  <Check className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--status-done))]" aria-hidden="true" />
+                  <span className={`${ACCOUNT_TEST_RESULT_LINE_CLASSES} text-[hsl(var(--status-done))]`} title={test.line}>
+                    {test.line}
+                  </span>
+                </div>
+              ) : (
+                (() => {
+                  const title = test.issue?.title ?? test.title ?? "The test failed";
+                  const message = test.issue?.message ?? test.error ?? "";
+                  const lead = actions.activeIssueTitle === title && message ? null : title;
+                  const detail = test.issue?.detail;
+                  return (
+                    <div className="space-y-1">
+                      <div className="flex items-start gap-2">
+                        <X className="mt-0.5 h-3.5 w-3.5 shrink-0 text-destructive" aria-hidden="true" />
+                        <span
+                          className={`${ACCOUNT_TEST_RESULT_LINE_CLASSES} text-muted-foreground`}
+                          title={message ? `${title}. ${message}` : title}
+                        >
+                          {lead ? (
+                            <span className="font-medium text-foreground">
+                              {lead}
+                              {message ? " " : ""}
+                            </span>
+                          ) : null}
+                          {message}
+                        </span>
+                        {detail ? (
+                          <button
+                            type="button"
+                            onClick={() => setDetailOpen((prev) => !prev)}
+                            aria-expanded={detailOpen}
+                            className="shrink-0 rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+                          >
+                            {detailOpen ? "Hide details" : "Details"}
+                          </button>
+                        ) : null}
+                      </div>
+                      {test.method ? (
+                        <div className="pl-5 text-xs text-muted-foreground" data-account-test-method>
+                          {test.method}
+                        </div>
+                      ) : null}
+                      {detail && detailOpen ? (
+                        <div className="ml-5 break-words rounded bg-muted/60 px-2 py-1 font-mono text-[11px] leading-snug text-muted-foreground">
+                          {detail}
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })()
+              )}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}

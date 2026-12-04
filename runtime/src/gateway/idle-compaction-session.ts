@@ -16,7 +16,7 @@ import {
 } from "../config/sessions.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { resolveSessionAccount } from "../sessions/session-account.js";
-import type { IdleSessionSnapshot } from "./idle-compaction.js";
+import type { IdleCompactionFailure, IdleSessionSnapshot } from "./idle-compaction.js";
 import { readSessionCompactionSettings } from "./session-compaction-read.js";
 
 // A session's row as the idle timer reads and writes it (gateway/idle-compaction.ts):
@@ -58,6 +58,10 @@ export function idleSessionSnapshot(params: {
   const { idle } = readSessionCompactionSettings(params);
   const stored = readStoredSessionLastTurn(entry);
   const account = stored.ok ? resolveSessionAccount(entry, stored.request.provider)?.profileId : undefined;
+  const failedCheck =
+    stored.ok && entry.idleCompactionFailure?.lastRequestStartedAt === stored.request.startedAt
+      ? entry.idleCompactionFailure
+      : undefined;
   return {
     sessionId: entry.sessionId,
     facts: {
@@ -79,6 +83,7 @@ export function idleSessionSnapshot(params: {
     transcriptPath: params.transcriptPath,
     ...(stored.ok ? { lastRequest: stored.request } : {}),
     ...(account ? { account } : {}),
+    ...(failedCheck ? { failedCheck } : {}),
   };
 }
 
@@ -129,6 +134,35 @@ export async function countIdleCompaction(params: { sessionKey: string; sessionI
       existing && existing.sessionId === params.sessionId
         ? { ...existing, compactionCount: (existing.compactionCount ?? 0) + 1 }
         : undefined,
+  });
+}
+
+/**
+ * Records a failed idle compaction check on that session's row (O(1), single-key
+ * write), so restarts and re-arms do not retry the same request until a new turn
+ * replaces `lastTurn`. Leaves `updatedAt` untouched.
+ */
+export async function recordIdleCompactionFailure(failure: IdleCompactionFailure): Promise<void> {
+  await mutateSessionStoreEntry({
+    storePath: storeOf(loadConfig(), { sessionKey: failure.sessionKey }).storePath,
+    sessionKey: failure.sessionKey,
+    mutate: (existing) => {
+      if (!existing || existing.lastTurn?.request.startedAt !== failure.lastRequestStartedAt) {
+        return undefined;
+      }
+      return {
+        ...existing,
+        idleCompactionFailure: {
+          at: failure.at,
+          lastRequestStartedAt: failure.lastRequestStartedAt,
+          step: failure.step,
+          reason: failure.reason,
+          ...(failure.error ? { error: failure.error } : {}),
+          ...(failure.route ? { route: failure.route } : {}),
+          ...(failure.episodeId ? { episodeId: failure.episodeId } : {}),
+        },
+      };
+    },
   });
 }
 

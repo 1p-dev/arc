@@ -42,6 +42,11 @@ vi.mock("../logger.js", async (importOriginal) => ({
   logInfo: logInfoSpy,
 }));
 
+// The claim's plan check (A-1201-11) is its own module's to test (agents/providers/player-one-plans.test.ts); here
+// only that a platform sign-in asks for it.
+const plans = vi.hoisted(() => ({ runClaimPlayerOnePlanCheck: vi.fn(async () => ({ status: "no-source" as const })) }));
+vi.mock("../agents/providers/player-one-plans.js", () => plans);
+
 type TestResponse = {
   claimed: boolean;
   status: number;
@@ -2286,6 +2291,8 @@ describe("sign in with Player One", () => {
     revoked: string[];
     endSessions: Array<{ idToken: string; state: string; redirectUri: string }>;
     status: PlayerOneOidcStatus;
+    /** Whether the issuer's discovery lists the token-exchange grant, as `offersTokenExchange` answers. */
+    tokenExchange: boolean;
     exchangeError: Error | null;
     claims: { sub: string; email?: string | null; name?: string | null; appRole?: string | null };
   };
@@ -2298,6 +2305,7 @@ describe("sign in with Player One", () => {
       revoked: [],
       endSessions: [],
       status: { ready: true },
+      tokenExchange: true,
       exchangeError: null,
       claims: { sub: "guid-1", email: "ann@example.com", name: "Ann", appRole: null },
       // The handler draws the state first, then the nonce, then the verifier.
@@ -2340,6 +2348,8 @@ describe("sign in with Player One", () => {
       revoke: async (token) => {
         fake.revoked.push(token);
       },
+      verifyPlatformToken: async () => ({ ok: false, reason: "unavailable", detail: "unused" }),
+      offersTokenExchange: async () => fake.tokenExchange,
     };
     return fake;
   }
@@ -2433,6 +2443,9 @@ describe("sign in with Player One", () => {
       signIn: {
         methods: ["platform"],
         platform: { ready: true },
+        // A hosted gateway on a platform that mints instance tokens takes them on the connect frame; a phone reads this
+        // before it sends one. The password install above says nothing, which is how a phone knows not to.
+        platformToken: true,
         deviceCode: {
           platforms: ["windows", "macos", "linux", "browser", "ios", "android"],
           appRedirects: ["dev.1p.sidekick:/connect", "https://1p.dev/sidekick-app/connect"],
@@ -2447,6 +2460,35 @@ describe("sign in with Player One", () => {
         methods: ["platform"],
         platform: { ready: false, error: "The Player One auth server could not be reached." },
       },
+    });
+  });
+
+  it("advertises instance tokens on gateway-status only while the platform's discovery offers token exchange", async () => {
+    // A platform from before the exchange (production on v1.0.385) mints none, so a phone told `true` there would try
+    // an exchange that cannot succeed instead of pairing.
+    oidc.tokenExchange = false;
+    const before = parseJson(await dispatch(handler, { path: "/api/auth/gateway-status" }));
+    expect(before).toMatchObject({
+      signIn: { methods: ["platform"], platform: { ready: true }, platformToken: false },
+    });
+
+    oidc.tokenExchange = true;
+    const after = parseJson(await dispatch(handler, { path: "/api/auth/gateway-status" }));
+    expect(after).toMatchObject({ signIn: { platformToken: true } });
+  });
+
+  it("says no instance tokens on gateway-status when the owner turned device sign-in through the platform off", async () => {
+    // `gateway.auth.platformDeviceSignIn: false` on an install with sign-in with Player One: the page still signs people
+    // in through the platform, and phones pair the old way.
+    oidc.tokenExchange = true;
+    const off = createPlayerOneAuthHttpHandler({
+      service,
+      oidc,
+      platformDeviceSignIn: false,
+      now: () => new Date(clock),
+    });
+    expect(parseJson(await dispatch(off, { path: "/api/auth/gateway-status" }))).toMatchObject({
+      signIn: { methods: ["platform"], platform: { ready: true }, platformToken: false },
     });
   });
 
@@ -2693,6 +2735,15 @@ describe("sign in with Player One", () => {
       bootstrapToken: "node-bootstrap",
       user: { role: "user" },
     });
+  });
+
+  it("asks the plan source after a platform sign-in completes, in the background, and not before (A-1201-11)", async () => {
+    plans.runClaimPlayerOnePlanCheck.mockClear();
+    const { state } = await start();
+    expect(plans.runClaimPlayerOnePlanCheck).not.toHaveBeenCalled();
+    const answered = await callback(`code=c&state=${state}`);
+    expect(answered.status).toBe(302);
+    expect(plans.runClaimPlayerOnePlanCheck).toHaveBeenCalledTimes(1);
   });
 
   it("refuses a completion with the wrong verifier, and spends the code doing so", async () => {

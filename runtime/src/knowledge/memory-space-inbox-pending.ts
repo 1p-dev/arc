@@ -17,9 +17,16 @@
 
 import type { Dirent } from "node:fs";
 import { lstat } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { descriptorPath, descriptorWalkAvailable } from "./memory-space-descriptor-walk.js";
 import { listDirectoryEntries, type PendingEntryLimit } from "./memory-space-directory-listing.js";
+import {
+  deleteCachedEmptyInbox,
+  getCachedEmptyInbox,
+  matchesDirStamp,
+  memorySpacePendingCacheCounters,
+  setCachedEmptyInbox,
+} from "./memory-space-pending-cache.js";
 import { openSafeExistingAsync } from "./memory-space-safe-open.js";
 import { isMissingPathError, resolveSafeExistingPathAsync } from "./memory-space-safe-path.js";
 import { isPendingInboxChild, type MemorySystemRow } from "./memory-systems.js";
@@ -79,7 +86,9 @@ async function inboxEntriesByDescriptor(
   inbox: string,
   limit: PendingEntryLimit,
   signal: AbortSignal | undefined,
+  allowCache: boolean,
 ): Promise<PendingInboxEntry[]> {
+  const cacheKey = `${resolve(row.system_root)}\0${resolve(inbox)}`;
   const opened = await openSafeExistingAsync(
     row.system_root,
     inbox,
@@ -88,9 +97,18 @@ async function inboxEntriesByDescriptor(
     "engram_pending_inbox_unreadable",
   );
   if (!opened) {
+    deleteCachedEmptyInbox(cacheKey);
     return [];
   }
   try {
+    if (allowCache) {
+      const cached = getCachedEmptyInbox(cacheKey);
+      if (cached && matchesDirStamp(cached, opened.stats)) {
+        memorySpacePendingCacheCounters.inboxCacheHits += 1;
+        return [];
+      }
+    }
+    memorySpacePendingCacheCounters.inboxListings += 1;
     const pending: PendingInboxEntry[] = [];
     for await (const entry of listInbox(descriptorPath(opened.handle.fd))) {
       if (!isPendingInboxChild(entry) || !limit.admits(entry.name)) {
@@ -109,7 +127,15 @@ async function inboxEntriesByDescriptor(
         break;
       }
     }
+    if (allowCache && pending.length === 0) {
+      setCachedEmptyInbox(cacheKey, opened.stats, Date.now());
+    } else {
+      deleteCachedEmptyInbox(cacheKey);
+    }
     return pending;
+  } catch (error) {
+    deleteCachedEmptyInbox(cacheKey);
+    throw error;
   } finally {
     await opened.handle.close();
   }
@@ -171,9 +197,10 @@ export async function listPendingInboxEntries(
   inbox: string,
   limit: PendingEntryLimit,
   signal: AbortSignal | undefined,
+  allowCache = true,
 ): Promise<PendingInboxEntry[]> {
   return descriptorWalkAvailable()
-    ? await inboxEntriesByDescriptor(row, inbox, limit, signal)
+    ? await inboxEntriesByDescriptor(row, inbox, limit, signal, allowCache)
     : await inboxEntriesByPath(row, inbox, limit, signal);
 }
 

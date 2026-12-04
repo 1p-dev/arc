@@ -38274,6 +38274,21 @@
       "hasChildren": false
     },
     {
+      "path": "diagnostics.reportOwner",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "access",
+        "observability"
+      ],
+      "label": "Diagnostics Report Owner",
+      "help": "Optional session key or unique session label that owns unsubscribed steady-block diagnostic reports. When unset (or when a report records 0 blocks), reports with no subscriber write only a pointer line to the gateway log; when set and at least one block was recorded, one visible waiting journal entry is written as this owner with the file name, size and block count only (never frames or paths).",
+      "hasChildren": false
+    },
+    {
       "path": "diagnostics.stuckSessionWarnMs",
       "kind": "core",
       "type": "integer",
@@ -38620,6 +38635,20 @@
       "deprecated": false,
       "sensitive": false,
       "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "gateway.auth.platformDeviceSignIn",
+      "kind": "core",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "network"
+      ],
+      "label": "Gateway Device Sign-In Through Player One",
+      "help": "Lets phones and other devices signed in to the Player One platform connect with instance tokens the platform mints for this instance, with no pairing approval. Unset, it is on when sign-in with Player One is configured and off otherwise; set false to make every device pair the old way. Pairing keeps working either way for devices that do not sign in through the platform. Takes effect on restart.",
       "hasChildren": false
     },
     {
@@ -39652,6 +39681,48 @@
       "deprecated": false,
       "sensitive": false,
       "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "gateway.notifications",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "network"
+      ],
+      "label": "Gateway Notifications",
+      "help": "Notification subsystem toggles for the gateway.",
+      "hasChildren": true
+    },
+    {
+      "path": "gateway.notifications.replyAlerts",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "network"
+      ],
+      "label": "Unread Chat Reply Alerts",
+      "help": "Controls routed alerts when an agent replies in an operator chat nobody is reading.",
+      "hasChildren": true
+    },
+    {
+      "path": "gateway.notifications.replyAlerts.enabled",
+      "kind": "core",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "network"
+      ],
+      "label": "Enable Unread Chat Reply Alerts",
+      "help": "Route unread chat reply alerts through the active notification mode (default: true). Set false to silence reply alerts immediately without rolling back.",
       "hasChildren": false
     },
     {
@@ -63752,6 +63823,44 @@
       ],
       "label": "Wizard Last Run Version",
       "help": "Player One version recorded at the time of the most recent wizard run on this config. Use this when diagnosing behavior differences across version-to-version setup changes.",
+      "hasChildren": false
+    },
+    {
+      "path": "workspaces",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Workspaces",
+      "help": "Workspace-wide file watching and storage controls.",
+      "hasChildren": true
+    },
+    {
+      "path": "workspaces.watchIgnore",
+      "kind": "core",
+      "type": "array",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Workspace Watch Ignore Patterns",
+      "help": "Literal relative folder names and paths skipped by the workspace file watcher (optional leading \"**/\" matches a subpath at any depth; a plain single name such as \"arc-repos\" matches at every depth below the watched root; glob wildcards * ? [ ] { } ! are not supported and are skipped with a warning). Applies only to the file watcher and takes effect after a gateway restart.",
+      "hasChildren": true
+    },
+    {
+      "path": "workspaces.watchIgnore.*",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
       "hasChildren": false
     }
   ]

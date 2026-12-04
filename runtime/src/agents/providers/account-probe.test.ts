@@ -1,17 +1,18 @@
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __testing as seamTesting } from "../../canon/provider-result.js";
 import { FailoverError } from "../failover-error.js";
 import { accountProbeDeps, probeProviderAccount } from "./account-probe.js";
+import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "./store.js";
 
 vi.mock("../agent-paths.js", () => ({
   resolvePlayerOneCodingAgentDir: () => path.join("/tmp", "probe-test-agent"),
 }));
 
-const routerRoute = vi.hoisted(() => vi.fn((_params: unknown): unknown => undefined));
-vi.mock("./router-account-route.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./router-account-route.js")>()),
-  resolveRouterAccountRouteForAgent: (params: unknown) => routerRoute(params),
+vi.mock("../../plugins/providers.runtime.js", () => ({
+  resolvePluginProviders: () => [],
 }));
 
 const originalDeps = { ...accountProbeDeps };
@@ -186,24 +187,53 @@ describe("probeProviderAccount (slim, #500)", () => {
   });
 });
 
-// Full-integration S5 (review re-read P3): testing a derived router account tests that account, not the pool.
-describe("probeProviderAccount on a derived router account", () => {
-  async function sent(route: unknown) {
-    routerRoute.mockReset().mockReturnValue(route);
-    await probe({ profileId: "zai:a1" });
-    const options = completeSimple.mock.calls.at(-1)?.[2] as {
-      onPayload?: (p: unknown, m: unknown) => Promise<unknown>;
-    };
-    const body: Record<string, unknown> = { model: MODEL.id };
-    await options?.onPayload?.(body, MODEL);
-    return body.model;
-  }
+describe("probeProviderAccount uses the live providers-store address over stale models.json", () => {
+  it("routes the probe to the moved store address even when models.json still holds the old address", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "account-probe-store-"));
+    setProvidersDbPathForTests(path.join(tmp, "providers.db"));
+    try {
+      upsertProvider(
+        {
+          id: "cliproxy",
+          type: "cliproxy",
+          baseUrl: "http://127.0.0.1:8317/v1",
+          api: "openai-completions",
+          enabled: true,
+          discovery: true,
+        },
+        "connect",
+      );
+      const staleRegistryModel = {
+        provider: "cliproxy",
+        id: "gpt-5.4",
+        name: "gpt-5.4",
+        api: "openai-completions",
+        baseUrl: "https://providers.1p.dev/v1",
+        reasoning: false,
+        input: ["text"],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: 128_000,
+        maxTokens: 8_192, // secret-scan-ok: model output token limit field
+      };
+      accountProbeDeps.discoverModels = vi.fn(
+        async () =>
+          ({ find: () => staleRegistryModel }) as unknown as Awaited<ReturnType<typeof originalDeps.discoverModels>>,
+      );
+      accountProbeDeps.resolveModelWithRegistry = originalDeps.resolveModelWithRegistry;
 
-  it("names the account's prefix when the probed account is derived, and the plain id otherwise", async () => {
-    expect(await sent({ route: { profileId: "zai:a1", prefix: "a1" }, ref: "8640a1b2c3d4e5f6" })).toBe(
-      `a1/${MODEL.id}`,
-    );
-    expect(routerRoute).toHaveBeenCalledWith(expect.objectContaining({ provider: "zai", modelId: MODEL.id }));
-    expect(await sent(undefined)).toBe(MODEL.id);
+      const result = await probe({
+        config: {},
+        provider: "cliproxy",
+        model: "gpt-5.4",
+        profileId: "cliproxy:default",
+      });
+      expect(result.status).toBe("ok");
+      const probedModel = completeSimple.mock.calls.at(-1)?.[0] as { baseUrl?: string } | undefined;
+      expect(probedModel?.baseUrl).toBe("http://127.0.0.1:8317/v1");
+    } finally {
+      closeProvidersStore();
+      setProvidersDbPathForTests(null);
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });

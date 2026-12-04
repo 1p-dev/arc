@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 
 const ACTIVE_REFRESH_MS = 5_000;
 
@@ -71,11 +72,11 @@ export function useActiveSessionKeys(enabled: boolean): {
       return;
     }
     void refresh().catch(() => undefined);
-    const interval = setInterval(() => {
-      void refresh().catch(() => undefined);
-    }, ACTIVE_REFRESH_MS);
-    return () => clearInterval(interval);
   }, [enabled, refresh]);
+
+  useVisiblePolling(() => {
+    void refresh().catch(() => undefined);
+  }, enabled, ACTIVE_REFRESH_MS);
 
   useEffect(() => {
     if (!enabled || status !== "connected") return;

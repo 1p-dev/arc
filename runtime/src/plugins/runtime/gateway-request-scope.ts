@@ -45,3 +45,12 @@ export function withPluginRuntimePluginIdScope<T>(pluginId: string, run: () => T
 export function getPluginRuntimeGatewayRequestScope(): PluginRuntimeGatewayRequestScope | undefined {
   return pluginRuntimeGatewayRequestScope.getStore();
 }
+
+/**
+ * Runs detached background work outside any ambient gateway request scope so
+ * timers or continuations scheduled from a request handler never inherit the
+ * caller's client identity or role.
+ */
+export function withoutPluginRuntimeGatewayRequestScope<T>(run: () => T): T {
+  return pluginRuntimeGatewayRequestScope.exit(run);
+}

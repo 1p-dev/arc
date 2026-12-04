@@ -18,3 +18,15 @@ export function normalizeNotificationLevel(value: string | undefined): Notificat
 export function isUrgentNotificationLevel(value: string | undefined): boolean {
   return normalizeNotificationLevel(value) === "urgent";
 }
+
+export function notificationLevelLabel(value: string | undefined): "Urgent" | "Normal" | "Low" {
+  switch (normalizeNotificationLevel(value)) {
+    case "urgent":
+      return "Urgent";
+    case "low":
+      return "Low";
+    case "normal":
+    default:
+      return "Normal";
+  }
+}

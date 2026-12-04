@@ -3,6 +3,11 @@ import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import type { SessionAcpMeta, SessionEntry } from "../../config/sessions/types.js";
 import type { RoutingRule } from "../../config/types.model-routing.js";
 import { harnessPoolList, type HarnessPoolRecord } from "./list.js";
+import {
+  recordMachineQuotaExhausted,
+  recordMachineQuotaRenewed,
+  resetMachineFreshnessForTests,
+} from "./machine-sessions.js";
 import { forgetStickyAccountsForTests, rememberStickyAccount } from "./sticky.js";
 import { readHarnessPoolView, type HarnessPoolViewDeps } from "./view.js";
 
@@ -95,6 +100,7 @@ function deps(over: Partial<HarnessPoolViewDeps> = {}): HarnessPoolViewDeps {
 
 afterEach(() => {
   forgetStickyAccountsForTests();
+  resetMachineFreshnessForTests();
   record = undefined;
 });
 
@@ -234,5 +240,96 @@ describe("a harness's pool as the Admin Harnesses page reads it", () => {
 
     expect(view.pools[0]?.accounts.map((account) => account.profileId)).toEqual(["anthropic-b"]);
     expect(view.addable.map((account) => account.profileId)).toEqual(["anthropic-a"]);
+  });
+
+  it("reports Mode 1 transportMode, bound poolId/poolName, routingProfile, and readyAccounts preview for endpoint-routed harnesses", async () => {
+    const view = await readHarnessPoolView(
+      "claude",
+      deps({ readRecord: () => ({ accounts: [], poolId: "default", routingProfile: "fast-claude" }) }),
+    );
+
+    expect(view.transportMode).toBe("endpoint-routed");
+    expect(view.poolId).toBe("default");
+    expect(view.poolName).toBe("Default Pool");
+    expect(view.routingProfile).toBe("fast-claude");
+    expect(view.readyAccounts?.some((a) => a.profileId === "anthropic-b" && a.state === "ready")).toBe(true);
+    expect(view.machines).toBeUndefined();
+  });
+
+  it("reports Mode 2 transportMode, paired machines, quotaState, defaultMachineId, and staleSessions for Antigravity", async () => {
+    recordMachineQuotaExhausted({ nodeId: "node-pc", until: NOW + HOUR, now: NOW - 30_000 });
+    recordMachineQuotaRenewed({ nodeId: "node-pc", now: NOW - 10_000 });
+
+    const agyStore = (): AuthProfileStore => ({
+      version: 1,
+      profiles: {
+        "google-antigravity:node-pc": {
+          type: "machine",
+          provider: "google-antigravity",
+          nodeId: "node-pc",
+          status: "signed-in",
+          statusAt: NOW - 10_000,
+          metadata: { computerName: "Workstation" },
+        },
+      },
+    });
+    const agySessions = [
+      {
+        sessionKey: "agent:agy:acp:old",
+        entry: { sessionId: "s-old", updatedAt: NOW - 60_000, execNode: "node-pc" } as SessionEntry,
+        acp: {
+          backend: "arc-harness",
+          agent: "antigravity",
+          runtimeSessionName: "s-old",
+          mode: "persistent",
+          state: "idle",
+          lastActivityAt: NOW - 60_000,
+        } as SessionAcpMeta,
+      },
+      {
+        sessionKey: "agent:agy:acp:fresh",
+        entry: { sessionId: "s-fresh", updatedAt: NOW - 2_000, execNode: "node-pc" } as SessionEntry,
+        acp: {
+          backend: "arc-harness",
+          agent: "antigravity",
+          runtimeSessionName: "s-fresh",
+          mode: "persistent",
+          state: "idle",
+          lastActivityAt: NOW - 2_000,
+        } as SessionAcpMeta,
+      },
+    ];
+    const view = await readHarnessPoolView(
+      "antigravity",
+      deps({
+        store: agyStore,
+        sessions: async () => agySessions,
+        readRecord: () => ({ accounts: [], defaultMachineId: "node-pc" }),
+        nodes: async () => [
+          {
+            nodeId: "node-pc",
+            displayName: "Workstation",
+            paired: true,
+            connected: true,
+            commands: ["shell.run"],
+            caps: [],
+          },
+        ],
+      }),
+    );
+
+    expect(view.transportMode).toBe("machine-signed-in");
+    expect(view.defaultMachineId).toBe("node-pc");
+    expect(view.machines).toEqual([
+      {
+        nodeId: "node-pc",
+        displayName: "Workstation",
+        online: true,
+        signedIn: true,
+        quotaState: "ready",
+        activeSessions: 1,
+        staleSessions: 1,
+      },
+    ]);
   });
 });

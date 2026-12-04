@@ -84,3 +84,10 @@ If the user replies **done** instead:
 ## Network shape
 
 The user connects over the tenant's normal HTTPS origin at `/v1/browser-login/...`; noVNC uses a WebSocket on the same path. The runtime proxies both to loopback services. VNC port 5900 and the random noVNC port stay internal, so deployments need only their existing public HTTPS/WSS port and existing `/v1` route to runtime port 18789.
+
+## Managed profiles, tabs, and local host browser
+
+- **Shared profiles and tab ownership:** Profiles are instance-wide and may be linked to several Projects. Agents sharing one profile share its browser window, though not each other's tabs: tabs belong to the chat that opened them and its sub-agents, addressing another chat's tab is refused, and omitting `targetId` uses one of your own tabs (or opens a new one). Sandboxed agents may use `player-one` and profiles linked to their Project without broad host-browser access.
+- **Separate profiles per Project:** When several Projects browse at once and the operator wants separate windows as well as separate tabs, give each Project its own profile with `create_profile`, `link_profile`, and `set_default_profile`. Say first that each extra profile runs a separate Chromium and uses roughly 200 MB of memory while running, so this suits a few busy Projects rather than every Project.
+- **Warm host browsers and recovery:** Use `sessions` to inspect running host browsers (`idleMs`, `activeCalls`, `owned`, `stoppable`) without starting one, and `stop` with the profile name to release one while keeping its logins. Idle browsers also stop automatically after the idle limit, or sooner under memory pressure. A "tab not found" refusal names the cause (id not open, browser restarted, or unresponsive page closed) and lists open tabs; reload or close an unresponsive tab instead of retrying.
+- **Local host user browser:** For the logged-in user browser on the local host, use `profile="user"`. A supported Chromium-based browser (v144+) must be running. Use it only when existing logins or cookies matter and the person is present.

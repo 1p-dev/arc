@@ -328,7 +328,7 @@ describe("cdp", () => {
     const wsPort = await startWsServerWithMessages((msg, socket) => {
       if (msg.method === "Runtime.evaluate") {
         socket.send(JSON.stringify({ id: msg.id, result: { result: { type: "number", value: 1 } } }));
-      } else if (msg.method === "Page.enable") {
+      } else if (msg.method === "Page.enable" || msg.method === "Page.bringToFront") {
         socket.send(JSON.stringify({ id: msg.id, result: {} }));
       }
       // Page.captureScreenshot is never answered.
@@ -350,7 +350,7 @@ describe("cdp", () => {
       const reply = (result: unknown) => socket.send(JSON.stringify({ id: msg.id, result }));
       if (msg.method === "Runtime.evaluate") {
         reply({ result: { type: "number", value: 1 } });
-      } else if (msg.method === "Page.enable") {
+      } else if (msg.method === "Page.enable" || msg.method === "Page.bringToFront") {
         reply({});
       } else if (msg.method === "Page.captureScreenshot") {
         reply({ data: Buffer.from("hi").toString("base64") });
@@ -365,6 +365,81 @@ describe("cdp", () => {
     });
 
     expect(buffer.toString("utf8")).toBe("hi");
+  });
+
+  it("brings the target to front and captures only the viewport when fullPage is false", async () => {
+    const seen: Array<{ method?: string; params?: Record<string, unknown> }> = [];
+    const wsPort = await startWsServerWithMessages((msg, socket) => {
+      seen.push({ method: msg.method, params: msg.params });
+      const reply = (result: unknown) => socket.send(JSON.stringify({ id: msg.id, result }));
+      if (msg.method === "Runtime.evaluate") {
+        reply({ result: { type: "boolean", value: true } });
+      } else if (msg.method === "Page.enable" || msg.method === "Page.bringToFront") {
+        reply({});
+      } else if (msg.method === "Page.captureScreenshot") {
+        reply({ data: Buffer.from("viewport").toString("base64") });
+      }
+    });
+
+    const buffer = await captureScreenshot({
+      wsUrl: `ws://127.0.0.1:${wsPort}`,
+      fullPage: false,
+      pageLabel: "https://example.test/accounts",
+      probeTimeoutMs: 1000,
+      commandTimeoutMs: 1000,
+    });
+
+    expect(buffer.toString("utf8")).toBe("viewport");
+    const methods = seen.map((entry) => entry.method);
+    const bringIdx = methods.indexOf("Page.bringToFront");
+    const captureIdx = methods.indexOf("Page.captureScreenshot");
+    expect(bringIdx).toBeGreaterThan(-1);
+    expect(captureIdx).toBeGreaterThan(bringIdx);
+    const captureCall = seen[captureIdx];
+    expect(captureCall?.params).toMatchObject({
+      format: "png",
+      fromSurface: true,
+      captureBeyondViewport: false,
+    });
+    expect(captureCall?.params?.clip).toBeUndefined();
+  });
+
+  it("brings the target to front and sets captureBeyondViewport with clip when fullPage is true", async () => {
+    const seen: Array<{ method?: string; params?: Record<string, unknown> }> = [];
+    const wsPort = await startWsServerWithMessages((msg, socket) => {
+      seen.push({ method: msg.method, params: msg.params });
+      const reply = (result: unknown) => socket.send(JSON.stringify({ id: msg.id, result }));
+      if (msg.method === "Runtime.evaluate") {
+        reply({ result: { type: "boolean", value: true } });
+      } else if (msg.method === "Page.enable" || msg.method === "Page.bringToFront") {
+        reply({});
+      } else if (msg.method === "Page.getLayoutMetrics") {
+        reply({ cssContentSize: { width: 1280, height: 3200 } });
+      } else if (msg.method === "Page.captureScreenshot") {
+        reply({ data: Buffer.from("full").toString("base64") });
+      }
+    });
+
+    const buffer = await captureScreenshot({
+      wsUrl: `ws://127.0.0.1:${wsPort}`,
+      fullPage: true,
+      pageLabel: "https://example.test/accounts",
+      probeTimeoutMs: 1000,
+      commandTimeoutMs: 1000,
+    });
+
+    expect(buffer.toString("utf8")).toBe("full");
+    const methods = seen.map((entry) => entry.method);
+    const bringIdx = methods.indexOf("Page.bringToFront");
+    const captureIdx = methods.indexOf("Page.captureScreenshot");
+    expect(bringIdx).toBeGreaterThan(-1);
+    expect(captureIdx).toBeGreaterThan(bringIdx);
+    expect(seen[captureIdx]?.params).toMatchObject({
+      format: "png",
+      fromSurface: true,
+      captureBeyondViewport: true,
+      clip: { x: 0, y: 0, width: 1280, height: 3200, scale: 1 },
+    });
   });
 
   it("normalizes loopback websocket URLs for remote CDP hosts", () => {

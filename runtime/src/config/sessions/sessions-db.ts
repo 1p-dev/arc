@@ -7,6 +7,7 @@ import { requireNodeSqlite } from "../../infra/node-sqlite.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { copyStoreBeforeMigration, readSettingsSchema } from "../../player-one-db/store-pre-migration-copy.js";
 import { runSqliteWrite } from "../../player-one-db/write-slot.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { resolveStateDir } from "../paths.js";
 import { migrateSessionEntryInPlace } from "./store-migrations.js";
 import type { SessionEntry, SessionTitleSource } from "./types.js";
@@ -109,12 +110,31 @@ let openFailed = false;
 let openFailureCode: string | undefined;
 let dbPathOverride: string | null = null;
 
+const SESSIONS_DB_WRITE_REVISION_KEY = Symbol.for("player-one.config.sessions-db-write-revision");
+const writeRevisionState = resolveGlobalSingleton<{ revision: number }>(SESSIONS_DB_WRITE_REVISION_KEY, () => ({
+  revision: 0,
+}));
+
+/**
+ * Process-wide monotonic revision bumped on every `sessions.db` mutation,
+ * close, or path switch. Held on a `Symbol.for` slot so core and plugin-sdk
+ * module graphs share the same counter.
+ */
+export function getSessionsDbWriteRevision(): number {
+  return writeRevisionState.revision;
+}
+
+function bumpSessionsDbWriteRevision(): void {
+  writeRevisionState.revision += 1;
+}
+
 /** Test hook: point the store at a temp file or :memory: (null = default). */
 export function setSessionsDbPathForTests(p: string | null): void {
   closeSessionsDb();
   dbPathOverride = p;
   openFailed = false;
   openFailureCode = undefined;
+  bumpSessionsDbWriteRevision();
 }
 
 export function closeSessionsDb(): void {
@@ -124,6 +144,7 @@ export function closeSessionsDb(): void {
     // already closed
   }
   state = null;
+  bumpSessionsDbWriteRevision();
 }
 
 function sessionsDbPath(): string {
@@ -166,6 +187,7 @@ export function withSessionsDbPathSync<T>(file: string, callback: () => T): T {
   openFailed = false;
   openFailureCode = undefined;
   dbPathOverride = requestedPath;
+  bumpSessionsDbWriteRevision();
   try {
     return callback();
   } finally {
@@ -174,6 +196,7 @@ export function withSessionsDbPathSync<T>(file: string, callback: () => T): T {
     openFailed = previous.openFailed;
     openFailureCode = previous.openFailureCode;
     dbPathOverride = previous.dbPathOverride;
+    bumpSessionsDbWriteRevision();
   }
 }
 
@@ -946,12 +969,50 @@ function stmt(s: StoreState, sql: string): ReturnType<DatabaseSync["prepare"]> {
  * store directory so isolation is preserved.
  */
 export function sessionStoreNamespace(storePath: string): string {
+  const known = namespaceByStorePath.get(storePath);
+  if (known !== undefined) {
+    return known;
+  }
   const norm = storePath.replace(/\\/g, "/");
   const m = norm.match(/\/agents\/([^/]+)\/sessions\//);
-  if (m?.[1]) {
-    return m[1];
+  // A relative path resolves against the working directory, so only an
+  // absolute one is remembered.
+  const namespace = m?.[1] ?? path.dirname(path.resolve(storePath));
+  if (m?.[1] || path.isAbsolute(storePath)) {
+    if (namespaceByStorePath.size >= NAMESPACE_MEMO_LIMIT) {
+      namespaceByStorePath.clear();
+    }
+    namespaceByStorePath.set(storePath, namespace);
   }
-  return path.dirname(path.resolve(storePath));
+  return namespace;
+}
+
+// A group walk asks for every agent's namespace once per member (the parent
+// lookup spans all stores), so the parse is remembered per store path. The set
+// of store paths is the set of agent stores, so the limit is only a backstop.
+const NAMESPACE_MEMO_LIMIT = 4_096;
+const namespaceByStorePath = new Map<string, string>();
+
+type SessionNamespaceWriteListener = (namespace: string) => void;
+const namespaceWriteListeners = new Set<SessionNamespaceWriteListener>();
+
+/**
+ * Hear every namespace a session row is written under. The store-target cache
+ * (`targets.ts`) uses it to notice a write for an agent it does not list yet,
+ * without walking the agents folder on every read. A listener must be O(1):
+ * it runs on the hot write path.
+ */
+export function onSessionNamespaceWrite(listener: SessionNamespaceWriteListener): () => void {
+  namespaceWriteListeners.add(listener);
+  return () => {
+    namespaceWriteListeners.delete(listener);
+  };
+}
+
+function noteNamespaceWrite(namespace: string): void {
+  for (const listener of namespaceWriteListeners) {
+    listener(namespace);
+  }
 }
 
 function serializeEntry(entry: SessionEntry): string {
@@ -1674,6 +1735,76 @@ export function dbReadEntriesByParent(
   return out;
 }
 
+export type SessionDbParentChildRow = SessionDbNamespacedRow & {
+  /** The stored lead (LEAD_SQL's value), NOT canonicalised. */
+  parentKey: string;
+};
+
+/**
+ * Read every persisted child reporting to any of `parentSessionKeys` (LEAD_SQL),
+ * restricted to the supplied store namespaces, in chunked `IN (...)` queries
+ * backed by `idx_sessions_lead`. A depth-batched BFS issues one query per tree
+ * level instead of one per node.
+ */
+export function dbReadEntriesByParents(
+  storePaths: readonly string[],
+  parentSessionKeys: readonly string[],
+): SessionDbParentChildRow[] {
+  const s = open();
+  const parents = [...new Set(parentSessionKeys.map((key) => key.trim()).filter(Boolean))];
+  if (!s || parents.length === 0 || storePaths.length === 0) {
+    return [];
+  }
+  const namespaces = [...new Set(storePaths.map((storePath) => sessionStoreNamespace(storePath)))];
+  const out: SessionDbParentChildRow[] = [];
+  const seen = new Set<string>();
+  const parentChunkSize = 400;
+  const namespaceChunkSize = 500;
+  for (let pOffset = 0; pOffset < parents.length; pOffset += parentChunkSize) {
+    const parentChunk = parents.slice(pOffset, pOffset + parentChunkSize);
+    const parentPlaceholders = parentChunk.map(() => "?").join(", ");
+    for (let nsOffset = 0; nsOffset < namespaces.length; nsOffset += namespaceChunkSize) {
+      const nsChunk = namespaces.slice(nsOffset, nsOffset + namespaceChunkSize);
+      const nsPlaceholders = nsChunk.map(() => "?").join(", ");
+      // Prepare directly rather than caching in `s.statements` so variable-arity
+      // `IN (...)` placeholder counts never grow the statement map unboundedly.
+      const rows = s.db
+        .prepare(
+          `SELECT agent_id, session_key, ${LEAD_SQL} AS parent_key, data_json, title, titleSource, titleUpdatedAt
+             FROM sessions INDEXED BY idx_sessions_lead
+            WHERE ${LEAD_SQL} IN (${parentPlaceholders})
+              AND agent_id IN (${nsPlaceholders})`,
+        )
+        .all(...parentChunk, ...nsChunk) as Array<
+        RawSessionDataRow & { agent_id: string; session_key: string; parent_key: string }
+      >;
+      for (const row of rows) {
+        const identity = `${row.parent_key}\u0000${row.agent_id}\u0000${row.session_key}`;
+        if (seen.has(identity)) {
+          continue;
+        }
+        seen.add(identity);
+        const entry = deserializeSessionRow(row);
+        if (entry) {
+          out.push({
+            namespace: row.agent_id,
+            sessionKey: row.session_key,
+            parentKey: row.parent_key,
+            entry,
+          });
+        }
+      }
+    }
+  }
+  out.sort(
+    (left, right) =>
+      left.parentKey.localeCompare(right.parentKey) ||
+      left.namespace.localeCompare(right.namespace) ||
+      left.sessionKey.localeCompare(right.sessionKey),
+  );
+  return out;
+}
+
 /**
  * Whether any OTHER entry for this agent already carries `label` (an indexed-ish
  * existence check, never a whole-map materialise). `exceptKey` excludes the row
@@ -1766,6 +1897,7 @@ export function dbSetTitle(params: {
   if (Number(changed.changes ?? 0) === 0) {
     return { state: "unchanged", previous, current: previous };
   }
+  bumpSessionsDbWriteRevision();
   return {
     state: "changed",
     previous,
@@ -1785,7 +1917,11 @@ export function dbRestoreTitle(storePath: string, sessionKey: string, snapshot: 
         SET title = ?, titleSource = ?, titleUpdatedAt = ?
       WHERE agent_id = ? AND session_key = ?`,
   ).run(snapshot.title, snapshot.titleSource, snapshot.titleUpdatedAt, sessionStoreNamespace(storePath), sessionKey);
-  return Number(result.changes ?? 0) > 0;
+  const changed = Number(result.changes ?? 0) > 0;
+  if (changed) {
+    bumpSessionsDbWriteRevision();
+  }
+  return changed;
 }
 
 /**
@@ -1825,6 +1961,7 @@ export function dbImportTitleIfUntouched(params: {
   if (Number(changed.changes ?? 0) === 0) {
     return { state: "unchanged", previous, current: previous };
   }
+  bumpSessionsDbWriteRevision();
   return {
     state: "changed",
     previous,
@@ -1912,6 +2049,8 @@ export function dbUpsertEntry(storePath: string, sessionKey: string, entry: Sess
   }
   const ns = sessionStoreNamespace(storePath);
   stmt(s, UPSERT_SQL).run(ns, sessionKey, entry.updatedAt ?? 0, serializeEntry(entry));
+  bumpSessionsDbWriteRevision();
+  noteNamespaceWrite(ns);
   return true;
 }
 
@@ -1936,6 +2075,9 @@ export function dbDeleteKeys(storePath: string, keys: readonly string[]): number
       // ignore
     }
     throw err;
+  }
+  if (changed > 0) {
+    bumpSessionsDbWriteRevision();
   }
   return changed;
 }
@@ -1979,7 +2121,11 @@ export function dbDeleteCorruptEntryExact(params: {
         WHERE agent_id = ? AND session_key = ? AND updated_at = ? AND data_json = ?
           AND (? = 0 OR titleSource IS NOT 'user')`,
     ).run(ns, params.sessionKey, params.updatedAt, row.data_json, keepUserTitle ? 1 : 0);
-    return Number(removed.changes ?? 0) === 1 ? "deleted" : "conflict";
+    if (Number(removed.changes ?? 0) === 1) {
+      bumpSessionsDbWriteRevision();
+      return "deleted";
+    }
+    return "conflict";
   } catch {
     return "unavailable";
   }
@@ -2020,6 +2166,8 @@ export function dbReplaceAllEntries(storePath: string, store: Record<string, Ses
       }
     }
     s.db.exec("COMMIT");
+    bumpSessionsDbWriteRevision();
+    noteNamespaceWrite(ns);
   } catch (err) {
     try {
       s.db.exec("ROLLBACK");

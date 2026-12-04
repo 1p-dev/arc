@@ -1,6 +1,11 @@
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 
 const log = createSubsystemLogger("catalog-events");
+const CATALOG_CHANGE_GENERATION_KEY = Symbol.for("player-one.providers.catalog-generation");
+const catalogChangeState = resolveGlobalSingleton<{ generation: number }>(CATALOG_CHANGE_GENERATION_KEY, () => ({
+  generation: 0,
+}));
 
 /**
  * Model/provider CATALOGUE-changed signal. ONE sink, set by the runtime at boot
@@ -30,7 +35,13 @@ export function setCatalogChangedSink(next: CatalogChangedSink | null): void {
   sink = next;
 }
 
+/** Monotonic counter bumped on every `emitCatalogChanged()` across module graphs. */
+export function getCatalogChangeGeneration(): number {
+  return catalogChangeState.generation;
+}
+
 export function emitCatalogChanged(reason: string): void {
+  catalogChangeState.generation += 1;
   try {
     sink?.(reason);
   } catch (err) {

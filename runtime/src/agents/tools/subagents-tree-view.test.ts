@@ -106,4 +106,37 @@ describe("the tree with divisions", () => {
     });
     expect(text).toBe("beside: (none: nothing created this session, so it has no manager)");
   });
+
+  it("shows waiting queue count, oldest age, and origins on a below session only when non-empty", () => {
+    const text = renderSubagentTreeView({
+      status: "ok",
+      action: "list",
+      sessionKey: "agent:ops-manager:subagent:lead",
+      self: { sessionKey: "agent:ops-manager:subagent:lead", divisionsLed: ["ops"] },
+      below: {
+        levels: 1,
+        truncated: false,
+        sessions: [
+          {
+            ...node("agent:daedalus:subagent:roller", "running"),
+            label: "ops-roller",
+            queue: {
+              count: 2,
+              waitingCount: 2,
+              oldestAgeMs: 9_000_000,
+              oldestAge: "2 h 30 min",
+              oldestSentAt: "2026-12-02T10:34:11.520Z",
+              origins: { none: 2 },
+            },
+          },
+          { ...node("agent:daedalus:subagent:idle", "idle"), label: "ops-idle" },
+        ],
+      },
+    });
+    expect(text).toContain(
+      "- ops-roller [subagent, running] agent:daedalus:subagent:roller · 2 queued (oldest 2 h 30 min, origins: none=2)",
+    );
+    expect(text).toContain("- ops-idle [subagent, idle] agent:daedalus:subagent:idle");
+    expect(text).not.toContain("ops-idle [subagent, idle] agent:daedalus:subagent:idle ·");
+  });
 });

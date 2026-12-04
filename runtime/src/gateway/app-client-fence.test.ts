@@ -264,11 +264,12 @@ describe("an Arc app's connection at the method gate", () => {
       "providers.retarget",
       "providers.setBilling",
       "providers.setModelBilling",
-      "providers.setRouterBilling",
       "routers.panel.status",
       "routers.panel.setManagementKey",
       "routers.panel.clearManagementKey",
       "routers.panel.signin",
+      "routers.panel.nameAccounts",
+      "routers.panel.sync",
       "arc.approve",
       "arc.move",
     ]) {

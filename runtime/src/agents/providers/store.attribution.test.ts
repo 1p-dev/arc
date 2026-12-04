@@ -23,6 +23,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   closeProvidersStore,
   getProvider,
+  PROVIDERS_SCHEMA_VERSION,
   setProviderEnabled,
   setProvidersDbPathForTests,
   upsertProvider,
@@ -139,7 +140,8 @@ describe("providers.db schema 1 -> 2 migration", () => {
     const columns = (db.prepare(`PRAGMA table_info(providers)`).all() as Array<{ name: string }>).map((c) => c.name);
     db.close();
 
-    expect(JSON.parse(version.value_json)).toBe(2);
+    expect(JSON.parse(version.value_json)).toBe(PROVIDERS_SCHEMA_VERSION);
+    expect(JSON.parse(version.value_json)).toBeGreaterThanOrEqual(2);
     expect(columns).toContain("updated_at");
     expect(columns).toContain("updated_by");
   });

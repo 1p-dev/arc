@@ -213,7 +213,22 @@ export function gatewaySessionEndDeps(): SessionEndNoticeDeps {
       try {
         // Loaded on the first wake: the queue's delivery brings the whole plugin
         // runtime, which every importer of the run lifecycle would load with it.
-        const { deliverSystemSessionInput } = await import("../agents/session-input/system-delivery.runtime.js");
+        const [{ deliverSystemSessionInput }, { sessionEndNoticeTurn }, { turnProvenanceStamp }] = await Promise.all([
+          import("../agents/session-input/system-delivery.runtime.js"),
+          import("../agents/turn-origin.js"),
+          import("../sessions/message-origin.js"),
+        ]);
+        const childSessionKey = typeof notice.data.sessionKey === "string" ? notice.data.sessionKey.trim() : "";
+        const childRunId = typeof notice.data.runId === "string" ? notice.data.runId.trim() : undefined;
+        const stamp = childSessionKey
+          ? turnProvenanceStamp(
+              sessionEndNoticeTurn({
+                childSessionKey,
+                leadSessionKey: notice.leadKey,
+                ...(childRunId ? { runId: childRunId } : {}),
+              }),
+            )
+          : {};
         await deliverSystemSessionInput({
           sessionKey: notice.leadKey,
           idempotencyKey: notice.idempotencyKey,
@@ -221,6 +236,7 @@ export function gatewaySessionEndDeps(): SessionEndNoticeDeps {
           input: {
             kind: "system",
             type: "session-end",
+            ...stamp,
             text: notice.text,
             rollupKey: notice.rollupKey,
             modelContextLimit: 1,
@@ -289,6 +305,23 @@ export async function noticeGatewaySessionEnd(
         },
         "told a manager that a session below it ended",
       );
+    }
+    if (facts.outcome === "died" || facts.outcome === "closed") {
+      try {
+        // Loaded lazily on a death or close: keeps journal wait wakes out of the static lifecycle import graph.
+        const { wakeSessionEndWaiters } = await import("./wait-wakes.runtime.js");
+        await wakeSessionEndWaiters({
+          sessionKey: facts.sessionKey,
+          outcome: facts.outcome,
+          ...(facts.row?.label ? { label: facts.row.label } : {}),
+          ...(facts.died ? { died: facts.died } : {}),
+        });
+      } catch (error) {
+        log().warn(
+          { evt: SESSION_END_EVENTS.failed, session: facts.sessionKey, outcome: facts.outcome, error: String(error) },
+          "could not wake sessions waiting on an ended session",
+        );
+      }
     }
   } catch (error) {
     log().warn(
@@ -366,14 +399,37 @@ export function noticeSessionsClosed(sessionKeys: readonly string[]): Promise<vo
   for (const sessionKey of sessionKeys) {
     noteSessionClosed(sessionKey, at);
   }
-  const closed = sessionKeys.flatMap((sessionKey) => {
-    const row = readSafely(() => loadSessionEntry(sessionKey).entry ?? undefined, undefined);
+  const snapshots = sessionKeys.map((sessionKey) => ({
+    sessionKey,
+    row: readSafely(() => loadSessionEntry(sessionKey).entry ?? undefined, undefined),
+  }));
+  const closed = snapshots.flatMap(({ sessionKey, row }) => {
     const lead = row ? leadKeyOf(row) : null;
     return row && lead && !moved.has(lead) ? [{ sessionKey, row }] : [];
   });
+  const closedKeys = new Set(closed.map(({ sessionKey }) => sessionKey));
+  const waitOnly = snapshots.filter(({ sessionKey }) => !closedKeys.has(sessionKey));
   return (async () => {
     for (const { sessionKey, row } of closed) {
       await noticeGatewaySessionEnd({ sessionKey, outcome: "closed", at, row });
+    }
+    // Sessions with no lead, or moved alongside their lead, still wake any outside session waiting on them.
+    if (waitOnly.length > 0) {
+      try {
+        const { wakeSessionEndWaiters } = await import("./wait-wakes.runtime.js");
+        for (const { sessionKey, row } of waitOnly) {
+          await wakeSessionEndWaiters({
+            sessionKey,
+            outcome: "closed",
+            ...(row?.label ? { label: row.label } : {}),
+          });
+        }
+      } catch (error) {
+        log().warn(
+          { evt: SESSION_END_EVENTS.failed, outcome: "closed", error: String(error) },
+          "could not wake sessions waiting on closed sessions",
+        );
+      }
     }
   })();
 }

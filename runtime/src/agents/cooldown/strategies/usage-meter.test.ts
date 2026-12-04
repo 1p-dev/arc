@@ -155,4 +155,45 @@ describe("usageMeterStrategy with Anthropic extra usage", () => {
 
     expect(usageSnapshotShowsAvailableCapacity(usage, NOW)).toBe(false);
   });
+
+  it("reads no capacity when resting or carrying an explicitly blocked window", () => {
+    const resting: ProviderUsageSnapshot = {
+      ...ctx("cliproxy", [{ label: "5h", usedPercent: 10, resetAt: FIVE_H }]).usage!,
+      resting: { until: FIVE_H, reason: "rate_limit" },
+    };
+    expect(usageSnapshotShowsAvailableCapacity(resting, NOW)).toBe(false);
+
+    const timedBlocked = ctx("cliproxy", [
+      { label: "5h", usedPercent: 10, resetAt: FIVE_H },
+      { label: "Claude Code", usedPercent: 40, blocked: true, retryAt: FIVE_H },
+    ]).usage!;
+    expect(usageSnapshotShowsAvailableCapacity(timedBlocked, NOW)).toBe(false);
+  });
+
+  it("still reads capacity past an untimed or model-only block, or a rest that has ended (review-739-billing P1)", () => {
+    // CLIProxyAPI's untimed `blocked` means one model is blocked: the account's other models still serve.
+    const untimedBlocked = ctx("cliproxy", [
+      { label: "5h", usedPercent: 10, resetAt: FIVE_H },
+      { label: "Claude Code", usedPercent: 100, blocked: true },
+    ]).usage!;
+    expect(usageSnapshotShowsAvailableCapacity(untimedBlocked, NOW)).toBe(true);
+
+    const expiredBlock = ctx("cliproxy", [
+      { label: "5h", usedPercent: 10, resetAt: FIVE_H },
+      { label: "Claude Code", usedPercent: 100, blocked: true, retryAt: NOW - 1 },
+    ]).usage!;
+    expect(usageSnapshotShowsAvailableCapacity(expiredBlock, NOW)).toBe(true);
+
+    const modelOnly = ctx("cliproxy", [
+      { label: "5h", usedPercent: 10, resetAt: FIVE_H },
+      { label: "Opus", usedPercent: 100, blocked: true, retryAt: WEEK, accountWide: false },
+    ]).usage!;
+    expect(usageSnapshotShowsAvailableCapacity(modelOnly, NOW)).toBe(true);
+
+    const restEnded: ProviderUsageSnapshot = {
+      ...ctx("cliproxy", [{ label: "5h", usedPercent: 10, resetAt: FIVE_H }]).usage!,
+      resting: { until: NOW - 1, reason: "rate_limit" },
+    };
+    expect(usageSnapshotShowsAvailableCapacity(restEnded, NOW)).toBe(true);
+  });
 });

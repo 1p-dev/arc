@@ -51,3 +51,21 @@ const PROVIDER_NAMES: Readonly<Record<string, string>> = {
 export function providerDisplayName(provider: string): string {
   return PROVIDER_NAMES[provider] ?? provider;
 }
+
+/**
+ * The name of the provider a fallback landed on, when it is the same model on another provider's account (a plan's
+ * Claude Sonnet 5.5 falling through to Player One Provider's), so "running on Claude Sonnet 5.5" does not read as
+ * no change; undefined for a different model, or the same provider. Both are `provider/model`. The fallback carries
+ * no account, so the account is named as the Accounts page names one with no name of its own: by its provider
+ * (T-01ba3cb8b672).
+ */
+export function sameModelServedVia(selected: string, served: string): string | undefined {
+  const cut = (ref: string) => {
+    const slash = ref.indexOf("/");
+    return slash > 0 ? { provider: ref.slice(0, slash), model: ref.slice(slash + 1) } : undefined;
+  };
+  const from = cut(selected);
+  const to = cut(served);
+  if (!from || !to || from.model !== to.model || from.provider === to.provider) return undefined;
+  return providerDisplayName(to.provider);
+}

@@ -12,15 +12,37 @@
 
 import * as fsp from "node:fs/promises";
 import * as path from "node:path";
+import { relativeWithin } from "../../../canon/paths.js";
 import { mayDeclareLinks, readSkillLinksFromFrontmatter } from "../pairings/links.js";
 import { overrideChain, pickWinner } from "./precedence.js";
-import { computeSourceSignature, scanSourceRoot } from "./scan.js";
+import { computeSourceSignature, sameRootDirStamp, scanSourceRoot, statSourceRoot, type RootDirStamp } from "./scan.js";
 import type { CatalogEntry, CatalogSnapshotFile, NoteHome, ResolveContext, SourceId, SourceScan } from "./types.js";
+
+/** Slow safety reconcile for unwatched in-place edits during dirty-only sweeps. */
+const DEFAULT_DIRTY_SWEEP_RECONCILE_MS = 60 * 60 * 1000;
 
 interface SourceState extends SourceId {
   signature: string;
   entries: CatalogEntry[];
   noteHomes: Map<string, NoteHome>;
+  rootStamp: RootDirStamp | null;
+  dirty: boolean;
+  lastFullCheckAtMs: number;
+}
+
+export interface SweepOptions {
+  /**
+   * When true (used by the periodic maintenance sweep), only compute full
+   * child-file signatures for sources marked dirty by a watcher, sources whose
+   * `rootDir` stat moved/appeared/disappeared, or sources past the safety
+   * reconcile interval. Absent roots still take a single `stat` and zero
+   * `readdir`s. Omitted/false stays fully authoritative for direct callers.
+   */
+  dirtyOnly?: boolean;
+  /** Interval before a clean existing root gets a full signature check in dirtyOnly mode. */
+  fullReconcileIntervalMs?: number;
+  /** Clock override for tests. */
+  nowMs?: number;
 }
 
 export interface SkillCatalogOptions {
@@ -53,7 +75,66 @@ export class SkillCatalog {
   /** Register a source root. Idempotent per key; does not scan. */
   registerSource(id: SourceId): void {
     if (!this.sources.has(id.key)) {
-      this.sources.set(id.key, { ...id, signature: "", entries: [], noteHomes: new Map() });
+      this.sources.set(id.key, {
+        ...id,
+        signature: "",
+        entries: [],
+        noteHomes: new Map(),
+        rootStamp: null,
+        dirty: true,
+        lastFullCheckAtMs: 0,
+      });
+    }
+  }
+
+  /** Mark one source dirty so the next dirty-only sweep checks its signature. */
+  markDirty(key: string): void {
+    const state = this.sources.get(key);
+    if (state) {
+      state.dirty = true;
+    }
+  }
+
+  /** Mark every source whose rootDir contains (or equals) `changedPath`. */
+  markDirtyByPath(changedPath: string): boolean {
+    const resolved = path.resolve(changedPath);
+    let matched = false;
+    for (const state of this.sources.values()) {
+      const rel = relativeWithin(state.rootDir, resolved);
+      if (rel !== null) {
+        state.dirty = true;
+        matched = true;
+      }
+    }
+    return matched;
+  }
+
+  /** Mark a workspace's skill source dirty. */
+  markWorkspaceDirty(workspaceDir: string): void {
+    const resolvedWorkspace = path.resolve(workspaceDir);
+    const expectedRoot = path.join(resolvedWorkspace, "skills");
+    let matched = false;
+    for (const state of this.sources.values()) {
+      if (state.ref.kind === "workspace" && path.resolve(state.rootDir) === expectedRoot) {
+        state.dirty = true;
+        matched = true;
+      }
+    }
+    if (!matched) {
+      this.markDirty(`workspace:${path.basename(resolvedWorkspace)}`);
+    }
+  }
+
+  /** Mark both libraries of a project dirty. */
+  markProjectDirty(projectId: string): void {
+    this.markDirty(`project:${projectId}:skills`);
+    this.markDirty(`project:${projectId}:skill-data`);
+  }
+
+  /** Mark every registered source dirty (global/unscoped change event). */
+  markAllDirty(): void {
+    for (const state of this.sources.values()) {
+      state.dirty = true;
     }
   }
 
@@ -73,7 +154,11 @@ export class SkillCatalog {
   async refreshSource(key: string): Promise<boolean> {
     const state = this.sources.get(key);
     if (!state) return false;
+    const liveRoot = await statSourceRoot(state.rootDir);
     const scan = await scanSourceRoot(state.rootDir, state.ref);
+    state.rootStamp = liveRoot;
+    state.dirty = false;
+    state.lastFullCheckAtMs = Date.now();
     if (scan.signature === state.signature) return false;
     this.applyScan(state, scan);
     this.reindex();
@@ -84,8 +169,13 @@ export class SkillCatalog {
   /** Scan every registered source (initial build). */
   async buildAll(): Promise<void> {
     const changed: SourceId[] = [];
+    const nowMs = Date.now();
     for (const state of this.sources.values()) {
+      const liveRoot = await statSourceRoot(state.rootDir);
       const scan = await scanSourceRoot(state.rootDir, state.ref);
+      state.rootStamp = liveRoot;
+      state.dirty = false;
+      state.lastFullCheckAtMs = nowMs;
       if (scan.signature !== state.signature) {
         this.applyScan(state, scan);
         changed.push(sourceIdOf(state));
@@ -97,12 +187,36 @@ export class SkillCatalog {
 
   /**
    * The authoritative sweep: cheap signature per source, rescan only changed
-   * ones. Returns the keys that changed.
+   * ones. With `dirtyOnly: true` (the periodic scheduler), clean sources whose
+   * `rootDir` stat has not moved skip child-file signature walks until a
+   * watcher marks them dirty, their root mtime moves, or the safety reconcile
+   * interval elapses. Returns the keys that changed.
    */
-  async sweep(): Promise<string[]> {
+  async sweep(options?: SweepOptions): Promise<string[]> {
+    const dirtyOnly = options?.dirtyOnly === true;
+    const reconcileIntervalMs = options?.fullReconcileIntervalMs ?? DEFAULT_DIRTY_SWEEP_RECONCILE_MS;
+    const nowMs = options?.nowMs ?? Date.now();
     const changed: SourceId[] = [];
     for (const state of this.sources.values()) {
+      const liveRoot = await statSourceRoot(state.rootDir);
+      if (!liveRoot.exists && state.rootStamp && !state.rootStamp.exists && state.signature !== "") {
+        // Still absent: 1 stat, 0 readdirs.
+        state.dirty = false;
+        state.lastFullCheckAtMs = nowMs;
+        continue;
+      }
+      if (dirtyOnly) {
+        const rootMoved = !sameRootDirStamp(state.rootStamp, liveRoot);
+        const reconcileDue =
+          liveRoot.exists && reconcileIntervalMs > 0 && nowMs - state.lastFullCheckAtMs >= reconcileIntervalMs;
+        if (!state.dirty && !rootMoved && !reconcileDue) {
+          continue;
+        }
+      }
       const sig = await computeSourceSignature(state.rootDir);
+      state.rootStamp = liveRoot;
+      state.dirty = false;
+      state.lastFullCheckAtMs = nowMs;
       if (sig === state.signature) continue;
       const scan = await scanSourceRoot(state.rootDir, state.ref);
       this.applyScan(state, scan);
@@ -221,9 +335,14 @@ export class SkillCatalog {
         snap = null; // fail-open: absent or corrupt snapshot means full build
       }
     }
+    const nowMs = Date.now();
     for (const state of this.sources.values()) {
       const stored = snap?.sources[state.key];
+      const liveRoot = await statSourceRoot(state.rootDir);
       const liveSig = await computeSourceSignature(state.rootDir);
+      state.rootStamp = liveRoot;
+      state.dirty = false;
+      state.lastFullCheckAtMs = nowMs;
       if (stored && stored.rootDir === state.rootDir && stored.signature === liveSig) {
         state.signature = stored.signature;
         state.entries = stored.entries;

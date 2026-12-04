@@ -75,12 +75,23 @@ describe("usage.db router trace columns", () => {
     expect(cols.get("router_request_id")).toMatchObject({ type: "TEXT", notnull: 0, dflt_value: null });
     // Full-integration S6: which router the auth index belongs to, additive and nullable too.
     expect(cols.get("router_provider")).toMatchObject({ type: "TEXT", notnull: 0, dflt_value: null });
+    // Player One AI A4: which model actually served on the wire, additive and nullable.
+    expect(cols.get("served_model")).toMatchObject({ type: "TEXT", notnull: 0, dflt_value: null });
 
     const old = getUsageDb()
-      .prepare("SELECT event_key, input_tokens, cost_usd, router_auth_index, router_request_id FROM usage_events")
+      .prepare(
+        "SELECT event_key, input_tokens, cost_usd, router_auth_index, router_request_id, served_model FROM usage_events",
+      )
       .all();
     expect(old).toEqual([
-      { event_key: "turn:old", input_tokens: 120, cost_usd: 0.01, router_auth_index: null, router_request_id: null },
+      {
+        event_key: "turn:old",
+        input_tokens: 120,
+        cost_usd: 0.01,
+        router_auth_index: null,
+        router_request_id: null,
+        served_model: null,
+      },
     ]);
     expect(listUsageEvents().total).toBe(1);
   });
@@ -109,12 +120,19 @@ describe("usage.db router trace columns", () => {
         tokens: { input: 10, output: 2, cacheRead: 0, cacheWrite: 0, costUsd: 0 },
         eventKey: "turn:new",
         routerTrace: { authIndex: "3f9a0c4e5b7d1e2a", requestId: "019c2a7e-4b1d-7f3a-9e2c-5d8b6a4f1e0c" },
+        servedModel: "claude-opus-5-5-served",
       }),
     ).toBe(true);
     expect(
       getUsageDb()
-        .prepare("SELECT router_auth_index, router_request_id FROM usage_events WHERE event_key = 'turn:new'")
+        .prepare(
+          "SELECT router_auth_index, router_request_id, served_model FROM usage_events WHERE event_key = 'turn:new'",
+        )
         .get(),
-    ).toEqual({ router_auth_index: "3f9a0c4e5b7d1e2a", router_request_id: "019c2a7e-4b1d-7f3a-9e2c-5d8b6a4f1e0c" });
+    ).toEqual({
+      router_auth_index: "3f9a0c4e5b7d1e2a",
+      router_request_id: "019c2a7e-4b1d-7f3a-9e2c-5d8b6a4f1e0c",
+      served_model: "claude-opus-5-5-served",
+    });
   });
 });

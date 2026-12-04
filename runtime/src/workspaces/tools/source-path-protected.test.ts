@@ -102,4 +102,31 @@ describe("workspace_write_file source_path", () => {
     expect(result.error).toBeUndefined();
     expect(fs.readFileSync(path.join(workspaceRoot, "media", "clip.webm"), "utf8")).toBe("video bytes");
   });
+
+  it("explains plainly that a missing source_path is read on the gateway, not the caller's computer", async () => {
+    const missing = path.join(base, "caller-only", "shots", "01.png");
+
+    const result = await copyIn(missing, "shots/01.png");
+
+    expect(result).toMatchObject({ error: "workspace_write_file_failed" });
+    expect(typeof result.message).toBe("string");
+    const message = result.message as string;
+    expect(message).toContain(`'${missing}'`);
+    expect(message).toContain("ENOENT");
+    expect(message).toContain(`the gateway (${os.hostname()})`);
+    expect(message).toContain("not your computer");
+    expect(message).toContain("content");
+    expect(message).toContain("commit and push");
+    expect(message).toContain("scp");
+    expect(fs.existsSync(path.join(workspaceRoot, "shots", "01.png"))).toBe(false);
+  });
+
+  it("still refuses a missing file inside a protected gateway store before reporting not found", async () => {
+    const missingProtected = path.join(stateDir, "devices", "missing.json");
+
+    const result = await copyIn(missingProtected, "missing.json");
+
+    expect(result).toMatchObject({ error: "protected_path" });
+    expect(fs.readdirSync(workspaceRoot)).toEqual([]);
+  });
 });

@@ -29,6 +29,7 @@ import type { HookClientIpConfig } from "./server-http.js";
 import { applyGatewayLaneConcurrency } from "./server-lanes.js";
 import { resolveHookClientIpConfig } from "./server/hooks.js";
 import { notifyInstanceOverviewChanged } from "./server/instance-overview-events.js";
+import { invalidateHelloOnboardingCache } from "./server/ws-connection/hello-onboarding-cache.js";
 import { reconcileWebhookEndpointsFromConfig } from "./webhook-endpoint-sync.js";
 
 // Trailing-edge debounce window for the model-catalogue reset + router
@@ -268,6 +269,7 @@ export function createGatewayReloadHandlers(params: {
     // dynamic-read path and never reach `hotReasons`; the overview's own
     // fingerprint drops the reloads that changed nothing it shows.
     notifyInstanceOverviewChanged();
+    invalidateHelloOnboardingCache();
 
     params.setState(nextState);
   };

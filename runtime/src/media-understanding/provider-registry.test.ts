@@ -32,12 +32,14 @@ describe("media-understanding provider registry", () => {
     // Regression: platform configs carry a plugins.allow list that excludes every
     // bundled extension, so the image tool must not depend on plugin enablement.
     const registry = buildMediaUnderstandingRegistry();
-    for (const id of ["google", "openai", "anthropic", "zai", "minimax", "moonshot"]) {
+    for (const id of ["google", "openai", "openai-codex", "anthropic", "zai", "minimax", "moonshot"]) {
       const provider = getMediaUnderstandingProvider(id, registry);
       expect(provider?.id, id).toBe(id);
       expect(provider?.capabilities, id).toContain("image");
       expect(provider?.describeImage, id).toBeTypeOf("function");
     }
+    expect(getMediaUnderstandingProvider("openai-codex", registry)?.describeImages).toBeTypeOf("function");
+    expect(getMediaUnderstandingProvider("openai-codex", registry)?.transcribeAudio).toBeUndefined();
     expect(getMediaUnderstandingProvider("mistral", registry)?.capabilities).toContain("audio");
   });
 

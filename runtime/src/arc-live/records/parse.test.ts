@@ -101,6 +101,26 @@ describe("parseRecord: a task's header lines", () => {
     expect(summary.length).toBeLessThanOrEqual(RECORD_SUMMARY_CHARS + 1);
     expect(summary.endsWith("word…")).toBe(true);
   });
+
+  it("reads a date-prefixed task file and links date-prefixed task ids in its header", () => {
+    const item = task(
+      "# Fix confirm-places mock\n\n**Status:** open\n**Part of:** [parent](T-1201-parent-task.md)\n**Replaced by:** T-261201-followup\n\nMock is missing an export.\n",
+      "T-1201-confirm-places-test-mock-missing-store-export.md",
+    );
+    expect(item).toEqual({
+      id: "T-1201-confirm-places-test-mock-missing-store-export",
+      kind: "task",
+      title: "Fix confirm-places mock",
+      status: "open",
+      owner: null,
+      division: DIVISION,
+      date: null,
+      summary: "Mock is missing an export.",
+      file: `${DIVISION}/tasks/T-1201-confirm-places-test-mock-missing-store-export.md`,
+      partOf: "T-1201-parent-task",
+      replacedBy: ["T-261201-followup"],
+    });
+  });
 });
 
 describe("parseRecord: a decision's header lines", () => {
@@ -131,6 +151,26 @@ describe("recordIdOfFile", () => {
   it.each([
     ["task", "T-38349ddb27c2-gateway-read.md", "T-38349ddb27c2"],
     ["task", "T-38349ddb27c2.md", "T-38349ddb27c2"],
+    ["task", "T-123456789012-x.md", "T-123456789012"],
+    ["task", "T-123456.md", "T-123456"],
+    // Date-prefixed tasks take their whole name so tasks of one day keep apart (T-cb16c5204132).
+    [
+      "task",
+      "T-1201-confirm-places-test-mock-missing-store-export.md",
+      "T-1201-confirm-places-test-mock-missing-store-export",
+    ],
+    ["task", "T-261201-one.md", "T-261201-one"],
+    ["task", "T-20261201-one.md", "T-20261201-one"],
+    ["task", "T-2026-12-01-one.md", "T-2026-12-01-one"],
+    ["task", "T-1201.md", null],
+    ["task", "T-1201-.md", null],
+    ["task", "T-123-short.md", null],
+    ["task", "T-12345-odd.md", null],
+    ["task", "T-not-an-id.md", null],
+    ["task", "T-1201-a b.md", null],
+    ["task", "T-1201-a/b.md", null],
+    ["task", "T-1201-a\\b.md", null],
+    ["task", "T-1201-x.md.bak", null],
     ["task", "D-38349ddb27c2-a-decision.md", null],
     ["task", "T-38349ddb27c2-x.md.bak", null],
     ["task", "TASKS.md", null],
