@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
-import type { AuthProfileStore, AuthProfileCredential } from "../auth-profiles/types.js";
+import type { AuthProfileStore } from "../auth-profiles/types.js";
 
 const ROUTER_CLIENT_KEY = "test-router-client-key"; // secret-scan-ok: inert fixture
 const MANAGEMENT_KEY = "test-router-management-key"; // secret-scan-ok: inert fixture
@@ -62,7 +62,9 @@ function makeStore(): AuthProfileStore {
         nodeId: "node-pc",
         nodeName: "PC",
         harness: "antigravity",
-      } as AuthProfileCredential,
+        status: "signed-in",
+        statusAt: NOW,
+      },
     },
     usageStats: {},
   };

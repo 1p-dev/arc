@@ -113,6 +113,8 @@ function migratedProfiles(): Record<string, unknown> {
       nodeId: "node-pc",
       nodeName: "PC",
       harness: "antigravity",
+      status: "signed-in",
+      statusAt: NOW,
     },
   };
 }

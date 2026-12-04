@@ -76,7 +76,8 @@ export function evaluateEngramCapacity(params: {
     return { paused: false, provider: params.provider, reason: null };
   }
   const snapshots = params.summary.providers.filter(
-    (snapshot) => (resolveUsageProviderId(snapshot.provider) ?? normalizeProviderId(snapshot.provider)) === usageProvider,
+    (snapshot) =>
+      (resolveUsageProviderId(snapshot.provider) ?? normalizeProviderId(snapshot.provider)) === usageProvider,
   );
   // Unknown, errored or unmetered capacity is not evidence that Engram should
   // stop. The model runner still owns ordinary account rotation and fallback.

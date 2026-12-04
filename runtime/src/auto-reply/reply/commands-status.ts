@@ -116,11 +116,7 @@ export async function buildStatusReply(params: {
     }
     let hasMeteredVia = false;
     try {
-      const store = ensureAuthProfileStore(statusAgentDir, {
-        readOnly: true,
-        allowKeychainPrompt: false,
-        mode: "canonical-no-external-sync",
-      });
+      const store = ensureAuthProfileStore(statusAgentDir, { allowKeychainPrompt: false });
       const targetProvider = normalizeProviderId(provider);
       const candidateCreds = statusProfileOverride
         ? [store.profiles[statusProfileOverride]]

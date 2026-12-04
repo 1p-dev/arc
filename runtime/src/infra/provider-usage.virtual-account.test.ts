@@ -469,6 +469,8 @@ describe("provider-usage via virtual account delegation", () => {
               nodeId: "node-pc",
               nodeName: "PC",
               harness: "antigravity",
+              status: "signed-in",
+              statusAt: Date.parse("2026-12-04T09:16:00Z"),
             },
           },
         } as AuthProfileStore,

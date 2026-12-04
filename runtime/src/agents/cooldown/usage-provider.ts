@@ -52,8 +52,9 @@ export function createUsageProvider(
           }
         }
         return (
-          summary.providers.find((p) => (resolveUsageProviderId(p.provider) ?? normalizeProviderId(p.provider)) === normalizedTarget) ??
-          null
+          summary.providers.find(
+            (p) => (resolveUsageProviderId(p.provider) ?? normalizeProviderId(p.provider)) === normalizedTarget,
+          ) ?? null
         );
       } catch {
         // Fail-open: an unreadable meter must never cool a provider down.
@@ -218,7 +219,8 @@ export function resolveAccountUsageProvider(params: AccountUsageParams): UsagePr
     if (!isMeteredVirtualAccountCredential(cred, params.cfg ? { config: params.cfg } : undefined)) {
       return null;
     }
-    const virtualUsageId = normalizeProviderId(cred.provider) || normalizeProviderId(params.provider) || params.provider;
+    const virtualUsageId =
+      normalizeProviderId(cred.provider) || normalizeProviderId(params.provider) || params.provider;
     const key = `via:${cred.via.adapter}:${virtualUsageId}:${params.profileId}`;
     let instance = accountInstances.get(key);
     if (!instance) {

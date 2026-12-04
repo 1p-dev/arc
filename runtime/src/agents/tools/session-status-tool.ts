@@ -389,11 +389,7 @@ export function createSessionStatusTool(opts?: {
       let usageProvider = providerForCard ? resolveUsageProviderId(providerForCard) : undefined;
       if (!usageProvider && providerForCard) {
         try {
-          const store = ensureAuthProfileStore(agentDir, {
-            readOnly: true,
-            allowKeychainPrompt: false,
-            mode: "canonical-no-external-sync",
-          });
+          const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
           const targetProvider = normalizeProviderId(providerForCard);
           const candidateCreds = profileOverride
             ? [store.profiles[profileOverride]]
