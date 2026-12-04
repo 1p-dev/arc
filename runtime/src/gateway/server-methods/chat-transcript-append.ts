@@ -217,6 +217,10 @@ export function appendUserTranscriptMessage(params: {
   createIfMissing?: boolean;
   /** A remote live voice line's record (see voice/remote-live-voice.ts). */
   remoteLiveVoice?: Record<string, unknown>;
+  /** True when the row was appended without starting an embedded agent run
+   *  (e.g. a slash command like `/compact`), so `closeInterruptedTurnIfNeeded`
+   *  walks past it instead of treating it as a crashed turn. */
+  appendedWithoutRun?: boolean;
 }): TranscriptAppendResult {
   const transcriptPath = resolveTranscriptPath({
     sessionId: params.sessionId,
@@ -259,5 +263,6 @@ export function appendUserTranscriptMessage(params: {
     mediaFields: resolveChatSendTranscriptMediaFields(params.savedImages),
     now: params.timestamp,
     remoteLiveVoice: params.remoteLiveVoice,
+    ...(params.appendedWithoutRun ? { appendedWithoutRun: true } : {}),
   });
 }
