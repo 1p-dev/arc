@@ -569,7 +569,12 @@ function parseSystemdKillModeDirective(content: string): {
 export async function ensureSystemdKillModeDropIn(
   env: GatewayServiceEnv = process.env as GatewayServiceEnv,
 ): Promise<EnsureSystemdKillModeResult> {
-  const unitPath = resolveSystemdUnitPath(env);
+  let unitPath: string;
+  try {
+    unitPath = resolveSystemdUnitPath(env);
+  } catch (err) {
+    return { status: "error", detail: String(err) };
+  }
   let unitContent: string;
   try {
     unitContent = await fs.readFile(unitPath, "utf8");

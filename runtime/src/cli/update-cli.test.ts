@@ -4,9 +4,6 @@ import path from "node:path";
 import { Command } from "commander";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig, ConfigFileSnapshot } from "../config/types.player-one.js";
-import { auditGatewayServiceConfig, SERVICE_AUDIT_CODES } from "../daemon/service-audit.js";
-import { GATEWAY_SYSTEMD_KILL_MODE_DROP_IN_NAME } from "../daemon/systemd-unit.js";
-import { resolveSystemdUserUnitPath } from "../daemon/systemd.js";
 import type { UpdateRunResult } from "../infra/update-runner.js";
 import { withEnvAsync } from "../test-utils/env.js";
 import { createCliRuntimeCapture } from "./test-runtime-capture.js";
@@ -30,11 +27,9 @@ const formatPortDiagnostics = vi.fn();
 const pathExists = vi.fn();
 const syncPluginsForUpdateChannel = vi.fn();
 const updateNpmInstalledPlugins = vi.fn();
-const execFileUtf8Mock = vi.fn(async (_cmd: string, _args: string[], _opts?: unknown) => ({
-  stdout: "",
-  stderr: "",
-  code: 0,
-}));
+const execFileUtf8Mock = vi.hoisted(() =>
+  vi.fn(async (_cmd: string, _args: string[], _opts?: unknown) => ({ stdout: "", stderr: "", code: 0 })),
+);
 const { defaultRuntime: runtimeCapture, resetRuntimeCapture } = createCliRuntimeCapture();
 
 vi.mock("@clack/prompts", () => ({
@@ -155,6 +150,9 @@ const { checkUpdateStatus, fetchNpmTagVersion, resolveNpmChannelTag } = await im
 const { runCommandWithTimeout } = await import("../process/exec.js");
 const { runDaemonRestart, runDaemonInstall } = await import("./daemon-cli.js");
 const { defaultRuntime } = await import("../runtime.js");
+const { auditGatewayServiceConfig, SERVICE_AUDIT_CODES } = await import("../daemon/service-audit.js");
+const { GATEWAY_SYSTEMD_KILL_MODE_DROP_IN_NAME } = await import("../daemon/systemd-unit.js");
+const { resolveSystemdUserUnitPath } = await import("../daemon/systemd.js");
 const { updateCommand, updateStatusCommand, updateWizardCommand } = await import("./update-cli.js");
 const { resolveGitInstallDir } = await import("./update-cli/shared.js");
 

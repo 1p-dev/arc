@@ -2,9 +2,6 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { auditGatewayServiceConfig, SERVICE_AUDIT_CODES } from "../../daemon/service-audit.js";
-import { GATEWAY_SYSTEMD_KILL_MODE_DROP_IN_NAME } from "../../daemon/systemd-unit.js";
-import { resolveSystemdUserUnitPath } from "../../daemon/systemd.js";
 import { captureFullEnv } from "../../test-utils/env.js";
 import { createCliRuntimeCapture } from "../test-runtime-capture.js";
 import type { DaemonActionResponse } from "./response.js";
@@ -162,6 +159,9 @@ function mockResolvedGatewayTokenSecretRef() {
   );
 }
 
+const { auditGatewayServiceConfig, SERVICE_AUDIT_CODES } = await import("../../daemon/service-audit.js");
+const { GATEWAY_SYSTEMD_KILL_MODE_DROP_IN_NAME } = await import("../../daemon/systemd-unit.js");
+const { resolveSystemdUserUnitPath } = await import("../../daemon/systemd.js");
 const { runDaemonInstall } = await import("./install.js");
 const envSnapshot = captureFullEnv();
 const tempDirs: string[] = [];
