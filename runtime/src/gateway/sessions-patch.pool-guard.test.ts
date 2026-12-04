@@ -2,7 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createAccountPool, setRoutingDbPathForTests } from "../agents/routing/pools-store.js";
+import { writeAccountPool } from "../agents/routing/pools-store.js";
+import { setRoutingDbPathForTests } from "../agents/routing/store.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 
@@ -32,8 +33,8 @@ describe("sessions-patch cross-payer pool guard (defense in depth)", () => {
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "sessions-patch-pool-guard-"));
     setRoutingDbPathForTests(path.join(tmpDir, "routing.db"));
-    createAccountPool({ id: "studio", name: "Studio Pool" });
-    createAccountPool({ id: "client-b", name: "Client B" });
+    writeAccountPool({ id: "studio", name: "Studio Pool", isDefault: false, accountOrder: [], strategy: { kind: "inherit" } });
+    writeAccountPool({ id: "client-b", name: "Client B", isDefault: false, accountOrder: [], strategy: { kind: "inherit" } });
     projectWorld.projectBySession.clear();
     projectWorld.projects.clear();
     projectWorld.projects.set("proj-studio", {

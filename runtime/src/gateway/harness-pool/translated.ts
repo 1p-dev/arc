@@ -29,7 +29,7 @@ import { createAccountWalk } from "../protocol-proxy-account-walk.js";
 import { carriesNonApiKeyCredential } from "../protocol-proxy-carried-credentials.js";
 import { ProtocolRequestError } from "../protocol-proxy-errors.js";
 import type { ProtocolProxyModel } from "../protocol-proxy-inference.js";
-import { priceProtocolProxyModel } from "../protocol-proxy-virtual-transport.js";
+import { priceProtocolProxyModel } from "../protocol-proxy-pricing.js";
 import type { HarnessCaller } from "./caller.js";
 import type { HarnessRequestView } from "./conversation.js";
 import { openHarnessPool, type HarnessPool } from "./pool.js";

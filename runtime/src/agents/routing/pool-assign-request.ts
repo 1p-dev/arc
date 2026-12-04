@@ -8,7 +8,8 @@
 
 import type { PoolAssignRequestChange } from "../../canon/permission-requests-pool-assign.js";
 import { loadConfig } from "../../config/config.js";
-import { resolveStorePath, updateSessionStoreEntry } from "../../config/sessions/store.js";
+import { resolveStorePath } from "../../config/sessions/paths.js";
+import { updateSessionStoreEntry } from "../../config/sessions/store.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { PermissionRequestStaleError } from "../../permission-requests/registry.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";

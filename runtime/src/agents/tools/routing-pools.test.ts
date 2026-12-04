@@ -20,7 +20,7 @@ const CLIENT_X: AccountPool = {
 
 describe("routing tool pool actions & cross-payer confirm guard", () => {
   it("assigns a pool inside project.allowedPools immediately without raising a card", async () => {
-    const rpc = vi.fn(async () => ({ ok: true }));
+    const rpc = vi.fn(async <T,>() => ({ ok: true }) as unknown as T);
     const askAccess = vi.fn();
 
     const res = await runRoutingPoolAction(

@@ -3,7 +3,7 @@ import { applyPoolAssignRequest } from "../agents/routing/pool-assign-request.js
 import type { AccountPool } from "../agents/routing/pools-store.js";
 import { PermissionRequestStaleError } from "../permission-requests/registry.js";
 import {
-  describePermissionRequestChangeAsked,
+  describePermissionChangeAsked,
   describePermissionRequestOutcome,
   normalizePermissionRequestChange,
   PERMISSION_REQUEST_KINDS,
@@ -30,14 +30,14 @@ describe("pool-assign permission request (cross-payer confirm card)", () => {
       return;
     }
     expect(norm.change).toEqual(validRaw);
-    const asked = describePermissionRequestChangeAsked(norm.change);
+    const asked = describePermissionChangeAsked(norm.change);
     expect(asked).toContain("Client X");
     expect(asked).toContain("paid by Client X (client-x)");
     expect(asked).toContain("project Studio's allowed pools");
     expect(asked).toContain("this task and its children");
 
     const approved = describePermissionRequestOutcome(
-      { requesterId: "main", targetId: "main" },
+      { requester: "Main", target: "Main", self: true },
       norm.change,
       "approved",
     );

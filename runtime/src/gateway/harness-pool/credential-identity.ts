@@ -33,7 +33,7 @@ export function credentialIdentity(store: AuthProfileStore, profileId: string): 
       : secret
         ? `key:${fingerprint(secret)}`
         : "";
-    const viaPart = `${credential.via.adapterId}:${credential.via.connectionProfileId}:${credential.via.remoteAccountId}`;
+    const viaPart = `${credential.via.adapter}:${credential.via.connectionProfileId}:${credential.via.ref}`;
     return `virtual:${fingerprint(`${keyPart}:${viaPart}`)}`;
   }
   if (ref?.id) {

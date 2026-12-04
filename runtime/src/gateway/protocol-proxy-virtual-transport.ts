@@ -1,23 +1,7 @@
 import type { IncomingMessage } from "node:http";
-import type { Api, Model } from "@earendil-works/pi-ai";
-import { applyAccountPlanCost, type AccountPlanStoreSource } from "../agents/account-plan-cost.js";
 import type { ResolvedVirtualTransport } from "../agents/providers/outbound-transport.js";
 import type { Refusal } from "./harness-pool/limit-signal.js";
 import { isGeminiModelId, type GeminiMethod } from "./protocol-proxy-google-wire.js";
-
-/**
- * Prices a wire model for the account that actually served the call, starting from `unpricedCost`
- * when `applyAccountPlanCost` previously zeroed `model.cost` for another account.
- */
-export function priceProtocolProxyModel<T extends Model<Api>>(
-  model: T,
-  profileId: string | undefined,
-  source: AccountPlanStoreSource,
-  unpricedCost?: Model<Api>["cost"],
-): T {
-  const base = unpricedCost ? { ...model, cost: unpricedCost } : model;
-  return applyAccountPlanCost(base, { profileId }, source);
-}
 
 /**
  * Shared virtual-account (`profile.via`) transport helpers for the three

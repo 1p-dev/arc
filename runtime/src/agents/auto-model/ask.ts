@@ -145,7 +145,7 @@ export async function askAutoBeforeTurn(params: {
         cfg,
         agentDir: params.agentDir,
         prompt: params.prompt,
-        ...(poolScope ?? {}),
+        ...poolScope,
         ...((route.autoPick?.ruleId ?? route.matchedRuleId)
           ? { matchedRuleId: route.autoPick?.ruleId ?? route.matchedRuleId }
           : {}),
@@ -160,7 +160,7 @@ export async function askAutoBeforeTurn(params: {
           ? {
               workRoutes: autoWorkChoices({
                 cfg,
-                ...(poolScope ?? {}),
+                ...poolScope,
                 ...(route.matchedRuleId ? { ownRuleId: route.matchedRuleId } : {}),
                 ...(routingContext.scope ? { ownScope: routingContext.scope } : {}),
                 routeFor: (scope) => resolveRoute({ cfg, context: { ...routingContext, scope } }),

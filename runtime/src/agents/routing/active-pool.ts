@@ -19,7 +19,7 @@ import { evaluateAvailability, type EvaluateAvailabilityDeps } from "../availabi
 import type { AvailabilityCaller, AvailabilityModelRef, AvailabilityVerdict } from "../../canon/availability-verdict.js";
 import type { RoutingKind } from "../../canon/routing-kinds.js";
 import type { SessionPoolAssignedBy } from "../../config/sessions/types.js";
-import { getProject } from "../../projects/store.js";
+import { readProjectDefaultPoolId } from "../../projects/pool-read.js";
 import {
   type AccountPool,
   DEFAULT_ACCOUNT_POOL_ID,
@@ -48,11 +48,7 @@ export type ActivePoolResolutionDeps = {
 };
 
 function defaultReadProjectDefaultPool(projectId: string): string | undefined {
-  try {
-    return getProject(projectId)?.defaultPoolId?.trim() || undefined;
-  } catch {
-    return undefined;
-  }
+  return readProjectDefaultPoolId(projectId);
 }
 
 function emptyFailClosedPool(id: string): AccountPool {

@@ -28,10 +28,10 @@ import {
   type ProxyUsageKey,
 } from "./protocol-proxy-shared.js";
 import { StreamStalledError, type StreamWriter } from "./protocol-proxy-stream-writer.js";
+import { priceProtocolProxyModel } from "./protocol-proxy-pricing.js";
 import {
   buildVirtualResponsesHeaders,
   buildVirtualResponsesUrl,
-  priceProtocolProxyModel,
 } from "./protocol-proxy-virtual-transport.js";
 import type { PromptSummary } from "./usage-db/prompt-summary.js";
 

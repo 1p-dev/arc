@@ -39,7 +39,6 @@ import { builtInJob } from "./needs.js";
 import { resolveActivePoolForContext } from "./active-pool.js";
 import {
   type AccountPool,
-  DEFAULT_ACCOUNT_POOL_ID,
   deriveProviderOrderFromPool,
   readAccountPool,
   readAgentPool,

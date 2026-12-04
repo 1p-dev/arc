@@ -38,10 +38,10 @@ import {
   requiredString,
   type ProxyUsageKey,
 } from "./protocol-proxy-shared.js";
+import { priceProtocolProxyModel } from "./protocol-proxy-pricing.js";
 import {
   buildVirtualAnthropicHeaders,
   buildVirtualAnthropicUrl,
-  priceProtocolProxyModel,
   virtualTransportNetworkRefusal,
 } from "./protocol-proxy-virtual-transport.js";
 

@@ -313,7 +313,7 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
             provider,
             ...(label ? { label } : {}),
             state,
-            ...(isVirtualAccountCredential(cred) ? { via: cred.via.adapterId } : {}),
+            ...(isVirtualAccountCredential(cred) ? { via: cred.via.adapter } : {}),
           });
         }
       }

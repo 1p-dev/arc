@@ -8,7 +8,7 @@
  * scope or surface for one run is not known before it, and is not guessed.
  */
 
-import { getSessionProjectId } from "../../projects/store.js";
+import { readSessionProjectId } from "../../projects/pool-read.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
 import { deriveRoutingContextFromSessionKey, type RoutingContext } from "./providers.js";
@@ -25,15 +25,7 @@ export function chatRoutingContext(params: {
   const { sessionKey } = params;
   const scope = params.entry?.subagentRoutingScope?.trim();
   const poolId = params.entry?.poolId?.trim();
-  const projectId =
-    params.projectId?.trim() ||
-    (() => {
-      try {
-        return getSessionProjectId(sessionKey)?.trim();
-      } catch {
-        return undefined;
-      }
-    })();
+  const projectId = params.projectId?.trim() || readSessionProjectId(sessionKey);
   return {
     agentId: params.agentId ?? resolveAgentIdFromSessionKey(sessionKey),
     sessionId: sessionKey,

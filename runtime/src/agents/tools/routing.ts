@@ -970,7 +970,7 @@ export function createRoutingTool(registrationCtx?: {
         },
       },
     },
-    async execute(_id: string, params: Record<string, unknown>, ctx?: any) {
+    async execute(_id: string, params: Record<string, unknown>, ctx?: { sessionKey?: unknown }) {
       const sessionKey = (typeof ctx?.sessionKey === "string" && ctx.sessionKey) || registrationSessionKey;
       const action = typeof params.action === "string" ? params.action : "get";
       if (isRoutingPoolAction(action)) {

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fixtureModel } from "../../../test/helpers/models.js";
 import { resetLogger, setLoggerOverride } from "../../logging/logger.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
-import { createAccountPool } from "./pools-store.js";
+import { writeAccountPool } from "./pools-store.js";
 import { _routerInternals, autoProvidersInRoutingOrder, flushRouterCaches, resolveRoute } from "./router.js";
 import { setRoutingDbPathForTests, writeRoutingTable } from "./store.js";
 
@@ -109,11 +109,13 @@ describe("an Auto pick in routing", () => {
   });
 
   it("scopes Auto strictly to the active pool and returns empty when chat is disabled in that pool", () => {
-    createAccountPool({
+    writeAccountPool({
       id: "image-only",
       name: "Image Only",
+      isDefault: false,
       accountOrder: [],
       disabledKinds: { chat: true },
+      strategy: { kind: "inherit" },
     });
     const scoped = autoProvidersInRoutingOrder({}, { poolId: "image-only" });
     expect(scoped.providers).toEqual([]);

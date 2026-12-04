@@ -179,11 +179,9 @@ describe("missing capability -> concrete alternative pool suggestion", () => {
           expires: now + 3_600_000,
         },
         "openai:default": {
-          type: "oauth",
+          type: "api_key",
           provider: "openai",
-          access: "tok-oa",
-          refresh: "ref-oa",
-          expires: now + 3_600_000,
+          key: "sk-test", // secret-scan-ok: unit test fixture
         },
       },
     };
@@ -191,6 +189,7 @@ describe("missing capability -> concrete alternative pool suggestion", () => {
       kind: "image-generation",
       modelRef: "openai/gpt-image-2",
       activePoolId: "studio",
+      caller: "operator",
       allowedPools: ["studio"],
       now,
       listPools: () => [DEFAULT_POOL, STUDIO_POOL],

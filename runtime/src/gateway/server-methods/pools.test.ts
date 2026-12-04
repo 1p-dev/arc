@@ -9,7 +9,8 @@ import {
   writeAccountPool,
 } from "../../agents/routing/pools-store.js";
 import { closeRoutingStore } from "../../agents/routing/store.js";
-import { createProject, getProject, resetProjectsStoreForTests } from "../../projects/store.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
+import { createProject, getProject } from "../../projects/store.js";
 import { poolsHandlers } from "./pools.js";
 
 const mockAuthStore = vi.hoisted(() => ({
@@ -42,7 +43,8 @@ const mockAuthStore = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("../../agents/auth-profiles/store.js", () => ({
+vi.mock("../../agents/auth-profiles/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/auth-profiles/store.js")>()),
   ensureAuthProfileStore: () => mockAuthStore.current,
 }));
 
@@ -76,12 +78,14 @@ describe("pools.* RPC handlers", () => {
     stateDir = mkdtempSync(join(tmpdir(), "p3-1-pools-rpc-"));
     process.env.PLAYER_ONE_STATE_DIR = stateDir;
     closeRoutingStore();
-    resetProjectsStoreForTests();
+    closePlayerOneDb();
+    setPlayerOneDbPathForTests(join(stateDir, "1p.db"));
   });
 
   afterEach(() => {
     closeRoutingStore();
-    resetProjectsStoreForTests();
+    closePlayerOneDb();
+    setPlayerOneDbPathForTests(null);
     if (prevStateDir === undefined) {
       delete process.env.PLAYER_ONE_STATE_DIR;
     } else {
@@ -162,7 +166,7 @@ describe("pools.* RPC handlers", () => {
       accountOrder: ["openai:api", "anthropic:sub"],
       strategy: { kind: "profile", profileId: "coding-fast" },
     });
-    expect((updated.payload?.pool as Record<string, unknown>).disabledKinds).toBeUndefined();
+    expect((updated.payload?.pool as Record<string, unknown> | undefined)?.disabledKinds).toBeUndefined();
 
     const defaultUpdated = await invoke("pools.update", {
       id: "default",

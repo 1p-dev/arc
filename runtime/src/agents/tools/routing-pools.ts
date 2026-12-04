@@ -10,7 +10,7 @@
  *   returning the exact verdict reason and a concrete alternative pool (with payer) when unavailable.
  */
 
-import { isRoutingKind, ROUTING_KINDS, type RoutingKind } from "../../canon/routing-kinds.js";
+import { isRoutingKind, ROUTING_KINDS } from "../../canon/routing-kinds.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { getProject, getSessionProjectId } from "../../projects/store.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
@@ -130,7 +130,7 @@ export async function runRoutingPoolAction(
           }).poolId;
 
     const checked = evaluatePoolCapabilityWithAlternative({
-      kind: rawKind as RoutingKind,
+      kind: rawKind,
       modelRef,
       activePoolId: requestedPoolId,
       allowedPools,

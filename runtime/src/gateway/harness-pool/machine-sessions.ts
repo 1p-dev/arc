@@ -13,7 +13,6 @@
 
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { isProfileInCooldown, resolveProfileUnusableUntil } from "../../agents/auth-profiles/usage.js";
-import { machineSignInAccountOf } from "../../agents/harnesses/machine-sign-in-account.js";
 import { ownSignInProviderOf } from "../../canon/harnesses/index.js";
 import {
   GOOGLE_ANTIGRAVITY_PROVIDER,
@@ -94,9 +93,7 @@ export function recordMachineQuotaRenewed(params: {
   const current = machineFreshness.get(key);
   const hadOutage = Boolean(current?.lastOutageAt || current?.reportedOutageUntil);
   const renewedAt = hadOutage ? now : current?.renewedAt;
-  machineFreshness.set(key, {
-    ...(renewedAt !== undefined ? { renewedAt } : {}),
-  });
+  machineFreshness.set(key, renewedAt !== undefined ? { renewedAt } : {});
   return { renewedAt: renewedAt ?? now };
 }
 
@@ -139,7 +136,9 @@ export function resolveMachineQuotaState(params: {
   if (!store) {
     return { signedIn: false, quotaState: "unknown" };
   }
-  const account = machineSignInAccountOf(store, nodeId, provider);
+  const profileId = machineSignInProfileId(nodeId, provider);
+  const stored = store.profiles[profileId];
+  const account = stored?.type === "machine" ? stored : undefined;
   if (!account) {
     return { signedIn: false, quotaState: "unknown" };
   }
@@ -149,7 +148,6 @@ export function resolveMachineQuotaState(params: {
   if (account.status === "needs-verifying") {
     return { signedIn: false, quotaState: "needs-verifying" };
   }
-  const profileId = machineSignInProfileId(nodeId, provider);
   const stats = store.usageStats?.[profileId];
   const restingUntil = stats && isProfileInCooldown(store, profileId, now) ? resolveProfileUnusableUntil(stats) : null;
   if (restingUntil && restingUntil > now) {
