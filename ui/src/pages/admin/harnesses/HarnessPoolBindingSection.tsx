@@ -54,13 +54,13 @@ import { useRoutingProfiles } from "@/gateway/routingProfiles";
 import { accountDisplayName } from "@/lib/accountName";
 import {
   accountRowTag,
+  accountServiceLabel,
   accountServiceLogoId,
   nextDefaultPoolName,
 } from "@/lib/accountPoolDisplay";
 import { formatExactInstant } from "@/lib/duration";
 import { availabilityToneClasses } from "@/lib/modelAvailability";
 import { providerDisplayName } from "@/lib/provider-display";
-import { routerAccountFamilyLabel, routerAccountLogoId } from "@/lib/routerDerivedAccount";
 import { cn } from "@/lib/utils";
 import {
   coolingChipText,
@@ -186,7 +186,7 @@ function resolvePreviewAccounts(
         provider,
         label: info?.customName ?? info?.email ?? undefined,
         planLabel: info?.planLabel,
-        viaLabel: info?.routerAccount ? providerDisplayName(info.provider) : undefined,
+        viaLabel: info?.via?.label,
         state: "ready" as const,
       };
     });
@@ -199,15 +199,8 @@ function previewLogoAndTag(
   byProfile: Readonly<Record<string, ProviderAccount>>,
 ): { logoId: string; name: string; tag: string } {
   const cached = byProfile[entry.profileId];
-  const serviceName =
-    cached?.routerAccount?.type
-      ? (routerAccountFamilyLabel(cached.routerAccount.type) ?? providerDisplayName(entry.provider))
-      : entry.provider.toLowerCase() === "google-antigravity"
-        ? "Antigravity"
-        : providerDisplayName(entry.provider);
-  const logoId =
-    (cached?.routerAccount?.type ? routerAccountLogoId(cached.routerAccount.type) : undefined) ??
-    accountServiceLogoId({ provider: entry.provider });
+  const serviceName = accountServiceLabel({ provider: entry.provider });
+  const logoId = accountServiceLogoId({ provider: entry.provider });
   const name = accountDisplayName({
     accountName: entry.label ?? cached?.customName,
     email: cached?.email,
@@ -276,7 +269,7 @@ export function HarnessPoolBindingSection({
   const selectableAccounts: PoolSelectableAccount[] = useMemo(
     () =>
       Object.entries(byProfile)
-        .filter(([, row]) => row.provider.toLowerCase() !== "cliproxy" || Boolean(row.routerAccount))
+        .filter(([, row]) => row.provider.toLowerCase() !== "cliproxy" || Boolean(row.via))
         .map(([id, row]) => ({
           id,
           name: accountDisplayName({
@@ -284,13 +277,13 @@ export function HarnessPoolBindingSection({
             email: row.email,
             providerName: providerDisplayName(row.provider),
           }),
-          logoId: accountServiceLogoId({ provider: row.provider, routerAccount: row.routerAccount }),
+          logoId: accountServiceLogoId({ provider: row.provider }),
           tag: accountRowTag({
             id,
             provider: row.provider,
             customName: row.customName,
             account: { email: row.email, planLabel: row.planLabel },
-            routerAccount: row.routerAccount,
+            via: row.via,
           }),
         })),
     [byProfile],
