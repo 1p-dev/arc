@@ -10,6 +10,7 @@ import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import Timeline, { type TimelineProps } from "./Timeline";
 import { host } from "./test-host";
+import type { Accessibility } from "./types";
 
 const SAMPLE_ROWS = [
   {
@@ -60,7 +61,7 @@ const SAMPLE_MILESTONES = [
   { label: "Go live", at: "2026-05-22", tone: "success" },
 ];
 
-function draw(props: Partial<TimelineProps> & Pick<TimelineProps, "rows">) {
+function draw(props: Partial<TimelineProps> & Pick<TimelineProps, "rows"> & { accessibility?: Accessibility }) {
   const out = render(<Timeline {...host()} {...props} />);
   const figure = out.container.querySelector("figure.uc-timeline");
   return { ...out, figure };
