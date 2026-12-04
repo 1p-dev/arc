@@ -17,9 +17,11 @@
  */
 
 import { evaluateAvailability, type EvaluateAvailabilityDeps } from "../agents/availability/evaluate.js";
+import { modelKey } from "../agents/model-key.js";
 import { chatRoutingContext } from "../agents/routing/chat-context.js";
 import type { RepinNotice, TemporaryFallbackNotice } from "../agents/routing/route-decision.js";
 import { type ResolvedRoute, resolveRoute } from "../agents/routing/router.js";
+import { readOperatorIgnoredModelKeys } from "../agents/routing/store.js";
 import type { AvailabilityQuery, AvailabilityReasonCode, AvailabilityVerdict } from "../canon/availability-verdict.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions/types.js";
@@ -341,7 +343,19 @@ export function reconcileSessionModelPinDetailed(params: {
 
   // Case 3: Pin is genuinely disabled by kind/account/pool state (`verdict.enabled === false`).
   // Lazily repin once to the active enabled default and emit `repinNotice` (never mass-scan).
-  if (!verdict.enabled && shouldLazilyRepinReason(verdict.reason)) {
+  // Operator-ignored models (ruling 25) keep their pin so `commands/agent.ts` routes around them
+  // with `preDispatchFallbackTransition` and returns automatically when unignored.
+  const isOperatorIgnored = (() => {
+    if (verdict.reason !== "disabled_model_for_kind") {
+      return false;
+    }
+    try {
+      return readOperatorIgnoredModelKeys().has(modelKey(pin.provider, pin.model));
+    } catch {
+      return false;
+    }
+  })();
+  if (!verdict.enabled && shouldLazilyRepinReason(verdict.reason) && !isOperatorIgnored) {
     const defaultRoute = defaultRouteFor({
       cfg: params.cfg,
       entry,
