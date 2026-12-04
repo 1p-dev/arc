@@ -58,6 +58,9 @@ const ERROR_PATTERNS = {
     // own); 0.82.0's message is just "Server requested Ns retry delay (max: Ms)".
     /server requested \d+(?:\.\d+)?s? retry delay/i,
     "model_cooldown",
+    "auth_unavailable",
+    "all credentials for model",
+    "individual quota reached",
     "exceeded your current quota",
     "resource has been exhausted",
     "quota exceeded",

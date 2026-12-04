@@ -2325,6 +2325,7 @@ async function agentCommandInternalAdmitted(
         cfg,
         store: ensureAuthProfileStore(),
         provider: authProfileProvider,
+        modelId: model,
         ...(runActive
           ? {}
           : { coldMove: { cacheColdAt: sessionCacheColdAt({ cfg, entry: sessionEntry, agentId: sessionAgentId }) } }),

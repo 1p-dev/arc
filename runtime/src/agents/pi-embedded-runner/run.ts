@@ -45,6 +45,7 @@ import {
   formatUsageCooldownMessage,
   isProfileInCooldown,
   isProfileInUsageCooldown,
+  isProfileModelInCooldown,
   listActiveUsageCooldowns,
   listReconnectNeededAccounts,
   markAuthProfileGood,
@@ -1015,6 +1016,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   resolveProfilesUnavailableReason({
                     store: authStore,
                     profileIds,
+                    modelId,
                   }) ?? "unknown"
                 );
               }
@@ -1275,11 +1277,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             // transient reasons only, a deliberate usage cooldown is never probed away
             // here -- instead of hard-failing. Reason-gated + one-shot, as before.
             const allCandidatesCooled =
-              hasAuthProfiles && profileCandidates.every((id) => isProfileInCooldown(authStore, id));
+              hasAuthProfiles && profileCandidates.every((id) => isProfileUnavailableForModel(authStore, id, modelId));
             const unavailableReason = allCandidatesCooled
               ? (resolveProfilesUnavailableReason({
                   store: authStore,
                   profileIds: profileCandidates,
+                  modelId,
                 }) ?? "unknown")
               : null;
             let cooldownProbeAvailable =
@@ -1287,14 +1290,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               (params.allowTransientCooldownProbe === true &&
                 allCandidatesCooled &&
                 shouldAllowCooldownProbeForReason(unavailableReason) &&
-                // A deliberate usage cooldown is never probed away (the promise the
-                // comment above makes): when EVERY candidate sits inside
-                // `usageCooldownUntil`, a probe is a guaranteed re-limit -- skip it so
-                // the run fails over to the next provider immediately. Recovery from a
-                // stale usage cooldown is the usage.status reconciler's job, not a
-                // burned in-run attempt. Mixed transient/usage cooldowns keep the
-                // probe (the transient account may have recovered).
-                !profileCandidates.every((id) => isProfileInUsageCooldown(authStore, id)));
+                // A deliberate usage cooldown or per-model cooldown with a future reset is never
+                // probed away (the promise the comment above makes): skip it so the run fails over
+                // to the next eligible model immediately.
+                !profileCandidates.every(
+                  (id) => isProfileInUsageCooldown(authStore, id) || isProfileModelInCooldown(authStore, id, modelId),
+                ));
 
             // Surface a one-line notice when a USER pin is passed over because it is
             // cooled (or rotated off mid-run) and a healthy sibling is used instead.
@@ -1823,7 +1824,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 // assessment per attempt (central assess-and-log line, provider
                 // classifiers when registered), with the reporter recording the
                 // seam's verdict and refusing durable writes on injected provenance.
-                const reportThroughSeam = async (failure: unknown) => {
+                const reportThroughSeam = async (
+                  failure: unknown,
+                  failureTrace?: import("../providers/virtual-account-adapter.js").VirtualAccountFailureTrace,
+                ) => {
                   const assessment = await assessProviderResult({
                     provider,
                     modelId: model.id,
@@ -1866,6 +1870,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   const reported = await attemptFailureReporter.report(failure, {
                     verdict: verdictFromAssessment(assessment),
                     injected: Boolean(assessment.injected),
+                    ...(failureTrace ? { failureTrace } : {}),
                   });
                   if (reported.genuineRateLimit && attemptProfileId && !assessment.injected) {
                     limitedProfiles.add(attemptProfileId);
@@ -2940,7 +2945,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   if ((await handlePlayerOnePlanRefusal(planPromptErrorText)) === "continue") {
                     continue;
                   }
-                  const promptFailureVerdict = await reportThroughSeam(normalizedPromptFailover ?? promptError);
+                  const promptFailureVerdict = await reportThroughSeam(
+                    normalizedPromptFailover ?? promptError,
+                    attempt.virtualAccountFailureTrace,
+                  );
                   const promptFailoverReason =
                     promptFailureVerdict.failoverReason ??
                     promptErrorDetails.reason ??
@@ -3098,6 +3106,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                                       ? "auth"
                                       : (preliminaryAssistantFailoverReason ?? "unknown"),
                             }),
+                        attempt.virtualAccountFailureTrace,
                       )
                     : undefined;
                 const assistantFailoverReason =
