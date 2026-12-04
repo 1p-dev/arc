@@ -8,7 +8,7 @@ import {
 import type { GatewayConfig } from "../config/types.gateway.js";
 import { loadOrCreateDeviceIdentity, signDevicePayload, type DeviceIdentity } from "./device-identity.js";
 
-export type ApnsRelayPushType = "alert" | "background" | "liveactivity";
+export type ApnsRelayPushType = "alert" | "background" | "liveactivity" | "voip";
 
 export type ApnsRelayConfig = {
   baseUrl: string;

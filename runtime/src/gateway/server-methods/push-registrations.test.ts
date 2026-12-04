@@ -8,8 +8,16 @@ import {
   listPushRegistrations,
   registerPushToken,
   removePushRegistrationsForDevices,
+  setApnsPreviewForDevice,
   unregisterPushToken,
 } from "../../infra/push-registrations.js";
+import {
+  listVoipTokens,
+  registerVoipToken,
+  setVoipPreviewForDevice,
+  unregisterVoipToken,
+} from "../../infra/push-voip-tokens.js";
+import type { IncomingCalls } from "../../push/incoming-call.js";
 import type { PushService, PushTestResult } from "../../push/service.js";
 import { authorizeOperatorScopesForMethod, resolveRequiredOperatorScopeForMethod } from "../method-scopes.js";
 import { ErrorCodes } from "../protocol/index.js";
@@ -25,7 +33,7 @@ import { createPushRegistrationHandlers, type PushRegistrationHandlerDeps } from
 
 const APNS_TOKEN = "ab".repeat(32);
 const FCM_TOKEN = `cXyZ:APA91b${"Q".repeat(120)}`; // secret-scan-ok: a made-up value for the test
-const METHODS = ["push.register", "push.unregister", "push.selfTest"] as const;
+const METHODS = ["push.register", "push.unregister", "push.selfTest", "push.declineCall"] as const;
 
 type Answer = { ok: boolean; payload?: unknown; error?: { code: string; message: string } };
 
@@ -33,6 +41,9 @@ let baseDir = "";
 let usersByDevice: Record<string, string> = {};
 let sendTest = vi.fn<PushService["sendTest"]>();
 let serviceRunning = true;
+let ring = vi.fn<IncomingCalls["ring"]>();
+let declined = vi.fn<IncomingCalls["declined"]>();
+let callsRunning = true;
 const info = vi.fn<(message: string) => void>();
 
 function handlers() {
@@ -42,7 +53,12 @@ function handlers() {
     register: async (params) => await registerPushToken({ ...params, baseDir }),
     registerLiveActivity: async (params) => await registerLiveActivityToken({ ...params, baseDir }),
     unregister: async (params) => await unregisterPushToken({ ...params, baseDir }),
+    registerVoip: async (params) => await registerVoipToken({ ...params, baseDir }),
+    unregisterVoip: async (params) => await unregisterVoipToken({ ...params, baseDir }),
+    setApnsPreview: async (params) => await setApnsPreviewForDevice({ ...params, baseDir }),
+    setVoipPreview: async (params) => await setVoipPreviewForDevice({ ...params, baseDir }),
     pushService: () => (serviceRunning ? ({ sendTest } as unknown as PushService) : null),
+    incomingCalls: () => (callsRunning ? { ring, declined } : null),
   };
   return createPushRegistrationHandlers(deps);
 }
@@ -87,6 +103,15 @@ beforeEach(async () => {
   usersByDevice = { "sams-phone": "sam" };
   sendTest = vi.fn<PushService["sendTest"]>(async () => []);
   serviceRunning = true;
+  ring = vi.fn<IncomingCalls["ring"]>(async () => ({
+    ok: true as const,
+    callId: "call-1",
+    rung: 1,
+    phones: 1,
+    reasonWritten: true,
+  }));
+  declined = vi.fn<IncomingCalls["declined"]>(async () => true);
+  callsRunning = true;
   info.mockClear();
   await pair("sams-phone");
 });
@@ -415,5 +440,140 @@ describe("push.selfTest", () => {
   it("says the notifications are not running when the gateway started none", async () => {
     serviceRunning = false;
     expect((await call("push.selfTest", {}, "sams-phone")).error?.code).toBe(ErrorCodes.UNAVAILABLE);
+  });
+});
+
+describe("push.register with voip", () => {
+  it("keeps an iPhone's VoIP token apart from its own token, and push.unregister takes it back", async () => {
+    await call("push.register", iosRegistration, "sams-phone");
+    const voip = "cd".repeat(32);
+    const answer = await call(
+      "push.register",
+      { token: voip.toUpperCase(), kind: "apns-sandbox", appId: "playerone.sidekick", preview: true, voip: true }, // secret-scan-ok: a made-up value for the test
+      "sams-phone",
+    );
+    expect(answer).toEqual({ ok: true, payload: { registered: true }, error: undefined });
+    expect((await listPushRegistrations(baseDir)).map((row) => row.token)).toEqual([APNS_TOKEN]);
+    expect(await listVoipTokens(baseDir)).toEqual([
+      expect.objectContaining({
+        deviceId: "sams-phone",
+        userId: "sam",
+        token: voip,
+        kind: "apns-sandbox",
+        preview: true,
+      }),
+    ]);
+    // Never the token in the log.
+    expect(info.mock.calls.flat().join(" ")).not.toContain(voip);
+
+    const taken = await call("push.unregister", { token: voip.toUpperCase() }, "sams-phone"); // secret-scan-ok: a made-up value
+    expect(taken).toEqual({
+      ok: true,
+      payload: { unregistered: true },
+      error: undefined,
+    });
+    expect(await listVoipTokens(baseDir)).toEqual([]);
+    expect(await listPushRegistrations(baseDir)).toHaveLength(1);
+  });
+
+  it("keeps one preview choice per iPhone: registering either token sets it on the other", async () => {
+    const voip = "cd".repeat(32); // secret-scan-ok: a made-up value for the test
+    const voipRegistration = { token: voip, kind: "apns", appId: "playerone.sidekick", voip: true };
+    await call("push.register", { ...iosRegistration, preview: true }, "sams-phone");
+    await call("push.register", { ...voipRegistration, preview: true }, "sams-phone");
+    expect((await listVoipTokens(baseDir))[0]?.preview).toBe(true);
+
+    // Previews off through the phone's own token only: the VoIP token follows.
+    await call("push.register", { ...iosRegistration, preview: false }, "sams-phone");
+    expect((await listPushRegistrations(baseDir))[0]?.preview).toBe(false);
+    expect((await listVoipTokens(baseDir))[0]?.preview).toBe(false);
+
+    // On through the VoIP token: the phone's own token follows.
+    await call("push.register", { ...voipRegistration, preview: true }, "sams-phone");
+    expect((await listPushRegistrations(baseDir))[0]?.preview).toBe(true);
+
+    // Off through the VoIP token, the flag left out: both off.
+    await call("push.register", voipRegistration, "sams-phone");
+    expect((await listPushRegistrations(baseDir))[0]?.preview).toBe(false);
+    expect((await listVoipTokens(baseDir))[0]?.preview).toBe(false);
+  });
+
+  it("never touches an Android phone's preview from a VoIP registration", async () => {
+    await call(
+      "push.register",
+      { token: FCM_TOKEN, kind: "fcm", appId: "playerone.sidekick", preview: true },
+      "sams-phone",
+    );
+    await call(
+      "push.register",
+      { token: "cd".repeat(32), kind: "apns", appId: "playerone.sidekick", voip: true }, // secret-scan-ok: a made-up value for the test
+      "sams-phone",
+    );
+    expect((await listPushRegistrations(baseDir))[0]?.preview).toBe(true);
+  });
+
+  it("push.unregister drops the token from every store that holds it", async () => {
+    // The same token in both files (a phone that once sent its VoIP token as its own).
+    await call("push.register", iosRegistration, "sams-phone");
+    await call("push.register", { ...iosRegistration, voip: true }, "sams-phone");
+    expect(await call("push.unregister", { token: APNS_TOKEN }, "sams-phone")).toMatchObject({
+      payload: { unregistered: true },
+    });
+    expect(await listPushRegistrations(baseDir)).toEqual([]);
+    expect(await listVoipTokens(baseDir)).toEqual([]);
+  });
+
+  it("refuses a VoIP flag on an FCM token", async () => {
+    const answer = await call(
+      "push.register",
+      { token: FCM_TOKEN, kind: "fcm", appId: "playerone.sidekick", voip: true },
+      "sams-phone",
+    );
+    expect(answer.error?.code).toBe(ErrorCodes.INVALID_REQUEST);
+    expect(await listVoipTokens(baseDir)).toEqual([]);
+    expect(await listPushRegistrations(baseDir)).toEqual([]);
+  });
+
+  it("refuses voip and liveActivity on the same token", async () => {
+    const answer = await call(
+      "push.register",
+      { token: APNS_TOKEN, kind: "apns", appId: "playerone.sidekick", voip: true, liveActivity: {} },
+      "sams-phone",
+    );
+    expect(answer.error?.code).toBe(ErrorCodes.INVALID_REQUEST);
+    expect(await listVoipTokens(baseDir)).toEqual([]);
+    expect(await listLiveActivityRegistrations({ baseDir })).toEqual([]);
+  });
+});
+
+describe("push.declineCall", () => {
+  it("hands the decline or the missed ring to the ringer", async () => {
+    expect(
+      await call("push.declineCall", { chatId: "agent:main:main", callId: "call-1", missed: true }, "sams-phone"),
+    ).toEqual({ ok: true, payload: { recorded: true }, error: undefined });
+    // With the calling device, so only a phone the call rang can say so.
+    expect(declined).toHaveBeenCalledWith({
+      chatId: "agent:main:main",
+      callId: "call-1",
+      missed: true,
+      deviceId: "sams-phone",
+    });
+  });
+
+  it("refuses a connection that is not a paired device, and a call with no id", async () => {
+    expect((await call("push.declineCall", { chatId: "agent:main:main", callId: "c" }, "a-stranger")).ok).toBe(false);
+    expect((await call("push.declineCall", { chatId: "agent:main:main" }, "sams-phone")).error?.code).toBe(
+      ErrorCodes.INVALID_REQUEST,
+    );
+    expect(declined).not.toHaveBeenCalled();
+  });
+});
+
+describe("no method rings", () => {
+  it("push.ringUser is gone: ringing is only the phone channel's, for an Urgent item the operator's mode routes", () => {
+    const all = handlers();
+    expect(Object.keys(all).toSorted()).toEqual([...METHODS].toSorted());
+    expect(all).not.toHaveProperty("push.ringUser");
+    expect(ring).not.toHaveBeenCalled();
   });
 });

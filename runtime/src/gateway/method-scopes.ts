@@ -450,6 +450,11 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "push.register",
     "push.unregister",
     "push.selfTest",
+    // Incoming calls (`push/incoming-call.ts`): the rung phone saying the person
+    // declined or missed it, which writes that into the chat, so WRITE. Ringing
+    // itself has no method: only an Urgent item the operator's mode routes to
+    // the phone channel rings (`notifications/phone.ts`).
+    "push.declineCall",
     // A real tool-free model request. Like ordinary dispatch it can update the
     // selected account's success/failure state, so it is not a pure READ.
     "providers.probe",

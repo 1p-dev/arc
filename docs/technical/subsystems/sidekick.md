@@ -63,13 +63,14 @@ Sidekick iOS and Sidekick Android are chat clients (`player-one-ios`, `player-on
 
 ### What the apps send
 
-Three operator-role methods, each needing `operator.write` and each acting on the calling connection's own paired device and no other. All three are in the hello frame's `features.methods`, so an app on an older instance can tell they are missing.
+Four operator-role methods, each needing `operator.write` and each acting on the calling connection's own paired device and no other. All four are in the hello frame's `features.methods`, so an app on an older instance can tell they are missing.
 
 | Method | Params | Answer |
 | --- | --- | --- |
-| `push.register` | `{ token, kind, appId, deviceName?, locale?, preview?, platformDeviceId?, liveActivity? }` | `{ registered: true, refKey }` |
+| `push.register` | `{ token, kind, appId, deviceName?, locale?, preview?, voip?, platformDeviceId?, liveActivity? }` | `{ registered: true, refKey }` |
 | `push.unregister` | `{ token }` | `{ unregistered: boolean }` |
 | `push.selfTest` | `{}` | `{ results: [{ kind, appId, ok, transport?, status?, reason? }] }` |
+| `push.declineCall` | `{ chatId, callId, missed? }` | `{ recorded: boolean }` |
 
 `kind` is `apns` (Apple's production service), `apns-sandbox` or `fcm`. `appId` is `playerone.sidekick`, the id of both the iOS and the Android app and also the APNs topic; the table of apps and the kinds each takes is `runtime/src/infra/push-apps.ts`, and an app id that is not there, or a kind the app does not take, is refused. An APNs token is 32 to 512 hex characters and is stored lower-cased; an FCM token is 16 to 4096 printable characters with no spaces. The schemas refuse unknown properties, so a field added later has to be added here first.
 
@@ -187,6 +188,24 @@ The relay reads the key from the instance itself, unauthenticated (`#658`): `GET
 `deviceId` is as for APNs, beside `message`. `message` is the whole HTTP v1 message; the relay posts `{ "message": ... }` unchanged to `projects/<its project>/messages:send` with its own access token.
 
 Both answer with JSON: `{ "ok": boolean, "status": number, "reason"?: string }`, plus `apnsId` or `messageName` on success. `status` is the provider's HTTP status and `reason` the provider's own reason (`Unregistered`, `BadDeviceToken`, `UNREGISTERED`), passed on unchanged, because the instance drops a registration on them. The relay's own refusal of the phone's device is HTTP 410 with `reason` `device-ended`, `no-access` or `unknown-device`, never a provider's word, and drops the registration too. A field left out is read from the relay's own HTTP status. A redirect is never followed, and each send waits at most the configured timeout, 10 seconds by default.
+
+### Incoming calls
+
+The phone rings like a phone call, even locked, for an Urgent item the person's mode sends to it; answering starts the phone's existing voice call with that agent on that chat (`voice.session.start`). There is no agent tool and no method that rings: an agent or a flow says a thing is Urgent with its one-line reason (`operator_notify`, `operator_ask`), the inbox records it, and the mode in force on the operator's card decides where it goes (`runtime/src/notifications/router.ts`). The phone channel (`runtime/src/notifications/phone.ts`) rings only when all of these hold:
+
+- the router chose the phone from the operator's mode in force (`routedByOperatorMode`, which only the router sets): not an explicit channel list, a channel test, the router's fallback, or another contact's item;
+- the item is Urgent and carries its reason, and is a question, an approval or a notice, raised from a chat (the chat the call joins).
+
+It then sends the ordinary notification as well, and calls `ring` in `runtime/src/push/incoming-call.ts`, which sends, in parallel:
+
+- to every iPhone that registered a PushKit VoIP token (`push.register` with `voip: true`, APNs only, kept in `devices/push-voip-tokens.json` apart from the phone's own token, removed with its pairing, and a secret path for backups) and also holds its own APNs registration for the app: an APNs push with `apns-push-type: voip` on the topic `playerone.sidekick.voip`, priority 10, expiring after 30 seconds, no `aps` and no collapse id. Through the relay it is the same `POST /v1/push/send` with `"pushType": "voip"`, that topic and the phone's `deviceId`, which the relay must accept. A VoIP token whose phone has no APNs registration for the app is not rung: there is no `refKey` to name the chat by;
+- to every Android phone's own FCM token: a data-only message with `android.priority` `HIGH` and a `ttl` of `30s`.
+
+Both carry, all as strings: `kind: "call"`, `instance` (when a public origin is configured), `chatRef` (the chat, as in every notification: under the phone's own `refKey`, the one its APNs or FCM registration answered with; never the session key), `callId`, `itemId` (the inbox item), `level: "urgent"`, `agentId`, `agentName`, and `reason` only when previews are on for the instance and the phone (its first line, as for any push). An iPhone has one preview choice: registering either of its tokens sets `preview` on the other, and a ring needs both to be on. The phones ring for 30 seconds.
+
+When a phone could be rung and no provider took the ring, the phone channel's delivery fails (`call_not_rung`), so the router fails over as for any failed send; the ordinary notification is queued all the same. Nothing is written into the chat before a provider took a ring; after, and only when the reason was shown on a phone that took it, the chat gets `<agent> is calling you: <reason>` as a system notice. The phone says a decline or a ring that ran out with `push.declineCall { chatId, callId, missed? }` (the chat it matched `chatRef` to), which writes it into the chat for a call this instance remembers ringing (ten minutes) and only from a phone that call rang.
+
+Which modes ring is the mode table's: a mode that sends Urgent to the phone (Work's `*`, and Home, Travelling and Sleep as seeded) rings for an Urgent item routed by it. To try a ring, ask an agent in a chat to send an Urgent notice with a reason, with a mode in force that sends Urgent to the phone.
 
 ### Not proven
 

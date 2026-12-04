@@ -10,6 +10,7 @@ import {
   peekRunPushTargets,
   prunePushToken,
 } from "../infra/push-registrations.js";
+import { listVoipTokens, pruneVoipToken } from "../infra/push-voip-tokens.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
   createPhoneNotificationChannel,
@@ -17,8 +18,11 @@ import {
   planNotificationRoute,
   registerNotificationChannel,
   type NotificationDeliveryInput,
+  type PhoneRingInput,
+  type PhoneRingOutcome,
 } from "../notifications/index.js";
 import { isWorkerReplySessionKey } from "../notifications/reply-alerts.js";
+import { createIncomingCalls, type IncomingCalls, setProcessIncomingCalls } from "../push/incoming-call.js";
 import { createPushOutbox } from "../push/outbox.js";
 import { setProcessPushService } from "../push/process.js";
 import { createPushProviders } from "../push/providers.js";
@@ -127,6 +131,55 @@ function unreadChatCount(): number | undefined {
 }
 
 /**
+ * The ringer for incoming calls (`push/incoming-call.ts`) with this gateway's
+ * facts. The phone channel is its only caller: an Urgent item the operator's
+ * mode routed to the phone (`notifications/phone.ts`). Its lines go into the
+ * chat as a system notice, without starting a turn: joined to a running one
+ * when there is one, else recorded.
+ */
+export function createGatewayIncomingCalls(providers: ReturnType<typeof createPushProviders>): IncomingCalls {
+  return createIncomingCalls({
+    listRegistrations: async () => await listPushRegistrations(),
+    listVoipTokens: async () => await listVoipTokens(),
+    pruneToken: async ({ token, kind }) => await prunePushToken({ token, kind }),
+    pruneVoipToken: async (token) => await pruneVoipToken({ token }), // secret-scan-ok: the caller's value passed on, no literal
+    providers,
+    agentName: (agentId) => resolveOwnAgentName(loadConfig(), agentId) ?? PRODUCT_NAME,
+    agentIdOf: (chatId) => resolveAgentIdFromSessionKey(chatId),
+    writeToChat: async ({ chatId, text, event, callId }) => {
+      const { deliverPassiveSystemEntry } = await import("../agents/session-input/passive-entry.runtime.js");
+      const outcome = await deliverPassiveSystemEntry({
+        sessionKey: chatId,
+        type: "system-notice",
+        severity: "info",
+        text,
+        data: { source: "call", event, callId },
+        idempotencyKey: `call:${callId}:${event}`,
+      });
+      return outcome !== "skipped";
+    },
+    instanceOrigin: () => resolvePublicOrigin(),
+    allowPreviews: () => loadConfig().gateway?.push?.allowPreviews === true,
+    now: Date.now,
+    log,
+  });
+}
+
+/** The phone channel's ring (`PhoneNotificationPort.ring`) over the gateway's ringer. */
+export async function ringForPhoneChannel(calls: IncomingCalls, ring: PhoneRingInput): Promise<PhoneRingOutcome> {
+  const result = await calls.ring({
+    itemId: ring.itemId,
+    chatId: ring.chatId,
+    reason: ring.reason,
+    ...(ring.senderAgentId ? { agentId: ring.senderAgentId } : {}),
+  });
+  if (!result.ok) {
+    return result.reason === "no-phone" ? "no-phone" : { rung: 0, phones: 0 };
+  }
+  return { rung: result.rung, phones: result.phones };
+}
+
+/**
  * Map a unified `NotificationDeliveryInput` into the push service's request.
  *
  * The push title is always the agent's own name or `PRODUCT_NAME` — never a
@@ -186,6 +239,8 @@ export function startGatewayPush(params: GatewayPushParams): { service: PushServ
     log,
   });
   setProcessPushService(service);
+  const calls = createGatewayIncomingCalls(providers);
+  setProcessIncomingCalls(calls);
   // A run's status on a phone whose app is not running: Live Activities and the Android notification.
   // Its own outbox, one at a time behind a short queue, so its steps never take a notification's place.
   const runOutbox = createPushOutbox({
@@ -216,6 +271,7 @@ export function startGatewayPush(params: GatewayPushParams): { service: PushServ
   registerNotificationChannel(
     createPhoneNotificationChannel({
       hasPhone: () => (peekPushRegistrationCount() ?? 0) > 0,
+      ring: async (ring) => await ringForPhoneChannel(calls, ring),
       notify: async (input) =>
         await service.operatorRequest(
           buildPhoneOperatorPushRequest(input, (agentId) => resolveOwnAgentName(loadConfig(), agentId)),

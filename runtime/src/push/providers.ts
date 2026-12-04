@@ -51,8 +51,9 @@ export type PushSendOutcome =
     };
 
 /**
- * What a send needs of a token's row: a phone's own registration, or a Live
- * Activity's. `platformDeviceId` rides along so a relayed send names the
+ * What a send needs of a token's row: a phone's own registration, a Live
+ * Activity's, or a VoIP token's with the relay device id of the same phone's
+ * own registration. `platformDeviceId` rides along so a relayed send names the
  * phone's platform device and the relay can refuse one the platform ended.
  */
 export type PushSendTarget = Pick<
@@ -86,6 +87,8 @@ export type PushProvidersDeps = {
 
 /** Apple's reason for a token that is gone, which a relay may pass on with a status of its own. */
 const APNS_GONE_REASON = "Unregistered";
+/** Apple's suffix on the app id for a PushKit VoIP push. */
+export const APNS_VOIP_TOPIC_SUFFIX = ".voip";
 /** Apple's suffix on the app id for a Live Activity's push. */
 export const APNS_LIVE_ACTIVITY_TOPIC_SUFFIX = ".push-type.liveactivity";
 
@@ -116,9 +119,15 @@ function fcmMessage(message: BuiltPushMessage): FcmPushMessage {
   return message;
 }
 
-/** The topic a push goes on: the app id, with Apple's suffix for a Live Activity's push. */
+/** The topic a push goes on: the app id, with Apple's suffix for a VoIP or Live Activity push. */
 export function apnsTopicFor(appId: string, message: Pick<ApnsPushMessage, "pushType">): string {
-  return message.pushType === "liveactivity" ? `${appId}${APNS_LIVE_ACTIVITY_TOPIC_SUFFIX}` : appId;
+  if (message.pushType === "voip") {
+    return `${appId}${APNS_VOIP_TOPIC_SUFFIX}`;
+  }
+  if (message.pushType === "liveactivity") {
+    return `${appId}${APNS_LIVE_ACTIVITY_TOPIC_SUFFIX}`;
+  }
+  return appId;
 }
 
 function apnsOutcome(

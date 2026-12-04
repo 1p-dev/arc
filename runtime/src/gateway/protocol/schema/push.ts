@@ -58,6 +58,12 @@ export const PushRegisterParamsSchema = Type.Object(
     preview: Type.Optional(Type.Boolean()),
     liveActivity: Type.Optional(PushLiveActivitySchema),
     /**
+     * The token is the iPhone's PushKit VoIP token (APNs only), for incoming
+     * calls (`push/incoming-call.ts`), not the phone's own: kept apart, so a
+     * reply is never sent to it, and taken back by the same `push.unregister`.
+     */
+    voip: Type.Optional(Type.Boolean()),
+    /**
      * The phone's device on the platform (the `device_id` of its platform
      * token), for a phone signed in through the platform. A relayed send names
      * it so the platform's relay refuses a device it ended.
@@ -88,6 +94,24 @@ export const PushUnregisterResultSchema = Type.Object(
   { unregistered: Type.Boolean() },
   { additionalProperties: false },
 );
+
+/**
+ * `push.declineCall`: a phone the instance rang (`push/incoming-call.ts`)
+ * says the person declined, or let it ring out (`missed`). `chatId` is the
+ * chat the phone matched the call's `chatRef` to. Written into the chat so the
+ * agent knows; `recorded` is false for a call this instance does not remember
+ * ringing, for another chat, or from a device the call did not ring.
+ */
+export const PushDeclineCallParamsSchema = Type.Object(
+  {
+    chatId: Type.String({ minLength: 1, maxLength: 512 }),
+    callId: Type.String({ minLength: 1, maxLength: 128 }),
+    missed: Type.Optional(Type.Boolean()),
+  },
+  { additionalProperties: false },
+);
+
+export const PushDeclineCallResultSchema = Type.Object({ recorded: Type.Boolean() }, { additionalProperties: false });
 
 /** `push.selfTest` takes nothing: the phone it tests is the calling connection's own. */
 export const PushSelfTestParamsSchema = Type.Object({}, { additionalProperties: false });

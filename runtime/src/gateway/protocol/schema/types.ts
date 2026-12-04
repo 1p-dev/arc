@@ -46,6 +46,7 @@ export type PushUnregisterParams = SchemaType<"PushUnregisterParams">;
 export type PushUnregisterResult = SchemaType<"PushUnregisterResult">;
 export type PushSelfTestParams = SchemaType<"PushSelfTestParams">;
 export type PushSelfTestResult = SchemaType<"PushSelfTestResult">;
+export type PushDeclineCallParams = SchemaType<"PushDeclineCallParams">;
 export type SessionsActiveParams = SchemaType<"SessionsActiveParams">;
 export type QueuePauseParams = SchemaType<"QueuePauseParams">;
 export type SessionsListParams = SchemaType<"SessionsListParams">;

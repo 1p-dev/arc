@@ -486,6 +486,7 @@ const ADVERTISED = [
   "providers.test",
   "providers.testAccount",
   "providers.usedFor",
+  "push.declineCall",
   "push.register",
   "push.selfTest",
   "push.test",

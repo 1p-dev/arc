@@ -209,7 +209,14 @@ export {
   type UpdateContactModeInput,
 } from "./modes-store.js";
 
-export { createPhoneNotificationChannel, PHONE_NOTIFICATION_CHANNEL_ID, type PhoneNotificationPort } from "./phone.js";
+export {
+  createPhoneNotificationChannel,
+  PHONE_NOTIFICATION_CHANNEL_ID,
+  type PhoneNotificationPort,
+  type PhoneRingInput,
+  type PhoneRingOutcome,
+  shouldRingPhone,
+} from "./phone.js";
 
 export {
   planNotificationRoute,

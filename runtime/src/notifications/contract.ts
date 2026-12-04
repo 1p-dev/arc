@@ -367,6 +367,14 @@ export type NotificationDeliveryInput = {
   /** Configured target(s) for `addressing.kind === "configured"` channels. */
   readonly targets?: readonly NotificationTarget[];
   readonly idempotencyKey?: string;
+  /**
+   * Set by the router (`router.ts`) only, and only when the recipient is the
+   * primary operator and the mode in force on their card chose this channel:
+   * never for an explicit channel list, a test, or the fallback. A channel
+   * that does something stronger for such an item (the phone rings for an
+   * Urgent one, `phone.ts`) reads it; callers cannot set it.
+   */
+  readonly routedByOperatorMode?: true;
 };
 
 export type NotificationDeliveryRecord = {
