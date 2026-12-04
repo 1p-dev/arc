@@ -2,10 +2,10 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
-import { migratePlayerOneDb } from "../../player-one-db/migrate.js";
 import { SessionStore } from "../../config/sessions/session-store.js";
 import { saveSessionStore } from "../../config/sessions/store.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
+import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import { redirectMigratedSessionModelPin } from "../../sessions/migrated-model-pin.js";
 import { settleOffPathEntryWrites } from "../../sessions/off-path-entry-writes.js";
 import { defaultAgentHarnessRow, getAgentHarness, setAgentHarness } from "../agent-harness/store.js";
@@ -340,7 +340,7 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
         ],
         strategy: { kind: "auto", models: ["cliproxy/gemini-4-neon-xhigh[high]", "cliproxy/gpt-6.2-sol"] },
       },
-      NOW - 10_000,
+      { now: NOW - 10_000 },
     );
 
     // Seed other-uses kind order, switches (`never` moves, `always` stays untouched for billing safety), and `|`-joined kindSeed.
@@ -476,7 +476,18 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
     expect(JSON.parse(seedRow.value_json)).toBe("openai-codex/gpt-image-2|xai/grok-imagine-image-2.0");
 
     // 4. 1p.json atomically updated via mutateConfigFile; models.providers.cliproxy untouched.
-    const nextConfig = JSON.parse(fs.readFileSync(configPath, "utf8")) as Record<string, any>;
+    const nextConfig = JSON.parse(fs.readFileSync(configPath, "utf8")) as {
+      agents: {
+        defaults: {
+          model: { primary: string; fallbacks: string[] };
+          models: Record<string, { alias: string }>;
+          imageModel: { primary: string };
+        };
+        list: Array<{ id: string; model: { primary: string; fallbacks: string[] } }>;
+      };
+      tools: { media: { image: { models: Array<{ provider: string; model: string }> } } };
+      models: { providers: { cliproxy: { baseUrl: string } } };
+    };
     expect(nextConfig.agents.defaults.model).toEqual({
       primary: "google-antigravity/gemini-4-neon-xhigh[high]",
       fallbacks: ["google-antigravity/gemini-4-carbon[high]", "openai-codex/gpt-6.2-sol[high]"],

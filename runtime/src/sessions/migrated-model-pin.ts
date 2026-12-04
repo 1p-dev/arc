@@ -10,9 +10,9 @@
  * Ready for Phase 2's `reconcileSessionModelPin`.
  */
 
-import { lookupMigratedModelRef, lookupMigratedProfile } from "../agents/routing/migration-redirects.js";
 import { splitTrailingAuthProfile } from "../agents/model-ref-profile.js";
 import { normalizeProviderIdForAuth } from "../agents/provider-id.js";
+import { lookupMigratedModelRef, lookupMigratedProfile } from "../agents/routing/migration-redirects.js";
 import { formatChainEntry, splitTrailingThinkingLevel } from "../canon/chain-entry.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";

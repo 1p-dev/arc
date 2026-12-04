@@ -116,7 +116,9 @@ describe("migrated session model-pin lazy redirect", () => {
 
     const combined = makeEntry({ modelOverride: "cliproxy/gemini-4-neon-xhigh@cliproxy:a8[high]" });
     expect(redirectMigratedSessionModelPin({ entry: combined })).toBe(true);
-    expect(combined.modelOverride).toBe("google-antigravity/gemini-4-neon-xhigh@google-antigravity:via:cliproxy:a8[high]");
+    expect(combined.modelOverride).toBe(
+      "google-antigravity/gemini-4-neon-xhigh@google-antigravity:via:cliproxy:a8[high]",
+    );
 
     // Explicit migrated `@cliproxy:a1` narrows a multi-upstream pooled pin to `a1`'s upstream provider.
     const pinnedToA1 = makeEntry({ providerOverride: "cliproxy", modelOverride: "claude-opus-5-5@cliproxy:a1[xhigh]" });

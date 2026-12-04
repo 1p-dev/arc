@@ -1299,10 +1299,7 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
     let poolStrategiesOk = true;
     if (plan.chainRefsLower.size > 0 || params.profileRedirects.size > 0) {
       try {
-        rewritePoolStrategiesFn(
-          (models) => rewriteMigratedModelChain(models, plan, params.profileRedirects),
-          now,
-        );
+        rewritePoolStrategiesFn((models) => rewriteMigratedModelChain(models, plan, params.profileRedirects), now);
       } catch (err) {
         poolStrategiesOk = false;
         log.warn(`evt=virtual_account_saved_choices_pool_strategy_error err=${String(err)}`);
@@ -1422,7 +1419,10 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
           profileRedirects: existingProfileRedirects,
           existingModelRedirects,
         })
-      : { ok: false, plan: buildMigratedModelRefPlan({ store: initialStore, existingModelRefs: existingModelRedirects }) };
+      : {
+          ok: false,
+          plan: buildMigratedModelRefPlan({ store: initialStore, existingModelRefs: existingModelRedirects }),
+        };
     if (!poolOk || !savedChoices.ok) {
       return {
         status: "store_unavailable",

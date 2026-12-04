@@ -155,7 +155,7 @@ export function buildMigratedModelRefPlan(params: {
     });
   }
 
-  virtuals.sort((a, b) => a.poolRank - b.poolRank);
+  const orderedVirtuals = virtuals.toSorted((a, b) => a.poolRank - b.poolRank);
 
   const buckets = new Map<string, { displayOld: string; targets: Map<string, CandidateTarget> }>();
   const addCandidate = (oldRef: string, target: string, routable: boolean, poolRank: number): void => {
@@ -180,7 +180,7 @@ export function buildMigratedModelRefPlan(params: {
     }
   };
 
-  for (const item of virtuals) {
+  for (const item of orderedVirtuals) {
     const upstream = normalizeProviderIdForAuth(item.credential.provider);
     const prefix = item.credential.via.prefix.trim();
     for (const rawCanonical of item.credential.servedModels) {
@@ -211,17 +211,17 @@ export function buildMigratedModelRefPlan(params: {
 
   for (const [oldKey, { displayOld, targets }] of buckets) {
     const ordered = [...targets.values()]
-      .sort((a, b) => {
+      .toSorted((a, b) => {
         if (a.routable !== b.routable) {
           return a.routable ? -1 : 1;
         }
         return a.poolRank - b.poolRank;
       })
       .map((entry) => entry.target);
-    if (ordered.length === 0) {
+    const first = ordered[0];
+    if (!first) {
       continue;
     }
-    const first = ordered[0]!;
     singleRefs[displayOld] = first;
     chainRefs[displayOld] = ordered;
     singleRefsLower.set(oldKey, first);
@@ -313,7 +313,7 @@ export function rewriteMigratedModelEntry(
     const allTargets = plan.chainRefsLower.get(bareKey);
     const narrowed = allTargets?.filter((candidate) => providerOfModelRef(candidate) === remappedProfileProvider);
     if (narrowed && narrowed.length > 0) {
-      targetModels = [narrowed[0]!];
+      targetModels = [narrowed[0]];
     }
   }
 
@@ -392,7 +392,7 @@ export function rewriteMigratedKindSeed(
       return part;
     }
     changed = true;
-    return moved[0]!;
+    return moved[0];
   });
   return changed ? parts.join("|") : undefined;
 }
@@ -430,7 +430,7 @@ function rewritePrimaryAndFallbacksObject(
     const expanded = rewriteMigratedModelEntry(node.primary, plan, profileMap, { expandChain: true });
     if (expanded && expanded.length > 0) {
       if (expanded[0] !== node.primary) {
-        node.primary = expanded[0]!;
+        node.primary = expanded[0];
         changed = true;
       }
       if (expanded.length > 1) {
@@ -497,7 +497,7 @@ function walkConfigNode(
   let changed = false;
   if (Array.isArray(node)) {
     if (node.length > 0 && node.every((v) => typeof v === "string")) {
-      const moved = rewriteMigratedModelChain(node as string[], plan, profileMap);
+      const moved = rewriteMigratedModelChain(node, plan, profileMap);
       if (moved) {
         node.splice(0, node.length, ...moved);
         return true;
@@ -688,8 +688,7 @@ export async function rewriteHarnessAgentsSavedChoices(
         changed = true;
       }
     }
-    const movedModels =
-      row.models.length > 0 ? rewriteMigratedModelChain(row.models, plan, profileMap) : undefined;
+    const movedModels = row.models.length > 0 ? rewriteMigratedModelChain(row.models, plan, profileMap) : undefined;
     const nextModels = movedModels ?? row.models;
     if (movedModels) {
       changed = true;
