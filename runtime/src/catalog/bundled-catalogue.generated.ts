@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 229,
+  "revision": 230,
   "news": null,
   "newsHistory": [
     {
@@ -259,8 +259,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "google-antigravity",
-      "sha256": "db07f6293bc1483c9fcd12eb5c3ec3e9b8c11ae8fe2bec92acc342f73da641e4",
-      "url": "google-antigravity.db07f6293bc1483c.json"
+      "sha256": "313272073094cc37d43bce69b963b36088c961ae2bd6b6f037627007d096812d",
+      "url": "google-antigravity.313272073094cc37.json"
     }
   ],
   "rankingSources": [
@@ -16257,7 +16257,15 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   "google-antigravity": `{
   "provider": "google-antigravity",
+  "links": {
+    "pricing": "https://antigravity.google/pricing",
+    "changelog": "https://antigravity.google/changelog",
+    "docs": "https://antigravity.google/docs",
+    "status": "https://aistudio.google.com/status",
+    "terms": "https://antigravity.google/terms"
+  },
   "account": {
+    "termsNote": "Google's Antigravity terms cover interactive use of your Google account and AI plan in Antigravity itself; automated or third-party agent use may lead Google to suspend Antigravity access on this account.",
     "billingNote": "Uses your Google plan's limits (or the free allowance), shared with Antigravity on your other devices.",
     "agentUseDefault": "off",
     "agentUseNote": "Google's terms say this subscription is for you driving Antigravity yourself. If your agents hand it work, Google may suspend Antigravity access on this account (not your account). Other widely used coding tools allow it, and Google's exact terms aren't fully clear, so it's your own risk.",
