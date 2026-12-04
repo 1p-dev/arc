@@ -41,12 +41,15 @@ describe("flow-diagram recipe", () => {
     expect(validateDataModel(recipe.data).ok).toBe(true);
     expect(countRenderedNodes({ components: recipe.components }, recipe.data)).toBeLessThanOrEqual(LIMITS.maxRenderedNodes);
 
-    const built = builder.build({
-      title: recipe.title,
-      summary: recipe.summary,
-      components: recipe.components,
-      data: recipe.data,
-    });
+    const built = builder.build(
+      {
+        title: recipe.title,
+        summary: recipe.summary,
+        components: recipe.components,
+        data: recipe.data,
+      },
+      { sessionKey: "agent:main:main" },
+    );
     expect(built.ok).toBe(true);
   });
 
@@ -74,7 +77,7 @@ describe("flow-diagram recipe", () => {
     });
     expect(minimalFill.ok).toBe(true);
     if (minimalFill.ok) {
-      const built = builder.build(minimalFill.show);
+      const built = builder.build(minimalFill.show, { sessionKey: "agent:main:main" });
       expect(built.ok).toBe(true);
     }
 
