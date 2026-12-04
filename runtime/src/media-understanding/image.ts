@@ -3,6 +3,7 @@ import { getApiKeyForModel, requireApiKeyUnlessAwsSdk } from "../agents/model-au
 import { normalizeModelRef } from "../agents/model-selection.js";
 import { ensurePlayerOneModelsJson } from "../agents/models-config.js";
 import { complete } from "../agents/pi-api-registry.js";
+import { withStreamRoutingKind } from "../agents/providers/outbound-transport.js";
 import { withRouterAccountPrefix } from "../agents/providers/router-account-prefix.js";
 import { resolveRouterAccountRouteForAgent } from "../agents/providers/router-account-route.js";
 import { withStreamAuthProfileId } from "../agents/providers/served-model-capture.js";
@@ -114,14 +115,17 @@ export async function describeImagesWithModel(params: ImagesDescriptionRequest):
   const message = await complete(
     model,
     context,
-    withStreamAuthProfileId(
-      {
-        apiKey,
-        maxTokens: resolveImageToolMaxTokens(model.maxTokens, params.maxTokens ?? 512), // secret-scan-ok: output token cap
-        signal: controller.signal,
-        ...(routerAccount ? withRouterAccountPrefix({}, routerAccount.route) : {}),
-      },
-      profileId,
+    withStreamRoutingKind(
+      withStreamAuthProfileId(
+        {
+          apiKey,
+          maxTokens: resolveImageToolMaxTokens(model.maxTokens, params.maxTokens ?? 512), // secret-scan-ok: output token cap
+          signal: controller.signal,
+          ...(routerAccount ? withRouterAccountPrefix({}, routerAccount.route) : {}),
+        },
+        profileId,
+      ),
+      "image-description",
     ),
   ).finally(() => {
     clearTimeout(timeout);

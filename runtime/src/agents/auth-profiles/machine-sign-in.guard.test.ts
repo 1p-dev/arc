@@ -54,6 +54,10 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "src/agents/auth-profiles/routability.ts": { branches: 3, machine: "serves no kind; no stand-in key" },
   "src/agents/auth-profiles/router-derived.ts": { branches: 3, machine: "key accounts only: never the connection" },
   "src/agents/auth-profiles/store.ts": { branches: 10, machine: "parsed apart; no inline secret; saved as is" },
+  "src/agents/availability/evaluate.ts": {
+    branches: 2,
+    machine: 'explicitly skips `type === "machine"` in candidate enumeration; only oauth/token reads `expires`',
+  },
   "src/agents/claude-cli-provision.ts": {
     branches: 2,
     machine: "OAuth only (default selector + core provider/type ownership guard)",
@@ -74,12 +78,16 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "src/agents/pi-embedded-runner/run/attempt.ts": { branches: 1, machine: "API key only" },
   "src/agents/pi-model-discovery.ts": { branches: 3, machine: "API keys only" },
   "src/agents/providers/account-test/chat.ts": { branches: 4, machine: "no secrets to redact; OAuth refresh only" },
+  "src/agents/providers/outbound-transport.ts": {
+    branches: 1,
+    machine: "parent key fallback checks api_key only; machine has no via binding",
+  },
   "src/agents/providers/player-one-plans-own-chat.ts": {
     branches: 1,
     machine:
       'gated explicitly on credential.type === "machine" (isOwnChatAccount) and ineligible before the OAuth expiry check',
   },
-  "src/agents/providers/provider-access.ts": { branches: 2, machine: "not an API key: refused" },
+  "src/agents/providers/provider-access.ts": { branches: 1, machine: "not an API key: refused" },
   "src/agents/tools/nodes-steps.text.ts": { branches: 1, machine: "a step target, not a credential" },
   "src/agents/tools/whoami-tool.ts": { branches: 1, machine: "never matches a model's provider" },
   "src/auto-reply/reply/directive-handling.auth.ts": { branches: 6, machine: "its own label, before the OAuth one" },

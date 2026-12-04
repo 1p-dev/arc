@@ -1,0 +1,382 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  clearRuntimeAuthProfileStoreSnapshots,
+  replaceRuntimeAuthProfileStoreSnapshots,
+  type AuthProfileStore,
+  type VirtualAccountCredential,
+} from "../agents/auth-profiles.js";
+import {
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+  type AdapterConnectionContext,
+  type VirtualAccountAdapter,
+  type VirtualAccountVia,
+} from "../agents/providers/virtual-account-adapter.js";
+import {
+  resetRouterManagementHoldsForTests,
+  routerManagementHeldUntil,
+} from "../gateway/router-panel/management-hold.js";
+
+const ROUTER_CLIENT_KEY = "test-router-client-key-never-direct"; // secret-scan-ok: inert fixture
+const MANAGEMENT_KEY = "test-router-management-key"; // secret-scan-ok: inert fixture
+const DIRECT_OAUTH_TOKEN = "test-direct-anthropic-oauth-token"; // secret-scan-ok: inert fixture
+
+const mocks = vi.hoisted(() => ({
+  usageKey: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ ok: false, linked: false })),
+  usageAuthWithPlugin: vi.fn(async (..._args: unknown[]): Promise<unknown> => null),
+  snapshotWithPlugin: vi.fn(async (..._args: unknown[]): Promise<unknown> => null),
+  routerSnapshotWithPlugin: vi.fn(async (..._args: unknown[]): Promise<unknown> => null),
+}));
+
+vi.mock("../gateway/router-panel/usage-key.js", () => ({
+  resolveRouterManagementUsageKey: mocks.usageKey,
+}));
+
+vi.mock("../plugins/provider-runtime.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../plugins/provider-runtime.js")>()),
+  resolveProviderUsageAuthWithPlugin: mocks.usageAuthWithPlugin,
+  resolveProviderUsageSnapshotWithPlugin: mocks.snapshotWithPlugin,
+  resolveRouterManagementUsageSnapshotWithPlugin: mocks.routerSnapshotWithPlugin,
+}));
+
+import { resolveProviderAuths } from "./provider-usage.auth.js";
+import { loadProviderUsageSummary, resetProviderUsageSummaryCacheForTests } from "./provider-usage.load.js";
+
+function makeVirtualProfile(overrides: Partial<VirtualAccountCredential> = {}): VirtualAccountCredential {
+  return {
+    type: "api_key",
+    provider: "anthropic",
+    key: ROUTER_CLIENT_KEY,
+    accountKind: "subscription",
+    servedModels: ["claude-opus-5-5"],
+    servedKinds: ["chat", "image-description", "pdf-reading"],
+    display: {
+      email: "private-operator@example.test", // pii-ok: synthetic redaction fixture
+      plan: "max",
+      orgName: "Secret Org",
+      status: "active",
+    },
+    via: {
+      adapter: "cliproxy",
+      connectionProfileId: "cliproxy:default",
+      prefix: "a1",
+      ref: "auth_idx_1",
+      label: "CLIProxyAPI",
+    },
+    ...overrides,
+  };
+}
+
+function makeStubAdapter(fetchAccountUsage: VirtualAccountAdapter["fetchAccountUsage"]): VirtualAccountAdapter {
+  return {
+    id: "cliproxy",
+    listAccounts: async () => [],
+    nameAccounts: async () => ({ ok: true, results: [] }),
+    prepareRequest: () => null,
+    fetchAccountUsage,
+    classifyError: () => ({
+      kind: "upstream_error",
+      retryable: false,
+      reason: "test",
+      trace: { connectionProfileId: "cliproxy:default" },
+    }),
+    connectionHealth: () => ({ healthy: true }),
+  };
+}
+
+describe("provider-usage via virtual account delegation", () => {
+  beforeEach(() => {
+    clearRuntimeAuthProfileStoreSnapshots();
+    clearVirtualAccountAdaptersForTests();
+    resetProviderUsageSummaryCacheForTests();
+    resetRouterManagementHoldsForTests();
+    for (const mock of Object.values(mocks)) {
+      mock.mockClear();
+    }
+    mocks.usageKey.mockResolvedValue({ ok: false, linked: false });
+  });
+
+  afterEach(() => {
+    clearRuntimeAuthProfileStoreSnapshots();
+    clearVirtualAccountAdaptersForTests();
+    resetProviderUsageSummaryCacheForTests();
+    resetRouterManagementHoldsForTests();
+  });
+
+  it("delegates credential.via profiles to adapter.fetchAccountUsage and never sends router client key to direct endpoints", async () => {
+    mocks.usageKey.mockResolvedValue({
+      ok: true,
+      secret: MANAGEMENT_KEY, // secret-scan-ok: inert fixture
+      routerRoot: "https://router.example.test",
+    });
+
+    replaceRuntimeAuthProfileStoreSnapshots([
+      {
+        store: {
+          version: 1,
+          profiles: {
+            "cliproxy:default": { type: "api_key", provider: "cliproxy", key: ROUTER_CLIENT_KEY },
+            "anthropic:via:cliproxy:a1": makeVirtualProfile(),
+            "openai-codex:via:cliproxy:a6": makeVirtualProfile({
+              provider: "openai-codex",
+              via: {
+                adapter: "cliproxy",
+                connectionProfileId: "cliproxy:default",
+                prefix: "a6",
+                ref: "auth_idx_6",
+                label: "CLIProxyAPI",
+              },
+            }),
+            "google-antigravity:via:cliproxy:a8": makeVirtualProfile({
+              provider: "google-antigravity",
+              via: {
+                adapter: "cliproxy",
+                connectionProfileId: "cliproxy:default",
+                prefix: "a8",
+                ref: "auth_idx_8",
+                label: "CLIProxyAPI",
+              },
+            }),
+          },
+        } as AuthProfileStore,
+      },
+    ]);
+
+    const calls: Array<{ conn: AdapterConnectionContext; via: VirtualAccountVia }> = [];
+    registerVirtualAccountAdapter(
+      makeStubAdapter(async (conn, via) => {
+        calls.push({ conn, via });
+        return {
+          provider: conn.upstreamProvider ?? "cliproxy",
+          displayName: `${conn.upstreamProvider} via ${via.label}`,
+          windows: [{ label: "5h", usedPercent: 12 }],
+        };
+      }),
+    );
+
+    const summary = await loadProviderUsageSummary({
+      providers: ["anthropic", "openai-codex", "cliproxy"],
+      config: {},
+      now: Date.parse("2026-12-04T00:00:00Z"),
+      fetch: (async () => new Response("{}")) as typeof fetch,
+    });
+
+    expect(mocks.snapshotWithPlugin).not.toHaveBeenCalled();
+    expect(mocks.usageAuthWithPlugin).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(3);
+    expect(calls.map((c) => `${c.conn.upstreamProvider}:${c.via.prefix}`).toSorted()).toEqual([
+      "anthropic:a1",
+      "google-antigravity:a8",
+      "openai-codex:a6",
+    ]);
+
+    for (const { conn } of calls) {
+      expect(conn.managementToken).toBe(MANAGEMENT_KEY);
+      expect(conn.clientToken).toBeUndefined();
+      expect(conn.managementRoot).toBe("https://router.example.test");
+      expect(conn.operatorScoped).toBe(false);
+    }
+
+    const byProfile = new Map(summary.providers.filter((p) => p.profileId).map((p) => [p.profileId, p]));
+    expect(byProfile.get("anthropic:via:cliproxy:a1")?.windows).toEqual([{ label: "5h", usedPercent: 12 }]);
+    expect(byProfile.get("openai-codex:via:cliproxy:a6")?.windows).toEqual([{ label: "5h", usedPercent: 12 }]);
+    expect(byProfile.get("google-antigravity:via:cliproxy:a8")?.windows).toEqual([{ label: "5h", usedPercent: 12 }]);
+
+    // PII redaction: operator email / orgName from display must never leak into usage snapshots.
+    for (const snap of byProfile.values()) {
+      expect(snap.accountLabel).not.toContain("private-operator@example.test"); // pii-ok: synthetic redaction fixture
+      expect(JSON.stringify(snap)).not.toContain("private-operator@example.test"); // pii-ok: synthetic redaction fixture
+      expect(JSON.stringify(snap)).not.toContain("Secret Org");
+    }
+  });
+
+  it("never passes router client key to direct api-key or plugin usage auth when management key is unlinked", async () => {
+    mocks.usageKey.mockResolvedValue({ ok: false, linked: false });
+
+    replaceRuntimeAuthProfileStoreSnapshots([
+      {
+        store: {
+          version: 1,
+          profiles: {
+            "kimi:via:cliproxy:a9": makeVirtualProfile({
+              provider: "kimi",
+              via: {
+                adapter: "cliproxy",
+                connectionProfileId: "cliproxy:default",
+                prefix: "a9",
+                ref: "auth_idx_9",
+                label: "CLIProxyAPI",
+              },
+            }),
+            "xai:via:cliproxy:a7": makeVirtualProfile({
+              provider: "xai",
+              via: {
+                adapter: "cliproxy",
+                connectionProfileId: "cliproxy:default",
+                prefix: "a7",
+                ref: "auth_idx_7",
+                label: "CLIProxyAPI",
+              },
+            }),
+          },
+        } as AuthProfileStore,
+      },
+    ]);
+
+    const auths = await resolveProviderAuths({ providers: ["kimi", "xai"], config: {} });
+    expect(auths).toEqual([]);
+    expect(mocks.usageAuthWithPlugin).not.toHaveBeenCalled();
+  });
+
+  it("coexists cleanly with direct OAuth accounts on the same provider without cross-talk", async () => {
+    mocks.usageKey.mockResolvedValue({
+      ok: true,
+      secret: MANAGEMENT_KEY, // secret-scan-ok: inert fixture
+      routerRoot: "https://router.example.test",
+    });
+    mocks.snapshotWithPlugin.mockResolvedValueOnce({
+      provider: "anthropic",
+      displayName: "Claude",
+      windows: [{ label: "5h", usedPercent: 40 }],
+    });
+
+    replaceRuntimeAuthProfileStoreSnapshots([
+      {
+        store: {
+          version: 1,
+          profiles: {
+            "anthropic:default": {
+              type: "token",
+              provider: "anthropic",
+              token: DIRECT_OAUTH_TOKEN,
+            },
+            "anthropic:via:cliproxy:a1": makeVirtualProfile(),
+          },
+        } as AuthProfileStore,
+      },
+    ]);
+
+    registerVirtualAccountAdapter(
+      makeStubAdapter(async () => ({
+        provider: "anthropic",
+        displayName: "Claude via CLIProxyAPI",
+        windows: [{ label: "5h", usedPercent: 8 }],
+      })),
+    );
+
+    const summary = await loadProviderUsageSummary({
+      providers: ["anthropic"],
+      config: {},
+      now: Date.parse("2026-12-04T00:00:00Z"),
+      fetch: (async () => new Response("{}")) as typeof fetch,
+    });
+
+    expect(mocks.snapshotWithPlugin).toHaveBeenCalledTimes(1);
+    expect(mocks.snapshotWithPlugin).toHaveBeenCalledWith(
+      expect.objectContaining({
+        provider: "anthropic",
+        context: expect.objectContaining({ token: DIRECT_OAUTH_TOKEN }),
+      }),
+    );
+
+    const directSnap = summary.providers.find((p) => p.profileId === "anthropic:default");
+    const viaSnap = summary.providers.find((p) => p.profileId === "anthropic:via:cliproxy:a1");
+    expect(directSnap?.windows).toEqual([{ label: "5h", usedPercent: 40 }]);
+    expect(viaSnap?.windows).toEqual([{ label: "5h", usedPercent: 8 }]);
+  });
+
+  it("wraps adapter.fetchAccountUsage managementFetch with guardRouterManagementFetch (zero retries on 401)", async () => {
+    const t0 = Date.parse("2026-12-04T00:00:00Z");
+    const rawFetch = vi.fn(async () => new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 }));
+
+    registerVirtualAccountAdapter(
+      makeStubAdapter(async (conn) => {
+        await conn.managementFetch?.("https://router.example.test/v8/management/credentials");
+        await conn.managementFetch?.("https://router.example.test/v8/management/credentials");
+        return {
+          provider: "anthropic",
+          displayName: "Claude",
+          windows: [],
+          error: "Management key rejected",
+        };
+      }),
+    );
+
+    await loadProviderUsageSummary({
+      config: {},
+      now: t0,
+      fetch: rawFetch as unknown as typeof fetch,
+      auth: [
+        {
+          provider: "anthropic",
+          token: MANAGEMENT_KEY,
+          profileId: "anthropic:via:cliproxy:a1",
+          credentialType: "oauth",
+          virtualAccount: {
+            via: {
+              adapter: "cliproxy",
+              connectionProfileId: "cliproxy:default",
+              prefix: "a1",
+              ref: "auth_idx_1",
+              label: "CLIProxyAPI",
+            },
+            connectionProviderId: "cliproxy",
+            baseUrl: "https://router.example.test",
+            routerRoot: "https://router.example.test",
+            upstreamProvider: "anthropic",
+            accountKind: "subscription",
+          },
+        },
+      ],
+    });
+
+    expect(rawFetch).toHaveBeenCalledTimes(1);
+    expect(routerManagementHeldUntil("cliproxy", MANAGEMENT_KEY, t0)).toBeGreaterThan(t0);
+  });
+
+  it("emits a tokenless management-key issue when management key is linked but unreadable", async () => {
+    mocks.usageKey.mockResolvedValue({ ok: false, linked: true, message: "Vault is locked." });
+    replaceRuntimeAuthProfileStoreSnapshots([
+      {
+        store: {
+          version: 1,
+          profiles: {
+            "anthropic:via:cliproxy:a1": makeVirtualProfile(),
+          },
+        } as AuthProfileStore,
+      },
+    ]);
+
+    const auths = await resolveProviderAuths({ providers: ["anthropic"], config: {} });
+    expect(auths).toHaveLength(1);
+    expect(auths[0]).toMatchObject({
+      provider: "anthropic",
+      profileId: "anthropic:via:cliproxy:a1",
+      token: "",
+      resolutionIssue: { title: "Management key unavailable" },
+    });
+    expect(auths[0].virtualAccount).toBeUndefined();
+  });
+
+  it("never passes a corrupted :via: profile without a via block to direct api-key usage auth", async () => {
+    mocks.usageKey.mockResolvedValue({ ok: false, linked: false });
+    replaceRuntimeAuthProfileStoreSnapshots([
+      {
+        store: {
+          version: 1,
+          profiles: {
+            "kimi:via:cliproxy:a9": {
+              type: "api_key",
+              provider: "kimi",
+              key: ROUTER_CLIENT_KEY,
+            },
+          },
+        } as AuthProfileStore,
+      },
+    ]);
+
+    const auths = await resolveProviderAuths({ providers: ["kimi"], config: {} });
+    expect(auths).toEqual([]);
+    expect(mocks.usageAuthWithPlugin).not.toHaveBeenCalled();
+  });
+});

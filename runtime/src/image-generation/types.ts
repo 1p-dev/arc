@@ -31,6 +31,10 @@ export type ImageGenerationConnection = {
   baseUrl?: string;
   /** Resolved derived router account route (`a6` -> send `a6/<model>` on the wire). */
   routerAccount?: RouterAccountRoute;
+  /** Prefixed wire model id when routed through a virtual account adapter (`aN/<model>`). */
+  wireModelId?: string;
+  /** Adapter-wrapped fetch that enforces URL/body rewriting and failure trace recording. */
+  fetch?: typeof fetch;
 };
 
 export type ImageGenerationRequest = {
@@ -128,6 +132,13 @@ export type ImageGenerationProvider = {
   id: string;
   /** Absent: "connection". */
   auth?: ImageGenerationAuth;
+  /**
+   * True when this adapter honours `request.connection.wireModelId` and
+   * `request.connection.fetch` for virtual-account routing. Absent/false
+   * adapters fail closed when a virtual transport is resolved so an unprefixed
+   * model id can never reach a router's unpinned pool.
+   */
+  supportsVirtualTransport?: boolean;
   aliases?: string[];
   label?: string;
   defaultModel?: string;

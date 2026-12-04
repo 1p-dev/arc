@@ -1824,7 +1824,12 @@ export type WebSearchProviderId = string;
  * access seam just before the call. Never a key from the environment or the
  * config (plan one-provider-connection, phase 4).
  */
-export type WebSearchConnection = { apiKey: string; baseUrl?: string };
+export type WebSearchConnection = {
+  apiKey: string;
+  baseUrl?: string;
+  wireModelId?: string;
+  fetch?: typeof fetch;
+};
 
 export type WebSearchProviderToolDefinition = {
   description: string;
