@@ -21,14 +21,14 @@
  * knows a Space's layout names the file from the Space's own folder
  * (`memory/inbox/<file>`), so a read takes all of those forms across both
  * spellings of a symlinked config home (`.openclaw` and `.1p`). When a Memory
- * Space's indexed folder exists on this host (and is not itself a symlink),
- * reads go directly to disk under that root through the safe descriptor walk
- * (`withSafeExistingFileAsync` + `readOpenedAsync`, O_NOFOLLOW, `nlink === 1`,
+ * Space's indexed folder exists on this host, reads go directly to disk under
+ * that root through the safe descriptor walk (`withSafeExistingFileAsync` +
+ * `readOpenedAsync`, O_NOFOLLOW including the root itself, `nlink === 1`,
  * write-only and protected-path checks, `LOCAL_READ_MAX_BYTES`), refusing
  * binary files (NUL bytes), so edited or newly written notes do not fail Fold's
  * indexed-hash check, and a note moved or deleted after indexing says so
- * plainly (v0.3.282 shakedown, T-5a19c7e3d2f8, T-1202). Other local roots keep
- * Fold's read path.
+ * plainly (v0.3.282 shakedown, T-5a19c7e3d2f8, T-1202). Other mapped local
+ * roots still enforce the same local refusals before serving Fold's copy.
  */
 
 import fs from "node:fs/promises";
@@ -202,11 +202,6 @@ type LocalReadOutcome =
 const LOCAL_READ_UNSAFE_CODE = "CONTEXT_SEARCH_LOCAL_READ_UNSAFE";
 const LOCAL_READ_UNREADABLE_CODE = "CONTEXT_SEARCH_LOCAL_READ_UNREADABLE";
 
-function isMissingRootError(error: unknown): boolean {
-  const code = (error as NodeJS.ErrnoException | undefined)?.code;
-  return code === "ENOENT" || code === "ENOTDIR";
-}
-
 function errorCauseCode(error: unknown): string | undefined {
   const cause = (error as { cause?: NodeJS.ErrnoException } | undefined)?.cause;
   return cause?.code;
@@ -215,25 +210,17 @@ function errorCauseCode(error: unknown): string | undefined {
 /**
  * Read one relative path under a local root on this host through the
  * descriptor-walk opener (`withSafeExistingFileAsync`, which closes
- * directory-swap races on Linux) and bounded reader (`readOpenedAsync`, which
- * bounds bytes during reading as well as on `fstat`). Enforces `nlink === 1`
- * on the opened descriptor, write-only workspace file refusal, the gateway
- * protected path policy, and NUL-byte (binary) refusal. Returns `missing` only
- * when the root is absent or itself a symlink, or when the file is absent on
- * disk; any refusal, size, or binary outcome fails closed and never falls back
- * to Fold.
+ * directory-swap races on Linux and refuses a symlinked root) and bounded
+ * reader (`readOpenedAsync`, which bounds bytes during reading as well as on
+ * `fstat`). Enforces `nlink === 1` on the opened descriptor, write-only
+ * workspace file refusal, the gateway protected path policy, and NUL-byte
+ * (binary) refusal. Returns `missing` only when the root or file is physically
+ * absent on disk; any refusal, size, or binary outcome fails closed and never
+ * falls back to Fold.
  */
 async function readLocalFileUnderRoot(rootDir: string, relativePath: string): Promise<LocalReadOutcome> {
   if (relativePath === "~" || relativePath.startsWith("~/")) {
     return { kind: "refused" };
-  }
-  try {
-    const rootStat = await fs.lstat(rootDir);
-    if (rootStat.isSymbolicLink()) {
-      return { kind: "missing" };
-    }
-  } catch (error) {
-    return isMissingRootError(error) ? { kind: "missing" } : { kind: "refused" };
   }
   const candidatePath = path.resolve(rootDir, relativePath);
   try {
@@ -517,9 +504,10 @@ function formatMissingFile(
  * gives. When the source is a local Memory Space (`isMemorySpace` and
  * `root.kind === "local"`), reads from disk first through
  * `readLocalFileUnderRoot` so edits made after Fold indexed the file still open
- * cleanly; falls back to the provider only when the root is absent/symlinked or
- * the file is absent on disk, never on a confinement, binary, size, or
- * protected-path refusal. Other local roots keep the Fold provider path.
+ * cleanly; falls back to the provider only when the root or file is physically
+ * absent on disk, never on a confinement, binary, size, or protected-path
+ * refusal. Other mapped local roots enforce the same local refusals before
+ * reading Fold's indexed copy.
  */
 async function readFromSource(
   source: ContextSource,
@@ -530,9 +518,10 @@ async function readFromSource(
   spaceRef: string | undefined,
   isMemorySpace = false,
 ): Promise<string> {
-  if (isMemorySpace && root?.kind === "local") {
+  const localRoot = root?.kind === "local" ? root.path : undefined;
+  if (isMemorySpace && localRoot) {
     for (const candidate of candidates) {
-      const local = await readLocalFileUnderRoot(root.path, candidate);
+      const local = await readLocalFileUnderRoot(localRoot, candidate);
       if (local.kind === "ok") {
         return renderFoldRead({
           source: ref,
@@ -555,11 +544,26 @@ async function readFromSource(
       }
     }
   }
-  const opened = await providerFor(source).open(source);
-  if ("unavailable" in opened) {
-    return formatError(`${ref} cannot be read: ${opened.unavailable}.`);
-  }
+  let opened: Awaited<ReturnType<ReturnType<typeof providerFor>["open"]>> | undefined;
   for (const candidate of candidates) {
+    if (localRoot && !isMemorySpace) {
+      const local = await readLocalFileUnderRoot(localRoot, candidate);
+      if (local.kind === "binary") {
+        return formatError(
+          `${ref} ${candidate} is not a text file, so it was not read. Open it with the read tool instead.`,
+        );
+      }
+      if (local.kind === "too-large") {
+        return formatError(`${ref} ${candidate} could not be read: ${local.message}`);
+      }
+      if (local.kind === "refused") {
+        return formatError(`${ref} ${candidates[0]} can't be opened from this chat.`);
+      }
+    }
+    opened ??= await providerFor(source).open(source);
+    if ("unavailable" in opened) {
+      return formatError(`${ref} cannot be read: ${opened.unavailable}.`);
+    }
     let text: string | null;
     try {
       text = await opened.backend.readFile(candidate);

@@ -147,6 +147,9 @@ export type ContextSourceUnindexedMemory = MemoryAccessFacts & { space: MemorySp
 
 export type ContextSourceResourceSnapshot = ContextSourceResourceBindings & {
   memoryProvenanceByFoldSlug: Map<string, MemoryProvenance>;
+  /** Instance Memory Space provenance keyed by the authorised ContextSource.id,
+   *  never by display slug alone (slugs can collide across endpoints or projects). */
+  memoryProvenanceBySourceId?: Map<string, MemoryProvenance>;
   /** The memory spaces with no source to search them through; absent where nobody read them. */
   unindexedMemories?: ContextSourceUnindexedMemory[];
 };
@@ -756,6 +759,7 @@ export function getContextSourceResourceSnapshot(
   const memories: ContextSourceMemoryBinding[] = [];
   const unindexedMemories: ContextSourceUnindexedMemory[] = [];
   const memoryProvenanceByFoldSlug = new Map<string, MemoryProvenance>();
+  const memoryProvenanceBySourceId = new Map<string, MemoryProvenance>();
   let spaces: MemorySpace[] = [];
   try {
     spaces = listMemorySpaces();
@@ -766,8 +770,9 @@ export function getContextSourceResourceSnapshot(
   // Every memory space in the one registry, by its registry id: the instance's
   // own by their files' access, a connected one by its links alone.
   for (const space of spaces) {
-    if (space.kind === "instance") {
-      addMemorySystemProvenance(memoryProvenanceByFoldSlug, space.system);
+    const provenance = space.kind === "instance" ? memorySystemProvenance(space.system) : null;
+    if (provenance) {
+      memoryProvenanceByFoldSlug.set(provenance.foldProject, provenance);
     }
     const sourceId =
       space.kind === "instance"
@@ -776,6 +781,9 @@ export function getContextSourceResourceSnapshot(
           ? space.indexSource
           : null;
     if (sourceId) {
+      if (provenance) {
+        memoryProvenanceBySourceId.set(sourceId, provenance);
+      }
       memories.push({ sourceId, ...memoryAccessFacts(space, agentId, scope) });
       continue;
     }
@@ -837,7 +845,7 @@ export function getContextSourceResourceSnapshot(
     // resolver still fails closed for sources it can classify from Memory Space rows.
   }
 
-  return { memories, workspaces, memoryProvenanceByFoldSlug, unindexedMemories };
+  return { memories, workspaces, memoryProvenanceByFoldSlug, memoryProvenanceBySourceId, unindexedMemories };
 }
 
 /** Resolve a memory system's Fold project to a Fold source id: prefer the
@@ -876,14 +884,11 @@ export interface MemoryProvenance {
   indexedRoot: string;
 }
 
-function addMemorySystemProvenance(
-  target: Map<string, MemoryProvenance>,
-  system: ReturnType<typeof listMemorySystems>[number],
-): void {
+function memorySystemProvenance(system: ReturnType<typeof listMemorySystems>[number]): MemoryProvenance | null {
   if (!system.fold_project) {
-    return;
+    return null;
   }
-  target.set(system.fold_project, {
+  return {
     slug: system.slug,
     title: system.title,
     summary: system.summary,
@@ -891,7 +896,17 @@ function addMemorySystemProvenance(
     owners: system.access_json.owners,
     foldProject: system.fold_project,
     indexedRoot: foldIndexedRoot(system.system_root),
-  });
+  };
+}
+
+function addMemorySystemProvenance(
+  target: Map<string, MemoryProvenance>,
+  system: ReturnType<typeof listMemorySystems>[number],
+): void {
+  const provenance = memorySystemProvenance(system);
+  if (provenance) {
+    target.set(provenance.foldProject, provenance);
+  }
 }
 
 /** Map each memory system's Fold project slug → its provenance (title,

@@ -13,6 +13,7 @@ const stubs = vi.hoisted(() => ({
   files: new Map<string, string>(),
   reads: [] as Array<{ project: string; path: string }>,
   provenance: new Map<string, { slug: string; indexedRoot: string }>(),
+  provenanceBySourceId: undefined as Map<string, { slug: string; indexedRoot: string }> | undefined,
   extraSources: [] as Array<ReturnType<typeof foldSource>>,
 }));
 
@@ -28,6 +29,9 @@ vi.mock("../context-sources/service.js", async (importOriginal) => ({
     memories: [],
     workspaces: [],
     memoryProvenanceByFoldSlug: stubs.provenance,
+    memoryProvenanceBySourceId:
+      stubs.provenanceBySourceId ??
+      new Map([...stubs.provenance.entries()].map(([slug, entry]) => [`fold:${slug}`, entry])),
   }),
   getClientForSource: async () => ({
     readFile: async (project: string, path: string) => {
@@ -110,6 +114,7 @@ beforeEach(() => {
   ]);
   stubs.reads = [];
   stubs.provenance = new Map();
+  stubs.provenanceBySourceId = undefined;
   stubs.extraSources = [];
 });
 
@@ -659,7 +664,7 @@ describe("a local Memory Space reads from disk across layouts and root spellings
     expect(stubs.reads).toEqual([]);
   });
 
-  it("falls back to Fold when the root itself is a symlink, without reading its target from disk", async () => {
+  it("refuses a symlinked root without falling back to Fold, even when Fold has indexed entries (review-842-delta P2-1)", async () => {
     const fs = await import("node:fs");
     const nodePath = await import("node:path");
     const outside = nodePath.join(tmpBase, "outside");
@@ -668,46 +673,133 @@ describe("a local Memory Space reads from disk across layouts and root spellings
     fs.writeFileSync(nodePath.join(outside, "secret.md"), "top-secret\n");
     fs.symlinkSync(outside, symlinkedRoot);
     stubs.provenance = new Map([["zz-mem", { slug: "zz-mem", indexedRoot: symlinkedRoot }]]);
-    stubs.files.set("project-zz-mem/inbox/from-fold.md", "from fold copy\n");
+    // Provider-present sentinels: a symlinked root must never fall back to Fold.
+    stubs.files.set("project-zz-mem/inbox/from-fold.md", "should-not-read-from-fold\n");
+    stubs.files.set("project-zz-mem/secret.md", "should-not-read-secret-from-fold\n");
 
-    expect(await read({ source: "fold:zz-mem", path: "inbox/from-fold.md" })).toBe(
-      ["fold:zz-mem inbox/from-fold.md:1-1 (1 lines)", "1  from fold copy"].join("\n"),
-    );
+    const outFromFold = await read({ source: "fold:zz-mem", path: "inbox/from-fold.md" });
+    expect(outFromFold).toBe("context_search: error | fold:zz-mem inbox/from-fold.md can't be opened from this chat.");
+    expect(outFromFold).not.toContain("should-not-read-from-fold");
 
     const outSecret = await read({ source: "fold:zz-mem", path: "secret.md" });
-    expect(outSecret).toBe(
-      `context_search: error | secret.md is not in fold:zz-mem. If a search returned it, the note was moved or deleted after it was indexed: search again for its new place. fold:zz-mem paths are relative to ${symlinkedRoot}, the folder it indexes (an absolute path inside that folder works too).`,
-    );
+    expect(outSecret).toBe("context_search: error | fold:zz-mem secret.md can't be opened from this chat.");
     expect(outSecret).not.toContain("top-secret");
-    expect(stubs.reads).toEqual([
-      { project: "project-zz-mem", path: "inbox/from-fold.md" },
-      { project: "project-zz-mem", path: "secret.md" },
-    ]);
+    expect(outSecret).not.toContain("should-not-read-secret-from-fold");
+    expect(stubs.reads).toEqual([]);
   });
 
-  it("keeps the Fold path for a non-Memory-Space local directory source", async () => {
+  it("keeps the Fold path for safe files on a non-Memory-Space local directory source, while still enforcing local refusals without calling Fold (review-842-delta P2-1)", async () => {
     const fs = await import("node:fs");
     const nodePath = await import("node:path");
-    const plainDir = nodePath.join(tmpBase, "plain-dir");
+    const { dropKeptAgentProtectedPathPolicy } = await import("../infra/agent-protected-path.js");
+    const fakeHome = nodePath.join(tmpBase, "fake-home");
+    const plainDir = nodePath.join(fakeHome, ".1p");
+    const outside = nodePath.join(tmpBase, "outside");
     fs.mkdirSync(plainDir, { recursive: true });
+    fs.mkdirSync(outside, { recursive: true });
     fs.writeFileSync(nodePath.join(plainDir, "disk-only.md"), "unindexed on disk\n");
     fs.writeFileSync(nodePath.join(plainDir, "indexed.md"), "newer on disk\n");
-    vi.stubEnv("WORKSPACE_BASE_PATH", tmpBase);
+    fs.writeFileSync(nodePath.join(outside, "secret.md"), "outside-secret\n");
+    fs.linkSync(nodePath.join(outside, "secret.md"), nodePath.join(plainDir, "hardlink.md"));
+    fs.symlinkSync(nodePath.join(outside, "secret.md"), nodePath.join(plainDir, "escape.md"));
+    fs.writeFileSync(nodePath.join(plainDir, "1p.json"), '{"gateway":{"auth":{"token":"secret-cfg"}}}\n');
+    fs.writeFileSync(nodePath.join(plainDir, "SUGGESTIONS.md"), "visitor-private\n");
+    fs.writeFileSync(nodePath.join(plainDir, "blob.bin"), Buffer.from("A\0B"));
+
+    vi.stubEnv("WORKSPACE_BASE_PATH", fakeHome);
     vi.stubEnv("FOLD_WORKSPACE_PREFIX", "");
+    vi.stubEnv("PLAYER_ONE_HOME", fakeHome);
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", plainDir);
+    vi.stubEnv("PLAYER_ONE_CONFIG_PATH", nodePath.join(plainDir, "1p.json"));
+    dropKeptAgentProtectedPathPolicy();
+
     stubs.extraSources = [foldSource("fold:plain-dir", "plain-dir", { rootPath: plainDir })];
     stubs.allowed = new Set(["fold:plain-dir"]);
     stubs.provenance = new Map();
     stubs.files.set("project-plain-dir/indexed.md", "from fold\n");
+    // Provider-present sentinels for every locally refused path: none may reach Fold.
+    stubs.files.set("project-plain-dir/hardlink.md", "should-not-read-hardlink\n");
+    stubs.files.set("project-plain-dir/escape.md", "should-not-read-escape\n");
+    stubs.files.set("project-plain-dir/1p.json", "should-not-read-config\n");
+    stubs.files.set("project-plain-dir/SUGGESTIONS.md", "should-not-read-suggestions\n");
+    stubs.files.set("project-plain-dir/blob.bin", "should-not-read-binary\n");
 
-    expect(await read({ source: "fold:plain-dir", path: "indexed.md" })).toBe(
-      ["fold:plain-dir indexed.md:1-1 (1 lines)", "1  from fold"].join("\n"),
+    try {
+      for (const refused of ["hardlink.md", "escape.md", "1p.json", "SUGGESTIONS.md"]) {
+        const out = await read({ source: "fold:plain-dir", path: refused });
+        expect(out, refused).toBe(`context_search: error | fold:plain-dir ${refused} can't be opened from this chat.`);
+        expect(out).not.toContain("should-not-read");
+        expect(out).not.toContain("outside-secret");
+        expect(out).not.toContain("secret-cfg");
+        expect(out).not.toContain("visitor-private");
+      }
+      const outBin = await read({ source: "fold:plain-dir", path: "blob.bin" });
+      expect(outBin).toBe(
+        "context_search: error | fold:plain-dir blob.bin is not a text file, so it was not read. Open it with the read tool instead.",
+      );
+      expect(outBin).not.toContain("should-not-read-binary");
+      expect(stubs.reads).toEqual([]);
+
+      // Safe files still take Fold's path rather than returning disk bytes.
+      expect(await read({ source: "fold:plain-dir", path: "indexed.md" })).toBe(
+        ["fold:plain-dir indexed.md:1-1 (1 lines)", "1  from fold"].join("\n"),
+      );
+      expect(await read({ source: "fold:plain-dir", path: "disk-only.md" })).toBe(
+        `context_search: error | fold:plain-dir has no file disk-only.md. fold:plain-dir paths are relative to ${plainDir}, the folder it indexes (an absolute path inside that folder works too).`,
+      );
+      expect(stubs.reads).toEqual([
+        { project: "project-plain-dir", path: "indexed.md" },
+        { project: "project-plain-dir", path: "disk-only.md" },
+      ]);
+    } finally {
+      dropKeptAgentProtectedPathPolicy();
+    }
+  });
+
+  it("keys Memory Space provenance and root by authorized source id, not colliding display slug (review-842-delta P2-2)", async () => {
+    const fs = await import("node:fs");
+    const nodePath = await import("node:path");
+    const privateRoot = nodePath.join(tmpBase, "private-ms", "memory");
+    fs.mkdirSync(nodePath.join(privateRoot, "inbox"), { recursive: true });
+    fs.writeFileSync(nodePath.join(privateRoot, "inbox", "private.md"), "private-memory-space-secret\n");
+
+    // Two distinct Fold sources share the display slug "shared-kb":
+    // - fold:shared-kb is an instance Memory Space the caller CANNOT search.
+    // - fold:ordinary-shared-kb is an ordinary Fold source the caller CAN search.
+    stubs.extraSources = [
+      foldSource("fold:shared-kb", "shared-kb", { projectId: "project-private-ms" }),
+      foldSource("fold:ordinary-shared-kb", "shared-kb", { projectId: "project-ordinary" }),
+    ];
+    stubs.allowed = new Set(["fold:ordinary-shared-kb"]);
+    stubs.provenance = new Map([["shared-kb", { slug: "shared-kb", indexedRoot: privateRoot }]]);
+    stubs.provenanceBySourceId = new Map([["fold:shared-kb", { slug: "shared-kb", indexedRoot: privateRoot }]]);
+    stubs.files.set("project-ordinary/inbox/public.md", "ordinary-fold-content\n");
+
+    // Direct read on the authorized ordinary source must NOT inherit the private Memory Space's disk root.
+    const directMiss = await read({ source: "fold:ordinary-shared-kb", path: "inbox/private.md" });
+    expect(directMiss).toBe(
+      "context_search: error | fold:ordinary-shared-kb has no file inbox/private.md. fold:ordinary-shared-kb paths are relative to the root of its Fold project.",
     );
-    expect(await read({ source: "fold:plain-dir", path: "disk-only.md" })).toBe(
-      `context_search: error | fold:plain-dir has no file disk-only.md. fold:plain-dir paths are relative to ${plainDir}, the folder it indexes (an absolute path inside that folder works too).`,
+    expect(directMiss).not.toContain("private-memory-space-secret");
+
+    // Ordinary source still reads its own Fold content normally.
+    const directOk = await read({ source: "fold:ordinary-shared-kb", path: "inbox/public.md" });
+    expect(directOk).toBe(
+      ["fold:ordinary-shared-kb inbox/public.md:1-1 (1 lines)", "1  ordinary-fold-content"].join("\n"),
     );
+
+    // No-source and guessed-source reads must NOT attach the private Memory Space's root to the ordinary source either.
+    const noSource = await read({ path: nodePath.join(privateRoot, "inbox", "private.md") });
+    expect(noSource).toMatch(/^context_search: error \| read needs `source`/);
+    expect(noSource).not.toContain("private-memory-space-secret");
+
+    const guessed = await read({ source: "fold:unsearchable-guess", path: "inbox/private.md" });
+    expect(guessed).toMatch(/^context_search: error \| fold:unsearchable-guess isn't searchable from this chat\./);
+    expect(guessed).not.toContain("private-memory-space-secret");
+
     expect(stubs.reads).toEqual([
-      { project: "project-plain-dir", path: "indexed.md" },
-      { project: "project-plain-dir", path: "disk-only.md" },
+      { project: "project-ordinary", path: "inbox/private.md" },
+      { project: "project-ordinary", path: "inbox/public.md" },
     ]);
   });
 });

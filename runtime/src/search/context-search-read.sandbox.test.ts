@@ -58,17 +58,23 @@ vi.mock("../context-sources/service.js", async (importOriginal) => ({
   }),
   getContextSourceResourceSnapshot: (agentId: string) => {
     const provenance = new Map<string, { slug: string; audience: "internal"; owners: string[]; indexedRoot: string }>();
+    const provenanceBySourceId = new Map<
+      string,
+      { slug: string; audience: "internal"; owners: string[]; indexedRoot: string }
+    >();
     const memories = stubs.spaces.flatMap((space) => {
       if (space.kind !== "instance") {
         return [];
       }
       const root = path.join(space.system.system_root, "memory");
-      provenance.set(space.slug, {
+      const entry = {
         slug: space.slug,
-        audience: "internal",
+        audience: "internal" as const,
         owners: [],
         indexedRoot: root,
-      });
+      };
+      provenance.set(space.slug, entry);
+      provenanceBySourceId.set(`fold:${space.slug}`, entry);
       const granted = space.slug === "granted-kb";
       return [
         {
@@ -88,6 +94,7 @@ vi.mock("../context-sources/service.js", async (importOriginal) => ({
       memories,
       workspaces: [],
       memoryProvenanceByFoldSlug: provenance,
+      memoryProvenanceBySourceId: provenanceBySourceId,
       unindexedMemories: [],
       agentId,
     };
