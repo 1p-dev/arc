@@ -242,6 +242,55 @@ describe("resolveAgentConfig", () => {
     ).toEqual([]);
   });
 
+  it("prepends route.primary@primaryProfileId ahead of fallbacks when a session pin overrides the route primary", () => {
+    const cfg: PlayerOneConfig = { agents: { list: [{ id: "arc-manager" }] } };
+    seedRoutingStore({
+      rules: [
+        {
+          id: "agent-arc-manager",
+          when: [{ provider: "agent", value: "arc-manager" }],
+          use: {
+            models: [
+              "google-antigravity/gemini-4-neon-xhigh@google-antigravity:via:cliproxy:a8[high]",
+              "google-antigravity/gemini-4-neon-xhigh@google-antigravity:via:cliproxy:a2[high]",
+              "google-antigravity/gemini-4-carbon@google-antigravity:via:cliproxy:a8[high]",
+            ],
+          },
+        },
+      ],
+    });
+
+    // Session pin overrides route.primary -> route primary WITH @a8 MUST be prepended ahead of @a2.
+    expect(
+      resolveRunModelFallbacksOverride({
+        cfg,
+        agentId: "arc-manager",
+        sessionKey: "agent:arc-manager:session",
+        provider: "google-antigravity",
+        model: "claude-opus-5-5",
+      }),
+    ).toEqual([
+      "google-antigravity/gemini-4-neon-xhigh@google-antigravity:via:cliproxy:a8",
+      "google-antigravity/gemini-4-neon-xhigh@google-antigravity:via:cliproxy:a2",
+      "google-antigravity/gemini-4-carbon@google-antigravity:via:cliproxy:a8",
+    ]);
+
+    // Unpinned turn running the route's own primary+profile keeps route.fallbacks unchanged.
+    expect(
+      resolveRunModelFallbacksOverride({
+        cfg,
+        agentId: "arc-manager",
+        sessionKey: "agent:arc-manager:session",
+        provider: "google-antigravity",
+        model: "gemini-4-neon-xhigh",
+        primaryAllowedProfileIds: ["google-antigravity:via:cliproxy:a8"],
+      }),
+    ).toEqual([
+      "google-antigravity/gemini-4-neon-xhigh@google-antigravity:via:cliproxy:a2",
+      "google-antigravity/gemini-4-carbon@google-antigravity:via:cliproxy:a8",
+    ]);
+  });
+
   it("computes whether any model fallbacks are configured via shared helper", () => {
     const cfg: PlayerOneConfig = { agents: { list: [{ id: "main" }, { id: "support" }] } };
 

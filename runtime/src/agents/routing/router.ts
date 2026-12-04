@@ -275,6 +275,65 @@ export type NoRoute = {
 
 export type ResolvedRoute = RoutedRoute | NoRoute;
 
+/**
+ * Format a resolved route's primary model as a chain entry string, preserving
+ * its hard payer-affinity `@profileId` suffix when present.
+ */
+export function formatRoutePrimaryEntry(route: ResolvedRoute | undefined): string | undefined {
+  if (!route || route.source === "none" || !route.primary) {
+    return undefined;
+  }
+  const base = modelKey(route.primary.provider, route.primary.model);
+  return route.primaryProfileId ? `${base}@${route.primaryProfileId}` : base;
+}
+
+/**
+ * Fallback chain handed to `runWithModelFallback` for a turn whose primary may
+ * have been overridden by a session pin or an explicit run override.
+ *
+ * When the turn runs the route's own primary (same model and same profile
+ * scope), returns `route.fallbacks` unchanged. When a pin or override runs a
+ * different model (or a different pinned profile on the same model), prepends
+ * `route.primary` WITH `@route.primaryProfileId` ahead of `route.fallbacks` so
+ * the route's head account (e.g. `@a8` ahead of `@a2`) is never lost behind a
+ * pin and merges cleanly with adjacent sibling accounts on the same router.
+ */
+export function resolveRouteFallbacksForTurn(params: {
+  route: ResolvedRoute | undefined;
+  primaryProvider?: string;
+  primaryModel?: string;
+  primaryAllowedProfileIds?: readonly string[];
+}): string[] | undefined {
+  const route = params.route;
+  if (!route) {
+    return undefined;
+  }
+  const primaryEntry = formatRoutePrimaryEntry(route);
+  if (!primaryEntry || !route.primary) {
+    return route.fallbacks;
+  }
+  const primaryProvider = params.primaryProvider?.trim();
+  const primaryModel = params.primaryModel?.trim();
+  if (!primaryProvider || !primaryModel) {
+    return route.fallbacks;
+  }
+  const sameModel = modelKey(primaryProvider, primaryModel) === modelKey(route.primary.provider, route.primary.model);
+  if (!sameModel) {
+    return [primaryEntry, ...route.fallbacks];
+  }
+  if (!route.primaryProfileId) {
+    return route.fallbacks;
+  }
+  if (!params.primaryAllowedProfileIds || params.primaryAllowedProfileIds.length === 0) {
+    // An unpinned primary on the same model already considers every eligible profile.
+    return route.fallbacks;
+  }
+  if (params.primaryAllowedProfileIds.includes(route.primaryProfileId)) {
+    return route.fallbacks;
+  }
+  return [primaryEntry, ...route.fallbacks];
+}
+
 /** The route with no model, saying why and reporting any configured chain that collapsed on the way. */
 function noRoute(dropped: RouteDroppedModel[], reason: string, refused?: NoRoute["refused"]): NoRoute {
   return {

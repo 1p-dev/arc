@@ -58,6 +58,8 @@ describe("agent-runner-utils", () => {
       cfg: run.config,
       agentId: run.agentId,
       sessionKey: run.sessionKey,
+      provider: run.provider,
+      model: run.model,
     });
     expect(resolved).toEqual({
       cfg: run.config,
@@ -78,6 +80,8 @@ describe("agent-runner-utils", () => {
       cfg: run.config,
       agentId: undefined,
       sessionKey: run.sessionKey,
+      provider: run.provider,
+      model: run.model,
     });
     expect(resolved.fallbacksOverride).toEqual(["fallback-model"]);
   });
