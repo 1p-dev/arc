@@ -32,7 +32,8 @@ vi.mock("../../sessions/session-title-authority.js", () => ({ setAuthoritativeSe
 vi.mock("./session-row.js", () => ({ readAutoTitleSessionRow }));
 vi.mock("./transcript.js", () => ({ readAutoTitleMessages }));
 
-import { setProvidersDbPathForTests } from "../../agents/providers/store.js";
+import { saveAuthProfileStore } from "../../agents/auth-profiles.js";
+import { setProvidersDbPathForTests, upsertProvider } from "../../agents/providers/store.js";
 import { writeAccountPool } from "../../agents/routing/pools-store.js";
 import { flushRouterCaches } from "../../agents/routing/router.js";
 import { setRoutingDbPathForTests, writeRoutingTable } from "../../agents/routing/store.js";
@@ -479,67 +480,77 @@ describe("scheduleAutoTitle", () => {
   });
 
   it("threads the chat's poolId into auto-title completion and fails closed on a missing named pool", async () => {
-    loadConfig.mockReturnValue({
-      auth: {
+    const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "auto-title-pool-state-"));
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
+    try {
+      upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
+      saveAuthProfileStore({
+        version: 1,
         profiles: {
-          "player-one-dev-fake:work": { provider: "player-one-dev-fake", mode: "api_key" },
+          "anthropic:work": { type: "api_key", provider: "anthropic", key: "test-work-key" },
         },
-      },
-      models: {
-        providers: {
-          "player-one-dev-fake": { models: [{ id: "echo-32k" }] },
+        accountPlace: {
+          "anthropic:work": { chat: "routable" },
         },
-      },
-    });
-    writeAccountPool({
-      id: "pool-client-b",
-      name: "Client B",
-      isDefault: false,
-      accountOrder: ["player-one-dev-fake:work"],
-      strategy: { kind: "inherit" },
-    });
-    writeRoutingTable({
-      rules: [
-        {
-          id: "chat-titles-pooled",
-          when: [{ provider: "scope", value: "auto-title" }],
-          use: { models: ["player-one-dev-fake/echo-32k@player-one-dev-fake:work"] },
-        },
-      ],
-    });
-    flushRouterCaches();
-    readAutoTitleSessionRow.mockReturnValue({
-      agentId: "main",
-      transcriptPath: "/state/x.jsonl",
-      title: null,
-      titleSource: null,
-      poolId: "pool-client-b",
-      poolAssignedBy: "operator",
-    });
+      });
+      writeAccountPool({
+        id: "pool-client-b",
+        name: "Client B",
+        isDefault: false,
+        accountOrder: ["anthropic:work"],
+        strategy: { kind: "inherit" },
+      });
+      writeRoutingTable({
+        rules: [
+          {
+            id: "chat-titles-pooled",
+            when: [{ provider: "scope", value: "auto-title" }],
+            use: { models: ["anthropic/claude-haiku-4-5@anthropic:work"] },
+          },
+        ],
+      });
+      flushRouterCaches();
+      readAutoTitleSessionRow.mockReturnValue({
+        agentId: "main",
+        transcriptPath: "/state/x.jsonl",
+        title: null,
+        titleSource: null,
+        poolId: "pool-client-b",
+        poolAssignedBy: "operator",
+      });
 
-    scheduleAutoTitle({ sessionKey: CHAT });
-    await flush();
+      scheduleAutoTitle({ sessionKey: CHAT });
+      await flush();
 
-    expect(completeSimpleText).toHaveBeenCalledTimes(1);
-    expect(completeSimpleText.mock.calls[0]?.[0]).toMatchObject({
-      poolId: "pool-client-b",
-      allowedProfileIds: ["player-one-dev-fake:work"],
-    });
+      expect(completeSimpleText).toHaveBeenCalledTimes(1);
+      expect(completeSimpleText.mock.calls[0]?.[0]).toMatchObject({
+        poolId: "pool-client-b",
+        allowedProfileIds: ["anthropic:work"],
+      });
 
-    completeSimpleText.mockClear();
-    resetAutoTitleStateForTest();
-    readAutoTitleSessionRow.mockReturnValue({
-      agentId: "main",
-      transcriptPath: "/state/x.jsonl",
-      title: null,
-      titleSource: null,
-      poolId: "pool-deleted",
-      poolAssignedBy: "operator",
-    });
+      completeSimpleText.mockClear();
+      resetAutoTitleStateForTest();
+      readAutoTitleSessionRow.mockReturnValue({
+        agentId: "main",
+        transcriptPath: "/state/x.jsonl",
+        title: null,
+        titleSource: null,
+        poolId: "pool-deleted",
+        poolAssignedBy: "operator",
+      });
 
-    scheduleAutoTitle({ sessionKey: CHAT });
-    await flush();
+      scheduleAutoTitle({ sessionKey: CHAT });
+      await flush();
 
-    expect(completeSimpleText).not.toHaveBeenCalled();
+      expect(completeSimpleText).not.toHaveBeenCalled();
+    } finally {
+      if (prevStateDir === undefined) {
+        delete process.env.PLAYER_ONE_STATE_DIR;
+      } else {
+        process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
+      }
+      fs.rmSync(stateDir, { recursive: true, force: true });
+    }
   });
 });
