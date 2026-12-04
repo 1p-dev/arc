@@ -232,9 +232,9 @@ export function snapshotsFromRouterManagementView(
       (carriedPrefix && !livePrefixes.has(carriedPrefix) && !sharedPrefixes.has(carriedPrefix)
         ? carriedPrefix
         : undefined);
-    // path-comparison-allow: router account prefix (`a1/<model>`), not a filesystem path
     const plainModels = prefix
-      ? account.models.map((m) => m.id).filter((id) => !id.startsWith(`${prefix}/`))
+      ? // path-comparison-allow: router account prefix (`a1/<model>`), not a filesystem path
+        account.models.map((m) => m.id).filter((id) => !id.startsWith(`${prefix}/`))
       : account.models.map((m) => m.id);
     const normalized =
       mapped.provider === "google-antigravity"
