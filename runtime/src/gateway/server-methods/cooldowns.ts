@@ -36,7 +36,7 @@ import type { GatewayRequestHandlers } from "./types.js";
  * Drives the header meter's "Clear cooldown" button and the `providers` tool.
  */
 
-type ActiveAccountCooldown = {
+export type ActiveAccountCooldown = {
   profileId: string;
   provider: string;
   /** Account label (the part after the provider prefix), e.g. "work". */
@@ -44,6 +44,10 @@ type ActiveAccountCooldown = {
   /** epoch ms when the cooldown ends. */
   until: number;
   reason: string;
+  /** Whether the whole account is cooled down or only specific model(s) on it. */
+  scope: "account" | "model";
+  /** Present when `scope === "model"`: the model IDs currently cooled on this account. */
+  models?: string[];
 };
 
 export type CooldownClearRouterHold = {
@@ -65,7 +69,7 @@ function accountLabel(profileId: string): string {
 function resolveActiveCooldownForList(
   stats: ProfileUsageStats | undefined,
   now: number,
-): { until: number; reason: string } | undefined {
+): { until: number; reason: string; scope: "account" | "model"; models?: string[] } | undefined {
   if (!stats) {
     return undefined;
   }
@@ -74,6 +78,7 @@ function resolveActiveCooldownForList(
     return {
       until: usageUntil,
       reason: stats.usageCooldownReason ?? "rate-limit",
+      scope: "account",
     };
   }
   const transientUntil = stats.cooldownUntil;
@@ -81,6 +86,7 @@ function resolveActiveCooldownForList(
     return {
       until: transientUntil,
       reason: "rate-limit",
+      scope: "account",
     };
   }
   const disabledUntil = stats.disabledUntil;
@@ -88,17 +94,26 @@ function resolveActiveCooldownForList(
     return {
       until: disabledUntil,
       reason: stats.disabledReason ?? "disabled",
+      scope: "account",
     };
   }
   const activeModels = pruneModelCooldowns(stats.modelCooldowns, now);
   if (activeModels) {
+    const models = Object.keys(activeModels).toSorted();
     let soonest: { until: number; reason: string } | undefined;
     for (const entry of Object.values(activeModels)) {
       if (!soonest || entry.until < soonest.until) {
         soonest = { until: entry.until, reason: entry.reason };
       }
     }
-    return soonest;
+    if (soonest && models.length > 0) {
+      return {
+        until: soonest.until,
+        reason: soonest.reason,
+        scope: "model",
+        models,
+      };
+    }
   }
   return undefined;
 }
@@ -119,6 +134,8 @@ export const cooldownsHandlers: GatewayRequestHandlers = {
         label: authProfileDisplayName(store.profiles[profileId]) ?? accountLabel(profileId),
         until: active.until,
         reason: active.reason,
+        scope: active.scope,
+        ...(active.models ? { models: active.models } : {}),
       });
     }
     cooldowns.sort((a, b) => a.until - b.until);

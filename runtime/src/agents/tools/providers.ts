@@ -1165,7 +1165,7 @@ export function createProvidersTool(ctx?: {
             });
             return ok({
               cooldowns,
-              note: "Accounts currently on cooldown (over their usage limit, or rate-limited too often). The router routes around them until each `until` passes; lift one early with action=clear_cooldown + that row's profileId.",
+              note: "Active cooldowns: `scope=account` means routing is skipping the whole account until `until`; `scope=model` means only the listed `models` are cooling on that account while its other models remain routable. Lift one early with action=clear_cooldown + that row's profileId.",
             });
           }
           case "clear_cooldown": {
