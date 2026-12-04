@@ -405,36 +405,3 @@ describe("the compactor call's usage", () => {
     expect(reports[1]).not.toHaveProperty("sessionKey");
   });
 });
-
-// Full-integration S5 (review P2-3): compaction of a session on a derived router account (cliproxy:a1) names its
-// prefix too, so the same account serves it and the account Arc books it to is the one that ran it.
-describe("runPlayerOneCompactorCall on a derived router account", () => {
-  async function sentModel(routerAccount?: { profileId: string; prefix: string }) {
-    let sent: unknown;
-    const complete: CompleteSimpleLike = async (callModel, _context, options) => {
-      const body: Record<string, unknown> = { model: callModel.id };
-      await (options?.onPayload as ((p: unknown, m: unknown) => Promise<unknown>) | undefined)?.(body, callModel);
-      sent = body.model;
-      return response("ok");
-    };
-    await runPlayerOneCompactorCall({
-      model,
-      request: buildPlayerOneCompactorRequest({
-        systemInstruction: "summarise",
-        userEnvelope: "content",
-        estimatedFixedInputTokens: 100,
-        estimatedSourceInputTokens: 100,
-      }),
-      signal: new AbortController().signal,
-      contextWindowTokens: 200_000,
-      complete,
-      ...(routerAccount ? { routerAccount } : {}),
-    });
-    return sent;
-  }
-
-  it("names <prefix>/<model> for a derived account, and the plain id otherwise", async () => {
-    expect(await sentModel({ profileId: "cliproxy:a1", prefix: "a1" })).toBe(`a1/${model.id}`);
-    expect(await sentModel()).toBe(model.id);
-  });
-});

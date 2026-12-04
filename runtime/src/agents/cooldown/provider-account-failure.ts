@@ -192,6 +192,7 @@ function isTransient5xxWithoutLimit(error: unknown, verdict: ProviderAccountFail
     typeof status === "number" &&
     status >= 500 &&
     status < 600 &&
+    verdict.failoverReason !== "overloaded" &&
     verdict.failoverReason !== "rate_limit" &&
     verdict.failoverReason !== "model_not_found"
   );

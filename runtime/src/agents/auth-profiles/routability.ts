@@ -178,10 +178,12 @@ export function servedKindsOfStoredProfile(store: AuthProfileStore, profileId: s
   if (!credential || credential.type === "machine") {
     return [];
   }
-  const signIn = credential.type === "oauth" || credential.type === "token";
-  if (isVirtualAccountCredential(credential) && Array.isArray(credential.servedKinds)) {
+  // Virtual accounts backed by a VirtualAccountAdapter declare the exact kinds
+  // they can serve over their adapter wire (`credential.servedKinds`).
+  if (isVirtualAccountCredential(credential)) {
     return [...credential.servedKinds];
   }
+  const signIn = credential.type === "oauth" || credential.type === "token";
   return kindsServedByAccount({
     provider: credential.provider,
     signIn,
@@ -493,6 +495,14 @@ export function providerRoutability(params: {
 function routerParentProfileIds(profiles: Readonly<Record<string, unknown>>): Set<string> {
   const parents = new Set<string>();
   for (const [id, entry] of Object.entries(profiles)) {
+    if (isVirtualAccountCredential(entry as AuthProfileStore["profiles"][string] | undefined)) {
+      const via = (entry as { via: { connectionProfileId: string } }).via;
+      const from = via.connectionProfileId.trim();
+      if (from) {
+        parents.add(from);
+      }
+      continue;
+    }
     if (!isRouterDerivedProfile(profiles, id)) {
       continue;
     }

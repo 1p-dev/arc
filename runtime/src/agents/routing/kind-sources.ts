@@ -5,6 +5,7 @@ import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
 import { needsOkAccountOf, type ProviderRoutability, providerRoutability } from "../auth-profiles/routability.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
+import { isVirtualAccountCredential } from "../auth-profiles/virtual-account-fields.js";
 import { evaluateAvailability } from "../availability/evaluate.js";
 import { accountsServeModel } from "../providers/github-copilot-models.js";
 import { noteNeedsOk } from "./consent-held.js";
@@ -211,11 +212,18 @@ export function kindAccountFacts(params: {
             providers: [],
           },
         );
-        // Only surface availability blocks when accounts actually exist for the provider or pool disables the kind.
-        availabilityCache.set(
-          cacheKey,
-          verdict.reason === "not_connected" && verdict.accounts.length === 0 ? undefined : verdict,
+        // Only surface availability blocks when accounts actually exist for the provider or pool disables the kind,
+        // and never block non-curated direct sign-in test/plugin adapters as `model_not_served_by_account` when the
+        // provider has no virtual accounts.
+        const hasVirtualAccount = Object.values(accounts.profiles ?? {}).some(
+          (cred) =>
+            isVirtualAccountCredential(cred) &&
+            cred.provider.trim().toLowerCase() === row.provider.trim().toLowerCase(),
         );
+        const suppress =
+          (verdict.reason === "not_connected" && verdict.accounts.length === 0) ||
+          (verdict.reason === "model_not_served_by_account" && !hasVirtualAccount);
+        availabilityCache.set(cacheKey, suppress ? undefined : verdict);
       }
     }
     return availabilityCache.get(cacheKey);

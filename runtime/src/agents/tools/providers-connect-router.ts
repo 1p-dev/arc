@@ -12,7 +12,7 @@
  * 4. It is added to the router's client keys with the management key (`gateway/router-panel/client-key.ts`), the
  *    account is connected through `providers.connect`, and the management key is linked on the row.
  * 5. The same confirm names each unnamed account behind the router `a1`, `a2`… (A-1201-12,
- *    `agents/providers/router-account-naming.ts`), and says other apps using the router will see the names. A
+ *    `agents/auth-profiles/adapter-naming.ts`), and says other apps using the router will see the names. A
  *    reconnect that asks no confirm names nothing: `name_router_accounts` asks its own.
  * A failure after the key is made undoes what came before it: the key leaves the router and the Vault. A naming run
  * that fails leaves the connection as it is and every account as it was.
@@ -49,6 +49,7 @@ import {
   storeRouterMintedClientKey,
 } from "../../vault/provider-credentials.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
+import type { RouterNamingResult } from "../auth-profiles/adapter-naming.js";
 import { deleteAuthProfile } from "../auth-profiles/profiles.js";
 import {
   type ToolCallConfirm,
@@ -61,7 +62,6 @@ import { recordConfirmedCall } from "../confirm/record.js";
 import { consumeConfirmToken, issueConfirmToken, type ConfirmBinding, type ConfirmRefusal } from "../confirm/tokens.js";
 import { normalizeCliProxyBaseUrl } from "../providers/cliproxy-wire.js";
 import { refreshProviderDiscoveryNow } from "../providers/discovery-cache.js";
-import type { RouterNamingResult } from "../providers/router-account-naming.js";
 import { deleteProvider, getProvider as getProviderDefault, type ProviderRecord } from "../providers/store.js";
 import {
   type VerifyRouterTurnConnectionParams,
@@ -119,8 +119,8 @@ export const ROUTER_NAMING_CONFIRM_LINE =
   "use the management key to name each account behind the router that has no name yet: a1, a2, and so on, and any account added to the router later, until you unlink the key or the router moves. Other apps that use this router will see these names too: its model list will also show each model as a1/<model>, a2/<model>. Accounts that already have a name keep it, and the router still decides their order";
 
 async function nameThroughRuntime(provider: string, params: { by: string }): Promise<RouterNamingResult> {
-  const { nameRouterAccounts } = await import("../providers/router-account-naming.runtime.js");
-  return await nameRouterAccounts(provider, { ...params, grantConsent: true });
+  const { nameAdapterAccounts } = await import("../auth-profiles/adapter-naming.js");
+  return await nameAdapterAccounts(provider, { ...params, grantConsent: true });
 }
 
 /** One line on what a naming run did, for an agent's answer. */
