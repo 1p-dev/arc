@@ -141,7 +141,7 @@ export function ProviderUsagePanel({ provider }: { provider: ProviderUsageSnapsh
           provider.refreshIssue?.message ??
           legacyError ??
           "Usage information is temporarily unavailable.")
-        : provider.routerAccountStatus === "active"
+        : provider.status === "active"
           ? "No usage limits observed yet."
           : provider.lastSuccessAt !== undefined || provider.observedAt !== undefined
             ? "No usage limits reported for this account."

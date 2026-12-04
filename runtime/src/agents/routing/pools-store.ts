@@ -694,20 +694,45 @@ function normalizeAgentId(agentId: string): string {
   return agentId.trim().toLowerCase();
 }
 
-/** Point-read an agent's assigned account pool ID (`agent_pools`). */
-export function readAgentPool(agentId: string): string | undefined {
+export type AgentPoolReadResult =
+  | { status: "present"; poolId: string }
+  | { status: "absent" }
+  | { status: "unavailable"; error?: string };
+
+/**
+ * Strict point-read of an agent's assigned account pool ID (`agent_pools`),
+ * distinguishing absent from routing-store unavailable/read errors so active-pool
+ * resolution fails closed instead of falling open to Default Pool.
+ */
+export function readAgentPoolStrict(agentId: string): AgentPoolReadResult {
   const key = normalizeAgentId(agentId);
   if (!key) {
-    return undefined;
+    return { status: "absent" };
   }
-  const handle = openRoutingStoreHandle();
+  let handle: ReturnType<typeof openRoutingStoreHandle>;
+  try {
+    handle = openRoutingStoreHandle();
+  } catch (error) {
+    return { status: "unavailable", error: error instanceof Error ? error.message : String(error) };
+  }
   if (!handle) {
-    return undefined;
+    return { status: "unavailable" };
   }
-  const row = handle.stmt(`SELECT pool_id FROM agent_pools WHERE agent_id = ?`).get(key) as
-    | { pool_id: string }
-    | undefined;
-  return row?.pool_id;
+  try {
+    const row = handle.stmt(`SELECT pool_id FROM agent_pools WHERE agent_id = ?`).get(key) as
+      | { pool_id: string }
+      | undefined;
+    const poolId = row?.pool_id?.trim();
+    return poolId ? { status: "present", poolId } : { status: "absent" };
+  } catch (error) {
+    return { status: "unavailable", error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/** Point-read an agent's assigned account pool ID (`agent_pools`). */
+export function readAgentPool(agentId: string): string | undefined {
+  const res = readAgentPoolStrict(agentId);
+  return res.status === "present" ? res.poolId : undefined;
 }
 
 /** Assign an agent's default account pool (hot-editable in `routing.db`, never touches `1p.json`). */

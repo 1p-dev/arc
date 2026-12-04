@@ -41,6 +41,7 @@ type TeamRow = {
   description?: string | null;
   firstText?: string | null;
   status?: string | null;
+  pauseReason?: "disk" | "operator" | null;
   haltedAt?: number | null;
   sessionRole?: string | null;
   statusLine?: string | null;
@@ -59,6 +60,7 @@ function sessionOfTeamRow(row: TeamRow): OrgSession {
     description: row.description?.trim() || null,
     firstLine: fallbackHeadline(row.firstText ?? ""),
     state: row.status ?? null,
+    pauseReason: row.pauseReason ?? null,
     halted: typeof row.haltedAt === "number",
     role: row.sessionRole ?? null,
     divisionId: null,

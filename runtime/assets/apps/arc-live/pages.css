@@ -385,7 +385,7 @@
 .ch-run::before { content: ""; width: 6px; height: 6px; border-radius: 50%; corner-shape: round; background: currentColor; }
 .ch-run[data-run="running"], .ch-run[data-run="queued"] { background: color-mix(in srgb, hsl(var(--status-running)) 14%, hsl(var(--card))); color: hsl(var(--tone-info-fg)); }
 .ch-run[data-run="queued"]::before { background: transparent; box-shadow: inset 0 0 0 1.5px currentColor; }
-.ch-run[data-run="waiting"] { background: color-mix(in srgb, hsl(var(--status-warn)) 16%, hsl(var(--card))); color: hsl(var(--tone-warning-fg)); }
+.ch-run[data-run="waiting"], .ch-run[data-run="paused"] { background: color-mix(in srgb, hsl(var(--status-warn)) 16%, hsl(var(--card))); color: hsl(var(--tone-warning-fg)); }
 .ch-run[data-run="halted"], .ch-run[data-run="failed"] { background: color-mix(in srgb, hsl(var(--destructive)) 14%, hsl(var(--card))); color: hsl(var(--tone-danger-fg)); }
 
 /* A row opened in place: its latest entry, then the chat it reports to, the chats under it and its agent. */

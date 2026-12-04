@@ -57,6 +57,7 @@ import { readAgentCardNames } from "../flowdown/runtime/agent-card-names.js";
 import { recordLoopHolder } from "../infra/loop-holders.js";
 import { withTimeout } from "../infra/timeout.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { getTurnHoldForSession, type TurnPauseReason } from "../process/turn-budget.js";
 import { normalizeAgentId, normalizeMainKey, parseAgentSessionKey } from "../routing/session-key.js";
 import { resolveSessionAccount } from "../sessions/session-account.js";
 import { isCronRunSessionKey } from "../sessions/session-key-utils.js";
@@ -928,6 +929,7 @@ export function buildGatewaySessionRow(params: {
     }
   }
 
+  const turnHold = getTurnHoldForSession(key);
   return {
     key,
     spawnedBy: entry?.spawnedBy,
@@ -961,7 +963,8 @@ export function buildGatewaySessionRow(params: {
     totalTokens,
     totalTokensFresh,
     estimatedCostUsd,
-    status: subagentRun ? subagentStatus : entry?.status,
+    status: turnHold ? "paused" : subagentRun ? subagentStatus : entry?.status,
+    ...(turnHold ? { pauseReason: turnHold.pauseReason } : {}),
     startedAt: subagentRun ? subagentStartedAt : entry?.startedAt,
     endedAt: subagentRun ? subagentEndedAt : entry?.endedAt,
     runtimeMs: subagentRun ? subagentRuntimeMs : entry?.runtimeMs,
@@ -1053,6 +1056,7 @@ export interface SessionGroupMember {
   arcMain?: boolean;
   task?: string;
   status?: string;
+  pauseReason?: TurnPauseReason;
   startedAt?: number;
   endedAt?: number;
   /** Total time the member has been working, live for a running one (the
@@ -1273,6 +1277,7 @@ export function buildSessionGroupMember(params: {
     ? (runByChildSessionKey.get(key.trim()) ?? null)
     : getSubagentRunByChildSessionKey(key);
   const agentId = normalizeAgentId(parseAgentSessionKey(key)?.agentId ?? resolveDefaultAgentId(cfg));
+  const turnHold = getTurnHoldForSession(key);
   return {
     key,
     sessionId: entry?.sessionId,
@@ -1292,7 +1297,8 @@ export function buildSessionGroupMember(params: {
     ...(entry?.arcTeamsLed?.length ? { arcTeamsLed: entry.arcTeamsLed } : {}),
     ...(typeof entry?.arcApprovedAt === "number" ? { arcApprovedAt: entry.arcApprovedAt } : {}),
     task: run?.task,
-    status: run ? resolveSubagentSessionStatus(run) : entry?.status,
+    status: turnHold ? "paused" : run ? resolveSubagentSessionStatus(run) : entry?.status,
+    ...(turnHold ? { pauseReason: turnHold.pauseReason } : {}),
     startedAt: run ? getSubagentSessionStartedAt(run) : entry?.startedAt,
     endedAt: run ? run.endedAt : entry?.endedAt,
     runtimeMs: run ? resolveSessionRuntimeMs(run, Date.now()) : entry?.runtimeMs,

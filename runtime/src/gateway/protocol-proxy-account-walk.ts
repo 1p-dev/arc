@@ -12,6 +12,7 @@ import { classifyFailoverReasonFromHttpStatus } from "../agents/pi-embedded-help
 import { normalizeProviderId, normalizeProviderIdForAuth } from "../agents/provider-id.js";
 import { resolveOutboundTransport, type ResolvedVirtualTransport } from "../agents/providers/outbound-transport.js";
 import { type SignInTarget, signInDestinationRefusal } from "../agents/providers/sign-in-destination.js";
+import { readAccountPool } from "../agents/routing/pools-store.js";
 import type { AvailabilityCaller } from "../canon/availability-verdict.js";
 import { isProviderStatedUsageCooldownActive } from "../canon/availability.js";
 import { REASON_POLICY } from "../canon/reason-policy.js";
@@ -122,6 +123,7 @@ export function createAccountWalk(
     }),
   );
   let poolDisabledForChat = false;
+  let poolDerivedListed: string[] | undefined;
   if (normalizedBoundPoolId && requestedModelId) {
     const verdict = evaluateAvailability(
       {
@@ -139,19 +141,51 @@ export function createAccountWalk(
     ) {
       poolDisabledForChat = true;
     } else if (verdict.accounts.length > 0) {
-      let inPoolCount = 0;
+      const inPoolOrder: string[] = [];
       for (const account of verdict.accounts) {
         if (account.status === "not_in_pool") {
           initialExcluded.add(account.profileId);
         } else {
-          inPoolCount += 1;
+          inPoolOrder.push(account.profileId);
         }
       }
-      if (isNonDefaultBoundPool && inPoolCount === 0) {
+      if (isNonDefaultBoundPool && inPoolOrder.length === 0) {
         poolDisabledForChat = true;
+      } else if (params.listed === undefined) {
+        const routableSet = new Set(
+          resolveAuthProfileOrder({
+            cfg: params.cfg,
+            store,
+            provider: params.provider,
+            routableFor: "chat",
+          }),
+        );
+        poolDerivedListed = inPoolOrder.filter((id) => routableSet.has(id));
       }
     }
+  } else if (isNonDefaultBoundPool && normalizedBoundPoolId) {
+    const boundPool = (() => {
+      try {
+        return readAccountPool(normalizedBoundPoolId);
+      } catch {
+        return undefined;
+      }
+    })();
+    if (!boundPool || boundPool.disabledKinds?.chat === true) {
+      poolDisabledForChat = true;
+    } else if (params.listed === undefined) {
+      const routableSet = new Set(
+        resolveAuthProfileOrder({
+          cfg: params.cfg,
+          store,
+          provider: params.provider,
+          routableFor: "chat",
+        }),
+      );
+      poolDerivedListed = boundPool.accountOrder.filter((id) => routableSet.has(id));
+    }
   }
+  const effectiveListed = params.listed ?? poolDerivedListed;
 
   const tried = new Set<string>(initialExcluded);
   let handedOut = 0;
@@ -162,7 +196,7 @@ export function createAccountWalk(
   let skippedUnreachableRouter = false;
   let held: Set<string> | undefined;
   let narrowed = false;
-  let endedByPool = params.listed !== undefined || isNonDefaultBoundPool || poolDisabledForChat;
+  let endedByPool = effectiveListed !== undefined || isNonDefaultBoundPool || poolDisabledForChat;
 
   const narrow = (): void => {
     if (narrowed) {
@@ -176,7 +210,7 @@ export function createAccountWalk(
       cfg: params.cfg,
       store,
       provider: params.provider,
-      ...(params.listed ? { listed: params.listed } : { routableFor: "chat" as const }),
+      ...(effectiveListed ? { listed: effectiveListed } : { routableFor: "chat" as const }),
     });
     if (!order.includes(params.restrictTo)) {
       return;
@@ -223,7 +257,7 @@ export function createAccountWalk(
         exclude,
         allowCooldownProbe: !probeSpent,
         ...(params.preferredProfile ? { preferredProfile: params.preferredProfile } : {}),
-        ...(params.listed ? { listed: params.listed } : { routableFor: "chat" as const }),
+        ...(effectiveListed ? { listed: effectiveListed } : { routableFor: "chat" as const }),
       });
       if (!selection.profileId) {
         break;

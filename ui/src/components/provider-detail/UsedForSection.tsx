@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from "react";
+import { BillingChip } from "@/components/routing-list/BillingChip";
 import { BillingConfirmDialog } from "@/components/routing-list/BillingConfirmDialog";
 import { UsedForList, UsedForRowLine } from "@/components/settings/used-for/UsedForRows";
-import { usedForNote } from "@/components/settings/used-for/usedForWords";
+import { listSentence, usedForNote } from "@/components/settings/used-for/usedForWords";
 import type { AccountPlace, UsedForAnswer, UsedForRow } from "@/gateway/accountUsedFor";
 import { ROUTING_KIND_LABELS, type RoutingKind } from "@/lib/provider-kinds";
 import { cn } from "@/lib/utils";
@@ -40,12 +41,18 @@ export function UsedForSection({
   highlighted,
 }: UsedForSectionProps) {
   const [pending, setPending] = useState<{ kind: RoutingKind; on: boolean } | null>(null);
+  const [allowingPaidExtra, setAllowingPaidExtra] = useState(false);
   const [asking, setAsking] = useState<UsedForRow | null>(null);
+  const [askingPaidExtraAll, setAskingPaidExtraAll] = useState(false);
   const rows = answer.rows;
 
   if (rows.length === 0 && !machineContent) {
     return null;
   }
+
+  const heldPaidExtraRows = rows.filter(
+    (row) => row.phrase === "plan_can_cost_extra" && row.canBill && !row.routable,
+  );
 
   const write = async (kind: RoutingKind, place: AccountPlace) => {
     if (!onSwitch) return;
@@ -54,6 +61,18 @@ export function UsedForSection({
       await onSwitch(kind, place);
     } finally {
       setPending(null);
+    }
+  };
+
+  const allowHeldPaidExtra = async () => {
+    if (!onSwitch || heldPaidExtraRows.length === 0) return;
+    setAllowingPaidExtra(true);
+    try {
+      for (const row of heldPaidExtraRows) {
+        await onSwitch(row.kind, "routable");
+      }
+    } finally {
+      setAllowingPaidExtra(false);
     }
   };
 
@@ -66,6 +85,7 @@ export function UsedForSection({
   };
 
   const askingLabel = asking ? ROUTING_KIND_LABELS[asking.kind] : "";
+  const heldPaidExtraNames = listSentence(heldPaidExtraRows.map((row) => ROUTING_KIND_LABELS[row.kind]));
 
   return (
     <div data-provider-detail-used-for data-used-for={answer.profileId}>
@@ -84,6 +104,28 @@ export function UsedForSection({
             highlighted && "ring-2 ring-primary/40",
           )}
         >
+          {heldPaidExtraRows.length > 0 && onSwitch ? (
+            <div
+              data-paid-extra-hold={answer.profileId}
+              className="flex flex-wrap items-center justify-between gap-2 border-b border-border py-2.5"
+            >
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <BillingChip phrase="plan_can_cost_extra" />
+                <span>
+                  Paid extra usage is on. Automatic use waits for your OK.
+                </span>
+              </div>
+              <button
+                type="button"
+                data-paid-extra-allow={answer.profileId}
+                disabled={disabled || pending !== null || allowingPaidExtra}
+                onClick={() => setAskingPaidExtraAll(true)}
+                className="inline-flex h-7 shrink-0 items-center rounded-full bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+              >
+                {allowingPaidExtra ? "Allowing…" : "Allow"}
+              </button>
+            </div>
+          ) : null}
           {rows.length > 0 ? (
             <UsedForList label={`What ${accountName} is used for`}>
               {rows.map((row) => (
@@ -99,7 +141,7 @@ export function UsedForSection({
                     routerName,
                   )}
                   accountName={accountName}
-                  disabled={disabled || pending !== null}
+                  disabled={disabled || pending !== null || allowingPaidExtra}
                   onChange={onSwitch ? (on) => change(row, on) : undefined}
                 />
               ))}
@@ -118,11 +160,35 @@ export function UsedForSection({
           biller={biller}
           phrase={asking.phrase === "plan_can_cost_extra" ? "plan_can_cost_extra" : "pay_per_use"}
           uses={[{ label: `${askingLabel}, on ${accountName}` }]}
-          confirmLabel={`Use for ${askingLabel.toLowerCase()}`}
+          confirmLabel={
+            asking.phrase === "plan_can_cost_extra" ? "Allow" : `Use for ${askingLabel.toLowerCase()}`
+          }
           onConfirm={() => {
             const row = asking;
             setAsking(null);
             void write(row.kind, "routable");
+          }}
+        />
+      ) : null}
+
+      {askingPaidExtraAll ? (
+        <BillingConfirmDialog
+          open
+          onOpenChange={(next) => {
+            if (!next) setAskingPaidExtraAll(false);
+          }}
+          biller={biller}
+          phrase="plan_can_cost_extra"
+          uses={[{ label: `${heldPaidExtraNames}, on ${accountName}` }]}
+          confirmLabel="Allow"
+          copy={{
+            title: "Allow paid extra usage automatically?",
+            intro: `${biller} can charge extra beyond your plan when included limits run out. Once allowed, Player One may use ${accountName} automatically.`,
+            outro: "Switch any use off here at any time. What is already charged stays charged.",
+          }}
+          onConfirm={() => {
+            setAskingPaidExtraAll(false);
+            void allowHeldPaidExtra();
           }}
         />
       ) : null}

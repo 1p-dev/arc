@@ -100,7 +100,7 @@ function readYes(raw: unknown): HarnessPoolYes | undefined {
 
 /** A stored list, read leniently: an entry that is not one is left out, never the whole list. */
 export function parseHarnessPoolRecord(raw: unknown): HarnessPoolRecord | undefined {
-  if (!raw || typeof raw !== "object") {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return undefined;
   }
   const value = raw as Record<string, unknown>;
