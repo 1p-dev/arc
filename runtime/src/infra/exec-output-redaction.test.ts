@@ -296,6 +296,8 @@ describe("redacting secret-named KEY=value assignments in command output", () =>
     const output = [
       "> Authorization: Bearer fake-curl-bearer-token-99", // secret-scan-ok -- fixture
       "authorization: bearer fake-lower-bearer-99", // secret-scan-ok -- fixture
+      "Authorization: Bearer abc", // short Bearer token must still be redacted
+      "Authorization: Bearer true", // literal keyword as Bearer token must be redacted
       "Proxy-Authorization: BEARER fake-proxy-bearer-99", // secret-scan-ok -- fixture
       '{"Authorization": "Bearer fake-json-bearer-99"}', // secret-scan-ok -- fixture
       "origin\thttps://oauth2:fake-git-token-99@github.com/1p-dev/arc.git (fetch)", // secret-scan-ok -- fixture
@@ -303,9 +305,18 @@ describe("redacting secret-named KEY=value assignments in command output", () =>
       "DATABASE_URL=postgres://admin:fake-db-url-pw-99@db.internal:5432/app", // secret-scan-ok -- fixture
       "redis://:fake-redis-pw-99@cache.internal:6379/0", // secret-scan-ok -- fixture
       "https://user:password=fake-eq-pw-99@git.example/org/repo.git", // secret-scan-ok -- fixture
+      "https://user:pa,ss;1)2'3@git.example/org/repo.git", // secret-scan-ok -- fixture
+      "https://u1:fake-adj-1@a.example,https://u2:fake-adj-2@b.example", // secret-scan-ok -- fixture
+      "https://user:true@git.example/org/repo.git", // pii-ok -- fixture
       '{"password": "fake-json-pw-99", "apiKey": "fake-json-apikey-99", "api_key": "fake-json-snake-99", "token": "fake-json-tok-99", "secret": "fake-json-sec-99"}', // secret-scan-ok -- fixture
       '{"password": "fake\\"escaped-json-pw-99", "accessToken": "fake-access-tok-99"}', // secret-scan-ok -- fixture
+      '{"password": "true", "token": "null", "secret": "example", "apiKey": "/etc/secret-literal"}', // secret-scan-ok -- fixture
       "password: fake-yaml-pw-99", // secret-scan-ok -- fixture
+      "password: correct horse battery staple", // secret-scan-ok -- fixture
+      "password: multi word secret # prod comment", // secret-scan-ok -- fixture
+      "password: 'my''doubled-apostrophe-pw-99'", // secret-scan-ok -- fixture
+      "password: 'trailing-backslash-pw-99\\'", // secret-scan-ok -- fixture
+      'password: "true"', // quoted literal keyword YAML password
       "  api_key: fake-yaml-apikey-99 # inline comment", // secret-scan-ok -- fixture
       '  token: "fake-yaml-quoted-tok-99"', // secret-scan-ok -- fixture
       "  - secret: 'fake-yaml-single-sec-99'", // secret-scan-ok -- fixture
@@ -318,6 +329,8 @@ describe("redacting secret-named KEY=value assignments in command output", () =>
     for (const secret of [
       "fake-curl-bearer-token-99",
       "fake-lower-bearer-99",
+      "Bearer abc",
+      "Bearer true",
       "fake-proxy-bearer-99",
       "fake-json-bearer-99",
       "fake-git-token-99",
@@ -325,6 +338,10 @@ describe("redacting secret-named KEY=value assignments in command output", () =>
       "fake-db-url-pw-99",
       "fake-redis-pw-99",
       "fake-eq-pw-99",
+      "pa,ss;1)2'3",
+      "fake-adj-1",
+      "fake-adj-2",
+      "user:true@",
       "fake-json-pw-99",
       "fake-json-apikey-99",
       "fake-json-snake-99",
@@ -332,7 +349,16 @@ describe("redacting secret-named KEY=value assignments in command output", () =>
       "fake-json-sec-99",
       "escaped-json-pw-99",
       "fake-access-tok-99",
+      '"true"',
+      '"null"',
+      '"example"',
+      "/etc/secret-literal",
       "fake-yaml-pw-99",
+      "correct horse",
+      "battery staple",
+      "multi word secret",
+      "doubled-apostrophe-pw-99",
+      "trailing-backslash-pw-99",
       "fake-yaml-apikey-99",
       "fake-yaml-quoted-tok-99",
       "fake-yaml-single-sec-99",
@@ -354,10 +380,19 @@ describe("redacting secret-named KEY=value assignments in command output", () =>
     expect(redacted).toContain("redis://:[REDACTED:URL_PASSWORD]@cache.internal:6379/0");
     expect(redacted).toContain("https://user:[REDACTED:URL_PASSWORD]@git.example/org/repo.git");
     expect(redacted).toContain(
+      "https://u1:[REDACTED:URL_PASSWORD]@a.example,https://u2:[REDACTED:URL_PASSWORD]@b.example",
+    );
+    expect(redacted).toContain(
       '{"password": "[REDACTED:password]", "apiKey": "[REDACTED:apiKey]", "api_key": "[REDACTED:api_key]", "token": "[REDACTED:token]", "secret": "[REDACTED:secret]"}',
     );
     expect(redacted).toContain('{"password": "[REDACTED:password]", "accessToken": "[REDACTED:accessToken]"}');
+    expect(redacted).toContain(
+      '{"password": "[REDACTED:password]", "token": "[REDACTED:token]", "secret": "[REDACTED:secret]", "apiKey": "[REDACTED:apiKey]"}',
+    );
     expect(redacted).toContain("password: [REDACTED:password]");
+    expect(redacted).toContain("password: [REDACTED:password] # prod comment");
+    expect(redacted).toContain("password: '[REDACTED:password]'");
+    expect(redacted).toContain('password: "[REDACTED:password]"');
     expect(redacted).toContain("  api_key: [REDACTED:api_key] # inline comment");
     expect(redacted).toContain('  token: "[REDACTED:token]"');
     expect(redacted).toContain("  - secret: '[REDACTED:secret]'");
@@ -436,6 +471,7 @@ describe("redacting secret-named KEY=value assignments in command output", () =>
       '"a":'.repeat(16_384),
       `password:${" ".repeat(65_536)}`,
       " ".repeat(65_536) + "password: val",
+      `a${"0".repeat(65_536)}x=val`,
     ];
     for (const input of inputs) {
       const started = performance.now();

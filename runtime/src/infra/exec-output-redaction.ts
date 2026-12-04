@@ -80,8 +80,12 @@ export type OpenRedactedAssignment = {
   emittedMarker: boolean;
   /** True when the previous chunk ended on an odd backslash inside a quoted value. */
   escaped?: boolean;
-  /** Stop-character mode for unquoted values (defaults to `KEY=value` / Bearer delimiters). */
-  unquotedStop?: "default" | "yaml";
+  /** Value-scanning mode across chunks (defaults to `KEY=value` / Bearer delimiters). */
+  valueMode?: "default" | "yaml" | "url";
+  /** True when a YAML single-quoted string ended on `'` at EOF (could start `''`). */
+  pendingSingleQuote?: boolean;
+  /** True when an open unquoted YAML value ended on horizontal whitespace at EOF. */
+  yamlAfterSpace?: boolean;
 };
 
 export type RedactAssignmentsResult = {
@@ -89,8 +93,9 @@ export type RedactAssignmentsResult = {
   openAssignment: OpenRedactedAssignment | null;
   /**
    * Unredacted value prefix held back at EOF because it is too short to
-   * classify yet, starts a known credential, or is a partial URL credential
-   * before `@`; callers prepend this to the next chunk (or flush on exit).
+   * classify yet, starts a known credential, is a partial reference, or is a
+   * partial URL credential before `@`/host; callers prepend this to the next
+   * chunk (or flush on exit).
    */
   deferredTail: string;
 };
@@ -100,10 +105,12 @@ export type RedactAssignmentsResult = {
 const KEY_EQUALS_RE = /(?<![A-Za-z0-9_.-])(-{0,2})([A-Za-z_][A-Za-z0-9_.-]*)=/gu;
 const KEY_BOUNDARY_BEFORE = /[\s"'=;&|(,{[+?:]/u;
 const UNQUOTED_VALUE_STOP = /[\s"'`,;)&|]/u;
-const YAML_UNQUOTED_VALUE_STOP = /[\s"'`)]/u;
 const URL_SCHEME_RE = /(?<![A-Za-z0-9+.-])([A-Za-z][A-Za-z0-9+.-]{1,20}):\/\//gu;
-const URL_AUTH_STOP = /[\s/?#"'`,;)<>]/u;
+// RFC 3986 userinfo allows `,`, `;`, `)`, `'` (sub-delims); do not cut authority before `@` on them.
+const URL_AUTH_STOP = /[\s/?#"`<>]/u;
+const URL_HOST_START = /[A-Za-z0-9[\]]/u;
 const MAX_DEFERRED_URL_TAIL = 256;
+const MAX_DEFERRED_REF_TAIL = 128;
 const BEARER_HEADER_RE =
   /(?<![A-Za-z0-9_-])(?:Proxy-)?Authorization["']?[ \t]{0,16}[:=][ \t]{0,16}["']?Bearer[ \t]{1,16}/giu;
 const JSON_SECRET_FIELD_RE = /"([A-Za-z_][A-Za-z0-9_.-]{0,127})"[ \t]{0,16}:[ \t]{0,16}"/gu;
@@ -121,10 +128,13 @@ const SESSION_KEY_VALUE = /^agent:[A-Za-z0-9_-]+:/u;
 const FILESYSTEM_PATH_VALUE =
   /^(?:\.\.?\/|~\/|\/(?:etc|usr|var|opt|home|root|tmp|run|srv|mnt|media|lib|bin|sbin|dev|proc|sys|app|data|Users|Library|Applications|System|nix)\/[A-Za-z0-9._/-]+)$/u;
 const CODE_EXPRESSION_VALUE =
-  /^(?:(?:process\.env|import\.meta\.env|os\.environ|this|self|ctx|req|res|cfg|config|opts|options|params|args|env)\.[A-Za-z0-9_.$[\]()]+|[A-Za-z_$][A-Za-z0-9_$.]*\()$/u;
+  /^(?:(?:process\.env|import\.meta\.env|os\.environ|this|self|ctx|req|res|cfg|config|opts|options|params|args|env)\.[A-Za-z0-9_.$[\]()]+|[A-Za-z_$][A-Za-z0-9_$.]*\((?:[^()\r\n]{0,80}\))?)$/u;
 const NUMERIC_LITERAL = /^-?\d+(?:\.\d+)?$/u;
 const SIMPLE_IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/u;
 const YAML_BLOCK_SCALAR_INDICATOR = /^[|>][+-]?\d*$/u;
+const PARTIAL_SHELL_VAR_REF = /^\$(?:\{[^}\r\n]{0,126}\}?|env(?::[A-Za-z0-9_]{0,120})?|[A-Z][A-Z0-9_]{0,126})?$/u;
+const PARTIAL_VAULT_REF = /^vault:(?:\{[^{}\r\n]{0,120}\}?|[A-Za-z0-9._:/-]{0,120})$/iu;
+const PARTIAL_ANGLE_PLACEHOLDER = /^<(?:[A-Za-z][A-Za-z0-9_ .:-]{0,63}>?)?$/u;
 const NON_SECRET_LITERALS = new Set([
   "true",
   "false",
@@ -169,12 +179,14 @@ function isStructuredSecretKey(name: string): boolean {
   return isCredentialEnvironmentKey(name.replace(/([a-z0-9])([A-Z])/gu, "$1_$2"));
 }
 
-function isAlreadyRedactedOrPlaceholder(value: string): boolean {
+function isRedactedMarkerOrCompleteRef(value: string): boolean {
   if (
     value.startsWith("[REDACTED:") ||
     value === "[REDACTED]" ||
     value === "[masked]" ||
     value === "***" ||
+    value === "..." ||
+    value === "…" ||
     value === "__REDACTED__" ||
     value === "__PLAYER_ONE_REDACTED__" ||
     value === "<redacted>"
@@ -184,18 +196,64 @@ function isAlreadyRedactedOrPlaceholder(value: string): boolean {
   return (
     VAULT_REF_VALUE.test(value) ||
     SHELL_VAR_EXPANSION_VALUE.test(value) ||
-    ANGLE_PLACEHOLDER_VALUE.test(value) ||
-    SESSION_KEY_VALUE.test(value) ||
-    FILESYSTEM_PATH_VALUE.test(value) ||
-    CODE_EXPRESSION_VALUE.test(value)
+    ANGLE_PLACEHOLDER_VALUE.test(value)
   );
+}
+
+/**
+ * True when an unterminated EOF value (bounded to `MAX_DEFERRED_REF_TAIL`)
+ * could be an incomplete or still-growing reference/marker across chunks so
+ * streaming holds it briefly instead of irreversibly masking genuine refs or
+ * leaking spoofed prefixes like `${x}realsecret`.
+ */
+function isDeferrableRefPrefix(value: string): boolean {
+  if (!value || value.length > MAX_DEFERRED_REF_TAIL) {
+    return false;
+  }
+  const ch = value[0];
+  if (ch === "$") {
+    return PARTIAL_SHELL_VAR_REF.test(value);
+  }
+  if (ch === "<") {
+    return PARTIAL_ANGLE_PLACEHOLDER.test(value);
+  }
+  if (ch === "*") {
+    return value === "*" || value === "**" || value === "***";
+  }
+  if (ch === "[") {
+    return "[REDACTED:".startsWith(value) || (value.startsWith("[REDACTED:") && !value.includes("]"));
+  }
+  if (ch === "v" || ch === "V") {
+    const lower = value.toLowerCase();
+    return "vault:".startsWith(lower) || PARTIAL_VAULT_REF.test(value);
+  }
+  return false;
+}
+
+function shouldPreserveBearerValue(value: string): boolean {
+  if (!value) {
+    return true;
+  }
+  return isRedactedMarkerOrCompleteRef(value);
+}
+
+function shouldPreserveQuotedSecretValue(value: string): boolean {
+  if (!value) {
+    return true;
+  }
+  return isRedactedMarkerOrCompleteRef(value) || SESSION_KEY_VALUE.test(value);
 }
 
 function shouldPreserveAssignmentValue(value: string, name: string, quote: '"' | "'" | null): boolean {
   if (!value) {
     return true;
   }
-  if (isAlreadyRedactedOrPlaceholder(value)) {
+  if (
+    isRedactedMarkerOrCompleteRef(value) ||
+    SESSION_KEY_VALUE.test(value) ||
+    FILESYSTEM_PATH_VALUE.test(value) ||
+    CODE_EXPRESSION_VALUE.test(value)
+  ) {
     return true;
   }
   const lower = value.toLowerCase();
@@ -213,14 +271,19 @@ function shouldPreserveAssignmentValue(value: string, name: string, quote: '"' |
   return false;
 }
 
-function shouldPreserveUrlPassword(value: string): boolean {
-  if (!value) {
-    return true;
+function isTypeScriptTypeAnnotation(core: string): boolean {
+  const parts = core.split(/[|&]/u);
+  for (const part of parts) {
+    const trimmed = part.trim().toLowerCase();
+    if (!trimmed) {
+      return false;
+    }
+    const base = trimmed.endsWith("[]") ? trimmed.slice(0, -2) : trimmed;
+    if (!YAML_NON_SECRET_UNQUOTED_LITERALS.has(base) && !NON_SECRET_LITERALS.has(base)) {
+      return false;
+    }
   }
-  if (isAlreadyRedactedOrPlaceholder(value)) {
-    return true;
-  }
-  return NON_SECRET_LITERALS.has(value.toLowerCase());
+  return parts.length > 0;
 }
 
 function shouldPreserveYamlValue(value: string, name: string, quote: '"' | "'" | null): boolean {
@@ -228,7 +291,7 @@ function shouldPreserveYamlValue(value: string, name: string, quote: '"' | "'" |
     return true;
   }
   if (quote !== null) {
-    return shouldPreserveAssignmentValue(value, name, quote);
+    return shouldPreserveQuotedSecretValue(value);
   }
   const first = value[0];
   if (first === "{" || first === "[" || first === "#" || first === "*" || first === "&") {
@@ -239,37 +302,108 @@ function shouldPreserveYamlValue(value: string, name: string, quote: '"' | "'" |
   }
   // In JS/TS source read via `cat`/`git diff`, object properties and type fields
   // (`password: hashedPassword,`, `password: string;`, `apiKey: config.apiKey,`)
-  // end with `,` or `;` right after an identifier, type keyword, or expression.
+  // end with `,` or `;` right after an identifier, type annotation, or expression.
   const trailingPunct = value.endsWith(",") || value.endsWith(";");
-  const core = trailingPunct ? value.slice(0, -1) : value;
+  const core = trailingPunct ? value.slice(0, -1).trimEnd() : value;
   if (!core) {
     return true;
   }
   if (trailingPunct && SIMPLE_IDENTIFIER.test(core)) {
     return true;
   }
-  const lower = core.toLowerCase();
-  const baseType = lower.endsWith("[]") ? lower.slice(0, -2) : lower;
-  if (YAML_NON_SECRET_UNQUOTED_LITERALS.has(baseType) || NUMERIC_LITERAL.test(core)) {
+  if (isTypeScriptTypeAnnotation(core) || NUMERIC_LITERAL.test(core)) {
     return true;
   }
   return shouldPreserveAssignmentValue(core, name, null);
 }
+
+type ValueEndResult = {
+  end: number;
+  escaped: boolean;
+  pendingSingleQuote: boolean;
+  endedWithSpace: boolean;
+};
 
 function findValueEnd(
   text: string,
   start: number,
   quote: '"' | "'" | null,
   startEscaped = false,
-  unquotedStop: "default" | "yaml" = "default",
-): { end: number; escaped: boolean } {
-  const stopRe = unquotedStop === "yaml" ? YAML_UNQUOTED_VALUE_STOP : UNQUOTED_VALUE_STOP;
+  valueMode: "default" | "yaml" | "url" = "default",
+  allowPendingSingleQuote = false,
+  yamlStartAfterSpace = false,
+): ValueEndResult {
+  if (valueMode === "url") {
+    let index = start;
+    while (index < text.length) {
+      const ch = text[index];
+      if (ch === "@" || ch === "\r" || ch === "\n" || URL_AUTH_STOP.test(ch)) {
+        return { end: index, escaped: false, pendingSingleQuote: false, endedWithSpace: false };
+      }
+      index += 1;
+    }
+    return { end: index, escaped: false, pendingSingleQuote: false, endedWithSpace: false };
+  }
+
+  if (quote !== null && valueMode === "yaml" && quote === "'") {
+    // YAML single-quoted scalars escape `'` by doubling (`''`) and treat `\` literally.
+    let index = start;
+    while (index < text.length) {
+      const ch = text[index];
+      if (ch === "\r" || ch === "\n") {
+        return { end: index, escaped: false, pendingSingleQuote: false, endedWithSpace: false };
+      }
+      if (ch === "'") {
+        if (index + 1 < text.length) {
+          if (text[index + 1] === "'") {
+            index += 2;
+            continue;
+          }
+          return { end: index, escaped: false, pendingSingleQuote: false, endedWithSpace: false };
+        }
+        return {
+          end: index,
+          escaped: false,
+          pendingSingleQuote: allowPendingSingleQuote,
+          endedWithSpace: false,
+        };
+      }
+      index += 1;
+    }
+    return { end: index, escaped: false, pendingSingleQuote: false, endedWithSpace: false };
+  }
+
+  if (quote === null && valueMode === "yaml") {
+    // Unquoted YAML plain scalars run to EOL or a real inline comment (`[ \t]+#`).
+    let index = start;
+    let prevSpace = yamlStartAfterSpace;
+    while (index < text.length) {
+      const ch = text[index];
+      if (ch === "\r" || ch === "\n" || (ch === "#" && prevSpace)) {
+        let end = index;
+        while (end > start && (text[end - 1] === " " || text[end - 1] === "\t")) {
+          end -= 1;
+        }
+        return { end, escaped: false, pendingSingleQuote: false, endedWithSpace: false };
+      }
+      prevSpace = ch === " " || ch === "\t";
+      index += 1;
+    }
+    let end = index;
+    if (!allowPendingSingleQuote) {
+      while (end > start && (text[end - 1] === " " || text[end - 1] === "\t")) {
+        end -= 1;
+      }
+    }
+    return { end, escaped: false, pendingSingleQuote: false, endedWithSpace: prevSpace };
+  }
+
   let index = start;
   let escaped = startEscaped;
   while (index < text.length) {
     const ch = text[index];
     if (ch === "\r" || ch === "\n") {
-      return { end: index, escaped: false };
+      return { end: index, escaped: false, pendingSingleQuote: false, endedWithSpace: false };
     }
     if (quote !== null) {
       if (escaped) {
@@ -283,20 +417,21 @@ function findValueEnd(
         continue;
       }
       if (ch === quote) {
-        return { end: index, escaped: false };
+        return { end: index, escaped: false, pendingSingleQuote: false, endedWithSpace: false };
       }
-    } else if (stopRe.test(ch)) {
-      return { end: index, escaped: false };
+    } else if (UNQUOTED_VALUE_STOP.test(ch)) {
+      return { end: index, escaped: false, pendingSingleQuote: false, endedWithSpace: false };
     }
     index += 1;
   }
-  return { end: index, escaped };
+  return { end: index, escaped, pendingSingleQuote: false, endedWithSpace: false };
 }
 
 /**
  * Continue redacting an assignment whose value was still open at the end of
  * the previous output chunk, consuming continuation characters up to its
- * terminator (whitespace/delimiter/newline, or the matching unescaped quote).
+ * terminator (whitespace/delimiter/newline, `@` for URLs, inline comment for
+ * YAML, or the matching unescaped quote).
  */
 export function consumeOpenCredentialAssignment(
   text: string,
@@ -305,36 +440,71 @@ export function consumeOpenCredentialAssignment(
   if (!text) {
     return { text, openAssignment: open };
   }
+  const mode = open.valueMode ?? "default";
   let quote = open.quote;
   let scanStart = 0;
   let leadingQuote = "";
-  if (!open.emittedMarker && quote === null && (text[0] === '"' || text[0] === "'")) {
+  if (open.pendingSingleQuote) {
+    if (text[0] === "'") {
+      scanStart = 1;
+    } else {
+      return { text: `'${text}`, openAssignment: null };
+    }
+  } else if (!open.emittedMarker && quote === null && mode !== "url" && (text[0] === '"' || text[0] === "'")) {
     quote = text[0];
     leadingQuote = text[0];
     scanStart = 1;
   }
-  const stopMode = open.unquotedStop ?? "default";
-  const { end, escaped } = findValueEnd(text, scanStart, quote, open.escaped === true, stopMode);
+  const { end, escaped, pendingSingleQuote, endedWithSpace } = findValueEnd(
+    text,
+    scanStart,
+    quote,
+    open.escaped === true,
+    mode,
+    true,
+    open.yamlAfterSpace === true,
+  );
   const consumed = text.slice(scanStart, end);
-  const rest = text.slice(end);
-  const reachedEof = end === text.length;
-  if (consumed.length === 0) {
+  const rest = pendingSingleQuote ? "" : text.slice(end);
+  const reachedEof = end === text.length || pendingSingleQuote;
+  if (consumed.length === 0 && !pendingSingleQuote) {
     return {
       text,
       openAssignment: reachedEof && leadingQuote ? { ...open, quote, emittedMarker: false } : null,
     };
   }
   const shouldPreserve =
-    stopMode === "yaml"
+    mode === "yaml"
       ? shouldPreserveYamlValue(consumed, open.name, quote)
-      : shouldPreserveAssignmentValue(consumed, open.name, quote);
+      : mode === "url"
+        ? false
+        : open.name === "BEARER"
+          ? shouldPreserveBearerValue(consumed)
+          : quote !== null
+            ? shouldPreserveQuotedSecretValue(consumed)
+            : shouldPreserveAssignmentValue(consumed, open.name, quote);
   if (!open.emittedMarker && !reachedEof && shouldPreserve) {
     return { text, openAssignment: null };
+  }
+  if (!open.emittedMarker && consumed.length === 0 && pendingSingleQuote) {
+    return {
+      text: leadingQuote,
+      openAssignment: { ...open, quote, emittedMarker: false, pendingSingleQuote: true },
+    };
   }
   const prefix = open.emittedMarker ? "" : `${leadingQuote}${redactionMarker(open.name)}`;
   return {
     text: `${prefix}${rest}`,
-    openAssignment: reachedEof ? { ...open, quote, emittedMarker: true, escaped } : null,
+    openAssignment: reachedEof
+      ? {
+          ...open,
+          quote,
+          emittedMarker: true,
+          escaped,
+          pendingSingleQuote,
+          yamlAfterSpace: endedWithSpace,
+        }
+      : null,
   };
 }
 
@@ -344,6 +514,7 @@ function redactUrlCredentials(text: string, canDefer: boolean): RedactAssignment
   }
   let out = "";
   let cursor = 0;
+  let openAssignment: OpenRedactedAssignment | null = null;
   let deferredTail = "";
   URL_SCHEME_RE.lastIndex = 0;
 
@@ -366,48 +537,96 @@ function redactUrlCredentials(text: string, canDefer: boolean): RedactAssignment
       i += 1;
     }
     const authEnd = i;
-    URL_SCHEME_RE.lastIndex = authEnd;
+    // If authority stopped at `/` of an adjacent `scheme://` (for example URLs
+    // separated by `,` or `;`), rewind to the next scheme start (bounded O(1)).
+    let nextSearch = authEnd;
+    if (
+      authEnd < text.length &&
+      text[authEnd] === "/" &&
+      text[authEnd + 1] === "/" &&
+      authEnd > authStart &&
+      text[authEnd - 1] === ":"
+    ) {
+      let schemePos = authEnd - 1;
+      const limit = Math.max(authStart, authEnd - 22);
+      while (schemePos > limit && /[A-Za-z0-9+.-]/u.test(text[schemePos - 1])) {
+        schemePos -= 1;
+      }
+      nextSearch = schemePos;
+    }
 
     if (firstColon === -1) {
-      continue;
-    }
-    if (lastAt === -1) {
-      // Hold back a bounded `scheme://user:partial` tail at EOF while streaming
-      // until `@`, `/`, whitespace, or process exit resolves password vs port.
-      const partialStart = firstColon + 1;
-      const partialLen = authEnd - partialStart;
-      if (
-        canDefer &&
-        authEnd === text.length &&
-        text[authStart] !== "[" &&
-        partialLen > 0 &&
-        partialLen <= MAX_DEFERRED_URL_TAIL
-      ) {
-        out += text.slice(cursor, partialStart);
-        deferredTail = text.slice(partialStart);
-        cursor = text.length;
-        break;
-      }
-      continue;
-    }
-    if (lastAt <= firstColon || lastAt + 1 >= authEnd) {
+      URL_SCHEME_RE.lastIndex = nextSearch;
       continue;
     }
     const passwordStart = firstColon + 1;
+    const reachedEof = authEnd === text.length;
+
+    if (lastAt === -1) {
+      const partialLen = authEnd - passwordStart;
+      if (canDefer && reachedEof && text[authStart] !== "[" && partialLen > 0) {
+        if (partialLen <= MAX_DEFERRED_URL_TAIL) {
+          // Hold back a bounded `scheme://user:partial` tail at EOF while streaming
+          // until `@`, `/`, whitespace, or process exit resolves password vs port.
+          out += text.slice(cursor, passwordStart);
+          deferredTail = text.slice(passwordStart);
+          cursor = text.length;
+          break;
+        }
+        // Fail closed past 256 chars: never a valid host:port (ports are 1-5 digits),
+        // and releasing undecided bytes would leak long split URL passwords to polls.
+        out += text.slice(cursor, passwordStart);
+        out += redactionMarker("URL_PASSWORD");
+        openAssignment = { name: "URL_PASSWORD", quote: null, emittedMarker: true, valueMode: "url" };
+        cursor = text.length;
+        break;
+      }
+      URL_SCHEME_RE.lastIndex = nextSearch;
+      continue;
+    }
+
+    // Chunk ended right at `@` before the first host byte arrived: hold or mask fail-closed.
+    if (lastAt + 1 === authEnd) {
+      if (canDefer && reachedEof && lastAt > firstColon) {
+        const password = text.slice(passwordStart, lastAt);
+        if (!shouldPreserveQuotedSecretValue(password)) {
+          const tailLen = authEnd - passwordStart;
+          if (tailLen <= MAX_DEFERRED_URL_TAIL) {
+            out += text.slice(cursor, passwordStart);
+            deferredTail = text.slice(passwordStart);
+            cursor = text.length;
+            break;
+          }
+          out += text.slice(cursor, passwordStart);
+          out += redactionMarker("URL_PASSWORD");
+          cursor = lastAt;
+          break;
+        }
+      }
+      URL_SCHEME_RE.lastIndex = nextSearch;
+      continue;
+    }
+
+    if (lastAt <= firstColon || !URL_HOST_START.test(text[lastAt + 1])) {
+      URL_SCHEME_RE.lastIndex = nextSearch;
+      continue;
+    }
     const password = text.slice(passwordStart, lastAt);
-    if (shouldPreserveUrlPassword(password)) {
+    if (shouldPreserveQuotedSecretValue(password)) {
+      URL_SCHEME_RE.lastIndex = Math.min(nextSearch, lastAt + 1);
       continue;
     }
     out += text.slice(cursor, passwordStart);
     out += redactionMarker("URL_PASSWORD");
     cursor = lastAt;
+    URL_SCHEME_RE.lastIndex = lastAt + 1;
   }
 
   if (cursor === 0) {
-    return { text, openAssignment: null, deferredTail };
+    return { text, openAssignment, deferredTail };
   }
   out += text.slice(cursor);
-  return { text: out, openAssignment: null, deferredTail };
+  return { text: out, openAssignment, deferredTail };
 }
 
 type MatchSpec = {
@@ -418,7 +637,8 @@ type MatchSpec = {
 
 type ValuePassConfig = {
   regex: RegExp;
-  unquotedStop?: "default" | "yaml";
+  valueMode?: "default" | "yaml";
+  deferShortUnquoted?: boolean;
   preserve: (value: string, name: string, quote: '"' | "'" | null) => boolean;
   extract: (text: string, match: RegExpExecArray) => MatchSpec | null;
 };
@@ -430,7 +650,8 @@ function runValueRedactionPass(
   allowEofState: boolean,
   skipTruncatedEof: boolean,
 ): RedactAssignmentsResult {
-  const stopMode = config.unquotedStop ?? "default";
+  const mode = config.valueMode ?? "default";
+  const canDefer = allowEofState && deferKnown !== undefined;
   let out = "";
   let cursor = 0;
   let openAssignment: OpenRedactedAssignment | null = null;
@@ -447,16 +668,41 @@ function runValueRedactionPass(
       continue;
     }
     const { name, quote, valueStart } = spec;
-    const { end: valueEnd, escaped } = findValueEnd(text, valueStart, quote, false, stopMode);
+    const { end: valueEnd, escaped, pendingSingleQuote, endedWithSpace } = findValueEnd(
+      text,
+      valueStart,
+      quote,
+      false,
+      mode,
+      allowEofState,
+      mode === "yaml",
+    );
     const value = text.slice(valueStart, valueEnd);
-    const reachedEof = valueEnd === text.length;
+    const reachedEof = valueEnd === text.length || pendingSingleQuote;
 
     if (value.length === 0) {
       if (reachedEof && allowEofState) {
-        openAssignment =
-          stopMode === "yaml"
-            ? { name, quote, emittedMarker: false, unquotedStop: "yaml" }
-            : { name, quote, emittedMarker: false };
+        if (pendingSingleQuote) {
+          out += text.slice(cursor, valueEnd);
+          cursor = text.length;
+          openAssignment = {
+            name,
+            quote,
+            emittedMarker: false,
+            valueMode: "yaml",
+            pendingSingleQuote: true,
+          };
+          break;
+        }
+        // When streaming with `lineTail` (canDefer) and the key fits inside the
+        // tail window, leave `openAssignment` null so chunk 2 re-parses the full
+        // prefix + value (enabling ref deferral and quote adoption seamlessly).
+        if (!canDefer || match[0].length > 200) {
+          openAssignment =
+            mode === "yaml"
+              ? { name, quote, emittedMarker: false, valueMode: "yaml" }
+              : { name, quote, emittedMarker: false };
+        }
       }
       continue;
     }
@@ -465,9 +711,10 @@ function runValueRedactionPass(
     }
     if (
       reachedEof &&
-      allowEofState &&
-      deferKnown !== undefined &&
-      ((quote === null && value.length < MIN_ASSIGNMENT_SECRET_LENGTH) ||
+      canDefer &&
+      !pendingSingleQuote &&
+      ((config.deferShortUnquoted === true && quote === null && value.length < MIN_ASSIGNMENT_SECRET_LENGTH) ||
+        isDeferrableRefPrefix(value) ||
         deferKnown.some((credential) => credential.value.startsWith(value)))
     ) {
       out += text.slice(cursor, valueStart);
@@ -482,12 +729,20 @@ function runValueRedactionPass(
 
     out += text.slice(cursor, valueStart);
     out += redactionMarker(name);
-    cursor = valueEnd;
-    config.regex.lastIndex = valueEnd;
+    cursor = pendingSingleQuote ? text.length : valueEnd;
+    config.regex.lastIndex = cursor;
     if (reachedEof && allowEofState) {
       openAssignment =
-        stopMode === "yaml"
-          ? { name, quote, emittedMarker: true, escaped, unquotedStop: "yaml" }
+        mode === "yaml"
+          ? {
+              name,
+              quote,
+              emittedMarker: true,
+              escaped,
+              valueMode: "yaml",
+              pendingSingleQuote,
+              yamlAfterSpace: endedWithSpace,
+            }
           : { name, quote, emittedMarker: true, escaped };
     }
   }
@@ -501,7 +756,8 @@ function runValueRedactionPass(
 
 const BEARER_PASS: ValuePassConfig = {
   regex: BEARER_HEADER_RE,
-  preserve: shouldPreserveAssignmentValue,
+  deferShortUnquoted: false,
+  preserve: (value) => shouldPreserveBearerValue(value),
   extract: (_text, match) => ({
     name: "BEARER",
     quote: null,
@@ -511,7 +767,8 @@ const BEARER_PASS: ValuePassConfig = {
 
 const JSON_PASS: ValuePassConfig = {
   regex: JSON_SECRET_FIELD_RE,
-  preserve: shouldPreserveAssignmentValue,
+  deferShortUnquoted: false,
+  preserve: (value) => shouldPreserveQuotedSecretValue(value),
   extract: (text, match) => {
     const prev = match.index > 0 ? text[match.index - 1] : "";
     if (prev !== "" && !JSON_KEY_BOUNDARY_BEFORE.test(prev)) {
@@ -528,7 +785,8 @@ const JSON_PASS: ValuePassConfig = {
 function makeYamlPass(startsAtLineStart: boolean): ValuePassConfig {
   return {
     regex: startsAtLineStart ? YAML_SECRET_FIELD_LINE_START_RE : YAML_SECRET_FIELD_AFTER_NL_RE,
-    unquotedStop: "yaml",
+    valueMode: "yaml",
+    deferShortUnquoted: true,
     preserve: shouldPreserveYamlValue,
     extract: (text, match) => {
       const name = match[1];
@@ -545,6 +803,7 @@ function makeYamlPass(startsAtLineStart: boolean): ValuePassConfig {
 
 const KEY_EQUALS_PASS: ValuePassConfig = {
   regex: KEY_EQUALS_RE,
+  deferShortUnquoted: true,
   preserve: shouldPreserveAssignmentValue,
   extract: (text, match) => {
     const leadingDashes = match[1];

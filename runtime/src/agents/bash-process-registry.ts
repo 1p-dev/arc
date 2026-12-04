@@ -397,7 +397,14 @@ function flushHeldStreamRedaction(session: ProcessSession) {
   const credentials = knownCredentials();
   for (const stream of ["stdout", "stderr"] as const) {
     const state = streams[stream];
-    if (!state || !state.held) {
+    if (!state) {
+      continue;
+    }
+    if (state.openAssignment?.pendingSingleQuote) {
+      state.openAssignment = null;
+      applyRedactedStreamOutput(session, stream, "'", "");
+    }
+    if (!state.held) {
       continue;
     }
     const { emit, removedPrior } = redactStreamChunk(state, "", credentials, true);
