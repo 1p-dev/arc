@@ -134,4 +134,39 @@ describe("providers tool clear_cooldown shared-router approval", () => {
     expect(String(result.note)).toContain("no cooldown-clear hook");
     expect(String(result.note)).toContain("not checked");
   });
+
+  it("raises the operator approval card for a local (127.0.0.1) router and only executes after Allow", async () => {
+    mocks.request
+      .mockResolvedValueOnce({
+        ok: true,
+        cleared: ["google-antigravity:via:cliproxy:a2"],
+        routerHolds: [
+          {
+            profileId: "google-antigravity:via:cliproxy:a2",
+            routerStillHolding: true,
+            requiresConfirm: true,
+            note: "Arc cleared its own cooldowns, but clearing cooldown on CLIProxyAPI requires operator approval (briefly disables and re-enables the account on the router).",
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        cleared: ["google-antigravity:via:cliproxy:a2"],
+      });
+    mocks.raiseTakeOnApprovalCard.mockResolvedValue("yes");
+
+    const tool = createProvidersTool({ agentId: "main", sessionKey: "agent:main:webchat:1" });
+    const result = (await tool.execute("call-local", {
+      action: "clear_cooldown",
+      profileId: "google-antigravity:via:cliproxy:a2",
+    })) as Record<string, unknown>;
+
+    expect(result.status).toBe("ok");
+    expect(mocks.raiseTakeOnApprovalCard).toHaveBeenCalledTimes(1);
+    expect(mocks.request).toHaveBeenCalledTimes(2);
+    const retryPayload = mocks.request.mock.calls[1]?.[1] as { sharedRouterApprovalToken?: string };
+    expect(typeof retryPayload.sharedRouterApprovalToken).toBe("string");
+    const approved = consumeSharedRouterClearApproval(retryPayload.sharedRouterApprovalToken!);
+    expect(approved ? [...approved] : null).toEqual(["google-antigravity:via:cliproxy:a2"]);
+  });
 });

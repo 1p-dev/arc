@@ -279,7 +279,7 @@ describe("cooldowns RPC handlers (per-account)", () => {
     };
     registerVirtualAccountAdapter(stubAdapter);
 
-    const res = await invoke("cooldowns.clear", { profileId: "anthropic:via:cliproxy:a1" });
+    const res = await invoke("cooldowns.clear", { profileId: "anthropic:via:cliproxy:a1" }, makeOperatorClient());
     expect(res.ok).toBe(true);
     expect(clearCooldownSpy).toHaveBeenCalledTimes(1);
     expect(res.payload).toEqual({
@@ -376,14 +376,14 @@ describe("cooldowns RPC handlers (per-account)", () => {
       clearCooldown: clearCooldownSpy,
     });
 
-    // 1. Agent/loopback client spoofing confirmSharedRouter=true MUST NOT authorise shared-router clear.
+    // 1. Agent/loopback client spoofing confirmSharedRouter=true MUST NOT invoke adapter.clearCooldown at all.
     const spoofed = await invoke(
       "cooldowns.clear",
       { profileId: "anthropic:via:cliproxy:a1", confirmSharedRouter: true },
       makeLoopbackAgentClient(),
     );
     expect(spoofed.ok).toBe(true);
-    expect(clearCooldownSpy).toHaveBeenLastCalledWith(expect.anything(), virtualCred.via, undefined);
+    expect(clearCooldownSpy).not.toHaveBeenCalled();
     expect(
       (spoofed.payload as { routerHolds?: Array<{ requiresConfirm?: boolean }> }).routerHolds?.[0]?.requiresConfirm,
     ).toBe(true);
@@ -395,12 +395,13 @@ describe("cooldowns RPC handlers (per-account)", () => {
       makeOperatorClient(),
     );
     expect(opRes.ok).toBe(true);
+    expect(clearCooldownSpy).toHaveBeenCalledTimes(1);
     expect(clearCooldownSpy).toHaveBeenLastCalledWith(expect.anything(), virtualCred.via, {
       confirmSharedRouter: true,
     });
     expect((opRes.payload as { routerHolds?: unknown }).routerHolds).toBeUndefined();
 
-    // 3. Loopback client with a server-issued one-shot approval token SUCCEEDS ONCE, and replay FAILS.
+    // 3. Loopback client with a server-issued one-shot approval token SUCCEEDS ONCE, and replay does NOT call adapter.
     const { token } = issueSharedRouterClearApproval({ profileIds: ["anthropic:via:cliproxy:a1"] });
     const redeemed = await invoke(
       "cooldowns.clear",
@@ -408,6 +409,7 @@ describe("cooldowns RPC handlers (per-account)", () => {
       makeLoopbackAgentClient(),
     );
     expect(redeemed.ok).toBe(true);
+    expect(clearCooldownSpy).toHaveBeenCalledTimes(2);
     expect(clearCooldownSpy).toHaveBeenLastCalledWith(expect.anything(), virtualCred.via, {
       confirmSharedRouter: true,
     });
@@ -419,12 +421,79 @@ describe("cooldowns RPC handlers (per-account)", () => {
       makeLoopbackAgentClient(),
     );
     expect(replayed.ok).toBe(true);
-    expect(clearCooldownSpy).toHaveBeenLastCalledWith(expect.anything(), virtualCred.via, undefined);
+    expect(clearCooldownSpy).toHaveBeenCalledTimes(2);
     expect(
       (replayed.payload as { routerHolds?: Array<{ requiresConfirm?: boolean }> }).routerHolds?.[0]?.requiresConfirm,
     ).toBe(true);
 
-    // 4. Adapter without clearCooldown hook reports plainly that upstream router state was not checked.
+    // 4. Local (127.0.0.1) router: unapproved agent call STILL must NOT call adapter.clearCooldown,
+    // while a direct trusted operator call clears in one step without double-confirming.
+    mocks.resolveVirtualAccountUsageAuthForProfile.mockResolvedValue({
+      provider: "anthropic",
+      token: "mgmt-secret", // secret-scan-ok: inert fixture
+      profileId: "anthropic:via:cliproxy:a1",
+      virtualAccount: {
+        via: virtualCred.via,
+        connectionProviderId: "cliproxy",
+        baseUrl: "http://127.0.0.1:8317",
+        routerRoot: "http://127.0.0.1:8317",
+        upstreamProvider: "anthropic",
+        accountKind: "subscription",
+      },
+    });
+    const localClearSpy = vi.fn(async () => ({ cleared: true, routerStillHolding: false }));
+    clearVirtualAccountAdaptersForTests();
+    registerVirtualAccountAdapter({
+      id: "cliproxy",
+      listAccounts: async () => [],
+      nameAccounts: async () => ({ ok: true, results: [] }),
+      prepareRequest: () => null,
+      fetchAccountUsage: async () => ({ provider: "anthropic", displayName: "Claude", windows: [] }),
+      classifyError: () => ({
+        kind: "upstream_error",
+        retryable: false,
+        reason: "test",
+        trace: { connectionProfileId: "cliproxy:default" },
+      }),
+      connectionHealth: () => ({ healthy: true }),
+      clearCooldown: localClearSpy,
+    });
+
+    const unapprovedLocal = await invoke(
+      "cooldowns.clear",
+      { profileId: "anthropic:via:cliproxy:a1" },
+      makeLoopbackAgentClient(),
+    );
+    expect(unapprovedLocal.ok).toBe(true);
+    expect(localClearSpy).not.toHaveBeenCalled();
+    expect(
+      (unapprovedLocal.payload as { routerHolds?: Array<{ requiresConfirm?: boolean }> }).routerHolds?.[0]
+        ?.requiresConfirm,
+    ).toBe(true);
+
+    // Direct operator call on a local 127.0.0.1 router clears in ONE step (without confirmSharedRouter).
+    const operatorLocal = await invoke(
+      "cooldowns.clear",
+      { profileId: "anthropic:via:cliproxy:a1" },
+      makeOperatorClient(),
+    );
+    expect(operatorLocal.ok).toBe(true);
+    expect(localClearSpy).toHaveBeenCalledTimes(1);
+    expect(localClearSpy).toHaveBeenLastCalledWith(expect.anything(), virtualCred.via, undefined);
+    expect((operatorLocal.payload as { routerHolds?: unknown }).routerHolds).toBeUndefined();
+
+    // Agent with a redeemed one-shot approval token on a local 127.0.0.1 router also succeeds once.
+    const { token: localToken } = issueSharedRouterClearApproval({ profileIds: ["anthropic:via:cliproxy:a1"] });
+    const approvedLocal = await invoke(
+      "cooldowns.clear",
+      { profileId: "anthropic:via:cliproxy:a1", sharedRouterApprovalToken: localToken },
+      makeLoopbackAgentClient(),
+    );
+    expect(approvedLocal.ok).toBe(true);
+    expect(localClearSpy).toHaveBeenCalledTimes(2);
+    expect((approvedLocal.payload as { routerHolds?: unknown }).routerHolds).toBeUndefined();
+
+    // 5. Adapter without clearCooldown hook reports plainly that upstream router state was not checked.
     clearVirtualAccountAdaptersForTests();
     registerVirtualAccountAdapter({
       id: "cliproxy",

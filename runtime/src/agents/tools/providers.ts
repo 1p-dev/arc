@@ -1219,7 +1219,7 @@ export function createProvidersTool(ctx?: {
               } else {
                 const accountList = confirmProfileIds.join(", ");
                 approvalOutcome = await raiseTakeOnApprovalCard({
-                  line: `Clear cooldown on remote/shared router for ${accountList} (briefly disables and re-enables the account for all router users)?`,
+                  line: `Clear cooldown on upstream router for ${accountList} (briefly disables and re-enables the account on the router)?`,
                   turn: ctx?.operatorDeviceTurn ?? { sessionKey, ...(requestedBy ? { agentId: requestedBy } : {}) },
                   ...(requestedBy ? { agentId: requestedBy } : {}),
                 });
@@ -1242,13 +1242,13 @@ export function createProvidersTool(ctx?: {
             let note: string;
             if (stillNeedsConfirm) {
               if (approvalOutcome === "busy") {
-                note = `Arc cleared its own cooldowns for ${scopeWords}, but its remote/shared router still holds it. ${TAKE_ON_CARD_BUSY}`;
+                note = `Arc cleared its own cooldowns for ${scopeWords}, but its upstream router still holds it. ${TAKE_ON_CARD_BUSY}`;
               } else if (approvalOutcome === "no") {
-                note = `Arc cleared its own cooldowns for ${scopeWords}, but the operator declined resetting the remote/shared router hold (see routerHolds).`;
+                note = `Arc cleared its own cooldowns for ${scopeWords}, but the operator declined resetting the upstream router hold (see routerHolds).`;
               } else if (approvalOutcome === "expired") {
-                note = `Arc cleared its own cooldowns for ${scopeWords}, but the operator approval card for resetting the remote/shared router hold expired (see routerHolds).`;
+                note = `Arc cleared its own cooldowns for ${scopeWords}, but the operator approval card for resetting the upstream router hold expired (see routerHolds).`;
               } else {
-                note = `Arc cleared its own cooldowns for ${scopeWords}, but resetting the remote/shared router hold requires direct operator approval (use Admin -> Accounts or retry from an operator chat).`;
+                note = `Arc cleared its own cooldowns for ${scopeWords}, but resetting the upstream router hold requires direct operator approval (use Admin -> Accounts or retry from an operator chat).`;
               }
             } else if (stillHolding) {
               note = `Arc cleared its own cooldowns for ${scopeWords}, but the upstream router is still holding it (see routerHolds).`;

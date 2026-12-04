@@ -190,6 +190,19 @@ export const cooldownsHandlers: GatewayRequestHandlers = {
           });
           continue;
         }
+        const tokenApproved = Boolean(approvedSharedRouterProfiles?.has(id));
+        // Upstream router cooldown resets mutate router state (disable/re-enable) on BOTH local
+        // (127.0.0.1) and remote/shared routers: require either a trusted operator caller or a
+        // redeemed one-shot operator approval token BEFORE invoking `adapter.clearCooldown`.
+        if (!trustedOperator && !tokenApproved) {
+          routerHolds.push({
+            profileId: id,
+            routerStillHolding: true,
+            requiresConfirm: true,
+            note: `Arc cleared its own cooldowns, but clearing cooldown on ${cred.via.label || cred.via.adapter} requires operator approval (briefly disables and re-enables the account on the router).`,
+          });
+          continue;
+        }
         try {
           const auth = await resolveVirtualAccountUsageAuthForProfile({ store, profileId: id });
           const virtual = auth?.virtualAccount;
@@ -221,8 +234,7 @@ export const cooldownsHandlers: GatewayRequestHandlers = {
             managementFetch: guarded.fetchFn,
             managementHeldUntil: guarded.heldUntil,
           };
-          const allowSharedRouterClear =
-            operatorConfirmedSharedRouter || Boolean(approvedSharedRouterProfiles?.has(id));
+          const allowSharedRouterClear = operatorConfirmedSharedRouter || tokenApproved;
           const clearedRouter = await adapter.clearCooldown(
             conn,
             cred.via,
