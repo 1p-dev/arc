@@ -476,10 +476,10 @@ export default function Timeline({
             }
           }
 
-          const barStyle: CSSProperties = {
-            left: `min(${leftPct}%, calc(100% - 8px))`,
-            width: `${widthPct}%`,
-          };
+          const clampEnd = rightPct >= 99 && widthPct < 4;
+          const barStyle: CSSProperties = clampEnd
+            ? { right: 0, width: `${widthPct}%` }
+            : { left: `${leftPct}%`, width: `${widthPct}%` };
 
           return (
             <div key={`r-${idx}`} className="uc-timeline-row" data-first={first ? "" : undefined}>

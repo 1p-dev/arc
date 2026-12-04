@@ -169,11 +169,15 @@ describe("Timeline: ISO calendar dates, groups, bars, milestones, and Today", ()
       rows: [
         { label: "Whole span", start: "2026-05-01", end: "2026-05-30", progress: 0.5 },
         { label: "Single day", start: "2026-05-15", end: "2026-05-15" },
+        { label: "Final day", start: "2026-05-30", end: "2026-05-30" },
       ],
     });
     expect(figure?.querySelector(".uc-timeline-bar-inner")?.textContent).toBe("50%");
-    const bars = [...(figure?.querySelectorAll(".uc-timeline-bar") ?? [])];
-    expect((bars[1] as HTMLElement).style.left).toContain("calc(100% - 8px)");
+    const bars = [...(figure?.querySelectorAll(".uc-timeline-bar") ?? [])] as HTMLElement[];
+    expect(bars[1]?.style.left).toMatch(/^46\./);
+    expect(bars[1]?.style.width).toMatch(/^3\./);
+    // Final 1-day bar anchors flush to the right edge so min-width: 8px never overflows.
+    expect(bars[2]?.style.right).toBe("0px");
   });
 
   it("staggers colliding schedule milestones into two tiers without overlapping", () => {

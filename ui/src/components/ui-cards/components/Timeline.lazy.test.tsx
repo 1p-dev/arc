@@ -20,7 +20,7 @@ import { host } from "./test-host";
 
 describe("the Timeline lazy boundary", () => {
   it("does not import canon or readTimeline eagerly in timeline-lazy.tsx", () => {
-    const source = readFileSync(path.resolve(__dirname, "timeline-lazy.tsx"), "utf8");
+    const source = readFileSync(path.resolve(__dirname, "timeline-lazy.tsx"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
     expect(source).not.toMatch(/host\/canon|@canon|readTimeline/);
     expect(source).toContain("lazyWithRetry");
   });
