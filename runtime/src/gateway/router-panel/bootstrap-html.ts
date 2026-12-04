@@ -11,7 +11,7 @@
 
 import { createHash } from "node:crypto";
 import { ROUTER_PANEL_PATH_PREFIX } from "../router-origin.js";
-import { DEFAULT_PINNED_MANAGEMENT_CENTER_SHA256, normalizePinnedSha256 } from "./config.js";
+import { normalizePinnedSha256 } from "./config.js";
 
 const MANAGEMENT_CENTER_ENC_PREFIX = "enc::v2::";
 const MANAGEMENT_CENTER_SECRET_SALT = "cli-proxy-api-webui::secure-storage";
@@ -21,20 +21,24 @@ export function sha256Hex(buffer: Uint8Array): string {
 }
 
 /**
- * True only when the raw upstream `management.html` SHA-256 matches either an
- * operator-pinned digest for this router instance or the built-in pinned
- * allowlist (`v1.27.2`).
+ * Validates `observedHex` against an optional operator-pinned `management.html` SHA-256 digest.
+ * - When `pinnedOverride` is provided, requires an exact 64-hex SHA-256 match (failing closed if malformed).
+ * - When `pinnedOverride` is omitted, no digest pin is enforced (version-aware Open Management verifies
+ *   router semver compatibility and structural HTML origin-isolation instead).
  */
 export function isAllowedPanelSha256(observedHex: string, pinnedOverride?: string): boolean {
   const normalizedObserved = normalizePinnedSha256(observedHex);
   if (!normalizedObserved) {
     return false;
   }
-  const normalizedOverride = normalizePinnedSha256(pinnedOverride);
-  if (normalizedOverride) {
-    return normalizedObserved === normalizedOverride;
+  if (pinnedOverride === undefined) {
+    return true;
   }
-  return DEFAULT_PINNED_MANAGEMENT_CENTER_SHA256.includes(normalizedObserved);
+  const normalizedOverride = normalizePinnedSha256(pinnedOverride);
+  if (!normalizedOverride) {
+    return false;
+  }
+  return normalizedObserved === normalizedOverride;
 }
 
 /**

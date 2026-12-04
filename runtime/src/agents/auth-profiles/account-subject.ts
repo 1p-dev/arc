@@ -17,6 +17,18 @@ import { describeProviderAccount, type DescribedProviderAccount } from "../../ca
 import { storedAccountIdentityForProfile } from "./accounts.js";
 import type { AuthProfileStore } from "./types.js";
 
+function readViaLabel(credential: unknown): string | undefined {
+  if (!credential || typeof credential !== "object") {
+    return undefined;
+  }
+  const via = (credential as { via?: unknown }).via;
+  if (!via || typeof via !== "object" || Array.isArray(via)) {
+    return undefined;
+  }
+  const label = (via as { label?: unknown }).label;
+  return typeof label === "string" && label.trim() ? label.trim() : undefined;
+}
+
 export function describeStoredProviderAccount(
   store: AuthProfileStore,
   profileId: string,
@@ -25,10 +37,12 @@ export function describeStoredProviderAccount(
   const credential = store.profiles[profileId]; // secret-scan-ok -- metadata only
   const email = storedAccountIdentityForProfile(store, profileId)?.email;
   const accountName = authProfileDisplayName(credential);
+  const viaLabel = readViaLabel(credential);
   return describeProviderAccount({
     provider,
     profileId,
     ...(accountName ? { accountName } : {}),
     ...(email ? { email } : {}),
+    ...(viaLabel ? { viaLabel } : {}),
   });
 }

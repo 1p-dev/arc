@@ -8,8 +8,11 @@
  * One account per computer, since the CLI keeps one sign-in per OS user and every agent on that computer shares it.
  *
  * - The provider id (e.g. `google-antigravity`) is kept apart from the harness id (`antigravity`) so the harness's own
- *   model names never read as a routable chat endpoint's.
- * - The account id is `<provider>:<nodeId>`, the Sidekick node that holds the sign-in.
+ *   model names never read as a routable chat endpoint's. Because routed virtual accounts (`<provider>:via:<adapter>:<prefix>`)
+ *   may share the same upstream provider id without being machine-held sign-ins, machine-only behaviour gates on
+ *   `credential.type === "machine"` (`isMachineSignInCredentialType`), not unconditionally on `provider`.
+ * - The Mode 2 account id is `<provider>:<nodeId>`, the Sidekick node that holds the sign-in; `:via:` virtual account
+ *   ids are never machine sign-in ids and are rejected by `nodeIdOfMachineSignInProfile`.
  * - Its status is what the last read on that computer said: `signed-in`, `needs-verifying` (the maker refused the
  *   account as not eligible until it is verified) or `expired` (the read failed on the sign-in).
  *
@@ -17,10 +20,10 @@
  * routes, never bills and is never resolved to a credential. This module imports nothing.
  */
 
-/** The provider of Google Antigravity's own sign-in, held on a computer. */
+/** The provider of Google Antigravity (shared by Mode 2 machine-held sign-ins and routed `:via:` accounts). */
 export const GOOGLE_ANTIGRAVITY_PROVIDER = "google-antigravity";
 
-/** Built-in seed list of providers whose accounts are sign-ins held on a computer. */
+/** Built-in seed list of providers that support Mode 2 sign-ins held on a computer (`credential.type === "machine"`). */
 export const MACHINE_SIGN_IN_PROVIDERS = [GOOGLE_ANTIGRAVITY_PROVIDER] as const;
 
 /** A provider id whose accounts are sign-ins held on a computer (open to extension-registered providers). */
@@ -45,8 +48,42 @@ function normalizeMachineSignInHarness(value: string | undefined): string | unde
   return normalized || undefined;
 }
 
-function isBuiltInMachineSignInProvider(normalized: string): boolean {
-  return (MACHINE_SIGN_IN_PROVIDERS as readonly string[]).includes(normalized);
+/** True when `value` is in the built-in seed list of providers that support Mode 2 machine-held sign-ins. */
+export function isBuiltInMachineSignInProvider(value: string | undefined): boolean {
+  const normalized = normalizeMachineSignInProvider(value);
+  return Boolean(normalized) && (MACHINE_SIGN_IN_PROVIDERS as readonly string[]).includes(normalized);
+}
+
+/**
+ * True only when a stored credential is a Mode 2 machine-held sign-in (`type === "machine"`).
+ * Gate machine-only behaviour on this predicate rather than unconditionally on a provider id,
+ * since routed `:via:` accounts can share the same upstream provider id.
+ */
+export function isMachineSignInCredentialType(
+  credential: { readonly type?: unknown; readonly provider?: unknown } | null | undefined,
+): boolean {
+  return credential?.type === "machine";
+}
+
+function isVirtualAccountTail(tail: string): boolean {
+  const normalized = tail.trim().toLowerCase();
+  return normalized === "via" || normalized.startsWith("via:") || normalized.includes(":via:");
+}
+
+/**
+ * True when `profileId` carries the virtual-account `:via:` transport marker
+ * (`<upstreamProvider>:via:<adapter>:<prefix>`).
+ */
+export function isVirtualAccountProfileId(profileId: string | undefined): boolean {
+  if (typeof profileId !== "string") {
+    return false;
+  }
+  const trimmed = profileId.trim();
+  const cut = trimmed.indexOf(":");
+  if (cut <= 0) {
+    return false;
+  }
+  return isVirtualAccountTail(trimmed.slice(cut + 1));
 }
 
 function isBlockedRoutableProvider(normalized: string): boolean {
@@ -182,15 +219,25 @@ export function machineSignInProfileId(nodeId: string, provider: MachineSignInPr
   return `${provider}:${nodeId}`;
 }
 
-/** The computer an account id of a sign-in held on a computer names, or undefined for any other id. */
+/**
+ * The computer an account id of a sign-in held on a computer names, or undefined for any other id.
+ * Routed virtual-account ids (`<provider>:via:<adapter>:<prefix>`) are always rejected so they are
+ * never mistaken for a Sidekick `nodeId`.
+ */
 export function nodeIdOfMachineSignInProfile(profileId: string, provider?: MachineSignInProvider): string | undefined {
+  if (isVirtualAccountProfileId(profileId)) {
+    return undefined;
+  }
   if (provider !== undefined) {
     const prefix = `${provider}:`;
     if (!profileId.startsWith(prefix)) {
       return undefined;
     }
     const nodeId = profileId.slice(prefix.length);
-    return nodeId.trim() ? nodeId : undefined;
+    if (!nodeId.trim() || isVirtualAccountTail(nodeId)) {
+      return undefined;
+    }
+    return nodeId;
   }
   const cut = profileId.indexOf(":");
   if (cut <= 0) {
@@ -201,7 +248,10 @@ export function nodeIdOfMachineSignInProfile(profileId: string, provider?: Machi
     return undefined;
   }
   const nodeId = profileId.slice(cut + 1);
-  return nodeId.trim() ? nodeId : undefined;
+  if (!nodeId.trim() || isVirtualAccountTail(nodeId)) {
+    return undefined;
+  }
+  return nodeId;
 }
 
 /**
