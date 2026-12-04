@@ -101,7 +101,7 @@ describe("flow-diagram recipe", () => {
     if (!flowComp) {
       throw new Error("expected Flow component in flow-diagram recipe");
     }
-    const lines = flowLines(flowComp, (recipe.data ?? {}) as Record<string, unknown>, undefined);
+    const lines = flowLines(flowComp, recipe.data ?? {}, undefined);
     expect(lines[0]).toBe("✓ **Submit claim** · Receipt & category");
     expect(lines).toContain("  ↩ Resubmit: Submit claim");
     expect(lines.at(-1)).toBe("Standard operating expenses; travel claims use a separate cap.");
