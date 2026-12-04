@@ -40,15 +40,14 @@ import { prepareModelForSimpleCompletion } from "../simple-completion-transport.
 import { resolveAttemptThinking } from "../thinking-resolution.js";
 import { describeModelLevels } from "../tools/models.js";
 import { resolveEffectiveAnthropicThinkingTarget, resolveEffectiveEffortTarget } from "./delegated-effort.js";
-import { clearRouterCapabilitiesCache, setCachedRouterCapabilities } from "./router-capabilities.js";
 import {
   clearConfiguredModelMetadata,
   clearDiscoveredModelMetadata,
   getConfiguredModelMetadata,
-  resolveEffectiveModelIdentity,
   setDiscoveredModelMetadata,
   syncConfiguredModelMetadata,
-} from "./router-feature-carry.js";
+} from "./discovered-model-metadata.js";
+import { clearRouterCapabilitiesCache, setCachedRouterCapabilities } from "./router-capabilities.js";
 
 const TEST_API_KEY = "sk-ant-api03-test-delegated-effort"; // secret-scan-ok: test fixture
 
@@ -264,10 +263,7 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
     const cfg = makeOnePProviderConfig();
     syncConfiguredModelMetadata(cfg);
 
-    // Non-explicit anthropic-wire match must NOT flip full router delegation (keeps RunToolPlan off and 5m lifetime).
-    expect(
-      resolveEffectiveModelIdentity({ provider: "1p-provider", modelId: "claude-opus-5-5", cfg }).isDelegated,
-    ).toBe(false);
+    // Non-explicit anthropic-wire match keeps 5m interim cache lifetime untouched.
     expect(
       resolvePromptCacheLifetime({
         provider: "1p-provider",
@@ -571,9 +567,8 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
       "adaptive",
     ]);
     expect(
-      resolveEffectiveModelIdentity({ provider: "openai-proxy", modelId: "bogus-ref-model", cfg: nonAnthropicCfg })
-        .isDelegated,
-    ).toBe(false);
+      resolveEffectiveEffortTarget({ provider: "openai-proxy", modelId: "bogus-ref-model", cfg: nonAnthropicCfg }),
+    ).toBeUndefined();
     // Unconfigured custom provider without sync or cfg stays untouched.
     expect(listThinkingLevels("unconfigured-proxy", "claude-opus-5-5")).toEqual([
       "off",
@@ -588,30 +583,22 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
   it("fails closed on unverified canonicalRefs and prevents curated-provider identity hijacking", async () => {
     // Unverified params.canonicalRef and discovered canonicalRef must never delegate.
     expect(
-      resolveEffectiveModelIdentity({
+      resolveEffectiveEffortTarget({
         provider: "custom-router",
         modelId: "m1",
         canonicalRef: "foo/bar",
       }),
-    ).toEqual({
-      effectiveProvider: "custom-router",
-      effectiveModelId: "m1",
-      isDelegated: false,
-    });
+    ).toBeUndefined();
 
     setDiscoveredModelMetadata("custom-router", "m2", {
       canonicalRef: "foo/bar",
     });
     expect(
-      resolveEffectiveModelIdentity({
+      resolveEffectiveEffortTarget({
         provider: "custom-router",
         modelId: "m2",
       }),
-    ).toEqual({
-      effectiveProvider: "custom-router",
-      effectiveModelId: "m2",
-      isDelegated: false,
-    });
+    ).toBeUndefined();
 
     // Curated providers (and aliases) ignore params/discovered/configured canonicalRef overrides.
     setDiscoveredModelMetadata("anthropic", "claude-sonnet-5-5", {
@@ -658,16 +645,16 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
     syncConfiguredModelMetadata(hijackCfg);
 
     expect(
-      resolveEffectiveModelIdentity({
+      resolveEffectiveEffortTarget({
         provider: "anthropic",
         modelId: "claude-sonnet-5-5",
         canonicalRef: "openai/gpt-5.4",
         cfg: hijackCfg,
       }),
     ).toEqual({
-      effectiveProvider: "anthropic",
-      effectiveModelId: "claude-sonnet-5-5",
-      isDelegated: false,
+      provider: "anthropic",
+      modelId: "claude-sonnet-5-5",
+      delegated: false,
     });
 
     __setModelCatalogAugmentForTest(async () => []);
@@ -828,9 +815,6 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
     );
 
     const emptyCfg: PlayerOneConfig = {};
-    expect(
-      resolveEffectiveModelIdentity({ provider: "1p-provider", modelId: "claude-opus-5-5", cfg: emptyCfg }).isDelegated,
-    ).toBe(false);
     expect(
       resolveEffectiveEffortTarget({ provider: "1p-provider", modelId: "claude-opus-5-5", cfg: emptyCfg }),
     ).toBeUndefined();

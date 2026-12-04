@@ -28,6 +28,11 @@ import { resolvePiCredentialMapFromStore, type PiCredentialMap } from "./pi-auth
 import { loadPiNativeRuntimeProviders, loadPiRadiusProviderFactory } from "./pi-native-providers.js";
 import { normalizeProviderIdForAuth } from "./provider-id.js";
 import {
+  clearDiscoveredModelMetadata,
+  retainDiscoveredModelMetadataFor,
+  setDiscoveredModelMetadata,
+} from "./providers/discovered-model-metadata.js";
+import {
   getDiscoveredClaudeListedNames,
   getDiscoveredModels,
   getDiscoveredRawModels,
@@ -37,11 +42,6 @@ import { isGitHubCopilotProvider } from "./providers/github-copilot-api.js";
 import { copilotServedModels } from "./providers/github-copilot-models.js";
 import { isCuratedKnownProvider, KNOWN_PROVIDERS } from "./providers/known-providers.js";
 import { getCachedRouterCapabilities } from "./providers/router-capabilities.js";
-import {
-  clearDiscoveredModelMetadata,
-  retainDiscoveredModelMetadataFor,
-  setDiscoveredModelMetadata,
-} from "./providers/router-feature-carry.js";
 import { getRouterManagementView } from "./providers/router-management-view.js";
 import { splitCanonicalRef } from "./providers/router-model-map.js";
 import {

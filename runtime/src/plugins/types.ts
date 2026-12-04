@@ -482,7 +482,7 @@ export type ProviderUsageMetadata = {
    * timeout, thrown-read, unsupported-provider and orchestrator placeholder snapshots) and projected
    * on `onboard.status` rows so the UI keeps a placeholder tile before `usage.status` answers.
    */
-  usageKind?: "router-accounts" | "cpa-key-billing";
+  usageKind?: "cpa-key-billing";
 };
 
 /**

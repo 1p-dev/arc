@@ -1,6 +1,6 @@
 import { curatedSupportsExplicitPromptCacheMode } from "../../catalog/curated-models.js";
 import { OPENAI_PROMPT_CACHE_TTL, type PromptCacheOptions } from "../openai-ws-connection.js";
-import { resolveEffectiveModelIdentity } from "../providers/router-feature-carry.js";
+import { resolveCuratedCanonicalTarget } from "../providers/discovered-model-metadata.js";
 import { resolveCacheRetention } from "./anthropic-stream-wrappers.js";
 import { BEDROCK_CONVERSE_API, planBedrockRequest } from "./bedrock-request-shape.js";
 import {
@@ -165,8 +165,10 @@ function openAiLifetime(route: PromptCacheRoute): PromptCacheLifetime {
     return "unknown";
   }
   const retention = resolveCacheRetention(route.requestParams, route.provider, route.modelId) ?? "short";
-  const identity = resolveEffectiveModelIdentity({ provider: route.provider, modelId: route.modelId });
-  if (curatedSupportsExplicitPromptCacheMode(identity.effectiveProvider, identity.effectiveModelId)) {
+  const curatedTarget = resolveCuratedCanonicalTarget(route.provider, route.modelId);
+  const effectiveProvider = curatedTarget?.provider ?? route.provider;
+  const effectiveModelId = curatedTarget?.modelId ?? route.modelId;
+  if (curatedSupportsExplicitPromptCacheMode(effectiveProvider, effectiveModelId)) {
     // "none" sends explicit mode with no breakpoint: "When no explicit breakpoints are placed, the request does not
     // use prompt caching or create cache writes." Otherwise the WebSocket transport asks for OPENAI_PROMPT_CACHE_TTL,
     // and HTTP asks for nothing, which keeps the same default.
@@ -202,18 +204,12 @@ export function resolvePromptCacheLifetime(route: PromptCacheRoute): PromptCache
       // https://docs.ollama.com/cloud documents no cache.
       return "none";
     default: {
-      const identity = resolveEffectiveModelIdentity({ provider: route.provider, modelId: route.modelId });
-      if (identity.isDelegated) {
-        if (identity.routerCapabilities?.promptCache === "dropped") {
-          return "none";
+      const curatedTarget = resolveCuratedCanonicalTarget(route.provider, route.modelId);
+      if (curatedTarget) {
+        if (curatedTarget.provider === "anthropic") {
+          return route.api === "anthropic-messages" ? claudeLifetime(route) : "unknown";
         }
-        if (identity.effectiveProvider === "anthropic") {
-          if (route.api !== "anthropic-messages" || identity.routerCapabilities?.nativeAnthropicWire === "dropped") {
-            return "unknown";
-          }
-          return claudeLifetime(route);
-        }
-        if (identity.effectiveProvider === "openai") {
+        if (curatedTarget.provider === "openai") {
           return openAiLifetime(route);
         }
         return "unknown";

@@ -78,8 +78,28 @@ function countedWindows(profile: PlacementProfile, windows: readonly UsageWindow
       return matched;
     }
   }
-  const primary = windows.find((w) => w.accountWide !== false);
-  return primary ? [primary] : [];
+  // Account-wide windows first: the first is scored as primary, and any maxed
+  // account-wide window (such as Week at 100%) stops new placements while
+  // supplemental model meters (`accountWide: false`) still cannot veto.
+  const accountWide = windows.filter((w) => w.accountWide !== false);
+  if (accountWide.length > 0) {
+    return accountWide;
+  }
+  // Multi-group accounts (Antigravity: "Gemini Models · …" beside "Claude and GPT models · …")
+  // expose only group-scoped windows. Weigh the fullest window as primary so a
+  // week-full account is skipped in favour of a sibling with room.
+  const groupNames = new Set<string>();
+  for (const w of windows) {
+    const sep = w.label.indexOf(" · ");
+    if (sep <= 0) {
+      return [];
+    }
+    groupNames.add(w.label.slice(0, sep).trim());
+  }
+  if (groupNames.size < 2) {
+    return [];
+  }
+  return windows.toSorted((a, b) => b.usedPercent - a.usedPercent);
 }
 
 function isKnown(candidate: PlacementCandidate): boolean {

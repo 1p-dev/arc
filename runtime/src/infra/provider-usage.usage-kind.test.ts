@@ -186,35 +186,7 @@ describe("core usageKind stamping from manifest metadata (B-5d P2-1)", () => {
     expect(enriched.providers[3].routerUpstreams).toBeUndefined();
   });
 
-  it("stamps usageKind router-accounts on cliproxy core timeouts and linked onboard.status rows with B-3 upstreams", async () => {
-    vi.useFakeTimers();
-    try {
-      resolveRouterManagementUsageSnapshotWithPlugin.mockImplementationOnce(() => new Promise(() => undefined));
-      const pending = loadProviderUsageSummary({
-        now: NOW,
-        timeoutMs: 50,
-        auth: [
-          {
-            provider: "cliproxy",
-            token: "mgmt-test-key", // secret-scan-ok: inert unit fixture
-            credentialType: "api_key",
-            routerManagement: { pluginId: "cliproxy", routerRoot: "https://providers.1p.dev" },
-          },
-        ],
-        config: cfg,
-      });
-      await vi.advanceTimersByTimeAsync(1_200);
-      const summary = await pending;
-      expect(summary.providers).toHaveLength(1);
-      expect(summary.providers[0]).toMatchObject({
-        provider: "cliproxy",
-        usageKind: "router-accounts",
-        error: "Timeout",
-      });
-    } finally {
-      vi.useRealTimers();
-    }
-
+  it("keeps linked cliproxy onboard.status rows free of router-accounts usageKind while preserving B-3 upstreams", () => {
     const linkedStatus: OnboardStatus = {
       hasCredentials: true,
       sources: ["profile:cliproxy:default"],
@@ -258,18 +230,18 @@ describe("core usageKind stamping from manifest metadata (B-5d P2-1)", () => {
     });
     expect(enriched.providers[0]).toMatchObject({
       id: "cliproxy:default",
-      usageKind: "router-accounts",
       usageLabel: "CLIProxyAPI",
       routerUpstreams: [
         { id: "claude-code", company: "anthropic", kind: "subscription", label: "Claude Code" },
         { id: "codex", company: "openai", kind: "subscription", label: "Codex", plan: "plus" },
       ],
     });
+    expect(enriched.providers[0].usageKind).toBeUndefined();
     // Never leaks account emails onto onboard.status.
     expect(JSON.stringify(enriched.providers[0])).not.toContain("secret@example.com");
   });
 
-  it("preserves providerUsage.usageKind when loading a plugin manifest from disk", () => {
+  it("preserves providerUsage.usageKind when loading a plugin manifest from disk and ignores removed router-accounts", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "manifest-usage-kind-"));
     try {
       fs.writeFileSync(
@@ -291,7 +263,7 @@ describe("core usageKind stamping from manifest metadata (B-5d P2-1)", () => {
       }
       expect(loaded.manifest.providerUsage).toEqual({
         "disk-billing": { authMode: "api-key", cooldownMeter: false, usageKind: "cpa-key-billing" },
-        "disk-router": { authMode: "router-management", cooldownMeter: false, usageKind: "router-accounts" },
+        "disk-router": { authMode: "router-management", cooldownMeter: false },
         "disk-invalid": { authMode: "api-key" },
       });
     } finally {

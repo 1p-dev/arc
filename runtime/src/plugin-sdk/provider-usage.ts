@@ -1,12 +1,13 @@
 // Public usage fetch helpers for provider plugins.
 
 export type {
+  ProviderUsageAccountStatus,
   ProviderUsageBalance,
+  ProviderUsageExternalCooldown,
   ProviderUsageExtraUsage,
   ProviderUsageLimitReached,
   ProviderUsageRefreshIssue,
   ProviderUsageSnapshot,
-  RouterUsageAccount,
   UsageProviderId,
   UsageWindow,
   UsageWindowDimension,

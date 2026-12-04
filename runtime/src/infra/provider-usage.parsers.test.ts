@@ -60,6 +60,21 @@ describe("parseClaudeUsagePayload", () => {
     expect(parseClaudeUsagePayload("bad")).toEqual({ windows: [] });
     expect(parseClaudeUsagePayload([])).toEqual({ windows: [] });
   });
+
+  it("leaves extraUsage unreported when extra_usage.is_enabled is absent or non-boolean", () => {
+    expect(
+      parseClaudeUsagePayload({
+        five_hour: { utilization: 10 },
+        extra_usage: { monthly_limit: 5000 },
+      }).extraUsage,
+    ).toBeUndefined();
+    expect(
+      parseClaudeUsagePayload({
+        five_hour: { utilization: 10 },
+        extra_usage: { is_enabled: "true" as unknown as boolean },
+      }).extraUsage,
+    ).toBeUndefined();
+  });
 });
 
 describe("parseCodexUsagePayload", () => {
@@ -95,6 +110,13 @@ describe("parseCodexUsagePayload", () => {
         { label: "Week", usedPercent: 42, resetAt: 1_796_600_000_000 },
         { label: "GPT-5.5-Codex · Week", usedPercent: 15, resetAt: 1_796_600_000_000, accountWide: false },
       ],
+      extraUsage: {
+        enabled: true,
+        canServe: true,
+        spendLimitReached: false,
+        currency: "USD",
+        decimalPlaces: 2,
+      },
       limitsReached: [{ label: PROVIDER_LABELS["openai-codex"], resetAt: now + 3_600_000 }],
     });
   });

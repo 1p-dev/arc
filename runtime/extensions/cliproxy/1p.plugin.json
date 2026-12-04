@@ -1,14 +1,14 @@
 {
   "id": "cliproxy",
   "providers": ["cliproxy"],
+  "providerMessagesForward": true,
   "providerLabels": {
     "cliproxy": "CLIProxyAPI"
   },
   "providerUsage": {
     "cliproxy": {
       "authMode": "router-management",
-      "cooldownMeter": false,
-      "usageKind": "router-accounts"
+      "cooldownMeter": false
     }
   },
   "providerRouter": {

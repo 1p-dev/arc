@@ -142,13 +142,14 @@ export function withUsageMetadata(
       const provider = row.canonicalProvider ?? row.provider;
       const meta = resolveProviderUsageMetadataFromManifests({ provider });
       const usageKind = meta?.usageKind;
-      if (!usageKind) {
+      const isLinkedRouter = meta?.authMode === "router-management" && row.routerKeyLinked === true;
+      if (!usageKind && !isLinkedRouter) {
         return row;
       }
-      if (meta.authMode === "router-management" && !row.routerKeyLinked) {
+      if (meta?.authMode === "router-management" && !row.routerKeyLinked) {
         return row;
       }
-      const rawUpstreams = usageKind === "router-accounts" ? readUpstreams(provider) : undefined;
+      const rawUpstreams = isLinkedRouter ? readUpstreams(provider) : undefined;
       const routerUpstreams =
         rawUpstreams && rawUpstreams.length > 0 && !rawUpstreams.every((u) => u.kind === "included")
           ? rawUpstreams.map(({ id, company, kind, label, plan }) => ({
@@ -161,7 +162,7 @@ export function withUsageMetadata(
           : undefined;
       return {
         ...row,
-        usageKind,
+        ...(usageKind ? { usageKind } : {}),
         usageLabel: resolveUsageProviderLabel(provider),
         ...(routerUpstreams ? { routerUpstreams } : {}),
       };

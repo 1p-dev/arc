@@ -2,6 +2,7 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { SimpleStreamOptions } from "@earendil-works/pi-ai";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { normalizeFastMode } from "../../auto-reply/thinking.shared.js";
+import type { AccountKind } from "../../canon/account-kind.js";
 import { curatedModelParams, isCuratedModel, isCuratedProvider } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import {
@@ -9,11 +10,7 @@ import {
   wrapProviderStreamFn as wrapProviderStreamFnRuntime,
 } from "../../plugins/provider-runtime.js";
 import { streamSimple } from "../pi-api-registry.js";
-import {
-  createRouterAccountTraceCheckWrapper,
-  type ResolvedRouterAccount,
-} from "../providers/router-account-trace-check.js";
-import { resolveEffectiveModelIdentity } from "../providers/router-feature-carry.js";
+import { resolveCuratedCanonicalTarget } from "../providers/discovered-model-metadata.js";
 import {
   createAnthropicBetaHeadersWrapper,
   createAnthropicEffortWrapper,
@@ -91,23 +88,9 @@ export function resolveExtraParams(params: {
   const modelKey = `${params.provider}/${params.modelId}`;
   let catalogueParams = curatedModelParams(params.provider, params.modelId);
   if (!catalogueParams) {
-    const identity = resolveEffectiveModelIdentity({
-      provider: params.provider,
-      modelId: params.modelId,
-    });
-    if (identity.isDelegated) {
-      const inherited = curatedModelParams(identity.effectiveProvider, identity.effectiveModelId);
-      if (inherited) {
-        if (
-          identity.routerCapabilities?.promptCache === "dropped" ||
-          identity.routerCapabilities?.nativeAnthropicWire === "dropped"
-        ) {
-          const { cache_control: _droppedCacheControl, ...rest } = inherited;
-          catalogueParams = Object.keys(rest).length > 0 ? rest : undefined;
-        } else {
-          catalogueParams = inherited;
-        }
-      }
+    const canonical = resolveCuratedCanonicalTarget(params.provider, params.modelId);
+    if (canonical) {
+      catalogueParams = curatedModelParams(canonical.provider, canonical.modelId);
     }
   }
   const modelConfig = params.cfg?.agents?.defaults?.models?.[modelKey];
@@ -248,11 +231,8 @@ export function applyExtraParamsToAgent(
   workspaceDir?: string,
   toolPlan?: RunToolPlan,
   onToolPlanDrift?: (drift: RunToolPlanDrift) => void,
-  /**
-   * The turn's account, when it is one derived from an account behind a router (full-integration S5): the provider's
-   * wrapper sends `<prefix>/<model>`, and the router's trace is checked against the account after the turn.
-   */
-  routerAccount?: ResolvedRouterAccount,
+  /** Optional account hint (profileId / canon accountKind) so catalogue fast mode knows sign-in vs API key. */
+  fastModeAccount?: { profileId?: string; accountKind?: AccountKind },
 ): Record<string, unknown> | undefined {
   const resolvedExtraParams = resolveExtraParams({
     cfg,
@@ -324,18 +304,9 @@ export function applyExtraParamsToAgent(
       extraParams: effectiveExtraParams,
       thinkingLevel,
       streamFn: providerStreamBase,
-      ...(routerAccount ? { routerAccount: routerAccount.route } : {}),
     },
   });
   agent.streamFn = pluginWrappedStreamFn ?? providerStreamBase;
-  if (routerAccount && pluginWrappedStreamFn) {
-    // Outside the provider's own wrapper, which puts the router's trace on the finished message.
-    agent.streamFn = createRouterAccountTraceCheckWrapper(agent.streamFn, {
-      provider,
-      profileId: routerAccount.route.profileId,
-      ref: routerAccount.ref,
-    });
-  }
   const providerWrapperHandled = pluginWrappedStreamFn !== undefined && pluginWrappedStreamFn !== providerStreamBase;
 
   if (appliesAnthropicNativeCacheControl(provider, modelId)) {
@@ -352,11 +323,7 @@ export function applyExtraParamsToAgent(
       appliesAnthropicRunToolPlan(provider, modelId) ? toolPlan : undefined,
       onToolPlanDrift,
     );
-  } else if (
-    !resolveEffectiveModelIdentity({ provider, modelId }).isDelegated &&
-    !isCuratedProvider(provider) &&
-    isCuratedModel("anthropic", modelId)
-  ) {
+  } else if (!isCuratedProvider(provider) && isCuratedModel("anthropic", modelId)) {
     // INTERIM: replaced by router step 1's cache split.
     // Custom or router (non-curated) rows talking `anthropic-messages` with a
     // curated Anthropic id get 1h cache_control, system-block split, and
@@ -430,7 +397,11 @@ export function applyExtraParamsToAgent(
   );
   if (fastMode) {
     log.debug(`applying catalogue fast mode for ${provider}/${modelId}`);
-    agent.streamFn = createCatalogueFastModeWrapper(agent.streamFn, true, { cfg, routerAccount });
+    agent.streamFn = createCatalogueFastModeWrapper(agent.streamFn, true, {
+      cfg,
+      ...(fastModeAccount?.accountKind ? { accountKind: fastModeAccount.accountKind } : {}),
+      ...(fastModeAccount?.profileId ? { profileId: fastModeAccount.profileId } : {}),
+    });
   }
 
   const openAIServiceTier = resolveOpenAIServiceTier(effectiveExtraParams);

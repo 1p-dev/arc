@@ -286,64 +286,55 @@ describe("onboard.status: a router's address", () => {
     }
   });
 
-  it("inherits flat-rate router billing onto derived sign-ins in onboard.status while keeping keys pay per use and explicit settings winning", () => {
+  it("reads virtual accountKind directly in onboard.status without inheriting router billing, with explicit overrides winning", () => {
     const authFile = path.join(resolvePlayerOneCanonicalAuthDir(), "auth-profiles.json");
     const store = JSON.parse(fs.readFileSync(authFile, "utf-8")) as {
       profiles: Record<string, unknown>;
       ownerBilling?: Record<string, unknown>;
     };
-    const derived = (prefix: string) => ({
+    const virtual = (provider: string, prefix: string, accountKind: "subscription" | "api") => ({
       type: "api_key",
-      provider: "cliproxy",
+      provider,
       key: ROUTER_KEY,
-      metadata: { routerDerivedFrom: ROUTER_PROFILE, routerPrefix: prefix },
+      accountKind,
+      via: {
+        adapter: "cliproxy",
+        connectionProfileId: ROUTER_PROFILE,
+        prefix,
+        ref: `ref-${prefix}`,
+        label: "CLIProxyAPI",
+      },
     });
-    store.profiles["cliproxy:a1"] = derived("a1");
-    store.profiles["cliproxy:a2"] = derived("a2");
-    store.profiles["cliproxy:a3"] = derived("a3");
+    store.profiles["anthropic:via:cliproxy:a1"] = virtual("anthropic", "a1", "subscription");
+    store.profiles["anthropic:via:cliproxy:a2"] = virtual("anthropic", "a2", "api");
+    store.profiles["openai-codex:via:cliproxy:a3"] = virtual("openai-codex", "a3", "subscription");
     store.ownerBilling = {
       [ROUTER_PROFILE]: { default: { mode: "flat_rate", by: "operator", at: "2026-12-01T22:00:00.000Z" } },
-      "cliproxy:a3": { default: { mode: "pay_per_use", by: "operator", at: "2026-12-01T22:05:00.000Z" } },
+      "openai-codex:via:cliproxy:a3": {
+        default: { mode: "pay_per_use", by: "operator", at: "2026-12-01T22:05:00.000Z" },
+      },
     };
     fs.writeFileSync(authFile, JSON.stringify(store), "utf-8");
     upsertProvider(
       { id: "cliproxy", type: "cliproxy", baseUrl: "https://a.example.com/v1", enabled: true, discovery: true },
       "seed",
     );
-    const base = {
-      disabled: false,
-      unavailable: false,
-      requiresSignIn: false,
-      quotaBlocked: false,
-      cooldowns: [],
-      models: [{ id: "claude-opus-5-5" }],
-    };
-    setRouterManagementView("cliproxy", {
-      observedAt: 1,
-      accounts: [
-        { ...base, ref: "ref-a1", type: "claude", signIn: true, label: "label-a1", prefix: "a1" },
-        { ...base, ref: "ref-a2", type: "claude", signIn: false, prefix: "a2" },
-        { ...base, ref: "ref-a3", type: "codex", signIn: true, label: "label-a3", prefix: "a3" },
-      ],
-    } as never);
-    try {
-      const a1 = rowOf("cliproxy:a1");
-      expect(a1?.accountKind).toBe("subscription");
-      expect(a1?.billing).toBe("in_your_plan");
-      expect(a1?.ownerBilling?.default?.mode).toBe("flat_rate");
+    const a1 = rowOf("anthropic:via:cliproxy:a1");
+    expect(a1?.accountKind).toBe("subscription");
+    expect(a1?.billing).toBe("in_your_plan");
+    expect(a1?.ownerBilling?.default).toBeUndefined();
 
-      const a2 = rowOf("cliproxy:a2");
-      expect(a2?.accountKind).toBe("api");
-      expect(a2?.billing).toBe("pay_per_use");
-      expect(a2?.ownerBilling?.default).toBeUndefined();
+    const a2 = rowOf("anthropic:via:cliproxy:a2");
+    expect(a2?.accountKind).toBe("api");
+    expect(a2?.billing).toBe("pay_per_use");
+    expect(a2?.ownerBilling?.default).toBeUndefined();
 
-      const a3 = rowOf("cliproxy:a3");
-      expect(a3?.accountKind).toBe("api");
-      expect(a3?.billing).toBe("pay_per_use");
-      expect(a3?.ownerBilling?.default?.mode).toBe("pay_per_use");
-    } finally {
-      clearRouterManagementViews();
-    }
+    const a3 = rowOf("openai-codex:via:cliproxy:a3");
+    expect(a3?.accountKind).toBe("api");
+    expect(a3?.billing).toBe("pay_per_use");
+    expect(a3?.ownerBilling?.default?.mode).toBe("pay_per_use");
+
+    expect(rowOf(ROUTER_PROFILE)?.ownerBilling?.default?.mode).toBe("flat_rate");
   });
 
   it("says nothing about the address while the providers store has no router row", () => {

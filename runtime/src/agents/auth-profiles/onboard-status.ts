@@ -481,7 +481,7 @@ export type ProviderInfo = {
    * Static usage kind declared by the provider's manifest (`providerUsage[id].usageKind`), attached by `onboard.status`
    * so the header can keep a placeholder tile before `usage.status` answers.
    */
-  usageKind?: "router-accounts" | "cpa-key-billing";
+  usageKind?: "cpa-key-billing";
   /** Display label for that usage tile (`resolveUsageProviderLabel`), attached beside `usageKind`. */
   usageLabel?: string;
   /**

@@ -21,7 +21,7 @@ import {
   getDiscoveredModelMetadata,
   normalizeVerifiedCanonicalRef,
   syncConfiguredModelMetadata,
-} from "./providers/router-feature-carry.js";
+} from "./providers/discovered-model-metadata.js";
 import { splitCanonicalRef } from "./providers/router-model-map.js";
 import type {
   RouterModelBilling,

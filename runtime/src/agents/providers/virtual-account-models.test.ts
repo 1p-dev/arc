@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { curatedRowsForProvider } from "../../catalog/curated-models.js";
 import type { AuthProfileStore, VirtualAccountCredential } from "../auth-profiles/types.js";
-import { clearDiscoveredModelMetadata, getDiscoveredModelMetadata } from "./router-feature-carry.js";
+import { clearDiscoveredModelMetadata, getDiscoveredModelMetadata } from "./discovered-model-metadata.js";
 import {
   clearVirtualAccountModelEffortsForTests,
   registerVirtualAccountProviders,

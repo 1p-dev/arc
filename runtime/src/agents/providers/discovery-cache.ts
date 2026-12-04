@@ -14,9 +14,9 @@ import {
 } from "../models-config.providers.discovery.js";
 import { normalizeCliProxyBaseUrl } from "./cliproxy-wire.js";
 import { isDiscoverableProvider } from "./discoverable-routers.js";
+import { clearDiscoveredModelMetadata, retainDiscoveredModelIds } from "./discovered-model-metadata.js";
 import { emitCatalogChanged, emitProviderCredentialRefused } from "./events.js";
 import { discoverRouterClaudeModelNames } from "./router-claude-names.js";
-import { clearDiscoveredModelMetadata, retainDiscoveredModelIds } from "./router-feature-carry.js";
 import { clearRouterManagementViews, setRouterManagementView } from "./router-management-view.js";
 import type { RouterClaudeListedName } from "./router-model-names.js";
 import { dropRouterPrefixedCopies } from "./router-prefixed-ids.js";

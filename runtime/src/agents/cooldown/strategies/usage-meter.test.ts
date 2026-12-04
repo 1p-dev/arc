@@ -197,3 +197,57 @@ describe("usageMeterStrategy with Anthropic extra usage", () => {
     expect(usageSnapshotShowsAvailableCapacity(restEnded, NOW)).toBe(true);
   });
 });
+
+describe("usageMeterStrategy with multi-group Antigravity accounts", () => {
+  function agSnapshot(status: ProviderUsageSnapshot["status"], windows: UsageWindow[]): ProviderUsageSnapshot {
+    return {
+      provider: "google-antigravity",
+      displayName: "Antigravity",
+      profileId: "google-antigravity:via:cliproxy:a2",
+      viaLabel: "CLIProxyAPI",
+      status,
+      windows,
+    };
+  }
+
+  it("cools until the earliest group recovers when every reported group is blocked", () => {
+    const snapshot = agSnapshot("blocked", [
+      { label: "Gemini Models · Week", usedPercent: 100, resetAt: WEEK, blocked: true, accountWide: false },
+      { label: "Claude and GPT models · 5h", usedPercent: 100, resetAt: FIVE_H, blocked: true, accountWide: false },
+    ]);
+    expect(
+      usageMeterStrategy.evaluate({
+        providerId: "google-antigravity",
+        providerType: "google-antigravity",
+        now: NOW,
+        usage: snapshot,
+      }),
+    ).toEqual({ until: FIVE_H, reason: "5h-limit" });
+  });
+
+  it("does not account-wide cool when one group still serves, and does not prematurely prove recovery", () => {
+    const partial = agSnapshot("active", [
+      { label: "Gemini Models · Week", usedPercent: 100, resetAt: WEEK, blocked: true, accountWide: false },
+      { label: "Claude and GPT models · 5h", usedPercent: 20, resetAt: FIVE_H, accountWide: false },
+    ]);
+    expect(
+      usageMeterStrategy.evaluate({
+        providerId: "google-antigravity",
+        providerType: "google-antigravity",
+        now: NOW,
+        usage: partial,
+      }),
+    ).toBeNull();
+    // Do not wipe per-model cooldowns while one model group is still blocked.
+    expect(usageSnapshotShowsAvailableCapacity(partial, NOW)).toBe(false);
+  });
+
+  it("proves recovery once every reported group is active and under 100%", () => {
+    const open = agSnapshot("active", [
+      { label: "Gemini Models · 5h", usedPercent: 0, resetAt: FIVE_H, accountWide: false },
+      { label: "Gemini Models · Week", usedPercent: 45, resetAt: WEEK, accountWide: false },
+      { label: "Claude and GPT models · Week", usedPercent: 20, resetAt: WEEK, accountWide: false },
+    ]);
+    expect(usageSnapshotShowsAvailableCapacity(open, NOW)).toBe(true);
+  });
+});

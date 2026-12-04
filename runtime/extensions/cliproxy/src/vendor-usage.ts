@@ -14,12 +14,12 @@ import {
   parseCodexUsagePayload,
   recordRouterAccountProfile,
   withTimeout,
+  type ProviderUsageAccountStatus,
   type ProviderUsageBalance,
   type ProviderUsageExtraUsage,
   type ProviderUsageLimitReached,
   type ProviderUsageSnapshot,
   type RouterAccountProfileData,
-  type RouterUsageAccount,
   type UsageWindow,
 } from "player-one/plugin-sdk/provider-usage";
 import {
@@ -172,7 +172,7 @@ function signedOutAccountSnapshot(now: number): ProviderUsageSnapshot {
     displayName: CLIPROXY_USAGE_LABEL,
     windows: [],
     error: "Signed out",
-    routerAccountStatus: "needs-sign-in",
+    status: "needs-sign-in",
     issue,
     refreshIssue: {
       message: "Signed out",
@@ -241,14 +241,32 @@ function buildForgivingRouterFallbackSnapshot(params: {
 }): ProviderUsageSnapshot {
   const settled = params.fallback ? settlePassedWindows(params.fallback.windows, params.now) : [];
   const { windows, blocked } = applyBlockingMarks(settled, undefined);
-  const status: RouterUsageAccount["status"] = params.fallback?.status ?? (blocked ? "blocked" : "active");
-  const effectiveStatus: RouterUsageAccount["status"] = status === "active" && blocked ? "blocked" : status;
+  const status: ProviderUsageAccountStatus = params.fallback?.status ?? (blocked ? "blocked" : "active");
+  const effectiveStatus: ProviderUsageAccountStatus = status === "active" && blocked ? "blocked" : status;
   const plan = params.plan ?? params.fallback?.plan;
+  const retryAt =
+    typeof params.fallback?.retryAt === "number" && Number.isFinite(params.fallback.retryAt)
+      ? params.fallback.retryAt
+      : undefined;
+  const externalCooldown =
+    retryAt !== undefined && retryAt > params.now && (effectiveStatus === "cooling" || effectiveStatus === "blocked")
+      ? { until: retryAt, reason: effectiveStatus === "cooling" ? "rate_limit" : "quota_blocked" }
+      : undefined;
+  const error =
+    effectiveStatus === "disabled"
+      ? "Disabled in CLIProxyAPI"
+      : effectiveStatus === "needs-sign-in"
+        ? "Signed out"
+        : effectiveStatus === "error"
+          ? "Account unavailable"
+          : undefined;
   return {
     provider: CLIPROXY_PROVIDER_ID,
     displayName: CLIPROXY_USAGE_LABEL,
     windows,
-    routerAccountStatus: effectiveStatus,
+    status: effectiveStatus,
+    ...(externalCooldown ? { externalCooldown } : {}),
+    ...(error ? { error } : {}),
     ...(plan ? { plan } : {}),
   };
 }
@@ -987,7 +1005,7 @@ async function readAntigravityAccountUsage(params: {
     provider: CLIPROXY_PROVIDER_ID,
     displayName: CLIPROXY_USAGE_LABEL,
     windows: finalWindows,
-    routerAccountStatus: blocked ? "blocked" : "active",
+    status: blocked ? "blocked" : "active",
     ...(plan ? { plan } : {}),
   };
 }
@@ -1096,7 +1114,7 @@ async function readKimiAccountUsage(params: {
     provider: CLIPROXY_PROVIDER_ID,
     displayName: CLIPROXY_USAGE_LABEL,
     windows: finalWindows,
-    routerAccountStatus: blocked ? "blocked" : "active",
+    status: blocked ? "blocked" : "active",
     ...(plan ? { plan } : {}),
     ...(parsed.balance ? { balance: parsed.balance } : {}),
   };
@@ -1210,7 +1228,7 @@ async function readXaiAccountUsage(params: {
       provider: CLIPROXY_PROVIDER_ID,
       displayName: CLIPROXY_USAGE_LABEL,
       windows: finalWindows,
-      routerAccountStatus: blocked ? "blocked" : "active",
+      status: blocked ? "blocked" : "active",
       ...(plan ? { plan } : {}),
       ...(parsed.extraUsage ? { extraUsage: parsed.extraUsage } : {}),
       ...(parsed.balance ? { balance: parsed.balance } : {}),
@@ -1414,6 +1432,7 @@ async function readVendorAccountUsage(params: {
     const parsed = parseCodexUsagePayload(res.json, now);
     windows = parsed.windows;
     plan = parsed.plan;
+    extraUsage = parsed.extraUsage;
     limitsReached = parsed.limitsReached;
     const rawPlanType = isRecord(res.json) ? text(res.json.plan_type)?.toLowerCase() : undefined;
     if (rawPlanType || codexAccountId) {
@@ -1439,11 +1458,62 @@ async function readVendorAccountUsage(params: {
     provider: CLIPROXY_PROVIDER_ID,
     displayName: CLIPROXY_USAGE_LABEL,
     windows: finalWindows,
-    routerAccountStatus: blocked ? "blocked" : "active",
+    status: blocked ? "blocked" : "active",
     ...(plan ? { plan } : {}),
     ...(extraUsage ? { extraUsage } : {}),
     ...(limitsReached && limitsReached.length > 0 ? { limitsReached } : {}),
   };
+}
+
+/**
+ * Router-observed usage/status snapshot for `accountKind: "api"` virtual accounts (and unmapped
+ * router accounts) that must NEVER hit vendor OAuth quota endpoints (`/v8/management/requests/api-call`).
+ */
+export async function fetchCliProxyRouterObservedAccountUsageSnapshot(ctx: {
+  ref: string;
+  plan?: string;
+  token: string;
+  routerRoot?: string;
+  routerManagementHeldUntil?: () => number | undefined;
+  timeoutMs: number;
+  fetchFn: typeof fetch;
+  now?: () => number;
+}): Promise<ProviderUsageSnapshot> {
+  const nowFn = ctx.now ?? Date.now;
+  const now = nowFn();
+  const root = resolveCliProxyManagementRoot(ctx.routerRoot);
+  if (!root) {
+    return buildUsageErrorSnapshot(CLIPROXY_PROVIDER_ID, "Router address refused for the management key");
+  }
+  try {
+    return await withTimeout(
+      async (signal) => {
+        let hints = lookupTransientRouterAccountHints(root, ctx.ref);
+        if (!hints?.routerAccountFallback && ctx.token.trim()) {
+          const hydrated = await hydrateTransientHintsOnce({
+            root,
+            managementKey: ctx.token,
+            fetchFn: ctx.fetchFn,
+            signal,
+            now,
+            heldUntil: ctx.routerManagementHeldUntil,
+          });
+          if (hydrated.rejected) {
+            return hydrated.rejected;
+          }
+          hints = lookupTransientRouterAccountHints(root, ctx.ref);
+        }
+        return buildForgivingRouterFallbackSnapshot({
+          fallback: hints?.routerAccountFallback,
+          plan: ctx.plan,
+          now,
+        });
+      },
+      { timeoutMs: ctx.timeoutMs, label: "CLIProxyAPI router-observed account usage" },
+    );
+  } catch (error) {
+    return buildUsageErrorSnapshot(CLIPROXY_PROVIDER_ID, error instanceof Error ? error.message : String(error));
+  }
 }
 
 /** Per-account `fetchUsageSnapshot` handler for a derived sign-in account behind CLIProxyAPI. */
