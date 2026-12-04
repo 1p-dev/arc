@@ -1,6 +1,8 @@
 import { rmSync, statSync } from "node:fs";
 import type { SimpleStreamOptions, TextContent } from "@earendil-works/pi-ai";
 import { EdgeTTS } from "node-edge-tts";
+import { parsePinnedModelOverride, resolvePayerAffinityProfiles } from "../agents/auth-profiles/payer-affinity.js";
+import { ensureAuthProfileStore } from "../agents/auth-profiles/store.js";
 import {
   createDirectProviderAccountFailureReporter,
   isAbortLikeError,
@@ -424,6 +426,8 @@ type SummaryModelSelection = {
   thinking?: ThinkLevel;
   /** The chat's own credential, when its account pins one. */
   profileId?: string;
+  /** Optional hard payer-affinity allowlist carried from a `@<viaProfileId>` pin or routed job. */
+  allowedProfileIds?: readonly string[];
 };
 
 /**
@@ -467,6 +471,7 @@ function resolveSummaryModelRef(
           source: "default",
           ...(pick.thinking ? { thinking: pick.thinking } : {}),
           ...(pick.profileId ? { profileId: pick.profileId } : {}),
+          ...(pick.allowedProfileIds ? { allowedProfileIds: pick.allowedProfileIds } : {}),
         }
       : undefined;
   };
@@ -476,11 +481,12 @@ function resolveSummaryModelRef(
   }
 
   // A bare override is read against the default's provider; with none, through the catalogue.
+  const parsedOverride = parsePinnedModelOverride(override);
   const defaultRef = resolveDefaultModelForAgent({ cfg });
   const defaultProvider = defaultRef?.provider;
   const aliasIndex = buildModelAliasIndex({ cfg, defaultProvider });
   const resolved = resolveModelRefFromString({
-    raw: override,
+    raw: parsedOverride.model,
     defaultProvider,
     cfg,
     aliasIndex,
@@ -488,7 +494,29 @@ function resolveSummaryModelRef(
   if (!resolved) {
     return cheap();
   }
-  return { ref: resolved.ref, source: "summaryModel" };
+  const pinnedProfileId = parsedOverride.profileId;
+  const allowedProfileIds = pinnedProfileId
+    ? (() => {
+        try {
+          return resolvePayerAffinityProfiles({
+            store: ensureAuthProfileStore(undefined, { allowKeychainPrompt: false }),
+            profileId: pinnedProfileId,
+            provider: resolved.ref.provider,
+            modelId: resolved.ref.model,
+            includeSameConnectionSiblings: true,
+          });
+        } catch {
+          return [pinnedProfileId];
+        }
+      })()
+    : undefined;
+  return {
+    ref: resolved.ref,
+    source: "summaryModel",
+    ...(parsedOverride.thinking ? { thinking: parsedOverride.thinking } : {}),
+    ...(pinnedProfileId ? { profileId: pinnedProfileId } : {}),
+    ...(allowedProfileIds ? { allowedProfileIds } : {}),
+  };
 }
 
 function isTextContentBlock(block: { type: string }): block is TextContent {
@@ -530,7 +558,12 @@ export async function summarizeText(params: {
   const auth = await getApiKeyForModel({
     model: completionModel,
     cfg,
-    ...(selection.profileId ? { profileId: selection.profileId } : { routableFor: "chat" as const }),
+    ...(selection.allowedProfileIds ? { allowedProfiles: selection.allowedProfileIds } : {}),
+    ...(selection.profileId && (!selection.allowedProfileIds || selection.allowedProfileIds.length <= 1)
+      ? { profileId: selection.profileId }
+      : selection.profileId && selection.allowedProfileIds?.includes(selection.profileId)
+        ? { preferredProfile: selection.profileId, routableFor: "chat" as const }
+        : { routableFor: "chat" as const }),
   });
   // Undefined only where the host's AWS credentials sign the call (Amazon Bedrock).
   const apiKey = requireApiKeyUnlessAwsSdk(auth, ref.provider); // secret-scan-ok: resolved credential

@@ -57,6 +57,7 @@ import { placeHarnessAccount } from "./place.js";
 import { resolveHarnessBoundPool } from "./pool-binding.js";
 import type { AccountRest } from "./resting.js";
 import { clearSessionAccount, recordSessionAccount } from "./session-pin.js";
+import { pinnedAccountsOfKey } from "./session-serving.js";
 import { firstToReturn, readPoolStanding, type PoolStanding } from "./standing.js";
 import { admitConversation, forgetStickyAccount, rememberStickyAccount, stickyAccountOf } from "./sticky.js";
 import { clearSessionWaiting, recordSessionWaiting } from "./waiting.js";
@@ -167,6 +168,7 @@ export function openHarnessPool(params: {
     // (when no `poolId` is stored). Distinguish an absent binding from an unreadable binding: any fault reading the
     // harness binding or bound pool fails closed (`listed: []`) so payer boundaries are never bypassed.
     const ownChat = params.personsOwnChat ?? readHarnessTurnOrigin(caller.sessionKey).personsOwnChat === true;
+    const pinnedAccounts = pinnedAccountsOfKey(caller.keyId, provider);
     let listed: string[] | undefined;
     let boundPoolId: string | undefined;
     if (caller.harness) {
@@ -189,7 +191,9 @@ export function openHarnessPool(params: {
           },
         };
       }
-      listed = resolvedBinding.listed;
+      listed = pinnedAccounts
+        ? resolvedBinding.listed.filter((profileId) => pinnedAccounts.includes(profileId))
+        : resolvedBinding.listed;
       boundPoolId = resolvedBinding.poolId;
     }
     const standing = (): PoolStanding | undefined => {

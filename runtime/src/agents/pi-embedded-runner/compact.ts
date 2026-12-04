@@ -368,6 +368,8 @@ export type CompactEmbeddedPiSessionParams = {
   authProfileId?: string;
   /** Active account pool ID (D-1203) to fence compaction key resolution to the active pool. */
   poolId?: string;
+  /** Hard payer-affinity allowlist of profile IDs permitted for this compaction call. */
+  allowedProfileIds?: readonly string[];
   /** Group id for channel-level tool policy resolution. */
   groupId?: string | null;
   /** Group channel label (e.g. #general) for channel-level tool policy resolution. */
@@ -1013,13 +1015,21 @@ export async function compactEmbeddedPiSessionDirect(
     return fail(reason);
   }
   let runtimeModel = model;
+  const allowedProfiles = params.allowedProfileIds;
+  const scopedAuthProfileId =
+    authProfileId && (!allowedProfiles || allowedProfiles.includes(authProfileId)) ? authProfileId : undefined;
   let apiKeyInfo: Awaited<ReturnType<typeof getApiKeyForModel>> | null = null;
   try {
     apiKeyInfo = await getApiKeyForModel({
       model: runtimeModel,
       cfg: params.config,
-      profileId: authProfileId,
       ...(params.poolId ? { poolId: params.poolId } : {}),
+      ...(allowedProfiles !== undefined ? { allowedProfiles } : {}),
+      ...(scopedAuthProfileId && (!allowedProfiles || allowedProfiles.length <= 1)
+        ? { profileId: scopedAuthProfileId }
+        : scopedAuthProfileId
+          ? { preferredProfile: scopedAuthProfileId }
+          : {}),
       agentDir,
       routableFor: "chat",
     });

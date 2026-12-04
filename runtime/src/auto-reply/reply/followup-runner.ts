@@ -237,8 +237,18 @@ export function createFollowupRunner(params: {
             skillsSnapshot: queued.run.skillsSnapshot,
             provider: candidate.provider,
             model: candidate.model,
-            authProfileId: resolveRunAuthProfile(queued.run, candidate.provider).authProfileId,
             ...(queued.run.poolId ? { poolId: queued.run.poolId } : {}),
+            ...(() => {
+              const rawAuth = resolveRunAuthProfile(queued.run, candidate.provider).authProfileId;
+              const allowed = candidate.allowedProfileIds;
+              if (allowed !== undefined) {
+                return {
+                  allowedProfileIds: allowed,
+                  ...(rawAuth && allowed.includes(rawAuth) ? { authProfileId: rawAuth } : {}),
+                };
+              }
+              return { authProfileId: rawAuth };
+            })(),
             thinkLevel: resolveRunAttemptThinkLevel(queued.run, candidate.provider, candidate.model),
             reasoningLevel: queued.run.reasoningLevel,
             bashElevated: queued.run.bashElevated,
@@ -358,7 +368,7 @@ export function createFollowupRunner(params: {
                       allowedProfileIds: runOptions.allowedProfileIds,
                       ...(runOptions.allowedProfileIds.length > 0 &&
                       (!authProfile.authProfileId || !runOptions.allowedProfileIds.includes(authProfile.authProfileId))
-                        ? { authProfileId: runOptions.allowedProfileIds[0] }
+                        ? { authProfileId: runOptions.allowedProfileIds[0], authProfileIdSource: "auto" as const }
                         : {}),
                     }
                   : {}),

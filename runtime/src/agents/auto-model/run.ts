@@ -74,12 +74,35 @@ export function autoModelInputs(params: {
  * A route's chain entry (`provider/model`, as the router answers it, an account on it left off: Auto pins a model)
  * as a row, or undefined for one it cannot read.
  */
-function parseRouteRef(ref: string): { provider: string; model: string } | undefined {
-  const bare = splitTrailingAuthProfile(ref).model;
+function parseRouteRef(ref: string): { provider: string; model: string; profileId?: string } | undefined {
+  const { model: bare, profile } = splitTrailingAuthProfile(ref);
   const slash = bare.indexOf("/");
-  return slash > 0 && slash < bare.length - 1
-    ? { provider: bare.slice(0, slash), model: bare.slice(slash + 1) }
-    : undefined;
+  if (slash <= 0 || slash >= bare.length - 1) {
+    return undefined;
+  }
+  const profileId = profile?.trim() || undefined;
+  return {
+    provider: bare.slice(0, slash),
+    model: bare.slice(slash + 1),
+    ...(profileId ? { profileId } : {}),
+  };
+}
+
+function profilesByKeyFromEntries(entries: readonly string[] | undefined): Record<string, string> | undefined {
+  if (!entries || entries.length === 0) {
+    return undefined;
+  }
+  const out: Record<string, string> = {};
+  for (const raw of entries) {
+    const parsed = parseRouteRef(raw);
+    if (parsed?.profileId) {
+      const key = modelKey(parsed.provider, parsed.model);
+      if (!out[key]) {
+        out[key] = parsed.profileId;
+      }
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 /**
@@ -129,20 +152,33 @@ export function autoWorkChoices(params: {
               only: new Set(route.autoPick.models),
             })
           : every;
+      const profiles = profilesByKeyFromEntries(route.autoPick.models);
       return among.length > 0
-        ? [{ scope, ruleId, serve: { among, ...(route.thinking ? { thinking: route.thinking } : {}) } }]
+        ? [
+            {
+              scope,
+              ruleId,
+              serve: {
+                among,
+                ...(route.thinking ? { thinking: route.thinking } : {}),
+                ...(profiles ? { profiles } : {}),
+              },
+            },
+          ]
         : [];
     }
     // Auto pins only what the rule lets run by itself: a route's first model the operator wrote on purpose, but
     // blocked or on a kept-out account, is passed over for the route's next model the rule lets run, and a route
     // with none is not offered.
-    const pinned = [modelKey(route.primary.provider, route.primary.model), ...route.fallbacks]
+    const primaryKey = modelKey(route.primary.provider, route.primary.model);
+    const primaryEntry = route.primaryProfileId ? `${primaryKey}@${route.primaryProfileId}` : primaryKey;
+    const pinned = [primaryEntry, ...route.fallbacks]
       .map((ref) => parseRouteRef(ref))
       .find((ref) => ref !== undefined && !ignored.has(modelKey(ref.provider, ref.model)) && routable(ref));
     if (!pinned) {
       return [];
     }
-    const { provider, model } = pinned;
+    const { provider, model, profileId } = pinned;
     const thinking = route.thinking?.[modelKey(provider, model)];
     const effort = every.find((choice) =>
       choice.rows.some((row) => row.provider === provider && row.id === model),
@@ -151,7 +187,15 @@ export function autoWorkChoices(params: {
       {
         scope,
         ruleId,
-        serve: { pin: { provider, model, ...(thinking ? { thinking } : {}), ...(effort ? { effort } : {}) } },
+        serve: {
+          pin: {
+            provider,
+            model,
+            ...(profileId ? { profileId } : {}),
+            ...(thinking ? { thinking } : {}),
+            ...(effort ? { effort } : {}),
+          },
+        },
       },
     ];
   });
@@ -185,12 +229,14 @@ export async function runAutoModel(params: {
     ...(params.agentId ? { agentId: params.agentId } : {}),
     ...(params.projectId ? { projectId: params.projectId } : {}),
   });
+  const routeProfiles = profilesByKeyFromEntries(params.narrowTo);
   return chooseAutoModel(
     {
       prompt: params.prompt,
       ...inputs,
       ...(params.workRoutes && params.workRoutes.length > 0 ? { workRoutes: params.workRoutes } : {}),
       ...(params.routeThinking ? { routeThinking: params.routeThinking } : {}),
+      ...(routeProfiles ? { routeProfiles } : {}),
       ...(params.effortBaseline ? { effortBaseline: params.effortBaseline } : {}),
       cfg: params.cfg,
       ...(params.agentDir ? { agentDir: params.agentDir } : {}),

@@ -66,6 +66,8 @@ Reply with ONLY the slug, nothing else. Examples: "vendor-pitch", "api-design", 
       prompt,
       provider,
       model,
+      ...(job.profileId ? { authProfileId: job.profileId, authProfileIdSource: "auto" as const } : {}),
+      ...(job.allowedProfileIds ? { allowedProfileIds: job.allowedProfileIds } : {}),
       ...(job.thinking ? { thinkLevel: job.thinking } : {}),
       timeoutMs: 15_000, // 15 second timeout
       runId,

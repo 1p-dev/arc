@@ -92,7 +92,13 @@ export async function runHelperChatChain<T>(
   const now = ctx.now ?? Date.now;
   const started = now();
   const chain: HelperEntry[] = [
-    { provider: choice.provider, model: choice.model, ...(choice.level ? { level: choice.level } : {}) },
+    {
+      provider: choice.provider,
+      model: choice.model,
+      ...(choice.level ? { level: choice.level } : {}),
+      ...(choice.profileId ? { profileId: choice.profileId } : {}),
+      ...(choice.allowedProfileIds ? { allowedProfileIds: choice.allowedProfileIds } : {}),
+    },
     ...(choice.next ?? []),
   ];
   const attempts: HelperAttempt[] = [];
@@ -118,6 +124,8 @@ export async function runHelperChatChain<T>(
           agentId: ctx.agentId,
           agentDir: ctx.agentDir,
           modelRef: { provider: entry.provider, model: entry.model },
+          ...(entry.profileId ? { profileId: entry.profileId } : {}),
+          ...(entry.allowedProfileIds ? { allowedProfileIds: entry.allowedProfileIds } : {}),
           ...(level && isChainEntryThinkingLevel(level) ? { thinking: level } : {}),
           maxTokens: opts.maxTokens(level), // secret-scan-ok: a token budget
           timeoutMs: budgetMs,

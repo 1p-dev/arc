@@ -67,6 +67,8 @@ export type SimpleCompletionParams = {
   attended?: boolean;
   /** The auth profile to run on, with `modelRef` (a caller that resolved its own chain). */
   profileId?: string;
+  /** Optional hard payer-affinity allowlist, with `modelRef`. */
+  allowedProfileIds?: readonly string[];
   maxTokens: number;
   /** Left out, none is sent: some models refuse the whole request over it. */
   temperature?: number;
@@ -114,7 +116,11 @@ export async function completeSimpleText(params: SimpleCompletionParams): Promis
         refused?: string;
       }
     | undefined = params.modelRef
-    ? { ref: params.modelRef, ...(params.profileId ? { profileId: params.profileId } : {}) }
+    ? {
+        ref: params.modelRef,
+        ...(params.profileId ? { profileId: params.profileId } : {}),
+        ...(params.allowedProfileIds ? { allowedProfileIds: params.allowedProfileIds } : {}),
+      }
     : params.routingScope || params.need
       ? resolveModelForJob({
           cfg,

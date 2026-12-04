@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   defaultModel: undefined as { provider: string; model: string } | undefined,
   // The level its route entry carries, when it carries one.
   thinking: undefined as string | undefined,
+  profileId: undefined as string | undefined,
+  allowedProfileIds: undefined as string[] | undefined,
   resolveModelForJob: vi.fn(),
 }));
 
@@ -21,7 +23,12 @@ vi.mock("../agents/model-selection.js", () => ({
   resolveModelForJob: (params: unknown) => {
     mocks.resolveModelForJob(params);
     return mocks.defaultModel
-      ? { ref: mocks.defaultModel, ...(mocks.thinking ? { thinking: mocks.thinking } : {}) }
+      ? {
+          ref: mocks.defaultModel,
+          ...(mocks.thinking ? { thinking: mocks.thinking } : {}),
+          ...(mocks.profileId ? { profileId: mocks.profileId } : {}),
+          ...(mocks.allowedProfileIds ? { allowedProfileIds: mocks.allowedProfileIds } : {}),
+        }
       : undefined;
   },
 }));
@@ -39,6 +46,8 @@ beforeEach(() => {
   mocks.runEmbeddedPiAgent.mockReset();
   mocks.resolveModelForJob.mockReset();
   mocks.thinking = undefined;
+  mocks.profileId = undefined;
+  mocks.allowedProfileIds = undefined;
   const model = fixtureModel("api-flagship");
   mocks.defaultModel = { provider: model.provider, model: model.id };
 });
@@ -90,5 +99,21 @@ describe("generateSlugViaLLM lifecycle", () => {
     await generateSlugViaLLM({ sessionContent: "hello", cfg: {} });
 
     expect(mocks.runEmbeddedPiAgent).toHaveBeenCalledWith(expect.objectContaining({ thinkLevel: "low" }));
+  });
+
+  it("forwards payer-affinity profileId and allowedProfileIds from resolveModelForJob", async () => {
+    mocks.profileId = "anthropic:via:cliproxy:a1";
+    mocks.allowedProfileIds = ["anthropic:via:cliproxy:a1", "anthropic:via:cliproxy:a2"];
+    mocks.runEmbeddedPiAgent.mockResolvedValue({ payloads: [{ text: "payer-slug" }] });
+
+    await expect(generateSlugViaLLM({ sessionContent: "hello", cfg: {} })).resolves.toBe("payer-slug");
+
+    expect(mocks.runEmbeddedPiAgent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        authProfileId: "anthropic:via:cliproxy:a1",
+        authProfileIdSource: "auto",
+        allowedProfileIds: ["anthropic:via:cliproxy:a1", "anthropic:via:cliproxy:a2"],
+      }),
+    );
   });
 });

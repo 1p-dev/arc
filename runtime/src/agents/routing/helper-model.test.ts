@@ -96,6 +96,37 @@ describe("which model answers a helper job", () => {
       }),
     ).not.toHaveProperty("next");
   });
+
+  it("preserves profileId and allowedProfileIds on routed chat helper picks and fallbacks", () => {
+    const next = [
+      {
+        provider: "openai",
+        model: "gpt-5-mini",
+        profileId: "openai:via:openrouter:work",
+        allowedProfileIds: ["openai:via:openrouter:work"],
+      },
+    ];
+    expect(
+      chooseHelperModel({
+        ...none,
+        fastPick: () => ({
+          provider: "anthropic",
+          model: "claude-haiku",
+          profileId: "anthropic:via:openrouter:work",
+          allowedProfileIds: ["anthropic:via:openrouter:work"],
+          next,
+        }),
+      }),
+    ).toEqual({
+      kind: "chat",
+      provider: "anthropic",
+      model: "claude-haiku",
+      profileId: "anthropic:via:openrouter:work",
+      allowedProfileIds: ["anthropic:via:openrouter:work"],
+      step: "fast",
+      next,
+    });
+  });
 });
 
 describe("a chain entry's name in a log line", () => {
