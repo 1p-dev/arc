@@ -52,8 +52,10 @@ import {
   selectAuthProfile,
 } from "../auth-profiles.js";
 import { attemptOAuthRefreshRescue } from "../auth-profiles/oauth-refresh-rescue.js";
+import { isProfileUnavailableForModel } from "../auth-profiles/order.js";
 import { placeMovingSession } from "../auth-profiles/place-moving-session.js";
 import { placedAccountMovedAtLimit } from "../auth-profiles/place-session-account.js";
+import { isVirtualAccountCredential } from "../auth-profiles/virtual-account-fields.js";
 import {
   subscribeToAuthProfileCredentialUpdates,
   type AuthProfileCredentialUpdate,
@@ -1365,6 +1367,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   cfg: params.config,
                   store: authStore,
                   provider,
+                  modelId,
                   preferredProfile: preferredProfileId,
                   preferredSource,
                   exclude: triedProfiles,
@@ -1463,7 +1466,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               if (
                 rotatingOffPin &&
                 !rotatesWithoutBenching(reason) &&
-                !isProfileInCooldown(authStore, preferredProfileId)
+                !isProfileUnavailableForModel(authStore, preferredProfileId, modelId)
               ) {
                 return false;
               }
@@ -1703,6 +1706,15 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               let authRetryPending = false;
               // #498: profiles that already spent their one-shot refresh rescue.
               const rescuedOAuthProfiles = new Set<string>();
+              // D-1203 (02 §4): profiles that already spent their 1 bounded in-place transient 5xx retry (preserves prompt cache).
+              const transientRetriedProfiles = new Set<string>();
+              const excludeSiblingAccountsOnConnection = (connectionProfileId: string): void => {
+                for (const [id, cred] of Object.entries(authStore.profiles)) {
+                  if (isVirtualAccountCredential(cred) && cred.via.connectionProfileId === connectionProfileId) {
+                    triedProfiles.add(id);
+                  }
+                }
+              };
               // A3: a Player One AI plan account's refusals (used up, busy, refused model or key) are the plan's to
               // read, before the generic matchers bench the account or say "reconnect" (player-one-plan-refusal.ts).
               const playerOnePlanRefusals = createPlayerOnePlanRefusalHandler(
@@ -1849,6 +1861,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   });
                   if (reported.genuineRateLimit && attemptProfileId && !assessment.injected) {
                     limitedProfiles.add(attemptProfileId);
+                  }
+                  if (reported.connectionUnreachable) {
+                    excludeSiblingAccountsOnConnection(reported.connectionUnreachable.connectionProfileId);
                   }
                   return { ...reported, rescued: false as const };
                 };
@@ -2944,6 +2959,15 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     continue;
                   }
                   if (
+                    promptFailureVerdict.transientRetryable &&
+                    attemptProfileId &&
+                    !transientRetriedProfiles.has(attemptProfileId)
+                  ) {
+                    // 1 bounded in-place retry on transient 5xx preserves prompt cache before rotating accounts.
+                    transientRetriedProfiles.add(attemptProfileId);
+                    continue;
+                  }
+                  if (
                     promptFailoverFailure &&
                     promptFailoverReason !== "timeout" &&
                     (await advanceAuthProfile(promptFailoverReason))
@@ -3106,6 +3130,16 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 if (assistantFailureVerdict?.rescued && !aborted) {
                   // #498: same account, fresh credential; no bench happened.
                   logAssistantFailoverDecision("refresh_rescue");
+                  continue;
+                }
+                if (
+                  !aborted &&
+                  assistantFailureVerdict?.transientRetryable &&
+                  attemptProfileId &&
+                  !transientRetriedProfiles.has(attemptProfileId)
+                ) {
+                  // 1 bounded in-place retry on transient 5xx preserves prompt cache before rotating accounts.
+                  transientRetriedProfiles.add(attemptProfileId);
                   continue;
                 }
 

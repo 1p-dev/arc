@@ -43,8 +43,10 @@ import {
   evaluateStoredCredentialEligibility,
   isManagedInfrastructureCredential,
 } from "./auth-profiles/credential-state.js";
+import { isProfileUnavailableForModel } from "./auth-profiles/order.js";
 import { AccountKeptOutError } from "./auth-profiles/routability.js";
 import { withAuthProfileStoreReadScope } from "./auth-profiles/store.js";
+import { evaluateAvailability } from "./availability/evaluate.js";
 import { resolveContextTokensForModel } from "./context.js";
 import { createProviderAccountFailureReporter } from "./cooldown/provider-account-failure.js";
 import {
@@ -84,7 +86,6 @@ import { isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
 import { isModelSwitchRequest } from "./pi-embedded-runner/run/model-switch-seam.js";
 import { playerOnePlanUsedUpWhileResting } from "./player-one-plan-resting.js";
 import { providerDisplayName } from "./providers/provider-issue.js";
-import { derivedProfilesNotServingModel } from "./providers/router-derived-models.js";
 import { type ChatRowJudge, readChatRowJudge } from "./routing/chat-row-routability.js";
 import { turnedOffRefusal } from "./routing/kind-resolver.js";
 import { isTurnedOffForKind } from "./routing/kind-sources.js";
@@ -1209,6 +1210,8 @@ export async function runWithModelFallback<T>(params: {
    * a choice on purpose: it serves even when it is not routable.
    */
   namedProfileId?: string;
+  /** Active account pool id for pool-ordered same-model failover (D-1203). */
+  poolId?: string;
   run: ModelFallbackRunFn<T>;
   onError?: ModelFallbackErrorHandler;
 }): Promise<ModelFallbackRunResult<T>> {
@@ -1457,34 +1460,40 @@ export async function runWithModelFallback<T>(params: {
     let attemptedDuringCooldown = false;
     let transientProbeProviderForAttempt: string | null = null;
     if (authStore) {
-      const rawProfileIds = resolveAuthProfileOrder({
+      const nowCheck = Date.now();
+      const profileIds = resolveAuthProfileOrder({
         cfg: params.cfg,
         store: authStore,
         provider: candidate.provider,
+        modelId: candidate.model,
+        ...(params.poolId ? { poolId: params.poolId } : {}),
         routableFor: "chat",
         ...(params.namedProfileId ? { named: [params.namedProfileId] } : {}),
       });
-      const nonServing =
-        rawProfileIds.length > 0
-          ? new Set(
-              derivedProfilesNotServingModel({
-                provider: candidate.provider,
-                modelId: candidate.model,
-                profileIds: rawProfileIds,
-                storedProfiles: authStore.profiles as Record<string, unknown>,
-              }),
-            )
-          : undefined;
-      const profileIds =
-        nonServing && nonServing.size > 0 ? rawProfileIds.filter((id) => !nonServing.has(id)) : rawProfileIds;
       for (const id of profileIds) {
         consideredProfileIds.add(id);
       }
-      const isAnyProfileAvailable = profileIds.some((id) => !isProfileInCooldown(authStore, id));
+      const availVerdict =
+        profileIds.length > 0
+          ? evaluateAvailability(
+              {
+                kind: "chat",
+                modelRef: { provider: candidate.provider, model: candidate.model },
+                ...(params.poolId ? { poolId: params.poolId } : {}),
+                caller: requestedModel ? "operator" : "automatic",
+                now: nowCheck,
+              },
+              { store: authStore },
+            )
+          : undefined;
+      const isAnyProfileAvailable =
+        (availVerdict !== undefined && availVerdict.readyProfiles.length > 0) ||
+        profileIds.some((id) => !isProfileUnavailableForModel(authStore, id, candidate.model, nowCheck));
 
       if (profileIds.length > 0 && !isAnyProfileAvailable) {
-        // All profiles for this provider are in cooldown.
-        const now = Date.now();
+        // All eligible accounts for this model are in cooldown (account-wide, per-model Retry-After,
+        // or shared router connection unreachable). Switch model only now.
+        const now = nowCheck;
         const probeThrottleKey = resolveProbeThrottleKey(candidate.provider, params.agentDir);
         const decision = resolveCooldownDecision({
           candidate,
