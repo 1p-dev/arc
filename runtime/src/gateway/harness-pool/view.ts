@@ -30,7 +30,12 @@ import { DEFAULT_ON_LIMIT, type RoutingOnLimit, type RoutingRule } from "../../c
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { harnessAccountsOf } from "../../sessions/session-account.js";
 import type { NodeListNode } from "../../shared/node-list-types.js";
-import { readHarnessPoolList, readHarnessPoolRecord } from "./list-store.js";
+import {
+  readHarnessPoolList,
+  readHarnessPoolRecord,
+  readHarnessPoolRecordStrict,
+  type HarnessPoolRecordReadResult,
+} from "./list-store.js";
 import { type HarnessListedAccount, type HarnessPoolRecord, usableListedAccounts } from "./list.js";
 import { buildHarnessMachinesSummary, type HarnessMachineSummary } from "./machine-sessions.js";
 import { resolveHarnessBoundPool } from "./pool-binding.js";
@@ -130,6 +135,8 @@ export type HarnessPoolViewDeps = {
   readList: (harness: string, store: AuthProfileStore) => HarnessListedAccount[];
   /** The harness's stored record, for its settings (`list-store.ts`); none stored when absent. */
   readRecord?: (harness: string) => HarnessPoolRecord | undefined;
+  /** Strict read used by default so view reads never auto-migrate or overwrite unavailable/malformed rows. */
+  readRecordStrict?: (harness: string) => HarnessPoolRecordReadResult;
   /** Paired Sidekick nodes for Mode 2 (`machine-signed-in`) harnesses. */
   nodes?: () => Promise<NodeListNode[]> | NodeListNode[];
 };
@@ -147,6 +154,7 @@ export function defaultHarnessPoolViewDeps(
     providerOfEntry: chainEntryProviderReader(cfg),
     readList: (harness, store) => readHarnessPoolList({ harness, store, cfg }),
     readRecord: readHarnessPoolRecord,
+    readRecordStrict: readHarnessPoolRecordStrict,
     ...rest,
   };
 }
@@ -263,7 +271,15 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
     .toSorted((a, b) => b.lastActivityAt - a.lastActivityAt);
   const definition = harnessDefinitionOf(harness);
   const transportMode: HarnessTransportMode = definition?.transportMode ?? "endpoint-routed";
-  const record = readOr("settings", harness, undefined, () => deps.readRecord?.(harness));
+  let record: HarnessPoolRecord | undefined;
+  let recordRead: HarnessPoolRecordReadResult | undefined;
+  if (deps.readRecordStrict) {
+    recordRead = readOr("settings", harness, { status: "unavailable" as const }, () => deps.readRecordStrict!(harness));
+    record = recordRead.status === "present" ? recordRead.record : undefined;
+  } else {
+    record = readOr("settings", harness, undefined, () => deps.readRecord?.(harness));
+  }
+  const recordUnreadable = recordRead?.status === "unavailable" || recordRead?.status === "malformed";
   const settings = definition ? harnessSettingsView(definition, record) : undefined;
 
   let modeFields: Partial<HarnessPoolView>;
@@ -281,12 +297,18 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
       ...(record?.defaultMachineId ? { defaultMachineId: record.defaultMachineId } : {}),
     };
   } else {
-    const bound = readOr("pool-binding", harness, undefined, () =>
-      resolveHarnessBoundPool(
-        { harness, store, cfg: deps.cfg },
-        deps.readRecord ? { readRecord: deps.readRecord } : undefined,
-      ),
-    );
+    const bound = recordUnreadable
+      ? undefined
+      : readOr("pool-binding", harness, undefined, () =>
+          resolveHarnessBoundPool(
+            { harness, store, cfg: deps.cfg },
+            recordRead
+              ? { readRecordStrict: () => recordRead }
+              : deps.readRecord
+                ? { readRecord: deps.readRecord }
+                : undefined,
+          ),
+        );
     const readyAccounts: HarnessReadyAccountPreview[] = [];
     if (bound && store) {
       for (const profileId of bound.pool.accountOrder) {
@@ -320,7 +342,11 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
     }
     const routingProfile = record?.routingProfile ?? definition?.routingProfile;
     modeFields = {
-      ...(bound ? { poolId: bound.poolId, poolName: bound.poolName } : { poolId: "default", poolName: "Default Pool" }),
+      ...(bound
+        ? { poolId: bound.poolId, poolName: bound.poolName }
+        : recordUnreadable
+          ? {}
+          : { poolId: "default", poolName: "Default Pool" }),
       ...(routingProfile ? { routingProfile } : {}),
       readyAccounts,
     };

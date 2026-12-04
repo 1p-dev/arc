@@ -43,9 +43,20 @@ export function readHarnessPoolRecordStrict(harness: string): HarnessPoolRecordR
   if (raw.status === "absent" || raw.status === "unavailable" || raw.status === "malformed") {
     return raw;
   }
+  if (!raw.value || typeof raw.value !== "object" || Array.isArray(raw.value)) {
+    return { status: "malformed", error: "stored harness pool record is not an object" };
+  }
+  const rawObj = raw.value as Record<string, unknown>;
+  if (
+    Object.hasOwn(rawObj, "poolId") &&
+    rawObj.poolId !== undefined &&
+    (typeof rawObj.poolId !== "string" || rawObj.poolId.trim().length === 0)
+  ) {
+    return { status: "malformed", error: "stored harness poolId must be a non-empty string" };
+  }
   const parsed = parseHarnessPoolRecord(raw.value);
   if (!parsed) {
-    return { status: "malformed" };
+    return { status: "malformed", error: "stored harness pool record could not be parsed" };
   }
   return { status: "present", record: parsed };
 }

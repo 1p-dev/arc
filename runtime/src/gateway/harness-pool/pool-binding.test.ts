@@ -398,6 +398,41 @@ describe("Mode 1 harness pool binding & legacy harnessPool:<name> migration", ()
       expect(arrayPool.walkOptions.listed).toEqual([]);
       expect(arrayPool.walkOptions.poolId).toBe("__unreadable__");
 
+      // 3b. Present non-string or blank poolId (123, "", null) -> status="malformed" -> fail closed and never auto-migrated (Fable P2).
+      for (const badJson of ['{"accounts":[],"poolId":123}', '{"accounts":[],"poolId":""}', '{"accounts":[],"poolId":null}']) {
+        handle.db
+          .prepare("INSERT OR REPLACE INTO routing_settings (key, value_json) VALUES (?, ?)")
+          .run("harnessPool:claude", badJson);
+        expect(readHarnessPoolRecordStrict("claude")).toMatchObject({ status: "malformed" });
+
+        // resolveHarnessBoundPool with migration ON must NOT overwrite the malformed row to Default Pool.
+        const resolvedBad = resolveHarnessBoundPool({ harness: "claude", store: familyStore });
+        expect(resolvedBad.poolId).toBe("__unreadable__");
+        expect(resolvedBad.migrated).toBe(false);
+        expect(resolvedBad.pool.accountOrder).toEqual([]);
+        const rowStillIntact = handle.db
+          .prepare("SELECT value_json FROM routing_settings WHERE key = ?")
+          .get("harnessPool:claude") as { value_json: string } | undefined;
+        expect(rowStillIntact?.value_json).toBe(badJson);
+
+        const badPool = openHarnessPool({
+          apiKeyId: `ak_bad_${badJson.length}`,
+          provider: "anthropic",
+          caller: { ...caller, keyId: `ak_bad_${badJson.length}`, sessionKey: `agent:coder:acp:bad-${badJson.length}` },
+          store: () => familyStore,
+          personsOwnChat: true,
+        });
+        expect(badPool.walkOptions.listed).toEqual([]);
+        expect(badPool.walkOptions.poolId).toBe("__unreadable__");
+        await expect(
+          servedFromHarnessList({
+            resolved: resolvedTarget,
+            apiKeyId: `ak_bad_${badJson.length}`,
+            pool: badPool,
+          }),
+        ).rejects.toMatchObject({ status: 503 });
+      }
+
       // 4. Healthy SQLite DB with confirmed absent row -> status="absent" -> legacy family-plan default applies.
       handle.db.prepare("DELETE FROM routing_settings WHERE key = ?").run("harnessPool:claude");
       expect(readHarnessPoolValueStrict("claude")).toEqual({ status: "absent" });

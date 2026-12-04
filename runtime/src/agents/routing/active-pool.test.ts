@@ -112,6 +112,34 @@ describe("active-pool resolution hierarchy", () => {
     expect(fromUnboundPreview).toEqual(fromTurn);
   });
 
+  it("fails closed instead of falling back to Default Pool when agent or project pool DB reads are unavailable (Fable P2)", () => {
+    const agentUnavailable = resolveActivePoolForContext(
+      { agentId: "designer", projectId: "proj-none" },
+      {
+        ...deps,
+        readAgentPoolStrict: () => ({ status: "unavailable", error: "routing.db fault" }),
+      },
+    );
+    expect(agentUnavailable.exists).toBe(false);
+    expect(agentUnavailable.poolId).toBe("__unreadable__");
+    expect(agentUnavailable.source).toBe("agent");
+    expect(agentUnavailable.pool?.accountOrder).toEqual([]);
+    expect(agentUnavailable.pool?.isDefault).toBe(false);
+
+    const projectUnavailable = resolveActivePoolForContext(
+      { agentId: "general", projectId: "proj-client" },
+      {
+        ...deps,
+        readProjectDefaultPoolStrict: () => ({ status: "unavailable", error: "1p.db fault" }),
+      },
+    );
+    expect(projectUnavailable.exists).toBe(false);
+    expect(projectUnavailable.poolId).toBe("__unreadable__");
+    expect(projectUnavailable.source).toBe("project");
+    expect(projectUnavailable.pool?.accountOrder).toEqual([]);
+    expect(projectUnavailable.pool?.isDefault).toBe(false);
+  });
+
   it("fails closed when an explicit or inherited non-default pool is missing (zero cross-payer leak)", () => {
     const resolved = resolveActivePoolForContext(
       { sessionPoolId: "deleted-client-pool", sessionPoolAssignedBy: "inherited" },
