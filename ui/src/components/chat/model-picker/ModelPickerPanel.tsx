@@ -28,7 +28,8 @@ import { sameModelServedVia } from "@/lib/provider-display";
 import { ACCOUNT_KIND_LABELS, accountKindTitle, type AccountKind } from "@/lib/accountKind";
 import { clampEffortToSpec, effortName } from "@/lib/effort";
 import { nearestModelAvailabilityDeadline } from "@/lib/modelAvailability";
-import { modelRowMatchesRef, resolveModelRow } from "@/lib/resolveModelRow";
+import { modelRowMatchesRef } from "@/lib/foldedModelRef";
+import { resolveModelRow } from "@/lib/resolveModelRow";
 import { splitModelRef } from "@/monitors/hooks";
 import { acpHarnessDisplayName } from "@/lib/acp-harness";
 import {

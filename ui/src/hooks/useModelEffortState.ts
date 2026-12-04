@@ -17,7 +17,7 @@ import {
   type ModelEffortSpec,
 } from "@/monitors/hooks";
 import { displayModelName, stripEffortFromModelName } from "@/components/modelProviders";
-import { modelRowMatchesRef, resolveEffortVariantRef } from "@/lib/resolveModelRow";
+import { modelRowMatchesRef, resolveEffortVariantRef } from "@/lib/foldedModelRef";
 import {
   harnessEffortOn,
   harnessEffortSpec,

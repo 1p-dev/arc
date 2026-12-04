@@ -19,7 +19,7 @@ import {
 } from "@/lib/modelAvailability";
 import { sanitizeUiModelLabel } from "@/lib/chatModelNotices";
 import { effortName, effortShape, topEffortLevel } from "@/lib/effort";
-import { modelRowMatchesRef } from "@/lib/resolveModelRow";
+import { modelRowMatchesRef } from "@/lib/foldedModelRef";
 import { modelUpstreamTag, ROUTER_PICKS_MARK } from "@/lib/modelUpstream";
 
 /** One provider in the picker's left column: a display family (ChatGPT,

@@ -217,7 +217,7 @@ describe("effort-out-of-model-names UI contract", () => {
     const neonRow = [...dialog.querySelectorAll<HTMLElement>("[data-model-row]")].find((el) =>
       el.textContent?.includes("Gemini 4 Neon"),
     )!;
-    fireEvent.click(neonRow);
+    fireEvent.click(neonRow.querySelector<HTMLElement>("[data-picker-item]")!);
 
     const effortGroup = within(dialog).getByRole("radiogroup", { name: "Effort for Gemini 4 Neon" });
     fireEvent.click(within(effortGroup).getByRole("radio", { name: /^Low/ }));
