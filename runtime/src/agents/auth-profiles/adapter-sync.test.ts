@@ -608,10 +608,10 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
       ...existing,
       metadata: { displayName: "Old Owner Name" },
     };
-    store.accountYes = { [id]: { phrase: "in_your_plan", at: NOW_ISO, via: "page" } };
-    store.ownerBilling = { [id]: { default: { mode: "pay_per_use", at: NOW_ISO } } };
+    store.accountYes = { [id]: { chat: { at: NOW, by: "operator", via: "page", phrase: "in_your_plan" } } };
+    store.ownerBilling = { [id]: { default: { mode: "pay_per_use", at: NOW_ISO, by: "operator" } } };
     store.accountPlace = { [id]: "routable" };
-    store.accountKindPlaces = { [id]: { places: { "image-description": "routable" }, at: NOW_ISO } };
+    store.accountKindPlaces = { [id]: { places: { "image-description": "routable" } } };
     store.operatorDisabled = { [id]: { setAt: NOW } };
     store.usageStats = { [id]: { lastUsed: NOW - 500 } };
 
@@ -652,7 +652,6 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
     store.accountKindPlaces = {
       [id]: {
         places: { "image-description": "routable", "pdf-reading": "routable" },
-        at: NOW_ISO,
       },
     };
 
@@ -684,6 +683,9 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
     });
 
     const handle = openRoutingStoreHandle();
+    if (!handle) {
+      throw new Error("expected open routing store handle");
+    }
     handle.db
       .prepare("INSERT OR REPLACE INTO routing_settings (key, value, updated_at) VALUES (?, ?, ?)")
       .run(

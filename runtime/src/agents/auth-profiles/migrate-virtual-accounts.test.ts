@@ -527,7 +527,7 @@ describe("migrate-virtual-accounts: atomic customer-install migration & billing 
         "cliproxy:a1": legacyDerived("a1", "ref-a1"),
       },
       accountPlace: { "cliproxy:a1": "routable" },
-      accountYes: { "cliproxy:a1": { phrase: "in_your_plan", at: NOW_ISO, via: "page" } },
+      accountYes: { "cliproxy:a1": { chat: { at: NOW, by: "operator", via: "page", phrase: "in_your_plan" } } },
     });
 
     const unavailableRes = await migrateVirtualAccountsIfNeeded({
@@ -573,6 +573,9 @@ describe("migrate-virtual-accounts: atomic customer-install migration & billing 
 
   it("keeps completion marker unset when retargetRoutingReferences returns null and replays on restart", async () => {
     const handle = openRoutingStoreHandle();
+    if (!handle) {
+      throw new Error("expected open routing store handle");
+    }
     handle.db
       .prepare("INSERT OR REPLACE INTO routing_settings (key, value, updated_at) VALUES (?, ?, ?)")
       .run(
@@ -696,7 +699,7 @@ describe("migrate-virtual-accounts: atomic customer-install migration & billing 
         "cliproxy:a9": legacyDerived("a9", "ref-a9"),
       },
       accountPlace: { "cliproxy:a9": "routable" },
-      accountYes: { "cliproxy:a9": { phrase: "in_your_plan", at: NOW_ISO, via: "page" } },
+      accountYes: { "cliproxy:a9": { chat: { at: NOW, by: "operator", via: "page", phrase: "in_your_plan" } } },
     });
 
     const res = await migrateVirtualAccountsIfNeeded({ agentDir, skipLiveRead: true, now: () => NOW });
@@ -718,7 +721,7 @@ describe("migrate-virtual-accounts: atomic customer-install migration & billing 
         "cliproxy:a1": legacyDerived("a1", "ref-old-account"),
       },
       accountPlace: { "cliproxy:a1": "routable" },
-      accountYes: { "cliproxy:a1": { phrase: "in_your_plan", at: NOW_ISO, via: "page" } },
+      accountYes: { "cliproxy:a1": { chat: { at: NOW, by: "operator", via: "page", phrase: "in_your_plan" } } },
     };
 
     const res = applyVirtualAccountMigrationToStore(store, {
