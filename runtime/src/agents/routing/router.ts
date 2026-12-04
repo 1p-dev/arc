@@ -1,11 +1,12 @@
 import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../../canon/availability.js";
 import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { isFixtureProvider } from "../../canon/fixture-providers.js";
-import { curatedModelsForRole, isCuratedManualOnly } from "../../catalog/curated-models.js";
+import { curatedModelsForRole, isCuratedChatUnsupported, isCuratedManualOnly } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { ModelRoutingConfig, RoutingListRef, RoutingNeed, RoutingRule } from "../../config/types.model-routing.js";
 import type { ModelCapabilityGrade } from "../../config/types.models.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { servedKindsOfStoredProfile } from "../auth-profiles/routability.js";
 import { ensureAuthProfileStore, withAuthProfileStoreReadScope } from "../auth-profiles/store.js";
 import { providersWithStoredAccounts } from "../auth-profiles/stored-providers.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
@@ -41,6 +42,15 @@ import {
   ROUTING_PREDICATE_PROVIDERS,
   type RoutingContext,
 } from "./providers.js";
+import {
+  type AccountPool,
+  DEFAULT_ACCOUNT_POOL_ID,
+  deriveProviderOrderFromPool,
+  readAccountPool,
+  readAgentPool,
+  readDefaultAccountPool,
+} from "./pools-store.js";
+import { buildRouteDecisionFromRoute, type RouteDecision } from "./route-decision.js";
 import { assessModelForRole, isKnownRole } from "./roles.js";
 import { skippedModelCause, skippedModelsProblem, type SkippedModel } from "./skipped-models.js";
 import {
@@ -152,8 +162,14 @@ export type RoutedRoute = {
   /** Raw "provider/model" strings, ready for runWithModelFallback's fallbacksOverride. */
   fallbacks: string[];
   role?: string;
-  source: "activation" | "session" | "rule" | "need" | "capability" | "default" | "platform";
+  source: "activation" | "session" | "rule" | "pool_strategy" | "need" | "capability" | "default" | "platform";
   matchedRuleId?: string;
+  /** Active account pool id when resolved under a pool. */
+  poolId?: string;
+  /** Active account pool display name when resolved under a pool. */
+  poolName?: string;
+  /** Transparent "What decided this?" metadata for UI and `chat.activity`. */
+  routeDecision?: RouteDecision;
   /**
    * This live-voice run matched routing that explicitly targets voice. The
    * agent runner uses this to bypass, but preserve, the chat's sticky model
@@ -211,6 +227,9 @@ export type NoRoute = {
   source: "none";
   role?: undefined;
   matchedRuleId?: undefined;
+  poolId?: undefined;
+  poolName?: undefined;
+  routeDecision?: undefined;
   voiceSpecific?: undefined;
   dropped?: RouteDroppedModel[];
   thinking?: undefined;
@@ -1423,21 +1442,138 @@ function autoProvidersInRoutingOrderInScope(cfg: PlayerOneConfig): {
  * no provider, the route has no model and the chat reads "Select a model":
  * routing does not fall back to a row kept out.
  */
+function resolveEffectivePool(ctx: RoutingContext): AccountPool | undefined {
+  try {
+    const requested = ctx.poolId?.trim().toLowerCase();
+    if (requested) {
+      const explicit = readAccountPool(requested);
+      if (explicit) {
+        return explicit;
+      }
+      if (requested !== DEFAULT_ACCOUNT_POOL_ID) {
+        // Explicit non-default pool that does not exist must fail closed.
+        return {
+          id: requested,
+          name: requested,
+          isDefault: false,
+          accountOrder: [],
+          strategy: { kind: "inherit" },
+        };
+      }
+    }
+    if (ctx.agentId?.trim()) {
+      const boundPoolId = readAgentPool(ctx.agentId.trim());
+      if (boundPoolId) {
+        const bound = readAccountPool(boundPoolId);
+        if (bound) {
+          return bound;
+        }
+      }
+    }
+    return readDefaultAccountPool();
+  } catch {
+    return undefined;
+  }
+}
+
+function providerServesChatInPool(
+  providerId: string,
+  pool: AccountPool | undefined,
+  store: AuthProfileStore | null,
+): boolean {
+  if (pool?.disabledKinds?.chat === true) {
+    return false;
+  }
+  if (!store?.profiles) {
+    return true;
+  }
+  const normalizedTarget = normalizeProviderIdForAuth(providerId);
+  const matchingIds: string[] = [];
+  for (const [id, cred] of Object.entries(store.profiles)) {
+    if (cred.type === "machine") {
+      continue;
+    }
+    if (normalizeProviderIdForAuth(cred.provider) === normalizedTarget) {
+      if (!pool || pool.isDefault || pool.accountOrder.includes(id)) {
+        matchingIds.push(id);
+      }
+    }
+  }
+  if (matchingIds.length === 0) {
+    // Keyless or fixture-only provider without stored credentials: rely on catalogue chat capability.
+    return !pool || pool.isDefault;
+  }
+  return matchingIds.some((id) => servedKindsOfStoredProfile(store, id).includes("chat"));
+}
+
+function effectiveProviderOrderForPool(
+  activePool: AccountPool | undefined,
+  legacyProviderOrder: readonly string[] | undefined,
+  store: AuthProfileStore | null,
+): string[] | undefined {
+  if (!activePool || activePool.accountOrder.length === 0) {
+    return legacyProviderOrder ? [...legacyProviderOrder] : undefined;
+  }
+  const fromPool = deriveProviderOrderFromPool(
+    activePool.accountOrder,
+    (profileId) => store?.profiles?.[profileId]?.provider,
+  );
+  if (fromPool.length === 0) {
+    return legacyProviderOrder ? [...legacyProviderOrder] : undefined;
+  }
+  const seen = new Set(fromPool);
+  const merged = [...fromPool];
+  for (const provider of legacyProviderOrder ?? []) {
+    if (!seen.has(provider)) {
+      seen.add(provider);
+      merged.push(provider);
+    }
+  }
+  return merged;
+}
+
 function implicitDefaultChain(params: {
   cfg: PlayerOneConfig;
   connectedIds: string[];
   providerOrder?: string[];
   unavailable?: ReadonlySet<string>;
   judge?: ChatRowJudge;
+  activePool?: AccountPool;
 }): CompiledChain {
-  const { cfg, judge } = params;
+  const { cfg, judge, activePool } = params;
+  if (activePool?.disabledKinds?.chat === true) {
+    return { refs: [], raw: [], dropped: [] };
+  }
+  let store: AuthProfileStore | null = null;
+  try {
+    store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+  } catch {
+    store = null;
+  }
   const unavailable = params.unavailable ?? NO_MODELS;
-  const orderedIds = orderConnectedProviders(params.connectedIds, params.providerOrder);
+  const effectiveOrder = effectiveProviderOrderForPool(activePool, params.providerOrder, store);
+  const poolProviderSet =
+    activePool && !activePool.isDefault
+      ? new Set(
+          deriveProviderOrderFromPool(
+            activePool.accountOrder,
+            (profileId) => store?.profiles?.[profileId]?.provider,
+          ).map((id) => normalizeProviderIdForAuth(id)),
+        )
+      : undefined;
+  const candidateIds = poolProviderSet
+    ? params.connectedIds.filter((id) => poolProviderSet.has(normalizeProviderIdForAuth(id)))
+    : params.connectedIds;
+  const orderedIds = orderConnectedProviders(candidateIds, effectiveOrder);
   const refs: ModelRef[] = [];
   const dropped: RouteDroppedModel[] = [];
   for (const providerId of orderedIds) {
     if (refs.length >= IMPLICIT_DEFAULT_CHAIN_CAP) {
       break;
+    }
+    // Skip non-chat providers/accounts (e.g. ElevenLabs, Voyage, Brave) so they never break chat routing.
+    if (!providerServesChatInPool(providerId, activePool, store)) {
+      continue;
     }
     const top = flagshipForProvider(cfg, providerId);
     const topVerdict = top && judge ? judge({ provider: providerId, model: top }) : undefined;
@@ -1498,6 +1634,9 @@ function flagshipForProvider(
       const caps =
         (m as { capabilities?: Record<string, ModelCapabilityGrade> }).capabilities ??
         primedCatalog?.capabilities.get(key);
+      if (caps?.chat === "unsupported" || isCuratedChatUnsupported(providerId, id)) {
+        continue;
+      }
       const costUnknown =
         (m as { costUnknown?: boolean }).costUnknown === true || primedCatalog?.costUnknownKeys?.has(key) === true;
       const tier = flagshipTier({
@@ -1519,7 +1658,10 @@ function flagshipForProvider(
     }
   }
   const isManualOnly = (id: string) =>
-    primedCatalog?.manualOnlyKeys?.has(modelKey(providerId, id)) === true || isCuratedManualOnly(providerId, id);
+    primedCatalog?.manualOnlyKeys?.has(modelKey(providerId, id)) === true ||
+    isCuratedManualOnly(providerId, id) ||
+    isCuratedChatUnsupported(providerId, id) ||
+    primedCatalog?.capabilities.get(modelKey(providerId, id))?.chat === "unsupported";
   const ranked = primedCatalog?.rankedModelsByProvider?.get(providerId);
   if (ranked) {
     const eligible = ranked.filter((id) => !isManualOnly(id) && (!exclude || !exclude(id)));
@@ -1799,6 +1941,8 @@ function toResolved(params: {
   source: RoutedRoute["source"];
   role?: string;
   matchedRuleId?: string;
+  poolId?: string;
+  poolName?: string;
   voiceSpecific?: boolean;
   sessionId?: string;
   needPick?: NeedPicked;
@@ -1817,6 +1961,8 @@ function toResolved(params: {
     role: params.role,
     source: params.source,
     matchedRuleId: params.matchedRuleId,
+    ...(params.poolId ? { poolId: params.poolId } : {}),
+    ...(params.poolName ? { poolName: params.poolName } : {}),
     ...(params.voiceSpecific ? { voiceSpecific: true } : {}),
     ...(chain.dropped.length > 0 ? { dropped: chain.dropped } : {}),
     ...(chain.thinking && chain.thinking.size > 0 ? { thinking: Object.fromEntries(chain.thinking) } : {}),
@@ -1873,7 +2019,8 @@ function resolveRouteInScope(params: { cfg: PlayerOneConfig | undefined; context
   const cfg = params.cfg ?? {};
   const compiled = compileRoutes(cfg);
   const facts = resolutionFacts(cfg, compiled);
-  const route = resolveRouteTier({ cfg, context: params.context, compiled, facts });
+  const activePool = resolveEffectivePool(params.context);
+  const route = resolveRouteTier({ cfg, context: params.context, compiled, facts, activePool });
   const restored = appendLastResortQuarantined({
     route,
     retryable: compiled.retryableUnavailable,
@@ -1884,8 +2031,18 @@ function resolveRouteInScope(params: { cfg: PlayerOneConfig | undefined; context
   if (!restored.primary) {
     return restored;
   }
-  const autoPick = autoPickFor(compiled, params.context, restored.source);
-  return autoPick ? { ...restored, autoPick } : restored;
+  const autoPick = autoPickFor(compiled, params.context, restored.source, activePool);
+  const withPool: RoutedRoute = {
+    ...restored,
+    ...(autoPick ? { autoPick } : {}),
+    ...(activePool ? { poolId: restored.poolId ?? activePool.id, poolName: restored.poolName ?? activePool.name } : {}),
+  };
+  const routeDecision = buildRouteDecisionFromRoute({
+    route: withPool,
+    rules: compiled.rules,
+    poolName: withPool.poolName,
+  });
+  return routeDecision ? { ...withPool, routeDecision } : withPool;
 }
 
 /** What one resolution reads lazily and shares between its tiers. */
@@ -1938,8 +2095,9 @@ function autoPickFor(
   compiled: CompiledRoutes,
   ctx: RoutingContext,
   source: RoutedRoute["source"],
+  activePool?: AccountPool,
 ): RoutedRoute["autoPick"] {
-  if (source !== "rule" && source !== "default" && source !== "platform") {
+  if (source !== "rule" && source !== "pool_strategy" && source !== "default" && source !== "platform") {
     return undefined;
   }
   for (const rule of compiled.rules) {
@@ -1950,6 +2108,12 @@ function autoPickFor(
       continue;
     }
     return rule.chain.auto ? { models: rule.chain.raw, ruleId: rule.id } : undefined;
+  }
+  if (activePool?.strategy.kind === "auto") {
+    return { models: activePool.strategy.models ?? [] };
+  }
+  if (source === "pool_strategy") {
+    return undefined;
   }
   return compiled.defaultChain?.auto ? { models: compiled.defaultChain.raw } : undefined;
 }
@@ -2068,8 +2232,9 @@ function resolveRouteTier(params: {
   context: RoutingContext;
   compiled: CompiledRoutes;
   facts: ResolutionFacts;
+  activePool?: AccountPool;
 }): ResolvedRoute {
-  const { cfg, compiled, facts } = params;
+  const { cfg, compiled, facts, activePool } = params;
   const ctx = params.context;
   const { connected, judge } = facts;
 
@@ -2097,6 +2262,7 @@ function resolveRouteTier(params: {
       withBypassed: (chain) => chain,
       bypassed: [],
       liveNeedDefault: () => null,
+      activePool,
       quiet: true,
     }));
   const needChain = (need: RoutingNeed) =>
@@ -2261,15 +2427,18 @@ function resolveRouteTier(params: {
     withBypassed,
     bypassed,
     liveNeedDefault: (chain) => liveChain(chain),
+    activePool,
   });
 }
 
 /**
- * The tiers below the need tier: the built-in capability fallback, the
- * configured default chain, and the implicit default. The need tier reads the
- * same answer quietly for a job's base route, whose primary is the account a
- * pick by need stays on; a default chain written by need is then skipped
- * (`liveNeedDefault` answers null), because a need cannot name its own account.
+ * The tiers below the need tier: the built-in capability fallback, the active
+ * pool's strategy (D-1203 step 6), the configured default chain (step 7), and
+ * the implicit default from the active pool's account order (step 8). The need
+ * tier reads the same answer quietly for a job's base route, whose primary is
+ * the account a pick by need stays on; a default chain written by need is then
+ * skipped (`liveNeedDefault` answers null), because a need cannot name its own
+ * account.
  */
 function resolveBelowNeedTiers(params: {
   cfg: PlayerOneConfig;
@@ -2280,10 +2449,14 @@ function resolveBelowNeedTiers(params: {
   withBypassed: (chain: CompiledChain) => CompiledChain;
   bypassed: RouteDroppedModel[];
   liveNeedDefault: (chain: CompiledChain) => CompiledChain | null;
+  activePool?: AccountPool;
   quiet?: boolean;
 }): ResolvedRoute {
-  const { cfg, ctx, compiled, connected, judge, withBypassed, bypassed } = params;
+  const { cfg, ctx, compiled, connected, judge, withBypassed, bypassed, activePool } = params;
   const quiet = params.quiet ? { quiet: true } : {};
+  if (activePool?.disabledKinds?.chat === true) {
+    return noRoute(bypassed, `Chat is disabled in ${activePool.name}.`);
+  }
   // Built-in capability fallback: a run scoped to a capability the catalogue
   // knows (e.g. routingScope "coding"/"reasoning") routes to that role's
   // graded, agentic-filtered models WITHOUT any seeded rule — model-agnostic,
@@ -2318,6 +2491,38 @@ function resolveBelowNeedTiers(params: {
     }
   }
 
+  // Step 6: Active pool's optional strategy (profile or Auto) sits between Advanced Routing rules and default strategy.
+  if (activePool && activePool.strategy.kind !== "inherit") {
+    const poolUse: RoutingListRef =
+      activePool.strategy.kind === "profile"
+        ? { list: activePool.strategy.profileId }
+        : { auto: true, ...(activePool.strategy.models?.length ? { models: activePool.strategy.models } : {}) };
+    const resolvedPoolChain = resolveListRef({ use: poolUse, compiled, where: `pool:${activePool.id}` });
+    const poolChain =
+      resolvedPoolChain && resolvedPoolChain.refs.length > 0
+        ? restrictToConnectedProviders({
+            chain: resolvedPoolChain,
+            connected: connected().set,
+            disabled: connected().disabled,
+            report: true,
+            judge,
+          })
+        : null;
+    if (poolChain && poolChain.refs.length > 0) {
+      return toResolved({
+        chain: withBypassed(poolChain),
+        source: "pool_strategy",
+        poolId: activePool.id,
+        poolName: activePool.name,
+        sessionId: ctx.sessionId,
+        ...quiet,
+      });
+    }
+    if (poolChain) {
+      bypassed.push(...poolChain.dropped);
+    }
+  }
+
   const defaultChain = compiled.defaultChain?.need
     ? params.liveNeedDefault(compiled.defaultChain)
     : compiled.defaultChain
@@ -2333,6 +2538,7 @@ function resolveBelowNeedTiers(params: {
     return toResolved({
       chain: withBypassed(defaultChain),
       source: "default",
+      ...(activePool ? { poolId: activePool.id, poolName: activePool.name } : {}),
       sessionId: ctx.sessionId,
       ...quiet,
     });
@@ -2348,6 +2554,7 @@ function resolveBelowNeedTiers(params: {
     providerOrder: compiled.providerOrder,
     unavailable: compiled.unavailable,
     judge,
+    activePool,
   });
   // A configured default chain that lost EVERY entry lands here; keep its
   // dropped report so the collapse stays visible on the resolved route.

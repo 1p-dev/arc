@@ -3,6 +3,7 @@ import { modelKey } from "../../agents/model-key.js";
 import { jobAccount, modelRefFor, parseModelRef, resolveDefaultModelForAgent } from "../../agents/model-selection.js";
 import { chatRoutingContext } from "../../agents/routing/chat-context.js";
 import { routeModelChosenBy } from "../../agents/routing/chosen-by.js";
+import { buildRouteDecisionFromRoute } from "../../agents/routing/route-decision.js";
 import { diagnoseRoutingTable } from "../../agents/routing/diagnostics.js";
 import { emitRouteEvent } from "../../agents/routing/events.js";
 import { describeDefaultRules } from "../../agents/routing/needs.js";
@@ -430,12 +431,24 @@ export const routingHandlers: GatewayRequestHandlers = {
         reason: row.reason,
         why: describeTraceReason(row.reason),
       }));
+      const primaryEffort = effort[0]?.level;
+      const primaryCatalogLabel =
+        route.source !== "none"
+          ? catalog.find((item) => item.provider === route.primary.provider && item.id === route.primary.model)?.name
+          : undefined;
+      const routeDecision = buildRouteDecisionFromRoute({
+        route,
+        rules: readRoutingTable().rules,
+        modelLabel: primaryCatalogLabel,
+        effort: primaryEffort,
+      });
       respond(
         true,
         {
           route,
           // What chose the route's model, for the chat's model chip (agents/routing/chosen-by.ts).
           chosenBy: routeModelChosenBy(route, readRoutingTable().rules) ?? null,
+          ...(routeDecision ? { routeDecision } : {}),
           effort,
           passedOver,
           // A job by need: where its model came from, as resolveModelForJob names it (`session-model` when the
