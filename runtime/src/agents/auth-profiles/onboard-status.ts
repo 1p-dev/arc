@@ -488,7 +488,7 @@ export type ProviderInfo = {
    */
   routerType?: "cliproxy";
   /**
-   * Cached upstream families behind a linked router (same `router-upstreams` source the model picker uses, without
+   * Cached upstream families behind a linked router (built from virtual accounts and adapter snapshots, without
    * account labels or secrets), so per-family router tiles keep placeholders before `usage.status` answers.
    */
   routerUpstreams?: Array<{

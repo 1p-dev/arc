@@ -193,7 +193,7 @@ describe("catalogue fast mode: canon accountKind for direct and via accounts (D-
   const CLIENT_KEY = "cliproxy-client-test-key";
 
   afterEach(() => {
-    // No router-management-view or discovered-model-metadata side effects to clean up.
+    // No adapter snapshot or discovered-model-metadata side effects to clean up.
   });
 
   it("sends service_tier=priority for Codex subscriptions (direct or via router Responses wire)", () => {

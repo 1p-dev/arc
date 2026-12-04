@@ -1,6 +1,5 @@
 import net from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ROUTER_DERIVED_FROM_KEY, ROUTER_DERIVED_PREFIX_KEY } from "../../agents/auth-profiles/router-derived.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { buildProviderHealthSnapshot, providerHealthHandlers, type LocalRouterHealthCheck } from "./provider-health.js";
 
@@ -483,8 +482,8 @@ describe("local router health projection", () => {
           provider: "cliproxy",
           key: "derived-key",
           metadata: {
-            [ROUTER_DERIVED_FROM_KEY]: "cliproxy:default",
-            [ROUTER_DERIVED_PREFIX_KEY]: "a1",
+            routerDerivedFrom: "cliproxy:default",
+            routerPrefix: "a1",
           },
         },
         "cliproxy:default": {

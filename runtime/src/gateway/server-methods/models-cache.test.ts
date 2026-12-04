@@ -10,7 +10,6 @@ import {
 } from "../../agents/auth-profiles/store.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
 import { emitCatalogChanged } from "../../agents/providers/events.js";
-import { clearRouterUpstreams, setRouterUpstreams } from "../../agents/providers/router-upstreams.js";
 import {
   closeProvidersStore,
   setProviderEnabled,
@@ -133,7 +132,6 @@ describe("models.purposes and models.list revision-keyed caches (T-1202 Step 3)"
   afterEach(async () => {
     vi.useRealTimers();
     clearRuntimeConfigSnapshot();
-    clearRouterUpstreams();
     clearRuntimeAuthProfileStoreSnapshots();
     closeRoutingStore();
     setRoutingDbPathForTests(null);
@@ -249,26 +247,6 @@ describe("models.purposes and models.list revision-keyed caches (T-1202 Step 3)"
     setProviderEnabled("anthropic", false, "operator");
     const afterOff = await callModelsList();
     expect(afterOff.models.find((m) => m.provider === "anthropic")?.availability?.reason).toBe("provider_disabled");
-
-    // 3. Router upstreams change invalidates immediately.
-    const buildsBeforeUpstream = counters.collectRoutedModelKeys;
-    const upstreamDecl = {
-      id: "codex",
-      company: "openai",
-      kind: "subscription" as const,
-      label: "Codex",
-      accounts: [{ ref: "2910a1b2c3d4e5f6", label: "Account 1", status: "active" as const }],
-      models: ["gpt-test-a"],
-      source: "management" as const,
-    };
-    setRouterUpstreams("openai", [upstreamDecl]);
-    const withRouter = await callModelsList();
-    expect(counters.collectRoutedModelKeys).toBe(buildsBeforeUpstream + 1);
-    expect(withRouter.routers).toHaveLength(1);
-    clearRouterUpstreams();
-    const withoutRouter = await callModelsList();
-    expect(counters.collectRoutedModelKeys).toBe(buildsBeforeUpstream + 2);
-    expect(withoutRouter.routers).toBeUndefined();
 
     // 3b. Catalog-changed event invalidates both models.list and models.purposes caches.
     const buildsBeforeEvent = counters.collectRoutedModelKeys;

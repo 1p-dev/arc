@@ -472,9 +472,24 @@ async function syncViaVirtualAccountAdapter(params: {
         return "failed";
       }
       lastAdapterSyncAt.set(key, params.now);
-      const namedView = params.autoName ? await params.autoName(params.providerId, view) : view;
+      let namedView: RouterManagementView | undefined = view;
+      if (params.autoName) {
+        try {
+          namedView = await params.autoName(params.providerId, view);
+        } catch (err) {
+          log.warn(
+            `adapter auto-naming failed for ${params.providerId}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      }
       if (params.syncDerived) {
-        await params.syncDerived(params.providerId, namedView);
+        try {
+          await params.syncDerived(params.providerId, namedView);
+        } catch (err) {
+          log.warn(
+            `adapter accounts sync failed for ${params.providerId}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
       } else if (!process.env.VITEST && process.env.NODE_ENV !== "test") {
         const { syncAdapterAccounts } = await import("../auth-profiles/adapter-sync.js");
         await syncAdapterAccounts({ provider: params.providerId, fallbackView: namedView });

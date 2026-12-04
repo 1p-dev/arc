@@ -5,11 +5,6 @@ import {
   type AuthProfileStore,
 } from "../../src/agents/auth-profiles.js";
 import { usageMeterStrategy } from "../../src/agents/cooldown/strategies/usage-meter.js";
-import { clearRouterAccountProfilesForTests } from "../../src/agents/providers/router-account-profile-cache.js";
-import {
-  clearRouterManagementViews,
-  setRouterManagementView,
-} from "../../src/agents/providers/router-management-view.js";
 import {
   clearVirtualAccountAdaptersForTests,
   registerVirtualAccountAdapter,
@@ -116,8 +111,6 @@ function setDerivedStore(prefixes: string[]): void {
 beforeEach(() => {
   resetProviderUsageSummaryCacheForTests();
   resetRouterManagementHoldsForTests();
-  clearRouterManagementViews();
-  clearRouterAccountProfilesForTests();
   resetCliProxyQuotaCacheForTests();
   clearRuntimeAuthProfileStoreSnapshots();
   clearVirtualAccountAdaptersForTests();
@@ -127,8 +120,6 @@ beforeEach(() => {
 afterEach(() => {
   resetProviderUsageSummaryCacheForTests();
   resetRouterManagementHoldsForTests();
-  clearRouterManagementViews();
-  clearRouterAccountProfilesForTests();
   resetCliProxyQuotaCacheForTests();
   clearRuntimeAuthProfileStoreSnapshots();
   clearVirtualAccountAdaptersForTests();
@@ -138,23 +129,6 @@ describe("router account usage through ProviderUsageOrchestrator and the real cl
   it("reads straight away when none is held, never reads on page load, and refreshes every 10 minutes", async () => {
     const t0 = Date.parse("2026-12-01T22:00:00Z");
     setDerivedStore(["a1"]);
-    setRouterManagementView("cliproxy", {
-      observedAt: t0,
-      accounts: [
-        {
-          ref: "idx-a1",
-          type: "claude",
-          signIn: true,
-          disabled: false,
-          unavailable: false,
-          requiresSignIn: false,
-          quotaBlocked: false,
-          cooldowns: [],
-          models: [],
-          prefix: "a1",
-        },
-      ],
-    });
 
     const calls: string[] = [];
     let claudeUtilization = 18;
@@ -435,47 +409,6 @@ describe("router account usage through ProviderUsageOrchestrator and the real cl
   it("orchestrates Antigravity (omitting disabled 3p-5h while staying active), Kimi, and Grok/xAI on the same 10-minute schedule with zero reads on page load", async () => {
     const t0 = Date.parse("2026-12-02T09:44:00Z");
     setDerivedStore(["a2", "a7", "a8"]);
-    setRouterManagementView("cliproxy", {
-      observedAt: t0,
-      accounts: [
-        {
-          ref: "idx-ag",
-          type: "antigravity",
-          signIn: true,
-          disabled: false,
-          unavailable: false,
-          requiresSignIn: false,
-          quotaBlocked: false,
-          cooldowns: [],
-          models: [],
-          prefix: "a2",
-        },
-        {
-          ref: "idx-kimi",
-          type: "kimi",
-          signIn: true,
-          disabled: false,
-          unavailable: false,
-          requiresSignIn: false,
-          quotaBlocked: false,
-          cooldowns: [],
-          models: [],
-          prefix: "a7",
-        },
-        {
-          ref: "idx-xai",
-          type: "xai",
-          signIn: true,
-          disabled: false,
-          unavailable: false,
-          requiresSignIn: false,
-          quotaBlocked: false,
-          cooldowns: [],
-          models: [],
-          prefix: "a8",
-        },
-      ],
-    });
 
     const apiCalls: string[] = [];
     const fetchFn = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {

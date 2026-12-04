@@ -143,7 +143,7 @@ export type ProviderEnrichDiscoveredModelsContext = {
   wireBaseUrls?: Partial<Record<ModelApi, string>>;
   routerCapabilities?: RouterCapabilityReport;
   /**
-   * The router's own names for its ids, checked by core (`router-model-names.ts`): each spells the id it names, so it
+   * Optional router-supplied names for discovered ids. A name brings no grades, price or effort.
    * can't pass for another model, and none reads like a key. From the management API when a key is linked, else from
    * the router's Claude-shaped model list (`claude-*` ids only). A name brings no grades, price or effort.
    */

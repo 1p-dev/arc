@@ -2,8 +2,8 @@
   "subpath": "router-provider",
   "modules": 15,
   "note": [
-    "Leaf router-provider seam: pure types, inbound/outbound model-map engine, wire capability probe/cache, same-origin URL guard, pure CLIProxyAPI wire/affinity helpers, plus leaf helpers (canon/paths, infra/timeout, provider-id, self-hosted-provider-defaults). Reaches no channel extension or plugin runtime.",
-    "14 since router plan B-5c (30 Nov 2026): agents/providers/cliproxy-trace.ts, the X-CPA-TRACE-ID parser and capture wrapper. It imports types only, so the one added module is itself (measured 14 on runner-host at b46b9c26e1).",
-    "15 since full-integration S5 (1 Dec 2026): agents/providers/router-account-prefix.ts, the one rule every caller of a derived router account uses to name its prefix. It imports types only, so the one added module is itself."
+    "Leaf router-provider seam: pure types, wire capability probe/cache, same-origin URL guard, and pure CLIProxyAPI wire/affinity/trace helpers. Reaches no channel extension or plugin runtime.",
+    "14 since router plan B-5c (30 Nov 2026): agents/providers/cliproxy-trace.ts, the X-CPA-TRACE-ID parser and capture wrapper.",
+    "CLIProxyAPI-only model-map and prefix helpers moved into extensions/cliproxy/src/ in P5-2 (4 Dec 2026), keeping this seam strictly under budget."
   ]
 }

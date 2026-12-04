@@ -4,7 +4,6 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../../agents/auth-profiles/store.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
-import { clearRouterUpstreams, setRouterUpstreams } from "../../agents/providers/router-upstreams.js";
 import { closeProvidersStore, setProvidersDbPathForTests } from "../../agents/providers/store.js";
 import { closeRoutingStore, setRoutingDbPathForTests } from "../../agents/routing/store.js";
 import { clearConfigCache } from "../../config/config.js";
@@ -57,7 +56,6 @@ describe("models.list and models.get display fields", () => {
   });
 
   afterEach(async () => {
-    clearRouterUpstreams();
     clearRuntimeAuthProfileStoreSnapshots();
     closeRoutingStore();
     setRoutingDbPathForTests(null);
@@ -74,36 +72,6 @@ describe("models.list and models.get display fields", () => {
     };
     expect(models.find((m) => m.id === "test-a")?.chatCapable).toBe(true);
     expect(models.find((m) => m.id === "test-image")?.chatCapable).toBe(false);
-  });
-
-  it("models.list sends what is behind each router it has rows from, once, and nothing for a router it has none from", async () => {
-    const declared = {
-      id: "codex",
-      company: "openai",
-      kind: "subscription" as const,
-      label: "Codex",
-      plan: "plus",
-      accounts: [
-        { ref: "2910a1b2c3d4e5f6", label: "codex-owner@example.test", status: "active" as const }, // pii-ok: fake address
-        { ref: "39c28a174fb2990e", label: "codex-two@example.test", status: "cooling" as const, retryAt: 1 }, // pii-ok: fake address
-      ],
-      models: ["test-a"],
-      source: "management" as const,
-    };
-    setRouterUpstreams("openai", [declared]);
-    setRouterUpstreams("cliproxy-absent", [
-      { ...declared, id: "claude-code", company: "anthropic", label: "Claude Code" },
-    ]);
-    const reply = (await call("models.list", {})) as { routers?: Array<{ provider: string; upstreams: unknown[] }> };
-    // Ids, labels, kinds, plan, the account count and the worst state: never an account, its label or its handle.
-    const { accounts: _accounts, ...shown } = declared;
-    expect(reply.routers).toEqual([
-      { provider: "openai", upstreams: [{ ...shown, accountCount: 2, worstStatus: "cooling" }] },
-    ]);
-    expect(JSON.stringify(reply)).not.toMatch(/example\.test|2910a1b2c3d4e5f6/u);
-
-    clearRouterUpstreams();
-    expect(((await call("models.list", {})) as { routers?: unknown }).routers).toBeUndefined();
   });
 
   it("models.list carries them, and a row without them carries none", async () => {
