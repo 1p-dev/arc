@@ -593,4 +593,34 @@ describe("ProviderUsageOrchestrator", () => {
     expect(read).toHaveBeenCalledTimes(2);
     expect(fresh.providers[0]?.windows[0]?.usedPercent).toBe(90);
   });
+
+  it("fires onCommit only for accepted current-generation observations and skips obsolete responses", async () => {
+    const orchestrator = new ProviderUsageOrchestrator();
+    const firstAuth = anthropic("anthropic:one");
+    const renewedAuth = { ...firstAuth, token: "renewed-token" };
+    const obsolete = deferred<ProviderUsageSnapshot>();
+    const committed: Array<{ usedPercent: number | undefined; token: string }> = [];
+    const read = vi
+      .fn<(auth: ProviderAuth) => Promise<ProviderUsageSnapshot>>()
+      .mockImplementationOnce(async () => await obsolete.promise)
+      .mockResolvedValueOnce(snapshot(renewedAuth, 40));
+    const onCommit = vi.fn((snap: ProviderUsageSnapshot, auth: ProviderAuth) => {
+      committed.push({ usedPercent: snap.windows[0]?.usedPercent, token: auth.token });
+    });
+
+    const staleLoad = orchestrator.load({ auths: [firstAuth], now: start, read, onCommit });
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+
+    const renewedLoad = orchestrator.load({
+      auths: [renewedAuth],
+      now: start + minute,
+      force: true,
+      read,
+      onCommit,
+    });
+    obsolete.resolve(snapshot(firstAuth, 5));
+    await Promise.all([staleLoad, renewedLoad]);
+
+    expect(committed).toEqual([{ usedPercent: 40, token: "renewed-token" }]);
+  });
 });

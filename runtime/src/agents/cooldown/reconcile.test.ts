@@ -134,6 +134,8 @@ describe("reconcileProviderUsageCooldowns", () => {
       store,
       profileId: PROFILE_ID,
       now: NOW,
+      observedAt: NOW,
+      clearModelCooldowns: true,
     });
     expect(fired).toEqual([{ type: "cleared", profileId: PROFILE_ID, provider: "openai-codex" }]);
   });
@@ -160,6 +162,8 @@ describe("reconcileProviderUsageCooldowns", () => {
       store,
       profileId: PROFILE_ID,
       now: NOW,
+      observedAt: NOW,
+      clearModelCooldowns: true,
     });
   });
 
@@ -417,6 +421,8 @@ describe("reconcileProviderUsageCooldowns", () => {
       store,
       profileId: PROFILE_ID,
       now: NOW,
+      observedAt: NOW,
+      clearModelCooldowns: true,
     });
   });
 });
@@ -558,6 +564,8 @@ describe("reconcileProviderUsageCooldowns for multi-group Antigravity via accoun
       store,
       profileId: AG_PROFILE,
       now: NOW,
+      observedAt: NOW,
+      clearModelCooldowns: true,
     });
   });
 });

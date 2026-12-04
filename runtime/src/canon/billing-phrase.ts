@@ -94,12 +94,14 @@ export function billingPhraseOfRow(facts: {
   ownerBilling?: OwnerBillingMode;
 }): BillingPhrase {
   // D-1204 precedence: for sign-ins (or any plan row drawing paid extra usage), `chargedApart`
-  // ALWAYS wins over `Flat rate` so a flat-rate override never hides paid-extra billing.
+  // ALWAYS wins over both `Flat rate` and `Free` so an operator override never hides
+  // vendor-reported paid-extra billing. Applicable API accounts (`chargedApart` false/omitted)
+  // keep their explicit `Free` override.
   if (facts.ownerBilling === "flat_rate") {
     return facts.chargedApart === true ? "plan_can_cost_extra" : "in_your_plan";
   }
   if (facts.ownerBilling === "free") {
-    return "free";
+    return facts.chargedApart === true ? "plan_can_cost_extra" : "free";
   }
   if (facts.ownerBilling === "pay_per_use") {
     return "pay_per_use";

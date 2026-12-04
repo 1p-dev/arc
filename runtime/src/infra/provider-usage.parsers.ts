@@ -142,7 +142,12 @@ function buildClaudeExtraUsage(data: ClaudeUsageResponse): ProviderUsageExtraUsa
     return undefined;
   }
   const raw = block as ClaudeExtraUsageResponse;
-  const enabled = raw.is_enabled === true;
+  // Unreported or non-boolean `is_enabled` stays unreported (`undefined`), never
+  // normalised to `false`, so partial telemetry cannot erase an authoritative `On`.
+  if (typeof raw.is_enabled !== "boolean") {
+    return undefined;
+  }
+  const enabled = raw.is_enabled;
   const spendLimitReached = raw.spend_limit_reached === true;
   const disabledReason = nonEmptyString(raw.disabled_reason);
   const usedPercent = finiteNumber(raw.utilization);
