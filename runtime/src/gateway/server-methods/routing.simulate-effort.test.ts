@@ -109,4 +109,22 @@ describe("routing.test reports each entry's effective thinking level", () => {
     expect(effort[0].requested).toBe("xhigh");
     expect(effort[0].level).not.toBe("xhigh");
   });
+
+  it("parses @profileId + [effort] entries cleanly for both primary and fallbacks", async () => {
+    const profileA8 = "player-one-dev-fake:via:cliproxy:a8";
+    const profileA2 = "player-one-dev-fake:via:cliproxy:a2";
+    writeRoutingTable({
+      default: {
+        models: [`${A}@${profileA8}[high]`, `${A}@${profileA2}[high]`, `${B}@${profileA8}[medium]`],
+      },
+    });
+    const { route, effort } = await simulate({ agentId: "main" });
+    expect(`${route.primary.provider}/${route.primary.model}`).toBe(A);
+    expect(route.fallbacks).toEqual([`${A}@${profileA2}`, `${B}@${profileA8}`]);
+    expect(effort).toEqual([
+      { model: `${A}@${profileA8}`, level: "high", source: "entry" },
+      { model: `${A}@${profileA2}`, level: "high", source: "entry" },
+      { model: `${B}@${profileA8}`, level: "medium", source: "entry" },
+    ]);
+  });
 });

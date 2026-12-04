@@ -83,7 +83,11 @@ function ok(data: Record<string, unknown>) {
 }
 
 /** What `routing.test` answers, as far as Simulate reads it. */
-type SimulatedRoute = { primary?: { provider: string; model: string }; fallbacks?: string[] };
+type SimulatedRoute = {
+  primary?: { provider: string; model: string };
+  primaryProfileId?: string;
+  fallbacks?: string[];
+};
 type SimulateAnswer = {
   route?: SimulatedRoute;
   effort?: unknown;
@@ -121,10 +125,12 @@ function rowDecision(index: Map<string, RowDecision>, ref: string): RowDecision 
 
 /** The chain's models in order, primary first. */
 function chainRows(route: SimulatedRoute | undefined): string[] {
-  return [
-    ...(route?.primary ? [modelKey(route.primary.provider, route.primary.model)] : []),
-    ...(Array.isArray(route?.fallbacks) ? route.fallbacks : []),
-  ];
+  const primary = route?.primary
+    ? route.primaryProfileId
+      ? `${modelKey(route.primary.provider, route.primary.model)}@${route.primaryProfileId}`
+      : modelKey(route.primary.provider, route.primary.model)
+    : undefined;
+  return [...(primary ? [primary] : []), ...(Array.isArray(route?.fallbacks) ? route.fallbacks : [])];
 }
 function err(code: string, message: string, data: Record<string, unknown> = {}) {
   return { status: "error", error: code, message, ...data };
@@ -731,7 +737,8 @@ export function chainEffortWarnings(models: string[]): string[] {
     if (!entry.thinking) {
       continue;
     }
-    const ref = parseModelRef(entry.ref);
+    const bareRef = splitTrailingAuthProfile(entry.ref).model;
+    const ref = parseModelRef(bareRef);
     if (!ref) {
       continue;
     }
@@ -777,7 +784,10 @@ async function chainWarnings(models: string[]): Promise<string | undefined> {
       }>("models.list", {});
       return Array.isArray(payload?.models) ? payload.models : [];
     });
-    const resolve = (ref: string) => catalog.find((c) => `${c.provider}/${c.id}` === ref || c.id === ref);
+    const resolve = (ref: string) => {
+      const bare = splitTrailingAuthProfile(splitTrailingThinkingLevel(ref).ref).model;
+      return catalog.find((c) => `${c.provider}/${c.id}` === bare || c.id === bare);
+    };
     const nonAgentic = models.filter((ref) => {
       const m = resolve(ref);
       return m?.capabilities?.agentic === "limited" || m?.capabilities?.agentic === "unsupported";

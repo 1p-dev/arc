@@ -47,4 +47,12 @@ describe("chainEffortWarnings", () => {
     expect(warnings[0]).toContain("'xhigh'");
     expect(warnings[0]).toMatch(/it will run at '(high|medium|low|minimal|off)'/);
   });
+
+  it("strips @profileId before checking effort support on @profile[level] entries", () => {
+    const profileA8 = "player-one-dev-fake:via:cliproxy:a8";
+    const warnings = chainEffortWarnings([`${A}@${profileA8}[xhigh]`, `${B}@${profileA8}[high]`]);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain(`${A}@${profileA8}`);
+    expect(warnings[0]).toContain("'xhigh'");
+  });
 });

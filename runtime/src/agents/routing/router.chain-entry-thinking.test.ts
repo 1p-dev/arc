@@ -105,4 +105,41 @@ describe("thinking level on chain entries", () => {
     expect(activation.source).toBe("activation");
     expect(activation.thinking).toEqual({ [C]: "max" });
   });
+
+  it("strips @profileId + [effort] consistently in resolveAttemptThinking and notRoutableChainDiagnostics", async () => {
+    const { resolveAttemptThinking } = await import("../thinking-resolution.js");
+    const { notRoutableChainDiagnostics } = await import("./diagnostics-not-routable.js");
+    freshStore();
+    const profileA8 = "player-one-dev-fake:via:cliproxy:a8";
+    const profileA2 = "player-one-dev-fake:via:cliproxy:a2";
+    writeRoutingTable({
+      default: { models: [`${A}@${profileA8}[high]`, `${A}@${profileA2}[high]`, `${B}@${profileA8}[medium]`] },
+    });
+    const route = resolveRoute({ cfg: {}, context: {} });
+    expect(route.primaryProfileId).toBe(profileA8);
+    expect(route.fallbacks).toEqual([`${A}@${profileA2}`, `${B}@${profileA8}`]);
+    expect(route.thinking).toEqual({ [A]: "high", [B]: "medium" });
+
+    // Even if a caller passes `@profileId` on `model`, resolveAttemptThinking resolves the entry level cleanly.
+    const resolved = resolveAttemptThinking({
+      cfg: {},
+      provider: "player-one-dev-fake",
+      model: `echo-32k@${profileA2}`,
+      route,
+    });
+    expect(resolved.level).toBe("high");
+    expect(resolved.source).toBe("entry");
+
+    // Not-routable chain diagnostics must strip both `[effort]` and `@profileId` before matching.
+    const diagnostics = notRoutableChainDiagnostics(
+      { default: { models: [`${A}@${profileA8}[high]`, `${B}@${profileA2}[medium]`] } },
+      new Set([B]),
+    );
+    expect(diagnostics).toEqual([
+      expect.objectContaining({
+        code: "model_not_routable_in_chain",
+        severity: "error",
+      }),
+    ]);
+  });
 });
