@@ -2,9 +2,7 @@
  * A CLIProxyAPI router lists each account's models a second time under the prefix its operator set on that account
  * (`<prefix>/<model>`, CLIProxyAPI v8.0.52 `sdk/cliproxy/service_models.go` applyModelPrefixes). With
  * `force-model-prefix: false` the plain ids stay too, so the pooled model list carries a copy of every model per
- * prefixed account. Those copies are how one account is pinned, which Arc does through derived accounts (router full
- * integration, S3 and S5), never by listing them: in the pooled list they would only add rows the catalogue can't
- * name (router full integration S4). Leaf-only: a pure filter.
+ * prefixed account. Leaf-only: a pure filter kept inside the CLIProxyAPI adapter extension.
  */
 
 /** A prefix as CLIProxyAPI accepts one: a plain word, no slash (`a1`, `team-a`). */

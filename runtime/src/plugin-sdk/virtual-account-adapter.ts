@@ -27,6 +27,8 @@ export {
   type ResponseHeaderInput,
   type ResponseTraceMeta,
   type VirtualAccountAdapter,
+  type VirtualAccountClearCooldownOptions,
+  type VirtualAccountClearCooldownResult,
   type VirtualAccountDisplay,
   type VirtualAccountDisplayStatus,
   type VirtualAccountFailureTrace,

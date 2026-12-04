@@ -27,6 +27,7 @@ import type { SessionUsageEntry, SessionsUsageAggregates, SessionsUsageResult } 
 import { listApiKeys } from "../api-keys-store.js";
 import { getClientUsageStats } from "../client-usage-store.js";
 import { ErrorCodes, errorShape, formatValidationErrors, validateSessionsUsageParams } from "../protocol/index.js";
+import { isAuthoritativeRouterOperator } from "../router-panel/rpc.js";
 import {
   findSessionEntriesByCanonicalKey,
   listAgentsForGateway,
@@ -43,10 +44,29 @@ import {
   USAGE_LOG_MAX_LIMIT,
   type UsageRollupRow,
 } from "../usage-db/store.js";
-import type { GatewayRequestHandlers, RespondFn } from "./types.js";
-import { withRouterAccountLabelsFor, withSignInEmailsFor } from "./usage-router-labels.js";
+import type { GatewayClient, GatewayRequestHandlers, RespondFn } from "./types.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * A harness's own sign-in on a computer carries the email the person told (`signIn.email`). Only the operator's own
+ * client keeps it; every other caller gets the entry without raw email PII or the told-email marker.
+ */
+function withSignInEmailsFor<T extends OwnSignInUsageEntry>(
+  entries: readonly T[],
+  client: GatewayClient | null | undefined,
+): T[] {
+  if (isAuthoritativeRouterOperator(client)) {
+    return [...entries];
+  }
+  return entries.map((entry) => {
+    if (entry.signIn.email === undefined && entry.signIn.emailTold === undefined) {
+      return entry;
+    }
+    const { email: _email, emailTold: _emailTold, ...signIn } = entry.signIn;
+    return { ...entry, signIn };
+  });
+}
 
 type DateRange = { startMs: number; endMs: number };
 type DateInterpretation = { mode: "utc" | "gateway" } | { mode: "specific"; utcOffsetMinutes: number };
@@ -531,12 +551,12 @@ export const usageHandlers: GatewayRequestHandlers = {
         context.logGateway.warn(`${harness} usage entries unavailable: ${String(error)}`);
       }
     }
-    // A router's account labels are emails: only the operator's own client keeps them (T-49ef6bd6b11d).
-    const shown = withRouterAccountLabelsFor(summary, client);
+    // A harness's own sign-in carries the email the person told (`signIn.email`). Only the operator's own client
+    // keeps it; non-operator READ callers receive the entry without raw emails.
     const ownSignIns = withSignInEmailsFor(signIns, client);
     respond(
       true,
-      ownSignIns.length > 0 ? { ...shown, providers: [...shown.providers, ...ownSignIns] } : shown,
+      ownSignIns.length > 0 ? { ...summary, providers: [...summary.providers, ...ownSignIns] } : summary,
       undefined,
     );
   },

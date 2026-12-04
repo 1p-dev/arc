@@ -128,6 +128,8 @@ export type AdapterConnectionContext = {
   accountTypeHint?: string;
   /** Optional canonical upstream provider id of the virtual account (for usage reads). */
   upstreamProvider?: string;
+  /** True canon account kind of the virtual account (`"subscription" | "api" | "included"`). */
+  accountKind?: AccountKind;
   /** Optional plan hint for usage reads. */
   planHint?: string;
 };
@@ -265,6 +267,26 @@ export type AdapterConnectionHealth =
       detail?: string;
     };
 
+/** Options for explicit operator `VirtualAccountAdapter.clearCooldown`. */
+export type VirtualAccountClearCooldownOptions = {
+  /** Operator explicitly confirmed clearing cooldown on a shared or remote router. */
+  confirmSharedRouter?: boolean;
+};
+
+/** Outcome of explicit operator `VirtualAccountAdapter.clearCooldown`. */
+export type VirtualAccountClearCooldownResult = {
+  /** True when the adapter confirmed the router-side cooldown was cleared (or none was held). */
+  cleared: boolean;
+  /** True when the router itself is still holding the account unavailable. */
+  routerStillHolding?: boolean;
+  /** Earliest epoch ms when the router reports it will retry the account. */
+  retryAt?: number;
+  /** Plain human note explaining a router-side hold or confirmation prompt. */
+  note?: string;
+  /** True when the router is shared/remote and requires an explicit operator confirmation before resetting. */
+  requiresConfirm?: boolean;
+};
+
 /**
  * The 5-method contract implemented by router/virtual-account provider plugins (e.g. CLIProxyAPI).
  * Everything outside these methods uses ordinary Arc account paths.
@@ -288,13 +310,24 @@ export interface VirtualAccountAdapter {
   /** 4. Read usage for ONE synced account as an ordinary per-profile ProviderUsageSnapshot. */
   fetchAccountUsage(conn: AdapterConnectionContext, account: VirtualAccountVia): Promise<ProviderUsageSnapshot>;
 
-  /** 5. Classify wire errors, report connection health (20 s router-down / ban hold), and clean up on disconnect. */
+  /** 5. Classify wire errors, report connection health (20 s router-down / ban hold), explicit clear cooldown, and clean up on disconnect. */
   classifyError(
     conn: AdapterConnectionContext,
     account: VirtualAccountVia | null,
     err: ProviderWireError,
   ): ClassifiedProviderError;
   connectionHealth(connectionProfileId: string, now?: number): AdapterConnectionHealth;
+  /**
+   * Explicitly clear a router-side cooldown for one virtual account on direct operator action.
+   * NEVER called in background sync, routing, or automatic loops.
+   */
+  clearCooldown?(
+    conn: AdapterConnectionContext,
+    account: VirtualAccountVia,
+    options?: VirtualAccountClearCooldownOptions,
+  ): Promise<VirtualAccountClearCooldownResult>;
+  /** Optional filter to drop adapter-specific per-account prefixed copies from a raw `/models` listing. */
+  filterDiscoveredModels?<T extends { id: string }>(rows: readonly T[]): T[];
   onDisconnect?(conn: AdapterConnectionContext): Promise<void>;
 }
 
@@ -337,6 +370,46 @@ export function listVirtualAccountAdapters(): VirtualAccountAdapter[] {
 /** Test isolation only. */
 export function clearVirtualAccountAdaptersForTests(): void {
   adapterRegistry().clear();
+}
+
+const ADAPTER_SNAPSHOTS_KEY = Symbol.for("player-one.virtual-account-snapshots");
+
+function adapterSnapshotStore(): Map<string, readonly VirtualAccountSnapshot[]> {
+  return resolveGlobalMap<string, readonly VirtualAccountSnapshot[]>(ADAPTER_SNAPSHOTS_KEY);
+}
+
+/** Record the latest listed `VirtualAccountSnapshot[]` for an adapter connection (empty/undefined clears). */
+export function setAdapterSnapshots(
+  providerId: string,
+  snapshots: readonly VirtualAccountSnapshot[] | undefined,
+): void {
+  const key = normalizeAdapterId(providerId);
+  if (!key) {
+    return;
+  }
+  if (!snapshots || snapshots.length === 0) {
+    adapterSnapshotStore().delete(key);
+    return;
+  }
+  adapterSnapshotStore().set(key, [...snapshots]);
+}
+
+/** Read the latest listed `VirtualAccountSnapshot[]` for an adapter connection, if any. */
+export function getAdapterSnapshots(providerId: string): readonly VirtualAccountSnapshot[] | undefined {
+  const key = normalizeAdapterId(providerId);
+  return key ? adapterSnapshotStore().get(key) : undefined;
+}
+
+/** Test isolation only. */
+export function clearAdapterSnapshotsForTests(): void {
+  adapterSnapshotStore().clear();
+}
+
+const ADAPTER_PREFIX_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/u;
+
+/** True when `value` is a valid opaque routing prefix segment (e.g. `"a1"`, `"team-a"`). */
+export function isValidAdapterPrefix(value: string): boolean {
+  return ADAPTER_PREFIX_RE.test(value.trim());
 }
 
 const VIA_PROFILE_ID_RE = /^([^:]+):via:([^:]+):([^:]+)$/u;

@@ -31,10 +31,10 @@ import { guardRouterManagementFetch } from "../../gateway/router-panel/managemen
 import { resolveRouterManagementUsageKey } from "../../gateway/router-panel/usage-key.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
-import { getRouterManagementView, isRouterDerivedProfile } from "../providers/router-management-view.js";
 import type { RouterManagementView } from "../providers/router-provider.types.js";
 import { getProvider, type ProviderRecord } from "../providers/store.js";
 import {
+  getAdapterSnapshots,
   getVirtualAccountAdapter,
   redactVirtualAccountDisplay,
   virtualAccountProfileId,
@@ -297,6 +297,46 @@ export type LegacyRouterDerivedEntry = {
   ref?: string;
 };
 
+/** True when a stored credential carries the legacy pre-Phase-2 `metadata.routerDerivedFrom` marker. */
+export function hasLegacyRouterDerivedMarker(credential: unknown): boolean {
+  const metadata = (credential as { metadata?: { routerDerivedFrom?: unknown } } | undefined)?.metadata;
+  return typeof metadata?.routerDerivedFrom === "string" && metadata.routerDerivedFrom.trim().length > 0;
+}
+
+/**
+ * True when `profileId` is an unmigrated legacy pre-Phase-2 router-derived profile
+ * (`api_key` carrying `metadata.routerDerivedFrom` pointing to a sibling non-derived connection
+ * profile on the same provider). Used strictly by offline-upgrade migration & sync reconciliation.
+ */
+export function hasLegacyRouterDerivedLink(
+  profiles: Readonly<Record<string, unknown>> | undefined,
+  profileId: string,
+): boolean {
+  if (!profiles || !Object.hasOwn(profiles, profileId)) {
+    return false;
+  }
+  const entry = profiles[profileId] as
+    | { type?: unknown; provider?: unknown; metadata?: { routerDerivedFrom?: unknown } }
+    | undefined;
+  if (!entry || entry.type !== "api_key" || typeof entry.provider !== "string") {
+    return false;
+  }
+  const from = typeof entry.metadata?.routerDerivedFrom === "string" ? entry.metadata.routerDerivedFrom.trim() : "";
+  if (!from || from === profileId || !Object.hasOwn(profiles, from)) {
+    return false;
+  }
+  const parent = profiles[from] as { type?: unknown; provider?: unknown } | undefined;
+  if (
+    !parent ||
+    parent.type !== "api_key" ||
+    typeof parent.provider !== "string" ||
+    hasLegacyRouterDerivedMarker(parent)
+  ) {
+    return false;
+  }
+  return parent.provider.trim().toLowerCase() === entry.provider.trim().toLowerCase();
+}
+
 /**
  * Find every legacy router-derived profile (`provider: "cliproxy"` or router connection
  * carrying `metadata.routerDerivedFrom` + `metadata.routerPrefix` without `via`).
@@ -308,7 +348,7 @@ export function listLegacyRouterDerivedProfiles(store: AuthProfileStore): Legacy
     if (credential.type !== "api_key" || isVirtualAccountCredential(credential)) {
       continue;
     }
-    if (!isRouterDerivedProfile(profiles as Record<string, unknown>, profileId)) {
+    if (!hasLegacyRouterDerivedLink(profiles as Record<string, unknown>, profileId)) {
       continue;
     }
     const from = credential.metadata?.[LEGACY_DERIVED_FROM_KEY]?.trim();
@@ -1161,7 +1201,7 @@ async function resolveLiveSnapshotsForConnection(params: {
   now: () => number;
 }): Promise<{ snapshots?: VirtualAccountSnapshot[]; source?: SnapshotEvidenceSource; adapterId: string }> {
   const providerId = params.connectionProvider;
-  const cachedView = getRouterManagementView(providerId);
+  const cachedRaw = getAdapterSnapshots(providerId);
   const record = (params.getProvider ?? getProvider)(providerId);
   const adapter =
     (params.getAdapter ?? getVirtualAccountAdapter)(record?.type ?? providerId) ??
@@ -1175,12 +1215,7 @@ async function resolveLiveSnapshotsForConnection(params: {
     }
   }
 
-  const cachedSnapshots = cachedView
-    ? snapshotsFromRouterManagementView(cachedView, {
-        knownPrefixesByRef,
-        operatorScoped: true,
-      })
-    : undefined;
+  const cachedSnapshots = cachedRaw ? [...cachedRaw] : undefined;
   const cachedCoversAll = Boolean(
     cachedSnapshots &&
     cachedSnapshots.length > 0 &&
@@ -1629,18 +1664,9 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
       continue;
     }
     if (opts.skipLiveRead) {
-      const cached = getRouterManagementView(connectionProvider);
-      if (cached) {
-        const knownPrefixesByRef: Record<string, string> = {};
-        for (const entry of entries) {
-          if (entry.ref) {
-            knownPrefixesByRef[entry.ref] = entry.prefix;
-          }
-        }
-        snapshotsByConnection[connectionProfileId] = snapshotsFromRouterManagementView(cached, {
-          knownPrefixesByRef,
-          operatorScoped: true,
-        });
+      const cached = getAdapterSnapshots(connectionProvider);
+      if (cached && cached.length > 0) {
+        snapshotsByConnection[connectionProfileId] = [...cached];
         snapshotSourceByConnection[connectionProfileId] = "cache";
       }
       adapterIdByConnection[connectionProfileId] ??= connectionProvider;

@@ -1,23 +1,27 @@
 import { lstatSync, readFileSync } from "node:fs";
 import type { ModelApi, ModelDefinitionConfig } from "player-one/plugin-sdk/provider-models";
+import type {
+  EnrichedRouterModel,
+  ProviderEnrichDiscoveredModelsContext,
+  RouterCapabilityReport,
+  RouterCostMode,
+  RouterModelBilling,
+  RouterModelMapConfig,
+  RouterModelMapEntry,
+} from "player-one/plugin-sdk/router-provider";
+import defaultModelMapJson from "../model-map.json" with { type: "json" };
+import { createCuratedRouterCatalogueLookup } from "./catalogue-lookup.js";
 import {
   exportCliProxyModelAliases,
   operatorRouterModelMapPath,
   parseRouterModelMapConfig,
   resolveRouterModelMapping,
   splitCanonicalRef,
+  stripEffortFromModelName,
   stripRouterThinkingSuffix,
-  type EnrichedRouterModel,
-  type ProviderEnrichDiscoveredModelsContext,
-  type RouterCapabilityReport,
   type RouterCatalogueLookup,
-  type RouterCostMode,
-  type RouterModelBilling,
-  type RouterModelMapConfig,
-  type RouterModelMapEntry,
-} from "player-one/plugin-sdk/router-provider";
-import defaultModelMapJson from "../model-map.json" with { type: "json" };
-import { createCuratedRouterCatalogueLookup } from "./catalogue-lookup.js";
+} from "./router-model-map.js";
+import { dropRouterPrefixedCopies } from "./router-prefixed-ids.js";
 import { readCliProxyUpstreamChannel } from "./upstreams.js";
 import { buildCliProxyWireBaseUrls } from "./wires.js";
 
@@ -389,39 +393,30 @@ function resolveEffectiveWire(params: {
 }
 
 /**
- * An upstream channel's own id keeps the maker's identity but says which
- * channel serves it, stops its effort where the channel does, and never takes
- * Claude's native wire: the channel's handling of Claude-only fields (1 h
- * cache) is unverified, so it goes on the router's OpenAI wire.
+ * An upstream channel's own id keeps the maker's identity, stops its effort
+ * where the channel does, and never takes Claude's native wire: the channel's
+ * handling of Claude-only fields (1 h cache) is unverified, so it goes on the
+ * router's OpenAI wire.
  *
- * Its name (B-4): a variant (`-tiered`) always says so after the maker's name.
- * A ceiling id (`-high`) takes the router's own name when the router gives one
- * that extends the maker's ("Claude Opus 5.5 (High)"); else, when the bare id is
- * listed too, the suffix's ("(High)"), so the two never read the same. A ceiling
- * id with no bare id beside it keeps the maker's name ("Gemini 4 Argon"), as the
- * router itself names it.
+ * Effort words never appear in model names (Frank, 4 Dec 2026): non-effort
+ * variants (`-tiered`) keep their qualifier (`Gemini 3.8 Flash (Tiered)`),
+ * while effort-suffixed ids (`-low`, `-medium`, `-high`, `-xhigh`) keep the
+ * plain maker name and fold into one display row with effort-to-id mapping.
  */
 function applyUpstreamChannel(
   mapped: EnrichedRouterModel,
   channel: NonNullable<ReturnType<typeof readCliProxyUpstreamChannel>>,
-  naming: { routerName?: string; bareListed: boolean },
 ): EnrichedRouterModel {
   const matched = Boolean(mapped.canonicalRef);
-  const routerName =
-    naming.routerName && naming.routerName !== mapped.name && naming.routerName.startsWith(`${mapped.name} `)
-      ? naming.routerName
-      : undefined;
-  const name = !matched
-    ? undefined
-    : channel.variantName
-      ? `${mapped.name} (${channel.variantName})`
-      : (routerName ??
-        (channel.ceilingName && naming.bareListed ? `${mapped.name} (${channel.ceilingName})` : undefined));
+  const name = matched && channel.variantName ? `${mapped.name} (${channel.variantName})` : undefined;
+  const routerEffortLevels =
+    matched && channel.effortCeiling === "xhigh" ? (["xhigh"] as EnrichedRouterModel["routerEffortLevels"]) : undefined;
   return {
     ...mapped,
     ...(matched && channel.effortCeiling ? { effortCeiling: channel.effortCeiling } : {}),
     ...(matched && channel.withoutOff ? { effortWithoutOff: true } : {}),
-    ...(matched && channel.variantName ? { variant: true } : {}),
+    ...(routerEffortLevels ? { routerEffortLevels } : {}),
+    ...(matched && channel.isVariant ? { variant: true } : {}),
     ...(name ? { name } : {}),
     ...(mapped.api === "anthropic-messages" ? { api: "openai-completions" as const } : {}),
   };
@@ -431,8 +426,8 @@ const EFFORT_ORDER = ["minimal", "low", "medium", "high", "xhigh", "max"] as con
 
 /**
  * The router's own effort definition for an id only one channel serves (B-4, read with the management key): its top
- * level is the ceiling and Off goes where a zero budget doesn't run. It replaces what the channel suffix suggested,
- * and only cuts a matched row's canonical ladder.
+ * level is the ceiling, its declared discrete levels carry through so `xhigh` isn't clamped when the maker catalogue
+ * lacks it yet, and Off goes where a zero budget doesn't run.
  */
 function applyRouterEffort(
   mapped: EnrichedRouterModel,
@@ -441,13 +436,16 @@ function applyRouterEffort(
   if (!definition || !mapped.canonicalRef) {
     return mapped;
   }
-  const top = EFFORT_ORDER.filter((level) => definition.levels.includes(level)).at(-1);
+  const declared = EFFORT_ORDER.filter((level) => definition.levels.includes(level));
+  const top = declared.at(-1);
   const rest: EnrichedRouterModel = { ...mapped };
   delete rest.effortCeiling;
   delete rest.effortWithoutOff;
+  delete rest.routerEffortLevels;
   return {
     ...rest,
     ...(top ? { effortCeiling: top } : {}),
+    ...(declared.length > 0 ? { routerEffortLevels: declared } : {}),
     ...(definition.zeroAllowed ? {} : { effortWithoutOff: true }),
   };
 }
@@ -572,9 +570,9 @@ export function enrichCliProxyDiscoveredModels(
     operatorEntriesById.set(entry.routerId.trim().toLowerCase(), entry);
   }
 
-  const listedIds = new Set(ctx.models.map((raw) => raw.id.trim().toLowerCase()));
+  const plainModels = dropRouterPrefixedCopies(ctx.models);
 
-  return ctx.models.map((rawModel) => {
+  return plainModels.map((rawModel) => {
     const safeDefaultApi = parseCliProxyWire(ctx.defaultApi) ?? "openai-completions";
     const channel = readCliProxyUpstreamChannel(rawModel);
     const mappedRaw = resolveRouterModelMapping({
@@ -587,16 +585,11 @@ export function enrichCliProxyDiscoveredModels(
       routerCapabilities: ctx.routerCapabilities,
       ...(channel?.identityHint ? { identityHint: channel.identityHint } : {}),
     });
-    const routerName = ctx.routerNames?.[rawModel.id];
-    const bareId = channel?.baseId;
-    const withChannel = channel
-      ? applyUpstreamChannel(mappedRaw, channel, {
-          ...(routerName ? { routerName } : {}),
-          bareListed: Boolean(bareId && listedIds.has(bareId.toLowerCase())),
-        })
-      : mappedRaw;
+    const rawRouterName = ctx.routerNames?.[rawModel.id];
+    const routerName = rawRouterName ? stripEffortFromModelName(rawRouterName) : undefined;
+    const withChannel = channel ? applyUpstreamChannel(mappedRaw, channel) : mappedRaw;
     const withEffort = applyRouterEffort(withChannel, ctx.routerEffort?.[rawModel.id]);
-    // A row the catalogue doesn't know takes the router's own name for it (core checked it fits the id), else its id.
+    // A row the catalogue doesn't know takes the router's own name for it (core checked it fits the id and stripped effort), else its id.
     const mapped = !withEffort.canonicalRef && routerName ? { ...withEffort, name: routerName } : withEffort;
 
     const key = rawModel.id.trim().toLowerCase();

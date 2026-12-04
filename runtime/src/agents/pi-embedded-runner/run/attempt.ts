@@ -149,8 +149,8 @@ import { turnOriginIsOperator } from "../../pins/turn-origin-is-operator.js";
 import { wrapStreamFnPromptShapeLog } from "../../prompt-shape-log.js";
 import { operatorTimeZoneForTurn } from "../../prompt/operator-section.js";
 import { sidekickEntriesHiddenFrom } from "../../prompt/sidekick-lines.js";
+import { getDiscoveredModelMetadata } from "../../providers/discovered-model-metadata.js";
 import { createOutboundTransportStreamWrapper } from "../../providers/outbound-transport.js";
-import { getDiscoveredModelMetadata } from "../../providers/router-feature-carry.js";
 import { withStreamAuthProfileId } from "../../providers/served-model-capture.js";
 import type { VirtualAccountFailureTrace } from "../../providers/virtual-account-adapter.js";
 import { withRequestContractStream } from "../../request-contract.js";
@@ -3355,6 +3355,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
               drift,
             }),
           ),
+        params.authProfileId ? { profileId: params.authProfileId } : undefined,
       );
       let virtualAccountFailureTrace: VirtualAccountFailureTrace | undefined;
       if (params.authProfileId) {

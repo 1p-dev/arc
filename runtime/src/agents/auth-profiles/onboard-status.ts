@@ -51,9 +51,6 @@ import { isPlatformCredentialEnvironmentKey } from "../../vault/platform-credent
 import { resolveHostCloudCredential } from "../host-cloud-credentials.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { isUserAddressProvider } from "../providers/known-providers.js";
-import { getRouterAccountProfile } from "../providers/router-account-profile-cache.js";
-import { getRouterDerivedAccounts, isRouterDerivedProfile } from "../providers/router-management-view.js";
-import type { RouterDerivedAccount } from "../providers/router-provider.types.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import { parseMachineSignInCredential } from "./machine-sign-in-credential.js";
 import type { LastSignInAttempt } from "./oauth-connect-last-attempt.js";
@@ -70,6 +67,7 @@ import type {
   AuthProfileCredential as CoreAuthProfileCredential,
   AuthProfileStore as CoreAuthProfileStore,
 } from "./types.js";
+import { isVirtualAccountCredential } from "./virtual-account-fields.js";
 
 /**
  * The row's place, verdict and reason for chat, how the account bills, and whether the last step of adding it is
@@ -481,7 +479,7 @@ export type ProviderInfo = {
    * Static usage kind declared by the provider's manifest (`providerUsage[id].usageKind`), attached by `onboard.status`
    * so the header can keep a placeholder tile before `usage.status` answers.
    */
-  usageKind?: "router-accounts" | "cpa-key-billing";
+  usageKind?: "cpa-key-billing";
   /** Display label for that usage tile (`resolveUsageProviderLabel`), attached beside `usageKind`. */
   usageLabel?: string;
   /**
@@ -490,7 +488,7 @@ export type ProviderInfo = {
    */
   routerType?: "cliproxy";
   /**
-   * Cached upstream families behind a linked router (same `router-upstreams` source the model picker uses, without
+   * Cached upstream families behind a linked router (built from virtual accounts and adapter snapshots, without
    * account labels or secrets), so per-family router tiles keep placeholders before `usage.status` answers.
    */
   routerUpstreams?: Array<{
@@ -811,10 +809,7 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
   const sources: string[] = [];
   const providers: ProviderInfo[] = [];
   const seenProfileIds = new Set<string>();
-  // Accounts derived from the accounts behind a router (full-integration S3), by profile id, as stored.
-  const derivedProfiles: Record<string, unknown> = {};
-  // Every stored profile, as the router's list is read against them: a derived account's marker names its connection.
-  const storedProfiles: Record<string, unknown> = {};
+  const virtualProfileIds = new Set<string>();
   // Per-provider account failover order (store.order), merged across agent dirs
   // (first store with an entry wins; single-store has just one). Returned so the
   // UI can render + persist accounts in the same order the fallback engine uses.
@@ -897,9 +892,8 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
       if (!c || typeof c !== "object") {
         continue;
       }
-      storedProfiles[profileId] = c;
-      if (isRouterDerivedProfile(store.profiles, profileId)) {
-        derivedProfiles[profileId] = c;
+      if (isVirtualAccountCredential(c as CoreAuthProfileCredential)) {
+        virtualProfileIds.add(profileId);
       }
       const provider = typeof c.provider === "string" ? c.provider.trim().toLowerCase() : "";
       if (!provider) {
@@ -972,6 +966,27 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
       seenProfileIds.add(profileId);
       sources.push(`profile:${profileId}`);
       const operatorDisable = store.operatorDisabled?.[profileId];
+      const virtualDisplay = isVirtualAccountCredential(c as CoreAuthProfileCredential)
+        ? (
+            c as CoreAuthProfileCredential & {
+              display?: { email?: string; plan?: string; orgName?: string; accountId?: string };
+            }
+          ).display
+        : undefined;
+      const synthesizedAccount =
+        !store.accounts?.[profileId] &&
+        virtualDisplay &&
+        (virtualDisplay.email || virtualDisplay.plan || virtualDisplay.orgName || virtualDisplay.accountId)
+          ? {
+              provider,
+              profileSource: "oauth" as const,
+              ...(virtualDisplay.email ? { email: virtualDisplay.email } : {}),
+              ...(virtualDisplay.plan ? { plan: virtualDisplay.plan, planLabel: virtualDisplay.plan } : {}),
+              ...(virtualDisplay.orgName ? { orgName: virtualDisplay.orgName } : {}),
+              ...(virtualDisplay.accountId ? { accountId: virtualDisplay.accountId } : {}),
+              fetchedAt: 0,
+            }
+          : undefined;
       providers.push({
         id: profileId,
         provider,
@@ -979,7 +994,7 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
         source: "profile",
         type: c.type,
         preview,
-        account: store.accounts?.[profileId],
+        account: store.accounts?.[profileId] ?? synthesizedAccount,
         customName:
           typeof metadata?.displayName === "string" && metadata.displayName.trim()
             ? metadata.displayName.trim()
@@ -1122,12 +1137,12 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
   }
 
   // A router saved without its address reads "Needs address" on Accounts rather than looking connected, and one
-  // with an address shows it (host and path) in its window. Derived accounts behind the router are ordinary accounts
+  // with an address shows it (host and path) in its window. Virtual accounts behind an adapter are ordinary accounts
   // and never carry the router's own address, management-key state, or router panel controls.
   const addressFacts = readRouterAddressFacts(storeRows);
   for (const row of providers) {
-    const isDerived = row.source === "profile" && Object.hasOwn(derivedProfiles, row.id);
-    const facts = row.source === "env" || isDerived ? undefined : addressFacts.get(row.provider.trim().toLowerCase());
+    const isVirtual = row.source === "profile" && virtualProfileIds.has(row.id);
+    const facts = row.source === "env" || isVirtual ? undefined : addressFacts.get(row.provider.trim().toLowerCase());
     if (facts?.needsAddress) {
       row.needsAddress = true;
     }
@@ -1142,236 +1157,5 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
     }
   }
 
-  // Each account derived from one behind a router names itself as the router does, says when the router has switched
-  // it off or reported a sign-in/quota/availability state, and that it is removed in the router (full-integration S6).
-  const derivedByProvider = new Map<string, RouterDerivedAccount[]>();
-  for (const row of providers) {
-    if (row.source !== "profile" || !Object.hasOwn(derivedProfiles, row.id)) {
-      continue;
-    }
-    const provider = row.provider.trim().toLowerCase();
-    let listed = derivedByProvider.get(provider);
-    if (!listed) {
-      try {
-        listed = getRouterDerivedAccounts(provider, { storedProfiles });
-      } catch {
-        listed = [];
-      }
-      derivedByProvider.set(provider, listed);
-    }
-    const account = listed.find((candidate) => candidate.profileId === row.id);
-    const link = {
-      from: readRouterDerivedFrom(derivedProfiles[row.id]),
-    };
-    const cachedProfile = matchingRouterAccountProfile(
-      account,
-      account ? getRouterAccountProfile(provider, account.ref) : undefined,
-    );
-    const routerPlan = account?.plan ?? cachedProfile?.planLabel;
-    row.routerAccount = account
-      ? {
-          prefix: account.prefix,
-          ref: account.ref,
-          type: account.type,
-          ...(account.label ? { label: account.label } : {}),
-          ...(routerPlan ? { plan: routerPlan } : {}),
-          ...(account.disabledInRouter
-            ? { disabledInRouter: true as const }
-            : account.notServing || account.models.length === 0
-              ? { notServing: true as const }
-              : {}),
-          ...(account.requiresSignIn ? { signInFailed: true as const } : {}),
-          ...(account.quotaBlocked ? { quotaBlocked: true as const } : {}),
-          ...(account.unavailable ? { unavailable: true as const } : {}),
-          ...(account.nextRetryAt !== undefined ? { retryAt: account.nextRetryAt } : {}),
-          ...link,
-        }
-      : { prefix: readRouterPrefix(derivedProfiles[row.id]), ...link };
-    if (!row.account && account?.signIn) {
-      const derivedAccount = buildRouterDerivedAccountProfile(account, cachedProfile);
-      if (derivedAccount) {
-        row.account = derivedAccount;
-      }
-    }
-  }
-
   return { hasCredentials: sources.length > 0, sources, providers, accountOrder, lastGood };
-}
-
-const ROUTER_CODEX_PLAN_LABELS: Readonly<Record<string, string>> = {
-  free: "Free",
-  plus: "Plus",
-  pro: "Pro",
-  team: "Team",
-  business: "Business",
-  enterprise: "Enterprise",
-  edu: "Edu",
-};
-
-function brandedRouterCodexPlan(planType: string | undefined): string | undefined {
-  const key = planType?.trim().toLowerCase();
-  if (!key) {
-    return undefined;
-  }
-  const known = ROUTER_CODEX_PLAN_LABELS[key];
-  if (known) {
-    return `ChatGPT ${known}`;
-  }
-  const cleaned = key
-    .replace(/[_-]+/g, " ")
-    .trim()
-    .replace(/\b\w/g, (c) => c.toUpperCase());
-  return cleaned ? `ChatGPT ${cleaned}` : undefined;
-}
-
-function brandedRouterClaudePlan(plan: string | undefined): string | undefined {
-  const key = plan?.trim().toLowerCase();
-  if (!key) {
-    return undefined;
-  }
-  if (key === "max" || key === "pro" || key === "free") {
-    return `Claude ${key.charAt(0).toUpperCase()}${key.slice(1)}`;
-  }
-  return plan?.trim() || undefined;
-}
-
-function routerUpstreamProviderId(type: string): string {
-  const kind = type.trim().toLowerCase();
-  if (kind === "claude" || kind.startsWith("claude-") || kind === "anthropic" || kind.startsWith("anthropic-")) {
-    return "anthropic";
-  }
-  if (kind === "codex" || kind.startsWith("codex-") || kind === "openai-codex") {
-    return "openai-codex";
-  }
-  if (kind === "antigravity") {
-    return "google-antigravity";
-  }
-  if (kind === "xai" || kind.startsWith("xai-") || kind === "grok" || kind.startsWith("grok-")) {
-    return "xai";
-  }
-  if (kind === "kimi" || kind.startsWith("kimi-") || kind.startsWith("kimi_")) {
-    return "kimi-coding";
-  }
-  return kind;
-}
-
-/**
- * Drop a cached vendor profile when the router's latest management view reports a different account email for the same
- * `auth_index` (e.g. an auth file re-signed into another Claude account while the cached profile still holds the
- * previous identity).
- */
-function matchingRouterAccountProfile(
-  account: RouterDerivedAccount | undefined,
-  cached: ReturnType<typeof getRouterAccountProfile>,
-): ReturnType<typeof getRouterAccountProfile> {
-  if (!cached) {
-    return undefined;
-  }
-  const liveEmail = account?.email?.trim().toLowerCase();
-  const cachedEmail = cached.email?.trim().toLowerCase();
-  if (liveEmail && cachedEmail && liveEmail !== cachedEmail) {
-    return undefined;
-  }
-  return cached;
-}
-
-/**
- * Synthesize an `AccountProfile` for an OAuth sign-in behind a router from its management view + cached vendor
- * profile (Codex `email`/`plan_type`/`chatgpt_account_id`, Antigravity `email`/tier, Claude `/api/oauth/profile`).
- * Leaves out fields the router strips (e.g. Codex `email_verified`, `userId`, `computeResidency`).
- */
-function buildRouterDerivedAccountProfile(
-  account: RouterDerivedAccount,
-  rawCached: ReturnType<typeof getRouterAccountProfile>,
-): AccountProfile | undefined {
-  const cached = matchingRouterAccountProfile(account, rawCached);
-  const upstreamProvider = routerUpstreamProviderId(account.type);
-  const fetchedAt = cached?.fetchedAt ?? account.observedAt ?? 0;
-
-  if (upstreamProvider === "openai-codex") {
-    const planType = (account.plan ?? cached?.plan)?.trim().toLowerCase() || undefined;
-    const planLabel = brandedRouterCodexPlan(planType) ?? cached?.planLabel;
-    const email = account.email ?? cached?.email;
-    const accountId = cached?.accountId;
-    const details: Record<string, unknown> = {
-      ...cached?.details,
-      ...(planType ? { planType } : {}),
-    };
-    if (!email && !planType && !planLabel && !accountId) {
-      return undefined;
-    }
-    return {
-      provider: upstreamProvider,
-      profileSource: "oauth",
-      ...(email ? { email } : {}),
-      ...(planType ? { plan: planType } : {}),
-      ...(planLabel ? { planLabel } : {}),
-      ...(accountId ? { accountId } : {}),
-      fetchedAt,
-      ...(Object.keys(details).length > 0 ? { details } : {}),
-    };
-  }
-
-  if (upstreamProvider === "anthropic") {
-    const email = account.email ?? cached?.email;
-    const plan = cached?.plan ?? account.plan;
-    const planLabel = cached?.planLabel ?? brandedRouterClaudePlan(account.plan);
-    const accountId = cached?.accountId;
-    if (
-      !email &&
-      !cached?.name &&
-      !plan &&
-      !planLabel &&
-      !cached?.orgName &&
-      !cached?.rateTier &&
-      !accountId &&
-      !cached?.details
-    ) {
-      return undefined;
-    }
-    return {
-      provider: upstreamProvider,
-      profileSource: "oauth",
-      ...(email ? { email } : {}),
-      ...(cached?.name ? { name: cached.name } : {}),
-      ...(plan ? { plan } : {}),
-      ...(planLabel ? { planLabel } : {}),
-      ...(cached?.orgName ? { orgName: cached.orgName } : {}),
-      ...(cached?.rateTier ? { rateTier: cached.rateTier } : {}),
-      ...(accountId ? { accountId } : {}),
-      fetchedAt,
-      ...(cached?.details ? { details: cached.details } : {}),
-    };
-  }
-
-  const email = account.email ?? cached?.email;
-  const plan = cached?.plan ?? account.plan;
-  const planLabel = cached?.planLabel ?? account.plan;
-  const accountId = cached?.accountId;
-  if (!email && !cached?.name && !plan && !planLabel && !accountId && !cached?.details) {
-    return undefined;
-  }
-  return {
-    provider: upstreamProvider,
-    profileSource: "oauth",
-    ...(email ? { email } : {}),
-    ...(cached?.name ? { name: cached.name } : {}),
-    ...(plan ? { plan } : {}),
-    ...(planLabel ? { planLabel } : {}),
-    ...(accountId ? { accountId } : {}),
-    fetchedAt,
-    ...(cached?.details ? { details: cached.details } : {}),
-  };
-}
-
-/** The connection a derived account's profile comes from (`metadata.routerDerivedFrom`, S3). */
-function readRouterDerivedFrom(stored: unknown): string {
-  const metadata = (stored as { metadata?: { routerDerivedFrom?: unknown } } | undefined)?.metadata;
-  return typeof metadata?.routerDerivedFrom === "string" ? metadata.routerDerivedFrom.trim() : "";
-}
-
-/** The prefix a derived account's profile was made for (`metadata.routerPrefix`, S3), or "" when it says none. */
-function readRouterPrefix(stored: unknown): string {
-  const metadata = (stored as { metadata?: { routerPrefix?: unknown } } | undefined)?.metadata;
-  return typeof metadata?.routerPrefix === "string" ? metadata.routerPrefix : "";
 }

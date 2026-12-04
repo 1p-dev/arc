@@ -1,20 +1,15 @@
 /**
- * `providers` action=name_router_accounts (A-1201-12): the agent's way to have Arc name the accounts behind a
- * CLIProxyAPI router that have no name yet (`a1`, `a2`…), after a confirm, so each becomes an account here with its
- * own on/off, pin and billing hold. The operator's equivalent is "Name accounts" on the router's window
- * (`routers.panel.nameAccounts`); `connect_router` does the same inside its own confirm.
+ * `providers` action=name_router_accounts: generic agent entrypoint to name unnamed accounts
+ * behind any connected `VirtualAccountAdapter` provider (`a1`, `a2`, ...), after a confirmation
+ * bound to the provider row, address, and linked management key.
  *
- * Refused for a sandboxed session. The confirm says what the decision asks it to (D-1201-router-accounts-named-at-
- * connect): other apps using the router will see the names. It is bound to the router's row, address and linked key,
- * so a key or address changed in between asks again. The run itself is `agents/auth-profiles/adapter-naming.ts`.
+ * Delegates all naming writes to `agents/auth-profiles/adapter-naming.ts` ->
+ * `VirtualAccountAdapter.nameAccounts`. Zero CLIProxyAPI-specific core code.
  */
 
-import {
-  isCliProxyProviderRecord,
-  normalizeRouterUpstreamRootUrl,
-  readRouterPanelMeta,
-} from "../../gateway/router-panel/config.js";
-import { unnamedRouterAccountRefs, type RouterNamingResult } from "../auth-profiles/adapter-naming.js";
+import { normalizeRouterUpstreamRootUrl, readRouterPanelMeta } from "../../gateway/router-panel/config.js";
+import { unnamedSnapshotAccountRefs, type RouterNamingResult } from "../auth-profiles/adapter-naming.js";
+import { resolveVirtualAccountAdapterForProvider } from "../auth-profiles/adapter-sync.js";
 import {
   type ToolCallConfirm,
   confirmReasonRequiredMessage,
@@ -24,20 +19,29 @@ import {
 import { cleanConfirmReason } from "../confirm/reason.js";
 import { recordConfirmedCall } from "../confirm/record.js";
 import { consumeConfirmToken, issueConfirmToken, type ConfirmBinding, type ConfirmRefusal } from "../confirm/tokens.js";
-import { getRouterManagementView } from "../providers/router-management-view.js";
-import type { RouterManagementView } from "../providers/router-provider.types.js";
 import { getProvider as getProviderDefault, type ProviderRecord } from "../providers/store.js";
+import {
+  getAdapterSnapshots,
+  type VirtualAccountAdapter,
+  type VirtualAccountSnapshot,
+} from "../providers/virtual-account-adapter.js";
 import { describeRouterNaming, ROUTER_NAMING_CONFIRM_LINE } from "./providers-connect-router.js";
 
-export const NAME_ROUTER_ACCOUNTS_CONFIRM_KIND = "providers:name-router-accounts";
+export const NAME_ADAPTER_ACCOUNTS_CONFIRM_KIND = "providers:name-router-accounts";
 
 const SANDBOXED = "providers action=name_router_accounts is not available to a sandboxed session.";
 
-export type NameRouterAccountsToolContext = { sessionKey: string; runId: string; agentId: string; sandboxed?: boolean };
+export type NameAdapterAccountsToolContext = {
+  sessionKey: string;
+  runId: string;
+  agentId: string;
+  sandboxed?: boolean;
+};
 
-export type NameRouterAccountsDeps = {
+export type NameAdapterAccountsDeps = {
   getProvider?: (id: string) => ProviderRecord | undefined;
-  getView?: (provider: string) => RouterManagementView | undefined;
+  resolveAdapter?: (provider: string, record?: ProviderRecord) => VirtualAccountAdapter | undefined;
+  getSnapshots?: (provider: string) => readonly VirtualAccountSnapshot[] | undefined;
   nameAccounts?: (provider: string, params: { by: string }) => Promise<RouterNamingResult>;
   now?: () => number;
 };
@@ -51,10 +55,10 @@ async function nameThroughRuntime(provider: string, params: { by: string }): Pro
   return await nameAdapterAccounts(provider, { ...params, grantConsent: true });
 }
 
-export async function executeNameRouterAccounts(
+export async function executeNameAdapterAccounts(
   params: Record<string, unknown>,
-  ctx: NameRouterAccountsToolContext,
-  deps: NameRouterAccountsDeps = {},
+  ctx: NameAdapterAccountsToolContext,
+  deps: NameAdapterAccountsDeps = {},
 ) {
   if (ctx.sandboxed) {
     return err("sandboxed", SANDBOXED);
@@ -62,10 +66,13 @@ export async function executeNameRouterAccounts(
   const instanceId =
     typeof params.provider === "string" && params.provider.trim() ? params.provider.trim() : "cliproxy";
   const record = (deps.getProvider ?? getProviderDefault)(instanceId);
-  if (!record || !isCliProxyProviderRecord(record)) {
+  const adapter = record
+    ? (deps.resolveAdapter ?? resolveVirtualAccountAdapterForProvider)(record.id, record)
+    : undefined;
+  if (!record || !adapter) {
     return err(
       "not_router",
-      `"${instanceId}" is not a connected CLIProxyAPI router. Use action=list to see the connections.`,
+      `"${instanceId}" is not a connected virtual-account router. Use action=list to see the connections.`,
     );
   }
   if (!record.enabled) {
@@ -79,7 +86,7 @@ export async function executeNameRouterAccounts(
       `${record.id} has no management key linked, so Arc can't name its accounts. Link one with providers link_router_key.`,
     );
   }
-  const unnamed = unnamedRouterAccountRefs((deps.getView ?? getRouterManagementView)(record.id));
+  const unnamed = unnamedSnapshotAccountRefs((deps.getSnapshots ?? getAdapterSnapshots)(record.id));
   const confirm = toolCallConfirmOf("providers", params);
   const verdict = namingConfirm({
     confirm,
@@ -123,7 +130,7 @@ function namingConfirm(params: {
   const { confirm, facts } = params;
   const sessionKey = params.sessionKey.trim();
   const binding: ConfirmBinding = {
-    kind: NAME_ROUTER_ACCOUNTS_CONFIRM_KIND,
+    kind: NAME_ADAPTER_ACCOUNTS_CONFIRM_KIND,
     sessionKey,
     runId: params.runId,
     parts: { tool: confirm.tool, call: confirm.call },
@@ -146,7 +153,7 @@ function namingConfirm(params: {
         ok: true,
         recordConfirmed: () =>
           void recordConfirmedCall({
-            kind: NAME_ROUTER_ACCOUNTS_CONFIRM_KIND,
+            kind: NAME_ADAPTER_ACCOUNTS_CONFIRM_KIND,
             tool: confirm.tool,
             summary: `that this would ${what}`,
             reason,

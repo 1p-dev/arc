@@ -24,7 +24,7 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { clampEffortLevel, curatedEffortSpec, type EffortLevel } from "../../catalog/curated-models.js";
 import { streamSimple } from "../pi-api-registry.js";
-import { resolveEffectiveModelIdentity } from "../providers/router-feature-carry.js";
+import { resolveCuratedCanonicalTarget } from "../providers/discovered-model-metadata.js";
 import { streamWithPayloadPatch } from "./stream-payload-utils.js";
 
 function withoutEffort(reasoning: Record<string, unknown>): Record<string, unknown> | undefined {
@@ -43,12 +43,9 @@ export function createCatalogueReasoningEffortWrapper(
     }
     let spec = curatedEffortSpec(model.provider ?? "", model.id ?? "");
     if (!spec) {
-      const identity = resolveEffectiveModelIdentity({
-        provider: model.provider ?? "",
-        modelId: model.id ?? "",
-      });
-      if (identity.isDelegated && identity.routerCapabilities?.thinking !== "dropped") {
-        spec = curatedEffortSpec(identity.effectiveProvider, identity.effectiveModelId);
+      const curatedTarget = resolveCuratedCanonicalTarget(model.provider ?? "", model.id ?? "");
+      if (curatedTarget) {
+        spec = curatedEffortSpec(curatedTarget.provider, curatedTarget.modelId);
       }
     }
     if (!spec) {

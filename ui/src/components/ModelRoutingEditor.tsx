@@ -144,7 +144,12 @@ export function ModelRoutingEditor({
   const resolveModel = useCallback(
     (raw: string): ChatModelRow | undefined => {
       const ref = splitTrailingThinkingLevel(raw).ref;
-      return models.find((m) => chatModelKey(m) === ref || m.id === ref);
+      return (
+        models.find((m) => chatModelKey(m) === ref || m.id === ref) ??
+        models.find((m) =>
+          Boolean(m.foldedIds?.some((fid) => `${m.provider}/${fid}` === ref || fid === ref)),
+        )
+      );
     },
     [models],
   );
@@ -279,8 +284,8 @@ export function ModelRoutingEditor({
   const rows: RoutingRow[] = modelList.map((raw, index) => {
     const model = resolveModel(raw);
     const ref = bareRef(raw);
-    const name = model ? displayModelName(model) : (ref.split("/").pop() ?? ref);
     const provider = model?.provider ?? (ref.includes("/") ? ref.split("/")[0] : undefined);
+    const name = displayModelName(model ?? { id: ref.split("/").pop() ?? ref, provider });
     const state = resolveChainEntryState({ ref, models, flags: unavailableModels, now: Date.now() });
     const grade = role ? model?.capabilities?.[role] : undefined;
     const roleGrade = grade === "limited" || grade === "unsupported" ? grade : undefined;
@@ -439,7 +444,9 @@ export function ModelRoutingEditor({
   const busy = saving || writing || asking.writing;
   const refusedNames = refusal?.keys.map((key) => {
     const model = resolveModel(key);
-    return model ? displayModelName(model) : key;
+    const ref = bareRef(key);
+    const provider = model?.provider ?? (ref.includes("/") ? ref.split("/")[0] : undefined);
+    return displayModelName(model ?? { id: ref.split("/").pop() ?? ref, provider });
   });
 
   return (

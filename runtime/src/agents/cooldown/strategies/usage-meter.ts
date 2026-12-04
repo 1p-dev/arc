@@ -40,6 +40,46 @@ function windowBlockedUntilLater(window: UsageWindow, now: number): boolean {
 }
 
 /**
+ * Group windows for a multi-group account where every window belongs to a model
+ * group rather than the whole account (Antigravity: "Gemini Models · …" beside
+ * "Claude and GPT models · …"). Returns null when any window is account-wide or
+ * fewer than two groups are reported, so a lone supplemental window ("Fable 5")
+ * is never mistaken for a multi-group meter.
+ */
+function groupMultiGroupWindows(windows: readonly UsageWindow[]): Map<string, UsageWindow[]> | null {
+  if (windows.length === 0 || windows.some((window) => window.accountWide !== false)) {
+    return null;
+  }
+  const groups = new Map<string, UsageWindow[]>();
+  for (const window of windows) {
+    const sep = window.label.indexOf(" · ");
+    if (sep <= 0) {
+      return null;
+    }
+    const group = window.label.slice(0, sep).trim();
+    if (!group) {
+      return null;
+    }
+    const list = groups.get(group);
+    if (list) {
+      list.push(window);
+    } else {
+      groups.set(group, [window]);
+    }
+  }
+  return groups.size >= 2 ? groups : null;
+}
+
+function windowResetAhead(window: UsageWindow, now: number): number | undefined {
+  for (const at of [window.resetAt, window.retryAt]) {
+    if (typeof at === "number" && Number.isFinite(at) && at > now) {
+      return at;
+    }
+  }
+  return undefined;
+}
+
+/**
  * Positive proof that a live meter has usable capacity again. At least one
  * bounded window must be readable, and then either extra usage can pay for the
  * next request or every bounded window still in force is below the limit.
@@ -47,7 +87,11 @@ function windowBlockedUntilLater(window: UsageWindow, now: number): boolean {
  * recovery.
  */
 export function usageSnapshotShowsAvailableCapacity(snapshot: ProviderUsageSnapshot | null, now: number): boolean {
-  if (!snapshot || (snapshot.resting && snapshot.resting.until > now)) {
+  if (
+    !snapshot ||
+    (snapshot.resting && snapshot.resting.until > now) ||
+    (snapshot.externalCooldown && snapshot.externalCooldown.until > now)
+  ) {
     return false;
   }
   const activeBoundedWindows = snapshot.windows.filter(
@@ -61,7 +105,24 @@ export function usageSnapshotShowsAvailableCapacity(snapshot: ProviderUsageSnaps
           Number.isFinite(window.usedPercent))),
   );
   if (activeBoundedWindows.length === 0) {
-    return false;
+    // Multi-group accounts (Antigravity) carry only group-scoped windows. Only
+    // prove full recovery when the account is active and every active bounded
+    // group window is below 100% and unblocked, so a still-blocked model group's
+    // per-model cooldown is never cleared early.
+    const groups = groupMultiGroupWindows(snapshot.windows);
+    if (!groups || snapshot.status === "blocked") {
+      return false;
+    }
+    const activeGroupWindows = snapshot.windows.filter(
+      (window) => typeof window.resetAt === "number" && window.resetAt > now,
+    );
+    if (activeGroupWindows.length === 0) {
+      return false;
+    }
+    if (snapshot.windows.some((window) => window.blocked === true)) {
+      return false;
+    }
+    return activeGroupWindows.every((window) => window.usedPercent < FULL_UTILIZATION);
   }
   if (snapshot.extraUsage?.canServe === true) {
     return true;
@@ -79,7 +140,9 @@ export function usageSnapshotShowsAvailableCapacity(snapshot: ProviderUsageSnaps
 }
 
 function reasonForWindow(label: string): string {
-  const normalized = label.trim().toLowerCase();
+  const sep = label.lastIndexOf(" · ");
+  const raw = sep >= 0 ? label.slice(sep + 3) : label;
+  const normalized = raw.trim().toLowerCase();
   if (normalized === "week" || normalized === "weekly") {
     return "weekly-limit";
   }
@@ -112,6 +175,40 @@ export const usageMeterStrategy: CooldownStrategy = {
         };
       }
     }
-    return best;
+    if (best) {
+      return best;
+    }
+    // Multi-group accounts (Antigravity) stay active while any group still serves;
+    // when every reported group is blocked (`status: "blocked"`), cool the account
+    // until the earliest group recovers.
+    if (ctx.usage?.status === "blocked") {
+      const groups = groupMultiGroupWindows(windows);
+      if (groups) {
+        let earliestGroupRecovery: CooldownDecision | null = null;
+        for (const groupWindows of groups.values()) {
+          let groupBlock: CooldownDecision | null = null;
+          for (const window of groupWindows) {
+            if (window.usedPercent < FULL_UTILIZATION && window.blocked !== true) {
+              continue;
+            }
+            const until = windowResetAhead(window, ctx.now);
+            if (until === undefined) {
+              continue;
+            }
+            if (!groupBlock || until > groupBlock.until) {
+              groupBlock = { until, reason: reasonForWindow(window.label) };
+            }
+          }
+          if (!groupBlock) {
+            return null;
+          }
+          if (!earliestGroupRecovery || groupBlock.until < earliestGroupRecovery.until) {
+            earliestGroupRecovery = groupBlock;
+          }
+        }
+        return earliestGroupRecovery;
+      }
+    }
+    return null;
   },
 };

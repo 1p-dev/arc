@@ -455,18 +455,36 @@ export function prettifyModelId(id: string): string {
   return size ? `${cleaned} ${size.toUpperCase()}` : cleaned;
 }
 
+const TRAILING_EFFORT_BRACKET_RE =
+  /(?:\s*(?:\(\s*(?:off|minimal|low|medium|high|xhigh|extra\s*high|max|adaptive|thinking)\s*\)|\[\s*(?:off|minimal|low|medium|high|xhigh|extra\s*high|max|adaptive|thinking)\s*\]))+$/iu;
+const TRAILING_ID_EFFORT_SUFFIX_RE =
+  /(?:\((?:off|minimal|low|medium|high|xhigh|max|adaptive)\)|-(?:minimal|low|medium|high|xhigh|max))$/iu;
+
+/**
+ * Strip trailing effort words in parentheses or brackets (`(High)`, `(XHigh)`,
+ * `(Medium)`, `(Low)`, `(Thinking)`, `[high]`) from a model name while keeping
+ * non-effort qualifiers (`(Tiered)`, `(Nano Banana 2)`, `(Custom Tools)`).
+ */
+export function stripEffortFromModelName(name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed) return trimmed;
+  const cleaned = trimmed.replace(TRAILING_EFFORT_BRACKET_RE, "").trim();
+  return cleaned || trimmed;
+}
+
 /**
  * Display title for a model row, shared by both pickers. The catalogue's
  * `name` is the title: it carries the dots and spacing an id cannot
  * reconstruct, and the catalogue owns how a model is named. A row whose name
  * is only its id gets a title derived from the id; the raw id is still shown
- * beneath the title in the picker.
+ * beneath the title in the picker. Effort words never appear in model names.
  */
 export function displayModelName(model: { id: string; name?: string; provider?: string }): string {
   if (model.name && model.name.trim() && model.name !== model.id) {
-    return model.name;
+    return stripEffortFromModelName(model.name);
   }
-  return prettifyModelId(model.id);
+  const baseId = model.id.trim().replace(TRAILING_ID_EFFORT_SUFFIX_RE, "") || model.id;
+  return stripEffortFromModelName(prettifyModelId(baseId));
 }
 
 /* -------------------------------------------------------------------------- */

@@ -123,7 +123,7 @@ describe("the pages it offers", () => {
     const { tiles, rows } = accountPanelPages(ADMIN_NAV);
     expect(tiles.map((page) => page.to)).toEqual([
       "/admin/accounts",
-      "/admin/models",
+      "/admin/routing",
       "/admin/usage",
       "/admin/agent-sharing",
       "/admin/vault",
@@ -164,8 +164,8 @@ describe("opening it from the card", () => {
     expect(href("Open your contact card")).toBe(CARD_PATH);
     expect(href(/^Admin overview/)).toBe("/admin");
     expect(href(/^Runtime/)).toBe("/admin/gateway");
-    expect(href("Accounts")).toBe("/admin/accounts");
-    expect(href("Agent Models")).toBe("/admin/models");
+    expect(href("Accounts & Pools")).toBe("/admin/accounts");
+    expect(href("Routing & Models")).toBe("/admin/routing");
     expect(href("Usage")).toBe("/admin/usage");
     expect(href("Resources")).toBe("/admin/resources");
     expect(href("Sharing")).toBe("/admin/agent-sharing");
@@ -237,7 +237,7 @@ describe("closing it", () => {
 
   it("closes on a pick, opening it through the sidebar's navigation, focus back on the card", async () => {
     for (const [name, to] of [
-      ["Accounts", "/admin/accounts"],
+      ["Accounts & Pools", "/admin/accounts"],
       [/^Runtime/, "/admin/gateway"],
       [/^Admin overview/, "/admin"],
       ["Open your contact card", CARD_PATH],

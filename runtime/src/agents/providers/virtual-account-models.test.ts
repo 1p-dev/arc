@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { curatedRowsForProvider } from "../../catalog/curated-models.js";
 import type { AuthProfileStore, VirtualAccountCredential } from "../auth-profiles/types.js";
-import { clearDiscoveredModelMetadata, getDiscoveredModelMetadata } from "./router-feature-carry.js";
+import { clearDiscoveredModelMetadata, getDiscoveredModelMetadata } from "./discovered-model-metadata.js";
 import {
   clearVirtualAccountModelEffortsForTests,
   registerVirtualAccountProviders,
@@ -31,6 +31,7 @@ describe("virtual-account-models synthesizer", () => {
     });
 
     expect(synthesizedClaude.definition.id).toBe(claudeModelId);
+    expect(synthesizedClaude.definition.name).toBe(anthropicRow!.name);
     expect(synthesizedClaude.definition.contextWindow).toBe(anthropicRow!.contextWindow);
     expect(synthesizedClaude.definition.maxTokens).toBe(anthropicRow!.maxTokens);
     // Antigravity must never use Claude's native anthropic-messages wire.
@@ -41,6 +42,15 @@ describe("virtual-account-models synthesizer", () => {
     expect(synthesizedClaude.effortWithoutOff).toBeUndefined();
     expect(synthesizedClaude.contextWindowKnown).toBe(true);
 
+    const claudeLow = synthesizeVirtualAccountModel({
+      provider: "google-antigravity",
+      modelId: `${anthropicRow!.id}-low`,
+      accountKind: "subscription",
+    });
+    expect(claudeLow.definition.name).toBe(anthropicRow!.name);
+    expect(claudeLow.canonicalRef).toBe(`anthropic/${anthropicRow!.id}`);
+    expect(claudeLow.effortCeiling).toBe("low");
+
     const geminiModelId = `${googleRow!.id}-xhigh`;
     const synthesizedGemini = synthesizeVirtualAccountModel({
       provider: "google-antigravity",
@@ -50,10 +60,22 @@ describe("virtual-account-models synthesizer", () => {
     });
 
     expect(synthesizedGemini.definition.id).toBe(geminiModelId);
+    expect(synthesizedGemini.definition.name).toBe(googleRow!.name);
     expect(synthesizedGemini.definition.contextWindow).toBe(googleRow!.contextWindow);
     expect(synthesizedGemini.canonicalRef).toBe(`google/${googleRow!.id}`);
     expect(synthesizedGemini.effortCeiling).toBe("xhigh");
+    expect(synthesizedGemini.routerEffortLevels).toEqual(["low", "medium", "high", "xhigh"]);
     expect(synthesizedGemini.effortWithoutOff).toBe(true);
+
+    const geminiTieredXhigh = synthesizeVirtualAccountModel({
+      provider: "google-antigravity",
+      modelId: `${googleRow!.id}-tiered-xhigh`,
+      accountKind: "subscription",
+    });
+    expect(geminiTieredXhigh.definition.name).toBe(`${googleRow!.name} (Tiered)`);
+    expect(geminiTieredXhigh.effortCeiling).toBe("xhigh");
+    expect(geminiTieredXhigh.routerEffortLevels).toEqual(["xhigh"]);
+    expect(geminiTieredXhigh.variant).toBe(true);
   });
 
   it("falls back safely for unknown models without fabricating curated capabilities", () => {

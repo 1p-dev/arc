@@ -4,7 +4,7 @@ import { isPlayerOneAiModel } from "../../canon/player-one-plans.js";
 import { curatedModelParams, isCuratedModel, isCuratedProvider } from "../../catalog/curated-models.js";
 import { streamSimple } from "../pi-api-registry.js";
 import { resolveProviderAttributionHeaders } from "../provider-attribution.js";
-import { resolveEffectiveModelIdentity } from "../providers/router-feature-carry.js";
+import { resolveCuratedCanonicalTarget } from "../providers/discovered-model-metadata.js";
 import { isTestHarnessAnthropicModel } from "../test-harness/catalog.js";
 import { promptCacheRoutingKey } from "./prompt-cache-key.js";
 import {
@@ -773,14 +773,9 @@ function isDirectAnthropicFamily(provider: string, modelId: string, api?: string
   if (p === "amazon-bedrock" && id.includes("claude")) {
     return true;
   }
-  const identity = resolveEffectiveModelIdentity({ provider, modelId });
-  if (identity.isDelegated) {
-    return (
-      identity.effectiveProvider === "anthropic" &&
-      (api === undefined || api === "anthropic-messages") &&
-      identity.routerCapabilities?.nativeAnthropicWire !== "dropped" &&
-      identity.routerCapabilities?.promptCache !== "dropped"
-    );
+  const curatedTarget = resolveCuratedCanonicalTarget(provider, modelId);
+  if (curatedTarget) {
+    return curatedTarget.provider === "anthropic" && (api === undefined || api === "anthropic-messages");
   }
   // INTERIM: non-delegated custom anthropic-messages endpoints (PR #614).
   if (isInterimAnthropicMessagesCuratedModel(provider, api, modelId)) {
@@ -922,21 +917,9 @@ export function appliesAnthropicNativeCacheControl(provider: string, modelId: st
   if (provider === "anthropic" || provider === "anthropic-vertex" || isTestHarnessAnthropicModel(provider, modelId)) {
     return true;
   }
-  const identity = resolveEffectiveModelIdentity({ provider, modelId });
-  if (identity.isDelegated) {
-    if (identity.effectiveProvider !== "anthropic") {
-      return false;
-    }
-    if (api !== undefined && api !== "anthropic-messages") {
-      return false;
-    }
-    if (
-      identity.routerCapabilities?.nativeAnthropicWire === "dropped" ||
-      identity.routerCapabilities?.promptCache === "dropped"
-    ) {
-      return false;
-    }
-    return true;
+  const curatedTarget = resolveCuratedCanonicalTarget(provider, modelId);
+  if (curatedTarget) {
+    return curatedTarget.provider === "anthropic" && (api === undefined || api === "anthropic-messages");
   }
   return isInterimAnthropicMessagesCuratedModel(provider, api, modelId);
 }
@@ -969,10 +952,7 @@ export function appliesAnthropicRunToolPlan(provider: string, modelId: string, a
   if (isTestHarnessAnthropicModel(provider, modelId)) {
     return false;
   }
-  if (
-    !resolveEffectiveModelIdentity({ provider, modelId }).isDelegated &&
-    isInterimAnthropicMessagesCuratedModel(provider, api, modelId)
-  ) {
+  if (isInterimAnthropicMessagesCuratedModel(provider, api, modelId)) {
     return false;
   }
   return appliesAnthropicNativeCacheControl(provider, modelId, api) && isDirectAnthropicFamily(provider, modelId, api);
