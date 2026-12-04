@@ -27,7 +27,7 @@ import { servedBillingNote } from "@/lib/billingPhrase";
 import { sameModelServedVia } from "@/lib/provider-display";
 import { ACCOUNT_KIND_LABELS, accountKindTitle, type AccountKind } from "@/lib/accountKind";
 import { clampEffortToSpec, effortName } from "@/lib/effort";
-import { nearestAvailabilityDeadline } from "@/lib/modelAvailability";
+import { nearestModelAvailabilityDeadline } from "@/lib/modelAvailability";
 import { resolveModelRow } from "@/lib/resolveModelRow";
 import { splitModelRef } from "@/monitors/hooks";
 import { acpHarnessDisplayName } from "@/lib/acp-harness";
@@ -38,6 +38,7 @@ import {
   type HarnessChatModels,
 } from "@/lib/harness-chat-models";
 import { cn } from "@/lib/utils";
+import { ChatModelNotices } from "./ChatModelNotices";
 import { EffortControl } from "./EffortControl";
 import { ModelRow } from "./ModelRow";
 import { ModelUseBar } from "./ModelUseBar";
@@ -55,6 +56,7 @@ import {
   modelRowFacts,
   providerQueryRank,
   splitByAgentic,
+  splitSwitchedOff,
   type PickerFamily,
 } from "./pickerRows";
 import {
@@ -214,6 +216,8 @@ export function ModelPickerPanel({
   const [expanded, setExpanded] = useState<string | null>(null);
   // Groups whose "More models" fold the operator opened, in memory only (group ids are not stable).
   const [openUnclassified, setOpenUnclassified] = useState<ReadonlySet<string>>(() => new Set());
+  // Groups whose "Switched off" fold the operator opened (always starts collapsed).
+  const [openSwitchedOff, setOpenSwitchedOff] = useState<ReadonlySet<string>>(() => new Set());
   const [providerStop, setProviderStop] = useState<string | null>(null);
   const [modelStop, setModelStop] = useState<string | null>(null);
 
@@ -222,7 +226,7 @@ export function ModelPickerPanel({
   // while the panel is open, and re-arm for the next.
   const [, setTick] = useState(0);
   useEffect(() => {
-    const deadline = nearestAvailabilityDeadline(models.map((m) => m.availability), Date.now());
+    const deadline = nearestModelAvailabilityDeadline(models, Date.now());
     if (deadline === null) return;
     const timer = window.setTimeout(() => setTick((t) => t + 1), Math.max(250, deadline - Date.now() + 50));
     return () => window.clearTimeout(timer);
@@ -435,20 +439,22 @@ export function ModelPickerPanel({
       "Arc picks the best model for each chat from your first message."
     ) : routingLabel ? (
       <>
-        Your routing settings choose the model. Right now that is <b className="font-semibold">{routingLabel}</b>.
+        Your routing settings choose the model. Right now that is <b className="font-semibold">{routingLabel}</b>
+        {state.routeDecision && state.routeDecision.source !== "session_pin" ? ` (${state.routeDecision.label})` : ""}.
       </>
     ) : (
       "Your routing settings choose the model. It is not known yet."
     );
   const onBarChoose = (kind: PickerChoice["kind"]) => {
     if (kind === "model") {
+      const firstLive = shownFamily ? splitSwitchedOff(shownFamily.models).live[0] : undefined;
       const ref =
         highlight.lastModel ??
         (current.kind === "model" ? current.ref : null) ??
         // The chat's own pin (Auto's, when Auto chose) before what serves now, which a fallback can change.
         state.activeModel ??
         effectiveModel ??
-        (shownFamily?.models[0] ? `${shownFamily.models[0].provider}/${shownFamily.models[0].id}` : null);
+        (firstLive ? `${firstLive.provider}/${firstLive.id}` : null);
       if (ref) choose({ kind: "model", ref });
     } else choose({ kind });
   };
@@ -508,23 +514,79 @@ export function ModelPickerPanel({
     });
   };
 
+  const toggleSwitchedOff = (groupKey: string) =>
+    setOpenSwitchedOff((cur) => {
+      const next = new Set(cur);
+      if (next.has(groupKey)) next.delete(groupKey);
+      else next.add(groupKey);
+      return next;
+    });
+
+  const renderSwitchedOffFold = (
+    groupKey: string,
+    items: { family: PickerFamily; model: ModelChoice }[],
+    showProvider: boolean,
+  ) => {
+    if (items.length === 0) return null;
+    const isOpen = openSwitchedOff.has(groupKey);
+    const foldId = `switched-off-${groupKey}`;
+    return (
+      <>
+        <button
+          type="button"
+          data-switched-off-toggle
+          data-picker-item
+          tabIndex={-1}
+          aria-expanded={isOpen}
+          aria-controls={foldId}
+          title="Models switched off for chat or disabled in this pool"
+          onClick={() => toggleSwitchedOff(groupKey)}
+          className={cn(
+            GROUP_LABEL,
+            "mt-1 flex w-full items-center gap-1 rounded-[6px] text-left outline-none hover:text-foreground focus-visible:text-foreground",
+          )}
+        >
+          <ChevronRight
+            className={cn(
+              "h-3 w-3 shrink-0 transition-transform motion-reduce:transition-none",
+              isOpen && "rotate-90",
+            )}
+            aria-hidden
+          />
+          Switched off ({items.length})
+        </button>
+        {isOpen && (
+          <div id={foldId} role="group" aria-label="Switched off" data-switched-off-models>
+            {rowsFor(items, showProvider)}
+          </div>
+        )}
+      </>
+    );
+  };
+
   let modelsBody;
   if (matches) {
+    const liveMatches = matches.filter(({ model }) => splitSwitchedOff([model]).live.length > 0);
+    const switchedOffMatches = matches.filter(({ model }) => splitSwitchedOff([model]).switchedOff.length > 0);
     modelsBody = (
       <>
         <div className={GROUP_LABEL}>
           {matches.length} matching
         </div>
-        {rowsFor(matches, true)}
+        {rowsFor(liveMatches, true)}
+        {renderSwitchedOffFold("__search__", switchedOffMatches, true)}
         {matches.length === 0 && <p className={cn("px-2 py-2 text-muted-foreground", TEXT_11)}>No model matches.</p>}
       </>
     );
   } else if (shownFamily) {
+    // Switched-off models (off === true or verdict.enabled === false) are never
+    // mixed into the live runnable list: they fold under "Switched off (N)".
+    const { live, switchedOff } = splitSwitchedOff(shownFamily.models);
     // The catalogue's models first; the ones it doesn't know behind a "More models" fold, muted (Frank, 30 Nov).
     // A model in use (this chat's pick or pin, the routed model) is never folded.
     const inUse = (m: ModelChoice) =>
       [effectiveModel, activeModel, routingModel].some((ref) => matchesModelRef(`${m.provider}/${m.id}`, ref));
-    const { main, folded } = splitUnclassified(shownFamily.models, inUse);
+    const { main, folded } = splitUnclassified(live, inUse);
     const { agentic, nonAgentic } = splitByAgentic(main, routingModel);
     const kind = shownFamily.accountKind;
     const foldOpen = openUnclassified.has(shownFamily.id);
@@ -535,6 +597,11 @@ export function ModelPickerPanel({
           {shownFamily.label}
           {kind ? ` · ${ACCOUNT_KIND_LABELS[kind]}` : ""}
         </div>
+        {live.length === 0 && switchedOff.length > 0 && (
+          <p className={cn("px-2 py-1.5 text-muted-foreground", TEXT_11)}>
+            No enabled models in this group.
+          </p>
+        )}
         {rowsFor(
           agentic.map((model) => ({ family: shownFamily, model })),
           false,
@@ -582,6 +649,11 @@ export function ModelPickerPanel({
               false,
             )}
           </div>
+        )}
+        {renderSwitchedOffFold(
+          shownFamily.id,
+          switchedOff.map((model) => ({ family: shownFamily, model })),
+          false,
         )}
       </>
     );
@@ -935,6 +1007,7 @@ export function ModelPickerPanel({
       {/* Everything above the bar scrolls as one if the room runs out (a phone
           with its keyboard up); the lists take what is left. */}
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3">
+        <ChatModelNotices state={state} className="mx-0.5 mb-1.5 mt-0.5" />
         {warn}
         {lists}
         {effortArea}
