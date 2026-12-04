@@ -162,6 +162,26 @@ describe("Player One AI plan check", () => {
     expect(deps.emitCatalogChanged).toHaveBeenCalledWith("player-one-plans");
   });
 
+  it("stores only free-trial or paid tier in the plan marker and drops unknown tier values", async () => {
+    answer = async () => ({
+      status: "ok",
+      plans: [
+        trial({ id: "trial", name: "Free trial", tier: "free-trial" }),
+        trial({ id: "pro", name: "Pro", tier: "paid", buyUrl: "https://1p.dev/upgrade" }),
+        trial({ id: "custom", name: "Custom", tier: "enterprise" as unknown as "paid" }),
+      ],
+    });
+    const result = await runClaimPlayerOnePlanCheck(deps);
+    expect(result.status).toBe("ok");
+    const stored = marker()?.plans ?? [];
+    expect(stored.find((p) => p.id === "trial")?.tier).toBe("free-trial");
+    expect(stored.find((p) => p.id === "pro")?.tier).toBe("paid");
+    const custom = stored.find((p) => p.id === "custom");
+    expect(custom).toBeDefined();
+    expect("tier" in (custom ?? {})).toBe(false);
+    expect(JSON.stringify(rows.get(PLAYER_ONE_PLAN_PROVIDER_ID))).not.toContain("enterprise");
+  });
+
   it("never checks again on a later sign-in, whatever the first outcome was", async () => {
     answer = async () => {
       throw new Error("ECONNREFUSED");

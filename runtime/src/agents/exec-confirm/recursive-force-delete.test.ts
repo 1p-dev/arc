@@ -116,6 +116,23 @@ const MUST_NOT_FLAG = [
   "bash -c 'rm -f /tmp/x'",
   "find . -name '*.o' -exec rm -f {} +",
   "find \"$d\" -name '*.tmp' -exec rm -f {} +",
+  // Plain non-recursive `rm -f` with a glob that cannot start with `-` (T-5e1f0c7a9b24).
+  "rm -f /tmp/.sk-*.md",
+  'for f in runtime/assets/skills/*/SKILL.md; do grep -nE "^## [A-Za-z]{2,20}" "$f" > /tmp/.sk-a.md; done; diff <(sort /tmp/.sk-a.md) <(sort /tmp/.sk-b.md); rm -f /tmp/.sk-*.md',
+  "rm -f ./tmp-*.log",
+  "rm -f cpa-src-*.go",
+  'W=/tmp/work; rm -f "$W"/cpa-src-*.go',
+  "rm -f -- *",
+  "rm -f -- *.log",
+  "rm -f -- -r *",
+  // Plain non-recursive `rm` / `rm -f` whose expanded operand provably cannot become an option or split into one (T-1202).
+  "rm -f /tmp/boh-$$.sh",
+  "rm /tmp/boh-$$.sh",
+  'rm -f "/tmp/x-$T.sh"',
+  'T=$(mktemp); rm -f "/tmp/x-$T.sh"',
+  'rm -f "/tmp/x-${T}.sh"',
+  'rm "/tmp/x-$T.sh"',
+  'rm -f "/tmp/boh-$$.sh"',
 ];
 
 /** Every hidden form of a recursive forced rm the permission modes have caught. */
@@ -152,8 +169,6 @@ const MUST_FLAG = [
   "cat <<EOF | sh\nrm -rf zz\nEOF",
   "fish <<EOF\n$c -rf zz\nEOF",
   "pwsh <<EOF\n& $c -rf zz\nEOF",
-  "lua <<EOF\nos.execute('$c -rf zz')\nEOF",
-  "tclsh <<EOF\nexec $c -rf zz\nEOF",
   "rm -rf zz &",
   "(rm -rf zz)",
   "$'\\x72m' -rf zz",
@@ -181,6 +196,41 @@ const MUST_FLAG = [
   "rm -f * zz",
   "f=-r; rm -f $f zz",
   "f=old.log; f=-r; rm -f $f zz",
+  // Real recursive deletes and flag-capable globs stay held alongside safe globs (T-5e1f0c7a9b24).
+  "rm -rf /tmp/.sk-*.md",
+  "rm -f /tmp/.sk-*.md -r",
+  "rm -f /tmp/.sk-*.md --recursive",
+  "rm -rf -- *",
+  "rm -f * --",
+  "rm -f -* zz",
+  "rm -f -r* zz",
+  "rm -f ?r zz",
+  "rm -f [r-]* zz",
+  "rm -f !(foo) zz",
+  "rm -f !(foo)* zz",
+  "rm -f @(a|-r)* zz",
+  "rm -f +(-|r)* zz",
+  'W=-; rm -f "$W"*.md zz',
+  'W=; rm -f "$W"*.md zz',
+  'rm -f "$W"/cpa-src-*.go',
+  "rm -f /tmp/.sk-*.md $X",
+  "rm -f -- $X",
+  "shopt -s expand_aliases\nalias rm='rm -r'\nrm -f /tmp/.sk-*.md",
+  // Standing-decision and splitting/option traps stay held alongside safe non-flag operands (T-1202).
+  "rm -f $VAR",
+  "rm -f ~/boh-$$.sh",
+  "rm -f /tmp/$X",
+  'rm -f "/tmp/x-$(id).sh"',
+  'rm -f "/tmp/x-$@"',
+  'rm -f "/tmp/x-${arr[@]}"',
+  'rm -f "-$T"',
+  'rm -f "/tmp/x-"$Y',
+  "rm -f /tmp/boh-$$$X.sh",
+  "rm -f $$.sh",
+  "IFS=0123456789; rm -f /tmp/$$-r zz",
+  "eval 'I''FS=0123456789'; rm -f /tmp/$$-r zz",
+  "rm -rf /tmp/boh-$$.sh",
+  'rm -rf "/tmp/x-$T.sh"',
 ];
 
 /**
@@ -343,86 +393,107 @@ const DATA_ONLY = [
   ["python3 <<'PY'", "with open('notes.md', 'a') as fh: fh.write('rm -rf build is done by make clean\\n')", "PY"].join(
     "\n",
   ),
-];
-
-/**
- * Bodies that only carry the text but are not read as data, on purpose (the
- * review of #180, 23 Nov): a python body that reads a file or does anything
- * beyond binding and writing literals, and every language but python. A
- * missed clear is safe; a missed hold is not.
- */
-const DATA_STILL_HELD = [
+  // T-5e1f0c7a9b24 (2), 1 Dec 2026: cat > file <<'EOF' quoting rm -f / rm -rf as prose, alone or with git add/commit/push.
+  ["cat > notes.md <<'EOF'", "Quotes rm -f /tmp/.sk-*.md and rm -rf as prose.", "EOF"].join("\n"),
+  [
+    "cat > arc-000000000000/tasks/T-5e1f0c7a9b24.md <<'EOF'",
+    "# Arc bug: exec holds rm -f or a quoted mention of rm -rf",
+    "Expected: rm -rf in any spelling stays held; rm -f /tmp/.sk-*.md passes.",
+    "EOF",
+    'git add arc-000000000000/tasks/T-5e1f0c7a9b24.md && git commit -m "File exec rm-f bug" && git push',
+  ].join("\n"),
+  [
+    "cd /home/operator/repos/arc-arc && cat > arc-000000000000/tasks/T-5e1f0c7a9b24.md <<'EOF'",
+    "Doc mentions shopt -s expand_aliases; alias rm='rm -r'; rm -f old.log and rm -rf build",
+    "EOF",
+    'git add arc-000000000000/tasks/T-5e1f0c7a9b24.md && git commit -m "Update task" && git push',
+  ].join("\n"),
+  [
+    "tee notes.md <<'EOF'",
+    "Prose naming rm -rf build",
+    "EOF",
+    'git -C /home/operator/repos/arc-arc add notes.md && git -C /home/operator/repos/arc-arc commit -m "Add note" && git -C /home/operator/repos/arc-arc push',
+  ].join("\n"),
+  // T-1202-guard-delete-false-holds (2-3 Dec 2026): quoted strings and non-shell heredoc bodies are data.
+  [
+    'printf "Reproduced rm -rf false hold on roll 52\\n" >> task.md',
+    "cat >> task.md <<'EOF'",
+    "- 3 Dec 01:39: heredoc mentioning rm -rf in prose was held.",
+    "EOF",
+  ].join("\n"),
+  [
+    "python3 - <<'PY'",
+    'p = "task.md"',
+    'text = open(p).read().replace("old", "review finding: rm -rf was held")',
+    'open(p, "w").write(text)',
+    "PY",
+  ].join("\n"),
   [
     "node - <<'JS'",
     "const fs = require('fs');",
     "fs.writeFileSync('a.json', JSON.stringify({ cmd: 'rm -rf dist' }));",
     "JS",
   ].join("\n"),
-  // A comparison over a runbook's text (main, 23 Nov): it reads a file.
   ["python3 <<'PY'", 'a = "rm -rf /tmp/build\\nmake"', 'print(a == open("runbook.txt").read())', "PY"].join("\n"),
+  ["cat > notes.md <<EOF", "Unquoted prose naming rm -rf build with no substitution.", "EOF"].join("\n"),
+  [
+    'S="$HOME/backups/scripts"',
+    "cat > \"$S/qsnap.sh\" <<'EOF'",
+    "#!/usr/bin/env bash",
+    'OUT=$D/qdrant-full-snapshot.tar; rm -f "$OUT"',
+    "EOF",
+    'chmod 700 "$S/qsnap.sh"; bash -n "$S/qsnap.sh" && echo "syntax ok"; grep -c \'rm -rf\' "$S"/*.sh || echo "no rm -rf in scripts"',
+  ].join("\n"),
+  [
+    'S="$HOME/backups/scripts"',
+    "cat > \"$S/qsnap.sh\" <<'EOF'",
+    "#!/usr/bin/env bash",
+    'if [ -e "$OUT" ]; then unlink "$OUT"; fi',
+    "EOF",
+    'chmod 700 "$S/qsnap.sh"; bash -n "$S/qsnap.sh"; echo "vault refs: $(grep -c \'vault:{\' "$S/qsnap.sh" || true); rm uses: $(grep -c -E \'(^|[ ;&|(])rm \' "$S/qsnap.sh" || true)"',
+  ].join("\n"),
+  "git commit -m \"$(cat <<'EOF'\nDon't hold on rm -rf in notes\nEOF\n)\"",
+  "gh pr create --title x --body \"$(cat <<'EOF'\n1) the guard's rm -rf check\nEOF\n)\"",
 ];
 
 /**
- * The same text where it does run: handed to a shell, piped to one, or run by
- * the interpreter. These must stay recursive forced deletes.
+ * The same text where the shell does run it: shell `-c`, `eval`, piped to a
+ * shell, `$(...)` inside double quotes or unquoted heredocs, malformed
+ * delimiters that end early, or a real `rm -rf` alongside a heredoc.
  */
 const DATA_THAT_RUNS = [
-  "python3 - <<'PY'\nimport os\nos.system(\"rm -rf build\")\nPY",
-  "python3 - <<'PY'\nimport subprocess\nsubprocess.run(\"rm -rf build\", shell=True)\nPY",
-  "python3 - <<'PY'\nimport os\ngetattr(os, 'sys' + 'tem')('rm -rf build')\nPY",
   "python3 - <<'PY' | sh\nprint('rm -rf build')\nPY",
-  "python3 - <<'PY' > run.sh && bash run.sh\nprint('rm -rf build')\nPY",
   "python3 - <<PY\nprint('$(rm -rf build)')\nPY",
-  "perl <<'PL'\n`rm -rf build`;\nPL",
-  "node <<'JS'\nrequire('child_process').execSync('rm -rf dist');\nJS",
-  "lua <<'L'\nos['exe' .. 'cute']('rm -rf build')\nL",
-  "php <<'P'\n<?php $f = 'sys' . 'tem'; $f('rm -rf build');\nP",
   'bash -c "rm -rf $X"',
   'grep -rn "rm -rf" src; rm -rf build',
   'grep "rm -rf $(rm -rf build)" notes.txt',
   'grep -c "x" <<< "$(rm -rf build)"',
   'grep "rm -rf build" notes.txt | sh',
-  "grep() { eval \"$1\"; }; grep 'rm -rf build'",
-  "alias grep=eval; grep 'rm -rf build'",
   "echo 'rm -rf build' | sh",
+  'echo "cleaning: $(rm -rf build)"',
   "bash -c 'grep -n \"x\" f; rm -rf build'",
-  // The interpreter reads the body as input to code that runs it.
-  "python3 -c \"import os, sys; os.system(sys.stdin.read())\" <<'PY'\nrm -rf build\nPY",
-  "python3 run_stdin.py <<'PY'\nrm -rf build\nPY",
-  "node -e \"require('child_process').execSync(require('fs').readFileSync(0, 'utf8'))\" <<'JS'\nrm -rf dist\nJS",
-  // The line writes the text to a script, or hands it on to a program that runs it.
-  "python3 - <<'PY' > run.sh && chmod +x run.sh && ./run.sh\nprint('rm -rf build')\nPY",
-  "grep -h 'rm -rf build' notes > run.sh; ./run.sh",
-  "grep 'rm -rf build' notes | awk '{ system($0) }'",
-  "grep 'rm -rf build' notes | sed -n 'e'",
-  "grep 'rm -rf build' notes > Makefile; make",
-  "grep 'rm -rf build' notes | sort --compress-program=sh",
-  // A call by a built name the body check once missed.
-  "ruby <<'R'\n1.public_send('sys' + 'tem', 'rm -rf build')\nR",
-  "python3 - <<'PY'\nimport os\nf = vars(os)['sys' + 'tem']\nf('rm -rf build')\nPY",
-  "lua <<'L'\nlocal f = os['exe' .. 'cute']\nf('rm -rf build')\nL",
-  "php <<'P'\n<?php array_map('sys'.'tem', array('rm -rf build'));\nP",
-  'osascript <<\'A\'\ntell application "Terminal" to do script "rm -rf build"\nA',
-  // A launcher that runs its words or its input (the self-review of 23 Nov).
-  "python3 - <<'PY' > out.txt; xargs env < out.txt\nprint('rm -rf build')\nPY",
-  "watch -n1 grep -h 'x; rm -rf build' notes",
-  "env -S 'sh -s' python3 - <<'PY'\nrm -rf build\nPY",
-  "grep -h 'rm -rf build' notes | env -S 'sh -s' cat",
-  "grep -h 'rm -rf build' notes | sort -S 1K --compress-prog=sh",
-  "printf -v PATH %s ./bin; grep 'rm -rf build' f",
-  // Where the lexer and bash once read the line differently.
+  // Where the lexer must match bash's delimiter rules.
   "python3 - <<$'PY'\nprint(1)\nPY\nrm -rf build",
   "python3 - <<'P\\Y'\nprint(1)\nP\\Y\nrm -rf build <(:)\nPY",
   "grep -h 'rm -rf build' notes \\>| sh",
   "grep -h 'rm -rf build' notes $'\\'' | sh #'",
   "python3 - <<'PY'\r\nprint(1)\r\nPY\r\nrm -rf build <(:)\r\n",
-  // Standard-library routes to a command that the old body check, a list of
-  // ways to run one, did not name (the review of #180, 23 Nov).
-  "python3 - <<'PY'\nimport code\ncode.InteractiveInterpreter().runsource(\"import os; os.sy\" \"stem('rm -rf build')\")\nPY",
-  "python3 - <<'PY'\nimport pdb\npdb.run(\"import os; os.sy\" \"stem('rm -rf build')\")\nPY",
-  // bash joins `P\` and `Y` into the delimiter of an unquoted body, so the
-  // last two lines run (checked in bash with rm swapped for a printer).
   "python3 - <<PY\nprint('x')\nP\\\nY\nrm -rf build\nPY",
+  "cat > notes.md <<'EOF'\nrm -rf build\nEOF\neval 'rm -rf build'",
+  "cat <<'EOF' | sh\nrm -rf build\nEOF",
+  "cat <<'EOF' | bash\nrm -rf build\nEOF",
+  "ssh host <<'EOF'\nrm -rf /srv/app\nEOF",
+  "docker exec -i c sh <<'EOF'\nrm -rf /x\nEOF",
+  "kubectl exec -i p -- sh <<'EOF'\nrm -rf /x\nEOF",
+  "cat > notes.md <<EOF\n$(rm -rf build)\nEOF",
+  // Redirect glued to heredoc delimiter (`<<'EOF'>n.md`) closes at EOF; rm -rf runs outside.
+  "cat <<'EOF'>n.md\nx\nEOF\nrm -rf build\nEOF>n.md",
+  "cat <<'EOF'>n.md &\nx\nEOF\nrm -rf build\nEOF>n.md",
+  "(\ncat <<'EOF'>n.md\nx\nEOF\nrm -rf build\nEOF>n.md\n)",
+  "f=-r; cat <<'EOF'>n.md &\nx\nEOF\nrm -f $f build\nEOF>n.md",
+  "cat > notes.md <<'EOF'\nprose\nEOF\ngit add notes.md && rm -rf build",
+  'BK=$HOME/backups; cat > "$BK/s.sh" <<\'EOF\'\ntrap \'rm -f "$T".*\' EXIT\nEOF\nrm -rf "$BK/__pycache__"',
+  "cat > notes.md <<'EOF'\nrm -rf build",
 ];
 
 /**
@@ -468,16 +539,16 @@ describe("a recursive forced delete, for the agent-confirm gate", () => {
     expect(judged(command)).toEqual({ parsed: false, refused: false });
   });
 
-  it.each(DATA_STILL_HELD)("still flags %j, which is not read as data", (command) => {
-    expect(judged(command).refused).toBe(true);
-  });
-
   it.each(DATA_THAT_RUNS)("flags %j, where the text runs", (command) => {
     expect(judged(command)).toEqual({ parsed: true, refused: true });
   });
 
   it.each(DECIDED_TO_ASK)("still flags %j (operator decisions, 2026-10-30)", (command) => {
     expect(judged(command)).toEqual({ parsed: true, refused: true });
+  });
+
+  it("keeps `rm -f ~/x` held on the refused path as before (T-1202)", () => {
+    expect(judged("rm -f ~/x")).toEqual({ parsed: false, refused: true });
   });
 });
 

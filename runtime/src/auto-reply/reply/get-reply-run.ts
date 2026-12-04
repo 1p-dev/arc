@@ -481,11 +481,6 @@ export async function runPreparedReply(
     ...(isActive ? {} : { coldMove: { agentId } }),
   });
   const authProfileIdSource = sessionEntry?.authProfileOverrideSource;
-  // From the entry the pin came from (a thread's parent included), and only while the run is still on that pin.
-  const pickedRow =
-    modelState.pickedRow && provider === modelState.provider && model === modelState.model
-      ? modelState.pickedRow
-      : undefined;
   // The chat's own pick rotates through every account that serves it before another model (T-15b94974f8f3).
   const pickedModel = modelState.pinned === true && provider === modelState.provider && model === modelState.model;
   const enqueuedAt = Date.now();
@@ -546,7 +541,6 @@ export async function runPreparedReply(
       model,
       authProfileId,
       authProfileIdSource,
-      ...(pickedRow ? { pickedRow } : {}),
       ...(pickedModel ? { pickedModel: true } : {}),
       thinkLevel: resolvedThinkLevel,
       attemptThinking: {

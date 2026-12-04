@@ -142,11 +142,13 @@ export function applyModelOverrideToSessionEntry(params: {
     }
   }
 
-  // Clear stale fallback notice when the user explicitly switches models.
+  // Clear stale fallback notice and repin notice when the user explicitly switches models.
   if (updated) {
     delete entry.fallbackNoticeSelectedModel;
     delete entry.fallbackNoticeActiveModel;
     delete entry.fallbackNoticeReason;
+    delete entry.temporaryFallback;
+    delete entry.repinNotice;
     entry.updatedAt = Date.now();
   }
 

@@ -425,6 +425,43 @@ describe("compaction reports store", () => {
     expect(getCoveredRangeForEntry(SESSION_KEY, "compaction-op-b")).toBeNull();
   });
 
+  it("persists startedBy on write-through and preserves it across later index upserts and repair", () => {
+    const entry = nativeCompactionEntry({
+      id: "entry-idle-1",
+      operationId: "cmp-idle-1",
+      timestamp: "2026-12-02T00:18:52.000Z",
+      summary: "Idle compaction summary.",
+      coveredRange: {
+        firstEntryId: "e-1",
+        lastEntryId: "e-2",
+        firstTurnNo: 1,
+        lastTurnNo: 2,
+        fromTs: 1_000,
+        toTs: 2_000,
+      },
+    });
+
+    expect(upsertCompactionReportFromEntry(SESSION_KEY, entry, { startedBy: "idle" })).toBe(true);
+    expect(getCompactionReport(SESSION_KEY, "cmp-idle-1")?.startedBy).toBe("idle");
+    expect(listSessionCompactionReports(SESSION_KEY)[0]?.startedBy).toBe("idle");
+    expect(listCompactionReportsPage({ limit: 5 }).reports[0]?.startedBy).toBe("idle");
+
+    // A later chat-history-index parse without startedBy must not clear the stored startedBy.
+    expect(upsertCompactionReportFromEntry(SESSION_KEY, entry)).toBe(true);
+    expect(getCompactionReport(SESSION_KEY, "cmp-idle-1")?.startedBy).toBe("idle");
+
+    // repairSessionReports rebuilds from the offsets index and preserves stored startedBy.
+    const { transcriptPath, ranges } = buildTranscriptFixture([entry]);
+    seedOffsetsIndex({
+      sessionKey: SESSION_KEY,
+      sessionId: "session-idle-repair",
+      transcriptPath,
+      ranges,
+    });
+    repairSessionReports(SESSION_KEY, transcriptPath);
+    expect(getCompactionReport(SESSION_KEY, "cmp-idle-1")?.startedBy).toBe("idle");
+  });
+
   it("ignores non-compaction and malformed entries", () => {
     expect(parseCompactionReportEntry(SESSION_KEY, { type: "message" })).toBeNull();
     expect(parseCompactionReportEntry(SESSION_KEY, { type: "compaction" })).toBeNull();

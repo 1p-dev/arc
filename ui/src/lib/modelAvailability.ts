@@ -26,6 +26,8 @@
  * deliberate off is respected, not second-guessed.
  */
 
+import type { BillingPhrase } from "@/lib/billingPhrase";
+
 /** UI mirror of the runtime's ModelAvailabilityAnnotation (additive wire
  * field; absent = usable-as-today, including on older runtimes). */
 export interface ModelAvailabilityInfo {
@@ -41,6 +43,23 @@ export interface ModelAvailabilityInfo {
   /** Earliest recovery when derivable. `until <= now` means NOT blocked --
    * the read-side derivation rule; no expiry event exists. */
   until?: number;
+}
+
+/**
+ * Additive unified availability verdict stamped on `models.list` entries by
+ * `evaluateAvailability` (Unified Routing Phase 2). When absent (older
+ * runtime), surfaces fall back cleanly to `ModelAvailabilityInfo` + legacy
+ * `notRoutable` + `billing`.
+ */
+export interface ModelAvailabilityVerdict {
+  automatic: boolean;
+  pickable: boolean;
+  enabled: boolean;
+  canBill: boolean;
+  billingPhrase: BillingPhrase;
+  reason: string;
+  explanation: string;
+  retryAt?: number;
 }
 
 /** intent = the operator chose this; automatic = something broke or is
@@ -366,6 +385,126 @@ export function nearestAvailabilityDeadline(
     const until = a?.until;
     if (typeof until === "number" && until > now && (nearest === null || until < nearest)) {
       nearest = until;
+    }
+  }
+  return nearest;
+}
+
+const COOLING_VERDICT_REASONS = new Set([
+  "cooldown_account_model",
+  "cooldown_account",
+  "connection_unreachable",
+]);
+
+/**
+ * True when a model is switched off in configuration (`off === true` or
+ * `verdict?.enabled === false`) and belongs under the collapsed "Switched off"
+ * disclosure rather than the live runnable list.
+ */
+export function isModelSwitchedOff(model: {
+  off?: boolean;
+  verdict?: ModelAvailabilityVerdict;
+}): boolean {
+  return model.off === true || model.verdict?.enabled === false;
+}
+
+/**
+ * Presentation rules preferring the unified `verdict` when present, falling
+ * back cleanly to legacy `availability` for older runtimes.
+ */
+export function modelAvailabilityPresentation(
+  model: {
+    off?: boolean;
+    verdict?: ModelAvailabilityVerdict;
+    availability?: ModelAvailabilityInfo;
+  },
+  now: number,
+): AvailabilityPresentation | null {
+  const verdict = model.verdict;
+  if (verdict) {
+    if (!verdict.enabled) {
+      const text =
+        verdict.reason === "model_ignored" || verdict.reason.includes("ignored") ? "Ignored" : "Off";
+      return {
+        chip: {
+          text,
+          tone: "intent",
+          title: verdict.explanation || "Switched off for chat.",
+        },
+        unusable: !verdict.pickable,
+      };
+    }
+    if (COOLING_VERDICT_REASONS.has(verdict.reason)) {
+      const retryAt = verdict.retryAt;
+      if (typeof retryAt === "number" && retryAt <= now) return null;
+      const untilText = typeof retryAt === "number" ? ` until ${formatAvailabilityUntil(retryAt)}` : "";
+      return {
+        chip: {
+          text: `Cooling${untilText}`,
+          tone: "automatic",
+          title:
+            verdict.explanation ||
+            `Accounts for this model are cooling down${untilText}. Picking this model now may fail over.`,
+        },
+        unusable: !verdict.pickable,
+      };
+    }
+    if (verdict.reason === "auth_expired" || verdict.reason === "billing_hold") {
+      return {
+        chip: {
+          text: verdict.reason === "auth_expired" ? "Sign-in expired" : "Billing hold",
+          tone: "automatic",
+          title: verdict.explanation || "Account cannot serve right now.",
+        },
+        unusable: !verdict.pickable,
+      };
+    }
+    if (!verdict.pickable) {
+      return {
+        chip: {
+          text: "Unavailable",
+          tone: "automatic",
+          title: verdict.explanation || "Unavailable right now.",
+        },
+        unusable: true,
+      };
+    }
+    return null;
+  }
+  const legacy = availabilityPresentation(model.availability, now);
+  if (legacy) return legacy;
+  if (model.off === true) {
+    return {
+      chip: {
+        text: "Off",
+        tone: "intent",
+        title: "Switched off for chat.",
+      },
+      unusable: true,
+    };
+  }
+  return null;
+}
+
+/**
+ * Earliest future recovery deadline across both legacy `availability.until`
+ * and unified `verdict.retryAt`, for the picker's single re-render timer.
+ */
+export function nearestModelAvailabilityDeadline(
+  models: Iterable<{ availability?: ModelAvailabilityInfo; verdict?: ModelAvailabilityVerdict }>,
+  now: number,
+): number | null {
+  let nearest: number | null = null;
+  for (const model of models) {
+    for (const candidate of [model.verdict?.retryAt, model.availability?.until]) {
+      if (
+        typeof candidate === "number" &&
+        Number.isFinite(candidate) &&
+        candidate > now &&
+        (nearest === null || candidate < nearest)
+      ) {
+        nearest = candidate;
+      }
     }
   }
   return nearest;

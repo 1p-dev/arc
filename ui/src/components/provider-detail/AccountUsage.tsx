@@ -6,6 +6,8 @@ import { ExtraUsageRow } from "@/components/ExtraUsageRow";
 import { UsageBar } from "@/components/UsageBar";
 import { PANEL_BAND_BUTTON } from "@/components/panels/panel-controls-slot";
 import { ShellTouchReach } from "@/components/shell/corner-segments";
+import { useMinuteNow } from "@/hooks/useMinuteNow";
+import { formatTimeSince } from "@/lib/duration";
 import { cn } from "@/lib/utils";
 import { DETAIL_CARD, DetailSection } from "./DetailSection";
 
@@ -48,18 +50,27 @@ export function WithAccountUsage({
 }
 
 /**
- * The line under the Usage heading. Figures kept from the last good read say
- * so, with the runtime's reason when it gave one: that beats showing them as
- * current, and beats hiding them, since they are still the best answer to "how
- * much have I used". A failed read of the whole list (`error`) counts too: what
- * is on screen is then the last good read.
+ * The line under the Usage heading. Only a real failure (`refreshIssue` or a
+ * failed list read `error`) says the latest refresh did not get through; a
+ * normal stale snapshot with no issue says plainly that it is refreshing or
+ * how long ago it was updated.
  */
-function usageLine(snapshot: ProviderUsageSnapshot, error: string | null | undefined): string {
-  if (!snapshot.stale && !error) return "How much of each allowance is used.";
-  const reason = (snapshot.refreshIssue?.message ?? error ?? "").trim().replace(/\.+$/, "");
-  return reason
-    ? `Last known figures: the latest refresh did not get through (${reason}).`
-    : "Last known figures: the latest refresh did not get through.";
+function usageLine(snapshot: ProviderUsageSnapshot, refresh: UsageRefresh | undefined, now: number): string {
+  const error = refresh?.error;
+  if (snapshot.refreshIssue || error) {
+    const reason = (snapshot.refreshIssue?.message ?? error ?? "").trim().replace(/\.+$/, "");
+    return reason
+      ? `Last known figures: the latest refresh did not get through (${reason}).`
+      : "Last known figures: the latest refresh did not get through.";
+  }
+  if (!snapshot.stale) return "How much of each allowance is used.";
+  if (snapshot.refreshing || refresh?.refreshing) return "Refreshing…";
+  const updatedAt = snapshot.lastSuccessAt ?? snapshot.observedAt;
+  if (updatedAt !== undefined && Number.isFinite(updatedAt)) {
+    const age = formatTimeSince(updatedAt, now);
+    return age ? `Updated ${age} ago.` : "Updated just now.";
+  }
+  return "Refreshing soon.";
 }
 
 /**
@@ -70,11 +81,12 @@ function usageLine(snapshot: ProviderUsageSnapshot, error: string | null | undef
  * endpoint) has no section and no refresh.
  */
 export function AccountUsageSection({ snapshot, refresh }: { snapshot: ProviderUsageSnapshot; refresh?: UsageRefresh }) {
+  const now = useMinuteNow();
   const { windows, balance } = snapshot;
   return (
     <DetailSection
       title="Usage"
-      description={usageLine(snapshot, refresh?.error)}
+      description={usageLine(snapshot, refresh, now)}
       action={
         refresh ? (
           <button
@@ -99,7 +111,7 @@ export function AccountUsageSection({ snapshot, refresh }: { snapshot: ProviderU
       <div className={DETAIL_CARD} data-provider-usage>
         {windows.map((w, i) => (
           <div key={`${w.label}-${i}`} className="px-4 pb-2 pt-3">
-            <UsageBar label={w.label} percent={w.usedPercent} resetAt={w.resetAt} />
+            <UsageBar label={w.label} percent={w.usedPercent} resetAt={w.resetAt} blocked={w.blocked} retryAt={w.retryAt} />
           </div>
         ))}
         {describeExtraUsage(snapshot) ? (

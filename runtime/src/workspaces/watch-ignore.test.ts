@@ -4,6 +4,9 @@ import * as path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { countFilesUnder } from "../knowledge/fold-manager.js";
 import {
+  buildParcelWatcherIgnorePatterns,
+  compileCustomWatchIgnore,
+  formatCustomWatchIgnoreGlobs,
   isWorkspaceIgnoredCaptureRelativePath,
   isWorkspaceIgnoredDirName,
   isWorkspaceIgnoredRelativePath,
@@ -65,6 +68,91 @@ describe("watch-ignore shared workspace ignore rules", () => {
     expect(isWorkspaceIgnoredCaptureRelativePath(SAMPLE_CAPTURE)).toBe(false);
   });
 
+  describe("custom watchIgnore patterns (workspaces.watchIgnore)", () => {
+    it("matches single segment names at any depth", () => {
+      const matcher = compileCustomWatchIgnore(["arc-repos", "vendor-mirror/"]);
+      expect(matcher.patterns).toEqual(["arc-repos", "vendor-mirror"]);
+      expect(isWorkspaceIgnoredRelativePath("arc-repos", matcher)).toBe(true);
+      expect(isWorkspaceIgnoredRelativePath("websites/arc/arc-repos/arc-arc/README.md", matcher)).toBe(true);
+      expect(isWorkspaceIgnoredRelativePath("websites\\arc\\arc-repos\\ops-arc\\script.sh", matcher)).toBe(true);
+      expect(isWorkspaceIgnoredRelativePath("project/vendor-mirror/lib/a.ts", matcher)).toBe(true);
+      expect(isWorkspaceIgnoredRelativePath("websites/arc/arc-repos-notes.md", matcher)).toBe(false);
+      expect(isWorkspaceIgnoredRelativePath("websites/arc/rules.md", matcher)).toBe(false);
+    });
+
+    it("matches **/subpath patterns at any depth below root", () => {
+      const matcher = compileCustomWatchIgnore(["**/arc/arc-repos"]);
+      expect(matcher.patterns).toEqual(["**/arc/arc-repos"]);
+      expect(isWorkspaceIgnoredRelativePath("arc/arc-repos/arc-arc/README.md", matcher)).toBe(true);
+      expect(isWorkspaceIgnoredRelativePath("websites-workspace-00000000/arc/arc-repos/ops-arc/a.sh", matcher)).toBe(
+        true,
+      );
+      expect(isWorkspaceIgnoredRelativePath("websites-workspace-00000000/arc/rules.md", matcher)).toBe(false);
+      expect(isWorkspaceIgnoredRelativePath("other/arc-repos/file.md", matcher)).toBe(false);
+    });
+
+    it("matches root-relative path prefixes strictly from the root", () => {
+      const matcher = compileCustomWatchIgnore(["websites-workspace-00000000/arc/arc-repos/"]);
+      expect(matcher.patterns).toEqual(["websites-workspace-00000000/arc/arc-repos"]);
+      expect(isWorkspaceIgnoredRelativePath("websites-workspace-00000000/arc/arc-repos", matcher)).toBe(true);
+      expect(
+        isWorkspaceIgnoredRelativePath("websites-workspace-00000000/arc/arc-repos/arc-arc/README.md", matcher),
+      ).toBe(true);
+      expect(isWorkspaceIgnoredRelativePath("other-ws/websites-workspace-00000000/arc/arc-repos/a.md", matcher)).toBe(
+        false,
+      );
+      expect(isWorkspaceIgnoredRelativePath("websites-workspace-00000000/arc/rules.md", matcher)).toBe(false);
+    });
+
+    it("rejects unsafe patterns and unsupported glob metacharacters so chokidar and parcel match identically", () => {
+      const matcher = compileCustomWatchIgnore([
+        "",
+        "  ",
+        ".",
+        "..",
+        "/etc/passwd",
+        "a/../b",
+        "*",
+        "**",
+        "**/",
+        "*.log",
+        "cache-*",
+        "a[1]",
+        "{a,b}",
+        "!keep",
+        "foo/**/bar",
+        "arc-repos",
+      ]);
+      expect(matcher.patterns).toEqual(["arc-repos"]);
+      expect(matcher.rejected.map((r) => r.pattern)).toEqual([
+        ".",
+        "..",
+        "/etc/passwd",
+        "a/../b",
+        "*",
+        "**",
+        "**/",
+        "*.log",
+        "cache-*",
+        "a[1]",
+        "{a,b}",
+        "!keep",
+        "foo/**/bar",
+      ]);
+      expect(isWorkspaceIgnoredRelativePath("", matcher)).toBe(false);
+      expect(isWorkspaceIgnoredRelativePath(".", matcher)).toBe(false);
+      expect(isWorkspaceIgnoredRelativePath("../arc-repos/outside.md", matcher)).toBe(false);
+      expect(isWorkspaceIgnoredRelativePath("app/debug.log", matcher)).toBe(false);
+      expect(formatCustomWatchIgnoreGlobs(["*.log", "a[1]", "{a,b}", "arc-repos"])).toEqual(["**/arc-repos"]);
+    });
+
+    it("formats parcel-compatible relative ignore globs", () => {
+      expect(
+        formatCustomWatchIgnoreGlobs(["arc-repos", "**/arc/arc-repos", "websites-workspace-00000000/arc/arc-repos/"]),
+      ).toEqual(["**/arc-repos", "**/arc/arc-repos", "websites-workspace-00000000/arc/arc-repos"]);
+    });
+  });
+
   describe("countFilesUnder uses the shared workspace ignore rules", () => {
     let dir = "";
     afterEach(() => {
@@ -98,5 +186,22 @@ describe("watch-ignore shared workspace ignore rules", () => {
 
       expect(countFilesUnder(dir)).toBe(4);
     });
+  });
+
+  it("appends custom watchIgnore patterns to buildParcelWatcherIgnorePatterns", () => {
+    const patterns = buildParcelWatcherIgnorePatterns(["arc-repos", "**/arc/arc-repos", "site/cache"]);
+    expect(patterns).toEqual(
+      expect.arrayContaining([
+        "arc-repos",
+        "**/arc-repos",
+        "**/arc-repos/**",
+        "arc/arc-repos",
+        "arc/arc-repos/**",
+        "**/arc/arc-repos",
+        "**/arc/arc-repos/**",
+        "site/cache",
+        "site/cache/**",
+      ]),
+    );
   });
 });

@@ -8,20 +8,43 @@
  *
  * Kept light (no Vault, no plan runner): the model walk imports it.
  */
+import { isProviderStatedUsageWindowReason } from "../canon/availability.js";
 import {
   isPlayerOnePlanAccount,
+  parsePlayerOnePlanTier,
   PLAYER_ONE_PLAN_META_KEY,
   PLAYER_ONE_PLAN_PROVIDER_ID,
-  PLAYER_ONE_PLAN_REST_REASON,
   playerOnePlanIdOfProfile,
+  type PlayerOnePlanTier,
 } from "../canon/player-one-plans.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { isProfileInUsageCooldown } from "./auth-profiles/usage.js";
 import { PlayerOnePlanUsedUpError } from "./player-one-plan-used-up.js";
 import { getProvider } from "./providers/store.js";
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Cap any stale far-future cooldown timestamp (e.g. a 285-year one-off window) to 31 days. */
+const PLAYER_ONE_PLAN_MAX_REST_MS = 31 * DAY_MS;
+
+function isPlayerOnePlanUsedUpRestReason(reason: string | undefined): boolean {
+  if (isProviderStatedUsageWindowReason(reason)) {
+    return true;
+  }
+  return typeof reason === "string" && reason.trim().toLowerCase() === "meter";
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function readPlanSummaryEntry(profileId: string, read: typeof getProvider): Record<string, unknown> | undefined {
+  const planId = playerOnePlanIdOfProfile(profileId);
+  if (!planId) {
+    return undefined;
+  }
+  const marker = read(PLAYER_ONE_PLAN_PROVIDER_ID)?.meta?.[PLAYER_ONE_PLAN_META_KEY];
+  const plans = isRecord(marker) && Array.isArray(marker.plans) ? marker.plans : [];
+  return plans.find((entry): entry is Record<string, unknown> => isRecord(entry) && entry.id === planId);
 }
 
 /**
@@ -29,16 +52,25 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * written by `agents/providers/player-one-plans.ts`), or undefined.
  */
 export function playerOnePlanBuyUrl(profileId: string, read: typeof getProvider = getProvider): string | undefined {
-  const planId = playerOnePlanIdOfProfile(profileId);
-  if (!planId) {
-    return undefined;
-  }
   try {
-    const marker = read(PLAYER_ONE_PLAN_PROVIDER_ID)?.meta?.[PLAYER_ONE_PLAN_META_KEY];
-    const plans = isRecord(marker) && Array.isArray(marker.plans) ? marker.plans : [];
-    const plan = plans.find((entry): entry is Record<string, unknown> => isRecord(entry) && entry.id === planId);
+    const plan = readPlanSummaryEntry(profileId, read);
     const url = typeof plan?.buyUrl === "string" ? plan.buyUrl : undefined;
     return url && new URL(url).protocol === "https:" ? url : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The plan's tier (`"free-trial"` or `"paid"`) as recorded on the marker (`meta.planCheck.plans[].tier`), or
+ * undefined when absent or unknown.
+ */
+export function playerOnePlanTier(
+  profileId: string,
+  read: typeof getProvider = getProvider,
+): PlayerOnePlanTier | undefined {
+  try {
+    return parsePlayerOnePlanTier(readPlanSummaryEntry(profileId, read)?.tier);
   } catch {
     return undefined;
   }
@@ -54,21 +86,28 @@ export function playerOnePlanUsedUpWhileResting(params: {
   model?: string;
   now: number;
   buyUrl?: (profileId: string) => string | undefined;
+  tier?: (profileId: string) => PlayerOnePlanTier | undefined;
 }): PlayerOnePlanUsedUpError | undefined {
   const ids = params.profileIds.filter((id): id is string => typeof id === "string" && id.length > 0);
   const resting = (id: string) =>
     isPlayerOnePlanAccount(id) &&
     isProfileInUsageCooldown(params.store, id, params.now) &&
-    params.store.usageStats?.[id]?.usageCooldownReason === PLAYER_ONE_PLAN_REST_REASON;
+    isPlayerOnePlanUsedUpRestReason(params.store.usageStats?.[id]?.usageCooldownReason);
   const [first] = ids;
   if (!first || !ids.every(resting)) {
     return undefined;
   }
+  const rawUntil = params.store.usageStats?.[first]?.usageCooldownUntil;
+  const until =
+    typeof rawUntil === "number" && Number.isFinite(rawUntil)
+      ? Math.min(rawUntil, params.now + PLAYER_ONE_PLAN_MAX_REST_MS)
+      : undefined;
   return new PlayerOnePlanUsedUpError({
     ...(params.model ? { model: params.model } : {}),
     profileId: first,
-    until: params.store.usageStats?.[first]?.usageCooldownUntil,
+    until,
     now: params.now,
     buyUrl: (params.buyUrl ?? playerOnePlanBuyUrl)(first),
+    tier: (params.tier ?? playerOnePlanTier)(first),
   });
 }

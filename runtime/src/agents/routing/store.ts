@@ -57,12 +57,22 @@ export type RoutingUnavailableRow = {
 
 type StoreState = {
   db: DatabaseSync;
+  generation: number;
   revision: number;
   /** Prepared once per connection -- point queries run per message for weeks. */
   statements: Map<string, ReturnType<DatabaseSync["prepare"]>>;
 };
 
+export type RoutingStoreHandle = {
+  db: DatabaseSync;
+  generation: number;
+  revision: () => number;
+  stmt: (sql: string) => ReturnType<DatabaseSync["prepare"]>;
+  bump: () => void;
+};
+
 let state: StoreState | null = null;
+let storeGeneration = 0;
 let openFailed = false;
 let dbPathOverride: string | null = null;
 
@@ -282,6 +292,32 @@ function migrate(db: DatabaseSync): void {
       model_key TEXT PRIMARY KEY,
       expires_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS account_pools (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
+      account_order_json TEXT NOT NULL,
+      disabled_kinds_json TEXT,
+      strategy_json TEXT NOT NULL,
+      position INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS agent_pools (
+      agent_id TEXT PRIMARY KEY,
+      pool_id TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS migrated_profiles (
+      old_profile_id TEXT PRIMARY KEY,
+      new_profile_id TEXT NOT NULL,
+      migrated_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS migrated_model_refs (
+      old_model_ref TEXT PRIMARY KEY,
+      new_model_ref TEXT NOT NULL,
+      migrated_at INTEGER NOT NULL
+    );
   `);
   addColumnIfMissing(db, "routing_model_switches", "off_from", "TEXT");
   // A rule's limit option (`onLimit`, harness scopes): added after the table; the previous image ignores it.
@@ -361,7 +397,8 @@ function open(): StoreState | null {
     }
     db.exec("PRAGMA journal_mode = WAL;");
     migrate(db);
-    state = { db, revision: 1, statements: new Map() };
+    storeGeneration += 1;
+    state = { db, generation: storeGeneration, revision: 1, statements: new Map() };
     return state;
   } catch (err) {
     // Fail-open: routing degrades to the platform default chain; the runtime
@@ -390,6 +427,25 @@ function stmt(s: StoreState, sql: string): ReturnType<DatabaseSync["prepare"]> {
     s.statements.set(sql, prepared);
   }
   return prepared;
+}
+
+/**
+ * Shared connection handle for sibling routing-store modules (`pools-store.ts`,
+ * `migration-redirects.ts`) so every table in `routing.db` shares one connection,
+ * prepared-statement cache, and revision counter without bloating `store.ts`.
+ */
+export function openRoutingStoreHandle(): RoutingStoreHandle | null {
+  const s = open();
+  if (!s) {
+    return null;
+  }
+  return {
+    db: s.db,
+    generation: s.generation,
+    revision: () => s.revision,
+    stmt: (sql: string) => stmt(s, sql),
+    bump: () => bump(s),
+  };
 }
 
 /**

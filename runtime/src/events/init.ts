@@ -1,8 +1,7 @@
 import * as fs from "node:fs";
 import * as nodePath from "node:path";
-import chokidar, { type FSWatcher as ChokidarWatcher } from "chokidar";
 import { resolvePlayerOneBundledSkillsDir } from "../canon/bundled-content-dir.js";
-import { resolvePlayerOneConfigPath, resolvePlayerOneManagedSkillsDir } from "../canon/paths.js";
+import { relativeWithin, resolvePlayerOneConfigPath, resolvePlayerOneManagedSkillsDir } from "../canon/paths.js";
 import { bootOpenLateStep, bootTimeSync } from "../infra/boot-profiler.js";
 import { waitForPublishedBootWindowToClear } from "../infra/boot-window.js";
 import { initializeDomainEventBus, registerDomainEventSink } from "../infra/domain-events/bus.js";
@@ -11,20 +10,14 @@ import { createDomainEventStoreSink } from "../infra/domain-events/store.js";
 import type { PlayerOnePluginApi } from "../plugins/types.js";
 import { createSearchIndexerSink } from "../search/search-indexer.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { watchDirectory, type DirWatcherHandle } from "./native-dir-watcher.js";
 import { createWorkspaceSyncSink } from "./workspace-sync.js";
 import { startWorkspaceWatcher, type WorkspaceWatcherStats } from "./workspace-watcher.js";
 
-// Recursive watchers on skill / session trees consume one kernel inotify
-// watch per subdirectory. Without filtering, descending into `.git/`,
-// `node_modules/`, etc. exhausts the per-uid `max_user_watches` budget
-// (shared across containers running as the same uid on the same node).
-// Same ignore set as workspace-watcher.ts.
-const WATCH_IGNORED: RegExp[] = [/(^|[/\\])\../, /(^|[/\\])node_modules([/\\]|$)/];
-
 /**
- * The late boot step a skill root's first walk runs under, from
- * `chokidar.watch` to its `ready` event: post-ready main-thread work, named
- * while it runs like the workspace watch's (#64).
+ * The late boot step a skill root's initial attach runs under, from
+ * `watchDirectory` to its `ready` promise: post-ready work, named while it
+ * runs like the workspace watch's (#64).
  */
 export const SKILLS_WATCH_SCAN_STEP = "skills-watch:initial-scan";
 
@@ -45,7 +38,7 @@ export const SKILLS_WATCH_SCAN_STEP = "skills-watch:initial-scan";
 type EventsBootState = {
   initialized: boolean;
   watcherInstance: { stop: () => void; stats: () => WorkspaceWatcherStats } | null;
-  skillWatchers: ChokidarWatcher[];
+  skillWatchers: DirWatcherHandle[];
   /**
    * Closes the initial-scan step of each skill watch still walking, so a
    * dispose before `ready` does not leave the step open. Optional for a state
@@ -102,7 +95,9 @@ export function resetPluginEventsForTests(): void {
   state.agentConfigWatcher = null;
 }
 
-export function initializePluginEvents(api: Pick<PlayerOnePluginApi, "logger">): void {
+export function initializePluginEvents(
+  api: Pick<PlayerOnePluginApi, "logger"> & { watchIgnore?: readonly string[] },
+): void {
   if (state.initialized) {
     return;
   }
@@ -122,7 +117,10 @@ export function initializePluginEvents(api: Pick<PlayerOnePluginApi, "logger">):
   // The first walk of the workspace tree waits for the boot to be over; a
   // workspace created meanwhile is watched straight away (`startWorkspaceWatcher`).
   state.watcherInstance = bootTimeSync("events:workspace-watcher", () =>
-    startWorkspaceWatcher(api.logger, { waitForBootWindow: () => waitForPublishedBootWindowToClear() }),
+    startWorkspaceWatcher(api.logger, {
+      waitForBootWindow: () => waitForPublishedBootWindowToClear(),
+      watchIgnore: api.watchIgnore,
+    }),
   );
 
   // Emit startup events so the search indexer picks up any changes
@@ -202,39 +200,47 @@ export function scheduleSkillWatchers(
 function startSkillWatchers(logger?: PlayerOnePluginApi["logger"]): void {
   const roots = resolveSkillRoots();
   for (const root of roots) {
-    // Opened before the watch, which starts walking as it is created.
+    // Opened before the watch attaches so any late boot delay is attributed (#64).
     const endScan = bootOpenLateStep(SKILLS_WATCH_SCAN_STEP);
     try {
-      const watcher = chokidar.watch(root, {
-        ignored: WATCH_IGNORED,
-        ignoreInitial: true,
-        persistent: true,
-        awaitWriteFinish: false,
+      const resolvedRoot = nodePath.resolve(root);
+      const watcher = watchDirectory({
+        root: resolvedRoot,
+        logger,
+        onBatch: (events) => {
+          let matchedFilename: string | null = null;
+          for (const ev of events) {
+            const isSkillFile = nodePath.basename(ev.path) === "SKILL.md";
+            // A skill installed by moving/deleting its folder reports folder
+            // events; treat directory create/delete under a skill root as a
+            // skills change as well so moved skill folders always refresh.
+            const isFolderLifecycle = ev.isDirectory === true && (ev.type === "create" || ev.type === "delete");
+            if (!isSkillFile && !isFolderLifecycle) {
+              continue;
+            }
+            const rel = relativeWithin(resolvedRoot, ev.path, { realpath: false });
+            matchedFilename = rel ?? nodePath.basename(ev.path);
+          }
+          if (!matchedFilename) {
+            return;
+          }
+          const filename = matchedFilename;
+          if (state.skillDebounceTimer) {
+            clearTimeout(state.skillDebounceTimer);
+          }
+          state.skillDebounceTimer = setTimeout(() => {
+            state.skillDebounceTimer = null;
+            logger?.info?.(`[events] skill file changed: ${filename} in ${root}`);
+            emitSkillsUpdated({ action: "file_change", root, filename });
+          }, SKILL_DEBOUNCE_MS);
+        },
+        onError: (err) => {
+          logger?.warn?.(`[events] skill watcher error root=${root}: ${err.message}`);
+        },
       });
       (state.skillScanEnds ??= []).push(endScan);
-      watcher.on("ready", endScan);
-      watcher.on("all", (eventType: string, changedPath: string) => {
-        if (eventType === "ready" || eventType === "raw" || eventType === "error") {
-          return;
-        }
-        // Only care about SKILL.md changes
-        if (nodePath.basename(changedPath) !== "SKILL.md") {
-          return;
-        }
-        const filename = nodePath.relative(root, changedPath);
-
-        if (state.skillDebounceTimer) {
-          clearTimeout(state.skillDebounceTimer);
-        }
-        state.skillDebounceTimer = setTimeout(() => {
-          state.skillDebounceTimer = null;
-          logger?.info?.(`[events] skill file changed: ${filename} in ${root}`);
-          emitSkillsUpdated({ action: "file_change", root, filename });
-        }, SKILL_DEBOUNCE_MS);
-      });
-      watcher.on("error", (err: unknown) => {
-        const message = err instanceof Error ? err.message : String(err);
-        logger?.warn?.(`[events] skill watcher error root=${root}: ${message}`);
+      void watcher.ready.then(() => {
+        endScan();
       });
       state.skillWatchers.push(watcher);
       logger?.info?.(`[events] watching skills root=${root}`);

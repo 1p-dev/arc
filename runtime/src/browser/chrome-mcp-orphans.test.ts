@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   isInsideDirectory,
   readBrowserProcessSnapshot,
@@ -64,6 +64,7 @@ describe("browser orphan ownership", () => {
         processes,
         rootPid: 600,
         rootStartTimeTicks: "1000",
+        selfPid: 1,
       }),
     ).toEqual([601, 602]);
     expect(
@@ -71,13 +72,14 @@ describe("browser orphan ownership", () => {
         processes,
         rootPid: 600,
         rootStartTimeTicks: "stale-identity",
+        selfPid: 1,
       }),
     ).toEqual([]);
-    expect(selectOwnedBrowserProcesses({ processes, managedRoots: [MANAGED] }).reap).toEqual([]);
+    expect(selectOwnedBrowserProcesses({ processes, managedRoots: [MANAGED], selfPid: 1 }).reap).toEqual([]);
   });
 
   it("reaps our own chrome-mcp tree", () => {
-    const { reap } = selectOwnedBrowserProcesses({ processes: ORPHANS, managedRoots: [MANAGED] });
+    const { reap } = selectOwnedBrowserProcesses({ processes: ORPHANS, managedRoots: [MANAGED], selfPid: 1 });
 
     expect(reap).toEqual([900, 901, 902]);
   });
@@ -100,6 +102,7 @@ describe("browser orphan ownership", () => {
       processes: packed,
       managedRoots: [MANAGED],
       includeUserDataDirs: [userDataDir],
+      selfPid: 1,
     });
 
     expect(reap).toEqual([910, 911, 912]);
@@ -115,6 +118,7 @@ describe("browser orphan ownership", () => {
     const { reap, declined } = selectOwnedBrowserProcesses({
       processes,
       managedRoots: [MANAGED],
+      selfPid: 1,
     });
 
     expect(reap).toEqual([925]);
@@ -160,6 +164,7 @@ describe("browser orphan ownership", () => {
     const { reap, declined } = selectOwnedBrowserProcesses({
       processes,
       managedRoots: [MANAGED],
+      selfPid: 1,
     });
 
     expect(reap).toEqual([930, 931, 932, 933]);
@@ -177,7 +182,7 @@ describe("browser orphan ownership", () => {
       proc(915, "chrome --headless=new", `--user-data-dir=${userDataDir}`),
     ];
 
-    const { reap } = selectOwnedBrowserProcesses({ processes: bait, managedRoots: [MANAGED] });
+    const { reap } = selectOwnedBrowserProcesses({ processes: bait, managedRoots: [MANAGED], selfPid: 1 });
 
     expect(reap).toEqual([]);
   });
@@ -186,6 +191,7 @@ describe("browser orphan ownership", () => {
     const { reap, declined } = selectOwnedBrowserProcesses({
       processes: [proc(916, "/snap/chromium/current/chrome --user-data-dir=/tmp/foreign-profile")],
       managedRoots: [MANAGED],
+      selfPid: 1,
     });
 
     expect(reap).toEqual([]);
@@ -198,6 +204,7 @@ describe("browser orphan ownership", () => {
       processes: [proc(917, `chrome --headless=new --user-data-dir=${userDataDir}`)],
       managedRoots: [MANAGED],
       excludeUserDataDirs: [userDataDir],
+      selfPid: 1,
     });
 
     expect(reap).toEqual([]);
@@ -213,6 +220,7 @@ describe("browser orphan ownership", () => {
         proc(919, `chrome --user-data-dir=${first} --userDataDir=${second}`),
       ],
       managedRoots: [MANAGED],
+      selfPid: 1,
     });
 
     expect(reap).toEqual([]);
@@ -230,6 +238,7 @@ describe("browser orphan ownership", () => {
         proc(921, `chrome --user-data-dir=${userDataDir} --userDataDir='${userDataDir}'`),
       ],
       managedRoots: [MANAGED],
+      selfPid: 1,
     });
 
     expect(reap).toEqual([920, 921]);
@@ -240,6 +249,7 @@ describe("browser orphan ownership", () => {
     const { reap, declined } = selectOwnedBrowserProcesses({
       processes: [proc(922, `chrome --user-data-dir="${userDataDir}"suffix`)],
       managedRoots: [MANAGED],
+      selfPid: 1,
     });
 
     expect(reap).toEqual([]);
@@ -254,6 +264,7 @@ describe("browser orphan ownership", () => {
         proc(924, `chrome --userDataDir= ${userDataDir}`),
       ],
       managedRoots: [MANAGED],
+      selfPid: 1,
     });
 
     expect(reap).toEqual([]);
@@ -270,6 +281,7 @@ describe("browser orphan ownership", () => {
     const { reap, declined } = selectOwnedBrowserProcesses({
       processes: foreign,
       managedRoots: [MANAGED],
+      selfPid: 1,
     });
 
     expect(reap).toEqual([]);
@@ -283,6 +295,7 @@ describe("browser orphan ownership", () => {
       processes: ORPHANS,
       managedRoots: [MANAGED],
       excludePids: [900],
+      selfPid: 1,
     });
 
     expect(reap).toEqual([901, 902]);
@@ -298,6 +311,7 @@ describe("browser orphan ownership", () => {
       managedRoots: [MANAGED],
       excludePids: [900],
       excludeUserDataDirs: [`${MANAGED}/default/user-data`],
+      selfPid: 1,
     });
 
     expect(reap).toEqual([]);
@@ -328,6 +342,7 @@ describe("browser orphan ownership", () => {
         proc(502, `rclone --user-data-dir=${MANAGED}/default/user-data`),
       ],
       managedRoots: [MANAGED],
+      selfPid: 1,
     });
 
     expect(reap).toEqual([]);
@@ -339,6 +354,7 @@ describe("browser orphan ownership", () => {
       processes: [...ORPHANS, sibling],
       managedRoots: [MANAGED],
       includeUserDataDirs: [`${MANAGED}/default/user-data`],
+      selfPid: 1,
     });
 
     expect(reap).toEqual([900, 901, 902]);
@@ -397,6 +413,26 @@ describe("browser process inventory", () => {
 });
 
 describe("reaping", () => {
+  // terminateOwnedBrowserProcesses/reapOrphanedBrowserProcesses do not take selfPid
+  // and delegate to selectOwnedBrowserProcesses with process.pid as default.
+  let originalPidDescriptor: PropertyDescriptor | undefined;
+
+  beforeEach(() => {
+    originalPidDescriptor = Object.getOwnPropertyDescriptor(process, "pid");
+    Object.defineProperty(process, "pid", {
+      value: 1,
+      writable: false,
+      enumerable: true,
+      configurable: true,
+    });
+  });
+
+  afterEach(() => {
+    if (originalPidDescriptor) {
+      Object.defineProperty(process, "pid", originalPidDescriptor);
+    }
+  });
+
   it("escalates from SIGTERM to SIGKILL", async () => {
     const sent: Array<[number, string]> = [];
     const live = new Map(ORPHANS.map((entry) => [entry.pid, entry]));

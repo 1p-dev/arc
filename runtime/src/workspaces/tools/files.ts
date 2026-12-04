@@ -4,7 +4,7 @@
  * consumer and no seam entry changed.
  */
 
-import { mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import * as path from "path";
 import { workspaceFileSaveRefusal } from "../../agents/always-on-workspace-files.js";
 import { agentWorkspaceDirOf, markRepoRuleFileRead, repoRulesNoticeFor } from "../../agents/repo-rules/notice.js";
@@ -29,6 +29,7 @@ import {
 } from "../../agents/tools/registry/tool-schemas.js";
 import { AgentProtectedPathError, createAgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
 import { emitWorkspaceFilesUpdated } from "../../infra/domain-events/publishers.js";
+import { isNotFoundPathError } from "../../infra/path-guards.js";
 import { INSTRUCTION_FILE_TOO_LARGE } from "../../instructions/prompt-limit.js";
 import { updatePlanTimestampForWorkspace } from "../../jobs/store/jobs.js";
 import type { WorkspaceRef } from "../../orchestration/types.js";
@@ -60,7 +61,7 @@ import { ensureDefaultWorkspace, workspaceMountList } from "../manager.js";
 import { workspaceMarkdownLink } from "../media-reference-grammar.js";
 import { mountShadowConflict } from "../mount-shadow.js";
 import { confirmAnswerOf, withCallConfirm } from "./call-confirm.js";
-import { workspaceFailureMessage, workspaceScopeSuffix } from "./failure-message.js";
+import { sourcePathNotFoundMessage, workspaceFailureMessage, workspaceScopeSuffix } from "./failure-message.js";
 import { refuseReadFileRange } from "./read-file-arguments.js";
 import {
   callerIsJailed,
@@ -409,6 +410,9 @@ export function createWorkspaceWriteFileTool(baseContext: WorkspaceCallerContext
           if (error instanceof AgentProtectedPathError) {
             return refuse("protected_path", `${error.message} source_path cannot name that file.`);
           }
+          if (isNotFoundPathError(error)) {
+            return err("workspace_write_file_failed", sourcePathNotFoundMessage(sourcePath));
+          }
           return err("invalid_source_path", `source_path '${sourcePath}' cannot be read: ${(error as Error).message}`);
         }
       }
@@ -528,9 +532,16 @@ export function createWorkspaceWriteFileTool(baseContext: WorkspaceCallerContext
           // off-heap; a 500 MB asset cost the runtime a gigabyte. copyFile is
           // kernel-side, so the cost is now independent of file size. This is
           // the path an agent uses to save a large generated asset.
-          result = await workspaceFileLock.enqueue(lockKey, () =>
-            writeWorkspaceFileFromPath(ref, relPath, sourceFile, true, revalidateWorkspaceCommit),
-          );
+          try {
+            result = await workspaceFileLock.enqueue(lockKey, () =>
+              writeWorkspaceFileFromPath(ref, relPath, sourceFile, true, revalidateWorkspaceCommit),
+            );
+          } catch (error) {
+            if (isNotFoundPathError(error) && !existsSync(sourceFile)) {
+              return err("workspace_write_file_failed", sourcePathNotFoundMessage(sourcePath!));
+            }
+            throw error;
+          }
         } else {
           // Write the string straight through as UTF-8. The old path went
           // string -> Buffer -> base64 string -> Buffer, roughly 3.3x the

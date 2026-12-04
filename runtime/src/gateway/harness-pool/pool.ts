@@ -336,7 +336,7 @@ function readListed(
   cfg: PlayerOneConfig | undefined,
 ): string[] {
   try {
-    return usableListedAccounts(readHarnessPoolList({ harness, store, ...(cfg ? { cfg } : {}) }), provider);
+    return usableListedAccounts(readHarnessPoolList({ harness, store, ...(cfg ? { cfg } : {}) }), provider, store);
   } catch (error) {
     log.warn(`evt=harness-pool-list-unread harness=${harness} error=${String(error)}`);
     const defaults = harnessPoolList({
@@ -349,6 +349,7 @@ function readListed(
     return usableListedAccounts(
       defaults.filter((account) => !account.canBill),
       provider,
+      store,
     );
   }
 }

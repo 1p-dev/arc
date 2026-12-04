@@ -45,6 +45,7 @@ import {
 import { createAgentPromptCacheKeyWrapper } from "./prompt-cache-key.js";
 import {
   appliesAnthropicNativeCacheControl,
+  appliesAnthropicRunToolPlan,
   createAnthropicMessagesStableCachePlacementWrapper,
   createAnthropicNativeCacheControlWrapper,
   createInterimAnthropicMessagesCacheControlWrapper,
@@ -341,13 +342,14 @@ export function applyExtraParamsToAgent(
     // Catalogue params stay provider-native. Anthropic owns cache_control, on
     // its own API and on Vertex; absent native params leave pi-ai's default
     // prompt caching enabled. Either way the final message breakpoint is moved
-    // off ephemeral content. The run's tool plan shapes the tools array on
-    // Anthropic's own API only: on Vertex its deferred tools are unproven, so
-    // pi-ai's own tool placement stays.
+    // off ephemeral content. The run's tool plan shapes the tools array only
+    // where `appliesAnthropicRunToolPlan` agrees with `attempt.ts`, so Vertex,
+    // the masked Player One AI plan row (until defer_loading billing is proven
+    // — T-1202) and unsupported routes keep pi-ai's own tool placement.
     agent.streamFn = createAnthropicNativeCacheControlWrapper(
       agent.streamFn,
       effectiveExtraParams,
-      provider === "anthropic-vertex" ? undefined : toolPlan,
+      appliesAnthropicRunToolPlan(provider, modelId) ? toolPlan : undefined,
       onToolPlanDrift,
     );
   } else if (
@@ -428,7 +430,7 @@ export function applyExtraParamsToAgent(
   );
   if (fastMode) {
     log.debug(`applying catalogue fast mode for ${provider}/${modelId}`);
-    agent.streamFn = createCatalogueFastModeWrapper(agent.streamFn, true);
+    agent.streamFn = createCatalogueFastModeWrapper(agent.streamFn, true, { cfg, routerAccount });
   }
 
   const openAIServiceTier = resolveOpenAIServiceTier(effectiveExtraParams);

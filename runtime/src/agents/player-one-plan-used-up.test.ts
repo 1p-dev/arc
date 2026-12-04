@@ -60,6 +60,78 @@ describe("the Player One AI used-up card", () => {
     expect(failure.presentation.links).toEqual([{ label: "Buy a plan", href: PLAYER_ONE_PLAN_BUY_FALLBACK_PATH }]);
   });
 
+  it("uses paid-plan wording and Upgrade your plan when a paid plan has a buyUrl", () => {
+    const paidError = new PlayerOnePlanUsedUpError({
+      now: NOW,
+      buyUrl: "https://1p.dev/plans/upgrade",
+      tier: "paid",
+    });
+    expect(paidError.message).toBe("Your Player One AI allowance is used up.");
+    expect(paidError.tier).toBe("paid");
+    const failure = createModelFallbackFailureError({
+      message: "all models failed",
+      attempts: [{ ...attempt, error: paidError.message }],
+      lastError: paidError,
+    });
+    const card = serializeTerminalModelFailure(failure);
+    expect(card).toMatchObject({
+      reason: "rate_limit",
+      title: "Your Player One AI allowance is used up",
+      message: "Connect your own AI to carry on now, or upgrade your plan.",
+      action: { label: "Connect your own AI", path: "/admin/accounts" },
+      links: [{ label: "Upgrade your plan", href: "https://1p.dev/plans/upgrade" }],
+    });
+    const userText = formatTerminalModelFailureForUser(failure);
+    expect(userText).toContain("Your Player One AI allowance is used up");
+    expect(userText.toLowerCase()).not.toContain("free");
+  });
+
+  it("uses paid-plan wording with Buy a plan and the standard subtitle when a paid plan has no buyUrl", () => {
+    const paidError = new PlayerOnePlanUsedUpError({ now: NOW, tier: "paid" });
+    const failure = createModelFallbackFailureError({
+      message: "all models failed",
+      attempts: [{ ...attempt, error: paidError.message }],
+      lastError: paidError,
+    });
+    const card = serializeTerminalModelFailure(failure);
+    expect(card).toMatchObject({
+      reason: "rate_limit",
+      title: "Your Player One AI allowance is used up",
+      message: "Connect your own AI to carry on now, or buy a plan.",
+      action: { label: "Connect your own AI", path: "/admin/accounts" },
+      links: [{ label: "Buy a plan", href: PLAYER_ONE_PLAN_BUY_FALLBACK_PATH }],
+    });
+  });
+
+  it("keeps free-trial wording for free-trial, absent, or unknown tier values and never leaks unknown values", () => {
+    for (const tier of ["free-trial", undefined, "enterprise" as unknown as "paid"] as const) {
+      const err = new PlayerOnePlanUsedUpError({
+        now: NOW,
+        buyUrl: "https://1p.dev/plans/buy",
+        ...(tier !== undefined ? { tier } : {}),
+      });
+      expect(err.message).toBe(`${PLAYER_ONE_PLAN_USED_UP_TITLE}.`);
+      if (tier === "free-trial") {
+        expect(err.tier).toBe("free-trial");
+      } else {
+        expect(err.tier).toBeUndefined();
+      }
+      const failure = createModelFallbackFailureError({
+        message: "all models failed",
+        attempts: [attempt],
+        lastError: err,
+      });
+      const card = serializeTerminalModelFailure(failure);
+      expect(card).toMatchObject({
+        title: PLAYER_ONE_PLAN_USED_UP_TITLE,
+        message: "Connect your own AI to carry on now, or buy a plan.",
+        action: { label: "Connect your own AI", path: "/admin/accounts" },
+        links: [{ label: "Buy a plan", href: "https://1p.dev/plans/buy" }],
+      });
+      expect(JSON.stringify(card)).not.toContain("enterprise");
+    }
+  });
+
   it("leaves every other terminal card as it was, with no links", () => {
     const failure = createModelFallbackFailureError({
       message: "all models failed",

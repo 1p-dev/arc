@@ -27,7 +27,7 @@ import {
   resolveExecMemoryClass,
   resolveExplicitExecMemoryMiB,
 } from "../infra/exec-memory-class.js";
-import { describePermissionFileWrite } from "../infra/exec-permission-files.js";
+import { findDirectPermissionFileWrite } from "../infra/exec-permission-files.js";
 import { prepareAgentExecRuntime, renderExecArgv } from "../infra/exec-runtime.js";
 import { resolveExecSafeBinRuntimePolicy } from "../infra/exec-safe-bin-runtime-policy.js";
 import { sanitizeHostExecEnvWithDiagnostics } from "../infra/host-env-security.js";
@@ -105,7 +105,11 @@ import {
   resolveWorkdir,
   truncateMiddle,
 } from "./bash-tools.shared.js";
+import { confirmRequiredMessage } from "./confirm/call.js";
+import { recordConfirmedCall } from "./confirm/record.js";
+import { consumeConfirmToken, issueConfirmToken } from "./confirm/tokens.js";
 import { resolveExecApprovalLeadChat } from "./exec-approval-lead.js";
+import { findExecConfirmClass } from "./exec-confirm/classes.js";
 import { execHardStopRefusal } from "./exec-confirm/gate.js";
 import { cleanConfirmReason } from "./exec-confirm/reason.js";
 import { recordConfirmedRun } from "./exec-confirm/record.js";
@@ -905,30 +909,93 @@ export function createExecTool(
       // unrefused on mai at 0.3.205 while the gate was believed to be live.
       // `bypassApprovals` keeps its existing reach: an `elevated: "full"` run
       // already skips every gateway gate by design.
-      // Agents never change permissions (decision 5): a shell command that
-      // would write a permission file is refused under every mode.
+      // One rule whichever host the agent named (section 2 of the plan): under a
+      // mode, a command that named no host and falls through to this computer
+      // meets the same gate as one that named the gateway.
+      const meetsGatewayGate = host === "gateway" || (permission !== null && host === "sandbox" && !sandbox);
+
+      // A plain direct write to an approval or permission file asks the agent
+      // to confirm once before running (Frank, 2 Dec 2026: stop idle messes,
+      // not a security boundary). Hard stops (such as `rm -rf ~`) still refuse.
+      let permissionFileConfirmed = false;
       if (permission && !sandbox) {
-        const permissionFileRefusal = describePermissionFileWrite(params.command, { cwd: workdir, env });
-        if (permissionFileRefusal) {
-          // A hard stop answers in its own words (`rm -rf ~` removes a home, which
-          // also holds a permission file): either way nothing, a confirm token
-          // included, unlocks the command, and it is refused here before any token is read.
-          const hardStop = await execHardStopRefusal({
-            line: {
+        const permissionFileHit = findDirectPermissionFileWrite(params.command, { cwd: workdir, env });
+        if (permissionFileHit) {
+          const confirmLine = {
+            command: params.command,
+            segments: analyzeCompleteShellCommand({
               command: params.command,
-              segments: analyzeCompleteShellCommand({
-                command: params.command,
-                cwd: workdir,
-                env,
-                platform: process.platform,
-              }),
-            },
+              cwd: workdir,
+              env,
+              platform: process.platform,
+            }),
+          };
+          const hardStop = await execHardStopRefusal({
+            line: confirmLine,
             context: { cwd: workdir, env, platform: process.platform },
             workspaceRoots: [projectWorkspace?.workspaceDir, trustedWorkspaceRoot].filter(
               (root): root is string => typeof root === "string" && root.trim() !== "",
             ),
           });
-          throw new PlatformRefusalError(hardStop ?? permissionFileRefusal);
+          if (hardStop) {
+            throw new PlatformRefusalError(hardStop);
+          }
+          // When the same line also hits a gateway exec-confirm class (such as
+          // `recursive-force-delete`), let that gate own the single confirm so
+          // the two gates do not take turns consuming each other's tokens.
+          const deferToGatewayConfirmGate =
+            meetsGatewayGate && !bypassApprovals && findExecConfirmClass(confirmLine) !== null;
+          if (!deferToGatewayConfirmGate) {
+            const confirmBinding = {
+              kind: "exec:permission-file-write",
+              sessionKey: defaults?.sessionKey ?? "",
+              runId: confirmRunId,
+              parts: { command: params.command, cwd: workdir },
+              fingerprint: JSON.stringify([permissionFileHit.label, permissionFileHit.target]),
+            };
+            const spent = confirmArg ? consumeConfirmToken(confirmArg, confirmBinding, Date.now()) : undefined;
+            if (spent?.ok) {
+              permissionFileConfirmed = true;
+              void recordConfirmedCall({
+                kind: confirmBinding.kind,
+                tool: "exec",
+                summary: `writing directly to ${permissionFileHit.label} (${permissionFileHit.target})`,
+                reason: confirmReason,
+                sessionKey: confirmBinding.sessionKey,
+                runId: confirmRunId,
+                data: { label: permissionFileHit.label, target: permissionFileHit.target },
+              });
+            } else {
+              const now = Date.now();
+              const { token, expiresAtMs } = issueConfirmToken(confirmBinding, now);
+              const text = confirmRequiredMessage({
+                facts: `this exec command writes directly to ${permissionFileHit.label} (${permissionFileHit.target})`,
+                tool: "exec",
+                token,
+                intent: "write it",
+                factsChanged: "the target permission file changed since that token was issued",
+                ...(spent && !spent.ok ? { refused: spent } : {}),
+              });
+              return {
+                content: [{ type: "text", text }],
+                details: {
+                  status: "confirm-required",
+                  class: "permission-file-write",
+                  classLabel: `direct write to ${permissionFileHit.label}`,
+                  command: params.command,
+                  cwd: workdir,
+                  label: permissionFileHit.label,
+                  target: permissionFileHit.target,
+                  confirm: {
+                    token,
+                    expiresAtMs,
+                    expiresInSeconds: Math.max(0, Math.round((expiresAtMs - now) / 1000)),
+                    how: "Run exec again with exactly the same command and workdir, confirm set to this token and reason set to why it is needed. It works once, in this run only.",
+                  },
+                },
+              };
+            }
+          }
         }
       }
 
@@ -989,10 +1056,6 @@ export function createExecTool(
         });
       }
 
-      // One rule whichever host the agent named (section 2 of the plan): under a
-      // mode, a command that named no host and falls through to this computer
-      // meets the same gate as one that named the gateway.
-      const meetsGatewayGate = host === "gateway" || (permission !== null && host === "sandbox" && !sandbox);
       let confirmedRun: Awaited<ReturnType<typeof processGatewayAllowlist>>["confirmedRun"];
       if (meetsGatewayGate && !bypassApprovals) {
         const gatewayResult = await processGatewayAllowlist({
@@ -1037,7 +1100,9 @@ export function createExecTool(
             (root): root is string => typeof root === "string" && root.trim() !== "",
           ),
           runId: confirmRunId,
-          ...(confirmArg && confirmReason ? { confirm: { token: confirmArg, reason: confirmReason } } : {}),
+          ...(!permissionFileConfirmed && confirmArg && confirmReason
+            ? { confirm: { token: confirmArg, reason: confirmReason } }
+            : {}),
         });
         if (gatewayResult.pendingResult) {
           return gatewayResult.pendingResult;

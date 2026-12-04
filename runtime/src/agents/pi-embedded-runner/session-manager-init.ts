@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { diagnosticLogger as diag } from "../../logging/diagnostic.js";
+import { isTailLoadedSessionManager } from "../../sessions/session-manager-tail.js";
 import { markSessionTranscriptSeqFullRewrite } from "../../sessions/transcript-seq.js";
 type SessionHeaderEntry = {
   type: "session";
@@ -112,9 +113,12 @@ export async function prepareSessionManagerForRun(params: {
   };
 
   const header = sm.fileEntries.find((e): e is SessionHeaderEntry => e.type === "session");
-  const hasAssistant = sm.fileEntries.some(
-    (e) => e.type === "message" && (e as SessionMessageEntry).message?.role === "assistant",
-  );
+  const hasAssistant =
+    isTailLoadedSessionManager(sm) ||
+    sm.fileEntries.some(
+      (e) =>
+        e.type === "compaction" || (e.type === "message" && (e as SessionMessageEntry).message?.role === "assistant"),
+    );
   const hasTranscriptEntries = sm.fileEntries.some((entry) => entry.type !== "session");
 
   if (header && !hasAssistant) {
@@ -163,9 +167,11 @@ export async function prepareSessionManagerForRun(params: {
  * records, so they need Pi's own full-file writer immediately.
  */
 export function flushSessionManagerWithoutAssistant(sessionManager: SessionManager): boolean {
-  const hasAssistant = sessionManager
-    .getEntries()
-    .some((entry) => entry.type === "message" && entry.message.role === "assistant");
+  const hasAssistant =
+    isTailLoadedSessionManager(sessionManager) ||
+    sessionManager
+      .getEntries()
+      .some((entry) => entry.type === "compaction" || (entry.type === "message" && entry.message.role === "assistant"));
   if (hasAssistant) {
     return false;
   }

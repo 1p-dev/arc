@@ -30,6 +30,7 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { isPlatformOwnedProfile } from "../agents/auth-profiles/credential-state.js";
 import type { AuthProfileCredential } from "../agents/auth-profiles/types.js";
+import { DEFAULT_ACCOUNT_POOL_ID, DEFAULT_ACCOUNT_POOL_NAME } from "../agents/routing/pools-store.js";
 import { resolvePlayerOneStateDir } from "../canon/paths.js";
 import { loadConfig } from "../config/config.js";
 import { HISTORY_READ_SERVICE_KEY_NAME, listApiKeys } from "../gateway/api-keys-store.js";
@@ -142,7 +143,7 @@ export interface FreshCheckSources {
   phoneLines: () => string[];
   /** Team chat threads (`team-chat.db`). */
   teamChat: () => string[];
-  /** The operator's model routing (`routing.db`): rules, lists, the default chain, the provider order and ignored models. */
+  /** The operator's model routing (`routing.db`): rules, lists, the default chain, the provider order, account/agent pools and ignored models. */
   modelRouting: () => string[];
   /** Provider connections the operator made (`providers.db`); the ones the boot seeds from the config are not theirs. */
   providerConnections: () => string[];
@@ -381,6 +382,40 @@ function hasTable(db: DatabaseSync, table: string): boolean {
   return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table));
 }
 
+function isOperatorCustomizedDefaultPool(pool: {
+  name: string;
+  account_order_json: string;
+  disabled_kinds_json: string | null;
+  strategy_json: string;
+}): boolean {
+  if (pool.name.trim() !== DEFAULT_ACCOUNT_POOL_NAME) {
+    return true;
+  }
+  try {
+    const order: unknown = JSON.parse(pool.account_order_json);
+    if (!Array.isArray(order) || order.length > 0) {
+      return true;
+    }
+    if (pool.disabled_kinds_json) {
+      const disabled: unknown = JSON.parse(pool.disabled_kinds_json);
+      if (
+        typeof disabled !== "object" ||
+        disabled === null ||
+        Object.values(disabled as Record<string, unknown>).some((value) => value === true)
+      ) {
+        return true;
+      }
+    }
+    const strategy: unknown = JSON.parse(pool.strategy_json);
+    if (typeof strategy !== "object" || strategy === null || (strategy as { kind?: unknown }).kind !== "inherit") {
+      return true;
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 /** The model routing an operator set: a new tenant's `routing.db` holds none of it. */
 export function operatorRoutingEntries(db: DatabaseSync): string[] {
   const names: string[] = [];
@@ -402,6 +437,32 @@ export function operatorRoutingEntries(db: DatabaseSync): string[] {
       .prepare("SELECT key FROM routing_settings WHERE key IN ('default', 'providerOrder')")
       .all() as Array<{ key: string }>) {
       names.push(setting.key === "default" ? "the default models" : "the provider order");
+    }
+  }
+  if (hasTable(db, "account_pools")) {
+    for (const pool of db
+      .prepare(
+        `SELECT id, name, account_order_json, disabled_kinds_json, strategy_json
+         FROM account_pools
+         ORDER BY is_default DESC, position ASC, id ASC`,
+      )
+      .all() as Array<{
+      id: string;
+      name: string;
+      account_order_json: string;
+      disabled_kinds_json: string | null;
+      strategy_json: string;
+    }>) {
+      if (pool.id !== DEFAULT_ACCOUNT_POOL_ID || isOperatorCustomizedDefaultPool(pool)) {
+        names.push(`pool ${pool.name || pool.id}`);
+      }
+    }
+  }
+  if (hasTable(db, "agent_pools")) {
+    for (const binding of db.prepare("SELECT agent_id FROM agent_pools ORDER BY agent_id ASC").all() as Array<{
+      agent_id: string;
+    }>) {
+      names.push(`agent pool ${binding.agent_id}`);
     }
   }
   if (hasTable(db, "routing_unavailable")) {

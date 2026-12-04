@@ -8,6 +8,7 @@
  */
 
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { refreshProviderDiscoveryNow } from "../../agents/providers/discovery-cache.js";
 import { isSameOriginUrl } from "../../agents/providers/router-origin-guard.js";
 import { getProvider, type ProviderRecord } from "../../agents/providers/store.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -19,6 +20,7 @@ import {
   sha256Hex,
 } from "./bootstrap-html.js";
 import { isValidRouterInstanceId, resolveEnabledRouterTarget } from "./config.js";
+import { validateRouterPanelHtml } from "./html-isolation.js";
 import {
   matchesSessionCsrfToken,
   redeemRouterSigninCode,
@@ -32,6 +34,7 @@ import {
   readRouterManagementKeySecret,
   type RouterVaultFailureCode,
 } from "./vault-key.js";
+import { probeRouterVersion } from "./version-check.js";
 
 const log = createSubsystemLogger("router-panel");
 
@@ -67,6 +70,127 @@ const FORWARDED_REQUEST_HEADERS = [
 
 const BODY_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
+/** Collapse bursts of panel writes into one forced discovery/management sync. */
+export const ROUTER_PANEL_WRITE_SYNC_DEBOUNCE_MS = 1_000;
+
+const OAUTH_STATUS_SUBPATH = "/v8/management/oauth/status";
+const MAX_OAUTH_STATUS_JSON_BYTES = 64 * 1024;
+const OAUTH_STATUS_SYNC_DEDUPE_TTL_MS = 2 * 60_000;
+const OAUTH_STATUS_SYNC_DEDUPE_MAX = 128;
+
+interface WriteSyncEntry {
+  timer: ReturnType<typeof setTimeout> | null;
+  inFlight: Promise<void> | null;
+  pending: boolean;
+}
+
+const writeSyncByInstance = new Map<string, WriteSyncEntry>();
+const syncedOAuthStates = new Map<string, number>();
+
+function completedOAuthStatusState(
+  method: string,
+  subpath: string,
+  rawQuery: string,
+  status: number,
+  body: Buffer,
+): string | null {
+  if (method !== "GET" || subpath !== OAUTH_STATUS_SUBPATH || status < 200 || status >= 300) {
+    return null;
+  }
+  if (!rawQuery || body.length === 0 || body.length > MAX_OAUTH_STATUS_JSON_BYTES) {
+    return null;
+  }
+  const state = new URLSearchParams(rawQuery.startsWith("?") ? rawQuery.slice(1) : rawQuery).get("state")?.trim();
+  if (!state) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(body.toString("utf8"));
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return (parsed as Record<string, unknown>).status === "ok" ? state : null;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function claimCompletedOAuthStateSync(instanceId: string, state: string, nowMs: number): boolean {
+  for (const [key, expiresAt] of syncedOAuthStates) {
+    if (expiresAt <= nowMs) {
+      syncedOAuthStates.delete(key);
+    }
+  }
+  const dedupeKey = `${instanceId.trim().toLowerCase()}\u0000${state}`;
+  if (syncedOAuthStates.has(dedupeKey)) {
+    return false;
+  }
+  if (syncedOAuthStates.size >= OAUTH_STATUS_SYNC_DEDUPE_MAX) {
+    const oldest = syncedOAuthStates.keys().next().value;
+    if (oldest !== undefined) {
+      syncedOAuthStates.delete(oldest);
+    }
+  }
+  syncedOAuthStates.set(dedupeKey, nowMs + OAUTH_STATUS_SYNC_DEDUPE_TTL_MS);
+  return true;
+}
+
+function scheduleRouterWriteSync(
+  instanceId: string,
+  syncFn: (instanceId: string) => Promise<void>,
+  debounceMs: number,
+): void {
+  const key = instanceId.trim().toLowerCase();
+  let entry = writeSyncByInstance.get(key);
+  if (!entry) {
+    entry = { timer: null, inFlight: null, pending: false };
+    writeSyncByInstance.set(key, entry);
+  }
+  if (entry.timer) {
+    clearTimeout(entry.timer);
+    entry.timer = null;
+  }
+  const runSync = (): void => {
+    entry.timer = null;
+    if (entry.inFlight) {
+      entry.pending = true;
+      return;
+    }
+    entry.pending = false;
+    const promise = syncFn(instanceId)
+      .catch((err) => {
+        log.warn(
+          `evt=router_panel_write_sync_failed instanceId=${instanceId} err=${err instanceof Error ? err.message : String(err)}`,
+        );
+      })
+      .finally(() => {
+        entry.inFlight = null;
+        if (entry.pending) {
+          entry.pending = false;
+          runSync();
+        } else if (!entry.timer && writeSyncByInstance.get(key) === entry) {
+          writeSyncByInstance.delete(key);
+        }
+      });
+    entry.inFlight = promise;
+  };
+  entry.timer = setTimeout(runSync, Math.max(0, debounceMs));
+  entry.timer.unref?.();
+}
+
+/** Test isolation only: cancel any pending debounced post-write sync timers. */
+export function resetRouterPanelWriteSyncForTests(): void {
+  for (const entry of writeSyncByInstance.values()) {
+    if (entry.timer) {
+      clearTimeout(entry.timer);
+      entry.timer = null;
+    }
+    entry.pending = false;
+  }
+  writeSyncByInstance.clear();
+  syncedOAuthStates.clear();
+}
+
 export interface RouterPanelProxyDeps {
   resolveRouterOrigin?: () => string | undefined;
   getProvider?: (id: string) => ProviderRecord | undefined;
@@ -75,6 +199,8 @@ export interface RouterPanelProxyDeps {
   ) => Promise<{ ok: true; secret: string } | { ok: false; code?: RouterVaultFailureCode; message: string }>;
   fetchImpl?: typeof fetch;
   now?: () => number;
+  syncRouter?: (instanceId: string) => Promise<void>;
+  writeSyncDebounceMs?: number;
 }
 
 /** Rejects traversal, double slashes, encoded slashes/dots, backslashes, and control chars on the RAW path. */
@@ -218,6 +344,54 @@ async function readBoundedResponseBody(
   return { ok: true, body: Buffer.concat(chunks) };
 }
 
+function isAcceptableHtmlContentType(contentType: string | null): boolean {
+  if (!contentType || !contentType.trim()) {
+    return true;
+  }
+  const mime = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
+  return mime === "text/html" || mime === "application/xhtml+xml";
+}
+
+async function resolveVerifiedManagementKey(
+  instanceId: string,
+  managementKeyVaultItemId: string,
+  readKey: NonNullable<RouterPanelProxyDeps["readManagementKey"]>,
+): Promise<{ ok: true; managementKey: string } | { ok: false; status: number; body: string }> {
+  let secretResult: { ok: true; secret: string } | { ok: false; code?: RouterVaultFailureCode; message: string };
+  try {
+    secretResult = await readKey(managementKeyVaultItemId);
+  } catch {
+    log.warn(`evt=router_panel_vault_read_failed instanceId=${instanceId} code=unavailable`);
+    return { ok: false, status: 503, body: "Vault is currently unavailable." };
+  }
+  if (!secretResult.ok) {
+    log.warn(`evt=router_panel_vault_read_failed instanceId=${instanceId} code=${secretResult.code ?? "unavailable"}`);
+    const body =
+      secretResult.code === "locked"
+        ? "Vault is locked. Unlock the Vault and retry."
+        : secretResult.code === "empty"
+          ? "Router management key is empty: relink it on Accounts."
+          : secretResult.code === "placeholder"
+            ? "Router management key looks like an unresolved placeholder: relink it on Accounts."
+            : "Router management key could not be read from Vault.";
+    return { ok: false, status: 503, body };
+  }
+  const managementKey = typeof secretResult.secret === "string" ? secretResult.secret.trim() : "";
+  if (!managementKey) {
+    log.warn(`evt=router_panel_empty_management_key instanceId=${instanceId}`);
+    return { ok: false, status: 503, body: "Router management key is empty: relink it on Accounts." };
+  }
+  if (isPlaceholderRouterManagementKey(managementKey)) {
+    log.warn(`evt=router_panel_placeholder_management_key instanceId=${instanceId}`);
+    return {
+      ok: false,
+      status: 503,
+      body: "Router management key looks like an unresolved placeholder: relink it on Accounts.",
+    };
+  }
+  return { ok: true, managementKey };
+}
+
 export function createRouterPanelHttpHandler(
   deps: RouterPanelProxyDeps = {},
 ): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
@@ -226,6 +400,9 @@ export function createRouterPanelHttpHandler(
   const readKey = deps.readManagementKey ?? ((id: string) => readRouterManagementKeySecret(id));
   const fetchFn = deps.fetchImpl ?? fetch;
   const nowFn = deps.now ?? (() => Date.now());
+  const syncRouterFn =
+    deps.syncRouter ?? ((id: string) => refreshProviderDiscoveryNow({ providerIds: [id], force: true }));
+  const writeSyncDebounceMs = deps.writeSyncDebounceMs ?? ROUTER_PANEL_WRITE_SYNC_DEBOUNCE_MS;
 
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const routerOrigin = getOrigin();
@@ -360,6 +537,30 @@ export function createRouterPanelHttpHandler(
         sendText(res, 502, "Invalid upstream router URL");
         return;
       }
+      // Without an explicit operator SHA-256 pin, verify CLIProxyAPI version compatibility (>=8.0.0 <9.0.0)
+      // through `guardRouterManagementFetch` (zero retries on 401/403) before serving management.html.
+      if (!target.pinnedSha256) {
+        const keyResult = await resolveVerifiedManagementKey(instanceId, target.managementKeyVaultItemId, readKey);
+        if (!keyResult.ok) {
+          sendText(res, keyResult.status, keyResult.body);
+          return;
+        }
+        const versionCheck = await probeRouterVersion({
+          instanceId,
+          upstreamRoot: target.upstreamRoot,
+          managementKey: keyResult.managementKey,
+          fetchFn,
+          now: nowFn,
+        });
+        if (!versionCheck.ok) {
+          const versionSuffix = versionCheck.observedVersion ? ` version=${versionCheck.observedVersion}` : "";
+          log.warn(
+            `evt=router_panel_version_incompatible instanceId=${instanceId} code=${versionCheck.code}${versionSuffix}`,
+          );
+          sendText(res, 502, versionCheck.message);
+          return;
+        }
+      }
       let upstream: Response;
       try {
         upstream = await fetchFn(upstreamUrl, {
@@ -379,22 +580,36 @@ export function createRouterPanelHttpHandler(
         sendText(res, 502, `Upstream router returned HTTP ${upstream.status} for management.html.`);
         return;
       }
+      if (!isAcceptableHtmlContentType(upstream.headers.get("content-type"))) {
+        log.warn(`evt=router_panel_html_rejected instanceId=${instanceId} code=unexpected_content_type`);
+        sendText(res, 502, "Upstream router returned a non-HTML content type for management.html.");
+        return;
+      }
       const htmlBuf = await readBoundedResponseBody(upstream, MAX_RESPONSE_BODY_BYTES);
       if (!htmlBuf.ok) {
         sendText(res, 502, "Upstream management.html exceeded the 16 MiB size limit.");
         return;
       }
-      const digest = sha256Hex(htmlBuf.body);
-      if (!isAllowedPanelSha256(digest, target.pinnedSha256)) {
-        log.warn(`evt=router_panel_hash_mismatch instanceId=${instanceId} observedSha256=${digest}`);
-        sendText(
-          res,
-          502,
-          `Management panel integrity check failed (unexpected SHA-256: ${digest}). Pin this digest or disable panel auto-updates on the router before opening.`,
-        );
+      if (target.pinnedSha256) {
+        const digest = sha256Hex(htmlBuf.body);
+        if (!isAllowedPanelSha256(digest, target.pinnedSha256)) {
+          log.warn(`evt=router_panel_hash_mismatch instanceId=${instanceId} observedSha256=${digest}`);
+          sendText(
+            res,
+            502,
+            `Management panel integrity check failed (unexpected SHA-256: ${digest}). Update or clear your pinned digest before opening.`,
+          );
+          return;
+        }
+      }
+      const htmlText = htmlBuf.body.toString("utf8");
+      const htmlCheck = validateRouterPanelHtml(htmlText);
+      if (!htmlCheck.ok) {
+        log.warn(`evt=router_panel_html_rejected instanceId=${instanceId} code=${htmlCheck.code}`);
+        sendText(res, 502, htmlCheck.detail);
         return;
       }
-      const injected = injectRouterPanelBootstrap(htmlBuf.body.toString("utf8"), {
+      const injected = injectRouterPanelBootstrap(htmlText, {
         instanceId,
         csrfToken: session.csrfToken, // secret-scan-ok -- per-session random CSRF token
       });
@@ -419,41 +634,12 @@ export function createRouterPanelHttpHandler(
       return;
     }
 
-    let secretResult: { ok: true; secret: string } | { ok: false; code?: RouterVaultFailureCode; message: string };
-    try {
-      secretResult = await readKey(target.managementKeyVaultItemId);
-    } catch {
-      log.warn(`evt=router_panel_vault_read_failed instanceId=${instanceId} code=unavailable`);
-      sendText(res, 503, "Vault is currently unavailable.");
+    const keyResult = await resolveVerifiedManagementKey(instanceId, target.managementKeyVaultItemId, readKey);
+    if (!keyResult.ok) {
+      sendText(res, keyResult.status, keyResult.body);
       return;
     }
-    if (!secretResult.ok) {
-      log.warn(
-        `evt=router_panel_vault_read_failed instanceId=${instanceId} code=${secretResult.code ?? "unavailable"}`,
-      );
-      const body =
-        secretResult.code === "locked"
-          ? "Vault is locked. Unlock the Vault and retry."
-          : secretResult.code === "empty"
-            ? "Router management key is empty: relink it on Accounts."
-            : secretResult.code === "placeholder"
-              ? "Router management key looks like an unresolved placeholder: relink it on Accounts."
-              : "Router management key could not be read from Vault.";
-      sendText(res, 503, body);
-      return;
-    }
-
-    const managementKey = typeof secretResult.secret === "string" ? secretResult.secret.trim() : "";
-    if (!managementKey) {
-      log.warn(`evt=router_panel_empty_management_key instanceId=${instanceId}`);
-      sendText(res, 503, "Router management key is empty: relink it on Accounts.");
-      return;
-    }
-    if (isPlaceholderRouterManagementKey(managementKey)) {
-      log.warn(`evt=router_panel_placeholder_management_key instanceId=${instanceId}`);
-      sendText(res, 503, "Router management key looks like an unresolved placeholder: relink it on Accounts.");
-      return;
-    }
+    const { managementKey } = keyResult;
 
     let requestBody: Buffer | undefined;
     if (BODY_METHODS.has(method)) {
@@ -521,5 +707,23 @@ export function createRouterPanelHttpHandler(
       }
     }
     res.end(resBuf.body);
+
+    // Debounced forced sync after any successful management write (POST/PUT/PATCH/DELETE to /v8/management/*),
+    // or after a polled OAuth session completes (`GET /v8/management/oauth/status?state=...` returning
+    // `{"status":"ok"}`, which fires after CLIProxyAPI writes the auth file even when the OAuth callback landed on
+    // CLIProxyAPI's own port or a device flow completed with zero non-GET management calls).
+    const isManagementWrite =
+      method !== "GET" &&
+      method !== "HEAD" &&
+      method !== "OPTIONS" &&
+      (subpath === "/v8/management" || subpath.startsWith("/v8/management/"));
+    if (isManagementWrite && upstream.status >= 200 && upstream.status < 300) {
+      scheduleRouterWriteSync(instanceId, syncRouterFn, writeSyncDebounceMs);
+    } else {
+      const completedState = completedOAuthStatusState(method, subpath, rawQuery, upstream.status, resBuf.body);
+      if (completedState && claimCompletedOAuthStateSync(instanceId, completedState, nowFn())) {
+        scheduleRouterWriteSync(instanceId, syncRouterFn, writeSyncDebounceMs);
+      }
+    }
   };
 }

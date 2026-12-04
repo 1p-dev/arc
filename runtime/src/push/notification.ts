@@ -126,7 +126,7 @@ export function pushBodyFor(
   facts: Pick<PushInstanceFacts, "allowPreviews">,
 ): string {
   const fixed = PUSH_FIXED_BODY[notification.kind];
-  if (!facts.allowPreviews || !registration.preview || !notification.previewSource) {
+  if (!previewAllowed(registration, facts) || !notification.previewSource) {
     return fixed;
   }
   return previewLine(notification.previewSource) || fixed;
@@ -194,6 +194,18 @@ function optionsAllowed(
   registration: Pick<PushRegistration, "preview">,
   facts: Pick<PushInstanceFacts, "allowPreviews">,
 ): boolean {
+  return previewAllowed(registration, facts);
+}
+
+/**
+ * Whether a push to this token may carry the agent's or the person's words:
+ * the token asked for previews and the instance allows them. The one rule for
+ * every push, a run's status on the phone (`live-activity.ts`) included.
+ */
+export function previewAllowed(
+  registration: Pick<PushRegistration, "preview">,
+  facts: Pick<PushInstanceFacts, "allowPreviews">,
+): boolean {
   return facts.allowPreviews && registration.preview;
 }
 
@@ -227,8 +239,12 @@ function customFields(
 export type ApnsPushMessage = {
   family: "apns";
   payload: Record<string, unknown>;
-  collapseId: string;
+  collapseId?: string;
   expiresAtSec: number;
+  /** `alert` when left out. A Live Activity's push (`live-activity.ts`) is `liveactivity`, on its own topic. */
+  pushType?: "alert" | "liveactivity";
+  /** 10 when left out. */
+  priority?: "10" | "5";
 };
 
 export type FcmPushMessage = {

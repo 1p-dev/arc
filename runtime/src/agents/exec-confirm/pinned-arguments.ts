@@ -6,7 +6,7 @@ import {
 } from "../../canon/exec-permission-modes.js";
 import type { ExecCommandSegment } from "../../infra/exec-approvals-analysis.js";
 import { ATTACHED_REDIRECT, BARE_REDIRECT, COMPOUND_KEYWORDS, wordsWithoutRedirects } from "./program-places.js";
-import { lexShellWords } from "./shell-lex.js";
+import { lexShellWords, scanBalanced } from "./shell-lex.js";
 import { resolveShellWord } from "./shell-words.js";
 
 /**
@@ -65,6 +65,85 @@ const COMPOUND_KEYWORD =
   /(?:^|[\s;])(?:if|then|else|elif|fi|do|done|while|until|for|select|case|esac|function|coproc)(?=[\s;]|$)/u;
 /** A redirection or separator inside a word, which bash cuts at and the lexer keeps. */
 const CUT_IN_WORD = /[<>&|;()]/u;
+/**
+ * A glob pattern whose expansion can never start with `-` (and therefore can
+ * never supply a flag to `rm`): its first character is a fixed literal `/`,
+ * `.`, ASCII letter, digit or `_`. Patterns starting with `-`, a glob
+ * character (`*`, `?`, `[`), an extglob prefix (`!`, `+`, `@`), or anything
+ * else stay uncertified so `rm -f *`, `rm -f -*`, `rm -f -[r]f` and
+ * `rm -f !(foo)*` stay held.
+ */
+const NON_FLAG_GLOB_START = /^[/.A-Za-z0-9_]/u;
+/** Characters allowed in an unquoted word whose only expansion is `$$`. */
+const SAFE_PID_WORD_LITERAL = /^[/.A-Za-z0-9_][\w./:@%+,=-]*$/u;
+
+/**
+ * Whether `word` is a single closed double-quoted word whose first character
+ * is a literal other than `-` and whose expansions cannot word-split or run
+ * command substitutions (e.g. `"/tmp/x-$T.sh"`, `"/tmp/x-$$.sh"`). Standing
+ * decisions (`"$HOME/x"`, `"$T"`, `"$VAR"`, `$(...)`) stay rejected because
+ * their first character is `$` or they contain a substitution.
+ */
+function isSafeQuotedNonFlagWord(word: string): boolean {
+  if (!word.startsWith('"') || word.length < 3) {
+    return false;
+  }
+  const first = word[1] ?? "";
+  if (/^[-$`\\"\r\n]/u.test(first)) {
+    return false;
+  }
+  let index = 1;
+  while (index < word.length) {
+    const ch = word[index];
+    if (ch === '"') {
+      return index === word.length - 1;
+    }
+    if (ch === "\\") {
+      index += 2;
+      continue;
+    }
+    if (ch === "`") {
+      return false;
+    }
+    if (ch === "$") {
+      const next = word[index + 1];
+      if (next === "(" || next === "@") {
+        return false;
+      }
+      if (next === "{") {
+        const end = scanBalanced(word, index + 1, "{", "}");
+        if (word[end] !== "}") {
+          return false;
+        }
+        const inner = word.slice(index + 2, end);
+        // Reject `@` (splits even in quotes: `"${@}"`, `"${arr[@]}"`),
+        // substitutions, subscripts, indirects, assignments, and nested quotes/escapes.
+        if (/[@[`!=\\"]|\$\(/u.test(inner)) {
+          return false;
+        }
+        index = end + 1;
+        continue;
+      }
+    }
+    index += 1;
+  }
+  return false;
+}
+
+/**
+ * Whether `word` is an unquoted word whose only expansion is `$$` (always
+ * ASCII digits) and whose first character is a literal other than `-`
+ * (e.g. `/tmp/boh-$$.sh`), with no `IFS` override on the line that could split
+ * digits into separate arguments.
+ */
+function isSafePidWord(command: string, word: string): boolean {
+  return (
+    word.includes("$$") &&
+    !/\bIFS\b/u.test(command) &&
+    NON_FLAG_GLOB_START.test(word) &&
+    SAFE_PID_WORD_LITERAL.test(word.replace(/\$\$/gu, ""))
+  );
+}
 
 function bare(word: string): string {
   return word.replace(/['"\\]/gu, "");
@@ -163,6 +242,7 @@ export function linePinsNames(
  */
 export function plainDelete(command: string, rmStart: number, args: readonly string[], pins: boolean): boolean {
   const argv = ["rm"];
+  let afterDoubleDash = false;
   for (let index = 0; index < args.length; index += 1) {
     const word = args[index] ?? "";
     if (BARE_REDIRECT.test(word)) {
@@ -180,6 +260,17 @@ export function plainDelete(command: string, rmStart: number, args: readonly str
     });
     if (resolved.kind === "literal") {
       argv.push(resolved.value);
+      if (resolved.value === "--") {
+        afterDoubleDash = true;
+      }
+    } else if (
+      (resolved.kind === "glob" && (afterDoubleDash || NON_FLAG_GLOB_START.test(resolved.pattern))) ||
+      isSafeQuotedNonFlagWord(word) ||
+      (pins && isSafePidWord(command, word))
+    ) {
+      // Every match of this pattern (or any glob after `--`), or a quoted / `$$`
+      // word starting with a literal non-`-` that cannot split, is a filename, never a flag.
+      continue;
     } else if (resolved.kind !== "none") {
       return false;
     }

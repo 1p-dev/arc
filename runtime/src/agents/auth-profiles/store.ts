@@ -30,8 +30,10 @@ import {
   parseMachineSignInCredential,
   storedSecretRefOf,
 } from "./machine-sign-in-credential.js";
+import { pruneModelCooldowns } from "./model-cooldowns.js";
 import { resolveAuthStorePath, resolveLegacyAuthStorePath } from "./paths.js";
 import type { AccountKindPlaces, AuthProfileCredential, AuthProfileStore, ProfileUsageStats } from "./types.js";
+import { sanitizeCredentialVirtualAccountFields } from "./virtual-account-fields.js";
 
 type LegacyAuthStore = Record<string, AuthProfileCredential>;
 type CredentialRejectReason =
@@ -168,6 +170,7 @@ function resolveRuntimeAuthProfileStore(agentDir?: string): AuthProfileStore | n
 export function replaceRuntimeAuthProfileStoreSnapshots(
   entries: Array<{ agentDir?: string; store: AuthProfileStore }>,
 ): void {
+  authProfileStoreGeneration.generation += 1;
   runtimeAuthStoreSnapshots.clear();
   for (const entry of entries) {
     runtimeAuthStoreSnapshots.set(resolveRuntimeStoreKey(entry.agentDir), cloneAuthProfileStore(entry.store));
@@ -187,6 +190,15 @@ const authProfileStoreGeneration = resolveGlobalSingleton<{ generation: number }
  */
 export function getAuthProfileStoreGeneration(): number {
   return authProfileStoreGeneration.generation;
+}
+
+/**
+ * Stable file-change stamp for the on-disk auth-profiles file (inode, size,
+ * mtime, ctime, `"absent"` on ENOENT, or `undefined` when within the settle
+ * window or unreadable). Take before reading; skip caching when `undefined`.
+ */
+export function getAuthProfileStoreFileStamp(agentDir?: string, now?: number): string | undefined {
+  return fileChangeStamp(resolveAuthStorePath(agentDir), now);
 }
 
 export function clearRuntimeAuthProfileStoreSnapshots(): void {
@@ -454,6 +466,9 @@ function parseCredentialEntry(
   if (environmentReferenceOf(typed)) {
     return { ok: false, reason: "environment_reference" };
   }
+  if (typed.type === "api_key") {
+    sanitizeCredentialVirtualAccountFields(typed as Record<string, unknown>);
+  }
   return {
     ok: true,
     credential: {
@@ -567,10 +582,7 @@ function coerceAuthStore(raw: unknown): AuthProfileStore | null {
     order,
     lastGood:
       record.lastGood && typeof record.lastGood === "object" ? (record.lastGood as Record<string, string>) : undefined,
-    usageStats:
-      record.usageStats && typeof record.usageStats === "object"
-        ? (record.usageStats as Record<string, ProfileUsageStats>)
-        : undefined,
+    usageStats: coerceUsageStats(record.usageStats),
     operatorDisabled: coerceOperatorDisabled(record.operatorDisabled),
     accountPlace: coerceAccountPlace(record.accountPlace),
     accountKindPlaces: coerceAccountKindPlaces(record.accountKindPlaces),
@@ -579,6 +591,30 @@ function coerceAuthStore(raw: unknown): AuthProfileStore | null {
     agentUse: coerceAgentUse(record.agentUse),
     ownerBilling: coerceOwnerBilling(record.ownerBilling),
   };
+}
+
+/** Prune expired per-model cooldowns from loaded or outgoing `usageStats` maps. */
+function coerceUsageStats(raw: unknown, now: number = Date.now()): AuthProfileStore["usageStats"] {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return undefined;
+  }
+  const entries: Record<string, ProfileUsageStats> = {};
+  for (const [profileId, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      continue;
+    }
+    const stats = { ...(value as ProfileUsageStats) };
+    if ("modelCooldowns" in stats) {
+      const pruned = pruneModelCooldowns(stats.modelCooldowns, now);
+      if (pruned) {
+        stats.modelCooldowns = pruned;
+      } else {
+        delete stats.modelCooldowns;
+      }
+    }
+    entries[profileId] = stats;
+  }
+  return Object.keys(entries).length > 0 ? entries : undefined;
 }
 
 /** One well-formed yes, or undefined: a malformed record is no yes, so a use that bills waits for the operator. */
@@ -1491,7 +1527,7 @@ export function saveAuthProfileStore(store: AuthProfileStore, agentDir?: string)
     profiles,
     order: store.order ?? undefined,
     lastGood: store.lastGood ?? undefined,
-    usageStats: store.usageStats ?? undefined,
+    usageStats: coerceUsageStats(store.usageStats) ?? undefined,
     operatorDisabled: store.operatorDisabled ?? undefined,
     accountPlace: store.accountPlace ?? undefined,
     accountKindPlaces: store.accountKindPlaces ?? undefined,

@@ -37,6 +37,7 @@ Checking a coder's check-in, beside the lead's own list
 - **A repo without its ready note:** stop and tell your lead.
 - **The repository's rules win** over yours where they differ, except where the operator's rules say otherwise.
 - **Check your work the way the repository says,** on the machines the operator's rules name, and attack it: how could it break or be abused? A check that passed on a version is not run again on that version, by you or by anyone you hand it to: every run takes a shared runner from someone else. After you bring your branch up to date, re-run only what the update could have changed.
+- **Can it be solved here?** Some problems can't be fixed at the layer you're in: security from reading free text, catching every spelling of something, guaranteeing what a model says. Don't build around them: say why in one line, recommend the approach and where it belongs, put it in the plan, and let your lead choose. If a change is about to go to review a fourth time, flag it to your lead.
 - **Commit as you go,** with the item in each message, and push when your work should be seen or kept. No secret in a file, a commit or a message.
 - **Leave no mess.** When a round is merged or dropped, delete its branches (local and remote); when you finish, remove your worktree. Stop any process you started and delete scratch files. Nothing of yours is left lying around for someone else to wonder about.
 

@@ -31,7 +31,13 @@ export type AccountLimit =
 /** No usage window is longer than a month: a reset stated further off than this is a misread, and is not believed. */
 const MAX_STATED_RESET_AHEAD_MS = 32 * 24 * 60 * 60 * 1000;
 
-export type Refusal = { status: number; headers: Headers; body: string };
+export type Refusal = {
+  status: number;
+  headers: Headers;
+  body: string;
+  /** Pre-response transport failure on a router connection; skips sibling router accounts without cooling them. */
+  routerUnreachable?: true;
+};
 
 /**
  * Whether the provider itself reads `refusal` as a limit on the account (any of its `readAccountLimit` answers), with

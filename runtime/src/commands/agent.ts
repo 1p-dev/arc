@@ -195,13 +195,12 @@ import { getRemoteSkillEligibility } from "../infra/skills-remote.js";
 import { resolveSessionProjectSkillsContext } from "../projects/skill-context.js";
 import { isValidAgentId, normalizeAgentId, normalizeMainKey } from "../routing/session-key.js";
 import { defaultRuntime, type RuntimeEnv } from "../runtime.js";
-import { isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
+import { isReceivedSessionMessage, isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
 import { upgradeLegacySessionVersion } from "../sessions/legacy-session-version.js";
 import { applyVerboseOverride } from "../sessions/level-overrides.js";
 import { assertSessionFitsCandidateModel } from "../sessions/model-fit-check.js";
 import { readModelInitiatedBy } from "../sessions/model-initiated-by.js";
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
-import { pickedRowOfMovedPin, withPickedRowNext } from "../sessions/moved-pin-fallbacks.js";
 import { reconcileSessionModelPin } from "../sessions/reconcile-model-pin.js";
 import { resolveSendPolicy } from "../sessions/send-policy.js";
 import type { InboundSystemEntry } from "../sessions/system-entry.js";
@@ -271,6 +270,8 @@ type OverrideFieldClearedByDelete =
   | "fallbackNoticeSelectedModel"
   | "fallbackNoticeActiveModel"
   | "fallbackNoticeReason"
+  | "temporaryFallback"
+  | "repinNotice"
   | "claudeCliSessionId"
   | "modelInitiatedBy"
   | "autoModelPending"
@@ -288,6 +289,8 @@ const OVERRIDE_FIELDS_CLEARED_BY_DELETE: OverrideFieldClearedByDelete[] = [
   "fallbackNoticeSelectedModel",
   "fallbackNoticeActiveModel",
   "fallbackNoticeReason",
+  "temporaryFallback",
+  "repinNotice",
   "claudeCliSessionId",
   // Cleared with the pin it describes, so an operator's /model never inherits an agent's or Auto's attribution.
   "modelInitiatedBy",
@@ -1617,12 +1620,18 @@ async function agentCommandInternalAdmitted(
         // A turn that ends with nothing to read, and was not stopped on purpose,
         // is a failure the chat says so: a blank turn left the operator's next
         // messages looking dead (Codex chat on mai, 2026-11-13).
+        // Input from another session (team-chat info messages, session sends,
+        // harness reports) is exempt: Arc's team-chat guidance tells the harness
+        // to stay silent when no reply is needed, so an empty turn is a normal
+        // quiet end rather than a failed run (T-1203).
         if (
           stopReason !== "cancelled" &&
           !turnCancelled &&
           !turnSkipped &&
           opts.abortSignal?.aborted !== true &&
           !isToolsLoadContinuationInputProvenance(opts.inputProvenance) &&
+          !isReceivedSessionMessage(opts.inputProvenance) &&
+          opts.teamChat?.record.direction !== "incoming" &&
           !turnTranscript.hasOutput()
         ) {
           throw new AcpRuntimeError(
@@ -2545,11 +2554,7 @@ async function agentCommandInternalAdmitted(
       // Fallbacks come from the resolved route (runContext/messageChannel were
       // computed alongside it above) -- one centralized resolution path for
       // session overrides, rules, per-chat routes, and the default chain.
-      // A pin moved to a plan falls through to the row it was picked as next (sessions/moved-pin-fallbacks.ts).
-      const effectiveFallbacksOverride = withPickedRowNext(
-        pickedRowOfMovedPin(sessionEntry, { provider, model }),
-        route.fallbacks,
-      );
+      const effectiveFallbacksOverride = route.fallbacks;
 
       // Track whether the failed candidate reached session.prompt(). A
       // post-prompt fallback continues the stored turn; a pre-prompt fallback

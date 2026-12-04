@@ -1,19 +1,44 @@
 import type { ProviderUsageSnapshot, ProviderUsageWindow } from "@/gateway/providerUsage";
 
 /**
- * An account held on a computer (plan A-1126-42): Google Antigravity's own
- * sign-in, kept by Google's app on one of the person's computers. Arc stores
- * which computer holds it and what the last read there said, and no secret.
- * The Accounts row (`onboard.status`'s `machineSignIn`), its usage and the
- * chats that set it up or sign it in again all read this module.
+ * Mode 2 machine-held sign-ins (`credential.type === "machine"`, plan A-1126-42):
+ * a sign-in kept by a vendor app (such as Google Antigravity) on one of the
+ * person's paired computers. Arc stores which computer holds it and what the
+ * last read there said, and no secret.
+ *
+ * Routed virtual accounts (`<provider>:via:<adapter>:<prefix>`) can share the
+ * same upstream provider id (e.g. `google-antigravity`), so UI code must gate
+ * machine-only behaviour on `isMachineSignInAccountRow(row)` (`row.machineSignIn`,
+ * emitted only for `credential.type === "machine"`), never unconditionally on
+ * `provider === GOOGLE_ANTIGRAVITY_PROVIDER`.
  *
  * The provider id and the statuses are runtime canon facts
  * (`runtime/src/canon/machine-sign-in.ts`); the UI cannot import the canon, so
  * it keeps copies, pinned by src/test/machine-sign-in-anchor.test.ts.
  */
 
-/** The provider of Google Antigravity's own sign-in, held on a computer. */
+/** Upstream provider id for Google Antigravity (used by both Mode 2 machine sign-ins and routed `:via:` accounts). */
 export const GOOGLE_ANTIGRAVITY_PROVIDER = "google-antigravity";
+
+/**
+ * True only when an Accounts row represents a Mode 2 machine-held sign-in (`credential.type === "machine"`).
+ * Gate machine-only UI behaviour on this predicate rather than on `provider === GOOGLE_ANTIGRAVITY_PROVIDER`.
+ */
+export function isMachineSignInAccountRow(
+  row: { machineSignIn?: MachineSignInRow | null } | null | undefined,
+): row is { machineSignIn: MachineSignInRow } {
+  return Boolean(row?.machineSignIn?.nodeId);
+}
+
+/** True when `profileId` is a routed virtual account (`<provider>:via:<adapter>:<prefix>`). */
+export function isVirtualAccountProfileId(profileId: string | undefined): boolean {
+  if (typeof profileId !== "string") return false;
+  const trimmed = profileId.trim();
+  const cut = trimmed.indexOf(":");
+  if (cut <= 0) return false;
+  const tail = trimmed.slice(cut + 1).trim().toLowerCase();
+  return tail === "via" || tail.startsWith("via:") || tail.includes(":via:");
+}
 
 /** What the last read on the computer said about its sign-in. */
 export const MACHINE_SIGN_IN_STATUSES = ["signed-in", "needs-verifying", "expired"] as const;
@@ -97,6 +122,9 @@ export function machineSignInUsage(
   snapshots: readonly ProviderUsageSnapshot[] | undefined,
   account: { profileId: string; nodeId: string },
 ): ProviderUsageSnapshot | undefined {
+  if (isVirtualAccountProfileId(account.profileId)) {
+    return undefined;
+  }
   const list = snapshots ?? [];
   return (
     list.find((snap) => snap.profileId === account.profileId) ??

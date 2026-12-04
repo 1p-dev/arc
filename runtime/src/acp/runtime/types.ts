@@ -76,6 +76,12 @@ export type AcpRuntimeEnsureInput = {
    * of this installation. Absent: this installation.
    */
   computer?: AcpRuntimeComputer;
+  /**
+   * Present for a turn ensuring its session (never for status, cancel, close, or interactive start). During a gateway
+   * boot window, lets a paired-computer session wait up to a bounded window for its Sidekick node to reconnect before
+   * failing.
+   */
+  waitForComputer?: { signal?: AbortSignal; maxWaitMs?: number };
 };
 
 export type AcpRuntimeTurnAttachment = {

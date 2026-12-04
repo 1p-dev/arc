@@ -16,6 +16,11 @@
  */
 
 import { BILLING_PHRASE_LABELS, isBillingPhrase } from "../../canon/billing-phrase.js";
+import {
+  formatToolAccountName,
+  parseVirtualAccountProfileId,
+  providerFromProfileId,
+} from "../../canon/provider-account-subject.js";
 import { ACCOUNT_USE_KINDS, isRoutingKind, ROUTING_KIND_LABELS, type RoutingKind } from "../../canon/routing-kinds.js";
 import { type LoopbackGatewayClient, withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { resolveProviderDisplay } from "../providers/provider-display.js";
@@ -39,26 +44,72 @@ const words = (kinds: readonly string[]) => {
   return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 };
 
+type ResolvedAccount = {
+  profileId: string;
+  provider: string;
+  accountName?: string;
+  email?: string;
+  viaLabel?: string;
+};
+
+function readStatusDisplay(row: Record<string, unknown> | undefined): {
+  accountName?: string;
+  email?: string;
+  viaLabel?: string;
+} {
+  if (!row) {
+    return {};
+  }
+  const accountName =
+    typeof row.displayName === "string" && row.displayName.trim()
+      ? row.displayName.trim()
+      : typeof row.accountName === "string" && row.accountName.trim()
+        ? row.accountName.trim()
+        : undefined;
+  const email = typeof row.email === "string" && row.email.trim() ? row.email.trim() : undefined;
+  const via =
+    row.via && typeof row.via === "object" && !Array.isArray(row.via)
+      ? (row.via as Record<string, unknown>)
+      : undefined;
+  const viaLabel = typeof via?.label === "string" && via.label.trim() ? via.label.trim() : undefined;
+  return {
+    ...(accountName ? { accountName } : {}),
+    ...(email ? { email } : {}),
+    ...(viaLabel ? { viaLabel } : {}),
+  };
+}
+
 /** The one account the call names: `profileId`, or the only stored account of `provider`. */
 async function resolveAccount(
   client: LoopbackGatewayClient,
   params: Record<string, unknown>,
-): Promise<{ profileId: string; provider: string } | { error: ReturnType<typeof err> }> {
+): Promise<ResolvedAccount | { error: ReturnType<typeof err> }> {
   const profileId = typeof params.profileId === "string" ? params.profileId.trim() : "";
   const wanted = typeof params.provider === "string" ? params.provider.trim().toLowerCase() : "";
   if (profileId) {
-    return { profileId, provider: profileId.split(":")[0] ?? profileId };
+    const provider = providerFromProfileId(profileId) ?? profileId;
+    if (parseVirtualAccountProfileId(profileId)) {
+      try {
+        const status = await client.request<{ providers?: Array<Record<string, unknown>> }>("onboard.status", {});
+        const row = (status?.providers ?? []).find((entry) => String(entry.id) === profileId);
+        return { profileId, provider, ...readStatusDisplay(row) };
+      } catch {
+        return { profileId, provider };
+      }
+    }
+    return { profileId, provider };
   }
   if (!wanted) {
     return { error: err("invalid_params", "use_for needs `profileId` (an account from action=list) or `provider`.") };
   }
   const status = await client.request<{ providers?: Array<Record<string, unknown>> }>("onboard.status", {});
-  const ids = (status?.providers ?? [])
-    .filter((row) => row.source === "profile" && String(row.provider).toLowerCase() === wanted)
-    .map((row) => String(row.id));
-  const [only] = ids;
-  if (ids.length === 1 && only) {
-    return { profileId: only, provider: wanted };
+  const matched = (status?.providers ?? []).filter(
+    (row) => row.source === "profile" && String(row.provider).toLowerCase() === wanted,
+  );
+  const ids = matched.map((row) => String(row.id));
+  const [only] = matched;
+  if (ids.length === 1 && only && ids[0]) {
+    return { profileId: ids[0], provider: wanted, ...readStatusDisplay(only) };
   }
   return {
     error:
@@ -68,11 +119,20 @@ async function resolveAccount(
   };
 }
 
-/** The account's name as the Accounts page names an API key: its provider, and the label when it is not the default. */
-function accountName(profileId: string, provider: string): string {
-  const name = resolveProviderDisplay(provider).name;
-  const tag = profileId.slice(profileId.indexOf(":") + 1);
-  return tag && tag !== "default" && tag !== profileId ? `${name} (${tag})` : name;
+/** The account's display label for approval cards: human display name + `via <label>` for `:via:` profiles. */
+export function formatUseForAccountName(
+  profileId: string,
+  provider: string,
+  display?: { accountName?: string; email?: string; viaLabel?: string },
+): string {
+  return formatToolAccountName({
+    profileId,
+    provider,
+    providerDisplayName: resolveProviderDisplay(provider).name,
+    accountName: display?.accountName,
+    email: display?.email,
+    viaLabel: display?.viaLabel,
+  });
 }
 
 export async function executeUseFor(
@@ -144,7 +204,7 @@ export async function executeUseFor(
     const stayOff = rows
       .filter((row) => !row.routable && !switching.includes(row.kind as RoutingKind))
       .map((row) => row.kind);
-    const name = accountName(profileId, provider);
+    const name = formatUseForAccountName(profileId, provider, account);
     const reason =
       typeof params.reason === "string" && params.reason.trim()
         ? params.reason.trim()

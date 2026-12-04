@@ -129,7 +129,7 @@ export function ProviderStatusPanel({ status, onDismiss }: { status: ProviderSta
                 );
                 const selected = activeTab === tab.value;
                 const tileState = tileStates[tab.chip.key] ?? { kind: "idle" };
-                const viaRouter = tab.chip.routerFamily?.routerLabel ?? tab.chip.routerAccount?.routerLabel;
+                const viaRouter = tab.chip.routerAccount?.routerLabel;
                 return (
                   <TabsTrigger
                     key={tab.value}
@@ -230,7 +230,7 @@ export function ProviderStatusPanel({ status, onDismiss }: { status: ProviderSta
                     tabAlertState,
                   );
                   const tabMuted = tabMuteMode !== "none";
-                  const viaRouter = tab.chip.routerFamily?.routerLabel ?? tab.chip.routerAccount?.routerLabel;
+                  const viaRouter = tab.chip.routerAccount?.routerLabel;
                   return (
                     <DropdownMenuItem
                       key={tab.value}
@@ -241,7 +241,7 @@ export function ProviderStatusPanel({ status, onDismiss }: { status: ProviderSta
                         family={tab.chip.family}
                         providerId={tab.chip.provider?.provider ?? headerChipProviderId(tab.chip)}
                         usageKind={tab.chip.provider?.usageKind ?? tab.chip.usageKind}
-                        company={tab.chip.routerFamily?.company ?? tab.chip.routerAccount?.company}
+                        company={tab.chip.routerAccount?.company}
                       />
                       <span className="min-w-0 flex-1 truncate">
                         {tab.label}
@@ -300,7 +300,7 @@ export function ProviderStatusPanel({ status, onDismiss }: { status: ProviderSta
               <AccountStatusDetail
                 tab={tab}
                 state={tileStates[tab.chip.key] ?? { kind: "idle" }}
-                cooled={chipCooldown(cooldowns, tab.chip)}
+                cooled={chipCooldown(cooldowns, tab.chip, nowTick)}
                 healthIssue={
                   tab.chip.profileId ? (healthIssues[tab.chip.profileId] ?? null) : null
                 }
@@ -422,7 +422,7 @@ export function ProviderStatusDetails({ status }: { status: ProviderStatus }) {
       title={title}
       planTier={planTier}
       fallbackUses={usesFor(detailsChip.profileId)}
-      cooldown={chipCooldown(cooldowns, detailsChip)}
+      cooldown={chipCooldown(cooldowns, detailsChip, nowTick)}
       healthIssue={healthIssues[profileId] ?? null}
       nowMs={nowTick}
       onChanged={refreshLocalProviderStatus}

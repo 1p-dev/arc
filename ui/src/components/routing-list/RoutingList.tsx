@@ -13,22 +13,32 @@ import type { RoutingListProps, RoutingMove, RoutingPlace, RoutingRow } from "./
 const LIST_SURFACE = "relative rounded-2xl bg-card shadow-surface";
 
 /**
- * Partition rows into visual card segments at linked-group boundaries: each
- * multi-row group (`row.group === "start"..."end"`) gets its own surface card,
- * and each contiguous run of ungrouped rows gets its own surface card between
- * them. Order and indices stay identical to the flat list.
+ * Partition rows into visual card segments at linked-group and `cardKey`
+ * boundaries: each multi-row group (`row.group === "start"..."end"`) gets its
+ * own surface card, and each contiguous run of ungrouped rows sharing the same
+ * `cardKey` (including `undefined`) gets its own standalone surface card
+ * between them. Order and indices stay identical to the flat list.
  */
 function partitionGroupCards(
   items: RoutingRow[],
-): Array<{ isGroup: boolean; rows: Array<{ row: RoutingRow; index: number }> }> {
-  const segments: Array<{ isGroup: boolean; rows: Array<{ row: RoutingRow; index: number }> }> = [];
-  let current: { isGroup: boolean; rows: Array<{ row: RoutingRow; index: number }> } | null = null;
+): Array<{ isGroup: boolean; cardKey: string | undefined; rows: Array<{ row: RoutingRow; index: number }> }> {
+  const segments: Array<{
+    isGroup: boolean;
+    cardKey: string | undefined;
+    rows: Array<{ row: RoutingRow; index: number }>;
+  }> = [];
+  let current: {
+    isGroup: boolean;
+    cardKey: string | undefined;
+    rows: Array<{ row: RoutingRow; index: number }>;
+  } | null = null;
   for (let index = 0; index < items.length; index += 1) {
     const row = items[index];
     const isGroupStart = row.group === "start";
     const isGroupMember = Boolean(row.group);
-    if (!current || isGroupStart || (current.isGroup && !isGroupMember)) {
-      current = { isGroup: isGroupMember, rows: [] };
+    const cardKeyChanged = !isGroupMember && current !== null && !current.isGroup && current.cardKey !== row.cardKey;
+    if (!current || isGroupStart || (current.isGroup && !isGroupMember) || cardKeyChanged) {
+      current = { isGroup: isGroupMember, cardKey: isGroupMember ? undefined : row.cardKey, rows: [] };
       segments.push(current);
     }
     current.rows.push({ row, index });

@@ -102,4 +102,20 @@ describe("the harness-pool request card", () => {
     expect(container.querySelector("[data-harness-pool-terms]")).toBeNull();
     expect(screen.getByRole("button", { name: "Approve" })).toBeTruthy();
   });
+
+  it("names <Service> via CLIProxyAPI as biller for a billable router-derived account", () => {
+    const { container } = render(
+      card({
+        ...pool,
+        profileId: "cliproxy:a6",
+        provider: "cliproxy",
+        label: "SENT",
+        routerType: "codex",
+        routerLabel: "CLIProxyAPI",
+      }),
+    );
+    expect(container.querySelector("[data-harness-pool-billing]")?.textContent).toMatch(
+      /(ChatGPT|Codex) via CLIProxyAPI bills for this\./,
+    );
+  });
 });

@@ -276,4 +276,27 @@ describe("chat.compact", () => {
       account: "anthropic:d2",
     });
   });
+
+  it("threads confirmedPins from the pre-compaction check into the separate compactor fallback", async () => {
+    compactEmbeddedPiSession.mockResolvedValue({ ok: true, compacted: true });
+    requestSessionCompaction.mockResolvedValue({ status: "compacted", episodeId: "cmp-pins", by: "compactor" });
+    const operatorAdminClient = {
+      connect: { scopes: ["operator.admin"] },
+    } as unknown as import("./types.js").GatewayClient;
+
+    await call({ sessionKey: SESSION_KEY }, operatorAdminClient);
+
+    const deps = requestSessionCompaction.mock.calls.at(-1)?.[1] as {
+      fallback: (id: string, opts?: { confirmedPins?: readonly string[] }) => Promise<unknown>;
+    };
+    await deps.fallback("cmp-pins", { confirmedPins: ["text:p1", "file:p2"] });
+
+    expect(compactEmbeddedPiSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operationId: "cmp-pins",
+        requestSource: "user",
+        confirmedPins: ["text:p1", "file:p2"],
+      }),
+    );
+  });
 });

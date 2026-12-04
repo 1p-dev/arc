@@ -159,7 +159,14 @@ export default defineConfig([
       // keeping them external everywhere makes the bare-metal build resolve
       // them at runtime from the staged dist/extensions/email/node_modules
       // exactly as the image does.
-      neverBundle: ["@lancedb/lancedb", "@larksuiteoapi/node-sdk", "imapflow", "mailparser", "nodemailer"],
+      neverBundle: [
+        "@lancedb/lancedb",
+        "@larksuiteoapi/node-sdk",
+        "@parcel/watcher",
+        "imapflow",
+        "mailparser",
+        "nodemailer",
+      ],
     },
   }),
 ]);

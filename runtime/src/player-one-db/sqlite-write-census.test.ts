@@ -813,7 +813,17 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   // ---- providers.db (1) ----
   "agents/providers/store.ts": { store: "providers.db", route: "sync" },
 
-  // ---- routing.db (1) ----
+  // ---- routing.db (3) ----
+  "agents/routing/migration-redirects.ts": {
+    store: "routing.db",
+    route: "sync",
+    note: "bounded migration redirect tables (`migrated_profiles`, `migrated_model_refs`): migration- and operator-paced writes in one `BEGIN IMMEDIATE` via `routing/store.ts`'s shared connection; hot-path lookups read an in-memory revision cache with zero SQLite statements.",
+  },
+  "agents/routing/pools-store.ts": {
+    store: "routing.db",
+    route: "sync",
+    note: "unified account pools (`account_pools`) and agent pool bindings (`agent_pools`): operator-paced CRUD and one-time additive Default Pool seeding via `routing/store.ts`'s shared connection; hot-path callers only read.",
+  },
   "agents/routing/store.ts": { store: "routing.db", route: "slot" },
 
   // ---- sessions.db (2) ----
@@ -836,7 +846,7 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "journal/open-waits.ts": {
     store: "journal.db",
     route: "sync",
-    note: "the open-wait check's marks (journal_wait_checks: told and escalated times), called only from gateway/open-wait-check.ts, which runs each inside inWriteTransaction through runJournalDbWrite.",
+    note: "the open-wait check's marks (journal_wait_checks: told and escalated times) and stale-wait flags (journal_stale_wait_flags), called only from gateway/open-wait-check.ts and gateway/stale-wait-sweep.ts, which run each inside inWriteTransaction through runJournalDbWrite.",
   },
   "journal/project-backfill.ts": {
     store: "journal.db",

@@ -2,6 +2,14 @@ import { Buffer } from "node:buffer";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { recordLoopHolder } from "../infra/loop-holders.js";
+import {
+  advancePreCompactionMetadataForLinearAppend,
+  clonePreCompactionMetadata,
+  createPreCompactionMetadataScanBuilder,
+  resetTranscriptPreCompactionMetadataForTests,
+  setTranscriptPreCompactionMetadata,
+  type TranscriptPreCompactionMetadata,
+} from "../sessions/session-manager-tail.js";
 import { openTranscript, readTranscriptFile } from "../sessions/transcript-file.js";
 import { readTranscriptLinesOffLoop } from "../sessions/transcript-line-stream.js";
 import { onSessionTranscriptMutation, type TranscriptFileSnapshot } from "../sessions/transcript-mutations.js";
@@ -23,6 +31,7 @@ type RepairWatermark = {
   verifiedBytes: number;
   headerValid: boolean;
   endsWithNewline: boolean;
+  preCompactionMeta: TranscriptPreCompactionMetadata;
 };
 
 const MAX_REPAIR_WATERMARKS = 1024;
@@ -78,6 +87,7 @@ function statToSnapshot(stat: {
 
 export function resetSessionFileRepairWatermarkForTests(): void {
   REPAIR_WATERMARKS.clear();
+  resetTranscriptPreCompactionMetadataForTests();
 }
 
 function isSessionHeader(entry: unknown): entry is { type: string; id: string } {
@@ -106,6 +116,7 @@ async function tryIncrementalWatermarkCheck(
     }
     if (sameFileSnapshot(cached.snapshot, current)) {
       setRepairWatermark(resolvedPath, cached);
+      setTranscriptPreCompactionMetadata(resolvedPath, cached.snapshot, cached.preCompactionMeta);
       return { status: "clean" };
     }
     if (current.size <= cached.verifiedBytes || !cached.endsWithNewline) {
@@ -125,6 +136,8 @@ async function tryIncrementalWatermarkCheck(
 
   let droppedLines = 0;
   let appendedRawSeq = 0;
+  let nonLinearAppend = false;
+  const nextPreCompactionMeta = clonePreCompactionMetadata(cached.preCompactionMeta);
   let scan: Awaited<ReturnType<typeof readTranscriptLinesOffLoop>>;
   try {
     scan = await readTranscriptLinesOffLoop(
@@ -137,6 +150,9 @@ async function tryIncrementalWatermarkCheck(
           const entry = JSON.parse(line);
           if (isTranscriptSeqEntry(entry)) {
             appendedRawSeq += 1;
+          }
+          if (!nonLinearAppend && !advancePreCompactionMetadataForLinearAppend(nextPreCompactionMeta, entry)) {
+            nonLinearAppend = true;
           }
         } catch {
           droppedLines += 1;
@@ -151,7 +167,7 @@ async function tryIncrementalWatermarkCheck(
   if (scan.maxSliceMs >= 1) {
     recordLoopHolder("turn:session-repair:watermark", Math.round(scan.maxSliceMs));
   }
-  if (droppedLines > 0 || scan.changedUnderRead || !scan.snapshotAfter) {
+  if (droppedLines > 0 || nonLinearAppend || scan.changedUnderRead || !scan.snapshotAfter) {
     return { status: "fallback" };
   }
   if (!sameFileIdentity(cached.snapshot, scan.snapshotAfter) || scan.snapshotAfter.size < cached.verifiedBytes) {
@@ -162,7 +178,9 @@ async function tryIncrementalWatermarkCheck(
     verifiedBytes: scan.snapshotAfter.size,
     headerValid: true,
     endsWithNewline: scan.endsWithNewline,
+    preCompactionMeta: nextPreCompactionMeta,
   });
+  setTranscriptPreCompactionMetadata(resolvedPath, scan.snapshotAfter, nextPreCompactionMeta);
   advanceSessionTranscriptSeqSeedFromOffLoopAppend({
     transcriptPath: resolvedPath,
     fromSnapshot: cached.snapshot,
@@ -211,6 +229,7 @@ export async function repairSessionFileIfNeeded(params: {
   let parsedEntries = 0;
   let rawSeq = 0;
   let firstEntry: unknown;
+  const preCompactionMetaBuilder = createPreCompactionMetadataScanBuilder();
   let scan: Awaited<ReturnType<typeof readTranscriptLinesOffLoop>>;
   try {
     scan = await readTranscriptLinesOffLoop(resolvedPath, (line) => {
@@ -226,6 +245,7 @@ export async function repairSessionFileIfNeeded(params: {
         if (isTranscriptSeqEntry(entry)) {
           rawSeq += 1;
         }
+        preCompactionMetaBuilder.observe(entry);
       } catch {
         droppedLines += 1;
       }
@@ -255,12 +275,15 @@ export async function repairSessionFileIfNeeded(params: {
 
   if (droppedLines === 0) {
     if (!scan.changedUnderRead && scan.snapshotBefore && scan.snapshotAfter) {
+      const preCompactionMeta = preCompactionMetaBuilder.finalize();
       setRepairWatermark(resolvedPath, {
         snapshot: scan.snapshotAfter,
         verifiedBytes: scan.snapshotAfter.size,
         headerValid: true,
         endsWithNewline: scan.endsWithNewline,
+        preCompactionMeta,
       });
+      setTranscriptPreCompactionMetadata(resolvedPath, scan.snapshotAfter, preCompactionMeta);
       seedSessionTranscriptSeqFromOffLoopScan({
         transcriptPath: resolvedPath,
         rawSeq,

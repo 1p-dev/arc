@@ -29,6 +29,7 @@
  * an ordinary chat and a browser voice call are untouched.
  */
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { rehydrateTailSessionManagerFromDisk } from "../../../sessions/session-manager-tail.js";
 
 type StrippableSession = {
   agent: { state: { messages: AgentMessage[] } };
@@ -186,6 +187,7 @@ export function stripSilentAbortedTurn(params: {
     changed = true;
   }
   if (changed) {
+    rehydrateTailSessionManagerFromDisk(manager);
     manager._rewriteFile?.();
   }
   return { assistant: removed.assistant || fileAssistant, input: removed.input || fileInputRemoved };

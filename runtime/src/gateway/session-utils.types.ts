@@ -122,7 +122,10 @@ export type SessionsPatchResult = SessionsPatchResultBase<SessionEntry> & {
    *  current model) and the client should surface this and not leave the
    *  picker showing the refused model. */
   modelRefused?: {
+    kind?: string;
     candidate: string;
+    reason?: string;
+    canBill?: boolean;
     required?: number;
     candidateContextWindow?: number;
     message: string;

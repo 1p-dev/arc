@@ -41,6 +41,7 @@ export const SERVICE_AUDIT_CODES = {
   launchdKeepAlive: "launchd-keep-alive",
   launchdRunAtLoad: "launchd-run-at-load",
   systemdAfterNetworkOnline: "systemd-after-network-online",
+  systemdKillMode: "systemd-kill-mode",
   systemdRestartSec: "systemd-restart-sec",
   systemdWantsNetworkOnline: "systemd-wants-network-online",
 } as const;
@@ -61,10 +62,12 @@ function parseSystemdUnit(content: string): {
   after: Set<string>;
   wants: Set<string>;
   restartSec?: string;
+  killMode?: string;
 } {
   const after = new Set<string>();
   const wants = new Set<string>();
   let restartSec: string | undefined;
+  let killMode: string | undefined;
 
   for (const rawLine of content.split(/\r?\n/)) {
     const line = rawLine.trim();
@@ -100,10 +103,37 @@ function parseSystemdUnit(content: string): {
       }
     } else if (key === "RestartSec") {
       restartSec = value;
+    } else if (key === "KillMode") {
+      killMode = value;
     }
   }
 
-  return { after, wants, restartSec };
+  return { after, wants, restartSec, killMode };
+}
+
+async function readEffectiveSystemdUnitContent(unitPath: string): Promise<string | null> {
+  let content: string;
+  try {
+    content = await fs.readFile(unitPath, "utf8");
+  } catch {
+    return null;
+  }
+  const dropInDir = `${unitPath}.d`;
+  let entries: string[];
+  try {
+    entries = (await fs.readdir(dropInDir)).filter((name) => name.endsWith(".conf")).toSorted();
+  } catch {
+    return content;
+  }
+  const chunks = [content];
+  for (const name of entries) {
+    try {
+      chunks.push(await fs.readFile(path.join(dropInDir, name), "utf8"));
+    } catch {
+      // ignore unreadable drop-ins
+    }
+  }
+  return chunks.join("\n");
 }
 
 function isRestartSecPreferred(value: string | undefined): boolean {
@@ -119,10 +149,8 @@ function isRestartSecPreferred(value: string | undefined): boolean {
 
 async function auditSystemdUnit(env: Record<string, string | undefined>, issues: ServiceConfigIssue[]) {
   const unitPath = resolveSystemdUserUnitPath(env);
-  let content = "";
-  try {
-    content = await fs.readFile(unitPath, "utf8");
-  } catch {
+  const content = await readEffectiveSystemdUnitContent(unitPath);
+  if (content === null) {
     return;
   }
 
@@ -148,6 +176,14 @@ async function auditSystemdUnit(env: Record<string, string | undefined>, issues:
       code: SERVICE_AUDIT_CODES.systemdRestartSec,
       message: "RestartSec does not match the recommended 5s",
       detail: unitPath,
+      level: "recommended",
+    });
+  }
+  if (!parsed.killMode || parsed.killMode === "control-group") {
+    issues.push({
+      code: SERVICE_AUDIT_CODES.systemdKillMode,
+      message: "Systemd KillMode=control-group terminates hosted apps before shutdown drain completes",
+      detail: "Run `1p gateway install --force` or add a KillMode=mixed drop-in.",
       level: "recommended",
     });
   }

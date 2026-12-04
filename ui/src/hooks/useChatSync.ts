@@ -22,6 +22,17 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AUTO_MODEL_PINNED_REASON, readModelInitiatedBy, type ModelInitiatedBy } from "@/lib/modelInitiatedBy";
 import { readModelChosenBy, type ModelChosenBy } from "@/lib/modelChosenBy";
+import {
+  readRepinNotice,
+  readRouteDecision,
+  readTemporaryFallback,
+  sameRepinNotice,
+  sameRouteDecision,
+  sameTemporaryFallback,
+  type RepinNotice,
+  type RouteDecisionInfo,
+  type TemporaryFallbackNotice,
+} from "@/lib/chatModelNotices";
 import { toast } from "sonner";
 import { REVEAL_DEFAULT_FRAME_MS, nextRevealLength } from "@/lib/stream-reveal";
 import { isStopCommandAnswer } from "@/lib/stop-command-answer";
@@ -481,6 +492,21 @@ export interface UseChatSyncResult {
   /** Transient fallback in effect: the selected model could not answer and
    *  runs are landing on `active`. Null when selection and runtime agree. */
   sessionModelFallback: SessionModelFallback | null;
+  /** Additive routeDecision from chat.activity (Unified Routing Phase 2). */
+  sessionRouteDecision: RouteDecisionInfo | null;
+  /** Additive per-turn temporaryFallback from chat.activity. */
+  sessionTemporaryFallback: TemporaryFallbackNotice | null;
+  /** Additive one-time repinNotice from chat.activity. */
+  sessionRepinNotice: RepinNotice | null;
+  /** Advance newest-applied-wins settings generation when a direct sessions.patch
+   *  succeeds so an out-of-order chat.activity poll never reverts an applied pick. */
+  notifyDirectSessionSettingsApplied: (applied: {
+    modelOverride?: string | null;
+    thinkingLevel?: string | null;
+    thinkingLevelIsOverride?: boolean | null;
+    thinkingLevelSource?: string | null;
+    fastMode?: boolean | null;
+  }) => void;
   /** How the chat's own accounts bill, per provider (chat.activity); empty when not known. */
   sessionAccountBilling: SessionAccountBilling[];
   /** True when older history exists before the oldest currently-loaded message. */
@@ -683,6 +709,9 @@ interface FetchHistoryResult {
   a2aRepliesAllowedUntil: number | null;
   /** Transient fallback notice ("selected X, running on Y"); null when none. */
   modelFallback: SessionModelFallback | null;
+  routeDecision?: RouteDecisionInfo | null;
+  temporaryFallback?: TemporaryFallbackNotice | null;
+  repinNotice?: RepinNotice | null;
   /** How the chat's own accounts bill, per provider; empty when the read carried none. */
   accountBilling: SessionAccountBilling[];
   /** Server-side marker that the current turn is between tools_load and its automatic follow-up. */
@@ -1229,6 +1258,9 @@ type ChatActivityPayload = {
   fastMode?: boolean;
   a2aRepliesAllowedUntil?: unknown;
   modelFallback?: unknown;
+  routeDecision?: unknown;
+  temporaryFallback?: unknown;
+  repinNotice?: unknown;
   accountBilling?: unknown;
   autoContinuationPending?: unknown;
   sessionActivity?: unknown;
@@ -1251,6 +1283,9 @@ export interface SessionSettingsSnapshot {
   routeThinking: Record<string, string> | null;
   fastMode: boolean | null;
   modelFallback: SessionModelFallback | null;
+  routeDecision: RouteDecisionInfo | null;
+  temporaryFallback: TemporaryFallbackNotice | null;
+  repinNotice: RepinNotice | null;
   accountBilling: SessionAccountBilling[];
 }
 
@@ -1271,6 +1306,9 @@ export function sessionSettingsFromActivity(payload: unknown): SessionSettingsSn
     routeThinking: normalizeRouteThinking(act?.routeThinking),
     fastMode: typeof act?.fastMode === "boolean" ? act.fastMode : null,
     modelFallback: normalizeModelFallback(act?.modelFallback),
+    routeDecision: readRouteDecision(act?.routeDecision),
+    temporaryFallback: readTemporaryFallback(act?.temporaryFallback),
+    repinNotice: readRepinNotice(act?.repinNotice),
     accountBilling: normalizeAccountBilling(act?.accountBilling),
   };
 }
@@ -1320,6 +1358,9 @@ function historyResultFromPage(
     routeThinking,
     fastMode,
     modelFallback,
+    routeDecision,
+    temporaryFallback,
+    repinNotice,
     accountBilling,
   } = sessionSettingsFromActivity(act);
   const a2aRepliesAllowedUntil = readA2aRepliesAllowedUntil(act?.a2aRepliesAllowedUntil);
@@ -1342,6 +1383,9 @@ function historyResultFromPage(
     fastMode,
     a2aRepliesAllowedUntil,
     modelFallback,
+    routeDecision,
+    temporaryFallback,
+    repinNotice,
     accountBilling,
     autoContinuationPending,
     sessionActivity,
@@ -3108,6 +3152,10 @@ export function useChatSync(
   const [sessionModelFallback, setSessionModelFallback] = useState<SessionModelFallback | null>(
     null,
   );
+  const [sessionRouteDecision, setSessionRouteDecision] = useState<RouteDecisionInfo | null>(null);
+  const [sessionTemporaryFallback, setSessionTemporaryFallback] =
+    useState<TemporaryFallbackNotice | null>(null);
+  const [sessionRepinNotice, setSessionRepinNotice] = useState<RepinNotice | null>(null);
   // For the lifecycle handler, which is defined before the settings refresh
   // below: the notice on screen, the run that last reported a fallback, and
   // the refresh itself (wired once it exists).
@@ -3899,6 +3947,9 @@ export function useChatSync(
     entryWindowFlightsRef.current.clear();
     entryWindowRequestSequenceRef.current += 1;
     setSessionModelFallback(null);
+    setSessionRouteDecision(null);
+    setSessionTemporaryFallback(null);
+    setSessionRepinNotice(null);
     setSessionAccountBilling(NO_ACCOUNT_BILLING);
     pushedTranscriptMessagesRef.current.clear();
     liveToolFramesRef.current.clear();
@@ -4179,6 +4230,21 @@ export function useChatSync(
         setSessionFastMode(result.fastMode);
         setA2aRepliesAllowedUntil(result.a2aRepliesAllowedUntil);
         setSessionModelFallback(result.modelFallback);
+        setSessionRouteDecision((current) =>
+          sameRouteDecision(current, result.routeDecision ?? null)
+            ? current
+            : (result.routeDecision ?? null),
+        );
+        setSessionTemporaryFallback((current) =>
+          sameTemporaryFallback(current, result.temporaryFallback ?? null)
+            ? current
+            : (result.temporaryFallback ?? null),
+        );
+        setSessionRepinNotice((current) =>
+          sameRepinNotice(current, result.repinNotice ?? null)
+            ? current
+            : (result.repinNotice ?? null),
+        );
         setSessionAccountBilling((current) => sameAccountBilling(current, result.accountBilling) ? current : result.accountBilling);
       }
       if (settingsCurrent && result.settingsUnknown) {
@@ -6054,6 +6120,19 @@ export function useChatSync(
       setSessionAccountBilling((current) =>
         sameAccountBilling(current, settings.accountBilling) ? current : settings.accountBilling,
       );
+      setSessionRouteDecision((current) =>
+        sameRouteDecision(current, settings.routeDecision) ? current : settings.routeDecision,
+      );
+      setSessionTemporaryFallback((current) =>
+        sameTemporaryFallback(current, settings.temporaryFallback)
+          ? current
+          : settings.temporaryFallback,
+      );
+      if (settings.repinNotice) {
+        setSessionRepinNotice((current) =>
+          sameRepinNotice(current, settings.repinNotice) ? current : settings.repinNotice,
+        );
+      }
       const replaceFallback = replaceFallbackOnReadRef.current;
       replaceFallbackOnReadRef.current = false;
       if (replaceFallback || settings.modelFallback) {
@@ -6066,6 +6145,37 @@ export function useChatSync(
     }
   }, [gateway]);
   refreshSessionSettingsRef.current = refreshSessionSettings;
+
+  const notifyDirectSessionSettingsApplied = useCallback(
+    (applied: {
+      modelOverride?: string | null;
+      thinkingLevel?: string | null;
+      thinkingLevelIsOverride?: boolean | null;
+      thinkingLevelSource?: string | null;
+      fastMode?: boolean | null;
+    }) => {
+      const key = sessionKeyRef.current;
+      // Newest-applied-wins: advance the settings generation so any in-flight
+      // chat.activity or history poll started before this sessions.patch cannot
+      // overwrite the applied pick when it lands out of order.
+      const seq = ++sessionSettingsReadSeqRef.current;
+      lastAppliedSettingsGenRef.current = seq;
+      if (key) settingsKeyRef.current = key;
+      if ("modelOverride" in applied) {
+        setModelOverride(applied.modelOverride ?? null);
+        setSessionTemporaryFallback(null);
+      }
+      if ("thinkingLevel" in applied) setSessionThinkingLevel(applied.thinkingLevel ?? null);
+      if ("thinkingLevelIsOverride" in applied) {
+        setSessionThinkingLevelIsOverride(applied.thinkingLevelIsOverride ?? null);
+      }
+      if ("thinkingLevelSource" in applied) {
+        setSessionThinkingLevelSource(applied.thinkingLevelSource ?? null);
+      }
+      if ("fastMode" in applied) setSessionFastMode(applied.fastMode ?? null);
+    },
+    [],
+  );
 
   // Re-read on every model-choice revision (gateway/modelCatalogRevision.ts:
   // reconnect, config hot-apply, routing-table change, cooldown), once the chat
@@ -8544,6 +8654,10 @@ export function useChatSync(
     sessionFastMode,
     a2aRepliesAllowedUntil,
     sessionModelFallback,
+    sessionRouteDecision,
+    sessionTemporaryFallback,
+    sessionRepinNotice,
+    notifyDirectSessionSettingsApplied,
     sessionAccountBilling,
     hasMoreOlder,
     loadOlder,

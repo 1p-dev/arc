@@ -6,6 +6,7 @@ import {
   providerAccessDepsForStore,
   resolveProviderAccess,
 } from "../agents/providers/provider-access.js";
+import { prefixRouterModelId } from "../agents/providers/router-account-prefix.js";
 import { curatedRowsForProvider } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { GeneratedImageAsset, ImageGenerationProvider, ImageGenerationResult } from "./types.js";
@@ -210,6 +211,7 @@ export function buildOpenAICompatibleImageGenerationProvider(providerId: string)
   return {
     id: providerId,
     label: providerId,
+    supportsVirtualTransport: true,
     capabilities: {
       // Conservative, OpenAI-standard params only (model/prompt/n/size); no
       // aspect_ratio/resolution, which some compatible hosts reject.
@@ -271,8 +273,12 @@ export function buildOpenAICompatibleImageGenerationProvider(providerId: string)
           ? setTimeout(() => controller.abort(), timeoutMs)
           : undefined;
 
+      const wireModel =
+        req.connection?.wireModelId ??
+        (req.connection?.routerAccount ? prefixRouterModelId(model, req.connection.routerAccount) : model);
+
       const body: Record<string, unknown> = {
-        model,
+        model: wireModel,
         prompt: req.prompt,
         n: Math.min(req.count ?? 1, 4),
         response_format: "b64_json",
@@ -281,7 +287,8 @@ export function buildOpenAICompatibleImageGenerationProvider(providerId: string)
         body.size = req.size;
       }
 
-      const response = await fetch(`${baseUrl.replace(/\/+$/u, "")}/images/generations`, {
+      const fetchFn = req.connection?.fetch ?? fetch;
+      const response = await fetchFn(`${baseUrl.replace(/\/+$/u, "")}/images/generations`, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${apiKey}`,

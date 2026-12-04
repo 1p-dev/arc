@@ -1,5 +1,6 @@
 import { type RoutableKind, resolveAccountRoutability } from "../../canon/account-routability.js";
 import { isOperatorDisableActive } from "../../canon/availability.js";
+import { accountUseOf } from "../../canon/routing-kinds.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -7,10 +8,13 @@ import { listProfilesForProvider } from "../auth-profiles/profiles.js";
 import { readAccountPlace, storedProfileCanBill } from "../auth-profiles/routability.js";
 import { selectAuthProfile } from "../auth-profiles/select.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
-import type { AuthProfileStore } from "../auth-profiles/types.js";
+import type { AuthProfileCredential, AuthProfileStore } from "../auth-profiles/types.js";
+import { isVirtualAccountCredential, virtualAccountServesModel } from "../auth-profiles/virtual-account-fields.js";
 import { resolveApiKeyForProvider } from "../model-auth.js";
 import { getKnownProvider } from "./known-providers.js";
+import { resolveOutboundTransport } from "./outbound-transport.js";
 import { getProvider, type ProviderRecord } from "./store.js";
+import { getVirtualAccountAdapter, isVirtualAccountProfileId } from "./virtual-account-adapter.js";
 
 /**
  * THE ONE WAY a part other than chat's own dispatch asks for a provider: "this
@@ -68,7 +72,15 @@ export function connectionReasonOf(reason: ProviderAccessReason): ProviderConnec
 }
 
 export type ProviderAccess =
-  | { ok: true; provider: string; apiKey: string; baseUrl?: string; profileId: string }
+  | {
+      ok: true;
+      provider: string;
+      apiKey: string;
+      baseUrl?: string;
+      profileId: string;
+      wireModelId?: string;
+      fetch?: typeof fetch;
+    }
   | { ok: false; provider: string; reason: ProviderAccessReason };
 
 /**
@@ -275,6 +287,28 @@ export type ProviderAccessStatus =
  * chosen when it is one of the provider's API-key accounts and can serve now,
  * else the account the rule chooses, as chat dispatch treats a preference.
  */
+/**
+ * Whether a stored credential may serve API-key-only provider access (D-1203 §2).
+ * Virtual accounts (`credential.via`) are stored with `type: "api_key"` for the
+ * parent router's client key, so they must gate on canon `accountKind === "api"`
+ * and `servedKinds` so `via` subscriptions never leak into API-key-only kinds.
+ */
+function isApiKeyCredentialForAccess(
+  credential: AuthProfileCredential | undefined, // secret-scan-ok: type-only parameter
+  kind: RoutableKind | undefined,
+): boolean {
+  if (!credential) {
+    return false;
+  }
+  if (isVirtualAccountCredential(credential)) {
+    if (credential.accountKind !== "api") {
+      return false;
+    }
+    return kind ? credential.servedKinds.includes(kind) : true;
+  }
+  return credential.type === "api_key";
+}
+
 export function providerAccessStatus(
   params: { provider: string; cfg?: PlayerOneConfig; agentDir?: string; preferredProfile?: string } & ProviderAccessUse,
   deps: ProviderAccessDeps = productionProviderAccessDeps,
@@ -295,12 +329,45 @@ export function providerAccessStatus(
   if (isProviderSwitchedOff(provider, deps)) {
     return refuse("switched-off");
   }
-  const signIns = new Set(accounts.filter((profileId) => store.profiles[profileId]?.type !== "api_key"));
+  const signIns = new Set(
+    accounts.filter((profileId) => !isApiKeyCredentialForAccess(store.profiles[profileId], params.kind)),
+  );
   if (signIns.size === accounts.length) {
     return refuse("needs-api-key");
   }
+  const excluded = new Set(signIns);
+  const now = deps.now();
+  for (const profileId of accounts) {
+    if (excluded.has(profileId)) {
+      continue;
+    }
+    const credential = store.profiles[profileId];
+    if (!isVirtualAccountCredential(credential)) {
+      continue;
+    }
+    if (credential.display?.status === "not_serving") {
+      excluded.add(profileId);
+      continue;
+    }
+    const adapter = getVirtualAccountAdapter(credential.via.adapter);
+    if (!adapter || !adapter.connectionHealth(credential.via.connectionProfileId, now).healthy) {
+      excluded.add(profileId);
+      continue;
+    }
+    if (params.modelId && !virtualAccountServesModel(credential, params.modelId)) {
+      excluded.add(profileId);
+      continue;
+    }
+    if (
+      params.kind &&
+      Array.isArray(credential.servedKinds) &&
+      !credential.servedKinds.includes(accountUseOf(params.kind))
+    ) {
+      excluded.add(profileId);
+    }
+  }
   const account = accountFromStore(store, provider, {
-    exclude: signIns,
+    exclude: excluded,
     preferredProfile: params.preferredProfile?.trim() || undefined,
     now: deps.now(),
     kind: params.kind,
@@ -352,6 +419,44 @@ export async function resolveProviderAccess(
   if (!apiKey?.trim()) {
     return { ok: false, provider, reason: "unavailable" };
   }
+  let store: AuthProfileStore;
+  try {
+    store = deps.authStore(params.agentDir);
+  } catch (err) {
+    log.warn(`evt=provider_access_store_unreadable provider=${provider} error=${formatErrorMessage(err)}`);
+    return { ok: false, provider, reason: "unavailable" };
+  }
+  const selectedProfile = store.profiles[profileId];
+  if (isVirtualAccountProfileId(profileId) && !isVirtualAccountCredential(selectedProfile)) {
+    log.warn(`evt=provider_access_virtual_profile_missing provider=${provider} profile=${profileId}`);
+    return { ok: false, provider, reason: "unavailable" };
+  }
+  if (isVirtualAccountCredential(selectedProfile)) {
+    const modelRef = params.modelId?.trim() ? `${provider}/${params.modelId.trim()}` : `${provider}/`;
+    const parentProvider =
+      store.profiles[selectedProfile.via.connectionProfileId]?.provider ?? selectedProfile.via.adapter;
+    const parentBaseUrl = providerEndpoint(parentProvider, deps);
+    const transport = resolveOutboundTransport(store, profileId, modelRef, params.kind ?? "chat", {
+      clientToken: apiKey, // secret-scan-ok: resolved runtime credential
+      ...(parentBaseUrl ? { baseUrl: parentBaseUrl } : {}),
+      cfg: params.cfg,
+      now: deps.now,
+    });
+    if (!transport.ok || transport.mode !== "virtual") {
+      const reason = !transport.ok ? transport.reason : "unexpected_direct_mode";
+      log.warn(`evt=provider_access_transport_refused provider=${provider} profile=${profileId} reason=${reason}`);
+      return { ok: false, provider, reason: "unavailable" };
+    }
+    return {
+      ok: true,
+      provider,
+      apiKey: transport.token, // secret-scan-ok: resolved runtime credential
+      baseUrl: transport.baseUrl,
+      profileId,
+      wireModelId: transport.wireModelId,
+      fetch: transport.fetch,
+    };
+  }
   const baseUrl = providerEndpoint(provider, deps);
   return { ok: true, provider, apiKey, profileId, ...(baseUrl ? { baseUrl } : {}) };
 }
@@ -382,8 +487,13 @@ export async function resolveAccountConnection(
   if (!listProfilesForProvider(store, provider).includes(profileId)) {
     return { ok: false, provider, reason: "not-connected" };
   }
-  if (store.profiles[profileId]?.type !== "api_key") {
+  const selectedProfile = store.profiles[profileId];
+  if (!isApiKeyCredentialForAccess(selectedProfile, undefined)) {
     return { ok: false, provider, reason: "needs-api-key" };
+  }
+  if (isVirtualAccountCredential(selectedProfile) || isVirtualAccountProfileId(profileId)) {
+    // Never pair a virtual account's router client token with a direct upstream providerEndpoint.
+    return { ok: false, provider, reason: "unavailable" };
   }
   let apiKey: string | undefined;
   try {
