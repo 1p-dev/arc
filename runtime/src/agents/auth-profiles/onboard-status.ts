@@ -1013,15 +1013,10 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
         }
         const { plan: _droppedPlan, planLabel: _droppedPlanLabel, ...storedRest } = validStoredAccount ?? {};
         return {
-          ...(validStoredAccount
-            ? storedRest
-            : {
-                provider,
-                profileSource: isApiVirtual ? ("api_key" as const) : ("oauth" as const),
-                fetchedAt: 0,
-              }),
+          ...storedRest,
           provider,
           profileSource: isApiVirtual ? ("api_key" as const) : ("oauth" as const),
+          fetchedAt: validStoredAccount?.fetchedAt ?? 0,
           ...(email ? { email } : {}),
           ...(plan ? { plan } : {}),
           ...(planLabel ? { planLabel } : {}),
