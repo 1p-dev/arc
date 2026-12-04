@@ -25,6 +25,7 @@ import { issueDeviceBootstrapToken } from "../infra/device-bootstrap.js";
 import {
   decideDeviceCode,
   deviceCodeStatus,
+  withdrawDeviceCode,
   issueDeviceCode,
   redeemDeviceCode,
   type DeviceCodeClaim,
@@ -490,6 +491,8 @@ export interface PlayerOneAuthService {
   deviceCodeStatus(params: { code: string; userId: string }): Promise<DeviceCodeStatus>;
   /** The person's answer about the phone that scanned their QR code: the claim decided, or null when there was none. */
   decideDeviceCode(params: { code: string; userId: string; approve: boolean }): Promise<DeviceCodeClaim | null>;
+  /** The page takes back its QR code before a phone was approved: true when there was one of this user's to take back. */
+  withdrawDeviceCode(params: { code: string; userId: string }): Promise<boolean>;
 
   /**
    * The standing renewal authority a signed-in companion keeps.
@@ -1702,6 +1705,14 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
       return await decideDeviceCode({ baseDir: this.deviceBootstrapBaseDir, now: this.now, ...params });
     } catch {
       return null;
+    }
+  }
+
+  async withdrawDeviceCode(params: { code: string; userId: string }): Promise<boolean> {
+    try {
+      return await withdrawDeviceCode({ baseDir: this.deviceBootstrapBaseDir, now: this.now, ...params });
+    } catch {
+      return false;
     }
   }
 

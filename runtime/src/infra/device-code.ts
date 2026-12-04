@@ -237,8 +237,8 @@ export type DeviceCodeRecord = {
   approval?: "after-claim";
   /** The phone that claimed an `after-claim` code: the only one it can sign in. */
   claim?: DeviceCodeClaim;
-  /** The person's answer on the issuing page. */
-  decision?: "approved" | "denied";
+  /** The person approved the claiming phone on the issuing page. Refusing deletes the code, so it is never stored. */
+  decision?: "approved";
 };
 
 export type DeviceCodeClaim = {
@@ -376,7 +376,7 @@ function normalizeRecord(entry: unknown, fallbackKey: string): DeviceCodeRecord 
     attempts: typeof record.attempts === "number" && record.attempts > 0 ? record.attempts : 0,
     ...(record.approval === "after-claim" ? { approval: "after-claim" as const } : {}),
     ...(readClaim(record.claim) ? { claim: readClaim(record.claim) } : {}),
-    ...(record.decision === "approved" || record.decision === "denied" ? { decision: record.decision } : {}),
+    ...(record.decision === "approved" ? { decision: "approved" as const } : {}),
   };
 }
 
@@ -522,11 +522,6 @@ export async function redeemDeviceCode(params: DeviceCodeRedeemParams): Promise<
         // The claim binds a device; a redeemer that names none cannot hold one.
         return { ok: false, reason: "code_invalid" };
       }
-      if (record.decision === "denied") {
-        delete state[key];
-        await persistState(state, params.baseDir);
-        return { ok: false, reason: "code_invalid" };
-      }
       if (!record.claim) {
         if ((await getPairedDevice(deviceId, params.baseDir)) !== null) {
           // A device already paired here, this instance's own among them, is
@@ -630,5 +625,34 @@ export async function decideDeviceCode(params: {
     }
     await persistState(state, params.baseDir);
     return claim;
+  });
+}
+
+/**
+ * The issuing page takes back its code before the person approved a phone:
+ * "New code", or the page left. A code already approved is left alone, since
+ * the phone may be signing in with it that moment. True when a code of this
+ * user's was taken back.
+ */
+export async function withdrawDeviceCode(params: {
+  baseDir?: string;
+  now?: () => number;
+  code: string;
+  userId: string;
+}): Promise<boolean> {
+  const now = params.now ?? Date.now;
+  return await withLock(async () => {
+    const state = await loadState(params.baseDir, now());
+    const found = findByCode(state, params.code);
+    if (!found || found[1].userId !== params.userId || found[1].approval !== "after-claim") {
+      return false;
+    }
+    const [key, record] = found;
+    if (record.decision === "approved") {
+      return false;
+    }
+    delete state[key];
+    await persistState(state, params.baseDir);
+    return true;
   });
 }

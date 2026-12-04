@@ -169,6 +169,13 @@ export function createPlayerOneAuthApi(baseUrl: string, getToken: () => string):
       });
     },
 
+    async withdrawDeviceCode(code: string): Promise<void> {
+      await request("/api/auth/device-code/withdraw", {
+        method: "POST",
+        body: JSON.stringify({ code }),
+      });
+    },
+
     async revokeDevice(deviceId: string): Promise<void> {
       await request(`/api/devices/${encodeURIComponent(deviceId)}/revoke`, { method: "POST" });
     },

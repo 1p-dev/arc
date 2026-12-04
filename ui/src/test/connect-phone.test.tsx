@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   createDeviceCode: vi.fn(),
   deviceCodeStatus: vi.fn(),
   decideDeviceCode: vi.fn(),
+  withdrawDeviceCode: vi.fn(),
   sidecarToken: "session-token",
   getToken: null as (() => string) | null,
 }));
@@ -29,6 +30,7 @@ vi.mock("@/gateway/playerOneAuthApi", async (importOriginal) => ({
       createDeviceCode: state.createDeviceCode,
       deviceCodeStatus: state.deviceCodeStatus,
       decideDeviceCode: state.decideDeviceCode,
+      withdrawDeviceCode: state.withdrawDeviceCode,
     };
   },
 }));
@@ -64,9 +66,35 @@ describe("Sign in a phone", () => {
     expect(question.textContent).toContain("contributor's iPhone (iPhone or iPad)");
     // The digits the phone shows, for the person to compare before approving.
     expect(question.textContent).toContain("042917");
+    state.deviceCodeStatus.mockResolvedValueOnce({ state: "approved" }).mockResolvedValue({ state: "gone" });
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
     await waitFor(() => expect(state.decideDeviceCode).toHaveBeenCalledWith("the-code", true));
     expect(await screen.findByText("Approved. The phone is signing in now.")).toBeTruthy();
+    // It keeps asking until the phone has used the code, and an approved code is never taken back.
+    expect(
+      await screen.findByText("The phone used the code. It is in Devices once it has signed in.", {}, { timeout: 5000 }),
+    ).toBeTruthy();
+    cleanup();
+    expect(state.withdrawDeviceCode).not.toHaveBeenCalled();
+  }, 15_000);
+
+  it("takes back the code on New code and when the page is left", async () => {
+    state.createDeviceCode.mockResolvedValueOnce({ code: "first" }).mockResolvedValue({ code: "second" });
+    state.deviceCodeStatus.mockResolvedValue({ state: "waiting" });
+    state.withdrawDeviceCode.mockResolvedValue(undefined);
+    render(
+      <MemoryRouter>
+        <ConnectPhone />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "iPhone or iPad" }));
+    await screen.findByRole("img", { name: "QR code to sign in Sidekick on your phone" });
+    fireEvent.click(screen.getByRole("button", { name: "New code" }));
+    await waitFor(() => expect(state.withdrawDeviceCode).toHaveBeenCalledWith("first"));
+    await waitFor(() => expect(state.createDeviceCode).toHaveBeenCalledTimes(2));
+    await screen.findByRole("img", { name: "QR code to sign in Sidekick on your phone" });
+    cleanup();
+    expect(state.withdrawDeviceCode).toHaveBeenLastCalledWith("second");
   });
 
   it("a phone that is not the person's spends the code", async () => {

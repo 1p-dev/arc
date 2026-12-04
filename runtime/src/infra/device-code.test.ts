@@ -9,6 +9,7 @@ import {
   DEVICE_CODE_PLATFORMS,
   DEVICE_CODE_TTL_MS,
   decideDeviceCode,
+  withdrawDeviceCode,
   deriveCodeChallenge,
   deviceCodeGrantFor,
   deviceCodeStatus,
@@ -404,6 +405,27 @@ describe("a phone's QR code waits for the person to approve the phone that scann
     expect(await deviceCodeStatus({ baseDir, now, code: issued.code, userId: "seed-user" })).toEqual({
       state: "waiting",
     });
+  });
+
+  it("the page takes back a code it has not approved, and only its own", async () => {
+    const waiting = await issue(phone);
+    expect(await withdrawDeviceCode({ baseDir, now, code: waiting.code, userId: "someone-else" })).toBe(false);
+    expect(await withdrawDeviceCode({ baseDir, now, code: waiting.code, userId: "seed-user" })).toBe(true);
+    expect(await redeem(waiting.code, "phone-1")).toEqual({ ok: false, reason: "code_invalid" });
+
+    const claimed = await issue(phone);
+    await redeem(claimed.code, "phone-1");
+    expect(await withdrawDeviceCode({ baseDir, now, code: claimed.code, userId: "seed-user" })).toBe(true);
+    expect(await deviceCodeStatus({ baseDir, now, code: claimed.code, userId: "seed-user" })).toEqual({
+      state: "gone",
+    });
+
+    // Once approved the phone may be signing in that moment: leaving the page does not take it back.
+    const approved = await issue(phone);
+    await redeem(approved.code, "phone-1");
+    await decideDeviceCode({ baseDir, now, code: approved.code, userId: "seed-user", approve: true });
+    expect(await withdrawDeviceCode({ baseDir, now, code: approved.code, userId: "seed-user" })).toBe(false);
+    expect((await redeem(approved.code, "phone-1")).ok).toBe(true);
   });
 
   it("shows the name a phone claims with only once it is cleaned and cut to length", async () => {

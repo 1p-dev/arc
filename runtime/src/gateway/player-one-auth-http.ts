@@ -113,6 +113,7 @@ type PlayerOneAuthRoute =
   | { kind: "device-code" }
   | { kind: "device-code-status" }
   | { kind: "device-code-decide" }
+  | { kind: "device-code-withdraw" }
   | { kind: "device-exchange" }
   | { kind: "companion-bootstrap" }
   | { kind: "companion-logout" }
@@ -142,6 +143,7 @@ const PUBLIC_METHODS: Record<Exclude<PlayerOneAuthRoute["kind"], `internal-${str
   "device-code": "POST",
   "device-code-status": "POST",
   "device-code-decide": "POST",
+  "device-code-withdraw": "POST",
   "device-exchange": "POST",
   "companion-bootstrap": "POST",
   "companion-logout": "POST",
@@ -335,6 +337,8 @@ function matchRoute(pathname: string): PlayerOneAuthRoute | null {
       return { kind: "device-code-status" };
     case "/api/auth/device-code/decide":
       return { kind: "device-code-decide" };
+    case "/api/auth/device-code/withdraw":
+      return { kind: "device-code-withdraw" };
     case "/api/auth/device-exchange":
       return { kind: "device-exchange" };
     case "/api/auth/companion/bootstrap":
@@ -940,7 +944,11 @@ async function handleAuthRoute(params: {
     return;
   }
 
-  if (route.kind === "device-code-status" || route.kind === "device-code-decide") {
+  if (
+    route.kind === "device-code-status" ||
+    route.kind === "device-code-decide" ||
+    route.kind === "device-code-withdraw"
+  ) {
     // The page that showed a phone's QR code, signed in as the person who
     // made it: it asks whether a phone has scanned it, and answers for it.
     const sessionToken = getBearerToken(req); // secret-scan-ok: runtime request credential
@@ -960,6 +968,11 @@ async function handleAuthRoute(params: {
     }
     if (route.kind === "device-code-status") {
       sendJson(res, 200, await service.deviceCodeStatus({ code, userId: user.id }));
+      return;
+    }
+    if (route.kind === "device-code-withdraw") {
+      // "New code" or the page left: the old picture stops signing anyone in.
+      sendJson(res, 200, { ok: await service.withdrawDeviceCode({ code, userId: user.id }) });
       return;
     }
     const approve = getJsonValue(body, "approve");

@@ -1282,6 +1282,39 @@ describe("device sign-in endpoints", () => {
     expect(parseJson(signedIn)).toHaveProperty("operatorBootstrapToken");
   });
 
+  it("lets the page take back a QR code nobody was approved for", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+    const issued = await requestCode(handler, sessionToken, {
+      ...approval,
+      platform: "ios",
+      redirectUri: "dev.1p.sidekick:/connect",
+      deviceName: "iPhone (QR code)",
+      approveAfterClaim: true,
+    });
+    const { code } = parseJson(issued) as { code: string };
+    const anonymous = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-code/withdraw",
+      body: { code },
+    });
+    expect(anonymous.status).toBe(401);
+    const withdrawn = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-code/withdraw",
+      headers: { authorization: `Bearer ${sessionToken}` },
+      body: { code },
+    });
+    expect(parseJson(withdrawn)).toEqual({ ok: true });
+    const exchange = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-exchange",
+      body: { code, codeVerifier: VERIFIER, deviceId: "phone-1", deviceName: "contributor's iPhone" },
+    });
+    expect(exchange.status).toBe(400);
+  });
+
   const phoneApproval = {
     ...approval,
     platform: "ios",
