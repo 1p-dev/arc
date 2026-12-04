@@ -1,4 +1,4 @@
-import { applyModelCooldownUpdate } from "../agents/auth-profiles/model-cooldowns.js";
+import { applyModelCooldownUpdate, getActiveModelCooldown } from "../agents/auth-profiles/model-cooldowns.js";
 import { recordProfileModelCooldown } from "../agents/auth-profiles/usage.js";
 import { recordVirtualAccountFailureTrace } from "../agents/providers/outbound-transport.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -162,7 +162,9 @@ export async function attemptAccounts<T>(params: {
               now,
             });
           } catch {
-            // Disk lock/write failed: still record in-memory so subsequent walk candidates skip this model.
+            // Fall through to in-memory update below.
+          }
+          if (!getActiveModelCooldown(walk.store, account.profileId, modelId, now)) {
             const updatedStats = applyModelCooldownUpdate(walk.store.usageStats?.[account.profileId], {
               modelId,
               until: classified.retryAt,

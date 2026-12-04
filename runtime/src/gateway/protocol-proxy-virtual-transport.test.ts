@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCliProxyVirtualAccountAdapter } from "../../extensions/cliproxy/src/virtual-account-adapter.js";
 import { clearCliProxyConnectionHealth } from "../../extensions/cliproxy/src/virtual-account-errors.js";
 import { getActiveModelCooldown } from "../agents/auth-profiles/model-cooldowns.js";
+import { saveAuthProfileStore } from "../agents/auth-profiles/store.js";
 import type { AuthProfileStore, VirtualAccountCredential } from "../agents/auth-profiles/types.js";
 import {
   clearVirtualAccountFailureTracesForTests,
@@ -118,6 +119,7 @@ describe("protocol-proxy virtual account transport seam (/proxy/anthropic, /prox
       },
       order: { anthropic: ["anthropic:via:cliproxy:a1", "anthropic:via:cliproxy:a2"] },
     };
+    saveAuthProfileStore(store, tempAgentDir);
 
     const walk = createAccountWalk({
       provider: "anthropic",
@@ -307,6 +309,7 @@ describe("protocol-proxy virtual account transport seam (/proxy/anthropic, /prox
       },
       order: { google: ["google:via:cliproxy:a4", "google:direct"] },
     };
+    saveAuthProfileStore(store, tempAgentDir);
 
     const walk = createAccountWalk({
       provider: "google",
