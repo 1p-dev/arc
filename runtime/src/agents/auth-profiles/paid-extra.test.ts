@@ -280,6 +280,7 @@ describe("D-1204: paid extra usage on subscription sign-ins ('Plan, can cost ext
           at: NOW - 10_000,
           phrase: "in_your_plan",
           by: "operator",
+          via: "page",
         },
       },
     };
@@ -317,11 +318,15 @@ describe("D-1204: paid extra usage on subscription sign-ins ('Plan, can cost ext
     expect(heldOperator.reason).toBe("billing_hold");
 
     // Once the operator grants one clear Allow for plan_can_cost_extra, automatic routing resumes.
-    store.accountYes["openai-codex:via:cliproxy:a6"] = {
-      chat: {
-        at: NOW,
-        phrase: "plan_can_cost_extra",
-        by: "operator",
+    store.accountYes = {
+      ...store.accountYes,
+      "openai-codex:via:cliproxy:a6": {
+        chat: {
+          at: NOW,
+          phrase: "plan_can_cost_extra",
+          by: "operator",
+          via: "page",
+        },
       },
     };
     const allowed = evaluateAvailability(
