@@ -404,4 +404,36 @@ describe("ChatHistoryState plumbing", () => {
     await waitFor(() => expect(seen.length).toBeGreaterThan(0));
     expect(seen.at(-1)).toBe(true);
   });
+
+  function SessionNotFoundProbe({ onValue }: { onValue: (missing: boolean) => void }) {
+    const { sessionNotFound } = useChatHistoryState();
+    useEffect(() => {
+      onValue(Boolean(sessionNotFound));
+    }, [onValue, sessionNotFound]);
+    return null;
+  }
+
+  it("carries sessionNotFound into ChatHistoryState for an explicitly opened session", async () => {
+    state.chatSyncOverrides = { sessionNotFound: true };
+    const seen: boolean[] = [];
+    render(
+      <AgentRuntimeProvider agentName="main" sessionKey="agent:main:aa:trashed-chat">
+        <SessionNotFoundProbe onValue={(value) => seen.push(value)} />
+      </AgentRuntimeProvider>,
+    );
+    await waitFor(() => expect(seen.length).toBeGreaterThan(0));
+    expect(seen.at(-1)).toBe(true);
+  });
+
+  it("keeps sessionNotFound false on a blank new chat without an explicit sessionKey", async () => {
+    state.chatSyncOverrides = { sessionNotFound: true };
+    const seen: boolean[] = [];
+    render(
+      <AgentRuntimeProvider agentName="main">
+        <SessionNotFoundProbe onValue={(value) => seen.push(value)} />
+      </AgentRuntimeProvider>,
+    );
+    await waitFor(() => expect(seen.length).toBeGreaterThan(0));
+    expect(seen.at(-1)).toBe(false);
+  });
 });
