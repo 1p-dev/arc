@@ -15,13 +15,27 @@ import {
   withTimeout,
   type ProviderUsageAccountStatus,
   type ProviderUsageSnapshot,
-  type RouterAccountProfileData,
   type UsageWindow,
 } from "player-one/plugin-sdk/provider-usage";
 import { cliProxyAccountStatus } from "./account-status.js";
 import { requestCliProxyManagement, resolveCliProxyManagementRoot } from "./management-api.js";
 import { resolveCliProxyCredentialUpstream } from "./upstreams.js";
 import { CLIPROXY_PROVIDER_ID } from "./wires.js";
+
+/** Non-secret vendor profile fields parsed from Claude/Codex/Antigravity usage reads. */
+export type RouterAccountProfileData = {
+  provider: string;
+  profileSource: "oauth";
+  email?: string;
+  name?: string;
+  plan?: string;
+  planLabel?: string;
+  orgName?: string;
+  rateTier?: string;
+  accountId?: string;
+  fetchedAt: number;
+  details?: Record<string, unknown>;
+};
 
 /** Internal parsed view of one CLIProxyAPI credential entry from `/v8/management/credentials`. */
 export type CliProxyUsageAccount = {

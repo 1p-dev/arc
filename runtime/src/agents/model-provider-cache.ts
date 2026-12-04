@@ -24,7 +24,7 @@ import { clearProviderRuntimeHookCache } from "../plugins/provider-runtime.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "./auth-profiles/store.js";
 import { clearCliCredentialCaches } from "./cli-credentials.js";
 import { resetModelCatalogCache } from "./model-catalog.js";
-import { pruneDiscoveredRowsToLiveRouters } from "./providers/discoverable-routers.js";
+import { pruneDiscoveredRowsToLiveRouters } from "./providers/discovery-cache.js";
 import { emitCatalogChanged } from "./providers/events.js";
 import { seedProvidersStoreAfterRecovery } from "./providers/migrate.js";
 import { resetProvidersStoreFailure } from "./providers/store.js";

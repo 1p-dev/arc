@@ -21,12 +21,12 @@ import {
 } from "../../gateway/router-panel/usage-key.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { emitCatalogChanged } from "../providers/events.js";
-import { ROUTER_MANAGEMENT_READ_FLOOR_MS } from "../providers/router-management-read.js";
 import type { RouterManagementAccount, RouterManagementView } from "../providers/router-provider.types.js";
-import { isRouterAccountPrefix } from "../providers/router-upstreams.js";
 import { getProvider as getProviderDefault, upsertProvider, type ProviderRecord } from "../providers/store.js";
 import {
+  isValidAdapterPrefix,
   parseVirtualAccountProfileId,
+  setAdapterSnapshots,
   type AdapterConnectionContext,
   type VirtualAccountAdapter,
   type VirtualAccountSnapshot,
@@ -49,7 +49,7 @@ export const ROUTER_NAMING_WRITE_PURPOSE = "name the accounts behind the router"
 export const ROUTER_NAMING_TIMEOUT_MS = 30_000;
 
 /** Minimum gap between repeated automatic naming attempts on the same router+link. */
-export const ROUTER_AUTO_NAME_FLOOR_MS = ROUTER_MANAGEMENT_READ_FLOOR_MS;
+export const ROUTER_AUTO_NAME_FLOOR_MS = 5 * 60_000;
 
 const MAX_MODELS_PER_ACCOUNT = 512;
 const ARC_NAME_RE = /^a([1-9]\d{0,6})$/u;
@@ -160,7 +160,7 @@ export function planAdapterAccountNames(params: {
       next += 1;
     }
     const prefix = `a${next}`;
-    if (!isRouterAccountPrefix(prefix)) {
+    if (!isValidAdapterPrefix(prefix)) {
       break;
     }
     refs.push(ref);
@@ -481,6 +481,7 @@ async function nameOnce(
     }
   }
   if (lastSnapshots) {
+    setAdapterSnapshots(provider, lastSnapshots);
     deps.onVerifiedSnapshots?.(lastSnapshots);
   }
   if (!params.skipRefresh) {
@@ -549,34 +550,35 @@ export async function autoNameAdapterAccountsAfterRead(
   provider: string,
   view: RouterManagementView | undefined,
   deps: AdapterAutoNameDeps = {},
+  snapshots?: readonly VirtualAccountSnapshot[],
 ): Promise<{ view: RouterManagementView | undefined; snapshots?: readonly VirtualAccountSnapshot[] }> {
-  if (!view) {
+  if (!view && (!snapshots || snapshots.length === 0)) {
     return { view: undefined };
   }
-  const unnamed = unnamedRouterAccountRefs(view);
+  const unnamed = snapshots ? unnamedSnapshotAccountRefs(snapshots) : unnamedRouterAccountRefs(view);
   if (unnamed.length === 0) {
-    return { view };
+    return { view, ...(snapshots ? { snapshots } : {}) };
   }
   const record = (deps.getProvider ?? getProviderDefault)(provider);
   if (!hasRouterAutoNamingConsent(record)) {
-    return { view };
+    return { view, ...(snapshots ? { snapshots } : {}) };
   }
   const meta = readRouterPanelMeta(record?.meta);
   const root = normalizeRouterUpstreamRootUrl(record?.baseUrl);
   if (!meta?.managementKeyVaultItemId || !root) {
-    return { view };
+    return { view, ...(snapshots ? { snapshots } : {}) };
   }
   const id = provider.trim().toLowerCase();
   const state = autoStateFor(id, `${meta.managementKeyVaultItemId}\u0000${root}`);
   const candidates = unnamed.filter((ref) => !state.unwritableRefs.has(ref));
   if (candidates.length === 0) {
-    return { view };
+    return { view, ...(snapshots ? { snapshots } : {}) };
   }
   const now = (deps.now ?? Date.now)();
   if (state.lastAttemptAt !== undefined && now - state.lastAttemptAt < ROUTER_AUTO_NAME_FLOOR_MS) {
     const hasNewCandidate = !state.lastFailed && candidates.some((ref) => !state.lastAttemptRefs.has(ref));
     if (!hasNewCandidate) {
-      return { view };
+      return { view, ...(snapshots ? { snapshots } : {}) };
     }
   }
   state.lastAttemptAt = now;
@@ -591,7 +593,7 @@ export async function autoNameAdapterAccountsAfterRead(
         requireConsent: true,
         skipRefresh: true,
         excludeRefs: state.unwritableRefs,
-        initialView: view,
+        ...(snapshots ? { initialSnapshots: snapshots } : { initialView: view }),
       },
       {
         onVerifiedSnapshots: (snaps) => {

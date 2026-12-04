@@ -33,7 +33,6 @@ import { evaluateStoredCredentialEligibility, resolveTokenExpiryState } from "..
 import { profileRoutabilityOfKind, servedKindsOfStoredProfile } from "../auth-profiles/routability.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { normalizeProviderId } from "../provider-id.js";
-import { isRouterDerivedProfile } from "./router-management-view.js";
 import { getProvider, type ProviderRecord, readProviders } from "./store.js";
 
 /** What the operator switched off outside the auth store, and when it is asked. */
@@ -102,7 +101,8 @@ export function isOwnChatAccount(store: AuthProfileStore, profileId: string): bo
   ) {
     return false;
   }
-  if (isRouterDerivedProfile(store.profiles, profileId)) {
+  const legacyFrom = credential.metadata?.routerDerivedFrom?.trim();
+  if (legacyFrom && legacyFrom !== profileId && Object.hasOwn(store.profiles, legacyFrom)) {
     return false;
   }
   return servedKindsOfStoredProfile(store, profileId).includes("chat");

@@ -9,8 +9,8 @@ import {
   resolveRouterModelMapping,
   type RouterCanonicalModelRow,
   type RouterCatalogueLookup,
-} from "./router-model-map.js";
-import type { DiscoveredRouterModelRaw, RouterModelMapConfig } from "./router-provider.types.js";
+} from "./src/router-model-map.js";
+import type { DiscoveredRouterModelRaw, RouterModelMapConfig } from "../../src/agents/providers/router-provider.types.js";
 
 const tempDirs: string[] = [];
 

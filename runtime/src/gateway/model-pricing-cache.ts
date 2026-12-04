@@ -11,7 +11,7 @@ import {
   getDiscoveredModelMetadata,
   normalizeVerifiedCanonicalRef,
 } from "../agents/providers/discovered-model-metadata.js";
-import { splitCanonicalRef } from "../agents/providers/router-model-map.js";
+import { splitCanonicalRef } from "../agents/providers/discovered-model-metadata.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { registerMaintenanceJob } from "./maintenance-scheduler.js";

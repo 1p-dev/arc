@@ -1,13 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { resolvePlayerOneStateDir } from "../../canon/paths.js";
-import type { ModelApi, ModelCapabilityGrade, ModelDefinitionConfig } from "../../config/types.models.js";
-import {
-  SELF_HOSTED_DEFAULT_CONTEXT_WINDOW,
-  SELF_HOSTED_DEFAULT_COST,
-  SELF_HOSTED_DEFAULT_MAX_TOKENS,
-} from "../self-hosted-provider-defaults.js";
-import { getOwnWireBaseUrl, isSupportedModelApi } from "./router-origin-guard.js";
+import type { ModelApi, ModelCapabilityGrade, ModelDefinitionConfig } from "player-one/plugin-sdk/provider-models";
 import type {
   DiscoveredRouterModelRaw,
   EnrichedRouterModel,
@@ -17,7 +10,43 @@ import type {
   RouterModelMapEntry,
   RouterModelMapMatchers,
   RouterModelMappingStatus,
-} from "./router-provider.types.js";
+} from "player-one/plugin-sdk/router-provider";
+import { resolveStateDir } from "player-one/plugin-sdk/state-paths";
+
+const SELF_HOSTED_DEFAULT_CONTEXT_WINDOW = 128000;
+const SELF_HOSTED_DEFAULT_MAX_TOKENS = 8192;
+const SELF_HOSTED_DEFAULT_COST: ModelDefinitionConfig["cost"] = {
+  input: 0,
+  output: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
+};
+
+const SUPPORTED_MODEL_API_MAP: Record<ModelApi, true> = {
+  "openai-completions": true,
+  "openai-responses": true,
+  "openai-codex-responses": true,
+  "anthropic-messages": true,
+  "google-generative-ai": true,
+  "github-copilot": true,
+  "bedrock-converse-stream": true,
+  ollama: true,
+};
+
+function isSupportedModelApi(value: unknown): value is ModelApi {
+  return typeof value === "string" && Object.hasOwn(SUPPORTED_MODEL_API_MAP, value);
+}
+
+function getOwnWireBaseUrl(
+  wireBaseUrls: Partial<Record<ModelApi, string>> | undefined,
+  api: string | undefined,
+): string | undefined {
+  if (!wireBaseUrls || !isSupportedModelApi(api) || !Object.hasOwn(wireBaseUrls, api)) {
+    return undefined;
+  }
+  const value = wireBaseUrls[api];
+  return typeof value === "string" ? value : undefined;
+}
 
 /** Subset of curated model metadata needed to enrich a router-discovered model. */
 export type RouterCanonicalModelRow = {
@@ -460,10 +489,7 @@ export function parseRouterModelMapConfig(raw: unknown): RouterModelMapConfig | 
 }
 
 /** Resolve `$PLAYER_ONE_STATE_DIR/router-model-maps/<providerId>.json`, refusing traversal. */
-export function operatorRouterModelMapPath(
-  providerId: string,
-  stateDir = resolvePlayerOneStateDir(),
-): string | undefined {
+export function operatorRouterModelMapPath(providerId: string, stateDir = resolveStateDir()): string | undefined {
   const trimmed = providerId.trim();
   if (!SAFE_PROVIDER_FILE.test(trimmed)) {
     return undefined;
@@ -474,7 +500,7 @@ export function operatorRouterModelMapPath(
 /** Read an operator's local router model-map override file, or undefined if absent/invalid. */
 export function readOperatorRouterModelMap(
   providerId: string,
-  stateDir = resolvePlayerOneStateDir(),
+  stateDir = resolveStateDir(),
 ): RouterModelMapConfig | undefined {
   const filePath = operatorRouterModelMapPath(providerId, stateDir);
   if (!filePath) {

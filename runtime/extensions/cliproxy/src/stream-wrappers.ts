@@ -6,9 +6,8 @@ import {
   createCliProxyStreamWrapper as createSharedCliProxyStreamWrapper,
   createCliProxyTraceCaptureWrapper,
   resolveCliProxyAffinityKey,
-  stripRouterAccountPrefix,
-  withRouterAccountPrefix,
 } from "player-one/plugin-sdk/router-provider";
+import { stripRouterAccountPrefix, withRouterAccountPrefix } from "./router-account-prefix.js";
 
 export { applyCliProxySessionAffinity, resolveCliProxyAffinityKey };
 

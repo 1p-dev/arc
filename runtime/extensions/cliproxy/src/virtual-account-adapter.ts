@@ -22,6 +22,7 @@ import {
 import { isLocalCliProxyRoot, requestCliProxyManagement, resolveCliProxyManagementRoot } from "./management-api.js";
 import { readCliProxyManagement } from "./management-read.js";
 import { assignCliProxyAccountPrefixes } from "./management-write.js";
+import { dropRouterPrefixedCopies } from "./router-prefixed-ids.js";
 import { fetchCliProxyAccountUsageSnapshot, fetchCliProxyRouterObservedAccountUsageSnapshot } from "./vendor-usage.js";
 import {
   classifyCliProxyWireError,
@@ -685,6 +686,10 @@ export function createCliProxyVirtualAccountAdapter(): VirtualAccountAdapter {
       } finally {
         clearTimeout(timer);
       }
+    },
+
+    filterDiscoveredModels<T extends { id: string }>(rows: readonly T[]): T[] {
+      return dropRouterPrefixedCopies(rows);
     },
   };
 }

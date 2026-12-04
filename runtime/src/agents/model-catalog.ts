@@ -22,7 +22,7 @@ import {
   normalizeVerifiedCanonicalRef,
   syncConfiguredModelMetadata,
 } from "./providers/discovered-model-metadata.js";
-import { splitCanonicalRef } from "./providers/router-model-map.js";
+import { splitCanonicalRef } from "./providers/discovered-model-metadata.js";
 import type {
   RouterModelBilling,
   RouterModelMappingStatus,

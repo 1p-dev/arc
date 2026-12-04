@@ -12,11 +12,6 @@ import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
 import { buildAllowedModelSet, modelKey, resolveThinkingDefault } from "../../agents/model-selection.js";
 import { collectChatRowDecisions, collectNotRoutableAnnotations } from "../../agents/not-routable-annotation.js";
 import { getCatalogChangeGeneration } from "../../agents/providers/events.js";
-import {
-  listRouterUpstreams,
-  routerUpstreamsRevision,
-  summarizeRouterUpstream,
-} from "../../agents/providers/router-upstreams.js";
 import { providersStoreRevision } from "../../agents/providers/store.js";
 import { collectRoutedModelKeys } from "../../agents/routing/router.js";
 import { routingStoreRevision } from "../../agents/routing/store.js";
@@ -95,7 +90,6 @@ type ModelsListCacheEntry = {
   catalogChangeGeneration: number;
   routingRevision: number;
   providersRevision: number;
-  routerUpstreamsRevision: number;
   authGeneration: number;
   authFileStamp: string;
   expiresAtMs: number;
@@ -237,14 +231,7 @@ function listModels(catalog: ModelCatalogEntry[], cfg: PlayerOneConfig, agentDir
       ...(testModelByProvider?.get(entry.provider) === entry.id ? { testModel: true } : {}),
     };
   });
-  // What is behind each router that has rows here: one declaration per router, which rows name by id. Each
-  // upstream says how many accounts it has and the worst state among them, never the accounts (their labels are
-  // emails, and agents' tools read this list); Accounts and usage read the full accounts from core.
-  const listedProviders = new Set(models.map((model) => model.provider.toLowerCase()));
-  const routers = listRouterUpstreams()
-    .filter((router) => listedProviders.has(router.provider))
-    .map((router) => ({ provider: router.provider, upstreams: router.upstreams.map(summarizeRouterUpstream) }));
-  return { models, ...(routers.length > 0 ? { routers } : {}) };
+  return { models };
 }
 
 function listModelsCached(catalog: ModelCatalogEntry[], poolId?: string): ModelsListPayload {
@@ -256,7 +243,6 @@ function listModelsCached(catalog: ModelCatalogEntry[], poolId?: string): Models
   const catalogChangeGeneration = getCatalogChangeGeneration();
   const routingRevision = routingStoreRevision();
   const providersRevision = providersStoreRevision();
-  const upstreamsRevision = routerUpstreamsRevision();
   const authGeneration = getAuthProfileStoreGeneration();
   const authFileStamp = getAuthProfileStoreFileStamp(agentDir, now);
   const cached = cache.entry;
@@ -272,7 +258,6 @@ function listModelsCached(catalog: ModelCatalogEntry[], poolId?: string): Models
     cached.catalogChangeGeneration === catalogChangeGeneration &&
     cached.routingRevision === routingRevision &&
     cached.providersRevision === providersRevision &&
-    cached.routerUpstreamsRevision === upstreamsRevision &&
     cached.authGeneration === authGeneration &&
     cached.authFileStamp === authFileStamp
   ) {
@@ -296,7 +281,6 @@ function listModelsCached(catalog: ModelCatalogEntry[], poolId?: string): Models
       catalogChangeGeneration: getCatalogChangeGeneration(),
       routingRevision: routingStoreRevision(),
       providersRevision: providersStoreRevision(),
-      routerUpstreamsRevision: routerUpstreamsRevision(),
       authGeneration: getAuthProfileStoreGeneration(),
       authFileStamp,
       expiresAtMs,

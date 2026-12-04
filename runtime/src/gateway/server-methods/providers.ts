@@ -26,10 +26,10 @@ import {
   providerCredentialCheck,
 } from "../../agents/providers/connect-checks.js";
 import { discoverProviderModels } from "../../agents/providers/discover.js";
-import { pruneDiscoveredRowsToLiveRouters } from "../../agents/providers/discoverable-routers.js";
 import {
   clearProviderDiscoveryBackoff,
   forgetProviderDiscovery,
+  pruneDiscoveredRowsToLiveRouters,
   refreshProviderDiscovery,
   resolveProviderApiKeyFromAuthStore,
 } from "../../agents/providers/discovery-cache.js";

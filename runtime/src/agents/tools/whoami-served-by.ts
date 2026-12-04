@@ -18,9 +18,11 @@
 
 import { resolveSessionFile, type SessionMeta } from "../../sessions/session-files.js";
 import { readTranscriptTailText } from "../../sessions/transcript-tail-text.js";
+import { ensureAuthProfileStore } from "../auth-profiles/store.js";
+import { isVirtualAccountCredential } from "../auth-profiles/virtual-account-fields.js";
 import { isCliProxyRouterTrace, type CliProxyRouterTrace } from "../providers/cliproxy-trace.js";
 import type { RouterUpstream } from "../providers/router-provider.types.js";
-import { getRouterUpstreams } from "../providers/router-upstreams.js";
+import { getAdapterSnapshots } from "../providers/virtual-account-adapter.js";
 
 export type WhoamiServedBy = {
   /** The router's provider id, e.g. "cliproxy". */
@@ -42,12 +44,108 @@ export type WhoamiServedByDeps = {
 export const ACCOUNT_NO_LONGER_LISTED = "an account the router no longer lists";
 export const ACCOUNT_NOT_REPORTED = "an account the router does not report";
 
+function virtualAccountUpstreamsFor(routerProvider: string): readonly RouterUpstream[] | undefined {
+  const key = routerProvider.trim().toLowerCase();
+  if (!key) {
+    return undefined;
+  }
+  const byProvider = new Map<string, RouterUpstream>();
+  const seenRefs = new Set<string>();
+  const addEntry = (entry: {
+    provider: string;
+    kind: "subscription" | "api" | "included" | "unknown";
+    ref: string;
+    label: string;
+    plan?: string;
+    status: "active" | "disabled" | "needs-sign-in" | "blocked" | "error";
+    models: string[];
+  }) => {
+    if (seenRefs.has(entry.ref)) {
+      return;
+    }
+    seenRefs.add(entry.ref);
+    const id = entry.provider.trim().toLowerCase();
+    const existing = byProvider.get(id);
+    if (existing) {
+      existing.accounts.push({ ref: entry.ref, label: entry.label, status: entry.status });
+      for (const m of entry.models) {
+        if (!existing.models.includes(m)) {
+          existing.models.push(m);
+        }
+      }
+      return;
+    }
+    byProvider.set(id, {
+      id,
+      company: id,
+      kind: entry.kind,
+      label: entry.plan ?? id,
+      ...(entry.plan ? { plan: entry.plan } : {}),
+      source: "management",
+      accounts: [{ ref: entry.ref, label: entry.label, status: entry.status }],
+      models: [...entry.models],
+    });
+  };
+
+  try {
+    const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+    for (const credential of Object.values(store.profiles ?? {})) {
+      if (!isVirtualAccountCredential(credential)) {
+        continue;
+      }
+      if (
+        credential.via.adapter.trim().toLowerCase() !== key &&
+        !credential.via.connectionProfileId.toLowerCase().startsWith(`${key}:`)
+      ) {
+        continue;
+      }
+      const status =
+        credential.display?.status === "disabled_upstream"
+          ? "disabled"
+          : credential.display?.status === "sign_in_failed"
+            ? "needs-sign-in"
+            : "active";
+      addEntry({
+        provider: credential.provider,
+        kind: credential.accountKind,
+        ref: credential.via.ref,
+        label: credential.metadata?.displayName?.trim() || credential.display?.email || credential.via.prefix,
+        plan: credential.display?.plan,
+        status,
+        models: credential.servedModels,
+      });
+    }
+  } catch {
+    // Fail-open when store is unavailable.
+  }
+
+  for (const snap of getAdapterSnapshots(routerProvider) ?? []) {
+    const status =
+      snap.display?.status === "disabled_upstream"
+        ? "disabled"
+        : snap.display?.status === "sign_in_failed"
+          ? "needs-sign-in"
+          : "active";
+    addEntry({
+      provider: snap.provider,
+      kind: snap.accountKind,
+      ref: snap.ref,
+      label: snap.display?.email || snap.prefix || snap.ref,
+      plan: snap.display?.plan,
+      status,
+      models: snap.servedModels,
+    });
+  }
+  const out = [...byProvider.values()];
+  return out.length > 0 ? out : undefined;
+}
+
 const defaultDeps: WhoamiServedByDeps = {
   readTail: async (sessionKey, meta) => {
     const file = await resolveSessionFile(meta, sessionKey);
     return file ? readTranscriptTailText(file) : undefined;
   },
-  getUpstreams: getRouterUpstreams,
+  getUpstreams: virtualAccountUpstreamsFor,
 };
 
 /** The newest assistant message in transcript text that carries a valid router trace, with its router. */

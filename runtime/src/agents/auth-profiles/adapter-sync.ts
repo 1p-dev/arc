@@ -24,12 +24,12 @@ import { guardRouterManagementFetch } from "../../gateway/router-panel/managemen
 import { resolveRouterManagementUsageKey } from "../../gateway/router-panel/usage-key.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
-import { carriesRouterDerivedMarker, isRouterDerivedProfile } from "../providers/router-management-view.js";
 import type { RouterManagementView } from "../providers/router-provider.types.js";
-import { isRouterAccountPrefix } from "../providers/router-upstreams.js";
 import { getProvider, type ProviderRecord } from "../providers/store.js";
 import {
   getVirtualAccountAdapter,
+  isValidAdapterPrefix,
+  setAdapterSnapshots,
   virtualAccountProfileId,
   type AdapterConnectionContext,
   type VirtualAccountAdapter,
@@ -45,6 +45,8 @@ import {
 } from "../routing/pools-store.js";
 import { readRoutingTable, retargetRoutingReferences, type RoutingReferenceRewrite } from "../routing/store.js";
 import {
+  hasLegacyRouterDerivedLink,
+  hasLegacyRouterDerivedMarker,
   hasLegacyRouterDerivedProfiles,
   listLegacyRouterDerivedProfiles,
   migrateVirtualAccountsIfNeeded,
@@ -87,7 +89,7 @@ export function isVirtualOrRouterDerivedProfile(
   if (isVirtualAccountCredential(entry)) {
     return true;
   }
-  return isRouterDerivedProfile(profiles, profileId);
+  return hasLegacyRouterDerivedLink(profiles, profileId);
 }
 
 /** All synced virtual accounts (and any unmigrated legacy derived accounts) tied to `connectionProfileId`. */
@@ -105,7 +107,7 @@ export function virtualAccountProfilesOf(store: AuthProfileStore, connectionProf
     }
     if (
       virtualAccountConnectionOf(credential) === target &&
-      isRouterDerivedProfile(profiles as Record<string, unknown>, profileId)
+      hasLegacyRouterDerivedLink(profiles as Record<string, unknown>, profileId)
     ) {
       out.push(profileId);
     }
@@ -129,7 +131,7 @@ export function adapterConnectionProfileId(
       normalizeProviderIdForAuth(credential.provider) === providerKey &&
       credential.type === "api_key" &&
       !isVirtualAccountCredential(credential) &&
-      !carriesRouterDerivedMarker(credential) &&
+      !hasLegacyRouterDerivedMarker(credential) &&
       !excludeIds.has(profileId),
   );
   if (own.length === 1) {
@@ -909,6 +911,9 @@ export async function syncAdapterAccounts(
       return undefined;
     }
   }
+
+  // Record latest listed snapshots for panel status & naming confirm prompts.
+  setAdapterSnapshots(providerId, snapshots);
 
   // Feed adapter-reported model effort definitions (e.g. Antigravity) into the virtual-account synthesizer cache.
   for (const snap of snapshots) {

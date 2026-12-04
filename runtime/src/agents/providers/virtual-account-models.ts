@@ -14,7 +14,6 @@ import type { AuthProfileStore, VirtualAccountCredential } from "../auth-profile
 import { isVirtualAccountCredential } from "../auth-profiles/virtual-account-fields.js";
 import { normalizeProviderId } from "../provider-id.js";
 import { setDiscoveredModelMetadata } from "./discovered-model-metadata.js";
-import { getRouterManagementView } from "./router-management-view.js";
 import type { RouterModelEffortDefinition } from "./router-provider.types.js";
 import { readProviders } from "./store.js";
 import type { VirtualAccountModelEffort } from "./virtual-account-adapter.js";
@@ -307,22 +306,6 @@ function lookupEffortDefinition(params: {
       const hit = cached.get(key);
       if (hit) {
         return hit;
-      }
-    }
-  }
-
-  if (params.connectionProviderId) {
-    const view = getRouterManagementView(params.connectionProviderId);
-    const defs =
-      normProvider === "google-antigravity"
-        ? view?.modelDefinitions?.antigravity
-        : view?.modelDefinitions?.[normProvider];
-    if (defs) {
-      for (const key of keys) {
-        const hit = defs.find((entry) => entry.id.trim().toLowerCase() === key);
-        if (hit) {
-          return { levels: hit.levels, zeroAllowed: hit.zeroAllowed };
-        }
       }
     }
   }

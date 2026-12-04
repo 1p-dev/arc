@@ -6,7 +6,7 @@ import {
   type CuratedModel,
 } from "player-one/plugin-sdk/curated-models";
 import type { ModelApi } from "player-one/plugin-sdk/provider-models";
-import type { RouterCanonicalModelRow, RouterCatalogueLookup } from "player-one/plugin-sdk/router-provider";
+import type { RouterCanonicalModelRow, RouterCatalogueLookup } from "./router-model-map.js";
 
 /**
  * Canonical maker providers searched for unique bare-id matches (plan.md §3.3).

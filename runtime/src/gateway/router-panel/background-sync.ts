@@ -18,8 +18,7 @@ import {
   resolveVirtualAccountAdapterForProvider,
   syncAdapterAccounts,
 } from "../../agents/auth-profiles/adapter-sync.js";
-import { isDiscoverableProvider } from "../../agents/providers/discoverable-routers.js";
-import { syncRouterProviderBackground } from "../../agents/providers/discovery-cache.js";
+import { isDiscoverableProvider, syncRouterProviderBackground } from "../../agents/providers/discovery-cache.js";
 import { type ProviderRecord, readProviders } from "../../agents/providers/store.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { MaintenanceJob } from "../maintenance-scheduler.js";

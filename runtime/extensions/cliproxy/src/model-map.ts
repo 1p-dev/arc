@@ -1,5 +1,16 @@
 import { lstatSync, readFileSync } from "node:fs";
 import type { ModelApi, ModelDefinitionConfig } from "player-one/plugin-sdk/provider-models";
+import type {
+  EnrichedRouterModel,
+  ProviderEnrichDiscoveredModelsContext,
+  RouterCapabilityReport,
+  RouterCostMode,
+  RouterModelBilling,
+  RouterModelMapConfig,
+  RouterModelMapEntry,
+} from "player-one/plugin-sdk/router-provider";
+import defaultModelMapJson from "../model-map.json" with { type: "json" };
+import { createCuratedRouterCatalogueLookup } from "./catalogue-lookup.js";
 import {
   exportCliProxyModelAliases,
   operatorRouterModelMapPath,
@@ -7,17 +18,9 @@ import {
   resolveRouterModelMapping,
   splitCanonicalRef,
   stripRouterThinkingSuffix,
-  type EnrichedRouterModel,
-  type ProviderEnrichDiscoveredModelsContext,
-  type RouterCapabilityReport,
   type RouterCatalogueLookup,
-  type RouterCostMode,
-  type RouterModelBilling,
-  type RouterModelMapConfig,
-  type RouterModelMapEntry,
-} from "player-one/plugin-sdk/router-provider";
-import defaultModelMapJson from "../model-map.json" with { type: "json" };
-import { createCuratedRouterCatalogueLookup } from "./catalogue-lookup.js";
+} from "./router-model-map.js";
+import { dropRouterPrefixedCopies } from "./router-prefixed-ids.js";
 import { readCliProxyUpstreamChannel } from "./upstreams.js";
 import { buildCliProxyWireBaseUrls } from "./wires.js";
 
@@ -572,9 +575,10 @@ export function enrichCliProxyDiscoveredModels(
     operatorEntriesById.set(entry.routerId.trim().toLowerCase(), entry);
   }
 
-  const listedIds = new Set(ctx.models.map((raw) => raw.id.trim().toLowerCase()));
+  const plainModels = dropRouterPrefixedCopies(ctx.models);
+  const listedIds = new Set(plainModels.map((raw) => raw.id.trim().toLowerCase()));
 
-  return ctx.models.map((rawModel) => {
+  return plainModels.map((rawModel) => {
     const safeDefaultApi = parseCliProxyWire(ctx.defaultApi) ?? "openai-completions";
     const channel = readCliProxyUpstreamChannel(rawModel);
     const mappedRaw = resolveRouterModelMapping({
