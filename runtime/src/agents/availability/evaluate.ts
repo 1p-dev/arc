@@ -17,16 +17,16 @@
 
 import { type AccountKind, accountKindOf } from "../../canon/account-kind.js";
 import {
-  type AgentDisable,
-  isProviderSwitchedOff,
-  resolveOperatorDisabledProviderIds,
-} from "../../canon/availability.js";
-import {
   type AvailabilityAccountInput,
   type AvailabilityQuery,
   type AvailabilityVerdict,
   decideAvailabilityVerdict,
 } from "../../canon/availability-verdict.js";
+import {
+  type AgentDisable,
+  isProviderSwitchedOff,
+  resolveOperatorDisabledProviderIds,
+} from "../../canon/availability.js";
 import { billingPhraseOfRow, credentialDrawsPaidExtra, phraseCanBill } from "../../canon/billing-phrase.js";
 import { isModelRefusedByAccount } from "../../canon/model-account-refusal.js";
 import type { ModelSwitch } from "../../canon/model-routability.js";
@@ -205,9 +205,7 @@ function resolveActivePool(params: {
   // When `account_pools` is unseeded (no Default Pool row yet), fall back cleanly to
   // a synthetic Default Pool ordered from legacy `providerOrder` + per-provider `order`.
   const defaultPool =
-    params.requestedPoolId === DEFAULT_ACCOUNT_POOL_ID
-      ? undefined
-      : safeReadPool(DEFAULT_ACCOUNT_POOL_ID, params.deps);
+    params.requestedPoolId === DEFAULT_ACCOUNT_POOL_ID ? undefined : safeReadPool(DEFAULT_ACCOUNT_POOL_ID, params.deps);
   if (!defaultPool) {
     const accountOrder = buildDefaultPoolAccountOrder({
       providerOrder: safeReadLegacyProviderOrder(params.deps),
@@ -360,7 +358,9 @@ function buildAccountInput(params: {
     const adapter = params.getAdapter(cred.via.adapter);
     if (adapter) {
       const health = adapter.connectionHealth(cred.via.connectionProfileId, params.now);
-      connectionHealth = health.healthy ? { healthy: true } : { healthy: false, until: health.until, reason: health.reason };
+      connectionHealth = health.healthy
+        ? { healthy: true }
+        : { healthy: false, until: health.until, reason: health.reason };
     }
     upstreamStatus = cred.display?.status;
   } else {
@@ -399,8 +399,7 @@ function buildAccountInput(params: {
       (params.store.accountYesSince !== undefined && storedPlace !== "not_routable"));
 
   const modelCooldown = getActiveModelCooldown(params.store, params.profileId, modelId, params.now);
-  const credentialExpiresAt =
-    cred.type === "oauth" || cred.type === "token" ? cred.expires : undefined;
+  const credentialExpiresAt = cred.type === "oauth" || cred.type === "token" ? cred.expires : undefined;
 
   return {
     profileId: params.profileId,
@@ -430,10 +429,7 @@ function buildAccountInput(params: {
  * Reads only in-memory / point-queried state (zero full scans) and delegates all verdict
  * rules to `canon/availability-verdict.ts`.
  */
-export function evaluateAvailability(
-  query: AvailabilityQuery,
-  deps?: EvaluateAvailabilityDeps,
-): AvailabilityVerdict {
+export function evaluateAvailability(query: AvailabilityQuery, deps?: EvaluateAvailabilityDeps): AvailabilityVerdict {
   const rawNow = query.now ?? deps?.now?.() ?? Date.now();
   const now = Number.isFinite(rawNow) ? rawNow : Date.now();
   const normalizedProvider = normalizeProviderIdForAuth(query.modelRef.provider);

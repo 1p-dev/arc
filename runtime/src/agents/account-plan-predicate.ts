@@ -90,10 +90,7 @@ export function accountKindForCredential(
   const hasVia = credential !== undefined && credential.via !== undefined && credential.via !== null;
   const base = hasVia
     ? parseVirtualAccountKind(credential.accountKind)
-    : accountKindOf(
-        curatedProviderBillingFacts(provider),
-        credential ? credentialPlanFacts(credential) : undefined,
-      );
+    : accountKindOf(curatedProviderBillingFacts(provider), credential ? credentialPlanFacts(credential) : undefined);
   if (ownerBilling) {
     const resolved = resolveOwnerBilling(ownerBilling, modelId);
     if (resolved.mode !== "not_set") {

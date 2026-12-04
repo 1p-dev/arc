@@ -113,9 +113,7 @@ export type AvailabilityVerdict = {
   accounts: AvailabilityAccountVerdict[];
 };
 
-export type AvailabilityConnectionHealthInput =
-  | { healthy: true }
-  | { healthy: false; until: number; reason?: string };
+export type AvailabilityConnectionHealthInput = { healthy: true } | { healthy: false; until: number; reason?: string };
 
 export type AvailabilityUpstreamStatus = "active" | "disabled_upstream" | "sign_in_failed" | "not_serving";
 
@@ -219,7 +217,11 @@ function evaluateSingleAccount(
   });
 
   if (canonAvail.state === "disabled" && (canonAvail.source === "operator" || canonAvail.source === "agent")) {
-    return { ...base, status: "disabled_account", ...(canonAvail.until !== undefined ? { retryAt: canonAvail.until } : {}) };
+    return {
+      ...base,
+      status: "disabled_account",
+      ...(canonAvail.until !== undefined ? { retryAt: canonAvail.until } : {}),
+    };
   }
   if (account.upstreamStatus === "disabled_upstream") {
     return { ...base, status: "disabled_upstream" };
@@ -229,7 +231,11 @@ function evaluateSingleAccount(
   }
   if (canonAvail.state === "disabled" && canonAvail.source === "failure") {
     if (isAuthFailureReason(canonAvail.reason)) {
-      return { ...base, status: "auth_expired", ...(canonAvail.until !== undefined ? { retryAt: canonAvail.until } : {}) };
+      return {
+        ...base,
+        status: "auth_expired",
+        ...(canonAvail.until !== undefined ? { retryAt: canonAvail.until } : {}),
+      };
     }
     if (isActiveFuture(canonAvail.until, now)) {
       return { ...base, status: "cooldown_account", retryAt: canonAvail.until };
@@ -241,7 +247,11 @@ function evaluateSingleAccount(
   if (account.upstreamStatus === "not_serving" || !account.servesKind || !account.servesModel) {
     return { ...base, status: "model_not_served_by_account" };
   }
-  if (account.connectionHealth && !account.connectionHealth.healthy && isActiveFuture(account.connectionHealth.until, now)) {
+  if (
+    account.connectionHealth &&
+    !account.connectionHealth.healthy &&
+    isActiveFuture(account.connectionHealth.until, now)
+  ) {
     return { ...base, status: "connection_unreachable", retryAt: account.connectionHealth.until };
   }
 
@@ -278,9 +288,7 @@ function evaluateSingleAccount(
 }
 
 function isTemporaryReason(reason: AvailabilityReasonCode): boolean {
-  return (
-    reason === "cooldown_account_model" || reason === "cooldown_account" || reason === "connection_unreachable"
-  );
+  return reason === "cooldown_account_model" || reason === "cooldown_account" || reason === "connection_unreachable";
 }
 
 function isPickableStatus(status: AvailabilityReasonCode, caller: AvailabilityCaller): boolean {
@@ -380,7 +388,10 @@ function toBreakdown(items: readonly EvaluatedAccount[]): AvailabilityAccountVer
   }));
 }
 
-function resolveDefaultBilling(input: AvailabilityEvaluationInput, accounts: readonly EvaluatedAccount[]): {
+function resolveDefaultBilling(
+  input: AvailabilityEvaluationInput,
+  accounts: readonly EvaluatedAccount[],
+): {
   billingPhrase: BillingPhrase;
   canBill: boolean;
 } {
@@ -501,12 +512,11 @@ export function decideAvailabilityVerdict(input: AvailabilityEvaluationInput): A
 
   let retryAt = primary.retryAt;
   if (reason === "disabled_account") {
-    const timed = evaluated
-      .filter((item) => item.status === "disabled_account")
-      .map((item) => item.retryAt);
-    retryAt = timed.length > 0 && timed.every((value): value is number => typeof value === "number")
-      ? Math.min(...timed)
-      : undefined;
+    const timed = evaluated.filter((item) => item.status === "disabled_account").map((item) => item.retryAt);
+    retryAt =
+      timed.length > 0 && timed.every((value): value is number => typeof value === "number")
+        ? Math.min(...timed)
+        : undefined;
   }
 
   return {

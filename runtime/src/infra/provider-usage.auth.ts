@@ -681,7 +681,9 @@ async function resolveVirtualAccountUsageAuths(params: {
     const key = await resolveManagementKey(connectionProviderId);
     const displayName = authProfileDisplayName(cred);
     const planLabel = cred.display?.plan;
-    const accountLabel = displayName ? `${displayName} · via ${cred.via.label}` : `${cred.via.prefix} · via ${cred.via.label}`;
+    const accountLabel = displayName
+      ? `${displayName} · via ${cred.via.label}`
+      : `${cred.via.prefix} · via ${cred.via.label}`;
 
     if (key.ok) {
       auths.push({

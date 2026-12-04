@@ -274,9 +274,7 @@ describe("canon/availability-verdict", () => {
 
   it("preserves registerAvailabilityFaultHook for Class-P drills while keeping operator disable supreme", () => {
     registerAvailabilityFaultHook(({ profileId }) =>
-      profileId === "anthropic:a1"
-        ? { state: "cooled", kind: "transient", until: NOW + 90_000 }
-        : null,
+      profileId === "anthropic:a1" ? { state: "cooled", kind: "transient", until: NOW + 90_000 } : null,
     );
 
     const injected = decideAvailabilityVerdict(

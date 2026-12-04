@@ -1,7 +1,10 @@
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
 import { describeProviderIssue, presentProviderIssue } from "../agents/providers/provider-issue.js";
 import { getRouterDerivedAccounts } from "../agents/providers/router-management-view.js";
-import { type AdapterConnectionContext, getVirtualAccountAdapter } from "../agents/providers/virtual-account-adapter.js";
+import {
+  type AdapterConnectionContext,
+  getVirtualAccountAdapter,
+} from "../agents/providers/virtual-account-adapter.js";
 import { hasInFlightOAuthRefresh, hasTerminalOAuthRefreshEvidence } from "../canon/availability.js";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 import { guardRouterManagementFetch } from "../gateway/router-panel/management-hold.js";

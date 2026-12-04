@@ -12,7 +12,10 @@ import {
   type VirtualAccountAdapter,
   type VirtualAccountVia,
 } from "../agents/providers/virtual-account-adapter.js";
-import { resetRouterManagementHoldsForTests, routerManagementHeldUntil } from "../gateway/router-panel/management-hold.js";
+import {
+  resetRouterManagementHoldsForTests,
+  routerManagementHeldUntil,
+} from "../gateway/router-panel/management-hold.js";
 
 const ROUTER_CLIENT_KEY = "test-router-client-key-never-direct"; // secret-scan-ok: inert fixture
 const MANAGEMENT_KEY = "test-router-management-key"; // secret-scan-ok: inert fixture
@@ -64,9 +67,7 @@ function makeVirtualProfile(overrides: Partial<VirtualAccountCredential> = {}): 
   };
 }
 
-function makeStubAdapter(
-  fetchAccountUsage: VirtualAccountAdapter["fetchAccountUsage"],
-): VirtualAccountAdapter {
+function makeStubAdapter(fetchAccountUsage: VirtualAccountAdapter["fetchAccountUsage"]): VirtualAccountAdapter {
   return {
     id: "cliproxy",
     listAccounts: async () => [],
