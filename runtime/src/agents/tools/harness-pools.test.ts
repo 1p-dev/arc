@@ -369,7 +369,7 @@ describe("the harness_pools tool's settings", () => {
         change: {
           kind: "harness-binding",
           harness: "antigravity",
-          harnessLabel: "Antigravity",
+          harnessLabel: "Antigravity CLI",
           defaultMachineId: "mac-studio",
         },
       }),
