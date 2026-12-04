@@ -12,7 +12,13 @@ import type { PlayerOneConfig } from "../config/config.js";
 import { resolveSessionFilePath, resolveSessionFilePathOptions, type SessionEntry } from "../config/sessions.js";
 import { diagnosticLogger as diag } from "../logging/diagnostic.js";
 import { refuseTranscriptLink } from "../sessions/transcript-file.js";
+import {
+  parsePinnedModelOverride,
+  resolvePayerAffinityProfiles,
+  resolveStoredSessionPinProfileId,
+} from "./auth-profiles/payer-affinity.js";
 import { resolveSessionAuthProfileOverride } from "./auth-profiles/session-override.js";
+import { ensureAuthProfileStore } from "./auth-profiles/store.js";
 import {
   createDirectProviderAccountFailureReporter,
   isAbortLikeError,
@@ -27,6 +33,7 @@ import { getActiveEmbeddedRunSnapshot } from "./pi-embedded-runner/runs.js";
 import { mapThinkingLevel } from "./pi-embedded-runner/utils.js";
 import { discoverAuthStorage, discoverModels } from "./pi-model-discovery.js";
 import { withStreamAuthProfileId } from "./providers/served-model-capture.js";
+import { resolveRoute } from "./routing/router.js";
 import { stripToolResultDetails } from "./session-transcript-repair.js";
 import { prepareModelForSimpleCompletion } from "./simple-completion-transport.js";
 
@@ -142,14 +149,16 @@ async function resolveRuntimeModel(params: {
   await ensurePlayerOneModelsJson(params.cfg, params.agentDir);
   const authStorage = discoverAuthStorage(params.agentDir);
   const modelRegistry = await discoverModels(authStorage, params.agentDir);
+  const parsedModelInput = parsePinnedModelOverride(params.model);
+  const cleanModelId = parsedModelInput.model || params.model;
   const model = resolveModelWithRegistry({
     provider: params.provider,
-    modelId: params.model,
+    modelId: cleanModelId,
     modelRegistry,
     cfg: params.cfg,
   });
   if (!model) {
-    throw new Error(`Unknown model: ${params.provider}/${params.model}`);
+    throw new Error(`Unknown model: ${params.provider}/${cleanModelId}`);
   }
 
   const authProfileId = await resolveSessionAuthProfileOverride({
@@ -173,6 +182,8 @@ type RunBtwSideQuestionParams = {
   agentDir: string;
   provider: string;
   model: string;
+  /** Optional hard payer-affinity allowlist for the side question. */
+  allowedProfileIds?: readonly string[];
   question: string;
   sessionEntry: SessionEntry;
   sessionStore?: Record<string, SessionEntry>;
@@ -252,10 +263,61 @@ export async function runBtwSideQuestion(params: RunBtwSideQuestionParams): Prom
     sessionKey: params.sessionKey,
     storePath: params.storePath,
   });
+  const allowedProfiles = (() => {
+    if (params.allowedProfileIds && params.allowedProfileIds.length > 0) {
+      return params.allowedProfileIds;
+    }
+    const pinnedProfileId =
+      parsePinnedModelOverride(params.model).profileId ??
+      resolveStoredSessionPinProfileId({
+        modelOverride: params.sessionEntry.modelOverride,
+        authProfileOverride: params.sessionEntry.authProfileOverride,
+        authProfileOverrideSource: params.sessionEntry.authProfileOverrideSource,
+      }) ??
+      (() => {
+        if (params.sessionEntry.modelOverride?.trim()) {
+          return undefined;
+        }
+        const route = resolveRoute({
+          cfg: params.cfg,
+          context: params.sessionKey ? { sessionId: params.sessionKey } : {},
+        });
+        if (
+          route.source !== "none" &&
+          route.primaryProfileId &&
+          route.primary.provider === model.provider &&
+          route.primary.model === model.id
+        ) {
+          return route.primaryProfileId;
+        }
+        return undefined;
+      })();
+    if (!pinnedProfileId) {
+      return undefined;
+    }
+    try {
+      return resolvePayerAffinityProfiles({
+        store: ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false }),
+        profileId: pinnedProfileId,
+        provider: model.provider,
+        modelId: model.id,
+        includeSameConnectionSiblings: true,
+      });
+    } catch {
+      return [pinnedProfileId];
+    }
+  })();
+  const scopedAuthProfileId =
+    authProfileId && (!allowedProfiles || allowedProfiles.includes(authProfileId)) ? authProfileId : undefined;
   const apiKeyInfo = await getApiKeyForModel({
     model,
     cfg: params.cfg,
-    profileId: authProfileId,
+    ...(allowedProfiles !== undefined ? { allowedProfiles } : {}),
+    ...(scopedAuthProfileId && (!allowedProfiles || allowedProfiles.length <= 1)
+      ? { profileId: scopedAuthProfileId }
+      : scopedAuthProfileId
+        ? { preferredProfile: scopedAuthProfileId }
+        : {}),
     agentDir: params.agentDir,
     routableFor: "chat",
   });

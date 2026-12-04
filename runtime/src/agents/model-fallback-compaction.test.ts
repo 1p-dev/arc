@@ -274,4 +274,26 @@ describe("compactions before a fallback candidate", () => {
     const bare: EmbeddedPiRunResult = { meta: { durationMs: 1 } };
     expect(withFallbackCompactions(bare, 2)).toBe(bare);
   });
+
+  it("forwards candidate.allowedProfileIds to the pre-turn compact callback", async () => {
+    const compact = vi.fn(async () => ({ ok: true, compacted: true }));
+    const controller = createModelFallbackCompactionController({
+      initialProjectedInputTokens: 100_000,
+      compact,
+    });
+    await controller.beforeUndersizedCandidate({
+      provider: "openai",
+      model: "gpt-5",
+      allowedProfileIds: ["openai:via:openrouter:work"],
+      contextWindowTokens: 8_000,
+      projectedInputTokens: 100_000,
+    });
+    expect(compact).toHaveBeenCalledWith(
+      expect.objectContaining({
+        provider: "openai",
+        model: "gpt-5",
+        allowedProfileIds: ["openai:via:openrouter:work"],
+      }),
+    );
+  });
 });

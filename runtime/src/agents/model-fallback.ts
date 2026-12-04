@@ -243,6 +243,8 @@ export type ModelFallbackRunOptions = {
 export type BeforeUndersizedCandidateParams = {
   provider: string;
   model: string;
+  /** Optional hard payer-affinity allowlist for this candidate, forwarded to pre-turn compaction. */
+  allowedProfileIds?: readonly string[];
   projectedInputTokens: number;
   contextWindowTokens: number;
 };
@@ -1779,6 +1781,7 @@ export async function runWithModelFallback<T>(params: {
           const compaction = await params.beforeUndersizedCandidate({
             provider: candidate.provider,
             model: candidate.model,
+            ...(candidate.allowedProfileIds ? { allowedProfileIds: candidate.allowedProfileIds } : {}),
             projectedInputTokens: requiredTokens,
             contextWindowTokens: candidateContextWindow,
           });

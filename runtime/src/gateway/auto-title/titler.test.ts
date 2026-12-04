@@ -443,4 +443,37 @@ describe("scheduleAutoTitle", () => {
     await flush();
     expect(readAutoTitleStateForTest().inFlight).toBe(0);
   });
+
+  it("parses @<viaProfileId> cleanly on pinned title fallbacks without garbling modelRef.model", async () => {
+    writeRoutingTable({
+      rules: [
+        {
+          id: "chat-titles-pinned",
+          when: [{ provider: "scope", value: "auto-title" }],
+          use: {
+            models: [
+              "player-one-dev-fake/echo-32k@player-one-dev-fake:work",
+              "player-one-dev-fake/echo-128k@player-one-dev-fake:backup",
+            ],
+          },
+        },
+      ],
+    });
+    flushRouterCaches();
+    completeSimpleText.mockRejectedValueOnce(new Error("primary busy"));
+
+    scheduleAutoTitle({ sessionKey: CHAT });
+    await flush();
+
+    expect(completeSimpleText.mock.calls[0]?.[0]).toMatchObject({
+      modelRef: { provider: "player-one-dev-fake", model: "echo-32k" },
+      profileId: "player-one-dev-fake:work",
+      allowedProfileIds: ["player-one-dev-fake:work"],
+    });
+    expect(completeSimpleText.mock.calls[1]?.[0]).toMatchObject({
+      modelRef: { provider: "player-one-dev-fake", model: "echo-128k" },
+      profileId: "player-one-dev-fake:backup",
+      allowedProfileIds: ["player-one-dev-fake:backup"],
+    });
+  });
 });

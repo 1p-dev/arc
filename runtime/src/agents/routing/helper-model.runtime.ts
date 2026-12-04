@@ -63,10 +63,12 @@ export function ruleTargetsScope(when: readonly RoutingPredicate[] | undefined, 
 
 /** A job's model and the rest of its chain, as helper entries. */
 function chainOf(job: JobModel): RoutedChain {
-  const entry = ({ ref, thinking }: JobModelEntry): HelperEntry => ({
+  const entry = ({ ref, thinking, profileId, allowedProfileIds }: JobModelEntry): HelperEntry => ({
     provider: ref.provider,
     model: ref.model,
     ...(thinking ? { level: thinking } : {}),
+    ...(profileId ? { profileId } : {}),
+    ...(allowedProfileIds ? { allowedProfileIds } : {}),
   });
   const next = (job.fallbacks ?? []).map(entry);
   return { ...entry(job), ...(next.length > 0 ? { next } : {}) };

@@ -18,6 +18,7 @@
 
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
+import { resolvePayerAffinityProfilesForSet } from "../../agents/auth-profiles/payer-affinity.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { harnessRunsOnPlan, routableHarnessRef } from "../../agents/harness-model.js";
 import { requireProtocolProxyModelSource } from "../../agents/protocol-proxy-model-source.js";
@@ -287,12 +288,45 @@ export async function readHarnessEndpointModels(params: {
     candidates.pinned || !reachable.includes(main)
       ? []
       : reachable.map((candidate) => `${candidate.provider}/${candidate.id}`);
+  const profilePins = (() => {
+    const out: Record<string, string[]> = {};
+    const storeForPins =
+      params.store ??
+      (() => {
+        try {
+          return ensureAuthProfileStore(resolvePlayerOneCodingAgentDir());
+        } catch {
+          return null;
+        }
+      })();
+    for (const provider of candidates.providers) {
+      const relevant = candidates.pinned
+        ? candidates.pinned.provider === provider
+          ? [candidates.pinned]
+          : []
+        : reachable.filter((candidate) => candidate.provider === provider);
+      if (relevant.length === 0 || relevant.some((candidate) => !candidate.profileId)) {
+        continue;
+      }
+      const allowed = resolvePayerAffinityProfilesForSet({
+        store: storeForPins,
+        profileIds: relevant.map((candidate) => candidate.profileId!),
+        provider,
+        includeSameConnectionSiblings: true,
+      });
+      if (allowed.length > 0) {
+        out[provider] = allowed;
+      }
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+  })();
   return {
     main: main.id,
     provider: main.provider,
     ...(main.thinking ? { thinking: main.thinking } : {}),
     served,
     ...profile,
+    ...(profilePins ? { profilePins } : {}),
     ...(surface && surface !== own ? { surface } : {}),
     ...(chain.length > 1 ? { chain } : {}),
   };

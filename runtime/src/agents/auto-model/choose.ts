@@ -98,6 +98,8 @@ export type AutoModelOutcome =
       key: string;
       provider: string;
       model: string;
+      /** Optional `@profileId` payer-affinity pin carried from the matched route or narrowed Auto entry. */
+      profileId?: string;
       /**
        * The level to write as the chat's own: Auto's effort, when it differs
        * from the level the run would take with none (routing's, for a model
@@ -148,12 +150,14 @@ export interface AutoWorkChoice {
   serve:
     | {
         /** The route's first model; `thinking` is the level its entry carries, `effort` the model's ladder. */
-        pin: { provider: string; model: string; thinking?: EffortLevel; effort?: EffortSpec };
+        pin: { provider: string; model: string; profileId?: string; thinking?: EffortLevel; effort?: EffortSpec };
       }
     | {
         among: readonly AutoModelChoice[];
         /** The levels the route's entries carry, by model key. */
         thinking?: Readonly<Record<string, EffortLevel>>;
+        /** Optional `@profileId` payer-affinity pins carried by listed Auto entries, by bare model key. */
+        profiles?: Readonly<Record<string, string>>;
       };
 }
 
@@ -169,6 +173,8 @@ export interface AutoChooseParams {
   workRoutes?: readonly AutoWorkChoice[];
   /** The levels the chat's own route's entries carry, by model key. */
   routeThinking?: Readonly<Record<string, EffortLevel>>;
+  /** Optional `@profileId` payer-affinity pins carried by the chat's own narrowed Auto entries, by bare model key. */
+  routeProfiles?: Readonly<Record<string, string>>;
   /**
    * The level a run of this model would take with no level of the chat's own,
    * given the level a chain entry carries for it (canon/thinking-precedence.ts
@@ -358,7 +364,7 @@ export async function chooseAutoModel(
   const via = matched ? { route: { scope: matched.scope, ruleId: matched.ruleId } } : {};
   const answeredBy = { decidedBy, ...(result.chat ? { chat: true as const } : {}), latencyMs: result.latencyMs };
   if (matched && "pin" in matched.serve && workAnswer?.type === "choice") {
-    const { provider, model, effort: spec } = matched.serve.pin;
+    const { provider, model, profileId, effort: spec } = matched.serve.pin;
     const chosenEffort = effortFor(params, { provider, model }, spec, matched.serve.pin.thinking, effort);
     const probability = winnerProbability(workAnswer);
     return {
@@ -366,6 +372,7 @@ export async function chooseAutoModel(
       key: `${provider}/${model}`,
       provider,
       model,
+      ...(profileId ? { profileId } : {}),
       ...chosenEffort,
       probability,
       ranked: [{ key: `${provider}/${model}`, probability }],
@@ -383,6 +390,8 @@ export async function chooseAutoModel(
   }
   const row = pick.choice.rows[0];
   const servingThinking = matched && "among" in matched.serve ? matched.serve.thinking : params.routeThinking;
+  const servingProfiles = matched && "among" in matched.serve ? matched.serve.profiles : params.routeProfiles;
+  const chosenProfileId = servingProfiles?.[modelKey(row.provider, row.id)];
   const chosenEffort = effortFor(
     params,
     { provider: row.provider, model: row.id },
@@ -395,6 +404,7 @@ export async function chooseAutoModel(
     key: pick.choice.key,
     provider: row.provider,
     model: row.id,
+    ...(chosenProfileId ? { profileId: chosenProfileId } : {}),
     ...chosenEffort,
     probability: pick.probability,
     ranked: pick.ranked,

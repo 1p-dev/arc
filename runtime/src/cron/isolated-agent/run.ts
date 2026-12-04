@@ -701,7 +701,17 @@ export async function runCronIsolatedAgentTurn(params: {
           skillsSnapshot,
           provider: candidate.provider,
           model: candidate.model,
-          authProfileId: resolveCronCandidateAuthProfile(candidate.provider).authProfileId,
+          ...(() => {
+            const rawAuth = resolveCronCandidateAuthProfile(candidate.provider).authProfileId;
+            const allowed = candidate.allowedProfileIds;
+            if (allowed !== undefined) {
+              return {
+                allowedProfileIds: allowed,
+                ...(rawAuth && allowed.includes(rawAuth) ? { authProfileId: rawAuth } : {}),
+              };
+            }
+            return { authProfileId: rawAuth };
+          })(),
           thinkLevel,
           tokenBudget: candidate.contextWindowTokens,
           force: true,

@@ -49,6 +49,7 @@ import { placeHarnessAccount } from "./place.js";
 import { resolveHarnessBoundPool } from "./pool-binding.js";
 import type { AccountRest } from "./resting.js";
 import { clearSessionAccount, recordSessionAccount } from "./session-pin.js";
+import { pinnedAccountsOfKey } from "./session-serving.js";
 import { firstToReturn, readPoolStanding, type PoolStanding } from "./standing.js";
 import { admitConversation, forgetStickyAccount, rememberStickyAccount, stickyAccountOf } from "./sticky.js";
 import { clearSessionWaiting, recordSessionWaiting } from "./waiting.js";
@@ -158,9 +159,12 @@ export function openHarnessPool(params: {
     // chat, without the accounts whose "Let my agents use it" switch is off (A-1127-11): between turns too, since a
     // session with no turn held is judged outside.
     const ownChat = params.personsOwnChat ?? readHarnessTurnOrigin(caller.sessionKey).personsOwnChat === true;
+    const pinnedAccounts = pinnedAccountsOfKey(caller.keyId, provider);
     const listed = caller.harness
       ? readListed(caller.harness, store, provider, cfg).filter(
-          (profileId) => ownChat || agentsMayUseAccount(store, profileId),
+          (profileId) =>
+            (ownChat || agentsMayUseAccount(store, profileId)) &&
+            (!pinnedAccounts || pinnedAccounts.includes(profileId)),
         )
       : undefined;
     const standing = (): PoolStanding | undefined => {

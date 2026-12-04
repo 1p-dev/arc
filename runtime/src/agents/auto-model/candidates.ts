@@ -14,6 +14,7 @@ import type { EffortSpec, GlobalGrades } from "../../catalog/curated-models.js";
 import { type AutoModelRow, curatedAutoModelRows } from "../../catalog/curated-models.js";
 import { withAuthProfileStoreReadScope } from "../auth-profiles/store.js";
 import { modelKey } from "../model-key.js";
+import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 
 /** One row that can serve a choice, and the kind of account behind its provider. */
 export interface AutoServingRow {
@@ -70,13 +71,17 @@ export function autoModelChoices(params: AutoCandidateParams): AutoModelChoice[]
 
 function autoModelChoicesInScope(params: AutoCandidateParams): AutoModelChoice[] {
   const rowsOf = params.rowsOf ?? curatedAutoModelRows;
+  const bareOnly =
+    params.only && params.only.size > 0
+      ? new Set([...params.only].map((entry) => splitTrailingAuthProfile(entry).model.trim()).filter(Boolean))
+      : undefined;
   const byKey = new Map<string, AutoModelRow[]>();
   for (const provider of new Set(params.providers)) {
     for (const row of rowsOf(provider)) {
       const key = modelKey(row.provider, row.id);
       if (
         params.ignored.has(key) ||
-        (params.only && params.only.size > 0 && !params.only.has(key)) ||
+        (bareOnly && bareOnly.size > 0 && !bareOnly.has(key)) ||
         (params.routable && !params.routable({ provider: row.provider, model: row.id }))
       ) {
         continue;

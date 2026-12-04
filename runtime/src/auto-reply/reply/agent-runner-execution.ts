@@ -212,6 +212,14 @@ async function runAgentTurnWithFallbackUnchecked(
         ...embeddedContext,
         ...senderContext,
         ...runBaseParams,
+        ...(candidate.allowedProfileIds !== undefined
+          ? {
+              allowedProfileIds: candidate.allowedProfileIds,
+              ...(runBaseParams.authProfileId && !candidate.allowedProfileIds.includes(runBaseParams.authProfileId)
+                ? { authProfileId: undefined }
+                : {}),
+            }
+          : {}),
         groupId: resolveGroupSessionKey(params.sessionCtx)?.id,
         groupChannel: params.sessionCtx.GroupChannel?.trim() ?? params.sessionCtx.GroupSubject?.trim(),
         groupSpace: params.sessionCtx.GroupSpace?.trim() ?? undefined,
@@ -503,7 +511,7 @@ async function runAgentTurnWithFallbackUnchecked(
                       ...(runOptions.allowedProfileIds.length > 0 &&
                       (!runBaseParams.authProfileId ||
                         !runOptions.allowedProfileIds.includes(runBaseParams.authProfileId))
-                        ? { authProfileId: runOptions.allowedProfileIds[0] }
+                        ? { authProfileId: runOptions.allowedProfileIds[0], authProfileIdSource: "auto" as const }
                         : {}),
                     }
                   : {}),

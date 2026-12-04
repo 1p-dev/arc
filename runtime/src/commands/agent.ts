@@ -2663,12 +2663,22 @@ async function agentCommandInternalAdmitted(
             skillsSnapshot,
             provider: candidate.provider,
             model: candidate.model,
-            authProfileId: resolveProviderScopedAuthProfile({
-              provider: candidate.provider,
-              primaryProvider: authProfileProvider,
-              authProfileId: sessionEntryForRun?.authProfileOverride,
-              authProfileIdSource: sessionEntryForRun?.authProfileOverrideSource,
-            }).authProfileId,
+            ...(() => {
+              const rawAuth = resolveProviderScopedAuthProfile({
+                provider: candidate.provider,
+                primaryProvider: authProfileProvider,
+                authProfileId: sessionEntryForRun?.authProfileOverride,
+                authProfileIdSource: sessionEntryForRun?.authProfileOverrideSource,
+              }).authProfileId;
+              const allowed = candidate.allowedProfileIds;
+              if (allowed !== undefined) {
+                return {
+                  allowedProfileIds: allowed,
+                  ...(rawAuth && allowed.includes(rawAuth) ? { authProfileId: rawAuth } : {}),
+                };
+              }
+              return { authProfileId: rawAuth };
+            })(),
             thinkLevel: thinkingFor(candidate.provider, candidate.model).level,
             tokenBudget: candidate.contextWindowTokens,
             force: true,
