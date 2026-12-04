@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { AuthProfileStore, VirtualAccountCredential } from "./auth-profiles.js";
-import { registerVirtualAccountAdapter, resetVirtualAccountAdaptersForTests } from "./providers/virtual-account-adapter.js";
+import {
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+} from "./providers/virtual-account-adapter.js";
 
 vi.mock("./auth-profiles.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./auth-profiles.js")>();
@@ -29,12 +32,14 @@ function makeVirtualProfile(
   return {
     type: "api_key",
     provider,
+    accountKind: "subscription",
     key: `key-${accountRef}`,
     via: {
       adapter: "cliproxy",
       connectionProfileId: "cliproxy:default",
-      accountRef,
       prefix: accountRef,
+      ref: accountRef,
+      label: "CLIProxyAPI",
     },
     servedModels,
     servedKinds: ["chat"],
@@ -46,13 +51,20 @@ describe("runWithModelFallback – non-serving virtual accounts never mask a coo
 
   beforeEach(async () => {
     vi.resetModules();
-    resetVirtualAccountAdaptersForTests();
+    clearVirtualAccountAdaptersForTests();
     registerVirtualAccountAdapter({
       id: "cliproxy",
-      displayName: "CLIProxyAPI",
-      sync: async () => ({ accounts: [], connectionHealthy: true }),
-      prepareRequest: () => ({}),
-      classifyError: () => ({ kind: "unknown" }),
+      listAccounts: async () => [],
+      nameAccounts: async () => ({ assigned: [], failed: [] }),
+      prepareRequest: () => ({
+        baseUrl: "http://127.0.0.1:8317",
+        api: "anthropic-messages",
+        token: "test-token", // secret-scan-ok: test fixture
+        wireModelId: "claude-opus-4-6",
+        headers: {},
+      }),
+      fetchAccountUsage: async () => ({ provider: "anthropic" as never, displayName: "Anthropic", windows: [] }),
+      classifyError: () => ({ kind: "upstream_error", retryable: false }),
       connectionHealth: () => ({ healthy: true }),
     });
     const authProfilesModule = await import("./auth-profiles.js");
@@ -71,7 +83,7 @@ describe("runWithModelFallback – non-serving virtual accounts never mask a coo
 
   afterEach(() => {
     Date.now = realDateNow;
-    resetVirtualAccountAdaptersForTests();
+    clearVirtualAccountAdaptersForTests();
     resetFixture();
     vi.restoreAllMocks();
   });

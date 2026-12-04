@@ -128,15 +128,15 @@ function normalizeSubagentControlScope(raw: string): "children" | "none" | undef
   return undefined;
 }
 
-type AvailabilityPatchRefusal = {
-  kind: string;
+export type AvailabilityPatchRefusal = {
+  kind: "PROVIDER_DISABLED" | "POOL_CAPABILITY_DISABLED" | "MODEL_DISABLED";
   candidate: string;
   reason?: AvailabilityReasonCode;
   canBill?: boolean;
   message: string;
 };
 
-type SessionPatchModelRefusal = (
+export type SessionPatchModelRefusal = (
   | ModelFitRefusal
   | ModelPinRefusal
   | AgentModelNotInCatalogueRefusal

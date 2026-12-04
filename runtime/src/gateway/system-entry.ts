@@ -35,6 +35,7 @@ import {
 } from "../sessions/transcript-idempotency.js";
 import { appendInjectedUserMessageToTranscript } from "./server-methods/chat-transcript-inject.js";
 import { loadSessionEntry } from "./session-utils.lookup.js";
+import type { SessionPatchModelRefusal } from "./sessions-patch.js";
 import { prepareTranscriptForSystemEntryAppend } from "./transcript-warm.js";
 
 const logSystemEntry = createSubsystemLogger("system-entry");
@@ -568,7 +569,7 @@ export async function appendModelFitRefusalSystemEntry(params: {
   /** A context-fit refusal, a pin refusal (provider arm #488, model arm
    * ruling 25), or an agent naming a model the catalogue does not carry --
    * one row shape. */
-  refusal: ModelFitRefusal | ModelPinRefusal | AgentModelNotInCatalogueRefusal;
+  refusal: SessionPatchModelRefusal;
   idempotencyKey?: string;
   sessionEntry?: SessionEntry;
   storePath?: string;
@@ -605,11 +606,20 @@ export async function appendModelFitRefusalSystemEntry(params: {
               ? { candidate: refusal.candidate, reason: "provider_not_connected", why }
               : refusal.kind === "MODEL_NOT_ROUTABLE"
                 ? { candidate: refusal.candidate, reason: "model_not_routable", why }
-                : {
-                    candidate: refusal.candidate,
-                    required: refusal.required,
-                    candidateContextWindow: refusal.candidateContextWindow,
-                    why,
-                  },
+                : refusal.kind === "PROVIDER_DISABLED" ||
+                    refusal.kind === "POOL_CAPABILITY_DISABLED" ||
+                    refusal.kind === "MODEL_DISABLED"
+                  ? {
+                      candidate: refusal.candidate,
+                      reason: refusal.reason ?? "model_disabled",
+                      ...(refusal.canBill !== undefined ? { canBill: refusal.canBill } : {}),
+                      why,
+                    }
+                  : {
+                      candidate: refusal.candidate,
+                      required: refusal.required,
+                      candidateContextWindow: refusal.candidateContextWindow,
+                      why,
+                    },
   });
 }

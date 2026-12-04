@@ -132,8 +132,8 @@ const ASK_ONCE_KINDS: readonly ListedKind[] = LISTED_KINDS.filter(
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
 }
-function err(code: string, message: string) {
-  return { status: "error", error: code, message };
+function err(code: string, message: string, extra?: Record<string, unknown>) {
+  return { status: "error", error: code, message, ...(extra ?? {}) };
 }
 
 /** Shape of entries returned by the `models.list` runtime RPC. */

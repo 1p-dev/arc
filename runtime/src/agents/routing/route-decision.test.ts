@@ -109,7 +109,6 @@ describe("routeDecision wire contract", () => {
         updatedAt: 1,
         providerOverride: "openai",
         modelOverride: "gpt-6-sol",
-        modelInitiatedBy: "operator",
       } as SessionEntry,
       route: route({ source: "default" }),
       resolveModelLabel: () => "GPT-6 Sol",

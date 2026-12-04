@@ -3142,7 +3142,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 }
                 if (
                   !aborted &&
-                  assistantFailureVerdict?.transientRetryable &&
+                  assistantFailureVerdict &&
+                  !assistantFailureVerdict.rescued &&
+                  assistantFailureVerdict.transientRetryable &&
                   attemptProfileId &&
                   !transientRetriedProfiles.has(attemptProfileId)
                 ) {

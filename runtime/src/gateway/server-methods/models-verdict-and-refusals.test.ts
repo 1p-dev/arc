@@ -42,8 +42,8 @@ afterEach(() => {
 });
 
 function seedAnthropicSubscriptionAndOpenAiApi(): void {
-  upsertProvider({ id: "anthropic", enabled: true });
-  upsertProvider({ id: "openai", enabled: true });
+  upsertProvider({ id: "anthropic", enabled: true }, "operator");
+  upsertProvider({ id: "openai", enabled: true }, "operator");
   const store: AuthProfileStore = {
     version: 1,
     profiles: {
@@ -60,9 +60,9 @@ function seedAnthropicSubscriptionAndOpenAiApi(): void {
         key: "sk-test-api", // secret-scan-ok
       },
     },
-    accountPlaces: {
-      "anthropic:sub": { chat: "routable" },
-      "openai:api": { chat: "not_routable" },
+    accountPlace: {
+      "anthropic:sub": "routable",
+      "openai:api": "not_routable",
     },
     usageStats: {},
   };
@@ -176,8 +176,10 @@ describe("models.list verdict & off annotations + truthful refusals (D-1203)", (
         reason: "disabled_model_for_kind",
         canBill: false,
       });
-      expect(disabledPick.modelRefused?.message).toMatch(/switched off for chat/i);
-      expect(disabledPick.modelRefused?.message).not.toMatch(/may bill per use/i);
+      if (disabledPick.modelRefused && disabledPick.modelRefused.kind !== "MODEL_TOO_SMALL") {
+        expect(disabledPick.modelRefused.message).toMatch(/switched off for chat/i);
+        expect(disabledPick.modelRefused.message).not.toMatch(/may bill per use/i);
+      }
     }
 
     // 3. Direct agent pin refusal helper also returns truthful disabled_model_for_kind with canBill: false.

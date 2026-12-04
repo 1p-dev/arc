@@ -121,7 +121,7 @@ import {
   migrateAndPruneGatewaySessionStoreKey,
   resolveGatewaySessionStoreTarget,
 } from "../session-utils.js";
-import { applySessionsPatchToStore } from "../sessions-patch.js";
+import { applySessionsPatchToStore, type SessionPatchModelRefusal } from "../sessions-patch.js";
 import { appendModelFitRefusalSystemEntry } from "../system-entry.js";
 import { formatForLog } from "../ws-log.js";
 import { transcribeAudioAttachments, webchatTranscribableAttachments } from "./agent-audio-transcription.js";
@@ -1199,7 +1199,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     let sessionEntry: SessionEntry | undefined;
     let sessionOverridesError: ReturnType<typeof errorShape> | undefined;
     let sessionOverridesChanges: SessionSettingsDelta | undefined;
-    let sessionOverridesModelRefused: ModelFitRefusal | ModelPinRefusal | AgentModelNotInCatalogueRefusal | undefined;
+    let sessionOverridesModelRefused: SessionPatchModelRefusal | undefined;
     let bestEffortDeliver = requestedBestEffortDeliver ?? false;
     let cfgForAgent: ReturnType<typeof loadConfig> | undefined;
     let resolvedSessionKey = requestedSessionKey;

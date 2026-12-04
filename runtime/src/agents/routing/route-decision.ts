@@ -173,7 +173,7 @@ export function buildSessionRouteDecision(params: {
   }
 
   // Explicit Auto requested on a new chat before its first turn chooses a model.
-  if (entry?.autoModel === true && !entry.autoModelChoice) {
+  if (entry?.autoModelPending === true && !entry.autoModelChoice) {
     return { source: "auto", label: `Auto (${poolName})` };
   }
 
