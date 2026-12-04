@@ -93,4 +93,30 @@ describe("chatRoutingContext", () => {
       }),
     ).toMatchObject({ agentId: "main", scope: "coding", taskKind: "run" });
   });
+
+  it("preserves an explicit Default Project binding while keeping unbound sessions free of a sentinel projectId (Astra P2)", async () => {
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { closePlayerOneDb, setPlayerOneDbPathForTests } = await import("../../player-one-db/database.js");
+    const { setSessionProjectId } = await import("../../projects/store.js");
+    const { DEFAULT_PROJECT_ID } = await import("../../projects/types.js");
+    const dir = mkdtempSync(join(tmpdir(), "p3-1-chat-ctx-"));
+    closePlayerOneDb();
+    setPlayerOneDbPathForTests(join(dir, "1p.db"));
+    try {
+      setSessionProjectId("agent:writer:aa:explicit-default", DEFAULT_PROJECT_ID);
+      expect(chatRoutingContext({ sessionKey: "agent:writer:aa:explicit-default" })).toMatchObject({
+        agentId: "writer",
+        sessionId: "agent:writer:aa:explicit-default",
+        projectId: DEFAULT_PROJECT_ID,
+      });
+      // An unbound session with no row in `session_projects` still omits `projectId`.
+      expect(chatRoutingContext({ sessionKey: "agent:writer:aa:unbound" })).not.toHaveProperty("projectId");
+    } finally {
+      closePlayerOneDb();
+      setPlayerOneDbPathForTests(null);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

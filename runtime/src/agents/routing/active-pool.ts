@@ -22,17 +22,26 @@ import type {
 } from "../../canon/availability-verdict.js";
 import type { RoutingKind } from "../../canon/routing-kinds.js";
 import type { SessionPoolAssignedBy } from "../../config/sessions/types.js";
-import { readProjectDefaultPoolId } from "../../projects/pool-read.js";
+import {
+  DEFAULT_PROJECT_ID,
+  readProjectDefaultPoolId,
+  readProjectDefaultPoolIdStrict,
+  type ProjectPoolReadResult,
+} from "../../projects/pool-read.js";
 import { evaluateAvailability, type EvaluateAvailabilityDeps } from "../availability/evaluate.js";
 import {
   type AccountPool,
+  type AgentPoolReadResult,
   DEFAULT_ACCOUNT_POOL_ID,
   DEFAULT_ACCOUNT_POOL_NAME,
   listAccountPools,
   readAccountPool,
   readAgentPool,
+  readAgentPoolStrict,
   readDefaultAccountPool,
 } from "./pools-store.js";
+
+const UNREADABLE_ACTIVE_POOL_ID = "__unreadable__";
 
 export type ActivePoolSource = "session_explicit" | "session_inherited" | "agent" | "project" | "default";
 
@@ -48,7 +57,9 @@ export type ActivePoolResolutionDeps = {
   readPool?: (poolId: string) => AccountPool | undefined;
   readDefaultPool?: () => AccountPool | undefined;
   readAgentPool?: (agentId: string) => string | undefined;
+  readAgentPoolStrict?: (agentId: string) => AgentPoolReadResult;
   readProjectDefaultPool?: (projectId: string) => string | undefined;
+  readProjectDefaultPoolStrict?: (projectId: string) => ProjectPoolReadResult;
 };
 
 function defaultReadProjectDefaultPool(projectId: string): string | undefined {
@@ -117,19 +128,48 @@ export function resolveActivePoolForContext(
   // Tier 3: agent's assigned pool (`agent_pools`).
   const agentId = params.agentId?.trim();
   if (agentId) {
-    const agentPoolId = normalizePoolRef(readAgent(agentId));
+    let agentPoolId: string | undefined;
+    if (deps?.readAgentPoolStrict || !deps?.readAgentPool) {
+      const strict = (deps?.readAgentPoolStrict ?? readAgentPoolStrict)(agentId);
+      if (strict.status === "unavailable") {
+        return {
+          poolId: UNREADABLE_ACTIVE_POOL_ID,
+          pool: emptyFailClosedPool(UNREADABLE_ACTIVE_POOL_ID),
+          source: "agent",
+          exists: false,
+        };
+      }
+      agentPoolId = strict.status === "present" ? normalizePoolRef(strict.poolId) : undefined;
+    } else {
+      agentPoolId = normalizePoolRef(readAgent(agentId));
+    }
     if (agentPoolId) {
       return lookupPool(agentPoolId, "agent");
     }
   }
 
   // Tier 4: project's default pool (`ProjectRecord.defaultPoolId`).
-  const projectId = params.projectId?.trim();
-  if (projectId) {
-    const projectPoolId = normalizePoolRef(readProjectDefault(projectId));
-    if (projectPoolId) {
-      return lookupPool(projectPoolId, "project");
+  // Sessions without an explicit project belong to Default Project (matching `getSessionProjectId`),
+  // so preview (`chatRoutingContext`) and turns (`commands/agent.ts`) resolve identically when
+  // Default Project has a configured `defaultPoolId`.
+  const projectId = params.projectId?.trim() || DEFAULT_PROJECT_ID;
+  let projectPoolId: string | undefined;
+  if (deps?.readProjectDefaultPoolStrict || !deps?.readProjectDefaultPool) {
+    const strict = (deps?.readProjectDefaultPoolStrict ?? readProjectDefaultPoolIdStrict)(projectId);
+    if (strict.status === "unavailable") {
+      return {
+        poolId: UNREADABLE_ACTIVE_POOL_ID,
+        pool: emptyFailClosedPool(UNREADABLE_ACTIVE_POOL_ID),
+        source: "project",
+        exists: false,
+      };
     }
+    projectPoolId = strict.status === "present" ? normalizePoolRef(strict.poolId) : undefined;
+  } else {
+    projectPoolId = normalizePoolRef(readProjectDefault(projectId));
+  }
+  if (projectPoolId) {
+    return lookupPool(projectPoolId, "project");
   }
 
   // Tier 5: built-in Default Pool.
