@@ -1,3 +1,4 @@
+import { mkdtempSync, rmSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -10,7 +11,7 @@ import { runWithModelFallback } from "../model-fallback.js";
 import type { EmbeddedRunAttemptResult } from "../pi-embedded-runner/run/types.js";
 import * as poolsStore from "../routing/pools-store.js";
 import { autoProvidersInRoutingOrder, resolveRoute } from "../routing/router.js";
-import { resetRoutingStoreForTests } from "../routing/store.js";
+import { setRoutingDbPathForTests } from "../routing/store.js";
 import { resolveAuthProfileOrder, resolveAuthProfileOrderForUse } from "./order.js";
 import { settleSessionAccountForTurn } from "./place-moving-session.js";
 import { selectAuthProfile } from "./select.js";
@@ -103,24 +104,24 @@ function makeTwoAccountStore(overrides?: Partial<AuthProfileStore>): AuthProfile
         provider: "anthropic",
         key: "test-acct-b-key",
       },
-      ...(overrides?.profiles ?? {}),
+      ...overrides?.profiles,
     },
     ...(overrides?.order ? { order: overrides.order } : {}),
     ...(overrides?.usageStats ? { usageStats: overrides.usageStats } : {}),
     ...(overrides?.operatorDisabled ? { operatorDisabled: overrides.operatorDisabled } : {}),
-    ...(overrides?.routability ? { routability: overrides.routability } : {}),
+    ...(overrides?.accountPlace ? { accountPlace: overrides.accountPlace } : {}),
   };
 }
 
 function seedDefaultAndPool2() {
-  poolsStore.upsertAccountPool({
+  poolsStore.writeAccountPool({
     id: poolsStore.DEFAULT_ACCOUNT_POOL_ID,
     name: poolsStore.DEFAULT_ACCOUNT_POOL_NAME,
     isDefault: true,
     accountOrder: ["anthropic:acct-a", "anthropic:acct-b"],
     strategy: { kind: "inherit" },
   });
-  poolsStore.upsertAccountPool({
+  poolsStore.writeAccountPool({
     id: "pool-2",
     name: "Pool #2",
     isDefault: false,
@@ -151,9 +152,11 @@ function makeAssistantMessage(provider: string, model: string): AssistantMessage
 
 describe("chat-turn pool payer fence", () => {
   const prevAnthropicKey = process.env.ANTHROPIC_API_KEY;
+  let routingTempDir = "";
 
   beforeEach(() => {
-    resetRoutingStoreForTests();
+    routingTempDir = mkdtempSync(path.join(os.tmpdir(), "p1-pool-fence-routing-"));
+    setRoutingDbPathForTests(path.join(routingTempDir, "routing.db"));
     runEmbeddedAttemptMock.mockReset();
     vi.restoreAllMocks();
   });
@@ -165,7 +168,11 @@ describe("chat-turn pool payer fence", () => {
       process.env.ANTHROPIC_API_KEY = prevAnthropicKey;
     }
     vi.restoreAllMocks();
-    resetRoutingStoreForTests();
+    setRoutingDbPathForTests(null);
+    if (routingTempDir) {
+      rmSync(routingTempDir, { recursive: true, force: true });
+      routingTempDir = "";
+    }
   });
 
   it("fences order.ts, select.ts, and model-auth.ts strictly to Pool #2 with zero outside/env/managed fallback", async () => {
@@ -184,9 +191,9 @@ describe("chat-turn pool payer fence", () => {
         },
       },
       // Even if acct-b is kept out of automatic chat while acct-a is routable, Pool #2 must never pull acct-a from outside.
-      routability: {
-        "anthropic:acct-a": { chat: "routable" },
-        "anthropic:acct-b": { chat: "kept-out" },
+      accountPlace: {
+        "anthropic:acct-a": "routable",
+        "anthropic:acct-b": "not_routable",
       },
     });
 
@@ -258,14 +265,14 @@ describe("chat-turn pool payer fence", () => {
     expect(keyRes.apiKey).toBe("test-acct-b-key");
 
     // Missing, empty, unreadable, and disabledKinds.chat pools all fail closed (never env key or Default Pool).
-    poolsStore.upsertAccountPool({
+    poolsStore.writeAccountPool({
       id: "pool-empty",
       name: "Empty Pool",
       isDefault: false,
       accountOrder: [],
       strategy: { kind: "inherit" },
     });
-    poolsStore.upsertAccountPool({
+    poolsStore.writeAccountPool({
       id: "pool-no-chat",
       name: "No Chat Pool",
       isDefault: false,
@@ -454,12 +461,15 @@ describe("chat-turn pool payer fence", () => {
           aborted: false,
           promptError: null,
           timedOut: false,
+          timedOutDuringCompaction: false,
           sessionIdUsed: "sess-pool-2",
+          messagesSnapshot: [],
           assistantTexts: ["hello from pool 2"],
           lastAssistant: makeAssistantMessage(p.provider ?? "anthropic", p.modelId ?? "claude-sonnet-4-6"),
           toolMetas: [],
           didSendViaMessagingTool: false,
           messagingToolSentTexts: [],
+          messagingToolSentMediaUrls: [],
           messagingToolSentTargets: [],
           cloudCodeAssistFormatError: false,
         };
@@ -503,11 +513,8 @@ describe("chat-turn pool payer fence", () => {
             "anthropic:acct-b": {
               cooldownUntil: now + 60 * 60_000,
               disabledReason: "rate_limit",
-              usageCooldown: {
-                kind: "5h",
-                resetAt: now + 60 * 60_000,
-                markedAt: now,
-              },
+              usageCooldownUntil: now + 60 * 60_000,
+              usageCooldownReason: "meter",
             },
           },
         }),
@@ -563,7 +570,9 @@ describe("chat-turn pool payer fence", () => {
               provider,
               model,
               poolId: "pool-2",
-              ...(runOptions?.allowedProfileIds !== undefined ? { allowedProfileIds: runOptions.allowedProfileIds } : {}),
+              ...(runOptions?.allowedProfileIds !== undefined
+                ? { allowedProfileIds: runOptions.allowedProfileIds }
+                : {}),
               timeoutMs: 10_000,
               runId: "run-pool-2-disjoint",
             }),

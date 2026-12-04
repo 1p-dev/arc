@@ -1,11 +1,11 @@
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
-import { isHardPoolFenceId } from "../routing/pools-store.js";
 import { resolveAuthProfileOrder } from "../auth-profiles/order.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import { isProfileInCooldown } from "../auth-profiles/usage.js";
 import { normalizeProviderId } from "../model-selection.js";
 import { sessionCacheColdAt } from "../pi-embedded-runner/run/session-cache-cold.js";
+import { isHardPoolFenceId } from "../routing/pools-store.js";
 import { settleSessionAccountForTurn } from "./place-moving-session.js";
 import { sessionAccountSource } from "./place-session-account.js";
 

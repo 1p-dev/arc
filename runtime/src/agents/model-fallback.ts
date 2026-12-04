@@ -36,7 +36,6 @@ import {
   listActiveUsageCooldowns,
   listReconnectNeededAccounts,
   resolveProfilesUnavailableReason,
-  resolveAuthProfileOrder,
   resolveAuthProfileOrderForUse,
 } from "./auth-profiles.js";
 import {
@@ -53,7 +52,6 @@ import {
 import { AccountKeptOutError } from "./auth-profiles/routability.js";
 import { withAuthProfileStoreReadScope } from "./auth-profiles/store.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
-import { isHardPoolFenceId } from "./routing/pools-store.js";
 import { resolveContextTokensForModel } from "./context.js";
 import { createProviderAccountFailureReporter } from "./cooldown/provider-account-failure.js";
 import {
@@ -96,6 +94,7 @@ import { providerDisplayName } from "./providers/provider-issue.js";
 import { type ChatRowJudge, readChatRowJudge } from "./routing/chat-row-routability.js";
 import { turnedOffRefusal } from "./routing/kind-resolver.js";
 import { isTurnedOffForKind } from "./routing/kind-sources.js";
+import { isHardPoolFenceId } from "./routing/pools-store.js";
 import {
   getPrimedCapabilities,
   getPrimedContextWindow,

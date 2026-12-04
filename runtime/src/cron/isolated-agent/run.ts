@@ -56,7 +56,6 @@ import {
   upsertSessionStoreEntry,
 } from "../../config/sessions.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
-import { readSessionProjectId } from "../../projects/pool-read.js";
 import { FALLBACK_AGENT_ID } from "../../gateway/http-utils.js";
 import {
   clearAgentRunContext,
@@ -66,6 +65,7 @@ import {
 } from "../../infra/agent-events.js";
 import { logInfo, logWarn } from "../../logger.js";
 import { CommandLaneWithdrawnError } from "../../process/command-queue.js";
+import { readSessionProjectId } from "../../projects/pool-read.js";
 import { isValidAgentId, normalizeAgentId } from "../../routing/session-key.js";
 import {
   buildSafeExternalPrompt,
@@ -415,7 +415,7 @@ export async function runCronIsolatedAgentTurn(params: {
     return { status: "error", error: resolvedModelSelection.error };
   }
   const effectiveTurnPoolId =
-    resolvedModelSelection.route.poolId ?? cronSession.sessionEntry.poolId?.trim() ?? undefined;
+    resolvedModelSelection.route?.poolId ?? cronSession.sessionEntry.poolId?.trim() ?? undefined;
   let provider = resolvedModelSelection.provider;
   let model = resolvedModelSelection.model;
   // One line for the model this fire starts on and what decided it

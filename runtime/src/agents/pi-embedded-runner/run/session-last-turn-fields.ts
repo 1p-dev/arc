@@ -68,6 +68,7 @@ export const STORED_LAST_TURN_FIELDS = [
   "authProfileId",
   "authProfileIdSource",
   "allowedProfileIds",
+  "poolId",
   "thinkLevel",
   "fastMode",
   "verboseLevel",

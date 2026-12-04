@@ -4,7 +4,6 @@ import {
   resolveStoredSessionPinProfileId,
 } from "../../agents/auth-profiles/payer-affinity.js";
 import { clearSessionAuthProfileOverride } from "../../agents/auth-profiles/session-override.js";
-import { isHardPoolFenceId } from "../../agents/routing/pools-store.js";
 import { resolveContextTokensForModel } from "../../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
@@ -20,6 +19,7 @@ import {
   resolveRunPrimaryRefusal,
 } from "../../agents/model-selection.js";
 import { logModelRouteDecision } from "../../agents/routing/decision-log.js";
+import { isHardPoolFenceId } from "../../agents/routing/pools-store.js";
 import type { ResolvedRoute } from "../../agents/routing/router.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
 import type { PlayerOneConfig } from "../../config/config.js";

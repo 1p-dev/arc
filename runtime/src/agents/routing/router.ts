@@ -27,11 +27,7 @@ import {
 import { normalizeProviderId } from "../provider-id.js";
 import { readProviders } from "../providers/store.js";
 import { isTestHarnessProviderEnabled, TEST_HARNESS_PROVIDER_ID } from "../test-harness/catalog.js";
-import {
-  emptyFailClosedPool,
-  resolveActivePoolForContext,
-  UNREADABLE_ACTIVE_POOL_ID,
-} from "./active-pool.js";
+import { emptyFailClosedPool, resolveActivePoolForContext, UNREADABLE_ACTIVE_POOL_ID } from "./active-pool.js";
 import { type ChatRowJudge, chatRowJudge, noteChatNeedsOk, readChatAccountFacts } from "./chat-row-routability.js";
 import { emitRouteEvent } from "./events.js";
 import {

@@ -55,6 +55,7 @@ import {
 } from "../auth-profiles.js";
 import { attemptOAuthRefreshRescue } from "../auth-profiles/oauth-refresh-rescue.js";
 import { isProfileUnavailableForModel } from "../auth-profiles/order.js";
+import { resolveAuthProfileOrderForUse } from "../auth-profiles/order.js";
 import { placeMovingSession } from "../auth-profiles/place-moving-session.js";
 import { placedAccountMovedAtLimit } from "../auth-profiles/place-session-account.js";
 import {
@@ -96,8 +97,6 @@ import {
 import { shouldAllowCooldownProbeForReason } from "../failover-policy.js";
 import { fallbackDropsToolSupport, fallbackToolSupportErrorMessage } from "../fallback-tool-support.js";
 import { detectMalformedToolCall } from "../malformed-tool-call.js";
-import { isHardPoolFenceId } from "../routing/pools-store.js";
-import { resolveAuthProfileOrderForUse } from "../auth-profiles/order.js";
 import {
   applyLocalNoAuthHeaderOverride,
   ensureAuthProfileStore,
@@ -141,6 +140,7 @@ import {
   reloadPlayerOnePlanAccount,
 } from "../providers/player-one-plan-refusal.js";
 import { providerDisplayName } from "../providers/provider-issue.js";
+import { isHardPoolFenceId } from "../routing/pools-store.js";
 import { holdRunOperatorText, operatorTextOfRun } from "../run-operator-text.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
 import { withSessionPassOnMark } from "../tools/policy/inside-session.js";

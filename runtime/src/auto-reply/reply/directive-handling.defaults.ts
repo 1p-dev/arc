@@ -38,7 +38,8 @@ export function resolveDefaultModel(params: {
   // Without the derived half a `scope=` rule matched the fallbacks and the
   // chip but never the primary of a webchat turn (mai, 2026-09-04).
   const poolId = params.poolId?.trim();
-  const projectId = params.projectId?.trim() || (params.sessionKey ? readSessionProjectId(params.sessionKey) : undefined);
+  const projectId =
+    params.projectId?.trim() || (params.sessionKey ? readSessionProjectId(params.sessionKey) : undefined);
   const routingContext: RoutingContext = {
     ...deriveRoutingContextFromSessionKey(params.sessionKey),
     agentId: params.agentId,

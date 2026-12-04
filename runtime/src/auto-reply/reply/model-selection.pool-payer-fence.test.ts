@@ -1,7 +1,10 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as authProfilesRuntime from "../../agents/auth-profiles.runtime.js";
 import * as poolsStore from "../../agents/routing/pools-store.js";
-import { resetRoutingStoreForTests } from "../../agents/routing/store.js";
+import { setRoutingDbPathForTests } from "../../agents/routing/store.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { buildEmbeddedRunBaseParams, resolveModelFallbackOptions } from "./agent-runner-utils.js";
@@ -9,25 +12,32 @@ import { createModelSelectionState } from "./model-selection.js";
 import type { FollowupRun } from "./queue/types.js";
 
 describe("channel turn pool payer fence", () => {
+  let routingTempDir = "";
+
   beforeEach(() => {
-    resetRoutingStoreForTests();
+    routingTempDir = mkdtempSync(path.join(os.tmpdir(), "p1-chan-pool-fence-"));
+    setRoutingDbPathForTests(path.join(routingTempDir, "routing.db"));
     vi.restoreAllMocks();
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
-    resetRoutingStoreForTests();
+    setRoutingDbPathForTests(null);
+    if (routingTempDir) {
+      rmSync(routingTempDir, { recursive: true, force: true });
+      routingTempDir = "";
+    }
   });
 
   it("blocks an out-of-pool stored model pin and clears a stale out-of-pool authProfileOverride", async () => {
-    poolsStore.upsertAccountPool({
+    poolsStore.writeAccountPool({
       id: poolsStore.DEFAULT_ACCOUNT_POOL_ID,
       name: poolsStore.DEFAULT_ACCOUNT_POOL_NAME,
       isDefault: true,
       accountOrder: ["anthropic:acct-a", "anthropic:acct-b", "openai:acct-o"],
       strategy: { kind: "inherit" },
     });
-    poolsStore.upsertAccountPool({
+    poolsStore.writeAccountPool({
       id: "pool-2",
       name: "Pool #2",
       isDefault: false,
@@ -72,7 +82,7 @@ describe("channel turn pool payer fence", () => {
       route: {
         primary: { provider: "anthropic", model: "claude-sonnet-4-6" },
         fallbacks: [],
-        source: "implicit",
+        source: "default",
         poolId: "pool-2",
         poolName: "Pool #2",
       },
