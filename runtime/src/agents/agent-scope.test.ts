@@ -289,6 +289,34 @@ describe("resolveAgentConfig", () => {
       "google-antigravity/gemini-4-neon-xhigh@google-antigravity:a2",
       "google-antigravity/gemini-4-carbon@google-antigravity:a8",
     ]);
+
+    // Single-model route (`fallbacks: []`) stays fail-closed even when a session pin overrides primary.
+    seedRoutingStore({
+      default: { models: ["openai/gpt-4.1-mini"] },
+    });
+    expect(
+      resolveRunModelFallbacksOverride({
+        cfg,
+        agentId: "arc-manager",
+        sessionKey: "agent:arc-manager:session",
+        provider: "claude-cli",
+        model: "opus",
+      }),
+    ).toEqual([]);
+
+    // Plain multi-model route without a `@profileId` sibling keeps `route.fallbacks` unchanged.
+    seedRoutingStore({
+      default: { models: ["openai/gpt-4.1-mini", "openai/gpt-5.2"] },
+    });
+    expect(
+      resolveRunModelFallbacksOverride({
+        cfg,
+        agentId: "arc-manager",
+        sessionKey: "agent:arc-manager:session",
+        provider: "anthropic",
+        model: "claude-opus-5-5",
+      }),
+    ).toEqual(["openai/gpt-5.2"]);
   });
 
   it("computes whether any model fallbacks are configured via shared helper", () => {
