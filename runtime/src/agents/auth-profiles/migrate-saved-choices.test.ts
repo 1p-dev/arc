@@ -669,7 +669,9 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
       "google-antigravity/gemini-4-neon-xhigh@google-antigravity:via:cliproxy:a8",
     );
     const afterStore = JSON.parse(fs.readFileSync(authPath, "utf8")) as AuthProfileStore;
-    expect(afterStore.profiles["cliproxy:default"]?.metadata?.[ROUTER_SAVED_CHOICES_REPAIR_PENDING_KEY]).toBeUndefined();
+    expect(
+      afterStore.profiles["cliproxy:default"]?.metadata?.[ROUTER_SAVED_CHOICES_REPAIR_PENDING_KEY],
+    ).toBeUndefined();
   });
 
   it("P1: isolates migrated router choices from a same-upstream direct pay-per-use API key and another router across resolution, fallback, and sibling rotation with zero false fallback notices", async () => {
@@ -902,7 +904,10 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
     const reconciled = reconcileSessionModelPinDetailed({
       entry: sessionEntry,
       cfg: {},
-      deps: { evaluateDeps: { store, providers: [{ id: "anthropic", enabled: true }], now: () => NOW }, now: () => NOW },
+      deps: {
+        evaluateDeps: { store, providers: [{ id: "anthropic", enabled: true }], now: () => NOW },
+        now: () => NOW,
+      },
     });
     expect(reconciled.migrated).toBe(true);
     expect(reconciled.repinned).toBe(false);
@@ -986,7 +991,9 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
     expect(lookupMigratedModelRef("cliproxy/claude-haiku-5-5")).toBe(
       "anthropic/claude-haiku-5-5@anthropic:via:cliproxy:a1",
     );
-    expect(lookupMigratedModelRef("cliproxy/gpt-6.2-sol")).toBe("openai-codex/gpt-6.2-sol@openai-codex:via:cliproxy:a6");
+    expect(lookupMigratedModelRef("cliproxy/gpt-6.2-sol")).toBe(
+      "openai-codex/gpt-6.2-sol@openai-codex:via:cliproxy:a6",
+    );
   });
 
   it("P2: keeps first-sync repair durably pending across partial failures and replays on next sync AND on boot even when v2 markers exist", async () => {
@@ -1029,7 +1036,9 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
     expect(firstSync?.unpinnedDefaultOff).toBe(true);
     const afterPartialFail = JSON.parse(fs.readFileSync(authPath, "utf8")) as AuthProfileStore;
     expect(afterPartialFail.profiles["cliproxy:default"]?.metadata?.[ROUTER_UNPINNED_DEFAULT_OFF_KEY]).toBe("1");
-    expect(afterPartialFail.profiles["cliproxy:default"]?.metadata?.[ROUTER_SAVED_CHOICES_REPAIR_PENDING_KEY]).toBe("1");
+    expect(afterPartialFail.profiles["cliproxy:default"]?.metadata?.[ROUTER_SAVED_CHOICES_REPAIR_PENDING_KEY]).toBe(
+      "1",
+    );
 
     // Second sync sees `unpinnedDefaultOff === false`, yet STILL replays saved-choice repair because pending flag is set!
     const retrySync = await syncAdapterAccounts({
@@ -1122,11 +1131,17 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
     const plan = buildMigratedModelRefPlan({ store });
 
     // Explicit parent pin `@cliproxy:default` ONLY targets `a1` (never `cliproxy:work`'s `w1`).
-    expect(rewriteMigratedModelEntry("cliproxy/claude-opus-5-5@cliproxy:default[high]", plan, new Map(), { expandChain: true })).toEqual([
-      "anthropic/claude-opus-5-5@anthropic:via:cliproxy:a1[high]",
-    ]);
+    expect(
+      rewriteMigratedModelEntry("cliproxy/claude-opus-5-5@cliproxy:default[high]", plan, new Map(), {
+        expandChain: true,
+      }),
+    ).toEqual(["anthropic/claude-opus-5-5@anthropic:via:cliproxy:a1[high]"]);
     // Explicit parent pin `@cliproxy:default` for a model only served by `cliproxy:work` stays untouched (never crosses routers).
-    expect(rewriteMigratedModelEntry("cliproxy/claude-sonnet-5-5@cliproxy:default[high]", plan, new Map(), { expandChain: true })).toBeUndefined();
+    expect(
+      rewriteMigratedModelEntry("cliproxy/claude-sonnet-5-5@cliproxy:default[high]", plan, new Map(), {
+        expandChain: true,
+      }),
+    ).toBeUndefined();
     // Bare-only slots (e.g. `tools.media`, `agents.defaults.models`) stay untouched when direct `anthropic:api` exists!
     const cfg = {
       agents: { defaults: { models: { "cliproxy/claude-opus-5-5": { alias: "opus" } } } },

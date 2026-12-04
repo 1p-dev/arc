@@ -890,9 +890,7 @@ function resolveFallbackCandidates(params: {
     }
     // Fallbacks are explicit user intent; do not silently filter them by the
     // model allowlist.
-    addExplicitCandidate(
-      parsed.profileId ? { ...resolved.ref, allowedProfileIds: [parsed.profileId] } : resolved.ref,
-    );
+    addExplicitCandidate(parsed.profileId ? { ...resolved.ref, allowedProfileIds: [parsed.profileId] } : resolved.ref);
   }
 
   if (params.fallbacksOverride === undefined && primary?.provider && primary.model) {

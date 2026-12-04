@@ -573,11 +573,7 @@ export function rewriteMigratedModelChain(
   plan: MigratedModelRefPlan,
   profileMap: ReadonlyMap<string, string>,
 ): string[] | undefined {
-  if (
-    plan.chainRefsLower.size === 0 &&
-    plan.v1BareTightenChainRefsLower.size === 0 &&
-    profileMap.size === 0
-  ) {
+  if (plan.chainRefsLower.size === 0 && plan.v1BareTightenChainRefsLower.size === 0 && profileMap.size === 0) {
     return undefined;
   }
   let changed = false;
@@ -810,11 +806,7 @@ export function rewriteConfigSavedChoices(
   plan: MigratedModelRefPlan,
   profileMap: ReadonlyMap<string, string>,
 ): { next: PlainRecord; changed: boolean } {
-  if (
-    plan.chainRefsLower.size === 0 &&
-    plan.v1BareTightenChainRefsLower.size === 0 &&
-    profileMap.size === 0
-  ) {
+  if (plan.chainRefsLower.size === 0 && plan.v1BareTightenChainRefsLower.size === 0 && profileMap.size === 0) {
     return { next: config, changed: false };
   }
   const next = structuredClone(config);
@@ -838,11 +830,7 @@ export async function applySavedChoicesConfigRewrite(
   profileMap: ReadonlyMap<string, string>,
   opts?: { mutateConfig?: typeof mutateConfigFile },
 ): Promise<boolean> {
-  if (
-    plan.chainRefsLower.size === 0 &&
-    plan.v1BareTightenChainRefsLower.size === 0 &&
-    profileMap.size === 0
-  ) {
+  if (plan.chainRefsLower.size === 0 && plan.v1BareTightenChainRefsLower.size === 0 && profileMap.size === 0) {
     return true;
   }
   if (!opts?.mutateConfig && shouldSkipGlobalStoresInVitest()) {
@@ -898,11 +886,7 @@ export async function rewriteHarnessAgentsSavedChoices(
     set?: (row: AgentHarnessRow) => Promise<void>;
   },
 ): Promise<boolean> {
-  if (
-    plan.chainRefsLower.size === 0 &&
-    plan.v1BareTightenChainRefsLower.size === 0 &&
-    profileMap.size === 0
-  ) {
+  if (plan.chainRefsLower.size === 0 && plan.v1BareTightenChainRefsLower.size === 0 && profileMap.size === 0) {
     return true;
   }
   if (!deps?.list && !deps?.set && shouldSkipGlobalStoresInVitest()) {

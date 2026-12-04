@@ -317,7 +317,13 @@ function resolveFullAuthProfileOrder(params: AuthProfileOrderParams): string[] {
   // if configured profile ids no longer exist in auth-profiles.json, scan the
   // provider's stored credentials and use any valid entries.
   const allBaseProfilesMissing = baseOrder.every((profileId) => !store.profiles[profileId]);
-  if (!params.listed && allowedList === undefined && filtered.length === 0 && explicitProfiles.length > 0 && allBaseProfilesMissing) {
+  if (
+    !params.listed &&
+    allowedList === undefined &&
+    filtered.length === 0 &&
+    explicitProfiles.length > 0 &&
+    allBaseProfilesMissing
+  ) {
     const storeProfiles = listProfilesForProvider(store, provider);
     filtered = storeProfiles.filter(isValidProfile);
   }

@@ -409,8 +409,8 @@ export function hasPendingSavedChoicesRepair(store: AuthProfileStore, connection
   const connection = store.profiles?.[connectionProfileId];
   return Boolean(
     connection &&
-      connection.type === "api_key" &&
-      connection.metadata?.[ROUTER_SAVED_CHOICES_REPAIR_PENDING_KEY] === "1",
+    connection.type === "api_key" &&
+    connection.metadata?.[ROUTER_SAVED_CHOICES_REPAIR_PENDING_KEY] === "1",
   );
 }
 
@@ -1375,9 +1375,7 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
       }
     }
     const hasRewrites =
-      params.profileRedirects.size > 0 ||
-      plan.chainRefsLower.size > 0 ||
-      plan.v1BareTightenChainRefsLower.size > 0;
+      params.profileRedirects.size > 0 || plan.chainRefsLower.size > 0 || plan.v1BareTightenChainRefsLower.size > 0;
     let routingOk = true;
     if (hasRewrites) {
       const rewrite = buildRoutingRewriteForMigration(params.profileRedirects, plan);
