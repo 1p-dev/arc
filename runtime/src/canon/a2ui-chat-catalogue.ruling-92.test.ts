@@ -69,6 +69,7 @@ describe("Chart: the canon entry", () => {
       "kind",
       "points",
       "series",
+      "tone",
       "unit",
       "weight",
     ]);
@@ -78,9 +79,12 @@ describe("Chart: the canon entry", () => {
       max: CHART_MAX_POINTS.line,
     });
     expect(COMPONENTS.Chart.props.compare.required).toBeFalsy();
-    expect(COMPONENTS.Chart.props.series).toMatchObject({ kind: "object", max: 2 });
-    expect(COMPONENTS.Chart.props.series.bindable).toBeFalsy();
-    expect(COMPONENTS.Chart.props.kind).toMatchObject({ kind: "enum", required: true, enum: ["bar", "line"] });
+    expect(COMPONENTS.Chart.props.series).toMatchObject({ kind: "object", bindable: true, max: 5 });
+    expect(COMPONENTS.Chart.props.kind).toMatchObject({
+      kind: "enum",
+      required: true,
+      enum: ["bar", "line", "groupedBar", "stackedBar", "sparkline"],
+    });
     expect(COMPONENTS.Chart.props.points).toMatchObject({
       kind: "object",
       required: true,
@@ -92,7 +96,7 @@ describe("Chart: the canon entry", () => {
       bindable: true,
       max: LIMITS.maxFieldLabelChars,
     });
-    expect(CHART_MAX_POINTS).toEqual({ bar: 12, line: 60 });
+    expect(CHART_MAX_POINTS).toEqual({ bar: 12, line: 60, groupedBar: 8, stackedBar: 12, sparkline: 30 });
     for (const list of [CHOICE_COMPONENT_NAMES, INPUT_COMPONENT_NAMES, COLLECTION_COMPONENT_NAMES]) {
       expect(list).not.toContain("Chart");
     }
@@ -215,7 +219,7 @@ describe("Chart: written points", () => {
     });
     expect(refusal(chart({ kind: "pie", points: SPENDING }))).toMatchObject({
       path: "/components/0/kind",
-      message: "kind must be one of bar, line",
+      message: "kind must be one of bar, line, groupedBar, stackedBar, sparkline",
     });
   });
 
@@ -355,9 +359,11 @@ describe("Chart: a second series on a line", () => {
       path: "/components/0/series/1",
       message: "at most 20 characters (got 21)",
     });
-    expect(refusal(two({ series: { path: "/names" } }))).toMatchObject({
-      path: "/components/0/series",
-      message: "series takes a literal value, not a binding",
+    // `series` is bindable under D-1204; a bound two-line legend validates against `data`.
+    expect(stored(two({ series: { path: "/names" } })).series).toEqual({ path: "/names" });
+    expect(refusal({ ...two({ series: { path: "/names" } }), data: { names: ["Only one"] } })).toMatchObject({
+      path: "/data/names",
+      message: "series is the two lines' names, each its own",
     });
   });
 

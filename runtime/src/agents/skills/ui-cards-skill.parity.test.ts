@@ -367,7 +367,7 @@ describe("the ui-cards skill", () => {
       bindable: true,
       max: COMPONENTS.Chart.props.points.max,
     });
-    expect(COMPONENTS.Chart.props.series).toMatchObject({ kind: "object", max: 2 });
+    expect(COMPONENTS.Chart.props.series).toMatchObject({ kind: "object", bindable: true, max: 5 });
 
     // A card written as the line says, through the real ui_show: last year's spending under this year's months, one
     // left out; and the bar chart the line says draws one series, refused.
