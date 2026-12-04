@@ -49,7 +49,7 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "src/agents/auth-profiles/external-cli-sync.ts": { branches: 2, machine: "syncs OAuth only" },
   "src/agents/auth-profiles/machine-sign-in-credential.ts": { branches: 3, machine: "its own case: no secret ref" },
   "src/agents/auth-profiles/migrate-virtual-accounts.ts": {
-    branches: 6,
+    branches: 9,
     machine: "API-key router connections and legacy derived profiles only; machine sign-ins skipped",
   },
   "src/agents/auth-profiles/oauth-refresh-attempt.ts": { branches: 1, machine: "OAuth only" },

@@ -37,7 +37,7 @@ export function resolveAuthProfileEligibility(params: {
   now?: number;
 }): AuthProfileEligibility {
   const providerAuthKey = normalizeProviderIdForAuth(params.provider);
-  const cred = params.store.profiles[params.profileId];
+  const cred = params.store?.profiles?.[params.profileId];
   if (!cred) {
     return { eligible: false, reasonCode: "profile_missing" };
   }
@@ -187,7 +187,7 @@ export function resolveAuthProfileOrderForUse(params: AuthProfileOrderParams): {
   poolFenced?: true;
 } {
   const { order: full, poolFenced } = resolveFullAuthProfileOrderWithFence(params);
-  const isKey = (id: string) => params.store.profiles[id]?.type === "api_key";
+  const isKey = (id: string) => params.store?.profiles?.[id]?.type === "api_key";
   const order = params.apiKeyOnly ? full.filter(isKey) : full;
   if (!params.routableFor || order.length === 0) {
     return { order, ...(poolFenced ? { poolFenced: true as const } : {}) };
@@ -246,6 +246,9 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
   poolFenced: boolean;
 } {
   const { cfg, store, provider, preferredProfile } = params;
+  if (!store || typeof store !== "object") {
+    return { order: [], poolFenced: isHardPoolFenceId(params.poolId) };
+  }
   const providerKey = normalizeProviderId(provider);
   const providerAuthKey = normalizeProviderIdForAuth(provider);
   const now = params.now ?? Date.now();
@@ -350,7 +353,7 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
   // Repair config/store profile-id drift from older setup flows:
   // if configured profile ids no longer exist in auth-profiles.json, scan the
   // provider's stored credentials and use any valid entries.
-  const allBaseProfilesMissing = baseOrder.every((profileId) => !store.profiles[profileId]);
+  const allBaseProfilesMissing = baseOrder.every((profileId) => !store.profiles?.[profileId]);
   if (
     !params.listed &&
     !hardPoolFence &&
@@ -451,8 +454,8 @@ function orderProfilesByMode(order: string[], store: AuthProfileStore, modelId?:
 
   // Sort available profiles by type preference, then by lastUsed (oldest first = round-robin within type)
   const scored = available.map((profileId) => {
-    const type = store.profiles[profileId]?.type;
-    const managedInfrastructure = store.profiles[profileId]?.metadata?.vaultManaged?.startsWith(
+    const type = store.profiles?.[profileId]?.type;
+    const managedInfrastructure = store.profiles?.[profileId]?.metadata?.vaultManaged?.startsWith(
       "managed-infrastructure-",
     )
       ? 1

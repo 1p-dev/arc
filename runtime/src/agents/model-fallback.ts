@@ -36,6 +36,7 @@ import {
   listActiveUsageCooldowns,
   listReconnectNeededAccounts,
   resolveProfilesUnavailableReason,
+  resolveAuthProfileOrder,
   resolveAuthProfileOrderForUse,
 } from "./auth-profiles.js";
 import {
@@ -1600,19 +1601,50 @@ export async function runWithModelFallback<T>(params: {
     if (authStore) {
       const nowCheck = Date.now();
       const hasHardPoolFence = isHardPoolFenceId(params.poolId);
-      const { order: profileIds, poolFenced } = resolveAuthProfileOrderForUse({
-        cfg: params.cfg,
-        store: authStore,
-        provider: candidate.provider,
-        modelId: candidate.model,
-        ...(params.poolId ? { poolId: params.poolId } : {}),
-        ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
-        routableFor: "chat",
-        ...(params.namedProfileId &&
+      const namedProfile =
+        params.namedProfileId &&
         (candidateAllowedProfiles === undefined || candidateAllowedProfiles.includes(params.namedProfileId))
-          ? { named: [params.namedProfileId] }
-          : {}),
-      });
+          ? [params.namedProfileId]
+          : undefined;
+      let profileIds: string[];
+      let poolFenced = false;
+      if (hasHardPoolFence) {
+        const fenced = resolveAuthProfileOrderForUse({
+          cfg: params.cfg,
+          store: authStore,
+          provider: candidate.provider,
+          modelId: candidate.model,
+          ...(params.poolId ? { poolId: params.poolId } : {}),
+          ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
+          routableFor: "chat",
+          ...(namedProfile ? { named: namedProfile } : {}),
+        });
+        profileIds = fenced.order;
+        poolFenced = fenced.poolFenced;
+      } else {
+        profileIds = resolveAuthProfileOrder({
+          cfg: params.cfg,
+          store: authStore,
+          provider: candidate.provider,
+          modelId: candidate.model,
+          ...(params.poolId ? { poolId: params.poolId } : {}),
+          ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
+          routableFor: "chat",
+          ...(namedProfile ? { named: namedProfile } : {}),
+        });
+        if (profileIds.length === 0 && authStore.profiles && Object.keys(authStore.profiles).length > 0) {
+          poolFenced = resolveAuthProfileOrderForUse({
+            cfg: params.cfg,
+            store: authStore,
+            provider: candidate.provider,
+            modelId: candidate.model,
+            ...(params.poolId ? { poolId: params.poolId } : {}),
+            ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
+            routableFor: "chat",
+            ...(namedProfile ? { named: namedProfile } : {}),
+          }).poolFenced;
+        }
+      }
       if ((candidateAllowedProfiles !== undefined || hasHardPoolFence || poolFenced) && profileIds.length === 0) {
         const error =
           hasHardPoolFence || poolFenced
