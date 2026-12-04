@@ -2169,6 +2169,7 @@ export async function runWithImageModelFallback<T>(params: {
           cfg: params.cfg,
           store: authStore,
           provider: candidate.provider,
+          modelId: candidate.model,
           routableFor: params.kind,
           use: onPurpose ? "on-purpose" : allowed ? "allowed" : "automatic",
         })

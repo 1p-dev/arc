@@ -1,4 +1,8 @@
-import { secretProviderForProfile, type AuthProfileCredential, type AuthProfileStore } from "../agents/auth-profiles.js";
+import {
+  secretProviderForProfile,
+  type AuthProfileCredential,
+  type AuthProfileStore,
+} from "../agents/auth-profiles.js";
 import { resolveSecretInputRef } from "../config/types.secrets.js";
 import { pushAssignment, pushWarning, type ResolverContext, type SecretDefaults } from "./runtime-shared.js";
 import { isNonEmptyString } from "./shared.js";

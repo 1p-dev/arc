@@ -3,6 +3,7 @@
 import { noteModelRefusedByAccount } from "../../canon/model-account-refusal.js";
 import { ROTATE_WORTHY_REASONS, rotatesWithoutBenching } from "../../canon/reason-policy.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { extractLeadingHttpStatus } from "../../shared/assistant-error-format.js";
 import {
   type AuthProfileFailureReason,
   type AuthProfileStore,
@@ -21,7 +22,6 @@ import {
   type ResponseHeaderInput,
   type VirtualAccountFailureTrace,
 } from "../providers/virtual-account-adapter.js";
-import { extractLeadingHttpStatus } from "../../shared/assistant-error-format.js";
 import { isCooldownWorthyRateLimitClassification, resolveAuthProfileFailureReason } from "./failure-signal.js";
 import { noteGenuineProviderRateLimitAsync } from "./on-failure.js";
 
@@ -174,7 +174,9 @@ function extractWireError(
     const synthesized: Record<string, string> = {};
     const retryAfterSec =
       failureTrace?.retryAfterSec ??
-      (typeof described.retryAfterMs === "number" && Number.isFinite(described.retryAfterMs) && described.retryAfterMs > 0
+      (typeof described.retryAfterMs === "number" &&
+      Number.isFinite(described.retryAfterMs) &&
+      described.retryAfterMs > 0
         ? Math.ceil(described.retryAfterMs / 1000)
         : undefined);
     if (retryAfterSec !== undefined) {

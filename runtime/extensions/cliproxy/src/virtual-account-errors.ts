@@ -162,7 +162,7 @@ function parseDurationTextToSeconds(raw: string): number | undefined {
   const unitSeconds: Record<string, number> = { d: 86_400, h: 3_600, m: 60, s: 1 };
   let total = 0;
   let matched = false;
-  for (const part of raw.matchAll(/(\d+(?:\.\d+)?)\s*([dhms])\b/giu)) {
+  for (const part of raw.matchAll(/(\d+(?:\.\d+)?)\s*([dhms])(?![a-z])/giu)) {
     const amount = Number(part[1]);
     const unit = (part[2] ?? "").toLowerCase();
     const mult = unitSeconds[unit];
@@ -310,8 +310,9 @@ export function parseRetryAfterSeconds(
         return fromPlain;
       }
     }
-    const isoMatch =
-      /(?:resets?\s+(?:at|on)|until)\s+(\d{4}-\d{2}-\d{2}T[0-9:.]+(?:Z|[+-]\d{2}:?\d{2}))/iu.exec(message);
+    const isoMatch = /(?:resets?\s+(?:at|on)|until)\s+(\d{4}-\d{2}-\d{2}T[0-9:.]+(?:Z|[+-]\d{2}:?\d{2}))/iu.exec(
+      message,
+    );
     if (isoMatch?.[1]) {
       const parsedDate = Date.parse(isoMatch[1]);
       if (Number.isFinite(parsedDate) && parsedDate > now) {
@@ -489,11 +490,7 @@ export function classifyCliProxyWireError(
   // No HTTP status and no cooldown/quota text code: hold the connection ONLY on an explicit network/transport
   // failure or router client-key rejection — never merely because status is undefined.
   if (ROUTER_CLIENT_KEY_RE.test(combinedText)) {
-    const holdUntil = recordCliProxyConnectionUnreachable(
-      conn.connectionProfileId,
-      now,
-      "router_client_key_rejected",
-    );
+    const holdUntil = recordCliProxyConnectionUnreachable(conn.connectionProfileId, now, "router_client_key_rejected");
     return { kind: "connection_unreachable", holdUntil, reason: "router_client_key_rejected", trace };
   }
   if (UPSTREAM_AUTH_RE.test(combinedText)) {

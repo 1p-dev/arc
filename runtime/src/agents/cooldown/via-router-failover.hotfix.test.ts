@@ -12,6 +12,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import { __testing as rotationTesting, runWithAuthProfileRotation } from "../auth-profile-rotation.js";
 import { getActiveModelCooldown } from "../auth-profiles/model-cooldowns.js";
 import { placeSessionAccount } from "../auth-profiles/place-session-account.js";
+import { RecentPlacements } from "../auth-profiles/placement-recent.js";
 import { selectAuthProfile } from "../auth-profiles/select.js";
 import { saveAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
@@ -153,7 +154,7 @@ describe("router 429 cooldown, same-turn sibling rotation, and hold self-renewal
         attemptedProfiles.push(pid);
         let capturedTrace: VirtualAccountFailureTrace | undefined;
         const wrapped = createOutboundTransportStreamWrapper(
-          ((_m, _ctx, _opts) => {
+          ((_m: unknown, _ctx: unknown, _opts: unknown) => {
             if (pid === "google-antigravity:via:cliproxy:a2") {
               return {
                 result: async () => ({
@@ -200,10 +201,7 @@ describe("router 429 cooldown, same-turn sibling rotation, and hold self-renewal
     });
 
     // Sibling a8 served in the SAME turn.
-    expect(attemptedProfiles).toEqual([
-      "google-antigravity:via:cliproxy:a2",
-      "google-antigravity:via:cliproxy:a8",
-    ]);
+    expect(attemptedProfiles).toEqual(["google-antigravity:via:cliproxy:a2", "google-antigravity:via:cliproxy:a8"]);
     expect(servedBy).toBe("google-antigravity:via:cliproxy:a8");
 
     // Router connection stayed healthy (never marked connection_unreachable).
@@ -214,7 +212,9 @@ describe("router 429 cooldown, same-turn sibling rotation, and hold self-renewal
     const a2Cooldown = getActiveModelCooldown(store, "google-antigravity:via:cliproxy:a2", "gemini-4-neon-high", now);
     expect(a2Cooldown?.until).toBe(now + expectedResetSec * 1000);
     expect(a2Cooldown?.reason).toBe("model_cooldown");
-    expect(getActiveModelCooldown(store, "google-antigravity:via:cliproxy:a8", "gemini-4-neon-high", now)).toBeUndefined();
+    expect(
+      getActiveModelCooldown(store, "google-antigravity:via:cliproxy:a8", "gemini-4-neon-high", now),
+    ).toBeUndefined();
 
     // Next turn / fresh placement skips a2 and goes straight to a8.
     const nextPick = selectAuthProfile({
@@ -234,7 +234,7 @@ describe("router 429 cooldown, same-turn sibling rotation, and hold self-renewal
       deps: {
         usageOf: () => undefined,
         profileOf: () => undefined,
-        recent: { count: () => 0, record: () => {} },
+        recent: new RecentPlacements(),
         requestRead: () => {},
       },
     });
@@ -401,7 +401,7 @@ describe("router 429 cooldown, same-turn sibling rotation, and hold self-renewal
         deps: {
           usageOf: () => undefined,
           profileOf: () => undefined,
-          recent: { count: () => 0, record: () => {} },
+          recent: new RecentPlacements(),
           requestRead: () => {},
         },
       }),

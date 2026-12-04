@@ -579,9 +579,7 @@ export function getSoonestCooldownExpiry(
     const validModel =
       typeof modelUntil === "number" && Number.isFinite(modelUntil) && modelUntil > 0 ? modelUntil : null;
     const until =
-      validAccount !== null && validModel !== null
-        ? Math.max(validAccount, validModel)
-        : (validAccount ?? validModel);
+      validAccount !== null && validModel !== null ? Math.max(validAccount, validModel) : (validAccount ?? validModel);
     if (until === null) {
       continue;
     }

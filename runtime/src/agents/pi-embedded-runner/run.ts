@@ -807,6 +807,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               cfg: params.config,
               store: authStore,
               provider,
+              modelId,
               // Chat picks an account by itself, so one kept out of automatic
               // use leaves the order, unless the user named it for this chat.
               routableFor: "chat",
@@ -824,7 +825,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             // written (T-b9d12684d84c).
             const limitedProfiles = new Set<string>();
             const movesAtLimit = (profileId: string): boolean =>
-              limitedProfiles.has(profileId) || isProfileInUsageCooldown(authStore, profileId);
+              limitedProfiles.has(profileId) ||
+              isProfileInUsageCooldown(authStore, profileId) ||
+              isProfileModelInCooldown(authStore, profileId, modelId);
             // The placed account the session's row names, as this run has written it. A move off it at a limit is
             // written on the row the moment the run leaves it (A-1125-18), not only when the turn ends well: a turn
             // that then fails, a restart mid-turn, the chat's title and a side question all follow the new account.
