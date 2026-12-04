@@ -3,7 +3,11 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sessionIndexGet, sessionIndexSetLineage } from "../../chat-catalog/session-index.js";
-import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTests } from "../../chat-catalog/store.js";
+import {
+  closeChatCatalogDbForTests,
+  getChatCatalogDb,
+  setChatCatalogDbPathForTests,
+} from "../../chat-catalog/store.js";
 import { clearConfigCache, loadConfig } from "../../config/config.js";
 import { SessionStore } from "../../config/sessions/session-store.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
@@ -585,6 +589,7 @@ describe("teammate action=move", () => {
   });
 
   it("confirms once before moving a session across projects, and leaves neither project changed", async () => {
+    const originalBProject = sessionIndexGet(B)?.projectId;
     getChatCatalogDb().prepare("UPDATE session_index SET projectId = ? WHERE sessionKey = ?").run("p2", WORKER);
     const runId = "run-move-cross-project";
     const first = await move(TOP, { sessionKey: WORKER, under: B }, { runId });
@@ -592,7 +597,8 @@ describe("teammate action=move", () => {
     expect(String(first.message)).toContain("p2");
     expect(row(WORKER)?.reportsTo).toBe(A);
 
-    const token = /confirm:\s*"(confirm-[^"]+)"/u.exec(String(first.message))?.[1]; // secret-scan-ok: test extracts a one-time confirm token
+    const match = /confirm:\s*"(confirm-[^"]+)"/u.exec(String(first.message));
+    const token = match?.[1];
     expect(token).toBeTruthy();
     const second = await move(
       TOP,
@@ -602,7 +608,7 @@ describe("teammate action=move", () => {
     expect(second).toMatchObject({ status: "moved", sessionKey: WORKER, to: { manager: B, division: "div-b" } });
     expect(row(WORKER)?.reportsTo).toBe(B);
     expect(sessionIndexGet(WORKER)?.projectId).toBe("p2");
-    expect(sessionIndexGet(B)?.projectId).toBe("default");
+    expect(sessionIndexGet(B)?.projectId).toBe(originalBProject);
   });
 });
 

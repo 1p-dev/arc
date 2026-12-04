@@ -223,7 +223,14 @@ afterEach(() => {
 });
 
 /** The answer, read loosely: each case checks the fields it is about. */
-type Placed = { status: string; error?: string; message?: string; placeId: string; results: unknown[]; chatFolder?: unknown };
+type Placed = {
+  status: string;
+  error?: string;
+  message?: string;
+  placeId: string;
+  results: unknown[];
+  chatFolder?: unknown;
+};
 
 /** `teammate action=place` as `as` would call it, on an operator's turn unless `turn` overrides it. */
 async function place(
@@ -686,7 +693,9 @@ describe("teammate action=place, attaching", () => {
       status: "placed",
       placed: 1,
       refused: 0,
-      results: [expect.objectContaining({ sessionKey: SECOND, status: "attached", to: { manager: B } })],
+      results: [
+        expect.objectContaining({ sessionKey: SECOND, status: "attached", to: { manager: B, division: "div-b" } }),
+      ],
     });
     expect(leadKeyOf(row(SECOND))).toBe(B);
 
@@ -696,6 +705,7 @@ describe("teammate action=place, attaching", () => {
   });
 
   it("confirms once before attaching across projects, keeps each chat's project, and undoes cleanly", async () => {
+    const originalMaiProject = sessionIndexGet(MAI)?.projectId;
     getChatCatalogDb().prepare("UPDATE session_index SET projectId = ? WHERE sessionKey = ?").run("p2", PLANNER);
     const before = places();
     const dry = await place(MAI, { sessionKey: PLANNER, under: MAI, dryRun: true });
@@ -721,11 +731,13 @@ describe("teammate action=place, attaching", () => {
       status: "placed",
       placed: 1,
       refused: 0,
-      results: [expect.objectContaining({ sessionKey: PLANNER, status: "attached", to: { manager: MAI } })],
+      results: [
+        expect.objectContaining({ sessionKey: PLANNER, status: "attached", to: { manager: MAI, division: null } }),
+      ],
     });
     expect(leadKeyOf(row(PLANNER))).toBe(MAI);
     expect(sessionIndexGet(PLANNER)?.projectId).toBe("p2");
-    expect(sessionIndexGet(MAI)?.projectId).toBe("default");
+    expect(sessionIndexGet(MAI)?.projectId).toBe(originalMaiProject);
 
     // Detach and undo-detach also preserve cross-project attachment cleanly.
     const detached = await place(MAI, { sessionKey: PLANNER, top: true });

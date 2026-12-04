@@ -56,7 +56,9 @@ function detachFacts(over: Partial<ArcDetachFacts> & Pick<ArcDetachFacts, "calle
 
 describe("decideArcAttachAuthority", () => {
   it("allows a top-level chat with no arcApprovedAt to attach a top-level planner chat under itself", () => {
-    expect(decideArcAttachAuthority(attachFacts({ callerKey: MAI, sessionKey: PLANNER, underKey: MAI }))).toBeUndefined();
+    expect(
+      decideArcAttachAuthority(attachFacts({ callerKey: MAI, sessionKey: PLANNER, underKey: MAI })),
+    ).toBeUndefined();
   });
 
   it("allows a trusted inside manager to attach a top-level chat under itself or below itself", () => {
