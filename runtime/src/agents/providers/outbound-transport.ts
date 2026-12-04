@@ -186,7 +186,13 @@ function resolveConnectionBaseUrl(providerId: string, cfg?: PlayerOneConfig): st
 function inferDefaultWireApi(provider: string, kind: RoutableKind): ModelApi | undefined {
   const p = provider.trim().toLowerCase();
   if (p === "google" || p === "google-gemini-cli") {
-    if (kind === "embedding" || kind === "video-description" || kind === "pdf-reading" || kind === "transcription") {
+    if (
+      kind === "embedding" ||
+      kind === "image-generation" ||
+      kind === "video-description" ||
+      kind === "pdf-reading" ||
+      kind === "transcription"
+    ) {
       return "google-generative-ai";
     }
   }

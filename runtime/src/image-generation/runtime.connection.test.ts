@@ -195,7 +195,7 @@ describe("image generation on the provider's connection, with the real seam", ()
         provider: "openai",
         key: CONNECTION_KEY,
         accountKind: "api",
-        servedModels: ["gpt-image-1"],
+        servedModels: ["gpt-image-2"],
         servedKinds: ["image-generation"],
         via: {
           adapter: "cliproxy",
@@ -209,7 +209,7 @@ describe("image generation on the provider's connection, with the real seam", ()
     writeAuthStore(viaProfiles);
 
     const openAiCfg = {
-      agents: { defaults: { imageGenerationModel: { primary: "openai/gpt-image-1" } } },
+      agents: { defaults: { imageGenerationModel: { primary: "openai/gpt-image-2" } } },
     } as unknown as PlayerOneConfig;
 
     // 1. An adapter that omits supportsVirtualTransport fails closed even when resolveProviderAccess returns a virtual transport.
@@ -220,7 +220,7 @@ describe("image generation on the provider's connection, with the real seam", ()
       source: "test",
       provider: {
         id: "openai",
-        defaultModel: "gpt-image-1",
+        defaultModel: "gpt-image-2",
         capabilities: { generate: {}, edit: { enabled: false } },
         generateImage: async (req) => {
           seen.push(req);
@@ -242,7 +242,7 @@ describe("image generation on the provider's connection, with the real seam", ()
       provider: {
         id: "openai",
         supportsVirtualTransport: true,
-        defaultModel: "gpt-image-1",
+        defaultModel: "gpt-image-2",
         capabilities: { generate: {}, edit: { enabled: false } },
         generateImage: async (req) => {
           seen.push(req);
@@ -256,7 +256,7 @@ describe("image generation on the provider's connection, with the real seam", ()
     expect(result.provider).toBe("openai");
     expect(seen).toHaveLength(1);
     expect(seen[0]?.connection?.baseUrl).toBe("http://127.0.0.1:8317/v1");
-    expect(seen[0]?.connection?.wireModelId).toBe("a2/gpt-image-1");
+    expect(seen[0]?.connection?.wireModelId).toBe("a2/gpt-image-2");
     expect(typeof seen[0]?.connection?.fetch).toBe("function");
   });
 });
