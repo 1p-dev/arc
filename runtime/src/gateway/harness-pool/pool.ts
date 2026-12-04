@@ -419,10 +419,7 @@ function readHarnessListedAndPool(params: {
   const rawBoundId = record?.poolId?.trim().toLowerCase() || undefined;
   if (rawBoundId) {
     try {
-      const bound = resolveHarnessBoundPool(
-        { harness, store, cfg, migrate: false },
-        { readRecord: () => record },
-      );
+      const bound = resolveHarnessBoundPool({ harness, store, cfg, migrate: false }, { readRecord: () => record });
       if (bound.pool.disabledKinds?.chat === true) {
         return { unreadable: false, listed: [], poolId: bound.poolId };
       }

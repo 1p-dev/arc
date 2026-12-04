@@ -336,7 +336,13 @@ describe("the harness_pools tool's settings", () => {
       routingProfile: "coding",
       reason: "Route Claude Code through Studio Pool.",
     })) as Record<string, unknown>;
-    expect(mode1).toMatchObject({ status: "ok", asked: true, pending: true, poolId: "studio", routingProfile: "coding" });
+    expect(mode1).toMatchObject({
+      status: "ok",
+      asked: true,
+      pending: true,
+      poolId: "studio",
+      routingProfile: "coding",
+    });
     expect(mocks.askForAccess).toHaveBeenCalledWith(
       expect.objectContaining({
         requesterId: "main",

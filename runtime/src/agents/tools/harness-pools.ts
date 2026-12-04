@@ -302,15 +302,15 @@ async function requestBindingChange(
   let poolName: string | undefined;
   if ("poolId" in params && params.poolId !== undefined) {
     if (definition.transportMode !== "endpoint-routed") {
-      return err(
-        "invalid_params",
-        `${name} runs in machine-signed-in mode and cannot bind to an account pool.`,
-      );
+      return err("invalid_params", `${name} runs in machine-signed-in mode and cannot bind to an account pool.`);
     }
     if (params.poolId === null || params.poolId === "") {
       poolId = null;
       poolName = "Default Pool";
-    } else if (typeof params.poolId === "string" && /^[a-z0-9][a-z0-9._-]{0,119}$/u.test(params.poolId.trim().toLowerCase())) {
+    } else if (
+      typeof params.poolId === "string" &&
+      /^[a-z0-9][a-z0-9._-]{0,119}$/u.test(params.poolId.trim().toLowerCase())
+    ) {
       poolId = params.poolId.trim().toLowerCase();
       if (poolId === "default") {
         poolName = "Default Pool";
@@ -341,10 +341,7 @@ async function requestBindingChange(
   let defaultMachineId: string | null | undefined;
   if ("defaultMachineId" in params && params.defaultMachineId !== undefined) {
     if (definition.transportMode !== "machine-signed-in") {
-      return err(
-        "invalid_params",
-        `${name} runs in endpoint-routed mode and does not use defaultMachineId.`,
-      );
+      return err("invalid_params", `${name} runs in endpoint-routed mode and does not use defaultMachineId.`);
     }
     if (params.defaultMachineId === null || params.defaultMachineId === "") {
       defaultMachineId = null;
@@ -398,12 +395,7 @@ async function requestBindingChange(
  * their authority (`run-operator-text.ts`). Anyone else's turn is refused, and told to ask them.
  * Binding changes (`poolId`, `routingProfile`, `defaultMachineId`) always raise an operator confirmation card.
  */
-async function set(
-  ctx: HarnessPoolsToolContext,
-  agentId: string,
-  harness: string,
-  params: Record<string, unknown>,
-) {
+async function set(ctx: HarnessPoolsToolContext, agentId: string, harness: string, params: Record<string, unknown>) {
   const hasBindingPatch =
     params.poolId !== undefined || params.routingProfile !== undefined || params.defaultMachineId !== undefined;
   if (hasBindingPatch) {
@@ -531,15 +523,18 @@ export function createHarnessPoolsTool(ctx: HarnessPoolsToolContext = {}) {
         },
         poolId: {
           type: ["string", "null"],
-          description: "set: bind a Mode 1 harness to an account pool id (or null for Default Pool); raises an operator confirmation card.",
+          description:
+            "set: bind a Mode 1 harness to an account pool id (or null for Default Pool); raises an operator confirmation card.",
         },
         routingProfile: {
           type: ["string", "null"],
-          description: "set: bind a harness's routing profile id (or null to clear); raises an operator confirmation card.",
+          description:
+            "set: bind a harness's routing profile id (or null to clear); raises an operator confirmation card.",
         },
         defaultMachineId: {
           type: ["string", "null"],
-          description: "set: bind a Mode 2 harness's default Sidekick machine id (or null to clear); raises an operator confirmation card.",
+          description:
+            "set: bind a Mode 2 harness's default Sidekick machine id (or null to clear); raises an operator confirmation card.",
         },
       },
       required: ["harness"],

@@ -209,7 +209,10 @@ export function normalizeHarnessBindingRequestChange(
   }
 
   if (poolId === undefined && routingProfile === undefined && defaultMachineId === undefined) {
-    return { ok: false, reason: "harness-binding must include at least one of poolId, routingProfile, or defaultMachineId" };
+    return {
+      ok: false,
+      reason: "harness-binding must include at least one of poolId, routingProfile, or defaultMachineId",
+    };
   }
   if (poolId !== undefined && defaultMachineId !== undefined) {
     return { ok: false, reason: "harness-binding cannot mix Mode 1 poolId and Mode 2 defaultMachineId" };

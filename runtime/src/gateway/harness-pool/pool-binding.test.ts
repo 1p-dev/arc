@@ -18,8 +18,8 @@ import {
   recordMachineQuotaRenewed,
   resetMachineFreshnessForTests,
 } from "./machine-sessions.js";
-import { openHarnessPool } from "./pool.js";
 import { resolveHarnessBoundPool, writeHarnessBinding } from "./pool-binding.js";
+import { openHarnessPool } from "./pool.js";
 
 describe("Mode 1 harness pool binding & legacy harnessPool:<name> migration", () => {
   let stateDir: string;

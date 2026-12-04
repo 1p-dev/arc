@@ -103,7 +103,10 @@ describe("active-pool resolution hierarchy", () => {
       ...deps,
       readProjectDefaultPool: (projectId: string) => (projectId === DEFAULT_PROJECT_ID ? "studio" : undefined),
     };
-    const fromTurn = resolveActivePoolForContext({ agentId: "general", projectId: DEFAULT_PROJECT_ID }, defaultProjectDeps);
+    const fromTurn = resolveActivePoolForContext(
+      { agentId: "general", projectId: DEFAULT_PROJECT_ID },
+      defaultProjectDeps,
+    );
     const fromUnboundPreview = resolveActivePoolForContext({ agentId: "general" }, defaultProjectDeps);
     expect(fromTurn).toMatchObject({ poolId: "studio", source: "project", exists: true });
     expect(fromUnboundPreview).toEqual(fromTurn);
