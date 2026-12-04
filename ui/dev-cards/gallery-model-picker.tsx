@@ -67,6 +67,9 @@ const CHOSEN = params.get("chosen") ?? "";
 const PIN_PARAM = params.get("pin");
 const PIN = PIN_PARAM || "openai-codex/gpt-6-sol";
 const LIVE = params.get("live") === "1";
+const HONEST = params.get("honest") === "1";
+const TEMP_FALLBACK = params.get("tempfallback") === "1";
+const REPIN = params.get("repin") === "1";
 const MODAL = params.get("modal") === "1";
 // `?fellback=1`: the chat was picked as Player One Provider's Claude Sonnet 5.5, moved to the Anthropic plan, and every
 // plan account is out, so the turn fell through to Player One Provider (T-01ba3cb8b672): the chip, the picker's
@@ -86,7 +89,14 @@ function GalleryFullPicker() {
 }
 
 function GalleryChoice({ onRecord }: { onRecord: (patch: SessionOverridesDraft) => void }) {
-  const { restoreModel, restoreChatChoice, restoreSettings, restoreFallback } = useChatModel();
+  const {
+    restoreModel,
+    restoreChatChoice,
+    restoreSettings,
+    restoreFallback,
+    restoreTemporaryFallback,
+    restoreRepinNotice,
+  } = useChatModel();
   const startedRef = useChatModelChatStartedRef();
   const sessionKeyRef = useChatModelSessionKeyRef();
   const queueRef = useChatModelSessionSettingsQueueRef();
@@ -99,6 +109,24 @@ function GalleryChoice({ onRecord }: { onRecord: (patch: SessionOverridesDraft) 
         return true;
       };
       restoreSettings({ thinkingLevel: "high", thinkingLevelIsOverride: false, thinkingLevelSource: "model-default" });
+    }
+    if (HONEST && TEMP_FALLBACK) {
+      restoreModel("anthropic/claude-opus-5-5");
+      restoreTemporaryFallback?.({
+        active: true,
+        pinnedModel: "anthropic/claude-opus-5-5",
+        fallbackModel: "anthropic/claude-sonnet-5",
+        reason: "All Opus accounts cooling",
+        retryAt: new Date("2026-12-04T03:30:00Z").getTime(),
+      });
+    }
+    if (HONEST && REPIN) {
+      restoreRepinNotice?.({
+        oldModel: "anthropic/claude-legacy-off",
+        newModel: "anthropic/claude-opus-5-5",
+        reason: "Switched off for chat",
+        at: 1764813600000,
+      });
     }
     if (PER_USE) {
       restoreModel(FELL_BACK_PICKED);
@@ -115,7 +143,18 @@ function GalleryChoice({ onRecord }: { onRecord: (patch: SessionOverridesDraft) 
     if (!record) return;
     restoreModel(PIN);
     restoreChatChoice({ sessionKey: SESSION_KEY, pin: PIN, chosenBy: record as never });
-  }, [onRecord, queueRef, restoreChatChoice, restoreFallback, restoreModel, restoreSettings, sessionKeyRef, startedRef]);
+  }, [
+    onRecord,
+    queueRef,
+    restoreChatChoice,
+    restoreFallback,
+    restoreModel,
+    restoreRepinNotice,
+    restoreSettings,
+    restoreTemporaryFallback,
+    sessionKeyRef,
+    startedRef,
+  ]);
   return null;
 }
 

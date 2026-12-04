@@ -11,8 +11,9 @@
  * (the providers tool), never to a read-only client or a sandboxed agent.
  */
 
+import { routerAccountNameState } from "../../agents/auth-profiles/adapter-naming.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
-import { routerAccountNameState } from "../../agents/providers/router-account-names.js";
+import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-account-fields.js";
 import { getRouterDerivedAccounts, getRouterManagementView } from "../../agents/providers/router-management-view.js";
 import type {
   RouterDerivedAccount,
@@ -88,6 +89,18 @@ export function readRouterAccounts(provider: string, deps: RouterAccountsDeps = 
     derivedByRef = new Map(
       (deps.getDerived ?? defaultDerived)(provider).map((account) => [account.ref, account.profileId] as const),
     );
+    if (!deps.getDerived) {
+      const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+      const normalizedProvider = provider.trim().toLowerCase();
+      for (const [profileId, credential] of Object.entries(store.profiles ?? {})) {
+        if (
+          isVirtualAccountCredential(credential) &&
+          credential.via.adapter.trim().toLowerCase() === normalizedProvider
+        ) {
+          derivedByRef.set(credential.via.ref, profileId);
+        }
+      }
+    }
   } catch {
     // Without the list, no account reads as named: the panel shows every one as not named yet.
   }
