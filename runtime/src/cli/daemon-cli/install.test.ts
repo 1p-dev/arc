@@ -1,3 +1,6 @@
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { captureFullEnv } from "../../test-utils/env.js";
 import { createCliRuntimeCapture } from "../test-runtime-capture.js";
@@ -30,6 +33,9 @@ const buildGatewayInstallPlanMock = vi.hoisted(() =>
 const parsePortMock = vi.hoisted(() => vi.fn(() => null));
 const isGatewayDaemonRuntimeMock = vi.hoisted(() => vi.fn(() => true));
 const installDaemonServiceAndEmitMock = vi.hoisted(() => vi.fn(async () => {}));
+const execFileUtf8Mock = vi.hoisted(() =>
+  vi.fn(async (_cmd: string, _args: string[], _opts?: unknown) => ({ stdout: "", stderr: "", code: 0 })),
+);
 
 const actionState = vi.hoisted(() => ({
   warnings: [] as string[],
@@ -120,6 +126,14 @@ vi.mock("../../daemon/service.js", () => ({
   resolveGatewayService: () => service,
 }));
 
+vi.mock("../../daemon/exec-file.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../daemon/exec-file.js")>();
+  return {
+    ...actual,
+    execFileUtf8: (...args: Parameters<typeof actual.execFileUtf8>) => execFileUtf8Mock(...args),
+  };
+});
+
 vi.mock("./response.js", () => ({
   buildDaemonServiceSnapshot: vi.fn(),
   installDaemonServiceAndEmit: installDaemonServiceAndEmitMock,
@@ -145,8 +159,12 @@ function mockResolvedGatewayTokenSecretRef() {
   );
 }
 
+const { auditGatewayServiceConfig, SERVICE_AUDIT_CODES } = await import("../../daemon/service-audit.js");
+const { GATEWAY_SYSTEMD_KILL_MODE_DROP_IN_NAME } = await import("../../daemon/systemd-unit.js");
+const { resolveSystemdUserUnitPath } = await import("../../daemon/systemd.js");
 const { runDaemonInstall } = await import("./install.js");
 const envSnapshot = captureFullEnv();
+const tempDirs: string[] = [];
 
 describe("runDaemonInstall", () => {
   beforeEach(() => {
@@ -164,6 +182,7 @@ describe("runDaemonInstall", () => {
     parsePortMock.mockReset();
     isGatewayDaemonRuntimeMock.mockReset();
     installDaemonServiceAndEmitMock.mockReset();
+    execFileUtf8Mock.mockReset();
     service.isLoaded.mockReset();
     resetRuntimeCapture();
     actionState.warnings.length = 0;
@@ -191,6 +210,7 @@ describe("runDaemonInstall", () => {
     parsePortMock.mockReturnValue(null);
     isGatewayDaemonRuntimeMock.mockReturnValue(true);
     installDaemonServiceAndEmitMock.mockResolvedValue(undefined);
+    execFileUtf8Mock.mockResolvedValue({ stdout: "", stderr: "", code: 0 });
     service.isLoaded.mockResolvedValue(false);
     service.readCommand.mockResolvedValue(null);
     resolveNodeStartupTlsEnvironmentMock.mockReturnValue({
@@ -200,8 +220,11 @@ describe("runDaemonInstall", () => {
     delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     envSnapshot.restore();
+    while (tempDirs.length > 0) {
+      await fs.rm(tempDirs.pop()!, { recursive: true, force: true });
+    }
   });
 
   it("fails install when token auth requires an unresolved token SecretRef", async () => {
@@ -372,5 +395,79 @@ describe("runDaemonInstall", () => {
         process.env.OPENAI_API_KEY = previous;
       }
     }
+  });
+
+  it("applies KillMode=mixed drop-in on plain install without --force while preserving unit customizations", async () => {
+    const tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "p1-install-killmode-"));
+    tempDirs.push(tempHome);
+    const unitPath = resolveSystemdUserUnitPath({ HOME: tempHome });
+    const dropInDir = `${unitPath}.d`;
+    const dropInPath = path.join(dropInDir, GATEWAY_SYSTEMD_KILL_MODE_DROP_IN_NAME);
+    const customUnit = [
+      "[Unit]",
+      "After=network-online.target",
+      "Wants=network-online.target",
+      "[Service]",
+      "ExecStart=/usr/bin/node /opt/player-one/dist/entry.js gateway --port 18789",
+      "RestartSec=5",
+      "Environment=CUSTOM_OPERATOR_FLAG=1",
+      "KillMode=control-group",
+      "",
+    ].join("\n");
+    const customDropIn = "[Service]\nMemoryMax=4G\n";
+    await fs.mkdir(dropInDir, { recursive: true });
+    await fs.writeFile(unitPath, customUnit, "utf8");
+    await fs.writeFile(path.join(dropInDir, "40-custom-memory.conf"), customDropIn, "utf8");
+
+    process.env.HOME = tempHome;
+    service.isLoaded.mockResolvedValue(true);
+    execFileUtf8Mock.mockImplementation(async (_cmd: string, args: string[]) => {
+      if (args.includes("show")) {
+        return { stdout: "LoadState=loaded\nKillMode=mixed\n", stderr: "", code: 0 };
+      }
+      return { stdout: "", stderr: "", code: 0 };
+    });
+
+    await runDaemonInstall({ json: true });
+
+    expect(installDaemonServiceAndEmitMock).not.toHaveBeenCalled();
+    expect(actionState.emitted.at(-1)).toMatchObject({ result: "already-installed" });
+    if (process.platform === "linux") {
+      expect(await fs.readFile(dropInPath, "utf8")).toBe("[Service]\nKillMode=mixed\n");
+      expect(await fs.readFile(unitPath, "utf8")).toBe(customUnit);
+      expect(await fs.readFile(path.join(dropInDir, "40-custom-memory.conf"), "utf8")).toBe(customDropIn);
+      expect(actionState.warnings.some((warning) => warning.includes(GATEWAY_SYSTEMD_KILL_MODE_DROP_IN_NAME))).toBe(
+        true,
+      );
+      const audit = await auditGatewayServiceConfig({
+        env: { HOME: tempHome },
+        platform: "linux",
+        command: {
+          programArguments: ["/usr/bin/node", "gateway"],
+          environment: { PATH: "/usr/local/bin:/usr/bin:/bin" },
+        },
+      });
+      expect(audit.issues.some((issue) => issue.code === SERVICE_AUDIT_CODES.systemdKillMode)).toBe(false);
+    }
+  });
+
+  it("preserves an operator KillMode drop-in on plain install without --force", async () => {
+    const tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "p1-install-killmode-op-"));
+    tempDirs.push(tempHome);
+    const unitPath = resolveSystemdUserUnitPath({ HOME: tempHome });
+    const dropInDir = `${unitPath}.d`;
+    const dropInPath = path.join(dropInDir, GATEWAY_SYSTEMD_KILL_MODE_DROP_IN_NAME);
+    await fs.mkdir(dropInDir, { recursive: true });
+    await fs.writeFile(unitPath, "[Service]\nExecStart=/usr/bin/node entry.js\nKillMode=control-group\n", "utf8");
+    await fs.writeFile(path.join(dropInDir, "90-operator.conf"), "[Service]\nKillMode=control-group\n", "utf8");
+
+    process.env.HOME = tempHome;
+    service.isLoaded.mockResolvedValue(true);
+
+    await runDaemonInstall({ json: true });
+
+    expect(installDaemonServiceAndEmitMock).not.toHaveBeenCalled();
+    await expect(fs.access(dropInPath)).rejects.toThrow();
+    expect(execFileUtf8Mock).not.toHaveBeenCalled();
   });
 });

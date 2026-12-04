@@ -13,6 +13,8 @@ import type {
 export const CLIPROXY_CONNECTION_UNREACHABLE_HOLD_MS = 20_000;
 /** Default cooldown duration when a 503/429 provides no Retry-After header or reset hint. */
 const DEFAULT_COOLDOWN_FALLBACK_MS = 60_000;
+/** Upper bound on parsed Retry-After / quota-reset windows (32 days, supporting weekly/monthly resets). */
+const MAX_RETRY_AFTER_SECONDS = 32 * 24 * 60 * 60;
 const MAX_TRACKED_CONNECTIONS = 128;
 const MAX_UPSTREAM_ERROR_CHARS = 240;
 
@@ -148,7 +150,129 @@ export function sanitizeCliProxyErrorText(raw: string | undefined): string | und
   return cleaned.length > MAX_UPSTREAM_ERROR_CHARS ? cleaned.slice(0, MAX_UPSTREAM_ERROR_CHARS) : cleaned;
 }
 
-/** Parse Retry-After header (delta-seconds or HTTP-date) or reset text from error body into positive seconds. */
+function clampPositiveSeconds(raw: number): number | undefined {
+  if (!Number.isFinite(raw) || raw <= 0) {
+    return undefined;
+  }
+  const secs = Math.ceil(raw);
+  return secs <= MAX_RETRY_AFTER_SECONDS ? secs : undefined;
+}
+
+function parseDurationTextToSeconds(raw: string): number | undefined {
+  const unitSeconds: Record<string, number> = { d: 86_400, h: 3_600, m: 60, s: 1 };
+  let total = 0;
+  let matched = false;
+  for (const part of raw.matchAll(/(\d+(?:\.\d+)?)\s*([dhms])(?![a-z])/giu)) {
+    const amount = Number(part[1]);
+    const unit = (part[2] ?? "").toLowerCase();
+    const mult = unitSeconds[unit];
+    if (Number.isFinite(amount) && mult) {
+      total += amount * mult;
+      matched = true;
+    }
+  }
+  return matched ? clampPositiveSeconds(total) : undefined;
+}
+
+function parseTimestampOrDurationValue(value: unknown, now: number, unit: "sec" | "ms" = "sec"): number | undefined {
+  if (typeof value === "number") {
+    if (!Number.isFinite(value) || value <= 0) {
+      return undefined;
+    }
+    if (value > 1_000_000_000_000) {
+      return clampPositiveSeconds((value - now) / 1000);
+    }
+    if (value > 1_000_000_000) {
+      return clampPositiveSeconds(value - now / 1000);
+    }
+    return clampPositiveSeconds(unit === "ms" ? value / 1000 : value);
+  }
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  if (/^\d+(?:\.\d+)?$/u.test(trimmed)) {
+    return parseTimestampOrDurationValue(Number(trimmed), now, unit);
+  }
+  const duration = parseDurationTextToSeconds(trimmed);
+  if (duration !== undefined) {
+    return duration;
+  }
+  const parsedDate = Date.parse(trimmed);
+  if (Number.isFinite(parsedDate) && parsedDate > now) {
+    return clampPositiveSeconds((parsedDate - now) / 1000);
+  }
+  return undefined;
+}
+
+function parseRetryAfterFromJsonObject(obj: unknown, now: number, depth = 0): number | undefined {
+  if (!obj || typeof obj !== "object" || depth > 4) {
+    return undefined;
+  }
+  if (Array.isArray(obj)) {
+    for (const item of obj) {
+      const found = parseRetryAfterFromJsonObject(item, now, depth + 1);
+      if (found !== undefined) {
+        return found;
+      }
+    }
+    return undefined;
+  }
+  const rec = obj as Record<string, unknown>;
+  for (const key of ["retry_after_ms", "retryAfterMs"]) {
+    const secs = parseTimestampOrDurationValue(rec[key], now, "ms");
+    if (secs !== undefined) {
+      return secs;
+    }
+  }
+  for (const key of [
+    "retry_after",
+    "retryAfter",
+    "reset_seconds",
+    "resetSeconds",
+    "cooldown_seconds",
+    "cooldownSeconds",
+    "retryDelay",
+    "quotaResetDelay",
+    "quotaResetTimeStamp",
+    "reset_at",
+    "resetAt",
+    "retry_at",
+    "retryAt",
+  ]) {
+    const secs = parseTimestampOrDurationValue(rec[key], now, "sec");
+    if (secs !== undefined) {
+      return secs;
+    }
+  }
+  for (const nestedKey of ["error", "details", "metadata"]) {
+    if (rec[nestedKey] !== undefined) {
+      const found = parseRetryAfterFromJsonObject(rec[nestedKey], now, depth + 1);
+      if (found !== undefined) {
+        return found;
+      }
+    }
+  }
+  return undefined;
+}
+
+function tryParseEmbeddedJson(message: string): unknown {
+  const start = message.indexOf("{");
+  const end = message.lastIndexOf("}");
+  if (start < 0 || end <= start) {
+    return undefined;
+  }
+  try {
+    return JSON.parse(message.slice(start, end + 1)) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Parse Retry-After header (delta-seconds or HTTP-date) or reset text/JSON from error body into positive seconds. */
 export function parseRetryAfterSeconds(
   headers: ResponseHeaderInput | undefined,
   message: string | undefined,
@@ -156,33 +280,46 @@ export function parseRetryAfterSeconds(
 ): number | undefined {
   const headerVal = readHeaderCaseInsensitive(headers, "retry-after");
   if (headerVal) {
-    if (/^\d+(?:\.\d+)?$/u.test(headerVal)) {
-      const secs = Number(headerVal);
-      if (Number.isFinite(secs) && secs > 0) {
-        return Math.ceil(secs);
-      }
-    }
-    const parsedDate = Date.parse(headerVal);
-    if (Number.isFinite(parsedDate) && parsedDate > now) {
-      return Math.max(1, Math.ceil((parsedDate - now) / 1000));
+    const fromHeader = parseTimestampOrDurationValue(headerVal, now, "sec");
+    if (fromHeader !== undefined) {
+      return fromHeader;
     }
   }
   if (typeof message === "string" && message.trim()) {
+    const parsedJson = tryParseEmbeddedJson(message);
+    if (parsedJson !== undefined) {
+      const fromJson = parseRetryAfterFromJsonObject(parsedJson, now);
+      if (fromJson !== undefined) {
+        return fromJson;
+      }
+    }
     const durationMatch =
-      /(?:retry\s+after|try\s+again\s+in|reset\s+in)\s+((?:\d+h)?(?:\d+m)?(?:\d+(?:\.\d+)?s)?)/iu.exec(message);
+      /(?:retry\s+after|try\s+again\s+in|resets?\s+(?:in|after)|cooldown(?:\s+(?:for|of|in))?)\s+((?:\s*\d+(?:\.\d+)?\s*[dhms])+)/iu.exec(
+        message,
+      );
     if (durationMatch?.[1]) {
-      const durationText = durationMatch[1];
-      const part = (unit: string) => Number(new RegExp(`(\\d+(?:\\.\\d+)?)${unit}`, "iu").exec(durationText)?.[1] ?? 0);
-      const total = part("h") * 3600 + part("m") * 60 + part("s");
-      if (Number.isFinite(total) && total > 0) {
-        return Math.ceil(total);
+      const fromDuration = parseDurationTextToSeconds(durationMatch[1]);
+      if (fromDuration !== undefined) {
+        return fromDuration;
       }
     }
     const plainSecMatch = /retry[_-]?after[:=\s]+(\d+(?:\.\d+)?)\s*(?:s|sec|seconds)?/iu.exec(message);
     if (plainSecMatch?.[1]) {
-      const secs = Number(plainSecMatch[1]);
-      if (Number.isFinite(secs) && secs > 0) {
-        return Math.ceil(secs);
+      const fromPlain = clampPositiveSeconds(Number(plainSecMatch[1]));
+      if (fromPlain !== undefined) {
+        return fromPlain;
+      }
+    }
+    const isoMatch = /(?:resets?\s+(?:at|on)|until)\s+(\d{4}-\d{2}-\d{2}T[0-9:.]+(?:Z|[+-]\d{2}:?\d{2}))/iu.exec(
+      message,
+    );
+    if (isoMatch?.[1]) {
+      const parsedDate = Date.parse(isoMatch[1]);
+      if (Number.isFinite(parsedDate) && parsedDate > now) {
+        const fromIso = clampPositiveSeconds((parsedDate - now) / 1000);
+        if (fromIso !== undefined) {
+          return fromIso;
+        }
       }
     }
   }
@@ -191,10 +328,35 @@ export function parseRetryAfterSeconds(
 
 const COOLDOWN_503_CODES = new Set(["auth_unavailable", "auth_not_found", "model_cooldown"]);
 const COOLDOWN_503_RE = /\b(auth_unavailable|auth_not_found|model_cooldown)\b/iu;
+const RATE_LIMIT_TEXT_RE =
+  /\b(individual\s+quota\s+reached|quota\s+(?:reached|exceeded|exhausted)|(?:model_)?quota_exhausted|resource_exhausted|rate[_ -]?limit(?:ed|_exceeded)?|too\s+many\s+requests)\b/iu;
+const COOLING_DOWN_MODEL_RE = /\ball\s+credentials\s+for\s+model\b[^\n]{0,160}\bcooling\s+down\b/iu;
 const UPSTREAM_AUTH_RE =
   /\b(oauth|token\s+expired|invalid_grant|re-?authenticate|sign[\s-]?in|session\s+expired|upstream\s+401|upstream\s+403)\b/iu;
 const ROUTER_CLIENT_KEY_RE =
-  /\b(invalid\s+api\s+key|missing\s+api\s+key|invalid\s+client\s+key|unauthorized\s+client)\b/iu;
+  /\b(invalid\s+api\s+key|missing\s+api\s+key|invalid\s+client\s+key|unauthorized\s+client|invalid_credential|no_credentials)\b/iu;
+const LOCAL_CONNECTION_HOLD_REFUSAL_RE =
+  /\bconnection_unhealthy\b|router\s+connection\s+\S+\s+is\s+temporarily\s+unavailable\s*\((?:connection_unreachable|management_held)\)/iu;
+const EXPLICIT_NETWORK_ERROR_RE =
+  /\b(?:econnrefused|econnreset|etimedout|esockettimedout|enotfound|ehostunreach|ehostdown|enetunreach|econnaborted|epipe|eai_again|fetch\s+failed|socket\s+hang\s+up|connection\s+refused|connection\s+reset|network\s+error|network\s+request\s+failed|err_connection_refused)\b/iu;
+
+function extractEmbeddedHttpStatus(message: string | undefined): number | undefined {
+  if (typeof message !== "string") {
+    return undefined;
+  }
+  const trimmed = message.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  const leading = /^(?:http(?:\/[\d.]+)?\s+)?(\d{3})(?:\s*[:\-–]|\s+(?=\S))/iu.exec(trimmed);
+  if (leading?.[1]) {
+    const code = Number(leading[1]);
+    if (code >= 400 && code <= 599) {
+      return code;
+    }
+  }
+  return undefined;
+}
 
 function matchCooldown503Reason(code: string | undefined, message: string | undefined): string | undefined {
   const normalizedCode = code?.trim().toLowerCase();
@@ -205,17 +367,33 @@ function matchCooldown503Reason(code: string | undefined, message: string | unde
   if (msgMatch?.[1]) {
     return msgMatch[1].toLowerCase();
   }
+  if (message && COOLING_DOWN_MODEL_RE.test(message)) {
+    return "model_cooldown";
+  }
   if (message && /\bno\s+auth\s+available\b/iu.test(message)) {
     return "auth_unavailable";
   }
   return undefined;
 }
 
+function matchRateLimitOrQuotaReason(code: string | undefined, message: string | undefined): string | undefined {
+  const cooldownCode = matchCooldown503Reason(code, message);
+  if (cooldownCode) {
+    return cooldownCode;
+  }
+  const combined = `${code ?? ""} ${message ?? ""}`.trim();
+  if (combined && RATE_LIMIT_TEXT_RE.test(combined)) {
+    return "rate_limit";
+  }
+  return undefined;
+}
+
 /**
  * Classify a CLIProxyAPI wire error into the adapter contract:
- * - Transport/network failure or router client-key 401 -> `connection_unreachable` (records 20 s hold)
- * - HTTP 503 `auth_unavailable`/`auth_not_found`/`model_cooldown` (even quoting upstream 404) or HTTP 429
- *   -> `account_model_cooldown` with exact `retryAt` (NEVER `model_not_found` for served models)
+ * - Local connection-hold refusal (`connection_unhealthy`) -> NEVER re-arms or extends the hold
+ * - HTTP 503 `auth_unavailable`/`auth_not_found`/`model_cooldown` (even quoting upstream 404), HTTP 429,
+ *   or matching text codes (even when `err.status` is missing) -> `account_model_cooldown` with exact `retryAt`
+ * - Explicit transport/network failure or router client-key 401 -> `connection_unreachable` (records 20 s hold)
  * - Upstream 401/403 -> `auth_expired`
  * - HTTP 404 -> `account_model_cooldown` when `modelServedByAccount` is true, else `model_not_found`
  */
@@ -228,6 +406,7 @@ export function classifyCliProxyWireError(
   const rawTraceHeader = readHeaderCaseInsensitive(err.headers, "x-cpa-trace-id");
   const parsedTrace = parseCliProxyTraceId(rawTraceHeader);
   const traceId = parsedTrace ? rawTraceHeader : undefined;
+  const effectiveStatus = err.status ?? extractEmbeddedHttpStatus(err.message);
   const retryAfterSec = parseRetryAfterSeconds(err.headers, err.message, now);
   const upstreamError = sanitizeCliProxyErrorText(err.message ?? err.code);
 
@@ -237,23 +416,42 @@ export function classifyCliProxyWireError(
     ...(err.profileId ? { profileId: err.profileId } : {}),
     ...(account?.ref ? { viaRef: account.ref } : {}),
     ...(err.modelId ? { modelId: err.modelId } : {}),
-    ...(err.status !== undefined ? { status: err.status } : {}),
+    ...(effectiveStatus !== undefined ? { status: effectiveStatus } : {}),
     ...(upstreamError ? { upstreamError } : {}),
     ...(retryAfterSec !== undefined ? { retryAfterSec } : {}),
   };
 
-  if (err.networkError === true || err.status === undefined) {
-    const holdUntil = recordCliProxyConnectionUnreachable(
-      conn.connectionProfileId,
-      now,
-      upstreamError ?? "transport_error",
-    );
-    return { kind: "connection_unreachable", holdUntil, reason: "transport_error", trace };
-  }
-
   const combinedText = `${err.code ?? ""} ${err.message ?? ""}`.trim();
 
-  if (err.status === 401) {
+  // Never renew or extend a connection hold from a local connection_unhealthy refusal.
+  if (LOCAL_CONNECTION_HOLD_REFUSAL_RE.test(combinedText)) {
+    const existing = getCliProxyConnectionHealth(conn.connectionProfileId, now);
+    if (!existing.healthy) {
+      return { kind: "connection_unreachable", holdUntil: existing.until, reason: existing.reason, trace };
+    }
+    return { kind: "upstream_error", retryable: true, reason: "connection_hold_expired", trace };
+  }
+
+  // Text codes and HTTP 429/503 cooldown signals always beat a missing status or stray networkError flag.
+  const cooldownReason = matchRateLimitOrQuotaReason(err.code, err.message);
+  if (effectiveStatus === 429) {
+    const retryAt = now + (retryAfterSec !== undefined ? retryAfterSec * 1000 : DEFAULT_COOLDOWN_FALLBACK_MS);
+    return { kind: "account_model_cooldown", retryAt, reason: cooldownReason ?? "rate_limit", trace };
+  }
+  if (effectiveStatus === 503) {
+    const cooldown503 = matchCooldown503Reason(err.code, err.message);
+    if (cooldown503) {
+      const retryAt = now + (retryAfterSec !== undefined ? retryAfterSec * 1000 : DEFAULT_COOLDOWN_FALLBACK_MS);
+      return { kind: "account_model_cooldown", retryAt, reason: cooldown503, trace };
+    }
+    return { kind: "upstream_error", retryable: true, reason: err.code?.trim() || "http_503", trace };
+  }
+  if (effectiveStatus === undefined && cooldownReason) {
+    const retryAt = now + (retryAfterSec !== undefined ? retryAfterSec * 1000 : DEFAULT_COOLDOWN_FALLBACK_MS);
+    return { kind: "account_model_cooldown", retryAt, reason: cooldownReason, trace };
+  }
+
+  if (effectiveStatus === 401) {
     const isUpstreamAuth = Boolean(parsedTrace) || UPSTREAM_AUTH_RE.test(combinedText);
     const isClientKeyRejection = account === null || ROUTER_CLIENT_KEY_RE.test(combinedText) || !isUpstreamAuth;
     if (isClientKeyRejection) {
@@ -267,25 +465,11 @@ export function classifyCliProxyWireError(
     return { kind: "auth_expired", reason: err.code?.trim() || "upstream_401", trace };
   }
 
-  if (err.status === 403) {
+  if (effectiveStatus === 403) {
     return { kind: "auth_expired", reason: err.code?.trim() || "upstream_403", trace };
   }
 
-  if (err.status === 503) {
-    const cooldownReason = matchCooldown503Reason(err.code, err.message);
-    if (cooldownReason) {
-      const retryAt = now + (retryAfterSec !== undefined ? retryAfterSec * 1000 : DEFAULT_COOLDOWN_FALLBACK_MS);
-      return { kind: "account_model_cooldown", retryAt, reason: cooldownReason, trace };
-    }
-    return { kind: "upstream_error", retryable: true, reason: err.code?.trim() || "http_503", trace };
-  }
-
-  if (err.status === 429) {
-    const retryAt = now + (retryAfterSec !== undefined ? retryAfterSec * 1000 : DEFAULT_COOLDOWN_FALLBACK_MS);
-    return { kind: "account_model_cooldown", retryAt, reason: "rate_limit", trace };
-  }
-
-  if (err.status === 404) {
+  if (effectiveStatus === 404) {
     if (err.modelServedByAccount === true) {
       const retryAt = now + (retryAfterSec !== undefined ? retryAfterSec * 1000 : DEFAULT_COOLDOWN_FALLBACK_MS);
       return { kind: "account_model_cooldown", retryAt, reason: "upstream_404_served_model", trace };
@@ -293,11 +477,38 @@ export function classifyCliProxyWireError(
     return { kind: "model_not_found", reason: err.code?.trim() || "model_not_found", trace };
   }
 
-  const retryable = err.status >= 500 || err.status === 408;
+  if (effectiveStatus !== undefined) {
+    const retryable = effectiveStatus >= 500 || effectiveStatus === 408;
+    return {
+      kind: "upstream_error",
+      retryable,
+      reason: err.code?.trim() || `http_${effectiveStatus}`,
+      trace,
+    };
+  }
+
+  // No HTTP status and no cooldown/quota text code: hold the connection ONLY on an explicit network/transport
+  // failure or router client-key rejection — never merely because status is undefined.
+  if (ROUTER_CLIENT_KEY_RE.test(combinedText)) {
+    const holdUntil = recordCliProxyConnectionUnreachable(conn.connectionProfileId, now, "router_client_key_rejected");
+    return { kind: "connection_unreachable", holdUntil, reason: "router_client_key_rejected", trace };
+  }
+  if (UPSTREAM_AUTH_RE.test(combinedText)) {
+    return { kind: "auth_expired", reason: err.code?.trim() || "upstream_auth", trace };
+  }
+  if (err.networkError === true || EXPLICIT_NETWORK_ERROR_RE.test(combinedText)) {
+    const holdUntil = recordCliProxyConnectionUnreachable(
+      conn.connectionProfileId,
+      now,
+      upstreamError ?? "transport_error",
+    );
+    return { kind: "connection_unreachable", holdUntil, reason: "transport_error", trace };
+  }
+
   return {
     kind: "upstream_error",
-    retryable,
-    reason: err.code?.trim() || `http_${err.status}`,
+    retryable: false,
+    reason: err.code?.trim() || "unknown_error",
     trace,
   };
 }

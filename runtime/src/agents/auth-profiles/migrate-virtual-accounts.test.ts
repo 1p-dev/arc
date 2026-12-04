@@ -237,12 +237,13 @@ describe("migrate-virtual-accounts: atomic customer-install migration & billing 
       "cliproxy:a8": "google-antigravity:via:cliproxy:a8",
     });
 
-    // Unambiguous model refs canonicalized (e.g. gemini-4-neon-xhigh -> google-antigravity/gemini-4-neon),
-    // while ambiguous `cliproxy/claude-sonnet-5-5` (served by BOTH anthropic and google-antigravity) is NOT redirected!
+    // Unambiguous model refs canonicalize 1:1 (e.g. gemini-4-neon-xhigh -> google-antigravity/gemini-4-neon),
+    // and multi-upstream pooled refs (claude-sonnet-5-5 served by anthropic a1 + google-antigravity a8)
+    // map single-ref slots to the first routable synced via-account in Default Pool order (a1 -> anthropic).
     expect(res.migratedModelRefs["cliproxy/gemini-4-neon-xhigh"]).toBe("google-antigravity/gemini-4-neon");
     expect(res.migratedModelRefs["cliproxy/gpt-6.2-sol"]).toBe("openai-codex/gpt-6.2-sol");
     expect(res.migratedModelRefs["cliproxy/a1/claude-sonnet-5-5"]).toBe("anthropic/claude-sonnet-5-5");
-    expect(res.migratedModelRefs["cliproxy/claude-sonnet-5-5"]).toBeUndefined();
+    expect(res.migratedModelRefs["cliproxy/claude-sonnet-5-5"]).toBe("anthropic/claude-sonnet-5-5");
 
     // Verify auth-profiles.json state carried forward.
     const store = readStore();
@@ -292,9 +293,15 @@ describe("migrate-virtual-accounts: atomic customer-install migration & billing 
       out: ["google-antigravity:via:cliproxy:a8"],
     });
 
-    // routing_rules, routing_lists, and default canonicalized.
+    // routing_rules, routing_lists, and default canonicalized (multi-upstream pooled ref expands in Default Pool order).
     const table = readRoutingTable();
-    expect(table.default).toEqual({ models: ["google-antigravity/gemini-4-neon", "cliproxy/claude-sonnet-5-5"] });
+    expect(table.default).toEqual({
+      models: [
+        "google-antigravity/gemini-4-neon",
+        "anthropic/claude-sonnet-5-5",
+        "google-antigravity/claude-sonnet-5-5",
+      ],
+    });
     expect(table.lists?.main?.models).toEqual(["google-antigravity/gemini-4-neon", "openai-codex/gpt-6.2-sol"]);
     expect(table.rules?.[0]?.use).toEqual({
       models: ["google-antigravity/gemini-4-neon", "anthropic/claude-sonnet-5-5"],

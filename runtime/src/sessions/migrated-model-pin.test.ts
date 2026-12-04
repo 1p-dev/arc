@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { writeMigratedModelRefs } from "../agents/routing/migration-redirects.js";
+import { writeMigratedModelRefs, writeMigratedProfiles } from "../agents/routing/migration-redirects.js";
 import { setRoutingDbPathForTests } from "../agents/routing/store.js";
 import { SessionStore } from "../config/sessions/session-store.js";
 import { saveSessionStore } from "../config/sessions/store.js";
@@ -101,5 +101,34 @@ describe("migrated session model-pin lazy redirect", () => {
     const persisted = SessionStore.get(storePath, sessionKey);
     expect(persisted?.providerOverride).toBe("anthropic");
     expect(persisted?.modelOverride).toBe("claude-sonnet-5");
+  });
+
+  it("preserves trailing thinking levels and remaps @profile on migrated pins", () => {
+    writeMigratedProfiles({
+      "cliproxy:a1": "anthropic:via:cliproxy:a1",
+      "cliproxy:a8": "google-antigravity:via:cliproxy:a8",
+    });
+    writeMigratedModelRefs({
+      "cliproxy/gemini-4-neon-xhigh": "google-antigravity/gemini-4-neon-xhigh",
+      "cliproxy/claude-opus-5-5": "google-antigravity/claude-opus-5-5",
+      "cliproxy/a1/claude-opus-5-5": "anthropic/claude-opus-5-5",
+    });
+
+    const combined = makeEntry({ modelOverride: "cliproxy/gemini-4-neon-xhigh@cliproxy:a8[high]" });
+    expect(redirectMigratedSessionModelPin({ entry: combined })).toBe(true);
+    expect(combined.modelOverride).toBe(
+      "google-antigravity/gemini-4-neon-xhigh@google-antigravity:via:cliproxy:a8[high]",
+    );
+
+    // Explicit migrated `@cliproxy:a1` narrows a multi-upstream pooled pin to `a1`'s upstream provider.
+    const pinnedToA1 = makeEntry({ providerOverride: "cliproxy", modelOverride: "claude-opus-5-5@cliproxy:a1[xhigh]" });
+    expect(redirectMigratedSessionModelPin({ entry: pinnedToA1 })).toBe(true);
+    expect(pinnedToA1.providerOverride).toBe("anthropic");
+    expect(pinnedToA1.modelOverride).toBe("claude-opus-5-5@anthropic:via:cliproxy:a1[xhigh]");
+
+    // Stale parent-connection `@cliproxy:default` is dropped when moving to the upstream provider.
+    const parentPinned = makeEntry({ modelOverride: "cliproxy/gemini-4-neon-xhigh@cliproxy:default[high]" });
+    expect(redirectMigratedSessionModelPin({ entry: parentPinned })).toBe(true);
+    expect(parentPinned.modelOverride).toBe("google-antigravity/gemini-4-neon-xhigh[high]");
   });
 });

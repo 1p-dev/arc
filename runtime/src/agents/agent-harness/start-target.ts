@@ -29,12 +29,28 @@ import path from "node:path";
 import { placeFor } from "../../acp/harness-client/place/place-for.js";
 import { harnessDefinition, type HarnessId, isMachineSignedInHarness } from "../../canon/harnesses/index.js";
 import { isSamePath, isWithin, playerOneWorkspaceDir, resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
-import { readHarnessDefaultMachineId } from "../../gateway/harness-pool/machine-sessions.js";
 import { listMachines, readMachine } from "../../machines/store.js";
 import type { MachineRecord } from "../../machines/types.js";
 import { agentProfileRowKey } from "../agent-profiles/store.js";
+import { readHarnessPoolValue } from "../routing/store.js";
 import { CREATABLE_HARNESSES } from "./creatable.js";
 import { type AgentHarnessRow, getAgentHarnessOrUnavailable, type UnavailableAgentHarness } from "./store.js";
+
+/** Read Mode 2 default Sidekick machine ID directly from routing store without pulling gateway/config into config/io's graph. */
+function readHarnessDefaultMachineId(harness: string): string | undefined {
+  try {
+    const raw = readHarnessPoolValue(harness);
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      const id = (raw as { defaultMachineId?: unknown }).defaultMachineId;
+      if (typeof id === "string" && id.trim().length > 0 && id.trim().length <= 200) {
+        return id.trim();
+      }
+    }
+  } catch {
+    // Best effort: fall back to undefined when routing store is unavailable.
+  }
+  return undefined;
+}
 
 /** The computer paired through Sidekick a harness agent runs on. */
 export type HarnessAgentMachine = { name: string; nodeId: string };

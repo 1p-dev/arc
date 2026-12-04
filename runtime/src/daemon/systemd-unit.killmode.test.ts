@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { GATEWAY_SYSTEMD_KILL_MODE, buildSystemdUnit } from "./systemd-unit.js";
+import { GATEWAY_SYSTEMD_KILL_MODE, GATEWAY_SYSTEMD_KILL_MODE_DROP_IN_NAME, buildSystemdUnit } from "./systemd-unit.js";
 
 /**
  * A bare-metal gateway unit uses KillMode=mixed so systemd sends SIGTERM only
@@ -132,9 +132,10 @@ describe("the gateway unit's KillMode", () => {
     expect(unit).not.toContain("KillMode=control-group");
   });
 
-  it("pins build-on-host.sh GATEWAY_KILL_MODE and cutover placement to the generator", () => {
+  it("pins build-on-host.sh GATEWAY_KILL_MODE, drop-in filename, and cutover placement to the generator", () => {
     const script = fs.readFileSync(buildOnHostPath, "utf8");
     expect(script).toMatch(new RegExp(`^GATEWAY_KILL_MODE="${GATEWAY_SYSTEMD_KILL_MODE}"$`, "m"));
+    expect(script).toContain(`dropin_file="$dropin_dir/${GATEWAY_SYSTEMD_KILL_MODE_DROP_IN_NAME}"`);
     expect(script).toMatch(
       /^\s+ensure_gateway_memory_limit\n\s+ensure_gateway_malloc_env\n\s+ensure_gateway_kill_mode$/m,
     );

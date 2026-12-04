@@ -75,6 +75,8 @@ function world() {
     viewers: [] as ChatViewer[],
     allowPreviews: false,
     phoneTakesAlerts: true,
+    apnsConfigured: true,
+    fcmConfigured: true,
     transport: "direct" as PushTransport,
     answer: (async () => ({ ok: true, transport: "direct" })) as (sent: Sent) => Promise<PushSendOutcome>,
   };
@@ -90,16 +92,22 @@ function world() {
   const timers = new Map<number, { at: number; fn: () => void }>();
   let nextTimer = 1;
   const providers: PushProviders = {
-    resolve: async () => ({
-      ok: true,
-      value: {
-        transport: state.transport,
-        send: async (target, message) => {
-          sent.push({ target, message });
-          return await state.answer({ target, message });
+    resolve: async (family) => {
+      const configured = family === "apns" ? state.apnsConfigured : state.fcmConfigured;
+      if (!configured) {
+        return { ok: false, error: `${family} is not configured` };
+      }
+      return {
+        ok: true,
+        value: {
+          transport: state.transport,
+          send: async (target, message) => {
+            sent.push({ target, message });
+            return await state.answer({ target, message });
+          },
         },
-      },
-    }),
+      };
+    },
   };
   worldCount += 1;
   const warn = vi.fn();
@@ -670,5 +678,30 @@ describe("loose ends", () => {
     w.tool("web_search");
     await w.advance(RUN_PUSH_START_AFTER_MS);
     expect((w.aps(w.sent[0])["content-state"] as { label: string }).label).toBe("Searching the web");
+  });
+
+  it("logs once with device and reason when a run push cannot go because its family is off", async () => {
+    const w = world();
+    w.state.apnsConfigured = false;
+    w.state.activities = [activity("sams-iphone")];
+    w.start();
+    w.tool("read");
+    await w.advance(RUN_PUSH_START_AFTER_MS);
+    w.tool("exec");
+    await w.advance(RUN_PUSH_MIN_INTERVAL_MS);
+    w.end();
+    await w.settle();
+
+    expect(w.sent).toEqual([]);
+    const familyOff = w.warn.mock.calls.filter(([, meta]) => meta?.evt === "push-run-family-off");
+    expect(familyOff).toHaveLength(1);
+    expect(familyOff[0]?.[1]).toEqual({
+      evt: "push-run-family-off",
+      device: "sams-iphone",
+      family: "apns",
+      kind: "apns",
+      reason: "apns is not configured",
+    });
+    expect(JSON.stringify(w.warn.mock.calls)).not.toContain("sams-iphone-activity");
   });
 });

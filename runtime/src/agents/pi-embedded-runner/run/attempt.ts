@@ -317,7 +317,7 @@ import {
   runInputSystemEntryTurn,
   SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE,
 } from "./input-system-entry.js";
-import { closeInterruptedTurnIfNeeded } from "./interrupted-turn.js";
+import { closeInterruptedTurnIfNeeded, shouldCloseInterruptedTurnForAttempt } from "./interrupted-turn.js";
 import {
   isModelSwitchSeamPause,
   MODEL_SWITCH_SEAM_PAUSE_MESSAGE,
@@ -2615,6 +2615,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         inputProvenance: params.inputProvenance,
         teamChat: params.teamChat,
         suppressAssistantDisplay: params.suppressAssistantDisplay,
+        omitAssistantTextPersistence: params.inputSystemEntry?.type === "pre-compaction-check",
         allowSyntheticToolResults: transcriptPolicy.allowSyntheticToolResults,
       });
       drainPendingTeamChatPostsIntoSessionManager(sessionManager, params.sessionKey);
@@ -4413,11 +4414,11 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         // A trailing user-role leaf means the previous run died before it
         // produced a reply. Close the turn with an assistant notice instead of
         // dropping the message from the chain -- see run/interrupted-turn.ts.
-        // A run that only compacts writes nothing of a turn's: a `/compact`
-        // typed in the chat is a trailing user row it must leave alone.
+        // A run that only compacts (or its hidden pre-compaction check) writes
+        // nothing of a user turn's: a `/compact` typed in the chat is a
+        // trailing user row it must leave alone.
         if (
-          !params.resumeFailedTurn &&
-          !params.compactOnly &&
+          shouldCloseInterruptedTurnForAttempt(params) &&
           closeInterruptedTurnIfNeeded(sessionManager, {
             resolveTimeZone: () => operatorTimeZoneForTurn({ agentId: sessionAgentId, sessionKey: params.sessionKey }),
           })

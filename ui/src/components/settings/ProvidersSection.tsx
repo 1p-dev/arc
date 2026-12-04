@@ -865,20 +865,29 @@ export function ProvidersSection({
             .map((id) => providerById.get(id))
             .filter((row): row is ProviderInfo => Boolean(row));
           const derived = deriveLegacyOrderFromFlat(nextRows);
-          const providerOrderChanged =
-            derived.providerOrder.length !== prevDerived.providerOrder.length ||
-            derived.providerOrder.some((id, index) => id !== prevDerived.providerOrder[index]);
           setProviderOrder(derived.providerOrder);
           setAccountOrder(derived.accountOrder);
+
+          const providerOrderChanged =
+            prevDerived.providerOrder.length !== derived.providerOrder.length ||
+            prevDerived.providerOrder.some((provider, idx) => provider !== derived.providerOrder[idx]);
           if (providerOrderChanged) {
             const table = await routingApi.getTable();
             await routingApi.setTable({ ...table, providerOrder: derived.providerOrder });
           }
-          await Promise.all(
-            Object.entries(derived.accountOrder)
-              .filter(([, ids]) => ids.length > 1)
-              .map(([provider, order]) => gw.request("providers.setAccountOrder", { provider, order })),
-          );
+
+          const changedAccountOrders = Object.entries(derived.accountOrder).filter(([provider, order]) => {
+            if (order.length <= 1) return false;
+            const prevOrder = prevDerived.accountOrder[provider] ?? [];
+            return prevOrder.length !== order.length || prevOrder.some((id, idx) => id !== order[idx]);
+          });
+          if (changedAccountOrders.length > 0) {
+            await Promise.all(
+              changedAccountOrders.map(([provider, order]) =>
+                gw.request("providers.setAccountOrder", { provider, order }),
+              ),
+            );
+          }
           toast.success("Account order saved.");
         }
       } catch (err) {
@@ -2072,17 +2081,17 @@ export function ProvidersSection({
       activeIssueTitle: accountIssue?.title,
       onTest: !machine ? () => void handleTest(p) : undefined,
       refreshing:
-        p.type === "oauth"
+        p.type === "oauth" && !isVia
           ? refreshing === p.id
           : syncingRouter === (p.via?.connectionProfileId?.split(":")[0] ?? p.provider),
       onRefresh:
-        p.type === "oauth"
+        p.type === "oauth" && !isVia
           ? () => void handleRefresh(p)
           : canRouterSync
             ? () => void handleSyncRouter(p)
             : undefined,
       refreshTitle:
-        p.type !== "oauth" && canRouterSync ? `Refresh accounts and status from ${routerName}.` : undefined,
+        (isVia || p.type !== "oauth") && canRouterSync ? `Refresh accounts and status from ${routerName}.` : undefined,
       refreshMsg: refreshMsg[p.id],
       onDismissRefreshMsg: () => dismissRefreshMsg(p.id),
       lastSignInText,
