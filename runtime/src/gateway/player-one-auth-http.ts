@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { runClaimPlayerOnePlanCheck } from "../agents/providers/player-one-plans.js";
 import { isAcceptableAuthRole, isAcceptableAuthUsername } from "../infra/auth-users.js";
 import {
+  DEVICE_CODE_DEVICE_NAME_MAX_LENGTH,
   DEVICE_CODE_EXTENSION_REDIRECT_HOST,
   DEVICE_CODE_PLATFORMS,
   isAppRedirect,
@@ -117,6 +118,9 @@ type PlayerOneAuthRoute =
   | { kind: "logout" }
   | { kind: "me" }
   | { kind: "device-code" }
+  | { kind: "device-code-status" }
+  | { kind: "device-code-decide" }
+  | { kind: "device-code-withdraw" }
   | { kind: "device-exchange" }
   | { kind: "companion-bootstrap" }
   | { kind: "companion-logout" }
@@ -144,6 +148,9 @@ const PUBLIC_METHODS: Record<Exclude<PlayerOneAuthRoute["kind"], `internal-${str
   logout: "POST",
   me: "GET",
   "device-code": "POST",
+  "device-code-status": "POST",
+  "device-code-decide": "POST",
+  "device-code-withdraw": "POST",
   "device-exchange": "POST",
   "companion-bootstrap": "POST",
   "companion-logout": "POST",
@@ -333,6 +340,12 @@ function matchRoute(pathname: string): PlayerOneAuthRoute | null {
       return { kind: "me" };
     case "/api/auth/device-code":
       return { kind: "device-code" };
+    case "/api/auth/device-code/status":
+      return { kind: "device-code-status" };
+    case "/api/auth/device-code/decide":
+      return { kind: "device-code-decide" };
+    case "/api/auth/device-code/withdraw":
+      return { kind: "device-code-withdraw" };
     case "/api/auth/device-exchange":
       return { kind: "device-exchange" };
     case "/api/auth/companion/bootstrap":
@@ -471,7 +484,6 @@ function resolveBootstrapRole(body: JsonObject): GatewayRole | typeof INVALID_BO
 const DEVICE_CODE_STATE_MIN_LENGTH = 16;
 const DEVICE_CODE_STATE_MAX_LENGTH = 128;
 const DEVICE_CODE_CHALLENGE_LENGTH = 43;
-const DEVICE_CODE_DEVICE_NAME_MAX_LENGTH = 64;
 const DEVICE_CODE_VERIFIER_MIN_LENGTH = 43;
 const DEVICE_CODE_VERIFIER_MAX_LENGTH = 128;
 const DEVICE_CODE_DEVICE_ID_MAX_LENGTH = 200;
@@ -622,7 +634,25 @@ function parseDeviceCodeRequest(
   if (!isDeviceCodePlatform(platform)) {
     return null;
   }
-  return { state, challenge, redirectUri, deviceName, platform, ownOrigin };
+  // Fail closed: a request that asks to wait for approval and is not a phone
+  // app's is refused, never issued as a code that signs in at once.
+  const approveAfterClaimValue = getJsonValue(body, "approveAfterClaim");
+  if (approveAfterClaimValue !== undefined && typeof approveAfterClaimValue !== "boolean") {
+    return null;
+  }
+  const approveAfterClaim = approveAfterClaimValue === true;
+  if (approveAfterClaim && !(isPhonePlatform(platform) && isAppRedirect(redirectUri))) {
+    return null;
+  }
+  return {
+    state,
+    challenge,
+    redirectUri,
+    deviceName,
+    platform,
+    ownOrigin,
+    ...(approveAfterClaim ? { approveAfterClaim } : {}),
+  };
 }
 
 function isCodeVerifier(value: unknown): value is string {
@@ -922,6 +952,55 @@ async function handleAuthRoute(params: {
     return;
   }
 
+  if (
+    route.kind === "device-code-status" ||
+    route.kind === "device-code-decide" ||
+    route.kind === "device-code-withdraw"
+  ) {
+    // The page that showed a phone's QR code, signed in as the person who
+    // made it: it asks whether a phone has scanned it, and answers for it.
+    const sessionToken = getBearerToken(req); // secret-scan-ok: runtime request credential
+    const user = sessionToken ? service.validateToken(sessionToken) : null;
+    if (!user) {
+      sendEmpty(res, 401);
+      return;
+    }
+    const body = await readJsonObject(req, res, params.maxJsonBodyBytes);
+    if (body === READ_JSON_FAILED) {
+      return;
+    }
+    const code = getJsonValue(body, "code");
+    if (typeof code !== "string" || code.length === 0 || code.length > 200) {
+      sendJson(res, 400, { error: "Invalid request" });
+      return;
+    }
+    if (route.kind === "device-code-status") {
+      sendJson(res, 200, await service.deviceCodeStatus({ code, userId: user.id }));
+      return;
+    }
+    if (route.kind === "device-code-withdraw") {
+      // "New code" or the page left: the old picture stops signing anyone in.
+      sendJson(res, 200, { ok: await service.withdrawDeviceCode({ code, userId: user.id }) });
+      return;
+    }
+    const approve = getJsonValue(body, "approve");
+    if (typeof approve !== "boolean") {
+      sendJson(res, 400, { error: "Invalid request" });
+      return;
+    }
+    const decided = await service.decideDeviceCode({ code, userId: user.id, approve });
+    if (!decided) {
+      sendJson(res, 404, { ok: false });
+      return;
+    }
+    logInfo(
+      `player-one-auth: phone QR code ${approve ? "approved" : "denied"} by user ${user.username} (${user.id}), ` +
+        `device "${decided.deviceName}" id ${decided.deviceId ?? "(none)"}`,
+    );
+    sendJson(res, 200, { ok: true });
+    return;
+  }
+
   if (route.kind === "device-exchange") {
     // No bearer: the companion holds the code and the verifier, and nothing
     // else. Possession of both is the proof, and the code is spent either way.
@@ -936,7 +1015,31 @@ async function handleAuthRoute(params: {
       sendJson(res, 400, { error: "Invalid request" });
       return;
     }
-    const redeemed = await service.redeemDeviceCode({ code, codeVerifier });
+    const deviceNameValue = getJsonValue(body, "deviceName");
+    const redeemed = await service.redeemDeviceCode({
+      code,
+      codeVerifier,
+      deviceId: typeof deviceId === "string" ? deviceId : null,
+      deviceName: typeof deviceNameValue === "string" ? deviceNameValue : null,
+    });
+    if (!redeemed.ok && redeemed.reason === "pending") {
+      // A phone's QR code waits for the person to approve this phone on the
+      // page that showed it. The phone asks again; nothing is spent. It shows
+      // the confirmation code, and the page shows the same digits beside its
+      // name, so the person approves the phone in their hand.
+      if (redeemed.newClaim) {
+        logInfo(
+          `player-one-auth: phone QR code claimed by device "${redeemed.claim.deviceName}" ` +
+            `id ${redeemed.claim.deviceId ?? "(none)"}, waiting for approval`,
+        );
+      }
+      sendJson(res, 202, {
+        status: "pending",
+        retryAfterMs: 2000,
+        confirmationCode: redeemed.claim.confirmationCode,
+      });
+      return;
+    }
     if (!redeemed.ok) {
       // One answer for a bad code, a wrong verifier, a replay and an expiry:
       // the caller learns only that this attempt bought nothing.
@@ -954,8 +1057,13 @@ async function handleAuthRoute(params: {
     // a code a person carried here by hand buys the node pairing alone.
     const { grant } = redeemed.record;
     const mintsOperator = grant.includes("operator");
-    const bootstrapToken = await service.issueBootstrapToken("node");
-    const operatorBootstrapToken = mintsOperator ? await service.issueBootstrapToken("operator") : null; // secret-scan-ok: minted at runtime
+    const companionDeviceId = typeof deviceId === "string" && deviceId.trim().length > 0 ? deviceId.trim() : null;
+    // A phone signed in from a QR code connects as the one device it claimed
+    // the code with, so everything the exchange mints pairs that device alone:
+    // Revoke and Forget on it then reach all of it.
+    const claimedDevice = redeemed.record.claim?.deviceId ?? undefined;
+    const bootstrapToken = await service.issueBootstrapToken("node", claimedDevice);
+    const operatorBootstrapToken = mintsOperator ? await service.issueBootstrapToken("operator", claimedDevice) : null; // secret-scan-ok: minted at runtime
     if (!bootstrapToken || (mintsOperator && !operatorBootstrapToken)) {
       // The code is already spent, so the companion signs in again rather than
       // retrying: handing back a half-usable pairing would be worse.
@@ -963,13 +1071,16 @@ async function handleAuthRoute(params: {
       sendJson(res, 503, { error: "Bootstrap unavailable" });
       return;
     }
-    const companionDeviceId = typeof deviceId === "string" && deviceId.trim().length > 0 ? deviceId.trim() : null;
     // The renewal key is what makes this sign-in outlive its bootstrap tokens,
     // and it is bound to the pairing, so a companion that named no device gets
     // none: there would be nothing to revoke it with.
     const renewalDeviceId = grant.includes("renewal-key") ? companionDeviceId : null;
     const companionKey = renewalDeviceId
-      ? await service.issueCompanionKey({ userId: user.id, deviceId: renewalDeviceId })
+      ? await service.issueCompanionKey({
+          userId: user.id,
+          deviceId: renewalDeviceId,
+          ...(claimedDevice ? { deviceBound: true } : {}),
+        })
       : null;
     if (renewalDeviceId && !companionKey) {
       // The bootstrap tokens are already minted and the code is spent, so the
@@ -981,7 +1092,7 @@ async function handleAuthRoute(params: {
     const deviceIdSuffix = companionDeviceId ? ` id ${companionDeviceId}` : "";
     logInfo(
       `player-one-auth: device code redeemed for user ${user.username} (${user.id}), ` +
-        `device "${redeemed.record.deviceName}"${deviceIdSuffix}, grant ${grant.join("+")}`,
+        `device "${redeemed.record.claim?.deviceName ?? redeemed.record.deviceName}"${deviceIdSuffix}, grant ${grant.join("+")}`,
     );
     sendJson(res, 200, {
       gatewayUrl: service.gatewayUrl,
@@ -1010,8 +1121,8 @@ async function handleAuthRoute(params: {
       return;
     }
     const companionKey = getBearerToken(req); // secret-scan-ok: runtime request credential
-    const user = companionKey ? await service.redeemCompanionKey(companionKey) : null;
-    if (!user) {
+    const holder = companionKey ? await service.redeemCompanionKey(companionKey) : null;
+    if (!holder) {
       // One answer for no key, an unknown key, a revoked key, a key whose device
       // is not paired and a key whose user is gone: the caller learns only that
       // it has to sign in again.
@@ -1019,7 +1130,11 @@ async function handleAuthRoute(params: {
       sendEmpty(res, 401);
       return;
     }
-    const bootstrapToken = await service.issueBootstrapToken(bootstrapRole);
+    const { user } = holder;
+    // A key bound to its device (a phone signed in from a QR code) mints
+    // tokens that pair that device alone, so it cannot seed a pairing that
+    // Revoke on its own device would miss.
+    const bootstrapToken = await service.issueBootstrapToken(bootstrapRole, holder.boundDeviceId);
     if (!bootstrapToken) {
       logWarn(`player-one-auth: companion bootstrap could not be minted for user ${user.id}`);
       sendJson(res, 503, { error: "Bootstrap unavailable" });

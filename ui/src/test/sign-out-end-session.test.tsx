@@ -117,7 +117,11 @@ function renderCard() {
 }
 
 async function renderDevices() {
-  render(<Devices />);
+  render(
+    <MemoryRouter>
+      <Devices />
+    </MemoryRouter>,
+  );
   await act(async () => {
     await Promise.resolve();
     await Promise.resolve();

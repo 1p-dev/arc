@@ -45,7 +45,17 @@ export interface DeviceCodeRequest {
   redirectUri: string;
   deviceName: string;
   platform: string;
+  /** A phone's QR code: it signs in only after this page approves the phone that scanned it. */
+  approveAfterClaim?: boolean;
 }
+
+/** What the page that showed a phone's QR code sees of it. */
+export type DeviceCodeStatus =
+  | { state: "waiting" }
+  // `confirmationCode`: the digits the phone that claimed the code shows too.
+  | { state: "claimed"; deviceName: string; platform: string; confirmationCode: string }
+  | { state: "approved" }
+  | { state: "gone" };
 
 export interface PlayerOneAuthApi {
   // deviceId binds this session to the browser's device so an operator can
@@ -54,6 +64,10 @@ export interface PlayerOneAuthApi {
   // The approval half of Sidekick's browser sign-in: this session says yes,
   // and the runtime hands back a one-time code the companion redeems itself.
   createDeviceCode(request: DeviceCodeRequest): Promise<{ code: string }>;
+  // A phone's QR code: has a phone scanned it, and this page's answer about that phone.
+  deviceCodeStatus(code: string): Promise<DeviceCodeStatus>;
+  decideDeviceCode(code: string, approve: boolean): Promise<void>;
+  withdrawDeviceCode(code: string): Promise<void>;
   // The second half of "Sign in with Player One": the one-time code from
   // /login?code= with the verifier this browser kept, answered in the login
   // shape so what follows is exactly what follows a password login.
@@ -139,6 +153,27 @@ export function createPlayerOneAuthApi(baseUrl: string, getToken: () => string):
       return request<{ code: string }>("/api/auth/device-code", {
         method: "POST",
         body: JSON.stringify(approval),
+      });
+    },
+
+    async deviceCodeStatus(code: string): Promise<DeviceCodeStatus> {
+      return request<DeviceCodeStatus>("/api/auth/device-code/status", {
+        method: "POST",
+        body: JSON.stringify({ code }),
+      });
+    },
+
+    async decideDeviceCode(code: string, approve: boolean): Promise<void> {
+      await request("/api/auth/device-code/decide", {
+        method: "POST",
+        body: JSON.stringify({ code, approve }),
+      });
+    },
+
+    async withdrawDeviceCode(code: string): Promise<void> {
+      await request("/api/auth/device-code/withdraw", {
+        method: "POST",
+        body: JSON.stringify({ code }),
       });
     },
 

@@ -8,6 +8,7 @@ import { Readable } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AUTH_ROLE_MAX_LENGTH, AUTH_USERNAME_MAX_LENGTH } from "../infra/auth-users.js";
+import { verifyDeviceBootstrapToken } from "../infra/device-bootstrap.js";
 import { deriveCodeChallenge } from "../infra/device-code.js";
 import { approveDevicePairing, requestDevicePairing } from "../infra/device-pairing.js";
 import { __testing as gitCommitTesting } from "../infra/git-commit.js";
@@ -34,6 +35,12 @@ import {
   type PlayerOneOidcClient,
   type PlayerOneOidcStatus,
 } from "./player-one-oidc.js";
+
+const logInfoSpy = vi.hoisted(() => vi.fn());
+vi.mock("../logger.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../logger.js")>()),
+  logInfo: logInfoSpy,
+}));
 
 // The claim's plan check (A-1201-11) is its own module's to test (agents/providers/player-one-plans.test.ts); here
 // only that a platform sign-in asks for it.
@@ -1228,6 +1235,238 @@ describe("device sign-in endpoints", () => {
       const refused = await requestCode(handler, sessionToken, { ...approval, ...body });
       expect(refused.status, JSON.stringify(body)).toBe(400);
     }
+  });
+
+  it("signs a phone in from its QR code only after the person approves it on the page", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+    const issued = await requestCode(handler, sessionToken, {
+      ...approval,
+      platform: "ios",
+      redirectUri: "dev.1p.sidekick:/connect",
+      deviceName: "iPhone (QR code)",
+      approveAfterClaim: true,
+    });
+    const { code } = parseJson(issued) as { code: string };
+    const asPage = (path: string, body: Record<string, unknown>) =>
+      dispatch(handler, { method: "POST", path, headers: { authorization: `Bearer ${sessionToken}` }, body });
+    const exchange = () =>
+      dispatch(handler, {
+        method: "POST",
+        path: "/api/auth/device-exchange",
+        body: { code, codeVerifier: VERIFIER, deviceId: "phone-1", deviceName: "contributor's iPhone" },
+      });
+
+    expect(parseJson(await asPage("/api/auth/device-code/status", { code }))).toEqual({ state: "waiting" });
+    const pending = await exchange();
+    expect(pending.status).toBe(202);
+    const { confirmationCode } = parseJson(pending) as { confirmationCode: string };
+    expect(parseJson(pending)).toEqual({ status: "pending", retryAfterMs: 2000, confirmationCode });
+    expect(confirmationCode).toMatch(/^\d{6}$/);
+    // The page shows the digits the phone shows, beside the name the phone gave.
+    expect(parseJson(await asPage("/api/auth/device-code/status", { code }))).toEqual({
+      state: "claimed",
+      deviceName: "contributor's iPhone",
+      platform: "ios",
+      confirmationCode,
+    });
+    // Asking again while it waits shows the same digits.
+    expect(parseJson(await exchange())).toMatchObject({ confirmationCode });
+    // The page's own session answers; nobody else can.
+    const anonymous = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-code/decide",
+      body: { code, approve: true },
+    });
+    expect(anonymous.status).toBe(401);
+    expect((await asPage("/api/auth/device-code/decide", { code, approve: true })).status).toBe(200);
+
+    const signedIn = await exchange();
+    expect(signedIn.status).toBe(200);
+    expect(parseJson(signedIn)).toHaveProperty("operatorBootstrapToken");
+  });
+
+  it("lets the page take back a QR code nobody was approved for", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+    const issued = await requestCode(handler, sessionToken, {
+      ...approval,
+      platform: "ios",
+      redirectUri: "dev.1p.sidekick:/connect",
+      deviceName: "iPhone (QR code)",
+      approveAfterClaim: true,
+    });
+    const { code } = parseJson(issued) as { code: string };
+    const anonymous = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-code/withdraw",
+      body: { code },
+    });
+    expect(anonymous.status).toBe(401);
+    const withdrawn = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-code/withdraw",
+      headers: { authorization: `Bearer ${sessionToken}` },
+      body: { code },
+    });
+    expect(parseJson(withdrawn)).toEqual({ ok: true });
+    const exchange = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-exchange",
+      body: { code, codeVerifier: VERIFIER, deviceId: "phone-1", deviceName: "contributor's iPhone" },
+    });
+    expect(exchange.status).toBe(400);
+  });
+
+  const phoneApproval = {
+    ...approval,
+    platform: "ios",
+    redirectUri: "dev.1p.sidekick:/connect",
+    deviceName: "iPhone (QR code)",
+    approveAfterClaim: true,
+  };
+
+  it("refuses a request to wait for approval that is not a phone app's, rather than issuing a code that signs in at once", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+
+    for (const body of [
+      { ...approval, approveAfterClaim: true },
+      { ...phoneApproval, platform: "macos" },
+      { ...phoneApproval, redirectUri: "http://127.0.0.1:53125/callback" },
+      { ...phoneApproval, approveAfterClaim: "true" },
+    ]) {
+      const refused = await requestCode(handler, sessionToken, body);
+      expect(refused.status, JSON.stringify(body)).toBe(400);
+      expect(parseJson(refused)).toEqual({ error: "Invalid request" });
+    }
+    expect(storedCodes()).toEqual({});
+  });
+
+  it("writes the approval audit line only for a real decision, naming the phone", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+    const { code } = parseJson(await requestCode(handler, sessionToken, phoneApproval)) as { code: string };
+    const decide = (body: Record<string, unknown>) =>
+      dispatch(handler, {
+        method: "POST",
+        path: "/api/auth/device-code/decide",
+        headers: { authorization: `Bearer ${sessionToken}` },
+        body,
+      });
+    const auditLines = () =>
+      logInfoSpy.mock.calls.map(([message]) => String(message)).filter((line) => line.includes("phone QR code"));
+    logInfoSpy.mockClear();
+
+    // Nothing has claimed it yet, and an unknown code is nobody's: no decision, no line.
+    expect((await decide({ code, approve: true })).status).toBe(404);
+    expect((await decide({ code: "not-a-code", approve: false })).status).toBe(404);
+    expect(auditLines()).toEqual([]);
+
+    const claimed = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-exchange",
+      body: { code, codeVerifier: VERIFIER, deviceId: "phone-1", deviceName: "Evil\u202Egnp.exe\u0007 phone" },
+    });
+    expect(claimed.status).toBe(202);
+    expect(auditLines()).toEqual([
+      'player-one-auth: phone QR code claimed by device "Evilgnp.exe phone" id phone-1, waiting for approval',
+    ]);
+
+    expect((await decide({ code, approve: true })).status).toBe(200);
+    expect(auditLines()[1]).toBe(
+      'player-one-auth: phone QR code approved by user admin (seed-user), device "Evilgnp.exe phone" id phone-1',
+    );
+  });
+
+  it("refuses a claim from a device that is already paired, and keeps the code for the phone it was made for", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+    const { code } = parseJson(await requestCode(handler, sessionToken, phoneApproval)) as { code: string };
+    await pairDevice("operators-laptop");
+
+    const exchange = (deviceId: string) =>
+      dispatch(handler, {
+        method: "POST",
+        path: "/api/auth/device-exchange",
+        body: { code, codeVerifier: VERIFIER, deviceId, deviceName: "iPhone" },
+      });
+    const refused = await exchange("operators-laptop");
+    expect(refused.status).toBe(400);
+    expect(parseJson(refused)).toEqual({ error: "Invalid or expired code" });
+    expect((await exchange("phone-1")).status).toBe(202);
+  });
+
+  /**
+   * The tokens and the renewal key a phone's QR code buys are bound to the
+   * device that claimed it, so a phone that claimed as one device cannot pair
+   * as another and slip past Revoke on the one it pairs as.
+   */
+  it("binds what a phone's QR code mints to the phone that claimed it, and Revoke on that phone ends it", async () => {
+    // The real bootstrap store, so the binding is checked where a connect checks it.
+    const service = await createPlayerOneAuthService({
+      seedUsername: "admin",
+      seedPassword: "admin-password",
+      gatewayUrl: "wss://gateway.example.test",
+      deviceBootstrapBaseDir: baseDir,
+      now: () => clock,
+    });
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+    const { code } = parseJson(await requestCode(handler, sessionToken, phoneApproval)) as { code: string };
+    const exchange = () =>
+      dispatch(handler, {
+        method: "POST",
+        path: "/api/auth/device-exchange",
+        body: { code, codeVerifier: VERIFIER, deviceId: "phone-1", deviceName: "contributor's iPhone" },
+      });
+    expect((await exchange()).status).toBe(202);
+    await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-code/decide",
+      headers: { authorization: `Bearer ${sessionToken}` },
+      body: { code, approve: true },
+    });
+    const signedIn = parseJson(await exchange()) as {
+      bootstrapToken: string;
+      operatorBootstrapToken: string;
+      companionKey: string;
+    };
+    const pairs = (token: string, deviceId: string, role: "node" | "operator") =>
+      verifyDeviceBootstrapToken({
+        token,
+        deviceId,
+        publicKey: `${deviceId}-public-key`,
+        role,
+        scopes: role === "node" ? [] : [...PLAYER_ONE_AUTH_BOOTSTRAP_SCOPES],
+        baseDir,
+      });
+    const refused = { ok: false, reason: "bootstrap_token_invalid" };
+
+    expect(await pairs(signedIn.bootstrapToken, "phone-2", "node")).toEqual(refused);
+    expect(await pairs(signedIn.operatorBootstrapToken, "phone-2", "operator")).toEqual(refused);
+    expect(await pairs(signedIn.bootstrapToken, "phone-1", "node")).toEqual({ ok: true });
+    expect(await pairs(signedIn.operatorBootstrapToken, "phone-1", "operator")).toEqual({ ok: true });
+
+    // The renewal key mints tokens for that phone alone too.
+    const renewed = parseJson(await companionBootstrap(handler, signedIn.companionKey)) as { bootstrapToken: string };
+    expect(await pairs(renewed.bootstrapToken, "phone-2", "operator")).toEqual(refused);
+    expect(await pairs(renewed.bootstrapToken, "phone-1", "operator")).toEqual({ ok: true });
+
+    // Revoke on the phone takes its renewal key with it.
+    await pairDevice("phone-1");
+    const revoked = await dispatch(handler, {
+      method: "POST",
+      path: "/api/devices/phone-1/revoke",
+      headers: { authorization: `Bearer ${sessionToken}` },
+    });
+    expect(parseJson(revoked)).toEqual({ revoked: true });
+    expect((await companionBootstrap(handler, signedIn.companionKey)).status).toBe(401);
   });
 
   /**

@@ -64,6 +64,7 @@ const AgentDetail = lazyWithRetry(() => import("./pages/AgentDetail"));
 const Agents = lazyWithRetry(() => import("./pages/Agents"));
 const AllAgentsInstructions = lazyWithRetry(() => import("./pages/agents/AllAgentsInstructions"));
 const ConnectDevice = lazyWithRetry(() => import("./pages/ConnectDevice"));
+const ConnectPhone = lazyWithRetry(() => import("./pages/ConnectPhone"));
 const DashboardPage = lazyWithRetry(() => import("./pages/Dashboard"));
 const Index = lazyWithRetry(() => import("./pages/Index"));
 const JobSelector = lazyWithRetry(() => import("./pages/JobSelector"));
@@ -339,6 +340,9 @@ export const appRoutes = (
         gate above, so an unauthenticated visit gets the login
         form at this same URL and the query survives it. */}
     <Route path="/connect-device" element={<ConnectDevice />} />
+    {/* "Sign in a phone": a QR code the Sidekick phone app scans to sign in
+        as this person. Inside the auth gate like the consent step. */}
+    <Route path="/connect-phone" element={<ConnectPhone />} />
     {/* Where "Sign in with Player One" comes back to. Signed out, the gate
         above shows the login form at this URL and the form finishes the
         sign-in from the query; signed in, there is nothing to do here. */}

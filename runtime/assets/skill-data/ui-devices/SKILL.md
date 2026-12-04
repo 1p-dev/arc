@@ -2,7 +2,7 @@
 name: ui-devices
 parent: ui-admin
 description: "The Devices page (/admin/devices): every browser and Sidekick computer paired to this installation, pairing requests waiting for approval, and per device Rename, Forget and Revoke. Load when the operator asks about a pairing request, an unknown or lost device, signing a browser out, or clearing old devices."
-tags: [devices, device, paired, pairing, approve, approval, reject, rename, forget, revoke, stale, sign-out, signed-in, browser, sidekick, computer, security, lost, replace, oc-nodes, revoke-all-others]
+tags: [devices, device, paired, pairing, approve, approval, reject, rename, forget, revoke, stale, sign-out, signed-in, browser, sidekick, computer, security, lost, replace, oc-nodes, revoke-all-others, phone, qr-code]
 metadata:
   player-one:
     emoji: "💻"
@@ -18,6 +18,10 @@ Talk about "this computer" and "this browser", and about forgetting and revoking
 ## Pairing requests
 
 A device asking to pair sits at the top, with the name and hardware it claims and when it asked. A request from a machine that is already paired is a reinstall, and the row says so: "Same machine as *name*, new install". Its first offer is **Approve and replace *the old pairing***, which keeps one row for the computer instead of two; **Approve as a new device** is beside it for the rare case the person wants both. A pairing that is connected at that moment is never replaced, so two live computers set up from one image stay two rows. Any other request offers **Approve** and **Reject**; **Reject** (which asks first) leaves it unpaired. A browser sign in from Sidekick pairs by itself and never appears here; what appears is a computer whose key the installation does not know, and the request expires after a few minutes if nobody answers.
+
+## Sign in a phone
+
+**Sign in a phone**, beside Refresh at the top of the page, opens `/connect-phone`: a QR code the Sidekick phone app scans to sign in as the person on the page, with no password on the phone. The person picks **iPhone or iPad** or **Android**. The code works once, for five minutes, and **New code** makes another. The phone that scans it does not sign in yet: the code disappears, and the page shows the name the phone gave, the kind of phone, and six digits the phone shows too, with **Approve** and **Not mine**. The page says to approve only when the phone in hand shows the same digits. **Not mine** spends the code, and so does a second phone scanning the same code; either way no phone is signed in ("That code is spent"). A device already paired here cannot use such a code. A phone signed in this way is listed below like any other device, and Forget or Revoke on it ends its sign-in, renewal included.
 
 ## The list
 
@@ -38,7 +42,7 @@ Above the list of other devices: **Forget stale devices** forgets every stale ro
 - The `oc_nodes` tool's `devices` action lists the Sidekick computers with their name, platform, hardware, whether connected now and the access each is on, or when it was last seen, and the browsers the Sidekick extension paired. It does not list a browser someone only signed in from.
 - The `oc_nodes` tool's `forget` action removes one Sidekick pairing, immediately for a computer that is offline and, for a connected one, only after its owner confirms a prompt on that computer. It is the page's Forget, never its Revoke.
 - The `oc_nodes` tool's `rename` action is the page's Rename for a Sidekick computer or browser (`node`, `name`): it answers with the name the device now has, refuses a name another device shows with the page's own words, and an empty `name` gives the device its own name back.
-- No tool approves a request, revokes a device, or signs a browser out. Name the control and wait.
+- No tool approves a request, revokes a device, signs a browser out, or makes or approves a phone's QR code. Name the control and wait.
 - A computer forgotten here can pair again with a browser sign in from the app; one revoked here cannot, and the person needs a fresh install identity. When a Sidekick owner says their app reads "Access revoked", this page is where it happened.
 - A phone signed in to the Player One platform, rather than paired here, appears in the list like any other device and connects again by itself after Forget. Revoke shuts out that phone's platform sign-in too, so it stays out until the person signs out of Player One in the app and in again, which makes it a new device on the platform. Ending it everywhere at once is on the person's own account page on the platform, not here.
 
@@ -48,6 +52,7 @@ Common destinations from here, with the routes to build links from -- the route 
 
 - Vault, where an agent's standing permissions are granted -- `/admin/vault`
 - API keys, the other credentials external things hold -- `/admin/api-keys`
+- Sign in a phone, the QR code for the Sidekick phone app -- `/connect-phone`
 
 The `web-ui-pages` skill is the authority for any route not listed here -- never guess one. The Sidekick app's own side of a pairing (sign in, sign out, remove connection) is the `ui-sidekick-app` skill.
 
