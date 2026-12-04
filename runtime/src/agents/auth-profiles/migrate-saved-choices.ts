@@ -293,27 +293,23 @@ export function rewriteMigratedModelEntry(
   const oldModelProvider = providerOfModelRef(bareModel);
   const bareKey = bareModel.toLowerCase();
 
-  let targetModels: readonly string[] | undefined;
-  if (opts?.expandChain) {
-    targetModels = plan.chainRefsLower.get(bareKey);
-  } else {
-    const single = plan.singleRefsLower.get(bareKey);
-    targetModels = single ? [single] : undefined;
-  }
-
-  // If the entry carried an explicit migrated `@profile`, narrow a multi-upstream pooled ref
-  // to the upstream provider that owns the remapped profile (never fanning a pinned account out).
+  const allTargets = plan.chainRefsLower.get(bareKey);
   const remappedProfileProvider = remappedProfile ? providerOfProfileId(remappedProfile) : undefined;
-  if (remappedProfileProvider && targetModels && targetModels.length > 1) {
-    const narrowed = targetModels.filter((candidate) => providerOfModelRef(candidate) === remappedProfileProvider);
+  let targetModels: readonly string[] | undefined;
+  // If the entry carried an explicit migrated `@profile`, narrow any multi-upstream pooled ref
+  // to the upstream provider that owns the remapped profile (never mismatching provider & profile).
+  if (remappedProfileProvider && allTargets && allTargets.length > 0) {
+    const narrowed = allTargets.filter((candidate) => providerOfModelRef(candidate) === remappedProfileProvider);
     if (narrowed.length > 0) {
-      targetModels = narrowed;
+      targetModels = opts?.expandChain ? narrowed : [narrowed[0]];
     }
-  } else if (remappedProfileProvider && !targetModels && !opts?.expandChain) {
-    const allTargets = plan.chainRefsLower.get(bareKey);
-    const narrowed = allTargets?.filter((candidate) => providerOfModelRef(candidate) === remappedProfileProvider);
-    if (narrowed && narrowed.length > 0) {
-      targetModels = [narrowed[0]];
+  }
+  if (!targetModels) {
+    if (opts?.expandChain) {
+      targetModels = allTargets;
+    } else {
+      const single = plan.singleRefsLower.get(bareKey);
+      targetModels = single ? [single] : undefined;
     }
   }
 
