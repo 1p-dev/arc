@@ -34,6 +34,10 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "extensions/player-one-models/auth-state.ts": { branches: 3, machine: "allow-list of the three types skips it" },
   "src/agents/auth-health.ts": { branches: 5, machine: "filtered out before health is built" },
   "src/agents/auth-profiles/account-identity.ts": { branches: 2, machine: "OAuth only" },
+  "src/agents/auth-profiles/adapter-sync.ts": {
+    branches: 4,
+    machine: "API-key router connections and virtual accounts only; machine sign-ins never matched",
+  },
   "src/agents/auth-profiles/agent-use.ts": {
     branches: 4,
     machine:
@@ -44,6 +48,10 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "src/agents/auth-profiles/credential-state.ts": { branches: 4, machine: "never eligible; no environment reference" },
   "src/agents/auth-profiles/external-cli-sync.ts": { branches: 2, machine: "syncs OAuth only" },
   "src/agents/auth-profiles/machine-sign-in-credential.ts": { branches: 3, machine: "its own case: no secret ref" },
+  "src/agents/auth-profiles/migrate-virtual-accounts.ts": {
+    branches: 4,
+    machine: "API-key router connections and legacy derived profiles only; machine sign-ins skipped",
+  },
   "src/agents/auth-profiles/oauth-refresh-attempt.ts": { branches: 1, machine: "OAuth only" },
   "src/agents/auth-profiles/oauth-refresh-rescue.ts": { branches: 1, machine: "OAuth only" },
   "src/agents/auth-profiles/oauth.ts": { branches: 9, machine: "resolveApiKeyForProfile returns null first" },
