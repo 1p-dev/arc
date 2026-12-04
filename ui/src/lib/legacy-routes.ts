@@ -19,6 +19,8 @@ export const LEGACY_ROUTE_MAP: ReadonlyArray<readonly [from: string, to: string]
   // skills, agent tool answers and links already written into chats. The
   // query (`?account=`) and hash ride along.
   ["/admin/providers", "/admin/accounts"],
+  // LLM Endpoints moved into Harnesses as its second tab (P3-2, unified routing & pools).
+  ["/admin/endpoints", "/admin/harnesses?tab=endpoints"],
   // Memory Models became Embedding Models (operator, 2026-09-25): the setting
   // is the installation's embedding model, and drives no memory search.
   ["/admin/memory-models", "/admin/embedding-models"],
@@ -53,7 +55,7 @@ export const LEGACY_ROUTE_MAP: ReadonlyArray<readonly [from: string, to: string]
   // Messaging folded into Connections (2026-11-09): every messaging app is a row on the one page
   // that connects everything. Its old address is in shipped skills and links agents have written.
   ["/admin/channels", "/admin/connections"],
-  ["/manage/endpoints", "/admin/endpoints"],
+  ["/manage/endpoints", "/admin/harnesses?tab=endpoints"],
   ["/manage/webhooks", "/admin/webhooks"],
   ["/manage/observe", "/admin/observe"],
   ["/manage/engram", "/admin/engram"],

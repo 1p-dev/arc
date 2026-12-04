@@ -35,7 +35,8 @@ describe("legacy route redirects", () => {
     expect(adminRouteForLegacyPath(legacy(MANAGE, "messaging"))).toBe("/admin/connections");
     expect(adminRouteForLegacyPath(legacy(MANAGE, "alerts"))).toBe("/admin/alerts");
     expect(adminRouteForLegacyPath(legacy(MANAGE, "webhooks"))).toBe("/admin/webhooks");
-    expect(adminRouteForLegacyPath(legacy(MANAGE, "endpoints"))).toBe("/admin/endpoints");
+    expect(adminRouteForLegacyPath(legacy(MANAGE, "endpoints"))).toBe("/admin/harnesses?tab=endpoints");
+    expect(adminRouteForLegacyPath(legacy("admin", "endpoints"))).toBe("/admin/harnesses?tab=endpoints");
     expect(adminRouteForLegacyPath(legacy(MANAGE, "fold"))).toBe("/admin/fold");
     expect(adminRouteForLegacyPath(legacy(MANAGE, "engram"))).toBe("/admin/engram");
     expect(adminRouteForLegacyPath(legacy(MANAGE, "observe"))).toBe("/admin/observe");
@@ -67,7 +68,8 @@ describe("legacy route redirects", () => {
     const app = readFileSync("src/App.tsx", "utf8");
     expect(app).toContain('<Route path="/admin/accounts" element={<AdminAccounts />} />');
     expect(app).not.toContain(`<Route path="${legacy("admin", "providers")}"`);
-    expect(app).toContain("<Navigate to={`${target}${location.search}${location.hash}`} replace />");
+    expect(app).not.toContain(`<Route path="${legacy("admin", "endpoints")}"`);
+    expect(app).toContain("<Navigate to={`${target}${search}${location.hash}`} replace />");
   });
 
   it("sends the renamed Judgement Models page to Decision Models", () => {
@@ -123,8 +125,9 @@ describe("legacy route redirects", () => {
         .filter((to): to is string => Boolean(to)),
     );
     for (const [, to] of LEGACY_ROUTE_MAP) {
-      const base = `/${to.split("/").slice(1, 3).join("/")}`;
-      expect(menuRoutes.has(to) || menuRoutes.has(base)).toBe(true);
+      const pathOnly = to.split("?")[0];
+      const base = `/${pathOnly.split("/").slice(1, 3).join("/")}`;
+      expect(menuRoutes.has(pathOnly) || menuRoutes.has(base)).toBe(true);
     }
   });
 });

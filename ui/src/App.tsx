@@ -109,7 +109,6 @@ const Contacts = lazyWithRetry(() => import("./pages/Contacts"));
 const Teams = lazyWithRetry(() => import("./pages/Teams"));
 const TeamPage = lazyWithRetry(() => import("./pages/teams/TeamPage"));
 const Webhooks = lazyWithRetry(() => import("./pages/Webhooks"));
-const Endpoints = lazyWithRetry(() => import("./pages/Endpoints"));
 const ApiKeys = lazyWithRetry(() => import("./pages/ApiKeys"));
 const Memories = lazyWithRetry(() => import("./pages/Memories"));
 const Fold = lazyWithRetry(() => import("./pages/Fold"));
@@ -141,7 +140,11 @@ function LegacyRouteRedirect() {
   const location = useLocation();
   const target = adminRouteForLegacyPath(location.pathname);
   if (!target) return <NotFound />;
-  return <Navigate to={`${target}${location.search}${location.hash}`} replace />;
+  const search =
+    location.search && target.includes("?")
+      ? `&${location.search.replace(/^\?/, "")}`
+      : location.search;
+  return <Navigate to={`${target}${search}${location.hash}`} replace />;
 }
 
 /**
@@ -305,7 +308,6 @@ export const appRoutes = (
       <Route path="/admin/voice/calls" element={<AdminVoice />} />
       <Route path="/admin/voice/health" element={<AdminVoice />} />
       <Route path="/admin/decision-models" element={<AdminDecisionModels />} />
-      <Route path="/admin/endpoints" element={<Endpoints />} />
       <Route path="/admin/api-keys" element={<ApiKeys />} />
       <Route path="/admin/api-keys/mcp" element={<ApiKeys />} />
       <Route path="/admin/connections" element={<ExternalConnections />} />
