@@ -86,7 +86,42 @@ describe("teammate and teammate_send queued-behind-turn forwarding", () => {
     expect(sendRes.details).not.toHaveProperty("queuedBehindTurn");
     expect(sendRes.details).not.toHaveProperty("queuedReason");
     expect(sendRes.details).not.toHaveProperty("queuedNote");
+    expect(sendRes.details).not.toHaveProperty("turnHeld");
+    expect(sendRes.details).not.toHaveProperty("holdReason");
+    expect(sendRes.details).not.toHaveProperty("holdNote");
     expect(sendRes.details).not.toHaveProperty("targetQueue");
+  });
+
+  it("forwards turnHeld, holdReason and holdNote through both teammate and teammate_send", async () => {
+    hoisted.details = {
+      status: "accepted",
+      sessionKey: TARGET,
+      hopsRemaining: 99,
+      turnHeld: true,
+      holdReason: "disk-critical",
+      holdNote:
+        "Background turns are paused: the disk is nearly full. Your message is queued and runs once space is freed.",
+    };
+
+    const teammate = createTeammateTool({ agentSessionKey: "agent:main:main", config });
+    const teammateRes = await teammate.execute("call-5", { action: "send", sessionKey: TARGET, message: "Roll 45" });
+    expect(teammateRes.details).toMatchObject({
+      status: "accepted",
+      turnHeld: true,
+      holdReason: "disk-critical",
+      holdNote:
+        "Background turns are paused: the disk is nearly full. Your message is queued and runs once space is freed.",
+    });
+
+    const sendTool = createTeammateSendTool({ agentSessionKey: "agent:main:main", config });
+    const sendRes = await sendTool.execute("call-6", { sessionKey: TARGET, message: "Roll 45" });
+    expect(sendRes.details).toMatchObject({
+      status: "accepted",
+      turnHeld: true,
+      holdReason: "disk-critical",
+      holdNote:
+        "Background turns are paused: the disk is nearly full. Your message is queued and runs once space is freed.",
+    });
   });
 
   it("forwards targetQueue summary (count, oldest age, origins) through both teammate and teammate_send", async () => {
@@ -108,11 +143,11 @@ describe("teammate and teammate_send queued-behind-turn forwarding", () => {
     };
 
     const teammate = createTeammateTool({ agentSessionKey: "agent:main:main", config });
-    const teammateRes = await teammate.execute("call-5", { action: "send", sessionKey: TARGET, message: "Pool 34" });
+    const teammateRes = await teammate.execute("call-7", { action: "send", sessionKey: TARGET, message: "Pool 34" });
     expect(teammateRes.details).toMatchObject({ status: "accepted", targetQueue });
 
     const sendTool = createTeammateSendTool({ agentSessionKey: "agent:main:main", config });
-    const sendRes = await sendTool.execute("call-6", { sessionKey: TARGET, message: "Pool 34" });
+    const sendRes = await sendTool.execute("call-8", { sessionKey: TARGET, message: "Pool 34" });
     expect(sendRes.details).toMatchObject({ status: "accepted", targetQueue });
   });
 });

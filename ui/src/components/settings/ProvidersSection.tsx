@@ -1,10 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Plus, RefreshCw, Zap, Ban } from "lucide-react";
-import { Switch } from "@/components/ui/switch";
+import { Layers, Plus, Settings2, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useRoutingApi } from "@/gateway/routing";
+import {
+  createAccountPool,
+  deleteAccountPool,
+  updateAccountPool,
+  useAccountPools,
+  type AccountPool,
+} from "@/gateway/accountPools";
+import { useRoutingProfiles } from "@/gateway/routingProfiles";
 import {
   invalidateProviderUsage,
   clearAccountCooldown,
@@ -22,7 +29,6 @@ import { setupIdForProvider } from "@/components/setup/provider-defs";
 import { providerDisplayName } from "@/lib/provider-display";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { usageBarColor } from "@/components/UsageBar";
-import { AccountKindLabel } from "@/components/AccountKindLabel";
 import { BillingChip } from "@/components/routing-list/BillingChip";
 import type { BillingPhrase } from "@/lib/billingPhrase";
 import { defineAssist } from "@/site-assist/schema";
@@ -33,19 +39,45 @@ import { DisconnectReferencesDialog } from "@/components/settings/DisconnectRefe
 import { referencesLeftOf, type ReferencesLeft } from "@/gateway/disconnectReferences";
 import { RoutingList } from "@/components/routing-list/RoutingList";
 import type { RoutingMove, RoutingRow } from "@/components/routing-list/types";
-import { planReorder, type OrderWrite } from "@/lib/providerAccountLists";
 import { ProvidersBillLine } from "@/components/settings/used-for/ProvidersBillLine";
 import { kindsWithNothingAutomatic } from "@/components/settings/used-for/quietKinds";
 import { type AccountPlace, readUsedFor, setUsedForPlace, type UsedForAnswer } from "@/gateway/accountUsedFor";
 import { useModelPurposes } from "@/gateway/modelPurposesApi";
-import { useRegisterAccountCount, useRegisterProviderAddTrigger } from "@/components/settings/provider-add-trigger";
+import {
+  useRegisterAccountCount,
+  useRegisterNewPoolTrigger,
+  useRegisterProviderAddTrigger,
+} from "@/components/settings/provider-add-trigger";
+import {
+  accountRowTag,
+  accountServiceLogoId,
+  deriveLegacyOrderFromFlat,
+  filterPoolAccounts,
+  isRouterConnectionRow,
+  isViaAccount,
+  nextDefaultPoolName,
+  orderAccountsForPool,
+  parseVirtualVia,
+  reorderFlatIds,
+  type VirtualAccountVia,
+} from "@/lib/accountPoolDisplay";
+import { AccountFilterBar, PoolHeaderStrip } from "@/components/settings/pools/PoolHeaderStrip";
+import {
+  PoolSettingsModal,
+  type PoolSelectableAccount,
+  type PoolSettingsPayload,
+} from "@/components/settings/pools/PoolSettingsModal";
+import {
+  RoutersConnectionBlock,
+  type RouterConnectionCardItem,
+} from "@/components/settings/pools/RoutersConnectionBlock";
+import { Button } from "@/components/ui/button";
 // The choosing surfaces' shared presentation module owns availability copy and
 // tones (ruling 23). This row states an ACCOUNT-scoped sentence the module's
 // model-scoped one cannot, but the deadline FORMAT is the same fact on every
 // surface, so it is imported rather than restated -- a 12-hour clock, or any
 // other change, then moves everywhere at once.
 import {
-  availabilityToneClasses,
   formatAvailabilityUntil,
   GROUP_SWITCHED_OFF_ROW_CLASSES,
 } from "@/lib/modelAvailability";
@@ -80,7 +112,6 @@ import { RouterDerivedRemoveDialog } from "@/components/settings/RouterDerivedRe
 import { playerOnePlanRemoveAskOf, type PlayerOnePlanRemoveAsk } from "@/gateway/playerOnePlanRemove";
 import {
   parseRouterAccount,
-  routerAccountLogoId,
   routerAccountTitle,
   routerPlanName,
   type RouterAccountFacts,
@@ -177,6 +208,10 @@ type ProviderInfo = {
   /** An account derived from one behind a CLIProxyAPI router (`cliproxy:a1`): the router's facts about it
    *  (onboard.status). It is named, switched off and removed in the router, not here. */
   routerAccount?: RouterAccountFacts;
+  /** Generic VirtualAccountAdapter transport binding carried on migrated virtual accounts (absent on direct rows). */
+  via?: VirtualAccountVia;
+  /** Router connection unreachable / 20 s backoff indicator, when reported on onboard.status. */
+  routerDown?: boolean;
 };
 
 type LastSignIn = { at: string; status: "failed" | "unfinished"; summary: string };
@@ -302,77 +337,6 @@ function accountName(info: Pick<ProviderInfo, "provider" | "customName" | "accou
   });
 }
 
-type AccountGroup = {
-  position: "start" | "middle" | "end";
-  kind: AccountKind | undefined;
-  /** The first account's id: the group's own key. */
-  id: string;
-  /** Every account of the group, in order. */
-  members: string[];
-};
-
-/**
- * The type an account is grouped by: its provider and its kind. Accounts behind
- * a router (`routerAccount`) are distinct upstream accounts, so each stands
- * alone as its own row and never joins a group (neither with each other nor
- * with the router's own row).
- */
-const accountTypeKey = (info: Pick<ProviderInfo, "id" | "provider" | "accountKind" | "routerAccount">) =>
-  info.routerAccount
-    ? `${info.provider}\u0000routerAccount\u0000${info.id}`
-    : `${info.provider}\u0000${info.accountKind ?? ""}`;
-
-/**
- * Which accounts form a group, from the order they are already in. A group is
- * a run of two or more neighbours of one type; everything else is alone and
- * gets nothing.
- */
-function accountGroups(ordered: readonly ProviderInfo[]) {
-  const groups = new Map<string, AccountGroup>();
-  let start = 0;
-  while (start < ordered.length) {
-    let end = start + 1;
-    while (end < ordered.length && accountTypeKey(ordered[end]) === accountTypeKey(ordered[start])) end += 1;
-    if (end - start >= 2) {
-      const members = ordered.slice(start, end).map((member) => member.id);
-      for (let i = start; i < end; i += 1) {
-        const position = i === start ? "start" : i === end - 1 ? "end" : "middle";
-        groups.set(ordered[i].id, { position, kind: ordered[i].accountKind, id: ordered[start].id, members });
-      }
-    }
-    start = end;
-  }
-  return groups;
-}
-
-/**
- * Visual card key for a router connection and its derived rows so they sit in
- * their own standalone card without joining a linked group or locking drag.
- */
-function routerCardKey(info: Pick<ProviderInfo, "id" | "provider" | "canonicalProvider" | "routerType" | "routerAccount">): string | undefined {
-  if (info.routerAccount) {
-    return `router:${info.routerAccount.from ?? `${info.provider.toLowerCase()}:default`}`;
-  }
-  if (info.routerType === "cliproxy" || isCliProxyRouterProviderId(info.canonicalProvider ?? info.provider)) {
-    return `router:${info.id}`;
-  }
-  return undefined;
-}
-
-/**
- * The row's second line: the provider when the title is not already the provider
- * (a grouped row has the provider on its group's header), then the plan. The
- * email is the title's, never repeated here.
- */
-function accountIdentity(info: ProviderInfo, grouped: boolean, usagePlan?: string): string | undefined {
-  const providerName = providerDisplayName(info.provider);
-  const parts = [
-    grouped || accountName(info) === providerName ? undefined : providerName,
-    info.account?.planLabel ?? routerPlanName(info.routerAccount?.type, info.routerAccount?.plan ?? usagePlan),
-  ].filter((part): part is string => Boolean(part));
-  return parts.length > 0 ? parts.join(" · ") : undefined;
-}
-
 /** Every line the Test button produces -- probing, ok, failed --
  *  is the same kind of statement in the same place, so it is one typography
  *  with the colour varying. It used to be four independent choices at 11px,
@@ -410,15 +374,14 @@ const PROVIDERS_ASSIST_DEF = defineAssist({
       "connect or remove API-key and custom providers, set provider and account order, and fix stale model lists.",
   },
   summary:
-    "The Accounts page shows one ordered list of connected accounts, with contiguous same-type accounts linked in " +
-    "their own group card. Each row shows essentials only: rank, name, provider/plan, abnormal status tag (Off, " +
-    "Signed out, Cooling, Needs address, Finish setup, or Disabled in CLIProxyAPI), billing chip, and weekly usage " +
-    "bar. Clicking any row opens the unified account window with every action (Clear cooldown, Turn back on, Sign " +
-    "in again, Migrate, Test, Refresh, Turn off, Remove), inline rename, live Usage, Used for switches, Agent " +
-    "access, Billing, account facts, and provider links. Turning an account off parks it for a chosen time or until " +
-    "it is turned back on without disconnecting or signing out. Provider order chooses the implicit default model; " +
-    "account order chooses failover within one provider. OAuth is interactive, while API-key and custom-provider " +
-    "lifecycle is available through the provider tools.",
+    "The Accounts & Pools page shows one flat, draggable list of connected accounts (direct and via CLIProxyAPI freely " +
+    "interleaved) inside Default Pool, plus optional user-created pools (+ New pool) with Pool Settings (rename, " +
+    "included accounts, per-pool capability switches, and routing strategy). Each row shows essentials only: service " +
+    "logo, name, concise tag, abnormal status pill (Off, Signed out, Cooling, Router unreachable, Finish setup, Not " +
+    "serving, or Disabled in CLIProxyAPI), billing chip, and weekly usage bar. Clicking any row opens the floating " +
+    "two-column Account Detail modal with every action, inline rename, Usage, Used for switches, Agent access, Billing, " +
+    "and facts. Connected routers appear in a compact Routers block at the bottom with Open Management, Sync, and " +
+    "Settings (address, keys, unpinned pool toggle, and Disconnect).",
   skills: ["ui-providers"],
   panel: {
     autoOpen: true,
@@ -529,15 +492,41 @@ export function ProvidersSection({
     return map;
   }, [accountIssues, providerUsage]);
 
-  // Provider priority (Model Router): when no model selections are made,
-  // providers are chosen in this order. Drag a card to change it; saved to
-  // the routing store (read-modify-write so rules/lists are preserved).
+  // Unified Account Pools (`pools.*`) and shared Routing Profiles for Pool Settings.
+  const {
+    pools,
+    defaultPoolId,
+    supported: poolsSupported,
+    reload: reloadPools,
+    setPools,
+  } = useAccountPools();
+  const { profiles: routingProfiles } = useRoutingProfiles();
+  const [activePoolId, setActivePoolId] = useState<string>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get("pool") || "default";
+    } catch {
+      return "default";
+    }
+  });
+  const [accountFilter, setAccountFilter] = useState<string>("all");
+  const [poolModal, setPoolModal] = useState<{ mode: "create" | "edit"; pool?: AccountPool } | null>(null);
+  const [savingPool, setSavingPool] = useState(false);
+
+  // Active pool falls back to defaultPoolId if a deleted or unknown id was selected.
+  const activePool = useMemo(
+    () => pools.find((pool) => pool.id === activePoolId) ?? pools.find((pool) => pool.id === defaultPoolId) ?? pools[0],
+    [pools, activePoolId, defaultPoolId],
+  );
+
+  // Reset filter when switching pools so the user never lands on an empty filtered slice.
+  const selectPool = useCallback((poolId: string) => {
+    setActivePoolId(poolId);
+    setAccountFilter("all");
+  }, []);
+
+  // Legacy fallback ordering when `pools.*` is unavailable.
   const routingApi = useRoutingApi();
   const [providerOrder, setProviderOrder] = useState<string[]>([]);
-  // Per-provider account (auth-profile) failover order, keyed by provider id ->
-  // ordered profile ids (e.g. anthropic -> ["anthropic:default", "anthropic:23a..."]).
-  // The same order resolveAuthProfileOrder + the model-fallback engine consume,
-  // so reordering accounts here changes which account the engine tries first.
   const [accountOrder, setAccountOrder] = useState<Record<string, string[]>>({});
 
   // What each stored account is used for, kind by kind: the runtime's answer
@@ -585,9 +574,11 @@ export function ProvidersSection({
           agentUse: rawAgentUse,
           ownerBilling: rawOwnerBilling,
           routerAccount: rawRouterAccount,
+          via: rawVia,
           ...rest
         } = row;
         const routerAccount = parseRouterAccount(rawRouterAccount);
+        const via = parseVirtualVia(rawVia);
         const machineSignIn = parseMachineSignInRow(rawMachine);
         const agentUse = parseAgentUse(rawAgentUse);
         const ownerBilling = parseOwnerBillingView(rawOwnerBilling);
@@ -611,6 +602,7 @@ export function ProvidersSection({
           ...(agentUse ? { agentUse } : {}),
           ...(ownerBilling ? { ownerBilling } : {}),
           ...(routerAccount ? { routerAccount } : {}),
+          ...(via ? { via } : {}),
         };
       });
       const statusAccountOrder = statusPayload.accountOrder ?? {};
@@ -729,56 +721,52 @@ export function ProvidersSection({
     return promise;
   }, [fetchProviders]);
 
-  /**
-   * Account cards sorted by (1) provider priority then (2) per-provider account
-   * order. Unlisted providers / accounts keep load order, after the ranked ones.
-   * Both levels matter: the flat list is grouped by provider, and within a
-   * provider the accounts read top-to-bottom in the fallback order the engine
-   * uses. The sort is stable, so equal-rank cards keep their load order.
-   */
-  const orderedProviders = (() => {
-    const providerRank = new Map(providerOrder.map((id, i) => [id, i]));
-    const firstSeen = new Map<string, number>();
-    providers.forEach((p, i) => {
-      if (!firstSeen.has(p.provider)) firstSeen.set(p.provider, i);
-    });
-    const rankProvider = (p: ProviderInfo) =>
-      providerRank.get(p.provider) ?? providerOrder.length + (firstSeen.get(p.provider) ?? 0);
-    const rankAccount = (p: ProviderInfo) => {
-      const order = accountOrder[p.provider];
-      if (!order) return Number.MAX_SAFE_INTEGER;
-      const idx = order.indexOf(p.id);
-      return idx === -1 ? Number.MAX_SAFE_INTEGER : idx;
-    };
-    return [...providers].sort((a, b) => {
-      const byProvider = rankProvider(a) - rankProvider(b);
-      if (byProvider !== 0) return byProvider;
-      return rankAccount(a) - rankAccount(b);
-    });
-  })();
+  // Split connected router infrastructure rows (`cliproxy:default`, shown in the
+  // compact Routers block at the bottom) from actual routable accounts in pools.
+  const routerConnections = useMemo(
+    () => providers.filter((row) => isRouterConnectionRow(row)),
+    [providers],
+  );
+  const accountEntries = useMemo(
+    () => providers.filter((row) => !isRouterConnectionRow(row)),
+    [providers],
+  );
 
-  // One list of accounts, in the order they are tried. Where each is used, kind
-  // by kind, is its Used for panel; a move here writes an order and nothing else.
-  const providerById = new Map(orderedProviders.map((row) => [row.id, row]));
-  // Groups are accounts of the same TYPE (provider plus account kind) that sit
-  // next to each other in the order: two or more make a group, with a header
-  // that names the type and a chain between its rows. One alone, or two of a
-  // type with another between them, are not grouped: the order is never
-  // re-sorted to make a group. So "xAI subscription" and "xAI API" are two rows
-  // of their own, not xAI's group.
-  const groupOf = accountGroups(orderedProviders);
-  // Uniform billing phrase for a row or group header, derived strictly from
-  // the runtime's Used for answer (or "in_your_plan" for a computer sign-in
-  // that serves only its own harness). A group whose accounts all share one
-  // phrase shows it once on its header rather than repeating it on every row.
-  const billingPhraseForAccount = (row: ProviderInfo): BillingPhrase | undefined => {
+  // Flat draggable priority list for the active pool: direct and `via CLIProxyAPI`
+  // accounts freely interleaved, with zero forced provider/router group locks.
+  const orderedProviders = useMemo(
+    () => orderAccountsForPool(accountEntries, activePool, providerOrder, accountOrder),
+    [accountEntries, activePool, providerOrder, accountOrder],
+  );
+
+  // Filtered view for display only — underlying flat priority order stays intact.
+  const visibleProviders = useMemo(
+    () => filterPoolAccounts(orderedProviders, accountFilter),
+    [orderedProviders, accountFilter],
+  );
+
+  const providerById = useMemo(
+    () => new Map(providers.map((row) => [row.id, row])),
+    [providers],
+  );
+
+  const routerNameFor = useCallback(
+    (row: ProviderInfo): string | undefined => {
+      if (row.via?.label) return row.via.label;
+      if (row.routerAccount?.from) {
+        const owner = providerById.get(row.routerAccount.from);
+        if (owner) return accountName(owner);
+      }
+      return row.routerAccount ? providerDisplayName(row.provider) : undefined;
+    },
+    [providerById],
+  );
+
+  // Uniform billing phrase for every account row, derived strictly from the runtime's
+  // Used for answer (or "in_your_plan" for a computer sign-in).
+  const billingPhraseForAccount = useCallback((row: ProviderInfo): BillingPhrase | undefined => {
     const rows = usedFor[row.id]?.rows ?? [];
     if (rows.length > 0) {
-      // Check pay_per_use before plan_can_cost_extra: pay-per-use bills every use
-      // directly, while plan_can_cost_extra only bills extra usage past a plan.
-      // Also surface pay_per_use when a flat-rate or free router/custom connection
-      // carries a per-model Pay per use override (accountUsedFor reports the
-      // connection-level phrase without a model id).
       const hasPerModelPayPerUse = Object.values(row.ownerBilling?.models ?? {}).some(
         (entry) => entry.mode === "pay_per_use",
       );
@@ -791,87 +779,180 @@ export function ProvidersSection({
     }
     if (row.machineSignIn) return "in_your_plan";
     return undefined;
-  };
-  const groupBillingPhrase = (group: AccountGroup | undefined): BillingPhrase | undefined => {
-    if (!group || group.members.length === 0) return undefined;
-    const phrases = group.members.map((id) => {
-      const member = providerById.get(id);
-      return member ? billingPhraseForAccount(member) : undefined;
-    });
-    const first = phrases[0];
-    if (!first) return undefined;
-    return phrases.every((phrase) => phrase === first) ? first : undefined;
-  };
-  const accountRows: RoutingRow[] = orderedProviders.map((row) => {
-    const group = groupOf.get(row.id);
+  }, [usedFor]);
+
+  const accountRows: RoutingRow[] = visibleProviders.map((row) => {
     const machine = row.machineSignIn;
     const machineUsage = machine
       ? machineSignInUsage(providerUsage?.providers, { profileId: row.id, nodeId: machine.nodeId })
       : undefined;
-    const usagePlan = row.routerAccount
+    const usagePlan = isViaAccount(row)
       ? providerUsage?.providers?.find((snap) => snap.profileId === row.id)?.plan
       : undefined;
-    const subtitle = machine
-      ? [
-          machine.plan ?? machineUsage?.plan,
-          computerOf(machine, machineUsage),
-        ]
-          .filter((part): part is string => Boolean(part))
-          .join(" · ") || undefined
-      : accountIdentity(row, group !== undefined, usagePlan);
-    const cardKey = group ? undefined : routerCardKey(row);
+    const machineComputer = machine ? computerOf(machine, machineUsage) : undefined;
+    const tag = accountRowTag(row, {
+      routerLabel: routerNameFor(row),
+      usagePlan,
+      machineComputer,
+    });
     return {
       id: row.id,
       place: "routable" as const,
       name: accountName(row),
-      // An account behind a router shows its own service's logo; the router's own row keeps the router's.
-      provider: (row.routerAccount ? routerAccountLogoId(row.routerAccount.type) : undefined) ?? row.provider,
-      account: subtitle,
-      // A group's kind is on its header; a lone row carries its own.
-      ...(group ? {} : { accountKind: row.accountKind }),
-      ...(group ? { group: group.position } : {}),
-      ...(cardKey ? { cardKey } : {}),
+      provider: accountServiceLogoId(row),
+      account: tag,
+      ...(row.accountKind ? { accountKind: row.accountKind } : {}),
       ...(row.migratable ? { note: "Legacy env key" } : {}),
-      // A whole provider switched off wears the heavier grey; it informs and blocks nothing.
       ...(row.providerSwitchedOff ? { surfaceClassName: GROUP_SWITCHED_OFF_ROW_CLASSES } : {}),
     };
   });
 
-  // A move writes through the operator's own RPCs: the accounts' order (the
-  // credential store) or the providers' order (the routing store,
-  // read-modify-write so rules and lists are preserved).
+  // Flat drag-and-drop move: saves directly to the active pool (`pools.update`),
+  // with graceful fallback to legacy providerOrder + accountOrder when `pools.*`
+  // is not present on the connected runtime.
   const [movingAccount, setMovingAccount] = useState(false);
-  const writeOrder = useCallback(
-    async (order: OrderWrite) => {
-      if (order.kind === "accounts") {
-        const res = await gw.request("providers.setAccountOrder", { provider: order.provider, order: order.order });
-        if (!res.ok) throw new Error(res.error?.message ?? "request failed");
-        return;
-      }
-      const table = await routingApi.getTable();
-      await routingApi.setTable({ ...table, providerOrder: order.order });
-    },
-    [gw, routingApi],
-  );
   const handleListMove = useCallback(
     async (move: RoutingMove) => {
-      const order = planReorder(orderedProviders, orderedProviders, move.from.index, move.to.index);
-      if (!order) return;
-      // Show the move at once; the runtime's answer replaces it on the next read.
-      if (order.kind === "accounts") setAccountOrder((prev) => ({ ...prev, [order.provider]: order.order }));
-      else setProviderOrder(order.order);
+      const visibleIds = visibleProviders.map((row) => row.id);
+      const fromRow = visibleProviders[move.from.index];
+      const toRow = visibleProviders[move.to.index];
+      if (!fromRow || !toRow || fromRow.id === toRow.id) return;
+
+      const fullIds = orderedProviders.map((row) => row.id);
+      const fullFrom = fullIds.indexOf(fromRow.id);
+      const fullTo = fullIds.indexOf(toRow.id);
+      const nextIds =
+        visibleIds.length === fullIds.length
+          ? reorderFlatIds(fullIds, move.from.index, move.to.index)
+          : reorderFlatIds(fullIds, fullFrom, fullTo);
+      if (!nextIds) return;
+
+      const targetPoolId = activePool?.id ?? defaultPoolId;
+      setPools((prev) =>
+        prev.map((pool) =>
+          pool.id === targetPoolId
+            ? { ...pool, accountOrder: nextIds, accountCount: nextIds.length }
+            : pool,
+        ),
+      );
+
       setMovingAccount(true);
       try {
-        await writeOrder(order);
-        toast.success(order.kind === "accounts" ? "Account order saved." : "Provider order saved.");
+        if (poolsSupported) {
+          await updateAccountPool(gw, { id: targetPoolId, accountOrder: nextIds });
+          toast.success(activePool?.isDefault ? "Account order saved." : `${activePool?.name ?? "Pool"} order saved.`);
+        } else {
+          const prevDerived = deriveLegacyOrderFromFlat(orderedProviders);
+          const nextRows = nextIds
+            .map((id) => providerById.get(id))
+            .filter((row): row is ProviderInfo => Boolean(row));
+          const derived = deriveLegacyOrderFromFlat(nextRows);
+          setProviderOrder(derived.providerOrder);
+          setAccountOrder(derived.accountOrder);
+
+          const providerOrderChanged =
+            prevDerived.providerOrder.length !== derived.providerOrder.length ||
+            prevDerived.providerOrder.some((provider, idx) => provider !== derived.providerOrder[idx]);
+          if (providerOrderChanged) {
+            const table = await routingApi.getTable();
+            await routingApi.setTable({ ...table, providerOrder: derived.providerOrder });
+          }
+
+          const changedAccountOrders = Object.entries(derived.accountOrder).filter(([provider, order]) => {
+            if (order.length <= 1) return false;
+            const prevOrder = prevDerived.accountOrder[provider] ?? [];
+            return prevOrder.length !== order.length || prevOrder.some((id, idx) => id !== order[idx]);
+          });
+          if (changedAccountOrders.length > 0) {
+            await Promise.all(
+              changedAccountOrders.map(([provider, order]) =>
+                gw.request("providers.setAccountOrder", { provider, order }),
+              ),
+            );
+          }
+          toast.success("Account order saved.");
+        }
       } catch (err) {
         toast.error(`Couldn't save that move: ${err instanceof Error ? err.message : String(err)}`);
+        void reloadPools();
         void loadProviders();
       } finally {
         setMovingAccount(false);
       }
     },
-    [orderedProviders, writeOrder, loadProviders],
+    [
+      visibleProviders,
+      orderedProviders,
+      activePool,
+      defaultPoolId,
+      poolsSupported,
+      setPools,
+      gw,
+      providerById,
+      routingApi,
+      reloadPools,
+      loadProviders,
+    ],
+  );
+
+  const handleSavePool = useCallback(
+    async (payload: PoolSettingsPayload) => {
+      if (!poolModal) return;
+      setSavingPool(true);
+      try {
+        if (poolModal.mode === "create") {
+          const created = await createAccountPool(gw, {
+            name: payload.name,
+            accountOrder: payload.accountOrder,
+            disabledKinds: payload.disabledKinds,
+            strategy: payload.strategy,
+          });
+          setPools((prev) => [...prev.filter((p) => p.id !== created.id), created]);
+          setActivePoolId(created.id);
+          setAccountFilter("all");
+          setPoolModal(null);
+          toast.success(`Created ${created.name}.`);
+        } else if (poolModal.pool) {
+          const updated = await updateAccountPool(gw, {
+            id: poolModal.pool.id,
+            name: payload.name,
+            accountOrder: payload.accountOrder,
+            disabledKinds: payload.disabledKinds,
+            strategy: payload.strategy,
+          });
+          setPools((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+          setPoolModal(null);
+          toast.success(`Saved ${updated.name}.`);
+        }
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Could not save pool.");
+      } finally {
+        setSavingPool(false);
+      }
+    },
+    [poolModal, gw, setPools],
+  );
+
+  const handleDeletePool = useCallback(
+    async (poolId: string) => {
+      const target = pools.find((p) => p.id === poolId);
+      setSavingPool(true);
+      try {
+        await deleteAccountPool(gw, poolId);
+        setPools((prev) => prev.filter((p) => p.id !== poolId));
+        if (activePoolId === poolId) {
+          setActivePoolId(defaultPoolId);
+          setAccountFilter("all");
+        }
+        setPoolModal(null);
+        toast.success(`Deleted ${target?.name ?? "pool"}.`);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Could not delete pool.");
+      } finally {
+        setSavingPool(false);
+      }
+    },
+    [pools, gw, setPools, activePoolId, defaultPoolId],
   );
 
   // One switch of an account's Used for panel. The panel shows the switch where
@@ -1239,8 +1320,16 @@ export function ProvidersSection({
     () => (providersPresent ? () => openModal() : null),
     [providersPresent, openModal],
   );
+  const openCreatePoolModal = useCallback(() => {
+    setPoolModal({ mode: "create" });
+  }, []);
+  const newPoolTrigger = useMemo(
+    () => (!embedded && providersPresent && pools.length <= 1 ? openCreatePoolModal : null),
+    [embedded, providersPresent, pools.length, openCreatePoolModal],
+  );
   useRegisterProviderAddTrigger(addProviderTrigger);
-  useRegisterAccountCount(embedded || loading || accountRows.length === 0 ? null : accountRows.length);
+  useRegisterNewPoolTrigger(newPoolTrigger);
+  useRegisterAccountCount(embedded || loading || accountEntries.length === 0 ? null : accountEntries.length);
 
   // The row of an account whose last step was closed early offers it again, in the same dialog.
   const openStep = useCallback((p: ProviderInfo) => {
@@ -1689,12 +1778,10 @@ export function ProvidersSection({
   };
 
   /**
-   * One account's slim list parts: a single-line group header (provider name,
-   * count, kind, shared billing chip, and provider switch) on the first member
-   * of each contiguous linked group, and a clean right cluster (abnormal status
-   * pill, standalone billing chip, and fixed-width weekly usage bar + %). All
-   * per-account actions, rename, Used for switches, and Agent access live in
-   * the unified account window opened by clicking the row.
+   * One account's uniform flat row controls: abnormal status pill, honest billing
+   * chip, and fixed-width weekly usage bar. All per-account actions, rename, Used
+   * for switches, and Agent access live in the floating two-column Account Detail
+   * modal opened by clicking the row.
    */
   const accountRowParts = (p: ProviderInfo) => {
     const providerName = providerDisplayName(p.provider);
@@ -1708,11 +1795,7 @@ export function ProvidersSection({
       accountIssue,
       stepOffered,
     } = accountStatusOf(p);
-    const group = groupOf.get(p.id);
-    const isGroupHead = group?.position === "start";
-    const sharedGroupBilling = groupBillingPhrase(group);
     const ownBilling = billingPhraseForAccount(p);
-    const showRowBilling = !group || !sharedGroupBilling;
 
     const machine = p.machineSignIn;
     const machineUsage = machine
@@ -1723,57 +1806,6 @@ export function ProvidersSection({
     const weekWindow = machine
       ? undefined
       : accountRowUsageWindow(providerUsage?.providers?.find((snap) => snap.profileId === p.id)?.windows);
-
-    const header = isGroupHead && group ? (
-      <div data-group-header>
-        <div
-          className={cn(
-            "flex items-center gap-2 px-3 pb-1 pt-2.5",
-            providerSwitchedOff && GROUP_SWITCHED_OFF_ROW_CLASSES,
-          )}
-          data-account-group={p.provider}
-        >
-          <span
-            className={cn(
-              "min-w-0 truncate text-sm font-semibold",
-              providerSwitchedOff ? "text-muted-foreground" : "text-foreground",
-            )}
-            data-provider-band={p.provider}
-          >
-            {providerName}
-          </span>
-          <span className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground" data-group-count>
-            {group.members.length}
-          </span>
-          <AccountKindLabel kind={group.kind} />
-          {sharedGroupBilling ? <BillingChip phrase={sharedGroupBilling} /> : null}
-          <div className="ml-auto flex shrink-0 items-center gap-2">
-            {providerSwitchedOff ? (
-              <span
-                className={`flex h-6 shrink-0 items-center gap-1 rounded px-1.5 text-xs font-medium ${availabilityToneClasses(
-                  "intent",
-                )}`}
-                title={`You switched ${providerName} off. Nothing routes to it and its models cannot be chosen to run, though they stay listed so you can see what is off.`}
-              >
-                <Ban className="h-3.5 w-3.5 shrink-0" />
-                Off
-              </span>
-            ) : null}
-            <Switch
-              checked={!providerSwitchedOff}
-              disabled={switchingProvider === p.provider.toLowerCase()}
-              onCheckedChange={(next) => void handleToggleProvider(p.provider, next)}
-              aria-label={`${providerName}: ${providerSwitchedOff ? "off" : "on"}. Switch the whole provider ${providerSwitchedOff ? "on" : "off"}.`}
-              title={
-                providerSwitchedOff
-                  ? `You switched ${providerName} off. Nothing routes to it and its models cannot be chosen to run, though they stay listed so you can see what is off.`
-                  : `Switch ${providerName} off. Its models stay listed but nothing will run on them.`
-              }
-            />
-          </div>
-        </div>
-      </div>
-    ) : null;
 
     const lastSignInText =
       p.lastSignIn && dismissedSignIns[p.id] !== p.lastSignIn.at ? describeLastSignIn(p.lastSignIn) : undefined;
@@ -1787,8 +1819,9 @@ export function ProvidersSection({
           operatorDisabled={operatorDisabled}
           routerSwitchedOff={routerSwitchedOff}
           routerNotServing={routerNotServing}
+          routerUnreachable={p.routerDown === true}
           providerSwitchedOff={providerSwitchedOff}
-          needsAddress={!p.routerAccount && p.needsAddress}
+          needsAddress={!isViaAccount(p) && p.needsAddress}
           signedOut={Boolean(signedOutAccounts[p.id])}
           stepOffered={stepOffered}
           cooldown={effectiveCooldown}
@@ -1799,16 +1832,12 @@ export function ProvidersSection({
         />
       );
 
-    const isRouterOwnRow =
-      !p.routerAccount &&
-      (p.routerType === "cliproxy" || isCliProxyRouterProviderId(p.canonicalProvider ?? p.provider));
-
     const controls = (
       <div
         className="flex cursor-pointer flex-wrap items-center justify-end gap-2"
         onClick={() => openDetail(p.id)}
       >
-        {!group && providerSwitchedOff ? (
+        {providerSwitchedOff ? (
           <button
             type="button"
             disabled={switchingProvider === p.provider.toLowerCase()}
@@ -1823,29 +1852,9 @@ export function ProvidersSection({
           </button>
         ) : null}
 
-        {isRouterOwnRow && p.source === "profile" && !providerSwitchedOff && !p.needsAddress ? (
-          <button
-            type="button"
-            disabled={syncingRouter === p.provider}
-            onClick={(e) => {
-              e.stopPropagation();
-              void handleSyncRouter(p, { fromRow: true });
-            }}
-            data-router-refresh={p.provider}
-            title={`Refresh accounts from ${accountName(p)}.`}
-            className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-muted px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
-          >
-            <RefreshCw
-              className={cn("h-3.5 w-3.5 shrink-0", syncingRouter === p.provider && "animate-spin")}
-              aria-hidden="true"
-            />
-            {syncingRouter === p.provider ? "Refreshing…" : "Refresh"}
-          </button>
-        ) : null}
-
         {statusBadge}
 
-        {showRowBilling && ownBilling ? <BillingChip phrase={ownBilling} /> : null}
+        {ownBilling ? <BillingChip phrase={ownBilling} /> : null}
 
         {machineWeek ? (
           <div className="flex shrink-0 items-center justify-end sm:w-[6.25rem]">
@@ -1884,10 +1893,51 @@ export function ProvidersSection({
       </div>
     );
 
-    return { header, controls };
+    return { controls };
   };
 
-  const rowParts = new Map(orderedProviders.map((row) => [row.id, accountRowParts(row)]));
+  const rowParts = new Map(visibleProviders.map((row) => [row.id, accountRowParts(row)]));
+  const selectablePoolAccounts: PoolSelectableAccount[] = useMemo(
+    () =>
+      accountEntries.map((row) => {
+        const usagePlan = isViaAccount(row)
+          ? providerUsage?.providers?.find((snap) => snap.profileId === row.id)?.plan
+          : undefined;
+        return {
+          id: row.id,
+          name: accountName(row),
+          logoId: accountServiceLogoId(row),
+          tag: accountRowTag(row, { routerLabel: routerNameFor(row), usagePlan }),
+          billing: billingPhraseForAccount(row),
+        };
+      }),
+    [accountEntries, providerUsage?.providers, routerNameFor, billingPhraseForAccount],
+  );
+  const routerConnectionCards: RouterConnectionCardItem[] = useMemo(
+    () =>
+      routerConnections.map((router) => {
+        const syncedCount = accountEntries.filter(
+          (row) => row.via?.connectionProfileId === router.id || row.routerAccount?.from === router.id,
+        ).length;
+        const usedForRows = usedFor[router.id]?.rows ?? [];
+        const unpinnedPoolOn =
+          usedForRows.length > 0 ? usedForRows.some((entry) => entry.routable) : undefined;
+        return {
+          id: router.id,
+          provider: router.provider,
+          name: accountName(router),
+          baseUrl: router.baseUrl,
+          syncedCount,
+          needsAddress: router.needsAddress === true,
+          providerSwitchedOff: router.providerSwitchedOff === true,
+          operatorDisabled: Boolean(standingOperatorDisable(router)),
+          unreachable: router.routerDown === true || accountIssues[router.id]?.reason === "unknown",
+          unpinnedPoolOn,
+          syncing: syncingRouter === router.provider,
+        };
+      }),
+    [routerConnections, accountEntries, usedFor, accountIssues, syncingRouter],
+  );
   const detailProvider = detailProviderId ? (providers.find((row) => row.id === detailProviderId) ?? null) : null;
 
   const detailModalProps = (() => {
@@ -1895,8 +1945,10 @@ export function ProvidersSection({
     const p = detailProvider;
     const providerName = providerDisplayName(p.provider);
     const name = accountName(p);
-    const routerOwner = p.routerAccount?.from ? providers.find((row) => row.id === p.routerAccount?.from) : undefined;
-    const routerName = routerOwner ? accountName(routerOwner) : providerName;
+    const isVia = isViaAccount(p);
+    const routerOwnerId = p.via?.connectionProfileId ?? p.routerAccount?.from;
+    const routerOwner = routerOwnerId ? providers.find((row) => row.id === routerOwnerId) : undefined;
+    const routerName = p.via?.label ?? (routerOwner ? accountName(routerOwner) : providerName);
     const {
       operatorDisabled,
       routerSwitchedOff,
@@ -1940,8 +1992,9 @@ export function ProvidersSection({
           operatorDisabled={operatorDisabled}
           routerSwitchedOff={routerSwitchedOff}
           routerNotServing={routerNotServing}
+          routerUnreachable={p.routerDown === true}
           providerSwitchedOff={providerSwitchedOff}
-          needsAddress={!p.routerAccount && p.needsAddress}
+          needsAddress={!isVia && p.needsAddress}
           signedOut={Boolean(signedOutAccounts[p.id])}
           stepOffered={stepOffered}
           cooldown={effectiveCooldown}
@@ -1954,12 +2007,10 @@ export function ProvidersSection({
         />
       );
 
-    const isRouterOwnRow =
-      !p.routerAccount &&
-      (p.routerType === "cliproxy" || isCliProxyRouterProviderId(p.canonicalProvider ?? p.provider));
+    const isRouterOwnRow = isRouterConnectionRow(p);
     const canRouterSync =
       !providerSwitchedOff &&
-      (Boolean(p.routerAccount) || (isRouterOwnRow && p.source === "profile" && !p.needsAddress));
+      (isVia || (isRouterOwnRow && p.source === "profile" && !p.needsAddress));
 
     const actions: AccountDetailActions = {
       profileId: p.id,
@@ -1967,7 +2018,7 @@ export function ProvidersSection({
       accountName: name,
       isMachine: Boolean(machine),
       isOAuth: p.type === "oauth",
-      routerAccount: Boolean(p.routerAccount),
+      routerAccount: isVia,
       providerSwitchedOff,
       switchingProvider: switchingProvider === p.provider.toLowerCase(),
       onTurnProviderOn: providerSwitchedOff ? () => void handleToggleProvider(p.provider, true) : undefined,
@@ -2002,13 +2053,13 @@ export function ProvidersSection({
       onDismissRefreshMsg: () => dismissRefreshMsg(p.id),
       lastSignInText,
       onDismissLastSignIn: p.lastSignIn ? () => dismissLastSignIn(p.id, p.lastSignIn!.at) : undefined,
-      needsAddress: Boolean(!p.routerAccount && p.needsAddress && p.source === "profile"),
-      onSetAddress: !p.routerAccount && p.needsAddress && p.source === "profile" ? () => openAddress(p) : undefined,
+      needsAddress: Boolean(!isVia && p.needsAddress && p.source === "profile"),
+      onSetAddress: !isVia && p.needsAddress && p.source === "profile" ? () => openAddress(p) : undefined,
       stepOffered,
       onChooseUsedFor: stepOffered ? () => openStep(p) : undefined,
       removing: removing === p.id,
       confirmRemove: confirmRemove === p.id,
-      onRemoveClick: !p.routerAccount ? () => handleRemoveClick(p.id) : undefined,
+      onRemoveClick: !isVia ? () => handleRemoveClick(p.id) : undefined,
     };
 
     const machineContent = machine ? (
@@ -2062,6 +2113,27 @@ export function ProvidersSection({
         />
       ) : null}
 
+      {/* Pool selector tabs (hidden when only Default Pool exists — zero pool clutter) */}
+      {!loading && !embedded && providers.length > 0 ? (
+        <PoolHeaderStrip
+          pools={pools}
+          activePoolId={activePool?.id ?? defaultPoolId}
+          profiles={routingProfiles ?? []}
+          onSelectPool={selectPool}
+          onNewPool={openCreatePoolModal}
+          onOpenSettings={(pool) => setPoolModal({ mode: "edit", pool })}
+        />
+      ) : null}
+
+      {/* Lightweight filter chips when the active pool has many accounts */}
+      {!loading && orderedProviders.length > 0 ? (
+        <AccountFilterBar
+          accounts={orderedProviders}
+          activeFilter={accountFilter}
+          onChange={setAccountFilter}
+        />
+      ) : null}
+
       {/* Current providers list */}
       {loading ? (
         // The lists' own loader: the space is held and the skeleton joins after
@@ -2096,24 +2168,79 @@ export function ProvidersSection({
             Or browse all providers →
           </button>
         </div>
+      ) : activePool && !activePool.isDefault && orderedProviders.length === 0 ? (
+        <div
+          className="rounded-2xl border border-dashed border-border bg-card/50 px-6 py-8 text-center"
+          data-empty-custom-pool={activePool.id}
+        >
+          <Layers className="mx-auto mb-2.5 h-6 w-6 text-muted-foreground" aria-hidden="true" />
+          <h3 className="text-sm font-semibold text-foreground">{activePool.name} has no accounts yet</h3>
+          <p className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
+            Pick any of your connected accounts to include in this pool. Accounts are shared by reference, never copied.
+          </p>
+          <div className="mt-4">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setPoolModal({ mode: "edit", pool: activePool })}
+              className="h-8 gap-1.5 rounded-full px-3 text-xs"
+            >
+              <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
+              Edit pool
+            </Button>
+          </div>
+        </div>
+      ) : accountRows.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-border bg-card/50 px-6 py-6 text-center text-xs text-muted-foreground">
+          {accountFilter !== "all"
+            ? "No accounts match this filter."
+            : "No individual accounts synced yet. Sync your router below or add an account."}
+        </div>
       ) : (
         <div className="space-y-3">
           <RoutingList
             rows={accountRows}
             line={false}
             plainWhenAlone
-            separateGroupCards
-            label="Accounts"
+            label={activePool ? `${activePool.name} accounts` : "Accounts"}
             automaticHeading={embedded ? "Accounts" : undefined}
             automaticHint="Tried in this order when more than one can serve."
             onChange={(_next, move) => void handleListMove(move)}
             disabled={movingAccount}
-            renderHeader={(row) => rowParts.get(row.id)?.header}
             renderControls={(row) => rowParts.get(row.id)?.controls}
             onOpen={(row) => openDetail(row.id)}
           />
         </div>
       )}
+
+      {/* Compact Routers connection block at bottom */}
+      {!loading && routerConnectionCards.length > 0 ? (
+        <RoutersConnectionBlock
+          routers={routerConnectionCards}
+          onSync={(routerId) => {
+            const target = routerConnections.find((r) => r.id === routerId);
+            if (target) void handleSyncRouter(target, { fromRow: true });
+          }}
+          onOpenSettings={(routerId) => openDetail(routerId)}
+        />
+      ) : null}
+
+      {/* Pool create / settings modal */}
+      <PoolSettingsModal
+        open={poolModal !== null}
+        mode={poolModal?.mode ?? "create"}
+        pool={poolModal?.pool ?? null}
+        defaultName={nextDefaultPoolName(pools)}
+        accounts={selectablePoolAccounts}
+        profiles={routingProfiles ?? []}
+        busy={savingPool}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setPoolModal(null);
+        }}
+        onSave={handleSavePool}
+        onDelete={handleDeletePool}
+      />
 
       {/* Embedded (the first-run and update gates) has no page header to carry
           the top-right "Add an account" action, so it keeps its own button here;
@@ -2228,7 +2355,14 @@ export function ProvidersSection({
                   ...(detailModalProps.p.routerAccount.label ? { label: detailModalProps.p.routerAccount.label } : {}),
                 },
               }
-            : {})}
+            : detailModalProps.p.via
+              ? {
+                  routerAccount: {
+                    type: detailModalProps.p.provider,
+                    routerName: detailModalProps.p.via.label,
+                  },
+                }
+              : {})}
           title={detailModalProps.providerName}
           defaultName={accountName({ ...detailModalProps.p, customName: undefined })}
           account={detailModalProps.p.account ?? null}

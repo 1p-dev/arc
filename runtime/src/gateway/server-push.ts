@@ -175,6 +175,7 @@ export function startGatewayPush(params: GatewayPushParams): { service: PushServ
   const allowPreviews = () => loadConfig().gateway?.push?.allowPreviews === true;
   const service = createPushService({
     listRegistrations: async () => await listPushRegistrations(),
+    listLiveActivities: async () => await listLiveActivityRegistrations(),
     pruneToken: async ({ token, kind }) => await prunePushToken({ token, kind }),
     providers,
     outbox,

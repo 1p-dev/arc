@@ -353,6 +353,12 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
           await applyInstructionsEditRequest(change);
           return;
         }
+        case "pool-assign": {
+          // Cross-payer pool assignment approved by the operator on the card (D-1203).
+          const { applyPoolAssignRequest } = await import("../agents/routing/pool-assign-request.js");
+          await applyPoolAssignRequest(change);
+          return;
+        }
         default: {
           // Every kind the canon knows has its apply here; a new kind without one fails to compile.
           const unhandled: never = change;

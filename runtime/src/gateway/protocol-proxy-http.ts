@@ -21,7 +21,7 @@ import {
   type ProtocolProxyWire,
 } from "./protocol-proxy-endpoints.js";
 import { handleProtocolProxyGoogleModelsRequest } from "./protocol-proxy-google-models.js";
-import { type GeminiCall, parseGeminiCall } from "./protocol-proxy-google-path.js";
+import { type GeminiCall, parseGeminiCall } from "./protocol-proxy-google-wire.js";
 import { handleProtocolProxyGoogleRequest } from "./protocol-proxy-google.js";
 import { sendProtocolError } from "./protocol-proxy-http-errors.js";
 import {

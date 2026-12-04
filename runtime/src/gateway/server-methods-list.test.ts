@@ -370,6 +370,13 @@ const ADVERTISED = [
   "pins.list",
   "pins.remove",
   "pins.update",
+  // Unified account pools (D-1203; server-methods/pools.ts).
+  "pools.assignAgent",
+  "pools.assignProject",
+  "pools.create",
+  "pools.delete",
+  "pools.list",
+  "pools.update",
   // Sharing (private-repo/1p/plans/shared-documents/ D12): shares, their requests and sends.
   "shares.create",
   "shares.end",

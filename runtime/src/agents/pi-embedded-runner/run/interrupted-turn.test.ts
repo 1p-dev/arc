@@ -4,12 +4,13 @@ import path from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildGatewayInterruptionInput, type GatewayInterruptionFacts } from "../../../gateway/active-runs.js";
+import { appendUserTranscriptMessage } from "../../../gateway/server-methods/chat-transcript-append.js";
 import { APPENDED_WITHOUT_RUN_FIELD } from "../../../sessions/appended-without-run.js";
 import { SCHEDULED_TASK_POST_FIELD } from "../../../sessions/scheduled-task-post.js";
 import { buildSystemEntryMessage } from "../../../sessions/system-entry.js";
 import { REMOTE_LIVE_VOICE_FIELD } from "../../../voice/remote-live-voice.js";
 import { makeAgentAssistantMessage } from "../../test-helpers/agent-message-fixtures.js";
-import { closeInterruptedTurnIfNeeded } from "./interrupted-turn.js";
+import { closeInterruptedTurnIfNeeded, shouldCloseInterruptedTurnForAttempt } from "./interrupted-turn.js";
 
 /** How every closer opens, whatever it goes on to say about the time. */
 const CLOSER_HEAD = "[Response interrupted";
@@ -375,5 +376,56 @@ describe("the closer says when the response was interrupted", () => {
     expect(closeInterruptedTurnIfNeeded(sm, { now: NEXT_RUN_AT })).toBe(true);
 
     expect(leafText(sm)).toContain("The time it was cut off was not recorded");
+  });
+
+  it("walks past a persisted /compact command row marked appendedWithoutRun while still closing real interrupted turns", async () => {
+    const dir = await createTmpDir();
+    const sm = SessionManager.create(dir, dir);
+    sm.appendMessage({ role: "user", content: "hello", timestamp: 1 });
+    sm.appendMessage(makeAssistant("hi there", 2));
+    const sessionFile = sm.getSessionFile();
+    if (!sessionFile) {
+      throw new Error("expected persisted session file");
+    }
+
+    const appended = appendUserTranscriptMessage({
+      message: "/compact ",
+      savedImages: [],
+      sessionKey: "agent:main:aa:compact-test",
+      sessionId: "compact-test",
+      storePath: path.join(dir, "sessions.json"),
+      sessionFile,
+      timestamp: 3,
+      appendedWithoutRun: true,
+    });
+    expect(appended.ok).toBe(true);
+
+    const reopened = SessionManager.open(sessionFile);
+    const leafBefore = reopened.getLeafId();
+    expect(closeInterruptedTurnIfNeeded(reopened, { now: NEXT_RUN_AT })).toBe(false);
+    expect(reopened.getLeafId()).toBe(leafBefore);
+
+    // A real user turn persisted after that without a reply is still closed.
+    reopened.appendMessage({ role: "user", content: "do the real task", timestamp: 4 });
+    expect(closeInterruptedTurnIfNeeded(reopened, { now: NEXT_RUN_AT })).toBe(true);
+    expect(leafText(reopened).startsWith(CLOSER_HEAD)).toBe(true);
+  });
+});
+
+describe("shouldCloseInterruptedTurnForAttempt", () => {
+  it("skips interrupted-turn closure for pre-compaction-check, compactOnly, and resumed failed turns", () => {
+    expect(
+      shouldCloseInterruptedTurnForAttempt({
+        inputSystemEntry: { type: "pre-compaction-check" },
+      }),
+    ).toBe(false);
+    expect(shouldCloseInterruptedTurnForAttempt({ compactOnly: true })).toBe(false);
+    expect(shouldCloseInterruptedTurnForAttempt({ resumeFailedTurn: true })).toBe(false);
+    expect(shouldCloseInterruptedTurnForAttempt({})).toBe(true);
+    expect(
+      shouldCloseInterruptedTurnForAttempt({
+        inputSystemEntry: { type: "post-compaction-check" },
+      }),
+    ).toBe(true);
   });
 });

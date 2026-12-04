@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetTurnBudgetForTests, setTurnBackgroundHold } from "../../process/turn-budget.js";
 import {
   __testing as runsTesting,
   setActiveEmbeddedRun,
@@ -17,7 +18,8 @@ vi.mock("../../process/command-queue.js", async (importOriginal) => ({
   hasQueuedOperatorCommand: hoisted.hasQueuedOperatorCommand,
 }));
 
-const { embeddedDeliveryFields, embeddedDeliveryOutlook } = await import("./embedded-delivery.js");
+const { diskHoldFields, diskHoldOutlook, embeddedDeliveryFields, embeddedDeliveryOutlook } =
+  await import("./embedded-delivery.js");
 
 const SESSION_ID = "session-embedded-outlook";
 const SESSION_KEY = "agent:daedalus:subagent:a2a-d49d3ed0";
@@ -44,6 +46,7 @@ function holdOrigin(runId: string, origin: Parameters<typeof holdRunTurnOrigin>[
 
 beforeEach(() => {
   runsTesting.resetActiveEmbeddedRuns();
+  resetTurnBudgetForTests();
   hoisted.isGatewayDraining.mockReset().mockReturnValue(false);
   hoisted.hasQueuedOperatorCommand.mockReset().mockReturnValue(false);
 });
@@ -53,6 +56,7 @@ afterEach(() => {
     release();
   }
   runsTesting.resetActiveEmbeddedRuns();
+  resetTurnBudgetForTests();
 });
 
 describe("embeddedDeliveryFields", () => {
@@ -172,5 +176,69 @@ describe("embeddedDeliveryOutlook", () => {
     expect(
       embeddedDeliveryOutlook({ sessionKey: SESSION_KEY, sessionId: SESSION_ID, inputProvenance: insideProvenance }),
     ).toBe("busy");
+  });
+});
+
+describe("diskHoldFields and diskHoldOutlook", () => {
+  const workerEntry = {
+    reportsTo: "agent:ops-manager:subagent:a2a-f4b40d95",
+    role: "worker",
+  };
+  const managerEntry = {
+    reportsTo: "agent:main:main",
+    role: "manager",
+  };
+
+  it("formats cleared factual hold notes for disk-critical and disk-safeguard", () => {
+    expect(diskHoldFields("disk-critical")).toEqual({
+      turnHeld: true,
+      holdReason: "disk-critical",
+      holdNote:
+        "Background turns are paused: the disk is nearly full. Your message is queued and runs once space is freed.",
+    });
+    expect(diskHoldFields("disk-safeguard")).toEqual({
+      turnHeld: true,
+      holdReason: "disk-safeguard",
+      holdNote: "Background turns are paused: low-disk safeguard. Your message is queued and runs once space is freed.",
+    });
+  });
+
+  it("reports disk-critical for an idle team worker and prefers disk-safeguard when both are set", () => {
+    expect(diskHoldOutlook({ sessionKey: SESSION_KEY, entry: workerEntry })).toBeUndefined();
+
+    setTurnBackgroundHold("disk-critical", "disk critical: free space is nearly exhausted");
+    expect(diskHoldOutlook({ sessionKey: SESSION_KEY, entry: workerEntry })).toBe("disk-critical");
+
+    setTurnBackgroundHold("disk-safeguard", "disk safeguard: agent work is blocked until space is freed");
+    expect(diskHoldOutlook({ sessionKey: SESSION_KEY, entry: workerEntry })).toBe("disk-safeguard");
+  });
+
+  it("returns undefined for non-background targets (managers, top chats, harnesses) or non-disk holds", () => {
+    setTurnBackgroundHold("disk-critical", "disk critical: free space is nearly exhausted");
+    expect(diskHoldOutlook({ sessionKey: SESSION_KEY, entry: managerEntry })).toBeUndefined();
+    expect(diskHoldOutlook({ sessionKey: "agent:main:main", entry: {} })).toBeUndefined();
+    expect(diskHoldOutlook({ sessionKey: "agent:agy-pc:acp:1234", entry: workerEntry })).toBeUndefined();
+
+    resetTurnBudgetForTests();
+    setTurnBackgroundHold("operator", "paused by the operator");
+    expect(diskHoldOutlook({ sessionKey: SESSION_KEY, entry: workerEntry })).toBeUndefined();
+  });
+
+  it("returns undefined when an active run will take the steer immediately, and reports disk-critical when queued behind a turn", () => {
+    setTurnBackgroundHold("disk-critical", "disk critical: free space is nearly exhausted");
+    expect(
+      diskHoldOutlook({
+        sessionKey: SESSION_KEY,
+        entry: workerEntry,
+        activeRunWillSteer: true,
+      }),
+    ).toBeUndefined();
+    expect(
+      diskHoldOutlook({
+        sessionKey: SESSION_KEY,
+        entry: workerEntry,
+        activeRunWillSteer: false,
+      }),
+    ).toBe("disk-critical");
   });
 });

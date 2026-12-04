@@ -123,7 +123,15 @@ export function isCredentialShapedEnvironmentKey(key: string): boolean {
     return false;
   }
   const prev = segments.length >= 2 ? segments.at(-2) : undefined;
-  const stem = last.replace(/\d+$/u, "");
+  let stemEnd = last.length;
+  while (stemEnd > 0) {
+    const code = last.charCodeAt(stemEnd - 1);
+    if (code < 48 || code > 57) {
+      break;
+    }
+    stemEnd -= 1;
+  }
+  const stem = stemEnd === last.length ? last : last.slice(0, stemEnd);
   if (!stem) {
     return false;
   }

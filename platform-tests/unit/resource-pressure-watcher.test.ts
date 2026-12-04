@@ -122,6 +122,7 @@ describe("disk pressure escalation", () => {
 
       expect(mocks.askOperator).toHaveBeenCalledTimes(1);
       expect(mocks.askOperator.mock.calls[0][0].question).not.toContain("Starting");
+      expect(mocks.askOperator.mock.calls[0][0].question).toContain("Background turns are paused");
       expect(mocks.notifyOpenChat).toHaveBeenCalledWith(
         expect.objectContaining({
           agentId: "owner",

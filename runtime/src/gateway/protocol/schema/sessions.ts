@@ -254,6 +254,12 @@ export const SessionsPatchParamsSchema = Type.Object(
      * on Auto through this.
      */
     autoModel: Type.Optional(Type.Literal(true)),
+    /** Explicit or inherited account pool binding for this session/task (D-1203). */
+    poolId: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
+    poolAssignedBy: Type.Optional(
+      Type.Union([Type.Literal("operator"), Type.Literal("agent"), Type.Literal("inherited"), Type.Null()]),
+    ),
+    poolCoversChildren: Type.Optional(Type.Union([Type.Boolean(), Type.Null()])),
     spawnedBy: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
     /** Append a child session key to this session's forward children index. */
     appendChildSessionKey: Type.Optional(NonEmptyString),

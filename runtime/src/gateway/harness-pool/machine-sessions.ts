@@ -1,0 +1,265 @@
+/**
+ * Mode 2 (`machine-signed-in`, e.g. Antigravity) per-machine sign-in/quota
+ * health, explicit `defaultMachineId` selection, and per-session quota
+ * freshness tracking (D-1203; plan 03-pools-and-harnesses.md §3).
+ *
+ * Distinguishes "machine is signed in" from "running session has fresh quota":
+ * - When a machine's quota runs out, `recordMachineQuotaExhausted` returns
+ *   `shouldNotifyAssigner: true` ONCE per outage window (never spamming).
+ * - When the machine renews sign-in or quota (`recordMachineQuotaRenewed`),
+ *   pre-outage sessions on that machine are marked stale so `harnesses.pool.get`
+ *   counts them in `staleSessions` and callers can replace them cleanly.
+ */
+
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { isProfileInCooldown, resolveProfileUnusableUntil } from "../../agents/auth-profiles/usage.js";
+import { readHarnessPoolValue } from "../../agents/routing/store.js";
+import { ownSignInProviderOf } from "../../canon/harnesses/index.js";
+import {
+  GOOGLE_ANTIGRAVITY_PROVIDER,
+  MACHINE_SIGN_IN_METADATA,
+  machineSignInProfileId,
+  nodeIdOfMachineSignInProfile,
+} from "../../canon/machine-sign-in.js";
+import type { SessionAcpMeta, SessionEntry } from "../../config/sessions/types.js";
+import { isPairedComputer } from "../../machines/paired.js";
+import { resolveShownDeviceName } from "../../shared/device-name.js";
+import type { NodeListNode } from "../../shared/node-list-types.js";
+import { parseHarnessPoolRecord } from "./list.js";
+
+export type MachineSignedInQuotaState = "ready" | "exhausted" | "expired" | "needs-verifying" | "unknown";
+
+export type HarnessMachineSummary = {
+  nodeId: string;
+  displayName: string;
+  online: boolean;
+  signedIn: boolean;
+  quotaState: MachineSignedInQuotaState;
+  activeSessions: number;
+  staleSessions: number;
+};
+
+type MachineFreshnessState = {
+  /** Outage window timestamp (`until`) already reported to the assigner. */
+  reportedOutageUntil?: number;
+  /** Epoch ms when the last quota outage occurred on this machine. */
+  lastOutageAt?: number;
+  /** Epoch ms when the machine last renewed sign-in or quota after an outage. */
+  renewedAt?: number;
+};
+
+const machineFreshness = new Map<string, MachineFreshnessState>();
+
+function machineKey(provider: string, nodeId: string): string {
+  return `${provider.trim().toLowerCase()}:${nodeId.trim()}`;
+}
+
+/**
+ * Record a machine quota exhaustion event. Returns `shouldNotifyAssigner: true`
+ * at most once per outage window (`until`) so the assigner is notified once.
+ */
+export function recordMachineQuotaExhausted(params: {
+  provider?: string;
+  nodeId: string;
+  until: number;
+  now?: number;
+}): { shouldNotifyAssigner: boolean } {
+  const provider = params.provider ?? GOOGLE_ANTIGRAVITY_PROVIDER;
+  const key = machineKey(provider, params.nodeId);
+  const now = params.now ?? Date.now();
+  const current = machineFreshness.get(key) ?? {};
+  const alreadyReported =
+    current.reportedOutageUntil !== undefined && Math.abs(current.reportedOutageUntil - params.until) < 60_000;
+  machineFreshness.set(key, {
+    ...current,
+    reportedOutageUntil: params.until,
+    lastOutageAt: now,
+  });
+  return { shouldNotifyAssigner: !alreadyReported };
+}
+
+/**
+ * Record that a machine renewed sign-in or quota (e.g. fresh turn succeeded or
+ * operator re-signed in after an outage/expiry). Marks any pre-outage sessions
+ * started before `now` as stale so they can be replaced cleanly.
+ */
+export function recordMachineQuotaRenewed(params: { provider?: string; nodeId: string; now?: number }): {
+  renewedAt: number;
+} {
+  const provider = params.provider ?? GOOGLE_ANTIGRAVITY_PROVIDER;
+  const key = machineKey(provider, params.nodeId);
+  const now = params.now ?? Date.now();
+  const current = machineFreshness.get(key);
+  const hadOutage = Boolean(current?.lastOutageAt || current?.reportedOutageUntil);
+  const renewedAt = hadOutage ? now : current?.renewedAt;
+  machineFreshness.set(key, renewedAt !== undefined ? { renewedAt } : {});
+  return { renewedAt: renewedAt ?? now };
+}
+
+/**
+ * True when a session on `nodeId` was created before the machine's most recent
+ * post-outage quota/sign-in renewal, meaning its process holds stale pre-outage
+ * quota state and should be replaced rather than reused as idle.
+ */
+export function isSessionStaleOnMachine(params: {
+  provider?: string;
+  nodeId: string;
+  sessionCreatedAt: number;
+}): boolean {
+  const provider = params.provider ?? GOOGLE_ANTIGRAVITY_PROVIDER;
+  const state = machineFreshness.get(machineKey(provider, params.nodeId));
+  if (!state?.renewedAt) {
+    return false;
+  }
+  return params.sessionCreatedAt < state.renewedAt;
+}
+
+/** Reset in-memory machine freshness tracking (unit tests only). */
+export function resetMachineFreshnessForTests(): void {
+  machineFreshness.clear();
+}
+
+/** Read the explicit default Sidekick machine `nodeId` configured for a Mode 2 harness, if any. */
+export function readHarnessDefaultMachineId(harness: string): string | undefined {
+  return parseHarnessPoolRecord(readHarnessPoolValue(harness))?.defaultMachineId;
+}
+
+/** Resolve a machine's current quota / sign-in state from the auth profile store. */
+export function resolveMachineQuotaState(params: {
+  store: AuthProfileStore | undefined;
+  nodeId: string;
+  provider: string;
+  now: number;
+}): { signedIn: boolean; quotaState: MachineSignedInQuotaState } {
+  const { store, nodeId, provider, now } = params;
+  if (!store) {
+    return { signedIn: false, quotaState: "unknown" };
+  }
+  const profileId = machineSignInProfileId(nodeId, provider);
+  const stored = store.profiles[profileId];
+  const account = stored?.type === "machine" ? stored : undefined;
+  if (!account) {
+    return { signedIn: false, quotaState: "unknown" };
+  }
+  if (account.status === "expired") {
+    return { signedIn: false, quotaState: "expired" };
+  }
+  if (account.status === "needs-verifying") {
+    return { signedIn: false, quotaState: "needs-verifying" };
+  }
+  const stats = store.usageStats?.[profileId];
+  const restingUntil = stats && isProfileInCooldown(store, profileId, now) ? resolveProfileUnusableUntil(stats) : null;
+  if (restingUntil && restingUntil > now) {
+    return { signedIn: true, quotaState: "exhausted" };
+  }
+  return { signedIn: true, quotaState: "ready" };
+}
+
+function sessionNodeId(entry: SessionEntry, acp: SessionAcpMeta): string | undefined {
+  const metaRecord = acp as unknown as Record<string, unknown>;
+  const fromAcp =
+    typeof metaRecord.nodeId === "string"
+      ? metaRecord.nodeId.trim()
+      : typeof metaRecord.machineNodeId === "string"
+        ? metaRecord.machineNodeId.trim()
+        : undefined;
+  if (fromAcp) {
+    return fromAcp;
+  }
+  const entryRecord = entry as unknown as Record<string, unknown>;
+  return typeof entryRecord.execNode === "string" && entryRecord.execNode.trim()
+    ? entryRecord.execNode.trim()
+    : undefined;
+}
+
+function sessionCreatedTimestamp(entry: SessionEntry, acp: SessionAcpMeta): number {
+  const acpRecord = acp as unknown as Record<string, unknown>;
+  if (typeof acpRecord.createdAt === "number" && Number.isFinite(acpRecord.createdAt)) {
+    return acpRecord.createdAt;
+  }
+  const entryRecord = entry as unknown as Record<string, unknown>;
+  if (typeof entryRecord.createdAt === "number" && Number.isFinite(entryRecord.createdAt)) {
+    return entryRecord.createdAt;
+  }
+  return acp.lastActivityAt;
+}
+
+/**
+ * Build the Mode 2 (`machine-signed-in`) `machines` list for `harnesses.pool.get`.
+ */
+export function buildHarnessMachinesSummary(params: {
+  harness: string;
+  store: AuthProfileStore | undefined;
+  nodes: readonly NodeListNode[];
+  sessions: ReadonlyArray<{ sessionKey: string; entry: SessionEntry; acp: SessionAcpMeta }>;
+  now: number;
+}): HarnessMachineSummary[] {
+  const provider = ownSignInProviderOf(params.harness) ?? GOOGLE_ANTIGRAVITY_PROVIDER;
+  const byNode = new Map<string, { displayName: string; online: boolean }>();
+
+  for (const node of params.nodes) {
+    if (!isPairedComputer(node)) {
+      continue;
+    }
+    byNode.set(node.nodeId, {
+      displayName: resolveShownDeviceName(node)?.trim() || node.nodeId,
+      online: node.connected === true,
+    });
+  }
+
+  // Include machines that hold a stored `MachineSignInCredential` even if currently offline/unlisted.
+  if (params.store?.profiles) {
+    for (const [profileId, cred] of Object.entries(params.store.profiles)) {
+      if (cred.type !== "machine" || cred.provider !== provider) {
+        continue;
+      }
+      const nodeId = nodeIdOfMachineSignInProfile(profileId) ?? cred.nodeId;
+      if (!nodeId || byNode.has(nodeId)) {
+        continue;
+      }
+      const computerName = cred.metadata?.[MACHINE_SIGN_IN_METADATA.computerName]?.trim() || nodeId;
+      byNode.set(nodeId, { displayName: computerName, online: false });
+    }
+  }
+
+  const sessionCounts = new Map<string, { active: number; stale: number }>();
+  for (const { entry, acp } of params.sessions) {
+    const nodeId = sessionNodeId(entry, acp);
+    if (!nodeId) {
+      continue;
+    }
+    const counts = sessionCounts.get(nodeId) ?? { active: 0, stale: 0 };
+    const stale = isSessionStaleOnMachine({
+      provider,
+      nodeId,
+      sessionCreatedAt: sessionCreatedTimestamp(entry, acp),
+    });
+    if (stale) {
+      counts.stale += 1;
+    } else {
+      counts.active += 1;
+    }
+    sessionCounts.set(nodeId, counts);
+  }
+
+  return [...byNode.entries()]
+    .map(([nodeId, info]): HarnessMachineSummary => {
+      const { signedIn, quotaState } = resolveMachineQuotaState({
+        store: params.store,
+        nodeId,
+        provider,
+        now: params.now,
+      });
+      const counts = sessionCounts.get(nodeId) ?? { active: 0, stale: 0 };
+      return {
+        nodeId,
+        displayName: info.displayName,
+        online: info.online,
+        signedIn,
+        quotaState,
+        activeSessions: counts.active,
+        staleSessions: counts.stale,
+      };
+    })
+    .toSorted((a, b) => Number(b.online) - Number(a.online) || a.displayName.localeCompare(b.displayName));
+}

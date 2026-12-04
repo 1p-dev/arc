@@ -40,6 +40,8 @@ export type ArcMoveRequest = {
   role?: string;
   /** The session in the caller's arc that leads `arcDivision`, null when none does (`ArcMoveFacts`). */
   divisionLead?: string | null;
+  /** Caller confirmed crossing a project boundary (or missing project); neither session's project changes. */
+  allowCrossProject?: boolean;
 };
 
 export type ArcMoveDone = {
@@ -106,6 +108,7 @@ export async function moveArcSession(
     branchHeight: branch.reduce((most, node) => Math.max(most, node.depth), 0),
     sessionProject: sessionIndexGet(request.sessionKey)?.projectId,
     underProject: sessionIndexGet(request.underKey)?.projectId,
+    ...(request.allowCrossProject ? { allowCrossProject: true } : {}),
     ...(request.underClosed ? { underClosed: request.underClosed } : {}),
     ...(request.arcDivision ? { arcDivision: request.arcDivision } : {}),
     ...(request.role ? { role: request.role } : {}),

@@ -48,13 +48,16 @@ import {
   readMigratedModelRefs,
   readMigratedProfiles,
   readVirtualAccountMigrationMarker,
+  readVirtualAccountSavedChoicesMarker,
   writeMigratedModelRefs,
   writeMigratedProfiles,
   writeVirtualAccountMigrationMarker,
+  writeVirtualAccountSavedChoicesMarker,
 } from "../routing/migration-redirects.js";
 import {
   readDefaultAccountPool,
   rewriteProfilesInAccountPools,
+  rewriteStrategyModelsInAccountPools,
   seedDefaultAccountPoolFromLegacy,
 } from "../routing/pools-store.js";
 import {
@@ -63,6 +66,14 @@ import {
   retargetRoutingReferences,
   type RoutingReferenceRewrite,
 } from "../routing/store.js";
+import {
+  applySavedChoicesConfigRewrite,
+  buildMigratedModelRefPlan,
+  buildSavedChoicesRoutingRewrite,
+  rewriteHarnessAgentsSavedChoices,
+  rewriteMigratedModelChain,
+  type MigratedModelRefPlan,
+} from "./migrate-saved-choices.js";
 import { resolveStoredProfileOwnerBilling } from "./owner-billing-read.js";
 import { readAccountPlace, servedKindsOfStoredProfile, storedProfileCanBill } from "./routability.js";
 import { ensureAuthProfileStore, loadAuthProfileStoreForAgent, updateAuthProfileStoreWithLock } from "./store.js";
@@ -1016,47 +1027,13 @@ function rewriteHarnessPoolForMigration(value: unknown, profileMap: ReadonlyMap<
 
 function buildRoutingRewriteForMigration(
   profileMap: ReadonlyMap<string, string>,
-  modelRefMap: ReadonlyMap<string, string>,
+  plan: MigratedModelRefPlan,
 ): RoutingReferenceRewrite {
-  const modelRefLower = new Map<string, string>();
-  for (const [oldRef, newRef] of modelRefMap) {
-    modelRefLower.set(oldRef.trim().toLowerCase(), newRef);
-  }
-  const mapModelRef = (raw: string): string | undefined => {
-    const trimmed = raw.trim();
-    if (!trimmed) {
-      return undefined;
-    }
-    return modelRefMap.get(trimmed) ?? modelRefLower.get(trimmed.toLowerCase());
-  };
-
-  return {
-    chain: (models) => {
-      if (modelRefMap.size === 0) {
-        return undefined;
-      }
-      let changed = false;
-      const seen = new Set<string>();
-      const out: string[] = [];
-      for (const entry of models) {
-        const mapped = mapModelRef(entry) ?? entry;
-        if (mapped !== entry) {
-          changed = true;
-        }
-        if (!seen.has(mapped)) {
-          seen.add(mapped);
-          out.push(mapped);
-        } else {
-          changed = true;
-        }
-      }
-      return changed ? out : undefined;
-    },
-    providerOrder: () => undefined,
-    harnessPool: (value) => rewriteHarnessPoolForMigration(value, profileMap),
-    rowKey: (key) => mapModelRef(key),
-    kindSeed: (value) => (typeof value === "string" ? mapModelRef(value) : undefined),
-  };
+  return buildSavedChoicesRoutingRewrite({
+    profileMap,
+    plan,
+    rewriteHarnessPool: (value) => rewriteHarnessPoolForMigration(value, profileMap),
+  });
 }
 
 function mapLegacyOrderForPoolSeed(
@@ -1193,6 +1170,9 @@ export type MigrationRoutingStoreDeps = {
   writeMigratedProfiles?: typeof writeMigratedProfiles;
   writeMigratedModelRefs?: typeof writeMigratedModelRefs;
   retargetRoutingReferences?: typeof retargetRoutingReferences;
+  rewritePoolStrategies?: typeof rewriteStrategyModelsInAccountPools;
+  rewriteConfig?: (plan: MigratedModelRefPlan, profileMap: ReadonlyMap<string, string>) => Promise<boolean>;
+  rewriteHarnessAgents?: (plan: MigratedModelRefPlan, profileMap: ReadonlyMap<string, string>) => Promise<boolean>;
   seedOrUpdatePools?: (params: {
     store: AuthProfileStore;
     preMigrationOrder: Record<string, string[]> | undefined;
@@ -1202,6 +1182,8 @@ export type MigrationRoutingStoreDeps = {
     now: number;
   }) => boolean;
   writeMarker?: typeof writeVirtualAccountMigrationMarker;
+  readSavedChoicesMarker?: typeof readVirtualAccountSavedChoicesMarker;
+  writeSavedChoicesMarker?: typeof writeVirtualAccountSavedChoicesMarker;
 };
 
 export type MigrateVirtualAccountsOptions = {
@@ -1270,17 +1252,73 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
   const writeProfilesFn = opts.routingDeps?.writeMigratedProfiles ?? writeMigratedProfiles;
   const writeModelRefsFn = opts.routingDeps?.writeMigratedModelRefs ?? writeMigratedModelRefs;
   const retargetFn = opts.routingDeps?.retargetRoutingReferences ?? retargetRoutingReferences;
+  const rewritePoolStrategiesFn = opts.routingDeps?.rewritePoolStrategies ?? rewriteStrategyModelsInAccountPools;
+  const rewriteConfigFn = opts.routingDeps?.rewriteConfig ?? applySavedChoicesConfigRewrite;
+  const rewriteHarnessAgentsFn = opts.routingDeps?.rewriteHarnessAgents ?? rewriteHarnessAgentsSavedChoices;
   const seedPoolsFn = opts.routingDeps?.seedOrUpdatePools ?? seedOrUpdateRoutingStoreAfterMigration;
   const writeMarkerFn = opts.routingDeps?.writeMarker ?? writeVirtualAccountMigrationMarker;
+  const readSavedChoicesMarkerFn = opts.routingDeps?.readSavedChoicesMarker ?? readVirtualAccountSavedChoicesMarker;
+  const writeSavedChoicesMarkerFn = opts.routingDeps?.writeSavedChoicesMarker ?? writeVirtualAccountSavedChoicesMarker;
+
+  const applySavedChoicesEverywhere = async (params: {
+    store: AuthProfileStore;
+    profileRedirects: ReadonlyMap<string, string>;
+    existingModelRedirects: ReadonlyMap<string, string>;
+  }): Promise<{ ok: boolean; plan: MigratedModelRefPlan }> => {
+    const defaultPoolOrder = readDefaultAccountPool()?.accountOrder;
+    const plan = buildMigratedModelRefPlan({
+      store: params.store,
+      defaultPoolAccountOrder: defaultPoolOrder,
+      existingModelRefs: params.existingModelRedirects,
+    });
+    const newSingleRefs: Record<string, string> = {};
+    for (const [oldRef, newRef] of Object.entries(plan.singleRefs)) {
+      if (params.existingModelRedirects.get(oldRef) !== newRef) {
+        newSingleRefs[oldRef] = newRef;
+      }
+    }
+    if (Object.keys(newSingleRefs).length > 0) {
+      try {
+        writeModelRefsFn(newSingleRefs, now);
+      } catch (err) {
+        log.warn(`evt=virtual_account_saved_choices_refs_write_failed err=${String(err)}`);
+        return { ok: false, plan };
+      }
+    }
+    let routingOk = true;
+    if (params.profileRedirects.size > 0 || plan.chainRefsLower.size > 0) {
+      const rewrite = buildRoutingRewriteForMigration(params.profileRedirects, plan);
+      try {
+        const scan = await retargetFn(rewrite, { apply: true });
+        routingOk = scan !== null && !scan.rolledBack;
+      } catch (err) {
+        routingOk = false;
+        log.warn(`evt=virtual_account_migration_routing_rewrite_error err=${String(err)}`);
+      }
+    }
+    let poolStrategiesOk = true;
+    if (plan.chainRefsLower.size > 0 || params.profileRedirects.size > 0) {
+      try {
+        rewritePoolStrategiesFn((models) => rewriteMigratedModelChain(models, plan, params.profileRedirects), now);
+      } catch (err) {
+        poolStrategiesOk = false;
+        log.warn(`evt=virtual_account_saved_choices_pool_strategy_error err=${String(err)}`);
+      }
+    }
+    const configOk = await rewriteConfigFn(plan, params.profileRedirects);
+    const harnessOk = await rewriteHarnessAgentsFn(plan, params.profileRedirects);
+    return { ok: routingOk && poolStrategiesOk && configOk && harnessOk, plan };
+  };
 
   const initialStore = opts.agentDir
     ? loadAuthProfileStoreForAgent(opts.agentDir, { allowKeychainPrompt: false })
     : ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
 
   const marker = readVirtualAccountMigrationMarker();
+  const savedChoicesMarker = readSavedChoicesMarkerFn();
   const legacyEntries = listLegacyRouterDerivedProfiles(initialStore);
 
-  if (marker && legacyEntries.length === 0) {
+  if (marker && savedChoicesMarker && legacyEntries.length === 0) {
     return {
       status: "already_migrated",
       migratedCount: 0,
@@ -1292,8 +1330,67 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
     };
   }
 
+  // Already-migrated install (e.g. rolled out before saved-choices rewrite handled `[thinking]` /
+  // multi-upstream pooled refs / `1p.json` / `account_pools.strategy_json` / `agent_harness`):
+  // replay saved-choice rewrites idempotently once and stamp `virtualAccountSavedChoicesV1`.
+  if (marker && !savedChoicesMarker && legacyEntries.length === 0) {
+    if (!routingReadableFn()) {
+      return {
+        status: "store_unavailable",
+        migratedCount: 0,
+        migratedProfiles: {},
+        migratedModelRefs: {},
+        failedClosedIds: [],
+        deferredProfileIds: [],
+        pendingOfflineConnections: [],
+      };
+    }
+    const existingProfileRedirects = readMigratedProfiles();
+    const existingModelRedirects = readMigratedModelRefs();
+    const { ok, plan } = await applySavedChoicesEverywhere({
+      store: initialStore,
+      profileRedirects: existingProfileRedirects,
+      existingModelRedirects,
+    });
+    if (!ok) {
+      return {
+        status: "store_unavailable",
+        migratedCount: 0,
+        migratedProfiles: {},
+        migratedModelRefs: {},
+        failedClosedIds: [],
+        deferredProfileIds: [],
+        pendingOfflineConnections: [],
+      };
+    }
+    try {
+      writeSavedChoicesMarkerFn({ version: 1, completedAt: now, modelRefCount: Object.keys(plan.singleRefs).length });
+    } catch (err) {
+      log.warn(`evt=virtual_account_saved_choices_marker_write_failed err=${String(err)}`);
+      return {
+        status: "store_unavailable",
+        migratedCount: 0,
+        migratedProfiles: {},
+        migratedModelRefs: {},
+        failedClosedIds: [],
+        deferredProfileIds: [],
+        pendingOfflineConnections: [],
+      };
+    }
+    log.info(`evt=virtual_account_saved_choices_replay_done modelRefs=${Object.keys(plan.singleRefs).length}`);
+    return {
+      status: "already_migrated",
+      migratedCount: 0,
+      migratedProfiles: {},
+      migratedModelRefs: plan.singleRefs,
+      failedClosedIds: [],
+      deferredProfileIds: [],
+      pendingOfflineConnections: [],
+    };
+  }
+
   // No legacy profiles to migrate: ensure Default Pool is seeded (plus replay any interrupted routing rewrite)
-  // and stamp marker ONLY when every routing.db write actually succeeded.
+  // and stamp markers ONLY when every store write actually succeeded.
   if (legacyEntries.length === 0) {
     if (!routingReadableFn()) {
       return {
@@ -1316,18 +1413,17 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
       migratedNewIds: [...existingProfileRedirects.values()],
       now,
     });
-    let routingRewriteOk = true;
-    if (existingProfileRedirects.size > 0 || existingModelRedirects.size > 0) {
-      const rewrite = buildRoutingRewriteForMigration(existingProfileRedirects, existingModelRedirects);
-      try {
-        const scan = await retargetFn(rewrite, { apply: true });
-        routingRewriteOk = scan !== null && !scan.rolledBack;
-      } catch (err) {
-        routingRewriteOk = false;
-        log.warn(`evt=virtual_account_migration_routing_rewrite_error err=${String(err)}`);
-      }
-    }
-    if (!poolOk || !routingRewriteOk) {
+    const savedChoices = poolOk
+      ? await applySavedChoicesEverywhere({
+          store: initialStore,
+          profileRedirects: existingProfileRedirects,
+          existingModelRedirects,
+        })
+      : {
+          ok: false,
+          plan: buildMigratedModelRefPlan({ store: initialStore, existingModelRefs: existingModelRedirects }),
+        };
+    if (!poolOk || !savedChoices.ok) {
       return {
         status: "store_unavailable",
         migratedCount: 0,
@@ -1340,6 +1436,11 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
     }
     try {
       writeMarkerFn({ version: 1, completedAt: now, migratedCount: existingProfileRedirects.size });
+      writeSavedChoicesMarkerFn({
+        version: 1,
+        completedAt: now,
+        modelRefCount: Object.keys(savedChoices.plan.singleRefs).length,
+      });
     } catch (err) {
       log.warn(`evt=virtual_account_migration_marker_write_failed err=${String(err)}`);
       return {
@@ -1356,7 +1457,7 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
       status: "noop_no_legacy",
       migratedCount: 0,
       migratedProfiles: {},
-      migratedModelRefs: {},
+      migratedModelRefs: savedChoices.plan.singleRefs,
       failedClosedIds: [],
       deferredProfileIds: [],
       pendingOfflineConnections: [],
@@ -1601,28 +1702,36 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
       now,
     });
 
-  let routingRewriteOk = readDurableOk;
-  if (readDurableOk && (allProfileRedirects.size > 0 || allModelRefRedirects.size > 0)) {
-    const rewrite = buildRoutingRewriteForMigration(allProfileRedirects, allModelRefRedirects);
-    try {
-      const scan = await retargetFn(rewrite, { apply: true });
-      routingRewriteOk = scan !== null && !scan.rolledBack;
-    } catch (err) {
-      routingRewriteOk = false;
-      log.warn(`evt=virtual_account_migration_routing_rewrite_error err=${String(err)}`);
-    }
-  }
+  const savedChoices =
+    readDurableOk && poolOk
+      ? await applySavedChoicesEverywhere({
+          store: finalStoreSnapshot ?? initialStore,
+          profileRedirects: allProfileRedirects,
+          existingModelRedirects: allModelRefRedirects,
+        })
+      : {
+          ok: false,
+          plan: buildMigratedModelRefPlan({
+            store: finalStoreSnapshot ?? initialStore,
+            existingModelRefs: allModelRefRedirects,
+          }),
+        };
 
   const migratedCount = Object.keys(applied.migratedProfiles).length;
-  const routingWorkComplete = readDurableOk && poolOk && routingRewriteOk;
+  const routingWorkComplete = readDurableOk && poolOk && savedChoices.ok;
   const fullyMigrated =
     routingWorkComplete && applied.skippedOfflineConnections.length === 0 && applied.deferredProfileIds.length === 0;
 
-  // Step 4: stamp idempotent marker ONLY when all accounts migrated AND all routing.db updates succeeded.
+  // Step 4: stamp idempotent markers ONLY when all accounts migrated AND all saved-choice updates succeeded.
   let markerOk = true;
   if (fullyMigrated) {
     try {
       writeMarkerFn({ version: 1, completedAt: now, migratedCount: allProfileRedirects.size });
+      writeSavedChoicesMarkerFn({
+        version: 1,
+        completedAt: now,
+        modelRefCount: Object.keys(savedChoices.plan.singleRefs).length,
+      });
     } catch (err) {
       markerOk = false;
       log.warn(`evt=virtual_account_migration_marker_write_failed err=${String(err)}`);
@@ -1636,15 +1745,18 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
         ? "partial_offline"
         : "migrated";
 
+  const reportedModelRefs =
+    Object.keys(savedChoices.plan.singleRefs).length > 0 ? savedChoices.plan.singleRefs : applied.migratedModelRefs;
+
   log.info(
-    `evt=virtual_account_migration_done status=${finalStatus} migrated=${migratedCount} modelRefs=${Object.keys(applied.migratedModelRefs).length} failedClosed=${applied.failedClosedIds.length} deferred=${applied.deferredProfileIds.length} offline=${applied.skippedOfflineConnections.length}`,
+    `evt=virtual_account_migration_done status=${finalStatus} migrated=${migratedCount} modelRefs=${Object.keys(reportedModelRefs).length} failedClosed=${applied.failedClosedIds.length} deferred=${applied.deferredProfileIds.length} offline=${applied.skippedOfflineConnections.length}`,
   );
 
   return {
     status: finalStatus,
     migratedCount,
     migratedProfiles: applied.migratedProfiles,
-    migratedModelRefs: applied.migratedModelRefs,
+    migratedModelRefs: reportedModelRefs,
     failedClosedIds: applied.failedClosedIds,
     deferredProfileIds: applied.deferredProfileIds,
     pendingOfflineConnections: applied.skippedOfflineConnections,

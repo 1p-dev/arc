@@ -1,6 +1,6 @@
 import type { SessionEntry } from "../config/sessions/types.js";
 import type { ArcMoveRow } from "./arc-move.js";
-import { isMadeByAgentWork, leadKeyOf } from "./session-lineage.js";
+import { leadKeyOf } from "./session-lineage.js";
 import { isManagerRole } from "./session-role.js";
 
 /**
@@ -18,21 +18,19 @@ import { isManagerRole } from "./session-role.js";
  * that runs, stays where it is: a running branch cut off from the chain above it
  * could no longer be stopped from there.
  *
- * **Attach** puts a top-level chat under a lead in the caller's own branch. Only
- * the top chat of an arc the operator approved does it (`arcApprovedAt`, set
- * only by `arc.approve` from the operator's own connection), since a top-level
- * chat is below nobody and any chat the operator opens has no lead; only a
- * session an agent's work made (detached, or started by an agent), never a chat
- * the operator opened or a channel's chat; never an arc's top chat; and only for
- * a chat of its own project: the operator's own
- * `arc.move` is the other door. The placing itself is the operator's adopting
- * (`arc-adopt.ts`), so an attached chat lands as an adopted one does.
+ * **Attach** puts a top-level chat under the caller or a lead in the caller's
+ * own branch. Any trusted inside manager or top-level chat may attach an inside
+ * top-level chat (with risky moves — attaching another approved arc's top chat
+ * or crossing a project boundary — confirmed once at the tool layer rather than
+ * flatly refused). Only outside/contact/group/hosted chats, Trash, and
+ * structural/sandbox exclusions stay flatly refused. The placing itself is the
+ * operator's adopting (`arc-adopt.ts`), so an attached chat lands as an adopted
+ * one does.
  */
 
 export type ArcPlaceRefusalStatus =
   | "forbidden"
   | "not_manager"
-  | "not_top_chat"
   | "not_below"
   | "target_not_below"
   | "unknown_session"
@@ -146,9 +144,14 @@ export type ArcAttachFacts = {
   underKey: string;
   /** Is `ancestorKey` strictly above `sessionKey` by the stored links? */
   isAbove: (ancestorKey: string, sessionKey: string) => boolean;
-  /** The session's recorded origin is outside (a contact's, another instance's): its work is not the operator's. */
+  /** The session is in the Trash: restore it before attaching. */
+  inTrash?: boolean;
+  /**
+   * The session is outside this installation (a contact's or group channel chat, a hosted chat, a sandboxed/non-local
+   * agent's chat, or one whose recorded origin is outside): its work does not join an arc.
+   */
   outside?: boolean;
-  /** The undo of a detach the caller, or a session below it, made: its own word, so not only the top chat. */
+  /** The undo of a detach the caller, or a session below it, made. */
   undoOfOwnDetach?: boolean;
 };
 
@@ -165,30 +168,14 @@ export function decideArcAttachAuthority(facts: ArcAttachFacts): ArcPlaceRefusal
   if (!facts.caller) {
     return refuse("forbidden", "place is called from a session the store holds.");
   }
-  const topOfApprovedArc = leadKeyOf(facts.caller) === null && typeof facts.caller.arcApprovedAt === "number";
-  if (!facts.undoOfOwnDetach && !topOfApprovedArc) {
-    return refuse(
-      "not_top_chat",
-      "Only the top chat of an arc the operator approved attaches a top-level chat, since a top-level chat is below nobody. Ask the top chat, or the operator (arc.move).",
-    );
-  }
-  if (typeof facts.session?.arcApprovedAt === "number") {
-    return refuse("not_placeable", `${facts.sessionKey} is the top chat of an arc, and is not put under another.`);
-  }
-  // Only a session an agent's work made: one detached from a tree, or one an agent started. A chat the operator
-  // opened (dashboard or harness) or a channel's chat (a direct chat, a group, a contact's) is the operator's to
-  // move, with arc.move (Mai's ruling on #245's second look, 25 Nov 2026).
-  if (facts.session && !isMadeByAgentWork(facts.session)) {
-    return refuse(
-      "not_placeable",
-      `${facts.sessionKey} is a chat the operator opened or a channel's chat, not one an agent's work made: only the operator brings it into an arc (arc.move).`,
-    );
+  if (facts.inTrash) {
+    return refuse("in_trash", `${facts.sessionKey} is in the Trash: restore it first, or leave it there.`);
   }
   // An undo puts a session back where it was, outside origin or not.
   if (facts.outside && !facts.undoOfOwnDetach) {
     return refuse(
       "not_placeable",
-      `${facts.sessionKey} was started by a turn from outside, so it does not join an arc.`,
+      `${facts.sessionKey} is an outside, channel or contact chat, or was started by a turn from outside, so it does not join an arc.`,
     );
   }
   if (facts.underKey !== facts.callerKey && !facts.isAbove(facts.callerKey, facts.underKey)) {

@@ -230,9 +230,17 @@ describe("formatDiskPressureNotice", () => {
     const { text, severity } = formatDiskPressureNotice(diskEvent({ kind: "open-chat", level: "critical" }));
     expect(severity).toBe("error");
     expect(text).toContain("Disk critically full");
+    expect(text).toContain("Background turns are paused");
     // "Requesting", never "opening": an older plugin may not perform the
     // engagement (the disk seam is feature-detected).
     expect(text).toContain("Requesting a resource-guard chat");
+  });
+
+  it("formats critical notify with the paused-turns notice", () => {
+    const { text, severity } = formatDiskPressureNotice(diskEvent({ kind: "notify", level: "critical" }));
+    expect(severity).toBe("error");
+    expect(text).toContain("Disk critically full");
+    expect(text).toContain("Background turns are paused");
   });
 
   it("stays honest when open-chat fired on persisted high, not critical", () => {

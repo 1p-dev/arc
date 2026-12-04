@@ -12,7 +12,12 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import { normalizeProviderId } from "../model-selection.js";
 import { parseVirtualAccountProfileId } from "../providers/virtual-account-adapter.js";
 import { authProfileDisplayName, readStoredAccounts } from "./accounts.js";
-import { applyModelCooldownUpdate, normalizeModelCooldownKey, pruneModelCooldowns } from "./model-cooldowns.js";
+import {
+  applyModelCooldownUpdate,
+  getActiveModelCooldown,
+  normalizeModelCooldownKey,
+  pruneModelCooldowns,
+} from "./model-cooldowns.js";
 import { logAuthProfileFailureStateChange } from "./state-observation.js";
 import { updateAuthProfileStoreWithLock } from "./store.js";
 import type { AuthProfileFailureReason, AuthProfileStore, ProfileUsageStats } from "./types.js";
@@ -83,10 +88,10 @@ export function isProfileInCooldown(store: AuthProfileStore, profileId: string, 
   return !isAccountUsable(
     resolveAccountAvailability({
       stats: store.usageStats?.[profileId],
-      provider: store.profiles[profileId]?.provider,
+      provider: store.profiles?.[profileId]?.provider,
       profileId,
       operatorDisable: store.operatorDisabled?.[profileId],
-      credentialExpiresAt: credentialExpiryOf(store.profiles[profileId]),
+      credentialExpiresAt: credentialExpiryOf(store.profiles?.[profileId]),
       now: now ?? Date.now(),
     }),
   );
@@ -124,6 +129,7 @@ export function isProfileInUsageCooldown(store: AuthProfileStore, profileId: str
 export function resolveProfilesUnavailableReason(params: {
   store: AuthProfileStore;
   profileIds: string[];
+  modelId?: string;
   now?: number;
 }): AuthProfileFailureReason | null {
   const now = params.now ?? Date.now();
@@ -161,6 +167,11 @@ export function resolveProfilesUnavailableReason(params: {
       // `usageCooldownUntil` set, e.g. a subscription's 5h/weekly limit) scored
       // nothing and the whole provider degraded to "unknown" -- presented as
       // "request failed" instead of "usage limit reached".
+      addScore("rate_limit", 1_000);
+      continue;
+    }
+
+    if (params.modelId && getActiveModelCooldown(params.store, profileId, params.modelId, now)) {
       addScore("rate_limit", 1_000);
       continue;
     }
@@ -551,15 +562,25 @@ export function everyProfileUnderProviderStatedUsageWindow(
  * profiles, or `null` when no profile has a recorded cooldown. Note: the
  * returned timestamp may be in the past if the cooldown has already expired.
  */
-export function getSoonestCooldownExpiry(store: AuthProfileStore, profileIds: string[]): number | null {
+export function getSoonestCooldownExpiry(
+  store: AuthProfileStore,
+  profileIds: string[],
+  modelId?: string,
+  now?: number,
+): number | null {
   let soonest: number | null = null;
+  const ts = now ?? Date.now();
   for (const id of profileIds) {
     const stats = store.usageStats?.[id];
-    if (!stats) {
-      continue;
-    }
-    const until = resolveProfileUnusableUntil(stats);
-    if (typeof until !== "number" || !Number.isFinite(until) || until <= 0) {
+    const accountUntil = stats ? resolveProfileUnusableUntil(stats) : null;
+    const modelUntil = modelId ? (getActiveModelCooldown(store, id, modelId, ts)?.until ?? null) : null;
+    const validAccount =
+      typeof accountUntil === "number" && Number.isFinite(accountUntil) && accountUntil > 0 ? accountUntil : null;
+    const validModel =
+      typeof modelUntil === "number" && Number.isFinite(modelUntil) && modelUntil > 0 ? modelUntil : null;
+    const until =
+      validAccount !== null && validModel !== null ? Math.max(validAccount, validModel) : (validAccount ?? validModel);
+    if (until === null) {
       continue;
     }
     if (soonest === null || until < soonest) {

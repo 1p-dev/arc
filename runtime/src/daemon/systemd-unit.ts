@@ -60,6 +60,7 @@ export const GATEWAY_SYSTEMD_MALLOC_ENV: Readonly<Record<string, string>> = {
  * pins that copy to this value.
  */
 export const GATEWAY_SYSTEMD_KILL_MODE = "mixed";
+export const GATEWAY_SYSTEMD_KILL_MODE_DROP_IN_NAME = "60-killmode-mixed.conf";
 
 function assertNoSystemdLineBreaks(value: string, label: string): void {
   if (SYSTEMD_LINE_BREAKS.test(value)) {

@@ -6,7 +6,7 @@
 
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
-import { resolveAuthProfileOrder } from "./order.js";
+import { isProfileUnavailableForModel, resolveAuthProfileOrder } from "./order.js";
 import {
   candidateOf,
   liveDeps,
@@ -16,7 +16,6 @@ import {
 } from "./place-session-account.js";
 import { isPastStopPoint } from "./placer.js";
 import type { AuthProfileStore } from "./types.js";
-import { isProfileInCooldown } from "./usage.js";
 
 /**
  * The account a session that must move goes to (part 6): its account hit a limit, or the run otherwise passed it over,
@@ -55,6 +54,7 @@ export function moveColdSessionAccount(params: {
   cfg?: PlayerOneConfig;
   store: AuthProfileStore;
   provider: string;
+  modelId?: string;
   /** When the session's last request stops being in its route's cache (`requestCacheColdAt`); undefined: unknown. */
   cacheColdAt: number | undefined;
   now?: number;
@@ -73,8 +73,15 @@ export function moveColdSessionAccount(params: {
   if (!isPastStopPoint(candidateOf({ store, provider, profileId: current, now, deps }))) {
     return undefined;
   }
-  const order = resolveAuthProfileOrder({ cfg, store, provider, routableFor: "chat" });
-  const others = order.filter((id) => id !== current && !isProfileInCooldown(store, id, now));
+  const order = resolveAuthProfileOrder({
+    cfg,
+    store,
+    provider,
+    now,
+    ...(params.modelId ? { modelId: params.modelId } : {}),
+    routableFor: "chat",
+  });
+  const others = order.filter((id) => id !== current && !isProfileUnavailableForModel(store, id, params.modelId, now));
   if (others.length === 0) {
     return undefined;
   }
@@ -112,6 +119,7 @@ export function settleSessionAccountForTurn(params: {
   cfg?: PlayerOneConfig;
   store: AuthProfileStore;
   provider: string;
+  modelId?: string;
   mayUseReserved?: boolean;
   /** No run is active for the session, so its cache is as old as its last request; with when that request goes cold. */
   coldMove?: { cacheColdAt: number | undefined };
@@ -127,6 +135,7 @@ export function settleSessionAccountForTurn(params: {
     ...(params.cfg ? { cfg: params.cfg } : {}),
     store: params.store,
     provider: params.provider,
+    ...(params.modelId ? { modelId: params.modelId } : {}),
     cacheColdAt: params.coldMove.cacheColdAt,
     ...(params.now !== undefined ? { now: params.now } : {}),
     ...(params.deps ? { deps: params.deps } : {}),

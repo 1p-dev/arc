@@ -1,0 +1,263 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { isRoutingKind, type RoutingKind } from "@/lib/provider-kinds";
+import type { GatewayClient } from "./client";
+import { useGateway, useGatewayStatus } from "./hooks";
+
+/**
+ * Unified Account Pools gateway client (`pools.*`).
+ *
+ * Consumes the P3-1 wire contract with graceful degradation when talking to a
+ * runtime or test double that has not registered `pools.*` yet: reads fall back
+ * to a single synthetic Default Pool and report `supported: false` so callers
+ * can still render the flat account list and fall back on legacy ordering writes.
+ */
+
+export const DEFAULT_POOL_ID = "default";
+export const DEFAULT_POOL_NAME = "Default Pool";
+
+export type AccountPoolStrategy =
+  | { kind: "inherit" }
+  | { kind: "profile"; profileId: string }
+  | { kind: "auto"; models?: string[] };
+
+export type AccountPool = {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  accountOrder: string[];
+  disabledKinds?: Partial<Record<RoutingKind, true>>;
+  strategy: AccountPoolStrategy;
+  readyCount?: number;
+  accountCount: number;
+};
+
+export type AccountPoolsListResult = {
+  pools: AccountPool[];
+  defaultPoolId: string;
+  supported: boolean;
+};
+
+export type CreateAccountPoolInput = {
+  name?: string;
+  accountOrder?: string[];
+  disabledKinds?: Partial<Record<RoutingKind, true>>;
+  strategy?: AccountPoolStrategy;
+};
+
+export type UpdateAccountPoolInput = {
+  id: string;
+  name?: string;
+  accountOrder?: string[];
+  disabledKinds?: Partial<Record<RoutingKind, true>>;
+  strategy?: AccountPoolStrategy;
+};
+
+export function createFallbackDefaultPool(accountOrder: readonly string[] = []): AccountPool {
+  return {
+    id: DEFAULT_POOL_ID,
+    name: DEFAULT_POOL_NAME,
+    isDefault: true,
+    accountOrder: [...accountOrder],
+    strategy: { kind: "inherit" },
+    accountCount: accountOrder.length,
+  };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function parseAccountPoolStrategy(raw: unknown): AccountPoolStrategy {
+  if (!isRecord(raw) || typeof raw.kind !== "string") {
+    return { kind: "inherit" };
+  }
+  if (raw.kind === "profile" && typeof raw.profileId === "string" && raw.profileId.trim()) {
+    return { kind: "profile", profileId: raw.profileId.trim() };
+  }
+  if (raw.kind === "auto") {
+    const models = Array.isArray(raw.models)
+      ? raw.models.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+      : undefined;
+    return models && models.length > 0 ? { kind: "auto", models } : { kind: "auto" };
+  }
+  return { kind: "inherit" };
+}
+
+export function parseDisabledKinds(raw: unknown): Partial<Record<RoutingKind, true>> | undefined {
+  if (!isRecord(raw)) return undefined;
+  const out: Partial<Record<RoutingKind, true>> = {};
+  let count = 0;
+  for (const [key, value] of Object.entries(raw)) {
+    if (value === true && isRoutingKind(key)) {
+      out[key] = true;
+      count += 1;
+    }
+  }
+  return count > 0 ? out : undefined;
+}
+
+export function parseAccountPool(raw: unknown): AccountPool | null {
+  if (!isRecord(raw)) return null;
+  const id = typeof raw.id === "string" ? raw.id.trim() : "";
+  if (!id) return null;
+  const isDefault = raw.isDefault === true || id === DEFAULT_POOL_ID;
+  const name = typeof raw.name === "string" && raw.name.trim() ? raw.name.trim() : isDefault ? DEFAULT_POOL_NAME : id;
+  const accountOrder = Array.isArray(raw.accountOrder)
+    ? raw.accountOrder.filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
+    : [];
+  const disabledKinds = parseDisabledKinds(raw.disabledKinds);
+  const strategy = parseAccountPoolStrategy(raw.strategy);
+  const readyCount = typeof raw.readyCount === "number" && Number.isFinite(raw.readyCount) ? raw.readyCount : undefined;
+  const accountCount =
+    typeof raw.accountCount === "number" && Number.isFinite(raw.accountCount) ? raw.accountCount : accountOrder.length;
+  return {
+    id,
+    name,
+    isDefault,
+    accountOrder,
+    ...(disabledKinds ? { disabledKinds } : {}),
+    strategy,
+    ...(readyCount !== undefined ? { readyCount } : {}),
+    accountCount,
+  };
+}
+
+function isUnsupportedRpc(message: string | undefined): boolean {
+  if (!message) return false;
+  return /unknown method|not found|not implemented|unhandled method/i.test(message);
+}
+
+type PoolsGateway = Pick<GatewayClient, "request">;
+
+export async function listAccountPools(gw: PoolsGateway): Promise<AccountPoolsListResult> {
+  try {
+    const res = await gw.request("pools.list", {});
+    if (!res?.ok) {
+      const msg = (res?.error as { message?: string } | undefined)?.message;
+      if (!res || isUnsupportedRpc(msg)) {
+        return { pools: [createFallbackDefaultPool()], defaultPoolId: DEFAULT_POOL_ID, supported: false };
+      }
+      throw new Error(msg ?? "pools.list failed");
+    }
+    const payload = res.payload as { pools?: unknown; defaultPoolId?: unknown } | undefined;
+    if (!payload || !Array.isArray(payload.pools)) {
+      return { pools: [createFallbackDefaultPool()], defaultPoolId: DEFAULT_POOL_ID, supported: false };
+    }
+    const pools = payload.pools
+      .map((entry) => parseAccountPool(entry))
+      .filter((entry): entry is AccountPool => entry !== null);
+    const defaultPoolId =
+      typeof payload.defaultPoolId === "string" && payload.defaultPoolId.trim()
+        ? payload.defaultPoolId.trim()
+        : DEFAULT_POOL_ID;
+    if (pools.length === 0) {
+      pools.push(createFallbackDefaultPool());
+    }
+    // Keep Default Pool first so selector tabs always lead with it.
+    pools.sort((a, b) => (a.isDefault === b.isDefault ? 0 : a.isDefault ? -1 : 1));
+    return { pools, defaultPoolId, supported: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (isUnsupportedRpc(msg)) {
+      return { pools: [createFallbackDefaultPool()], defaultPoolId: DEFAULT_POOL_ID, supported: false };
+    }
+    throw err;
+  }
+}
+
+export async function createAccountPool(gw: PoolsGateway, input: CreateAccountPoolInput): Promise<AccountPool> {
+  const res = await gw.request("pools.create", {
+    ...(input.name !== undefined ? { name: input.name } : {}),
+    ...(input.accountOrder !== undefined ? { accountOrder: input.accountOrder } : {}),
+    ...(input.disabledKinds !== undefined ? { disabledKinds: input.disabledKinds } : {}),
+    ...(input.strategy !== undefined ? { strategy: input.strategy } : {}),
+  });
+  if (!res?.ok) {
+    throw new Error((res?.error as { message?: string } | undefined)?.message ?? "Could not create pool.");
+  }
+  const pool = parseAccountPool((res.payload as { pool?: unknown } | undefined)?.pool);
+  if (!pool) {
+    throw new Error("Gateway returned an invalid pool.");
+  }
+  return pool;
+}
+
+export async function updateAccountPool(gw: PoolsGateway, input: UpdateAccountPoolInput): Promise<AccountPool> {
+  const res = await gw.request("pools.update", {
+    id: input.id,
+    ...(input.name !== undefined ? { name: input.name } : {}),
+    ...(input.accountOrder !== undefined ? { accountOrder: input.accountOrder } : {}),
+    ...(input.disabledKinds !== undefined ? { disabledKinds: input.disabledKinds } : {}),
+    ...(input.strategy !== undefined ? { strategy: input.strategy } : {}),
+  });
+  if (!res?.ok) {
+    throw new Error((res?.error as { message?: string } | undefined)?.message ?? "Could not update pool.");
+  }
+  const pool = parseAccountPool((res.payload as { pool?: unknown } | undefined)?.pool);
+  if (!pool) {
+    throw new Error("Gateway returned an invalid pool.");
+  }
+  return pool;
+}
+
+export async function deleteAccountPool(gw: PoolsGateway, id: string): Promise<void> {
+  const res = await gw.request("pools.delete", { id });
+  if (!res?.ok) {
+    throw new Error((res?.error as { message?: string } | undefined)?.message ?? "Could not delete pool.");
+  }
+}
+
+export type UseAccountPoolsState = {
+  pools: AccountPool[];
+  defaultPoolId: string;
+  supported: boolean;
+  loading: boolean;
+  error: string | null;
+  reload: () => Promise<AccountPoolsListResult | null>;
+  setPools: React.Dispatch<React.SetStateAction<AccountPool[]>>;
+};
+
+export function useAccountPools(): UseAccountPoolsState {
+  const gw = useGateway();
+  const { status } = useGatewayStatus();
+  const connected = status === "connected";
+  const [pools, setPools] = useState<AccountPool[]>(() => [createFallbackDefaultPool()]);
+  const [defaultPoolId, setDefaultPoolId] = useState<string>(DEFAULT_POOL_ID);
+  const [supported, setSupported] = useState<boolean>(false);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
+  const genRef = useRef(0);
+
+  const reload = useCallback(async (): Promise<AccountPoolsListResult | null> => {
+    if (!connected) return null;
+    const gen = ++genRef.current;
+    try {
+      const result = await listAccountPools(gw);
+      if (gen !== genRef.current) return result;
+      setPools(result.pools);
+      setDefaultPoolId(result.defaultPoolId);
+      setSupported(result.supported);
+      setError(null);
+      return result;
+    } catch (err) {
+      if (gen !== genRef.current) return null;
+      setError(err instanceof Error ? err.message : String(err));
+      return null;
+    } finally {
+      if (gen === genRef.current) setLoading(false);
+    }
+  }, [gw, connected]);
+
+  useEffect(() => {
+    if (!connected) return;
+    void reload();
+    const unsubConfig = gw.on("config.changed", () => void reload());
+    const unsubRouting = gw.on("routing.changed", () => void reload());
+    return () => {
+      unsubConfig();
+      unsubRouting();
+    };
+  }, [connected, gw, reload]);
+
+  return { pools, defaultPoolId, supported, loading, error, reload, setPools };
+}

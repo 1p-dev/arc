@@ -101,6 +101,8 @@ export type AuthProfileOrderParams = {
   modelId?: string;
   /** Optional active pool id for active-pool flat `accountOrder` ordering (D-1203). */
   poolId?: string;
+  /** Optional clock override for deterministic cooldown checks. */
+  now?: number;
 };
 
 /** True when a virtual account's parent router connection is currently in an unreachable hold (20 s backoff). */
@@ -193,7 +195,7 @@ export function resolveAuthProfileOrderForUse(params: AuthProfileOrderParams): {
  * not cooling down first. The partition takes the routable ones only when nothing in the order may serve the kind.
  */
 function usableAccountsOutside(params: AuthProfileOrderParams, full: readonly string[]): string[] {
-  const now = Date.now();
+  const now = params.now ?? Date.now();
   const listed = new Set(full);
   const usable = listProfilesForProvider(params.store, params.provider).filter(
     (profileId) =>
@@ -208,8 +210,8 @@ function usableAccountsOutside(params: AuthProfileOrderParams, full: readonly st
       }).eligible,
   );
   return [
-    ...usable.filter((profileId) => !isProfileInCooldown(params.store, profileId)),
-    ...usable.filter((profileId) => isProfileInCooldown(params.store, profileId)),
+    ...usable.filter((profileId) => !isProfileUnavailableForModel(params.store, profileId, params.modelId, now)),
+    ...usable.filter((profileId) => isProfileUnavailableForModel(params.store, profileId, params.modelId, now)),
   ];
 }
 
@@ -217,7 +219,7 @@ function resolveFullAuthProfileOrder(params: AuthProfileOrderParams): string[] {
   const { cfg, store, provider, preferredProfile } = params;
   const providerKey = normalizeProviderId(provider);
   const providerAuthKey = normalizeProviderIdForAuth(provider);
-  const now = Date.now();
+  const now = params.now ?? Date.now();
 
   // Clear any cooldowns that have expired since the last check so profiles
   // get a fresh error count and are not immediately re-penalized on the

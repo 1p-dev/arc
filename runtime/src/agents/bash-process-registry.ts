@@ -222,6 +222,8 @@ type StreamRedactionState = {
   held: string;
   /** Already-emitted tail of the current unfinished line on this stream, for split-key recognition. */
   lineTail: string;
+  /** True when `lineTail` starts mid-line (after truncating a long line without a newline). */
+  lineTailMidLine: boolean;
   /** Open secret-named assignment whose value hit EOF without a terminator. */
   openAssignment: OpenRedactedAssignment | null;
 };
@@ -230,7 +232,7 @@ function getStreamRedactionState(session: ProcessSession, stream: "stdout" | "st
   session.streamRedaction ??= {};
   let state = session.streamRedaction[stream];
   if (!state) {
-    state = { held: "", lineTail: "", openAssignment: null };
+    state = { held: "", lineTail: "", lineTailMidLine: false, openAssignment: null };
     session.streamRedaction[stream] = state;
   }
   return state;
@@ -258,8 +260,11 @@ function redactStreamChunk(
     state.openAssignment = continued.openAssignment;
     if (state.openAssignment !== null) {
       state.lineTail = "";
+      state.lineTailMidLine = true;
       return { emit: chunk, removedPrior: "" };
     }
+    // We resumed mid-line after finishing the open assignment's value.
+    state.lineTailMidLine = true;
   }
   const input = state.held + chunk;
   state.held = "";
@@ -273,6 +278,7 @@ function redactStreamChunk(
   const assigned = redactCredentialAssignments(knownRedacted, {
     deferKnownPrefixes: flush ? undefined : credentials,
     flush,
+    startsAtLineStart: !state.lineTailMidLine,
   });
   state.openAssignment = assigned.openAssignment;
   state.held = assigned.deferredTail;
@@ -289,12 +295,15 @@ function redactStreamChunk(
 
   if (state.openAssignment !== null) {
     state.lineTail = "";
+    state.lineTailMidLine = true;
   } else {
     const maxTail = Math.max(MIN_STREAM_LINE_TAIL, longestKnownCredentialLength(credentials));
     const lastNl = assigned.text.lastIndexOf("\n");
     const lineTail = lastNl >= 0 ? assigned.text.slice(lastNl + 1) : assigned.text;
+    const startedAtLine = lastNl >= 0 || !state.lineTailMidLine;
     if (lineTail.length <= maxTail) {
       state.lineTail = lineTail;
+      state.lineTailMidLine = !startedAtLine;
     } else {
       let cut = lineTail.length - maxTail;
       // Never start lineTail mid-identifier, or a non-secret name such as
@@ -305,6 +314,7 @@ function redactStreamChunk(
         }
       }
       state.lineTail = lineTail.slice(cut);
+      state.lineTailMidLine = true;
     }
   }
 
@@ -387,7 +397,14 @@ function flushHeldStreamRedaction(session: ProcessSession) {
   const credentials = knownCredentials();
   for (const stream of ["stdout", "stderr"] as const) {
     const state = streams[stream];
-    if (!state || !state.held) {
+    if (!state) {
+      continue;
+    }
+    if (state.openAssignment?.pendingSingleQuote) {
+      state.openAssignment = null;
+      applyRedactedStreamOutput(session, stream, "'", "");
+    }
+    if (!state.held) {
       continue;
     }
     const { emit, removedPrior } = redactStreamChunk(state, "", credentials, true);

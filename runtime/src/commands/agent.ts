@@ -32,6 +32,7 @@ import {
 } from "../engram/runtime-policy.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { createTaggedLogger } from "../logging/tagged-log.js";
+import { getSessionProjectId } from "../projects/store.js";
 
 const log = createSubsystemLogger("commands/agent");
 const autoLog = createTaggedLogger(log, "auto-model");
@@ -1901,6 +1902,15 @@ async function agentCommandInternalAdmitted(
     const runContext = resolveAgentRunContext(opts);
     const messageChannel = resolveMessageChannel(runContext.messageChannel, opts.replyChannel ?? opts.channel);
     const derivedRouting = deriveRoutingContextFromSessionKey(sessionKey ?? sessionId);
+    const sessionProjectId = sessionKey
+      ? (() => {
+          try {
+            return getSessionProjectId(sessionKey)?.trim();
+          } catch {
+            return undefined;
+          }
+        })()
+      : undefined;
     const routingContext = {
       agentId: sessionAgentId,
       sessionId: sessionKey ?? sessionId,
@@ -1911,6 +1921,8 @@ async function agentCommandInternalAdmitted(
       jobId: runContext.routing?.jobId ?? derivedRouting.jobId,
       flowId: runContext.routing?.flowId ?? derivedRouting.flowId,
       scope: runContext.routing?.scope ?? derivedRouting.scope,
+      ...(sessionEntry?.poolId ? { poolId: sessionEntry.poolId } : {}),
+      ...(sessionProjectId ? { projectId: sessionProjectId } : {}),
       ...(runContext.routing?.account ? { account: runContext.routing.account } : {}),
     };
     const route = resolveRoute({ cfg, context: routingContext });
@@ -2325,6 +2337,7 @@ async function agentCommandInternalAdmitted(
         cfg,
         store: ensureAuthProfileStore(),
         provider: authProfileProvider,
+        modelId: model,
         ...(runActive
           ? {}
           : { coldMove: { cacheColdAt: sessionCacheColdAt({ cfg, entry: sessionEntry, agentId: sessionAgentId }) } }),
@@ -2611,12 +2624,14 @@ async function agentCommandInternalAdmitted(
             allowGatewaySubagentBinding: opts.allowGatewaySubagentBinding,
           }),
       });
+      const effectiveTurnPoolId = sessionEntryForRun?.poolId ?? route.poolId;
       const fallbackResult = await runWithModelFallback({
         cfg,
         provider,
         model,
         // The chat's own pin rotates through every account that serves it before another model (T-15b94974f8f3).
         ...(pinRan ? { pickedModel: true } : {}),
+        ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
         runId,
         agentDir,
         includeFallbackTransition: true,

@@ -48,6 +48,7 @@ export function guardSessionManager(
     inputProvenance?: InputProvenance;
     teamChat?: TeamChatRunContext;
     suppressAssistantDisplay?: boolean;
+    omitAssistantTextPersistence?: boolean;
     allowSyntheticToolResults?: boolean;
   },
 ): GuardedSessionManager {
@@ -126,6 +127,7 @@ export function guardSessionManager(
     },
     transformToolResultForPersistence: transform,
     allowSyntheticToolResults: opts?.allowSyntheticToolResults,
+    omitAssistantTextPersistence: opts?.omitAssistantTextPersistence,
     beforeMessageWriteHook: beforeMessageWrite,
     onToolResultPersisted:
       isEngramAgentId(opts?.agentId) && opts?.sessionKey

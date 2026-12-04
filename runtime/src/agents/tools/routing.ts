@@ -65,6 +65,7 @@ import {
   type RoutingTable,
   withRouteAt,
 } from "./routing-chain-order.js";
+import { isRoutingPoolAction, ROUTING_POOL_ACTIONS, runRoutingPoolAction } from "./routing-pools.js";
 import { isRoutingProfileAction, ROUTING_PROFILE_ACTIONS, runRoutingProfileAction } from "./routing-profiles.js";
 import {
   AGENTS_MAY_ASK_SWITCH_NAME,
@@ -842,6 +843,7 @@ export function createRoutingTool(registrationCtx?: {
             "set_chat",
             "agents_may_ask",
             ...ROUTING_PROFILE_ACTIONS,
+            ...ROUTING_POOL_ACTIONS,
           ],
           description: "What to do. Defaults to 'get'.",
         },
@@ -849,6 +851,24 @@ export function createRoutingTool(registrationCtx?: {
           type: ["string", "null"],
           description:
             "set_profile / remove_profile / assign_profile: a routing profile's id (lower case letters, digits and dashes; profiles lists them). assign_profile: null for none, which for a harness agent is its harness's own built-in profile.",
+        },
+        poolId: {
+          type: "string",
+          description:
+            "assign_pool / check_pool_capability: target account pool id (e.g. 'default', 'studio'). Crossing outside the project's allowedPools raises an operator confirmation card.",
+        },
+        kind: {
+          type: "string",
+          description: "check_pool_capability: routing kind (e.g. 'chat', 'image-generation', 'pdf-reading').",
+        },
+        modelRef: {
+          type: "string",
+          description: "check_pool_capability: model reference as 'provider/model-id'.",
+        },
+        coversChildren: {
+          type: "boolean",
+          description:
+            "assign_pool: when crossing outside project allowedPools, whether operator approval covers this task and its delegated children (default true).",
         },
         label: {
           type: "string",
@@ -952,13 +972,19 @@ export function createRoutingTool(registrationCtx?: {
         scope: {
           type: "string",
           description:
-            "simulate only. Run scope: what kind of run (for example reasoning, coding, auto-title, test, aa, subagent, or flow-runtime).",
+            "simulate: run scope (e.g. reasoning, coding, auto-title, test, aa, subagent, or flow-runtime). assign_pool: 'session' (default) or 'agent'.",
         },
       },
     },
-    async execute(_id: string, params: Record<string, unknown>, ctx?: any) {
+    async execute(_id: string, params: Record<string, unknown>, ctx?: { sessionKey?: unknown; runId?: unknown }) {
       const sessionKey = (typeof ctx?.sessionKey === "string" && ctx.sessionKey) || registrationSessionKey;
       const action = typeof params.action === "string" ? params.action : "get";
+      if (isRoutingPoolAction(action)) {
+        return await runRoutingPoolAction(action, params, {
+          ...(sessionKey ? { sessionKey } : {}),
+          ...(registrationCtx?.operatorDeviceTurn ? { operatorDeviceTurn: registrationCtx.operatorDeviceTurn } : {}),
+        });
+      }
       if (isRoutingProfileAction(action)) {
         return await runRoutingProfileAction(action, params, {
           billingAhead: async (models, against) =>
