@@ -50,7 +50,6 @@ import {
   listReconnectNeededAccounts,
   markAuthProfileGood,
   markAuthProfileUsed,
-  resolveAuthProfileOrder,
   resolveAuthProfileOrderForUse,
   resolveProfilesUnavailableReason,
   selectAuthProfile,
@@ -102,6 +101,7 @@ import {
   applyLocalNoAuthHeaderOverride,
   ensureAuthProfileStore,
   getApiKeyForModel,
+  resolveAuthProfileOrder,
   type ResolvedProviderAuth,
 } from "../model-auth.js";
 import { noConnectedProviderFailure } from "../model-fallback-failure.js";
