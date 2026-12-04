@@ -117,7 +117,9 @@ describe("a harness session's candidate models", () => {
       harness: "opencode",
       pinned: "anthropic/claude-opus-5-5@anthropic:via:cliproxy:a1",
       store,
-      readList: () => [{ profileId: "anthropic:api", provider: "anthropic", explicit: true }],
+      readList: () => [
+        { profileId: "anthropic:api", provider: "anthropic", phrase: "pay_per_use", canBill: true, family: false },
+      ],
       readCandidates: (input) => readHarnessSessionCandidates(input, reads({}, undefined, ["anthropic"])),
     });
     expect(decision).toBe("no-account");
