@@ -724,6 +724,17 @@ describe("createNodesTool on a Sidekick phone", () => {
     }
   });
 
+  it("cuts a long clipboard text and says so", async () => {
+    const tool = createNodesTool({ agentSessionKey: "agent:main:chat-7" });
+    gatewayMocks.callGatewayTool.mockReset();
+    gatewayMocks.callGatewayTool.mockResolvedValue({ payload: { text: "x".repeat(20_000) } });
+    const result = await tool.execute("call-1", { node: "phone", reason: "Paste", action: "clipboard_read" });
+    const first = result?.content?.[0] as { text?: string } | undefined;
+    const body = JSON.parse(first?.text ?? "{}") as Record<string, unknown>;
+    expect(body).toMatchObject({ truncated: true, totalChars: 20_000 });
+    expect((body.text as string).length).toBe(8000);
+  });
+
   it("refuses a phone action that lacks what it needs before asking the phone", async () => {
     const tool = createNodesTool();
     const bad: Array<[Record<string, unknown>, RegExp]> = [

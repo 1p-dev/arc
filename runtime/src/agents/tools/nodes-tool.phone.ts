@@ -27,6 +27,20 @@ import { sanitizeToolResultImages } from "../tool-images.js";
 export const PHONE_INVOKE_TIMEOUT_MS = 120_000;
 /** The gateway call outlives the invoke it waits on. */
 export const PHONE_GATEWAY_TIMEOUT_MS = PHONE_INVOKE_TIMEOUT_MS + 5_000;
+// The clipboard's text goes into the tool result and so into the chat's transcript: a long paste is cut, not kept whole.
+export const MAX_CLIPBOARD_CHARS = 8000;
+
+/** The phone's clipboard answer with its text cut to MAX_CLIPBOARD_CHARS, saying so when it was. */
+export function boundedClipboard(payload: unknown): unknown {
+  if (!payload || typeof payload !== "object") {
+    return payload;
+  }
+  const text = (payload as { text?: unknown }).text;
+  if (typeof text !== "string" || text.length <= MAX_CLIPBOARD_CHARS) {
+    return payload;
+  }
+  return { ...payload, text: text.slice(0, MAX_CLIPBOARD_CHARS), truncated: true, totalChars: text.length };
+}
 
 /** The phone's actions, by the command each sends. */
 export const PHONE_ACTION_COMMANDS = {

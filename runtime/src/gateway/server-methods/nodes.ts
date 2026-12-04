@@ -1154,6 +1154,7 @@ export const nodeHandlers: GatewayRequestHandlers = {
         logGateway: { warn: context.logGateway.warn },
         updateNodeCaps: (id: string, update: (caps: string[]) => string[]) =>
           context.nodeRegistry.updateCaps(id, update),
+        nodePlatform: (id: string) => context.nodeRegistry.get(id)?.platform,
       };
       const outcome = await handleNodeEvent(nodeContext, nodeId, {
         event: p.event,

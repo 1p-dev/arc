@@ -332,11 +332,29 @@ type PlaceEvent = {
 };
 
 const MAX_PLACE_NAME_CHARS = 80;
+// What place_watch takes (nodes-tool radiusMeters): a phone that reports outside it is not reporting a watched place.
+const MIN_PLACE_RADIUS_M = 100;
+const MAX_PLACE_RADIUS_M = 5000;
+const PHONE_PLATFORMS = new Set(["ios", "android"]);
+
+/** A place's name as one plain line: it is read into the agent's turn, so no newline or control character starts a line of its own. */
+function placeName(raw: unknown): string | undefined {
+  const text = normalizeNonEmptyString(raw);
+  if (!text) {
+    return undefined;
+  }
+  const oneLine = Array.from(text, (ch) => {
+    const code = ch.codePointAt(0) ?? 0;
+    return code < 0x20 || (code >= 0x7f && code <= 0x9f) || code === 0x2028 || code === 0x2029 ? " " : ch;
+  }).join("");
+  const name = oneLine.replace(/\s+/g, " ").trim().slice(0, MAX_PLACE_NAME_CHARS);
+  return name || undefined;
+}
 
 function parsePlaceEvent(obj: Record<string, unknown>): PlaceEvent | null {
   const id = normalizeNonEmptyString(obj.id);
   const placeId = normalizeNonEmptyString(obj.placeId);
-  const name = normalizeNonEmptyString(obj.name)?.slice(0, MAX_PLACE_NAME_CHARS);
+  const name = placeName(obj.name);
   const event = normalizeNonEmptyString(obj.event)?.toLowerCase();
   if (!id || !placeId || !name || (event !== "arrived" && event !== "left")) {
     return null;
@@ -344,7 +362,9 @@ function parsePlaceEvent(obj: Record<string, unknown>): PlaceEvent | null {
   const atRaw = normalizeNonEmptyString(obj.at);
   const atMs = atRaw ? Date.parse(atRaw) : Number.NaN;
   const radius =
-    typeof obj.radiusMeters === "number" && Number.isFinite(obj.radiusMeters) ? obj.radiusMeters : undefined;
+    typeof obj.radiusMeters === "number" && Number.isFinite(obj.radiusMeters) && obj.radiusMeters > 0
+      ? Math.min(Math.max(obj.radiusMeters, MIN_PLACE_RADIUS_M), MAX_PLACE_RADIUS_M)
+      : undefined;
   return {
     id,
     placeId,
@@ -675,6 +695,12 @@ export const handleNodeEvent = async (
       // in engram/runtime-policy.ts), which is what the agent watched the
       // place for; and the phone's event id makes a resend harmless.
       // A refusal goes back to the phone, which logs it for the person.
+      // Only a phone watches places: a desktop or headless node has no business starting a turn with one.
+      const platform = ctx.nodePlatform?.(nodeId)?.toLowerCase();
+      if (ctx.nodePlatform && (!platform || !PHONE_PLATFORMS.has(platform))) {
+        ctx.logGateway.warn(`place event refused node=${nodeId}: not a phone (platform=${platform ?? "unknown"})`);
+        return { refusal: { code: "FORBIDDEN", message: "only a phone node sends place events" } };
+      }
       const obj = parsePayloadObject(evt.payloadJSON);
       const place = obj ? parsePlaceEvent(obj) : null;
       if (!place) {

@@ -150,6 +150,7 @@ import {
   PHONE_ACTION_COMMANDS,
   PHONE_GATEWAY_TIMEOUT_MS,
   PHONE_INVOKE_TIMEOUT_MS,
+  boundedClipboard,
   phoneDocumentsResult,
   phonePhotosResult,
   PHONE_PLACE_ON,
@@ -1449,7 +1450,7 @@ export function createNodesTool(options?: {
     ownerOnly: true,
     description:
       "Discover and control paired nodes and the user's own computers (status/describe/devices/forget/rename/screen_capture/displays/windows/pairing/notify/camera/photos/location/notifications). " +
-      "On the user's phone (Sidekick iOS or Android, platform ios or android): photos_latest (the newest photos, limit), photos_pick (one photo the person picks), documents_pick (one file the person picks), location_get, calendar_events (startISO, endISO, limit), camera_take (a new photo the person takes), contacts_pick (query: the person picks which matching contacts go, name, phones and emails only), reminders_list and reminders_add (title, dueISO, notes; iPhone only, the person confirms every new one), clipboard_read (the clipboard's text, which the person sees first) and place_watch (placeName, lat and lon or neither for where they are now, radiusMeters, on; iPhone only, the person confirms and may change it), place_list and place_unwatch (placeId) are all it answers; give reason, which the person reads on the phone. A watched place's arrivals and departures come into this chat as a place event. Each kind is off until the person allows it on the phone, and may ask them first: a refusal that starts \"not allowed on this phone\" or a decline is the person's answer, so tell them and do not retry. " +
+      "On the user's phone (Sidekick iOS or Android, platform ios or android): photos_latest (the newest photos, limit), photos_pick (one photo the person picks), documents_pick (one file the person picks), location_get, calendar_events (startISO, endISO, limit), camera_take (a new photo the person takes), contacts_pick (query: the person picks which matching contacts go, name, phones and emails only), reminders_list and reminders_add (title, dueISO, notes; iPhone only, the person confirms every new one), clipboard_read (the clipboard's text, which the person sees first; it may hold a password or a code, so use it and do not repeat it back whole) and place_watch (placeName, lat and lon or neither for where they are now, radiusMeters, on; iPhone only, the person confirms and may change it), place_list and place_unwatch (placeId) are all it answers; give reason, which the person reads on the phone. A watched place's arrivals and departures come into this chat as a place event. Each kind is off until the person allows it on the phone, and may ask them first: a refusal that starts \"not allowed on this phone\" or a decline is the person's answer, so tell them and do not retry. " +
       "On a Sidekick computer: displays and windows list what is on screen, screen_capture takes a screenshot of a display or a window and ui_snapshot lists a window's elements (all of them need Observe only or higher), screen_record records the screen (needs Change things or higher); a computer that does not offer the verb says so. " +
       "input_click/input_type/input_key/input_scroll act on a window's elements by token (needs Change things or higher); most actions come back delivered but unproven, so give the action the check that proves it (exists/valueEquals/enabled/selected) and snapshotAfter: true, and the computer runs all three in one call. " +
       'input_type with replace: true sets a field\'s value instead of typing into it, so it clears ("") or overwrites a field without selecting its text first. ' +
@@ -1810,7 +1811,7 @@ export function createNodesTool(options?: {
           case "reminders_add":
             return jsonResult(await askPhone("reminders.propose", phoneReminderAddParams(params)));
           case "clipboard_read":
-            return jsonResult(await askPhone("clipboard.read"));
+            return jsonResult(boundedClipboard(await askPhone("clipboard.read")));
           case "place_watch":
             return jsonResult(await askPhone("place.watch", phonePlaceWatchParams(params)));
           case "place_list":
