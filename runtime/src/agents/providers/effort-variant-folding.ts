@@ -71,6 +71,8 @@ export type FoldableModelRow = {
   upstream?: { kind: string; label: string };
   upstreams?: readonly string[];
   effort?: EffortSpec;
+  effortVariants?: Record<string, string>;
+  foldedIds?: string[];
   off?: boolean;
 };
 
@@ -283,12 +285,9 @@ function buildOptionAVariants<T extends FoldableModelRow>(
  * per-member lookup map so `models.get` for any saved sibling ref exposes the
  * same clean name, combined ladder, and dispatch map.
  */
-export function foldEffortVariantEntries<
-  T extends FoldableModelRow & {
-    effortVariants?: Record<string, string>;
-    foldedIds?: string[];
-  },
->(rows: readonly T[]): { folded: T[]; groupByMemberKey: Map<string, FoldedEffortGroup> } {
+export function foldEffortVariantEntries<T extends FoldableModelRow>(
+  rows: readonly T[],
+): { folded: T[]; groupByMemberKey: Map<string, FoldedEffortGroup> } {
   const buckets = new Map<string, T[]>();
   const bucketOrder: string[] = [];
 

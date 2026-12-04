@@ -370,58 +370,87 @@ function GalleryChoice({ onRecord }: { onRecord: (patch: SessionOverridesDraft) 
   return null;
 }
 
-function App() {
+const noop = () => {};
+
+function ChatPage() {
   const [lastPatch, setLastPatch] = useState<SessionOverridesDraft | null>(null);
   const onRecord = useCallback((patch: SessionOverridesDraft) => setLastPatch(patch), []);
 
-  useEffect(() => {
-    agentsMonitor.connect(gateway);
-  }, []);
-
   return (
-    <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={[entry]}>
-        <GatewayContext.Provider value={gateway}>
-          <TooltipProvider>
-            <SiteSettingsProvider>
-              <OperatorIdentityProvider>
-                <ProjectProvider>
-                  <SessionProvider>
-                    <HeaderSearchProvider>
-                      <TrashActionProvider>
-                        <SidebarCollapseProvider>
-                          <VoiceSettingsProvider>
-                            <SiteAssistProvider>
-                              <ChatModelProvider>
-                                <GalleryChoice onRecord={onRecord} />
-                                <GalleryChat threads={THREADS} initialSessionKey={SESSION_KEY}>
-                                  <div className="h-[100dvh] w-full bg-background text-foreground">
-                                    <Thread />
-                                  </div>
-                                </GalleryChat>
-                                <pre data-gallery-last-patch className="sr-only">
-                                  {JSON.stringify(lastPatch)}
-                                </pre>
-                                <Toaster />
-                              </ChatModelProvider>
-                            </SiteAssistProvider>
-                          </VoiceSettingsProvider>
-                        </SidebarCollapseProvider>
-                      </TrashActionProvider>
-                    </HeaderSearchProvider>
-                  </SessionProvider>
-                </ProjectProvider>
-              </OperatorIdentityProvider>
-            </SiteSettingsProvider>
-          </TooltipProvider>
-        </GatewayContext.Provider>
-      </MemoryRouter>
-    </QueryClientProvider>
+    <VoiceSettingsProvider>
+      <ChatModelProvider agentId="main">
+        <GalleryChoice onRecord={onRecord} />
+        <GalleryChat messages={THREADS.long}>
+          <div className="relative h-full min-h-0 min-w-0 w-full overflow-hidden">
+            <div className="flex h-full min-h-0 flex-col">
+              <Thread
+                placeholder="Write a message..."
+                agentName="main"
+                onForkAtMessage={noop}
+                onDeleteMessage={noop}
+                onRewindToMessage={noop}
+              />
+            </div>
+          </div>
+        </GalleryChat>
+        <pre data-gallery-last-patch className="sr-only">
+          {JSON.stringify(lastPatch)}
+        </pre>
+      </ChatModelProvider>
+    </VoiceSettingsProvider>
   );
 }
 
-createRoot(document.getElementById("root")!).render(
+function Shell() {
+  useEffect(() => {
+    agentsMonitor.start(gateway);
+    return () => agentsMonitor.stop();
+  }, []);
+
+  return (
+    <div className="flex flex-col bg-background text-foreground overflow-clip" style={{ height: "100dvh" }}>
+      <main data-sidebar-page-surface className="relative min-h-0 min-w-0 flex-1 overflow-hidden outline-none">
+        <div className="page-backdrop flex h-full w-full flex-col bg-background">
+          <ChatPage />
+        </div>
+      </main>
+      <Toaster />
+    </div>
+  );
+}
+
+function Page() {
+  return (
+    <GatewayContext.Provider value={gateway}>
+      <QueryClientProvider client={queryClient}>
+        <SiteAssistProvider>
+          <TooltipProvider>
+            <MemoryRouter initialEntries={[entry]}>
+              <SiteSettingsProvider>
+                <OperatorIdentityProvider>
+                  <ProjectProvider>
+                    <SessionProvider>
+                      <TrashActionProvider>
+                        <HeaderSearchProvider>
+                          <SidebarCollapseProvider>
+                            <Shell />
+                          </SidebarCollapseProvider>
+                        </HeaderSearchProvider>
+                      </TrashActionProvider>
+                    </SessionProvider>
+                  </ProjectProvider>
+                </OperatorIdentityProvider>
+              </SiteSettingsProvider>
+            </MemoryRouter>
+          </TooltipProvider>
+        </SiteAssistProvider>
+      </QueryClientProvider>
+    </GatewayContext.Provider>
+  );
+}
+
+createRoot(document.getElementById("root") as HTMLElement).render(
   <StrictMode>
-    <App />
+    <Page />
   </StrictMode>,
 );
