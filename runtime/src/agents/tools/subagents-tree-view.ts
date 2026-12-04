@@ -149,7 +149,12 @@ export function sessionLine(node: SessionTreeNode): string {
   const halted = node.halted ? ", halted" : "";
   // A stopped session reads as stopped, the word the dashboard uses, whoever
   // stopped it: the operator, or a manager's halt beside it (arc run 5).
-  const state = node.state === "killed" ? "stopped" : node.state;
+  const state =
+    node.state === "killed"
+      ? "stopped"
+      : node.state === "paused" && node.pauseReason
+        ? `paused: ${node.pauseReason}`
+        : node.state;
   const place = divisionPhrase(node);
   const head = `${name ? `${name} ` : ""}[${node.kind}, ${state}${halted}${place ? `, ${place}` : ""}] ${node.key}`;
   const description = node.description ? ` - ${node.description}` : "";

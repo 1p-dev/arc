@@ -1250,6 +1250,7 @@ export interface SessionGroupMemberRow {
   arcMain?: boolean;
   task?: string;
   status?: string;
+  pauseReason?: "disk" | "operator";
   startedAt?: number;
   endedAt?: number;
   /** Total time the member has been working: live for a running one, else

@@ -283,6 +283,104 @@ describe("the check when it fires", () => {
     expect(timer.checks(CHAT).lastCheck).toMatchObject({ outcome: "skipped", reason: "compacted_since" });
   });
 
+  it("defers cleanly with turn_under_way without reading the transcript when a turn is already running", async () => {
+    const compactedSince = vi.fn((): boolean | "unknown" => "unknown");
+    const compact = vi.fn(
+      async (): Promise<SessionCompactionOutcome> => ({ status: "compacted", episodeId: "cmp-1", by: "cache_call" }),
+    );
+    const turnUnderWay = vi.fn(() => true);
+    const clock = { now: START };
+    const scheduled: Scheduled[] = [];
+    const timer = createIdleCompactionTimer({
+      now: () => clock.now,
+      schedule: (run, delayMs) => {
+        const item: Scheduled = { run, at: clock.now + delayMs, cancelled: false, ran: false };
+        scheduled.push(item);
+        return () => {
+          item.cancelled = true;
+        };
+      },
+      readSession: ({ sessionKey }) =>
+        idleSessionSnapshot({
+          cfg: CONFIG,
+          sessionKey,
+          entry: row(),
+          agentId: "main",
+          transcriptPath: "/sessions/s-1.jsonl",
+        }),
+      turnUnderWay,
+      compactedSince,
+      compact,
+      listRecentSessions: async () => [],
+    });
+    // Armed mid-run (e.g. compaction settings changed while a turn was active).
+    timer.arm({ sessionKey: CHAT });
+    clock.now = STARTED_AT + 54 * MINUTE_MS;
+    for (const item of scheduled) {
+      if (!item.cancelled && !item.ran && item.at <= clock.now) {
+        item.ran = true;
+        item.run();
+      }
+    }
+    await timer.settled();
+
+    expect(turnUnderWay).toHaveBeenCalledWith({ sessionId: "s-1", sessionKeys: [CHAT] });
+    expect(compactedSince).not.toHaveBeenCalled();
+    expect(compact).not.toHaveBeenCalled();
+    expect(timer.checks(CHAT).lastCheck).toMatchObject({ outcome: "skipped", reason: "turn_under_way" });
+  });
+
+  it("consults compactedSinceIndexed when the bounded tail read returns unknown", async () => {
+    const compactedSince = vi.fn((): boolean | "unknown" => "unknown");
+    const compactedSinceIndexed = vi.fn((): boolean | "unknown" => false);
+    const compact = vi.fn(
+      async (): Promise<SessionCompactionOutcome> => ({ status: "compacted", episodeId: "cmp-idx", by: "cache_call" }),
+    );
+    const clock = { now: START };
+    const scheduled: Scheduled[] = [];
+    const timer = createIdleCompactionTimer({
+      now: () => clock.now,
+      schedule: (run, delayMs) => {
+        const item: Scheduled = { run, at: clock.now + delayMs, cancelled: false, ran: false };
+        scheduled.push(item);
+        return () => {
+          item.cancelled = true;
+        };
+      },
+      readSession: ({ sessionKey }) =>
+        idleSessionSnapshot({
+          cfg: CONFIG,
+          sessionKey,
+          entry: row(),
+          agentId: "main",
+          transcriptPath: "/sessions/s-1.jsonl",
+        }),
+      compactedSince,
+      compactedSinceIndexed,
+      compact,
+      listRecentSessions: async () => [],
+    });
+    timer.observer.turnEnded({ sessionKey: CHAT });
+    clock.now = STARTED_AT + 54 * MINUTE_MS;
+    for (const item of scheduled) {
+      if (!item.cancelled && !item.ran && item.at <= clock.now) {
+        item.ran = true;
+        item.run();
+      }
+    }
+    await timer.settled();
+
+    expect(compactedSince).toHaveBeenCalledTimes(1);
+    expect(compactedSinceIndexed).toHaveBeenCalledWith({
+      sessionKey: CHAT,
+      sessionId: "s-1",
+      transcriptPath: "/sessions/s-1.jsonl",
+      startedAt: STARTED_AT,
+    });
+    expect(compact).toHaveBeenCalledTimes(1);
+    expect(timer.checks(CHAT).lastCheck).toMatchObject({ outcome: "compacted" });
+  });
+
   it("skips when the row holds another request than the one it was armed for", async () => {
     const { timer, rows, compact, advanceTo } = harness({ [CHAT]: row() });
     timer.observer.turnEnded({ sessionKey: CHAT });

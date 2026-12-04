@@ -58,6 +58,7 @@ vi.mock("../agents/providers/provider-dispatch-prepare.js", () => ({
 vi.mock("./harness-pool/caller.js", () => ({ resolveHarnessCaller: () => world.caller }));
 vi.mock("./harness-pool/list-store.js", () => ({
   pluginFamilyReader: () => () => [],
+  readHarnessPoolRecordStrict: () => ({ status: "absent" as const }),
   readHarnessPoolList: () =>
     Object.entries(world.store.profiles).map(([profileId, credential]) => ({
       profileId,

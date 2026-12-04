@@ -332,4 +332,18 @@ describe("a harness's pool as the Admin Harnesses page reads it", () => {
       },
     ]);
   });
+
+  it("skips auto-migration and omits Default Pool when readRecordStrict reports malformed or unavailable (Fable P2)", async () => {
+    for (const status of ["malformed", "unavailable"] as const) {
+      const view = await readHarnessPoolView(
+        "claude",
+        deps({
+          readRecordStrict: () => ({ status, error: `store ${status}` }),
+        }),
+      );
+      expect(view.poolId).toBeUndefined();
+      expect(view.poolName).toBeUndefined();
+      expect(view.readyAccounts).toEqual([]);
+    }
+  });
 });
