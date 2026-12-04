@@ -141,17 +141,22 @@ export class ResourceAlertTracker {
     }
 
     // Track persistence of high for the delayed open-chat, and RE-ARM the
-    // serious alerts once the state has stayed below high for the reset
-    // window while the episode is still alive. Without this, a tenant whose
-    // baseline sits above the elevated threshold lives in one endless
-    // episode and a second critical spike would be silenced forever.
+    // serious alerts once the state has stayed below the serious threshold for
+    // the reset window while the episode is still alive. Without this, a
+    // tenant whose baseline sits above the elevated threshold (or at high for
+    // critical-only disk alerts) lives in one endless episode and a second
+    // critical spike would be silenced forever.
+    const rearmThresholdIndex = Math.max(levelIndex("high"), this.minimumLevelIndex);
     if (levelIndex(state) >= levelIndex("high")) {
       if (this.highSinceMs === null) {
         this.highSinceMs = atMs;
       }
-      this.belowHighSinceMs = null;
     } else {
       this.highSinceMs = null;
+    }
+    if (levelIndex(state) >= rearmThresholdIndex) {
+      this.belowHighSinceMs = null;
+    } else {
       if (this.belowHighSinceMs === null) {
         this.belowHighSinceMs = atMs;
       }

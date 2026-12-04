@@ -842,19 +842,34 @@ export function ProvidersSection({
           await updateAccountPool(gw, { id: targetPoolId, accountOrder: nextIds });
           toast.success(activePool?.isDefault ? "Account order saved." : `${activePool?.name ?? "Pool"} order saved.`);
         } else {
+          const prevDerived = deriveLegacyOrderFromFlat(orderedProviders);
           const nextRows = nextIds
             .map((id) => providerById.get(id))
             .filter((row): row is ProviderInfo => Boolean(row));
           const derived = deriveLegacyOrderFromFlat(nextRows);
           setProviderOrder(derived.providerOrder);
           setAccountOrder(derived.accountOrder);
-          const table = await routingApi.getTable();
-          await routingApi.setTable({ ...table, providerOrder: derived.providerOrder });
-          await Promise.all(
-            Object.entries(derived.accountOrder)
-              .filter(([, ids]) => ids.length > 1)
-              .map(([provider, order]) => gw.request("providers.setAccountOrder", { provider, order })),
-          );
+
+          const providerOrderChanged =
+            prevDerived.providerOrder.length !== derived.providerOrder.length ||
+            prevDerived.providerOrder.some((provider, idx) => provider !== derived.providerOrder[idx]);
+          if (providerOrderChanged) {
+            const table = await routingApi.getTable();
+            await routingApi.setTable({ ...table, providerOrder: derived.providerOrder });
+          }
+
+          const changedAccountOrders = Object.entries(derived.accountOrder).filter(([provider, order]) => {
+            if (order.length <= 1) return false;
+            const prevOrder = prevDerived.accountOrder[provider] ?? [];
+            return prevOrder.length !== order.length || prevOrder.some((id, idx) => id !== order[idx]);
+          });
+          if (changedAccountOrders.length > 0) {
+            await Promise.all(
+              changedAccountOrders.map(([provider, order]) =>
+                gw.request("providers.setAccountOrder", { provider, order }),
+              ),
+            );
+          }
           toast.success("Account order saved.");
         }
       } catch (err) {

@@ -45,6 +45,7 @@ import {
   formatUsageCooldownMessage,
   isProfileInCooldown,
   isProfileInUsageCooldown,
+  isProfileModelInCooldown,
   listActiveUsageCooldowns,
   listReconnectNeededAccounts,
   markAuthProfileGood,
@@ -530,6 +531,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   // Every kind of agent work funnels through here — chat, subagent, worker,
   // teammate, cron, engram — so one budget bounds them all.
   const turnClass = turnClassForRun(params.lane, globalLane);
+  const senderSessionKey =
+    params.teamChat?.record.fromSessionKey?.trim() ||
+    (params.inputProvenance?.kind === "inter_session" ? params.inputProvenance.sourceSessionKey?.trim() : undefined) ||
+    undefined;
   // The operator's own message goes first in this chat's lane and in the
   // turn limit's queue, behind only their messages already waiting (#224b).
   // Only under the one limit: "lanes" is the older order, unchanged.
@@ -561,6 +566,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             ? {
                 class: turnClass,
                 sessionKey: params.sessionKey,
+                ...(senderSessionKey ? { senderSessionKey } : {}),
                 lane: globalLane,
                 runId: params.runId,
                 operator,
@@ -806,6 +812,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               cfg: params.config,
               store: authStore,
               provider,
+              modelId,
               // Chat picks an account by itself, so one kept out of automatic
               // use leaves the order, unless the user named it for this chat.
               routableFor: "chat",
@@ -823,7 +830,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             // written (T-b9d12684d84c).
             const limitedProfiles = new Set<string>();
             const movesAtLimit = (profileId: string): boolean =>
-              limitedProfiles.has(profileId) || isProfileInUsageCooldown(authStore, profileId);
+              limitedProfiles.has(profileId) ||
+              isProfileInUsageCooldown(authStore, profileId) ||
+              isProfileModelInCooldown(authStore, profileId, modelId);
             // The placed account the session's row names, as this run has written it. A move off it at a limit is
             // written on the row the moment the run leaves it (A-1125-18), not only when the turn ends well: a turn
             // that then fails, a restart mid-turn, the chat's title and a side question all follow the new account.
@@ -1015,6 +1024,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   resolveProfilesUnavailableReason({
                     store: authStore,
                     profileIds,
+                    modelId,
                   }) ?? "unknown"
                 );
               }
@@ -1275,11 +1285,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             // transient reasons only, a deliberate usage cooldown is never probed away
             // here -- instead of hard-failing. Reason-gated + one-shot, as before.
             const allCandidatesCooled =
-              hasAuthProfiles && profileCandidates.every((id) => isProfileInCooldown(authStore, id));
+              hasAuthProfiles && profileCandidates.every((id) => isProfileUnavailableForModel(authStore, id, modelId));
             const unavailableReason = allCandidatesCooled
               ? (resolveProfilesUnavailableReason({
                   store: authStore,
                   profileIds: profileCandidates,
+                  modelId,
                 }) ?? "unknown")
               : null;
             let cooldownProbeAvailable =
@@ -1287,14 +1298,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               (params.allowTransientCooldownProbe === true &&
                 allCandidatesCooled &&
                 shouldAllowCooldownProbeForReason(unavailableReason) &&
-                // A deliberate usage cooldown is never probed away (the promise the
-                // comment above makes): when EVERY candidate sits inside
-                // `usageCooldownUntil`, a probe is a guaranteed re-limit -- skip it so
-                // the run fails over to the next provider immediately. Recovery from a
-                // stale usage cooldown is the usage.status reconciler's job, not a
-                // burned in-run attempt. Mixed transient/usage cooldowns keep the
-                // probe (the transient account may have recovered).
-                !profileCandidates.every((id) => isProfileInUsageCooldown(authStore, id)));
+                // A deliberate usage cooldown or per-model cooldown with a future reset is never
+                // probed away (the promise the comment above makes): skip it so the run fails over
+                // to the next eligible model immediately.
+                !profileCandidates.every(
+                  (id) => isProfileInUsageCooldown(authStore, id) || isProfileModelInCooldown(authStore, id, modelId),
+                ));
 
             // Surface a one-line notice when a USER pin is passed over because it is
             // cooled (or rotated off mid-run) and a healthy sibling is used instead.
@@ -1823,7 +1832,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 // assessment per attempt (central assess-and-log line, provider
                 // classifiers when registered), with the reporter recording the
                 // seam's verdict and refusing durable writes on injected provenance.
-                const reportThroughSeam = async (failure: unknown) => {
+                const reportThroughSeam = async (
+                  failure: unknown,
+                  failureTrace?: import("../providers/virtual-account-adapter.js").VirtualAccountFailureTrace,
+                ) => {
                   const assessment = await assessProviderResult({
                     provider,
                     modelId: model.id,
@@ -1866,6 +1878,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   const reported = await attemptFailureReporter.report(failure, {
                     verdict: verdictFromAssessment(assessment),
                     injected: Boolean(assessment.injected),
+                    ...(failureTrace ? { failureTrace } : {}),
                   });
                   if (reported.genuineRateLimit && attemptProfileId && !assessment.injected) {
                     limitedProfiles.add(attemptProfileId);
@@ -2940,7 +2953,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   if ((await handlePlayerOnePlanRefusal(planPromptErrorText)) === "continue") {
                     continue;
                   }
-                  const promptFailureVerdict = await reportThroughSeam(normalizedPromptFailover ?? promptError);
+                  const promptFailureVerdict = await reportThroughSeam(
+                    normalizedPromptFailover ?? promptError,
+                    attempt.virtualAccountFailureTrace,
+                  );
                   const promptFailoverReason =
                     promptFailureVerdict.failoverReason ??
                     promptErrorDetails.reason ??
@@ -3098,6 +3114,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                                       ? "auth"
                                       : (preliminaryAssistantFailoverReason ?? "unknown"),
                             }),
+                        attempt.virtualAccountFailureTrace,
                       )
                     : undefined;
                 const assistantFailoverReason =

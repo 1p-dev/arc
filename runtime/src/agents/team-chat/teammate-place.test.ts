@@ -25,6 +25,7 @@ import { getSessionProjectId } from "../../projects/store.js";
 import { readArcPlaceRecord } from "../../sessions/arc-place-log.js";
 import { leadKeyOf, TOP_LEVEL_MARKER } from "../../sessions/session-lineage.js";
 import { isSessionAncestor } from "../../sessions/session-subtree.js";
+import { clearConfirmTokensForTest } from "../confirm/tokens.js";
 import { __testing as runsTesting, setActiveEmbeddedRun } from "../pi-embedded-runner/runs.js";
 import {
   addSubagentRunForTests,
@@ -89,6 +90,8 @@ const DM_HELPER = "agent:main:subagent:dm-helper";
 const HOSTED = "agent:main:a2a:hosted-chat";
 const HOSTED_HELPER = "agent:main:subagent:hosted-helper";
 const OUTSIDER = "agent:main:subagent:outsider";
+const MAI = "agent:main:aa:2fc3bbe1-d0af-4d1f-a577-9d9ebdaf2a96";
+const PLANNER = "agent:planner:aa:2fa1b705-319b-4628-b93c-761532ab27d2";
 
 const ROWS: Record<string, Partial<SessionEntry>> = {
   [TOP]: { arcApprovedAt: 1 },
@@ -111,14 +114,21 @@ const ROWS: Record<string, Partial<SessionEntry>> = {
   [HOSTED]: {},
   [HOSTED_HELPER]: { spawnedBy: HOSTED, spawnDepth: 1 },
   [OUTSIDER]: { reportsTo: TOP_LEVEL_MARKER, spawnedBy: B, messageOrigin: "contact" },
+  [MAI]: {},
+  [PLANNER]: {},
 };
 
 let tempRoot = "";
 let previousStateDir: string | undefined;
 const runIds: string[] = [];
 
-function storePath(): string {
-  return path.join(tempRoot, "state", "agents", "main", "sessions", "sessions.json");
+function storePath(agentId = "main"): string {
+  return path.join(tempRoot, "state", "agents", agentId, "sessions", "sessions.json");
+}
+
+function storePathFor(key: string): string {
+  const match = /^agent:([^:]+):/u.exec(key);
+  return storePath(match?.[1] ?? "main");
 }
 
 /** The top of a seeded row's chain. */
@@ -145,18 +155,20 @@ function handle() {
 beforeEach(async () => {
   tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-teammate-place-"));
   const stateDir = path.join(tempRoot, "state");
-  fs.mkdirSync(path.dirname(storePath()), { recursive: true });
+  fs.mkdirSync(path.dirname(storePath("main")), { recursive: true });
+  fs.mkdirSync(path.dirname(storePath("planner")), { recursive: true });
   previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
   process.env.PLAYER_ONE_STATE_DIR = stateDir;
   setSessionsDbPathForTests(path.join(stateDir, "sessions.db"));
   setChatCatalogDbPathForTests(path.join(stateDir, "1p.db"));
   clearConfigCache();
+  clearConfirmTokensForTest();
   resetSubagentRegistryForTests({ persist: false });
   runsTesting.resetActiveEmbeddedRuns();
   notices.length = 0;
   for (const [key, fields] of Object.entries(ROWS)) {
     const lead = fields.spawnedBy;
-    await SessionStore.upsert(storePath(), key, {
+    await SessionStore.upsert(storePathFor(key), key, {
       sessionId: `sid-${key}`,
       updatedAt: 1,
       ...fields,
@@ -193,6 +205,7 @@ afterEach(() => {
   for (const runId of runIds.splice(0)) {
     clearAgentRunContext(runId);
   }
+  clearConfirmTokensForTest();
   resetRunTurnOriginsForTest();
   runsTesting.resetActiveEmbeddedRuns();
   resetSubagentRegistryForTests({ persist: false });
@@ -210,12 +223,25 @@ afterEach(() => {
 });
 
 /** The answer, read loosely: each case checks the fields it is about. */
-type Placed = { status: string; placeId: string; results: unknown[]; chatFolder?: unknown };
+type Placed = {
+  status: string;
+  error?: string;
+  message?: string;
+  placeId: string;
+  results: unknown[];
+  chatFolder?: unknown;
+};
 
-/** `teammate action=place` as `as` would call it, on an operator's turn unless `peer` says it is another instance's. */
-async function place(as: string, args: Record<string, unknown>, turn: { peer?: boolean } = {}) {
-  const runId = `run-${runIds.length}-${Math.random().toString(16).slice(2)}`;
-  runIds.push(runId);
+/** `teammate action=place` as `as` would call it, on an operator's turn unless `turn` overrides it. */
+async function place(
+  as: string,
+  args: Record<string, unknown>,
+  turn: { peer?: boolean; sandboxed?: boolean; runId?: string } = {},
+) {
+  const runId = turn.runId ?? `run-${runIds.length}-${Math.random().toString(16).slice(2)}`;
+  if (!runIds.includes(runId)) {
+    runIds.push(runId);
+  }
   const provenance = turn.peer ? ({ kind: "remote_peer" } as const) : undefined;
   registerAgentRunContext(runId, { sessionKey: as, ...(provenance ? { inputProvenance: provenance } : {}) });
   holdRunTurnOrigin(
@@ -224,9 +250,23 @@ async function place(as: string, args: Record<string, unknown>, turn: { peer?: b
   );
   return (await runTeammatePlace(
     { action: "place", ...args },
-    { agentSessionKey: as, sandboxed: false, runId, senderIsOwner: !turn.peer, ownerAuthoritySource: "connection" },
+    {
+      agentSessionKey: as,
+      sandboxed: turn.sandboxed ?? false,
+      runId,
+      senderIsOwner: !turn.peer,
+      ownerAuthoritySource: "connection",
+    },
     `call-${runId}`,
   )) as unknown as Placed;
+}
+
+function tokenFrom(message: string | undefined): string {
+  const match = /confirm:\s*"(confirm-[^"]+)"/u.exec(message ?? "");
+  if (!match) {
+    throw new Error(`Expected confirm token in message: ${String(message)}`);
+  }
+  return match[1];
 }
 
 /** Every row's place, to show a refused call changed nothing. */
@@ -523,41 +563,188 @@ describe("teammate action=place, attaching", () => {
     expect(leadKeyOf(row(WORKER))).toBe(B);
   });
 
-  // Mai's ruling on #245's second look (25 Nov 2026): the operator's own chats and a channel's chats are the
-  // operator's to move, with arc.move; attach takes only what an agent's work made.
-  it("never takes a chat the operator opened, a channel's chat, or a session started from outside", async () => {
+  // T-1203: Mai's exact dry-run + live attach case: a top-level chat with no `arcApprovedAt` attaches a top-level
+  // planner chat under itself cleanly, and undoes it back to top.
+  it("lets a top-level chat with no arcApprovedAt dry-run and attach a top-level planner chat under itself", async () => {
     const before = places();
-    const result = await place(TOP, { sessionKeys: [OTHER, DM, HARNESS, GROUP], under: "b" });
-    expect(result.results).toEqual(
-      [OTHER, DM, HARNESS, GROUP].map((sessionKey) => expect.objectContaining({ sessionKey, status: "not_placeable" })),
-    );
-    // A detached session a contact's turn started stays out of the arc too.
-    expect((await place(TOP, { sessionKeys: [OUTSIDER], under: "b" })).results).toEqual([
+    const dry = await place(MAI, { sessionKey: PLANNER, under: MAI, dryRun: true });
+    expect(dry).toMatchObject({
+      status: "dry_run",
+      mode: "attach",
+      placed: 0,
+      refused: 0,
+      results: [
+        {
+          sessionKey: PLANNER,
+          status: "would_attach",
+          below: 0,
+          from: { manager: null, division: null },
+          to: { manager: MAI, division: null },
+        },
+      ],
+    });
+    expect(places()).toEqual(before);
+
+    const attached = await place(MAI, { sessionKey: PLANNER, under: MAI });
+    expect(attached).toMatchObject({
+      status: "placed",
+      mode: "attach",
+      placed: 1,
+      refused: 0,
+      results: [
+        {
+          sessionKey: PLANNER,
+          status: "attached",
+          below: 0,
+          from: { manager: null, division: null },
+          to: { manager: MAI, division: null },
+        },
+      ],
+    });
+    expect(leadKeyOf(row(PLANNER))).toBe(MAI);
+    expect(row(PLANNER)).toMatchObject({ reportsTo: MAI, spawnDepth: 1, rootSessionKey: MAI });
+    expect(sessionIndexGet(PLANNER)).toMatchObject({ leadKey: MAI, rootKey: MAI, depth: 1 });
+
+    const undone = await place(MAI, { undo: attached.placeId });
+    expect(undone.results).toEqual([expect.objectContaining({ sessionKey: PLANNER, status: "detached" })]);
+    expect(leadKeyOf(row(PLANNER))).toBeNull();
+  });
+
+  it("lets a trusted inside manager attach operator-opened and harness top-level chats into its own branch", async () => {
+    const attached = await place(A, { sessionKeys: [OTHER, HARNESS], under: A });
+    expect(attached).toMatchObject({ status: "placed", placed: 2, refused: 0 });
+    expect(attached.results).toEqual([
+      expect.objectContaining({ sessionKey: OTHER, status: "attached", to: { manager: A, division: "div-a" } }),
+      expect.objectContaining({ sessionKey: HARNESS, status: "attached", to: { manager: A, division: "div-a" } }),
+    ]);
+    expect(leadKeyOf(row(OTHER))).toBe(A);
+    expect(leadKeyOf(row(HARNESS))).toBe(A);
+  });
+
+  it("keeps outside, contact, group, hosted, sandboxed, Trash, worker and cycle guards flatly refused", async () => {
+    const before = places();
+    // Contact DM, channel group, hosted chat, and session started by an outside turn stay out of an arc.
+    const outsideResult = await place(TOP, { sessionKeys: [DM, GROUP, HOSTED, OUTSIDER], under: "b" });
+    expect(outsideResult.results).toEqual([
+      expect.objectContaining({ sessionKey: DM, status: "not_placeable" }),
+      expect.objectContaining({ sessionKey: GROUP, status: "not_placeable" }),
+      expect.objectContaining({ sessionKey: HOSTED, status: "not_placeable" }),
       expect.objectContaining({ sessionKey: OUTSIDER, status: "not_placeable" }),
+    ]);
+    // Sandboxed or outside caller turn stays forbidden.
+    expect(await place(MAI, { sessionKey: PLANNER, under: MAI }, { sandboxed: true })).toMatchObject({
+      status: "forbidden",
+    });
+    expect(await place(MAI, { sessionKey: PLANNER, under: MAI }, { peer: true })).toMatchObject({
+      status: "forbidden",
+    });
+    // A worker manages nobody; a manager cannot attach into another manager's branch.
+    expect((await place(WORKER, { sessionKeys: [OTHER], under: WORKER })).results).toEqual([
+      expect.objectContaining({ sessionKey: OTHER, status: "not_manager" }),
+    ]);
+    expect((await place(A, { sessionKeys: [OTHER], under: B })).results).toEqual([
+      expect.objectContaining({ sessionKey: OTHER, status: "target_not_below" }),
+    ]);
+    // A cycle (attaching a chat under itself) and a session that already has a manager stay refused.
+    expect((await place(MAI, { sessionKey: MAI, under: MAI })).results).toEqual([
+      expect.objectContaining({ sessionKey: MAI, status: "cycle" }),
+    ]);
+    expect((await place(TOP, { sessionKeys: [WORKER], under: "b" })).results).toEqual([
+      expect.objectContaining({ sessionKey: WORKER, status: "has_manager" }),
+    ]);
+    // A chat in Trash stays refused.
+    getChatCatalogDb()
+      .prepare("UPDATE session_index SET deletedAt = ? WHERE sessionKey = ?")
+      .run("2026-12-04T00:00:00.000Z", OTHER);
+    expect((await place(TOP, { sessionKeys: [OTHER], under: "b" })).results).toEqual([
+      expect.objectContaining({ sessionKey: OTHER, status: "in_trash" }),
     ]);
     expect(places()).toEqual(before);
   });
 
-  it("is the approved arc's top chat's alone, and never takes another arc's top", async () => {
+  it("confirms once before attaching another approved arc's top chat, and previews cleanly on dryRun", async () => {
     const before = places();
-    expect((await place(A, { sessionKeys: [OTHER], under: WORKER })).results).toEqual([
-      expect.objectContaining({ sessionKey: OTHER, status: "not_top_chat" }),
-    ]);
-    // A chat the operator opened has no lead either, but leads no approved arc: it may not take the top chat.
-    expect((await place(OTHER, { sessionKeys: [TOP], under: OTHER })).results).toEqual([
-      expect.objectContaining({ sessionKey: TOP, status: "not_top_chat" }),
-    ]);
-    // Another arc's top chat is not put under this one, nor this one under it.
-    expect((await place(TOP, { sessionKeys: [SECOND], under: "b" })).results).toEqual([
-      expect.objectContaining({ sessionKey: SECOND, status: "not_placeable" }),
-    ]);
-    expect((await place(SECOND, { sessionKeys: [TOP], under: SECOND })).results).toEqual([
-      expect.objectContaining({ sessionKey: TOP, status: "not_placeable" }),
-    ]);
-    // A session with a manager is moved, not attached.
-    expect((await place(TOP, { sessionKeys: [WORKER], under: "b" })).results).toEqual([
-      expect.objectContaining({ sessionKey: WORKER, status: "has_manager" }),
-    ]);
+    const dry = await place(TOP, { sessionKeys: [SECOND], under: "b", dryRun: true });
+    expect(dry).toMatchObject({
+      status: "dry_run",
+      results: [expect.objectContaining({ sessionKey: SECOND, status: "would_attach" })],
+    });
     expect(places()).toEqual(before);
+
+    const runId = "run-confirm-approved-arc";
+    const first = await place(TOP, { sessionKeys: [SECOND], under: "b" }, { runId });
+    expect(first).toMatchObject({ status: "confirm_required", error: "confirm_required" });
+    expect(first.message).toContain(SECOND);
+    expect(places()).toEqual(before);
+
+    const token = tokenFrom(first.message);
+    // Missing reason does not spend the token.
+    const noReason = await place(TOP, { sessionKeys: [SECOND], under: "b", confirm: token }, { runId });
+    expect(noReason).toMatchObject({ status: "confirm_reason_required", error: "confirm_reason_required" });
+    expect(places()).toEqual(before);
+
+    // Confirming with the same token and a reason attaches cleanly.
+    const confirmed = await place(
+      TOP,
+      { sessionKeys: [SECOND], under: "b", confirm: token, reason: "Merge second arc under div-b" },
+      { runId },
+    );
+    expect(confirmed).toMatchObject({
+      status: "placed",
+      placed: 1,
+      refused: 0,
+      results: [
+        expect.objectContaining({ sessionKey: SECOND, status: "attached", to: { manager: B, division: "div-b" } }),
+      ],
+    });
+    expect(leadKeyOf(row(SECOND))).toBe(B);
+
+    const undone = await place(TOP, { undo: confirmed.placeId });
+    expect(undone.results).toEqual([expect.objectContaining({ sessionKey: SECOND, status: "detached" })]);
+    expect(leadKeyOf(row(SECOND))).toBeNull();
+  });
+
+  it("confirms once before attaching across projects, keeps each chat's project, and undoes cleanly", async () => {
+    const originalMaiProject = sessionIndexGet(MAI)?.projectId;
+    getChatCatalogDb().prepare("UPDATE session_index SET projectId = ? WHERE sessionKey = ?").run("p2", PLANNER);
+    const before = places();
+    const dry = await place(MAI, { sessionKey: PLANNER, under: MAI, dryRun: true });
+    expect(dry).toMatchObject({
+      status: "dry_run",
+      results: [expect.objectContaining({ sessionKey: PLANNER, status: "would_attach" })],
+    });
+    expect(places()).toEqual(before);
+
+    const runId = "run-confirm-cross-project";
+    const first = await place(MAI, { sessionKey: PLANNER, under: MAI }, { runId });
+    expect(first).toMatchObject({ status: "confirm_required", error: "confirm_required" });
+    expect(first.message).toContain("p2");
+    expect(places()).toEqual(before);
+
+    const token = tokenFrom(first.message);
+    const confirmed = await place(
+      MAI,
+      { sessionKey: PLANNER, under: MAI, confirm: token, reason: "Coordinate planner across projects" },
+      { runId },
+    );
+    expect(confirmed).toMatchObject({
+      status: "placed",
+      placed: 1,
+      refused: 0,
+      results: [
+        expect.objectContaining({ sessionKey: PLANNER, status: "attached", to: { manager: MAI, division: null } }),
+      ],
+    });
+    expect(leadKeyOf(row(PLANNER))).toBe(MAI);
+    expect(sessionIndexGet(PLANNER)?.projectId).toBe("p2");
+    expect(sessionIndexGet(MAI)?.projectId).toBe(originalMaiProject);
+
+    // Detach and undo-detach also preserve cross-project attachment cleanly.
+    const detached = await place(MAI, { sessionKey: PLANNER, top: true });
+    expect(detached.results).toEqual([expect.objectContaining({ sessionKey: PLANNER, status: "detached" })]);
+    const reattached = await place(MAI, { undo: detached.placeId });
+    expect(reattached.results).toEqual([expect.objectContaining({ sessionKey: PLANNER, status: "attached" })]);
+    expect(leadKeyOf(row(PLANNER))).toBe(MAI);
+    expect(sessionIndexGet(PLANNER)?.projectId).toBe("p2");
   });
 });

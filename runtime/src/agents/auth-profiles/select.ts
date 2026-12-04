@@ -126,6 +126,7 @@ export function selectAuthProfile(params: SelectAuthProfileParams): AccountSelec
     cfg,
     store,
     provider,
+    now: ts,
     ...(listed ? { listed } : {}),
     ...(modelId ? { modelId } : {}),
     ...(poolId ? { poolId } : {}),

@@ -38,6 +38,7 @@ import { REVEAL_DEFAULT_FRAME_MS, nextRevealLength } from "@/lib/stream-reveal";
 import { isStopCommandAnswer } from "@/lib/stop-command-answer";
 import { useGateway } from "@/gateway/hooks";
 import type { GatewayClient } from "@/gateway/client";
+import type { ResponseFrame } from "@/gateway/types";
 import { GatewayRequestError } from "@/gateway/requestError";
 import { subscribeModelCatalogRevision } from "@/gateway/modelCatalogRevision";
 import { readTranscriptSeed, storeTranscriptSeed } from "@/gateway/transcriptSeedCache";
@@ -452,6 +453,10 @@ export interface UseChatSyncResult {
    * stops the turn.
    */
   replyStuck: boolean;
+  /** True when the server reported that this session does not exist
+   *  (`session_not_found` / `"No session for ..."`). Polling has stopped for
+   *  this session key until the key changes or the session becomes active. */
+  sessionNotFound: boolean;
   /** True until the first history fetch for this session resolves. Lets the
    *  Thread drive its open skeleton off the single authoritative loader instead
    *  of a separate seed fetch in SessionContext. */
@@ -757,7 +762,48 @@ type TranscriptDeltaResult =
   | { mode: "noop"; cursor: TranscriptCursor }
   | { mode: "append"; cursor: TranscriptCursor; messages: RawChatMessage[] }
   | { mode: "reset"; reason: string }
+  | { mode: "session_not_found" }
   | { mode: "unsupported" };
+
+/** Terminal error raised when `chat.history.page` (or `sessions.messages.open`)
+ *  reports that the session does not exist. Distinct from transient network,
+ *  timeout, or `transcript_not_found` failures so polling stops after the first
+ *  response instead of retrying for hours. */
+class HistorySessionNotFoundError extends Error {
+  readonly sessionKey: string;
+  constructor(sessionKey: string) {
+    super(`No session for ${sessionKey}`);
+    this.name = "HistorySessionNotFoundError";
+    this.sessionKey = sessionKey;
+  }
+}
+
+/** True when a gateway response reports a terminal missing/deleted session
+ *  rather than a transient transport, timeout, or unwritten-transcript error. */
+export function isSessionNotFoundResponse(res: Pick<ResponseFrame, "ok" | "error">): boolean {
+  if (res.ok || !res.error) return false;
+  const reason = res.error.details?.reason;
+  const detailCode = res.error.details?.code;
+  if (
+    reason === "session_not_found" ||
+    detailCode === "session_not_found" ||
+    res.error.code === "session_not_found"
+  ) {
+    return true;
+  }
+  // Compatibility fallback for runtimes or fixtures that omit `details.reason`
+  // on `INVALID_REQUEST: No session for <key>`. Never treat retryable errors
+  // as terminal.
+  if (
+    res.error.retryable !== true &&
+    res.error.code === "INVALID_REQUEST" &&
+    typeof res.error.message === "string" &&
+    /^no session for\b/i.test(res.error.message.trim())
+  ) {
+    return true;
+  }
+  return false;
+}
 
 type TranscriptSyncMode = "delta" | "reset";
 type HistoryFetcher = () => Promise<FetchHistoryResult>;
@@ -1140,7 +1186,11 @@ async function fetchTranscriptDelta(
   if (cursor.lineage) params.afterLineage = cursor.lineage;
 
   const res = await gw.request("chat.history.page", params);
-  if (!res.ok || !res.payload) return { mode: "unsupported" };
+  if (!res.ok) {
+    if (isSessionNotFoundResponse(res)) return { mode: "session_not_found" };
+    return { mode: "unsupported" };
+  }
+  if (!res.payload) return { mode: "unsupported" };
   const payload = res.payload as HistoryPagePayload;
   const nextCursor = transcriptCursorFromPage(payload);
   if (!nextCursor) return { mode: "unsupported" };
@@ -1218,6 +1268,9 @@ async function fetchHistory(
   // compatibility read. A failed advertised page is transient; falling back
   // here would turn every quiet cursor heartbeat into a full-history request.
   if (!pageRes.ok || !pageRes.payload) {
+    if (isSessionNotFoundResponse(pageRes)) {
+      throw new HistorySessionNotFoundError(sessionKey);
+    }
     if (gatewayAdvertisesHistoryPager(gw)) {
       throw new Error("Advertised chat.history.page request failed");
     }
@@ -1477,6 +1530,9 @@ async function fetchOpenedHistory(
       autoContinuationPending: null,
       sessionActivity: null,
     };
+  }
+  if (!response.ok && isSessionNotFoundResponse(response)) {
+    throw new HistorySessionNotFoundError(sessionKey);
   }
   const history = payload?.history;
   const watermark = payload?.watermark;
@@ -3092,6 +3148,19 @@ export function useChatSync(
   const initialHistoryReady = sessionKey === null || (
     initialHistoryState.sessionKey === sessionKey && initialHistoryState.ready
   );
+  // Terminal session-not-found latch keyed by sessionKey so switching chats
+  // clears it synchronously at render time without a stale-frame flash.
+  const [sessionNotFoundState, setSessionNotFoundState] = useState<{
+    sessionKey: string | null;
+    notFound: boolean;
+  }>(() => ({ sessionKey, notFound: false }));
+  const sessionNotFound = sessionKey !== null && (
+    sessionNotFoundState.sessionKey === sessionKey && sessionNotFoundState.notFound
+  );
+  const sessionNotFoundKeyRef = useRef<string | null>(null);
+  if (sessionNotFoundKeyRef.current !== null && sessionNotFoundKeyRef.current !== sessionKey) {
+    sessionNotFoundKeyRef.current = null;
+  }
   // Older history pages loaded on demand via chat.history.page (server-backed
   // pagination beyond the polled tail). Kept separate from serverMessages so the
   // poll / stream / merge logic is completely untouched; combined only at render
@@ -4028,6 +4097,61 @@ export function useChatSync(
   // Tier 2: Cursor-based transcript convergence
   // -------------------------------------------------------------------------
 
+  const isSessionMarkedNotFound = useCallback((key: string | null | undefined): boolean => {
+    return Boolean(key && sessionNotFoundKeyRef.current === key);
+  }, []);
+
+  const markSessionNotFound = useCallback((key: string) => {
+    if (!key || sessionKeyRef.current !== key) return;
+    if (sessionNotFoundKeyRef.current !== key) {
+      sessionNotFoundKeyRef.current = key;
+      chatDebug.log("fetch", "session-not-found", { sessionKey: key },
+        "terminal No session response -- stopping history polling");
+    }
+    setSessionNotFoundState((previous) => (
+      previous.sessionKey === key && previous.notFound
+        ? previous
+        : { sessionKey: key, notFound: true }
+    ));
+    if (pollTimerRef.current) {
+      clearTimeout(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+    if (activityReconcileTimerRef.current) {
+      clearTimeout(activityReconcileTimerRef.current);
+      activityReconcileTimerRef.current = null;
+    }
+    if (mutationReconcileTimerRef.current) {
+      clearTimeout(mutationReconcileTimerRef.current);
+      mutationReconcileTimerRef.current = null;
+    }
+    if (settingsReReadTimerRef.current) {
+      clearTimeout(settingsReReadTimerRef.current);
+      settingsReReadTimerRef.current = null;
+    }
+    pendingTranscriptSyncRef.current = null;
+    scheduledMutationSyncRef.current = null;
+    storeTranscriptSeed(gateway, key, []);
+  }, [gateway]);
+
+  const schedulePollRef = useRef<(() => void) | null>(null);
+
+  const clearSessionNotFound = useCallback((key: string | null | undefined) => {
+    if (!key) return;
+    const wasNotFound = sessionNotFoundKeyRef.current === key;
+    if (wasNotFound) {
+      sessionNotFoundKeyRef.current = null;
+    }
+    setSessionNotFoundState((previous) => (
+      previous.sessionKey === key && previous.notFound
+        ? { sessionKey: key, notFound: false }
+        : previous
+    ));
+    if (wasNotFound && isMountedRef.current && sessionKeyRef.current === key && !pollTimerRef.current) {
+      schedulePollRef.current?.();
+    }
+  }, []);
+
   const runFullTranscriptSync = useCallback(async (
     expectedKey?: string,
     expectedEpoch?: number,
@@ -4038,6 +4162,7 @@ export function useChatSync(
     const epoch = expectedEpoch ?? transcriptSyncEpochRef.current;
     if (
       !key ||
+      isSessionMarkedNotFound(key) ||
       gateway.status !== "connected" ||
       sessionKeyRef.current !== key ||
       transcriptSyncEpochRef.current !== epoch
@@ -4400,7 +4525,11 @@ export function useChatSync(
       // Reset backoff on success
       pollBackoffRef.current = pollInterval;
       return msgs;
-    } catch {
+    } catch (error) {
+      if (error instanceof HistorySessionNotFoundError) {
+        markSessionNotFound(key);
+        return null;
+      }
       // Back off on failure
       pollBackoffRef.current = Math.min(pollBackoffRef.current * 2, POLL_BACKOFF_MAX);
       return null;
@@ -4408,6 +4537,8 @@ export function useChatSync(
   }, [
     acknowledgePendingSendsFromMessages,
     gateway,
+    isSessionMarkedNotFound,
+    markSessionNotFound,
     pollInterval,
     applySessionActivitySnapshot,
     clearAutoContinuationPending,
@@ -4427,6 +4558,7 @@ export function useChatSync(
     const epoch = expectedEpoch ?? transcriptSyncEpochRef.current;
     if (
       !key ||
+      isSessionMarkedNotFound(key) ||
       gateway.status !== "connected" ||
       sessionKeyRef.current !== key ||
       transcriptSyncEpochRef.current !== epoch
@@ -4451,6 +4583,10 @@ export function useChatSync(
       if (streamGenRef.current !== genBefore) {
         chatDebug.log("fetch", "delta-stale-gen", { sessionKey: key },
           `gen was ${genBefore}, now ${streamGenRef.current} -- skipping`);
+        return null;
+      }
+      if (delta.mode === "session_not_found") {
+        markSessionNotFound(key);
         return null;
       }
       if (delta.mode === "unsupported") {
@@ -4530,7 +4666,7 @@ export function useChatSync(
       }
       return runFullTranscriptSync(key, epoch);
     }
-  }, [acknowledgePendingSendsFromMessages, gateway, runFullTranscriptSync]);
+  }, [acknowledgePendingSendsFromMessages, gateway, isSessionMarkedNotFound, markSessionNotFound, runFullTranscriptSync]);
 
   /** One per-session transcript coordinator. Triggers promote delta -> reset,
    * and every trigger queued before the flight settles is drained serially.
@@ -4543,7 +4679,7 @@ export function useChatSync(
   ): Promise<RawChatMessage[] | null> => {
     const sessionKey = sessionKeyRef.current;
     const epoch = transcriptSyncEpochRef.current;
-    if (!sessionKey) return Promise.resolve(null);
+    if (!sessionKey || isSessionMarkedNotFound(sessionKey)) return Promise.resolve(null);
     const pending = pendingTranscriptSyncRef.current;
     if (pending && pending.epoch === epoch && pending.sessionKey === sessionKey) {
       if (mode === "reset") pending.mode = "reset";
@@ -4611,7 +4747,7 @@ export function useChatSync(
     })();
     transcriptSyncInFlightRef.current = { epoch, sessionKey, promise };
     return promise;
-  }, [runDeltaTranscriptSync, runFullTranscriptSync]);
+  }, [isSessionMarkedNotFound, runDeltaTranscriptSync, runFullTranscriptSync]);
   requestTranscriptSyncRef.current = requestTranscriptSync;
 
   const doFetch = useCallback(
@@ -4692,7 +4828,7 @@ export function useChatSync(
     transcriptAlreadySynced = false,
   ) => {
     const key = sessionKeyRef.current;
-    if (!key || gateway.status !== "connected") return;
+    if (!key || isSessionMarkedNotFound(key) || gateway.status !== "connected") return;
     if (deliveryStatusReconcileInFlightRef.current?.sessionKey === key) {
       await deliveryStatusReconcileInFlightRef.current.promise;
       return;
@@ -4794,7 +4930,7 @@ export function useChatSync(
         deliveryStatusReconcileInFlightRef.current = null;
       }
     }
-  }, [gateway, parkFailedServerDeliveries, queuePauseReasonRef, syncPendingSends, syncTranscriptDelta]);
+  }, [gateway, isSessionMarkedNotFound, parkFailedServerDeliveries, queuePauseReasonRef, syncPendingSends, syncTranscriptDelta]);
 
   const ensureTargetedMessageSubscription = useCallback(async (key: string) => {
     let supported = false;
@@ -4817,7 +4953,7 @@ export function useChatSync(
     syncTranscriptOnFailure = true,
   ) => {
     const key = sessionKeyRef.current;
-    if (!key || gateway.status !== "connected") return;
+    if (!key || isSessionMarkedNotFound(key) || gateway.status !== "connected") return;
     const epoch = transcriptSyncEpochRef.current;
     // Snapshot the run generation before the async fetch. If a new send fires
     // while this reconcile is in flight, the snapshot we are about to apply is
@@ -4914,7 +5050,7 @@ export function useChatSync(
         await syncTranscriptDelta(`${reason}-error`);
       }
     }
-  }, [applySessionActivitySnapshot, gateway, syncTranscriptDelta]);
+  }, [applySessionActivitySnapshot, gateway, isSessionMarkedNotFound, syncTranscriptDelta]);
   reconcileSessionActivityRef.current = reconcileSessionActivity;
 
   const scheduleActivityReconcile = useCallback((delayMs: number, reason: string) => {
@@ -4930,19 +5066,26 @@ export function useChatSync(
   // hidden-tab interval. An unchanged cursor is metadata-only; append-only work
   // returns new rows; a server-declared rewrite promotes to one bounded reset.
   const heartbeat = useCallback(async () => {
+    if (isSessionMarkedNotFound(sessionKeyRef.current)) return;
     await syncTranscriptDelta("heartbeat");
+    if (isSessionMarkedNotFound(sessionKeyRef.current)) return;
     await reconcileServerDeliveries("heartbeat", true);
-  }, [reconcileServerDeliveries, syncTranscriptDelta]);
+  }, [isSessionMarkedNotFound, reconcileServerDeliveries, syncTranscriptDelta]);
 
   const schedulePoll = useCallback(() => {
-    if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
+    if (pollTimerRef.current) {
+      clearTimeout(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+    if (!sessionKeyRef.current || isSessionMarkedNotFound(sessionKeyRef.current)) return;
     pollTimerRef.current = setTimeout(() => {
-      if (!isMountedRef.current) return;
+      if (!isMountedRef.current || isSessionMarkedNotFound(sessionKeyRef.current)) return;
       void heartbeat().then(() => {
-        if (isMountedRef.current) schedulePoll();
+        if (isMountedRef.current && !isSessionMarkedNotFound(sessionKeyRef.current)) schedulePoll();
       });
     }, pollBackoffRef.current);
-  }, [heartbeat]);
+  }, [heartbeat, isSessionMarkedNotFound]);
+  schedulePollRef.current = schedulePoll;
 
   // Start/stop polling when sessionKey changes
   useEffect(() => {
@@ -4993,7 +5136,7 @@ export function useChatSync(
         }
       }
 
-      if (!openedAtomically) {
+      if (!openedAtomically && !isSessionMarkedNotFound(key)) {
         // Compatibility path for older runtimes, or a malformed/failed atomic
         // response. The cursor delta closes the subscription setup gap.
         await Promise.all([
@@ -5001,10 +5144,14 @@ export function useChatSync(
           doFetch(),
         ]);
         if (cancelled || !isMountedRef.current || sessionKeyRef.current !== key) return;
-        await syncTranscriptDelta("initial-message-subscribe-catch-up");
+        if (!isSessionMarkedNotFound(key)) {
+          await syncTranscriptDelta("initial-message-subscribe-catch-up");
+        }
       }
       if (cancelled || !isMountedRef.current || sessionKeyRef.current !== key) return;
-      await reconcileServerDeliveries("initial-load", true);
+      if (!isSessionMarkedNotFound(key)) {
+        await reconcileServerDeliveries("initial-load", true);
+      }
       if (cancelled || !isMountedRef.current || sessionKeyRef.current !== key) return;
       setInitialHistoryState((previous) => (
         previous.sessionKey === key && previous.ready
@@ -5012,7 +5159,9 @@ export function useChatSync(
           : { sessionKey: key, ready: true }
       ));
       setIsLoadingHistory(false);
-      schedulePoll();
+      if (!isSessionMarkedNotFound(key)) {
+        schedulePoll();
+      }
       if (restoreNeedsPumpRef.current) {
         restoreNeedsPumpRef.current = false;
         queueMicrotask(() => {
@@ -5053,6 +5202,7 @@ export function useChatSync(
     doFetch,
     ensureTargetedMessageSubscription,
     gateway,
+    isSessionMarkedNotFound,
     reconcileServerDeliveries,
     syncTranscriptDelta,
   ]);
@@ -5076,6 +5226,10 @@ export function useChatSync(
     return () => {
       const settled = initialHistoryStateRef.current;
       const openSettled = settled.sessionKey === key && settled.ready;
+      if (sessionNotFoundKeyRef.current === key) {
+        storeTranscriptSeed(gateway, key, []);
+        return;
+      }
       if (openSettled || pushedTranscriptMessagesRef.current.size > 0) {
         const tail = upsertTranscriptMessages(
           serverMessagesRef.current,
@@ -5098,16 +5252,17 @@ export function useChatSync(
         // Tab visible again -- repair both lifecycle and transcript gaps, then
         // resume the quiet cursor heartbeat.
         const key = sessionKeyRef.current;
-        if (!key) return;
+        if (!key || isSessionMarkedNotFound(key)) return;
         void reconcileSessionActivity("visibility-return", true).then(async () => {
+          if (isSessionMarkedNotFound(key)) return;
           await reconcileServerDeliveries("visibility-return");
-          if (isMountedRef.current && sessionKeyRef.current === key) schedulePoll();
+          if (isMountedRef.current && sessionKeyRef.current === key && !isSessionMarkedNotFound(key)) schedulePoll();
         });
       }
     };
     document.addEventListener("visibilitychange", handler);
     return () => document.removeEventListener("visibilitychange", handler);
-  }, [reconcileServerDeliveries, reconcileSessionActivity, schedulePoll]);
+  }, [isSessionMarkedNotFound, reconcileServerDeliveries, reconcileSessionActivity, schedulePoll]);
 
   const scheduleMutationReconcile = useCallback((
     delayMs: number,
@@ -5142,6 +5297,7 @@ export function useChatSync(
   // session_index.updated, e.g. streamed audio-chunk appends).
   useOrchestrationEvents(useCallback((event) => {
     if (event.entityId !== sessionKeyRef.current) return;
+    if (isSessionMarkedNotFound(sessionKeyRef.current)) return;
 
     // Pull the durable start row promptly; reset after completion because
     // compaction rewrites transcript lineage and adds a native divider.
@@ -5227,7 +5383,7 @@ export function useChatSync(
       }
       return;
     }
-  }, [liveCompactionEnded, liveCompactionStarted, scheduleActivityReconcile, scheduleMutationReconcile, setReplyStuck]));
+  }, [isSessionMarkedNotFound, liveCompactionEnded, liveCompactionStarted, scheduleActivityReconcile, scheduleMutationReconcile, setReplyStuck]));
 
   // Runtime reconnection: repair both the lifecycle snapshot and any transcript
   // gap. The transcript request is cursor-bounded, not a recent-window replay.
@@ -5245,7 +5401,7 @@ export function useChatSync(
       // the next ordinary reconnect could mistake an earlier boot change for a
       // restart of messages that were actually created on the current boot.
       lastGatewayBootMsRef.current = currentBootMs;
-      if (!key) return;
+      if (!key || isSessionMarkedNotFound(key)) return;
       const restartRecoveryEpoch = restartConfirmed
         ? ++gatewayRestartRecoveryEpochRef.current
         : gatewayRestartRecoveryEpochRef.current;
@@ -5276,7 +5432,7 @@ export function useChatSync(
         ) {
           parkOrphanedDeliveriesAfterRestart(key, oldBootDeliveryIds);
         }
-        schedulePoll();
+        if (!isSessionMarkedNotFound(key)) schedulePoll();
         queueMicrotask(() => {
           if (!isMountedRef.current || sessionKeyRef.current !== key) return;
           if (queuePauseReasonRef.current === "transient") resumeTransientQueue();
@@ -5288,6 +5444,7 @@ export function useChatSync(
   }, [
     ensureTargetedMessageSubscription,
     gateway,
+    isSessionMarkedNotFound,
     parkOrphanedDeliveriesAfterRestart,
     queuePauseReasonRef,
     reconcileServerDeliveries,
@@ -5896,6 +6053,7 @@ export function useChatSync(
         playerOneSessionVersion?: unknown;
       };
       if (event.sessionKey !== sessionKey) return;
+      clearSessionNotFound(sessionKey);
       if (!event.message || typeof event.message !== "object" || Array.isArray(event.message)) {
         return;
       }
@@ -6066,7 +6224,7 @@ export function useChatSync(
       // reconnect.
       releaseSessionMessageSubscription(gateway, sessionKey);
     };
-  }, [acknowledgePendingSendsFromMessages, gateway, scheduleMutationReconcile, sessionKey]);
+  }, [acknowledgePendingSendsFromMessages, clearSessionNotFound, gateway, scheduleMutationReconcile, sessionKey]);
 
   // -------------------------------------------------------------------------
   // The chat's model and effort settings, kept current between full syncs
@@ -6093,6 +6251,7 @@ export function useChatSync(
     key: string,
     options: SessionSettingsRefreshOptions = {},
   ) => {
+    if (isSessionMarkedNotFound(key)) return;
     if (options.replaceFallback) replaceFallbackOnReadRef.current = true;
     const seq = ++sessionSettingsReadSeqRef.current;
     try {
@@ -6143,7 +6302,7 @@ export function useChatSync(
     } catch {
       // A failed read costs nothing: the next trigger or full sync carries it.
     }
-  }, [gateway]);
+  }, [gateway, isSessionMarkedNotFound]);
   refreshSessionSettingsRef.current = refreshSessionSettings;
 
   const notifyDirectSessionSettingsApplied = useCallback(
@@ -6278,10 +6437,12 @@ export function useChatSync(
         historyCursorRef.current === null &&
         (evt.phase === "end" || evt.phase === "error")
       ) {
+        clearSessionNotFound(sessionKey);
         void doFetch();
       }
 
       if (evt.phase === "start" && evt.runId) {
+        clearSessionNotFound(sessionKey);
         // A run started on our session -- enter streaming mode if we
         // don't already know about it (avoids double-triggering with
         // the agent lifecycle:start handler above).
@@ -6433,6 +6594,7 @@ export function useChatSync(
     gateway,
     bindUnnamedSteerTargetsToRun,
     clearAutoContinuationPending,
+    clearSessionNotFound,
     doFetch,
     getActiveAutoContinuationPending,
     liveCompactionSeen,
@@ -7698,6 +7860,7 @@ export function useChatSync(
   ) => {
     const key = sessionKeyRef.current;
     if (!key || (!text.trim() && !attachments?.length)) return;
+    clearSessionNotFound(key);
 
     const pendingId = crypto.randomUUID();
     const preview = options?.suppressPreview
@@ -7779,6 +7942,7 @@ export function useChatSync(
     if (queuePauseReasonRef.current) setQueuePaused(null);
     await pumpSendQueue();
   }, [
+    clearSessionNotFound,
     gateway.status,
     getActiveAutoContinuationPending,
     pumpSendQueue,
@@ -8304,6 +8468,9 @@ export function useChatSync(
     if (!key || gateway.status !== "connected") {
       return Promise.resolve({ state: "unindexed", reason: "history_unavailable" });
     }
+    if (isSessionMarkedNotFound(key)) {
+      return Promise.resolve({ state: "gone", reason: "session_not_found" });
+    }
     const flightKey = `${key}\u0000${epoch}\u0000${target.entryId}\u0000${target.entryTs ?? ""}`;
     const active = entryWindowFlightsRef.current.get(flightKey);
     if (active?.sessionKey === key && active.epoch === epoch) return active.promise;
@@ -8326,6 +8493,10 @@ export function useChatSync(
           ...(target.entryTs === undefined ? {} : { aroundTs: target.entryTs }),
           limit: 50,
         });
+        if (!response.ok && isSessionNotFoundResponse(response)) {
+          markSessionNotFound(key);
+          return { state: "gone", reason: "session_not_found" };
+        }
         if (
           entryWindowRequestSequenceRef.current !== requestSequence ||
           !response.ok ||
@@ -8392,7 +8563,7 @@ export function useChatSync(
     });
     entryWindowFlightsRef.current.set(flightKey, { epoch, sessionKey: key, promise });
     return promise;
-  }, [gateway]);
+  }, [gateway, isSessionMarkedNotFound, markSessionNotFound]);
 
   // Server-backed load-older: fetch the page just before the oldest loaded seq
   // via chat.history.page and prepend it. No-op once seq 1 (start of history)
@@ -8407,7 +8578,7 @@ export function useChatSync(
   // front; the window slices from the end, so it must grow to reveal them).
   const loadOlder = useCallback(async (): Promise<number> => {
     const key = sessionKeyRef.current;
-    if (!key || gateway.status !== "connected") return 0;
+    if (!key || isSessionMarkedNotFound(key) || gateway.status !== "connected") return 0;
     const epoch = transcriptSyncEpochRef.current;
     const activeFlight = loadingOlderRef.current;
     if (activeFlight?.sessionKey === key && activeFlight.epoch === epoch) return 0;
@@ -8430,6 +8601,10 @@ export function useChatSync(
         before: oldest,
         limit: OLDER_PAGE_SIZE,
       });
+      if (!res.ok && isSessionNotFoundResponse(res)) {
+        markSessionNotFound(key);
+        return 0;
+      }
       if (
         !res.ok ||
         !res.payload ||
@@ -8525,7 +8700,7 @@ export function useChatSync(
     } finally {
       if (loadingOlderRef.current === flight) loadingOlderRef.current = null;
     }
-  }, [gateway, requestTranscriptSync]);
+  }, [gateway, isSessionMarkedNotFound, markSessionNotFound, requestTranscriptSync]);
 
   const messages = mergedMessages;
   const visibleTimelineFingerprintRef = useRef("");
@@ -8639,6 +8814,7 @@ export function useChatSync(
     isCompacting: liveCompactionState.compacting,
     liveCompaction: liveCompactionState.card,
     replyStuck,
+    sessionNotFound,
     isLoadingHistory,
     initialHistoryReady,
     seededFromRevisitCache,

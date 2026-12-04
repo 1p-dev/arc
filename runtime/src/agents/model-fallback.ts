@@ -44,7 +44,7 @@ import {
   isManagedInfrastructureCredential,
 } from "./auth-profiles/credential-state.js";
 import { isProfileModelInCooldown } from "./auth-profiles/model-cooldowns.js";
-import { isVirtualConnectionUnreachable } from "./auth-profiles/order.js";
+import { isProfileUnavailableForModel, isVirtualConnectionUnreachable } from "./auth-profiles/order.js";
 import { AccountKeptOutError } from "./auth-profiles/routability.js";
 import { withAuthProfileStoreReadScope } from "./auth-profiles/store.js";
 import { resolveContextTokensForModel } from "./context.js";
@@ -913,6 +913,7 @@ function shouldProbePrimaryDuringCooldown(params: {
   throttleKey: string;
   authStore: ReturnType<typeof ensureAuthProfileStore>;
   profileIds: string[];
+  modelId?: string;
 }): boolean {
   if (!params.isPrimary || !params.hasFallbackCandidates) {
     return false;
@@ -922,7 +923,7 @@ function shouldProbePrimaryDuringCooldown(params: {
     return false;
   }
 
-  const soonest = getSoonestCooldownExpiry(params.authStore, params.profileIds);
+  const soonest = getSoonestCooldownExpiry(params.authStore, params.profileIds, params.modelId, params.now);
   if (soonest === null || !Number.isFinite(soonest)) {
     return true;
   }
@@ -1038,12 +1039,14 @@ function resolveCooldownDecision(params: {
     throttleKey: params.probeThrottleKey,
     authStore: params.authStore,
     profileIds: params.profileIds,
+    modelId: params.candidate.model,
   });
 
   const inferredReason =
     resolveProfilesUnavailableReason({
       store: params.authStore,
       profileIds: params.profileIds,
+      modelId: params.candidate.model,
       now: params.now,
     }) ?? "unknown";
   // Canon fact 2: "skip the provider's whole model family" is the
@@ -1096,7 +1099,13 @@ function resolveCooldownDecision(params: {
   // 213.7 s of provider calls before failing with the message the primary had
   // already produced in 195 ms.
   const siblingCannotEscapeAccountWideCeiling =
-    !params.isPrimary && everyProfileUnderProviderStatedUsageWindow(params.authStore, params.profileIds, params.now);
+    !params.isPrimary &&
+    (everyProfileUnderProviderStatedUsageWindow(params.authStore, params.profileIds, params.now) ||
+      params.profileIds.every(
+        (id) =>
+          isProfileModelInCooldown(params.authStore, id, params.candidate.model, params.now) ||
+          isVirtualConnectionUnreachable(params.authStore, id, params.now).unreachable,
+      ));
   const shouldAttemptDespiteCooldown =
     (params.isPrimary && (!params.requestedModel || shouldProbe)) ||
     (!params.isPrimary &&
@@ -1497,7 +1506,7 @@ export async function runWithModelFallback<T>(params: {
         });
 
         if (decision.type === "skip") {
-          const soonest = getSoonestCooldownExpiry(authStore, profileIds);
+          const soonest = getSoonestCooldownExpiry(authStore, profileIds, candidate.model, now);
           // A Player One AI plan resting on its used-up window: the walk ends with the used-up card (A3).
           const planUsedUp = playerOnePlanUsedUpWhileResting({
             store: authStore,
@@ -1551,7 +1560,7 @@ export async function runWithModelFallback<T>(params: {
           const isTransientCooldownReason = shouldUseTransientCooldownProbeSlot(decision.reason);
           if (isTransientCooldownReason && cooldownProbeUsedProviders.has(candidate.provider)) {
             const error = `Provider ${candidate.provider} is in cooldown (probe already attempted this run)`;
-            const soonest = getSoonestCooldownExpiry(authStore, profileIds);
+            const soonest = getSoonestCooldownExpiry(authStore, profileIds, candidate.model, now);
             attempts.push({
               provider: candidate.provider,
               model: candidate.model,
@@ -2057,14 +2066,19 @@ export async function runWithModelFallback<T>(params: {
  */
 function describeUnavailableMediaProvider(params: {
   provider: string;
+  modelId?: string;
   authStore: ReturnType<typeof ensureAuthProfileStore>;
   profileIds: string[];
   now: number;
 }): { reason: FailoverReason; error: string; until?: number } {
   const reason =
-    resolveProfilesUnavailableReason({ store: params.authStore, profileIds: params.profileIds, now: params.now }) ??
-    "unknown";
-  const soonest = getSoonestCooldownExpiry(params.authStore, params.profileIds);
+    resolveProfilesUnavailableReason({
+      store: params.authStore,
+      profileIds: params.profileIds,
+      modelId: params.modelId,
+      now: params.now,
+    }) ?? "unknown";
+  const soonest = getSoonestCooldownExpiry(params.authStore, params.profileIds, params.modelId, params.now);
   const until = soonest !== null && Number.isFinite(soonest) ? { until: soonest } : {};
   if (isPersistentProviderAuthReason(reason)) {
     return { reason, error: `Provider ${params.provider} has ${reason} issue (skipping all models)`, ...until };
@@ -2155,6 +2169,7 @@ export async function runWithImageModelFallback<T>(params: {
           cfg: params.cfg,
           store: authStore,
           provider: candidate.provider,
+          modelId: candidate.model,
           routableFor: params.kind,
           use: onPurpose ? "on-purpose" : allowed ? "allowed" : "automatic",
         })
@@ -2169,10 +2184,13 @@ export async function runWithImageModelFallback<T>(params: {
       continue;
     }
     const profileIds = ordered.order;
-    const availableProfileIds = authStore ? profileIds.filter((id) => !isProfileInCooldown(authStore, id)) : [];
+    const availableProfileIds = authStore
+      ? profileIds.filter((id) => !isProfileUnavailableForModel(authStore, id, candidate.model))
+      : [];
     if (authStore && profileIds.length > 0 && availableProfileIds.length === 0 && i < candidates.length - 1) {
       const unavailable = describeUnavailableMediaProvider({
         provider: candidate.provider,
+        modelId: candidate.model,
         authStore,
         profileIds,
         now: Date.now(),
