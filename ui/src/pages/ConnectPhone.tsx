@@ -125,7 +125,12 @@ export default function ConnectPhone() {
   const withdraw = useCallback(() => {
     const current = live.current;
     live.current = null;
-    if (current && !current.approved) void api.withdrawDeviceCode(current.code).catch(() => undefined);
+    // Best effort: a code not taken back still runs out in five minutes.
+    if (current && !current.approved) {
+      void Promise.resolve()
+        .then(() => api.withdrawDeviceCode(current.code))
+        .catch(() => undefined);
+    }
   }, [api]);
   useEffect(() => withdraw, [withdraw]);
 
