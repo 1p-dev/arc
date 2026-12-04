@@ -108,6 +108,26 @@ export async function runContextSearchFanOut(
 }
 
 /**
+ * Resolve one authorised Fold source's root and Memory Space provenance by its
+ * exact `ContextSource.id` (never by display slug alone, since distinct sources
+ * can share a slug across endpoints or projects).
+ */
+function foldRootForSource(
+  source: ContextSource,
+  resourceSnapshot: ContextSourceResourceSnapshot,
+): { root: FoldRootLocation | undefined; memorySpace: boolean } {
+  const slug = foldSourceSlug(source);
+  const indexedRoot = resourceSnapshot.memoryProvenanceBySourceId?.get(source.id)?.indexedRoot;
+  if (indexedRoot) {
+    return { root: { kind: "local", path: indexedRoot }, memorySpace: true };
+  }
+  return {
+    root: foldRootLocations([{ slug, config: source.config }], new Map()).get(slug),
+    memorySpace: false,
+  };
+}
+
+/**
  * The Fold source a `read` may open, and where its files are on this host, or
  * null. The same effective-source resolution and project scope a search runs,
  * asked about one source, so a read never reaches a source the caller could
@@ -115,26 +135,28 @@ export async function runContextSearchFanOut(
  * caller's own searchable Memory Spaces (which a search always includes).
  * `ref` is a source id or the `fold:<slug>` a ranked row names. `root` is the
  * folder the source's paths are relative to (a Memory Space's indexed
- * `memory` folder), as the search's Roots block names it.
+ * `memory` folder), as the search's Roots block names it; `memorySpace` is
+ * true when `root` comes from Memory Space provenance bound to `source.id`.
  */
 export function resolveReadableFoldSource(
   agentId: string,
   ref: string,
   projectId?: string,
-): { source: ContextSource; root: FoldRootLocation | undefined } | null {
+): { source: ContextSource; root: FoldRootLocation | undefined; memorySpace?: boolean } | null {
   const { registeredSources, projectScope, resourceSnapshot, own } = chatSearchScope(agentId, projectId);
   // A source id, its tag, a memory space's ref or an older form of naming it.
   const named = new Set(sourceIdsForCall([ref], registeredSources));
   const matches = registeredSources.filter(
     (source) => source.type === "fold" && (named.has(source.id) || foldSourceTag(source) === ref),
   );
-  const withRoot = (source: ContextSource) => ({
-    source,
-    root: foldRootLocations(
-      [{ slug: foldSourceSlug(source), config: source.config }],
-      resourceSnapshot.memoryProvenanceByFoldSlug,
-    ).get(foldSourceSlug(source)),
-  });
+  const withRoot = (source: ContextSource) => {
+    const { root, memorySpace } = foldRootForSource(source, resourceSnapshot);
+    return {
+      source,
+      root,
+      ...(memorySpace ? { memorySpace: true } : {}),
+    };
+  };
   for (const source of matches) {
     if (own.includes(source.id)) {
       return withRoot(source);
@@ -175,8 +197,7 @@ export function operatorReadableFoldSource(
     buildContextSearchResourceScope(undefined, DEFAULT_AGENT_ID),
     registered,
   );
-  const slug = foldSourceSlug(source);
-  const root = foldRootLocations([{ slug, config: source.config }], snapshot.memoryProvenanceByFoldSlug).get(slug);
+  const { root } = foldRootForSource(source, snapshot);
   const spaceRef = spaceRefsBySource([source]).get(source.id);
   return { source, root, ...(spaceRef ? { spaceRef } : {}) };
 }
@@ -184,18 +205,14 @@ export function operatorReadableFoldSource(
 function foldRootsForIds(
   ids: readonly string[],
   registeredSources: readonly ContextSource[],
-  memoryProvenanceByFoldSlug: ContextSourceResourceSnapshot["memoryProvenanceByFoldSlug"],
+  resourceSnapshot: ContextSourceResourceSnapshot,
 ): Map<string, FoldRootLocation> {
   const sources = ids.flatMap((id) => registeredSources.filter((source) => source.id === id && source.type === "fold"));
-  const bySlug = foldRootLocations(
-    sources.map((source) => ({ slug: foldSourceSlug(source), config: source.config })),
-    memoryProvenanceByFoldSlug,
-  );
   const roots = new Map<string, FoldRootLocation>();
   for (const source of sources) {
-    const location = bySlug.get(foldSourceSlug(source));
-    if (location) {
-      roots.set(source.id, location);
+    const { root } = foldRootForSource(source, resourceSnapshot);
+    if (root) {
+      roots.set(source.id, root);
     }
   }
   return roots;
@@ -223,7 +240,7 @@ export function chatSearchableFoldSources(
   const ids = [...new Set([...own, ...automatic.allowedSourceIds])];
   return {
     ids,
-    roots: foldRootsForIds(ids, registeredSources, resourceSnapshot.memoryProvenanceByFoldSlug),
+    roots: foldRootsForIds(ids, registeredSources, resourceSnapshot),
   };
 }
 
@@ -253,5 +270,5 @@ export function chatReadableFoldRoots(agentId: string, projectId?: string): Map<
         ).allowedSourceIds
       : [];
   const ids = [...new Set([...own, ...automatic.allowedSourceIds, ...allowedNamedOnly])];
-  return foldRootsForIds(ids, registeredSources, resourceSnapshot.memoryProvenanceByFoldSlug);
+  return foldRootsForIds(ids, registeredSources, resourceSnapshot);
 }
