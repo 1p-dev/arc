@@ -285,7 +285,7 @@ describe("reading and mode navigation", () => {
     expect(codex.getAttribute("href")).toBe("/admin/harnesses/codex");
     expect(await screen.findByRole("link", { name: "aider" })).toHaveAttribute("href", "/admin/harnesses/aider");
     expect(screen.getByRole("link", { name: "Gemini CLI" })).toHaveAttribute("href", "/admin/harnesses/gemini");
-    expect(screen.getByRole("link", { name: "Antigravity" })).toHaveAttribute("href", "/admin/harnesses/antigravity");
+    expect(screen.getByRole("link", { name: "Antigravity CLI" })).toHaveAttribute("href", "/admin/harnesses/antigravity");
   });
 });
 

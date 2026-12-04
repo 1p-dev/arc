@@ -211,7 +211,7 @@ describe("Admin Harnesses two-mode UI & LLM Endpoints tab", () => {
       </MemoryRouter>,
     );
 
-    await screen.findByText("host.example.com-wsl");
+    await screen.findAllByText("host.example.com-wsl");
     expect(container.querySelector('[data-harness-mode="machine-signed-in"]')).not.toBeNull();
     expect(container.querySelector("[data-harness-machines]")).not.toBeNull();
     expect(container.querySelector("[data-harness-pool-binding]")).toBeNull();
