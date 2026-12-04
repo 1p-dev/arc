@@ -15,7 +15,10 @@ const out = path.resolve(process.argv[3] ?? "honest-picker-shots");
 mkdirSync(out, { recursive: true });
 const errors = [];
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-gpu"] });
+const browser = await chromium.launch({
+  ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}),
+  args: ["--no-sandbox", "--disable-gpu"],
+});
 
 async function shoot(page, name) {
   const file = path.join(out, `${name}.png`);
@@ -33,6 +36,15 @@ async function openPage(label, urlPath, size, mobile) {
     deviceScaleFactor: 2,
   });
   const page = await context.newPage();
+  // Fulfill fake-gallery avatar requests with a tiny inline SVG so no live gateway is needed
+  // and real app console errors remain strictly zero.
+  await page.route("**/__avatars__/**", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" rx="16" fill="#6366f1"/></svg>',
+    }),
+  );
   // Freeze wall clock to 2026-12-04T02:00:00Z so the "Cooling until ..." badge is deterministic.
   await page.addInitScript(() => {
     const fixedNow = new Date("2026-12-04T02:00:00Z").getTime();
@@ -73,6 +85,7 @@ async function openPage(label, urlPath, size, mobile) {
     false,
   );
   console.log(`desktop-light trigger: ${(await trigger.innerText()).replace(/\s+/g, " ")}`);
+  await shoot(page, "p2-3-desktop-light-new-chat-chip");
   await trigger.click();
   const dialog = page.getByRole("dialog", { name: "Choose a model" });
   await dialog.waitFor();
@@ -86,7 +99,7 @@ async function openPage(label, urlPath, size, mobile) {
   await context.close();
 }
 
-// 2. Desktop dark + light composer notices: temporaryFallback preserving pin + repinNotice + modelRefused on idle Use.
+// 2. Desktop dark composer + modal: temporaryFallback preserving pin + repinNotice + modelRefused on idle Use.
 {
   const { context, page, trigger } = await openPage(
     "desktop-dark-notices",
@@ -103,6 +116,12 @@ async function openPage(label, urlPath, size, mobile) {
   await dialog.locator("[data-model-use]").click();
   await sleep(600);
   await page.locator("[data-model-refusal-notice]").first().waitFor({ state: "visible", timeout: 10_000 });
+  // Dismiss the floating Sonner toast if visible so the composer trigger chip stays unobstructed in the shot.
+  const toastClose = page.locator("[data-sonner-toast] button[data-close-button]").first();
+  if (await toastClose.isVisible().catch(() => false)) {
+    await toastClose.click().catch(() => {});
+    await sleep(250);
+  }
   console.log(`desktop-dark composer trigger after refusal: ${(await trigger.innerText()).replace(/\s+/g, " ")}`);
   await shoot(page, "p2-3-desktop-dark-composer-refusal-and-repin");
 

@@ -296,6 +296,11 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
   const tempFallbackNotice = ctx?.temporaryFallback?.active ? ctx.temporaryFallback : null;
   const [tempFbProvider, tempFbModelId] = splitModelRef(tempFallbackNotice?.fallbackModel ?? null);
   const tempFallbackLookup = useSingleModelLookup(tempFbProvider, tempFbModelId);
+  const repinRaw = ctx?.repinNotice ?? null;
+  const [repinOldProvider, repinOldId] = splitModelRef(repinRaw?.oldModel ?? null);
+  const [repinNewProvider, repinNewId] = splitModelRef(repinRaw?.newModel ?? null);
+  const repinOldLookup = useSingleModelLookup(repinOldProvider, repinOldId);
+  const repinNewLookup = useSingleModelLookup(repinNewProvider, repinNewId);
 
   const routeThinking = ctx?.routeThinking ?? null;
   const routedEntryEfforts = ctx?.routedEntryEfforts ?? null;
@@ -448,14 +453,17 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
   }, [effectiveModel, label, tempFallbackLookup.model, tempFallbackNotice]);
 
   const repinNotice = useMemo(() => {
-    const raw = ctx?.repinNotice ?? null;
-    if (!raw) return null;
+    if (!repinRaw) return null;
     return {
-      ...raw,
-      oldLabel: formatModelRefLabel(raw.oldModel),
-      newLabel: formatModelRefLabel(raw.newModel),
+      ...repinRaw,
+      oldLabel: repinOldLookup.model
+        ? sanitizeUiModelLabel(displayModelName(repinOldLookup.model))
+        : formatModelRefLabel(repinRaw.oldModel),
+      newLabel: repinNewLookup.model
+        ? sanitizeUiModelLabel(displayModelName(repinNewLookup.model))
+        : formatModelRefLabel(repinRaw.newModel),
     };
-  }, [ctx?.repinNotice]);
+  }, [repinNewLookup.model, repinOldLookup.model, repinRaw]);
 
   if (!ctx) return null;
   if (onHarness) {
