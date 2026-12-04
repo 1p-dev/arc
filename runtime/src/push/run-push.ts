@@ -217,6 +217,8 @@ export function createRunPushService(deps: RunPushDeps): RunPushService {
   /** Why the relay refused a Live Activity's push, once it has: then they are not sent through it. */
   let relayRefusesActivities: string | undefined;
   let relayLongTokenSaid = false;
+  /** `${deviceId}:${family}` keys already warned about while their family is off. */
+  const unconfiguredLogged = new Set<string>();
 
   const forgetOld = (nowMs: number) => {
     for (const [chatId, run] of followed) {
@@ -266,10 +268,28 @@ export function createRunPushService(deps: RunPushDeps): RunPushService {
     onGone: () => Promise<unknown>,
     step: boolean,
   ): Promise<SendResult> => {
+    const familyKey = `${target.deviceId}:${message.family}`;
     const sender = await deps.providers.resolve(message.family);
     if (!sender.ok) {
+      if (!unconfiguredLogged.has(familyKey)) {
+        if (unconfiguredLogged.size >= RUN_PUSH_SKIPPED_MAX) {
+          const oldest = unconfiguredLogged.values().next().value;
+          if (oldest !== undefined) {
+            unconfiguredLogged.delete(oldest);
+          }
+        }
+        unconfiguredLogged.add(familyKey);
+        deps.log.warn("run status push skipped: push family is not configured", {
+          evt: "push-run-family-off",
+          device: target.deviceId,
+          family: message.family,
+          kind: target.kind,
+          reason: sender.error.slice(0, 200),
+        });
+      }
       return "failed";
     }
+    unconfiguredLogged.delete(familyKey);
     const transport = sender.value.transport;
     const activity = message.family === "apns" && message.pushType === "liveactivity";
     if (activity && transport === "relay") {

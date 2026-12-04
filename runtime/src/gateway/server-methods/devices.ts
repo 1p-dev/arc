@@ -19,6 +19,8 @@ import {
   rotateDeviceToken,
   summarizeDeviceTokens,
 } from "../../infra/device-pairing.js";
+import { peekProcessPushService } from "../../push/process.js";
+import type { DevicePushStatus } from "../../push/service.js";
 import { normalizeDeviceAuthScopes } from "../../shared/device-auth.js";
 import { resolveShownDeviceName } from "../../shared/device-name.js";
 import { resolveMissingRequestedScope } from "../../shared/operator-scope-compat.js";
@@ -60,6 +62,7 @@ function isReservedGatewayDevice(deviceId: string, reservedDeviceId: string): bo
 type PairedDeviceLiveFlags = {
   connected: boolean;
   stale: boolean;
+  pushStatus?: DevicePushStatus;
 };
 
 function redactPairedDevice(
@@ -84,7 +87,7 @@ function redactPairedDevice(
       displayName: PLAYER_ONE_INTERNAL_NETWORK_DEVICE_NAME,
       tokens: summarizeDeviceTokens(tokens), // secret-scan-ok -- summaries omit token values
       reserved: true,
-      ...(live ? { ...live, stale: false } : {}),
+      ...(live ? { connected: live.connected, stale: false } : {}),
     };
   }
   return {
@@ -145,6 +148,15 @@ export const deviceHandlers: GatewayRequestHandlers = {
     const connectedDeviceIds = context.listConnectedDeviceIds();
     const shownNames = buildShownNameIndex(list.paired, reservedDeviceId);
     const now = Date.now();
+    let pushStatuses: ReadonlyMap<string, DevicePushStatus> = new Map();
+    const pushService = peekProcessPushService();
+    if (pushService?.devicePushStatus) {
+      try {
+        pushStatuses = await pushService.devicePushStatus();
+      } catch {
+        // Push status is advisory; never fail device listing if push state cannot be read.
+      }
+    }
     respond(
       true,
       {
@@ -164,9 +176,11 @@ export const deviceHandlers: GatewayRequestHandlers = {
         ),
         paired: list.paired.map((device) => {
           const connected = connectedDeviceIds.has(device.deviceId);
+          const pushStatus = pushStatuses.get(device.deviceId);
           return redactPairedDevice(device, reservedDeviceId, {
             connected,
             stale: isPairedDeviceStale({ device, connected, now }),
+            ...(pushStatus ? { pushStatus } : {}),
           });
         }),
       },
