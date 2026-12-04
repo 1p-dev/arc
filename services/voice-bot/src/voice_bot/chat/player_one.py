@@ -8,10 +8,12 @@ from openai import AsyncOpenAI
 from pipecat.services.openai.base_llm import OpenAILLMSettings
 from pipecat.services.openai.llm import OpenAILLMService
 
+from voice_bot.camera import CameraFrameTracker, with_camera_frame
 from voice_bot.config import AppConfig
 from voice_bot.models import SessionDescriptor
 from voice_bot.wire import (
     TUNNEL_API_KEY,
+    VOICE_CAMERA_HEADER,
     VOICE_RESUME_HEADER,
     VOICE_RESUME_HEARD_HEADER,
     gateway_headers,
@@ -71,6 +73,8 @@ class TunnelLLMService(OpenAILLMService):
         self._gateway_id = gateway_id
         self._interrupting = False
         self._resume_heard: str | None = None
+        # The caller's camera, while it is on (camera.py): its latest still rides with the next turn.
+        self.camera = CameraFrameTracker()
         super().__init__(**kwargs)
 
     def set_resume_heard(self, heard: str | None) -> None:
@@ -80,6 +84,15 @@ class TunnelLLMService(OpenAILLMService):
     def build_chat_completion_params(self, params_from_context):
         params = super().build_chat_completion_params(params_from_context)
         headers = resume_headers(params.get("messages"), self._resume_heard)
+        camera = getattr(self, "camera", None)
+        # Only a fresh turn carries a still: a resume runs on the runtime's typed
+        # entry, never on these messages, so a still there is unused base64 on
+        # the tunnel, and one the runtime cannot read would fail the resume.
+        if not headers and camera is not None and params.get("messages"):
+            messages = params["messages"]
+            params["messages"] = with_camera_frame(messages, camera.fresh())
+            if params["messages"] is not messages:
+                headers = {VOICE_CAMERA_HEADER: "1"}
         if headers:
             params["extra_headers"] = {**(params.get("extra_headers") or {}), **headers}
         return params
