@@ -14,13 +14,14 @@ import {
 import { normalizeCliProxyBaseUrl } from "./cliproxy-wire.js";
 import { isDiscoverableProvider } from "./discoverable-routers.js";
 import { emitCatalogChanged, emitProviderCredentialRefused } from "./events.js";
-import { unnamedRouterAccountRefs } from "./router-account-names.js";
+import { unnamedRouterAccountRefs } from "../auth-profiles/adapter-naming.js";
 import { discoverRouterClaudeModelNames } from "./router-claude-names.js";
 import { clearDiscoveredModelMetadata, retainDiscoveredModelIds } from "./router-feature-carry.js";
 import { clearRouterManagementViews, setRouterManagementView } from "./router-management-view.js";
 import type { RouterClaudeListedName } from "./router-model-names.js";
 import { dropRouterPrefixedCopies } from "./router-prefixed-ids.js";
 import type { DiscoveredRouterModelRaw, RouterManagementView } from "./router-provider.types.js";
+import type { VirtualAccountSnapshot } from "./virtual-account-adapter.js";
 import { type ProviderRecord, readProviders } from "./store.js";
 
 const log = createSubsystemLogger("providers-discovery");
@@ -471,54 +472,58 @@ async function readManagementView(
   }
 }
 
-/** Names unnamed accounts behind a consented router after a management read (router accounts rework, slice 6); never throws. */
+/** Names unnamed accounts behind a consented adapter connection after a management read; never throws. */
 async function autoNameAccounts(
   providerId: string,
   view: RouterManagementView | undefined,
   autoName?: (providerId: string, view: RouterManagementView | undefined) => Promise<RouterManagementView | undefined>,
-): Promise<RouterManagementView | undefined> {
+): Promise<{ view: RouterManagementView | undefined; snapshots?: readonly VirtualAccountSnapshot[] }> {
   if (!view) {
-    return undefined;
+    return { view: undefined };
   }
   try {
     if (autoName) {
-      return await autoName(providerId, view);
+      return { view: await autoName(providerId, view) };
     }
-    // Tests inject autoName; the real job reads providers.db, Vault and writes to the router.
+    // Tests inject autoName; the real job reads providers.db, Vault and writes to the adapter.
     if (process.env.VITEST || process.env.NODE_ENV === "test") {
-      return view;
+      return { view };
     }
     if (unnamedRouterAccountRefs(view).length === 0) {
-      return view;
+      return { view };
     }
-    const { autoNameRouterAccountsAfterRead } = await import("./router-accounts/name.runtime.js");
-    return await autoNameRouterAccountsAfterRead(providerId, view);
+    const { autoNameAdapterAccountsAfterRead } = await import("../auth-profiles/adapter-naming.js");
+    return await autoNameAdapterAccountsAfterRead(providerId, view);
   } catch (err) {
-    log.warn(`router auto-naming failed for ${providerId}: ${err instanceof Error ? err.message : String(err)}`);
-    return view;
+    log.warn(`adapter auto-naming failed for ${providerId}: ${err instanceof Error ? err.message : String(err)}`);
+    return { view };
   }
 }
 
-/** Brings the router's derived accounts in line with the read; a failed read changes nothing. Never throws. */
+/** Brings the adapter's virtual accounts in line with the read; a failed read changes nothing. Never throws. */
 async function syncDerivedAccounts(
   providerId: string,
   view: RouterManagementView | undefined,
   sync?: (providerId: string, view: RouterManagementView | undefined) => Promise<void>,
+  snapshots?: readonly VirtualAccountSnapshot[],
 ): Promise<void> {
   try {
     if (sync) {
       await sync(providerId, view);
       return;
     }
-    // Tests inject the sync; the real one writes the account store.
+    // Tests inject the sync; the real one reconciles auth-profiles.json + Default Pool via VirtualAccountAdapter.
     if (!view || process.env.VITEST || process.env.NODE_ENV === "test") {
       return;
     }
-    const { syncRouterDerivedProfiles } = await import("./router-derived-sync.runtime.js");
-    await syncRouterDerivedProfiles({ provider: providerId, view });
+    const { syncAdapterAccounts } = await import("../auth-profiles/adapter-sync.js");
+    await syncAdapterAccounts({
+      provider: providerId,
+      ...(snapshots ? { snapshots } : { fallbackView: view }),
+    });
   } catch (err) {
     log.warn(
-      `router derived accounts sync failed for ${providerId}: ${err instanceof Error ? err.message : String(err)}`,
+      `adapter accounts sync failed for ${providerId}: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
 }
@@ -610,11 +615,12 @@ export function refreshProviderDiscovery(opts?: {
               }
             } else {
               outcomes.set(rec.id, "ok");
-              // Adapter Name job (router accounts rework, slice 6): name unnamed accounts once under connect consent.
-              const view = await autoNameAccounts(rec.id, mgmt.view, opts?.autoName);
+              // Adapter Name job: name unnamed accounts once under connect consent via VirtualAccountAdapter.nameAccounts.
+              const namedOutcome = await autoNameAccounts(rec.id, mgmt.view, opts?.autoName);
+              const view = namedOutcome.view;
               setRouterManagementView(rec.id, view);
-              // One Arc account per account behind it that carries a prefix (router full integration, S3).
-              await syncDerivedAccounts(rec.id, view, opts?.syncDerived);
+              // Reconcile virtual accounts (`<upstream>:via:<adapter>:<prefix>`) + Default Pool.
+              await syncDerivedAccounts(rec.id, view, opts?.syncDerived, namedOutcome.snapshots);
               // Without it, the router's names for its Claude ids come from its Claude-shaped list (B-4).
               const claudeListed =
                 view || !discover.claudeNames || !rec.baseUrl
@@ -645,9 +651,10 @@ export function refreshProviderDiscovery(opts?: {
           const mgmt = await readManagementView(rec.id, opts?.readManagement, forceManagementRead, true, opts?.now);
           if (mgmt.status === "ok" && mgmt.view) {
             outcomes.set(rec.id, "ok");
-            const view = await autoNameAccounts(rec.id, mgmt.view, opts?.autoName);
+            const namedOutcome = await autoNameAccounts(rec.id, mgmt.view, opts?.autoName);
+            const view = namedOutcome.view;
             setRouterManagementView(rec.id, view);
-            await syncDerivedAccounts(rec.id, view, opts?.syncDerived);
+            await syncDerivedAccounts(rec.id, view, opts?.syncDerived, namedOutcome.snapshots);
             changed = true;
           } else if (mgmt.status === "cached") {
             outcomes.set(rec.id, "ok");

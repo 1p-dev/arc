@@ -10,9 +10,9 @@
  * - `routers.panel.sync`: Operator-only forced discovery & management sync for one router (T-1203).
  */
 
+import type { RouterNamingResult } from "../../agents/auth-profiles/adapter-naming.js";
 import { syncRouterProviderDiscoveryNow } from "../../agents/providers/discovery-cache.js";
 import { emitCatalogChanged } from "../../agents/providers/events.js";
-import type { RouterNamingResult } from "../../agents/providers/router-account-naming.js";
 import { getProvider, upsertProvider, type ProviderRecord } from "../../agents/providers/store.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
@@ -115,8 +115,8 @@ export interface RouterPanelRpcDeps {
 }
 
 async function nameThroughRuntime(provider: string, params: { by: string }): Promise<RouterNamingResult> {
-  const { nameRouterAccounts } = await import("../../agents/providers/router-account-naming.runtime.js");
-  return await nameRouterAccounts(provider, { ...params, grantConsent: true });
+  const { nameAdapterAccounts } = await import("../../agents/auth-profiles/adapter-naming.js");
+  return await nameAdapterAccounts(provider, { ...params, grantConsent: true });
 }
 
 async function syncRouterThroughRuntime(provider: string): Promise<{ read: "ok" | "failed" }> {

@@ -296,3 +296,72 @@ export function clearMigratedModelRefs(): void {
   handle.db.exec(`DELETE FROM migrated_model_refs`);
   handle.bump();
 }
+
+// ── Idempotent virtual-account migration marker ─────────────────────────────
+
+export const VIRTUAL_ACCOUNT_MIGRATION_V1_KEY = "virtualAccountMigrationV1";
+
+export type VirtualAccountMigrationMarker = {
+  version: 1;
+  completedAt: number;
+  migratedCount: number;
+};
+
+/** Read the idempotent `virtualAccountMigrationV1` completion marker from `routing_settings`. */
+export function readVirtualAccountMigrationMarker(): VirtualAccountMigrationMarker | undefined {
+  const handle = openRoutingStoreHandle();
+  if (!handle) {
+    return undefined;
+  }
+  const row = handle.stmt(`SELECT value_json FROM routing_settings WHERE key = ?`).get(
+    VIRTUAL_ACCOUNT_MIGRATION_V1_KEY,
+  ) as { value_json: string } | undefined;
+  if (!row?.value_json) {
+    return undefined;
+  }
+  try {
+    const parsed = JSON.parse(row.value_json) as unknown;
+    if (
+      parsed &&
+      typeof parsed === "object" &&
+      !Array.isArray(parsed) &&
+      (parsed as Record<string, unknown>).version === 1
+    ) {
+      const rec = parsed as Record<string, unknown>;
+      return {
+        version: 1,
+        completedAt: typeof rec.completedAt === "number" && Number.isFinite(rec.completedAt) ? rec.completedAt : 0,
+        migratedCount:
+          typeof rec.migratedCount === "number" && Number.isFinite(rec.migratedCount) ? rec.migratedCount : 0,
+      };
+    }
+  } catch {
+    // corrupt marker treated as absent so migration can verify cleanly
+  }
+  return undefined;
+}
+
+/** Persist the idempotent `virtualAccountMigrationV1` marker in `routing_settings`. */
+export function writeVirtualAccountMigrationMarker(marker: VirtualAccountMigrationMarker): void {
+  const handle = openRoutingStoreHandle();
+  if (!handle) {
+    throw new Error("routing store unavailable");
+  }
+  handle.db
+    .prepare(
+      `INSERT INTO routing_settings (key, value_json) VALUES (?, ?)
+       ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+    )
+    .run(VIRTUAL_ACCOUNT_MIGRATION_V1_KEY, JSON.stringify(marker));
+  handle.bump();
+}
+
+/** Test isolation only: clear the `virtualAccountMigrationV1` marker. */
+export function clearVirtualAccountMigrationMarkerForTests(): void {
+  const handle = openRoutingStoreHandle();
+  if (!handle) {
+    return;
+  }
+  handle.db.prepare(`DELETE FROM routing_settings WHERE key = ?`).run(VIRTUAL_ACCOUNT_MIGRATION_V1_KEY);
+  handle.bump();
+}

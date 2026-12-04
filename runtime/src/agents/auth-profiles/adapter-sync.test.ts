@@ -1,0 +1,586 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  listConnectedRouterIds,
+  resetRouterBackgroundSyncForTests,
+  runRouterBackgroundSync,
+} from "../../gateway/router-panel/background-sync.js";
+import { lastAccountProvider } from "../../gateway/server-methods/disconnect-references.js";
+import { clearRouterManagementViews } from "../providers/router-management-view.js";
+import type { ProviderRecord } from "../providers/store.js";
+import {
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+  type AdapterConnectionContext,
+  type VirtualAccountAdapter,
+  type VirtualAccountSnapshot,
+} from "../providers/virtual-account-adapter.js";
+import { clearVirtualAccountModelEffortsForTests, getVirtualAccountModelEfforts } from "../providers/virtual-account-models.js";
+import {
+  clearVirtualAccountMigrationMarkerForTests,
+} from "../routing/migration-redirects.js";
+import { readDefaultAccountPool, writeAccountPool } from "../routing/pools-store.js";
+import { closeRoutingStore, setRoutingDbPathForTests } from "../routing/store.js";
+import {
+  autoNameAdapterAccountsAfterRead,
+  nameAdapterAccounts,
+  planAdapterAccountNames,
+  resetAdapterAutoNamingForTests,
+  resetAdapterNamingForTests,
+} from "./adapter-naming.js";
+import {
+  applyAdapterAccountsToStore,
+  notifyAdapterOnDisconnect,
+  syncAdapterAccounts,
+  virtualAccountProfilesOf,
+} from "./adapter-sync.js";
+import { handleOnboardAuthRemove, ROUTER_DERIVED_REMOVE_REFUSED } from "./auth-remove.js";
+import { resetVirtualAccountMigrationForTests } from "./migrate-virtual-accounts.js";
+import { deleteAuthProfilesForProvider } from "./profiles.js";
+import { readAccountPlace } from "./routability.js";
+import { clearRuntimeAuthProfileStoreSnapshots } from "./store.js";
+import type { AuthProfileStore, VirtualAccountCredential } from "./types.js";
+
+const KEY_REF = { source: "vault" as const, provider: "player-one" as const, id: "item-cliproxy-client" };
+const NOW = Date.parse("2026-12-04T02:00:00Z");
+
+function makeAdapter(overrides: Partial<VirtualAccountAdapter> = {}): VirtualAccountAdapter {
+  return {
+    id: "cliproxy",
+    listAccounts: async () => [],
+    nameAccounts: async () => ({ ok: true, results: [] }),
+    prepareRequest: () => null,
+    fetchAccountUsage: async () => ({ provider: "cliproxy", displayName: "CLIProxyAPI", windows: [] }),
+    classifyError: (_conn, _acc, err) => ({
+      kind: "upstream_error",
+      retryable: false,
+      reason: err.message ?? "err",
+      trace: { connectionProfileId: "cliproxy:default" },
+    }),
+    connectionHealth: () => ({ healthy: true }),
+    onDisconnect: async () => {},
+    ...overrides,
+  };
+}
+
+function claudeSnapshot(overrides: Partial<VirtualAccountSnapshot> = {}): VirtualAccountSnapshot {
+  return {
+    provider: "anthropic",
+    accountKind: "subscription",
+    ref: "ref-claude-1",
+    prefix: "a1",
+    servedModels: ["claude-sonnet-5-5", "claude-opus-5-5"],
+    servedKinds: ["chat", "image-description", "pdf-reading"],
+    display: { email: "claude@example.com", plan: "max", status: "active" },
+    label: "CLIProxyAPI",
+    observedAt: NOW,
+    ...overrides,
+  };
+}
+
+function codexSnapshot(overrides: Partial<VirtualAccountSnapshot> = {}): VirtualAccountSnapshot {
+  return {
+    provider: "openai-codex",
+    accountKind: "subscription",
+    ref: "ref-codex-6",
+    prefix: "a6",
+    servedModels: ["gpt-6.2-sol", "gpt-image-2"],
+    servedKinds: ["chat", "image-description", "pdf-reading", "image-generation"],
+    display: { email: "codex@example.com", plan: "plus", status: "active" },
+    label: "CLIProxyAPI",
+    observedAt: NOW,
+    ...overrides,
+  };
+}
+
+function openaiApiSnapshot(overrides: Partial<VirtualAccountSnapshot> = {}): VirtualAccountSnapshot {
+  return {
+    provider: "openai",
+    accountKind: "api",
+    ref: "ref-openai-key-7",
+    prefix: "a7",
+    servedModels: ["gpt-5"],
+    servedKinds: ["chat", "judgement", "image-description", "pdf-reading", "image-generation", "embedding"],
+    display: { status: "active" },
+    label: "CLIProxyAPI",
+    observedAt: NOW,
+    ...overrides,
+  };
+}
+
+function antigravitySnapshot(overrides: Partial<VirtualAccountSnapshot> = {}): VirtualAccountSnapshot {
+  return {
+    provider: "google-antigravity",
+    accountKind: "subscription",
+    ref: "ref-ag-8",
+    prefix: "a8",
+    servedModels: ["gemini-4-neon"],
+    servedKinds: ["chat", "image-description", "pdf-reading"],
+    wireModelIds: { "gemini-4-neon": "gemini-4-neon-xhigh" },
+    modelEfforts: { "gemini-4-neon": { levels: ["low", "medium", "high", "xhigh"], zeroAllowed: false } },
+    display: { status: "active" },
+    label: "CLIProxyAPI",
+    observedAt: NOW,
+    ...overrides,
+  };
+}
+
+describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
+  let tmpDir: string;
+  let agentDir: string;
+  let authPath: string;
+  let routingDbPath: string;
+  let prevSingleStore: string | undefined;
+
+  beforeEach(() => {
+    prevSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+    process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "p2-1-adapter-sync-"));
+    agentDir = path.join(tmpDir, "agent");
+    fs.mkdirSync(agentDir, { recursive: true });
+    authPath = path.join(agentDir, "auth-profiles.json");
+    routingDbPath = path.join(tmpDir, "routing.db");
+    setRoutingDbPathForTests(routingDbPath);
+    fs.writeFileSync(
+      authPath,
+      JSON.stringify({
+        version: 1,
+        profiles: {
+          "cliproxy:default": { type: "api_key", provider: "cliproxy", keyRef: KEY_REF },
+          "anthropic:direct": { type: "oauth", provider: "anthropic", expires: NOW + 86_400_000 },
+        },
+        accountPlace: {
+          "cliproxy:default": "routable",
+          "anthropic:direct": "routable",
+        },
+      }),
+      "utf8",
+    );
+  });
+
+  afterEach(() => {
+    clearVirtualAccountAdaptersForTests();
+    clearVirtualAccountModelEffortsForTests();
+    clearRouterManagementViews();
+    clearRuntimeAuthProfileStoreSnapshots();
+    clearVirtualAccountMigrationMarkerForTests();
+    resetVirtualAccountMigrationForTests();
+    resetAdapterNamingForTests();
+    resetAdapterAutoNamingForTests();
+    resetRouterBackgroundSyncForTests();
+    closeRoutingStore();
+    setRoutingDbPathForTests(null);
+    if (prevSingleStore === undefined) {
+      delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+    } else {
+      process.env.PLAYER_ONE_AUTH_SINGLE_STORE = prevSingleStore;
+    }
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  const readStore = () => JSON.parse(fs.readFileSync(authPath, "utf8")) as AuthProfileStore;
+
+  it("reconciles <upstream>:via:<adapter>:<prefix>, routes placements by canon accountKind, appends to Default Pool, and sets cliproxy:default not_routable", async () => {
+    // Pre-seed Default Pool with direct account first to prove sync appends without reordering.
+    writeAccountPool(
+      {
+        id: "default",
+        name: "Default Pool",
+        isDefault: true,
+        accountOrder: ["anthropic:direct", "cliproxy:default"],
+        strategy: { kind: "inherit" },
+      },
+      { now: NOW },
+    );
+
+    const adapter = makeAdapter({
+      listAccounts: async () => [claudeSnapshot(), codexSnapshot(), openaiApiSnapshot(), antigravitySnapshot()],
+    });
+    registerVirtualAccountAdapter(adapter);
+
+    const conn: AdapterConnectionContext = {
+      connectionProfileId: "cliproxy:default",
+      providerId: "cliproxy",
+      baseUrl: "http://127.0.0.1:8317/v1",
+      managementRoot: "http://127.0.0.1:8317",
+      managementToken: "mgmt-token", // secret-scan-ok: test fixture
+    };
+    const result = await syncAdapterAccounts({ provider: "cliproxy", agentDir, adapter, conn, now: () => NOW });
+    expect(result?.added).toEqual([
+      "anthropic:via:cliproxy:a1",
+      "openai-codex:via:cliproxy:a6",
+      "openai:via:cliproxy:a7",
+      "google-antigravity:via:cliproxy:a8",
+    ]);
+    expect(result?.unpinnedDefaultOff).toBe(true);
+
+    const store = readStore();
+    // Subscription virtual accounts start routable for their served kinds.
+    expect(readAccountPlace(store, "anthropic:via:cliproxy:a1", "chat")).toBe("routable");
+    expect(readAccountPlace(store, "openai-codex:via:cliproxy:a6", "image-generation")).toBe("routable");
+    expect(readAccountPlace(store, "google-antigravity:via:cliproxy:a8", "chat")).toBe("routable");
+
+    // Canon "api" virtual accounts stay held not_routable until operator consent.
+    expect(readAccountPlace(store, "openai:via:cliproxy:a7", "chat")).toBe("not_routable");
+    expect(store.accountKindPlaces?.["openai:via:cliproxy:a7"]?.stepOpenAt).toBe(NOW);
+
+    // Unpinned router connection `cliproxy:default` placed not_routable by default once synced accounts exist.
+    expect(store.accountPlace?.["cliproxy:default"]).toBe("not_routable");
+
+    // Existing Default Pool order is preserved and new accounts are appended at the end.
+    expect(readDefaultAccountPool()?.accountOrder).toEqual([
+      "anthropic:direct",
+      "cliproxy:default",
+      "anthropic:via:cliproxy:a1",
+      "openai-codex:via:cliproxy:a6",
+      "openai:via:cliproxy:a7",
+      "google-antigravity:via:cliproxy:a8",
+    ]);
+
+    // Model effort definitions cached for synthesized Antigravity models.
+    expect(getVirtualAccountModelEfforts("google-antigravity")?.get("gemini-4-neon")).toEqual({
+      levels: ["low", "medium", "high", "xhigh"],
+      zeroAllowed: false,
+    });
+
+    // If operator explicitly turns cliproxy:default back on, subsequent syncs respect it.
+    store.accountPlace = { ...store.accountPlace, "cliproxy:default": "routable" };
+    fs.writeFileSync(authPath, JSON.stringify(store), "utf8");
+    clearRuntimeAuthProfileStoreSnapshots();
+    const second = await syncAdapterAccounts({ provider: "cliproxy", agentDir, adapter, conn, now: () => NOW + 1000 });
+    expect(second?.unpinnedDefaultOff).toBe(false);
+    expect(readStore().accountPlace?.["cliproxy:default"]).toBe("routable");
+  });
+
+  it("matches by via.ref on 0-model syncs, keeping custom name, pool position, billing, Used-for switches, and Turn off as not_serving", async () => {
+    const adapter = makeAdapter({
+      listAccounts: async () => [claudeSnapshot(), codexSnapshot()],
+    });
+    const conn: AdapterConnectionContext = {
+      connectionProfileId: "cliproxy:default",
+      providerId: "cliproxy",
+      baseUrl: "http://127.0.0.1:8317/v1",
+    };
+    await syncAdapterAccounts({ provider: "cliproxy", agentDir, adapter, conn, now: () => NOW });
+
+    // Operator customizes a1: custom name, pay_per_use billing, Turn off, custom chat place, usage stats.
+    const customized = readStore();
+    customized.profiles["anthropic:via:cliproxy:a1"] = {
+      ...customized.profiles["anthropic:via:cliproxy:a1"],
+      metadata: { displayName: "Work Claude Max" },
+    };
+    customized.ownerBilling = {
+      "anthropic:via:cliproxy:a1": { default: { mode: "pay_per_use", setAt: NOW, by: "operator" } },
+    };
+    customized.operatorDisabled = {
+      "anthropic:via:cliproxy:a1": { setAt: NOW },
+    };
+    customized.accountPlace = {
+      ...customized.accountPlace,
+      "anthropic:via:cliproxy:a1": "not_routable",
+    };
+    customized.agentUse = {
+      "anthropic:via:cliproxy:a1": { allowed: false, setAt: NOW, by: "operator" },
+    };
+    customized.usageStats = {
+      "anthropic:via:cliproxy:a1": { lastUsed: NOW - 1000 },
+    };
+    fs.writeFileSync(authPath, JSON.stringify(customized), "utf8");
+    clearRuntimeAuthProfileStoreSnapshots();
+
+    const poolBefore = readDefaultAccountPool()?.accountOrder;
+
+    // Next sync: a1 reports 0 models and no inferred prefix (matched strictly by via.ref!).
+    const zeroModelAdapter = makeAdapter({
+      listAccounts: async (c) => {
+        expect(c.knownPrefixesByRef?.["ref-claude-1"]).toBe("a1");
+        return [
+          claudeSnapshot({
+            prefix: undefined,
+            servedModels: [],
+            display: { email: "claude@example.com", status: "active" },
+          }),
+          codexSnapshot(),
+        ];
+      },
+    });
+
+    const syncRes = await syncAdapterAccounts({
+      provider: "cliproxy",
+      agentDir,
+      adapter: zeroModelAdapter,
+      conn,
+      now: () => NOW + 5000,
+    });
+    expect(syncRes?.removed).toEqual([]);
+
+    const after = readStore();
+    const a1 = after.profiles["anthropic:via:cliproxy:a1"] as VirtualAccountCredential;
+    expect(a1).toBeDefined();
+    expect(a1.servedModels).toEqual([]);
+    expect(a1.display?.status).toBe("not_serving");
+    expect(a1.metadata?.displayName).toBe("Work Claude Max");
+    expect(after.ownerBilling?.["anthropic:via:cliproxy:a1"]?.default?.mode).toBe("pay_per_use");
+    expect(after.operatorDisabled?.["anthropic:via:cliproxy:a1"]).toEqual({ setAt: NOW });
+    expect(after.accountPlace?.["anthropic:via:cliproxy:a1"]).toBe("not_routable");
+    expect(after.agentUse?.["anthropic:via:cliproxy:a1"]).toEqual({ allowed: false, setAt: NOW, by: "operator" });
+    expect(after.usageStats?.["anthropic:via:cliproxy:a1"]?.lastUsed).toBe(NOW - 1000);
+    expect(readDefaultAccountPool()?.accountOrder).toEqual(poolBefore);
+  });
+
+  it("changes nothing when adapter.listAccounts throws, and cleans Default Pool when an account is removed upstream", async () => {
+    const adapter = makeAdapter({ listAccounts: async () => [claudeSnapshot(), codexSnapshot()] });
+    const conn: AdapterConnectionContext = {
+      connectionProfileId: "cliproxy:default",
+      providerId: "cliproxy",
+      baseUrl: "http://127.0.0.1:8317/v1",
+    };
+    await syncAdapterAccounts({ provider: "cliproxy", agentDir, adapter, conn, now: () => NOW });
+
+    const beforeRaw = fs.readFileSync(authPath, "utf8");
+    const failingAdapter = makeAdapter({
+      listAccounts: async () => {
+        throw new Error("ECONNREFUSED");
+      },
+    });
+    expect(
+      await syncAdapterAccounts({ provider: "cliproxy", agentDir, adapter: failingAdapter, conn, now: () => NOW }),
+    ).toBeUndefined();
+    expect(fs.readFileSync(authPath, "utf8")).toBe(beforeRaw);
+
+    // Upstream removes a6 (codex): removed from auth-profiles.json and Default Pool.
+    const oneLeftAdapter = makeAdapter({ listAccounts: async () => [claudeSnapshot()] });
+    const removedRes = await syncAdapterAccounts({
+      provider: "cliproxy",
+      agentDir,
+      adapter: oneLeftAdapter,
+      conn,
+      now: () => NOW + 10_000,
+    });
+    expect(removedRes?.removed).toEqual(["openai-codex:via:cliproxy:a6"]);
+    expect(readStore().profiles["openai-codex:via:cliproxy:a6"]).toBeUndefined();
+    expect(readDefaultAccountPool()?.accountOrder).not.toContain("openai-codex:via:cliproxy:a6");
+  });
+
+  it("enforces disconnect confirm, invokes adapter.onDisconnect, and removes synced virtual accounts with parent connection", async () => {
+    const onDisconnect = vi.fn(async () => {});
+    const adapter = makeAdapter({
+      listAccounts: async () => [claudeSnapshot(), codexSnapshot()],
+      onDisconnect,
+    });
+    registerVirtualAccountAdapter(adapter);
+    const conn: AdapterConnectionContext = {
+      connectionProfileId: "cliproxy:default",
+      providerId: "cliproxy",
+      baseUrl: "http://127.0.0.1:8317/v1",
+    };
+    await syncAdapterAccounts({ provider: "cliproxy", agentDir, adapter, conn, now: () => NOW });
+
+    const store = readStore();
+    expect(virtualAccountProfilesOf(store, "cliproxy:default").toSorted()).toEqual([
+      "anthropic:via:cliproxy:a1",
+      "openai-codex:via:cliproxy:a6",
+    ]);
+    expect(lastAccountProvider("cliproxy:default", store)).toBe("cliproxy");
+
+    // Disconnecting direct `anthropic` MUST NOT delete `anthropic:via:cliproxy:a1`.
+    const directDel = await deleteAuthProfilesForProvider({ provider: "anthropic", agentDir });
+    expect(directDel.status).toBe("updated");
+    if (directDel.status === "updated") {
+      expect(directDel.removedProfiles).toEqual(["anthropic:direct"]);
+    }
+    expect(readStore().profiles["anthropic:via:cliproxy:a1"]).toBeDefined();
+
+    // Direct notifyAdapterOnDisconnect invokes adapter.onDisconnect.
+    await notifyAdapterOnDisconnect({
+      provider: "cliproxy",
+      connectionProfileId: "cliproxy:default",
+      adapter,
+    });
+    expect(onDisconnect).toHaveBeenCalledTimes(1);
+
+    // Disconnecting `cliproxy` removes parent + all its `:via:cliproxy:*` virtual accounts (and marks them derived).
+    const routerDel = await deleteAuthProfilesForProvider({ provider: "cliproxy", agentDir });
+    expect(routerDel.status).toBe("updated");
+    if (routerDel.status === "updated") {
+      expect(routerDel.removedProfiles.toSorted()).toEqual([
+        "anthropic:via:cliproxy:a1",
+        "cliproxy:default",
+        "openai-codex:via:cliproxy:a6",
+      ]);
+      expect(routerDel.derivedProfiles.toSorted()).toEqual([
+        "anthropic:via:cliproxy:a1",
+        "openai-codex:via:cliproxy:a6",
+      ]);
+    }
+    expect(Object.keys(readStore().profiles)).toEqual([]);
+  });
+
+  it("refuses solo removal of a virtual account in handleOnboardAuthRemove", async () => {
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", keyRef: KEY_REF },
+      },
+    };
+    applyAdapterAccountsToStore(store, {
+      adapterId: "cliproxy",
+      provider: "cliproxy",
+      snapshots: [claudeSnapshot()],
+      now: NOW,
+    });
+    fs.writeFileSync(authPath, JSON.stringify(store), "utf8");
+    clearRuntimeAuthProfileStoreSnapshots();
+
+    // Non-single-store stateDir layout: <stateDir>/agents/main/agent/auth-profiles.json
+    const stateDir = path.join(tmpDir, "state");
+    const mainAgentDir = path.join(stateDir, "agents", "main", "agent");
+    fs.mkdirSync(mainAgentDir, { recursive: true });
+    fs.copyFileSync(authPath, path.join(mainAgentDir, "auth-profiles.json"));
+
+    const res = await handleOnboardAuthRemove({
+      profileId: "anthropic:via:cliproxy:a1",
+      stateDir,
+      log: { info: () => {}, warn: () => {} },
+    });
+    expect(res).toEqual({ ok: false, error: ROUTER_DERIVED_REMOVE_REFUSED });
+  });
+
+  it("generalizes background-sync to iterate any registered VirtualAccountAdapter connection", async () => {
+    const customAdapter = makeAdapter({ id: "custom-router" });
+    registerVirtualAccountAdapter(customAdapter);
+
+    const records: ProviderRecord[] = [
+      {
+        id: "my-custom",
+        type: "custom-router",
+        baseUrl: "http://127.0.0.1:9000/v1",
+        api: "openai-completions",
+        enabled: true,
+        discovery: false,
+        meta: {},
+      },
+      {
+        id: "disabled-custom",
+        type: "custom-router",
+        baseUrl: "http://127.0.0.1:9001/v1",
+        api: "openai-completions",
+        enabled: false,
+        discovery: false,
+        meta: {},
+      },
+    ];
+    expect(listConnectedRouterIds(() => records)).toEqual(["my-custom"]);
+
+    const syncedIds: string[] = [];
+    const pass = await runRouterBackgroundSync({
+      listRouterIds: () => listConnectedRouterIds(() => records),
+      syncRouter: async (id) => {
+        syncedIds.push(id);
+        return { read: "ok" };
+      },
+    });
+    expect(pass).toEqual({ routers: 1, synced: 1, skipped: 0, failed: 0, failedIds: [] });
+    expect(syncedIds).toEqual(["my-custom"]);
+  });
+
+  it("delegates account naming through VirtualAccountAdapter.nameAccounts and skips existing virtual prefixes", async () => {
+    const plan = planAdapterAccountNames({
+      provider: "cliproxy",
+      snapshots: [
+        claudeSnapshot({ ref: "ref-1", prefix: "a1" }),
+        codexSnapshot({ ref: "ref-2", prefix: undefined }),
+        openaiApiSnapshot({ ref: "ref-3", prefix: undefined, servedModels: [] }), // 0-model -> unknown, not named
+      ],
+      nextNumber: 1,
+      storedProfileIds: new Set(["openai-codex:via:cliproxy:a2"]),
+    });
+    expect(plan.refs).toEqual(["ref-2"]);
+    expect(plan.preferredPrefixes).toEqual({ "ref-2": "a3" });
+    expect(plan.nextNumber).toBe(4);
+
+    let listedAfterWrite = false;
+    const nameCalls: Array<{ refs: string[]; preferred?: Readonly<Record<string, string>> }> = [];
+    const adapter = makeAdapter({
+      listAccounts: async () =>
+        listedAfterWrite
+          ? [claudeSnapshot({ ref: "ref-1", prefix: "a1" }), codexSnapshot({ ref: "ref-2", prefix: "a3" })]
+          : [claudeSnapshot({ ref: "ref-1", prefix: "a1" }), codexSnapshot({ ref: "ref-2", prefix: undefined })],
+      nameAccounts: async (conn, refs) => {
+        nameCalls.push({ refs, preferred: conn.preferredPrefixes });
+        listedAfterWrite = true;
+        return { ok: true, results: [{ ref: "ref-2", prefix: "a3", outcome: "named" }] };
+      },
+    });
+    let savedRecord: ProviderRecord | undefined;
+    const providerRecord: ProviderRecord = {
+      id: "cliproxy",
+      type: "cliproxy",
+      baseUrl: "http://127.0.0.1:8317/v1",
+      api: "openai-completions",
+      enabled: true,
+      discovery: true,
+      meta: {
+        routerPanel: {
+          managementKeyVaultItemId: "item-mgmt",
+          nextAccountNumber: 1,
+          namingConsent: { routerRoot: "http://127.0.0.1:8317", managementKeyVaultItemId: "item-mgmt" },
+        },
+      },
+    };
+    const naming = await nameAdapterAccounts(
+      "cliproxy",
+      { by: "operator", grantConsent: true, skipRefresh: true },
+      {
+        getProvider: () => savedRecord ?? providerRecord,
+        saveProvider: (rec) => {
+          savedRecord = rec;
+        },
+        resolveAdapter: () => adapter,
+        resolveKey: async () => ({ ok: true, secret: "mgmt-secret", routerRoot: "http://127.0.0.1:8317" }), // secret-scan-ok: test fixture
+        storedProfileIds: () => new Set(["openai-codex:via:cliproxy:a2"]),
+        now: () => NOW,
+        sleep: async () => {},
+      },
+    );
+    expect(naming.ok).toBe(true);
+    if (naming.ok) {
+      expect(naming.named).toEqual([{ ref: "ref-2", prefix: "a3" }]);
+    }
+    expect(nameCalls).toEqual([{ refs: ["ref-2"], preferred: { "ref-2": "a3" } }]);
+
+    // autoNameAdapterAccountsAfterRead respects missing consent and calls nothing.
+    const unconsentedRecord: ProviderRecord = {
+      ...providerRecord,
+      meta: { routerPanel: { managementKeyVaultItemId: "item-mgmt" } },
+    };
+    const autoNameSpy = vi.fn();
+    await autoNameAdapterAccountsAfterRead(
+      "cliproxy",
+      {
+        observedAt: NOW,
+        accounts: [
+          {
+            ref: "ref-2",
+            type: "codex",
+            signIn: true,
+            disabled: false,
+            unavailable: false,
+            requiresSignIn: false,
+            quotaBlocked: false,
+            cooldowns: [],
+            models: [{ id: "gpt-6.2-sol" }],
+          },
+        ],
+      },
+      {
+        getProvider: () => unconsentedRecord,
+        nameAccounts: autoNameSpy,
+        now: () => NOW,
+      },
+    );
+    expect(autoNameSpy).not.toHaveBeenCalled();
+  });
+});

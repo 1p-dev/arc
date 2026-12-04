@@ -34,7 +34,8 @@ import {
 import { announceOAuthTerminalTransition } from "./oauth-terminal-events.js";
 import { announceOAuthTransientStreak } from "./oauth-transient-streak.js";
 import { writeNewAccountPlacements } from "./routability.js";
-import { isRouterDerivedProfile, routerDerivedProfilesOf } from "./router-derived.js";
+import { isVirtualOrRouterDerivedProfile, virtualAccountProfilesOf } from "./adapter-sync.js";
+import { isVirtualAccountCredential } from "./virtual-account-fields.js";
 import { publishAuthProfileCredentialUpdate } from "./runtime-credential-updates.js";
 import {
   clearRuntimeAuthProfileStoreSnapshots,
@@ -1275,7 +1276,7 @@ export async function deleteAuthProfile(params: {
       if (!credential) {
         return false;
       }
-      const derived = routerDerivedProfilesOf(store, params.profileId);
+      const derived = virtualAccountProfilesOf(store, params.profileId);
       if (derived.length > 0 && params.withDerivedCount !== derived.length) {
         // The derived accounts would be left on a dead key: nothing is removed without the confirm for them.
         unconfirmed = derived;
@@ -1342,12 +1343,25 @@ export async function deleteAuthProfilesForProvider(params: {
   const updated = await updateAuthProfileStoreWithLock({
     agentDir: params.agentDir,
     updater: (store) => {
-      // Read before any removal: a derived account's connection may be removed first in this same loop.
+      // Read before any removal: synced virtual/derived accounts share the parent connection's key and
+      // must be removed together with their connection (never orphaned on a dead key, and never deleted
+      // when disconnecting an unrelated direct upstream provider).
       const derivedBefore = new Set(
-        Object.keys(store.profiles).filter((profileId) => isRouterDerivedProfile(store.profiles, profileId)),
+        Object.keys(store.profiles).filter((profileId) => isVirtualOrRouterDerivedProfile(store.profiles, profileId)),
       );
+      const removedConnectionIds = new Set<string>();
       for (const [profileId, cred] of Object.entries(store.profiles)) {
-        if (normalizeProviderIdForAuth(cred.provider) === providerKey) {
+        // Direct profiles of `providerKey` (excluding virtual accounts owned by a DIFFERENT adapter connection).
+        const isOwnVirtual =
+          isVirtualAccountCredential(cred) &&
+          normalizeProviderIdForAuth(cred.via.adapter) === providerKey;
+        const isOtherAdapterVirtual =
+          isVirtualAccountCredential(cred) &&
+          normalizeProviderIdForAuth(cred.via.adapter) !== providerKey;
+        if (isOtherAdapterVirtual) {
+          continue;
+        }
+        if (normalizeProviderIdForAuth(cred.provider) === providerKey || isOwnVirtual) {
           // Record the removal so the external CLI sync cannot resurrect the
           // same account from the host CLI's login (see externalCliRemoved).
           if (cred.type === "oauth") {
@@ -1368,9 +1382,21 @@ export async function deleteAuthProfilesForProvider(params: {
           }
           if (derivedBefore.has(profileId)) {
             derived.push(profileId);
+          } else {
+            removedConnectionIds.add(profileId);
           }
           delete store.profiles[profileId];
           removed.push(profileId);
+        }
+      }
+      // Also remove any synced virtual accounts whose `via.connectionProfileId` was just removed.
+      if (removedConnectionIds.size > 0) {
+        for (const [profileId, cred] of Object.entries(store.profiles)) {
+          if (isVirtualAccountCredential(cred) && removedConnectionIds.has(cred.via.connectionProfileId)) {
+            derived.push(profileId);
+            delete store.profiles[profileId];
+            removed.push(profileId);
+          }
         }
       }
       let changed = removed.length > 0;

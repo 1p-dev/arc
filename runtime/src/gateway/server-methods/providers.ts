@@ -121,6 +121,8 @@ import {
   validateProvidersTestParams,
   validateProvidersDiscoverParams,
 } from "../protocol/index.js";
+import { notifyAdapterOnDisconnect } from "../../agents/auth-profiles/adapter-sync.js";
+import { removeProfilesFromAccountPools } from "../../agents/routing/pools-store.js";
 import { removeRouterMintedClientKeysOnDisconnect, type RouterClientKeyLeftover } from "../router-panel/client-key.js";
 import {
   hasProtectedRouterPanelMetaKey,
@@ -936,13 +938,28 @@ export const providersHandlers: GatewayRequestHandlers = {
       }
       const existingProvider = getProvider(id);
       const removedProfiles = authRemoval.removedProfiles;
-      // A router's derived accounts share the connection's key and own no Vault item: their labels name none.
+      if (removedProfiles.length > 0) {
+        try {
+          removeProfilesFromAccountPools(removedProfiles);
+        } catch {
+          // best-effort pool cleanup; routing.db may be unavailable in unit tests
+        }
+      }
+      // A router's derived/virtual accounts share the connection's key and own no Vault item: their labels name none.
       const derivedProfiles = new Set(authRemoval.derivedProfiles);
       const ownProfiles = removedProfiles.filter((profileId) => !derivedProfiles.has(profileId));
       const labels = ownProfiles.map((profileId) => {
         const separator = profileId.indexOf(":");
         return separator >= 0 ? profileId.slice(separator + 1) : "default";
       });
+      // Notify any registered VirtualAccountAdapter of connection disconnect (never blocks local disconnect).
+      for (const connectionProfileId of ownProfiles) {
+        await notifyAdapterOnDisconnect({
+          provider: id,
+          connectionProfileId,
+          providerRecord: existingProvider,
+        });
+      }
       // Before dropping the row and deleting the Vault item, remove any Arc-minted client key from CLIProxyAPI while
       // the management key is still linked (T-ca59d142d96f). Failure never blocks local disconnect: report leftovers.
       let routerClientKeyLeftovers: RouterClientKeyLeftover[] = [];
