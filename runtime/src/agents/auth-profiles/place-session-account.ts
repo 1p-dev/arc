@@ -105,6 +105,7 @@ export function placeSessionAccount(params: {
     cfg,
     store,
     provider,
+    now,
     ...(params.modelId ? { modelId: params.modelId } : {}),
     ...(params.listed ? { listed: params.listed } : { routableFor: "chat" as const }),
   });

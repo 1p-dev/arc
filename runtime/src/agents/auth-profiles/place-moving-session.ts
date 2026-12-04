@@ -77,6 +77,7 @@ export function moveColdSessionAccount(params: {
     cfg,
     store,
     provider,
+    now,
     ...(params.modelId ? { modelId: params.modelId } : {}),
     routableFor: "chat",
   });
