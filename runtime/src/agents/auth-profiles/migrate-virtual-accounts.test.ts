@@ -179,12 +179,12 @@ describe("migrate-virtual-accounts: atomic customer-install migration & billing 
       },
       accountYesSince: NOW - 100_000,
       accountYes: {
-        "cliproxy:a1": { chat: { at: NOW - 50_000, by: "operator", via: "page", billing: "flat_rate" } },
+        "cliproxy:a1": { chat: { at: NOW - 50_000, by: "operator", via: "page", phrase: "in_your_plan" } },
         "cliproxy:a6": {
-          chat: { at: NOW - 50_000, by: "operator", via: "page", billing: "flat_rate" },
-          "image-generation": { at: NOW - 50_000, by: "operator", via: "page", billing: "flat_rate" },
+          chat: { at: NOW - 50_000, by: "operator", via: "page", phrase: "in_your_plan" },
+          "image-generation": { at: NOW - 50_000, by: "operator", via: "page", phrase: "in_your_plan" },
         },
-        "cliproxy:a8": { chat: { at: NOW - 50_000, by: "operator", via: "page", billing: "flat_rate" } },
+        "cliproxy:a8": { chat: { at: NOW - 50_000, by: "operator", via: "page", phrase: "in_your_plan" } },
       },
       agentUse: {
         "cliproxy:a1": { allowed: true, at: NOW_ISO, by: "operator" },
@@ -214,15 +214,13 @@ describe("migrate-virtual-accounts: atomic customer-install migration & billing 
       ],
     });
     const handle = openRoutingStoreHandle()!;
-    handle.db
-      .prepare(`INSERT INTO routing_settings (key, value_json) VALUES (?, ?)`)
-      .run(
-        "harnessPool:claude",
-        JSON.stringify({
-          accounts: [{ profileId: "cliproxy:a1" }, { profileId: "anthropic:direct" }],
-          out: ["cliproxy:a8"],
-        }),
-      );
+    handle.db.prepare(`INSERT INTO routing_settings (key, value_json) VALUES (?, ?)`).run(
+      "harnessPool:claude",
+      JSON.stringify({
+        accounts: [{ profileId: "cliproxy:a1" }, { profileId: "anthropic:direct" }],
+        out: ["cliproxy:a8"],
+      }),
+    );
 
     const res = await migrateVirtualAccountsIfNeeded({
       agentDir,
@@ -269,7 +267,11 @@ describe("migrate-virtual-accounts: atomic customer-install migration & billing 
     expect(store.usageStats?.["anthropic:via:cliproxy:a1"]).toEqual({ lastUsed: NOW - 3_000, errorCount: 1 });
 
     // Parent connection keyRef stays untouched and unpinned pool is placed not_routable.
-    expect(store.profiles["cliproxy:default"]).toMatchObject({ type: "api_key", provider: "cliproxy", keyRef: KEY_REF });
+    expect(store.profiles["cliproxy:default"]).toMatchObject({
+      type: "api_key",
+      provider: "cliproxy",
+      keyRef: KEY_REF,
+    });
     expect(store.accountPlace?.["cliproxy:default"]).toBe("not_routable");
 
     // Default Pool seeded preserving day-1 order (a6, a1, a8, default, direct).
@@ -339,11 +341,13 @@ describe("migrate-virtual-accounts: atomic customer-install migration & billing 
       },
       accountYes: {
         // Even if a9 had an old accountYes, unverified fail-closed MUST NOT allow automatic routing!
-        "cliproxy:a9": { chat: { at: NOW - 5000, by: "operator", via: "page", billing: "flat_rate" } },
+        "cliproxy:a9": { chat: { at: NOW - 5000, by: "operator", via: "page", phrase: "in_your_plan" } },
       },
       ownerBilling: {
         "cliproxy:a2": { default: { mode: "pay_per_use", at: NOW_ISO, by: "operator" } },
-        "cliproxy:a7": { cleared: { at: NOW_ISO, by: "agent" } },
+        "cliproxy:a7": {
+          cleared: { at: NOW_ISO, by: "agent", session: "agent:main:chat-1", reason: "reset billing" },
+        },
       },
     };
     writeStore(store);
@@ -380,7 +384,9 @@ describe("migrate-virtual-accounts: atomic customer-install migration & billing 
     const postSync = readStore();
     expect(resolveStoredProfileOwnerBilling(postSync, "anthropic:via:cliproxy:a2").mode).toBe("pay_per_use");
     expect(storedProfileCanBill(postSync, "anthropic:via:cliproxy:a2")).toBe(true);
-    expect(accountServesOnPlan("anthropic", { profileId: "anthropic:via:cliproxy:a2" }, { store: postSync })).toBe(false);
+    expect(accountServesOnPlan("anthropic", { profileId: "anthropic:via:cliproxy:a2" }, { store: postSync })).toBe(
+      false,
+    );
 
     // a6: lacked operator billing consent before migration -> stays held not_routable!
     expect(readAccountPlace(after, "openai-codex:via:cliproxy:a6", "chat")).toBe("not_routable");
@@ -444,7 +450,7 @@ describe("migrate-virtual-accounts: atomic customer-install migration & billing 
     const syncRes = await syncAdapterAccounts({
       provider: "cliproxy",
       agentDir,
-      snapshots: [VERIFIED_SNAPSHOTS[0]!],
+      snapshots: [VERIFIED_SNAPSHOTS[0]],
       now: () => NOW + 30_000,
     });
     expect(syncRes).toBeDefined();

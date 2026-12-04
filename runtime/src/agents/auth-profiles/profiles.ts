@@ -17,6 +17,7 @@ import {
   type OAuthAccountIdentity,
   type StoredProviderAccount,
 } from "./accounts.js";
+import { isVirtualOrRouterDerivedProfile, virtualAccountProfilesOf } from "./adapter-sync.js";
 import {
   beginOAuthRefreshAttempt,
   resolveOAuthRefreshAttemptAuthority,
@@ -34,8 +35,6 @@ import {
 import { announceOAuthTerminalTransition } from "./oauth-terminal-events.js";
 import { announceOAuthTransientStreak } from "./oauth-transient-streak.js";
 import { writeNewAccountPlacements } from "./routability.js";
-import { isVirtualOrRouterDerivedProfile, virtualAccountProfilesOf } from "./adapter-sync.js";
-import { isVirtualAccountCredential } from "./virtual-account-fields.js";
 import { publishAuthProfileCredentialUpdate } from "./runtime-credential-updates.js";
 import {
   clearRuntimeAuthProfileStoreSnapshots,
@@ -43,6 +42,7 @@ import {
   updateAuthProfileStoreWithLock,
 } from "./store.js";
 import type { AuthProfileCredential, AuthProfileStore, OAuthCredential, ResolvedOAuthCredential } from "./types.js";
+import { isVirtualAccountCredential } from "./virtual-account-fields.js";
 
 export function dedupeProfileIds(profileIds: string[]): string[] {
   return [...new Set(profileIds)];
@@ -1353,11 +1353,9 @@ export async function deleteAuthProfilesForProvider(params: {
       for (const [profileId, cred] of Object.entries(store.profiles)) {
         // Direct profiles of `providerKey` (excluding virtual accounts owned by a DIFFERENT adapter connection).
         const isOwnVirtual =
-          isVirtualAccountCredential(cred) &&
-          normalizeProviderIdForAuth(cred.via.adapter) === providerKey;
+          isVirtualAccountCredential(cred) && normalizeProviderIdForAuth(cred.via.adapter) === providerKey;
         const isOtherAdapterVirtual =
-          isVirtualAccountCredential(cred) &&
-          normalizeProviderIdForAuth(cred.via.adapter) !== providerKey;
+          isVirtualAccountCredential(cred) && normalizeProviderIdForAuth(cred.via.adapter) !== providerKey;
         if (isOtherAdapterVirtual) {
           continue;
         }

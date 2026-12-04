@@ -59,7 +59,9 @@ const VERIFY_GAP_MS = 1_000;
 export type AdapterAccountNameState = "named" | "unnamed" | "unknown";
 
 /** Whether a listed snapshot has a prefix, can be safely named, or can't be told (0 models / cut list / slashed ids). */
-export function snapshotAccountNameState(snapshot: Pick<VirtualAccountSnapshot, "prefix" | "servedModels">): AdapterAccountNameState {
+export function snapshotAccountNameState(
+  snapshot: Pick<VirtualAccountSnapshot, "prefix" | "servedModels">,
+): AdapterAccountNameState {
   if (snapshot.prefix?.trim()) {
     return "named";
   }
@@ -71,7 +73,9 @@ export function snapshotAccountNameState(snapshot: Pick<VirtualAccountSnapshot, 
 }
 
 /** Whether a legacy `RouterManagementAccount` has a prefix, can be named, or can't be told. */
-export function routerAccountNameState(account: Pick<RouterManagementAccount, "prefix" | "models">): AdapterAccountNameState {
+export function routerAccountNameState(
+  account: Pick<RouterManagementAccount, "prefix" | "models">,
+): AdapterAccountNameState {
   if (account.prefix) {
     return "named";
   }
@@ -91,9 +95,7 @@ export function unnamedRouterAccountRefs(view: RouterManagementView | undefined)
 
 /** Refs of unnamed accounts from `VirtualAccountSnapshot[]`. */
 export function unnamedSnapshotAccountRefs(snapshots: readonly VirtualAccountSnapshot[] | undefined): string[] {
-  return (snapshots ?? [])
-    .filter((snap) => snapshotAccountNameState(snap) === "unnamed")
-    .map((snap) => snap.ref);
+  return (snapshots ?? []).filter((snap) => snapshotAccountNameState(snap) === "unnamed").map((snap) => snap.ref);
 }
 
 /**

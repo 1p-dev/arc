@@ -14,6 +14,7 @@ import {
   normalizeRouterUpstreamRootUrl,
   readRouterPanelMeta,
 } from "../../gateway/router-panel/config.js";
+import { unnamedRouterAccountRefs, type RouterNamingResult } from "../auth-profiles/adapter-naming.js";
 import {
   type ToolCallConfirm,
   confirmReasonRequiredMessage,
@@ -23,7 +24,6 @@ import {
 import { cleanConfirmReason } from "../confirm/reason.js";
 import { recordConfirmedCall } from "../confirm/record.js";
 import { consumeConfirmToken, issueConfirmToken, type ConfirmBinding, type ConfirmRefusal } from "../confirm/tokens.js";
-import { unnamedRouterAccountRefs, type RouterNamingResult } from "../auth-profiles/adapter-naming.js";
 import { getRouterManagementView } from "../providers/router-management-view.js";
 import type { RouterManagementView } from "../providers/router-provider.types.js";
 import { getProvider as getProviderDefault, type ProviderRecord } from "../providers/store.js";

@@ -11,6 +11,7 @@ import {
   PROVIDER_ACCOUNT_NAME_MAX_LENGTH,
   withAuthProfileDisplayName,
 } from "../../agents/auth-profiles/accounts.js";
+import { notifyAdapterOnDisconnect } from "../../agents/auth-profiles/adapter-sync.js";
 import { handleMigrateProviderFromEnv } from "../../agents/auth-profiles/migrate-from-env.js";
 import { clearOperatorDisable, setOperatorDisable } from "../../agents/auth-profiles/operator-disable.js";
 import { clearProviderOwnerBilling } from "../../agents/auth-profiles/owner-billing.js";
@@ -59,6 +60,7 @@ import {
   type ProviderRecord,
 } from "../../agents/providers/store.js";
 import { resetKeptOutProviderCache } from "../../agents/routing/kept-out-providers.js";
+import { removeProfilesFromAccountPools } from "../../agents/routing/pools-store.js";
 import { accountPlanMetadata } from "../../canon/account-plan.js";
 import { isMachineSignInProvider } from "../../canon/machine-sign-in.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
@@ -121,8 +123,6 @@ import {
   validateProvidersTestParams,
   validateProvidersDiscoverParams,
 } from "../protocol/index.js";
-import { notifyAdapterOnDisconnect } from "../../agents/auth-profiles/adapter-sync.js";
-import { removeProfilesFromAccountPools } from "../../agents/routing/pools-store.js";
 import { removeRouterMintedClientKeysOnDisconnect, type RouterClientKeyLeftover } from "../router-panel/client-key.js";
 import {
   hasProtectedRouterPanelMetaKey,

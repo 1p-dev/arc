@@ -4,6 +4,7 @@ import type { ModelDefinitionConfig } from "../../config/types.models.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
 import { ensureAuthProfileStore, resolveAuthProfileOrder, type AuthProfileStore } from "../auth-profiles.js";
+import { unnamedRouterAccountRefs } from "../auth-profiles/adapter-naming.js";
 import { hasVaultCutoverForProvider, resolveApiKeyForProvider } from "../model-auth.js";
 import { normalizeProviderId } from "../model-selection.js";
 import {
@@ -14,15 +15,14 @@ import {
 import { normalizeCliProxyBaseUrl } from "./cliproxy-wire.js";
 import { isDiscoverableProvider } from "./discoverable-routers.js";
 import { emitCatalogChanged, emitProviderCredentialRefused } from "./events.js";
-import { unnamedRouterAccountRefs } from "../auth-profiles/adapter-naming.js";
 import { discoverRouterClaudeModelNames } from "./router-claude-names.js";
 import { clearDiscoveredModelMetadata, retainDiscoveredModelIds } from "./router-feature-carry.js";
 import { clearRouterManagementViews, setRouterManagementView } from "./router-management-view.js";
 import type { RouterClaudeListedName } from "./router-model-names.js";
 import { dropRouterPrefixedCopies } from "./router-prefixed-ids.js";
 import type { DiscoveredRouterModelRaw, RouterManagementView } from "./router-provider.types.js";
-import type { VirtualAccountSnapshot } from "./virtual-account-adapter.js";
 import { type ProviderRecord, readProviders } from "./store.js";
+import type { VirtualAccountSnapshot } from "./virtual-account-adapter.js";
 
 const log = createSubsystemLogger("providers-discovery");
 
@@ -522,9 +522,7 @@ async function syncDerivedAccounts(
       ...(snapshots ? { snapshots } : { fallbackView: view }),
     });
   } catch (err) {
-    log.warn(
-      `adapter accounts sync failed for ${providerId}: ${err instanceof Error ? err.message : String(err)}`,
-    );
+    log.warn(`adapter accounts sync failed for ${providerId}: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 

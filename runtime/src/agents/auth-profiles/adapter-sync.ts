@@ -46,17 +46,8 @@ import {
   snapshotsFromRouterManagementView,
 } from "./migrate-virtual-accounts.js";
 import { writeNewAccountPlacements } from "./routability.js";
-import {
-  ensureAuthProfileStore,
-  loadAuthProfileStoreForAgent,
-  updateAuthProfileStoreWithLock,
-} from "./store.js";
-import type {
-  ApiKeyCredential,
-  AuthProfileCredential,
-  AuthProfileStore,
-  VirtualAccountCredential,
-} from "./types.js";
+import { ensureAuthProfileStore, loadAuthProfileStoreForAgent, updateAuthProfileStoreWithLock } from "./store.js";
+import type { ApiKeyCredential, AuthProfileCredential, AuthProfileStore, VirtualAccountCredential } from "./types.js";
 import { isVirtualAccountCredential, parseAccountKind } from "./virtual-account-fields.js";
 
 const log = createSubsystemLogger("adapter-sync");
@@ -297,8 +288,7 @@ export function applyAdapterAccountsToStore(
 
   removeOrphanedVirtualAccounts(store, adapterId, result);
 
-  const connectionProfileId =
-    params.connectionProfileId?.trim() || adapterConnectionProfileId(store, params.provider);
+  const connectionProfileId = params.connectionProfileId?.trim() || adapterConnectionProfileId(store, params.provider);
   const connection = connectionProfileId ? store.profiles[connectionProfileId] : undefined;
   if (!connectionProfileId || connection?.type !== "api_key" || !connection.keyRef) {
     result.changed = result.removed.length > 0;
@@ -546,7 +536,9 @@ export type SyncAdapterAccountsParams = {
   /** Fallback stripped view from discovery when an adapter is not registered in a unit test. */
   fallbackView?: RouterManagementView;
   getProvider?: (id: string) => ProviderRecord | undefined;
-  resolveManagementKey?: (provider: string) => Promise<{ ok: true; secret: string; routerRoot: string } | { ok: false }>;
+  resolveManagementKey?: (
+    provider: string,
+  ) => Promise<{ ok: true; secret: string; routerRoot: string } | { ok: false }>;
   fetchFn?: typeof fetch;
   now?: () => number;
 };
@@ -578,8 +570,7 @@ export async function syncAdapterAccounts(
     ? loadAuthProfileStoreForAgent(params.agentDir, { allowKeychainPrompt: false })
     : ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
 
-  const connectionProfileId =
-    params.conn?.connectionProfileId ?? adapterConnectionProfileId(initialStore, providerId);
+  const connectionProfileId = params.conn?.connectionProfileId ?? adapterConnectionProfileId(initialStore, providerId);
   const knownPrefixesByRef = connectionProfileId
     ? knownPrefixesByRefForConnection(initialStore, connectionProfileId)
     : {};
@@ -670,7 +661,9 @@ export async function syncAdapterAccounts(
     });
   }
 
-  let syncResult: (AdapterAccountsSyncResult & { changed: boolean; renamedProfiles: Record<string, string> }) | undefined;
+  let syncResult:
+    | (AdapterAccountsSyncResult & { changed: boolean; renamedProfiles: Record<string, string> })
+    | undefined;
   let postStoreSnapshot: AuthProfileStore | undefined;
 
   const saved = await updateAuthProfileStoreWithLock({

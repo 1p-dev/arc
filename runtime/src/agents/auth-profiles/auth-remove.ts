@@ -179,7 +179,10 @@ export async function handleOnboardAuthRemove(params: {
   // A router/adapter connection's own account takes its synced virtual accounts with it, on the operator's confirm
   // for them: left behind they would sit on a dead key.
   const derivedByDir = new Map(
-    agentDirs.map((agentDir) => [agentDir, virtualAccountProfilesOf(loadAuthProfileStoreForAgent(agentDir), profileId)]),
+    agentDirs.map((agentDir) => [
+      agentDir,
+      virtualAccountProfilesOf(loadAuthProfileStoreForAgent(agentDir), profileId),
+    ]),
   );
   const derivedProfiles = [...new Set([...derivedByDir.values()].flat())];
   const removeDerivedCount = typeof params.removeDerivedCount === "number" ? params.removeDerivedCount : undefined;

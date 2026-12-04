@@ -17,10 +17,11 @@ import {
   type VirtualAccountAdapter,
   type VirtualAccountSnapshot,
 } from "../providers/virtual-account-adapter.js";
-import { clearVirtualAccountModelEffortsForTests, getVirtualAccountModelEfforts } from "../providers/virtual-account-models.js";
 import {
-  clearVirtualAccountMigrationMarkerForTests,
-} from "../routing/migration-redirects.js";
+  clearVirtualAccountModelEffortsForTests,
+  getVirtualAccountModelEfforts,
+} from "../providers/virtual-account-models.js";
+import { clearVirtualAccountMigrationMarkerForTests } from "../routing/migration-redirects.js";
 import { readDefaultAccountPool, writeAccountPool } from "../routing/pools-store.js";
 import { closeRoutingStore, setRoutingDbPathForTests } from "../routing/store.js";
 import {

@@ -24,8 +24,8 @@
 import type { AccountKind } from "../../canon/account-kind.js";
 import { carryForwardOperatorMetadata } from "../../canon/account-name.js";
 import type { AccountPlace, RoutableKind } from "../../canon/account-routability.js";
-import { ROUTING_KINDS } from "../../canon/routing-kinds.js";
 import type { OwnerBillingSetting } from "../../canon/owner-billing.js";
+import { ROUTING_KINDS } from "../../canon/routing-kinds.js";
 import { normalizeRouterUpstreamRootUrl, readRouterPanelMeta } from "../../gateway/router-panel/config.js";
 import { guardRouterManagementFetch } from "../../gateway/router-panel/management-hold.js";
 import { resolveRouterManagementUsageKey } from "../../gateway/router-panel/usage-key.js";
@@ -60,18 +60,8 @@ import {
 import { readRoutingTable, retargetRoutingReferences, type RoutingReferenceRewrite } from "../routing/store.js";
 import { resolveStoredProfileOwnerBilling } from "./owner-billing-read.js";
 import { readAccountPlace, servedKindsOfStoredProfile, storedProfileCanBill } from "./routability.js";
-import {
-  ensureAuthProfileStore,
-  loadAuthProfileStoreForAgent,
-  updateAuthProfileStoreWithLock,
-} from "./store.js";
-import type {
-  AccountKindPlaces,
-  ApiKeyCredential,
-  AuthProfileCredential,
-  AuthProfileStore,
-  VirtualAccountCredential,
-} from "./types.js";
+import { ensureAuthProfileStore, loadAuthProfileStoreForAgent, updateAuthProfileStoreWithLock } from "./store.js";
+import type { AccountKindPlaces, ApiKeyCredential, AuthProfileStore, VirtualAccountCredential } from "./types.js";
 import { isVirtualAccountCredential, parseAccountKind } from "./virtual-account-fields.js";
 
 const log = createSubsystemLogger("virtual-account-migration");
@@ -223,9 +213,7 @@ export function snapshotsFromRouterManagementView(
 ): VirtualAccountSnapshot[] {
   const label = opts?.label?.trim() || DEFAULT_CLIPROXY_LABEL;
   const operatorScoped = opts?.operatorScoped !== false;
-  const livePrefixes = new Set(
-    view.accounts.map((a) => a.prefix?.trim()).filter((p): p is string => Boolean(p)),
-  );
+  const livePrefixes = new Set(view.accounts.map((a) => a.prefix?.trim()).filter((p): p is string => Boolean(p)));
   const sharedPrefixes = new Set(view.sharedPrefixes ?? []);
   const snapshots: VirtualAccountSnapshot[] = [];
 
@@ -766,8 +754,7 @@ export function applyVirtualAccountMigrationToStore(
       }
 
       // Hard billing invariant for chat place: held, pay_per_use without consent, agent-cleared, or unverified stays not_routable.
-      const chatLackedConsent =
-        pre.preCanBill && store.accountYesSince !== undefined && !pre.preAccountYes?.chat;
+      const chatLackedConsent = pre.preCanBill && store.accountYesSince !== undefined && !pre.preAccountYes?.chat;
       const chatMustStayHeld =
         !target.verified ||
         agentClearedBilling ||
@@ -799,8 +786,7 @@ export function applyVirtualAccountMigrationToStore(
       for (const kind of nonChatKinds) {
         const storedKindPlace = pre.preKindPlaces?.places?.[kind];
         const effectiveKindPlace = pre.preEffectivePlaces.get(kind);
-        const kindLackedConsent =
-          pre.preCanBill && store.accountYesSince !== undefined && !pre.preAccountYes?.[kind];
+        const kindLackedConsent = pre.preCanBill && store.accountYesSince !== undefined && !pre.preAccountYes?.[kind];
         const kindMustStayHeld =
           !target.verified ||
           agentClearedBilling ||
@@ -916,10 +902,7 @@ export function applyVirtualAccountMigrationToStore(
   return result;
 }
 
-function rewriteHarnessPoolForMigration(
-  value: unknown,
-  profileMap: ReadonlyMap<string, string>,
-): unknown {
+function rewriteHarnessPoolForMigration(value: unknown, profileMap: ReadonlyMap<string, string>): unknown {
   if (!value || typeof value !== "object" || Array.isArray(value) || profileMap.size === 0) {
     return undefined;
   }
@@ -1059,7 +1042,9 @@ async function resolveLiveSnapshotsForConnection(params: {
   store: AuthProfileStore;
   getProvider?: (id: string) => ProviderRecord | undefined;
   getAdapter?: (id: string) => VirtualAccountAdapter | undefined;
-  resolveManagementKey?: (provider: string) => Promise<{ ok: true; secret: string; routerRoot: string } | { ok: false }>;
+  resolveManagementKey?: (
+    provider: string,
+  ) => Promise<{ ok: true; secret: string; routerRoot: string } | { ok: false }>;
   fetchFn?: typeof fetch;
   now: () => number;
 }): Promise<{ snapshots?: VirtualAccountSnapshot[]; adapterId: string }> {
@@ -1147,13 +1132,21 @@ export type MigrateVirtualAccountsOptions = {
   skipLiveRead?: boolean;
   getProvider?: (id: string) => ProviderRecord | undefined;
   getAdapter?: (id: string) => VirtualAccountAdapter | undefined;
-  resolveManagementKey?: (provider: string) => Promise<{ ok: true; secret: string; routerRoot: string } | { ok: false }>;
+  resolveManagementKey?: (
+    provider: string,
+  ) => Promise<{ ok: true; secret: string; routerRoot: string } | { ok: false }>;
   fetchFn?: typeof fetch;
   now?: () => number;
 };
 
 export type VirtualAccountMigrationResult = {
-  status: "already_migrated" | "noop_no_legacy" | "migrated" | "partial_offline" | "deferred_offline" | "store_unavailable";
+  status:
+    | "already_migrated"
+    | "noop_no_legacy"
+    | "migrated"
+    | "partial_offline"
+    | "deferred_offline"
+    | "store_unavailable";
   migratedCount: number;
   migratedProfiles: Record<string, string>;
   migratedModelRefs: Record<string, string>;
@@ -1413,8 +1406,7 @@ function seedOrUpdateRoutingStoreAfterMigration(params: {
 }): void {
   try {
     const existingDefault = readDefaultAccountPool();
-    const resolveProvider = (profileId: string): string | undefined =>
-      params.store.profiles?.[profileId]?.provider;
+    const resolveProvider = (profileId: string): string | undefined => params.store.profiles?.[profileId]?.provider;
     if (!existingDefault) {
       const legacyProviderOrder = readRoutingTable().providerOrder ?? [];
       const mappedOrderByProvider = mapLegacyOrderForPoolSeed(params.preMigrationOrder, params.migratedProfiles);

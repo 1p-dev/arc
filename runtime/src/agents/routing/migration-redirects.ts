@@ -313,9 +313,9 @@ export function readVirtualAccountMigrationMarker(): VirtualAccountMigrationMark
   if (!handle) {
     return undefined;
   }
-  const row = handle.stmt(`SELECT value_json FROM routing_settings WHERE key = ?`).get(
-    VIRTUAL_ACCOUNT_MIGRATION_V1_KEY,
-  ) as { value_json: string } | undefined;
+  const row = handle
+    .stmt(`SELECT value_json FROM routing_settings WHERE key = ?`)
+    .get(VIRTUAL_ACCOUNT_MIGRATION_V1_KEY) as { value_json: string } | undefined;
   if (!row?.value_json) {
     return undefined;
   }

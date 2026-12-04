@@ -49,6 +49,7 @@ import {
   storeRouterMintedClientKey,
 } from "../../vault/provider-credentials.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
+import type { RouterNamingResult } from "../auth-profiles/adapter-naming.js";
 import { deleteAuthProfile } from "../auth-profiles/profiles.js";
 import {
   type ToolCallConfirm,
@@ -61,7 +62,6 @@ import { recordConfirmedCall } from "../confirm/record.js";
 import { consumeConfirmToken, issueConfirmToken, type ConfirmBinding, type ConfirmRefusal } from "../confirm/tokens.js";
 import { normalizeCliProxyBaseUrl } from "../providers/cliproxy-wire.js";
 import { refreshProviderDiscoveryNow } from "../providers/discovery-cache.js";
-import type { RouterNamingResult } from "../auth-profiles/adapter-naming.js";
 import { deleteProvider, getProvider as getProviderDefault, type ProviderRecord } from "../providers/store.js";
 import {
   type VerifyRouterTurnConnectionParams,
