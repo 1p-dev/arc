@@ -44,6 +44,10 @@ export function isPhonePlatform(platform: DeviceConnectPlatform): boolean {
  * must agree.
  */
 export const DEVICE_CONNECT_APP_REDIRECT = "dev.1p.sidekick:/connect";
+// Retire this scheme (here and DEVICE_CODE_APP_REDIRECT in the runtime) once
+// every Sidekick Mobile release in use asks for DEVICE_CONNECT_APP_LINK_REDIRECT:
+// another Android app may claim a custom scheme (RFC 8252 §8.6). Nothing on
+// this side asks for it any more; it stays accepted for apps already installed.
 
 /**
  * The same way back as a verified https link on 1p.dev, which only the Sidekick
@@ -225,6 +229,13 @@ export function buildDeviceRedirect(
 ): string | null {
   const url = parseDeviceRedirect(raw, ownOrigin);
   if (!url) return null;
+  if (raw === DEVICE_CONNECT_APP_LINK_REDIRECT) {
+    // The https way back is a real web address: when the phone does not hand it
+    // to the app, a browser fetches it. After the `#` the code and state reach
+    // no server, 1p.dev's and its CDN's included, and Sidekick reads them there.
+    url.hash = new URLSearchParams(params).toString();
+    return url.toString();
+  }
   for (const [name, value] of Object.entries(params)) {
     url.searchParams.set(name, value);
   }

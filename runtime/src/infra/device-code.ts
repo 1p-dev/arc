@@ -78,7 +78,12 @@ export const DEVICE_CODE_APP_REDIRECT = "dev.1p.sidekick:/connect";
  */
 export const DEVICE_CODE_APP_LINK_REDIRECT = "https://1p.dev/sidekick-app/connect";
 
-/** Every address a phone app may collect its code at, each matched whole. */
+/**
+ * Every address a phone app may collect its code at, each matched whole.
+ * DEVICE_CODE_APP_REDIRECT comes out once every Sidekick Mobile release in use
+ * asks for DEVICE_CODE_APP_LINK_REDIRECT (another Android app may claim a custom
+ * scheme, RFC 8252 §8.6); Arc's own pages ask only for the https one.
+ */
 export const DEVICE_CODE_APP_REDIRECTS: readonly string[] = [DEVICE_CODE_APP_REDIRECT, DEVICE_CODE_APP_LINK_REDIRECT];
 
 export function isAppRedirect(redirectUri: string): boolean {

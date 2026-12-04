@@ -6,7 +6,7 @@ import { GateScreen } from "@/components/setup/GateScreen";
 import { Button } from "@/components/ui/button";
 import { createPlayerOneAuthApi, PlayerOneAuthHttpError, type DeviceCodeStatus } from "@/gateway/playerOneAuthApi";
 import { getPlayerOneAuthUrl, loadConfig } from "@/gateway/settings";
-import { DEVICE_CONNECT_APP_REDIRECT, pageOrigin, sidekickSignInLink } from "@/lib/device-connect";
+import { DEVICE_CONNECT_APP_LINK_REDIRECT, pageOrigin, sidekickSignInLink } from "@/lib/device-connect";
 
 /**
  * "Sign in a phone": a QR code the Sidekick phone app scans to sign in as the
@@ -148,7 +148,8 @@ export default function ConnectPhone() {
       const { code } = await api.createDeviceCode({
         state: randomBase64Url(32),
         codeChallenge: await s256(verifier),
-        redirectUri: DEVICE_CONNECT_APP_REDIRECT,
+        // The verified https address, never the custom scheme another app could claim.
+        redirectUri: DEVICE_CONNECT_APP_LINK_REDIRECT,
         deviceName: kind === "ios" ? "iPhone (QR code)" : "Android phone (QR code)",
         platform: kind,
         // A picture can be passed on: the phone that scans it signs in only

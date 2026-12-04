@@ -84,7 +84,7 @@ describe("Sign in a phone", () => {
     expect(fields.get("code")).toBe("the-code");
     expect(fields.get("verifier")).toMatch(/^[A-Za-z0-9_-]{43,128}$/);
     // The code itself still names the app's own way back, which the instance takes from a phone.
-    expect(state.createDeviceCode.mock.calls[0][0]).toMatchObject({ platform: "android", redirectUri: "dev.1p.sidekick:/connect" });
+    expect(state.createDeviceCode.mock.calls[0][0]).toMatchObject({ platform: "android", redirectUri: "https://1p.dev/sidekick-app/connect" });
   });
 
   it("asks for a code that waits for approval, then asks about the phone that scanned it", async () => {

@@ -236,7 +236,8 @@ describe("the redirect guard", () => {
       expect(refused.reason, JSON.stringify(overrides)).toBeTruthy();
     }
     expect(parseDeviceRedirect(LINK)?.toString()).toBe(LINK);
-    expect(buildDeviceRedirect(LINK, { code: "c", state: "s" })).toBe(`${LINK}?code=c&state=s`);
+    // In the fragment: when no app takes the link, a browser fetches it, and no server sees the code.
+    expect(buildDeviceRedirect(LINK, { code: "c", state: "s" })).toBe(`${LINK}#code=c&state=s`);
   });
 
   it("makes the QR sign-in link a verified https link with its secrets after the #", () => {
