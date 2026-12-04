@@ -1,3 +1,7 @@
+import {
+  parsePinnedModelOverride,
+  resolveStoredSessionPinProfileId,
+} from "../../agents/auth-profiles/payer-affinity.js";
 import { loadModelCatalog } from "../../agents/model-catalog.js";
 import { formatTerminalModelFailureForUser } from "../../agents/model-fallback-failure.js";
 import { modelKey } from "../../agents/model-key.js";
@@ -57,6 +61,8 @@ export type ResolveCronModelSelectionResult =
       ok: true;
       provider: string;
       model: string;
+      /** Optional `@profileId` payer-affinity pin carried from the route primary, job pin, or session pin. */
+      profileId?: string;
       /**
        * The level somebody named for this run, when anybody did. Absent means
        * nothing did and the thinking ladder decides
@@ -305,10 +311,12 @@ export async function resolveCronModelSelection(
     provider: string,
     model: string,
     decidedBy: CronModelDecidedBy,
+    profileId?: string,
   ): ResolveCronModelSelectionResult => ({
     ok: true,
     provider,
     model,
+    ...(profileId ? { profileId } : {}),
     route,
     decidedBy,
     ...(effort ? { effort } : {}),
@@ -323,6 +331,10 @@ export async function resolveCronModelSelection(
     const configuredGmailModelRef = params.isGmailHook ? resolveHooksGmailModel({ cfg: params.cfg }) : null;
     const hooksGmailModelRef = configuredGmailModelRef ? supersededRef(configuredGmailModelRef) : null;
     if (hooksGmailModelRef) {
+      const gmailProfileId =
+        typeof params.cfg.hooks?.gmail?.model === "string"
+          ? parsePinnedModelOverride(params.cfg.hooks.gmail.model).profileId
+          : undefined;
       const status = getModelRefStatus({
         cfg: params.cfg,
         catalog: await loadCatalogOnce(),
@@ -331,7 +343,7 @@ export async function resolveCronModelSelection(
         defaultModel,
       });
       if (status.allowed) {
-        return selected(hooksGmailModelRef.provider, hooksGmailModelRef.model, "job-pin");
+        return selected(hooksGmailModelRef.provider, hooksGmailModelRef.model, "job-pin", gmailProfileId);
       }
     }
   }
@@ -342,11 +354,21 @@ export async function resolveCronModelSelection(
     // it, so a bare pinned id never reaches the alias index. Every other tier
     // is passed as written, aliases and all.
     const pinProvider = candidate.source === "session-pin" ? (candidate.provider ?? defaultProvider) : undefined;
+    const rawCandidate = pinProvider
+      ? `${pinProvider}/${candidate.model}`
+      : bareOrQualified(params.cfgWithAgentDefaults, candidate.model);
+    const candidateProfileId =
+      parsePinnedModelOverride(rawCandidate).profileId ??
+      (candidate.source === "session-pin"
+        ? resolveStoredSessionPinProfileId({
+            modelOverride: params.sessionEntry.modelOverride,
+            authProfileOverride: params.sessionEntry.authProfileOverride,
+            authProfileOverrideSource: params.sessionEntry.authProfileOverrideSource,
+          })
+        : undefined);
     const raw = supersedeRawModel({
       cfg: params.cfgWithAgentDefaults,
-      raw: pinProvider
-        ? `${pinProvider}/${candidate.model}`
-        : bareOrQualified(params.cfgWithAgentDefaults, candidate.model),
+      raw: rawCandidate,
       defaultProvider,
     });
     const resolved = resolveAllowedModelRef({
@@ -406,6 +428,7 @@ export async function resolveCronModelSelection(
       resolved.ref.provider,
       resolved.ref.model,
       cronTierDecidedBy(candidate.source, params.runsInChat === true),
+      candidateProfileId,
     );
   }
 
@@ -415,5 +438,5 @@ export async function resolveCronModelSelection(
     // auth arm every other turn path gives; it never picks a model.
     return { ok: false, error: formatTerminalModelFailureForUser(noModelToRunOnFailure(params.cfgWithAgentDefaults)) };
   }
-  return selected(resolvedDefault.provider, resolvedDefault.model, "route");
+  return selected(resolvedDefault.provider, resolvedDefault.model, "route", route.primaryProfileId);
 }

@@ -16,7 +16,11 @@
  *        enabled default from `resolveRoute`, clears the stale pin, persists via CAS, and emits `repinNotice`.
  */
 
-import { parsePinnedModelOverride, resolvePayerAffinityProfiles } from "../agents/auth-profiles/payer-affinity.js";
+import {
+  parsePinnedModelOverride,
+  resolvePayerAffinityProfiles,
+  resolveStoredSessionPinProfileId,
+} from "../agents/auth-profiles/payer-affinity.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles/store.js";
 import { evaluateAvailability, type EvaluateAvailabilityDeps } from "../agents/availability/evaluate.js";
 import { modelKey } from "../agents/model-key.js";
@@ -94,7 +98,11 @@ function readPinRef(entry: SessionEntry): { provider: string; model: string; pro
   if (!rawModel) {
     return undefined;
   }
-  const profileId = parsedPin.profileId;
+  const profileId = resolveStoredSessionPinProfileId({
+    modelOverride: rawModelInput,
+    authProfileOverride: entry.authProfileOverride,
+    authProfileOverrideSource: entry.authProfileOverrideSource,
+  });
   const rawProvider = entry.providerOverride?.trim();
   if (rawProvider) {
     const prefix = `${rawProvider.toLowerCase()}/`;
@@ -396,7 +404,13 @@ export function reconcileSessionModelPinDetailed(params: {
     });
     if (defaultRoute.source !== "none") {
       const nextRef = `${defaultRoute.primary.provider}/${defaultRoute.primary.model}`;
-      if (nextRef.toLowerCase() !== pinnedRef.toLowerCase()) {
+      const targetModel = defaultRoute.primaryProfileId
+        ? `${defaultRoute.primary.model}@${defaultRoute.primaryProfileId}`
+        : defaultRoute.primary.model;
+      const sameModelAndProfile =
+        nextRef.toLowerCase() === pinnedRef.toLowerCase() &&
+        (defaultRoute.primaryProfileId ?? undefined) === (pin.profileId ?? undefined);
+      if (!sameModelAndProfile) {
         const beforeProvider = entry.providerOverride;
         const beforeModel = entry.modelOverride;
         const repinNotice: RepinNotice = {
@@ -409,7 +423,7 @@ export function reconcileSessionModelPinDetailed(params: {
           entry,
           selection: {
             provider: defaultRoute.primary.provider,
-            model: defaultRoute.primary.model,
+            model: targetModel,
           },
         });
         entry.repinNotice = repinNotice;
@@ -419,7 +433,7 @@ export function reconcileSessionModelPinDetailed(params: {
             sessionKey: params.sessionKey,
             beforeProvider,
             beforeModel,
-            target: defaultRoute.primary,
+            target: { provider: defaultRoute.primary.provider, model: targetModel },
             repinNotice,
           });
         }

@@ -1,4 +1,7 @@
-import { parsePinnedModelOverride } from "../../agents/auth-profiles/payer-affinity.js";
+import {
+  parsePinnedModelOverride,
+  resolveStoredSessionPinProfileId,
+} from "../../agents/auth-profiles/payer-affinity.js";
 import { clearSessionAuthProfileOverride } from "../../agents/auth-profiles/session-override.js";
 import { resolveContextTokensForModel } from "../../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
@@ -77,19 +80,33 @@ const FUZZY_VARIANT_TOKENS = ["lightning", "preview", "mini", "fast", "turbo", "
 export type StoredModelOverride = {
   provider?: string;
   model: string;
+  authProfileOverride?: string;
+  authProfileOverrideSource?: "auto" | "user";
   source: "session" | "parent";
 };
 
 function resolveModelOverrideFromEntry(entry?: SessionEntry): {
   provider?: string;
   model: string;
+  authProfileOverride?: string;
+  authProfileOverrideSource?: "auto" | "user";
 } | null {
   const model = entry?.modelOverride?.trim();
   if (!model) {
     return null;
   }
   const provider = entry?.providerOverride?.trim() || undefined;
-  return { provider, model };
+  const authProfileOverride = entry?.authProfileOverride?.trim() || undefined;
+  return {
+    provider,
+    model,
+    ...(authProfileOverride
+      ? {
+          authProfileOverride,
+          ...(entry?.authProfileOverrideSource ? { authProfileOverrideSource: entry.authProfileOverrideSource } : {}),
+        }
+      : {}),
+  };
 }
 
 function resolveParentSessionKeyCandidate(params: { sessionKey?: string; parentSessionKey?: string }): string | null {
@@ -425,7 +442,11 @@ export async function createModelSelectionState(params: {
       provider = normalizedStoredOverride.provider;
       model = normalizedStoredOverride.model;
       pinRan = true;
-      pinnedProfileId = parsedStored.profileId;
+      pinnedProfileId = resolveStoredSessionPinProfileId({
+        modelOverride: storedOverride.model,
+        authProfileOverride: storedOverride.authProfileOverride,
+        authProfileOverrideSource: storedOverride.authProfileOverrideSource,
+      });
     }
   }
   if (!pinRan && params.route?.primaryProfileId) {

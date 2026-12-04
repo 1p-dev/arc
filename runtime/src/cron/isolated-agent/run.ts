@@ -5,8 +5,10 @@ import {
   resolveAgentWorkspaceDir,
   resolveDefaultAgentId,
 } from "../../agents/agent-scope.js";
+import { resolvePayerAffinityProfiles } from "../../agents/auth-profiles/payer-affinity.js";
 import { resolveProviderScopedAuthProfile } from "../../agents/auth-profiles/provider-scope.js";
 import { resolveSessionAuthProfileOverride } from "../../agents/auth-profiles/session-override.js";
+import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import { resolveBootstrapWarningSignaturesSeen } from "../../agents/bootstrap-budget.js";
 import { runCliAgent } from "../../agents/cli-runner.js";
 import { getCliSessionId, setCliSessionId } from "../../agents/cli-session.js";
@@ -710,6 +712,23 @@ export async function runCronIsolatedAgentTurn(params: {
         }),
     });
 
+    const primaryAllowedProfileIds = (() => {
+      const pinnedProfileId = resolvedModelSelection.profileId?.trim();
+      if (!pinnedProfileId) {
+        return undefined;
+      }
+      if (resolvedModelSelection.decidedBy === "route") {
+        return [pinnedProfileId];
+      }
+      return resolvePayerAffinityProfiles({
+        store: ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }),
+        profileId: pinnedProfileId,
+        provider,
+        modelId: model,
+        includeSameConnectionSiblings: true,
+      });
+    })();
+
     const runPrompt = async (promptText: string) => {
       fallbackCompaction.includePendingInputTokens(estimateModelFallbackPendingInputTokens(promptText));
       let fallbackAttemptIndex = 0;
@@ -718,6 +737,7 @@ export async function runCronIsolatedAgentTurn(params: {
         cfg: cfgWithAgentDefaults,
         provider,
         model,
+        ...(primaryAllowedProfileIds ? { primaryAllowedProfileIds } : {}),
         runId: cronSession.sessionEntry.sessionId,
         agentDir,
         ...(authProfileId && authProfileIdSource === "user" ? { namedProfileId: authProfileId } : {}),
@@ -828,15 +848,24 @@ export async function runCronIsolatedAgentTurn(params: {
             // oxlint-disable-next-line typescript/unbound-method -- the compaction controller is a closure-backed object literal with no `this`.
             onProviderPromptTokens: fallbackCompaction.observeProviderPromptTokens, // secret-scan-ok -- token callback
             fallbackTransition: runOptions?.fallbackTransition,
-            ...resolveCronCandidateAuthProfile(providerOverride),
-            ...(runOptions?.allowedProfileIds !== undefined
-              ? {
-                  allowedProfileIds: runOptions.allowedProfileIds,
-                  ...(runOptions.allowedProfileIds.length > 0
-                    ? { authProfileId: runOptions.allowedProfileIds[0] }
-                    : {}),
-                }
-              : {}),
+            ...(() => {
+              const rawCronAuth = resolveCronCandidateAuthProfile(providerOverride);
+              if (runOptions?.allowedProfileIds === undefined) {
+                return rawCronAuth;
+              }
+              const allowed = runOptions.allowedProfileIds;
+              if (allowed.length === 0) {
+                return { allowedProfileIds: allowed };
+              }
+              if (rawCronAuth.authProfileId && allowed.includes(rawCronAuth.authProfileId)) {
+                return { ...rawCronAuth, allowedProfileIds: allowed };
+              }
+              return {
+                allowedProfileIds: allowed,
+                authProfileId: allowed[0],
+                authProfileIdSource: "auto" as const,
+              };
+            })(),
             // An agent's mid-turn switch may have set this candidate's effort.
             thinkLevel: runOptions?.thinkLevel ?? thinkLevelFor(providerOverride, modelOverride),
             fastMode: resolveFastModeState({

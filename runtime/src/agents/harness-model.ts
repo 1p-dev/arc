@@ -78,6 +78,8 @@ export interface HarnessRoute {
   model: string;
   source: "rule" | "catalogue";
   thinking?: ThinkLevel;
+  /** Optional `@profileId` payer-affinity pin from the operator's `harness:<name>` rule. */
+  profileId?: string;
 }
 
 /**
@@ -103,7 +105,12 @@ export function resolveHarnessRoute(harness: string, opts?: { cfg?: PlayerOneCon
       // an empty fallbacks — read primary, not fallbacks[0].
       const key = modelKey(route.primary.provider, route.primary.model);
       const thinking = route.thinking?.[key];
-      return { model: key, source: "rule", ...(thinking ? { thinking } : {}) };
+      return {
+        model: key,
+        source: "rule",
+        ...(thinking ? { thinking } : {}),
+        ...(route.primaryProfileId ? { profileId: route.primaryProfileId } : {}),
+      };
     }
     // 2. Catalogue auto-default — only for KNOWN harnesses, where we know the provider
     //    AND whether it's plan-billed. An unknown/future harness with no operator route

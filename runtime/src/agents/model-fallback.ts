@@ -45,7 +45,11 @@ import {
 } from "./auth-profiles/credential-state.js";
 import { isProfileModelInCooldown } from "./auth-profiles/model-cooldowns.js";
 import { isProfileUnavailableForModel, isVirtualConnectionUnreachable } from "./auth-profiles/order.js";
-import { parsePinnedModelOverride, resolvePayerAffinityProfilesForSet } from "./auth-profiles/payer-affinity.js";
+import {
+  parsePinnedModelOverride,
+  payerAffinityGroupKey,
+  resolvePayerAffinityProfilesForSet,
+} from "./auth-profiles/payer-affinity.js";
 import { AccountKeptOutError } from "./auth-profiles/routability.js";
 import { withAuthProfileStoreReadScope } from "./auth-profiles/store.js";
 import { resolveContextTokensForModel } from "./context.js";
@@ -353,14 +357,40 @@ function shouldRethrowAbort(err: unknown): boolean {
   return isFallbackAbortError(err) && !isTimeoutError(err);
 }
 
-function createModelCandidateCollector(allowlist: Set<string> | null | undefined): {
+function createModelCandidateCollector(
+  allowlist: Set<string> | null | undefined,
+  getStore?: () => AuthProfileStore | null,
+): {
   candidates: ModelCandidate[];
   addExplicitCandidate: (candidate: ModelCandidate) => void;
   addAllowlistedCandidate: (candidate: ModelCandidate) => void;
 } {
   const seenUnpinned = new Set<string>();
-  const pinnedByKey = new Map<string, ModelCandidate>();
+  const seenPinned = new Set<string>();
   const candidates: ModelCandidate[] = [];
+  let cachedStore: AuthProfileStore | null | undefined;
+  const readStore = (): AuthProfileStore | null => {
+    if (cachedStore === undefined) {
+      cachedStore = getStore ? getStore() : null;
+    }
+    return cachedStore;
+  };
+  const sharedRouterGroup = (ids: readonly string[]): string | undefined => {
+    const store = readStore();
+    let group: string | undefined;
+    for (const id of ids) {
+      const nextGroup = payerAffinityGroupKey(id, store);
+      if (!nextGroup) {
+        return undefined;
+      }
+      if (group === undefined) {
+        group = nextGroup;
+      } else if (group !== nextGroup) {
+        return undefined;
+      }
+    }
+    return group;
+  };
 
   const addCandidate = (candidate: ModelCandidate, enforceAllowlist: boolean) => {
     if (!candidate.provider || !candidate.model) {
@@ -375,22 +405,31 @@ function createModelCandidateCollector(allowlist: Set<string> | null | undefined
       if (seenUnpinned.has(key)) {
         return;
       }
-      const existing = pinnedByKey.get(key);
-      if (existing?.allowedProfileIds) {
-        for (const id of allowed) {
-          if (!existing.allowedProfileIds.includes(id)) {
-            existing.allowedProfileIds.push(id);
+      const uniqueAllowed = [...new Set(allowed)];
+      const prev = candidates[candidates.length - 1];
+      if (prev?.allowedProfileIds && prev.allowedProfileIds.length > 0 && modelKey(prev.provider, prev.model) === key) {
+        const prevGroup = sharedRouterGroup(prev.allowedProfileIds);
+        const nextGroup = sharedRouterGroup(uniqueAllowed);
+        if (prevGroup && nextGroup && prevGroup === nextGroup) {
+          for (const id of uniqueAllowed) {
+            if (!prev.allowedProfileIds.includes(id)) {
+              prev.allowedProfileIds.push(id);
+            }
           }
+          seenPinned.add(`${key}\0${[...prev.allowedProfileIds].toSorted().join(",")}`);
+          return;
         }
+      }
+      const pinnedSig = `${key}\0${[...uniqueAllowed].toSorted().join(",")}`;
+      if (seenPinned.has(pinnedSig)) {
         return;
       }
-      const next: ModelCandidate = {
+      seenPinned.add(pinnedSig);
+      candidates.push({
         provider: candidate.provider,
         model: candidate.model,
-        allowedProfileIds: [...new Set(allowed)],
-      };
-      pinnedByKey.set(key, next);
-      candidates.push(next);
+        allowedProfileIds: uniqueAllowed,
+      });
       return;
     }
     if (seenUnpinned.has(key)) {
@@ -752,8 +791,9 @@ function resolveImageFallbackCandidates(params: {
   const { candidates, addExplicitCandidate, addAllowlistedCandidate } = createModelCandidateCollector(allowlist);
 
   const addRaw = (raw: string, opts?: { allowlist?: boolean }) => {
+    const parsed = parsePinnedModelOverride(raw ?? "");
     const resolved = resolveModelRefFromString({
-      raw: raw ?? "",
+      raw: parsed.model,
       defaultProvider: params.defaultProvider,
       cfg: params.cfg,
       aliasIndex,
@@ -761,11 +801,14 @@ function resolveImageFallbackCandidates(params: {
     if (!resolved) {
       return;
     }
+    const candidate: ModelCandidate = parsed.profileId
+      ? { ...resolved.ref, allowedProfileIds: [parsed.profileId] }
+      : resolved.ref;
     if (opts?.allowlist) {
-      addAllowlistedCandidate(resolved.ref);
+      addAllowlistedCandidate(candidate);
       return;
     }
-    addExplicitCandidate(resolved.ref);
+    addExplicitCandidate(candidate);
   };
 
   if (params.modelOverride?.trim()) {
@@ -812,6 +855,8 @@ function resolveFallbackCandidates(params: {
   judge?: ChatRowJudge;
   /** The requested model is the chat's pick (a pin), not a route's row: it rotates through every account first. */
   pickedModel?: boolean;
+  /** Optional agentDir for resolving virtual account router connections when merging adjacent siblings. */
+  agentDir?: string;
 }): ModelCandidate[] {
   // The router's default fills a half the caller left empty. With no route
   // either (no provider connected) there is no model to try, and the walk
@@ -845,7 +890,13 @@ function resolveFallbackCandidates(params: {
     cfg: params.cfg,
     defaultProvider,
   });
-  const { candidates, addExplicitCandidate } = createModelCandidateCollector(allowlist);
+  const { candidates, addExplicitCandidate } = createModelCandidateCollector(allowlist, () => {
+    try {
+      return ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false });
+    } catch {
+      return null;
+    }
+  });
 
   addExplicitCandidate(primaryCandidate);
 
@@ -1303,6 +1354,7 @@ export async function runWithModelFallback<T>(params: {
         fallbacksOverride: params.fallbacksOverride,
         judge,
         ...(params.pickedModel ? { pickedModel: true } : {}),
+        ...(params.agentDir ? { agentDir: params.agentDir } : {}),
       }),
       judge,
       requested: requestedCandidate(params.provider, params.model),

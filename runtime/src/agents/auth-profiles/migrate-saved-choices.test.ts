@@ -4,6 +4,8 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SessionStore } from "../../config/sessions/session-store.js";
 import { saveSessionStore } from "../../config/sessions/store.js";
+import { resolveCronModelSelection } from "../../cron/isolated-agent/model-selection.js";
+import { applySessionsPatchToStore } from "../../gateway/sessions-patch.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import { redirectMigratedSessionModelPin } from "../../sessions/migrated-model-pin.js";
@@ -11,6 +13,8 @@ import { settleOffPathEntryWrites } from "../../sessions/off-path-entry-writes.j
 import { reconcileSessionModelPinDetailed } from "../../sessions/reconcile-model-pin.js";
 import { defaultAgentHarnessRow, getAgentHarness, setAgentHarness } from "../agent-harness/store.js";
 import { runWithModelFallback } from "../model-fallback.js";
+import { pickChainEntries, pickFor } from "../model-picks.js";
+import { resolveModelForJob } from "../model-selection.js";
 import type { VirtualAccountSnapshot } from "../providers/virtual-account-adapter.js";
 import {
   clearVirtualAccountMigrationMarkerForTests,
@@ -25,6 +29,7 @@ import { readAccountPool, writeAccountPool } from "../routing/pools-store.js";
 import { flushRouterCaches, resolveRoute } from "../routing/router.js";
 import {
   closeRoutingStore,
+  flagModelUnavailable,
   openRoutingStoreHandle,
   readRoutingTable,
   setRoutingDbPathForTests,
@@ -43,6 +48,7 @@ import {
   ROUTER_SAVED_CHOICES_REPAIR_PENDING_KEY,
   ROUTER_UNPINNED_DEFAULT_OFF_KEY,
 } from "./migrate-virtual-accounts.js";
+import { resolveStoredSessionPinProfileId } from "./payer-affinity.js";
 import { selectAuthProfile } from "./select.js";
 import { clearRuntimeAuthProfileStoreSnapshots, saveAuthProfileStore } from "./store.js";
 import type { AuthProfileStore, VirtualAccountCredential } from "./types.js";
@@ -1163,5 +1169,250 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
     const res = rewriteConfigSavedChoices(cfg, plan, new Map());
     expect(res.changed).toBe(false);
     expect(res.next).toBe(cfg);
+  });
+
+  it("P1 #1+#2: preserves @<viaProfileId> across cron selection, sessions.patch subagent/UI pins, and resolveStoredSessionPinProfileId", async () => {
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "anthropic:api": { type: "api_key", provider: "anthropic", key: "sk-ant-direct", accountKind: "api" }, // secret-scan-ok
+        "anthropic:via:cliproxy:a1": virtualCred({
+          provider: "anthropic",
+          prefix: "a1",
+          ref: "ref-a1",
+          servedModels: ["claude-opus-5-5"],
+        }),
+        "anthropic:via:cliproxy:a2": virtualCred({
+          provider: "anthropic",
+          prefix: "a2",
+          ref: "ref-a2",
+          servedModels: ["claude-opus-5-5"],
+        }),
+      },
+      accountPlace: {
+        "anthropic:api": "routable",
+        "anthropic:via:cliproxy:a1": "routable",
+        "anthropic:via:cliproxy:a2": "routable",
+      },
+    };
+    process.env.PLAYER_ONE_STATE_DIR = tmpDir;
+    writeStore(store);
+    saveAuthProfileStore(store);
+    writeRoutingTable({
+      default: {
+        models: [
+          "anthropic/claude-opus-5-5@anthropic:via:cliproxy:a1",
+          "anthropic/claude-opus-5-5@anthropic:via:cliproxy:a2",
+        ],
+      },
+    });
+    flushRouterCaches();
+
+    // P1 #1: routed cron run carries `route.primaryProfileId`.
+    const routedCron = await resolveCronModelSelection({
+      cfg: {},
+      cfgWithAgentDefaults: {},
+      sessionEntry: { sessionId: "cron-1", updatedAt: NOW },
+      routingContext: { agentId: "main", scope: "cron" },
+      payload: { kind: "agentTurn", message: "ping" },
+      isGmailHook: false,
+    });
+    expect(routedCron.ok).toBe(true);
+    if (routedCron.ok) {
+      expect(routedCron.decidedBy).toBe("route");
+      expect(routedCron.profileId).toBe("anthropic:via:cliproxy:a1");
+    }
+
+    // P1 #1: cron session pin with `:via:` in `authProfileOverride` (as written by `sessions.patch`) carries `profileId`.
+    const pinnedCron = await resolveCronModelSelection({
+      cfg: {},
+      cfgWithAgentDefaults: {},
+      sessionEntry: {
+        sessionId: "cron-2",
+        updatedAt: NOW,
+        providerOverride: "anthropic",
+        modelOverride: "claude-opus-5-5",
+        authProfileOverride: "anthropic:via:cliproxy:a1",
+        authProfileOverrideSource: "user",
+      },
+      routingContext: { agentId: "main", scope: "cron" },
+      payload: { kind: "agentTurn", message: "ping" },
+      isGmailHook: false,
+    });
+    expect(pinnedCron.ok).toBe(true);
+    if (pinnedCron.ok) {
+      expect(pinnedCron.profileId).toBe("anthropic:via:cliproxy:a1");
+    }
+
+    // P1 #2: `sessions.patch` writes `:via:` profile into `authProfileOverride` (`user`) and rejects non-serving model.
+    const patchedStore: Record<string, { sessionId: string; updatedAt: number }> = {
+      "agent:main:sub": { sessionId: "sub-1", updatedAt: NOW },
+    };
+    const okPatch = await applySessionsPatchToStore({
+      cfg: {},
+      store: patchedStore,
+      storeKey: "agent:main:sub",
+      patch: { key: "agent:main:sub", model: "anthropic/claude-opus-5-5@anthropic:via:cliproxy:a1" },
+      loadGatewayModelCatalog: async () => [
+        { provider: "anthropic", id: "claude-opus-5-5", name: "Claude Opus 5.5" },
+        { provider: "anthropic", id: "claude-haiku-5-5", name: "Claude Haiku 5.5" },
+      ],
+    });
+    expect(okPatch.ok).toBe(true);
+    if (okPatch.ok) {
+      expect(
+        resolveStoredSessionPinProfileId({
+          modelOverride: okPatch.entry.modelOverride,
+          authProfileOverride: okPatch.entry.authProfileOverride,
+          authProfileOverrideSource: okPatch.entry.authProfileOverrideSource,
+          store,
+        }),
+      ).toBe("anthropic:via:cliproxy:a1");
+    }
+    // Auto-placed `authProfileOverrideSource: "auto"` must NOT be treated as a hard pin.
+    expect(
+      resolveStoredSessionPinProfileId({
+        modelOverride: "claude-opus-5-5",
+        authProfileOverride: "anthropic:via:cliproxy:a1",
+        authProfileOverrideSource: "auto",
+        store,
+      }),
+    ).toBeUndefined();
+    const badModelPatch = await applySessionsPatchToStore({
+      cfg: {},
+      store: patchedStore,
+      storeKey: "agent:main:sub",
+      patch: { key: "agent:main:sub", model: "anthropic/claude-haiku-5-5@anthropic:via:cliproxy:a1" },
+      loadGatewayModelCatalog: async () => [{ provider: "anthropic", id: "claude-haiku-5-5", name: "Claude Haiku 5.5" }],
+    });
+    expect(badModelPatch.ok).toBe(false);
+  });
+
+  it("P1 #4 + P2 #5: preserves @<viaProfileId> through quarantine fail-open, resolveModelForJob, model-picks, and merges ONLY adjacent same-router siblings", async () => {
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "anthropic:api": { type: "api_key", provider: "anthropic", key: "sk-ant-direct", accountKind: "api" }, // secret-scan-ok
+        "anthropic:via:cliproxy:a1": virtualCred({
+          provider: "anthropic",
+          prefix: "a1",
+          ref: "ref-a1",
+          servedModels: ["claude-opus-5-5", "claude-haiku-5-5"],
+        }),
+        "anthropic:via:cliproxy:a2": virtualCred({
+          provider: "anthropic",
+          prefix: "a2",
+          ref: "ref-a2",
+          servedModels: ["claude-opus-5-5"],
+        }),
+        "anthropic:via:other-router:r1": {
+          type: "api_key",
+          provider: "anthropic",
+          keyRef: { ...KEY_REF },
+          accountKind: "subscription",
+          servedModels: ["claude-opus-5-5"],
+          servedKinds: ["chat"],
+          via: {
+            adapter: "other-router",
+            connectionProfileId: "other-router:default",
+            prefix: "r1",
+            ref: "ref-r1",
+            label: "OtherRouter",
+          },
+        },
+        "openai:api": { type: "api_key", provider: "openai", key: "sk-oai-direct", accountKind: "api" }, // secret-scan-ok
+      },
+      accountPlace: {
+        "anthropic:api": "routable",
+        "anthropic:via:cliproxy:a1": "routable",
+        "anthropic:via:cliproxy:a2": "routable",
+        "anthropic:via:other-router:r1": "routable",
+        "openai:api": "routable",
+      },
+    };
+    process.env.PLAYER_ONE_STATE_DIR = tmpDir;
+    writeStore(store);
+    saveAuthProfileStore(store);
+
+    // P1 #4a: `resolveModelForJob` strips `@profileId` cleanly from `fallback.ref.model` and carries `allowedProfileIds`.
+    writeRoutingTable({
+      default: {
+        models: [
+          "anthropic/claude-opus-5-5@anthropic:via:cliproxy:a1[high]",
+          "anthropic/claude-opus-5-5@anthropic:via:cliproxy:a2[high]",
+          "anthropic/claude-haiku-5-5@anthropic:via:cliproxy:a1[low]",
+        ],
+      },
+    });
+    flushRouterCaches();
+    const job = resolveModelForJob({ cfg: {}, agentId: "main" });
+    expect(job && !("refused" in job && job.refused)).toBe(true);
+    if (job && job.ref) {
+      expect(job.ref).toEqual({ provider: "anthropic", model: "claude-opus-5-5" });
+      expect(job.allowedProfileIds).toEqual(["anthropic:via:cliproxy:a1", "anthropic:via:cliproxy:a2"]);
+      expect(job.fallbacks?.[0]?.ref).toEqual({ provider: "anthropic", model: "claude-opus-5-5" });
+      expect(job.fallbacks?.[0]?.profileId).toBe("anthropic:via:cliproxy:a2");
+      expect(job.fallbacks?.[1]?.ref).toEqual({ provider: "anthropic", model: "claude-haiku-5-5" });
+      expect(job.fallbacks?.[1]?.profileId).toBe("anthropic:via:cliproxy:a1");
+    }
+
+    // P1 #4b: Quarantine fail-open preserves `@<viaProfileId>` on restored primary & fallbacks (never bare!).
+    flagModelUnavailable({ modelKey: "anthropic/claude-opus-5-5", reason: "rate_limited", catalogSignature: "" });
+    flagModelUnavailable({ modelKey: "anthropic/claude-haiku-5-5", reason: "rate_limited", catalogSignature: "" });
+    flushRouterCaches();
+    const restoredRoute = resolveRoute({ cfg: {}, context: {} });
+    expect(restoredRoute.source).not.toBe("none");
+    if (restoredRoute.source !== "none") {
+      expect(restoredRoute.primary).toEqual({ provider: "anthropic", model: "claude-opus-5-5" });
+      expect(restoredRoute.primaryProfileId).toBe("anthropic:via:cliproxy:a1");
+      expect(restoredRoute.fallbacks).toContain("anthropic/claude-opus-5-5@anthropic:via:cliproxy:a2");
+      expect(restoredRoute.fallbacks).not.toContain("anthropic/claude-opus-5-5");
+    }
+
+    // P1 #4c: `model-picks` (`entryOf` + `pickChainEntries`) parses `@<viaProfileId>` cleanly without corrupting `ref.model`.
+    const pick = pickFor("fast", {
+      cfg: {
+        agents: { defaults: { modelPicks: { fast: "anthropic/claude-haiku-5-5@anthropic:via:cliproxy:a1[low]" } } },
+      },
+      account: { provider: "anthropic" },
+      attended: true,
+    });
+    expect(pick.source).toBe("modelPicks");
+    if (pick.ref) {
+      expect(pick.ref).toEqual({ provider: "anthropic", model: "claude-haiku-5-5" });
+      expect(pick.profileId).toBe("anthropic:via:cliproxy:a1");
+      expect(pick.thinking).toBe("low");
+      expect(pickChainEntries(pick)[0]).toBe("anthropic/claude-haiku-5-5@anthropic:via:cliproxy:a1[low]");
+    }
+
+    // P2 #5: Non-adjacent / cross-router pinned entries are NEVER merged out of order ahead of intervening models.
+    const seenSequence: Array<{ key: string; allowed?: readonly string[] }> = [];
+    await runWithModelFallback({
+      cfg: {},
+      provider: "anthropic",
+      model: "claude-opus-5-5",
+      primaryAllowedProfileIds: ["anthropic:via:cliproxy:a1"],
+      fallbacksOverride: [
+        "anthropic/claude-opus-5-5@anthropic:via:cliproxy:a2",
+        "openai/gpt-5",
+        "anthropic/claude-opus-5-5@anthropic:via:other-router:r1",
+      ],
+      agentDir,
+      run: async (p, m, opts) => {
+        seenSequence.push({ key: `${p}/${m}`, allowed: opts?.allowedProfileIds });
+        if (seenSequence.length < 3) {
+          throw new Error("force next candidate");
+        }
+        return "done";
+      },
+    });
+    expect(seenSequence).toEqual([
+      {
+        key: "anthropic/claude-opus-5-5",
+        allowed: ["anthropic:via:cliproxy:a1", "anthropic:via:cliproxy:a2"],
+      },
+      { key: "openai/gpt-5", allowed: undefined },
+      { key: "anthropic/claude-opus-5-5", allowed: ["anthropic:via:other-router:r1"] },
+    ]);
   });
 });

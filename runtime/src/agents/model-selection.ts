@@ -20,6 +20,8 @@ import {
 } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveAgentConfig } from "./agent-scope.js";
+import { resolvePayerAffinityProfiles } from "./auth-profiles/payer-affinity.js";
+import { ensureAuthProfileStore } from "./auth-profiles/store.js";
 import type { ModelCatalogEntry } from "./model-catalog.js";
 import { modelKey } from "./model-key.js";
 
@@ -417,7 +419,14 @@ export function resolveDefaultModelForAgent(params: { cfg: PlayerOneConfig; agen
 }
 
 /** A model a job runs on, with the level its chain entry carries. */
-export type JobModelEntry = { ref: ModelRef; thinking?: ThinkLevel };
+export type JobModelEntry = {
+  ref: ModelRef;
+  thinking?: ThinkLevel;
+  /** Optional `@profileId` payer-affinity pin on this chain entry. */
+  profileId?: string;
+  /** Hard payer-affinity profile allowlist for this entry when pinned. */
+  allowedProfileIds?: string[];
+};
 
 /** The answer for a job: the model and its level, the operator's rule when
  *  one chose it, and the rest of the chain it came from. */
@@ -430,6 +439,8 @@ export type JobModel = JobModelEntry & {
   fallbacks?: JobModelEntry[];
   /** The auth profile the job runs on: its chat's own credential, when the account pins one. */
   profileId?: string;
+  /** Hard payer-affinity allowlist when the job resolved from a `@profileId`-pinned route or pick. */
+  allowedProfileIds?: string[];
   /** A pick by need: where the model came from (agents/model-picks.ts). */
   needSource?: "catalogue" | "modelPicks" | "session-model";
   /** Why a pick by need fell back to the session's own model, when it did. */
@@ -445,6 +456,7 @@ export type JobRefused = {
   ruleId?: undefined;
   fallbacks?: undefined;
   profileId?: undefined;
+  allowedProfileIds?: undefined;
   needSource?: undefined;
   fellBack?: undefined;
 };
@@ -569,28 +581,73 @@ export function resolveModelForJob(params: {
   if (!primary) {
     return undefined;
   }
-  const entry = (ref: ModelRef): JobModelEntry => {
+  const entry = (ref: ModelRef, profileId?: string): JobModelEntry => {
     const thinking = route.thinking?.[modelKey(ref.provider, ref.model)];
-    return { ref, ...(thinking ? { thinking } : {}) };
+    return {
+      ref,
+      ...(thinking ? { thinking } : {}),
+      ...(profileId ? { profileId, allowedProfileIds: [profileId] } : {}),
+    };
   };
+  const primaryKey = modelKey(primary.provider, primary.model);
+  const primaryProfileId = route.primaryProfileId;
+  const primaryAllowedProfileIds = (() => {
+    if (!primaryProfileId) {
+      return undefined;
+    }
+    const collected: string[] = [primaryProfileId];
+    for (const raw of route.fallbacks) {
+      const parsed = splitProviderModelWithProfile(raw);
+      if (parsed && parsed.profileId && modelKey(parsed.ref.provider, parsed.ref.model) === primaryKey) {
+        if (!collected.includes(parsed.profileId)) {
+          collected.push(parsed.profileId);
+        }
+        continue;
+      }
+      break;
+    }
+    if (collected.length > 1) {
+      return collected;
+    }
+    try {
+      return resolvePayerAffinityProfiles({
+        store: ensureAuthProfileStore(undefined, { allowKeychainPrompt: false }),
+        profileId: primaryProfileId,
+        provider: primary.provider,
+        modelId: primary.model,
+        includeSameConnectionSiblings: true,
+      });
+    } catch {
+      return collected;
+    }
+  })();
   const fallbacks = route.fallbacks.flatMap((raw) => {
-    const ref = splitProviderModel(raw);
-    return ref ? [entry(ref)] : [];
+    const parsed = splitProviderModelWithProfile(raw);
+    return parsed ? [entry(parsed.ref, parsed.profileId)] : [];
   });
   return {
     ...entry(primary),
     ...(route.matchedRuleId ? { ruleId: route.matchedRuleId } : {}),
     ...(fallbacks.length > 0 ? { fallbacks } : {}),
     ...(route.authProfile ? { profileId: route.authProfile } : {}),
+    ...(primaryAllowedProfileIds ? { allowedProfileIds: primaryAllowedProfileIds } : {}),
     ...(route.needPick ? { needSource: route.needPick.source } : {}),
     ...(route.needPick?.fellBack ? { fellBack: route.needPick.fellBack } : {}),
   };
 }
 
-/** `provider/model` as a reference, or null when either half is missing. */
-function splitProviderModel(raw: string): ModelRef | null {
-  const slash = raw.indexOf("/");
-  return slash > 0 && slash < raw.length - 1 ? { provider: raw.slice(0, slash), model: raw.slice(slash + 1) } : null;
+/** `provider/model[@profileId]` as a clean ModelRef plus optional profileId, or null when malformed. */
+function splitProviderModelWithProfile(raw: string): { ref: ModelRef; profileId?: string } | null {
+  const { model: bare, profile } = splitTrailingAuthProfile(raw);
+  const slash = bare.indexOf("/");
+  if (slash <= 0 || slash >= bare.length - 1) {
+    return null;
+  }
+  const profileId = profile?.trim() || undefined;
+  return {
+    ref: { provider: bare.slice(0, slash), model: bare.slice(slash + 1) },
+    ...(profileId ? { profileId } : {}),
+  };
 }
 
 /**
@@ -622,14 +679,32 @@ function needPickOnAccount(params: {
     const level = thinking?.[modelKey(ref.provider, ref.model)];
     return { ref, ...(level ? { thinking: level } : {}) };
   };
+  const pickProfileId = pick.profileId?.trim() || undefined;
   const profileId =
-    pick.account.profileId && normalizeProviderId(first.provider) === pick.account.provider
+    pickProfileId ??
+    (pick.account.profileId && normalizeProviderId(first.provider) === pick.account.provider
       ? pick.account.profileId
-      : undefined;
+      : undefined);
+  const allowedProfileIds = pickProfileId
+    ? (() => {
+        try {
+          return resolvePayerAffinityProfiles({
+            store: ensureAuthProfileStore(undefined, { allowKeychainPrompt: false }),
+            profileId: pickProfileId,
+            provider: first.provider,
+            modelId: first.model,
+            includeSameConnectionSiblings: true,
+          });
+        } catch {
+          return [pickProfileId];
+        }
+      })()
+    : undefined;
   return {
     ...entry(first),
     ...(rest.length > 0 ? { fallbacks: rest.map(entry) } : {}),
     ...(profileId ? { profileId } : {}),
+    ...(allowedProfileIds ? { allowedProfileIds } : {}),
     needSource: pick.source,
     ...(pick.fellBack ? { fellBack: pick.fellBack } : {}),
   };

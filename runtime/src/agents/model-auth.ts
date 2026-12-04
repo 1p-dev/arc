@@ -271,6 +271,7 @@ export async function resolveApiKeyForProvider(params: {
   cfg?: PlayerOneConfig;
   profileId?: string;
   preferredProfile?: string;
+  allowedProfiles?: readonly string[];
   store?: AuthProfileStore;
   agentDir?: string;
   /** Skip extension-owned diagnostics for hard runtime trust boundaries. */
@@ -283,6 +284,11 @@ export async function resolveApiKeyForProvider(params: {
    * Ignored when `profileId` names the account.
    */
   routableFor?: RoutableKind;
+  /**
+   * Hard payer-affinity allowlist of profile IDs permitted for this call.
+   * When provided, credentials outside this list and env/host fallbacks are never used.
+   */
+  allowedProfiles?: readonly string[];
   /**
    * Who chose the provider, with `routableFor` (`AccountUse`). Every kind but
    * chat is `automatic` unless the caller says otherwise, the safe answer:
@@ -311,10 +317,12 @@ export async function resolveApiKeyForProvider(params: {
     throw new Error(`Provider "${provider}" does not use an API-key credential.`);
   }
 
+  const explicitProfileAllowed =
+    !params.allowedProfiles || (profileId ? params.allowedProfiles.includes(profileId) : false);
   const explicitProfileNotServing =
     profileId && params.modelId ? !virtualAccountServesModel(store.profiles[profileId], params.modelId) : false;
 
-  if (profileId && !explicitProfileNotServing) {
+  if (profileId && explicitProfileAllowed && !explicitProfileNotServing) {
     if (params.apiKeyOnly && store.profiles[profileId]?.type !== "api_key") {
       throw new Error(`Profile "${profileId}" is not an API-key credential.`);
     }
@@ -347,7 +355,11 @@ export async function resolveApiKeyForProvider(params: {
     cfg,
     store,
     provider,
-    preferredProfile,
+    preferredProfile:
+      preferredProfile && (!params.allowedProfiles || params.allowedProfiles.includes(preferredProfile))
+        ? preferredProfile
+        : undefined,
+    ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
     ...(params.routableFor ? { routableFor: params.routableFor, ...(use ? { use } : {}) } : {}),
     ...(params.apiKeyOnly ? { apiKeyOnly: true } : {}),
   });
@@ -392,6 +404,14 @@ export async function resolveApiKeyForProvider(params: {
     } catch (err) {
       log.debug?.(`auth profile "${candidate}" failed for provider "${provider}": ${String(err)}`);
     }
+  }
+
+  if (params.allowedProfiles !== undefined) {
+    throw new FailoverError(`No eligible allowed auth profile found for provider "${provider}".`, {
+      reason: "auth",
+      provider,
+      ...(params.modelId ? { model: params.modelId } : {}),
+    });
   }
 
   if (vaultCutover) {
@@ -579,6 +599,7 @@ export async function getApiKeyForModel(params: {
   cfg?: PlayerOneConfig;
   profileId?: string;
   preferredProfile?: string;
+  allowedProfiles?: readonly string[];
   store?: AuthProfileStore;
   agentDir?: string;
   allowProviderPlugins?: boolean;
@@ -599,6 +620,7 @@ export async function getApiKeyForModel(params: {
     cfg: params.cfg,
     profileId: params.profileId,
     preferredProfile: params.preferredProfile,
+    ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
     store: params.store,
     agentDir: params.agentDir,
     allowProviderPlugins: params.allowProviderPlugins,

@@ -153,4 +153,37 @@ describe("migrated session model-pin lazy redirect", () => {
     expect(redirectMigratedSessionModelPin({ entry: bareParentPinned })).toBe(false);
     expect(bareParentPinned.modelOverride).toBe("cliproxy/legacy-bare@cliproxy:default[high]");
   });
+
+  it("inspects entry.authProfileOverride on legacy sessions so router connections never cross", () => {
+    writeMigratedModelRefs({
+      "cliproxy/claude-opus-5-5": "anthropic/claude-opus-5-5@anthropic:via:cliproxy:a1",
+      "cliproxy/claude-opus-5-5@cliproxy:default": "anthropic/claude-opus-5-5@anthropic:via:cliproxy:a1",
+      "cliproxy/claude-opus-5-5@cliproxy:work": "anthropic/claude-opus-5-5@anthropic:via:cliproxy-work:w1",
+    });
+
+    // Legacy split pin where `sessions.patch` stored the router connection in `authProfileOverride`.
+    const workEntry = makeEntry({
+      providerOverride: "cliproxy",
+      modelOverride: "claude-opus-5-5",
+      authProfileOverride: "cliproxy:work",
+      authProfileOverrideSource: "user",
+    });
+    expect(redirectMigratedSessionModelPin({ entry: workEntry })).toBe(true);
+    expect(workEntry.providerOverride).toBe("anthropic");
+    expect(workEntry.modelOverride).toBe("claude-opus-5-5@anthropic:via:cliproxy-work:w1");
+    expect(workEntry.authProfileOverride).toBeUndefined();
+    expect(workEntry.authProfileOverrideSource).toBeUndefined();
+
+    // Unmapped router connection in `authProfileOverride` stays untouched — never falls back to `cliproxy:default`.
+    const unmappedEntry = makeEntry({
+      providerOverride: "cliproxy",
+      modelOverride: "claude-opus-5-5",
+      authProfileOverride: "cliproxy:other",
+      authProfileOverrideSource: "user",
+    });
+    expect(redirectMigratedSessionModelPin({ entry: unmappedEntry })).toBe(false);
+    expect(unmappedEntry.providerOverride).toBe("cliproxy");
+    expect(unmappedEntry.modelOverride).toBe("claude-opus-5-5");
+    expect(unmappedEntry.authProfileOverride).toBe("cliproxy:other");
+  });
 });

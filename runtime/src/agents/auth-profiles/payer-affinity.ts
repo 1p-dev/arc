@@ -11,6 +11,7 @@ import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import type { EffortLevel } from "../../catalog/curated-models.js";
 import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
+import { isVirtualAccountProfileId, parseVirtualAccountProfileId } from "../providers/virtual-account-adapter.js";
 import type { AuthProfileStore } from "./types.js";
 import { isVirtualAccountCredential, virtualAccountServesModel } from "./virtual-account-fields.js";
 
@@ -134,4 +135,67 @@ export function resolvePayerAffinityProfilesForSet(params: {
     }
   }
   return expanded;
+}
+
+/**
+ * Resolve the effective payer-affinity `@profileId` pin from a session entry's
+ * `modelOverride` + `authProfileOverride` pair.
+ *
+ * - An explicit `@profileId` suffix on `modelOverride` always wins.
+ * - Otherwise, when `sessions.patch` (subagents, `/model`, UI pin) strips
+ *   `@<viaProfileId>` out of `modelOverride` into `authProfileOverride` (with
+ *   source `"user"` or unset — never `"auto"` placer state), preserve that
+ *   `:via:` profile as a hard payer-affinity pin so cooldown/hold never escapes
+ *   to a direct pay-per-use key or a different router connection.
+ */
+export function resolveStoredSessionPinProfileId(params: {
+  modelOverride?: string;
+  authProfileOverride?: string;
+  authProfileOverrideSource?: "auto" | "user";
+  store?: AuthProfileStore | null;
+}): string | undefined {
+  const fromModel = params.modelOverride?.trim() ? parsePinnedModelOverride(params.modelOverride).profileId : undefined;
+  if (fromModel) {
+    return fromModel;
+  }
+  const authProfile = params.authProfileOverride?.trim();
+  if (!authProfile || params.authProfileOverrideSource === "auto") {
+    return undefined;
+  }
+  if (isVirtualAccountProfileId(authProfile)) {
+    return authProfile;
+  }
+  const cred = params.store?.profiles?.[authProfile];
+  if (cred && isVirtualAccountCredential(cred)) {
+    return authProfile;
+  }
+  return undefined;
+}
+
+/**
+ * Canonical router-connection group key for merging consecutive same-model
+ * pinned sibling entries in a fallback chain.
+ *
+ * Returns a group key ONLY for `:via:` virtual accounts (scoped to
+ * `via.connectionProfileId` when present in `store`, falling back to adapter id
+ * from `<provider>:via:<adapter>:<prefix>`). Returns `undefined` for direct
+ * accounts so two distinct direct profiles or cross-router profiles never merge.
+ */
+export function payerAffinityGroupKey(profileId: string, store?: AuthProfileStore | null): string | undefined {
+  const trimmed = profileId.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  const cred = store?.profiles?.[trimmed];
+  if (cred) {
+    if (!isVirtualAccountCredential(cred)) {
+      return undefined;
+    }
+    return `via:${cred.via.connectionProfileId}`;
+  }
+  const parsed = parseVirtualAccountProfileId(trimmed);
+  if (!parsed) {
+    return undefined;
+  }
+  return `via-adapter:${parsed.adapter}`;
 }

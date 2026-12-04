@@ -29,6 +29,7 @@ import type { PlayerOneConfig } from "../config/config.js";
 import { accountPlanZeroesCost } from "./account-plan-predicate.js";
 import { accountOwnerBillingSetting } from "./auth-profiles/owner-billing-read.js";
 import { ensureAuthProfileStore } from "./auth-profiles/store.js";
+import { splitTrailingAuthProfile } from "./model-ref-profile.js";
 import { normalizeProviderId } from "./provider-id.js";
 import { isSubscriptionServedByStore } from "./subscription-served.js";
 
@@ -44,8 +45,8 @@ type NeedThinkLevel = ReturnType<typeof splitTrailingThinkingLevel>["thinking"];
 /** The account a job runs on: its provider, and the auth profile when one is pinned. */
 export type NeedAccount = { provider: string; profileId?: string };
 
-/** One model a pick names, with the level it runs at (absent: the model's own default). */
-export type NeedPickEntry = { ref: NeedModelRef; thinking?: NonNullable<NeedThinkLevel> };
+/** One model a pick names, with the level it runs at (absent: the model's own default) and optional `@profileId` pin. */
+export type NeedPickEntry = { ref: NeedModelRef; thinking?: NonNullable<NeedThinkLevel>; profileId?: string };
 
 /** A pick that names a model. */
 export type NeedPicked = NeedPickEntry & {
@@ -136,13 +137,16 @@ export function configuredModelPick(cfg: PlayerOneConfig | undefined, need: Rank
 
 function entryOf(raw: string): NeedPickEntry | undefined {
   const { ref: text, thinking } = splitTrailingThinkingLevel(raw);
-  const slash = text.indexOf("/");
-  if (slash <= 0 || slash === text.length - 1) {
+  const { model: bare, profile } = splitTrailingAuthProfile(text);
+  const slash = bare.indexOf("/");
+  if (slash <= 0 || slash === bare.length - 1) {
     return undefined;
   }
+  const profileId = profile?.trim() || undefined;
   return {
-    ref: { provider: text.slice(0, slash).trim(), model: text.slice(slash + 1).trim() },
+    ref: { provider: bare.slice(0, slash).trim(), model: bare.slice(slash + 1).trim() },
     ...(thinking ? { thinking } : {}),
+    ...(profileId ? { profileId } : {}),
   };
 }
 
@@ -257,11 +261,13 @@ export function fastestFor(account: NeedAccount, params: Omit<Parameters<typeof 
   return pickFor("fast", { ...params, account });
 }
 
-/** A pick's chain in the chain-entry grammar (`<provider>/<model>[<level>]`), primary first. */
+/** A pick's chain in the chain-entry grammar (`<provider>/<model>[@<profile>][<level>]`), primary first. */
 export function pickChainEntries(pick: NeedPicked): string[] {
-  return [pick, ...pick.fallbacks].map((entry) =>
-    formatChainEntry(`${entry.ref.provider}/${entry.ref.model}`, entry.thinking),
-  );
+  return [pick, ...pick.fallbacks].map((entry) => {
+    const base = `${entry.ref.provider}/${entry.ref.model}`;
+    const withProfile = entry.profileId ? `${base}@${entry.profileId}` : base;
+    return formatChainEntry(withProfile, entry.thinking);
+  });
 }
 
 /**

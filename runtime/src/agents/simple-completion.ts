@@ -105,7 +105,15 @@ function isTextContentBlock(block: { type: string }): block is TextContent {
  */
 export async function completeSimpleText(params: SimpleCompletionParams): Promise<string | null> {
   const { message, cfg, agentId, agentDir, maxTokens, temperature, timeoutMs, logLabel } = params;
-  const job: { ref?: ModelRef; thinking?: ThinkLevel; profileId?: string; refused?: string } | undefined =
+  const job:
+    | {
+        ref?: ModelRef;
+        thinking?: ThinkLevel;
+        profileId?: string;
+        allowedProfileIds?: readonly string[];
+        refused?: string;
+      }
+    | undefined =
     params.modelRef
       ? { ref: params.modelRef, ...(params.profileId ? { profileId: params.profileId } : {}) }
       : params.routingScope || params.need
@@ -148,8 +156,13 @@ export async function completeSimpleText(params: SimpleCompletionParams): Promis
     model: completionModel,
     cfg,
     agentDir,
-    // The job's chat's own credential, when its account pins one.
-    ...(job?.profileId ? { profileId: job.profileId } : {}),
+    // The job's chat's own credential, when its account pins one (or hard payer-affinity allowlist).
+    ...(job?.allowedProfileIds ? { allowedProfiles: job.allowedProfileIds } : {}),
+    ...(job?.profileId && (!job?.allowedProfileIds || job.allowedProfileIds.length <= 1)
+      ? { profileId: job.profileId }
+      : job?.profileId && job?.allowedProfileIds?.includes(job.profileId)
+        ? { preferredProfile: job.profileId }
+        : {}),
     // A background call on the chat's model chooses its account by itself.
     routableFor: "chat",
   });

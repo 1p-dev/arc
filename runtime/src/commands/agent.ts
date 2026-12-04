@@ -59,7 +59,11 @@ import {
   resolveAgentWorkspaceDir,
 } from "../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
-import { parsePinnedModelOverride, resolvePayerAffinityProfiles } from "../agents/auth-profiles/payer-affinity.js";
+import {
+  parsePinnedModelOverride,
+  resolvePayerAffinityProfiles,
+  resolveStoredSessionPinProfileId,
+} from "../agents/auth-profiles/payer-affinity.js";
 import { settleSessionAccountForTurn } from "../agents/auth-profiles/place-moving-session.js";
 import { resolveProviderScopedAuthProfile } from "../agents/auth-profiles/provider-scope.js";
 import { askAutoBeforeTurn } from "../agents/auto-model/ask.js";
@@ -700,7 +704,7 @@ function runAgentAttempt(params: {
     params.allowedProfileIds &&
     params.allowedProfileIds.length > 0 &&
     (!rawAuthProfile.authProfileId || !params.allowedProfileIds.includes(rawAuthProfile.authProfileId))
-      ? { authProfileId: params.allowedProfileIds[0], authProfileIdSource: rawAuthProfile.authProfileIdSource }
+      ? { authProfileId: params.allowedProfileIds[0], authProfileIdSource: "auto" as const }
       : rawAuthProfile;
 
   // The one entry-point resolver: this run's exec elevation comes from the
@@ -2158,7 +2162,11 @@ async function agentCommandInternalAdmitted(
       ? parsePinnedModelOverride(rawStoredModelOverride)
       : undefined;
     const storedModelOverride = parsedStoredModelOverride?.model;
-    const storedPinProfileId = parsedStoredModelOverride?.profileId;
+    const storedPinProfileId = resolveStoredSessionPinProfileId({
+      modelOverride: rawStoredModelOverride,
+      authProfileOverride: sessionEntry?.authProfileOverride,
+      authProfileOverrideSource: sessionEntry?.authProfileOverrideSource,
+    });
     // A pin with no provider and no route to read it against resolves through
     // the catalogue; one that names no single model is not applied.
     const normalizedStored =
@@ -2186,13 +2194,19 @@ async function agentCommandInternalAdmitted(
     // route/session selection. Keep the route fallback chain unchanged and do
     // not persist this temporary primary selection into the session.
     const authProfileProvider = provider;
+    let explicitPinProfileId: string | undefined;
     if (hasExplicitRunOverride) {
+      const parsedExplicitOverride = explicitModelOverride
+        ? parsePinnedModelOverride(explicitModelOverride)
+        : undefined;
+      explicitPinProfileId = parsedExplicitOverride?.profileId;
+      const cleanExplicitModel = parsedExplicitOverride?.model;
       // A provider-only override keeps the selected model; with none selected
       // (no route, no pin) there is no model to move to that provider.
-      const parsedExplicitRef = explicitModelOverride
+      const parsedExplicitRef = cleanExplicitModel
         ? explicitProviderOverride
-          ? normalizeModelRef(explicitProviderOverride, explicitModelOverride)
-          : parseModelRef(explicitModelOverride, provider, cfg)
+          ? normalizeModelRef(explicitProviderOverride, cleanExplicitModel)
+          : parseModelRef(cleanExplicitModel, provider, cfg)
         : explicitProviderOverride && model
           ? normalizeModelRef(explicitProviderOverride, model)
           : null;
@@ -2350,6 +2364,15 @@ async function agentCommandInternalAdmitted(
       : false;
     const primaryAllowedProfileIds = (() => {
       if (hasExplicitRunOverride) {
+        if (explicitPinProfileId) {
+          return resolvePayerAffinityProfiles({
+            store: ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }),
+            profileId: explicitPinProfileId,
+            provider,
+            modelId: model,
+            includeSameConnectionSiblings: true,
+          });
+        }
         return undefined;
       }
       if (pinRan && storedPinProfileId) {

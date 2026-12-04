@@ -768,7 +768,7 @@ function compileChain(params: {
         params.disabledProviders !== undefined &&
         isProviderSwitchedOff(resolved.ref.provider, params.disabledProviders, normalizeProviderIdForAuth);
       dropped.push({
-        ref: key,
+        ref: entryRaw,
         reason: switchedOff
           ? "provider_disabled"
           : params.operatorIgnored?.has(key)
@@ -1960,6 +1960,7 @@ function resolveNeedChain(params: {
     chain: {
       refs: chain.refs.slice(0, NEED_CHAIN_CAP),
       raw: chain.raw.slice(0, NEED_CHAIN_CAP),
+      ...(chain.profiles ? { profiles: chain.profiles.slice(0, NEED_CHAIN_CAP) } : {}),
       dropped: [],
       ...(chain.thinking ? { thinking: chain.thinking } : {}),
     },
@@ -2247,19 +2248,33 @@ function appendLastResortQuarantined(params: {
   if (params.retryable.size === 0 || !route.dropped?.length) {
     return route;
   }
-  const inChain = new Set([
-    ...(route.primary ? [modelKey(route.primary.provider, route.primary.model)] : []),
-    ...route.fallbacks.map((fb) => splitTrailingAuthProfile(fb).model),
+  const inChainRaw = new Set([
+    ...(route.primary
+      ? [
+          route.primaryProfileId
+            ? `${modelKey(route.primary.provider, route.primary.model)}@${route.primaryProfileId}`
+            : modelKey(route.primary.provider, route.primary.model),
+        ]
+      : []),
+    ...route.fallbacks,
+  ]);
+  const inChainBare = new Set([
+    ...(route.primary && !route.primaryProfileId ? [modelKey(route.primary.provider, route.primary.model)] : []),
+    ...route.fallbacks.filter((fb) => !splitTrailingAuthProfile(fb).profile),
   ]);
   const candidates: string[] = [];
   for (const entry of route.dropped) {
-    if (entry.reason !== "flagged_unavailable" || !params.retryable.has(entry.ref)) {
+    const { model: bareKey, profile: entryProfileId } = splitTrailingAuthProfile(entry.ref);
+    if (entry.reason !== "flagged_unavailable" || !params.retryable.has(bareKey)) {
       continue;
     }
-    if (inChain.has(entry.ref)) {
+    if (inChainRaw.has(entry.ref) || (!entryProfileId && inChainBare.has(bareKey))) {
       continue;
     }
-    inChain.add(entry.ref);
+    inChainRaw.add(entry.ref);
+    if (!entryProfileId) {
+      inChainBare.add(bareKey);
+    }
     candidates.push(entry.ref);
   }
   if (candidates.length === 0) {
@@ -2271,9 +2286,14 @@ function appendLastResortQuarantined(params: {
   // connected cannot succeed. An empty set means "no connection data", which
   // restrictToConnectedProviders also treats as "do not filter".
   const connected = new Set(connectedProviderIds(params.cfg));
-  const restored = candidates.filter((key) => {
-    const ref = splitRouteKey(key);
-    return ref !== undefined && (connected.size === 0 || connected.has(ref.provider)) && params.judge(ref).routable;
+  const restored = candidates.filter((entryRef) => {
+    const { model: bareKey, profile: profileId } = splitTrailingAuthProfile(entryRef);
+    const ref = splitRouteKey(bareKey);
+    return (
+      ref !== undefined &&
+      (connected.size === 0 || connected.has(ref.provider)) &&
+      params.judge(profileId ? { ...ref, profileId } : ref).routable
+    );
   });
   if (restored.length === 0) {
     return route;
@@ -2299,10 +2319,12 @@ function appendLastResortQuarantined(params: {
     // chain: the first leads and the rest follow, as they would have trailed a
     // healthy primary.
     const [first, ...rest] = restored;
-    const slash = first.indexOf("/");
+    const { model: firstBare, profile: firstProfileId } = splitTrailingAuthProfile(first);
+    const slash = firstBare.indexOf("/");
     return {
-      primary: { provider: first.slice(0, slash), model: first.slice(slash + 1) },
+      primary: { provider: firstBare.slice(0, slash), model: firstBare.slice(slash + 1) },
       fallbacks: rest,
+      ...(firstProfileId ? { primaryProfileId: firstProfileId, authProfile: firstProfileId } : {}),
       source: "platform",
       ...(route.dropped ? { dropped: route.dropped } : {}),
       restoredQuarantined: restored,
