@@ -7,7 +7,6 @@ import {
   type TraceStep,
 } from "../canon/displacement.js";
 import { isVoiceOnlyProvider } from "../canon/player-one-voice.js";
-import { orderSameModelRows } from "../canon/provider-preference.js";
 import { doesReasonStopWalk, isPersistentProviderAuthReason } from "../canon/reason-policy.js";
 import { capabilitiesDeclareNoToolUse } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -44,8 +43,10 @@ import {
   evaluateStoredCredentialEligibility,
   isManagedInfrastructureCredential,
 } from "./auth-profiles/credential-state.js";
+import { isProfileUnavailableForModel } from "./auth-profiles/order.js";
 import { AccountKeptOutError } from "./auth-profiles/routability.js";
 import { withAuthProfileStoreReadScope } from "./auth-profiles/store.js";
+import { evaluateAvailability } from "./availability/evaluate.js";
 import { resolveContextTokensForModel } from "./context.js";
 import { createProviderAccountFailureReporter } from "./cooldown/provider-account-failure.js";
 import {
@@ -78,8 +79,6 @@ import {
   normalizeModelRef,
   resolveConfiguredModelRef,
   resolveModelRefFromString,
-  sameModelRotationFor,
-  subscriptionAlternativeFor,
 } from "./model-selection.js";
 import { noModelToRunOnFailure } from "./no-model-failure.js";
 import type { FailoverReason } from "./pi-embedded-helpers.js";
@@ -87,7 +86,6 @@ import { isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
 import { isModelSwitchRequest } from "./pi-embedded-runner/run/model-switch-seam.js";
 import { playerOnePlanUsedUpWhileResting } from "./player-one-plan-resting.js";
 import { providerDisplayName } from "./providers/provider-issue.js";
-import { derivedProfilesNotServingModel } from "./providers/router-derived-models.js";
 import { type ChatRowJudge, readChatRowJudge } from "./routing/chat-row-routability.js";
 import { turnedOffRefusal } from "./routing/kind-resolver.js";
 import { isTurnedOffForKind } from "./routing/kind-sources.js";
@@ -854,29 +852,9 @@ function resolveFallbackCandidates(params: {
     addExplicitCandidate({ provider: primary.provider, model: primary.model });
   }
 
-  // No per-token key is tried before a subscription that serves the same model
-  // and that the operator's provider order puts first; the key stays in the
-  // walk after it (canon/provider-preference.ts). The router took the same step
-  // for the route's chain, so this changes only a pin, which no chain carried.
-  // A picked model (a chat's pin) is more: it is tried on every account row
-  // that serves it, in the one Accounts order, before any other model (D-1201;
-  // Frank 1 Dec 13:29; T-15b94974f8f3). A route's own chain keeps its order.
-  const toCandidate = (ref: { provider: string; model: string }): ModelCandidate => ({
-    provider: ref.provider,
-    model: ref.model,
-  });
-  return orderSameModelRows(candidates, {
-    key: (candidate) => modelKey(candidate.provider, candidate.model),
-    rowsFor: (candidate) => {
-      const facts = params.judge ? { judge: params.judge } : {};
-      if (params.pickedModel && sameModelCandidate(candidate, normalizedPrimary)) {
-        const { ahead, behind } = sameModelRotationFor(candidate, params.cfg, facts);
-        return { ahead: ahead.map(toCandidate), behind: behind.map(toCandidate) };
-      }
-      const alternative = subscriptionAlternativeFor(candidate, params.cfg, facts);
-      return { ahead: alternative ? [toCandidate(alternative)] : [], behind: [] };
-    },
-  });
+  // No cross-provider model folding (D-1203): direct and `via` accounts of the same
+  // canonical service rotate within the provider's active pool account order.
+  return candidates;
 }
 
 const lastProbeAttempt = new Map<string, number>();
@@ -1232,6 +1210,8 @@ export async function runWithModelFallback<T>(params: {
    * a choice on purpose: it serves even when it is not routable.
    */
   namedProfileId?: string;
+  /** Active account pool id for pool-ordered same-model failover (D-1203). */
+  poolId?: string;
   run: ModelFallbackRunFn<T>;
   onError?: ModelFallbackErrorHandler;
 }): Promise<ModelFallbackRunResult<T>> {
@@ -1480,34 +1460,40 @@ export async function runWithModelFallback<T>(params: {
     let attemptedDuringCooldown = false;
     let transientProbeProviderForAttempt: string | null = null;
     if (authStore) {
-      const rawProfileIds = resolveAuthProfileOrder({
+      const nowCheck = Date.now();
+      const profileIds = resolveAuthProfileOrder({
         cfg: params.cfg,
         store: authStore,
         provider: candidate.provider,
+        modelId: candidate.model,
+        ...(params.poolId ? { poolId: params.poolId } : {}),
         routableFor: "chat",
         ...(params.namedProfileId ? { named: [params.namedProfileId] } : {}),
       });
-      const nonServing =
-        rawProfileIds.length > 0
-          ? new Set(
-              derivedProfilesNotServingModel({
-                provider: candidate.provider,
-                modelId: candidate.model,
-                profileIds: rawProfileIds,
-                storedProfiles: authStore.profiles as Record<string, unknown>,
-              }),
-            )
-          : undefined;
-      const profileIds =
-        nonServing && nonServing.size > 0 ? rawProfileIds.filter((id) => !nonServing.has(id)) : rawProfileIds;
       for (const id of profileIds) {
         consideredProfileIds.add(id);
       }
-      const isAnyProfileAvailable = profileIds.some((id) => !isProfileInCooldown(authStore, id));
+      const availVerdict =
+        profileIds.length > 0
+          ? evaluateAvailability(
+              {
+                kind: "chat",
+                modelRef: { provider: candidate.provider, model: candidate.model },
+                ...(params.poolId ? { poolId: params.poolId } : {}),
+                caller: requestedModel ? "operator" : "automatic",
+                now: nowCheck,
+              },
+              { store: authStore },
+            )
+          : undefined;
+      const isAnyProfileAvailable =
+        (availVerdict !== undefined && availVerdict.readyProfiles.length > 0) ||
+        profileIds.some((id) => !isProfileUnavailableForModel(authStore, id, candidate.model, nowCheck));
 
       if (profileIds.length > 0 && !isAnyProfileAvailable) {
-        // All profiles for this provider are in cooldown.
-        const now = Date.now();
+        // All eligible accounts for this model are in cooldown (account-wide, per-model Retry-After,
+        // or shared router connection unreachable). Switch model only now.
+        const now = nowCheck;
         const probeThrottleKey = resolveProbeThrottleKey(candidate.provider, params.agentDir);
         const decision = resolveCooldownDecision({
           candidate,

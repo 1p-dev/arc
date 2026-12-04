@@ -1,6 +1,10 @@
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
 import { describeProviderIssue, presentProviderIssue } from "../agents/providers/provider-issue.js";
 import { getRouterDerivedAccounts } from "../agents/providers/router-management-view.js";
+import {
+  type AdapterConnectionContext,
+  getVirtualAccountAdapter,
+} from "../agents/providers/virtual-account-adapter.js";
 import { hasInFlightOAuthRefresh, hasTerminalOAuthRefreshEvidence } from "../canon/availability.js";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 import { guardRouterManagementFetch } from "../gateway/router-panel/management-hold.js";
@@ -121,6 +125,46 @@ async function resolveProviderUsageSnapshotRaw(params: {
       error,
       ...(issue ? { issue } : {}),
     };
+  }
+  const virtual = params.auth.virtualAccount;
+  if (virtual) {
+    const adapter = getVirtualAccountAdapter(virtual.via.adapter);
+    if (!adapter) {
+      return {
+        provider: params.auth.provider,
+        displayName: resolveUsageProviderLabel(params.auth.provider, {
+          config: params.config,
+          workspaceDir: params.workspaceDir,
+          env: params.env,
+        }),
+        windows: [],
+        error: "Unsupported provider",
+      };
+    }
+    // Every management call passes through `guardRouterManagementFetch` so a bad management key
+    // is held immediately with zero retries (CLIProxyAPI 5-strike IP ban guard).
+    const virtualGuard = guardRouterManagementFetch({
+      provider: virtual.connectionProviderId,
+      managementKey: params.auth.token,
+      fetchFn: params.fetchFn,
+      now: () => params.now,
+    });
+    const conn: AdapterConnectionContext = {
+      connectionProfileId: virtual.via.connectionProfileId,
+      providerId: virtual.connectionProviderId,
+      baseUrl: virtual.baseUrl,
+      managementRoot: virtual.routerRoot,
+      managementToken: params.auth.token, // secret-scan-ok: parent router management key (never client key)
+      managementFetch: virtualGuard.fetchFn,
+      managementHeldUntil: virtualGuard.heldUntil,
+      fetchFn: params.fetchFn,
+      timeoutMs: params.timeoutMs,
+      now: () => params.now,
+      operatorScoped: false,
+      upstreamProvider: virtual.upstreamProvider,
+      ...(virtual.planHint ? { planHint: virtual.planHint } : {}),
+    };
+    return await adapter.fetchAccountUsage(conn, virtual.via);
   }
   const context = {
     config: params.config,
@@ -245,7 +289,7 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
       workspaceDir: opts.workspaceDir,
       env,
     })?.usageKind;
-    if (!usageKind || (usageKind === "router-accounts" && auth.routerManagement?.account)) {
+    if (!usageKind || (usageKind === "router-accounts" && (auth.routerManagement?.account || auth.virtualAccount))) {
       return auth;
     }
     return { ...auth, usageKind };

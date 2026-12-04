@@ -1,3 +1,4 @@
+import { sanitizeUiModelLabel } from "@/lib/chatModelNotices";
 import type { ModelChoice } from "@/monitors/hooks";
 
 /**
@@ -7,7 +8,9 @@ import type { ModelChoice } from "@/monitors/hooks";
  * pickers show it from here.
  */
 export function modelUpstreamTag(model: Pick<ModelChoice, "upstream">): { label: string; title: string } | undefined {
-  const label = model.upstream?.label?.trim();
+  const raw = model.upstream?.label;
+  if (!raw) return undefined;
+  const label = sanitizeUiModelLabel(raw);
   if (!label) return undefined;
   return {
     label: `via ${label}`,

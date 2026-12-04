@@ -40,6 +40,7 @@ import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { resolveAgentModelChoice } from "../agent-model-choice.js";
 import { resolveSessionAgentIds } from "../agent-scope.js";
 import { autoHasRoutableChoice } from "../auto-model/available.js";
+import { evaluateAvailability } from "../availability/evaluate.js";
 import { HARNESS_PIN_GATE } from "../harness-chat-model/pin-gate.js";
 import { accountKindServed, billingPhraseServingKind, isSubscriptionServed } from "../model-billing.js";
 import { modelKey } from "../model-key.js";
@@ -516,6 +517,33 @@ async function gateRouteOutsideRouting(params: {
   }
   const keys = outside.map((row) => row.key);
   const subject = keys.join(", ");
+  // Check unified availability verdicts first so switched-off in-plan models return truthful
+  // `disabled_model_for_kind` with `canBill: false`, NEVER "may bill per use" (D-1203; 02 §3).
+  const availVerdicts = outside.map((row) =>
+    evaluateAvailability({
+      kind: "chat",
+      modelRef: { provider: row.provider, model: row.model },
+      caller: "agent",
+    }),
+  );
+  const hardDisabled = availVerdicts.find(
+    (verdict) =>
+      !verdict.enabled &&
+      (verdict.reason === "disabled_model_for_kind" ||
+        verdict.reason === "disabled_provider" ||
+        verdict.reason === "disabled_capability_for_pool"),
+  );
+  if (hardDisabled) {
+    return {
+      answer: err(hardDisabled.reason, hardDisabled.explanation, {
+        reason: hardDisabled.reason,
+        canBill: hardDisabled.canBill,
+      }),
+    };
+  }
+  const hasKnownAccounts = availVerdicts.some((verdict) => verdict.accounts.length > 0);
+  const anyCanBill = hasKnownAccounts ? availVerdicts.some((verdict) => verdict.canBill) : undefined;
+  const primaryReason = availVerdicts[0]?.reason;
   const instruction = typeof params.params.instruction === "string" ? params.params.instruction : undefined;
   const choices = await Promise.all(
     outside.map((row) =>
@@ -529,10 +557,20 @@ async function gateRouteOutsideRouting(params: {
     ),
   );
   if (choices.some((choice) => choice.outcome === "refused")) {
-    return { answer: err("outside_routing_off", outsideRoutingSwitchOffRefusal(subject)) };
+    return {
+      answer: err("outside_routing_off", outsideRoutingSwitchOffRefusal(subject, { canBill: anyCanBill }), {
+        ...(primaryReason ? { reason: primaryReason } : {}),
+        ...(anyCanBill !== undefined ? { canBill: anyCanBill } : {}),
+      }),
+    };
   }
   const toldBy = choices.every((choice) => choice.outcome === "told") ? choices[0]?.toldBy : undefined;
-  const warning = outsideRoutingWarning({ subject, agentsMayAsk: true, ...(toldBy ? { toldBy } : {}) });
+  const warning = outsideRoutingWarning({
+    subject,
+    agentsMayAsk: true,
+    ...(toldBy ? { toldBy } : {}),
+    ...(anyCanBill !== undefined ? { canBill: anyCanBill } : {}),
+  });
   if (toldBy) {
     return { chosen: "told", outside: keys, warning };
   }

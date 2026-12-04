@@ -643,6 +643,21 @@ export type SessionEntry = {
   fallbackNoticeSelectedModel?: string;
   fallbackNoticeActiveModel?: string;
   fallbackNoticeReason?: string;
+  /** Per-turn temporary fallback while a pinned model's accounts are cooling (pin stays intact; D-1203). */
+  temporaryFallback?: {
+    active: boolean;
+    pinnedModel: string;
+    fallbackModel: string;
+    reason: string;
+    retryAt?: number;
+  };
+  /** One-shot notice emitted when a genuinely disabled/removed session pin was lazily repinned to the active default (D-1203). */
+  repinNotice?: {
+    oldModel: string;
+    newModel: string;
+    reason: string;
+    at: number;
+  };
   contextTokens?: number;
   compactionCount?: number;
   /** Next turn-boundary time at which a conversation-memory reminder is due. */

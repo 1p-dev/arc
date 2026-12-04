@@ -47,9 +47,15 @@ import { fileChangeStamp } from "../infra/file-change-stamp.js";
 import { accountKindForCredential } from "./account-plan-predicate.js";
 import { accountOwnerBillingSetting, supportsOwnerBillingProvider } from "./auth-profiles/owner-billing-read.js";
 import { resolveAuthStorePathForDisplay } from "./auth-profiles/paths.js";
-import { servedKindsForRouterProfile } from "./providers/router-media-models.js";
 
-type StoredCredentialShape = { type?: unknown; provider?: unknown; key?: unknown; metadata?: Record<string, unknown> };
+type StoredCredentialShape = {
+  type?: unknown;
+  provider?: unknown;
+  key?: unknown;
+  metadata?: Record<string, unknown>;
+  via?: unknown;
+  servedKinds?: unknown;
+};
 type ParsedDisplayAuthStore = {
   profiles?: Record<string, StoredCredentialShape>;
   ownerBilling?: Record<string, OwnerBillingSetting>;
@@ -143,19 +149,24 @@ function isSignInEntry(entry: StoredCredentialShape): boolean {
 }
 
 function servedKindsOfDisplayProfile(
-  store: ParsedDisplayAuthStore,
-  profileId: string,
+  _store: ParsedDisplayAuthStore,
+  _profileId: string,
   credential: StoredCredentialShape,
   fallbackProvider: string,
 ): readonly RoutingKind[] {
+  if (
+    credential.via &&
+    typeof credential.via === "object" &&
+    Array.isArray(credential.servedKinds) &&
+    credential.servedKinds.every((k): k is RoutingKind => typeof k === "string")
+  ) {
+    return credential.servedKinds;
+  }
   const signIn = isSignInEntry(credential);
-  return (
-    servedKindsForRouterProfile(store, profileId, { signIn }) ??
-    kindsServedByAccount({
-      provider: typeof credential.provider === "string" && credential.provider ? credential.provider : fallbackProvider,
-      signIn,
-    })
-  );
+  return kindsServedByAccount({
+    provider: typeof credential.provider === "string" && credential.provider ? credential.provider : fallbackProvider,
+    signIn,
+  });
 }
 
 /**
