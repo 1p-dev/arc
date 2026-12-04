@@ -375,6 +375,7 @@ describe("redacting secret-named KEY=value assignments in command output", () =>
       // URLs without passwords
       "https://user@github.com/1p-dev/arc.git", // pii-ok -- fixture
       "https://github.com/1p-dev/arc.git",
+      "http://localhost:8080",
       "https://example.com:8443/path/user@example.com",
       "https://example.com/path?email=alice:bob@example.com",
       "ssh://git@github.com/1p-dev/arc.git", // pii-ok -- fixture
@@ -404,6 +405,7 @@ describe("redacting secret-named KEY=value assignments in command output", () =>
       "password: false",
       "token: null",
       "api_key: ~",
+      "token: 0",
       "token: 4096",
       "secret: |-",
       "password: { ref: vault }",

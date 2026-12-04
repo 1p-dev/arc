@@ -338,7 +338,7 @@ export function consumeOpenCredentialAssignment(
   };
 }
 
-function redactUrlCredentials(text: string, allowEofState: boolean): RedactAssignmentsResult {
+function redactUrlCredentials(text: string, canDefer: boolean): RedactAssignmentsResult {
   if (!text.includes("://")) {
     return { text, openAssignment: null, deferredTail: "" };
   }
@@ -372,12 +372,12 @@ function redactUrlCredentials(text: string, allowEofState: boolean): RedactAssig
       continue;
     }
     if (lastAt === -1) {
-      // Hold back a bounded `scheme://user:partial` tail at EOF until `@`, `/`,
-      // whitespace, or process exit resolves whether it is a URL password or port.
+      // Hold back a bounded `scheme://user:partial` tail at EOF while streaming
+      // until `@`, `/`, whitespace, or process exit resolves password vs port.
       const partialStart = firstColon + 1;
       const partialLen = authEnd - partialStart;
       if (
-        allowEofState &&
+        canDefer &&
         authEnd === text.length &&
         text[authStart] !== "[" &&
         partialLen > 0 &&
@@ -466,8 +466,9 @@ function runValueRedactionPass(
     if (
       reachedEof &&
       allowEofState &&
+      deferKnown !== undefined &&
       ((quote === null && value.length < MIN_ASSIGNMENT_SECRET_LENGTH) ||
-        deferKnown?.some((credential) => credential.value.startsWith(value)))
+        deferKnown.some((credential) => credential.value.startsWith(value)))
     ) {
       out += text.slice(cursor, valueStart);
       deferredTail = text.slice(valueStart);
@@ -609,7 +610,7 @@ export function redactCredentialAssignments(
     }
   };
 
-  applyPass((input, allow) => redactUrlCredentials(input, allow));
+  applyPass((input, allow) => redactUrlCredentials(input, allow && deferKnown !== undefined));
   if ((current.includes(":") || current.includes("=")) && /bearer/iu.test(current)) {
     applyPass((input, allow, skipEof) => runValueRedactionPass(input, BEARER_PASS, deferKnown, allow, skipEof));
   }
