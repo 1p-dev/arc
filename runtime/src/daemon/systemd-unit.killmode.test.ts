@@ -4,11 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  GATEWAY_SYSTEMD_KILL_MODE,
-  GATEWAY_SYSTEMD_KILL_MODE_DROP_IN_NAME,
-  buildSystemdUnit,
-} from "./systemd-unit.js";
+import { GATEWAY_SYSTEMD_KILL_MODE, GATEWAY_SYSTEMD_KILL_MODE_DROP_IN_NAME, buildSystemdUnit } from "./systemd-unit.js";
 
 /**
  * A bare-metal gateway unit uses KillMode=mixed so systemd sends SIGTERM only

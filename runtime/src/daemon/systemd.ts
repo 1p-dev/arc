@@ -631,11 +631,7 @@ export async function ensureSystemdKillModeDropIn(
       const entries = parseKeyValueOutput(show.stdout, "=");
       const loadState = entries.loadstate?.toLowerCase();
       const activeKillMode = entries.killmode?.trim();
-      if (
-        (!loadState || loadState === "loaded") &&
-        activeKillMode &&
-        activeKillMode !== GATEWAY_SYSTEMD_KILL_MODE
-      ) {
+      if ((!loadState || loadState === "loaded") && activeKillMode && activeKillMode !== GATEWAY_SYSTEMD_KILL_MODE) {
         await fs.rm(dropInPath, { force: true }).catch(() => undefined);
         await execSystemctlUser(env, ["daemon-reload"]).catch(() => undefined);
         return { status: "skipped-external-override", activeKillMode };
