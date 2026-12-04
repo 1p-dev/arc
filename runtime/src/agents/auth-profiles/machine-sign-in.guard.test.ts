@@ -57,6 +57,10 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "src/agents/auth-profiles/oauth.ts": { branches: 9, machine: "resolveApiKeyForProfile returns null first" },
   "src/agents/auth-profiles/onboard-status.ts": { branches: 5, machine: "its own row, before the key preview" },
   "src/agents/auth-profiles/order.ts": { branches: 2, machine: "ineligible, so in no order" },
+  "src/agents/auth-profiles/paid-extra.ts": {
+    branches: 1,
+    machine: 'explicitly skips `type === "machine"` in isSubscriptionSignIn; oauth branch only reads accountId',
+  },
   "src/agents/auth-profiles/profiles.ts": { branches: 12, machine: "stored as is; nothing to vault" },
   "src/agents/auth-profiles/repair.ts": { branches: 3, machine: "OAuth only" },
   "src/agents/auth-profiles/routability.ts": { branches: 3, machine: "serves no kind; no stand-in key" },

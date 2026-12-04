@@ -142,11 +142,22 @@ describe("the management key leaves core only for the panel proxy and the two ma
       "src/gateway/router-panel/usage-key.ts",
       "src/infra/provider-usage.auth.ts",
     ]);
-    const handers = sourceFiles(path.join(runtimeRoot, "src"))
+    const virtualRootHanders = sourceFiles(path.join(runtimeRoot, "src"))
       .filter((file) => /managementRoot: virtual\.routerRoot/u.test(fs.readFileSync(file, "utf8")))
       .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"))
       .toSorted();
-    expect(handers).toEqual(["src/gateway/server-methods/cooldowns.ts", "src/infra/provider-usage.load.ts"]);
+    expect(virtualRootHanders).toEqual(["src/gateway/server-methods/cooldowns.ts", "src/infra/provider-usage.load.ts"]);
+    const managementTokenHanders = sourceFiles(path.join(runtimeRoot, "src"))
+      .filter((file) => /\bmanagementToken:/u.test(fs.readFileSync(file, "utf8"))) // secret-scan-ok: regex
+      .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"))
+      .toSorted();
+    expect(managementTokenHanders).toEqual([
+      "src/agents/auth-profiles/adapter-naming.ts",
+      "src/agents/auth-profiles/adapter-sync.ts",
+      "src/agents/auth-profiles/migrate-virtual-accounts.ts",
+      "src/gateway/server-methods/cooldowns.ts",
+      "src/infra/provider-usage.load.ts",
+    ]);
     const rootHanders = sourceFiles(path.join(runtimeRoot, "src"))
       .filter((file) => /(?:routerRoot|managementRoot): key\.routerRoot/u.test(fs.readFileSync(file, "utf8")))
       .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"))
