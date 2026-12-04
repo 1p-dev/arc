@@ -15,7 +15,7 @@ import { TimeoutError, withTimeout } from "../../infra/timeout.js";
 import { resolveEffectiveEffortSpec } from "../providers/delegated-effort.js";
 import { completeSimpleText } from "../simple-completion.js";
 import { type HelperAttempt, type HelperChoice, type HelperEntry, helperEntryName } from "./helper-model.js";
-import type { HelperModelContext } from "./helper-model.runtime.js";
+import { resolveHelperPoolScope, type HelperModelContext } from "./helper-model.runtime.js";
 
 export function reasonOf(error: unknown, fallback: string): string {
   const message = error instanceof Error ? error.message : String(error);
@@ -91,6 +91,7 @@ export async function runHelperChatChain<T>(
 ): Promise<HelperChatRun<T>> {
   const now = ctx.now ?? Date.now;
   const started = now();
+  const poolScope = resolveHelperPoolScope(ctx);
   const chain: HelperEntry[] = [
     {
       provider: choice.provider,
@@ -126,6 +127,8 @@ export async function runHelperChatChain<T>(
           modelRef: { provider: entry.provider, model: entry.model },
           ...(entry.profileId ? { profileId: entry.profileId } : {}),
           ...(entry.allowedProfileIds ? { allowedProfileIds: entry.allowedProfileIds } : {}),
+          ...(poolScope.poolId ? { poolId: poolScope.poolId } : {}),
+          ...(poolScope.projectId ? { projectId: poolScope.projectId } : {}),
           ...(level && isChainEntryThinkingLevel(level) ? { thinking: level } : {}),
           maxTokens: opts.maxTokens(level), // secret-scan-ok: a token budget
           timeoutMs: budgetMs,

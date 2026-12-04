@@ -116,4 +116,35 @@ describe("generateSlugViaLLM lifecycle", () => {
       }),
     );
   });
+
+  it("threads poolId into resolveModelForJob and runEmbeddedPiAgent alongside allowedProfileIds", async () => {
+    mocks.profileId = "anthropic:via:cliproxy:b1";
+    mocks.allowedProfileIds = ["anthropic:via:cliproxy:b1"];
+    mocks.runEmbeddedPiAgent.mockResolvedValue({ payloads: [{ text: "pooled-slug" }] });
+
+    await expect(
+      generateSlugViaLLM({
+        sessionContent: "hello",
+        cfg: {},
+        agentId: "main",
+        poolId: "pool-client-b",
+        poolAssignedBy: "user",
+      }),
+    ).resolves.toBe("pooled-slug");
+
+    expect(mocks.resolveModelForJob).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentId: "main",
+        need: "cheap",
+        attended: false,
+        poolId: "pool-client-b",
+      }),
+    );
+    expect(mocks.runEmbeddedPiAgent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        poolId: "pool-client-b",
+        allowedProfileIds: ["anthropic:via:cliproxy:b1"],
+      }),
+    );
+  });
 });

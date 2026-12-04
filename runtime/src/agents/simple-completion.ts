@@ -69,6 +69,10 @@ export type SimpleCompletionParams = {
   profileId?: string;
   /** Optional hard payer-affinity allowlist, with `modelRef`. */
   allowedProfileIds?: readonly string[];
+  /** Optional active Account Pool ID fencing route selection and credential resolution. */
+  poolId?: string;
+  /** Optional project ID for pool hierarchy resolution when `poolId` is not pinned explicitly. */
+  projectId?: string;
   maxTokens: number;
   /** Left out, none is sent: some models refuse the whole request over it. */
   temperature?: number;
@@ -129,6 +133,8 @@ export async function completeSimpleText(params: SimpleCompletionParams): Promis
           need: params.need,
           ...(params.account ? { account: params.account } : {}),
           ...(params.attended !== undefined ? { attended: params.attended } : {}),
+          ...(params.poolId ? { poolId: params.poolId } : {}),
+          ...(params.projectId ? { projectId: params.projectId } : {}),
         })
       : (() => {
           const ref = resolveDefaultModelForAgent({ cfg, agentId });
@@ -161,6 +167,7 @@ export async function completeSimpleText(params: SimpleCompletionParams): Promis
     model: completionModel,
     cfg,
     agentDir,
+    ...(params.poolId ? { poolId: params.poolId } : {}),
     // The job's chat's own credential, when its account pins one (or hard payer-affinity allowlist).
     ...(job?.allowedProfileIds ? { allowedProfiles: job.allowedProfileIds } : {}),
     ...(job?.profileId && (!job?.allowedProfileIds || job.allowedProfileIds.length <= 1)

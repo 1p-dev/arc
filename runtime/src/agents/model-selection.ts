@@ -484,6 +484,8 @@ export type JobAccount = {
 export function jobAccount(params: {
   cfg: PlayerOneConfig;
   agentId?: string;
+  poolId?: string;
+  projectId?: string;
   turn?: { provider: string; model: string; thinking?: ThinkLevel; profileId?: string };
   session?: { modelProvider?: string; model?: string; authProfileOverride?: string };
 }): JobAccount | undefined {
@@ -511,7 +513,14 @@ export function jobAccount(params: {
       attended: true,
     };
   }
-  const route = resolveRoute({ cfg: params.cfg, context: params.agentId ? { agentId: params.agentId } : {} });
+  const route = resolveRoute({
+    cfg: params.cfg,
+    context: {
+      ...(params.agentId ? { agentId: params.agentId } : {}),
+      ...(params.poolId ? { poolId: params.poolId } : {}),
+      ...(params.projectId ? { projectId: params.projectId } : {}),
+    },
+  });
   const primary = route.primary;
   if (!primary) {
     return undefined;
@@ -555,6 +564,8 @@ export function resolveModelForJob(params: {
   account?: JobAccount["account"];
   attended?: boolean;
   pickOnly?: boolean;
+  poolId?: string;
+  projectId?: string;
 }): JobModel | JobRefused | undefined {
   if (params.pickOnly && params.need && params.account?.provider.trim()) {
     return needPickOnAccount({
@@ -562,6 +573,9 @@ export function resolveModelForJob(params: {
       need: params.need,
       account: params.account,
       attended: params.attended ?? false,
+      ...(params.poolId ? { poolId: params.poolId } : {}),
+      ...(params.agentId ? { agentId: params.agentId } : {}),
+      ...(params.projectId ? { projectId: params.projectId } : {}),
     });
   }
   const route = resolveRoute({
@@ -572,6 +586,8 @@ export function resolveModelForJob(params: {
       ...(params.need ? { need: params.need } : {}),
       ...(params.account ? { account: params.account } : {}),
       ...(params.attended !== undefined ? { attended: params.attended } : {}),
+      ...(params.poolId ? { poolId: params.poolId } : {}),
+      ...(params.projectId ? { projectId: params.projectId } : {}),
     },
   });
   if (route.refused) {
@@ -661,12 +677,18 @@ function needPickOnAccount(params: {
   need: RankedModelNeed;
   account: JobAccount["account"];
   attended: boolean;
+  poolId?: string;
+  agentId?: string;
+  projectId?: string;
 }): JobModel | JobRefused | undefined {
   const { pick, refs, thinking } = resolveNeedPickOnAccount({
     cfg: params.cfg,
     need: params.need,
     account: params.account,
     attended: params.attended,
+    ...(params.poolId ? { poolId: params.poolId } : {}),
+    ...(params.agentId ? { agentId: params.agentId } : {}),
+    ...(params.projectId ? { projectId: params.projectId } : {}),
   });
   if (!pick?.ref) {
     return pick?.account ? { refused: pick.refused } : undefined;

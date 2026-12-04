@@ -1962,6 +1962,7 @@ function resolveNeedChain(params: {
   /** The route the context gets without its need: its primary is the job's account and own model. */
   base: () => ResolvedRoute;
   judge: ChatRowJudge;
+  activePool?: AccountPool;
 }): { chain: CompiledChain; pick?: NeedPick } {
   const empty: CompiledChain = { refs: [], raw: [], dropped: [] };
   const named = params.account?.provider?.trim() ? params.account : undefined;
@@ -2020,6 +2021,7 @@ function resolveNeedChain(params: {
     connected: params.connected.set,
     disabled: params.connected.disabled,
     report: false,
+    ...(params.activePool ? { activePool: params.activePool } : {}),
   });
   return {
     chain: {
@@ -2044,6 +2046,9 @@ export function resolveNeedPickOnAccount(params: {
   need: RoutingNeed;
   account: NonNullable<RoutingContext["account"]>;
   attended: boolean;
+  poolId?: string;
+  agentId?: string;
+  projectId?: string;
 }): { pick?: NeedPick; refs: ModelRef[]; thinking?: Record<string, ThinkLevel> } {
   return withAuthProfileStoreReadScope(() => resolveNeedPickOnAccountInScope(params));
 }
@@ -2053,6 +2058,17 @@ function resolveNeedPickOnAccountInScope(params: Parameters<typeof resolveNeedPi
   refs: ModelRef[];
   thinking?: Record<string, ThinkLevel>;
 } {
+  const hasPoolScope = Boolean(params.poolId || params.agentId || params.projectId);
+  const resolvedPool = hasPoolScope
+    ? resolveActivePoolForContext({
+        ...(params.poolId ? { sessionPoolId: params.poolId } : {}),
+        ...(params.agentId ? { agentId: params.agentId } : {}),
+        ...(params.projectId ? { projectId: params.projectId } : {}),
+      })
+    : undefined;
+  if (resolvedPool && formatPoolRefusalReason(resolvedPool)) {
+    return { refs: [] };
+  }
   const compiled = compileRoutes(params.cfg);
   const connectivity = resolveProviderConnectivity(params.cfg);
   const connected = { ids: connectivity.ids, set: new Set(connectivity.ids), disabled: connectivity.disabled };
@@ -2065,7 +2081,15 @@ function resolveNeedPickOnAccountInScope(params: Parameters<typeof resolveNeedPi
     account: params.account,
     attended: params.attended,
     base: () => noRoute([], "the job names its account"),
-    judge: routerChatJudge(compiled, () => (keptOut ??= resolveKeptOutProviders({ connectedIds: connected.ids }))),
+    judge: routerChatJudge(
+      compiled,
+      () =>
+        (keptOut ??= resolveKeptOutProviders({
+          connectedIds: connected.ids,
+          ...(resolvedPool ? { poolId: resolvedPool.poolId } : {}),
+        })),
+    ),
+    ...(resolvedPool?.pool ? { activePool: resolvedPool.pool } : {}),
   });
   return {
     ...(pick ? { pick } : {}),
@@ -2450,7 +2474,17 @@ function resolveRouteTier(params: {
       quiet: true,
     }));
   const needChain = (need: RoutingNeed) =>
-    resolveNeedChain({ cfg, need, compiled, connected: connected(), account: ctx.account, attended, base, judge });
+    resolveNeedChain({
+      cfg,
+      need,
+      compiled,
+      connected: connected(),
+      account: ctx.account,
+      attended,
+      base,
+      judge,
+      activePool,
+    });
   // A `{ need }` ref's chain, resolved for this call (it already keeps to the
   // connected providers); any other chain as it was compiled.
   const liveChain = (chain: CompiledChain | null): CompiledChain | null =>
@@ -2579,6 +2613,7 @@ function resolveRouteTier(params: {
       attended,
       base,
       judge,
+      activePool,
     });
     if (pick?.source === "none") {
       const label = job?.label ?? "this background job";

@@ -7,10 +7,13 @@ import path from "node:path";
 import { resolveDefaultAgentId, resolveAgentWorkspaceDir, resolveAgentDir } from "../agents/agent-scope.js";
 import { resolveModelForJob } from "../agents/model-selection.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
+import { resolveActivePoolForContext } from "../agents/routing/active-pool.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import type { SessionPoolAssignedBy } from "../config/sessions/types.js";
 import { createAgentRunLifecycleOwner } from "../infra/agent-events.js";
 import { createManagedTempDir } from "../infra/managed-temp.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { readSessionProjectId } from "../projects/pool-read.js";
 
 const log = createSubsystemLogger("llm-slug-generator");
 
@@ -20,13 +23,26 @@ const log = createSubsystemLogger("llm-slug-generator");
 export async function generateSlugViaLLM(params: {
   sessionContent: string;
   cfg: PlayerOneConfig;
+  agentId?: string;
+  sessionKey?: string;
+  poolId?: string;
+  poolAssignedBy?: SessionPoolAssignedBy;
+  projectId?: string;
 }): Promise<string | null> {
   let tempSessionFile: string | null = null;
   const runId = `slug-gen-${Date.now()}`;
   const lifecycleOwner = createAgentRunLifecycleOwner({ runId });
 
   try {
-    const agentId = resolveDefaultAgentId(params.cfg);
+    const agentId = params.agentId?.trim() || resolveDefaultAgentId(params.cfg);
+    const projectId = params.projectId ?? (params.sessionKey ? readSessionProjectId(params.sessionKey) : undefined);
+    const resolvedPool = resolveActivePoolForContext({
+      ...(params.poolId ? { sessionPoolId: params.poolId } : {}),
+      ...(params.poolAssignedBy ? { sessionPoolAssignedBy: params.poolAssignedBy } : {}),
+      agentId,
+      ...(projectId ? { projectId } : {}),
+    });
+    const activePoolId = resolvedPool.source === "default" ? undefined : resolvedPool.poolId;
     // One or two words: the cheap model the router picks for a background
     // job (the operator's ruling, 2026-09-25), at its route entry's level. It
     // runs on its own temporary session, so no chat's pin reaches it. With
@@ -34,7 +50,14 @@ export async function generateSlugViaLLM(params: {
     // keeps its own slug.
     // No chat is behind it, so it is unattended: on an account whose terms
     // rule out background use it gets no pick, and the caller keeps its own.
-    const job = resolveModelForJob({ cfg: params.cfg, agentId, need: "cheap", attended: false });
+    const job = resolveModelForJob({
+      cfg: params.cfg,
+      agentId,
+      need: "cheap",
+      attended: false,
+      ...(activePoolId ? { poolId: activePoolId } : {}),
+      ...(projectId ? { projectId } : {}),
+    });
     if (!job?.ref) {
       return null;
     }
@@ -68,6 +91,7 @@ Reply with ONLY the slug, nothing else. Examples: "vendor-pitch", "api-design", 
       model,
       ...(job.profileId ? { authProfileId: job.profileId, authProfileIdSource: "auto" as const } : {}),
       ...(job.allowedProfileIds ? { allowedProfileIds: job.allowedProfileIds } : {}),
+      ...(activePoolId ? { poolId: activePoolId } : {}),
       ...(job.thinking ? { thinkLevel: job.thinking } : {}),
       timeoutMs: 15_000, // 15 second timeout
       runId,

@@ -1113,4 +1113,40 @@ describe("runBtwSideQuestion", () => {
       }),
     );
   });
+
+  it("threads session poolId into resolveSessionAuthProfileOverride and getApiKeyForModel alongside allowedProfiles", async () => {
+    getApiKeyForModelMock.mockClear();
+    resolveSessionAuthProfileOverrideMock.mockClear();
+    resolveSessionAuthProfileOverrideMock.mockResolvedValueOnce(undefined);
+    streamSimpleMock.mockReturnValue(makeAsyncEvents([{ type: "text_delta", delta: "Pooled side answer." }]));
+
+    await runBtwSideQuestion({
+      cfg: {} as never,
+      agentDir: "/tmp/agent",
+      provider: "anthropic",
+      model: "claude-sonnet-4-5",
+      question: "Quick pooled question?",
+      sessionEntry: createSessionEntry({
+        providerOverride: "anthropic",
+        modelOverride: "claude-sonnet-4-5@anthropic:via:cliproxy:b1",
+        poolId: "pool-client-b",
+        poolAssignedBy: "user",
+      }),
+      resolvedReasoningLevel: "off",
+      opts: {},
+      isNewSession: false,
+    });
+
+    expect(resolveSessionAuthProfileOverrideMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        poolId: "pool-client-b",
+      }),
+    );
+    expect(getApiKeyForModelMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        poolId: "pool-client-b",
+        allowedProfiles: ["anthropic:via:cliproxy:b1"],
+      }),
+    );
+  });
 });

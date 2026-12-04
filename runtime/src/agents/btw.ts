@@ -11,7 +11,9 @@ import type { GetReplyOptions, ReplyPayload } from "../auto-reply/types.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveSessionFilePath, resolveSessionFilePathOptions, type SessionEntry } from "../config/sessions.js";
 import { diagnosticLogger as diag } from "../logging/diagnostic.js";
+import { readSessionProjectId } from "../projects/pool-read.js";
 import { refuseTranscriptLink } from "../sessions/transcript-file.js";
+import { resolveSessionAgentId } from "./agent-scope.js";
 import {
   parsePinnedModelOverride,
   resolvePayerAffinityProfiles,
@@ -33,6 +35,7 @@ import { getActiveEmbeddedRunSnapshot } from "./pi-embedded-runner/runs.js";
 import { mapThinkingLevel } from "./pi-embedded-runner/utils.js";
 import { discoverAuthStorage, discoverModels } from "./pi-model-discovery.js";
 import { withStreamAuthProfileId } from "./providers/served-model-capture.js";
+import { resolveActivePoolForContext } from "./routing/active-pool.js";
 import { resolveRoute } from "./routing/router.js";
 import { stripToolResultDetails } from "./session-transcript-repair.js";
 import { prepareModelForSimpleCompletion } from "./simple-completion-transport.js";
@@ -141,6 +144,7 @@ async function resolveRuntimeModel(params: {
   sessionStore?: Record<string, SessionEntry>;
   sessionKey?: string;
   storePath?: string;
+  poolId?: string;
 }): Promise<{
   model: Model<Api>;
   authProfileId?: string;
@@ -169,6 +173,7 @@ async function resolveRuntimeModel(params: {
     sessionStore: params.sessionStore,
     sessionKey: params.sessionKey,
     storePath: params.storePath,
+    ...(params.poolId ? { poolId: params.poolId } : {}),
   });
   return {
     model,
@@ -184,6 +189,8 @@ type RunBtwSideQuestionParams = {
   model: string;
   /** Optional hard payer-affinity allowlist for the side question. */
   allowedProfileIds?: readonly string[];
+  /** Optional active Account Pool ID fencing route and credential resolution. */
+  poolId?: string;
   question: string;
   sessionEntry: SessionEntry;
   sessionStore?: Record<string, SessionEntry>;
@@ -253,6 +260,18 @@ export async function runBtwSideQuestion(params: RunBtwSideQuestionParams): Prom
     throw new Error("No active session context.");
   }
 
+  const sessionAgentId = params.sessionKey
+    ? resolveSessionAgentId({ sessionKey: params.sessionKey, config: params.cfg })
+    : undefined;
+  const sessionProjectId = params.sessionKey ? readSessionProjectId(params.sessionKey) : undefined;
+  const resolvedPool = resolveActivePoolForContext({
+    sessionPoolId: params.poolId ?? params.sessionEntry.poolId,
+    sessionPoolAssignedBy: params.poolId ? "user" : params.sessionEntry.poolAssignedBy,
+    ...(sessionAgentId ? { agentId: sessionAgentId } : {}),
+    ...(sessionProjectId ? { projectId: sessionProjectId } : {}),
+  });
+  const activePoolId = resolvedPool.source === "default" ? undefined : resolvedPool.poolId;
+
   const { model, authProfileId } = await resolveRuntimeModel({
     cfg: params.cfg,
     provider: params.provider,
@@ -262,6 +281,7 @@ export async function runBtwSideQuestion(params: RunBtwSideQuestionParams): Prom
     sessionStore: params.sessionStore,
     sessionKey: params.sessionKey,
     storePath: params.storePath,
+    ...(activePoolId ? { poolId: activePoolId } : {}),
   });
   const allowedProfiles = (() => {
     if (params.allowedProfileIds && params.allowedProfileIds.length > 0) {
@@ -280,7 +300,12 @@ export async function runBtwSideQuestion(params: RunBtwSideQuestionParams): Prom
         }
         const route = resolveRoute({
           cfg: params.cfg,
-          context: params.sessionKey ? { sessionId: params.sessionKey } : {},
+          context: {
+            ...(params.sessionKey ? { sessionId: params.sessionKey } : {}),
+            ...(sessionAgentId ? { agentId: sessionAgentId } : {}),
+            ...(sessionProjectId ? { projectId: sessionProjectId } : {}),
+            ...(activePoolId ? { poolId: activePoolId } : {}),
+          },
         });
         if (
           route.source !== "none" &&
@@ -312,6 +337,7 @@ export async function runBtwSideQuestion(params: RunBtwSideQuestionParams): Prom
   const apiKeyInfo = await getApiKeyForModel({
     model,
     cfg: params.cfg,
+    ...(activePoolId ? { poolId: activePoolId } : {}),
     ...(allowedProfiles !== undefined ? { allowedProfiles } : {}),
     ...(scopedAuthProfileId && (!allowedProfiles || allowedProfiles.length <= 1)
       ? { profileId: scopedAuthProfileId }

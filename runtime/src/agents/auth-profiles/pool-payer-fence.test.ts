@@ -9,7 +9,9 @@ import type { SessionEntry } from "../../config/sessions/types.js";
 import { resolveCompactionAccount } from "../compaction-account.js";
 import { getApiKeyForModel } from "../model-auth.js";
 import { runWithModelFallback } from "../model-fallback.js";
+import { resolveModelForJob } from "../model-selection.js";
 import type { EmbeddedRunAttemptResult } from "../pi-embedded-runner/run/types.js";
+import { resolveHelperPoolScope } from "../routing/helper-model.runtime.js";
 import * as poolsStore from "../routing/pools-store.js";
 import { autoProvidersInRoutingOrder, resolveRoute } from "../routing/router.js";
 import { setRoutingDbPathForTests } from "../routing/store.js";
@@ -695,5 +697,22 @@ describe("chat-turn pool payer fence", () => {
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it("helper pool scope & resolveModelForJob: fences named pool and fails closed on missing named pool", () => {
+    seedDefaultAndPool2();
+    poolsStore.writeAgentPool("agent-pool-2", "pool-2");
+
+    expect(resolveHelperPoolScope({ agentId: "agent-pool-2" })).toEqual({ poolId: "pool-2" });
+    expect(resolveHelperPoolScope({ agentId: "main", poolId: "pool-2" })).toEqual({ poolId: "pool-2" });
+    expect(resolveHelperPoolScope({ agentId: "main" })).toEqual({});
+
+    const missingPoolJob = resolveModelForJob({
+      cfg: {},
+      agentId: "main",
+      need: "fast",
+      poolId: "pool-missing",
+    });
+    expect(missingPoolJob).toBeUndefined();
   });
 });

@@ -28,12 +28,14 @@ import { resolveAgentDir } from "../../agents/agent-scope.js";
 import { modelKey } from "../../agents/model-key.js";
 import { splitTrailingAuthProfile } from "../../agents/model-ref-profile.js";
 import { jobAccount, type ModelRef, type ThinkLevel } from "../../agents/model-selection.js";
+import { resolveActivePoolForContext } from "../../agents/routing/active-pool.js";
 import { AUTO_TITLE_ROUTING_SCOPE } from "../../agents/routing/needs.js";
 import { resolveRoute } from "../../agents/routing/router.js";
 import { completeSimpleText } from "../../agents/simple-completion.js";
 import { loadConfig } from "../../config/config.js";
 import { logVerbose } from "../../globals.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { readSessionProjectId } from "../../projects/pool-read.js";
 import { setAuthoritativeSessionTitle } from "../../sessions/session-title-authority.js";
 import {
   AUTO_TITLE_PROMPT,
@@ -293,20 +295,32 @@ function resolveTitleModels(
   cfg: ReturnType<typeof loadConfig>,
   agentId: string | undefined,
   row?: Pick<AutoTitleSessionRow, "modelProvider" | "model" | "authProfileOverride">,
+  poolScope?: { poolId?: string; projectId?: string },
 ): (TitleModel | undefined)[] {
   try {
     // A title stays on the account its chat uses (agents/model-picks.ts): the
     // chat's own model and credential, and the chat is attended.
-    const job = jobAccount({ cfg, ...(agentId ? { agentId } : {}), ...(row ? { session: row } : {}) });
+    const job = jobAccount({
+      cfg,
+      ...(agentId ? { agentId } : {}),
+      ...(row ? { session: row } : {}),
+      ...(poolScope?.poolId ? { poolId: poolScope.poolId } : {}),
+      ...(poolScope?.projectId ? { projectId: poolScope.projectId } : {}),
+    });
     const route = resolveRoute({
       cfg,
       context: {
         ...(agentId ? { agentId } : {}),
         scope: AUTO_TITLE_ROUTING_SCOPE,
         ...(job ? { account: job.account } : {}),
+        ...(poolScope?.poolId ? { poolId: poolScope.poolId } : {}),
+        ...(poolScope?.projectId ? { projectId: poolScope.projectId } : {}),
         attended: true,
       },
     });
+    if (route.source === "none" && route.poolRefused) {
+      return [];
+    }
     const models: TitleModel[] = [];
     const seen = new Set<string>();
     const rawCandidates: Array<{ ref: ModelRef; profileId?: string } | undefined> = [
@@ -380,9 +394,21 @@ async function titleSession(sessionKey: string, state: SessionAttemptState): Pro
   // title at all is a failed attempt.
   const message = `${AUTO_TITLE_PROMPT}\n\n${conversation.prompt}`;
   const agentDir = resolveAgentDir(cfg, agentId);
+  const projectId = readSessionProjectId(sessionKey);
+  const resolvedPool = resolveActivePoolForContext({
+    ...(row.poolId ? { sessionPoolId: row.poolId } : {}),
+    ...(row.poolAssignedBy ? { sessionPoolAssignedBy: row.poolAssignedBy } : {}),
+    agentId,
+    ...(projectId ? { projectId } : {}),
+  });
+  const activePoolId = resolvedPool.source === "default" ? undefined : resolvedPool.poolId;
+  const poolScope = {
+    ...(activePoolId ? { poolId: activePoolId } : {}),
+    ...(projectId ? { projectId } : {}),
+  };
   const outcomes: string[] = [];
   let title: string | null = null;
-  for (const titleModel of resolveTitleModels(cfg, agentId, row)) {
+  for (const titleModel of resolveTitleModels(cfg, agentId, row, poolScope)) {
     const modelRef = titleModel?.ref;
     const named = modelRef ? `${modelRef.provider}/${modelRef.model}` : "the agent's default model";
     try {
@@ -395,6 +421,8 @@ async function titleSession(sessionKey: string, state: SessionAttemptState): Pro
         ...(titleModel?.thinking ? { thinking: titleModel.thinking } : {}),
         ...(titleModel?.profileId ? { profileId: titleModel.profileId } : {}),
         ...(titleModel?.allowedProfileIds ? { allowedProfileIds: titleModel.allowedProfileIds } : {}),
+        ...(activePoolId ? { poolId: activePoolId } : {}),
+        ...(projectId ? { projectId } : {}),
         maxTokens: MAX_TOKENS,
         timeoutMs: COMPLETION_TIMEOUT_MS,
         throwOnProviderError: true,

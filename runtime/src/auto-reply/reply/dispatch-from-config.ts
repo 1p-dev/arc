@@ -216,11 +216,15 @@ export async function dispatchReplyFromConfig(params: {
   const sessionTtsAuto = normalizeTtsAutoMode(sessionStoreEntry.entry?.ttsAuto);
   // The chat a spoken reply answers: a long reply's summary runs on its account.
   const ttsSessionEntry = sessionStoreEntry.entry;
+  const ttsSessionKey = sessionStoreEntry.sessionKey ?? sessionKey;
   const ttsSession = {
-    agentId: resolveSessionAgentId({ sessionKey: sessionStoreEntry.sessionKey ?? sessionKey, config: cfg }),
+    agentId: resolveSessionAgentId({ sessionKey: ttsSessionKey, config: cfg }),
+    ...(ttsSessionKey ? { sessionKey: ttsSessionKey } : {}),
     ...(ttsSessionEntry?.modelProvider ? { modelProvider: ttsSessionEntry.modelProvider } : {}),
     ...(ttsSessionEntry?.model ? { model: ttsSessionEntry.model } : {}),
     ...(ttsSessionEntry?.authProfileOverride ? { authProfileOverride: ttsSessionEntry.authProfileOverride } : {}),
+    ...(ttsSessionEntry?.poolId ? { poolId: ttsSessionEntry.poolId } : {}),
+    ...(ttsSessionEntry?.poolAssignedBy ? { poolAssignedBy: ttsSessionEntry.poolAssignedBy } : {}),
   };
   const hookRunner = getGlobalHookRunner();
 
