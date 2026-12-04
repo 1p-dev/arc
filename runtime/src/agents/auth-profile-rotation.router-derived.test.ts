@@ -2,58 +2,40 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearModelAccountRefusals } from "../canon/model-account-refusal.js";
 import { __testing, runWithAuthProfileRotation } from "./auth-profile-rotation.js";
-import type { AuthProfileStore } from "./auth-profiles/types.js";
-import { clearRouterManagementViews, setRouterManagementView } from "./providers/router-management-view.js";
-import type { RouterManagementAccount } from "./providers/router-provider.types.js";
+import type { AuthProfileStore, VirtualAccountCredential } from "./auth-profiles/types.js";
 
-// Router full integration, S3: a derived router account serves only its own models. A turn on a model one derived
-// account lacks passes it over and is served by the next account (the router's own, pooled one), without a request to
-// the account that would refuse it.
+// Virtual accounts serve only their own models (`servedModels`). A turn on a model one virtual
+// account lacks passes it over and is served by the next serving account without spending a request
+// on the account that would refuse it.
 
 const loadAuthProfileStoreForRuntime = vi.fn();
 const getApiKeyForModel = vi.fn();
 const prepareProviderRuntimeAuth = vi.fn(async () => undefined);
 
-const MODEL = { provider: "cliproxy", id: "gemini-4-neon-xhigh", api: "openai-completions" } as unknown as Model<Api>;
-const KEY_REF = { source: "vault", provider: "player-one", id: "item-cliproxy-client" };
+const MODEL = { provider: "google", id: "gemini-4-neon-xhigh", api: "openai-completions" } as unknown as Model<Api>;
+const KEY_REF = { source: "vault" as const, provider: "player-one", id: "item-cliproxy-client" };
 
-function derived(prefix: string) {
+function virtualAccount(prefix: string, servedModels: string[]): VirtualAccountCredential {
   return {
     type: "api_key",
-    provider: "cliproxy",
+    provider: "google",
     keyRef: KEY_REF,
-    metadata: { routerDerivedFrom: "cliproxy:default", routerPrefix: prefix },
-  };
-}
-
-function account(prefix: string, models: string[]): RouterManagementAccount {
-  return {
-    ref: `ref-${prefix}`,
-    type: prefix === "a1" ? "claude" : "antigravity",
-    signIn: true,
-    disabled: false,
-    unavailable: false,
-    requiresSignIn: false,
-    quotaBlocked: false,
-    cooldowns: [],
-    models: models.map((id) => ({ id })),
-    prefix,
+    accountKind: "subscription",
+    servedModels,
+    servedKinds: ["chat"],
+    via: {
+      adapter: "cliproxy",
+      connectionProfileId: "cliproxy:default",
+      prefix,
+      ref: `ref-${prefix}`,
+      label: "CLIProxyAPI",
+    },
   };
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
   clearModelAccountRefusals();
-  loadAuthProfileStoreForRuntime.mockReturnValue({
-    version: 1,
-    profiles: {
-      "cliproxy:a1": derived("a1"),
-      "cliproxy:a2": derived("a2"),
-      "cliproxy:default": { type: "api_key", provider: "cliproxy", keyRef: KEY_REF },
-    },
-    order: { cliproxy: ["cliproxy:a1", "cliproxy:a2", "cliproxy:default"] },
-    usageStats: {},
-  } as unknown as AuthProfileStore);
   getApiKeyForModel.mockImplementation(async (params: { profileId?: string }) => ({
     apiKey: `key-for-${params.profileId}`, // secret-scan-ok -- test fixture, not a credential
     profileId: params.profileId,
@@ -69,15 +51,21 @@ beforeEach(() => {
 
 afterEach(() => {
   __testing.setDepsForTest(null);
-  clearRouterManagementViews();
 });
 
-describe("a derived router account's own models (router full integration S3)", () => {
-  it("passes over a derived account without the model, and serves from the next one", async () => {
-    setRouterManagementView("cliproxy", {
-      observedAt: 1,
-      accounts: [account("a1", ["claude-opus-5-5"]), account("a2", ["gemini-4-neon-xhigh"])],
-    });
+describe("virtual account model filtering during auth profile rotation", () => {
+  it("passes over a virtual account that does not serve the model, and serves from the next one", async () => {
+    loadAuthProfileStoreForRuntime.mockReturnValue({
+      version: 1,
+      profiles: {
+        "google:via:cliproxy:a1": virtualAccount("a1", ["claude-opus-5-5"]),
+        "google:via:cliproxy:a2": virtualAccount("a2", ["gemini-4-neon-xhigh"]),
+        "google:direct": { type: "api_key", provider: "google", keyRef: KEY_REF },
+      },
+      order: { google: ["google:via:cliproxy:a1", "google:via:cliproxy:a2", "google:direct"] },
+      usageStats: {},
+    } as unknown as AuthProfileStore);
+
     const seen: (string | undefined)[] = [];
     const result = await runWithAuthProfileRotation({
       model: MODEL,
@@ -88,10 +76,20 @@ describe("a derived router account's own models (router full integration S3)", (
       },
     });
     expect(result).toBe("answered");
-    expect(seen).toEqual(["cliproxy:a2"]);
+    expect(seen).toEqual(["google:via:cliproxy:a2"]);
   });
 
-  it("asks every account as before when the router's read is missing", async () => {
+  it("asks every direct account when no virtual account filtering applies", async () => {
+    loadAuthProfileStoreForRuntime.mockReturnValue({
+      version: 1,
+      profiles: {
+        "google:a1": { type: "api_key", provider: "google", keyRef: KEY_REF },
+        "google:a2": { type: "api_key", provider: "google", keyRef: KEY_REF },
+      },
+      order: { google: ["google:a1", "google:a2"] },
+      usageStats: {},
+    } as unknown as AuthProfileStore);
+
     const seen: (string | undefined)[] = [];
     await runWithAuthProfileRotation({
       model: MODEL,
@@ -101,6 +99,6 @@ describe("a derived router account's own models (router full integration S3)", (
         return "answered";
       },
     });
-    expect(seen).toEqual(["cliproxy:a1"]);
+    expect(seen).toEqual(["google:a1"]);
   });
 });
