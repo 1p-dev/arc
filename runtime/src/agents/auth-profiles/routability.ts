@@ -168,9 +168,6 @@ export function servedKindsOfStoredProfile(store: AuthProfileStore, profileId: s
     return [...credential.servedKinds];
   }
   const signIn = credential.type === "oauth" || credential.type === "token";
-  if (isVirtualAccountCredential(credential) && Array.isArray(credential.servedKinds)) {
-    return [...credential.servedKinds];
-  }
   return kindsServedByAccount({
     provider: credential.provider,
     signIn,
