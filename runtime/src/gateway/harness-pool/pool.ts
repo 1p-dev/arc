@@ -411,7 +411,7 @@ function readHarnessListedAndPool(params: {
   const recordRead = readHarnessPoolRecordStrict(harness);
   if (recordRead.status === "unavailable" || recordRead.status === "malformed") {
     log.warn(
-      `evt=harness-pool-binding-unread harness=${harness} provider=${provider} status=${recordRead.status}${recordRead.error ? ` error=${String(recordRead.error)}` : ""}`,
+      `evt=harness-pool-binding-unread harness=${harness} provider=${provider} status=${recordRead.status}${recordRead.error ? ` error=${recordRead.error}` : ""}`,
     );
     return { unreadable: true };
   }

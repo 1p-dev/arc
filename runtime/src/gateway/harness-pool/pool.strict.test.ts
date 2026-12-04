@@ -92,7 +92,7 @@ vi.mock("../../agents/routing/store.js", async (importOriginal) => ({
   },
   readHarnessPoolValueStrict: () => {
     if (world.list === "unreadable") {
-      return { status: "unavailable" as const, error: new Error("routing store fault") };
+      return { status: "unavailable" as const, error: "routing store fault" };
     }
     return world.list === undefined ? { status: "absent" as const } : { status: "present" as const, value: world.list };
   },

@@ -25,8 +25,8 @@ import {
 export type HarnessPoolRecordReadResult =
   | { status: "present"; record: HarnessPoolRecord }
   | { status: "absent" }
-  | { status: "unavailable"; error?: unknown }
-  | { status: "malformed"; error?: unknown };
+  | { status: "unavailable"; error?: string }
+  | { status: "malformed"; error?: string };
 
 /**
  * Strict read of a harness's stored pool/binding record: distinguishes an absent row
@@ -38,7 +38,7 @@ export function readHarnessPoolRecordStrict(harness: string): HarnessPoolRecordR
   try {
     raw = readHarnessPoolValueStrict(harness);
   } catch (error) {
-    return { status: "unavailable", error };
+    return { status: "unavailable", error: error instanceof Error ? error.message : String(error) };
   }
   if (raw.status === "absent" || raw.status === "unavailable" || raw.status === "malformed") {
     return raw;

@@ -1396,8 +1396,8 @@ const HARNESS_POOLS_SEEDED_SETTING = "harnessPoolsSeededAt";
 export type HarnessPoolValueReadResult =
   | { status: "present"; value: unknown }
   | { status: "absent" }
-  | { status: "unavailable"; error?: unknown }
-  | { status: "malformed"; error?: unknown };
+  | { status: "unavailable"; error?: string }
+  | { status: "malformed"; error?: string };
 
 /**
  * Strict read of a coding harness's stored pool/binding setting (`harnessPool:<name>`):
@@ -1410,7 +1410,7 @@ export function readHarnessPoolValueStrict(harness: string): HarnessPoolValueRea
   try {
     s = open();
   } catch (error) {
-    return { status: "unavailable", error };
+    return { status: "unavailable", error: error instanceof Error ? error.message : String(error) };
   }
   if (!s) {
     return { status: "unavailable" };
@@ -1421,7 +1421,7 @@ export function readHarnessPoolValueStrict(harness: string): HarnessPoolValueRea
       `${HARNESS_POOL_SETTING_PREFIX}${harness}`,
     ) as { value_json: string } | undefined;
   } catch (error) {
-    return { status: "unavailable", error };
+    return { status: "unavailable", error: error instanceof Error ? error.message : String(error) };
   }
   if (!row) {
     return { status: "absent" };
@@ -1429,7 +1429,7 @@ export function readHarnessPoolValueStrict(harness: string): HarnessPoolValueRea
   try {
     return { status: "present", value: JSON.parse(row.value_json) as unknown };
   } catch (error) {
-    return { status: "malformed", error };
+    return { status: "malformed", error: error instanceof Error ? error.message : String(error) };
   }
 }
 
