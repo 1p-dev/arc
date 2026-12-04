@@ -1,5 +1,9 @@
 import type { PlayerOneConfig } from "../../config/config.js";
-import { resolveVirtualAccountUsageAuthForProfile, type ProviderAuth } from "../../infra/provider-usage.auth.js";
+import {
+  isMeteredVirtualAccountCredential,
+  resolveVirtualAccountUsageAuthForProfile,
+  type ProviderAuth,
+} from "../../infra/provider-usage.auth.js";
 import { loadProviderUsageSummary } from "../../infra/provider-usage.load.js";
 import { resolveUsageProviderId } from "../../infra/provider-usage.shared.js";
 import type { UsageProviderId } from "../../infra/provider-usage.types.js";
@@ -7,6 +11,7 @@ import { resolveProviderUsageMetadataFromManifests } from "../../plugins/provide
 import { resolveApiKeyForProfile } from "../auth-profiles/oauth.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { isVirtualAccountCredential } from "../auth-profiles/virtual-account-fields.js";
+import { normalizeProviderId } from "../provider-id.js";
 import type { UsageProvider } from "./types.js";
 
 /**
@@ -30,12 +35,27 @@ export type UsageSummaryLoader = typeof loadProviderUsageSummary;
  * Build the cooldown-facing projection for a usage-meter provider. `load` is
  * injected for tests; production uses the centrally orchestrated loader.
  */
-export function createUsageProvider(usageId: UsageProviderId, load: UsageSummaryLoader): UsageProvider {
+export function createUsageProvider(
+  usageId: UsageProviderId,
+  load: UsageSummaryLoader,
+  profileId?: string,
+): UsageProvider {
+  const normalizedTarget = resolveUsageProviderId(usageId) ?? normalizeProviderId(usageId);
   return {
     async getUsageNow(now, options) {
       try {
         const summary = await load({ providers: [usageId], now, ...(options?.force ? { force: true } : {}) });
-        return summary.providers.find((p) => resolveUsageProviderId(p.provider) === usageId) ?? null;
+        if (profileId) {
+          const exact = summary.providers.find((p) => p.profileId === profileId);
+          if (exact) {
+            return exact;
+          }
+        }
+        return (
+          summary.providers.find(
+            (p) => (resolveUsageProviderId(p.provider) ?? normalizeProviderId(p.provider)) === normalizedTarget,
+          ) ?? null
+        );
       } catch {
         // Fail-open: an unreadable meter must never cool a provider down.
         return null;
@@ -190,25 +210,37 @@ export function resolveAccountUsageProvider(params: AccountUsageParams): UsagePr
   if (accountResolverOverride) {
     return accountResolverOverride(params);
   }
+  const cred = params.store.profiles[params.profileId];
+  if (isVirtualAccountCredential(cred)) {
+    // API-key virtual accounts carry no OAuth quota meter; keep them on the generic burst path.
+    if (cred.accountKind === "api") {
+      return null;
+    }
+    if (!isMeteredVirtualAccountCredential(cred, params.cfg ? { config: params.cfg } : undefined)) {
+      return null;
+    }
+    const virtualUsageId =
+      normalizeProviderId(cred.provider) || normalizeProviderId(params.provider) || params.provider;
+    const key = `via:${cred.via.adapter}:${virtualUsageId}:${params.profileId}`;
+    let instance = accountInstances.get(key);
+    if (!instance) {
+      instance = createUsageProvider(virtualUsageId, accountUsageLoader(virtualUsageId, params), params.profileId);
+      accountInstances.set(key, instance);
+    }
+    return instance;
+  }
   const usageId = resolveCooldownMeterId(params.provider, params.cfg);
   if (!usageId) {
     return null;
   }
-  const cred = params.store.profiles[params.profileId];
   const usageMeta = resolveProviderUsageMetadataFromManifests({ provider: usageId, config: params.cfg });
-  if (usageMeta?.signInOnlyMeter === true) {
-    if (isVirtualAccountCredential(cred)) {
-      if (cred.accountKind === "api") {
-        return null;
-      }
-    } else if (cred?.type === "api_key") {
-      return null;
-    }
+  if (usageMeta?.signInOnlyMeter === true && cred?.type === "api_key") {
+    return null;
   }
   const key = `${usageId}:${params.profileId}`;
   let instance = accountInstances.get(key);
   if (!instance) {
-    instance = createUsageProvider(usageId, accountUsageLoader(usageId, params));
+    instance = createUsageProvider(usageId, accountUsageLoader(usageId, params), params.profileId);
     accountInstances.set(key, instance);
   }
   return instance;
