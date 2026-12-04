@@ -1,6 +1,7 @@
 import { closeSync, statSync } from "node:fs";
 import path from "node:path";
 import type { CompactedSince } from "../agents/compaction-idle-timer.js";
+import { isSamePath } from "../canon/paths.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { openTranscriptSync } from "../sessions/transcript-file.js";
 import { readExactAt } from "./compaction-reports-store.js";
@@ -71,7 +72,7 @@ export function readCompactedSinceIndexed(params: {
       return "unknown";
     }
     const resolvedPath = path.resolve(params.transcriptPath);
-    if (path.resolve(indexRow.transcriptPath) !== resolvedPath) {
+    if (!isSamePath(indexRow.transcriptPath, resolvedPath)) {
       return "unknown";
     }
     if (statSync(resolvedPath).size !== indexRow.fileSize) {

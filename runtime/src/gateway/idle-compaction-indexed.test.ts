@@ -142,4 +142,42 @@ describe("readCompactedSinceIndexed", () => {
       }),
     ).toBe("unknown");
   });
+
+  it("matches through a symlink alias via isSamePath and rejects a different file path", () => {
+    const transcriptPath = writeIndexedTranscript([
+      {
+        type: "message",
+        id: "reply-1",
+        timestamp: new Date(STARTED_AT + 1_000).toISOString(),
+        message: { role: "assistant", timestamp: STARTED_AT, content: [{ type: "text", text: "done" }] },
+      },
+    ]);
+    const aliasRoot = fs.mkdtempSync(path.join(os.tmpdir(), "idle-compaction-alias-"));
+    try {
+      const symlinkDir = path.join(aliasRoot, "alias");
+      fs.symlinkSync(tempDir, symlinkDir, process.platform === "win32" ? "junction" : "dir");
+      const aliasedPath = path.join(symlinkDir, path.basename(transcriptPath));
+      expect(
+        readCompactedSinceIndexed({
+          sessionKey: SESSION_KEY,
+          sessionId: SESSION_ID,
+          transcriptPath: aliasedPath,
+          startedAt: STARTED_AT,
+        }),
+      ).toBe(false);
+    } finally {
+      fs.rmSync(aliasRoot, { recursive: true, force: true });
+    }
+
+    const otherPath = path.join(tempDir, "other.jsonl");
+    fs.copyFileSync(transcriptPath, otherPath);
+    expect(
+      readCompactedSinceIndexed({
+        sessionKey: SESSION_KEY,
+        sessionId: SESSION_ID,
+        transcriptPath: otherPath,
+        startedAt: STARTED_AT,
+      }),
+    ).toBe("unknown");
+  });
 });
