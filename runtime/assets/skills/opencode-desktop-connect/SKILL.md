@@ -44,7 +44,7 @@ These are two keys: a harness key opens no model endpoint, and a model key opens
 
 ### 2. Gather what goes in the config
 
-- **The address**: this installation's address as they reach it in the browser. Models are at `<address>/proxy/openai/v1` (LLM Endpoints, `/admin/endpoints`, shows it with **Copy**); MCP is at `<address>/mcp`.
+- **The address**: this installation's address as they reach it in the browser. Models are at `<address>/proxy/openai/v1` (LLM Endpoints, `/admin/harnesses?tab=endpoints`, shows it with **Copy**); MCP is at `<address>/mcp`.
 - **The models**: the endpoint takes qualified `provider/model` ids, exactly as its model list gives them (`GET <address>/proxy/openai/v1/models`, or the list on LLM Endpoints); a bare id is refused. Pick the ones they want, usually the coding pick and a small one. In OpenCode each model has a short name of its own, which is what its picker shows and what `arc/<name>` refers to, and the qualified id is what it sends.
 
 ### 3. Write OpenCode's config

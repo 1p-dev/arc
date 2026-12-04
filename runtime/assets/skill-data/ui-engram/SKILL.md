@@ -44,6 +44,6 @@ A system-wide or unclassified failure takes the cautious global path: it stops a
 - Memory Spaces and their contents -- `/manage/memories`
 - Engram agent and routed model -- `/agents/engram`
 - Machine load and pressure -- `/admin/resources`
-- Model routing rules -- `/admin/models/routing`
+- Model routing rules -- `/admin/routing?section=rules`
 
 The `page.navigate` panel command can take the operator to these pages when they ask; the `web-ui-pages` skill is the authority for routes not listed here.
