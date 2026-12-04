@@ -12,7 +12,7 @@ import { parseHeadlineField } from "../../journal/headline-field.js";
 import { redactSensitiveText } from "../../logging/redact.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
-import { inheritSessionProjectId, setSessionProjectId } from "../../projects/store.js";
+import { getProject, inheritSessionProjectId, setSessionProjectId } from "../../projects/store.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { findArcTeamLeadInTree, readArcTeamEntryFromStore, writeArcTeam } from "../../sessions/arc-team-store.js";
 import { parseArcStart } from "../../sessions/arc-team.js";
@@ -46,11 +46,19 @@ import {
 } from "../harness-permissions/index.js";
 import type { QueuedRunState } from "../pi-embedded-runner/queued-runs.js";
 import { findActiveEmbeddedRunForChat } from "../pi-embedded-runner/runs.js";
+import { checkCrossPayerPoolAccess } from "../routing/active-pool.js";
+import {
+  DEFAULT_ACCOUNT_POOL_ID,
+  DEFAULT_ACCOUNT_POOL_NAME,
+  normalizeAccountPoolId,
+  readAccountPool,
+} from "../routing/pools-store.js";
 import { applySessionHandOver } from "../session-hand-over-apply.js";
 import { tryReadSessionInputQueueSummary } from "../session-input/queue-view.js";
 import { resolveNamedEffortChoice } from "../session-model-authority.js";
 import { jsonResult, textResult } from "../tools/common.js";
 import { compactionSettingsTurnRefusal, readCompactionSettingsParam } from "../tools/compaction-settings-param.js";
+import { askForAccess } from "../tools/permission-request-tool.js";
 import { raiseTakeOnApprovalCard, TAKE_ON_CARD_BUSY, takeOnCardWaiting } from "../tools/policy/take-on-card.js";
 import { embeddedDeliveryFields, embeddedDeliveryOutlook } from "./embedded-delivery.js";
 import { harnessDeliveryFields, harnessReuseAdviceFor } from "./harness-delivery.js";
@@ -114,6 +122,7 @@ const NON_START_FIELD_REFUSALS: Record<
   | "team"
   | "among"
   | "project"
+  | "poolId"
   | "pairWith",
   (action: string) => string
 > = {
@@ -149,6 +158,8 @@ const NON_START_FIELD_REFUSALS: Record<
     `${action} does not accept project. project files the chat action=start creates under a project; a live session stays in its own.`,
   pairWith: (action) =>
     `${action} does not accept pairWith. pairWith pairs a new worker created by action=start with an existing worker below you.`,
+  poolId: (action) =>
+    `${action} does not accept poolId. An account pool is assigned by action=start or via routing(action=assign_pool).`,
 };
 
 // Resolved on first use, never at module scope. `plugins/runtime/index.ts` reaches this
@@ -363,6 +374,9 @@ export function createAgentChatRuntime(
     let arcPlace: { team?: string; role?: string } = {};
     // The project `start` named for its new chat, when it is not the starter's (`start-project.ts`).
     let startProjectId: string | undefined;
+    // Explicit account pool `start` named (already cross-payer checked).
+    let explicitStartPoolId: string | undefined;
+    let explicitStartPoolAssignedBy: "agent" | "inherited" = "agent";
     // Optional paired partner (`pairWith`), validated before creating the session.
     let pairWith: ResolvedPairTarget | undefined;
     if (action === "start") {
@@ -481,6 +495,88 @@ export function createAgentChatRuntime(
           return jsonResult({ status: filing.status, error: filing.error });
         }
         startProjectId = filing.projectId;
+      }
+      if (typeof args.poolId === "string" && args.poolId.trim()) {
+        try {
+          explicitStartPoolId = normalizeAccountPoolId(args.poolId);
+        } catch {
+          return jsonResult({
+            status: "error",
+            error: `Invalid poolId "${args.poolId}". Nothing was started.`,
+          });
+        }
+        const targetPool =
+          explicitStartPoolId === DEFAULT_ACCOUNT_POOL_ID
+            ? (readAccountPool(DEFAULT_ACCOUNT_POOL_ID) ?? {
+                id: DEFAULT_ACCOUNT_POOL_ID,
+                name: DEFAULT_ACCOUNT_POOL_NAME,
+                isDefault: true,
+              })
+            : readAccountPool(explicitStartPoolId);
+        if (!targetPool) {
+          return jsonResult({
+            status: "error",
+            error: `Account pool "${explicitStartPoolId}" does not exist. Nothing was started.`,
+          });
+        }
+        const effectiveProjectId = startProjectId ?? deps.projectOf(context.requesterSessionKey);
+        const project = effectiveProjectId ? getProject(effectiveProjectId) : null;
+        const access = checkCrossPayerPoolAccess({ requestedPool: targetPool, project });
+        const parentEntry = (() => {
+          try {
+            return (options.loadSessionEntry ?? loadSessionEntry)(context.requesterSessionKey).entry;
+          } catch {
+            return undefined;
+          }
+        })();
+        const alreadyApprovedOnParent =
+          parentEntry?.poolId?.trim().toLowerCase() === explicitStartPoolId &&
+          parentEntry.poolAssignedBy === "operator" &&
+          parentEntry.poolCoversChildren !== false;
+        if (alreadyApprovedOnParent) {
+          explicitStartPoolAssignedBy = "inherited";
+        } else if (!access.allowed) {
+          const asked = await askForAccess({
+            requesterId: context.requesterAgentId,
+            change: {
+              kind: "pool-assign",
+              poolId: access.requestedPoolId,
+              poolName: access.requestedPoolName,
+              payerSummary: access.payerSummary,
+              targetKind: "session",
+              targetId: context.requesterSessionKey,
+              coversChildren: true,
+              ...(access.projectId ? { projectId: access.projectId } : {}),
+              ...(access.projectName ? { projectName: access.projectName } : {}),
+            },
+            reason:
+              typeof args.reason === "string" && args.reason.trim()
+                ? args.reason.trim()
+                : `Use account pool ${access.requestedPoolName} (${access.payerSummary}) for this task and its delegated teammate.`,
+            sessionKey: context.requesterSessionKey,
+            operatorDeviceTurn: options.operatorDeviceTurn,
+          });
+          if (!asked.ok) {
+            return jsonResult({
+              status: "error",
+              error: asked.message,
+              requiresConfirmation: true,
+              poolId: access.requestedPoolId,
+              payerSummary: access.payerSummary,
+            });
+          }
+          return jsonResult({
+            status: "pending",
+            requiresConfirmation: true,
+            requestId: asked.requestId,
+            question: asked.question,
+            poolId: access.requestedPoolId,
+            poolName: access.requestedPoolName,
+            payerSummary: access.payerSummary,
+            coversChildren: true,
+            message: asked.message,
+          });
+        }
       }
       // The core team the new session works in, and, when the start names no
       // agent, the one placement chooses, which is then started as if named. A chat filed in another project joins
@@ -720,6 +816,7 @@ export function createAgentChatRuntime(
         "team",
         "among",
         "project",
+        "poolId",
         "pairWith",
       ] as const) {
         if (args[key] !== undefined) {
@@ -737,6 +834,7 @@ export function createAgentChatRuntime(
     const chain = nextTeamChatWakeChain(parentChain);
     const started = await startTeamChatExchange({
       ...(startProjectId ? { projectId: startProjectId } : {}),
+      ...(explicitStartPoolId ? { poolId: explicitStartPoolId, poolAssignedBy: explicitStartPoolAssignedBy } : {}),
       // What the new chat is called and what it is for, in the starter's own
       // words. Only `start` creates a session, so only `start` carries them;
       // the message's first line names a chat nobody titled.

@@ -15,6 +15,7 @@ import {
   isMachineSignInProvider,
   machineSignInProfileId,
 } from "../../canon/machine-sign-in.js";
+import { recordMachineQuotaExhausted, recordMachineQuotaRenewed } from "../../gateway/harness-pool/machine-sessions.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isMachineSignInCredential } from "../auth-profiles/machine-sign-in-credential.js";
 import { loadAuthProfileStore, updateAuthProfileStoreWithLock } from "../auth-profiles/store.js";
@@ -202,7 +203,20 @@ export async function recordMachineSignIn(
       // The rest is the account's usage cooldown, through that cooldown's own writer, under its own lock.
       const { rest } = params.change;
       await deps.markCooldown({ store: deps.read(), profileId, until: rest.until, reason: rest.reason });
-      log.info(`evt=${eventPrefix}-resting profile=${profileId} until=${new Date(rest.until).toISOString()}`);
+      const { shouldNotifyAssigner } = recordMachineQuotaExhausted({
+        provider,
+        nodeId: params.nodeId,
+        until: rest.until,
+        now: params.now,
+      });
+      log.info(
+        `evt=${eventPrefix}-resting profile=${profileId} until=${new Date(rest.until).toISOString()} notifyAssigner=${shouldNotifyAssigner}`,
+      );
+    } else if (
+      account &&
+      (params.change.kind === "turn-ok" || (params.change.kind === "told" && params.change.status === "signed-in"))
+    ) {
+      recordMachineQuotaRenewed({ provider, nodeId: params.nodeId, now: params.now });
     }
     return account;
   } catch (error) {

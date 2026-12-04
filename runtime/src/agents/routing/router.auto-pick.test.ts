@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fixtureModel } from "../../../test/helpers/models.js";
 import { resetLogger, setLoggerOverride } from "../../logging/logger.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
-import { _routerInternals, flushRouterCaches, resolveRoute } from "./router.js";
+import { writeAccountPool } from "./pools-store.js";
+import { _routerInternals, autoProvidersInRoutingOrder, flushRouterCaches, resolveRoute } from "./router.js";
 import { setRoutingDbPathForTests, writeRoutingTable } from "./store.js";
 
 /**
@@ -105,5 +106,19 @@ describe("an Auto pick in routing", () => {
     const route = resolveRoute({ cfg: {}, context: { sessionRouting: { models: [THINKER.ref] } } });
     expect(route.source).toBe("session");
     expect(route.autoPick).toBeUndefined();
+  });
+
+  it("scopes Auto strictly to the active pool and returns empty when chat is disabled in that pool", () => {
+    writeAccountPool({
+      id: "image-only",
+      name: "Image Only",
+      isDefault: false,
+      accountOrder: [],
+      disabledKinds: { chat: true },
+      strategy: { kind: "inherit" },
+    });
+    const scoped = autoProvidersInRoutingOrder({}, { poolId: "image-only" });
+    expect(scoped.providers).toEqual([]);
+    expect(scoped.routable({ provider: FLAGSHIP.provider, model: FLAGSHIP.id })).toBe(false);
   });
 });

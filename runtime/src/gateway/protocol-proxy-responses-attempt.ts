@@ -3,7 +3,6 @@ import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { ProviderResponsesForward } from "../plugins/types.js";
 import { providerReadsLimit } from "./harness-pool/limit-signal.js";
-import { routerUnreachableRefusal } from "./harness-pool/router-connection-health.js";
 import type { AttemptOutcome } from "./protocol-proxy-account-attempts.js";
 import type { ProtocolProxyModel } from "./protocol-proxy-inference.js";
 import { readResponsesLead, type ResponsesLead } from "./protocol-proxy-responses-lead.js";
@@ -37,10 +36,8 @@ export async function sendResponsesAttempt(params: {
   apiKey: string;
   signal: AbortSignal;
   cfg?: PlayerOneConfig;
-  /** The upstream provider family whose `readAccountLimit` hook reads refusals (upstream family for router accounts). */
+  /** The upstream provider family whose `readAccountLimit` hook reads refusals. */
   limitProvider?: string;
-  /** True when this attempt targets a router-derived account so pre-response transport failures fail over cleanly. */
-  isRouterAttempt?: boolean;
   /** True when this attempt targets a `profile.via` virtual account so pre-response failures classify via the adapter. */
   isVirtualAttempt?: boolean;
   /** Pre-built upstream headers for a `profile.via` virtual account (bypasses direct OAuth hooks like `deriveCodexAccountId`). */
@@ -79,9 +76,6 @@ export async function sendResponsesAttempt(params: {
   } catch (error) {
     if (params.isVirtualAttempt && !params.signal.aborted) {
       return { refusal: virtualTransportNetworkRefusal(error) };
-    }
-    if (params.isRouterAttempt && !params.signal.aborted) {
-      return { refusal: routerUnreachableRefusal() };
     }
     throw error;
   }

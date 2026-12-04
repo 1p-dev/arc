@@ -402,7 +402,7 @@ export type ResolvePermissionRequestResult =
 export const PERMISSION_REQUEST_STALE = "terms_changed";
 
 /** What no longer holds on a stale card: its account's billing, or what the account can be used for. */
-export type PermissionRequestStaleWhat = "billing" | "uses";
+export type PermissionRequestStaleWhat = "billing" | "uses" | "pool-missing" | "pool-renamed";
 
 /**
  * Thrown by a host's apply when what the card showed no longer holds (an account's billing changed since it was

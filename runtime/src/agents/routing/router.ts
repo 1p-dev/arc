@@ -10,6 +10,7 @@ import { servedKindsOfStoredProfile } from "../auth-profiles/routability.js";
 import { ensureAuthProfileStore, withAuthProfileStoreReadScope } from "../auth-profiles/store.js";
 import { providersWithStoredAccounts } from "../auth-profiles/stored-providers.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
+import { evaluateAvailability } from "../availability/evaluate.js";
 import type { ModelInputType } from "../model-catalog.js";
 import { NEED_CHAIN_CAP, type NeedPick, type NeedPicked, pickChainEntries, pickFor } from "../model-picks.js";
 import {
@@ -25,6 +26,7 @@ import {
 import { normalizeProviderId } from "../provider-id.js";
 import { readProviders } from "../providers/store.js";
 import { isTestHarnessProviderEnabled, TEST_HARNESS_PROVIDER_ID } from "../test-harness/catalog.js";
+import { resolveActivePoolForContext } from "./active-pool.js";
 import { type ChatRowJudge, chatRowJudge, noteChatNeedsOk, readChatAccountFacts } from "./chat-row-routability.js";
 import { emitRouteEvent } from "./events.js";
 import {
@@ -37,7 +39,6 @@ import { migrateLegacyRoutingIntoStore } from "./migrate.js";
 import { builtInJob } from "./needs.js";
 import {
   type AccountPool,
-  DEFAULT_ACCOUNT_POOL_ID,
   deriveProviderOrderFromPool,
   readAccountPool,
   readAgentPool,
@@ -1412,24 +1413,61 @@ function routerChatJudge(compiled: CompiledRoutes, keptOut: () => KeptOutProvide
  * asked (`routable`), so a kept-out provider offers only the models the
  * operator allowed one by one, as the implicit default does.
  */
-export function autoProvidersInRoutingOrder(cfg: PlayerOneConfig): {
+export function autoProvidersInRoutingOrder(
+  cfg: PlayerOneConfig,
+  opts?: { poolId?: string; agentId?: string; projectId?: string },
+): {
   providers: string[];
   routable: (row: { provider: string; model: string }) => boolean;
 } {
-  return withAuthProfileStoreReadScope(() => autoProvidersInRoutingOrderInScope(cfg));
+  return withAuthProfileStoreReadScope(() => autoProvidersInRoutingOrderInScope(cfg, opts));
 }
 
-function autoProvidersInRoutingOrderInScope(cfg: PlayerOneConfig): {
+function autoProvidersInRoutingOrderInScope(
+  cfg: PlayerOneConfig,
+  opts?: { poolId?: string; agentId?: string; projectId?: string },
+): {
   providers: string[];
   routable: (row: { provider: string; model: string }) => boolean;
 } {
+  const activePool = opts ? resolveEffectivePool(opts) : readDefaultAccountPool();
+  if (activePool?.disabledKinds?.chat === true) {
+    return { providers: [], routable: () => false };
+  }
   const ids = resolveProviderConnectivity(cfg).ids;
   const compiled = compileRoutes(cfg);
+  const store = (() => {
+    try {
+      return ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+    } catch {
+      return null;
+    }
+  })();
+  const scopedIds =
+    activePool && !activePool.isDefault ? ids.filter((id) => providerServesChatInPool(id, activePool, store)) : ids;
+  const poolProviderOrder = effectiveProviderOrderForPool(activePool, compiled.providerOrder, store);
   let keptOut: KeptOutProviders | undefined;
-  const judge = routerChatJudge(compiled, () => (keptOut ??= resolveKeptOutProviders({ connectedIds: ids })));
+  const judge = routerChatJudge(compiled, () => (keptOut ??= resolveKeptOutProviders({ connectedIds: scopedIds })));
   return {
-    providers: orderConnectedProviders(ids, compiled.providerOrder),
-    routable: (row) => judge(row).routable,
+    providers: orderConnectedProviders(scopedIds, poolProviderOrder),
+    routable: (row) => {
+      if (!judge(row).routable) {
+        return false;
+      }
+      if (activePool && !activePool.isDefault) {
+        const verdict = evaluateAvailability(
+          {
+            kind: "chat",
+            modelRef: { provider: row.provider, model: row.model },
+            poolId: activePool.id,
+            caller: "automatic",
+          },
+          { store, readPool: (id) => (id === activePool.id ? activePool : readAccountPool(id)) },
+        );
+        return verdict.automatic;
+      }
+      return true;
+    },
   };
 }
 
@@ -1442,35 +1480,20 @@ function autoProvidersInRoutingOrderInScope(cfg: PlayerOneConfig): {
  * no provider, the route has no model and the chat reads "Select a model":
  * routing does not fall back to a row kept out.
  */
-function resolveEffectivePool(ctx: RoutingContext): AccountPool | undefined {
+function resolveEffectivePool(ctx: Pick<RoutingContext, "poolId" | "agentId" | "projectId">): AccountPool | undefined {
   try {
-    const requested = ctx.poolId?.trim().toLowerCase();
-    if (requested) {
-      const explicit = readAccountPool(requested);
-      if (explicit) {
-        return explicit;
-      }
-      if (requested !== DEFAULT_ACCOUNT_POOL_ID) {
-        // Explicit non-default pool that does not exist must fail closed.
-        return {
-          id: requested,
-          name: requested,
-          isDefault: false,
-          accountOrder: [],
-          strategy: { kind: "inherit" },
-        };
-      }
-    }
-    if (ctx.agentId?.trim()) {
-      const boundPoolId = readAgentPool(ctx.agentId.trim());
-      if (boundPoolId) {
-        const bound = readAccountPool(boundPoolId);
-        if (bound) {
-          return bound;
-        }
-      }
-    }
-    return readDefaultAccountPool();
+    return resolveActivePoolForContext(
+      {
+        sessionPoolId: ctx.poolId,
+        agentId: ctx.agentId,
+        projectId: ctx.projectId,
+      },
+      {
+        readPool: readAccountPool,
+        readDefaultPool: readDefaultAccountPool,
+        readAgentPool,
+      },
+    ).pool;
   } catch {
     return undefined;
   }
@@ -2018,8 +2041,8 @@ export function resolveRoute(params: { cfg: PlayerOneConfig | undefined; context
 function resolveRouteInScope(params: { cfg: PlayerOneConfig | undefined; context: RoutingContext }): ResolvedRoute {
   const cfg = params.cfg ?? {};
   const compiled = compileRoutes(cfg);
-  const facts = resolutionFacts(cfg, compiled);
   const activePool = resolveEffectivePool(params.context);
+  const facts = resolutionFacts(cfg, compiled, activePool);
   const route = resolveRouteTier({ cfg, context: params.context, compiled, facts, activePool });
   const restored = appendLastResortQuarantined({
     route,
@@ -2055,7 +2078,7 @@ type ResolutionFacts = {
   judge: ChatRowJudge;
 };
 
-function resolutionFacts(cfg: PlayerOneConfig, compiled: CompiledRoutes): ResolutionFacts {
+function resolutionFacts(cfg: PlayerOneConfig, compiled: CompiledRoutes, activePool?: AccountPool): ResolutionFacts {
   // Resolved lazily and reused: the activation and session tiers return before
   // any connection check, and this reads the providers store. Deliberately NOT
   // folded into compileRoutes -- that cache keys on the routing-store revision
@@ -2066,7 +2089,18 @@ function resolutionFacts(cfg: PlayerOneConfig, compiled: CompiledRoutes): Resolu
   const connected = () => {
     if (!connections) {
       const connectivity = resolveProviderConnectivity(cfg);
-      connections = { ids: connectivity.ids, set: new Set(connectivity.ids), disabled: connectivity.disabled };
+      let ids = connectivity.ids;
+      if (activePool && !activePool.isDefault) {
+        const store = (() => {
+          try {
+            return ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+          } catch {
+            return null;
+          }
+        })();
+        ids = ids.filter((id) => providerServesChatInPool(id, activePool, store));
+      }
+      connections = { ids, set: new Set(ids), disabled: connectivity.disabled };
     }
     return connections;
   };
