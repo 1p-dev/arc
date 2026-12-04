@@ -11,7 +11,7 @@ import { dedupeProfileIds, listProfilesForProvider } from "./profiles.js";
 import { type AccountUse, partitionRoutableProfiles } from "./routability.js";
 import type { AuthProfileStore } from "./types.js";
 import { clearExpiredCooldowns, isProfileInCooldown, resolveProfileUnusableUntil } from "./usage.js";
-import { isVirtualAccountCredential } from "./virtual-account-fields.js";
+import { isVirtualAccountCredential, virtualAccountServesModel } from "./virtual-account-fields.js";
 
 export type AuthProfileEligibilityReasonCode =
   | AuthCredentialReasonCode
@@ -156,25 +156,7 @@ function resolveProfileModelUnusableUntil(
 }
 
 function virtualProfileServesModel(store: AuthProfileStore, profileId: string, modelId: string | undefined): boolean {
-  if (!modelId?.trim()) {
-    return true;
-  }
-  const cred = store.profiles?.[profileId];
-  if (!cred || !isVirtualAccountCredential(cred)) {
-    return true;
-  }
-  const target = modelId.trim().toLowerCase();
-  if (cred.servedModels.some((entry) => entry.trim().toLowerCase() === target)) {
-    return true;
-  }
-  if (cred.wireModelIds) {
-    for (const key of Object.keys(cred.wireModelIds)) {
-      if (key.trim().toLowerCase() === target) {
-        return true;
-      }
-    }
-  }
-  return false;
+  return virtualAccountServesModel(store.profiles?.[profileId], modelId);
 }
 
 export function resolveAuthProfileOrder(params: AuthProfileOrderParams): string[] {

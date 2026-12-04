@@ -55,7 +55,7 @@ import { attemptOAuthRefreshRescue } from "../auth-profiles/oauth-refresh-rescue
 import { isProfileUnavailableForModel } from "../auth-profiles/order.js";
 import { placeMovingSession } from "../auth-profiles/place-moving-session.js";
 import { placedAccountMovedAtLimit } from "../auth-profiles/place-session-account.js";
-import { isVirtualAccountCredential } from "../auth-profiles/virtual-account-fields.js";
+import { isVirtualAccountCredential, virtualProfilesNotServingModel } from "../auth-profiles/virtual-account-fields.js";
 import {
   subscribeToAuthProfileCredentialUpdates,
   type AuthProfileCredentialUpdate,
@@ -137,8 +137,8 @@ import {
   readPlayerOnePlanRefusal,
   reloadPlayerOnePlanAccount,
 } from "../providers/player-one-plan-refusal.js";
+import { profilesRefusingModel } from "../../canon/model-account-refusal.js";
 import { providerDisplayName } from "../providers/provider-issue.js";
-import { profilesPassedOverForModel } from "../providers/router-derived-models.js";
 import { holdRunOperatorText, operatorTextOfRun } from "../run-operator-text.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
 import { withSessionPassOnMark } from "../tools/policy/inside-session.js";
@@ -833,12 +833,20 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             // knocking on the same door every turn. When every account has
             // refused, the walk leaves the model rather than the provider.
             // A router's derived account serves only its own models (router full integration, S3).
-            const profilesRefusingThisModel = profilesPassedOverForModel({
-              provider,
-              modelId,
-              profileIds: profileCandidates,
-              storedProfiles: authStore.profiles as Record<string, unknown>,
-            });
+            const profilesRefusingThisModel = [
+              ...new Set([
+                ...profilesRefusingModel({
+                  provider,
+                  modelId,
+                  profileIds: profileCandidates,
+                }),
+                ...virtualProfilesNotServingModel({
+                  profiles: authStore.profiles,
+                  profileIds: profileCandidates,
+                  modelId,
+                }),
+              ]),
+            ];
             for (const refusing of profilesRefusingThisModel) {
               triedProfiles.add(refusing);
             }

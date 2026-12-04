@@ -34,7 +34,7 @@ import { resolveHostCloudCredential } from "./host-cloud-credentials.js";
 import { CUSTOM_LOCAL_AUTH_MARKER, isNonSecretApiKeyMarker, OLLAMA_LOCAL_AUTH_MARKER } from "./model-auth-markers.js";
 import { normalizeProviderId } from "./model-selection.js";
 import { mayServePlanRow } from "./providers/player-one-plan-in-use.js";
-import { derivedProfilesNotServingModel } from "./providers/router-derived-models.js";
+import { virtualAccountServesModel, virtualProfilesNotServingModel } from "./auth-profiles/virtual-account-fields.js";
 import { assertSignInDestination } from "./providers/sign-in-destination.js";
 import {
   TEST_HARNESS_API_KEY,
@@ -312,14 +312,7 @@ export async function resolveApiKeyForProvider(params: {
   }
 
   const explicitProfileNotServing =
-    profileId && params.modelId
-      ? derivedProfilesNotServingModel({
-          provider,
-          modelId: params.modelId,
-          profileIds: [profileId],
-          storedProfiles: store.profiles as Record<string, unknown>,
-        }).includes(profileId)
-      : false;
+    profileId && params.modelId ? !virtualAccountServesModel(store.profiles[profileId], params.modelId) : false;
 
   if (profileId && !explicitProfileNotServing) {
     if (params.apiKeyOnly && store.profiles[profileId]?.type !== "api_key") {
@@ -364,11 +357,10 @@ export async function resolveApiKeyForProvider(params: {
   const nonServing =
     params.modelId && order.length > 0
       ? new Set(
-          derivedProfilesNotServingModel({
-            provider,
-            modelId: params.modelId,
+          virtualProfilesNotServingModel({
+            profiles: store.profiles,
             profileIds: order,
-            storedProfiles: store.profiles as Record<string, unknown>,
+            modelId: params.modelId,
           }),
         )
       : undefined;

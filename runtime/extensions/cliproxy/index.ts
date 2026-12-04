@@ -3,7 +3,6 @@ import { createProviderApiKeyAuthMethod } from "player-one/plugin-sdk/provider-a
 import { applyProviderConfigWithDefaultModels, type PlayerOneConfig } from "player-one/plugin-sdk/provider-onboard";
 import { probeRouterCapabilitiesDefault } from "player-one/plugin-sdk/router-provider";
 import { registerVirtualAccountAdapter } from "player-one/plugin-sdk/virtual-account-adapter";
-import { cliproxyMediaUnderstandingProvider } from "./media-understanding-provider.js";
 import { readCliProxyManagement } from "./src/management-read.js";
 import { assignCliProxyAccountPrefixes } from "./src/management-write.js";
 import {
@@ -173,7 +172,6 @@ export default definePluginEntry({
               ...(ctx.now ? { now: ctx.now } : {}),
             }),
     });
-    api.registerMediaUnderstandingProvider?.(cliproxyMediaUnderstandingProvider);
     registerVirtualAccountAdapter(createCliProxyVirtualAccountAdapter());
   },
 });
