@@ -1,7 +1,6 @@
 import type {
   EnrichedRouterModel,
   ProviderDescribeUpstreamsContext,
-  RouterIdentityHint,
   RouterManagementAccount,
   RouterManagementView,
   RouterModelUpstream,
@@ -10,6 +9,7 @@ import type {
   RouterUpstreamKind,
 } from "player-one/plugin-sdk/router-provider";
 import { cliProxyAccountStatus } from "./account-status.js";
+import type { RouterIdentityHint } from "./router-model-map.js";
 
 /**
  * Upstream channels behind CLIProxyAPI that publish model ids of their own.

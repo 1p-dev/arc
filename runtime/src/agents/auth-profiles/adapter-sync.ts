@@ -479,7 +479,7 @@ export function applyAdapterAccountsToStore(
           ? carriedPrefix
           : undefined;
 
-    if (!prefix || !isRouterAccountPrefix(prefix) || RESERVED_PREFIXES.has(prefix)) {
+    if (!prefix || !isValidAdapterPrefix(prefix) || RESERVED_PREFIXES.has(prefix)) {
       if (livePrefix) {
         result.refused.push({
           profileId: virtualAccountProfileId(upstreamProvider, adapterId, livePrefix),

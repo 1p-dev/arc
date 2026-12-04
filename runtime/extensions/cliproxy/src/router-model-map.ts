@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import type { ModelApi, ModelCapabilityGrade, ModelDefinitionConfig } from "player-one/plugin-sdk/provider-models";
+import type { ModelApi, ModelDefinitionConfig } from "player-one/plugin-sdk/provider-models";
 import type {
   DiscoveredRouterModelRaw,
   EnrichedRouterModel,
@@ -12,6 +12,8 @@ import type {
   RouterModelMappingStatus,
 } from "player-one/plugin-sdk/router-provider";
 import { resolveStateDir } from "player-one/plugin-sdk/state-paths";
+
+type ModelCapabilityGrade = NonNullable<NonNullable<ModelDefinitionConfig["capabilities"]>[string]>;
 
 const SELF_HOSTED_DEFAULT_CONTEXT_WINDOW = 128000;
 const SELF_HOSTED_DEFAULT_MAX_TOKENS = 8192;

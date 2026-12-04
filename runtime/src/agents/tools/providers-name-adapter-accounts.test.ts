@@ -66,7 +66,11 @@ describe("executeNameAdapterAccounts (generic VirtualAccountAdapter naming)", ()
       now: () => 1_000,
     };
 
-    const first = await executeNameAdapterAccounts({ provider: "my-router" }, CTX, deps);
+    const first = (await executeNameAdapterAccounts({ provider: "my-router" }, CTX, deps)) as {
+      status: string;
+      error?: string;
+      message?: string;
+    };
     expect(first).toMatchObject({ status: "error", error: "confirm_required" });
     expect(String(first.message)).toContain("1 account has no name");
     const token = /confirm: "(confirm-[^"]+)"/.exec(String(first.message))?.[1];

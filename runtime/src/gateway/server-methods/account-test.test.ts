@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import type { ProviderAccountTest } from "../../agents/providers/account-test/contract.js";
 import { accountTestHandlers } from "./account-test.js";

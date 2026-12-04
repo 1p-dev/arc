@@ -245,13 +245,13 @@ export const accountTestHandlers: GatewayRequestHandlers = {
       const result = await runAccountTest(
         { provider, ...(tested ? { account: tested } : {}) },
         {
-          chatModel: (id) => (isDerived ? derivedChatModel : chatModelFor(listed, id)),
+          chatModel: (id) => (isVirtual ? derivedChatModel : chatModelFor(listed, id)),
           chatTest: ({ provider: modelProvider, model }) =>
             testChatAccount({ provider, modelProvider, model, profileId: tested, credential }),
           ownTest: (id) => findProviderOwnTest(id, cfg),
           connection: (id, profileId) => resolveAccountConnection({ provider: id, profileId, cfg, agentDir }),
           address: (id, signal) => checkProviderAddress(providerEndpoint(id), { signal }),
-          ...(isDerived
+          ...(isVirtual
             ? {}
             : {
                 routerProbe: async (id, accountId) => {

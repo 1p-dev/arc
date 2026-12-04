@@ -4,7 +4,6 @@ import type { ModelDefinitionConfig } from "../../config/types.models.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
 import { ensureAuthProfileStore, resolveAuthProfileOrder, type AuthProfileStore } from "../auth-profiles.js";
-import { unnamedRouterAccountRefs } from "../auth-profiles/adapter-naming.js";
 import { hasVaultCutoverForProvider, resolveApiKeyForProvider } from "../model-auth.js";
 import { normalizeProviderId } from "../model-selection.js";
 import {
@@ -22,11 +21,7 @@ import { emitCatalogChanged, emitProviderCredentialRefused } from "./events.js";
 import { isCuratedKnownProvider } from "./known-providers.js";
 import type { DiscoveredRouterModelRaw, RouterManagementView } from "./router-provider.types.js";
 import { type ProviderRecord, readProviders } from "./store.js";
-import {
-  clearAdapterSnapshotsForTests,
-  getVirtualAccountAdapter,
-  type VirtualAccountSnapshot,
-} from "./virtual-account-adapter.js";
+import { clearAdapterSnapshotsForTests, getVirtualAccountAdapter } from "./virtual-account-adapter.js";
 
 /** A stored connection whose models come from its own live list: on, with an address, and not a curated built-in. */
 export function isDiscoverableProvider(p: ProviderRecord): boolean {

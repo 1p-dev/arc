@@ -582,9 +582,7 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
   } catch {
     return;
   }
-  // Every pass reads every router afresh, so a disabled or removed router keeps no declaration.
-  clearRouterUpstreams();
-  // ...and no rows: whatever router this pass does not record again is dropped after it (review P1-4).
+  // Whatever router this pass does not record again is dropped after it (review P1-4).
   // A pass that throws part way drops nothing: the routers it never reached are not known to be gone.
   const recorded = new Set<string>();
   registerEachDiscoveredProvider(registry, providers, recorded);

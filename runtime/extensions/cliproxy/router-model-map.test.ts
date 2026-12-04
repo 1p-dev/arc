@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   exportCliProxyModelAliases,
   operatorRouterModelMapPath,
+  parseRouterModelMapConfig,
   readOperatorRouterModelMap,
   resolveRouterModelMapping,
   type RouterCanonicalModelRow,
@@ -292,5 +293,31 @@ describe("router-model-map", () => {
     expect(yaml).toContain("  openai:");
     expect(yaml).toContain('    - name: "arc:codex"');
     expect(yaml).toContain('      alias: "gpt-5.4"');
+  });
+
+  it("drops unsupported wire values in parseRouterModelMapConfig and ignores prototype ownedBy", () => {
+    const parsedMap = parseRouterModelMapConfig({
+      version: 1,
+      entries: [
+        { routerId: "m-bad", canonical: "openai/gpt-6.2-astra", wire: "unsupported-wire" },
+        { routerId: "m-proto", canonical: "openai/gpt-6.2-astra", wire: "constructor" },
+        { routerId: "m-good", canonical: "openai/gpt-6.2-astra", wire: "openai-responses" },
+      ],
+    });
+    expect(parsedMap?.entries.find((e) => e.routerId === "m-bad")?.wire).toBeUndefined();
+    expect(parsedMap?.entries.find((e) => e.routerId === "m-proto")?.wire).toBeUndefined();
+    expect(parsedMap?.entries.find((e) => e.routerId === "m-good")?.wire).toBe("openai-responses");
+
+    const mapped = resolveRouterModelMapping({
+      rawModel: { id: "mystery", ownedBy: "toString", api: "unsupported-wire" as never },
+      defaultApi: "openai-completions",
+      wireBaseUrls: { "openai-completions": "http://127.0.0.1:8317/v1" },
+      catalogLookup: {
+        findRow: () => undefined,
+        findByBareId: () => [],
+      },
+    });
+    expect(mapped.api).toBe("openai-completions");
+    expect(mapped.baseUrl).toBe("http://127.0.0.1:8317/v1");
   });
 });

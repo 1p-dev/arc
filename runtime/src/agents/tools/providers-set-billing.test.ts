@@ -4,7 +4,7 @@
 // Free stop an account counting as able to bill, so they raise the operator's `account-billing` card instead, and the
 // agent's own token never writes them.
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { GatewayClient } from "../../gateway/server-methods/types.js";
 import { clearConfirmTokensForTest } from "../confirm/tokens.js";
 
