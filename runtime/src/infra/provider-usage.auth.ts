@@ -15,12 +15,17 @@ import { terminalOAuthRefreshError } from "../agents/auth-profiles/oauth.js";
 import { listAgentDirs } from "../agents/auth-profiles/onboard-status.js";
 import { loadAuthProfileStoreForAgent } from "../agents/auth-profiles/store.js";
 import { isAuthSingleStore } from "../agents/auth-profiles/symlinks.js";
-import type { OAuthRefreshFailureState } from "../agents/auth-profiles/types.js";
+import type { AuthProfileCredential, OAuthRefreshFailureState } from "../agents/auth-profiles/types.js";
 import { isNonSecretApiKeyMarker } from "../agents/model-auth-markers.js";
 import { hasVaultCutoverForProvider } from "../agents/model-auth.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
 import { describeProviderIssue } from "../agents/providers/provider-issue.js";
-import { isVirtualAccountProfileId, type VirtualAccountVia } from "../agents/providers/virtual-account-adapter.js";
+import {
+  getVirtualAccountAdapter,
+  isVirtualAccountProfileId,
+  type VirtualAccountFields,
+  type VirtualAccountVia,
+} from "../agents/providers/virtual-account-adapter.js";
 import type { AccountKind } from "../canon/account-kind.js";
 import { hasTerminalOAuthRefreshEvidence } from "../canon/availability.js";
 import { resolvePlayerOneStateDir } from "../canon/paths.js";
@@ -30,6 +35,7 @@ import { resolveProviderUsageAuthWithPlugin } from "../plugins/provider-runtime.
 import { resolveProviderUsageMetadataFromManifests } from "../plugins/providers.js";
 import type { ProviderIssue } from "../shared/provider-issue.js";
 import { normalizeSecretInput } from "../utils/normalize-secret-input.js";
+import { resolveUsageProviderId } from "./provider-usage.shared.js";
 import type { ProviderUsageSnapshot, UsageProviderId } from "./provider-usage.types.js";
 
 /**
@@ -411,6 +417,28 @@ async function resolveProviderUsageAuthViaPlugin(params: {
 }
 
 /**
+ * Whether a stored virtual (`via`) account's adapter supports usage reads.
+ * Keyed on `cred.via.adapter` (manifest `providerUsage` or a registered
+ * `VirtualAccountAdapter`), never on whether the upstream provider is a
+ * built-in usage provider — so `google-antigravity:via:cliproxy:a8` reads its
+ * quota meter while direct Mode 2 `google-antigravity:<node>` machine sign-ins
+ * stay unchanged.
+ */
+export function isMeteredVirtualAccountCredential(
+  cred: AuthProfileCredential | undefined,
+  opts?: { config?: PlayerOneConfig; env?: NodeJS.ProcessEnv },
+): cred is AuthProfileCredential & VirtualAccountFields {
+  if (!isVirtualAccountCredential(cred)) {
+    return false;
+  }
+  const adapterId = cred.via.adapter.trim();
+  if (!adapterId) {
+    return false;
+  }
+  return resolveUsageProviderId(adapterId, opts) !== undefined || getVirtualAccountAdapter(adapterId) !== undefined;
+}
+
+/**
  * Build a single `ProviderAuth` for one stored virtual account (`credential.via`) so both the full
  * usage sweep and per-account cooldown meter checks share one credential-resolution path.
  */
@@ -723,12 +751,17 @@ async function resolveProviderAuthsForState(params: {
       );
       continue;
     }
-    const pluginAuth = await resolveProviderUsageAuthViaPlugin({
-      state: params.state,
-      provider,
-    });
-    if (pluginAuth) {
-      auths.push(pluginAuth);
+    if (
+      usageMeta ||
+      resolveUsageProviderId(provider, { config: params.state.cfg, env: params.state.env }) !== undefined
+    ) {
+      const pluginAuth = await resolveProviderUsageAuthViaPlugin({
+        state: params.state,
+        provider,
+      });
+      if (pluginAuth) {
+        auths.push(pluginAuth);
+      }
     }
     auths.push(
       ...(await resolveVirtualAccountUsageAuths({

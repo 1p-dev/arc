@@ -13,11 +13,13 @@ import {
 } from "../../agents/auth-profiles.js";
 import {
   buildModelAliasIndex,
+  normalizeProviderId,
   parseModelRef,
   resolveConfiguredModelRef,
   resolveDefaultModelForAgent,
   resolveModelRefFromString,
 } from "../../agents/model-selection.js";
+import { isVirtualAccountProfileId } from "../../agents/providers/virtual-account-adapter.js";
 import { withProgressTotals } from "../../cli/progress.js";
 import { createConfigIO } from "../../config/config.js";
 import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../../config/model-input.js";
@@ -455,7 +457,11 @@ export async function modelsStatusCommand(
     const usageProviders = Array.from(
       new Set(
         oauthProfiles
-          .map((profile) => resolveUsageProviderId(profile.provider))
+          .map(
+            (profile) =>
+              resolveUsageProviderId(profile.provider) ??
+              (isVirtualAccountProfileId(profile.profileId) ? normalizeProviderId(profile.provider) : undefined),
+          )
           .filter((provider): provider is UsageProviderId => Boolean(provider)),
       ),
     );
@@ -508,7 +514,11 @@ export async function modelsStatusCommand(
     }
 
     for (const [provider, profiles] of profilesByProvider) {
-      const usageKey = resolveUsageProviderId(provider);
+      const usageKey =
+        resolveUsageProviderId(provider) ??
+        (profiles.some((profile) => isVirtualAccountProfileId(profile.profileId))
+          ? normalizeProviderId(provider)
+          : undefined);
       const usage = usageKey ? usageByProvider.get(usageKey) : undefined;
       const usageSuffix = usage ? colorize(rich, theme.muted, ` usage: ${usage}`) : "";
       runtime.log(`- ${colorize(rich, theme.heading, provider)}${usageSuffix}`);
