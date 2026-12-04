@@ -84,6 +84,18 @@ describe("device bootstrap tokens", () => {
     await expect(fs.readFile(resolveBootstrapPath(baseDir), "utf8")).resolves.toBe("{}");
   });
 
+  it("pairs only the device a bound token was minted for", async () => {
+    const baseDir = await createTempDir();
+    const issued = await issueDeviceBootstrapToken({ baseDir, deviceId: "device-123" });
+
+    // Another device is refused, and the token stays for the one it names.
+    await expect(verifyBootstrapToken(baseDir, issued.token, { deviceId: "device-456" })).resolves.toEqual({
+      ok: false,
+      reason: "bootstrap_token_invalid",
+    });
+    await expect(verifyBootstrapToken(baseDir, issued.token)).resolves.toEqual({ ok: true });
+  });
+
   it("clears outstanding bootstrap tokens on demand", async () => {
     const baseDir = await createTempDir();
     const first = await issueDeviceBootstrapToken({ baseDir });

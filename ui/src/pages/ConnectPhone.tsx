@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import qrcode from "qrcode-generator";
 import { Loader2, RefreshCw, Smartphone } from "lucide-react";
 import { GateScreen } from "@/components/setup/GateScreen";
 import { Button } from "@/components/ui/button";
-import { createPlayerOneAuthApi, type DeviceCodeStatus } from "@/gateway/playerOneAuthApi";
+import { createPlayerOneAuthApi, PlayerOneAuthHttpError, type DeviceCodeStatus } from "@/gateway/playerOneAuthApi";
 import { getPlayerOneAuthUrl, loadConfig } from "@/gateway/settings";
 import { DEVICE_CONNECT_APP_REDIRECT, pageOrigin, sidekickSignInLink } from "@/lib/device-connect";
 
@@ -16,14 +16,22 @@ import { DEVICE_CONNECT_APP_REDIRECT, pageOrigin, sidekickSignInLink } from "@/l
  * PKCE verifier, opens `/connect-device`, and this instance hands a one-time
  * code back to the app's own address. Here the page, already signed in, makes
  * the verifier itself, asks the same route for a code bound to its challenge
- * (`POST /api/auth/device-code`, the phone app's redirect and platform), and
- * shows both in the code. The phone redeems them at `/api/auth/device-exchange`
- * exactly as it redeems a browser sign-in's. Nothing on the runtime changes.
+ * (`POST /api/auth/device-code`, the phone app's redirect and platform, and
+ * `approveAfterClaim`), and shows both in the code.
  *
- * What the code shows is a sign-in for five minutes and three attempts, used
- * once: whoever scans it first is signed in as this person. So it is drawn
- * only on request, never logged or put in the address bar, cleared when the
- * page is left, and the page says so. "New code" replaces it.
+ * A picture can be passed on, so holding the code is not enough: the first
+ * phone that redeems it at `/api/auth/device-exchange` only claims it, and is
+ * shown six digits. This page asks `/api/auth/device-code/status` every two
+ * seconds, shows that phone's name, kind and the same digits, and the person
+ * approves it or says it is not theirs (`/api/auth/device-code/decide`). A
+ * second phone with the same picture burns the code. The sign-in is bound to
+ * the phone that claimed it.
+ *
+ * The code lasts five minutes, is used once, is drawn only on request, and is
+ * never logged or put in the address bar. "New code" and leaving the page take
+ * it back on the instance (`/api/auth/device-code/withdraw`) unless a phone was
+ * already approved. After an approval the page keeps asking until the phone
+ * has used the code.
  *
  * The link is `https://1p.dev/sidekick-app/sign-in#url=<this origin>&code=<code>&verifier=<verifier>`
  * (`sidekickSignInLink`). A verified https link, not the custom scheme
@@ -37,6 +45,12 @@ import { DEVICE_CONNECT_APP_REDIRECT, pageOrigin, sidekickSignInLink } from "@/l
  */
 
 const CODE_LIFETIME_MS = 5 * 60 * 1000;
+
+const SESSION_ENDED = "Your sign in here has ended. Reload the page and sign in again.";
+
+function sessionEnded(err: unknown): boolean {
+  return err instanceof PlayerOneAuthHttpError && err.status === 401;
+}
 
 type Phone = "ios" | "android";
 
@@ -96,18 +110,34 @@ export default function ConnectPhone() {
   // The phone that scanned the code, waiting for this page's answer; then the outcome.
   const [status, setStatus] = useState<DeviceCodeStatus | null>(null);
   const [refused, setRefused] = useState(false);
+  // This page approved the phone: it keeps asking until the phone has used the code.
+  const [approved, setApproved] = useState(false);
   const [deciding, setDeciding] = useState(false);
-  const api = useMemo(() => {
-    const config = loadConfig();
-    return createPlayerOneAuthApi(getPlayerOneAuthUrl(), () => config.sidecarToken);
-  }, []);
+  // The session this page is signed in with ended while it was asking.
+  const [signedOut, setSignedOut] = useState(false);
+  // The session token is read on every call: the tab refreshes it while the
+  // page is open, and the one it replaces stops working at once.
+  const api = useMemo(() => createPlayerOneAuthApi(getPlayerOneAuthUrl(), () => loadConfig().sidecarToken), []);
+
+  // The code on show and whether a phone was approved for it, for taking it
+  // back on "New code" and when the page is left.
+  const live = useRef<{ code: string; approved: boolean } | null>(null);
+  const withdraw = useCallback(() => {
+    const current = live.current;
+    live.current = null;
+    if (current && !current.approved) void api.withdrawDeviceCode(current.code).catch(() => undefined);
+  }, [api]);
+  useEffect(() => withdraw, [withdraw]);
 
   const make = useCallback(async (kind: Phone) => {
+    withdraw();
     setBusy(true);
     setError(null);
     setShown(null);
     setStatus(null);
     setRefused(false);
+    setApproved(false);
+    setSignedOut(false);
     try {
       const verifier = randomBase64Url(48);
       const { code } = await api.createDeviceCode({
@@ -122,15 +152,16 @@ export default function ConnectPhone() {
       });
       const link = sidekickSignInLink(pageOrigin(), code, verifier);
       const madeAt = Date.now();
+      live.current = { code, approved: false };
       setNow(madeAt);
       setShown({ link, code, expiresAt: madeAt + CODE_LIFETIME_MS });
     } catch (err) {
       const message = err instanceof Error ? err.message : "";
-      setError(/\b401\b/.test(message) ? "Your sign in here has ended. Reload the page and sign in again." : message || "Could not make a code.");
+      setError(sessionEnded(err) ? SESSION_ENDED : message || "Could not make a code.");
     } finally {
       setBusy(false);
     }
-  }, [api]);
+  }, [api, withdraw]);
 
   useEffect(() => {
     if (!shown) return;
@@ -140,7 +171,8 @@ export default function ConnectPhone() {
 
   const left = shown ? Math.max(0, Math.ceil((shown.expiresAt - now) / 1000)) : 0;
   const expired = shown !== null && left === 0;
-  const settled = status?.state === "approved" || status?.state === "gone" || refused;
+  // Approved, the page waits for the code to be used (gone); otherwise any answer settles it.
+  const settled = status?.state === "gone" || refused || signedOut || (status?.state === "approved" && !approved);
 
   // Asks every two seconds whether a phone has scanned the code, until there is an answer.
   useEffect(() => {
@@ -149,9 +181,16 @@ export default function ConnectPhone() {
     const ask = async () => {
       try {
         const next = await api.deviceCodeStatus(shown.code);
-        if (!stopped) setStatus(next);
-      } catch {
-        // A missed poll is tried again on the next tick.
+        // An answer asked for before the approval must not bring the question back.
+        const stale = live.current?.approved && (next.state === "claimed" || next.state === "waiting");
+        if (!stopped && !stale) setStatus(next);
+      } catch (err) {
+        // A missed poll is tried again on the next tick; an ended session is
+        // not, and the page says so rather than waiting for ever.
+        if (!stopped && sessionEnded(err)) {
+          setSignedOut(true);
+          setError(SESSION_ENDED);
+        }
       }
     };
     void ask();
@@ -167,10 +206,16 @@ export default function ConnectPhone() {
     setDeciding(true);
     try {
       await api.decideDeviceCode(shown.code, approve);
-      if (approve) setStatus({ state: "approved" });
-      else setRefused(true);
+      if (approve) {
+        if (live.current?.code === shown.code) live.current.approved = true;
+        setApproved(true);
+        setStatus({ state: "approved" });
+      } else {
+        live.current = null;
+        setRefused(true);
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not answer.");
+      setError(sessionEnded(err) ? SESSION_ENDED : err instanceof Error ? err.message : "Could not answer.");
     } finally {
       setDeciding(false);
     }
@@ -220,8 +265,18 @@ export default function ConnectPhone() {
             {claimed && !settled && !expired && (
               <div className="space-y-3" role="alert">
                 <p className="text-sm text-foreground">
-                  <span className="font-medium">{claimed.deviceName}</span> scanned the code and wants to sign in as
-                  you. Is this your phone?
+                  <span className="font-medium">{claimed.deviceName}</span> (
+                  {claimed.platform === "ios" ? "iPhone or iPad" : "Android"}) scanned the code and wants to sign in
+                  as you. Approve only if your phone shows this code:
+                </p>
+                <p
+                  className="text-center font-mono text-3xl font-semibold tracking-[0.3em] text-foreground"
+                  aria-label={`Confirmation code ${claimed.confirmationCode.split("").join(" ")}`}
+                >
+                  {claimed.confirmationCode}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  If your phone shows other digits, or none, someone else scanned it: choose Not mine.
                 </p>
                 <div className="flex gap-2">
                   <Button type="button" disabled={deciding} onClick={() => void decide(true)}>
@@ -233,13 +288,23 @@ export default function ConnectPhone() {
                 </div>
               </div>
             )}
-            {status?.state === "approved" && (
+            {status?.state === "approved" && !expired && (
               <p className="text-sm text-foreground">Approved. The phone is signing in now.</p>
             )}
-            {(refused || (status?.state === "gone" && !expired)) && (
+            {approved && status?.state === "gone" && (
+              <p className="text-sm text-foreground">
+                The phone used the code. It is in Devices once it has signed in.
+              </p>
+            )}
+            {(refused || (!approved && status?.state === "gone" && !expired)) && (
               <p className="text-sm text-muted-foreground">That code is spent: no phone was signed in with it.</p>
             )}
-            {expired && !settled && <p className="text-sm text-muted-foreground">That code has run out.</p>}
+            {expired && approved && status?.state === "approved" && (
+              <p className="text-sm text-muted-foreground">
+                The code ran out before the phone used it. Make a new one and scan again.
+              </p>
+            )}
+            {expired && !settled && !approved && <p className="text-sm text-muted-foreground">That code has run out.</p>}
             {error && <p className="text-sm text-destructive">{error}</p>}
             <Button type="button" variant="outline" disabled={busy} onClick={() => void make(phone)}>
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />

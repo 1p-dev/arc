@@ -11,21 +11,28 @@ const state = vi.hoisted(() => ({
   createDeviceCode: vi.fn(),
   deviceCodeStatus: vi.fn(),
   decideDeviceCode: vi.fn(),
+  withdrawDeviceCode: vi.fn(),
+  sidecarToken: "session-token",
+  getToken: null as (() => string) | null,
 }));
 
 vi.mock("@/gateway/settings", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/gateway/settings")>()),
   getPlayerOneAuthUrl: () => "https://instance.example.test",
-  loadConfig: () => ({ sidecarToken: "session-token" }),
+  loadConfig: () => ({ sidecarToken: state.sidecarToken }), // secret-scan-ok: test fixture
 }));
 
 vi.mock("@/gateway/playerOneAuthApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/gateway/playerOneAuthApi")>()),
-  createPlayerOneAuthApi: () => ({
-    createDeviceCode: state.createDeviceCode,
-    deviceCodeStatus: state.deviceCodeStatus,
-    decideDeviceCode: state.decideDeviceCode,
-  }),
+  createPlayerOneAuthApi: (_baseUrl: string, getToken: () => string) => {
+    state.getToken = getToken;
+    return {
+      createDeviceCode: state.createDeviceCode,
+      deviceCodeStatus: state.deviceCodeStatus,
+      decideDeviceCode: state.decideDeviceCode,
+      withdrawDeviceCode: state.withdrawDeviceCode,
+    };
+  },
 }));
 
 // What each QR code drawn on the page holds, read as it is made.
@@ -44,12 +51,14 @@ vi.mock("qrcode-generator", async (importOriginal) => {
   return { default: wrapped };
 });
 
+import { PlayerOneAuthHttpError } from "@/gateway/playerOneAuthApi";
 import ConnectPhone from "@/pages/ConnectPhone";
 
 afterEach(() => {
   cleanup();
   qrTexts.length = 0;
   vi.clearAllMocks();
+  state.sidecarToken = "session-token";
 });
 
 describe("Sign in a phone", () => {
@@ -80,7 +89,7 @@ describe("Sign in a phone", () => {
     state.createDeviceCode.mockResolvedValue({ code: "the-code" });
     state.deviceCodeStatus
       .mockResolvedValueOnce({ state: "waiting" })
-      .mockResolvedValue({ state: "claimed", deviceName: "contributor's iPhone", platform: "ios" });
+      .mockResolvedValue({ state: "claimed", deviceName: "contributor's iPhone", platform: "ios", confirmationCode: "042917" });
     state.decideDeviceCode.mockResolvedValue(undefined);
 
     render(
@@ -94,15 +103,48 @@ describe("Sign in a phone", () => {
     expect(state.createDeviceCode.mock.calls[0][0]).toMatchObject({ platform: "ios", approveAfterClaim: true });
 
     const question = await screen.findByRole("alert", {}, { timeout: 5000 });
-    expect(question.textContent).toContain("contributor's iPhone");
+    expect(question.textContent).toContain("contributor's iPhone (iPhone or iPad)");
+    // The digits the phone shows, for the person to compare before approving.
+    expect(question.textContent).toContain("042917");
+    state.deviceCodeStatus.mockResolvedValueOnce({ state: "approved" }).mockResolvedValue({ state: "gone" });
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
     await waitFor(() => expect(state.decideDeviceCode).toHaveBeenCalledWith("the-code", true));
     expect(await screen.findByText("Approved. The phone is signing in now.")).toBeTruthy();
+    // It keeps asking until the phone has used the code, and an approved code is never taken back.
+    expect(
+      await screen.findByText("The phone used the code. It is in Devices once it has signed in.", {}, { timeout: 5000 }),
+    ).toBeTruthy();
+    cleanup();
+    expect(state.withdrawDeviceCode).not.toHaveBeenCalled();
+  }, 15_000);
+
+  it("takes back the code on New code and when the page is left", async () => {
+    state.createDeviceCode.mockResolvedValueOnce({ code: "first" }).mockResolvedValue({ code: "second" });
+    state.deviceCodeStatus.mockResolvedValue({ state: "waiting" });
+    state.withdrawDeviceCode.mockResolvedValue(undefined);
+    render(
+      <MemoryRouter>
+        <ConnectPhone />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "iPhone or iPad" }));
+    await screen.findByRole("img", { name: "QR code to sign in Sidekick on your phone" });
+    fireEvent.click(screen.getByRole("button", { name: "New code" }));
+    await waitFor(() => expect(state.withdrawDeviceCode).toHaveBeenCalledWith("first"));
+    await waitFor(() => expect(state.createDeviceCode).toHaveBeenCalledTimes(2));
+    await screen.findByRole("img", { name: "QR code to sign in Sidekick on your phone" });
+    cleanup();
+    expect(state.withdrawDeviceCode).toHaveBeenLastCalledWith("second");
   });
 
   it("a phone that is not the person's spends the code", async () => {
     state.createDeviceCode.mockResolvedValue({ code: "the-code" });
-    state.deviceCodeStatus.mockResolvedValue({ state: "claimed", deviceName: "Unknown phone", platform: "android" });
+    state.deviceCodeStatus.mockResolvedValue({
+      state: "claimed",
+      deviceName: "Unknown phone",
+      platform: "android",
+      confirmationCode: "123456",
+    });
     state.decideDeviceCode.mockResolvedValue(undefined);
 
     render(
@@ -116,4 +158,35 @@ describe("Sign in a phone", () => {
     await waitFor(() => expect(state.decideDeviceCode).toHaveBeenCalledWith("the-code", false));
     expect(await screen.findByText("That code is spent: no phone was signed in with it.")).toBeTruthy();
   });
+
+  it("reads the session token at each call, so a refreshed one is used", async () => {
+    state.createDeviceCode.mockResolvedValue({ code: "the-code" });
+    state.deviceCodeStatus.mockResolvedValue({ state: "waiting" });
+    render(
+      <MemoryRouter>
+        <ConnectPhone />
+      </MemoryRouter>,
+    );
+    expect(state.getToken?.()).toBe("session-token");
+    state.sidecarToken = "refreshed-token"; // secret-scan-ok: test fixture
+    expect(state.getToken?.()).toBe("refreshed-token");
+  });
+
+  it("says the session ended when a poll is refused, and stops asking", async () => {
+    state.createDeviceCode.mockResolvedValue({ code: "the-code" });
+    state.deviceCodeStatus.mockRejectedValue(new PlayerOneAuthHttpError(401, "Unauthorized", null, "401 Unauthorized"));
+
+    render(
+      <MemoryRouter>
+        <ConnectPhone />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "iPhone or iPad" }));
+    expect(
+      await screen.findByText("Your sign in here has ended. Reload the page and sign in again.", {}, { timeout: 5000 }),
+    ).toBeTruthy();
+    const asked = state.deviceCodeStatus.mock.calls.length;
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    expect(state.deviceCodeStatus.mock.calls.length).toBe(asked);
+  }, 10_000);
 });

@@ -52,7 +52,8 @@ export interface DeviceCodeRequest {
 /** What the page that showed a phone's QR code sees of it. */
 export type DeviceCodeStatus =
   | { state: "waiting" }
-  | { state: "claimed"; deviceName: string; platform: string }
+  // `confirmationCode`: the digits the phone that claimed the code shows too.
+  | { state: "claimed"; deviceName: string; platform: string; confirmationCode: string }
   | { state: "approved" }
   | { state: "gone" };
 
@@ -165,6 +166,13 @@ export function createPlayerOneAuthApi(baseUrl: string, getToken: () => string):
       await request("/api/auth/device-code/decide", {
         method: "POST",
         body: JSON.stringify({ code, approve }),
+      });
+    },
+
+    async withdrawDeviceCode(code: string): Promise<void> {
+      await request("/api/auth/device-code/withdraw", {
+        method: "POST",
+        body: JSON.stringify({ code }),
       });
     },
 

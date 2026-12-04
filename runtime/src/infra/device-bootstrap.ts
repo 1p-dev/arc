@@ -93,6 +93,12 @@ export async function issueDeviceBootstrapToken(
     profile?: DeviceBootstrapProfileInput;
     roles?: readonly string[];
     scopes?: readonly string[];
+    /**
+     * The only device identity that may pair with this token. A sign-in that
+     * names the device it is for (a phone's QR code) binds its tokens to it, so
+     * the pairing they make is the device that Revoke and Forget reach.
+     */
+    deviceId?: string;
   } = {},
 ): Promise<{ token: string; expiresAtMs: number }> {
   return await withLock(async () => {
@@ -100,11 +106,13 @@ export async function issueDeviceBootstrapToken(
     const token = generatePairingToken();
     const issuedAtMs = Date.now();
     const profile = resolveIssuedBootstrapProfile(params);
+    const deviceId = params.deviceId?.trim();
     state[token] = {
       token,
       ts: issuedAtMs,
       profile,
       issuedAtMs,
+      ...(deviceId ? { deviceId } : {}),
     };
     await persistState(state, params.baseDir);
     return { token, expiresAtMs: issuedAtMs + DEVICE_BOOTSTRAP_TOKEN_TTL_MS };
@@ -168,6 +176,10 @@ export async function verifyDeviceBootstrapToken(params: {
     const publicKey = params.publicKey.trim();
     const role = params.role.trim();
     if (!deviceId || !publicKey || !role) {
+      return { ok: false, reason: "bootstrap_token_invalid" };
+    }
+    // A token minted for one device pairs that device and no other.
+    if (record.deviceId !== undefined && record.deviceId !== deviceId) {
       return { ok: false, reason: "bootstrap_token_invalid" };
     }
     const requestedProfile = normalizeDeviceBootstrapProfile({
