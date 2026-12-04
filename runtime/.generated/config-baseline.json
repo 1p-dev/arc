@@ -63824,6 +63824,44 @@
       "label": "Wizard Last Run Version",
       "help": "Player One version recorded at the time of the most recent wizard run on this config. Use this when diagnosing behavior differences across version-to-version setup changes.",
       "hasChildren": false
+    },
+    {
+      "path": "workspaces",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Workspaces",
+      "help": "Workspace-wide file watching and storage controls.",
+      "hasChildren": true
+    },
+    {
+      "path": "workspaces.watchIgnore",
+      "kind": "core",
+      "type": "array",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Workspace Watch Ignore Patterns",
+      "help": "Literal relative folder names and paths skipped by the workspace file watcher (optional leading \"**/\" matches a subpath at any depth; a plain single name such as \"arc-repos\" matches at every depth below the watched root; glob wildcards * ? [ ] { } ! are not supported and are skipped with a warning). Applies only to the file watcher and takes effect after a gateway restart.",
+      "hasChildren": true
+    },
+    {
+      "path": "workspaces.watchIgnore.*",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
     }
   ]
 }

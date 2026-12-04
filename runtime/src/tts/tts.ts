@@ -677,7 +677,12 @@ async function resolveSpeechConnection(
   }
   return {
     ok: true,
-    connection: { apiKey: access.apiKey, ...(access.baseUrl ? { baseUrl: access.baseUrl } : {}) }, // secret-scan-ok: the seam's key passed on
+    connection: {
+      apiKey: access.apiKey, // secret-scan-ok: the seam's key passed on
+      ...(access.baseUrl ? { baseUrl: access.baseUrl } : {}),
+      ...(access.wireModelId ? { wireModelId: access.wireModelId } : {}),
+      ...(access.fetch ? { fetch: access.fetch } : {}),
+    },
   };
 }
 

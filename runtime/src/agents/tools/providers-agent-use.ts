@@ -43,11 +43,12 @@ export async function executeAgentUse(
     );
   }
   const allowed = params.allowed;
-  const entry = deps.read().profiles[profileId];
+  const store = deps.read();
+  const entry = store.profiles[profileId];
   if (!entry) {
     return err("unknown_account", `No account "${profileId}". Use action=list to see the account ids.`);
   }
-  if (!carriesAgentUseSwitch(entry)) {
+  if (!carriesAgentUseSwitch(entry, store, profileId)) {
     return err("no_switch", `${profileId} is a key, not a sign-in, so it has no agent-use switch: agents may use it.`);
   }
   const verdict = harnessAgentUseConfirmRefusal({

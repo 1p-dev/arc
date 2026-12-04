@@ -126,6 +126,8 @@ describe("Engram runtime policy", () => {
       // A run ended with waits nothing will wake: the session names them or closes
       // the task, and a manager nudges the session below; both write with tools.
       "open-wait",
+      // A worker session crossed its job-count or size threshold; its lead keeps tools to act.
+      "worker-overload",
       // A named wait's subject ended or arrived: the session carries on with the
       // work that waited for it. Engram still gets no exception.
       "wait-ended",

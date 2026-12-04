@@ -1,4 +1,8 @@
-import type { AuthProfileCredential, AuthProfileStore } from "../agents/auth-profiles.js";
+import {
+  secretProviderForProfile,
+  type AuthProfileCredential,
+  type AuthProfileStore,
+} from "../agents/auth-profiles.js";
 import { resolveSecretInputRef } from "../config/types.secrets.js";
 import { pushAssignment, pushWarning, type ResolverContext, type SecretDefaults } from "./runtime-shared.js";
 import { isNonEmptyString } from "./shared.js";
@@ -84,7 +88,7 @@ function collectApiKeyProfileAssignment(params: {
     path: `${params.agentDir}.auth-profiles.${params.profileId}.key`,
     warningPath: `auth-profiles.${params.profileId}.key`,
     expected: "string",
-    vaultConsumer: `provider:${params.profile.provider}`,
+    vaultConsumer: `provider:${secretProviderForProfile(params.store, params.profile).trim().toLowerCase()}`,
     apply: (value) => {
       params.profile.key = String(value);
     },
@@ -133,7 +137,7 @@ function collectTokenProfileAssignment(params: {
     path: `${params.agentDir}.auth-profiles.${params.profileId}.token`,
     warningPath: `auth-profiles.${params.profileId}.token`,
     expected: "string",
-    vaultConsumer: `provider:${params.profile.provider}`,
+    vaultConsumer: `provider:${secretProviderForProfile(params.store, params.profile).trim().toLowerCase()}`,
     apply: (value) => {
       params.profile.token = String(value);
     },

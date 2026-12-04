@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
 import { autoModelUnavailable } from "../agents/auto-model/available.js";
+import { evaluateAvailability } from "../agents/availability/evaluate.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
 import {
   formatNotRoutablePinRefusal,
@@ -35,6 +36,7 @@ import {
   reconcileThinkLevel,
   type ThinkLevel,
 } from "../auto-reply/thinking.js";
+import type { AvailabilityReasonCode } from "../canon/availability-verdict.js";
 import { applyCompactionSettingsPatch } from "../config/compaction-settings.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { CURRENT_PLAYER_ONE_SESSION_VERSION, isSessionLabelTaken, type SessionEntry } from "../config/sessions.js";
@@ -126,6 +128,24 @@ function normalizeSubagentControlScope(raw: string): "children" | "none" | undef
   return undefined;
 }
 
+export type AvailabilityPatchRefusal = {
+  kind: "PROVIDER_DISABLED" | "POOL_CAPABILITY_DISABLED" | "MODEL_DISABLED";
+  candidate: string;
+  reason?: AvailabilityReasonCode;
+  canBill?: boolean;
+  message: string;
+};
+
+export type SessionPatchModelRefusal = (
+  | ModelFitRefusal
+  | ModelPinRefusal
+  | AgentModelNotInCatalogueRefusal
+  | AvailabilityPatchRefusal
+) & {
+  reason?: AvailabilityReasonCode;
+  canBill?: boolean;
+};
+
 export async function applySessionsPatchToStore(params: {
   cfg: PlayerOneConfig;
   store: Record<string, SessionEntry>;
@@ -155,7 +175,7 @@ export async function applySessionsPatchToStore(params: {
       ok: true;
       entry: SessionEntry;
       changes?: SessionSettingsDelta;
-      modelRefused?: ModelFitRefusal | ModelPinRefusal | AgentModelNotInCatalogueRefusal;
+      modelRefused?: SessionPatchModelRefusal;
       /**
        * The helper lineage this write left on the row, when it left one.
        *
@@ -205,7 +225,7 @@ export async function applySessionsPatchToStore(params: {
   // Set when a requested model switch was refused by the context-fit guard;
   // the switch is skipped (current model kept) and this is surfaced on the
   // result so the caller can notify without dropping the turn.
-  let modelRefused: ModelFitRefusal | ModelPinRefusal | AgentModelNotInCatalogueRefusal | undefined;
+  let modelRefused: SessionPatchModelRefusal | undefined;
   let acceptedModelSelection = false;
   // Auto chooses the model and the effort, so a patch naming either beside it
   // is refused before any arm runs (the Auto arm itself is below the model's).
@@ -728,20 +748,48 @@ export async function applySessionsPatchToStore(params: {
       // picking the model that was currently the default stored nothing, and
       // the next chain move silently took the session elsewhere.
       const isDefault = false;
-      // The provider arm (#488) and the model arm (ruling 25): a pin on a
-      // provider the operator switched off, or on a model they ignored, is
-      // refused HERE, at write time, with the same calm sentence the run
-      // gate uses -- so no surface can report "done" about a pin dispatch
-      // will refuse one turn later. Same refuses-but-answers shape as the fit
-      // guard below: the refusal rides the result, the turn still runs on the
-      // current model. Clearing an override back to the default is not a pin.
+      const candidateCatalogEntry = catalog.find(
+        (entry) => entry.provider === resolved.ref.provider && entry.id === resolved.ref.model,
+      );
+      const availabilityVerdict = evaluateAvailability(
+        {
+          kind: "chat",
+          modelRef: { provider: resolved.ref.provider, model: resolved.ref.model },
+          ...(namedAccount ? { profileId: namedAccount } : {}),
+          caller: patch.initiatedBy === "agent" ? "agent" : "operator",
+          now,
+        },
+        candidateCatalogEntry?.name ? { modelLabel: candidateCatalogEntry.name } : undefined,
+      );
       if (!isDefault) {
         const pinRefusal = resolveModelPinRefusal({
           provider: resolved.ref.provider,
           model: resolved.ref.model,
         });
         if (pinRefusal) {
-          modelRefused = pinRefusal;
+          modelRefused = {
+            ...pinRefusal,
+            reason: availabilityVerdict.reason,
+            canBill: availabilityVerdict.canBill,
+          };
+        } else if (
+          !availabilityVerdict.enabled &&
+          (availabilityVerdict.reason === "disabled_provider" ||
+            availabilityVerdict.reason === "disabled_model_for_kind" ||
+            availabilityVerdict.reason === "disabled_capability_for_pool")
+        ) {
+          modelRefused = {
+            kind:
+              availabilityVerdict.reason === "disabled_provider"
+                ? "PROVIDER_DISABLED"
+                : availabilityVerdict.reason === "disabled_capability_for_pool"
+                  ? "POOL_CAPABILITY_DISABLED"
+                  : "MODEL_DISABLED",
+            candidate: resolved.key,
+            reason: availabilityVerdict.reason,
+            canBill: availabilityVerdict.canBill,
+            message: availabilityVerdict.explanation,
+          };
         }
       }
       // A third arm, agent-only: the operator's ruling is that an agent may
@@ -779,9 +827,17 @@ export async function applySessionsPatchToStore(params: {
       // the picker or /model, never meets this arm, and nor does one call that
       // merely names a model.
       if (!modelRefused && patch.initiatedBy === "agent") {
-        modelRefused =
-          resolveAgentNotRoutablePinRefusal({ provider: resolved.ref.provider, model: resolved.ref.model }) ??
-          undefined;
+        const agentRefusal = resolveAgentNotRoutablePinRefusal({
+          provider: resolved.ref.provider,
+          model: resolved.ref.model,
+        });
+        if (agentRefusal) {
+          modelRefused = {
+            ...agentRefusal,
+            reason: agentRefusal.reason ?? availabilityVerdict.reason,
+            canBill: agentRefusal.canBill ?? availabilityVerdict.canBill,
+          };
+        }
       }
       // Context-fit guard (same policy as the inline /model directive path):
       // when an existing conversation no longer fits a candidate model, SKIP
@@ -819,7 +875,19 @@ export async function applySessionsPatchToStore(params: {
         !spendAgentNotRoutablePinGrant({ provider: resolved.ref.provider, model: resolved.ref.model })
       ) {
         const candidate = `${resolved.ref.provider}/${resolved.ref.model}`;
-        modelRefused = { kind: "MODEL_NOT_ROUTABLE", candidate, message: formatNotRoutablePinRefusal(candidate) };
+        modelRefused = {
+          kind: "MODEL_NOT_ROUTABLE",
+          candidate,
+          reason: availabilityVerdict.reason,
+          canBill: availabilityVerdict.canBill,
+          message: formatNotRoutablePinRefusal(
+            candidate,
+            "model",
+            true,
+            false,
+            availabilityVerdict.accounts.length > 0 ? availabilityVerdict.canBill : undefined,
+          ),
+        };
       }
       if (!modelRefused) {
         const selectionBefore = `${next.providerOverride ?? ""}/${next.modelOverride ?? ""}`;

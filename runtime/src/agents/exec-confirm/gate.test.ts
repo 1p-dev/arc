@@ -213,6 +213,37 @@ describe.skipIf(process.platform === "win32")("the agent-confirm token", () => {
     ).toBe(true);
   });
 
+  it("confirms a dashed glob without throwing Invalid escape (T-204046e3d458)", async () => {
+    await fs.writeFile(path.join(workspace, "cpa-src-main.go"), "package main");
+    const env = { HOME: path.join(root, "home"), PATH: process.env.PATH, W: workspace };
+    const command = 'rm -f "$W"/cpa-src-*.go';
+    const outcome = await runExecConfirmGate(
+      {
+        line: { command, segments: analyzeCompleteShellCommand({ command, cwd: workspace, env, platform: "linux" }) },
+        context: { cwd: workspace, env, platform: "linux" },
+        workspaceRoots: [workspace],
+        sessionKey: "agent:main:main",
+        runId: "run-1",
+      },
+      {
+        now: () => clock,
+        anchors: async () =>
+          await resolveHardStopAnchors(
+            { HOME: path.join(root, "home"), PLAYER_ONE_STATE_DIR: path.join(root, "state") },
+            () => path.join(root, "home"),
+          ),
+      },
+    );
+
+    expect(outcome.kind).toBe("required");
+    if (outcome.kind === "required") {
+      expect(outcome.payload.targets).toMatchObject([
+        { path: path.join(workspace, "cpa-src-main.go"), inWorkspace: true },
+      ]);
+      expect(outcome.payload.confirm.token).toMatch(/^confirm-/u);
+    }
+  });
+
   it("checks the targets again before a card's answer runs the command", async () => {
     const token = await tokenFor("rm -rf build");
     const confirmed = await gate("rm -rf build", { token });

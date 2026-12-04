@@ -10,6 +10,7 @@ import { emitAgentEvent } from "../infra/agent-events.js";
 import type { SessionPin } from "../sessions/session-pins.js";
 import { openTranscriptSync, readTranscriptFileSync } from "../sessions/transcript-file.js";
 import type { CompactionTriggerPolicyDiagnostics } from "./compaction-boundaries.js";
+import type { CompactionCallUsage } from "./compaction-cache-call.js";
 import { formatPostCompactionDuePinsReminder } from "./pins/pre-compaction-pins-format.js";
 
 export const COMPACTION_STATUS_ROLLUP_KEY = "compaction:status";
@@ -135,6 +136,8 @@ export type CompactionStatusTriggerPolicyDiagnostics = CompactionTriggerPolicyDi
 export type CompactionStatusDetails = {
   triggerPolicy?: CompactionStatusTriggerPolicyDiagnostics;
   reductiveness?: CompactionStatusReductivenessDiagnostics;
+  /** Provider-reported usage of the summary call, including `reasoning` when exposed. */
+  summaryUsage?: CompactionCallUsage;
   /** Whole-prompt token count estimated after compaction (immutable prompt + remaining transcript). */
   tokensAfter?: number;
 };

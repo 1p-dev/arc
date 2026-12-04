@@ -63,7 +63,8 @@ export type ApnsPushResult = {
 export type ApnsPushAlertResult = ApnsPushResult;
 export type ApnsPushWakeResult = ApnsPushResult;
 
-type ApnsPushType = "alert" | "background";
+/** `liveactivity` updates, ends or starts a Live Activity; its topic is the app id plus `.push-type.liveactivity`. */
+type ApnsPushType = "alert" | "background" | "liveactivity";
 
 /**
  * How a notification behaves once Apple has it. Both are for a notification a
@@ -981,6 +982,9 @@ export async function sendApnsNotification(params: {
   delivery?: ApnsDeliveryOptions;
   timeoutMs?: number;
   requestSender?: ApnsRequestSender;
+  /** `alert` at priority 10 unless said otherwise: a Live Activity's pushes say `liveactivity`. */
+  pushType?: "alert" | "liveactivity";
+  priority?: "10" | "5";
 }): Promise<ApnsPushResult> {
   return await sendDirectApnsPush({
     auth: params.auth,
@@ -988,8 +992,8 @@ export async function sendApnsNotification(params: {
     payload: params.payload,
     timeoutMs: params.timeoutMs,
     requestSender: params.requestSender,
-    pushType: "alert",
-    priority: "10",
+    pushType: params.pushType ?? "alert",
+    priority: params.priority ?? "10",
     delivery: params.delivery,
   });
 }

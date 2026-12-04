@@ -28,6 +28,7 @@ const maintainRoutingStoreAsyncMock = vi.fn(async () => {});
 const sweepStaleVaultMaterialDirsMock = vi.fn(async () => defaultVaultSweepResult());
 const resolveAgentSessionDirsMock = vi.fn(async (): Promise<string[]> => []);
 const runHarnessHeartbeatMock = vi.fn(async () => {});
+const runRouterBackgroundSyncMock = vi.fn(async () => {});
 
 // The coding harness heartbeat's body reads the session store and the queue; its
 // own test (`harness-heartbeat.test.ts`) pins the real job. Here it is a job that
@@ -39,6 +40,18 @@ vi.mock("./harness-heartbeat.js", () => ({
     description: "Finds a coding harness that died without anyone knowing, and sends it on again.",
     intervalMs: 15 * 60_000,
     run: runHarnessHeartbeatMock,
+  }),
+}));
+
+// The background router account check has its own test (`router-panel/background-sync.test.ts`).
+vi.mock("./router-panel/background-sync.js", () => ({
+  routerBackgroundSyncJob: () => ({
+    name: "router-account-sync",
+    label: "Router account check",
+    description:
+      "Checks connected routers every 10 minutes for new or changed accounts. Does nothing when no router is connected.",
+    intervalMs: 10 * 60_000,
+    run: runRouterBackgroundSyncMock,
   }),
 }));
 
@@ -392,6 +405,7 @@ describe("startGatewayMaintenanceTimers", () => {
       ["chat-index-orphan-sweep", true],
       ["chat-meaning-backfill", true],
       ["harness-heartbeat", true],
+      ["router-account-sync", true],
       ["media-cleanup", true],
     ]);
     // Every row has the operator's name for it and a sentence on what it does.
@@ -405,7 +419,7 @@ describe("startGatewayMaintenanceTimers", () => {
       sinceStart: { runs: 1, failures: 0 },
       lastRun: { result: "ok" },
     });
-    expect(listed.summary).toMatchObject({ tasks: 10, running: 0, paused: 0, sinceStart: { runs: 5 } });
+    expect(listed.summary).toMatchObject({ tasks: 11, running: 0, paused: 0, sinceStart: { runs: 5 } });
 
     const refused = await call("maintenance.tasks.pause", { name: "gateway-health-refresh" });
     expect(refused.error).toMatchObject({ code: "INVALID_REQUEST", details: { reason: "not_pausable" } });

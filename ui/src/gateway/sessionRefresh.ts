@@ -1,3 +1,4 @@
+import { clearAllDeviceTokens } from "./device-identity";
 import { createPlayerOneAuthApi, PlayerOneAuthHttpError } from "./playerOneAuthApi";
 import { getPlayerOneAuthUrl, isConfigured, loadConfig, resolveGatewayUrl, saveConfig, sessionFrom } from "./settings";
 import type { PlayerOneAuthLoginResponse, GatewayConfig } from "./types";
@@ -91,8 +92,11 @@ async function refreshOnce(presented: string, held: boolean): Promise<SessionRef
     if (!sessionIsGone(err)) return settle(presented, loadConfig());
     const latest = held ? loadConfig() : await waitForSibling(presented);
     if (latest.sidecarToken !== presented) return followSibling(latest);
-    // The session really is over. Clear the runtime credentials too, so the
-    // login form shows rather than a connect to a URL nobody vouches for.
+    // The session really is over. Clear the runtime credentials and stored
+    // device token too (keeping the device identity keypair so re-login reuses
+    // the pairing), so the login form shows and re-sign-in connects with its
+    // fresh bootstrap token rather than a server-rotated device token.
+    clearAllDeviceTokens();
     saveConfig({
       ...latest,
       url: "",

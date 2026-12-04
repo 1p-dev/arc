@@ -44,12 +44,17 @@ export type ImageKindDeps = {
   accessOf?: (provider: ImageGenerationProvider) => { ok: true } | { ok: false; reason: string };
 };
 
-function leadingRows(
-  cfg: PlayerOneConfig,
-): Array<{ provider: ImageGenerationProvider; model: string; leading: boolean }> {
+type BuiltImageRow = {
+  provider: ImageGenerationProvider;
+  model: string;
+  leading: boolean;
+  tier: number;
+};
+
+function leadingRows(cfg: PlayerOneConfig): BuiltImageRow[] {
   const registered = listImageGenerationProviders(cfg);
   const byId = new Map(registered.map((provider) => [provider.id, provider] as const));
-  const rows: Array<{ provider: ImageGenerationProvider; model: string; leading: boolean }> = [];
+  const rows: BuiltImageRow[] = [];
   const seen = new Set<string>();
   // Catalogue order first, each provider with the row the catalogue leads it with.
   for (const ref of curatedImageGenerationChain()) {
@@ -59,11 +64,12 @@ function leadingRows(
       continue;
     }
     seen.add(provider.id);
+    const tier = provider.auth === "sign-in" ? 0 : 1;
     const leading = ref.slice(slash + 1);
-    rows.push({ provider, model: leading, leading: true });
+    rows.push({ provider, model: leading, leading: true, tier });
     for (const other of curatedImageModelIdsForProvider(provider.id)) {
       if (other !== leading) {
-        rows.push({ provider, model: other, leading: false });
+        rows.push({ provider, model: other, leading: false, tier });
       }
     }
   }
@@ -75,7 +81,7 @@ function leadingRows(
     seen.add(provider.id);
     const model = provider.defaultModel?.trim();
     if (model) {
-      rows.push({ provider, model, leading: true });
+      rows.push({ provider, model, leading: true, tier: provider.auth === "sign-in" ? 0 : 1 });
     }
   }
   return rows;
@@ -90,10 +96,10 @@ export function imageGenerationKindOrder(
   const ignored = sources.ignored();
   const built = leadingRows(cfg);
   const registeredById = new Map(built.map(({ provider }) => [provider.id, provider] as const));
-  const catalogue: KindRow[] = built.map(({ provider, model, leading }) => ({
+  const catalogue: KindRow[] = built.map(({ provider, model, leading, tier }) => ({
     key: modelKey(provider.id, model),
     provider: provider.id,
-    tier: provider.auth === "sign-in" ? 0 : 1,
+    tier,
     ...(leading ? {} : { offeredOnly: true }),
   }));
   // A row the operator wrote by hand for a provider that has an adapter (a custom OpenAI-compatible connection, a model the catalogue does not list) is a row.

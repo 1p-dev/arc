@@ -22,8 +22,8 @@ function count(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.round(value) : undefined;
 }
 
-/** Calls with no memory search after which a hunting call is worth a nudge (R1; the analysis's figure). */
-export const HUNT_AFTER_CALLS = 40;
+/** Calls with no memory search after which a hunting call is worth a nudge (R1; raised from 40 to 60, Frank 2 Dec 2026). */
+export const HUNT_AFTER_CALLS = 60;
 
 /** Below this many tokens a fall in `used` is too small to read as a compaction. */
 const COMPACTION_FALL_FLOOR = 20_000;
@@ -45,12 +45,17 @@ export function isHuntingCall(update: Fields): boolean {
   return update.kind === "execute" && typeof update.title === "string" && HUNTING_COMMAND.test(update.title);
 }
 
-/** What the observer has seen, as the rules read it (`rules.ts`). */
+/** What the observer has seen, as the rules read it (`rules.ts`, `drift.ts`). */
 export type HarnessNudgeView = {
   /** Tool calls started since its last memory search (or since it was first heard here). */
   callsSinceSearch: number;
-  /** Every tool call started since it was first heard here: the count cool-downs and the acted check use. */
+  /** Every non-memory-search tool call started since it was first heard here: the count cool-downs and acted checks use. */
   calls: number;
+  /**
+   * Separate assistant step count for the periodic drift check (`drift.ts`): every non-compaction tool call
+   * (including memory searches) plus each contiguous non-whitespace reply segment, cumulative across the session.
+   */
+  steps: number;
   /** A hunting call came after `HUNT_AFTER_CALLS` calls with no memory search, and no search has come since. */
   hunting: boolean;
   /** The last `usage_update`'s figures, as the harness sent them. */
@@ -60,10 +65,22 @@ export type HarnessNudgeView = {
   generation: number;
 };
 
+/** Whether an `agent_message_chunk` update carries non-whitespace text. */
+function hasNonEmptyReplyText(update: Fields): boolean {
+  const content = update.content;
+  if (!isFields(content) || (content.type !== undefined && content.type !== "text")) {
+    return false;
+  }
+  return typeof content.text === "string" && content.text.trim().length > 0;
+}
+
 /** One harness session's view, as its updates come. */
 export class HarnessNudgeObserver {
   private callsSinceSearch = 0;
   private calls = 0;
+  private steps = 0;
+  /** Whether the current assistant reply segment has already been counted as one step. */
+  private inReply = false;
   private hunting = false;
   private used: number | undefined;
   private size: number | undefined;
@@ -73,13 +90,33 @@ export class HarnessNudgeObserver {
 
   constructor(private readonly definition: Pick<HarnessDefinition, "acp">) {}
 
-  /** Takes one ACP session update; anything that is neither a tool call nor usage is ignored. */
+  /** Restores persisted assistant steps on resume or restart without recounting the transcript. */
+  hydrateSteps(steps: number): void {
+    const valid = count(steps);
+    if (valid !== undefined && valid > this.steps) {
+      this.steps = valid;
+    }
+  }
+
+  /** Ends any open assistant reply segment so the next turn's reply counts as a new step. */
+  turnEnded(): void {
+    this.inReply = false;
+  }
+
+  /** Takes one ACP session update; updates tool calls, assistant reply segments, and usage. */
   heard(update: unknown): void {
     if (!isFields(update)) {
       return;
     }
     if (update.sessionUpdate === "usage_update") {
       this.heardUsage(update);
+      return;
+    }
+    if (update.sessionUpdate === "agent_message_chunk") {
+      if (!this.inReply && hasNonEmptyReplyText(update)) {
+        this.inReply = true;
+        this.steps += 1;
+      }
       return;
     }
     if (update.sessionUpdate !== "tool_call" && update.sessionUpdate !== "tool_call_update") {
@@ -89,6 +126,10 @@ export class HarnessNudgeObserver {
       this.callsSinceSearch = 0;
       this.hunting = false;
       this.searched = true;
+      if (update.sessionUpdate === "tool_call") {
+        this.inReply = false;
+        this.steps += 1;
+      }
       return;
     }
     // A call starts with its `tool_call`; its `tool_call_update`s only change it.
@@ -104,6 +145,8 @@ export class HarnessNudgeObserver {
       this.used = undefined;
       return;
     }
+    this.inReply = false;
+    this.steps += 1;
     this.calls += 1;
     this.callsSinceSearch += 1;
     if (this.callsSinceSearch > HUNT_AFTER_CALLS && isHuntingCall(update)) {
@@ -143,6 +186,7 @@ export class HarnessNudgeObserver {
     return {
       callsSinceSearch: this.callsSinceSearch,
       calls: this.calls,
+      steps: this.steps,
       hunting: this.hunting,
       ...(this.used !== undefined ? { used: this.used } : {}),
       ...(this.size !== undefined ? { size: this.size } : {}),

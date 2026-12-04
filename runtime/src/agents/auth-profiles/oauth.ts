@@ -41,7 +41,8 @@ import {
   resolveAuthProfileStoreIdentity,
   updateAuthProfileStoreWithLock,
 } from "./store.js";
-import type { AuthProfileStore, OAuthCredential, ResolvedOAuthCredential } from "./types.js";
+import type { AuthProfileCredential, AuthProfileStore, OAuthCredential, ResolvedOAuthCredential } from "./types.js";
+import { isVirtualAccountCredential } from "./virtual-account-fields.js";
 
 export const REACTIVE_OAUTH_REFRESH_DEADLINE_MS = 180_000;
 
@@ -944,6 +945,15 @@ async function resolveProfileSecretString(params: {
   return resolvedValue;
 }
 
+/** A router account's copied key belongs to the router connection, not the upstream service. */
+export function secretProviderForProfile(store: AuthProfileStore, cred: AuthProfileCredential): string {
+  if (!isVirtualAccountCredential(cred)) {
+    return cred.provider;
+  }
+  const parent = store.profiles[cred.via.connectionProfileId];
+  return parent?.provider?.trim() || cred.via.adapter.trim() || cred.provider;
+}
+
 export async function resolveApiKeyForProfile(
   params: ResolveApiKeyForProfileParams,
 ): Promise<{ apiKey: string; provider: string; email?: string } | null> {
@@ -973,7 +983,7 @@ export async function resolveApiKeyForProfile(
   if (cred.type === "api_key") {
     const key = await resolveProfileSecretString({
       profileId,
-      provider: cred.provider,
+      provider: secretProviderForProfile(store, cred),
       value: cred.key,
       valueRef: cred.keyRef,
       refDefaults,
@@ -994,7 +1004,7 @@ export async function resolveApiKeyForProfile(
     }
     const token = await resolveProfileSecretString({
       profileId,
-      provider: cred.provider,
+      provider: secretProviderForProfile(store, cred),
       value: cred.token,
       valueRef: cred.tokenRef,
       refDefaults,

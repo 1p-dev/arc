@@ -11,7 +11,12 @@ export type SpeechSynthesisTarget = "audio-file" | "voice-note";
  * by the provider access seam just before the call. Never a key from the
  * environment or the speech settings (plan one-provider-connection, phase 6).
  */
-export type SpeechConnection = { apiKey: string; baseUrl?: string };
+export type SpeechConnection = {
+  apiKey: string;
+  baseUrl?: string;
+  wireModelId?: string;
+  fetch?: typeof fetch;
+};
 
 export type SpeechProviderConfiguredContext = {
   cfg?: PlayerOneConfig;

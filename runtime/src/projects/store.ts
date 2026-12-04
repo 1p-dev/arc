@@ -86,6 +86,7 @@ export type {
   GlobalLinkEntityType,
   InheritedEntityAccess,
   Project,
+  ProjectRecord,
   ProjectAvatar,
   ProjectBrowserProfile,
   ProjectLocalIconName,
@@ -119,6 +120,8 @@ type ProjectRow = {
   avatar_kind: string;
   avatar_value: string | null;
   default_workspace_id: string | null;
+  allowed_pools_json: string | null;
+  default_pool_id: string | null;
   created_at: string;
   updated_at: string;
   agent_count: number;
@@ -192,6 +195,64 @@ function nonEmpty(value: unknown, error: string): string {
 
 const PROJECT_ICON_REF_PATTERN = /^(?:mdi|ph|tabler):[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const PROJECT_IMAGE_REVISION_PATTERN = /^[a-zA-Z0-9._-]{1,64}$/;
+const PROJECT_POOL_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,119}$/;
+
+function normalizeProjectPoolId(value: unknown): string | null {
+  if (value === null) {
+    return null;
+  }
+  const poolId = typeof value === "string" ? value.trim().toLowerCase() : "";
+  if (!poolId || !PROJECT_POOL_ID_PATTERN.test(poolId)) {
+    throw new Error("project_pool_id_invalid");
+  }
+  return poolId;
+}
+
+function normalizeProjectAllowedPools(value: unknown): string[] | null {
+  if (value === null) {
+    return null;
+  }
+  if (!Array.isArray(value)) {
+    throw new Error("project_allowed_pools_invalid");
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of value) {
+    const poolId = typeof item === "string" ? item.trim().toLowerCase() : "";
+    if (!poolId || !PROJECT_POOL_ID_PATTERN.test(poolId)) {
+      throw new Error("project_allowed_pools_invalid");
+    }
+    if (!seen.has(poolId)) {
+      seen.add(poolId);
+      out.push(poolId);
+    }
+  }
+  return out;
+}
+
+function parseStoredAllowedPools(raw: string | null | undefined): string[] | undefined {
+  if (!raw) {
+    return undefined;
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return undefined;
+    }
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const item of parsed) {
+      const poolId = typeof item === "string" ? item.trim().toLowerCase() : "";
+      if (poolId && PROJECT_POOL_ID_PATTERN.test(poolId) && !seen.has(poolId)) {
+        seen.add(poolId);
+        out.push(poolId);
+      }
+    }
+    return out;
+  } catch {
+    return undefined;
+  }
+}
 
 function normalizeProjectAvatar(value: ProjectAvatar | undefined): ProjectAvatar {
   if (value === undefined) {
@@ -293,6 +354,8 @@ function selectProjectsSql(where = ""): string {
 }
 
 function rowToProject(row: ProjectRow, parentId: string | null): Project {
+  const allowedPools = parseStoredAllowedPools(row.allowed_pools_json);
+  const defaultPoolId = row.default_pool_id?.trim() || undefined;
   return {
     id: row.id,
     name: row.name,
@@ -300,6 +363,8 @@ function rowToProject(row: ProjectRow, parentId: string | null): Project {
     avatar: avatarFromRow(row.avatar_kind, row.avatar_value),
     defaultWorkspaceId: row.default_workspace_id,
     parentId,
+    ...(allowedPools !== undefined ? { allowedPools } : {}),
+    ...(defaultPoolId ? { defaultPoolId } : {}),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     counts: {
@@ -572,11 +637,17 @@ export function createProject(input: {
   avatar?: ProjectAvatar;
   /** Null or absent: a top-level project. */
   parentId?: string | null;
+  /** Optional account pool IDs this project's agents may use freely. */
+  allowedPools?: string[] | null;
+  /** Optional default account pool ID for this project. */
+  defaultPoolId?: string | null;
 }): Project {
   const name = nonEmpty(input.name, "project_name_required");
   const description = input.description?.trim() || null;
   const avatar = normalizeProjectAvatar(input.avatar);
   const parentId = input.parentId === undefined ? null : normalizeProjectParentId(input.parentId);
+  const allowedPools = input.allowedPools === undefined ? null : normalizeProjectAllowedPools(input.allowedPools);
+  const defaultPoolId = input.defaultPoolId === undefined ? null : normalizeProjectPoolId(input.defaultPoolId);
   const id = randomUUID();
   const now = new Date().toISOString();
   const db = getPlayerOneDb();
@@ -588,9 +659,19 @@ export function createProject(input: {
     // leaves no project behind and a concurrent move cannot slip between.
     assertProjectParentAllowed(db, { projectId: null, parentId, name });
     db.prepare(
-      `INSERT INTO projects (id, name, description, avatar_kind, avatar_value, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run(id, name, description, avatar.kind, "value" in avatar ? avatar.value : null, now, now);
+      `INSERT INTO projects (id, name, description, avatar_kind, avatar_value, allowed_pools_json, default_pool_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      id,
+      name,
+      description,
+      avatar.kind,
+      "value" in avatar ? avatar.value : null,
+      allowedPools === null ? null : JSON.stringify(allowedPools),
+      defaultPoolId,
+      now,
+      now,
+    );
     if (parentId !== null) {
       writeProjectParent(db, id, parentId);
     }
@@ -697,6 +778,10 @@ export function updateProject(
     avatar?: ProjectAvatar;
     /** Undefined leaves the parent; null makes the project top level. */
     parentId?: string | null;
+    /** Undefined leaves allowedPools; null clears to inherit Default Pool. */
+    allowedPools?: string[] | null;
+    /** Undefined leaves defaultPoolId; null clears to inherit Default Pool. */
+    defaultPoolId?: string | null;
   },
 ): Project {
   const projectId = nonEmpty(projectIdValue, "project_id_required");
@@ -711,6 +796,12 @@ export function updateProject(
   const description = input.description === undefined ? current.description : input.description?.trim() || null;
   const avatar = input.avatar === undefined ? current.avatar : normalizeProjectAvatar(input.avatar);
   const parentId = input.parentId === undefined ? undefined : normalizeProjectParentId(input.parentId);
+  const allowedPools =
+    input.allowedPools === undefined
+      ? (current.allowedPools ?? null)
+      : normalizeProjectAllowedPools(input.allowedPools);
+  const defaultPoolId =
+    input.defaultPoolId === undefined ? (current.defaultPoolId ?? null) : normalizeProjectPoolId(input.defaultPoolId);
   const now = new Date().toISOString();
   const db = getPlayerOneDb();
   if (input.name !== undefined) {
@@ -726,9 +817,19 @@ export function updateProject(
     }
     db.prepare(
       `UPDATE projects
-          SET name = ?, description = ?, avatar_kind = ?, avatar_value = ?, updated_at = ?
+          SET name = ?, description = ?, avatar_kind = ?, avatar_value = ?,
+              allowed_pools_json = ?, default_pool_id = ?, updated_at = ?
         WHERE id = ?`,
-    ).run(name, description, avatar.kind, "value" in avatar ? avatar.value : null, now, projectId);
+    ).run(
+      name,
+      description,
+      avatar.kind,
+      "value" in avatar ? avatar.value : null,
+      allowedPools === null ? null : JSON.stringify(allowedPools),
+      defaultPoolId,
+      now,
+      projectId,
+    );
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");
@@ -1875,7 +1976,8 @@ export function snapshotProjectGraph(scope: ProjectGraphScope): ProjectGraphSnap
   try {
     const projects = db
       .prepare(
-        `SELECT id, name, description, avatar_kind, avatar_value, default_workspace_id
+        `SELECT id, name, description, avatar_kind, avatar_value, default_workspace_id,
+                allowed_pools_json, default_pool_id
          FROM projects WHERE id IN (${placeholders})
        ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END, name COLLATE NOCASE, id`,
       )
@@ -1886,6 +1988,8 @@ export function snapshotProjectGraph(scope: ProjectGraphScope): ProjectGraphSnap
       avatar_kind: string;
       avatar_value: string | null;
       default_workspace_id: string | null;
+      allowed_pools_json: string | null;
+      default_pool_id: string | null;
     }>;
     const memberships = db
       .prepare(
@@ -1913,17 +2017,23 @@ export function snapshotProjectGraph(scope: ProjectGraphScope): ProjectGraphSnap
     const knowledgeSettings = exportKnowledgeSettings(db).filter((setting) => inScope.has(setting.projectId));
     db.exec("COMMIT");
     return {
-      projects: projects.map((project) => ({
-        sourceId: project.id,
-        name: project.name,
-        description: project.description,
-        defaultWorkspaceSourceId: project.default_workspace_id,
-        avatar: avatarFromRow(project.avatar_kind, project.avatar_value),
-        isDefault: project.id === DEFAULT_PROJECT_ID,
-        // A one-project scope still names its parent: the importer keeps it
-        // only when the archive carries that parent too.
-        parentSourceId: parents.get(project.id) ?? null,
-      })),
+      projects: projects.map((project) => {
+        const allowedPools = parseStoredAllowedPools(project.allowed_pools_json);
+        const defaultPoolId = project.default_pool_id?.trim() || undefined;
+        return {
+          sourceId: project.id,
+          name: project.name,
+          description: project.description,
+          defaultWorkspaceSourceId: project.default_workspace_id,
+          avatar: avatarFromRow(project.avatar_kind, project.avatar_value),
+          isDefault: project.id === DEFAULT_PROJECT_ID,
+          // A one-project scope still names its parent: the importer keeps it
+          // only when the archive carries that parent too.
+          parentSourceId: parents.get(project.id) ?? null,
+          ...(allowedPools !== undefined ? { allowedPools } : {}),
+          ...(defaultPoolId ? { defaultPoolId } : {}),
+        };
+      }),
       memberships: memberships.map((membership) => ({
         sourceProjectId: membership.project_id,
         entityType: assertProjectEntityType(membership.entity_type),
@@ -1961,6 +2071,8 @@ export function applyProjectGraph(input: ProjectGraphApplyInput): ProjectGraphAp
     avatar: normalizeProjectAvatar(project.avatar),
     create: project.create === true,
     parentTargetId: project.parentTargetId,
+    allowedPools: project.allowedPools === undefined ? undefined : normalizeProjectAllowedPools(project.allowedPools),
+    defaultPoolId: project.defaultPoolId === undefined ? undefined : normalizeProjectPoolId(project.defaultPoolId),
   }));
   const requestedMemberships = input.memberships.map((membership) => ({
     targetProjectId: assertProjectId(membership.targetProjectId),
@@ -2004,8 +2116,8 @@ export function applyProjectGraph(input: ProjectGraphApplyInput): ProjectGraphAp
     const now = new Date().toISOString();
     const insertProject = db.prepare(
       `INSERT INTO projects
-         (id, name, description, avatar_kind, avatar_value, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+         (id, name, description, avatar_kind, avatar_value, allowed_pools_json, default_pool_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const project of projects) {
       const exists = db.prepare("SELECT 1 FROM projects WHERE id = ?").get(project.targetId);
@@ -2020,6 +2132,10 @@ export function applyProjectGraph(input: ProjectGraphApplyInput): ProjectGraphAp
           project.description,
           project.avatar.kind,
           "value" in project.avatar ? project.avatar.value : null,
+          project.allowedPools === undefined || project.allowedPools === null
+            ? null
+            : JSON.stringify(project.allowedPools),
+          project.defaultPoolId ?? null,
           now,
           now,
         );
@@ -2028,6 +2144,20 @@ export function applyProjectGraph(input: ProjectGraphApplyInput): ProjectGraphAp
         }
       } else if (!exists) {
         throw new Error("project_not_found");
+      } else if (project.allowedPools !== undefined || project.defaultPoolId !== undefined) {
+        const sets: string[] = [];
+        const params: Array<string | null> = [];
+        if (project.allowedPools !== undefined) {
+          sets.push("allowed_pools_json = ?");
+          params.push(project.allowedPools === null ? null : JSON.stringify(project.allowedPools));
+        }
+        if (project.defaultPoolId !== undefined) {
+          sets.push("default_pool_id = ?");
+          params.push(project.defaultPoolId);
+        }
+        sets.push("updated_at = ?");
+        params.push(now, project.targetId);
+        db.prepare(`UPDATE projects SET ${sets.join(", ")} WHERE id = ?`).run(...params);
       }
     }
     droppedParents.push(...applyGraphParents(db, projects));
@@ -2194,7 +2324,7 @@ export function exportProjectsBackupState(): ProjectsBackupState {
   const projects = db
     .prepare(
       `SELECT id, name, description, avatar_kind, avatar_value, is_pinned,
-              default_workspace_id, created_at, updated_at
+              default_workspace_id, allowed_pools_json, default_pool_id, created_at, updated_at
        FROM projects ORDER BY created_at, id`,
     )
     .all() as Array<{
@@ -2205,6 +2335,8 @@ export function exportProjectsBackupState(): ProjectsBackupState {
     avatar_value: string | null;
     is_pinned: number;
     default_workspace_id: string | null;
+    allowed_pools_json: string | null;
+    default_pool_id: string | null;
     created_at: string;
     updated_at: string;
   }>;
@@ -2262,17 +2394,23 @@ export function exportProjectsBackupState(): ProjectsBackupState {
   const knowledgeSettings = exportKnowledgeSettings(db);
   return {
     schemaVersion: 1,
-    projects: projects.map((row) => ({
-      id: row.id,
-      name: row.name,
-      description: row.description,
-      avatar: avatarFromRow(row.avatar_kind, row.avatar_value),
-      pinned: row.is_pinned === 1,
-      defaultWorkspaceId: row.default_workspace_id,
-      parentId: parents.get(row.id) ?? null,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    })),
+    projects: projects.map((row) => {
+      const allowedPools = parseStoredAllowedPools(row.allowed_pools_json);
+      const defaultPoolId = row.default_pool_id?.trim() || undefined;
+      return {
+        id: row.id,
+        name: row.name,
+        description: row.description,
+        avatar: avatarFromRow(row.avatar_kind, row.avatar_value),
+        pinned: row.is_pinned === 1,
+        defaultWorkspaceId: row.default_workspace_id,
+        parentId: parents.get(row.id) ?? null,
+        ...(allowedPools !== undefined ? { allowedPools } : {}),
+        ...(defaultPoolId ? { defaultPoolId } : {}),
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      };
+    }),
     links: links.map((row) => ({
       projectId: row.project_id,
       entityType: assertProjectEntityType(row.entity_type),
@@ -2343,6 +2481,12 @@ export function restoreProjectsBackupState(state: ProjectsBackupState): void {
       if (workspaceId) {
         projectDefaultWorkspaceIds.set(id, workspaceId);
       }
+    }
+    if (project.allowedPools !== undefined) {
+      normalizeProjectAllowedPools(project.allowedPools);
+    }
+    if (project.defaultPoolId !== undefined) {
+      normalizeProjectPoolId(project.defaultPoolId);
     }
     avatarFromBackup(project?.avatar, project?.icon);
     projectIds.add(id);
@@ -2444,8 +2588,8 @@ export function restoreProjectsBackupState(state: ProjectsBackupState): void {
     const insertProject = db.prepare(
       `INSERT INTO projects
          (id, name, description, avatar_kind, avatar_value, is_pinned,
-          default_workspace_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          default_workspace_id, allowed_pools_json, default_pool_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     const parentById = new Map(forest.map((entry) => [entry.id, entry.parentId]));
     for (const project of orderParentsFirst(
@@ -2456,6 +2600,9 @@ export function restoreProjectsBackupState(state: ProjectsBackupState): void {
       })),
     )) {
       const avatar = avatarFromBackup(project.avatar, project.icon);
+      const allowedPools =
+        project.allowedPools === undefined ? null : normalizeProjectAllowedPools(project.allowedPools);
+      const defaultPoolId = project.defaultPoolId === undefined ? null : normalizeProjectPoolId(project.defaultPoolId);
       insertProject.run(
         project.id.trim(),
         project.id.trim() === DEFAULT_PROJECT_ID ? DEFAULT_PROJECT_NAME : project.name.trim(),
@@ -2466,6 +2613,8 @@ export function restoreProjectsBackupState(state: ProjectsBackupState): void {
         project.defaultWorkspaceId === undefined
           ? null
           : normalizeProjectDefaultWorkspaceId(project.defaultWorkspaceId),
+        allowedPools === null ? null : JSON.stringify(allowedPools),
+        defaultPoolId,
         project.createdAt.trim(),
         project.updatedAt.trim(),
       );

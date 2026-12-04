@@ -31,7 +31,13 @@ export type AccountLimit =
 /** No usage window is longer than a month: a reset stated further off than this is a misread, and is not believed. */
 const MAX_STATED_RESET_AHEAD_MS = 32 * 24 * 60 * 60 * 1000;
 
-export type Refusal = { status: number; headers: Headers; body: string };
+export type Refusal = {
+  status: number;
+  headers: Headers;
+  body: string;
+  /** Pre-response transport failure on a router connection; skips sibling router accounts without cooling them. */
+  routerUnreachable?: true;
+};
 
 /**
  * Whether the provider itself reads `refusal` as a limit on the account (any of its `readAccountLimit` answers), with
@@ -51,7 +57,8 @@ export function providerReadsLimit(params: {
       config: params.cfg,
       context: { provider, status: refusal.status, headers: refusal.headers, body: refusal.body, now },
     });
-    return read !== undefined && read !== null;
+    // A key to ask about again is not a limit.
+    return read !== undefined && read !== null && read.kind !== "recheck";
   } catch (error) {
     log.warn(`evt=harness-pool-limit-reader-failed provider=${provider} error=${String(error)}`);
     return false;
@@ -86,6 +93,13 @@ export function readAccountLimit(params: {
   }
   if (stated?.kind === "model") {
     return { kind: "model" };
+  }
+  if (stated?.kind === "throttle") {
+    return { kind: "throttle" };
+  }
+  // A key to ask about again is no limit here: the walk handles the refusal as it always has.
+  if (stated?.kind === "recheck") {
+    return { kind: "none" };
   }
   if (stated) {
     return { kind: "burst" };

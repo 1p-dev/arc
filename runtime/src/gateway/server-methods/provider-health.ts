@@ -1,10 +1,18 @@
 import { describeStoredProviderAccount } from "../../agents/auth-profiles/account-subject.js";
+import { adapterConnectionProfileId } from "../../agents/auth-profiles/adapter-sync.js";
 import { loadAuthProfileStoreForRuntime } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore, ProfileUsageStats } from "../../agents/auth-profiles/types.js";
 import { resolveProfilesUnavailableReason } from "../../agents/auth-profiles/usage.js";
 import { parseModelRef } from "../../agents/model-selection.js";
+import { normalizeProviderIdForAuth } from "../../agents/provider-id.js";
 import { accountProviderFamily, testChatAccount } from "../../agents/providers/account-test/chat.js";
+import { listDiscoverableProviderSnapshots } from "../../agents/providers/discovery-cache.js";
+import { resolveProviderDisplay } from "../../agents/providers/provider-display.js";
 import { presentProviderIssue } from "../../agents/providers/provider-issue.js";
+import { isLoopbackPortOccupied } from "../../agents/tools/host-app/process-alive.js";
+import { isLoopbackRouterMount, parseLoopbackRouterPort } from "../../agents/tools/host-app/reconciler.js";
+import type { AppStatus } from "../../agents/tools/host-app/types.js";
+import { listHostApps } from "../../agents/tools/host-site.js";
 import { isProviderStatedUsageWindowReason } from "../../canon/availability.js";
 import { describeOAuthRefreshFailure } from "../../canon/oauth-refresh-codes.js";
 import { listFaults, type FaultRecord } from "../../faults/injection-store.js";
@@ -35,7 +43,7 @@ export type ProviderAccountIssue = ProviderIssue & {
    */
   refreshReason?: string;
   credentialType: "api_key" | "token" | "oauth";
-  source: "disabled" | "cooldown" | "usage_cooldown" | "oauth_refresh" | "fault_injection";
+  source: "disabled" | "cooldown" | "usage_cooldown" | "oauth_refresh" | "fault_injection" | "local_router";
   until?: number;
   /**
    * Whose figure `until` is.
@@ -67,6 +75,179 @@ export type ProviderAccountIssue = ProviderIssue & {
 /** An active fault as the health surface shows it: the full record minus the
  * requester (that detail stays on the ADMIN faults.list surface). */
 export type ProviderHealthFault = Omit<FaultRecord, "requestedBy">;
+
+/** Live reachability observation for one enabled loopback router provider. */
+export type LocalRouterHealthCheck = {
+  providerId: string;
+  baseUrl: string;
+  port: number;
+  reachable: boolean;
+  appId?: string;
+  appName?: string;
+  appStatus?: AppStatus;
+  lastError?: string;
+};
+
+const LOCAL_ROUTER_HEALTH_PROBE_TIMEOUT_MS = 200;
+
+function formatLocalRouterEndpoint(baseUrl: string, port: number): string {
+  try {
+    const parsed = new URL(baseUrl.trim());
+    return `${parsed.hostname}:${port}`;
+  } catch {
+    return `127.0.0.1:${port}`;
+  }
+}
+
+function resolveLocalRouterProfile(
+  store: AuthProfileStore,
+  providerId: string,
+): { profileId: string; credentialType: "api_key" | "token" | "oauth"; hasProfile: boolean } {
+  const connectionProfileId = adapterConnectionProfileId(store, providerId);
+  if (connectionProfileId) {
+    const cred = store.profiles[connectionProfileId]; // secret-scan-ok -- metadata only
+    const credType = cred && cred.type !== "machine" ? cred.type : "api_key";
+    return { profileId: connectionProfileId, credentialType: credType, hasProfile: true };
+  }
+  const providerKey = normalizeProviderIdForAuth(providerId);
+  for (const [profileId, credential] of Object.entries(store.profiles ?? {})) {
+    if (normalizeProviderIdForAuth(credential.provider) === providerKey && credential.type !== "machine") {
+      return { profileId, credentialType: credential.type, hasProfile: true };
+    }
+  }
+  return { profileId: `${providerId}:router`, credentialType: "api_key", hasProfile: false };
+}
+
+function buildLocalRouterIssue(store: AuthProfileStore, check: LocalRouterHealthCheck): ProviderAccountIssue {
+  const providerLabel = resolveProviderDisplay(check.providerId).name;
+  const endpoint = formatLocalRouterEndpoint(check.baseUrl, check.port);
+  const { profileId, credentialType, hasProfile } = resolveLocalRouterProfile(store, check.providerId);
+  const described = hasProfile ? describeStoredProviderAccount(store, profileId, check.providerId) : null;
+  const appName = check.appName?.trim() || check.appId?.trim() || check.providerId;
+  const sanitisedLastError = check.lastError?.trim()
+    ? redactSensitiveText(check.lastError.trim(), { mode: "tools" }).trim()
+    : undefined;
+
+  let title: string;
+  let message: string;
+  let detail: string;
+  let stateReason: string;
+
+  if (check.appStatus === "stopped") {
+    title = `${providerLabel} local router is stopped`;
+    message = `The local router at ${endpoint} is stopped. Start it again from Hosting, or check its setup.`;
+    detail = sanitisedLastError || `Local router ${appName} is stopped (port ${check.port} is not listening).`;
+    stateReason = "local_router_stopped";
+  } else if (check.appStatus === "failed" || check.appStatus === "crashed") {
+    title = `${providerLabel} local router is down`;
+    message = `The local router at ${endpoint} stopped responding (${check.appStatus}). Check its logs in Hosting, or restart it.`;
+    detail =
+      sanitisedLastError || `Local router ${appName} is ${check.appStatus} (port ${check.port} is not listening).`;
+    stateReason = check.appStatus === "failed" ? "local_router_failed" : "local_router_crashed";
+  } else {
+    title = `${providerLabel} local router is unreachable`;
+    message = `Could not connect to the local router at ${endpoint}. Check that it is running.`;
+    detail = `Connection refused on ${endpoint}.`;
+    stateReason = "local_router_unreachable";
+  }
+
+  return {
+    reason: "timeout",
+    severity: "error",
+    title,
+    message,
+    action: "review_setup",
+    actionLabel: "Review provider setup",
+    detail,
+    attention: true,
+    profileId,
+    provider: check.providerId,
+    label: described?.account ?? described?.provider ?? providerLabel,
+    accountSubject: described?.subject ?? providerLabel,
+    credentialType,
+    source: "local_router",
+    stateReason,
+  };
+}
+
+/**
+ * Cheap on-read reachability check for enabled discoverable loopback router
+ * providers: one bounded 200 ms loopback TCP connect per configured local
+ * router, never run on a timer and zero work when no loopback router exists.
+ */
+export async function collectLocalRouterHealth(): Promise<LocalRouterHealthCheck[]> {
+  let providers: ReturnType<typeof listDiscoverableProviderSnapshots>;
+  try {
+    providers = listDiscoverableProviderSnapshots();
+  } catch {
+    return [];
+  }
+  const loopbackTargets: Array<{ providerId: string; baseUrl: string; host: string; port: number }> = [];
+  for (const provider of providers) {
+    const port = parseLoopbackRouterPort(provider);
+    if (port === null || !provider.baseUrl) {
+      continue;
+    }
+    let host = "127.0.0.1";
+    try {
+      host = new URL(provider.baseUrl.trim()).hostname;
+    } catch {
+      // keep default loopback host
+    }
+    loopbackTargets.push({ providerId: provider.id, baseUrl: provider.baseUrl, host, port });
+  }
+  if (loopbackTargets.length === 0) {
+    return [];
+  }
+
+  const probed = await Promise.all(
+    loopbackTargets.map(async (target) => ({
+      ...target,
+      reachable: await isLoopbackPortOccupied(target.port, LOCAL_ROUTER_HEALTH_PROBE_TIMEOUT_MS, target.host),
+    })),
+  );
+  if (probed.every((entry) => entry.reachable)) {
+    return probed.map(({ providerId, baseUrl, port, reachable }) => ({ providerId, baseUrl, port, reachable }));
+  }
+
+  let hostApps: Awaited<ReturnType<typeof listHostApps>> = [];
+  try {
+    hostApps = await listHostApps();
+  } catch {
+    hostApps = [];
+  }
+
+  return probed.map((entry) => {
+    if (entry.reachable) {
+      return {
+        providerId: entry.providerId,
+        baseUrl: entry.baseUrl,
+        port: entry.port,
+        reachable: true,
+      };
+    }
+    const portSet = new Set([entry.port]);
+    const matchedApp =
+      hostApps.find((app) => app.app.port === entry.port) ??
+      hostApps.find((app) =>
+        isLoopbackRouterMount({ kind: "app", permanent: app.permanent, app: app.app, appState: app.appState }, portSet),
+      );
+    return {
+      providerId: entry.providerId,
+      baseUrl: entry.baseUrl,
+      port: entry.port,
+      reachable: false,
+      ...(matchedApp
+        ? {
+            appId: matchedApp.id,
+            ...(matchedApp.name ? { appName: matchedApp.name } : {}),
+            ...(matchedApp.appState?.status ? { appStatus: matchedApp.appState.status } : {}),
+            ...(matchedApp.appState?.lastError ? { lastError: matchedApp.appState.lastError } : {}),
+          }
+        : {}),
+    };
+  });
+}
 
 function toHealthFault(record: FaultRecord): ProviderHealthFault {
   const { requestedBy: _requestedBy, ...rest } = record;
@@ -161,6 +342,7 @@ export function buildProviderHealthSnapshot(
   store: AuthProfileStore,
   now: number = Date.now(),
   faults: FaultRecord[] = [],
+  localRouters: readonly LocalRouterHealthCheck[] = [],
 ): { updatedAt: number; issues: ProviderAccountIssue[]; faults: ProviderHealthFault[] } {
   const issues: ProviderAccountIssue[] = [];
   for (const fault of faults) {
@@ -236,6 +418,11 @@ export function buildProviderHealthSnapshot(
           : {}),
     });
   }
+  for (const router of localRouters) {
+    if (!router.reachable) {
+      issues.push(buildLocalRouterIssue(store, router));
+    }
+  }
   issues.sort((a, b) => {
     if (a.severity !== b.severity) {
       return a.severity === "error" ? -1 : 1;
@@ -255,7 +442,12 @@ function requiredString(value: unknown): string {
 
 export const providerHealthHandlers: GatewayRequestHandlers = {
   "providers.health": async ({ respond }) => {
-    respond(true, buildProviderHealthSnapshot(loadAuthProfileStoreForRuntime(), Date.now(), listFaults()), undefined);
+    const localRouters = await collectLocalRouterHealth();
+    respond(
+      true,
+      buildProviderHealthSnapshot(loadAuthProfileStoreForRuntime(), Date.now(), listFaults(), localRouters),
+      undefined,
+    );
   },
 
   "providers.probe": async ({ params, respond }) => {

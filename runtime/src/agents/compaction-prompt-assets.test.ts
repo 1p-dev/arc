@@ -145,7 +145,7 @@ describe("rendered prompt still matches the validated contract", () => {
     const prompt = renderCanonicalCompactionSystemInstruction({ variant: "initial" });
     expect(prompt.startsWith("player-one-compaction-purpose:v2")).toBe(true);
     expect(prompt).toContain("## Goal\n## Progress\n## Decisions");
-    expect(prompt).toContain("Aim for approximately 10,000 tokens");
+    expect(prompt).toContain("Use approximately 10,000 tokens");
     expect(prompt).toContain("Create a new checkpoint from the covered source region.");
     expect(prompt).not.toMatch(/\{[A-Z][A-Z0-9_]*\}/u);
   });

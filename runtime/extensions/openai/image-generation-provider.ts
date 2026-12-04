@@ -19,6 +19,7 @@ export function buildOpenAIImageGenerationProvider(): ImageGenerationProvider {
   return {
     id: "openai",
     label: "OpenAI",
+    supportsVirtualTransport: true,
     get defaultModel() {
       return openaiDefaultImageModel();
     },
@@ -50,7 +51,7 @@ export function buildOpenAIImageGenerationProvider(): ImageGenerationProvider {
         throw new Error("OpenAI image generation provider does not support reference-image edits");
       }
       // The OpenAI connection's key and endpoint, resolved by the runtime (plan one-provider-connection, phase 5).
-      const { apiKey, baseUrl } = imageConnection(req, DEFAULT_OPENAI_IMAGE_BASE_URL);
+      const { apiKey, baseUrl, wireModelId, fetch: fetchFn } = imageConnection(req, DEFAULT_OPENAI_IMAGE_BASE_URL);
       // A requested image model has had no pin or config pass: a superseded id goes as its successor.
       const model = req.model ? curatedDispatchModelId("openai", req.model) : openaiDefaultImageModel();
       if (!model) {
@@ -64,14 +65,14 @@ export function buildOpenAIImageGenerationProvider(): ImageGenerationProvider {
           ? setTimeout(() => controller.abort(), timeoutMs)
           : undefined;
 
-      const response = await fetch(`${baseUrl}/images/generations`, {
+      const response = await (fetchFn ?? fetch)(`${baseUrl}/images/generations`, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${apiKey}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model,
+          model: wireModelId ?? model,
           prompt: req.prompt,
           n: req.count ?? 1,
           size: req.size ?? DEFAULT_SIZE,

@@ -24,7 +24,14 @@ import type { ManagedRun } from "../process/supervisor/index.js";
 import { getProcessSupervisor } from "../process/supervisor/index.js";
 import type { RunExit, TerminationReason } from "../process/supervisor/types.js";
 import { VAULT_ITEM_KINDS } from "../vault/types.js";
-import { addSession, appendOutput, createSessionSlug, markExited, tail } from "./bash-process-registry.js";
+import {
+  addSession,
+  appendOutput,
+  createSessionSlug,
+  flushPendingOutput,
+  markExited,
+  tail,
+} from "./bash-process-registry.js";
 import {
   createExecWakeSend,
   EXEC_COMPLETION_OWN_WORK_NOTE,
@@ -1024,6 +1031,7 @@ export async function runExecProcess(opts: {
     .wait()
     .then(async (exit): Promise<ExecProcessOutcome> => {
       await settleOutputFile();
+      flushPendingOutput(session);
       const durationMs = Date.now() - startedAt;
       const outcome = buildExecExitOutcome({
         exit,

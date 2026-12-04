@@ -1,6 +1,10 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { SessionStore } from "../../config/sessions.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { buildCommandTestParams } from "./commands.test-harness.js";
 
@@ -14,11 +18,12 @@ import { buildCommandTestParams } from "./commands.test-harness.js";
  */
 
 const compactEmbeddedPiSession = vi.hoisted(() => vi.fn());
+const runEmbeddedPiAgent = vi.hoisted(() => vi.fn());
 vi.mock("../../agents/pi-embedded.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/pi-embedded.js")>()),
   compactEmbeddedPiSession,
   isEmbeddedPiRunActive: vi.fn().mockReturnValue(false),
-  runEmbeddedPiAgent: vi.fn(),
+  runEmbeddedPiAgent,
 }));
 
 const accounts = vi.hoisted(() => ({
@@ -254,5 +259,111 @@ describe("handleCompactCommand account selection", () => {
 
     expect(compactEmbeddedPiSession).toHaveBeenCalledOnce();
     expect(compactEmbeddedPiSession).toHaveBeenCalledWith(expect.objectContaining({ authProfileId: undefined }));
+  });
+
+  it("runs the pre-compaction check on /compact and threads confirmedPins into the compactor fallback", async () => {
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "commands-compact-pre-pins-"));
+    try {
+      const storePath = path.join(tempRoot, "sessions.json");
+      const sessionFile = path.join(tempRoot, "session-1.jsonl");
+      const workspaceDir = path.join(tempRoot, "workspace");
+      const agentDir = path.join(tempRoot, "agent");
+      fs.mkdirSync(workspaceDir, { recursive: true });
+      fs.mkdirSync(agentDir, { recursive: true });
+      fs.writeFileSync(
+        sessionFile,
+        `${JSON.stringify({ type: "session", version: 3, id: "session-1", timestamp: new Date().toISOString(), cwd: workspaceDir })}\n`,
+      );
+      const pin = {
+        id: "text:p1",
+        kind: "text" as const,
+        value: "Save learnings before compacting.",
+        by: { operator: true as const },
+        at: 1_000,
+        triggers: ["pre-compaction" as const],
+      };
+      const localLastTurn: SessionEntry["lastTurn"] = {
+        sessionId: "session-1",
+        turn: {
+          sessionId: "session-1",
+          sessionKey: SESSION_KEY,
+          sessionFile,
+          workspaceDir,
+          agentDir,
+          provider: "anthropic",
+          model: "claude-x",
+          timeoutMs: 60_000,
+        },
+        request: {
+          startedAt: 1,
+          provider: "anthropic",
+          model: "claude-x",
+          authProfileId: "anthropic:d2",
+          promptTokens: 5,
+        },
+      };
+      await SessionStore.upsert(storePath, SESSION_KEY, {
+        sessionId: "session-1",
+        sessionFile,
+        updatedAt: 1,
+        modelProvider: "anthropic",
+        model: "claude-x",
+        lastTurn: localLastTurn,
+        pins: [pin],
+      });
+      const cfg = {
+        commands: { text: true },
+        session: { store: storePath },
+        agents: { defaults: { workspace: workspaceDir }, list: [{ id: "main", workspace: workspaceDir, agentDir }] },
+      } as PlayerOneConfig;
+      const built = buildCommandTestParams("/compact: keep decisions", cfg, {
+        Provider: "webchat",
+        Surface: "webchat",
+        InputProvenance: { kind: "external_user", origin: "operator" },
+      });
+      const sessionEntry = SessionStore.get(storePath, SESSION_KEY)!;
+      runEmbeddedPiAgent.mockImplementationOnce(
+        async (args: {
+          inputSystemEntry?: { type?: string };
+          onPreCompactionConfirmed?: (ids: readonly string[]) => void;
+        }) => {
+          expect(args.inputSystemEntry?.type).toBe("pre-compaction-check");
+          args.onPreCompactionConfirmed?.([pin.id]);
+          return { payloads: [], meta: {} };
+        },
+      );
+
+      await handleCompactCommand(
+        {
+          ...built,
+          provider: "anthropic",
+          model: "claude-x",
+          agentDir,
+          workspaceDir,
+          storePath,
+          sessionKey: SESSION_KEY,
+          sessionEntry,
+          sessionStore: { [SESSION_KEY]: sessionEntry },
+          command: {
+            ...built.command,
+            channel: "webchat",
+            isAuthorizedSender: true,
+            senderIsOwner: true,
+            ownerAuthoritySource: "connection" as const,
+          },
+        },
+        true,
+      );
+
+      expect(runEmbeddedPiAgent).toHaveBeenCalledOnce();
+      expect(compactEmbeddedPiSession).toHaveBeenCalledWith(
+        expect.objectContaining({
+          requestSource: "user",
+          confirmedPins: [pin.id],
+        }),
+      );
+    } finally {
+      fs.rmSync(tempRoot, { recursive: true, force: true });
+    }
   });
 });

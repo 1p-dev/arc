@@ -1,0 +1,209 @@
+/**
+ * Lazy single-session redirect for legacy model pins (`providerOverride: "cliproxy"`
+ * or unambiguous `cliproxy/<model>` in `migrated_model_refs`).
+ *
+ * Mirrors `superseded-model-pin.ts`: zero full scans, O(1) lookup from the
+ * revision-cached `migrated_model_refs` table in `routing.db`, in-memory rewrite
+ * on the entry in hand, and an off-path compare-and-swap point update for that
+ * single session row when `storePath` and `sessionKey` are provided.
+ *
+ * Ready for Phase 2's `reconcileSessionModelPin`.
+ */
+
+import { splitTrailingAuthProfile } from "../agents/model-ref-profile.js";
+import { normalizeProviderIdForAuth } from "../agents/provider-id.js";
+import { lookupMigratedModelRef, lookupMigratedProfile } from "../agents/routing/migration-redirects.js";
+import { formatChainEntry, splitTrailingThinkingLevel } from "../canon/chain-entry.js";
+import type { SessionEntry } from "../config/sessions/types.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
+import { trackOffPathEntryWrite } from "./off-path-entry-writes.js";
+
+const log = createSubsystemLogger("model-router");
+
+let storeRuntimePromise: Promise<typeof import("../config/sessions/store.runtime.js")> | undefined;
+function loadStoreRuntime() {
+  storeRuntimePromise ??= import("../config/sessions/store.runtime.js");
+  return storeRuntimePromise;
+}
+
+const inFlight = new Set<string>();
+
+export type MigratedSessionModelPinMatch = {
+  beforeProvider?: string;
+  beforeModel: string;
+  afterProvider?: string;
+  afterModel: string;
+  fromRef: string;
+  toRef: string;
+};
+
+function parseModelRef(raw: string): { provider: string; model: string } | undefined {
+  const trimmed = raw.trim();
+  const slash = trimmed.indexOf("/");
+  if (slash <= 0 || slash >= trimmed.length - 1) {
+    return undefined;
+  }
+  const provider = trimmed.slice(0, slash).trim();
+  const model = trimmed.slice(slash + 1).trim();
+  return provider && model ? { provider, model } : undefined;
+}
+
+/**
+ * Pure check for whether a session's model pin matches `migrated_model_refs`.
+ * Supports both split pins (`providerOverride: "cliproxy"`, `modelOverride: "m"`)
+ * and combined pins (`modelOverride: "cliproxy/m"` without `providerOverride`),
+ * preserving any trailing `[thinking]` or remapped `@profile` suffix.
+ */
+export function resolveMigratedSessionModelPin(
+  entry: Pick<SessionEntry, "providerOverride" | "modelOverride"> | undefined,
+  resolveMigratedModelRef: (modelRef: string) => string | undefined = lookupMigratedModelRef,
+  resolveMigratedProfile: (profileId: string) => string | undefined = lookupMigratedProfile,
+): MigratedSessionModelPinMatch | undefined {
+  if (!entry) {
+    return undefined;
+  }
+  const rawModelInput = entry.modelOverride?.trim();
+  if (!rawModelInput) {
+    return undefined;
+  }
+  const { ref: withoutThinking, thinking, invalidThinking } = splitTrailingThinkingLevel(rawModelInput);
+  if (invalidThinking !== undefined) {
+    return undefined;
+  }
+  const { model: rawModel, profile: rawProfile } = splitTrailingAuthProfile(withoutThinking.trim());
+  if (!rawModel) {
+    return undefined;
+  }
+  const rawProvider = entry.providerOverride?.trim();
+
+  let fromRef: string | undefined;
+  let combinedShape = false;
+  if (rawProvider) {
+    const prefix = `${rawProvider.toLowerCase()}/`;
+    const modelPart = rawModel.toLowerCase().startsWith(prefix) ? rawModel.slice(prefix.length).trim() : rawModel;
+    if (!modelPart) {
+      return undefined;
+    }
+    fromRef = `${rawProvider}/${modelPart}`;
+  } else {
+    const parsed = parseModelRef(rawModel);
+    if (!parsed) {
+      return undefined;
+    }
+    fromRef = `${parsed.provider}/${parsed.model}`;
+    combinedShape = true;
+  }
+
+  const migratedProfile = rawProfile ? resolveMigratedProfile(rawProfile) : undefined;
+  let toRef: string | undefined;
+  if (migratedProfile) {
+    const viaMatch = /:via:[^:]+:([^:]+)$/u.exec(migratedProfile);
+    const viaPrefix = viaMatch?.[1]?.trim();
+    const parsedFrom = parseModelRef(fromRef);
+    if (viaPrefix && parsedFrom) {
+      toRef = resolveMigratedModelRef(`${parsedFrom.provider}/${viaPrefix}/${parsedFrom.model}`);
+    }
+  }
+  toRef ??= resolveMigratedModelRef(fromRef);
+  if (!toRef) {
+    return undefined;
+  }
+  const target = parseModelRef(toRef);
+  if (!target) {
+    return undefined;
+  }
+
+  let nextProfile = rawProfile;
+  if (rawProfile) {
+    if (migratedProfile) {
+      nextProfile = migratedProfile;
+    } else {
+      const colon = rawProfile.indexOf(":");
+      const profileProvider = colon > 0 ? normalizeProviderIdForAuth(rawProfile.slice(0, colon)) : undefined;
+      const oldProvider = normalizeProviderIdForAuth(parseModelRef(fromRef)?.provider ?? "");
+      if (profileProvider && oldProvider && profileProvider === oldProvider) {
+        nextProfile = undefined;
+      }
+    }
+  }
+
+  const baseAfterModel = combinedShape ? `${target.provider}/${target.model}` : target.model;
+  const withProfile = nextProfile ? `${baseAfterModel}@${nextProfile}` : baseAfterModel;
+  const afterProvider = combinedShape ? undefined : target.provider;
+  const afterModel = formatChainEntry(withProfile, thinking);
+  if (entry.providerOverride === afterProvider && entry.modelOverride === afterModel) {
+    return undefined;
+  }
+  return {
+    beforeProvider: entry.providerOverride,
+    beforeModel: entry.modelOverride!,
+    afterProvider,
+    afterModel,
+    fromRef,
+    toRef: `${target.provider}/${target.model}`,
+  };
+}
+
+/**
+ * Lazily redirect a migrated legacy model pin on a single session entry.
+ * Rewrites `entry` in memory immediately and persists that single row off-path
+ * with compare-and-swap when `storePath` and `sessionKey` are provided.
+ */
+export function redirectMigratedSessionModelPin(params: {
+  entry: SessionEntry | undefined;
+  storePath?: string;
+  sessionKey?: string;
+  resolveMigratedModelRef?: (modelRef: string) => string | undefined;
+}): boolean {
+  const { entry } = params;
+  const match = resolveMigratedSessionModelPin(entry, params.resolveMigratedModelRef);
+  if (!entry || !match) {
+    return false;
+  }
+
+  if (match.afterProvider === undefined) {
+    delete entry.providerOverride;
+  } else {
+    entry.providerOverride = match.afterProvider;
+  }
+  entry.modelOverride = match.afterModel;
+
+  const { storePath, sessionKey } = params;
+  const flightKey = storePath && sessionKey ? `${storePath}\u0000${sessionKey}` : undefined;
+  if (!flightKey || inFlight.has(flightKey)) {
+    return true;
+  }
+  inFlight.add(flightKey);
+  const write = loadStoreRuntime()
+    .then(({ updateSessionStoreEntry }) =>
+      updateSessionStoreEntry({
+        storePath: storePath!,
+        sessionKey: sessionKey!,
+        // Compare-and-swap: replace only while the row still holds the migrated pin.
+        update: async (current) => {
+          if (current.providerOverride !== match.beforeProvider || current.modelOverride !== match.beforeModel) {
+            return null;
+          }
+          return {
+            providerOverride: match.afterProvider,
+            modelOverride: match.afterModel,
+          };
+        },
+      }),
+    )
+    .then((updated) => {
+      if (updated?.modelOverride === match.afterModel && updated?.providerOverride === match.afterProvider) {
+        log.info(`redirected chat ${sessionKey} pin from ${match.fromRef} to ${match.toRef}`);
+      }
+    })
+    .catch((err) => {
+      log.warn(
+        `migrated-model-pin redirect for chat ${sessionKey} failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    })
+    .finally(() => {
+      inFlight.delete(flightKey);
+    });
+  trackOffPathEntryWrite(write);
+  return true;
+}

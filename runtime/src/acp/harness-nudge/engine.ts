@@ -18,6 +18,15 @@
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { AcpSteerOutcome } from "../runtime/types.js";
+import {
+  DRIFT_NUDGE_RULE_ID,
+  DRIFT_NUDGE_TEXT,
+  driftBucketForSteps,
+  harnessDriftNudgeText,
+  isDriftNudgeDue,
+  isDriftNudgeEligible,
+  type HarnessDriftState,
+} from "./drift.js";
 import { HarnessNudgeObserver } from "./observer.js";
 import { dueNudge, freshLedger, harnessNudgeText, type HarnessNudgeLedger, type HarnessNudgeRuleId } from "./rules.js";
 
@@ -26,10 +35,12 @@ const log = createSubsystemLogger("harness-nudge");
 /** Calls within which a memory search counts as the harness acting on a nudge (the plan's measure). */
 export const ACTED_WITHIN_CALLS = 10;
 
+export type HarnessNudgeId = HarnessNudgeRuleId | typeof DRIFT_NUDGE_RULE_ID;
+
 /** One nudge to steer into a session's running turn. */
 export type HarnessNudge = {
   sessionKey: string;
-  rule: HarnessNudgeRuleId;
+  rule: HarnessNudgeId;
   /** What the harness reads: the text under Arc's notice tag. */
   harnessText: string;
   /** What its chat shows: the same text, the tag left to the notice strip. */
@@ -48,6 +59,12 @@ export type HarnessNudgesDeps = {
   callsInFlight: () => number;
   /** The pause between a seam and the send; `SETTLE_MS` by default, none in a test. */
   settle?: () => Promise<void>;
+  /** Whether this session belongs to an arc (for the periodic drift reminder); omitted means not in an arc. */
+  isInArc?: (sessionKey: string) => boolean | Promise<boolean>;
+  /** Persisted drift progress to resume from on the first update (`context-fill.ts`). */
+  initialDrift?: () => HarnessDriftState;
+  /** Persists updated drift progress (`flush: true` when a drift nudge fires, `false` when buffered for turn end). */
+  persistDrift?: (state: HarnessDriftState, options: { flush: boolean }) => void;
 };
 
 /** How long a seam waits for a call the harness may have started right after it. */
@@ -69,9 +86,14 @@ function endsToolCall(update: unknown): boolean {
 export class HarnessNudges {
   private readonly observer: HarnessNudgeObserver;
   private ledger: HarnessNudgeLedger = freshLedger();
+  /** Separate drift reminder state: highest 200-step bucket already nudged, never reset by jobs or memory searches. */
+  private driftBucket = 0;
+  private driftHydrated = false;
+  /** Cached eligibility for the drift reminder (`true` sticks; `false` is rechecked on the next job). */
+  private arcEligible: boolean | undefined;
   private sending = false;
   private stopped = false;
-  /** A delivered nudge waiting to see whether a memory search follows. */
+  /** A delivered memory nudge waiting to see whether a memory search follows. */
   private watch: { rule: HarnessNudgeRuleId; fromCalls: number } | undefined;
 
   constructor(
@@ -82,15 +104,43 @@ export class HarnessNudges {
     this.observer = new HarnessNudgeObserver(definition);
   }
 
+  private ensureDriftHydrated(): void {
+    if (this.driftHydrated) {
+      return;
+    }
+    this.driftHydrated = true;
+    const initial = this.deps.initialDrift?.();
+    if (!initial) {
+      return;
+    }
+    this.observer.hydrateSteps(initial.steps);
+    if (Number.isFinite(initial.bucket) && initial.bucket > 0) {
+      this.driftBucket = Math.round(initial.bucket);
+    }
+  }
+
   /** Takes one ACP session update the session heard. */
   heard(update: unknown): void {
+    this.ensureDriftHydrated();
     this.observer.heard(update);
     this.checkActed();
   }
 
-  /** One of Arc's turns started from a prompt: a new job, so R1's count starts again. */
+  /** One of Arc's turns started from a prompt: a new job, so R1's count starts again; drift steps keep counting. */
   jobStarted(): void {
     this.ledger = freshLedger(this.ledger);
+    this.observer.turnEnded();
+    if (this.arcEligible === false) {
+      this.arcEligible = undefined;
+    }
+  }
+
+  /** Arc's turn ended: closes any open reply segment and hands cumulative drift progress to the fill recorder. */
+  turnEnded(): void {
+    this.observer.turnEnded();
+    if (this.driftHydrated && this.observer.view.steps > 0) {
+      this.deps.persistDrift?.({ steps: this.observer.view.steps, bucket: this.driftBucket }, { flush: false });
+    }
   }
 
   /**
@@ -109,9 +159,44 @@ export class HarnessNudges {
     });
   }
 
+  private hasDueCandidate(): boolean {
+    const view = this.observer.view;
+    if (dueNudge(view, this.ledger, this.definition)) {
+      return true;
+    }
+    return (
+      this.arcEligible !== false &&
+      isDriftNudgeEligible(this.sessionKey, Boolean(this.deps.isInArc)) &&
+      isDriftNudgeDue(view.steps, this.driftBucket)
+    );
+  }
+
+  private async checkArcEligible(): Promise<boolean> {
+    if (!isDriftNudgeEligible(this.sessionKey, true)) {
+      this.arcEligible = false;
+      return false;
+    }
+    if (this.arcEligible !== undefined) {
+      return this.arcEligible;
+    }
+    if (!this.deps.isInArc) {
+      this.arcEligible = false;
+      return false;
+    }
+    try {
+      this.arcEligible = isDriftNudgeEligible(this.sessionKey, Boolean(await this.deps.isInArc(this.sessionKey)));
+    } catch (error) {
+      log.warn(
+        `evt=harness-nudge-arc-check-failed session=${this.sessionKey} error=${error instanceof Error ? error.name : "unknown"}`,
+      );
+      return false;
+    }
+    return this.arcEligible;
+  }
+
   /** A seam in Arc's running turn: sends the nudge due now, if any. Resolves once it was tried. */
   async atSeam(): Promise<void> {
-    if (this.sending || this.stopped || !dueNudge(this.observer.view, this.ledger, this.definition)) {
+    if (this.sending || this.stopped || !this.hasDueCandidate()) {
       return;
     }
     this.sending = true;
@@ -128,10 +213,29 @@ export class HarnessNudges {
     // never cut; this only spares that refusal.
     await (this.deps.settle ?? settleBriefly)();
     const view = this.observer.view;
-    const rule = dueNudge(view, this.ledger, this.definition);
-    if (!rule || this.deps.callsInFlight() > 0) {
+    if (this.deps.callsInFlight() > 0) {
       return;
     }
+    const rule = dueNudge(view, this.ledger, this.definition);
+    if (rule) {
+      await this.sendMemoryRule(rule, view);
+      return;
+    }
+    // Separate from memory/compaction nudges (Frank, 2 Dec 2026): only runs when no memory/compaction rule fired on
+    // this seam, so the two never share a message or a moment.
+    if (!isDriftNudgeDue(view.steps, this.driftBucket)) {
+      return;
+    }
+    if (!(await this.checkArcEligible()) || this.deps.callsInFlight() > 0) {
+      return;
+    }
+    await this.sendDriftNudge();
+  }
+
+  private async sendMemoryRule(
+    rule: NonNullable<ReturnType<typeof dueNudge>>,
+    view: HarnessNudgeObserver["view"],
+  ): Promise<void> {
     let outcome: AcpSteerOutcome = "failed";
     try {
       outcome = await this.deps.deliver({
@@ -161,6 +265,36 @@ export class HarnessNudges {
       this.observer.takeSearched();
       this.watch = { rule: rule.id, fromCalls: view.calls };
     }
+  }
+
+  private async sendDriftNudge(): Promise<void> {
+    const steps = this.observer.view.steps;
+    const bucket = driftBucketForSteps(steps);
+    let outcome: AcpSteerOutcome = "failed";
+    try {
+      outcome = await this.deps.deliver({
+        sessionKey: this.sessionKey,
+        rule: DRIFT_NUDGE_RULE_ID,
+        harnessText: harnessDriftNudgeText(),
+        chatText: DRIFT_NUDGE_TEXT,
+      });
+    } catch (error) {
+      log.warn(
+        `evt=harness-nudge-failed rule=${DRIFT_NUDGE_RULE_ID} session=${this.sessionKey} error=${error instanceof Error ? error.name : "unknown"}`,
+      );
+    }
+    log.info(
+      `evt=harness-nudge rule=${DRIFT_NUDGE_RULE_ID} session=${this.sessionKey} harness=${this.definition.id} delivered=${outcome} steps=${steps}`,
+    );
+    if (outcome === "unsupported") {
+      this.stopped = true;
+      return;
+    }
+    if (outcome === "no-turn") {
+      return;
+    }
+    this.driftBucket = bucket;
+    this.deps.persistDrift?.({ steps, bucket: this.driftBucket }, { flush: true });
   }
 
   private checkActed(): void {

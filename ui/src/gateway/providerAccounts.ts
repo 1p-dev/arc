@@ -190,6 +190,9 @@ export type ProviderAccountsMap = {
    *  only https URLs remain. Read by the status links (`providerStatusUrl`)
    *  and the provider panel. */
   catalogueLinks?: Record<string, ProviderPageLinks>;
+  /** Per-profile page links for derived router accounts (`cliproxy:aN` -> upstream provider's links), kept
+   *  separate from provider-keyed `catalogueLinks` so sibling upstream types behind one router never collide. */
+  catalogueLinksByProfile?: Record<string, ProviderPageLinks>;
 };
 
 type OnboardProvider = {
@@ -301,16 +304,22 @@ export async function loadProviderAccounts(
         const providerIds: string[] = [];
         const catalogueAccounts: Record<string, unknown> = {};
         const catalogueLinks: Record<string, ProviderPageLinks> = {};
+        const catalogueLinksByProfile: Record<string, ProviderPageLinks> = {};
         for (const p of providers) {
-          if (p.catalogueAccount !== undefined) {
-            for (const id of [p.provider, p.canonicalProvider]) {
-              if (id) catalogueAccounts[id.toLowerCase()] = p.catalogueAccount;
-            }
-          }
+          const routerAccount = parseRouterAccount(p.routerAccount);
           const links = parseProviderLinks(p.catalogueLinks);
-          if (links) {
-            for (const id of [p.provider, p.canonicalProvider]) {
-              if (id) catalogueLinks[id.toLowerCase()] = links;
+          if (routerAccount) {
+            if (links && p.id) catalogueLinksByProfile[p.id] = links;
+          } else {
+            if (p.catalogueAccount !== undefined) {
+              for (const id of [p.provider, p.canonicalProvider]) {
+                if (id) catalogueAccounts[id.toLowerCase()] = p.catalogueAccount;
+              }
+            }
+            if (links) {
+              for (const id of [p.provider, p.canonicalProvider]) {
+                if (id) catalogueLinks[id.toLowerCase()] = links;
+              }
             }
           }
           // Record EVERY configured provider id (even keyless/account-less ones),
@@ -322,7 +331,6 @@ export async function loadProviderAccounts(
           // ever disagreeing about it.
           if (p.providerSwitchedOff && p.provider) switchedOff.add(p.provider.toLowerCase());
           if (p.provider && !providerIds.includes(p.provider)) providerIds.push(p.provider);
-          const routerAccount = parseRouterAccount(p.routerAccount);
           const isProfileRow =
             p.source === "profile" ||
             (!p.source && Boolean(p.id) && !p.id.startsWith("env:") && !p.id.endsWith(":config"));
@@ -381,6 +389,7 @@ export async function loadProviderAccounts(
           accountOrder,
           catalogueAccounts,
           catalogueLinks,
+          catalogueLinksByProfile,
         };
         cache = { data, fetchedAt: Date.now() };
         return data;

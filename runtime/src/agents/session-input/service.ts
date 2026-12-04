@@ -4,6 +4,7 @@ import { formatValidationErrors, validateSessionOverrides } from "../../gateway/
 import { isSidekickStreamLimitError } from "../../infra/node-process-stream-call.js";
 import { queueEnqueued, queueFinished, queueStarted, registerQueueDepthProvider } from "../../infra/queue-metrics.js";
 import { withTimeout } from "../../infra/timeout.js";
+import { withoutPluginRuntimeGatewayRequestScope } from "../../plugins/runtime/gateway-request-scope.js";
 import { isHostedOwnerInputProvenance } from "../../sessions/input-provenance.js";
 import { INBOUND_SYSTEM_ENTRY_TYPE_VALUES, SYSTEM_SEVERITY_VALUES } from "../../sessions/system-entry.js";
 import { normalizeTeamChatRunContext } from "../../sessions/team-chat.js";
@@ -42,6 +43,8 @@ const DEFAULT_RECEIPT_RETENTION_MS = 90 * 24 * 60 * 60_000;
 /** Throttle for the "session input waiting" log so a long block writes one line per interval, not one per poll. */
 const WAIT_LOG_INTERVAL_MS = 5_000;
 const DEFAULT_DEAD_LETTER_TIMEOUT_MS = 10_000;
+/** Max expired-lease rows reconciled per drain tick (bounded, no full session scan). */
+const EXPIRED_LEASE_RECONCILE_LIMIT = 16;
 /**
  * How long the one lock-timeout re-queue of a consume-on-claim input waits
  * before it is claimable (#816). Past the session store's own 30 s stale rule
@@ -86,6 +89,8 @@ export type SessionInputSteerCallbacks = {
   onQueued?: () => void;
   /** The armed steer was never collected: the queued-turn fallback applies. */
   onExpired?: () => void;
+  /** Why an immediate steer attempt was refused, when known (`runs.ts`). */
+  onRefused?: (reason: string) => void;
 };
 
 /**
@@ -556,6 +561,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   let kickHandle: NodeJS.Immediate | undefined;
   const inFlight = new Map<string, Promise<void>>();
   const inFlightInterrupts = new Map<string, Promise<void>>();
+  const inFlightReconciles = new Map<string, Promise<void>>();
   // In-process only, by design: a restart loses the budget and the item falls
   // back to the queued turn exactly as it did before old tracker #627.
   const steerRetries = new Map<string, SessionInputSteerRetry>();
@@ -969,6 +975,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
                 once: true,
               });
               try {
+                let refusalReason: string | undefined;
                 const accepted = deps.trySteer(item, {
                   onDrained: () => settle("drained"),
                   onLost: (reason) => settle(reason),
@@ -978,8 +985,16 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
                   // No run collected the armed steer, so this delivery starts
                   // the turn it would have started had the handler refused.
                   onExpired: () => settle("not-active"),
+                  onRefused: (reason) => {
+                    refusalReason = reason;
+                  },
                 });
-                trace("steer", item, "fifo", `accepted=${accepted} armed=${armed}`);
+                trace(
+                  "steer",
+                  item,
+                  "fifo",
+                  `accepted=${accepted} armed=${armed}${!accepted && refusalReason ? ` reason=${refusalReason}` : ""}`,
+                );
                 if (accepted) {
                   // An armed steer has dispatched nothing yet, so it must stay
                   // cancellable; its capacity slot is still freed, because it
@@ -1167,6 +1182,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           once: true,
         });
         try {
+          let refusalReason: string | undefined;
           const accepted = deps.trySteer(item, {
             onDrained: () => settle("drained"),
             onLost: (reason) => settle(reason),
@@ -1186,8 +1202,16 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
             // Nothing collected it and the lane went quiet: this attempt
             // refused, so the retry budget and the FIFO fallback run as before.
             onExpired: () => settle("not-active"),
+            onRefused: (reason) => {
+              refusalReason = reason;
+            },
           });
-          trace("steer", item, "interrupt", `accepted=${accepted} armed=${armed}`);
+          trace(
+            "steer",
+            item,
+            "interrupt",
+            `accepted=${accepted} armed=${armed}${!accepted && refusalReason ? ` reason=${refusalReason}` : ""}`,
+          );
           if (accepted) {
             // An armed steer has dispatched nothing yet, so it stays
             // cancellable, exactly as on the FIFO path.
@@ -1303,38 +1327,40 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     const chainedAt = now();
     let workerStartedAt = chainedAt;
     queueEnqueued(SESSION_INPUT_INTERRUPT_SERIES);
-    const task = (previous ?? Promise.resolve())
-      .then(() => {
-        workerStartedAt = now();
-        queueStarted(SESSION_INPUT_INTERRUPT_SERIES, workerStartedAt - chainedAt);
-        return processInterrupt(deliveryId, () => releaseChain());
-      })
-      .catch((error) => {
-        deps.logger.warn(
-          `session input interrupt worker failed unexpectedly: deliveryId=${deliveryId} ${errorText(error)}`,
-        );
-        const released = deps.store.releaseClaim({
-          deliveryId,
-          owner,
-          now: now(),
-        });
-        if (released) {
-          kick();
-        }
-      })
-      .finally(() => {
-        queueFinished(SESSION_INPUT_INTERRUPT_SERIES, now() - workerStartedAt);
-        // A worker that never pushed (refused, armed then expired, cancelled,
-        // stopped) releases its link here instead.
-        releaseChain();
-        inFlightInterrupts.delete(deliveryId);
-        // Only the tail clears the chain: an earlier link finishing must not
-        // drop the entry a later one is queued behind.
-        if (interruptChainTails.get(sessionKey) === deliveryId) {
-          interruptChainTails.delete(sessionKey);
-          interruptChains.delete(sessionKey);
-        }
-      });
+    const task = withoutPluginRuntimeGatewayRequestScope(() =>
+      (previous ?? Promise.resolve())
+        .then(() => {
+          workerStartedAt = now();
+          queueStarted(SESSION_INPUT_INTERRUPT_SERIES, workerStartedAt - chainedAt);
+          return processInterrupt(deliveryId, () => releaseChain());
+        })
+        .catch((error) => {
+          deps.logger.warn(
+            `session input interrupt worker failed unexpectedly: deliveryId=${deliveryId} ${errorText(error)}`,
+          );
+          const released = deps.store.releaseClaim({
+            deliveryId,
+            owner,
+            now: now(),
+          });
+          if (released) {
+            kick();
+          }
+        })
+        .finally(() => {
+          queueFinished(SESSION_INPUT_INTERRUPT_SERIES, now() - workerStartedAt);
+          // A worker that never pushed (refused, armed then expired, cancelled,
+          // stopped) releases its link here instead.
+          releaseChain();
+          inFlightInterrupts.delete(deliveryId);
+          // Only the tail clears the chain: an earlier link finishing must not
+          // drop the entry a later one is queued behind.
+          if (interruptChainTails.get(sessionKey) === deliveryId) {
+            interruptChainTails.delete(sessionKey);
+            interruptChains.delete(sessionKey);
+          }
+        }),
+    );
     interruptChains.set(sessionKey, chainLink);
     // `waitForIdle` and shutdown still await the WHOLE worker, not the link.
     inFlightInterrupts.set(deliveryId, task);
@@ -1344,10 +1370,12 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     if (!started || stopped || kickHandle) {
       return;
     }
-    kickHandle = setImmediate(() => {
-      kickHandle = undefined;
-      void drainNow();
-    });
+    kickHandle = withoutPluginRuntimeGatewayRequestScope(() =>
+      setImmediate(() => {
+        kickHandle = undefined;
+        void drainNow();
+      }),
+    );
     kickHandle.unref?.();
   };
 
@@ -1396,6 +1424,105 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   const isHeldByHalt = (item: QueuedSessionInput): boolean =>
     !item.consumedOnClaim && heldByHalt().includes(item.sessionKey.toLowerCase());
 
+  const reconcileExpiredLease = async (item: QueuedSessionInput): Promise<void> => {
+    if (stopped) {
+      return;
+    }
+    // Keep the reconcile lease live while `hasPersisted` waits (for example, a
+    // team-chat guidance repair queued behind a busy session's running turn).
+    const heartbeat = setInterval(
+      () => {
+        if (stopped) {
+          return;
+        }
+        const extended = deps.store.extendLease({
+          deliveryId: item.deliveryId,
+          owner,
+          now: now(),
+          leaseMs,
+        });
+        if (!extended) {
+          deps.logger.debug?.(`session input reconcile lease was not extended: deliveryId=${item.deliveryId}`);
+        }
+      },
+      Math.max(250, Math.floor(leaseMs / 3)),
+    );
+    heartbeat.unref?.();
+    heartbeatTimers.set(item.deliveryId, heartbeat);
+    try {
+      if (!item.payload.consumeOnClaim) {
+        try {
+          if (await deps.hasPersisted(item)) {
+            finish(item, "processed");
+            deps.logger.info?.(
+              `evt=session-input-expired-lease-settled deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} attempts=${item.attempts}`,
+            );
+            kick();
+            return;
+          }
+        } catch (error) {
+          if (error instanceof SessionInputPersistenceRepairError) {
+            deps.logger.warn(
+              `session input expired lease persistence repair deferred: deliveryId=${item.deliveryId} ${errorText(error)}`,
+            );
+          } else {
+            deps.logger.debug?.(
+              `session input expired lease persistence check failed: deliveryId=${item.deliveryId} ${errorText(error)}`,
+            );
+          }
+        }
+      }
+      if (stopped) {
+        return;
+      }
+      const released = deps.store.releaseClaim({
+        deliveryId: item.deliveryId,
+        owner,
+        now: now(),
+      });
+      deps.logger.info?.(
+        `evt=session-input-expired-lease-released deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} attempts=${item.attempts} released=${released}`,
+      );
+      if (released) {
+        kick();
+      }
+    } finally {
+      clearInterval(heartbeat);
+      heartbeatTimers.delete(item.deliveryId);
+    }
+  };
+
+  const reconcileExpiredLeases = (): void => {
+    const expired = deps.store.claimExpiredLeases({
+      owner,
+      now: now(),
+      leaseMs,
+      limit: EXPIRED_LEASE_RECONCILE_LIMIT,
+      excludeDeliveryIds: [...inFlight.keys(), ...inFlightInterrupts.keys(), ...inFlightReconciles.keys()],
+      excludeSessionKeys: [...heldByHalt()],
+    });
+    for (const item of expired) {
+      const task = reconcileExpiredLease(item)
+        .catch((error) => {
+          deps.logger.warn(
+            `session input expired lease reconcile failed unexpectedly: deliveryId=${item.deliveryId} ${errorText(error)}`,
+          );
+          const released = deps.store.releaseClaim({
+            deliveryId: item.deliveryId,
+            owner,
+            now: now(),
+          });
+          if (released) {
+            kick();
+          }
+        })
+        .finally(() => {
+          inFlightReconciles.delete(item.deliveryId);
+        });
+      inFlightReconciles.set(item.deliveryId, task);
+    }
+  };
+
   const drainNow = async (): Promise<void> => {
     // Once the gateway drains for a stop or a restart, anything claimed now
     // would only be refused (mai, 2026-11-10): what arrives waits in 1p.db, and
@@ -1403,51 +1530,55 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     if (!started || stopped || draining || isGatewayDraining()) {
       return;
     }
-    // Capacity now bounds concurrent DISPATCH, not concurrent run-lifetime: a
-    // slot is held only until its turn dispatches (see `capacityHeld`).
-    const capacity = maxConcurrent() - capacityHeld.size;
-    if (capacity <= 0) {
-      logBlockedWaiters();
-      return;
-    }
     draining = true;
     try {
-      const claimed = deps.store.claimReadyHeads({
-        owner,
-        now: now(),
-        leaseMs,
-        limit: capacity,
-        excludeSessionKeys: [...inFlightSessions, ...heldByHalt()],
-      });
-      for (const item of claimed) {
-        // Counters only (infra/queue-metrics.ts): the row's wait from its
-        // enqueue to this claim, and its worker's time to the finally below.
-        const claimedAt = now();
-        queueStarted(SESSION_INPUT_QUEUE_SERIES, claimedAt - item.createdAt);
-        inFlightSessions.add(item.sessionKey);
-        capacityHeld.add(item.deliveryId);
-        trace("claim", item, "fifo", `attempts=${item.attempts}`);
-        // A fresh claim means we are no longer idle-blocked; let the next block
-        // log immediately rather than waiting out the interval.
-        lastWaitLogAt = 0;
-        const task = processOne(item)
-          .catch((error) => {
-            deps.logger.warn(
-              `session input worker failed unexpectedly: deliveryId=${item.deliveryId} ${errorText(error)}`,
-            );
-          })
-          .finally(() => {
-            queueFinished(SESSION_INPUT_QUEUE_SERIES, now() - claimedAt);
-            inFlight.delete(item.deliveryId);
-            inFlightSessions.delete(item.sessionKey);
-            // Belt-and-braces: an item that ended before it ever dispatched
-            // (persistence short-circuit, failure, dead-letter) still frees its
-            // slot here. A dispatched item was already removed.
-            capacityHeld.delete(item.deliveryId);
-            kick();
-          });
-        inFlight.set(item.deliveryId, task);
+      // Capacity now bounds concurrent DISPATCH, not concurrent run-lifetime: a
+      // slot is held only until its turn dispatches (see `capacityHeld`).
+      const capacity = maxConcurrent() - capacityHeld.size;
+      if (capacity <= 0) {
+        logBlockedWaiters();
+      } else {
+        const claimed = deps.store.claimReadyHeads({
+          owner,
+          now: now(),
+          leaseMs,
+          limit: capacity,
+          excludeSessionKeys: [...inFlightSessions, ...heldByHalt()],
+          excludeDeliveryIds: [...inFlightReconciles.keys()],
+        });
+        for (const item of claimed) {
+          // Counters only (infra/queue-metrics.ts): the row's wait from its
+          // enqueue to this claim, and its worker's time to the finally below.
+          const claimedAt = now();
+          queueStarted(SESSION_INPUT_QUEUE_SERIES, claimedAt - item.createdAt);
+          inFlightSessions.add(item.sessionKey);
+          capacityHeld.add(item.deliveryId);
+          trace("claim", item, "fifo", `attempts=${item.attempts}`);
+          // A fresh claim means we are no longer idle-blocked; let the next block
+          // log immediately rather than waiting out the interval.
+          lastWaitLogAt = 0;
+          const task = processOne(item)
+            .catch((error) => {
+              deps.logger.warn(
+                `session input worker failed unexpectedly: deliveryId=${item.deliveryId} ${errorText(error)}`,
+              );
+            })
+            .finally(() => {
+              queueFinished(SESSION_INPUT_QUEUE_SERIES, now() - claimedAt);
+              inFlight.delete(item.deliveryId);
+              inFlightSessions.delete(item.sessionKey);
+              // Belt-and-braces: an item that ended before it ever dispatched
+              // (persistence short-circuit, failure, dead-letter) still frees its
+              // slot here. A dispatched item was already removed.
+              capacityHeld.delete(item.deliveryId);
+              kick();
+            });
+          inFlight.set(item.deliveryId, task);
+        }
       }
+      // Settle or release expired leases that FIFO did not claim (for example,
+      // an interrupted turn's row sitting behind a busy restart continuation).
+      reconcileExpiredLeases();
     } catch (error) {
       deps.logger.warn(`session input queue drain failed: ${errorText(error)}`);
     } finally {
@@ -1538,7 +1669,8 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       // windows are (once a minute, and per system.queues.status).
       unregisterDepthProvider?.();
       unregisterDepthProvider = registerQueueDepthProvider(SESSION_INPUT_QUEUE_SERIES, () => deps.store.countQueued());
-      pollTimer = setInterval(() => void drainNow(), pollMs);
+      // Defence in depth if start() is ever invoked from a request scope; gateway boot runs outside one.
+      pollTimer = withoutPluginRuntimeGatewayRequestScope(() => setInterval(() => void drainNow(), pollMs));
       pollTimer.unref?.();
       // The prune is maintenance, not dispatch: a job on the gateway's
       // maintenance scheduler, first run at its start and then daily, so its
@@ -1591,13 +1723,17 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
 
     /** Deterministic test/diagnostic seam; ordinary callers only use deliver(). */
     async drainNow(): Promise<void> {
-      await drainNow();
+      await withoutPluginRuntimeGatewayRequestScope(() => drainNow());
     },
 
     async waitForIdle(): Promise<void> {
       while (true) {
-        if (inFlight.size > 0 || inFlightInterrupts.size > 0) {
-          await Promise.allSettled([...inFlight.values(), ...inFlightInterrupts.values()]);
+        if (inFlight.size > 0 || inFlightInterrupts.size > 0 || inFlightReconciles.size > 0) {
+          await Promise.allSettled([
+            ...inFlight.values(),
+            ...inFlightInterrupts.values(),
+            ...inFlightReconciles.values(),
+          ]);
           continue;
         }
         if (draining || kickHandle) {

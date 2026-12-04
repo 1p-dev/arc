@@ -151,4 +151,24 @@ describe("fold change notifier", () => {
     expect(mocks.notifyMs).toHaveBeenCalledTimes(1);
     expect(mocks.notifyMs.mock.calls[0][1].changed).toHaveLength(50);
   });
+
+  it("uses precomputedRelativePath without calling fs.realpathSync on symlinked roots", async () => {
+    const fs = (await import("node:fs")).default;
+    const realpathSpy = vi.spyOn(fs, "realpathSync");
+    try {
+      notifier = await makeNotifier();
+      const symlinkRoot = "/home/user/.openclaw/workspaces/memory-systems/memories/kb/memory";
+      const realFile = "/home/user/.1p/workspaces/memory-systems/memories/kb/memory/inbox/deleted.md";
+      notifier.recordMemorySystemRemoval("kb", symlinkRoot, realFile, "inbox/deleted.md");
+      notifier.recordChange("ws-1", "/home/user/.openclaw/workspaces/main/fold", "/home/user/.1p/workspaces/main/fold/doc.md", "change", "doc.md");
+      expect(realpathSpy).toHaveBeenCalledTimes(0);
+
+      notifier.flushAll();
+      await drain();
+      expect(mocks.notifyMs).toHaveBeenCalledWith("kb", { changed: [], removed: ["inbox/deleted.md"] });
+      expect(mocks.notifyWs).toHaveBeenCalledWith("ws-1", { changed: ["doc.md"], removed: [] });
+    } finally {
+      realpathSpy.mockRestore();
+    }
+  });
 });

@@ -60,6 +60,7 @@ const START = Date.now();
 const PROFILES = {
   claude: { provider: "anthropic", model: "anthropic/claude-opus-5[high]" },
   codex: { provider: "openai-codex", model: "openai-codex/gpt-5-codex" },
+  gemini: { provider: "google", model: "google/gemini-3.5-pro" },
 } as const;
 type Profile = (typeof PROFILES)[keyof typeof PROFILES];
 const profile: Profile = PROFILES[harness as keyof typeof PROFILES] ?? PROFILES.claude;
@@ -70,11 +71,15 @@ type Connected = {
   profileId: string;
   provider: string;
   label: string;
+  email?: string;
+  planLabel?: string;
   phrase: Phrase;
   family?: true;
+  served?: boolean;
   state?: HarnessPoolListEntry["state"];
   restingUntil?: number;
   reason?: string;
+  routerAccount?: HarnessPoolListEntry["routerAccount"];
 };
 const own = profile.provider;
 const FAMILY_PLAN: Connected[] =
@@ -119,10 +124,185 @@ const MIXED: Connected[] = [
   { profileId: `${own}:lapsed`, provider: own, label: "Lapsed seat", phrase: "in_your_plan", family: true, state: "signed-out" },
 ];
 
-const connected: Connected[] = state === "mixed" ? [...MIXED, ...OTHERS.filter((one) => !MIXED.some((m) => m.profileId === one.profileId))] : [...FAMILY_PLAN, ...OTHERS];
+const ROUTER_CONNECTED: Connected[] =
+  harness === "claude"
+    ? [
+        { profileId: "anthropic:work", provider: "anthropic", label: "Work Claude", email: "work@example.com", planLabel: "Claude Max", phrase: "in_your_plan", family: true, served: true },
+        {
+          profileId: "cliproxy:a1",
+          provider: "cliproxy",
+          label: "Frank",
+          email: "frank@example.com",
+          phrase: "in_your_plan",
+          family: true,
+          served: true,
+          routerAccount: { prefix: "a1", type: "claude", plan: "max", email: "frank@example.com", routerLabel: "CLIProxyAPI" },
+        },
+        {
+          profileId: "cliproxy:a3",
+          provider: "cliproxy",
+          label: "Backup Claude",
+          email: "backup@example.com",
+          phrase: "in_your_plan",
+          served: true,
+          state: "cooling",
+          restingUntil: START + 2 * HOUR + 15 * MINUTE,
+          reason: "5h-limit",
+          routerAccount: { prefix: "a3", type: "claude", plan: "pro", email: "backup@example.com", routerLabel: "CLIProxyAPI" },
+        },
+        {
+          profileId: "cliproxy:a4",
+          provider: "cliproxy",
+          label: "Paused Claude",
+          email: "paused@example.com",
+          phrase: "in_your_plan",
+          served: false,
+          routerAccount: { prefix: "a4", type: "claude", email: "paused@example.com", routerLabel: "CLIProxyAPI", disabledInRouter: true },
+        },
+        {
+          profileId: "cliproxy:a5",
+          provider: "cliproxy",
+          label: "Empty Claude",
+          phrase: "in_your_plan",
+          served: false,
+          routerAccount: { prefix: "a5", type: "claude", routerLabel: "CLIProxyAPI", notServing: true },
+        },
+        {
+          profileId: "cliproxy:a7",
+          provider: "cliproxy",
+          label: "Claude Team",
+          email: "team@example.com",
+          phrase: "in_your_plan",
+          served: true,
+          routerAccount: { prefix: "a7", type: "claude", plan: "max", email: "team@example.com", routerLabel: "CLIProxyAPI" },
+        },
+        {
+          profileId: "cliproxy:a6",
+          provider: "cliproxy",
+          label: "SENT",
+          email: "sent@example.com",
+          phrase: "in_your_plan",
+          served: false,
+          routerAccount: { prefix: "a6", type: "codex", plan: "plus", email: "sent@example.com", routerLabel: "CLIProxyAPI" },
+        },
+        {
+          profileId: "cliproxy:a2",
+          provider: "cliproxy",
+          label: "D1",
+          email: "d1@example.com",
+          phrase: "in_your_plan",
+          served: false,
+          routerAccount: { prefix: "a2", type: "antigravity", plan: "Ultra", email: "d1@example.com", routerLabel: "CLIProxyAPI" },
+        },
+        {
+          profileId: "cliproxy:a9",
+          provider: "cliproxy",
+          label: "Claude API key",
+          phrase: "pay_per_use",
+          served: true,
+          routerAccount: { prefix: "a9", type: "claude", routerLabel: "CLIProxyAPI" },
+        },
+      ]
+    : harness === "codex"
+      ? [
+          { profileId: "openai-codex:main", provider: "openai-codex", label: "SENT", email: "sent-direct@example.com", planLabel: "ChatGPT Pro", phrase: "in_your_plan", family: true, served: true },
+          {
+            profileId: "cliproxy:a6",
+            provider: "cliproxy",
+            label: "SENT Router",
+            email: "sent@example.com",
+            phrase: "in_your_plan",
+            family: true,
+            served: true,
+            routerAccount: { prefix: "a6", type: "codex", plan: "plus", email: "sent@example.com", routerLabel: "CLIProxyAPI" },
+          },
+          {
+            profileId: "cliproxy:a8",
+            provider: "cliproxy",
+            label: "Codex Spare",
+            email: "codex-spare@example.com",
+            phrase: "in_your_plan",
+            served: true,
+            routerAccount: { prefix: "a8", type: "codex", plan: "pro", email: "codex-spare@example.com", routerLabel: "CLIProxyAPI" },
+          },
+          {
+            profileId: "cliproxy:a1",
+            provider: "cliproxy",
+            label: "Frank",
+            email: "frank@example.com",
+            phrase: "in_your_plan",
+            served: false,
+            routerAccount: { prefix: "a1", type: "claude", plan: "max", email: "frank@example.com", routerLabel: "CLIProxyAPI" },
+          },
+          {
+            profileId: "cliproxy:a2",
+            provider: "cliproxy",
+            label: "D1",
+            email: "d1@example.com",
+            phrase: "in_your_plan",
+            served: false,
+            routerAccount: { prefix: "a2", type: "antigravity", plan: "Ultra", email: "d1@example.com", routerLabel: "CLIProxyAPI" },
+          },
+        ]
+      : [
+          { profileId: "google:default", provider: "google", label: "Google API key", phrase: "pay_per_use", served: true },
+          {
+            profileId: "cliproxy:a10",
+            provider: "cliproxy",
+            label: "Gemini Workspace",
+            email: "gemini@example.com",
+            phrase: "in_your_plan",
+            served: true,
+            routerAccount: { prefix: "a10", type: "gemini", email: "gemini@example.com", routerLabel: "CLIProxyAPI" },
+          },
+          {
+            profileId: "cliproxy:a2",
+            provider: "cliproxy",
+            label: "D1",
+            email: "d1@example.com",
+            phrase: "in_your_plan",
+            served: false,
+            routerAccount: { prefix: "a2", type: "antigravity", plan: "Ultra", email: "d1@example.com", routerLabel: "CLIProxyAPI" },
+          },
+          {
+            profileId: "cliproxy:a1",
+            provider: "cliproxy",
+            label: "Frank",
+            email: "frank@example.com",
+            phrase: "in_your_plan",
+            served: false,
+            routerAccount: { prefix: "a1", type: "claude", plan: "max", email: "frank@example.com", routerLabel: "CLIProxyAPI" },
+          },
+          {
+            profileId: "cliproxy:a6",
+            provider: "cliproxy",
+            label: "SENT",
+            email: "sent@example.com",
+            phrase: "in_your_plan",
+            served: false,
+            routerAccount: { prefix: "a6", type: "codex", plan: "plus", email: "sent@example.com", routerLabel: "CLIProxyAPI" },
+          },
+        ];
+
+const connected: Connected[] =
+  state === "router"
+    ? ROUTER_CONNECTED
+    : state === "mixed"
+      ? [...MIXED, ...OTHERS.filter((one) => !MIXED.some((m) => m.profileId === one.profileId))]
+      : [...FAMILY_PLAN, ...OTHERS];
 // The ids the harness lists, in its try order; the rest are what Add offers.
 let listIds: string[] =
-  state === "empty" ? [] : state === "mixed" ? MIXED.map((one) => one.profileId) : FAMILY_PLAN.map((one) => one.profileId);
+  state === "empty"
+    ? []
+    : state === "router"
+      ? harness === "claude"
+        ? ["anthropic:work", "cliproxy:a1", "cliproxy:a3", "cliproxy:a4", "cliproxy:a5"]
+        : harness === "codex"
+          ? ["openai-codex:main", "cliproxy:a6"]
+          : ["google:default"]
+      : state === "mixed"
+        ? MIXED.map((one) => one.profileId)
+        : FAMILY_PLAN.map((one) => one.profileId);
 if (state === "waiting") {
   for (const one of FAMILY_PLAN) {
     one.state = "cooling";
@@ -143,25 +323,29 @@ function entry(one: Connected): HarnessPoolListEntry {
     profileId: one.profileId,
     provider: one.provider,
     label: one.label,
+    ...(one.planLabel ? { planLabel: one.planLabel } : {}),
     phrase: one.phrase,
     canBill: canBill(one.phrase),
     family: one.family === true,
     ...(held ? { yes: held } : {}),
     ...(one.state === "needs-ok" ? { needsOk: true as const } : {}),
-    served: one.provider === own,
+    served: one.served ?? one.provider === own,
     state: one.state ?? "ready",
     ...(one.restingUntil ? { restingUntil: one.restingUntil } : {}),
     ...(one.reason ? { reason: one.reason } : {}),
+    ...(one.routerAccount ? { routerAccount: one.routerAccount } : {}),
   };
 }
 const addableOf = (one: Connected): HarnessPoolAddable => ({
   profileId: one.profileId,
   provider: one.provider,
   label: one.label,
+  ...(one.planLabel ? { planLabel: one.planLabel } : {}),
   phrase: one.phrase,
   canBill: canBill(one.phrase),
-  served: one.provider === own,
+  served: one.served ?? one.provider === own,
   ...(canBill(one.phrase) ? { fingerprint: "key:0123456789abcdef" } : {}),
+  ...(one.routerAccount ? { routerAccount: one.routerAccount } : {}),
 });
 
 const rule = (onLimit?: "wait" | "fallover"): RoutingRule => ({
@@ -214,6 +398,16 @@ const SESSIONS =
 const choices: { reporting?: "on" | "off"; connectors?: "on" | "off" } = params.get("reporting") === "on" ? { reporting: "on" } : {};
 const setting = (choice: "on" | "off" | undefined) => ({ on: choice === "on", source: choice ? ("chosen" as const) : ("default" as const), ...(choice ? { choice } : {}) });
 function settingsOf(): HarnessPoolView["settings"] {
+  if (harness === "gemini") {
+    return {
+      maker: "Google",
+      reporting: {
+        ...setting(choices.reporting),
+        switches: "telemetry.enabled = false in settings.json",
+        sources: ["https://geminicli.com/docs/"],
+      },
+    };
+  }
   if (harness === "opencode") return { maker: "OpenCode", noReporting: "OpenCode sends no usage reports of its own." };
   if (harness === "codex") {
     return {
@@ -300,6 +494,7 @@ const MODELS = [
   model("anthropic", "claude-opus-5", "Claude Opus"),
   model("anthropic", "claude-sonnet-5", "Claude Sonnet"),
   model("openai-codex", "gpt-5-codex", "GPT-5 Codex"),
+  model("google", "gemini-3.5-pro", "Gemini 3.5 Pro"),
 ];
 const PLAN = { perToken: false, plan: true };
 const PROVIDERS = [

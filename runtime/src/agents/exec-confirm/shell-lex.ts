@@ -180,6 +180,13 @@ export function lexShellWords(text: string, options: { pieces?: boolean } = {}):
       index += 1;
       continue;
     }
+    // A bash extglob (`!(foo)`, `@(a|-r)`, `+(-|r)`, `?(x)`, `*(x)`) is one word, not a subshell.
+    if (options.pieces && inWord && ch === "(" && /[!@+?*]$/u.test(word)) {
+      const end = scanBalanced(text, index, "(", ")");
+      take(index, end);
+      index = end + 1;
+      continue;
+    }
     if (options.pieces && ";&|()".includes(ch)) {
       endPiece();
       index += 1;

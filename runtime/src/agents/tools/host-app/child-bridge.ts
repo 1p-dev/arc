@@ -1,7 +1,12 @@
 /**
- * Forward runtime termination signals to a spawned child so a pod/process
- * shutdown takes the managed app down with it (no orphans), and detach the
+ * Forward runtime termination signals to a spawned child and detach the
  * listeners once the child is gone.
+ *
+ * Note: gateway-supervised host apps (`supervisor.ts` `defaultSpawn`) no longer
+ * attach this immediate `SIGTERM` forwarder, because killing children at
+ * `t = 0 ms` severs in-flight turns through a local router before `run-loop.ts`
+ * completes `STOP_DRAIN_MS`. Post-drain teardown is owned by `server-close.ts`
+ * and `run-loop.ts` via `stopAllHostAppsForGatewayShutdown`.
  *
  * Ported verbatim from runtime/src/process/child-process-bridge.ts -- the
  * plugin is a separate build unit and cannot import runtime internals across

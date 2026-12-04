@@ -8,6 +8,7 @@ import type {
 import { canonicalSessionKeyForBroadcast } from "../../gateway/session-utils.lookup.js";
 import { redactRunNoticeUrlInText } from "../../run-notice/redact.js";
 import { openSessionManagerOffLoop } from "../../sessions/session-manager-open.js";
+import { rehydrateTailSessionManagerFromDisk } from "../../sessions/session-manager-tail.js";
 import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
 import { publishSessionTranscriptEntryRemap } from "../../sessions/transcript-mutations.js";
 import { getRawSessionAppendMessage } from "../session-tool-result-guard.js";
@@ -105,6 +106,7 @@ export function rewriteTranscriptEntriesInSessionManager(params: {
     };
   }
 
+  rehydrateTailSessionManagerFromDisk(params.sessionManager);
   const branch = params.sessionManager.getBranch();
   if (branch.length === 0) {
     return {

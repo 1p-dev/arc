@@ -4,7 +4,7 @@ import { type PlayerOneConfig, loadConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveBrowserConfig } from "./config.js";
 import { ensureBrowserControlAuth, resolveBrowserControlAuth } from "./control-auth.js";
-import { getBrowserControlState } from "./control-service.js";
+import { getBrowserControlState, stopBrowserControlService } from "./control-service.js";
 import { reloadResolvedBrowserConfig } from "./resolved-config-refresh.js";
 import { registerBrowserRoutes } from "./routes/index.js";
 import type { BrowserRouteRegistrar } from "./routes/types.js";
@@ -114,13 +114,32 @@ export async function reloadBrowserControlServerFromConfig(cfg?: PlayerOneConfig
 
 export async function stopBrowserControlServer(): Promise<void> {
   const current = state;
-  await stopBrowserRuntime({
-    current,
-    getState: () => state,
-    clearState: () => {
-      state = null;
-    },
-    closeServer: true,
-    onWarn: (message) => logServer.warn(message),
-  });
+  // Mirror reloadBrowserControlServerFromConfig(): start stopping the
+  // in-process control service first (synchronously marking its tracked
+  // browsers stop-requested, and sharing any in-flight stop promise), then run
+  // the HTTP server teardown alongside it so neither starves the other.
+  const stops: Promise<void>[] = [];
+  if (getBrowserControlState()) {
+    stops.push(
+      (async () => {
+        try {
+          await stopBrowserControlService();
+        } catch (err) {
+          logServer.warn(`Player One browser control service stop failed: ${String(err)}`);
+        }
+      })(),
+    );
+  }
+  stops.push(
+    stopBrowserRuntime({
+      current,
+      getState: () => state,
+      clearState: () => {
+        state = null;
+      },
+      closeServer: true,
+      onWarn: (message) => logServer.warn(message),
+    }),
+  );
+  await Promise.allSettled(stops);
 }

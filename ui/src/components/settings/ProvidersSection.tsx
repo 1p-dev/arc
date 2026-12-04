@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Plus, Zap, Ban } from "lucide-react";
+import { Plus, RefreshCw, Zap, Ban } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
@@ -62,6 +62,7 @@ import { formatLocalInstant, formatTimeUntil } from "@/lib/duration";
 import { signInNoAnswerMessage } from "@/lib/signInErrors";
 import { useMinuteNow } from "@/hooks/useMinuteNow";
 import { computerOf, machineSignInUsage, machineWeekWindow, parseMachineSignInRow, type MachineSignInRow } from "@/lib/machineSignIn";
+import { accountRowUsageWindow } from "@/lib/accountRowUsageWindow";
 import {
   MachineSignInIdentity,
   MachineSignInStatusChip,
@@ -70,22 +71,19 @@ import {
 import { MachineSignInFooter } from "@/components/settings/machine-sign-in/MachineSignInFooter";
 import { parseAgentUse, type AgentUseView } from "@/lib/agentUse";
 import type { OwnerBillingModelItem } from "@/components/settings/owner-billing/ModelBillingOverrides";
-import { setConnectionOwnerBilling, setModelOwnerBilling, setRouterOwnerBilling } from "@/gateway/ownerBillingApi";
+import { setConnectionOwnerBilling, setModelOwnerBilling } from "@/gateway/ownerBillingApi";
 import { parseOwnerBillingView, type OwnerBillingMode, type OwnerBillingView } from "@/lib/ownerBilling";
-import { isCliProxyRouterProviderId } from "@/gateway/routerPanelApi";
+import { isCliProxyRouterProviderId, syncRouterPanel } from "@/gateway/routerPanelApi";
 import { routerDerivedRemoveAskOf, type RouterDerivedRemoveAsk } from "@/gateway/routerDerivedRemove";
 import { PlayerOnePlanRemoveDialog } from "@/components/settings/PlayerOnePlanRemoveDialog";
 import { RouterDerivedRemoveDialog } from "@/components/settings/RouterDerivedRemoveDialog";
 import { playerOnePlanRemoveAskOf, type PlayerOnePlanRemoveAsk } from "@/gateway/playerOnePlanRemove";
-import { RouterBillingSuggestion } from "@/components/settings/owner-billing/RouterBillingSuggestion";
 import {
   parseRouterAccount,
   routerAccountLogoId,
   routerAccountTitle,
-  routerBillingPlan,
   routerPlanName,
   type RouterAccountFacts,
-  type RouterBillingPlan,
 } from "@/lib/routerDerivedAccount";
 
 // ---------------------------------------------------------------------------
@@ -313,8 +311,16 @@ type AccountGroup = {
   members: string[];
 };
 
-/** The type an account is grouped by: its provider and its kind. */
-const accountTypeKey = (info: Pick<ProviderInfo, "provider" | "accountKind">) => `${info.provider}\u0000${info.accountKind ?? ""}`;
+/**
+ * The type an account is grouped by: its provider and its kind. Accounts behind
+ * a router (`routerAccount`) are distinct upstream accounts, so each stands
+ * alone as its own row and never joins a group (neither with each other nor
+ * with the router's own row).
+ */
+const accountTypeKey = (info: Pick<ProviderInfo, "id" | "provider" | "accountKind" | "routerAccount">) =>
+  info.routerAccount
+    ? `${info.provider}\u0000routerAccount\u0000${info.id}`
+    : `${info.provider}\u0000${info.accountKind ?? ""}`;
 
 /**
  * Which accounts form a group, from the order they are already in. A group is
@@ -340,15 +346,29 @@ function accountGroups(ordered: readonly ProviderInfo[]) {
 }
 
 /**
+ * Visual card key for a router connection and its derived rows so they sit in
+ * their own standalone card without joining a linked group or locking drag.
+ */
+function routerCardKey(info: Pick<ProviderInfo, "id" | "provider" | "canonicalProvider" | "routerType" | "routerAccount">): string | undefined {
+  if (info.routerAccount) {
+    return `router:${info.routerAccount.from ?? `${info.provider.toLowerCase()}:default`}`;
+  }
+  if (info.routerType === "cliproxy" || isCliProxyRouterProviderId(info.canonicalProvider ?? info.provider)) {
+    return `router:${info.id}`;
+  }
+  return undefined;
+}
+
+/**
  * The row's second line: the provider when the title is not already the provider
  * (a grouped row has the provider on its group's header), then the plan. The
  * email is the title's, never repeated here.
  */
-function accountIdentity(info: ProviderInfo, grouped: boolean): string | undefined {
+function accountIdentity(info: ProviderInfo, grouped: boolean, usagePlan?: string): string | undefined {
   const providerName = providerDisplayName(info.provider);
   const parts = [
     grouped || accountName(info) === providerName ? undefined : providerName,
-    info.account?.planLabel ?? routerPlanName(info.routerAccount?.type, info.routerAccount?.plan),
+    info.account?.planLabel ?? routerPlanName(info.routerAccount?.type, info.routerAccount?.plan ?? usagePlan),
   ].filter((part): part is string => Boolean(part));
   return parts.length > 0 ? parts.join(" · ") : undefined;
 }
@@ -611,7 +631,7 @@ export function ProvidersSection({
         // a keyed endpoint is listed through its connection's row above, and a
         // config-only entry is listed only when it runs with no key, as
         // checkOnboardStatus counts it.
-        const curatedProviderIds = new Set(["anthropic", "openai", "openai-codex"]);
+        const curatedProviderIds = new Set(["anthropic", "openai", "openai-codex", "player-one-provider"]);
         for (const [id, entry] of Object.entries(customProviders)) {
           if (!known.has(id) && entry && typeof entry === "object") {
             if (curatedProviderIds.has(id) || !configEntryRunsWithoutKey(id, entry)) continue;
@@ -718,8 +738,12 @@ export function ProvidersSection({
    */
   const orderedProviders = (() => {
     const providerRank = new Map(providerOrder.map((id, i) => [id, i]));
+    const firstSeen = new Map<string, number>();
+    providers.forEach((p, i) => {
+      if (!firstSeen.has(p.provider)) firstSeen.set(p.provider, i);
+    });
     const rankProvider = (p: ProviderInfo) =>
-      providerRank.get(p.provider) ?? providerOrder.length;
+      providerRank.get(p.provider) ?? providerOrder.length + (firstSeen.get(p.provider) ?? 0);
     const rankAccount = (p: ProviderInfo) => {
       const order = accountOrder[p.provider];
       if (!order) return Number.MAX_SAFE_INTEGER;
@@ -784,6 +808,9 @@ export function ProvidersSection({
     const machineUsage = machine
       ? machineSignInUsage(providerUsage?.providers, { profileId: row.id, nodeId: machine.nodeId })
       : undefined;
+    const usagePlan = row.routerAccount
+      ? providerUsage?.providers?.find((snap) => snap.profileId === row.id)?.plan
+      : undefined;
     const subtitle = machine
       ? [
           machine.plan ?? machineUsage?.plan,
@@ -791,7 +818,8 @@ export function ProvidersSection({
         ]
           .filter((part): part is string => Boolean(part))
           .join(" · ") || undefined
-      : accountIdentity(row, group !== undefined);
+      : accountIdentity(row, group !== undefined, usagePlan);
+    const cardKey = group ? undefined : routerCardKey(row);
     return {
       id: row.id,
       place: "routable" as const,
@@ -802,6 +830,7 @@ export function ProvidersSection({
       // A group's kind is on its header; a lone row carries its own.
       ...(group ? {} : { accountKind: row.accountKind }),
       ...(group ? { group: group.position } : {}),
+      ...(cardKey ? { cardKey } : {}),
       ...(row.migratable ? { note: "Legacy env key" } : {}),
       // A whole provider switched off wears the heavier grey; it informs and blocks nothing.
       ...(row.providerSwitchedOff ? { surfaceClassName: GROUP_SWITCHED_OFF_ROW_CLASSES } : {}),
@@ -1220,6 +1249,7 @@ export function ProvidersSection({
   }, []);
 
   const [refreshing, setRefreshing] = useState<string | null>(null);
+  const [syncingRouter, setSyncingRouter] = useState<string | null>(null);
   const [refreshMsg, setRefreshMsg] = useState<Record<string, { text: string; ok: boolean }>>({});
   // Last-sign-in notes the operator dismissed, by profile id -> the attempt's
   // time, so a dismissed note stays dismissed and a newer failure shows again.
@@ -1293,6 +1323,60 @@ export function ProvidersSection({
   const dismissRefreshMsg = useCallback((profileId: string) => {
     setRefreshMsg((prev) => { const next = { ...prev }; delete next[profileId]; return next; });
   }, []);
+
+  const handleSyncRouter = useCallback(
+    async (p: ProviderInfo, opts?: { fromRow?: boolean }) => {
+      const instanceId = p.provider;
+      const routerOwner = p.routerAccount?.from ? providers.find((row) => row.id === p.routerAccount?.from) : p;
+      const label = routerOwner ? accountName(routerOwner) : providerDisplayName(instanceId);
+      setSyncingRouter(instanceId);
+      if (!opts?.fromRow) {
+        setRefreshMsg((prev) => {
+          const next = { ...prev };
+          delete next[p.id];
+          return next;
+        });
+      }
+      try {
+        const result = await syncRouterPanel(gw, instanceId);
+        invalidateProviderUsage();
+        await loadProviders();
+        if (result.read === "failed") {
+          const msg = `Couldn't read ${label}'s accounts.`;
+          if (opts?.fromRow) {
+            toast.error(msg);
+          } else {
+            setRefreshMsg((prev) => ({ ...prev, [p.id]: { text: msg, ok: false } }));
+          }
+          return;
+        }
+        if (opts?.fromRow) {
+          toast.success(`Refreshed ${label} accounts.`);
+        } else {
+          setRefreshMsg((prev) => ({ ...prev, [p.id]: { text: `Refreshed from ${label}.`, ok: true } }));
+          setTimeout(
+            () =>
+              setRefreshMsg((prev) => {
+                const next = { ...prev };
+                delete next[p.id];
+                return next;
+              }),
+            8000,
+          );
+        }
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        if (opts?.fromRow) {
+          toast.error(`Couldn't refresh ${label}: ${reason}`);
+        } else {
+          setRefreshMsg((prev) => ({ ...prev, [p.id]: { text: `Refresh failed: ${reason}`, ok: false } }));
+        }
+      } finally {
+        setSyncingRouter((current) => (current === instanceId ? null : current));
+      }
+    },
+    [gw, providers, loadProviders],
+  );
 
   // The first-run gate lets the operator in once a provider is connected; told
   // only after the last step, it does not take the dialog away mid-step.
@@ -1431,50 +1515,6 @@ export function ProvidersSection({
     [gw, applyOwnerBillingLocally, loadProviders],
   );
 
-  // The router connection's own account window offers the accounts behind the router that are subscription
-  // sign-ins In your plan at once (router full integration S6). The write is bound to the list the confirm showed
-  // (review P3-1): when it changed since, nothing is written, the page reads again and the confirm asks again.
-  const applyRouterBilling = useCallback(
-    async (connectionProfileId: string, plan: RouterBillingPlan): Promise<"changed" | undefined> => {
-      const listed = [...plan.flat, ...plan.unset, ...plan.chosen];
-      const set = plan.flat.map((account) => account.profileId);
-      try {
-        const result = await setRouterOwnerBilling(gw, {
-          connectionProfileId,
-          shown: listed.map((account) => ({
-            profileId: account.profileId,
-            digest: account.routerAccount.billingDigest ?? "",
-          })),
-          set,
-        });
-        if (result.changed) {
-          toast.error("The accounts behind this router changed since you looked. Check the list again.");
-          await loadProviders();
-          return "changed";
-        }
-        if (result.failed.length > 0) {
-          toast.error(`Couldn't set ${result.failed.length === 1 ? "1 account" : `${result.failed.length} accounts`} to In your plan.`);
-        } else {
-          toast.success(`${result.set.length === 1 ? "1 account" : `${result.set.length} accounts`} set to In your plan.`);
-        }
-      } catch {
-        toast.error(`Couldn't set ${set.length === 1 ? "1 account" : `${set.length} accounts`} to In your plan.`);
-      }
-      await loadProviders();
-      return undefined;
-    },
-    [gw, loadProviders],
-  );
-  // The accounts derived from a router, when `row` is that router's own account (the one they say they come from) and
-  // it has a billing setting; nothing otherwise, so a hand-made key account's window never offers it (review P3-3).
-  const routerDerivedOf = (row: ProviderInfo): ProviderInfo[] =>
-    row.source === "profile" && !row.routerAccount && row.ownerBilling
-      ? providers.filter(
-          (other) =>
-            other.provider === row.provider && other.source === "profile" && other.routerAccount?.from === row.id,
-        )
-      : [];
-
   const handleDisableAccount = useCallback(
     async (p: ProviderInfo, durationMs?: number) => {
       setDisablingAccount(p.id);
@@ -1596,30 +1636,53 @@ export function ProvidersSection({
       return Boolean(mUsage && machineWeekWindow(mUsage.windows ?? []));
     }
     return Boolean(
-      providerUsage?.providers
-        ?.find((snap) => snap.profileId === row.id)
-        ?.windows?.find((w) => w.label === "Week"),
+      accountRowUsageWindow(providerUsage?.providers?.find((snap) => snap.profileId === row.id)?.windows),
     );
   });
 
   const accountStatusOf = (p: ProviderInfo) => {
     const operatorDisabled = standingOperatorDisable(p);
     const routerSwitchedOff = !operatorDisabled && p.routerAccount?.disabledInRouter === true;
+    const routerNotServing = !operatorDisabled && !routerSwitchedOff && p.routerAccount?.notServing === true;
     const providerSwitchedOff = p.providerSwitchedOff === true;
+    const routerCooldown =
+      p.routerAccount?.retryAt && p.routerAccount.retryAt > nowMs
+        ? {
+            reason: (p.routerAccount.quotaBlocked ? "rate_limit" : "overloaded") as "rate_limit" | "overloaded",
+            until: p.routerAccount.retryAt,
+          }
+        : null;
+    const effectiveCooldown = cooldowns[p.id] ?? routerCooldown;
+    const routerUnavailableIssue =
+      p.routerAccount?.unavailable === true
+        ? {
+            reason: "unknown" as const,
+            title: "Unavailable in CLIProxyAPI",
+            message: "The router marked this account unavailable.",
+          }
+        : undefined;
+    const rawAccountIssue = accountIssues[p.id] ?? routerUnavailableIssue;
     const accountIssue =
-      signedOutAccounts[p.id] || operatorDisabled || routerSwitchedOff || providerSwitchedOff
+      signedOutAccounts[p.id] || operatorDisabled || routerSwitchedOff || routerNotServing || providerSwitchedOff
         ? undefined
-        : accountIssues[p.id];
+        : rawAccountIssue;
     const cooldownSaysIt =
-      !!cooldowns[p.id] &&
+      !!effectiveCooldown &&
       !operatorDisabled &&
       (accountIssue?.reason === "rate_limit" || accountIssue?.reason === "overloaded");
+    const routerSignInFailed =
+      p.routerAccount?.signInFailed === true
+        ? "Sign-in failed in CLIProxyAPI. Sign in again in the router's own panel."
+        : undefined;
     const answer = usedFor[p.id];
     const stepOffered = p.source === "profile" && (p.placeStepOpen === true || answer?.stepOpen === true);
     return {
       operatorDisabled,
       routerSwitchedOff,
+      routerNotServing,
       providerSwitchedOff,
+      effectiveCooldown,
+      routerSignInFailed,
       accountIssue: cooldownSaysIt ? undefined : accountIssue,
       stepOffered,
     };
@@ -1635,7 +1698,16 @@ export function ProvidersSection({
    */
   const accountRowParts = (p: ProviderInfo) => {
     const providerName = providerDisplayName(p.provider);
-    const { operatorDisabled, routerSwitchedOff, providerSwitchedOff, accountIssue, stepOffered } = accountStatusOf(p);
+    const {
+      operatorDisabled,
+      routerSwitchedOff,
+      routerNotServing,
+      providerSwitchedOff,
+      effectiveCooldown,
+      routerSignInFailed,
+      accountIssue,
+      stepOffered,
+    } = accountStatusOf(p);
     const group = groupOf.get(p.id);
     const isGroupHead = group?.position === "start";
     const sharedGroupBilling = groupBillingPhrase(group);
@@ -1650,9 +1722,7 @@ export function ProvidersSection({
     const machineWeek = machineUsage ? machineWeekWindow(machineUsage.windows ?? []) : undefined;
     const weekWindow = machine
       ? undefined
-      : providerUsage?.providers
-          ?.find((snap) => snap.profileId === p.id)
-          ?.windows?.find((w) => w.label === "Week");
+      : accountRowUsageWindow(providerUsage?.providers?.find((snap) => snap.profileId === p.id)?.windows);
 
     const header = isGroupHead && group ? (
       <div data-group-header>
@@ -1716,17 +1786,22 @@ export function ProvidersSection({
           profileId={p.id}
           operatorDisabled={operatorDisabled}
           routerSwitchedOff={routerSwitchedOff}
+          routerNotServing={routerNotServing}
           providerSwitchedOff={providerSwitchedOff}
-          needsAddress={p.needsAddress}
+          needsAddress={!p.routerAccount && p.needsAddress}
           signedOut={Boolean(signedOutAccounts[p.id])}
           stepOffered={stepOffered}
-          cooldown={cooldowns[p.id] ?? null}
+          cooldown={effectiveCooldown}
           accountIssue={accountIssue}
-          lastSignInFailed={lastSignInText}
+          lastSignInFailed={lastSignInText ?? routerSignInFailed}
           nowMs={nowMs}
           formatRemaining={formatCooldownRemaining}
         />
       );
+
+    const isRouterOwnRow =
+      !p.routerAccount &&
+      (p.routerType === "cliproxy" || isCliProxyRouterProviderId(p.canonicalProvider ?? p.provider));
 
     const controls = (
       <div
@@ -1748,6 +1823,26 @@ export function ProvidersSection({
           </button>
         ) : null}
 
+        {isRouterOwnRow && p.source === "profile" && !providerSwitchedOff && !p.needsAddress ? (
+          <button
+            type="button"
+            disabled={syncingRouter === p.provider}
+            onClick={(e) => {
+              e.stopPropagation();
+              void handleSyncRouter(p, { fromRow: true });
+            }}
+            data-router-refresh={p.provider}
+            title={`Refresh accounts from ${accountName(p)}.`}
+            className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-muted px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+          >
+            <RefreshCw
+              className={cn("h-3.5 w-3.5 shrink-0", syncingRouter === p.provider && "animate-spin")}
+              aria-hidden="true"
+            />
+            {syncingRouter === p.provider ? "Refreshing…" : "Refresh"}
+          </button>
+        ) : null}
+
         {statusBadge}
 
         {showRowBilling && ownBilling ? <BillingChip phrase={ownBilling} /> : null}
@@ -1763,12 +1858,12 @@ export function ProvidersSection({
             </span>
             <span
               className="hidden w-[6.25rem] shrink-0 items-center justify-end gap-2 sm:inline-flex"
-              title={`Week: ${Math.round(weekWindow.usedPercent)}% used`}
+              title={`${weekWindow.label}: ${Math.round(weekWindow.usedPercent)}% used`}
             >
               <span
                 className="h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-muted dark:bg-input"
                 role="meter"
-                aria-label={`Week usage: ${Math.round(weekWindow.usedPercent)}% used`}
+                aria-label={`${weekWindow.label} usage: ${Math.round(weekWindow.usedPercent)}% used`}
                 aria-valuenow={Math.round(weekWindow.usedPercent)}
                 aria-valuemin={0}
                 aria-valuemax={100}
@@ -1800,7 +1895,18 @@ export function ProvidersSection({
     const p = detailProvider;
     const providerName = providerDisplayName(p.provider);
     const name = accountName(p);
-    const { operatorDisabled, routerSwitchedOff, providerSwitchedOff, accountIssue, stepOffered } = accountStatusOf(p);
+    const routerOwner = p.routerAccount?.from ? providers.find((row) => row.id === p.routerAccount?.from) : undefined;
+    const routerName = routerOwner ? accountName(routerOwner) : providerName;
+    const {
+      operatorDisabled,
+      routerSwitchedOff,
+      routerNotServing,
+      providerSwitchedOff,
+      effectiveCooldown,
+      routerSignInFailed,
+      accountIssue,
+      stepOffered,
+    } = accountStatusOf(p);
     const machine = p.machineSignIn;
     const machineUsage = machine
       ? machineSignInUsage(providerUsage?.providers, { profileId: p.id, nodeId: machine.nodeId })
@@ -1833,19 +1939,27 @@ export function ProvidersSection({
           profileId={p.id}
           operatorDisabled={operatorDisabled}
           routerSwitchedOff={routerSwitchedOff}
+          routerNotServing={routerNotServing}
           providerSwitchedOff={providerSwitchedOff}
-          needsAddress={p.needsAddress}
+          needsAddress={!p.routerAccount && p.needsAddress}
           signedOut={Boolean(signedOutAccounts[p.id])}
           stepOffered={stepOffered}
-          cooldown={cooldowns[p.id] ?? null}
+          cooldown={effectiveCooldown}
           accountIssue={accountIssue}
-          lastSignInFailed={lastSignInText}
+          lastSignInFailed={lastSignInText ?? routerSignInFailed}
           nowMs={nowMs}
           compact
           alwaysShowText
           formatRemaining={formatCooldownRemaining}
         />
       );
+
+    const isRouterOwnRow =
+      !p.routerAccount &&
+      (p.routerType === "cliproxy" || isCliProxyRouterProviderId(p.canonicalProvider ?? p.provider));
+    const canRouterSync =
+      !providerSwitchedOff &&
+      (Boolean(p.routerAccount) || (isRouterOwnRow && p.source === "profile" && !p.needsAddress));
 
     const actions: AccountDetailActions = {
       profileId: p.id,
@@ -1875,14 +1989,21 @@ export function ProvidersSection({
       test: testState,
       activeIssueTitle: accountIssue?.title,
       onTest: !machine ? () => void handleTest(p) : undefined,
-      refreshing: refreshing === p.id,
-      onRefresh: p.type === "oauth" ? () => void handleRefresh(p) : undefined,
+      refreshing: p.type === "oauth" ? refreshing === p.id : syncingRouter === p.provider,
+      onRefresh:
+        p.type === "oauth"
+          ? () => void handleRefresh(p)
+          : canRouterSync
+            ? () => void handleSyncRouter(p)
+            : undefined,
+      refreshTitle:
+        p.type !== "oauth" && canRouterSync ? `Refresh accounts and status from ${routerName}.` : undefined,
       refreshMsg: refreshMsg[p.id],
       onDismissRefreshMsg: () => dismissRefreshMsg(p.id),
       lastSignInText,
       onDismissLastSignIn: p.lastSignIn ? () => dismissLastSignIn(p.id, p.lastSignIn!.at) : undefined,
-      needsAddress: Boolean(p.needsAddress && p.source === "profile"),
-      onSetAddress: p.needsAddress && p.source === "profile" ? () => openAddress(p) : undefined,
+      needsAddress: Boolean(!p.routerAccount && p.needsAddress && p.source === "profile"),
+      onSetAddress: !p.routerAccount && p.needsAddress && p.source === "profile" ? () => openAddress(p) : undefined,
       stepOffered,
       onChooseUsedFor: stepOffered ? () => openStep(p) : undefined,
       removing: removing === p.id,
@@ -1911,12 +2032,18 @@ export function ProvidersSection({
             accountName: name,
             biller: providerName,
             nameOf: nameOfAccount,
+            ...(p.routerAccount ? { routerName } : {}),
             onSwitch: answer && answer.rows.length > 0 ? (kind: RoutingKind, place: AccountPlace) => switchUse(p, kind, place) : undefined,
             machineContent,
           }
         : undefined;
 
-    return { p, providerName, statusBadge, actions, usedForProp };
+    const usagePlan = p.routerAccount
+      ? providerUsage?.providers?.find((snap) => snap.profileId === p.id)?.plan
+      : undefined;
+    const planTier = p.routerAccount ? routerPlanName(p.routerAccount.type, p.routerAccount.plan ?? usagePlan) : undefined;
+
+    return { p, providerName, routerName, planTier, statusBadge, actions, usedForProp };
   })();
 
   return (
@@ -2094,11 +2221,18 @@ export function ProvidersSection({
           providerId={detailModalProps.p.provider}
           profileId={detailModalProps.p.id}
           {...(detailModalProps.p.routerAccount
-            ? { routerAccount: { type: detailModalProps.p.routerAccount.type, ref: detailModalProps.p.routerAccount.ref } }
+            ? {
+                routerAccount: {
+                  type: detailModalProps.p.routerAccount.type,
+                  routerName: detailModalProps.routerName,
+                  ...(detailModalProps.p.routerAccount.label ? { label: detailModalProps.p.routerAccount.label } : {}),
+                },
+              }
             : {})}
           title={detailModalProps.providerName}
           defaultName={accountName({ ...detailModalProps.p, customName: undefined })}
           account={detailModalProps.p.account ?? null}
+          planTier={detailModalProps.p.account?.planLabel ?? detailModalProps.planTier}
           customName={detailModalProps.p.customName}
           catalogueAccount={detailModalProps.p.catalogueAccount}
           catalogueLinks={detailModalProps.p.catalogueLinks}
@@ -2112,51 +2246,38 @@ export function ProvidersSection({
           agentUse={detailModalProps.p.agentUse}
           onSetAgentUse={(allowed) => void handleSetAgentUse(detailModalProps.p, allowed)}
           settingAgentUse={settingAgentUse === detailModalProps.p.id}
-          ownerBilling={detailModalProps.p.source === "profile" ? detailModalProps.p.ownerBilling : undefined}
+          ownerBilling={
+            detailModalProps.p.source === "profile" && !detailModalProps.p.routerAccount
+              ? detailModalProps.p.ownerBilling
+              : undefined
+          }
           providerModels={modelsByProvider[detailModalProps.p.provider]}
           onSetOwnerBilling={
-            detailModalProps.p.source === "profile"
+            detailModalProps.p.source === "profile" && !detailModalProps.p.routerAccount
               ? (mode) => void handleSetOwnerBilling(detailModalProps.p, mode)
               : undefined
           }
           onSetModelOwnerBilling={
-            detailModalProps.p.source === "profile"
+            detailModalProps.p.source === "profile" && !detailModalProps.p.routerAccount
               ? (modelId, mode) => void handleSetModelOwnerBilling(detailModalProps.p, modelId, mode)
               : undefined
           }
           onClearModelOwnerBilling={
-            detailModalProps.p.source === "profile"
+            detailModalProps.p.source === "profile" && !detailModalProps.p.routerAccount
               ? () => void handleClearModelOwnerBilling(detailModalProps.p)
               : undefined
           }
           settingOwnerBilling={settingOwnerBilling === detailModalProps.p.id}
           settingOwnerBillingModel={settingOwnerBillingModel}
-          routerBilling={(() => {
-            const derived = routerDerivedOf(detailModalProps.p);
-            if (derived.length === 0) return undefined;
-            const plan = routerBillingPlan(
-              derived.map((row) => ({
-                profileId: row.id,
-                name: accountName(row),
-                routerAccount: row.routerAccount,
-                ...(row.ownerBilling ? { ownerBilling: row.ownerBilling } : {}),
-              })),
-            );
-            return (
-              <RouterBillingSuggestion
-                plan={plan}
-                onApply={() => applyRouterBilling(detailModalProps.p.id, plan)}
-              />
-            );
-          })()}
           onPlan={detailModalProps.p.source === "profile" ? detailModalProps.p.accountPlan === true : undefined}
           showRouterPanelControls={
-            detailModalProps.p.routerType === "cliproxy" ||
-            isCliProxyRouterProviderId(detailModalProps.p.canonicalProvider ?? detailModalProps.p.provider)
+            !detailModalProps.p.routerAccount &&
+            (detailModalProps.p.routerType === "cliproxy" ||
+              isCliProxyRouterProviderId(detailModalProps.p.canonicalProvider ?? detailModalProps.p.provider))
           }
-          routerType={detailModalProps.p.routerType}
+          routerType={detailModalProps.p.routerAccount ? undefined : detailModalProps.p.routerType}
           address={
-            detailModalProps.p.needsAddress || detailModalProps.p.baseUrl
+            !detailModalProps.p.routerAccount && (detailModalProps.p.needsAddress || detailModalProps.p.baseUrl)
               ? {
                   value: detailModalProps.p.baseUrl,
                   ...(detailModalProps.p.source === "profile" ? { onChange: () => openAddress(detailModalProps.p) } : {}),
@@ -2168,16 +2289,20 @@ export function ProvidersSection({
               ? (name) => handleRenameAccount(detailModalProps.p.id, name)
               : undefined
           }
-          credential={{
-            authType: detailModalProps.p.keyless ? "No key (a keyless endpoint)" : credTypeBadge(detailModalProps.p),
-            keyPreview: detailModalProps.p.preview,
-            source:
-              detailModalProps.p.source === "env"
-                ? "Environment / config"
-                : detailModalProps.p.source === "profile"
-                  ? "Saved profile"
-                  : undefined,
-          }}
+          credential={
+            detailModalProps.p.routerAccount
+              ? undefined
+              : {
+                  authType: detailModalProps.p.keyless ? "No key (a keyless endpoint)" : credTypeBadge(detailModalProps.p),
+                  keyPreview: detailModalProps.p.preview,
+                  source:
+                    detailModalProps.p.source === "env"
+                      ? "Environment / config"
+                      : detailModalProps.p.source === "profile"
+                        ? "Saved profile"
+                        : undefined,
+                }
+          }
         />
       )}
     </div>

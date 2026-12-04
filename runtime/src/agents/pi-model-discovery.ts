@@ -68,6 +68,7 @@ import {
 } from "./providers/router-upstreams.js";
 import { isCredentialKey } from "./providers/schema.js";
 import { readProviders } from "./providers/store.js";
+import { registerVirtualAccountProviders } from "./providers/virtual-account-models.js";
 import { registerTestHarnessProvider } from "./test-harness/registry.js";
 
 export { ModelRegistry };
@@ -895,6 +896,16 @@ export async function discoverModels(
   // Register custom-URL providers' discovered models from the cache (step 6), so
   // their models resolve even when the config carries no rows for them.
   registerDiscoveredProviders(registry);
+  // Register synthesized virtual-account models (e.g. `google-antigravity/<id>`
+  // where the curated catalogue holds `"models": []`) from stored `via` accounts.
+  try {
+    const authStore = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+    registerVirtualAccountProviders(registry, authStore);
+  } catch (err) {
+    console.error(
+      `[virtual-account-registry] registration failed: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
   if (deferInitialRefresh) {
     if (typeof runtime.finishBootstrap !== "function") {
       throw new Error("Deferred Pi model bootstrap was requested, but the pinned runtime patch is missing.");

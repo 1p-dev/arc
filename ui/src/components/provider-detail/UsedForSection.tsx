@@ -12,6 +12,8 @@ export interface UsedForSectionProps {
   accountName: string;
   biller: string;
   nameOf: (profileId: string) => string | undefined;
+  /** Parent router name when this account is behind a router, so off switches read "<Router> covers <Kind>." instead of "Off: ...". */
+  routerName?: string;
   /** Writes one kind's place; omitted in read-only views. */
   onSwitch?: (kind: RoutingKind, place: AccountPlace) => Promise<void>;
   disabled?: boolean;
@@ -31,6 +33,7 @@ export function UsedForSection({
   accountName,
   biller,
   nameOf,
+  routerName,
   onSwitch,
   disabled,
   machineContent,
@@ -88,7 +91,13 @@ export function UsedForSection({
                   key={row.kind}
                   row={row}
                   on={pending?.kind === row.kind ? pending.on : row.routable}
-                  note={usedForNote(row, pending?.kind === row.kind ? pending.on : row.routable, nameOf)}
+                  note={usedForNote(
+                    row,
+                    pending?.kind === row.kind ? pending.on : row.routable,
+                    (id) => (id === answer.profileId ? undefined : nameOf(id)),
+                    false,
+                    routerName,
+                  )}
                   accountName={accountName}
                   disabled={disabled || pending !== null}
                   onChange={onSwitch ? (on) => change(row, on) : undefined}

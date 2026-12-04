@@ -135,10 +135,7 @@ export function selectDuePreCompactionPinsForCompletedNotice(params: {
   if (params.pins.length === 0) {
     return [];
   }
-  if (params.requestSource === "user") {
-    return [...params.pins];
-  }
-  if (params.requestSource === "agent") {
+  if (params.requestSource === "user" || params.requestSource === "agent") {
     const confirmed = new Set((params.confirmedPins ?? []).map((id) => id.trim()).filter((id) => id.length > 0));
     return params.pins.filter((pin) => !confirmed.has(pin.id));
   }

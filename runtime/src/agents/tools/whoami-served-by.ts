@@ -11,7 +11,7 @@
  *
  * A router account's label is the owner's own email for a sign-in. A trusted agent reads it, as the operator does; a
  * sandboxed session gets the plan and the account's number instead, as `providers` action=list withholds the labels
- * (`providers-router-accounts.ts`, `providers-sandbox-emails.ts`).
+ * (`providers-sandbox-emails.ts`).
  *
  * Never throws: any failure omits the field.
  */

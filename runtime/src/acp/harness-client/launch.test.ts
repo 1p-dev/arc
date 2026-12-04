@@ -110,6 +110,57 @@ describe("harnessAdapterLaunch", () => {
     expect([launch.command, ...launch.args].join(" ")).not.toContain(SECRET);
   });
 
+  it("forwards placeEnv (such as a computer's resolved PATH) on a paired computer without leaking gateway env", () => {
+    const launch = harnessAdapterLaunch({
+      definition: CODEX_HARNESS,
+      cwd: "/home/sam/.player-one/agents/robin",
+      placeEnv: { PATH: "/home/sam/.local/bin:/usr/bin" },
+      sessionEnv: { P1_SEAT_KEY: SECRET },
+      sourceEnv: { PATH: "/gateway/bin", HOME: "/home/node", PLAYER_ONE_STATE_DIR: "/data/state" },
+      onComputer: true,
+    });
+    expect(launch.env.PATH).toBe("/home/sam/.local/bin:/usr/bin");
+    expect(launch.env.HOME).toBeUndefined();
+    expect(launch.env.PLAYER_ONE_STATE_DIR).toBeUndefined();
+    expect(launch.env).toMatchObject({ P1_SEAT_KEY: SECRET, PLAYER_ONE_SHELL: "acp" });
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "prepends $HOME/.local/bin to PATH on local POSIX launches when it exists and is missing",
+    () => {
+      const home = fs.mkdtempSync(path.join(os.tmpdir(), "launch-local-bin-"));
+      try {
+        const localBin = path.posix.join(home, ".local", "bin");
+        // Missing ~/.local/bin leaves PATH unchanged.
+        const before = harnessAdapterLaunch({
+          definition: CLAUDE_HARNESS,
+          cwd: "/w",
+          sourceEnv: { HOME: home, PATH: "/usr/bin:/bin" },
+        });
+        expect(before.env.PATH).toBe("/usr/bin:/bin");
+
+        // Existing ~/.local/bin directory is prepended once.
+        fs.mkdirSync(localBin, { recursive: true });
+        const added = harnessAdapterLaunch({
+          definition: CLAUDE_HARNESS,
+          cwd: "/w",
+          sourceEnv: { HOME: home, PATH: "/usr/bin:/bin" },
+        });
+        expect(added.env.PATH).toBe(`${localBin}:/usr/bin:/bin`);
+
+        // Already present on PATH: not duplicated.
+        const already = harnessAdapterLaunch({
+          definition: CLAUDE_HARNESS,
+          cwd: "/w",
+          sourceEnv: { HOME: home, PATH: `/usr/bin:${localBin}:/bin` },
+        });
+        expect(already.env.PATH).toBe(`/usr/bin:${localBin}:/bin`);
+      } finally {
+        fs.rmSync(home, { recursive: true, force: true });
+      }
+    },
+  );
+
   // Security review of arc/ha-int 60122f12a3, L12: the computer's own CLAUDE_CODE_EXECUTABLE put the MCP servers,
   // filled Vault values included, on claude's command line there.
   it("sends a computer's CLI override empty, since the computer's own environment would otherwise keep it", () => {
