@@ -231,11 +231,7 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
     // When a1 is held not_routable and a8 is routable (a migrated install), routable synced via-account comes first.
     const planMigrated = buildMigratedModelRefPlan({
       store: makeMigratedStore(),
-      defaultPoolAccountOrder: [
-        "anthropic:direct",
-        "anthropic:via:cliproxy:a1",
-        "google-antigravity:via:cliproxy:a8",
-      ],
+      defaultPoolAccountOrder: ["anthropic:direct", "anthropic:via:cliproxy:a1", "google-antigravity:via:cliproxy:a8"],
     });
     expect(planMigrated.chainRefs["cliproxy/claude-opus-5-5"]).toEqual([
       "google-antigravity/claude-opus-5-5",
@@ -393,7 +389,7 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
           },
           models: {
             providers: {
-              cliproxy: { baseUrl: "http://127.0.0.1:8317/v1" },
+              cliproxy: { baseUrl: "http://127.0.0.1:8317/v1", models: [] },
             },
           },
         },
@@ -486,7 +482,7 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
         list: Array<{ id: string; model: { primary: string; fallbacks: string[] } }>;
       };
       tools: { media: { image: { models: Array<{ provider: string; model: string }> } } };
-      models: { providers: { cliproxy: { baseUrl: string } } };
+      models: { providers: { cliproxy: { baseUrl: string; models: unknown[] } } };
     };
     expect(nextConfig.agents.defaults.model).toEqual({
       primary: "google-antigravity/gemini-4-neon-xhigh[high]",
@@ -503,7 +499,7 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
     expect(nextConfig.tools.media.image.models).toEqual([
       { provider: "google-antigravity", model: "gemini-3.1-flash-image" },
     ]);
-    expect(nextConfig.models.providers.cliproxy).toEqual({ baseUrl: "http://127.0.0.1:8317/v1" });
+    expect(nextConfig.models.providers.cliproxy).toEqual({ baseUrl: "http://127.0.0.1:8317/v1", models: [] });
 
     // 5. 1p.db agent_harness rewritten.
     const harness = getAgentHarness("coder-agent");

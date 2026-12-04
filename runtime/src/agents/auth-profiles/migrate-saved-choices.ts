@@ -589,7 +589,7 @@ export function rewriteConfigSavedChoices(
   }
   const next = structuredClone(config);
   const changed = walkConfigNode(next, "", plan, profileMap);
-  return { next, changed };
+  return { next: changed ? next : config, changed };
 }
 
 function shouldSkipGlobalStoresInVitest(): boolean {
