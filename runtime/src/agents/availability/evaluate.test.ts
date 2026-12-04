@@ -717,4 +717,105 @@ describe("agents/availability/evaluateAvailability", () => {
     expect(embedding.reason).toBe("model_not_served_by_account");
     expect(embedding.enabled).toBe(false);
   });
+
+  it("fails closed to not_in_pool when an explicit non-default poolId is missing or unreadable", () => {
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "anthropic:via:cliproxy:a1": makeVirtualCred(),
+      },
+    };
+
+    const unseeded = evaluateAvailability(
+      {
+        kind: "chat",
+        modelRef: { provider: "anthropic", model: "claude-opus-5-5" },
+        poolId: "client-x",
+        caller: "automatic",
+        now: NOW,
+      },
+      emptyDeps({ store, readPool: () => undefined }),
+    );
+    expect(unseeded.reason).toBe("not_in_pool");
+    expect(unseeded.enabled).toBe(false);
+    expect(unseeded.readyProfiles).toEqual([]);
+    expect(unseeded.accounts).toEqual([
+      { profileId: "anthropic:via:cliproxy:a1", status: "not_in_pool", canBill: false },
+    ]);
+
+    const throwing = evaluateAvailability(
+      {
+        kind: "chat",
+        modelRef: { provider: "anthropic", model: "claude-opus-5-5" },
+        poolId: "client-x",
+        caller: "automatic",
+        now: NOW,
+      },
+      emptyDeps({
+        store,
+        readPool: () => {
+          throw new Error("sqlite busy");
+        },
+      }),
+    );
+    expect(throwing.reason).toBe("not_in_pool");
+    expect(throwing.enabled).toBe(false);
+    expect(throwing.readyProfiles).toEqual([]);
+  });
+
+  it("reports billing_hold for a gained non-chat billable kind even when accountYesSince is unset", () => {
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "openai:via:cliproxy:a2": makeVirtualCred({
+          provider: "openai",
+          accountKind: "api",
+          servedModels: ["gpt-image-2"],
+          servedKinds: ["chat", "image-description", "image-generation"],
+          via: {
+            adapter: "cliproxy",
+            connectionProfileId: "cliproxy:default",
+            prefix: "a2",
+            ref: "auth_2",
+            label: "CLIProxyAPI",
+          },
+        }),
+      },
+      // Stored places exist for another non-chat kind, while `image-generation` was gained later
+      // and `accountYesSince` is unset; `placeOfUnstoredKind` holds it for billing consent.
+      accountKindPlaces: {
+        "openai:via:cliproxy:a2": {
+          places: { "image-description": "routable" },
+        },
+      },
+    };
+
+    const agentVerdict = evaluateAvailability(
+      {
+        kind: "image-generation",
+        modelRef: { provider: "openai", model: "gpt-image-2" },
+        caller: "agent",
+        now: NOW,
+      },
+      emptyDeps({ store }),
+    );
+    expect(agentVerdict.reason).toBe("billing_hold");
+    expect(agentVerdict.canBill).toBe(true);
+    expect(agentVerdict.automatic).toBe(false);
+    expect(agentVerdict.pickable).toBe(false);
+    expect(agentVerdict.readyProfiles).toEqual([]);
+
+    const operatorVerdict = evaluateAvailability(
+      {
+        kind: "image-generation",
+        modelRef: { provider: "openai", model: "gpt-image-2" },
+        caller: "operator",
+        now: NOW,
+      },
+      emptyDeps({ store }),
+    );
+    expect(operatorVerdict.reason).toBe("billing_hold");
+    expect(operatorVerdict.pickable).toBe(true);
+    expect(operatorVerdict.readyProfiles).toEqual(["openai:via:cliproxy:a2"]);
+  });
 });

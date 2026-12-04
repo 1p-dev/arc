@@ -100,12 +100,13 @@ export function accountServesOnPlan(
   }
   const store =
     source.store ?? source.loadStore?.() ?? ensureAuthProfileStore(source.agentDir, { allowKeychainPrompt: false });
-  return accountPlanZeroesCost(
-    provider,
-    store?.profiles?.[profileId],
-    accountOwnerBillingSetting(store, profileId),
-    modelId,
-  );
+  const profile = store?.profiles?.[profileId];
+  // Fail closed when a `:via:` profile is absent from the store so a `plan: "always"` catalogue
+  // default can never zero out cost for a deleted/unloaded virtual account.
+  if (isViaProfile && !profile) {
+    return false;
+  }
+  return accountPlanZeroesCost(provider, profile, accountOwnerBillingSetting(store, profileId), modelId);
 }
 
 /**

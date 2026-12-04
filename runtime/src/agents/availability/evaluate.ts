@@ -202,11 +202,10 @@ function resolveActivePool(params: {
   if (existing) {
     return existing;
   }
-  // When `account_pools` is unseeded (no Default Pool row yet), fall back cleanly to
-  // a synthetic Default Pool ordered from legacy `providerOrder` + per-provider `order`.
-  const defaultPool =
-    params.requestedPoolId === DEFAULT_ACCOUNT_POOL_ID ? undefined : safeReadPool(DEFAULT_ACCOUNT_POOL_ID, params.deps);
-  if (!defaultPool) {
+  // Only synthesize the legacy Default Pool fallback when evaluating the built-in Default Pool
+  // on an unseeded store. Any missing or unreadable non-default pool MUST fail closed so an
+  // explicit poolId can never leak across cross-payer pool boundaries.
+  if (params.requestedPoolId === DEFAULT_ACCOUNT_POOL_ID) {
     const accountOrder = buildDefaultPoolAccountOrder({
       providerOrder: safeReadLegacyProviderOrder(params.deps),
       accountOrderByProvider: params.store?.order,
@@ -392,11 +391,12 @@ function buildAccountInput(params: {
 
   const storedPlace = storedAccountPlace(params.store, params.profileId, kind);
   const resolvedPlace = readAccountPlace(params.store, params.profileId, kind, modelId);
+  // `readAccountPlace` only produces `not_routable` when `storedPlace !== "not_routable"`
+  // because a billing hold (`placeOfUnstoredKind` or `placeWithOperatorYes`) demoted the use.
   const billingHold =
     canBill &&
     resolvedPlace === "not_routable" &&
-    (isPlaceStepOpen(params.store, params.profileId) ||
-      (params.store.accountYesSince !== undefined && storedPlace !== "not_routable"));
+    (isPlaceStepOpen(params.store, params.profileId) || storedPlace !== "not_routable");
 
   const modelCooldown = getActiveModelCooldown(params.store, params.profileId, modelId, params.now);
   const credentialExpiresAt = cred.type === "oauth" || cred.type === "token" ? cred.expires : undefined;

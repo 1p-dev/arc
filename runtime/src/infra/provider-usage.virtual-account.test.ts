@@ -357,4 +357,26 @@ describe("provider-usage via virtual account delegation", () => {
     });
     expect(auths[0].virtualAccount).toBeUndefined();
   });
+
+  it("never passes a corrupted :via: profile without a via block to direct api-key usage auth", async () => {
+    mocks.usageKey.mockResolvedValue({ ok: false, linked: false });
+    replaceRuntimeAuthProfileStoreSnapshots([
+      {
+        store: {
+          version: 1,
+          profiles: {
+            "kimi:via:cliproxy:a9": {
+              type: "api_key",
+              provider: "kimi",
+              key: ROUTER_CLIENT_KEY,
+            },
+          },
+        } as AuthProfileStore,
+      },
+    ]);
+
+    const auths = await resolveProviderAuths({ providers: ["kimi"], config: {} });
+    expect(auths).toEqual([]);
+    expect(mocks.usageAuthWithPlugin).not.toHaveBeenCalled();
+  });
 });

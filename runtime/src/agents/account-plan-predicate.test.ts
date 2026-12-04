@@ -95,5 +95,9 @@ describe("accountKindForCredential & accountPlanZeroesCost on virtual accounts (
     ).toBe(true);
     // Even though openai-codex catalogue has plan: "always", a :via: profile with accountKind: "api" fails closed.
     expect(accountServesOnPlan("openai-codex", { profileId: "openai-codex:via:cliproxy:a9" }, { store })).toBe(false);
+    // A missing/deleted :via: profile on a plan: "always" provider also fails closed rather than zeroing cost.
+    expect(accountServesOnPlan("openai-codex", { profileId: "openai-codex:via:cliproxy:missing" }, { store })).toBe(
+      false,
+    );
   });
 });

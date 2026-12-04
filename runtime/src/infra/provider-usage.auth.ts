@@ -21,7 +21,7 @@ import { hasVaultCutoverForProvider } from "../agents/model-auth.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
 import { describeProviderIssue } from "../agents/providers/provider-issue.js";
 import { deriveRouterAccounts, getRouterManagementView } from "../agents/providers/router-management-view.js";
-import type { VirtualAccountVia } from "../agents/providers/virtual-account-adapter.js";
+import { isVirtualAccountProfileId, type VirtualAccountVia } from "../agents/providers/virtual-account-adapter.js";
 import type { AccountKind } from "../canon/account-kind.js";
 import { hasTerminalOAuthRefreshEvidence } from "../canon/availability.js";
 import { resolvePlayerOneStateDir } from "../canon/paths.js";
@@ -131,10 +131,16 @@ export function describeProviderUsageAuthResolutionIssue(params: {
 }
 
 function isDirectApiKeyOrTokenCredential(
+  profileId: string,
   profile: AuthStore["profiles"][string] | undefined,
 ): profile is Extract<AuthStore["profiles"][string], { type: "api_key" | "token" }> {
-  // Never treat a virtual account's router client key as a direct vendor API key.
-  return (profile?.type === "api_key" || profile?.type === "token") && !isVirtualAccountCredential(profile);
+  // Never treat a virtual account's router client key as a direct vendor API key,
+  // even if a malformed `via` block was stripped on store load.
+  return (
+    !isVirtualAccountProfileId(profileId) &&
+    (profile?.type === "api_key" || profile?.type === "token") &&
+    !isVirtualAccountCredential(profile)
+  );
 }
 
 /**
@@ -151,11 +157,12 @@ function resolveProviderApiKeyFromConfigAndStore(params: {
   const normalizedProviderIds = new Set(
     params.providerIds.map((providerId) => normalizeProviderId(providerId)).filter(Boolean),
   );
-  const cred = [...normalizedProviderIds]
+  const match = [...normalizedProviderIds]
     .flatMap((providerId) => listProfilesForProvider(params.state.store, providerId))
     .filter((id) => params.onlyProfileId === undefined || id === params.onlyProfileId)
-    .map((id) => params.state.store.profiles[id])
-    .find(isDirectApiKeyOrTokenCredential);
+    .map((id) => ({ id, cred: params.state.store.profiles[id] }))
+    .find((entry) => isDirectApiKeyOrTokenCredential(entry.id, entry.cred));
+  const cred = match && isDirectApiKeyOrTokenCredential(match.id, match.cred) ? match.cred : undefined;
   if (!cred) {
     return undefined;
   }
@@ -198,7 +205,7 @@ async function resolveProviderApiKeyIncludingRefs(params: {
     .filter((id) => params.onlyProfileId === undefined || id === params.onlyProfileId);
   for (const profileId of profileIds) {
     const profile = params.state.store.profiles[profileId];
-    if (!isDirectApiKeyOrTokenCredential(profile)) {
+    if (!isDirectApiKeyOrTokenCredential(profileId, profile)) {
       continue;
     }
     try {
@@ -558,7 +565,10 @@ async function resolveApiKeyProfileAuths(params: {
   const auths: ProviderAuth[] = [];
   for (const profileId of dedupeProfileIds(listProfilesForProvider(params.state.store, params.provider))) {
     const cred = params.state.store.profiles[profileId];
-    if (!isDirectApiKeyOrTokenCredential(cred) || params.skipScopedKeys?.has(`${params.provider}\u0000${profileId}`)) {
+    if (
+      !isDirectApiKeyOrTokenCredential(profileId, cred) ||
+      params.skipScopedKeys?.has(`${params.provider}\u0000${profileId}`)
+    ) {
       continue;
     }
     const auth = await resolveProviderUsageAuthViaPlugin({
