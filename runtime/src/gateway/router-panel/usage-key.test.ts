@@ -144,8 +144,9 @@ describe("the management key leaves core only for the panel proxy and the two ma
     ]);
     const handers = sourceFiles(path.join(runtimeRoot, "src"))
       .filter((file) => /managementRoot: virtual\.routerRoot/u.test(fs.readFileSync(file, "utf8")))
-      .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"));
-    expect(handers).toEqual(["src/infra/provider-usage.load.ts"]);
+      .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"))
+      .toSorted();
+    expect(handers).toEqual(["src/gateway/server-methods/cooldowns.ts", "src/infra/provider-usage.load.ts"]);
     const rootHanders = sourceFiles(path.join(runtimeRoot, "src"))
       .filter((file) => /(?:routerRoot|managementRoot): key\.routerRoot/u.test(fs.readFileSync(file, "utf8")))
       .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"))
