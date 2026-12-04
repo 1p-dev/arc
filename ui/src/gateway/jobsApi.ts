@@ -31,6 +31,8 @@ import {
   type ProviderUsageWindow,
 } from "./providerUsage";
 export type {
+  ClearAccountCooldownResult,
+  CooldownRouterHold,
   ProviderAccountCooldown,
   ProviderAccountIssue,
   ProviderHealthSummary,
@@ -44,7 +46,7 @@ import {
   type ProviderAccountsMap,
   subscribeProviderAccountsRefresh,
 } from "./providerAccounts";
-export type { ProviderAccount, ProviderAccountsMap, ProviderRouterUpstreamSummary } from "./providerAccounts";
+export type { ProviderAccount, ProviderAccountsMap, VirtualAccountVia } from "./providerAccounts";
 
 type ChatContentBlock = {
   type: string;

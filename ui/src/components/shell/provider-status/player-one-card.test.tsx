@@ -160,12 +160,13 @@ const NO_PLAN_SNAPSHOT: ProviderUsageSnapshot = {
 };
 
 const ROUTER_SNAPSHOT: ProviderUsageSnapshot = {
-  provider: "cliproxy",
-  displayName: "CLIProxyAPI",
-  profileId: "cliproxy:a1",
-  accountLabel: "Claude Code a1",
-  plan: "Claude Code",
-  routerAccountStatus: "active",
+  provider: "anthropic",
+  displayName: "Claude",
+  profileId: "anthropic:via:cliproxy:a1",
+  accountLabel: "Claude Max",
+  plan: "Claude Max",
+  viaLabel: "CLIProxyAPI",
+  status: "active",
   observedAt: NOW,
   lastSuccessAt: NOW,
   windows: [{ label: "5h", usedPercent: 35 }],
@@ -642,10 +643,10 @@ describe("Player One usage card (cpa-key-billing)", () => {
     expect(customHtml).toContain(">AC<");
     expect(customHtml).not.toContain("/grok-logo.png");
 
-    const routerFallbackHtml = renderToStaticMarkup(
-      <ProviderStatusGlyph family="Router" providerId="acme-router" usageKind="router-accounts" />,
+    const customProviderHtml = renderToStaticMarkup(
+      <ProviderStatusGlyph family="Acme Provider" providerId="acme-router" />,
     );
-    expect(routerFallbackHtml).toContain(">AC<");
+    expect(customProviderHtml).toContain(">AC<");
 
     const grokHtml = renderToStaticMarkup(<ProviderStatusGlyph family="Grok" providerId="xai" />);
     expect(grokHtml).toContain("/grok-logo.png");

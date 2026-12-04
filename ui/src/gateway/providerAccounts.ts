@@ -1,7 +1,9 @@
 import type { GatewayClient } from "./client";
+import type { AccountKind } from "@/lib/accountKind";
+import { parseVirtualVia, type VirtualAccountVia } from "@/lib/accountPoolDisplay";
+import { billingPhraseFromWire, type BillingPhrase } from "@/lib/billingPhrase";
 import { parseProviderLinks, type ProviderPageLinks } from "@/lib/provider-links";
-import { parseRouterAccount, type RouterAccountFacts } from "@/lib/routerDerivedAccount";
-export type { RouterAccountFacts };
+export type { VirtualAccountVia };
 
 /**
  * Account identity parsed by the runtime for an OAuth provider (Claude /
@@ -30,8 +32,14 @@ export type ProviderAccount = {
    *  `until` null = until turned back on; otherwise epoch ms. Read it through
    *  `isDisableStanding` -- never by truthiness. */
   disabled?: OperatorAccountDisable;
-  /** Facts from `onboard.status` when this profile was derived from an account behind a router (S6). */
-  routerAccount?: RouterAccountFacts;
+  /** Canonical account kind (`"api" | "subscription" | "included"`), when reported on onboard.status. */
+  accountKind?: AccountKind;
+  /** VirtualAccountAdapter transport binding when this account routes through a router (`via`). */
+  via?: VirtualAccountVia;
+  /** Paid extra usage active on this sign-in (D-1204). */
+  paidExtra?: boolean;
+  /** Billing phrase reported directly on onboard.status, when present. */
+  billingPhrase?: BillingPhrase;
 };
 
 /** Durable operator intent on one account: not to be used, for a time or
@@ -126,24 +134,18 @@ export type ProviderProfileRow = {
   id: string;
   provider: string;
   type?: string;
+  accountKind?: AccountKind;
   customName?: string;
   disabled?: OperatorAccountDisable;
-  routerAccount?: RouterAccountFacts;
+  via?: VirtualAccountVia;
+  paidExtra?: boolean;
+  billingPhrase?: BillingPhrase;
 };
 
 /** Static usage kind declared by a provider's plugin manifest (`providerUsage[id].usageKind`) on `onboard.status`. */
 export type ProviderUsageKindMeta = {
-  usageKind: "router-accounts" | "cpa-key-billing";
+  usageKind: "cpa-key-billing";
   displayName: string;
-};
-
-/** Cached upstream family summary behind a linked router, matching B-2/B-3 (`RouterUpstreamInfo`). */
-export type ProviderRouterUpstreamSummary = {
-  id: string;
-  company: string;
-  kind: "subscription" | "api" | "included" | "unknown";
-  label: string;
-  plan?: string;
 };
 
 export type ProviderAccountsMap = {
@@ -154,9 +156,6 @@ export type ProviderAccountsMap = {
   /** Static usage kind and display label declared by configured, enabled providers on onboard.status
    *  (keyed by lowercased provider id), so the header keeps a placeholder tile before usage.status answers. */
   usageKinds?: Record<string, ProviderUsageKindMeta>;
-  /** Cached upstream families behind each enabled linked router (keyed by lowercased provider id),
-   *  from the same `router-upstreams` source as the model picker, for per-family placeholder tiles. */
-  routerUpstreams?: Record<string, ProviderRouterUpstreamSummary[]>;
   /** Every configured AND operator-enabled provider id from onboard.status
    *  (incl. keyless/local ones like `ollama`/`cloud-ollama` and api-key ones
    *  like `xai`), regardless of whether it has a parsed account. Used to decide
@@ -190,9 +189,6 @@ export type ProviderAccountsMap = {
    *  only https URLs remain. Read by the status links (`providerStatusUrl`)
    *  and the provider panel. */
   catalogueLinks?: Record<string, ProviderPageLinks>;
-  /** Per-profile page links for derived router accounts (`cliproxy:aN` -> upstream provider's links), kept
-   *  separate from provider-keyed `catalogueLinks` so sibling upstream types behind one router never collide. */
-  catalogueLinksByProfile?: Record<string, ProviderPageLinks>;
 };
 
 type OnboardProvider = {
@@ -201,6 +197,7 @@ type OnboardProvider = {
   source?: string;
   type?: string;
   account?: ProviderAccount;
+  accountKind?: AccountKind;
   customName?: string;
   disabled?: OperatorAccountDisable;
   /** The operator switched this row's whole PROVIDER off (providers store
@@ -215,13 +212,15 @@ type OnboardProvider = {
   /** The provider's catalogue page links, attached by the gateway. */
   catalogueLinks?: unknown;
   /** Static usage kind from the provider's manifest, attached by onboard.status. */
-  usageKind?: "router-accounts" | "cpa-key-billing";
+  usageKind?: "cpa-key-billing";
   /** Display label for that usage tile, attached beside `usageKind`. */
   usageLabel?: string;
-  /** Cached upstream families behind a linked router, attached by onboard.status. */
-  routerUpstreams?: ProviderRouterUpstreamSummary[];
-  /** Router-derived account metadata attached by onboard.status (S6). */
-  routerAccount?: unknown;
+  /** Generic VirtualAccountAdapter transport binding attached by onboard.status. */
+  via?: unknown;
+  /** Paid extra usage flag attached by onboard.status (D-1204). */
+  paidExtra?: boolean;
+  /** Billing phrase attached by onboard.status. */
+  billingPhrase?: unknown;
 };
 
 // onboard.status reads from disk (plus a cooldown-guarded backfill), so it's
@@ -263,7 +262,6 @@ const EMPTY_ACCOUNTS: ProviderAccountsMap = {
   byProfile: {},
   profiles: {},
   usageKinds: {},
-  routerUpstreams: {},
   providerIds: [],
   switchedOffProviders: [],
   accountOrder: {},
@@ -300,26 +298,21 @@ export async function loadProviderAccounts(
         const byProfile: Record<string, ProviderAccount> = {};
         const profiles: Record<string, ProviderProfileRow> = {};
         const usageKinds: Record<string, ProviderUsageKindMeta> = {};
-        const routerUpstreams: Record<string, ProviderRouterUpstreamSummary[]> = {};
         const providerIds: string[] = [];
         const catalogueAccounts: Record<string, unknown> = {};
         const catalogueLinks: Record<string, ProviderPageLinks> = {};
-        const catalogueLinksByProfile: Record<string, ProviderPageLinks> = {};
         for (const p of providers) {
-          const routerAccount = parseRouterAccount(p.routerAccount);
+          const via = parseVirtualVia(p.via);
+          const billingPhrase = billingPhraseFromWire(p.billingPhrase);
           const links = parseProviderLinks(p.catalogueLinks);
-          if (routerAccount) {
-            if (links && p.id) catalogueLinksByProfile[p.id] = links;
-          } else {
-            if (p.catalogueAccount !== undefined) {
-              for (const id of [p.provider, p.canonicalProvider]) {
-                if (id) catalogueAccounts[id.toLowerCase()] = p.catalogueAccount;
-              }
+          if (p.catalogueAccount !== undefined) {
+            for (const id of [p.provider, p.canonicalProvider]) {
+              if (id) catalogueAccounts[id.toLowerCase()] = p.catalogueAccount;
             }
-            if (links) {
-              for (const id of [p.provider, p.canonicalProvider]) {
-                if (id) catalogueLinks[id.toLowerCase()] = links;
-              }
+          }
+          if (links) {
+            for (const id of [p.provider, p.canonicalProvider]) {
+              if (id) catalogueLinks[id.toLowerCase()] = links;
             }
           }
           // Record EVERY configured provider id (even keyless/account-less ones),
@@ -339,33 +332,36 @@ export async function loadProviderAccounts(
               id: p.id,
               provider: p.provider,
               ...(p.type ? { type: p.type } : {}),
+              ...(p.accountKind ? { accountKind: p.accountKind } : {}),
               ...(p.customName ? { customName: p.customName } : {}),
               ...(p.disabled ? { disabled: p.disabled } : {}),
-              ...(routerAccount ? { routerAccount } : {}),
+              ...(via ? { via } : {}),
+              ...(p.paidExtra === true ? { paidExtra: true } : {}),
+              ...(billingPhrase ? { billingPhrase } : {}),
             };
           }
-          if (p.provider && (p.usageKind === "cpa-key-billing" || p.usageKind === "router-accounts")) {
+          if (p.provider && p.usageKind === "cpa-key-billing") {
             const key = p.provider.toLowerCase();
             if (!usageKinds[key]) {
               usageKinds[key] = { usageKind: p.usageKind, displayName: p.usageLabel ?? p.provider };
             }
-            if (Array.isArray(p.routerUpstreams) && p.routerUpstreams.length > 0 && !routerUpstreams[key]) {
-              routerUpstreams[key] = p.routerUpstreams;
-            }
           }
-          if (!p.account && !p.customName && !routerAccount) continue;
+          if (!p.account && !p.customName && !via) continue;
           // Tag the account with its profile id (onboard's per-profile entry id)
           // and provider so a chip can be matched back to it.
           const account: ProviderAccount = {
             ...(p.account ?? {
-              profileSource: p.type === "oauth" ? "oauth" : "api_key",
+              profileSource: p.type === "oauth" || p.accountKind === "subscription" ? "oauth" : "api_key",
               fetchedAt: 0,
             }),
             provider: p.provider,
             profileId: p.id,
             customName: p.customName,
             disabled: p.disabled,
-            ...(routerAccount ? { routerAccount } : {}),
+            ...(p.accountKind ? { accountKind: p.accountKind } : {}),
+            ...(via ? { via } : {}),
+            ...(p.paidExtra === true ? { paidExtra: true } : {}),
+            ...(billingPhrase ? { billingPhrase } : {}),
           };
           // byProfile keeps EVERY account (the per-chip join source).
           byProfile[p.id] = account;
@@ -376,20 +372,17 @@ export async function loadProviderAccounts(
         }
         for (const off of switchedOff) {
           delete usageKinds[off];
-          delete routerUpstreams[off];
         }
         const data: ProviderAccountsMap = {
           byProvider,
           byProfile,
           profiles,
           usageKinds,
-          routerUpstreams,
           providerIds: providerIds.filter((id) => !switchedOff.has(id.toLowerCase())),
           switchedOffProviders: [...switchedOff],
           accountOrder,
           catalogueAccounts,
           catalogueLinks,
-          catalogueLinksByProfile,
         };
         cache = { data, fetchedAt: Date.now() };
         return data;
