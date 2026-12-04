@@ -28,7 +28,9 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { profileRoutabilityOfKind, providerRoutability, storedProfileCanBill } from "../auth-profiles/routability.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
+import { virtualAccountServesModel } from "../auth-profiles/virtual-account-fields.js";
 import { modelKey } from "../model-key.js";
+import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { noteNeedsOk } from "./consent-held.js";
 import { readModelSwitches } from "./store.js";
 
@@ -92,8 +94,23 @@ export function chatAccountFactsFromStore(store: AuthProfileStore | null, now?: 
   if (!store) {
     return { accountReason: () => undefined, accountCanBill: () => true };
   }
-  const named = (row: ChatRow): string | undefined =>
-    row.profileId && store.profiles?.[row.profileId] ? row.profileId : undefined;
+  const named = (row: ChatRow): { specified: boolean; profileId?: string } => {
+    const requested = row.profileId?.trim();
+    if (!requested) {
+      return { specified: false };
+    }
+    const cred = store.profiles?.[requested];
+    if (!cred) {
+      return { specified: true };
+    }
+    if (normalizeProviderIdForAuth(cred.provider) !== normalizeProviderIdForAuth(row.provider)) {
+      return { specified: true };
+    }
+    if (row.model && !virtualAccountServesModel(cred, row.model)) {
+      return { specified: true };
+    }
+    return { specified: true, profileId: requested };
+  };
   const byRow = new Map<string, ReturnType<typeof providerRoutability>>();
   const providerAnswer = (provider: string, model?: string) => {
     const cacheKey = `${provider}\u0000${model ?? ""}`;
@@ -106,11 +123,14 @@ export function chatAccountFactsFromStore(store: AuthProfileStore | null, now?: 
   };
   return {
     accountReason: (row) => {
-      const profileId = named(row);
-      if (profileId) {
+      const target = named(row);
+      if (target.specified) {
+        if (!target.profileId) {
+          return "placed_not_routable";
+        }
         const answer = profileRoutabilityOfKind({
           store,
-          profileId,
+          profileId: target.profileId,
           kind: "chat",
           ...(row.model ? { modelId: row.model } : {}),
         });
@@ -120,9 +140,12 @@ export function chatAccountFactsFromStore(store: AuthProfileStore | null, now?: 
       return answer.routable ? undefined : answer.reason;
     },
     accountCanBill: (row) => {
-      const profileId = named(row);
-      if (profileId) {
-        return storedProfileCanBill(store, profileId, row.model);
+      const target = named(row);
+      if (target.specified) {
+        if (!target.profileId) {
+          return true;
+        }
+        return storedProfileCanBill(store, target.profileId, row.model);
       }
       const answer = providerAnswer(row.provider, row.model);
       return answer.routable ? true : answer.canBill;

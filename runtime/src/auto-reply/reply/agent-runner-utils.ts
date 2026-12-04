@@ -119,6 +119,7 @@ export function resolveModelFallbackOptions(run: FollowupRun["run"]) {
     provider: run.provider,
     model: run.model,
     ...(run.pickedModel ? { pickedModel: true } : {}),
+    ...(run.primaryAllowedProfileIds ? { primaryAllowedProfileIds: run.primaryAllowedProfileIds } : {}),
     agentDir: run.agentDir,
     fallbacksOverride: resolveRunModelFallbacksOverride({
       cfg: run.config,

@@ -59,6 +59,7 @@ import {
   resolveAgentWorkspaceDir,
 } from "../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
+import { parsePinnedModelOverride, resolvePayerAffinityProfiles } from "../agents/auth-profiles/payer-affinity.js";
 import { settleSessionAccountForTurn } from "../agents/auth-profiles/place-moving-session.js";
 import { resolveProviderScopedAuthProfile } from "../agents/auth-profiles/provider-scope.js";
 import { askAutoBeforeTurn } from "../agents/auto-model/ask.js";
@@ -529,6 +530,7 @@ function runAgentAttempt(params: {
   storePath?: string;
   sessionGenerationWriteGuard: SessionGenerationWriteGuard;
   allowTransientCooldownProbe?: boolean;
+  allowedProfileIds?: readonly string[];
 }) {
   const effectivePrompt = params.body;
   const bootstrapPromptWarningSignaturesSeen = resolveBootstrapWarningSignaturesSeen(
@@ -688,12 +690,18 @@ function runAgentAttempt(params: {
     });
   }
 
-  const authProfile = resolveProviderScopedAuthProfile({
+  const rawAuthProfile = resolveProviderScopedAuthProfile({
     provider: params.providerOverride,
     primaryProvider: params.authProfileProvider,
     authProfileId: params.sessionEntry?.authProfileOverride,
     authProfileIdSource: params.sessionEntry?.authProfileOverrideSource,
   });
+  const authProfile =
+    params.allowedProfileIds &&
+    params.allowedProfileIds.length > 0 &&
+    (!rawAuthProfile.authProfileId || !params.allowedProfileIds.includes(rawAuthProfile.authProfileId))
+      ? { authProfileId: params.allowedProfileIds[0], authProfileIdSource: rawAuthProfile.authProfileIdSource }
+      : rawAuthProfile;
 
   // The one entry-point resolver: this run's exec elevation comes from the
   // SESSION's owner, resolved from the session and never from how the message
@@ -784,6 +792,7 @@ function runAgentAttempt(params: {
     fallbackTransition: params.fallbackTransition,
     preDispatchFallbackTransition: params.preDispatchFallbackTransition,
     ...authProfile,
+    ...(params.allowedProfileIds !== undefined ? { allowedProfileIds: params.allowedProfileIds } : {}),
     thinkLevel: params.resolvedThinkLevel,
     verboseLevel: params.resolvedVerboseLevel,
     timeoutMs: resolveEmbeddedAgentRunTimeoutMs(params.opts.lane, params.timeoutMs, params.sessionAgentId),
@@ -2033,7 +2042,8 @@ async function agentCommandInternalAdmitted(
     if (sessionEntry && sessionStore && sessionKey && shouldApplyStoredOverride) {
       const entry = sessionEntry;
       const overrideProvider = sessionEntry.providerOverride?.trim() || defaultProvider;
-      const overrideModel = sessionEntry.modelOverride?.trim();
+      const rawOverrideModel = sessionEntry.modelOverride?.trim();
+      const overrideModel = rawOverrideModel ? parsePinnedModelOverride(rawOverrideModel).model : undefined;
       const normalizedOverride = overrideModel ? modelRefFor(overrideProvider, overrideModel, cfg) : null;
       if (normalizedOverride) {
         const key = modelKey(normalizedOverride.provider, normalizedOverride.model);
@@ -2143,7 +2153,12 @@ async function agentCommandInternalAdmitted(
     }
 
     const storedProviderOverride = sessionEntry?.providerOverride?.trim();
-    const storedModelOverride = sessionEntry?.modelOverride?.trim();
+    const rawStoredModelOverride = sessionEntry?.modelOverride?.trim();
+    const parsedStoredModelOverride = rawStoredModelOverride
+      ? parsePinnedModelOverride(rawStoredModelOverride)
+      : undefined;
+    const storedModelOverride = parsedStoredModelOverride?.model;
+    const storedPinProfileId = parsedStoredModelOverride?.profileId;
     // A pin with no provider and no route to read it against resolves through
     // the catalogue; one that names no single model is not applied.
     const normalizedStored =
@@ -2330,7 +2345,28 @@ async function agentCommandInternalAdmitted(
     // gone cold, on an account past its stop point, may move now for free
     // (part 6), but never while a run is active for the session: its requests
     // keep the cache warm though the row's last turn is old.
-    if (sessionEntry && !voiceRouteOverridesSessionModel && sessionStore && sessionKey) {
+    const pinRan = normalizedStored
+      ? !hasExplicitRunOverride && provider === normalizedStored.provider && model === normalizedStored.model
+      : false;
+    const primaryAllowedProfileIds = (() => {
+      if (hasExplicitRunOverride) {
+        return undefined;
+      }
+      if (pinRan && storedPinProfileId) {
+        return resolvePayerAffinityProfiles({
+          store: ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }),
+          profileId: storedPinProfileId,
+          provider,
+          modelId: model,
+          includeSameConnectionSiblings: true,
+        });
+      }
+      if (!pinRan && route.primaryProfileId) {
+        return [route.primaryProfileId];
+      }
+      return undefined;
+    })();
+    if (sessionEntry && !voiceRouteOverridesSessionModel && sessionStore && sessionKey && !primaryAllowedProfileIds) {
       const runActive = Boolean(sessionEntry.sessionId && isEmbeddedPiRunActive(sessionEntry.sessionId));
       const placed = settleSessionAccountForTurn({
         entry: sessionEntry,
@@ -2356,9 +2392,6 @@ async function agentCommandInternalAdmitted(
     // One line for the model this turn starts on and what decided it
     // (agents/routing/decision-log.ts): a model the caller named, the chat's
     // pin and who pinned it, a live voice route over the pin, or the route.
-    const pinRan = normalizedStored
-      ? !hasExplicitRunOverride && provider === normalizedStored.provider && model === normalizedStored.model
-      : false;
     logModelRouteDecision({
       path: "turn",
       ...(sessionKey ? { session: sessionKey } : {}),
@@ -2631,6 +2664,7 @@ async function agentCommandInternalAdmitted(
         model,
         // The chat's own pin rotates through every account that serves it before another model (T-15b94974f8f3).
         ...(pinRan ? { pickedModel: true } : {}),
+        ...(primaryAllowedProfileIds ? { primaryAllowedProfileIds } : {}),
         ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
         runId,
         agentDir,
@@ -2718,6 +2752,7 @@ async function agentCommandInternalAdmitted(
             storePath,
             sessionGenerationWriteGuard,
             allowTransientCooldownProbe: runOptions?.allowTransientCooldownProbe,
+            ...(runOptions?.allowedProfileIds !== undefined ? { allowedProfileIds: runOptions.allowedProfileIds } : {}),
             onAgentEvent: (evt) => {
               // Track lifecycle end for fallback emission below.
               if (

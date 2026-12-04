@@ -95,6 +95,14 @@ export function resolveMigratedSessionModelPin(
   }
 
   const migratedProfile = rawProfile ? resolveMigratedProfile(rawProfile) : undefined;
+  const oldProvider = normalizeProviderIdForAuth(parseModelRef(fromRef)?.provider ?? "");
+  const rawProfileColon = rawProfile ? rawProfile.indexOf(":") : -1;
+  const rawProfileProvider =
+    rawProfile && rawProfileColon > 0 ? normalizeProviderIdForAuth(rawProfile.slice(0, rawProfileColon)) : undefined;
+  const isParentConnectionPin = Boolean(
+    rawProfile && !migratedProfile && rawProfileProvider && oldProvider && rawProfileProvider === oldProvider,
+  );
+
   let toRef: string | undefined;
   if (migratedProfile) {
     const viaMatch = /:via:[^:]+:([^:]+)$/u.exec(migratedProfile);
@@ -103,12 +111,19 @@ export function resolveMigratedSessionModelPin(
     if (viaPrefix && parsedFrom) {
       toRef = resolveMigratedModelRef(`${parsedFrom.provider}/${viaPrefix}/${parsedFrom.model}`);
     }
+    toRef ??= resolveMigratedModelRef(fromRef);
+  } else if (isParentConnectionPin && rawProfile) {
+    // Require an exact connection-scoped mapping (`cliproxy/<model>@cliproxy:default`) so a
+    // second router connection with the same provider can never hijack this pin.
+    toRef = resolveMigratedModelRef(`${fromRef}@${rawProfile}`);
+  } else {
+    toRef = resolveMigratedModelRef(fromRef);
   }
-  toRef ??= resolveMigratedModelRef(fromRef);
   if (!toRef) {
     return undefined;
   }
-  const target = parseModelRef(toRef);
+  const { model: targetBare, profile: targetProfile } = splitTrailingAuthProfile(toRef);
+  const target = parseModelRef(targetBare);
   if (!target) {
     return undefined;
   }
@@ -117,14 +132,18 @@ export function resolveMigratedSessionModelPin(
   if (rawProfile) {
     if (migratedProfile) {
       nextProfile = migratedProfile;
-    } else {
-      const colon = rawProfile.indexOf(":");
-      const profileProvider = colon > 0 ? normalizeProviderIdForAuth(rawProfile.slice(0, colon)) : undefined;
-      const oldProvider = normalizeProviderIdForAuth(parseModelRef(fromRef)?.provider ?? "");
-      if (profileProvider && oldProvider && profileProvider === oldProvider) {
-        nextProfile = undefined;
+    } else if (isParentConnectionPin) {
+      // Never drop a parent-connection pin to a bare `upstream/model` ref: either carry the
+      // resolved `:via:` account constraint or leave the pin untouched.
+      if (!targetProfile) {
+        return undefined;
       }
+      nextProfile = targetProfile;
     }
+  } else if (targetProfile) {
+    // Carry the migrated `:via:` account pin so same-upstream direct or other-router accounts
+    // can never be selected in place of the source router connection.
+    nextProfile = targetProfile;
   }
 
   const baseAfterModel = combinedShape ? `${target.provider}/${target.model}` : target.model;
@@ -140,7 +159,7 @@ export function resolveMigratedSessionModelPin(
     afterProvider,
     afterModel,
     fromRef,
-    toRef: `${target.provider}/${target.model}`,
+    toRef: nextProfile ? `${target.provider}/${target.model}@${nextProfile}` : `${target.provider}/${target.model}`,
   };
 }
 

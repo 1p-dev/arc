@@ -74,6 +74,8 @@ export interface SelectAuthProfileParams {
   routableFor?: RoutableKind;
   /** A coding harness's own list: the only accounts to choose among, in its order (`AuthProfileOrderParams.listed`). */
   listed?: readonly string[];
+  /** Hard payer-affinity allowlist (`AuthProfileOrderParams.allowedProfiles`). */
+  allowedProfiles?: readonly string[];
   /**
    * Where a session goes when it must leave its preferred account (account placement, part 6): given the healthy
    * accounts left, in order, it returns the one to take (the placer, counting recent placements), so the sessions one
@@ -111,6 +113,7 @@ export function selectAuthProfile(params: SelectAuthProfileParams): AccountSelec
     allowCooldownProbe = false,
     routableFor,
     listed,
+    allowedProfiles,
     chooseMove,
     modelId,
     poolId,
@@ -128,6 +131,7 @@ export function selectAuthProfile(params: SelectAuthProfileParams): AccountSelec
     provider,
     now: ts,
     ...(listed ? { listed } : {}),
+    ...(allowedProfiles !== undefined ? { allowedProfiles } : {}),
     ...(modelId ? { modelId } : {}),
     ...(poolId ? { poolId } : {}),
     ...(routableFor

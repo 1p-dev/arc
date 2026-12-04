@@ -1,3 +1,4 @@
+import { parsePinnedModelOverride } from "../../agents/auth-profiles/payer-affinity.js";
 import { clearSessionAuthProfileOverride } from "../../agents/auth-profiles/session-override.js";
 import { resolveContextTokensForModel } from "../../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
@@ -50,6 +51,8 @@ type ModelSelectionState = {
   route?: ResolvedRoute;
   /** The run is on the chat's own pin (its own or a thread parent's), not on a route's row (T-15b94974f8f3). */
   pinned?: boolean;
+  /** Optional hard payer-affinity profile ID carried on the stored pin or route primary. */
+  pinnedProfileId?: string;
 };
 
 function shouldLogModelSelectionTiming(): boolean {
@@ -365,7 +368,8 @@ export async function createModelSelectionState(params: {
 
   if (sessionEntry && sessionStore && sessionKey && hasStoredOverride) {
     const overrideProvider = sessionEntry.providerOverride?.trim() || defaultProvider;
-    const overrideModel = sessionEntry.modelOverride?.trim();
+    const rawOverrideModel = sessionEntry.modelOverride?.trim();
+    const overrideModel = rawOverrideModel ? parsePinnedModelOverride(rawOverrideModel).model : undefined;
     // A pin with no provider, and no route default to read it against, is read
     // through the catalogue; one that names no single model is left alone here.
     const normalizedOverride = overrideModel ? modelRefFor(overrideProvider, overrideModel, cfg) : null;
@@ -411,13 +415,21 @@ export async function createModelSelectionState(params: {
   // the regular session/parent model override behavior.
   const skipStoredOverride = params.hasResolvedSentryModelOverride === true;
   let pinRan = false;
+  let pinnedProfileId: string | undefined;
   if (storedOverride?.model && !skipStoredOverride) {
-    const normalizedStoredOverride = modelRefFor(storedOverride.provider || defaultProvider, storedOverride.model, cfg);
+    const parsedStored = parsePinnedModelOverride(storedOverride.model);
+    const normalizedStoredOverride = parsedStored.model
+      ? modelRefFor(storedOverride.provider || defaultProvider, parsedStored.model, cfg)
+      : null;
     if (normalizedStoredOverride && pinIsAdmitted(normalizedStoredOverride)) {
       provider = normalizedStoredOverride.provider;
       model = normalizedStoredOverride.model;
       pinRan = true;
+      pinnedProfileId = parsedStored.profileId;
     }
+  }
+  if (!pinRan && params.route?.primaryProfileId) {
+    pinnedProfileId = params.route.primaryProfileId;
   }
 
   if (sessionEntry && sessionStore && sessionKey && sessionEntry.authProfileOverride) {
@@ -519,6 +531,7 @@ export async function createModelSelectionState(params: {
     needsModelCatalog,
     route: params.route,
     ...(pinRan ? { pinned: true } : {}),
+    ...(pinnedProfileId ? { pinnedProfileId } : {}),
   };
 }
 

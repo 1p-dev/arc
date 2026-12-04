@@ -237,13 +237,19 @@ describe("migrate-virtual-accounts: atomic customer-install migration & billing 
       "cliproxy:a8": "google-antigravity:via:cliproxy:a8",
     });
 
-    // Unambiguous model refs canonicalize 1:1 (e.g. gemini-4-neon-xhigh -> google-antigravity/gemini-4-neon),
+    // Unambiguous model refs canonicalize 1:1 with payer-pinned `@<viaProfileId>`,
     // and multi-upstream pooled refs (claude-sonnet-5-5 served by anthropic a1 + google-antigravity a8)
     // map single-ref slots to the first routable synced via-account in Default Pool order (a1 -> anthropic).
-    expect(res.migratedModelRefs["cliproxy/gemini-4-neon-xhigh"]).toBe("google-antigravity/gemini-4-neon");
-    expect(res.migratedModelRefs["cliproxy/gpt-6.2-sol"]).toBe("openai-codex/gpt-6.2-sol");
-    expect(res.migratedModelRefs["cliproxy/a1/claude-sonnet-5-5"]).toBe("anthropic/claude-sonnet-5-5");
-    expect(res.migratedModelRefs["cliproxy/claude-sonnet-5-5"]).toBe("anthropic/claude-sonnet-5-5");
+    expect(res.migratedModelRefs["cliproxy/gemini-4-neon-xhigh"]).toBe(
+      "google-antigravity/gemini-4-neon@google-antigravity:via:cliproxy:a8",
+    );
+    expect(res.migratedModelRefs["cliproxy/gpt-6.2-sol"]).toBe("openai-codex/gpt-6.2-sol@openai-codex:via:cliproxy:a6");
+    expect(res.migratedModelRefs["cliproxy/a1/claude-sonnet-5-5"]).toBe(
+      "anthropic/claude-sonnet-5-5@anthropic:via:cliproxy:a1",
+    );
+    expect(res.migratedModelRefs["cliproxy/claude-sonnet-5-5"]).toBe(
+      "anthropic/claude-sonnet-5-5@anthropic:via:cliproxy:a1",
+    );
 
     // Verify auth-profiles.json state carried forward.
     const store = readStore();
@@ -293,24 +299,32 @@ describe("migrate-virtual-accounts: atomic customer-install migration & billing 
       out: ["google-antigravity:via:cliproxy:a8"],
     });
 
-    // routing_rules, routing_lists, and default canonicalized (multi-upstream pooled ref expands in Default Pool order).
+    // routing_rules, routing_lists, and default canonicalized with payer-pinned `@<viaProfileId>` entries.
     const table = readRoutingTable();
     expect(table.default).toEqual({
       models: [
-        "google-antigravity/gemini-4-neon",
-        "anthropic/claude-sonnet-5-5",
-        "google-antigravity/claude-sonnet-5-5",
+        "google-antigravity/gemini-4-neon@google-antigravity:via:cliproxy:a8",
+        "anthropic/claude-sonnet-5-5@anthropic:via:cliproxy:a1",
+        "google-antigravity/claude-sonnet-5-5@google-antigravity:via:cliproxy:a8",
       ],
     });
-    expect(table.lists?.main?.models).toEqual(["google-antigravity/gemini-4-neon", "openai-codex/gpt-6.2-sol"]);
+    expect(table.lists?.main?.models).toEqual([
+      "google-antigravity/gemini-4-neon@google-antigravity:via:cliproxy:a8",
+      "openai-codex/gpt-6.2-sol@openai-codex:via:cliproxy:a6",
+    ]);
     expect(table.rules?.[0]?.use).toEqual({
-      models: ["google-antigravity/gemini-4-neon", "anthropic/claude-sonnet-5-5"],
+      models: [
+        "google-antigravity/gemini-4-neon@google-antigravity:via:cliproxy:a8",
+        "anthropic/claude-sonnet-5-5@anthropic:via:cliproxy:a1",
+      ],
     });
 
     // Redirect tables populated for lazy O(1) session point reads.
     expect(lookupMigratedProfile("cliproxy:a1")).toBe("anthropic:via:cliproxy:a1");
     expect(lookupMigratedProfile("cliproxy:a6")).toBe("openai-codex:via:cliproxy:a6");
-    expect(lookupMigratedModelRef("cliproxy/gemini-4-neon-xhigh")).toBe("google-antigravity/gemini-4-neon");
+    expect(lookupMigratedModelRef("cliproxy/gemini-4-neon-xhigh")).toBe(
+      "google-antigravity/gemini-4-neon@google-antigravity:via:cliproxy:a8",
+    );
 
     // Idempotent marker written and second run is a strict no-op.
     expect(readVirtualAccountMigrationMarker()).toEqual({ version: 1, completedAt: NOW, migratedCount: 3 });
@@ -501,7 +515,9 @@ describe("migrate-virtual-accounts: atomic customer-install migration & billing 
     const res = await migrateVirtualAccountsIfNeeded({ agentDir, skipLiveRead: true, now: () => NOW });
     expect(res.status).toBe("migrated");
     expect(res.migratedProfiles).toEqual({ "cliproxy:a8": "google-antigravity:via:cliproxy:a8" });
-    expect(res.migratedModelRefs["cliproxy/gemini-4-neon-xhigh"]).toBe("google-antigravity/gemini-4-neon");
+    expect(res.migratedModelRefs["cliproxy/gemini-4-neon-xhigh"]).toBe(
+      "google-antigravity/gemini-4-neon@google-antigravity:via:cliproxy:a8",
+    );
   });
 
   it("buildUnambiguousMigratedModelRefs excludes models served by multiple upstream providers", () => {

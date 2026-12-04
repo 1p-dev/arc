@@ -8,7 +8,9 @@ import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "..
 import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import { redirectMigratedSessionModelPin } from "../../sessions/migrated-model-pin.js";
 import { settleOffPathEntryWrites } from "../../sessions/off-path-entry-writes.js";
+import { reconcileSessionModelPinDetailed } from "../../sessions/reconcile-model-pin.js";
 import { defaultAgentHarnessRow, getAgentHarness, setAgentHarness } from "../agent-harness/store.js";
+import { runWithModelFallback } from "../model-fallback.js";
 import type { VirtualAccountSnapshot } from "../providers/virtual-account-adapter.js";
 import {
   clearVirtualAccountMigrationMarkerForTests,
@@ -17,8 +19,10 @@ import {
   writeMigratedModelRefs,
   writeMigratedProfiles,
   writeVirtualAccountMigrationMarker,
+  writeVirtualAccountSavedChoicesMarker,
 } from "../routing/migration-redirects.js";
 import { readAccountPool, writeAccountPool } from "../routing/pools-store.js";
+import { resolveRoute } from "../routing/router.js";
 import {
   closeRoutingStore,
   openRoutingStoreHandle,
@@ -36,8 +40,10 @@ import {
 import {
   migrateVirtualAccountsIfNeeded,
   resetVirtualAccountMigrationForTests,
+  ROUTER_SAVED_CHOICES_REPAIR_PENDING_KEY,
   ROUTER_UNPINNED_DEFAULT_OFF_KEY,
 } from "./migrate-virtual-accounts.js";
+import { selectAuthProfile } from "./select.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "./store.js";
 import type { AuthProfileStore, VirtualAccountCredential } from "./types.js";
 
@@ -219,13 +225,12 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
         profileMap,
       ),
     ).toEqual([
-      "google-antigravity/gemini-4-neon-xhigh[high]",
-      "google-antigravity/gemini-4-carbon[high]",
-      "anthropic/claude-opus-5-5[xhigh]",
-      "google-antigravity/claude-opus-5-5[xhigh]",
       "google-antigravity/gemini-4-neon-xhigh@google-antigravity:via:cliproxy:a8[high]",
-      "anthropic/claude-opus-5-5@anthropic:via:cliproxy:a1[high]",
+      "google-antigravity/gemini-4-carbon@google-antigravity:via:cliproxy:a8[high]",
+      "anthropic/claude-opus-5-5@anthropic:via:cliproxy:a1[xhigh]",
+      "google-antigravity/claude-opus-5-5@google-antigravity:via:cliproxy:a8[xhigh]",
       "cliproxy/no-such-model[high]",
+      "anthropic/claude-opus-5-5[high]",
     ]);
 
     // When a1 is held not_routable and a8 is routable (a migrated install), routable synced via-account comes first.
@@ -234,10 +239,12 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
       defaultPoolAccountOrder: ["anthropic:direct", "anthropic:via:cliproxy:a1", "google-antigravity:via:cliproxy:a8"],
     });
     expect(planMigrated.chainRefs["cliproxy/claude-opus-5-5"]).toEqual([
-      "google-antigravity/claude-opus-5-5",
-      "anthropic/claude-opus-5-5",
+      "google-antigravity/claude-opus-5-5@google-antigravity:via:cliproxy:a8",
+      "anthropic/claude-opus-5-5@anthropic:via:cliproxy:a1",
     ]);
-    expect(planMigrated.singleRefs["cliproxy/claude-opus-5-5"]).toBe("google-antigravity/claude-opus-5-5");
+    expect(planMigrated.singleRefs["cliproxy/claude-opus-5-5"]).toBe(
+      "google-antigravity/claude-opus-5-5@google-antigravity:via:cliproxy:a8",
+    );
 
     // Same accounts, same payer: when only google-antigravity via-account serves claude-opus-5-5 on the router,
     // a direct anthropic:direct account in auth-profiles.json MUST NEVER be added to the expansion.
@@ -247,7 +254,9 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
       store: antigravityOnlyStore,
       defaultPoolAccountOrder: ["anthropic:direct", "google-antigravity:via:cliproxy:a8"],
     });
-    expect(planAgOnly.chainRefs["cliproxy/claude-opus-5-5"]).toEqual(["google-antigravity/claude-opus-5-5"]);
+    expect(planAgOnly.chainRefs["cliproxy/claude-opus-5-5"]).toEqual([
+      "google-antigravity/claude-opus-5-5@google-antigravity:via:cliproxy:a8",
+    ]);
     expect(rewriteMigratedModelEntry("anthropic/claude-opus-5-5[high]", planAgOnly, profileMap)).toBeUndefined();
   });
 
@@ -410,33 +419,36 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
     const first = await migrateVirtualAccountsIfNeeded({ agentDir, skipLiveRead: true, now: () => NOW });
     expect(first.status).toBe("already_migrated");
     expect(readVirtualAccountSavedChoicesMarker()).toEqual({
-      version: 1,
+      version: 2,
       completedAt: NOW,
       modelRefCount: Object.keys(first.migratedModelRefs).length,
     });
 
-    // 1. Default chain, rules, and custom routing profile healed with [high] + @profile intact, unserved left untouched.
+    // 1. Default chain, rules, and custom routing profile healed with [high] + payer-pinned `@<viaProfileId>` intact.
     const table = readRoutingTable();
     expect(table.default).toEqual({
       auto: true,
       models: [
-        "google-antigravity/gemini-4-neon-xhigh[high]",
-        "google-antigravity/gemini-4-carbon[high]",
+        "google-antigravity/gemini-4-neon-xhigh@google-antigravity:via:cliproxy:a8[high]",
+        "google-antigravity/gemini-4-carbon@google-antigravity:via:cliproxy:a8[high]",
         "openai-codex/gpt-6.2-sol[high]",
       ],
     });
     expect(table.lists?.["custom-profile"]?.models).toEqual([
       "google-antigravity/gemini-4-neon-xhigh@google-antigravity:via:cliproxy:a8[high]",
-      "google-antigravity/claude-opus-5-5[high]",
-      "anthropic/claude-opus-5-5[high]",
+      "google-antigravity/claude-opus-5-5@google-antigravity:via:cliproxy:a8[high]",
+      "anthropic/claude-opus-5-5@anthropic:via:cliproxy:a1[high]",
     ]);
     expect(table.rules?.find((r) => r.id === "coding-scope")?.use).toEqual({
-      models: ["google-antigravity/gemini-4-neon-xhigh[high]", "openai-codex/gpt-6.2-astra[high]"],
+      models: [
+        "google-antigravity/gemini-4-neon-xhigh@google-antigravity:via:cliproxy:a8[high]",
+        "openai-codex/gpt-6.2-astra[high]",
+      ],
     });
     expect(table.rules?.find((r) => r.id === "agent-planner")?.use).toEqual({
       models: [
-        "google-antigravity/gemini-4-neon-xhigh[high]",
-        "google-antigravity/gemini-4-carbon[high]",
+        "google-antigravity/gemini-4-neon-xhigh@google-antigravity:via:cliproxy:a8[high]",
+        "google-antigravity/gemini-4-carbon@google-antigravity:via:cliproxy:a8[high]",
         "cliproxy/unserved-ghost[high]",
       ],
     });
@@ -444,13 +456,17 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
       models: ["anthropic/claude-opus-5-5@anthropic:via:cliproxy:a1[high]"],
     });
 
-    // 2. account_pools.strategy_json rewritten.
+    // 2. account_pools.strategy_json rewritten with payer-pinned `@<viaProfileId>` entries.
     expect(readAccountPool("default")?.strategy).toEqual({
       kind: "auto",
-      models: ["google-antigravity/gemini-4-neon-xhigh[high]", "openai-codex/gpt-6.2-sol"],
+      models: [
+        "google-antigravity/gemini-4-neon-xhigh@google-antigravity:via:cliproxy:a8[high]",
+        "openai-codex/gpt-6.2-sol@openai-codex:via:cliproxy:a6",
+      ],
     });
 
-    // 3. Other-uses kind order, switches (`never` moved, `always` kept), and `|`-joined kindSeed rewritten.
+    // 3. Other-uses kind order, switches (`never` moved, `always` kept), and `|`-joined kindSeed rewritten
+    //    (safe here because google-antigravity and openai-codex have zero direct/other-router accounts).
     const kindOrderRow = openRoutingStoreHandle()!
       .stmt(`SELECT row_key FROM routing_kind_order WHERE kind = 'image-generation'`)
       .get() as { row_key: string };
@@ -485,16 +501,24 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
       models: { providers: { cliproxy: { baseUrl: string; models: unknown[] } } };
     };
     expect(nextConfig.agents.defaults.model).toEqual({
-      primary: "google-antigravity/gemini-4-neon-xhigh[high]",
-      fallbacks: ["google-antigravity/gemini-4-carbon[high]", "openai-codex/gpt-6.2-sol[high]"],
+      primary: "google-antigravity/gemini-4-neon-xhigh@google-antigravity:via:cliproxy:a8[high]",
+      fallbacks: [
+        "google-antigravity/gemini-4-carbon@google-antigravity:via:cliproxy:a8[high]",
+        "openai-codex/gpt-6.2-sol[high]",
+      ],
     });
     expect(nextConfig.agents.defaults.models).toEqual({
       "google-antigravity/gemini-4-neon-xhigh": { alias: "neon" },
     });
-    expect(nextConfig.agents.defaults.imageModel).toEqual({ primary: "google-antigravity/gemini-3.1-flash-image" });
+    expect(nextConfig.agents.defaults.imageModel).toEqual({
+      primary: "google-antigravity/gemini-3.1-flash-image@google-antigravity:via:cliproxy:a8",
+    });
     expect(nextConfig.agents.list[0].model).toEqual({
-      primary: "google-antigravity/claude-opus-5-5[high]",
-      fallbacks: ["anthropic/claude-opus-5-5[high]", "openai-codex/gpt-6.2-sol"],
+      primary: "google-antigravity/claude-opus-5-5@google-antigravity:via:cliproxy:a8[high]",
+      fallbacks: [
+        "anthropic/claude-opus-5-5@anthropic:via:cliproxy:a1[high]",
+        "openai-codex/gpt-6.2-sol@openai-codex:via:cliproxy:a6",
+      ],
     });
     expect(nextConfig.tools.media.image.models).toEqual([
       { provider: "google-antigravity", model: "gemini-3.1-flash-image" },
@@ -504,10 +528,15 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
     // 5. 1p.db agent_harness rewritten.
     const harness = getAgentHarness("coder-agent");
     expect(harness?.model).toBe("anthropic/claude-opus-5-5@anthropic:via:cliproxy:a1[high]");
-    expect(harness?.models).toEqual(["google-antigravity/gemini-4-neon-xhigh[high]", "openai-codex/gpt-6.2-sol"]);
+    expect(harness?.models).toEqual([
+      "google-antigravity/gemini-4-neon-xhigh@google-antigravity:via:cliproxy:a8[high]",
+      "openai-codex/gpt-6.2-sol@openai-codex:via:cliproxy:a6",
+    ]);
 
-    // 6. Lazy single-session pin redirect (zero full scans) works for both unambiguous and multi-upstream pooled refs.
-    expect(lookupMigratedModelRef("cliproxy/claude-opus-5-5")).toBe("google-antigravity/claude-opus-5-5");
+    // 6. Lazy single-session pin redirect (zero full scans) carries `@<viaProfileId>` for payer affinity.
+    expect(lookupMigratedModelRef("cliproxy/claude-opus-5-5")).toBe(
+      "google-antigravity/claude-opus-5-5@google-antigravity:via:cliproxy:a8",
+    );
     const sessionsPath = path.join(tmpDir, "sessions.json");
     const sessionKey = "agent:main:aa:chat-pooled";
     const entry = {
@@ -519,11 +548,11 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
     await saveSessionStore(sessionsPath, { [sessionKey]: entry });
     expect(redirectMigratedSessionModelPin({ entry, storePath: sessionsPath, sessionKey })).toBe(true);
     expect(entry.providerOverride).toBe("google-antigravity");
-    expect(entry.modelOverride).toBe("claude-opus-5-5");
+    expect(entry.modelOverride).toBe("claude-opus-5-5@google-antigravity:via:cliproxy:a8");
     await settleOffPathEntryWrites();
     expect(SessionStore.get(sessionsPath, sessionKey)).toMatchObject({
       providerOverride: "google-antigravity",
-      modelOverride: "claude-opus-5-5",
+      modelOverride: "claude-opus-5-5@google-antigravity:via:cliproxy:a8",
     });
 
     // 7. Durable idempotency: second boot call is a strict no-op.
@@ -561,8 +590,8 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
     expect(readRoutingTable().default).toEqual({
       auto: true,
       models: [
-        "google-antigravity/gemini-4-neon-xhigh[high]",
-        "google-antigravity/gemini-4-carbon[high]",
+        "google-antigravity/gemini-4-neon-xhigh@google-antigravity:via:cliproxy:a8[high]",
+        "google-antigravity/gemini-4-carbon@google-antigravity:via:cliproxy:a8[high]",
         "openai-codex/gpt-6.2-sol[high]",
       ],
     });
@@ -595,8 +624,10 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
       now: () => NOW + 500,
     });
     expect(recovered.status).toBe("already_migrated");
-    expect(readVirtualAccountSavedChoicesMarker()?.version).toBe(1);
-    expect(readRoutingTable().default).toEqual({ models: ["google-antigravity/gemini-4-neon-xhigh[high]"] });
+    expect(readVirtualAccountSavedChoicesMarker()?.version).toBe(2);
+    expect(readRoutingTable().default).toEqual({
+      models: ["google-antigravity/gemini-4-neon-xhigh@google-antigravity:via:cliproxy:a8[high]"],
+    });
   });
 
   it("heals saved choices when adapter-sync switches unpinned cliproxy:default off for the first time", async () => {
@@ -631,8 +662,453 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
       now: () => NOW,
     });
     expect(synced?.unpinnedDefaultOff).toBe(true);
-    expect(readRoutingTable().default).toEqual({ models: ["google-antigravity/gemini-4-neon-xhigh[high]"] });
-    expect(lookupMigratedModelRef("cliproxy/gemini-4-neon-xhigh")).toBe("google-antigravity/gemini-4-neon-xhigh");
+    expect(readRoutingTable().default).toEqual({
+      models: ["google-antigravity/gemini-4-neon-xhigh@google-antigravity:via:cliproxy:a8[high]"],
+    });
+    expect(lookupMigratedModelRef("cliproxy/gemini-4-neon-xhigh")).toBe(
+      "google-antigravity/gemini-4-neon-xhigh@google-antigravity:via:cliproxy:a8",
+    );
+    const afterStore = JSON.parse(fs.readFileSync(authPath, "utf8")) as AuthProfileStore;
+    expect(afterStore.profiles["cliproxy:default"]?.metadata?.[ROUTER_SAVED_CHOICES_REPAIR_PENDING_KEY]).toBeUndefined();
+  });
+
+  it("P1: isolates migrated router choices from a same-upstream direct pay-per-use API key and another router across resolution, fallback, and sibling rotation with zero false fallback notices", async () => {
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "cliproxy:default": {
+          type: "api_key",
+          provider: "cliproxy",
+          keyRef: KEY_REF,
+          metadata: { [ROUTER_UNPINNED_DEFAULT_OFF_KEY]: "1" },
+        },
+        // Same-upstream direct pay-per-use API key, already approved/routable and ranked FIRST in Default Pool!
+        "anthropic:api": {
+          type: "api_key",
+          provider: "anthropic",
+          key: "sk-ant-direct-pay-per-use", // secret-scan-ok
+          accountKind: "api",
+        },
+        // Another router connection serving the same upstream model
+        "anthropic:via:other-router:r1": {
+          type: "api_key",
+          provider: "anthropic",
+          keyRef: { ...KEY_REF },
+          accountKind: "subscription",
+          servedModels: ["claude-opus-5-5"],
+          servedKinds: ["chat"],
+          via: {
+            adapter: "other-router",
+            connectionProfileId: "other-router:default",
+            prefix: "r1",
+            ref: "ref-r1",
+            label: "OtherRouter",
+          },
+        },
+        // Source router connection (`cliproxy:default`) has two `:via:` subscription accounts for anthropic
+        "anthropic:via:cliproxy:a1": virtualCred({
+          provider: "anthropic",
+          prefix: "a1",
+          ref: "ref-a1",
+          servedModels: ["claude-opus-5-5"],
+        }),
+        "anthropic:via:cliproxy:a2": virtualCred({
+          provider: "anthropic",
+          prefix: "a2",
+          ref: "ref-a2",
+          servedModels: ["claude-opus-5-5"],
+        }),
+      },
+      accountPlace: {
+        "cliproxy:default": "not_routable",
+        "anthropic:api": "routable",
+        "anthropic:via:other-router:r1": "routable",
+        "anthropic:via:cliproxy:a1": "routable",
+        "anthropic:via:cliproxy:a2": "routable",
+      },
+    };
+    writeStore(store);
+
+    writeAccountPool(
+      {
+        id: "default",
+        name: "Default Pool",
+        isDefault: true,
+        accountOrder: [
+          "anthropic:api",
+          "anthropic:via:other-router:r1",
+          "anthropic:via:cliproxy:a1",
+          "anthropic:via:cliproxy:a2",
+        ],
+        strategy: { kind: "inherit" },
+      },
+      { now: NOW - 1000 },
+    );
+    writeVirtualAccountMigrationMarker({ version: 1, completedAt: NOW - 10_000, migratedCount: 2 });
+    writeRoutingTable({
+      default: { models: ["cliproxy/claude-opus-5-5[high]"] },
+      rules: [
+        {
+          id: "parent-pinned-rule",
+          enabled: true,
+          when: [{ provider: "agent", value: "coder" }],
+          use: { models: ["cliproxy/claude-opus-5-5@cliproxy:default[high]"] },
+        },
+      ],
+    });
+
+    await migrateVirtualAccountsIfNeeded({ agentDir, skipLiveRead: true, now: () => NOW });
+
+    const table = readRoutingTable();
+    expect(table.default).toEqual({
+      models: [
+        "anthropic/claude-opus-5-5@anthropic:via:cliproxy:a1[high]",
+        "anthropic/claude-opus-5-5@anthropic:via:cliproxy:a2[high]",
+      ],
+    });
+    expect(table.rules?.[0]?.use).toEqual({
+      models: [
+        "anthropic/claude-opus-5-5@anthropic:via:cliproxy:a1[high]",
+        "anthropic/claude-opus-5-5@anthropic:via:cliproxy:a2[high]",
+      ],
+    });
+
+    // Real resolution via `resolveRoute` preserves primaryProfileId + sibling `@profileId` fallback.
+    const route = resolveRoute({
+      cfg: { auth: { profiles: { "anthropic:api": { provider: "anthropic", mode: "api_key" } } } },
+      context: {},
+    });
+    expect(route.source).toBe("default");
+    if (route.source !== "none") {
+      expect(route.primary).toEqual({ provider: "anthropic", model: "claude-opus-5-5" });
+      expect(route.primaryProfileId).toBe("anthropic:via:cliproxy:a1");
+      expect(route.fallbacks).toEqual(["anthropic/claude-opus-5-5@anthropic:via:cliproxy:a2"]);
+
+      // Real fallback + account selection dispatch: merges same-model `@a1` + `@a2` into ONE candidate
+      // with ZERO false `fallbackTransition` notices, and strictly excludes `anthropic:api` and `other-router:r1`.
+      const observedRuns: Array<{
+        provider: string;
+        model: string;
+        allowedProfileIds?: readonly string[];
+        selectedProfileId?: string;
+        hasFallbackTransition: boolean;
+      }> = [];
+      await runWithModelFallback({
+        cfg: {},
+        provider: route.primary.provider,
+        model: route.primary.model,
+        primaryAllowedProfileIds: route.primaryProfileId ? [route.primaryProfileId] : undefined,
+        fallbacksOverride: route.fallbacks,
+        agentDir,
+        includeFallbackTransition: true,
+        run: async (p, m, opts) => {
+          const picked = selectAuthProfile({
+            store,
+            provider: p,
+            modelId: m,
+            allowedProfiles: opts?.allowedProfileIds,
+            routableFor: "chat",
+            now: NOW,
+          });
+          observedRuns.push({
+            provider: p,
+            model: m,
+            allowedProfileIds: opts?.allowedProfileIds,
+            selectedProfileId: picked.profileId,
+            hasFallbackTransition: opts?.fallbackTransition !== undefined,
+          });
+          return "ok";
+        },
+      });
+      expect(observedRuns).toEqual([
+        {
+          provider: "anthropic",
+          model: "claude-opus-5-5",
+          allowedProfileIds: ["anthropic:via:cliproxy:a1", "anthropic:via:cliproxy:a2"],
+          selectedProfileId: "anthropic:via:cliproxy:a1",
+          hasFallbackTransition: false,
+        },
+      ]);
+
+      // When a1 cools down, in-run selection rotates to same-router sibling `a2` — NEVER `anthropic:api` or `other-router:r1`,
+      // and STILL produces ZERO model fallback transition!
+      store.usageStats = { "anthropic:via:cliproxy:a1": { cooldownUntil: NOW + 60_000 } };
+      writeStore(store);
+      const afterA1Cooled = selectAuthProfile({
+        store,
+        provider: "anthropic",
+        modelId: "claude-opus-5-5",
+        allowedProfiles: ["anthropic:via:cliproxy:a1", "anthropic:via:cliproxy:a2"],
+        routableFor: "chat",
+        now: NOW,
+      });
+      expect(afterA1Cooled.profileId).toBe("anthropic:via:cliproxy:a2");
+      expect(afterA1Cooled.order).toEqual(["anthropic:via:cliproxy:a2", "anthropic:via:cliproxy:a1"]);
+
+      // When BOTH a1 and a2 are cooled, `anthropic:api` (direct pay-per-use, healthy & #1 in pool) is NEVER selected!
+      store.usageStats = {
+        "anthropic:via:cliproxy:a1": { cooldownUntil: NOW + 60_000 },
+        "anthropic:via:cliproxy:a2": { cooldownUntil: NOW + 60_000 },
+      };
+      writeStore(store);
+      const afterBothCooled = selectAuthProfile({
+        store,
+        provider: "anthropic",
+        modelId: "claude-opus-5-5",
+        allowedProfiles: ["anthropic:via:cliproxy:a1", "anthropic:via:cliproxy:a2"],
+        routableFor: "chat",
+        now: NOW,
+      });
+      expect(afterBothCooled.allInCooldown).toBe(true);
+      expect(afterBothCooled.order).not.toContain("anthropic:api");
+      expect(afterBothCooled.order).not.toContain("anthropic:via:other-router:r1");
+    }
+
+    // Session pin lazy redirect + same-connection sibling failover: when a1 cools, the redirected session pin
+    // stays eligible via sibling `a2` (same router connection) and NEVER selects `anthropic:api` or `other-router:r1`.
+    store.usageStats = { "anthropic:via:cliproxy:a1": { cooldownUntil: NOW + 60_000 } };
+    writeStore(store);
+    const sessionEntry = {
+      sessionId: "sess-payer",
+      updatedAt: NOW,
+      providerOverride: "cliproxy",
+      modelOverride: "claude-opus-5-5",
+    };
+    const reconciled = reconcileSessionModelPinDetailed({
+      entry: sessionEntry,
+      cfg: {},
+      deps: { evaluateDeps: { store, providers: [{ id: "anthropic", enabled: true }], now: () => NOW }, now: () => NOW },
+    });
+    expect(reconciled.migrated).toBe(true);
+    expect(reconciled.repinned).toBe(false);
+    expect(sessionEntry.providerOverride).toBe("anthropic");
+    expect(sessionEntry.modelOverride).toBe("claude-opus-5-5@anthropic:via:cliproxy:a1");
+
+    // Verify `runWithModelFallback` with `pickedModel: true` expands same-connection sibling `a2` while excluding `anthropic:api`.
+    let sessionDispatchedAllowed: readonly string[] | undefined;
+    await runWithModelFallback({
+      cfg: {},
+      provider: "anthropic",
+      model: "claude-opus-5-5@anthropic:via:cliproxy:a1",
+      pickedModel: true,
+      fallbacksOverride: [],
+      agentDir,
+      run: async (_p, _m, opts) => {
+        sessionDispatchedAllowed = opts?.allowedProfileIds;
+        return "ok";
+      },
+    });
+    expect(sessionDispatchedAllowed).toEqual(["anthropic:via:cliproxy:a1", "anthropic:via:cliproxy:a2"]);
+  });
+
+  it("P1: v1->v2 upgrade tightens router-exclusive bare refs and upgrades migrated_model_refs while NEVER touching pre-existing direct routes (smart-fold)", async () => {
+    const store = makeMigratedStore();
+    // Direct openai-codex subscription alongside cliproxy:a6
+    store.profiles["openai-codex:direct"] = {
+      type: "oauth",
+      provider: "openai-codex",
+      expires: NOW + 86_400_000,
+    };
+    store.accountPlace!["openai-codex:direct"] = "routable";
+    writeStore(store);
+
+    // Simulate an already-migrated v1 install: version 1 marker + bare migrated_model_refs + bare saved choices.
+    writeVirtualAccountMigrationMarker({ version: 1, completedAt: NOW - 20_000, migratedCount: 3 });
+    writeVirtualAccountSavedChoicesMarker({ version: 1, completedAt: NOW - 10_000, modelRefCount: 4 });
+    writeMigratedModelRefs(
+      {
+        "cliproxy/gemini-4-neon-xhigh": "google-antigravity/gemini-4-neon-xhigh",
+        "cliproxy/claude-haiku-5-5": "anthropic/claude-haiku-5-5",
+        "cliproxy/gpt-6.2-sol": "openai-codex/gpt-6.2-sol",
+      },
+      NOW - 10_000,
+    );
+    writeRoutingTable({
+      default: {
+        models: ["google-antigravity/gemini-4-neon-xhigh[high]", "openai-codex/gpt-6.2-sol[high]"],
+      },
+      rules: [
+        {
+          id: "smart-fold",
+          enabled: true,
+          when: [{ provider: "scope", value: "fold" }],
+          use: { models: ["anthropic/claude-haiku-5-5"] },
+        },
+      ],
+    });
+
+    const res = await migrateVirtualAccountsIfNeeded({ agentDir, skipLiveRead: true, now: () => NOW });
+    expect(res.status).toBe("already_migrated");
+    expect(readVirtualAccountSavedChoicesMarker()?.version).toBe(2);
+
+    const table = readRoutingTable();
+    // google-antigravity is 100% router-exclusive -> tightened to `@google-antigravity:via:cliproxy:a8`.
+    // openai-codex has a direct account -> left untouched.
+    expect(table.default).toEqual({
+      models: [
+        "google-antigravity/gemini-4-neon-xhigh@google-antigravity:via:cliproxy:a8[high]",
+        "openai-codex/gpt-6.2-sol[high]",
+      ],
+    });
+    // Pre-existing direct `smart-fold` rule MUST NEVER be touched!
+    expect(table.rules?.find((r) => r.id === "smart-fold")?.use).toEqual({
+      models: ["anthropic/claude-haiku-5-5"],
+    });
+    // `migrated_model_refs` is upgraded to payer-pinned `@<viaProfileId>` for future lazy session redirects!
+    expect(lookupMigratedModelRef("cliproxy/gemini-4-neon-xhigh")).toBe(
+      "google-antigravity/gemini-4-neon-xhigh@google-antigravity:via:cliproxy:a8",
+    );
+    expect(lookupMigratedModelRef("cliproxy/claude-haiku-5-5")).toBe(
+      "anthropic/claude-haiku-5-5@anthropic:via:cliproxy:a1",
+    );
+    expect(lookupMigratedModelRef("cliproxy/gpt-6.2-sol")).toBe("openai-codex/gpt-6.2-sol@openai-codex:via:cliproxy:a6");
+  });
+
+  it("P2: keeps first-sync repair durably pending across partial failures and replays on next sync AND on boot even when v2 markers exist", async () => {
+    process.env.PLAYER_ONE_CONFIG_PATH = configPath;
+    process.env.PLAYER_ONE_STATE_DIR = tmpDir;
+
+    const snapshots: VirtualAccountSnapshot[] = [
+      {
+        provider: "google-antigravity",
+        accountKind: "subscription",
+        ref: "ref-a8",
+        prefix: "a8",
+        servedModels: ["gemini-4-neon-xhigh"],
+        servedKinds: ["chat", "image-description", "pdf-reading"],
+        label: "CLIProxyAPI",
+        observedAt: NOW,
+      },
+    ];
+
+    // Part A: Partial failure on first sync (1p.json rewrite fails) -> pending flag persists -> next sync replays & clears it.
+    writeStore({
+      version: 1,
+      profiles: { "cliproxy:default": { type: "api_key", provider: "cliproxy", keyRef: KEY_REF } },
+      accountPlace: { "cliproxy:default": "routable" },
+    });
+    writeRoutingTable({ default: { models: ["cliproxy/gemini-4-neon-xhigh[high]"] } });
+    fs.writeFileSync(
+      configPath,
+      JSON.stringify({ agents: { defaults: { model: { primary: "cliproxy/gemini-4-neon-xhigh[high]" } } } }),
+      "utf8",
+    );
+
+    const firstSync = await syncAdapterAccounts({
+      provider: "cliproxy",
+      agentDir,
+      snapshots,
+      repairDeps: { rewriteConfig: async () => false },
+      now: () => NOW,
+    });
+    expect(firstSync?.unpinnedDefaultOff).toBe(true);
+    const afterPartialFail = JSON.parse(fs.readFileSync(authPath, "utf8")) as AuthProfileStore;
+    expect(afterPartialFail.profiles["cliproxy:default"]?.metadata?.[ROUTER_UNPINNED_DEFAULT_OFF_KEY]).toBe("1");
+    expect(afterPartialFail.profiles["cliproxy:default"]?.metadata?.[ROUTER_SAVED_CHOICES_REPAIR_PENDING_KEY]).toBe("1");
+
+    // Second sync sees `unpinnedDefaultOff === false`, yet STILL replays saved-choice repair because pending flag is set!
+    const retrySync = await syncAdapterAccounts({
+      provider: "cliproxy",
+      agentDir,
+      snapshots,
+      now: () => NOW + 1000,
+    });
+    expect(retrySync?.unpinnedDefaultOff).toBe(false);
+    const repairedConfig = JSON.parse(fs.readFileSync(configPath, "utf8")) as {
+      agents: { defaults: { model: { primary: string } } };
+    };
+    expect(repairedConfig.agents.defaults.model.primary).toBe(
+      "google-antigravity/gemini-4-neon-xhigh@google-antigravity:via:cliproxy:a8[high]",
+    );
+    const afterRetrySync = JSON.parse(fs.readFileSync(authPath, "utf8")) as AuthProfileStore;
+    expect(
+      afterRetrySync.profiles["cliproxy:default"]?.metadata?.[ROUTER_SAVED_CHOICES_REPAIR_PENDING_KEY],
+    ).toBeUndefined();
+
+    // Part B: Partial failure during first sync (retargetRoutingReferences returns null) on an install that ALREADY has
+    // BOTH boot markers (`virtualAccountMigrationV1` + `virtualAccountSavedChoicesV1` v2) -> boot MUST replay and clear pending!
+    writeStore({
+      version: 1,
+      profiles: { "cliproxy:default": { type: "api_key", provider: "cliproxy", keyRef: KEY_REF } },
+      accountPlace: { "cliproxy:default": "routable" },
+    });
+    writeVirtualAccountMigrationMarker({ version: 1, completedAt: NOW - 5000, migratedCount: 0 });
+    writeVirtualAccountSavedChoicesMarker({ version: 2, completedAt: NOW - 5000, modelRefCount: 0 });
+    writeRoutingTable({ default: { models: ["cliproxy/gemini-4-neon-xhigh[high]"] } });
+
+    await syncAdapterAccounts({
+      provider: "cliproxy",
+      agentDir,
+      snapshots,
+      repairDeps: { retargetRoutingReferences: async () => null },
+      now: () => NOW + 2000,
+    });
+    // Routing table was NOT rewritten yet, and pending flag remains set.
+    expect(readRoutingTable().default).toEqual({ models: ["cliproxy/gemini-4-neon-xhigh[high]"] });
+    const pendingBeforeBoot = JSON.parse(fs.readFileSync(authPath, "utf8")) as AuthProfileStore;
+    expect(pendingBeforeBoot.profiles["cliproxy:default"]?.metadata?.[ROUTER_SAVED_CHOICES_REPAIR_PENDING_KEY]).toBe(
+      "1",
+    );
+
+    // Gateway boot runs `migrateVirtualAccountsIfNeeded` despite both markers already existing -> replays & clears pending!
+    const bootReplay = await migrateVirtualAccountsIfNeeded({ agentDir, skipLiveRead: true, now: () => NOW + 3000 });
+    expect(bootReplay.status).toBe("already_migrated");
+    expect(readRoutingTable().default).toEqual({
+      models: ["google-antigravity/gemini-4-neon-xhigh@google-antigravity:via:cliproxy:a8[high]"],
+    });
+    const clearedAfterBoot = JSON.parse(fs.readFileSync(authPath, "utf8")) as AuthProfileStore;
+    expect(
+      clearedAfterBoot.profiles["cliproxy:default"]?.metadata?.[ROUTER_SAVED_CHOICES_REPAIR_PENDING_KEY],
+    ).toBeUndefined();
+  });
+
+  it("P1: isolates two router connections on explicit parent pins and leaves bare-only slots untouched when a same-upstream direct account exists", () => {
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", keyRef: KEY_REF },
+        "cliproxy:work": { type: "api_key", provider: "cliproxy", keyRef: KEY_REF },
+        "anthropic:api": { type: "api_key", provider: "anthropic", key: "sk-ant-direct", accountKind: "api" }, // secret-scan-ok
+        "anthropic:via:cliproxy:a1": {
+          ...virtualCred({ provider: "anthropic", prefix: "a1", ref: "ref-a1", servedModels: ["claude-opus-5-5"] }),
+        },
+        "anthropic:via:cliproxy:w1": {
+          type: "api_key",
+          provider: "anthropic",
+          keyRef: { ...KEY_REF },
+          accountKind: "subscription",
+          servedModels: ["claude-opus-5-5", "claude-sonnet-5-5"],
+          servedKinds: ["chat"],
+          via: {
+            adapter: "cliproxy",
+            connectionProfileId: "cliproxy:work",
+            prefix: "w1",
+            ref: "ref-w1",
+            label: "CLIProxyWork",
+          },
+        },
+      },
+      accountPlace: {
+        "anthropic:api": "routable",
+        "anthropic:via:cliproxy:a1": "routable",
+        "anthropic:via:cliproxy:w1": "routable",
+      },
+    };
+    const plan = buildMigratedModelRefPlan({ store });
+
+    // Explicit parent pin `@cliproxy:default` ONLY targets `a1` (never `cliproxy:work`'s `w1`).
+    expect(rewriteMigratedModelEntry("cliproxy/claude-opus-5-5@cliproxy:default[high]", plan, new Map(), { expandChain: true })).toEqual([
+      "anthropic/claude-opus-5-5@anthropic:via:cliproxy:a1[high]",
+    ]);
+    // Explicit parent pin `@cliproxy:default` for a model only served by `cliproxy:work` stays untouched (never crosses routers).
+    expect(rewriteMigratedModelEntry("cliproxy/claude-sonnet-5-5@cliproxy:default[high]", plan, new Map(), { expandChain: true })).toBeUndefined();
+    // Bare-only slots (e.g. `tools.media`, `agents.defaults.models`) stay untouched when direct `anthropic:api` exists!
+    const cfg = {
+      agents: { defaults: { models: { "cliproxy/claude-opus-5-5": { alias: "opus" } } } },
+      tools: { media: { image: { models: [{ provider: "cliproxy", model: "claude-opus-5-5" }] } } },
+    };
+    const rewritten = rewriteConfigSavedChoices(cfg, plan, new Map());
+    expect(rewritten.changed).toBe(false);
   });
 
   it("pure rewriteConfigSavedChoices leaves unrelated config and direct models untouched", () => {

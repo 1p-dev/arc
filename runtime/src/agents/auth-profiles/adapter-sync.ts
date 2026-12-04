@@ -59,7 +59,9 @@ import {
   rewriteMigratedModelChain,
 } from "./migrate-saved-choices.js";
 import {
+  clearPendingSavedChoicesRepair,
   hasLegacyRouterDerivedProfiles,
+  hasPendingSavedChoicesRepair,
   listLegacyRouterDerivedProfiles,
   migrateVirtualAccountsIfNeeded,
   placeConnectionUnpinnedOffByDefault,
@@ -817,6 +819,14 @@ export type SyncAdapterAccountsParams = {
     provider: string,
   ) => Promise<{ ok: true; secret: string; routerRoot: string } | { ok: false }>;
   migrate?: typeof migrateVirtualAccountsIfNeeded;
+  /** Test seam for injecting partial saved-choice repair failures during first-sync replay. */
+  repairDeps?: {
+    writeMigratedModelRefs?: typeof writeMigratedModelRefs;
+    retargetRoutingReferences?: typeof retargetRoutingReferences;
+    rewritePoolStrategies?: typeof rewriteStrategyModelsInAccountPools;
+    rewriteConfig?: typeof applySavedChoicesConfigRewrite;
+    rewriteHarnessAgents?: typeof rewriteHarnessAgentsSavedChoices;
+  };
   fetchFn?: typeof fetch;
   now?: () => number;
 };
@@ -1068,9 +1078,17 @@ export async function syncAdapterAccounts(
   }
 
   // Keep `migrated_model_refs` current when virtual accounts are added or unpinned default-off
-  // activates, and heal any saved router model choices when unpinned default-off flips on.
-  if (syncResult.unpinnedDefaultOff || syncResult.added.length > 0) {
-    const storeForRefs = postStoreSnapshot ?? initialStore;
+  // activates, and durably replay saved-choice repair across subsequent syncs and boots until
+  // every store write succeeds (clearing `ROUTER_SAVED_CHOICES_REPAIR_PENDING_KEY` only at the end).
+  const storeForRefs = postStoreSnapshot ?? saved;
+  const repairPending = Boolean(connectionProfileId && hasPendingSavedChoicesRepair(storeForRefs, connectionProfileId));
+  const shouldRepairSavedChoices = syncResult.unpinnedDefaultOff || repairPending;
+  if (shouldRepairSavedChoices || syncResult.added.length > 0) {
+    const writeModelRefsFn = params.repairDeps?.writeMigratedModelRefs ?? writeMigratedModelRefs;
+    const retargetFn = params.repairDeps?.retargetRoutingReferences ?? retargetRoutingReferences;
+    const rewritePoolStrategiesFn = params.repairDeps?.rewritePoolStrategies ?? rewriteStrategyModelsInAccountPools;
+    const rewriteConfigFn = params.repairDeps?.rewriteConfig ?? applySavedChoicesConfigRewrite;
+    const rewriteHarnessAgentsFn = params.repairDeps?.rewriteHarnessAgents ?? rewriteHarnessAgentsSavedChoices;
     try {
       const existingModelRefs = readMigratedModelRefs();
       const existingProfileRefs = readMigratedProfiles();
@@ -1086,28 +1104,49 @@ export async function syncAdapterAccounts(
           newSingleRefs[oldRef] = newRef;
         }
       }
+      let refsOk = true;
       if (Object.keys(newSingleRefs).length > 0) {
-        writeMigratedModelRefs(newSingleRefs, now);
+        try {
+          writeModelRefsFn(newSingleRefs, now);
+        } catch (err) {
+          refsOk = false;
+          log.warn(`evt=adapter_sync_migrated_model_refs_write_failed provider=${providerId} err=${String(err)}`);
+        }
       }
-      if (syncResult.unpinnedDefaultOff && plan.chainRefsLower.size > 0) {
+      if (shouldRepairSavedChoices && plan.chainRefsLower.size > 0) {
         const savedChoicesRewrite = buildSavedChoicesRoutingRewrite({
           profileMap: existingProfileRefs,
           plan,
           rewriteHarnessPool: () => undefined,
         });
-        await retargetRoutingReferences(savedChoicesRewrite, { apply: true }).catch((err) => {
-          log.warn(`evt=adapter_sync_saved_choices_routing_failed provider=${providerId} err=${String(err)}`);
-        });
+        let routingOk = true;
         try {
-          rewriteStrategyModelsInAccountPools(
-            (models) => rewriteMigratedModelChain(models, plan, existingProfileRefs),
-            now,
-          );
+          const scan = await retargetFn(savedChoicesRewrite, { apply: true });
+          routingOk = scan !== null && !scan.rolledBack;
         } catch (err) {
+          routingOk = false;
+          log.warn(`evt=adapter_sync_saved_choices_routing_failed provider=${providerId} err=${String(err)}`);
+        }
+        let poolStrategiesOk = true;
+        try {
+          rewritePoolStrategiesFn((models) => rewriteMigratedModelChain(models, plan, existingProfileRefs), now);
+        } catch (err) {
+          poolStrategiesOk = false;
           log.warn(`evt=adapter_sync_saved_choices_pool_strategy_failed provider=${providerId} err=${String(err)}`);
         }
-        await applySavedChoicesConfigRewrite(plan, existingProfileRefs);
-        await rewriteHarnessAgentsSavedChoices(plan, existingProfileRefs);
+        const configOk = await rewriteConfigFn(plan, existingProfileRefs);
+        const harnessOk = await rewriteHarnessAgentsFn(plan, existingProfileRefs);
+        if (refsOk && routingOk && poolStrategiesOk && configOk && harnessOk && connectionProfileId && repairPending) {
+          const cleared = await clearPendingSavedChoicesRepair({
+            ...(params.agentDir ? { agentDir: params.agentDir } : {}),
+            connectionProfileIds: [connectionProfileId],
+          });
+          if (!cleared) {
+            log.warn(
+              `evt=adapter_sync_saved_choices_pending_clear_failed provider=${providerId} connection=${connectionProfileId}`,
+            );
+          }
+        }
       }
     } catch (err) {
       log.warn(`evt=adapter_sync_migrated_model_refs_failed provider=${providerId} err=${String(err)}`);

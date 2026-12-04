@@ -47,6 +47,34 @@ export function passOverNotRoutableFallbacks(params: {
   for (const candidate of params.candidates) {
     const key = modelKey(candidate.provider, candidate.model);
     if (key !== requestedKey) {
+      if (candidate.allowedProfileIds && candidate.allowedProfileIds.length > 0) {
+        const routableProfiles: string[] = [];
+        let firstNonRoutable: ReturnType<ChatRowJudge> | undefined;
+        for (const profileId of candidate.allowedProfileIds) {
+          const verdict = params.judge({ provider: candidate.provider, model: candidate.model, profileId });
+          if (verdict.routable) {
+            routableProfiles.push(profileId);
+          } else {
+            firstNonRoutable ??= verdict;
+          }
+        }
+        if (routableProfiles.length === 0 && firstNonRoutable && !firstNonRoutable.routable) {
+          passedOver.push({
+            ref: `${candidate.provider}/${candidate.model}`,
+            outcome: "skipped",
+            reason: firstNonRoutable.drop,
+            ...(firstNonRoutable.level === "account" && firstNonRoutable.needsOk ? { needsOk: true as const } : {}),
+          });
+          passedOverCandidates.push(candidate);
+          continue;
+        }
+        candidates.push(
+          routableProfiles.length === candidate.allowedProfileIds.length
+            ? candidate
+            : { ...candidate, allowedProfileIds: routableProfiles },
+        );
+        continue;
+      }
       // The one rule for a row, the router's too: allowed, then the account, then blocked.
       const verdict = params.judge(candidate);
       if (!verdict.routable) {

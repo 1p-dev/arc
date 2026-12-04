@@ -264,6 +264,9 @@ export function createFollowupRunner(params: {
           provider: queued.run.provider,
           model: queued.run.model,
           ...(queued.run.pickedModel ? { pickedModel: true } : {}),
+          ...(queued.run.primaryAllowedProfileIds
+            ? { primaryAllowedProfileIds: queued.run.primaryAllowedProfileIds }
+            : {}),
           runId,
           agentDir: queued.run.agentDir,
           includeFallbackTransition: true,
@@ -347,6 +350,15 @@ export function createFollowupRunner(params: {
                 onProviderPromptTokens: fallbackCompaction.observeProviderPromptTokens, // secret-scan-ok -- token callback
                 fallbackTransition: runOptions?.fallbackTransition,
                 ...authProfile,
+                ...(runOptions?.allowedProfileIds !== undefined
+                  ? {
+                      allowedProfileIds: runOptions.allowedProfileIds,
+                      ...(runOptions.allowedProfileIds.length > 0 &&
+                      (!authProfile.authProfileId || !runOptions.allowedProfileIds.includes(authProfile.authProfileId))
+                        ? { authProfileId: runOptions.allowedProfileIds[0] }
+                        : {}),
+                    }
+                  : {}),
                 // Per candidate, not per run: a fallback serving in place of
                 // the requested model runs at ITS own effort, never at the
                 // level the requested model's entry or the chat's pin named

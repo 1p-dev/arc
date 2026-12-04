@@ -13,6 +13,7 @@ import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { evaluateAvailability } from "../availability/evaluate.js";
 import type { ModelInputType } from "../model-catalog.js";
 import { NEED_CHAIN_CAP, type NeedPick, type NeedPicked, pickChainEntries, pickFor } from "../model-picks.js";
+import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import {
   bareModelRefError,
   buildModelAliasIndex,
@@ -202,6 +203,12 @@ export type RoutedRoute = {
   needPick?: { account: { provider: string; profileId?: string }; source: NeedPicked["source"]; fellBack?: string };
   /** The auth profile a pick by need runs on, so the job uses the chat's own credential. */
   authProfile?: string;
+  /**
+   * Optional hard payer-affinity profile ID carried on the winning primary chain entry
+   * (`provider/model@profileId`). Distinct from soft `authProfile` preferences so dispatch
+   * never widens a migrated router choice onto a direct or other-router account.
+   */
+  primaryProfileId?: string;
   refused?: undefined;
   /**
    * The rule or default that serves this context is an Auto pick: a chat with
@@ -237,6 +244,7 @@ export type NoRoute = {
   restoredQuarantined?: undefined;
   needPick?: undefined;
   authProfile?: undefined;
+  primaryProfileId?: undefined;
   autoPick?: undefined;
   /** Why there is no model, in words: every empty answer says why, Simulate's included. */
   reason: string;
@@ -270,8 +278,10 @@ function noRoute(dropped: RouteDroppedModel[], reason: string, refused?: NoRoute
 
 type CompiledChain = {
   refs: ModelRef[];
-  /** Normalised "provider/model" strings of `refs`. */
+  /** Normalised "provider/model" (or "provider/model@profileId" when pinned) strings of `refs`. */
   raw: string[];
+  /** Optional per-entry pinned profile IDs parallel to `refs` (present only when at least one entry carried `@profileId`). */
+  profiles?: Array<string | undefined>;
   /** Configured entries this chain lost at compile time. */
   dropped: RouteDroppedModel[];
   /**
@@ -660,17 +670,21 @@ function compileChain(params: {
 }): CompiledChain {
   const refs: ModelRef[] = [];
   const raw: string[] = [];
+  const profiles: Array<string | undefined> = [];
   const dropped: RouteDroppedModel[] = [];
   const thinking = new Map<string, ThinkLevel>();
   const seen = new Set<string>();
   const skipped: SkippedModel[] = [];
   let firstEntryKey: string | undefined;
+  let hasProfiles = false;
   for (const [index, value] of params.models.entries()) {
     // The entry's own thinking level comes off first (canon/chain-entry.ts),
     // so aliasing, dedupe and every drop reason below see the plain ref. A
     // token outside the vocabulary makes the entry unparseable, the reason
     // that already exists for an entry the router cannot read.
     const entry = splitTrailingThinkingLevel(value ?? "");
+    const { profile: rawProfile } = splitTrailingAuthProfile(entry.ref);
+    const profileId = rawProfile?.trim() || undefined;
     // A bare entry reads through the catalogue alone: the one model that
     // answers to it. Compile never depends on which providers are connected
     // (see CompiledRoutes.connectedProviders), so a bare id several providers
@@ -693,14 +707,15 @@ function compileChain(params: {
       continue;
     }
     const key = modelKey(resolved.ref.provider, resolved.ref.model);
+    const entryRaw = profileId ? `${key}@${profileId}` : key;
     if (index === 0) {
-      firstEntryKey = key;
+      firstEntryKey = entryRaw;
     }
-    if (seen.has(key)) {
+    if (seen.has(entryRaw)) {
       continue;
     }
-    seen.add(key);
-    if (entry.thinking) {
+    seen.add(entryRaw);
+    if (entry.thinking && !thinking.has(key)) {
       thinking.set(key, entry.thinking);
     }
     if (primedCatalog && !primedCatalog.known.has(key)) {
@@ -764,7 +779,11 @@ function compileChain(params: {
       continue;
     }
     refs.push(resolved.ref);
-    raw.push(key);
+    raw.push(entryRaw);
+    profiles.push(profileId);
+    if (profileId) {
+      hasProfiles = true;
+    }
   }
   // One line for the whole order, after the loop, naming each skipped model and why (skipped-models.ts).
   const skippedProblem = skippedModelsProblem(skipped);
@@ -774,6 +793,7 @@ function compileChain(params: {
   return {
     refs,
     raw,
+    ...(hasProfiles ? { profiles } : {}),
     dropped,
     ...(firstEntryKey ? { firstEntryKey } : {}),
     ...(thinking.size > 0 ? { thinking } : {}),
@@ -1167,21 +1187,28 @@ type RowDrop = { reason: RouteDroppedModel["reason"]; once?: string; needsOk?: t
 function filterChain(params: {
   chain: CompiledChain;
   report: boolean;
-  drop: (ref: ModelRef, key: string, index: number) => RowDrop | undefined;
+  drop: (ref: ModelRef, key: string, index: number, profileId?: string) => RowDrop | undefined;
 }): CompiledChain {
   if (params.chain.refs.length === 0) {
     return params.chain;
   }
   const refs: ModelRef[] = [];
   const raw: string[] = [];
+  const profiles: Array<string | undefined> = [];
+  let hasProfiles = false;
   const dropped: RouteDroppedModel[] = [...params.chain.dropped];
   const reported = new Set<string>();
   for (const [index, ref] of params.chain.refs.entries()) {
     const key = params.chain.raw[index];
-    const drop = params.drop(ref, key, index);
+    const profileId = params.chain.profiles?.[index];
+    const drop = params.drop(ref, key, index, profileId);
     if (!drop) {
       refs.push(ref);
       raw.push(key);
+      profiles.push(profileId);
+      if (profileId) {
+        hasProfiles = true;
+      }
       continue;
     }
     if (params.report || (drop.once !== undefined && !reported.has(drop.once))) {
@@ -1201,6 +1228,7 @@ function filterChain(params: {
     : {
         refs,
         raw,
+        ...(hasProfiles ? { profiles } : {}),
         dropped,
         ...(params.chain.firstEntryKey ? { firstEntryKey: params.chain.firstEntryKey } : {}),
         ...(params.chain.thinking ? { thinking: params.chain.thinking } : {}),
@@ -1220,9 +1248,22 @@ function notRoutableDrop(params: {
   ref: ModelRef;
   key: string;
   index: number;
+  profileId?: string;
+  activePool?: AccountPool;
   firstRowOnPurpose?: boolean;
 }): RowDrop | undefined {
-  const verdict = params.judge(params.ref);
+  if (
+    params.profileId &&
+    params.activePool &&
+    !params.activePool.isDefault &&
+    !params.activePool.accountOrder.includes(params.profileId)
+  ) {
+    return {
+      reason: "account_not_routable",
+      once: `account:${params.ref.provider}:${params.profileId}`,
+    };
+  }
+  const verdict = params.judge(params.profileId ? { ...params.ref, profileId: params.profileId } : params.ref);
   if (verdict.routable) {
     return undefined;
   }
@@ -1241,7 +1282,7 @@ function notRoutableDrop(params: {
     // A held row is its own line: the card names the model that waits for the operator's OK.
     once:
       verdict.level === "account"
-        ? `account:${params.ref.provider}${verdict.needsOk ? `:${params.key}` : ""}`
+        ? `account:${params.ref.provider}${params.profileId ? `:${params.profileId}` : ""}${verdict.needsOk ? `:${params.key}` : ""}`
         : `model:${params.key}`,
     ...(verdict.level === "account" && verdict.needsOk ? { needsOk: true as const } : {}),
   };
@@ -1262,13 +1303,15 @@ function restrictToConnectedProviders(params: {
    * chain. Absent: connection only.
    */
   judge?: ChatRowJudge;
+  /** Active pool for checking named-pool membership of `@profileId` entries. */
+  activePool?: AccountPool;
   /** The chain's first row is a choice on purpose (`notRoutableDrop`). */
   firstRowOnPurpose?: boolean;
 }): CompiledChain {
   return filterChain({
     chain: params.chain,
     report: params.report,
-    drop: (ref, key, index) => {
+    drop: (ref, key, index, profileId) => {
       const noConnectionData = params.connected.size === 0;
       if (noConnectionData || params.connected.has(ref.provider)) {
         return params.judge
@@ -1278,6 +1321,8 @@ function restrictToConnectedProviders(params: {
               ref,
               key,
               index,
+              profileId,
+              activePool: params.activePool,
               firstRowOnPurpose: params.firstRowOnPurpose,
             })
           : undefined;
@@ -1312,13 +1357,14 @@ function judgeWrittenRoute(params: {
   chain: CompiledChain;
   use: RoutingListRef;
   judge: ChatRowJudge;
+  activePool?: AccountPool;
   firstRow: WrittenFirstRow;
 }): CompiledChain {
   const written = !("auto" in params.use) && ("models" in params.use || "list" in params.use);
   return filterChain({
     chain: params.chain,
     report: !("role" in params.use),
-    drop: (ref, key, index) => {
+    drop: (ref, key, index, profileId) => {
       const writtenFirst = written && index === 0 && key === params.chain.firstEntryKey;
       if (writtenFirst && params.firstRow === "chosen") {
         return undefined;
@@ -1329,6 +1375,8 @@ function judgeWrittenRoute(params: {
         ref,
         key,
         index,
+        profileId,
+        activePool: params.activePool,
         firstRowOnPurpose: written && params.firstRow === "blocked-only",
       });
     },
@@ -1781,15 +1829,16 @@ export function collectRoutedModelKeys(cfg: PlayerOneConfig): Set<string> {
   // about routing's configuration, not about the credentials.
   const judge = modelSwitchJudge(compiled);
   const routedRow = (key: string, onPurpose: boolean): boolean => {
-    const slash = key.indexOf("/");
-    const verdict = judge({ provider: key.slice(0, slash), model: key.slice(slash + 1) });
+    const bare = splitTrailingAuthProfile(key).model;
+    const slash = bare.indexOf("/");
+    const verdict = judge({ provider: bare.slice(0, slash), model: bare.slice(slash + 1) });
     return verdict.routable || onPurpose;
   };
   for (const rule of compiled.rules) {
     for (const [index, key] of reachable(rule.chain).entries()) {
       const writtenFirst = index === 0 && key === rule.chain.firstEntryKey;
       if (routedRow(key, writtenFirst && !rule.catalogueDerived && !rule.chain.auto)) {
-        keys.add(key);
+        keys.add(splitTrailingAuthProfile(key).model);
       }
     }
   }
@@ -1797,7 +1846,7 @@ export function collectRoutedModelKeys(cfg: PlayerOneConfig): Set<string> {
   if (defaultKeys.length > 0) {
     for (const key of defaultKeys) {
       if (routedRow(key, false)) {
-        keys.add(key);
+        keys.add(splitTrailingAuthProfile(key).model);
       }
     }
   } else {
@@ -1978,6 +2027,7 @@ function toResolved(params: {
   // next model when EVERY account is cooled. See agents/cooldown + auth-profiles.
   const chain = params.chain;
   const primary = chain.refs[0];
+  const primaryProfileId = chain.profiles?.[0];
   const route: RoutedRoute = {
     primary,
     fallbacks: chain.raw.slice(1),
@@ -1989,6 +2039,7 @@ function toResolved(params: {
     ...(params.voiceSpecific ? { voiceSpecific: true } : {}),
     ...(chain.dropped.length > 0 ? { dropped: chain.dropped } : {}),
     ...(chain.thinking && chain.thinking.size > 0 ? { thinking: Object.fromEntries(chain.thinking) } : {}),
+    ...(primaryProfileId ? { primaryProfileId } : {}),
     ...(params.needPick
       ? {
           needPick: {
@@ -2000,7 +2051,9 @@ function toResolved(params: {
             ? { authProfile: params.needPick.account.profileId }
             : {}),
         }
-      : {}),
+      : primaryProfileId
+        ? { authProfile: primaryProfileId }
+        : {}),
   };
   if (params.quiet) {
     return route;
@@ -2195,7 +2248,7 @@ function appendLastResortQuarantined(params: {
   }
   const inChain = new Set([
     ...(route.primary ? [modelKey(route.primary.provider, route.primary.model)] : []),
-    ...route.fallbacks,
+    ...route.fallbacks.map((fb) => splitTrailingAuthProfile(fb).model),
   ]);
   const candidates: string[] = [];
   for (const entry of route.dropped) {
@@ -2314,7 +2367,7 @@ function resolveRouteTier(params: {
     if (!chain) {
       return null;
     }
-    return chain.need ? needChain(chain.need).chain : judgeWrittenRoute({ chain, use, judge, firstRow });
+    return chain.need ? needChain(chain.need).chain : judgeWrittenRoute({ chain, use, judge, activePool, firstRow });
   };
 
   const activation = getRouteActivation(ctx.sessionId);
@@ -2388,6 +2441,7 @@ function resolveRouteTier(params: {
           disabled: connected().disabled,
           report: !rule.catalogueDerived,
           judge,
+          activePool,
           // The first model of a rule the operator wrote is a choice on purpose.
           firstRowOnPurpose: !rule.catalogueDerived && !rule.chain.auto,
         });
@@ -2540,6 +2594,7 @@ function resolveBelowNeedTiers(params: {
             disabled: connected().disabled,
             report: true,
             judge,
+            activePool,
           })
         : null;
     if (poolChain && poolChain.refs.length > 0) {
@@ -2566,6 +2621,7 @@ function resolveBelowNeedTiers(params: {
           disabled: connected().disabled,
           report: true,
           judge,
+          activePool,
         })
       : null;
   if (defaultChain && defaultChain.refs.length > 0) {

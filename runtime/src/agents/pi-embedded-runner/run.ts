@@ -808,15 +808,21 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             // The cooldown-aware candidate order (available first, cooled last). Used
             // for the retry-cap scale and the all-cooled failover reason; the per-pick
             // account choice goes through `selectAuthProfile` below.
+            const allowedProfileIds = params.allowedProfileIds;
             const allProfileCandidates = resolveAuthProfileOrder({
               cfg: params.config,
               store: authStore,
               provider,
               modelId,
+              ...(allowedProfileIds !== undefined ? { allowedProfiles: allowedProfileIds } : {}),
               // Chat picks an account by itself, so one kept out of automatic
               // use leaves the order, unless the user named it for this chat.
               routableFor: "chat",
-              ...(preferredProfileId && preferredSource === "user" ? { named: [preferredProfileId] } : {}),
+              ...(preferredProfileId &&
+              preferredSource === "user" &&
+              (allowedProfileIds === undefined || allowedProfileIds.includes(preferredProfileId))
+                ? { named: [preferredProfileId] }
+                : {}),
             });
             const isIsolatedAuthProfileProbe = Boolean(params.authProfileProbe && preferredProfileId);
             const profileCandidates = isIsolatedAuthProfileProbe
@@ -1344,6 +1350,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             };
             const resolveUsableProfile = async (): Promise<AccountSelection | null> => {
               if (!hasAuthProfiles) {
+                if (allowedProfileIds !== undefined) {
+                  throwAuthProfileFailover({
+                    allInCooldown: false,
+                    message: `No eligible account in the allowed payer set for ${provider}/${modelId}.`,
+                  });
+                }
                 // Provider has no configured auth profiles -> env / inline key path.
                 // Funnel a resolution failure through throwAuthProfileFailover so it is
                 // classified (FailoverError) for the outer model-fallback loop, exactly
@@ -1385,7 +1397,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   store: authStore,
                   provider,
                   modelId,
-                  preferredProfile: preferredProfileId,
+                  ...(allowedProfileIds !== undefined ? { allowedProfiles: allowedProfileIds } : {}),
+                  preferredProfile:
+                    preferredProfileId &&
+                    (allowedProfileIds === undefined || allowedProfileIds.includes(preferredProfileId))
+                      ? preferredProfileId
+                      : undefined,
                   preferredSource,
                   exclude: triedProfiles,
                   allowCooldownProbe: cooldownProbeAvailable,

@@ -479,7 +479,21 @@ export function evaluateAvailability(query: AvailabilityQuery, deps?: EvaluateAv
           },
         ]
       : []
-    : orderCandidateProfiles({ pool, store, providerProfileIds, deps });
+    : query.allowedProfileIds !== undefined
+      ? (() => {
+          const allowedSet = new Set(query.allowedProfileIds.map((id) => id.trim()).filter(Boolean));
+          if (allowedSet.size === 0) {
+            return [];
+          }
+          const ordered = orderCandidateProfiles({
+            pool,
+            store,
+            providerProfileIds: providerProfileIds.filter((id) => allowedSet.has(id)),
+            deps,
+          });
+          return ordered;
+        })()
+      : orderCandidateProfiles({ pool, store, providerProfileIds, deps });
 
   const accounts: AvailabilityAccountInput[] = [];
   if (store) {

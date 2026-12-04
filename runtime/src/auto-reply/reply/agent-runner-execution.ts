@@ -497,6 +497,16 @@ async function runAgentTurnWithFallbackUnchecked(
                 groupSpace: params.sessionCtx.GroupSpace?.trim() ?? undefined,
                 ...senderContext,
                 ...runBaseParams,
+                ...(runOptions?.allowedProfileIds !== undefined
+                  ? {
+                      allowedProfileIds: runOptions.allowedProfileIds,
+                      ...(runOptions.allowedProfileIds.length > 0 &&
+                      (!runBaseParams.authProfileId ||
+                        !runOptions.allowedProfileIds.includes(runBaseParams.authProfileId))
+                        ? { authProfileId: runOptions.allowedProfileIds[0] }
+                        : {}),
+                    }
+                  : {}),
                 // The effort an agent's mid-turn switch set, over the turn's own.
                 ...(runOptions?.thinkLevel ? { thinkLevel: runOptions.thinkLevel } : {}),
                 prompt: attemptPrompt,

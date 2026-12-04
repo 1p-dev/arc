@@ -45,6 +45,7 @@ import {
 } from "./auth-profiles/credential-state.js";
 import { isProfileModelInCooldown } from "./auth-profiles/model-cooldowns.js";
 import { isProfileUnavailableForModel, isVirtualConnectionUnreachable } from "./auth-profiles/order.js";
+import { parsePinnedModelOverride, resolvePayerAffinityProfilesForSet } from "./auth-profiles/payer-affinity.js";
 import { AccountKeptOutError } from "./auth-profiles/routability.js";
 import { withAuthProfileStoreReadScope } from "./auth-profiles/store.js";
 import { resolveContextTokensForModel } from "./context.js";
@@ -227,6 +228,11 @@ export type ModelFallbackRunOptions = {
    * candidate at it instead of the level they resolved when the turn began.
    */
   thinkLevel?: ThinkLevel;
+  /**
+   * Hard payer-affinity allowlist for this candidate (from `@profileId` chain entries
+   * or migrated router pins). Forwarded to the embedded runner as `allowedProfileIds`.
+   */
+  allowedProfileIds?: readonly string[];
 };
 
 export type BeforeUndersizedCandidateParams = {
@@ -352,7 +358,8 @@ function createModelCandidateCollector(allowlist: Set<string> | null | undefined
   addExplicitCandidate: (candidate: ModelCandidate) => void;
   addAllowlistedCandidate: (candidate: ModelCandidate) => void;
 } {
-  const seen = new Set<string>();
+  const seenUnpinned = new Set<string>();
+  const pinnedByKey = new Map<string, ModelCandidate>();
   const candidates: ModelCandidate[] = [];
 
   const addCandidate = (candidate: ModelCandidate, enforceAllowlist: boolean) => {
@@ -360,14 +367,37 @@ function createModelCandidateCollector(allowlist: Set<string> | null | undefined
       return;
     }
     const key = modelKey(candidate.provider, candidate.model);
-    if (seen.has(key)) {
-      return;
-    }
     if (enforceAllowlist && allowlist && !allowlist.has(key)) {
       return;
     }
-    seen.add(key);
-    candidates.push(candidate);
+    const allowed = candidate.allowedProfileIds?.map((id) => id.trim()).filter(Boolean);
+    if (allowed && allowed.length > 0) {
+      if (seenUnpinned.has(key)) {
+        return;
+      }
+      const existing = pinnedByKey.get(key);
+      if (existing?.allowedProfileIds) {
+        for (const id of allowed) {
+          if (!existing.allowedProfileIds.includes(id)) {
+            existing.allowedProfileIds.push(id);
+          }
+        }
+        return;
+      }
+      const next: ModelCandidate = {
+        provider: candidate.provider,
+        model: candidate.model,
+        allowedProfileIds: [...new Set(allowed)],
+      };
+      pinnedByKey.set(key, next);
+      candidates.push(next);
+      return;
+    }
+    if (seenUnpinned.has(key)) {
+      return;
+    }
+    seenUnpinned.add(key);
+    candidates.push({ provider: candidate.provider, model: candidate.model });
   };
 
   const addExplicitCandidate = (candidate: ModelCandidate) => {
@@ -774,6 +804,8 @@ function resolveFallbackCandidates(params: {
   cfg: PlayerOneConfig | undefined;
   provider: string;
   model: string;
+  /** Optional payer-affinity allowlist for the primary candidate (from `@profileId` pin or route). */
+  primaryAllowedProfileIds?: readonly string[];
   /** Optional explicit fallbacks list; when provided (even empty), replaces the fallbacks the router gives for an empty context. */
   fallbacksOverride?: string[];
   /** The one rule for a chat row, for the subscription step. */
@@ -787,12 +819,23 @@ function resolveFallbackCandidates(params: {
   const primary = params.cfg ? resolveConfiguredModelRef({ cfg: params.cfg }) : undefined;
   // A bare fallback is read against the route's provider; with no route, through the catalogue.
   const defaultProvider = primary?.provider;
+  const parsedPrimaryInput = parsePinnedModelOverride(params.model ?? "");
   const providerRaw = (params.provider ?? "").trim() || primary?.provider;
-  const modelRaw = (params.model ?? "").trim() || primary?.model;
+  const modelRaw = parsedPrimaryInput.model || primary?.model;
   if (!providerRaw || !modelRaw) {
     throw noModelToRunOnFailure(params.cfg);
   }
   const normalizedPrimary = normalizeModelRef(providerRaw, modelRaw);
+  const primaryAllowed = [
+    ...(params.primaryAllowedProfileIds ?? []),
+    ...(parsedPrimaryInput.profileId ? [parsedPrimaryInput.profileId] : []),
+  ]
+    .map((id) => id.trim())
+    .filter(Boolean);
+  const primaryCandidate: ModelCandidate =
+    primaryAllowed.length > 0
+      ? { ...normalizedPrimary, allowedProfileIds: [...new Set(primaryAllowed)] }
+      : normalizedPrimary;
   const configuredPrimary = primary ? normalizeModelRef(primary.provider, primary.model) : normalizedPrimary;
   const aliasIndex = buildModelAliasIndex({
     cfg: params.cfg ?? {},
@@ -804,7 +847,7 @@ function resolveFallbackCandidates(params: {
   });
   const { candidates, addExplicitCandidate } = createModelCandidateCollector(allowlist);
 
-  addExplicitCandidate(normalizedPrimary);
+  addExplicitCandidate(primaryCandidate);
 
   const modelFallbacks = (() => {
     if (params.fallbacksOverride !== undefined) {
@@ -818,8 +861,9 @@ function resolveFallbackCandidates(params: {
     // if the current model is already in that chain (e.g. session on first fallback).
     if (normalizedPrimary.provider !== configuredPrimary.provider) {
       const isConfiguredFallback = configuredFallbacks.some((raw) => {
+        const parsed = parsePinnedModelOverride(raw ?? "");
         const resolved = resolveModelRefFromString({
-          raw: raw ?? "",
+          raw: parsed.model,
           defaultProvider,
           cfg: params.cfg,
           aliasIndex,
@@ -833,8 +877,9 @@ function resolveFallbackCandidates(params: {
   })();
 
   for (const raw of modelFallbacks) {
+    const parsed = parsePinnedModelOverride(raw ?? "");
     const resolved = resolveModelRefFromString({
-      raw: raw ?? "",
+      raw: parsed.model,
       defaultProvider,
       cfg: params.cfg,
       aliasIndex,
@@ -845,11 +890,20 @@ function resolveFallbackCandidates(params: {
     }
     // Fallbacks are explicit user intent; do not silently filter them by the
     // model allowlist.
-    addExplicitCandidate(resolved.ref);
+    addExplicitCandidate(
+      parsed.profileId ? { ...resolved.ref, allowedProfileIds: [parsed.profileId] } : resolved.ref,
+    );
   }
 
   if (params.fallbacksOverride === undefined && primary?.provider && primary.model) {
-    addExplicitCandidate({ provider: primary.provider, model: primary.model });
+    const defaultRoute = params.cfg ? resolveRoute({ cfg: params.cfg, context: {} }) : undefined;
+    const defaultPrimaryProfile =
+      defaultRoute && defaultRoute.source !== "none" ? defaultRoute.primaryProfileId : undefined;
+    addExplicitCandidate(
+      defaultPrimaryProfile
+        ? { provider: primary.provider, model: primary.model, allowedProfileIds: [defaultPrimaryProfile] }
+        : { provider: primary.provider, model: primary.model },
+    );
   }
 
   // No cross-provider model folding (D-1203): direct and `via` accounts of the same
@@ -1219,6 +1273,12 @@ export async function runWithModelFallback<T>(params: {
    * a choice on purpose: it serves even when it is not routable.
    */
   namedProfileId?: string;
+  /**
+   * Hard payer-affinity profile allowlist for the primary candidate (from a
+   * `@profileId` route entry or migrated router pin). Never widens onto direct
+   * or other-router accounts.
+   */
+  primaryAllowedProfileIds?: readonly string[];
   /** Active account pool id for pool-ordered same-model failover (D-1203). */
   poolId?: string;
   run: ModelFallbackRunFn<T>;
@@ -1241,6 +1301,7 @@ export async function runWithModelFallback<T>(params: {
         cfg: params.cfg,
         provider: params.provider,
         model: params.model,
+        ...(params.primaryAllowedProfileIds ? { primaryAllowedProfileIds: params.primaryAllowedProfileIds } : {}),
         fallbacksOverride: params.fallbacksOverride,
         judge,
         ...(params.pickedModel ? { pickedModel: true } : {}),
@@ -1468,6 +1529,21 @@ export async function runWithModelFallback<T>(params: {
     let runOptions: ModelFallbackRunOptions | undefined;
     let attemptedDuringCooldown = false;
     let transientProbeProviderForAttempt: string | null = null;
+    const candidateAllowedProfiles =
+      candidate.allowedProfileIds && candidate.allowedProfileIds.length > 0
+        ? authStore
+          ? resolvePayerAffinityProfilesForSet({
+              store: authStore,
+              profileIds: candidate.allowedProfileIds,
+              provider: candidate.provider,
+              modelId: candidate.model,
+              includeSameConnectionSiblings: params.pickedModel === true && isPrimary,
+            })
+          : [...candidate.allowedProfileIds]
+        : undefined;
+    if (candidateAllowedProfiles && candidateAllowedProfiles.length > 0) {
+      runOptions = { allowedProfileIds: candidateAllowedProfiles };
+    }
     if (authStore) {
       const nowCheck = Date.now();
       const profileIds = resolveAuthProfileOrder({
@@ -1476,9 +1552,39 @@ export async function runWithModelFallback<T>(params: {
         provider: candidate.provider,
         modelId: candidate.model,
         ...(params.poolId ? { poolId: params.poolId } : {}),
+        ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
         routableFor: "chat",
-        ...(params.namedProfileId ? { named: [params.namedProfileId] } : {}),
+        ...(params.namedProfileId &&
+        (candidateAllowedProfiles === undefined || candidateAllowedProfiles.includes(params.namedProfileId))
+          ? { named: [params.namedProfileId] }
+          : {}),
       });
+      if (candidateAllowedProfiles !== undefined && profileIds.length === 0) {
+        const error = `No eligible account in the allowed payer set for ${candidate.provider}/${candidate.model}`;
+        attempts.push({
+          provider: candidate.provider,
+          model: candidate.model,
+          error,
+          reason: "auth",
+        });
+        logModelFallbackDecision({
+          decision: "skip_candidate",
+          runId: params.runId,
+          requestedProvider: params.provider,
+          requestedModel: params.model,
+          candidate,
+          attempt: i + 1,
+          total: candidates.length,
+          reason: "auth",
+          error,
+          nextCandidate: candidates[i + 1],
+          isPrimary,
+          requestedModelMatched: requestedModel,
+          fallbackConfigured: hasFallbackCandidates,
+          profileCount: 0,
+        });
+        continue;
+      }
       for (const id of profileIds) {
         consideredProfileIds.add(id);
       }
@@ -1586,7 +1692,7 @@ export async function runWithModelFallback<T>(params: {
             });
             continue;
           }
-          runOptions = { allowTransientCooldownProbe: true };
+          runOptions = { ...runOptions, allowTransientCooldownProbe: true };
           if (isTransientCooldownReason) {
             transientProbeProviderForAttempt = candidate.provider;
           }

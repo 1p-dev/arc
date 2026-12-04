@@ -190,6 +190,12 @@ export type RunEmbeddedPiAgentParams = {
   authProfileId?: string;
   authProfileIdSource?: "auto" | "user";
   /**
+   * Hard payer-affinity profile allowlist (from `@profileId` chain entries or migrated
+   * router pins). Restricts selection and in-run rotation strictly to these profiles so
+   * dispatch never widens onto a direct or other-router account.
+   */
+  allowedProfileIds?: readonly string[];
+  /**
    * Explicit provider/account-health probe. Provider failures always surface
    * as FailoverError to the direct probe caller. When a profile is selected it
    * may be tried through an existing cooldown, but sibling-account rotation is

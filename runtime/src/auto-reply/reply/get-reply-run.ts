@@ -483,6 +483,10 @@ export async function runPreparedReply(
   const authProfileIdSource = sessionEntry?.authProfileOverrideSource;
   // The chat's own pick rotates through every account that serves it before another model (T-15b94974f8f3).
   const pickedModel = modelState.pinned === true && provider === modelState.provider && model === modelState.model;
+  const primaryAllowedProfileIds =
+    modelState.pinnedProfileId && provider === modelState.provider && model === modelState.model
+      ? [modelState.pinnedProfileId]
+      : undefined;
   const enqueuedAt = Date.now();
   const requestSystemContext = [
     // In the operator's zone, except for a sandboxed agent or a chat another
@@ -542,6 +546,7 @@ export async function runPreparedReply(
       authProfileId,
       authProfileIdSource,
       ...(pickedModel ? { pickedModel: true } : {}),
+      ...(primaryAllowedProfileIds ? { primaryAllowedProfileIds } : {}),
       thinkLevel: resolvedThinkLevel,
       attemptThinking: {
         route: modelState.route,

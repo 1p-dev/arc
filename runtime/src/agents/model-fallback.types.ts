@@ -4,6 +4,12 @@ import type { FailoverReason } from "./pi-embedded-helpers.js";
 export type ModelCandidate = {
   provider: string;
   model: string;
+  /**
+   * Optional hard payer-affinity allowlist from `@profileId` chain entries or migrated
+   * router pins. Restricts account selection and in-run sibling rotation strictly to
+   * these profiles (never widening onto direct or other-router accounts).
+   */
+  allowedProfileIds?: string[];
 };
 
 export type FallbackAttempt = {
