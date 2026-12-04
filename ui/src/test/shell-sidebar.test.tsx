@@ -853,8 +853,8 @@ describe("the footer", () => {
     expect(head).toHaveTextContent("Ada Example");
     expect(head).toHaveTextContent("Head of AI");
     expect([...panel.querySelectorAll("[data-account-panel-tile]")].map((tile) => tile.textContent)).toEqual([
-      "Accounts",
-      "Agent Models",
+      "Accounts & Pools",
+      "Routing & Models",
       "Usage",
       "Sharing",
       "Vault",
@@ -868,8 +868,8 @@ describe("the footer", () => {
     expect(within(panel).getByRole("button", { name: "Log out" })).toBeInTheDocument();
 
     // A tile goes through the sidebar's navigation, the panel closes, and focus is back on the card.
-    fireEvent.click(within(panel).getByRole("link", { name: "Agent Models" }));
-    await waitFor(() => expect(state()).toContain("/admin/models|"));
+    fireEvent.click(within(panel).getByRole("link", { name: "Routing & Models" }));
+    await waitFor(() => expect(state()).toContain("/admin/routing|"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /Ada Example/ })));
   });

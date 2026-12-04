@@ -14,7 +14,7 @@ import type { NavNode } from "@/components/nav/nav-tree";
  */
 export const ACCOUNT_PANEL_TILE_KEYS = [
   "admin-providers",
-  "admin-agent-models",
+  "admin-routing",
   "admin-usage",
   "admin-agent-connections",
   "admin-vault",

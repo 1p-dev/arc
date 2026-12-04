@@ -22,8 +22,9 @@ describe("legacy route redirects", () => {
     expect(adminRouteForLegacyPath(legacy(SETTINGS))).toBe("/admin/branding");
     expect(adminRouteForLegacyPath(legacy(SETTINGS, "providers"))).toBe("/admin/accounts");
     expect(adminRouteForLegacyPath(legacy(SETTINGS, "gateway"))).toBe("/admin/gateway");
-    expect(adminRouteForLegacyPath(legacy(SETTINGS, "images"))).toBe("/admin/images");
-    expect(adminRouteForLegacyPath(legacy(SETTINGS, "voice"))).toBe("/admin/voice");
+    expect(adminRouteForLegacyPath(legacy(SETTINGS, "models"))).toBe("/admin/routing");
+    expect(adminRouteForLegacyPath(legacy(SETTINGS, "images"))).toBe("/admin/routing/other/images");
+    expect(adminRouteForLegacyPath(legacy(SETTINGS, "voice"))).toBe("/admin/routing/other/voice");
     expect(adminRouteForLegacyPath(legacy(SETTINGS, "search"))).toBe("/admin/search");
     expect(adminRouteForLegacyPath(legacy(SETTINGS, "appearance"))).toBe("/admin/branding");
     expect(adminRouteForLegacyPath(legacy(SETTINGS, "development-testing")))
@@ -48,15 +49,43 @@ describe("legacy route redirects", () => {
     expect(adminRouteForLegacyPath(legacy("debug", "logs"))).toBe("/admin/logs");
   });
 
-  it("sends the renamed Memory Models page to Embedding Models", () => {
-    // Operator, 2026-09-25: the page is the installation's embedding model, so
-    // its address says so. The old one is in shipped skills and in links agents
-    // have already written, so it redirects rather than 404s.
-    expect(adminRouteForLegacyPath(legacy("admin", "memory-models"))).toBe("/admin/embedding-models");
+  it("redirects all 19 consolidated model, kind, voice, image, profile, and settings routes to /admin/routing tabs", () => {
+    const expected: ReadonlyArray<readonly [string, string]> = [
+      [legacy("admin", "models"), "/admin/routing"],
+      [legacy("admin", "models", "effort"), "/admin/routing/effort"],
+      [legacy("admin", "models", "routing"), "/admin/routing?section=rules"],
+      [legacy("admin", "models", "simulate"), "/admin/routing?section=simulate"],
+      [legacy("admin", "models", "web-search"), "/admin/routing/other/web-search"],
+      [legacy("admin", "images"), "/admin/routing/other/images"],
+      [legacy("admin", "images", "vision"), "/admin/routing/other/vision"],
+      [legacy("admin", "embedding-models"), "/admin/routing/other/embeddings"],
+      [legacy("admin", "memory-models"), "/admin/routing/other/embeddings"],
+      [legacy("admin", "voice"), "/admin/routing/other/voice"],
+      [legacy("admin", "voice", "transcription"), "/admin/routing/other/voice/transcription"],
+      [legacy("admin", "voice", "calls"), "/admin/routing/other/voice/calls"],
+      [legacy("admin", "voice", "health"), "/admin/routing/other/voice/health"],
+      [legacy("admin", "decision-models"), "/admin/routing/other/decisions"],
+      [legacy("admin", "judgement-models"), "/admin/routing/other/decisions"],
+      [legacy("admin", "harnesses", "profiles"), "/admin/routing/profiles"],
+      [legacy(SETTINGS, "models"), "/admin/routing"],
+      [legacy(SETTINGS, "images"), "/admin/routing/other/images"],
+      [legacy(SETTINGS, "voice"), "/admin/routing/other/voice"],
+    ];
+    expect(expected).toHaveLength(19);
+    for (const [from, to] of expected) {
+      expect(adminRouteForLegacyPath(from), from).toBe(to);
+    }
+
     const app = readFileSync("src/App.tsx", "utf8");
-    expect(app).toContain('<Route path="/admin/embedding-models" element={<AdminMemoryModels />} />');
-    // The map registers the old path; a route of its own would shadow the redirect.
+    expect(app).toContain('<Route path="/admin/routing" element={<AdminRouting />} />');
+    expect(app).toContain('<Route path="/admin/harnesses/profiles" element={<LegacyRouteRedirect />} />');
     expect(app).not.toContain(`<Route path="${legacy("admin", "memory-models")}"`);
+    expect(app).not.toContain(`<Route path="${legacy("admin", "embedding-models")}"`);
+    expect(app).not.toContain(`<Route path="${legacy("admin", "judgement-models")}"`);
+    expect(app).not.toContain(`<Route path="${legacy("admin", "decision-models")}"`);
+    expect(app).not.toContain(`<Route path="${legacy("admin", "models")}"`);
+    expect(app).not.toContain(`<Route path="${legacy("admin", "images")}"`);
+    expect(app).not.toContain(`<Route path="${legacy("admin", "voice")}"`);
   });
 
   it("sends the renamed Providers page to Accounts", () => {
@@ -72,20 +101,15 @@ describe("legacy route redirects", () => {
     expect(app).toContain("<Navigate to={`${target}${search}${location.hash}`} replace />");
   });
 
-  it("sends the renamed Judgement Models page to Decision Models", () => {
-    // Operator, 2026-11-08: TypeSafe and the field call them decision models.
-    // The old address is in shipped skills and in links agents have written.
-    expect(adminRouteForLegacyPath(legacy("admin", "judgement-models"))).toBe("/admin/decision-models");
-    const app = readFileSync("src/App.tsx", "utf8");
-    expect(app).toContain('<Route path="/admin/decision-models" element={<AdminDecisionModels />} />');
-    expect(app).not.toContain(`<Route path="${legacy("admin", "judgement-models")}"`);
-  });
-
   it("keeps the sub-path, so a deep link lands on its own tab", () => {
     expect(adminRouteForLegacyPath(legacy(SETTINGS, "models", "routing")))
-      .toBe("/admin/models/routing");
+      .toBe("/admin/routing?section=rules");
     expect(adminRouteForLegacyPath(legacy(SETTINGS, "models", "effort")))
-      .toBe("/admin/models/effort");
+      .toBe("/admin/routing/effort");
+    expect(adminRouteForLegacyPath(legacy(SETTINGS, "images", "vision")))
+      .toBe("/admin/routing/other/vision");
+    expect(adminRouteForLegacyPath(legacy(SETTINGS, "voice", "calls")))
+      .toBe("/admin/routing/other/voice/calls");
     expect(adminRouteForLegacyPath(legacy(MANAGE, "vault", "requests")))
       .toBe("/admin/vault/requests");
     expect(adminRouteForLegacyPath(legacy(MANAGE, "engram", "history")))

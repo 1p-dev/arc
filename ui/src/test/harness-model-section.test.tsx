@@ -145,7 +145,7 @@ describe("Settings > Model on a harness agent", () => {
     const profile = await screen.findByRole("combobox", { name: "Routing profile" });
     expect(profile).toHaveValue("claude-code");
     expect(within(profile).getByRole("option", { name: "Claude Code (its harness's own)" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Manage profiles" }).getAttribute("href")).toBe("/admin/harnesses/profiles");
+    expect(screen.getByRole("link", { name: "Manage profiles" }).getAttribute("href")).toBe("/admin/routing/profiles");
     expect(defaultButton()).toHaveTextContent("Automatic");
     expect(await screen.findByText("Automatic now means Claude Sonnet 5")).toBeInTheDocument();
     expect(await screen.findByText("Any model Arc offers it: 2 models.")).toBeInTheDocument();

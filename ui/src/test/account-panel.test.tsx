@@ -164,8 +164,8 @@ describe("opening it from the card", () => {
     expect(href("Open your contact card")).toBe(CARD_PATH);
     expect(href(/^Admin overview/)).toBe("/admin");
     expect(href(/^Runtime/)).toBe("/admin/gateway");
-    expect(href("Accounts")).toBe("/admin/accounts");
-    expect(href("Agent Models")).toBe("/admin/models");
+    expect(href("Accounts & Pools")).toBe("/admin/accounts");
+    expect(href("Routing & Models")).toBe("/admin/routing");
     expect(href("Usage")).toBe("/admin/usage");
     expect(href("Resources")).toBe("/admin/resources");
     expect(href("Sharing")).toBe("/admin/agent-sharing");

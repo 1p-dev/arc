@@ -252,4 +252,54 @@ describe("Admin Harnesses two-mode UI & LLM Endpoints tab", () => {
     await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
     expect(screen.getByText(/Pool settings — Default Pool/)).toBeInTheDocument();
   });
+
+  it("shows a plain-English warning notice when an endpoint-routed harness references a deleted pool ID (P3-1)", async () => {
+    const deletedPoolId = "9f1d2e3a-4b5c-6d7e-8f90-123456789abc";
+    state.gateway.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "harnesses.pool.get") {
+        return {
+          ok: true,
+          payload: {
+            ...ENDPOINT_VIEW,
+            harness: String(params?.harness ?? "claude"),
+            poolId: deletedPoolId,
+            poolName: deletedPoolId,
+            readyAccounts: [],
+            list: [],
+          },
+        };
+      }
+      if (method === "pools.list") {
+        return {
+          ok: true,
+          payload: {
+            defaultPoolId: "default",
+            pools: [
+              { id: "default", name: "Default Pool", isDefault: true, accountOrder: ["anthropic:work"], strategy: { kind: "inherit" }, accountCount: 1 },
+            ],
+          },
+        };
+      }
+      if (method === "routing.profiles.list") return { ok: true, payload: { profiles: [] } };
+      if (method === "onboard.status") return { ok: true, payload: { providers: [] } };
+      return { ok: true, payload: {} };
+    });
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses"]}>
+        <AdminHarnesses />
+      </MemoryRouter>,
+    );
+
+    const notice = await waitFor(() => {
+      const el = container.querySelector("[data-harness-dangling-pool]");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    expect(notice.textContent).toContain("The account pool assigned to Claude Code was deleted.");
+    expect(notice.textContent).toContain("will not run until you choose another pool");
+    expect(container.textContent).not.toContain(deletedPoolId);
+    expect(container.querySelector("[data-harness-edit-pool]")).toBeNull();
+    expect(screen.getByText("Choose a pool for Claude Code")).toBeInTheDocument();
+  });
 });
