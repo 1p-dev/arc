@@ -1,3 +1,4 @@
+import { sessionIndexGet } from "../../chat-catalog/session-index.js";
 import { loadConfig } from "../../config/config.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { formatErrorMessage } from "../../infra/errors.js";
@@ -11,6 +12,8 @@ import { isA2aSessionKeyShape } from "../../sessions/session-key-utils.js";
 import { leadKeyOf } from "../../sessions/session-lineage.js";
 import { isManagerRole, MANAGER_ROLE } from "../../sessions/session-role.js";
 import { isSessionAncestor, listEverySessionBelow, MAX_SUBTREE_DEPTH } from "../../sessions/session-subtree.js";
+import { toolCallConfirmOf } from "../confirm/call.js";
+import { factsConfirm } from "../confirm/facts-confirm.js";
 import { isEmbeddedPiRunActive } from "../pi-embedded-runner/runs.js";
 import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
 import { recordPassiveSystemEntry } from "../session-input/passive-entry.js";
@@ -54,7 +57,7 @@ export type TeammateMoveResult =
       /** A reparent only: the division's other managers that moved although its lead was already there. */
       alsoMoved?: string[];
     }
-  | { status: string; error: string };
+  | { status: string; error: string; message?: string };
 
 function argument(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
@@ -176,20 +179,48 @@ export async function runTeammateMove(
     }
     const { underKey } = placed;
     const underClosed = closedManager(underKey, options);
-    const moved = await moveArcSession({
+    const moveRequest = {
       callerKey,
       sessionKey,
       underKey,
       ...(underClosed ? { underClosed } : {}),
       ...(arcDivision ? { arcDivision, divisionLead } : {}),
       ...(role ? { role } : {}),
-    });
+    };
+    let moved = await moveArcSession(moveRequest);
+    let recordConfirmed: (() => void) | undefined;
+    if (!moved.ok && moved.status === "other_project") {
+      const sessionProject = sessionIndexGet(sessionKey)?.projectId ?? null;
+      const underProject = sessionIndexGet(underKey)?.projectId ?? null;
+      const factsText =
+        `move ${sessionKey} (project ${sessionProject ?? "none on record"}) under ${underKey} ` +
+        `(project ${underProject ?? "none on record"}; neither session's project changes)`;
+      const verdict = factsConfirm({
+        kind: "teammate:move-cross-project",
+        confirm: toolCallConfirmOf(options.takeOverTool ?? "teammate", input),
+        sessionKey: callerKey,
+        runId: options.runId ?? "",
+        fingerprint: JSON.stringify({ sessionKey, sessionProject, underKey, underProject }),
+        facts: factsText,
+        summary: factsText,
+        intent: "move it across projects",
+        why: "you are moving this session under a manager in another project",
+        factsChanged: "the session's or manager's project changed since that token was issued",
+        data: { sessionKey, sessionProject, underKey, underProject },
+      });
+      if (!verdict.ok) {
+        return { status: verdict.error, error: verdict.error, message: verdict.message };
+      }
+      moved = await moveArcSession({ ...moveRequest, allowCrossProject: true });
+      recordConfirmed = verdict.recordConfirmed;
+    }
     if (!moved.ok) {
       return { status: moved.status, error: moved.error };
     }
     if (moved.unchanged) {
       return alreadyThere(moved.done.plan);
     }
+    recordConfirmed?.();
     return await followArcMove(moved.done, idempotencyKey);
   });
 }

@@ -48,6 +48,8 @@ export type ArcAdoptFacts = {
   branchHeight: number;
   sessionProject?: string;
   underProject?: string;
+  /** Caller confirmed crossing a project boundary (or missing project); neither session's project changes. */
+  allowCrossProject?: boolean;
   /** A division the chat or a session below it leads that another session in the arc leads too. */
   divisionTaken?: string;
   /** The label the chat takes, its position. */
@@ -98,8 +100,8 @@ export function decideArcAdopt(facts: ArcAdoptFacts): { ok: true; plan: ArcMoveP
       `${arcDivision ? `${arcDivision} is led` : "Its new manager is"} from inside this chat's own branch, so bringing it in would make a loop.`,
     );
   }
-  // Strict: a chat the catalogue places in no project is not brought into one's arc.
-  if (!facts.sessionProject || facts.sessionProject !== facts.underProject) {
+  // Strict unless confirmed/allowed by caller: a chat keeps its own project and crosses only when explicitly allowed.
+  if (!facts.allowCrossProject && (!facts.sessionProject || facts.sessionProject !== facts.underProject)) {
     return refuse("other_project", "A chat is brought into a division of its own project only.");
   }
   const depth = facts.underDepth + 1;

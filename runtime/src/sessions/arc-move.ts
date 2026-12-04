@@ -62,6 +62,8 @@ export type ArcMoveFacts = {
   /** The project each sits in, when the catalogue knows it. */
   sessionProject?: string;
   underProject?: string;
+  /** Caller confirmed crossing a project boundary (or missing project); neither session's project changes. */
+  allowCrossProject?: boolean;
   /** A sandboxed session or a chat another instance opened, which manages nothing of the operator's. */
   underClosed?: string;
   /** The division and role the move names. */
@@ -154,10 +156,12 @@ function decidePlace(facts: ArcMoveFacts): { ok: true; plan: ArcMovePlan } | Arc
   if (facts.underClosed) {
     return refuse("forbidden", facts.underClosed);
   }
-  // Fails closed, as an adoption does (`arc-adopt.ts`): a session or manager with no project on record (an old row, a
-  // catalogue entry not yet reconciled) is not a session in the same project, and a move across projects would let
-  // the moved session answer a manager its project does not link (`answersSender`, `agents/team-chat/`).
-  if (!facts.sessionProject || !facts.underProject || facts.sessionProject !== facts.underProject) {
+  // Fails closed unless explicitly confirmed/allowed by caller (`allowCrossProject`): neither session's project changes,
+  // and `answersSender` keeps enforcing project rules on replies.
+  if (
+    !facts.allowCrossProject &&
+    (!facts.sessionProject || !facts.underProject || facts.sessionProject !== facts.underProject)
+  ) {
     return refuse(
       "other_project",
       facts.sessionProject && facts.underProject

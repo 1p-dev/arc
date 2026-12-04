@@ -23,6 +23,8 @@ export type ArcAdoptRequest = {
   underClosed?: string;
   role?: string;
   label?: string;
+  /** Caller confirmed crossing a project boundary (or missing project); neither session's project changes. */
+  allowCrossProject?: boolean;
   /** Decide only: nothing is written (an attach's dry run). */
   dryRun?: boolean;
 };
@@ -56,6 +58,7 @@ export async function adoptArcSession(
     branchHeight: branch.reduce((most, node) => Math.max(most, node.depth), 0),
     sessionProject: sessionIndexGet(request.sessionKey)?.projectId,
     ...(underKey ? { underProject: sessionIndexGet(underKey)?.projectId } : {}),
+    ...(request.allowCrossProject ? { allowCrossProject: true } : {}),
     ...(divisionTaken ? { divisionTaken } : {}),
     ...(request.label
       ? { label: request.label, labelTaken: isSessionLabelTaken(row.storePath, request.label, row.canonicalKey) }
