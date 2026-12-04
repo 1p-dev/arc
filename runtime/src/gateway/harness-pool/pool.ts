@@ -51,7 +51,7 @@ import { type HarnessCaller, resolveHarnessCaller } from "./caller.js";
 import { harnessConversationOf, type HarnessRequestView } from "./conversation.js";
 import { credentialIdentity } from "./credential-identity.js";
 import { readHarnessOnLimit } from "./limit-option.js";
-import { readHarnessPoolList, readHarnessPoolRecord } from "./list-store.js";
+import { readHarnessPoolList, readHarnessPoolRecordStrict } from "./list-store.js";
 import { type HarnessPoolRecord, usableListedAccounts } from "./list.js";
 import { placeHarnessAccount } from "./place.js";
 import { resolveHarnessBoundPool } from "./pool-binding.js";
@@ -408,13 +408,14 @@ function readHarnessListedAndPool(params: {
   ownChat: boolean;
 }): { unreadable: true; poolId?: string } | { unreadable: false; listed: string[]; poolId?: string } {
   const { harness, store, provider, cfg, ownChat } = params;
-  let record: HarnessPoolRecord | undefined;
-  try {
-    record = readHarnessPoolRecord(harness);
-  } catch (error) {
-    log.warn(`evt=harness-pool-binding-unread harness=${harness} provider=${provider} error=${String(error)}`);
+  const recordRead = readHarnessPoolRecordStrict(harness);
+  if (recordRead.status === "unavailable" || recordRead.status === "malformed") {
+    log.warn(
+      `evt=harness-pool-binding-unread harness=${harness} provider=${provider} status=${recordRead.status}${recordRead.error ? ` error=${String(recordRead.error)}` : ""}`,
+    );
     return { unreadable: true };
   }
+  const record = recordRead.status === "present" ? recordRead.record : undefined;
 
   const rawBoundId = record?.poolId?.trim().toLowerCase() || undefined;
   if (rawBoundId) {
@@ -457,7 +458,7 @@ function readHarnessListedAndPool(params: {
 
   try {
     const listed = usableListedAccounts(
-      readHarnessPoolList({ harness, store, ...(cfg ? { cfg } : {}) }),
+      readHarnessPoolList({ harness, store, ...(cfg ? { cfg } : {}), record: record ?? null }),
       provider,
       store,
     ).filter((profileId) => ownChat || agentsMayUseAccount(store, profileId));

@@ -1,6 +1,7 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Model } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import anthropicPlugin from "../../../extensions/anthropic/index.js";
 import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
@@ -11,9 +12,14 @@ import {
   readAccountPool,
   writeAccountPool,
 } from "../../agents/routing/pools-store.js";
-import { closeRoutingStore } from "../../agents/routing/store.js";
+import {
+  closeRoutingStore,
+  openRoutingStoreHandle,
+  readHarnessPoolValueStrict,
+  setRoutingDbPathForTests,
+} from "../../agents/routing/store.js";
 import { createAccountWalk } from "../protocol-proxy-account-walk.js";
-import { readHarnessPoolRecord, writeHarnessPoolRecord } from "./list-store.js";
+import { readHarnessPoolRecord, readHarnessPoolRecordStrict, writeHarnessPoolRecord } from "./list-store.js";
 import {
   isSessionStaleOnMachine,
   recordMachineQuotaExhausted,
@@ -22,6 +28,7 @@ import {
 } from "./machine-sessions.js";
 import { resolveHarnessBoundPool, writeHarnessBinding } from "./pool-binding.js";
 import { openHarnessPool } from "./pool.js";
+import { servedFromHarnessList } from "./translated.js";
 
 vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
   (await import("../../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
@@ -293,6 +300,121 @@ describe("Mode 1 harness pool binding & legacy harnessPool:<name> migration", ()
     const firstAttempt = await walk.next();
     const secondAttempt = await walk.next();
     expect([firstAttempt?.profileId, secondAttempt?.profileId]).toEqual(["anthropic:second", "anthropic:first"]);
+  });
+
+  it("fails closed on real corrupt/unreadable routing.db and malformed rows without falling open to family-plan defaults (Astra P1)", async () => {
+    const familyStore: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "anthropic:sub-1": {
+          type: "oauth",
+          provider: "anthropic",
+          access: "a1",
+          refresh: "r1",
+          expires: Date.now() + 3_600_000,
+        },
+      },
+    };
+    const caller = { keyId: "ak_real_store", sessionKey: "agent:coder:acp:real-store", harness: "claude" };
+    const resolvedTarget = {
+      id: "anthropic/claude-sonnet-4-6",
+      model: {
+        provider: "anthropic",
+        id: "claude-sonnet-4-6",
+        api: "anthropic-messages",
+        baseUrl: "https://api.anthropic.com",
+      } as Model<"anthropic-messages">,
+      apiKey: "resolved-sub-1", // secret-scan-ok: unit test fixture
+      profileId: "anthropic:sub-1",
+      stream: vi.fn() as never,
+    };
+
+    // 1. Corrupt / non-SQLite routing.db file: open() returns null -> status="unavailable" -> fail closed.
+    const corruptDb = join(stateDir, "corrupt-routing.db");
+    writeFileSync(corruptDb, "this is not a valid sqlite database file", "utf8");
+    setRoutingDbPathForTests(corruptDb);
+    try {
+      expect(readHarnessPoolValueStrict("claude")).toMatchObject({ status: "unavailable" });
+      expect(readHarnessPoolRecordStrict("claude")).toMatchObject({ status: "unavailable" });
+
+      const corruptPool = openHarnessPool({
+        apiKeyId: caller.keyId,
+        provider: "anthropic",
+        caller,
+        store: () => familyStore,
+        personsOwnChat: true,
+      });
+      expect(corruptPool.walkOptions.listed).toEqual([]);
+      expect(corruptPool.walkOptions.poolId).toBe("__unreadable__");
+      await expect(
+        servedFromHarnessList({
+          resolved: resolvedTarget,
+          apiKeyId: caller.keyId,
+          pool: corruptPool,
+        }),
+      ).rejects.toMatchObject({ status: 503 });
+
+      // 2. Healthy SQLite DB with a malformed JSON row -> status="malformed" -> fail closed.
+      const malformedDb = join(stateDir, "malformed-routing.db");
+      setRoutingDbPathForTests(malformedDb);
+      const handle = openRoutingStoreHandle();
+      if (!handle) {
+        throw new Error("expected healthy temp routing.db handle");
+      }
+      handle.db
+        .prepare("INSERT OR REPLACE INTO routing_settings (key, value_json) VALUES (?, ?)")
+        .run("harnessPool:claude", "{broken-json");
+      expect(readHarnessPoolValueStrict("claude")).toMatchObject({ status: "malformed" });
+      expect(readHarnessPoolRecordStrict("claude")).toMatchObject({ status: "malformed" });
+      const malformedPool = openHarnessPool({
+        apiKeyId: "ak_malformed",
+        provider: "anthropic",
+        caller: { ...caller, keyId: "ak_malformed", sessionKey: "agent:coder:acp:malformed" },
+        store: () => familyStore,
+        personsOwnChat: true,
+      });
+      expect(malformedPool.walkOptions.listed).toEqual([]);
+      expect(malformedPool.walkOptions.poolId).toBe("__unreadable__");
+      await expect(
+        servedFromHarnessList({
+          resolved: resolvedTarget,
+          apiKeyId: "ak_malformed",
+          pool: malformedPool,
+        }),
+      ).rejects.toMatchObject({ status: 503 });
+
+      // 3. Healthy SQLite DB with a non-object JSON value (array) -> record status="malformed" -> fail closed.
+      handle.db
+        .prepare("INSERT OR REPLACE INTO routing_settings (key, value_json) VALUES (?, ?)")
+        .run("harnessPool:claude", "[]");
+      expect(readHarnessPoolRecordStrict("claude")).toMatchObject({ status: "malformed" });
+      const arrayPool = openHarnessPool({
+        apiKeyId: "ak_array",
+        provider: "anthropic",
+        caller: { ...caller, keyId: "ak_array", sessionKey: "agent:coder:acp:array" },
+        store: () => familyStore,
+        personsOwnChat: true,
+      });
+      expect(arrayPool.walkOptions.listed).toEqual([]);
+      expect(arrayPool.walkOptions.poolId).toBe("__unreadable__");
+
+      // 4. Healthy SQLite DB with confirmed absent row -> status="absent" -> legacy family-plan default applies.
+      handle.db.prepare("DELETE FROM routing_settings WHERE key = ?").run("harnessPool:claude");
+      expect(readHarnessPoolValueStrict("claude")).toEqual({ status: "absent" });
+      expect(readHarnessPoolRecordStrict("claude")).toEqual({ status: "absent" });
+      const absentPool = openHarnessPool({
+        apiKeyId: "ak_absent",
+        provider: "anthropic",
+        caller: { ...caller, keyId: "ak_absent", sessionKey: "agent:coder:acp:absent" },
+        store: () => familyStore,
+        personsOwnChat: true,
+      });
+      expect(absentPool.walkOptions.listed).toEqual(["anthropic:sub-1"]);
+      expect(absentPool.walkOptions.poolId).toBeUndefined();
+    } finally {
+      setRoutingDbPathForTests(null);
+      closeRoutingStore();
+    }
   });
 });
 
