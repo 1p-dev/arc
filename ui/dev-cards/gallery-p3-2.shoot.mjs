@@ -140,7 +140,7 @@ async function capture(page, name, fullPage = false) {
     false,
     "[data-harness-pool-binding]",
   );
-  await capture(page, "p3-2-harnesses-endpoint-light", true);
+  await capture(page, "p3-2-harnesses-endpoint-light", false);
   await context.close();
 }
 

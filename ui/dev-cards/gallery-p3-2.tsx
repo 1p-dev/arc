@@ -425,7 +425,7 @@ const initialEntry =
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <GatewayContext.Provider value={{ client: gateway, status: "connected", error: null }}>
+      <GatewayContext.Provider value={gateway}>
         <TooltipProvider>
           <HeaderSearchProvider>
             <SiteAssistProvider>
