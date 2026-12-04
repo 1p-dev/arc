@@ -205,4 +205,62 @@ describe("exec output redaction in the process registry", () => {
     expect(s2.aggregated).toBe(`${prefix}=north-direction\n`);
     expect(drainSession(s2).stdout).toBe(`${prefix}=north-direction\n`);
   });
+
+  it("redacts Bearer, URL credentials, JSON, and YAML secrets split across chunks in aggregated and poll output", () => {
+    // Bearer split in header and mid-token
+    const s1 = session();
+    appendOutput(s1, "stdout", "> Authorization: Bea");
+    appendOutput(s1, "stdout", "rer fake-split-bearer"); // secret-scan-ok -- fixture
+    appendOutput(s1, "stdout", "-tail-99\n");
+    expect(s1.aggregated).toBe("> Authorization: Bearer [REDACTED:BEARER]\n");
+    expect(drainSession(s1).stdout).toBe("> Authorization: Bearer [REDACTED:BEARER]\n");
+
+    // URL credentials split mid-password with an intervening poll
+    const s2 = session();
+    appendOutput(s2, "stdout", "origin\thttps://oauth2:fake-url-first"); // secret-scan-ok -- fixture
+    expect(drainSession(s2).stdout).toBe("origin\thttps://oauth2:");
+    appendOutput(s2, "stdout", "-second-99@github.com/1p-dev/arc.git (fetch)\n"); // pii-ok -- fixture
+    expect(s2.aggregated).toBe("origin\thttps://oauth2:[REDACTED:URL_PASSWORD]@github.com/1p-dev/arc.git (fetch)\n");
+    expect(drainSession(s2).stdout).toBe("[REDACTED:URL_PASSWORD]@github.com/1p-dev/arc.git (fetch)\n");
+
+    // URL with port only at EOF flushes intact on exit
+    const s3 = session();
+    appendOutput(s3, "stdout", "http://localhost:8080");
+    flushPendingOutput(s3);
+    expect(s3.aggregated).toBe("http://localhost:8080");
+    expect(drainSession(s3).stdout).toBe("http://localhost:8080");
+
+    // JSON secret field split mid-key, at quote, and mid-value
+    const s4 = session();
+    appendOutput(s4, "stdout", '{"pass');
+    appendOutput(s4, "stdout", 'word": "fake-json-first'); // secret-scan-ok -- fixture
+    appendOutput(s4, "stdout", '-second-99"}\n');
+    expect(s4.aggregated).toBe('{"password": "[REDACTED:password]"}\n');
+    expect(drainSession(s4).stdout).toBe('{"password": "[REDACTED:password]"}\n');
+
+    // YAML secret field split mid-key, after colon before quote, and mid-value
+    const s5 = session();
+    appendOutput(s5, "stdout", "api_");
+    appendOutput(s5, "stdout", "key: ");
+    appendOutput(s5, "stdout", '"fake-yaml-first'); // secret-scan-ok -- fixture
+    appendOutput(s5, "stdout", '-second-99"\n');
+    expect(s5.aggregated).toBe('api_key: "[REDACTED:api_key]"\n');
+    expect(drainSession(s5).stdout).toBe('api_key: "[REDACTED:api_key]"\n');
+
+    // Long line truncated mid-line must not make trailing prose match line-start YAML
+    const s6 = session();
+    const longLine = `${"x".repeat(260)} `;
+    appendOutput(s6, "stdout", longLine);
+    appendOutput(s6, "stdout", "password: expected at least 8 characters\n");
+    expect(s6.aggregated).toBe(`${longLine}password: expected at least 8 characters\n`);
+    expect(drainSession(s6).stdout).toBe(`${longLine}password: expected at least 8 characters\n`);
+
+    // URL credential nested inside a JSON secret field split mid-URL never leaks
+    const s7 = session();
+    appendOutput(s7, "stdout", '{"apiKey": "https://user:fake-nested'); // secret-scan-ok -- fixture
+    expect(drainSession(s7).stdout).toBe('{"apiKey": "https://user:');
+    appendOutput(s7, "stdout", '-secret@example.test"}\n'); // pii-ok -- fixture
+    expect(s7.aggregated).toBe('{"apiKey": "[REDACTED:apiKey]"}\n');
+    expect(drainSession(s7).stdout).toBe('[REDACTED:apiKey]"}\n');
+  });
 });
