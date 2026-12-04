@@ -448,6 +448,14 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
               queuedNote: details.queuedNote,
             }
           : {}),
+        // A background target whose turn is paused for disk (T-1202): held and why.
+        ...(details.turnHeld === true
+          ? {
+              turnHeld: true,
+              holdReason: details.holdReason,
+              holdNote: details.holdNote,
+            }
+          : {}),
         // Aggregate waiting queue summary on the target when queued or backlogged (T-7e2c9a14b5f3 item 5).
         ...(details.targetQueue !== undefined ? { targetQueue: details.targetQueue } : {}),
         // From its lead, a new turn on a coder carrying a large context: use a fresh one for new work (R3).
