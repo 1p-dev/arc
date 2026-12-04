@@ -2390,7 +2390,13 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                         error: {
                           kind: isCompactionFailure ? "compaction_failure" : "context_overflow",
                           message: errorText,
+                          ...(attempt.virtualAccountFailureTrace
+                            ? { failureTrace: attempt.virtualAccountFailureTrace }
+                            : {}),
                         },
+                        ...(attempt.virtualAccountFailureTrace
+                          ? { virtualAccountFailureTrace: attempt.virtualAccountFailureTrace }
+                          : {}),
                       },
                     };
                   }
@@ -2725,7 +2731,16 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                         lastTurnTotal,
                       }),
                       systemPromptReport: attempt.systemPromptReport,
-                      error: { kind, message: errorText },
+                      error: {
+                        kind,
+                        message: errorText,
+                        ...(attempt.virtualAccountFailureTrace
+                          ? { failureTrace: attempt.virtualAccountFailureTrace }
+                          : {}),
+                      },
+                      ...(attempt.virtualAccountFailureTrace
+                        ? { virtualAccountFailureTrace: attempt.virtualAccountFailureTrace }
+                        : {}),
                     },
                   };
                 }
@@ -3608,6 +3623,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                         ]
                       : undefined,
                     ...(malformedToolCall ? { malformedToolCall } : {}),
+                    ...(attempt.virtualAccountFailureTrace
+                      ? { virtualAccountFailureTrace: attempt.virtualAccountFailureTrace }
+                      : {}),
                   },
                   didSendViaMessagingTool: attempt.didSendViaMessagingTool,
                   didSendDeterministicApprovalPrompt: attempt.didSendDeterministicApprovalPrompt,

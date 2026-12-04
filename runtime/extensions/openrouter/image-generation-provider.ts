@@ -137,6 +137,7 @@ export function buildOpenRouterImageGenerationProvider(): ImageGenerationProvide
   return {
     id: "openrouter",
     label: "OpenRouter",
+    supportsVirtualTransport: true,
     get defaultModel() {
       return openRouterImageModels()[0];
     },
@@ -165,7 +166,7 @@ export function buildOpenRouterImageGenerationProvider(): ImageGenerationProvide
     },
     async generateImage(req): Promise<ImageGenerationResult> {
       // The OpenRouter connection's key and endpoint, resolved by the runtime (plan one-provider-connection, phase 5).
-      const { apiKey, baseUrl } = imageConnection(req, OPENROUTER_DEFAULT_BASE_URL);
+      const { apiKey, baseUrl, wireModelId, fetch: fetchFn } = imageConnection(req, OPENROUTER_DEFAULT_BASE_URL);
       const model = req.model || openRouterImageModels()[0];
       if (!model) {
         throw new Error("The model catalogue has no OpenRouter image model");
@@ -178,7 +179,7 @@ export function buildOpenRouterImageGenerationProvider(): ImageGenerationProvide
       const timeout =
         Number.isFinite(timeoutMs) && timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : undefined;
 
-      const response = await fetch(`${baseUrl}/chat/completions`, {
+      const response = await (fetchFn ?? fetch)(`${baseUrl}/chat/completions`, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${apiKey}`,
@@ -187,7 +188,7 @@ export function buildOpenRouterImageGenerationProvider(): ImageGenerationProvide
           "X-OpenRouter-Title": "Player One",
         },
         body: JSON.stringify({
-          model,
+          model: wireModelId ?? model,
           messages: [{ role: "user", content: buildMessageContent(req) }],
           modalities: ["image", "text"],
           n: count,

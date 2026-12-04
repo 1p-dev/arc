@@ -95,12 +95,17 @@ async function resolveAdapterConnection(params: {
             agentDir: params.agentDir,
           })
       : undefined;
+  if ((access.wireModelId || access.fetch) && !params.provider.supportsVirtualTransport) {
+    return { ok: false, error: describeConnectionUnavailable(access.provider, "unavailable") };
+  }
   return {
     ok: true,
     connection: {
       apiKey: access.apiKey, // secret-scan-ok: the connection's key passed on
       ...(access.baseUrl ? { baseUrl: access.baseUrl } : {}),
       ...(routerAccount ? { routerAccount: routerAccount.route } : {}),
+      ...(access.wireModelId ? { wireModelId: access.wireModelId } : {}),
+      ...(access.fetch ? { fetch: access.fetch } : {}),
     },
   };
 }
