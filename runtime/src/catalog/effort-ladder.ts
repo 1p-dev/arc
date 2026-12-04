@@ -141,9 +141,9 @@ export function routerPinnedEffort(limits: RouterEffortLimits | undefined): Effo
 export function hasRouterEffortLimits(limits: RouterEffortLimits | undefined): boolean {
   return Boolean(
     routerPinnedEffort(limits) ||
-      limits?.effortCeiling ||
-      limits?.effortWithoutOff ||
-      (limits?.routerEffortLevels && limits.routerEffortLevels.length > 0),
+    limits?.effortCeiling ||
+    limits?.effortWithoutOff ||
+    (limits?.routerEffortLevels && limits.routerEffortLevels.length > 0),
   );
 }
 

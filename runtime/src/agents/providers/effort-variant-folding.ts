@@ -134,9 +134,7 @@ function pickRepresentative<T extends FoldableModelRow>(bucket: readonly T[]): T
     const bestParsed = parseEffortVariantId(best.id);
     const candParsed = parseEffortVariantId(candidate.id);
     const bestScore =
-      (bestParsed.kind === "ceiling" ? 1_000 : 0) +
-      effortRank(bestParsed.effort) * 10 +
-      (best.canonicalRef ? 1 : 0);
+      (bestParsed.kind === "ceiling" ? 1_000 : 0) + effortRank(bestParsed.effort) * 10 + (best.canonicalRef ? 1 : 0);
     const candScore =
       (candParsed.kind === "ceiling" ? 1_000 : 0) +
       effortRank(candParsed.effort) * 10 +
