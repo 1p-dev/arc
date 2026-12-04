@@ -80,7 +80,7 @@ const MODELS_LIST = {
       defaultThinking: "medium",
       effort: { levels: ["off", "low", "medium", "high"], native: "off", default: "medium" },
       capabilities: { agentic: "native", coding: "native", reasoning: "native" },
-      availability: { status: "available" },
+      availability: { state: "available" },
     },
     {
       provider: "anthropic",
@@ -94,7 +94,7 @@ const MODELS_LIST = {
       defaultThinking: "medium",
       effort: { levels: ["off", "low", "medium", "high"], native: "off", default: "medium" },
       capabilities: { agentic: "native", coding: "native" },
-      availability: { status: "available" },
+      availability: { state: "available" },
     },
     {
       provider: "anthropic",
@@ -104,7 +104,7 @@ const MODELS_LIST = {
       billing: "in_your_plan",
       contextWindow: 200000,
       capabilities: { agentic: "native" },
-      availability: { status: "available" },
+      availability: { state: "available" },
     },
     {
       provider: "openai-codex",
@@ -118,7 +118,7 @@ const MODELS_LIST = {
       defaultThinking: "medium",
       effort: { levels: ["low", "medium", "high"], native: "low", default: "medium" },
       capabilities: { agentic: "native", coding: "native" },
-      availability: { status: "available" },
+      availability: { state: "cooled", level: "account", reason: "cooled", source: "automatic" },
     },
     {
       provider: "openai-codex",
@@ -132,7 +132,7 @@ const MODELS_LIST = {
       defaultThinking: "high",
       effort: { levels: ["low", "medium", "high"], native: "low", default: "high" },
       capabilities: { agentic: "native", coding: "native" },
-      availability: { status: "available" },
+      availability: { state: "available" },
     },
   ],
 };
