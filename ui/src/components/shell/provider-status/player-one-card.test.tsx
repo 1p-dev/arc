@@ -517,7 +517,7 @@ describe("Player One usage card (cpa-key-billing)", () => {
     expect(chips.map((c) => [c.key, c.family])).toEqual([
       ["player-one-provider:a", "Player One"],
       ["player-one-provider:b", "Player One"],
-      ["Claude", "Claude"],
+      ["anthropic:via:cliproxy:a1", "Claude"],
     ]);
     const viaChip = chips[2];
     expect(viaChip.profileId).toBe("anthropic:via:cliproxy:a1");

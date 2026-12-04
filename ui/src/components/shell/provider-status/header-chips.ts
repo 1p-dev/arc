@@ -131,7 +131,7 @@ export function headerChipSuppliesUsage(
     (chip.usageKind === "cpa-key-billing" ||
       isCpaKeyBillingUsage(chip.provider) ||
       Boolean(chip.viaLabel) ||
-      Boolean(chip.provider) ||
+      Boolean(chip.provider?.viaLabel) ||
       chipProviderIds(chip.family) !== undefined)
   );
 }
