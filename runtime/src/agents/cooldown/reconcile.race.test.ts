@@ -21,7 +21,9 @@ describe("clearProfileUsageAndRateLimitCooldowns lock-time guards", () => {
   it("refuses to clear when a concurrent later 429 wrote a newer lastFailureAt inside the store lock", async () => {
     const staleInMemory: AuthProfileStore = {
       version: 1,
-      profiles: { [PROFILE_ID]: { type: "oauth", provider: "anthropic", access: "a", refresh: "r", expires: COOLDOWN } },
+      profiles: {
+        [PROFILE_ID]: { type: "oauth", provider: "anthropic", access: "a", refresh: "r", expires: COOLDOWN },
+      },
       usageStats: {
         [PROFILE_ID]: {
           usageCooldownUntil: COOLDOWN,
@@ -62,7 +64,9 @@ describe("clearProfileUsageAndRateLimitCooldowns lock-time guards", () => {
   it("refuses to clear on an equal timestamp (requires strictly newer observedAt > lastFailureAt)", async () => {
     const store: AuthProfileStore = {
       version: 1,
-      profiles: { [PROFILE_ID]: { type: "oauth", provider: "anthropic", access: "a", refresh: "r", expires: COOLDOWN } },
+      profiles: {
+        [PROFILE_ID]: { type: "oauth", provider: "anthropic", access: "a", refresh: "r", expires: COOLDOWN },
+      },
       usageStats: {
         [PROFILE_ID]: {
           usageCooldownUntil: COOLDOWN,
@@ -88,7 +92,9 @@ describe("clearProfileUsageAndRateLimitCooldowns lock-time guards", () => {
   it("preserves blocked supplemental model holds and disabledUntil when account-wide capacity recovers", async () => {
     const store: AuthProfileStore = {
       version: 1,
-      profiles: { [PROFILE_ID]: { type: "oauth", provider: "anthropic", access: "a", refresh: "r", expires: COOLDOWN } },
+      profiles: {
+        [PROFILE_ID]: { type: "oauth", provider: "anthropic", access: "a", refresh: "r", expires: COOLDOWN },
+      },
       usageStats: {
         [PROFILE_ID]: {
           usageCooldownUntil: COOLDOWN,
