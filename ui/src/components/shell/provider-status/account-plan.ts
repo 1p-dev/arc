@@ -12,9 +12,9 @@ export function providerPanelLabel(displayName: string): string {
   return displayName;
 }
 
-/** An account the details window can say something about: one with a name, an email or a plan. */
+/** An account the details window can say something about: one with a name, an email, a plan, or a synced profile. */
 export function accountHasDetails(account: ProviderAccount | null): account is ProviderAccount {
-  return Boolean(account && (account.customName || account.email || account.planLabel));
+  return Boolean(account && (account.customName || account.email || account.planLabel || account.via || account.profileId));
 }
 
 /** Safe readers for the provider-specific `account.details` bag. The anthropic

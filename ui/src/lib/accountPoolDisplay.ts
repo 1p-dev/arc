@@ -2,12 +2,6 @@ import type { AccountPool, AccountPoolStrategy } from "@/gateway/accountPools";
 import { isCliProxyRouterProviderId } from "@/gateway/routerPanelApi";
 import type { RoutingProfile } from "@/gateway/routingProfiles";
 import { providerDisplayName } from "@/lib/provider-display";
-import {
-  routerAccountFamilyLabel,
-  routerAccountLogoId,
-  routerPlanName,
-  type RouterAccountFacts,
-} from "@/lib/routerDerivedAccount";
 
 /**
  * Pure display, flat-ordering, and filter helpers for Admin > Accounts & Pools.
@@ -34,12 +28,46 @@ export type PoolAccountDescriptor = {
   customName?: string;
   account?: { email?: string; planLabel?: string };
   routerType?: "cliproxy";
-  routerAccount?: RouterAccountFacts;
   via?: VirtualAccountVia;
   machineSignIn?: { nodeId: string; status: string; plan?: string; computer?: string };
   baseUrl?: string;
   keyless?: true;
 };
+
+const INTERNAL_VIA_TOKEN_RE = /(?:^|[\s:(·-]+)(?:[a-z0-9_-]+:)?via:[a-z0-9_-]+(?::[a-z0-9_-]+)+\)?/gi;
+const TRAILING_VIA_LABEL_RE = /\s*(?:[·|•\-–—]\s*|\(\s*)via\s+[^·|•()]+?\)?\s*$/i;
+
+/**
+ * Clean an account display label for small header tile faces:
+ * - strips raw internal `via:<adapter>:<prefix>` / `<provider>:via:<adapter>:<prefix>` ids
+ * - strips trailing `· via CLIProxyAPI` / `(via CLIProxyAPI)` clutter so tile faces stay crisp
+ * Returns undefined when nothing human-readable remains.
+ */
+export function sanitizeTileAccountLabel(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  let cleaned = raw.trim();
+  if (!cleaned) return undefined;
+  cleaned = cleaned.replace(INTERNAL_VIA_TOKEN_RE, " ").trim();
+  cleaned = cleaned.replace(TRAILING_VIA_LABEL_RE, "").trim();
+  cleaned = cleaned.replace(/^via\s+[^·|•]+$/i, "").trim();
+  cleaned = cleaned.replace(/\s{2,}/g, " ").replace(/^[·|•\-–—:\s]+|[·|•\-–—:\s]+$/g, "").trim();
+  return cleaned || undefined;
+}
+
+/**
+ * Strip any raw internal `via:<adapter>:<prefix>` id tokens from a human-facing label
+ * without removing legitimate words. Returns undefined when nothing remains.
+ */
+export function stripInternalViaIds(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  const cleaned = raw
+    .trim()
+    .replace(INTERNAL_VIA_TOKEN_RE, " ")
+    .replace(/\s{2,}/g, " ")
+    .replace(/^[·|•\-–—:\s]+|[·|•\-–—:\s]+$/g, "")
+    .trim();
+  return cleaned || undefined;
+}
 
 function nonEmpty(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
@@ -64,45 +92,32 @@ export function parseVirtualVia(raw: unknown): VirtualAccountVia | undefined {
   };
 }
 
-/** True when an account routes through a VirtualAccountAdapter (`via`) or legacy `routerAccount`. */
-export function isViaAccount(info: Pick<PoolAccountDescriptor, "via" | "routerAccount">): boolean {
-  return Boolean(info.via || info.routerAccount);
+/** True when an account routes through a VirtualAccountAdapter (`via`). */
+export function isViaAccount(info: Pick<PoolAccountDescriptor, "via">): boolean {
+  return Boolean(info.via);
 }
 
 /** True for a router's own connection entry (`cliproxy:default`), shown in the Routers block at the bottom. */
 export function isRouterConnectionRow(
-  info: Pick<PoolAccountDescriptor, "provider" | "canonicalProvider" | "routerType" | "routerAccount" | "via">,
+  info: Pick<PoolAccountDescriptor, "provider" | "canonicalProvider" | "routerType" | "via">,
 ): boolean {
   if (isViaAccount(info)) return false;
   return info.routerType === "cliproxy" || isCliProxyRouterProviderId(info.canonicalProvider ?? info.provider);
 }
 
 /** Upstream service key for filtering and logo lookup (`anthropic`, `openai-codex`, `google-antigravity`, ...). */
-export function accountServiceKey(info: Pick<PoolAccountDescriptor, "provider" | "canonicalProvider" | "routerAccount">): string {
-  if (info.routerAccount) {
-    const type = info.routerAccount.type?.trim().toLowerCase() ?? "";
-    if (type === "antigravity") return "google-antigravity";
-    return routerAccountLogoId(info.routerAccount.type) ?? info.provider.toLowerCase();
-  }
+export function accountServiceKey(info: Pick<PoolAccountDescriptor, "provider" | "canonicalProvider">): string {
   return (info.canonicalProvider ?? info.provider).toLowerCase();
 }
 
 /** Logo key for ProviderLogo. Always shows the upstream service brand, never the router's logo on synced accounts. */
-export function accountServiceLogoId(info: Pick<PoolAccountDescriptor, "provider" | "routerAccount">): string {
-  if (info.routerAccount) {
-    const logo = routerAccountLogoId(info.routerAccount.type);
-    if (logo) return logo;
-  }
+export function accountServiceLogoId(info: Pick<PoolAccountDescriptor, "provider">): string {
   if (info.provider.toLowerCase() === "google-antigravity") return "google";
   return info.provider;
 }
 
 /** Clean human-readable upstream service label (`Claude`, `ChatGPT`, `Antigravity`, `OpenAI`, ...). */
-export function accountServiceLabel(info: Pick<PoolAccountDescriptor, "provider" | "canonicalProvider" | "routerAccount">): string {
-  if (info.routerAccount) {
-    const family = routerAccountFamilyLabel(info.routerAccount.type);
-    if (family) return family;
-  }
+export function accountServiceLabel(info: Pick<PoolAccountDescriptor, "provider" | "canonicalProvider">): string {
   if (info.provider.toLowerCase() === "google-antigravity") return "Antigravity";
   return providerDisplayName(info.canonicalProvider ?? info.provider);
 }
@@ -128,10 +143,12 @@ export function accountRowTag(
     ].filter((part): part is string => Boolean(part));
     return parts.join(" · ");
   }
-  const viaLabel = info.via?.label ?? opts.routerLabel ?? (info.routerAccount ? providerDisplayName(info.provider) : undefined);
+  const viaLabel = info.via?.label ?? opts.routerLabel;
+  const rawPlan = info.account?.planLabel ?? opts.usagePlan;
   const plan =
-    info.account?.planLabel ??
-    (info.routerAccount ? routerPlanName(info.routerAccount.type, info.routerAccount.plan ?? opts.usagePlan) : undefined);
+    rawPlan && rawPlan.trim().toLowerCase() !== service.toLowerCase()
+      ? stripInternalViaIds(rawPlan)
+      : undefined;
 
   if (viaLabel && isViaAccount(info)) {
     return [service, `via ${viaLabel}`, plan].filter((part): part is string => Boolean(part)).join(" · ");
