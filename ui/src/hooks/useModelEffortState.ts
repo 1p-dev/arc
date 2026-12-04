@@ -1,6 +1,14 @@
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { getModelCatalogRevision, subscribeModelCatalogRevision } from "@/gateway/modelCatalogRevision";
 import { useChatModelOptional, type ModelFallbackNotice } from "@/contexts/ChatModelContext";
+import {
+  formatModelRefLabel,
+  sanitizeUiModelLabel,
+  type ModelRefusalNotice,
+  type RepinNotice,
+  type RouteDecisionInfo,
+  type TemporaryFallbackNotice,
+} from "@/lib/chatModelNotices";
 import type { ModelChosenBy } from "@/lib/modelChosenBy";
 import {
   splitModelRef,
@@ -73,6 +81,18 @@ export interface ModelEffortState {
   pendingApply: boolean;
   /** "Selected X, running on Y", with display names, or null. */
   fallback: (ModelFallbackNotice & { selectedLabel: string; activeLabel: string }) | null;
+  /** Per-turn temporary fallback while keeping the session pin intact. */
+  temporaryFallback?: (TemporaryFallbackNotice & { pinnedLabel: string; fallbackLabel: string }) | null;
+  /** Authoritative route decision explaining which model will run and why. */
+  routeDecision?: RouteDecisionInfo | null;
+  /** One-time notice when a disabled/removed pin was repinned to an enabled default. */
+  repinNotice?: (RepinNotice & { oldLabel: string; newLabel: string }) | null;
+  /** Dismiss the active repin notice. */
+  dismissRepinNotice?: () => void;
+  /** Structured soft refusal from sessions.patch (`payload.modelRefused`). */
+  modelRefusal?: ModelRefusalNotice | null;
+  /** Dismiss the active refusal notice. */
+  dismissModelRefusal?: () => void;
   /**
    * "Pay per use" while the model serving the chat (the fallback's while one serves, else the chat's own) bills for
    * each use, from its `models.get` billing phrase; absent otherwise. A turn never bills silently (T-01ba3cb8b672).
@@ -273,6 +293,9 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
   const fallbackNotice = ctx?.modelFallback ?? null;
   const [fbProvider, fbModelId] = splitModelRef(fallbackNotice?.active ?? null);
   const fallbackLookup = useSingleModelLookup(fbProvider, fbModelId);
+  const tempFallbackNotice = ctx?.temporaryFallback?.active ? ctx.temporaryFallback : null;
+  const [tempFbProvider, tempFbModelId] = splitModelRef(tempFallbackNotice?.fallbackModel ?? null);
+  const tempFallbackLookup = useSingleModelLookup(tempFbProvider, tempFbModelId);
 
   const routeThinking = ctx?.routeThinking ?? null;
   const routedEntryEfforts = ctx?.routedEntryEfforts ?? null;
@@ -327,7 +350,20 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
   const picked = useSyncExternalStore(subscribePickedModel, getPickedModel, getPickedModel);
   const current = lookup.model;
   const interim = !current && !lookup.settled && picked && picked.ref === effectiveModel ? picked : null;
-  const label = current ? labelFor(current, effectiveModel) : interim ? interim.label : labelFor(null, effectiveModel);
+  const decisionEffective = ctx?.routeDecision?.effectiveModel;
+  const decisionMatchesEffective =
+    decisionEffective &&
+    `${decisionEffective.provider}/${decisionEffective.model}` === effectiveModel &&
+    decisionEffective.label;
+  const label = sanitizeUiModelLabel(
+    current
+      ? labelFor(current, effectiveModel)
+      : interim
+        ? interim.label
+        : decisionMatchesEffective
+          ? decisionEffective.label!
+          : labelFor(null, effectiveModel),
+  );
   const spec = current?.effort ?? interim?.spec;
   const level = effectiveModel
     ? levelFor(effectiveModel, spec, current?.configuredEffort)
@@ -397,6 +433,30 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
     };
   }, [effectiveModel, fallbackLookup.model, fallbackNotice, label]);
 
+  const temporaryFallback = useMemo(() => {
+    if (!tempFallbackNotice) return null;
+    return {
+      ...tempFallbackNotice,
+      pinnedLabel:
+        tempFallbackNotice.pinnedModel === effectiveModel
+          ? label
+          : formatModelRefLabel(tempFallbackNotice.pinnedModel),
+      fallbackLabel: tempFallbackLookup.model
+        ? sanitizeUiModelLabel(displayModelName(tempFallbackLookup.model))
+        : formatModelRefLabel(tempFallbackNotice.fallbackModel),
+    };
+  }, [effectiveModel, label, tempFallbackLookup.model, tempFallbackNotice]);
+
+  const repinNotice = useMemo(() => {
+    const raw = ctx?.repinNotice ?? null;
+    if (!raw) return null;
+    return {
+      ...raw,
+      oldLabel: formatModelRefLabel(raw.oldModel),
+      newLabel: formatModelRefLabel(raw.newModel),
+    };
+  }, [ctx?.repinNotice]);
+
   if (!ctx) return null;
   if (onHarness) {
     const harnessSpec = harnessEffortSpec(harness, effectiveModel);
@@ -441,7 +501,7 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
     activeModel,
     routingModel,
     current,
-    ready: ctx.modelReady && (!modelId || lookup.settled || interim !== null),
+    ready: ctx.modelReady && (!modelId || lookup.settled || interim !== null || Boolean(decisionMatchesEffective)),
     label: autoModel ? "Auto" : label,
     spec,
     shape,
@@ -451,6 +511,13 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
     fast: ctx.activeFast === true && spec?.toggles?.fast === true,
     pendingApply: ctx.pendingApply,
     fallback,
+    temporaryFallback,
+    routeDecision:
+      !autoModel && ctx.routeDecision && ctx.routeDecision.source !== "auto" ? ctx.routeDecision : null,
+    repinNotice,
+    dismissRepinNotice: () => ctx.dismissRepinNotice?.(),
+    modelRefusal: ctx.modelRefusal ?? null,
+    dismissModelRefusal: () => ctx.dismissModelRefusal?.(),
     ...servedBillingField(
       fallback ? fallbackLookup.model : lookup.model,
       servedAccountBilling(fallback ? fbProvider : provider, fallback ? fbModelId : modelId, ctx.accountBilling),

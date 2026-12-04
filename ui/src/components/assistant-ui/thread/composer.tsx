@@ -24,6 +24,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { ModelEffortPicker } from "@/components/chat/model-picker/ModelEffortPicker";
+import { ChatModelNotices } from "@/components/chat/model-picker/ChatModelNotices";
 import { useModelEffortState } from "@/hooks/useModelEffortState";
 import { useIsHarnessChat } from "@/lib/harness-chat";
 import { type HarnessChatModels, useHarnessChatModels } from "@/lib/harness-chat-models";
@@ -1617,6 +1618,13 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                 )}
               >
                 <SlashCommandPalette harnessChat={harnessChat} />
+                {!harnessChat && modelState && (modelState.modelRefusal || modelState.repinNotice) && (
+                  <ChatModelNotices
+                    state={modelState}
+                    compact
+                    className={cn("pt-2", compact ? "px-1.5" : "px-3")}
+                  />
+                )}
                 {uploadProgress.active && (
                   <div className="px-4 pt-1 pb-2">
                     <div className="mb-1 flex items-center justify-between gap-3 text-[11px] text-muted-foreground">
