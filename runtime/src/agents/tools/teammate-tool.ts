@@ -221,8 +221,7 @@ const TeammateToolSchema = Type.Object({
     Type.String({
       minLength: 1,
       maxLength: 120,
-      description:
-        "start only. Optional account pool id for the new teammate (inherits your active pool when omitted). Requesting a pool outside the project's allowedPools raises an operator confirmation card.",
+      description: "start only. Account pool id.",
     }),
   ),
   folder: Type.Optional(

@@ -31,7 +31,8 @@ export function readSessionProjectId(sessionKeyValue: string): string | undefine
     const row = getPlayerOneDb()
       .prepare("SELECT project_id FROM session_projects WHERE session_key = ?")
       .get(sessionKey) as { project_id: string } | undefined;
-    return row?.project_id?.trim() || DEFAULT_PROJECT_ID;
+    const id = row?.project_id?.trim();
+    return id && id !== DEFAULT_PROJECT_ID ? id : undefined;
   } catch {
     return undefined;
   }
