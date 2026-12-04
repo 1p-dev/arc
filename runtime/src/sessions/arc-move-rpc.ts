@@ -123,6 +123,7 @@ export function createArcMoveHandlers(): GatewayRequestHandlers {
             sessionKey: key,
             arcDivision,
             leads,
+            allowCrossProject: true,
             ...(closed ? { closed } : {}),
             ...(underClosed ? { underClosed } : {}),
             ...(role ? { role } : {}),

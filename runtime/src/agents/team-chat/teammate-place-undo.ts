@@ -129,6 +129,8 @@ async function undoDetach(step: UndoStep): Promise<void> {
       underKey: manager,
       ...(entry.from.division ? { arcDivision: entry.from.division } : {}),
       ...(entry.from.role ? { role: entry.from.role } : {}),
+      passesInsideOn,
+      allowCrossProject: true,
       undoOfOwnDetach: true,
       dryRun: step.dryRun,
     }),

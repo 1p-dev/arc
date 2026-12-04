@@ -643,6 +643,51 @@ export function rewriteProfilesInAccountPools(
   return updatedPools;
 }
 
+/**
+ * Rewrite saved model refs inside `account_pools.strategy_json` (for pools whose
+ * strategy is `{ kind: "auto", models: [...] }`) atomically in one transaction.
+ */
+export function rewriteStrategyModelsInAccountPools(
+  rewriteChain: (models: readonly string[]) => string[] | undefined,
+  now: number = Date.now(),
+): number {
+  const handle = openRoutingStoreHandle();
+  if (!handle) {
+    return 0;
+  }
+  let updatedPools = 0;
+  handle.db.exec("BEGIN IMMEDIATE");
+  try {
+    const rows = handle.db.prepare(`SELECT id, strategy_json FROM account_pools`).all() as Array<{
+      id: string;
+      strategy_json: string;
+    }>;
+    const updateStmt = handle.db.prepare(`UPDATE account_pools SET strategy_json = ?, updated_at = ? WHERE id = ?`);
+    for (const row of rows) {
+      const strategy = parseStoredStrategy(row.strategy_json);
+      if (strategy.kind !== "auto" || !strategy.models || strategy.models.length === 0) {
+        continue;
+      }
+      const nextModels = rewriteChain(strategy.models);
+      if (!nextModels) {
+        continue;
+      }
+      const nextStrategy: AccountPoolStrategy =
+        nextModels.length > 0 ? { kind: "auto", models: nextModels } : { kind: "auto" };
+      updateStmt.run(JSON.stringify(nextStrategy), now, row.id);
+      updatedPools += 1;
+    }
+    handle.db.exec("COMMIT");
+  } catch (err) {
+    handle.db.exec("ROLLBACK");
+    throw err;
+  }
+  if (updatedPools > 0) {
+    handle.bump();
+  }
+  return updatedPools;
+}
+
 // ── agent_pools point-read / write / clear ──────────────────────────────────
 
 function normalizeAgentId(agentId: string): string {

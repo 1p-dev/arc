@@ -85,6 +85,26 @@ function normalizePersistedToolResultName(message: AgentMessage, fallbackName?: 
   return toolResult;
 }
 
+function stripAssistantTextBlocksForPersistence(message: AgentMessage): AgentMessage {
+  if ((message as { role?: unknown }).role !== "assistant") {
+    return message;
+  }
+  const content = (message as { content?: unknown }).content;
+  if (!Array.isArray(content)) {
+    return message;
+  }
+  const filtered = content.filter(
+    (block) => !(block && typeof block === "object" && (block as { type?: unknown }).type === "text"),
+  );
+  if (filtered.length === content.length) {
+    return message;
+  }
+  return {
+    ...(message as unknown as Record<string, unknown>),
+    content: filtered,
+  } as unknown as AgentMessage;
+}
+
 /**
  * Return the unguarded appendMessage implementation for a session manager.
  */
@@ -115,6 +135,13 @@ export function installSessionToolResultGuard(
      * Defaults to true.
      */
     allowSyntheticToolResults?: boolean;
+    /**
+     * Omit assistant text from JSONL persistence (used by hidden
+     * `pre-compaction-check` turns): text-only closing assistant rows are not
+     * persisted, and `text` blocks are stripped from tool-calling assistant
+     * rows while preserving `toolCall` blocks for tool-result pairing.
+     */
+    omitAssistantTextPersistence?: boolean;
     /**
      * Synchronous hook invoked before any message is written to the session JSONL.
      * If the hook returns { block: true }, the message is silently dropped.
@@ -311,9 +338,16 @@ export function installSessionToolResultGuard(
       flushPendingToolResults();
     }
 
-    const finalMessage = applyBeforeWriteHook(persistMessage(redactRunNoticeMessage(nextMessage)));
-    if (!finalMessage) {
+    const hookMessage = applyBeforeWriteHook(persistMessage(redactRunNoticeMessage(nextMessage)));
+    if (!hookMessage) {
       return undefined;
+    }
+    let finalMessage = hookMessage;
+    if (nextRole === "assistant" && opts?.omitAssistantTextPersistence) {
+      if (toolCalls.length === 0) {
+        return undefined;
+      }
+      finalMessage = stripAssistantTextBlocksForPersistence(finalMessage);
     }
     const stampedMessage = stampExternalUserMessageTurn({
       sessionManager,

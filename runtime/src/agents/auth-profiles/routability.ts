@@ -68,24 +68,22 @@ export function readAccountPlace(
 ): AccountPlace | undefined {
   // A call's lists are read under the account's Live calls use (canon `accountUseOf`).
   const use = accountUseOf(kind);
-  const beforeYes = placeBeforeYes(store, profileId, use);
+  const beforeYes = placeBeforeYes(store, profileId, use, modelId);
   return placeWithOperatorYes({
     place: beforeYes,
     yesKept: store.accountYesSince !== undefined,
     yes: readAccountYes(store, profileId, use),
-    // D-1130 (conservative ruling): a billing setting never turns on automatic
-    // routing for ordinary accounts, custom keys, pooled router connections, or
-    // derived API-key accounts. Unplaced chat always checks the underlying
-    // credential alone (`storedProfileBaseCanBill`). Gained non-chat kinds check
-    // `storedProfileGainedKindCanBill`, where router-derived subscription
-    // sign-ins (`signIn: true`) match direct subscriptions (D-1201) while still
-    // failing closed on Not set, Pay per use, agent clear, or missing view.
-    // Already-placed "routable" uses clear their billing hold on Flat rate/Free.
+    // D-1130 + Astra review conservative ruling:
+    // - For unplaced uses (including unplaced chat and gained non-chat kinds),
+    //   take the MORE conservative of base credential billing and effective
+    //   billing (`base || effective`): Flat rate/Free still never turn on
+    //   unplaced keys, agent-cleared traces stay conservative, AND an explicit
+    //   `pay_per_use` override on a virtual sign-in is held behind consent.
+    // - Already-placed "routable" uses follow effective billing (Flat rate/Free
+    //   clear their billing hold unless authoritative `paidExtra` is on).
     canBill: () =>
       beforeYes === undefined
-        ? use === "chat"
-          ? storedProfileBaseCanBill(store, profileId)
-          : storedProfileGainedKindCanBill(store, profileId)
+        ? storedProfileConservativeCanBill(store, profileId, modelId)
         : storedProfileCanBill(store, profileId, modelId),
   });
 }
@@ -111,17 +109,22 @@ function storedProfileBaseCanBill(store: AuthProfileStore, profileId: string): b
 }
 
 /**
- * Whether a gained non-chat kind (no stored place yet) can bill.
- * Virtual subscription accounts carry `accountKind: "subscription"` directly, so
- * `storedProfileBaseCanBill` natively treats subscriptions as non-billing (unless
- * `paidExtra` is on) and API-key / custom connections as billable (D-1130).
+ * Conservative billing check for unplaced uses and gained non-chat kinds:
+ * takes `base || effective` so `Flat rate`/`Free` never turn on unplaced API
+ * keys (D-1130) AND an explicit `pay_per_use` override on a virtual sign-in
+ * still holds unplaced/gained uses behind operator consent.
  */
-function storedProfileGainedKindCanBill(store: AuthProfileStore, profileId: string): boolean {
-  return storedProfileBaseCanBill(store, profileId);
+function storedProfileConservativeCanBill(store: AuthProfileStore, profileId: string, modelId?: string): boolean {
+  return storedProfileBaseCanBill(store, profileId) || storedProfileCanBill(store, profileId, modelId);
 }
 
 /** The place the stored entries give, before the operator's yes is asked: the stored place, or the gained-kind answer. */
-function placeBeforeYes(store: AuthProfileStore, profileId: string, kind: RoutableKind): AccountPlace | undefined {
+function placeBeforeYes(
+  store: AuthProfileStore,
+  profileId: string,
+  kind: RoutableKind,
+  modelId?: string,
+): AccountPlace | undefined {
   if (kind === "chat") {
     return store.accountPlace?.[profileId];
   }
@@ -132,7 +135,7 @@ function placeBeforeYes(store: AuthProfileStore, profileId: string, kind: Routab
   }
   return placeOfUnstoredKind({
     hasStoredPlaces: true,
-    canBill: storedProfileGainedKindCanBill(store, profileId),
+    canBill: storedProfileConservativeCanBill(store, profileId, modelId),
   });
 }
 

@@ -291,4 +291,192 @@ describe("redacting secret-named KEY=value assignments in command output", () =>
     expect(result.text).toBe(longRun);
     expect(elapsedMs).toBeLessThan(100);
   });
+
+  it("redacts Bearer headers, URL credentials, JSON secret fields, and YAML secret fields", () => {
+    const output = [
+      "> Authorization: Bearer fake-curl-bearer-token-99", // secret-scan-ok -- fixture
+      "authorization: bearer fake-lower-bearer-99", // secret-scan-ok -- fixture
+      "Authorization: Bearer abc", // short Bearer token must still be redacted
+      "Authorization: Bearer true", // literal keyword as Bearer token must be redacted
+      "Proxy-Authorization: BEARER fake-proxy-bearer-99", // secret-scan-ok -- fixture
+      '{"Authorization": "Bearer fake-json-bearer-99"}', // secret-scan-ok -- fixture
+      "origin\thttps://oauth2:fake-git-token-99@github.com/1p-dev/arc.git (fetch)", // secret-scan-ok -- fixture
+      "Cloning into 'repo'... https://alice:fake-clone-pw-99@gitlab.example/org/repo.git", // secret-scan-ok -- fixture
+      "DATABASE_URL=postgres://admin:fake-db-url-pw-99@db.internal:5432/app", // secret-scan-ok -- fixture
+      "redis://:fake-redis-pw-99@cache.internal:6379/0", // secret-scan-ok -- fixture
+      "https://user:password=fake-eq-pw-99@git.example/org/repo.git", // secret-scan-ok -- fixture
+      "https://user:pa,ss;1)2'3@git.example/org/repo.git", // secret-scan-ok -- fixture
+      "https://u1:fake-adj-1@a.example,https://u2:fake-adj-2@b.example", // secret-scan-ok -- fixture
+      "https://user:true@git.example/org/repo.git", // pii-ok -- fixture
+      '{"password": "fake-json-pw-99", "apiKey": "fake-json-apikey-99", "api_key": "fake-json-snake-99", "token": "fake-json-tok-99", "secret": "fake-json-sec-99"}', // secret-scan-ok -- fixture
+      '{"password": "fake\\"escaped-json-pw-99", "accessToken": "fake-access-tok-99"}', // secret-scan-ok -- fixture
+      '{"password": "true", "token": "null", "secret": "example", "apiKey": "/etc/secret-literal"}', // secret-scan-ok -- fixture
+      "password: fake-yaml-pw-99", // secret-scan-ok -- fixture
+      "password: correct horse battery staple", // secret-scan-ok -- fixture
+      "password: multi word secret # prod comment", // secret-scan-ok -- fixture
+      "password: 'my''doubled-apostrophe-pw-99'", // secret-scan-ok -- fixture
+      "password: 'trailing-backslash-pw-99\\'", // secret-scan-ok -- fixture
+      'password: "true"', // quoted literal keyword YAML password
+      "  api_key: fake-yaml-apikey-99 # inline comment", // secret-scan-ok -- fixture
+      '  token: "fake-yaml-quoted-tok-99"', // secret-scan-ok -- fixture
+      "  - secret: 'fake-yaml-single-sec-99'", // secret-scan-ok -- fixture
+      "+password: fake-yaml-diff-add-99", // secret-scan-ok -- fixture
+      "-api_key: fake-yaml-diff-del-99", // secret-scan-ok -- fixture
+      'curl -v -H "Authorization: Bearer fake-mix-bearer-99" https://bob:fake-mix-url-pw-99@api.example/v1?token=fake-mix-query-99', // secret-scan-ok -- fixture
+    ].join("\n");
+
+    const redacted = redactCredentialAssignments(output).text;
+    for (const secret of [
+      "fake-curl-bearer-token-99",
+      "fake-lower-bearer-99",
+      "Bearer abc",
+      "Bearer true",
+      "fake-proxy-bearer-99",
+      "fake-json-bearer-99",
+      "fake-git-token-99",
+      "fake-clone-pw-99",
+      "fake-db-url-pw-99",
+      "fake-redis-pw-99",
+      "fake-eq-pw-99",
+      "pa,ss;1)2'3",
+      "fake-adj-1",
+      "fake-adj-2",
+      "user:true@",
+      "fake-json-pw-99",
+      "fake-json-apikey-99",
+      "fake-json-snake-99",
+      "fake-json-tok-99",
+      "fake-json-sec-99",
+      "escaped-json-pw-99",
+      "fake-access-tok-99",
+      '"true"',
+      '"null"',
+      '"example"',
+      "/etc/secret-literal",
+      "fake-yaml-pw-99",
+      "correct horse",
+      "battery staple",
+      "multi word secret",
+      "doubled-apostrophe-pw-99",
+      "trailing-backslash-pw-99",
+      "fake-yaml-apikey-99",
+      "fake-yaml-quoted-tok-99",
+      "fake-yaml-single-sec-99",
+      "fake-yaml-diff-add-99",
+      "fake-yaml-diff-del-99",
+      "fake-mix-bearer-99",
+      "fake-mix-url-pw-99",
+      "fake-mix-query-99",
+    ]) {
+      expect(redacted, secret).not.toContain(secret);
+    }
+
+    expect(redacted).toContain("> Authorization: Bearer [REDACTED:BEARER]");
+    expect(redacted).toContain("authorization: bearer [REDACTED:BEARER]");
+    expect(redacted).toContain("Proxy-Authorization: BEARER [REDACTED:BEARER]");
+    expect(redacted).toContain('{"Authorization": "Bearer [REDACTED:BEARER]"}');
+    expect(redacted).toContain("origin\thttps://oauth2:[REDACTED:URL_PASSWORD]@github.com/1p-dev/arc.git (fetch)");
+    expect(redacted).toContain("DATABASE_URL=postgres://admin:[REDACTED:URL_PASSWORD]@db.internal:5432/app");
+    expect(redacted).toContain("redis://:[REDACTED:URL_PASSWORD]@cache.internal:6379/0");
+    expect(redacted).toContain("https://user:[REDACTED:URL_PASSWORD]@git.example/org/repo.git");
+    expect(redacted).toContain(
+      "https://u1:[REDACTED:URL_PASSWORD]@a.example,https://u2:[REDACTED:URL_PASSWORD]@b.example",
+    );
+    expect(redacted).toContain(
+      '{"password": "[REDACTED:password]", "apiKey": "[REDACTED:apiKey]", "api_key": "[REDACTED:api_key]", "token": "[REDACTED:token]", "secret": "[REDACTED:secret]"}',
+    );
+    expect(redacted).toContain('{"password": "[REDACTED:password]", "accessToken": "[REDACTED:accessToken]"}');
+    expect(redacted).toContain(
+      '{"password": "[REDACTED:password]", "token": "[REDACTED:token]", "secret": "[REDACTED:secret]", "apiKey": "[REDACTED:apiKey]"}',
+    );
+    expect(redacted).toContain("password: [REDACTED:password]");
+    expect(redacted).toContain("password: [REDACTED:password] # prod comment");
+    expect(redacted).toContain("password: '[REDACTED:password]'");
+    expect(redacted).toContain('password: "[REDACTED:password]"');
+    expect(redacted).toContain("  api_key: [REDACTED:api_key] # inline comment");
+    expect(redacted).toContain('  token: "[REDACTED:token]"');
+    expect(redacted).toContain("  - secret: '[REDACTED:secret]'");
+    expect(redacted).toContain("+password: [REDACTED:password]");
+    expect(redacted).toContain("-api_key: [REDACTED:api_key]");
+    expect(redacted).toContain(
+      'curl -v -H "Authorization: Bearer [REDACTED:BEARER]" https://bob:[REDACTED:URL_PASSWORD]@api.example/v1?token=[REDACTED:token]',
+    );
+    // Idempotent on a second pass.
+    expect(redactCredentialAssignments(redacted).text).toBe(redacted);
+  });
+
+  it("keeps ordinary URLs, JSON/YAML placeholders/literals, code, and prose readable", () => {
+    const lines = [
+      // URLs without passwords
+      "https://user@github.com/1p-dev/arc.git", // pii-ok -- fixture
+      "https://github.com/1p-dev/arc.git",
+      "http://localhost:8080",
+      "https://example.com:8443/path/user@example.com",
+      "https://example.com/path?email=alice:bob@example.com",
+      "ssh://git@github.com/1p-dev/arc.git", // pii-ok -- fixture
+      "git@github.com:1p-dev/arc.git", // pii-ok -- fixture
+      "https://user:@github.com/1p-dev/arc.git",
+      "https://user:${GIT_TOKEN}@github.com/1p-dev/arc.git",
+      "https://user:vault:{git/pass}@github.com/1p-dev/arc.git",
+      "https://user:<password>@github.com/1p-dev/arc.git",
+      // Bearer placeholders
+      "Authorization: Bearer <token>",
+      "Authorization: Bearer ${API_TOKEN}",
+      "Authorization: Bearer $API_TOKEN",
+      "Authorization: Bearer vault:{api/token}",
+      "Authorization: Bearer ***",
+      // JSON references, placeholders, empties, non-strings, and non-secret keys
+      '{"password": "${DB_PASSWORD}", "apiKey": "$API_KEY", "token": "vault:github/token", "secret": "<your-secret>"}',
+      '{"password": "", "token": null, "secret": true, "api_key": false, "apiKey": 4096}',
+      '{"key": "theme-dark", "nextPageToken": "CAEQAR123456", "publicKey": "ssh-ed25519-pub-1234", "primaryKey": "user_id"}',
+      // YAML references, placeholders, empties, booleans, numbers, null, structural tokens
+      "password: ${DB_PASSWORD}",
+      "api_key: $API_KEY",
+      "token: vault:{github/token}",
+      "secret: vault:app/secret", // secret-scan-ok -- fixture
+      "token: <token>",
+      'password: ""',
+      "secret: true",
+      "password: false",
+      "token: null",
+      "api_key: ~",
+      "token: 0",
+      "token: 4096",
+      "secret: |-",
+      "password: { ref: vault }",
+      "key: primary-record-value",
+      // TypeScript/JS code & prose mentioning field names
+      "  password: string;",
+      "  apiKey: string | null;",
+      "  token: string[];",
+      "  secret: boolean;",
+      "  password: hashedPassword,",
+      "  apiKey: config.apiKey,",
+      "  token: getToken(),",
+      "Error: invalid password: expected at least 8 characters",
+      "Note: configure api_key: see docs/auth.md before running",
+    ];
+    for (const line of lines) {
+      expect(redactCredentialAssignments(line).text, line).toBe(line);
+    }
+  });
+
+  it("handles adversarial long lines across Bearer, URL, JSON, and YAML matchers in linear time", () => {
+    const inputs = [
+      `https://${"a".repeat(65_536)}`,
+      "https://".repeat(8_192),
+      `Authorization:${" ".repeat(65_536)}`,
+      "Authorization: ".repeat(4_096),
+      `"${"a".repeat(65_536)}": "val"`,
+      '"a":'.repeat(16_384),
+      `password:${" ".repeat(65_536)}`,
+      " ".repeat(65_536) + "password: val",
+      `a${"0".repeat(65_536)}x=val`,
+    ];
+    for (const input of inputs) {
+      const started = performance.now();
+      redactCredentialAssignments(input);
+      expect(performance.now() - started).toBeLessThan(100);
+    }
+  });
 });

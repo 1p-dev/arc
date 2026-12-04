@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { ComposerPrimitive, AttachmentPrimitive } from "@assistant-ui/react";
 import { ComposerTextInput } from "./composer-input";
+import { isModalOpen } from "@/lib/modal-open";
 import { useAui, useAuiState } from "@assistant-ui/store";
 import { cn } from "@/lib/utils";
 import { isRemoteAgent } from "@/lib/agent-detail-policy";
@@ -972,7 +973,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
     // (desktop only -- refocusing on mobile would re-pop the OS keyboard).
     if (!isMobile) {
       requestAnimationFrame(() => {
-        composerRef.current?.querySelector("textarea")?.focus();
+        if (!isModalOpen()) composerRef.current?.querySelector("textarea")?.focus();
       });
     }
   }, [aui, onSend, isMobile]);

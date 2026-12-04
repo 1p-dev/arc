@@ -12,9 +12,11 @@ import {
   type AdapterConnectionContext,
 } from "../../agents/providers/virtual-account-adapter.js";
 import { resolveVirtualAccountUsageAuthForProfile } from "../../infra/provider-usage.auth.js";
-import { invalidateProviderUsageSummaryCache } from "../../infra/provider-usage.load.js";
+import { invalidateProviderUsageSummaryCache, loadProviderUsageSummary } from "../../infra/provider-usage.load.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { guardRouterManagementFetch } from "../router-panel/management-hold.js";
+import { isAuthoritativeRouterOperator } from "../router-panel/rpc.js";
+import { consumeSharedRouterClearApproval } from "./shared-router-clear-approval.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /**
@@ -50,7 +52,10 @@ export type CooldownClearRouterHold = {
   retryAt?: number;
   note?: string;
   requiresConfirm?: boolean;
+  upstreamNotChecked?: boolean;
 };
+
+const EXPLICIT_CLEAR_USAGE_REFRESH_TIMEOUT_MS = 3500;
 
 function accountLabel(profileId: string): string {
   const idx = profileId.indexOf(":");
@@ -120,10 +125,17 @@ export const cooldownsHandlers: GatewayRequestHandlers = {
     respond(true, { cooldowns }, undefined);
   },
 
-  "cooldowns.clear": async ({ params, respond }) => {
+  "cooldowns.clear": async ({ params, client, respond }) => {
     const profileId = typeof params.profileId === "string" ? params.profileId.trim() : "";
     const provider = typeof params.provider === "string" ? params.provider.trim() : "";
-    const confirmSharedRouter = params.confirmSharedRouter === true;
+    const trustedOperator = isAuthoritativeRouterOperator(client);
+    const operatorConfirmedSharedRouter = trustedOperator && params.confirmSharedRouter === true;
+    const approvalToken =
+      typeof params.sharedRouterApprovalToken === "string" ? params.sharedRouterApprovalToken.trim() : "";
+    // Redeem a server-issued one-shot approval token at most once per call; untrusted callers
+    // (including agent tools over loopback) can NEVER authorise a remote/shared router clear
+    // via a raw `confirmSharedRouter: true` boolean.
+    const approvedSharedRouterProfiles = approvalToken ? consumeSharedRouterClearApproval(approvalToken) : null;
     if (!profileId && !provider) {
       respond(
         false,
@@ -150,9 +162,14 @@ export const cooldownsHandlers: GatewayRequestHandlers = {
           );
 
       const routerHolds: CooldownClearRouterHold[] = [];
+      const refreshProviders = new Set<string>();
       for (const id of targets) {
         await clearAuthProfileCooldown({ store, profileId: id });
         invalidateProviderUsageSummaryCache({ profileId: id });
+        const targetProvider = normalizeProviderId(store.profiles[id]?.provider ?? id.split(":")[0] ?? "");
+        if (targetProvider) {
+          refreshProviders.add(targetProvider);
+        }
         emitCooldownEvent({
           type: "cleared",
           profileId: id,
@@ -165,6 +182,25 @@ export const cooldownsHandlers: GatewayRequestHandlers = {
         }
         const adapter = getVirtualAccountAdapter(cred.via.adapter);
         if (!adapter?.clearCooldown) {
+          routerHolds.push({
+            profileId: id,
+            routerStillHolding: false,
+            upstreamNotChecked: true,
+            note: `Arc cleared its own cooldowns, but ${cred.via.label || cred.via.adapter} has no router cooldown-clear hook, so upstream router state was not checked.`,
+          });
+          continue;
+        }
+        const tokenApproved = Boolean(approvedSharedRouterProfiles?.has(id));
+        // Upstream router cooldown resets mutate router state (disable/re-enable) on BOTH local
+        // (127.0.0.1) and remote/shared routers: require either a trusted operator caller or a
+        // redeemed one-shot operator approval token BEFORE invoking `adapter.clearCooldown`.
+        if (!trustedOperator && !tokenApproved) {
+          routerHolds.push({
+            profileId: id,
+            routerStillHolding: true,
+            requiresConfirm: true,
+            note: `Arc cleared its own cooldowns, but clearing cooldown on ${cred.via.label || cred.via.adapter} requires operator approval (briefly disables and re-enables the account on the router).`,
+          });
           continue;
         }
         try {
@@ -198,10 +234,11 @@ export const cooldownsHandlers: GatewayRequestHandlers = {
             managementFetch: guarded.fetchFn,
             managementHeldUntil: guarded.heldUntil,
           };
+          const allowSharedRouterClear = operatorConfirmedSharedRouter || tokenApproved;
           const clearedRouter = await adapter.clearCooldown(
             conn,
             cred.via,
-            confirmSharedRouter ? { confirmSharedRouter: true } : undefined,
+            allowSharedRouterClear ? { confirmSharedRouter: true } : undefined,
           );
           if (clearedRouter.routerStillHolding) {
             routerHolds.push({
@@ -219,6 +256,15 @@ export const cooldownsHandlers: GatewayRequestHandlers = {
             note: routerErr instanceof Error ? routerErr.message : String(routerErr),
           });
         }
+      }
+      if (refreshProviders.size > 0) {
+        // Explicit clear forces a fresh usage read so callers and header meters see live post-clear
+        // state rather than a stale invalidated snapshot until the next background poll.
+        await loadProviderUsageSummary({
+          providers: [...refreshProviders],
+          force: true,
+          timeoutMs: EXPLICIT_CLEAR_USAGE_REFRESH_TIMEOUT_MS,
+        }).catch(() => {});
       }
       respond(
         true,

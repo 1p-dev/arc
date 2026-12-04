@@ -52,7 +52,7 @@ export function ShowHelpersButton({
   className?: string;
 }) {
   const gw = useContext(GatewayContext);
-  if (!hasTeamLevels(team)) return null;
+  if (!hasTeamLevels(team) && !popup?.open) return null;
   // The chunk and the first read start when the person's pointer or focus arrives, so the pop-up opens from cache.
   const warm = () => {
     if (!popup) return;
@@ -108,6 +108,8 @@ export function ShowHelpersButton({
         sideOffset: 14,
         collisionPadding: 12,
         "aria-label": "Organisation",
+        // Programmatic focus elsewhere must not snap an open inbox pop-up shut; real outside clicks still dismiss via pointerdown.
+        onFocusOutside: (event) => event.preventDefault(),
         className: "w-[430px] max-w-[calc(100vw-24px)] overflow-hidden rounded-[18px] p-0",
       }}
     >

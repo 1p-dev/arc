@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { billingPhraseOfRow, credentialDrawsPaidExtra, phraseCanBill } from "../../canon/billing-phrase.js";
 import { OWNER_BILLING_BY_OPERATOR } from "../../canon/owner-billing.js";
-import { parseCodexUsagePayload } from "../../infra/provider-usage.parsers.js";
+import { parseClaudeUsagePayload, parseCodexUsagePayload } from "../../infra/provider-usage.parsers.js";
 import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
 import { evaluateAvailability } from "../availability/evaluate.js";
 import { syncProfilePaidExtraFromUsageSnapshot } from "./paid-extra.js";
@@ -360,5 +360,134 @@ describe("D-1204: paid extra usage on subscription sign-ins ('Plan, can cost ext
     expect(reverted.canBill).toBe(false);
     expect(reverted.billingPhrase).toBe("in_your_plan");
     expect(reverted.reason).toBe("ready");
+  });
+
+  it("holds an unplaced virtual subscription (chat and gained non-chat kind) with an explicit pay_per_use override behind consent", () => {
+    const store = makeVirtualCodexStore();
+    store.profiles["openai-codex:via:cliproxy:a6"] = {
+      ...(store.profiles["openai-codex:via:cliproxy:a6"] as VirtualAccountCredential),
+      servedKinds: ["chat", "image-description"],
+    };
+    store.accountYesSince = NOW - 60_000;
+    // Unplaced for chat (no accountPlace), and gained non-chat kind (accountKindPlaces exists with no image-description entry).
+    store.accountKindPlaces = {
+      "openai-codex:via:cliproxy:a6": { places: {} },
+    };
+    store.ownerBilling = {
+      "openai-codex:via:cliproxy:a6": {
+        default: { mode: "pay_per_use", by: OWNER_BILLING_BY_OPERATOR, at: "2026-12-01T00:00:00Z" },
+      },
+    };
+
+    expect(readAccountPlace(store, "openai-codex:via:cliproxy:a6", "chat")).toBe("not_routable");
+    expect(readAccountPlace(store, "openai-codex:via:cliproxy:a6", "image-description")).toBe("not_routable");
+
+    const chatAvail = evaluateAvailability(
+      {
+        kind: "chat",
+        modelRef: { provider: "openai-codex", model: "gpt-5.4" },
+        profileId: "openai-codex:via:cliproxy:a6",
+        caller: "automatic",
+        now: NOW,
+      },
+      { store, providers: [] },
+    );
+    expect(chatAvail.automatic).toBe(false);
+    expect(chatAvail.canBill).toBe(true);
+    expect(chatAvail.reason).toBe("billing_hold");
+
+    const visionAvail = evaluateAvailability(
+      {
+        kind: "image-description",
+        modelRef: { provider: "openai-codex", model: "gpt-5.4" },
+        profileId: "openai-codex:via:cliproxy:a6",
+        caller: "automatic",
+        now: NOW,
+      },
+      { store, providers: [] },
+    );
+    expect(visionAvail.automatic).toBe(false);
+    expect(visionAvail.canBill).toBe(true);
+    expect(visionAvail.reason).toBe("billing_hold");
+  });
+
+  it("lets authoritative paidExtra beat explicit Free on a placed virtual sign-in while keeping explicit Free on API keys", () => {
+    expect(
+      billingPhraseOfRow({
+        accountKind: "subscription",
+        chargedApart: true,
+        ownerBilling: "free",
+      }),
+    ).toBe("plan_can_cost_extra");
+    expect(
+      billingPhraseOfRow({
+        accountKind: "api",
+        chargedApart: false,
+        ownerBilling: "free",
+      }),
+    ).toBe("free");
+
+    const store = makeVirtualCodexStore({ paidExtra: "on" });
+    store.accountYesSince = NOW - 60_000;
+    store.accountPlace = { "openai-codex:via:cliproxy:a6": "routable" };
+    store.ownerBilling = {
+      "openai-codex:via:cliproxy:a6": {
+        default: { mode: "free", by: OWNER_BILLING_BY_OPERATOR, at: "2026-12-01T00:00:00Z" },
+      },
+    };
+
+    expect(billingPhraseOfStoredProfile(store, "openai-codex:via:cliproxy:a6")).toBe("plan_can_cost_extra");
+    expect(readAccountPlace(store, "openai-codex:via:cliproxy:a6", "chat")).toBe("not_routable");
+    const verdict = evaluateAvailability(
+      {
+        kind: "chat",
+        modelRef: { provider: "openai-codex", model: "gpt-5.4" },
+        profileId: "openai-codex:via:cliproxy:a6",
+        caller: "automatic",
+        now: NOW,
+      },
+      { store, providers: [] },
+    );
+    expect(verdict.automatic).toBe(false);
+    expect(verdict.canBill).toBe(true);
+    expect(verdict.billingPhrase).toBe("plan_can_cost_extra");
+    expect(verdict.reason).toBe("billing_hold");
+  });
+
+  it("keeps Claude extra_usage unreported when is_enabled is absent or non-boolean and blocks mismatched expectedIdentity writes", async () => {
+    expect(
+      parseClaudeUsagePayload({
+        five_hour: { utilization: 20 },
+        extra_usage: { monthly_limit: 5000, used_credits: 100 },
+      }).extraUsage,
+    ).toBeUndefined();
+    expect(
+      parseClaudeUsagePayload({
+        five_hour: { utilization: 20 },
+        extra_usage: { is_enabled: "yes" as unknown as boolean },
+      }).extraUsage,
+    ).toBeUndefined();
+
+    const store = makeVirtualCodexStore({ paidExtra: "on" });
+    const applyTo = (target: AuthProfileStore) => async (opts: { updater: (s: AuthProfileStore) => boolean }) =>
+      opts.updater(target) ? target : null;
+
+    // Mismatched via.ref (profile slot re-bound to another router account) must not overwrite metadata.paidExtra.
+    const mismatched = await syncProfilePaidExtraFromUsageSnapshot(
+      {
+        snapshot: {
+          provider: "openai-codex",
+          displayName: "ChatGPT",
+          profileId: "openai-codex:via:cliproxy:a6",
+          windows: [{ label: "5h", usedPercent: 10 }],
+          extraUsage: { enabled: false, canServe: false },
+        },
+        store,
+        expectedIdentity: { provider: "openai-codex", isVirtual: true, viaRef: "stale-other-ref" },
+      },
+      { update: applyTo(store) as never },
+    );
+    expect(mismatched).toBe(false);
+    expect(store.profiles["openai-codex:via:cliproxy:a6"]?.metadata?.paidExtra).toBe("on");
   });
 });

@@ -211,17 +211,10 @@ async function fetchProviderUsageSnapshot(params: {
   fetchFn: typeof fetch;
   now: number;
 }): Promise<ProviderUsageSnapshot> {
-  const stamped = stampAccountIdentity(
+  return stampAccountIdentity(
     stampProviderIssue(await resolveProviderUsageSnapshotRaw(params), params.auth),
     params.auth,
   );
-  if (stamped.profileId && stamped.extraUsage && !stamped.error && !stamped.refreshIssue && stamped.stale !== true) {
-    await syncProfilePaidExtraFromUsageSnapshot({
-      snapshot: stamped,
-      agentDir: params.agentDir,
-    }).catch(() => {});
-  }
-  return stamped;
 }
 
 const providerUsageOrchestrator = new ProviderUsageOrchestrator();
@@ -280,6 +273,25 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
     auths,
     now,
     force: opts.force,
+    onCommit: async (snapshot, auth) => {
+      if (!snapshot.profileId || !snapshot.extraUsage || snapshot.error || snapshot.refreshIssue) {
+        return;
+      }
+      if (snapshot.stale === true) {
+        return;
+      }
+      const accountId = auth.account?.accountId ?? auth.accountId ?? snapshot.accountId;
+      await syncProfilePaidExtraFromUsageSnapshot({
+        snapshot,
+        agentDir: opts.agentDir,
+        expectedIdentity: {
+          provider: auth.provider,
+          isVirtual: Boolean(auth.virtualAccount),
+          ...(auth.virtualAccount?.via.ref ? { viaRef: auth.virtualAccount.via.ref } : {}),
+          ...(accountId ? { accountId } : {}),
+        },
+      }).catch(() => {});
+    },
     read: async (auth) => {
       const displayName = resolveUsageProviderLabel(auth.provider, {
         config,

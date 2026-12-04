@@ -37,13 +37,27 @@ import {
   type VirtualAccountSnapshot,
 } from "../providers/virtual-account-adapter.js";
 import { setVirtualAccountModelEfforts } from "../providers/virtual-account-models.js";
-import { writeMigratedProfiles } from "../routing/migration-redirects.js";
+import {
+  readMigratedModelRefs,
+  readMigratedProfiles,
+  writeMigratedModelRefs,
+  writeMigratedProfiles,
+} from "../routing/migration-redirects.js";
 import {
   appendProfilesToDefaultPool,
+  readDefaultAccountPool,
   removeProfilesFromAccountPools,
   rewriteProfilesInAccountPools,
+  rewriteStrategyModelsInAccountPools,
 } from "../routing/pools-store.js";
 import { readRoutingTable, retargetRoutingReferences, type RoutingReferenceRewrite } from "../routing/store.js";
+import {
+  applySavedChoicesConfigRewrite,
+  buildMigratedModelRefPlan,
+  buildSavedChoicesRoutingRewrite,
+  rewriteHarnessAgentsSavedChoices,
+  rewriteMigratedModelChain,
+} from "./migrate-saved-choices.js";
 import {
   hasLegacyRouterDerivedLink,
   hasLegacyRouterDerivedMarker,
@@ -1056,6 +1070,53 @@ export async function syncAdapterAccounts(
     await retargetRoutingReferences(rewrite, { apply: true }).catch((err) => {
       log.warn(`evt=adapter_sync_harness_pool_cleanup_failed provider=${providerId} err=${String(err)}`);
     });
+  }
+
+  // Keep `migrated_model_refs` current when virtual accounts are added or unpinned default-off
+  // activates, and heal any saved router model choices when unpinned default-off flips on.
+  if (syncResult.unpinnedDefaultOff || syncResult.added.length > 0) {
+    const storeForRefs = postStoreSnapshot ?? initialStore;
+    try {
+      const existingModelRefs = readMigratedModelRefs();
+      const existingProfileRefs = readMigratedProfiles();
+      const plan = buildMigratedModelRefPlan({
+        store: storeForRefs,
+        defaultPoolAccountOrder: readDefaultAccountPool()?.accountOrder,
+        ...(connectionProfileId ? { connectionProfileIds: [connectionProfileId] } : {}),
+        existingModelRefs,
+      });
+      const newSingleRefs: Record<string, string> = {};
+      for (const [oldRef, newRef] of Object.entries(plan.singleRefs)) {
+        if (existingModelRefs.get(oldRef) !== newRef) {
+          newSingleRefs[oldRef] = newRef;
+        }
+      }
+      if (Object.keys(newSingleRefs).length > 0) {
+        writeMigratedModelRefs(newSingleRefs, now);
+      }
+      if (syncResult.unpinnedDefaultOff && plan.chainRefsLower.size > 0) {
+        const savedChoicesRewrite = buildSavedChoicesRoutingRewrite({
+          profileMap: existingProfileRefs,
+          plan,
+          rewriteHarnessPool: () => undefined,
+        });
+        await retargetRoutingReferences(savedChoicesRewrite, { apply: true }).catch((err) => {
+          log.warn(`evt=adapter_sync_saved_choices_routing_failed provider=${providerId} err=${String(err)}`);
+        });
+        try {
+          rewriteStrategyModelsInAccountPools(
+            (models) => rewriteMigratedModelChain(models, plan, existingProfileRefs),
+            now,
+          );
+        } catch (err) {
+          log.warn(`evt=adapter_sync_saved_choices_pool_strategy_failed provider=${providerId} err=${String(err)}`);
+        }
+        await applySavedChoicesConfigRewrite(plan, existingProfileRefs);
+        await rewriteHarnessAgentsSavedChoices(plan, existingProfileRefs);
+      }
+    } catch (err) {
+      log.warn(`evt=adapter_sync_migrated_model_refs_failed provider=${providerId} err=${String(err)}`);
+    }
   }
 
   return syncResult;

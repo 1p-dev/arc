@@ -192,12 +192,15 @@ interface ChatHistoryState {
   /** Mount painted from the revisit transcript cache: rows are the exact tail
    *  rendered moments ago, so Thread reveals without the settle heuristic. */
   seededFromRevisitCache: boolean;
+  /** True when the opened session no longer exists on the server (`session_not_found`). */
+  sessionNotFound?: boolean;
 }
 const ChatHistoryContext = createContext<ChatHistoryState>({
   loading: false,
   messageCount: 0,
   historyKey: "",
   seededFromRevisitCache: false,
+  sessionNotFound: false,
 });
 export function useChatHistoryState() { return useContext(ChatHistoryContext); }
 export function useChatLoadingHistory() { return useChatHistoryState().loading; }
@@ -606,6 +609,7 @@ export function AgentRuntimeProvider({
     isCompacting,
     liveCompaction,
     replyStuck,
+    sessionNotFound = false,
     isLoadingHistory,
     initialHistoryReady,
     seededFromRevisitCache,
@@ -1688,7 +1692,10 @@ export function AgentRuntimeProvider({
     messageCount: messages.length,
     historyKey: effectiveKey,
     seededFromRevisitCache,
-  }), [effectiveKey, isLoadingHistory, messages.length, seededFromRevisitCache]);
+    // Only surface a missing-chat state for an explicitly opened session (not a
+    // blank New Chat landing page whose client-minted key has not sent yet).
+    sessionNotFound: sessionNotFound && Boolean(sessionKey),
+  }), [effectiveKey, isLoadingHistory, messages.length, seededFromRevisitCache, sessionKey, sessionNotFound]);
 
   return (
     <AudioRecordingProvider onSendAudio={handleSendAudio} onSendAudioChunk={handleSendAudioChunk}>

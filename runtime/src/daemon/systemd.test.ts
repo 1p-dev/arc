@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const execFileMock = vi.hoisted(() => vi.fn());
 
@@ -9,8 +10,10 @@ vi.mock("node:child_process", () => ({
 }));
 
 import { splitArgsPreservingQuotes } from "./arg-split.js";
-import { parseSystemdExecStart } from "./systemd-unit.js";
+import { auditGatewayServiceConfig, SERVICE_AUDIT_CODES } from "./service-audit.js";
+import { GATEWAY_SYSTEMD_KILL_MODE_DROP_IN_NAME, parseSystemdExecStart } from "./systemd-unit.js";
 import {
+  ensureSystemdKillModeDropIn,
   isNonFatalSystemdInstallProbeError,
   isSystemdUserServiceAvailable,
   parseSystemdShow,
@@ -714,5 +717,164 @@ describe("systemd service control", () => {
         cb(null, "", "");
       });
     await assertRestartSuccess({ USER: "debian" });
+  });
+});
+
+describe("ensureSystemdKillModeDropIn and restart upgrade path", () => {
+  const tempDirs: string[] = [];
+
+  const createLegacyUnitHome = async (unitContent: string, dropIns?: Record<string, string>) => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "p1-systemd-killmode-"));
+    tempDirs.push(home);
+    const unitPath = resolveSystemdUserUnitPath({ HOME: home });
+    await fs.mkdir(path.dirname(unitPath), { recursive: true });
+    await fs.writeFile(unitPath, unitContent, "utf8");
+    const dropInDir = `${unitPath}.d`;
+    if (dropIns) {
+      await fs.mkdir(dropInDir, { recursive: true });
+      for (const [name, content] of Object.entries(dropIns)) {
+        await fs.writeFile(path.join(dropInDir, name), content, "utf8");
+      }
+    }
+    return { home, unitPath, dropInDir, dropInPath: path.join(dropInDir, GATEWAY_SYSTEMD_KILL_MODE_DROP_IN_NAME) };
+  };
+
+  const runKillModeAudit = async (home: string) =>
+    auditGatewayServiceConfig({
+      env: { HOME: home },
+      platform: "linux",
+      command: {
+        programArguments: ["/usr/bin/node", "gateway"],
+        environment: { PATH: "/usr/local/bin:/usr/bin:/bin" },
+      },
+    });
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    execFileMock.mockReset();
+  });
+
+  afterEach(async () => {
+    while (tempDirs.length > 0) {
+      await fs.rm(tempDirs.pop()!, { recursive: true, force: true });
+    }
+  });
+
+  it("writes the KillMode=mixed drop-in on restart, preserves customizations, and clears the status audit", async () => {
+    const legacyUnit = [
+      "[Unit]",
+      "After=network-online.target",
+      "Wants=network-online.target",
+      "[Service]",
+      "ExecStart=/usr/bin/node /opt/player-one/dist/entry.js gateway --port 18789",
+      "RestartSec=5",
+      "MemoryMax=60%",
+      "KillMode=control-group",
+      "",
+    ].join("\n");
+    const allocatorDropIn = "[Service]\nEnvironment=MALLOC_ARENA_MAX=2\n";
+    const { home, unitPath, dropInDir, dropInPath } = await createLegacyUnitHome(legacyUnit, {
+      "50-allocator.conf": allocatorDropIn,
+    });
+
+    const beforeAudit = await runKillModeAudit(home);
+    expect(beforeAudit.issues.some((issue) => issue.code === SERVICE_AUDIT_CODES.systemdKillMode)).toBe(true);
+
+    execFileMock
+      .mockImplementationOnce((_cmd, args, _opts, cb) => {
+        assertUserSystemctlArgs(args, "status");
+        cb(null, "", "");
+      })
+      .mockImplementationOnce((_cmd, args, _opts, cb) => {
+        assertUserSystemctlArgs(args, "daemon-reload");
+        cb(null, "", "");
+      })
+      .mockImplementationOnce((_cmd, args, _opts, cb) => {
+        assertUserSystemctlArgs(args, "show", GATEWAY_SERVICE, "--no-page", "--property", "LoadState,KillMode");
+        cb(null, "LoadState=loaded\nKillMode=mixed\n", "");
+      })
+      .mockImplementationOnce((_cmd, args, _opts, cb) => {
+        assertUserSystemctlArgs(args, "restart", GATEWAY_SERVICE);
+        cb(null, "", "");
+      });
+
+    await assertRestartSuccess({ HOME: home });
+
+    expect(await fs.readFile(dropInPath, "utf8")).toBe("[Service]\nKillMode=mixed\n");
+    expect(await fs.readFile(unitPath, "utf8")).toBe(legacyUnit);
+    expect(await fs.readFile(path.join(dropInDir, "50-allocator.conf"), "utf8")).toBe(allocatorDropIn);
+
+    const afterAudit = await runKillModeAudit(home);
+    expect(afterAudit.issues.some((issue) => issue.code === SERVICE_AUDIT_CODES.systemdKillMode)).toBe(false);
+
+    // Repeat call is an idempotent no-op with zero systemctl calls.
+    execFileMock.mockReset();
+    await expect(ensureSystemdKillModeDropIn({ HOME: home })).resolves.toEqual({
+      status: "already-configured",
+      killMode: "mixed",
+    });
+    expect(execFileMock).not.toHaveBeenCalled();
+  });
+
+  it("migrates units that omit KillMode (implicit systemd control-group default)", async () => {
+    const { home, dropInPath } = await createLegacyUnitHome(
+      "[Unit]\nAfter=network-online.target\nWants=network-online.target\n[Service]\nRestartSec=5\nExecStart=/usr/bin/node entry.js\n",
+    );
+    execFileMock
+      .mockImplementationOnce((_cmd, args, _opts, cb) => {
+        assertUserSystemctlArgs(args, "daemon-reload");
+        cb(null, "", "");
+      })
+      .mockImplementationOnce((_cmd, args, _opts, cb) => {
+        assertUserSystemctlArgs(args, "show", GATEWAY_SERVICE, "--no-page", "--property", "LoadState,KillMode");
+        cb(null, "LoadState=loaded\nKillMode=mixed\n", "");
+      });
+
+    await expect(ensureSystemdKillModeDropIn({ HOME: home })).resolves.toEqual({
+      status: "applied",
+      dropInPath,
+      reloaded: true,
+    });
+    expect(await fs.readFile(dropInPath, "utf8")).toBe("[Service]\nKillMode=mixed\n");
+  });
+
+  it("respects an operator drop-in that explicitly pins KillMode=control-group or resets KillMode=", async () => {
+    for (const dropInContent of ["[Service]\nKillMode=control-group\n", "[Service]\nKillMode=\n"]) {
+      const { home, dropInPath } = await createLegacyUnitHome(
+        "[Service]\nExecStart=/usr/bin/node entry.js\nKillMode=control-group\n",
+        { "99-operator.conf": dropInContent },
+      );
+
+      await expect(ensureSystemdKillModeDropIn({ HOME: home })).resolves.toEqual({
+        status: "skipped-operator-dropin",
+      });
+      await expect(fs.access(dropInPath)).rejects.toThrow();
+      expect(execFileMock).not.toHaveBeenCalled();
+    }
+  });
+
+  it("removes its drop-in when a higher-priority external drop-in overrides KillMode", async () => {
+    const { home, dropInPath } = await createLegacyUnitHome(
+      "[Service]\nExecStart=/usr/bin/node entry.js\nKillMode=control-group\n",
+    );
+    execFileMock
+      .mockImplementationOnce((_cmd, args, _opts, cb) => {
+        assertUserSystemctlArgs(args, "daemon-reload");
+        cb(null, "", "");
+      })
+      .mockImplementationOnce((_cmd, args, _opts, cb) => {
+        assertUserSystemctlArgs(args, "show", GATEWAY_SERVICE, "--no-page", "--property", "LoadState,KillMode");
+        cb(null, "LoadState=loaded\nKillMode=control-group\n", "");
+      })
+      .mockImplementationOnce((_cmd, args, _opts, cb) => {
+        assertUserSystemctlArgs(args, "daemon-reload");
+        cb(null, "", "");
+      });
+
+    await expect(ensureSystemdKillModeDropIn({ HOME: home })).resolves.toEqual({
+      status: "skipped-external-override",
+      activeKillMode: "control-group",
+    });
+    await expect(fs.access(dropInPath)).rejects.toThrow();
   });
 });

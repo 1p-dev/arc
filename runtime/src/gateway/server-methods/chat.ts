@@ -2214,6 +2214,7 @@ export const chatHandlers: GatewayRequestHandlers = {
           provenance: inputProvenance,
           timestamp: now,
           createIfMissing: true,
+          appendedWithoutRun: true,
         });
         if (persisted.ok) {
           commandTurnPersisted = true;
