@@ -418,6 +418,11 @@ describe("chat-turn pool payer fence", () => {
   it("degrades to default chain when routing.db cannot open on Default Pool, but fails closed with plain message on named/unreadable pool binding (Arc Manager ruling)", async () => {
     const unwritableDir = await fs.mkdtemp(path.join(os.tmpdir(), "p1-unreadable-routing-db-"));
     const cfg = {
+      auth: {
+        profiles: {
+          "anthropic:acct-a": { provider: "anthropic", mode: "api_key" },
+        },
+      },
       models: {
         providers: {
           anthropic: { models: [{ id: "claude-sonnet-4-6" }] },

@@ -480,6 +480,11 @@ describe("scheduleAutoTitle", () => {
 
   it("threads the chat's poolId into auto-title completion and fails closed on a missing named pool", async () => {
     loadConfig.mockReturnValue({
+      auth: {
+        profiles: {
+          "player-one-dev-fake:work": { provider: "player-one-dev-fake", mode: "api_key" },
+        },
+      },
       models: {
         providers: {
           "player-one-dev-fake": { models: [{ id: "echo-32k" }] },
