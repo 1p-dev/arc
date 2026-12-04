@@ -753,7 +753,9 @@ export async function applySessionsPatchToStore(params: {
           return invalid(`unknown account: ${namedAccount}`);
         }
         if (!virtualAccountServesModel(namedCred, resolved.ref.model)) {
-          return invalid(`account "${namedAccount}" does not serve model "${resolved.ref.provider}/${resolved.ref.model}"`);
+          return invalid(
+            `account "${namedAccount}" does not serve model "${resolved.ref.provider}/${resolved.ref.model}"`,
+          );
         }
       }
       // A CONCRETE pick pins, even when it happens to equal the resolved

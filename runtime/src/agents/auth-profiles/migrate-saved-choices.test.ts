@@ -1283,7 +1283,9 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
       store: patchedStore,
       storeKey: "agent:main:sub",
       patch: { key: "agent:main:sub", model: "anthropic/claude-haiku-5-5@anthropic:via:cliproxy:a1" },
-      loadGatewayModelCatalog: async () => [{ provider: "anthropic", id: "claude-haiku-5-5", name: "Claude Haiku 5.5" }],
+      loadGatewayModelCatalog: async () => [
+        { provider: "anthropic", id: "claude-haiku-5-5", name: "Claude Haiku 5.5" },
+      ],
     });
     expect(badModelPatch.ok).toBe(false);
   });

@@ -113,22 +113,21 @@ export async function completeSimpleText(params: SimpleCompletionParams): Promis
         allowedProfileIds?: readonly string[];
         refused?: string;
       }
-    | undefined =
-    params.modelRef
-      ? { ref: params.modelRef, ...(params.profileId ? { profileId: params.profileId } : {}) }
-      : params.routingScope || params.need
-        ? resolveModelForJob({
-            cfg,
-            agentId,
-            scope: params.routingScope,
-            need: params.need,
-            ...(params.account ? { account: params.account } : {}),
-            ...(params.attended !== undefined ? { attended: params.attended } : {}),
-          })
-        : (() => {
-            const ref = resolveDefaultModelForAgent({ cfg, agentId });
-            return ref ? { ref } : undefined;
-          })();
+    | undefined = params.modelRef
+    ? { ref: params.modelRef, ...(params.profileId ? { profileId: params.profileId } : {}) }
+    : params.routingScope || params.need
+      ? resolveModelForJob({
+          cfg,
+          agentId,
+          scope: params.routingScope,
+          need: params.need,
+          ...(params.account ? { account: params.account } : {}),
+          ...(params.attended !== undefined ? { attended: params.attended } : {}),
+        })
+      : (() => {
+          const ref = resolveDefaultModelForAgent({ cfg, agentId });
+          return ref ? { ref } : undefined;
+        })();
   if (job?.refused) {
     // A job no person watches, on an account whose terms rule out background
     // use: it must not run, and it never moves to another account.
