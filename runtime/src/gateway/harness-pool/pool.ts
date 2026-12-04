@@ -192,9 +192,7 @@ export function openHarnessPool(params: {
           },
         };
       }
-      listed = pinnedAccounts
-        ? resolvedBinding.listed.filter((profileId) => pinnedAccounts.includes(profileId))
-        : resolvedBinding.listed;
+      listed = resolvedBinding.listed;
       boundPoolId = resolvedBinding.poolId;
     }
     const standing = (): PoolStanding | undefined => {
