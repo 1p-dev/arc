@@ -22,7 +22,7 @@ import {
   normalizeVerifiedCanonicalRef,
   syncConfiguredModelMetadata,
 } from "./providers/discovered-model-metadata.js";
-import { splitCanonicalRef } from "./providers/router-model-map.js";
+import { splitCanonicalRef } from "./providers/discovered-model-metadata.js";
 import type {
   RouterModelBilling,
   RouterModelMappingStatus,
@@ -132,6 +132,10 @@ export type ModelCatalogEntry = {
    *  curated EffortSpec (uncurated models get the derived generic surface),
    *  so pickers and validators share one truth over the wire. */
   effort?: EffortSpec;
+  /** Option A effort-to-id map when effort-suffixed variants folded into this row. */
+  effortVariants?: Record<string, string>;
+  /** All member ids folded into this display row (always includes `id`). */
+  foldedIds?: string[];
   /** Stamped by models.list/models.get only: the effective instance default
    *  after per-model and global config, falling back to the catalogue default. */
   configuredEffort?: EffortSpec["default"];

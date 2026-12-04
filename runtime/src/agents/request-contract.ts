@@ -32,8 +32,8 @@ import {
   normalizeVerifiedCanonicalRef,
   resolveCuratedCanonicalTarget,
 } from "./providers/discovered-model-metadata.js";
+import { splitCanonicalRef } from "./providers/discovered-model-metadata.js";
 import { getCachedRouterCapabilities } from "./providers/router-capabilities.js";
-import { splitCanonicalRef } from "./providers/router-model-map.js";
 
 /** A model as the contract reads it: its row is found by provider and id, its wire by api. */
 export type ModelRef = Pick<Model<Api>, "api" | "provider" | "id">;

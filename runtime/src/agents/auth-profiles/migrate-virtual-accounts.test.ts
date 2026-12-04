@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { accountServesOnPlan } from "../account-plan-cost.js";
-import { clearRouterManagementViews, setRouterManagementView } from "../providers/router-management-view.js";
+import { clearAdapterSnapshotsForTests, setAdapterSnapshots } from "../providers/virtual-account-adapter.js";
 import type { VirtualAccountSnapshot } from "../providers/virtual-account-adapter.js";
 import {
   clearVirtualAccountMigrationMarkerForTests,
@@ -127,7 +127,7 @@ describe("migrate-virtual-accounts: atomic customer-install migration & billing 
   });
 
   afterEach(() => {
-    clearRouterManagementViews();
+    clearAdapterSnapshotsForTests();
     clearRuntimeAuthProfileStoreSnapshots();
     clearVirtualAccountMigrationMarkerForTests();
     resetVirtualAccountMigrationForTests();
@@ -471,24 +471,20 @@ describe("migrate-virtual-accounts: atomic customer-install migration & billing 
     expect(lookupMigratedProfile("cliproxy:a1")).toBe("anthropic:via:cliproxy:a1");
   });
 
-  it("can migrate using cached RouterManagementView when available at boot", async () => {
-    setRouterManagementView("cliproxy", {
-      observedAt: NOW,
-      accounts: [
-        {
-          ref: "ref-a8",
-          type: "antigravity",
-          signIn: true,
-          prefix: "a8",
-          disabled: false,
-          unavailable: false,
-          requiresSignIn: false,
-          quotaBlocked: false,
-          cooldowns: [],
-          models: [{ id: "gemini-4-neon-xhigh" }, { id: "a8/gemini-4-neon-xhigh" }],
-        },
-      ],
-    });
+  it("can migrate using cached adapter snapshots when available at boot", async () => {
+    setAdapterSnapshots("cliproxy", [
+      {
+        provider: "google-antigravity",
+        accountKind: "subscription",
+        ref: "ref-a8",
+        prefix: "a8",
+        servedModels: ["gemini-4-neon"],
+        servedKinds: ["chat", "image-description", "pdf-reading"],
+        wireModelIds: { "gemini-4-neon": "gemini-4-neon-xhigh" },
+        label: "CLIProxyAPI",
+        observedAt: NOW,
+      },
+    ]);
     writeStore({
       version: 1,
       profiles: {
@@ -640,7 +636,7 @@ describe("migrate-virtual-accounts: atomic customer-install migration & billing 
     });
 
     // Empty cache while offline -> defers everything untouched, never deletes legacy rows.
-    setRouterManagementView("cliproxy", { observedAt: NOW, accounts: [] });
+    setAdapterSnapshots("cliproxy", []);
     const emptyRes = await migrateVirtualAccountsIfNeeded({ agentDir, skipLiveRead: true, now: () => NOW });
     expect(emptyRes.status).toBe("deferred_offline");
     expect(emptyRes.pendingOfflineConnections).toEqual(["cliproxy:default"]);
@@ -649,23 +645,18 @@ describe("migrate-virtual-accounts: atomic customer-install migration & billing 
     expect(readVirtualAccountMigrationMarker()).toBeUndefined();
 
     // Partial cache (only a1 present, a6 absent) -> migrates a1, defers a6 untouched, leaves marker unset.
-    setRouterManagementView("cliproxy", {
-      observedAt: NOW + 1000,
-      accounts: [
-        {
-          ref: "ref-a1",
-          type: "claude",
-          signIn: true,
-          prefix: "a1",
-          disabled: false,
-          unavailable: false,
-          requiresSignIn: false,
-          quotaBlocked: false,
-          cooldowns: [],
-          models: [{ id: "claude-sonnet-5-5" }, { id: "a1/claude-sonnet-5-5" }],
-        },
-      ],
-    });
+    setAdapterSnapshots("cliproxy", [
+      {
+        provider: "anthropic",
+        accountKind: "subscription",
+        ref: "ref-a1",
+        prefix: "a1",
+        servedModels: ["claude-sonnet-5-5"],
+        servedKinds: ["chat", "image-description", "pdf-reading"],
+        label: "CLIProxyAPI",
+        observedAt: NOW + 1000,
+      },
+    ]);
     const partialRes = await migrateVirtualAccountsIfNeeded({ agentDir, skipLiveRead: true, now: () => NOW + 1000 });
     expect(partialRes.status).toBe("partial_offline");
     expect(partialRes.migratedProfiles).toEqual({ "cliproxy:a1": "anthropic:via:cliproxy:a1" });
@@ -678,23 +669,18 @@ describe("migrate-virtual-accounts: atomic customer-install migration & billing 
   });
 
   it("defers unknown cached credential types untouched offline, and fails closed only on authoritative live evidence", async () => {
-    setRouterManagementView("cliproxy", {
-      observedAt: NOW,
-      accounts: [
-        {
-          ref: "ref-a9",
-          type: "mystery-vendor",
-          signIn: true,
-          prefix: "a9",
-          disabled: false,
-          unavailable: false,
-          requiresSignIn: false,
-          quotaBlocked: false,
-          cooldowns: [],
-          models: [{ id: "mystery-1" }, { id: "a9/mystery-1" }],
-        },
-      ],
-    });
+    setAdapterSnapshots("cliproxy", [
+      {
+        provider: "cliproxy",
+        accountKind: "api",
+        ref: "ref-a9",
+        prefix: "a9",
+        servedModels: ["mystery-1"],
+        servedKinds: ["chat"],
+        label: "CLIProxyAPI",
+        observedAt: NOW,
+      },
+    ]);
     writeStore({
       version: 1,
       profiles: {

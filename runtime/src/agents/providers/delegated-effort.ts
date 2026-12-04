@@ -15,8 +15,8 @@ import {
   resolveConfiguredMetadataFromConfig,
   resolveCuratedCanonicalTarget,
 } from "./discovered-model-metadata.js";
+import { splitCanonicalRef } from "./discovered-model-metadata.js";
 import { getCachedRouterCapabilities } from "./router-capabilities.js";
-import { splitCanonicalRef } from "./router-model-map.js";
 import type { RouterCapabilityReport } from "./router-provider.types.js";
 
 export type EffectiveEffortTarget = {

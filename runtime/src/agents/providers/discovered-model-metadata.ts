@@ -7,7 +7,6 @@ import {
 import type { PlayerOneConfig } from "../../config/config.js";
 import { normalizeProviderId } from "../provider-id.js";
 import { playerOnePlanCanonicalRef } from "./player-one-plan-models.js";
-import { splitCanonicalRef } from "./router-model-map.js";
 import type {
   EnrichedRouterModel,
   RouterCapabilityReport,
@@ -15,6 +14,21 @@ import type {
   RouterModelBilling,
   RouterModelMappingStatus,
 } from "./router-provider.types.js";
+
+/** Split a canonical `<provider>/<modelId>` reference into lowercase provider and trimmed model id. */
+export function splitCanonicalRef(ref: string): { provider: string; modelId: string } | undefined {
+  const trimmed = ref.trim();
+  const slash = trimmed.indexOf("/");
+  if (slash <= 0 || slash >= trimmed.length - 1) {
+    return undefined;
+  }
+  const provider = trimmed.slice(0, slash).trim().toLowerCase();
+  const modelId = trimmed.slice(slash + 1).trim();
+  if (!provider || !modelId) {
+    return undefined;
+  }
+  return { provider, modelId };
+}
 
 /** Runtime-side metadata recorded for discovered or synthesized models in the single ModelRegistry path. */
 export type DiscoveredModelMetadata = {
@@ -29,6 +43,7 @@ export type DiscoveredModelMetadata = {
   effortCeiling?: EnrichedRouterModel["effortCeiling"];
   variant?: EnrichedRouterModel["variant"];
   effortWithoutOff?: EnrichedRouterModel["effortWithoutOff"];
+  routerEffortLevels?: EnrichedRouterModel["routerEffortLevels"];
   upstream?: EnrichedRouterModel["upstream"];
   upstreams?: EnrichedRouterModel["upstreams"];
   capabilities?: EnrichedRouterModel["capabilities"];

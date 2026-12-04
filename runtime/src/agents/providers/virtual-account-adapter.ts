@@ -326,6 +326,8 @@ export interface VirtualAccountAdapter {
     account: VirtualAccountVia,
     options?: VirtualAccountClearCooldownOptions,
   ): Promise<VirtualAccountClearCooldownResult>;
+  /** Optional filter to drop adapter-specific per-account prefixed copies from a raw `/models` listing. */
+  filterDiscoveredModels?<T extends { id: string }>(rows: readonly T[]): T[];
   onDisconnect?(conn: AdapterConnectionContext): Promise<void>;
 }
 
@@ -368,6 +370,46 @@ export function listVirtualAccountAdapters(): VirtualAccountAdapter[] {
 /** Test isolation only. */
 export function clearVirtualAccountAdaptersForTests(): void {
   adapterRegistry().clear();
+}
+
+const ADAPTER_SNAPSHOTS_KEY = Symbol.for("player-one.virtual-account-snapshots");
+
+function adapterSnapshotStore(): Map<string, readonly VirtualAccountSnapshot[]> {
+  return resolveGlobalMap<string, readonly VirtualAccountSnapshot[]>(ADAPTER_SNAPSHOTS_KEY);
+}
+
+/** Record the latest listed `VirtualAccountSnapshot[]` for an adapter connection (empty/undefined clears). */
+export function setAdapterSnapshots(
+  providerId: string,
+  snapshots: readonly VirtualAccountSnapshot[] | undefined,
+): void {
+  const key = normalizeAdapterId(providerId);
+  if (!key) {
+    return;
+  }
+  if (!snapshots || snapshots.length === 0) {
+    adapterSnapshotStore().delete(key);
+    return;
+  }
+  adapterSnapshotStore().set(key, [...snapshots]);
+}
+
+/** Read the latest listed `VirtualAccountSnapshot[]` for an adapter connection, if any. */
+export function getAdapterSnapshots(providerId: string): readonly VirtualAccountSnapshot[] | undefined {
+  const key = normalizeAdapterId(providerId);
+  return key ? adapterSnapshotStore().get(key) : undefined;
+}
+
+/** Test isolation only. */
+export function clearAdapterSnapshotsForTests(): void {
+  adapterSnapshotStore().clear();
+}
+
+const ADAPTER_PREFIX_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/u;
+
+/** True when `value` is a valid opaque routing prefix segment (e.g. `"a1"`, `"team-a"`). */
+export function isValidAdapterPrefix(value: string): boolean {
+  return ADAPTER_PREFIX_RE.test(value.trim());
 }
 
 const VIA_PROFILE_ID_RE = /^([^:]+):via:([^:]+):([^:]+)$/u;

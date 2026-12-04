@@ -120,11 +120,13 @@ export function pinEffortSpec(spec: EffortSpec, level: EffortLevel): EffortSpec 
   return held;
 }
 
-/** What one router id changes about its canonical model's ladder: a pinned level, else a ceiling and Off. */
+/** What one router id changes about its canonical model's ladder: a pinned level, else a ceiling, Off, and declared router levels. */
 export type RouterEffortLimits = {
   pinnedEffort?: string;
   effortCeiling?: EffortLevel;
   effortWithoutOff?: boolean;
+  /** Discrete levels explicitly declared by the router/channel (e.g. Antigravity `xhigh` on `gemini-4-neon-xhigh`). */
+  routerEffortLevels?: readonly EffortLevel[];
 };
 
 const PINNABLE: ReadonlySet<string> = new Set<EffortLevel>([...EFFORT_LEVEL_ORDER, "adaptive"]);
@@ -137,19 +139,52 @@ export function routerPinnedEffort(limits: RouterEffortLimits | undefined): Effo
 
 /** Whether a router id changes its canonical ladder at all. */
 export function hasRouterEffortLimits(limits: RouterEffortLimits | undefined): boolean {
-  return Boolean(routerPinnedEffort(limits) || limits?.effortCeiling || limits?.effortWithoutOff);
+  return Boolean(
+    routerPinnedEffort(limits) ||
+    limits?.effortCeiling ||
+    limits?.effortWithoutOff ||
+    (limits?.routerEffortLevels && limits.routerEffortLevels.length > 0),
+  );
 }
 
 /**
  * The canonical ladder as one router id serves it: held to its pinned level (`model(high)`), else cut at its ceiling
- * and without Off where the router says so. The one place the picker, the defaults and the request contract read it.
+ * and without Off where the router says so, and extending with any discrete level the router explicitly declares
+ * (such as Antigravity `xhigh` on `-xhigh` channel ids). The one place the picker, the defaults and the request
+ * contract read it.
  */
 export function limitEffortSpecForRouterId(spec: EffortSpec, limits: RouterEffortLimits | undefined): EffortSpec {
   const pinned = routerPinnedEffort(limits);
   if (pinned) {
     return pinEffortSpec(spec, pinned);
   }
+  const declared = limits?.routerEffortLevels?.filter(isEffortRung);
+  const baseSpec =
+    declared && declared.length > 0 && spec.levels.some(isEffortRung)
+      ? (() => {
+          const union = new Set<EffortLevel>(spec.levels);
+          for (const level of declared) {
+            if (level === "off" && limits?.effortWithoutOff === true) {
+              continue;
+            }
+            union.add(level);
+          }
+          const ordered: EffortLevel[] = [];
+          for (const level of EFFORT_LEVEL_ORDER) {
+            if (union.has(level)) {
+              ordered.push(level);
+            }
+          }
+          if (union.has("adaptive")) {
+            ordered.push("adaptive");
+          }
+          if (ordered.length === spec.levels.length && ordered.every((lvl, i) => lvl === spec.levels[i])) {
+            return spec;
+          }
+          return { ...spec, levels: ordered };
+        })()
+      : spec;
   return limits?.effortCeiling || limits?.effortWithoutOff
-    ? capEffortSpec(spec, limits.effortCeiling, { withoutOff: limits.effortWithoutOff === true })
-    : spec;
+    ? capEffortSpec(baseSpec, limits.effortCeiling, { withoutOff: limits.effortWithoutOff === true })
+    : baseSpec;
 }

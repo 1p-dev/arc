@@ -1,6 +1,7 @@
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { listProfilesForProvider } from "../../agents/auth-profiles/profiles.js";
 import { loadAuthProfileStoreForRuntime } from "../../agents/auth-profiles/store.js";
+import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-account-fields.js";
 import { catalogGrades, type ModelCatalogEntry } from "../../agents/model-catalog.js";
 import { buildAllowedModelSet } from "../../agents/model-selection.js";
 import { checkProviderAddress } from "../../agents/providers/account-test/address.js";
@@ -8,6 +9,7 @@ import { accountProviderFamily, testChatAccount } from "../../agents/providers/a
 import { ACCOUNT_TEST_DEADLINE_MS, type AccountTestResult } from "../../agents/providers/account-test/contract.js";
 import { findProviderOwnTest } from "../../agents/providers/account-test/own-tests.js";
 import { runAccountTest } from "../../agents/providers/account-test/run.js";
+import { splitCanonicalRef } from "../../agents/providers/discovered-model-metadata.js";
 import { getKnownProvider, officialProviderEndpoints } from "../../agents/providers/known-providers.js";
 import { connectionProviderName } from "../../agents/providers/provider-access-message.js";
 import {
@@ -16,8 +18,6 @@ import {
   resolveAccountConnection,
 } from "../../agents/providers/provider-access.js";
 import { setCachedRouterCapabilities } from "../../agents/providers/router-capabilities.js";
-import { getRouterDerivedAccounts, isRouterDerivedProfile } from "../../agents/providers/router-management-view.js";
-import { splitCanonicalRef } from "../../agents/providers/router-model-map.js";
 import { filterSameOriginWireBaseUrls } from "../../agents/providers/router-origin-guard.js";
 import { fixedOriginUrlKey } from "../../agents/providers/sign-in-destination.js";
 import { selectProviderTestModel, type TestModelCandidate } from "../../canon/test-model.js";
@@ -124,24 +124,19 @@ function selectDerivedRouterTestModel(
 }
 
 /**
- * The cheapest chat row served by one derived router account (`cliproxy:a1`), never another account's model.
- * Filtering to the account's own router model list guarantees `resolveRouterAccountRoute` prefixes the call (`a1/<id>`)
- * instead of dropping the prefix and testing the router pool.
+ * The cheapest chat row served by one virtual account (`<provider>:via:<adapter>:<prefix>`),
+ * filtered strictly to `servedModels` so the test always targets a model this account serves.
  */
-function chatModelForDerivedRouterAccount(params: {
+function chatModelForVirtualAccount(params: {
   listed: ModelCatalogEntry[];
   catalog: ModelCatalogEntry[];
   provider: string;
-  profileId: string;
-  storedProfiles: Record<string, unknown>;
+  servedModels: readonly string[];
 }): { provider: string; model: string } | undefined {
-  const derived = getRouterDerivedAccounts(params.provider, { storedProfiles: params.storedProfiles }).find(
-    (candidate) => candidate.profileId === params.profileId,
-  );
-  if (!derived || derived.models.length === 0) {
+  if (params.servedModels.length === 0) {
     return undefined;
   }
-  const served = new Set(derived.models);
+  const served = new Set(params.servedModels);
   return (
     selectDerivedRouterTestModel(params.listed, served, params.provider) ??
     selectDerivedRouterTestModel(params.catalog, served, params.provider)
@@ -222,19 +217,17 @@ export const accountTestHandlers: GatewayRequestHandlers = {
       // The rows the page lists (models.list), so the test talks to a model the operator can see.
       const { allowedCatalog } = buildAllowedModelSet({ cfg, catalog });
       const listed = allowedCatalog.length > 0 ? allowedCatalog : catalog;
-      const storedProfiles = store.profiles as Record<string, unknown>;
-      const isDerived = Boolean(tested && isRouterDerivedProfile(storedProfiles, tested));
+      const isVirtual = isVirtualAccountCredential(credential);
       const derivedChatModel =
-        isDerived && tested
-          ? chatModelForDerivedRouterAccount({
+        isVirtual && tested
+          ? chatModelForVirtualAccount({
               listed,
               catalog,
               provider,
-              profileId: tested,
-              storedProfiles,
+              servedModels: credential.servedModels,
             })
           : undefined;
-      if (isDerived && tested && !derivedChatModel) {
+      if (isVirtual && tested && !derivedChatModel) {
         const result: AccountTestResult = {
           ok: false,
           provider,
@@ -252,13 +245,13 @@ export const accountTestHandlers: GatewayRequestHandlers = {
       const result = await runAccountTest(
         { provider, ...(tested ? { account: tested } : {}) },
         {
-          chatModel: (id) => (isDerived ? derivedChatModel : chatModelFor(listed, id)),
+          chatModel: (id) => (isVirtual ? derivedChatModel : chatModelFor(listed, id)),
           chatTest: ({ provider: modelProvider, model }) =>
             testChatAccount({ provider, modelProvider, model, profileId: tested, credential }),
           ownTest: (id) => findProviderOwnTest(id, cfg),
           connection: (id, profileId) => resolveAccountConnection({ provider: id, profileId, cfg, agentDir }),
           address: (id, signal) => checkProviderAddress(providerEndpoint(id), { signal }),
-          ...(isDerived
+          ...(isVirtual
             ? {}
             : {
                 routerProbe: async (id, accountId) => {

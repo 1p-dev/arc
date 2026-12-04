@@ -8,8 +8,8 @@ import {
   runRouterBackgroundSync,
 } from "../../gateway/router-panel/background-sync.js";
 import { lastAccountProvider } from "../../gateway/server-methods/disconnect-references.js";
-import { clearRouterManagementViews } from "../providers/router-management-view.js";
 import type { ProviderRecord } from "../providers/store.js";
+import { clearAdapterSnapshotsForTests } from "../providers/virtual-account-adapter.js";
 import {
   clearVirtualAccountAdaptersForTests,
   registerVirtualAccountAdapter,
@@ -165,7 +165,7 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
   afterEach(() => {
     clearVirtualAccountAdaptersForTests();
     clearVirtualAccountModelEffortsForTests();
-    clearRouterManagementViews();
+    clearAdapterSnapshotsForTests();
     clearRuntimeAuthProfileStoreSnapshots();
     clearVirtualAccountMigrationMarkerForTests();
     resetVirtualAccountMigrationForTests();

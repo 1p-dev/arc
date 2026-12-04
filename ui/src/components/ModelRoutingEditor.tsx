@@ -144,7 +144,12 @@ export function ModelRoutingEditor({
   const resolveModel = useCallback(
     (raw: string): ChatModelRow | undefined => {
       const ref = splitTrailingThinkingLevel(raw).ref;
-      return models.find((m) => chatModelKey(m) === ref || m.id === ref);
+      return (
+        models.find((m) => chatModelKey(m) === ref || m.id === ref) ??
+        models.find((m) =>
+          Boolean(m.foldedIds?.some((fid) => `${m.provider}/${fid}` === ref || fid === ref)),
+        )
+      );
     },
     [models],
   );

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { stripRouterAccountPrefix, withRouterAccountPrefix } from "./router-account-prefix.js";
+import { stripRouterAccountPrefix, withRouterAccountPrefix } from "./src/router-account-prefix.js";
 
 // Full-integration S5: the one rule every caller of a derived router account uses to name its prefix.
 

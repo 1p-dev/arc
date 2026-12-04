@@ -139,7 +139,6 @@ describe("the management key leaves core only for the panel proxy and the two ma
       "src/agents/auth-profiles/adapter-naming.ts",
       "src/agents/auth-profiles/adapter-sync.ts",
       "src/agents/auth-profiles/migrate-virtual-accounts.ts",
-      "src/agents/providers/router-management-read.ts",
       "src/gateway/router-panel/usage-key.ts",
       "src/infra/provider-usage.auth.ts",
     ]);
@@ -167,7 +166,6 @@ describe("the management key leaves core only for the panel proxy and the two ma
       "src/agents/auth-profiles/adapter-naming.ts",
       "src/agents/auth-profiles/adapter-sync.ts",
       "src/agents/auth-profiles/migrate-virtual-accounts.ts",
-      "src/agents/providers/router-management-read.ts",
       "src/infra/provider-usage.auth.ts",
     ]);
     const readHookCallers = sourceFiles(path.join(runtimeRoot, "src"))
@@ -191,7 +189,7 @@ describe("the management key leaves core only for the panel proxy and the two ma
     expect(runStarters).toEqual([
       "src/agents/auth-profiles/adapter-naming.ts",
       "src/agents/tools/providers-connect-router.ts",
-      "src/agents/tools/providers-name-router-accounts.ts",
+      "src/agents/tools/providers-name-adapter-accounts.ts",
       "src/gateway/router-panel/rpc.ts",
     ]);
     // Automatic naming runs ONLY after discovery's router management read — never on page load or panel status.
@@ -217,7 +215,7 @@ describe("the management key leaves core only for the panel proxy and the two ma
     expect(consentGranters).toEqual([
       "src/agents/auth-profiles/adapter-naming.ts",
       "src/agents/tools/providers-connect-router.ts",
-      "src/agents/tools/providers-name-router-accounts.ts",
+      "src/agents/tools/providers-name-adapter-accounts.ts",
       "src/gateway/router-panel/link.ts",
       "src/gateway/router-panel/rpc.ts",
     ]);

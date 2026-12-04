@@ -12,14 +12,12 @@ import {
   clampPercent,
   parseClaudeUsagePayload,
   parseCodexUsagePayload,
-  recordRouterAccountProfile,
   withTimeout,
   type ProviderUsageAccountStatus,
   type ProviderUsageBalance,
   type ProviderUsageExtraUsage,
   type ProviderUsageLimitReached,
   type ProviderUsageSnapshot,
-  type RouterAccountProfileData,
   type UsageWindow,
 } from "player-one/plugin-sdk/provider-usage";
 import {
@@ -39,6 +37,7 @@ import {
   parseCliProxyQuotaFetch,
   recordTransientRouterAccountHints,
   settlePassedWindows,
+  type RouterAccountProfileData,
   type TransientRouterAccountHints,
 } from "./usage.js";
 import { CLIPROXY_PROVIDER_ID } from "./wires.js";
@@ -923,19 +922,6 @@ async function readAntigravityAccountUsage(params: {
     if (res.kind === "ok" && res.jsonValid) {
       const parsed = parseAntigravityLoadCodeAssist(res.json);
       tierPlan = parsed.plan;
-      if (parsed.plan) {
-        recordRouterAccountProfile(
-          params.provider,
-          params.routerAccount.ref,
-          {
-            provider: "google-antigravity",
-            profileSource: "oauth",
-            planLabel: parsed.plan,
-            fetchedAt: params.now,
-          },
-          params.now,
-        );
-      }
       if (!projectId && parsed.projectId) {
         projectId = parsed.projectId;
         cacheTransientAntigravityProjectId(params.root, params.routerAccount.ref, parsed.projectId);
@@ -1380,9 +1366,6 @@ async function readVendorAccountUsage(params: {
     extraUsage = parsed.extraUsage;
     const cached = lookupTransientClaudePlan(root, params.routerAccount.ref, now);
     if (cached) {
-      if (cached.profile) {
-        recordRouterAccountProfile(params.provider, params.routerAccount.ref, cached.profile, now);
-      }
       plan = cached.plan ?? params.routerAccount.plan;
     } else {
       const remainingMs = params.timeoutMs - (Date.now() - wallStartMs);
@@ -1409,9 +1392,6 @@ async function readVendorAccountUsage(params: {
           if (profileRes.kind === "ok" && profileRes.jsonValid) {
             parsedPlan = parseClaudeProfilePlan(profileRes.json);
             parsedProfile = parseClaudeProfile(profileRes.json, now);
-            if (parsedProfile) {
-              recordRouterAccountProfile(params.provider, params.routerAccount.ref, parsedProfile, now);
-            }
           }
         } catch (error) {
           if (params.signal.aborted) {
@@ -1434,21 +1414,6 @@ async function readVendorAccountUsage(params: {
     plan = parsed.plan;
     extraUsage = parsed.extraUsage;
     limitsReached = parsed.limitsReached;
-    const rawPlanType = isRecord(res.json) ? text(res.json.plan_type)?.toLowerCase() : undefined;
-    if (rawPlanType || codexAccountId) {
-      recordRouterAccountProfile(
-        params.provider,
-        params.routerAccount.ref,
-        {
-          provider: "openai-codex",
-          profileSource: "oauth",
-          ...(rawPlanType ? { plan: rawPlanType, details: { planType: rawPlanType } } : {}),
-          ...(codexAccountId ? { accountId: codexAccountId } : {}),
-          fetchedAt: now,
-        },
-        now,
-      );
-    }
   }
 
   const settled = settlePassedWindows(windows, now);

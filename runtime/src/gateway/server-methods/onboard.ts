@@ -17,7 +17,6 @@ import { forgetProviderDiscovery, maybeRefreshProviderDiscovery } from "../../ag
 import { emitCatalogChanged } from "../../agents/providers/events.js";
 import { recordRemovedPlayerOnePlan } from "../../agents/providers/player-one-plans.js";
 import type { RouterUpstream } from "../../agents/providers/router-provider.types.js";
-import { getRouterUpstreams } from "../../agents/providers/router-upstreams.js";
 import { deleteProvider, getProvider } from "../../agents/providers/store.js";
 import { impliedBilling } from "../../canon/account-kind.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
@@ -37,6 +36,7 @@ import { resolveUsageProviderLabel } from "../../infra/provider-usage.shared.js"
 import { resolveProviderDeviceSignInWithPlugin } from "../../plugins/provider-runtime.runtime.js";
 import { resolveProviderUsageMetadataFromManifests } from "../../plugins/providers.js";
 import { afterChatUseMayHaveStarted } from "../player-one-plans-own-account.js";
+import { buildVirtualAccountUpstreams } from "../router-panel/accounts.js";
 import { isCliProxyProviderRecord, isLinkedRouterProvider } from "../router-panel/config.js";
 import { isAuthoritativeRouterOperator } from "../router-panel/rpc.js";
 import { forgetRouterPanelSessions } from "../router-panel/signin.js";
@@ -135,7 +135,7 @@ export function withUsageMetadata(
   status: OnboardStatus,
   deps: { getUpstreams?: (provider: string) => readonly RouterUpstream[] | undefined } = {},
 ): OnboardStatus {
-  const readUpstreams = deps.getUpstreams ?? getRouterUpstreams;
+  const readUpstreams = deps.getUpstreams ?? buildVirtualAccountUpstreams;
   return {
     ...status,
     providers: status.providers.map((row) => {

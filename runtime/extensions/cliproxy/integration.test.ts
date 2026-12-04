@@ -21,7 +21,6 @@ import {
   clearRouterCapabilitiesCache,
   setCachedRouterCapabilities,
 } from "../../src/agents/providers/router-capabilities.js";
-import { getRouterUpstreams } from "../../src/agents/providers/router-upstreams.js";
 import { rowWire } from "../../src/agents/providers/row-wire.js";
 import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "../../src/agents/providers/store.js";
 import type { PlayerOneConfig } from "../../src/config/types.js";
@@ -336,25 +335,6 @@ describe("cliproxy mock-server integration, multi-instance routing, and ownershi
       label: "Local Router",
     });
     expect(getDiscoveredModelMetadata("cliproxy", "local-llama-8b")?.mappingStatus).toBe("unmapped");
-
-    // What is behind each router, declared from its own model list and kept per instance:
-    // Antigravity's own id is tagged with its plan, an id known only by its company is not.
-    expect(getRouterUpstreams("cliproxy")?.map((upstream) => upstream.id)).toEqual([
-      "anthropic",
-      "openai",
-      "google",
-      "compat:local",
-      "antigravity",
-    ]);
-    // Antigravity is Google's, so a Gemini id it serves carries no "via" tag (router plan v2, B-2): its picker group
-    // already names it.
-    expect(getDiscoveredModelMetadata("cliproxy", "gemini-4-neon-xhigh")).toMatchObject({
-      upstreams: ["antigravity"],
-    });
-    expect(getDiscoveredModelMetadata("cliproxy", "gemini-4-neon-xhigh")?.upstream).toBeUndefined();
-    expect(getDiscoveredModelMetadata("cliproxy", "claude-opus-5-5")?.upstreams).toEqual(["anthropic"]);
-    expect(getDiscoveredModelMetadata("cliproxy", "claude-opus-5-5")?.upstream).toBeUndefined();
-    expect(getRouterUpstreams("cliproxy-remote")?.map((upstream) => upstream.id)).toEqual(["anthropic", "google"]);
 
     // Server B dropped /v1beta -> Gemini degrades cleanly to openai-completions on Server B's origin.
     expect(modelsB.find((m) => m.id === "claude-sonnet-5-5")).toMatchObject({

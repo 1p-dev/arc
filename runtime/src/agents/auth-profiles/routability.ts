@@ -44,7 +44,6 @@ import { accountKindForCredential } from "../account-plan-predicate.js";
 import { isNonSecretApiKeyMarker } from "../model-auth-markers.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { describeConnectionUnavailable } from "../providers/provider-access-message.js";
-import { isRouterDerivedProfile } from "../providers/router-management-view.js";
 import { writeYesInStore, yesRecord, type YesSource } from "./account-yes.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import { accountOwnerBillingSetting, resolveStoredProfileOwnerBilling } from "./owner-billing-read.js";
@@ -434,7 +433,7 @@ export function providerRoutability(params: {
     // routable for that kind.
     const hasExplicitRoutablePlace =
       entry?.type !== "machine" &&
-      !isRouterDerivedProfile(params.store.profiles, profileId) &&
+      !isVirtualAccountCredential(entry) &&
       storedAccountPlace(params.store, profileId, use) === "routable";
     if (!servesKind && !hasExplicitRoutablePlace) {
       verdicts.delete(profileId);
@@ -481,22 +480,13 @@ export function providerRoutability(params: {
  */
 function routerParentProfileIds(profiles: Readonly<Record<string, unknown>>): Set<string> {
   const parents = new Set<string>();
-  for (const [id, entry] of Object.entries(profiles)) {
+  for (const entry of Object.values(profiles)) {
     if (isVirtualAccountCredential(entry as AuthProfileStore["profiles"][string] | undefined)) {
       const via = (entry as { via: { connectionProfileId: string } }).via;
       const from = via.connectionProfileId.trim();
       if (from) {
         parents.add(from);
       }
-      continue;
-    }
-    if (!isRouterDerivedProfile(profiles, id)) {
-      continue;
-    }
-    const metadata = (entry as { metadata?: { routerDerivedFrom?: unknown } } | undefined)?.metadata;
-    const from = typeof metadata?.routerDerivedFrom === "string" ? metadata.routerDerivedFrom.trim() : "";
-    if (from) {
-      parents.add(from);
     }
   }
   return parents;

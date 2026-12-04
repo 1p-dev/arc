@@ -49,7 +49,7 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "src/agents/auth-profiles/external-cli-sync.ts": { branches: 2, machine: "syncs OAuth only" },
   "src/agents/auth-profiles/machine-sign-in-credential.ts": { branches: 3, machine: "its own case: no secret ref" },
   "src/agents/auth-profiles/migrate-virtual-accounts.ts": {
-    branches: 4,
+    branches: 6,
     machine: "API-key router connections and legacy derived profiles only; machine sign-ins skipped",
   },
   "src/agents/auth-profiles/oauth-refresh-attempt.ts": { branches: 1, machine: "OAuth only" },
@@ -64,7 +64,6 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "src/agents/auth-profiles/profiles.ts": { branches: 12, machine: "stored as is; nothing to vault" },
   "src/agents/auth-profiles/repair.ts": { branches: 3, machine: "OAuth only" },
   "src/agents/auth-profiles/routability.ts": { branches: 3, machine: "serves no kind; no stand-in key" },
-  "src/agents/auth-profiles/router-derived.ts": { branches: 3, machine: "key accounts only: never the connection" },
   "src/agents/auth-profiles/store.ts": { branches: 10, machine: "parsed apart; no inline secret; saved as is" },
   "src/agents/availability/evaluate.ts": {
     branches: 2,

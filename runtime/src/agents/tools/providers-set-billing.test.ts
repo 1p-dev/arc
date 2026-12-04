@@ -4,10 +4,9 @@
 // Free stop an account counting as able to bill, so they raise the operator's `account-billing` card instead, and the
 // agent's own token never writes them.
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { GatewayClient } from "../../gateway/server-methods/types.js";
 import { clearConfirmTokensForTest } from "../confirm/tokens.js";
-import { clearRouterManagementViews, setRouterManagementView } from "../providers/router-management-view.js";
 
 const AT = "2026-11-30T20:00:00.000Z";
 
@@ -108,10 +107,6 @@ async function confirmThenSet(params: Record<string, unknown>, d = deps()) {
     d,
   )) as Record<string, unknown>;
 }
-
-afterEach(() => {
-  clearRouterManagementViews();
-});
 
 beforeEach(() => {
   clearConfirmTokensForTest();
@@ -344,170 +339,6 @@ describe("set_billing: Flat rate and Free, on the operator's card", () => {
     const refused = await run({ profileId: "cliproxy:default", billing: "free" }, deps(PAYING));
     expect(refused.error).toBe("ask_refused");
     expect(writers.setAccountOwnerBilling).not.toHaveBeenCalled();
-  });
-
-  it("review-813 P2-1: asks the operator when setting Free or per-model Flat rate on a derived account inheriting Flat rate", async () => {
-    setRouterManagementView("cliproxy", {
-      observedAt: 1,
-      accounts: [
-        {
-          ref: "ref-a1",
-          type: "claude",
-          signIn: true,
-          label: "label-a1",
-          disabled: false,
-          unavailable: false,
-          requiresSignIn: false,
-          quotaBlocked: false,
-          cooldowns: [],
-          models: [{ id: "claude-opus-4-6" }],
-          prefix: "a1",
-        },
-      ],
-    });
-    const routerStore: StoreShape = {
-      version: 1,
-      profiles: {
-        "cliproxy:default": { type: "api_key", provider: "cliproxy", key: "fake-test-key" }, // secret-scan-ok: fake
-        "cliproxy:a1": {
-          type: "api_key",
-          provider: "cliproxy",
-          key: "fake-test-key", // secret-scan-ok: fake
-          metadata: { routerDerivedFrom: "cliproxy:default", routerPrefix: "a1" },
-        },
-      },
-      ownerBilling: {
-        "cliproxy:default": { default: { mode: "flat_rate", by: "operator", at: AT } },
-      },
-    };
-
-    // Case 1: agent tries `set_billing a1 free` -> MUST raise operator card, never agent-only confirm.
-    const freeRes = await run({ profileId: "cliproxy:a1", billing: "free" }, deps(routerStore));
-    expect(freeRes.asked).toBe(true);
-    expect(askedChange(0)).toMatchObject({ profileId: "cliproxy:a1", mode: "free" });
-
-    // Case 2: agent tries `set_billing a1 modelId=claude-opus-4-6 flat_rate` -> MUST raise operator card.
-    const modelRes = await run(
-      { profileId: "cliproxy:a1", modelId: "claude-opus-4-6", billing: "flat_rate" },
-      deps(routerStore),
-    );
-    expect(modelRes.asked).toBe(true);
-    expect(askedChange(1)).toMatchObject({
-      profileId: "cliproxy:a1",
-      modelId: "claude-opus-4-6",
-      mode: "flat_rate",
-    });
-    expect(writers.setAccountOwnerBilling).not.toHaveBeenCalled();
-    expect(writers.setModelOwnerBilling).not.toHaveBeenCalled();
-  });
-
-  it("does not report inheriting router accounts after router billing inheritance removal", async () => {
-    setRouterManagementView("cliproxy", {
-      observedAt: 1,
-      accounts: [
-        {
-          ref: "ref-a1",
-          type: "claude",
-          signIn: true,
-          label: "label-a1",
-          disabled: false,
-          unavailable: false,
-          requiresSignIn: false,
-          quotaBlocked: false,
-          cooldowns: [],
-          models: [{ id: "claude-sonnet-4-6" }],
-          prefix: "a1",
-        },
-        {
-          ref: "ref-a2",
-          type: "antigravity",
-          signIn: true,
-          label: "label-a2",
-          disabled: false,
-          unavailable: false,
-          requiresSignIn: false,
-          quotaBlocked: false,
-          cooldowns: [],
-          models: [{ id: "claude-sonnet-4-6" }],
-          prefix: "a2",
-        },
-        {
-          ref: "ref-a7",
-          type: "claude",
-          signIn: false,
-          disabled: false,
-          unavailable: false,
-          requiresSignIn: false,
-          quotaBlocked: false,
-          cooldowns: [],
-          models: [{ id: "claude-sonnet-4-6" }],
-          prefix: "a7",
-        },
-      ],
-    });
-    const baseProfiles = {
-      "cliproxy:default": { type: "api_key", provider: "cliproxy", key: "fake-test-key" }, // secret-scan-ok: fake
-      "anthropic:via:cliproxy:a1": {
-        type: "api_key",
-        provider: "anthropic",
-        key: "fake-test-key", // secret-scan-ok: fake
-        accountKind: "subscription",
-        via: {
-          adapter: "cliproxy",
-          connectionProfileId: "cliproxy:default",
-          prefix: "a1",
-          ref: "ref-a1",
-          label: "CLIProxyAPI",
-        },
-      },
-      "google-antigravity:via:cliproxy:a2": {
-        type: "api_key",
-        provider: "google-antigravity",
-        key: "fake-test-key", // secret-scan-ok: fake
-        accountKind: "subscription",
-        via: {
-          adapter: "cliproxy",
-          connectionProfileId: "cliproxy:default",
-          prefix: "a2",
-          ref: "ref-a2",
-          label: "CLIProxyAPI",
-        },
-      },
-      "anthropic:via:cliproxy:a7": {
-        type: "api_key",
-        provider: "anthropic",
-        key: "fake-test-key", // secret-scan-ok: fake
-        accountKind: "api",
-        via: {
-          adapter: "cliproxy",
-          connectionProfileId: "cliproxy:default",
-          prefix: "a7",
-          ref: "ref-a7",
-          label: "CLIProxyAPI",
-        },
-      },
-    };
-
-    // Flat rate on router -> operator Allow card carries no inheritingAccounts list (each :via: account owns its own kind/billing).
-    const cardRes = await run(
-      { profileId: "cliproxy:default", billing: "flat_rate" },
-      deps({ version: 1, profiles: baseProfiles }),
-    );
-    expect(cardRes.asked).toBe(true);
-    expect(askedChange(0)).toMatchObject({ profileId: "cliproxy:default", mode: "flat_rate" });
-    expect(askedChange(0)).not.toHaveProperty("inheritingAccounts");
-
-    // Pay per use on flat-rate router -> agent confirm facts do not claim any accounts inherit router billing.
-    const confirmRes = await run(
-      { profileId: "cliproxy:default", billing: "pay_per_use" },
-      deps({
-        version: 1,
-        profiles: baseProfiles,
-        ownerBilling: { "cliproxy:default": { default: { mode: "flat_rate", by: "operator", at: AT } } },
-      }),
-    );
-    expect(confirmRes.error).toBe("confirm_required");
-    expect(String(confirmRes.message)).not.toContain("sign-in accounts behind it");
   });
 
   it("formats :via: profiles with human display name + via label and never raw via:cliproxy:a1", () => {
