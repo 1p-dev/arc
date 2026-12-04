@@ -287,7 +287,7 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
       "Message another agent session: start a chat, send, move a running session to another manager, or reparent a division. action=start creates a chat with agentId, or places the work when it is left off; action=send targets an exact sessionKey or label.\n" +
       "action=move: hand a running session below you to another manager without restarting it, when work changes hands.\n" +
       "action=reparent: give a division a new parent; its managers and all below move.\n" +
-      "action=place: take finished sessions off your tree as top-level chats (top), or attach a top-level chat (under, top chat only).\n" +
+      "action=place: take finished sessions off your tree as top-level chats (top), or attach a top-level chat (under).\n" +
       "action=queue: show a session's waiting queue.\n" +
       "Delivery is durable: an active target is interrupted or steered and an idle target starts a turn. Accepted sends report hopsRemaining for the causal chain. How sends show is the operator's team_chat_display setting; never narrate, repeat or announce one. A coding harness replies with teammate if it chooses; nothing relays its reply. To a busy coding harness, harnessDelivery says whether it joined the running turn. A connected instance's agent answers here for 24 h; action=wait (agentId, hours) changes that. wait returns at once and never blocks; the answer wakes you.",
     parameters: TeammateToolSchema,
