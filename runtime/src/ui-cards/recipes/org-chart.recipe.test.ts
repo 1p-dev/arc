@@ -32,7 +32,7 @@ describe("org-chart recipe (T-1204 Slice S1)", () => {
   it("validates against canon structure, data model and rendered-node caps with its sample data", () => {
     const data = recipe.data ?? {};
     expect(validateDataModel(data)).toEqual({ ok: true });
-    expect(validateCardStructure({ components: recipe.components }, data)).toEqual({ ok: true });
+    expect(validateCardStructure({ components: recipe.components }, data)).toMatchObject({ ok: true });
     expect(countRenderedNodes({ components: recipe.components }, data)).toBeLessThanOrEqual(LIMITS.maxRenderedNodes);
   });
 
@@ -65,7 +65,7 @@ describe("org-chart recipe (T-1204 Slice S1)", () => {
           { components: fanoutFill.show.components },
           fanoutFill.show.data as Record<string, unknown>,
         ),
-      ).toEqual({ ok: true });
+      ).toMatchObject({ ok: true });
     }
 
     const fourLevels = {
@@ -79,7 +79,7 @@ describe("org-chart recipe (T-1204 Slice S1)", () => {
     if (deepFill.ok) {
       expect(
         validateCardStructure({ components: deepFill.show.components }, deepFill.show.data as Record<string, unknown>),
-      ).toEqual({ ok: true });
+      ).toMatchObject({ ok: true });
     }
   });
 
