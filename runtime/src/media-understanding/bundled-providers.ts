@@ -18,7 +18,6 @@
 // the same id), so overrides and community plugins keep working.
 
 import { anthropicMediaUnderstandingProvider } from "../../extensions/anthropic/media-understanding-provider.js";
-import { cliproxyMediaUnderstandingProvider } from "../../extensions/cliproxy/media-understanding-provider.js";
 import { deepgramMediaUnderstandingProvider } from "../../extensions/deepgram/media-understanding-provider.js";
 import { googleMediaUnderstandingProvider } from "../../extensions/google/media-understanding-provider.js";
 import { groqMediaUnderstandingProvider } from "../../extensions/groq/media-understanding-provider.js";
@@ -40,7 +39,6 @@ import type { MediaUnderstandingProvider } from "./types.js";
 
 export const BUNDLED_MEDIA_UNDERSTANDING_PROVIDERS: readonly MediaUnderstandingProvider[] = [
   anthropicMediaUnderstandingProvider,
-  cliproxyMediaUnderstandingProvider,
   deepgramMediaUnderstandingProvider,
   // Runtime-owned, not an extension: the platform's voice-only provider (canon/player-one-voice.ts).
   playerOneVoiceMediaUnderstandingProvider,

@@ -14,8 +14,6 @@ import { discoverAuthStorage, discoverModels } from "../pi-model-discovery.js";
 import { prepareModelForSimpleCompletion } from "../simple-completion-transport.js";
 import { resolveEffectiveEffortDefault } from "./delegated-effort.js";
 import { applyProvidersOverlay } from "./overlay.js";
-import { withRouterAccountPrefix } from "./router-account-prefix.js";
-import { resolveRouterAccountRouteForAgent } from "./router-account-route.js";
 import { withStreamAuthProfileId } from "./served-model-capture.js";
 
 const PROBE_PROMPT = "Reply with OK. Do not use tools.";
@@ -220,16 +218,6 @@ export async function probeProviderAccount(params: {
     };
 
     const reasoning = resolveGoogleProbeReasoning(effectiveModel);
-    // Testing a derived router account (cliproxy:a1) tests that account, not the pool (full-integration S5).
-    const routerAccount = resolveRouterAccountRouteForAgent({
-      provider: params.provider,
-      profileId: resolved.profileId ?? params.profileId,
-      modelId: effectiveModel.id,
-      agentDir,
-    });
-    if (routerAccount) {
-      reportedModel = `${routerAccount.route.prefix}/${params.model}`;
-    }
     const message = await attemptProviderDispatch({
       provider: params.provider,
       modelId: params.model,
@@ -246,7 +234,6 @@ export async function probeProviderAccount(params: {
               signal,
               maxRetries: 0,
               ...(reasoning ? { reasoning } : {}),
-              ...(routerAccount ? withRouterAccountPrefix({}, routerAccount.route) : {}),
             },
             resolved.profileId ?? params.profileId,
           ),

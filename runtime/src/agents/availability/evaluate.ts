@@ -518,3 +518,40 @@ export function evaluateAvailability(query: AvailabilityQuery, deps?: EvaluateAv
     now,
   });
 }
+
+/**
+ * Create a single-pass batch evaluator for a fixed `(kind, poolId?, caller, now)` that
+ * snapshots `store`, `providers`, `ignoredModelKeys`, and `modelSwitches` once and reuses
+ * them across every model row (used by `models.list` inside a single read scope).
+ */
+export function createBatchAvailabilityEvaluator(params: {
+  kind: RoutingKind;
+  poolId?: string;
+  caller: AvailabilityQuery["caller"];
+  now?: number;
+  deps?: EvaluateAvailabilityDeps;
+}): (modelRef: { provider: string; model: string }, modelLabel?: string) => AvailabilityVerdict {
+  const now = params.now ?? params.deps?.now?.() ?? Date.now();
+  const sharedDeps: EvaluateAvailabilityDeps = {
+    ...params.deps,
+    store: safeReadStore(params.deps),
+    providers: safeReadProviders(params.deps),
+    ignoredModelKeys: safeReadIgnored(params.deps),
+    modelSwitches: safeReadSwitches(params.kind, params.deps),
+    now: () => now,
+  };
+  return (modelRef, modelLabel) =>
+    evaluateAvailability(
+      {
+        kind: params.kind,
+        modelRef,
+        ...(params.poolId ? { poolId: params.poolId } : {}),
+        caller: params.caller,
+        now,
+      },
+      {
+        ...sharedDeps,
+        ...(modelLabel ? { modelLabel } : {}),
+      },
+    );
+}

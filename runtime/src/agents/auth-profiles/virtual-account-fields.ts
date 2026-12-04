@@ -212,3 +212,49 @@ export function isVirtualAccountCredential(
     parseVirtualAccountVia(credential.via) !== undefined,
   );
 }
+
+/**
+ * Whether a stored credential can serve `modelId`. Non-virtual accounts always
+ * return `true` here; virtual accounts check `display.status !== "not_serving"`
+ * and match against `servedModels` / `wireModelIds`.
+ */
+export function virtualAccountServesModel(
+  credential: AuthProfileCredential | undefined, // secret-scan-ok: type-only parameter
+  modelId: string | undefined,
+): boolean {
+  if (!credential || !isVirtualAccountCredential(credential)) {
+    return true;
+  }
+  if (credential.display?.status === "not_serving") {
+    return false;
+  }
+  const target = modelId?.trim().toLowerCase();
+  if (!target) {
+    return true;
+  }
+  if (credential.servedModels.some((entry) => entry.trim().toLowerCase() === target)) {
+    return true;
+  }
+  if (credential.wireModelIds) {
+    for (const key of Object.keys(credential.wireModelIds)) {
+      if (key.trim().toLowerCase() === target) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** Subset of `profileIds` whose stored virtual account does not serve `modelId`. */
+export function virtualProfilesNotServingModel(params: {
+  profiles: Record<string, AuthProfileCredential> | undefined;
+  profileIds: readonly string[];
+  modelId: string | undefined;
+}): string[] {
+  if (!params.profiles || !params.modelId?.trim()) {
+    return [];
+  }
+  return params.profileIds.filter(
+    (profileId) => !virtualAccountServesModel(params.profiles?.[profileId], params.modelId),
+  );
+}

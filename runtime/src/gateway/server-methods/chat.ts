@@ -21,7 +21,10 @@ import { isSessionRunQueued } from "../../agents/pi-embedded-runner/queued-runs.
 import { abortEmbeddedPiRunFor, findActiveEmbeddedRunForChat } from "../../agents/pi-embedded-runner/runs.js";
 import { rewriteTranscriptEntriesInSessionFile } from "../../agents/pi-embedded-runner/transcript-rewrite.js";
 import { aliasGatewayEntry, dropGatewayEntry, markGatewayEntry } from "../../agents/pi-embedded-runner/turn-timing.js";
+import { chatRoutingContext } from "../../agents/routing/chat-context.js";
 import { sessionModelChosenBy } from "../../agents/routing/chosen-by.js";
+import { buildSessionRouteDecision, resolveSessionTemporaryFallback } from "../../agents/routing/route-decision.js";
+import { resolveRoute } from "../../agents/routing/router.js";
 import { isAuthorizedSessionAgent } from "../../agents/session-agent-authority.js";
 import { hasQueuedSessionInput } from "../../agents/session-input/store.js";
 import {
@@ -898,13 +901,33 @@ export async function resolveChatActivitySnapshot(sessionKey: string, context: G
   // Effort/fast state for the composer chip: the effective level plus its
   // provenance, so a model switch can distinguish an inherited default from
   // an explicit chat override.
+  const agentId = resolveSessionAgentId({ sessionKey, config: cfg });
+  const catalog = await context.loadGatewayModelCatalog();
   const activityThinking = resolveSessionThinkingState({
     cfg,
     entry,
-    agentId: resolveSessionAgentId({ sessionKey, config: cfg }),
-    catalog: await context.loadGatewayModelCatalog(),
+    agentId,
+    catalog,
     sessionKey,
   });
+  const resolvedRoute = resolveRoute({
+    cfg,
+    context: chatRoutingContext({
+      sessionKey: canonicalKey ?? sessionKey,
+      agentId,
+      entry,
+    }),
+  });
+  const resolveModelLabel = (provider: string, model: string): string | undefined =>
+    catalog.find((item) => item.provider === provider && item.id === model)?.name;
+  const routeDecision = buildSessionRouteDecision({
+    entry,
+    route: resolvedRoute,
+    resolveModelLabel,
+    effort: activityThinking.level ?? undefined,
+  });
+  const temporaryFallback = resolveSessionTemporaryFallback(entry);
+  const repinNotice = entry?.repinNotice;
 
   return {
     sessionKey,
@@ -926,6 +949,10 @@ export async function resolveChatActivitySnapshot(sessionKey: string, context: G
     // What chose the chat's model, from its own records (agents/routing/chosen-by.ts):
     // null when it follows routing, which routing.test then answers.
     modelChosenBy: sessionModelChosenBy(entry) ?? null,
+    // Shared wire contract (D-1203): transparent route decision, per-turn temporary fallback, and one-shot repin notice.
+    ...(routeDecision ? { routeDecision } : {}),
+    ...(temporaryFallback ? { temporaryFallback } : {}),
+    ...(repinNotice ? { repinNotice } : {}),
     thinkingLevel: activityThinking.level,
     thinkingLevelIsOverride: activityThinking.isOverride,
     // Which tier of the ladder answered, and the route's per-entry levels, so
@@ -1104,6 +1131,27 @@ export const chatHandlers: GatewayRequestHandlers = {
       modelOverride: entry?.modelOverride ?? null,
       modelInitiatedBy: entry?.modelInitiatedBy ?? null,
       modelChosenBy: sessionModelChosenBy(entry) ?? null,
+      ...(() => {
+        const historyRoute = resolveRoute({
+          cfg,
+          context: chatRoutingContext({
+            sessionKey: canonicalKey ?? sessionKey,
+            agentId: resolveSessionAgentId({ sessionKey, config: cfg }),
+            entry,
+          }),
+        });
+        const decision = buildSessionRouteDecision({
+          entry,
+          route: historyRoute,
+          effort: thinking.level ?? undefined,
+        });
+        const tempFb = resolveSessionTemporaryFallback(entry);
+        return {
+          ...(decision ? { routeDecision: decision } : {}),
+          ...(tempFb ? { temporaryFallback: tempFb } : {}),
+          ...(entry?.repinNotice ? { repinNotice: entry.repinNotice } : {}),
+        };
+      })(),
     });
   },
   "chat.abort": ({ params, respond, context, client }) => {

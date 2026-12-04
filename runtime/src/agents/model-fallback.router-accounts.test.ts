@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
-import type { AuthProfileStore } from "./auth-profiles.js";
-import type { RouterManagementAccount } from "./providers/router-provider.types.js";
+import type { AuthProfileStore, VirtualAccountCredential } from "./auth-profiles.js";
+import {
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+} from "./providers/virtual-account-adapter.js";
 
 vi.mock("./auth-profiles.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./auth-profiles.js")>();
@@ -11,50 +14,68 @@ vi.mock("./auth-profiles.js", async (importOriginal) => {
 type AuthProfilesModule = typeof import("./auth-profiles.js");
 type ModelFallbackModule = typeof import("./model-fallback.js");
 type FixtureModule = typeof import("./test-helpers/model-fallback-config-fixture.js");
-type RouterViewModule = typeof import("./providers/router-management-view.js");
 
 let mockedEnsureAuthProfileStore: ReturnType<typeof vi.mocked<AuthProfilesModule["ensureAuthProfileStore"]>>;
 let runWithModelFallback: ModelFallbackModule["runWithModelFallback"];
 let _probeThrottleInternals: ModelFallbackModule["_probeThrottleInternals"];
 let makeCfg: FixtureModule["makeModelFallbackCfg"];
 let resetFixture: FixtureModule["resetModelFallbackFixture"];
-let setRouterManagementView: RouterViewModule["setRouterManagementView"];
-let clearRouterManagementViews: RouterViewModule["clearRouterManagementViews"];
 
 const NOW = 1_796_165_000_000;
 const LIMIT_UNTIL = NOW + 2 * 60 * 60 * 1000;
 
-function mgmtAccount(prefix: string, type: string, models: string[], disabled = false): RouterManagementAccount {
+function makeVirtualProfile(provider: string, accountRef: string, servedModels: string[]): VirtualAccountCredential {
   return {
-    ref: `ref-${prefix}`,
-    type,
-    signIn: true,
-    disabled,
-    unavailable: false,
-    requiresSignIn: false,
-    quotaBlocked: false,
-    cooldowns: [],
-    models: models.map((id) => ({ id })),
-    prefix,
+    type: "api_key",
+    provider,
+    accountKind: "subscription",
+    key: `key-${accountRef}`,
+    via: {
+      adapter: "cliproxy",
+      connectionProfileId: "cliproxy:default",
+      prefix: accountRef,
+      ref: accountRef,
+      label: "CLIProxyAPI",
+    },
+    servedModels,
+    servedKinds: ["chat"],
   };
 }
 
-describe("runWithModelFallback – non-serving router accounts never mask a cooled serving account", () => {
+describe("runWithModelFallback – non-serving virtual accounts never mask a cooled serving account", () => {
   let realDateNow: () => number;
 
   beforeEach(async () => {
     vi.resetModules();
+    clearVirtualAccountAdaptersForTests();
+    registerVirtualAccountAdapter({
+      id: "cliproxy",
+      listAccounts: async () => [],
+      nameAccounts: async () => ({ ok: true, results: [] }),
+      prepareRequest: () => ({
+        baseUrl: "http://127.0.0.1:8317",
+        api: "anthropic-messages",
+        token: "test-token", // secret-scan-ok: test fixture
+        wireModelId: "claude-opus-4-6",
+        headers: {},
+      }),
+      fetchAccountUsage: async () => ({ provider: "anthropic" as never, displayName: "Anthropic", windows: [] }),
+      classifyError: () => ({
+        kind: "upstream_error",
+        retryable: false,
+        reason: "err",
+        trace: { connectionProfileId: "cliproxy:default" },
+      }),
+      connectionHealth: () => ({ healthy: true }),
+    });
     const authProfilesModule = await import("./auth-profiles.js");
     const modelFallbackModule = await import("./model-fallback.js");
     const fixtureModule: FixtureModule = await import("./test-helpers/model-fallback-config-fixture.js");
-    const routerViewModule: RouterViewModule = await import("./providers/router-management-view.js");
     mockedEnsureAuthProfileStore = vi.mocked(authProfilesModule.ensureAuthProfileStore);
     runWithModelFallback = modelFallbackModule.runWithModelFallback;
     _probeThrottleInternals = modelFallbackModule._probeThrottleInternals;
     makeCfg = fixtureModule.makeModelFallbackCfg;
     resetFixture = fixtureModule.resetModelFallbackFixture;
-    setRouterManagementView = routerViewModule.setRouterManagementView;
-    clearRouterManagementViews = routerViewModule.clearRouterManagementViews;
 
     realDateNow = Date.now;
     Date.now = vi.fn(() => NOW);
@@ -63,50 +84,36 @@ describe("runWithModelFallback – non-serving router accounts never mask a cool
 
   afterEach(() => {
     Date.now = realDateNow;
-    clearRouterManagementViews();
+    clearVirtualAccountAdaptersForTests();
     resetFixture();
     vi.restoreAllMocks();
   });
 
-  it("skips cliproxy when a1 (Claude) is at its limit and only non-serving a2 (Antigravity) is healthy", async () => {
-    setRouterManagementView("cliproxy", {
-      observedAt: NOW,
-      accounts: [mgmtAccount("a1", "claude", ["claude-opus-5-5"]), mgmtAccount("a2", "antigravity", ["gemini-4-neon"])],
-    });
+  it("skips a model when its serving virtual account is at its limit and only a non-serving virtual account is healthy", async () => {
     const store: AuthProfileStore = {
       version: 1,
       profiles: {
-        "cliproxy:default": { type: "api_key", provider: "cliproxy", key: "key-default" },
-        "cliproxy:a1": {
-          type: "api_key",
-          provider: "cliproxy",
-          key: "key-a1",
-          metadata: { routerDerivedFrom: "cliproxy:default", routerPrefix: "a1" },
-        },
-        "cliproxy:a2": {
-          type: "api_key",
-          provider: "cliproxy",
-          key: "key-a2",
-          metadata: { routerDerivedFrom: "cliproxy:default", routerPrefix: "a2" },
-        },
+        "anthropic:cliproxy:a1": makeVirtualProfile("anthropic", "a1", ["claude-opus-4-6"]),
+        "anthropic:cliproxy:a2": makeVirtualProfile("anthropic", "a2", ["claude-haiku-3-5"]),
+        "openai:default": { type: "api_key", provider: "openai", key: "key-openai" },
       },
-      order: { cliproxy: ["cliproxy:a1", "cliproxy:a2", "cliproxy:default"] },
-      // Router's own pooled row is switched off by operator (absent `until` = permanent disable).
-      operatorDisabled: {
-        "cliproxy:default": { setAt: NOW - 10_000 },
-      },
-      // a1 is at its usage limit; a2 is healthy but serves only gemini-4-neon.
+      order: { anthropic: ["anthropic:cliproxy:a1", "anthropic:cliproxy:a2"] },
       usageStats: {
-        "cliproxy:a1": {
+        "anthropic:cliproxy:a1": {
           errorCount: 1,
           usageCooldownUntil: LIMIT_UNTIL,
           usageCooldownReason: "weekly-limit",
         },
       },
-      // Both derived accounts are flat-rate (routable for chat).
       ownerBilling: {
-        "cliproxy:a1": { default: { mode: "flat_rate", by: "operator", at: "2026-12-01T00:00:00Z" }, models: {} },
-        "cliproxy:a2": { default: { mode: "flat_rate", by: "operator", at: "2026-12-01T00:00:00Z" }, models: {} },
+        "anthropic:cliproxy:a1": {
+          default: { mode: "flat_rate", by: "operator", at: "2026-12-01T00:00:00Z" },
+          models: {},
+        },
+        "anthropic:cliproxy:a2": {
+          default: { mode: "flat_rate", by: "operator", at: "2026-12-01T00:00:00Z" },
+          models: {},
+        },
       },
     };
     mockedEnsureAuthProfileStore.mockReturnValue(store);
@@ -115,8 +122,8 @@ describe("runWithModelFallback – non-serving router accounts never mask a cool
       agents: {
         defaults: {
           model: {
-            primary: "cliproxy/claude-opus-5-5",
-            fallbacks: ["anthropic/claude-haiku-3-5"],
+            primary: "anthropic/claude-opus-4-6",
+            fallbacks: ["openai/gpt-5.4"],
           },
         },
       },
@@ -125,14 +132,14 @@ describe("runWithModelFallback – non-serving router accounts never mask a cool
     const run = vi.fn(async (_provider: string, _model: string) => "ok");
     const result = await runWithModelFallback({
       cfg,
-      provider: "cliproxy",
-      model: "claude-opus-5-5",
-      fallbacksOverride: ["anthropic/claude-haiku-3-5"],
+      provider: "anthropic",
+      model: "claude-opus-4-6",
+      fallbacksOverride: ["openai/gpt-5.4"],
       run,
     });
 
-    expect(result.provider).toBe("anthropic");
-    expect(result.model).toBe("claude-haiku-3-5");
-    expect(run.mock.calls.map(([p, m]) => `${p}/${m}`)).toEqual(["anthropic/claude-haiku-3-5"]);
+    expect(result.provider).toBe("openai");
+    expect(result.model).toBe("gpt-5.4");
+    expect(run.mock.calls.map(([p, m]) => `${p}/${m}`)).toEqual(["openai/gpt-5.4"]);
   });
 });

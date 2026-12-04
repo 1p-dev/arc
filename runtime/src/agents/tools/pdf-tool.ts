@@ -10,8 +10,6 @@ import { decideOneCallModel } from "../one-call-model.js";
 import { complete } from "../pi-api-registry.js";
 import { BEDROCK_CONVERSE_API } from "../pi-embedded-runner/bedrock-request-shape.js";
 import { resolveOutboundTransport, withStreamRoutingKind } from "../providers/outbound-transport.js";
-import { withRouterAccountPrefix } from "../providers/router-account-prefix.js";
-import { resolveRouterAccountRouteForAgent } from "../providers/router-account-route.js";
 import { withStreamAuthProfileId } from "../providers/served-model-capture.js";
 import { logKindRouteDecision } from "../routing/decision-log.js";
 import { prepareModelForSimpleCompletion } from "../simple-completion-transport.js";
@@ -245,18 +243,11 @@ async function runPdfPrompt(params: {
         }
       }
 
-      const routerAccount = resolveRouterAccountRouteForAgent({
-        provider: model.provider,
-        profileId,
-        modelId: model.id,
-        agentDir: params.agentDir,
-      });
       const completeOptions = withStreamRoutingKind(
         withStreamAuthProfileId(
           {
             apiKey,
             maxTokens: resolvePdfToolMaxTokens(model.maxTokens),
-            ...(routerAccount ? withRouterAccountPrefix({}, routerAccount.route) : {}),
           },
           profileId,
         ),
