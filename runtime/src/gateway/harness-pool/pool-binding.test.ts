@@ -3,7 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
-import { DEFAULT_ACCOUNT_POOL_ID, listAccountPools, readAccountPool } from "../../agents/routing/pools-store.js";
+import {
+  DEFAULT_ACCOUNT_POOL_ID,
+  listAccountPools,
+  readAccountPool,
+  writeAccountPool,
+} from "../../agents/routing/pools-store.js";
 import { closeRoutingStore } from "../../agents/routing/store.js";
 import { createAccountWalk } from "../protocol-proxy-account-walk.js";
 import { readHarnessPoolRecord, writeHarnessPoolRecord } from "./list-store.js";
@@ -13,6 +18,7 @@ import {
   recordMachineQuotaRenewed,
   resetMachineFreshnessForTests,
 } from "./machine-sessions.js";
+import { openHarnessPool } from "./pool.js";
 import { resolveHarnessBoundPool, writeHarnessBinding } from "./pool-binding.js";
 
 describe("Mode 1 harness pool binding & legacy harnessPool:<name> migration", () => {
@@ -144,6 +150,140 @@ describe("Mode 1 harness pool binding & legacy harnessPool:<name> migration", ()
         process.env.ANTHROPIC_API_KEY = prevKey;
       }
     }
+  });
+
+  it("sources membership and try order from a valid named pool with independent consent and agent-use filters (Astra P2)", () => {
+    const richStore: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "anthropic:sub-a": {
+          type: "oauth",
+          provider: "anthropic",
+          access: "a",
+          refresh: "ra",
+          expires: Date.now() + 3_600_000,
+        },
+        "anthropic:sub-b": {
+          type: "oauth",
+          provider: "anthropic",
+          access: "b",
+          refresh: "rb",
+          expires: Date.now() + 3_600_000,
+        },
+        "anthropic:api-consented": {
+          type: "api_key",
+          provider: "anthropic",
+          key: "sk-ant-consented", // secret-scan-ok: unit test fixture
+        },
+        "anthropic:api-unconsented": {
+          type: "api_key",
+          provider: "anthropic",
+          key: "sk-ant-unconsented", // secret-scan-ok: unit test fixture
+        },
+      },
+      accountPlace: {
+        "anthropic:api-consented": "routable",
+        "anthropic:api-unconsented": "not_routable",
+      },
+      agentUse: {
+        "anthropic:sub-b": { allowed: false, by: "operator", at: "2026-12-04T10:00:00.000Z" },
+      },
+    };
+    // Legacy harness list intentionally omits `anthropic:sub-b` and `anthropic:api-consented` and puts `sub-a` first.
+    writeHarnessPoolRecord("claude", {
+      accounts: [{ profileId: "anthropic:sub-a" }],
+      out: ["anthropic:sub-b"],
+      poolId: "studio",
+    });
+    // Named pool `studio` puts `sub-b` first, then `api-consented`, then `api-unconsented`, then `sub-a`.
+    writeAccountPool({
+      id: "studio",
+      name: "Studio Pool",
+      isDefault: false,
+      accountOrder: ["anthropic:sub-b", "anthropic:api-consented", "anthropic:api-unconsented", "anthropic:sub-a"],
+      strategy: { kind: "inherit" },
+    });
+
+    const caller = { keyId: "ak_studio_1", sessionKey: "agent:coder:acp:studio-1", harness: "claude" };
+    // Person's own chat: agent-use switch does not exclude `sub-b`, while unconsented billable key IS excluded.
+    const ownChatPool = openHarnessPool({
+      apiKeyId: caller.keyId,
+      provider: "anthropic",
+      caller,
+      store: () => richStore,
+      personsOwnChat: true,
+    });
+    expect(ownChatPool.walkOptions.poolId).toBe("studio");
+    expect(ownChatPool.walkOptions.listed).toEqual(["anthropic:sub-b", "anthropic:api-consented", "anthropic:sub-a"]);
+
+    // Agent turn: `sub-b` is excluded by the agent-use switch, unconsented key by billing consent; order is preserved.
+    const agentTurnPool = openHarnessPool({
+      apiKeyId: "ak_studio_2",
+      provider: "anthropic",
+      caller: { ...caller, keyId: "ak_studio_2", sessionKey: "agent:coder:acp:studio-2" },
+      store: () => richStore,
+      personsOwnChat: false,
+    });
+    expect(agentTurnPool.walkOptions.listed).toEqual(["anthropic:api-consented", "anthropic:sub-a"]);
+
+    // Reordering the named pool immediately reorders `listed`.
+    writeAccountPool({
+      id: "studio",
+      name: "Studio Pool",
+      isDefault: false,
+      accountOrder: ["anthropic:sub-a", "anthropic:api-consented"],
+      strategy: { kind: "inherit" },
+    });
+    const reorderedPool = openHarnessPool({
+      apiKeyId: "ak_studio_3",
+      provider: "anthropic",
+      caller: { ...caller, keyId: "ak_studio_3", sessionKey: "agent:coder:acp:studio-3" },
+      store: () => richStore,
+      personsOwnChat: false,
+    });
+    expect(reorderedPool.walkOptions.listed).toEqual(["anthropic:sub-a", "anthropic:api-consented"]);
+  });
+
+  it("honors named-pool order directly in createAccountWalk when listed is omitted (Astra P2)", async () => {
+    const walkStore: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "anthropic:first": {
+          type: "api_key",
+          provider: "anthropic",
+          key: "sk-ant-first", // secret-scan-ok: unit test fixture
+        },
+        "anthropic:second": {
+          type: "api_key",
+          provider: "anthropic",
+          key: "sk-ant-second", // secret-scan-ok: unit test fixture
+        },
+      },
+      accountPlace: {
+        "anthropic:first": "routable",
+        "anthropic:second": "routable",
+      },
+      // Store order puts `first` before `second`, while named pool puts `second` before `first`.
+      order: { anthropic: ["anthropic:first", "anthropic:second"] },
+    };
+    writeAccountPool({
+      id: "ordered-pool",
+      name: "Ordered Pool",
+      isDefault: false,
+      accountOrder: ["anthropic:second", "anthropic:first"],
+      strategy: { kind: "inherit" },
+    });
+
+    const walk = createAccountWalk({
+      provider: "anthropic",
+      model: { provider: "anthropic", api: "anthropic-messages", baseUrl: "https://api.anthropic.com" },
+      modelId: "claude-sonnet-4-6",
+      store: walkStore,
+      poolId: "ordered-pool",
+    });
+    const firstAttempt = await walk.next();
+    const secondAttempt = await walk.next();
+    expect([firstAttempt?.profileId, secondAttempt?.profileId]).toEqual(["anthropic:second", "anthropic:first"]);
   });
 });
 

@@ -97,6 +97,18 @@ describe("active-pool resolution hierarchy", () => {
     });
   });
 
+  it("resolves Default Project's defaultPoolId identically whether projectId is explicit DEFAULT_PROJECT_ID or omitted (Astra P2)", async () => {
+    const { DEFAULT_PROJECT_ID } = await import("../../projects/pool-read.js");
+    const defaultProjectDeps = {
+      ...deps,
+      readProjectDefaultPool: (projectId: string) => (projectId === DEFAULT_PROJECT_ID ? "studio" : undefined),
+    };
+    const fromTurn = resolveActivePoolForContext({ agentId: "general", projectId: DEFAULT_PROJECT_ID }, defaultProjectDeps);
+    const fromUnboundPreview = resolveActivePoolForContext({ agentId: "general" }, defaultProjectDeps);
+    expect(fromTurn).toMatchObject({ poolId: "studio", source: "project", exists: true });
+    expect(fromUnboundPreview).toEqual(fromTurn);
+  });
+
   it("fails closed when an explicit or inherited non-default pool is missing (zero cross-payer leak)", () => {
     const resolved = resolveActivePoolForContext(
       { sessionPoolId: "deleted-client-pool", sessionPoolAssignedBy: "inherited" },

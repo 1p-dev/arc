@@ -67,11 +67,14 @@ export async function servedFromHarnessList(params: {
       }));
   const pool = params.pool ?? open(resolved.model.provider);
   const listed = pool.walkOptions.listed;
-  if (!listed) {
+  const hasBoundPool = Boolean(pool.walkOptions.poolId?.trim());
+  if (!listed && !hasBoundPool) {
     return resolved;
   }
   const pinned = pool.walkOptions.restrictTo ?? pool.walkOptions.preferredProfile;
-  if (!pinned && resolved.profileId !== undefined && listed.includes(resolved.profileId)) {
+  // Never bypass the account walk when a bound Account Pool is active (including when placement produced no pin):
+  // `createAccountWalk` enforces pool membership, `disabledKinds.chat`, pool order, and fail-closed missing pools.
+  if (!hasBoundPool && !pinned && resolved.profileId !== undefined && listed?.includes(resolved.profileId)) {
     params.onPool?.(pool);
     return resolved;
   }

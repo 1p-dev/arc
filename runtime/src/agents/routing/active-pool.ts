@@ -22,7 +22,7 @@ import type {
 } from "../../canon/availability-verdict.js";
 import type { RoutingKind } from "../../canon/routing-kinds.js";
 import type { SessionPoolAssignedBy } from "../../config/sessions/types.js";
-import { readProjectDefaultPoolId } from "../../projects/pool-read.js";
+import { DEFAULT_PROJECT_ID, readProjectDefaultPoolId } from "../../projects/pool-read.js";
 import { evaluateAvailability, type EvaluateAvailabilityDeps } from "../availability/evaluate.js";
 import {
   type AccountPool,
@@ -124,12 +124,13 @@ export function resolveActivePoolForContext(
   }
 
   // Tier 4: project's default pool (`ProjectRecord.defaultPoolId`).
-  const projectId = params.projectId?.trim();
-  if (projectId) {
-    const projectPoolId = normalizePoolRef(readProjectDefault(projectId));
-    if (projectPoolId) {
-      return lookupPool(projectPoolId, "project");
-    }
+  // Sessions without an explicit project belong to Default Project (matching `getSessionProjectId`),
+  // so preview (`chatRoutingContext`) and turns (`commands/agent.ts`) resolve identically when
+  // Default Project has a configured `defaultPoolId`.
+  const projectId = params.projectId?.trim() || DEFAULT_PROJECT_ID;
+  const projectPoolId = normalizePoolRef(readProjectDefault(projectId));
+  if (projectPoolId) {
+    return lookupPool(projectPoolId, "project");
   }
 
   // Tier 5: built-in Default Pool.

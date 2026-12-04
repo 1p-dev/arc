@@ -217,4 +217,22 @@ describe("harnesses.settings.set", () => {
     expect(await refused({ harness: "cursor", setting: "reporting", value: "off" })).toBe(false);
     expect(settings.write).not.toHaveBeenCalled();
   });
+
+  it("refuses non-operator loopback callers from mutating poolId, routingProfile, or defaultMachineId directly (Astra P2)", async () => {
+    for (const patch of [
+      { harness: "claude", poolId: "studio" },
+      { harness: "claude", routingProfile: "coding" },
+      { harness: "antigravity", defaultMachineId: "mac-studio" },
+    ]) {
+      const [ok, payload, error] = await send("harnesses.settings.set", agentTool, patch);
+      expect(ok).toBe(false);
+      expect(payload).toMatchObject({
+        code: "needs_operator_confirmation",
+        requiresConfirmation: true,
+        harness: patch.harness,
+      });
+      expect(error?.message).toMatch(/confirmation card/i);
+    }
+    expect(bindings.write).not.toHaveBeenCalled();
+  });
 });

@@ -324,6 +324,12 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
           applyHarnessPoolRequest(change);
           return;
         }
+        case "harness-binding": {
+          // Global Mode 1 (poolId, routingProfile) or Mode 2 (defaultMachineId) binding approved on a card.
+          const { applyHarnessBindingRequest } = await import("../gateway/harness-pool/request.js");
+          applyHarnessBindingRequest(change);
+          return;
+        }
         case "trash-purge": {
           // Exactly what the card counted, or nothing when the Trash changed since; how it ended rides the answer.
           const { applyTrashPurgeRequest } = await import("../agents/tools/sessions/trash-purge.js");
