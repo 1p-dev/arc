@@ -53,9 +53,7 @@ export type RoutingPoolToolDeps = {
     allowedPools?: readonly string[];
     defaultPoolId?: string;
   } | null;
-  readSessionEntry?: (
-    sessionKey: string,
-  ) => { poolId?: string; poolAssignedBy?: SessionPoolAssignedBy } | undefined;
+  readSessionEntry?: (sessionKey: string) => { poolId?: string; poolAssignedBy?: SessionPoolAssignedBy } | undefined;
 };
 
 function ok(data: Record<string, unknown>) {

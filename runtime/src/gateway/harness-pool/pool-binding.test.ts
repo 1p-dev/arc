@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { DEFAULT_ACCOUNT_POOL_ID, listAccountPools, readAccountPool } from "../../agents/routing/pools-store.js";
 import { closeRoutingStore } from "../../agents/routing/store.js";
+import { createAccountWalk } from "../protocol-proxy-account-walk.js";
 import { readHarnessPoolRecord, writeHarnessPoolRecord } from "./list-store.js";
 import {
   isSessionStaleOnMachine,
@@ -12,7 +13,6 @@ import {
   recordMachineQuotaRenewed,
   resetMachineFreshnessForTests,
 } from "./machine-sessions.js";
-import { createAccountWalk } from "../protocol-proxy-account-walk.js";
 import { resolveHarnessBoundPool, writeHarnessBinding } from "./pool-binding.js";
 
 describe("Mode 1 harness pool binding & legacy harnessPool:<name> migration", () => {

@@ -972,7 +972,12 @@ export async function applySessionsPatchToStore(params: {
       const parentKey = next.spawnedBy ?? next.parentSessionKey;
       const isNewChildWithParentage = !existing && Boolean(parentKey);
       let verifiedInherited = false;
-      if (patch.initiatedBy === "agent" && requestedAssignedBy === "inherited" && isNewChildWithParentage && parentKey) {
+      if (
+        patch.initiatedBy === "agent" &&
+        requestedAssignedBy === "inherited" &&
+        isNewChildWithParentage &&
+        parentKey
+      ) {
         const parentEntry = readAncestorEntryForArcCompaction({ cfg, store, sessionKey: parentKey });
         const parentParsed = parseAgentSessionKey(parentKey);
         const parentAgentId = normalizeAgentId(parentParsed?.agentId ?? resolveDefaultAgentId(cfg));
