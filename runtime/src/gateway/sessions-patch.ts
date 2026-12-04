@@ -942,14 +942,20 @@ export async function applySessionsPatchToStore(params: {
     if (rawPool === null) {
       if (patch.initiatedBy === "agent") {
         const { projectId, project } = readSessionProject(storeKey);
-        const fallback = resolveActivePoolForContext({ agentId: sessionAgentId, projectId });
-        if (fallback.pool) {
-          const access = checkCrossPayerPoolAccess({ requestedPool: fallback.pool, project });
-          if (!access.allowed) {
-            return invalid(
-              `cross_payer_confirmation_required: clearing this session's pool would fall back to "${access.requestedPoolName}" (${access.payerSummary}), which is outside this project's allowed pools (${access.allowedPools.join(", ")}); request operator confirmation before switching payers`,
-            );
-          }
+        const fallback = resolveActivePoolForContext(
+          { agentId: sessionAgentId, projectId },
+          { readProjectDefaultPool: () => project?.defaultPoolId?.trim() || undefined },
+        );
+        const fallbackPool =
+          fallback.pool ??
+          (fallback.poolId === DEFAULT_ACCOUNT_POOL_ID
+            ? { id: DEFAULT_ACCOUNT_POOL_ID, name: DEFAULT_ACCOUNT_POOL_NAME, isDefault: true }
+            : { id: fallback.poolId, name: fallback.poolId, isDefault: false });
+        const access = checkCrossPayerPoolAccess({ requestedPool: fallbackPool, project });
+        if (!access.allowed) {
+          return invalid(
+            `cross_payer_confirmation_required: clearing this session's pool would fall back to "${access.requestedPoolName}" (${access.payerSummary}), which is outside this project's allowed pools (${access.allowedPools.join(", ")}); request operator confirmation before switching payers`,
+          );
         }
       }
       delete next.poolId;
@@ -981,14 +987,17 @@ export async function applySessionsPatchToStore(params: {
         const parentEntry = readAncestorEntryForArcCompaction({ cfg, store, sessionKey: parentKey });
         const parentParsed = parseAgentSessionKey(parentKey);
         const parentAgentId = normalizeAgentId(parentParsed?.agentId ?? resolveDefaultAgentId(cfg));
-        const { projectId: parentProjectId } = readSessionProject(parentKey);
-        const expectedInherited = resolveInheritedPoolIdForChild({
-          parentSessionPoolId: parentEntry?.poolId,
-          parentSessionPoolAssignedBy: parentEntry?.poolAssignedBy,
-          parentSessionPoolCoversChildren: parentEntry?.poolCoversChildren,
-          parentAgentId,
-          parentProjectId,
-        });
+        const { projectId: parentProjectId, project: parentProject } = readSessionProject(parentKey);
+        const expectedInherited = resolveInheritedPoolIdForChild(
+          {
+            parentSessionPoolId: parentEntry?.poolId,
+            parentSessionPoolAssignedBy: parentEntry?.poolAssignedBy,
+            parentSessionPoolCoversChildren: parentEntry?.poolCoversChildren,
+            parentAgentId,
+            parentProjectId,
+          },
+          { readProjectDefaultPool: () => parentProject?.defaultPoolId?.trim() || undefined },
+        );
         verifiedInherited = expectedInherited !== undefined && expectedInherited === normalizedPoolId;
       }
       const assignedBy =
