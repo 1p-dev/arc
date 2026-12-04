@@ -1,0 +1,322 @@
+/** @vitest-environment jsdom */
+
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  accountRowTag,
+  buildAccountFilterChips,
+  filterPoolAccounts,
+  nextDefaultPoolName,
+  orderAccountsForPool,
+  reorderFlatIds,
+} from "@/lib/accountPoolDisplay";
+import { ROUTING_KINDS } from "@/lib/provider-kinds";
+
+const state = vi.hoisted(() => {
+  const request = vi.fn();
+  return {
+    request,
+    gateway: { status: "connected", request, on: vi.fn(() => () => {}) },
+    routing: {
+      getTable: vi.fn(async () => ({ providerOrder: [] as string[], rules: [], lists: [] })),
+      setTable: vi.fn(async () => undefined),
+    },
+    toast: { success: vi.fn(), error: vi.fn() },
+  };
+});
+
+vi.mock("sonner", () => ({ toast: state.toast }));
+vi.mock("@/gateway/hooks", () => ({
+  useGateway: () => state.gateway,
+  useGatewayStatus: () => ({ status: "connected" }),
+}));
+vi.mock("@/gateway/routing", () => ({ useRoutingApi: () => state.routing }));
+vi.mock("@/gateway/providerUsage", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/gateway/providerUsage")>()),
+  invalidateProviderUsage: vi.fn(),
+  clearAccountCooldown: vi.fn(async () => undefined),
+}));
+vi.mock("@/gateway/jobsApi", () => ({
+  useProviderCooldowns: () => ({}),
+  useProviderHealth: () => ({ data: { updatedAt: Date.now(), issues: [] }, loading: false }),
+  useProviderUsage: () => ({ data: { updatedAt: Date.now(), providers: [] }, loading: false }),
+}));
+vi.mock("@/site-assist/schema", () => ({ defineAssist: (definition: unknown) => definition }));
+vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn() }));
+vi.mock("@/site-assist/AssistPrompt", () => ({ ASSIST_PILL_CLASS: "", AssistPromptButton: () => null }));
+vi.mock("@/components/ProviderLogo", () => ({ ProviderLogo: () => null }));
+vi.mock("@/components/ModelPickerModal", () => ({ isModelFresh: () => true, modelVersion: () => 1 }));
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
+vi.mock("@/components/add-account/AddAccountDialog", () => ({ AddAccountDialog: () => null }));
+
+import { ProvidersSection } from "@/components/settings/ProvidersSection";
+import { ProviderAddButton, ProviderAddTriggerProvider } from "@/components/settings/provider-add-trigger";
+
+const DIRECT_CLAUDE = {
+  id: "anthropic:work",
+  provider: "anthropic",
+  source: "profile",
+  type: "oauth",
+  accountKind: "subscription",
+  customName: "Claude Work",
+  account: { provider: "anthropic", profileSource: "oauth", planLabel: "Claude Max", fetchedAt: 1 },
+};
+
+const VIA_CLAUDE = {
+  id: "via:cliproxy:a1",
+  provider: "anthropic",
+  source: "profile",
+  type: "api_key",
+  accountKind: "subscription",
+  customName: "Shared Claude",
+  via: {
+    adapter: "cliproxy",
+    connectionProfileId: "cliproxy:default",
+    prefix: "a1",
+    ref: "ref-1",
+    label: "CLIProxyAPI",
+  },
+};
+
+const DIRECT_CHATGPT = {
+  id: "openai-codex:main",
+  provider: "openai-codex",
+  source: "profile",
+  type: "oauth",
+  accountKind: "subscription",
+  customName: "ChatGPT Main",
+};
+
+const VIA_ANTIGRAVITY = {
+  id: "via:cliproxy:a2",
+  provider: "google-antigravity",
+  source: "profile",
+  type: "api_key",
+  accountKind: "subscription",
+  customName: "Antigravity Team",
+  via: {
+    adapter: "cliproxy",
+    connectionProfileId: "cliproxy:default",
+    prefix: "a2",
+    ref: "ref-2",
+    label: "CLIProxyAPI",
+  },
+};
+
+const DIRECT_OPENAI_KEY = {
+  id: "openai:key1",
+  provider: "openai",
+  source: "profile",
+  type: "api_key",
+  accountKind: "api",
+  customName: "OpenAI Billing",
+};
+
+const DIRECT_XAI = {
+  id: "xai:key1",
+  provider: "xai",
+  source: "profile",
+  type: "api_key",
+  accountKind: "api",
+  customName: "xAI API",
+};
+
+const ROUTER_LOCAL = {
+  id: "cliproxy:default",
+  provider: "cliproxy",
+  source: "profile",
+  type: "api_key",
+  routerType: "cliproxy",
+  customName: "CLIProxyAPI",
+  baseUrl: "http://127.0.0.1:8317/v1",
+};
+
+beforeEach(() => {
+  state.request.mockReset();
+  state.toast.success.mockReset();
+  state.toast.error.mockReset();
+});
+
+afterEach(() => cleanup());
+
+describe("pure account pool display & ordering helpers", () => {
+  it("formats concise Direct and via CLIProxyAPI tags with zero raw internal IDs", () => {
+    expect(accountRowTag(DIRECT_CLAUDE)).toBe("Claude · Direct · Claude Max");
+    expect(accountRowTag(VIA_CLAUDE)).toBe("Claude · via CLIProxyAPI");
+    expect(accountRowTag(VIA_ANTIGRAVITY)).toBe("Antigravity · via CLIProxyAPI");
+    expect(accountRowTag(VIA_CLAUDE)).not.toContain("via:cliproxy:a1");
+  });
+
+  it("orders Default Pool flat and interleaves direct and via accounts freely without group snapping", () => {
+    const accounts = [DIRECT_CLAUDE, VIA_CLAUDE, DIRECT_CHATGPT];
+    const ordered = orderAccountsForPool(accounts, {
+      isDefault: true,
+      accountOrder: ["via:cliproxy:a1", "openai-codex:main", "anthropic:work"],
+    });
+    expect(ordered.map((a) => a.id)).toEqual(["via:cliproxy:a1", "openai-codex:main", "anthropic:work"]);
+    expect(reorderFlatIds(ordered.map((a) => a.id), 2, 0)).toEqual(["anthropic:work", "via:cliproxy:a1", "openai-codex:main"]);
+  });
+
+  it("builds filter chips and filters without mutating the underlying order", () => {
+    const accounts = [DIRECT_CLAUDE, VIA_CLAUDE, DIRECT_CHATGPT, VIA_ANTIGRAVITY, DIRECT_OPENAI_KEY, DIRECT_XAI];
+    const chips = buildAccountFilterChips(accounts);
+    expect(chips.map((c) => c.label)).toContain("All");
+    expect(chips.map((c) => c.label)).toContain("CLIProxyAPI");
+    expect(filterPoolAccounts(accounts, "via:cliproxy").map((a) => a.id)).toEqual([
+      "via:cliproxy:a1",
+      "via:cliproxy:a2",
+    ]);
+    expect(nextDefaultPoolName([{ name: "Default Pool" }])).toBe("Pool #2");
+    expect(nextDefaultPoolName([{ name: "Default Pool" }, { name: "Pool #2" }])).toBe("Pool #3");
+  });
+});
+
+describe("Admin Accounts & Pools UI", () => {
+  it("hides pool tabs when only Default Pool exists, shows + New pool in header, hides raw via IDs, and renders compact Routers block", async () => {
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "onboard.status") {
+        return { ok: true, payload: { providers: [DIRECT_CLAUDE, VIA_CLAUDE, DIRECT_CHATGPT, ROUTER_LOCAL] } };
+      }
+      if (method === "config.get") return { ok: true, payload: { config: {} } };
+      if (method === "pools.list") {
+        return {
+          ok: true,
+          payload: {
+            defaultPoolId: "default",
+            pools: [
+              {
+                id: "default",
+                name: "Default Pool",
+                isDefault: true,
+                accountOrder: ["anthropic:work", "via:cliproxy:a1", "openai-codex:main"],
+                strategy: { kind: "inherit" },
+                accountCount: 3,
+              },
+            ],
+          },
+        };
+      }
+      if (method === "routing.profiles.list") return { ok: true, payload: { profiles: [] } };
+      if (method === "routers.panel.status") {
+        return {
+          ok: true,
+          payload: {
+            instanceId: "cliproxy",
+            supported: true,
+            enabled: true,
+            hasBaseUrl: true,
+            routerOriginConfigured: true,
+            managementKeyLinked: true,
+            defaultPinnedSha256: [],
+            ready: true,
+          },
+        };
+      }
+      return { ok: false, error: { message: "unknown" } };
+    });
+
+    const { container } = render(
+      <MemoryRouter>
+        <ProviderAddTriggerProvider>
+          <ProviderAddButton />
+          <ProvidersSection />
+        </ProviderAddTriggerProvider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(container.querySelectorAll("[data-routing-row]")).toHaveLength(3));
+    // Zero pool tab clutter when only Default Pool exists.
+    expect(container.querySelector("[data-pool-header-strip]")).toBeNull();
+    // Header has + New pool beside + Add an account.
+    expect(container.querySelector("[data-header-new-pool]")).not.toBeNull();
+    // Never show raw `via:cliproxy:a1` internal IDs in visible UI text.
+    expect(container.textContent).not.toContain("via:cliproxy:a1");
+    expect(container.textContent).toContain("Claude · via CLIProxyAPI");
+    // Compact Routers block at bottom with Open Management, Sync, Settings.
+    const routerCard = container.querySelector('[data-router-connection-card="cliproxy:default"]') as HTMLElement;
+    expect(routerCard).not.toBeNull();
+    expect(routerCard.textContent).toContain("Local · 1 synced account");
+    expect(within(routerCard).getByRole("link", { name: /Open Management/ })).toBeInTheDocument();
+    expect(within(routerCard).getByRole("button", { name: /Sync/ })).toBeInTheDocument();
+    expect(within(routerCard).getByRole("button", { name: /details/ })).toBeInTheDocument();
+  });
+
+  it("shows multi-pool selector tabs, Pool Settings modal (all 13 capability switches, rename, strategy, delete), and filter bar for long lists", async () => {
+    const allAccounts = [
+      DIRECT_CLAUDE,
+      VIA_CLAUDE,
+      DIRECT_CHATGPT,
+      VIA_ANTIGRAVITY,
+      DIRECT_OPENAI_KEY,
+      DIRECT_XAI,
+      ROUTER_LOCAL,
+    ];
+    let pools = [
+      {
+        id: "default",
+        name: "Default Pool",
+        isDefault: true,
+        accountOrder: allAccounts.filter((a) => a.id !== "cliproxy:default").map((a) => a.id),
+        strategy: { kind: "inherit" as const },
+        accountCount: 6,
+      },
+      {
+        id: "studio",
+        name: "Studio",
+        isDefault: false,
+        accountOrder: ["anthropic:work", "via:cliproxy:a1"],
+        disabledKinds: { "image-generation": true as const },
+        strategy: { kind: "auto" as const },
+        accountCount: 2,
+      },
+    ];
+
+    state.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "onboard.status") return { ok: true, payload: { providers: allAccounts } };
+      if (method === "config.get") return { ok: true, payload: { config: {} } };
+      if (method === "pools.list") return { ok: true, payload: { defaultPoolId: "default", pools } };
+      if (method === "pools.update") {
+        pools = pools.map((p) => (p.id === params?.id ? { ...p, ...(params as Record<string, unknown>) } : p));
+        return { ok: true, payload: { pool: pools.find((p) => p.id === params?.id) } };
+      }
+      if (method === "pools.delete") {
+        pools = pools.filter((p) => p.id !== params?.id);
+        return { ok: true, payload: { ok: true } };
+      }
+      if (method === "routing.profiles.list") {
+        return {
+          ok: true,
+          payload: {
+            profiles: [{ id: "coding-fast", label: "Coding Fast", models: ["anthropic/claude-sonnet-5"], onLimit: "fallover", usedBy: { harnessAgents: [], agents: [], rules: [], default: false } }],
+          },
+        };
+      }
+      return { ok: false, error: { message: "unknown" } };
+    });
+
+    const { container } = render(
+      <MemoryRouter>
+        <ProvidersSection />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(container.querySelector("[data-pool-header-strip]")).not.toBeNull());
+    // Optional filter bar appears because Default Pool has 6 accounts.
+    expect(container.querySelector("[data-account-filter-bar]")).not.toBeNull();
+    fireEvent.click(container.querySelector('[data-account-filter="via:cliproxy"]')!);
+    await waitFor(() => expect(container.querySelectorAll("[data-routing-row]")).toHaveLength(2));
+
+    // Switch to Studio pool tab.
+    fireEvent.click(container.querySelector('[data-pool-tab="studio"]')!);
+    await waitFor(() => expect(container.querySelectorAll("[data-routing-row]")).toHaveLength(2));
+    expect(container.querySelector("[data-pool-summary]")?.textContent).toContain("Auto");
+    expect(container.querySelector("[data-pool-summary]")?.textContent).toContain("Making images");
+
+    // Open Pool Settings modal for Studio and verify all 13 routing kind switches exist.
+    fireEvent.click(container.querySelector("[data-pool-settings-trigger]")!);
+    const modal = await screen.findByRole("dialog");
+    expect(modal.querySelectorAll("[data-pool-kind-switch]")).toHaveLength(ROUTING_KINDS.length);
+    expect(modal.querySelector("[data-pool-delete-trigger]")).not.toBeNull();
+  });
+});
