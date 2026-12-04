@@ -147,7 +147,7 @@ async function replyToAcceptedMessage(
   const resolvedOpts = mergedSkillFilter !== undefined ? { ...opts, skillFilter: mergedSkillFilter } : opts;
   const agentCfg = cfg.agents?.defaults;
   const sessionCfg = cfg.session;
-  const { defaultProvider, defaultModel, aliasIndex, route, routingContext } = resolveDefaultModel({
+  let { defaultProvider, defaultModel, aliasIndex, route, routingContext } = resolveDefaultModel({
     cfg,
     agentId,
     sessionKey: agentSessionKey,
@@ -270,6 +270,27 @@ async function replyToAcceptedMessage(
     isGroup,
     triggerBodyNormalized,
   } = sessionState;
+
+  const sessionPoolId = sessionEntry.poolId?.trim();
+  if (sessionPoolId && sessionPoolId.toLowerCase() !== route.poolId?.toLowerCase()) {
+    const poolResolved = resolveDefaultModel({
+      cfg,
+      agentId,
+      sessionKey: sessionKey || agentSessionKey,
+      messageChannel: ctx.OriginatingChannel ?? ctx.Surface ?? ctx.Provider,
+      surface: "messaging",
+      poolId: sessionPoolId,
+    });
+    defaultProvider = poolResolved.defaultProvider;
+    defaultModel = poolResolved.defaultModel;
+    aliasIndex = poolResolved.aliasIndex;
+    route = poolResolved.route;
+    routingContext = poolResolved.routingContext;
+    if (!hasResolvedSentryModelOverride) {
+      provider = defaultProvider;
+      model = defaultModel;
+    }
+  }
 
   const channelModelOverride = resolveChannelModelOverride({
     cfg,

@@ -27,7 +27,11 @@ import {
 import { normalizeProviderId } from "../provider-id.js";
 import { readProviders } from "../providers/store.js";
 import { isTestHarnessProviderEnabled, TEST_HARNESS_PROVIDER_ID } from "../test-harness/catalog.js";
-import { resolveActivePoolForContext } from "./active-pool.js";
+import {
+  emptyFailClosedPool,
+  resolveActivePoolForContext,
+  UNREADABLE_ACTIVE_POOL_ID,
+} from "./active-pool.js";
 import { type ChatRowJudge, chatRowJudge, noteChatNeedsOk, readChatAccountFacts } from "./chat-row-routability.js";
 import { emitRouteEvent } from "./events.js";
 import {
@@ -234,8 +238,8 @@ export type NoRoute = {
   source: "none";
   role?: undefined;
   matchedRuleId?: undefined;
-  poolId?: undefined;
-  poolName?: undefined;
+  poolId?: string;
+  poolName?: string;
   routeDecision?: undefined;
   voiceSpecific?: undefined;
   dropped?: RouteDroppedModel[];
@@ -1311,7 +1315,7 @@ function restrictToConnectedProviders(params: {
     chain: params.chain,
     report: params.report,
     drop: (ref, key, index, profileId) => {
-      const noConnectionData = params.connected.size === 0;
+      const noConnectionData = params.connected.size === 0 && !(params.activePool && !params.activePool.isDefault);
       if (noConnectionData || params.connected.has(ref.provider)) {
         return params.judge
           ? notRoutableDrop({
@@ -1478,7 +1482,15 @@ function autoProvidersInRoutingOrderInScope(
   providers: string[];
   routable: (row: { provider: string; model: string }) => boolean;
 } {
-  const activePool = opts ? resolveEffectivePool(opts) : readDefaultAccountPool();
+  const activePool = opts
+    ? resolveEffectivePool(opts)
+    : (() => {
+        try {
+          return readDefaultAccountPool();
+        } catch {
+          return emptyFailClosedPool(UNREADABLE_ACTIVE_POOL_ID);
+        }
+      })();
   if (activePool?.disabledKinds?.chat === true) {
     return { providers: [], routable: () => false };
   }
@@ -1542,7 +1554,8 @@ function resolveEffectivePool(ctx: Pick<RoutingContext, "poolId" | "agentId" | "
       },
     ).pool;
   } catch {
-    return undefined;
+    // Fail closed on any throwing pool-row read: never collapse to "no pool" / Default Pool.
+    return emptyFailClosedPool(UNREADABLE_ACTIVE_POOL_ID);
   }
 }
 
@@ -1554,8 +1567,11 @@ function providerServesChatInPool(
   if (pool?.disabledKinds?.chat === true) {
     return false;
   }
+  if (pool && !pool.isDefault && pool.accountOrder.length === 0) {
+    return false;
+  }
   if (!store?.profiles) {
-    return true;
+    return !pool || pool.isDefault;
   }
   const normalizedTarget = normalizeProviderIdForAuth(providerId);
   const matchingIds: string[] = [];
@@ -2105,7 +2121,9 @@ function resolveRouteInScope(params: { cfg: PlayerOneConfig | undefined; context
     judge: facts.judge,
   });
   if (!restored.primary) {
-    return restored;
+    return activePool
+      ? { ...restored, poolId: restored.poolId ?? activePool.id, poolName: restored.poolName ?? activePool.name }
+      : restored;
   }
   const autoPick = autoPickFor(compiled, params.context, restored.source, activePool);
   const withPool: RoutedRoute = {
@@ -2345,6 +2363,13 @@ function resolveRouteTier(params: {
   const { cfg, compiled, facts, activePool } = params;
   const ctx = params.context;
   const { connected, judge } = facts;
+
+  if (activePool?.disabledKinds?.chat === true) {
+    return noRoute([], `Chat is disabled in ${activePool.name}.`);
+  }
+  if (activePool && !activePool.isDefault && activePool.accountOrder.length === 0) {
+    return noRoute([], `Pool "${activePool.name}" has no eligible chat accounts.`);
+  }
 
   // Drops carried down from higher-precedence tiers that FULLY collapsed
   // (e.g. a per-chat /model pin whose model got flagged): the fall-through is

@@ -469,6 +469,7 @@ export async function runPreparedReply(
   const shouldSteer = resolvedQueue.mode === "steer" || resolvedQueue.mode === "steer-backlog";
   const shouldFollowup =
     resolvedQueue.mode === "followup" || resolvedQueue.mode === "collect" || resolvedQueue.mode === "steer-backlog";
+  const effectiveTurnPoolId = modelState.route?.poolId ?? sessionEntry?.poolId?.trim() ?? undefined;
   const authProfileId = await resolveSessionAuthProfileOverride({
     cfg,
     provider,
@@ -477,6 +478,7 @@ export async function runPreparedReply(
     sessionStore,
     sessionKey,
     storePath,
+    ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
     // Only a turn that starts now may move a cold session (part 6): never a steer or follow-up into an active run.
     ...(isActive ? {} : { coldMove: { agentId } }),
   });
@@ -547,6 +549,7 @@ export async function runPreparedReply(
       authProfileIdSource,
       ...(pickedModel ? { pickedModel: true } : {}),
       ...(primaryAllowedProfileIds ? { primaryAllowedProfileIds } : {}),
+      ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
       thinkLevel: resolvedThinkLevel,
       attemptThinking: {
         route: modelState.route,

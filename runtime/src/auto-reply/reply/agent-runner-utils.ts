@@ -120,6 +120,7 @@ export function resolveModelFallbackOptions(run: FollowupRun["run"]) {
     model: run.model,
     ...(run.pickedModel ? { pickedModel: true } : {}),
     ...(run.primaryAllowedProfileIds ? { primaryAllowedProfileIds: run.primaryAllowedProfileIds } : {}),
+    ...(run.poolId ? { poolId: run.poolId } : {}),
     agentDir: run.agentDir,
     fallbacksOverride: resolveRunModelFallbacksOverride({
       cfg: run.config,
@@ -179,6 +180,7 @@ export function buildEmbeddedRunBaseParams(params: {
     provider: params.provider,
     model: params.model,
     ...params.authProfile,
+    ...(params.run.poolId ? { poolId: params.run.poolId } : {}),
     thinkLevel: resolveRunAttemptThinkLevel(params.run, params.provider, params.model),
     verboseLevel: params.run.verboseLevel,
     reasoningLevel: params.run.reasoningLevel,

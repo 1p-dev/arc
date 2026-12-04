@@ -1,5 +1,6 @@
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import { isHardPoolFenceId } from "../routing/pools-store.js";
 import { resolveAuthProfileOrder } from "../auth-profiles/order.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import { isProfileInCooldown } from "../auth-profiles/usage.js";
@@ -68,9 +69,26 @@ export async function resolveSessionAuthProfileOverride(params: {
    * active (whose requests keep the cache warm though the row's last turn is old), or a side question.
    */
   coldMove?: { agentId?: string };
+  /** Optional active account pool ID (D-1203) to fence sticky/placed accounts strictly to the active pool. */
+  poolId?: string;
 }): Promise<string | undefined> {
   const { cfg, provider, agentDir, sessionEntry, sessionStore, sessionKey, storePath } = params;
+  const activePoolId = params.poolId?.trim() || undefined;
+  const hasHardPoolFence = isHardPoolFenceId(activePoolId);
   if (!sessionEntry || !sessionStore || !sessionKey) {
+    if (hasHardPoolFence && sessionEntry?.authProfileOverride) {
+      const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+      const current = sessionEntry.authProfileOverride.trim();
+      const order = resolveAuthProfileOrder({
+        cfg,
+        store,
+        provider,
+        poolId: activePoolId,
+        routableFor: "chat",
+        ...(sessionAccountSource(sessionEntry) === "user" ? { named: [current] } : {}),
+      });
+      return order.includes(current) ? current : undefined;
+    }
     return sessionEntry?.authProfileOverride;
   }
 
@@ -86,6 +104,7 @@ export async function resolveSessionAuthProfileOverride(params: {
     cfg,
     store,
     provider,
+    ...(activePoolId ? { poolId: activePoolId } : {}),
     routableFor: "chat",
     ...(namedByUser ? { named: [namedByUser] } : {}),
   });
@@ -94,7 +113,8 @@ export async function resolveSessionAuthProfileOverride(params: {
     current &&
     (!store.profiles[current] ||
       !isProfileForProvider({ provider, profileId: current, store }) ||
-      (order.length > 0 && !order.includes(current)));
+      (order.length > 0 && !order.includes(current)) ||
+      (hasHardPoolFence && !order.includes(current)));
   if (unusable) {
     await clearSessionAuthProfileOverride({
       sessionEntry,
@@ -114,6 +134,7 @@ export async function resolveSessionAuthProfileOverride(params: {
     cfg,
     store,
     provider,
+    ...(activePoolId ? { poolId: activePoolId } : {}),
     mayUseReserved: true,
     ...(params.coldMove
       ? {

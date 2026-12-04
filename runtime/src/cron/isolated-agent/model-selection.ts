@@ -150,11 +150,17 @@ export function cronRoutingContext(params: {
   agentId: string;
   sessionKey: string;
   fromScheduler: boolean;
+  poolId?: string;
+  projectId?: string;
 }): RoutingContext {
+  const poolId = params.poolId?.trim();
+  const projectId = params.projectId?.trim();
   return {
     agentId: params.agentId,
     ...deriveRoutingContextFromSessionKey(params.sessionKey),
     ...(params.fromScheduler ? { scope: CRON_ROUTING_SCOPE } : {}),
+    ...(poolId ? { poolId } : {}),
+    ...(projectId ? { projectId } : {}),
   };
 }
 

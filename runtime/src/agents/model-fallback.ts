@@ -53,6 +53,7 @@ import {
 import { AccountKeptOutError } from "./auth-profiles/routability.js";
 import { withAuthProfileStoreReadScope } from "./auth-profiles/store.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
+import { isHardPoolFenceId } from "./routing/pools-store.js";
 import { resolveContextTokensForModel } from "./context.js";
 import { createProviderAccountFailureReporter } from "./cooldown/provider-account-failure.js";
 import {
@@ -1597,7 +1598,8 @@ export async function runWithModelFallback<T>(params: {
     }
     if (authStore) {
       const nowCheck = Date.now();
-      const profileIds = resolveAuthProfileOrder({
+      const hasHardPoolFence = isHardPoolFenceId(params.poolId);
+      const { order: profileIds, poolFenced } = resolveAuthProfileOrderForUse({
         cfg: params.cfg,
         store: authStore,
         provider: candidate.provider,
@@ -1610,8 +1612,11 @@ export async function runWithModelFallback<T>(params: {
           ? { named: [params.namedProfileId] }
           : {}),
       });
-      if (candidateAllowedProfiles !== undefined && profileIds.length === 0) {
-        const error = `No eligible account in the allowed payer set for ${candidate.provider}/${candidate.model}`;
+      if ((candidateAllowedProfiles !== undefined || hasHardPoolFence || poolFenced) && profileIds.length === 0) {
+        const error =
+          hasHardPoolFence || poolFenced
+            ? `No eligible account in pool "${params.poolId ?? "default"}" for ${candidate.provider}/${candidate.model}`
+            : `No eligible account in the allowed payer set for ${candidate.provider}/${candidate.model}`;
         attempts.push({
           provider: candidate.provider,
           model: candidate.model,

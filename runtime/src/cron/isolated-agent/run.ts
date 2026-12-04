@@ -56,6 +56,7 @@ import {
   upsertSessionStoreEntry,
 } from "../../config/sessions.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
+import { readSessionProjectId } from "../../projects/pool-read.js";
 import { FALLBACK_AGENT_ID } from "../../gateway/http-utils.js";
 import {
   clearAgentRunContext,
@@ -391,6 +392,7 @@ export async function runCronIsolatedAgentTurn(params: {
     cronSession.sessionEntry.label = `Cron: ${labelSuffix}`;
   }
 
+  const sessionProjectId = readSessionProjectId(agentSessionKey);
   const resolvedModelSelection = await resolveCronModelSelection({
     cfg: params.cfg,
     cfgWithAgentDefaults,
@@ -402,6 +404,8 @@ export async function runCronIsolatedAgentTurn(params: {
       agentId,
       sessionKey: agentSessionKey,
       fromScheduler: params.messageOrigin !== "hook",
+      ...(cronSession.sessionEntry.poolId ? { poolId: cronSession.sessionEntry.poolId } : {}),
+      ...(sessionProjectId ? { projectId: sessionProjectId } : {}),
     }),
     payload: params.job.payload,
     isGmailHook,
@@ -410,6 +414,8 @@ export async function runCronIsolatedAgentTurn(params: {
   if (!resolvedModelSelection.ok) {
     return { status: "error", error: resolvedModelSelection.error };
   }
+  const effectiveTurnPoolId =
+    resolvedModelSelection.route.poolId ?? cronSession.sessionEntry.poolId?.trim() ?? undefined;
   let provider = resolvedModelSelection.provider;
   let model = resolvedModelSelection.model;
   // One line for the model this fire starts on and what decided it
@@ -618,6 +624,7 @@ export async function runCronIsolatedAgentTurn(params: {
     sessionStore: { [agentSessionKey]: cronSession.sessionEntry },
     sessionKey: agentSessionKey,
     storePath: cronSession.storePath,
+    ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
   });
   const authProfileIdSource = cronSession.sessionEntry.authProfileOverrideSource;
   const resolveCronCandidateAuthProfile = (candidateProvider: string) =>
@@ -702,6 +709,7 @@ export async function runCronIsolatedAgentTurn(params: {
           provider: candidate.provider,
           model: candidate.model,
           authProfileId: resolveCronCandidateAuthProfile(candidate.provider).authProfileId,
+          ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
           thinkLevel,
           tokenBudget: candidate.contextWindowTokens,
           force: true,
@@ -738,6 +746,7 @@ export async function runCronIsolatedAgentTurn(params: {
         provider,
         model,
         ...(primaryAllowedProfileIds ? { primaryAllowedProfileIds } : {}),
+        ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
         runId: cronSession.sessionEntry.sessionId,
         agentDir,
         ...(authProfileId && authProfileIdSource === "user" ? { namedProfileId: authProfileId } : {}),
@@ -848,6 +857,7 @@ export async function runCronIsolatedAgentTurn(params: {
             // oxlint-disable-next-line typescript/unbound-method -- the compaction controller is a closure-backed object literal with no `this`.
             onProviderPromptTokens: fallbackCompaction.observeProviderPromptTokens, // secret-scan-ok -- token callback
             fallbackTransition: runOptions?.fallbackTransition,
+            ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
             ...(() => {
               const rawCronAuth = resolveCronCandidateAuthProfile(providerOverride);
               if (runOptions?.allowedProfileIds === undefined) {

@@ -1,0 +1,577 @@
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import type { AssistantMessage } from "@earendil-works/pi-ai";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PlayerOneConfig } from "../../config/config.js";
+import type { SessionEntry } from "../../config/sessions/types.js";
+import { getApiKeyForModel } from "../model-auth.js";
+import { runWithModelFallback } from "../model-fallback.js";
+import type { EmbeddedRunAttemptResult } from "../pi-embedded-runner/run/types.js";
+import * as poolsStore from "../routing/pools-store.js";
+import { autoProvidersInRoutingOrder, resolveRoute } from "../routing/router.js";
+import { resetRoutingStoreForTests } from "../routing/store.js";
+import { resolveAuthProfileOrder, resolveAuthProfileOrderForUse } from "./order.js";
+import { settleSessionAccountForTurn } from "./place-moving-session.js";
+import { selectAuthProfile } from "./select.js";
+import { resolveSessionAuthProfileOverride } from "./session-override.js";
+import type { AuthProfileStore } from "./types.js";
+
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+
+const runEmbeddedAttemptMock = vi.fn<(params: unknown) => Promise<EmbeddedRunAttemptResult>>();
+
+vi.mock("../pi-embedded-runner/run/attempt.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../pi-embedded-runner/run/attempt.js")>();
+  return {
+    ...actual,
+    runEmbeddedAttempt: (params: unknown) => runEmbeddedAttemptMock(params),
+  };
+});
+
+vi.mock("../models-config.js", async (importOriginal) => {
+  const mod = await importOriginal<typeof import("../models-config.js")>();
+  return {
+    ...mod,
+    ensurePlayerOneModelsJson: vi.fn(async () => ({ wrote: false })),
+  };
+});
+
+const installRunEmbeddedMocks = () => {
+  vi.doMock("../../plugins/hook-runner-global.js", () => ({
+    getGlobalHookRunner: vi.fn(() => undefined),
+  }));
+  vi.doMock("../../context-engine/index.js", () => ({
+    ensureContextEnginesInitialized: vi.fn(),
+    resolveContextEngine: vi.fn(async () => ({
+      dispose: async () => undefined,
+    })),
+  }));
+  vi.doMock("../runtime-plugins.js", () => ({
+    ensureRuntimePluginsLoaded: vi.fn(),
+  }));
+  vi.doMock("../pi-embedded-runner/model.js", () => ({
+    resolveModelAsync: async (provider: string, modelId: string) => ({
+      model: {
+        id: modelId,
+        name: modelId,
+        api: "anthropic-messages",
+        provider,
+        baseUrl: `https://example.com/${provider}`,
+        reasoning: false,
+        input: ["text"],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: 16_000,
+        maxTokens: 2048,
+      },
+      error: undefined,
+      authStorage: {
+        setRuntimeApiKey: vi.fn(),
+      },
+      modelRegistry: {},
+    }),
+  }));
+  vi.doMock("../../plugins/provider-runtime.js", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("../../plugins/provider-runtime.js")>();
+    return {
+      ...actual,
+      prepareProviderRuntimeAuth: vi.fn(async () => undefined),
+      resolveProviderCapabilitiesWithPlugin: vi.fn(() => undefined),
+    };
+  });
+};
+
+let runEmbeddedPiAgent: typeof import("../pi-embedded-runner/run.js").runEmbeddedPiAgent;
+
+beforeAll(async () => {
+  vi.resetModules();
+  installRunEmbeddedMocks();
+  ({ runEmbeddedPiAgent } = await import("../pi-embedded-runner/run.js"));
+});
+
+function makeTwoAccountStore(overrides?: Partial<AuthProfileStore>): AuthProfileStore {
+  return {
+    version: 1,
+    profiles: {
+      "anthropic:acct-a": {
+        type: "api_key",
+        provider: "anthropic",
+        key: "test-acct-a-key",
+      },
+      "anthropic:acct-b": {
+        type: "api_key",
+        provider: "anthropic",
+        key: "test-acct-b-key",
+      },
+      ...(overrides?.profiles ?? {}),
+    },
+    ...(overrides?.order ? { order: overrides.order } : {}),
+    ...(overrides?.usageStats ? { usageStats: overrides.usageStats } : {}),
+    ...(overrides?.operatorDisabled ? { operatorDisabled: overrides.operatorDisabled } : {}),
+    ...(overrides?.routability ? { routability: overrides.routability } : {}),
+  };
+}
+
+function seedDefaultAndPool2() {
+  poolsStore.upsertAccountPool({
+    id: poolsStore.DEFAULT_ACCOUNT_POOL_ID,
+    name: poolsStore.DEFAULT_ACCOUNT_POOL_NAME,
+    isDefault: true,
+    accountOrder: ["anthropic:acct-a", "anthropic:acct-b"],
+    strategy: { kind: "inherit" },
+  });
+  poolsStore.upsertAccountPool({
+    id: "pool-2",
+    name: "Pool #2",
+    isDefault: false,
+    accountOrder: ["anthropic:acct-b"],
+    strategy: { kind: "inherit" },
+  });
+}
+
+function makeAssistantMessage(provider: string, model: string): AssistantMessage {
+  return {
+    role: "assistant",
+    content: [{ type: "text", text: "ok" }],
+    stopReason: "stop",
+    api: "anthropic-messages",
+    provider,
+    model,
+    usage: {
+      input: 10,
+      output: 5,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 15,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+    timestamp: Date.now(),
+  };
+}
+
+describe("chat-turn pool payer fence", () => {
+  const prevAnthropicKey = process.env.ANTHROPIC_API_KEY;
+
+  beforeEach(() => {
+    resetRoutingStoreForTests();
+    runEmbeddedAttemptMock.mockReset();
+    vi.restoreAllMocks();
+  });
+
+  afterEach(() => {
+    if (prevAnthropicKey === undefined) {
+      delete process.env.ANTHROPIC_API_KEY;
+    } else {
+      process.env.ANTHROPIC_API_KEY = prevAnthropicKey;
+    }
+    vi.restoreAllMocks();
+    resetRoutingStoreForTests();
+  });
+
+  it("fences order.ts, select.ts, and model-auth.ts strictly to Pool #2 with zero outside/env/managed fallback", async () => {
+    seedDefaultAndPool2();
+    process.env.ANTHROPIC_API_KEY = "test-env-escape-key"; // secret-scan-ok -- inert test fixture
+
+    const store = makeTwoAccountStore({
+      profiles: {
+        "anthropic:acct-a": { type: "api_key", provider: "anthropic", key: "test-acct-a-key" },
+        "anthropic:acct-b": { type: "api_key", provider: "anthropic", key: "test-acct-b-key" },
+        "anthropic:managed-infra": {
+          type: "api_key",
+          provider: "anthropic",
+          key: "test-managed-key",
+          metadata: { vaultManaged: "managed-infrastructure-anthropic" },
+        },
+      },
+      // Even if acct-b is kept out of automatic chat while acct-a is routable, Pool #2 must never pull acct-a from outside.
+      routability: {
+        "anthropic:acct-a": { chat: "routable" },
+        "anthropic:acct-b": { chat: "kept-out" },
+      },
+    });
+
+    const orderResult = resolveAuthProfileOrderForUse({
+      store,
+      provider: "anthropic",
+      poolId: "pool-2",
+      routableFor: "chat",
+      use: "automatic",
+    });
+    expect(orderResult.order).toEqual([]);
+    expect(orderResult.poolFenced).toBe(true);
+
+    // When both are routable, only acct-b is eligible in Pool #2 (never acct-a or managed-infra).
+    const routableStore = makeTwoAccountStore({
+      profiles: {
+        "anthropic:acct-a": { type: "api_key", provider: "anthropic", key: "test-acct-a-key" },
+        "anthropic:acct-b": { type: "api_key", provider: "anthropic", key: "test-acct-b-key" },
+        "anthropic:managed-infra": {
+          type: "api_key",
+          provider: "anthropic",
+          key: "test-managed-key",
+          metadata: { vaultManaged: "managed-infrastructure-anthropic" },
+        },
+      },
+    });
+    expect(
+      resolveAuthProfileOrder({
+        store: routableStore,
+        provider: "anthropic",
+        poolId: "pool-2",
+        routableFor: "chat",
+      }),
+    ).toEqual(["anthropic:acct-b"]);
+
+    // Stale user/auto preferredProfile pointing outside Pool #2 is ignored.
+    const sel = selectAuthProfile({
+      store: routableStore,
+      provider: "anthropic",
+      poolId: "pool-2",
+      preferredProfile: "anthropic:acct-a",
+      preferredSource: "user",
+      routableFor: "chat",
+    });
+    expect(sel.profileId).toBe("anthropic:acct-b");
+    expect(sel.order).toEqual(["anthropic:acct-b"]);
+
+    // getApiKeyForModel rejects an explicit out-of-pool profileId and serves only acct-b.
+    const model = {
+      id: "claude-sonnet-4-6",
+      name: "claude-sonnet-4-6",
+      api: "anthropic-messages",
+      provider: "anthropic",
+      baseUrl: "https://api.anthropic.com",
+      reasoning: false,
+      input: ["text"],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 16_000,
+      maxTokens: 2048,
+    } as const;
+    const keyRes = await getApiKeyForModel({
+      model: model as never,
+      store: routableStore,
+      profileId: "anthropic:acct-a",
+      poolId: "pool-2",
+      routableFor: "chat",
+    });
+    expect(keyRes.profileId).toBe("anthropic:acct-b");
+    expect(keyRes.apiKey).toBe("test-acct-b-key");
+
+    // Missing, empty, unreadable, and disabledKinds.chat pools all fail closed (never env key or Default Pool).
+    poolsStore.upsertAccountPool({
+      id: "pool-empty",
+      name: "Empty Pool",
+      isDefault: false,
+      accountOrder: [],
+      strategy: { kind: "inherit" },
+    });
+    poolsStore.upsertAccountPool({
+      id: "pool-no-chat",
+      name: "No Chat Pool",
+      isDefault: false,
+      accountOrder: ["anthropic:acct-b"],
+      disabledKinds: { chat: true },
+      strategy: { kind: "inherit" },
+    });
+
+    for (const closedPoolId of ["deleted-pool", "pool-empty", "pool-no-chat", poolsStore.UNREADABLE_ACCOUNT_POOL_ID]) {
+      expect(
+        resolveAuthProfileOrder({
+          store: routableStore,
+          provider: "anthropic",
+          poolId: closedPoolId,
+          routableFor: "chat",
+        }),
+      ).toEqual([]);
+      await expect(
+        getApiKeyForModel({
+          model: model as never,
+          store: routableStore,
+          poolId: closedPoolId,
+          routableFor: "chat",
+        }),
+      ).rejects.toThrow(/No eligible auth profile in pool/i);
+    }
+  });
+
+  it("intersects poolId and #969 allowedProfiles strictly — failing closed when disjoint", async () => {
+    seedDefaultAndPool2();
+    process.env.ANTHROPIC_API_KEY = "test-env-escape-key"; // secret-scan-ok -- inert test fixture
+    const store = makeTwoAccountStore();
+
+    // Disjoint: Pool #2 has acct-b only, allowedProfiles has acct-a only -> empty / FailoverError.
+    expect(
+      resolveAuthProfileOrder({
+        store,
+        provider: "anthropic",
+        poolId: "pool-2",
+        allowedProfiles: ["anthropic:acct-a"],
+        routableFor: "chat",
+      }),
+    ).toEqual([]);
+
+    const selDisjoint = selectAuthProfile({
+      store,
+      provider: "anthropic",
+      poolId: "pool-2",
+      allowedProfiles: ["anthropic:acct-a"],
+      routableFor: "chat",
+    });
+    expect(selDisjoint.profileId).toBeUndefined();
+    expect(selDisjoint.order).toEqual([]);
+
+    await expect(
+      getApiKeyForModel({
+        model: {
+          id: "claude-sonnet-4-6",
+          name: "claude-sonnet-4-6",
+          api: "anthropic-messages",
+          provider: "anthropic",
+          baseUrl: "https://api.anthropic.com",
+          reasoning: false,
+          input: ["text"],
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+          contextWindow: 16_000,
+          maxTokens: 2048,
+        } as never,
+        store,
+        poolId: "pool-2",
+        allowedProfiles: ["anthropic:acct-a"],
+        routableFor: "chat",
+      }),
+    ).rejects.toThrow(/No eligible/i);
+
+    // Overlapping: Pool #2 ([acct-b]) ∩ allowedProfiles ([acct-a, acct-b]) = [acct-b].
+    expect(
+      resolveAuthProfileOrder({
+        store,
+        provider: "anthropic",
+        poolId: "pool-2",
+        allowedProfiles: ["anthropic:acct-a", "anthropic:acct-b"],
+        routableFor: "chat",
+      }),
+    ).toEqual(["anthropic:acct-b"]);
+  });
+
+  it("fails closed in both order.ts and router.ts when a pool-row read throws", () => {
+    seedDefaultAndPool2();
+    const store = makeTwoAccountStore();
+    vi.spyOn(poolsStore, "readAccountPool").mockImplementation(() => {
+      throw new Error("simulated sqlite read fault");
+    });
+    vi.spyOn(poolsStore, "readDefaultAccountPool").mockImplementation(() => {
+      throw new Error("simulated sqlite default-pool fault");
+    });
+
+    // order.ts fails closed for both named pool and default pool (never falls open onto Default Pool or stored accounts).
+    expect(resolveAuthProfileOrder({ store, provider: "anthropic", poolId: "pool-2", routableFor: "chat" })).toEqual(
+      [],
+    );
+    expect(resolveAuthProfileOrder({ store, provider: "anthropic", routableFor: "chat" })).toEqual([]);
+
+    // router.ts fails closed instead of collapsing to "no pool" / Default Pool.
+    const route = resolveRoute({
+      cfg: {},
+      context: { agentId: "main", sessionId: "agent:main:web:1", poolId: "pool-2" },
+    });
+    expect(route.source).toBe("none");
+    expect(route.poolId).toBe(poolsStore.UNREADABLE_ACCOUNT_POOL_ID);
+
+    const auto = autoProvidersInRoutingOrder({}, { poolId: "pool-2" });
+    expect(auto.providers).toEqual([]);
+  });
+
+  it("rejects stale out-of-pool authProfileOverride in session-override.ts and place-session-account.ts", async () => {
+    seedDefaultAndPool2();
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "p1-pool-session-override-"));
+    try {
+      const store = makeTwoAccountStore();
+      await fs.writeFile(path.join(tmpDir, "auth-profiles.json"), JSON.stringify(store));
+
+      const entry: SessionEntry = {
+        sessionId: "sess-1",
+        updatedAt: Date.now(),
+        authProfileOverride: "anthropic:acct-a",
+        authProfileOverrideSource: "auto",
+      };
+      const sessionStore: Record<string, SessionEntry> = { "agent:main:chat:1": entry };
+
+      const resolved = await resolveSessionAuthProfileOverride({
+        cfg: {},
+        provider: "anthropic",
+        agentDir: tmpDir,
+        sessionEntry: entry,
+        sessionStore,
+        sessionKey: "agent:main:chat:1",
+        poolId: "pool-2",
+      });
+      expect(resolved).toBe("anthropic:acct-b");
+      expect(entry.authProfileOverride).toBe("anthropic:acct-b");
+
+      // Direct settleSessionAccountForTurn also replaces a healthy out-of-pool auto account with Pool #2's account.
+      const entry2: SessionEntry = {
+        sessionId: "sess-2",
+        updatedAt: Date.now(),
+        authProfileOverride: "anthropic:acct-a",
+        authProfileOverrideSource: "auto",
+      };
+      const placed = settleSessionAccountForTurn({
+        entry: entry2,
+        cfg: {},
+        store,
+        provider: "anthropic",
+        poolId: "pool-2",
+      });
+      expect(placed).toBe("anthropic:acct-b");
+      expect(entry2.authProfileOverride).toBe("anthropic:acct-b");
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("real dispatch (runWithModelFallback + runEmbeddedPiAgent): selects only Pool #2 Account B, fails closed when Account B cools or intersection is disjoint", async () => {
+    seedDefaultAndPool2();
+    process.env.ANTHROPIC_API_KEY = "test-env-escape-key"; // secret-scan-ok -- inert test fixture
+
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "p1-pool-real-dispatch-"));
+    const sessionFile = path.join(tmpDir, "session.jsonl");
+    const workspaceDir = path.join(tmpDir, "workspace");
+    await fs.mkdir(workspaceDir, { recursive: true });
+
+    try {
+      const cfg = {} as PlayerOneConfig;
+      const writeStore = async (store: AuthProfileStore) => {
+        await fs.writeFile(path.join(tmpDir, "auth-profiles.json"), JSON.stringify(store));
+      };
+
+      // 1. Both Account A (Default Pool) and Account B (Pool #2) healthy; stale authProfileId points at Account A.
+      await writeStore(makeTwoAccountStore());
+      const dispatchedProfiles: Array<string | undefined> = [];
+      runEmbeddedAttemptMock.mockImplementation(async (params: unknown) => {
+        const p = params as { authProfileId?: string; provider?: string; modelId?: string };
+        dispatchedProfiles.push(p.authProfileId);
+        return {
+          aborted: false,
+          promptError: null,
+          timedOut: false,
+          sessionIdUsed: "sess-pool-2",
+          assistantTexts: ["hello from pool 2"],
+          lastAssistant: makeAssistantMessage(p.provider ?? "anthropic", p.modelId ?? "claude-sonnet-4-6"),
+          toolMetas: [],
+          didSendViaMessagingTool: false,
+          messagingToolSentTexts: [],
+          messagingToolSentTargets: [],
+          cloudCodeAssistFormatError: false,
+        };
+      });
+
+      const okRes = await runWithModelFallback({
+        cfg,
+        provider: "anthropic",
+        model: "claude-sonnet-4-6",
+        agentDir: tmpDir,
+        poolId: "pool-2",
+        fallbacksOverride: [],
+        run: (provider, model, runOptions) =>
+          runEmbeddedPiAgent({
+            sessionId: "sess-pool-2",
+            sessionFile,
+            workspaceDir,
+            agentDir: tmpDir,
+            config: cfg,
+            prompt: "hi",
+            provider,
+            model,
+            // Stale session sticky override pointing at Account A outside Pool #2
+            authProfileId: "anthropic:acct-a",
+            authProfileIdSource: "user",
+            poolId: "pool-2",
+            ...(runOptions?.allowedProfileIds !== undefined ? { allowedProfileIds: runOptions.allowedProfileIds } : {}),
+            timeoutMs: 10_000,
+            runId: "run-pool-2-ok",
+          }),
+      });
+      expect(okRes.provider).toBe("anthropic");
+      expect(dispatchedProfiles).toEqual(["anthropic:acct-b"]);
+
+      // 2. Account B in usage cooldown while Account A (outside Pool #2) is completely healthy -> MUST fail closed, never bill Account A.
+      dispatchedProfiles.length = 0;
+      const now = Date.now();
+      await writeStore(
+        makeTwoAccountStore({
+          usageStats: {
+            "anthropic:acct-b": {
+              cooldownUntil: now + 60 * 60_000,
+              disabledReason: "rate_limit",
+              usageCooldown: {
+                kind: "5h",
+                resetAt: now + 60 * 60_000,
+                markedAt: now,
+              },
+            },
+          },
+        }),
+      );
+      await expect(
+        runWithModelFallback({
+          cfg,
+          provider: "anthropic",
+          model: "claude-sonnet-4-6",
+          pickedModel: true,
+          agentDir: tmpDir,
+          poolId: "pool-2",
+          fallbacksOverride: [],
+          run: (provider, model, runOptions) =>
+            runEmbeddedPiAgent({
+              sessionId: "sess-pool-2-cooled",
+              sessionFile,
+              workspaceDir,
+              agentDir: tmpDir,
+              config: cfg,
+              prompt: "hi",
+              provider,
+              model,
+              poolId: "pool-2",
+              allowTransientCooldownProbe: runOptions?.allowTransientCooldownProbe,
+              timeoutMs: 10_000,
+              runId: "run-pool-2-cooled",
+            }),
+        }),
+      ).rejects.toThrow();
+      expect(dispatchedProfiles).toEqual([]);
+
+      // 3. Disjoint intersection: poolId="pool-2" ([acct-b]) ∩ primaryAllowedProfileIds=["anthropic:acct-a"] -> fails closed with zero attempts.
+      await writeStore(makeTwoAccountStore());
+      dispatchedProfiles.length = 0;
+      await expect(
+        runWithModelFallback({
+          cfg,
+          provider: "anthropic",
+          model: "claude-sonnet-4-6",
+          agentDir: tmpDir,
+          poolId: "pool-2",
+          primaryAllowedProfileIds: ["anthropic:acct-a"],
+          fallbacksOverride: [],
+          run: (provider, model, runOptions) =>
+            runEmbeddedPiAgent({
+              sessionId: "sess-pool-2-disjoint",
+              sessionFile,
+              workspaceDir,
+              agentDir: tmpDir,
+              config: cfg,
+              prompt: "hi",
+              provider,
+              model,
+              poolId: "pool-2",
+              ...(runOptions?.allowedProfileIds !== undefined ? { allowedProfileIds: runOptions.allowedProfileIds } : {}),
+              timeoutMs: 10_000,
+              runId: "run-pool-2-disjoint",
+            }),
+        }),
+      ).rejects.toThrow();
+      expect(dispatchedProfiles).toEqual([]);
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+});

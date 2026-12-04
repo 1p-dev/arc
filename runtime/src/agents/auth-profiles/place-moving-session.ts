@@ -55,6 +55,7 @@ export function moveColdSessionAccount(params: {
   store: AuthProfileStore;
   provider: string;
   modelId?: string;
+  poolId?: string;
   /** When the session's last request stops being in its route's cache (`requestCacheColdAt`); undefined: unknown. */
   cacheColdAt: number | undefined;
   now?: number;
@@ -79,6 +80,7 @@ export function moveColdSessionAccount(params: {
     provider,
     now,
     ...(params.modelId ? { modelId: params.modelId } : {}),
+    ...(params.poolId ? { poolId: params.poolId } : {}),
     routableFor: "chat",
   });
   const others = order.filter((id) => id !== current && !isProfileUnavailableForModel(store, id, params.modelId, now));
@@ -120,6 +122,7 @@ export function settleSessionAccountForTurn(params: {
   store: AuthProfileStore;
   provider: string;
   modelId?: string;
+  poolId?: string;
   mayUseReserved?: boolean;
   /** No run is active for the session, so its cache is as old as its last request; with when that request goes cold. */
   coldMove?: { cacheColdAt: number | undefined };
@@ -136,6 +139,7 @@ export function settleSessionAccountForTurn(params: {
     store: params.store,
     provider: params.provider,
     ...(params.modelId ? { modelId: params.modelId } : {}),
+    ...(params.poolId ? { poolId: params.poolId } : {}),
     cacheColdAt: params.coldMove.cacheColdAt,
     ...(params.now !== undefined ? { now: params.now } : {}),
     ...(params.deps ? { deps: params.deps } : {}),

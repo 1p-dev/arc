@@ -366,6 +366,8 @@ export type CompactEmbeddedPiSessionParams = {
   /** Trusted sender id from inbound context for scoped message-tool discovery. */
   senderId?: string;
   authProfileId?: string;
+  /** Active account pool ID (D-1203) to fence compaction key resolution to the active pool. */
+  poolId?: string;
   /** Group id for channel-level tool policy resolution. */
   groupId?: string | null;
   /** Group channel label (e.g. #general) for channel-level tool policy resolution. */
@@ -1017,6 +1019,7 @@ export async function compactEmbeddedPiSessionDirect(
       model: runtimeModel,
       cfg: params.config,
       profileId: authProfileId,
+      ...(params.poolId ? { poolId: params.poolId } : {}),
       agentDir,
       routableFor: "chat",
     });

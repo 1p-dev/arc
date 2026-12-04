@@ -238,6 +238,7 @@ export function createFollowupRunner(params: {
             provider: candidate.provider,
             model: candidate.model,
             authProfileId: resolveRunAuthProfile(queued.run, candidate.provider).authProfileId,
+            ...(queued.run.poolId ? { poolId: queued.run.poolId } : {}),
             thinkLevel: resolveRunAttemptThinkLevel(queued.run, candidate.provider, candidate.model),
             reasoningLevel: queued.run.reasoningLevel,
             bashElevated: queued.run.bashElevated,
@@ -267,6 +268,7 @@ export function createFollowupRunner(params: {
           ...(queued.run.primaryAllowedProfileIds
             ? { primaryAllowedProfileIds: queued.run.primaryAllowedProfileIds }
             : {}),
+          ...(queued.run.poolId ? { poolId: queued.run.poolId } : {}),
           runId,
           agentDir: queued.run.agentDir,
           includeFallbackTransition: true,
@@ -350,6 +352,7 @@ export function createFollowupRunner(params: {
                 onProviderPromptTokens: fallbackCompaction.observeProviderPromptTokens, // secret-scan-ok -- token callback
                 fallbackTransition: runOptions?.fallbackTransition,
                 ...authProfile,
+                ...(queued.run.poolId ? { poolId: queued.run.poolId } : {}),
                 ...(runOptions?.allowedProfileIds !== undefined
                   ? {
                       allowedProfileIds: runOptions.allowedProfileIds,
