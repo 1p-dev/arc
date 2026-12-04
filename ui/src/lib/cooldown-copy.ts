@@ -26,7 +26,15 @@ export interface ModelScopedCooldownShape {
 
 /** True when a cooldown affects only specific models while other models on the same account still serve. */
 export function isModelScopedCooldown(
-  cooldown: Pick<ModelScopedCooldownShape, "scope" | "models"> | null | undefined,
+  cooldown:
+    | {
+        reason?: string;
+        until?: number;
+        scope?: "account" | "model";
+        models?: readonly string[];
+      }
+    | null
+    | undefined,
 ): boolean {
   return Boolean(cooldown && (cooldown.scope === "model" || (cooldown.models?.length ?? 0) > 0));
 }
