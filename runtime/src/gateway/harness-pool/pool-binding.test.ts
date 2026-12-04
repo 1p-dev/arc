@@ -399,7 +399,11 @@ describe("Mode 1 harness pool binding & legacy harnessPool:<name> migration", ()
       expect(arrayPool.walkOptions.poolId).toBe("__unreadable__");
 
       // 3b. Present non-string or blank poolId (123, "", null) -> status="malformed" -> fail closed and never auto-migrated (Fable P2).
-      for (const badJson of ['{"accounts":[],"poolId":123}', '{"accounts":[],"poolId":""}', '{"accounts":[],"poolId":null}']) {
+      for (const badJson of [
+        '{"accounts":[],"poolId":123}',
+        '{"accounts":[],"poolId":""}',
+        '{"accounts":[],"poolId":null}',
+      ]) {
         handle.db
           .prepare("INSERT OR REPLACE INTO routing_settings (key, value_json) VALUES (?, ?)")
           .run("harnessPool:claude", badJson);
