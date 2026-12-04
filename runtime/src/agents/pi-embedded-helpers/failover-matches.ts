@@ -59,7 +59,6 @@ const ERROR_PATTERNS = {
     /server requested \d+(?:\.\d+)?s? retry delay/i,
     "model_cooldown",
     "auth_unavailable",
-    "all credentials for model",
     "individual quota reached",
     "exceeded your current quota",
     "resource has been exhausted",

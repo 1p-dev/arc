@@ -88,10 +88,10 @@ export function isProfileInCooldown(store: AuthProfileStore, profileId: string, 
   return !isAccountUsable(
     resolveAccountAvailability({
       stats: store.usageStats?.[profileId],
-      provider: store.profiles[profileId]?.provider,
+      provider: store.profiles?.[profileId]?.provider,
       profileId,
       operatorDisable: store.operatorDisabled?.[profileId],
-      credentialExpiresAt: credentialExpiryOf(store.profiles[profileId]),
+      credentialExpiresAt: credentialExpiryOf(store.profiles?.[profileId]),
       now: now ?? Date.now(),
     }),
   );
