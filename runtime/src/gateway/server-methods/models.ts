@@ -5,6 +5,8 @@ import {
   withAuthProfileStoreReadScope,
 } from "../../agents/auth-profiles/store.js";
 import { collectModelAvailabilityAnnotations } from "../../agents/availability-annotation.js";
+import { createBatchAvailabilityEvaluator, evaluateAvailability } from "../../agents/availability/evaluate.js";
+import type { AvailabilityVerdict } from "../../canon/availability-verdict.js";
 import { hasStaticProviderAuth } from "../../agents/model-auth.js";
 import { billingPhraseServingKind } from "../../agents/model-billing.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
@@ -66,10 +68,29 @@ const MODELS_LIST_CACHE_TTL_MS = 5_000;
 
 type ModelsListPayload = ReturnType<typeof listModels>;
 
+type WireModelVerdict = Pick<
+  AvailabilityVerdict,
+  "automatic" | "pickable" | "enabled" | "canBill" | "billingPhrase" | "reason" | "explanation" | "retryAt"
+>;
+
+function toWireModelVerdict(verdict: AvailabilityVerdict): WireModelVerdict {
+  return {
+    automatic: verdict.automatic,
+    pickable: verdict.pickable,
+    enabled: verdict.enabled,
+    canBill: verdict.canBill,
+    billingPhrase: verdict.billingPhrase,
+    reason: verdict.reason,
+    explanation: verdict.explanation,
+    ...(verdict.retryAt !== undefined ? { retryAt: verdict.retryAt } : {}),
+  };
+}
+
 type ModelsListCacheEntry = {
   catalog: ModelCatalogEntry[];
   cfg: PlayerOneConfig;
   agentDir: string;
+  poolId: string | undefined;
   catalogueRevision: number;
   catalogChangeGeneration: number;
   routingRevision: number;
@@ -116,12 +137,16 @@ function earliestAvailabilityUntil(payload: ModelsListPayload, now: number): num
     if (typeof until === "number" && Number.isFinite(until) && until > now && until < earliest) {
       earliest = until;
     }
+    const retryAt = model.verdict?.retryAt;
+    if (typeof retryAt === "number" && Number.isFinite(retryAt) && retryAt > now && retryAt < earliest) {
+      earliest = retryAt;
+    }
   }
   return earliest;
 }
 
 /** The models.list payload for the catalogue in hand: synchronous, so one read scope covers it. */
-function listModels(catalog: ModelCatalogEntry[], cfg: PlayerOneConfig, agentDir: string) {
+function listModels(catalog: ModelCatalogEntry[], cfg: PlayerOneConfig, agentDir: string, poolId?: string) {
   const { allowedCatalog } = buildAllowedModelSet({
     cfg,
     catalog,
@@ -181,12 +206,20 @@ function listModels(catalog: ModelCatalogEntry[], cfg: PlayerOneConfig, agentDir
       return null;
     }
   })();
+  const evaluateVerdict = createBatchAvailabilityEvaluator({
+    kind: "chat",
+    ...(poolId ? { poolId } : {}),
+    caller: "operator",
+    deps: { agentDir },
+  });
   const models = base.map((entry) => {
     const availability = availabilityFor(entry.provider, entry.id);
     const notRoutable = notRoutableFor(entry.provider, entry.id);
     const decision = decisionFor(entry.provider, entry.id, {
       off: availability?.state === "unavailable" && availability.source === "operator",
     });
+    const fullVerdict = evaluateVerdict({ provider: entry.provider, model: entry.id }, entry.name);
+    const verdict = toWireModelVerdict(fullVerdict);
     return {
       // A Player One AI plan row shows nothing that names or prices its real model (trust review of #782, P1-1).
       ...withoutPlanModelIdentity(withConfiguredEffort({ entry, cfg, catalog })),
@@ -196,6 +229,8 @@ function listModels(catalog: ModelCatalogEntry[], cfg: PlayerOneConfig, agentDir
       ...(notRoutable ? { notRoutable } : {}),
       billing: decision.billing,
       decidedBy: decision.decidedBy,
+      verdict,
+      off: !verdict.enabled,
       // Whether the row is a chat model: an image generator, a decision model or another specialist the catalogue
       // grades out of chat (`capabilities.chat: "unsupported"`) is not, and no page lists it as one.
       chatCapable: entry.capabilities?.chat !== "unsupported" && !isCuratedChatUnsupported(entry.provider, entry.id),
@@ -212,7 +247,7 @@ function listModels(catalog: ModelCatalogEntry[], cfg: PlayerOneConfig, agentDir
   return { models, ...(routers.length > 0 ? { routers } : {}) };
 }
 
-function listModelsCached(catalog: ModelCatalogEntry[]): ModelsListPayload {
+function listModelsCached(catalog: ModelCatalogEntry[], poolId?: string): ModelsListPayload {
   const cache = modelsListCache();
   const cfg = loadConfig();
   const agentDir = resolvePlayerOneCodingAgentDir();
@@ -232,6 +267,7 @@ function listModelsCached(catalog: ModelCatalogEntry[]): ModelsListPayload {
     cached.catalog === catalog &&
     cached.cfg === cfg &&
     cached.agentDir === agentDir &&
+    cached.poolId === poolId &&
     cached.catalogueRevision === catalogueRevision &&
     cached.catalogChangeGeneration === catalogChangeGeneration &&
     cached.routingRevision === routingRevision &&
@@ -245,7 +281,7 @@ function listModelsCached(catalog: ModelCatalogEntry[]): ModelsListPayload {
   const startedAt = Date.now();
   // Everything below is synchronous and asks the accounts store per provider and per row: one store for the
   // whole list (whole-scan audit, row 14).
-  const payload = withAuthProfileStoreReadScope(() => listModels(catalog, cfg, agentDir));
+  const payload = withAuthProfileStoreReadScope(() => listModels(catalog, cfg, agentDir, poolId));
   const finishedAt = Date.now();
   recordLoopHolder("rpc:models.list", finishedAt - startedAt);
   cache.buildCount += 1;
@@ -255,6 +291,7 @@ function listModelsCached(catalog: ModelCatalogEntry[]): ModelsListPayload {
       catalog,
       cfg,
       agentDir,
+      poolId,
       catalogueRevision: curatedCatalogueRevision(),
       catalogChangeGeneration: getCatalogChangeGeneration(),
       routingRevision: routingStoreRevision(),
@@ -286,7 +323,10 @@ export const modelsHandlers: GatewayRequestHandlers = {
     }
     try {
       const catalog = await context.loadGatewayModelCatalog();
-      const listed = listModelsCached(catalog);
+      const poolId = typeof (params as { poolId?: unknown } | undefined)?.poolId === "string"
+        ? ((params as { poolId: string }).poolId.trim() || undefined)
+        : undefined;
+      const listed = listModelsCached(catalog, poolId);
       respond(true, listed, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
@@ -335,10 +375,19 @@ export const modelsHandlers: GatewayRequestHandlers = {
       const cfg = loadConfig();
       const entry = catalog.find((e) => e.provider === provider && e.id === id);
       const model = entry
-        ? {
-            ...withoutPlanModelIdentity(withConfiguredEffort({ entry, cfg, catalog })),
-            ...withAuthProfileStoreReadScope(() => billingOf(provider, id)),
-          }
+        ? withAuthProfileStoreReadScope(() => {
+            const fullVerdict = evaluateAvailability(
+              { kind: "chat", modelRef: { provider, model: id }, caller: "operator" },
+              { modelLabel: entry.name },
+            );
+            const verdict = toWireModelVerdict(fullVerdict);
+            return {
+              ...withoutPlanModelIdentity(withConfiguredEffort({ entry, cfg, catalog })),
+              ...billingOf(provider, id),
+              verdict,
+              off: !verdict.enabled,
+            };
+          })
         : null;
       respond(true, { model }, undefined);
     } catch (err) {
