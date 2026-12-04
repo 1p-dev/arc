@@ -114,6 +114,14 @@ function isRealtimeCallLine(message: Record<string, unknown>): boolean {
   return typeof record === "object" && record !== null;
 }
 
+export function shouldCloseInterruptedTurnForAttempt(params: {
+  resumeFailedTurn?: boolean;
+  compactOnly?: unknown;
+  inputSystemEntry?: { type?: string };
+}): boolean {
+  return !params.resumeFailedTurn && !params.compactOnly && params.inputSystemEntry?.type !== "pre-compaction-check";
+}
+
 export function closeInterruptedTurnIfNeeded(
   sessionManager: InterruptedTurnSessionManager,
   options: { now?: number; resolveTimeZone?: () => string | undefined } = {},
