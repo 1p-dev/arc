@@ -363,7 +363,7 @@ describe("D-1204: paid extra usage on subscription sign-ins ('Plan, can cost ext
   });
 
   it("holds an unplaced virtual subscription (chat and gained non-chat kind) with an explicit pay_per_use override behind consent", () => {
-    const store = makeViaCodexStore();
+    const store = makeVirtualCodexStore();
     store.profiles["openai-codex:via:cliproxy:a6"] = {
       ...(store.profiles["openai-codex:via:cliproxy:a6"] as VirtualAccountCredential),
       servedKinds: ["chat", "image-description"],
@@ -427,7 +427,7 @@ describe("D-1204: paid extra usage on subscription sign-ins ('Plan, can cost ext
       }),
     ).toBe("free");
 
-    const store = makeViaCodexStore({ paidExtra: "on" });
+    const store = makeVirtualCodexStore({ paidExtra: "on" });
     store.accountYesSince = NOW - 60_000;
     store.accountPlace = { "openai-codex:via:cliproxy:a6": "routable" };
     store.ownerBilling = {
@@ -468,7 +468,7 @@ describe("D-1204: paid extra usage on subscription sign-ins ('Plan, can cost ext
       }).extraUsage,
     ).toBeUndefined();
 
-    const store = makeViaCodexStore({ paidExtra: "on" });
+    const store = makeVirtualCodexStore({ paidExtra: "on" });
     const applyTo = (target: AuthProfileStore) => async (opts: { updater: (s: AuthProfileStore) => boolean }) =>
       opts.updater(target) ? target : null;
 

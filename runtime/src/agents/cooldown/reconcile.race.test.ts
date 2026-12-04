@@ -12,7 +12,7 @@ const COOLDOWN = NOW + 7 * 24 * 60 * 60_000;
 const PROFILE_ID = "anthropic:default";
 
 afterEach(() => {
-  usageTesting.resetDepsForTests();
+  usageTesting.setDepsForTest(null);
   setCooldownEventSink(null);
   vi.restoreAllMocks();
 });
@@ -42,7 +42,7 @@ describe("clearProfileUsageAndRateLimitCooldowns lock-time guards", () => {
         },
       },
     };
-    usageTesting.setDepsForTests({
+    usageTesting.setDepsForTest({
       updateAuthProfileStoreWithLock: async ({ updater }) => (updater(freshOnDisk) ? freshOnDisk : null),
     });
 
@@ -70,7 +70,7 @@ describe("clearProfileUsageAndRateLimitCooldowns lock-time guards", () => {
         },
       },
     };
-    usageTesting.setDepsForTests({
+    usageTesting.setDepsForTest({
       updateAuthProfileStoreWithLock: async ({ updater }) => (updater(store) ? store : null),
     });
 
@@ -102,7 +102,7 @@ describe("clearProfileUsageAndRateLimitCooldowns lock-time guards", () => {
         },
       },
     };
-    usageTesting.setDepsForTests({
+    usageTesting.setDepsForTest({
       updateAuthProfileStoreWithLock: async ({ updater }) => (updater(store) ? store : null),
     });
     vi.spyOn(storeModule, "loadAuthProfileStoreForRuntime").mockReturnValue(store);
