@@ -25,7 +25,6 @@ import {
   resolveAgentProviderConnectedRefusal,
   resolveAgentModelCatalogueRefusal,
 } from "../agents/session-model-authority.js";
-import type { AvailabilityReasonCode } from "../canon/availability-verdict.js";
 import { normalizeGroupActivation } from "../auto-reply/group-activation.js";
 import {
   formatThinkingLevels,
@@ -37,6 +36,7 @@ import {
   reconcileThinkLevel,
   type ThinkLevel,
 } from "../auto-reply/thinking.js";
+import type { AvailabilityReasonCode } from "../canon/availability-verdict.js";
 import { applyCompactionSettingsPatch } from "../config/compaction-settings.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { CURRENT_PLAYER_ONE_SESSION_VERSION, isSessionLabelTaken, type SessionEntry } from "../config/sessions.js";
@@ -759,9 +759,7 @@ export async function applySessionsPatchToStore(params: {
           caller: patch.initiatedBy === "agent" ? "agent" : "operator",
           now,
         },
-        {
-          ...(candidateCatalogEntry?.name ? { modelLabel: candidateCatalogEntry.name } : {}),
-        },
+        candidateCatalogEntry?.name ? { modelLabel: candidateCatalogEntry.name } : undefined,
       );
       if (!isDefault) {
         const pinRefusal = resolveModelPinRefusal({

@@ -3,9 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Agent } from "@earendil-works/pi-agent-core";
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
-import { type ModelPinRefusal } from "../agents/model-selection.js";
 import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
-import type { AgentModelNotInCatalogueRefusal } from "../agents/session-model-authority.js";
 import { acquireSessionWriteLock } from "../agents/session-write-lock.js";
 import { REFUSAL_STAYS_SENTENCE } from "../canon/displacement.js";
 import {
@@ -20,7 +18,7 @@ import {
 import { recordLoopHolder } from "../infra/loop-holders.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { enqueueCommandInLane } from "../process/command-queue.js";
-import { formatModelFitRefusal, type ModelFitRefusal } from "../sessions/model-fit-check.js";
+import { formatModelFitRefusal } from "../sessions/model-fit-check.js";
 import {
   buildSystemEntryMessage,
   formatSystemEntryText,

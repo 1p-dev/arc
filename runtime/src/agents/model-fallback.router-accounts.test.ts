@@ -24,11 +24,7 @@ let resetFixture: FixtureModule["resetModelFallbackFixture"];
 const NOW = 1_796_165_000_000;
 const LIMIT_UNTIL = NOW + 2 * 60 * 60 * 1000;
 
-function makeVirtualProfile(
-  provider: string,
-  accountRef: string,
-  servedModels: string[],
-): VirtualAccountCredential {
+function makeVirtualProfile(provider: string, accountRef: string, servedModels: string[]): VirtualAccountCredential {
   return {
     type: "api_key",
     provider,
@@ -110,8 +106,14 @@ describe("runWithModelFallback – non-serving virtual accounts never mask a coo
         },
       },
       ownerBilling: {
-        "anthropic:cliproxy:a1": { default: { mode: "flat_rate", by: "operator", at: "2026-12-01T00:00:00Z" }, models: {} },
-        "anthropic:cliproxy:a2": { default: { mode: "flat_rate", by: "operator", at: "2026-12-01T00:00:00Z" }, models: {} },
+        "anthropic:cliproxy:a1": {
+          default: { mode: "flat_rate", by: "operator", at: "2026-12-01T00:00:00Z" },
+          models: {},
+        },
+        "anthropic:cliproxy:a2": {
+          default: { mode: "flat_rate", by: "operator", at: "2026-12-01T00:00:00Z" },
+          models: {},
+        },
       },
     };
     mockedEnsureAuthProfileStore.mockReturnValue(store);

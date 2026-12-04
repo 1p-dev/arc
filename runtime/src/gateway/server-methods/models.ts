@@ -6,7 +6,6 @@ import {
 } from "../../agents/auth-profiles/store.js";
 import { collectModelAvailabilityAnnotations } from "../../agents/availability-annotation.js";
 import { createBatchAvailabilityEvaluator, evaluateAvailability } from "../../agents/availability/evaluate.js";
-import type { AvailabilityVerdict } from "../../canon/availability-verdict.js";
 import { hasStaticProviderAuth } from "../../agents/model-auth.js";
 import { billingPhraseServingKind } from "../../agents/model-billing.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
@@ -21,6 +20,7 @@ import {
 import { providersStoreRevision } from "../../agents/providers/store.js";
 import { collectRoutedModelKeys } from "../../agents/routing/router.js";
 import { routingStoreRevision } from "../../agents/routing/store.js";
+import type { AvailabilityVerdict } from "../../canon/availability-verdict.js";
 import { withoutPlanModelIdentity } from "../../canon/player-one-plans.js";
 import { selectProviderTestModel } from "../../canon/test-model.js";
 import {
@@ -323,9 +323,10 @@ export const modelsHandlers: GatewayRequestHandlers = {
     }
     try {
       const catalog = await context.loadGatewayModelCatalog();
-      const poolId = typeof (params as { poolId?: unknown } | undefined)?.poolId === "string"
-        ? ((params as { poolId: string }).poolId.trim() || undefined)
-        : undefined;
+      const poolId =
+        typeof (params as { poolId?: unknown } | undefined)?.poolId === "string"
+          ? (params as { poolId: string }).poolId.trim() || undefined
+          : undefined;
       const listed = listModelsCached(catalog, poolId);
       respond(true, listed, undefined);
     } catch (err) {

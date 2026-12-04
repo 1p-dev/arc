@@ -6,11 +6,7 @@ import { saveAuthProfileStore } from "../../agents/auth-profiles.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { resolveAgentNotRoutablePinRefusal } from "../../agents/model-pin-approval.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../../agents/providers/store.js";
-import {
-  setAgentsMayAskOutsideRouting,
-  setModelSwitch,
-  setRoutingDbPathForTests,
-} from "../../agents/routing/store.js";
+import { setAgentsMayAskOutsideRouting, setModelSwitch, setRoutingDbPathForTests } from "../../agents/routing/store.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { applySessionsPatchToStore } from "../sessions-patch.js";
@@ -74,7 +70,7 @@ describe("models.list verdict & off annotations + truthful refusals (D-1203)", (
     seedAnthropicSubscriptionAndOpenAiApi();
     setModelSwitch("chat", "anthropic/claude-opus-5-5", "off");
 
-    let respondedPayload: { models?: Array<Record<string, unknown>> } | undefined;
+    let respondedPayload: { models?: Array<{ provider: string; id: string; [key: string]: unknown }> } | undefined;
     const ctx = {
       loadGatewayModelCatalog: async () => [
         { id: "claude-opus-5-5", name: "Claude Opus 5.5", provider: "anthropic" },
@@ -90,7 +86,7 @@ describe("models.list verdict & off annotations + truthful refusals (D-1203)", (
         expect(ok).toBe(true);
         respondedPayload = payload as { models?: Array<Record<string, unknown>> };
       },
-    } as Parameters<typeof modelsHandlers["models.list"]>[0]);
+    } as Parameters<(typeof modelsHandlers)["models.list"]>[0]);
 
     const byId = new Map((respondedPayload?.models ?? []).map((m) => [`${m.provider}/${m.id}`, m]));
 

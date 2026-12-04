@@ -36,13 +36,6 @@ import {
 import { migrateLegacyRoutingIntoStore } from "./migrate.js";
 import { builtInJob } from "./needs.js";
 import {
-  type CompiledPredicate,
-  compilePredicate,
-  matchesPredicate,
-  ROUTING_PREDICATE_PROVIDERS,
-  type RoutingContext,
-} from "./providers.js";
-import {
   type AccountPool,
   DEFAULT_ACCOUNT_POOL_ID,
   deriveProviderOrderFromPool,
@@ -50,8 +43,15 @@ import {
   readAgentPool,
   readDefaultAccountPool,
 } from "./pools-store.js";
-import { buildRouteDecisionFromRoute, type RouteDecision } from "./route-decision.js";
+import {
+  type CompiledPredicate,
+  compilePredicate,
+  matchesPredicate,
+  ROUTING_PREDICATE_PROVIDERS,
+  type RoutingContext,
+} from "./providers.js";
 import { assessModelForRole, isKnownRole } from "./roles.js";
+import { buildRouteDecisionFromRoute, type RouteDecision } from "./route-decision.js";
 import { skippedModelCause, skippedModelsProblem, type SkippedModel } from "./skipped-models.js";
 import {
   flagModelUnavailable,

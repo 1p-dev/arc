@@ -140,7 +140,12 @@ export function classifyProviderAccountFailure(error: unknown): ProviderAccountF
   };
 }
 
-function extractWireError(error: unknown, modelId: string | undefined, profileId: string, now: number): ProviderWireError {
+function extractWireError(
+  error: unknown,
+  modelId: string | undefined,
+  profileId: string,
+  now: number,
+): ProviderWireError {
   const described = describeFailoverError(error);
   const record = error && typeof error === "object" ? (error as Record<string, unknown>) : undefined;
   const headers =
@@ -155,7 +160,7 @@ function extractWireError(error: unknown, modelId: string | undefined, profileId
         : typeof record?.statusCode === "number"
           ? record.statusCode
           : undefined;
-  const msg = described.message || (error instanceof Error ? error.message : String(error ?? ""));
+  const msg = described.message || (error instanceof Error ? error.message : typeof error === "string" ? error : "");
   const networkError =
     status === undefined &&
     /\b(?:ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EHOSTUNREACH|fetch failed|network error|socket hang up)\b/i.test(
@@ -174,7 +179,12 @@ function extractWireError(error: unknown, modelId: string | undefined, profileId
 }
 
 function isTransient5xxWithoutLimit(error: unknown, verdict: ProviderAccountFailureVerdict): boolean {
-  if (verdict.genuineRateLimit || verdict.profileFailureReason === "auth" || verdict.profileFailureReason === "auth_permanent" || verdict.profileFailureReason === "billing") {
+  if (
+    verdict.genuineRateLimit ||
+    verdict.profileFailureReason === "auth" ||
+    verdict.profileFailureReason === "auth_permanent" ||
+    verdict.profileFailureReason === "billing"
+  ) {
     return false;
   }
   const status = describeFailoverError(error).status;
@@ -207,7 +217,12 @@ async function recordProviderAccountFailure(
         const wireErr = extractWireError(error, params.modelId, profileId, now);
         const modelServed = params.modelId
           ? cred.servedModels.some((entry) => entry.trim().toLowerCase() === params.modelId!.trim().toLowerCase()) ||
-            Boolean(cred.wireModelIds && Object.keys(cred.wireModelIds).some((k) => k.trim().toLowerCase() === params.modelId!.trim().toLowerCase()))
+            Boolean(
+              cred.wireModelIds &&
+              Object.keys(cred.wireModelIds).some(
+                (k) => k.trim().toLowerCase() === params.modelId!.trim().toLowerCase(),
+              ),
+            )
           : false;
         const classified = adapter.classifyError(
           {

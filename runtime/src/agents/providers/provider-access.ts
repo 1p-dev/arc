@@ -358,7 +358,11 @@ export function providerAccessStatus(
       excluded.add(profileId);
       continue;
     }
-    if (params.kind && Array.isArray(credential.servedKinds) && !credential.servedKinds.includes(accountUseOf(params.kind))) {
+    if (
+      params.kind &&
+      Array.isArray(credential.servedKinds) &&
+      !credential.servedKinds.includes(accountUseOf(params.kind))
+    ) {
       excluded.add(profileId);
     }
   }

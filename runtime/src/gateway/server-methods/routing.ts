@@ -3,12 +3,12 @@ import { modelKey } from "../../agents/model-key.js";
 import { jobAccount, modelRefFor, parseModelRef, resolveDefaultModelForAgent } from "../../agents/model-selection.js";
 import { chatRoutingContext } from "../../agents/routing/chat-context.js";
 import { routeModelChosenBy } from "../../agents/routing/chosen-by.js";
-import { buildRouteDecisionFromRoute } from "../../agents/routing/route-decision.js";
 import { diagnoseRoutingTable } from "../../agents/routing/diagnostics.js";
 import { emitRouteEvent } from "../../agents/routing/events.js";
 import { describeDefaultRules } from "../../agents/routing/needs.js";
 import { ROUTING_PREDICATE_PROVIDERS, type RoutingContext } from "../../agents/routing/providers.js";
 import { MODEL_ROLES } from "../../agents/routing/roles.js";
+import { buildRouteDecisionFromRoute } from "../../agents/routing/route-decision.js";
 import { primeRouterCatalog, resolveProviderFlagships, resolveRoute } from "../../agents/routing/router.js";
 import {
   activateRoute,

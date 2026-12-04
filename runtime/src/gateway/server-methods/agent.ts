@@ -6,11 +6,9 @@ import { openHarnessAgentChat } from "../../agents/agent-harness/open-chat.js";
 import { isRegisteredAgentId } from "../../agents/agent-scope.js";
 import { isAuthorizedAcpSession } from "../../agents/harness-permissions/index.js";
 import type { AgentInternalEvent } from "../../agents/internal-events.js";
-import type { ModelPinRefusal } from "../../agents/model-selection.js";
 import { readQueuedRun } from "../../agents/pi-embedded-runner/queued-runs.js";
 import { isEmbeddedPiRunActive } from "../../agents/pi-embedded-runner/runs.js";
 import { markGatewayEntry } from "../../agents/pi-embedded-runner/turn-timing.js";
-import type { AgentModelNotInCatalogueRefusal } from "../../agents/session-model-authority.js";
 import {
   resolveSessionOwnerAuthority,
   senderIsMcpHarness,
@@ -67,7 +65,6 @@ import {
   type InputProvenance,
 } from "../../sessions/input-provenance.js";
 import { placeJailedChatWebUploads } from "../../sessions/jailed-chat-web-uploads.js";
-import type { ModelFitRefusal } from "../../sessions/model-fit-check.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import { loadSessionMetaPoint } from "../../sessions/session-files.js";
 import { harnessModeOf } from "../../sessions/session-kind.js";

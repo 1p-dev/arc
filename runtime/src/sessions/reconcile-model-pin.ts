@@ -146,7 +146,9 @@ function persistRepinCas(params: {
       }
     })
     .catch((err) => {
-      log.warn(`repin persist for chat ${params.sessionKey} failed: ${err instanceof Error ? err.message : String(err)}`);
+      log.warn(
+        `repin persist for chat ${params.sessionKey} failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
     })
     .finally(() => {
       repinInFlight.delete(flightKey);
@@ -170,7 +172,10 @@ function persistTemporaryFallbackClear(params: {
         storePath: params.storePath,
         sessionKey: params.sessionKey,
         update: async (current) => {
-          if (!current.temporaryFallback?.active || current.temporaryFallback.pinnedModel !== params.expectedPinnedModel) {
+          if (
+            !current.temporaryFallback?.active ||
+            current.temporaryFallback.pinnedModel !== params.expectedPinnedModel
+          ) {
             return null;
           }
           return {

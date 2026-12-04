@@ -35,7 +35,8 @@ describe("reconcileSessionModelPin", () => {
       entry,
       cfg: {},
       deps: {
-        resolveMigratedModelRef: (ref) => (ref === "cliproxy/claude-opus-5-5" ? "anthropic/claude-opus-5-5" : undefined),
+        resolveMigratedModelRef: (ref) =>
+          ref === "cliproxy/claude-opus-5-5" ? "anthropic/claude-opus-5-5" : undefined,
         evaluate: () => makeVerdict({}),
       },
     });

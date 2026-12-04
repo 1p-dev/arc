@@ -307,4 +307,3 @@ describe("the session the compaction safeguard summarizes for", () => {
     expect(seenSessionKeys).toEqual(["agent:main:aa:chat"]);
   });
 });
-

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { isProfileModelInCooldown } from "../auth-profiles/model-cooldowns.js";
 import { resolveAuthProfileOrder } from "../auth-profiles/order.js";
 import { selectAuthProfile } from "../auth-profiles/select.js";
+import { saveAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import {
   clearVirtualAccountAdaptersForTests,
@@ -114,7 +115,8 @@ describe("cache-safe same-model failover (D-1203)", () => {
 
   it("records per-model Retry-After cooldown via adapter.classifyError and rotates immediately to next sibling account", async () => {
     const store = makeStore();
-    const now = 1_700_000_000_000;
+    saveAuthProfileStore(store, tempDir);
+    const now = Date.now();
     const retryAt = now + 120_000;
 
     writeAccountPool({
@@ -228,9 +230,7 @@ describe("cache-safe same-model failover (D-1203)", () => {
         };
       },
       connectionHealth: (_connId, ts = Date.now()) =>
-        holdUntil > ts
-          ? { healthy: false, reason: "connection_unreachable", until: holdUntil }
-          : { healthy: true },
+        holdUntil > ts ? { healthy: false, reason: "connection_unreachable", until: holdUntil } : { healthy: true },
     };
     registerVirtualAccountAdapter(fakeAdapter);
 

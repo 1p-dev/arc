@@ -79,7 +79,10 @@ export function buildRouteDecisionFromRoute(params: {
   autoPendingFirstTurn?: boolean;
 }): RouteDecision | undefined {
   const { route } = params;
-  const poolName = params.poolName?.trim() || (route.source !== "none" ? route.poolName?.trim() : undefined) || DEFAULT_ACCOUNT_POOL_NAME;
+  const poolName =
+    params.poolName?.trim() ||
+    (route.source !== "none" ? route.poolName?.trim() : undefined) ||
+    DEFAULT_ACCOUNT_POOL_NAME;
 
   if (route.source === "none") {
     return undefined;
@@ -138,7 +141,10 @@ export function buildSessionRouteDecision(params: {
   effort?: string;
 }): RouteDecision | undefined {
   const { entry, route } = params;
-  const poolName = params.poolName?.trim() || (route && route.source !== "none" ? route.poolName?.trim() : undefined) || DEFAULT_ACCOUNT_POOL_NAME;
+  const poolName =
+    params.poolName?.trim() ||
+    (route && route.source !== "none" ? route.poolName?.trim() : undefined) ||
+    DEFAULT_ACCOUNT_POOL_NAME;
   const pinnedModel = entry?.modelOverride?.trim();
   const pinnedProvider = entry?.providerOverride?.trim();
 
@@ -194,8 +200,16 @@ export function buildSessionRouteDecision(params: {
       effectiveModel: {
         provider: route.primary.provider,
         model: route.primary.model,
-        ...(modelLabel ? { label: modelLabel } : base.effectiveModel?.label ? { label: base.effectiveModel.label } : {}),
-        ...(params.effort ? { effort: params.effort } : base.effectiveModel?.effort ? { effort: base.effectiveModel.effort } : {}),
+        ...(modelLabel
+          ? { label: modelLabel }
+          : base.effectiveModel?.label
+            ? { label: base.effectiveModel.label }
+            : {}),
+        ...(params.effort
+          ? { effort: params.effort }
+          : base.effectiveModel?.effort
+            ? { effort: base.effectiveModel.effort }
+            : {}),
       },
     };
   }

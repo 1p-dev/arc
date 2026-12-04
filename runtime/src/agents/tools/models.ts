@@ -133,7 +133,7 @@ function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
 }
 function err(code: string, message: string, extra?: Record<string, unknown>) {
-  return { status: "error", error: code, message, ...(extra ?? {}) };
+  return { status: "error", error: code, message, ...extra };
 }
 
 /** Shape of entries returned by the `models.list` runtime RPC. */
@@ -886,7 +886,7 @@ async function gatePinOutsideRouting(params: {
   const row = { provider: params.model.provider, model: params.model.id };
   const availVerdict = evaluateAvailability(
     { kind: "chat", modelRef: row, caller: "agent" },
-    { ...(params.model.name ? { modelLabel: params.model.name } : {}) },
+    params.model.name ? { modelLabel: params.model.name } : undefined,
   );
   if (
     !availVerdict.enabled &&
@@ -914,10 +914,14 @@ async function gatePinOutsideRouting(params: {
   });
   if (choice.outcome === "refused") {
     return {
-      answer: err("outside_routing_off", outsideRoutingSwitchOffRefusal(`Model "${params.ref}"`, { canBill: knownCanBill }), {
-        reason: availVerdict.reason,
-        ...(knownCanBill !== undefined ? { canBill: knownCanBill } : {}),
-      }),
+      answer: err(
+        "outside_routing_off",
+        outsideRoutingSwitchOffRefusal(`Model "${params.ref}"`, { canBill: knownCanBill }),
+        {
+          reason: availVerdict.reason,
+          ...(knownCanBill !== undefined ? { canBill: knownCanBill } : {}),
+        },
+      ),
     };
   }
   const warning = outsideRoutingWarning({

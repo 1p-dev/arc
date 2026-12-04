@@ -24,6 +24,7 @@
 // no part calls a provider on a key from the environment.
 
 import type { Api, Model } from "@earendil-works/pi-ai";
+import { profilesRefusingModel } from "../canon/model-account-refusal.js";
 import {
   attemptProviderDispatch,
   type ProviderResultAssessment,
@@ -38,13 +39,12 @@ import {
   selectAuthProfile,
 } from "./auth-profiles.js";
 import { attemptOAuthRefreshRescue } from "./auth-profiles/oauth-refresh-rescue.js";
+import { virtualProfilesNotServingModel } from "./auth-profiles/virtual-account-fields.js";
 import {
   classifyProviderAccountFailure,
   createProviderAccountFailureReporter,
 } from "./cooldown/provider-account-failure.js";
 import { describeFailoverError, FailoverError } from "./failover-error.js";
-import { profilesRefusingModel } from "../canon/model-account-refusal.js";
-import { virtualProfilesNotServingModel } from "./auth-profiles/virtual-account-fields.js";
 import { getApiKeyForModel } from "./model-auth.js";
 
 // Injected rather than imported directly at each call site, matching

@@ -9,11 +9,7 @@ import { evaluateAvailability } from "../availability/evaluate.js";
 import { accountsServeModel } from "../providers/github-copilot-models.js";
 import { noteNeedsOk } from "./consent-held.js";
 import { isTurnedOff, type KindRow, type ListedKind, type KindStoredLists } from "./kind-resolver.js";
-import {
-  DEFAULT_ACCOUNT_POOL_ID,
-  deriveProviderOrderFromPool,
-  readAccountPool,
-} from "./pools-store.js";
+import { DEFAULT_ACCOUNT_POOL_ID, deriveProviderOrderFromPool, readAccountPool } from "./pools-store.js";
 import { readKindLists, readOperatorIgnoredModelKeys, readRoutingTable } from "./store.js";
 
 /**

@@ -28,13 +28,13 @@ import {
   resolveAuthStorePathForDisplay,
 } from "./auth-profiles.js";
 import { AccountKeptOutError, type AccountUse } from "./auth-profiles/routability.js";
+import { virtualAccountServesModel, virtualProfilesNotServingModel } from "./auth-profiles/virtual-account-fields.js";
 import { bedrockHostCredentialsEnabled, detectAwsCredentialSource } from "./aws-credentials.js";
 import { FailoverError } from "./failover-error.js";
 import { resolveHostCloudCredential } from "./host-cloud-credentials.js";
 import { CUSTOM_LOCAL_AUTH_MARKER, isNonSecretApiKeyMarker, OLLAMA_LOCAL_AUTH_MARKER } from "./model-auth-markers.js";
 import { normalizeProviderId } from "./model-selection.js";
 import { mayServePlanRow } from "./providers/player-one-plan-in-use.js";
-import { virtualAccountServesModel, virtualProfilesNotServingModel } from "./auth-profiles/virtual-account-fields.js";
 import { assertSignInDestination } from "./providers/sign-in-destination.js";
 import {
   TEST_HARNESS_API_KEY,
