@@ -60,8 +60,6 @@ function makeStore(): AuthProfileStore {
         type: "machine",
         provider: "google-antigravity",
         nodeId: "node-pc",
-        nodeName: "PC",
-        harness: "antigravity",
         status: "signed-in",
         statusAt: NOW,
       },

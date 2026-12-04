@@ -111,8 +111,6 @@ function migratedProfiles(): Record<string, unknown> {
       type: "machine",
       provider: "google-antigravity",
       nodeId: "node-pc",
-      nodeName: "PC",
-      harness: "antigravity",
       status: "signed-in",
       statusAt: NOW,
     },

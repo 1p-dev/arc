@@ -467,8 +467,6 @@ describe("provider-usage via virtual account delegation", () => {
               type: "machine",
               provider: "google-antigravity",
               nodeId: "node-pc",
-              nodeName: "PC",
-              harness: "antigravity",
               status: "signed-in",
               statusAt: Date.parse("2026-12-04T09:16:00Z"),
             },
