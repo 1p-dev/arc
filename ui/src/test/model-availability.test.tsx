@@ -569,7 +569,7 @@ describe("every order row shows how it bills", () => {
 
   it("taking a model out of the order is a minus, labelled Remove from order, not a bin", () => {
     render(<ModelRoutingEditor modelList={["openai/gpt-6-sol"]} onChange={vi.fn()} connectedModels={[]} />);
-    const button = screen.getByRole("button", { name: "Remove from order: gpt-6-sol" });
+    const button = screen.getByRole("button", { name: "Remove from order: GPT 6 SOL" });
     expect(button).toHaveAttribute("title", "Remove from order");
     expect(button.querySelector("svg.lucide-minus")).not.toBeNull();
     expect(button.querySelector("svg.lucide-trash-2")).toBeNull();

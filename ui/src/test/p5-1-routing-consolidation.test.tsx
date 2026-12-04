@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_NAV } from "@/components/nav/nav-tree";
+import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
 import { buildWhatDecidesTrace } from "@/components/settings/what-decides-trace";
 import {
   OTHER_USES_TABS,
@@ -45,6 +46,7 @@ const state = vi.hoisted(() => ({
   purposes: null as ModelPurposes | null,
   purposesError: null as string | null,
   routingTable: {
+    default: { models: ["anthropic/claude-opus-5-5[high]", "openai/gpt-5.3"] },
     rules: [
       {
         id: "rule-studio",
@@ -371,10 +373,35 @@ describe("P5-1: What decides? 6-step resolution trace", () => {
     expect(container.querySelector('[data-trace-step="rule"]')?.getAttribute("data-trace-state")).toBe("won");
     expect(container.querySelector("[data-what-decides-skipped]")?.textContent).toContain("Accounts set to only when you pick them");
 
+    // Default order rows display human model names matching "What decides?" (never raw IDs)
+    const defaultSection = container.querySelector('[data-routing-section="default-strategy"]') as HTMLElement;
+    const defaultRows = [...defaultSection.querySelectorAll("[data-routing-row]")].map((el) => el.textContent ?? "");
+    expect(defaultRows.join(" | ")).toContain("Claude Opus 5.5");
+    expect(defaultRows.join(" | ")).toContain("GPT 5.3");
+    expect(defaultRows.join(" | ")).not.toContain("claude-opus-5-5");
+    expect(defaultRows.join(" | ")).not.toContain("gpt-5.3");
+
     // Selecting a session pin immediately updates Step 1 to Won
     const pinSelect = container.querySelector("[data-simulate-pin-select]") as HTMLSelectElement;
     fireEvent.change(pinSelect, { target: { value: "anthropic/claude-opus-5-5" } });
     expect(container.querySelector('[data-trace-step="session_pin"]')?.getAttribute("data-trace-state")).toBe("won");
+  });
+
+  it("formats Default order rows via displayModelName even when connectedModels has not resolved the model", () => {
+    const { container } = render(
+      <ModelRoutingEditor
+        modelList={["anthropic/claude-opus-5-5[high]", "openai-codex/gpt-5.3"]}
+        onChange={vi.fn()}
+        connectedModels={[]}
+        connectedProviders={[]}
+      />,
+    );
+    const opusRow = container.querySelector('[data-routing-row="anthropic/claude-opus-5-5"]') as HTMLElement;
+    const gptRow = container.querySelector('[data-routing-row="openai-codex/gpt-5.3"]') as HTMLElement;
+    expect(opusRow).toHaveTextContent("Claude Opus 5.5");
+    expect(opusRow.textContent).not.toContain("claude-opus-5-5");
+    expect(gptRow).toHaveTextContent("GPT 5.3");
+    expect(gptRow.textContent).not.toContain("gpt-5.3");
   });
 });
 

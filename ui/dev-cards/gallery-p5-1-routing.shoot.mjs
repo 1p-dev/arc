@@ -19,6 +19,7 @@ const { chromium } = require("@playwright/test");
 
 const base = process.argv[2] ?? "http://127.0.0.1:3443";
 const out = process.argv[3] ?? "shots";
+const filter = process.argv[4] ?? process.env.P5_1_SHOT_FILTER ?? "";
 mkdirSync(out, { recursive: true });
 
 const browser = await chromium.launch({ args: ["--no-first-run", "--disable-gpu"] });
@@ -40,13 +41,22 @@ const SHOTS = [
       ["mobile", 390, 844, true],
     ],
     fullPage: true,
-    assert: (text) => {
+    assert: (text, pageInfo) => {
       const errs = [];
       if (!text.includes("What decides?")) errs.push("Missing 'What decides?' heading");
       if (!text.includes("Session pin")) errs.push("Missing Session pin step");
       if (!text.includes("Pool account order")) errs.push("Missing Pool account order step");
       if (text.includes("pool-studio-8811")) errs.push("Leaked raw pool ID");
       if (/via:cliproxy/i.test(text)) errs.push("Leaked via:cliproxy ID");
+      if (!pageInfo.defaultOrderText.includes("Claude Opus 5.5")) {
+        errs.push(`Default order missing 'Claude Opus 5.5' (got: ${pageInfo.defaultOrderText})`);
+      }
+      if (!pageInfo.defaultOrderText.includes("GPT 5.3")) {
+        errs.push(`Default order missing 'GPT 5.3' (got: ${pageInfo.defaultOrderText})`);
+      }
+      if (pageInfo.defaultOrderText.includes("claude-opus-5-5") || pageInfo.defaultOrderText.includes("gpt-5.3")) {
+        errs.push(`Default order showed raw model id: ${pageInfo.defaultOrderText}`);
+      }
       return errs;
     },
   },
@@ -111,6 +121,8 @@ let totalErrors = 0;
 for (const theme of ["light", "dark"]) {
   for (const shot of SHOTS) {
     for (const [sizeName, width, height, touch] of shot.sizes) {
+      const file = `${shot.name}-${sizeName}-${theme}.png`;
+      if (filter && !file.includes(filter)) continue;
       const context = await (touch ? phoneBrowser : browser).newContext({
         viewport: { width, height },
         hasTouch: touch,
@@ -132,10 +144,14 @@ for (const theme of ["light", "dark"]) {
       await page.waitForTimeout(350);
       await page.evaluate(() => document.fonts.ready);
 
-      const text = await page.evaluate(() => document.body.innerText ?? "");
-      errors.push(...shot.assert(text));
+      const pageInfo = await page.evaluate(() => {
+        const text = document.body.innerText ?? "";
+        const rows = [...document.querySelectorAll('[data-routing-section="default-strategy"] [data-routing-row]')];
+        const defaultOrderText = rows.map((el) => el.textContent ?? "").join(" | ");
+        return { text, defaultOrderText };
+      });
+      errors.push(...shot.assert(pageInfo.text, pageInfo));
 
-      const file = `${shot.name}-${sizeName}-${theme}.png`;
       await page.screenshot({ path: path.join(out, file), fullPage: shot.fullPage });
       console.log(JSON.stringify({ shot: file, route: shot.route, theme, size: sizeName, errors }));
       totalErrors += errors.length;
