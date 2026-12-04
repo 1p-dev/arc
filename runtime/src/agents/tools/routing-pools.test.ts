@@ -20,7 +20,8 @@ const CLIENT_X: AccountPool = {
 
 describe("routing tool pool actions & cross-payer confirm guard", () => {
   it("assigns a pool inside project.allowedPools immediately without raising a card", async () => {
-    const rpc = vi.fn(async <T>() => ({ ok: true }) as unknown as T);
+    const rpcMock = vi.fn(async () => ({ ok: true }));
+    const rpc = rpcMock as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["rpc"]>;
     const askAccess = vi.fn();
 
     const res = await runRoutingPoolAction(
@@ -41,7 +42,7 @@ describe("routing tool pool actions & cross-payer confirm guard", () => {
     );
 
     expect(res).toMatchObject({ status: "ok", scope: "session", poolId: "studio", poolName: "Studio Pool" });
-    expect(rpc).toHaveBeenCalledWith("sessions.patch", {
+    expect(rpcMock).toHaveBeenCalledWith("sessions.patch", {
       key: "agent:main:aa:chat-1",
       poolId: "studio",
       poolAssignedBy: "agent",

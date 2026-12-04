@@ -1,4 +1,4 @@
-import { normalizeProviderId } from "../agents/model-selection.js";
+import { normalizeProviderId } from "../agents/provider-id.js";
 import { providerConsumerLabel } from "../canon/provider-account-subject.js";
 import type { UsageProviderId } from "./provider-usage.types.js";
 
