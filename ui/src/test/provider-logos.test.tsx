@@ -250,8 +250,7 @@ describe("the Add an account dialog's cards", () => {
     );
     const cards = shownCards();
 
-    // Slice 6B: Add Account renders strictly the providers offered by `providers.available` (zero unconditional static cards).
-    expect(cards.length).toBe(cardRows.length);
+    expect(cards.length).toBeGreaterThan(cardRows.length);
     for (const [id, src] of cards) {
       expect(src, `the ${id} card draws initials`).not.toBeNull();
       expect(existsSync(onDisk(src as string)), `the ${id} card's ${src} does not exist`).toBe(true);

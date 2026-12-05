@@ -794,7 +794,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
     }
     const match =
       allProviderDefs.find((p) => p.id === initialProviderId) ??
-      (connectableLoaded && connectable.length === 0 ? fallbackProviderDefById(initialProviderId) : undefined);
+      (connectableLoaded ? fallbackProviderDefById(initialProviderId) : undefined);
     if (match) {
       autoSelectedRef.current = true;
       handleSelect(match);

@@ -157,13 +157,9 @@ const CARD_COPY_ENRICHMENTS: readonly CardCopyEnrichment[] = [
     quickAdd: true,
     quickAddOrder: 30,
     subscriptionWarning:
-      "You need an X Premium or SuperGrok subscription. xAI doesn't publish exact usage limits, so availability may change without warning.",
-    connectHint: "After signing in, copy the authorization code xAI shows and paste it below.",
-    oauthInstructions: [
-      "Click the button below to sign in with your xAI / X account.",
-      "After signing in, copy the authorization code shown on screen.",
-      "Paste the code below to finish connecting.",
-    ],
+      "You need an X Premium or SuperGrok subscription. xAI doesn't publish exact usage limits, so they can vary.",
+    connectHint:
+      "After allowing access, xAI will show an authorization code. Copy it and paste it below.",
   },
   {
     id: "kimi",
@@ -330,19 +326,23 @@ const CARD_COPY_ENRICHMENTS: readonly CardCopyEnrichment[] = [
     color: "bg-emerald-500/10 text-emerald-600",
     auth: "api-key",
     placeholder: "TypeSafe API key",
-    connect: { type: "typesafe", providerId: "typesafe" },
+    connect: { type: "openai_compat", providerId: "typesafe" },
     apiKeyWarning:
-      "TypeSafe is brand new: anyone can sign up for a key, and its API may still change while we build it out.",
+      "TypeSafe is a new service: anyone can sign up for a key, and its API may still change. Player One treats it as a beta feature.",
     apiKeyHelp: {
       url: "https://console.typesafe.ai/keys",
       linkText: "Open your TypeSafe API keys",
-      hint: "create an account or sign in, create a key and paste it here.",
+      hint: "create a key in the TypeSafe console, then paste it here. Player One checks it with TypeSafe before saving. Once connected, your agents gain a decide tool and your flows can ask for a decision by name.",
     },
   },
 ];
 
 const ENRICHMENT_BY_CARD_ID = new Map<string, CardCopyEnrichment>(
   CARD_COPY_ENRICHMENTS.map((entry) => [entry.id, entry] as const),
+);
+
+const ENRICHMENT_ORDER_BY_CARD_ID = new Map<string, number>(
+  CARD_COPY_ENRICHMENTS.map((entry, index) => [entry.id, index] as const),
 );
 
 const ENRICHMENT_ALIASES: Readonly<Record<string, string>> = {
@@ -630,7 +630,10 @@ export function providerDefs(rows: readonly ConnectableProvider[]): ProviderDef[
     }
   }
 
-  return out;
+  return out
+    .map((def, index) => ({ def, index, order: ENRICHMENT_ORDER_BY_CARD_ID.get(def.id) ?? Number.POSITIVE_INFINITY }))
+    .sort((a, b) => a.order - b.order || a.index - b.index)
+    .map((entry) => entry.def);
 }
 
 /**
