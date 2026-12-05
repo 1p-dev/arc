@@ -235,10 +235,34 @@ export function resolveAvailableProviders(params: {
     }
     attachmentAuthKindsByProvider.set(normalized, existing);
   };
+  const pluginsConfig = normalizePluginsConfig(compatConfig?.plugins);
+  // Skip any bundled entry overridden by a same-id `operatorExtension` or
+  // explicit `config` load-path plugin; a tenant plugin (workspace/global or
+  // distinct id) registering a bundled provider id never hides the bundled entry.
+  const overriddenBundledIds = new Set(
+    activeNonBundled.filter((plugin) => plugin.origin === "config").map((plugin) => plugin.id),
+  );
+  const orderedBundledAttachments = registry.plugins
+    .filter(
+      (plugin) =>
+        plugin.origin === "bundled" &&
+        !overriddenBundledIds.has(plugin.id) &&
+        (plugin.providerAttachments?.length ?? 0) > 0 &&
+        resolveEffectiveEnableState({
+          id: plugin.id,
+          origin: plugin.origin,
+          config: pluginsConfig,
+          rootConfig: compatConfig,
+          enabledByDefault: plugin.enabledByDefault,
+        }).enabled,
+    )
+    .toSorted((left, right) => left.id.localeCompare(right.id));
   const orderedOperatorAttachments = activeNonBundled
     .filter((plugin) => plugin.operatorExtension === true && (plugin.providerAttachments?.length ?? 0) > 0)
     .toSorted((left, right) => left.id.localeCompare(right.id));
-  for (const plugin of orderedOperatorAttachments) {
+  // Bundled attachments apply first, then operator attachments so mounted
+  // operator packs cleanly override bundled cards/UI metadata on collision.
+  for (const plugin of [...orderedBundledAttachments, ...orderedOperatorAttachments]) {
     const declaredTargets = new Set((plugin.providerAttachments ?? []).map((id) => normalizeProviderId(id)));
     for (const choice of plugin.providerAuthChoices ?? []) {
       const normalized = normalizeProviderId(choice.provider);
@@ -307,7 +331,7 @@ export function resolveAvailableProviders(params: {
       logger: createPluginLoaderLogger(log),
     });
     for (const attachmentEntry of loadedRegistry.providerAttachments ?? []) {
-      if (attachmentEntry.operatorExtension === true) {
+      if (attachmentEntry.operatorExtension === true || attachmentEntry.origin === "bundled") {
         addAttachmentAuthKinds(
           attachmentEntry.attachment.providerId,
           (attachmentEntry.attachment.auth ?? []).map((method) => method.kind),
@@ -353,18 +377,9 @@ export function resolveAvailableProviders(params: {
         };
       });
   }
-  // Only skip a bundled entry for an explicit operator `providerReplaces` or a
-  // same-id `config` override; a tenant plugin (workspace/global or distinct id)
-  // registering a bundled provider id must never hide the bundled entry.
-  const configOverrideIds = new Set(
-    activeNonBundled
-      .filter((plugin) => plugin.origin === "config" && plugin.operatorExtension !== true)
-      .map((plugin) => plugin.id),
-  );
-  const pluginsConfig = normalizePluginsConfig(compatConfig?.plugins);
   const bundled: AvailableProviderEntry[] = [];
   for (const plugin of registry.plugins) {
-    if (plugin.origin !== "bundled" || !plugin.providerLabels || configOverrideIds.has(plugin.id)) {
+    if (plugin.origin !== "bundled" || !plugin.providerLabels || overriddenBundledIds.has(plugin.id)) {
       continue;
     }
     const enabled = resolveEffectiveEnableState({

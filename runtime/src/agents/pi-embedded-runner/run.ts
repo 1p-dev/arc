@@ -54,6 +54,7 @@ import {
   resolveProfilesUnavailableReason,
   selectAuthProfile,
 } from "../auth-profiles.js";
+import { formatMissingExtensionError, isAbsentDirectSubscriptionProfile } from "../auth-profiles/extension-ready.js";
 import { attemptOAuthRefreshRescue } from "../auth-profiles/oauth-refresh-rescue.js";
 import { isProfileUnavailableForModel } from "../auth-profiles/order.js";
 import { placeMovingSession } from "../auth-profiles/place-moving-session.js";
@@ -105,7 +106,7 @@ import {
   type ResolvedProviderAuth,
 } from "../model-auth.js";
 import { noConnectedProviderFailure } from "../model-fallback-failure.js";
-import { resolveRunModelRef } from "../model-selection.js";
+import { normalizeProviderIdForAuth, resolveRunModelRef } from "../model-selection.js";
 import { ensurePlayerOneModelsJson } from "../models-config.js";
 import {
   describeOutputSpentOnThinking,
@@ -141,7 +142,7 @@ import {
   reloadPlayerOnePlanAccount,
 } from "../providers/player-one-plan-refusal.js";
 import { providerDisplayName } from "../providers/provider-issue.js";
-import { isHardPoolFenceId } from "../routing/pools-store.js";
+import { isHardPoolFenceId, readAccountPool } from "../routing/pools-store.js";
 import { holdRunOperatorText, operatorTextOfRun } from "../run-operator-text.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
 import { withSessionPassOnMark } from "../tools/policy/inside-session.js";
@@ -819,9 +820,32 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               (allowedProfileIds === undefined || allowedProfileIds.includes(preferredProfileId))
                 ? [preferredProfileId]
                 : undefined;
+            const preferredInActivePool = (() => {
+              if (!preferredProfileId || !hasHardPoolFence || !activePoolId) {
+                return true;
+              }
+              try {
+                const pool = readAccountPool(activePoolId);
+                return Boolean(pool?.accountOrder.includes(preferredProfileId));
+              } catch {
+                return false;
+              }
+            })();
+            const preferredAbsentDirectSubCred =
+              preferredProfileId &&
+              preferredInActivePool &&
+              (allowedProfileIds === undefined || allowedProfileIds.includes(preferredProfileId)) &&
+              isAbsentDirectSubscriptionProfile(
+                authStore.profiles?.[preferredProfileId],
+                normalizeProviderIdForAuth(provider),
+              )
+                ? authStore.profiles[preferredProfileId]
+                : undefined;
             let allProfileCandidates: string[];
             let poolFenced = false;
-            if (hasHardPoolFence) {
+            if (preferredAbsentDirectSubCred) {
+              allProfileCandidates = [];
+            } else if (hasHardPoolFence) {
               const fenced = resolveAuthProfileOrderForUse({
                 cfg: params.config,
                 store: authStore,
@@ -1269,6 +1293,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 model: runtimeModel,
                 cfg: params.config,
                 profileId: candidate,
+                ...(candidate === undefined && (effectivePreferredProfileId ?? preferredProfileId)
+                  ? { preferredProfile: effectivePreferredProfileId ?? preferredProfileId }
+                  : {}),
+                ...(candidate === undefined ? { routableFor: "chat" as const } : {}),
                 ...(activePoolId ? { poolId: activePoolId } : {}),
                 ...(allowedProfileIds !== undefined ? { allowedProfiles: allowedProfileIds } : {}),
                 store: authStore,
@@ -1400,6 +1428,15 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               }
             };
             const resolveUsableProfile = async (): Promise<AccountSelection | null> => {
+              if (preferredAbsentDirectSubCred && preferredProfileId) {
+                throw new FailoverError(formatMissingExtensionError(preferredAbsentDirectSubCred, preferredProfileId), {
+                  reason: "auth_permanent",
+                  code: "extension_not_installed",
+                  provider,
+                  model: modelId,
+                  profileId: preferredProfileId,
+                });
+              }
               if (!hasAuthProfiles) {
                 if (allowedProfileIds !== undefined || hasHardPoolFence || poolFenced) {
                   throwAuthProfileFailover({

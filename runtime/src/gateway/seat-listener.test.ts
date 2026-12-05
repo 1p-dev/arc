@@ -13,6 +13,7 @@ import http from "node:http";
 import net from "node:net";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import openaiCodexPlugin from "../../extensions/openai-codex/index.js";
 import openaiPlugin from "../../extensions/openai/index.js";
 import { useBundledProviderPlugins } from "../../test/helpers/bundled-provider-plugins.js";
 import type { PlayerOneConfig } from "../config/types.player-one.js";
@@ -46,7 +47,7 @@ vi.mock("../plugins/providers.runtime.js", async (importOriginal) =>
     await importOriginal<typeof import("../plugins/providers.runtime.js")>(),
   ),
 );
-useBundledProviderPlugins([openaiPlugin]);
+useBundledProviderPlugins([openaiPlugin, openaiCodexPlugin]);
 
 let config: PlayerOneConfig = {};
 let server: http.Server | undefined;

@@ -1,4 +1,5 @@
 import amazonBedrockPlugin from "../../../extensions/amazon-bedrock/index.js";
+import anthropicSubscriptionPlugin from "../../../extensions/anthropic-subscription/index.js";
 import anthropicPlugin from "../../../extensions/anthropic/index.js";
 import byteplusPlugin from "../../../extensions/byteplus/index.js";
 import chutesPlugin from "../../../extensions/chutes/index.js";
@@ -11,6 +12,7 @@ import elevenLabsPlugin from "../../../extensions/elevenlabs/index.js";
 import falPlugin from "../../../extensions/fal/index.js";
 import githubCopilotPlugin from "../../../extensions/github-copilot/index.js";
 import googleAntigravityPlugin from "../../../extensions/google-antigravity/index.js";
+import googleGeminiCliPlugin from "../../../extensions/google-gemini-cli/index.js";
 import googlePlugin from "../../../extensions/google/index.js";
 import groqPlugin from "../../../extensions/groq/index.js";
 import huggingFacePlugin from "../../../extensions/huggingface/index.js";
@@ -23,6 +25,7 @@ import modelStudioPlugin from "../../../extensions/modelstudio/index.js";
 import moonshotPlugin from "../../../extensions/moonshot/index.js";
 import nvidiaPlugin from "../../../extensions/nvidia/index.js";
 import ollamaPlugin from "../../../extensions/ollama/index.js";
+import openAICodexPlugin from "../../../extensions/openai-codex/index.js";
 import openAIPlugin from "../../../extensions/openai/index.js";
 import opencodeGoPlugin from "../../../extensions/opencode-go/index.js";
 import opencodePlugin from "../../../extensions/opencode/index.js";
@@ -37,12 +40,15 @@ import venicePlugin from "../../../extensions/venice/index.js";
 import vercelAiGatewayPlugin from "../../../extensions/vercel-ai-gateway/index.js";
 import vllmPlugin from "../../../extensions/vllm/index.js";
 import volcenginePlugin from "../../../extensions/volcengine/index.js";
+import xaiSubscriptionPlugin from "../../../extensions/xai-subscription/index.js";
 import xaiPlugin from "../../../extensions/xai/index.js";
 import xiaomiPlugin from "../../../extensions/xiaomi/index.js";
 import zaiPlugin from "../../../extensions/zai/index.js";
 import { bundledWebSearchPluginRegistrations } from "../../bundled-web-search-registry.js";
 import { createCapturedPluginRegistration } from "../captured-registration.js";
 import { resolvePluginProviders } from "../provider-auth-choice.runtime.js";
+import { composeEffectiveProviders } from "../provider-composition.js";
+import type { PluginProviderAttachmentRegistration, PluginProviderRegistration } from "../registry.js";
 import type {
   AnyAgentTool,
   ImageGenerationProviderPlugin,
@@ -93,11 +99,12 @@ const bundledMediaUnderstandingPlugins: RegistrablePlugin[] = [
   minimaxPlugin,
   mistralPlugin,
   moonshotPlugin,
+  openAICodexPlugin,
   openAIPlugin,
   zaiPlugin,
 ];
 
-const bundledImageGenerationPlugins: RegistrablePlugin[] = [falPlugin, googlePlugin, openAIPlugin];
+const bundledImageGenerationPlugins: RegistrablePlugin[] = [falPlugin, googlePlugin, openAICodexPlugin, openAIPlugin];
 
 /** The names a registered tool goes by: a tool's own, or those a factory declares in its options. */
 function registeredToolNames(
@@ -210,13 +217,36 @@ let providerRegistrationEntriesLoaded = false;
 
 function loadProviderContractRegistry(): ProviderContractEntry[] {
   if (!providerContractRegistryCache) {
-    providerContractRegistryCache = buildCapabilityContractRegistry({
-      plugins: bundledProviderPlugins,
-      select: (captured) => captured.providers,
-    }).map((entry) => ({
-      pluginId: entry.pluginId,
-      provider: entry.provider,
-    }));
+    const providerRegistrations: PluginProviderRegistration[] = [];
+    const attachmentRegistrations: PluginProviderAttachmentRegistration[] = [];
+    for (const plugin of bundledProviderPlugins) {
+      const captured = captureRegistrations(plugin);
+      for (const provider of captured.providers) {
+        providerRegistrations.push({
+          pluginId: plugin.id,
+          provider,
+          source: `contract:${plugin.id}`,
+          origin: "bundled",
+        });
+      }
+      for (const attachment of captured.providerAttachments) {
+        attachmentRegistrations.push({
+          pluginId: plugin.id,
+          attachment,
+          source: `contract:${plugin.id}`,
+          origin: "bundled",
+        });
+      }
+    }
+    providerContractRegistryCache = composeEffectiveProviders({
+      providers: providerRegistrations,
+      providerAttachments: attachmentRegistrations,
+    })
+      .filter((provider): provider is ProviderPlugin & { pluginId: string } => Boolean(provider.pluginId))
+      .map((provider) => ({
+        pluginId: provider.pluginId,
+        provider,
+      }));
   }
   if (!providerRegistrationEntriesLoaded) {
     const registrationEntries = loadPluginRegistrationContractRegistry();
@@ -349,6 +379,7 @@ export const imageGenerationProviderContractRegistry: ImageGenerationProviderCon
 const bundledProviderPlugins = dedupePlugins([
   amazonBedrockPlugin,
   anthropicPlugin,
+  anthropicSubscriptionPlugin,
   byteplusPlugin,
   chutesPlugin,
   cliproxyPlugin,
@@ -358,6 +389,7 @@ const bundledProviderPlugins = dedupePlugins([
   githubCopilotPlugin,
   falPlugin,
   googleAntigravityPlugin,
+  googleGeminiCliPlugin,
   googlePlugin,
   huggingFacePlugin,
   kilocodePlugin,
@@ -368,6 +400,7 @@ const bundledProviderPlugins = dedupePlugins([
   moonshotPlugin,
   nvidiaPlugin,
   ollamaPlugin,
+  openAICodexPlugin,
   openAIPlugin,
   opencodePlugin,
   opencodeGoPlugin,
@@ -383,6 +416,7 @@ const bundledProviderPlugins = dedupePlugins([
   vllmPlugin,
   volcenginePlugin,
   xaiPlugin,
+  xaiSubscriptionPlugin,
   xiaomiPlugin,
   zaiPlugin,
 ]);

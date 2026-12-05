@@ -2,7 +2,9 @@ import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
 import type { Api, Context, Model } from "@earendil-works/pi-ai";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import anthropicSubscriptionPlugin from "../../../extensions/anthropic-subscription/index.js";
 import anthropicPlugin from "../../../extensions/anthropic/index.js";
+import openaiCodexPlugin from "../../../extensions/openai-codex/index.js";
 import openaiPlugin from "../../../extensions/openai/index.js";
 import xaiPlugin from "../../../extensions/xai/index.js";
 import { providersOf } from "../../../test/helpers/bundled-provider-plugins.js";
@@ -390,7 +392,13 @@ describe("two chats of one agent share a prefix and a prompt cache key (#849)", 
     // Stand in the bundled provider plugins directly (zero jiti cost) so
     // provider-owned stream wrappers (Codex developer instructions, xAI
     // prompt-cache affinity, Anthropic system-role/tools cache) run as in production.
-    const bundledProviders = providersOf(anthropicPlugin, openaiPlugin, xaiPlugin);
+    const bundledProviders = providersOf(
+      anthropicPlugin,
+      anthropicSubscriptionPlugin,
+      openaiPlugin,
+      openaiCodexPlugin,
+      xaiPlugin,
+    );
     const findProvider = (provider: string) => {
       const normalized = normalizeProviderId(provider);
       return bundledProviders.find(

@@ -4,9 +4,8 @@ import { describe, expect, it } from "vitest";
 import { OPENAI_CODEX_REGISTRY_PROVIDER } from "../../src/catalog/register-curated-providers.js";
 import { registerProviderPlugins } from "../../test/helpers/extensions/plugin-registration.js";
 import { isChatGptSignInConnection } from "./chatgpt-sign-in.js";
-import openAIPlugin from "./index.js";
+import openAICodexPlugin from "./index.js";
 import { buildOpenAICodexProviderPlugin } from "./openai-codex-provider.js";
-import { buildOpenAIProvider } from "./openai-provider.js";
 
 /**
  * Which rows the LLM endpoint may carry a ChatGPT sign-in to. The sign-in goes
@@ -78,15 +77,14 @@ describe("the ChatGPT subscription's connection, by the base URL a row names", (
 });
 
 describe("the hook the gateway asks", () => {
-  it("is the ChatGPT sign-in's provider's, and the per-token OpenAI provider gives none", () => {
+  it("is the ChatGPT sign-in provider's carriesSignIn hook", () => {
     expect(buildOpenAICodexProviderPlugin().carriesSignIn).toBe(isChatGptSignInConnection);
-    expect(buildOpenAIProvider().carriesSignIn).toBeUndefined();
   });
 
   it("is what the plugin entry registers for openai-codex, a provider its manifest says this plugin owns", () => {
     // The gateway finds the hook by the row's provider: the manifest names the owning plugin, and the plugin's
     // registered provider carries the hook.
-    const codex = registerProviderPlugins(openAIPlugin).find((provider) => provider.id === CODEX.id);
+    const codex = registerProviderPlugins(openAICodexPlugin).find((provider) => provider.id === CODEX.id);
     expect(codex?.carriesSignIn).toBe(isChatGptSignInConnection);
     const manifest = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "1p.plugin.json"), "utf8")) as {
       providers?: string[];

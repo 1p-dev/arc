@@ -16,7 +16,7 @@ import { normalizeProviderId } from "../provider-id.js";
 import { setDiscoveredModelMetadata } from "./discovered-model-metadata.js";
 import type { RouterModelEffortDefinition } from "./router-provider.types.js";
 import { readProviders } from "./store.js";
-import type { VirtualAccountModelEffort } from "./virtual-account-adapter.js";
+import { getVirtualAccountAdapter, type VirtualAccountModelEffort } from "./virtual-account-adapter.js";
 
 type ProviderConfigInput = Parameters<PiModelRegistry["registerProvider"]>[1];
 
@@ -394,7 +394,11 @@ export function registerVirtualAccountProviders(
 ): void {
   const byProvider = new Map<string, VirtualAccountCredential[]>();
   for (const credential of Object.values(store.profiles)) {
-    if (!isVirtualAccountCredential(credential) || credential.servedModels.length === 0) {
+    if (
+      !isVirtualAccountCredential(credential) ||
+      credential.servedModels.length === 0 ||
+      !getVirtualAccountAdapter(credential.via.adapter)
+    ) {
       continue;
     }
     const provider = normalizeProviderId(credential.provider) || credential.provider.trim().toLowerCase();

@@ -1,5 +1,5 @@
 {
-  "name": "@1p-dev/google-antigravity-provider",
+  "name": "@1p-dev/google-antigravity",
   "version": "2026.3.22",
   "private": true,
   "description": "Player One Google Antigravity own sign-in provider plugin",

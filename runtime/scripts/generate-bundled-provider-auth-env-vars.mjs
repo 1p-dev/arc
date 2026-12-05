@@ -43,19 +43,36 @@ export function collectBundledProviderAuthEnvVars(params = {}) {
   }
 
   const entries = new Map();
-  for (const dirent of fs.readdirSync(extensionsRoot, { withFileTypes: true })) {
-    if (!dirent.isDirectory()) {
-      continue;
-    }
+  const manifests = fs
+    .readdirSync(extensionsRoot, { withFileTypes: true })
+    .filter((dirent) => dirent.isDirectory())
+    .toSorted((left, right) => left.name.localeCompare(right.name))
+    .flatMap((dirent) => {
+      const manifestPath = resolvePluginManifestPathIn(path.join(extensionsRoot, dirent.name));
+      if (!fs.existsSync(manifestPath)) {
+        return [];
+      }
+      return [JSON.parse(fs.readFileSync(manifestPath, "utf8"))];
+    });
 
-    const manifestPath = resolvePluginManifestPathIn(path.join(extensionsRoot, dirent.name));
-    if (!fs.existsSync(manifestPath)) {
-      continue;
-    }
+  // Attachment manifests (e.g. anthropic-subscription declaring ANTHROPIC_OAUTH_TOKEN)
+  // merge ahead of their base manifest so subscription tokens keep precedence over API keys.
+  const orderedManifests = manifests.toSorted((left, right) => {
+    const leftIsAttachment = Array.isArray(left.providerAttachments) && left.providerAttachments.length > 0 ? 0 : 1;
+    const rightIsAttachment = Array.isArray(right.providerAttachments) && right.providerAttachments.length > 0 ? 0 : 1;
+    return leftIsAttachment - rightIsAttachment;
+  });
 
-    const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  for (const manifest of orderedManifests) {
     for (const [providerId, envVars] of normalizeProviderAuthEnvVars(manifest.providerAuthEnvVars)) {
-      entries.set(providerId, envVars);
+      const existing = entries.get(providerId) ?? [];
+      const merged = [...existing];
+      for (const envVar of envVars) {
+        if (!merged.includes(envVar)) {
+          merged.push(envVar);
+        }
+      }
+      entries.set(providerId, merged);
     }
   }
 

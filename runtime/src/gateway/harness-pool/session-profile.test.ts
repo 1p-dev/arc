@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import anthropicSubscriptionPlugin from "../../../extensions/anthropic-subscription/index.js";
 import anthropicPlugin from "../../../extensions/anthropic/index.js";
 import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
@@ -10,7 +11,7 @@ vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
     await importOriginal<typeof import("../../plugins/providers.runtime.js")>(),
   ),
 );
-useBundledProviderPlugins([anthropicPlugin]);
+useBundledProviderPlugins([anthropicPlugin, anthropicSubscriptionPlugin]);
 
 // The models a harness session may start on (lane W): its pin alone, else its routing profile's chain, else what its
 // harness's rule resolves to; the route decision and the served models read these same candidates.

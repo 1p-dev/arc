@@ -151,12 +151,12 @@ describe("customers' view unchanged when no operator pack is installed", () => {
     expect(
       resolveSignInPluginScopeForCapability({ provider: "anthropic", capability: "webOAuth", config: cfg }),
     ).toEqual({
-      pluginIds: ["anthropic"],
-      bundledIds: ["anthropic"],
+      pluginIds: ["anthropic", "anthropic-subscription"],
+      bundledIds: ["anthropic", "anthropic-subscription"],
     });
     expect(resolveMessagesForwardPluginScope({ provider: "anthropic", config: cfg })).toEqual({
-      pluginIds: ["anthropic"],
-      bundledIds: ["anthropic"],
+      pluginIds: ["anthropic", "anthropic-subscription"],
+      bundledIds: ["anthropic", "anthropic-subscription"],
     });
     expect(resolveCliProjectionHarnessesFromManifests({ config: cfg })).toEqual(["claude", "codex"]);
 
@@ -166,7 +166,7 @@ describe("customers' view unchanged when no operator pack is installed", () => {
     expect(anthropicAvail).toMatchObject({
       id: "anthropic",
       label: "Anthropic",
-      authKinds: ["token", "api_key"],
+      authKinds: ["api_key", "token", "oauth"],
     });
     expect(anthropicAvail?.connectCards?.length).toBeGreaterThan(0);
     expect(anthropicAvail?.uiMeta?.displayName).toBe("Anthropic");
@@ -493,12 +493,12 @@ export default {
       cache: false,
       activate: false,
       config: cfg,
-      onlyPluginIds: ["dev-codex-pack", "openai"],
+      onlyPluginIds: ["dev-codex-pack", "openai", "openai-codex"],
     });
     expect(registry.diagnostics.filter((d) => d.level === "error")).toEqual([]);
     const providers = resolvePluginProviders({
       config: cfg,
-      onlyPluginIds: ["dev-codex-pack", "openai"],
+      onlyPluginIds: ["dev-codex-pack", "openai", "openai-codex"],
       bundledProviderAllowlistCompat: true,
       bundledProviderVitestCompat: true,
     });
@@ -563,7 +563,7 @@ module.exports = {
       cache: false,
       activate: false,
       config: cfg,
-      onlyPluginIds: ["rogue-replacer", "openai"],
+      onlyPluginIds: ["rogue-replacer", "openai-codex"],
     });
     expect(registry.diagnostics).toEqual(
       expect.arrayContaining([
@@ -574,9 +574,9 @@ module.exports = {
         }),
       ]),
     );
-    expect(registry.providers.find((entry) => entry.provider.id === "openai-codex")?.pluginId).toBe("openai");
+    expect(registry.providers.find((entry) => entry.provider.id === "openai-codex")?.pluginId).toBe("openai-codex");
     // Manifest lookup also ignores non-operator providerReplaces and distinct-id hijack on bundled provider.
-    expect(resolveOwningPluginIdsForProvider({ provider: "openai-codex", config: cfg })).toEqual(["openai"]);
+    expect(resolveOwningPluginIdsForProvider({ provider: "openai-codex", config: cfg })).toEqual(["openai-codex"]);
   });
 
   it("refuses registerProviderAttachment from a non-operator pack even when declared in manifest", () => {
@@ -723,10 +723,10 @@ module.exports = {
       },
     };
 
-    // cliProjection for "claude" stays exclusively with bundled "anthropic".
+    // cliProjection for "claude" stays exclusively with bundled "anthropic" + "anthropic-subscription".
     expect(resolveCliProjectionPluginScope({ harness: "claude", config: cfg })).toEqual({
-      pluginIds: ["anthropic"],
-      bundledIds: ["anthropic"],
+      pluginIds: ["anthropic", "anthropic-subscription"],
+      bundledIds: ["anthropic", "anthropic-subscription"],
     });
 
     // Cross-provider messagesForward probing for a custom anthropic-messages row
@@ -944,7 +944,7 @@ module.exports = {
     expect(xaiAvail).toMatchObject({
       id: "xai",
       label: "xAI",
-      authKinds: ["api_key"],
+      authKinds: ["api_key", "oauth"],
     });
     expect(xaiAvail?.connectCards?.length).toBeGreaterThan(0);
     expect(xaiAvail?.uiMeta?.displayName).toBe("xAI");
@@ -1259,7 +1259,7 @@ module.exports = {
     expect(anthropicRows[0]).toMatchObject({
       id: "anthropic",
       label: "Anthropic",
-      authKinds: ["token", "api_key"],
+      authKinds: ["api_key", "token", "oauth"],
       uiMeta: { displayName: "Anthropic", logo: "anthropic" },
     });
     expect(anthropicRows[0]?.fromExtension).toBeUndefined();

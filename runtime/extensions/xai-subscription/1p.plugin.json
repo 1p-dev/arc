@@ -1,0 +1,41 @@
+{
+  "id": "xai-subscription",
+  "version": "2026.3.22",
+  "gateway": ">=4.0.51 <5.0.0",
+  "providerAttachments": ["xai"],
+  "providerUsage": {
+    "xai": {
+      "authMode": "oauth-accounts",
+      "signInOnlyMeter": true
+    }
+  },
+  "providerSignIn": {
+    "xai": {
+      "webOAuth": true,
+      "accountIdentity": true,
+      "refreshOAuth": true
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "xai",
+      "provider": "xai",
+      "title": "xAI Subscription",
+      "subtitle": "Sign in with your SuperGrok or X Premium account",
+      "auth": "oauth",
+      "quickAdd": true,
+      "quickAddOrder": 3,
+      "oauthProviderLabel": "SuperGrok"
+    }
+  ],
+  "uiMeta": {
+    "xai": {
+      "headerChipMode": "usage"
+    }
+  }
+}

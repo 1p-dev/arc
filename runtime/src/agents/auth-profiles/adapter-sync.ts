@@ -871,7 +871,13 @@ export async function syncAdapterAccounts(
 
   const record = (params.getProvider ?? getProvider)(providerId);
   const adapter = params.adapter ?? resolveVirtualAccountAdapterForProvider(providerId, record);
-  const adapterId = adapter?.id ?? record?.type ?? providerId;
+  // Strict no-op when the VirtualAccountAdapter itself is not registered/mounted:
+  // never treat an absent adapter (even with `snapshots: []` or `fallbackView`)
+  // as returning 0 accounts and wiping stored `:via:` profiles (D-1205 Step 9).
+  if (!adapter) {
+    return undefined;
+  }
+  const adapterId = adapter.id;
 
   const initialStore = params.agentDir
     ? loadAuthProfileStoreForAgent(params.agentDir, { allowKeychainPrompt: false })

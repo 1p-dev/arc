@@ -83,6 +83,22 @@ afterEach(() => {
 
 describe("cache-safe same-model failover (D-1203)", () => {
   it("walks same-model accounts in exact active pool flat order and keeps sticky account while healthy", () => {
+    registerVirtualAccountAdapter({
+      id: "cliproxy",
+      listAccounts: async () => [],
+      nameAccounts: async () => ({ ok: true, results: [] }),
+      prepareRequest: () => null,
+      fetchAccountUsage: async () => {
+        throw new Error("unused");
+      },
+      classifyError: () => ({
+        kind: "upstream_error",
+        retryable: false,
+        reason: "test",
+        trace: { connectionProfileId: "cliproxy:default", status: 500 },
+      }),
+      connectionHealth: () => ({ healthy: true }),
+    });
     const store = makeStore();
     writeAccountPool({
       id: DEFAULT_ACCOUNT_POOL_ID,
