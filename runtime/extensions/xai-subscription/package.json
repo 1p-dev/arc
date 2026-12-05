@@ -1,0 +1,12 @@
+{
+  "name": "@1p-dev/xai-subscription",
+  "version": "2026.3.22",
+  "private": true,
+  "description": "Player One xAI SuperGrok subscription attachment plugin",
+  "type": "module",
+  "player-one": {
+    "extensions": [
+      "./index.ts"
+    ]
+  }
+}

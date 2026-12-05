@@ -4,19 +4,6 @@
   "providerLabels": {
     "xai": "xAI"
   },
-  "providerUsage": {
-    "xai": {
-      "authMode": "oauth-accounts",
-      "signInOnlyMeter": true
-    }
-  },
-  "providerSignIn": {
-    "xai": {
-      "webOAuth": true,
-      "accountIdentity": true,
-      "refreshOAuth": true
-    }
-  },
   "providerAuthEnvVars": {
     "xai": ["XAI_API_KEY"]
   },
@@ -66,16 +53,6 @@
   },
   "connectCards": [
     {
-      "cardId": "xai",
-      "provider": "xai",
-      "title": "xAI Subscription",
-      "subtitle": "Sign in with your SuperGrok or X Premium account",
-      "auth": "oauth",
-      "quickAdd": true,
-      "quickAddOrder": 3,
-      "oauthProviderLabel": "SuperGrok"
-    },
-    {
       "cardId": "xai-api",
       "provider": "xai",
       "title": "xAI (Grok)",
@@ -88,7 +65,7 @@
       "displayName": "xAI",
       "logo": "xai",
       "familyId": "Grok",
-      "headerChipMode": "usage"
+      "headerChipMode": "none"
     }
   }
 }

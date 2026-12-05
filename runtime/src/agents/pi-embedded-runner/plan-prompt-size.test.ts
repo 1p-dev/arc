@@ -3,6 +3,7 @@ import type { Context, Message, Model, Tool } from "@earendil-works/pi-ai";
 import { streamAnthropic } from "@earendil-works/pi-ai/compat";
 import { Type } from "@sinclair/typebox";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import anthropicSubscriptionPlugin from "../../../extensions/anthropic-subscription/index.js";
 import anthropicPlugin from "../../../extensions/anthropic/index.js";
 import playerOneProviderPlugin, {
   buildPlayerOneProvider,
@@ -61,7 +62,7 @@ vi.mock("../tools/model-routing-status.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../tools/model-routing-status.js")>()),
   readRoutingUnavailableModels: async () => [],
 }));
-useBundledProviderPlugins([playerOneProviderPlugin, anthropicPlugin]);
+useBundledProviderPlugins([playerOneProviderPlugin, anthropicPlugin, anthropicSubscriptionPlugin]);
 
 /**
  * Regression test for T-1202 (the plan row's prompt grew when its model changed).

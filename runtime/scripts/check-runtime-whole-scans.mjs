@@ -759,7 +759,7 @@ export const ALLOWLISTED_SCAN_SITES = [
     bound: "bounded to short fallback chain (typically 1-3 models) and callers pass `ctx.config`",
   },
   {
-    file: "extensions/google/oauth.credentials.ts",
+    file: "extensions/google-gemini-cli/oauth.credentials.ts",
     rule: "recursive-or-loop-readdir",
     why: "locates Google OAuth CLI credential cache file in local config dir",
     bound: "bounded to small OAuth credential directory on auth refresh",

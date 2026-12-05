@@ -1,8 +1,8 @@
 {
-  "name": "@1p-dev/google-plugin",
+  "name": "@1p-dev/google",
   "version": "2026.3.22",
   "private": true,
-  "description": "Player One Google plugin",
+  "description": "Player One Google AI Studio plugin",
   "type": "module",
   "player-one": {
     "extensions": [

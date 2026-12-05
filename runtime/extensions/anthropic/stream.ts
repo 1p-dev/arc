@@ -8,7 +8,10 @@ import {
   streamWithPayloadPatch,
   SYSTEM_ENTRY_WIRE_STAMP,
 } from "player-one/plugin-sdk/provider-stream";
-import { isAnthropicOAuthApiKey } from "./oauth-wire.js";
+
+function isAnthropicOAuthToken(apiKey: string | undefined): boolean {
+  return Boolean(apiKey?.includes("sk-ant-oat"));
+}
 
 const ANTHROPIC_CONTEXT_1M_BETA = "context-1m-2025-08-07";
 const NATIVE_1M_CONTEXT_TOKENS = 1_000_000;
@@ -107,7 +110,7 @@ export function createAnthropicApiBetaHeadersWrapper(
 ): StreamFn {
   const underlying = baseStreamFn ?? streamSimple;
   return (model, context, options) => {
-    if (isAnthropicOAuthApiKey(options?.apiKey)) {
+    if (isAnthropicOAuthToken(options?.apiKey)) {
       return underlying(model, context, options);
     }
     const requestedContext1m = betas.includes(ANTHROPIC_CONTEXT_1M_BETA);
@@ -328,4 +331,21 @@ export function createAnthropicSystemRoleMessagesWrapper(
       );
     });
   };
+}
+
+/** Compose public Anthropic API-key stream wrappers (tools cache, API beta headers, system-role messages). */
+export function wrapAnthropicPublicStreamFn(params: {
+  streamFn: StreamFn | undefined;
+  provider: string;
+  modelId: string;
+  extraParams?: Record<string, unknown>;
+  onWarn?: (message: string) => void;
+  onDebug?: (message: string) => void;
+}): StreamFn {
+  const betas = resolveAnthropicBetas(params.extraParams, params.provider, params.modelId, params.onWarn);
+  let streamFn = createAnthropicPublicToolsCacheWrapper(params.streamFn);
+  if (betas?.length) {
+    streamFn = createAnthropicApiBetaHeadersWrapper(streamFn, betas, params.onWarn);
+  }
+  return createAnthropicSystemRoleMessagesWrapper(streamFn, params.onDebug);
 }
