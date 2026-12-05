@@ -24,5 +24,21 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "vllm",
+      "provider": "vllm",
+      "title": "vLLM",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "vllm": {
+      "displayName": "vLLM",
+      "logo": "vllm",
+      "familyId": "vLLM",
+      "headerChipMode": "none"
+    }
   }
 }

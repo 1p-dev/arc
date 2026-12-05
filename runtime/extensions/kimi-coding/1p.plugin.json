@@ -38,5 +38,30 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "kimi",
+      "provider": "kimi",
+      "title": "Kimi Code",
+      "subtitle": "Kimi Code subscription API key",
+      "auth": "api_key",
+      "quickAdd": true,
+      "quickAddOrder": 4
+    }
+  ],
+  "uiMeta": {
+    "kimi": {
+      "displayName": "Kimi Code",
+      "logo": "kimi",
+      "familyId": "Kimi Code",
+      "headerChipMode": "usage"
+    },
+    "kimi-coding": {
+      "displayName": "Kimi Code",
+      "logo": "kimi",
+      "familyId": "Kimi Code",
+      "headerChipMode": "usage"
+    }
   }
 }

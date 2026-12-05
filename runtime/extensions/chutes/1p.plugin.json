@@ -45,5 +45,21 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "chutes",
+      "provider": "chutes",
+      "title": "Chutes",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "chutes": {
+      "displayName": "Chutes",
+      "logo": "chutes",
+      "familyId": "Chutes",
+      "headerChipMode": "none"
+    }
   }
 }

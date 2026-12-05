@@ -17,7 +17,7 @@ import { resolveJudgementTarget } from "../../judge/service.js";
 import { resolveAgentDir } from "../agent-scope.js";
 import { autoProvidersInRoutingOrder } from "../routing/router.js";
 import { readOperatorIgnoredModelKeys } from "../routing/store.js";
-import { autoModelChoices } from "./candidates.js";
+import { autoModelChoices, autoModelRowsForProvider } from "./candidates.js";
 
 export const AUTO_NEEDS_DECISION_MODEL =
   "Auto needs a decision model connected (Admin, Decision Models), and none can answer now: start the chat without auto, or name a model.";
@@ -27,20 +27,22 @@ export const AUTO_NEEDS_ROUTABLE_MODEL =
 
 /**
  * Whether Auto has any chat model to choose: the instance's whole choice, asked of the one rule as Auto asks it
- * (`autoProvidersInRoutingOrder`'s `routable`, the operator's ignored models left out). An Auto pick's listed models
- * narrow this further at choice time.
+ * (`autoProvidersInRoutingOrder`'s `routable`, the operator's ignored models left out). Uses structural availability
+ * so temporary cooldowns do not hide Auto from the picker with a misleading "kept out" message while live Auto
+ * selection still excludes cooling accounts at choice time.
  */
 export function autoHasRoutableChoice(
   cfg: PlayerOneConfig,
   opts?: { poolId?: string; agentId?: string; projectId?: string },
 ): boolean {
-  const auto = autoProvidersInRoutingOrder(cfg, opts);
+  const auto = autoProvidersInRoutingOrder(cfg, { ...opts, availability: "structural" });
   return (
     autoModelChoices({
       providers: auto.providers,
       routable: auto.routable,
       ignored: readOperatorIgnoredModelKeys(),
       kindOf: () => undefined,
+      rowsOf: (provider) => autoModelRowsForProvider(provider),
     }).length > 0
   );
 }

@@ -150,6 +150,10 @@ function applyAttachment(base: ProviderPlugin, attachment: ProviderConnectionAtt
     ...(attachment.buildMissingAuthMessage !== undefined
       ? { buildMissingAuthMessage: attachment.buildMissingAuthMessage }
       : {}),
+    ...(attachment.validateConnectionWrite !== undefined
+      ? { validateConnectionWrite: attachment.validateConnectionWrite }
+      : {}),
+    ...(attachment.validateCredential !== undefined ? { validateCredential: attachment.validateCredential } : {}), // secret-scan-ok: hook reference copy, not a secret
     ...(attachment.formatApiKey !== undefined ? { formatApiKey: attachment.formatApiKey } : {}), // secret-scan-ok: hook reference copy, not a secret
     ...(attachment.webOAuth !== undefined ? { webOAuth: attachment.webOAuth } : {}),
     ...(attachment.deviceSignIn !== undefined ? { deviceSignIn: attachment.deviceSignIn } : {}),

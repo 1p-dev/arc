@@ -27,5 +27,21 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "byteplus",
+      "provider": "byteplus",
+      "title": "BytePlus",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "byteplus": {
+      "displayName": "BytePlus",
+      "logo": "byteplus",
+      "familyId": "BytePlus",
+      "headerChipMode": "none"
+    }
   }
 }

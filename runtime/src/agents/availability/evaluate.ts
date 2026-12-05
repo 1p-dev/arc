@@ -544,7 +544,10 @@ export function createBatchAvailabilityEvaluator(params: {
   caller: AvailabilityQuery["caller"];
   now?: number;
   deps?: EvaluateAvailabilityDeps;
-}): (modelRef: { provider: string; model: string }, modelLabel?: string) => AvailabilityVerdict {
+}): (
+  modelRef: { provider: string; model: string },
+  opts?: string | { modelLabel?: string; profileId?: string; allowedProfileIds?: readonly string[] },
+) => AvailabilityVerdict {
   const now = params.now ?? params.deps?.now?.() ?? Date.now();
   const sharedDeps: EvaluateAvailabilityDeps = {
     ...params.deps,
@@ -554,11 +557,16 @@ export function createBatchAvailabilityEvaluator(params: {
     modelSwitches: safeReadSwitches(params.kind, params.deps),
     now: () => now,
   };
-  return (modelRef, modelLabel) =>
-    evaluateAvailability(
+  return (modelRef, opts) => {
+    const modelLabel = typeof opts === "string" ? opts : opts?.modelLabel;
+    const profileId = typeof opts === "string" ? undefined : opts?.profileId;
+    const allowedProfileIds = typeof opts === "string" ? undefined : opts?.allowedProfileIds;
+    return evaluateAvailability(
       {
         kind: params.kind,
         modelRef,
+        ...(profileId ? { profileId } : {}),
+        ...(allowedProfileIds !== undefined ? { allowedProfileIds } : {}),
         ...(params.poolId ? { poolId: params.poolId } : {}),
         caller: params.caller,
         now,
@@ -568,4 +576,5 @@ export function createBatchAvailabilityEvaluator(params: {
         ...(modelLabel ? { modelLabel } : {}),
       },
     );
+  };
 }

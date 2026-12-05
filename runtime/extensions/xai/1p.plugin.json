@@ -63,5 +63,32 @@
         }
       }
     }
+  },
+  "connectCards": [
+    {
+      "cardId": "xai",
+      "provider": "xai",
+      "title": "xAI Subscription",
+      "subtitle": "Sign in with your SuperGrok or X Premium account",
+      "auth": "oauth",
+      "quickAdd": true,
+      "quickAddOrder": 3,
+      "oauthProviderLabel": "SuperGrok"
+    },
+    {
+      "cardId": "xai-api",
+      "provider": "xai",
+      "title": "xAI (Grok)",
+      "subtitle": "Direct xAI API key",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "xai": {
+      "displayName": "xAI",
+      "logo": "xai",
+      "familyId": "Grok",
+      "headerChipMode": "usage"
+    }
   }
 }

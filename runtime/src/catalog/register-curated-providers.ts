@@ -23,6 +23,7 @@
 // healed by model-routing-check and the model-fallback chain.
 
 import type { ModelRegistry as PiModelRegistry } from "@earendil-works/pi-coding-agent/core/model-registry";
+import { isProviderExtensionInstalled } from "../canon/provider-extension-installed.js";
 import { curatedProviderApi, curatedRowsForProvider, toModelDefinition, type CuratedModel } from "./curated-models.js";
 
 type ProviderConfigInput = Parameters<PiModelRegistry["registerProvider"]>[1];
@@ -217,6 +218,13 @@ export interface CuratedProviderRegistrationOptions {
    * hand-wired provider in this list is ignored.
    */
   gatedProviders?: readonly CuratedRegistryProvider[];
+  /**
+   * Override for checking whether a provider's extension is installed.
+   * Defaults to the leaf manifest check `isProviderExtensionInstalled`, so
+   * unmounted extensions never surface curated models directly while
+   * virtual-account models continue to register via `registerVirtualAccountProviders`.
+   */
+  isProviderInstalled?: (providerId: string) => boolean;
 }
 
 function toRegistryModels(
@@ -261,29 +269,35 @@ export function registerCuratedProviders(
   registry: Pick<PiModelRegistry, "registerProvider">,
   options?: CuratedProviderRegistrationOptions,
 ): void {
-  const providers: CuratedRegistryProvider[] = [...CURATED_REGISTRY_PROVIDERS];
-  if (options?.registerGoogle) {
+  const isInstalled = options?.isProviderInstalled ?? isProviderExtensionInstalled;
+  const providers: CuratedRegistryProvider[] = CURATED_REGISTRY_PROVIDERS.filter((provider) =>
+    isInstalled(provider.id),
+  );
+  if (options?.registerGoogle && isInstalled(GOOGLE_REGISTRY_PROVIDER.id)) {
     providers.push(GOOGLE_REGISTRY_PROVIDER);
   }
-  const xaiApi = options?.registerXai ? curatedProviderApi(XAI_REGISTRY_PROVIDER.id) : undefined;
+  const xaiApi =
+    options?.registerXai && isInstalled(XAI_REGISTRY_PROVIDER.id)
+      ? curatedProviderApi(XAI_REGISTRY_PROVIDER.id)
+      : undefined;
   if (xaiApi) {
     providers.push({ ...XAI_REGISTRY_PROVIDER, api: xaiApi });
   }
-  if (options?.registerZai) {
+  if (options?.registerZai && isInstalled(ZAI_REGISTRY_PROVIDER.id)) {
     providers.push(ZAI_REGISTRY_PROVIDER);
   }
-  if (options?.registerMoonshot) {
+  if (options?.registerMoonshot && isInstalled(MOONSHOT_REGISTRY_PROVIDER.id)) {
     providers.push(MOONSHOT_REGISTRY_PROVIDER);
   }
-  if (options?.registerKimi) {
+  if (options?.registerKimi && isInstalled(KIMI_REGISTRY_PROVIDER.id)) {
     providers.push(KIMI_REGISTRY_PROVIDER);
   }
   const cloudOllamaApiKey = options?.cloudOllamaApiKey?.trim();
-  if (cloudOllamaApiKey) {
+  if (cloudOllamaApiKey && (isInstalled(CLOUD_OLLAMA_REGISTRY_PROVIDER.id) || isInstalled("ollama"))) {
     providers.push({ ...CLOUD_OLLAMA_REGISTRY_PROVIDER, apiKey: cloudOllamaApiKey });
   }
   for (const gated of options?.gatedProviders ?? []) {
-    if (!isHandWiredCuratedProvider(gated.id)) {
+    if (!isHandWiredCuratedProvider(gated.id) && isInstalled(gated.id)) {
       providers.push({
         id: gated.id,
         baseUrl: gated.baseUrl,
