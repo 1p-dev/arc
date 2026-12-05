@@ -28,7 +28,6 @@ let mockedResolveModelAsync: ReturnType<typeof vi.fn>;
 let mockedEnsurePlayerOneModelsJson: ReturnType<typeof vi.fn>;
 let mockedEnsureAuthProfileStore: ReturnType<typeof vi.fn>;
 let mockedResolveAuthProfileOrder: ReturnType<typeof vi.fn>;
-let mockedResolveAuthProfileOrderForUse: ReturnType<typeof vi.fn>;
 let mockedSelectAuthProfile: ReturnType<typeof vi.fn>;
 let mockedGetApiKeyForModel: ReturnType<typeof vi.fn>;
 
@@ -88,7 +87,7 @@ function makeAnthropicSharedStore(apiApproved: boolean): AuthProfileStore {
       ? {
           accountYes: {
             "anthropic:api": {
-              chat: { by: "operator", at: "2026-12-05T00:00:00.000Z", via: "page", phrase: "pay_per_use" },
+              chat: { by: "operator", at: NOW, via: "page", phrase: "pay_per_use" },
             },
           },
         }
@@ -113,7 +112,6 @@ describe("runEmbeddedPiAgent live session-pin graceful absence (Red-Alert 3)", (
     mockedEnsurePlayerOneModelsJson = vi.mocked(modelsConfigMod.ensurePlayerOneModelsJson);
     mockedEnsureAuthProfileStore = vi.mocked(modelAuthMod.ensureAuthProfileStore);
     mockedResolveAuthProfileOrder = vi.mocked(modelAuthMod.resolveAuthProfileOrder);
-    mockedResolveAuthProfileOrderForUse = vi.mocked(authProfilesMod.resolveAuthProfileOrderForUse);
     mockedSelectAuthProfile = vi.mocked(authProfilesMod.selectAuthProfile);
     mockedGetApiKeyForModel = vi.mocked(modelAuthMod.getApiKeyForModel);
   });
@@ -153,11 +151,6 @@ describe("runEmbeddedPiAgent live session-pin graceful absence (Red-Alert 3)", (
       (params: Parameters<typeof actualOrder.resolveAuthProfileOrder>[0]) =>
         actualOrder.resolveAuthProfileOrder(params),
     );
-    mockedResolveAuthProfileOrderForUse.mockReset();
-    mockedResolveAuthProfileOrderForUse.mockImplementation(
-      (params: Parameters<typeof actualOrder.resolveAuthProfileOrderForUse>[0]) =>
-        actualOrder.resolveAuthProfileOrderForUse(params),
-    );
     mockedSelectAuthProfile.mockReset();
     mockedSelectAuthProfile.mockImplementation((params: Parameters<typeof actualSelect.selectAuthProfile>[0]) =>
       actualSelect.selectAuthProfile(params),
@@ -167,10 +160,10 @@ describe("runEmbeddedPiAgent live session-pin graceful absence (Red-Alert 3)", (
       actualModelAuth.getApiKeyForModel(params),
     );
 
-    // Unmount Anthropic subscription (oauth/token) while leaving Anthropic api_key installed.
+    // Unmount Anthropic subscription (oauth/token/device_code) while leaving Anthropic api_key installed.
     setProviderExtensionInstalledResolver((providerId, credType) => {
-      if (providerId === "anthropic" && (credType === "oauth" || credType === "token")) {
-        return false;
+      if (providerId === "anthropic") {
+        return credType === "api_key" || credType === undefined;
       }
       return true;
     });

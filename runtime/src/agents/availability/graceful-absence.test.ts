@@ -611,8 +611,8 @@ describe("T-1205 Step 9: graceful absence, spillover protection, and VirtualAcco
 
   it("preserves user and auto session subscription pins without spilling or rewriting onto paid api_key", async () => {
     setProviderExtensionInstalledResolver((providerId, credType) => {
-      if (providerId === "anthropic" && (credType === "oauth" || credType === "token")) {
-        return false;
+      if (providerId === "anthropic") {
+        return credType === "api_key" || credType === undefined;
       }
       return true;
     });
@@ -638,7 +638,7 @@ describe("T-1205 Step 9: graceful absence, spillover protection, and VirtualAcco
           ? {
               accountYes: {
                 "anthropic:api": {
-                  chat: { by: "operator", at: "2026-12-05T00:00:00.000Z", via: "page", phrase: "pay_per_use" },
+                  chat: { by: "operator", at: NOW, via: "page", phrase: "pay_per_use" },
                 },
               },
             }
