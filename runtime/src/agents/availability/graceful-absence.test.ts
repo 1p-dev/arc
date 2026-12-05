@@ -620,6 +620,7 @@ describe("T-1205 Step 9: graceful absence, spillover protection, and VirtualAcco
     for (const apiApproved of [true, false]) {
       const store: AuthProfileStore = {
         version: 1,
+        accountYesSince: NOW - 10_000,
         profiles: {
           "anthropic:sub": {
             type: "oauth",
