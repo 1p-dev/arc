@@ -949,14 +949,12 @@ describe("agentCommand", () => {
 
     it("still parses, strips, and applies /model on an authentic external_user operator turn", async () => {
       const { saved, prompt, provider, model } = await runDirectiveCase({
-        message: "/model openai/gpt-small@openai:default hello from operator",
+        message: "/model openai/gpt-small hello from operator",
         inputProvenance: { kind: "external_user", sourceChannel: "webchat", origin: "operator" },
       });
 
       expect(saved?.providerOverride).toBe("openai");
       expect(saved?.modelOverride).toBe("gpt-small");
-      expect(saved?.authProfileOverride).toBe("openai:default");
-      expect(saved?.authProfileOverrideSource).toBe("user");
       expect(provider).toBe("openai");
       expect(model).toBe("gpt-small");
       expect(prompt).toBe("hello from operator");

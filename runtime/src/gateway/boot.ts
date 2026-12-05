@@ -181,6 +181,8 @@ export async function runBootOnce(params: {
         sessionId,
         deliver: false,
         senderIsOwner: true,
+        parseInlineDirectives: false,
+        inputProvenance: { kind: "internal_system", sourceChannel: "boot" },
       },
       bootRuntime,
       params.deps,

@@ -11,6 +11,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { formatModelSwitchEvent as formatModelSwitchEventText } from "../../sessions/settings-change.js";
+import { isNonUserReplyTurn } from "../command-auth.js";
 import { shouldHandleTextCommands } from "../commands-text-routing.js";
 import type { MsgContext, TemplateContext } from "../templating.js";
 import type { ElevatedLevel, ReasoningLevel, ThinkLevel, VerboseLevel } from "../thinking.js";
@@ -186,12 +187,16 @@ export async function resolveReplyDirectives(params: {
     triggerBodyNormalized,
     commandAuthorized,
   });
-  const allowTextCommands = shouldHandleTextCommands({
-    cfg,
-    surface: command.surface,
-    commandSource: ctx.CommandSource,
-  });
-  const commandTextHasSlash = commandText.includes("/");
+  const nonUserTurn = isNonUserReplyTurn(ctx, opts);
+  const directivesDisabled = nonUserTurn || ctx.SenderIsApp === true || ctx.UiResponse !== undefined;
+  const allowTextCommands = directivesDisabled
+    ? false
+    : shouldHandleTextCommands({
+        cfg,
+        surface: command.surface,
+        commandSource: ctx.CommandSource,
+      });
+  const commandTextHasSlash = !directivesDisabled && commandText.includes("/");
   const reservedCommands = new Set<string>();
   if (commandTextHasSlash) {
     const { listChatCommands } = await loadCommandsRegistry();
@@ -227,18 +232,22 @@ export async function resolveReplyDirectives(params: {
 
   const configuredAliases = rawAliases.filter((alias) => !reservedCommands.has(alias.toLowerCase()));
   const allowStatusDirective = allowTextCommands && command.isAuthorizedSender;
-  let parsedDirectives = parseInlineDirectives(commandText, {
-    modelAliases: configuredAliases,
-    allowStatusDirective,
-  });
-  const hasInlineStatus = parsedDirectives.hasStatusDirective && parsedDirectives.cleaned.trim().length > 0;
+  const existingBody = sessionCtx.BodyStripped ?? sessionCtx.Body ?? "";
+  let parsedDirectives = directivesDisabled
+    ? clearInlineDirectives(commandText)
+    : parseInlineDirectives(commandText, {
+        modelAliases: configuredAliases,
+        allowStatusDirective,
+      });
+  const hasInlineStatus =
+    !directivesDisabled && parsedDirectives.hasStatusDirective && parsedDirectives.cleaned.trim().length > 0;
   if (hasInlineStatus) {
     parsedDirectives = {
       ...parsedDirectives,
       hasStatusDirective: false,
     };
   }
-  if (isGroup && ctx.WasMentioned !== true && parsedDirectives.hasElevatedDirective) {
+  if (!directivesDisabled && isGroup && ctx.WasMentioned !== true && parsedDirectives.hasElevatedDirective) {
     if (parsedDirectives.elevatedLevel !== "off") {
       parsedDirectives = {
         ...parsedDirectives,
@@ -248,20 +257,21 @@ export async function resolveReplyDirectives(params: {
       };
     }
   }
-  if (isGroup && ctx.WasMentioned !== true && parsedDirectives.hasExecDirective) {
+  if (!directivesDisabled && isGroup && ctx.WasMentioned !== true && parsedDirectives.hasExecDirective) {
     if (parsedDirectives.execSecurity !== "deny") {
       parsedDirectives = clearExecInlineDirectives(parsedDirectives);
     }
   }
   const hasInlineDirective =
-    parsedDirectives.hasThinkDirective ||
-    parsedDirectives.hasVerboseDirective ||
-    parsedDirectives.hasFastDirective ||
-    parsedDirectives.hasReasoningDirective ||
-    parsedDirectives.hasElevatedDirective ||
-    parsedDirectives.hasExecDirective ||
-    parsedDirectives.hasModelDirective ||
-    parsedDirectives.hasQueueDirective;
+    !directivesDisabled &&
+    (parsedDirectives.hasThinkDirective ||
+      parsedDirectives.hasVerboseDirective ||
+      parsedDirectives.hasFastDirective ||
+      parsedDirectives.hasReasoningDirective ||
+      parsedDirectives.hasElevatedDirective ||
+      parsedDirectives.hasExecDirective ||
+      parsedDirectives.hasModelDirective ||
+      parsedDirectives.hasQueueDirective);
   if (hasInlineDirective) {
     const stripped = stripStructuralPrefixes(parsedDirectives.cleaned);
     const noMentions = isGroup ? stripMentions(stripped, ctx, cfg, agentId) : stripped;
@@ -283,55 +293,61 @@ export async function resolveReplyDirectives(params: {
   }
   // Use command.isAuthorizedSender (resolved authorization) instead of raw commandAuthorized
   // to ensure inline directives work when commands.allowFrom grants access (e.g., LINE).
-  let directives = command.isAuthorizedSender
-    ? parsedDirectives
-    : {
-        ...parsedDirectives,
-        hasThinkDirective: false,
-        hasVerboseDirective: false,
-        hasFastDirective: false,
-        hasReasoningDirective: false,
-        hasStatusDirective: false,
-        hasModelDirective: false,
-        hasQueueDirective: false,
-        queueReset: false,
-      };
-  const existingBody = sessionCtx.BodyStripped ?? sessionCtx.Body ?? "";
-  let cleanedBody = (() => {
-    if (!existingBody) {
-      return parsedDirectives.cleaned;
-    }
-    if (!sessionCtx.CommandBody && !sessionCtx.RawBody) {
-      return parseInlineDirectives(existingBody, {
-        modelAliases: configuredAliases,
-        allowStatusDirective,
-      }).cleaned;
-    }
+  let directives =
+    !directivesDisabled && command.isAuthorizedSender
+      ? parsedDirectives
+      : directivesDisabled
+        ? clearInlineDirectives(commandText)
+        : {
+            ...parsedDirectives,
+            hasThinkDirective: false,
+            hasVerboseDirective: false,
+            hasFastDirective: false,
+            hasReasoningDirective: false,
+            hasStatusDirective: false,
+            hasModelDirective: false,
+            hasQueueDirective: false,
+            queueReset: false,
+          };
+  let cleanedBody = directivesDisabled
+    ? existingBody || commandText
+    : (() => {
+        if (!existingBody) {
+          return parsedDirectives.cleaned;
+        }
+        if (!sessionCtx.CommandBody && !sessionCtx.RawBody) {
+          return parseInlineDirectives(existingBody, {
+            modelAliases: configuredAliases,
+            allowStatusDirective,
+          }).cleaned;
+        }
 
-    const markerIndex = existingBody.indexOf(CURRENT_MESSAGE_MARKER);
-    if (markerIndex < 0) {
-      return parseInlineDirectives(existingBody, {
-        modelAliases: configuredAliases,
-        allowStatusDirective,
-      }).cleaned;
-    }
+        const markerIndex = existingBody.indexOf(CURRENT_MESSAGE_MARKER);
+        if (markerIndex < 0) {
+          return parseInlineDirectives(existingBody, {
+            modelAliases: configuredAliases,
+            allowStatusDirective,
+          }).cleaned;
+        }
 
-    const head = existingBody.slice(0, markerIndex + CURRENT_MESSAGE_MARKER.length);
-    const tail = existingBody.slice(markerIndex + CURRENT_MESSAGE_MARKER.length);
-    const cleanedTail = parseInlineDirectives(tail, {
-      modelAliases: configuredAliases,
-      allowStatusDirective,
-    }).cleaned;
-    return `${head}${cleanedTail}`;
-  })();
+        const head = existingBody.slice(0, markerIndex + CURRENT_MESSAGE_MARKER.length);
+        const tail = existingBody.slice(markerIndex + CURRENT_MESSAGE_MARKER.length);
+        const cleanedTail = parseInlineDirectives(tail, {
+          modelAliases: configuredAliases,
+          allowStatusDirective,
+        }).cleaned;
+        return `${head}${cleanedTail}`;
+      })();
 
-  if (allowStatusDirective) {
+  if (!directivesDisabled && allowStatusDirective) {
     cleanedBody = stripInlineStatus(cleanedBody).cleaned;
   }
 
-  sessionCtx.BodyForAgent = cleanedBody;
-  sessionCtx.Body = cleanedBody;
-  sessionCtx.BodyStripped = cleanedBody;
+  if (!directivesDisabled) {
+    sessionCtx.BodyForAgent = cleanedBody;
+    sessionCtx.Body = cleanedBody;
+    sessionCtx.BodyStripped = cleanedBody;
+  }
 
   const messageProviderKey = sessionCtx.Provider?.trim().toLowerCase() ?? ctx.Provider?.trim().toLowerCase() ?? "";
   const elevated = resolveElevatedPermissions({

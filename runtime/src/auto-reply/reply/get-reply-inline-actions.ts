@@ -443,7 +443,7 @@ export async function handleInlineActions(params: {
     inlineCommand !== null ||
     directiveAck !== undefined ||
     inlineStatusRequested ||
-    command.commandBodyNormalized.trim().startsWith("/");
+    (allowTextCommands && command.commandBodyNormalized.trim().startsWith("/"));
   if (!shouldRunCommandHandlers) {
     return {
       kind: "continue",

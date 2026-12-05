@@ -1,11 +1,21 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
-import { resolveCommandAuthorization } from "../command-auth.js";
+
+vi.mock("../../agents/model-catalog.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/model-catalog.js")>()),
+  loadModelCatalog: vi.fn(async () => [
+    { id: "claude-opus-4-5", name: "Claude Opus 4.5", provider: "anthropic" },
+    { id: "gpt-6.2-sol", name: "GPT 6.2 Sol", provider: "openai" },
+    { id: "gpt-small", name: "GPT Small", provider: "openai" },
+  ]),
+}));
+
+const { resolveCommandAuthorization } = await import("../command-auth.js");
+const { handleCommands } = await import("./commands-core.js");
+const { resolveReplyDirectives } = await import("./get-reply-directives.js");
+const { handleInlineActions } = await import("./get-reply-inline-actions.js");
 import type { MsgContext, TemplateContext } from "../templating.js";
-import { handleCommands } from "./commands-core.js";
-import { resolveReplyDirectives } from "./get-reply-directives.js";
-import { handleInlineActions } from "./get-reply-inline-actions.js";
 import type { TypingController } from "./typing.js";
 
 const SMOKING_GUN =

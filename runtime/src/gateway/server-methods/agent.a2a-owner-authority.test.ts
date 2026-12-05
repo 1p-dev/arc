@@ -785,9 +785,13 @@ describe("a remote peer's text is words, never a command (#773)", () => {
           message: "/model openai/gpt-6.2-sol@openai:default",
           teamChat: {
             record: {
-              direction: "incoming",
+              threadId: "thread-t1205",
+              fromAgentId: "worker",
               fromSessionKey: "agent:general:subagent:worker",
+              toAgentId: "general",
               toSessionKey: "agent:general:main",
+              deliveryMode: "wake",
+              direction: "incoming",
             },
           },
         },
