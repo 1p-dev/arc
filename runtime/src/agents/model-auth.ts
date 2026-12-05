@@ -1,12 +1,12 @@
 import path from "node:path";
 import { type Api, type Model } from "@earendil-works/pi-ai";
 import type { RoutableKind } from "../canon/account-routability.js";
+import { isProviderExtensionInstalled } from "../canon/provider-extension-installed.js";
 import { formatCliCommand } from "../cli/command-format.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelProviderAuthMode, ModelProviderConfig } from "../config/types.js";
 import { getShellEnvAppliedKeys } from "../infra/shell-env.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { isProviderExtensionInstalled } from "../canon/provider-extension-installed.js";
 import { buildProviderMissingAuthMessageWithPlugin } from "../plugins/provider-runtime.js";
 import {
   isProviderCatalogWithoutAuthFromManifests,

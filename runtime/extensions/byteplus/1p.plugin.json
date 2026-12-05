@@ -1,16 +1,11 @@
 {
   "id": "byteplus",
-  "providers": [
-    "byteplus",
-    "byteplus-plan"
-  ],
+  "providers": ["byteplus", "byteplus-plan"],
   "providerLabels": {
     "byteplus": "BytePlus"
   },
   "providerAuthEnvVars": {
-    "byteplus": [
-      "BYTEPLUS_API_KEY"
-    ]
+    "byteplus": ["BYTEPLUS_API_KEY"]
   },
   "providerAuthChoices": [
     {

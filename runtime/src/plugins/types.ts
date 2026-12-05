@@ -1779,13 +1779,7 @@ export type ProviderPlugin = {
   onModelSelected?: (ctx: ProviderModelSelectedContext) => Promise<void>;
 };
 
-export type ProviderConnectCardAuth =
-  | "api_key"
-  | "oauth"
-  | "device_code"
-  | "token"
-  | "keyless"
-  | "assistant_setup";
+export type ProviderConnectCardAuth = "api_key" | "oauth" | "device_code" | "token" | "keyless" | "assistant_setup";
 
 export type ProviderConnectCardMeta = {
   /** Stable card identifier (e.g. `"claude-code"`, `"anthropic-api"`, `"codex"`). */

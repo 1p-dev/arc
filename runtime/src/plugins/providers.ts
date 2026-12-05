@@ -1561,7 +1561,9 @@ export function resolveMissingAuthMessagePluginScope(params: {
   const { orderedActive } = selectActiveProviderManifests(params);
   const effective = resolveEffectiveManifestPluginsForProvider({ normalizedProvider, orderedActive });
   const matched = effective.filter((plugin) =>
-    plugin.origin === "bundled" || plugin.operatorExtension === true ? plugin.providerMissingAuthMessage === true : true,
+    plugin.origin === "bundled" || plugin.operatorExtension === true
+      ? plugin.providerMissingAuthMessage === true
+      : true,
   );
   if (matched.length === 0) {
     return undefined;

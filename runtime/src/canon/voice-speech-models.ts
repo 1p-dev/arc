@@ -1,5 +1,4 @@
-import { isProviderExtensionInstalled } from "./provider-extension-installed.js";
-
+import type { SpeechRow, SpeechSocket, VoiceDetail } from "../catalog/catalogue-format.js";
 /**
  * The voice words that are not model ids: the `"narration"` model alias
  * `audio_say` takes, ElevenLabs' stability presets, the reader for the
@@ -28,10 +27,9 @@ import { isProviderExtensionInstalled } from "./provider-extension-installed.js"
  * the voice-bot's `voice_bot/speech_models.py`) are pinned to the catalogue by
  * `voice-speech-models.test.ts`.
  */
-
-import type { SpeechRow, SpeechSocket, VoiceDetail } from "../catalog/catalogue-format.js";
 import { curatedDefaultFor, curatedKindDispatchId, curatedKindModel } from "../catalog/curated-models.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { isProviderExtensionInstalled } from "./provider-extension-installed.js";
 
 const logVoice = createSubsystemLogger("voice");
 
@@ -114,7 +112,10 @@ export function installedVoiceCallProviders(): string[] {
 /** The realtime providers the connected voice-bot can run a call on, OpenAI first. */
 export function realtimeCallProviders(supports: VoiceBotSupports = NO_VOICE_BOT_CAPABILITIES): string[] {
   return Object.entries(REALTIME_PROVIDER_CAPABILITY)
-    .filter(([provider, capability]) => isProviderExtensionInstalled(provider) && (capability === undefined || supports(capability)))
+    .filter(
+      ([provider, capability]) =>
+        isProviderExtensionInstalled(provider) && (capability === undefined || supports(capability)),
+    )
     .map(([provider]) => provider);
 }
 

@@ -1,8 +1,6 @@
 {
   "id": "github-copilot",
-  "providers": [
-    "github-copilot"
-  ],
+  "providers": ["github-copilot"],
   "providerLabels": {
     "github-copilot": "GitHub Copilot"
   },
@@ -18,11 +16,7 @@
     }
   },
   "providerAuthEnvVars": {
-    "github-copilot": [
-      "COPILOT_GITHUB_TOKEN",
-      "GH_TOKEN",
-      "GITHUB_TOKEN"
-    ]
+    "github-copilot": ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"]
   },
   "providerAuthChoices": [
     {

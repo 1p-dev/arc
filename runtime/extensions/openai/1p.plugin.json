@@ -1,9 +1,6 @@
 {
   "id": "openai",
-  "providers": [
-    "openai",
-    "openai-codex"
-  ],
+  "providers": ["openai", "openai-codex"],
   "providerLabels": {
     "openai": "OpenAI",
     "openai-codex": "OpenAI Codex"
@@ -18,15 +15,11 @@
       "webOAuth": true,
       "accountIdentity": true,
       "refreshOAuth": true,
-      "cliProjection": [
-        "codex"
-      ]
+      "cliProjection": ["codex"]
     }
   },
   "providerAuthEnvVars": {
-    "openai": [
-      "OPENAI_API_KEY"
-    ]
+    "openai": ["OPENAI_API_KEY"]
   },
   "providerAuthChoices": [
     {

@@ -1,8 +1,6 @@
 {
   "id": "google-antigravity",
-  "providers": [
-    "google-antigravity"
-  ],
+  "providers": ["google-antigravity"],
   "providerLabels": {
     "google-antigravity": "Google Antigravity"
   },

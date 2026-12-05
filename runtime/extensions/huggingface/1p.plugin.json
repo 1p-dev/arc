@@ -1,16 +1,11 @@
 {
   "id": "huggingface",
-  "providers": [
-    "huggingface"
-  ],
+  "providers": ["huggingface"],
   "providerLabels": {
     "huggingface": "Hugging Face"
   },
   "providerAuthEnvVars": {
-    "huggingface": [
-      "HUGGINGFACE_HUB_TOKEN",
-      "HF_TOKEN"
-    ]
+    "huggingface": ["HUGGINGFACE_HUB_TOKEN", "HF_TOKEN"]
   },
   "providerAuthChoices": [
     {

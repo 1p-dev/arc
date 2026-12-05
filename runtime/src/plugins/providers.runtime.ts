@@ -140,10 +140,7 @@ function mergeConnectCards(
   return merged.length > 0 ? merged : undefined;
 }
 
-function mergeUiMeta(
-  base: ProviderUiMeta | undefined,
-  extra: ProviderUiMeta | undefined,
-): ProviderUiMeta | undefined {
+function mergeUiMeta(base: ProviderUiMeta | undefined, extra: ProviderUiMeta | undefined): ProviderUiMeta | undefined {
   if (!base && !extra) {
     return undefined;
   }

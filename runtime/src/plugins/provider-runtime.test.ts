@@ -1207,9 +1207,8 @@ describe("provider-runtime", () => {
       {
         providerId: "anthropic",
         basePluginIds: ["anthropic"],
-        bundledBaseIds: ["anthropic"],
         attachmentPluginIds: ["anthropic-subscription"],
-        allPluginIds: ["anthropic", "anthropic-subscription"],
+        pluginIds: ["anthropic", "anthropic-subscription"],
       },
     ]);
     resolveAllSignInPluginScopeMock.mockReturnValue({
@@ -1394,7 +1393,7 @@ describe("provider-runtime", () => {
     expect(
       buildProviderMissingAuthMessageWithPlugin({
         provider: "google",
-        context: { provider: "google", listProfileIds: () => [] },
+        context: { env: process.env, provider: "google", listProfileIds: () => [] },
       }),
     ).toBeUndefined();
     expect(resolvePluginProvidersMock).not.toHaveBeenCalled();
@@ -1403,7 +1402,7 @@ describe("provider-runtime", () => {
     expect(
       buildProviderMissingAuthMessageWithPlugin({
         provider: "openai",
-        context: { provider: "openai", listProfileIds: () => [] },
+        context: { env: process.env, provider: "openai", listProfileIds: () => [] },
       }),
     ).toBe("Use openai-codex instead");
     expect(resolvePluginProvidersMock).toHaveBeenCalledTimes(1);
@@ -1411,7 +1410,7 @@ describe("provider-runtime", () => {
 
   it("gates validateProviderConnectionWriteWithPlugin and validateProviderCredentialWithPlugin on providerConnectChecks", async () => {
     const validateConnectionWrite = vi.fn(() => "Bad region");
-    const validateCredential = vi.fn(async () => ({ ok: true as const }));
+    const validateCredential = vi.fn(async () => ({ metadata: { region: "overseas" } }));
     resolveConnectChecksPluginScopeMock.mockImplementation(({ provider }) =>
       provider === "kimi" ? { pluginIds: ["kimi"], bundledIds: ["kimi"] } : undefined,
     );
@@ -1429,13 +1428,13 @@ describe("provider-runtime", () => {
     expect(
       validateProviderConnectionWriteWithPlugin({
         provider: "openai",
-        write: { provider: "openai" },
+        write: { id: "openai" },
       }),
     ).toBeUndefined();
     expect(
       await validateProviderCredentialWithPlugin({
         provider: "openai",
-        input: { provider: "openai", apiKey: "k" },
+        input: { apiKey: "k" },
       }),
     ).toEqual({ handled: false });
     expect(resolvePluginProvidersMock).not.toHaveBeenCalled();
@@ -1443,15 +1442,15 @@ describe("provider-runtime", () => {
     expect(
       validateProviderConnectionWriteWithPlugin({
         provider: "kimi",
-        write: { provider: "kimi", baseUrl: "https://evil.invalid" },
+        write: { id: "kimi", baseUrl: "https://evil.invalid" },
       }),
     ).toBe("Bad region");
     expect(
       await validateProviderCredentialWithPlugin({
         provider: "kimi",
-        input: { provider: "kimi", apiKey: "sk-kimi-fixture" }, // secret-scan-ok: synthetic test fixture
+        input: { apiKey: "sk-kimi-fixture" }, // secret-scan-ok: synthetic test fixture
       }),
-    ).toEqual({ handled: true, result: { ok: true } });
+    ).toEqual({ handled: true, result: { metadata: { region: "overseas" } } });
     expect(validateConnectionWrite).toHaveBeenCalledTimes(1);
     expect(validateCredential).toHaveBeenCalledTimes(1);
   });

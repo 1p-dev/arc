@@ -1,15 +1,11 @@
 {
   "id": "amazon-bedrock",
-  "providers": [
-    "amazon-bedrock"
-  ],
+  "providers": ["amazon-bedrock"],
   "providerLabels": {
     "amazon-bedrock": "Amazon Bedrock"
   },
   "providerAuthEnvVars": {
-    "amazon-bedrock": [
-      "AWS_BEARER_TOKEN_BEDROCK"
-    ]
+    "amazon-bedrock": ["AWS_BEARER_TOKEN_BEDROCK"]
   },
   "providerAuthChoices": [
     {

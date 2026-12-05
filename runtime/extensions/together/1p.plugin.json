@@ -1,15 +1,11 @@
 {
   "id": "together",
-  "providers": [
-    "together"
-  ],
+  "providers": ["together"],
   "providerLabels": {
     "together": "Together"
   },
   "providerAuthEnvVars": {
-    "together": [
-      "TOGETHER_API_KEY"
-    ]
+    "together": ["TOGETHER_API_KEY"]
   },
   "providerAuthChoices": [
     {

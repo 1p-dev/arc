@@ -1,15 +1,11 @@
 {
   "id": "venice",
-  "providers": [
-    "venice"
-  ],
+  "providers": ["venice"],
   "providerLabels": {
     "venice": "Venice"
   },
   "providerAuthEnvVars": {
-    "venice": [
-      "VENICE_API_KEY"
-    ]
+    "venice": ["VENICE_API_KEY"]
   },
   "providerAuthChoices": [
     {

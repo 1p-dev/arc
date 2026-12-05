@@ -1,8 +1,6 @@
 {
   "id": "openrouter",
-  "providers": [
-    "openrouter"
-  ],
+  "providers": ["openrouter"],
   "providerLabels": {
     "openrouter": "OpenRouter"
   },
@@ -12,9 +10,7 @@
     }
   },
   "providerAuthEnvVars": {
-    "openrouter": [
-      "OPENROUTER_API_KEY"
-    ]
+    "openrouter": ["OPENROUTER_API_KEY"]
   },
   "providerAuthChoices": [
     {

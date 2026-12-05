@@ -1,15 +1,11 @@
 {
   "id": "nvidia",
-  "providers": [
-    "nvidia"
-  ],
+  "providers": ["nvidia"],
   "providerLabels": {
     "nvidia": "NVIDIA"
   },
   "providerAuthEnvVars": {
-    "nvidia": [
-      "NVIDIA_API_KEY"
-    ]
+    "nvidia": ["NVIDIA_API_KEY"]
   },
   "providerAuthChoices": [
     {

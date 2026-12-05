@@ -1,8 +1,6 @@
 {
   "id": "cliproxy",
-  "providers": [
-    "cliproxy"
-  ],
+  "providers": ["cliproxy"],
   "providerMessagesForward": true,
   "providerLabels": {
     "cliproxy": "CLIProxyAPI"
@@ -46,13 +44,7 @@
       },
       "costMode": {
         "type": "string",
-        "enum": [
-          "unknown",
-          "canonical",
-          "plan",
-          "zero",
-          "override"
-        ]
+        "enum": ["unknown", "canonical", "plan", "zero", "override"]
       },
       "billingLabel": {
         "type": "string"
@@ -68,13 +60,7 @@
             },
             "costMode": {
               "type": "string",
-              "enum": [
-                "unknown",
-                "canonical",
-                "plan",
-                "zero",
-                "override"
-              ]
+              "enum": ["unknown", "canonical", "plan", "zero", "override"]
             },
             "billingLabel": {
               "type": "string"
@@ -84,12 +70,7 @@
               "additionalProperties": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": [
-                  "input",
-                  "output",
-                  "cacheRead",
-                  "cacheWrite"
-                ],
+                "required": ["input", "output", "cacheRead", "cacheWrite"],
                 "properties": {
                   "input": {
                     "type": "number",

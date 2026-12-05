@@ -1,9 +1,6 @@
 {
   "id": "minimax",
-  "providers": [
-    "minimax",
-    "minimax-portal"
-  ],
+  "providers": ["minimax", "minimax-portal"],
   "providerLabels": {
     "minimax": "MiniMax API",
     "minimax-portal": "MiniMax Token Plan"
@@ -14,13 +11,8 @@
     }
   },
   "providerAuthEnvVars": {
-    "minimax": [
-      "MINIMAX_API_KEY"
-    ],
-    "minimax-portal": [
-      "MINIMAX_OAUTH_TOKEN",
-      "MINIMAX_CODE_PLAN_KEY"
-    ]
+    "minimax": ["MINIMAX_API_KEY"],
+    "minimax-portal": ["MINIMAX_OAUTH_TOKEN", "MINIMAX_CODE_PLAN_KEY"]
   },
   "providerAuthChoices": [
     {

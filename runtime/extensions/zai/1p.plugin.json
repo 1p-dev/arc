@@ -1,8 +1,6 @@
 {
   "id": "zai",
-  "providers": [
-    "zai"
-  ],
+  "providers": ["zai"],
   "providerLabels": {
     "zai": "Z.AI"
   },
@@ -12,10 +10,7 @@
     }
   },
   "providerAuthEnvVars": {
-    "zai": [
-      "ZAI_API_KEY",
-      "Z_AI_API_KEY"
-    ]
+    "zai": ["ZAI_API_KEY", "Z_AI_API_KEY"]
   },
   "providerAuthChoices": [
     {

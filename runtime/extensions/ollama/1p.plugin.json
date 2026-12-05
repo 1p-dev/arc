@@ -1,15 +1,11 @@
 {
   "id": "ollama",
-  "providers": [
-    "ollama"
-  ],
+  "providers": ["ollama"],
   "providerLabels": {
     "ollama": "Ollama"
   },
   "providerAuthEnvVars": {
-    "ollama": [
-      "OLLAMA_API_KEY"
-    ]
+    "ollama": ["OLLAMA_API_KEY"]
   },
   "providerCatalogWithoutAuth": true,
   "providerAuthChoices": [

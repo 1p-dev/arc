@@ -1,15 +1,11 @@
 {
   "id": "vllm",
-  "providers": [
-    "vllm"
-  ],
+  "providers": ["vllm"],
   "providerLabels": {
     "vllm": "vLLM"
   },
   "providerAuthEnvVars": {
-    "vllm": [
-      "VLLM_API_KEY"
-    ]
+    "vllm": ["VLLM_API_KEY"]
   },
   "providerAuthChoices": [
     {

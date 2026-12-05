@@ -1,20 +1,13 @@
 {
   "id": "qianfan",
-  "providers": [
-    "qianfan",
-    "qianfan-token-plan"
-  ],
+  "providers": ["qianfan", "qianfan-token-plan"],
   "providerLabels": {
     "qianfan": "Qianfan",
     "qianfan-token-plan": "Qianfan Token Plan"
   },
   "providerAuthEnvVars": {
-    "qianfan": [
-      "QIANFAN_API_KEY"
-    ],
-    "qianfan-token-plan": [
-      "QIANFAN_TOKEN_PLAN_API_KEY"
-    ]
+    "qianfan": ["QIANFAN_API_KEY"],
+    "qianfan-token-plan": ["QIANFAN_TOKEN_PLAN_API_KEY"]
   },
   "providerAuthChoices": [
     {

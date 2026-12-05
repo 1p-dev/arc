@@ -402,10 +402,7 @@ function isProviderHeaderChipMode(value: string): value is ProviderHeaderChipMod
   return PROVIDER_HEADER_CHIP_MODES.has(value as ProviderHeaderChipMode);
 }
 
-function normalizeConnectCardEntry(
-  entry: unknown,
-  fallbackProvider?: string,
-): ProviderConnectCardMeta | undefined {
+function normalizeConnectCardEntry(entry: unknown, fallbackProvider?: string): ProviderConnectCardMeta | undefined {
   if (!isRecord(entry)) {
     return undefined;
   }
@@ -440,10 +437,7 @@ function normalizeConnectCardEntry(
   };
 }
 
-function normalizeConnectCards(
-  value: unknown,
-  defaultProvider?: string,
-): ProviderConnectCardMeta[] | undefined {
+function normalizeConnectCards(value: unknown, defaultProvider?: string): ProviderConnectCardMeta[] | undefined {
   if (Array.isArray(value)) {
     const normalized: ProviderConnectCardMeta[] = [];
     for (const entry of value) {
@@ -493,10 +487,7 @@ function normalizeSingleUiMeta(value: unknown): ProviderUiMeta | undefined {
 
 const SINGLE_UI_META_KEYS = new Set(["displayName", "logo", "familyId", "headerChipMode"]);
 
-function normalizeUiMeta(
-  value: unknown,
-  defaultProvider?: string,
-): Record<string, ProviderUiMeta> | undefined {
+function normalizeUiMeta(value: unknown, defaultProvider?: string): Record<string, ProviderUiMeta> | undefined {
   if (!isRecord(value)) {
     return undefined;
   }

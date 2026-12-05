@@ -1,16 +1,11 @@
 {
   "id": "opencode-go",
-  "providers": [
-    "opencode-go"
-  ],
+  "providers": ["opencode-go"],
   "providerLabels": {
     "opencode-go": "OpenCode Go"
   },
   "providerAuthEnvVars": {
-    "opencode-go": [
-      "OPENCODE_API_KEY",
-      "OPENCODE_ZEN_API_KEY"
-    ]
+    "opencode-go": ["OPENCODE_API_KEY", "OPENCODE_ZEN_API_KEY"]
   },
   "providerAuthChoices": [
     {

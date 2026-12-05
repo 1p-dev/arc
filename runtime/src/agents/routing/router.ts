@@ -1483,11 +1483,7 @@ export function orderConnectedProviders(connectedIds: string[], providerOrder?: 
     (id) => isProviderExtensionInstalled(id) && connectedProviders.has(id) && remaining(id),
   );
   const preferredSet = new Set<string>(preferred);
-  return [
-    ...operatorOrder,
-    ...preferred,
-    ...connectedIds.filter((id) => remaining(id) && !preferredSet.has(id)),
-  ];
+  return [...operatorOrder, ...preferred, ...connectedIds.filter((id) => remaining(id) && !preferredSet.has(id))];
 }
 
 /**

@@ -1,15 +1,11 @@
 {
   "id": "cloudflare-ai-gateway",
-  "providers": [
-    "cloudflare-ai-gateway"
-  ],
+  "providers": ["cloudflare-ai-gateway"],
   "providerLabels": {
     "cloudflare-ai-gateway": "Cloudflare AI Gateway"
   },
   "providerAuthEnvVars": {
-    "cloudflare-ai-gateway": [
-      "CLOUDFLARE_AI_GATEWAY_API_KEY"
-    ]
+    "cloudflare-ai-gateway": ["CLOUDFLARE_AI_GATEWAY_API_KEY"]
   },
   "providerAuthChoices": [
     {

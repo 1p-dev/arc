@@ -1,15 +1,11 @@
 {
   "id": "kilocode",
-  "providers": [
-    "kilocode"
-  ],
+  "providers": ["kilocode"],
   "providerLabels": {
     "kilocode": "Kilo Gateway"
   },
   "providerAuthEnvVars": {
-    "kilocode": [
-      "KILOCODE_API_KEY"
-    ]
+    "kilocode": ["KILOCODE_API_KEY"]
   },
   "providerAuthChoices": [
     {

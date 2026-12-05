@@ -1,15 +1,11 @@
 {
   "id": "vercel-ai-gateway",
-  "providers": [
-    "vercel-ai-gateway"
-  ],
+  "providers": ["vercel-ai-gateway"],
   "providerLabels": {
     "vercel-ai-gateway": "Vercel AI Gateway"
   },
   "providerAuthEnvVars": {
-    "vercel-ai-gateway": [
-      "AI_GATEWAY_API_KEY"
-    ]
+    "vercel-ai-gateway": ["AI_GATEWAY_API_KEY"]
   },
   "providerAuthChoices": [
     {

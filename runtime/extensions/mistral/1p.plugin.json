@@ -1,15 +1,11 @@
 {
   "id": "mistral",
-  "providers": [
-    "mistral"
-  ],
+  "providers": ["mistral"],
   "providerLabels": {
     "mistral": "Mistral"
   },
   "providerAuthEnvVars": {
-    "mistral": [
-      "MISTRAL_API_KEY"
-    ]
+    "mistral": ["MISTRAL_API_KEY"]
   },
   "providerAuthChoices": [
     {

@@ -1,15 +1,11 @@
 {
   "id": "perplexity",
-  "providers": [
-    "perplexity"
-  ],
+  "providers": ["perplexity"],
   "providerLabels": {
     "perplexity": "Perplexity"
   },
   "providerAuthEnvVars": {
-    "perplexity": [
-      "PERPLEXITY_API_KEY"
-    ]
+    "perplexity": ["PERPLEXITY_API_KEY"]
   },
   "providerAuthChoices": [
     {

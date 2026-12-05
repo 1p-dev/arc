@@ -1,20 +1,13 @@
 {
   "id": "modelstudio",
-  "providers": [
-    "modelstudio",
-    "modelstudio-api"
-  ],
+  "providers": ["modelstudio", "modelstudio-api"],
   "providerLabels": {
     "modelstudio": "Alibaba Model Studio Coding Plan",
     "modelstudio-api": "Alibaba Model Studio API"
   },
   "providerAuthEnvVars": {
-    "modelstudio": [
-      "MODELSTUDIO_API_KEY"
-    ],
-    "modelstudio-api": [
-      "DASHSCOPE_API_KEY"
-    ]
+    "modelstudio": ["MODELSTUDIO_API_KEY"],
+    "modelstudio-api": ["DASHSCOPE_API_KEY"]
   },
   "providerAuthChoices": [
     {

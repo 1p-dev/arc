@@ -1041,11 +1041,7 @@ export function warmProviderBootPlugins(
   const allBundledIds = [...bundledSet].toSorted((a, b) => a.localeCompare(b));
   const allOperatorIds = [...operatorSet].toSorted((a, b) => a.localeCompare(b));
   const rawNonBundledIds = [
-    ...new Set([
-      ...(mfScope?.pluginIds ?? []),
-      ...(rfScope?.pluginIds ?? []),
-      ...(signInScope?.pluginIds ?? []),
-    ]),
+    ...new Set([...(mfScope?.pluginIds ?? []), ...(rfScope?.pluginIds ?? []), ...(signInScope?.pluginIds ?? [])]),
   ]
     .filter((id) => !bundledSet.has(id) && !operatorSet.has(id))
     .toSorted((a, b) => a.localeCompare(b));

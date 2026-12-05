@@ -484,8 +484,8 @@ describe("resolvePluginProviders", () => {
         operatorIds: ["op-codex-cli"],
       });
       const harnesses = resolveCliProjectionHarnessesFromManifests({ config: {} });
-      expect(harnesses.has("claude")).toBe(false);
-      expect(harnesses.has("codex")).toBe(true);
+      expect(harnesses.includes("claude")).toBe(false);
+      expect(harnesses.includes("codex")).toBe(true);
     });
 
     it("reports installation accurately from manifests and runtime-native providers without cold JS load", () => {

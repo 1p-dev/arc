@@ -1,8 +1,6 @@
 {
   "id": "moonshot",
-  "providers": [
-    "moonshot"
-  ],
+  "providers": ["moonshot"],
   "providerLabels": {
     "moonshot": "Kimi API"
   },
@@ -13,9 +11,7 @@
     }
   },
   "providerAuthEnvVars": {
-    "moonshot": [
-      "MOONSHOT_API_KEY"
-    ]
+    "moonshot": ["MOONSHOT_API_KEY"]
   },
   "providerAuthChoices": [
     {
@@ -67,10 +63,7 @@
         "properties": {
           "mode": {
             "type": "string",
-            "enum": [
-              "pro",
-              "basic"
-            ]
+            "enum": ["pro", "basic"]
           },
           "model": {
             "type": "string"

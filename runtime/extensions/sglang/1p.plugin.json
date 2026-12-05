@@ -1,15 +1,11 @@
 {
   "id": "sglang",
-  "providers": [
-    "sglang"
-  ],
+  "providers": ["sglang"],
   "providerLabels": {
     "sglang": "SGLang"
   },
   "providerAuthEnvVars": {
-    "sglang": [
-      "SGLANG_API_KEY"
-    ]
+    "sglang": ["SGLANG_API_KEY"]
   },
   "providerAuthChoices": [
     {

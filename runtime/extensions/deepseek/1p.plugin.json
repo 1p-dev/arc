@@ -1,15 +1,11 @@
 {
   "id": "deepseek",
-  "providers": [
-    "deepseek"
-  ],
+  "providers": ["deepseek"],
   "providerLabels": {
     "deepseek": "DeepSeek"
   },
   "providerAuthEnvVars": {
-    "deepseek": [
-      "DEEPSEEK_API_KEY"
-    ]
+    "deepseek": ["DEEPSEEK_API_KEY"]
   },
   "providerAuthChoices": [
     {

@@ -1,8 +1,6 @@
 {
   "id": "xai",
-  "providers": [
-    "xai"
-  ],
+  "providers": ["xai"],
   "providerLabels": {
     "xai": "xAI"
   },
@@ -20,9 +18,7 @@
     }
   },
   "providerAuthEnvVars": {
-    "xai": [
-      "XAI_API_KEY"
-    ]
+    "xai": ["XAI_API_KEY"]
   },
   "providerAuthChoices": [
     {
