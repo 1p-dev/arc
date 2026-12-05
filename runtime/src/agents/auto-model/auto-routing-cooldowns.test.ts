@@ -10,12 +10,12 @@ import { saveAuthProfileStore } from "../auth-profiles.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
 import { writeAccountPool } from "../routing/pools-store.js";
-import { _routerInternals, flushRouterCaches } from "../routing/router.js";
+import { _routerInternals, flushRouterCaches, resolveRoute } from "../routing/router.js";
 import { flagModelUnavailable, setRoutingDbPathForTests, writeRoutingTable } from "../routing/store.js";
 import { autoHasRoutableChoice } from "./available.js";
 import { routingText } from "./blocks.js";
 import { chooseAutoModel } from "./choose.js";
-import { autoModelInputs } from "./run.js";
+import { autoModelInputs, autoWorkChoices } from "./run.js";
 
 const A8_ID = "google-antigravity:via:cliproxy:a8";
 const A2_ID = "google-antigravity:via:cliproxy:a2";
@@ -269,6 +269,122 @@ describe("T-1205: Auto mode unified routing, virtual accounts, cooldowns, @profi
       narrowTo: [`google-antigravity/gemini-4-neon-xhigh@${A2_ID}`],
     });
     expect(a2OnlyInputs.choices).toEqual([]);
+  });
+
+  it("P2 mixed list (model@cooling + bare model): never pins cooling @a2 on main route or work-route serve.profiles", async () => {
+    const until = FUTURE_5D();
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        [CLIPROXY_CONN_ID]: { type: "api_key", provider: "cliproxy", key: "router-key" }, // secret-scan-ok
+        [A2_ID]: makeVirtualAccount({
+          provider: "google-antigravity",
+          remoteId: "a2",
+          servedModels: ["gemini-4-neon-xhigh", "gemini-4-carbon"],
+        }),
+        [A8_ID]: makeVirtualAccount({
+          provider: "google-antigravity",
+          remoteId: "a8",
+          servedModels: ["gemini-4-neon-xhigh", "gemini-4-carbon"],
+        }),
+      },
+      accountPlace: { [A2_ID]: "routable", [A8_ID]: "routable" },
+      usageStats: {
+        [A2_ID]: { usageCooldownUntil: until, usageCooldownReason: "5h-limit" },
+      },
+    };
+    saveAuthProfileStore(store);
+    upsertProvider(
+      { id: "google-antigravity", type: "google-antigravity", enabled: true, discovery: false },
+      "operator",
+    );
+    writeAccountPool({
+      id: "default",
+      name: "Default Pool",
+      isDefault: true,
+      accountOrder: [A2_ID, A8_ID],
+      strategy: { kind: "inherit" },
+    });
+    const mixedEntries = [`google-antigravity/gemini-4-neon-xhigh@${A2_ID}`, "google-antigravity/gemini-4-neon-xhigh"];
+    writeRoutingTable({
+      rules: [
+        {
+          id: "coding-auto",
+          when: [{ provider: "scope", value: "coding" }],
+          use: { auto: true, models: mixedEntries },
+        },
+      ],
+      default: { auto: true, models: mixedEntries },
+    });
+    _routerInternals.primedCatalogForTests = {
+      known: new Set(["google-antigravity/gemini-4-neon-xhigh"]),
+      capabilities: new Map(),
+      contextWindows: new Map(),
+      inputs: new Map(),
+      firstModelByProvider: new Map([["google-antigravity", "gemini-4-neon-xhigh"]]),
+      signature: "t1205-mixed-profile-fixture",
+    };
+    flushRouterCaches();
+
+    // 1. Main route mixed list: model stays eligible via healthy @a8, and row pins ready @a8 (never cooling @a2).
+    const mainInputs = autoModelInputs({ cfg: {}, narrowTo: mixedEntries });
+    expect(mainInputs.choices).toHaveLength(1);
+    expect(mainInputs.choices[0].rows[0]).toEqual(
+      expect.objectContaining({
+        provider: "google-antigravity",
+        id: "gemini-4-neon-xhigh",
+        profileId: A8_ID,
+      }),
+    );
+
+    const mainOutcome = await chooseAutoModel({ prompt: "Hello", ...mainInputs }, { judge: makeJudge() });
+    expect(mainOutcome.kind).toBe("chosen");
+    if (mainOutcome.kind === "chosen") {
+      expect(mainOutcome.profileId).toBe(A8_ID);
+      expect(mainOutcome.profileId).not.toBe(A2_ID);
+    }
+
+    // 2. Work-route Auto pick with mixed list: serve.profiles must NOT carry cooling @a2, and matched pin is @a8.
+    const workRoutes = autoWorkChoices({
+      cfg: {},
+      routeFor: (scope) => resolveRoute({ cfg: {}, context: { scope } }),
+    });
+    expect(workRoutes).toHaveLength(1);
+    const codingRoute = workRoutes[0];
+    expect("among" in codingRoute.serve).toBe(true);
+    if ("among" in codingRoute.serve) {
+      expect(codingRoute.serve.among[0].rows[0].profileId).toBe(A8_ID);
+      expect(codingRoute.serve.profiles?.["google-antigravity/gemini-4-neon-xhigh"]).not.toEqual([A2_ID]);
+      expect(codingRoute.serve.profiles?.["google-antigravity/gemini-4-neon-xhigh"]).not.toBe(A2_ID);
+    }
+
+    const workJudge = vi.fn(
+      async (): Promise<JudgementResult> => ({
+        provider: "typesafe",
+        model: "jev-1.13.0",
+        latencyMs: 10,
+        answers: {
+          work: { type: "choice", choice: "coding", probabilities: { coding: 0.95, none: 0.05 }, confidence: 0.95 },
+          effort: { type: "choice", choice: "medium", probabilities: { medium: 1 }, confidence: 0.9 },
+        },
+      }),
+    );
+    const workOutcome = await chooseAutoModel(
+      { prompt: "Refactor the router.", ...mainInputs, workRoutes },
+      { judge: workJudge },
+    );
+    expect(workOutcome.kind).toBe("chosen");
+    if (workOutcome.kind === "chosen") {
+      expect(workOutcome.route).toEqual({ scope: "coding", ruleId: "coding-auto" });
+      expect(workOutcome.profileId).toBe(A8_ID);
+      expect(workOutcome.profileId).not.toBe(A2_ID);
+    }
+
+    // 3. When @a2 is healthy again in the same mixed list, ready @a2 is preferred.
+    saveAuthProfileStore({ ...store, usageStats: {} });
+    flushRouterCaches();
+    const healthyMixed = autoModelInputs({ cfg: {}, narrowTo: mixedEntries });
+    expect(healthyMixed.choices[0].rows[0].profileId).toBe(A2_ID);
   });
 
   it("model-scoped cooldown on a8 excludes claude-opus-5-5 while leaving gemini-4-neon-xhigh ready", () => {

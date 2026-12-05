@@ -97,18 +97,15 @@ function parseRouteRef(ref: string): { provider: string; model: string; profileI
   };
 }
 
-function profilesByKeyFromEntries(entries: readonly string[] | undefined): Record<string, string[]> | undefined {
-  if (!entries || entries.length === 0) {
-    return undefined;
-  }
-  const out: Record<string, string[]> = {};
-  for (const raw of entries) {
-    const parsed = parseRouteRef(raw);
-    if (parsed?.profileId) {
-      const key = modelKey(parsed.provider, parsed.model);
-      const list = (out[key] ??= []);
-      if (!list.includes(parsed.profileId)) {
-        list.push(parsed.profileId);
+function profilesFromChoices(choices: readonly AutoModelChoice[]): Record<string, string> | undefined {
+  const out: Record<string, string> = {};
+  for (const choice of choices) {
+    for (const row of choice.rows) {
+      if (row.profileId) {
+        const key = modelKey(row.provider, row.id);
+        if (!out[key]) {
+          out[key] = row.profileId;
+        }
       }
     }
   }
@@ -174,7 +171,7 @@ export function autoWorkChoices(params: {
             rowsOf: (provider) => autoModelRowsForProvider(provider, { only }),
           })
         : every;
-      const profiles = profilesByKeyFromEntries(route.autoPick.models);
+      const profiles = profilesFromChoices(among);
       return among.length > 0
         ? [
             {
@@ -261,7 +258,7 @@ export async function runAutoModel(params: {
     ...(params.agentId ? { agentId: params.agentId } : {}),
     ...(params.projectId ? { projectId: params.projectId } : {}),
   });
-  const routeProfiles = profilesByKeyFromEntries(params.narrowTo);
+  const routeProfiles = profilesFromChoices(inputs.choices);
   return chooseAutoModel(
     {
       prompt: params.prompt,

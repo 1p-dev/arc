@@ -342,7 +342,13 @@ function autoModelChoicesInScope(params: AutoCandidateParams): AutoModelChoice[]
       if (params.routable && !params.routable(query)) {
         continue;
       }
-      const readyProfileId = allowedProfileIds ? params.readyProfiles?.(query)[0] : undefined;
+      const ready = constraint && constraint.profiles.length > 0 ? (params.readyProfiles?.(query) ?? []) : [];
+      const readyProfileId =
+        ready.length > 0
+          ? allowedProfileIds
+            ? ready[0]
+            : (constraint?.profiles.find((id) => ready.includes(id)) ?? ready[0])
+          : undefined;
       const choiceKey = row.family ?? key;
       const entries = byKey.get(choiceKey);
       const item = { row, ...(readyProfileId ? { profileId: readyProfileId } : {}) };
