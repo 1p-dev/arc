@@ -15,7 +15,12 @@ import { defaultAgentHarnessRow, getAgentHarness, setAgentHarness } from "../age
 import { runWithModelFallback } from "../model-fallback.js";
 import { pickChainEntries, pickFor } from "../model-picks.js";
 import { resolveModelForJob } from "../model-selection.js";
-import type { VirtualAccountSnapshot } from "../providers/virtual-account-adapter.js";
+import {
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+  type VirtualAccountAdapter,
+  type VirtualAccountSnapshot,
+} from "../providers/virtual-account-adapter.js";
 import {
   clearVirtualAccountMigrationMarkerForTests,
   lookupMigratedModelRef,
@@ -148,7 +153,26 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
   let prevConfigPath: string | undefined;
   let prevStateDir: string | undefined;
 
+  function makeStubAdapter(id: string): VirtualAccountAdapter {
+    return {
+      id,
+      listAccounts: async () => [],
+      nameAccounts: async () => ({ ok: true, results: [] }),
+      prepareRequest: () => null,
+      fetchAccountUsage: async () => ({ provider: id, displayName: id, windows: [] }),
+      classifyError: () => ({
+        kind: "upstream_error",
+        retryable: false,
+        reason: "test",
+        trace: { connectionProfileId: `${id}:default`, status: 500 },
+      }),
+      connectionHealth: () => ({ healthy: true }),
+    };
+  }
+
   beforeEach(() => {
+    registerVirtualAccountAdapter(makeStubAdapter("cliproxy"));
+    registerVirtualAccountAdapter(makeStubAdapter("other-router"));
     prevSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
     prevConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
     prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
@@ -165,6 +189,7 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
 
   afterEach(async () => {
     await settleOffPathEntryWrites();
+    clearVirtualAccountAdaptersForTests();
     clearRuntimeAuthProfileStoreSnapshots();
     clearVirtualAccountMigrationMarkerForTests();
     resetVirtualAccountMigrationForTests();

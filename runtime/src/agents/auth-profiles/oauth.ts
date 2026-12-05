@@ -15,6 +15,7 @@ import { exchangeProviderOAuthCredential, ProviderOAuthRefreshNotSupportedError 
 import { log } from "./constants.js";
 import { resolveTokenExpiryState } from "./credential-state.js";
 import { formatAuthDoctorHint } from "./doctor.js";
+import { isCredentialExtensionInstalled, isOAuthExtensionInstalled } from "./extension-ready.js";
 import { writeOAuthDiagnosticEvent } from "./oauth-debug-log.js";
 import {
   beginOAuthRefreshAttempt,
@@ -350,10 +351,14 @@ async function refreshOAuthTokenOwned(
   apiKey: string;
   newCredentials: OAuthCredentials; // secret-scan-ok: type-only credential shape
 } | null> {
+  if (!isOAuthExtensionInstalled(params.provider)) {
+    return null;
+  }
   const prepared: {
     status:
       | "pending"
       | "profile_not_found"
+      | "extension_not_installed"
       | "credential_unavailable"
       | "valid"
       | "terminal_suppressed"
@@ -371,6 +376,10 @@ async function refreshOAuthTokenOwned(
       const storedCred = store.profiles[params.profileId];
       if (!storedCred || storedCred.type !== "oauth") {
         prepared.status = "profile_not_found";
+        return false;
+      }
+      if (!isCredentialExtensionInstalled(storedCred)) {
+        prepared.status = "extension_not_installed";
         return false;
       }
       let cred: ResolvedOAuthCredential;
@@ -440,7 +449,7 @@ async function refreshOAuthTokenOwned(
       cause: new Error("OAuth refresh checkpoint could not be persisted"),
     });
   }
-  if (prepared.status === "profile_not_found") {
+  if (prepared.status === "profile_not_found" || prepared.status === "extension_not_installed") {
     return null;
   }
   if (prepared.status === "credential_unavailable") {
@@ -611,6 +620,26 @@ async function refreshOAuthTokenOwned(
   } catch (error) {
     const failure = deadline.expired() ? deadline.timeoutError : error;
     const refreshNotSupported = failure instanceof ProviderOAuthRefreshNotSupportedError;
+    if (refreshNotSupported && !isOAuthExtensionInstalled(cred.provider)) {
+      // Extension unmounted: never poison usageStats/terminalBlocks with forceTerminal.
+      await updateAuthProfileStoreWithLock({
+        agentDir: params.agentDir,
+        loadMode: "canonical-no-external-sync",
+        updater: (store) => {
+          const existing = store.usageStats?.[params.profileId];
+          if (existing?.oauthRefreshFailure?.attemptId !== attempt.attemptId) {
+            return false;
+          }
+          store.usageStats![params.profileId] = {
+            ...existing,
+            oauthRefreshFailure: undefined,
+          };
+          return true;
+        },
+      }).catch(() => {});
+      clearRuntimeAuthProfileStoreSnapshots();
+      return null;
+    }
     return await commitExchangeFailure(failure, refreshNotSupported, refreshNotSupported);
   }
   if (!hasUsableOAuthRefreshResult(cred.provider, result.newCredentials)) {
@@ -846,6 +875,9 @@ async function tryResolveOAuthProfile(
   if (!storedCred || storedCred.type !== "oauth") {
     return null;
   }
+  if (!isCredentialExtensionInstalled(storedCred)) {
+    return null;
+  }
   if (
     !isProfileConfigCompatible({
       cfg,
@@ -963,6 +995,9 @@ export async function resolveApiKeyForProfile(
   if (!cred || cred.type === "machine") {
     return null;
   }
+  if (!isCredentialExtensionInstalled(cred)) {
+    return null;
+  }
   if (
     !isProfileConfigCompatible({
       cfg,
@@ -1063,7 +1098,7 @@ export async function resolveApiKeyForProfile(
   } catch (error) {
     const refreshedStore = ensureAuthProfileStore(params.agentDir);
     const refreshed = refreshedStore.profiles[profileId];
-    if (refreshed?.type === "oauth" && Date.now() < refreshed.expires) {
+    if (refreshed?.type === "oauth" && isCredentialExtensionInstalled(refreshed) && Date.now() < refreshed.expires) {
       const resolvedRefreshed = await resolveOAuthCredential({
         profileId,
         credential: refreshed,
@@ -1101,7 +1136,7 @@ export async function resolveApiKeyForProfile(
       try {
         const mainStore = ensureAuthProfileStore(undefined); // main agent (no agentDir)
         const mainCred = mainStore.profiles[profileId];
-        if (mainCred?.type === "oauth" && Date.now() < mainCred.expires) {
+        if (mainCred?.type === "oauth" && isCredentialExtensionInstalled(mainCred) && Date.now() < mainCred.expires) {
           // Main agent has fresh credentials. Persist only through the locked
           // merge; an unlocked stale whole-store save could undo a rotation.
           await adoptNewerMainOAuthCredential({

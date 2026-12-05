@@ -30,12 +30,17 @@ import {
 import { billingPhraseOfRow, credentialDrawsPaidExtra, phraseCanBill } from "../../canon/billing-phrase.js";
 import { isModelRefusedByAccount } from "../../canon/model-account-refusal.js";
 import type { ModelSwitch } from "../../canon/model-routability.js";
+import {
+  isProviderExtensionInstalled,
+  type ProviderExtensionInstalledResolver,
+} from "../../canon/provider-extension-installed.js";
 import { accountUseOf, type RoutingKind } from "../../canon/routing-kinds.js";
 import { curatedProviderBillingFacts } from "../../catalog/curated-models.js";
 import {
   evaluateStoredCredentialEligibility,
   isManagedInfrastructureCredential,
 } from "../auth-profiles/credential-state.js";
+import { isCredentialExtensionInstalled, missingExtensionHintForCredential } from "../auth-profiles/extension-ready.js";
 import { getActiveModelCooldown } from "../auth-profiles/model-cooldowns.js";
 import { resolveStoredProfileOwnerBilling } from "../auth-profiles/owner-billing-read.js";
 import {
@@ -76,8 +81,10 @@ export type EvaluateAvailabilityDeps = {
   ignoredModelKeys?: ReadonlySet<string>;
   /** Model switches for `query.kind` (defaults to `readModelSwitches(query.kind)`). */
   modelSwitches?: { allowed: readonly string[]; blocked: readonly string[]; off: readonly string[] };
-  /** Adapter lookup for `connectionHealth` (defaults to `getVirtualAccountAdapter`). */
+  /** Adapter lookup for `connectionHealth` and presence (defaults to `getVirtualAccountAdapter`). */
   getAdapter?: (adapterId: string) => Pick<VirtualAccountAdapter, "connectionHealth"> | undefined;
+  /** Manifest-only extension check (defaults to `isProviderExtensionInstalled`). */
+  isExtensionInstalled?: ProviderExtensionInstalledResolver;
   /** Optional durable agent disables keyed by profileId. */
   agentDisables?: Readonly<Record<string, AgentDisable>>;
   /** Per-account, per-model refusal memo reader (defaults to `isModelRefusedByAccount`). */
@@ -324,6 +331,7 @@ function buildAccountInput(params: {
   query: AvailabilityQuery;
   now: number;
   getAdapter: (adapterId: string) => Pick<VirtualAccountAdapter, "connectionHealth"> | undefined;
+  isExtensionInstalled: ProviderExtensionInstalledResolver;
   agentDisable?: AgentDisable;
   isModelRefused: (args: { provider: string; modelId: string; profileId: string; now: number }) => boolean;
 }): AvailabilityAccountInput | undefined {
@@ -338,6 +346,8 @@ function buildAccountInput(params: {
   const credentialState = resolveCredentialState(params.store, cred, params.now);
 
   const isVirtual = isVirtualAccountCredential(cred);
+  let extensionInstalled = true;
+  let extensionHint: string | undefined;
   let servesKind = false;
   let servesModel = false;
   let connectionHealth: AvailabilityAccountInput["connectionHealth"];
@@ -360,9 +370,19 @@ function buildAccountInput(params: {
       connectionHealth = health.healthy
         ? { healthy: true }
         : { healthy: false, until: health.until, reason: health.reason };
+    } else {
+      extensionInstalled = false;
+      extensionHint = missingExtensionHintForCredential(cred);
     }
     upstreamStatus = cred.display?.status;
   } else {
+    extensionInstalled = isCredentialExtensionInstalled(cred, {
+      getAdapter: params.getAdapter,
+      isExtensionInstalled: params.isExtensionInstalled,
+    });
+    if (!extensionInstalled) {
+      extensionHint = missingExtensionHintForCredential(cred);
+    }
     const servedKinds = servedKindsOfStoredProfile(params.store, params.profileId);
     servesKind = providerMatches && (servedKinds.includes(kind) || servedKinds.includes(use));
     servesModel =
@@ -417,6 +437,8 @@ function buildAccountInput(params: {
     ...(modelCooldown ? { modelCooldownUntil: modelCooldown.until } : {}),
     accountPlace: resolvedPlace,
     billingHold,
+    extensionInstalled,
+    ...(extensionHint ? { extensionHint } : {}),
     accountKind,
     keyless,
     chargedApart,
@@ -468,6 +490,7 @@ export function evaluateAvailability(query: AvailabilityQuery, deps?: EvaluateAv
   const poolCapabilityDisabled = pool.disabledKinds?.[query.kind] === true;
 
   const getAdapter = deps?.getAdapter ?? getVirtualAccountAdapter;
+  const isExtensionInstalled = deps?.isExtensionInstalled ?? isProviderExtensionInstalled;
   const isModelRefused = deps?.isModelRefused ?? isModelRefusedByAccount;
 
   const candidatePairs: Array<{ profileId: string; inPool: boolean }> = query.profileId
@@ -506,6 +529,7 @@ export function evaluateAvailability(query: AvailabilityQuery, deps?: EvaluateAv
         query,
         now,
         getAdapter,
+        isExtensionInstalled,
         agentDisable: deps?.agentDisables?.[profileId],
         isModelRefused,
       });

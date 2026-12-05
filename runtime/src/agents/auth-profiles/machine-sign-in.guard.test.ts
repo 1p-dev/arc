@@ -26,11 +26,11 @@ const runtimeRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 const BRANCH = /\.type (?:===|!==) "(?:oauth|api_key|token)"|case "(?:oauth|api_key|token)":/g;
 
 const CENSUS: Record<string, { branches: number; machine: string }> = {
-  "extensions/anthropic/index.ts": { branches: 1, machine: "lists OAuth ids only" },
+  "extensions/anthropic-subscription/index.ts": { branches: 1, machine: "lists OAuth ids only" },
   "extensions/cloudflare-ai-gateway/index.ts": { branches: 3, machine: "API keys only" },
   "extensions/github-copilot/index.ts": { branches: 3, machine: "keys and tokens only" },
-  "extensions/google/gemini-cli-provider.ts": { branches: 1, machine: "OAuth only" },
-  "extensions/openai/codex-cli-projection.ts": { branches: 1, machine: "OAuth only (Codex default slot pin)" },
+  "extensions/google-gemini-cli/gemini-cli-provider.ts": { branches: 1, machine: "OAuth only" },
+  "extensions/openai-codex/codex-cli-projection.ts": { branches: 1, machine: "OAuth only (Codex default slot pin)" },
   "extensions/player-one-models/auth-state.ts": { branches: 3, machine: "allow-list of the three types skips it" },
   "src/agents/auth-health.ts": { branches: 5, machine: "filtered out before health is built" },
   "src/agents/auth-profiles/account-identity.ts": { branches: 2, machine: "OAuth only" },
@@ -46,6 +46,11 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "src/agents/auth-profiles/auth-health.ts": { branches: 1, machine: "OAuth only" },
   "src/agents/auth-profiles/auth-refresh.ts": { branches: 1, machine: "refreshes OAuth only" },
   "src/agents/auth-profiles/credential-state.ts": { branches: 4, machine: "never eligible; no environment reference" },
+  "src/agents/auth-profiles/extension-ready.ts": {
+    branches: 8,
+    machine:
+      'handles `type === "machine"` explicitly for extension-installed check and missing hint; skipped in direct subscription and sign-in mode checks',
+  },
   "src/agents/auth-profiles/external-cli-sync.ts": { branches: 2, machine: "syncs OAuth only" },
   "src/agents/auth-profiles/machine-sign-in-credential.ts": { branches: 3, machine: "its own case: no secret ref" },
   "src/agents/auth-profiles/migrate-virtual-accounts.ts": {
@@ -60,7 +65,10 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
     machine:
       'its own row before key preview; both resolveRowExtensionMetadata checks run strictly after `row.type === "machine"` fail-closed branches',
   },
-  "src/agents/auth-profiles/order.ts": { branches: 2, machine: "ineligible, so in no order" },
+  "src/agents/auth-profiles/order.ts": {
+    branches: 3,
+    machine: "ineligible, so in no order; direct api_key check skips it",
+  },
   "src/agents/auth-profiles/paid-extra.ts": {
     branches: 1,
     machine: 'explicitly skips `type === "machine"` in isSubscriptionSignIn; oauth branch only reads accountId',

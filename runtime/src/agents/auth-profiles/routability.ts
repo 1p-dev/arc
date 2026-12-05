@@ -46,6 +46,7 @@ import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { describeConnectionUnavailable } from "../providers/provider-access-message.js";
 import { writeYesInStore, yesRecord, type YesSource } from "./account-yes.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
+import { isCredentialExtensionInstalled } from "./extension-ready.js";
 import { accountOwnerBillingSetting, resolveStoredProfileOwnerBilling } from "./owner-billing-read.js";
 import type { AuthProfileStore } from "./types.js";
 import { isVirtualAccountCredential, virtualProfilesNotServingModel } from "./virtual-account-fields.js";
@@ -212,10 +213,14 @@ export function providerServesChat(provider: string): boolean {
   );
 }
 
-/** Accounts that could serve at all: a credential that is not expired or malformed. */
+/** Accounts that could serve at all: an installed extension/adapter and a credential that is not expired or malformed. */
 function servingProfileIds(store: AuthProfileStore, provider: string, now: number): string[] {
   return profileIdsOfProvider(store, provider).filter((profileId) => {
-    const eligibility = evaluateStoredCredentialEligibility({ credential: store.profiles[profileId], now }); // secret-scan-ok -- typed runtime value, not a literal secret
+    const credential = store.profiles[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
+    if (!isCredentialExtensionInstalled(credential)) {
+      return false;
+    }
+    const eligibility = evaluateStoredCredentialEligibility({ credential, now });
     return eligibility.eligible;
   });
 }

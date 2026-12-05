@@ -1,1 +1,48 @@
-This old version held code that is not part of the public repository.
+{
+  "id": "anthropic",
+  "providers": ["anthropic"],
+  "providerLabels": {
+    "anthropic": "Anthropic"
+  },
+  "providerAuthEnvVars": {
+    "anthropic": ["ANTHROPIC_API_KEY"]
+  },
+  "providerAuthChoices": [
+    {
+      "provider": "anthropic",
+      "method": "api-key",
+      "kind": "api_key",
+      "choiceId": "apiKey",
+      "choiceLabel": "Anthropic API key",
+      "groupId": "anthropic",
+      "groupLabel": "Anthropic",
+      "groupHint": "setup-token + API key",
+      "optionKey": "anthropicApiKey",
+      "cliFlag": "--anthropic-api-key",
+      "cliOption": "--anthropic-api-key <key>",
+      "cliDescription": "Anthropic API key"
+    }
+  ],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "anthropic-api",
+      "provider": "anthropic",
+      "title": "Anthropic API key",
+      "subtitle": "Direct Anthropic API key",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "anthropic": {
+      "displayName": "Anthropic",
+      "logo": "anthropic",
+      "familyId": "Claude",
+      "headerChipMode": "none"
+    }
+  }
+}

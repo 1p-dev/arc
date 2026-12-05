@@ -97,7 +97,14 @@ function normalizePluginManifest(raw) {
   }
 
   const providers = normalizeStringList(raw.providers);
-  const singleProvider = providers && providers.length === 1 ? providers[0] : undefined;
+  const providerAttachments = normalizeStringList(raw.providerAttachments);
+  const providerReplaces = normalizeStringList(raw.providerReplaces);
+  const singleProvider =
+    providers && providers.length === 1
+      ? providers[0]
+      : !providers && providerAttachments && providerAttachments.length === 1
+        ? providerAttachments[0]
+        : undefined;
   const rawUiMeta = normalizeObject(raw.uiMeta);
   const uiMetaKeys = rawUiMeta ? Object.keys(rawUiMeta) : [];
   const singleUiMetaKeys = new Set(["displayName", "logo", "familyId", "headerChipMode"]);
@@ -149,6 +156,8 @@ function normalizePluginManifest(raw) {
     ...(typeof raw.kind === "string" ? { kind: raw.kind.trim() } : {}),
     ...(normalizeStringList(raw.channels) ? { channels: normalizeStringList(raw.channels) } : {}),
     ...(providers ? { providers } : {}),
+    ...(providerAttachments ? { providerAttachments } : {}),
+    ...(providerReplaces ? { providerReplaces } : {}),
     ...(normalizeObject(raw.providerAuthEnvVars) ? { providerAuthEnvVars: raw.providerAuthEnvVars } : {}),
     ...(raw.providerCatalogWithoutAuth === true ? { providerCatalogWithoutAuth: true } : {}),
     ...(raw.providerMessagesForward === true ? { providerMessagesForward: true } : {}),

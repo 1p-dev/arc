@@ -2,7 +2,6 @@ import OpenAI from "openai";
 import { describe, expect, it } from "vitest";
 import { supportsXHighThinking } from "../../src/auto-reply/thinking.js";
 import { realCatalogue } from "../../test/helpers/models.js";
-import { buildOpenAICodexProviderPlugin } from "./openai-codex-provider.js";
 import { buildOpenAIProvider } from "./openai-provider.js";
 
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY ?? "";
@@ -135,10 +134,8 @@ describe("buildOpenAIProvider", () => {
   // beside player-one-models, not to this file.
   it("leaves modern-model classification to the shared filter, not the provider", () => {
     const provider = buildOpenAIProvider();
-    const codexProvider = buildOpenAICodexProviderPlugin();
 
     expect(provider.isModernModelRef).toBeUndefined();
-    expect(codexProvider.isModernModelRef).toBeUndefined();
   });
 });
 

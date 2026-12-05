@@ -81,6 +81,7 @@ export const AVAILABILITY_REASON_CODES = [
   "cooldown_account",
   "connection_unreachable",
   "auth_expired",
+  "extension_not_installed",
   "not_connected",
 ] as const;
 
@@ -139,6 +140,10 @@ export type AvailabilityAccountInput = {
   accountPlace?: AccountPlace;
   /** True when the account can bill and is currently held for operator billing consent (`stepOpenAt` or missing `yes`). */
   billingHold?: boolean;
+  /** False when the required provider extension, connection-mode attachment, or virtual-account adapter is not installed. Defaults to true when omitted. */
+  extensionInstalled?: boolean;
+  /** Optional plain-word hint naming the missing extension or adapter layer for `extension_not_installed`. */
+  extensionHint?: string;
   accountKind: AccountKind | undefined;
   keyless?: boolean;
   chargedApart?: boolean;
@@ -163,6 +168,7 @@ export type AvailabilityEvaluationInput = {
 
 type EvaluatedAccount = AvailabilityAccountVerdict & {
   billingPhrase: BillingPhrase;
+  extensionHint?: string;
 };
 
 const EMPTY_SET: ReadonlySet<string> = new Set();
@@ -202,6 +208,16 @@ function evaluateSingleAccount(
 
   if (!account.inPool) {
     return { ...base, status: "not_in_pool" };
+  }
+  // Step 1 (extension & adapter presence): an unmounted provider extension,
+  // subscription attachment, or VirtualAccountAdapter fails closed before any
+  // credential, disable, or cooldown check across every pool (D-1205).
+  if (account.extensionInstalled === false) {
+    return {
+      ...base,
+      status: "extension_not_installed",
+      ...(account.extensionHint ? { extensionHint: account.extensionHint } : {}),
+    };
   }
   if (account.credentialState === "missing") {
     return { ...base, status: "not_connected" };
@@ -331,12 +347,13 @@ function pickPrimaryUnready(evaluated: readonly EvaluatedAccount[]): EvaluatedAc
     firstOf(["disabled_account"]) ??
     firstOf(["disabled_upstream"]) ??
     firstOf(["model_not_served_by_account"]) ??
+    firstOf(["extension_not_installed"]) ??
     firstOf(["not_in_pool"]) ??
     firstOf(["not_connected"])
   );
 }
 
-/** Human-readable truthful explanation for any of the 16 reason codes. Never mentions billing unless `billing_hold`. */
+/** Human-readable truthful explanation for any of the 17 reason codes. Never mentions billing unless `billing_hold`. */
 export function formatAvailabilityExplanation(params: {
   reason: AvailabilityReasonCode;
   kind: RoutingKind;
@@ -344,6 +361,7 @@ export function formatAvailabilityExplanation(params: {
   modelLabel: string;
   poolName: string;
   billingPhrase?: BillingPhrase;
+  extensionHint?: string;
 }): string {
   const kindLabel = ROUTING_KIND_LABELS[params.kind];
   switch (params.reason) {
@@ -379,6 +397,10 @@ export function formatAvailabilityExplanation(params: {
       return `The router connection for ${params.modelLabel} is temporarily unreachable.`;
     case "auth_expired":
       return `Sign-in for ${params.modelLabel} has expired and needs to be reconnected.`;
+    case "extension_not_installed":
+      return params.extensionHint
+        ? `${params.modelLabel} is unavailable because ${params.extensionHint}.`
+        : `The extension required for ${params.modelLabel} (${params.provider}) is not installed.`;
     case "not_connected":
       return `No account is connected for ${params.provider}.`;
   }
@@ -538,6 +560,7 @@ export function decideAvailabilityVerdict(input: AvailabilityEvaluationInput): A
       modelLabel,
       poolName,
       billingPhrase: primary.billingPhrase,
+      ...(primary.extensionHint ? { extensionHint: primary.extensionHint } : {}),
     }),
     ...(retryAt !== undefined ? { retryAt } : {}),
     readyProfiles,

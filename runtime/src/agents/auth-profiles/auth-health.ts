@@ -22,6 +22,7 @@ import {
 import { coerceSecretRef } from "../../config/types.secrets.js";
 import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
+import { isOAuthExtensionInstalled } from "./extension-ready.js";
 import { refreshProviderOAuthProfile } from "./provider-refresh.js";
 import { loadAuthProfileStore } from "./store.js";
 import { isAuthSingleStore } from "./symlinks.js";
@@ -196,7 +197,11 @@ async function proactiveRefresh(
     agentDir: writeDir,
     ...(bootstrapCredential ? { bootstrapCredential } : {}),
   });
-  if (replaced.status === "terminal_suppressed" || replaced.status === "retry_deferred") {
+  if (
+    replaced.status === "terminal_suppressed" ||
+    replaced.status === "retry_deferred" ||
+    replaced.status === "extension_not_installed"
+  ) {
     return false;
   }
   if (replaced.status !== "updated") {
@@ -303,6 +308,9 @@ async function runHealthCheck(log: Logger): Promise<void> {
     })) {
       const { profileId, credential: cred } = candidate;
       if (!isOAuthCredential(cred)) {
+        continue;
+      }
+      if (!isOAuthExtensionInstalled(cred.provider)) {
         continue;
       }
 

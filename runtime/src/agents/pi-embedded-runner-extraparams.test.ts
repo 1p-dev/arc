@@ -1,14 +1,18 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import anthropicSubscriptionPlugin from "../../extensions/anthropic-subscription/index.js";
 import anthropicPlugin from "../../extensions/anthropic/index.js";
 import cliproxyPlugin from "../../extensions/cliproxy/index.js";
+import googleGeminiCliPlugin from "../../extensions/google-gemini-cli/index.js";
 import googlePlugin from "../../extensions/google/index.js";
 import kilocodePlugin from "../../extensions/kilocode/index.js";
 import moonshotPlugin from "../../extensions/moonshot/index.js";
 import ollamaPlugin from "../../extensions/ollama/index.js";
+import openaiCodexPlugin from "../../extensions/openai-codex/index.js";
 import openaiPlugin from "../../extensions/openai/index.js";
 import openrouterPlugin from "../../extensions/openrouter/index.js";
+import xaiSubscriptionPlugin from "../../extensions/xai-subscription/index.js";
 import xaiPlugin from "../../extensions/xai/index.js";
 import zaiPlugin from "../../extensions/zai/index.js";
 import { providersOf, useBundledProviderPlugins } from "../../test/helpers/bundled-provider-plugins.js";
@@ -54,10 +58,14 @@ const anthropicCatalogueParams = anthropicCachedRow.params as Record<string, unk
 
 const bundledPlugins = [
   anthropicPlugin,
+  anthropicSubscriptionPlugin,
   cliproxyPlugin,
   openaiPlugin,
+  openaiCodexPlugin,
   googlePlugin,
+  googleGeminiCliPlugin,
   xaiPlugin,
+  xaiSubscriptionPlugin,
   zaiPlugin,
   moonshotPlugin,
   openrouterPlugin,
