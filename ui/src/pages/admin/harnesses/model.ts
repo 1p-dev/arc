@@ -121,6 +121,7 @@ export function standingOf(
 ): EffectivePoolStanding {
   if (entry.state === "needs-ok") return "needs-ok";
   if (entry.state === "parked") return "parked";
+  if (entry.state === "extension-not-installed") return "extension-not-installed";
   if ("routerAccount" in entry && entry.routerAccount) {
     if (entry.routerAccount.disabledInRouter) return "disabled-in-router";
     if (entry.routerAccount.routerDown) return "router-down";

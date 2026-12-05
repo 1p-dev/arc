@@ -294,12 +294,12 @@ function AddAccountSteps({
     [rows, memory.providers],
   );
   const connected = useMemo(() => {
-    const counts = connectedByChoice(accounts);
+    const counts = connectedByChoice(accounts, rows);
     for (const account of memory.accounts) {
       if (!account.own) counts.set(`memory:${account.provider}`, (counts.get(`memory:${account.provider}`) ?? 0) + 1);
     }
     return counts;
-  }, [accounts, memory.accounts]);
+  }, [accounts, rows, memory.accounts]);
 
   // Back on the chooser from a card, the search takes the caret again on a desktop.
   const backedRef = useRef(false);

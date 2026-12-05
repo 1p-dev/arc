@@ -1,14 +1,11 @@
 /**
- * The generic connect card's data, read from `providers.available` (C3).
+ * The generic connect card's data, read from `providers.available` (C3 + Step 6).
  *
- * A provider the catalogue curates can be connected from the Accounts page
- * without a hand-written card: its KNOWN_PROVIDERS entry declares a `card`
- * (the copy below), and its catalogue file may declare an `account` block
- * (terms and billing notes, and whether an account can be on a plan). The
- * runtime puts both on the provider's `providers.available` row; this module
- * only reads them, defensively, so a malformed row shows no card rather than a
- * broken one. The row's `links` (the provider's own pages, from the same
- * catalogue file) are read by lib/provider-links.ts.
+ * Extension manifests declare lightweight `connectCards[]` and `uiMeta` blocks
+ * (`03-step-6-data-driven-ui.md` §2A), merged across base + `providerAttachments`
+ * on `providers.available`. This module parses those blocks defensively alongside
+ * legacy `card` / `account` / `links` / `newAccount` fields so malformed wire
+ * rows never crash the setup flow.
  */
 import { billingPhraseFromWire, type BillingPhrase } from "@/lib/billingPhrase";
 import { parseProviderLinks, safeExternalUrl, type ProviderPageLinks } from "@/lib/provider-links";
@@ -51,9 +48,43 @@ export interface ConnectBaseUrlField {
   hint?: string;
 }
 
+export type ConnectCardAuth =
+  | "api_key"
+  | "oauth"
+  | "device_code"
+  | "token"
+  | "keyless"
+  | "assistant_setup";
+
+/** Manifest-driven connect card metadata (`03-step-6-data-driven-ui.md` §2A). */
+export interface ProviderConnectCardMeta {
+  cardId: string;
+  title: string;
+  subtitle?: string;
+  auth: ConnectCardAuth;
+  quickAdd?: boolean;
+  quickAddOrder?: number;
+  oauthProviderLabel?: string;
+  deviceVerifyUrl?: string;
+  docsUrl?: string;
+  termsUrl?: string;
+}
+
+export type ProviderHeaderChipMode = "usage" | "token-count" | "sign-in" | "none";
+
+export type ProviderExtensionStatus = "installed" | "extension_not_installed";
+
+/** Manifest-driven UI display metadata (`03-step-6-data-driven-ui.md` §2A). */
+export interface ProviderUiMeta {
+  displayName?: string;
+  logo?: string;
+  familyId?: string;
+  headerChipMode?: ProviderHeaderChipMode;
+}
+
 /** What the generic connect card shows (runtime `KnownProviderCard`). */
 export interface ConnectCardCopy {
-  auth: "api_key";
+  auth: ConnectCardAuth;
   description: string;
   keyPlaceholder: string;
   keyHelp?: { url: string; linkText: string; hint?: string };
@@ -87,6 +118,16 @@ export interface ConnectableProvider {
   description?: string;
   /** True when this provider row was supplied by a non-bundled extension (e.g. an operator pack). */
   fromExtension?: true;
+  /** Auth kinds declared by the active provider extension and any mounted attachments. */
+  authKinds?: string[];
+  /** True when an agent can link a captured credential ref without browser sign-in. */
+  connectableByAgent?: boolean;
+  /** True when the provider extension serves models without an API key (e.g. local Ollama). */
+  catalogWithoutAuth?: boolean;
+  /** Manifest-declared connect cards (`03-step-6-data-driven-ui.md` §2A). */
+  connectCards?: ProviderConnectCardMeta[];
+  /** Manifest-declared UI display and header-chip metadata (`03-step-6-data-driven-ui.md` §2A). */
+  uiMeta?: ProviderUiMeta;
   /** The endpoint a connect uses when the card asks for none. */
   baseUrl?: string;
   card?: ConnectCardCopy;
@@ -200,6 +241,85 @@ function parseNewAccount(value: unknown): ConnectableProvider["newAccount"] {
   return key || signIn ? { ...(key ? { key } : {}), ...(signIn ? { signIn } : {}) } : undefined;
 }
 
+const CONNECT_CARD_AUTH_SET = new Set<ConnectCardAuth>([
+  "api_key",
+  "oauth",
+  "device_code",
+  "token",
+  "keyless",
+  "assistant_setup",
+]);
+
+const HEADER_CHIP_MODE_SET = new Set<ProviderHeaderChipMode>(["usage", "token-count", "sign-in", "none"]);
+
+export function headerChipModeFromWire(value: unknown): ProviderHeaderChipMode | undefined {
+  return typeof value === "string" && HEADER_CHIP_MODE_SET.has(value as ProviderHeaderChipMode)
+    ? (value as ProviderHeaderChipMode)
+    : undefined;
+}
+
+export function extensionStatusFromWire(value: unknown): ProviderExtensionStatus | undefined {
+  return value === "installed" || value === "extension_not_installed" ? value : undefined;
+}
+
+export function parseProviderUiMeta(value: unknown): ProviderUiMeta | undefined {
+  if (!isRecord(value)) return undefined;
+  const displayName = text(value.displayName);
+  const logo = text(value.logo);
+  const familyId = text(value.familyId);
+  const headerChipMode = headerChipModeFromWire(value.headerChipMode);
+  if (!displayName && !logo && !familyId && !headerChipMode) return undefined;
+  return {
+    ...(displayName ? { displayName } : {}),
+    ...(logo ? { logo } : {}),
+    ...(familyId ? { familyId } : {}),
+    ...(headerChipMode ? { headerChipMode } : {}),
+  };
+}
+
+function parseConnectCardMetaList(value: unknown): ProviderConnectCardMeta[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const cards: ProviderConnectCardMeta[] = [];
+  for (const item of value) {
+    if (!isRecord(item)) continue;
+    const cardId = text(item.cardId);
+    const title = text(item.title);
+    const auth = typeof item.auth === "string" && CONNECT_CARD_AUTH_SET.has(item.auth as ConnectCardAuth)
+      ? (item.auth as ConnectCardAuth)
+      : undefined;
+    if (!cardId || !title || !auth) continue;
+    const subtitle = text(item.subtitle);
+    const oauthProviderLabel = text(item.oauthProviderLabel);
+    const deviceVerifyUrl = safeExternalUrl(item.deviceVerifyUrl);
+    const docsUrl = safeExternalUrl(item.docsUrl);
+    const termsUrl = safeExternalUrl(item.termsUrl);
+    const quickAddOrder = typeof item.quickAddOrder === "number" && Number.isFinite(item.quickAddOrder)
+      ? item.quickAddOrder
+      : undefined;
+    cards.push({
+      cardId,
+      title,
+      auth,
+      ...(subtitle ? { subtitle } : {}),
+      ...(item.quickAdd === true ? { quickAdd: true } : {}),
+      ...(quickAddOrder !== undefined ? { quickAddOrder } : {}),
+      ...(oauthProviderLabel ? { oauthProviderLabel } : {}),
+      ...(deviceVerifyUrl ? { deviceVerifyUrl } : {}),
+      ...(docsUrl ? { docsUrl } : {}),
+      ...(termsUrl ? { termsUrl } : {}),
+    });
+  }
+  return cards.length > 0 ? cards : undefined;
+}
+
+function parseAuthKinds(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const kinds = value
+    .map((entry) => (typeof entry === "string" ? entry.trim().toLowerCase() : ""))
+    .filter(Boolean);
+  return kinds.length > 0 ? [...new Set(kinds)] : undefined;
+}
+
 /** The `providers.available` payload's rows, keeping only what the connect flow reads. */
 export function parseConnectableProviders(payload: unknown): ConnectableProvider[] {
   const rows = isRecord(payload) && Array.isArray(payload.providers) ? payload.providers : [];
@@ -216,6 +336,12 @@ export function parseConnectableProviders(payload: unknown): ConnectableProvider
     const explicitLabel = text(row.label);
     const description = text(row.description);
     const fromExtension = row.fromExtension === true;
+    const authKinds = parseAuthKinds(row.authKinds);
+    const connectCards = parseConnectCardMetaList(row.connectCards);
+    const uiMeta = parseProviderUiMeta(row.uiMeta);
+    const catalogWithoutAuth =
+      row.catalogWithoutAuth === true ||
+      Boolean(connectCards?.some((entry) => entry.auth === "keyless"));
     return [
       {
         id,
@@ -223,6 +349,11 @@ export function parseConnectableProviders(payload: unknown): ConnectableProvider
         ...(fromExtension && explicitLabel ? { extensionLabel: explicitLabel } : {}),
         ...(description ? { description } : {}),
         ...(fromExtension ? { fromExtension: true as const } : {}),
+        ...(authKinds ? { authKinds } : {}),
+        ...(typeof row.connectableByAgent === "boolean" ? { connectableByAgent: row.connectableByAgent } : {}),
+        ...(catalogWithoutAuth ? { catalogWithoutAuth: true } : {}),
+        ...(connectCards ? { connectCards } : {}),
+        ...(uiMeta ? { uiMeta } : {}),
         ...(baseUrl ? { baseUrl } : {}),
         ...(card ? { card } : {}),
         ...(account ? { account } : {}),

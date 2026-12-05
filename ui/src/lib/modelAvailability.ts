@@ -40,7 +40,8 @@ export interface ModelAvailabilityInfo {
     | "model_unavailable"
     | "account_disabled"
     | "provider_disabled"
-    | "cooled";
+    | "cooled"
+    | "extension_not_installed";
   source?: "operator" | "automatic";
   /** Earliest recovery when derivable. `until <= now` means NOT blocked --
    * the read-side derivation rule; no expiry event exists. */
@@ -203,6 +204,14 @@ export function availabilityPresentation(
       tone: "intent",
       title:
         "You switched this provider off. Nothing routes to it and its models cannot be chosen to run; they stay listed so you can see what is off. Turn it back on under Admin → Accounts.",
+    };
+    unusable = true;
+  } else if (a.reason === "extension_not_installed") {
+    chip = {
+      text: "Extension not installed",
+      tone: "automatic",
+      title:
+        "This provider's extension is not installed. Reinstall the extension to use its models.",
     };
     unusable = true;
   } else if (a.reason === "model_ignored") {
@@ -428,6 +437,18 @@ export function modelAvailabilityPresentation(
 ): AvailabilityPresentation | null {
   const verdict = model.verdict;
   if (verdict) {
+    if (verdict.reason === "extension_not_installed") {
+      return {
+        chip: {
+          text: "Extension not installed",
+          tone: "automatic",
+          title:
+            verdict.explanation ||
+            "This provider's extension is not installed. Reinstall the extension to use its models.",
+        },
+        unusable: true,
+      };
+    }
     if (!verdict.enabled) {
       const text =
         verdict.reason === "model_ignored" || verdict.reason.includes("ignored") ? "Ignored" : "Off";

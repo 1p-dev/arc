@@ -127,10 +127,14 @@ export function memoryProviderChoices(providers: readonly MemoryProviderChoice[]
 }
 
 /** How many stored accounts came from each card, by the card an account reopens (`setupIdForProvider`). */
-export function connectedByChoice(accounts: readonly ConnectedAccount[]): Map<string, number> {
+export function connectedByChoice(
+  accounts: readonly ConnectedAccount[],
+  availableRows?: readonly ConnectableProvider[],
+): Map<string, number> {
+  const defs = availableRows ? providerDefs(availableRows) : undefined;
   const counts = new Map<string, number>();
   for (const account of accounts) {
-    const id = setupIdForProvider(account);
+    const id = setupIdForProvider(account, defs);
     counts.set(id, (counts.get(id) ?? 0) + 1);
   }
   return counts;

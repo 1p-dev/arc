@@ -239,11 +239,21 @@ export function ProviderDetailModal({
   const resolvedCustomName = customName ?? account?.customName;
   const resolvedViaLabel = viaLabel?.trim() || account?.via?.label?.trim() || undefined;
   const isVia = Boolean(resolvedViaLabel);
+  const extensionNotInstalled = actions?.extensionNotInstalled === true;
   const effectiveCredential = isVia ? undefined : credential;
   const effectiveAddress = isVia ? undefined : address;
   const effectiveOwnerBilling = isVia ? undefined : ownerBilling;
+  const effectiveUsedFor = usedFor
+    ? extensionNotInstalled
+      ? { ...usedFor, onSwitch: undefined }
+      : usedFor
+    : undefined;
+  const effectiveOnSetAgentUse = extensionNotInstalled ? undefined : onSetAgentUse;
+  const effectiveOnSetOwnerBilling = extensionNotInstalled ? undefined : onSetOwnerBilling;
+  const effectiveOnSetModelOwnerBilling = extensionNotInstalled ? undefined : onSetModelOwnerBilling;
+  const effectiveOnClearModelOwnerBilling = extensionNotInstalled ? undefined : onClearModelOwnerBilling;
   const facts = accountWindowFacts(account, effectiveCredential, effectiveAddress, resolvedViaLabel);
-  const effectiveUses = uses ?? usedFor?.answer.rows;
+  const effectiveUses = uses ?? effectiveUsedFor?.answer.rows;
   const lines = billingLines(effectiveUses);
   const synced = account ? fmtDateTime(account.fetchedAt) : undefined;
   const statusUrl = providerStatusUrl(providerId, catalogueLinks);
@@ -256,7 +266,7 @@ export function ProviderDetailModal({
   const hasBilling =
     lines.length > 0 || Boolean(catalogueAccount?.billingNote) || planAnswer !== undefined || facts.billing.length > 0;
   const hasInteractiveUsedFor = Boolean(
-    usedFor && (usedFor.answer.rows.length > 0 || Boolean(usedFor.machineContent)),
+    effectiveUsedFor && (effectiveUsedFor.answer.rows.length > 0 || Boolean(effectiveUsedFor.machineContent)),
   );
 
   useEffect(() => {
@@ -401,9 +411,9 @@ export function ProviderDetailModal({
             {twoColumns ? (
               <div className={COLUMN} data-provider-detail-column="use">
                 {usage ? <AccountUsageSection snapshot={usage} refresh={refresh} /> : null}
-                {hasInteractiveUsedFor && usedFor ? (
+                {hasInteractiveUsedFor && effectiveUsedFor ? (
                   <UsedForSection
-                    {...usedFor}
+                    {...effectiveUsedFor}
                     highlighted={focusSection === "used-for"}
                   />
                 ) : null}
@@ -417,9 +427,9 @@ export function ProviderDetailModal({
                       models={providerModels}
                       busy={settingOwnerBilling}
                       busyModel={settingOwnerBillingModel}
-                      {...(onSetOwnerBilling ? { onSetConnection: onSetOwnerBilling } : {})}
-                      {...(onSetModelOwnerBilling ? { onSetModel: onSetModelOwnerBilling } : {})}
-                      {...(onClearModelOwnerBilling ? { onClearModelOverrides: onClearModelOwnerBilling } : {})}
+                      {...(effectiveOnSetOwnerBilling ? { onSetConnection: effectiveOnSetOwnerBilling } : {})}
+                      {...(effectiveOnSetModelOwnerBilling ? { onSetModel: effectiveOnSetModelOwnerBilling } : {})}
+                      {...(effectiveOnClearModelOwnerBilling ? { onClearModelOverrides: effectiveOnClearModelOwnerBilling } : {})}
                     />
                   </div>
                 ) : null}
@@ -437,7 +447,7 @@ export function ProviderDetailModal({
                         accountName={resolvedCustomName ?? defaultName ?? title}
                         agentUse={agentUse}
                         busy={settingAgentUse}
-                        {...(onSetAgentUse ? { onChange: onSetAgentUse } : {})}
+                        {...(effectiveOnSetAgentUse ? { onChange: effectiveOnSetAgentUse } : {})}
                       />
                     </div>
                   </DetailSection>

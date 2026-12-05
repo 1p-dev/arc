@@ -5,6 +5,7 @@ import {
   Ban,
   CheckCircle2,
   Layers,
+  PackageX,
   Plus,
   Settings2,
   Snowflake,
@@ -62,7 +63,7 @@ import {
   nextDefaultPoolName,
 } from "@/lib/accountPoolDisplay";
 import { formatExactInstant } from "@/lib/duration";
-import { availabilityToneClasses } from "@/lib/modelAvailability";
+import { availabilityToneClasses, UNAVAILABLE_CONFIG_ROW_CLASSES } from "@/lib/modelAvailability";
 import { providerDisplayName } from "@/lib/provider-display";
 import { cn } from "@/lib/utils";
 import {
@@ -144,6 +145,20 @@ function ReadyAccountStatusBadge({
           Needs OK
         </span>
       );
+    case "extension-not-installed":
+      return (
+        <span
+          className={cn(STATUS_CHIP, availabilityToneClasses("automatic"))}
+          title={
+            account.missingExtensionHint?.trim() ||
+            "This provider's extension is not installed. Reinstall the extension to resume routing."
+          }
+          data-extension-not-installed={account.profileId}
+        >
+          <PackageX className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          Extension not installed
+        </span>
+      );
     default:
       return null;
   }
@@ -154,38 +169,59 @@ function ReadyAccountStatusBadge({
  * falling back cleanly to `view.list` or the selected pool's accounts so the
  * screen stays truthful whether P3-1 is live or running in parallel.
  */
+function annotateMissingExtension(
+  entries: readonly HarnessReadyAccount[],
+  byProfile: Readonly<Record<string, ProviderAccount>>,
+): HarnessReadyAccount[] {
+  return entries.map((entry) => {
+    const info = byProfile[entry.profileId];
+    if (entry.state !== "parked" && info?.extensionStatus === "extension_not_installed") {
+      return {
+        ...entry,
+        state: "extension-not-installed" as const,
+        ...(info.missingExtensionHint ? { missingExtensionHint: info.missingExtensionHint } : {}),
+      };
+    }
+    return entry;
+  });
+}
+
 function resolvePreviewAccounts(
   view: HarnessPoolView,
   selectedPool: AccountPool | undefined,
   byProfile: Readonly<Record<string, ProviderAccount>>,
 ): HarnessReadyAccount[] {
   if (Array.isArray(view.readyAccounts) && view.readyAccounts.length > 0) {
-    return view.readyAccounts;
+    return annotateMissingExtension(view.readyAccounts, byProfile);
   }
   if (view.list.length > 0) {
-    return view.list.map((entry) => {
-      const viaLabel = entry.via?.label ?? entry.routerAccount?.routerLabel;
-      const standing = standingOf(entry, view.now);
-      return {
-        profileId: entry.profileId,
-        provider: entry.provider,
-        label: entry.label,
-        planLabel: entry.planLabel,
-        via: entry.via?.adapter,
-        viaLabel,
-        viaRef: entry.via?.ref,
-        phrase: entry.phrase,
-        canBill: entry.canBill,
-        state: standing,
-        restingUntil: entry.restingUntil,
-        reason: entry.reason,
-      };
-    });
+    return annotateMissingExtension(
+      view.list.map((entry) => {
+        const viaLabel = entry.via?.label ?? entry.routerAccount?.routerLabel;
+        const standing = standingOf(entry, view.now);
+        return {
+          profileId: entry.profileId,
+          provider: entry.provider,
+          label: entry.label,
+          planLabel: entry.planLabel,
+          via: entry.via?.adapter,
+          viaLabel,
+          viaRef: entry.via?.ref,
+          phrase: entry.phrase,
+          canBill: entry.canBill,
+          state: standing,
+          restingUntil: entry.restingUntil,
+          reason: entry.reason,
+        };
+      }),
+      byProfile,
+    );
   }
   if (selectedPool && selectedPool.accountOrder.length > 0) {
     return selectedPool.accountOrder.map((profileId) => {
       const info = byProfile[profileId];
       const provider = info?.provider ?? profileId.split(":")[0] ?? "provider";
+      const missing = info?.extensionStatus === "extension_not_installed";
       return {
         profileId,
         provider,
@@ -194,7 +230,8 @@ function resolvePreviewAccounts(
         via: info?.via?.adapter,
         viaLabel: info?.via?.label,
         viaRef: info?.via?.ref,
-        state: "ready" as const,
+        state: missing ? ("extension-not-installed" as const) : ("ready" as const),
+        ...(missing && info?.missingExtensionHint ? { missingExtensionHint: info.missingExtensionHint } : {}),
       };
     });
   }
@@ -580,11 +617,15 @@ export function HarnessPoolBindingSection({
           >
             {previewAccounts.map((entry, idx) => {
               const display = previewLogoAndTag(entry, byProfile, usageByProfile.get(entry.profileId));
+              const extensionMissing = standingOf(entry, now) === "extension-not-installed";
               return (
                 <li
                   key={entry.profileId}
                   data-harness-preview-account={entry.profileId}
-                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5"
+                  className={cn(
+                    "flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5",
+                    extensionMissing && UNAVAILABLE_CONFIG_ROW_CLASSES,
+                  )}
                 >
                   <div className="flex min-w-0 items-center gap-3">
                     <span className="w-5 shrink-0 text-right text-xs tabular-nums text-muted-foreground">

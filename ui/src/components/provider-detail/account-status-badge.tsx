@@ -1,4 +1,4 @@
-import { Ban, MapPinOff, PowerOff, Snowflake, UserX, AlertCircle, WifiOff } from "lucide-react";
+import { Ban, MapPinOff, PackageX, PowerOff, Snowflake, UserX, AlertCircle, WifiOff } from "lucide-react";
 import {
   cooldownSentence,
   isModelScopedCooldown,
@@ -12,6 +12,10 @@ import type { ProviderAccountCooldown, ProviderAccountIssue } from "@/gateway/pr
 export interface AccountStatusBadgeInput {
   profileId: string;
   operatorDisabled?: { until: number | null; note?: string } | null;
+  /** The provider extension backing this stored account is not installed (Slice 6D). */
+  extensionNotInstalled?: boolean;
+  /** Optional operator-facing hint explaining which extension is missing. */
+  missingExtensionHint?: string;
   routerSwitchedOff?: boolean;
   routerNotServing?: boolean;
   routerUnreachable?: boolean;
@@ -33,13 +37,15 @@ export interface AccountStatusBadgeInput {
 
 /**
  * Single winning abnormal status pill for an account row or modal subtitle.
- * Follows the availability precedence ladder: Off > Disabled in CLIProxyAPI >
- * Not serving > Needs address > Signed out > Cooling > Finish setup >
- * Account issue > Sign-in failed.
+ * Follows the availability precedence ladder: Off > Extension not installed >
+ * Disabled in CLIProxyAPI > Not serving > Needs address > Signed out >
+ * Cooling > Finish setup > Account issue > Sign-in failed.
  */
 export function AccountStatusBadge({
   profileId,
   operatorDisabled,
+  extensionNotInstalled,
+  missingExtensionHint,
   routerSwitchedOff,
   routerNotServing,
   routerUnreachable,
@@ -82,6 +88,26 @@ export function AccountStatusBadge({
         <span className={textClass}>
           {activeDisabled.until === null ? "Off" : `Off until ${formatAvailabilityUntil(activeDisabled.until)}`}
         </span>
+      </span>
+    );
+  }
+
+  if (extensionNotInstalled && !providerSwitchedOff) {
+    return (
+      <span
+        className={cn(
+          "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md font-medium",
+          sizeClass,
+          availabilityToneClasses("automatic"),
+        )}
+        title={
+          missingExtensionHint?.trim() ||
+          "This provider's extension is not installed. Saved credentials and pool order are preserved, and nothing routes to it until the extension is reinstalled."
+        }
+        data-extension-not-installed={profileId}
+      >
+        <PackageX className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span className={textClass}>Extension not installed</span>
       </span>
     );
   }

@@ -6,13 +6,8 @@ import { ProviderLogo } from "@/components/ProviderLogo";
 import { providerStatusUrl } from "@/components/ProviderDetailModal";
 import { providerDisplayName } from "@/lib/provider-display";
 import { parseProviderLinks } from "@/lib/provider-links";
-import { configEntryRunsWithoutKey } from "@/lib/keyless-config-provider";
-
-// inject-curated-models writes KEYLESS anthropic/openai/openai-codex provider
-// entries on every boot so the curated default models stay dispatchable. They
-// are not operator-managed providers, so the providers list (and this bar) skip
-// the keyless curated ids -- mirrors ProvidersSection.loadProviders.
-const CURATED_KEYLESS_IDS = new Set(["anthropic", "openai", "openai-codex"]);
+import { parseConnectableProviders } from "@/lib/providerConnectCards";
+import { configEntryRunsWithoutKey, keylessProviderIdsFromAvailable } from "@/lib/keyless-config-provider";
 
 /**
  * A horizontal strip of "service status" boxes, one per provider currently in
@@ -36,21 +31,35 @@ export function ProviderStatusBar() {
 
   const load = useCallback(async () => {
     if (gw.status !== "connected") return;
-    const [statusRes, configRes] = await Promise.all([
+    const [statusRes, configRes, availableRes] = await Promise.all([
       gw.request("onboard.status", {}),
       gw.request("config.get", {}),
+      gw.request("providers.available", {}).catch(() => ({ ok: false as const })),
     ]);
+    const availableRows = availableRes.ok ? parseConnectableProviders(availableRes.payload) : [];
+    const keylessIds = availableRows.length > 0 ? keylessProviderIdsFromAvailable(availableRows) : undefined;
     const ids = new Set<string>();
     const statusPages = new Map<string, string>();
+    const displayNames = new Map<string, string>();
     if (statusRes.ok) {
       const list =
-        (statusRes.payload as { providers?: { provider: string; source?: string; catalogueLinks?: unknown }[] })
-          .providers ?? [];
+        (
+          statusRes.payload as {
+            providers?: {
+              provider: string;
+              source?: string;
+              extensionStatus?: string;
+              catalogueLinks?: unknown;
+              providerDisplay?: { displayName?: string };
+            }[];
+          }
+        ).providers ?? [];
       for (const p of list) {
-        // An environment key row is listed for import only: it calls no
-        // provider, so its provider is not in use.
-        if (!p.provider || p.source === "env") continue;
+        // An environment key row is listed for import only, and an uninstalled
+        // extension's preserved account is not actively serving.
+        if (!p.provider || p.source === "env" || p.extensionStatus === "extension_not_installed") continue;
         ids.add(p.provider);
+        if (p.providerDisplay?.displayName) displayNames.set(p.provider, p.providerDisplay.displayName);
         const url = providerStatusUrl(p.provider, parseProviderLinks(p.catalogueLinks));
         if (url) statusPages.set(p.provider, url);
       }
@@ -59,10 +68,7 @@ export function ProviderStatusBar() {
       const cfg = (configRes.payload as { config?: { models?: { providers?: Record<string, unknown> } } }).config;
       const customProviders = cfg?.models?.providers ?? {};
       for (const [id, entry] of Object.entries(customProviders)) {
-        // A config entry holds no key (retired, plan one-provider-connection,
-        // phase 7): a curated id here is the keyless catalogue entry, and any
-        // other is in use only when it runs with no key.
-        if (ids.has(id) || CURATED_KEYLESS_IDS.has(id) || !configEntryRunsWithoutKey(id, entry)) continue;
+        if (ids.has(id) || !configEntryRunsWithoutKey(id, entry, keylessIds)) continue;
         ids.add(id);
       }
     }
@@ -74,7 +80,11 @@ export function ProviderStatusBar() {
           const url = statusPages.get(id);
           return url ? [{ id, url }] : [];
         })
-        .sort((a, b) => providerDisplayName(a.id).localeCompare(providerDisplayName(b.id))),
+        .sort((a, b) =>
+          (displayNames.get(a.id) ?? providerDisplayName(a.id)).localeCompare(
+            displayNames.get(b.id) ?? providerDisplayName(b.id),
+          ),
+        ),
     );
   }, [gw]);
 

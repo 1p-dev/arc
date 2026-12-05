@@ -3,7 +3,15 @@ import type { AccountKind } from "@/lib/accountKind";
 import { parseVirtualVia, type VirtualAccountVia } from "@/lib/accountPoolDisplay";
 import { billingPhraseFromWire, type BillingPhrase } from "@/lib/billingPhrase";
 import { parseProviderLinks, type ProviderPageLinks } from "@/lib/provider-links";
-export type { VirtualAccountVia };
+import {
+  extensionStatusFromWire,
+  headerChipModeFromWire,
+  parseProviderUiMeta,
+  type ProviderExtensionStatus,
+  type ProviderHeaderChipMode,
+  type ProviderUiMeta,
+} from "@/lib/providerConnectCards";
+export type { VirtualAccountVia, ProviderExtensionStatus, ProviderHeaderChipMode, ProviderUiMeta };
 
 /**
  * Account identity parsed by the runtime for an OAuth provider (Claude /
@@ -40,6 +48,14 @@ export type ProviderAccount = {
   paidExtra?: boolean;
   /** Billing phrase reported directly on onboard.status, when present. */
   billingPhrase?: BillingPhrase;
+  /** Extension install status reported by onboard.status (`03-step-6-data-driven-ui.md` §2B). */
+  extensionStatus?: ProviderExtensionStatus;
+  /** Plain-word hint when `extensionStatus === "extension_not_installed"`. */
+  missingExtensionHint?: string;
+  /** Header status tile rendering mode from the owning provider manifest. */
+  headerChipMode?: ProviderHeaderChipMode;
+  /** Manifest display name / logo / familyId for this account's provider. */
+  providerDisplay?: ProviderUiMeta;
 };
 
 /** Durable operator intent on one account: not to be used, for a time or
@@ -140,6 +156,10 @@ export type ProviderProfileRow = {
   via?: VirtualAccountVia;
   paidExtra?: boolean;
   billingPhrase?: BillingPhrase;
+  extensionStatus?: ProviderExtensionStatus;
+  missingExtensionHint?: string;
+  headerChipMode?: ProviderHeaderChipMode;
+  providerDisplay?: ProviderUiMeta;
 };
 
 /** Static usage kind declared by a provider's plugin manifest (`providerUsage[id].usageKind`) on `onboard.status`. */
@@ -189,6 +209,10 @@ export type ProviderAccountsMap = {
    *  only https URLs remain. Read by the status links (`providerStatusUrl`)
    *  and the provider panel. */
   catalogueLinks?: Record<string, ProviderPageLinks>;
+  /** Per-provider header chip mode from onboard.status manifests (lowercased provider id -> mode). */
+  headerChipModes?: Record<string, ProviderHeaderChipMode>;
+  /** Per-provider manifest display metadata (lowercased provider id -> displayName/logo/familyId). */
+  providerDisplays?: Record<string, ProviderUiMeta>;
 };
 
 type OnboardProvider = {
@@ -222,6 +246,11 @@ type OnboardProvider = {
   /** Billing phrase attached by onboard.status. */
   billing?: unknown;
   billingPhrase?: unknown;
+  /** Extension install status & UI metadata attached by onboard.status (Step 6). */
+  extensionStatus?: unknown;
+  missingExtensionHint?: unknown;
+  headerChipMode?: unknown;
+  providerDisplay?: unknown;
 };
 
 // onboard.status reads from disk (plus a cooldown-guarded backfill), so it's
@@ -302,10 +331,20 @@ export async function loadProviderAccounts(
         const providerIds: string[] = [];
         const catalogueAccounts: Record<string, unknown> = {};
         const catalogueLinks: Record<string, ProviderPageLinks> = {};
+        const headerChipModes: Record<string, ProviderHeaderChipMode> = {};
+        const providerDisplays: Record<string, ProviderUiMeta> = {};
+        const installedProviders = new Set<string>();
         for (const p of providers) {
           const via = parseVirtualVia(p.via);
           const billingPhrase = billingPhraseFromWire(p.billingPhrase ?? p.billing);
           const links = parseProviderLinks(p.catalogueLinks);
+          const extensionStatus = extensionStatusFromWire(p.extensionStatus);
+          const missingExtensionHint =
+            typeof p.missingExtensionHint === "string" && p.missingExtensionHint.trim()
+              ? p.missingExtensionHint.trim()
+              : undefined;
+          const headerChipMode = headerChipModeFromWire(p.headerChipMode);
+          const providerDisplay = parseProviderUiMeta(p.providerDisplay);
           if (p.catalogueAccount !== undefined) {
             for (const id of [p.provider, p.canonicalProvider]) {
               if (id) catalogueAccounts[id.toLowerCase()] = p.catalogueAccount;
@@ -316,15 +355,32 @@ export async function loadProviderAccounts(
               if (id) catalogueLinks[id.toLowerCase()] = links;
             }
           }
+          if (p.provider) {
+            const lowerProv = p.provider.toLowerCase();
+            if (providerDisplay && !providerDisplays[lowerProv]) {
+              providerDisplays[lowerProv] = providerDisplay;
+            }
+            if (extensionStatus !== "extension_not_installed") {
+              installedProviders.add(lowerProv);
+              if (headerChipMode) {
+                // Prefer active usage/sign-in over token-count/none if a provider has multiple profiles.
+                const prev = headerChipModes[lowerProv];
+                const rank = (m?: ProviderHeaderChipMode) =>
+                  m === "usage" ? 3 : m === "sign-in" ? 2 : m === "token-count" ? 1 : 0;
+                if (rank(headerChipMode) >= rank(prev)) {
+                  headerChipModes[lowerProv] = headerChipMode;
+                }
+              }
+            }
+          }
           // Record EVERY configured provider id (even keyless/account-less ones),
           // so the header can decide whether a standing indicator is set up here.
           // A provider the operator switched off is dropped from providerIds
-          // rather than filtered at each call site: every header family gate
-          // asks this one list whether the provider is set up, so one exclusion
-          // here keeps the chip, the Kimi row and the token indicators from
-          // ever disagreeing about it.
+          // rather than filtered at each call site.
           if (p.providerSwitchedOff && p.provider) switchedOff.add(p.provider.toLowerCase());
-          if (p.provider && !providerIds.includes(p.provider)) providerIds.push(p.provider);
+          if (p.provider && extensionStatus !== "extension_not_installed" && !providerIds.includes(p.provider)) {
+            providerIds.push(p.provider);
+          }
           const isProfileRow =
             p.source === "profile" ||
             (!p.source && Boolean(p.id) && !p.id.startsWith("env:") && !p.id.endsWith(":config"));
@@ -339,15 +395,19 @@ export async function loadProviderAccounts(
               ...(via ? { via } : {}),
               ...(p.paidExtra === true ? { paidExtra: true } : {}),
               ...(billingPhrase ? { billingPhrase } : {}),
+              ...(extensionStatus ? { extensionStatus } : {}),
+              ...(missingExtensionHint ? { missingExtensionHint } : {}),
+              ...(headerChipMode ? { headerChipMode } : {}),
+              ...(providerDisplay ? { providerDisplay } : {}),
             };
           }
-          if (p.provider && p.usageKind === "cpa-key-billing") {
+          if (p.provider && p.usageKind === "cpa-key-billing" && extensionStatus !== "extension_not_installed") {
             const key = p.provider.toLowerCase();
             if (!usageKinds[key]) {
               usageKinds[key] = { usageKind: p.usageKind, displayName: p.usageLabel ?? p.provider };
             }
           }
-          if (!p.account && !p.customName && !via) continue;
+          if (!p.account && !p.customName && !via && extensionStatus !== "extension_not_installed") continue;
           // Tag the account with its profile id (onboard's per-profile entry id)
           // and provider so a chip can be matched back to it.
           const account: ProviderAccount = {
@@ -363,6 +423,10 @@ export async function loadProviderAccounts(
             ...(via ? { via } : {}),
             ...(p.paidExtra === true ? { paidExtra: true } : {}),
             ...(billingPhrase ? { billingPhrase } : {}),
+            ...(extensionStatus ? { extensionStatus } : {}),
+            ...(missingExtensionHint ? { missingExtensionHint } : {}),
+            ...(headerChipMode ? { headerChipMode } : {}),
+            ...(providerDisplay ? { providerDisplay } : {}),
           };
           // byProfile keeps EVERY account (the per-chip join source).
           byProfile[p.id] = account;
@@ -373,17 +437,20 @@ export async function loadProviderAccounts(
         }
         for (const off of switchedOff) {
           delete usageKinds[off];
+          delete headerChipModes[off];
         }
         const data: ProviderAccountsMap = {
           byProvider,
           byProfile,
           profiles,
           usageKinds,
-          providerIds: providerIds.filter((id) => !switchedOff.has(id.toLowerCase())),
+          providerIds: providerIds.filter((id) => !switchedOff.has(id.toLowerCase()) && installedProviders.has(id.toLowerCase())),
           switchedOffProviders: [...switchedOff],
           accountOrder,
           catalogueAccounts,
           catalogueLinks,
+          headerChipModes,
+          providerDisplays,
         };
         cache = { data, fetchedAt: Date.now() };
         return data;

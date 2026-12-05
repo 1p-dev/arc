@@ -42,7 +42,7 @@ import {
 import { headerChipTileState, type HeaderTileState } from "./tile-state";
 import { orderChipsActiveFirst, tileOrderParts } from "./tile-order";
 import { useHeldTileOrder } from "./useHeldTileOrder";
-import { useSessionTokenUsage } from "./useSessionTokenUsage";
+import { useTokenUsageByProviders } from "./useSessionTokenUsage";
 import { useAccountUses } from "./useAccountUses";
 
 /**
@@ -70,8 +70,15 @@ export function useProviderStatus() {
   const { data: accounts, refetch: refetchAccounts } = useProviderAccounts();
   const { data: cooldowns, refetch: refetchCooldowns } = useProviderCooldownState();
   const { data: providerHealth, refetch: refetchProviderHealth } = useProviderHealth();
-  const ollamaTokens = useSessionTokenUsage("ollama"); // secret-scan-ok: a token count, not a secret
-  const grokTokens = useSessionTokenUsage("xai"); // secret-scan-ok: a token count, not a secret
+  // Poll session token counts ONLY for installed providers whose manifest declared
+  // `headerChipMode: "token-count"` (Slice 6C — zero unconditional ollama/xai polling).
+  const tokenCountProviderIds = useMemo(() => {
+    if (!accounts?.headerChipModes) return [];
+    return Object.entries(accounts.headerChipModes)
+      .filter(([, mode]) => mode === "token-count")
+      .map(([providerId]) => providerId);
+  }, [accounts?.headerChipModes]);
+  const tokenUsageByProvider = useTokenUsageByProviders(tokenCountProviderIds);
   const [open, setOpen] = useState(false);
   const [selectedTab, setSelectedTab] = useState<string | null>(null);
   const [detailsChipKey, setDetailsChipKey] = useState<string | null>(null);
@@ -124,10 +131,9 @@ export function useProviderStatus() {
       buildHeaderChips({
         providers: providerData?.providers ?? [],
         accounts: accounts ?? null,
-        ollamaTokens,
-        grokTokens,
+        tokenUsageByProvider,
       }),
-    [accounts, grokTokens, ollamaTokens, providerData?.providers],
+    [accounts, tokenUsageByProvider, providerData?.providers],
   );
   const usualChips = useMemo(
     () => sortHeaderChipsByProviderOrder(unorderedChips, providerOrder, accounts?.accountOrder, defaultPoolOrder),

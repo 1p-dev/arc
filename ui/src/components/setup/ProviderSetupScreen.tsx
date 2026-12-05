@@ -48,9 +48,11 @@ import { Notice, NoticeText } from "@/components/ui/notice";
 import {
   applyProviderRowCopy,
   catalogueIdOf,
+  fallbackProviderDefById,
   providerDefs,
   type ProviderDef,
 } from "@/components/setup/provider-defs";
+import { providerDisplayName } from "@/lib/provider-display";
 import { cn } from "@/lib/utils";
 
 const REDIRECT_WARNING_WORDS = ["When", "it", "FAILS,", "copy", "the", "URL"];
@@ -744,16 +746,18 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
     setPhase("oauth-flow");
   }, [failSignIn, gw, initialProfileId]);
 
-  // GitHub Copilot's second way beside a token: "Sign in with GitHub". Started only on the press, after the data
-  // terms, since it asks GitHub for a code; the panel then reads it to the end (`GitHubDeviceSignIn`).
-  const startGitHubSignIn = useCallback(async () => {
+  // Device-code sign-in (e.g. GitHub Copilot): started only on press, after data terms,
+  // using the card's provider id and verification URL metadata.
+  const startDeviceSignIn = useCallback(async () => {
     setPhase("saving");
     connectedRef.current = undefined;
     setErrorMsg(null);
+    const providerId = selected ? catalogueIdOf(selected) : GITHUB_SIGN_IN_PROVIDER;
+    const label = selected?.oauthProviderLabel ?? (providerId === GITHUB_SIGN_IN_PROVIDER ? "GitHub" : selectedName || providerDisplayName(providerId));
     let res: ResponseFrame;
     try {
       res = await gw.request("onboard.oauth.start", {
-        provider: GITHUB_SIGN_IN_PROVIDER,
+        provider: providerId,
         ...(initialProfileId ? { profileId: initialProfileId } : {}),
       });
     } catch (err) {
@@ -766,12 +770,12 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
     }
     const signIn = readDeviceSignIn(res.payload);
     if (!signIn) {
-      failSignIn("Player One started the sign-in but did not send the code to enter on GitHub. Try again.");
+      failSignIn(`Player One started the sign-in but did not send the code to enter on ${label}. Try again.`);
       return;
     }
     setDeviceSignIn(signIn);
     setPhase("device-flow");
-  }, [failSignIn, gw, initialProfileId]);
+  }, [failSignIn, gw, initialProfileId, selected, selectedName]);
 
   const handleGitHubSignedIn = useCallback(({ profileId }: DeviceSignInDone) => {
     setDeviceSignIn(null);
@@ -788,7 +792,9 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
       setPhase("custom-provider");
       return;
     }
-    const match = allProviderDefs.find((p) => p.id === initialProviderId);
+    const match =
+      allProviderDefs.find((p) => p.id === initialProviderId) ??
+      (connectableLoaded && connectable.length === 0 ? fallbackProviderDefById(initialProviderId) : undefined);
     if (match) {
       autoSelectedRef.current = true;
       handleSelect(match);
@@ -796,7 +802,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
       autoSelectedRef.current = true;
       onBack?.();
     }
-  }, [initialProviderId, allProviderDefs, connectableLoaded]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [initialProviderId, allProviderDefs, connectableLoaded, connectable.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Finish the browser sign-in: send the pasted code or address to the runtime.
   // The dialog closes as a success ONLY on the runtime's confirmation, which
@@ -867,11 +873,8 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
   const oauthProviderName =
     previewRow?.fromExtension && previewRow.extensionLabel
       ? previewRow.extensionLabel
-      : selected?.oauthProvider === "anthropic"
-        ? "Anthropic"
-        : selected?.oauthProvider === "xai"
-          ? "xAI"
-          : "ChatGPT";
+      : selected?.oauthProviderLabel ??
+        (selected?.oauthProvider ? providerDisplayName(selected.oauthProvider) : selectedName || "your provider");
 
   const showSavingLoader = useDelayedTrue(phase === "saving" || phase === "pending", LOADER_DELAY_MS);
   const callbackInputId = useId();
@@ -1163,7 +1166,10 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
     form = <AssistantSetupForm />;
   } else if (phase === "enter-key" && selected) {
     // The key's field, its help and its questions: the whole form for a key card, and the fallback under a sign-in.
-    const keyLabel = selected.deviceSignIn ? "GitHub token" : "API key";
+    const deviceProviderLabel =
+      selected.oauthProviderLabel ??
+      (catalogueIdOf(selected) === GITHUB_SIGN_IN_PROVIDER ? "GitHub" : selectedName || "Provider");
+    const keyLabel = selected.deviceSignIn ? `${deviceProviderLabel} token` : "API key";
     const keyFields = (
       <>
         {selected.apiKeyWarning && (
@@ -1277,8 +1283,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
       </>
     );
     form = selected.deviceSignIn ? (
-      // GitHub Copilot leads with its sign-in, as VS Code, JetBrains and GitHub's own CLI do: a primary Sign in with
-      // GitHub, and a token behind "Use a token instead" (operator, 2026-11-23: the sign-in was hard to find).
+      // Device-code sign-in leads with its browser-code flow, with a pasted token behind "Use a token instead".
       <>
         {notice && (
           <Notice role="status" tone="danger" accent>
@@ -1286,11 +1291,11 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
           </Notice>
         )}
         <p className="text-sm leading-relaxed text-muted-foreground" data-github-sign-in-lead>
-          Sign in with the GitHub account whose Copilot you want to use. Arc shows a code; you enter it on GitHub and
+          Sign in with your {deviceProviderLabel} account. Arc shows a code; you enter it on {deviceProviderLabel} and
           approve Arc.
         </p>
         {dataTerms(selectedName, selected.judgement)}
-        {primaryAction("Sign in with GitHub", () => void startGitHubSignIn(), dataTermsConfirmed)}
+        {primaryAction(`Sign in with ${deviceProviderLabel}`, () => void startDeviceSignIn(), dataTermsConfirmed)}
         <div className="space-y-4 border-t border-border pt-4" data-github-token-fallback>
           <button
             type="button"
@@ -1338,7 +1343,16 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
             <NoticeText>{notice}</NoticeText>
           </Notice>
         )}
-        <GitHubDeviceSignIn signIn={deviceSignIn} onDone={handleGitHubSignedIn} onFail={failSignIn} />
+        <GitHubDeviceSignIn
+          signIn={deviceSignIn}
+          providerLabel={
+            selected.oauthProviderLabel ??
+            (catalogueIdOf(selected) === GITHUB_SIGN_IN_PROVIDER ? "GitHub" : selectedName || "Provider")
+          }
+          verifyUrl={selected.deviceVerifyUrl}
+          onDone={handleGitHubSignedIn}
+          onFail={failSignIn}
+        />
       </>
     );
   } else if (phase === "custom-provider") {
