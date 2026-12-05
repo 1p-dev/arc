@@ -20,7 +20,9 @@ import {
 // static BUNDLED_PROVIDER_CAPABILITIES table and must NEVER reach this lookup;
 // only unknown (workspace / third-party) provider ids may.
 const resolveProviderCapabilitiesWithPluginMock = vi.fn(
-  (params: { provider: string }): Partial<ReturnType<typeof resolveProviderCapabilities>> | undefined => {
+  (params: {
+    provider: string;
+  }): Partial<ReturnType<typeof resolveProviderCapabilities>> | undefined => {
     switch (params.provider) {
       case "workspace-fake":
         return {
@@ -43,7 +45,9 @@ const resolveProviderCapabilitiesWithPluginMock = vi.fn(
 
 beforeEach(() => {
   resolveProviderCapabilitiesWithPluginMock.mockClear();
-  __testing.setResolveProviderCapabilitiesWithPluginForTest(resolveProviderCapabilitiesWithPluginMock);
+  __testing.setResolveProviderCapabilitiesWithPluginForTest(
+    resolveProviderCapabilitiesWithPluginMock,
+  );
 });
 
 afterEach(() => {
@@ -227,7 +231,9 @@ describe("resolveProviderCapabilities", () => {
   it("keeps thinking replay off on every bundled provider", () => {
     for (const provider of ["anthropic", "anthropic-vertex", "amazon-bedrock", "github-copilot"]) {
       expect(resolveProviderCapabilities(provider).anthropicThinkingReplay, provider).toBe(false);
-      expect(shouldDropThinkingBlocksForModel({ provider, modelId: "claude-test" }), provider).toBe(true);
+      expect(shouldDropThinkingBlocksForModel({ provider, modelId: "claude-test" }), provider).toBe(
+        true,
+      );
     }
     expect(resolveProviderCapabilitiesWithPluginMock).not.toHaveBeenCalled();
   });
@@ -242,20 +248,31 @@ describe("resolveProviderCapabilities", () => {
   it("flips the strip for the configured provider only", () => {
     const config = { models: { thinkingReplayByProvider: { anthropic: true } } } as PlayerOneConfig;
 
-    expect(shouldDropThinkingBlocksForModel({ provider: "anthropic", modelId: "claude-test", config })).toBe(false);
+    expect(
+      shouldDropThinkingBlocksForModel({ provider: "anthropic", modelId: "claude-test", config }),
+    ).toBe(false);
     for (const provider of ["anthropic-vertex", "amazon-bedrock", "github-copilot"]) {
-      expect(shouldDropThinkingBlocksForModel({ provider, modelId: "claude-test", config }), provider).toBe(true);
+      expect(
+        shouldDropThinkingBlocksForModel({ provider, modelId: "claude-test", config }),
+        provider,
+      ).toBe(true);
     }
     // Without the config the code default holds.
-    expect(shouldDropThinkingBlocksForModel({ provider: "anthropic", modelId: "claude-test" })).toBe(true);
+    expect(
+      shouldDropThinkingBlocksForModel({ provider: "anthropic", modelId: "claude-test" }),
+    ).toBe(true);
     expect(resolveProviderCapabilitiesWithPluginMock).not.toHaveBeenCalled();
   });
 
   it("lets the config turn a provider's replay off as well as on", () => {
-    const config = { models: { thinkingReplayByProvider: { "workspace-claude-replay": false } } } as PlayerOneConfig;
+    const config = {
+      models: { thinkingReplayByProvider: { "workspace-claude-replay": false } },
+    } as PlayerOneConfig;
     const provider = "workspace-claude-replay";
 
-    expect(shouldDropThinkingBlocksForModel({ provider, modelId: "claude-test", config })).toBe(true);
+    expect(shouldDropThinkingBlocksForModel({ provider, modelId: "claude-test", config })).toBe(
+      true,
+    );
   });
 
   it("consults the plugin lookup only for providers unknown to the gateway", () => {
@@ -277,9 +294,17 @@ describe("resolveProviderCapabilities", () => {
     expect(resolved.openAiCompatTurnValidation).toBe(false);
     expect(resolved.geminiThoughtSignatureSanitization).toBe(true);
 
-    // A bundled provider id with the same options must NOT reach the lookup.
+    // A bundled provider id with the same options must NOT reach the lookup,
+    // whether it has static overrides or inherits default capabilities.
     resolveProviderCapabilitiesWithPluginMock.mockClear();
     resolveProviderCapabilities("anthropic", { config, workspaceDir: "/tmp/workspace", env });
+    resolveProviderCapabilities("vercel-ai-gateway", {
+      config,
+      workspaceDir: "/tmp/workspace",
+      env,
+    });
+    resolveProviderCapabilities("xai", { config, workspaceDir: "/tmp/workspace", env });
+    resolveProviderCapabilities("openai-codex", { config, workspaceDir: "/tmp/workspace", env });
     expect(resolveProviderCapabilitiesWithPluginMock).not.toHaveBeenCalled();
   });
 });

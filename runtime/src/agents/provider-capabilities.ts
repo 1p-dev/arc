@@ -1,4 +1,5 @@
 import type { PlayerOneConfig } from "../config/config.js";
+import { loadPluginManifestRegistry } from "../plugins/manifest-registry.js";
 import { resolveProviderCapabilitiesWithPlugin as resolveProviderCapabilitiesWithPluginRuntime } from "../plugins/provider-runtime.js";
 import { normalizeProviderId } from "./model-selection.js";
 
@@ -204,6 +205,9 @@ const BUNDLED_PROVIDER_CAPABILITIES: Record<string, Partial<ProviderCapabilities
     promptCachePolicy: "openai-responses",
     supportsOpenAIWebSocketTransport: true,
   },
+  "openai-codex": {
+    providerFamily: "openai",
+  },
   openrouter: {
     openAiCompatTurnValidation: false,
     geminiThoughtSignatureSanitization: true,
@@ -225,9 +229,39 @@ export const __testing = {
       resolveProviderCapabilitiesWithPlugin ?? defaultResolveProviderCapabilitiesWithPlugin;
   },
   resetDepsForTests(): void {
-    providerCapabilityDeps.resolveProviderCapabilitiesWithPlugin = defaultResolveProviderCapabilitiesWithPlugin;
+    providerCapabilityDeps.resolveProviderCapabilitiesWithPlugin =
+      defaultResolveProviderCapabilitiesWithPlugin;
   },
 };
+
+let cachedBundledManifestProviderIds: ReadonlySet<string> | undefined;
+
+function getBundledManifestProviderIds(): ReadonlySet<string> {
+  if (cachedBundledManifestProviderIds) {
+    return cachedBundledManifestProviderIds;
+  }
+  const ids = new Set<string>();
+  const registry = loadPluginManifestRegistry({});
+  for (const plugin of registry.plugins) {
+    if (plugin.origin !== "bundled") {
+      continue;
+    }
+    for (const providerId of plugin.providers) {
+      const normalized = normalizeProviderId(providerId);
+      if (normalized) {
+        ids.add(normalized);
+      }
+    }
+    for (const providerId of Object.keys(plugin.providerLabels ?? {})) {
+      const normalized = normalizeProviderId(providerId);
+      if (normalized) {
+        ids.add(normalized);
+      }
+    }
+  }
+  cachedBundledManifestProviderIds = ids;
+  return ids;
+}
 
 export function resolveProviderCapabilities(
   provider?: string | null,
@@ -243,11 +277,16 @@ export function resolveProviderCapabilities(
     ? BUNDLED_PROVIDER_CAPABILITIES[normalized]
     : undefined;
   // Static-first: bundled providers NEVER trigger a plugin-registry load on
-  // this path. The runtime lookup runs only for provider ids the gateway does
-  // not know (workspace / third-party plugins), which is also the only case
-  // where a plugin can legitimately own the capability declaration.
+  // this path (whether they declare overrides in BUNDLED_PROVIDER_CAPABILITIES
+  // or inherit defaults via their bundled manifest). The runtime lookup runs
+  // only for provider ids the gateway does not bundle (workspace / third-party
+  // plugins), which is also the only case where a plugin can legitimately own
+  // the capability declaration.
+  const isKnownBundledDefault = Boolean(
+    normalized && !bundled && !core && getBundledManifestProviderIds().has(normalized),
+  );
   const pluginCapabilities =
-    normalized && !bundled && !core
+    normalized && !bundled && !core && !isKnownBundledDefault
       ? providerCapabilityDeps.resolveProviderCapabilitiesWithPlugin({
           provider: normalized,
           config: options?.config,
@@ -261,7 +300,9 @@ export function resolveProviderCapabilities(
     ...(bundled ?? pluginCapabilities),
   };
   const configuredReplay = configuredThinkingReplay(options?.config, normalized);
-  return configuredReplay === undefined ? resolved : { ...resolved, anthropicThinkingReplay: configuredReplay };
+  return configuredReplay === undefined
+    ? resolved
+    : { ...resolved, anthropicThinkingReplay: configuredReplay };
 }
 
 /**
@@ -269,7 +310,10 @@ export function resolveProviderCapabilities(
  * the config sets one (#888, step 2). Keys are normalised like provider ids,
  * so an alias turns on its canonical provider.
  */
-function configuredThinkingReplay(config: PlayerOneConfig | undefined, provider: string): boolean | undefined {
+function configuredThinkingReplay(
+  config: PlayerOneConfig | undefined,
+  provider: string,
+): boolean | undefined {
   const byProvider = config?.models?.thinkingReplayByProvider;
   if (!provider || !byProvider || typeof byProvider !== "object") {
     return undefined;
@@ -294,21 +338,28 @@ export function requiresOpenAiCompatibleAnthropicToolPayload(
   options?: ProviderCapabilityLookupOptions,
 ): boolean {
   const capabilities = resolveProviderCapabilities(provider, options);
-  return capabilities.anthropicToolSchemaMode !== "native" || capabilities.anthropicToolChoiceMode !== "native";
+  return (
+    capabilities.anthropicToolSchemaMode !== "native" ||
+    capabilities.anthropicToolChoiceMode !== "native"
+  );
 }
 
 export function usesOpenAiFunctionAnthropicToolSchema(
   provider?: string | null,
   options?: ProviderCapabilityLookupOptions,
 ): boolean {
-  return resolveProviderCapabilities(provider, options).anthropicToolSchemaMode === "openai-functions";
+  return (
+    resolveProviderCapabilities(provider, options).anthropicToolSchemaMode === "openai-functions"
+  );
 }
 
 export function usesOpenAiStringModeAnthropicToolChoice(
   provider?: string | null,
   options?: ProviderCapabilityLookupOptions,
 ): boolean {
-  return resolveProviderCapabilities(provider, options).anthropicToolChoiceMode === "openai-string-modes";
+  return (
+    resolveProviderCapabilities(provider, options).anthropicToolChoiceMode === "openai-string-modes"
+  );
 }
 
 export function supportsOpenAiCompatTurnValidation(
@@ -322,7 +373,10 @@ export function usesMoonshotThinkingPayloadCompat(
   provider?: string | null,
   options?: ProviderCapabilityLookupOptions,
 ): boolean {
-  return resolveProviderCapabilities(provider, options).openAiPayloadNormalizationMode === "moonshot-thinking";
+  return (
+    resolveProviderCapabilities(provider, options).openAiPayloadNormalizationMode ===
+    "moonshot-thinking"
+  );
 }
 
 export function sanitizesGeminiThoughtSignatures(
@@ -337,7 +391,10 @@ function modelIncludesAnyHint(modelId: string | null | undefined, hints: string[
   return Boolean(normalized) && hints.some((hint) => normalized.includes(hint));
 }
 
-export function isOpenAiProviderFamily(provider?: string | null, options?: ProviderCapabilityLookupOptions): boolean {
+export function isOpenAiProviderFamily(
+  provider?: string | null,
+  options?: ProviderCapabilityLookupOptions,
+): boolean {
   return resolveProviderCapabilities(provider, options).providerFamily === "openai";
 }
 

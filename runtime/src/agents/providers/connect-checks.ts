@@ -1,3 +1,4 @@
+import { loadPluginManifestRegistry } from "../../plugins/manifest-registry.js";
 import { resolveProviderRuntimePlugin as resolveProviderRuntimePluginRuntime } from "../../plugins/provider-runtime.js";
 import type { ProviderPlugin } from "../../plugins/types.js";
 import { normalizeProviderId } from "../model-selection.js";
@@ -58,16 +59,73 @@ export const __testing = {
   setResolveProviderPluginForTest(
     resolver: typeof defaultConnectCheckDeps.resolveProviderRuntimePlugin | undefined,
   ): void {
-    connectCheckDeps.resolveProviderRuntimePlugin = resolver ?? defaultConnectCheckDeps.resolveProviderRuntimePlugin;
+    connectCheckDeps.resolveProviderRuntimePlugin =
+      resolver ?? defaultConnectCheckDeps.resolveProviderRuntimePlugin;
   },
   resetDepsForTest(): void {
-    connectCheckDeps.resolveProviderRuntimePlugin = defaultConnectCheckDeps.resolveProviderRuntimePlugin;
+    connectCheckDeps.resolveProviderRuntimePlugin =
+      defaultConnectCheckDeps.resolveProviderRuntimePlugin;
   },
 };
 
-function resolveConnectCheckHooks(provider: string): (ProviderPlugin & ProviderConnectCheckHooks) | undefined {
+/**
+ * Bundled plugin ids that currently ship `validateConnectionWrite` or
+ * `validateCredential` hooks. Used alongside the manifest `providerConnectChecks`
+ * flag (landing in Step 1) so connection writes for unrelated bundled providers
+ * (e.g. `ollama`, `openai`) never jiti-load their plugin entrypoints.
+ */
+const BUNDLED_CONNECT_CHECK_PLUGIN_IDS = new Set([
+  "amazon-bedrock",
+  "cliproxy",
+  "kimi-coding",
+  "moonshot",
+]);
+
+function mayHaveConnectCheckHook(normalizedProvider: string): boolean {
+  if (
+    connectCheckDeps.resolveProviderRuntimePlugin !==
+    defaultConnectCheckDeps.resolveProviderRuntimePlugin
+  ) {
+    return true;
+  }
+  const registry = loadPluginManifestRegistry({});
+  let matchedBundled = false;
+  for (const plugin of registry.plugins) {
+    const ownsProvider =
+      plugin.providers.some((id) => normalizeProviderId(id) === normalizedProvider) ||
+      Object.keys(plugin.providerLabels ?? {}).some(
+        (id) => normalizeProviderId(id) === normalizedProvider,
+      );
+    if (!ownsProvider) {
+      continue;
+    }
+    if (plugin.origin !== "bundled") {
+      return true;
+    }
+    matchedBundled = true;
+    if (
+      (plugin as { providerConnectChecks?: boolean }).providerConnectChecks === true ||
+      BUNDLED_CONNECT_CHECK_PLUGIN_IDS.has(plugin.id)
+    ) {
+      return true;
+    }
+  }
+  return !matchedBundled;
+}
+
+function resolveConnectCheckHooks(
+  provider: string,
+): (ProviderPlugin & ProviderConnectCheckHooks) | undefined {
   const normalized = normalizeProviderId(provider);
-  if (!normalized || normalized === "__proto__" || normalized === "constructor" || normalized === "prototype") {
+  if (
+    !normalized ||
+    normalized === "__proto__" ||
+    normalized === "constructor" ||
+    normalized === "prototype"
+  ) {
+    return undefined;
+  }
+  if (!mayHaveConnectCheckHook(normalized)) {
     return undefined;
   }
   return connectCheckDeps.resolveProviderRuntimePlugin({ provider: normalized }) as
@@ -90,8 +148,8 @@ function fixedOriginConnectionProblem(write: ProviderConnectionWrite): string | 
     return `${known.displayName} takes its endpoint from its approved service, not from meta.${metaEndpointKey}`;
   }
   const allowedApis = new Set(
-    [known.api, ...Object.keys(known.baseUrlByApi ?? {}), ...(known.otherApis ?? [])].filter((api): api is string =>
-      Boolean(api),
+    [known.api, ...Object.keys(known.baseUrlByApi ?? {}), ...(known.otherApis ?? [])].filter(
+      (api): api is string => Boolean(api),
     ),
   );
   if (write.api !== undefined && allowedApis.size > 0 && !allowedApis.has(write.api)) {
@@ -156,7 +214,10 @@ export function providerCredentialCheck(providerId: string): ProviderCredentialC
   return hooks.validateCredential;
 }
 
-const REFUSED_ERROR_NAMES = new Set(["ProviderCredentialValidationError", "KimiCredentialValidationError"]);
+const REFUSED_ERROR_NAMES = new Set([
+  "ProviderCredentialValidationError",
+  "KimiCredentialValidationError",
+]);
 const UNAVAILABLE_ERROR_NAMES = new Set([
   "ProviderCredentialValidationUnavailableError",
   "KimiCredentialValidationUnavailableError",
