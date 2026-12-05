@@ -1,5 +1,10 @@
 import { Ban, MapPinOff, PowerOff, Snowflake, UserX, AlertCircle, WifiOff } from "lucide-react";
-import { cooldownSentence } from "@/lib/cooldown-copy";
+import {
+  cooldownSentence,
+  isModelScopedCooldown,
+  modelScopedCooldownLabel,
+  modelScopedCooldownSentence,
+} from "@/lib/cooldown-copy";
 import { availabilityToneClasses, formatAvailabilityUntil } from "@/lib/modelAvailability";
 import { cn } from "@/lib/utils";
 import type { ProviderAccountCooldown, ProviderAccountIssue } from "@/gateway/providerUsage";
@@ -14,7 +19,7 @@ export interface AccountStatusBadgeInput {
   needsAddress?: boolean;
   signedOut?: boolean;
   stepOffered?: boolean;
-  cooldown?: Pick<ProviderAccountCooldown, "reason" | "until"> | null;
+  cooldown?: Pick<ProviderAccountCooldown, "reason" | "until" | "scope" | "models"> | null;
   accountIssue?: Pick<ProviderAccountIssue, "reason" | "title" | "message"> | null;
   /** Undismissed failed/unfinished sign-in attempt (tooltip text or boolean). */
   lastSignInFailed?: string | boolean;
@@ -164,6 +169,7 @@ export function AccountStatusBadge({
   }
 
   if (cooldown && !providerSwitchedOff) {
+    const modelScoped = isModelScopedCooldown(cooldown);
     return (
       <>
         {accountIssue ? (
@@ -182,12 +188,19 @@ export function AccountStatusBadge({
           className={cn(
             "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md font-medium",
             sizeClass,
-            availabilityToneClasses("intent"),
+            availabilityToneClasses(modelScoped ? "automatic" : "intent"),
           )}
-          title={`${cooldownSentence(cooldown.reason, cooldown.until, nowMs)} Routing is skipping this account.`}
+          data-cooldown-scope={modelScoped ? "model" : "account"}
+          title={
+            modelScoped
+              ? modelScopedCooldownSentence(cooldown, nowMs)
+              : `${cooldownSentence(cooldown.reason, cooldown.until, nowMs)} Routing is skipping this account.`
+          }
         >
           <Snowflake className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span className={textClass}>Cooling {formatRemaining(cooldown.until, nowMs)}</span>
+          <span className={textClass}>
+            {modelScoped ? modelScopedCooldownLabel(cooldown) : `Cooling ${formatRemaining(cooldown.until, nowMs)}`}
+          </span>
         </span>
       </>
     );

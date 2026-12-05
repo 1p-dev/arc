@@ -101,7 +101,7 @@ import { parseProviderLinks, type ProviderPageLinks } from "@/lib/provider-links
 import { accountDisplayName } from "@/lib/accountName";
 import { configEntryRunsWithoutKey } from "@/lib/keyless-config-provider";
 import { parseProviderOfferKinds, ROUTING_KIND_LABELS, type ProviderOfferKind, type RoutingKind } from "@/lib/provider-kinds";
-import { cooldownSentence } from "@/lib/cooldown-copy";
+import { accountCooldownDescription } from "@/lib/cooldown-copy";
 import { formatLocalInstant, formatTimeUntil } from "@/lib/duration";
 import { signInNoAnswerMessage } from "@/lib/signInErrors";
 import { useMinuteNow } from "@/hooks/useMinuteNow";
@@ -2069,7 +2069,7 @@ export function ProvidersSection({
       signedOut: Boolean(signedOutAccounts[p.id]),
       onSignInAgain: signedOutAccounts[p.id] ? () => openModal(setupIdForProvider(p), p.id) : undefined,
       cooldownDescription: effectiveCooldown
-        ? cooldownSentence(effectiveCooldown.reason, effectiveCooldown.until, nowMs)
+        ? accountCooldownDescription(effectiveCooldown, nowMs)
         : undefined,
       clearingCooldown: clearingCooldown === p.id,
       onClearCooldown: effectiveCooldown ? () => void handleClearCooldown(p, false) : undefined,

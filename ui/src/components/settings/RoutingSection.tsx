@@ -48,7 +48,7 @@ import {
 } from "@/components/settings/model-tabs";
 import { Switch } from "@/components/ui/switch";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
-import { splitTrailingThinkingLevel } from "@/lib/chainEntry";
+import { formatChainRefDisplay, resolveChainEntryModel } from "@/lib/chainEntryDisplay";
 import { AssistPromptButton } from "@/site-assist/AssistPrompt";
 import { defineAssist } from "@/site-assist/schema";
 import type { AccountKind } from "@/lib/accountKind";
@@ -76,7 +76,7 @@ import {
   type RoutingTestContext,
   type RoutingUnavailableModel,
 } from "@/gateway/routing";
-import { refreshConnectedModels, useAgentList, useConnectedModels, type ModelChoice } from "@/monitors/hooks";
+import { refreshConnectedModels, useAgentList, useConnectedModels, type ModelChoice, type ProviderMeta } from "@/monitors/hooks";
 import { PLAYER_ONE_MARK_DATA_URI } from "@/lib/player-one-mark";
 import {
   FLOWDOWN_PREVIEW_SCENARIOS,
@@ -145,13 +145,12 @@ function predicateValueText(value: string | string[]): string {
  */
 function chainCapabilities(
   chain: string[],
-  models: { provider: string; id: string; capabilities?: Record<string, string> }[],
+  models: { provider: string; id: string; foldedIds?: string[]; capabilities?: Record<string, string> }[],
 ): Record<string, "native" | "limited" | "unsupported"> | undefined {
   const merged: Record<string, "native" | "limited" | "unsupported"> = {};
   for (const raw of chain) {
-    // An entry may carry its own thinking level (`provider/model[level]`).
-    const ref = splitTrailingThinkingLevel(raw).ref;
-    const m = models.find((m) => `${m.provider}/${m.id}` === ref || m.id === ref);
+    // An entry may carry its own pinned account (`@profileId`) and thinking level (`[level]`).
+    const m = resolveChainEntryModel(raw, models);
     if (m?.capabilities?.agentic === "limited" || m?.capabilities?.agentic === "unsupported") {
       merged.agentic = "limited";
     }
@@ -162,17 +161,28 @@ function chainCapabilities(
 
 /**
  * A chain as the router names it (`provider/model`, a bare id, a level on
- * either), each entry followed by the kind of account behind its provider:
- * "API", "Subscription" or "Included". An entry whose provider is unknown
- * carries no label.
+ * either, or a pinned `@profileId` entry formatted cleanly without leaking
+ * internal `:via:` ids or folded effort suffixes), each entry followed by the
+ * kind of account behind its provider: "API", "Subscription" or "Included". An
+ * entry whose provider is unknown carries no label.
  */
-export function ChainRefs({ refs, accountKindOf }: { refs: readonly string[]; accountKindOf: (raw: string) => AccountKind | undefined }) {
+export function ChainRefs({
+  refs,
+  accountKindOf,
+  models,
+  providers,
+}: {
+  refs: readonly string[];
+  accountKindOf: (raw: string) => AccountKind | undefined;
+  models?: readonly ModelChoice[];
+  providers?: readonly ProviderMeta[];
+}) {
   return (
     <>
       {refs.map((raw, i) => (
         <Fragment key={`${i}-${raw}`}>
           {i > 0 ? " → " : null}
-          {raw}
+          {formatChainRefDisplay(raw, { models, providers })}
           <AccountKindLabel kind={accountKindOf(raw)} className="ml-1 font-sans align-middle" />
         </Fragment>
       ))}
@@ -676,6 +686,7 @@ export function SimulateBox(props: {
   projects?: readonly { id: string; name: string }[];
   table?: RoutingTable;
   connectedModels?: readonly ModelChoice[];
+  connectedProviders?: readonly ProviderMeta[];
   unavailable?: readonly RoutingUnavailableModel[];
   initialRoute?: ResolvedRoute | null;
 }) {
@@ -941,7 +952,12 @@ export function SimulateBox(props: {
             <div className="flex items-baseline gap-2">
               <span className="text-xs text-muted-foreground w-20 shrink-0">Fallbacks</span>
               <span className="text-sm font-mono text-foreground">
-                <ChainRefs refs={result.fallbacks} accountKindOf={props.accountKindOf} />
+                <ChainRefs
+                  refs={result.fallbacks}
+                  accountKindOf={props.accountKindOf}
+                  models={props.connectedModels}
+                  providers={props.connectedProviders}
+                />
               </span>
             </div>
           )}
@@ -951,7 +967,14 @@ export function SimulateBox(props: {
               <span className="text-sm text-foreground">
                 {(result.effort ?? []).map((entry, i) => (
                   <span key={entry.model} className="block">
-                    <span className="font-mono">{entry.model.split("/").pop()}</span>
+                    <span className="font-mono">
+                      {formatChainRefDisplay(entry.model, {
+                        models: props.connectedModels,
+                        providers: props.connectedProviders,
+                      })
+                        .split("/")
+                        .pop()}
+                    </span>
                     {" · "}
                     <span className="font-semibold">{entry.level}</span>
                     {entry.requested ? ` (asked for ${entry.requested})` : ""}
@@ -970,7 +993,13 @@ export function SimulateBox(props: {
               <span className="text-xs text-muted-foreground w-20 shrink-0">Ignored</span>
               <span className="text-sm font-mono text-amber-600 dark:text-amber-400">
                 {(result.dropped ?? [])
-                  .map((d) => `${d.ref} (${DROPPED_REASON_LABELS[d.reason] ?? d.reason})`)
+                  .map(
+                    (d) =>
+                      `${formatChainRefDisplay(d.ref, {
+                        models: props.connectedModels,
+                        providers: props.connectedProviders,
+                      })} (${DROPPED_REASON_LABELS[d.reason] ?? d.reason})`,
+                  )
                   .join(", ")}
               </span>
             </div>
@@ -1007,7 +1036,14 @@ export function SimulateBox(props: {
                 )}
                 a new chat here asks your decision model for its model and effort
                 {result.autoPick.models.length > 0
-                  ? `, among ${result.autoPick.models.join(", ")}`
+                  ? `, among ${result.autoPick.models
+                      .map((m) =>
+                        formatChainRefDisplay(m, {
+                          models: props.connectedModels,
+                          providers: props.connectedProviders,
+                        }),
+                      )
+                      .join(", ")}`
                   : ", among every eligible model"}
                 . Until it picks, and whenever it keeps routing's answer, it runs on the models above.
               </span>
@@ -1592,7 +1628,14 @@ export function RoutingSection({
                   </span>
                   {` — ${defaultBlockedBreakdown}: `}
                   <span className="font-mono">
-                    {defaultBlocked.map((entry) => entry.ref).join(", ")}
+                    {defaultBlocked
+                      .map((entry) =>
+                        formatChainRefDisplay(entry.ref, {
+                          models: connectedModels,
+                          providers: connectedProviders,
+                        }),
+                      )
+                      .join(", ")}
                   </span>
                   .
                 </NoticeText>
@@ -1603,7 +1646,14 @@ export function RoutingSection({
                     ? "One model is cooling down and should come back on its own: "
                     : `${defaultCooling.length} models are cooling down and should come back on their own: `}
                   <span className="font-mono">
-                    {defaultCooling.map((entry) => entry.ref).join(", ")}
+                    {defaultCooling
+                      .map((entry) =>
+                        formatChainRefDisplay(entry.ref, {
+                          models: connectedModels,
+                          providers: connectedProviders,
+                        }),
+                      )
+                      .join(", ")}
                   </span>
                   .
                 </NoticeText>
@@ -1797,7 +1847,12 @@ export function RoutingSection({
                           <span className="text-[11px] text-muted-foreground font-mono truncate">
                             {catalogueRoute ??
                               (chain.length > 0 ? (
-                                <ChainRefs refs={chain} accountKindOf={chainAccountKind} />
+                                <ChainRefs
+                                  refs={chain}
+                                  accountKindOf={chainAccountKind}
+                                  models={connectedModels}
+                                  providers={connectedProviders}
+                                />
                               ) : (
                                 "(no models)"
                               ))}
@@ -1944,6 +1999,7 @@ export function RoutingSection({
             projects={projects}
             table={draft}
             connectedModels={connectedModels}
+            connectedProviders={connectedProviders}
             unavailable={unavailable}
             initialRoute={defaultRoute}
           />

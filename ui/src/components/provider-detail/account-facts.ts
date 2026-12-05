@@ -128,7 +128,8 @@ export function buildAccountFacts(account: ProviderAccount): AccountFacts {
   };
   const drop = (...keys: string[]) => keys.forEach((k) => consumed.add(k));
   // The account id shows once, under Identifiers; the runtime's copy in the details must not come back under "Other".
-  drop("accountId");
+  // `viaRef` is an internal router sync hash stored by the runtime on virtual accounts; keep it out of human-facing "Other".
+  drop("accountId", "viaRef");
 
   const text = (label: string, value: string | undefined, mono = false): Fact | null =>
     value ? { label, value, mono } : null;

@@ -8,6 +8,7 @@ import type {
 } from "@/gateway/routing";
 import { isAutoPick, listRefModels } from "@/gateway/routing";
 import { displayModelName } from "@/components/modelProviders";
+import { parseChainEntryRef, resolveChainEntryModel } from "@/lib/chainEntryDisplay";
 import { resolveChainEntryState } from "@/lib/modelAvailability";
 import type { ModelChoice } from "@/monitors/hooks";
 
@@ -102,10 +103,11 @@ function safePoolName(
 }
 
 function formatModelLabel(ref: string, models: readonly ModelChoice[]): string {
-  const clean = sanitizeTraceText(ref);
-  const slash = clean.indexOf("/");
-  const found = models.find((m) => `${m.provider}/${m.id}` === clean || m.id === clean);
+  const found = resolveChainEntryModel(ref, models);
   if (found) return displayModelName({ id: found.id, name: found.name, provider: found.provider });
+  const { modelRef } = parseChainEntryRef(ref);
+  const clean = sanitizeTraceText(modelRef);
+  const slash = clean.indexOf("/");
   if (slash > 0 && slash < clean.length - 1) {
     return displayModelName({ id: clean.slice(slash + 1), provider: clean.slice(0, slash) });
   }

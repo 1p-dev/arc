@@ -4,6 +4,11 @@ import { toast } from "sonner";
 import { clearAccountCooldown } from "@/gateway/jobsApi";
 import { useGateway } from "@/gateway/hooks";
 import type { CooldownRouterHold, ProviderAccountCooldown, ProviderAccountIssue } from "@/gateway/providerUsage";
+import {
+  isModelScopedCooldown,
+  modelScopedCooldownLabel,
+  modelScopedCooldownSentence,
+} from "@/lib/cooldown-copy";
 import { formatAvailabilityUntil } from "@/lib/modelAvailability";
 import { cn } from "@/lib/utils";
 import { ShellTouchReach } from "../corner-segments";
@@ -132,6 +137,7 @@ export function AccountAlertLine({
   }
   if (alert.kind === "cooldown") {
     const { profileId, until, reason } = alert.cooldown;
+    const modelScoped = isModelScopedCooldown(alert.cooldown);
     const pauseCause =
       reason === "router_unavailable"
         ? `unavailable in ${chip.viaLabel ?? "CLIProxyAPI"}`
@@ -139,15 +145,24 @@ export function AccountAlertLine({
     return line(
       icon(Snowflake),
       <>
-        <span className="font-semibold">Paused</span>, {pauseCause}. Back{" "}
-        {until > now ? (
+        {modelScoped ? (
           <>
-            in <span className="whitespace-nowrap font-semibold tabular-nums">{formatRemaining(until - now)}</span>
+            <span className="font-semibold">{modelScopedCooldownLabel(alert.cooldown)}:</span>{" "}
+            {modelScopedCooldownSentence(alert.cooldown, now)}{" "}
           </>
         ) : (
-          "any moment"
+          <>
+            <span className="font-semibold">Paused</span>, {pauseCause}. Back{" "}
+            {until > now ? (
+              <>
+                in <span className="whitespace-nowrap font-semibold tabular-nums">{formatRemaining(until - now)}</span>
+              </>
+            ) : (
+              "any moment"
+            )}
+            .{" "}
+          </>
         )}
-        .{" "}
         {/* A harness's own sign-in (no profileId) rests on its own limit: there is no cooldown of Arc's to clear. */}
         {profileId ? (
           <button

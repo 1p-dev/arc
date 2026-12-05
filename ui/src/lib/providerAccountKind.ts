@@ -130,11 +130,13 @@ export function splitEntryProfile(ref: string): { model: string; profile?: strin
  */
 export function chainEntryProvider(
   raw: string,
-  models: readonly { provider: string; id: string }[],
+  models: readonly { provider: string; id: string; foldedIds?: string[] }[],
 ): string | undefined {
   const ref = splitEntryProfile(splitTrailingThinkingLevel(raw).ref).model;
   const slash = ref.indexOf("/");
-  return slash > 0 ? ref.slice(0, slash) : models.find((model) => model.id === ref)?.provider;
+  return slash > 0
+    ? ref.slice(0, slash)
+    : models.find((model) => model.id === ref || Boolean(model.foldedIds?.includes(ref)))?.provider;
 }
 
 /**
