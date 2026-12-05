@@ -265,13 +265,57 @@ describe("Admin Accounts & Pools UI", () => {
     // Never show raw `via:cliproxy:a1` internal IDs in visible UI text.
     expect(container.textContent).not.toContain("via:cliproxy:a1");
     expect(container.textContent).toContain("Claude · via CLIProxyAPI");
-    // Compact Routers block at bottom with Open Management, Sync, Settings.
+    // Compact Routers block at top (before the Default Pool accounts list) with Open Management, Sync, Settings.
+    const routersSection = container.querySelector("[data-routers-section]") as HTMLElement;
+    const firstAccountRow = container.querySelector("[data-routing-row]") as HTMLElement;
+    expect(routersSection).not.toBeNull();
+    expect(routersSection.textContent).toContain("Accounts behind a router appear in the list below");
+    expect(routersSection.compareDocumentPosition(firstAccountRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const routerCard = container.querySelector('[data-router-connection-card="cliproxy:default"]') as HTMLElement;
     expect(routerCard).not.toBeNull();
     expect(routerCard.textContent).toContain("Local · 1 synced account");
     expect(within(routerCard).getByRole("link", { name: /Open Management/ })).toBeInTheDocument();
     expect(within(routerCard).getByRole("button", { name: /Sync/ })).toBeInTheDocument();
     expect(within(routerCard).getByRole("button", { name: /details/ })).toBeInTheDocument();
+  });
+
+  it("omits the Routers section when no router is connected", async () => {
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "onboard.status") {
+        return { ok: true, payload: { providers: [DIRECT_CLAUDE, DIRECT_CHATGPT] } };
+      }
+      if (method === "config.get") return { ok: true, payload: { config: {} } };
+      if (method === "pools.list") {
+        return {
+          ok: true,
+          payload: {
+            defaultPoolId: "default",
+            pools: [
+              {
+                id: "default",
+                name: "Default Pool",
+                isDefault: true,
+                accountOrder: ["anthropic:work", "openai-codex:main"],
+                strategy: { kind: "inherit" },
+                accountCount: 2,
+              },
+            ],
+          },
+        };
+      }
+      if (method === "routing.profiles.list") return { ok: true, payload: { profiles: [] } };
+      return { ok: false, error: { message: "unknown" } };
+    });
+
+    const { container } = render(
+      <MemoryRouter>
+        <ProvidersSection />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(container.querySelectorAll("[data-routing-row]")).toHaveLength(2));
+    expect(container.querySelector("[data-routers-section]")).toBeNull();
+    expect(container.querySelector("[data-router-connection-card]")).toBeNull();
   });
 
   it("shows multi-pool selector tabs, Pool Settings modal (all 13 capability switches, rename, strategy, delete), and filter bar for long lists", async () => {
@@ -334,6 +378,11 @@ describe("Admin Accounts & Pools UI", () => {
     );
 
     await waitFor(() => expect(container.querySelector("[data-pool-header-strip]")).not.toBeNull());
+    // Connected Routers block renders above the pool selector strip and accounts list.
+    const routersSection = container.querySelector("[data-routers-section]") as HTMLElement;
+    const poolStrip = container.querySelector("[data-pool-header-strip]") as HTMLElement;
+    expect(routersSection).not.toBeNull();
+    expect(routersSection.compareDocumentPosition(poolStrip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // Optional filter bar appears because Default Pool has 6 accounts.
     expect(container.querySelector("[data-account-filter-bar]")).not.toBeNull();
     fireEvent.click(container.querySelector('[data-account-filter="via:cliproxy"]')!);

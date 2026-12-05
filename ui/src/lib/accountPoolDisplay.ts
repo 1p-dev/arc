@@ -97,7 +97,7 @@ export function isViaAccount(info: Pick<PoolAccountDescriptor, "via">): boolean 
   return Boolean(info.via);
 }
 
-/** True for a router's own connection entry (`cliproxy:default`), shown in the Routers block at the bottom. */
+/** True for a router's own connection entry (`cliproxy:default`), shown in the Routers block at the top. */
 export function isRouterConnectionRow(
   info: Pick<PoolAccountDescriptor, "provider" | "canonicalProvider" | "routerType" | "via">,
 ): boolean {
