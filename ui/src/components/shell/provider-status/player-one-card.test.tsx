@@ -208,7 +208,7 @@ describe("Player One usage card (cpa-key-billing)", () => {
     const tabs = buildHeaderStatusTabs(chips);
     expect(tabs[0].value).toBe("provider:Player One");
     expect(tabs[0].label).toBe("Player One");
-    expect(tabs[0].title).toBe("Player One");
+    expect(tabs[0].title).toBe("Player One · Direct");
 
     const state = headerChipTileState(chips[0], null);
     expect(state).toEqual({ kind: "meter", percent: 72, label: "5-hour", reads: "left" });
