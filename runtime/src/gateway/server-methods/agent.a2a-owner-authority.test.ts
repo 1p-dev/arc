@@ -767,7 +767,7 @@ describe("a remote peer's text is words, never a command (#773)", () => {
           sessionKey: "agent:general:main",
           message: SMOKING_GUN,
           inputSystemEntry: {
-            type: "timer",
+            type: "timer-callback",
             text: SMOKING_GUN,
             idempotencyKey: "timer-entry-1",
           },

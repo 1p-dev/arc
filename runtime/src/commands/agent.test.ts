@@ -936,7 +936,7 @@ describe("agentCommand", () => {
       const fromSystemEntry = await runDirectiveCase({
         message: SMOKING_GUN_PROSE,
         inputSystemEntry: {
-          type: "timer",
+          type: "timer-callback",
           text: SMOKING_GUN_PROSE,
           idempotencyKey: "timer-t1205-1",
         },

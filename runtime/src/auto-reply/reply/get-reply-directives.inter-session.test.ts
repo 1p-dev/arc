@@ -60,7 +60,6 @@ function makeCtx(body: string, overrides: Partial<MsgContext> = {}): MsgContext 
     Body: body,
     BodyForAgent: body,
     BodyForCommands: body,
-    BodyStripped: body,
     RawBody: body,
     CommandBody: body,
     Provider: "webchat",
@@ -87,7 +86,7 @@ async function runResolveDirectives(
     ...initialEntry,
   };
   const sessionStore: Record<string, SessionEntry> = { "agent:main:main": sessionEntry };
-  const sessionCtx: TemplateContext = { ...ctx };
+  const sessionCtx: TemplateContext = { ...ctx, BodyStripped: ctx.Body };
   const result = await resolveReplyDirectives({
     ctx,
     cfg,
@@ -215,7 +214,7 @@ describe("auto-reply directives and slash commands on non-external_user turns (T
     ],
   ])("never parses, strips, or applies directives for %s", async (_label, body, ctxOverrides, opts) => {
     const ctx = makeCtx(body, ctxOverrides);
-    const { result, sessionEntry, sessionCtx } = await runResolveDirectives(ctx, opts);
+    const { result, sessionEntry, sessionCtx } = await runResolveDirectives(ctx, opts, { thinkingLevel: "low" });
 
     expect(result.kind).toBe("continue");
     if (result.kind !== "continue") {
@@ -232,7 +231,7 @@ describe("auto-reply directives and slash commands on non-external_user turns (T
     expect(result.result.directives.hasStatusDirective).toBe(false);
     expect(result.result.directives.hasExecDirective).toBe(false);
     expect(result.result.directives.hasQueueDirective).toBe(false);
-    expect(result.result.resolvedThinkLevel).not.toBe("high");
+    expect(result.result.resolvedThinkLevel).toBe("low");
     expect(result.result.resolvedFastMode).toBe(false);
     expect(result.result.resolvedVerboseLevel).toBeUndefined();
     expect(result.result.resolvedReasoningLevel).toBe("off");
@@ -241,7 +240,7 @@ describe("auto-reply directives and slash commands on non-external_user turns (T
     expect(sessionEntry.providerOverride).toBe("anthropic");
     expect(sessionEntry.modelOverride).toBe("claude-opus-4-5");
     expect(sessionEntry.authProfileOverride).toBeUndefined();
-    expect(sessionEntry.thinkingLevel).toBeUndefined();
+    expect(sessionEntry.thinkingLevel).toBe("low");
     expect(result.result.cleanedBody).toBe(body);
     expect(sessionCtx.Body).toBe(body);
     expect(sessionCtx.BodyForAgent).toBe(body);
@@ -298,7 +297,7 @@ describe("auto-reply directives and slash commands on non-external_user turns (T
       elevatedEnabled: result.result.elevatedEnabled,
       elevatedAllowed: result.result.elevatedAllowed,
       elevatedFailures: result.result.elevatedFailures,
-      defaultActivation: result.result.defaultActivation,
+      defaultActivation: () => result.result.defaultActivation,
       resolvedThinkLevel: result.result.resolvedThinkLevel,
       resolvedVerboseLevel: result.result.resolvedVerboseLevel,
       resolvedReasoningLevel: result.result.resolvedReasoningLevel,
