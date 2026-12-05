@@ -149,13 +149,16 @@ describe("the one-call gate", () => {
     expect(mocks.asked).toEqual([{ provider: "openai", model: "dall-e-3" }]);
   });
 
-  it("refuses a row used only when picked while the switch is off, and says how to make it easy next time", async () => {
+  it("refuses a row used only when picked while the switch is off, without mentioning a chat model picker, and points at the Admin routing page", async () => {
     mocks.agentsMayAsk = false;
     const answer = await decide("xai/grok-imagine");
     const message = answer.go ? "" : answer.message;
     expect(message).toContain("Agents can ask to use models outside routing");
     expect(message).toContain('models(action=allow, model="xai/grok-imagine", kind="image-generation")');
-    expect(message).toContain("Image Models > Generation");
+    expect(message).toContain("Routing & Models → Other Uses → Images");
+    expect(message).not.toContain("model picker");
+    expect(message).not.toContain("Not changed:");
+    expect(message).not.toContain("Image Models > Generation");
   });
 
   it("goes ahead with the billing warning when the operator's recorded words name it", async () => {
@@ -171,7 +174,7 @@ describe("the one-call gate", () => {
     const message = asked.go ? "" : asked.message;
     expect(message).toContain('models(action=ask_pin, model="xai/grok-imagine", kind="image-generation"');
     expect(message).toContain("covers one call within 30 minutes");
-    expect(message).toContain("add it to the list on Image Models > Generation");
+    expect(message).toContain("add it to the list on Routing & Models → Other Uses → Images");
 
     mocks.grants.add(oneCallGrantKey("image-generation", "xai/grok-imagine", "s"));
     await expect(decide("xai/grok-imagine")).resolves.toMatchObject({ go: true });

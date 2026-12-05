@@ -3,6 +3,7 @@ import * as os from "node:os";
 import * as nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { curatedImageGenerationChain } from "../../catalog/curated-models.js";
+import * as openaiCompatibleProvider from "../../image-generation/openai-compatible-provider.js";
 import * as imageGenerationRuntime from "../../image-generation/runtime.js";
 import * as imageOps from "../../media/image-ops.js";
 import * as mediaStore from "../../media/store.js";
@@ -1292,5 +1293,48 @@ describe("createImageGenerateTool", () => {
     expect(generateImage).toHaveBeenCalledWith(
       expect.objectContaining({ modelOverride: "myhost/dall-e-3", size: "1792x1024" }),
     );
+  });
+
+  it("excludes router-parent connections (cliproxy) from custom action=list discovery while keeping standalone custom OpenAI-Images hosts", async () => {
+    stubImageGenerationProviders();
+    access.state.set("cliproxy", "ok");
+    access.state.set("myimages", "ok");
+    const discoverSpy = vi
+      .spyOn(openaiCompatibleProvider, "discoverCustomImageModels")
+      .mockImplementation(async ({ providerId }) => ({
+        baseUrl: providerId === "cliproxy" ? "http://127.0.0.1:8317/v1" : "https://images.example/v1",
+        imageModels: providerId === "cliproxy" ? ["a6/gpt-image-2", "a8/gemini-3.1-flash-image"] : ["flux-custom"],
+        otherModels: [],
+      }));
+
+    const tool = createImageGenerateTool({
+      config: {
+        models: {
+          providers: {
+            cliproxy: {
+              baseUrl: "http://127.0.0.1:8317/v1",
+              api: "openai-completions",
+              models: [],
+            },
+            myimages: {
+              baseUrl: "https://images.example/v1",
+              api: "openai-completions",
+              models: [],
+            },
+          },
+        },
+      },
+    });
+
+    const result = await tool.execute("call-list-no-router", { action: "list" });
+    const text = (result.content?.[0] as { text: string } | undefined)?.text ?? "";
+
+    expect(discoverSpy).toHaveBeenCalledTimes(1);
+    expect(discoverSpy).toHaveBeenCalledWith(expect.objectContaining({ providerId: "myimages" }));
+    expect(text).toContain("myimages (custom OpenAI-compatible @ https://images.example/v1)");
+    expect(text).toContain("flux-custom");
+    expect(text).not.toContain("cliproxy");
+    expect(text).not.toContain("a6/gpt-image-2");
+    expect(text).not.toContain("a8/gemini-3.1-flash-image");
   });
 });

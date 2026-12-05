@@ -127,7 +127,10 @@ export async function executeAskOnce(params: {
   });
   const nextTime = oneCallNextTime(kind, row.key);
   if (choice.outcome === "refused") {
-    return err("outside_routing_off", `${outsideRoutingSwitchOffRefusal(row.key)} ${nextTime}`);
+    return err(
+      "outside_routing_off",
+      `${outsideRoutingSwitchOffRefusal(row.key, { page: LISTED_KIND_PAGES[kind] })} ${nextTime}`,
+    );
   }
   const warning = outsideRoutingWarning({
     subject: row.key,

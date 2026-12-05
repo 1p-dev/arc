@@ -169,7 +169,7 @@ export async function decideOneCallModel(params: {
   if (!readAgentsMayAskOutsideRouting()) {
     return {
       go: false,
-      message: `${outsideRoutingSwitchOffRefusal(`${key} for ${useWords(kind)}`)} ${oneCallNextTime(kind, key)}`,
+      message: `${outsideRoutingSwitchOffRefusal(`${key} for ${useWords(kind)}`, { page: LISTED_KIND_PAGES[kind] })} ${oneCallNextTime(kind, key)}`,
     };
   }
   const slash = key.indexOf("/");
@@ -195,7 +195,7 @@ export async function decideOneCallModel(params: {
   if (choice.outcome === "refused") {
     return {
       go: false,
-      message: `${outsideRoutingSwitchOffRefusal(`${key} for ${useWords(kind)}`)} ${oneCallNextTime(kind, key)}`,
+      message: `${outsideRoutingSwitchOffRefusal(`${key} for ${useWords(kind)}`, { page: LISTED_KIND_PAGES[kind] })} ${oneCallNextTime(kind, key)}`,
     };
   }
   // The operator's yes on the one-call card, raised from this chat (or by this agent), if it waits: this call spends it.

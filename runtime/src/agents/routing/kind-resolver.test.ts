@@ -474,8 +474,22 @@ describe("a row an agent names that waits for the operator's OK", () => {
     expect(refusal).toContain("waits for the operator's OK for making images");
     expect(refusal).toContain('providers(action=use_for, profileId="b:key", kinds=["image-generation"])');
     expect(refusal).toContain("ask_pin does not lift it");
-    expect(refusal).toContain("Image Models > Generation");
+    expect(refusal).toContain("Routing & Models → Other Uses → Images");
+    expect(refusal).not.toContain("Image Models > Generation");
     expect(needsOkRefusal("judgement", "b/1")).toContain("providers(action=use_for, the account");
+  });
+
+  it("maps every listed kind page to current Routing & Models → Other Uses paths", () => {
+    for (const [kind, page] of Object.entries(LISTED_KIND_PAGES)) {
+      expect(page, kind).toMatch(/^Routing & Models → Other Uses → /);
+    }
+    expect(LISTED_KIND_PAGES["image-generation"]).toBe("Routing & Models → Other Uses → Images");
+    expect(LISTED_KIND_PAGES["image-description"]).toBe("Routing & Models → Other Uses → Vision & PDFs → Images");
+    expect(LISTED_KIND_PAGES["spoken-replies"]).toBe("Routing & Models → Other Uses → Voice & Audio → Speech");
+    expect(LISTED_KIND_PAGES.transcription).toBe("Routing & Models → Other Uses → Voice & Audio → Transcription");
+    expect(LISTED_KIND_PAGES.judgement).toBe("Routing & Models → Other Uses → Decisions");
+    expect(LISTED_KIND_PAGES["web-search"]).toBe("Routing & Models → Other Uses → Web Search");
+    expect(LISTED_KIND_PAGES.embedding).toBe("Routing & Models → Other Uses → Embeddings");
   });
 
   it("says a row never allowed is not allowed for the kind, and names its provider when no account is known", () => {

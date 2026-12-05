@@ -211,7 +211,11 @@ export function buildOpenAICodexImageGenerationProvider(): ImageGenerationProvid
       const transport = resolveOutboundTransport(
         authStore,
         auth.profileId,
-        `openai-codex/${req.model?.trim() || hostModel}`,
+        // ChatGPT's /responses surface is always hosted by the Codex chat model
+        // (never the image-only id `gpt-image-2`, which CLIProxyAPI rejects with
+        // 503 on /v1/responses). Both direct and virtual modes send hostModel +
+        // the hosted image_generation tool so text-to-image and edits share one wire.
+        `openai-codex/${hostModel}`,
         "image-generation",
         {
           api: "openai-responses",
@@ -253,7 +257,13 @@ export function buildOpenAICodexImageGenerationProvider(): ImageGenerationProvid
             accept: "text/event-stream",
             "content-type": "application/json",
             "x-client-request-id": requestId,
-            ...transport.headers,
+            // Normalize transport.headers keys to lowercase so `Authorization`
+            // from the virtual adapter never collides case-sensitively with our
+            // lowercase `authorization` key (Node's Headers would merge both
+            // into `Bearer <k>, Bearer <k>` and trigger 401 Invalid API key).
+            ...Object.fromEntries(
+              Object.entries(transport.headers).map(([name, value]) => [name.toLowerCase(), value]),
+            ),
             authorization: `Bearer ${transport.token}`,
           }
         : {
