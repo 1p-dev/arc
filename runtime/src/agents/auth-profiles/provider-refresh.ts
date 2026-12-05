@@ -1,5 +1,5 @@
-import { isProviderExtensionInstalled } from "../../canon/provider-extension-installed.js";
 import { exchangeProviderOAuthCredential } from "../provider-oauth-refresh.js";
+import { isOAuthExtensionInstalled } from "./extension-ready.js";
 import { writeOAuthDiagnosticEvent } from "./oauth-debug-log.js";
 import {
   describeOAuthRefreshExchangeError,
@@ -89,7 +89,7 @@ export async function refreshProviderOAuthProfile(params: {
   };
   force?: boolean;
 }): Promise<ProviderOAuthRefreshResult> {
-  if (!isProviderExtensionInstalled(params.provider, "oauth")) {
+  if (!isOAuthExtensionInstalled(params.provider)) {
     return { status: "extension_not_installed" };
   }
   const events = eventNames(params.source);

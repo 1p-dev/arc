@@ -40,7 +40,7 @@ import {
   evaluateStoredCredentialEligibility,
   isManagedInfrastructureCredential,
 } from "../auth-profiles/credential-state.js";
-import { missingExtensionHintForCredential } from "../auth-profiles/extension-ready.js";
+import { isCredentialExtensionInstalled, missingExtensionHintForCredential } from "../auth-profiles/extension-ready.js";
 import { getActiveModelCooldown } from "../auth-profiles/model-cooldowns.js";
 import { resolveStoredProfileOwnerBilling } from "../auth-profiles/owner-billing-read.js";
 import {
@@ -376,7 +376,10 @@ function buildAccountInput(params: {
     }
     upstreamStatus = cred.display?.status;
   } else {
-    extensionInstalled = params.isExtensionInstalled(cred.provider, cred.type);
+    extensionInstalled = isCredentialExtensionInstalled(cred, {
+      getAdapter: params.getAdapter,
+      isExtensionInstalled: params.isExtensionInstalled,
+    });
     if (!extensionInstalled) {
       extensionHint = missingExtensionHintForCredential(cred);
     }

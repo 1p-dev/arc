@@ -7,9 +7,13 @@ import { setProviderExtensionInstalledResolver } from "../../canon/provider-exte
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resetLogger, setLoggerOverride } from "../../logging/logger.js";
 import { syncAdapterAccounts } from "../auth-profiles/adapter-sync.js";
-import { resolveApiKeyForProfile } from "../auth-profiles/oauth.js";
 import { __testing as oauthFailureTesting } from "../auth-profiles/oauth-refresh-failure.js";
-import { isVirtualConnectionUnreachable, resolveAuthProfileEligibility, resolveAuthProfileOrder } from "../auth-profiles/order.js";
+import { resolveApiKeyForProfile } from "../auth-profiles/oauth.js";
+import {
+  isVirtualConnectionUnreachable,
+  resolveAuthProfileEligibility,
+  resolveAuthProfileOrder,
+} from "../auth-profiles/order.js";
 import { refreshProviderOAuthProfile } from "../auth-profiles/provider-refresh.js";
 import { selectAuthProfile } from "../auth-profiles/select.js";
 import { clearRuntimeAuthProfileStoreSnapshots, saveAuthProfileStore } from "../auth-profiles/store.js";
@@ -24,12 +28,7 @@ import {
 } from "../providers/virtual-account-adapter.js";
 import { registerVirtualAccountProviders } from "../providers/virtual-account-models.js";
 import { writeAccountPool } from "../routing/pools-store.js";
-import {
-  _routerInternals,
-  autoProvidersInRoutingOrder,
-  flushRouterCaches,
-  resolveRoute,
-} from "../routing/router.js";
+import { _routerInternals, autoProvidersInRoutingOrder, flushRouterCaches, resolveRoute } from "../routing/router.js";
 import { closeRoutingStore, setRoutingDbPathForTests, writeRoutingTable } from "../routing/store.js";
 import { evaluateAvailability } from "./evaluate.js";
 
@@ -590,10 +589,7 @@ describe("T-1205 Step 9: graceful absence, spillover protection, and VirtualAcco
 
     // 3. virtual-account-models.ts:397 guard -> skips registering models for absent adapter.
     const registerProvider = vi.fn();
-    registerVirtualAccountProviders(
-      { registerProvider, getAll: () => [] },
-      store,
-    );
+    registerVirtualAccountProviders({ registerProvider, getAll: () => [] }, store);
     expect(registerProvider).not.toHaveBeenCalled();
 
     // 4. adapter-sync strict no-op when adapter is unmounted (never wipes synced :via: profiles even with snapshots: []).

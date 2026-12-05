@@ -153,22 +153,22 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
   let prevConfigPath: string | undefined;
   let prevStateDir: string | undefined;
 
-function makeStubAdapter(id: string): VirtualAccountAdapter {
-  return {
-    id,
-    listAccounts: async () => [],
-    nameAccounts: async () => ({ ok: true, results: [] }),
-    prepareRequest: () => null,
-    fetchAccountUsage: async () => ({ provider: id, displayName: id, windows: [] }),
-    classifyError: () => ({
-      kind: "upstream_error",
-      retryable: false,
-      reason: "test",
-      trace: { connectionProfileId: `${id}:default`, status: 500 },
-    }),
-    connectionHealth: () => ({ healthy: true }),
-  };
-}
+  function makeStubAdapter(id: string): VirtualAccountAdapter {
+    return {
+      id,
+      listAccounts: async () => [],
+      nameAccounts: async () => ({ ok: true, results: [] }),
+      prepareRequest: () => null,
+      fetchAccountUsage: async () => ({ provider: id, displayName: id, windows: [] }),
+      classifyError: () => ({
+        kind: "upstream_error",
+        retryable: false,
+        reason: "test",
+        trace: { connectionProfileId: `${id}:default`, status: 500 },
+      }),
+      connectionHealth: () => ({ healthy: true }),
+    };
+  }
 
   beforeEach(() => {
     registerVirtualAccountAdapter(makeStubAdapter("cliproxy"));

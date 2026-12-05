@@ -19,10 +19,10 @@ import {
   resolvePlayerOneCanonicalAuthDir as getCanonicalAuthDir,
   resolvePlayerOneStateDir as getStateDir,
 } from "../../canon/paths.js";
-import { isProviderExtensionInstalled } from "../../canon/provider-extension-installed.js";
 import { coerceSecretRef } from "../../config/types.secrets.js";
 import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
+import { isOAuthExtensionInstalled } from "./extension-ready.js";
 import { refreshProviderOAuthProfile } from "./provider-refresh.js";
 import { loadAuthProfileStore } from "./store.js";
 import { isAuthSingleStore } from "./symlinks.js";
@@ -310,7 +310,7 @@ async function runHealthCheck(log: Logger): Promise<void> {
       if (!isOAuthCredential(cred)) {
         continue;
       }
-      if (!isProviderExtensionInstalled(cred.provider, "oauth")) {
+      if (!isOAuthExtensionInstalled(cred.provider)) {
         continue;
       }
 

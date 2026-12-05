@@ -1,11 +1,63 @@
+import { isFixtureProvider } from "../../canon/fixture-providers.js";
 import {
   isProviderExtensionInstalled,
   type ProviderExtensionInstalledResolver,
 } from "../../canon/provider-extension-installed.js";
+import { curatedProviderBillingFacts } from "../../catalog/curated-models.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
-import { getVirtualAccountAdapter } from "../providers/virtual-account-adapter.js";
+import { getKnownProvider } from "../providers/known-providers.js";
+import { getVirtualAccountAdapter, type VirtualAccountAdapter } from "../providers/virtual-account-adapter.js";
 import type { AuthProfileCredential } from "./types.js";
 import { isVirtualAccountCredential } from "./virtual-account-fields.js";
+
+function isKnownExtensionBackedProvider(normalizedProvider: string): boolean {
+  return (
+    curatedProviderBillingFacts(normalizedProvider) !== undefined || getKnownProvider(normalizedProvider) !== undefined
+  );
+}
+
+/**
+ * True when an active extension supplies OAuth or device-code sign-in for
+ * `provider` (device-code logins such as `minimax-portal` persist as `type: "oauth"`).
+ */
+export function isOAuthExtensionInstalled(
+  provider: string,
+  checkInstalled: ProviderExtensionInstalledResolver = isProviderExtensionInstalled,
+): boolean {
+  const normalized = normalizeProviderIdForAuth(provider);
+  if (!normalized) {
+    return false;
+  }
+  if (isFixtureProvider(normalized)) {
+    return true;
+  }
+  return checkInstalled(provider, "oauth") || checkInstalled(provider, "device_code");
+}
+
+/**
+ * True when `providerId` without stored profiles (keyless, fixture, or custom
+ * operator-defined endpoint) is available for routing.
+ */
+export function isProviderExtensionAvailableForRouter(
+  providerId: string,
+  checkInstalled: ProviderExtensionInstalledResolver = isProviderExtensionInstalled,
+): boolean {
+  const normalized = normalizeProviderIdForAuth(providerId);
+  if (!normalized) {
+    return false;
+  }
+  if (isFixtureProvider(normalized)) {
+    return true;
+  }
+  if (checkInstalled(providerId)) {
+    return true;
+  }
+  if (normalized === "cloud-ollama" && checkInstalled("ollama")) {
+    return true;
+  }
+  // Custom operator-defined OpenAI/Anthropic-compatible endpoints have no bundled extension.
+  return !isKnownExtensionBackedProvider(normalized);
+}
 
 /**
  * True when the runtime extension, connection-mode attachment, or
@@ -15,12 +67,16 @@ import { isVirtualAccountCredential } from "./virtual-account-fields.js";
  *   `VirtualAccountAdapter` (`getVirtualAccountAdapter(cred.via.adapter)`),
  *   independent of whether a direct provider extension for `cred.provider` is
  *   mounted.
- * - Direct accounts depend on `isProviderExtensionInstalled(cred.provider, cred.type)`.
+ * - Direct OAuth/token/machine credentials require an installed extension or
+ *   attachment supporting that sign-in mode.
+ * - Direct API-key credentials require an installed extension for known/curated
+ *   providers (and `ollama` for `cloud-ollama`), while allowing custom
+ *   operator-defined endpoints that have no bundled extension.
  */
 export function isCredentialExtensionInstalled(
   cred: AuthProfileCredential | undefined,
   deps?: {
-    getAdapter?: typeof getVirtualAccountAdapter;
+    getAdapter?: (adapterId: string) => Pick<VirtualAccountAdapter, "connectionHealth"> | undefined;
     isExtensionInstalled?: ProviderExtensionInstalledResolver;
   },
 ): boolean {
@@ -31,8 +87,27 @@ export function isCredentialExtensionInstalled(
     const getAdapter = deps?.getAdapter ?? getVirtualAccountAdapter;
     return Boolean(getAdapter(cred.via.adapter));
   }
+  const normalized = normalizeProviderIdForAuth(cred.provider);
+  if (!normalized) {
+    return false;
+  }
+  if (isFixtureProvider(normalized)) {
+    return true;
+  }
   const checkInstalled = deps?.isExtensionInstalled ?? isProviderExtensionInstalled;
-  return checkInstalled(cred.provider, cred.type);
+  if (cred.type === "oauth") {
+    return checkInstalled(cred.provider, "oauth") || checkInstalled(cred.provider, "device_code");
+  }
+  if (cred.type === "token" || cred.type === "machine") {
+    return checkInstalled(cred.provider, cred.type);
+  }
+  if (checkInstalled(cred.provider, "api_key")) {
+    return true;
+  }
+  if (normalized === "cloud-ollama" && checkInstalled("ollama", "api_key")) {
+    return true;
+  }
+  return !isKnownExtensionBackedProvider(normalized);
 }
 
 /**
@@ -59,8 +134,7 @@ export function isAbsentDirectSubscriptionProfile(
   if (normalizedProvider && normalizeProviderIdForAuth(cred.provider) !== normalizedProvider) {
     return false;
   }
-  const checkInstalled = deps?.isExtensionInstalled ?? isProviderExtensionInstalled;
-  return !checkInstalled(cred.provider, cred.type);
+  return !isCredentialExtensionInstalled(cred, deps);
 }
 
 /** Plain-word hint naming the missing extension or adapter layer for an absent credential. */

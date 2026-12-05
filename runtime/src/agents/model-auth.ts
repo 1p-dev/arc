@@ -354,8 +354,8 @@ export async function resolveApiKeyForProvider(params: {
   // never silently spill onto a paid `api_key` profile on the same provider.
   if (preferredProfile) {
     const preferredCred = store.profiles?.[preferredProfile];
-    if (isAbsentDirectSubscriptionProfile(preferredCred, providerAuthKey)) {
-      throw new FailoverError(formatMissingExtensionError(preferredCred!, preferredProfile), {
+    if (preferredCred && isAbsentDirectSubscriptionProfile(preferredCred, providerAuthKey)) {
+      throw new FailoverError(formatMissingExtensionError(preferredCred, preferredProfile), {
         reason: "auth",
         code: "extension_not_installed",
         provider,

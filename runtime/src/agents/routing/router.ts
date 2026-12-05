@@ -9,7 +9,10 @@ import type { ModelRoutingConfig, RoutingListRef, RoutingNeed, RoutingRule } fro
 import type { ModelCapabilityGrade } from "../../config/types.models.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isManagedInfrastructureCredential } from "../auth-profiles/credential-state.js";
-import { isCredentialExtensionInstalled } from "../auth-profiles/extension-ready.js";
+import {
+  isCredentialExtensionInstalled,
+  isProviderExtensionAvailableForRouter,
+} from "../auth-profiles/extension-ready.js";
 import { readAccountPlace, servedKindsOfStoredProfile } from "../auth-profiles/routability.js";
 import { ensureAuthProfileStore, withAuthProfileStoreReadScope } from "../auth-profiles/store.js";
 import { providersWithStoredAccounts } from "../auth-profiles/stored-providers.js";
@@ -1329,7 +1332,10 @@ function filterChain(params: {
  * operator wrote): a blocked MODEL leading it stays. An account kept out is
  * dropped from the first row too, as before; only an allowed model lifts it.
  */
-type RowAvailabilityCheck = (ref: ModelRef, profileId?: string) => "not_in_pool" | "extension_not_installed" | undefined;
+type RowAvailabilityCheck = (
+  ref: ModelRef,
+  profileId?: string,
+) => "not_in_pool" | "extension_not_installed" | undefined;
 
 function notRoutableDrop(params: {
   judge: ChatRowJudge;
@@ -1348,9 +1354,7 @@ function notRoutableDrop(params: {
   if (unavailableReason === "extension_not_installed" || unavailableReason === "not_in_pool") {
     return {
       reason: "account_not_routable",
-      once: params.profileId
-        ? `account:${params.ref.provider}:${params.profileId}`
-        : `account:${params.ref.provider}`,
+      once: params.profileId ? `account:${params.ref.provider}:${params.profileId}` : `account:${params.ref.provider}`,
     };
   }
   if (
@@ -1848,16 +1852,18 @@ function providerServesChatInPool(
     }
   }
   if (matchingIds.length === 0) {
-    // Keyless or fixture-only provider without stored credentials: rely on catalogue chat capability
-    // once the provider extension is installed (fixture providers have no extension manifest).
-    if (!isFixtureProvider(providerId) && !isProviderExtensionInstalled(providerId)) {
+    // Keyless, fixture, or custom operator-defined provider without stored credentials:
+    // rely on catalogue chat capability once the provider extension is available.
+    if (!isProviderExtensionAvailableForRouter(providerId)) {
       return false;
     }
     return !pool || pool.isDefault;
   }
   return matchingIds.some((id) => {
     const cred = store.profiles[id];
-    return Boolean(cred) && isCredentialExtensionInstalled(cred) && servedKindsOfStoredProfile(store, id).includes("chat");
+    return (
+      Boolean(cred) && isCredentialExtensionInstalled(cred) && servedKindsOfStoredProfile(store, id).includes("chat")
+    );
   });
 }
 

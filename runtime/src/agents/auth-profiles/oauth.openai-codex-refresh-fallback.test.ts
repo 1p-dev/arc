@@ -577,49 +577,62 @@ describe("resolveApiKeyForProfile openai-codex refresh fallback", () => {
     expect(applyOAuthRefreshPostPersistSideEffectsMock).not.toHaveBeenCalled();
   });
 
-  it.each(["minimax-portal", "unknown-oauth-provider"])(
-    "marks an expired %s OAuth credential terminal when no refresh handler exists",
-    async (provider) => {
-      const profileId = `${provider}:default`;
-      saveAuthProfileStore(createExpiredOauthStore({ profileId, provider }), agentDir);
+  it("marks an expired installed minimax-portal OAuth credential terminal when no refresh handler exists", async () => {
+    const provider = "minimax-portal";
+    const profileId = `${provider}:default`;
+    saveAuthProfileStore(createExpiredOauthStore({ profileId, provider }), agentDir);
 
-      const firstError = await resolveApiKeyForProfile({
-        store: ensureAuthProfileStore(agentDir),
+    const firstError = await resolveApiKeyForProfile({
+      store: ensureAuthProfileStore(agentDir),
+      profileId,
+      agentDir,
+    }).catch((error: unknown) => error);
+
+    expect(firstError).toMatchObject({
+      reason: "auth_permanent",
+      code: "oauth_refresh_reconnect_required",
+    });
+    expect(ensureAuthProfileStore(agentDir).usageStats?.[profileId]?.oauthRefreshFailure).toMatchObject({
+      kind: "terminal",
+      code: "refresh_not_supported",
+      attemptCount: 1,
+    });
+    expect(writeOAuthDiagnosticEventMock).toHaveBeenCalledWith(
+      "refresh_FAILED",
+      expect.objectContaining({
+        source: "reactive_refresh",
         profileId,
-        agentDir,
-      }).catch((error: unknown) => error);
-
-      expect(firstError).toMatchObject({
-        reason: "auth_permanent",
-        code: "oauth_refresh_reconnect_required",
-      });
-      expect(ensureAuthProfileStore(agentDir).usageStats?.[profileId]?.oauthRefreshFailure).toMatchObject({
+        provider,
         kind: "terminal",
         code: "refresh_not_supported",
-        attemptCount: 1,
-      });
-      expect(writeOAuthDiagnosticEventMock).toHaveBeenCalledWith(
-        "refresh_FAILED",
-        expect.objectContaining({
-          source: "reactive_refresh",
-          profileId,
-          provider,
-          kind: "terminal",
-          code: "refresh_not_supported",
-        }),
-      );
+      }),
+    );
 
-      await resolveApiKeyForProfile({
-        store: ensureAuthProfileStore(agentDir),
-        profileId,
-        agentDir,
-      }).catch(() => undefined);
-      expect(refreshProviderOAuthCredentialWithPluginMock).toHaveBeenCalledTimes(1);
-    },
-  );
+    await resolveApiKeyForProfile({
+      store: ensureAuthProfileStore(agentDir),
+      profileId,
+      agentDir,
+    }).catch(() => undefined);
+    expect(refreshProviderOAuthCredentialWithPluginMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns null without poisoning usageStats when an OAuth provider extension is not installed (D-1205 Red-Alert 2)", async () => {
+    const provider = "unknown-oauth-provider";
+    const profileId = `${provider}:default`;
+    saveAuthProfileStore(createExpiredOauthStore({ profileId, provider }), agentDir);
+
+    const resolved = await resolveApiKeyForProfile({
+      store: ensureAuthProfileStore(agentDir),
+      profileId,
+      agentDir,
+    });
+    expect(resolved).toBeNull();
+    expect(ensureAuthProfileStore(agentDir).usageStats?.[profileId]?.oauthRefreshFailure).toBeUndefined();
+    expect(refreshProviderOAuthCredentialWithPluginMock).not.toHaveBeenCalled();
+  });
 
   it("keeps provider dispatcher load failures transient", async () => {
-    const provider = "unavailable-oauth-plugin";
+    const provider = "anthropic";
     const profileId = `${provider}:default`;
     const loadError = new Error("provider plugin could not be loaded");
     saveAuthProfileStore(createExpiredOauthStore({ profileId, provider }), agentDir);

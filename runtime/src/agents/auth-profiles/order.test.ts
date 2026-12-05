@@ -52,12 +52,13 @@ describe("resolveAuthProfileOrder", () => {
   function codexStoreWithRefreshFailure(
     failure: NonNullable<AuthProfileStore["usageStats"]>[string],
   ): AuthProfileStore {
+    const expires = Date.now() + 3_600_000;
     return {
       version: 1,
       profiles: {
-        "openai-codex:dead": { type: "api_key", provider: "openai-codex", key: "sk-dead" },
-        "openai-codex:h2": { type: "api_key", provider: "openai-codex", key: "sk-h2" },
-        "openai-codex:h3": { type: "api_key", provider: "openai-codex", key: "sk-h3" },
+        "openai-codex:dead": { type: "oauth", provider: "openai-codex", access: "a-dead", refresh: "r-dead", expires },
+        "openai-codex:h2": { type: "oauth", provider: "openai-codex", access: "a-h2", refresh: "r-h2", expires },
+        "openai-codex:h3": { type: "oauth", provider: "openai-codex", access: "a-h3", refresh: "r-h3", expires },
       },
       usageStats: { "openai-codex:dead": failure },
       order: { "openai-codex": ["openai-codex:dead", "openai-codex:h2", "openai-codex:h3"] },

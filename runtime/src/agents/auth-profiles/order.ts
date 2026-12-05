@@ -188,13 +188,8 @@ function pinsAbsentDirectSubscription(params: {
   named?: readonly string[];
   preferredProfile?: string;
 }): boolean {
-  const pinnedIds = [
-    ...(params.named ?? []),
-    ...(params.preferredProfile ? [params.preferredProfile] : []),
-  ];
-  return pinnedIds.some((id) =>
-    isAbsentDirectSubscriptionProfile(params.store.profiles?.[id], params.providerAuthKey),
-  );
+  const pinnedIds = [...(params.named ?? []), ...(params.preferredProfile ? [params.preferredProfile] : [])];
+  return pinnedIds.some((id) => isAbsentDirectSubscriptionProfile(params.store.profiles?.[id], params.providerAuthKey));
 }
 
 function isDirectApiKeyProfile(store: AuthProfileStore, profileId: string): boolean {

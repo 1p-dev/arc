@@ -1,5 +1,4 @@
 import type { OAuthCredentials } from "@earendil-works/pi-ai";
-import { isProviderExtensionInstalled } from "../../canon/provider-extension-installed.js";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { coerceSecretRef, type SecretRef } from "../../config/types.secrets.js";
 import { type Deadline, deadlineSignal } from "../../infra/timeout.js";
@@ -16,7 +15,7 @@ import { exchangeProviderOAuthCredential, ProviderOAuthRefreshNotSupportedError 
 import { log } from "./constants.js";
 import { resolveTokenExpiryState } from "./credential-state.js";
 import { formatAuthDoctorHint } from "./doctor.js";
-import { isCredentialExtensionInstalled } from "./extension-ready.js";
+import { isCredentialExtensionInstalled, isOAuthExtensionInstalled } from "./extension-ready.js";
 import { writeOAuthDiagnosticEvent } from "./oauth-debug-log.js";
 import {
   beginOAuthRefreshAttempt,
@@ -352,7 +351,7 @@ async function refreshOAuthTokenOwned(
   apiKey: string;
   newCredentials: OAuthCredentials; // secret-scan-ok: type-only credential shape
 } | null> {
-  if (!isProviderExtensionInstalled(params.provider, "oauth")) {
+  if (!isOAuthExtensionInstalled(params.provider)) {
     return null;
   }
   const prepared: {
@@ -621,7 +620,7 @@ async function refreshOAuthTokenOwned(
   } catch (error) {
     const failure = deadline.expired() ? deadline.timeoutError : error;
     const refreshNotSupported = failure instanceof ProviderOAuthRefreshNotSupportedError;
-    if (refreshNotSupported && !isProviderExtensionInstalled(cred.provider, cred.type)) {
+    if (refreshNotSupported && !isOAuthExtensionInstalled(cred.provider)) {
       // Extension unmounted: never poison usageStats/terminalBlocks with forceTerminal.
       await updateAuthProfileStoreWithLock({
         agentDir: params.agentDir,
