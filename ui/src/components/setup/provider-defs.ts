@@ -1,4 +1,5 @@
 import type { BillingPhrase } from "@/lib/billingPhrase";
+import { GITHUB_SIGN_IN_PROVIDER } from "@/lib/github-device-sign-in";
 import { providerDataTermsId } from "@/lib/provider-data-terms";
 import type { ProviderPageLinks } from "@/lib/provider-links";
 import {
@@ -489,7 +490,10 @@ export function genericProviderDefs(rows: readonly ConnectableProvider[]): Provi
     const card = row.card;
     if (!card) return [];
     const enrichment = enrichmentForCardId(row.id);
-    const isDevice = row.authKinds?.includes("device_code") === true || card.auth === "device_code";
+    const isDevice =
+      row.authKinds?.includes("device_code") === true ||
+      card.auth === "device_code" ||
+      row.id === GITHUB_SIGN_IN_PROVIDER;
     const logoSrc = resolveLogoSrc(row.uiMeta?.logo) ?? (card.logo ? providerLogoSrc(card.logo) : undefined);
     return [
       {

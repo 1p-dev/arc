@@ -144,11 +144,12 @@ export function headerChipSuppliesUsage(
     isCpaKeyBillingUsage(chip.provider) ||
     Boolean(chip.viaLabel) ||
     Boolean(chip.provider?.viaLabel) ||
-    Boolean(chip.provider)
+    Boolean(chip.provider?.profileId)
   ) {
     return true;
   }
-  return chip.family.trim().toLowerCase() !== "ollama";
+  const knownProvider = FALLBACK_FAMILY_TO_PROVIDER[chip.family.trim().toLowerCase()];
+  return knownProvider !== undefined && knownProvider !== "ollama";
 }
 
 /** A per-key billing usage snapshot (`cpa-key-billing`): remaining-% meters, per-key plan, and one tile per key. */
@@ -557,17 +558,13 @@ export function buildHeaderChips(args: {
       return groupSnaps.map((snap) => makeAccountChip(family, snap, null, snap.profileId));
     }
 
-    const snapProfileIds = new Set(
-      groupSnaps.map((snap) => snap.profileId).filter((id): id is string => Boolean(id)),
-    );
     const familyAccounts = Object.entries(accounts.byProfile).filter(
-      ([profileId, account]) =>
+      ([, account]) =>
         matchesGroup(account.provider) &&
         account.extensionStatus !== "extension_not_installed" &&
         (account.profileSource === "oauth" ||
           account.accountKind === "subscription" ||
-          Boolean(account.via) ||
-          snapProfileIds.has(profileId)),
+          Boolean(account.via)),
     );
     const liveAccounts = familyAccounts.filter(
       ([, account]) => !isDisableStanding(account.disabled, now),
@@ -620,13 +617,7 @@ export function buildHeaderChips(args: {
     if (!configured) return [];
     const visibleKeySnaps = filterVisibleKeySnapshots(visibleSnaps, matchesGroup);
     if (visibleKeySnaps.length > 0) {
-      // If all visible snaps have no profileId (or are key-based balance/quota like Kimi Code / Kimi API), use key chip keys.
-      if (visibleKeySnaps.every((s) => !s.profileId)) {
-        return makeKeyChips(family, visibleKeySnaps, "usage");
-      }
-      return visibleKeySnaps.map((snap) =>
-        makeAccountChip(family, snap, snap.profileId ? (accounts.byProfile[snap.profileId] ?? null) : null, snap.profileId),
-      );
+      return makeKeyChips(family, visibleKeySnaps, "usage");
     }
 
     // Before first snapshot arrives: only emit a single-card placeholder when the provider's mode is explicitly
@@ -730,9 +721,10 @@ export function buildHeaderChips(args: {
     }
     if (mode === "none") {
       // Even when a provider's base mode is "none" (e.g. API-key-only provider), live `via` accounts or
-      // per-profile usage snapshots still render their usage tiles.
+      // per-profile usage snapshots (with `profileId`) still render their usage tiles.
+      const profileSnaps = groupSnaps.filter((snap) => Boolean(snap.profileId));
       const hasViaOrSnap =
-        groupSnaps.length > 0 ||
+        profileSnaps.length > 0 ||
         Object.values(accounts?.byProfile ?? {}).some(
           (account) =>
             matchesGroup(account.provider) &&
@@ -740,7 +732,7 @@ export function buildHeaderChips(args: {
             Boolean(account.via),
         );
       if (hasViaOrSnap) {
-        usageChips.push(...buildProfileUsageChips(groupKey, memberIds, groupSnaps, family));
+        usageChips.push(...buildProfileUsageChips(groupKey, memberIds, profileSnaps, family));
       }
       continue;
     }

@@ -97,14 +97,13 @@ describe("Slice 6B — data-driven Add Account, connectCards & Quick Add", () =>
     expect(defs.map((d) => d.id)).toEqual(["acme-oauth", "acme-device"]);
     expect(defs[0]).toMatchObject({
       id: "acme-oauth",
-      providerId: "acme-ai",
-      authType: "oauth",
+      auth: "browser-oauth",
+      oauthProvider: "acme-ai",
       oauthProviderLabel: "Acme Cloud",
     });
     expect(defs[1]).toMatchObject({
       id: "acme-device",
-      providerId: "acme-ai",
-      authType: "device_code",
+      deviceSignIn: true,
       deviceVerifyUrl: "https://acme.invalid/login/device",
     });
     expect(quickAddProvidersFromAvailable(rows)).toEqual([
