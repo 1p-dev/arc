@@ -177,6 +177,10 @@ export type ProviderAccountCooldown = {
   /** epoch ms when the cooldown ends. */
   until: number;
   reason: string;
+  /** Optional scope from `cooldowns.list`: `"model"` when only specific models are cooling while other models on this account still serve. */
+  scope?: "account" | "model";
+  /** Optional cooling model ids/names when `scope === "model"`. */
+  models?: string[];
 };
 
 export type ProviderUsageSummary = {

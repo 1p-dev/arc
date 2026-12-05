@@ -30,7 +30,7 @@ import type { AccountKind } from "@/lib/accountKind";
 import { parseVirtualVia, type VirtualAccountVia } from "@/lib/accountPoolDisplay";
 import type { AgentUseView } from "@/lib/agentUse";
 import type { OwnerBillingMode, OwnerBillingView } from "@/lib/ownerBilling";
-import { cooldownSentence } from "@/lib/cooldown-copy";
+import { accountCooldownDescription } from "@/lib/cooldown-copy";
 import { formatAvailabilityUntil } from "@/lib/modelAvailability";
 import { formatTimeUntil } from "@/lib/duration";
 import { providerDisplayName } from "@/lib/provider-display";
@@ -608,7 +608,7 @@ export function ConnectedProviderDetailModal({
         onTurnBackOn: operatorDisabled ? () => void handleTurnBackOn() : undefined,
         signedOut,
         onSignInAgain: signedOut ? () => setAddOpening({ step: "connect", providerId, profileId }) : undefined,
-        cooldownDescription: cooldown?.profileId ? cooldownSentence(cooldown.reason, cooldown.until, effectiveNow) : undefined,
+        cooldownDescription: cooldown?.profileId ? accountCooldownDescription(cooldown, effectiveNow) : undefined,
         clearingCooldown,
         onClearCooldown: cooldown?.profileId ? () => void handleClearCooldown(false) : undefined,
         routerHold,

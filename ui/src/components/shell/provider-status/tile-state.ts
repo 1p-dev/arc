@@ -12,6 +12,7 @@ import {
   type ProviderAccountIssue,
   type ProviderUsageWindow,
 } from "@/gateway/providerUsage";
+import { isModelScopedCooldown } from "@/lib/cooldown-copy";
 import {
   formatRemaining,
   formatTokenCount,
@@ -90,7 +91,9 @@ export function headerChipTileState(
   const alert = resolveHeaderProviderAlert(chip, cooled, healthIssue);
   if (alert?.kind === "issue") return { kind: "problem", title: alert.issue.title };
   if (alert?.kind === "error") return alert.error === "Signed out" ? { kind: "signed-out" } : { kind: "problem", title: "Error" };
-  if (alert?.kind === "cooldown") return { kind: "paused", until: alert.cooldown.until };
+  if (alert?.kind === "cooldown" && !isModelScopedCooldown(alert.cooldown)) {
+    return { kind: "paused", until: alert.cooldown.until };
+  }
 
   if (isTokenChip(chip)) {
     const count = chip.tokenUsage?.day.totalTokens ?? 0;

@@ -12,8 +12,66 @@ const PLAYER_ONE_PLAN_PROFILE_PREFIX = "player-one-provider:plan-";
 export function describeCooldownReason(reason: string): string {
   if (reason === "rate-limit-burst" || reason === "rate-limit") return "rate limited repeatedly";
   if (reason === "weekly-limit") return "weekly usage limit reached";
+  if (reason === "model_cooldown" || reason === "model-cooldown") return "model cooling";
   if (reason.endsWith("-limit")) return `${reason.slice(0, -"-limit".length)} usage limit reached`;
   return reason;
+}
+
+export interface ModelScopedCooldownShape {
+  reason?: string;
+  until: number;
+  scope?: "account" | "model";
+  models?: readonly string[];
+}
+
+/** True when a cooldown affects only specific models while other models on the same account still serve. */
+export function isModelScopedCooldown(
+  cooldown:
+    | {
+        reason?: string;
+        until?: number;
+        scope?: "account" | "model";
+        models?: readonly string[];
+      }
+    | null
+    | undefined,
+): boolean {
+  return Boolean(cooldown && (cooldown.scope === "model" || (cooldown.models?.length ?? 0) > 0));
+}
+
+/** Short pill label for a model-scoped cooldown (e.g. "1 model cooling", "2 models cooling"). */
+export function modelScopedCooldownLabel(
+  cooldown: Pick<ModelScopedCooldownShape, "scope" | "models">,
+): string {
+  const count = (cooldown.models ?? []).map((m) => m.trim()).filter(Boolean).length;
+  if (count > 0) return `${count} ${count === 1 ? "model" : "models"} cooling`;
+  return "Model cooling";
+}
+
+/**
+ * Honest single-sentence description for a model-scoped cooldown: names the
+ * cooling model(s) and recovery timing, and makes clear other models still serve.
+ */
+export function modelScopedCooldownSentence(cooldown: ModelScopedCooldownShape, now: number): string {
+  const names = (cooldown.models ?? []).map((m) => m.trim()).filter(Boolean);
+  const subject = names.length > 0 ? names.join(", ") : "Some models";
+  if (cooldown.until <= now) {
+    return `${subject} cooling (back any moment); other models still serve.`;
+  }
+  const rel = formatRelativeInstant(cooldown.until, now, { midSentence: true });
+  if (rel === "just now") {
+    return `${subject} cooling (back any moment); other models still serve.`;
+  }
+  const timing = rel.startsWith("in ") ? `for ${rel.slice(3)}` : `until ${rel}`;
+  return `${subject} cooling ${timing}; other models still serve.`;
+}
+
+/** Cooldown description choosing model-scoped copy when `scope === "model"` (or `models` is non-empty), else the account-wide sentence. */
+export function accountCooldownDescription(cooldown: ModelScopedCooldownShape, now: number): string {
+  if (isModelScopedCooldown(cooldown)) {
+    return modelScopedCooldownSentence(cooldown, now);
+  }
+  return cooldownSentence(cooldown.reason, cooldown.until, now);
 }
 
 /**

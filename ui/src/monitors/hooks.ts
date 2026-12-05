@@ -857,6 +857,18 @@ export interface ProviderMeta {
   accountKind?: AccountKind;
   /** How the account bills, as the runtime's phrase (read it through `billingPhraseFromWire`). */
   billing?: unknown;
+  /** Optional operator-assigned connection name from onboard.status. */
+  customName?: string;
+  /** Optional account summary from onboard.status (email, name, planLabel). */
+  account?: { email?: string; name?: string; planLabel?: string };
+  /** Optional virtual router transport binding from onboard.status (`via`). */
+  via?: {
+    adapter?: string;
+    connectionProfileId?: string;
+    prefix?: string;
+    ref?: string;
+    label?: string;
+  };
 }
 
 export interface ConnectedModelsResult {

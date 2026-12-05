@@ -289,6 +289,12 @@ export function createFollowupRunner(params: {
             cfg: queued.run.config,
             agentId: queued.run.agentId,
             sessionKey: queued.run.sessionKey,
+            provider: queued.run.provider,
+            model: queued.run.model,
+            ...(queued.run.primaryAllowedProfileIds
+              ? { primaryAllowedProfileIds: queued.run.primaryAllowedProfileIds }
+              : {}),
+            ...(queued.run.poolId ? { poolId: queued.run.poolId } : {}),
           }),
           ...(priorTrace ? { priorTrace } : {}),
           sessionInputTokens: fallbackCompaction.getProjectedInputTokens(),

@@ -4,7 +4,6 @@ import {
 } from "../../agents/auth-profiles/payer-affinity.js";
 import { loadModelCatalog } from "../../agents/model-catalog.js";
 import { formatTerminalModelFailureForUser } from "../../agents/model-fallback-failure.js";
-import { modelKey } from "../../agents/model-key.js";
 import {
   buildModelAliasIndex,
   getModelRefStatus,
@@ -17,7 +16,7 @@ import {
 import { noModelToRunOnFailure } from "../../agents/no-model-failure.js";
 import type { ModelDecidedBy } from "../../agents/routing/decision-log.js";
 import { deriveRoutingContextFromSessionKey, type RoutingContext } from "../../agents/routing/providers.js";
-import { resolveRoute, type ResolvedRoute } from "../../agents/routing/router.js";
+import { formatRoutePrimaryEntry, resolveRoute, type ResolvedRoute } from "../../agents/routing/router.js";
 import {
   resolveNamedEffortChoice,
   resolveSessionModelChoice,
@@ -123,12 +122,10 @@ export function cronFallbacks(selection: {
   if (!route) {
     return undefined;
   }
-  if (selection.decidedBy === "route" || !route.primary) {
+  const primaryEntry = formatRoutePrimaryEntry(route);
+  if (selection.decidedBy === "route" || !primaryEntry) {
     return route.fallbacks;
   }
-  const primaryEntry = route.primaryProfileId
-    ? `${modelKey(route.primary.provider, route.primary.model)}@${route.primaryProfileId}`
-    : modelKey(route.primary.provider, route.primary.model);
   return [primaryEntry, ...route.fallbacks];
 }
 

@@ -568,4 +568,58 @@ describe("reconcileProviderUsageCooldowns for multi-group Antigravity via accoun
       clearModelCooldowns: true,
     });
   });
+
+  it("writes NO account-wide usageCooldownUntil on a8 when Claude/GPT Week is 100% (accountWide:false) while Gemini Week 38% and 5h 15% are healthy", async () => {
+    const profileA8 = "google-antigravity:via:cliproxy:a8";
+    const store = makeStore({
+      [profileA8]: {
+        modelCooldowns: {
+          "claude-opus-5-5": { until: COOLDOWN, reason: "model_cooldown" },
+        },
+        lastFailureAt: NOW - 60_000,
+      },
+    });
+    store.profiles[profileA8] = {
+      type: "api_key",
+      provider: "google-antigravity",
+      key: "router-client-key", // secret-scan-ok: inert fixture
+      accountKind: "subscription",
+      servedModels: ["gemini-4-neon-xhigh", "claude-opus-5-5"],
+      servedKinds: ["chat"],
+      via: {
+        adapter: "cliproxy",
+        connectionProfileId: "cliproxy:default",
+        prefix: "a8",
+        ref: "a8-ref",
+        label: "CLIProxyAPI",
+      },
+    };
+    mocks.loadAuthProfileStoreForRuntime.mockReturnValue(store);
+
+    for (const status of ["active", "blocked"] as const) {
+      vi.clearAllMocks();
+      mocks.loadAuthProfileStoreForRuntime.mockReturnValue(store);
+      const a8Summary = makeSummary({
+        provider: "google-antigravity",
+        profileId: profileA8,
+        windows: [
+          { label: "Gemini Models · Week", usedPercent: 38, resetAt: COOLDOWN, accountWide: false },
+          { label: "Gemini Models · 5h", usedPercent: 15, resetAt: RESET, accountWide: false },
+          {
+            label: "Claude and GPT models · Week",
+            usedPercent: 100,
+            resetAt: COOLDOWN,
+            blocked: true,
+            accountWide: false,
+          },
+        ],
+      });
+      a8Summary.providers[0].status = status;
+
+      const cleared = await reconcileProviderUsageCooldowns(a8Summary, NOW);
+      expect(cleared).toEqual([]);
+      expect(mocks.markProfileUsageCooldown).not.toHaveBeenCalled();
+      expect(mocks.clearProfileUsageAndRateLimitCooldowns).not.toHaveBeenCalled();
+    }
+  });
 });

@@ -5,6 +5,8 @@
  * graceful fallback for older runtimes).
  */
 import { displayModelName } from "@/components/modelProviders";
+import { splitTrailingThinkingLevel } from "@/lib/chainEntry";
+import { splitEntryProfile } from "@/lib/providerAccountKind";
 
 export const ROUTE_DECISION_SOURCES = [
   "session_pin",
@@ -214,9 +216,10 @@ export function sameRepinNotice(a: RepinNotice | null, b: RepinNotice | null): b
   );
 }
 
-/** Human-readable display label for a `provider/model` ref, stripping any internal transport suffixes. */
+/** Human-readable display label for a `provider/model` ref, stripping any pinned account, effort suffix, or internal transport IDs. */
 export function formatModelRefLabel(ref: string): string {
-  const cleaned = sanitizeUiModelLabel(ref);
+  const bareModel = splitEntryProfile(splitTrailingThinkingLevel(ref).ref).model;
+  const cleaned = sanitizeUiModelLabel(bareModel);
   const slash = cleaned.indexOf("/");
   if (slash <= 0) return displayModelName({ id: cleaned });
   return displayModelName({
