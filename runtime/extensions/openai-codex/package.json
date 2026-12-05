@@ -1,0 +1,12 @@
+{
+  "name": "@1p-dev/openai-codex",
+  "version": "2026.3.22",
+  "private": true,
+  "description": "Player One OpenAI Codex (ChatGPT OAuth) provider plugin",
+  "type": "module",
+  "player-one": {
+    "extensions": [
+      "./index.ts"
+    ]
+  }
+}

@@ -5,6 +5,7 @@ import { convertToLlm } from "@earendil-works/pi-coding-agent/core/messages";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { Type } from "@sinclair/typebox";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import anthropicSubscriptionPlugin from "../../../../extensions/anthropic-subscription/index.js";
 import anthropicPlugin from "../../../../extensions/anthropic/index.js";
 import { createAnthropicSystemRoleMessagesWrapper } from "../../../../extensions/anthropic/stream.js";
 import cliproxyPlugin from "../../../../extensions/cliproxy/index.js";
@@ -16,7 +17,7 @@ vi.mock("../../../plugins/providers.runtime.js", async (importOriginal) =>
     await importOriginal<typeof import("../../../plugins/providers.runtime.js")>(),
   ),
 );
-useBundledProviderPlugins([anthropicPlugin, cliproxyPlugin]);
+useBundledProviderPlugins([anthropicPlugin, anthropicSubscriptionPlugin, cliproxyPlugin]);
 import { buildSystemEntryMessage } from "../../../sessions/system-entry.js";
 import { buildTeamChatGuidanceSystemEntry, type TeamChatRecord } from "../../../sessions/team-chat.js";
 import { INBOUND_CONTEXT_CUSTOM_TYPE } from "../../../sessions/transcript-records.js";

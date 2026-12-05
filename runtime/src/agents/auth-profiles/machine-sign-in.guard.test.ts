@@ -26,11 +26,11 @@ const runtimeRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 const BRANCH = /\.type (?:===|!==) "(?:oauth|api_key|token)"|case "(?:oauth|api_key|token)":/g;
 
 const CENSUS: Record<string, { branches: number; machine: string }> = {
-  "extensions/anthropic/index.ts": { branches: 1, machine: "lists OAuth ids only" },
+  "extensions/anthropic-subscription/index.ts": { branches: 1, machine: "lists OAuth ids only" },
   "extensions/cloudflare-ai-gateway/index.ts": { branches: 3, machine: "API keys only" },
   "extensions/github-copilot/index.ts": { branches: 3, machine: "keys and tokens only" },
-  "extensions/google/gemini-cli-provider.ts": { branches: 1, machine: "OAuth only" },
-  "extensions/openai/codex-cli-projection.ts": { branches: 1, machine: "OAuth only (Codex default slot pin)" },
+  "extensions/google-gemini-cli/gemini-cli-provider.ts": { branches: 1, machine: "OAuth only" },
+  "extensions/openai-codex/codex-cli-projection.ts": { branches: 1, machine: "OAuth only (Codex default slot pin)" },
   "extensions/player-one-models/auth-state.ts": { branches: 3, machine: "allow-list of the three types skips it" },
   "src/agents/auth-health.ts": { branches: 5, machine: "filtered out before health is built" },
   "src/agents/auth-profiles/account-identity.ts": { branches: 2, machine: "OAuth only" },

@@ -9,9 +9,9 @@ import {
   collectAccountProfile,
   providerSupportsAccountIdentity,
 } from "../../runtime/src/agents/auth-profiles/account-identity.js";
-import { fetchAnthropicAccount } from "../../runtime/extensions/anthropic/account-identity.js";
-import { buildOpenAICodexAccount } from "../../runtime/extensions/openai/codex-account-identity.js";
-import { fetchXaiAccount } from "../../runtime/extensions/xai/xai-account-identity.js";
+import { fetchAnthropicAccount } from "../../runtime/extensions/anthropic-subscription/account-identity.js";
+import { buildOpenAICodexAccount } from "../../runtime/extensions/openai-codex/codex-account-identity.js";
+import { fetchXaiAccount } from "../../runtime/extensions/xai-subscription/xai-account-identity.js";
 
 /** Build a (signature-less, unverified) JWT carrying the given payload. */
 function makeJwt(payload: Record<string, unknown>): string {

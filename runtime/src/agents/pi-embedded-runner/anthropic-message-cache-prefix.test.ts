@@ -2,6 +2,7 @@ import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context, Model } from "@earendil-works/pi-ai";
 import { streamSimple } from "@earendil-works/pi-ai/compat";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import anthropicSubscriptionPlugin from "../../../extensions/anthropic-subscription/index.js";
 import anthropicPlugin from "../../../extensions/anthropic/index.js";
 import { createAnthropicSystemRoleMessagesWrapper } from "../../../extensions/anthropic/stream.js";
 import cliproxyPlugin from "../../../extensions/cliproxy/index.js";
@@ -24,7 +25,7 @@ vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
     await importOriginal<typeof import("../../plugins/providers.runtime.js")>(),
   ),
 );
-useBundledProviderPlugins([anthropicPlugin, cliproxyPlugin]);
+useBundledProviderPlugins([anthropicPlugin, anthropicSubscriptionPlugin, cliproxyPlugin]);
 
 /**
  * The Anthropic message cache across the consecutive provider requests of ONE

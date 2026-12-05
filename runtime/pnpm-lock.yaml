@@ -295,6 +295,8 @@ importers:
 
   extensions/anthropic: {}
 
+  extensions/anthropic-subscription: {}
+
   extensions/brave: {}
 
   extensions/byteplus: {}
@@ -445,6 +447,8 @@ importers:
   extensions/google: {}
 
   extensions/google-antigravity: {}
+
+  extensions/google-gemini-cli: {}
 
   extensions/googlechat:
     dependencies:
@@ -607,6 +611,8 @@ importers:
 
   extensions/openai: {}
 
+  extensions/openai-codex: {}
+
   extensions/opencode: {}
 
   extensions/opencode-go: {}
@@ -742,6 +748,8 @@ importers:
         version: link:../..
 
   extensions/xai: {}
+
+  extensions/xai-subscription: {}
 
   extensions/xiaomi: {}
 

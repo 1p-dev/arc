@@ -13,6 +13,7 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import { describe, expect, it, vi } from "vitest";
 import modelstudioPlugin from "../../extensions/modelstudio/index.js";
 import ollamaPlugin from "../../extensions/ollama/index.js";
+import openaiCodexPlugin from "../../extensions/openai-codex/index.js";
 import openaiPlugin from "../../extensions/openai/index.js";
 import qianfanPlugin from "../../extensions/qianfan/index.js";
 import syntheticPlugin from "../../extensions/synthetic/index.js";
@@ -38,6 +39,7 @@ useBundledProviderPlugins([
   modelstudioPlugin,
   ollamaPlugin,
   openaiPlugin,
+  openaiCodexPlugin,
   qianfanPlugin,
   syntheticPlugin,
   vercelAiGatewayPlugin,

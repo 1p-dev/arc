@@ -26,7 +26,6 @@ import { fetchCodexUsage } from "./codex-usage.js";
 import { openAICodexWebOAuth } from "./codex-web-oauth.js";
 import { buildOpenAICodexProvider } from "./openai-codex-catalog.js";
 import { buildOpenAICodexResponsesForward } from "./responses-forward.js";
-import { isOpenAIApiBaseUrl } from "./shared.js";
 
 const PROVIDER_ID = "openai-codex";
 const OPENAI_CODEX_BASE_URL = "https://chatgpt.com/backend-api";
@@ -35,6 +34,14 @@ const OPENAI_CODEX_BASE_URL = "https://chatgpt.com/backend-api";
 // template for an id the catalogue does not list. This file keeps runtime-only
 // behavior: OAuth login and refresh, transport normalization, usage, and
 // attribution headers.
+
+function isOpenAIApiBaseUrl(baseUrl?: string): boolean {
+  const trimmed = baseUrl?.trim();
+  if (!trimmed) {
+    return false;
+  }
+  return /^https?:\/\/api\.openai\.com(?:\/v1)?\/?$/i.test(trimmed);
+}
 
 function isOpenAICodexBaseUrl(baseUrl?: string): boolean {
   const trimmed = baseUrl?.trim();

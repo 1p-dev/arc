@@ -33,6 +33,7 @@ export type NormalizedPluginsConfig = {
 export const BUNDLED_ENABLED_BY_DEFAULT = new Set<string>([
   "amazon-bedrock",
   "anthropic",
+  "anthropic-subscription",
   // The bundled web search plugins (brave, duckduckgo, exa, firecrawl,
   // perplexity, tavily) are on: each searches on its provider's
   // connection, and "auto" considers one only while that connection can serve,
@@ -50,6 +51,8 @@ export const BUNDLED_ENABLED_BY_DEFAULT = new Set<string>([
   "firecrawl",
   "github-copilot",
   "google",
+  "google-antigravity",
+  "google-gemini-cli",
   "huggingface",
   "kilocode",
   "kimi",
@@ -60,6 +63,7 @@ export const BUNDLED_ENABLED_BY_DEFAULT = new Set<string>([
   "nvidia",
   "ollama",
   "openai",
+  "openai-codex",
   "opencode",
   "opencode-go",
   "openrouter",
@@ -76,12 +80,12 @@ export const BUNDLED_ENABLED_BY_DEFAULT = new Set<string>([
   "vllm",
   "volcengine",
   "xai",
+  "xai-subscription",
   "xiaomi",
   "zai",
 ]);
 
 const PLUGIN_ID_ALIASES: Readonly<Record<string, string>> = {
-  "openai-codex": "openai",
   "kimi-coding": "kimi",
   "minimax-portal-auth": "minimax",
 };

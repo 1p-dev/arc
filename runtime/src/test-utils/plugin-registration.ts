@@ -1,9 +1,12 @@
 import { createCapturedPluginRegistration } from "../plugins/captured-registration.js";
+import { composeEffectiveProviders } from "../plugins/provider-composition.js";
+import type { PluginProviderAttachmentRegistration, PluginProviderRegistration } from "../plugins/registry.js";
 import type { PlayerOnePluginApi, ProviderPlugin } from "../plugins/types.js";
 
 export { createCapturedPluginRegistration };
 
 type RegistrablePlugin = {
+  id?: string;
   register(api: PlayerOnePluginApi): void;
 };
 
@@ -18,11 +21,23 @@ export function registerSingleProviderPlugin(params: { register(api: PlayerOnePl
 }
 
 export function registerProviderPlugins(...plugins: RegistrablePlugin[]): ProviderPlugin[] {
-  const captured = createCapturedPluginRegistration();
-  for (const plugin of plugins) {
+  const providerRegs: PluginProviderRegistration[] = [];
+  const attachmentRegs: PluginProviderAttachmentRegistration[] = [];
+  for (const [index, plugin] of plugins.entries()) {
+    const captured = createCapturedPluginRegistration();
     plugin.register(captured.api);
+    const pluginId = plugin.id ?? `test-plugin-${index}`;
+    for (const provider of captured.providers) {
+      providerRegs.push({ pluginId, provider, source: `test:${pluginId}`, origin: "bundled" });
+    }
+    for (const attachment of captured.providerAttachments) {
+      attachmentRegs.push({ pluginId, attachment, source: `test:${pluginId}`, origin: "bundled" });
+    }
   }
-  return captured.providers;
+  return composeEffectiveProviders({
+    providers: providerRegs,
+    providerAttachments: attachmentRegs,
+  });
 }
 
 export function requireRegisteredProvider(providers: ProviderPlugin[], providerId: string) {

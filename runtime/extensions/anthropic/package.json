@@ -1,8 +1,8 @@
 {
-  "name": "@1p-dev/anthropic-provider",
+  "name": "@1p-dev/anthropic",
   "version": "2026.3.22",
   "private": true,
-  "description": "Player One Anthropic provider plugin",
+  "description": "Player One Anthropic API provider plugin",
   "type": "module",
   "player-one": {
     "extensions": [

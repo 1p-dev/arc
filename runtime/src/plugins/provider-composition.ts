@@ -166,17 +166,24 @@ function applyAttachment(base: ProviderPlugin, attachment: ProviderConnectionAtt
   };
 }
 
+function isTrustedProviderAttachment(entry: PluginProviderAttachmentRegistration): boolean {
+  return entry.operatorExtension === true || entry.origin === "bundled";
+}
+
 /**
- * Merge a base provider registration with all trusted operator attachments
- * targeting its canonical provider id, in deterministic plugin-id order.
+ * Merge a base provider registration with all trusted attachments (bundled
+ * first, then operator extensions so operator overrides win) targeting its
+ * canonical provider id, in deterministic plugin-id order.
  */
 export function mergeProviderWithAttachments(
   base: PluginProviderRegistration,
   attachments: readonly PluginProviderAttachmentRegistration[],
 ): ProviderPlugin {
-  const ordered = [...attachments]
-    .filter((entry) => entry.operatorExtension === true)
-    .toSorted((left, right) => left.pluginId.localeCompare(right.pluginId));
+  const ordered = [...attachments].filter(isTrustedProviderAttachment).toSorted((left, right) => {
+    const leftRank = left.operatorExtension === true ? 1 : 0;
+    const rightRank = right.operatorExtension === true ? 1 : 0;
+    return leftRank - rightRank || left.pluginId.localeCompare(right.pluginId);
+  });
   let composed: ProviderPlugin = {
     ...base.provider,
     pluginId: base.pluginId,
@@ -189,10 +196,10 @@ export function mergeProviderWithAttachments(
 
 /**
  * Compose the effective `ProviderPlugin` list from registered base providers
- * and trusted operator connection-mode attachments.
+ * and trusted connection-mode attachments (bundled or operator extensions).
  *
  * When no attachments are present, this returns the exact base provider list
- * unchanged so installations without operator packs behave identically to base.
+ * unchanged so installations without attachments behave identically to base.
  */
 export function composeEffectiveProviders(params: {
   providers: readonly PluginProviderRegistration[];
@@ -200,7 +207,7 @@ export function composeEffectiveProviders(params: {
   pushDiagnostic?: (diag: PluginDiagnostic) => void;
   emitOrphanWarnings?: boolean;
 }): ProviderPlugin[] {
-  const attachments = (params.providerAttachments ?? []).filter((entry) => entry.operatorExtension === true);
+  const attachments = (params.providerAttachments ?? []).filter(isTrustedProviderAttachment);
   if (attachments.length === 0) {
     return params.providers.map((entry) => ({
       ...entry.provider,

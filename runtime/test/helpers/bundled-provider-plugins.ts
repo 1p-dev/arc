@@ -35,6 +35,8 @@
  */
 
 import { createCapturedPluginRegistration } from "../../src/plugins/captured-registration.js";
+import { composeEffectiveProviders } from "../../src/plugins/provider-composition.js";
+import type { PluginProviderAttachmentRegistration, PluginProviderRegistration } from "../../src/plugins/registry.js";
 import type { PlayerOnePluginApi, ProviderPlugin } from "../../src/plugins/types.js";
 
 type RegistrablePlugin = {
@@ -44,26 +46,58 @@ type RegistrablePlugin = {
 
 type ResolvePluginProviders = (params: { onlyPluginIds?: string[] }) => ProviderPlugin[];
 
-/** The providers `plugins` register, stamped with their plugin id as the loader stamps them. */
-export function providersOf(...plugins: RegistrablePlugin[]): ProviderPlugin[] {
-  return plugins.flatMap((plugin) => {
+type CapturedStandIn = {
+  providers: PluginProviderRegistration[];
+  attachments: PluginProviderAttachmentRegistration[];
+};
+
+function captureStandIn(plugins: readonly RegistrablePlugin[]): CapturedStandIn {
+  const providers: PluginProviderRegistration[] = [];
+  const attachments: PluginProviderAttachmentRegistration[] = [];
+  const quiet = () => {};
+  for (const plugin of plugins) {
     const captured = createCapturedPluginRegistration();
-    // The loader hands every plugin a logger; the curated-models plugin logs as it registers.
-    const quiet = () => {};
     plugin.register({
       ...captured.api,
       logger: { debug: quiet, info: quiet, warn: quiet, error: quiet },
     } as PlayerOnePluginApi);
-    return captured.providers.map((provider) => ({ ...provider, pluginId: plugin.id }));
+    for (const provider of captured.providers) {
+      providers.push({
+        pluginId: plugin.id,
+        provider,
+        source: `test:${plugin.id}`,
+        origin: "bundled",
+      });
+    }
+    for (const attachment of captured.providerAttachments) {
+      attachments.push({
+        pluginId: plugin.id,
+        attachment,
+        source: `test:${plugin.id}`,
+        origin: "bundled",
+      });
+    }
+  }
+  return { providers, attachments };
+}
+
+/** The providers `plugins` register (with attachments composed), stamped with their plugin id as the loader stamps them. */
+export function providersOf(...plugins: RegistrablePlugin[]): ProviderPlugin[] {
+  const captured = captureStandIn(plugins);
+  return composeEffectiveProviders({
+    providers: captured.providers,
+    providerAttachments: captured.attachments,
   });
 }
 
 let standInPlugins: RegistrablePlugin[] = [];
+let standInCaptured: CapturedStandIn | undefined;
 let standInProviders: ProviderPlugin[] | undefined;
 
 /** The plugins the stand-in answers from, for the rest of the test file. Registration runs on first use. */
 export function useBundledProviderPlugins(plugins: RegistrablePlugin[]): void {
   standInPlugins = plugins;
+  standInCaptured = undefined;
   standInProviders = undefined;
 }
 
@@ -77,7 +111,12 @@ export function useBundledProviderPlugins(plugins: RegistrablePlugin[]): void {
  * is answered from the stand-ins alone.
  */
 export function providersRuntimeStandIn<T extends { resolvePluginProviders: ResolvePluginProviders }>(actual: T): T {
-  const all = () => (standInProviders ??= providersOf(...standInPlugins));
+  const captured = () => (standInCaptured ??= captureStandIn(standInPlugins));
+  const all = () =>
+    (standInProviders ??= composeEffectiveProviders({
+      providers: captured().providers,
+      providerAttachments: captured().attachments,
+    }));
   return {
     ...actual,
     resolvePluginProviders: (params: { onlyPluginIds?: string[] } = {}): ProviderPlugin[] => {
@@ -86,7 +125,12 @@ export function providersRuntimeStandIn<T extends { resolvePluginProviders: Reso
         return all();
       }
       const held = new Set(standInPlugins.map((plugin) => plugin.id));
-      const standIns = all().filter((provider) => provider.pluginId !== undefined && only.includes(provider.pluginId));
+      const onlySet = new Set(only);
+      const snapshot = captured();
+      const standIns = composeEffectiveProviders({
+        providers: snapshot.providers.filter((entry) => onlySet.has(entry.pluginId)),
+        providerAttachments: snapshot.attachments.filter((entry) => onlySet.has(entry.pluginId)),
+      });
       const rest = only.filter((id) => !held.has(id));
       return rest.length > 0
         ? [...standIns, ...actual.resolvePluginProviders({ ...params, onlyPluginIds: rest })]

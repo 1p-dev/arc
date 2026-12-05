@@ -51,7 +51,7 @@ vi.mock("../../../extensions/minimax/oauth.js", () => ({
 import githubCopilotPlugin from "../../../extensions/github-copilot/index.js";
 import minimaxPlugin from "../../../extensions/minimax/index.js";
 import { MINIMAX_BASE_URL } from "../../../extensions/minimax/provider-catalog.js";
-import openAIPlugin from "../../../extensions/openai/index.js";
+import openAICodexPlugin from "../../../extensions/openai-codex/index.js";
 
 function registerProviders(...plugins: Array<{ register(api: PlayerOnePluginApi): void }>) {
   const captured = createCapturedPluginRegistration();
@@ -130,7 +130,7 @@ describe("provider auth contract", () => {
   });
 
   it("keeps OpenAI Codex OAuth auth results provider-owned", async () => {
-    const provider = requireProvider(registerProviders(openAIPlugin), "openai-codex");
+    const provider = requireProvider(registerProviders(openAICodexPlugin), "openai-codex");
     loginOpenAICodexOAuthMock.mockResolvedValueOnce({
       email: "user@example.com",
       refresh: "refresh-token",
@@ -171,7 +171,7 @@ describe("provider auth contract", () => {
   });
 
   it("keeps OpenAI Codex OAuth failures non-fatal at the provider layer", async () => {
-    const provider = requireProvider(registerProviders(openAIPlugin), "openai-codex");
+    const provider = requireProvider(registerProviders(openAICodexPlugin), "openai-codex");
     loginOpenAICodexOAuthMock.mockRejectedValueOnce(new Error("oauth failed"));
 
     await expect(provider.auth[0]?.run(buildAuthContext() as never)).resolves.toEqual({

@@ -126,6 +126,8 @@ export type PluginProviderAttachmentRegistration = {
   attachment: ProviderConnectionAttachment;
   source: string;
   rootDir?: string;
+  /** Manifest origin of the registering plugin. Set from the plugin record, never from the call. */
+  origin?: PluginOrigin;
   /** Registered by a trusted operator extension. Set from the plugin record, never from the call. */
   operatorExtension?: true;
 };
@@ -764,12 +766,13 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
     }
     const providerId = normalizedAttachment.providerId;
     const normalizedId = normalizeProviderId(providerId);
-    if (!record.operatorExtension) {
+    const isTrustedAttachmentPlugin = record.operatorExtension === true || record.origin === "bundled";
+    if (!isTrustedAttachmentPlugin) {
       pushDiagnostic({
         level: "error",
         pluginId: record.id,
         source: record.source,
-        message: `provider attachment requires a trusted operator extension: ${providerId}`,
+        message: `provider attachment requires a trusted operator extension or bundled plugin: ${providerId}`,
       });
       return;
     }
@@ -778,7 +781,7 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
         level: "error",
         pluginId: record.id,
         source: record.source,
-        message: `operator provider attachment "${providerId}" is not declared in manifest providerAttachments`,
+        message: `${record.operatorExtension ? "operator " : ""}provider attachment "${providerId}" is not declared in manifest providerAttachments`,
       });
       return;
     }
@@ -812,7 +815,8 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
       attachment: normalizedAttachment,
       source: record.source,
       rootDir: record.rootDir,
-      operatorExtension: true,
+      origin: record.origin,
+      ...(record.operatorExtension ? { operatorExtension: true as const } : {}),
     });
   };
 
