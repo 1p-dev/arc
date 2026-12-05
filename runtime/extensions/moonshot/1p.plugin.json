@@ -71,5 +71,22 @@
         }
       }
     }
+  },
+  "connectCards": [
+    {
+      "cardId": "moonshot",
+      "provider": "moonshot",
+      "title": "Moonshot AI",
+      "subtitle": "Moonshot AI API key",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "moonshot": {
+      "displayName": "Moonshot AI",
+      "logo": "moonshot",
+      "familyId": "Kimi API",
+      "headerChipMode": "usage"
+    }
   }
 }

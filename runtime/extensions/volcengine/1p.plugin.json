@@ -29,5 +29,33 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "volcengine",
+      "provider": "volcengine",
+      "title": "Volcengine",
+      "auth": "api_key"
+    },
+    {
+      "cardId": "volcengine-plan",
+      "provider": "volcengine-plan",
+      "title": "Volcengine Coding Plan",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "volcengine": {
+      "displayName": "Volcengine",
+      "logo": "volcengine",
+      "familyId": "Volcengine",
+      "headerChipMode": "none"
+    },
+    "volcengine-plan": {
+      "displayName": "Volcengine Coding Plan",
+      "logo": "volcengine-plan",
+      "familyId": "Volcengine Coding Plan",
+      "headerChipMode": "none"
+    }
   }
 }

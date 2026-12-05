@@ -55,12 +55,17 @@ export type PluginManifestRecord = {
   providerAuthEnvVars?: Record<string, string[]>;
   providerCatalogWithoutAuth?: boolean;
   providerMessagesForward?: boolean;
+  providerResponsesForward?: boolean;
+  providerMissingAuthMessage?: boolean;
+  providerConnectChecks?: boolean;
   providerLabels?: Record<string, string>;
   providerUsage?: PluginManifest["providerUsage"];
   providerSignIn?: PluginManifest["providerSignIn"];
   providerAgentUse?: PluginManifest["providerAgentUse"];
   providerRouter?: PluginManifest["providerRouter"];
   providerAuthChoices?: PluginManifest["providerAuthChoices"];
+  connectCards?: PluginManifest["connectCards"];
+  uiMeta?: PluginManifest["uiMeta"];
   skills: string[];
   settingsFiles?: string[];
   hooks: string[];
@@ -211,12 +216,17 @@ function buildRecord(params: {
     providerAuthEnvVars: params.manifest.providerAuthEnvVars,
     providerCatalogWithoutAuth: params.manifest.providerCatalogWithoutAuth === true ? true : undefined,
     providerMessagesForward: params.manifest.providerMessagesForward === true ? true : undefined,
+    providerResponsesForward: params.manifest.providerResponsesForward === true ? true : undefined,
+    providerMissingAuthMessage: params.manifest.providerMissingAuthMessage === true ? true : undefined,
+    providerConnectChecks: params.manifest.providerConnectChecks === true ? true : undefined,
     providerLabels: params.manifest.providerLabels,
     providerUsage: params.manifest.providerUsage,
     providerSignIn: params.manifest.providerSignIn,
     providerAgentUse: params.manifest.providerAgentUse,
     providerRouter: params.manifest.providerRouter,
     providerAuthChoices: params.manifest.providerAuthChoices,
+    ...(params.manifest.connectCards ? { connectCards: params.manifest.connectCards } : {}),
+    ...(params.manifest.uiMeta ? { uiMeta: params.manifest.uiMeta } : {}),
     skills: params.manifest.skills ?? [],
     settingsFiles: [],
     hooks: [],

@@ -225,6 +225,7 @@ describe("registerCuratedProviders generic gated providers", () => {
     const registry = capturingRegistry();
     registerCuratedProviders(registry as never, {
       gatedProviders: [{ id: flagship.provider, baseUrl: "https://fixture.invalid/v1", api: "openai-completions" }],
+      isProviderInstalled: () => true,
     });
     const call = registry.calls.find((entry) => entry.id === flagship.provider);
     expect(call?.config.baseUrl).toBe("https://fixture.invalid/v1");
@@ -256,6 +257,7 @@ describe("registerCuratedProviders generic gated providers", () => {
             baseUrlByApi: { [messages.row.api!]: "https://gateway.invalid/messages" },
           },
         ],
+        isProviderInstalled: () => true,
       },
     );
     const models = calls.find((entry) => entry.id === responses.provider)?.config.models ?? [];
@@ -272,8 +274,20 @@ describe("registerCuratedProviders generic gated providers", () => {
     const registry = capturingRegistry();
     registerCuratedProviders(registry as never, {
       gatedProviders: [{ id: media.provider, baseUrl: "https://fixture.invalid", api: "openai-completions" }],
+      isProviderInstalled: () => true,
     });
     expect(registry.calls.map((entry) => entry.id)).not.toContain(media.provider);
+  });
+
+  it("omits unmounted providers when isProviderInstalled returns false", () => {
+    const flagship = fixtureModel("api-flagship");
+    const registry = capturingRegistry();
+    registerCuratedProviders(registry as never, {
+      gatedProviders: [{ id: flagship.provider, baseUrl: "https://fixture.invalid/v1", api: "openai-completions" }],
+      isProviderInstalled: (id) => id !== flagship.provider && id !== "anthropic",
+    });
+    expect(registry.calls.map((entry) => entry.id)).not.toContain(flagship.provider);
+    expect(registry.calls.map((entry) => entry.id)).not.toContain("anthropic");
   });
 });
 

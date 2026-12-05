@@ -27,5 +27,21 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "deepseek",
+      "provider": "deepseek",
+      "title": "DeepSeek",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "deepseek": {
+      "displayName": "DeepSeek",
+      "logo": "deepseek",
+      "familyId": "DeepSeek",
+      "headerChipMode": "none"
+    }
   }
 }

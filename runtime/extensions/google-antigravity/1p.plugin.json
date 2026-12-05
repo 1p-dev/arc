@@ -18,5 +18,13 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "uiMeta": {
+    "google-antigravity": {
+      "displayName": "Google Antigravity",
+      "logo": "google-antigravity",
+      "familyId": "Antigravity",
+      "headerChipMode": "sign-in"
+    }
   }
 }

@@ -2,6 +2,7 @@ import type { AvailabilityReasonCode, AvailabilityVerdict } from "../../canon/av
 import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../../canon/availability.js";
 import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { isFixtureProvider } from "../../canon/fixture-providers.js";
+import { isProviderExtensionInstalled } from "../../canon/provider-extension-installed.js";
 import { curatedModelsForRole, isCuratedChatUnsupported, isCuratedManualOnly } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { ModelRoutingConfig, RoutingListRef, RoutingNeed, RoutingRule } from "../../config/types.model-routing.js";
@@ -1480,13 +1481,11 @@ export function orderConnectedProviders(connectedIds: string[], providerOrder?: 
   // stale order entry or a catalogue-only provider must not become routable.
   const operatorOrder = (providerOrder ?? []).filter((id) => connectedProviders.has(id));
   const remaining = (id: string) => !operatorOrder.includes(id);
-  return [
-    ...operatorOrder,
-    ...IMPLICIT_DEFAULT_PREFERRED_PROVIDERS.filter((id) => connectedProviders.has(id) && remaining(id)),
-    ...connectedIds.filter(
-      (id) => remaining(id) && !(IMPLICIT_DEFAULT_PREFERRED_PROVIDERS as readonly string[]).includes(id),
-    ),
-  ];
+  const preferred = IMPLICIT_DEFAULT_PREFERRED_PROVIDERS.filter(
+    (id) => isProviderExtensionInstalled(id) && connectedProviders.has(id) && remaining(id),
+  );
+  const preferredSet = new Set<string>(preferred);
+  return [...operatorOrder, ...preferred, ...connectedIds.filter((id) => remaining(id) && !preferredSet.has(id))];
 }
 
 /**

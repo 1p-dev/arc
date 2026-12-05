@@ -5,9 +5,11 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import { clearPluginLoaderCache, loadPlayerOnePlugins } from "./loader.js";
 import { clearPluginManifestRegistryCache } from "./manifest-registry.js";
 import { registerNativeOperatorSdkRoot, resetNativeOperatorSdkResolverForTest } from "./native-sdk-resolver.js";
-import type { OperatorExtension } from "./operator-extensions/load.js";
+import { resolveOperatorExtensionDirs } from "./operator-extensions/env.js";
+import { loadOperatorExtensions, type OperatorExtension } from "./operator-extensions/load.js";
 import { setOperatorExtensionsForTest } from "./operator-extensions/state.js";
 import { clearProviderRuntimeHookCache, resolveProviderWebOAuthWithPlugin } from "./provider-runtime.js";
+import { resolveAvailableProviders } from "./providers.runtime.js";
 
 const jitiCalls = vi.hoisted(() => [] as string[]);
 
@@ -233,5 +235,227 @@ export default {
     const first = registerNativeOperatorSdkRoot({ rootDir: dir });
     const second = registerNativeOperatorSdkRoot({ rootDir: dir });
     expect(first).toEqual(second);
+  });
+
+  it("mounts N independent pre-built .mjs extensions across multiple PLAYER_ONE_OPERATOR_EXTENSION_DIRS roots and moves them seamlessly with 0 Jiti", async () => {
+    const rootA = path.join(fixtureRoot, `portability-a-${caseIndex++}`);
+    const rootB = path.join(fixtureRoot, `portability-b-${caseIndex++}`);
+    const rootC = path.join(fixtureRoot, `portability-c-${caseIndex++}`);
+    for (const dir of [rootA, rootB, rootC]) {
+      fs.mkdirSync(dir, { recursive: true });
+      if (process.platform !== "win32") {
+        fs.chmodSync(dir, 0o755);
+      }
+    }
+
+    const writePortableExt = (
+      parentDir: string,
+      id: string,
+      manifest: Record<string, unknown>,
+      body: string,
+    ): { dir: string; file: string } => {
+      const dir = path.join(parentDir, id);
+      fs.mkdirSync(dir, { recursive: true });
+      if (process.platform !== "win32") {
+        fs.chmodSync(dir, 0o755);
+      }
+      fs.writeFileSync(
+        path.join(dir, "package.json"),
+        JSON.stringify(
+          {
+            name: `@player-one-test/${id}`,
+            type: "module",
+            "player-one": { extensions: ["./index.mjs"] },
+          },
+          null,
+          2,
+        ),
+        "utf-8",
+      );
+      fs.writeFileSync(
+        path.join(dir, "1p.plugin.json"),
+        JSON.stringify(
+          {
+            id,
+            version: "1.0.0",
+            gateway: ">=0.0.1",
+            configSchema: EMPTY_SCHEMA,
+            ...manifest,
+          },
+          null,
+          2,
+        ),
+        "utf-8",
+      );
+      const file = path.join(dir, "index.mjs");
+      fs.writeFileSync(file, body, "utf-8");
+      if (process.platform !== "win32") {
+        for (const p of [path.join(dir, "package.json"), path.join(dir, "1p.plugin.json"), file]) {
+          fs.chmodSync(p, 0o644);
+        }
+      }
+      return { dir, file };
+    };
+
+    const extOne = writePortableExt(
+      rootA,
+      "portable-provider-one",
+      {
+        providers: ["portable-one"],
+        providerLabels: { "portable-one": "Portable One" },
+        providerAuthChoices: [
+          { provider: "portable-one", method: "api-key", kind: "api_key", choiceId: "portable-one-key" },
+        ],
+        connectCards: [{ cardId: "api-key", auth: "api_key", title: "Portable One Key" }],
+        uiMeta: { logo: "portable-one", displayName: "Portable One", headerChipMode: "none" },
+      },
+      `
+export default {
+  id: "portable-provider-one",
+  register(api) {
+    api.registerProvider({
+      id: "portable-one",
+      label: "Portable One",
+      auth: [{ id: "api-key", label: "API Key", kind: "api_key", run: async () => ({ profiles: [] }) }],
+    });
+  },
+};
+`,
+    );
+
+    const extTwo = writePortableExt(
+      rootB,
+      "portable-provider-two",
+      {
+        providers: ["portable-two"],
+        providerLabels: { "portable-two": "Portable Two" },
+        providerAuthChoices: [{ provider: "portable-two", authKind: "oauth" }],
+        providerSignIn: { "portable-two": { webOAuth: true } },
+      },
+      `
+export default {
+  id: "portable-provider-two",
+  register(api) {
+    api.registerProvider({
+      id: "portable-two",
+      label: "Portable Two",
+      auth: [{ id: "oauth", label: "Sign in", kind: "oauth", run: async () => ({ profiles: [] }) }],
+      webOAuth: {
+        start: () => ({
+          ok: true,
+          authUrl: "https://portable-two.example.test/auth",
+          flowType: "code",
+          session: { verifier: "v", state: "s" },
+        }),
+        callback: async () => ({ ok: false, code: "missing_input" }),
+      },
+    });
+  },
+};
+`,
+    );
+
+    const extThree = writePortableExt(
+      rootB,
+      "portable-xai-attachment",
+      {
+        providerAttachments: ["xai"],
+        providerSignIn: { xai: { webOAuth: true } },
+        connectCards: { xai: [{ cardId: "portable-sub", auth: "oauth", title: "Portable xAI Sign-in" }] },
+      },
+      `
+export default {
+  id: "portable-xai-attachment",
+  register(api) {
+    api.registerProviderAttachment({
+      providerId: "xai",
+      webOAuth: {
+        start: () => ({
+          ok: true,
+          authUrl: "https://portable-xai.example.test/auth",
+          flowType: "code",
+          session: { verifier: "v", state: "s" },
+        }),
+        callback: async () => ({ ok: false, code: "missing_input" }),
+      },
+    });
+  },
+};
+`,
+    );
+
+    const loadFromDirs = (dirsEnv: string) => {
+      const dirs = resolveOperatorExtensionDirs({ PLAYER_ONE_OPERATOR_EXTENSION_DIRS: dirsEnv });
+      const loaded = loadOperatorExtensions({
+        dirs,
+        gatewayVersion: "1.0.0",
+        trustedUid: process.getuid?.() ?? 0,
+        bundledSkills: new Set(),
+      });
+      expect(loaded.refused).toEqual([]);
+      setOperatorExtensionsForTest(loaded);
+      clearPluginLoaderCache();
+      clearPluginManifestRegistryCache();
+      clearProviderRuntimeHookCache();
+      return loaded;
+    };
+
+    // 1. Mount across two separate roots simultaneously (e.g. /etc/1p/extensions:/etc/1p/provider-extensions).
+    const firstSet = loadFromDirs(`${rootA}${path.delimiter}${rootB}`);
+    expect(firstSet.packages.map((p) => p.id).toSorted()).toEqual([
+      "portable-provider-one",
+      "portable-provider-two",
+      "portable-xai-attachment",
+    ]);
+
+    const warnings: string[] = [];
+    const registry = loadPlayerOnePlugins({
+      cache: false,
+      activate: false,
+      onlyPluginIds: ["portable-provider-one", "portable-provider-two", "portable-xai-attachment"],
+      config: { plugins: { enabled: true } },
+      logger: {
+        info() {},
+        warn(msg) {
+          warnings.push(msg);
+        },
+        error() {},
+      },
+    });
+    expect(registry.plugins.filter((p) => p.operatorExtension).every((p) => p.status === "loaded")).toBe(true);
+    expect(warnings.some((msg) => msg.includes("plugin id mismatch"))).toBe(false);
+    expect(jitiSaw(extOne.file)).toBe(false);
+    expect(jitiSaw(extTwo.file)).toBe(false);
+    expect(jitiSaw(extThree.file)).toBe(false);
+
+    const availableBefore = resolveAvailableProviders({ config: {} });
+    expect(availableBefore.find((p) => p.id === "portable-one")).toMatchObject({
+      id: "portable-one",
+      connectCards: [{ cardId: "api-key", provider: "portable-one", auth: "api_key", title: "Portable One Key" }],
+      uiMeta: { logo: "portable-one", displayName: "Portable One", headerChipMode: "none" },
+    });
+    expect(availableBefore.find((p) => p.id === "portable-two")?.id).toBe("portable-two");
+    expect(availableBefore.find((p) => p.id === "xai")?.connectCards).toEqual(
+      expect.arrayContaining([
+        { cardId: "portable-sub", provider: "xai", auth: "oauth", title: "Portable xAI Sign-in" },
+      ]),
+    );
+    const twoOAuthBefore = await resolveProviderWebOAuthWithPlugin({
+      provider: "portable-two",
+      config: { plugins: { enabled: false } },
+    })?.start();
+    expect(twoOAuthBefore).toMatchObject({ ok: true, authUrl: "https://portable-two.example.test/auth" });
+
+    // 2. Move portable-provider-two from rootB to rootC (different root path) and verify identical behavior.
+    const movedDir = path.join(rootC, "portable-provider-two");
+    fs.renameSync(extTwo.dir, movedDir);
+    const movedFile = path.join(movedDir, "index.mjs");
+    loadFromDirs(`${rootA}${path.delimiter}${rootC}`);
+    const twoOAuthAfter = await resolveProviderWebOAuthWithPlugin({
+      provider: "portable-two",
+      config: { plugins: { enabled: false } },
+    })?.start();
+    expect(twoOAuthAfter).toMatchObject({ ok: true, authUrl: "https://portable-two.example.test/auth" });
+    expect(jitiSaw(movedFile)).toBe(false);
   });
 });

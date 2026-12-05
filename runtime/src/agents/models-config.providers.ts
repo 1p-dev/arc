@@ -1,3 +1,4 @@
+import { isProviderExtensionInstalled } from "../canon/provider-extension-installed.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelProviderConfig, ModelsJsonProviderConfig } from "../config/types.models.js";
 import { coerceSecretRef, resolveSecretInputRef } from "../config/types.secrets.js";
@@ -705,12 +706,14 @@ export async function resolveImplicitProviders(params: ImplicitProviderParams): 
   mergeImplicitProviderSet(providers, await resolvePluginImplicitProviders(context, byOrder, "paired"));
   mergeImplicitProviderSet(providers, await resolvePluginImplicitProviders(context, byOrder, "late"));
 
-  const implicitBedrock = resolveImplicitBedrockProvider({
-    config: params.config,
-    env,
-    explicitProviders: params.explicitProviders,
-    authStore,
-  });
+  const implicitBedrock = isProviderExtensionInstalled(AMAZON_BEDROCK_PROVIDER_ID)
+    ? resolveImplicitBedrockProvider({
+        config: params.config,
+        env,
+        explicitProviders: params.explicitProviders,
+        authStore,
+      })
+    : null;
   if (implicitBedrock) {
     const existing = providers["amazon-bedrock"];
     providers["amazon-bedrock"] = existing

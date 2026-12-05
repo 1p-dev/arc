@@ -25,5 +25,22 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "ollama",
+      "provider": "ollama",
+      "title": "Ollama",
+      "subtitle": "Local Ollama server",
+      "auth": "keyless"
+    }
+  ],
+  "uiMeta": {
+    "ollama": {
+      "displayName": "Ollama",
+      "logo": "ollama",
+      "familyId": "Ollama",
+      "headerChipMode": "none"
+    }
   }
 }

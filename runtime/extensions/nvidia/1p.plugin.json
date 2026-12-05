@@ -27,5 +27,21 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "nvidia",
+      "provider": "nvidia",
+      "title": "NVIDIA",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "nvidia": {
+      "displayName": "NVIDIA",
+      "logo": "nvidia",
+      "familyId": "NVIDIA",
+      "headerChipMode": "none"
+    }
   }
 }
