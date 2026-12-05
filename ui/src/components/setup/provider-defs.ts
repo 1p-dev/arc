@@ -382,11 +382,27 @@ function resolveLogoSrc(logo: string | undefined): string | undefined {
 }
 
 /**
+ * The data terms id an API key for `provider` is confirmed under: that of the
+ * API-key card which connects it. A hand-written card confirms under its own
+ * id (`anthropic-api`), a generic card under the provider's, which is its id.
+ * Every path that stores a provider's key (its card, Migrate on the Providers
+ * page) asks under this one id, so one tick answers for all of them.
+ */
+export function apiKeyDataTermsId(provider: string, defs?: readonly ProviderDef[]): string {
+  const card =
+    defs?.find((p) => p.auth === "api-key" && (p.connect?.providerId ?? p.id) === provider) ??
+    CARD_COPY_ENRICHMENTS.find(
+      (p) => p.auth === "api-key" && (p.connect?.providerId ?? p.id) === provider,
+    );
+  return providerDataTermsId(card?.id ?? provider, "api_key");
+}
+
+/**
  * The data-terms consent key for a card (`provider:method`).
  */
 export function dataTermsIdForCard(card: Pick<ProviderDef, "id" | "auth" | "connect" | "oauthProvider" | "tokenProvider">): string {
   const provider = card.connect?.providerId ?? card.oauthProvider ?? card.tokenProvider ?? card.id;
-  return providerDataTermsId(provider, card.auth === "browser-oauth" ? "oauth" : "api_key");
+  return providerDataTermsId(provider, card.auth === "api-key" ? "api_key" : "subscription");
 }
 
 /**
