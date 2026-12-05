@@ -957,26 +957,27 @@ describe("agentCommand", () => {
     ])(
       "does not parse, strip, or apply %s on a paired-node agent.request share (T-1205 P1)",
       async (_label, message) => {
-      const { saved, prompt, provider, model } = await runDirectiveCase({
-        message,
-        senderIsOwner: false,
-        parseInlineDirectives: false,
-        inputProvenance: {
-          kind: "internal_system",
-          sourceChannel: "node",
-          sourceTool: "gateway.node.agent.request",
-          origin: "api",
-        },
-      });
+        const { saved, prompt, provider, model } = await runDirectiveCase({
+          message,
+          senderIsOwner: false,
+          parseInlineDirectives: false,
+          inputProvenance: {
+            kind: "internal_system",
+            sourceChannel: "node",
+            sourceTool: "gateway.node.agent.request",
+            origin: "api",
+          },
+        });
 
-      expect(saved?.providerOverride).toBe("anthropic");
-      expect(saved?.modelOverride).toBe("claude-test-opus-d");
-      expect(saved?.authProfileOverride).toBeUndefined();
-      expect(saved?.authProfileOverrideSource).toBeUndefined();
-      expect(provider).toBe("anthropic");
-      expect(model).toBe("claude-test-opus-d");
-      expect(prompt).toBe(message);
-    });
+        expect(saved?.providerOverride).toBe("anthropic");
+        expect(saved?.modelOverride).toBe("claude-test-opus-d");
+        expect(saved?.authProfileOverride).toBeUndefined();
+        expect(saved?.authProfileOverrideSource).toBeUndefined();
+        expect(provider).toBe("anthropic");
+        expect(model).toBe("claude-test-opus-d");
+        expect(prompt).toBe(message);
+      },
+    );
 
     it("still parses, strips, and applies /model on an authentic external_user operator turn", async () => {
       const { saved, prompt, provider, model } = await runDirectiveCase({
