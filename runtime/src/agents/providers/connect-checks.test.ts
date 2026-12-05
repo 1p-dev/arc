@@ -1,5 +1,16 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { credentialCheckFailure, providerConnectionProblem, providerCredentialCheck } from "./connect-checks.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import amazonBedrockPlugin from "../../../extensions/amazon-bedrock/index.js";
+import cliproxyPlugin from "../../../extensions/cliproxy/index.js";
+import kimiCodingPlugin from "../../../extensions/kimi-coding/index.js";
+import moonshotPlugin from "../../../extensions/moonshot/index.js";
+import { providersOf } from "../../../test/helpers/bundled-provider-plugins.js";
+import { normalizeProviderId } from "../model-selection.js";
+import {
+  __testing as connectChecksTesting,
+  credentialCheckFailure,
+  providerConnectionProblem,
+  providerCredentialCheck,
+} from "./connect-checks.js";
 import {
   KimiCredentialValidationError,
   KimiCredentialValidationUnavailableError,
@@ -10,35 +21,59 @@ import {
 } from "./provider-credential-validation.js";
 
 /**
- * The connect-time checks that are a provider's own, asked by provider id so
- * `providers.connect` names no provider. The checks themselves are tested
- * beside them (kimi-credential-validation.test.ts, typesafe-credential-validation.test.ts,
- * bedrock-connection via providers-connect tests); this pins which provider
- * gets which, with the same arguments the gateway used to pass.
+ * The connect-time checks delegated to provider extension hooks
+ * (`validateConnectionWrite` / `validateCredential`), plus runtime-native
+ * `typesafe` and fixed-origin enforcement.
  */
 
-const checks = vi.hoisted(() => ({ kimi: vi.fn(async () => {}), typesafe: vi.fn(async () => {}) }));
+const checks = vi.hoisted(() => ({
+  kimi: vi.fn(async () => {}),
+  moonshot: vi.fn(async () => {}),
+  typesafe: vi.fn(async () => {}),
+}));
 
-vi.mock("./kimi-credential-validation.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./kimi-credential-validation.js")>()),
-  validateKimiProviderCredential: checks.kimi, // secret-scan-ok: a function name
+vi.mock("../../../extensions/kimi-coding/credential-validation.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../extensions/kimi-coding/credential-validation.js")>()),
+  validateKimiCodeCredential: checks.kimi, // secret-scan-ok: a function name
+}));
+vi.mock("../../../extensions/moonshot/credential-validation.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../extensions/moonshot/credential-validation.js")>()),
+  validateMoonshotCredential: checks.moonshot, // secret-scan-ok: a function name
 }));
 vi.mock("./typesafe-credential-validation.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./typesafe-credential-validation.js")>()),
   validateTypeSafeProviderCredential: checks.typesafe, // secret-scan-ok: a function name
 }));
 
+const bundledProviders = providersOf(amazonBedrockPlugin, cliproxyPlugin, kimiCodingPlugin, moonshotPlugin);
+
+function findBundledProvider(provider: string) {
+  const normalized = normalizeProviderId(provider);
+  return bundledProviders.find(
+    (entry) =>
+      normalizeProviderId(entry.id) === normalized ||
+      (entry.aliases ?? []).some((alias) => normalizeProviderId(alias) === normalized),
+  );
+}
+
 describe("the check a provider runs on a key before it is linked", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    connectChecksTesting.setResolveProviderPluginForTest((params) => findBundledProvider(params.provider));
   });
 
-  it("proves a Kimi Code or a Kimi API key against its own surface, with the connection's base URL", async () => {
+  afterEach(() => {
+    connectChecksTesting.resetDepsForTest();
+  });
+
+  it("proves a Kimi Code or a Kimi API key via extension validateCredential hooks, with the connection's base URL", async () => {
     await providerCredentialCheck("kimi")?.({ apiKey: "kimi-key", baseUrl: "https://api.kimi.com/coding/v1" }); // secret-scan-ok: test fixture
     await providerCredentialCheck("moonshot")?.({ apiKey: "moonshot-key", baseUrl: undefined }); // secret-scan-ok: test fixture
     expect(checks.kimi.mock.calls).toEqual([
-      [{ provider: "kimi", apiKey: "kimi-key", baseUrl: "https://api.kimi.com/coding/v1" }], // secret-scan-ok: test fixture
-      [{ provider: "moonshot", apiKey: "moonshot-key", baseUrl: undefined }], // secret-scan-ok: test fixture
+      [{ apiKey: "kimi-key", baseUrl: "https://api.kimi.com/coding/v1" }], // secret-scan-ok: test fixture
+    ]);
+    expect(checks.moonshot.mock.calls).toEqual([
+      [{ apiKey: "moonshot-key", baseUrl: undefined }], // secret-scan-ok: test fixture
     ]);
     expect(checks.typesafe).not.toHaveBeenCalled();
   });
@@ -71,11 +106,22 @@ describe("how a provider's credential check failed", () => {
 });
 
 describe("what the provider itself refuses about a write", () => {
-  it("holds an Amazon Bedrock write to its own rule and takes any other provider's", () => {
+  beforeEach(() => {
+    connectChecksTesting.setResolveProviderPluginForTest((params) => findBundledProvider(params.provider));
+  });
+
+  afterEach(() => {
+    connectChecksTesting.resetDepsForTest();
+  });
+
+  it("holds an Amazon Bedrock write to its own extension rule and rejects bad CLIProxy baseUrl", () => {
     expect(providerConnectionProblem({ id: "amazon-bedrock", api: "openai-completions" })).toContain(
       "Amazon Bedrock connects over bedrock-converse-stream only",
     );
     expect(providerConnectionProblem({ id: "bedrock", type: "ollama" })).toContain("Amazon Bedrock connects as type");
+    expect(providerConnectionProblem({ id: "my-router", type: "cliproxy", baseUrl: "ftp://bad" })).toContain(
+      "CLIProxyAPI baseUrl",
+    );
     expect(providerConnectionProblem({ id: "acme", api: "openai-completions", type: "ollama" })).toBeUndefined();
   });
 

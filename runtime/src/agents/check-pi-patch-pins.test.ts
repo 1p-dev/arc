@@ -113,31 +113,40 @@ describe("check-pi-patch-pins verifyTargetHashes", () => {
   });
 
   it("tolerates a target another postinstall stage rewrites, and only that one", () => {
-    // pi-ai's dist file is rewritten again by patch-pi-ai-oauth-urls.mjs, so an
-    // installed copy legitimately matches neither whole-file pin. The hunks
-    // decide there; everywhere else the pins still do.
+    // When a downstream postinstall stage rewrites a patched file again, the
+    // copy on disk legitimately matches neither whole-file pin. With
+    // downstreamTolerant the hunks decide; everywhere else the pins still do.
     const piAi = PI_PATCH_MANIFEST.find((entry) => entry.id === "pi-ai")!;
     const piAiPatch = fs.readFileSync(path.join(packageRoot, piAi.patchPath), "utf8");
-    const installed = path.join(packageRoot, piAi.installRoots[0]);
-    if (!fs.existsSync(installed)) {
+    const target = piAi.targets[0];
+    const installedFile = path.join(packageRoot, piAi.installRoots[0], target.relativePath);
+    if (!fs.existsSync(installedFile)) {
       throw new Error(`this suite needs ${piAi.installRoots[0]} installed`);
     }
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pi-pins-downstream-"));
+    try {
+      const filePath = path.join(tmp, target.relativePath);
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      fs.writeFileSync(filePath, `${fs.readFileSync(installedFile, "utf8")}\n// downstream postinstall rewrite\n`);
 
-    const tolerant = verifyTargetHashes(piAiPatch, {
-      targets: piAi.targets,
-      piRoot: installed,
-      downstreamTolerant: true,
-    });
-    expect(tolerant.problems).toEqual([]);
-    expect(tolerant.checked).toBe(piAi.targets.length);
+      const tolerant = verifyTargetHashes(piAiPatch, {
+        targets: [target],
+        piRoot: tmp,
+        downstreamTolerant: true,
+      });
+      expect(tolerant.problems).toEqual([]);
+      expect(tolerant.checked).toBe(1);
 
-    // The control: without the flag the same tree is reported, so the tolerance
-    // is a property of the entry rather than something the checker always does.
-    const strict = verifyTargetHashes(piAiPatch, {
-      targets: piAi.targets,
-      piRoot: installed,
-    });
-    expect(strict.problems.length).toBeGreaterThan(0);
+      // The control: without the flag the same tree is reported, so the tolerance
+      // is a property of the entry rather than something the checker always does.
+      const strict = verifyTargetHashes(piAiPatch, {
+        targets: [target],
+        piRoot: tmp,
+      });
+      expect(strict.problems.length).toBeGreaterThan(0);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 
   it("catches an unpatched copy even where the pins cannot decide", () => {
@@ -145,8 +154,8 @@ describe("check-pi-patch-pins verifyTargetHashes", () => {
     const piAiPatch = fs.readFileSync(path.join(packageRoot, piAi.patchPath), "utf8");
     const target = piAi.targets[0];
     const installedFile = path.join(packageRoot, piAi.installRoots[0], target.relativePath);
-    // Reverse the patch out of the installed copy: the pre-image is back, the
-    // downstream rewrites are still there, so neither pin matches. An install
+    // Reverse the patch out of the installed copy and add a downstream rewrite
+    // so neither whole-file pin matches while the pre-image is back. An install
     // in that state is precisely the shipped-unpatched bug.
     const unpatched = applyUnifiedFilePatch(fs.readFileSync(installedFile, "utf8"), piAiPatch, target.relativePath, {
       reverse: true,
@@ -155,7 +164,7 @@ describe("check-pi-patch-pins verifyTargetHashes", () => {
     try {
       const filePath = path.join(tmp, target.relativePath);
       fs.mkdirSync(path.dirname(filePath), { recursive: true });
-      fs.writeFileSync(filePath, unpatched);
+      fs.writeFileSync(filePath, `${unpatched}\n// downstream postinstall rewrite\n`);
       // Only the one file is in the temporary tree, so only it is checked.
       const result = verifyTargetHashes(piAiPatch, {
         targets: [target],

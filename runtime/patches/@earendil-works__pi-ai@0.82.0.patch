@@ -1,16 +1,3 @@
-diff --git a/dist/api/anthropic-messages.js b/dist/api/anthropic-messages.js
-index 70ead54dbbbea64daff7350b70ce1c23352cd208..c7cf11b26c38002ff26c8c2f72af15f507f286ec 100644
---- a/dist/api/anthropic-messages.js
-+++ b/dist/api/anthropic-messages.js
-@@ -36,7 +36,7 @@ function getCacheControl(model, cacheRetention, env) {
-     };
- }
- // Stealth mode: Mimic Claude Code's tool naming exactly
--const claudeCodeVersion = "2.1.75";
-+const claudeCodeVersion = "2.1.290";
- // Claude Code 2.x tool names (canonical casing)
- // Source: https://cchistory.mariozechner.at/data/prompts-2.1.11.md
- // To update: https://github.com/badlogic/cchistory
 diff --git a/dist/api/bedrock-converse-stream.js b/dist/api/bedrock-converse-stream.js
 index 5201c712c57e548a04e87a64950afd577a4d9a24..1330a3ee2eef7d7b319672b9f8b7feaba6f10592 100644
 --- a/dist/api/bedrock-converse-stream.js

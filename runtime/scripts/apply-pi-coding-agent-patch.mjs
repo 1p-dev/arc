@@ -59,7 +59,7 @@ export const PI_AI_PATCH_PATH = "patches/@earendil-works__pi-ai@0.82.0.patch"; /
 // PINNED (1 of 3), exactly as the pi-coding-agent hash above: the same value is
 // in pnpm-lock.yaml under patchedDependencies and is the hash of the patch file
 // itself. `pnpm check:pi-patch-pins` verifies all three.
-export const PI_AI_PATCH_SHA256 = "f0f8f342cf75885d6047fbe0a086cf033b3fee1f4e5830338e012172719af142";
+export const PI_AI_PATCH_SHA256 = "42c15c8f0d78fa0a203f1f08fd2ee5ac517e1d5bd574dd788f5ec3effeac9892";
 
 // npm nests duplicate pi-ai copies under the other pi packages, and module
 // resolution picks the NEAREST one, so a patch applied only to the top-level
@@ -79,11 +79,6 @@ const PI_AI_INSTALL_ROOTS = [
 // from it. src/agents/pi-ai-patch-delivery.test.ts reproduces both from a
 // pristine package rather than from this tree.
 export const PI_AI_PATCH_TARGETS = [
-  {
-    relativePath: "dist/api/anthropic-messages.js",
-    pristineSha256: "72749db7f9e56f3206a002033a692bfc73de73b8ba3735632260f46ff48e555d",
-    patchedSha256: "3a1dfb98d299af20c0458f14b27ab7d3f27a7a325f2e8afec0ee23b11fbc0b1d",
-  },
   {
     relativePath: "dist/api/bedrock-converse-stream.js",
     pristineSha256: "66d31ff2397f68b20452bfd4df60157c6e5fb52d15ad0e53b12904776e13d5e2",

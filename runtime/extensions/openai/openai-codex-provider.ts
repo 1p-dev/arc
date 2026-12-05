@@ -12,7 +12,11 @@ import {
   openaiCodexDefaultModelRef,
   type ProviderPlugin,
 } from "player-one/plugin-sdk/provider-models";
-import { createOpenAIAttributionHeadersWrapper } from "player-one/plugin-sdk/provider-stream";
+import {
+  createOpenAIAttributionHeadersWrapper,
+  createOpenAICodexDeveloperInstructionsWrapper,
+  createOpenAICodexEffortWrapper,
+} from "player-one/plugin-sdk/provider-stream";
 import { readOpenAIAccountLimit } from "./account-limit.js";
 import { isChatGptSignInConnection } from "./chatgpt-sign-in.js";
 import { fetchOpenAICodexAccountIdentity } from "./codex-account-identity.js";
@@ -136,7 +140,10 @@ export function buildOpenAICodexProviderPlugin(): ProviderPlugin {
         transport: "auto",
       };
     },
-    wrapStreamFn: (ctx) => createOpenAIAttributionHeadersWrapper(ctx.streamFn),
+    wrapStreamFn: (ctx) =>
+      createOpenAICodexDeveloperInstructionsWrapper(
+        createOpenAICodexEffortWrapper(createOpenAIAttributionHeadersWrapper(ctx.streamFn), ctx.thinkingLevel),
+      ),
     responsesForward: buildOpenAICodexResponsesForward(),
     carriesSignIn: isChatGptSignInConnection,
     // A spent plan window, read for the endpoint that forwards OpenAI's own wire (`account-limit.ts`).

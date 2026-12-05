@@ -6,7 +6,13 @@ import { xaiDefaultModelRef } from "./model-definitions.js";
 import { applyXaiConfig } from "./onboard.js";
 import { buildXaiProvider } from "./provider-catalog.js";
 import { resolveXaiCatalogueModel } from "./provider-models.js";
-import { createXaiToolCallArgumentDecodingWrapper, createXaiToolPayloadCompatibilityWrapper } from "./stream.js";
+import {
+  createXaiEffortWrapper,
+  createXaiPromptCacheAffinityWrapper,
+  createXaiResponsesFallbackWrapper,
+  createXaiToolCallArgumentDecodingWrapper,
+  createXaiToolPayloadCompatibilityWrapper,
+} from "./stream.js";
 import { fetchXaiUsage } from "./usage.js";
 import { fetchXaiAccountIdentity } from "./xai-account-identity.js";
 import { refreshXaiOAuthCredential } from "./xai-oauth.js";
@@ -58,9 +64,16 @@ export default defineSingleProviderPluginEntry({
       };
     },
     wrapStreamFn: (ctx) =>
-      createToolStreamWrapper(
-        createXaiToolCallArgumentDecodingWrapper(createXaiToolPayloadCompatibilityWrapper(ctx.streamFn)),
-        ctx.extraParams?.tool_stream !== false,
+      createXaiResponsesFallbackWrapper(
+        createXaiPromptCacheAffinityWrapper(
+          createXaiEffortWrapper(
+            createToolStreamWrapper(
+              createXaiToolCallArgumentDecodingWrapper(createXaiToolPayloadCompatibilityWrapper(ctx.streamFn)),
+              ctx.extraParams?.tool_stream !== false,
+            ),
+            ctx.thinkingLevel,
+          ),
+        ),
       ),
     normalizeResolvedModel: ({ model }) => applyXaiModelCompat(model as XaiCompatModel),
     // A catalogue row the registry does not hold yet; any other id resolves to nothing.

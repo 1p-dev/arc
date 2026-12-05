@@ -14,6 +14,7 @@
 import { PAID_EXTRA_METADATA_KEY } from "../../canon/billing-phrase.js";
 import type { ProviderUsageSnapshot, UsageSummary } from "../../infra/provider-usage.types.js";
 import { accountKindForCredential } from "../account-plan-predicate.js";
+import { resolveProviderCapabilities } from "../provider-capabilities.js";
 import { normalizeProviderId } from "../provider-id.js";
 import { loadAuthProfileStoreForRuntime, updateAuthProfileStoreWithLock } from "./store.js";
 import type { AuthProfileCredential, AuthProfileStore } from "./types.js";
@@ -163,8 +164,9 @@ type AuthProfileStoreWithAccounts = AuthProfileStore & {
   accounts?: Record<string, StoredVirtualAccountRecord>;
 };
 
-/** Providers whose tier comes from a separate best-effort profile call that may transiently miss. */
-const TRANSIENT_PLAN_PROFILE_PROVIDERS = new Set(["anthropic", "google-antigravity"]);
+function hasTransientPlanProfile(provider: string): boolean {
+  return resolveProviderCapabilities(provider).transientPlanProfile;
+}
 
 function clearPersistedVirtualPlan(
   accounts: Record<string, StoredVirtualAccountRecord> | undefined,
@@ -237,8 +239,7 @@ export async function syncVirtualAccountPlanFromUsageSnapshot(
   const formattedPlan = rawPlan ? formatVirtualAccountPlanLabel(currentCred.provider, rawPlan) : undefined;
   const normalizedProvider = normalizeProviderId(currentCred.provider);
   const shouldClear =
-    isApi ||
-    (!formattedPlan && !TRANSIENT_PLAN_PROFILE_PROVIDERS.has(normalizedProvider) && !currentCred.display?.plan);
+    isApi || (!formattedPlan && !hasTransientPlanProfile(normalizedProvider) && !currentCred.display?.plan);
 
   const existingAccount = currentStore.accounts?.[profileId];
   const existingViaRef =

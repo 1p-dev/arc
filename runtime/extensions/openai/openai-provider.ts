@@ -10,6 +10,9 @@ import {
 import {
   createOpenAIAttributionHeadersWrapper,
   createOpenAIDefaultTransportWrapper,
+  createOpenAIResponsesContextManagementWrapper,
+  createOpenAIServiceTierWrapper,
+  resolveOpenAIServiceTier,
 } from "player-one/plugin-sdk/provider-stream";
 import { readOpenAIAccountLimit } from "./account-limit.js";
 import { buildOpenAIResponsesForward } from "./responses-forward.js";
@@ -72,8 +75,32 @@ export function buildOpenAIProvider(): ProviderPlugin {
     },
     capabilities: {
       providerFamily: "openai",
+      promptCachePolicy: "openai-responses",
+      supportsOpenAIWebSocketTransport: true,
     },
-    wrapStreamFn: (ctx) => createOpenAIAttributionHeadersWrapper(createOpenAIDefaultTransportWrapper(ctx.streamFn)),
+    prepareExtraParams: (ctx) => {
+      const transport = ctx.extraParams?.transport;
+      if (transport === "auto" || transport === "sse" || transport === "websocket") {
+        return ctx.extraParams;
+      }
+      return {
+        ...ctx.extraParams,
+        transport: "auto",
+      };
+    },
+    wrapStreamFn: (ctx) => {
+      let streamFn = ctx.streamFn;
+      const transport = ctx.extraParams?.transport;
+      if (transport !== "auto" && transport !== "sse" && transport !== "websocket") {
+        streamFn = createOpenAIDefaultTransportWrapper(streamFn);
+      }
+      streamFn = createOpenAIAttributionHeadersWrapper(streamFn);
+      const serviceTier = resolveOpenAIServiceTier(ctx.extraParams);
+      if (serviceTier) {
+        streamFn = createOpenAIServiceTierWrapper(streamFn, serviceTier);
+      }
+      return createOpenAIResponsesContextManagementWrapper(streamFn, ctx.extraParams);
+    },
     responsesForward: buildOpenAIResponsesForward(),
     // A spent plan window, read for the endpoint that forwards OpenAI's own wire (`account-limit.ts`).
     readAccountLimit: (ctx) => readOpenAIAccountLimit(ctx),

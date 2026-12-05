@@ -112,36 +112,63 @@ function syncExternalCliCredentialsForProvider(
   return true;
 }
 
+export type ExternalCliSyncSource = {
+  /** Key in `ExternalCliSyncOptions.readers` (for test injection). */
+  readerKey?: "codex" | "minimax";
+  profileId: string;
+  provider: string;
+  readCredentials: () => OAuthCredential | null;
+};
+
+let externalCliSyncSources: ExternalCliSyncSource[] | undefined;
+
+function getExternalCliSyncSources(): ExternalCliSyncSource[] {
+  // Initialise lazily so importing this module does not evaluate `./constants.js`
+  // exports at module-load time (tests such as provider-refresh.test.ts partially
+  // mock `./constants.js` with `{ log }` only).
+  externalCliSyncSources ??= [
+    {
+      readerKey: "minimax",
+      profileId: MINIMAX_CLI_PROFILE_ID,
+      provider: "minimax-portal",
+      readCredentials: () => readMiniMaxCliCredentialsCached({ ttlMs: EXTERNAL_CLI_SYNC_TTL_MS }),
+    },
+    {
+      readerKey: "codex",
+      profileId: OPENAI_CODEX_DEFAULT_PROFILE_ID,
+      provider: "openai-codex",
+      readCredentials: () => readCodexCliCredentialsCached({ ttlMs: EXTERNAL_CLI_SYNC_TTL_MS }),
+    },
+  ];
+  return externalCliSyncSources;
+}
+
+/** Register an external CLI credential sync source (e.g. from a provider extension). */
+export function registerExternalCliSyncSource(source: ExternalCliSyncSource): void {
+  const sources = getExternalCliSyncSources();
+  const existingIndex = sources.findIndex(
+    (entry) => entry.profileId === source.profileId && entry.provider === source.provider,
+  );
+  if (existingIndex >= 0) {
+    sources[existingIndex] = source;
+  } else {
+    sources.push(source);
+  }
+}
+
 /**
- * Sync OAuth credentials from external CLI tools (MiniMax CLI, Codex CLI)
- * into the store.
+ * Sync OAuth credentials from registered external CLI sources into the store.
  *
  * Returns true if any credentials were updated.
  */
 export function syncExternalCliCredentials(store: AuthProfileStore, options: ExternalCliSyncOptions = {}): boolean {
   let mutated = false;
 
-  if (
-    syncExternalCliCredentialsForProvider(
-      store,
-      MINIMAX_CLI_PROFILE_ID,
-      "minimax-portal",
-      options.readers?.minimax ?? (() => readMiniMaxCliCredentialsCached({ ttlMs: EXTERNAL_CLI_SYNC_TTL_MS })),
-      options,
-    )
-  ) {
-    mutated = true;
-  }
-  if (
-    syncExternalCliCredentialsForProvider(
-      store,
-      OPENAI_CODEX_DEFAULT_PROFILE_ID,
-      "openai-codex",
-      options.readers?.codex ?? (() => readCodexCliCredentialsCached({ ttlMs: EXTERNAL_CLI_SYNC_TTL_MS })),
-      options,
-    )
-  ) {
-    mutated = true;
+  for (const source of getExternalCliSyncSources()) {
+    const reader = (source.readerKey ? options.readers?.[source.readerKey] : undefined) ?? source.readCredentials;
+    if (syncExternalCliCredentialsForProvider(store, source.profileId, source.provider, reader, options)) {
+      mutated = true;
+    }
   }
 
   return mutated;
