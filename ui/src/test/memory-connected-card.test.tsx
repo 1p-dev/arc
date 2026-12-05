@@ -102,6 +102,11 @@ describe("a connected memory's card", () => {
     expect(within(open({ ...FOLD, use })).getByText(words)).toBeInTheDocument();
   });
 
+  it("links when-picked memories to the Memory Accounts page under Admin → Memory", () => {
+    const card = open({ ...FOLD, use: "when-picked" });
+    expect(within(card).getByRole("link", { name: "Memory Accounts" })).toHaveAttribute("href", "/admin/memory/accounts");
+  });
+
   it("warns once for each other way into the same space, with the step as given", () => {
     const card = open({
       ...FOLD,

@@ -117,7 +117,7 @@ describe("the known UI routes the servers answer 200 for (#9)", () => {
   });
 
   it("agrees with the app on a few concrete paths", () => {
-    for (const routed of ["/", "/chat/agent/main/aa/0f2c", "/admin/models/routing", "/settings/models", "/sidekick/view"]) {
+    for (const routed of ["/", "/chat/agent/main/aa/0f2c", "/admin/models/routing", "/admin/memory/accounts", "/settings/models", "/sidekick/view"]) {
       expect(routing.isKnownUiRoutePath(routed), routed).toBe(true);
     }
     for (const unknown of ["/this-path-does-not-exist-xyz123", "/v1/models", "/chatter", "/user/jane.doe"]) {

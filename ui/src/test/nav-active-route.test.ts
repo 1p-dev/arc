@@ -12,6 +12,8 @@ describe("active nav route", () => {
     expect(activeNavRoute(ADMIN_NAV, "/admin/branding")).toBe("/admin/branding");
     expect(activeNavRoute(ADMIN_NAV, "/admin/vault")).toBe("/admin/vault");
     expect(activeNavRoute(ADMIN_NAV, "/admin/engram/history")).toBe("/admin/engram");
+    expect(activeNavRoute(ADMIN_NAV, "/admin/memory/accounts")).toBe("/admin/memory/accounts");
+    expect(activeNavRoute(ADMIN_NAV, "/admin/memory")).toBe("/admin/memory");
     expect(activeNavRoute(ADMIN_NAV, "/admin/routing/effort")).toBe("/admin/routing");
     expect(activeNavRoute(ADMIN_NAV, "/admin/routing/other/images")).toBe("/admin/routing");
   });
@@ -23,6 +25,7 @@ describe("active nav route", () => {
     expect(openGroupForPath(ADMIN_NAV, "/admin/routing/effort")).toBe("admin-models");
     expect(openGroupForPath(ADMIN_NAV, "/admin/vault")).toBe("admin-security");
     expect(openGroupForPath(ADMIN_NAV, "/admin/fold")).toBe("admin-memory");
+    expect(openGroupForPath(ADMIN_NAV, "/admin/memory/accounts")).toBe("admin-memory");
     // Routing & Models sub-routes stay under AI Providers.
     expect(activeNavRoute(ADMIN_NAV, "/admin/routing/other/embeddings")).toBe("/admin/routing");
     expect(openGroupForPath(ADMIN_NAV, "/admin/routing/other/embeddings")).toBe("admin-models");

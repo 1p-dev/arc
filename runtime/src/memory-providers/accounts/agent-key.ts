@@ -39,7 +39,7 @@ export function agentKeyProblem(check: AgentKeyCheck): string | undefined {
     return (
       "that Vault item was not typed for this memory account, and adding the account sends it to the address you named. " +
       "Ask the operator for the key with a secret field in a form card, and add the account with the reference it gives within half an hour, " +
-      "or let them add it on the Accounts page"
+      "or let them add it on the Memory Accounts page"
     );
   }
   return undefined;

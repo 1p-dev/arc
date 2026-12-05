@@ -49,7 +49,7 @@ describe("admin search: the words people type", () => {
   it('"account" finds every account page, Accounts first', () => {
     const found = routes("account");
     expect(found[0]).toBe("/admin/accounts");
-    expect(found).toEqual(expect.arrayContaining(["/admin/user", "/admin/mcp", "/admin/connections"]));
+    expect(found).toEqual(expect.arrayContaining(["/admin/memory/accounts", "/admin/user", "/admin/mcp", "/admin/connections"]));
   });
 
   it('"machine" finds the machine and its host: Installation, Resources and Runtime', () => {
@@ -72,7 +72,8 @@ describe("admin search: the words people type", () => {
   it('"memory" finds the Memory section first, its pages, and the pages about memory elsewhere', () => {
     const found = routes("memory");
     expect(found[0]).toBe("/admin/memory");
-    expect(found).toEqual(expect.arrayContaining(["/admin/engram", "/admin/skills", "/admin/routing", "/admin/resources"]));
+    expect(found).toEqual(expect.arrayContaining(["/admin/memory/accounts", "/admin/engram", "/admin/skills", "/admin/routing", "/admin/resources"]));
+    expect(routes("memory accounts")[0]).toBe("/admin/memory/accounts");
   });
 
   it("forgives plurals, partial words, word order and a small typo", () => {
