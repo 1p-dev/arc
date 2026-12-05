@@ -120,30 +120,39 @@ export type ExternalCliSyncSource = {
   readCredentials: () => OAuthCredential | null;
 };
 
-const EXTERNAL_CLI_SYNC_SOURCES: ExternalCliSyncSource[] = [
-  {
-    readerKey: "minimax",
-    profileId: MINIMAX_CLI_PROFILE_ID,
-    provider: "minimax-portal",
-    readCredentials: () => readMiniMaxCliCredentialsCached({ ttlMs: EXTERNAL_CLI_SYNC_TTL_MS }),
-  },
-  {
-    readerKey: "codex",
-    profileId: OPENAI_CODEX_DEFAULT_PROFILE_ID,
-    provider: "openai-codex",
-    readCredentials: () => readCodexCliCredentialsCached({ ttlMs: EXTERNAL_CLI_SYNC_TTL_MS }),
-  },
-];
+let externalCliSyncSources: ExternalCliSyncSource[] | undefined;
+
+function getExternalCliSyncSources(): ExternalCliSyncSource[] {
+  // Initialise lazily so importing this module does not evaluate `./constants.js`
+  // exports at module-load time (tests such as provider-refresh.test.ts partially
+  // mock `./constants.js` with `{ log }` only).
+  externalCliSyncSources ??= [
+    {
+      readerKey: "minimax",
+      profileId: MINIMAX_CLI_PROFILE_ID,
+      provider: "minimax-portal",
+      readCredentials: () => readMiniMaxCliCredentialsCached({ ttlMs: EXTERNAL_CLI_SYNC_TTL_MS }),
+    },
+    {
+      readerKey: "codex",
+      profileId: OPENAI_CODEX_DEFAULT_PROFILE_ID,
+      provider: "openai-codex",
+      readCredentials: () => readCodexCliCredentialsCached({ ttlMs: EXTERNAL_CLI_SYNC_TTL_MS }),
+    },
+  ];
+  return externalCliSyncSources;
+}
 
 /** Register an external CLI credential sync source (e.g. from a provider extension). */
 export function registerExternalCliSyncSource(source: ExternalCliSyncSource): void {
-  const existingIndex = EXTERNAL_CLI_SYNC_SOURCES.findIndex(
+  const sources = getExternalCliSyncSources();
+  const existingIndex = sources.findIndex(
     (entry) => entry.profileId === source.profileId && entry.provider === source.provider,
   );
   if (existingIndex >= 0) {
-    EXTERNAL_CLI_SYNC_SOURCES[existingIndex] = source;
+    sources[existingIndex] = source;
   } else {
-    EXTERNAL_CLI_SYNC_SOURCES.push(source);
+    sources.push(source);
   }
 }
 
@@ -155,7 +164,7 @@ export function registerExternalCliSyncSource(source: ExternalCliSyncSource): vo
 export function syncExternalCliCredentials(store: AuthProfileStore, options: ExternalCliSyncOptions = {}): boolean {
   let mutated = false;
 
-  for (const source of EXTERNAL_CLI_SYNC_SOURCES) {
+  for (const source of getExternalCliSyncSources()) {
     const reader = (source.readerKey ? options.readers?.[source.readerKey] : undefined) ?? source.readCredentials;
     if (syncExternalCliCredentialsForProvider(store, source.profileId, source.provider, reader, options)) {
       mutated = true;
