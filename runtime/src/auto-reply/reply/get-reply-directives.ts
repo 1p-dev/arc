@@ -187,8 +187,7 @@ export async function resolveReplyDirectives(params: {
     triggerBodyNormalized,
     commandAuthorized,
   });
-  const nonUserTurn = isNonUserReplyTurn(ctx, opts);
-  const directivesDisabled = nonUserTurn || ctx.SenderIsApp === true || ctx.UiResponse !== undefined;
+  const directivesDisabled = isNonUserReplyTurn(ctx, opts) || ctx.UiResponse !== undefined;
   const allowTextCommands = directivesDisabled
     ? false
     : shouldHandleTextCommands({

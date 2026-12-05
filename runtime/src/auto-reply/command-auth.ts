@@ -21,11 +21,12 @@ export function isNonUserReplyProvider(provider?: string): boolean {
 }
 
 export function isNonUserReplyTurn(
-  ctx: Pick<MsgContext, "InputProvenance" | "Provider" | "Surface">,
+  ctx: Pick<MsgContext, "InputProvenance" | "Provider" | "Surface" | "SenderIsApp">,
   opts?: { isSentry?: boolean },
 ): boolean {
   return (
     opts?.isSentry === true ||
+    ctx.SenderIsApp === true ||
     !inputProvenanceAllowsCommands(ctx.InputProvenance) ||
     isNonUserReplyProvider(ctx.Provider) ||
     isNonUserReplyProvider(ctx.Surface)
@@ -563,7 +564,7 @@ export function resolveCommandAuthorization(params: {
   // An Arc app or any non-external_user turn (inter_session, internal_system,
   // remote_peer, cron/exec/heartbeat) is never a command's sender, a wildcard
   // `commands.allowFrom` included (T-1205).
-  if (ctx.SenderIsApp === true || isNonUserReplyTurn(ctx)) {
+  if (isNonUserReplyTurn(ctx)) {
     isAuthorizedSender = false;
   }
 

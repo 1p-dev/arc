@@ -2683,7 +2683,7 @@
           "exportName": "resolveCommandAuthorization",
           "kind": "function",
           "source": {
-            "line": 411,
+            "line": 412,
             "path": "src/auto-reply/command-auth.ts"
           }
         },
@@ -2881,7 +2881,7 @@
           "exportName": "CommandAuthorization",
           "kind": "type",
           "source": {
-            "line": 35,
+            "line": 36,
             "path": "src/auto-reply/command-auth.ts"
           }
         },
