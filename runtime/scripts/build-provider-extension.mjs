@@ -54,7 +54,9 @@ function readJsonFile(filePath, label) {
   try {
     raw = fs.readFileSync(filePath, "utf8");
   } catch (err) {
-    throw new Error(`Failed to read ${label} (${filePath}): ${err instanceof Error ? err.message : String(err)}`);
+    throw new Error(`Failed to read ${label} (${filePath}): ${err instanceof Error ? err.message : String(err)}`, {
+      cause: err,
+    });
   }
   try {
     const parsed = JSON.parse(raw);
@@ -63,7 +65,9 @@ function readJsonFile(filePath, label) {
     }
     return parsed;
   } catch (err) {
-    throw new Error(`Invalid JSON in ${label} (${filePath}): ${err instanceof Error ? err.message : String(err)}`);
+    throw new Error(`Invalid JSON in ${label} (${filePath}): ${err instanceof Error ? err.message : String(err)}`, {
+      cause: err,
+    });
   }
 }
 
@@ -279,7 +283,7 @@ export async function buildProviderExtension(options) {
     gateway,
     outDir: resolvedOutDir,
     files: ["1p.plugin.json", "index.mjs", "package.json"],
-    externalImports: [...externalImports].toSorted(),
+    externalImports: [...externalImports].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
     bundleBytes: bytes,
   };
 }

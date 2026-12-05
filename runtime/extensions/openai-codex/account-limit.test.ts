@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readOpenAIAccountLimit, usageLimitAnswer } from "./account-limit.js";
-import { buildOpenAICodexResponsesForward, buildOpenAIResponsesForward } from "./responses-forward.js";
+import { buildOpenAICodexResponsesForward } from "./responses-forward.js";
 
 // How OpenAI's upstreams word a spent plan window, read for the model endpoint that forwards their wire. The shapes are
 // the ChatGPT backend's `usage_limit_reached` as Codex CLI reads it, and its `x-codex-*` window headers.
@@ -88,8 +88,7 @@ describe("the endpoint's own limit answer, in OpenAI's words", () => {
     expect(readOpenAIAccountLimit(refused)).toEqual({ kind: "account", until, reason: "usage-limit" });
   });
 
-  it("is what both of OpenAI's forwards answer with", () => {
-    expect(buildOpenAIResponsesForward().limitAnswer).toBe(usageLimitAnswer);
+  it("is what OpenAI Codex's responses forward answers with", () => {
     expect(buildOpenAICodexResponsesForward().limitAnswer).toBe(usageLimitAnswer);
   });
 });

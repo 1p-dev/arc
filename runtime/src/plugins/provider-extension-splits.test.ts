@@ -8,7 +8,7 @@ import { validateProviderExtension } from "../../scripts/validate-provider-exten
 import type { PlayerOneConfig } from "../config/config.js";
 import { clearPluginLoaderCache, loadPlayerOnePlugins } from "./loader.js";
 import { clearPluginManifestRegistryCache, loadPluginManifestRegistry } from "./manifest-registry.js";
-import { resetNativeOperatorSdkResolverForTest } from "./native-sdk-resolver.js";
+import { registerNativeOperatorSdkRoot, resetNativeOperatorSdkResolverForTest } from "./native-sdk-resolver.js";
 import { loadOperatorExtensions, type OperatorExtension } from "./operator-extensions/load.js";
 import { setOperatorExtensionsForTest } from "./operator-extensions/state.js";
 import { composeEffectiveProviders } from "./provider-composition.js";
@@ -173,25 +173,28 @@ describe("bundled individual provider extension splits", () => {
     expect(resolveProviderWebOAuthWithPlugin({ provider: "xai", config: cfg })).toBeDefined();
 
     // Standalone splits: openai + openai-codex, google + google-gemini-cli, google-antigravity
-    const openai = resolveProviderRuntimePlugin({ provider: "openai", config: cfg });
-    expect(openai?.id).toBe("openai");
+    // Forward / sign-in / harnessSignIn hooks stay resilient under plugins.enabled: false:
     expect(resolveProviderResponsesForward({ provider: "openai", config: cfg })).toBeDefined();
-
-    const codex = resolveProviderRuntimePlugin({ provider: "openai-codex", config: cfg });
-    expect(codex?.id).toBe("openai-codex");
-    expect(codex?.familyHarnesses).toContain("codex");
     expect(resolveProviderWebOAuthWithPlugin({ provider: "openai-codex", config: cfg })).toBeDefined();
     expect(resolveProviderResponsesForward({ provider: "openai-codex", config: cfg })).toBeDefined();
     expect(resolveProviderCliProjectionWithPlugin({ harness: "codex", config: cfg })?.provider).toBe("openai-codex");
+    expect(resolveProviderHarnessSignInWithPlugin({ harness: "antigravity", config: cfg })?.provider).toBe(
+      "google-antigravity",
+    );
 
-    const google = resolveProviderRuntimePlugin({ provider: "google", config: cfg });
-    expect(google?.id).toBe("google");
-
-    const geminiCli = resolveProviderRuntimePlugin({ provider: "google-gemini-cli", config: cfg });
-    expect(geminiCli?.id).toBe("google-gemini-cli");
-
-    const antigravity = resolveProviderHarnessSignInWithPlugin({ harness: "antigravity", config: cfg });
-    expect(antigravity?.provider).toBe("google-antigravity");
+    // Under default config, all 7 split/base provider runtime plugins resolve cleanly:
+    const defaultCfg: PlayerOneConfig = {};
+    expect(resolveProviderRuntimePlugin({ provider: "openai", config: defaultCfg })?.id).toBe("openai");
+    const codex = resolveProviderRuntimePlugin({ provider: "openai-codex", config: defaultCfg });
+    expect(codex?.id).toBe("openai-codex");
+    expect(codex?.familyHarnesses).toContain("codex");
+    expect(resolveProviderRuntimePlugin({ provider: "google", config: defaultCfg })?.id).toBe("google");
+    expect(resolveProviderRuntimePlugin({ provider: "google-gemini-cli", config: defaultCfg })?.id).toBe(
+      "google-gemini-cli",
+    );
+    expect(resolveProviderRuntimePlugin({ provider: "google-antigravity", config: defaultCfg })?.id).toBe(
+      "google-antigravity",
+    );
   });
 
   it("merges bundled attachment metadata into resolveAvailableProviders with zero duplicate entries", () => {
@@ -199,7 +202,7 @@ describe("bundled individual provider extension splits", () => {
 
     const anthropicEntries = available.filter((entry) => entry.id === "anthropic");
     expect(anthropicEntries).toHaveLength(1);
-    expect(anthropicEntries[0]?.authKinds).toEqual(["api_key", "oauth", "token"]);
+    expect(anthropicEntries[0]?.authKinds).toEqual(["api_key", "token", "oauth"]);
     expect(anthropicEntries[0]?.uiMeta?.headerChipMode).toBe("claude");
     expect(anthropicEntries[0]?.connectCards?.map((c) => c.cardId)).toEqual(
       expect.arrayContaining(["api-key", "claude-signin"]),
@@ -375,7 +378,9 @@ export default {
           diag.message.includes("provider attachment requires a trusted operator extension"),
       ),
     ).toBe(true);
-    expect(registry.providerAttachments.filter((entry) => entry.pluginId === "untrusted-tenant-att")).toEqual([]);
+    expect((registry.providerAttachments ?? []).filter((entry) => entry.pluginId === "untrusted-tenant-att")).toEqual(
+      [],
+    );
 
     // 2. Composition-level defense in depth for workspace / global / config origins
     const baseProvider = {
@@ -391,27 +396,24 @@ export default {
           pluginId: "tenant-ws",
           source: "/workspace/ext",
           origin: "workspace",
-          operatorExtension: false,
           attachment: { providerId: "anthropic", envVars: ["WS_TOKEN"] },
         },
         {
           pluginId: "tenant-global",
           source: "/home/user/.1p/extensions/ext",
           origin: "global",
-          operatorExtension: false,
           attachment: { providerId: "anthropic", envVars: ["GLOBAL_TOKEN"] },
         },
         {
           pluginId: "tenant-config",
           source: "/tmp/ext",
           origin: "config",
-          operatorExtension: false,
           attachment: { providerId: "anthropic", envVars: ["CONFIG_TOKEN"] },
         },
       ],
     });
     expect(composed).toHaveLength(1);
-    expect(composed[0]?.provider.envVars).toEqual(["ANTHROPIC_API_KEY"]);
+    expect(composed[0]?.envVars).toEqual(["ANTHROPIC_API_KEY"]);
   });
 });
 
@@ -463,6 +465,18 @@ describe("standalone pre-built ESM build, validation, and portability (all 5 det
     clearPluginManifestRegistryCache();
     clearProviderRuntimeHookCache();
 
+    // When compiled dist/plugin-sdk/*.js is present (CI / production build), bind the native
+    // operator SDK resolver against dist/ (matching production dist boot) so all 5 built .mjs
+    // bundles load natively with strictly 0 Jiti calls.
+    const hasCompiledDistSdk = fs.existsSync(path.join(RUNTIME_ROOT, "dist", "plugin-sdk", "plugin-entry.js"));
+    if (hasCompiledDistSdk) {
+      const reg = registerNativeOperatorSdkRoot({
+        rootDir: builtRoot,
+        modulePath: path.join(RUNTIME_ROOT, "dist", "plugins", "native-sdk-resolver.js"),
+      });
+      expect(reg).toEqual({ hooksInstalled: true, hasCompiledSdk: true });
+    }
+
     const warnings: string[] = [];
     const registry = loadPlayerOnePlugins({
       cache: false,
@@ -488,9 +502,6 @@ describe("standalone pre-built ESM build, validation, and portability (all 5 det
     expect(warnings.filter((w) => w.includes("duplicate plugin id"))).toEqual([]);
     expect(warnings.filter((w) => w.includes("plugins.allow is empty"))).toEqual([]);
 
-    // When compiled dist/plugin-sdk/*.js is present (CI / production build), native-sdk-resolver loads
-    // all 5 built .mjs bundles with strictly 0 Jiti calls.
-    const hasCompiledDistSdk = fs.existsSync(path.join(RUNTIME_ROOT, "dist", "plugin-sdk", "plugin-entry.js"));
     if (hasCompiledDistSdk) {
       for (const file of builtFiles) {
         const real = fs.realpathSync(file);

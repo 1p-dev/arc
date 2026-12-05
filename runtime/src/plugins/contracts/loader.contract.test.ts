@@ -26,7 +26,10 @@ function resolveBundledManifestProviderPluginIds() {
 function resolveBundledManifestProviderDeclaringPluginIds() {
   return uniqueSortedStrings(
     loadPluginManifestRegistry({})
-      .plugins.filter((plugin) => plugin.origin === "bundled" && plugin.providers.length > 0)
+      .plugins.filter(
+        (plugin) =>
+          plugin.origin === "bundled" && (plugin.providers.length > 0 || (plugin.providerAttachments?.length ?? 0) > 0),
+      )
       .map((plugin) => plugin.id),
   );
 }

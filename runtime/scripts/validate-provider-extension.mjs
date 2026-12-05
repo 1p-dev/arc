@@ -25,6 +25,7 @@ const NODE_BUILTINS = new Set(
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_RUNTIME_ROOT = path.resolve(SCRIPT_DIR, "..");
+const compareStrings = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 function parseComparableSemver(version) {
   if (typeof version !== "string") {
@@ -247,7 +248,7 @@ function walkPackageTree(rootDir, strictRoot, errors) {
   const walk = (dir, depth) => {
     let names;
     try {
-      names = fs.readdirSync(dir).toSorted();
+      names = fs.readdirSync(dir).toSorted(compareStrings);
     } catch (err) {
       errors.push(
         `${path.relative(rootDir, dir) || "."}: unreadable (${err instanceof Error ? err.message : String(err)})`,
@@ -433,10 +434,10 @@ function scanCodeImports(rootDir, codeFiles, allFilesSet, allowedSdkSubpaths, er
   }
 
   const serializedBindings = Object.fromEntries(
-    [...importedBindingsBySpecifier.entries()].map(([spec, names]) => [spec, [...names].toSorted()]),
+    [...importedBindingsBySpecifier.entries()].map(([spec, names]) => [spec, [...names].toSorted(compareStrings)]),
   );
   return {
-    externalImports: [...externalImports].toSorted(),
+    externalImports: [...externalImports].toSorted(compareStrings),
     importedBindingsBySpecifier: serializedBindings,
   };
 }
@@ -649,7 +650,7 @@ function deepEqualJson(left, right) {
 }
 
 function normalizeMethodList(methods) {
-  return [...new Set((methods ?? []).map((m) => `${m.id}:${m.kind ?? "(no kind)"}`))].toSorted();
+  return [...new Set((methods ?? []).map((m) => `${m.id}:${m.kind ?? "(no kind)"}`))].toSorted(compareStrings);
 }
 
 function checkRuntimeParity(manifest, entryPaths, sdkDistDir, importedBindingsBySpecifier, errors) {
@@ -688,16 +689,18 @@ function checkRuntimeParity(manifest, entryPaths, sdkDistDir, importedBindingsBy
     );
   }
 
-  const manifestProviders = Array.isArray(manifest.providers) ? [...manifest.providers].toSorted() : [];
-  const runtimeProviders = captured.providers.map((p) => p.id).toSorted();
+  const manifestProviders = Array.isArray(manifest.providers) ? [...manifest.providers].toSorted(compareStrings) : [];
+  const runtimeProviders = captured.providers.map((p) => p.id).toSorted(compareStrings);
   if (!deepEqualJson(manifestProviders, runtimeProviders)) {
     errors.push(
       `providers parity mismatch: manifest=${JSON.stringify(manifestProviders)} vs runtime=${JSON.stringify(runtimeProviders)}`,
     );
   }
 
-  const manifestReplaces = Array.isArray(manifest.providerReplaces) ? [...manifest.providerReplaces].toSorted() : [];
-  const runtimeReplaces = captured.providerReplaces.map((p) => p.id).toSorted();
+  const manifestReplaces = Array.isArray(manifest.providerReplaces)
+    ? [...manifest.providerReplaces].toSorted(compareStrings)
+    : [];
+  const runtimeReplaces = captured.providerReplaces.map((p) => p.id).toSorted(compareStrings);
   if (!deepEqualJson(manifestReplaces, runtimeReplaces)) {
     errors.push(
       `providerReplaces parity mismatch: manifest=${JSON.stringify(manifestReplaces)} vs runtime=${JSON.stringify(runtimeReplaces)}`,
@@ -705,9 +708,9 @@ function checkRuntimeParity(manifest, entryPaths, sdkDistDir, importedBindingsBy
   }
 
   const manifestAttachments = Array.isArray(manifest.providerAttachments)
-    ? [...manifest.providerAttachments].toSorted()
+    ? [...manifest.providerAttachments].toSorted(compareStrings)
     : [];
-  const runtimeAttachments = captured.providerAttachments.map((a) => a.providerId).toSorted();
+  const runtimeAttachments = captured.providerAttachments.map((a) => a.providerId).toSorted(compareStrings);
   if (!deepEqualJson(manifestAttachments, runtimeAttachments)) {
     errors.push(
       `providerAttachments parity mismatch: manifest=${JSON.stringify(manifestAttachments)} vs runtime=${JSON.stringify(runtimeAttachments)}`,
@@ -769,15 +772,21 @@ function checkRuntimeParity(manifest, entryPaths, sdkDistDir, importedBindingsBy
     const targetChoices = choices.filter((c) => c && c.provider === targetId);
     const usesCanonicalMethods = targetChoices.every((c) => typeof c.method === "string");
     if (usesCanonicalMethods) {
-      const manifestMethods = [...new Set(targetChoices.map((c) => `${c.method}:${c.kind ?? "(no kind)"}`))].toSorted();
+      const manifestMethods = [...new Set(targetChoices.map((c) => `${c.method}:${c.kind ?? "(no kind)"}`))].toSorted(
+        compareStrings,
+      );
       if (!deepEqualJson(manifestMethods, runtimeMethods)) {
         errors.push(
           `providerAuthChoices parity mismatch for "${targetId}": manifest=${JSON.stringify(manifestMethods)} vs runtime=${JSON.stringify(runtimeMethods)}`,
         );
       }
     } else {
-      const manifestKinds = [...new Set(targetChoices.map((c) => c.authKind ?? c.kind).filter(Boolean))].toSorted();
-      const runtimeKinds = [...new Set((entry.methods ?? []).map((m) => m.kind).filter(Boolean))].toSorted();
+      const manifestKinds = [...new Set(targetChoices.map((c) => c.authKind ?? c.kind).filter(Boolean))].toSorted(
+        compareStrings,
+      );
+      const runtimeKinds = [...new Set((entry.methods ?? []).map((m) => m.kind).filter(Boolean))].toSorted(
+        compareStrings,
+      );
       if (!deepEqualJson(manifestKinds, runtimeKinds)) {
         errors.push(
           `providerAuthChoices kinds parity mismatch for "${targetId}": manifest=${JSON.stringify(manifestKinds)} vs runtime=${JSON.stringify(runtimeKinds)}`,
