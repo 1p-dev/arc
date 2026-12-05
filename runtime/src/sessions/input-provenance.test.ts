@@ -163,15 +163,51 @@ describe("whose text may be a command (#773)", () => {
     expect(inputProvenanceAllowsCommands({ kind: "external_user", sourceChannel: "webchat" })).toBe(true);
   });
 
-  // #770: a flow is platform input, not a peer: named as the flow's, it keeps
-  // the answer it had when it defaulted to the operator's.
-  it("keeps today's answer for a flow's message, which is not a peer", () => {
+  // T-1205: non-external_user turns (inter_session, internal_system, cron,
+  // scheduledJobs, non-user origins) never act as operator slash commands or
+  // inline directives, even when stamped with origin: "operator".
+  it("answers no for inter_session, internal_system, flows, cron/hook/api/remote origins, and scheduledJobs", () => {
+    expect(
+      inputProvenanceAllowsCommands({
+        kind: "inter_session",
+        sourceSessionKey: "agent:main:subagent:worker",
+        sourceTool: "teammate",
+        origin: "operator",
+      }),
+    ).toBe(false);
+    expect(
+      inputProvenanceAllowsCommands({
+        kind: "internal_system",
+        sourceTool: "timer",
+        origin: "operator",
+      }),
+    ).toBe(false);
     expect(
       inputProvenanceAllowsCommands({
         kind: "internal_system",
         sourceChannel: "flow",
         flow: { name: "Daily digest", runId: "run-7" },
       }),
+    ).toBe(false);
+    expect(inputProvenanceAllowsCommands({ kind: "external_user", origin: "cron" })).toBe(false);
+    expect(inputProvenanceAllowsCommands({ kind: "external_user", origin: "hook" })).toBe(false);
+    expect(inputProvenanceAllowsCommands({ kind: "external_user", origin: "api" })).toBe(false);
+    expect(inputProvenanceAllowsCommands({ kind: "external_user", origin: "remote" })).toBe(false);
+    expect(
+      inputProvenanceAllowsCommands({
+        kind: "external_user",
+        sourceChannel: "webchat",
+        scheduledJobs: ["job-1"],
+      }),
+    ).toBe(false);
+  });
+
+  it("still answers yes for an owner Arc app and authentic external_user channel turns", () => {
+    expect(
+      inputProvenanceAllowsCommands({ kind: "external_user", sourceChannel: "arc-app", origin: "operator" }),
+    ).toBe(true);
+    expect(
+      inputProvenanceAllowsCommands({ kind: "external_user", sourceChannel: "telegram", origin: "operator" }),
     ).toBe(true);
   });
 });
