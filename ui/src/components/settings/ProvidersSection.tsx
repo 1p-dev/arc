@@ -407,7 +407,7 @@ const PROVIDERS_ASSIST_DEF = defineAssist({
     "logo, name, concise tag, abnormal status pill (Off, Signed out, Cooling, Router unreachable, Finish setup, Not " +
     "serving, or Disabled in CLIProxyAPI), billing chip, and weekly usage bar. Clicking any row opens the floating " +
     "two-column Account Detail modal with every action, inline rename, Usage, Used for switches, Agent access, Billing, " +
-    "and facts. Connected routers appear in a compact Routers block at the bottom with Open Management, Sync, and " +
+    "and facts. Connected routers appear in a compact Routers block at the top with Open Management, Sync, and " +
     "Settings (address, keys, unpinned pool toggle, and Disconnect).",
   skills: ["ui-providers"],
   panel: {
@@ -751,7 +751,7 @@ export function ProvidersSection({
   }, [fetchProviders]);
 
   // Split connected router infrastructure rows (`cliproxy:default`, shown in the
-  // compact Routers block at the bottom) from actual routable accounts in pools.
+  // compact Routers block at the top) from actual routable accounts in pools.
   const routerConnections = useMemo(
     () => providers.filter((row) => isRouterConnectionRow(row)),
     [providers],
@@ -2164,6 +2164,18 @@ export function ProvidersSection({
         />
       ) : null}
 
+      {/* Compact Routers connection block at top (only when a router is connected) */}
+      {!loading && routerConnectionCards.length > 0 ? (
+        <RoutersConnectionBlock
+          routers={routerConnectionCards}
+          onSync={(routerId) => {
+            const target = routerConnections.find((r) => r.id === routerId);
+            if (target) void handleSyncRouter(target, { fromRow: true });
+          }}
+          onOpenSettings={(routerId) => openDetail(routerId)}
+        />
+      ) : null}
+
       {/* Pool selector tabs (hidden when only Default Pool exists — zero pool clutter) */}
       {!loading && !embedded && providers.length > 0 ? (
         <PoolHeaderStrip
@@ -2246,7 +2258,7 @@ export function ProvidersSection({
         <div className="rounded-2xl border border-dashed border-border bg-card/50 px-6 py-6 text-center text-xs text-muted-foreground">
           {accountFilter !== "all"
             ? "No accounts match this filter."
-            : "No individual accounts synced yet. Sync your router below or add an account."}
+            : "No individual accounts synced yet. Sync your router above or add an account."}
         </div>
       ) : (
         <div className="space-y-3">
@@ -2264,18 +2276,6 @@ export function ProvidersSection({
           />
         </div>
       )}
-
-      {/* Compact Routers connection block at bottom */}
-      {!loading && routerConnectionCards.length > 0 ? (
-        <RoutersConnectionBlock
-          routers={routerConnectionCards}
-          onSync={(routerId) => {
-            const target = routerConnections.find((r) => r.id === routerId);
-            if (target) void handleSyncRouter(target, { fromRow: true });
-          }}
-          onOpenSettings={(routerId) => openDetail(routerId)}
-        />
-      ) : null}
 
       {/* Pool create / settings modal */}
       <PoolSettingsModal

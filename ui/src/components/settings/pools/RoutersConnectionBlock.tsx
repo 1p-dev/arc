@@ -186,7 +186,7 @@ function RouterCard({
 }
 
 /**
- * Compact Routers connection section shown at the bottom of Admin > Accounts & Pools.
+ * Compact Routers connection section shown at the top of Admin > Accounts & Pools.
  */
 export function RoutersConnectionBlock({
   routers,
@@ -200,13 +200,13 @@ export function RoutersConnectionBlock({
   if (routers.length === 0) return null;
 
   return (
-    <section aria-labelledby="accounts-routers-heading" className="space-y-2.5 pt-2" data-routers-section>
+    <section aria-labelledby="accounts-routers-heading" className="space-y-2.5 pb-1" data-routers-section>
       <div className="flex items-baseline justify-between gap-2">
         <h3 id="accounts-routers-heading" className="text-sm font-semibold text-foreground">
           Routers
         </h3>
         <span className="text-xs text-muted-foreground">
-          Accounts behind a router appear in the list above
+          Accounts behind a router appear in the list below
         </span>
       </div>
       <div className="space-y-2">
