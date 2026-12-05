@@ -153,23 +153,26 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
   let prevConfigPath: string | undefined;
   let prevStateDir: string | undefined;
 
-const stubCliProxyAdapter: VirtualAccountAdapter = {
-  id: "cliproxy",
-  listAccounts: async () => [],
-  nameAccounts: async () => ({ ok: true, results: [] }),
-  prepareRequest: () => null,
-  fetchAccountUsage: async () => ({ provider: "cliproxy", displayName: "CLIProxyAPI", windows: [] }),
-  classifyError: () => ({
-    kind: "upstream_error",
-    retryable: false,
-    reason: "test",
-    trace: { connectionProfileId: "cliproxy:default", status: 500 },
-  }),
-  connectionHealth: () => ({ healthy: true }),
-};
+function makeStubAdapter(id: string): VirtualAccountAdapter {
+  return {
+    id,
+    listAccounts: async () => [],
+    nameAccounts: async () => ({ ok: true, results: [] }),
+    prepareRequest: () => null,
+    fetchAccountUsage: async () => ({ provider: id, displayName: id, windows: [] }),
+    classifyError: () => ({
+      kind: "upstream_error",
+      retryable: false,
+      reason: "test",
+      trace: { connectionProfileId: `${id}:default`, status: 500 },
+    }),
+    connectionHealth: () => ({ healthy: true }),
+  };
+}
 
   beforeEach(() => {
-    registerVirtualAccountAdapter(stubCliProxyAdapter);
+    registerVirtualAccountAdapter(makeStubAdapter("cliproxy"));
+    registerVirtualAccountAdapter(makeStubAdapter("other-router"));
     prevSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
     prevConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
     prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
