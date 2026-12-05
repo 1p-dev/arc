@@ -175,9 +175,9 @@ describe("whose text may be a command (#773)", () => {
         origin: "operator",
       }),
     ).toBe(false);
-    expect(
-      inputProvenanceAllowsCommands({ kind: "internal_system", sourceTool: "timer", origin: "operator" }),
-    ).toBe(false);
+    expect(inputProvenanceAllowsCommands({ kind: "internal_system", sourceTool: "timer", origin: "operator" })).toBe(
+      false,
+    );
     expect(
       inputProvenanceAllowsCommands({
         kind: "internal_system",
@@ -195,9 +195,9 @@ describe("whose text may be a command (#773)", () => {
   });
 
   it("still answers yes for an owner Arc app and authentic external_user channel turns", () => {
-    expect(
-      inputProvenanceAllowsCommands({ kind: "external_user", sourceChannel: "arc-app", origin: "operator" }),
-    ).toBe(true);
+    expect(inputProvenanceAllowsCommands({ kind: "external_user", sourceChannel: "arc-app", origin: "operator" })).toBe(
+      true,
+    );
     expect(
       inputProvenanceAllowsCommands({ kind: "external_user", sourceChannel: "telegram", origin: "operator" }),
     ).toBe(true);
