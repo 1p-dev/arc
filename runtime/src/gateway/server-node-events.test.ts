@@ -77,6 +77,7 @@ vi.mock("./session-utils.js", async (importOriginal) => ({
   })),
 }));
 
+import { resolveAttemptPromptOptions } from "../agents/pi-embedded-runner/run/attempt-prompt-isolation.js";
 import { deliverSystemSessionInput } from "../agents/session-input/system-delivery.js";
 import type { CliDeps } from "../cli/deps.js";
 import { agentCommand } from "../commands/agent.js";
@@ -85,6 +86,7 @@ import { loadConfig } from "../config/config.js";
 import { updateSessionStoreKeys } from "../config/sessions.js";
 import { registerApnsRegistration } from "../infra/push-apns.js";
 import { hashCommandText } from "../infra/redact-command-text.js";
+import { inputProvenanceAllowsCommands } from "../sessions/input-provenance.js";
 import type { NodeEventContext } from "./server-node-events-types.js";
 import { handleNodeEvent } from "./server-node-events.js";
 import { loadSessionEntry } from "./session-utils.js";
@@ -919,6 +921,46 @@ describe("agent request events", () => {
     expect(opts.runId).toBe("sid-current");
     expect(opts.sessionId).toBeUndefined();
   });
+
+  it.each([
+    [
+      "mid-sentence relayed error prose",
+      "To use it for this chat, pick it with /model openai/gpt-6.2-sol@openai:default. To let Arc use it automatically, switch Chat on under Admin → Accounts.",
+    ],
+    ["line-start model directive", "/model openai/gpt-6.2-sol@openai:default summarize this shared note"],
+  ])(
+    "stamps non-command provenance and disables inline directive parsing on %s (T-1205 P1)",
+    async (_label, sharedText) => {
+      await handleNodeEvent(buildCtx(), "node-ios-share", {
+        event: "agent.request",
+        payloadJSON: JSON.stringify({
+          message: sharedText,
+          sessionKey: "agent:main:main",
+        }),
+      });
+
+      expect(agentCommandMock).toHaveBeenCalledTimes(1);
+      const [opts] = agentCommandMock.mock.calls[0] ?? [];
+      expect(opts).toMatchObject({
+        message: sharedText,
+        sessionKey: "agent:main:main",
+        messageChannel: "node",
+        senderIsOwner: false,
+        allowModelOverride: false,
+        parseInlineDirectives: false,
+        inputProvenance: {
+          kind: "internal_system",
+          sourceChannel: "node",
+          sourceTool: "gateway.node.agent.request",
+          origin: "api",
+        },
+      });
+      expect(inputProvenanceAllowsCommands(opts.inputProvenance)).toBe(false);
+      expect(resolveAttemptPromptOptions({ inputProvenance: opts.inputProvenance, images: [] })).toEqual({
+        expandPromptTemplates: false,
+      });
+    },
+  );
 });
 
 describe("place events from a Sidekick phone", () => {

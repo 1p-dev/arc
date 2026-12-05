@@ -124,9 +124,23 @@ describe("gateway server hooks", () => {
       expect(agentEvents.some((e) => e.includes("Hook Email: done"))).toBe(true);
       const firstCall = (cronIsolatedRun.mock.calls[0] as unknown[] | undefined)?.[0] as {
         deliveryContract?: string;
+        messageOrigin?: string;
+        inputProvenance?: {
+          kind?: string;
+          sourceChannel?: string;
+          sourceTool?: string;
+          origin?: string;
+        };
         job?: { payload?: { externalContentSource?: string } };
       };
       expect(firstCall?.deliveryContract).toBe("shared");
+      expect(firstCall?.messageOrigin).toBe("hook");
+      expect(firstCall?.inputProvenance).toEqual({
+        kind: "internal_system",
+        sourceChannel: "hook",
+        sourceTool: "gateway.hooks.agent",
+        origin: "hook",
+      });
       expect(firstCall?.job?.payload?.externalContentSource).toBe("webhook");
       drainSystemEvents(resolveMainKey());
 
