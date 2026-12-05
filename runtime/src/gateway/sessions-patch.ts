@@ -71,7 +71,7 @@ import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js
 import { normalizeSendPolicy } from "../sessions/send-policy.js";
 import { parseSessionLabel } from "../sessions/session-label.js";
 import { stampEntryLineage } from "../sessions/session-lineage-stamp.js";
-import { leadKeyOf, type SessionLineage } from "../sessions/session-lineage.js";
+import { isInitialSpawnAttachLineage, leadKeyOf, type SessionLineage } from "../sessions/session-lineage.js";
 import { diffSessionSettings, type SessionSettingsDelta } from "../sessions/settings-change.js";
 import { spawnChatDescription } from "../sessions/spawn-chat-identity.js";
 import { normalizeScheduledJobs, normalizeScheduledJobsCarrier } from "../sessions/turn-scheduled-jobs.js";
@@ -996,7 +996,6 @@ export async function applySessionsPatchToStore(params: {
       const isInitialSpawnedByAttach =
         existing !== undefined &&
         patchedSpawnedBy !== undefined &&
-        !existing.spawnedBy &&
         !existing.acp &&
         !existing.poolId &&
         !existing.poolAssignedBy &&
@@ -1004,12 +1003,11 @@ export async function applySessionsPatchToStore(params: {
         !existing.totalTokens &&
         !existing.inputTokens &&
         !existing.outputTokens &&
-        (!existing.reportsTo || existing.reportsTo === patchedSpawnedBy) &&
-        (existing.parentSessionKey === patchedSpawnedBy ||
-          (isSubagentSessionKey(storeKey) &&
-            !existing.parentSessionKey &&
-            typeof existing.spawnDepth === "number" &&
-            existing.spawnDepth >= 1));
+        isInitialSpawnAttachLineage({
+          existing,
+          patchedSpawnedBy,
+          allowSubagentDepthWithoutParent: isSubagentSessionKey(storeKey),
+        });
       const isNewChildWithParentage = (!existing || isInitialSpawnedByAttach) && Boolean(parentKey);
       let verifiedInherited = false;
       if (
