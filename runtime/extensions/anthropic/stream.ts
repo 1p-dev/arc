@@ -114,7 +114,9 @@ export function createAnthropicApiBetaHeadersWrapper(
     const native1m = requestedContext1m && hasNative1mContext(model);
     const effectiveBetas = native1m ? betas.filter((beta) => beta !== ANTHROPIC_CONTEXT_1M_BETA) : betas;
     if (native1m) {
-      onWarn?.(`ignoring ${ANTHROPIC_CONTEXT_1M_BETA} for ${model.provider}/${model.id}; 1M context is native by default`);
+      onWarn?.(
+        `ignoring ${ANTHROPIC_CONTEXT_1M_BETA} for ${model.provider}/${model.id}; 1M context is native by default`,
+      );
     }
     if (effectiveBetas.length === 0) {
       return underlying(model, context, options);

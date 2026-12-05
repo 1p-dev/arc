@@ -4,6 +4,7 @@ import { streamSimple } from "@earendil-works/pi-ai/compat";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { Type } from "@sinclair/typebox";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createAnthropicSystemRoleMessagesWrapper } from "../../../../extensions/anthropic/stream.js";
 import { realCatalogue } from "../../../../test/helpers/models.js";
 import { buildSystemEntryMessage } from "../../../sessions/system-entry.js";
 import { buildTeamChatGuidanceSystemEntry, type TeamChatRecord } from "../../../sessions/team-chat.js";
@@ -13,7 +14,6 @@ import { sanitizeToolUseResultPairing } from "../../session-transcript-repair.js
 import { SYSTEM_MESSAGE_MODEL_EXPLANATION } from "../../system-message-context.js";
 import { sanitizeToolCallIdsForCloudCodeAssist } from "../../tool-call-id.js";
 import { resolveTranscriptPolicy, type TranscriptPolicy } from "../../transcript-policy.js";
-import { createAnthropicSystemRoleMessagesWrapper } from "../../../../extensions/anthropic/stream.js";
 import { createAnthropicEffortWrapper } from "../anthropic-stream-wrappers.js";
 import { sanitizeSessionHistory } from "../google.js";
 import { limitHistoryTurns } from "../history.js";

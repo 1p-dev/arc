@@ -2,10 +2,7 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context, Model, ProviderHeaders } from "@earendil-works/pi-ai";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
-import {
-  createOpenRouterSystemCacheWrapper,
-  createOpenRouterWrapper,
-} from "../../../extensions/openrouter/stream.js";
+import { createOpenRouterSystemCacheWrapper, createOpenRouterWrapper } from "../../../extensions/openrouter/stream.js";
 import { applyExtraParamsToAgent } from "./extra-params.js";
 import {
   appliesAnthropicNativeCacheControl,

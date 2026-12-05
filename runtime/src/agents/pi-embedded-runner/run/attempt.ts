@@ -3190,10 +3190,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         // transports below, which do not pass through the API registry's seam.
         activeSession.agent.streamFunction = withRequestContractStream(ollamaStreamFn);
         ensureCustomApiRegistered(params.model.api, ollamaStreamFn);
-      } else if (
-        params.model.api === "openai-responses" &&
-        attemptProviderCaps.supportsOpenAIWebSocketTransport
-      ) {
+      } else if (params.model.api === "openai-responses" && attemptProviderCaps.supportsOpenAIWebSocketTransport) {
         // pi 0.82: the credential store no longer exposes getApiKey; read the
         // stored (auth-profile-injected) credential and use its api key.
         const wsCredential = await params.authStorage.read(params.provider); // secret-scan-ok: store read, no literal

@@ -74,8 +74,9 @@ function findBundledProvider(provider: string) {
 
 beforeEach(() => {
   extraParamsTesting.setProviderRuntimeDepsForTest({
-    prepareProviderExtraParams: (params) => findBundledProvider(params.provider)?.prepareExtraParams?.(params.context),
-    wrapProviderStreamFn: (params) => findBundledProvider(params.provider)?.wrapStreamFn?.(params.context),
+    prepareProviderExtraParams: (params) =>
+      findBundledProvider(params.provider)?.prepareExtraParams?.(params.context) ?? undefined,
+    wrapProviderStreamFn: (params) => findBundledProvider(params.provider)?.wrapStreamFn?.(params.context) ?? undefined,
     resolveProviderMessagesForward: (params) => findBundledProvider(params.provider)?.messagesForward,
   });
   providerCapabilitiesTesting.setResolveProviderCapabilitiesWithPluginForTest(

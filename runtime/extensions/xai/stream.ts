@@ -17,6 +17,9 @@ import {
   streamSimple,
   streamWithPayloadPatch,
 } from "player-one/plugin-sdk/provider-stream";
+import { createSubsystemLogger } from "player-one/plugin-sdk/runtime-env";
+
+const log = createSubsystemLogger("xai/responses-fallback");
 
 const XAI_CONVERSATION_ID_HEADER = "x-grok-conv-id";
 
@@ -126,7 +129,8 @@ export function createXaiResponsesFallbackWrapper(
             first = false;
             if (isRefusedBeforeOutput(event)) {
               refusedProfiles.add(profile);
-              params?.onWarn?.(
+              const warn = params?.onWarn ?? ((message: string) => log.warn(message));
+              warn(
                 `xAI Responses refused auth profile ${profile} before any output (HTTP 403); ` +
                   "using Chat Completions for it until the gateway restarts",
               );

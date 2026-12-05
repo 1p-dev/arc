@@ -156,8 +156,7 @@ export function syncExternalCliCredentials(store: AuthProfileStore, options: Ext
   let mutated = false;
 
   for (const source of EXTERNAL_CLI_SYNC_SOURCES) {
-    const reader =
-      (source.readerKey ? options.readers?.[source.readerKey] : undefined) ?? source.readCredentials;
+    const reader = (source.readerKey ? options.readers?.[source.readerKey] : undefined) ?? source.readCredentials;
     if (syncExternalCliCredentialsForProvider(store, source.profileId, source.provider, reader, options)) {
       mutated = true;
     }

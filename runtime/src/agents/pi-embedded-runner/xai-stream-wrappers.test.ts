@@ -1,8 +1,8 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context, Model, ProviderHeaders } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
-import { curatedEffortSpec } from "../../catalog/curated-models.js";
 import { createXaiEffortWrapper, createXaiPromptCacheAffinityWrapper } from "../../../extensions/xai/stream.js";
+import { curatedEffortSpec } from "../../catalog/curated-models.js";
 
 function captureWrappedHeaders(params: {
   api?: "openai-completions" | "openai-responses";

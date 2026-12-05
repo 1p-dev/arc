@@ -157,5 +157,7 @@ export function resolvePromptCacheLifetime(route: PromptCacheRoute): PromptCache
   if (!isInterimAnthropicMessagesCuratedModel(route.provider, route.api, route.modelId)) {
     return "unknown";
   }
-  return resolveExplicitGenericAnthropicCacheRetention(route.requestParams) === "none" ? "unknown" : CLAUDE_TTL_MS["5m"];
+  return resolveExplicitGenericAnthropicCacheRetention(route.requestParams) === "none"
+    ? "unknown"
+    : CLAUDE_TTL_MS["5m"];
 }

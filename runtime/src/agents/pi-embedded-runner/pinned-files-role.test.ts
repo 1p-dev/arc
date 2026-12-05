@@ -1,10 +1,10 @@
 import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context, Model } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
+import { createAnthropicSystemRoleMessagesWrapper } from "../../../extensions/anthropic/stream.js";
 import { buildSystemEntryMessage } from "../../sessions/system-entry.js";
 import { buildManagerStopNotice } from "../session-branch-halt.js";
 import { finalizeSystemMessagesForModel } from "../system-message-context.js";
-import { createAnthropicSystemRoleMessagesWrapper } from "../../../extensions/anthropic/stream.js";
 import { buildPinnedFilesEntry, PINNED_FILES_HEADER } from "./pinned-files-context.js";
 import { buildAgentTurnContextEntry } from "./trailing-model-context.js";
 

@@ -1,12 +1,12 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context, Model } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
-import { curatedSystemRoleMessages } from "../../catalog/curated-models.js";
-import { SYSTEM_ENTRY_WIRE_STAMP } from "../system-message-context.js";
 import {
   createAnthropicSystemRoleMessagesWrapper,
   promoteTaggedAnthropicSystemRoleMessages,
 } from "../../../extensions/anthropic/stream.js";
+import { curatedSystemRoleMessages } from "../../catalog/curated-models.js";
+import { SYSTEM_ENTRY_WIRE_STAMP } from "../system-message-context.js";
 
 type PayloadMessage = { role: string; content: unknown };
 
