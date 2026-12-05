@@ -16,13 +16,16 @@
  *     lookup and one refusal, `namedRowOf` and `needsOkRefusal`);
  *   - any other row used only when picked (its account kept out but unable to
  *     bill, the model blocked, a row offered only on purpose): the same gate as an agent's pin
- *     (agents/agent-model-choice.ts). With the operator's switch "Agents can ask
- *     to use models outside routing" off, refused. With it on, the call goes
- *     when the operator's recorded words name the model (with the billing
- *     warning) or when their yes on a card waits for it (spent by this call),
- *     and otherwise it is refused with the way to ask:
- *     `models(action=ask_pin, model, kind, reason)`, whose card's yes covers
- *     one call within 30 minutes.
+ *     (agents/agent-model-choice.ts), except that for non-chat one-off calls
+ *     (which have no chat model picker; Frank, 2026-12-05,
+ *     D-1205-non-chat-explicit-pick) the operator's recorded words naming the
+ *     model or provider are honoured even while "Agents can ask to use models
+ *     outside routing" is off. Turned-off models/accounts (`off`) and paying
+ *     accounts awaiting `providers(action=use_for)` (`bills`) remain strictly
+ *     refused before reaching this branch. Without recorded operator words:
+ *     refused when the switch is off; when on, goes ahead if their yes on a
+ *     card waits for it (spent by this call), otherwise refused with
+ *     `models(action=ask_pin, model, kind, reason)`.
  * Every refusal for a row used only when picked ends with how to make it easy
  * next time: add it to the kind's list.
  *
@@ -49,7 +52,7 @@ import {
   turnedOffRefusal,
 } from "./routing/kind-resolver.js";
 import { kindAccountFacts } from "./routing/kind-sources.js";
-import { isRoutingStoreReadable, readAgentsMayAskOutsideRouting, redeemModelPinGrant } from "./routing/store.js";
+import { isRoutingStoreReadable, redeemModelPinGrant } from "./routing/store.js";
 import { outsideRoutingSwitchOffRefusal, outsideRoutingWarning } from "./tools/routing-row-words.js";
 
 /** The gate's answer: the call goes (with the billing warning when it is outside routing), or it is refused. */
@@ -166,16 +169,13 @@ export async function decideOneCallModel(params: {
   if (found.state === "bills") {
     return { go: false, message: oneCallBillingRefusal(kind, found.row) };
   }
-  if (!readAgentsMayAskOutsideRouting()) {
-    return {
-      go: false,
-      message: `${outsideRoutingSwitchOffRefusal(`${key} for ${useWords(kind)}`, { page: LISTED_KIND_PAGES[kind] })} ${oneCallNextTime(kind, key)}`,
-    };
-  }
   const slash = key.indexOf("/");
   const provider = slash > 0 ? key.slice(0, slash) : found.row.row.provider;
   const model = slash > 0 ? key.slice(slash + 1) : undefined;
   // Only this branch reads the operator's words, so only it loads that gate (agent-model-choice.runtime.ts).
+  // Non-chat one-off calls have no chat model picker, so an explicit operator pick (`told`) is honoured even while
+  // "Agents can ask to use models outside routing" is off (D-1205-non-chat-explicit-pick); `off` and `bills` rows
+  // were already refused above.
   const { resolveAgentModelChoice } = await import("./agent-model-choice.runtime.js");
   const choice = await resolveAgentModelChoice({
     provider,
@@ -183,6 +183,7 @@ export async function decideOneCallModel(params: {
     names: params.names ?? [],
     routable: false,
     caller: params.caller,
+    honourExplicitPickWhenSwitchOff: true,
   });
   const warning = outsideRoutingWarning({
     subject: key,

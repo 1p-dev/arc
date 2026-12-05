@@ -144,9 +144,15 @@ export async function resolveAgentModelChoice(params: {
   caller: AgentModelChoiceCaller;
   /** The source the agent cites: `message`, `pins`, or left out for both; anything else asks on the card. */
   instruction?: string;
+  /**
+   * Non-chat one-off calls (no chat model picker): check the operator's recorded words even while
+   * "Agents can ask to use models outside routing" is off, and honour an explicit pick (`told`).
+   */
+  honourExplicitPickWhenSwitchOff?: boolean;
 }): Promise<AgentModelChoiceResult> {
   const agentsMayAsk = readAgentsMayAskOutsideRouting();
-  if (params.routable || !agentsMayAsk) {
+  const honourWhenOff = params.honourExplicitPickWhenSwitchOff === true;
+  if (params.routable || (!agentsMayAsk && !honourWhenOff)) {
     return {
       outcome: decideAgentModelChoice({ routable: params.routable, agentsMayAsk, told: false }),
       agentsMayAsk,
@@ -163,7 +169,12 @@ export async function resolveAgentModelChoice(params: {
       instructionNamesModel({ text: read.text, provider: params.provider, model: params.model, names: params.names })
     ) {
       return {
-        outcome: decideAgentModelChoice({ routable: false, agentsMayAsk, told: true }),
+        outcome: decideAgentModelChoice({
+          routable: false,
+          agentsMayAsk,
+          told: true,
+          ...(honourWhenOff ? { honourExplicitPickWhenSwitchOff: true } : {}),
+        }),
         agentsMayAsk,
         toldBy: read.where,
       };
@@ -171,7 +182,12 @@ export async function resolveAgentModelChoice(params: {
     notTold.push(`${read.where} does not name it`);
   }
   return {
-    outcome: decideAgentModelChoice({ routable: false, agentsMayAsk, told: false }),
+    outcome: decideAgentModelChoice({
+      routable: false,
+      agentsMayAsk,
+      told: false,
+      ...(honourWhenOff ? { honourExplicitPickWhenSwitchOff: true } : {}),
+    }),
     agentsMayAsk,
     notTold: notTold.join("; "),
   };

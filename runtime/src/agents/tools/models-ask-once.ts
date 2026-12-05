@@ -124,6 +124,7 @@ export async function executeAskOnce(params: {
     routable: false,
     caller: { runId: params.operatorDeviceTurn?.runId ?? undefined, sessionKey: params.sessionKey },
     ...(params.instruction ? { instruction: params.instruction } : {}),
+    honourExplicitPickWhenSwitchOff: true,
   });
   const nextTime = oneCallNextTime(kind, row.key);
   if (choice.outcome === "refused") {

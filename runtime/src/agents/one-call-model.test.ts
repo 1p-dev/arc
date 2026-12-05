@@ -21,8 +21,15 @@ vi.mock("./routing/store.js", async (importOriginal) => ({
   redeemModelPinGrant: (key: string) => mocks.grants.delete(key),
 }));
 vi.mock("./agent-model-choice.js", () => ({
-  resolveAgentModelChoice: async (params: { provider: string; model?: string }) => {
+  resolveAgentModelChoice: async (params: {
+    provider: string;
+    model?: string;
+    honourExplicitPickWhenSwitchOff?: boolean;
+  }) => {
     mocks.asked.push({ provider: params.provider, ...(params.model ? { model: params.model } : {}) });
+    if (params.honourExplicitPickWhenSwitchOff && mocks.told) {
+      return { outcome: "told", agentsMayAsk: mocks.agentsMayAsk, toldBy: "the operator's message in this turn" };
+    }
     if (!mocks.agentsMayAsk) {
       return { outcome: "refused", agentsMayAsk: false };
     }
@@ -159,6 +166,85 @@ describe("the one-call gate", () => {
     expect(message).not.toContain("model picker");
     expect(message).not.toContain("Not changed:");
     expect(message).not.toContain("Image Models > Generation");
+  });
+
+  // Frank, 2026-12-05 (D-1205-non-chat-explicit-pick): honour explicit operator pick for non-chat tools
+  // even while "Agents can ask to use models outside routing" is off, while still strictly refusing off
+  // models/accounts and billing-approval (`needsOk`) accounts.
+  it("honours an explicit operator pick for a blocked model on a routable account even when agentsMayAsk is off", async () => {
+    mocks.agentsMayAsk = false;
+    mocks.told = true;
+    const orderWithXaiBlocked: KindOrder = {
+      ...ORDER,
+      notRoutable: [...ORDER.notRoutable, state("xai/grok-imagine-image-2.0", { decidedBy: "blocked" })],
+    };
+    const routableXaiAccount = {
+      accountReason: () => undefined,
+      accountCanBill: () => true,
+      needsOkAccount: () => undefined,
+      storeReadable: () => true,
+    };
+    const answer = await decideOneCallModel({
+      kind: "image-generation",
+      named: "xai/grok-imagine-image-2.0",
+      order: orderWithXaiBlocked,
+      caller: { runId: "r-xai", sessionKey: "s" },
+      account: routableXaiAccount,
+    });
+    expect(answer).toMatchObject({ go: true });
+    expect(answer.go ? answer.warning : "").toContain("the operator's message in this turn names it");
+    expect(mocks.asked).toEqual([{ provider: "xai", model: "grok-imagine-image-2.0" }]);
+  });
+
+  it("still refuses a needsOk billing-approval account on explicit operator pick when agentsMayAsk is off", async () => {
+    mocks.agentsMayAsk = false;
+    mocks.told = true;
+    const orderWithGoogleNeedsOk: KindOrder = {
+      ...ORDER,
+      notRoutable: [
+        ...ORDER.notRoutable,
+        state("google/gemini-3-pro-image", {
+          decidedBy: "allowed",
+          needsOk: true,
+          needsOkAccount: "google:default",
+          accountBills: true,
+          billingAccount: "google:default",
+        }),
+      ],
+    };
+    const answer = await decideOneCallModel({
+      kind: "image-generation",
+      named: "google/gemini-3-pro-image",
+      order: orderWithGoogleNeedsOk,
+      caller: { runId: "r-google", sessionKey: "s" },
+      account: ACCOUNT,
+    });
+    expect(answer).toMatchObject({ go: false });
+    const message = answer.go ? "" : answer.message;
+    expect(message).toContain('providers(action=use_for, profileId="google:default", kinds=["image-generation"])');
+    expect(message).toContain("ask_pin does not lift it");
+    expect(mocks.asked).toEqual([]);
+  });
+
+  it("still refuses a turned-off model on explicit operator pick when agentsMayAsk is off", async () => {
+    mocks.agentsMayAsk = false;
+    mocks.told = true;
+    const orderWithXaiOff: KindOrder = {
+      ...ORDER,
+      off: [...ORDER.off, state("xai/grok-imagine-image-2.0", { decidedBy: "off" })],
+    };
+    const answer = await decideOneCallModel({
+      kind: "image-generation",
+      named: "xai/grok-imagine-image-2.0",
+      order: orderWithXaiOff,
+      caller: { runId: "r-xai-off", sessionKey: "s" },
+      account: ACCOUNT,
+    });
+    expect(answer).toMatchObject({ go: false });
+    const message = answer.go ? "" : answer.message;
+    expect(message).toContain("xai/grok-imagine-image-2.0 is turned off for making images");
+    expect(message).toContain("Routing & Models → Other Uses → Images");
+    expect(mocks.asked).toEqual([]);
   });
 
   it("goes ahead with the billing warning when the operator's recorded words name it", async () => {
