@@ -107,7 +107,7 @@ describe("Slice 6B — data-driven Add Account, connectCards & Quick Add", () =>
       deviceVerifyUrl: "https://acme.invalid/login/device",
     });
     expect(quickAddProvidersFromAvailable(rows)).toEqual([
-      { setupId: "acme-oauth", name: "Acme Subscription", logo: "acme-ai" },
+      { setupId: "acme-oauth", name: "Acme Cloud", logo: "acme-ai" },
     ]);
     expect(setupIdForProvider({ provider: "acme-ai", type: "oauth" }, defs)).toBe("acme-oauth");
   });
