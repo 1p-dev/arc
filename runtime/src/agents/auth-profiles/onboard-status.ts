@@ -44,13 +44,18 @@ import {
 } from "../../canon/paths.js";
 import { PLAYER_ONE_PLAN_PROVIDER_ID } from "../../canon/player-one-plans.js";
 import type { ProviderAccount, ProviderLinks } from "../../catalog/catalogue-format.js";
+import { isCuratedProvider } from "../../catalog/curated-models.js";
 import type { ProviderOfferKind } from "../../catalog/provider-offers.js";
+import { providerSubjectLabel } from "../../canon/provider-account-subject.js";
 import { getRuntimeConfigSnapshot, loadConfig, readConfigSourceForProjection } from "../../config/io.js";
 import { isPlainRouterPathSegment, readRouterPanelMeta } from "../../gateway/router-panel/config.js";
+import { isCatalogueHookProviderId } from "../../plugins/catalogue-hook-providers.js";
+import { loadPluginManifestRegistry, type PluginManifestRecord } from "../../plugins/manifest-registry.js";
+import { isPluginIncludedForManifestRead } from "../../plugins/providers.js";
 import { isPlatformCredentialEnvironmentKey } from "../../vault/platform-credential-env.js";
 import { resolveHostCloudCredential } from "../host-cloud-credentials.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
-import { isUserAddressProvider } from "../providers/known-providers.js";
+import { getKnownProvider, isUserAddressProvider } from "../providers/known-providers.js";
 import { getVirtualAccountAdapter, type VirtualAccountVia } from "../providers/virtual-account-adapter.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import { parseMachineSignInCredential } from "./machine-sign-in-credential.js";
@@ -353,6 +358,61 @@ const LLM_ENV_VARS = [
   "AWS_BEARER_TOKEN_BEDROCK",
 ];
 
+export type ProviderExtensionStatus = "installed" | "extension_not_installed";
+
+export type ProviderHeaderChipMode = "usage" | "token-count" | "sign-in" | "none";
+
+export type ProviderDisplayMeta = {
+  displayName?: string;
+  logo?: string;
+  familyId?: string;
+};
+
+/** Optional UI metadata block declared on a provider extension manifest (`1p.plugin.json`). */
+export type ManifestProviderUiMeta = ProviderDisplayMeta & {
+  headerChipMode?: ProviderHeaderChipMode;
+};
+
+/** Optional connect-card metadata declared on a provider extension manifest (`1p.plugin.json`). */
+export type ManifestProviderConnectCard = {
+  cardId: string;
+  title: string;
+  subtitle?: string;
+  auth: "api_key" | "oauth" | "device_code" | "token" | "keyless" | "assistant_setup";
+  provider?: string;
+  quickAdd?: boolean;
+  quickAddOrder?: number;
+  oauthProviderLabel?: string;
+  deviceVerifyUrl?: string;
+  docsUrl?: string;
+  termsUrl?: string;
+};
+
+/** Structural extension of PluginManifestRecord for additive Step 6 manifest metadata. */
+export type ActiveProviderManifestEntry = Pick<
+  PluginManifestRecord,
+  | "id"
+  | "origin"
+  | "providers"
+  | "providerLabels"
+  | "providerUsage"
+  | "providerSignIn"
+  | "providerAuthChoices"
+  | "providerAuthEnvVars"
+  | "providerCatalogWithoutAuth"
+  | "providerAttachments"
+  | "providerReplaces"
+  | "operatorExtension"
+> & {
+  uiMeta?: ManifestProviderUiMeta | Record<string, ManifestProviderUiMeta>;
+  connectCards?: readonly ManifestProviderConnectCard[];
+};
+
+export type CheckOnboardStatusOptions = {
+  /** Test seam: override active provider plugin manifests without touching the filesystem. */
+  activePlugins?: readonly ActiveProviderManifestEntry[];
+};
+
 export type ProviderInfo = {
   /** Unique identifier, e.g. "anthropic:default" or "env:OPENAI_API_KEY". */
   id: string;
@@ -537,8 +597,18 @@ export type ProviderInfo = {
     /** The router connection's own account it comes from (`metadata.routerDerivedFrom`). */
     from: string;
   };
+  /**
+   * Whether the provider extension (or required subscription attachment / router adapter) backing this stored account
+   * is currently installed (`03-step-6-data-driven-ui.md` §2B).
+   */
+  extensionStatus?: ProviderExtensionStatus;
+  /** Plain-word hint shown when `extensionStatus === "extension_not_installed"`. Never contains internal IDs. */
+  missingExtensionHint?: string;
+  /** Header status tile rendering mode derived from the active provider extension manifest. */
+  headerChipMode?: ProviderHeaderChipMode;
+  /** Display name, logo token, and service family derived from the active provider extension manifest. */
+  providerDisplay?: ProviderDisplayMeta;
 };
-
 /** What the Accounts row of a sign-in held on a computer shows. */
 export type MachineSignInRow = {
   /** The Sidekick node that holds the sign-in. */
@@ -782,17 +852,398 @@ function isLoopbackUrl(value: unknown): boolean {
   }
 }
 
+type ResolvedManifestProviderFacts = {
+  installed: boolean;
+  supportsOAuth: boolean;
+  supportsMachineSignIn: boolean;
+  catalogWithoutAuth: boolean;
+  usageAuthMode?: string;
+  signInOnlyMeter?: boolean;
+  uiMeta?: ManifestProviderUiMeta;
+  label?: string;
+};
+
+type ActiveProviderManifestSnapshot = {
+  loaded: boolean;
+  providers: Map<string, ResolvedManifestProviderFacts>;
+  envVars: Array<{ envVar: string; displayProvider: string; canonicalProvider: string }>;
+};
+
+const VALID_HEADER_CHIP_MODES = new Set<ProviderHeaderChipMode>(["usage", "token-count", "sign-in", "none"]);
+
+function isProviderUiMetaRecord(
+  value: ManifestProviderUiMeta | Record<string, ManifestProviderUiMeta> | undefined,
+): value is Record<string, ManifestProviderUiMeta> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+  return !(
+    "displayName" in value ||
+    "logo" in value ||
+    "familyId" in value ||
+    "headerChipMode" in value
+  );
+}
+
+function readUiMetaForProvider(
+  uiMeta: ManifestProviderUiMeta | Record<string, ManifestProviderUiMeta> | undefined,
+  normalizedProvider: string,
+  ownedProviders: readonly string[],
+): ManifestProviderUiMeta | undefined {
+  if (!uiMeta || typeof uiMeta !== "object") {
+    return undefined;
+  }
+  if (isProviderUiMetaRecord(uiMeta)) {
+    for (const [key, entry] of Object.entries(uiMeta)) {
+      if (normalizeProviderIdForAuth(key) === normalizedProvider && entry && typeof entry === "object") {
+        return entry;
+      }
+    }
+    return undefined;
+  }
+  if (ownedProviders.length <= 1 || ownedProviders.includes(normalizedProvider)) {
+    return uiMeta;
+  }
+  return undefined;
+}
+
+function mergeUiMeta(
+  base: ManifestProviderUiMeta | undefined,
+  overlay: ManifestProviderUiMeta | undefined,
+): ManifestProviderUiMeta | undefined {
+  if (!overlay) {
+    return base;
+  }
+  const merged: ManifestProviderUiMeta = { ...(base ?? {}) };
+  if (typeof overlay.displayName === "string" && overlay.displayName.trim()) {
+    merged.displayName = overlay.displayName.trim();
+  }
+  if (typeof overlay.logo === "string" && overlay.logo.trim()) {
+    merged.logo = overlay.logo.trim();
+  }
+  if (typeof overlay.familyId === "string" && overlay.familyId.trim()) {
+    merged.familyId = overlay.familyId.trim();
+  }
+  if (overlay.headerChipMode && VALID_HEADER_CHIP_MODES.has(overlay.headerChipMode)) {
+    merged.headerChipMode = overlay.headerChipMode;
+  }
+  return Object.keys(merged).length > 0 ? merged : undefined;
+}
+
+function collectOwnedProviderIds(plugin: ActiveProviderManifestEntry): string[] {
+  const ids = new Set<string>();
+  for (const raw of [
+    ...(plugin.providers ?? []),
+    ...Object.keys(plugin.providerLabels ?? {}),
+    ...(plugin.providerReplaces ?? []),
+  ]) {
+    const normalized = normalizeProviderIdForAuth(raw);
+    if (normalized && !isCatalogueHookProviderId(normalized)) {
+      ids.add(normalized);
+    }
+  }
+  return [...ids];
+}
+
+function loadActiveProviderManifestEntries(): { loaded: boolean; plugins: ActiveProviderManifestEntry[] } {
+  try {
+    const config = getRuntimeConfigSnapshot() ?? loadConfig();
+    const registry = loadPluginManifestRegistry({ config });
+    const plugins = registry.plugins.filter((plugin) =>
+      isPluginIncludedForManifestRead({ plugin, config }),
+    ) as ActiveProviderManifestEntry[];
+    return { loaded: true, plugins };
+  } catch {
+    return { loaded: false, plugins: [] };
+  }
+}
+
+function buildActiveProviderManifestSnapshot(
+  overridePlugins?: readonly ActiveProviderManifestEntry[],
+): ActiveProviderManifestSnapshot {
+  const source =
+    overridePlugins !== undefined
+      ? { loaded: true, plugins: [...overridePlugins] }
+      : loadActiveProviderManifestEntries();
+
+  const providers = new Map<string, ResolvedManifestProviderFacts>();
+  if (!source.loaded) {
+    return {
+      loaded: false,
+      providers,
+      envVars: LLM_ENV_VARS.map((envVar) => ({
+        envVar,
+        displayProvider: ENV_VAR_PROVIDER[envVar] ?? envVar.toLowerCase(),
+        canonicalProvider: ENV_VAR_CANONICAL_PROVIDER[envVar] ?? envVar.toLowerCase(),
+      })),
+    };
+  }
+
+  // Apply base plugins first (bundled / non-bundled), then operator overrides/attachments so
+  // operator extensions win on uiMeta and can attach OAuth/sign-in capabilities onto a public API-key base.
+  const orderedPlugins = [...source.plugins].sort((a, b) => {
+    const rank = (p: ActiveProviderManifestEntry) =>
+      p.operatorExtension === true ? 2 : p.origin === "bundled" ? 0 : 1;
+    return rank(a) - rank(b);
+  });
+
+  const ensureFacts = (providerId: string): ResolvedManifestProviderFacts => {
+    const existing = providers.get(providerId);
+    if (existing) {
+      return existing;
+    }
+    const fresh: ResolvedManifestProviderFacts = {
+      installed: false,
+      supportsOAuth: false,
+      supportsMachineSignIn: false,
+      catalogWithoutAuth: false,
+    };
+    providers.set(providerId, fresh);
+    return fresh;
+  };
+
+  for (const plugin of orderedPlugins) {
+    const ownedIds = collectOwnedProviderIds(plugin);
+    const attachedIds = (plugin.providerAttachments ?? [])
+      .map((raw) => normalizeProviderIdForAuth(raw))
+      .filter((id) => Boolean(id) && !isCatalogueHookProviderId(id));
+    const touchedIds = new Set<string>([...ownedIds, ...attachedIds]);
+
+    for (const providerId of touchedIds) {
+      const facts = ensureFacts(providerId);
+      if (ownedIds.includes(providerId)) {
+        facts.installed = true;
+      }
+      if (plugin.providerCatalogWithoutAuth === true && ownedIds.includes(providerId)) {
+        facts.catalogWithoutAuth = true;
+      }
+      for (const [rawId, label] of Object.entries(plugin.providerLabels ?? {})) {
+        if (normalizeProviderIdForAuth(rawId) === providerId && label.trim()) {
+          facts.label = label.trim();
+        }
+      }
+      for (const [rawId, usage] of Object.entries(plugin.providerUsage ?? {})) {
+        if (normalizeProviderIdForAuth(rawId) === providerId && usage) {
+          facts.usageAuthMode = usage.authMode;
+          if (usage.signInOnlyMeter === true) {
+            facts.signInOnlyMeter = true;
+          }
+        }
+      }
+      for (const [rawId, signIn] of Object.entries(plugin.providerSignIn ?? {})) {
+        if (normalizeProviderIdForAuth(rawId) === providerId && signIn) {
+          if (signIn.webOAuth || signIn.refreshOAuth || signIn.deviceSignIn) {
+            facts.supportsOAuth = true;
+          }
+          if (signIn.harnessSignIn) {
+            facts.supportsMachineSignIn = true;
+          }
+        }
+      }
+      for (const choice of plugin.providerAuthChoices ?? []) {
+        if (normalizeProviderIdForAuth(choice.provider) !== providerId) {
+          continue;
+        }
+        if (choice.kind === "oauth" || choice.kind === "device_code" || choice.kind === "token") {
+          facts.supportsOAuth = true;
+        }
+      }
+      for (const card of plugin.connectCards ?? []) {
+        const cardProvider = card.provider ? normalizeProviderIdForAuth(card.provider) : undefined;
+        if (cardProvider && cardProvider !== providerId) {
+          continue;
+        }
+        if (!cardProvider && touchedIds.size > 1 && !ownedIds.includes(providerId) && !attachedIds.includes(providerId)) {
+          continue;
+        }
+        if (card.auth === "oauth" || card.auth === "device_code" || card.auth === "token") {
+          facts.supportsOAuth = true;
+        }
+        if (card.auth === "assistant_setup") {
+          facts.supportsMachineSignIn = true;
+        }
+        if (card.auth === "keyless") {
+          facts.catalogWithoutAuth = true;
+        }
+      }
+      const uiMeta = readUiMetaForProvider(plugin.uiMeta, providerId, [...touchedIds]);
+      facts.uiMeta = mergeUiMeta(facts.uiMeta, uiMeta);
+    }
+  }
+
+  // Derive legacy env-import candidates strictly from active provider manifests so uninstalled
+  // providers never surface stale env-import rows in onboard.status.
+  const envVars: Array<{ envVar: string; displayProvider: string; canonicalProvider: string }> = [];
+  const seenEnvVars = new Set<string>();
+  const addEnvVar = (envVar: string, canonicalProvider: string) => {
+    const trimmed = envVar.trim();
+    if (!trimmed || seenEnvVars.has(trimmed)) {
+      return;
+    }
+    seenEnvVars.add(trimmed);
+    envVars.push({
+      envVar: trimmed,
+      displayProvider: ENV_VAR_PROVIDER[trimmed] ?? canonicalProvider,
+      canonicalProvider,
+    });
+  };
+  for (const envVar of LLM_ENV_VARS) {
+    const canonical = normalizeProviderIdForAuth(ENV_VAR_CANONICAL_PROVIDER[envVar] ?? envVar.toLowerCase());
+    if (providers.get(canonical)?.installed) {
+      addEnvVar(envVar, canonical);
+    }
+  }
+  for (const plugin of orderedPlugins) {
+    for (const [rawProvider, vars] of Object.entries(plugin.providerAuthEnvVars ?? {})) {
+      const canonical = normalizeProviderIdForAuth(rawProvider);
+      if (!canonical || !providers.get(canonical)?.installed) {
+        continue;
+      }
+      for (const envVar of vars ?? []) {
+        // Keep the curated LLM env-import set bounded to known API-key env vars so auxiliary
+        // CLI/token vars (e.g. ANTHROPIC_OAUTH_TOKEN, GH_TOKEN) do not appear as fake API-key rows.
+        if (Object.prototype.hasOwnProperty.call(ENV_VAR_CANONICAL_PROVIDER, envVar)) {
+          addEnvVar(envVar, canonical);
+        }
+      }
+    }
+  }
+
+  return { loaded: true, providers, envVars };
+}
+
+function isRuntimeNativeProvider(providerId: string): boolean {
+  const known = getKnownProvider(providerId);
+  return Boolean(known && known.agentConnectableAuth !== undefined && known.card === undefined);
+}
+
+function isKnownCatalogOrPluginProvider(providerId: string): boolean {
+  return Boolean(getKnownProvider(providerId) || isCuratedProvider(providerId));
+}
+
+function missingHintForProvider(providerId: string, opts?: { subscription?: boolean; label?: string }): string {
+  const label = opts?.label?.trim() || providerSubjectLabel(providerId);
+  if (opts?.subscription) {
+    if (label.toLowerCase().includes("subscription")) {
+      return `${label} extension is not installed`;
+    }
+    return `${label} subscription extension is not installed`;
+  }
+  return `${label} extension is not installed`;
+}
+
+function resolveRowExtensionMetadata(
+  row: ProviderInfo,
+  manifestSnapshot: ActiveProviderManifestSnapshot,
+): Pick<ProviderInfo, "extensionStatus" | "missingExtensionHint" | "headerChipMode" | "providerDisplay"> {
+  const normalized = normalizeProviderIdForAuth(row.canonicalProvider ?? row.provider);
+  const facts = manifestSnapshot.providers.get(normalized);
+
+  const displayName =
+    facts?.uiMeta?.displayName ?? (getKnownProvider(normalized) ? undefined : facts?.label);
+  const providerDisplay: ProviderDisplayMeta | undefined =
+    displayName || facts?.uiMeta?.logo || facts?.uiMeta?.familyId
+      ? {
+          ...(displayName ? { displayName } : {}),
+          ...(facts?.uiMeta?.logo ? { logo: facts.uiMeta.logo } : {}),
+          ...(facts?.uiMeta?.familyId ? { familyId: facts.uiMeta.familyId } : {}),
+        }
+      : undefined;
+
+  let extensionStatus: ProviderExtensionStatus = "installed";
+  let missingExtensionHint: string | undefined;
+
+  if (manifestSnapshot.loaded) {
+    if (row.via) {
+      const adapterId = normalizeProviderIdForAuth(row.via.adapter);
+      const adapterInstalled =
+        getVirtualAccountAdapter(row.via.adapter) !== undefined ||
+        Boolean(manifestSnapshot.providers.get(adapterId)?.installed);
+      if (!adapterInstalled) {
+        extensionStatus = "extension_not_installed";
+        missingExtensionHint = missingHintForProvider(adapterId, { label: row.via.label });
+      }
+    } else if (row.type === "machine") {
+      if (!facts?.installed || !facts.supportsMachineSignIn) {
+        extensionStatus = "extension_not_installed";
+        missingExtensionHint = missingHintForProvider(normalized, { label: displayName });
+      }
+    } else if (row.source === "profile") {
+      if (isRuntimeNativeProvider(normalized)) {
+        extensionStatus = "installed";
+      } else if (row.type === "oauth") {
+        if (!facts?.installed || !facts.supportsOAuth) {
+          extensionStatus = "extension_not_installed";
+          missingExtensionHint = missingHintForProvider(normalized, {
+            subscription: true,
+            label: displayName,
+          });
+        }
+      } else if (isKnownCatalogOrPluginProvider(normalized)) {
+        if (!facts?.installed) {
+          extensionStatus = "extension_not_installed";
+          missingExtensionHint = missingHintForProvider(normalized, { label: displayName });
+        }
+      }
+    } else if (row.source === "config" && isKnownCatalogOrPluginProvider(normalized) && !isRuntimeNativeProvider(normalized)) {
+      if (!facts?.installed) {
+        extensionStatus = "extension_not_installed";
+        missingExtensionHint = missingHintForProvider(normalized, { label: displayName });
+      }
+    }
+  }
+
+  let headerChipMode: ProviderHeaderChipMode;
+  if (row.type === "machine") {
+    headerChipMode = "sign-in";
+  } else if (row.via) {
+    headerChipMode = "usage";
+  } else if (facts?.uiMeta?.headerChipMode) {
+    headerChipMode = facts.uiMeta.headerChipMode;
+  } else if (facts?.usageAuthMode) {
+    if (facts.usageAuthMode === "router-management") {
+      headerChipMode = "none";
+    } else if (facts.signInOnlyMeter && row.type === "api_key") {
+      headerChipMode = "token-count";
+    } else {
+      headerChipMode = "usage";
+    }
+  } else if (facts?.catalogWithoutAuth || row.keyless) {
+    headerChipMode = "token-count";
+  } else {
+    headerChipMode = "none";
+  }
+
+  return {
+    extensionStatus,
+    ...(missingExtensionHint ? { missingExtensionHint } : {}),
+    headerChipMode,
+    ...(providerDisplay ? { providerDisplay } : {}),
+  };
+}
+
 /**
  * Whether a models.providers entry runs with no key, by the keyless sources
  * chat's dispatch accepts (model-auth.ts), read here without loading it:
- * Ollama (its local models are found without an entry's key), Bedrock on the
- * host's AWS chain, Vertex on the host's Google credentials, and a custom
- * endpoint on this machine with an API and models of its own and no other
- * auth mode, which dispatch gives its local marker.
+ * providers whose manifest declares `providerCatalogWithoutAuth` (such as Ollama),
+ * Bedrock on the host's AWS chain, Vertex on the host's Google credentials, and
+ * a custom endpoint on this machine with an API and models of its own and no
+ * other auth mode, which dispatch gives its local marker.
  */
-function runsWithoutKey(id: string, entry: Record<string, unknown>): boolean {
+function runsWithoutKey(
+  id: string,
+  entry: Record<string, unknown>,
+  manifestSnapshot?: ActiveProviderManifestSnapshot,
+): boolean {
   const provider = normalizeProviderIdForAuth(id);
-  if (provider === "ollama" || provider === "amazon-bedrock" || entry.auth === "aws-sdk") {
+  const manifestFacts = manifestSnapshot?.providers.get(provider);
+  if (manifestFacts?.catalogWithoutAuth) {
+    return true;
+  }
+  if (!manifestSnapshot?.loaded && (provider === "ollama" || provider === "amazon-bedrock")) {
+    return true;
+  }
+  if (entry.auth === "aws-sdk") {
     return true;
   }
   if (resolveHostCloudCredential(provider)) {
@@ -818,7 +1269,8 @@ function runsWithoutKey(id: string, entry: Record<string, unknown>): boolean {
  *    providers, whether they still live in the config or have been scrubbed
  *    into the store.
  */
-export function checkOnboardStatus(stateDir: string): OnboardStatus {
+export function checkOnboardStatus(stateDir: string, options?: CheckOnboardStatusOptions): OnboardStatus {
+  const manifestSnapshot = buildActiveProviderManifestSnapshot(options?.activePlugins);
   const sources: string[] = [];
   const providers: ProviderInfo[] = [];
   const seenProfileIds = new Set<string>();
@@ -1102,18 +1554,17 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
   //    (GOOGLE_API_KEY, Fold's embedding key) is never the operator's account:
   //    it gets no row, so it is not listed, previewed, offered for MIGRATE or
   //    counted as a credential.
-  for (const envVar of LLM_ENV_VARS) {
+  for (const { envVar, displayProvider, canonicalProvider: canonical } of manifestSnapshot.envVars) {
     const value = process.env[envVar]?.trim();
     if (!value || isPlatformCredentialEnvironmentKey(envVar)) {
       continue;
     }
-    const canonical = ENV_VAR_CANONICAL_PROVIDER[envVar] ?? envVar.toLowerCase();
     // Listed, never counted: an environment key calls no provider (operator,
     // 2026-11-12), so a first boot with only one shows the onboarding gate,
     // whose Providers list offers it for one-click import.
     providers.push({
       id: `env:${envVar}`,
-      provider: ENV_VAR_PROVIDER[envVar] ?? envVar.toLowerCase(),
+      provider: displayProvider,
       providerSwitchedOff: isProviderSwitchedOff(canonical, disabledProviders, normalizeProviderIdForAuth),
       canonicalProvider: canonical,
       source: "env",
@@ -1149,37 +1600,24 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
   }
 
   const seenProviders = new Set(providers.map((p) => p.provider));
-  // inject-curated-models writes models.providers.{anthropic,openai,openai-codex}
-  // (its PROVIDER_SPECS) with NO apiKey, purely so the curated default models
-  // stay dispatchable. Such a keyless entry is a CATALOGUE entry, not a usable
-  // credential on its own: it can only run if a matching auth profile / env var
-  // exists -- which sources #1 and #2 count, and when present seenProviders
-  // skips this entry below. A keyless curated entry with NO matching auth must
-  // NOT count, else a fresh install reports hasCredentials=true and the
-  // onboarding gate is wrongly suppressed (the user lands in a chat that can't
-  // run). We skip ONLY those curated ids -- operator-configured providers (own
-  // apiKey/ref) and keyless LOCAL providers (e.g. ollama, which is genuinely
-  // runnable without auth) still count, so we never hide a working setup.
-  const curatedProviderIds = new Set(["anthropic", "openai", "openai-codex"]);
+  // Keyless catalogue entries left in 1p.json or unkeyed marker rows in
+  // providers.db are NOT runnable credentials unless the provider actually runs
+  // without a key (e.g. a manifest declaring `providerCatalogWithoutAuth`, AWS
+  // SDK / GCP ADC host credentials, or a loopback custom endpoint). Derive this
+  // dynamically from curated-models + active manifests instead of a static list.
   for (const [id, entry] of Object.entries(configProviders)) {
     if (!entry || typeof entry !== "object" || seenProviders.has(id)) {
       continue;
     }
-    // An inline key in the config is retired and never used (plan
-    // one-provider-connection, phase 7; config/retired-provider-keys.ts), so a
-    // config entry is a keyless endpoint: it counts only when it is not one of
-    // the curated catalogue ids above, and, when it came from 1p.json, only when
-    // it runs without a key (a local server, Ollama, the host's AWS chain). A
-    // remote endpoint whose inline key was removed has no connection: it does
-    // not suppress the onboarding gate, and the re-add notice names it.
-    // Player One Provider keeps a providers.db row solely to hold `meta.planCheck`
-    // (`removedPlanIds`, `plans`, `okRevision`) even after every plan account is
-    // removed, and never runs keyless. Skip it here so an unkeyed marker row does
-    // not appear as a ghost account or suppress onboarding.
-    if (curatedProviderIds.has(id) || normalizeProviderIdForAuth(id) === PLAYER_ONE_PLAN_PROVIDER_ID) {
+    const normalizedId = normalizeProviderIdForAuth(id);
+    if (normalizedId === PLAYER_ONE_PLAN_PROVIDER_ID) {
       continue;
     }
-    if (!storeOnlyProviderIds.has(id) && !runsWithoutKey(id, entry as Record<string, unknown>)) {
+    const keylessAllowed = runsWithoutKey(id, entry as Record<string, unknown>, manifestSnapshot);
+    if (isCuratedProvider(normalizedId) && !keylessAllowed) {
+      continue;
+    }
+    if (!storeOnlyProviderIds.has(id) && !keylessAllowed) {
       continue;
     }
     sources.push(`config:${id}`);
@@ -1219,6 +1657,7 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
         }
       }
     }
+    Object.assign(row, resolveRowExtensionMetadata(row, manifestSnapshot));
   }
 
   return { hasCredentials: sources.length > 0, sources, providers, accountOrder, lastGood };
