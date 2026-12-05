@@ -86,6 +86,8 @@ export type TeamChatRuntimeDeps = {
   inheritSessionProjectId: typeof inheritSessionProjectId;
   /** Files a new chat under the project a start named (`start-project.ts`), which it did not inherit. */
   setSessionProjectId: typeof setSessionProjectId;
+  /** Removes a child's project assignment when a start rolls back after recording it before `sessions.patch`. */
+  deleteSessionProjectId?: (sessionKey: string) => void;
   /** What the start's `project` is read against; the project store's when left out. */
   startProject?: StartProjectDeps;
   /** The project the catalogue holds for a session, or undefined when it holds none (`sessionIndexGet`). */
@@ -526,6 +528,7 @@ async function createTeamChatSession(params: {
   poolAssignedBy?: "operator" | "agent" | "inherited";
   /** Optional paired partner session (`pairWith`), already validated. */
   pairWith?: ResolvedPairTarget;
+  loadSessionEntry?: AgentChatToolContext["loadSessionEntry"];
   cfg: AgentChatToolContext["cfg"];
   /** How far the starter reaches below it: whether it may take a label from an ended session there. */
   reach: SubagentReach;
@@ -627,6 +630,7 @@ async function createTeamChatSession(params: {
     throw new Error(`${divisionIdTakenRefusal(placed.team ?? "", lead)} No session was created.`);
   }
   let created = false;
+  let projectRecorded = false;
   let pins: HandOverNotes | undefined;
   let inherited: PinsInherited | undefined;
   let todosMoved = 0;
@@ -682,7 +686,7 @@ async function createTeamChatSession(params: {
     }
     const parentEntry = (() => {
       try {
-        return loadSessionEntry(parentKey).entry;
+        return (params.loadSessionEntry ?? loadSessionEntry)(parentKey).entry;
       } catch {
         return undefined;
       }
@@ -710,6 +714,16 @@ async function createTeamChatSession(params: {
       : childPoolId
         ? "inherited"
         : undefined;
+    // Record the child's project before `sessions.patch` so the gateway's
+    // defense-in-depth cross-payer pool guard reads the child's real project
+    // (`allowedPools`) instead of falling back to Default Project. Rolled back
+    // below if `sessions.patch` or any later setup step fails.
+    if (params.projectId) {
+      params.deps.setSessionProjectId(params.oriented.recipientSessionKey, params.projectId);
+    } else {
+      params.deps.inheritSessionProjectId(params.oriented.senderSessionKey, params.oriented.recipientSessionKey);
+    }
+    projectRecorded = true;
     const patched = await params.deps.callGateway<
       { modelRefused?: { message?: string; candidate?: string } } | undefined
     >({
@@ -717,7 +731,7 @@ async function createTeamChatSession(params: {
       params: {
         key: params.oriented.recipientSessionKey,
         spawnedBy: parentKey,
-        ...(childPoolId ? { poolId: childPoolId, poolAssignedBy: childPoolAssignedBy } : {}),
+        ...(childPoolId ? { poolId: childPoolId, poolAssignedBy: childPoolAssignedBy, initiatedBy: "agent" } : {}),
         // Where the turn that starts it came from, with its parentage, so every
         // later turn of the new chat is judged by it, not only the one this
         // message wakes.
@@ -754,11 +768,6 @@ async function createTeamChatSession(params: {
     const refused = patched?.modelRefused;
     if (refused) {
       throw new Error(refused.message ?? `The gateway refused the model ${refused.candidate ?? ""}`.trim());
-    }
-    if (params.projectId) {
-      params.deps.setSessionProjectId(params.oriented.recipientSessionKey, params.projectId);
-    } else {
-      params.deps.inheritSessionProjectId(params.oriented.senderSessionKey, params.oriented.recipientSessionKey);
     }
     // Its files, texts, skills and tools, once its row and project exist, so
     // every file is checked against the workspace it will be read from and
@@ -826,6 +835,13 @@ async function createTeamChatSession(params: {
         });
       } catch {
         // Best-effort rollback of a session that never received its first input.
+      }
+    }
+    if (projectRecorded) {
+      try {
+        params.deps.deleteSessionProjectId?.(params.oriented.recipientSessionKey);
+      } catch {
+        // Best-effort rollback so a refused start leaves no orphaned session_projects row.
       }
     }
     // The holder's label moves only in the claim, the last step, so a start
@@ -1054,6 +1070,7 @@ export async function startTeamChatExchange(params: {
             ...(params.projectId ? { projectId: params.projectId } : {}),
             ...(params.poolId ? { poolId: params.poolId, poolAssignedBy: params.poolAssignedBy } : {}),
             ...(params.pairWith ? { pairWith: params.pairWith } : {}),
+            loadSessionEntry: params.context.loadSessionEntry,
             cfg: params.context.cfg,
             origin: originToRecord(params.senderOrigin),
             scheduledJobs: params.senderOrigin,

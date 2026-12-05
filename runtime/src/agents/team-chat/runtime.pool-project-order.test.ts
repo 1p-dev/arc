@@ -150,7 +150,11 @@ describe("teammate action=start records child project before sessions.patch pool
         if (!applied.ok) {
           throw new Error(applied.error.message);
         }
-        return { ok: true, entry: applied.entry, ...(applied.modelRefused ? { modelRefused: applied.modelRefused } : {}) };
+        return {
+          ok: true,
+          entry: applied.entry,
+          ...(applied.modelRefused ? { modelRefused: applied.modelRefused } : {}),
+        };
       }
       if (request.method === "sessions.delete") {
         const key = String(request.params?.key ?? "");

@@ -983,7 +983,27 @@ export async function applySessionsPatchToStore(params: {
       // and may only stamp `"inherited"` on a newly created child when the claimed pool matches
       // what its parent session actually propagates (`resolveInheritedPoolIdForChild`).
       const parentKey = leadKeyOf(next);
-      const isNewChildWithParentage = !existing && Boolean(parentKey);
+      const patchedSpawnedBy =
+        typeof patch.spawnedBy === "string" && patch.spawnedBy.trim().length > 0 ? patch.spawnedBy.trim() : undefined;
+      // Newly created child rows reach `sessions.patch` in two shapes:
+      // 1. Create-by-patch (`!existing`, e.g. `acp-spawn`), where `spawnedBy` and `poolId` ride the creating patch.
+      // 2. Create-then-patch (`createTeamChatSession` after `sessions.create`, `subagent-spawn` lineage patch after
+      //    initial row creation), where `existing` is a newly created, unparented (`!existing.spawnedBy`), unpooled,
+      //    never-run row receiving its initial `spawnedBy` (which must agree with any `parentSessionKey` stamped at
+      //    `sessions.create` time). Already-parented, already-pooled, or already-run sessions can never spoof
+      //    `"inherited"`.
+      const isInitialSpawnedByAttach =
+        existing !== undefined &&
+        patchedSpawnedBy !== undefined &&
+        !existing.spawnedBy &&
+        !existing.poolId &&
+        !existing.poolAssignedBy &&
+        !existing.sessionFile &&
+        !existing.totalTokens &&
+        !existing.inputTokens &&
+        !existing.outputTokens &&
+        (!existing.parentSessionKey || existing.parentSessionKey === patchedSpawnedBy);
+      const isNewChildWithParentage = (!existing || isInitialSpawnedByAttach) && Boolean(parentKey);
       let verifiedInherited = false;
       if (
         patch.initiatedBy === "agent" &&

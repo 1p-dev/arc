@@ -69,10 +69,14 @@ vi.mock("../plugins/hook-runner-global.js", () => ({
   getGlobalHookRunner: () => ({ hasHooks: () => false }),
 }));
 
-vi.mock("./model-pin-approval.js", () => ({
-  resolveAgentNotRoutablePinRefusal: () => undefined,
-  spendAgentNotRoutablePinGrant: () => true,
-}));
+vi.mock("./model-pin-approval.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./model-pin-approval.js")>();
+  return {
+    ...actual,
+    resolveAgentNotRoutablePinRefusal: () => undefined,
+    spendAgentNotRoutablePinGrant: () => true,
+  };
+});
 
 vi.mock("./session-model-authority.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./session-model-authority.js")>();
@@ -147,7 +151,11 @@ describe("spawnSubagentDirect inherits parent pool and project in safe order", (
             details: applied.error.details,
           });
         }
-        return { ok: true, entry: applied.entry, ...(applied.modelRefused ? { modelRefused: applied.modelRefused } : {}) };
+        return {
+          ok: true,
+          entry: applied.entry,
+          ...(applied.modelRefused ? { modelRefused: applied.modelRefused } : {}),
+        };
       }
       if (request.method === "sessions.delete") {
         const key = String(request.params?.key ?? "");

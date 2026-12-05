@@ -12,7 +12,13 @@ import { parseHeadlineField } from "../../journal/headline-field.js";
 import { redactSensitiveText } from "../../logging/redact.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
-import { getProject, inheritSessionProjectId, setSessionProjectId } from "../../projects/store.js";
+import {
+  deleteSessionProjectIds,
+  getProject,
+  getSessionProjectId,
+  inheritSessionProjectId,
+  setSessionProjectId,
+} from "../../projects/store.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { findArcTeamLeadInTree, readArcTeamEntryFromStore, writeArcTeam } from "../../sessions/arc-team-store.js";
 import { parseArcStart } from "../../sessions/arc-team.js";
@@ -246,6 +252,13 @@ export function createAgentChatRuntime(
     deliverSessionInput: overrides?.deliverSessionInput ?? ((params) => gatewaySessionInput().deliver(params)),
     inheritSessionProjectId: overrides?.inheritSessionProjectId ?? inheritSessionProjectId,
     setSessionProjectId: overrides?.setSessionProjectId ?? setSessionProjectId,
+    deleteSessionProjectId:
+      overrides?.deleteSessionProjectId ??
+      (overrides?.setSessionProjectId || overrides?.inheritSessionProjectId
+        ? undefined
+        : (sessionKey) => {
+            deleteSessionProjectIds([sessionKey]);
+          }),
     ...(overrides?.startProject ? { startProject: overrides.startProject } : {}),
     projectOf: overrides?.projectOf ?? ((sessionKey) => sessionIndexGet(sessionKey)?.projectId),
     resolveAgentProjectScope: overrides?.resolveAgentProjectScope ?? agentProjectScopeResolver,
@@ -524,7 +537,19 @@ export function createAgentChatRuntime(
             error: `Account pool "${explicitStartPoolId}" does not exist. Nothing was started.`,
           });
         }
-        const effectiveProjectId = startProjectId ?? deps.projectOf(context.requesterSessionKey);
+        const effectiveProjectId =
+          startProjectId ??
+          deps.projectOf(context.requesterSessionKey) ??
+          (() => {
+            try {
+              return (
+                (deps.startProject?.sessionProject ?? getSessionProjectId)(context.requesterSessionKey)?.trim() ||
+                undefined
+              );
+            } catch {
+              return undefined;
+            }
+          })();
         const project = effectiveProjectId ? getProject(effectiveProjectId) : null;
         const access = checkCrossPayerPoolAccess({ requestedPool: targetPool, project });
         const parentEntry = (() => {
