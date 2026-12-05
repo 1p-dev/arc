@@ -148,10 +148,7 @@ export default definePluginEntry({
       wrapStreamFn: (ctx) => createCliProxyStreamWrapper(ctx.streamFn, ctx.routerAccount),
       messagesForward: buildCliProxyMessagesForward(),
       responsesForward: buildCliProxyResponsesForward(),
-      ...({
-        validateConnectionWrite: (write: Parameters<typeof cliProxyConnectionProblem>[0]) =>
-          cliProxyConnectionProblem(write),
-      } as Record<string, unknown>),
+      validateConnectionWrite: (write) => cliProxyConnectionProblem(write),
       // Usage from the router's management API (router plan v2, B-5a). Core resolves the management key the router
       // panel linked and hands it, with that row's root, only to this hook; there is no resolveUsageAuth, so the chat
       // client key is never read for usage.

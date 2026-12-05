@@ -140,10 +140,7 @@ export default definePluginEntry({
       // Claude Code's (Frank, 2026-11-17 and 2026-11-18).
       familyHarnesses: ["kimi"],
       refreshOAuth: refreshKimiCodingOAuthCredential,
-      ...({
-        validateCredential: ({ apiKey, baseUrl }: { apiKey: string; baseUrl?: string }) =>
-          validateKimiCodeCredential({ apiKey, baseUrl }),
-      } as Record<string, unknown>),
+      validateCredential: ({ apiKey, baseUrl }) => validateKimiCodeCredential({ apiKey, baseUrl }),
     });
   },
 });

@@ -68,10 +68,7 @@ export default definePluginEntry({
       // (`us.anthropic.<model>-v1:0`) takes the anthropic row that id names.
       resolveDefaultThinkingLevel: ({ modelId }) =>
         curatedEffortSpec(PROVIDER_ID, modelId)?.default ?? curatedHostedAnthropicEffortDefault(modelId),
-      ...({
-        validateConnectionWrite: (write: Parameters<typeof amazonBedrockConnectionProblem>[0]) =>
-          amazonBedrockConnectionProblem(write),
-      } as Record<string, unknown>),
+      validateConnectionWrite: (write) => amazonBedrockConnectionProblem(write),
     });
   },
 });

@@ -78,10 +78,7 @@ export default defineSingleProviderPluginEntry({
       });
       return createMoonshotThinkingWrapper(ctx.streamFn, thinkingType);
     },
-    ...({
-      validateCredential: ({ apiKey, baseUrl }: { apiKey: string; baseUrl?: string }) =>
-        validateMoonshotCredential({ apiKey, baseUrl }),
-    } as Record<string, unknown>),
+    validateCredential: ({ apiKey, baseUrl }) => validateMoonshotCredential({ apiKey, baseUrl }),
   },
   register(api) {
     api.registerMediaUnderstandingProvider(moonshotMediaUnderstandingProvider);

@@ -1,6 +1,7 @@
 {
   "id": "amazon-bedrock",
   "providers": ["amazon-bedrock"],
+  "providerConnectChecks": true,
   "providerLabels": {
     "amazon-bedrock": "Amazon Bedrock"
   },

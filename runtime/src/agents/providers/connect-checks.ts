@@ -1,5 +1,8 @@
-import { loadPluginManifestRegistry } from "../../plugins/manifest-registry.js";
-import { resolveProviderRuntimePlugin as resolveProviderRuntimePluginRuntime } from "../../plugins/provider-runtime.js";
+import {
+  resolveProviderRuntimePlugin as resolveProviderRuntimePluginRuntime,
+  validateProviderConnectionWriteWithPlugin,
+} from "../../plugins/provider-runtime.js";
+import { resolveConnectChecksPluginScope } from "../../plugins/providers.js";
 import type { ProviderPlugin } from "../../plugins/types.js";
 import { normalizeProviderId } from "../model-selection.js";
 import { validateGitHubCopilotCredential } from "./github-copilot-credential-validation.js";
@@ -37,16 +40,6 @@ export type ProviderCredentialCheck = (params: {
   baseUrl?: string;
 }) => Promise<void | { metadata?: Record<string, string> }>;
 
-/**
- * Local type shim matching Step 1's `ProviderPlugin` hook names
- * (`validateConnectionWrite?` / `validateCredential?`) so this module compiles
- * cleanly ahead of Step 1 merging to `main`.
- */
-type ProviderConnectCheckHooks = {
-  validateConnectionWrite?: (write: ProviderConnectionWrite) => string | undefined;
-  validateCredential?: ProviderCredentialCheck;
-};
-
 const defaultConnectCheckDeps = {
   resolveProviderRuntimePlugin: resolveProviderRuntimePluginRuntime,
 };
@@ -66,52 +59,22 @@ export const __testing = {
   },
 };
 
-/**
- * Bundled plugin ids that currently ship `validateConnectionWrite` or
- * `validateCredential` hooks. Used alongside the manifest `providerConnectChecks`
- * flag (landing in Step 1) so connection writes for unrelated bundled providers
- * (e.g. `ollama`, `openai`) never jiti-load their plugin entrypoints.
- */
-const BUNDLED_CONNECT_CHECK_PLUGIN_IDS = new Set(["amazon-bedrock", "cliproxy", "kimi-coding", "moonshot"]);
-
-function mayHaveConnectCheckHook(normalizedProvider: string): boolean {
-  if (connectCheckDeps.resolveProviderRuntimePlugin !== defaultConnectCheckDeps.resolveProviderRuntimePlugin) {
-    return true;
-  }
-  const registry = loadPluginManifestRegistry({});
-  let matchedBundled = false;
-  for (const plugin of registry.plugins) {
-    const ownsProvider =
-      plugin.providers.some((id) => normalizeProviderId(id) === normalizedProvider) ||
-      Object.keys(plugin.providerLabels ?? {}).some((id) => normalizeProviderId(id) === normalizedProvider);
-    if (!ownsProvider) {
-      continue;
-    }
-    if (plugin.origin !== "bundled") {
-      return true;
-    }
-    matchedBundled = true;
-    if (
-      (plugin as { providerConnectChecks?: boolean }).providerConnectChecks === true ||
-      BUNDLED_CONNECT_CHECK_PLUGIN_IDS.has(plugin.id)
-    ) {
-      return true;
-    }
-  }
-  return !matchedBundled;
+function isUsingDefaultPluginResolver(): boolean {
+  return connectCheckDeps.resolveProviderRuntimePlugin === defaultConnectCheckDeps.resolveProviderRuntimePlugin;
 }
 
-function resolveConnectCheckHooks(provider: string): (ProviderPlugin & ProviderConnectCheckHooks) | undefined {
+function resolveConnectCheckPlugin(provider: string): ProviderPlugin | undefined {
   const normalized = normalizeProviderId(provider);
   if (!normalized || normalized === "__proto__" || normalized === "constructor" || normalized === "prototype") {
     return undefined;
   }
-  if (!mayHaveConnectCheckHook(normalized)) {
-    return undefined;
+  if (isUsingDefaultPluginResolver()) {
+    const scope = resolveConnectChecksPluginScope({ provider: normalized });
+    if (!scope || scope.pluginIds.length === 0) {
+      return undefined;
+    }
   }
-  return connectCheckDeps.resolveProviderRuntimePlugin({ provider: normalized }) as
-    | (ProviderPlugin & ProviderConnectCheckHooks)
-    | undefined;
+  return connectCheckDeps.resolveProviderRuntimePlugin({ provider: normalized });
 }
 
 const META_ENDPOINT_KEYS = ["baseUrl", "api", "endpoint"] as const;
@@ -155,7 +118,12 @@ function extensionConnectionProblem(write: ProviderConnectionWrite): string | un
   const type = write.type ? normalizeProviderId(write.type) : undefined;
   const candidates = type && type !== id ? [id, type] : [id];
   for (const candidate of candidates) {
-    const problem = resolveConnectCheckHooks(candidate)?.validateConnectionWrite?.(write);
+    if (!candidate || candidate === "__proto__" || candidate === "constructor" || candidate === "prototype") {
+      continue;
+    }
+    const problem = isUsingDefaultPluginResolver()
+      ? validateProviderConnectionWriteWithPlugin({ provider: candidate, write })
+      : (resolveConnectCheckPlugin(candidate)?.validateConnectionWrite?.(write) ?? undefined);
     if (problem) {
       return problem;
     }
@@ -188,11 +156,11 @@ export function providerCredentialCheck(providerId: string): ProviderCredentialC
   if (providerId !== normalizeProviderId(providerId)) {
     return undefined;
   }
-  const hooks = resolveConnectCheckHooks(providerId);
-  if (!hooks?.validateCredential || normalizeProviderId(hooks.id) !== providerId) {
+  const plugin = resolveConnectCheckPlugin(providerId);
+  if (!plugin?.validateCredential || normalizeProviderId(plugin.id) !== providerId) {
     return undefined;
   }
-  return hooks.validateCredential;
+  return plugin.validateCredential;
 }
 
 const REFUSED_ERROR_NAMES = new Set(["ProviderCredentialValidationError", "KimiCredentialValidationError"]);
