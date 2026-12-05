@@ -1,3 +1,4 @@
+import type { AvailabilityReasonCode, AvailabilityVerdict } from "../../canon/availability-verdict.js";
 import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../../canon/availability.js";
 import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { isFixtureProvider } from "../../canon/fixture-providers.js";
@@ -6,11 +7,12 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import type { ModelRoutingConfig, RoutingListRef, RoutingNeed, RoutingRule } from "../../config/types.model-routing.js";
 import type { ModelCapabilityGrade } from "../../config/types.models.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { servedKindsOfStoredProfile } from "../auth-profiles/routability.js";
+import { isManagedInfrastructureCredential } from "../auth-profiles/credential-state.js";
+import { readAccountPlace, servedKindsOfStoredProfile } from "../auth-profiles/routability.js";
 import { ensureAuthProfileStore, withAuthProfileStoreReadScope } from "../auth-profiles/store.js";
 import { providersWithStoredAccounts } from "../auth-profiles/stored-providers.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
-import { evaluateAvailability } from "../availability/evaluate.js";
+import { createBatchAvailabilityEvaluator } from "../availability/evaluate.js";
 import type { ModelInputType } from "../model-catalog.js";
 import { NEED_CHAIN_CAP, type NeedPick, type NeedPicked, pickChainEntries, pickFor } from "../model-picks.js";
 import { splitTrailingAuthProfile } from "../model-ref-profile.js";
@@ -1545,35 +1547,71 @@ function routerChatJudge(compiled: CompiledRoutes, keptOut: () => KeptOutProvide
  * asked (`routable`), so a kept-out provider offers only the models the
  * operator allowed one by one, as the implicit default does.
  */
+export type AutoRowQuery = {
+  provider: string;
+  model: string;
+  /** Optional `@profileId` payer-affinity subset when an Auto list pins specific accounts. */
+  allowedProfileIds?: readonly string[];
+};
+
+export type AutoProvidersOrderResult = {
+  providers: string[];
+  routable: (row: AutoRowQuery) => boolean;
+  /** Ready profiles in active pool order for this `(provider, model, allowedProfileIds?)` row. */
+  readyProfiles: (row: AutoRowQuery) => readonly string[];
+  /** Active account pool metadata, when resolved. */
+  pool?: { id: string; name: string; isDefault: boolean };
+  /** Effective provider order derived from the active pool's accountOrder (with legacy fallback). */
+  effectiveProviderOrder?: readonly string[];
+};
+
+function isTemporaryAvailabilityReason(reason: AvailabilityReasonCode): boolean {
+  return reason === "cooldown_account" || reason === "cooldown_account_model" || reason === "connection_unreachable";
+}
+
 export function autoProvidersInRoutingOrder(
   cfg: PlayerOneConfig,
-  opts?: { poolId?: string; agentId?: string; projectId?: string },
-): {
-  providers: string[];
-  routable: (row: { provider: string; model: string }) => boolean;
-} {
+  opts?: {
+    poolId?: string;
+    agentId?: string;
+    projectId?: string;
+    /** "live" (default) excludes cooling/unreachable accounts; "structural" keeps temporary holds eligible for UI availability. */
+    availability?: "live" | "structural";
+  },
+): AutoProvidersOrderResult {
   return withAuthProfileStoreReadScope(() => autoProvidersInRoutingOrderInScope(cfg, opts));
 }
 
 function autoProvidersInRoutingOrderInScope(
   cfg: PlayerOneConfig,
-  opts?: { poolId?: string; agentId?: string; projectId?: string },
-): {
-  providers: string[];
-  routable: (row: { provider: string; model: string }) => boolean;
-} {
-  const activePool = opts
-    ? resolveEffectivePoolWithMeta(opts).pool
-    : (() => {
-        try {
-          return readDefaultAccountPool();
-        } catch {
-          // No pool context -> Default Pool is in play: degrade to default provider order (store.ts:404).
-          return undefined;
-        }
-      })();
+  opts?: {
+    poolId?: string;
+    agentId?: string;
+    projectId?: string;
+    availability?: "live" | "structural";
+  },
+): AutoProvidersOrderResult {
+  const activePool =
+    opts && (opts.poolId !== undefined || opts.agentId !== undefined || opts.projectId !== undefined)
+      ? resolveEffectivePoolWithMeta(opts).pool
+      : (() => {
+          try {
+            return readDefaultAccountPool();
+          } catch {
+            // No pool context -> Default Pool is in play: degrade to default provider order (store.ts:404).
+            return undefined;
+          }
+        })();
+  const poolMeta = activePool
+    ? { id: activePool.id, name: activePool.name, isDefault: activePool.isDefault }
+    : undefined;
   if (activePool?.disabledKinds?.chat === true) {
-    return { providers: [], routable: () => false };
+    return {
+      providers: [],
+      routable: () => false,
+      readyProfiles: () => [],
+      ...(poolMeta ? { pool: poolMeta } : {}),
+    };
   }
   const ids = resolveProviderConnectivity(cfg).ids;
   const compiled = compileRoutes(cfg);
@@ -1584,30 +1622,84 @@ function autoProvidersInRoutingOrderInScope(
       return null;
     }
   })();
-  const scopedIds =
-    activePool && !activePool.isDefault ? ids.filter((id) => providerServesChatInPool(id, activePool, store)) : ids;
+  const scopedIds = ids.filter((id) => providerServesChatInPool(id, activePool, store));
   const poolProviderOrder = effectiveProviderOrderForPool(activePool, compiled.providerOrder, store);
+  const providersWithProfiles = new Set<string>();
+  if (store?.profiles) {
+    for (const cred of Object.values(store.profiles)) {
+      if (isManagedInfrastructureCredential(cred) || cred.type === "machine") {
+        continue;
+      }
+      providersWithProfiles.add(normalizeProviderIdForAuth(cred.provider));
+    }
+  }
+  const evaluateRow = createBatchAvailabilityEvaluator({
+    kind: "chat",
+    ...(activePool ? { poolId: activePool.id } : {}),
+    caller: "automatic",
+    deps: {
+      store,
+      readPool: (id) => (activePool && id === activePool.id ? activePool : readAccountPool(id)),
+    },
+  });
+  const verdictCache = new Map<string, AvailabilityVerdict | null>();
+  const verdictFor = (row: AutoRowQuery): AvailabilityVerdict | null => {
+    const normProvider = normalizeProviderIdForAuth(row.provider);
+    if (!providersWithProfiles.has(normProvider) && row.allowedProfileIds === undefined) {
+      if (!providerServesChatInPool(row.provider, activePool, store)) {
+        return evaluateRow({ provider: row.provider, model: row.model });
+      }
+      return null;
+    }
+    const allowedKey = row.allowedProfileIds ? row.allowedProfileIds.join("\0") : "";
+    const cacheKey = `${row.provider}\0${row.model}\0${allowedKey}`;
+    let verdict = verdictCache.get(cacheKey);
+    if (verdict === undefined) {
+      verdict = evaluateRow(
+        { provider: row.provider, model: row.model },
+        row.allowedProfileIds !== undefined ? { allowedProfileIds: row.allowedProfileIds } : undefined,
+      );
+      verdictCache.set(cacheKey, verdict);
+    }
+    return verdict;
+  };
+  const mode = opts?.availability ?? "live";
   let keptOut: KeptOutProviders | undefined;
   const judge = routerChatJudge(compiled, () => (keptOut ??= resolveKeptOutProviders({ connectedIds: scopedIds })));
   return {
     providers: orderConnectedProviders(scopedIds, poolProviderOrder),
+    ...(poolMeta ? { pool: poolMeta } : {}),
+    ...(poolProviderOrder ? { effectiveProviderOrder: poolProviderOrder } : {}),
     routable: (row) => {
-      if (!judge(row).routable) {
+      if (!judge({ provider: row.provider, model: row.model }).routable) {
         return false;
       }
-      if (activePool && !activePool.isDefault) {
-        const verdict = evaluateAvailability(
-          {
-            kind: "chat",
-            modelRef: { provider: row.provider, model: row.model },
-            poolId: activePool.id,
-            caller: "automatic",
-          },
-          { store, readPool: (id) => (id === activePool.id ? activePool : readAccountPool(id)) },
-        );
-        return verdict.automatic;
+      const verdict = verdictFor(row);
+      if (!verdict) {
+        return true;
       }
-      return true;
+      if (verdict.automatic) {
+        return true;
+      }
+      if (mode === "structural") {
+        const key = modelKey(row.provider, row.model);
+        const explicitlyAllowed = compiled.allowedModels.has(key);
+        return verdict.accounts.some(
+          (account) =>
+            isTemporaryAvailabilityReason(account.status) &&
+            (explicitlyAllowed ||
+              !store ||
+              readAccountPlace(store, account.profileId, "chat", row.model) === "routable"),
+        );
+      }
+      return false;
+    },
+    readyProfiles: (row) => {
+      if (!judge({ provider: row.provider, model: row.model }).routable) {
+        return [];
+      }
+      const verdict = verdictFor(row);
+      return verdict?.automatic ? verdict.readyProfiles : [];
     },
   };
 }
@@ -2325,7 +2417,7 @@ function resolutionFacts(cfg: PlayerOneConfig, compiled: CompiledRoutes, activeP
     if (!connections) {
       const connectivity = resolveProviderConnectivity(cfg);
       let ids = connectivity.ids;
-      if (activePool && !activePool.isDefault) {
+      if (activePool) {
         const store = (() => {
           try {
             return ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
