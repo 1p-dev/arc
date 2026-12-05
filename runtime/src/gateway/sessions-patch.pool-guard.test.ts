@@ -237,4 +237,148 @@ describe("sessions-patch cross-payer pool guard (defense in depth)", () => {
       expect(clearToUnauthorizedFallback.error.message).toContain("cross_payer_confirmation_required");
     }
   });
+
+  it("allows two-step sessions.create + sessions.patch child inheritance while blocking spoofing on existing rows", async () => {
+    const store: Record<string, SessionEntry> = {
+      [SESSION]: {
+        sessionId: "s-1",
+        updatedAt: 1,
+        poolId: "client-b",
+        poolAssignedBy: "operator",
+        poolCoversChildren: true,
+      } as SessionEntry,
+    };
+    projectWorld.projectBySession.set(CHILD, "proj-studio");
+
+    // Step 1 (`sessions.create`): creates the child row with parentSessionKey and no spawnedBy / poolId / turns.
+    const created = await applySessionsPatchToStore({
+      cfg: EMPTY_CFG,
+      store,
+      storeKey: CHILD,
+      parentSessionKey: SESSION,
+      patch: { key: CHILD, label: "child-1" },
+    });
+    expect(created.ok).toBe(true);
+    expect(store[CHILD]?.parentSessionKey).toBe(SESSION);
+    expect(store[CHILD]?.spawnedBy).toBeUndefined();
+    expect(store[CHILD]?.poolId).toBeUndefined();
+
+    // Step 2 (`sessions.patch`): attaches initial spawnedBy + inherited operator-approved cross-payer pool.
+    const inherited = await applySessionsPatchToStore({
+      cfg: EMPTY_CFG,
+      store,
+      storeKey: CHILD,
+      patch: {
+        key: CHILD,
+        spawnedBy: SESSION,
+        poolId: "client-b",
+        poolAssignedBy: "inherited",
+        initiatedBy: "agent",
+      },
+    });
+    expect(inherited.ok).toBe(true);
+    expect(store[CHILD]?.poolId).toBe("client-b");
+    expect(store[CHILD]?.poolAssignedBy).toBe("inherited");
+
+    // Once spawnedBy/poolId are stamped, re-patching "inherited" on an existing child cannot bypass the guard.
+    const alreadyParentedKey = "agent:main:subagent:already-parented";
+    store[alreadyParentedKey] = {
+      sessionId: "s-existing",
+      updatedAt: 2,
+      spawnedBy: SESSION,
+    } as SessionEntry;
+    projectWorld.projectBySession.set(alreadyParentedKey, "proj-studio");
+    const spoofAlreadyParented = await applySessionsPatchToStore({
+      cfg: EMPTY_CFG,
+      store,
+      storeKey: alreadyParentedKey,
+      patch: {
+        key: alreadyParentedKey,
+        spawnedBy: SESSION,
+        poolId: "client-b",
+        poolAssignedBy: "inherited",
+        initiatedBy: "agent",
+      },
+    });
+    expect(spoofAlreadyParented.ok).toBe(false);
+
+    // An existing child that already ran (has sessionFile/tokens) cannot spoof "inherited".
+    const alreadyRanKey = "agent:main:subagent:already-ran";
+    store[alreadyRanKey] = {
+      sessionId: "s-ran",
+      updatedAt: 2,
+      parentSessionKey: SESSION,
+      sessionFile: "/tmp/already-ran.jsonl",
+      totalTokens: 42,
+    } as SessionEntry;
+    projectWorld.projectBySession.set(alreadyRanKey, "proj-studio");
+    const spoofAlreadyRan = await applySessionsPatchToStore({
+      cfg: EMPTY_CFG,
+      store,
+      storeKey: alreadyRanKey,
+      patch: {
+        key: alreadyRanKey,
+        spawnedBy: SESSION,
+        poolId: "client-b",
+        poolAssignedBy: "inherited",
+        initiatedBy: "agent",
+      },
+    });
+    expect(spoofAlreadyRan.ok).toBe(false);
+
+    // A child created under another parent cannot switch spawnedBy to a parent holding "client-b".
+    const otherParentKey = "agent:main:web:chat-2";
+    store[otherParentKey] = { sessionId: "s-other", updatedAt: 1 } as SessionEntry;
+    const wrongParentChildKey = "agent:main:subagent:wrong-parent";
+    store[wrongParentChildKey] = {
+      sessionId: "s-wrong-parent",
+      updatedAt: 2,
+      parentSessionKey: otherParentKey,
+    } as SessionEntry;
+    projectWorld.projectBySession.set(wrongParentChildKey, "proj-studio");
+    const spoofWrongParent = await applySessionsPatchToStore({
+      cfg: EMPTY_CFG,
+      store,
+      storeKey: wrongParentChildKey,
+      patch: {
+        key: wrongParentChildKey,
+        spawnedBy: SESSION,
+        poolId: "client-b",
+        poolAssignedBy: "inherited",
+        initiatedBy: "agent",
+      },
+    });
+    expect(spoofWrongParent.ok).toBe(false);
+
+    // Two-step child under a parent with poolCoversChildren: false is still refused.
+    store[SESSION] = {
+      sessionId: "s-1",
+      updatedAt: 3,
+      poolId: "client-b",
+      poolAssignedBy: "operator",
+      poolCoversChildren: false,
+    } as SessionEntry;
+    const noCoverChildKey = "agent:main:subagent:no-cover";
+    await applySessionsPatchToStore({
+      cfg: EMPTY_CFG,
+      store,
+      storeKey: noCoverChildKey,
+      parentSessionKey: SESSION,
+      patch: { key: noCoverChildKey, label: "no-cover" },
+    });
+    projectWorld.projectBySession.set(noCoverChildKey, "proj-studio");
+    const refusedNoCover = await applySessionsPatchToStore({
+      cfg: EMPTY_CFG,
+      store,
+      storeKey: noCoverChildKey,
+      patch: {
+        key: noCoverChildKey,
+        spawnedBy: SESSION,
+        poolId: "client-b",
+        poolAssignedBy: "inherited",
+        initiatedBy: "agent",
+      },
+    });
+    expect(refusedNoCover.ok).toBe(false);
+  });
 });
