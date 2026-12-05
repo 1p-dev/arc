@@ -381,4 +381,153 @@ describe("sessions-patch cross-payer pool guard (defense in depth)", () => {
     });
     expect(refusedNoCover.ok).toBe(false);
   });
+
+  it("blocks inherited pool spoofing on top-level/running acp:* rows, unparented/reset rows, and mismatched reportsTo", async () => {
+    const store: Record<string, SessionEntry> = {
+      [SESSION]: {
+        sessionId: "s-1",
+        updatedAt: 1,
+        poolId: "client-b",
+        poolAssignedBy: "operator",
+        poolCoversChildren: true,
+      } as SessionEntry,
+      "agent:main:web:other-lead": {
+        sessionId: "s-other-lead",
+        updatedAt: 1,
+      } as SessionEntry,
+    };
+
+    // (a1) Top-level running ACP harness row with live `acp` metadata and no parentSessionKey.
+    const runningAcpKey = "agent:codex:acp:running-1";
+    store[runningAcpKey] = {
+      sessionId: "s-acp-running",
+      updatedAt: 2,
+      acp: {
+        backend: "acpx",
+        agent: "codex",
+        runtimeSessionName: runningAcpKey,
+        mode: "persistent",
+        state: "idle",
+        lastActivityAt: 2,
+      },
+    } as SessionEntry;
+    projectWorld.projectBySession.set(runningAcpKey, "proj-studio");
+    const spoofRunningAcp = await applySessionsPatchToStore({
+      cfg: EMPTY_CFG,
+      store,
+      storeKey: runningAcpKey,
+      patch: {
+        key: runningAcpKey,
+        spawnedBy: SESSION,
+        poolId: "client-b",
+        poolAssignedBy: "inherited",
+        initiatedBy: "agent",
+      },
+    });
+    expect(spoofRunningAcp.ok).toBe(false);
+    if (!spoofRunningAcp.ok) {
+      expect(spoofRunningAcp.error.message).toContain("cross_payer_confirmation_required");
+    }
+
+    // (a2) Top-level ACP row without `acp` metadata and without `parentSessionKey`.
+    const unparentedAcpKey = "agent:codex:acp:unparented-1";
+    store[unparentedAcpKey] = {
+      sessionId: "s-acp-unparented",
+      updatedAt: 2,
+    } as SessionEntry;
+    projectWorld.projectBySession.set(unparentedAcpKey, "proj-studio");
+    const spoofUnparentedAcp = await applySessionsPatchToStore({
+      cfg: EMPTY_CFG,
+      store,
+      storeKey: unparentedAcpKey,
+      patch: {
+        key: unparentedAcpKey,
+        spawnedBy: SESSION,
+        poolId: "client-b",
+        poolAssignedBy: "inherited",
+        initiatedBy: "agent",
+      },
+    });
+    expect(spoofUnparentedAcp.ok).toBe(false);
+    if (!spoofUnparentedAcp.ok) {
+      expect(spoofUnparentedAcp.error.message).toContain("cross_payer_confirmation_required");
+    }
+
+    // (b) Unparented sessions.create / sessions.reset subagent row without parentSessionKey or spawnDepth >= 1.
+    const resetSubagentKey = "agent:main:subagent:reset-1";
+    store[resetSubagentKey] = {
+      sessionId: "s-reset",
+      updatedAt: 2,
+    } as SessionEntry;
+    projectWorld.projectBySession.set(resetSubagentKey, "proj-studio");
+    const spoofResetSubagent = await applySessionsPatchToStore({
+      cfg: EMPTY_CFG,
+      store,
+      storeKey: resetSubagentKey,
+      patch: {
+        key: resetSubagentKey,
+        spawnedBy: SESSION,
+        poolId: "client-b",
+        poolAssignedBy: "inherited",
+        initiatedBy: "agent",
+      },
+    });
+    expect(spoofResetSubagent.ok).toBe(false);
+    if (!spoofResetSubagent.ok) {
+      expect(spoofResetSubagent.error.message).toContain("cross_payer_confirmation_required");
+    }
+
+    // (c1) Existing row with mismatched reportsTo pointing elsewhere.
+    const mismatchedReportsToKey = "agent:main:subagent:mismatched-reports-to";
+    store[mismatchedReportsToKey] = {
+      sessionId: "s-mismatch-rt",
+      updatedAt: 2,
+      parentSessionKey: SESSION,
+      reportsTo: "agent:main:web:other-lead",
+    } as SessionEntry;
+    projectWorld.projectBySession.set(mismatchedReportsToKey, "proj-studio");
+    const spoofMismatchedReportsTo = await applySessionsPatchToStore({
+      cfg: EMPTY_CFG,
+      store,
+      storeKey: mismatchedReportsToKey,
+      patch: {
+        key: mismatchedReportsToKey,
+        spawnedBy: SESSION,
+        poolId: "client-b",
+        poolAssignedBy: "inherited",
+        initiatedBy: "agent",
+      },
+    });
+    expect(spoofMismatchedReportsTo.ok).toBe(false);
+    if (!spoofMismatchedReportsTo.ok) {
+      expect(spoofMismatchedReportsTo.error.message).toContain("cross_payer_confirmation_required");
+    }
+
+    // (c2) Existing subagent row with spawnDepth>=1 whose reportsTo points at SESSION (holding client-b)
+    // cannot attach a different spawnedBy and let leadKeyOf(next) inherit SESSION's pool.
+    const redirectedReportsToKey = "agent:main:subagent:redirected-reports-to";
+    store[redirectedReportsToKey] = {
+      sessionId: "s-redirect-rt",
+      updatedAt: 2,
+      spawnDepth: 1,
+      reportsTo: SESSION,
+    } as SessionEntry;
+    projectWorld.projectBySession.set(redirectedReportsToKey, "proj-studio");
+    const spoofRedirectedReportsTo = await applySessionsPatchToStore({
+      cfg: EMPTY_CFG,
+      store,
+      storeKey: redirectedReportsToKey,
+      patch: {
+        key: redirectedReportsToKey,
+        spawnedBy: "agent:main:web:other-lead",
+        poolId: "client-b",
+        poolAssignedBy: "inherited",
+        initiatedBy: "agent",
+      },
+    });
+    expect(spoofRedirectedReportsTo.ok).toBe(false);
+    if (!spoofRedirectedReportsTo.ok) {
+      expect(spoofRedirectedReportsTo.error.message).toContain("cross_payer_confirmation_required");
+    }
+  });
 });

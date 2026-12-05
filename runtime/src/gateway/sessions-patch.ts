@@ -988,21 +988,28 @@ export async function applySessionsPatchToStore(params: {
       // Newly created child rows reach `sessions.patch` in two shapes:
       // 1. Create-by-patch (`!existing`, e.g. `acp-spawn`), where `spawnedBy` and `poolId` ride the creating patch.
       // 2. Create-then-patch (`createTeamChatSession` after `sessions.create`, `subagent-spawn` lineage patch after
-      //    initial row creation), where `existing` is a newly created, unparented (`!existing.spawnedBy`), unpooled,
-      //    never-run row receiving its initial `spawnedBy` (which must agree with any `parentSessionKey` stamped at
-      //    `sessions.create` time). Already-parented, already-pooled, or already-run sessions can never spoof
-      //    `"inherited"`.
+      //    initial row creation), where `existing` is a newly created, unparented (`!existing.spawnedBy`), non-ACP,
+      //    unpooled, never-run row receiving its initial `spawnedBy`, either matching the `parentSessionKey` stamped
+      //    at `sessions.create` time or carrying `spawnDepth >= 1` on a `subagent:*` row created by `subagent-spawn`.
+      //    Top-level/running `acp:*` rows, unparented/reset rows, mismatched `reportsTo`, and already-parented,
+      //    already-pooled, or already-run sessions can never spoof `"inherited"`.
       const isInitialSpawnedByAttach =
         existing !== undefined &&
         patchedSpawnedBy !== undefined &&
         !existing.spawnedBy &&
+        !existing.acp &&
         !existing.poolId &&
         !existing.poolAssignedBy &&
         !existing.sessionFile &&
         !existing.totalTokens &&
         !existing.inputTokens &&
         !existing.outputTokens &&
-        (!existing.parentSessionKey || existing.parentSessionKey === patchedSpawnedBy);
+        (!existing.reportsTo || existing.reportsTo === patchedSpawnedBy) &&
+        (existing.parentSessionKey === patchedSpawnedBy ||
+          (isSubagentSessionKey(storeKey) &&
+            !existing.parentSessionKey &&
+            typeof existing.spawnDepth === "number" &&
+            existing.spawnDepth >= 1));
       const isNewChildWithParentage = (!existing || isInitialSpawnedByAttach) && Boolean(parentKey);
       let verifiedInherited = false;
       if (
