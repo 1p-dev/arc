@@ -19,6 +19,8 @@ vi.mock("../../agents/model-catalog.runtime.js", async (importOriginal) => {
 });
 
 const { setProvidersDbPathForTests } = await import("../../agents/providers/store.js");
+const { clearVirtualAccountAdaptersForTests, registerVirtualAccountAdapter } =
+  await import("../../agents/providers/virtual-account-adapter.js");
 const { flushRouterCaches } = await import("../../agents/routing/router.js");
 const { closeRoutingStore, setRoutingDbPathForTests, writeRoutingTable } =
   await import("../../agents/routing/store.js");
@@ -162,6 +164,17 @@ describe("routing.test reports each entry's effective thinking level", () => {
         },
       },
     });
+    registerVirtualAccountAdapter({
+      id: "cliproxy",
+      listAccounts: async () => [],
+      nameAccounts: async () => ({ ok: true, results: [] }),
+      prepareRequest: () => null,
+      fetchAccountUsage: async () => {
+        throw new Error("unused");
+      },
+      classifyError: () => null,
+      connectionHealth: () => ({ healthy: true }),
+    });
     try {
       writeRoutingTable({
         default: {
@@ -177,6 +190,7 @@ describe("routing.test reports each entry's effective thinking level", () => {
         { model: `${mB}@${profileA8}`, level: "medium", source: "entry" },
       ]);
     } finally {
+      clearVirtualAccountAdaptersForTests();
       saveAuthProfileStore({ version: 1, profiles: {} });
     }
   });

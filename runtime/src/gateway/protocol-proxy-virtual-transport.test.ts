@@ -221,9 +221,11 @@ describe("protocol-proxy virtual account transport seam (/proxy/anthropic, /prox
           servedModels: ["gpt-6-codex"],
         }),
         "openai-codex:direct": {
-          type: "api_key",
+          type: "oauth",
           provider: "openai-codex",
-          key: "direct-codex-key",
+          access: "direct-codex-token",
+          refresh: "direct-codex-refresh",
+          expires: now + 3_600_000,
         },
       },
       order: {
