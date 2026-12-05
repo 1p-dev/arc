@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AVAILABILITY_REASON_CODES } from "../../canon/availability-verdict.js";
 import { setProviderExtensionInstalledResolver } from "../../canon/provider-extension-installed.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import type { SessionEntry } from "../../config/sessions/types.js";
 import { resetLogger, setLoggerOverride } from "../../logging/logger.js";
 import { syncAdapterAccounts } from "../auth-profiles/adapter-sync.js";
 import { __testing as oauthFailureTesting } from "../auth-profiles/oauth-refresh-failure.js";
@@ -16,6 +17,7 @@ import {
 } from "../auth-profiles/order.js";
 import { refreshProviderOAuthProfile } from "../auth-profiles/provider-refresh.js";
 import { selectAuthProfile } from "../auth-profiles/select.js";
+import { resolveSessionAuthProfileOverride } from "../auth-profiles/session-override.js";
 import { clearRuntimeAuthProfileStoreSnapshots, saveAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore, OAuthCredential, VirtualAccountCredential } from "../auth-profiles/types.js";
 import { resolveApiKeyForProvider } from "../model-auth.js";
@@ -605,5 +607,115 @@ describe("T-1205 Step 9: graceful absence, spillover protection, and VirtualAcco
     ) as AuthProfileStore;
     expect(persistedAfterSync.profiles["anthropic:via:cliproxy:a1"]).toBeDefined();
     expect(persistedAfterSync.profiles["openai-codex:via:cliproxy:a6"]).toBeDefined();
+  });
+
+  it("preserves user and auto session subscription pins without spilling or rewriting onto paid api_key", async () => {
+    setProviderExtensionInstalledResolver((providerId, credType) => {
+      if (providerId === "anthropic" && (credType === "oauth" || credType === "token")) {
+        return false;
+      }
+      return true;
+    });
+
+    for (const apiApproved of [true, false]) {
+      const store: AuthProfileStore = {
+        version: 1,
+        profiles: {
+          "anthropic:sub": {
+            type: "oauth",
+            provider: "anthropic",
+            access: "ant-live-access", // secret-scan-ok: inert fixture
+            refresh: "ant-live-refresh", // secret-scan-ok: inert fixture
+            expires: NOW + 3_600_000,
+          },
+          "anthropic:api": {
+            type: "api_key",
+            provider: "anthropic",
+            key: "sk-ant-paid-key", // secret-scan-ok: inert fixture
+          },
+        },
+        ...(apiApproved
+          ? {
+              accountYes: {
+                "anthropic:api": {
+                  chat: { by: "operator", at: "2026-12-05T00:00:00.000Z", via: "page", phrase: "pay_per_use" },
+                },
+              },
+            }
+          : {}),
+        order: { anthropic: ["anthropic:sub", "anthropic:api"] },
+      };
+      saveAuthProfileStore(store, agentDir);
+      clearRuntimeAuthProfileStoreSnapshots();
+
+      for (const source of ["user", "auto"] as const) {
+        const sessionKey = `agent:main:sub-${source}-${String(apiApproved)}`;
+        const sessionEntry: SessionEntry = {
+          sessionId: `sess-${source}`,
+          updatedAt: NOW,
+          authProfileOverride: "anthropic:sub",
+          authProfileOverrideSource: source,
+        };
+        const sessionStore: Record<string, SessionEntry> = { [sessionKey]: sessionEntry };
+
+        // resolveSessionAuthProfileOverride MUST keep the subscription pin (never drop to undefined,
+        // never clear it, and never rewrite it onto anthropic:api).
+        const resolvedOverride = await resolveSessionAuthProfileOverride({
+          cfg: {},
+          provider: "anthropic",
+          agentDir,
+          sessionEntry,
+          sessionStore,
+          sessionKey,
+        });
+        expect(resolvedOverride).toBe("anthropic:sub");
+        expect(sessionEntry.authProfileOverride).toBe("anthropic:sub");
+        expect(sessionEntry.authProfileOverrideSource).toBe(source);
+
+        // selectAuthProfile MUST refuse spillover onto anthropic:api for BOTH "user" and "auto" pins.
+        const selected = selectAuthProfile({
+          store,
+          provider: "anthropic",
+          preferredProfile: resolvedOverride,
+          preferredSource: source,
+          routableFor: "chat",
+          now: NOW,
+        });
+        expect(selected.profileId).toBeUndefined();
+        expect(selected.order).toEqual([]);
+      }
+
+      // Genuinely unpinned chat (Choice #3): picks anthropic:api iff operator approved it with accountYes.
+      const unpinnedKey = `agent:main:unpinned-${String(apiApproved)}`;
+      const unpinnedEntry: SessionEntry = { sessionId: "sess-unpinned", updatedAt: NOW };
+      const unpinnedStore: Record<string, SessionEntry> = { [unpinnedKey]: unpinnedEntry };
+      const unpinnedResolved = await resolveSessionAuthProfileOverride({
+        cfg: {},
+        provider: "anthropic",
+        agentDir,
+        sessionEntry: unpinnedEntry,
+        sessionStore: unpinnedStore,
+        sessionKey: unpinnedKey,
+      });
+      expect(unpinnedResolved).toBe(apiApproved ? "anthropic:api" : undefined);
+    }
+
+    // Re-mounting the Anthropic subscription extension immediately restores the preserved session pin.
+    setProviderExtensionInstalledResolver(() => true);
+    const remountEntry: SessionEntry = {
+      sessionId: "sess-remount",
+      updatedAt: NOW,
+      authProfileOverride: "anthropic:sub",
+      authProfileOverrideSource: "auto",
+    };
+    const remountResolved = await resolveSessionAuthProfileOverride({
+      cfg: {},
+      provider: "anthropic",
+      agentDir,
+      sessionEntry: remountEntry,
+      sessionStore: { "agent:main:remount": remountEntry },
+      sessionKey: "agent:main:remount",
+    });
+    expect(remountResolved).toBe("anthropic:sub");
   });
 });

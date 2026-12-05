@@ -2,6 +2,8 @@ import type { RoutableKind } from "../../canon/account-routability.js";
 import { isOperatorDisableActive } from "../../canon/availability.js";
 import { hasTerminalOAuthRefreshEvidence } from "../../canon/availability.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { normalizeProviderIdForAuth } from "../model-selection.js";
+import { isAbsentDirectSubscriptionProfile } from "./extension-ready.js";
 import { isProfileUnavailableForModel, resolveAuthProfileOrder } from "./order.js";
 import type { AuthProfileStore } from "./types.js";
 
@@ -120,6 +122,14 @@ export function selectAuthProfile(params: SelectAuthProfileParams): AccountSelec
     now,
   } = params;
   const ts = now ?? Date.now();
+
+  if (
+    preferredProfile &&
+    (allowedProfiles === undefined || allowedProfiles.includes(preferredProfile)) &&
+    isAbsentDirectSubscriptionProfile(store.profiles?.[preferredProfile], normalizeProviderIdForAuth(provider))
+  ) {
+    return { profileId: undefined, allInCooldown: false, isProbe: false, order: [] };
+  }
 
   // Cooldown-aware order: available accounts first, cooled ones last. We do NOT
   // pass `preferredProfile` to the ordering primitive -- preference is applied

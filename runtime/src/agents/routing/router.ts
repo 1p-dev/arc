@@ -1837,7 +1837,7 @@ function providerServesChatInPool(
     return false;
   }
   if (!store?.profiles) {
-    return !pool || pool.isDefault;
+    return (!pool || pool.isDefault) && isProviderExtensionAvailableForRouter(providerId);
   }
   const normalizedTarget = normalizeProviderIdForAuth(providerId);
   const matchingIds: string[] = [];
