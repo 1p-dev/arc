@@ -49,7 +49,12 @@ beforeEach(() => {
     fetchAccountUsage: async () => {
       throw new Error("unused");
     },
-    classifyError: () => null,
+    classifyError: () => ({
+      kind: "upstream_error",
+      retryable: false,
+      reason: "test",
+      trace: { connectionProfileId: "cliproxy:default", status: 500 },
+    }),
     connectionHealth: () => ({ healthy: true }),
   });
   getApiKeyForModel.mockImplementation(async (params: { profileId?: string }) => ({

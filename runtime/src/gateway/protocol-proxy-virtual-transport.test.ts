@@ -208,34 +208,32 @@ describe("protocol-proxy virtual account transport seam (/proxy/anthropic, /prox
       version: 1,
       profiles: {
         "cliproxy:default": { type: "api_key", provider: "cliproxy", key: CLIENT_KEY },
-        "openai-codex:via:cliproxy:a6": makeViaProfile({
-          provider: "openai-codex",
+        "openai:via:cliproxy:a6": makeViaProfile({
+          provider: "openai",
           prefix: "a6",
           ref: "auth-a6",
           servedModels: ["gpt-6-codex"],
         }),
-        "openai-codex:via:cliproxy:a7": makeViaProfile({
-          provider: "openai-codex",
+        "openai:via:cliproxy:a7": makeViaProfile({
+          provider: "openai",
           prefix: "a7",
           ref: "auth-a7",
           servedModels: ["gpt-6-codex"],
         }),
-        "openai-codex:direct": {
-          type: "oauth",
-          provider: "openai-codex",
-          access: "direct-codex-token",
-          refresh: "direct-codex-refresh",
-          expires: now + 3_600_000,
+        "openai:direct": {
+          type: "api_key",
+          provider: "openai",
+          key: "direct-openai-key",
         },
       },
       order: {
-        "openai-codex": ["openai-codex:via:cliproxy:a6", "openai-codex:via:cliproxy:a7", "openai-codex:direct"],
+        openai: ["openai:via:cliproxy:a6", "openai:via:cliproxy:a7", "openai:direct"],
       },
     };
 
     const walk = createAccountWalk({
-      provider: "openai-codex",
-      model: { provider: "openai-codex", api: "openai-responses", baseUrl: "https://api.openai.com/v1" },
+      provider: "openai",
+      model: { provider: "openai", api: "openai-responses", baseUrl: "https://api.openai.com/v1" },
       modelId: "gpt-6-codex",
       api: "openai-responses",
       cfg: ROUTER_CFG,
@@ -246,7 +244,7 @@ describe("protocol-proxy virtual account transport seam (/proxy/anthropic, /prox
 
     const triedProfiles: string[] = [];
     const result = await attemptAccounts<string>({
-      provider: "openai-codex",
+      provider: "openai",
       modelId: "gpt-6-codex",
       cfg: ROUTER_CFG,
       pool: inactivePool(store),
@@ -266,19 +264,19 @@ describe("protocol-proxy virtual account transport seam (/proxy/anthropic, /prox
       },
     });
 
-    expect(result).toEqual({ served: "ok-from-direct", profileId: "openai-codex:direct" });
+    expect(result).toEqual({ served: "ok-from-direct", profileId: "openai:direct" });
     // Sibling a7 on the same dead router was skipped immediately!
-    expect(triedProfiles).toEqual(["openai-codex:via:cliproxy:a6", "openai-codex:direct"]);
+    expect(triedProfiles).toEqual(["openai:via:cliproxy:a6", "openai:direct"]);
     // Neither a6 nor a7 received a per-model or account cooldown.
-    expect(getActiveModelCooldown(store, "openai-codex:via:cliproxy:a6", "gpt-6-codex", now)).toBeUndefined();
-    expect(getActiveModelCooldown(store, "openai-codex:via:cliproxy:a7", "gpt-6-codex", now)).toBeUndefined();
-    expect(store.usageStats?.["openai-codex:via:cliproxy:a6"]).toBeUndefined();
-    expect(store.usageStats?.["openai-codex:via:cliproxy:a7"]).toBeUndefined();
+    expect(getActiveModelCooldown(store, "openai:via:cliproxy:a6", "gpt-6-codex", now)).toBeUndefined();
+    expect(getActiveModelCooldown(store, "openai:via:cliproxy:a7", "gpt-6-codex", now)).toBeUndefined();
+    expect(store.usageStats?.["openai:via:cliproxy:a6"]).toBeUndefined();
+    expect(store.usageStats?.["openai:via:cliproxy:a7"]).toBeUndefined();
 
     // A second request 5 seconds later skips both router accounts straight to direct because of the 20 s hold.
     const secondWalk = createAccountWalk({
-      provider: "openai-codex",
-      model: { provider: "openai-codex", api: "openai-responses", baseUrl: "https://api.openai.com/v1" },
+      provider: "openai",
+      model: { provider: "openai", api: "openai-responses", baseUrl: "https://api.openai.com/v1" },
       modelId: "gpt-6-codex",
       api: "openai-responses",
       cfg: ROUTER_CFG,
@@ -287,7 +285,7 @@ describe("protocol-proxy virtual account transport seam (/proxy/anthropic, /prox
       now: () => now + 5_000,
     });
     const firstCandidate = await secondWalk.next();
-    expect(firstCandidate?.profileId).toBe("openai-codex:direct");
+    expect(firstCandidate?.profileId).toBe("openai:direct");
     expect(secondWalk.routerUnreachable?.()).toBe(true);
   });
 

@@ -172,7 +172,12 @@ describe("routing.test reports each entry's effective thinking level", () => {
       fetchAccountUsage: async () => {
         throw new Error("unused");
       },
-      classifyError: () => null,
+      classifyError: () => ({
+        kind: "upstream_error",
+        retryable: false,
+        reason: "test",
+        trace: { connectionProfileId: "cliproxy:default", status: 500 },
+      }),
       connectionHealth: () => ({ healthy: true }),
     });
     try {
