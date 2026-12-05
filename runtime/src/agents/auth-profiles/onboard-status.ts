@@ -44,6 +44,7 @@ import {
 } from "../../canon/paths.js";
 import { PLAYER_ONE_PLAN_PROVIDER_ID } from "../../canon/player-one-plans.js";
 import { providerConsumerLabel } from "../../canon/provider-account-subject.js";
+import { isProviderExtensionInstalled, isRuntimeNativeProvider } from "../../canon/provider-extension-installed.js";
 import type { ProviderAccount, ProviderLinks } from "../../catalog/catalogue-format.js";
 import { isCuratedProvider } from "../../catalog/curated-models.js";
 import type { ProviderOfferKind } from "../../catalog/provider-offers.js";
@@ -53,6 +54,7 @@ import { isCatalogueHookProviderId } from "../../plugins/catalogue-hook-provider
 import { normalizePluginsConfig } from "../../plugins/config-state.js";
 import { loadPluginManifestRegistry, type PluginManifestRecord } from "../../plugins/manifest-registry.js";
 import { isPluginIncludedForManifestRead } from "../../plugins/providers.js";
+import type { ProviderConnectCardMeta, ProviderHeaderChipMode, ProviderUiMeta } from "../../plugins/types.js";
 import { isPlatformCredentialEnvironmentKey } from "../../vault/platform-credential-env.js";
 import { resolveHostCloudCredential } from "../host-cloud-credentials.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
@@ -361,7 +363,7 @@ const LLM_ENV_VARS = [
 
 export type ProviderExtensionStatus = "installed" | "extension_not_installed";
 
-export type ProviderHeaderChipMode = "usage" | "token-count" | "sign-in" | "none";
+export type { ProviderHeaderChipMode };
 
 export type ProviderDisplayMeta = {
   displayName?: string;
@@ -370,24 +372,10 @@ export type ProviderDisplayMeta = {
 };
 
 /** Optional UI metadata block declared on a provider extension manifest (`1p.plugin.json`). */
-export type ManifestProviderUiMeta = ProviderDisplayMeta & {
-  headerChipMode?: ProviderHeaderChipMode;
-};
+export type ManifestProviderUiMeta = ProviderUiMeta;
 
 /** Optional connect-card metadata declared on a provider extension manifest (`1p.plugin.json`). */
-export type ManifestProviderConnectCard = {
-  cardId: string;
-  title: string;
-  subtitle?: string;
-  auth: "api_key" | "oauth" | "device_code" | "token" | "keyless" | "assistant_setup";
-  provider?: string;
-  quickAdd?: boolean;
-  quickAddOrder?: number;
-  oauthProviderLabel?: string;
-  deviceVerifyUrl?: string;
-  docsUrl?: string;
-  termsUrl?: string;
-};
+export type ManifestProviderConnectCard = ProviderConnectCardMeta;
 
 /** Structural extension of PluginManifestRecord for additive Step 6 manifest metadata. */
 export type ActiveProviderManifestEntry = Pick<
@@ -866,6 +854,7 @@ type ResolvedManifestProviderFacts = {
 
 type ActiveProviderManifestSnapshot = {
   loaded: boolean;
+  isOverride: boolean;
   providers: Map<string, ResolvedManifestProviderFacts>;
   envVars: Array<{ envVar: string; displayProvider: string; canonicalProvider: string }>;
 };
@@ -961,15 +950,14 @@ function loadActiveProviderManifestEntries(): {
 function buildActiveProviderManifestSnapshot(
   overridePlugins?: readonly ActiveProviderManifestEntry[],
 ): ActiveProviderManifestSnapshot {
-  const source =
-    overridePlugins !== undefined
-      ? { loaded: true, plugins: [...overridePlugins] }
-      : loadActiveProviderManifestEntries();
+  const isOverride = overridePlugins !== undefined;
+  const source = isOverride ? { loaded: true, plugins: [...overridePlugins] } : loadActiveProviderManifestEntries();
 
   const providers = new Map<string, ResolvedManifestProviderFacts>();
   if (!source.loaded) {
     return {
       loaded: false,
+      isOverride,
       providers,
       envVars: LLM_ENV_VARS.map((envVar) => ({
         envVar,
@@ -1114,12 +1102,7 @@ function buildActiveProviderManifestSnapshot(
     }
   }
 
-  return { loaded: true, providers, envVars };
-}
-
-function isRuntimeNativeProvider(providerId: string): boolean {
-  const known = getKnownProvider(providerId);
-  return Boolean(known && known.agentConnectableAuth !== undefined && known.card === undefined);
+  return { loaded: true, isOverride, providers, envVars };
 }
 
 function isKnownCatalogOrPluginProvider(providerId: string): boolean {
@@ -1158,17 +1141,38 @@ function resolveRowExtensionMetadata(
   let missingExtensionHint: string | undefined;
 
   if (manifestSnapshot.loaded) {
+    const checkInstalled = (
+      targetId: string,
+      credType?: "api_key" | "oauth" | "token" | "device_code" | "machine",
+    ): boolean => {
+      if (!manifestSnapshot.isOverride) {
+        return isProviderExtensionInstalled(targetId, credType);
+      }
+      if (isRuntimeNativeProvider(targetId)) {
+        return credType === undefined || credType === "api_key";
+      }
+      const targetFacts = manifestSnapshot.providers.get(targetId);
+      if (!targetFacts?.installed) {
+        return false;
+      }
+      if (credType === "oauth") {
+        return targetFacts.supportsOAuth;
+      }
+      if (credType === "machine") {
+        return targetFacts.supportsMachineSignIn;
+      }
+      return true;
+    };
+
     if (row.via) {
       const adapterId = normalizeProviderIdForAuth(row.via.adapter);
-      const adapterInstalled =
-        getVirtualAccountAdapter(row.via.adapter) !== undefined ||
-        Boolean(manifestSnapshot.providers.get(adapterId)?.installed);
+      const adapterInstalled = getVirtualAccountAdapter(row.via.adapter) !== undefined || checkInstalled(adapterId);
       if (!adapterInstalled) {
         extensionStatus = "extension_not_installed";
         missingExtensionHint = missingHintForProvider(adapterId, { label: row.via.label });
       }
     } else if (row.type === "machine") {
-      if (!facts?.installed || !facts.supportsMachineSignIn) {
+      if (!checkInstalled(normalized, "machine")) {
         extensionStatus = "extension_not_installed";
         missingExtensionHint = missingHintForProvider(normalized, { label: displayName });
       }
@@ -1176,7 +1180,7 @@ function resolveRowExtensionMetadata(
       if (isRuntimeNativeProvider(normalized)) {
         extensionStatus = "installed";
       } else if (row.type === "oauth") {
-        if (!facts?.installed || !facts.supportsOAuth) {
+        if (!checkInstalled(normalized, "oauth")) {
           extensionStatus = "extension_not_installed";
           missingExtensionHint = missingHintForProvider(normalized, {
             subscription: true,
@@ -1184,7 +1188,7 @@ function resolveRowExtensionMetadata(
           });
         }
       } else if (isKnownCatalogOrPluginProvider(normalized)) {
-        if (!facts?.installed) {
+        if (!checkInstalled(normalized)) {
           extensionStatus = "extension_not_installed";
           missingExtensionHint = missingHintForProvider(normalized, { label: displayName });
         }
@@ -1194,7 +1198,7 @@ function resolveRowExtensionMetadata(
       isKnownCatalogOrPluginProvider(normalized) &&
       !isRuntimeNativeProvider(normalized)
     ) {
-      if (!facts?.installed) {
+      if (!checkInstalled(normalized)) {
         extensionStatus = "extension_not_installed";
         missingExtensionHint = missingHintForProvider(normalized, { label: displayName });
       }
@@ -1206,16 +1210,17 @@ function resolveRowExtensionMetadata(
     headerChipMode = "sign-in";
   } else if (row.via) {
     headerChipMode = "usage";
+  } else if (facts?.usageAuthMode === "router-management") {
+    headerChipMode = "none";
+  } else if (facts?.signInOnlyMeter && row.type === "api_key") {
+    headerChipMode = "token-count";
   } else if (facts?.uiMeta?.headerChipMode) {
-    headerChipMode = facts.uiMeta.headerChipMode;
+    headerChipMode =
+      facts.uiMeta.headerChipMode === "none" && (facts.catalogWithoutAuth || row.keyless)
+        ? "token-count"
+        : facts.uiMeta.headerChipMode;
   } else if (facts?.usageAuthMode) {
-    if (facts.usageAuthMode === "router-management") {
-      headerChipMode = "none";
-    } else if (facts.signInOnlyMeter && row.type === "api_key") {
-      headerChipMode = "token-count";
-    } else {
-      headerChipMode = "usage";
-    }
+    headerChipMode = "usage";
   } else if (facts?.catalogWithoutAuth || row.keyless) {
     headerChipMode = "token-count";
   } else {

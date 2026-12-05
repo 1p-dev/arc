@@ -421,13 +421,14 @@ function defFromConnectCardMeta(
   const enrichment = enrichmentForCardId(meta.cardId);
   const auth = mapConnectCardAuth(meta.auth);
   const card = row.card;
+  const targetProvider = meta.provider ?? row.id;
   const logoSrc = resolveLogoSrc(row.uiMeta?.logo) ?? (card?.logo ? providerLogoSrc(card.logo) : undefined);
   const isDevice = meta.auth === "device_code";
   const connect =
     auth === "api-key"
       ? enrichment?.connect ?? {
-          type: row.id,
-          providerId: row.id,
+          type: targetProvider,
+          providerId: targetProvider,
           ...(hasOAuthSibling ? { label: "api-key" } : {}),
         }
       : undefined;
@@ -441,7 +442,7 @@ function defFromConnectCardMeta(
     auth,
     ...(auth === "browser-oauth"
       ? {
-          oauthProvider: row.id,
+          oauthProvider: targetProvider,
           oauthProviderLabel: meta.oauthProviderLabel ?? row.uiMeta?.displayName ?? enrichment?.oauthProviderLabel ?? row.label,
         }
       : {}),
@@ -485,7 +486,9 @@ export function genericProviderDefs(rows: readonly ConnectableProvider[]): Provi
     if (row.id === "custom") return [];
     if (row.connectCards && row.connectCards.length > 0) {
       const hasOAuth = row.connectCards.some((c) => c.auth === "oauth");
-      return row.connectCards.map((meta) => defFromConnectCardMeta(row, meta, hasOAuth));
+      return row.connectCards
+        .filter((meta) => !(meta.auth === "keyless" && !row.card && !enrichmentForCardId(meta.cardId)))
+        .map((meta) => defFromConnectCardMeta(row, meta, hasOAuth));
     }
     const card = row.card;
     if (!card) return [];
@@ -564,6 +567,7 @@ export function providerDefs(rows: readonly ConnectableProvider[]): ProviderDef[
     if (row.connectCards && row.connectCards.length > 0) {
       const hasOAuth = row.connectCards.some((c) => c.auth === "oauth");
       for (const meta of row.connectCards) {
+        if (meta.auth === "keyless" && !row.card && !enrichmentForCardId(meta.cardId)) continue;
         if (emittedCardIds.has(meta.cardId)) continue;
         emittedCardIds.add(meta.cardId);
         out.push(applyProviderRowCopy(defFromConnectCardMeta(row, meta, hasOAuth), row));

@@ -113,15 +113,24 @@ function headerFamilyLabel(
   providerId: string,
   accounts: ProviderAccountsMap | null,
   snapshotDisplayName?: string,
+  memberIds: readonly string[] = [],
 ): string {
-  const norm = providerId.trim().toLowerCase();
-  const display = accounts?.providerDisplays?.[norm]?.displayName?.trim();
-  if (display) return display;
-  if (norm.includes("ollama")) return "Ollama";
-  const fallback = FALLBACK_HEADER_FAMILY_NAMES[norm];
-  if (fallback) return fallback;
+  const candidates = [...new Set([providerId, ...memberIds].map((id) => id.trim().toLowerCase()).filter(Boolean))];
+  for (const id of candidates) {
+    const familyId = accounts?.providerDisplays?.[id]?.familyId?.trim();
+    if (familyId) return familyId;
+  }
+  for (const id of candidates) {
+    if (id.includes("ollama")) return "Ollama";
+    const fallback = FALLBACK_HEADER_FAMILY_NAMES[id];
+    if (fallback) return fallback;
+  }
+  for (const id of candidates) {
+    const display = accounts?.providerDisplays?.[id]?.displayName?.trim();
+    if (display) return display;
+  }
   if (snapshotDisplayName?.trim()) return snapshotDisplayName.trim();
-  return providerDisplayName(providerId);
+  return providerDisplayName(memberIds[0] ?? providerId);
 }
 
 /**
@@ -708,6 +717,7 @@ export function buildHeaderChips(args: {
       groupKey,
       accounts,
       groupSnaps.find((s) => s.displayName)?.displayName,
+      memberIds,
     );
     const mode = resolveGroupChipMode(groupKey, memberIds, accounts);
 

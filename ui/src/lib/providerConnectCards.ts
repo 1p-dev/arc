@@ -59,6 +59,8 @@ export type ConnectCardAuth =
 /** Manifest-driven connect card metadata (`03-step-6-data-driven-ui.md` §2A). */
 export interface ProviderConnectCardMeta {
   cardId: string;
+  /** Optional provider id when a manifest owns multiple providers (matches runtime `ProviderConnectCardMeta`). */
+  provider?: string;
   title: string;
   subtitle?: string;
   auth: ConnectCardAuth;
@@ -288,6 +290,7 @@ function parseConnectCardMetaList(value: unknown): ProviderConnectCardMeta[] | u
       ? (item.auth as ConnectCardAuth)
       : undefined;
     if (!cardId || !title || !auth) continue;
+    const provider = text(item.provider);
     const subtitle = text(item.subtitle);
     const oauthProviderLabel = text(item.oauthProviderLabel);
     const deviceVerifyUrl = safeExternalUrl(item.deviceVerifyUrl);
@@ -298,6 +301,7 @@ function parseConnectCardMetaList(value: unknown): ProviderConnectCardMeta[] | u
       : undefined;
     cards.push({
       cardId,
+      ...(provider ? { provider } : {}),
       title,
       auth,
       ...(subtitle ? { subtitle } : {}),

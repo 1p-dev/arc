@@ -112,18 +112,49 @@ describe("Slice 6B — data-driven Add Account, connectCards & Quick Add", () =>
     expect(setupIdForProvider({ provider: "acme-ai", type: "oauth" }, defs)).toBe("acme-oauth");
   });
 
-  it("drives keyless config detection from active manifest catalogWithoutAuth", () => {
+  it("drives keyless config detection from active manifest catalogWithoutAuth or keyless connectCards", () => {
     const rows = parseConnectableProviders({
       providers: [
+        {
+          id: "ollama",
+          label: "Ollama",
+          authKinds: ["custom"],
+          connectCards: [{ cardId: "ollama", provider: "ollama", title: "Ollama", auth: "keyless" }],
+          uiMeta: { displayName: "Ollama", logo: "ollama", familyId: "Ollama", headerChipMode: "none" },
+        },
         { id: "local-vllm", label: "Local vLLM", authKinds: ["api_key"], catalogWithoutAuth: true },
         { id: "anthropic", label: "Anthropic", authKinds: ["api_key"], catalogWithoutAuth: false },
       ],
     });
     const keylessIds = keylessProviderIdsFromAvailable(rows);
+    expect(keylessIds.has("ollama")).toBe(true);
     expect(keylessIds.has("local-vllm")).toBe(true);
-    expect(keylessIds.has("ollama")).toBe(false);
+    expect(providerDefs(rows).find((d) => d.id === "ollama")).toBeUndefined();
     expect(configEntryRunsWithoutKey("local-vllm", { baseUrl: "https://vllm.internal/v1" }, keylessIds)).toBe(true);
     expect(configEntryRunsWithoutKey("anthropic", { baseUrl: "https://api.anthropic.com" }, keylessIds)).toBe(false);
+  });
+
+  it("aligns header family labels with #986 uiMeta.familyId (Anthropic -> Claude, Moonshot AI -> Kimi API)", () => {
+    const accounts: ProviderAccountsMap = {
+      byProvider: {},
+      byProfile: {
+        "anthropic:default": {
+          provider: "anthropic",
+          profileSource: "oauth",
+          email: "claude@example.com",
+          fetchedAt: 0,
+          headerChipMode: "usage",
+        },
+      },
+      providerIds: ["anthropic"],
+      headerChipModes: { anthropic: "usage" },
+      providerDisplays: {
+        anthropic: { displayName: "Anthropic", logo: "anthropic", familyId: "Claude" },
+      },
+    };
+    const chips = buildHeaderChips({ providers: [], accounts });
+    expect(chips).toHaveLength(1);
+    expect(chips[0]?.family).toBe("Claude");
   });
 });
 
