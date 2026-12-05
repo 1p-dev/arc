@@ -954,7 +954,9 @@ describe("agentCommand", () => {
     it.each([
       ["mid-sentence relayed error prose", SMOKING_GUN_PROSE],
       ["line-start /model with trailing text", "/model openai/gpt-6.2-sol@openai:default summarize this shared note"],
-    ])("does not parse, strip, or apply %s on a paired-node agent.request share (T-1205 P1)", async (_label, message) => {
+    ])(
+      "does not parse, strip, or apply %s on a paired-node agent.request share (T-1205 P1)",
+      async (_label, message) => {
       const { saved, prompt, provider, model } = await runDirectiveCase({
         message,
         senderIsOwner: false,
