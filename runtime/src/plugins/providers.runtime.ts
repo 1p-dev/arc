@@ -250,6 +250,13 @@ export function resolveAvailableProviders(params: {
       if (!target) {
         continue;
       }
+      const signIn = plugin.providerSignIn?.[target];
+      if (signIn?.webOAuth || signIn?.refreshOAuth) {
+        addAttachmentAuthKinds(target, ["oauth"]);
+      }
+      if (signIn?.deviceSignIn) {
+        addAttachmentAuthKinds(target, ["device_code"]);
+      }
       const cards = manifestConnectCardsForProvider(plugin.connectCards, target);
       if (cards?.length) {
         const mergedCards = mergeConnectCards(attachmentConnectCardsByProvider.get(target), cards);
