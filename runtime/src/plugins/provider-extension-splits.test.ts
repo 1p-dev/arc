@@ -203,18 +203,16 @@ describe("bundled individual provider extension splits", () => {
     const anthropicEntries = available.filter((entry) => entry.id === "anthropic");
     expect(anthropicEntries).toHaveLength(1);
     expect(anthropicEntries[0]?.authKinds).toEqual(["api_key", "token", "oauth"]);
-    expect(anthropicEntries[0]?.uiMeta?.headerChipMode).toBe("claude");
+    expect(anthropicEntries[0]?.uiMeta?.headerChipMode).toBe("usage");
     expect(anthropicEntries[0]?.connectCards?.map((c) => c.cardId)).toEqual(
-      expect.arrayContaining(["api-key", "claude-signin"]),
+      expect.arrayContaining(["anthropic-api", "claude-code"]),
     );
 
     const xaiEntries = available.filter((entry) => entry.id === "xai");
     expect(xaiEntries).toHaveLength(1);
     expect(xaiEntries[0]?.authKinds).toEqual(["api_key", "oauth"]);
-    expect(xaiEntries[0]?.uiMeta?.headerChipMode).toBe("grok");
-    expect(xaiEntries[0]?.connectCards?.map((c) => c.cardId)).toEqual(
-      expect.arrayContaining(["api-key", "grok-signin"]),
-    );
+    expect(xaiEntries[0]?.uiMeta?.headerChipMode).toBe("usage");
+    expect(xaiEntries[0]?.connectCards?.map((c) => c.cardId)).toEqual(expect.arrayContaining(["xai-api", "xai"]));
 
     expect(available.filter((entry) => entry.id === "openai")).toHaveLength(1);
     expect(available.filter((entry) => entry.id === "openai-codex")).toHaveLength(1);
@@ -231,7 +229,7 @@ describe("bundled individual provider extension splits", () => {
         providerSignIn: { anthropic: { webOAuth: true } },
         providerAuthChoices: [{ provider: "anthropic", authKind: "oauth" }],
         connectCards: { anthropic: [{ cardId: "op-claude", auth: "oauth", title: "Operator Claude Override" }] },
-        uiMeta: { anthropic: { headerChipMode: "claude" } },
+        uiMeta: { anthropic: { headerChipMode: "usage" } },
       },
       body: `
 export default {
