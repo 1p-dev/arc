@@ -910,7 +910,7 @@ function mergeUiMeta(
   if (!overlay) {
     return base;
   }
-  const merged: ManifestProviderUiMeta = { ...(base ?? {}) };
+  const merged: ManifestProviderUiMeta = { ...base };
   if (typeof overlay.displayName === "string" && overlay.displayName.trim()) {
     merged.displayName = overlay.displayName.trim();
   }
@@ -981,7 +981,7 @@ function buildActiveProviderManifestSnapshot(
 
   // Apply base plugins first (bundled / non-bundled), then operator overrides/attachments so
   // operator extensions win on uiMeta and can attach OAuth/sign-in capabilities onto a public API-key base.
-  const orderedPlugins = [...source.plugins].sort((a, b) => {
+  const orderedPlugins = source.plugins.toSorted((a, b) => {
     const rank = (p: ActiveProviderManifestEntry) =>
       p.operatorExtension === true ? 2 : p.origin === "bundled" ? 0 : 1;
     return rank(a) - rank(b);
