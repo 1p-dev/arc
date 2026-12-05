@@ -966,13 +966,13 @@ export function validateProviderExtension(options) {
     }
     for (const id of targetSets.providerReplaces) {
       if (!targetSets.providers.has(id)) {
-        errors.push(`1p.plugin.json providerReplaces "${id}" must also be listed in providers`);
+        errors.push(`1p.plugin.json providerReplaces "${String(id)}" must also be listed in providers`);
       }
     }
     for (const id of targetSets.providerAttachments) {
       if (targetSets.providers.has(id) || targetSets.providerReplaces.has(id)) {
         errors.push(
-          `1p.plugin.json declares provider "${id}" in both providerAttachments and providers/providerReplaces`,
+          `1p.plugin.json declares provider "${String(id)}" in both providerAttachments and providers/providerReplaces`,
         );
       }
     }
