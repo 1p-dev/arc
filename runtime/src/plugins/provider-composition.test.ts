@@ -6,8 +6,8 @@ import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from 
 import type { PlayerOneConfig } from "../config/config.js";
 import { listUsageProviders, resolveUsageProviderId, usageProviders } from "../infra/provider-usage.shared.js";
 import { clearPluginLoaderCache, loadPlayerOnePlugins } from "./loader.js";
-import { loadPluginManifest } from "./manifest.js";
 import { clearPluginManifestRegistryCache } from "./manifest-registry.js";
+import { loadPluginManifest } from "./manifest.js";
 import type { OperatorExtension } from "./operator-extensions/load.js";
 import { setOperatorExtensionsForTest } from "./operator-extensions/state.js";
 import { composeEffectiveProviders } from "./provider-composition.js";

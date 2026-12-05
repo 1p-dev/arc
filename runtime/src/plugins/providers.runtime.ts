@@ -331,27 +331,27 @@ export function resolveAvailableProviders(params: {
         return manifest?.origin === "config" && manifest.id === bundledOwnerPluginId;
       })
       .map((provider) => {
-      const normalized = normalizeProviderId(provider.id);
-      const manifest = provider.pluginId ? nonBundledManifestById.get(provider.pluginId) : undefined;
-      const baseCards = manifestConnectCardsForProvider(manifest?.connectCards, normalized);
-      const connectCards = mergeConnectCards(baseCards, attachmentConnectCardsByProvider.get(normalized));
-      const baseUiMeta = manifestUiMetaForProvider(manifest?.uiMeta, normalized);
-      const uiMeta = mergeUiMeta(baseUiMeta, attachmentUiMetaByProvider.get(normalized));
-      const label = typeof provider.label === "string" && provider.label.trim() ? provider.label.trim() : provider.id;
-      const description =
-        typeof provider.description === "string" && provider.description.trim()
-          ? provider.description.trim()
-          : undefined;
-      return {
-        id: provider.id,
-        label,
-        ...(description ? { description } : {}),
-        authKinds: [...new Set((provider.auth ?? []).map((method) => method.kind))],
-        fromExtension: true as const,
-        ...(connectCards ? { connectCards } : {}),
-        ...(uiMeta ? { uiMeta } : {}),
-      };
-    });
+        const normalized = normalizeProviderId(provider.id);
+        const manifest = provider.pluginId ? nonBundledManifestById.get(provider.pluginId) : undefined;
+        const baseCards = manifestConnectCardsForProvider(manifest?.connectCards, normalized);
+        const connectCards = mergeConnectCards(baseCards, attachmentConnectCardsByProvider.get(normalized));
+        const baseUiMeta = manifestUiMetaForProvider(manifest?.uiMeta, normalized);
+        const uiMeta = mergeUiMeta(baseUiMeta, attachmentUiMetaByProvider.get(normalized));
+        const label = typeof provider.label === "string" && provider.label.trim() ? provider.label.trim() : provider.id;
+        const description =
+          typeof provider.description === "string" && provider.description.trim()
+            ? provider.description.trim()
+            : undefined;
+        return {
+          id: provider.id,
+          label,
+          ...(description ? { description } : {}),
+          authKinds: [...new Set((provider.auth ?? []).map((method) => method.kind))],
+          fromExtension: true as const,
+          ...(connectCards ? { connectCards } : {}),
+          ...(uiMeta ? { uiMeta } : {}),
+        };
+      });
   }
   // Only skip a bundled entry for an explicit operator `providerReplaces` or a
   // same-id `config` override; a tenant plugin (workspace/global or distinct id)
