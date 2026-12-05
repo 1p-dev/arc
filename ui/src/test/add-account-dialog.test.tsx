@@ -37,15 +37,16 @@ const key = (serves: string[], phrase = "pay_per_use") => ({ key: { serves, phra
 /** What `providers.available` says a new account of each provider would serve and how it would bill. */
 const ROWS = [
   {
-    id: "anthropic",
-    label: "Anthropic",
-    newAccount: { ...key(["chat", "image-description", "pdf-reading"]), signIn: { serves: ["chat", "image-description"], phrase: "in_your_plan" } },
-  },
-  {
     id: "openai-codex",
     label: "OpenAI Codex",
     newAccount: { ...key(["chat"]), signIn: { serves: ["chat", "image-generation", "image-description"], phrase: "in_your_plan" } },
   },
+  {
+    id: "anthropic",
+    label: "Anthropic",
+    newAccount: { ...key(["chat", "image-description", "pdf-reading"]), signIn: { serves: ["chat", "image-description"], phrase: "in_your_plan" } },
+  },
+  { id: "google-antigravity", label: "Google Antigravity" },
   { id: "openai", label: "OpenAI", newAccount: key(["chat", "image-generation", "transcription", "spoken-replies", "embedding"]) },
   { id: "fal", label: "fal", newAccount: key(["image-generation"]) },
   {
