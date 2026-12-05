@@ -1293,4 +1293,90 @@ describe("createImageGenerateTool", () => {
       expect.objectContaining({ modelOverride: "myhost/dall-e-3", size: "1792x1024" }),
     );
   });
+
+  it("advertises xAI reference-image editing up to 5 refs in action=list and routes xAI edit calls", async () => {
+    access.state.clear();
+    access.state.set("xai", "ok");
+
+    const tool = createImageGenerateTool({
+      config: {
+        agents: {
+          defaults: {
+            imageGenerationModel: {
+              primary: "xai/grok-imagine-image-2.0",
+            },
+          },
+        },
+      },
+      workspaceDir: process.cwd(),
+    });
+    const listResult = await tool.execute("call-list-xai", { action: "list" });
+    const listText = (listResult.content?.[0] as { text: string } | undefined)?.text ?? "";
+
+    expect(listText).toMatch(/xai \(default grok-imagine-image-2\.0\) -- connected/);
+    expect(listText).toContain(
+      "editing up to 5 refs; resolutions 1K/2K; aspect ratios 1:1, 16:9, 9:16, 4:3, 3:4, 2:3, 3:2",
+    );
+    expect(listResult).toMatchObject({
+      details: {
+        providers: expect.arrayContaining([
+          expect.objectContaining({
+            id: "xai",
+            connected: true,
+            capabilities: expect.objectContaining({
+              edit: expect.objectContaining({
+                enabled: true,
+                maxCount: 4,
+                maxInputImages: 5,
+                supportsAspectRatio: true,
+                supportsResolution: true,
+              }),
+            }),
+          }),
+        ]),
+      },
+    });
+
+    const generateImage = vi.spyOn(imageGenerationRuntime, "generateImage").mockResolvedValue({
+      provider: "xai",
+      model: "grok-imagine-image-2.0",
+      attempts: [],
+      images: [{ buffer: Buffer.from("edited-out"), mimeType: "image/jpeg", fileName: "image-1.jpg" }],
+    });
+    vi.spyOn(webMedia, "loadWebMedia").mockResolvedValue({
+      kind: "image",
+      buffer: Buffer.from("photo-bytes"),
+      contentType: "image/jpeg",
+    });
+    vi.spyOn(imageOps, "getImageMetadata").mockResolvedValue({
+      width: 2048,
+      height: 1365,
+    });
+    vi.spyOn(mediaStore, "saveMediaBuffer").mockResolvedValue({
+      path: "/tmp/xai-edited.jpg",
+      id: "xai-edited.jpg",
+      size: 10,
+      contentType: "image/jpeg",
+    });
+
+    await tool.execute("call-xai-edit", {
+      prompt: "Combine both photos at sunset",
+      model: "xai/grok-imagine-image-2.0",
+      images: ["./fixtures/ref-1.jpg", "./fixtures/ref-2.jpg"],
+      aspectRatio: "3:2",
+    });
+
+    expect(generateImage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        modelOverride: "xai/grok-imagine-image-2.0",
+        aspectRatio: "3:2",
+        resolution: "2K",
+        resolutionInferred: true,
+        inputImages: [
+          expect.objectContaining({ buffer: Buffer.from("photo-bytes"), mimeType: "image/jpeg" }),
+          expect.objectContaining({ buffer: Buffer.from("photo-bytes"), mimeType: "image/jpeg" }),
+        ],
+      }),
+    );
+  });
 });
