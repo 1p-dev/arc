@@ -20,6 +20,7 @@ import {
   resolveProviderResponsesForward,
   resolveProviderRuntimePlugin,
   resolveProviderWebOAuthWithPlugin,
+  warmProviderBootPlugins,
 } from "./provider-runtime.js";
 import { resolveAvailableProviders } from "./providers.runtime.js";
 
@@ -592,5 +593,95 @@ describe("standalone pre-built ESM build, validation, and portability (all 5 det
     const parityRes = validateProviderExtension({ pkgDir: parityPkg });
     expect(parityRes.ok).toBe(false);
     expect(parityRes.errors.some((e) => e.includes("providerAttachments parity mismatch"))).toBe(true);
+
+    // 8. Special mode bits (setgid / sticky) rejected on POSIX
+    if (process.platform !== "win32") {
+      const stickyPkg = clonePkg("sticky");
+      fs.chmodSync(path.join(stickyPkg, "index.mjs"), 0o1644);
+      const stickyRes = validateProviderExtension({ pkgDir: stickyPkg });
+      expect(stickyRes.ok).toBe(false);
+      expect(stickyRes.errors.some((e) => e.includes("special bits"))).toBe(true);
+    }
+
+    // 9. Stray undeclared providerUsage key rejected
+    const strayPkg = clonePkg("stray-usage");
+    const strayManifestPath = path.join(strayPkg, "1p.plugin.json");
+    const strayManifest = JSON.parse(fs.readFileSync(strayManifestPath, "utf8")) as Record<string, unknown>;
+    strayManifest.providerUsage = {
+      ...(strayManifest.providerUsage as Record<string, unknown>),
+      "stray-provider": { authMode: "oauth-accounts" },
+    };
+    fs.writeFileSync(strayManifestPath, `${JSON.stringify(strayManifest, null, 2)}\n`, "utf8");
+    const strayRes = validateProviderExtension({ pkgDir: strayPkg });
+    expect(strayRes.ok).toBe(false);
+    expect(strayRes.errors.some((e) => e.includes('providerUsage["stray-provider"]'))).toBe(true);
+
+    // 10. Valid providerReplaces extension (declaring target in both providers and providerReplaces) passes
+    const replacePkg = writeOperatorPack({
+      id: "replace-demo-ext",
+      manifest: {
+        providers: ["openai-codex"],
+        providerReplaces: ["openai-codex"],
+        providerLabels: { "openai-codex": "OpenAI Codex (Replace Demo)" },
+      },
+      body: `
+export default {
+  id: "replace-demo-ext",
+  register(api) {
+    api.registerProvider(
+      {
+        id: "openai-codex",
+        label: "OpenAI Codex (Replace Demo)",
+        auth: [],
+      },
+      { replace: true },
+    );
+  },
+};
+`,
+    });
+    const replaceRes = validateProviderExtension({ pkgDir: replacePkg, gatewayVersion: "4.0.51" });
+    expect(replaceRes.errors).toEqual([]);
+    expect(replaceRes.ok).toBe(true);
+
+    // 11. buildProviderExtension refuses --out pointing to an ancestor of extDir
+    await expect(
+      buildProviderExtension({
+        extDir: path.join(EXTENSIONS_ROOT, "xai-subscription"),
+        outDir: EXTENSIONS_ROOT,
+      }),
+    ).rejects.toThrow(/source extension directory or its ancestor/i);
+  });
+
+  it.each([
+    [
+      "base anthropic disabled",
+      { plugins: { enabled: true, entries: { anthropic: { enabled: false } } } } satisfies PlayerOneConfig,
+    ],
+    [
+      "attachment anthropic-subscription disabled",
+      {
+        plugins: { enabled: true, entries: { "anthropic-subscription": { enabled: false } } },
+      } satisfies PlayerOneConfig,
+    ],
+    ["base anthropic denied", { plugins: { enabled: true, deny: ["anthropic"] } } satisfies PlayerOneConfig],
+  ])("keeps warmProviderBootPlugins composed when only one side is blocked (%s)", (name, config) => {
+    warmProviderBootPlugins({ config });
+
+    // Both active config bucket and config-less bucket must preserve composed subscription hooks.
+    expect(resolveProviderMessagesForward({ provider: "anthropic", config }), `${name} mf (cfg)`).toBeDefined();
+    expect(
+      resolveProviderWebOAuthWithPlugin({ provider: "anthropic", config }),
+      `${name} webOAuth (cfg)`,
+    ).toBeDefined();
+    expect(resolveProviderCliProjectionWithPlugin({ harness: "claude", config })?.provider, `${name} cli (cfg)`).toBe(
+      "anthropic",
+    );
+
+    expect(resolveProviderMessagesForward({ provider: "anthropic" }), `${name} mf (no-cfg)`).toBeDefined();
+    expect(resolveProviderWebOAuthWithPlugin({ provider: "anthropic" }), `${name} webOAuth (no-cfg)`).toBeDefined();
+    expect(resolveProviderCliProjectionWithPlugin({ harness: "claude" })?.provider, `${name} cli (no-cfg)`).toBe(
+      "anthropic",
+    );
   });
 });

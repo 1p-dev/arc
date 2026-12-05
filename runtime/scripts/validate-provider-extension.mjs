@@ -213,8 +213,10 @@ function checkModeAndOwnership(stat, relPath, kind, strictRoot, errors) {
   if (strictRoot && (stat.uid !== 0 || stat.gid !== 0)) {
     errors.push(`${relPath}: owned by ${stat.uid}:${stat.gid}, expected root 0:0 (--strict-root)`);
   }
-  const perms = stat.mode & 0o777;
-  if ((perms & 0o022) !== 0) {
+  const perms = stat.mode & 0o7777;
+  if ((perms & 0o7000) !== 0) {
+    errors.push(`${relPath}: mode 0${perms.toString(8)} has forbidden special bits (setuid/setgid/sticky)`);
+  } else if ((perms & 0o022) !== 0) {
     errors.push(`${relPath}: mode 0${perms.toString(8)} is writable by group or others`);
   } else if (kind === "dir" && perms !== 0o755) {
     errors.push(`${relPath}: directory mode is 0${perms.toString(8)}, expected 0755`);
@@ -485,7 +487,11 @@ function buildStubModuleSource(subpath, bindings) {
     "};",
     "const resolveExport = (name) => (Object.prototype.hasOwnProperty.call(KNOWN, name) ? KNOWN[name] : makeCallableStub(name));",
   ];
+  const VALID_IDENT = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
   for (const name of names) {
+    if (!VALID_IDENT.test(name)) {
+      continue;
+    }
     lines.push("export const " + name + " = resolveExport(" + JSON.stringify(name) + ");");
   }
   lines.push("export default new Proxy({}, { get(_t, prop) { return resolveExport(String(prop)); } });");
@@ -689,8 +695,11 @@ function checkRuntimeParity(manifest, entryPaths, sdkDistDir, importedBindingsBy
     );
   }
 
+  const allRegisteredProviders = [...captured.providers, ...captured.providerReplaces];
   const manifestProviders = Array.isArray(manifest.providers) ? [...manifest.providers].toSorted(compareStrings) : [];
-  const runtimeProviders = captured.providers.map((p) => p.id).toSorted(compareStrings);
+  // registry.ts requires `registerProvider(provider, { replace: true })` to declare
+  // its provider ID in both `manifest.providers` and `manifest.providerReplaces`.
+  const runtimeProviders = allRegisteredProviders.map((p) => p.id).toSorted(compareStrings);
   if (!deepEqualJson(manifestProviders, runtimeProviders)) {
     errors.push(
       `providers parity mismatch: manifest=${JSON.stringify(manifestProviders)} vs runtime=${JSON.stringify(runtimeProviders)}`,
@@ -717,11 +726,12 @@ function checkRuntimeParity(manifest, entryPaths, sdkDistDir, importedBindingsBy
     );
   }
 
-  const allRegisteredProviders = [...captured.providers, ...captured.providerReplaces];
   const allTargets = [
     ...allRegisteredProviders.map((p) => ({ targetId: p.id, isAttachment: false, entry: p })),
     ...captured.providerAttachments.map((a) => ({ targetId: a.providerId, isAttachment: true, entry: a })),
   ];
+  const registeredProviderIds = new Set(allRegisteredProviders.map((p) => p.id));
+  const allTargetIds = new Set(allTargets.map((t) => t.targetId));
 
   // Forward / capability boolean flags
   const runtimeMessagesForward = allTargets.some((t) => t.entry.hasMessagesForward);
@@ -750,14 +760,17 @@ function checkRuntimeParity(manifest, entryPaths, sdkDistDir, importedBindingsBy
   }
 
   // Labels for standalone / replaced providers
-  if (allRegisteredProviders.length > 0) {
-    const manifestLabels = manifest.providerLabels ?? {};
-    for (const provider of allRegisteredProviders) {
-      if (manifestLabels[provider.id] !== provider.label) {
-        errors.push(
-          `providerLabels["${provider.id}"] parity mismatch: manifest=${JSON.stringify(manifestLabels[provider.id])} vs runtime=${JSON.stringify(provider.label)}`,
-        );
-      }
+  const manifestLabels = manifest.providerLabels ?? {};
+  for (const provider of allRegisteredProviders) {
+    if (manifestLabels[provider.id] !== provider.label) {
+      errors.push(
+        `providerLabels["${provider.id}"] parity mismatch: manifest=${JSON.stringify(manifestLabels[provider.id])} vs runtime=${JSON.stringify(provider.label)}`,
+      );
+    }
+  }
+  for (const labelKey of Object.keys(manifestLabels)) {
+    if (!registeredProviderIds.has(labelKey)) {
+      errors.push(`providerLabels["${labelKey}"] declared in manifest for undeclared provider`);
     }
   }
 
@@ -766,6 +779,27 @@ function checkRuntimeParity(manifest, entryPaths, sdkDistDir, importedBindingsBy
   const manifestUsage = manifest.providerUsage ?? {};
   const manifestSignIn = manifest.providerSignIn ?? {};
   const manifestAgentUse = manifest.providerAgentUse ?? {};
+
+  for (const choice of choices) {
+    if (choice && typeof choice.provider === "string" && !allTargetIds.has(choice.provider)) {
+      errors.push(`providerAuthChoices references undeclared provider "${choice.provider}"`);
+    }
+  }
+  for (const key of Object.keys(manifestUsage)) {
+    if (!allTargetIds.has(key)) {
+      errors.push(`providerUsage["${key}"] declared in manifest for undeclared provider`);
+    }
+  }
+  for (const key of Object.keys(manifestSignIn)) {
+    if (!allTargetIds.has(key)) {
+      errors.push(`providerSignIn["${key}"] declared in manifest for undeclared provider`);
+    }
+  }
+  for (const key of Object.keys(manifestAgentUse)) {
+    if (!allTargetIds.has(key)) {
+      errors.push(`providerAgentUse["${key}"] declared in manifest for undeclared provider`);
+    }
+  }
 
   for (const { targetId, entry } of allTargets) {
     const runtimeMethods = normalizeMethodList(entry.methods);
@@ -907,21 +941,39 @@ export function validateProviderExtension(options) {
         "1p.plugin.json must declare at least one target in providers, providerAttachments, or providerReplaces",
       );
     }
-    const seenTargets = new Set();
+    const targetSets = {
+      providers: new Set(),
+      providerAttachments: new Set(),
+      providerReplaces: new Set(),
+    };
     for (const [field, list] of [
       ["providers", providers],
       ["providerAttachments", attachments],
       ["providerReplaces", replaces],
     ]) {
+      const seen = targetSets[field];
       for (const item of list) {
         if (typeof item !== "string" || item.trim().length === 0) {
           errors.push(`1p.plugin.json ${field} contains invalid provider id: ${JSON.stringify(item)}`);
           continue;
         }
-        if (seenTargets.has(item)) {
-          errors.push(`1p.plugin.json declares provider "${item}" more than once across target fields`);
+        if (seen.has(item)) {
+          errors.push(`1p.plugin.json ${field} declares provider "${item}" more than once`);
+          continue;
         }
-        seenTargets.add(item);
+        seen.add(item);
+      }
+    }
+    for (const id of targetSets.providerReplaces) {
+      if (!targetSets.providers.has(id)) {
+        errors.push(`1p.plugin.json providerReplaces "${id}" must also be listed in providers`);
+      }
+    }
+    for (const id of targetSets.providerAttachments) {
+      if (targetSets.providers.has(id) || targetSets.providerReplaces.has(id)) {
+        errors.push(
+          `1p.plugin.json declares provider "${id}" in both providerAttachments and providers/providerReplaces`,
+        );
       }
     }
   }

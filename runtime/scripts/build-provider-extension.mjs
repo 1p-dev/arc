@@ -49,6 +49,18 @@ function isPathInside(rootDir, targetPath) {
   return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
 }
 
+function isValidPluginSdkSubpath(subpath) {
+  return (
+    typeof subpath === "string" &&
+    subpath.length > 0 &&
+    !subpath.includes("..") &&
+    !subpath.includes("/") &&
+    !subpath.includes("\\") &&
+    !subpath.includes("plugin-sdk-internal") &&
+    !FORBIDDEN_SDK_SUBPATHS.has(subpath)
+  );
+}
+
 function readJsonFile(filePath, label) {
   let raw;
   try {
@@ -99,12 +111,13 @@ export async function buildProviderExtension(options) {
   }
   const resolvedExtDir = fs.realpathSync(path.resolve(options.extDir));
   const resolvedOutDir = path.resolve(options.outDir);
+  const effectiveOutDir = fs.existsSync(resolvedOutDir) ? fs.realpathSync(resolvedOutDir) : resolvedOutDir;
 
-  if (resolvedOutDir === path.parse(resolvedOutDir).root) {
+  if (resolvedOutDir === path.parse(resolvedOutDir).root || effectiveOutDir === path.parse(effectiveOutDir).root) {
     throw new Error(`Refusing to write build output to filesystem root: ${resolvedOutDir}`);
   }
-  if (isPathInside(resolvedExtDir, resolvedOutDir) && resolvedOutDir === resolvedExtDir) {
-    throw new Error(`Refusing to overwrite source extension directory: ${resolvedOutDir}`);
+  if (isPathInside(resolvedOutDir, resolvedExtDir) || isPathInside(effectiveOutDir, resolvedExtDir)) {
+    throw new Error(`Refusing to overwrite source extension directory or its ancestor: ${resolvedOutDir}`);
   }
 
   const manifestPath = path.join(resolvedExtDir, "1p.plugin.json");
@@ -163,6 +176,15 @@ export async function buildProviderExtension(options) {
               errors: [
                 {
                   text: `"${specifier}" is forbidden in provider extensions (pulls vault graph / 0 slack).`,
+                },
+              ],
+            };
+          }
+          if (!isValidPluginSdkSubpath(subpath)) {
+            return {
+              errors: [
+                {
+                  text: `Invalid or forbidden plugin-sdk subpath: "${specifier}".`,
                 },
               ],
             };
@@ -238,8 +260,11 @@ export async function buildProviderExtension(options) {
         continue;
       }
       const spec = imp.path;
+      const sdkSubpath = spec.startsWith(PLUGIN_SDK_PREFIX) ? spec.slice(PLUGIN_SDK_PREFIX.length) : "";
       const okSdk =
-        spec.startsWith(PLUGIN_SDK_PREFIX) && !FORBIDDEN_SDK_SUBPATHS.has(spec.slice(PLUGIN_SDK_PREFIX.length));
+        spec.startsWith(PLUGIN_SDK_PREFIX) &&
+        isValidPluginSdkSubpath(sdkSubpath) &&
+        (!allowedSdkSubpaths || allowedSdkSubpaths.has(sdkSubpath));
       const okNode = spec.startsWith("node:") && NODE_BUILTINS.has(spec);
       if (!okSdk && !okNode) {
         throw new Error(`Emitted bundle contains disallowed external import: "${spec}"`);

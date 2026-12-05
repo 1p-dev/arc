@@ -586,7 +586,11 @@ function resolveMessagesForwardPluginsForScope(params: {
     workspaceDir: params.workspaceDir,
     env: params.env,
   });
-  const combined = loaded.length === 0 ? forced : [...loaded, ...forced];
+  const forcedProviderIds = new Set(forced.map((plugin) => normalizeProviderId(plugin.id)));
+  const combined =
+    loaded.length === 0
+      ? forced
+      : [...forced, ...loaded.filter((plugin) => !forcedProviderIds.has(normalizeProviderId(plugin.id)))];
   return orderByProviderPrecedence(combined, operatorIds, scope.bundledIds);
 }
 
@@ -972,7 +976,11 @@ function resolveSignInPluginsForScope(params: {
     workspaceDir: params.workspaceDir,
     env: params.env,
   });
-  const combined = loaded.length === 0 ? forced : [...loaded, ...forced];
+  const forcedProviderIds = new Set(forced.map((plugin) => normalizeProviderId(plugin.id)));
+  const combined =
+    loaded.length === 0
+      ? forced
+      : [...forced, ...loaded.filter((plugin) => !forcedProviderIds.has(normalizeProviderId(plugin.id)))];
   return {
     plugins: orderByProviderPrecedence(combined, operatorIds, scope.bundledIds),
     requestedIds,
@@ -1059,12 +1067,23 @@ export function warmProviderBootPlugins(
     nonBundledConfig = checked.effectiveConfig;
   }
 
-  const activeBundledIds = disabledGlobally
-    ? []
-    : allBundledIds.filter((id) => !isBundledPluginBlockedByConfig(params.config, id));
-  const blockedBundledIds = allBundledIds.filter(
-    (id) => disabledGlobally || isBundledPluginBlockedByConfig(params.config, id),
+  const blockedBundledSet = new Set(
+    allBundledIds.filter((id) => disabledGlobally || isBundledPluginBlockedByConfig(params.config, id)),
   );
+  // Keep every bundled base+attachment composition together in one load pass:
+  // if either side is blocked/denied individually, force-load the whole bundled
+  // composition together so composeEffectiveProviders never sees an uncomposed
+  // base or an orphaned attachment.
+  for (const comp of attachmentCompositions) {
+    const compBundled = comp.pluginIds.filter((id) => bundledSet.has(id));
+    if (compBundled.length > 1 && compBundled.some((id) => blockedBundledSet.has(id))) {
+      for (const id of compBundled) {
+        blockedBundledSet.add(id);
+      }
+    }
+  }
+  const activeBundledIds = disabledGlobally ? [] : allBundledIds.filter((id) => !blockedBundledSet.has(id));
+  const blockedBundledIds = allBundledIds.filter((id) => blockedBundledSet.has(id));
   const activeIds = [
     ...new Set([
       ...activeBundledIds,
@@ -1159,7 +1178,7 @@ export function warmProviderBootPlugins(
       .filter((id) => disabledGlobally || isBundledPluginBlockedByConfig(params.config, id))
       .toSorted((a, b) => a.localeCompare(b));
     if (scopeBlocked.length > 0) {
-      const scopeForcedIds = [...new Set([...scopeBlocked, ...scopeOperatorIds])].toSorted((a, b) =>
+      const scopeForcedIds = [...new Set([...scope.bundledIds, ...scopeOperatorIds])].toSorted((a, b) =>
         a.localeCompare(b),
       );
       const scopeForcedKey = `${buildHookProviderCacheKey({ workspaceDir: wsDir, onlyPluginIds: scopeForcedIds, env })}::bundled-force-enabled`;
