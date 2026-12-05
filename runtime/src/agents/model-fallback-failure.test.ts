@@ -516,7 +516,16 @@ describe("unclassified provider failures read as a consumer sentence (tenant 5e6
     expect(card).toContain("error we could not read");
     expect(card).toMatch(/openai/i);
     expect(card).toContain("paused briefly");
-    expect(card).toContain("Settings → Models");
+    expect(card).toContain("Admin → Routing & Models");
+  });
+
+  it("omits the /model clause when a connectable key carries no model ref", () => {
+    const presented = presentTerminalModelFailure({
+      attempts: [{ provider: "openai-codex", model: "gpt-6.2-sol", error: "rate limit", reason: "rate_limit" }],
+      keysThatCouldServe: [{ provider: "openai", profileId: "openai:default", subject: "OpenAI", ref: "   " }],
+    });
+    expect(presented.message).not.toContain("pick it with /model");
+    expect(presented.message).toContain("To let Arc use it automatically");
   });
 
   it("does NOT tell the customer their models are misconfigured", () => {

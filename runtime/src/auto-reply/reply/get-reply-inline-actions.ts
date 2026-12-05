@@ -8,6 +8,7 @@ import type { SessionEntry } from "../../config/sessions.js";
 import { logVerbose } from "../../globals.js";
 import { generateSecureToken } from "../../infra/secure-random.js";
 import { resolveGatewayMessageChannel } from "../../utils/message-channel.js";
+import { isNonUserReplyTurn } from "../command-auth.js";
 import { listReservedChatSlashCommandNames, resolveSkillCommandInvocation } from "../skill-commands-base.js";
 import type { MsgContext, TemplateContext } from "../templating.js";
 import type { ElevatedLevel, ReasoningLevel, ThinkLevel, VerboseLevel } from "../thinking.js";
@@ -170,10 +171,12 @@ export async function handleInlineActions(params: {
 
   let directives = initialDirectives;
   let cleanedBody = initialCleanedBody;
+  const nonUserTurn = isNonUserReplyTurn(ctx, opts) || ctx.UiResponse !== undefined;
+  const effectiveAllowTextCommands = !nonUserTurn && allowTextCommands;
 
   const slashCommandName = resolveSlashCommandName(command.commandBodyNormalized);
   const shouldLoadSkillCommands =
-    allowTextCommands &&
+    effectiveAllowTextCommands &&
     slashCommandName !== null &&
     // `/skill …` needs the full skill command list.
     (slashCommandName === "skill" || !getBuiltinSlashCommands().has(slashCommandName));
@@ -191,7 +194,7 @@ export async function handleInlineActions(params: {
         : [];
 
   const skillInvocation =
-    allowTextCommands && skillCommands.length > 0
+    effectiveAllowTextCommands && skillCommands.length > 0
       ? resolveSkillCommandInvocation({
           commandBodyNormalized: command.commandBodyNormalized,
           skillCommands,
@@ -323,7 +326,7 @@ export async function handleInlineActions(params: {
   }
 
   const inlineCommand =
-    allowTextCommands && command.isAuthorizedSender ? extractInlineSimpleCommand(cleanedBody) : null;
+    effectiveAllowTextCommands && command.isAuthorizedSender ? extractInlineSimpleCommand(cleanedBody) : null;
   if (inlineCommand) {
     cleanedBody = inlineCommand.cleaned;
     sessionCtx.Body = cleanedBody;
@@ -332,6 +335,7 @@ export async function handleInlineActions(params: {
   }
 
   const handleInlineStatus =
+    !nonUserTurn &&
     !isDirectiveOnly({
       directives,
       cleanedBody: directives.cleaned,
@@ -339,7 +343,8 @@ export async function handleInlineActions(params: {
       cfg,
       agentId,
       isGroup,
-    }) && inlineStatusRequested;
+    }) &&
+    inlineStatusRequested;
   if (handleInlineStatus) {
     const { buildStatusReply } = await import("./commands.runtime.js");
     const inlineStatusReply = await buildStatusReply({
@@ -440,10 +445,11 @@ export async function handleInlineActions(params: {
   }
 
   const shouldRunCommandHandlers =
-    inlineCommand !== null ||
-    directiveAck !== undefined ||
-    inlineStatusRequested ||
-    command.commandBodyNormalized.trim().startsWith("/");
+    !nonUserTurn &&
+    (inlineCommand !== null ||
+      directiveAck !== undefined ||
+      inlineStatusRequested ||
+      command.commandBodyNormalized.trim().startsWith("/"));
   if (!shouldRunCommandHandlers) {
     return {
       kind: "continue",

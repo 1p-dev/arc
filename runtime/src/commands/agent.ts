@@ -203,7 +203,11 @@ import { getRemoteSkillEligibility } from "../infra/skills-remote.js";
 import { resolveSessionProjectSkillsContext } from "../projects/skill-context.js";
 import { isValidAgentId, normalizeAgentId, normalizeMainKey } from "../routing/session-key.js";
 import { defaultRuntime, type RuntimeEnv } from "../runtime.js";
-import { isReceivedSessionMessage, isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
+import {
+  inputProvenanceAllowsCommands,
+  isReceivedSessionMessage,
+  isToolsLoadContinuationInputProvenance,
+} from "../sessions/input-provenance.js";
 import { upgradeLegacySessionVersion } from "../sessions/legacy-session-version.js";
 import { applyVerboseOverride } from "../sessions/level-overrides.js";
 import { assertSessionFitsCandidateModel } from "../sessions/model-fit-check.js";
@@ -840,10 +844,17 @@ async function prepareAgentCommandExecution(opts: AgentCommandOpts & { senderIsO
   // The context itself is built once the session is known, in its zone.
   const requestTimestampMs = Date.now();
 
-  // API ingress (openai-compat) opts out of inline-directive parsing: its
-  // payloads are machine-built and can EMBED directive-shaped text (file
-  // content with "/model ..." examples) -- see AgentCommandOpts.
-  const inlineDirectivesEnabled = opts.parseInlineDirectives !== false;
+  // Non-external_user turns (inter_session teammate/subagent sends,
+  // internal_system/timer/system-entry turns, remote_peer turns, HTTP API apps,
+  // and explicit opt-outs) must never parse, strip, or apply inline directives:
+  // their literal text (e.g. relayed error messages containing "/model ...")
+  // reaches the model untouched (T-1205).
+  const inlineDirectivesEnabled =
+    opts.parseInlineDirectives !== false &&
+    opts.inputSystemEntry === undefined &&
+    (opts.inputSystemEntries?.length ?? 0) === 0 &&
+    opts.teamChat === undefined &&
+    inputProvenanceAllowsCommands(opts.inputProvenance);
   // Extract /model directive from message text (UI sends "/model provider/model"
   // standalone or prepended to a message).
   const modelDirective = inlineDirectivesEnabled

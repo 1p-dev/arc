@@ -74,6 +74,7 @@ import {
   isExternalHookSession,
   resolveHookExternalContentSource,
 } from "../../security/external-content.js";
+import type { InputProvenance } from "../../sessions/input-provenance.js";
 import type { MessageOrigin } from "../../sessions/message-origin.js";
 import { readModelInitiatedBy } from "../../sessions/model-initiated-by.js";
 import { estimateUsageCost, resolveModelCostConfig } from "../../utils/usage-format.js";
@@ -251,6 +252,8 @@ export async function runCronIsolatedAgentTurn(params: {
   deliveryContract?: IsolatedDeliveryContract;
   /** Where the run's message came from: a webhook's run says so; a scheduled job's is its creator's, else `cron`. */
   messageOrigin?: Extract<MessageOrigin, "hook" | "cron">;
+  /** Optional non-user provenance override (defaults to `internal_system` for cron or hook runs). */
+  inputProvenance?: InputProvenance;
 }): Promise<RunCronAgentTurnResult> {
   const abortSignal = params.abortSignal ?? params.signal;
   const isAborted = () => abortSignal?.aborted === true;
@@ -823,6 +826,23 @@ export async function runCronIsolatedAgentTurn(params: {
             );
             return result;
           }
+          const effectiveMessageOrigin =
+            params.messageOrigin ?? params.job.payload.origin ?? scheduledRunOrigin(params.job, params.cfg) ?? "cron";
+          const isolatedInputProvenance: InputProvenance =
+            params.inputProvenance ??
+            (params.messageOrigin === "hook"
+              ? {
+                  kind: "internal_system",
+                  sourceChannel: "hook",
+                  sourceTool: "gateway.hooks.agent",
+                  origin: "hook",
+                }
+              : {
+                  kind: "internal_system",
+                  sourceChannel: "cron",
+                  sourceTool: "cron.isolated_agent",
+                  origin: effectiveMessageOrigin,
+                });
           const result = await runEmbeddedPiAgent({
             sessionId: cronSession.sessionEntry.sessionId,
             sessionKey: agentSessionKey,
@@ -832,8 +852,10 @@ export async function runCronIsolatedAgentTurn(params: {
             // it (its stamp, else what its creating session and recorded creator
             // show, the rule the migrations stamp by), and as a scheduled job's
             // own (outside) when that is unknown.
-            messageOrigin:
-              params.messageOrigin ?? params.job.payload.origin ?? scheduledRunOrigin(params.job, params.cfg) ?? "cron",
+            messageOrigin: effectiveMessageOrigin,
+            // Always stamp internal_system provenance so Pi's leading-slash prompt
+            // template / skill expansion layer stays off for isolated cron and hook runs.
+            inputProvenance: isolatedInputProvenance,
             // A scheduled job's run carries its job, whatever session it runs in (a job bound to a chat runs under that
             // chat's key), so what it sends a coding harness is judged by the job's maker (the review of lane G, N1).
             ...(params.messageOrigin === "hook" ? {} : scheduledJobsOfRun(params.job)),

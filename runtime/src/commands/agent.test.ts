@@ -830,11 +830,166 @@ describe("agentCommand", () => {
       expect(prompt).toBe("/model openai/gpt-small hello");
     });
 
-    it("is what switched the chat's model while inline directives were on", async () => {
+    it("keeps the chat's model and hands the model the words as sent even when parseInlineDirectives is omitted", async () => {
       const { saved, prompt } = await peerSendsModelDirective(undefined);
 
-      expect(saved).toMatchObject({ providerOverride: "openai", modelOverride: "gpt-small" });
-      expect(prompt).toBe("hello");
+      expect(saved).toMatchObject({ providerOverride: "anthropic", modelOverride: "claude-test-opus-d" });
+      expect(prompt).toBe("/model openai/gpt-small hello");
+    });
+  });
+
+  describe("inter-session and internal-system inline directives (T-1205)", () => {
+    const SMOKING_GUN_PROSE =
+      "To use it for this chat, pick it with /model openai/gpt-6.2-sol@openai:default. To let Arc use it automatically, switch Chat on under Admin → Accounts.";
+
+    async function runDirectiveCase(params: {
+      message: string;
+      inputProvenance?: NonNullable<Parameters<typeof agentCommandFromIngress>[0]["inputProvenance"]>;
+      inputSystemEntry?: Parameters<typeof agentCommandFromIngress>[0]["inputSystemEntry"];
+      teamChat?: Parameters<typeof agentCommandFromIngress>[0]["teamChat"];
+      parseInlineDirectives?: boolean;
+      senderIsOwner?: boolean;
+    }) {
+      return await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        const sessionKey = "agent:main:main";
+        writeSessionStoreSeed(store, {
+          [sessionKey]: {
+            sessionId: "session-t1205-directive",
+            updatedAt: Date.now(),
+            providerOverride: "anthropic",
+            modelOverride: "claude-test-opus-d",
+          },
+        });
+        mockConfig(home, store, {
+          models: {
+            "anthropic/claude-test-opus-d": {},
+            "openai/gpt-6.2-sol": {},
+            "openai/gpt-small": {},
+          },
+        });
+        seedRoutingDefaultChain(["anthropic/claude-test-opus-d"]);
+        vi.mocked(loadModelCatalog).mockResolvedValue([
+          { id: "claude-test-opus-d", name: "Claude Test Opus D", provider: "anthropic" },
+          { id: "gpt-6.2-sol", name: "GPT 6.2 Sol", provider: "openai" },
+          { id: "gpt-small", name: "GPT Small", provider: "openai" },
+        ]);
+
+        await agentCommandFromIngress(
+          {
+            message: params.message,
+            sessionKey,
+            senderIsOwner: params.senderIsOwner ?? true,
+            allowModelOverride: false,
+            ...(params.inputProvenance ? { inputProvenance: params.inputProvenance } : {}),
+            ...(params.inputSystemEntry ? { inputSystemEntry: params.inputSystemEntry } : {}),
+            ...(params.teamChat ? { teamChat: params.teamChat } : {}),
+            ...(params.parseInlineDirectives !== undefined
+              ? { parseInlineDirectives: params.parseInlineDirectives }
+              : {}),
+          },
+          runtime,
+        );
+
+        const saved = readSessionStore<{
+          providerOverride?: string;
+          modelOverride?: string;
+          authProfileOverride?: string;
+          authProfileOverrideSource?: string;
+          modelInitiatedBy?: string;
+        }>(store)[sessionKey];
+        const call = getLastEmbeddedCall();
+        return { saved, prompt: call?.prompt, provider: call?.provider, model: call?.model };
+      });
+    }
+
+    it.each([
+      ["mid-sentence relayed error prose", SMOKING_GUN_PROSE],
+      ["standalone line-start /model", "/model openai/gpt-6.2-sol@openai:default"],
+      ["line-start /model with trailing text", "/model openai/gpt-6.2-sol@openai:default please check this"],
+    ])("does not parse, strip, or apply %s on an inter_session teammate turn", async (_label, message) => {
+      const { saved, prompt, provider, model } = await runDirectiveCase({
+        message,
+        inputProvenance: {
+          kind: "inter_session",
+          sourceSessionKey: "agent:harness:subagent:launcher",
+          sourceTool: "teammate",
+          origin: "operator",
+        },
+      });
+
+      expect(saved?.providerOverride).toBe("anthropic");
+      expect(saved?.modelOverride).toBe("claude-test-opus-d");
+      expect(saved?.authProfileOverride).toBeUndefined();
+      expect(saved?.authProfileOverrideSource).toBeUndefined();
+      expect(provider).toBe("anthropic");
+      expect(model).toBe("claude-test-opus-d");
+      expect(prompt).toBe(message);
+    });
+
+    it("does not parse, strip, or apply /model on an internal_system turn or system entry without provenance", async () => {
+      const fromProvenance = await runDirectiveCase({
+        message: SMOKING_GUN_PROSE,
+        inputProvenance: { kind: "internal_system", sourceTool: "timer", origin: "operator" },
+      });
+      expect(fromProvenance.saved?.providerOverride).toBe("anthropic");
+      expect(fromProvenance.saved?.modelOverride).toBe("claude-test-opus-d");
+      expect(fromProvenance.saved?.authProfileOverride).toBeUndefined();
+      expect(fromProvenance.prompt).toBe(SMOKING_GUN_PROSE);
+
+      const fromSystemEntry = await runDirectiveCase({
+        message: SMOKING_GUN_PROSE,
+        inputSystemEntry: {
+          type: "timer-callback",
+          text: SMOKING_GUN_PROSE,
+          idempotencyKey: "timer-t1205-1",
+        },
+      });
+      expect(fromSystemEntry.saved?.providerOverride).toBe("anthropic");
+      expect(fromSystemEntry.saved?.modelOverride).toBe("claude-test-opus-d");
+      expect(fromSystemEntry.saved?.authProfileOverride).toBeUndefined();
+      expect(fromSystemEntry.prompt).toBe(SMOKING_GUN_PROSE);
+    });
+
+    it.each([
+      ["mid-sentence relayed error prose", SMOKING_GUN_PROSE],
+      ["line-start /model with trailing text", "/model openai/gpt-6.2-sol@openai:default summarize this shared note"],
+    ])(
+      "does not parse, strip, or apply %s on a paired-node agent.request share (T-1205 P1)",
+      async (_label, message) => {
+        const { saved, prompt, provider, model } = await runDirectiveCase({
+          message,
+          senderIsOwner: false,
+          parseInlineDirectives: false,
+          inputProvenance: {
+            kind: "internal_system",
+            sourceChannel: "node",
+            sourceTool: "gateway.node.agent.request",
+            origin: "api",
+          },
+        });
+
+        expect(saved?.providerOverride).toBe("anthropic");
+        expect(saved?.modelOverride).toBe("claude-test-opus-d");
+        expect(saved?.authProfileOverride).toBeUndefined();
+        expect(saved?.authProfileOverrideSource).toBeUndefined();
+        expect(provider).toBe("anthropic");
+        expect(model).toBe("claude-test-opus-d");
+        expect(prompt).toBe(message);
+      },
+    );
+
+    it("still parses, strips, and applies /model on an authentic external_user operator turn", async () => {
+      const { saved, prompt, provider, model } = await runDirectiveCase({
+        message: "/model openai/gpt-small hello from operator",
+        inputProvenance: { kind: "external_user", sourceChannel: "webchat", origin: "operator" },
+      });
+
+      expect(saved?.providerOverride).toBe("openai");
+      expect(saved?.modelOverride).toBe("gpt-small");
+      expect(provider).toBe("openai");
+      expect(model).toBe("gpt-small");
+      expect(prompt).toBe("hello from operator");
     });
   });
 

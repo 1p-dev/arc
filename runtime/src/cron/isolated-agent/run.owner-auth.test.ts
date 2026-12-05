@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import "../../agents/test-helpers/fast-coding-tools.js";
+import { resolveAttemptPromptOptions } from "../../agents/pi-embedded-runner/run/attempt-prompt-isolation.js";
 import { createPlayerOneCodingTools } from "../../agents/pi-tools.js";
+import { inputProvenanceAllowsCommands, type InputProvenance } from "../../sessions/input-provenance.js";
 import {
   clearFastTestEnv,
   ensureAgentWorkspaceMock,
@@ -153,5 +155,63 @@ describe("runCronIsolatedAgentTurn owner auth", () => {
     expect(embeddedSignal?.aborted).toBe(true);
     expect(embeddedSignal?.reason).toBe("candidate_timeout");
     expect(caller.signal.aborted).toBe(false);
+  });
+
+  it("stamps internal_system provenance on isolated cron runs so Pi slash expansion stays off (T-1205 P2)", async () => {
+    const operatorJob = {
+      ...(makeJob() as object),
+      payload: { kind: "agentTurn", message: "/skill:secret run this", origin: "operator" },
+    } as never;
+
+    await runCronIsolatedAgentTurn({
+      ...makeParams(),
+      job: operatorJob,
+      message: "/skill:secret run this",
+    });
+
+    expect(runEmbeddedPiAgentMock).toHaveBeenCalledTimes(1);
+    const call = runEmbeddedPiAgentMock.mock.calls[0]?.[0] as {
+      senderIsOwner?: boolean;
+      messageOrigin?: string;
+      inputProvenance?: InputProvenance;
+    };
+    expect(call?.senderIsOwner).toBe(true);
+    expect(call?.messageOrigin).toBe("operator");
+    expect(call?.inputProvenance).toEqual({
+      kind: "internal_system",
+      sourceChannel: "cron",
+      sourceTool: "cron.isolated_agent",
+      origin: "operator",
+    });
+    expect(inputProvenanceAllowsCommands(call?.inputProvenance)).toBe(false);
+    expect(resolveAttemptPromptOptions({ inputProvenance: call?.inputProvenance, images: [] })).toEqual({
+      expandPromptTemplates: false,
+    });
+  });
+
+  it("stamps internal_system hook provenance on webhook isolated runs so Pi slash expansion stays off (T-1205 P2)", async () => {
+    await runCronIsolatedAgentTurn({
+      ...makeParams(),
+      message: "/skill:secret from webhook",
+      messageOrigin: "hook",
+    });
+
+    expect(runEmbeddedPiAgentMock).toHaveBeenCalledTimes(1);
+    const call = runEmbeddedPiAgentMock.mock.calls[0]?.[0] as {
+      senderIsOwner?: boolean;
+      messageOrigin?: string;
+      inputProvenance?: InputProvenance;
+    };
+    expect(call?.messageOrigin).toBe("hook");
+    expect(call?.inputProvenance).toEqual({
+      kind: "internal_system",
+      sourceChannel: "hook",
+      sourceTool: "gateway.hooks.agent",
+      origin: "hook",
+    });
+    expect(inputProvenanceAllowsCommands(call?.inputProvenance)).toBe(false);
+    expect(resolveAttemptPromptOptions({ inputProvenance: call?.inputProvenance, images: [] })).toEqual({
+      expandPromptTemplates: false,
+    });
   });
 });

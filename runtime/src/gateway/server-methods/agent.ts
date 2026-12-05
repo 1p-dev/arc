@@ -1931,9 +1931,16 @@ export const agentHandlers: GatewayRequestHandlers = {
         }),
         senderIsOwner,
         ownerAuthoritySource: ownerAuthority.source,
-        // Nor an inline directive: a remote peer's `/model x` is words too,
-        // and so is anything inside a card press's values.
-        ...(textMayCommand && !uiPress ? {} : { parseInlineDirectives: false }),
+        // Nor an inline directive: inter-session, internal-system, system-entry,
+        // team-chat, remote-peer, non-owner app, and card-press turns are words
+        // to the model, never operator slash directives (T-1205).
+        ...(textMayCommand &&
+        !uiPress &&
+        !internalSystemEntryTurn &&
+        !teamChat &&
+        inputProvenanceAllowsCommands(inputProvenance)
+          ? {}
+          : { parseInlineDirectives: false }),
         // The press, as the user entry records it (`__playerOne.uiResponse`).
         ...(uiPress ? { uiResponse: uiPress.stamp } : {}),
         allowModelOverride,

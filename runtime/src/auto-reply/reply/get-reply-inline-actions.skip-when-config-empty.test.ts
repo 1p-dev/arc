@@ -170,6 +170,39 @@ describe("handleInlineActions", () => {
     );
   });
 
+  it.each([
+    ["inter_session", { InputProvenance: { kind: "inter_session" as const, sourceTool: "teammate" } }],
+    ["internal_system", { InputProvenance: { kind: "internal_system" as const, sourceTool: "timer" } }],
+    ["cron-event", { Provider: "cron-event", Surface: "cron-event" }],
+  ])("never forwards %s slash turns into handleCommands (T-1205)", async (_label, ctxOverrides) => {
+    const typing = createTypingController();
+    const ctx = buildTestCtx({
+      Body: "/status",
+      CommandBody: "/status",
+      ...ctxOverrides,
+    });
+
+    const result = await handleInlineActions(
+      createHandleInlineActionsInput({
+        ctx,
+        typing,
+        cleanedBody: "/status",
+        command: {
+          isAuthorizedSender: true,
+          senderId: "sender-1",
+          abortKey: "sender-1",
+        },
+        overrides: {
+          cfg: { commands: { text: true } },
+          allowTextCommands: true,
+        },
+      }),
+    );
+
+    expect(result.kind).toBe("continue");
+    expect(handleCommandsMock).not.toHaveBeenCalled();
+  });
+
   it("skips stale queued messages that are at or before the /stop cutoff", async () => {
     const typing = createTypingController();
     const sessionEntry: SessionEntry = {

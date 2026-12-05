@@ -851,7 +851,7 @@ export function formatAssistantErrorText(
     const provider = opts?.provider ?? msg.provider;
     const model = opts?.model ?? msg.model;
     const modelRef = provider && model ? `${provider}/${model}` : model || "The selected model";
-    return `${modelRef} is not available. Choose another model under Settings → Models.`;
+    return `${modelRef} is not available. Choose another model under Admin → Routing & Models.`;
   }
 
   if (isAuthErrorMessage(raw)) {
