@@ -11,7 +11,7 @@ import {
   resolveBundledProviderCompatPluginIds,
   withBundledProviderVitestCompat,
 } from "./providers.js";
-import type { ProviderPlugin } from "./types.js";
+import type { ProviderConnectCardMeta, ProviderPlugin, ProviderUiMeta } from "./types.js";
 
 const log = createSubsystemLogger("plugins");
 
@@ -115,7 +115,70 @@ export type AvailableProviderEntry = {
   authKinds: string[];
   /** True when supplied by a non-bundled extension (for example an operator pack replacing a provider). */
   fromExtension?: true;
+  /** Lightweight manifest connect cards merged across base + `providerAttachments`. */
+  connectCards?: ProviderConnectCardMeta[];
+  /** Lightweight manifest UI metadata merged across base + `providerAttachments`. */
+  uiMeta?: ProviderUiMeta;
 };
+
+function mergeConnectCards(
+  base: readonly ProviderConnectCardMeta[] | undefined,
+  extra: readonly ProviderConnectCardMeta[] | undefined,
+): ProviderConnectCardMeta[] | undefined {
+  if (!base?.length && !extra?.length) {
+    return undefined;
+  }
+  const merged: ProviderConnectCardMeta[] = (base ?? []).map((card) => ({ ...card }));
+  for (const card of extra ?? []) {
+    const existingIndex = merged.findIndex((entry) => entry.cardId === card.cardId);
+    if (existingIndex >= 0) {
+      merged[existingIndex] = { ...card };
+    } else {
+      merged.push({ ...card });
+    }
+  }
+  return merged.length > 0 ? merged : undefined;
+}
+
+function mergeUiMeta(
+  base: ProviderUiMeta | undefined,
+  extra: ProviderUiMeta | undefined,
+): ProviderUiMeta | undefined {
+  if (!base && !extra) {
+    return undefined;
+  }
+  const merged: ProviderUiMeta = {
+    ...base,
+    ...extra,
+  };
+  return Object.keys(merged).length > 0 ? merged : undefined;
+}
+
+function manifestConnectCardsForProvider(
+  cards: readonly ProviderConnectCardMeta[] | undefined,
+  normalizedProvider: string,
+): ProviderConnectCardMeta[] | undefined {
+  if (!cards?.length) {
+    return undefined;
+  }
+  const filtered = cards.filter((card) => !card.provider || normalizeProviderId(card.provider) === normalizedProvider);
+  return filtered.length > 0 ? filtered : undefined;
+}
+
+function manifestUiMetaForProvider(
+  uiMetaMap: Record<string, ProviderUiMeta> | undefined,
+  normalizedProvider: string,
+): ProviderUiMeta | undefined {
+  if (!uiMetaMap) {
+    return undefined;
+  }
+  for (const [providerId, meta] of Object.entries(uiMetaMap)) {
+    if (normalizeProviderId(providerId) === normalizedProvider) {
+      return meta;
+    }
+  }
+  return undefined;
+}
 
 /**
  * Every connectable provider, answered from the plugin manifests where they
@@ -157,9 +220,11 @@ export function resolveAvailableProviders(params: {
       .flatMap((plugin) => (plugin.providerReplaces ?? []).map((id) => normalizeProviderId(id)))
       .filter(Boolean),
   );
-  // Extra auth kinds contributed onto bundled providers by operator attachments
-  // (read from manifest choices and merged with loaded attachment auth methods).
+  // Extra auth kinds, connect cards, and UI metadata contributed onto base
+  // providers by operator attachments (deterministic plugin-id order).
   const attachmentAuthKindsByProvider = new Map<string, string[]>();
+  const attachmentConnectCardsByProvider = new Map<string, ProviderConnectCardMeta[]>();
+  const attachmentUiMetaByProvider = new Map<string, ProviderUiMeta>();
   const addAttachmentAuthKinds = (providerId: string, kinds: readonly string[]) => {
     const normalized = normalizeProviderId(providerId);
     if (!normalized || kinds.length === 0) {
@@ -173,18 +238,39 @@ export function resolveAvailableProviders(params: {
     }
     attachmentAuthKindsByProvider.set(normalized, existing);
   };
-  for (const plugin of activeNonBundled) {
-    if (plugin.operatorExtension !== true || !plugin.providerAttachments?.length) {
-      continue;
-    }
-    const declaredTargets = new Set(plugin.providerAttachments.map((id) => normalizeProviderId(id)));
+  const orderedOperatorAttachments = activeNonBundled
+    .filter((plugin) => plugin.operatorExtension === true && (plugin.providerAttachments?.length ?? 0) > 0)
+    .toSorted((left, right) => left.id.localeCompare(right.id));
+  for (const plugin of orderedOperatorAttachments) {
+    const declaredTargets = new Set((plugin.providerAttachments ?? []).map((id) => normalizeProviderId(id)));
     for (const choice of plugin.providerAuthChoices ?? []) {
       const normalized = normalizeProviderId(choice.provider);
       if (normalized && declaredTargets.has(normalized) && choice.kind) {
         addAttachmentAuthKinds(normalized, [choice.kind]);
       }
     }
+    for (const target of declaredTargets) {
+      if (!target) {
+        continue;
+      }
+      const cards = manifestConnectCardsForProvider(plugin.connectCards, target);
+      if (cards?.length) {
+        const mergedCards = mergeConnectCards(attachmentConnectCardsByProvider.get(target), cards);
+        if (mergedCards) {
+          attachmentConnectCardsByProvider.set(target, mergedCards);
+        }
+      }
+      const meta = manifestUiMetaForProvider(plugin.uiMeta, target);
+      if (meta) {
+        const mergedMeta = mergeUiMeta(attachmentUiMetaByProvider.get(target), meta);
+        if (mergedMeta) {
+          attachmentUiMetaByProvider.set(target, mergedMeta);
+        }
+      }
+    }
   }
+
+  const nonBundledManifestById = new Map(activeNonBundled.map((plugin) => [plugin.id, plugin] as const));
 
   let loaded: AvailableProviderEntry[] = [];
   if (nonBundledIds.length > 0) {
@@ -210,6 +296,12 @@ export function resolveAvailableProviders(params: {
       providers: loadedRegistry.providers,
       providerAttachments: loadedRegistry.providerAttachments,
     }).map((provider) => {
+      const normalized = normalizeProviderId(provider.id);
+      const manifest = provider.pluginId ? nonBundledManifestById.get(provider.pluginId) : undefined;
+      const baseCards = manifestConnectCardsForProvider(manifest?.connectCards, normalized);
+      const connectCards = mergeConnectCards(baseCards, attachmentConnectCardsByProvider.get(normalized));
+      const baseUiMeta = manifestUiMetaForProvider(manifest?.uiMeta, normalized);
+      const uiMeta = mergeUiMeta(baseUiMeta, attachmentUiMetaByProvider.get(normalized));
       const label = typeof provider.label === "string" && provider.label.trim() ? provider.label.trim() : provider.id;
       const description =
         typeof provider.description === "string" && provider.description.trim()
@@ -221,6 +313,8 @@ export function resolveAvailableProviders(params: {
         ...(description ? { description } : {}),
         authKinds: [...new Set((provider.auth ?? []).map((method) => method.kind))],
         fromExtension: true as const,
+        ...(connectCards ? { connectCards } : {}),
+        ...(uiMeta ? { uiMeta } : {}),
       };
     });
   }
@@ -257,7 +351,17 @@ export function resolveAvailableProviders(params: {
         .filter((choice) => choice.provider === providerId && choice.kind)
         .map((choice) => choice.kind as string);
       const attachedKinds = attachmentAuthKindsByProvider.get(normalized) ?? [];
-      bundled.push({ id: providerId, label, authKinds: [...new Set([...kinds, ...attachedKinds])] });
+      const baseCards = manifestConnectCardsForProvider(plugin.connectCards, normalized);
+      const connectCards = mergeConnectCards(baseCards, attachmentConnectCardsByProvider.get(normalized));
+      const baseUiMeta = manifestUiMetaForProvider(plugin.uiMeta, normalized);
+      const uiMeta = mergeUiMeta(baseUiMeta, attachmentUiMetaByProvider.get(normalized));
+      bundled.push({
+        id: providerId,
+        label,
+        authKinds: [...new Set([...kinds, ...attachedKinds])],
+        ...(connectCards ? { connectCards } : {}),
+        ...(uiMeta ? { uiMeta } : {}),
+      });
     }
   }
   return [...loaded, ...bundled];

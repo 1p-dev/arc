@@ -1,3 +1,5 @@
+import { isProviderExtensionInstalled } from "./provider-extension-installed.js";
+
 /**
  * The voice words that are not model ids: the `"narration"` model alias
  * `audio_say` takes, ElevenLabs' stability presets, the reader for the
@@ -104,10 +106,15 @@ export const REALTIME_DEFAULT_VOICE: Readonly<Record<string, string>> = {
   xai: "eve",
 };
 
+/** The voice-call providers whose extension (or runtime-native key) is currently installed. */
+export function installedVoiceCallProviders(): string[] {
+  return VOICE_CALL_PROVIDERS.filter((provider) => isProviderExtensionInstalled(provider));
+}
+
 /** The realtime providers the connected voice-bot can run a call on, OpenAI first. */
 export function realtimeCallProviders(supports: VoiceBotSupports = NO_VOICE_BOT_CAPABILITIES): string[] {
   return Object.entries(REALTIME_PROVIDER_CAPABILITY)
-    .filter(([, capability]) => capability === undefined || supports(capability))
+    .filter(([provider, capability]) => isProviderExtensionInstalled(provider) && (capability === undefined || supports(capability)))
     .map(([provider]) => provider);
 }
 

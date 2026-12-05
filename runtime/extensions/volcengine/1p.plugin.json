@@ -1,13 +1,20 @@
 {
   "id": "volcengine",
-  "providers": ["volcengine", "volcengine-plan"],
+  "providers": [
+    "volcengine",
+    "volcengine-plan"
+  ],
   "providerLabels": {
     "volcengine": "Volcengine",
     "volcengine-plan": "Volcengine Coding Plan"
   },
   "providerAuthEnvVars": {
-    "volcengine": ["VOLCANO_ENGINE_API_KEY"],
-    "volcengine-plan": ["VOLCANO_ENGINE_API_KEY"]
+    "volcengine": [
+      "VOLCANO_ENGINE_API_KEY"
+    ],
+    "volcengine-plan": [
+      "VOLCANO_ENGINE_API_KEY"
+    ]
   },
   "providerAuthChoices": [
     {
@@ -29,5 +36,33 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "volcengine",
+      "provider": "volcengine",
+      "title": "Volcengine",
+      "auth": "api_key"
+    },
+    {
+      "cardId": "volcengine-plan",
+      "provider": "volcengine-plan",
+      "title": "Volcengine Coding Plan",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "volcengine": {
+      "displayName": "Volcengine",
+      "logo": "volcengine",
+      "familyId": "Volcengine",
+      "headerChipMode": "none"
+    },
+    "volcengine-plan": {
+      "displayName": "Volcengine Coding Plan",
+      "logo": "volcengine-plan",
+      "familyId": "Volcengine Coding Plan",
+      "headerChipMode": "none"
+    }
   }
 }

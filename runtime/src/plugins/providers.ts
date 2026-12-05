@@ -6,6 +6,11 @@ import {
   setMachineSignInProviderResolver,
   setRoutableProviderGuard,
 } from "../canon/machine-sign-in.js";
+import {
+  isRuntimeNativeProvider,
+  setProviderExtensionInstalledResolver,
+  type ProviderExtensionInstalledCredType,
+} from "../canon/provider-extension-installed.js";
 import { curatedProviderFileId } from "../catalog/curated-models.js";
 import { curatedProviderRoutingKinds } from "../catalog/provider-offers.js";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
@@ -247,12 +252,20 @@ function collectAttachmentBaseBundledPlugins(params: {
   return extras;
 }
 
-export function resolveOwningPluginIdsForProvider(params: {
+export type OwningProviderPluginScope = {
+  pluginIds: string[];
+  bundledIds: string[];
+  operatorIds: string[];
+  /** True when at least one trusted operator attachment targets this provider. */
+  hasOperatorAttachment: boolean;
+};
+
+export function resolveOwningPluginScopeForProvider(params: {
   provider: string;
   config?: PluginLoadOptions["config"];
   workspaceDir?: string;
   env?: PluginLoadOptions["env"];
-}): string[] | undefined {
+}): OwningProviderPluginScope | undefined {
   const normalizedProvider = normalizeProviderId(params.provider);
   if (!normalizedProvider) {
     return undefined;
@@ -260,9 +273,179 @@ export function resolveOwningPluginIdsForProvider(params: {
 
   const { orderedActive } = selectActiveProviderManifests(params);
   const matched = resolveEffectiveManifestPluginsForProvider({ normalizedProvider, orderedActive });
-  const pluginIds = [...new Set(matched.map((plugin) => plugin.id))];
+  if (matched.length === 0) {
+    return undefined;
+  }
+  const pluginIds = [...new Set(matched.map((plugin) => plugin.id))].toSorted((a, b) => a.localeCompare(b));
+  const bundledIds = [
+    ...new Set(matched.filter((plugin) => plugin.origin === "bundled").map((plugin) => plugin.id)),
+  ].toSorted((a, b) => a.localeCompare(b));
+  const operatorIds = [
+    ...new Set(matched.filter((plugin) => plugin.operatorExtension === true).map((plugin) => plugin.id)),
+  ].toSorted((a, b) => a.localeCompare(b));
+  const hasOperatorAttachment = matched.some((plugin) => pluginAttachesProvider(plugin, normalizedProvider));
+  return { pluginIds, bundledIds, operatorIds, hasOperatorAttachment };
+}
 
-  return pluginIds.length > 0 ? pluginIds : undefined;
+export function resolveOwningPluginIdsForProvider(params: {
+  provider: string;
+  config?: PluginLoadOptions["config"];
+  workspaceDir?: string;
+  env?: PluginLoadOptions["env"];
+}): string[] | undefined {
+  return resolveOwningPluginScopeForProvider(params)?.pluginIds;
+}
+
+export type ActiveAttachmentComposition = {
+  providerId: string;
+  basePluginIds: string[];
+  attachmentPluginIds: string[];
+  pluginIds: string[];
+};
+
+/**
+ * Active `(base + operator attachment)` provider compositions from manifests alone,
+ * so boot warmup can seed both composite scope keys and individual attachment ids.
+ */
+export function resolveActiveAttachmentCompositions(
+  params: {
+    config?: PluginLoadOptions["config"];
+    workspaceDir?: string;
+    env?: PluginLoadOptions["env"];
+  } = {},
+): ActiveAttachmentComposition[] {
+  const { orderedActive } = selectActiveProviderManifests(params);
+  const targetProviders = new Set<string>();
+  for (const plugin of orderedActive) {
+    if (plugin.operatorExtension !== true || !plugin.providerAttachments?.length) {
+      continue;
+    }
+    for (const rawTarget of plugin.providerAttachments) {
+      const normalized = normalizeProviderId(rawTarget);
+      if (normalized) {
+        targetProviders.add(normalized);
+      }
+    }
+  }
+  const compositions: ActiveAttachmentComposition[] = [];
+  for (const providerId of [...targetProviders].toSorted((a, b) => a.localeCompare(b))) {
+    const effective = resolveEffectiveManifestPluginsForProvider({ normalizedProvider: providerId, orderedActive });
+    const attachmentPluginIds = [
+      ...new Set(effective.filter((plugin) => pluginAttachesProvider(plugin, providerId)).map((plugin) => plugin.id)),
+    ].toSorted((a, b) => a.localeCompare(b));
+    if (attachmentPluginIds.length === 0) {
+      continue;
+    }
+    const basePluginIds = [
+      ...new Set(effective.filter((plugin) => pluginOwnsProvider(plugin, providerId)).map((plugin) => plugin.id)),
+    ].toSorted((a, b) => a.localeCompare(b));
+    const pluginIds = [...new Set([...basePluginIds, ...attachmentPluginIds])].toSorted((a, b) => a.localeCompare(b));
+    compositions.push({ providerId, basePluginIds, attachmentPluginIds, pluginIds });
+  }
+  return compositions;
+}
+
+/**
+ * True when an active manifest for `provider` declares `providerCatalogWithoutAuth: true`
+ * (e.g. local Ollama probe). Manifest-only, zero JS load.
+ */
+export function isProviderCatalogWithoutAuthFromManifests(params: {
+  provider: string;
+  config?: PluginLoadOptions["config"];
+  workspaceDir?: string;
+  env?: PluginLoadOptions["env"];
+}): boolean {
+  const normalizedProvider = normalizeProviderId(params.provider);
+  if (!normalizedProvider) {
+    return false;
+  }
+  const { orderedActive } = selectActiveProviderManifests(params);
+  const effective = resolveEffectiveManifestPluginsForProvider({ normalizedProvider, orderedActive });
+  return effective.some((plugin) => plugin.providerCatalogWithoutAuth === true);
+}
+
+/**
+ * Manifest-only check for whether `providerId` (and optionally a specific
+ * connection mode `credType`) is backed by an active installed extension or a
+ * runtime-native built-in. Zero plugin JS is loaded.
+ */
+export function isProviderExtensionInstalled(
+  providerId: string,
+  credType?: ProviderExtensionInstalledCredType,
+  params: {
+    config?: PluginLoadOptions["config"];
+    workspaceDir?: string;
+    env?: PluginLoadOptions["env"];
+  } = {},
+): boolean {
+  const normalizedProvider = normalizeProviderId(providerId);
+  if (!normalizedProvider) {
+    return false;
+  }
+  if (isRuntimeNativeProvider(normalizedProvider)) {
+    return credType === undefined || credType === "api_key";
+  }
+  const { orderedActive } = selectActiveProviderManifests(params);
+  const effective = resolveEffectiveManifestPluginsForProvider({ normalizedProvider, orderedActive });
+  if (effective.length === 0) {
+    return false;
+  }
+  const hasOwner = effective.some((plugin) => pluginOwnsProvider(plugin, normalizedProvider));
+  if (!hasOwner) {
+    return false;
+  }
+  if (credType === undefined) {
+    return true;
+  }
+  const matchesSignIn = (predicate: (caps: ProviderSignInCapabilities | undefined) => boolean) =>
+    effective.some((plugin) =>
+      Object.entries(plugin.providerSignIn ?? {}).some(
+        ([pid, caps]) => normalizeProviderId(pid) === normalizedProvider && predicate(caps),
+      ),
+    );
+  const matchesAuthChoiceKind = (kind: string) =>
+    effective.some((plugin) =>
+      (plugin.providerAuthChoices ?? []).some(
+        (choice) => normalizeProviderId(choice.provider) === normalizedProvider && choice.kind === kind,
+      ),
+    );
+  const matchesConnectCardAuth = (auth: string) =>
+    effective.some((plugin) =>
+      (plugin.connectCards ?? []).some(
+        (card) => (!card.provider || normalizeProviderId(card.provider) === normalizedProvider) && card.auth === auth,
+      ),
+    );
+
+  if (credType === "oauth") {
+    return (
+      matchesSignIn((caps) => Boolean(caps?.webOAuth || caps?.refreshOAuth || caps?.accountIdentity)) ||
+      matchesAuthChoiceKind("oauth") ||
+      matchesConnectCardAuth("oauth")
+    );
+  }
+  if (credType === "device_code") {
+    return (
+      matchesSignIn((caps) => Boolean(caps?.deviceSignIn)) ||
+      matchesAuthChoiceKind("device_code") ||
+      matchesConnectCardAuth("device_code")
+    );
+  }
+  if (credType === "token") {
+    return matchesAuthChoiceKind("token") || matchesConnectCardAuth("token");
+  }
+  if (credType === "machine") {
+    return matchesSignIn((caps) => Boolean(normalizeHarnessKey(caps?.harnessSignIn)));
+  }
+  // api_key: supported if explicitly declared, keyless/catalogWithoutAuth, or the owning plugin lists no auth choices.
+  const anyChoicesDeclared = effective.some((plugin) =>
+    (plugin.providerAuthChoices ?? []).some((choice) => normalizeProviderId(choice.provider) === normalizedProvider),
+  );
+  return (
+    matchesAuthChoiceKind("api_key") ||
+    matchesConnectCardAuth("api_key") ||
+    effective.some((plugin) => plugin.providerCatalogWithoutAuth === true) ||
+    !anyChoicesDeclared
+  );
 }
 
 /**
@@ -626,6 +809,32 @@ export function resolveAllSignInPluginScope(
   return buildSignInPluginScope(withBases);
 }
 
+/**
+ * Trusted operator sign-in plugins (plus any bundled base required by an
+ * operator attachment), used to keep operator sign-in extensions warmed at boot
+ * even when tenant plugins are globally disabled (`plugins.enabled: false`).
+ */
+export function resolveOperatorSignInPluginScope(
+  params: {
+    config?: PluginLoadOptions["config"];
+    workspaceDir?: string;
+    env?: PluginLoadOptions["env"];
+  } = {},
+): SignInPluginScope | undefined {
+  const { orderedActive } = selectActiveProviderManifests(params);
+  const matched = orderedActive.filter(
+    (plugin) =>
+      plugin.operatorExtension === true &&
+      Boolean(plugin.providerSignIn) &&
+      Object.values(plugin.providerSignIn ?? {}).some((caps) => pluginHasEagerSignInCapability(caps)),
+  );
+  if (matched.length === 0) {
+    return undefined;
+  }
+  const withBases = [...matched, ...collectAttachmentBaseBundledPlugins({ matched, orderedActive })];
+  return buildSignInPluginScope(withBases);
+}
+
 function isStoredProviderOrStoreUnavailable(normalizedProvider: string): boolean {
   try {
     if (!providersStoreAvailable()) {
@@ -813,10 +1022,26 @@ function resolveBundledCliProjectionOwnerProviders(
 }
 
 /**
+ * Built-in coding harness ids whose CLI projection may ONLY be supplied by
+ * bundled or trusted operator extensions, never by an arbitrary tenant plugin
+ * (even when the corresponding subscription extension is unmounted).
+ */
+const BUILT_IN_CLI_PROJECTION_HARNESSES: ReadonlySet<string> = new Set([
+  "antigravity",
+  "claude",
+  "codex",
+  "copilot",
+  "gemini",
+  "kimi",
+  "opencode",
+]);
+
+/**
  * Plugins that may carry a `cliProjection` hook for `harness`.
  * When a bundled provider owns `harness` (e.g. `claude` -> `anthropic`,
  * `codex` -> `openai-codex`), only that provider's bundled plugin or a trusted
  * operator extension targeting that same provider may supply the projection.
+ * Built-in harness ids never fall back to non-operator tenant plugins.
  */
 export function resolveCliProjectionPluginScope(params: {
   harness: string;
@@ -860,6 +1085,9 @@ export function resolveCliProjectionPluginScope(params: {
         (caps?.cliProjection ?? []).some((entry) => normalizeHarnessKey(entry) === target),
       );
     }
+    if (BUILT_IN_CLI_PROJECTION_HARNESSES.has(target)) {
+      return false;
+    }
     return plugin.providers.length > 0;
   });
   if (matched.length === 0) {
@@ -880,6 +1108,7 @@ export function resolveCliProjectionHarnessesFromManifests(
   const { orderedActive } = selectActiveProviderManifests(params);
   const harnesses = new Set<string>();
   for (const plugin of orderedActive) {
+    const isTrusted = plugin.origin === "bundled" || plugin.operatorExtension === true;
     for (const [providerId, caps] of Object.entries(plugin.providerSignIn ?? {})) {
       const normalizedProvider = normalizeProviderId(providerId);
       if (
@@ -891,9 +1120,13 @@ export function resolveCliProjectionHarnessesFromManifests(
       }
       for (const harness of caps?.cliProjection ?? []) {
         const normalized = normalizeHarnessKey(harness);
-        if (normalized) {
-          harnesses.add(normalized);
+        if (!normalized) {
+          continue;
         }
+        if (!isTrusted && BUILT_IN_CLI_PROJECTION_HARNESSES.has(normalized)) {
+          continue;
+        }
+        harnesses.add(normalized);
       }
     }
   }
@@ -985,6 +1218,21 @@ setMachineSignInProviderResolver(() => {
     return [];
   } finally {
     resolvingMachineSignInProviders = false;
+  }
+});
+
+let resolvingProviderInstalled = false;
+setProviderExtensionInstalledResolver((providerId, credType) => {
+  if (resolvingProviderInstalled) {
+    return true;
+  }
+  resolvingProviderInstalled = true;
+  try {
+    return isProviderExtensionInstalled(providerId, credType);
+  } catch {
+    return true;
+  } finally {
+    resolvingProviderInstalled = false;
   }
 });
 
@@ -1236,6 +1484,122 @@ export function resolveAllMessagesForwardPluginScope(params: {
     return undefined;
   }
   const withBases = [...matched, ...collectAttachmentBaseBundledPlugins({ matched, orderedActive })];
+  return buildSignInPluginScope(withBases);
+}
+
+/**
+ * The active plugins owning or attaching to `provider` that may carry a
+ * `responsesForward` hook: operator packs and bundled plugins declaring
+ * `providerResponsesForward: true`, plus enabled non-bundled plugins owning a
+ * non-bundled/uncurated provider. Disabled non-bundled plugins are excluded.
+ */
+export function resolveResponsesForwardPluginScope(params: {
+  provider: string;
+  config?: PluginLoadOptions["config"];
+  workspaceDir?: string;
+  env?: PluginLoadOptions["env"];
+}): MessagesForwardPluginScope | undefined {
+  const normalizedProvider = normalizeProviderId(params.provider);
+  if (!normalizedProvider) {
+    return undefined;
+  }
+
+  const { orderedActive } = selectActiveProviderManifests(params);
+  const effective = resolveEffectiveManifestPluginsForProvider({ normalizedProvider, orderedActive });
+  const matched = effective.filter((plugin) =>
+    plugin.origin === "bundled" || plugin.operatorExtension === true ? plugin.providerResponsesForward === true : true,
+  );
+  if (matched.length === 0) {
+    return undefined;
+  }
+  const withBases = [
+    ...matched,
+    ...collectAttachmentBaseBundledPlugins({ matched, orderedActive, filterProvider: normalizedProvider }),
+  ];
+  return buildSignInPluginScope(withBases);
+}
+
+/**
+ * Every active plugin that may carry a `responsesForward` hook: operator packs
+ * and bundled plugins declaring `providerResponsesForward: true`, plus enabled
+ * non-bundled provider plugins. Used for boot warmup.
+ */
+export function resolveAllResponsesForwardPluginScope(params: {
+  config?: PluginLoadOptions["config"];
+  workspaceDir?: string;
+  env?: PluginLoadOptions["env"];
+}): MessagesForwardPluginScope | undefined {
+  const { orderedActive } = selectActiveProviderManifests(params);
+  const matched = orderedActive.filter(
+    (plugin) =>
+      ((plugin.origin === "bundled" || plugin.operatorExtension === true) &&
+        plugin.providerResponsesForward === true) ||
+      (plugin.origin !== "bundled" && plugin.operatorExtension !== true && plugin.providers.length > 0),
+  );
+  if (matched.length === 0) {
+    return undefined;
+  }
+  const withBases = [...matched, ...collectAttachmentBaseBundledPlugins({ matched, orderedActive })];
+  return buildSignInPluginScope(withBases);
+}
+
+/**
+ * Manifest-gated scope for `buildMissingAuthMessage` (`T-1204`): bundled and
+ * operator plugins without `providerMissingAuthMessage: true` are skipped
+ * without loading JS.
+ */
+export function resolveMissingAuthMessagePluginScope(params: {
+  provider: string;
+  config?: PluginLoadOptions["config"];
+  workspaceDir?: string;
+  env?: PluginLoadOptions["env"];
+}): SignInPluginScope | undefined {
+  const normalizedProvider = normalizeProviderId(params.provider);
+  if (!normalizedProvider) {
+    return undefined;
+  }
+  const { orderedActive } = selectActiveProviderManifests(params);
+  const effective = resolveEffectiveManifestPluginsForProvider({ normalizedProvider, orderedActive });
+  const matched = effective.filter((plugin) =>
+    plugin.origin === "bundled" || plugin.operatorExtension === true ? plugin.providerMissingAuthMessage === true : true,
+  );
+  if (matched.length === 0) {
+    return undefined;
+  }
+  const withBases = [
+    ...matched,
+    ...collectAttachmentBaseBundledPlugins({ matched, orderedActive, filterProvider: normalizedProvider }),
+  ];
+  return buildSignInPluginScope(withBases);
+}
+
+/**
+ * Manifest-gated scope for `validateConnectionWrite` / `validateCredential`:
+ * bundled and operator plugins without `providerConnectChecks: true` are
+ * skipped without loading JS.
+ */
+export function resolveConnectChecksPluginScope(params: {
+  provider: string;
+  config?: PluginLoadOptions["config"];
+  workspaceDir?: string;
+  env?: PluginLoadOptions["env"];
+}): SignInPluginScope | undefined {
+  const normalizedProvider = normalizeProviderId(params.provider);
+  if (!normalizedProvider) {
+    return undefined;
+  }
+  const { orderedActive } = selectActiveProviderManifests(params);
+  const effective = resolveEffectiveManifestPluginsForProvider({ normalizedProvider, orderedActive });
+  const matched = effective.filter((plugin) =>
+    plugin.origin === "bundled" || plugin.operatorExtension === true ? plugin.providerConnectChecks === true : true,
+  );
+  if (matched.length === 0) {
+    return undefined;
+  }
+  const withBases = [
+    ...matched,
+    ...collectAttachmentBaseBundledPlugins({ matched, orderedActive, filterProvider: normalizedProvider }),
+  ];
   return buildSignInPluginScope(withBases);
 }
 

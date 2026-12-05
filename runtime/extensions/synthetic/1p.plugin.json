@@ -1,11 +1,15 @@
 {
   "id": "synthetic",
-  "providers": ["synthetic"],
+  "providers": [
+    "synthetic"
+  ],
   "providerLabels": {
     "synthetic": "Synthetic"
   },
   "providerAuthEnvVars": {
-    "synthetic": ["SYNTHETIC_API_KEY"]
+    "synthetic": [
+      "SYNTHETIC_API_KEY"
+    ]
   },
   "providerAuthChoices": [
     {
@@ -27,5 +31,21 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "synthetic",
+      "provider": "synthetic",
+      "title": "Synthetic",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "synthetic": {
+      "displayName": "Synthetic",
+      "logo": "synthetic",
+      "familyId": "Synthetic",
+      "headerChipMode": "none"
+    }
   }
 }

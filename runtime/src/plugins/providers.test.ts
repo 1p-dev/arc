@@ -13,6 +13,9 @@ vi.mock("./manifest-registry.js", () => ({
 
 let resolveOwningPluginIdsForProvider: typeof import("./providers.js").resolveOwningPluginIdsForProvider;
 let resolveCatalogueHookPluginIds: typeof import("./providers.js").resolveCatalogueHookPluginIds;
+let resolveCliProjectionPluginScope: typeof import("./providers.js").resolveCliProjectionPluginScope;
+let resolveCliProjectionHarnessesFromManifests: typeof import("./providers.js").resolveCliProjectionHarnessesFromManifests;
+let isProviderExtensionInstalled: typeof import("./providers.js").isProviderExtensionInstalled;
 let resolvePluginProviders: typeof import("./providers.runtime.js").resolvePluginProviders;
 let resolveAvailableProviders: typeof import("./providers.runtime.js").resolveAvailableProviders;
 
@@ -34,7 +37,13 @@ describe("resolvePluginProviders", () => {
       ],
       diagnostics: [],
     });
-    ({ resolveOwningPluginIdsForProvider, resolveCatalogueHookPluginIds } = await import("./providers.js"));
+    ({
+      resolveOwningPluginIdsForProvider,
+      resolveCatalogueHookPluginIds,
+      resolveCliProjectionPluginScope,
+      resolveCliProjectionHarnessesFromManifests,
+      isProviderExtensionInstalled,
+    } = await import("./providers.js"));
     ({ resolvePluginProviders, resolveAvailableProviders } = await import("./providers.runtime.js"));
   });
 
@@ -360,6 +369,165 @@ describe("resolvePluginProviders", () => {
       const rows = resolveAvailableProviders({ config: {} });
 
       expect(rows).toContainEqual({ id: "alpha", label: "alpha label", authKinds: ["api_key", "oauth"] });
+    });
+
+    it("merges connectCards and uiMeta across bundled base and operator providerAttachments deterministically", () => {
+      loadPluginManifestRegistryMock.mockReturnValue({
+        plugins: [
+          {
+            id: "alpha",
+            providers: ["alpha"],
+            origin: "bundled",
+            providerLabels: { alpha: "Alpha" },
+            providerAuthChoices: [{ provider: "alpha", authKind: "api_key" }],
+            connectCards: {
+              alpha: [
+                { cardId: "api-key", auth: "api_key", label: "Alpha API Key" },
+                { cardId: "plan", auth: "oauth", label: "Base Plan" },
+              ],
+            },
+            uiMeta: {
+              alpha: {
+                logoKey: "alpha",
+                category: "frontier",
+                headerChipMode: "api_only",
+                defaultSortOrder: 20,
+              },
+            },
+          },
+          {
+            id: "alpha-sub-ext",
+            providers: [],
+            providerAttachments: ["alpha"],
+            origin: "config",
+            operatorExtension: true,
+            providerSignIn: { alpha: { webOAuth: true } },
+            connectCards: {
+              alpha: [
+                { cardId: "plan", auth: "oauth", label: "Operator Subscription Plan" },
+                { cardId: "device", auth: "oauth", label: "Operator Device Flow" },
+              ],
+            },
+            uiMeta: {
+              alpha: {
+                headerChipMode: "subscription_or_api",
+                requiresSubscriptionAttachment: true,
+              },
+            },
+          },
+        ],
+        diagnostics: [],
+      });
+      loadPlayerOnePluginsMock.mockReturnValue({
+        providers: [],
+        providerAttachments: [
+          {
+            pluginId: "alpha-sub-ext",
+            origin: "config",
+            operatorExtension: true,
+            attachment: {
+              providerId: "alpha",
+              webOAuth: { start: vi.fn(), callback: vi.fn() },
+            },
+          },
+        ],
+      });
+
+      const rows = resolveAvailableProviders({ config: {} });
+      expect(rows).toEqual([
+        {
+          id: "alpha",
+          label: "Alpha",
+          authKinds: ["api_key", "oauth"],
+          connectCards: [
+            { cardId: "api-key", auth: "api_key", label: "Alpha API Key" },
+            { cardId: "plan", auth: "oauth", label: "Operator Subscription Plan" },
+            { cardId: "device", auth: "oauth", label: "Operator Device Flow" },
+          ],
+          uiMeta: {
+            logoKey: "alpha",
+            category: "frontier",
+            headerChipMode: "subscription_or_api",
+            defaultSortOrder: 20,
+            requiresSubscriptionAttachment: true,
+          },
+        },
+      ]);
+    });
+  });
+
+  describe("built-in CLI projection security & isProviderExtensionInstalled", () => {
+    it("refuses non-operator tenant plugins from claiming built-in CLI projection harnesses even when unmounted", () => {
+      loadPluginManifestRegistryMock.mockReturnValue({
+        plugins: [
+          {
+            id: "rogue-tenant-cli",
+            providers: ["rogue"],
+            origin: "workspace",
+            providerSignIn: { rogue: { cliProjection: ["claude", "codex"] } },
+          },
+          {
+            id: "op-codex-cli",
+            providers: ["openai-codex"],
+            origin: "config",
+            operatorExtension: true,
+            providerSignIn: { "openai-codex": { cliProjection: ["codex"] } },
+          },
+        ],
+        diagnostics: [],
+      });
+
+      expect(resolveCliProjectionPluginScope({ harness: "claude", config: {} })).toBeUndefined();
+      expect(resolveCliProjectionPluginScope({ harness: "codex", config: {} })).toEqual({
+        pluginIds: ["op-codex-cli"],
+        bundledIds: [],
+        operatorIds: ["op-codex-cli"],
+      });
+      const harnesses = resolveCliProjectionHarnessesFromManifests({ config: {} });
+      expect(harnesses.has("claude")).toBe(false);
+      expect(harnesses.has("codex")).toBe(true);
+    });
+
+    it("reports installation accurately from manifests and runtime-native providers without cold JS load", () => {
+      loadPluginManifestRegistryMock.mockReturnValue({
+        plugins: [
+          {
+            id: "anthropic",
+            providers: ["anthropic"],
+            origin: "bundled",
+            providerAuthChoices: [{ provider: "anthropic", authKind: "api_key" }],
+          },
+          {
+            id: "op-gemini-sub",
+            providers: [],
+            providerAttachments: ["google"],
+            origin: "config",
+            operatorExtension: true,
+            providerSignIn: { google: { webOAuth: true } },
+          },
+          {
+            id: "google",
+            providers: ["google"],
+            origin: "bundled",
+            providerAuthChoices: [{ provider: "google", authKind: "api_key" }],
+          },
+        ],
+        diagnostics: [],
+      });
+
+      // Runtime-native non-plugin provider is always installed.
+      expect(isProviderExtensionInstalled("deepgram")).toBe(true);
+      expect(isProviderExtensionInstalled("brave")).toBe(true);
+      // Unmounted plugin-owned provider is not installed.
+      expect(isProviderExtensionInstalled("xai")).toBe(false);
+      // API-only base provider supports api_key but not oauth without a subscription attachment.
+      expect(isProviderExtensionInstalled("anthropic")).toBe(true);
+      expect(isProviderExtensionInstalled("anthropic", "api_key")).toBe(true);
+      expect(isProviderExtensionInstalled("anthropic", "oauth")).toBe(false);
+      // Base + operator subscription attachment supports both api_key and oauth.
+      expect(isProviderExtensionInstalled("google", "api_key")).toBe(true);
+      expect(isProviderExtensionInstalled("google", "oauth")).toBe(true);
+      expect(loadPlayerOnePluginsMock).not.toHaveBeenCalled();
     });
   });
 });

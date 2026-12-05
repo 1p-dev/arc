@@ -1,11 +1,15 @@
 {
   "id": "perplexity",
-  "providers": ["perplexity"],
+  "providers": [
+    "perplexity"
+  ],
   "providerLabels": {
     "perplexity": "Perplexity"
   },
   "providerAuthEnvVars": {
-    "perplexity": ["PERPLEXITY_API_KEY"]
+    "perplexity": [
+      "PERPLEXITY_API_KEY"
+    ]
   },
   "providerAuthChoices": [
     {
@@ -32,6 +36,22 @@
         "additionalProperties": false,
         "properties": {}
       }
+    }
+  },
+  "connectCards": [
+    {
+      "cardId": "perplexity",
+      "provider": "perplexity",
+      "title": "Perplexity",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "perplexity": {
+      "displayName": "Perplexity",
+      "logo": "perplexity",
+      "familyId": "Perplexity",
+      "headerChipMode": "none"
     }
   }
 }

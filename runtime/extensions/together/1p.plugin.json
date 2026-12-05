@@ -1,11 +1,15 @@
 {
   "id": "together",
-  "providers": ["together"],
+  "providers": [
+    "together"
+  ],
   "providerLabels": {
     "together": "Together"
   },
   "providerAuthEnvVars": {
-    "together": ["TOGETHER_API_KEY"]
+    "together": [
+      "TOGETHER_API_KEY"
+    ]
   },
   "providerAuthChoices": [
     {
@@ -27,5 +31,21 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "together",
+      "provider": "together",
+      "title": "Together",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "together": {
+      "displayName": "Together",
+      "logo": "together",
+      "familyId": "Together",
+      "headerChipMode": "none"
+    }
   }
 }

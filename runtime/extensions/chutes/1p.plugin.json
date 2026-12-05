@@ -1,7 +1,9 @@
 {
   "id": "chutes",
   "enabledByDefault": true,
-  "providers": ["chutes"],
+  "providers": [
+    "chutes"
+  ],
   "providerLabels": {
     "chutes": "Chutes"
   },
@@ -11,7 +13,10 @@
     }
   },
   "providerAuthEnvVars": {
-    "chutes": ["CHUTES_API_KEY", "CHUTES_OAUTH_TOKEN"]
+    "chutes": [
+      "CHUTES_API_KEY",
+      "CHUTES_OAUTH_TOKEN"
+    ]
   },
   "providerAuthChoices": [
     {
@@ -45,5 +50,21 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "chutes",
+      "provider": "chutes",
+      "title": "Chutes",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "chutes": {
+      "displayName": "Chutes",
+      "logo": "chutes",
+      "familyId": "Chutes",
+      "headerChipMode": "none"
+    }
   }
 }

@@ -1711,6 +1711,8 @@ export const providersHandlers: GatewayRequestHandlers = {
           connectableByAgent: authKinds.some((kind) => kind === "api_key" || kind === "token"),
           ...(plugin.fromExtension ? { fromExtension: true } : {}),
           ...(known?.baseUrl ? { baseUrl: known.baseUrl } : {}),
+          ...(plugin.connectCards?.length ? { connectCards: plugin.connectCards } : {}),
+          ...(plugin.uiMeta ? { uiMeta: plugin.uiMeta } : {}),
         });
       }
       // Runtime-native providers have no plugin to register them (TypeSafe: a

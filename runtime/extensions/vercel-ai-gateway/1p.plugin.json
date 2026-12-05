@@ -1,11 +1,15 @@
 {
   "id": "vercel-ai-gateway",
-  "providers": ["vercel-ai-gateway"],
+  "providers": [
+    "vercel-ai-gateway"
+  ],
   "providerLabels": {
     "vercel-ai-gateway": "Vercel AI Gateway"
   },
   "providerAuthEnvVars": {
-    "vercel-ai-gateway": ["AI_GATEWAY_API_KEY"]
+    "vercel-ai-gateway": [
+      "AI_GATEWAY_API_KEY"
+    ]
   },
   "providerAuthChoices": [
     {
@@ -27,5 +31,21 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "vercel-ai-gateway",
+      "provider": "vercel-ai-gateway",
+      "title": "Vercel AI Gateway",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "vercel-ai-gateway": {
+      "displayName": "Vercel AI Gateway",
+      "logo": "vercel-ai-gateway",
+      "familyId": "Vercel AI Gateway",
+      "headerChipMode": "none"
+    }
   }
 }

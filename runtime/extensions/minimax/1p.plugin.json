@@ -1,6 +1,9 @@
 {
   "id": "minimax",
-  "providers": ["minimax", "minimax-portal"],
+  "providers": [
+    "minimax",
+    "minimax-portal"
+  ],
   "providerLabels": {
     "minimax": "MiniMax API",
     "minimax-portal": "MiniMax Token Plan"
@@ -11,8 +14,13 @@
     }
   },
   "providerAuthEnvVars": {
-    "minimax": ["MINIMAX_API_KEY"],
-    "minimax-portal": ["MINIMAX_OAUTH_TOKEN", "MINIMAX_CODE_PLAN_KEY"]
+    "minimax": [
+      "MINIMAX_API_KEY"
+    ],
+    "minimax-portal": [
+      "MINIMAX_OAUTH_TOKEN",
+      "MINIMAX_CODE_PLAN_KEY"
+    ]
   },
   "providerAuthChoices": [
     {
@@ -72,5 +80,33 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "minimax",
+      "provider": "minimax",
+      "title": "MiniMax API",
+      "auth": "api_key"
+    },
+    {
+      "cardId": "minimax-portal",
+      "provider": "minimax-portal",
+      "title": "MiniMax Token Plan",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "minimax": {
+      "displayName": "MiniMax API",
+      "logo": "minimax",
+      "familyId": "MiniMax API",
+      "headerChipMode": "usage"
+    },
+    "minimax-portal": {
+      "displayName": "MiniMax Token Plan",
+      "logo": "minimax-portal",
+      "familyId": "MiniMax Token Plan",
+      "headerChipMode": "none"
+    }
   }
 }

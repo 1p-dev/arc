@@ -1,11 +1,15 @@
 {
   "id": "kilocode",
-  "providers": ["kilocode"],
+  "providers": [
+    "kilocode"
+  ],
   "providerLabels": {
     "kilocode": "Kilo Gateway"
   },
   "providerAuthEnvVars": {
-    "kilocode": ["KILOCODE_API_KEY"]
+    "kilocode": [
+      "KILOCODE_API_KEY"
+    ]
   },
   "providerAuthChoices": [
     {
@@ -28,5 +32,21 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "kilocode",
+      "provider": "kilocode",
+      "title": "Kilo Gateway",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "kilocode": {
+      "displayName": "Kilo Gateway",
+      "logo": "kilocode",
+      "familyId": "Kilo Gateway",
+      "headerChipMode": "none"
+    }
   }
 }

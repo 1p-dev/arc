@@ -79,6 +79,14 @@ export interface KnownProvider {
    */
   agentConnectableAuth?: "api_key";
   /**
+   * True when this provider is a runtime-native built-in with NO provider
+   * extension of its own (e.g. TypeSafe, Voyage, Brave, Exa, Tavily, Firecrawl,
+   * Deepgram, Groq, ElevenLabs). Only `runtimeNative: true` entries remain
+   * visible in `providers.available` via `knownProvidersWithoutPlugin`; every
+   * plugin-owned provider disappears cleanly when its extension is unmounted.
+   */
+  runtimeNative?: true;
+  /**
    * The provider's key is another service's general credential (a GitHub token for GitHub Copilot), so a Vault item
    * links to it only when it names this provider or was typed for the connection
    * (`vault/provider-credential-destination.ts`).
@@ -744,6 +752,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     baseUrl: "https://api.typesafe.ai/v1",
     curated: true,
     agentConnectableAuth: "api_key",
+    runtimeNative: true,
   },
   // Voyage AI -- EMBEDDING models only (catalog/models/voyage.jsonc, its
   // `embedding` block). Like TypeSafe it has no chat models and no plugin, so
@@ -761,6 +770,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     curated: true,
     envVars: ["VOYAGE_API_KEY"],
     agentConnectableAuth: "api_key",
+    runtimeNative: true,
     card: {
       auth: "api_key",
       description: "Embedding models that turn text into vectors for searching by meaning, billed per token",
@@ -789,6 +799,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     baseUrl: "https://api.search.brave.com/res/v1",
     curated: true,
     agentConnectableAuth: "api_key",
+    runtimeNative: true,
     card: {
       auth: "api_key",
       description: "Web search from Brave's own index, billed per request",
@@ -809,6 +820,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     baseUrl: "https://api.exa.ai",
     curated: true,
     agentConnectableAuth: "api_key",
+    runtimeNative: true,
     card: {
       auth: "api_key",
       description: "Neural web search with page contents, billed per request",
@@ -829,6 +841,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     baseUrl: "https://api.tavily.com",
     curated: true,
     agentConnectableAuth: "api_key",
+    runtimeNative: true,
     card: {
       auth: "api_key",
       description: "Web search and page extraction for agents, billed in credits",
@@ -849,6 +862,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     baseUrl: "https://api.firecrawl.dev",
     curated: true,
     agentConnectableAuth: "api_key",
+    runtimeNative: true,
     card: {
       auth: "api_key",
       description: "Web search, scraping and page fetching, billed in credits",
@@ -894,6 +908,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     baseUrl: "https://api.deepgram.com/v1",
     curated: true,
     agentConnectableAuth: "api_key",
+    runtimeNative: true,
     card: {
       auth: "api_key",
       description: "Speech to text for voice notes and audio files, billed per minute of audio",
@@ -920,6 +935,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     baseUrl: "https://api.groq.com/openai/v1",
     curated: false,
     agentConnectableAuth: "api_key",
+    runtimeNative: true,
     card: {
       auth: "api_key",
       description: "Fast open models for chat, and Whisper speech to text for voice notes, billed per use",
@@ -951,6 +967,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     baseUrl: "https://api.elevenlabs.io",
     curated: true,
     agentConnectableAuth: "api_key",
+    runtimeNative: true,
     card: {
       auth: "api_key",
       description:
@@ -1198,11 +1215,11 @@ export function isUserAddressProvider(id: string): boolean {
 }
 
 /**
- * The `providers.available` rows for known providers that no plugin registered:
- * runtime-native providers that declare `agentConnectableAuth`, and any that
- * declare a generic connect `card` (which connects with an API key). `seen`
- * holds the ids the plugin pass already listed, so a provider is never listed
- * twice and a plugin's own auth methods always win.
+ * The `providers.available` rows for runtime-native built-in providers that
+ * have no provider plugin (`runtimeNative: true`, e.g. TypeSafe, Voyage, web
+ * search, and voice-only speech/STT keys). Plugin-owned providers that declare
+ * a generic `card` are NEVER re-injected here, so unmounting a provider
+ * extension hides it completely from `providers.available` and Add Account.
  */
 export function knownProvidersWithoutPlugin(seen: ReadonlySet<string>): Array<{
   id: string;
@@ -1212,7 +1229,7 @@ export function knownProvidersWithoutPlugin(seen: ReadonlySet<string>): Array<{
   baseUrl: string;
 }> {
   return Object.values(KNOWN_PROVIDERS)
-    .filter((known) => (known.agentConnectableAuth !== undefined || known.card !== undefined) && !seen.has(known.id))
+    .filter((known) => known.runtimeNative === true && !seen.has(known.id))
     .map((known) => ({
       id: known.id,
       label: known.displayName,

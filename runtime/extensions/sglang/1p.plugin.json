@@ -1,11 +1,15 @@
 {
   "id": "sglang",
-  "providers": ["sglang"],
+  "providers": [
+    "sglang"
+  ],
   "providerLabels": {
     "sglang": "SGLang"
   },
   "providerAuthEnvVars": {
-    "sglang": ["SGLANG_API_KEY"]
+    "sglang": [
+      "SGLANG_API_KEY"
+    ]
   },
   "providerAuthChoices": [
     {
@@ -24,5 +28,21 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "sglang",
+      "provider": "sglang",
+      "title": "SGLang",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "sglang": {
+      "displayName": "SGLang",
+      "logo": "sglang",
+      "familyId": "SGLang",
+      "headerChipMode": "none"
+    }
   }
 }

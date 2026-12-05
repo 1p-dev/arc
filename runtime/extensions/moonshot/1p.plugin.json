@@ -1,6 +1,8 @@
 {
   "id": "moonshot",
-  "providers": ["moonshot"],
+  "providers": [
+    "moonshot"
+  ],
   "providerLabels": {
     "moonshot": "Kimi API"
   },
@@ -11,7 +13,9 @@
     }
   },
   "providerAuthEnvVars": {
-    "moonshot": ["MOONSHOT_API_KEY"]
+    "moonshot": [
+      "MOONSHOT_API_KEY"
+    ]
   },
   "providerAuthChoices": [
     {
@@ -63,13 +67,33 @@
         "properties": {
           "mode": {
             "type": "string",
-            "enum": ["pro", "basic"]
+            "enum": [
+              "pro",
+              "basic"
+            ]
           },
           "model": {
             "type": "string"
           }
         }
       }
+    }
+  },
+  "connectCards": [
+    {
+      "cardId": "moonshot",
+      "provider": "moonshot",
+      "title": "Moonshot AI",
+      "subtitle": "Moonshot AI API key",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "moonshot": {
+      "displayName": "Moonshot AI",
+      "logo": "moonshot",
+      "familyId": "Kimi API",
+      "headerChipMode": "usage"
     }
   }
 }

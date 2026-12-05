@@ -1,6 +1,9 @@
 {
   "id": "xiaomi",
-  "providers": ["xiaomi", "xiaomi-token-plan"],
+  "providers": [
+    "xiaomi",
+    "xiaomi-token-plan"
+  ],
   "providerLabels": {
     "xiaomi": "Xiaomi MiMo API",
     "xiaomi-token-plan": "Xiaomi MiMo Token Plan"
@@ -11,8 +14,12 @@
     }
   },
   "providerAuthEnvVars": {
-    "xiaomi": ["XIAOMI_API_KEY"],
-    "xiaomi-token-plan": ["XIAOMI_TOKEN_PLAN_API_KEY"]
+    "xiaomi": [
+      "XIAOMI_API_KEY"
+    ],
+    "xiaomi-token-plan": [
+      "XIAOMI_TOKEN_PLAN_API_KEY"
+    ]
   },
   "providerAuthChoices": [
     {
@@ -50,5 +57,33 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "xiaomi",
+      "provider": "xiaomi",
+      "title": "Xiaomi MiMo API",
+      "auth": "api_key"
+    },
+    {
+      "cardId": "xiaomi-token-plan",
+      "provider": "xiaomi-token-plan",
+      "title": "Xiaomi MiMo Token Plan",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "xiaomi": {
+      "displayName": "Xiaomi MiMo API",
+      "logo": "xiaomi",
+      "familyId": "Xiaomi MiMo API",
+      "headerChipMode": "usage"
+    },
+    "xiaomi-token-plan": {
+      "displayName": "Xiaomi MiMo Token Plan",
+      "logo": "xiaomi-token-plan",
+      "familyId": "Xiaomi MiMo Token Plan",
+      "headerChipMode": "none"
+    }
   }
 }

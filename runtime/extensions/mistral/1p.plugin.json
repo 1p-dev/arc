@@ -1,11 +1,15 @@
 {
   "id": "mistral",
-  "providers": ["mistral"],
+  "providers": [
+    "mistral"
+  ],
   "providerLabels": {
     "mistral": "Mistral"
   },
   "providerAuthEnvVars": {
-    "mistral": ["MISTRAL_API_KEY"]
+    "mistral": [
+      "MISTRAL_API_KEY"
+    ]
   },
   "providerAuthChoices": [
     {
@@ -27,5 +31,21 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "mistral",
+      "provider": "mistral",
+      "title": "Mistral",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "mistral": {
+      "displayName": "Mistral",
+      "logo": "mistral",
+      "familyId": "Mistral",
+      "headerChipMode": "none"
+    }
   }
 }

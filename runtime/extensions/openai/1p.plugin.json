@@ -1,6 +1,9 @@
 {
   "id": "openai",
-  "providers": ["openai", "openai-codex"],
+  "providers": [
+    "openai",
+    "openai-codex"
+  ],
   "providerLabels": {
     "openai": "OpenAI",
     "openai-codex": "OpenAI Codex"
@@ -15,11 +18,15 @@
       "webOAuth": true,
       "accountIdentity": true,
       "refreshOAuth": true,
-      "cliProjection": ["codex"]
+      "cliProjection": [
+        "codex"
+      ]
     }
   },
   "providerAuthEnvVars": {
-    "openai": ["OPENAI_API_KEY"]
+    "openai": [
+      "OPENAI_API_KEY"
+    ]
   },
   "providerAuthChoices": [
     {
@@ -52,5 +59,40 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "providerResponsesForward": true,
+  "providerMissingAuthMessage": true,
+  "connectCards": [
+    {
+      "cardId": "codex",
+      "provider": "openai-codex",
+      "title": "ChatGPT Subscription",
+      "subtitle": "Sign in with your ChatGPT Plus or Pro account",
+      "auth": "oauth",
+      "quickAdd": true,
+      "quickAddOrder": 2,
+      "oauthProviderLabel": "ChatGPT"
+    },
+    {
+      "cardId": "openai-api",
+      "provider": "openai",
+      "title": "OpenAI API key",
+      "subtitle": "Direct OpenAI API key",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "openai": {
+      "displayName": "OpenAI",
+      "logo": "openai",
+      "familyId": "ChatGPT",
+      "headerChipMode": "none"
+    },
+    "openai-codex": {
+      "displayName": "OpenAI Codex",
+      "logo": "openai-codex",
+      "familyId": "ChatGPT",
+      "headerChipMode": "usage"
+    }
   }
 }

@@ -1,11 +1,16 @@
 {
   "id": "opencode",
-  "providers": ["opencode"],
+  "providers": [
+    "opencode"
+  ],
   "providerLabels": {
     "opencode": "OpenCode Zen"
   },
   "providerAuthEnvVars": {
-    "opencode": ["OPENCODE_API_KEY", "OPENCODE_ZEN_API_KEY"]
+    "opencode": [
+      "OPENCODE_API_KEY",
+      "OPENCODE_ZEN_API_KEY"
+    ]
   },
   "providerAuthChoices": [
     {
@@ -27,5 +32,21 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "opencode",
+      "provider": "opencode",
+      "title": "OpenCode Zen",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "opencode": {
+      "displayName": "OpenCode Zen",
+      "logo": "opencode",
+      "familyId": "OpenCode Zen",
+      "headerChipMode": "none"
+    }
   }
 }

@@ -1,11 +1,16 @@
 {
   "id": "huggingface",
-  "providers": ["huggingface"],
+  "providers": [
+    "huggingface"
+  ],
   "providerLabels": {
     "huggingface": "Hugging Face"
   },
   "providerAuthEnvVars": {
-    "huggingface": ["HUGGINGFACE_HUB_TOKEN", "HF_TOKEN"]
+    "huggingface": [
+      "HUGGINGFACE_HUB_TOKEN",
+      "HF_TOKEN"
+    ]
   },
   "providerAuthChoices": [
     {
@@ -28,5 +33,21 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "huggingface",
+      "provider": "huggingface",
+      "title": "Hugging Face",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "huggingface": {
+      "displayName": "Hugging Face",
+      "logo": "huggingface",
+      "familyId": "Hugging Face",
+      "headerChipMode": "none"
+    }
   }
 }

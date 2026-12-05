@@ -1,11 +1,15 @@
 {
   "id": "cloudflare-ai-gateway",
-  "providers": ["cloudflare-ai-gateway"],
+  "providers": [
+    "cloudflare-ai-gateway"
+  ],
   "providerLabels": {
     "cloudflare-ai-gateway": "Cloudflare AI Gateway"
   },
   "providerAuthEnvVars": {
-    "cloudflare-ai-gateway": ["CLOUDFLARE_AI_GATEWAY_API_KEY"]
+    "cloudflare-ai-gateway": [
+      "CLOUDFLARE_AI_GATEWAY_API_KEY"
+    ]
   },
   "providerAuthChoices": [
     {
@@ -28,5 +32,21 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "cloudflare-ai-gateway",
+      "provider": "cloudflare-ai-gateway",
+      "title": "Cloudflare AI Gateway",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "cloudflare-ai-gateway": {
+      "displayName": "Cloudflare AI Gateway",
+      "logo": "cloudflare-ai-gateway",
+      "familyId": "Cloudflare AI Gateway",
+      "headerChipMode": "none"
+    }
   }
 }

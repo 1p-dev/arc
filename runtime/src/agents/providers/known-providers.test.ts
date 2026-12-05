@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEEPGRAM_AUDIO_BASE_URLS } from "../../../extensions/deepgram/audio.js";
+import { RUNTIME_NATIVE_PROVIDER_IDS } from "../../canon/provider-extension-installed.js";
 import { VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
 import { curatedDefaultFor, curatedDefaultsFor } from "../../catalog/curated-models.js";
 import { ELEVENLABS_DEFAULT_BASE_URL } from "../../voice/elevenlabs-api.js";
@@ -7,6 +8,7 @@ import {
   KNOWN_PROVIDERS,
   type KnownProvider,
   knownProviderCardProblems,
+  knownProvidersWithoutPlugin,
   resolveKnownProviderRegion,
 } from "./known-providers.js";
 
@@ -236,5 +238,37 @@ describe("the voice providers' connections", () => {
     expect(known.baseUrl).toBe(ELEVENLABS_DEFAULT_BASE_URL);
     expect(curatedDefaultFor("elevenlabs", "speech")).toBeDefined();
     expect(curatedDefaultFor("elevenlabs", "transcription")).toBeDefined();
+  });
+});
+
+describe("runtime-native vs plugin-owned KNOWN_PROVIDERS", () => {
+  it("pins RUNTIME_NATIVE_PROVIDER_IDS to the exact runtimeNative entries in KNOWN_PROVIDERS", () => {
+    const flagged = Object.values(KNOWN_PROVIDERS)
+      .filter((known) => known.runtimeNative === true)
+      .map((known) => known.id)
+      .toSorted((a, b) => a.localeCompare(b));
+    const expected = [...RUNTIME_NATIVE_PROVIDER_IDS].toSorted((a, b) => a.localeCompare(b));
+    expect(flagged).toEqual(expected);
+  });
+
+  it("includes only runtimeNative entries in knownProvidersWithoutPlugin and hides unmounted plugin-owned cards", () => {
+    const fallbackIds = new Set(knownProvidersWithoutPlugin(new Set()).map((row) => row.id));
+    for (const nativeId of RUNTIME_NATIVE_PROVIDER_IDS) {
+      expect(fallbackIds.has(nativeId), `expected runtimeNative provider ${nativeId}`).toBe(true);
+    }
+    for (const pluginOwnedId of [
+      "anthropic",
+      "openai",
+      "google",
+      "xai",
+      "kimi",
+      "github-copilot",
+      "amazon-bedrock",
+      "mistral",
+      "openrouter",
+      "cliproxy",
+    ]) {
+      expect(fallbackIds.has(pluginOwnedId), `plugin-owned ${pluginOwnedId} must not leak`).toBe(false);
+    }
   });
 });

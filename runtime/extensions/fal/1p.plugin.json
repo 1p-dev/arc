@@ -1,11 +1,15 @@
 {
   "id": "fal",
-  "providers": ["fal"],
+  "providers": [
+    "fal"
+  ],
   "providerLabels": {
     "fal": "fal"
   },
   "providerAuthEnvVars": {
-    "fal": ["FAL_KEY"]
+    "fal": [
+      "FAL_KEY"
+    ]
   },
   "providerAuthChoices": [
     {
@@ -17,7 +21,9 @@
       "groupId": "fal",
       "groupLabel": "fal",
       "groupHint": "Image generation",
-      "onboardingScopes": ["image-generation"],
+      "onboardingScopes": [
+        "image-generation"
+      ],
       "optionKey": "falApiKey",
       "cliFlag": "--fal-api-key",
       "cliOption": "--fal-api-key <key>",
@@ -28,5 +34,22 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "fal",
+      "provider": "fal",
+      "title": "fal",
+      "subtitle": "fal API key",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "fal": {
+      "displayName": "fal",
+      "logo": "fal",
+      "familyId": "fal",
+      "headerChipMode": "none"
+    }
   }
 }

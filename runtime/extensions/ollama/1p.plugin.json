@@ -1,11 +1,15 @@
 {
   "id": "ollama",
-  "providers": ["ollama"],
+  "providers": [
+    "ollama"
+  ],
   "providerLabels": {
     "ollama": "Ollama"
   },
   "providerAuthEnvVars": {
-    "ollama": ["OLLAMA_API_KEY"]
+    "ollama": [
+      "OLLAMA_API_KEY"
+    ]
   },
   "providerCatalogWithoutAuth": true,
   "providerAuthChoices": [
@@ -25,5 +29,22 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "ollama",
+      "provider": "ollama",
+      "title": "Ollama",
+      "subtitle": "Local Ollama server",
+      "auth": "keyless"
+    }
+  ],
+  "uiMeta": {
+    "ollama": {
+      "displayName": "Ollama",
+      "logo": "ollama",
+      "familyId": "Ollama",
+      "headerChipMode": "none"
+    }
   }
 }

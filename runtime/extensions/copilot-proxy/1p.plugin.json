@@ -1,6 +1,8 @@
 {
   "id": "copilot-proxy",
-  "providers": ["copilot-proxy"],
+  "providers": [
+    "copilot-proxy"
+  ],
   "providerLabels": {
     "copilot-proxy": "Copilot Proxy"
   },
@@ -21,5 +23,21 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "copilot-proxy",
+      "provider": "copilot-proxy",
+      "title": "Copilot Proxy",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "copilot-proxy": {
+      "displayName": "Copilot Proxy",
+      "logo": "copilot-proxy",
+      "familyId": "Copilot Proxy",
+      "headerChipMode": "none"
+    }
   }
 }

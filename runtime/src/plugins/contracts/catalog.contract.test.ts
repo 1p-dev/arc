@@ -19,6 +19,16 @@ const resolveCatalogueHookPluginIdsMock = vi.hoisted(() => vi.fn<ResolveCatalogu
 
 vi.mock("../providers.js", () => ({
   resolveOwningPluginIdsForProvider: (params: unknown) => resolveOwningPluginIdsForProviderMock(params as never),
+  resolveOwningPluginScopeForProvider: (params: unknown) => {
+    const pluginIds = resolveOwningPluginIdsForProviderMock(params as never);
+    return pluginIds && pluginIds.length > 0
+      ? { pluginIds, bundledIds: pluginIds, operatorIds: [], hasOperatorAttachment: false }
+      : undefined;
+  },
+  resolveMissingAuthMessagePluginScope: (params: unknown) => {
+    const pluginIds = resolveOwningPluginIdsForProviderMock(params as never);
+    return pluginIds && pluginIds.length > 0 ? { pluginIds, bundledIds: pluginIds } : undefined;
+  },
   resolveNonBundledProviderPluginIds: (params: unknown) => resolveNonBundledProviderPluginIdsMock(params as never),
   resolveCatalogueHookPluginIds: (params: unknown) => resolveCatalogueHookPluginIdsMock(params as never),
 }));

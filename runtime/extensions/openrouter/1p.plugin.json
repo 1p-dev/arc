@@ -1,6 +1,8 @@
 {
   "id": "openrouter",
-  "providers": ["openrouter"],
+  "providers": [
+    "openrouter"
+  ],
   "providerLabels": {
     "openrouter": "OpenRouter"
   },
@@ -10,7 +12,9 @@
     }
   },
   "providerAuthEnvVars": {
-    "openrouter": ["OPENROUTER_API_KEY"]
+    "openrouter": [
+      "OPENROUTER_API_KEY"
+    ]
   },
   "providerAuthChoices": [
     {
@@ -47,6 +51,23 @@
           }
         }
       }
+    }
+  },
+  "connectCards": [
+    {
+      "cardId": "openrouter",
+      "provider": "openrouter",
+      "title": "OpenRouter",
+      "subtitle": "OpenRouter API key",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "openrouter": {
+      "displayName": "OpenRouter",
+      "logo": "openrouter",
+      "familyId": "OpenRouter",
+      "headerChipMode": "none"
     }
   }
 }

@@ -1,11 +1,15 @@
 {
   "id": "venice",
-  "providers": ["venice"],
+  "providers": [
+    "venice"
+  ],
   "providerLabels": {
     "venice": "Venice"
   },
   "providerAuthEnvVars": {
-    "venice": ["VENICE_API_KEY"]
+    "venice": [
+      "VENICE_API_KEY"
+    ]
   },
   "providerAuthChoices": [
     {
@@ -27,5 +31,21 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "venice",
+      "provider": "venice",
+      "title": "Venice",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "venice": {
+      "displayName": "Venice",
+      "logo": "venice",
+      "familyId": "Venice",
+      "headerChipMode": "none"
+    }
   }
 }
