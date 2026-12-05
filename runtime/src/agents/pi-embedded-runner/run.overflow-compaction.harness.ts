@@ -281,6 +281,7 @@ export async function loadRunOverflowCompactionHarness(): Promise<{
     prepareProviderRuntimeAuth: mockedPrepareProviderRuntimeAuth,
     prepareProviderExtraParams: vi.fn(() => undefined),
     resolveProviderCapabilitiesWithPlugin: vi.fn(() => undefined),
+    resolveProviderMessagesForward: vi.fn(() => undefined),
     wrapProviderStreamFn: vi.fn(() => undefined),
   }));
 

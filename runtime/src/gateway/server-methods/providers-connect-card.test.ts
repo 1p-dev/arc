@@ -2,6 +2,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import amazonBedrockPlugin from "../../../extensions/amazon-bedrock/index.js";
+import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
 import { fixtureModel, useFixtureCatalogue } from "../../../test/helpers/models.js";
 import {
   KNOWN_PROVIDERS,
@@ -44,7 +46,13 @@ const state = vi.hoisted(() => ({
   discovered: [] as Array<{ target: unknown; apiKey?: string }>,
 }));
 
-vi.mock("../../plugins/providers.runtime.js", () => ({ resolveAvailableProviders: () => state.plugins }));
+vi.mock("../../plugins/providers.runtime.js", async (importOriginal) => ({
+  ...(await import("../../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../../plugins/providers.runtime.js")>(),
+  ),
+  resolveAvailableProviders: () => state.plugins,
+}));
+useBundledProviderPlugins([amazonBedrockPlugin]);
 vi.mock("../../agents/providers/discover.js", () => ({
   discoverProviderModels: async (target: unknown, opts: { apiKey?: string }) => {
     state.discovered.push({ target, apiKey: opts.apiKey });
