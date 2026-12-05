@@ -408,6 +408,36 @@ export function lineageUnder(params: {
   };
 }
 
+/**
+ * Whether an existing row's lineage fields qualify for an initial `spawnedBy`
+ * attach during two-step child creation (`sessions.create` + `sessions.patch`
+ * in team-chat, or initial row + lineage patch in `subagent-spawn`).
+ *
+ * Keeps the three lead-field checks (`spawnedBy`, `reportsTo`,
+ * `parentSessionKey`) inside the one lineage owner (`session-lineage.ts`) so
+ * no other module chains them directly.
+ */
+export function isInitialSpawnAttachLineage(params: {
+  existing: LineageFields;
+  patchedSpawnedBy: string;
+  allowSubagentDepthWithoutParent: boolean;
+}): boolean {
+  const { existing, patchedSpawnedBy, allowSubagentDepthWithoutParent } = params;
+  if (existing.spawnedBy) {
+    return false;
+  }
+  if (existing.reportsTo && existing.reportsTo !== patchedSpawnedBy) {
+    return false;
+  }
+  return (
+    existing.parentSessionKey === patchedSpawnedBy ||
+    (allowSubagentDepthWithoutParent &&
+      !existing.parentSessionKey &&
+      typeof existing.spawnDepth === "number" &&
+      existing.spawnDepth >= 1)
+  );
+}
+
 /** The three fields to merge into a SessionEntry being written. */
 export function lineageEntryFields(lineage: SessionLineage): Pick<SessionEntry, "spawnDepth" | "rootSessionKey"> {
   return { spawnDepth: lineage.depth, rootSessionKey: lineage.rootKey };
