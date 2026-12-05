@@ -95,6 +95,7 @@ The Overview and every hub have **Search Admin…** at the top: it finds any Adm
 |-------|-------|------------------------|
 | **Skills** | `/admin/skills` | Skill catalogue with search: browse, preview, and install a missing dependency. |
 | **Engram** | `/admin/engram` | The Engram memory coordinator — Memory Space sleep status, run history and transcripts, scheduling, health checks and recovery. |
+| **Memory Accounts** | `/admin/memory/accounts` | This instance's built-in chat index and bundled Fold Community, plus added Fold and Fold Community server accounts: **+ Add account**, where memories are kept, what leaves the instance, automatic-use switch, **Connect a memory**, **Test** and **Remove**. |
 | **Fold Community** | `/admin/fold` | The open-source Fold this instance runs or connects to: its server state and a global overview across accessible items: health, indexed contents, memory counts, token usage, search, pause or resume, **Index changes**, and confirmed full re-index. |
 | **Search chats by meaning** | `/admin/chat-meaning` | One switch that embeds chat titles and summaries so agents find chats by meaning, with a progress bar (Embedding and the time left, Up to date, or Paused with why), the model it is built on and **Rebuild on <model>…**. |
 | **Chat Index** *(Advanced)* | `/admin/search` | The sidebar's chat list cache and what agents can search, plus rebuild controls. |

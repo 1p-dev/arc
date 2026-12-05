@@ -103,10 +103,11 @@ All 19 retired AI Providers routes (`/admin/providers`, `/admin/models*`, `/admi
 
 | Route | Page | What the operator does here |
 |-------|------|------------------------------|
-| `/admin/memory` | Memory (hub) | The section's own page: Engram and Skills as big tiles, then the other Memory pages under More in Memory. |
+| `/admin/memory` | Memory (hub) | The section's own page: Engram, Memory Accounts and Skills as big tiles, then the other Memory pages under More in Memory. |
 | `/admin/engram` | Engram: Overview | The memory sleep coordinator: what is queued, what is running, and whether it is healthy. |
 | `/admin/engram/history` | Engram: History | Past sleep runs and how each ended. |
 | `/admin/engram/settings` | Engram: Settings | When sleep runs, its health checks, and the operator-only recovery controls: clear a safety cooldown early, and re-enable a safety-locked coordinator. Overview shows that state; only here can it be changed. |
+| `/admin/memory/accounts` | Memory Accounts | This instance's built-in chat index and bundled Fold Community, plus added Fold and Fold Community server accounts: **+ Add account**, where memories are kept, what leaves the instance, automatic-use switch, **Connect a memory**, **Test** and **Remove**. |
 | `/admin/skills` | Skills | The catalogue of skills agents can use: browse, search and preview, and install a missing dependency. Creating, importing and editing skills happens through the assistant and on a project's Skills tab. |
 | `/admin/fold` | Fold Community | The open-source Fold this instance runs or connects to: its server state, and search indexing across accessible items: health, indexed contents, memory and skipped-file counts, token usage, and pause, resume or reindex controls. |
 | `/admin/fold?project=<canonical-id>` | Fold Community: one item | The same page focused on one item. Use an ID returned by the `fold_status` tool. |

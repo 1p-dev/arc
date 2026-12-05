@@ -169,6 +169,7 @@ Everything the operator configures or supervises about their installation lives 
 | `/admin/user` | User | The operator as their contact card shows them, with Open your contact card (their name, line, picture, timezone and notes for agents live there), plus the browser-local theme. |
 | `/admin/vault` | Vault | Encrypted keys, passwords and secure notes. Stored values are never displayed. |
 | `/admin/skills` | Skills | The catalogue of skills agents can use: browse, search and preview, and install a missing dependency. Creating, importing and editing skills happens through the assistant and on a project's Skills tab. |
+| `/admin/memory/accounts` | Memory Accounts | Connected Fold and Fold Community server accounts: add an account, see where memories are kept and what leaves the instance, connect spaces, and switch automatic use. |
 | `/admin/fold` | Fold Community | The open-source Fold this instance runs or connects to: its server, and search indexing across its items: health, contents, usage and controls. `?project=<canonical-id>` focuses one item. |
 | `/admin/chat-meaning` | Search chats by meaning | The switch that embeds chat titles and summaries so agents find chats by meaning, its progress, and the model it is built on. |
 | `/admin/backups` | Backups | Back up, move or restore the whole instance. Restore is `/admin/backups/restore`, the Log is `/admin/backups/log`, and each section of its "..." menu is its own route. |
@@ -184,6 +185,7 @@ Common ID-bearing routes the agent will want to build on the fly. Substitute the
 - **Flow run** — `/manage/flows/<runId>`
 - **Scheduled job** — `/cron/<jobId>` (its own page, with its runs); one specific run `/cron/<jobId>/<runTs>`
 - **Memory system** — `/manage/memories/<slug>` (opens one system directly; use the `slug` from the `memory_system_list` tool, not the title) · its Fold tab `/manage/memories/<slug>/fold`
+- **Memory Accounts** — `/admin/memory/accounts` (under Admin → Memory: Fold and Fold Community server accounts)
 - **Restore**: one import at its current state `/admin/backups/restore?import=<importId>`, using an id from the `backup_status` tool
 - **Fold Community** — `/admin/fold` · one canonical Fold item `/admin/fold?project=<canonical-id>` using an ID from the `fold_status` tool
 - **Resources** — `/admin/resources` · Memory `/admin/resources#memory` · CPU `/admin/resources#cpu` · Storage `/admin/resources#disk` · Browser `/admin/resources#browser-processes` · Top processes `/admin/resources#top-processes`
