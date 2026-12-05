@@ -10,6 +10,10 @@ import { getVirtualAccountAdapter, type VirtualAccountAdapter } from "../provide
 import type { AuthProfileCredential } from "./types.js";
 import { isVirtualAccountCredential } from "./virtual-account-fields.js";
 
+function isFixtureOrTestCatalogueProvider(normalizedProvider: string): boolean {
+  return isFixtureProvider(normalizedProvider) || normalizedProvider.startsWith("player-one-fixture-");
+}
+
 function isKnownExtensionBackedProvider(normalizedProvider: string): boolean {
   return (
     curatedProviderBillingFacts(normalizedProvider) !== undefined || getKnownProvider(normalizedProvider) !== undefined
@@ -28,7 +32,7 @@ export function isOAuthExtensionInstalled(
   if (!normalized) {
     return false;
   }
-  if (isFixtureProvider(normalized)) {
+  if (isFixtureOrTestCatalogueProvider(normalized)) {
     return true;
   }
   return checkInstalled(provider, "oauth") || checkInstalled(provider, "device_code");
@@ -46,7 +50,7 @@ export function isProviderExtensionAvailableForRouter(
   if (!normalized) {
     return false;
   }
-  if (isFixtureProvider(normalized)) {
+  if (isFixtureOrTestCatalogueProvider(normalized)) {
     return true;
   }
   if (checkInstalled(providerId)) {
@@ -91,7 +95,7 @@ export function isCredentialExtensionInstalled(
   if (!normalized) {
     return false;
   }
-  if (isFixtureProvider(normalized)) {
+  if (isFixtureOrTestCatalogueProvider(normalized)) {
     return true;
   }
   const checkInstalled = deps?.isExtensionInstalled ?? isProviderExtensionInstalled;

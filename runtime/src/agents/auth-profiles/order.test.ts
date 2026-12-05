@@ -51,12 +51,19 @@ describe("resolveAuthProfileOrder", () => {
 
   function codexStoreWithRefreshFailure(
     failure: NonNullable<AuthProfileStore["usageStats"]>[string],
+    deadExpires: number = Date.now() + 3_600_000,
   ): AuthProfileStore {
     const expires = Date.now() + 3_600_000;
     return {
       version: 1,
       profiles: {
-        "openai-codex:dead": { type: "oauth", provider: "openai-codex", access: "a-dead", refresh: "r-dead", expires },
+        "openai-codex:dead": {
+          type: "oauth",
+          provider: "openai-codex",
+          access: "a-dead",
+          refresh: "r-dead",
+          expires: deadExpires,
+        },
         "openai-codex:h2": { type: "oauth", provider: "openai-codex", access: "a-h2", refresh: "r-h2", expires },
         "openai-codex:h3": { type: "oauth", provider: "openai-codex", access: "a-h3", refresh: "r-h3", expires },
       },
@@ -107,14 +114,17 @@ describe("resolveAuthProfileOrder", () => {
     // Before ruling 27 this was the #480 suppression path (no reorder, so a
     // dead chain was not re-requested by ordering). The standing disable now
     // keeps it out of selection and probing; ordering it last is the truth.
-    const store = codexStoreWithRefreshFailure({
-      oauthRefreshFailure: {
-        credentialHash: "hash-dead",
-        kind: "terminal",
-        attemptCount: 4,
-        failedAt: Date.now() - 60_000,
+    const store = codexStoreWithRefreshFailure(
+      {
+        oauthRefreshFailure: {
+          credentialHash: "hash-dead",
+          kind: "terminal",
+          attemptCount: 4,
+          failedAt: Date.now() - 60_000,
+        },
       },
-    });
+      Date.now() - 60_000,
+    );
 
     expect(resolveAuthProfileOrder({ store, provider: "openai-codex" })).toEqual([
       "openai-codex:h2",
