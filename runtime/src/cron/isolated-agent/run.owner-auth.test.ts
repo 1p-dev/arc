@@ -159,7 +159,7 @@ describe("runCronIsolatedAgentTurn owner auth", () => {
 
   it("stamps internal_system provenance on isolated cron runs so Pi slash expansion stays off (T-1205 P2)", async () => {
     const operatorJob = {
-      ...makeJob(),
+      ...(makeJob() as object),
       payload: { kind: "agentTurn", message: "/skill:secret run this", origin: "operator" },
     } as never;
 
