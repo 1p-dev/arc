@@ -7,11 +7,11 @@
  * API to Converse, wherever a connection is written (`providers.connect`,
  * `providers.set` and the agent's `providers` tool).
  */
-import { normalizeProviderId } from "../model-selection.js";
-import { getKnownProvider } from "./known-providers.js";
+import { bedrockRuntimeBaseUrl, normalizeProviderId } from "player-one/plugin-sdk/provider-models";
 
 const PROVIDER_ID = "amazon-bedrock";
 const CONVERSE_API = "bedrock-converse-stream";
+const ALLOWED_CONNECT_REGIONS = ["us-east-1", "us-east-2", "us-west-2"] as const;
 
 /** Meta keys that would otherwise name an endpoint or wire API. */
 const META_ENDPOINT_KEYS = ["baseUrl", "api", "endpoint"] as const;
@@ -20,8 +20,16 @@ const trimSlash = (url: string): string => url.trim().replace(/\/+$/, "");
 
 /** The endpoints a Bedrock connection may name: the connect card's regions. */
 export function amazonBedrockConnectEndpoints(): string[] {
-  return (getKnownProvider(PROVIDER_ID)?.card?.endpoints ?? []).map((endpoint) => trimSlash(endpoint.baseUrl));
+  return ALLOWED_CONNECT_REGIONS.map((region) => trimSlash(bedrockRuntimeBaseUrl(region)));
 }
+
+export type AmazonBedrockConnectionWrite = {
+  id: string;
+  type?: string;
+  baseUrl?: string;
+  api?: string;
+  meta?: Record<string, unknown>;
+};
 
 /**
  * Why a provider write cannot be saved as an Amazon Bedrock connection, or
@@ -29,13 +37,7 @@ export function amazonBedrockConnectEndpoints(): string[] {
  * normalised form counts, so an alias (`bedrock`, `aws-bedrock`) is held to
  * the same rule.
  */
-export function amazonBedrockConnectionProblem(write: {
-  id: string;
-  type?: string;
-  baseUrl?: string;
-  api?: string;
-  meta?: Record<string, unknown>;
-}): string | undefined {
+export function amazonBedrockConnectionProblem(write: AmazonBedrockConnectionWrite): string | undefined {
   if (normalizeProviderId(write.id) !== PROVIDER_ID) {
     return undefined;
   }

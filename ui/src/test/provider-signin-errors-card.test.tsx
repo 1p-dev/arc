@@ -88,6 +88,30 @@ beforeEach(() => {
   state.statusRow = { id: "anthropic:d3", provider: "anthropic", source: "profile", type: "oauth" };
   state.request.mockImplementation(async (method: string) => {
     if (method === "onboard.status") return { ok: true, payload: { providers: [state.statusRow] } };
+    if (method === "providers.available") {
+      return {
+        ok: true,
+        payload: {
+          providers: [
+            {
+              id: "anthropic",
+              label: "Anthropic",
+              authKinds: ["oauth", "api_key"],
+              connectCards: [
+                {
+                  cardId: "claude-code",
+                  provider: "anthropic",
+                  title: "Claude Subscription",
+                  subtitle: "Sign in with your Claude Pro or Max account",
+                  auth: "oauth",
+                  oauthProviderLabel: "Claude",
+                },
+              ],
+            },
+          ],
+        },
+      };
+    }
     if (method === "config.get") return { ok: true, payload: { config: {} } };
     if (method === "providers.usedFor") return { ok: false, error: { message: "unknown" } };
     return { ok: true, payload: {} };

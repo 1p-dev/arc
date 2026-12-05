@@ -115,7 +115,8 @@ Generated from commit `28ac56937` by `scripts/docs/generate-ui-routes.py`, which
 |---|---|---|---|
 | `/admin/engram` | Admin > Memory > Engram | none | The Memory Space sleep coordinator: queue, runs and health. |
 | `/admin/fold` | Admin > Memory > Fold | none | Search indexing across Fold items: health, contents and controls. |
-| `/admin/memory` | Admin > Memory | none | The section's hub page: Engram and Skills as tiles, some with a live state, then the section's other pages with their lines under More in <section>. |
+| `/admin/memory` | Admin > Memory | none | The section's hub page: Engram, Memory Accounts and Skills as tiles, some with a live state, then the section's other pages with their lines under More in <section>. |
+| `/admin/memory/accounts` | Admin > Memory > Memory Accounts | none | Connected Fold and Fold Community server accounts, where memories are kept, what leaves the instance, and whether each is used automatically. |
 | `/admin/search` | Admin > Memory > Chat Index | `advanced` | Chat cache and full-text index diagnostics, and the rebuild controls. |
 | `/admin/skills` | Admin > Memory > Skills | none | The shared skill catalogue: browse, search and preview. |
 

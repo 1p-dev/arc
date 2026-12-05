@@ -34,7 +34,7 @@ const ORPHANED: ConnectAgainMemory = {
   name: "Old notes",
   account: null,
   reason: "account_missing",
-  step: "Its account is not here: add the account again on the Accounts page, then connect the space from it.",
+  step: "Its account is not here: add the account again on the Memory Accounts page, then connect the space from it.",
 };
 
 const names = (id: string) => (id === "p-1" ? "Launches" : id);

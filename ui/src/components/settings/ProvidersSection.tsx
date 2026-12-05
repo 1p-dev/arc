@@ -27,7 +27,11 @@ import { ProviderDetailModal } from "@/components/ProviderDetailModal";
 import type { AccountDetailActions } from "@/components/provider-detail/AccountActionBar";
 import { AccountStatusBadge } from "@/components/provider-detail/account-status-badge";
 import { AddAccountDialog, type AddAccountOpening } from "@/components/add-account/AddAccountDialog";
-import { setupIdForProvider } from "@/components/setup/provider-defs";
+import {
+  providerDefs,
+  quickAddProvidersFromAvailable,
+  setupIdForProvider,
+} from "@/components/setup/provider-defs";
 import { providerDisplayName } from "@/lib/provider-display";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { usageBarColor } from "@/components/UsageBar";
@@ -92,14 +96,26 @@ import {
 import {
   formatAvailabilityUntil,
   GROUP_SWITCHED_OFF_ROW_CLASSES,
+  UNAVAILABLE_CONFIG_ROW_CLASSES,
 } from "@/lib/modelAvailability";
 import { isDisableStanding } from "@/gateway/providerAccounts";
-import { parseAccountNotes, type ProviderAccountNotes } from "@/lib/providerConnectCards";
+import {
+  extensionStatusFromWire,
+  headerChipModeFromWire,
+  parseAccountNotes,
+  parseConnectableProviders,
+  parseProviderUiMeta,
+  type ConnectableProvider,
+  type ProviderAccountNotes,
+  type ProviderExtensionStatus,
+  type ProviderHeaderChipMode,
+  type ProviderUiMeta,
+} from "@/lib/providerConnectCards";
 import { ACCOUNT_KINDS, type AccountKind } from "@/lib/accountKind";
 import { accountKindFor, type AccountKindEvidence } from "@/lib/providerAccountKind";
 import { parseProviderLinks, type ProviderPageLinks } from "@/lib/provider-links";
 import { accountDisplayName } from "@/lib/accountName";
-import { configEntryRunsWithoutKey } from "@/lib/keyless-config-provider";
+import { configEntryRunsWithoutKey, keylessProviderIdsFromAvailable } from "@/lib/keyless-config-provider";
 import { parseProviderOfferKinds, ROUTING_KIND_LABELS, type ProviderOfferKind, type RoutingKind } from "@/lib/provider-kinds";
 import { accountCooldownDescription } from "@/lib/cooldown-copy";
 import { formatLocalInstant, formatTimeUntil } from "@/lib/duration";
@@ -222,6 +238,14 @@ type ProviderInfo = {
   /** Billing phrase reported directly on onboard.status, when present. */
   billing?: unknown;
   billingPhrase?: BillingPhrase;
+  /** Whether the backing provider extension is installed on this gateway (Slice 6D). */
+  extensionStatus?: ProviderExtensionStatus;
+  /** Human-readable explanation when `extensionStatus === "extension_not_installed"`. */
+  missingExtensionHint?: string;
+  /** Header chip display mode declared by the provider extension manifest. */
+  headerChipMode?: ProviderHeaderChipMode;
+  /** Display hints declared by the provider extension manifest. */
+  providerDisplay?: ProviderUiMeta;
 };
 
 function usagePlanForVirtualRow(
@@ -319,16 +343,6 @@ export function formatCooldownRemaining(until: number, now: number = Date.now())
 // ---------------------------------------------------------------------------
 // Display helpers
 // ---------------------------------------------------------------------------
-
-/** Subsidised subscriptions surfaced as one-tap chips in the empty state --
- *  the same four the cost warning calls out. `logo` is the ProviderLogo key;
- *  `setupId` is the ProviderSetupScreen def to open. */
-const QUICK_ADD_PROVIDERS: { setupId: string; name: string; logo: string }[] = [
-  { setupId: "claude-code", name: "Claude", logo: "anthropic" },
-  { setupId: "codex", name: "ChatGPT", logo: "openai-codex" },
-  { setupId: "xai", name: "xAI", logo: "xai" },
-  { setupId: "kimi", name: "Kimi Code", logo: "kimi" },
-];
 
 const PROVIDER_REFRESH_DEBOUNCE_MS = 150;
 
@@ -467,6 +481,7 @@ export function ProvidersSection({
   const gw = useGateway();
   const { status } = useGatewayStatus();
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
+  const [availableProviders, setAvailableProviders] = useState<ConnectableProvider[]>([]);
   const [loading, setLoading] = useState(true);
   const [removing, setRemoving] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
@@ -576,18 +591,26 @@ export function ProvidersSection({
   const fetchProviders = useCallback(async () => {
     const gen = ++fetchGenRef.current;
     try {
-      // Fetch accounts, config and provider order in one parallel round-trip so
-      // the list paints immediately in its saved order without blocking on N
-      // per-account `providers.usedFor` calls or `models.list`.
-      const [statusRes, configRes, routingTable] = await Promise.all([
+      // Fetch accounts, config, active connectable providers and provider order
+      // in one parallel round-trip so the list paints immediately in its saved
+      // order without blocking on N per-account `providers.usedFor` calls or `models.list`.
+      const [statusRes, configRes, routingTable, availableRes] = await Promise.all([
         gw.request("onboard.status", {}),
         gw.request("config.get", {}),
         routingApi.getTable().catch(() => null),
+        gw.request("providers.available", {}).catch(() => null),
       ]);
       // A transient failed status read is not evidence that every provider was
       // removed. Retain the last complete snapshot until an authoritative read
       // succeeds, otherwise a short gateway/cache race collapses the whole list.
       if (!statusRes.ok || gen !== fetchGenRef.current) return;
+      const availableRows =
+        availableRes?.ok && availableRes.payload
+          ? parseConnectableProviders(availableRes.payload)
+          : [];
+      if (availableRes?.ok) {
+        setAvailableProviders(availableRows);
+      }
       const statusPayload = statusRes.payload as {
         providers?: ProviderInfo[];
         accountOrder?: Record<string, string[]>;
@@ -604,6 +627,10 @@ export function ProvidersSection({
           via: rawVia,
           billing: rawBilling,
           billingPhrase: rawBillingPhrase,
+          extensionStatus: rawExtensionStatus,
+          missingExtensionHint: rawMissingHint,
+          headerChipMode: rawHeaderChipMode,
+          providerDisplay: rawProviderDisplay,
           ...rest
         } = row;
         const via = parseVirtualVia(rawVia);
@@ -615,6 +642,11 @@ export function ProvidersSection({
         const links = parseProviderLinks(catalogueLinks);
         const kinds = parseProviderOfferKinds(catalogueKinds);
         const lastSignIn = parseLastSignIn(rawLastSignIn);
+        const extensionStatus = extensionStatusFromWire(rawExtensionStatus);
+        const missingExtensionHint =
+          typeof rawMissingHint === "string" && rawMissingHint.trim() ? rawMissingHint.trim() : undefined;
+        const headerChipMode = headerChipModeFromWire(rawHeaderChipMode);
+        const providerDisplay = parseProviderUiMeta(rawProviderDisplay);
         // The card's kind comes from its own credential: two accounts of one
         // provider (an API key and a Claude Max sign-in) say different things.
         // A stored account carries the runtime's answer; a row it has none for
@@ -632,30 +664,32 @@ export function ProvidersSection({
           ...(ownerBilling ? { ownerBilling } : {}),
           ...(via ? { via } : {}),
           ...(billingPhrase ? { billingPhrase } : {}),
+          ...(extensionStatus ? { extensionStatus } : {}),
+          ...(missingExtensionHint ? { missingExtensionHint } : {}),
+          ...(headerChipMode ? { headerChipMode } : {}),
+          ...(providerDisplay ? { providerDisplay } : {}),
         };
       });
       const statusAccountOrder = statusPayload.accountOrder ?? {};
 
       // Detect custom models.providers entries not in onboard.status.
-      // WORKAROUND: runtime doesn't report env-var-only provider plugins
-      // in onboard.status. Remove when Player One fixes this upstream.
+      // Driven strictly by active manifest keyless flags (Slice 6B) instead of
+      // hardcoded curated provider IDs.
       if (configRes.ok) {
         const cfg = (configRes.payload as { config?: { models?: { providers?: Record<string, unknown> } } }).config;
         const customProviders = cfg?.models?.providers ?? {};
         const known = new Set(list.map((p) => p.provider));
-        // inject-curated-models writes KEYLESS anthropic/openai/openai-codex
-        // entries on every boot so the curated default models stay dispatchable.
-        // They are NOT user-managed providers: listing them here makes them look
-        // removable, but the next boot re-injects them -- the "I deleted ChatGPT
-        // and it came back" bug. Skip the curated ids. A config entry holds no
-        // key (an inline key is retired, plan one-provider-connection, phase 7):
-        // a keyed endpoint is listed through its connection's row above, and a
-        // config-only entry is listed only when it runs with no key, as
-        // checkOnboardStatus counts it.
-        const curatedProviderIds = new Set(["anthropic", "openai", "openai-codex", "player-one-provider"]);
+        const keylessProviderIds =
+          availableRows.length > 0 ? keylessProviderIdsFromAvailable(availableRows) : undefined;
+        const availableNonKeylessIds = new Set(
+          availableRows
+            .filter((row) => !row.catalogWithoutAuth)
+            .map((row) => row.id.toLowerCase()),
+        );
         for (const [id, entry] of Object.entries(customProviders)) {
           if (!known.has(id) && entry && typeof entry === "object") {
-            if (curatedProviderIds.has(id) || !configEntryRunsWithoutKey(id, entry)) continue;
+            if (availableNonKeylessIds.has(id.toLowerCase())) continue;
+            if (!configEntryRunsWithoutKey(id, entry, keylessProviderIds)) continue;
             const row = { provider: id, source: "env" as const, type: "api_key", keyless: true as const };
             const accountKind = accountKindFor(row);
             list.push({ ...row, preview: "", id: `${id}:config`, ...(accountKind ? { accountKind } : {}) });
@@ -812,6 +846,15 @@ export function ProvidersSection({
     return undefined;
   }, [usedFor]);
 
+  const quickAddProviders = useMemo(
+    () => quickAddProvidersFromAvailable(availableProviders),
+    [availableProviders],
+  );
+  const activeProviderDefs = useMemo(
+    () => providerDefs(availableProviders),
+    [availableProviders],
+  );
+
   const accountRows: RoutingRow[] = visibleProviders.map((row) => {
     const machine = row.machineSignIn;
     const machineUsage = machine
@@ -824,6 +867,11 @@ export function ProvidersSection({
       usagePlan,
       machineComputer,
     });
+    const surfaceClassName = row.providerSwitchedOff
+      ? GROUP_SWITCHED_OFF_ROW_CLASSES
+      : row.extensionStatus === "extension_not_installed"
+        ? UNAVAILABLE_CONFIG_ROW_CLASSES
+        : undefined;
     return {
       id: row.id,
       place: "routable" as const,
@@ -832,7 +880,7 @@ export function ProvidersSection({
       account: tag,
       ...(row.accountKind ? { accountKind: row.accountKind } : {}),
       ...(row.migratable ? { note: "Legacy env key" } : {}),
-      ...(row.providerSwitchedOff ? { surfaceClassName: GROUP_SWITCHED_OFF_ROW_CLASSES } : {}),
+      ...(surfaceClassName ? { surfaceClassName } : {}),
     };
   });
 
@@ -1394,7 +1442,7 @@ export function ProvidersSection({
   const handleRefresh = useCallback(async (p: ProviderInfo) => {
     // Only OAuth credentials can be refreshed; others go straight to re-auth.
     if (p.type !== "oauth") {
-      openModal(setupIdForProvider(p), p.id);
+      openModal(setupIdForProvider(p, activeProviderDefs), p.id);
       return;
     }
 
@@ -1446,8 +1494,12 @@ export function ProvidersSection({
     // same reason above it.
     const reason = res.error?.message ?? "Player One gave no reason";
     setRefreshMsg((prev) => ({ ...prev, [p.id]: { text: `Refresh failed: ${reason}`, ok: false } }));
-    openModal(setupIdForProvider(p), p.id, `Refreshing this account failed: ${reason}. Sign in again to reconnect it.`);
-  }, [gw, openModal, loadProviders]);
+    openModal(
+      setupIdForProvider(p, activeProviderDefs),
+      p.id,
+      `Refreshing this account failed: ${reason}. Sign in again to reconnect it.`,
+    );
+  }, [gw, openModal, loadProviders, activeProviderDefs]);
 
   const dismissRefreshMsg = useCallback((profileId: string) => {
     setRefreshMsg((prev) => { const next = { ...prev }; delete next[profileId]; return next; });
@@ -1771,8 +1823,9 @@ export function ProvidersSection({
 
   const accountStatusOf = (p: ProviderInfo) => {
     const operatorDisabled = standingOperatorDisable(p);
-    const routerSwitchedOff = !operatorDisabled && p.disabledInRouter === true;
-    const routerNotServing = !operatorDisabled && !routerSwitchedOff && p.notServing === true;
+    const extensionNotInstalled = p.extensionStatus === "extension_not_installed";
+    const routerSwitchedOff = !operatorDisabled && !extensionNotInstalled && p.disabledInRouter === true;
+    const routerNotServing = !operatorDisabled && !extensionNotInstalled && !routerSwitchedOff && p.notServing === true;
     const providerSwitchedOff = p.providerSwitchedOff === true;
     const usageSnap = providerUsage?.providers?.find((snap) => snap.profileId === p.id);
     const externalCooldown =
@@ -1782,7 +1835,7 @@ export function ProvidersSection({
             until: usageSnap.externalCooldown.until,
           }
         : null;
-    const effectiveCooldown = cooldowns[p.id] ?? externalCooldown;
+    const effectiveCooldown = extensionNotInstalled ? null : (cooldowns[p.id] ?? externalCooldown);
     const usageErrorIssue =
       usageSnap?.status === "error"
         ? {
@@ -1793,7 +1846,12 @@ export function ProvidersSection({
         : undefined;
     const rawAccountIssue = accountIssues[p.id] ?? usageErrorIssue;
     const accountIssue =
-      signedOutAccounts[p.id] || operatorDisabled || routerSwitchedOff || routerNotServing || providerSwitchedOff
+      extensionNotInstalled ||
+      signedOutAccounts[p.id] ||
+      operatorDisabled ||
+      routerSwitchedOff ||
+      routerNotServing ||
+      providerSwitchedOff
         ? undefined
         : rawAccountIssue;
     const cooldownSaysIt =
@@ -1801,9 +1859,11 @@ export function ProvidersSection({
       !operatorDisabled &&
       (accountIssue?.reason === "rate_limit" || accountIssue?.reason === "overloaded");
     const answer = usedFor[p.id];
-    const stepOffered = p.source === "profile" && (p.placeStepOpen === true || answer?.stepOpen === true);
+    const stepOffered =
+      !extensionNotInstalled && p.source === "profile" && (p.placeStepOpen === true || answer?.stepOpen === true);
     return {
       operatorDisabled,
+      extensionNotInstalled,
       routerSwitchedOff,
       routerNotServing,
       providerSwitchedOff,
@@ -1824,6 +1884,7 @@ export function ProvidersSection({
     const providerName = providerDisplayName(p.provider);
     const {
       operatorDisabled,
+      extensionNotInstalled,
       routerSwitchedOff,
       routerNotServing,
       providerSwitchedOff,
@@ -1848,22 +1909,24 @@ export function ProvidersSection({
       p.lastSignIn && dismissedSignIns[p.id] !== p.lastSignIn.at ? describeLastSignIn(p.lastSignIn) : undefined;
 
     const statusBadge =
-      machine && !operatorDisabled ? (
+      machine && !operatorDisabled && !extensionNotInstalled ? (
         <MachineSignInStatusChip status={machine.status} computer={machineComputer} />
       ) : (
         <AccountStatusBadge
           profileId={p.id}
           operatorDisabled={operatorDisabled}
+          extensionNotInstalled={extensionNotInstalled}
+          missingExtensionHint={p.missingExtensionHint}
           routerSwitchedOff={routerSwitchedOff}
           routerNotServing={routerNotServing}
           routerUnreachable={p.routerDown === true}
           providerSwitchedOff={providerSwitchedOff}
           needsAddress={!isViaAccount(p) && p.needsAddress}
-          signedOut={Boolean(signedOutAccounts[p.id])}
+          signedOut={!extensionNotInstalled && Boolean(signedOutAccounts[p.id])}
           stepOffered={stepOffered}
           cooldown={effectiveCooldown}
           accountIssue={accountIssue}
-          lastSignInFailed={lastSignInText ?? routerSignInFailed}
+          lastSignInFailed={extensionNotInstalled ? undefined : (lastSignInText ?? routerSignInFailed)}
           nowMs={nowMs}
           formatRemaining={formatCooldownRemaining}
         />
@@ -1986,6 +2049,7 @@ export function ProvidersSection({
     const routerName = p.via?.label ?? (routerOwner ? accountName(routerOwner) : providerName);
     const {
       operatorDisabled,
+      extensionNotInstalled,
       routerSwitchedOff,
       routerNotServing,
       providerSwitchedOff,
@@ -2019,22 +2083,24 @@ export function ProvidersSection({
       p.lastSignIn && dismissedSignIns[p.id] !== p.lastSignIn.at ? describeLastSignIn(p.lastSignIn) : undefined;
 
     const statusBadge =
-      machine && !operatorDisabled ? (
+      machine && !operatorDisabled && !extensionNotInstalled ? (
         <MachineSignInStatusChip status={machine.status} computer={machineComputer} />
       ) : (
         <AccountStatusBadge
           profileId={p.id}
           operatorDisabled={operatorDisabled}
+          extensionNotInstalled={extensionNotInstalled}
+          missingExtensionHint={p.missingExtensionHint}
           routerSwitchedOff={routerSwitchedOff}
           routerNotServing={routerNotServing}
           routerUnreachable={p.routerDown === true}
           providerSwitchedOff={providerSwitchedOff}
           needsAddress={!isVia && p.needsAddress}
-          signedOut={Boolean(signedOutAccounts[p.id])}
+          signedOut={!extensionNotInstalled && Boolean(signedOutAccounts[p.id])}
           stepOffered={stepOffered}
           cooldown={effectiveCooldown}
           accountIssue={accountIssue}
-          lastSignInFailed={lastSignInText ?? routerSignInFailed}
+          lastSignInFailed={extensionNotInstalled ? undefined : (lastSignInText ?? routerSignInFailed)}
           nowMs={nowMs}
           compact
           alwaysShowText
@@ -2045,6 +2111,7 @@ export function ProvidersSection({
     const isRouterOwnRow = isRouterConnectionRow(p);
     const canRouterSync =
       !providerSwitchedOff &&
+      !extensionNotInstalled &&
       (isVia || (isRouterOwnRow && p.source === "profile" && !p.needsAddress));
 
     const activeRouterHold = routerHolds[p.id] ?? null;
@@ -2054,6 +2121,8 @@ export function ProvidersSection({
       accountName: name,
       isMachine: Boolean(machine),
       isOAuth: p.type === "oauth",
+      extensionNotInstalled,
+      missingExtensionHint: p.missingExtensionHint,
       managedInLabel: p.via?.label,
       providerSwitchedOff,
       switchingProvider: switchingProvider === p.provider.toLowerCase(),
@@ -2066,8 +2135,11 @@ export function ProvidersSection({
       disabling: disablingAccount === p.id,
       onTurnOff: p.source === "profile" ? (ms) => void handleDisableAccount(p, ms) : undefined,
       onTurnBackOn: operatorDisabled ? () => void handleReEnableAccount(p) : undefined,
-      signedOut: Boolean(signedOutAccounts[p.id]),
-      onSignInAgain: signedOutAccounts[p.id] ? () => openModal(setupIdForProvider(p), p.id) : undefined,
+      signedOut: !extensionNotInstalled && Boolean(signedOutAccounts[p.id]),
+      onSignInAgain:
+        !extensionNotInstalled && signedOutAccounts[p.id]
+          ? () => openModal(setupIdForProvider(p, activeProviderDefs), p.id)
+          : undefined,
       cooldownDescription: effectiveCooldown
         ? accountCooldownDescription(effectiveCooldown, nowMs)
         : undefined,
@@ -2208,28 +2280,44 @@ export function ProvidersSection({
             <Zap className="h-7 w-7 text-primary" />
           </div>
           <h3 className="text-sm font-semibold text-foreground">Connect your first provider</h3>
-          <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
-            Agents need a model provider to think. Subscriptions cost 5-10x less than
-            API keys, so start with one of these:
-          </p>
-          <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
-            {QUICK_ADD_PROVIDERS.map((q) => (
+          {quickAddProviders.length > 0 ? (
+            <>
+              <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
+                Agents need a model provider to think. Subscriptions cost 5-10x less than
+                API keys, so start with one of these:
+              </p>
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5" data-quick-add-providers>
+                {quickAddProviders.map((q) => (
+                  <button
+                    key={q.setupId}
+                    onClick={() => openModal(q.setupId)}
+                    className="flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-medium text-foreground shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md"
+                  >
+                    <ProviderLogo providerId={q.logo} name={q.name} className="h-5 w-5 rounded" />
+                    {q.name}
+                  </button>
+                ))}
+              </div>
               <button
-                key={q.setupId}
-                onClick={() => openModal(q.setupId)}
-                className="flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-medium text-foreground shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md"
+                onClick={() => openModal()}
+                className="mt-5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
               >
-                <ProviderLogo providerId={q.logo} name={q.name} className="h-5 w-5 rounded" />
-                {q.name}
+                Or browse all providers →
               </button>
-            ))}
-          </div>
-          <button
-            onClick={() => openModal()}
-            className="mt-5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-          >
-            Or browse all providers →
-          </button>
+            </>
+          ) : (
+            <>
+              <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
+                Agents need a model provider to think. Connect any installed provider to get started.
+              </p>
+              <button
+                onClick={() => openModal()}
+                className="mt-5 inline-flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-medium text-foreground shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md"
+              >
+                Browse installed providers →
+              </button>
+            </>
+          )}
         </div>
       ) : activePool && !activePool.isDefault && orderedProviders.length === 0 ? (
         <div

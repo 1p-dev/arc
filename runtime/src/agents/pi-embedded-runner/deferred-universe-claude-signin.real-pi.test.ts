@@ -28,10 +28,20 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage, Message, Model, ToolResultMessage, Tool } from "@earendil-works/pi-ai";
 import { streamAnthropic } from "@earendil-works/pi-ai/compat";
 import { Type } from "@sinclair/typebox";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import anthropicPlugin from "../../../extensions/anthropic/index.js";
+import cliproxyPlugin from "../../../extensions/cliproxy/index.js";
+import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
 import { createAnthropicOAuthPreambleWrapper } from "./anthropic-stream-wrappers.js";
 import { createAnthropicNativeCacheControlWrapper } from "./proxy-stream-wrappers.js";
 import { createRunToolPlan, withSessionLoads, type RunToolPlan, type RunToolPlanDrift } from "./run-tool-plan.js";
+
+vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../../plugins/providers.runtime.js")>(),
+  ),
+);
+useBundledProviderPlugins([anthropicPlugin, cliproxyPlugin]);
 
 const SIGN_IN_KEY = "sk-ant-oat01-fixture"; // secret-scan-ok: test fixture
 

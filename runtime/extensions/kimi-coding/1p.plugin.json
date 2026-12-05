@@ -1,6 +1,7 @@
 {
   "id": "kimi",
   "providers": ["kimi", "kimi-coding"],
+  "providerConnectChecks": true,
   "providerLabels": {
     "kimi": "Kimi Code"
   },

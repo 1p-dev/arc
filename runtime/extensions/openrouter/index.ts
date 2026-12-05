@@ -2,14 +2,11 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { definePluginEntry, type ProviderRuntimeModel } from "player-one/plugin-sdk/plugin-entry";
 import { createProviderApiKeyAuthMethod } from "player-one/plugin-sdk/provider-auth-api-key";
 import { applyXaiModelCompat } from "player-one/plugin-sdk/provider-models";
-import {
-  createOpenRouterSystemCacheWrapper,
-  createOpenRouterWrapper,
-  isProxyReasoningUnsupported,
-} from "player-one/plugin-sdk/provider-stream";
+import { isProxyReasoningUnsupported } from "player-one/plugin-sdk/provider-stream";
 import { applyOpenrouterConfig, openrouterDefaultModelRef } from "./onboard.js";
 import { buildOpenrouterProvider, OPENROUTER_PROVIDER_ID } from "./provider-catalog.js";
 import { createOpenRouterWebSearchProvider } from "./src/openrouter-web-search-provider.js";
+import { createOpenRouterSystemCacheWrapper, createOpenRouterWrapper } from "./stream.js";
 
 /**
  * pi 0.82 widens Model<Api>["compat"] to a union of per-API compat shapes, so
@@ -106,6 +103,7 @@ export default definePluginEntry({
         openAiCompatTurnValidation: false,
         geminiThoughtSignatureSanitization: true,
         geminiThoughtSignatureModelHints: ["gemini"],
+        promptCachePolicy: "openrouter-claude",
       },
       normalizeResolvedModel: ({ modelId, model }) =>
         isXaiOpenRouterModel(modelId) ? applyXaiModelCompat(model as XaiCompatModel) : undefined,

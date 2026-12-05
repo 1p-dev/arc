@@ -14,7 +14,7 @@ import {
   upsertAuthProfileVaultBacked,
   validateApiKeyInput,
 } from "player-one/plugin-sdk/provider-auth-api-key";
-import { createZaiToolStreamWrapper } from "player-one/plugin-sdk/provider-stream";
+import { createZaiEffortWrapper, createZaiToolStreamWrapper } from "player-one/plugin-sdk/provider-stream";
 import { detectZaiEndpoint, type ZaiEndpointId } from "./detect.js";
 import { zaiMediaUnderstandingProvider } from "./media-understanding-provider.js";
 import { zaiDefaultModelRef } from "./model-definitions.js";
@@ -235,7 +235,11 @@ export default definePluginEntry({
           tool_stream: true,
         };
       },
-      wrapStreamFn: (ctx) => createZaiToolStreamWrapper(ctx.streamFn, ctx.extraParams?.tool_stream !== false),
+      wrapStreamFn: (ctx) =>
+        createZaiEffortWrapper(
+          createZaiToolStreamWrapper(ctx.streamFn, ctx.extraParams?.tool_stream !== false),
+          ctx.thinkingLevel,
+        ),
       isBinaryThinking: () => true,
       usage: { authMode: "api-key" },
       resolveUsageAuth: async (ctx) => {

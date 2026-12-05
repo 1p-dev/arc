@@ -22,31 +22,25 @@ import {
 } from "@/lib/modelAvailability";
 
 // ---------------------------------------------------------------------------
-// Provider display helpers (shared with ProvidersSection)
+// Provider fallback icon tint (display names & logos live in modelProviders.ts
+// and providerLogos.ts — Slice 6D removes the duplicate PROVIDER_DISPLAY map)
 // ---------------------------------------------------------------------------
 
-const PROVIDER_DISPLAY: Record<string, { name: string; color: string }> = {
-  anthropic: { name: "Anthropic", color: "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]" },
-  "openai-codex": { name: "ChatGPT", color: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))]" },
-  openai: { name: "OpenAI", color: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))]" },
-  openrouter: { name: "OpenRouter", color: "bg-brand-icon/12 text-brand-icon" },
-  gemini: { name: "Google Gemini", color: "bg-blue-500/10 text-blue-600" },
-  google: { name: "Google", color: "bg-blue-500/10 text-blue-600" },
-  "google-vertex": { name: "Google Vertex", color: "bg-blue-500/10 text-blue-600" },
-  mistral: { name: "Mistral", color: "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]" },
-  cohere: { name: "Cohere", color: "bg-pink-500/10 text-pink-600" },
-  together: { name: "Together", color: "bg-cyan-500/10 text-cyan-600" },
-  deepseek: { name: "DeepSeek", color: "bg-indigo-500/10 text-indigo-600" },
-  groq: { name: "Groq", color: "bg-destructive/12 text-destructive" },
-  perplexity: { name: "Perplexity", color: "bg-teal-500/10 text-teal-600" },
-  xai: { name: "Grok (xAI)", color: "bg-neutral-500/10 text-neutral-600" },
-  "cloud-ollama": { name: "Ollama Cloud", color: "bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))]" },
-  "amazon-bedrock": { name: "Amazon Bedrock", color: "bg-orange-500/10 text-orange-600" },
-  "player-one-dev-fake": { name: "Player One Development", color: "bg-violet-500/10 text-violet-600" },
-};
-
 function providerColor(provider: string): string {
-  return PROVIDER_DISPLAY[provider]?.color ?? "bg-muted text-muted-foreground";
+  const familyId = resolveProviderFamily(provider).id;
+  if (familyId === "anthropic" || familyId === "mistral") {
+    return "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]";
+  }
+  if (familyId === "openai" || familyId === "openai-codex") {
+    return "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))]";
+  }
+  if (familyId === "google" || familyId === "google-antigravity") {
+    return "bg-blue-500/10 text-blue-600";
+  }
+  if (familyId === "ollama") {
+    return "bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))]";
+  }
+  return "bg-muted text-muted-foreground";
 }
 
 function credTypeBadge(meta: ProviderMeta): string {

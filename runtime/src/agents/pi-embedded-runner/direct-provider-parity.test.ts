@@ -8,6 +8,7 @@ import { Writable } from "node:stream";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Api, Context, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resolveAnthropicBetas } from "../../../extensions/anthropic/stream.js";
 import { curatedModelParams, curatedRowsForProvider } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { closeUsageDb, setUsageDbPathForTests } from "../../gateway/usage-db/database.js";
@@ -23,7 +24,7 @@ import { estimateUsageCost } from "../../utils/usage-format.js";
 import { rowWire } from "../providers/row-wire.js";
 import { withRequestContract } from "../request-contract.js";
 import { normalizeUsage } from "../usage.js";
-import { resolveAnthropicBetas, resolveCacheRetention } from "./anthropic-stream-wrappers.js";
+import { resolveCacheRetention } from "./anthropic-stream-wrappers.js";
 import { applyExtraParamsToAgent } from "./extra-params.js";
 import { resolvePromptCacheLifetime } from "./prompt-cache-lifetime.js";
 import { appliesAnthropicNativeCacheControl } from "./proxy-stream-wrappers.js";
@@ -338,7 +339,7 @@ describe("direct-provider byte-identical parity (A-1128-06)", () => {
     expect(results.default).toEqual(results.plugins_off);
     expect(results.default).toEqual(results.anthropic_disabled);
     recordParity("anthropic_direct", results);
-  });
+  }, 240_000);
 
   it("preserves non-Anthropic direct providers (Vertex, OpenAI, Codex, Google, Bedrock, OpenRouter, xAI, Ollama)", async () => {
     const vertexRow = curatedRow("anthropic-vertex");

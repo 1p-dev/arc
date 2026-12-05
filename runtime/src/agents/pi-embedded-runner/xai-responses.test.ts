@@ -8,13 +8,24 @@ import {
 } from "@earendil-works/pi-ai";
 import type { ModelRegistry } from "@earendil-works/pi-coding-agent/core/model-registry";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import playerOneModelsPlugin from "../../../extensions/player-one-models/index.js";
+import {
+  __xaiResponsesFallbackTesting as fallbackTesting,
+  createXaiResponsesFallbackWrapper,
+} from "../../../extensions/xai/stream.js";
+import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
 import { fixtureModel, realCatalogue } from "../../../test/helpers/models.js";
+
+vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../../plugins/providers.runtime.js")>(),
+  ),
+);
+useBundledProviderPlugins([playerOneModelsPlugin]);
 import { curatedProviderApi, toModelDefinition } from "../../catalog/curated-models.js";
 import { buildAssistantMessageWithZeroUsage, buildStreamErrorAssistantMessage } from "../stream-message-shared.js";
-import { log } from "./logger.js";
 import { resolveModelWithRegistry } from "./model.js";
 import { createOpenAIResponsesContextManagementWrapper } from "./openai-stream-wrappers.js";
-import { __testing as fallbackTesting, createXaiResponsesFallbackWrapper } from "./xai-responses-fallback.js";
 
 /**
  * xAI on the Responses API (#867): the agent's cache key reaches it, the
@@ -168,8 +179,8 @@ describe("the Responses refusal fallback", () => {
   });
 
   it("retries on Chat Completions when the first event is a 403, and the turn sees only the retry", async () => {
-    const warn = vi.spyOn(log, "warn").mockImplementation(() => {});
-    const fn = createXaiResponsesFallbackWrapper(stack([refusal(403)]), { authProfileId: "xai:default" });
+    const warn = vi.fn();
+    const fn = createXaiResponsesFallbackWrapper(stack([refusal(403)]), { authProfileId: "xai:default", onWarn: warn });
 
     const seen = await drain(fn);
 
@@ -181,8 +192,8 @@ describe("the Responses refusal fallback", () => {
   });
 
   it("stays on Chat Completions for that profile, and logs once", async () => {
-    const warn = vi.spyOn(log, "warn").mockImplementation(() => {});
-    const fn = createXaiResponsesFallbackWrapper(stack([refusal(403)]), { authProfileId: "xai:default" });
+    const warn = vi.fn();
+    const fn = createXaiResponsesFallbackWrapper(stack([refusal(403)]), { authProfileId: "xai:default", onWarn: warn });
     await drain(fn);
     calls = [];
 

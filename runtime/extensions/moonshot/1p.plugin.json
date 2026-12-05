@@ -1,6 +1,7 @@
 {
   "id": "moonshot",
   "providers": ["moonshot"],
+  "providerConnectChecks": true,
   "providerLabels": {
     "moonshot": "Kimi API"
   },

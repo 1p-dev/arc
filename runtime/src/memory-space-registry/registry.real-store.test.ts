@@ -361,7 +361,10 @@ describe("a connected memory kept to be connected again", () => {
       }),
     );
     expect(() => setProjectMemoryAccess({ projectId: project.id, memoryId: orphaned, linkPolicy: "use" })).toThrow(
-      expect.objectContaining({ code: "memory_connect_again", message: expect.stringContaining("Accounts page") }),
+      expect.objectContaining({
+        code: "memory_connect_again",
+        message: expect.stringContaining("Memory Accounts page"),
+      }),
     );
     expect(memoryLinks()).toEqual([]);
   });

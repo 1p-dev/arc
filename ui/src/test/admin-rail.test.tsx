@@ -186,7 +186,7 @@ describe("the Admin rail", () => {
       });
       const menu = screen.getByRole("menu");
       expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent?.trim())).toEqual([
-        "Memory", "Engram", "Skills", "Fold Community", "Search chats by meaning",
+        "Memory", "Engram", "Memory Accounts", "Skills", "Fold Community", "Search chats by meaning",
       ]);
       expect(document.activeElement).toBe(field);
       // Onto the menu keeps it; off the menu closes it a moment later.

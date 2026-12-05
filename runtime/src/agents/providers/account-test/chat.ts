@@ -3,6 +3,7 @@ import { safeFailureMessage } from "../../../logging/safe-failure-message.js";
 import { refreshProviderOAuthProfile } from "../../auth-profiles/provider-refresh.js";
 import type { AuthProfileCredential } from "../../auth-profiles/types.js";
 import { normalizeProviderIdForAuth } from "../../model-selection.js";
+import { resolveProviderCapabilities } from "../../provider-capabilities.js";
 import { MIN_PROVIDER_PROBE_OUTPUT_TOKENS, probeProviderAccount } from "../account-probe.js";
 import { presentProviderIssue } from "../provider-issue.js";
 import type { ChatTestAnswer } from "./run.js";
@@ -17,9 +18,7 @@ import type { ChatTestAnswer } from "./run.js";
 /** The provider family an account and a model must share to be tested together. */
 export function accountProviderFamily(provider: string): string {
   const normalised = normalizeProviderIdForAuth(provider);
-  // Google AI Studio is exposed under both ids and uses the same credential.
-  // Vertex remains separate and must never pass this check.
-  return normalised === "google" || normalised === "gemini" ? "google-ai-studio" : normalised;
+  return resolveProviderCapabilities(normalised).accountFamily ?? normalised;
 }
 
 /** The secrets a stored credential holds in the clear, to strike out of what the provider answered. */

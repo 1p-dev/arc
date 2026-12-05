@@ -1,7 +1,10 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { AlertCircle, Plug } from "lucide-react";
 import { AccountTestControl } from "@/components/account-test/AccountTestControl";
 import { AddAccountDialog, type AddAccountOpening } from "@/components/add-account/AddAccountDialog";
+import { EmptyState } from "@/components/EmptyState";
+import { EMPTY_STATE_BUTTON_SIZE } from "@/components/ProjectScopedEmptyState";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { BillingChip } from "@/components/routing-list/BillingChip";
 import {
@@ -15,17 +18,20 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { useGateway } from "@/gateway/hooks";
 import { memoryAccountsApi, useMemoryAccounts, type MemoryAccount } from "@/gateway/memoryAccountsApi";
+import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
 import { billingCanCost } from "@/lib/billingPhrase";
 import { MEMORY_PLACE_WORDS, memoryKeptAt, memoryLeavesLine, memoryPlaceLine, memoryUseLine } from "@/lib/memory-providers";
 import { toast } from "sonner";
 import { ConnectMemorySheet } from "./ConnectMemorySheet";
 
 /**
- * The Accounts page's Memory group (memory-space-providers, section 03): the
- * instance's own chat index and its bundled Fold Community, listed without
+ * The Memory Accounts list (Admin → Memory → Memory Accounts, `/admin/memory/accounts`):
+ * the instance's own chat index and its bundled Fold Community, listed without
  * being added, then each Fold Community server and Fold account the operator
  * added. Each row says where its memories are kept, how it bills and what
  * leaves the instance, and carries its one switch, Memory: used automatically
@@ -33,20 +39,87 @@ import { ConnectMemorySheet } from "./ConnectMemorySheet";
  * account's does. From an added account the operator connects its memories to
  * projects; they then show on the Memories page.
  *
- * Adding one is the page's own Add an account dialog, on its Memory group.
+ * Adding one opens the page's own Add a memory account dialog (Fold / Fold Community).
  */
-export function MemoryAccountsSection() {
-  const { data, refresh } = useMemoryAccounts();
+export function MemoryAccountsSection({
+  showHeading = true,
+  onAddAccount,
+}: {
+  /** Omit the inner "Memory" subheading when rendered as the main body of `/admin/memory/accounts`. */
+  showHeading?: boolean;
+  /** Optional CTA callback for the empty state on the standalone Memory Accounts page. */
+  onAddAccount?: () => void;
+} = {}) {
+  const { data, isLoading, error, refresh } = useMemoryAccounts();
   const accounts = data?.accounts ?? [];
   const [opening, setOpening] = useState<AddAccountOpening | null>(null);
   const [connecting, setConnecting] = useState<MemoryAccount | null>(null);
-  if (accounts.length === 0) return null;
+  const showSkeleton = useDelayedTrue(!showHeading && Boolean(isLoading) && data === undefined, LOADER_DELAY_MS);
+
+  if (showHeading && accounts.length === 0) return null;
+
+  if (!showHeading && error && data === undefined) {
+    const message = error instanceof Error ? error.message : String(error);
+    return (
+      <Notice tone="danger" accent role="alert">
+        <AlertCircle aria-hidden="true" />
+        <NoticeText>Couldn't read memory accounts: {message}</NoticeText>
+        <NoticeEnd>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-11 text-xs sm:h-8"
+            onClick={() => void refresh()}
+          >
+            Try again
+          </Button>
+        </NoticeEnd>
+      </Notice>
+    );
+  }
+
+  if (!showHeading && Boolean(isLoading) && data === undefined) {
+    return showSkeleton ? (
+      <div className="space-y-3" aria-busy="true" aria-label="Loading memory accounts">
+        {[0, 1, 2].map((index) => (
+          <Skeleton key={index} className="h-28 w-full rounded-2xl" />
+        ))}
+      </div>
+    ) : null;
+  }
+
+  if (!showHeading && accounts.length === 0) {
+    return (
+      <EmptyState
+        icon={Plug}
+        size="lg"
+        title="No memory accounts yet"
+        description="Connect Fold or a Fold Community server to bring external memory spaces into your projects."
+        action={
+          onAddAccount ? (
+            <Button type="button" size={EMPTY_STATE_BUTTON_SIZE} onClick={onAddAccount}>
+              Add account
+            </Button>
+          ) : undefined
+        }
+      />
+    );
+  }
+
   return (
-    <section aria-labelledby="memory-accounts-title" className="space-y-3" data-memory-accounts>
+    <section
+      aria-labelledby={showHeading ? "memory-accounts-title" : undefined}
+      aria-label={showHeading ? undefined : "Memory accounts"}
+      className="space-y-3"
+      data-memory-accounts
+    >
       <div className="space-y-1">
-        <h2 id="memory-accounts-title" className="text-base font-semibold text-foreground">
-          Memory
-        </h2>
+        {showHeading ? (
+          <h2 id="memory-accounts-title" className="text-base font-semibold text-foreground">
+            Memory
+          </h2>
+        ) : null}
         <p className="text-sm text-muted-foreground">
           Where agents keep and search what they remember. Connect a memory from an account to your projects, and it
           shows on the <Link to="/manage/memories" className="text-primary hover:underline">Memories</Link> page.

@@ -2,6 +2,7 @@
   "id": "cliproxy",
   "providers": ["cliproxy"],
   "providerMessagesForward": true,
+  "providerConnectChecks": true,
   "providerLabels": {
     "cliproxy": "CLIProxyAPI"
   },

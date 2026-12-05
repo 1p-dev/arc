@@ -24,7 +24,7 @@ A memory provider is a service that keeps memory and searches it. Every search i
 
 ## Adding an account from chat
 
-When the operator asks you to add Fold or a Fold server, do it with `memory_accounts`, which calls the same runtime methods as the Accounts page, rather than sending them there.
+When the operator asks you to add Fold or a Fold server, do it with `memory_accounts`, which calls the same runtime methods as the Memory Accounts page, rather than sending them there.
 
 1. **The key.** Ask for it with a secret field in a form card (`user_prompt`) and use the reference within half an hour; never ask for it in the chat. A raw key, or a Vault item not typed for this account, is refused, since adding sends the key to the address you name.
 2. **Add.** `memory_accounts action=add` with the provider, the address (Fold's query address, or the server's) and `credentialRef`; for Fold also its control address. A wrong key keeps nothing; report the provider's reason as given. Only `fold_space_token_refused` or `fold_space_not_permitted` needs a new key: on `fold_unavailable` or `fold_space_busy`, try once more in a minute with the same `credentialRef`.
@@ -64,7 +64,7 @@ A space on this instance is not switched to shared: a space that should be share
 
 ## Accounts
 
-Memory accounts are the **Memory** group of the Accounts page (`/admin/accounts`), added there or with **Add a memory provider** on the Memories page. Each has one use, **Memory**, and one switch:
+Memory accounts live on **Memory Accounts** (`/admin/memory/accounts`), added there or with **Add a memory provider** on the Memories page. Each has one use, **Memory**, and one switch:
 
 - **Used automatically:** its memories are searched in every search of the projects they are connected to, and offered for saves.
 - **Only when you pick it:** a search or a save reaches them only when it names them. A paying account starts here, the operator's choice about money.

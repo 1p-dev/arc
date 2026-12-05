@@ -172,6 +172,32 @@ describe("the chooser", () => {
     const recommended = document.querySelector("[data-choice-section='recommended']") as HTMLElement;
     expect(recommended.contains(cardOf("codex"))).toBe(true);
   });
+
+  it("excludes memory providers from AI Accounts' Add an account modal", async () => {
+    const baseImpl = mocks.request.getMockImplementation()!;
+    mocks.request.mockImplementation(async (method: string, params: Record<string, unknown> = {}) => {
+      if (method === "memory_accounts.list") {
+        return {
+          ok: true,
+          payload: {
+            accounts: [],
+            providers: [
+              { id: "fold-cloud", name: "Fold", description: "Cloud memory.", runs: "outside", bills: "pay_per_use", takesSaves: true, savesFromAgents: false, connect: "token" },
+              { id: "fold-community", name: "Fold Community", description: "Self-hosted Fold.", runs: "outside", bills: "free", takesSaves: false, savesFromAgents: false, connect: "address-and-key" },
+            ],
+            memories: [],
+          },
+        };
+      }
+      return baseImpl(method, params);
+    });
+    renderAddAccount();
+    await chooser();
+    expect(groupTab("memory")).toBeNull();
+    expect(hasCard("memory:fold-cloud")).toBe(false);
+    expect(hasCard("memory:fold-community")).toBe(false);
+    expect(mocks.request).not.toHaveBeenCalledWith("memory_accounts.list", expect.anything());
+  });
 });
 
 describe("connecting", () => {

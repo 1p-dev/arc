@@ -1,11 +1,24 @@
 import { describe, expect, it, vi } from "vitest";
+import {
+  __kimiCodeValidationTesting as __testing,
+  validateKimiCodeCredential,
+} from "../../../extensions/kimi-coding/credential-validation.js";
+import { validateMoonshotCredential } from "../../../extensions/moonshot/credential-validation.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import {
-  __testing,
-  KimiCredentialValidationError,
-  KimiCredentialValidationUnavailableError,
-  validateKimiProviderCredential,
-} from "./kimi-credential-validation.js";
+  ProviderCredentialValidationError as KimiCredentialValidationError,
+  ProviderCredentialValidationUnavailableError as KimiCredentialValidationUnavailableError,
+} from "./provider-credential-validation.js";
+
+function validateKimiProviderCredential(params: {
+  provider: "kimi" | "moonshot";
+  apiKey: string;
+  baseUrl?: string;
+  timeoutMs?: number;
+  fetchFn?: typeof fetch;
+}): Promise<void> {
+  return params.provider === "kimi" ? validateKimiCodeCredential(params) : validateMoonshotCredential(params);
+}
 
 describe("validateKimiProviderCredential", () => {
   it("accepts a Kimi Code key on the first-party models endpoint", async () => {

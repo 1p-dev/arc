@@ -30,6 +30,7 @@ function header(path: string, eyebrow?: string) {
 describe("an Admin page's way back to its hub", () => {
   it("is the section the page belongs to, for the page and its own tabs, and none for a hub, the Overview or a detail page", () => {
     expect(adminParentSection("/admin/accounts")?.to).toBe("/admin/ai-providers");
+    expect(adminParentSection("/admin/memory/accounts")?.to).toBe("/admin/memory");
     expect(adminParentSection("/admin/vault")?.to).toBe("/admin/security");
     expect(adminParentSection("/admin/vault/items")?.to).toBe("/admin/security");
     expect(adminParentSection("/admin/vault/items/abc")).toBeNull();

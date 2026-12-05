@@ -60,7 +60,11 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "src/agents/auth-profiles/oauth-refresh-attempt.ts": { branches: 1, machine: "OAuth only" },
   "src/agents/auth-profiles/oauth-refresh-rescue.ts": { branches: 1, machine: "OAuth only" },
   "src/agents/auth-profiles/oauth.ts": { branches: 9, machine: "resolveApiKeyForProfile returns null first" },
-  "src/agents/auth-profiles/onboard-status.ts": { branches: 5, machine: "its own row, before the key preview" },
+  "src/agents/auth-profiles/onboard-status.ts": {
+    branches: 7,
+    machine:
+      'its own row before key preview; both resolveRowExtensionMetadata checks run strictly after `row.type === "machine"` fail-closed branches',
+  },
   "src/agents/auth-profiles/order.ts": {
     branches: 3,
     machine: "ineligible, so in no order; direct api_key check skips it",

@@ -60,6 +60,7 @@ function installRunEmbeddedMocks(): void {
     prepareProviderExtraParams: vi.fn(() => undefined),
     prepareProviderRuntimeAuth: async (params: { provider: string }) => await prepareNonCopilotRuntimeAuthMock(params),
     resolveProviderCapabilitiesWithPlugin: vi.fn(() => undefined),
+    resolveProviderMessagesForward: vi.fn(() => undefined),
     wrapProviderStreamFn: vi.fn(() => undefined),
   }));
   vi.doMock("./models-config.js", () => ({
