@@ -2,6 +2,7 @@ import { definePluginEntry } from "player-one/plugin-sdk/plugin-entry";
 import { createProviderApiKeyAuthMethod } from "player-one/plugin-sdk/provider-auth";
 import { normalizeProviderId, type ModelProviderConfig } from "player-one/plugin-sdk/provider-models";
 import { isRecord } from "player-one/plugin-sdk/text-runtime";
+import { validateKimiCodeCredential } from "./credential-validation.js";
 import { refreshKimiCodingOAuthCredential } from "./oauth-refresh.js";
 import { applyKimiCodeConfig } from "./onboard.js";
 import { buildKimiCodingProvider, KIMI_BASE_URL, kimiCodingDefaultModelRef } from "./provider-catalog.js";
@@ -133,11 +134,16 @@ export default definePluginEntry({
       },
       capabilities: {
         preserveAnthropicThinkingSignatures: false,
+        repairMalformedAnthropicToolCallArguments: true,
       },
       // A Kimi Code membership key is in the Kimi Code CLI's own account pool by itself, as a Claude sign-in is in
       // Claude Code's (Frank, 2026-11-17 and 2026-11-18).
       familyHarnesses: ["kimi"],
       refreshOAuth: refreshKimiCodingOAuthCredential,
+      ...({
+        validateCredential: ({ apiKey, baseUrl }: { apiKey: string; baseUrl?: string }) =>
+          validateKimiCodeCredential({ apiKey, baseUrl }),
+      } as Record<string, unknown>),
     });
   },
 });

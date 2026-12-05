@@ -3,6 +3,7 @@ import { createProviderApiKeyAuthMethod } from "player-one/plugin-sdk/provider-a
 import { applyProviderConfigWithDefaultModels, type PlayerOneConfig } from "player-one/plugin-sdk/provider-onboard";
 import { probeRouterCapabilitiesDefault } from "player-one/plugin-sdk/router-provider";
 import { registerVirtualAccountAdapter } from "player-one/plugin-sdk/virtual-account-adapter";
+import { cliProxyConnectionProblem } from "./src/connection-check.js";
 import { readCliProxyManagement } from "./src/management-read.js";
 import { assignCliProxyAccountPrefixes } from "./src/management-write.js";
 import {
@@ -147,6 +148,10 @@ export default definePluginEntry({
       wrapStreamFn: (ctx) => createCliProxyStreamWrapper(ctx.streamFn, ctx.routerAccount),
       messagesForward: buildCliProxyMessagesForward(),
       responsesForward: buildCliProxyResponsesForward(),
+      ...({
+        validateConnectionWrite: (write: Parameters<typeof cliProxyConnectionProblem>[0]) =>
+          cliProxyConnectionProblem(write),
+      } as Record<string, unknown>),
       // Usage from the router's management API (router plan v2, B-5a). Core resolves the management key the router
       // panel linked and hands it, with that row's root, only to this hook; there is no resolveUsageAuth, so the chat
       // client key is never read for usage.
