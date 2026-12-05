@@ -47,9 +47,9 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "src/agents/auth-profiles/auth-refresh.ts": { branches: 1, machine: "refreshes OAuth only" },
   "src/agents/auth-profiles/credential-state.ts": { branches: 4, machine: "never eligible; no environment reference" },
   "src/agents/auth-profiles/extension-ready.ts": {
-    branches: 6,
+    branches: 8,
     machine:
-      'handles `type === "machine"` explicitly for extension-installed check and missing hint; skipped in direct subscription check',
+      'handles `type === "machine"` explicitly for extension-installed check and missing hint; skipped in direct subscription and sign-in mode checks',
   },
   "src/agents/auth-profiles/external-cli-sync.ts": { branches: 2, machine: "syncs OAuth only" },
   "src/agents/auth-profiles/machine-sign-in-credential.ts": { branches: 3, machine: "its own case: no secret ref" },

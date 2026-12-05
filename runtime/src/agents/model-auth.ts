@@ -35,6 +35,7 @@ import {
   formatMissingExtensionError,
   isAbsentDirectSubscriptionProfile,
   isCredentialExtensionInstalled,
+  signInModeOfCredential,
 } from "./auth-profiles/extension-ready.js";
 import { AccountKeptOutError, type AccountUse } from "./auth-profiles/routability.js";
 import { virtualAccountServesModel, virtualProfilesNotServingModel } from "./auth-profiles/virtual-account-fields.js";
@@ -717,21 +718,36 @@ export async function getApiKeyForModel(params: {
       `Player One AI runs only on its Player One plan's account, not on "${params.profileId}". Use Check again on the Player One Provider card, or pick another model.`,
     );
   }
-  const auth = await resolveApiKeyForProvider({
-    provider: params.model.provider,
-    modelId: params.model.id,
-    cfg: params.cfg,
-    profileId: params.profileId,
-    preferredProfile: params.preferredProfile,
-    ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
-    ...(params.poolId ? { poolId: params.poolId } : {}),
-    store: params.store,
-    agentDir: params.agentDir,
-    allowProviderPlugins: params.allowProviderPlugins,
-    apiKeyOnly: params.apiKeyOnly,
-    routableFor: params.routableFor,
-    ...(params.use ? { use: params.use } : {}),
-  });
+  let auth: ResolvedProviderAuth;
+  try {
+    auth = await resolveApiKeyForProvider({
+      provider: params.model.provider,
+      modelId: params.model.id,
+      cfg: params.cfg,
+      profileId: params.profileId,
+      preferredProfile: params.preferredProfile,
+      ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
+      ...(params.poolId ? { poolId: params.poolId } : {}),
+      store: params.store,
+      agentDir: params.agentDir,
+      allowProviderPlugins: params.allowProviderPlugins,
+      apiKeyOnly: params.apiKeyOnly,
+      routableFor: params.routableFor,
+      ...(params.use ? { use: params.use } : {}),
+    });
+  } catch (err) {
+    // Never mask a sign-in destination security refusal (e.g. a rogue baseUrl or
+    // wire API override on an OAuth/token profile) behind extension_not_installed.
+    if (err instanceof FailoverError && err.code === "extension_not_installed") {
+      const store = params.store ?? ensureAuthProfileStore(params.agentDir);
+      const refusedProfileId = err.profileId ?? params.profileId ?? params.preferredProfile;
+      const signInMode = signInModeOfCredential(refusedProfileId ? store.profiles?.[refusedProfileId] : undefined);
+      if (signInMode) {
+        assertSignInDestination(params.model, signInMode);
+      }
+    }
+    throw err;
+  }
   assertBedrockKeyDestination(params.model, auth);
   // A sign-in goes only to its provider's own service, over its own API; an API key follows a configured address.
   assertSignInDestination(params.model, auth.mode);

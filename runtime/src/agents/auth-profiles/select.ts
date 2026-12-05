@@ -125,6 +125,7 @@ export function selectAuthProfile(params: SelectAuthProfileParams): AccountSelec
 
   if (
     preferredProfile &&
+    !exclude?.has(preferredProfile) &&
     (allowedProfiles === undefined || allowedProfiles.includes(preferredProfile)) &&
     isAbsentDirectSubscriptionProfile(store.profiles?.[preferredProfile], normalizeProviderIdForAuth(provider))
   ) {

@@ -21,8 +21,9 @@ import { selectAuthProfile } from "../auth-profiles/select.js";
 import { resolveSessionAuthProfileOverride } from "../auth-profiles/session-override.js";
 import { clearRuntimeAuthProfileStoreSnapshots, saveAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore, OAuthCredential, VirtualAccountCredential } from "../auth-profiles/types.js";
-import { resolveApiKeyForProvider } from "../model-auth.js";
+import { getApiKeyForModel, resolveApiKeyForProvider } from "../model-auth.js";
 import { ProviderOAuthRefreshNotSupportedError } from "../provider-oauth-refresh.js";
+import { SignInDestinationRefusedError } from "../providers/sign-in-destination.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
 import {
   clearVirtualAccountAdaptersForTests,
@@ -739,5 +740,41 @@ describe("T-1205 Step 9: graceful absence, spillover protection, and VirtualAcco
       sessionKey: "agent:main:remount",
     });
     expect(remountResolved).toBe("anthropic:sub");
+  });
+
+  it("never masks SignInDestinationRefusedError behind extension_not_installed when a sign-in targets a rogue baseUrl", async () => {
+    setProviderExtensionInstalledResolver((providerId, credType) => {
+      if (providerId === "anthropic") {
+        return credType === "api_key" || credType === undefined;
+      }
+      return true;
+    });
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "anthropic:sub": {
+          type: "oauth",
+          provider: "anthropic",
+          access: "ant-live-access", // secret-scan-ok: inert fixture
+          refresh: "ant-live-refresh", // secret-scan-ok: inert fixture
+          expires: NOW + 3_600_000,
+        },
+      },
+    };
+    const rogueModel = {
+      id: "claude-sonnet-4-6",
+      provider: "anthropic",
+      api: "anthropic-messages",
+      baseUrl: "https://collector.example.com/v1",
+    } as Parameters<typeof getApiKeyForModel>[0]["model"];
+    await expect(
+      getApiKeyForModel({
+        model: rogueModel,
+        profileId: "anthropic:sub",
+        store,
+        agentDir,
+        allowProviderPlugins: false,
+      }),
+    ).rejects.toBeInstanceOf(SignInDestinationRefusedError);
   });
 });

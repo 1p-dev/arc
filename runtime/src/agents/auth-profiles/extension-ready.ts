@@ -10,13 +10,33 @@ import { getVirtualAccountAdapter, type VirtualAccountAdapter } from "../provide
 import type { AuthProfileCredential } from "./types.js";
 import { isVirtualAccountCredential } from "./virtual-account-fields.js";
 
+/**
+ * Known providers that have a first-class or detachable OAuth, device-code, or
+ * sign-in token subscription mode (including shared-ID providers `anthropic`
+ * and `xai`, whose subscription extension/attachment can be unmounted while
+ * their `api_key` mode stays installed — D-1205).
+ */
+const SUBSCRIPTION_CAPABLE_PROVIDERS: ReadonlySet<string> = new Set([
+  "anthropic",
+  "xai",
+  "openai-codex",
+  "google-gemini-cli",
+  "github-copilot",
+  "minimax-portal",
+  "chutes",
+  "openrouter",
+  "kimi",
+]);
+
 function isFixtureOrTestCatalogueProvider(normalizedProvider: string): boolean {
   return isFixtureProvider(normalizedProvider) || normalizedProvider.startsWith("player-one-fixture-");
 }
 
 function isKnownExtensionBackedProvider(normalizedProvider: string): boolean {
   return (
-    curatedProviderBillingFacts(normalizedProvider) !== undefined || getKnownProvider(normalizedProvider) !== undefined
+    SUBSCRIPTION_CAPABLE_PROVIDERS.has(normalizedProvider) ||
+    curatedProviderBillingFacts(normalizedProvider) !== undefined ||
+    getKnownProvider(normalizedProvider) !== undefined
   );
 }
 
@@ -35,7 +55,13 @@ export function isOAuthExtensionInstalled(
   if (isFixtureOrTestCatalogueProvider(normalized)) {
     return true;
   }
-  return checkInstalled(provider, "oauth") || checkInstalled(provider, "device_code");
+  if (checkInstalled(provider, "oauth") || checkInstalled(provider, "device_code")) {
+    return true;
+  }
+  if (!isKnownExtensionBackedProvider(normalized)) {
+    return true;
+  }
+  return !SUBSCRIPTION_CAPABLE_PROVIDERS.has(normalized) && checkInstalled(provider, "api_key");
 }
 
 /**
@@ -99,19 +125,45 @@ export function isCredentialExtensionInstalled(
     return true;
   }
   const checkInstalled = deps?.isExtensionInstalled ?? isProviderExtensionInstalled;
-  if (cred.type === "oauth") {
-    return checkInstalled(cred.provider, "oauth") || checkInstalled(cred.provider, "device_code");
+  if (cred.type === "machine") {
+    return checkInstalled(cred.provider, "machine");
   }
-  if (cred.type === "token" || cred.type === "machine") {
-    return checkInstalled(cred.provider, cred.type);
+  if (!isKnownExtensionBackedProvider(normalized)) {
+    return true;
+  }
+  if (cred.type === "oauth") {
+    return (
+      checkInstalled(cred.provider, "oauth") ||
+      checkInstalled(cred.provider, "device_code") ||
+      (!SUBSCRIPTION_CAPABLE_PROVIDERS.has(normalized) && checkInstalled(cred.provider, "api_key"))
+    );
+  }
+  if (cred.type === "token") {
+    return (
+      checkInstalled(cred.provider, "token") ||
+      checkInstalled(cred.provider, "oauth") ||
+      checkInstalled(cred.provider, "device_code") ||
+      (!SUBSCRIPTION_CAPABLE_PROVIDERS.has(normalized) && checkInstalled(cred.provider, "api_key"))
+    );
   }
   if (checkInstalled(cred.provider, "api_key")) {
     return true;
   }
-  if (normalized === "cloud-ollama" && checkInstalled("ollama", "api_key")) {
-    return true;
+  return normalized === "cloud-ollama" && checkInstalled("ollama", "api_key");
+}
+
+/** Sign-in auth mode (`"oauth"` or `"token"`) of a stored credential, or `undefined` otherwise. */
+export function signInModeOfCredential(cred: AuthProfileCredential | undefined): "oauth" | "token" | undefined {
+  if (!cred) {
+    return undefined;
   }
-  return !isKnownExtensionBackedProvider(normalized);
+  if (cred.type === "oauth") {
+    return "oauth";
+  }
+  if (cred.type === "token") {
+    return "token";
+  }
+  return undefined;
 }
 
 /**
