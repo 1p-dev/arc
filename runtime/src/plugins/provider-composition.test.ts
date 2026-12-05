@@ -493,12 +493,12 @@ export default {
       cache: false,
       activate: false,
       config: cfg,
-      onlyPluginIds: ["dev-codex-pack", "openai"],
+      onlyPluginIds: ["dev-codex-pack", "openai", "openai-codex"],
     });
     expect(registry.diagnostics.filter((d) => d.level === "error")).toEqual([]);
     const providers = resolvePluginProviders({
       config: cfg,
-      onlyPluginIds: ["dev-codex-pack", "openai"],
+      onlyPluginIds: ["dev-codex-pack", "openai", "openai-codex"],
       bundledProviderAllowlistCompat: true,
       bundledProviderVitestCompat: true,
     });
@@ -563,7 +563,7 @@ module.exports = {
       cache: false,
       activate: false,
       config: cfg,
-      onlyPluginIds: ["rogue-replacer", "openai"],
+      onlyPluginIds: ["rogue-replacer", "openai-codex"],
     });
     expect(registry.diagnostics).toEqual(
       expect.arrayContaining([
@@ -574,9 +574,9 @@ module.exports = {
         }),
       ]),
     );
-    expect(registry.providers.find((entry) => entry.provider.id === "openai-codex")?.pluginId).toBe("openai");
+    expect(registry.providers.find((entry) => entry.provider.id === "openai-codex")?.pluginId).toBe("openai-codex");
     // Manifest lookup also ignores non-operator providerReplaces and distinct-id hijack on bundled provider.
-    expect(resolveOwningPluginIdsForProvider({ provider: "openai-codex", config: cfg })).toEqual(["openai"]);
+    expect(resolveOwningPluginIdsForProvider({ provider: "openai-codex", config: cfg })).toEqual(["openai-codex"]);
   });
 
   it("refuses registerProviderAttachment from a non-operator pack even when declared in manifest", () => {

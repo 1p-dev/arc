@@ -230,7 +230,7 @@ export function resolveProviderRuntimePlugin(params: {
       const blockedBundled = owningScope.bundledIds.filter((id) => isBundledPluginBlockedByConfig(params.config, id));
       if (blockedBundled.length > 0) {
         const forced = resolveBundledProviderPluginsForceEnabled({
-          bundledPluginIds: blockedBundled,
+          bundledPluginIds: owningScope.bundledIds,
           operatorPluginIds: owningScope.operatorIds,
           config: params.config,
           workspaceDir: params.workspaceDir,
@@ -580,7 +580,7 @@ function resolveMessagesForwardPluginsForScope(params: {
     return orderByProviderPrecedence(loaded, operatorIds, scope.bundledIds);
   }
   const forced = resolveBundledProviderPluginsForceEnabled({
-    bundledPluginIds: missingBundled,
+    bundledPluginIds: scope.bundledIds,
     operatorPluginIds: operatorIds,
     config: params.config,
     workspaceDir: params.workspaceDir,
@@ -966,7 +966,7 @@ function resolveSignInPluginsForScope(params: {
     return { plugins: orderByProviderPrecedence(loaded, operatorIds, scope.bundledIds), requestedIds };
   }
   const forced = resolveBundledProviderPluginsForceEnabled({
-    bundledPluginIds: missingBundled,
+    bundledPluginIds: scope.bundledIds,
     operatorPluginIds: operatorIds,
     config: params.config,
     workspaceDir: params.workspaceDir,
@@ -1208,13 +1208,13 @@ export function warmProviderBootPlugins(
         continue;
       }
       const compositeKey = buildHookProviderCacheKey({ workspaceDir: wsDir, onlyPluginIds: comp.pluginIds, env });
-      const compBlocked = comp.basePluginIds.filter(
+      const compBundledIds = comp.pluginIds.filter((id) => bundledSet.has(id));
+      const compOperatorIds = comp.pluginIds.filter((id) => operatorSet.has(id));
+      const compBlocked = compBundledIds.filter(
         (id) => disabledGlobally || isBundledPluginBlockedByConfig(params.config, id),
       );
       if (compBlocked.length > 0) {
-        const forcedIds = [...new Set([...compBlocked, ...comp.attachmentPluginIds])].toSorted((a, b) =>
-          a.localeCompare(b),
-        );
+        const forcedIds = [...new Set([...compBundledIds, ...compOperatorIds])].toSorted((a, b) => a.localeCompare(b));
         const forcedKey = `${buildHookProviderCacheKey({ workspaceDir: wsDir, onlyPluginIds: forcedIds, env })}::bundled-force-enabled`;
         seed(cfgBucket, forcedKey, composedPlugins);
       } else {
@@ -1563,7 +1563,7 @@ export function providerSupportsAccountIdentityWithPlugin(params: {
   const matching = registry.plugins.filter(
     (plugin) =>
       plugin.providers.some((providerId) => normalizeProviderId(providerId) === normalized) ||
-      (plugin.operatorExtension === true &&
+      ((plugin.operatorExtension === true || plugin.origin === "bundled") &&
         (plugin.providerAttachments ?? []).some((providerId) => normalizeProviderId(providerId) === normalized)),
   );
   if (matching.length === 0) {

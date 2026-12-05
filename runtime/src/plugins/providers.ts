@@ -73,7 +73,7 @@ export function resolveBundledProviderCompatPluginIds(params: {
     .filter(
       (plugin) =>
         plugin.origin === "bundled" &&
-        plugin.providers.length > 0 &&
+        (plugin.providers.length > 0 || (plugin.providerAttachments?.length ?? 0) > 0) &&
         (!onlyPluginIdSet || onlyPluginIdSet.has(plugin.id)),
     )
     .map((plugin) => plugin.id)
@@ -91,7 +91,7 @@ function pluginOwnsProvider(plugin: PluginManifestRecord, normalizedProvider: st
 
 function pluginAttachesProvider(plugin: PluginManifestRecord, normalizedProvider: string): boolean {
   return (
-    plugin.operatorExtension === true &&
+    (plugin.operatorExtension === true || plugin.origin === "bundled") &&
     (plugin.providerAttachments ?? []).some((providerId) => normalizeProviderId(providerId) === normalizedProvider)
   );
 }
@@ -175,9 +175,14 @@ function selectActiveProviderManifests(params: {
     workspaceDir: params.workspaceDir,
     env: params.env,
   });
+  const operatorPluginIds = new Set(
+    registry.plugins.filter((plugin) => plugin.operatorExtension === true).map((plugin) => plugin.id),
+  );
   const orderedActive = orderProviderManifestRecords(
-    registry.plugins.filter((plugin) =>
-      isPluginIncludedForManifestRead(plugin, effectiveConfig, normalizedPluginsConfig),
+    registry.plugins.filter(
+      (plugin) =>
+        !(plugin.origin === "bundled" && operatorPluginIds.has(plugin.id)) &&
+        isPluginIncludedForManifestRead(plugin, effectiveConfig, normalizedPluginsConfig),
     ),
   );
   return { registry, effectiveConfig, normalizedPluginsConfig, orderedActive };
@@ -207,7 +212,7 @@ function resolveEffectiveManifestPluginsForProvider(params: {
       return pluginTargetsProvider(plugin, normalizedProvider);
     }
     if (plugin.origin === "bundled") {
-      return !operatorReplaced && pluginOwnsProvider(plugin, normalizedProvider);
+      return !operatorReplaced && pluginTargetsProvider(plugin, normalizedProvider);
     }
     if (!pluginOwnsProvider(plugin, normalizedProvider)) {
       return false;
@@ -227,7 +232,7 @@ function collectAttachmentBaseBundledPlugins(params: {
   const extras: PluginManifestRecord[] = [];
   const seenIds = new Set(params.matched.map((plugin) => plugin.id));
   for (const plugin of params.matched) {
-    if (plugin.operatorExtension !== true || !plugin.providerAttachments?.length) {
+    if ((plugin.operatorExtension !== true && plugin.origin !== "bundled") || !plugin.providerAttachments?.length) {
       continue;
     }
     for (const rawTarget of plugin.providerAttachments) {
@@ -317,7 +322,7 @@ export function resolveActiveAttachmentCompositions(
   const { orderedActive } = selectActiveProviderManifests(params);
   const targetProviders = new Set<string>();
   for (const plugin of orderedActive) {
-    if (plugin.operatorExtension !== true || !plugin.providerAttachments?.length) {
+    if ((plugin.operatorExtension !== true && plugin.origin !== "bundled") || !plugin.providerAttachments?.length) {
       continue;
     }
     for (const rawTarget of plugin.providerAttachments) {
