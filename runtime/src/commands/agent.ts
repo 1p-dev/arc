@@ -129,7 +129,7 @@ import { logModelRouteDecision } from "../agents/routing/decision-log.js";
 import { formatRouteDropReason, routeDropCause } from "../agents/routing/drop-reason.js";
 import { isHardPoolFenceId } from "../agents/routing/pools-store.js";
 import { deriveRoutingContextFromSessionKey } from "../agents/routing/providers.js";
-import { resolveRoute } from "../agents/routing/router.js";
+import { resolveRoute, resolveRouteFallbacksForTurn } from "../agents/routing/router.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import { buildWorkspaceSkillSnapshot } from "../agents/skills.js";
 import { getSkillsSnapshotVersion } from "../agents/skills/refresh.js";
@@ -2670,7 +2670,16 @@ async function agentCommandInternalAdmitted(
       // Fallbacks come from the resolved route (runContext/messageChannel were
       // computed alongside it above) -- one centralized resolution path for
       // session overrides, rules, per-chat routes, and the default chain.
-      const effectiveFallbacksOverride = route.fallbacks;
+      // When a session pin or explicit run override replaced `route.primary`,
+      // keep `route.primary` (including `@route.primaryProfileId`) at the head
+      // of the fallback chain so its account is never dropped.
+      const effectiveFallbacksOverride =
+        resolveRouteFallbacksForTurn({
+          route,
+          primaryProvider: provider,
+          primaryModel: model,
+          primaryAllowedProfileIds,
+        }) ?? route.fallbacks;
 
       // Track whether the failed candidate reached session.prompt(). A
       // post-prompt fallback continues the stored turn; a pre-prompt fallback

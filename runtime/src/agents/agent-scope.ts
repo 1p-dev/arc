@@ -14,7 +14,7 @@ import {
 import { resolveUserPath } from "../utils.js";
 import { agentHasLocalResourcePrincipal } from "./policy/local-resource-principal.js";
 import { deriveRoutingContextFromSessionKey } from "./routing/providers.js";
-import { resolveRoute } from "./routing/router.js";
+import { resolveRoute, resolveRouteFallbacksForTurn } from "./routing/router.js";
 import { normalizeSkillFilter } from "./skills/filter.js";
 import { resolveDefaultAgentWorkspaceDir } from "./workspace.js";
 const log = createSubsystemLogger("agent-scope");
@@ -236,6 +236,10 @@ export function resolveRunModelFallbacksOverride(params: {
   cfg: PlayerOneConfig | undefined;
   agentId?: string | null;
   sessionKey?: string | null;
+  provider?: string;
+  model?: string;
+  primaryAllowedProfileIds?: readonly string[];
+  poolId?: string;
 }): string[] | undefined {
   if (!params.cfg) {
     return undefined;
@@ -248,15 +252,24 @@ export function resolveRunModelFallbacksOverride(params: {
   // run treat a transient overload as unrecoverable (surface_error) instead of
   // failing over to the rule's fallback models.
   const derived = deriveRoutingContextFromSessionKey(params.sessionKey ?? undefined);
+  const poolId = params.poolId?.trim();
   const route = resolveRoute({
     cfg: params.cfg,
     context: {
       ...derived,
       agentId: resolveFallbackAgentId({ agentId: params.agentId, sessionKey: params.sessionKey }),
       sessionId: params.sessionKey ?? undefined,
+      ...(poolId ? { poolId } : {}),
     },
   });
-  return route.fallbacks;
+  return (
+    resolveRouteFallbacksForTurn({
+      route,
+      primaryProvider: params.provider,
+      primaryModel: params.model,
+      primaryAllowedProfileIds: params.primaryAllowedProfileIds,
+    }) ?? route.fallbacks
+  );
 }
 
 /**

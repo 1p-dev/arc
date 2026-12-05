@@ -1,5 +1,6 @@
 import { resolveAgentDir } from "../agents/agent-scope.js";
 import { hasAvailableAuthForProvider } from "../agents/model-auth.js";
+import { splitTrailingAuthProfile } from "../agents/model-ref-profile.js";
 import { normalizeProviderId, parseModelRef } from "../agents/model-selection.js";
 import { resolveRoute } from "../agents/routing/router.js";
 import { loadConfig } from "../config/config.js";
@@ -47,7 +48,7 @@ export async function getEngramProviderReadinessDecision(
     // decision below stays not ready, as with no authenticated provider.
     const providers = new Set(route.primary ? [route.primary.provider] : []);
     for (const fallback of route.fallbacks) {
-      const parsed = parseModelRef(fallback, route.primary?.provider, cfg);
+      const parsed = parseModelRef(splitTrailingAuthProfile(fallback).model, route.primary?.provider, cfg);
       if (parsed) {
         providers.add(parsed.provider);
       }

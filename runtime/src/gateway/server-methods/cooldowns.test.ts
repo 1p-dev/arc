@@ -135,6 +135,7 @@ describe("cooldowns RPC handlers (per-account)", () => {
         label: "Work Claude",
         until: FUTURE,
         reason: "weekly-limit",
+        scope: "account",
       },
     ]);
   });
@@ -160,15 +161,18 @@ describe("cooldowns RPC handlers (per-account)", () => {
     expect(cooldowns[1].reason).toBe("weekly-limit");
   });
 
-  it("cooldowns.list also surfaces transient cooldownUntil, disabledUntil, and active modelCooldowns", async () => {
+  it("cooldowns.list distinguishes account-wide cooldowns from model-scoped modelCooldowns", async () => {
     const t1 = Date.now() + 60_000;
     const t2 = Date.now() + 120_000;
+    const t3 = Date.now() + 300_000;
     mocks.loadAuthProfileStoreForRuntime.mockReturnValue(
       makeStore({
         "anthropic:default": { cooldownUntil: t1 },
+        "anthropic:work": { disabledUntil: t3, disabledReason: "auth" },
         "openai:default": {
           modelCooldowns: {
             "gpt-5.4": { until: t2, reason: "model_rate_limit" },
+            "claude-opus-5-5": { until: t3, reason: "model_cooldown" },
           },
         },
       }),
@@ -176,12 +180,37 @@ describe("cooldowns RPC handlers (per-account)", () => {
     const res = await invoke("cooldowns.list", {});
     expect(res.ok).toBe(true);
     const { cooldowns } = res.payload as {
-      cooldowns: Array<{ profileId: string; until: number; reason: string }>;
+      cooldowns: Array<{
+        profileId: string;
+        until: number;
+        reason: string;
+        scope: "account" | "model";
+        models?: string[];
+      }>;
     };
     expect(cooldowns).toEqual([
-      expect.objectContaining({ profileId: "anthropic:default", until: t1, reason: "rate-limit" }),
-      expect.objectContaining({ profileId: "openai:default", until: t2, reason: "model_rate_limit" }),
+      expect.objectContaining({
+        profileId: "anthropic:default",
+        until: t1,
+        reason: "rate-limit",
+        scope: "account",
+      }),
+      expect.objectContaining({
+        profileId: "openai:default",
+        until: t2,
+        reason: "model_rate_limit",
+        scope: "model",
+        models: ["claude-opus-5-5", "gpt-5.4"],
+      }),
+      expect.objectContaining({
+        profileId: "anthropic:work",
+        until: t3,
+        reason: "auth",
+        scope: "account",
+      }),
     ]);
+    expect(cooldowns[0].models).toBeUndefined();
+    expect(cooldowns[2].models).toBeUndefined();
   });
 
   it("cooldowns.clear lifts all Arc pause layers on one account by profileId and invalidates usage cache", async () => {

@@ -21,6 +21,7 @@ import { formatChainEntry, splitTrailingThinkingLevel } from "../../canon/chain-
 import { curatedSuccessor } from "../../catalog/curated-models.js";
 import type { RoutingListRef } from "../../config/types.model-routing.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { compareAndSwapSessionRoute, rewriteStoredModelChains } from "./store.js";
 
 const log = createSubsystemLogger("model-router");
@@ -32,15 +33,14 @@ export function supersedeChainEntry(entry: string): string | undefined {
   if (invalidThinking !== undefined) {
     return undefined;
   }
-  const slash = ref.indexOf("/");
+  const { model: bareRef, profile: rawProfile } = splitTrailingAuthProfile(ref);
+  const slash = bareRef.indexOf("/");
   if (slash <= 0) {
     return undefined;
   }
-  const provider = ref.slice(0, slash);
-  const rest = ref.slice(slash + 1);
-  const at = rest.lastIndexOf("@");
-  const model = at > 0 ? rest.slice(0, at) : rest;
-  const profile = at > 0 ? rest.slice(at) : "";
+  const provider = bareRef.slice(0, slash);
+  const model = bareRef.slice(slash + 1);
+  const profile = rawProfile ? `@${rawProfile}` : "";
   const successor = curatedSuccessor(provider, model);
   if (!successor) {
     return undefined;

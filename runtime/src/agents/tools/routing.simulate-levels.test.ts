@@ -10,22 +10,30 @@
 import { describe, expect, it, vi } from "vitest";
 import { useFixtureCatalogue } from "../../../test/helpers/models.js";
 
+const mockSimulateAnswer = vi.hoisted(() => ({
+  current: {
+    route: { primary: { provider: "fx-route", model: "alpha" }, fallbacks: ["fx-route/beta[high]"] } as {
+      primary?: { provider: string; model: string };
+      primaryProfileId?: string;
+      fallbacks?: string[];
+    },
+    effort: [] as Array<Record<string, unknown>>,
+    passedOver: [
+      { ref: "fx-route/gamma", reason: "account_not_routable", why: "kept out" },
+      { ref: "fx-route/delta", reason: "model_not_routable", why: "blocked" },
+      { ref: "fx-route/omega", reason: "operator_ignored", why: "ignored" },
+      { ref: "fx-elsewhere/eta", reason: "provider_not_connected", why: "not connected" },
+      { ref: "fx-route/theta", reason: "provider_not_connected", why: "not connected" },
+    ],
+  },
+}));
+
 vi.mock("../../gateway/loopback/client.js", () => ({
   withLoopbackGateway: async (fn: (client: unknown) => Promise<unknown>) =>
     fn({
       request: async (method: string) => {
         if (method === "routing.test") {
-          return {
-            route: { primary: { provider: "fx-route", model: "alpha" }, fallbacks: ["fx-route/beta[high]"] },
-            effort: [],
-            passedOver: [
-              { ref: "fx-route/gamma", reason: "account_not_routable", why: "kept out" },
-              { ref: "fx-route/delta", reason: "model_not_routable", why: "blocked" },
-              { ref: "fx-route/omega", reason: "operator_ignored", why: "ignored" },
-              { ref: "fx-elsewhere/eta", reason: "provider_not_connected", why: "not connected" },
-              { ref: "fx-route/theta", reason: "provider_not_connected", why: "not connected" },
-            ],
-          };
+          return mockSimulateAnswer.current;
         }
         if (method === "models.list") {
           return {
@@ -90,5 +98,50 @@ describe("routing simulate: the deciding level", () => {
       ["fx-route/theta", "provider_not_connected", undefined, undefined],
     ]);
     expect(passed[3]).toEqual({ ref: "fx-elsewhere/eta", reason: "provider_not_connected", why: "not connected" });
+  });
+
+  it("preserves @profileId on chainRows and resolves deciding level + billing cleanly for @profile entries", async () => {
+    const prev = mockSimulateAnswer.current;
+    try {
+      const profileA8 = "fx-route:via:cliproxy:a8";
+      const profileA2 = "fx-route:via:cliproxy:a2";
+      mockSimulateAnswer.current = {
+        route: {
+          primary: { provider: "fx-route", model: "alpha" },
+          primaryProfileId: profileA8,
+          fallbacks: [`fx-route/alpha@${profileA2}`, `fx-route/beta@${profileA8}`],
+        },
+        effort: [
+          { model: `fx-route/alpha@${profileA8}`, level: "high", source: "entry" },
+          { model: `fx-route/alpha@${profileA2}`, level: "high", source: "entry" },
+          { model: `fx-route/beta@${profileA8}`, level: "medium", source: "entry" },
+        ],
+        passedOver: [],
+      };
+      const result = await simulate();
+      expect(result.rows).toEqual([
+        {
+          model: `fx-route/alpha@${profileA8}`,
+          decidedBy: "nothing",
+          decided: "used automatically: it follows its account",
+          billing: "In your plan",
+        },
+        {
+          model: `fx-route/alpha@${profileA2}`,
+          decidedBy: "nothing",
+          decided: "used automatically: it follows its account",
+          billing: "In your plan",
+        },
+        {
+          model: `fx-route/beta@${profileA8}`,
+          decidedBy: "allowed",
+          decided: "used automatically: the operator switched this one model on for the kind",
+          billing: "Pay per use",
+        },
+      ]);
+      expect(result.effort).toEqual(mockSimulateAnswer.current.effort);
+    } finally {
+      mockSimulateAnswer.current = prev;
+    }
   });
 });

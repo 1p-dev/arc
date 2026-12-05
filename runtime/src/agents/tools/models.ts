@@ -1659,6 +1659,7 @@ async function executeSet(
 interface RouteSimulation {
   route?: {
     primary?: { provider: string; model: string };
+    primaryProfileId?: string;
     fallbacks?: string[];
     source?: string;
     matchedRuleId?: string;
@@ -1763,20 +1764,24 @@ async function executePick(params: Record<string, unknown>) {
     return { simulation: test, catalog: Array.isArray(list?.models) ? list.models : [] };
   });
   const route = simulation?.route;
-  const refs = route?.primary
-    ? [`${route.primary.provider}/${route.primary.model}`, ...(route.fallbacks ?? [])]
-    : (route?.fallbacks ?? []);
+  const primaryRef = route?.primary
+    ? route.primaryProfileId
+      ? `${route.primary.provider}/${route.primary.model}@${route.primaryProfileId}`
+      : `${route.primary.provider}/${route.primary.model}`
+    : undefined;
+  const refs = primaryRef ? [primaryRef, ...(route?.fallbacks ?? [])] : (route?.fallbacks ?? []);
   const effortByModel = new Map((simulation?.effort ?? []).map((entry) => [entry.model.toLowerCase(), entry]));
   const operatorPick = need === "default" ? undefined : configuredModelPick(loadConfig(), need);
   const operatorRef = operatorPick ? splitTrailingThinkingLevel(operatorPick).ref : undefined;
   const picks = refs.map((ref) => {
-    const slash = ref.indexOf("/");
-    const provider = slash > 0 ? ref.slice(0, slash) : ref;
-    const id = slash > 0 ? ref.slice(slash + 1) : ref;
+    const bare = splitTrailingAuthProfile(splitTrailingThinkingLevel(ref).ref).model;
+    const slash = bare.indexOf("/");
+    const provider = slash > 0 ? bare.slice(0, slash) : bare;
+    const id = slash > 0 ? bare.slice(slash + 1) : bare;
     const row = catalog.find((m) => m.provider.toLowerCase() === provider.toLowerCase() && m.id === id);
     const grades = rowGrades({ provider, id });
     const shown = gradesField(grades);
-    const effort = effortByModel.get(ref.toLowerCase());
+    const effort = effortByModel.get(ref.toLowerCase()) ?? effortByModel.get(bare.toLowerCase());
     return {
       model: ref,
       name: row?.name ?? id,
@@ -1786,7 +1791,7 @@ async function executePick(params: Record<string, unknown>) {
       ...accountField(entryAccountKind(provider, ref)),
       ...(need === "default" || route?.source !== "need"
         ? {}
-        : { why: pickReason({ need, ref, provider, grades, operatorPick: operatorRef }) }),
+        : { why: pickReason({ need, ref: bare, provider, grades, operatorPick: operatorRef }) }),
     };
   });
 

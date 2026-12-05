@@ -275,6 +275,79 @@ export type NoRoute = {
 
 export type ResolvedRoute = RoutedRoute | NoRoute;
 
+/**
+ * Format a resolved route's primary model as a chain entry string, preserving
+ * its hard payer-affinity `@profileId` suffix when present.
+ */
+export function formatRoutePrimaryEntry(route: ResolvedRoute | undefined): string | undefined {
+  if (!route || route.source === "none" || !route.primary) {
+    return undefined;
+  }
+  const base = modelKey(route.primary.provider, route.primary.model);
+  return route.primaryProfileId ? `${base}@${route.primaryProfileId}` : base;
+}
+
+/**
+ * Fallback chain handed to `runWithModelFallback` for a turn whose primary may
+ * have been overridden by a session pin or an explicit run override.
+ *
+ * By router contract (precedence #1 above), a session pin replaces the route's
+ * primary and `route.fallbacks` still apply (preserving fail-closed `[]` when a
+ * route has no fallbacks, and avoiding unrequested retries of an unrelated
+ * `route.primary`). However, when a route splits its primary model across
+ * multiple `@profileId` accounts (e.g. `[neon@a8, neon@a2, carbon@a8]`, where
+ * `route.primary` carries `primaryProfileId = a8` while `route.fallbacks` still
+ * carries `neon@a2`), dropping `route.primary` behind a session pin severs `@a8`
+ * off the same-model fallback entry and leaves only `@a2`. In that case, insert
+ * `formatRoutePrimaryEntry(route)` directly ahead of its same-model fallback
+ * sibling so `createModelCandidateCollector` merges `[a8, a2]` cleanly.
+ */
+export function resolveRouteFallbacksForTurn(params: {
+  route: ResolvedRoute | undefined;
+  primaryProvider?: string;
+  primaryModel?: string;
+  primaryAllowedProfileIds?: readonly string[];
+}): string[] | undefined {
+  const route = params.route;
+  if (!route) {
+    return undefined;
+  }
+  const primaryEntry = formatRoutePrimaryEntry(route);
+  if (!primaryEntry || !route.primary || !route.primaryProfileId || route.fallbacks.length === 0) {
+    return route.fallbacks;
+  }
+  const primaryProvider = params.primaryProvider?.trim();
+  const primaryModel = params.primaryModel?.trim();
+  if (!primaryProvider || !primaryModel) {
+    return route.fallbacks;
+  }
+  const routeKey = modelKey(route.primary.provider, route.primary.model);
+  const sameModel = modelKey(primaryProvider, primaryModel) === routeKey;
+  if (
+    sameModel &&
+    (!params.primaryAllowedProfileIds ||
+      params.primaryAllowedProfileIds.length === 0 ||
+      params.primaryAllowedProfileIds.includes(route.primaryProfileId))
+  ) {
+    return route.fallbacks;
+  }
+  if (route.fallbacks.includes(primaryEntry)) {
+    return route.fallbacks;
+  }
+  const siblingIndex = route.fallbacks.findIndex((raw) => {
+    const bare = splitTrailingAuthProfile(splitTrailingThinkingLevel(raw).ref).model;
+    const slash = bare.indexOf("/");
+    if (slash <= 0 || slash >= bare.length - 1) {
+      return false;
+    }
+    return modelKey(bare.slice(0, slash), bare.slice(slash + 1)) === routeKey;
+  });
+  if (siblingIndex < 0) {
+    return route.fallbacks;
+  }
+  return [...route.fallbacks.slice(0, siblingIndex), primaryEntry, ...route.fallbacks.slice(siblingIndex)];
+}
+
 /** The route with no model, saying why and reporting any configured chain that collapsed on the way. */
 function noRoute(dropped: RouteDroppedModel[], reason: string, refused?: NoRoute["refused"]): NoRoute {
   return {

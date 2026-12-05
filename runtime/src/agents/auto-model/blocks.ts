@@ -10,6 +10,7 @@ import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { curatedModelGrades } from "../../catalog/curated-models.js";
 import type { ModelRoutingConfig, RoutingListRef, RoutingPredicate } from "../../config/types.model-routing.js";
 import { modelKey } from "../model-key.js";
+import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { listRefModels } from "../routing/list-ref.js";
 import type { AutoModelChoice } from "./candidates.js";
 
@@ -137,9 +138,10 @@ export function modelNamer(choices: readonly AutoModelChoice[]): (entry: string)
   }
   return (entry) => {
     const { ref, thinking } = splitTrailingThinkingLevel(entry);
-    const slash = ref.indexOf("/");
-    const provider = slash > 0 ? ref.slice(0, slash) : "";
-    const model = (slash > 0 ? ref.slice(slash + 1) : ref).replace(/@.*$/, "");
+    const bare = splitTrailingAuthProfile(ref).model;
+    const slash = bare.indexOf("/");
+    const provider = slash > 0 ? bare.slice(0, slash) : "";
+    const model = slash > 0 ? bare.slice(slash + 1) : bare;
     const name =
       names.get(modelKey(provider, model)) ??
       (provider ? curatedModelGrades(provider, model)?.global?.name : undefined) ??
