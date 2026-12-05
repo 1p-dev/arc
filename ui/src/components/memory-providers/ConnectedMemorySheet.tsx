@@ -162,8 +162,8 @@ export function ConnectedMemorySheet({
                 {memory.use === "when-picked" ? (
                   <span className="mt-0.5 block text-xs text-muted-foreground">
                     Agents search it when a search names it. Change that on{" "}
-                    <Link to="/admin/accounts" className="text-primary hover:underline">
-                      Accounts
+                    <Link to="/admin/memory/accounts" className="text-primary hover:underline">
+                      Memory Accounts
                     </Link>
                     .
                   </span>

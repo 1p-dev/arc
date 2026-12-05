@@ -130,7 +130,7 @@ describe("the Admin tree as the one source for the hubs", () => {
       "AI Providers": ["Accounts & Pools", "Routing & Models"],
       Communications: ["Sharing", "Connections", "Phone lines"],
       Security: ["Vault", "Devices"],
-      Memory: ["Engram", "Skills"],
+      Memory: ["Engram", "Memory Accounts", "Skills"],
       Developer: [],
     });
     for (const page of SECTIONS.flatMap((section) => sectionPages(section).common)) {

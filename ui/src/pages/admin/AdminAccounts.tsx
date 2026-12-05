@@ -1,5 +1,4 @@
 import SettingsSurface from "@/pages/Settings";
-import { MemoryAccountsSection } from "@/components/memory-providers/MemoryAccountsSection";
 import { ProviderStatusBar } from "@/components/settings/ProviderStatusBar";
 import { ProvidersHeaderActions, ProvidersSection } from "@/components/settings/ProvidersSection";
 import {
@@ -34,7 +33,6 @@ export default function AdminAccounts() {
               ProvidersSection card order). The old auth-profile ordering
               section was removed -- provider/account order is set here now. */}
           <ProvidersSection />
-          <MemoryAccountsSection />
         </div>
       </SettingsSurface>
     </ProviderAddTriggerProvider>

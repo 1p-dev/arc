@@ -82,6 +82,7 @@ const AdminUser = lazyWithRetry(() => import("./pages/admin/AdminUser"));
 const AdminRuntime = lazyWithRetry(() => import("./pages/admin/AdminRuntime"));
 const AdminBackgroundTasks = lazyWithRetry(() => import("./pages/admin/AdminBackgroundTasks"));
 const AdminAccounts = lazyWithRetry(() => import("./pages/admin/AdminAccounts"));
+const AdminMemoryAccounts = lazyWithRetry(() => import("./pages/admin/AdminMemoryAccounts"));
 const RouterPanelOpen = lazyWithRetry(() => import("./pages/admin/RouterPanelOpen"));
 const AdminHarnesses = lazyWithRetry(() => import("./pages/admin/AdminHarnesses"));
 const AdminRouting = lazyWithRetry(() => import("./pages/admin/AdminRouting"));
@@ -316,6 +317,7 @@ export const appRoutes = (
       <Route path="/admin/engram" element={<EngramCoordinator />} />
       <Route path="/admin/engram/history" element={<EngramCoordinator />} />
       <Route path="/admin/engram/settings" element={<EngramCoordinator />} />
+      <Route path="/admin/memory/accounts" element={<AdminMemoryAccounts />} />
       <Route path="/admin/fold" element={<Fold />} />
       <Route path="/admin/chat-meaning" element={<AdminChatMeaning />} />
       <Route path="/admin/search" element={<AdminSearch />} />

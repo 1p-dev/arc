@@ -257,11 +257,11 @@ function AccountsPage() {
       <div style={{ marginBottom: 20 }}>
         <PageHeader
           icon={Plug}
-          title="Accounts"
-          description="Connect an account with each AI provider and choose what it is used for."
+          title="Memory Accounts"
+          description="Connected Fold and Fold Community server accounts, where agents keep and search what they remember."
         />
       </div>
-      <MemoryAccountsSection />
+      <MemoryAccountsSection showHeading={false} />
     </div>
   );
 }
@@ -289,7 +289,7 @@ createRoot(document.getElementById("root") as HTMLElement).render(
       <QueryClientProvider client={queryClient}>
         <SiteAssistProvider>
           <TooltipProvider>
-            <MemoryRouter initialEntries={[pageName === "memories" ? "/manage/memories" : "/admin/accounts"]}>
+            <MemoryRouter initialEntries={[pageName === "memories" ? "/manage/memories" : "/admin/memory/accounts"]}>
               <SiteSettingsProvider>
                 <OperatorIdentityProvider>
                   <ProjectProvider>
