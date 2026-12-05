@@ -34,7 +34,13 @@ import { accountCooldownDescription } from "@/lib/cooldown-copy";
 import { formatAvailabilityUntil } from "@/lib/modelAvailability";
 import { formatTimeUntil } from "@/lib/duration";
 import { providerDisplayName } from "@/lib/provider-display";
-import type { ProviderAccountNotes } from "@/lib/providerConnectCards";
+import {
+  extensionStatusFromWire,
+  parseProviderUiMeta,
+  type ProviderAccountNotes,
+  type ProviderExtensionStatus,
+  type ProviderUiMeta,
+} from "@/lib/providerConnectCards";
 import { ROUTING_KIND_LABELS, type RoutingKind } from "@/lib/provider-kinds";
 import type { ProviderPageLinks } from "@/lib/provider-links";
 import { signInNoAnswerMessage } from "@/lib/signInErrors";
@@ -65,6 +71,9 @@ interface StatusAccountRow {
   agentUse?: AgentUseView;
   ownerBilling?: OwnerBillingView;
   machineSignIn?: { nodeId: string; status: string };
+  extensionStatus?: ProviderExtensionStatus;
+  missingExtensionHint?: string;
+  providerDisplay?: ProviderUiMeta;
 }
 
 type ConnectionDisconnectAsk = {
@@ -188,13 +197,22 @@ export function ConnectedProviderDetailModal({
             agentUse?: AgentUseView;
             ownerBilling?: OwnerBillingView;
             machineSignIn?: { nodeId: string; status: string };
+            extensionStatus?: unknown;
+            missingExtensionHint?: unknown;
+            providerDisplay?: unknown;
           }>;
         };
         const names: Record<string, string> = {};
         for (const entry of payload.providers ?? []) {
           const id = (entry as { id?: string }).id ?? entry.profileId ?? `${entry.provider}:default`;
           const parsedVia = parseVirtualVia(entry.via);
-          const providerLabel = providerDisplayName(entry.provider);
+          const extensionStatus = extensionStatusFromWire(entry.extensionStatus);
+          const missingExtensionHint =
+            typeof entry.missingExtensionHint === "string" && entry.missingExtensionHint.trim()
+              ? entry.missingExtensionHint.trim()
+              : undefined;
+          const providerDisplay = parseProviderUiMeta(entry.providerDisplay);
+          const providerLabel = providerDisplay?.displayName ?? providerDisplayName(entry.provider);
           names[id] =
             entry.customName?.trim() ||
             entry.account?.email ||
@@ -204,6 +222,9 @@ export function ConnectedProviderDetailModal({
               ...entry,
               profileId: id,
               ...(parsedVia ? { via: parsedVia } : { via: undefined }),
+              ...(extensionStatus ? { extensionStatus } : { extensionStatus: undefined }),
+              ...(missingExtensionHint ? { missingExtensionHint } : { missingExtensionHint: undefined }),
+              ...(providerDisplay ? { providerDisplay } : { providerDisplay: undefined }),
             });
           }
         }
@@ -235,7 +256,11 @@ export function ConnectedProviderDetailModal({
   const effectiveAccount = row?.account ?? account ?? null;
   const effectiveCustomName = row?.customName ?? effectiveAccount?.customName;
   const effectiveVia = row?.via ?? effectiveAccount?.via;
-  const displayTitle = providerDisplayName(row?.provider ?? providerId) || title;
+  const extensionNotInstalled =
+    (row?.extensionStatus ?? effectiveAccount?.extensionStatus) === "extension_not_installed";
+  const missingExtensionHint = row?.missingExtensionHint ?? effectiveAccount?.missingExtensionHint;
+  const displayTitle =
+    row?.providerDisplay?.displayName ?? providerDisplayName(row?.provider ?? providerId) ?? title;
   const displayName = effectiveCustomName || effectiveAccount?.email || displayTitle;
   const operatorDisabled = activeDisable(row);
   const providerSwitchedOff = row?.providerSwitchedOff === true;
@@ -575,6 +600,8 @@ export function ConnectedProviderDetailModal({
     <AccountStatusBadge
       profileId={profileId}
       operatorDisabled={operatorDisabled}
+      extensionNotInstalled={extensionNotInstalled}
+      missingExtensionHint={missingExtensionHint}
       routerSwitchedOff={routerSwitchedOff}
       routerNotServing={routerNotServing}
       routerUnreachable={row?.routerDown === true}
@@ -597,6 +624,8 @@ export function ConnectedProviderDetailModal({
         accountName: displayName,
         isMachine,
         isOAuth,
+        extensionNotInstalled,
+        missingExtensionHint,
         managedInLabel: effectiveVia?.label,
         providerSwitchedOff,
         switchingProvider,

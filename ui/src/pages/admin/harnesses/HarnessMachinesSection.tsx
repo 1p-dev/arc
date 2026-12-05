@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Laptop,
+  PackageX,
   Snowflake,
   UserCheck,
   UserX,
@@ -28,7 +29,7 @@ import {
   type HarnessSignedInMachine,
 } from "@/gateway/harnessPool";
 import { useGateway } from "@/gateway/hooks";
-import { availabilityToneClasses } from "@/lib/modelAvailability";
+import { availabilityToneClasses, UNAVAILABLE_CONFIG_ROW_CLASSES } from "@/lib/modelAvailability";
 import { cn } from "@/lib/utils";
 import { harnessLabel, plural } from "./model";
 
@@ -185,11 +186,15 @@ export function HarnessMachinesSection({
           <ul aria-label={`${name} paired machines`} className="divide-y divide-border">
             {machines.map((machine) => {
               const isDefault = machine.nodeId === defaultMachineId;
+              const extensionMissing = machine.extensionStatus === "extension_not_installed";
               return (
                 <li
                   key={machine.nodeId}
                   data-harness-machine={machine.nodeId}
-                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5"
+                  className={cn(
+                    "flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5",
+                    extensionMissing && UNAVAILABLE_CONFIG_ROW_CLASSES,
+                  )}
                 >
                   <div className="flex min-w-0 items-center gap-3">
                     <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-muted text-foreground">
@@ -233,7 +238,19 @@ export function HarnessMachinesSection({
                       </span>
                     )}
 
-                    {machine.signedIn ? (
+                    {extensionMissing ? (
+                      <span
+                        className={cn(PILL, availabilityToneClasses("automatic"))}
+                        title={
+                          machine.missingExtensionHint?.trim() ||
+                          `${name} extension is not installed. Reinstall the extension to use this machine.`
+                        }
+                        data-extension-not-installed={machine.nodeId}
+                      >
+                        <PackageX className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        Extension not installed
+                      </span>
+                    ) : machine.signedIn ? (
                       <span className="inline-flex h-6 items-center gap-1 rounded-md bg-muted px-2 text-xs font-medium text-foreground">
                         <UserCheck className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                         Signed in
@@ -245,7 +262,7 @@ export function HarnessMachinesSection({
                       </span>
                     )}
 
-                    {machine.signedIn ? quotaBadge(machine.quotaState) : null}
+                    {!extensionMissing && machine.signedIn ? quotaBadge(machine.quotaState) : null}
                   </div>
                 </li>
               );

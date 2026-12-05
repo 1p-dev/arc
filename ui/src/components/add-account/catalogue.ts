@@ -1,4 +1,9 @@
-import { catalogueIdOf, providerDefs, setupIdForProvider } from "@/components/setup/provider-defs";
+import {
+  catalogueIdOf,
+  fallbackProviderDefById,
+  providerDefs,
+  setupIdForProvider,
+} from "@/components/setup/provider-defs";
 import type { MemoryProviderChoice } from "@/gateway/memoryAccountsApi";
 import type { BillingPhrase } from "@/lib/billingPhrase";
 import { groupsServing, type ProviderGroupId } from "@/lib/provider-groups";
@@ -57,7 +62,15 @@ export function providerChoices(
 ): ProviderChoice[] {
   const byId = new Map(rows.map((row) => [row.id, row] as const));
   const includeHidden = opts?.includeHidden === true;
-  const cards = providerDefs(rows)
+  const defs = providerDefs(rows);
+  // Google Antigravity is a machine-held vendor-CLI sign-in set up in a chat
+  // (`assistant-setup`, plan A-1126-42); `providers.available` intentionally
+  // strips machine sign-ins (never API-key/OAuth cards), so surface its
+  // assistant-setup card here alongside the custom endpoint when not supplied.
+  const assistantSetupDef = defs.some((def) => def.id === "google-antigravity")
+    ? undefined
+    : fallbackProviderDefById("google-antigravity");
+  const cards = (assistantSetupDef ? [...defs, assistantSetupDef] : defs)
     .filter((def) => includeHidden || !def.hiddenFromAdd)
     .map((def): ProviderChoice => {
     const method: ConnectMethod =
@@ -127,10 +140,14 @@ export function memoryProviderChoices(providers: readonly MemoryProviderChoice[]
 }
 
 /** How many stored accounts came from each card, by the card an account reopens (`setupIdForProvider`). */
-export function connectedByChoice(accounts: readonly ConnectedAccount[]): Map<string, number> {
+export function connectedByChoice(
+  accounts: readonly ConnectedAccount[],
+  availableRows?: readonly ConnectableProvider[],
+): Map<string, number> {
+  const defs = availableRows ? providerDefs(availableRows) : undefined;
   const counts = new Map<string, number>();
   for (const account of accounts) {
-    const id = setupIdForProvider(account);
+    const id = setupIdForProvider(account, defs);
     counts.set(id, (counts.get(id) ?? 0) + 1);
   }
   return counts;
