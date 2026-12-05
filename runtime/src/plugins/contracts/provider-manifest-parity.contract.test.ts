@@ -25,6 +25,9 @@ const cases: Array<{
     usage?: unknown;
     hasUsageSnapshot: boolean;
     hasMessagesForward: boolean;
+    hasResponsesForward: boolean;
+    hasMissingAuthMessage: boolean;
+    hasConnectChecks: boolean;
     signIn?: {
       webOAuth?: true;
       deviceSignIn?: true;
@@ -79,6 +82,10 @@ for (const manifest of manifests) {
           usage: provider.usage,
           hasUsageSnapshot: typeof provider.fetchUsageSnapshot === "function",
           hasMessagesForward: provider.messagesForward !== undefined,
+          hasResponsesForward: provider.responsesForward !== undefined,
+          hasMissingAuthMessage: typeof provider.buildMissingAuthMessage === "function",
+          hasConnectChecks:
+            typeof provider.validateConnectionWrite === "function" || typeof provider.validateCredential === "function",
           ...(Object.keys(signIn).length > 0 ? { signIn } : {}),
           ...(agentUse ? { agentUse } : {}),
           ...(Object.keys(router).length > 0 ? { router } : {}),
@@ -161,6 +168,15 @@ describe("bundled provider manifests match their registrations", () => {
       // plugins that carry no hook without loading JS.
       expect(entry.manifest.providerMessagesForward === true).toBe(
         entry.registered.some((provider) => provider.hasMessagesForward),
+      );
+      expect(entry.manifest.providerResponsesForward === true).toBe(
+        entry.registered.some((provider) => provider.hasResponsesForward),
+      );
+      expect(entry.manifest.providerMissingAuthMessage === true).toBe(
+        entry.registered.some((provider) => provider.hasMissingAuthMessage),
+      );
+      expect(entry.manifest.providerConnectChecks === true).toBe(
+        entry.registered.some((provider) => provider.hasConnectChecks),
       );
       expect(Object.keys(manifestSignIn).filter((providerId) => !(providerId in labels))).toEqual([]);
       expect(Object.keys(manifestAgentUse).filter((providerId) => !(providerId in labels))).toEqual([]);

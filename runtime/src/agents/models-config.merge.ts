@@ -246,11 +246,14 @@ function shouldPreserveExistingBaseUrl(params: {
   explicitBaseUrlProviders: ReadonlySet<string>;
 }): boolean {
   const { providerKey, existing, nextEntry, explicitBaseUrlProviders } = params;
+  const existingApi = resolveProviderApiSurface(existing);
+  const nextApi = resolveProviderApiSurface(nextEntry);
   if (
-    // Amazon Bedrock's endpoint is its region, which the host's settings (or
-    // the connection) decide on every build: a preserved endpoint would freeze
-    // the region a Bedrock API key is pinned to (bedrock-request-shape.ts).
-    providerKey === "amazon-bedrock" ||
+    // Bedrock Converse endpoints are regional and decided on every build by the
+    // host's settings or connection: a preserved endpoint would freeze the
+    // region a Bedrock API key is pinned to (bedrock-request-shape.ts).
+    nextApi === "bedrock-converse-stream" ||
+    existingApi === "bedrock-converse-stream" ||
     explicitBaseUrlProviders.has(providerKey) ||
     typeof existing.baseUrl !== "string" ||
     existing.baseUrl.length === 0
@@ -258,8 +261,6 @@ function shouldPreserveExistingBaseUrl(params: {
     return false;
   }
 
-  const existingApi = resolveProviderApiSurface(existing);
-  const nextApi = resolveProviderApiSurface(nextEntry);
   return !existingApi || !nextApi || existingApi === nextApi;
 }
 

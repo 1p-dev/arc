@@ -49,5 +49,30 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "github-copilot",
+      "provider": "github-copilot",
+      "title": "GitHub Copilot",
+      "subtitle": "Device login with your GitHub account",
+      "auth": "device_code",
+      "deviceVerifyUrl": "https://github.com/login/device"
+    },
+    {
+      "cardId": "github-copilot-token",
+      "provider": "github-copilot",
+      "title": "GitHub Copilot token",
+      "subtitle": "GitHub fine-grained token with Copilot Requests permission",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "github-copilot": {
+      "displayName": "GitHub Copilot",
+      "logo": "github-copilot",
+      "familyId": "GitHub Copilot",
+      "headerChipMode": "usage"
+    }
   }
 }

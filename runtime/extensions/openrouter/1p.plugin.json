@@ -48,5 +48,22 @@
         }
       }
     }
+  },
+  "connectCards": [
+    {
+      "cardId": "openrouter",
+      "provider": "openrouter",
+      "title": "OpenRouter",
+      "subtitle": "OpenRouter API key",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "openrouter": {
+      "displayName": "OpenRouter",
+      "logo": "openrouter",
+      "familyId": "OpenRouter",
+      "headerChipMode": "none"
+    }
   }
 }

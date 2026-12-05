@@ -24,5 +24,21 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "sglang",
+      "provider": "sglang",
+      "title": "SGLang",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "sglang": {
+      "displayName": "SGLang",
+      "logo": "sglang",
+      "familyId": "SGLang",
+      "headerChipMode": "none"
+    }
   }
 }

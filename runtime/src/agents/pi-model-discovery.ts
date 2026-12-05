@@ -3,6 +3,7 @@ import path from "node:path";
 import type { Api, Credential, CredentialInfo, CredentialStore, Provider } from "@earendil-works/pi-ai";
 import { ModelRegistry } from "@earendil-works/pi-coding-agent/core/model-registry";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent/core/model-runtime";
+import { isProviderExtensionInstalled } from "../canon/provider-extension-installed.js";
 import {
   curatedCanonicalContextWindowMatch,
   curatedProviderApi,
@@ -216,7 +217,12 @@ function resolveGenericCuratedProviders(
 ): CuratedRegistryProvider[] {
   const providers: CuratedRegistryProvider[] = [];
   for (const known of Object.values(KNOWN_PROVIDERS)) {
-    if (!known.curated || isHandWiredCuratedProvider(known.id) || !isCuratedProvider(known.id)) {
+    if (
+      !known.curated ||
+      isHandWiredCuratedProvider(known.id) ||
+      !isCuratedProvider(known.id) ||
+      !isProviderExtensionInstalled(known.id)
+    ) {
       continue;
     }
     // Ids compare through the auth-id normaliser, so a plan variant and its
@@ -268,16 +274,20 @@ export function resolveCuratedProviderGates(agentDir: string): {
     const cloudOllamaCredential = credentials["cloud-ollama"]; // secret-scan-ok: credential object read, not a literal secret
     const cloudOllamaKey = cloudOllamaCredential?.type === "api_key" ? cloudOllamaCredential.key.trim() : "";
     return {
-      registerGoogle: Boolean(credentials.google),
+      registerGoogle: Boolean(credentials.google) && isProviderExtensionInstalled("google"),
       // xai: the xai:default profile (an OAuth subscription or an API key).
-      registerXai: Boolean(credentials.xai),
+      registerXai: Boolean(credentials.xai) && isProviderExtensionInstalled("xai"),
       // zai (Global / CN / Coding-Plan share the zai:default profile; the "z-ai" alias is also accepted).
-      registerZai: Boolean(credentials.zai || credentials["z-ai"]),
+      registerZai: Boolean(credentials.zai || credentials["z-ai"]) && isProviderExtensionInstalled("zai"),
       // moonshot (open platform, .ai + .cn endpoints share the moonshot:default profile).
-      registerMoonshot: Boolean(credentials.moonshot),
+      registerMoonshot: Boolean(credentials.moonshot) && isProviderExtensionInstalled("moonshot"),
       // kimi (Kimi Code subscription; the kimi-code / kimi-coding aliases are also accepted).
-      registerKimi: Boolean(credentials.kimi || credentials["kimi-code"] || credentials["kimi-coding"]),
-      ...(cloudOllamaKey ? { cloudOllamaApiKey: cloudOllamaKey } : {}), // secret-scan-ok: the connection's own key
+      registerKimi:
+        Boolean(credentials.kimi || credentials["kimi-code"] || credentials["kimi-coding"]) &&
+        isProviderExtensionInstalled("kimi"),
+      ...(cloudOllamaKey && (isProviderExtensionInstalled("cloud-ollama") || isProviderExtensionInstalled("ollama"))
+        ? { cloudOllamaApiKey: cloudOllamaKey } // secret-scan-ok: the connection's own key
+        : {}),
       gatedProviders: resolveGenericCuratedProviders(credentials, servedModelsOf),
     };
   } catch {

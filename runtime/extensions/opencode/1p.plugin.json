@@ -27,5 +27,21 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "opencode",
+      "provider": "opencode",
+      "title": "OpenCode Zen",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "opencode": {
+      "displayName": "OpenCode Zen",
+      "logo": "opencode",
+      "familyId": "OpenCode Zen",
+      "headerChipMode": "none"
+    }
   }
 }

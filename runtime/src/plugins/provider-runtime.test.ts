@@ -13,8 +13,15 @@ type ResolveAllSignInPluginScope = typeof import("./providers.js").resolveAllSig
 type ResolveBundledUsagePluginIdsForProvider = typeof import("./providers.js").resolveBundledUsagePluginIdsForProvider;
 type ResolveNonBundledProviderPluginIds = typeof import("./providers.js").resolveNonBundledProviderPluginIds;
 type ResolveOwningPluginIdsForProvider = typeof import("./providers.js").resolveOwningPluginIdsForProvider;
+type ResolveOwningPluginScopeForProvider = typeof import("./providers.js").resolveOwningPluginScopeForProvider;
+type ResolveActiveAttachmentCompositions = typeof import("./providers.js").resolveActiveAttachmentCompositions;
+type ResolveOperatorSignInPluginScope = typeof import("./providers.js").resolveOperatorSignInPluginScope;
 type ResolveMessagesForwardPluginScope = typeof import("./providers.js").resolveMessagesForwardPluginScope;
 type ResolveAllMessagesForwardPluginScope = typeof import("./providers.js").resolveAllMessagesForwardPluginScope;
+type ResolveResponsesForwardPluginScope = typeof import("./providers.js").resolveResponsesForwardPluginScope;
+type ResolveAllResponsesForwardPluginScope = typeof import("./providers.js").resolveAllResponsesForwardPluginScope;
+type ResolveMissingAuthMessagePluginScope = typeof import("./providers.js").resolveMissingAuthMessagePluginScope;
+type ResolveConnectChecksPluginScope = typeof import("./providers.js").resolveConnectChecksPluginScope;
 type ResolveCatalogueHookPluginIds = typeof import("./providers.js").resolveCatalogueHookPluginIds;
 type ResolveRouterPluginScopeForCapability = typeof import("./providers.js").resolveRouterPluginScopeForCapability;
 type ResolveSignInPluginScopeForCapability = typeof import("./providers.js").resolveSignInPluginScopeForCapability;
@@ -28,8 +35,26 @@ const resolveNonBundledProviderPluginIdsMock = vi.fn<ResolveNonBundledProviderPl
 const resolveOwningPluginIdsForProviderMock = vi.fn<ResolveOwningPluginIdsForProvider>(
   (_) => undefined as string[] | undefined,
 );
+const resolveOwningPluginScopeForProviderMock = vi.fn<ResolveOwningPluginScopeForProvider>((params) => {
+  const owning = resolveOwningPluginIdsForProviderMock(params);
+  return owning && owning.length > 0
+    ? { pluginIds: owning, bundledIds: [], operatorIds: [], hasOperatorAttachment: false }
+    : undefined;
+});
+const resolveActiveAttachmentCompositionsMock = vi.fn<ResolveActiveAttachmentCompositions>(() => []);
+const resolveOperatorSignInPluginScopeMock = vi.fn<ResolveOperatorSignInPluginScope>(() => undefined);
 const resolveMessagesForwardPluginScopeMock = vi.fn<ResolveMessagesForwardPluginScope>(() => undefined);
 const resolveAllMessagesForwardPluginScopeMock = vi.fn<ResolveAllMessagesForwardPluginScope>(() => undefined);
+const resolveResponsesForwardPluginScopeMock = vi.fn<ResolveResponsesForwardPluginScope>((params) => {
+  const owning = resolveOwningPluginIdsForProviderMock(params);
+  return owning && owning.length > 0 ? { pluginIds: owning, bundledIds: [] } : undefined;
+});
+const resolveAllResponsesForwardPluginScopeMock = vi.fn<ResolveAllResponsesForwardPluginScope>(() => undefined);
+const resolveMissingAuthMessagePluginScopeMock = vi.fn<ResolveMissingAuthMessagePluginScope>((params) => {
+  const owning = resolveOwningPluginIdsForProviderMock(params);
+  return owning && owning.length > 0 ? { pluginIds: owning, bundledIds: [] } : undefined;
+});
+const resolveConnectChecksPluginScopeMock = vi.fn<ResolveConnectChecksPluginScope>(() => undefined);
 const resolveCatalogueHookPluginIdsMock = vi.fn<ResolveCatalogueHookPluginIds>((_) => ["player-one-models"]);
 const resolveRouterPluginScopeForCapabilityMock = vi.fn<ResolveRouterPluginScopeForCapability>(() => undefined);
 const resolveSignInPluginScopeForCapabilityMock = vi.fn<ResolveSignInPluginScopeForCapability>((params) => {
@@ -68,6 +93,8 @@ let resolveProviderWebOAuthWithPlugin: typeof import("./provider-runtime.js").re
 let warmProviderBootPlugins: typeof import("./provider-runtime.js").warmProviderBootPlugins;
 let runProviderDynamicModel: typeof import("./provider-runtime.js").runProviderDynamicModel;
 let wrapProviderStreamFn: typeof import("./provider-runtime.js").wrapProviderStreamFn;
+let validateProviderConnectionWriteWithPlugin: typeof import("./provider-runtime.js").validateProviderConnectionWriteWithPlugin;
+let validateProviderCredentialWithPlugin: typeof import("./provider-runtime.js").validateProviderCredentialWithPlugin;
 
 const MODEL: ProviderRuntimeModel = {
   id: "demo-model",
@@ -96,9 +123,20 @@ describe("provider-runtime", () => {
       resolveProviderUsagePluginScope: () => undefined,
       resolveNonBundledProviderPluginIds: (params: unknown) => resolveNonBundledProviderPluginIdsMock(params as never),
       resolveOwningPluginIdsForProvider: (params: unknown) => resolveOwningPluginIdsForProviderMock(params as never),
+      resolveOwningPluginScopeForProvider: (params: unknown) =>
+        resolveOwningPluginScopeForProviderMock(params as never),
+      resolveActiveAttachmentCompositions: (params: unknown) =>
+        resolveActiveAttachmentCompositionsMock(params as never),
+      resolveOperatorSignInPluginScope: (params: unknown) => resolveOperatorSignInPluginScopeMock(params as never),
       resolveMessagesForwardPluginScope: (params: unknown) => resolveMessagesForwardPluginScopeMock(params as never),
       resolveAllMessagesForwardPluginScope: (params: unknown) =>
         resolveAllMessagesForwardPluginScopeMock(params as never),
+      resolveResponsesForwardPluginScope: (params: unknown) => resolveResponsesForwardPluginScopeMock(params as never),
+      resolveAllResponsesForwardPluginScope: (params: unknown) =>
+        resolveAllResponsesForwardPluginScopeMock(params as never),
+      resolveMissingAuthMessagePluginScope: (params: unknown) =>
+        resolveMissingAuthMessagePluginScopeMock(params as never),
+      resolveConnectChecksPluginScope: (params: unknown) => resolveConnectChecksPluginScopeMock(params as never),
       resolveCatalogueHookPluginIds: (params: unknown) => resolveCatalogueHookPluginIdsMock(params as never),
       resolveRouterPluginScopeForCapability: (params: unknown) =>
         resolveRouterPluginScopeForCapabilityMock(params as never),
@@ -139,6 +177,8 @@ describe("provider-runtime", () => {
       warmProviderBootPlugins,
       runProviderDynamicModel,
       wrapProviderStreamFn,
+      validateProviderConnectionWriteWithPlugin,
+      validateProviderCredentialWithPlugin,
     } = await import("./provider-runtime.js"));
     resetProviderRuntimeHookCacheForTest();
     loadConfigMock.mockReset();
@@ -160,10 +200,35 @@ describe("provider-runtime", () => {
     });
     resolveOwningPluginIdsForProviderMock.mockReset();
     resolveOwningPluginIdsForProviderMock.mockReturnValue(undefined);
+    resolveOwningPluginScopeForProviderMock.mockReset();
+    resolveOwningPluginScopeForProviderMock.mockImplementation((params) => {
+      const owning = resolveOwningPluginIdsForProviderMock(params);
+      return owning && owning.length > 0
+        ? { pluginIds: owning, bundledIds: [], operatorIds: [], hasOperatorAttachment: false }
+        : undefined;
+    });
+    resolveActiveAttachmentCompositionsMock.mockReset();
+    resolveActiveAttachmentCompositionsMock.mockReturnValue([]);
+    resolveOperatorSignInPluginScopeMock.mockReset();
+    resolveOperatorSignInPluginScopeMock.mockReturnValue(undefined);
     resolveMessagesForwardPluginScopeMock.mockReset();
     resolveMessagesForwardPluginScopeMock.mockReturnValue(undefined);
     resolveAllMessagesForwardPluginScopeMock.mockReset();
     resolveAllMessagesForwardPluginScopeMock.mockReturnValue(undefined);
+    resolveResponsesForwardPluginScopeMock.mockReset();
+    resolveResponsesForwardPluginScopeMock.mockImplementation((params) => {
+      const owning = resolveOwningPluginIdsForProviderMock(params);
+      return owning && owning.length > 0 ? { pluginIds: owning, bundledIds: [] } : undefined;
+    });
+    resolveAllResponsesForwardPluginScopeMock.mockReset();
+    resolveAllResponsesForwardPluginScopeMock.mockReturnValue(undefined);
+    resolveMissingAuthMessagePluginScopeMock.mockReset();
+    resolveMissingAuthMessagePluginScopeMock.mockImplementation((params) => {
+      const owning = resolveOwningPluginIdsForProviderMock(params);
+      return owning && owning.length > 0 ? { pluginIds: owning, bundledIds: [] } : undefined;
+    });
+    resolveConnectChecksPluginScopeMock.mockReset();
+    resolveConnectChecksPluginScopeMock.mockReturnValue(undefined);
     resolveCatalogueHookPluginIdsMock.mockReset();
     resolveCatalogueHookPluginIdsMock.mockReturnValue(["player-one-models"]);
   });
@@ -1133,5 +1198,260 @@ describe("provider-runtime", () => {
         }),
       ).toBeUndefined();
     }
+  });
+
+  it("seeds composite (base + attachment) boot-warmup cache keys so composed lookups never cold-load", () => {
+    const webOAuth = { start: vi.fn(), callback: vi.fn() };
+    const wrapStreamFn = vi.fn(({ streamFn }) => streamFn);
+    resolveActiveAttachmentCompositionsMock.mockReturnValue([
+      {
+        providerId: "anthropic",
+        basePluginIds: ["anthropic"],
+        attachmentPluginIds: ["anthropic-subscription"],
+        pluginIds: ["anthropic", "anthropic-subscription"],
+      },
+    ]);
+    resolveAllSignInPluginScopeMock.mockReturnValue({
+      pluginIds: ["anthropic", "anthropic-subscription"],
+      bundledIds: ["anthropic"],
+      operatorIds: ["anthropic-subscription"],
+    });
+    resolveSignInPluginScopeForCapabilityMock.mockImplementation(({ provider }) =>
+      provider === "anthropic"
+        ? {
+            pluginIds: ["anthropic", "anthropic-subscription"],
+            bundledIds: ["anthropic"],
+            operatorIds: ["anthropic-subscription"],
+          }
+        : undefined,
+    );
+    resolveOwningPluginScopeForProviderMock.mockImplementation(({ provider }) =>
+      provider === "anthropic"
+        ? {
+            pluginIds: ["anthropic", "anthropic-subscription"],
+            bundledIds: ["anthropic"],
+            operatorIds: ["anthropic-subscription"],
+            hasOperatorAttachment: true,
+          }
+        : undefined,
+    );
+    resolvePluginProvidersMock.mockReturnValue([
+      {
+        id: "anthropic",
+        pluginId: "anthropic",
+        label: "Anthropic",
+        auth: [],
+        webOAuth,
+        wrapStreamFn,
+      },
+    ] as ProviderPlugin[]);
+
+    const cfg = { plugins: {} };
+    warmProviderBootPlugins({ config: cfg, workspaceDir: "/tmp/ws" });
+    expect(resolvePluginProvidersMock).toHaveBeenCalledTimes(1);
+
+    resolvePluginProvidersMock.mockClear();
+    expect(resolveProviderWebOAuthWithPlugin({ provider: "anthropic", config: cfg })).toBe(webOAuth);
+    expect(resolveProviderWebOAuthWithPlugin({ provider: "anthropic" })).toBe(webOAuth);
+    expect(resolveProviderRuntimePlugin({ provider: "anthropic", config: cfg })?.wrapStreamFn).toBe(wrapStreamFn);
+    expect(resolvePluginProvidersMock).not.toHaveBeenCalled();
+  });
+
+  it("warms standalone operator sign-in extensions under plugins.enabled: false", () => {
+    const webOAuth = { start: vi.fn(), callback: vi.fn() };
+    resolveOperatorSignInPluginScopeMock.mockReturnValue({
+      pluginIds: ["codex-standalone-ext"],
+      bundledIds: [],
+      operatorIds: ["codex-standalone-ext"],
+    });
+    resolveSignInPluginScopeForCapabilityMock.mockImplementation(({ provider }) =>
+      provider === "openai-codex"
+        ? {
+            pluginIds: ["codex-standalone-ext"],
+            bundledIds: [],
+            operatorIds: ["codex-standalone-ext"],
+          }
+        : undefined,
+    );
+    resolvePluginProvidersMock.mockReturnValue([
+      {
+        id: "openai-codex",
+        pluginId: "codex-standalone-ext",
+        label: "OpenAI Codex",
+        auth: [],
+        webOAuth,
+      },
+    ] as ProviderPlugin[]);
+
+    const disabledCfg = { plugins: { enabled: false } };
+    warmProviderBootPlugins({ config: disabledCfg, workspaceDir: "/tmp/ws" });
+    expect(resolvePluginProvidersMock).toHaveBeenCalledTimes(1);
+    expect(resolvePluginProvidersMock).toHaveBeenCalledWith(
+      expect.objectContaining({ onlyPluginIds: ["codex-standalone-ext"] }),
+    );
+
+    resolvePluginProvidersMock.mockClear();
+    expect(resolveProviderWebOAuthWithPlugin({ provider: "openai-codex", config: disabledCfg })).toBe(webOAuth);
+    expect(resolvePluginProvidersMock).not.toHaveBeenCalled();
+  });
+
+  it("force-includes a blocked bundled base when an active operator attachment targets it under plugins.enabled: false", () => {
+    const wrapStreamFn = vi.fn(({ streamFn }) => streamFn);
+    resolveOwningPluginScopeForProviderMock.mockImplementation(({ provider }) =>
+      provider === "anthropic"
+        ? {
+            pluginIds: ["anthropic", "anthropic-subscription"],
+            bundledIds: ["anthropic"],
+            operatorIds: ["anthropic-subscription"],
+            hasOperatorAttachment: true,
+          }
+        : undefined,
+    );
+    resolvePluginProvidersMock.mockImplementation((params) => {
+      if (params.config?.plugins?.enabled === true && params.config?.plugins?.entries?.anthropic?.enabled === true) {
+        return [
+          {
+            id: "anthropic",
+            pluginId: "anthropic",
+            label: "Anthropic (composed)",
+            auth: [],
+            wrapStreamFn,
+          },
+        ] as ProviderPlugin[];
+      }
+      return [];
+    });
+
+    const plugin = resolveProviderRuntimePlugin({
+      provider: "anthropic",
+      config: { plugins: { enabled: false } },
+    });
+    expect(plugin?.wrapStreamFn).toBe(wrapStreamFn);
+    expect(resolvePluginProvidersMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        onlyPluginIds: ["anthropic", "anthropic-subscription"],
+        config: expect.objectContaining({
+          plugins: expect.objectContaining({
+            enabled: true,
+            allow: ["anthropic", "anthropic-subscription"],
+            entries: expect.objectContaining({
+              anthropic: { enabled: true },
+              "anthropic-subscription": { enabled: true },
+            }),
+          }),
+        }),
+      }),
+    );
+  });
+
+  it("gates resolveProviderResponsesForward on manifest scope, warms it at boot, and keeps it working under plugins.enabled: false", () => {
+    const forward = { forwards: () => true, upstreamUrl: () => "https://api.openai.com/v1/responses" };
+    resolveResponsesForwardPluginScopeMock.mockImplementation(({ provider }) =>
+      provider === "openai" ? { pluginIds: ["openai"], bundledIds: ["openai"] } : undefined,
+    );
+    resolveAllResponsesForwardPluginScopeMock.mockReturnValue({
+      pluginIds: ["openai"],
+      bundledIds: ["openai"],
+    });
+    resolvePluginProvidersMock.mockImplementation((params) => {
+      if (params.config?.plugins?.enabled === true && params.config?.plugins?.entries?.openai?.enabled === true) {
+        return [{ id: "openai", pluginId: "openai", label: "OpenAI", auth: [], responsesForward: forward }];
+      }
+      return [];
+    });
+
+    // Manifest without providerResponsesForward loads zero plugins.
+    expect(resolveProviderResponsesForward({ provider: "anthropic" })).toBeUndefined();
+    expect(resolvePluginProvidersMock).not.toHaveBeenCalled();
+
+    // Boot warmup under plugins.enabled: false warms responsesForward too.
+    const disabledCfg = { plugins: { enabled: false } };
+    warmProviderBootPlugins({ config: disabledCfg, workspaceDir: "/tmp/ws" });
+    expect(resolvePluginProvidersMock).toHaveBeenCalledTimes(1);
+    expect(resolvePluginProvidersMock).toHaveBeenCalledWith(expect.objectContaining({ onlyPluginIds: ["openai"] }));
+
+    resolvePluginProvidersMock.mockClear();
+    expect(resolveProviderResponsesForward({ provider: "openai", config: disabledCfg })).toBe(forward);
+    expect(resolvePluginProvidersMock).not.toHaveBeenCalled();
+  });
+
+  it("gates buildProviderMissingAuthMessageWithPlugin on providerMissingAuthMessage manifest scope (T-1204)", () => {
+    resolveMissingAuthMessagePluginScopeMock.mockImplementation(({ provider }) =>
+      provider === "openai" ? { pluginIds: ["openai"], bundledIds: ["openai"] } : undefined,
+    );
+    resolvePluginProvidersMock.mockReturnValue([
+      {
+        id: "openai",
+        pluginId: "openai",
+        label: "OpenAI",
+        auth: [],
+        buildMissingAuthMessage: () => "Use openai-codex instead",
+      },
+    ] as ProviderPlugin[]);
+
+    // Provider without manifest flag never cold-loads any plugin.
+    expect(
+      buildProviderMissingAuthMessageWithPlugin({
+        provider: "google",
+        context: { env: process.env, provider: "google", listProfileIds: () => [] },
+      }),
+    ).toBeUndefined();
+    expect(resolvePluginProvidersMock).not.toHaveBeenCalled();
+
+    // Provider declaring providerMissingAuthMessage returns its hint.
+    expect(
+      buildProviderMissingAuthMessageWithPlugin({
+        provider: "openai",
+        context: { env: process.env, provider: "openai", listProfileIds: () => [] },
+      }),
+    ).toBe("Use openai-codex instead");
+    expect(resolvePluginProvidersMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("gates validateProviderConnectionWriteWithPlugin and validateProviderCredentialWithPlugin on providerConnectChecks", async () => {
+    const validateConnectionWrite = vi.fn(() => "Bad region");
+    const validateCredential = vi.fn(async () => ({ metadata: { region: "overseas" } }));
+    resolveConnectChecksPluginScopeMock.mockImplementation(({ provider }) =>
+      provider === "kimi" ? { pluginIds: ["kimi"], bundledIds: ["kimi"] } : undefined,
+    );
+    resolvePluginProvidersMock.mockReturnValue([
+      {
+        id: "kimi",
+        pluginId: "kimi",
+        label: "Kimi",
+        auth: [],
+        validateConnectionWrite,
+        validateCredential,
+      },
+    ] as ProviderPlugin[]);
+
+    expect(
+      validateProviderConnectionWriteWithPlugin({
+        provider: "openai",
+        write: { id: "openai" },
+      }),
+    ).toBeUndefined();
+    expect(
+      await validateProviderCredentialWithPlugin({
+        provider: "openai",
+        input: { apiKey: "k" },
+      }),
+    ).toEqual({ handled: false });
+    expect(resolvePluginProvidersMock).not.toHaveBeenCalled();
+
+    expect(
+      validateProviderConnectionWriteWithPlugin({
+        provider: "kimi",
+        write: { id: "kimi", baseUrl: "https://evil.invalid" },
+      }),
+    ).toBe("Bad region");
+    expect(
+      await validateProviderCredentialWithPlugin({
+        provider: "kimi",
+        input: { apiKey: "sk-kimi-fixture" }, // secret-scan-ok: synthetic test fixture
+      }),
+    ).toEqual({ handled: true, result: { metadata: { region: "overseas" } } });
+    expect(validateConnectionWrite).toHaveBeenCalledTimes(1);
+    expect(validateCredential).toHaveBeenCalledTimes(1);
   });
 });

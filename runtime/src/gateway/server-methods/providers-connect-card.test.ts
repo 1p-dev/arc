@@ -30,7 +30,15 @@ import { connectCardFields, providersHandlers } from "./providers.js";
  */
 
 const state = vi.hoisted(() => ({
-  plugins: [] as Array<{ id: string; label: string; description?: string; authKinds: string[]; fromExtension?: true }>,
+  plugins: [] as Array<{
+    id: string;
+    label: string;
+    description?: string;
+    authKinds: string[];
+    fromExtension?: true;
+    connectCards?: Array<Record<string, unknown>>;
+    uiMeta?: Record<string, unknown>;
+  }>,
   upserts: [] as Array<{ profileId: string; credential: { metadata?: Record<string, string> } }>,
   linked: [] as unknown[],
   discovered: [] as Array<{ target: unknown; apiKey?: string }>,
@@ -120,6 +128,7 @@ const FIXTURE_KNOWN: Record<string, KnownProvider> = {
     api: "openai-completions",
     baseUrl: "https://notes.fixture.invalid/v1",
     curated: true,
+    runtimeNative: true,
     card: {
       auth: "api_key",
       description: "The fixture's provider with account notes",
@@ -141,6 +150,7 @@ const FIXTURE_KNOWN: Record<string, KnownProvider> = {
     api: "openai-completions",
     baseUrl: "https://links.fixture.invalid/v1",
     curated: true,
+    runtimeNative: true,
     card: {
       auth: "api_key",
       description: "The fixture's provider with page links",
@@ -285,7 +295,7 @@ describe("what a connectable row adds for the connect card", () => {
 });
 
 describe("providers.available, the connectable list", () => {
-  it("lists a card-bearing provider no plugin registered, as connectable by API key", () => {
+  it("lists only runtimeNative providers no plugin registered, and excludes plugin-owned card entries", () => {
     const rows = knownProvidersWithoutPlugin(new Set([plan]));
     expect(rows.find((row) => row.id === notes)).toEqual({
       id: notes,
@@ -296,6 +306,10 @@ describe("providers.available, the connectable list", () => {
     });
     // A plugin already listed it: the plugin's auth methods win.
     expect(rows.find((row) => row.id === plan)).toBeUndefined();
+    // A card-bearing provider that is NOT runtimeNative stays hidden unless its plugin is mounted.
+    const rowsWithoutPlanSeen = knownProvidersWithoutPlugin(new Set());
+    expect(rowsWithoutPlanSeen.find((row) => row.id === plan)).toBeUndefined();
+    expect(rowsWithoutPlanSeen.find((row) => row.id === notes)).toBeDefined();
   });
 
   it("carries each row's card and account, and leaves a row without them unchanged", async () => {
@@ -359,6 +373,44 @@ describe("providers.available, the connectable list", () => {
     });
     expect(byId.get(plan)).not.toHaveProperty("fromExtension");
     expect(byId.get(plan)).not.toHaveProperty("description");
+  });
+
+  it("forwards connectCards and uiMeta on providers.available rows when supplied", async () => {
+    const connectCards = [
+      {
+        cardId: "api-key",
+        auth: "api_key",
+        label: "Fixture API Key",
+        keyPlaceholder: "fix-...",
+      },
+    ];
+    const uiMeta = {
+      logoKey: "fixture-api",
+      category: "frontier",
+      headerChipMode: "api_only",
+      defaultSortOrder: 15,
+    };
+    state.plugins = [
+      {
+        id: api,
+        label: "Fixture API",
+        authKinds: ["api_key"],
+        connectCards,
+        uiMeta,
+      },
+      { id: plan, label: "Fixture Plan", authKinds: ["api_key"] },
+    ];
+    const [okay, payload] = await call("providers.available", {});
+    expect(okay).toBe(true);
+    const rows = (payload as { providers: Array<Record<string, unknown>> }).providers;
+    const byId = new Map(rows.map((row) => [row.id, row]));
+
+    expect(byId.get(api)).toMatchObject({
+      connectCards,
+      uiMeta,
+    });
+    expect(byId.get(plan)).not.toHaveProperty("connectCards");
+    expect(byId.get(plan)).not.toHaveProperty("uiMeta");
   });
 
   it("uses Player One Provider as the chooser/connect label while letting extension overrides win", async () => {
