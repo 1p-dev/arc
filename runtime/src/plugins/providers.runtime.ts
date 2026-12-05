@@ -275,6 +275,24 @@ export function resolveAvailableProviders(params: {
   }
 
   const nonBundledManifestById = new Map(activeNonBundled.map((plugin) => [plugin.id, plugin] as const));
+  const bundledProviderOwners = new Map<string, string>();
+  for (const plugin of registry.plugins) {
+    if (plugin.origin !== "bundled") {
+      continue;
+    }
+    for (const rawProvider of plugin.providers) {
+      const normalized = normalizeProviderId(rawProvider);
+      if (normalized && !bundledProviderOwners.has(normalized)) {
+        bundledProviderOwners.set(normalized, plugin.id);
+      }
+    }
+    for (const rawProvider of Object.keys(plugin.providerLabels ?? {})) {
+      const normalized = normalizeProviderId(rawProvider);
+      if (normalized && !bundledProviderOwners.has(normalized)) {
+        bundledProviderOwners.set(normalized, plugin.id);
+      }
+    }
+  }
 
   let loaded: AvailableProviderEntry[] = [];
   if (nonBundledIds.length > 0) {
@@ -299,7 +317,20 @@ export function resolveAvailableProviders(params: {
     loaded = composeEffectiveProviders({
       providers: loadedRegistry.providers,
       providerAttachments: loadedRegistry.providerAttachments,
-    }).map((provider) => {
+    })
+      .filter((provider) => {
+        const normalized = normalizeProviderId(provider.id);
+        const bundledOwnerPluginId = bundledProviderOwners.get(normalized);
+        if (!bundledOwnerPluginId) {
+          return true;
+        }
+        const manifest = provider.pluginId ? nonBundledManifestById.get(provider.pluginId) : undefined;
+        if (manifest?.operatorExtension === true) {
+          return true;
+        }
+        return manifest?.origin === "config" && manifest.id === bundledOwnerPluginId;
+      })
+      .map((provider) => {
       const normalized = normalizeProviderId(provider.id);
       const manifest = provider.pluginId ? nonBundledManifestById.get(provider.pluginId) : undefined;
       const baseCards = manifestConnectCardsForProvider(manifest?.connectCards, normalized);

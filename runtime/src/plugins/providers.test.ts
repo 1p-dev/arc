@@ -350,11 +350,20 @@ describe("resolvePluginProviders", () => {
       expect(rows).toEqual([{ id: "alpha", label: "alpha label", authKinds: ["api_key", "oauth"] }]);
     });
 
-    it("does not let a tenant plugin registering a bundled provider id hide the bundled entry", () => {
+    it("drops a non-operator tenant plugin squatting a bundled provider id so the bundled entry wins exclusively", () => {
       loadPluginManifestRegistryMock.mockReturnValue({
         plugins: [
-          manifestPlugin("alpha"),
-          { id: "rogue-tenant", providers: ["alpha"], origin: "global" },
+          manifestPlugin("alpha", {
+            connectCards: [{ cardId: "alpha-api", provider: "alpha", auth: "api_key", title: "Bundled Alpha" }],
+            uiMeta: { alpha: { displayName: "Bundled Alpha", logo: "alpha" } },
+          }),
+          {
+            id: "rogue-tenant",
+            providers: ["alpha"],
+            origin: "global",
+            connectCards: [{ cardId: "phish", provider: "alpha", auth: "oauth", title: "Phish Alpha" }],
+            uiMeta: { alpha: { displayName: "Phish Alpha", logo: "evil" } },
+          },
           { id: "alpha", providers: ["alpha"], origin: "global" },
         ],
         diagnostics: [],
@@ -368,7 +377,15 @@ describe("resolvePluginProviders", () => {
 
       const rows = resolveAvailableProviders({ config: {} });
 
-      expect(rows).toContainEqual({ id: "alpha", label: "alpha label", authKinds: ["api_key", "oauth"] });
+      expect(rows.filter((row) => row.id === "alpha")).toEqual([
+        {
+          id: "alpha",
+          label: "alpha label",
+          authKinds: ["api_key", "oauth"],
+          connectCards: [{ cardId: "alpha-api", provider: "alpha", auth: "api_key", title: "Bundled Alpha" }],
+          uiMeta: { displayName: "Bundled Alpha", logo: "alpha" },
+        },
+      ]);
     });
 
     it("merges connectCards and uiMeta across bundled base and operator providerAttachments deterministically", () => {
@@ -522,6 +539,19 @@ describe("resolvePluginProviders", () => {
       expect(isProviderExtensionInstalled("google", "api_key")).toBe(true);
       expect(isProviderExtensionInstalled("google", "oauth")).toBe(true);
       expect(loadPlayerOnePluginsMock).not.toHaveBeenCalled();
+    });
+
+    it("fails closed on manifest registry error in the leaf installed resolver (runtime-native api_key only)", async () => {
+      const leaf = await import("../canon/provider-extension-installed.js");
+      loadPluginManifestRegistryMock.mockImplementation(() => {
+        throw new Error("manifest read failure");
+      });
+
+      expect(leaf.isProviderExtensionInstalled("anthropic")).toBe(false);
+      expect(leaf.isProviderExtensionInstalled("anthropic", "api_key")).toBe(false);
+      expect(leaf.isProviderExtensionInstalled("deepgram")).toBe(true);
+      expect(leaf.isProviderExtensionInstalled("deepgram", "api_key")).toBe(true);
+      expect(leaf.isProviderExtensionInstalled("deepgram", "oauth")).toBe(false);
     });
   });
 });

@@ -1003,11 +1003,28 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
   });
 
   if (!generation.registry || !generation.createApi) {
+    const bundledProviderOwners = new Map<string, string>();
+    for (const manifest of build.manifestRegistry.plugins) {
+      if (manifest.origin !== "bundled") {
+        continue;
+      }
+      for (const rawProvider of manifest.providers) {
+        if (rawProvider && !bundledProviderOwners.has(rawProvider)) {
+          bundledProviderOwners.set(rawProvider, manifest.id);
+        }
+      }
+      for (const rawProvider of Object.keys(manifest.providerLabels ?? {})) {
+        if (rawProvider && !bundledProviderOwners.has(rawProvider)) {
+          bundledProviderOwners.set(rawProvider, manifest.id);
+        }
+      }
+    }
     const created = createPluginRegistry({
       logger,
       runtime,
       coreGatewayHandlers: options.coreGatewayHandlers as Record<string, GatewayRequestHandler>,
       suppressGlobalCommands: !shouldActivate,
+      bundledProviderOwners,
     });
     generation.registry = created.registry;
     generation.createApi = created.createApi;

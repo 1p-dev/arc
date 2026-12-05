@@ -1223,14 +1223,16 @@ setMachineSignInProviderResolver(() => {
 
 let resolvingProviderInstalled = false;
 setProviderExtensionInstalledResolver((providerId, credType) => {
+  const nativeFallback = () =>
+    isRuntimeNativeProvider(providerId) && (credType === undefined || credType === "api_key");
   if (resolvingProviderInstalled) {
-    return true;
+    return nativeFallback();
   }
   resolvingProviderInstalled = true;
   try {
     return isProviderExtensionInstalled(providerId, credType);
   } catch {
-    return true;
+    return nativeFallback();
   } finally {
     resolvingProviderInstalled = false;
   }

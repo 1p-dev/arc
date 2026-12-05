@@ -402,6 +402,22 @@ function isProviderHeaderChipMode(value: string): value is ProviderHeaderChipMod
   return PROVIDER_HEADER_CHIP_MODES.has(value as ProviderHeaderChipMode);
 }
 
+function normalizeHttpsUrl(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" ? trimmed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function normalizeConnectCardEntry(entry: unknown, fallbackProvider?: string): ProviderConnectCardMeta | undefined {
   if (!isRecord(entry)) {
     return undefined;
@@ -415,9 +431,9 @@ function normalizeConnectCardEntry(entry: unknown, fallbackProvider?: string): P
   const provider = (typeof entry.provider === "string" ? entry.provider.trim() : "") || fallbackProvider || "";
   const subtitle = typeof entry.subtitle === "string" ? entry.subtitle.trim() : "";
   const oauthProviderLabel = typeof entry.oauthProviderLabel === "string" ? entry.oauthProviderLabel.trim() : "";
-  const deviceVerifyUrl = typeof entry.deviceVerifyUrl === "string" ? entry.deviceVerifyUrl.trim() : "";
-  const docsUrl = typeof entry.docsUrl === "string" ? entry.docsUrl.trim() : "";
-  const termsUrl = typeof entry.termsUrl === "string" ? entry.termsUrl.trim() : "";
+  const deviceVerifyUrl = normalizeHttpsUrl(entry.deviceVerifyUrl);
+  const docsUrl = normalizeHttpsUrl(entry.docsUrl);
+  const termsUrl = normalizeHttpsUrl(entry.termsUrl);
   const quickAdd = entry.quickAdd === true;
   const quickAddOrder =
     typeof entry.quickAddOrder === "number" && Number.isFinite(entry.quickAddOrder) ? entry.quickAddOrder : undefined;

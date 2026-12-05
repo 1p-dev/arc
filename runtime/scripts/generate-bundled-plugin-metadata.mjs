@@ -109,10 +109,37 @@ function normalizePluginManifest(raw) {
           : undefined
         : rawUiMeta
       : undefined;
+  const normalizeHttpsUrl = (value) => {
+    if (typeof value !== "string") {
+      return undefined;
+    }
+    const trimmed = value.trim();
+    if (!trimmed) {
+      return undefined;
+    }
+    try {
+      return new URL(trimmed).protocol === "https:" ? trimmed : undefined;
+    } catch {
+      return undefined;
+    }
+  };
   const normalizedConnectCards = Array.isArray(raw.connectCards)
     ? raw.connectCards
         .filter((entry) => entry && typeof entry === "object" && !Array.isArray(entry))
-        .map((entry) => (!entry.provider && singleProvider ? { ...entry, provider: singleProvider } : entry))
+        .map((entry) => {
+          const next = !entry.provider && singleProvider ? { ...entry, provider: singleProvider } : { ...entry };
+          for (const key of ["deviceVerifyUrl", "docsUrl", "termsUrl"]) {
+            if (key in next) {
+              const safe = normalizeHttpsUrl(next[key]);
+              if (safe) {
+                next[key] = safe;
+              } else {
+                delete next[key];
+              }
+            }
+          }
+          return next;
+        })
     : undefined;
 
   return {
