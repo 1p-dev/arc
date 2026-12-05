@@ -109,6 +109,7 @@ describe("T-1205 Step 9: graceful absence, spillover protection, and VirtualAcco
   let agentDir: string;
   let prevStateDir: string | undefined;
   let prevAgentDir: string | undefined;
+  let prevSingleStore: string | undefined;
 
   beforeEach(() => {
     setLoggerOverride({ level: "silent" });
@@ -117,8 +118,10 @@ describe("T-1205 Step 9: graceful absence, spillover protection, and VirtualAcco
     fs.mkdirSync(agentDir, { recursive: true });
     prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
     prevAgentDir = process.env.PLAYER_ONE_AGENT_DIR;
+    prevSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
     process.env.PLAYER_ONE_STATE_DIR = tmpDir;
     process.env.PLAYER_ONE_AGENT_DIR = agentDir;
+    process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
     setRoutingDbPathForTests(path.join(tmpDir, "routing.db"));
     setProvidersDbPathForTests(path.join(tmpDir, "providers.db"));
     flushRouterCaches();
@@ -148,6 +151,11 @@ describe("T-1205 Step 9: graceful absence, spillover protection, and VirtualAcco
       delete process.env.PLAYER_ONE_AGENT_DIR;
     } else {
       process.env.PLAYER_ONE_AGENT_DIR = prevAgentDir;
+    }
+    if (prevSingleStore === undefined) {
+      delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+    } else {
+      process.env.PLAYER_ONE_AUTH_SINGLE_STORE = prevSingleStore;
     }
     setLoggerOverride(null);
     resetLogger();
@@ -355,7 +363,7 @@ describe("T-1205 Step 9: graceful absence, spillover protection, and VirtualAcco
         "anthropic:api": "routable",
       },
       accountYes: {
-        "anthropic:api": { chat: { at: NOW - 5_000, by: "operator" } },
+        "anthropic:api": { chat: { at: NOW - 5_000, by: "operator", via: "page", phrase: "pay_per_use" } },
       },
     };
     saveAuthProfileStore(store, agentDir);
