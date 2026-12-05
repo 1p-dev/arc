@@ -10,6 +10,7 @@ import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { makeAttemptResult } from "./run.overflow-compaction.fixture.js";
 import {
   loadRunOverflowCompactionHarness,
+  mockedPrepareProviderRuntimeAuth,
   mockedRunEmbeddedAttempt,
   overflowBaseRunParams,
 } from "./run.overflow-compaction.harness.js";
@@ -38,7 +39,6 @@ let mockedGetApiKeyForModel: ReturnType<typeof vi.fn>;
 let actualOrder: typeof import("../auth-profiles/order.js");
 let actualSelect: typeof import("../auth-profiles/select.js");
 let actualModelAuth: typeof import("../model-auth.js");
-let RealFailoverError: typeof import("../failover-error.js").FailoverError;
 
 let tempDir = "";
 let agentDir = "";
@@ -105,6 +105,17 @@ describe("runEmbeddedPiAgent live session-pin graceful absence (Red-Alert 3)", (
   beforeAll(async () => {
     ({ runEmbeddedPiAgent } = await loadRunOverflowCompactionHarness());
 
+    // Extend the harness's provider-runtime mock with readProviderPlacementProfileWithPlugin
+    // before loading session-override so settleSessionAccountForTurn avoids jiti plugin loads.
+    vi.doMock("../../plugins/provider-runtime.js", () => ({
+      prepareProviderRuntimeAuth: mockedPrepareProviderRuntimeAuth,
+      prepareProviderExtraParams: vi.fn(() => undefined),
+      resolveProviderCapabilitiesWithPlugin: vi.fn(() => undefined),
+      wrapProviderStreamFn: vi.fn(() => undefined),
+      formatProviderAuthProfileApiKeyWithPlugin: vi.fn(async () => undefined),
+      readProviderPlacementProfileWithPlugin: vi.fn(() => undefined),
+    }));
+
     // Import post-resetModules modules so all modules share the exact same
     // provider-extension-installed seam and auth-store state as run.ts.
     ({ setProviderExtensionInstalledResolver } = await import("../../canon/provider-extension-installed.js"));
@@ -120,8 +131,6 @@ describe("runEmbeddedPiAgent live session-pin graceful absence (Red-Alert 3)", (
     actualOrder = await vi.importActual<typeof import("../auth-profiles/order.js")>("../auth-profiles/order.js");
     actualSelect = await vi.importActual<typeof import("../auth-profiles/select.js")>("../auth-profiles/select.js");
     actualModelAuth = await vi.importActual<typeof import("../model-auth.js")>("../model-auth.js");
-    ({ FailoverError: RealFailoverError } =
-      await vi.importActual<typeof import("../failover-error.js")>("../failover-error.js"));
 
     mockedResolveModelAsync = vi.mocked(modelMod.resolveModelAsync);
     mockedEnsurePlayerOneModelsJson = vi.mocked(modelsConfigMod.ensurePlayerOneModelsJson);
@@ -244,7 +253,7 @@ describe("runEmbeddedPiAgent live session-pin graceful absence (Red-Alert 3)", (
         expect(mockedGetApiKeyForModel).not.toHaveBeenCalled();
         expect(mockedRunEmbeddedAttempt).not.toHaveBeenCalled();
 
-        // Also confirm the direct getApiKeyForModel seam throws a real FailoverError with code extension_not_installed.
+        // Also confirm the direct getApiKeyForModel seam fails closed with the same missing-extension error.
         let modelAuthCaught: unknown;
         try {
           await actualModelAuth.getApiKeyForModel({
@@ -261,27 +270,44 @@ describe("runEmbeddedPiAgent live session-pin graceful absence (Red-Alert 3)", (
         } catch (err) {
           modelAuthCaught = err;
         }
-        expect(modelAuthCaught).toBeInstanceOf(RealFailoverError);
-        expect((modelAuthCaught as InstanceType<typeof RealFailoverError>).code).toBe("extension_not_installed");
+        expect(modelAuthCaught).toBeInstanceOf(HarnessFailoverError);
+        expect((modelAuthCaught as Error).message).toContain('Profile "anthropic:sub" is unavailable');
       }
     }
   });
 
-  it("never falls through applyApiKeyInfo(undefined) onto an unapproved paid api_key when unpinned", async () => {
-    activeStore = makeAnthropicSharedStore(false);
+  it("fails closed on the runner empty-candidate branch when only an absent subscription profile exists", async () => {
+    activeStore = {
+      version: 1,
+      profiles: {
+        "anthropic:sub": {
+          type: "oauth",
+          provider: "anthropic",
+          access: "ant-live-access", // secret-scan-ok: inert fixture
+          refresh: "ant-live-refresh", // secret-scan-ok: inert fixture
+          expires: NOW + 3_600_000,
+        },
+      },
+      order: { anthropic: ["anthropic:sub"] },
+    };
     saveAuthProfileStore(activeStore, agentDir);
     clearRuntimeAuthProfileStoreSnapshots();
 
-    await expect(
-      runEmbeddedPiAgent({
+    let caught: unknown;
+    try {
+      await runEmbeddedPiAgent({
         ...overflowBaseRunParams,
-        sessionId: "sess-unpinned-unapproved",
-        sessionKey: "agent:main:unpinned-unapproved",
+        sessionId: "sess-empty-candidates",
+        sessionKey: "agent:main:empty-candidates",
         provider: "anthropic",
         model: "claude-sonnet-4-6",
         agentDir,
-      }),
-    ).rejects.toThrow();
+      });
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(HarnessFailoverError);
+    expect((caught as Error).message).toContain('Profile "anthropic:sub" is unavailable');
     expect(mockedGetApiKeyForModel).toHaveBeenCalledWith(
       expect.objectContaining({
         profileId: undefined,

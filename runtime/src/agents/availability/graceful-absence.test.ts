@@ -14,6 +14,7 @@ import {
   isVirtualConnectionUnreachable,
   resolveAuthProfileEligibility,
   resolveAuthProfileOrder,
+  resolveAuthProfileOrderForUse,
 } from "../auth-profiles/order.js";
 import { refreshProviderOAuthProfile } from "../auth-profiles/provider-refresh.js";
 import { selectAuthProfile } from "../auth-profiles/select.js";
@@ -48,6 +49,12 @@ vi.mock("../provider-oauth-refresh.js", async (importOriginal) => {
 
 vi.mock("../../plugins/provider-runtime.runtime.js", () => ({
   formatProviderAuthProfileApiKeyWithPlugin: async () => undefined,
+}));
+
+vi.mock("../../plugins/provider-runtime.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../plugins/provider-runtime.js")>()),
+  formatProviderAuthProfileApiKeyWithPlugin: async () => undefined,
+  readProviderPlacementProfileWithPlugin: () => undefined,
 }));
 
 const NOW = Date.parse("2026-12-05T12:00:00Z");
@@ -686,19 +693,33 @@ describe("T-1205 Step 9: graceful absence, spillover protection, and VirtualAcco
         expect(selected.order).toEqual([]);
       }
 
-      // Genuinely unpinned chat (Choice #3): picks anthropic:api iff operator approved it with accountYes.
-      const unpinnedKey = `agent:main:unpinned-${String(apiApproved)}`;
-      const unpinnedEntry: SessionEntry = { sessionId: "sess-unpinned", updatedAt: NOW };
-      const unpinnedStore: Record<string, SessionEntry> = { [unpinnedKey]: unpinnedEntry };
-      const unpinnedResolved = await resolveSessionAuthProfileOverride({
-        cfg: {},
+      // Genuinely unpinned chat (Choice #3): automatic chat use allows anthropic:api iff operator approved it with accountYes.
+      const autoOrder = resolveAuthProfileOrderForUse({
+        store,
         provider: "anthropic",
-        agentDir,
-        sessionEntry: unpinnedEntry,
-        sessionStore: unpinnedStore,
-        sessionKey: unpinnedKey,
+        routableFor: "chat",
+        use: "automatic",
+        now: NOW,
       });
-      expect(unpinnedResolved).toBe(apiApproved ? "anthropic:api" : undefined);
+      if (apiApproved) {
+        expect(autoOrder.order).toEqual(["anthropic:api"]);
+        expect(autoOrder.refused).toBeUndefined();
+        const unpinnedKey = "agent:main:unpinned-approved";
+        const unpinnedEntry: SessionEntry = { sessionId: "sess-unpinned-approved", updatedAt: NOW };
+        const unpinnedStore: Record<string, SessionEntry> = { [unpinnedKey]: unpinnedEntry };
+        const unpinnedResolved = await resolveSessionAuthProfileOverride({
+          cfg: {},
+          provider: "anthropic",
+          agentDir,
+          sessionEntry: unpinnedEntry,
+          sessionStore: unpinnedStore,
+          sessionKey: unpinnedKey,
+        });
+        expect(unpinnedResolved).toBe("anthropic:api");
+      } else {
+        expect(autoOrder.order).toEqual([]);
+        expect(autoOrder.refused).toBe(true);
+      }
     }
 
     // Re-mounting the Anthropic subscription extension immediately restores the preserved session pin.
