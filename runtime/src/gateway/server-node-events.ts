@@ -618,6 +618,16 @@ export const handleNodeEvent = async (
           channel: deliveryChannel,
           timeout: typeof link?.timeoutSeconds === "number" ? link.timeoutSeconds.toString() : undefined,
           messageChannel: "node",
+          // Paired-node shares carry arbitrary external/pasted content (web pages,
+          // relayed errors, documents), never operator chat commands. Keep inline
+          // directives and Pi slash expansion off and preserve the "api" turn origin.
+          inputProvenance: {
+            kind: "internal_system",
+            sourceChannel: "node",
+            sourceTool: "gateway.node.agent.request",
+            origin: "api",
+          },
+          parseInlineDirectives: false,
           senderIsOwner: false,
           allowModelOverride: false,
         },
