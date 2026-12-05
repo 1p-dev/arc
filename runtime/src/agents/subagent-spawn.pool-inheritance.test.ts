@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
-import { validateSessionsPatchParams, type SessionsPatchParams } from "../gateway/protocol/index.js";
+import { validateSessionsPatchParams } from "../gateway/protocol/index.js";
 import { applySessionsPatchToStore } from "../gateway/sessions-patch.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { clearProjectEntityPresenceChecks } from "../projects/entity-presence.js";
@@ -135,7 +135,7 @@ describe("spawnSubagentDirect inherits parent pool and project in safe order", (
         if (!validateSessionsPatchParams(request.params)) {
           throw new Error("invalid sessions.patch params");
         }
-        const patch = request.params as SessionsPatchParams;
+        const patch = request.params;
         const applied = await applySessionsPatchToStore({
           cfg: {} as PlayerOneConfig,
           store,
@@ -158,7 +158,7 @@ describe("spawnSubagentDirect inherits parent pool and project in safe order", (
         };
       }
       if (request.method === "sessions.delete") {
-        const key = String(request.params?.key ?? "");
+        const key = typeof request.params?.key === "string" ? request.params.key : "";
         delete store[key];
         return { ok: true };
       }

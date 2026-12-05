@@ -120,7 +120,7 @@ describe("teammate action=start records child project before sessions.patch pool
     }));
     const callGateway = vi.fn(async (request: { method: string; params?: Record<string, unknown> }) => {
       if (request.method === "sessions.create") {
-        const key = String(request.params?.key ?? "");
+        const key = typeof request.params?.key === "string" ? request.params.key : "";
         const parentSessionKey =
           typeof request.params?.parentSessionKey === "string" ? request.params.parentSessionKey : undefined;
         const applied = await applySessionsPatchToStore({
@@ -157,7 +157,7 @@ describe("teammate action=start records child project before sessions.patch pool
         };
       }
       if (request.method === "sessions.delete") {
-        const key = String(request.params?.key ?? "");
+        const key = typeof request.params?.key === "string" ? request.params.key : "";
         delete store[key];
         return { ok: true };
       }
