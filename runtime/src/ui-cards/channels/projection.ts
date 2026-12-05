@@ -14,6 +14,11 @@ import type { TableCell, TableColumn } from "../../canon/a2ui-chat-catalogue.mjs
 import { truncateUtf16Safe } from "../../utils.js";
 import { readDataPath } from "../spec-fields.js";
 import type { A2UIComponent, CardRecord } from "../types.js";
+import { multiBarChartLines } from "./project-bars-multi.js";
+import { flowLines } from "./project-flow.js";
+import { orgChartLines } from "./project-org-chart.js";
+import { meterLines, sparklineChartLines } from "./project-sparkline-meter.js";
+import { timelineLines } from "./project-timeline.js";
 import { CARD_MARKS, cardChoiceValue } from "./values.js";
 
 export { CARD_MARKS };
@@ -481,23 +486,33 @@ function chartRows(count: number, top: number): number[] {
  * where it has one ("Mar: This year £1,240, Last year £1,105"), the highest of the first in bold.
  */
 function chartLines(component: A2UIComponent, data: Record<string, unknown>, scope: Scope): string[] {
+  const highlight = resolveText(component.highlight, data, scope);
+  const tone = resolveText(component.tone, data, scope);
   const chart = readChart({
     kind: component.kind,
     points: resolveValue(component.points, data, scope),
     compare: resolveValue(component.compare, data, scope),
-    series: component.series,
+    series: resolveValue(component.series, data, scope),
+    highlight,
+    tone,
   });
+  const unit = resolveText(component.unit, data, scope);
+  const caption = resolveText(component.caption, data, scope)?.trim();
+  if (chart.kind === "groupedBar" || chart.kind === "stackedBar") {
+    return multiBarChartLines(chart, unit, highlight, caption);
+  }
+  if (chart.kind === "sparkline") {
+    return sparklineChartLines(chart, unit, caption);
+  }
   if (chart.points.length === 0) {
     return [];
   }
-  const unit = resolveText(component.unit, data, scope);
   // The highest, the first of a tie: what a channel marks, as it has no bars to see it by.
   const top = chart.points.reduce((best, point, index) => (point.value > chart.points[best].value ? index : best), 0);
   const lines = chartRows(chart.points.length, top).map((index) => {
     const line = chartPointText(chart.points[index], chart.names, unit, CHART_LOCALE);
     return index === top ? `**${line}**` : line;
   });
-  const caption = resolveText(component.caption, data, scope)?.trim();
   return caption ? [...lines, oneLine(caption)] : lines;
 }
 
@@ -632,6 +647,18 @@ function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope
   }
   if (kind === "Chart") {
     return chartLines(component, data, scope);
+  }
+  if (kind === "OrgChart") {
+    return orgChartLines(component, data, scope);
+  }
+  if (kind === "Flow") {
+    return flowLines(component, data, scope);
+  }
+  if (kind === "Timeline") {
+    return timelineLines(component, data, scope);
+  }
+  if (kind === "Meter") {
+    return meterLines(component, data, scope);
   }
   if (kind === "FactList") {
     const facts = resolveValue(component.facts, data, scope);
@@ -803,8 +830,9 @@ function isTableRow(component: A2UIComponent | undefined, byId: ReadonlyMap<stri
   return cells.every((cell) => cell?.component === "Text") && cells[0]?.variant === "caption";
 }
 
-/** A component whose lines are a block of their own: a fact a line, a table's rows (DECISIONS 86), a chart's values (DECISIONS 92). */
-const ownLines = (name: string) => name === "Table" || name === "Chart";
+/** A component whose lines are a block of their own: a fact a line, a table's rows (DECISIONS 86), a chart's values (DECISIONS 92), or a diagram (T-1204). */
+const ownLines = (name: string) =>
+  name === "Table" || name === "Chart" || name === "OrgChart" || name === "Flow" || name === "Timeline";
 const isBlock = (name: string) => name === "FactList" || ownLines(name);
 
 /** Whether a component, or one it draws by id, is one `is` names (a fact list or a table): its lines are never joined into one. */

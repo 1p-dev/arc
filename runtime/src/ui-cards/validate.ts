@@ -310,7 +310,9 @@ export function createCardValidator(params: {
           }
         }
       }
-      // Every list the card reads, against the cap of the component reading it (the canon's one rule).
+      // Every list and bound structured visual the card reads (Table, Chart, OrgChart, Flow, Timeline, Meter, and
+      // capped lists), against the canon's one rule (`checkBoundLists` invokes `chartInData`, `orgChartInData`,
+      // `flowInData`, `timelineInData` and `meterInData`).
       const lists = checkBoundLists(card, dataModel);
       if (!lists.ok) {
         return take(lists.errors);

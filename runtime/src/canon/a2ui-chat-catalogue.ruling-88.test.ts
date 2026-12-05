@@ -96,8 +96,8 @@ describe("the canon entries", () => {
     expect(COMPONENTS.CardStack.props.back).toEqual({ kind: "children" });
     expect(COMPONENTS.CardStack.props.value).toEqual({ kind: "object", bindable: true });
     expect(COMPONENTS.CardStack.props.value).not.toHaveProperty("max");
-    // 34 after the quiz lane, and the Chart after it (DECISIONS 92).
-    expect(COMPONENT_NAMES).toHaveLength(35);
+    // 34 after the quiz lane, Chart after it (DECISIONS 92), and OrgChart/Flow/Timeline/Meter under D-1204.
+    expect(COMPONENT_NAMES).toHaveLength(39);
     expect(DECK_MARKS).toEqual(["knew", "not-yet"]);
     expect(Object.isFrozen(DECK_MARKS)).toBe(true);
   });

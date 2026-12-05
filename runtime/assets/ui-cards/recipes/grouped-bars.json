@@ -1,0 +1,24 @@
+{
+  "name": "grouped-bars",
+  "hint": "2 to 4 series by category",
+  "when": "Comparing 2 to 4 series side by side across categories (revenue by region, spend by team, quarters by channel). One series, bar-chart; 100% share breakdowns, stacked-bars; a trend over time, line-chart.",
+  "vary": "Fill: data shaped like the sample (series; points: label, values; unit, highlight, caption); values matches series in order, with null for a missing value; highlight names one category label, or leave it out.",
+  "title": "Quarterly revenue by channel",
+  "summary": "Direct, Partner and Self-serve across Q1 to Q4 (£k)",
+  "components": [
+    {"id":"root","component":"Column","children":["chart"]},
+    {"id":"chart","component":"Chart","kind":"groupedBar","series":{"path":"/series"},"points":{"path":"/points"},"unit":{"path":"/unit"},"highlight":{"path":"/highlight"},"caption":{"path":"/caption"}}
+  ],
+  "data": {
+    "series": ["Direct", "Partner", "Self-serve"],
+    "points": [
+      {"label": "Q1", "values": [42, 28, 19]},
+      {"label": "Q2", "values": [48, 31, 24]},
+      {"label": "Q3", "values": [61, 36, 33]},
+      {"label": "Q4", "values": [54, 39, 29]}
+    ],
+    "unit": "£",
+    "highlight": "Q3",
+    "caption": "Finance close, FY2026 (figures in thousands)"
+  }
+}

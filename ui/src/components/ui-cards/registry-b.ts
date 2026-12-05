@@ -6,12 +6,16 @@ import AudioPlayer from "./components/audio-lazy";
 import CardStack from "./components/CardStack";
 import ChoiceCards from "./components/ChoiceCards";
 import ConfirmField from "./components/ConfirmField";
+// Loaded the first time a card draws a flow diagram (components/flow-lazy.tsx).
+import Flow from "./components/flow-lazy";
 import FormFlow from "./components/FormFlow";
 import Image from "./components/Image";
 import KeyValueField from "./components/KeyValueField";
 // Loaded the first time a card asks for an order (components/sortable-lazy.tsx).
 import SortableList from "./components/sortable-lazy";
 import Stepper from "./components/Stepper";
+// Loaded the first time a card draws a timeline schedule (components/timeline-lazy.tsx).
+import Timeline from "./components/timeline-lazy";
 import VaultField from "./components/VaultField";
 
 /*
@@ -32,6 +36,8 @@ export const registryB: Record<string, ComponentType<any>> = {
   CardStack,
   Image,
   AudioPlayer,
+  Flow,
+  Timeline,
 };
 
 export { AnsweredTag };

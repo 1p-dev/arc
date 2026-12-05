@@ -390,23 +390,64 @@ const TABLE_KEY_PATTERN = new RegExp(`^[A-Za-z0-9_][A-Za-z0-9_-]{0,${TABLE_KEY_M
 /** Where a Table column's cells sit; a column whose cells are all numbers reads to the end when it names none. */
 const TABLE_ALIGNS = Object.freeze(["start", "end", "center"]);
 
-/** A Chart's two kinds (DECISIONS 92): bars for categories with a value each, a line for a series over ordered points. */
-const CHART_KINDS = Object.freeze(["bar", "line"]);
+/** A Chart's five kinds (DECISIONS 92; D-1204): single bars, line, grouped bars, 100% stacked bars, sparkline. */
+export const CHART_KINDS = Object.freeze(["bar", "line", "groupedBar", "stackedBar", "sparkline"]);
 /**
- * The most points a Chart draws, by kind (DECISIONS 92): a dozen bars still read at a glance at a phone's width with
- * a value on each; a line is a trend, two months by day or five years by month. Past either it is a Table's rows, or a
- * coarser step. A refusal, never a cut, written in the card or bound to the data (lanes/choice-cap.md).
+ * The most points a Chart draws, by kind (DECISIONS 92; D-1204): a dozen bars still read at a glance at a phone's
+ * width with a value on each; a line is a trend, two months by day or five years by month; grouped bars cap at 8
+ * categories (up to 32 bars across 4 series); 100% stacked bars at 12 rows; sparklines at 30 points. A refusal, never
+ * a cut, written in the card or bound to the data (lanes/choice-cap.md).
  */
-export const CHART_MAX_POINTS = Object.freeze({ bar: 12, line: 60 });
+export const CHART_MAX_POINTS = Object.freeze({
+  bar: 12,
+  line: 60,
+  groupedBar: 8,
+  stackedBar: 12,
+  sparkline: 30,
+});
+/** The most series a multi-series Chart draws, by kind (D-1204). */
+export const CHART_MAX_SERIES = Object.freeze({
+  line: 2,
+  groupedBar: 4,
+  stackedBar: 5,
+});
 /** A Chart point's label: a category or a moment ("Groceries", "Week 3", "12 Oct"), short enough to sit by its bar. */
 const CHART_LABEL_MAX_CHARS = 40;
 /** A Chart's unit: a currency sign before the figures ("£"), anything else after them ("%", "kg", "votes"). */
 const CHART_UNIT_MAX_CHARS = 12;
 /**
- * A line's name in a two-line chart's legend ("This year", "Class average", a first name): short, so both entries sit
- * on one line at a phone's width (two of 20 characters with their swatches are about 340 px of the 358 a card has).
+ * A series' name in a multi-series chart's legend ("This year", "Direct", "Web"): short, so legend entries stay
+ * compact on a narrow chat pane.
  */
 const CHART_SERIES_MAX_CHARS = 20;
+
+/** OrgChart caps (T-1204 / D-1204): top-down hierarchy trees up to 4 levels, 30 nodes, 12 children per parent. */
+export const ORG_CHART_MAX_DEPTH = 4;
+export const ORG_CHART_MAX_NODES = 30;
+export const ORG_CHART_MAX_CHILDREN = 12;
+export const ORG_CHART_BADGE_MAX_CHARS = 24;
+
+/** Flow caps and vocabularies (T-1204 / D-1204): directed stage-and-arrow diagrams. */
+export const FLOW_MAX_NODES = 16;
+export const FLOW_MAX_EDGES = 28;
+export const FLOW_NODE_LABEL_MAX_CHARS = 48;
+export const FLOW_NODE_SUBLABEL_MAX_CHARS = 72;
+export const FLOW_EDGE_LABEL_MAX_CHARS = 32;
+export const FLOW_NODE_ID_PATTERN = /^[A-Za-z0-9_-]{1,32}$/;
+export const FLOW_NODE_STATUSES = Object.freeze(["todo", "active", "done", "error", "skipped"]);
+export const FLOW_EDGE_STYLES = Object.freeze(["solid", "dashed"]);
+export const FLOW_DIRECTIONS = Object.freeze(["lr", "tb"]);
+
+/** Timeline caps (T-1204 / D-1204): horizontal duration bars, milestones and a today reference line. */
+export const TIMELINE_MAX_ROWS = 24;
+export const TIMELINE_MAX_MILESTONES = 8;
+export const TIMELINE_LABEL_MAX_CHARS = 48;
+export const TIMELINE_SUBLABEL_MAX_CHARS = 48;
+export const TIMELINE_GROUP_MAX_CHARS = 32;
+export const TIMELINE_MILESTONE_LABEL_MAX_CHARS = 32;
+export const TIMELINE_TODAY_LABEL_MAX_CHARS = 24;
+export const TIMELINE_UNIT_MAX_CHARS = 16;
+const TIMELINE_TODAY_MAX_CHARS = 32;
 
 /**
  * The most files a ChoicePicker with `displayStyle: "files"` offers (the files an agent prepared, as Gmail's compose
@@ -923,27 +964,80 @@ export const COMPONENTS = Object.freeze({
     }),
     children: "none",
   }),
-  // ── Added under DECISIONS 92 (lane cards-chart) ────────────────────────
+  // ── Added under DECISIONS 92 (lane cards-chart) & extended under D-1204 ─
   Chart: Object.freeze({
-    // A few values to compare at a glance (bars: spending by category, votes, scores by topic) or a trend over ordered
-    // points (a line: a price over weeks, quiz scores over sessions), drawn as plain SVG. A Table when the exact
-    // figures matter more than the shape. No pie or donut: a bar does the job more readably.
+    // A few values to compare at a glance (bars, grouped bars, 100% stacked bars) or a trend over ordered points
+    // (a line, or a compact sparkline inside a stat tile), drawn as plain SVG. A Table when the exact figures matter
+    // more than the shape. No pie or donut: a bar does the job more readably.
     props: Object.freeze({
       ...COMMON_PROPS,
       kind: p("enum", { required: true, enum: CHART_KINDS }),
-      // `[{ label, value }]`, written or bound whole; at most CHART_MAX_POINTS of the kind, which the props check holds
-      // (`checkChartLiterals`) and `checkBoundLists` holds in the data. `readChart` is the one reading.
+      // `[{ label, value }]` (bar/line), `[{ label, values }]` (groupedBar/stackedBar), or `number[] | [{ label, value }]`
+      // (sparkline), written or bound whole; at most CHART_MAX_POINTS of the kind (`checkChartLiterals`, `checkBoundLists`).
       points: p("object", { required: true, bindable: true, max: CHART_MAX_POINTS.line }),
       // A line's second series (lanes/chart.md, "Second series"): `[{ label, value }]` under points' labels in their
       // order, a label it has no value for left out; written or bound whole, at the line's cap. Only a line draws it.
       compare: p("object", { bindable: true, max: CHART_MAX_POINTS.line }),
-      // The two lines' names for the legend, points' first: `["This year", "Last year"]`; exactly when compare is given.
-      series: p("object", { max: 2 }),
+      // Series names for the legend (2 on line+compare, 2..4 on groupedBar, 2..5 on stackedBar); literal or bound whole.
+      series: p("object", { bindable: true, max: CHART_MAX_SERIES.stackedBar }),
+      // Accent tone for `sparkline` (default "brand"); refused on multi-series bar kinds where the series palette owns colour.
+      tone: p("enum", { enum: TONES, bindable: true }),
       unit: p("string", { bindable: true, max: CHART_UNIT_MAX_CHARS }),
-      // The label of the point the story is about (this month, the latest score): drawn in the full colour, its value marked.
+      // The label of the point or category the story is about: drawn in full colour while others dim.
       highlight: p("string", { bindable: true, max: CHART_LABEL_MAX_CHARS }),
       // A line under the chart: where the figures come from, when they were true.
       caption: p("string", { bindable: true, max: LIMITS.maxFieldLabelChars }),
+    }),
+    children: "none",
+  }),
+  // ── Added under D-1204 (T-1204, five new visualisations) ───────────────
+  OrgChart: Object.freeze({
+    // A top-down hierarchy tree (`root: { title, subtitle?, note?, badge?, tone?, children? }`), up to 4 levels and
+    // 30 nodes, with elbow connectors on desktop and an indented elbow outline on narrow panes.
+    props: Object.freeze({
+      ...COMMON_PROPS,
+      root: p("object", { required: true, bindable: true }),
+      caption: p("string", { bindable: true, max: LIMITS.maxFieldLabelChars }),
+    }),
+    children: "none",
+  }),
+  Flow: Object.freeze({
+    // A directed flow or pipeline diagram of stages joined by labelled solid or dashed arrows, supporting forks,
+    // merges and retry back-edges; left-to-right or top-down on desktop, stacked on narrow panes.
+    props: Object.freeze({
+      ...COMMON_PROPS,
+      nodes: p("object", { required: true, bindable: true, max: FLOW_MAX_NODES }),
+      edges: p("object", { required: true, bindable: true, max: FLOW_MAX_EDGES }),
+      direction: p("enum", { enum: FLOW_DIRECTIONS }),
+      caption: p("string", { bindable: true, max: LIMITS.maxFieldLabelChars }),
+    }),
+    children: "none",
+  }),
+  Timeline: Object.freeze({
+    // Horizontal duration bars with optional progress fills, row and schedule-wide milestones, and a Today reference
+    // line across either UTC ISO dates/datetimes or non-negative numeric offsets with a unit.
+    props: Object.freeze({
+      ...COMMON_PROPS,
+      rows: p("object", { required: true, bindable: true, max: TIMELINE_MAX_ROWS }),
+      milestones: p("object", { bindable: true, max: TIMELINE_MAX_MILESTONES }),
+      today: p("string", { bindable: true, max: TIMELINE_TODAY_MAX_CHARS }),
+      todayLabel: p("string", { bindable: true, max: TIMELINE_TODAY_LABEL_MAX_CHARS }),
+      unit: p("string", { bindable: true, max: TIMELINE_UNIT_MAX_CHARS }),
+      caption: p("string", { bindable: true, max: LIMITS.maxFieldLabelChars }),
+    }),
+    children: "none",
+  }),
+  Meter: Object.freeze({
+    // A target or quota progress meter (`role="meter"`), supporting over-quota values (`value > max`) with an
+    // automatic threshold tick and optional footer labels; composes inside stat tiles or standalone cards.
+    props: Object.freeze({
+      ...COMMON_PROPS,
+      value: p("number", { required: true, bindable: true }),
+      max: p("number", { required: true, bindable: true }),
+      target: p("number", { bindable: true }),
+      tone: p("enum", { enum: TONES, bindable: true }),
+      label: p("string", { bindable: true, max: LIMITS.maxLabelChars }),
+      targetLabel: p("string", { bindable: true, max: CHART_LABEL_MAX_CHARS }),
     }),
     children: "none",
   }),
@@ -1198,22 +1292,94 @@ function chartText(value) {
   return typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
 }
 
+/** Largest-remainder integer percentages summing to 100 for a 100% stacked bar row. */
+function largestRemainderShares(values, total) {
+  if (total <= 0 || values.length === 0) {
+    return values.map(() => 0);
+  }
+  const exact = values.map((value) => (value / total) * 100);
+  const floors = exact.map((share) => Math.floor(share));
+  let remainder = 100 - floors.reduce((sum, share) => sum + share, 0);
+  const order = exact
+    .map((share, i) => ({ i, frac: share - floors[i], value: values[i] }))
+    .toSorted((a, b) => b.frac - a.frac || b.value - a.value || a.i - b.i);
+  for (let k = 0; k < remainder && k < order.length; k += 1) {
+    floors[order[k].i] += 1;
+  }
+  return floors;
+}
+
 /**
- * A Chart as the card draws it and a channel reads it (DECISIONS 92), from its props with any binding resolved: the
- * kind, each point's label on one line with its value, and `mark`, the index of the highlighted point (the first
- * labelled so), or -1. A point with no label or no finite value is skipped: the gate refuses one, so only a card
- * stored before it can hold one. Every point it is given is read: the gate holds the cap, nothing cuts here. (The
- * highest a channel marks is the channel's own: the card marks none.)
+ * A Chart as the card draws it and a channel reads it (DECISIONS 92; D-1204), from its props with any binding
+ * resolved. Existing `bar` and `line` charts return `{ kind, points, mark, names }` unchanged; `groupedBar` and
+ * `stackedBar` add `groups` (with 100%-summing `shares` on `stackedBar`) and `series`; `sparkline` reads either
+ * plain numbers or `{ label, value }` points and carries `tone` (default "brand").
  *
- * A line's second series (lanes/chart.md, "Second series"): each point of `compare` is laid on the first point after
- * the last one it took whose label is its own, as that point's `compare`, so a label the second line has no value for
- * is a gap in it; `names` is the two lines' names, points' first, when the line has `series` and some point took a
- * compare, else null. A bar chart reads no second series: the gate refuses one.
- *
- * @param {{ kind?: unknown, points?: unknown, highlight?: unknown, compare?: unknown, series?: unknown }} chart
- * @returns {{ kind: "bar" | "line", points: Array<{ label: string, value: number, compare?: number }>, mark: number, names: [string, string] | null }}
+ * @param {{ kind?: unknown, points?: unknown, highlight?: unknown, compare?: unknown, series?: unknown, tone?: unknown }} chart
  */
 export function readChart(chart) {
+  const kind = chart?.kind;
+  const marked = chartText(chart?.highlight);
+
+  if (kind === "groupedBar" || kind === "stackedBar") {
+    const rawSeries = Array.isArray(chart?.series) ? chart.series.map(chartText).filter(Boolean) : [];
+    const series = rawSeries.length >= 2 ? rawSeries : [];
+    const groups = [];
+    if (series.length >= 2) {
+      for (const point of Array.isArray(chart?.points) ? chart.points : []) {
+        if (!isPlainObject(point) || !Array.isArray(point.values)) {
+          continue;
+        }
+        const label = chartText(point.label);
+        if (!label) {
+          continue;
+        }
+        if (kind === "stackedBar") {
+          const values = series.map((_, i) => {
+            const v = point.values[i];
+            return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0;
+          });
+          const total = values.reduce((sum, v) => sum + v, 0);
+          if (total <= 0) {
+            continue;
+          }
+          groups.push({ label, values, total, shares: largestRemainderShares(values, total) });
+        } else {
+          const values = series.map((_, i) => {
+            const v = point.values[i];
+            return typeof v === "number" && Number.isFinite(v) ? v : null;
+          });
+          if (!values.some((v) => v !== null)) {
+            continue;
+          }
+          const total = values.reduce((sum, v) => sum + (v ?? 0), 0);
+          groups.push({ label, values, total });
+        }
+      }
+    }
+    return {
+      kind,
+      points: [],
+      mark: marked ? groups.findIndex((group) => group.label === marked) : -1,
+      names: null,
+      groups,
+      series,
+    };
+  }
+
+  if (kind === "sparkline") {
+    const points = [];
+    for (const point of Array.isArray(chart?.points) ? chart.points : []) {
+      if (typeof point === "number" && Number.isFinite(point)) {
+        points.push({ label: "", value: point });
+      } else if (isPlainObject(point) && typeof point.value === "number" && Number.isFinite(point.value)) {
+        points.push({ label: chartText(point.label), value: point.value });
+      }
+    }
+    const tone = TONES.includes(chart?.tone) ? chart.tone : "brand";
+    return { kind: "sparkline", points, mark: -1, names: null, tone };
+  }
+
   const read = (list) => {
     const out = [];
     for (const point of Array.isArray(list) ? list : []) {
@@ -1225,7 +1391,7 @@ export function readChart(chart) {
     return out;
   };
   const points = read(chart?.points);
-  const line = chart?.kind === "line";
+  const line = kind === "line";
   const names = line && Array.isArray(chart.series) ? chart.series.map(chartText).filter(Boolean) : [];
   let at = -1;
   for (const second of names.length === 2 ? read(chart.compare) : []) {
@@ -1235,7 +1401,6 @@ export function readChart(chart) {
       at = index;
     }
   }
-  const marked = chartText(chart?.highlight);
   return {
     kind: line ? "line" : "bar",
     points,
@@ -1281,6 +1446,472 @@ export function chartPointText(point, names, unit, locale) {
     return `${point.label}: ${value(point.value)}`;
   }
   return `${point.label}: ${names[0]} ${value(point.value)}${point.compare === undefined ? "" : `, ${names[1]} ${value(point.compare)}`}`;
+}
+
+/** One line of clean card text: whitespace folded and trimmed, empty for non-strings. */
+function cleanLine(value) {
+  return typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
+}
+
+/**
+ * An OrgChart's recursive `root` as the card draws it and a channel reads it (T-1204 / D-1204): normalises
+ * whitespace on `title`, `subtitle`, `note`, `badge`, validates `tone` against `TONES`, drops empty optional strings,
+ * and walks recursively up to `ORG_CHART_MAX_DEPTH` with cycle and node-count guards. Returns null when `root` has no
+ * valid `title`.
+ *
+ * @param {unknown} root
+ */
+export function readOrgChart(root) {
+  const seen = new WeakSet();
+  let count = 0;
+  const readNode = (node, depth) => {
+    if (!isPlainObject(node) || depth > ORG_CHART_MAX_DEPTH || count >= ORG_CHART_MAX_NODES || seen.has(node)) {
+      return null;
+    }
+    const title = cleanLine(node.title);
+    if (!title) {
+      return null;
+    }
+    seen.add(node);
+    count += 1;
+    const out = { title };
+    const subtitle = cleanLine(node.subtitle);
+    if (subtitle) {
+      out.subtitle = subtitle;
+    }
+    const note = cleanLine(node.note);
+    if (note) {
+      out.note = note;
+    }
+    const badge = cleanLine(node.badge);
+    if (badge) {
+      out.badge = badge;
+    }
+    if (TONES.includes(node.tone)) {
+      out.tone = node.tone;
+    }
+    if (depth < ORG_CHART_MAX_DEPTH && Array.isArray(node.children)) {
+      const children = [];
+      for (const child of node.children) {
+        if (children.length >= ORG_CHART_MAX_CHILDREN || count >= ORG_CHART_MAX_NODES) {
+          break;
+        }
+        const read = readNode(child, depth + 1);
+        if (read) {
+          children.push(read);
+        }
+      }
+      if (children.length > 0) {
+        out.children = children;
+      }
+    }
+    return out;
+  };
+  return readNode(root, 1);
+}
+
+/**
+ * A Flow diagram as the card draws it and a channel reads it (T-1204 / D-1204): filters valid nodes and edges,
+ * derives `resolvedTone` from explicit `tone` or `status`, classifies cycle-closing edges as `backEdge: true` via DFS
+ * from source nodes (falling back to declaration order), and computes forward longest-path `layers` and topological
+ * `order`. Never throws on malformed data.
+ *
+ * @param {{ nodes?: unknown, edges?: unknown, direction?: unknown } | null | undefined} flow
+ */
+export function readFlow(flow) {
+  const direction = flow?.direction === "tb" ? "tb" : "lr";
+  const nodes = [];
+  const byId = new Map();
+  for (const raw of Array.isArray(flow?.nodes) ? flow.nodes : []) {
+    if (!isPlainObject(raw) || typeof raw.id !== "string" || !FLOW_NODE_ID_PATTERN.test(raw.id)) {
+      continue;
+    }
+    if (PROTOTYPE_KEYS.has(raw.id) || byId.has(raw.id)) {
+      continue;
+    }
+    const label = cleanLine(raw.label);
+    if (!label) {
+      continue;
+    }
+    const sublabel = cleanLine(raw.sublabel);
+    const tone = TONES.includes(raw.tone) ? raw.tone : undefined;
+    const status = FLOW_NODE_STATUSES.includes(raw.status) ? raw.status : undefined;
+    const icon = typeof raw.icon === "string" && ICONS.includes(raw.icon) ? raw.icon : undefined;
+    const resolvedTone =
+      tone ??
+      (status === "done" ? "success" : status === "active" ? "info" : status === "error" ? "danger" : "neutral");
+    const node = {
+      id: raw.id,
+      label,
+      ...(sublabel ? { sublabel } : {}),
+      ...(tone ? { tone } : {}),
+      resolvedTone,
+      ...(status ? { status } : {}),
+      ...(icon ? { icon } : {}),
+    };
+    nodes.push(node);
+    byId.set(raw.id, node);
+  }
+
+  const edges = [];
+  const edgeKeys = new Set();
+  for (const raw of Array.isArray(flow?.edges) ? flow.edges : []) {
+    if (!isPlainObject(raw) || typeof raw.from !== "string" || typeof raw.to !== "string") {
+      continue;
+    }
+    if (raw.from === raw.to || !byId.has(raw.from) || !byId.has(raw.to)) {
+      continue;
+    }
+    const label = cleanLine(raw.label);
+    const key = `${raw.from}\u0000${raw.to}\u0000${label}`;
+    if (edgeKeys.has(key)) {
+      continue;
+    }
+    edgeKeys.add(key);
+    edges.push({
+      from: raw.from,
+      to: raw.to,
+      ...(label ? { label } : {}),
+      tone: TONES.includes(raw.tone) ? raw.tone : "neutral",
+      style: FLOW_EDGE_STYLES.includes(raw.style) ? raw.style : "solid",
+      backEdge: false,
+    });
+  }
+
+  // Classify cycle-closing back-edges via DFS starting from in-degree 0 sources, then declaration order.
+  const inDegree = new Map(nodes.map((node) => [node.id, 0]));
+  const outgoing = new Map(nodes.map((node) => [node.id, []]));
+  for (const [index, edge] of edges.entries()) {
+    outgoing.get(edge.from).push(index);
+    inDegree.set(edge.to, (inDegree.get(edge.to) ?? 0) + 1);
+  }
+  const color = new Map(); // 0/undefined = unvisited, 1 = active stack, 2 = done
+  const dfs = (id) => {
+    color.set(id, 1);
+    for (const edgeIndex of outgoing.get(id) ?? []) {
+      const edge = edges[edgeIndex];
+      const nextColor = color.get(edge.to) ?? 0;
+      if (nextColor === 1) {
+        edge.backEdge = true;
+      } else if (nextColor === 0) {
+        dfs(edge.to);
+      }
+    }
+    color.set(id, 2);
+  };
+  for (const node of nodes) {
+    if ((inDegree.get(node.id) ?? 0) === 0 && !color.has(node.id)) {
+      dfs(node.id);
+    }
+  }
+  for (const node of nodes) {
+    if (!color.has(node.id)) {
+      dfs(node.id);
+    }
+  }
+
+  // Longest-path layer assignment and deterministic topological order on forward edges only.
+  const fwdIn = new Map(nodes.map((node) => [node.id, 0]));
+  const fwdOut = new Map(nodes.map((node) => [node.id, []]));
+  const indexById = new Map(nodes.map((node, i) => [node.id, i]));
+  for (const edge of edges) {
+    if (edge.backEdge) {
+      continue;
+    }
+    fwdOut.get(edge.from).push(edge.to);
+    fwdIn.set(edge.to, (fwdIn.get(edge.to) ?? 0) + 1);
+  }
+  const layers = {};
+  for (const node of nodes) {
+    layers[node.id] = 0;
+  }
+  const ready = nodes.filter((node) => (fwdIn.get(node.id) ?? 0) === 0).map((node) => node.id);
+  const order = [];
+  while (ready.length > 0) {
+    ready.sort((a, b) => layers[a] - layers[b] || indexById.get(a) - indexById.get(b));
+    const id = ready.shift();
+    order.push(id);
+    for (const to of fwdOut.get(id) ?? []) {
+      if (layers[id] + 1 > layers[to]) {
+        layers[to] = layers[id] + 1;
+      }
+      const left = (fwdIn.get(to) ?? 1) - 1;
+      fwdIn.set(to, left);
+      if (left === 0) {
+        ready.push(to);
+      }
+    }
+  }
+  for (const node of nodes) {
+    if (!order.includes(node.id)) {
+      order.push(node.id);
+    }
+  }
+  return { direction, nodes, edges, order, layers };
+}
+
+const MS_PER_DAY = 86_400_000;
+
+/**
+ * Pure UTC ISO 8601 date (`YYYY-MM-DD`) or datetime (`YYYY-MM-DDTHH:MM[:SS][Z]`) parser with strict calendar
+ * round-trip validation so impossible dates like `2026-02-30` return null and local timezone never shifts a day.
+ */
+function parseIsoUtc(text) {
+  if (typeof text !== "string") {
+    return null;
+  }
+  const trimmed = text.trim();
+  const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (dateMatch) {
+    const year = Number(dateMatch[1]);
+    const month = Number(dateMatch[2]);
+    const day = Number(dateMatch[3]);
+    if (month < 1 || month > 12 || day < 1 || day > 31) {
+      return null;
+    }
+    const ms = Date.UTC(year, month - 1, day);
+    const check = new Date(ms);
+    if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) {
+      return null;
+    }
+    return { ms, hasTime: false };
+  }
+  const dtMatch = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?Z?$/.exec(trimmed);
+  if (dtMatch) {
+    const year = Number(dtMatch[1]);
+    const month = Number(dtMatch[2]);
+    const day = Number(dtMatch[3]);
+    const hour = Number(dtMatch[4]);
+    const minute = Number(dtMatch[5]);
+    const second = dtMatch[6] !== undefined ? Number(dtMatch[6]) : 0;
+    if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) {
+      return null;
+    }
+    const ms = Date.UTC(year, month - 1, day, hour, minute, second);
+    const check = new Date(ms);
+    if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) {
+      return null;
+    }
+    return { ms, hasTime: true };
+  }
+  return null;
+}
+
+/** Parse one Timeline coordinate as either a UTC ISO date/datetime or a finite number >= 0. */
+function parseTimelineCoord(value, allowNumericString = false) {
+  if (typeof value === "number") {
+    return Number.isFinite(value) && value >= 0 ? { mode: "numeric", value, hasTime: false } : null;
+  }
+  if (typeof value === "string") {
+    const iso = parseIsoUtc(value);
+    if (iso) {
+      return { mode: "date", value: iso.ms, hasTime: iso.hasTime };
+    }
+    if (allowNumericString) {
+      const trimmed = value.trim();
+      if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+        const num = Number(trimmed);
+        if (Number.isFinite(num) && num >= 0) {
+          return { mode: "numeric", value: num, hasTime: false };
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * A Timeline as the card draws it and a channel reads it (T-1204 / D-1204): parses UTC ISO dates/datetimes or
+ * non-negative numeric offsets with zero external dependencies, applies inclusive calendar-day span to date-only bars,
+ * skips malformed rows safely, and computes the plotted axis `[min, max]` and `todayPosition`.
+ *
+ * @param {{ rows?: unknown, milestones?: unknown, today?: unknown, todayLabel?: unknown, unit?: unknown } | null | undefined} timeline
+ */
+export function readTimeline(timeline) {
+  const unit = cleanLine(timeline?.unit);
+  const todayLabel = cleanLine(timeline?.todayLabel);
+  const rawRows = Array.isArray(timeline?.rows) ? timeline.rows : [];
+  const rawMilestones = Array.isArray(timeline?.milestones) ? timeline.milestones : [];
+
+  let mode = null;
+  for (const row of rawRows) {
+    if (!isPlainObject(row)) {
+      continue;
+    }
+    const parsed = parseTimelineCoord(row.start, false);
+    if (parsed) {
+      mode = parsed.mode;
+      break;
+    }
+  }
+  if (mode === null) {
+    for (const ms of rawMilestones) {
+      if (!isPlainObject(ms)) {
+        continue;
+      }
+      const parsed = parseTimelineCoord(ms.at, false);
+      if (parsed) {
+        mode = parsed.mode;
+        break;
+      }
+    }
+  }
+  const parsedToday = parseTimelineCoord(timeline?.today, true);
+  if (mode === null && parsedToday) {
+    mode = parsedToday.mode;
+  }
+  const resolvedMode = mode ?? "date";
+
+  let hasTime = false;
+  const rows = [];
+  for (const raw of rawRows) {
+    if (!isPlainObject(raw)) {
+      continue;
+    }
+    const label = cleanLine(raw.label);
+    if (!label) {
+      continue;
+    }
+    const startParsed = parseTimelineCoord(raw.start, false);
+    if (!startParsed || startParsed.mode !== resolvedMode) {
+      continue;
+    }
+    const milestone = raw.milestone === true;
+    const endParsed = raw.end === undefined ? null : parseTimelineCoord(raw.end, false);
+    if (!milestone && (!endParsed || endParsed.mode !== resolvedMode || endParsed.value < startParsed.value)) {
+      continue;
+    }
+    if (milestone && endParsed && (endParsed.mode !== resolvedMode || endParsed.value !== startParsed.value)) {
+      continue;
+    }
+    const rowHasTime = startParsed.hasTime || Boolean(endParsed?.hasTime);
+    if (rowHasTime) {
+      hasTime = true;
+    }
+    const rawStart = startParsed.value;
+    const rawEnd = milestone ? rawStart : endParsed.value;
+    const start = rawStart;
+    const end = !milestone && resolvedMode === "date" && !rowHasTime ? rawEnd + MS_PER_DAY : rawEnd;
+    const sublabel = cleanLine(raw.sublabel);
+    const group = cleanLine(raw.group);
+    const progress =
+      typeof raw.progress === "number" && Number.isFinite(raw.progress)
+        ? Math.min(1, Math.max(0, raw.progress))
+        : undefined;
+    const tone = TONES.includes(raw.tone) ? raw.tone : milestone ? "info" : "brand";
+    rows.push({
+      label,
+      ...(sublabel ? { sublabel } : {}),
+      ...(group ? { group } : {}),
+      start,
+      end,
+      rawStart,
+      rawEnd,
+      hasTime: rowHasTime,
+      ...(progress !== undefined ? { progress } : {}),
+      tone,
+      milestone,
+    });
+  }
+
+  const milestones = [];
+  for (const raw of rawMilestones) {
+    if (!isPlainObject(raw)) {
+      continue;
+    }
+    const label = cleanLine(raw.label);
+    const atParsed = parseTimelineCoord(raw.at, false);
+    if (!label || !atParsed || atParsed.mode !== resolvedMode) {
+      continue;
+    }
+    if (atParsed.hasTime) {
+      hasTime = true;
+    }
+    milestones.push({
+      label,
+      at: atParsed.value,
+      hasTime: atParsed.hasTime,
+      tone: TONES.includes(raw.tone) ? raw.tone : "brand",
+    });
+  }
+
+  const today = parsedToday && parsedToday.mode === resolvedMode ? parsedToday.value : null;
+  if (parsedToday && parsedToday.mode === resolvedMode && parsedToday.hasTime) {
+    hasTime = true;
+  }
+
+  const coords = [];
+  for (const row of rows) {
+    coords.push(row.start, row.end);
+  }
+  for (const ms of milestones) {
+    coords.push(ms.at);
+  }
+  if (coords.length === 0) {
+    const anchor = today ?? 0;
+    return {
+      mode: resolvedMode,
+      hasTime,
+      rows,
+      milestones,
+      today,
+      todayLabel,
+      unit,
+      min: anchor,
+      max: anchor,
+      todayPosition: today === null ? null : "in",
+    };
+  }
+  let min = Math.min(...coords);
+  let max = Math.max(...coords);
+  const padUnit = resolvedMode === "date" ? MS_PER_DAY : 1;
+  let todayPosition = null;
+  if (today !== null) {
+    const span = Math.max(max - min, padUnit);
+    if (today >= min - span * 0.15 && today <= max + span * 0.15) {
+      min = Math.min(min, today);
+      max = Math.max(max, today);
+      todayPosition = "in";
+    } else {
+      todayPosition = today < min ? "before" : "after";
+    }
+  }
+  if (max <= min) {
+    min -= padUnit;
+    max += padUnit;
+  }
+  return { mode: resolvedMode, hasTime, rows, milestones, today, todayLabel, unit, min, max, todayPosition };
+}
+
+/**
+ * A target/quota Meter as the card draws it and a channel reads it (T-1204 / D-1204): computes `percent`, `scaleMax`,
+ * `fillRatio`, `tickRatio` (using explicit `target`, or automatic quota mark at `max` when `value > max`), and
+ * `exceeded`. Returns null when `value` or `max` is missing or invalid so optional tile meters collapse cleanly.
+ *
+ * @param {{ value?: unknown, max?: unknown, target?: unknown, tone?: unknown, label?: unknown, targetLabel?: unknown } | null | undefined} meter
+ */
+export function readMeter(meter) {
+  if (!meter || typeof meter !== "object") {
+    return null;
+  }
+  const { value, max } = meter;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    return null;
+  }
+  if (typeof max !== "number" || !Number.isFinite(max) || max <= 0) {
+    return null;
+  }
+  const target =
+    typeof meter.target === "number" && Number.isFinite(meter.target) && meter.target > 0 ? meter.target : null;
+  const percent = Math.round((value / max) * 100);
+  const scaleMax = Math.max(max, value, target ?? 0);
+  const fillRatio = value / scaleMax;
+  const tickRatio = target !== null ? target / scaleMax : value > max ? max / scaleMax : null;
+  const exceeded = value > max;
+  const tone = TONES.includes(meter.tone) ? meter.tone : "brand";
+  const label = cleanLine(meter.label);
+  const targetLabel = cleanLine(meter.targetLabel);
+  return { value, max, target, percent, scaleMax, fillRatio, tickRatio, exceeded, tone, label, targetLabel };
 }
 
 /** The components whose bound value is the operator's choice; a channel projection turns them into buttons. */
@@ -2711,14 +3342,48 @@ function alignChartCompare(points, compare, at, ctx) {
 
 /**
  * The record-list props, field by field: what each record of `Tabs.tabs`,
- * `ChoiceCards.options`, `Stepper.steps`, `FactList.facts` and
- * `FormFlow.steps` may hold, and each column of `Table.columns`. A `child`
- * field names another component of the card, which the renderer resolves and
- * draws in place (a tab's panel); a field with `fields` is a record of its own
- * (a tab's badge); the other fields take a literal or a `{ path }` binding like
- * any dynamic value, but a form step's title, a table's column and a chart's
- * point, which are written out (or the whole list bound).
+ * `ChoiceCards.options`, `Stepper.steps`, `FactList.facts`, `FormFlow.steps`,
+ * `Table.columns`, `Chart.points`, `Flow.nodes`, `Flow.edges`, `Timeline.rows`
+ * and `Timeline.milestones` may hold.
  */
+const FLOW_NODE_FIELDS = /* @__PURE__ */ (() =>
+  Object.freeze({
+    id: p("string", { required: true, max: 32 }),
+    label: p("string", { required: true, max: FLOW_NODE_LABEL_MAX_CHARS }),
+    sublabel: p("string", { max: FLOW_NODE_SUBLABEL_MAX_CHARS }),
+    tone: p("enum", { enum: TONES }),
+    status: p("enum", { enum: FLOW_NODE_STATUSES }),
+    icon: p("enum", { enum: ICONS }),
+  }))();
+
+const FLOW_EDGE_FIELDS = /* @__PURE__ */ (() =>
+  Object.freeze({
+    from: p("string", { required: true, max: 32 }),
+    to: p("string", { required: true, max: 32 }),
+    label: p("string", { max: FLOW_EDGE_LABEL_MAX_CHARS }),
+    tone: p("enum", { enum: TONES }),
+    style: p("enum", { enum: FLOW_EDGE_STYLES }),
+  }))();
+
+const TIMELINE_ROW_FIELDS = /* @__PURE__ */ (() =>
+  Object.freeze({
+    label: p("string", { required: true, max: TIMELINE_LABEL_MAX_CHARS }),
+    sublabel: p("string", { max: TIMELINE_SUBLABEL_MAX_CHARS }),
+    group: p("string", { max: TIMELINE_GROUP_MAX_CHARS }),
+    start: p("any", { required: true }),
+    end: p("any"),
+    progress: p("number"),
+    tone: p("enum", { enum: TONES }),
+    milestone: p("boolean"),
+  }))();
+
+const TIMELINE_MILESTONE_FIELDS = /* @__PURE__ */ (() =>
+  Object.freeze({
+    label: p("string", { required: true, max: TIMELINE_MILESTONE_LABEL_MAX_CHARS }),
+    at: p("any", { required: true }),
+    tone: p("enum", { enum: TONES }),
+  }))();
+
 export const RECORD_FIELDS = Object.freeze({
   "ChoiceCards.options": CHOICE_CARD_FIELDS,
   "Stepper.steps": STEP_FIELDS,
@@ -2728,6 +3393,10 @@ export const RECORD_FIELDS = Object.freeze({
   "Table.columns": TABLE_COLUMN_FIELDS,
   "Chart.points": CHART_POINT_FIELDS,
   "Chart.compare": CHART_POINT_FIELDS,
+  "Flow.nodes": FLOW_NODE_FIELDS,
+  "Flow.edges": FLOW_EDGE_FIELDS,
+  "Timeline.rows": TIMELINE_ROW_FIELDS,
+  "Timeline.milestones": TIMELINE_MILESTONE_FIELDS,
 });
 
 /** A Route's start or end: what it is called (a time, a place) and what goes under it. In a pure thunk: see LIST_CAP_HINTS. */
@@ -2927,17 +3596,49 @@ const OBJECT_SHAPES = Object.freeze({
     }
     return value;
   },
-  // The two lines' names for the legend, points' first, each its own.
+  // Series names for multi-series Charts (line+compare: 2, groupedBar: 2..4, stackedBar: 2..5); kind-specific count
+  // and uniqueness rules are enforced in `checkChartLiterals` and `checkChartInData`.
   "Chart.series": (value, at, ctx) => {
-    const names = checkStringList(value, at, ctx, 2, CHART_SERIES_MAX_CHARS);
-    if (
-      names !== undefined &&
-      (names.length !== 2 || names.some((name) => !chartText(name)) || chartText(names[0]) === chartText(names[1]))
-    ) {
-      ctx.fail(at, "series is the two lines' names, each its own", CHART_SERIES_HINT);
+    const names = checkStringList(value, at, ctx, CHART_MAX_SERIES.stackedBar, CHART_SERIES_MAX_CHARS);
+    if (names === undefined) {
       return undefined;
     }
     return names;
+  },
+  "OrgChart.root": (value, at, ctx) => {
+    if (!isPlainObject(value)) {
+      ctx.fail(at, "root is { title, subtitle?, note?, badge?, tone?, children? }", ORG_CHART_EXAMPLE);
+      return undefined;
+    }
+    return value;
+  },
+  "Flow.nodes": (value, at, ctx) => {
+    if (!Array.isArray(value)) {
+      ctx.fail(at, "nodes is a list of { id, label, sublabel?, tone?, status?, icon? }", FLOW_NODES_EXAMPLE);
+      return undefined;
+    }
+    return value;
+  },
+  "Flow.edges": (value, at, ctx) => {
+    if (!Array.isArray(value)) {
+      ctx.fail(at, "edges is a list of { from, to, label?, tone?, style? }", FLOW_EDGES_EXAMPLE);
+      return undefined;
+    }
+    return value;
+  },
+  "Timeline.rows": (value, at, ctx) => {
+    if (!Array.isArray(value)) {
+      ctx.fail(at, "rows is a list of { label, start, end?, progress?, tone?, milestone? }", TIMELINE_ROWS_EXAMPLE);
+      return undefined;
+    }
+    return value;
+  },
+  "Timeline.milestones": (value, at, ctx) => {
+    if (!Array.isArray(value)) {
+      ctx.fail(at, "milestones is a list of { label, at, tone? }", TIMELINE_MILESTONES_EXAMPLE);
+      return undefined;
+    }
+    return value;
   },
   "KeyValueField.value": (value, at, ctx) => {
     if (!isPlainObject(value)) {
@@ -2998,15 +3699,24 @@ const PROP_HINTS = Object.freeze({
   "Stepper.progress": "a share from 0 to 1, such as 0.75 for 3 of 4 steps done",
   "Card.href":
     'the page the card is about: "https://..." or a path in Player One such as /chat/..., or { "path": "href" } per item',
-  "Chart.kind": '"bar" for categories with a value each, "line" for a series over ordered points such as weeks',
+  "Chart.kind":
+    '"bar" for categories, "line" for values over time, "groupedBar" or "stackedBar" for multi-series bars, or "sparkline" for a mini KPI trend',
   "Chart.unit": 'a currency sign drawn before the figures ("£"), or what follows them ("%", "kg", "votes")',
   "Chart.series": CHART_SERIES_HINT,
+  "OrgChart.root": '{ "title": "CEO", "subtitle": "Executive", "children": [{ "title": "Engineering" }] }',
+  "Flow.nodes": '[{ "id": "draft", "label": "Draft" }, { "id": "review", "label": "Review" }]',
+  "Flow.edges": '[{ "from": "draft", "to": "review", "label": "Submit" }]',
+  "Timeline.rows": '[{ "label": "Design", "start": "2026-12-04", "end": "2026-12-08", "progress": 0.5 }]',
+  "Timeline.milestones": '[{ "label": "Launch", "at": "2026-12-16", "tone": "success" }]',
+  "Meter.value": "a non-negative number (may exceed max for over-quota); show negative changes in a Badge or Chart",
+  "Meter.max": "a positive number greater than 0, such as 100 or 10",
 });
 
 /**
  * Small slips normalised before a prop's kind is checked (ruling 16): a
- * Route's count of stops written as a number is stored as its digits, the
- * string the engine's schema takes; `readRouteStops` reads it back as a count.
+ * Route's count of stops written as a number is stored as its digits, and a
+ * Timeline's numeric `today` is stored as its decimal digits so the engine's
+ * string schema takes it and `readTimeline` reads it back cleanly.
  */
 function normaliseProp(name, key, value, at, ctx) {
   if (name === "Mark" && key === "code" && typeof value === "string") {
@@ -3015,6 +3725,13 @@ function normaliseProp(name, key, value, at, ctx) {
   if (name === "Route" && key === "stops" && typeof value === "number") {
     if (!Number.isInteger(value) || value < 0 || value > 999) {
       ctx.fail(at, "a count of stops is a whole number, 0 or more", 'or a short label such as "Direct"');
+      return undefined;
+    }
+    return String(value);
+  }
+  if (name === "Timeline" && key === "today" && typeof value === "number") {
+    if (!Number.isFinite(value) || value < 0) {
+      ctx.fail(at, "today must be an ISO date or a non-negative number", 'use "2026-12-08" or a number >= 0');
       return undefined;
     }
     return String(value);
@@ -3114,17 +3831,249 @@ function checkTableLiterals(out, propAt, ctx) {
   return true;
 }
 
+const CHART_MULTI_SERIES_HINT = 'give 2 to 4 series names (groupedBar) or 2 to 5 (stackedBar), such as ["Q1", "Q2"]';
+const CHART_MULTI_POINT_HINT = "groupedBar and stackedBar take values: [n1, n2, ...] matching series";
+const CHART_SPARKLINE_HINT = 'a sparkline draws one compact trend; use kind: "line" for comparisons or highlights';
+
+/** Validate a Chart's `series` list for a given kind (line: 2, groupedBar: 2..4, stackedBar: 2..5). */
+function checkChartSeries(value, kind, at, ctx) {
+  if (!Array.isArray(value)) {
+    ctx.fail(at, "expected an array of strings", kind === "line" ? CHART_SERIES_HINT : CHART_MULTI_SERIES_HINT);
+    return undefined;
+  }
+  const max = CHART_MAX_SERIES[kind] ?? CHART_MAX_SERIES.stackedBar;
+  if (kind === "line") {
+    if (value.length > max) {
+      ctx.fail(at, `at most ${max} items`, CHART_SERIES_HINT);
+      return undefined;
+    }
+    if (value.length !== max) {
+      ctx.fail(at, "series is the two lines' names, each its own", CHART_SERIES_HINT);
+      return undefined;
+    }
+  } else {
+    if (value.length === 1) {
+      ctx.fail(at, "at least 2 series required", 'one series is a bar chart: use kind: "bar"');
+      return undefined;
+    }
+    if (value.length < 2) {
+      ctx.fail(at, "series needs at least 2 names", CHART_MULTI_SERIES_HINT);
+      return undefined;
+    }
+    if (value.length > max) {
+      ctx.fail(at, `at most ${max} series on a ${kind} chart (got ${value.length})`, LIST_CAP_HINTS["Chart.series"]);
+      return undefined;
+    }
+  }
+  const seen = new Set();
+  for (const [i, name] of value.entries()) {
+    if (!checkString(name, at + pointer(i), CHART_SERIES_MAX_CHARS, ctx)) {
+      return undefined;
+    }
+    const trimmed = chartText(name);
+    if (!trimmed) {
+      ctx.fail(
+        kind === "line" ? at : at + pointer(i),
+        kind === "line" ? "series is the two lines' names, each its own" : "a series name cannot be empty",
+        kind === "line" ? CHART_SERIES_HINT : CHART_MULTI_SERIES_HINT,
+      );
+      return undefined;
+    }
+    if (seen.has(trimmed)) {
+      ctx.fail(
+        kind === "line" ? at : at + pointer(i),
+        kind === "line" ? "series is the two lines' names, each its own" : `duplicate series name "${trimmed}"`,
+        kind === "line" ? CHART_SERIES_HINT : CHART_MULTI_SERIES_HINT,
+      );
+      return undefined;
+    }
+    seen.add(trimmed);
+  }
+  return [...value];
+}
+
+/** Validate multi-series category points (`[{ label, values }]`) on `groupedBar` or `stackedBar`. */
+function checkMultiSeriesPoints(points, kind, seriesLen, at, ctx, written, refuse) {
+  const cap = CHART_MAX_POINTS[kind];
+  if (points.length > cap) {
+    refuse(cap);
+    return undefined;
+  }
+  const maxSeries = CHART_MAX_SERIES[kind];
+  const out = [];
+  const labels = new Map();
+  for (const [i, point] of points.entries()) {
+    const pointAt = at + pointer(i);
+    if (!isPlainObject(point)) {
+      ctx.fail(pointAt, "a category point is { label, values }", CHART_MULTI_POINT_HINT);
+      return undefined;
+    }
+    if (written) {
+      for (const key of Object.keys(point)) {
+        if (PROTOTYPE_KEYS.has(key) || (key !== "label" && key !== "values")) {
+          const hint =
+            key === "value"
+              ? CHART_MULTI_POINT_HINT
+              : nearest(key, ["label", "values"])
+                ? `did you mean ${nearest(key, ["label", "values"])}?`
+                : CHART_MULTI_POINT_HINT;
+          ctx.fail(pointAt + pointer(key), `a point has no ${key}`, hint);
+          return undefined;
+        }
+        if (isBinding(point[key]) || isCall(point[key])) {
+          ctx.fail(
+            pointAt + pointer(key),
+            "a point takes a literal here",
+            'bind the whole points instead: "points": { "path": "/points" }, with the records in the data',
+          );
+          return undefined;
+        }
+      }
+    }
+    const label = typeof point.label === "number" && Number.isFinite(point.label) ? String(point.label) : point.label;
+    if (typeof label !== "string" || !label.trim()) {
+      ctx.fail(pointAt + pointer("label"), "a point needs a label", 'a category, such as "Q1" or "Direct"');
+      return undefined;
+    }
+    if (!checkString(label, pointAt + pointer("label"), CHART_LABEL_MAX_CHARS, ctx)) {
+      ctx.errors[ctx.errors.length - 1].hint ??= "a short label by its bar; the longer name goes in the caption";
+      return undefined;
+    }
+    const normLabel = chartText(label);
+    if (labels.has(normLabel)) {
+      ctx.fail(
+        pointAt + pointer("label"),
+        `two categories are labelled ${normLabel} (also point ${labels.get(normLabel)})`,
+        "give each category a label of its own",
+      );
+      return undefined;
+    }
+    labels.set(normLabel, i);
+    const valuesAt = pointAt + pointer("values");
+    if (!Array.isArray(point.values)) {
+      ctx.fail(valuesAt, "a category point needs a values array", CHART_MULTI_POINT_HINT);
+      return undefined;
+    }
+    if (seriesLen !== null && point.values.length !== seriesLen) {
+      ctx.fail(
+        valuesAt,
+        `values has ${point.values.length} items, but series has ${seriesLen}`,
+        CHART_MULTI_POINT_HINT,
+      );
+      return undefined;
+    }
+    if (point.values.length < 2 || point.values.length > maxSeries) {
+      ctx.fail(
+        valuesAt,
+        `between 2 and ${maxSeries} values per category on ${kind} (got ${point.values.length})`,
+        CHART_MULTI_POINT_HINT,
+      );
+      return undefined;
+    }
+    let hasFinite = false;
+    let sum = 0;
+    const values = [];
+    for (const [j, entry] of point.values.entries()) {
+      const entryAt = valuesAt + pointer(j);
+      if (kind === "stackedBar") {
+        if (entry === null) {
+          ctx.fail(entryAt, "stackedBar values cannot be null", "use 0 when a share is absent on stackedBar");
+          return undefined;
+        }
+        if (typeof entry !== "number" || !Number.isFinite(entry)) {
+          ctx.fail(entryAt, "each value on stackedBar must be a non-negative number", CHART_MULTI_POINT_HINT);
+          return undefined;
+        }
+        if (entry < 0) {
+          ctx.fail(
+            entryAt,
+            "100% stacked bars cannot hold negative values",
+            "100% stacked bars show shares of a whole and cannot hold negative numbers; use groupedBar instead",
+          );
+          return undefined;
+        }
+        sum += entry;
+        hasFinite = true;
+        values.push(entry);
+      } else {
+        if (entry === null) {
+          values.push(null);
+          continue;
+        }
+        if (typeof entry !== "number" || !Number.isFinite(entry)) {
+          ctx.fail(entryAt, "each value on groupedBar must be a finite number or null", CHART_MULTI_POINT_HINT);
+          return undefined;
+        }
+        hasFinite = true;
+        values.push(entry);
+      }
+    }
+    if (!hasFinite) {
+      ctx.fail(valuesAt, "a groupedBar category needs at least one numeric value", CHART_MULTI_POINT_HINT);
+      return undefined;
+    }
+    if (kind === "stackedBar" && sum <= 0) {
+      ctx.fail(
+        valuesAt,
+        "a stacked bar category needs at least one positive value",
+        "a stacked bar category needs at least one positive value",
+      );
+      return undefined;
+    }
+    out.push({ label, values });
+  }
+  return out;
+}
+
+/** Validate sparkline points: either plain finite `number[]` or `[{ label, value }]`, up to `CHART_MAX_POINTS.sparkline`. */
+function checkSparklinePoints(points, at, ctx, written, refuse) {
+  const cap = CHART_MAX_POINTS.sparkline;
+  if (points.length > cap) {
+    refuse(cap);
+    return undefined;
+  }
+  if (points.length === 0) {
+    return [];
+  }
+  if (typeof points[0] === "number") {
+    const out = [];
+    for (const [i, value] of points.entries()) {
+      if (typeof value !== "number" || !Number.isFinite(value)) {
+        ctx.fail(
+          at + pointer(i),
+          "a sparkline point is a finite number",
+          "send plain numbers like [9800, 10400, 12480] or { label, value } records",
+        );
+        return undefined;
+      }
+      out.push(value);
+    }
+    return out;
+  }
+  if (isPlainObject(points[0])) {
+    const out = [];
+    for (const [i, point] of points.entries()) {
+      const checked = checkChartPoint(point, at + pointer(i), ctx, written, "points");
+      if (checked === undefined) {
+        return undefined;
+      }
+      out.push(checked);
+    }
+    return out;
+  }
+  ctx.fail(
+    at + pointer(0),
+    "a sparkline point is a finite number or { label, value }",
+    "send plain numbers like [9800, 10400, 12480] or { label, value } records",
+  );
+  return undefined;
+}
+
 /**
- * A Chart's literals (DECISIONS 92): its written points against its kind (the kind's cap, each point, a bar's own
- * label) and a written highlight naming one of them. A second series (lanes/chart.md, "Second series"): only on a
- * line, named by `series` exactly when `compare` is given, and written compare points held as points are, at the
- * line's cap, each under a label of written points in their order. Bound lists are the data's, held to the same rules
- * by `checkBoundLists` when the card is shown or patched.
- *
- * It runs even when a prop of the Chart failed its own check, and reports every rule broken, so one refusal names all
- * that is wrong with the call (live check 2026-10-12, R46: a series written as objects and a second series on bars took
- * two refusals). `given(key)` says whether the call wrote a prop at all: one written but refused is absent from `out`,
- * and is neither checked again nor reported missing.
+ * A Chart's literals (DECISIONS 92; D-1204): checks all five kinds (`bar`, `line`, `groupedBar`, `stackedBar`,
+ * `sparkline`), including written points against kind caps, highlight matching, multi-series `series`/`values`,
+ * `compare` restrictions, and `tone` restrictions. Runs even when a prop failed its own check so one refusal names
+ * every fault at once.
  */
 function checkChartLiterals(out, propAt, ctx, given) {
   if (!CHART_KINDS.includes(out.kind)) {
@@ -3132,6 +4081,98 @@ function checkChartLiterals(out, propAt, ctx, given) {
     return true;
   }
   let ok = true;
+
+  if (out.kind === "sparkline") {
+    if (given("compare")) {
+      ctx.fail(propAt("compare"), "a sparkline does not take compare", CHART_SPARKLINE_HINT);
+      ok = false;
+    }
+    if (given("series")) {
+      ctx.fail(propAt("series"), "a sparkline does not take series", CHART_SPARKLINE_HINT);
+      ok = false;
+    }
+    if (given("highlight")) {
+      ctx.fail(propAt("highlight"), "a sparkline does not take highlight", CHART_SPARKLINE_HINT);
+      ok = false;
+    }
+    if (Array.isArray(out.points)) {
+      const points = checkSparklinePoints(out.points, propAt("points"), ctx, true, (cap) =>
+        ctx.fail(
+          propAt("points"),
+          `at most ${cap} points on a sparkline chart (got ${out.points.length})`,
+          listCapHint("Chart", "points", out),
+        ),
+      );
+      if (points === undefined) {
+        ok = false;
+      } else {
+        out.points = points;
+      }
+    }
+    return ok;
+  }
+
+  if (out.kind === "groupedBar" || out.kind === "stackedBar") {
+    if (given("compare")) {
+      ctx.fail(
+        propAt("compare"),
+        `${out.kind} does not take compare`,
+        "put each series in points[].values with series naming them",
+      );
+      ok = false;
+    }
+    if (given("tone")) {
+      ctx.fail(
+        propAt("tone"),
+        `tone is not used on ${out.kind}`,
+        "groupedBar and stackedBar assign colours per series from the series palette; leave tone out",
+      );
+      ok = false;
+    }
+    let seriesLen = null;
+    if (!given("series")) {
+      ctx.fail(propAt("series"), `${out.kind} needs series names for the legend`, CHART_MULTI_SERIES_HINT);
+      ok = false;
+    } else if (Array.isArray(out.series)) {
+      const checkedSeries = checkChartSeries(out.series, out.kind, propAt("series"), ctx);
+      if (checkedSeries === undefined) {
+        ok = false;
+      } else {
+        out.series = checkedSeries;
+        seriesLen = checkedSeries.length;
+      }
+    }
+    if (Array.isArray(out.points)) {
+      const points = checkMultiSeriesPoints(out.points, out.kind, seriesLen, propAt("points"), ctx, true, (cap) =>
+        ctx.fail(
+          propAt("points"),
+          `at most ${cap} points on a ${out.kind} chart (got ${out.points.length})`,
+          listCapHint("Chart", "points", out),
+        ),
+      );
+      if (points === undefined) {
+        ok = false;
+      } else {
+        out.points = points;
+        const marked = chartText(out.highlight);
+        if (typeof out.highlight === "string" && marked && !points.some((point) => chartText(point.label) === marked)) {
+          const hint = nearest(
+            marked,
+            points.map((point) => point.label),
+          );
+          ctx.fail(
+            propAt("highlight"),
+            `no point is labelled ${marked}`,
+            hint ? `did you mean ${hint}?` : "the label of the point to mark, as written in points",
+          );
+          ok = false;
+        }
+      }
+    }
+    return ok;
+  }
+
+  // Existing `bar` and `line` kinds (100% backward-compatible).
   let points;
   if (Array.isArray(out.points)) {
     points = checkChartPoints(out.points, out.kind, propAt("points"), ctx, true, (cap) =>
@@ -3180,6 +4221,14 @@ function checkChartLiterals(out, propAt, ctx, given) {
     );
     ok = false;
   }
+  if (out.kind === "line" && Array.isArray(out.series)) {
+    const checkedSeries = checkChartSeries(out.series, "line", propAt("series"), ctx);
+    if (checkedSeries === undefined) {
+      ok = false;
+    } else {
+      out.series = checkedSeries;
+    }
+  }
   if (Array.isArray(out.compare)) {
     const compare = checkChartPoints(
       out.compare,
@@ -3202,6 +4251,682 @@ function checkChartLiterals(out, propAt, ctx, given) {
       return false;
     }
     out.compare = compare;
+  }
+  return ok;
+}
+
+// ── OrgChart, Flow, Timeline, Meter literal & shared validators (T-1204) ───
+
+const ORG_CHART_NODE_KEYS = Object.freeze(["title", "subtitle", "note", "badge", "tone", "children"]);
+const ORG_CHART_EXAMPLE = '{ "title": "CEO", "subtitle": "Executive", "children": [{ "title": "Engineering" }] }';
+
+/**
+ * Validate one OrgChart node recursively, written or bound: strict key allow-list (`title`, `subtitle`, `note`,
+ * `badge`, `tone`, `children`), max depth 4, max 30 total nodes, max 12 direct children per parent, badge <= 24 chars.
+ */
+function checkOrgChartNode(node, at, ctx, written, depth, state) {
+  if (!isPlainObject(node)) {
+    ctx.fail(at, "an OrgChart node is { title, subtitle?, note?, badge?, tone?, children? }", ORG_CHART_EXAMPLE);
+    return undefined;
+  }
+  for (const key of Object.keys(node)) {
+    if (PROTOTYPE_KEYS.has(key) || !ORG_CHART_NODE_KEYS.includes(key)) {
+      const hint = PROTOTYPE_KEYS.has(key) ? undefined : nearest(key, ORG_CHART_NODE_KEYS);
+      ctx.fail(
+        at + pointer(key),
+        `an OrgChart node has no ${key}`,
+        hint ? `did you mean ${hint}?` : `allowed keys: ${ORG_CHART_NODE_KEYS.join(", ")}`,
+      );
+      return undefined;
+    }
+    if (written && (isBinding(node[key]) || isCall(node[key]))) {
+      ctx.fail(
+        at + pointer(key),
+        "an OrgChart node takes literal fields here",
+        'bind the whole root instead: "root": { "path": "/org" }',
+      );
+      return undefined;
+    }
+  }
+  if (typeof node.title !== "string" || !node.title.trim()) {
+    ctx.fail(at + pointer("title"), "an OrgChart node needs a non-empty title", ORG_CHART_EXAMPLE);
+    return undefined;
+  }
+  if (!checkString(node.title, at + pointer("title"), LIMITS.maxLabelChars, ctx)) {
+    ctx.errors[ctx.errors.length - 1].hint ??=
+      "Shorten the label; put long explanations in a Text block beneath the chart.";
+    return undefined;
+  }
+  const out = { title: node.title };
+  for (const field of ["subtitle", "note"]) {
+    if (node[field] !== undefined) {
+      if (!checkString(node[field], at + pointer(field), LIMITS.maxLabelChars, ctx)) {
+        ctx.errors[ctx.errors.length - 1].hint ??=
+          "Shorten the label; put long explanations in a Text block beneath the chart.";
+        return undefined;
+      }
+      out[field] = node[field];
+    }
+  }
+  if (node.badge !== undefined) {
+    if (!checkString(node.badge, at + pointer("badge"), ORG_CHART_BADGE_MAX_CHARS, ctx)) {
+      ctx.errors[ctx.errors.length - 1].hint ??= 'Keep badges to a word or short count ("Lead", "24").';
+      return undefined;
+    }
+    out.badge = node.badge;
+  }
+  if (node.tone !== undefined) {
+    if (!TONES.includes(node.tone)) {
+      const hint = typeof node.tone === "string" ? nearest(node.tone, TONES) : null;
+      ctx.fail(
+        at + pointer("tone"),
+        `tone must be one of ${TONES.join(", ")}`,
+        hint ? `did you mean ${hint}?` : undefined,
+      );
+      return undefined;
+    }
+    out.tone = node.tone;
+  }
+  state.count += 1;
+  if (state.count > ORG_CHART_MAX_NODES) {
+    ctx.fail(
+      state.rootAt,
+      `at most ${ORG_CHART_MAX_NODES} nodes in an OrgChart`,
+      'Summarise lower levels (e.g. a team node with "6 engineers") or split by group.',
+    );
+    return undefined;
+  }
+  if (node.children !== undefined) {
+    const childrenAt = at + pointer("children");
+    if (!Array.isArray(node.children)) {
+      ctx.fail(childrenAt, "children must be an array of OrgChart nodes", ORG_CHART_EXAMPLE);
+      return undefined;
+    }
+    if (node.children.length > ORG_CHART_MAX_CHILDREN) {
+      ctx.fail(
+        childrenAt,
+        `at most ${ORG_CHART_MAX_CHILDREN} direct children per node (got ${node.children.length})`,
+        "Group children under intermediate nodes or use sections / Table.",
+      );
+      return undefined;
+    }
+    if (node.children.length > 0 && depth >= ORG_CHART_MAX_DEPTH) {
+      ctx.fail(
+        childrenAt,
+        `OrgChart nests at most ${ORG_CHART_MAX_DEPTH} levels deep`,
+        "Split deeper trees into one OrgChart per division or use sections / Tabs.",
+      );
+      return undefined;
+    }
+    const children = [];
+    for (const [i, child] of node.children.entries()) {
+      const checked = checkOrgChartNode(child, childrenAt + pointer(i), ctx, written, depth + 1, state);
+      if (checked === undefined) {
+        return undefined;
+      }
+      children.push(checked);
+    }
+    out.children = children;
+  }
+  return out;
+}
+
+function checkOrgChartLiterals(out, propAt, ctx) {
+  if (!isPlainObject(out.root) || isBinding(out.root)) {
+    return true;
+  }
+  const checked = checkOrgChartNode(out.root, propAt("root"), ctx, true, 1, { count: 0, rootAt: propAt("root") });
+  if (checked === undefined) {
+    return false;
+  }
+  out.root = checked;
+  return true;
+}
+
+const FLOW_NODES_EXAMPLE = '[{ "id": "draft", "label": "Draft" }, { "id": "review", "label": "Review" }]';
+const FLOW_EDGES_EXAMPLE = '[{ "from": "draft", "to": "review", "label": "Submit" }]';
+const FLOW_NODE_KEYS = Object.freeze(["id", "label", "sublabel", "tone", "status", "icon"]);
+const FLOW_EDGE_KEYS = Object.freeze(["from", "to", "label", "tone", "style"]);
+
+function checkFlowNodes(nodes, at, ctx, written, refuse) {
+  if (nodes.length > FLOW_MAX_NODES) {
+    refuse(FLOW_MAX_NODES);
+    return undefined;
+  }
+  const out = [];
+  const seen = new Map();
+  for (const [i, node] of nodes.entries()) {
+    const nodeAt = at + pointer(i);
+    if (!isPlainObject(node)) {
+      ctx.fail(nodeAt, "a Flow node is { id, label, sublabel?, tone?, status?, icon? }", FLOW_NODES_EXAMPLE);
+      return undefined;
+    }
+    for (const key of Object.keys(node)) {
+      if (PROTOTYPE_KEYS.has(key)) {
+        ctx.fail(nodeAt + pointer(key), `a Flow node has no ${key}`);
+        return undefined;
+      }
+      if (written) {
+        if (!FLOW_NODE_KEYS.includes(key)) {
+          const hint = nearest(key, FLOW_NODE_KEYS);
+          ctx.fail(
+            nodeAt + pointer(key),
+            `a Flow node has no ${key}`,
+            hint ? `did you mean ${hint}?` : `one of ${FLOW_NODE_KEYS.join(", ")}`,
+          );
+          return undefined;
+        }
+        if (isBinding(node[key]) || isCall(node[key])) {
+          ctx.fail(
+            nodeAt + pointer(key),
+            "a Flow node takes literal fields here",
+            'bind the whole nodes list instead: "nodes": { "path": "/nodes" }',
+          );
+          return undefined;
+        }
+      }
+    }
+    if (typeof node.id !== "string" || !FLOW_NODE_ID_PATTERN.test(node.id) || PROTOTYPE_KEYS.has(node.id)) {
+      ctx.fail(
+        nodeAt + pointer("id"),
+        "a Flow node id must match /^[A-Za-z0-9_-]{1,32}$/",
+        'use a short identifier such as "draft" or "step_1"',
+      );
+      return undefined;
+    }
+    if (seen.has(node.id)) {
+      ctx.fail(
+        nodeAt + pointer("id"),
+        `duplicate node id "${node.id}" (also node ${seen.get(node.id)})`,
+        "give each node a unique id",
+      );
+      return undefined;
+    }
+    seen.set(node.id, i);
+    if (typeof node.label !== "string" || !node.label.trim()) {
+      ctx.fail(nodeAt + pointer("label"), "a Flow node needs a non-empty label", FLOW_NODES_EXAMPLE);
+      return undefined;
+    }
+    if (!checkString(node.label, nodeAt + pointer("label"), FLOW_NODE_LABEL_MAX_CHARS, ctx)) {
+      return undefined;
+    }
+    const clean = { id: node.id, label: node.label };
+    if (node.sublabel !== undefined) {
+      if (!checkString(node.sublabel, nodeAt + pointer("sublabel"), FLOW_NODE_SUBLABEL_MAX_CHARS, ctx)) {
+        return undefined;
+      }
+      clean.sublabel = node.sublabel;
+    }
+    if (node.tone !== undefined) {
+      if (!TONES.includes(node.tone)) {
+        const hint = typeof node.tone === "string" ? nearest(node.tone, TONES) : null;
+        ctx.fail(
+          nodeAt + pointer("tone"),
+          `tone must be one of ${TONES.join(", ")}`,
+          hint ? `did you mean ${hint}?` : undefined,
+        );
+        return undefined;
+      }
+      clean.tone = node.tone;
+    }
+    if (node.status !== undefined) {
+      if (!FLOW_NODE_STATUSES.includes(node.status)) {
+        const hint = typeof node.status === "string" ? nearest(node.status, FLOW_NODE_STATUSES) : null;
+        ctx.fail(
+          nodeAt + pointer("status"),
+          `status must be one of ${FLOW_NODE_STATUSES.join(", ")}`,
+          hint ? `did you mean ${hint}?` : undefined,
+        );
+        return undefined;
+      }
+      clean.status = node.status;
+    }
+    if (node.icon !== undefined) {
+      if (typeof node.icon !== "string" || !ICONS.includes(node.icon)) {
+        const reserved = typeof node.icon === "string" && RESERVED_ICONS.includes(node.icon);
+        const hint = reserved ? "that icon is reserved for Player One's own chrome; pick another" : iconHint(node.icon);
+        ctx.fail(
+          nodeAt + pointer("icon"),
+          reserved ? `icon "${node.icon}" is reserved` : `unknown icon "${String(node.icon)}"`,
+          reserved ? hint : hint ? `did you mean ${hint}?` : "one of the catalogue icons",
+        );
+        return undefined;
+      }
+      clean.icon = node.icon;
+    }
+    out.push(written ? clean : node);
+  }
+  return out;
+}
+
+function checkFlowEdges(edges, nodeIds, at, ctx, written, refuse) {
+  if (edges.length > FLOW_MAX_EDGES) {
+    refuse(FLOW_MAX_EDGES);
+    return undefined;
+  }
+  const idList = nodeIds ? [...nodeIds] : [];
+  const seen = new Set();
+  const out = [];
+  for (const [i, edge] of edges.entries()) {
+    const edgeAt = at + pointer(i);
+    if (!isPlainObject(edge)) {
+      ctx.fail(edgeAt, "a Flow edge is { from, to, label?, tone?, style? }", FLOW_EDGES_EXAMPLE);
+      return undefined;
+    }
+    for (const key of Object.keys(edge)) {
+      if (PROTOTYPE_KEYS.has(key)) {
+        ctx.fail(edgeAt + pointer(key), `a Flow edge has no ${key}`);
+        return undefined;
+      }
+      if (written) {
+        if (!FLOW_EDGE_KEYS.includes(key)) {
+          const hint = nearest(key, FLOW_EDGE_KEYS);
+          ctx.fail(
+            edgeAt + pointer(key),
+            `a Flow edge has no ${key}`,
+            hint ? `did you mean ${hint}?` : `one of ${FLOW_EDGE_KEYS.join(", ")}`,
+          );
+          return undefined;
+        }
+        if (isBinding(edge[key]) || isCall(edge[key])) {
+          ctx.fail(
+            edgeAt + pointer(key),
+            "a Flow edge takes literal fields here",
+            'bind the whole edges list instead: "edges": { "path": "/edges" }',
+          );
+          return undefined;
+        }
+      }
+    }
+    if (typeof edge.from !== "string" || !edge.from) {
+      ctx.fail(edgeAt + pointer("from"), "a Flow edge needs from naming a node id", FLOW_EDGES_EXAMPLE);
+      return undefined;
+    }
+    if (typeof edge.to !== "string" || !edge.to) {
+      ctx.fail(edgeAt + pointer("to"), "a Flow edge needs to naming a node id", FLOW_EDGES_EXAMPLE);
+      return undefined;
+    }
+    if (nodeIds && !nodeIds.has(edge.from)) {
+      const guess = nearest(edge.from, idList);
+      ctx.fail(
+        edgeAt + pointer("from"),
+        `no node has id "${edge.from}"`,
+        guess ? `did you mean "${guess}"?` : `declared node ids: ${idList.join(", ") || "none"}`,
+      );
+      return undefined;
+    }
+    if (nodeIds && !nodeIds.has(edge.to)) {
+      const guess = nearest(edge.to, idList);
+      ctx.fail(
+        edgeAt + pointer("to"),
+        `no node has id "${edge.to}"`,
+        guess ? `did you mean "${guess}"?` : `declared node ids: ${idList.join(", ") || "none"}`,
+      );
+      return undefined;
+    }
+    if (edge.from === edge.to) {
+      ctx.fail(edgeAt + pointer("to"), "a step cannot arrow to itself", "connect to a different stage id");
+      return undefined;
+    }
+    const clean = { from: edge.from, to: edge.to };
+    if (edge.label !== undefined) {
+      if (!checkString(edge.label, edgeAt + pointer("label"), FLOW_EDGE_LABEL_MAX_CHARS, ctx)) {
+        return undefined;
+      }
+      clean.label = edge.label;
+    }
+    if (edge.tone !== undefined) {
+      if (!TONES.includes(edge.tone)) {
+        const hint = typeof edge.tone === "string" ? nearest(edge.tone, TONES) : null;
+        ctx.fail(
+          edgeAt + pointer("tone"),
+          `tone must be one of ${TONES.join(", ")}`,
+          hint ? `did you mean ${hint}?` : undefined,
+        );
+        return undefined;
+      }
+      clean.tone = edge.tone;
+    }
+    if (edge.style !== undefined) {
+      if (!FLOW_EDGE_STYLES.includes(edge.style)) {
+        const hint = typeof edge.style === "string" ? nearest(edge.style, FLOW_EDGE_STYLES) : null;
+        ctx.fail(
+          edgeAt + pointer("style"),
+          `style must be one of ${FLOW_EDGE_STYLES.join(", ")}`,
+          hint ? `did you mean ${hint}?` : undefined,
+        );
+        return undefined;
+      }
+      clean.style = edge.style;
+    }
+    const normLabel = cleanLine(edge.label);
+    const dedupeKey = `${edge.from}\u0000${edge.to}\u0000${normLabel}`;
+    if (seen.has(dedupeKey)) {
+      ctx.fail(
+        edgeAt,
+        `duplicate edge from "${edge.from}" to "${edge.to}"`,
+        "give each transition a distinct target or label",
+      );
+      return undefined;
+    }
+    seen.add(dedupeKey);
+    out.push(written ? clean : edge);
+  }
+  return out;
+}
+
+function checkFlowLiterals(out, propAt, ctx) {
+  let ok = true;
+  let nodeIds = null;
+  if (Array.isArray(out.nodes)) {
+    const checked = checkFlowNodes(out.nodes, propAt("nodes"), ctx, true, (cap) =>
+      ctx.fail(
+        propAt("nodes"),
+        `at most ${cap} nodes in a Flow (got ${out.nodes.length})`,
+        LIST_CAP_HINTS["Flow.nodes"],
+      ),
+    );
+    if (checked === undefined) {
+      ok = false;
+    } else {
+      out.nodes = checked;
+      nodeIds = new Set(checked.map((node) => node.id));
+    }
+  }
+  if (Array.isArray(out.edges)) {
+    const checked = checkFlowEdges(out.edges, nodeIds, propAt("edges"), ctx, true, (cap) =>
+      ctx.fail(
+        propAt("edges"),
+        `at most ${cap} edges in a Flow (got ${out.edges.length})`,
+        LIST_CAP_HINTS["Flow.edges"],
+      ),
+    );
+    if (checked === undefined) {
+      ok = false;
+    } else {
+      out.edges = checked;
+    }
+  }
+  return ok;
+}
+
+const TIMELINE_ROWS_EXAMPLE = '[{ "label": "Design", "start": "2026-12-04", "end": "2026-12-08", "progress": 0.5 }]';
+const TIMELINE_MILESTONES_EXAMPLE = '[{ "label": "Launch", "at": "2026-12-16", "tone": "success" }]';
+const TIMELINE_COORD_HINT = 'use ISO date "2026-12-11" or numeric offsets with unit';
+const TIMELINE_MIX_HINT =
+  "use either ISO dates (YYYY-MM-DD) or non-negative numbers with unit across the whole Timeline";
+const TIMELINE_PROGRESS_HINT = "a share from 0 to 1, such as 0.6 for 60% done; 60 is 0.6";
+const TIMELINE_ROW_KEYS = Object.freeze([
+  "label",
+  "sublabel",
+  "group",
+  "start",
+  "end",
+  "progress",
+  "tone",
+  "milestone",
+]);
+const TIMELINE_MILESTONE_KEYS = Object.freeze(["label", "at", "tone"]);
+
+function checkTimelineCoord(value, at, ctx, state, allowNumericString = false) {
+  const parsed = parseTimelineCoord(value, allowNumericString);
+  if (!parsed) {
+    ctx.fail(at, "invalid Timeline date or offset", TIMELINE_COORD_HINT);
+    return null;
+  }
+  if (state.mode !== null && parsed.mode !== state.mode) {
+    ctx.fail(at, "Timeline cannot mix ISO dates and numeric offsets", TIMELINE_MIX_HINT);
+    return null;
+  }
+  state.mode = parsed.mode;
+  return parsed;
+}
+
+function checkTimelineRows(rows, at, ctx, written, state, refuse) {
+  if (rows.length > TIMELINE_MAX_ROWS) {
+    refuse(TIMELINE_MAX_ROWS);
+    return undefined;
+  }
+  const out = [];
+  for (const [i, row] of rows.entries()) {
+    const rowAt = at + pointer(i);
+    if (!isPlainObject(row)) {
+      ctx.fail(rowAt, "a Timeline row is { label, start, end?, progress?, tone?, milestone? }", TIMELINE_ROWS_EXAMPLE);
+      return undefined;
+    }
+    for (const key of Object.keys(row)) {
+      if (PROTOTYPE_KEYS.has(key)) {
+        ctx.fail(rowAt + pointer(key), `a Timeline row has no ${key}`);
+        return undefined;
+      }
+      if (written) {
+        if (!TIMELINE_ROW_KEYS.includes(key)) {
+          const hint = nearest(key, TIMELINE_ROW_KEYS);
+          ctx.fail(
+            rowAt + pointer(key),
+            `a Timeline row has no ${key}`,
+            hint ? `did you mean ${hint}?` : `one of ${TIMELINE_ROW_KEYS.join(", ")}`,
+          );
+          return undefined;
+        }
+        if (isBinding(row[key]) || isCall(row[key])) {
+          ctx.fail(
+            rowAt + pointer(key),
+            "a Timeline row takes literal fields here",
+            'bind the whole rows list instead: "rows": { "path": "/rows" }',
+          );
+          return undefined;
+        }
+      }
+    }
+    if (typeof row.label !== "string" || !row.label.trim()) {
+      ctx.fail(rowAt + pointer("label"), "a Timeline row needs a non-empty label", TIMELINE_ROWS_EXAMPLE);
+      return undefined;
+    }
+    if (!checkString(row.label, rowAt + pointer("label"), TIMELINE_LABEL_MAX_CHARS, ctx)) {
+      return undefined;
+    }
+    const clean = { label: row.label };
+    if (row.sublabel !== undefined) {
+      if (!checkString(row.sublabel, rowAt + pointer("sublabel"), TIMELINE_SUBLABEL_MAX_CHARS, ctx)) {
+        return undefined;
+      }
+      clean.sublabel = row.sublabel;
+    }
+    if (row.group !== undefined) {
+      if (!checkString(row.group, rowAt + pointer("group"), TIMELINE_GROUP_MAX_CHARS, ctx)) {
+        return undefined;
+      }
+      clean.group = row.group;
+    }
+    if (row.milestone !== undefined) {
+      if (typeof row.milestone !== "boolean") {
+        ctx.fail(rowAt + pointer("milestone"), "milestone must be true or false");
+        return undefined;
+      }
+      clean.milestone = row.milestone;
+    }
+    const isMilestone = row.milestone === true;
+    const start = checkTimelineCoord(row.start, rowAt + pointer("start"), ctx, state, false);
+    if (!start) {
+      return undefined;
+    }
+    clean.start = row.start;
+    if (row.end === undefined) {
+      if (!isMilestone) {
+        ctx.fail(
+          rowAt + pointer("end"),
+          "a Timeline bar row needs end (or set milestone: true)",
+          TIMELINE_ROWS_EXAMPLE,
+        );
+        return undefined;
+      }
+    } else {
+      const end = checkTimelineCoord(row.end, rowAt + pointer("end"), ctx, state, false);
+      if (!end) {
+        return undefined;
+      }
+      if (isMilestone) {
+        if (end.value !== start.value) {
+          ctx.fail(rowAt + pointer("end"), "a milestone row's end, if given, must equal start");
+          return undefined;
+        }
+      } else if (end.value < start.value) {
+        ctx.fail(rowAt + pointer("end"), "end must be on or after start");
+        return undefined;
+      }
+      clean.end = row.end;
+    }
+    if (row.progress !== undefined) {
+      if (typeof row.progress !== "number" || !Number.isFinite(row.progress) || row.progress < 0 || row.progress > 1) {
+        ctx.fail(
+          rowAt + pointer("progress"),
+          `progress is a share from 0 to 1 (got ${String(row.progress)})`,
+          TIMELINE_PROGRESS_HINT,
+        );
+        return undefined;
+      }
+      clean.progress = row.progress;
+    }
+    if (row.tone !== undefined) {
+      if (!TONES.includes(row.tone)) {
+        const hint = typeof row.tone === "string" ? nearest(row.tone, TONES) : null;
+        ctx.fail(
+          rowAt + pointer("tone"),
+          `tone must be one of ${TONES.join(", ")}`,
+          hint ? `did you mean ${hint}?` : undefined,
+        );
+        return undefined;
+      }
+      clean.tone = row.tone;
+    }
+    out.push(written ? clean : row);
+  }
+  return out;
+}
+
+function checkTimelineMilestones(milestones, at, ctx, written, state, refuse) {
+  if (milestones.length > TIMELINE_MAX_MILESTONES) {
+    refuse(TIMELINE_MAX_MILESTONES);
+    return undefined;
+  }
+  const out = [];
+  for (const [i, ms] of milestones.entries()) {
+    const msAt = at + pointer(i);
+    if (!isPlainObject(ms)) {
+      ctx.fail(msAt, "a Timeline milestone is { label, at, tone? }", TIMELINE_MILESTONES_EXAMPLE);
+      return undefined;
+    }
+    for (const key of Object.keys(ms)) {
+      if (PROTOTYPE_KEYS.has(key)) {
+        ctx.fail(msAt + pointer(key), `a Timeline milestone has no ${key}`);
+        return undefined;
+      }
+      if (written) {
+        if (!TIMELINE_MILESTONE_KEYS.includes(key)) {
+          const hint = nearest(key, TIMELINE_MILESTONE_KEYS);
+          ctx.fail(
+            msAt + pointer(key),
+            `a Timeline milestone has no ${key}`,
+            hint ? `did you mean ${hint}?` : `one of ${TIMELINE_MILESTONE_KEYS.join(", ")}`,
+          );
+          return undefined;
+        }
+        if (isBinding(ms[key]) || isCall(ms[key])) {
+          ctx.fail(
+            msAt + pointer(key),
+            "a Timeline milestone takes literal fields here",
+            'bind the whole milestones list instead: "milestones": { "path": "/milestones" }',
+          );
+          return undefined;
+        }
+      }
+    }
+    if (typeof ms.label !== "string" || !ms.label.trim()) {
+      ctx.fail(msAt + pointer("label"), "a Timeline milestone needs a non-empty label", TIMELINE_MILESTONES_EXAMPLE);
+      return undefined;
+    }
+    if (!checkString(ms.label, msAt + pointer("label"), TIMELINE_MILESTONE_LABEL_MAX_CHARS, ctx)) {
+      return undefined;
+    }
+    const atCoord = checkTimelineCoord(ms.at, msAt + pointer("at"), ctx, state, false);
+    if (!atCoord) {
+      return undefined;
+    }
+    const clean = { label: ms.label, at: ms.at };
+    if (ms.tone !== undefined) {
+      if (!TONES.includes(ms.tone)) {
+        const hint = typeof ms.tone === "string" ? nearest(ms.tone, TONES) : null;
+        ctx.fail(
+          msAt + pointer("tone"),
+          `tone must be one of ${TONES.join(", ")}`,
+          hint ? `did you mean ${hint}?` : undefined,
+        );
+        return undefined;
+      }
+      clean.tone = ms.tone;
+    }
+    out.push(written ? clean : ms);
+  }
+  return out;
+}
+
+function checkTimelineLiterals(out, propAt, ctx) {
+  const state = { mode: null };
+  let ok = true;
+  if (Array.isArray(out.rows)) {
+    const checked = checkTimelineRows(out.rows, propAt("rows"), ctx, true, state, (cap) =>
+      ctx.fail(
+        propAt("rows"),
+        `at most ${cap} rows in a Timeline (got ${out.rows.length})`,
+        LIST_CAP_HINTS["Timeline.rows"],
+      ),
+    );
+    if (checked === undefined) {
+      ok = false;
+    } else {
+      out.rows = checked;
+    }
+  }
+  if (Array.isArray(out.milestones)) {
+    const checked = checkTimelineMilestones(out.milestones, propAt("milestones"), ctx, true, state, (cap) =>
+      ctx.fail(
+        propAt("milestones"),
+        `at most ${cap} milestones in a Timeline (got ${out.milestones.length})`,
+        LIST_CAP_HINTS["Timeline.milestones"],
+      ),
+    );
+    if (checked === undefined) {
+      ok = false;
+    } else {
+      out.milestones = checked;
+    }
+  }
+  if (typeof out.today === "string") {
+    if (!checkTimelineCoord(out.today, propAt("today"), ctx, state, true)) {
+      ok = false;
+    }
+  }
+  return ok;
+}
+
+function checkMeterLiterals(out, propAt, ctx) {
+  let ok = true;
+  if (typeof out.value === "number" && out.value < 0) {
+    ctx.fail(
+      propAt("value"),
+      `a Meter value is 0 or more (got ${out.value})`,
+      "a Meter value is 0 or more; show negative changes in a Badge or Chart",
+    );
+    ok = false;
+  }
+  if (typeof out.max === "number" && out.max <= 0) {
+    ctx.fail(propAt("max"), `Meter max must be greater than 0 (got ${out.max})`, PROP_HINTS["Meter.max"]);
+    ok = false;
+  }
+  if (typeof out.target === "number" && out.target <= 0) {
+    ctx.fail(propAt("target"), `Meter target must be greater than 0 (got ${out.target})`);
+    ok = false;
   }
   return ok;
 }
@@ -4027,9 +5752,21 @@ function checkProps(component, spec, ctx, actions, generated) {
     failed = true;
   }
 
-  // A Chart's written points against its kind, its highlight and its second series (DECISIONS 92), checked even after
-  // a prop of it failed, so one refusal names everything wrong with it (live check 2026-10-12, R46).
+  // A Chart's written points against its kind, its highlight and its second series (DECISIONS 92; D-1204), checked even
+  // after a prop of it failed, so one refusal names everything wrong with it (live check 2026-10-12, R46).
   if (name === "Chart" && !checkChartLiterals(out, propAt, ctx, (key) => component.raw[key] !== undefined)) {
+    failed = true;
+  }
+  if (!failed && name === "OrgChart" && !checkOrgChartLiterals(out, propAt, ctx)) {
+    failed = true;
+  }
+  if (!failed && name === "Flow" && !checkFlowLiterals(out, propAt, ctx)) {
+    failed = true;
+  }
+  if (!failed && name === "Timeline" && !checkTimelineLiterals(out, propAt, ctx)) {
+    failed = true;
+  }
+  if (!failed && name === "Meter" && !checkMeterLiterals(out, propAt, ctx)) {
     failed = true;
   }
 
@@ -4935,14 +6672,57 @@ function renderedNodes(card, data, onList) {
         }
       }
     }
-    // A Table's rows (DECISIONS 86), each a node it draws, written or bound, up to the rows' cap; a Chart's points
-    // likewise (DECISIONS 92), a bar or a point each, up to its kind's cap, and a line's second series' points.
+    // A Table's rows (DECISIONS 86), a Chart's points & compare (DECISIONS 92; D-1204), a Flow's nodes & edges,
+    // a Timeline's rows & milestones, and an OrgChart's recursive nodes (D-1204) all count toward maxRenderedNodes.
     if (component.component === "Table" || component.component === "Chart") {
       for (const prop of component.component === "Table" ? ["rows"] : ["points", "compare"]) {
         const list = isBinding(component[prop]) ? resolvePath(component[prop].path, model, scope) : component[prop];
         if (Array.isArray(list)) {
           total += Math.min(list.length, listCap(component.component, prop, component));
         }
+      }
+    } else if (component.component === "Flow") {
+      for (const prop of ["nodes", "edges"]) {
+        const list = isBinding(component[prop]) ? resolvePath(component[prop].path, model, scope) : component[prop];
+        if (Array.isArray(list)) {
+          total += Math.min(list.length, listCap("Flow", prop, component));
+        }
+      }
+    } else if (component.component === "Timeline") {
+      for (const prop of ["rows", "milestones"]) {
+        const list = isBinding(component[prop]) ? resolvePath(component[prop].path, model, scope) : component[prop];
+        if (Array.isArray(list)) {
+          total += Math.min(list.length, listCap("Timeline", prop, component));
+        }
+      }
+    } else if (component.component === "OrgChart") {
+      const rootNode = isBinding(component.root) ? resolvePath(component.root.path, model, scope) : component.root;
+      if (isPlainObject(rootNode)) {
+        const seenNodes = new WeakSet();
+        let orgCount = 0;
+        const walkOrg = (node, nodeDepth) => {
+          if (
+            !isPlainObject(node) ||
+            nodeDepth > ORG_CHART_MAX_DEPTH ||
+            orgCount >= ORG_CHART_MAX_NODES ||
+            seenNodes.has(node) ||
+            over()
+          ) {
+            return;
+          }
+          seenNodes.add(node);
+          orgCount += 1;
+          total += 1;
+          if (Array.isArray(node.children)) {
+            for (const child of node.children) {
+              if (orgCount >= ORG_CHART_MAX_NODES || over()) {
+                break;
+              }
+              walkOrg(child, nodeDepth + 1);
+            }
+          }
+        };
+        walkOrg(rootNode, 1);
       }
     }
   };
@@ -4980,9 +6760,18 @@ const LIST_CAP_HINTS = /* @__PURE__ */ (() =>
     "Table.rows":
       "split the rows by group, a Table under each heading (a month, a division), or show the ones that matter and say in the summary how many more there are",
     "Table.columns": "keep the columns that decide and leave the rest out, or split the table in two under headings",
-    // A Chart's points (DECISIONS 92), by the kind whose cap was passed.
+    // A Chart's points & series (DECISIONS 92; D-1204), by the kind whose cap was passed.
     "Chart.bar": "keep the bars that matter and sum the rest into one, or show every row in a Table",
     "Chart.line": "take a coarser step (a week a point rather than a day), or split the series into two charts",
+    "Chart.groupedBar": "keep at most 8 categories, or show every row in a Table",
+    "Chart.stackedBar": "keep at most 12 categories, or show every row in a Table",
+    "Chart.sparkline": "downsample to at most 30 points, or use a line chart",
+    "Chart.series": "keep 2 to 4 series on groupedBar or 2 to 5 on stackedBar",
+    // Flow and Timeline caps (T-1204 / D-1204).
+    "Flow.nodes": "group into at most 16 stages, split into phases with Tabs, or use sections",
+    "Flow.edges": "keep at most 28 links; simplify or split the flow across Tabs",
+    "Timeline.rows": "group into at most 24 rows, or split phases across Tabs",
+    "Timeline.milestones": "keep at most 8 schedule milestones; put per-task milestones as rows with milestone: true",
   }))();
 
 /** A list a component repeats one component over (a template child), with no hint of its own above. */
@@ -5017,8 +6806,15 @@ function listCap(name, prop, component) {
   if (spec.kind === "children") {
     return name === "ChoiceCards" ? COMPONENTS.ChoiceCards.props.options.max : LIMITS.maxListItems;
   }
-  if (name === "Chart" && prop === "points" && component?.kind === "bar") {
-    return CHART_MAX_POINTS.bar;
+  if (name === "Chart" && prop === "points" && CHART_KINDS.includes(component?.kind)) {
+    return CHART_MAX_POINTS[component.kind];
+  }
+  if (
+    name === "Chart" &&
+    prop === "series" &&
+    Object.prototype.hasOwnProperty.call(CHART_MAX_SERIES, component?.kind)
+  ) {
+    return CHART_MAX_SERIES[component.kind];
   }
   if (isFileChips(name, component) && (prop === "options" || prop === "value")) {
     return FILE_CHIPS_MAX;
@@ -5041,7 +6837,10 @@ function listSize(name, prop, value) {
 
 function listCapHint(name, prop, component) {
   if (name === "Chart") {
-    return LIST_CAP_HINTS[component?.kind === "bar" ? "Chart.bar" : "Chart.line"];
+    if (prop === "series") {
+      return LIST_CAP_HINTS["Chart.series"];
+    }
+    return LIST_CAP_HINTS[`Chart.${component?.kind}`] ?? LIST_CAP_HINTS["Chart.line"];
   }
   if (isFileChips(name, component)) {
     return LIST_CAP_HINTS["ChoicePicker.files"];
@@ -5105,7 +6904,7 @@ export function checkBoundLists(card, data) {
     const what =
       COMPONENTS[name].props[prop].kind === "children"
         ? `a ${name} repeats a component for`
-        : name === "Chart" && CHART_KINDS.includes(component.kind)
+        : name === "Chart" && prop !== "series" && CHART_KINDS.includes(component.kind)
           ? `a ${component.kind} Chart draws`
           : `a ${name}.${prop} takes`;
     errors.push({
@@ -5208,10 +7007,37 @@ export function checkBoundLists(card, data) {
         errors.push(error);
       }
     }
-    // A Chart's lists in the data (DECISIONS 92): its points and a line's second series, each a list of points it
-    // draws, and the second against the first.
+    // A Chart's lists in the data (DECISIONS 92; D-1204): points, compare, bindable series, and sparkline tone.
     if (name === "Chart" && CHART_KINDS.includes(component.kind) && errors.length < MAX_ERRORS) {
-      const error = chartInData(component, scope, model, refused, components.indexOf(component));
+      const error = checkChartInData(component, scope, model, refused, components.indexOf(component));
+      if (error) {
+        errors.push(error);
+      }
+    }
+    // An OrgChart's bound recursive tree in the data (T-1204 / D-1204).
+    if (name === "OrgChart" && errors.length < MAX_ERRORS) {
+      const error = checkOrgChartInData(component, scope, model, refused);
+      if (error) {
+        errors.push(error);
+      }
+    }
+    // A Flow's nodes and edges in the data (T-1204 / D-1204).
+    if (name === "Flow" && errors.length < MAX_ERRORS) {
+      const error = checkFlowInData(component, scope, model, refused, components.indexOf(component));
+      if (error) {
+        errors.push(error);
+      }
+    }
+    // A Timeline's rows, milestones and today coordinate in the data (T-1204 / D-1204).
+    if (name === "Timeline" && errors.length < MAX_ERRORS) {
+      const error = checkTimelineInData(component, scope, model, refused, components.indexOf(component));
+      if (error) {
+        errors.push(error);
+      }
+    }
+    // A Meter's bound numeric bounds and optional paired omit in the data (T-1204 / D-1204).
+    if (name === "Meter" && errors.length < MAX_ERRORS) {
+      const error = checkMeterInData(component, scope, model, refused);
       if (error) {
         errors.push(error);
       }
@@ -5237,15 +7063,148 @@ export function checkBoundLists(card, data) {
 }
 
 /**
- * A Chart's lists where they sit in the data (DECISIONS 92; lanes/chart.md, "Second series"): bound points, and a
- * line's bound compare, each a list of points the chart draws, held as written ones are (`checkChartPoints`); then the
- * second series against the first (`alignChartCompare`) when either is bound, reported at compare's points, in the data
- * or in the card (`index` is the component's place in it). The counts are `checkBoundLists`' loop's: a list refused
- * there is not read again, and a bound list not in the data yet is nothing to check. Returns the first error, or
+ * One Chart component's bound data check (DECISIONS 92; D-1204): handles `bar`, `line` (including bindable `series`
+ * and `compare` alignment), `groupedBar`, `stackedBar` (series length, non-negative/non-null/non-zero rows), and
+ * `sparkline` (plain numbers or `{ label, value }` points, optional bound `tone`). Returns the first error, or
  * undefined.
  */
-function chartInData(component, scope, model, refused, index) {
+function checkChartInData(component, scope, model, refused, index) {
   const shape = { errors: [], fail: (path, message, hint) => shape.errors.push({ path, message, hint }) };
+  const kind = component.kind;
+
+  if (kind === "sparkline") {
+    if (isBinding(component.points)) {
+      const listPointer = dataPointer(component.points.path, scope);
+      const list = resolvePath(component.points.path, model, scope);
+      if (!refused.has(listPointer) && list !== undefined) {
+        const at = `/data${listPointer}`;
+        if (!Array.isArray(list)) {
+          shape.fail(
+            at,
+            "sparkline points must be a list of numbers or { label, value } records",
+            CHART_POINTS_EXAMPLE,
+          );
+          refused.add(listPointer);
+          return shape.errors[0];
+        }
+        const checked = checkSparklinePoints(list, at, shape, false, (cap) =>
+          shape.fail(
+            at,
+            `at most ${cap} here, the most a sparkline Chart draws (got ${list.length})`,
+            listCapHint("Chart", "points", component),
+          ),
+        );
+        if (checked === undefined) {
+          refused.add(listPointer);
+          return shape.errors[0];
+        }
+      }
+    }
+    if (isBinding(component.tone)) {
+      const tonePointer = dataPointer(component.tone.path, scope);
+      const toneVal = resolvePath(component.tone.path, model, scope);
+      if (!refused.has(tonePointer) && toneVal !== undefined && !TONES.includes(toneVal)) {
+        const hint = typeof toneVal === "string" ? nearest(toneVal, TONES) : null;
+        refused.add(tonePointer);
+        return {
+          path: `/data${tonePointer}`,
+          message: `tone must be one of ${TONES.join(", ")}`,
+          ...(hint ? { hint: `did you mean ${hint}?` } : {}),
+        };
+      }
+    }
+    return undefined;
+  }
+
+  if (kind === "groupedBar" || kind === "stackedBar") {
+    let seriesList = Array.isArray(component.series) ? component.series : undefined;
+    let seriesPointer;
+    if (isBinding(component.series)) {
+      seriesPointer = dataPointer(component.series.path, scope);
+      const rawSeries = resolvePath(component.series.path, model, scope);
+      if (refused.has(seriesPointer)) {
+        return undefined;
+      }
+      if (rawSeries !== undefined) {
+        const checkedSeries = checkChartSeries(rawSeries, kind, `/data${seriesPointer}`, shape);
+        if (checkedSeries === undefined) {
+          refused.add(seriesPointer);
+          return shape.errors[0];
+        }
+        seriesList = checkedSeries;
+      }
+    }
+    let pointsList = Array.isArray(component.points) ? component.points : undefined;
+    let pointsAt = `/components/${index}/points`;
+    let pointsPointer;
+    if (isBinding(component.points)) {
+      pointsPointer = dataPointer(component.points.path, scope);
+      const rawPoints = resolvePath(component.points.path, model, scope);
+      if (refused.has(pointsPointer)) {
+        return undefined;
+      }
+      if (rawPoints === undefined) {
+        return undefined;
+      }
+      pointsAt = `/data${pointsPointer}`;
+      if (!Array.isArray(rawPoints)) {
+        shape.fail(pointsAt, `a ${kind} Chart's points must be a list of { label, values }`, CHART_MULTI_POINT_HINT);
+        refused.add(pointsPointer);
+        return shape.errors[0];
+      }
+      if (rawPoints.length === 0) {
+        return undefined;
+      }
+      pointsList = rawPoints;
+    }
+    if (pointsList && pointsList.length > 0 && seriesList === undefined) {
+      if (seriesPointer) {
+        refused.add(seriesPointer);
+        return {
+          path: `/data${seriesPointer}`,
+          message: `${kind} needs series names in the data`,
+          hint: CHART_MULTI_SERIES_HINT,
+        };
+      }
+      return undefined;
+    }
+    if (pointsList && (isBinding(component.points) || isBinding(component.series))) {
+      const checkedPoints = checkMultiSeriesPoints(
+        pointsList,
+        kind,
+        seriesList ? seriesList.length : null,
+        pointsAt,
+        shape,
+        !isBinding(component.points),
+        (cap) =>
+          shape.fail(
+            pointsAt,
+            `at most ${cap} here, the most a ${kind} Chart draws (got ${pointsList.length})`,
+            listCapHint("Chart", "points", component),
+          ),
+      );
+      if (checkedPoints === undefined) {
+        if (pointsPointer) {
+          refused.add(pointsPointer);
+        }
+        return shape.errors[0];
+      }
+    }
+    return undefined;
+  }
+
+  // Existing `bar` and `line` kinds (plus bound `series` on `line`+`compare`).
+  if (kind === "line" && isBinding(component.series)) {
+    const seriesPointer = dataPointer(component.series.path, scope);
+    const rawSeries = resolvePath(component.series.path, model, scope);
+    if (!refused.has(seriesPointer) && rawSeries !== undefined) {
+      const checkedSeries = checkChartSeries(rawSeries, "line", `/data${seriesPointer}`, shape);
+      if (checkedSeries === undefined) {
+        refused.add(seriesPointer);
+        return shape.errors[0];
+      }
+    }
+  }
   const read = {};
   let bound = false;
   for (const prop of ["points", "compare"]) {
@@ -5261,18 +7220,18 @@ function chartInData(component, scope, model, refused, index) {
       continue;
     }
     const at = `/data${listPointer}`;
-    const kind = prop === "points" ? component.kind : "line";
+    const propKind = prop === "points" ? kind : "line";
     const points = Array.isArray(list)
       ? checkChartPoints(
           list,
-          kind,
+          propKind,
           at,
           shape,
           false,
           (cap) =>
             shape.fail(
               at,
-              `at most ${cap} here, the most a ${kind} Chart draws (got ${list.length})`,
+              `at most ${cap} here, the most a ${propKind} Chart draws (got ${list.length})`,
               listCapHint("Chart", prop, component),
             ),
           prop,
@@ -5294,7 +7253,7 @@ function chartInData(component, scope, model, refused, index) {
   // An empty first series draws nothing and waits for its points; the second is held to them once they come.
   if (
     bound &&
-    component.kind === "line" &&
+    kind === "line" &&
     read.points?.list.length &&
     read.compare &&
     !alignChartCompare(read.points.list, read.compare.list, read.compare.at, shape)
@@ -5305,6 +7264,422 @@ function chartInData(component, scope, model, refused, index) {
     return shape.errors[0];
   }
   return undefined;
+}
+
+/** One OrgChart component's bound `root` check in the data (T-1204 / D-1204). */
+function checkOrgChartInData(component, scope, model, refused) {
+  if (!isBinding(component.root)) {
+    return undefined;
+  }
+  const rootPointer = dataPointer(component.root.path, scope);
+  if (refused.has(rootPointer)) {
+    return undefined;
+  }
+  const raw = resolvePath(component.root.path, model, scope);
+  if (raw === undefined) {
+    return undefined;
+  }
+  const at = `/data${rootPointer}`;
+  const shape = { errors: [], fail: (path, message, hint) => shape.errors.push({ path, message, hint }) };
+  const checked = checkOrgChartNode(raw, at, shape, false, 1, { count: 0, rootAt: at });
+  if (checked === undefined) {
+    refused.add(rootPointer);
+    return shape.errors[0];
+  }
+  return undefined;
+}
+
+/** One Flow component's bound/mixed `nodes` and `edges` check in the data (T-1204 / D-1204). */
+function checkFlowInData(component, scope, model, refused, index) {
+  const nodesBound = isBinding(component.nodes);
+  const edgesBound = isBinding(component.edges);
+  if (!nodesBound && !edgesBound) {
+    return undefined;
+  }
+  const shape = { errors: [], fail: (path, message, hint) => shape.errors.push({ path, message, hint }) };
+  let nodes = Array.isArray(component.nodes) ? component.nodes : undefined;
+  let nodesPointer;
+  if (nodesBound) {
+    nodesPointer = dataPointer(component.nodes.path, scope);
+    if (refused.has(nodesPointer)) {
+      return undefined;
+    }
+    const rawNodes = resolvePath(component.nodes.path, model, scope);
+    if (rawNodes !== undefined) {
+      const at = `/data${nodesPointer}`;
+      if (!Array.isArray(rawNodes)) {
+        shape.fail(at, "a Flow's nodes must be a list of { id, label }", FLOW_NODES_EXAMPLE);
+        refused.add(nodesPointer);
+        return shape.errors[0];
+      }
+      const checkedNodes = checkFlowNodes(rawNodes, at, shape, false, (cap) =>
+        shape.fail(
+          at,
+          `at most ${cap} here, the most a Flow.nodes takes (got ${rawNodes.length})`,
+          LIST_CAP_HINTS["Flow.nodes"],
+        ),
+      );
+      if (checkedNodes === undefined) {
+        refused.add(nodesPointer);
+        return shape.errors[0];
+      }
+      nodes = checkedNodes;
+    }
+  }
+  const nodeIds = Array.isArray(nodes)
+    ? new Set(nodes.filter((n) => isPlainObject(n) && typeof n.id === "string").map((n) => n.id))
+    : null;
+
+  let edges = Array.isArray(component.edges) ? component.edges : undefined;
+  let edgesAt = `/components/${index}/edges`;
+  let edgesPointer;
+  if (edgesBound) {
+    edgesPointer = dataPointer(component.edges.path, scope);
+    if (refused.has(edgesPointer)) {
+      return undefined;
+    }
+    const rawEdges = resolvePath(component.edges.path, model, scope);
+    if (rawEdges !== undefined) {
+      edgesAt = `/data${edgesPointer}`;
+      if (!Array.isArray(rawEdges)) {
+        shape.fail(edgesAt, "a Flow's edges must be a list of { from, to }", FLOW_EDGES_EXAMPLE);
+        refused.add(edgesPointer);
+        return shape.errors[0];
+      }
+      edges = rawEdges;
+    }
+  }
+  if (Array.isArray(edges)) {
+    const checkedEdges = checkFlowEdges(edges, nodeIds, edgesAt, shape, !edgesBound, (cap) =>
+      shape.fail(
+        edgesAt,
+        `at most ${cap} here, the most a Flow.edges takes (got ${edges.length})`,
+        LIST_CAP_HINTS["Flow.edges"],
+      ),
+    );
+    if (checkedEdges === undefined) {
+      if (edgesPointer) {
+        refused.add(edgesPointer);
+      }
+      return shape.errors[0];
+    }
+  }
+  return undefined;
+}
+
+/** One Timeline component's bound/mixed `rows`, `milestones` and `today` check in the data (T-1204 / D-1204). */
+function checkTimelineInData(component, scope, model, refused, index) {
+  const rowsBound = isBinding(component.rows);
+  const msBound = isBinding(component.milestones);
+  const todayBound = isBinding(component.today);
+  if (!rowsBound && !msBound && !todayBound) {
+    return undefined;
+  }
+  const shape = { errors: [], fail: (path, message, hint) => shape.errors.push({ path, message, hint }) };
+  const state = { mode: null };
+
+  // Seed coordinate mode from literal props first when mixed with bound props.
+  if (!rowsBound && Array.isArray(component.rows)) {
+    for (const row of component.rows) {
+      const parsed = isPlainObject(row) ? parseTimelineCoord(row.start, false) : null;
+      if (parsed) {
+        state.mode = parsed.mode;
+        break;
+      }
+    }
+  }
+  if (state.mode === null && !msBound && Array.isArray(component.milestones)) {
+    for (const ms of component.milestones) {
+      const parsed = isPlainObject(ms) ? parseTimelineCoord(ms.at, false) : null;
+      if (parsed) {
+        state.mode = parsed.mode;
+        break;
+      }
+    }
+  }
+  if (state.mode === null && !todayBound && typeof component.today === "string") {
+    const parsed = parseTimelineCoord(component.today, true);
+    if (parsed) {
+      state.mode = parsed.mode;
+    }
+  }
+
+  if (rowsBound) {
+    const rowsPointer = dataPointer(component.rows.path, scope);
+    if (!refused.has(rowsPointer)) {
+      const rawRows = resolvePath(component.rows.path, model, scope);
+      if (rawRows !== undefined) {
+        const at = `/data${rowsPointer}`;
+        if (!Array.isArray(rawRows)) {
+          shape.fail(at, "a Timeline's rows must be a list of { label, start, end? }", TIMELINE_ROWS_EXAMPLE);
+          refused.add(rowsPointer);
+          return shape.errors[0];
+        }
+        const checked = checkTimelineRows(rawRows, at, shape, false, state, (cap) =>
+          shape.fail(
+            at,
+            `at most ${cap} here, the most a Timeline.rows takes (got ${rawRows.length})`,
+            LIST_CAP_HINTS["Timeline.rows"],
+          ),
+        );
+        if (checked === undefined) {
+          refused.add(rowsPointer);
+          return shape.errors[0];
+        }
+      }
+    }
+  }
+
+  if (msBound) {
+    const msPointer = dataPointer(component.milestones.path, scope);
+    if (!refused.has(msPointer)) {
+      const rawMs = resolvePath(component.milestones.path, model, scope);
+      if (rawMs !== undefined) {
+        const at = `/data${msPointer}`;
+        if (!Array.isArray(rawMs)) {
+          shape.fail(at, "a Timeline's milestones must be a list of { label, at }", TIMELINE_MILESTONES_EXAMPLE);
+          refused.add(msPointer);
+          return shape.errors[0];
+        }
+        const checked = checkTimelineMilestones(rawMs, at, shape, false, state, (cap) =>
+          shape.fail(
+            at,
+            `at most ${cap} here, the most a Timeline.milestones takes (got ${rawMs.length})`,
+            LIST_CAP_HINTS["Timeline.milestones"],
+          ),
+        );
+        if (checked === undefined) {
+          refused.add(msPointer);
+          return shape.errors[0];
+        }
+      }
+    }
+  } else if (Array.isArray(component.milestones) && state.mode !== null) {
+    const checked = checkTimelineMilestones(
+      component.milestones,
+      `/components/${index}/milestones`,
+      shape,
+      true,
+      state,
+      () => {},
+    );
+    if (checked === undefined) {
+      return shape.errors[0];
+    }
+  }
+
+  if (todayBound) {
+    const todayPointer = dataPointer(component.today.path, scope);
+    if (!refused.has(todayPointer)) {
+      const rawToday = resolvePath(component.today.path, model, scope);
+      if (rawToday !== undefined) {
+        const at = `/data${todayPointer}`;
+        if (!checkTimelineCoord(rawToday, at, shape, state, true)) {
+          refused.add(todayPointer);
+          return shape.errors[0];
+        }
+      }
+    }
+  } else if (typeof component.today === "string" && state.mode !== null) {
+    if (!checkTimelineCoord(component.today, `/components/${index}/today`, shape, state, true)) {
+      return shape.errors[0];
+    }
+  }
+
+  return undefined;
+}
+
+/** One Meter component's bound data check (T-1204 / D-1204): optional paired omit, value >= 0, max > 0, target > 0, value > max allowed. */
+function checkMeterInData(component, scope, model, refused) {
+  const valueBound = isBinding(component.value);
+  const maxBound = isBinding(component.max);
+  const targetBound = isBinding(component.target);
+  const toneBound = isBinding(component.tone);
+  if (!valueBound && !maxBound && !targetBound && !toneBound) {
+    return undefined;
+  }
+  const valuePtr = valueBound ? dataPointer(component.value.path, scope) : null;
+  const maxPtr = maxBound ? dataPointer(component.max.path, scope) : null;
+  const value = valueBound ? resolvePath(component.value.path, model, scope) : component.value;
+  const max = maxBound ? resolvePath(component.max.path, model, scope) : component.max;
+
+  // Optional paired omit in repeated tiles: when both value and max resolve to undefined, this tile has no meter.
+  if (value === undefined && max === undefined) {
+    return undefined;
+  }
+  if (value === undefined && valuePtr && !refused.has(valuePtr)) {
+    refused.add(valuePtr);
+    return {
+      path: `/data${valuePtr}`,
+      message: "a Meter needs both value and max",
+      hint: "a Meter needs both value and max",
+    };
+  }
+  if (max === undefined && maxPtr && !refused.has(maxPtr)) {
+    refused.add(maxPtr);
+    return {
+      path: `/data${maxPtr}`,
+      message: "a Meter needs both value and max",
+      hint: "a Meter needs both value and max",
+    };
+  }
+  if (valueBound && valuePtr && !refused.has(valuePtr)) {
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      refused.add(valuePtr);
+      return { path: `/data${valuePtr}`, message: "a Meter value is a number", hint: PROP_HINTS["Meter.value"] };
+    }
+    if (value < 0) {
+      refused.add(valuePtr);
+      return {
+        path: `/data${valuePtr}`,
+        message: `a Meter value is 0 or more (got ${value})`,
+        hint: "a Meter value is 0 or more; show negative changes in a Badge or Chart",
+      };
+    }
+  }
+  if (maxBound && maxPtr && !refused.has(maxPtr)) {
+    if (typeof max !== "number" || !Number.isFinite(max)) {
+      refused.add(maxPtr);
+      return { path: `/data${maxPtr}`, message: "a Meter max is a number", hint: PROP_HINTS["Meter.max"] };
+    }
+    if (max <= 0) {
+      refused.add(maxPtr);
+      return {
+        path: `/data${maxPtr}`,
+        message: `Meter max must be greater than 0 (got ${max})`,
+        hint: PROP_HINTS["Meter.max"],
+      };
+    }
+  }
+  if (targetBound) {
+    const targetPtr = dataPointer(component.target.path, scope);
+    const target = resolvePath(component.target.path, model, scope);
+    if (!refused.has(targetPtr) && target !== undefined) {
+      if (typeof target !== "number" || !Number.isFinite(target) || target <= 0) {
+        refused.add(targetPtr);
+        return { path: `/data${targetPtr}`, message: `Meter target must be greater than 0 (got ${String(target)})` };
+      }
+    }
+  }
+  if (toneBound) {
+    const tonePtr = dataPointer(component.tone.path, scope);
+    const toneVal = resolvePath(component.tone.path, model, scope);
+    if (!refused.has(tonePtr) && toneVal !== undefined && !TONES.includes(toneVal)) {
+      const hint = typeof toneVal === "string" ? nearest(toneVal, TONES) : null;
+      refused.add(tonePtr);
+      return {
+        path: `/data${tonePtr}`,
+        message: `tone must be one of ${TONES.join(", ")}`,
+        ...(hint ? { hint: `did you mean ${hint}?` } : {}),
+      };
+    }
+  }
+  return undefined;
+}
+
+/** Walk a card from `root` with template scopes and run `check` on every component named `targetName`. */
+function walkComponentData(card, data, targetName, check) {
+  const components = isPlainObject(card) && Array.isArray(card.components) ? card.components : [];
+  const byId = new Map();
+  const indexById = new Map();
+  for (const [i, component] of components.entries()) {
+    if (isPlainObject(component) && typeof component.id === "string" && !byId.has(component.id)) {
+      byId.set(component.id, component);
+      indexById.set(component.id, i);
+    }
+  }
+  const model = isPlainObject(data) ? data : {};
+  const errors = [];
+  const refused = new Set();
+  let visits = 0;
+  const visit = (id, scope, depth, trail) => {
+    const component = byId.get(id);
+    if (
+      !component ||
+      depth > LIMITS.maxDepth ||
+      trail.has(id) ||
+      visits >= LIST_WALK_VISITS ||
+      errors.length >= MAX_ERRORS
+    ) {
+      return;
+    }
+    visits += 1;
+    const name = component.component;
+    if (typeof name !== "string" || !Object.prototype.hasOwnProperty.call(COMPONENTS, name)) {
+      return;
+    }
+    const next = new Set(trail);
+    next.add(id);
+    if (name === targetName) {
+      const error = check(component, scope, model, refused, indexById.get(id) ?? 0);
+      if (error) {
+        errors.push(error);
+      }
+    }
+    for (const [prop, propSpec] of Object.entries(COMPONENTS[name].props)) {
+      const value = component[prop];
+      if (propSpec.kind === "child") {
+        if (typeof value === "string") {
+          visit(value, scope, depth + 1, next);
+        }
+      } else if (propSpec.kind === "children") {
+        if (Array.isArray(value)) {
+          for (const child of value) {
+            if (typeof child === "string") {
+              visit(child, scope, depth + 1, next);
+            }
+          }
+        } else if (isPlainObject(value) && typeof value.componentId === "string" && typeof value.path === "string") {
+          const list = resolvePath(value.path, model, scope);
+          if (!Array.isArray(list)) {
+            continue;
+          }
+          const listPointer = dataPointer(value.path, scope);
+          const cap = listCap(name, prop) ?? LIMITS.maxListItems;
+          const items = Math.min(list.length, cap);
+          for (let i = 0; i < items; i += 1) {
+            visit(value.componentId, `${listPointer}/${i}`, depth + 1, next);
+          }
+        }
+      }
+    }
+    if (Array.isArray(component.tabs)) {
+      for (const tab of component.tabs) {
+        if (isPlainObject(tab) && typeof tab.child === "string") {
+          visit(tab.child, scope, depth + 1, next);
+        }
+      }
+    }
+  };
+  visit("root", "", 1, new Set());
+  return errors.length > 0 ? { ok: false, errors } : { ok: true };
+}
+
+/** Validate all bound `OrgChart` trees in `card` against `data` (also invoked by `checkBoundLists`). */
+export function orgChartInData(card, data) {
+  return walkComponentData(card, data, "OrgChart", checkOrgChartInData);
+}
+
+/** Validate all bound/mixed `Flow` diagrams in `card` against `data` (also invoked by `checkBoundLists`). */
+export function flowInData(card, data) {
+  return walkComponentData(card, data, "Flow", checkFlowInData);
+}
+
+/** Validate all bound/mixed `Chart` components in `card` against `data` (also invoked by `checkBoundLists`). */
+export function chartInData(card, data) {
+  return walkComponentData(card, data, "Chart", (component, scope, model, refused, index) =>
+    CHART_KINDS.includes(component.kind) ? checkChartInData(component, scope, model, refused, index) : undefined,
+  );
+}
+
+/** Validate all bound/mixed `Timeline` components in `card` against `data` (also invoked by `checkBoundLists`). */
+export function timelineInData(card, data) {
+  return walkComponentData(card, data, "Timeline", checkTimelineInData);
+}
+
+/** Validate all bound `Meter` components in `card` against `data` (also invoked by `checkBoundLists`). */
+export function meterInData(card, data) {
+  return walkComponentData(card, data, "Meter", checkMeterInData);
 }
 
 /** A binding's pointer into the data, a relative one under the template item it is read for. */

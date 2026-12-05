@@ -60,6 +60,18 @@
      against the brand in each theme: colour-blind separation 29 (light) and 27 (dark) against the 8 it asks, 3:1 or
      more on the card in both. Not a status hue, and never colour alone: the line is dashed and its dots hollow */
   --uc-compare: rgb(235 104 52);
+  /* Five-slot series palette for grouped and 100% stacked bar charts (T-1204 / D-1204): every fill clears 3:1 against
+     both the card surface and the page in light and dark, and each paired -fg ink clears 4.5:1 on its fill (tones.test.ts). */
+  --uc-series-1: var(--uc-brand);
+  --uc-series-1-fg: var(--uc-on-tone);
+  --uc-series-2: var(--uc-compare);
+  --uc-series-2-fg: var(--uc-fg);
+  --uc-series-3: rgb(37 99 235);
+  --uc-series-3-fg: var(--uc-on-tone);
+  --uc-series-4: var(--uc-success-fg);
+  --uc-series-4-fg: var(--uc-on-tone);
+  --uc-series-5: rgb(124 58 237);
+  --uc-series-5-fg: var(--uc-on-tone);
   --uc-success: hsl(var(--status-done));
   --uc-success-fg: rgb(4 120 87);
   --uc-success-soft: color-mix(in srgb, hsl(var(--status-done)) 12%, var(--uc-surface));
@@ -138,6 +150,14 @@
   --uc-brand: hsl(var(--primary));
   --uc-brand-soft: color-mix(in srgb, hsl(var(--primary)) 20%, var(--uc-surface));
   --uc-compare: rgb(217 89 38);
+  --uc-series-1-fg: var(--uc-primary-fg);
+  --uc-series-2: rgb(238 122 74);
+  --uc-series-2-fg: var(--uc-primary-fg);
+  --uc-series-3: rgb(96 165 250);
+  --uc-series-3-fg: var(--uc-primary-fg);
+  --uc-series-4-fg: var(--uc-primary-fg);
+  --uc-series-5: rgb(167 139 250);
+  --uc-series-5-fg: var(--uc-primary-fg);
   --uc-success-fg: rgb(52 211 153);
   --uc-success-soft: color-mix(in srgb, hsl(var(--status-done)) 16%, var(--uc-surface));
   --uc-warning-fg: rgb(251 191 36);

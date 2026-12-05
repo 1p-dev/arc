@@ -356,22 +356,23 @@ describe("the ui-cards skill", () => {
     expect(tilesCard.summary).toBe(tiles.summary);
   });
 
-  it("teaches a line's second series as the canon and ui_show take it, and one series on bars (lanes/chart.md)", async () => {
+  it("teaches multi-series lines, grouped and stacked bars, and sparklines as the canon and ui_show take them (D-1204)", async () => {
     const charts = lineStarting(section("Building from components"), "- **Charts**:");
-    const two = charts.slice(charts.indexOf("Two series"), charts.indexOf("When the exact figures"));
-    expect(two).toBe(
-      "Two series to compare over the same points (this year against last, two people's scores) are one line chart: the first in `points`, the second in `compare` under the same labels in the same order (leave out a label it has no value for), and `series` names the two for the legend, the first's name first, a word or two each. A bar chart draws one series: two sets of figures by category are a `Table` with a column each. ",
+    const multi = charts.slice(charts.indexOf("Two series"), charts.indexOf("When the exact figures"));
+    expect(multi).toBe(
+      'Two series to compare over the same points (this year against last, two people\'s scores) are one line chart: the first in `points`, the second in `compare` under the same labels in the same order (leave out a label it has no value for), and `series` names the two for the legend, the first\'s name first, a word or two each. Compare 2 to 4 series by category with `kind: "groupedBar"` (up to 8 categories, `{ label, values }`, `null` for gaps) or 100% shares across 2 to 5 non-negative series with `kind: "stackedBar"` (up to 12 categories), naming `series` in order. A mini trend inside a metric tile is `kind: "sparkline"` (up to 30 points, numbers or `{ label, value }`, tinted via `tone`). ',
     );
     expect(COMPONENTS.Chart.props.compare).toMatchObject({
       kind: "object",
       bindable: true,
       max: COMPONENTS.Chart.props.points.max,
     });
-    expect(COMPONENTS.Chart.props.series).toMatchObject({ kind: "object", max: 2 });
+    expect(COMPONENTS.Chart.props.series).toMatchObject({ kind: "object", bindable: true, max: 5 });
 
-    // A card written as the line says, through the real ui_show: last year's spending under this year's months, one
-    // left out; and the bar chart the line says draws one series, refused.
+    // Cards written as the line says, through the real ui_show: two-line compare, groupedBar, stackedBar, sparkline,
+    // and compare refused on a single-series bar.
     const store = createUiInstancesStore({ db: new DatabaseSync(":memory:"), now: () => 0 });
+    let id = 0;
     const tools = createUiTools({
       validate: validateCardStructure,
       validateDataModel,
@@ -379,7 +380,7 @@ describe("the ui-cards skill", () => {
       catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
       store,
       now: () => 0,
-      newId: () => "ui_cccccccccccccccccccc",
+      newId: () => `ui_${String(id++).padStart(20, "c")}`,
     });
     const run = async (args: Record<string, unknown>) =>
       JSON.parse(
@@ -402,8 +403,134 @@ describe("the ui-cards skill", () => {
       ],
       data: { thisYear: months, lastYear: [months[0], months[2]] },
     });
-    expect(await run(chart("line"))).toMatchObject({ uiId: "ui_cccccccccccccccccccc", status: "shown" });
+    expect(await run(chart("line"))).toMatchObject({ status: "shown" });
     expect(await run(chart("bar"))).toMatchObject({ error: "ui_invalid", errors: [{ path: "/components/0/compare" }] });
+    expect(
+      await run({
+        title: "Revenue by channel",
+        summary: "Q1 to Q2",
+        components: [
+          {
+            id: "root",
+            component: "Chart",
+            kind: "groupedBar",
+            series: { path: "/series" },
+            points: { path: "/points" },
+          },
+        ],
+        data: {
+          series: ["Direct", "Partner"],
+          points: [
+            { label: "Q1", values: [42, 28] },
+            { label: "Q2", values: [48, null] },
+          ],
+        },
+      }),
+    ).toMatchObject({ status: "shown" });
+    expect(
+      await run({
+        title: "Ticket share",
+        summary: "Q1 to Q2",
+        components: [
+          {
+            id: "root",
+            component: "Chart",
+            kind: "stackedBar",
+            series: { path: "/series" },
+            points: { path: "/points" },
+          },
+        ],
+        data: {
+          series: ["Web", "Email"],
+          points: [
+            { label: "Q1", values: [70, 30] },
+            { label: "Q2", values: [60, 40] },
+          ],
+        },
+      }),
+    ).toMatchObject({ status: "shown" });
+    expect(
+      await run({
+        title: "Weekly revenue",
+        summary: "Last 4 weeks",
+        components: [{ id: "root", component: "Chart", kind: "sparkline", points: { path: "/pts" }, tone: "success" }],
+        data: { pts: [98, 104, 112, 125] },
+      }),
+    ).toMatchObject({ status: "shown" });
+  });
+
+  it("teaches Meter, OrgChart, Flow and Timeline as the canon and ui_show take them (D-1204)", async () => {
+    const building = section("Building from components");
+    for (const lead of ["- **Meters**:", "- **Org charts**:", "- **Flows**:", "- **Timelines**:"]) {
+      lineStarting(building, lead);
+    }
+    const store = createUiInstancesStore({ db: new DatabaseSync(":memory:"), now: () => 0 });
+    let id = 0;
+    const tools = createUiTools({
+      validate: validateCardStructure,
+      validateDataModel,
+      limits: LIMITS,
+      catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
+      store,
+      now: () => 0,
+      newId: () => `ui_${String(id++).padStart(20, "e")}`,
+    });
+    const run = async (args: Record<string, unknown>) =>
+      JSON.parse(
+        (await tools.uiShow({ sessionKey: "agent:main:main" }).execute("call", args)).content[0]?.text ?? "{}",
+      ) as Record<string, unknown>;
+    expect(
+      await run({
+        title: "Storage quota",
+        summary: "11.8 of 10 GB",
+        components: [{ id: "root", component: "Meter", value: 11.8, max: 10, target: 8, tone: "danger" }],
+      }),
+    ).toMatchObject({ status: "shown" });
+    expect(
+      await run({
+        title: "Team structure",
+        summary: "2 levels",
+        components: [
+          {
+            id: "root",
+            component: "OrgChart",
+            root: { title: "VP Engineering", children: [{ title: "Platform" }, { title: "Product UI" }] },
+          },
+        ],
+      }),
+    ).toMatchObject({ status: "shown" });
+    expect(
+      await run({
+        title: "Deploy pipeline",
+        summary: "2 stages",
+        components: [
+          {
+            id: "root",
+            component: "Flow",
+            nodes: [
+              { id: "build", label: "Build", status: "done" },
+              { id: "ship", label: "Ship", status: "active" },
+            ],
+            edges: [{ from: "build", to: "ship", label: "Pass" }],
+          },
+        ],
+      }),
+    ).toMatchObject({ status: "shown" });
+    expect(
+      await run({
+        title: "Release schedule",
+        summary: "December",
+        components: [
+          {
+            id: "root",
+            component: "Timeline",
+            rows: [{ label: "Build", start: "2026-12-04", end: "2026-12-08", progress: 0.5 }],
+            milestones: [{ label: "Launch", at: "2026-12-09" }],
+            today: "2026-12-06",
+          },
+        ],
+      }),
+    ).toMatchObject({ status: "shown" });
   });
 
   it("teaches a list of files as the canon, ui_show and the answer take it", async () => {

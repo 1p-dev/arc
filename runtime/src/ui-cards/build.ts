@@ -461,8 +461,10 @@ export function planCardUpdate(card: CardRecord, args: Record<string, unknown>, 
     return { ok: false, message: `the data model may not seed ${VAULT_DATA_KEY}` };
   }
   if (parsed.patches.length > 0) {
-    // Every list the patches wrote, against the cap of the component that draws it, as `ui_show` holds them; and any
-    // fault the patches brought where they did not write: options set without a question's answer leave the reveal
+    // Every list and bound structured visual the patches wrote (Table, Chart, OrgChart, Flow, Timeline, Meter, and
+    // capped lists), against the cap and shape of the component that draws it (`checkBoundLists` invokes `chartInData`,
+    // `orgChartInData`, `flowInData`, `timelineInData` and `meterInData`), as `ui_show` holds them; and any fault the
+    // patches brought where they did not write: options set without a question's answer leave the reveal
     // (`/data/reveal/answer`) pointing at nothing (DECISIONS 88). A fault the card had before the patches is not theirs.
     const lists = checkBoundLists(card.spec, data);
     const before = lists.ok ? undefined : checkBoundLists(card.spec, card.data);

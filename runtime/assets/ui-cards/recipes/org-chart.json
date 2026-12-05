@@ -1,0 +1,45 @@
+{
+  "name": "org-chart",
+  "hint": "hierarchy: reporting, teams, ownership",
+  "when": "A top-down tree hierarchy: reporting lines, team structure, company ownership, or nested taxonomy (up to 4 levels, 30 nodes). Flat grouped items, sections; a linear status snapshot, progress; directed steps with arrows, flow-diagram.",
+  "vary": "Fill: data shaped like the sample (org, caption); each org node takes title, subtitle, note, badge, tone, children; root is accented by default (tone neutral opts out); omit unused optional fields.",
+  "title": "Engineering organisation",
+  "summary": "3 levels · 24 engineers across 3 groups",
+  "components": [
+    {"id":"root","component":"Column","children":["org"]},
+    {"id":"org","component":"OrgChart","root":{"path":"/org"},"caption":{"path":"/caption"}}
+  ],
+  "data": {
+    "org": {
+      "title": "Elena Vance",
+      "subtitle": "VP Engineering",
+      "badge": "24",
+      "children": [
+        {
+          "title": "Platform",
+          "subtitle": "Marcus Cole",
+          "tone": "info",
+          "children": [
+            {"title": "Runtime", "subtitle": "4 engineers", "note": "Gateway & tools"},
+            {"title": "Storage", "subtitle": "3 engineers", "note": "SQLite & sync"}
+          ]
+        },
+        {
+          "title": "Product UI",
+          "subtitle": "Priya Nair",
+          "tone": "success",
+          "children": [
+            {"title": "Web Chat", "subtitle": "4 engineers", "note": "Cards & panels"},
+            {"title": "Mobile", "subtitle": "3 engineers", "note": "iOS & Sidekick"}
+          ]
+        },
+        {
+          "title": "Reliability",
+          "subtitle": "Tomasz Nowak",
+          "note": "Infra, CI & on-call"
+        }
+      ]
+    },
+    "caption": "Direct reporting lines effective January 2027."
+  }
+}

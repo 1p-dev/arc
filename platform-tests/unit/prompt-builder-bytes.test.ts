@@ -2485,7 +2485,7 @@ describe("cards: the nano layer and the recipe names", () => {
     "Start from the closest recipe: `ui_show` with only `recipe` returns it; to use it as it is, call `ui_show` with `recipe` and `data` shaped like its sample (the quickest, and it draws as designed); to change the layout, send its components adapted. When a listed recipe fits the kind, fill it even without its pick (`finalActions: []`) or what you lack; never load the `ui-cards` skill to compose a card a recipe already draws. If none fits, fetch a closer one or load the `ui-cards` skill before composing. To teach, test, practise or revise, load the `quiz` skill. `ui_update` changes a shown card.",
   ].join("\n");
   const RECIPES =
-    "Recipes: picture-tiles (two to six to pick, a picture each), tabbed-detail (a tab each, in depth: hotels, venues), rows-that-open (detail under a picked row), product-tiles (products to look over, a picture each), linked-rows (a row per page: web results, articles); route-rows (route, times, price); spec-table (two to four compared, a row per spec), table-rows (a row per record: standings, a statement, scores); figures (headline metrics, changes), bar-chart (compare values: breakdowns, spending, votes), line-chart (a trend over time: prices, scores, year on year); progress (status, phases, key figures); checklist (an ordered method), method-card (a dish to cook), sections (rows under headings); time-slots (days of timed entries, to show or pick); pictures (photos), one-thing (picture, facts, link); pick-one (a few plain choices), one-tap (a single pick, no footer), yes-or-no (before you send, pay or delete), fields (several answers or a secret), plan-to-approve (a plan by week).";
+    "Recipes: picture-tiles (two to six to pick, a picture each), tabbed-detail (a tab each, in depth: hotels, venues), rows-that-open (detail under a picked row), product-tiles (products to look over, a picture each), linked-rows (a row per page: web results, articles); route-rows (route, times, price); spec-table (two to four compared, a row per spec), table-rows (a row per record: standings, a statement, scores); figures (headline metrics, changes), metric-tiles (KPIs with sparklines, targets, quotas), bar-chart (compare values: breakdowns, spending, votes), grouped-bars (2 to 4 series by category), stacked-bars (100% share split by category), line-chart (a trend over time: prices, scores, year on year); progress (status, phases, key figures); org-chart (hierarchy: reporting, teams, ownership), flow-diagram (steps with arrows: pipelines, workflows); checklist (an ordered method), method-card (a dish to cook), sections (rows under headings); time-slots (days of timed entries, to show or pick), timeline-bars (schedule bars, milestones: roadmaps, Gantt); pictures (photos), one-thing (picture, facts, link); pick-one (a few plain choices), one-tap (a single pick, no footer), yes-or-no (before you send, pay or delete), fields (several answers or a secret), plan-to-approve (a plan by week).";
   const CARDS = `${CARDS_NANO}\n${RECIPES}`;
   // A sandboxed agent's two lines: no ui_update, no ui-cards skill; the recipes that ask.
   const CARDS_SANDBOXED = [
@@ -2578,9 +2578,10 @@ describe("cards: the nano layer and the recipe names", () => {
     // cards-table); the routing sentence to the quiz skill adds 59, its recipes listed in the skill and not here
     // (ruling 88, lane cards-quiz); the Table's and the Chart's recipes, table-rows beside spec-table and bar-chart and
     // line-chart beside figures, add 179, under the 4,000 ruling 75 allowed (lane cards-table-recipes, rulings 86 and 92).
-    expect(Buffer.byteLength(CARDS)).toBe(3989);
-    expect(Buffer.byteLength(CARDS)).toBeLessThan(4000);
-    expect(Buffer.byteLength(CARDS)).toBeLessThanOrEqual(4150);
+    // D-1204 (T-1204, five new visualisations, Option C approved by Frank): six new recipes add 309 to the list,
+    // raising the section from 3,989 (after PR #975) to 4,298 under the approved 4,350 ceiling.
+    expect(Buffer.byteLength(CARDS)).toBe(4298);
+    expect(Buffer.byteLength(CARDS)).toBeLessThan(4350);
     expect(Buffer.byteLength(CARDS_SANDBOXED)).toBe(422);
     expect(result.appendTrailingModelContext).toBe(
       tail("[Active surfaces: webchat, site-assist]", state.conversationMode, ...FULL_FIXTURE_INTERRUPTS, LOOP_WARNING),

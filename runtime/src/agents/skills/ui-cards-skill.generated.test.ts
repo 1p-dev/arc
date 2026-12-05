@@ -330,6 +330,11 @@ describe("the generated ui-cards skill", () => {
       // A question's reveal (DECISIONS 88): the right option's value and a line on why.
       answer: "monthly",
       note: "Billed each month",
+      // An org chart node (D-1204): title, optional subtitle/note/badge/tone/children.
+      subtitle: "VP Engineering",
+      badge: "24",
+      tone: "brand",
+      children: [{ title: "Platform" }],
     };
     // One card per note that writes a shape, the item placed where the note says.
     const cards: Record<string, (item: Record<string, unknown>) => unknown> = {
@@ -372,6 +377,9 @@ describe("the generated ui-cards skill", () => {
             reveal: item,
           },
         ],
+      }),
+      "OrgChart.root": (item) => ({
+        components: [{ id: "root", component: "OrgChart", root: item }],
       }),
       "*.accessibility": (item) => ({
         components: [{ id: "root", component: "Text", text: "Hello", accessibility: item }],

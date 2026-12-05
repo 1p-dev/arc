@@ -55,7 +55,7 @@ const NANO_SANDBOXED = [
 
 /** The names and hints spelled out, grouped by shape: the expectation must not move with the set. */
 const RECIPES_LINE =
-  "Recipes: picture-tiles (two to six to pick, a picture each), tabbed-detail (a tab each, in depth: hotels, venues), rows-that-open (detail under a picked row), product-tiles (products to look over, a picture each), linked-rows (a row per page: web results, articles); route-rows (route, times, price); spec-table (two to four compared, a row per spec), table-rows (a row per record: standings, a statement, scores); figures (headline metrics, changes), bar-chart (compare values: breakdowns, spending, votes), line-chart (a trend over time: prices, scores, year on year); progress (status, phases, key figures); checklist (an ordered method), method-card (a dish to cook), sections (rows under headings); time-slots (days of timed entries, to show or pick); pictures (photos), one-thing (picture, facts, link); pick-one (a few plain choices), one-tap (a single pick, no footer), yes-or-no (before you send, pay or delete), fields (several answers or a secret), plan-to-approve (a plan by week).";
+  "Recipes: picture-tiles (two to six to pick, a picture each), tabbed-detail (a tab each, in depth: hotels, venues), rows-that-open (detail under a picked row), product-tiles (products to look over, a picture each), linked-rows (a row per page: web results, articles); route-rows (route, times, price); spec-table (two to four compared, a row per spec), table-rows (a row per record: standings, a statement, scores); figures (headline metrics, changes), metric-tiles (KPIs with sparklines, targets, quotas), bar-chart (compare values: breakdowns, spending, votes), grouped-bars (2 to 4 series by category), stacked-bars (100% share split by category), line-chart (a trend over time: prices, scores, year on year); progress (status, phases, key figures); org-chart (hierarchy: reporting, teams, ownership), flow-diagram (steps with arrows: pipelines, workflows); checklist (an ordered method), method-card (a dish to cook), sections (rows under headings); time-slots (days of timed entries, to show or pick), timeline-bars (schedule bars, milestones: roadmaps, Gantt); pictures (photos), one-thing (picture, facts, link); pick-one (a few plain choices), one-tap (a single pick, no footer), yes-or-no (before you send, pay or delete), fields (several answers or a secret), plan-to-approve (a plan by week).";
 const SANDBOX_LINE =
   "Recipes: pick-one (a few plain choices), one-tap (a single pick, no footer), yes-or-no (before you send, pay or delete), fields (several answers or a secret).";
 
@@ -271,19 +271,44 @@ describe("the recipe list", () => {
     }
   });
 
-  it("gives the Table and the Chart a recipe beside their kin, each hint naming kinds and never prose (lane cards-table-recipes)", () => {
-    // Rulings 86 and 92 added the components and no recipe drew them, so a model matching the list for a league table
-    // or a trend found spec-table, sections or figures and never met them (lanes/table.md and chart.md, open items).
+  it("gives the Table, Chart and D-1204 visualisations a recipe beside their kin, each hint naming kinds and never prose", () => {
+    // Rulings 86 and 92 added Table and Chart; D-1204 added six visual recipes (metric-tiles, grouped-bars,
+    // stacked-bars, org-chart, flow-diagram, timeline-bars) placed directly beside their closest shape neighbours.
     const groups = RECIPES_LINE.slice("Recipes: ".length, -1)
       .split("; ")
       .map((group) => namesIn(`Recipes: ${group}.`));
     expect(groups).toContainEqual(["spec-table", "table-rows"]);
-    expect(groups).toContainEqual(["figures", "bar-chart", "line-chart"]);
+    expect(groups).toContainEqual([
+      "figures",
+      "metric-tiles",
+      "bar-chart",
+      "grouped-bars",
+      "stacked-bars",
+      "line-chart",
+    ]);
+    expect(groups).toContainEqual(["org-chart", "flow-diagram"]);
+    expect(groups).toContainEqual(["time-slots", "timeline-bars"]);
     expect(RECIPES_LINE).toContain("table-rows (a row per record: standings, a statement, scores)");
     expect(RECIPES_LINE).toContain("bar-chart (compare values: breakdowns, spending, votes)");
     expect(RECIPES_LINE).toContain("line-chart (a trend over time: prices, scores, year on year)");
-    // Not the recipes that ask: none of the three waits for an answer.
-    for (const name of ["table-rows", "bar-chart", "line-chart"]) {
+    expect(RECIPES_LINE).toContain("metric-tiles (KPIs with sparklines, targets, quotas)");
+    expect(RECIPES_LINE).toContain("grouped-bars (2 to 4 series by category)");
+    expect(RECIPES_LINE).toContain("stacked-bars (100% share split by category)");
+    expect(RECIPES_LINE).toContain("org-chart (hierarchy: reporting, teams, ownership)");
+    expect(RECIPES_LINE).toContain("flow-diagram (steps with arrows: pipelines, workflows)");
+    expect(RECIPES_LINE).toContain("timeline-bars (schedule bars, milestones: roadmaps, Gantt)");
+    // Not the recipes that ask: none of these wait for an answer.
+    for (const name of [
+      "table-rows",
+      "bar-chart",
+      "line-chart",
+      "metric-tiles",
+      "grouped-bars",
+      "stacked-bars",
+      "org-chart",
+      "flow-diagram",
+      "timeline-bars",
+    ]) {
       expect(groups.at(-1), name).not.toContain(name);
       expect(SANDBOX_RECIPES, name).not.toContain(name);
     }
@@ -404,11 +429,12 @@ describe("buildUiCardsSection", () => {
     // Table's and the Chart's recipes (lane cards-table-recipes, after rulings 86 and 92 added the components with no
     // recipe to reach them by) add 179 to the list (980): table-rows 63 beside spec-table, bar-chart 54 and line-chart
     // 62 beside figures, the section held under the 4,000 bytes ruling 75 allowed the recipes.
+    // D-1204 (T-1204, five new visualisations, Option C approved by Frank): six new recipes add 309 to the list
+    // (1,302), raising the section from 3,989 (after PR #975) to 4,298 under the approved 4,350 ceiling.
     const section = await build();
-    expect(Buffer.byteLength(RECIPES_LINE)).toBe(993);
-    expect(Buffer.byteLength(section)).toBe(3989);
-    expect(Buffer.byteLength(section)).toBeLessThan(4000);
-    expect(Buffer.byteLength(section)).toBeLessThanOrEqual(4150);
+    expect(Buffer.byteLength(RECIPES_LINE)).toBe(1302);
+    expect(Buffer.byteLength(section)).toBe(4298);
+    expect(Buffer.byteLength(section)).toBeLessThan(4350);
     expect(Buffer.byteLength(UI_CARDS_LAYOUT_LINE)).toBe(1123);
   });
 
@@ -476,7 +502,7 @@ describe("a project's saved recipes", () => {
 
   it("leaves a project that saved none byte for byte as before, and a chat with no project the same", async () => {
     expect(await build({ projectId: none })).toBe(`${NANO}\n${RECIPES_LINE}`);
-    expect(Buffer.byteLength(await build({ projectId: none }))).toBe(3989);
+    expect(Buffer.byteLength(await build({ projectId: none }))).toBe(4298);
     expect(await build()).toBe(`${NANO}\n${RECIPES_LINE}`);
   });
 

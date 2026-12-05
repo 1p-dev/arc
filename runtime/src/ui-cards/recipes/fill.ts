@@ -623,6 +623,10 @@ type Reads = {
   required: Array<{ pattern: Pattern; reader: string }>;
   /** Record lists bound whole (a pick's options, a fact list): their pattern, reader and required fields. */
   records: Array<{ pattern: Pattern; reader: string; fields: readonly string[]; unique?: string }>;
+  /** Paths whose recursive or union shapes are owned by the canon's data validators (OrgChart.root, sparkline points). */
+  canonOwned: Set<string>;
+  /** Patterns where a list item may legitimately be `null` (groupedBar `points/<index>/values/<series>` missing-series gaps). */
+  nullableItems: Set<string>;
 };
 
 const keyOf = (pattern: Pattern): string =>
@@ -696,7 +700,14 @@ function walkCard(
 
 /** Note what the card's components read, each under the template item it is drawn for. */
 function readsOf(components: readonly RecipeComponent[]): Reads {
-  const reads: Reads = { fixed: new Map(), tabbed: new Set(), required: [], records: [] };
+  const reads: Reads = {
+    fixed: new Map(),
+    tabbed: new Set(),
+    required: [],
+    records: [],
+    canonOwned: new Set(),
+    nullableItems: new Set(),
+  };
   const note = (pattern: Pattern, tab = false) => {
     // Each digit names one item of a list the card draws a fixed number of: the most named is the count.
     pattern.forEach((segment, index) => {
@@ -732,7 +743,15 @@ function readsOf(components: readonly RecipeComponent[]): Reads {
         if (REQUIRED_BOUND_PROPS.has(reader)) {
           reads.required.push({ pattern, reader });
         }
-        const recordFields = RECORD_SPECS[reader];
+        if (reader === "OrgChart.root" || (reader === "Chart.points" && component.kind === "sparkline")) {
+          reads.canonOwned.add(keyOf(pattern));
+        }
+        if (reader === "Chart.points" && component.kind === "groupedBar") {
+          reads.nullableItems.add(keyOf([...pattern, "*", "values", "*"]));
+        }
+        const skipChartPointsRecord =
+          reader === "Chart.points" && component.kind !== "bar" && component.kind !== "line";
+        const recordFields = skipChartPointsRecord ? undefined : RECORD_SPECS[reader];
         const fields = recordFields
           ? Object.entries(recordFields)
               .filter(([, field]) => field.required && field.kind !== "child")
@@ -904,10 +923,13 @@ export function checkFillData(recipe: Recipe, data: unknown): LocatedError[] {
   // The card as a fill draws it for this data: a tab per item given, so fewer than the recipe's tabs are not a fault.
   const reads = readsOf(tabsForData(recipe.components, data));
   const walk = (value: unknown, shape: Shape, at: string[]): void => {
-    if (errors.length >= 8 || shape.kind === "any") {
+    if (errors.length >= 8 || shape.kind === "any" || reads.canonOwned.has(keyOf(at))) {
       return;
     }
     if (value === null) {
+      if (reads.nullableItems.has(keyOf(at))) {
+        return;
+      }
       fail(at, "null: leave out a value you do not have");
       return;
     }

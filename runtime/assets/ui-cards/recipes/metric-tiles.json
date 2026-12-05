@@ -1,0 +1,84 @@
+{
+  "name": "metric-tiles",
+  "hint": "KPIs with sparklines, targets, quotas",
+  "when": "Headline metrics that need a mini trend line (sparkline) or progress against a target or quota (meter): revenue, budgets, storage, SLAs. Plain figures with a change pill, figures; a full trend over time, line-chart.",
+  "vary": "Fill: data shaped like the sample (stats: label, value, change, changeLabel, sparkline, sparkTone, unit, meter, description); omit sparkline or meter on tiles that do not need them.",
+  "title": "Q4 operations snapshot",
+  "summary": "Revenue, quotas and reliability as of 4 Dec",
+  "components": [
+    { "id": "root", "component": "Column", "children": ["stats"] },
+    { "id": "stats", "component": "Grid", "children": { "componentId": "stat", "path": "/stats" } },
+    { "id": "stat", "component": "Card", "child": "stat-body" },
+    {
+      "id": "stat-body",
+      "component": "Column",
+      "children": ["stat-label", "stat-value", "stat-change", "stat-spark", "stat-meter", "stat-description"]
+    },
+    { "id": "stat-label", "component": "Text", "text": { "path": "label" }, "variant": "overline" },
+    { "id": "stat-value", "component": "Text", "text": { "path": "value" }, "variant": "h2" },
+    { "id": "stat-change", "component": "Row", "children": ["stat-change-badge", "stat-change-label"] },
+    { "id": "stat-change-badge", "component": "Badge", "label": { "path": "change/label" }, "tone": { "path": "change/tone" } },
+    { "id": "stat-change-label", "component": "Text", "text": { "path": "changeLabel" }, "variant": "caption" },
+    { "id": "stat-spark", "component": "Chart", "kind": "sparkline", "points": { "path": "sparkline" }, "tone": { "path": "sparkTone" }, "unit": { "path": "unit" } },
+    {
+      "id": "stat-meter",
+      "component": "Meter",
+      "value": { "path": "meter/value" },
+      "max": { "path": "meter/max" },
+      "target": { "path": "meter/target" },
+      "tone": { "path": "meter/tone" },
+      "label": { "path": "meter/label" },
+      "targetLabel": { "path": "meter/targetLabel" }
+    },
+    { "id": "stat-description", "component": "Text", "text": { "path": "description" }, "variant": "caption" }
+  ],
+  "data": {
+    "stats": [
+      {
+        "label": "Monthly quota",
+        "value": "£8,420",
+        "change": { "label": "84%", "tone": "warning" },
+        "changeLabel": "6 days left",
+        "meter": {
+          "value": 8420,
+          "max": 10000,
+          "target": 8000,
+          "tone": "warning",
+          "label": "£8,420 / £10,000",
+          "targetLabel": "Plan £8k"
+        }
+      },
+      {
+        "label": "Revenue",
+        "value": "£12,480",
+        "change": { "label": "+8.2%", "tone": "success" },
+        "changeLabel": "vs last week",
+        "sparkline": [9800, 10250, 10100, 10900, 11450, 11920, 12480],
+        "sparkTone": "success",
+        "unit": "£"
+      },
+      {
+        "label": "Storage pool",
+        "value": "11.8 GB",
+        "change": { "label": "Over limit", "tone": "danger" },
+        "meter": {
+          "value": 11.8,
+          "max": 10,
+          "tone": "danger",
+          "label": "11.8 / 10 GB",
+          "targetLabel": "118%"
+        },
+        "description": "Archive October build logs."
+      },
+      {
+        "label": "Error rate",
+        "value": "1.8%",
+        "change": { "label": "+0.6pp", "tone": "danger" },
+        "changeLabel": "24h spike",
+        "sparkline": [0.9, 0.8, 0.9, 1.1, 1.3, 1.9, 1.8],
+        "sparkTone": "danger",
+        "unit": "%"
+      }
+    ]
+  }
+}
