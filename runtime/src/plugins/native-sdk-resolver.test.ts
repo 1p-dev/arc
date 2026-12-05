@@ -436,7 +436,9 @@ export default {
     });
     expect(availableBefore.find((p) => p.id === "portable-two")?.id).toBe("portable-two");
     expect(availableBefore.find((p) => p.id === "xai")?.connectCards).toEqual(
-      expect.arrayContaining([{ cardId: "portable-sub", provider: "xai", auth: "oauth", title: "Portable xAI Sign-in" }]),
+      expect.arrayContaining([
+        { cardId: "portable-sub", provider: "xai", auth: "oauth", title: "Portable xAI Sign-in" },
+      ]),
     );
     const twoOAuthBefore = await resolveProviderWebOAuthWithPlugin({
       provider: "portable-two",
