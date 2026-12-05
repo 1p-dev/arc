@@ -769,6 +769,7 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
     const pendingRes = await syncAdapterAccounts({
       provider: "cliproxy",
       agentDir,
+      adapter: makeAdapter(),
       snapshots: [claudeSnapshot()],
       migrate: async () => ({
         status: "store_unavailable",

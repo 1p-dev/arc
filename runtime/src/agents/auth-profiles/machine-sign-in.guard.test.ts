@@ -46,6 +46,11 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "src/agents/auth-profiles/auth-health.ts": { branches: 1, machine: "OAuth only" },
   "src/agents/auth-profiles/auth-refresh.ts": { branches: 1, machine: "refreshes OAuth only" },
   "src/agents/auth-profiles/credential-state.ts": { branches: 4, machine: "never eligible; no environment reference" },
+  "src/agents/auth-profiles/extension-ready.ts": {
+    branches: 8,
+    machine:
+      'handles `type === "machine"` explicitly for extension-installed check and missing hint; skipped in direct subscription and sign-in mode checks',
+  },
   "src/agents/auth-profiles/external-cli-sync.ts": { branches: 2, machine: "syncs OAuth only" },
   "src/agents/auth-profiles/machine-sign-in-credential.ts": { branches: 3, machine: "its own case: no secret ref" },
   "src/agents/auth-profiles/migrate-virtual-accounts.ts": {
@@ -60,7 +65,10 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
     machine:
       'its own row before key preview; both resolveRowExtensionMetadata checks run strictly after `row.type === "machine"` fail-closed branches',
   },
-  "src/agents/auth-profiles/order.ts": { branches: 2, machine: "ineligible, so in no order" },
+  "src/agents/auth-profiles/order.ts": {
+    branches: 3,
+    machine: "ineligible, so in no order; direct api_key check skips it",
+  },
   "src/agents/auth-profiles/paid-extra.ts": {
     branches: 1,
     machine: 'explicitly skips `type === "machine"` in isSubscriptionSignIn; oauth branch only reads accountId',

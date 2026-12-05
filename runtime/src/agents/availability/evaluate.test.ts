@@ -50,7 +50,7 @@ function emptyDeps(overrides: Partial<EvaluateAvailabilityDeps> = {}): EvaluateA
     readLegacyProviderOrder: () => [],
     ignoredModelKeys: new Set(),
     modelSwitches: { allowed: [], blocked: [], off: [] },
-    getAdapter: () => undefined,
+    getAdapter: () => ({ connectionHealth: () => ({ healthy: true }) }),
     now: () => NOW,
     ...overrides,
   };
@@ -116,7 +116,7 @@ describe("agents/availability/evaluateAvailability", () => {
     }
   });
 
-  it("reproduces all 16 AvailabilityReasonCodes end to end through evaluateAvailability", () => {
+  it("reproduces all 17 AvailabilityReasonCodes end to end through evaluateAvailability", () => {
     const seen = new Set<AvailabilityReasonCode>();
     const record = (code: AvailabilityReasonCode, expected: AvailabilityReasonCode) => {
       expect(code).toBe(expected);
@@ -378,7 +378,16 @@ describe("agents/availability/evaluateAvailability", () => {
       "auth_expired",
     );
 
-    // 16. not_connected
+    // 16. extension_not_installed (adapter or direct extension absent)
+    record(
+      evaluateAvailability(
+        { kind: "chat", modelRef: { provider: "anthropic", model: "claude-opus-5-5" }, caller: "automatic", now: NOW },
+        emptyDeps({ store: baseStore, getAdapter: () => undefined }),
+      ).reason,
+      "extension_not_installed",
+    );
+
+    // 17. not_connected
     record(
       evaluateAvailability(
         { kind: "chat", modelRef: { provider: "anthropic", model: "claude-opus-5-5" }, caller: "automatic", now: NOW },

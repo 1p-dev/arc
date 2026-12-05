@@ -3,6 +3,11 @@ import { curatedRowsForProvider } from "../../catalog/curated-models.js";
 import type { AuthProfileStore, VirtualAccountCredential } from "../auth-profiles/types.js";
 import { clearDiscoveredModelMetadata, getDiscoveredModelMetadata } from "./discovered-model-metadata.js";
 import {
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+  type VirtualAccountAdapter,
+} from "./virtual-account-adapter.js";
+import {
   clearVirtualAccountModelEffortsForTests,
   registerVirtualAccountProviders,
   setVirtualAccountModelEfforts,
@@ -10,7 +15,25 @@ import {
   synthesizeVirtualAccountProviderModels,
 } from "./virtual-account-models.js";
 
+function stubCliProxyAdapter(): VirtualAccountAdapter {
+  return {
+    id: "cliproxy",
+    listAccounts: async () => [],
+    nameAccounts: async () => ({ ok: true, results: [] }),
+    prepareRequest: () => null,
+    fetchAccountUsage: async () => ({ provider: "cliproxy", displayName: "CLIProxyAPI", windows: [] }),
+    classifyError: () => ({
+      kind: "upstream_error",
+      retryable: false,
+      reason: "test",
+      trace: { connectionProfileId: "cliproxy:default", status: 500 },
+    }),
+    connectionHealth: () => ({ healthy: true }),
+  };
+}
+
 afterEach(() => {
+  clearVirtualAccountAdaptersForTests();
   clearVirtualAccountModelEffortsForTests();
   clearDiscoveredModelMetadata();
 });
@@ -160,6 +183,7 @@ describe("virtual-account-models synthesizer", () => {
       ],
     };
 
+    registerVirtualAccountAdapter(stubCliProxyAdapter());
     registerVirtualAccountProviders(
       fakeRegistry as unknown as Parameters<typeof registerVirtualAccountProviders>[0],
       store,
@@ -183,5 +207,34 @@ describe("virtual-account-models synthesizer", () => {
       accounts: [antigravityAccount, antigravityAccount],
     });
     expect(deduped).toHaveLength(2);
+  });
+
+  it("skips registering virtual-account models when the adapter itself is not registered", () => {
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "google-antigravity:via:cliproxy:a8": {
+          type: "api_key",
+          provider: "google-antigravity",
+          key: "router-key", // secret-scan-ok: inert fixture
+          accountKind: "subscription",
+          servedModels: ["gemini-4-neon"],
+          servedKinds: ["chat"],
+          via: {
+            adapter: "cliproxy",
+            connectionProfileId: "cliproxy:default",
+            prefix: "a8",
+            ref: "ref-a8",
+            label: "CLIProxyAPI",
+          },
+        },
+      },
+    };
+    const registerProvider = vi.fn();
+    registerVirtualAccountProviders(
+      { registerProvider, getAll: () => [] } as unknown as Parameters<typeof registerVirtualAccountProviders>[0],
+      store,
+    );
+    expect(registerProvider).not.toHaveBeenCalled();
   });
 });
