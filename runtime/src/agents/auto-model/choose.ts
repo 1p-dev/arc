@@ -157,7 +157,7 @@ export interface AutoWorkChoice {
         /** The levels the route's entries carry, by model key. */
         thinking?: Readonly<Record<string, EffortLevel>>;
         /** Optional `@profileId` payer-affinity pins carried by listed Auto entries, by bare model key. */
-        profiles?: Readonly<Record<string, string>>;
+        profiles?: Readonly<Record<string, string | readonly string[]>>;
       };
 }
 
@@ -174,7 +174,7 @@ export interface AutoChooseParams {
   /** The levels the chat's own route's entries carry, by model key. */
   routeThinking?: Readonly<Record<string, EffortLevel>>;
   /** Optional `@profileId` payer-affinity pins carried by the chat's own narrowed Auto entries, by bare model key. */
-  routeProfiles?: Readonly<Record<string, string>>;
+  routeProfiles?: Readonly<Record<string, string | readonly string[]>>;
   /**
    * The level a run of this model would take with no level of the chat's own,
    * given the level a chain entry carries for it (canon/thinking-precedence.ts
@@ -391,7 +391,9 @@ export async function chooseAutoModel(
   const row = pick.choice.rows[0];
   const servingThinking = matched && "among" in matched.serve ? matched.serve.thinking : params.routeThinking;
   const servingProfiles = matched && "among" in matched.serve ? matched.serve.profiles : params.routeProfiles;
-  const chosenProfileId = servingProfiles?.[modelKey(row.provider, row.id)];
+  const fallbackProfileEntry = servingProfiles?.[modelKey(row.provider, row.id)];
+  const chosenProfileId =
+    row.profileId ?? (typeof fallbackProfileEntry === "string" ? fallbackProfileEntry : fallbackProfileEntry?.[0]);
   const chosenEffort = effortFor(
     params,
     { provider: row.provider, model: row.id },

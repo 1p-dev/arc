@@ -182,6 +182,10 @@ export function routingText(params: {
   nameOf: (entry: string) => string;
   /** The rule this chat matched, or undefined when it took the default. */
   matchedRuleId?: string;
+  /** Active account pool name, when resolved. */
+  poolName?: string;
+  /** Effective provider order from the active pool's accountOrder (supersedes legacy table.providerOrder). */
+  providerOrder?: readonly string[];
 }): string {
   const { table, nameOf } = params;
   const rules = (table.rules ?? []).filter((rule) => rule.enabled !== false && rule.when.length > 0);
@@ -191,8 +195,13 @@ export function routingText(params: {
     ...rules.map((rule) => `- ${rule.when.map(predicateText).join(" and ")} → ${useText(rule.use, table, nameOf)}`),
     `- default → ${table.default ? useText(table.default, table, nameOf) : "each connected provider's recommended model"}`,
   ];
-  if (table.providerOrder && table.providerOrder.length > 0) {
-    lines.push(`Provider order: ${table.providerOrder.join(", ")}`);
+  if (params.poolName) {
+    lines.push(`Active pool: ${params.poolName}`);
+  }
+  const effectiveOrder =
+    params.providerOrder && params.providerOrder.length > 0 ? params.providerOrder : table.providerOrder;
+  if (effectiveOrder && effectiveOrder.length > 0) {
+    lines.push(`Provider order: ${effectiveOrder.join(", ")}`);
   }
   if (params.ignored.size > 0) {
     lines.push(`Ignored by the operator: ${[...params.ignored].map(nameOf).join(", ")}`);
