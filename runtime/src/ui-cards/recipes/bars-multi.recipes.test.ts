@@ -1,19 +1,9 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-  LIMITS,
-  countRenderedNodes,
-  readChart,
-  validateCardStructure,
-} from "../../canon/a2ui-chat-catalogue.mjs";
+import { LIMITS, countRenderedNodes, readChart, validateCardStructure } from "../../canon/a2ui-chat-catalogue.mjs";
 import { multiBarChartLines } from "../channels/project-bars-multi.js";
 import { fillRecipe, sampleKeysLine } from "./fill.js";
-import {
-  RECIPE_HINT_MAX_CHARS,
-  RECIPE_LINE_MAX_CHARS,
-  loadRecipeFile,
-  resolveBundledRecipesDir,
-} from "./index.js";
+import { RECIPE_HINT_MAX_CHARS, RECIPE_LINE_MAX_CHARS, loadRecipeFile, resolveBundledRecipesDir } from "./index.js";
 
 describe("bar chart recipes: grouped-bars.json and stacked-bars.json (T-1204 S3)", () => {
   const recipesDir = resolveBundledRecipesDir();
@@ -59,9 +49,9 @@ describe("bar chart recipes: grouped-bars.json and stacked-bars.json (T-1204 S3)
     // Refuses > 8 categories and mismatched values length
     const nineCategories = Array.from({ length: 9 }, (_, i) => ({ label: `C${i + 1}`, values: [1, 2] }));
     expect(fillRecipe(recipe, { data: { series: ["A", "B"], points: nineCategories } }).ok).toBe(false);
-    expect(
-      fillRecipe(recipe, { data: { series: ["A", "B"], points: [{ label: "Q1", values: [1, 2, 3] }] } }).ok,
-    ).toBe(false);
+    expect(fillRecipe(recipe, { data: { series: ["A", "B"], points: [{ label: "Q1", values: [1, 2, 3] }] } }).ok).toBe(
+      false,
+    );
 
     // Projects cleanly with multiBarChartLines
     const sampleData = recipe.data as {
@@ -124,15 +114,15 @@ describe("bar chart recipes: grouped-bars.json and stacked-bars.json (T-1204 S3)
     expect(filledCustom.ok ? [] : filledCustom.errors).toEqual([]);
 
     // Refuses negative value, all-zero row, null value, and > 12 categories
-    expect(
-      fillRecipe(recipe, { data: { series: ["A", "B"], points: [{ label: "X", values: [10, -2] }] } }).ok,
-    ).toBe(false);
-    expect(
-      fillRecipe(recipe, { data: { series: ["A", "B"], points: [{ label: "X", values: [0, 0] }] } }).ok,
-    ).toBe(false);
-    expect(
-      fillRecipe(recipe, { data: { series: ["A", "B"], points: [{ label: "X", values: [10, null] }] } }).ok,
-    ).toBe(false);
+    expect(fillRecipe(recipe, { data: { series: ["A", "B"], points: [{ label: "X", values: [10, -2] }] } }).ok).toBe(
+      false,
+    );
+    expect(fillRecipe(recipe, { data: { series: ["A", "B"], points: [{ label: "X", values: [0, 0] }] } }).ok).toBe(
+      false,
+    );
+    expect(fillRecipe(recipe, { data: { series: ["A", "B"], points: [{ label: "X", values: [10, null] }] } }).ok).toBe(
+      false,
+    );
     const thirteenCategories = Array.from({ length: 13 }, (_, i) => ({ label: `C${i + 1}`, values: [1, 1] }));
     expect(fillRecipe(recipe, { data: { series: ["A", "B"], points: thirteenCategories } }).ok).toBe(false);
 

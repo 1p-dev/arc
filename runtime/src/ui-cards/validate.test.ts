@@ -276,7 +276,9 @@ describe("five visuals runtime validation seam (validate.ts, build.ts, recipes/f
         data: {
           org: {
             title: "L1",
-            children: [{ title: "L2", children: [{ title: "L3", children: [{ title: "L4", children: [{ title: "L5" }] }] }] }],
+            children: [
+              { title: "L2", children: [{ title: "L3", children: [{ title: "L4", children: [{ title: "L5" }] }] }] },
+            ],
           },
         },
       }),
@@ -337,11 +339,7 @@ describe("five visuals runtime validation seam (validate.ts, build.ts, recipes/f
       edges: [{ from: "a", to: "b" }],
     });
     expect(
-      planCardUpdate(
-        flowRec,
-        { patches: [{ op: "set", path: "/edges/0/to", value: "a" }] },
-        { limits: CANON_LIMITS },
-      ),
+      planCardUpdate(flowRec, { patches: [{ op: "set", path: "/edges/0/to", value: "a" }] }, { limits: CANON_LIMITS }),
     ).toMatchObject({ ok: false, errors: [{ path: "/patches/0/value" }] });
   });
 
@@ -417,14 +415,17 @@ describe("five visuals runtime validation seam (validate.ts, build.ts, recipes/f
         { id: "root", component: "Grid", children: { componentId: "tile", path: "/stats" } },
         { id: "tile", component: "Card", child: "body" },
         { id: "body", component: "Column", children: ["spark", "meter"] },
-        { id: "spark", component: "Chart", kind: "sparkline", points: { path: "sparkline" }, tone: { path: "sparkTone" } },
+        {
+          id: "spark",
+          component: "Chart",
+          kind: "sparkline",
+          points: { path: "sparkline" },
+          tone: { path: "sparkTone" },
+        },
         { id: "meter", component: "Meter", value: { path: "meter/value" }, max: { path: "meter/max" } },
       ],
       data: {
-        stats: [
-          { sparkline: [1, 2, 3], sparkTone: "success" },
-          { meter: { value: 11.8, max: 10 } },
-        ],
+        stats: [{ sparkline: [1, 2, 3], sparkTone: "success" }, { meter: { value: 11.8, max: 10 } }],
       },
     };
     // Accepts both plain number[] and { label, value }[] sparklines and optional paired meter omit
@@ -432,7 +433,13 @@ describe("five visuals runtime validation seam (validate.ts, build.ts, recipes/f
       fillRecipe(metricRecipe, {
         data: {
           stats: [
-            { sparkline: [{ label: "Mon", value: 1 }, { label: "Tue", value: 2 }], sparkTone: "info" },
+            {
+              sparkline: [
+                { label: "Mon", value: 1 },
+                { label: "Tue", value: 2 },
+              ],
+              sparkTone: "info",
+            },
             { meter: { value: 12, max: 10 } },
           ],
         },

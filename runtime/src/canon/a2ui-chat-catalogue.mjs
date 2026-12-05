@@ -1302,7 +1302,7 @@ function largestRemainderShares(values, total) {
   let remainder = 100 - floors.reduce((sum, share) => sum + share, 0);
   const order = exact
     .map((share, i) => ({ i, frac: share - floors[i], value: values[i] }))
-    .sort((a, b) => b.frac - a.frac || b.value - a.value || a.i - b.i);
+    .toSorted((a, b) => b.frac - a.frac || b.value - a.value || a.i - b.i);
   for (let k = 0; k < remainder && k < order.length; k += 1) {
     floors[order[k].i] += 1;
   }
@@ -1538,7 +1538,8 @@ export function readFlow(flow) {
     const status = FLOW_NODE_STATUSES.includes(raw.status) ? raw.status : undefined;
     const icon = typeof raw.icon === "string" && ICONS.includes(raw.icon) ? raw.icon : undefined;
     const resolvedTone =
-      tone ?? (status === "done" ? "success" : status === "active" ? "info" : status === "error" ? "danger" : "neutral");
+      tone ??
+      (status === "done" ? "success" : status === "active" ? "info" : status === "error" ? "danger" : "neutral");
     const node = {
       id: raw.id,
       label,
@@ -1627,7 +1628,7 @@ export function readFlow(flow) {
   const ready = nodes.filter((node) => (fwdIn.get(node.id) ?? 0) === 0).map((node) => node.id);
   const order = [];
   while (ready.length > 0) {
-    ready.sort((a, b) => (layers[a] - layers[b]) || (indexById.get(a) - indexById.get(b)));
+    ready.sort((a, b) => layers[a] - layers[b] || indexById.get(a) - indexById.get(b));
     const id = ready.shift();
     order.push(id);
     for (const to of fwdOut.get(id) ?? []) {
@@ -3935,8 +3936,7 @@ function checkMultiSeriesPoints(points, kind, seriesLen, at, ctx, written, refus
       return undefined;
     }
     if (!checkString(label, pointAt + pointer("label"), CHART_LABEL_MAX_CHARS, ctx)) {
-      ctx.errors[ctx.errors.length - 1].hint ??=
-        "a short label by its bar; the longer name goes in the caption";
+      ctx.errors[ctx.errors.length - 1].hint ??= "a short label by its bar; the longer name goes in the caption";
       return undefined;
     }
     const normLabel = chartText(label);
@@ -4435,7 +4435,11 @@ function checkFlowNodes(nodes, at, ctx, written, refuse) {
       return undefined;
     }
     if (seen.has(node.id)) {
-      ctx.fail(nodeAt + pointer("id"), `duplicate node id "${node.id}" (also node ${seen.get(node.id)})`, "give each node a unique id");
+      ctx.fail(
+        nodeAt + pointer("id"),
+        `duplicate node id "${node.id}" (also node ${seen.get(node.id)})`,
+        "give each node a unique id",
+      );
       return undefined;
     }
     seen.set(node.id, i);
@@ -4456,7 +4460,11 @@ function checkFlowNodes(nodes, at, ctx, written, refuse) {
     if (node.tone !== undefined) {
       if (!TONES.includes(node.tone)) {
         const hint = typeof node.tone === "string" ? nearest(node.tone, TONES) : null;
-        ctx.fail(nodeAt + pointer("tone"), `tone must be one of ${TONES.join(", ")}`, hint ? `did you mean ${hint}?` : undefined);
+        ctx.fail(
+          nodeAt + pointer("tone"),
+          `tone must be one of ${TONES.join(", ")}`,
+          hint ? `did you mean ${hint}?` : undefined,
+        );
         return undefined;
       }
       clean.tone = node.tone;
@@ -4570,7 +4578,11 @@ function checkFlowEdges(edges, nodeIds, at, ctx, written, refuse) {
     if (edge.tone !== undefined) {
       if (!TONES.includes(edge.tone)) {
         const hint = typeof edge.tone === "string" ? nearest(edge.tone, TONES) : null;
-        ctx.fail(edgeAt + pointer("tone"), `tone must be one of ${TONES.join(", ")}`, hint ? `did you mean ${hint}?` : undefined);
+        ctx.fail(
+          edgeAt + pointer("tone"),
+          `tone must be one of ${TONES.join(", ")}`,
+          hint ? `did you mean ${hint}?` : undefined,
+        );
         return undefined;
       }
       clean.tone = edge.tone;
@@ -4590,7 +4602,11 @@ function checkFlowEdges(edges, nodeIds, at, ctx, written, refuse) {
     const normLabel = cleanLine(edge.label);
     const dedupeKey = `${edge.from}\u0000${edge.to}\u0000${normLabel}`;
     if (seen.has(dedupeKey)) {
-      ctx.fail(edgeAt, `duplicate edge from "${edge.from}" to "${edge.to}"`, "give each transition a distinct target or label");
+      ctx.fail(
+        edgeAt,
+        `duplicate edge from "${edge.from}" to "${edge.to}"`,
+        "give each transition a distinct target or label",
+      );
       return undefined;
     }
     seen.add(dedupeKey);
@@ -4604,7 +4620,11 @@ function checkFlowLiterals(out, propAt, ctx) {
   let nodeIds = null;
   if (Array.isArray(out.nodes)) {
     const checked = checkFlowNodes(out.nodes, propAt("nodes"), ctx, true, (cap) =>
-      ctx.fail(propAt("nodes"), `at most ${cap} nodes in a Flow (got ${out.nodes.length})`, LIST_CAP_HINTS["Flow.nodes"]),
+      ctx.fail(
+        propAt("nodes"),
+        `at most ${cap} nodes in a Flow (got ${out.nodes.length})`,
+        LIST_CAP_HINTS["Flow.nodes"],
+      ),
     );
     if (checked === undefined) {
       ok = false;
@@ -4615,7 +4635,11 @@ function checkFlowLiterals(out, propAt, ctx) {
   }
   if (Array.isArray(out.edges)) {
     const checked = checkFlowEdges(out.edges, nodeIds, propAt("edges"), ctx, true, (cap) =>
-      ctx.fail(propAt("edges"), `at most ${cap} edges in a Flow (got ${out.edges.length})`, LIST_CAP_HINTS["Flow.edges"]),
+      ctx.fail(
+        propAt("edges"),
+        `at most ${cap} edges in a Flow (got ${out.edges.length})`,
+        LIST_CAP_HINTS["Flow.edges"],
+      ),
     );
     if (checked === undefined) {
       ok = false;
@@ -4629,9 +4653,19 @@ function checkFlowLiterals(out, propAt, ctx) {
 const TIMELINE_ROWS_EXAMPLE = '[{ "label": "Design", "start": "2026-12-04", "end": "2026-12-08", "progress": 0.5 }]';
 const TIMELINE_MILESTONES_EXAMPLE = '[{ "label": "Launch", "at": "2026-12-16", "tone": "success" }]';
 const TIMELINE_COORD_HINT = 'use ISO date "2026-12-11" or numeric offsets with unit';
-const TIMELINE_MIX_HINT = "use either ISO dates (YYYY-MM-DD) or non-negative numbers with unit across the whole Timeline";
+const TIMELINE_MIX_HINT =
+  "use either ISO dates (YYYY-MM-DD) or non-negative numbers with unit across the whole Timeline";
 const TIMELINE_PROGRESS_HINT = "a share from 0 to 1, such as 0.6 for 60% done; 60 is 0.6";
-const TIMELINE_ROW_KEYS = Object.freeze(["label", "sublabel", "group", "start", "end", "progress", "tone", "milestone"]);
+const TIMELINE_ROW_KEYS = Object.freeze([
+  "label",
+  "sublabel",
+  "group",
+  "start",
+  "end",
+  "progress",
+  "tone",
+  "milestone",
+]);
 const TIMELINE_MILESTONE_KEYS = Object.freeze(["label", "at", "tone"]);
 
 function checkTimelineCoord(value, at, ctx, state, allowNumericString = false) {
@@ -4720,7 +4754,11 @@ function checkTimelineRows(rows, at, ctx, written, state, refuse) {
     clean.start = row.start;
     if (row.end === undefined) {
       if (!isMilestone) {
-        ctx.fail(rowAt + pointer("end"), "a Timeline bar row needs end (or set milestone: true)", TIMELINE_ROWS_EXAMPLE);
+        ctx.fail(
+          rowAt + pointer("end"),
+          "a Timeline bar row needs end (or set milestone: true)",
+          TIMELINE_ROWS_EXAMPLE,
+        );
         return undefined;
       }
     } else {
@@ -4741,7 +4779,11 @@ function checkTimelineRows(rows, at, ctx, written, state, refuse) {
     }
     if (row.progress !== undefined) {
       if (typeof row.progress !== "number" || !Number.isFinite(row.progress) || row.progress < 0 || row.progress > 1) {
-        ctx.fail(rowAt + pointer("progress"), `progress is a share from 0 to 1 (got ${String(row.progress)})`, TIMELINE_PROGRESS_HINT);
+        ctx.fail(
+          rowAt + pointer("progress"),
+          `progress is a share from 0 to 1 (got ${String(row.progress)})`,
+          TIMELINE_PROGRESS_HINT,
+        );
         return undefined;
       }
       clean.progress = row.progress;
@@ -4749,7 +4791,11 @@ function checkTimelineRows(rows, at, ctx, written, state, refuse) {
     if (row.tone !== undefined) {
       if (!TONES.includes(row.tone)) {
         const hint = typeof row.tone === "string" ? nearest(row.tone, TONES) : null;
-        ctx.fail(rowAt + pointer("tone"), `tone must be one of ${TONES.join(", ")}`, hint ? `did you mean ${hint}?` : undefined);
+        ctx.fail(
+          rowAt + pointer("tone"),
+          `tone must be one of ${TONES.join(", ")}`,
+          hint ? `did you mean ${hint}?` : undefined,
+        );
         return undefined;
       }
       clean.tone = row.tone;
@@ -4811,7 +4857,11 @@ function checkTimelineMilestones(milestones, at, ctx, written, state, refuse) {
     if (ms.tone !== undefined) {
       if (!TONES.includes(ms.tone)) {
         const hint = typeof ms.tone === "string" ? nearest(ms.tone, TONES) : null;
-        ctx.fail(msAt + pointer("tone"), `tone must be one of ${TONES.join(", ")}`, hint ? `did you mean ${hint}?` : undefined);
+        ctx.fail(
+          msAt + pointer("tone"),
+          `tone must be one of ${TONES.join(", ")}`,
+          hint ? `did you mean ${hint}?` : undefined,
+        );
         return undefined;
       }
       clean.tone = ms.tone;
@@ -4826,7 +4876,11 @@ function checkTimelineLiterals(out, propAt, ctx) {
   let ok = true;
   if (Array.isArray(out.rows)) {
     const checked = checkTimelineRows(out.rows, propAt("rows"), ctx, true, state, (cap) =>
-      ctx.fail(propAt("rows"), `at most ${cap} rows in a Timeline (got ${out.rows.length})`, LIST_CAP_HINTS["Timeline.rows"]),
+      ctx.fail(
+        propAt("rows"),
+        `at most ${cap} rows in a Timeline (got ${out.rows.length})`,
+        LIST_CAP_HINTS["Timeline.rows"],
+      ),
     );
     if (checked === undefined) {
       ok = false;
@@ -6755,7 +6809,11 @@ function listCap(name, prop, component) {
   if (name === "Chart" && prop === "points" && CHART_KINDS.includes(component?.kind)) {
     return CHART_MAX_POINTS[component.kind];
   }
-  if (name === "Chart" && prop === "series" && Object.prototype.hasOwnProperty.call(CHART_MAX_SERIES, component?.kind)) {
+  if (
+    name === "Chart" &&
+    prop === "series" &&
+    Object.prototype.hasOwnProperty.call(CHART_MAX_SERIES, component?.kind)
+  ) {
     return CHART_MAX_SERIES[component.kind];
   }
   if (isFileChips(name, component) && (prop === "options" || prop === "value")) {
@@ -7021,7 +7079,11 @@ function checkChartInData(component, scope, model, refused, index) {
       if (!refused.has(listPointer) && list !== undefined) {
         const at = `/data${listPointer}`;
         if (!Array.isArray(list)) {
-          shape.fail(at, "sparkline points must be a list of numbers or { label, value } records", CHART_POINTS_EXAMPLE);
+          shape.fail(
+            at,
+            "sparkline points must be a list of numbers or { label, value } records",
+            CHART_POINTS_EXAMPLE,
+          );
           refused.add(listPointer);
           return shape.errors[0];
         }
@@ -7251,7 +7313,11 @@ function checkFlowInData(component, scope, model, refused, index) {
         return shape.errors[0];
       }
       const checkedNodes = checkFlowNodes(rawNodes, at, shape, false, (cap) =>
-        shape.fail(at, `at most ${cap} here, the most a Flow.nodes takes (got ${rawNodes.length})`, LIST_CAP_HINTS["Flow.nodes"]),
+        shape.fail(
+          at,
+          `at most ${cap} here, the most a Flow.nodes takes (got ${rawNodes.length})`,
+          LIST_CAP_HINTS["Flow.nodes"],
+        ),
       );
       if (checkedNodes === undefined) {
         refused.add(nodesPointer);
@@ -7285,7 +7351,11 @@ function checkFlowInData(component, scope, model, refused, index) {
   }
   if (Array.isArray(edges)) {
     const checkedEdges = checkFlowEdges(edges, nodeIds, edgesAt, shape, !edgesBound, (cap) =>
-      shape.fail(edgesAt, `at most ${cap} here, the most a Flow.edges takes (got ${edges.length})`, LIST_CAP_HINTS["Flow.edges"]),
+      shape.fail(
+        edgesAt,
+        `at most ${cap} here, the most a Flow.edges takes (got ${edges.length})`,
+        LIST_CAP_HINTS["Flow.edges"],
+      ),
     );
     if (checkedEdges === undefined) {
       if (edgesPointer) {
@@ -7439,11 +7509,19 @@ function checkMeterInData(component, scope, model, refused) {
   }
   if (value === undefined && valuePtr && !refused.has(valuePtr)) {
     refused.add(valuePtr);
-    return { path: `/data${valuePtr}`, message: "a Meter needs both value and max", hint: "a Meter needs both value and max" };
+    return {
+      path: `/data${valuePtr}`,
+      message: "a Meter needs both value and max",
+      hint: "a Meter needs both value and max",
+    };
   }
   if (max === undefined && maxPtr && !refused.has(maxPtr)) {
     refused.add(maxPtr);
-    return { path: `/data${maxPtr}`, message: "a Meter needs both value and max", hint: "a Meter needs both value and max" };
+    return {
+      path: `/data${maxPtr}`,
+      message: "a Meter needs both value and max",
+      hint: "a Meter needs both value and max",
+    };
   }
   if (valueBound && valuePtr && !refused.has(valuePtr)) {
     if (typeof value !== "number" || !Number.isFinite(value)) {
@@ -7466,7 +7544,11 @@ function checkMeterInData(component, scope, model, refused) {
     }
     if (max <= 0) {
       refused.add(maxPtr);
-      return { path: `/data${maxPtr}`, message: `Meter max must be greater than 0 (got ${max})`, hint: PROP_HINTS["Meter.max"] };
+      return {
+        path: `/data${maxPtr}`,
+        message: `Meter max must be greater than 0 (got ${max})`,
+        hint: PROP_HINTS["Meter.max"],
+      };
     }
   }
   if (targetBound) {

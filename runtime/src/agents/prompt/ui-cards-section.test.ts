@@ -278,7 +278,14 @@ describe("the recipe list", () => {
       .split("; ")
       .map((group) => namesIn(`Recipes: ${group}.`));
     expect(groups).toContainEqual(["spec-table", "table-rows"]);
-    expect(groups).toContainEqual(["figures", "metric-tiles", "bar-chart", "grouped-bars", "stacked-bars", "line-chart"]);
+    expect(groups).toContainEqual([
+      "figures",
+      "metric-tiles",
+      "bar-chart",
+      "grouped-bars",
+      "stacked-bars",
+      "line-chart",
+    ]);
     expect(groups).toContainEqual(["org-chart", "flow-diagram"]);
     expect(groups).toContainEqual(["time-slots", "timeline-bars"]);
     expect(RECIPES_LINE).toContain("table-rows (a row per record: standings, a statement, scores)");

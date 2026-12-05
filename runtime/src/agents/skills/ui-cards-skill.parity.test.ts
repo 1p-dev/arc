@@ -453,9 +453,7 @@ describe("the ui-cards skill", () => {
       await run({
         title: "Weekly revenue",
         summary: "Last 4 weeks",
-        components: [
-          { id: "root", component: "Chart", kind: "sparkline", points: { path: "/pts" }, tone: "success" },
-        ],
+        components: [{ id: "root", component: "Chart", kind: "sparkline", points: { path: "/pts" }, tone: "success" }],
         data: { pts: [98, 104, 112, 125] },
       }),
     ).toMatchObject({ status: "shown" });

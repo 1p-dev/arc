@@ -54,10 +54,7 @@ describe("multiBarChartLines (groupedBar & stackedBar Telegram projection)", () 
       ],
     });
 
-    expect(multiBarChartLines(reading, undefined, "North")).toEqual([
-      "**North: A 10, B 20**",
-      "South: A 50, B 60",
-    ]);
+    expect(multiBarChartLines(reading, undefined, "North")).toEqual(["**North: A 10, B 20**", "South: A 50, B 60"]);
   });
 
   it("projects stackedBar as 100%-summing shares with parenthetical totals when unit is not '%'", () => {
@@ -98,10 +95,7 @@ describe("multiBarChartLines (groupedBar & stackedBar Telegram projection)", () 
     });
 
     // Largest-remainder 1:1:1 -> 34%, 33%, 33%; M2 has higher total (100 > 3) so bolded
-    expect(multiBarChartLines(reading, "%")).toEqual([
-      "M1: A 34%, B 33%, C 33%",
-      "**M2: A 60%, B 40%, C 0%**",
-    ]);
+    expect(multiBarChartLines(reading, "%")).toEqual(["M1: A 34%, B 33%, C 33%", "**M2: A 60%, B 40%, C 0%**"]);
     expect(multiBarChartLines(reading, " % ")[0]).toBe("M1: A 34%, B 33%, C 33%");
   });
 

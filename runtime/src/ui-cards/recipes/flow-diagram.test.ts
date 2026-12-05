@@ -41,7 +41,9 @@ describe("flow-diagram recipe", () => {
     const validated = validateCardStructure({ components: recipe.components, data: recipe.data });
     expect(validated.ok).toBe(true);
     expect(validateDataModel(recipe.data).ok).toBe(true);
-    expect(countRenderedNodes({ components: recipe.components }, recipe.data)).toBeLessThanOrEqual(LIMITS.maxRenderedNodes);
+    expect(countRenderedNodes({ components: recipe.components }, recipe.data)).toBeLessThanOrEqual(
+      LIMITS.maxRenderedNodes,
+    );
 
     const built = builder.build(
       {

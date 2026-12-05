@@ -119,7 +119,9 @@ describe("Visual 1: OrgChart", () => {
   it("refuses depth > 4, total nodes > 30, direct children > 12, long badge, unknown/prototype keys, and empty title", () => {
     const deep = {
       title: "L1",
-      children: [{ title: "L2", children: [{ title: "L3", children: [{ title: "L4", children: [{ title: "L5" }] }] }] }],
+      children: [
+        { title: "L2", children: [{ title: "L3", children: [{ title: "L4", children: [{ title: "L5" }] }] }] },
+      ],
     };
     expect(refusal(orgCard({ root: deep }))).toMatchObject({
       path: "/components/0/root/children/0/children/0/children/0/children",
@@ -211,7 +213,14 @@ describe("Visual 1: OrgChart", () => {
 
 describe("Visual 2: Flow", () => {
   const NODES = [
-    { id: "submit", label: "Submit claim", sublabel: "Receipt & category", tone: "brand", status: "done", icon: "file-text" },
+    {
+      id: "submit",
+      label: "Submit claim",
+      sublabel: "Receipt & category",
+      tone: "brand",
+      status: "done",
+      icon: "file-text",
+    },
     { id: "review", label: "Manager review", status: "active", icon: "user" },
     { id: "payout", label: "Payout", tone: "success", status: "todo" },
   ];
@@ -267,9 +276,7 @@ describe("Visual 2: Flow", () => {
     ).toMatchObject({ path: "/components/0/nodes/1/id", message: expect.stringContaining('duplicate node id "a"') });
 
     // Unknown edge target with nearest hint
-    expect(
-      refusal(flowCard({ nodes: NODES, edges: [{ from: "submit", to: "reveiw" }] })),
-    ).toEqual({
+    expect(refusal(flowCard({ nodes: NODES, edges: [{ from: "submit", to: "reveiw" }] }))).toEqual({
       path: "/components/0/edges/0/to",
       message: 'no node has id "reveiw"',
       hint: 'did you mean "review"?',
@@ -304,10 +311,10 @@ describe("Visual 2: Flow", () => {
     const manyNodes = Array.from({ length: 17 }, (_, i) => ({ id: `n${i}`, label: `Node ${i}` }));
     expect(refusal(flowCard({ nodes: manyNodes, edges: [] }))).toMatchObject({ path: "/components/0/nodes" });
     expect(
-      checkBoundLists(
-        flowCard({ nodes: { path: "/nodes" }, edges: { path: "/edges" } }),
-        { nodes: manyNodes, edges: [] },
-      ),
+      checkBoundLists(flowCard({ nodes: { path: "/nodes" }, edges: { path: "/edges" } }), {
+        nodes: manyNodes,
+        edges: [],
+      }),
     ).toMatchObject({ ok: false, errors: [{ path: "/data/nodes" }] });
 
     const sixteen = manyNodes.slice(0, 16);
@@ -318,10 +325,10 @@ describe("Visual 2: Flow", () => {
     }));
     expect(refusal(flowCard({ nodes: sixteen, edges: manyEdges }))).toMatchObject({ path: "/components/0/edges" });
     expect(
-      flowInData(
-        flowCard({ nodes: { path: "/nodes" }, edges: { path: "/edges" } }),
-        { nodes: NODES, edges: [{ from: "submit", to: "payot" }] },
-      ),
+      flowInData(flowCard({ nodes: { path: "/nodes" }, edges: { path: "/edges" } }), {
+        nodes: NODES,
+        edges: [{ from: "submit", to: "payot" }],
+      }),
     ).toMatchObject({
       ok: false,
       errors: [{ path: "/data/edges/0/to", hint: 'did you mean "payout"?' }],
@@ -450,10 +457,10 @@ describe("Visual 3 & 5: Chart extensions", () => {
 
     // Bound validation via chartInData
     expect(
-      chartInData(
-        chartCard({ kind: "stackedBar", series: { path: "/s" }, points: { path: "/p" } }),
-        { s: ["A", "B"], p: [{ label: "Q1", values: [10, -1] }] },
-      ),
+      chartInData(chartCard({ kind: "stackedBar", series: { path: "/s" }, points: { path: "/p" } }), {
+        s: ["A", "B"],
+        p: [{ label: "Q1", values: [10, -1] }],
+      }),
     ).toMatchObject({ ok: false, errors: [{ path: "/data/p/0/values/1" }] });
 
     // Largest-remainder rounding sums to exact 100
@@ -467,7 +474,9 @@ describe("Visual 3 & 5: Chart extensions", () => {
   });
 
   it("validates sparkline (number[] or { label, value }[], cap 30, bindable tone, refuses compare/series/highlight)", () => {
-    expect(stored(chartCard({ kind: "sparkline", points: [9800, 10250, 12480], tone: "success", unit: "£" }))).toMatchObject({
+    expect(
+      stored(chartCard({ kind: "sparkline", points: [9800, 10250, 12480], tone: "success", unit: "£" })),
+    ).toMatchObject({
       kind: "sparkline",
       tone: "success",
     });
@@ -485,7 +494,9 @@ describe("Visual 3 & 5: Chart extensions", () => {
     ).toMatchObject({ kind: "sparkline" });
 
     // Refuses compare, series, highlight, and > 30 points
-    expect(refusal(chartCard({ kind: "sparkline", points: [1, 2], compare: [{ label: "a", value: 1 }] }))).toMatchObject({
+    expect(
+      refusal(chartCard({ kind: "sparkline", points: [1, 2], compare: [{ label: "a", value: 1 }] })),
+    ).toMatchObject({
       path: "/components/0/compare",
     });
     expect(refusal(chartCard({ kind: "sparkline", points: [1, 2], series: ["A", "B"] }))).toMatchObject({
@@ -500,16 +511,13 @@ describe("Visual 3 & 5: Chart extensions", () => {
 
     // Optional empty/omitted bound sparkline passes cleanly
     expect(
-      checkBoundLists(
-        chartCard({ kind: "sparkline", points: { path: "/spark" }, tone: { path: "/tone" } }),
-        {},
-      ),
+      checkBoundLists(chartCard({ kind: "sparkline", points: { path: "/spark" }, tone: { path: "/tone" } }), {}),
     ).toEqual({ ok: true });
     expect(
-      checkBoundLists(
-        chartCard({ kind: "sparkline", points: { path: "/spark" }, tone: { path: "/tone" } }),
-        { spark: [1, 2, 3], tone: "invalid-tone" },
-      ),
+      checkBoundLists(chartCard({ kind: "sparkline", points: { path: "/spark" }, tone: { path: "/tone" } }), {
+        spark: [1, 2, 3],
+        tone: "invalid-tone",
+      }),
     ).toMatchObject({ ok: false, errors: [{ path: "/data/tone" }] });
 
     // readChart sparkline
@@ -583,14 +591,14 @@ describe("Visual 4: Timeline", () => {
 
   it("refuses impossible UTC calendar dates, prose dates, mixed coordinate modes, end < start, missing end, bad progress, and caps", () => {
     // Impossible calendar date 2026-02-30
-    expect(
-      refusal(tlCard({ rows: [{ label: "Bad", start: "2026-02-30", end: "2026-03-02" }] })),
-    ).toMatchObject({ path: "/components/0/rows/0/start" });
+    expect(refusal(tlCard({ rows: [{ label: "Bad", start: "2026-02-30", end: "2026-03-02" }] }))).toMatchObject({
+      path: "/components/0/rows/0/start",
+    });
 
     // Prose date
-    expect(
-      refusal(tlCard({ rows: [{ label: "Bad", start: "next Friday", end: "2026-12-12" }] })),
-    ).toMatchObject({ path: "/components/0/rows/0/start" });
+    expect(refusal(tlCard({ rows: [{ label: "Bad", start: "next Friday", end: "2026-12-12" }] }))).toMatchObject({
+      path: "/components/0/rows/0/start",
+    });
 
     // Mixed date + numeric
     expect(
@@ -603,9 +611,10 @@ describe("Visual 4: Timeline", () => {
     ).toMatchObject({ path: "/components/0/today", message: expect.stringContaining("mix") });
 
     // end < start
-    expect(
-      refusal(tlCard({ rows: [{ label: "A", start: "2026-12-10", end: "2026-12-08" }] })),
-    ).toMatchObject({ path: "/components/0/rows/0/end", message: "end must be on or after start" });
+    expect(refusal(tlCard({ rows: [{ label: "A", start: "2026-12-10", end: "2026-12-08" }] }))).toMatchObject({
+      path: "/components/0/rows/0/end",
+      message: "end must be on or after start",
+    });
 
     // Missing end on non-milestone
     expect(refusal(tlCard({ rows: [{ label: "A", start: "2026-12-10" }] }))).toMatchObject({
@@ -625,16 +634,15 @@ describe("Visual 4: Timeline", () => {
 
     // Bound validation via timelineInData
     expect(
-      timelineInData(
-        tlCard({ rows: { path: "/rows" }, today: { path: "/today" } }),
-        { rows: [{ label: "A", start: "2026-02-29", end: "2026-03-01" }] },
-      ),
+      timelineInData(tlCard({ rows: { path: "/rows" }, today: { path: "/today" } }), {
+        rows: [{ label: "A", start: "2026-02-29", end: "2026-03-01" }],
+      }),
     ).toMatchObject({ ok: false, errors: [{ path: "/data/rows/0/start" }] });
     expect(
-      timelineInData(
-        tlCard({ rows: { path: "/rows" }, today: { path: "/today" } }),
-        { rows: [{ label: "A", start: 1, end: 3 }], today: "2026-12-08" },
-      ),
+      timelineInData(tlCard({ rows: { path: "/rows" }, today: { path: "/today" } }), {
+        rows: [{ label: "A", start: 1, end: 3 }],
+        today: "2026-12-08",
+      }),
     ).toMatchObject({ ok: false, errors: [{ path: "/data/today" }] });
   });
 
@@ -681,7 +689,18 @@ describe("Visual 5: Meter", () => {
 
   it("validates literal and bound Meters, allows value > max (over-quota), and supports optional paired omit in tiles", () => {
     // Normal and over-quota allowed
-    expect(stored(meterCard({ value: 8420, max: 10000, target: 8000, tone: "warning", label: "£8.4k / £10k", targetLabel: "Plan £8k" }))).toMatchObject({
+    expect(
+      stored(
+        meterCard({
+          value: 8420,
+          max: 10000,
+          target: 8000,
+          tone: "warning",
+          label: "£8.4k / £10k",
+          targetLabel: "Plan £8k",
+        }),
+      ),
+    ).toMatchObject({
       component: "Meter",
       value: 8420,
       max: 10000,
@@ -752,7 +771,9 @@ describe("Visual 5: Meter", () => {
     expect(readMeter({ value: 5, max: 0 })).toBeNull();
 
     // Under-max with explicit target
-    expect(readMeter({ value: 82, max: 100, target: 90, tone: "info", label: "82 / 100", targetLabel: "SLA 90%" })).toEqual({
+    expect(
+      readMeter({ value: 82, max: 100, target: 90, tone: "info", label: "82 / 100", targetLabel: "SLA 90%" }),
+    ).toEqual({
       value: 82,
       max: 100,
       target: 90,

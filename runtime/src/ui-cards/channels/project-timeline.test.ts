@@ -1,10 +1,6 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-  LIMITS,
-  countRenderedNodes,
-  validateCardStructure,
-} from "../../canon/a2ui-chat-catalogue.mjs";
+import { LIMITS, countRenderedNodes, validateCardStructure } from "../../canon/a2ui-chat-catalogue.mjs";
 import { fillRecipe } from "../recipes/fill.js";
 import {
   RECIPE_HINT_MAX_CHARS,
@@ -97,11 +93,7 @@ describe("timelineLines (Telegram projection)", () => {
       today: "2026-05-06",
     };
     const lines = timelineLines(component, {});
-    expect(lines).toEqual([
-      "│ 6 May",
-      "◆ Start (8 May)",
-      "**Planung** · 4 May–8 May",
-    ]);
+    expect(lines).toEqual(["│ 6 May", "◆ Start (8 May)", "**Planung** · 4 May–8 May"]);
     expect(lines.join("\n")).not.toMatch(/Today|Milestones/i);
   });
 

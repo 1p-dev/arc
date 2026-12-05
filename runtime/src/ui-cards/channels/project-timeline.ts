@@ -89,13 +89,7 @@ function sameUtcDay(a: number, b: number): boolean {
   );
 }
 
-function formatCoord(
-  value: number,
-  mode: TimelineMode,
-  hasTime: boolean,
-  unit: string,
-  multiYear: boolean,
-): string {
+function formatCoord(value: number, mode: TimelineMode, hasTime: boolean, unit: string, multiYear: boolean): string {
   if (mode === "numeric") {
     const num = FMT_NUM.format(value);
     return unit ? `${unit} ${num}` : num;
@@ -164,8 +158,7 @@ export function timelineLines(component: A2UIComponent, data: Record<string, unk
     lines.push(
       timeline.milestones
         .map(
-          (ms) =>
-            `◆ ${oneLine(ms.label)} (${formatCoord(ms.at, timeline.mode, ms.hasTime, timeline.unit, multiYear)})`,
+          (ms) => `◆ ${oneLine(ms.label)} (${formatCoord(ms.at, timeline.mode, ms.hasTime, timeline.unit, multiYear)})`,
         )
         .join(" · "),
     );
