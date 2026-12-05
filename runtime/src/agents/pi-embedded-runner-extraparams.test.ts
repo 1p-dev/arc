@@ -2,6 +2,7 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import anthropicPlugin from "../../extensions/anthropic/index.js";
+import cliproxyPlugin from "../../extensions/cliproxy/index.js";
 import googlePlugin from "../../extensions/google/index.js";
 import kilocodePlugin from "../../extensions/kilocode/index.js";
 import moonshotPlugin from "../../extensions/moonshot/index.js";
@@ -10,7 +11,7 @@ import openaiPlugin from "../../extensions/openai/index.js";
 import openrouterPlugin from "../../extensions/openrouter/index.js";
 import xaiPlugin from "../../extensions/xai/index.js";
 import zaiPlugin from "../../extensions/zai/index.js";
-import { providersOf } from "../../test/helpers/bundled-provider-plugins.js";
+import { providersOf, useBundledProviderPlugins } from "../../test/helpers/bundled-provider-plugins.js";
 import { fixtureModel, realCatalogue } from "../../test/helpers/models.js";
 import { normalizeProviderId } from "./model-selection.js";
 import { bindsThinkingToPrefixStopgap } from "./pi-embedded-runner/anthropic-stream-wrappers.js";
@@ -51,8 +52,9 @@ if (!anthropicCachedRow) {
 const anthropicCachedModelId = anthropicCachedRow.id;
 const anthropicCatalogueParams = anthropicCachedRow.params as Record<string, unknown>;
 
-const bundledProviders = providersOf(
+const bundledPlugins = [
   anthropicPlugin,
+  cliproxyPlugin,
   openaiPlugin,
   googlePlugin,
   xaiPlugin,
@@ -61,7 +63,16 @@ const bundledProviders = providersOf(
   openrouterPlugin,
   kilocodePlugin,
   ollamaPlugin,
+];
+
+vi.mock("../plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../plugins/providers.runtime.js")>(),
+  ),
 );
+useBundledProviderPlugins(bundledPlugins);
+
+const bundledProviders = providersOf(...bundledPlugins);
 
 function findBundledProvider(provider: string) {
   const normalized = normalizeProviderId(provider);

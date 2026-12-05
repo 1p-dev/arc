@@ -8,11 +8,20 @@ import {
 } from "@earendil-works/pi-ai";
 import type { ModelRegistry } from "@earendil-works/pi-coding-agent/core/model-registry";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import playerOneModelsPlugin from "../../../extensions/player-one-models/index.js";
 import {
   __xaiResponsesFallbackTesting as fallbackTesting,
   createXaiResponsesFallbackWrapper,
 } from "../../../extensions/xai/stream.js";
+import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
 import { fixtureModel, realCatalogue } from "../../../test/helpers/models.js";
+
+vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../../plugins/providers.runtime.js")>(),
+  ),
+);
+useBundledProviderPlugins([playerOneModelsPlugin]);
 import { curatedProviderApi, toModelDefinition } from "../../catalog/curated-models.js";
 import { buildAssistantMessageWithZeroUsage, buildStreamErrorAssistantMessage } from "../stream-message-shared.js";
 import { resolveModelWithRegistry } from "./model.js";

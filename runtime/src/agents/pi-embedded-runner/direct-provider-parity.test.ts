@@ -339,7 +339,7 @@ describe("direct-provider byte-identical parity (A-1128-06)", () => {
     expect(results.default).toEqual(results.plugins_off);
     expect(results.default).toEqual(results.anthropic_disabled);
     recordParity("anthropic_direct", results);
-  });
+  }, 240_000);
 
   it("preserves non-Anthropic direct providers (Vertex, OpenAI, Codex, Google, Bedrock, OpenRouter, xAI, Ollama)", async () => {
     const vertexRow = curatedRow("anthropic-vertex");

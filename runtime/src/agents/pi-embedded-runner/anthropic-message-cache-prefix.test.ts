@@ -4,6 +4,7 @@ import { streamSimple } from "@earendil-works/pi-ai/compat";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import anthropicPlugin from "../../../extensions/anthropic/index.js";
 import { createAnthropicSystemRoleMessagesWrapper } from "../../../extensions/anthropic/stream.js";
+import cliproxyPlugin from "../../../extensions/cliproxy/index.js";
 import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
 import { formatModelSwitchEvent } from "../../sessions/settings-change.js";
 import { buildSystemEntryMessage } from "../../sessions/system-entry.js";
@@ -23,7 +24,7 @@ vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
     await importOriginal<typeof import("../../plugins/providers.runtime.js")>(),
   ),
 );
-useBundledProviderPlugins([anthropicPlugin]);
+useBundledProviderPlugins([anthropicPlugin, cliproxyPlugin]);
 
 /**
  * The Anthropic message cache across the consecutive provider requests of ONE

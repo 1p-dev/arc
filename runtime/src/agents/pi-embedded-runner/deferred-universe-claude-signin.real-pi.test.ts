@@ -30,6 +30,7 @@ import { streamAnthropic } from "@earendil-works/pi-ai/compat";
 import { Type } from "@sinclair/typebox";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import anthropicPlugin from "../../../extensions/anthropic/index.js";
+import cliproxyPlugin from "../../../extensions/cliproxy/index.js";
 import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
 import { createAnthropicOAuthPreambleWrapper } from "./anthropic-stream-wrappers.js";
 import { createAnthropicNativeCacheControlWrapper } from "./proxy-stream-wrappers.js";
@@ -40,7 +41,7 @@ vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
     await importOriginal<typeof import("../../plugins/providers.runtime.js")>(),
   ),
 );
-useBundledProviderPlugins([anthropicPlugin]);
+useBundledProviderPlugins([anthropicPlugin, cliproxyPlugin]);
 
 const SIGN_IN_KEY = "sk-ant-oat01-fixture"; // secret-scan-ok: test fixture
 
