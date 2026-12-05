@@ -274,7 +274,7 @@ describe("run-level fallback failure event", () => {
       // customer. Asserted before the copy so a legitimate wording change
       // cannot stop this check running (it did stop one, 2026-08-22).
       expect(message).not.toContain("All models failed");
-      expect(message).toContain("Settings → Models");
+      expect(message).toContain("Admin → Routing & Models");
       // Copy: both attempts WERE classified, they merely disagree, so the card
       // names the real causes -- which is what this case's own live hit was
       // about (#686; the 2026-08-25 ruling's unreadable-error copy still stands
@@ -332,7 +332,7 @@ describe("run-level fallback failure event", () => {
         expect.objectContaining({
           data: expect.objectContaining({
             error:
-              "⚠️ unknown-provider returned an error we could not read. The account is paused briefly as a precaution. Try again in a moment, or switch to another connected provider under Settings → Models.",
+              "⚠️ unknown-provider returned an error we could not read. The account is paused briefly as a precaution. Try again in a moment, or switch to another connected provider under Admin → Routing & Models.",
             rawError: expect.stringContaining("transport disconnected unexpectedly"),
             modelFailure: expect.objectContaining({ reason: "unknown" }),
           }),

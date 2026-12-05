@@ -146,7 +146,9 @@ describe("formatAssistantErrorText", () => {
       provider: "anthropic",
       model: "claude-missing",
     });
-    expect(result).toBe("anthropic/claude-missing is not available. Choose another model under Settings → Models.");
+    expect(result).toBe(
+      "anthropic/claude-missing is not available. Choose another model under Admin → Routing & Models.",
+    );
     expect(result).not.toContain(raw);
   });
   it("returns a friendly message for rate limit errors", () => {
