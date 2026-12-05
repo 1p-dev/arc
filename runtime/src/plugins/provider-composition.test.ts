@@ -162,11 +162,13 @@ describe("customers' view unchanged when no operator pack is installed", () => {
     // Available providers list contains bundled anthropic and xai with expected auth kinds.
     const available = resolveAvailableProviders({ config: cfg });
     const anthropicAvail = available.find((entry) => entry.id === "anthropic");
-    expect(anthropicAvail).toEqual({
+    expect(anthropicAvail).toMatchObject({
       id: "anthropic",
       label: "Anthropic",
       authKinds: ["token", "api_key"],
     });
+    expect(anthropicAvail?.connectCards?.length).toBeGreaterThan(0);
+    expect(anthropicAvail?.uiMeta?.displayName).toBe("Anthropic");
 
     // Pure composition fast-path returns base providers byte-for-byte unchanged.
     const baseProviders = [
@@ -938,11 +940,13 @@ module.exports = {
     };
     const available = resolveAvailableProviders({ config: xaiDisabledCfg });
     const xaiAvail = available.find((entry) => entry.id === "xai");
-    expect(xaiAvail).toEqual({
+    expect(xaiAvail).toMatchObject({
       id: "xai",
       label: "xAI",
       authKinds: ["api_key"],
     });
+    expect(xaiAvail?.connectCards?.length).toBeGreaterThan(0);
+    expect(xaiAvail?.uiMeta?.displayName).toBe("xAI");
 
     // 4. resolveOwningPluginIdsForProvider & resolveSignInPluginScopeForCapability exclude disabled non-bundled plugins.
     const disabledCustomRoot = writePluginFixture({

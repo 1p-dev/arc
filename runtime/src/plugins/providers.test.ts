@@ -379,19 +379,17 @@ describe("resolvePluginProviders", () => {
             providers: ["alpha"],
             origin: "bundled",
             providerLabels: { alpha: "Alpha" },
-            providerAuthChoices: [{ provider: "alpha", authKind: "api_key" }],
-            connectCards: {
-              alpha: [
-                { cardId: "api-key", auth: "api_key", label: "Alpha API Key" },
-                { cardId: "plan", auth: "oauth", label: "Base Plan" },
-              ],
-            },
+            providerAuthChoices: [{ provider: "alpha", method: "api-key", kind: "api_key", choiceId: "alpha-key" }],
+            connectCards: [
+              { cardId: "api-key", provider: "alpha", auth: "api_key", title: "Alpha API Key" },
+              { cardId: "plan", provider: "alpha", auth: "oauth", title: "Base Plan" },
+            ],
             uiMeta: {
               alpha: {
-                logoKey: "alpha",
-                category: "frontier",
-                headerChipMode: "api_only",
-                defaultSortOrder: 20,
+                logo: "alpha",
+                displayName: "Alpha",
+                familyId: "Alpha",
+                headerChipMode: "none",
               },
             },
           },
@@ -402,16 +400,13 @@ describe("resolvePluginProviders", () => {
             origin: "config",
             operatorExtension: true,
             providerSignIn: { alpha: { webOAuth: true } },
-            connectCards: {
-              alpha: [
-                { cardId: "plan", auth: "oauth", label: "Operator Subscription Plan" },
-                { cardId: "device", auth: "oauth", label: "Operator Device Flow" },
-              ],
-            },
+            connectCards: [
+              { cardId: "plan", provider: "alpha", auth: "oauth", title: "Operator Subscription Plan" },
+              { cardId: "device", provider: "alpha", auth: "oauth", title: "Operator Device Flow" },
+            ],
             uiMeta: {
               alpha: {
-                headerChipMode: "subscription_or_api",
-                requiresSubscriptionAttachment: true,
+                headerChipMode: "usage",
               },
             },
           },
@@ -440,16 +435,15 @@ describe("resolvePluginProviders", () => {
           label: "Alpha",
           authKinds: ["api_key", "oauth"],
           connectCards: [
-            { cardId: "api-key", auth: "api_key", label: "Alpha API Key" },
-            { cardId: "plan", auth: "oauth", label: "Operator Subscription Plan" },
-            { cardId: "device", auth: "oauth", label: "Operator Device Flow" },
+            { cardId: "api-key", provider: "alpha", auth: "api_key", title: "Alpha API Key" },
+            { cardId: "plan", provider: "alpha", auth: "oauth", title: "Operator Subscription Plan" },
+            { cardId: "device", provider: "alpha", auth: "oauth", title: "Operator Device Flow" },
           ],
           uiMeta: {
-            logoKey: "alpha",
-            category: "frontier",
-            headerChipMode: "subscription_or_api",
-            defaultSortOrder: 20,
-            requiresSubscriptionAttachment: true,
+            logo: "alpha",
+            displayName: "Alpha",
+            familyId: "Alpha",
+            headerChipMode: "usage",
           },
         },
       ]);
@@ -495,7 +489,7 @@ describe("resolvePluginProviders", () => {
             id: "anthropic",
             providers: ["anthropic"],
             origin: "bundled",
-            providerAuthChoices: [{ provider: "anthropic", authKind: "api_key" }],
+            providerAuthChoices: [{ provider: "anthropic", method: "api-key", kind: "api_key", choiceId: "anth-key" }],
           },
           {
             id: "op-gemini-sub",
@@ -509,7 +503,7 @@ describe("resolvePluginProviders", () => {
             id: "google",
             providers: ["google"],
             origin: "bundled",
-            providerAuthChoices: [{ provider: "google", authKind: "api_key" }],
+            providerAuthChoices: [{ provider: "google", method: "api-key", kind: "api_key", choiceId: "goog-key" }],
           },
         ],
         diagnostics: [],

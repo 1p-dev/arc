@@ -303,9 +303,11 @@ export default {
       {
         providers: ["portable-one"],
         providerLabels: { "portable-one": "Portable One" },
-        providerAuthChoices: [{ provider: "portable-one", authKind: "api_key" }],
-        connectCards: [{ cardId: "api-key", auth: "api_key", label: "Portable One Key" }],
-        uiMeta: { logoKey: "portable-one", category: "other", headerChipMode: "api_only" },
+        providerAuthChoices: [
+          { provider: "portable-one", method: "api-key", kind: "api_key", choiceId: "portable-one-key" },
+        ],
+        connectCards: [{ cardId: "api-key", auth: "api_key", title: "Portable One Key" }],
+        uiMeta: { logo: "portable-one", displayName: "Portable One", headerChipMode: "none" },
       },
       `
 export default {
@@ -359,7 +361,7 @@ export default {
       {
         providerAttachments: ["xai"],
         providerSignIn: { xai: { webOAuth: true } },
-        connectCards: { xai: [{ cardId: "portable-sub", auth: "oauth", label: "Portable xAI Sign-in" }] },
+        connectCards: { xai: [{ cardId: "portable-sub", auth: "oauth", title: "Portable xAI Sign-in" }] },
       },
       `
 export default {
@@ -429,12 +431,12 @@ export default {
     const availableBefore = resolveAvailableProviders({ config: {} });
     expect(availableBefore.find((p) => p.id === "portable-one")).toMatchObject({
       id: "portable-one",
-      connectCards: [{ cardId: "api-key", auth: "api_key", label: "Portable One Key" }],
-      uiMeta: { logoKey: "portable-one", category: "other", headerChipMode: "api_only" },
+      connectCards: [{ cardId: "api-key", provider: "portable-one", auth: "api_key", title: "Portable One Key" }],
+      uiMeta: { logo: "portable-one", displayName: "Portable One", headerChipMode: "none" },
     });
     expect(availableBefore.find((p) => p.id === "portable-two")?.id).toBe("portable-two");
     expect(availableBefore.find((p) => p.id === "xai")?.connectCards).toEqual(
-      expect.arrayContaining([{ cardId: "portable-sub", auth: "oauth", label: "Portable xAI Sign-in" }]),
+      expect.arrayContaining([{ cardId: "portable-sub", provider: "xai", auth: "oauth", title: "Portable xAI Sign-in" }]),
     );
     const twoOAuthBefore = await resolveProviderWebOAuthWithPlugin({
       provider: "portable-two",
