@@ -9,6 +9,7 @@ import {
   buildOpenAICompatibleImageGenerationProvider,
   isKnownNonImageProvider,
   isOpenAiCompatibleImageConnection,
+  isRouterParentImageProvider,
 } from "./openai-compatible-provider.js";
 
 const UNSAFE_PROVIDER_IDS = new Set(["__proto__", "constructor", "prototype"]);
@@ -93,7 +94,11 @@ export function getImageGenerationProvider(
     | Record<string, { baseUrl?: string; api?: string } | undefined>
     | undefined;
   const connection = providers?.[normalized];
-  if (isOpenAiCompatibleImageConnection(connection) && !isKnownNonImageProvider(normalized)) {
+  if (
+    isOpenAiCompatibleImageConnection(connection) &&
+    !isKnownNonImageProvider(normalized) &&
+    !isRouterParentImageProvider(normalized)
+  ) {
     return buildOpenAICompatibleImageGenerationProvider(normalized);
   }
   return undefined;

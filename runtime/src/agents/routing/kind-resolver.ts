@@ -72,19 +72,19 @@ export function isListedKind(value: unknown): value is ListedKind {
 
 /** The page, and its tab where it has one, where each listed kind's lists are drawn, in the words the pages use. */
 export const LISTED_KIND_PAGES: Readonly<Record<ListedKind, string>> = {
-  judgement: "Decision Models",
-  "web-search": "Web Search",
-  "image-generation": "Image Models > Generation",
-  "image-description": "Image Models > Vision > Images",
-  "video-description": "Image Models > Vision > Video",
-  "pdf-reading": "Image Models > Vision > PDFs",
-  transcription: "Voice Models > Transcription",
-  "spoken-replies": "Voice Models > Speech",
-  "live-voice": "Voice Models > Calls",
+  judgement: "Routing & Models → Other Uses → Decisions",
+  "web-search": "Routing & Models → Other Uses → Web Search",
+  "image-generation": "Routing & Models → Other Uses → Images",
+  "image-description": "Routing & Models → Other Uses → Vision & PDFs → Images",
+  "video-description": "Routing & Models → Other Uses → Vision & PDFs → Video",
+  "pdf-reading": "Routing & Models → Other Uses → Vision & PDFs → PDFs",
+  transcription: "Routing & Models → Other Uses → Voice & Audio → Transcription",
+  "spoken-replies": "Routing & Models → Other Uses → Voice & Audio → Speech",
+  "live-voice": "Routing & Models → Other Uses → Voice & Audio → Calls",
   // The Live calls tab is Calls, with the Realtime list on it (voice routing phase 3).
-  "call-listening": "Voice Models > Transcription > Listening on calls",
-  realtime: "Voice Models > Calls > Realtime",
-  embedding: "Embedding Models",
+  "call-listening": "Routing & Models → Other Uses → Voice & Audio → Transcription → Listening on calls",
+  realtime: "Routing & Models → Other Uses → Voice & Audio → Calls → Realtime",
+  embedding: "Routing & Models → Other Uses → Embeddings",
 };
 
 export type KindRow = {

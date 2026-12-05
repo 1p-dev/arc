@@ -1,4 +1,5 @@
 import * as providerAuth from "player-one/plugin-sdk/provider-auth";
+import { openaiCodexDefaultModelRef } from "player-one/plugin-sdk/provider-models";
 import {
   clearVirtualAccountAdaptersForTests,
   registerVirtualAccountAdapter,
@@ -80,12 +81,16 @@ describe("OpenAI Codex image-generation provider", () => {
       expect.objectContaining({ provider: "openai-codex", store: authStore }),
     );
 
+    const expectedHostModel = openaiCodexDefaultModelRef()?.split("/")[1];
+    expect(expectedHostModel).toBeTruthy();
+
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("https://chatgpt.com/backend-api/codex/responses");
     expect(init.headers["chatgpt-account-id"]).toBe("acct-123");
     expect(init.headers.authorization).toMatch(/^Bearer header\./);
 
     const body = JSON.parse(init.body);
+    expect(body.model).toBe(expectedHostModel);
     // The backend rejects stream:false with a 400, so this is load-bearing.
     expect(body.stream).toBe(true);
     expect(body.store).toBe(false);
@@ -205,8 +210,10 @@ describe("OpenAI Codex image-generation provider", () => {
     expect(capabilities.edit.enabled).toBe(true);
   });
 
-  it("routes virtual via openai-codex accounts through resolveOutboundTransport (skips deriveCodexAccountId, rewrites baseUrl and model)", async () => {
+  it("routes virtual via openai-codex accounts through resolveOutboundTransport with a single Authorization header and host model on /v1/responses", async () => {
     registerVirtualAccountAdapter(createCliProxyVirtualAccountAdapter());
+    const expectedHostModel = openaiCodexDefaultModelRef()?.split("/")[1];
+    expect(expectedHostModel).toBeTruthy();
     const clientKey = "cpa-opaque-client-key-not-a-jwt"; // secret-scan-ok: unit test fixture
     vi.spyOn(providerAuth, "resolveApiKeyForProvider").mockResolvedValue({
       apiKey: clientKey,
@@ -236,7 +243,7 @@ describe("OpenAI Codex image-generation provider", () => {
           provider: "openai-codex",
           key: clientKey,
           accountKind: "subscription" as const,
-          servedModels: ["gpt-image-2"],
+          servedModels: [expectedHostModel!, "gpt-image-2"],
           servedKinds: ["chat" as const, "image-generation" as const],
           via: {
             adapter: "cliproxy",
@@ -263,10 +270,92 @@ describe("OpenAI Codex image-generation provider", () => {
     expect(url).toBe("http://127.0.0.1:8317/v1/responses");
     const headers = init.headers as Record<string, string>;
     expect(headers["chatgpt-account-id"]).toBeUndefined();
-    expect(headers.authorization).toBe(`Bearer ${clientKey}`);
-    const body = JSON.parse(String(init.body)) as { model: string };
-    expect(body.model).toBe("a6/gpt-image-2");
+    // Regression guard (T-1205 Bug A1): `transport.headers` carries `Authorization`
+    // (capital A); merging with lowercase `authorization` used to produce BOTH keys,
+    // which Node's `new Headers()` joins into `Bearer <k>, Bearer <k>` -> 401.
+    const authHeaderKeys = Object.keys(headers).filter((k) => k.toLowerCase() === "authorization");
+    expect(authHeaderKeys).toEqual(["authorization"]);
+    expect(new Headers(init.headers).get("authorization")).toBe(`Bearer ${clientKey}`);
+    // Regression guard (T-1205 Bug A2): `/v1/responses` must receive the Codex chat
+    // host model (`a6/<hostModel>`), never `a6/gpt-image-2` (rejected with 503).
+    const body = JSON.parse(String(init.body)) as {
+      model: string;
+      tools: Array<{ type: string; output_format: string }>;
+    };
+    expect(body.model).toBe(`a6/${expectedHostModel}`);
+    expect(body.model).not.toBe("a6/gpt-image-2");
+    expect(body.tools).toEqual([{ type: "image_generation", output_format: "png" }]);
     expect(result.images).toHaveLength(1);
     expect(result.images[0].buffer.toString()).toBe("via-png");
+    expect(result.model).toBe("gpt-image-2");
+  });
+
+  it("preserves reference-image edits over virtual via openai-codex transport with a single Authorization header", async () => {
+    registerVirtualAccountAdapter(createCliProxyVirtualAccountAdapter());
+    const expectedHostModel = openaiCodexDefaultModelRef()?.split("/")[1];
+    expect(expectedHostModel).toBeTruthy();
+    const clientKey = "cpa-edit-client-key"; // secret-scan-ok: unit test fixture
+    vi.spyOn(providerAuth, "resolveApiKeyForProvider").mockResolvedValue({
+      apiKey: clientKey,
+      profileId: "openai-codex:via:cliproxy:a6",
+      source: "profile:openai-codex:via:cliproxy:a6",
+      mode: "api-key",
+    });
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(sseStream([imageDoneEvent(Buffer.from("via-edited").toString("base64"), { action: "edit" })]), {
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const authStore = {
+      version: 1,
+      profiles: {
+        "cliproxy:default": { type: "api_key" as const, provider: "cliproxy", key: clientKey },
+        "openai-codex:via:cliproxy:a6": {
+          type: "api_key" as const,
+          provider: "openai-codex",
+          key: clientKey,
+          accountKind: "subscription" as const,
+          servedModels: [expectedHostModel!, "gpt-image-2"],
+          servedKinds: ["chat" as const, "image-generation" as const],
+          via: {
+            adapter: "cliproxy",
+            connectionProfileId: "cliproxy:default",
+            prefix: "a6",
+            ref: "auth-codex-6",
+            label: "CLIProxyAPI",
+          },
+        },
+      },
+    };
+
+    const provider = buildOpenAICodexImageGenerationProvider();
+    const result = await provider.generateImage({
+      provider: "openai-codex",
+      model: "gpt-image-2",
+      prompt: "turn into a poster",
+      cfg: { models: { providers: { cliproxy: { baseUrl: "http://127.0.0.1:8317/v1", models: [] } } } },
+      authStore,
+      inputImages: [{ buffer: Buffer.from("ref-photo"), mimeType: "image/jpeg" }],
+    });
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("http://127.0.0.1:8317/v1/responses");
+    expect(new Headers(init.headers).get("authorization")).toBe(`Bearer ${clientKey}`);
+    const body = JSON.parse(String(init.body)) as {
+      model: string;
+      input: Array<{ content: unknown[] }>;
+    };
+    expect(body.model).toBe(`a6/${expectedHostModel}`);
+    expect(body.input[0]?.content).toEqual([
+      { type: "input_text", text: "turn into a poster" },
+      {
+        type: "input_image",
+        image_url: `data:image/jpeg;base64,${Buffer.from("ref-photo").toString("base64")}`,
+      },
+    ]);
+    expect(result.images[0]?.buffer.toString()).toBe("via-edited");
   });
 });

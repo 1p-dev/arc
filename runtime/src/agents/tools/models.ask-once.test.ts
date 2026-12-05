@@ -147,7 +147,7 @@ describe("models ask_pin for one call of a kind", () => {
         "Helper asks to use Fixture image-out once for making images, although it is used only when picked and may bill per use",
     });
     expect(String(result.note)).toContain("one call");
-    expect(String(result.note)).toContain("add it to the list on Image Models > Generation");
+    expect(String(result.note)).toContain("add it to the list on Routing & Models → Other Uses → Images");
     const [request] = listPermissionRequests();
     expect(request?.change).toMatchObject({ kind: "model-pin", routingKind: "image-generation", rowKey: OUT });
     await resolvePermissionRequest({ id: request?.id ?? "", decision: "approve", resolvedBy: "operator" });
@@ -171,11 +171,13 @@ describe("models ask_pin for one call of a kind", () => {
     expect(listPermissionRequests()).toEqual([]);
   });
 
-  it("is refused with no card while agents may not ask, and still says how to make it easy next time", async () => {
+  it("is refused with no card while agents may not ask, without mentioning a chat model picker, and points at the Admin routing page", async () => {
     setAgentsMayAskOutsideRouting(false);
     const result = await ask({ model: OUT });
     expect(result).toMatchObject({ error: "outside_routing_off" });
     expect(String(result.message)).toContain(`models(action=allow, model="${OUT}", kind="image-generation")`);
+    expect(String(result.message)).toContain("Routing & Models → Other Uses → Images");
+    expect(String(result.message)).not.toContain("model picker");
     expect(listPermissionRequests()).toEqual([]);
   });
 

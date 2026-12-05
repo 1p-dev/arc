@@ -15,6 +15,7 @@ import {
   discoverCustomImageModels,
   isKnownNonImageProvider,
   isOpenAiCompatibleImageConnection,
+  isRouterParentImageProvider,
 } from "../../image-generation/openai-compatible-provider.js";
 import { getImageGenerationProvider } from "../../image-generation/provider-registry.js";
 import {
@@ -494,7 +495,7 @@ export function createImageGenerateTool(options?: {
     label: "Image Generation",
     name: "image_generate",
     description:
-      'Generate new images or edit reference images with the first model in the Image Models routable list that can serve, and the next when it fails; the operator orders that list on the Image Models page. The provider must be connected on the Accounts page (Admin → Accounts); a key in the environment or the config is never used. Parameter support varies by provider (openai takes size; google/xai/fal/openrouter take aspectRatio and resolution); with no `model` pinned, a connected provider that supports the requested parameters is selected automatically. Use action="list" to inspect available providers, models, capabilities, and which are connected. Generated images are delivered automatically from the tool result as MEDIA paths.',
+      'Generate new images or edit reference images with the first model in the Images routable list that can serve, and the next when it fails; the operator orders that list under Admin → Routing & Models → Other Uses → Images. The provider must be connected on the Accounts page (Admin → Accounts); a key in the environment or the config is never used. Parameter support varies by provider (openai takes size; google/xai/fal/openrouter take aspectRatio and resolution); with no `model` pinned, a connected provider that supports the requested parameters is selected automatically. Use action="list" to inspect available providers, models, capabilities, and which are connected. Generated images are delivered automatically from the tool result as MEDIA paths.',
     parameters: ImageGenerateToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
@@ -563,10 +564,14 @@ export function createImageGenerateTool(options?: {
         // Only OpenAI-compatible custom connections speak the OpenAI Images API
         // (shared predicate with the registry fallback; skips ollama-native /
         // anthropic / etc.).
-        // A built-in embedding, search or transcription provider is not a custom image connection either.
+        // A built-in embedding, search or transcription provider is not a custom image connection either,
+        // and router parents (e.g. cliproxy) expose their accounts under their real upstream providers.
         const customIds = Object.keys(cfgProviders).filter(
           (id) =>
-            !builtInIds.has(id) && !isKnownNonImageProvider(id) && isOpenAiCompatibleImageConnection(cfgProviders[id]),
+            !builtInIds.has(id) &&
+            !isKnownNonImageProvider(id) &&
+            !isRouterParentImageProvider(id) &&
+            isOpenAiCompatibleImageConnection(cfgProviders[id]),
         );
         const discoveries = await Promise.all(
           customIds.map(async (id) => ({

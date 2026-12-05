@@ -81,7 +81,13 @@ import { offerRunModelSwitch } from "../pi-embedded-runner/run/model-switch-seam
 import { resolveEffectiveEffortSpec } from "../providers/delegated-effort.js";
 import { resolveProviderDisplay } from "../providers/provider-display.js";
 import { readChatRowJudge } from "../routing/chat-row-routability.js";
-import { isListedKind, LISTED_KINDS, type ListedKind, turnedOffRefusal } from "../routing/kind-resolver.js";
+import {
+  isListedKind,
+  LISTED_KIND_PAGES,
+  LISTED_KINDS,
+  type ListedKind,
+  turnedOffRefusal,
+} from "../routing/kind-resolver.js";
 import { grantModelPin, hasModelPinGrant, redeemModelPinGrant, setModelSwitch } from "../routing/store.js";
 import { modelRefusalFromResolverError, resolveNamedEffortChoice } from "../session-model-authority.js";
 import { applyResolvedModelDefault, resolveModelDefault } from "./model-defaults.js";
@@ -1142,10 +1148,15 @@ async function executeAllow(
     : undefined;
   const allowKnownCanBill = allowVerdict && allowVerdict.accounts.length > 0 ? allowVerdict.canBill : undefined;
   if (choice.outcome === "refused") {
-    return err("outside_routing_off", outsideRoutingSwitchOffRefusal(found.rowKey, { canBill: allowKnownCanBill }), {
-      ...(allowVerdict ? { reason: allowVerdict.reason } : {}),
-      ...(allowKnownCanBill !== undefined ? { canBill: allowKnownCanBill } : {}),
-    });
+    const page = kind === "chat" ? undefined : LISTED_KIND_PAGES[kind];
+    return err(
+      "outside_routing_off",
+      outsideRoutingSwitchOffRefusal(found.rowKey, { canBill: allowKnownCanBill, ...(page ? { page } : {}) }),
+      {
+        ...(allowVerdict ? { reason: allowVerdict.reason } : {}),
+        ...(allowKnownCanBill !== undefined ? { canBill: allowKnownCanBill } : {}),
+      },
+    );
   }
   const warning = outsideRoutingWarning({
     subject: found.rowKey,

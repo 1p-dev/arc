@@ -20,6 +20,27 @@ describe("an agent's choice of a model", () => {
     expect(decideAgentModelChoice({ routable: false, agentsMayAsk: true, told: true })).toBe("told");
     expect(decideAgentModelChoice({ routable: false, agentsMayAsk: true, told: false })).toBe("ask");
   });
+
+  it("honours an explicit operator pick while the switch is off only when opted in for non-chat one-off calls", () => {
+    expect(
+      decideAgentModelChoice({
+        routable: false,
+        agentsMayAsk: false,
+        told: true,
+        honourExplicitPickWhenSwitchOff: true,
+      }),
+    ).toBe("told");
+    expect(
+      decideAgentModelChoice({
+        routable: false,
+        agentsMayAsk: false,
+        told: false,
+        honourExplicitPickWhenSwitchOff: true,
+      }),
+    ).toBe("refused");
+    // Chat default remains refused even when told while the switch is off.
+    expect(decideAgentModelChoice({ routable: false, agentsMayAsk: false, told: true })).toBe("refused");
+  });
 });
 
 describe("the instruction an agent cites", () => {
