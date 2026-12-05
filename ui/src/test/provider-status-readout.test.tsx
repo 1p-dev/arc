@@ -287,9 +287,9 @@ describe("the provider strip", () => {
     return { rerender: () => view.rerender(tree()) };
   }
 
-  const claudeTitle = "Claude: anthropic:default@example.test";
-  // The tile's name: the account's own, by the one rule (here its email), then its state in words.
-  const claudeTile = `${account("anthropic", "anthropic:default").email}, Signed out`;
+  const claudeTitle = `${account("anthropic", "anthropic:default").email} · Claude · Direct`;
+  // The tile's name: the account's own, by the one rule (here its email), its family and transport, then its state in words.
+  const claudeTile = `${claudeTitle}, Signed out`;
 
   it("draws tiles without borders or rings, the selected one lifted on the surface tier", async () => {
     arrange({ accounts: accounts() });
@@ -454,7 +454,7 @@ describe("the redrawn provider panel", () => {
   it("says a paused account's state on its tile and its pause as one red line with Clear cooldown, not a box", async () => {
     arrange({ accounts: oneAccount(), cooldowns: pausedFor((42 * 3600 + 5 * 60) * 1000) });
     openPanel();
-    const tile = await screen.findByRole("tab", { name: /^Work, paused, back in 1d 18h/ });
+    const tile = await screen.findByRole("tab", { name: /^Work · Claude · Direct, paused, back in 1d 18h/ });
     expect(tile.querySelector("[data-tile-value]")!.textContent).toBe("Paused");
     expect(tile.textContent).toContain("back in 1d 18h");
     // No slash-joined figures and no placeholder dot on any tile.
@@ -483,7 +483,7 @@ describe("the redrawn provider panel", () => {
     // The provider and the email follow a name of the operator's own.
     expect(detail.textContent).toContain("Claude");
     expect(detail.textContent).toContain(oneAccount().byProfile["anthropic:default"]!.email!);
-    expect(screen.getByRole("button", { name: /Mute Claude: Work alerts permanently/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Mute Work · Claude · Direct alerts permanently/ })).toBeTruthy();
   });
 
   it("leads to the Accounts page as Manage accounts", async () => {
@@ -555,8 +555,8 @@ describe("active accounts first", () => {
     render(tree());
     toggle();
     await screen.findByRole("tablist", { name: "Provider status" });
-    expect(names()).toEqual(["Personal", "Work", "Background services"]);
-    expect(selected()!.getAttribute("aria-label")).toBe("Personal, 40% of 5h used");
+    expect(names()).toEqual(["Personal · Claude · Direct", "Work · Claude · Direct", "Background services"]);
+    expect(selected()!.getAttribute("aria-label")).toBe("Personal · Claude · Direct, 40% of 5h used");
   });
 
   it("holds the order while the panel is open, and takes the new one when it reopens", async () => {
@@ -569,15 +569,15 @@ describe("active accounts first", () => {
     // Work starts and Personal goes quiet while the operator looks: the tiles say so, and stay where they are.
     used(30, 0);
     view.rerender(tree());
-    expect(names()).toEqual(["Personal", "Work", "Background services"]);
-    expect(screen.getByRole("tab", { name: "Work, 30% of 5h used" })).toBeTruthy();
-    expect(selected()!.getAttribute("aria-label")).toBe("Personal, idle");
+    expect(names()).toEqual(["Personal · Claude · Direct", "Work · Claude · Direct", "Background services"]);
+    expect(screen.getByRole("tab", { name: "Work · Claude · Direct, 30% of 5h used" })).toBeTruthy();
+    expect(selected()!.getAttribute("aria-label")).toBe("Personal · Claude · Direct, idle");
 
     toggle();
     toggle();
     await screen.findByRole("tablist", { name: "Provider status" });
-    expect(names()).toEqual(["Work", "Personal", "Background services"]);
-    expect(selected()!.getAttribute("aria-label")).toBe("Work, 30% of 5h used");
+    expect(names()).toEqual(["Work · Claude · Direct", "Personal · Claude · Direct", "Background services"]);
+    expect(selected()!.getAttribute("aria-label")).toBe("Work · Claude · Direct, 30% of 5h used");
   });
 
   it("takes the new order once a refresh the operator asked for has landed, keeping the account on show", async () => {
@@ -592,8 +592,8 @@ describe("active accounts first", () => {
     view.rerender(tree());
     used(30, 0);
     view.rerender(tree());
-    expect(names()).toEqual(["Work", "Personal", "Background services"]);
+    expect(names()).toEqual(["Work · Claude · Direct", "Personal · Claude · Direct", "Background services"]);
     // Personal was on show before the refresh and stays on show, now second.
-    expect(selected()!.getAttribute("aria-label")).toBe("Personal, idle");
+    expect(selected()!.getAttribute("aria-label")).toBe("Personal · Claude · Direct, idle");
   });
 });

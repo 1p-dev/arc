@@ -90,4 +90,39 @@ describe("withCatalogueAccounts for derived router accounts", () => {
     expect(rows.get("cliproxy:default")).not.toHaveProperty("catalogueLinks");
     expect(rows.get("cliproxy:default")).not.toHaveProperty("catalogueAccount");
   });
+
+  it("emits catalogueLinks and catalogueAccount.termsNote for unified google-antigravity and google accounts", () => {
+    const input: Row[] = [
+      {
+        id: "google-antigravity:via:cliproxy:a8",
+        provider: "google-antigravity",
+        source: "profile",
+        type: "oauth",
+        providerSwitchedOff: false,
+      },
+      {
+        id: "google:default",
+        provider: "google",
+        source: "profile",
+        type: "api_key",
+        providerSwitchedOff: false,
+      },
+    ];
+    const rows = new Map(
+      withCatalogueAccounts({ hasCredentials: true, sources: [], providers: input }).providers.map((row) => [
+        row.id,
+        row,
+      ]),
+    );
+
+    const ag = rows.get("google-antigravity:via:cliproxy:a8");
+    expect(ag?.catalogueLinks?.status).toBe("https://aistudio.google.com/status");
+    expect(ag?.catalogueLinks?.docs).toBe("https://antigravity.google/docs");
+    expect(ag?.catalogueLinks?.terms).toBe("https://antigravity.google/terms");
+    expect(ag?.catalogueAccount?.termsNote).toContain("Google's Antigravity terms");
+
+    const gemini = rows.get("google:default");
+    expect(gemini?.catalogueLinks?.status).toBe("https://aistudio.google.com/status");
+    expect(gemini?.catalogueLinks?.docs).toBe("https://aistudio.google.com/api-reference");
+  });
 });

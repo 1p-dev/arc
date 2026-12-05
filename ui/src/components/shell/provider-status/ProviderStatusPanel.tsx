@@ -130,6 +130,16 @@ export function ProviderStatusPanel({ status, onDismiss }: { status: ProviderSta
                 const selected = activeTab === tab.value;
                 const tileState = tileStates[tab.chip.key] ?? { kind: "idle" };
                 const viaRouter = tab.chip.viaLabel;
+                const isDirectAccount = Boolean(
+                  !viaRouter && (tab.chip.profileId || tab.chip.account) && !tab.chip.provider?.signIn,
+                );
+                const accessibleIdentity = [
+                  tab.label,
+                  tab.label.toLowerCase().startsWith(tab.chip.family.toLowerCase()) ? undefined : tab.chip.family,
+                  viaRouter ? `via ${viaRouter}` : isDirectAccount ? "Direct" : undefined,
+                ]
+                  .filter((part): part is string => Boolean(part))
+                  .join(" · ");
                 return (
                   <TabsTrigger
                     key={tab.value}
@@ -138,7 +148,7 @@ export function ProviderStatusPanel({ status, onDismiss }: { status: ProviderSta
                     data-status-tab-value={tab.value}
                     data-tile-state={tileState.kind}
                     style={tileStyle}
-                    aria-label={`${tab.label}${viaRouter ? `, through ${viaRouter}` : ""}, ${tileStateWords(tileState, nowTick)}${
+                    aria-label={`${accessibleIdentity}, ${tileStateWords(tileState, nowTick)}${
                       tabMuteMode === "forever"
                         ? ", alerts muted"
                         : tabMuteMode === "state"
@@ -249,6 +259,13 @@ export function ProviderStatusPanel({ status, onDismiss }: { status: ProviderSta
                             {" "}
                             <span className="ml-1 text-xs text-muted-foreground">
                               Through {viaRouter}
+                            </span>
+                          </>
+                        ) : !tab.chip.provider?.signIn && (tab.chip.profileId || tab.chip.account) ? (
+                          <>
+                            {" "}
+                            <span className="ml-1 text-xs text-muted-foreground">
+                              Direct
                             </span>
                           </>
                         ) : null}

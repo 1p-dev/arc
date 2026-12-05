@@ -31,8 +31,11 @@ import type { HeaderTileState } from "./tile-state";
 
 /** The provider id a chip's service status page is published under. */
 function providerStatusId(chip: HeaderChip): string | undefined {
-  if (chip.provider?.provider) return chip.provider.provider.toLowerCase();
-  if (chip.account?.provider) return chip.account.provider.toLowerCase();
+  const direct = chip.provider?.provider ?? chip.account?.provider;
+  if (direct) {
+    const id = direct.toLowerCase();
+    return id === "antigravity" ? "google-antigravity" : id;
+  }
   if (chip.family === "Ollama" || chip.family === "Google") return undefined;
   return headerChipProviderId(chip);
 }
@@ -156,11 +159,14 @@ function AccountHeader({
   const account = chip.account;
   const hasDetails = accountHasDetails(account);
   const named = Boolean(account?.customName?.trim());
+  const isDirectAccount = Boolean(
+    !chip.viaLabel && (chip.profileId || account) && !chip.provider?.signIn,
+  );
   const subtitle = [
     label.startsWith(chip.family) ? undefined : chip.family,
     named ? account?.email : undefined,
     account?.orgName,
-    chip.viaLabel ? `Through ${chip.viaLabel}` : undefined,
+    chip.viaLabel ? `Through ${chip.viaLabel}` : isDirectAccount ? "Direct" : undefined,
   ].filter((part): part is string => Boolean(part));
   const verified = Boolean(account?.email) && account !== null && detailFlag(account, "emailVerified");
   const snapshotPlan =
