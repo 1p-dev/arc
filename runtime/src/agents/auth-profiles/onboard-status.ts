@@ -43,13 +43,14 @@ import {
   resolvePlayerOneStateDir as getStateDir,
 } from "../../canon/paths.js";
 import { PLAYER_ONE_PLAN_PROVIDER_ID } from "../../canon/player-one-plans.js";
+import { providerConsumerLabel } from "../../canon/provider-account-subject.js";
 import type { ProviderAccount, ProviderLinks } from "../../catalog/catalogue-format.js";
 import { isCuratedProvider } from "../../catalog/curated-models.js";
 import type { ProviderOfferKind } from "../../catalog/provider-offers.js";
-import { providerSubjectLabel } from "../../canon/provider-account-subject.js";
 import { getRuntimeConfigSnapshot, loadConfig, readConfigSourceForProjection } from "../../config/io.js";
 import { isPlainRouterPathSegment, readRouterPanelMeta } from "../../gateway/router-panel/config.js";
 import { isCatalogueHookProviderId } from "../../plugins/catalogue-hook-providers.js";
+import { normalizePluginsConfig } from "../../plugins/config-state.js";
 import { loadPluginManifestRegistry, type PluginManifestRecord } from "../../plugins/manifest-registry.js";
 import { isPluginIncludedForManifestRead } from "../../plugins/providers.js";
 import { isPlatformCredentialEnvironmentKey } from "../../vault/platform-credential-env.js";
@@ -877,12 +878,7 @@ function isProviderUiMetaRecord(
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return false;
   }
-  return !(
-    "displayName" in value ||
-    "logo" in value ||
-    "familyId" in value ||
-    "headerChipMode" in value
-  );
+  return !("displayName" in value || "logo" in value || "familyId" in value || "headerChipMode" in value);
 }
 
 function readUiMetaForProvider(
@@ -945,12 +941,16 @@ function collectOwnedProviderIds(plugin: ActiveProviderManifestEntry): string[] 
   return [...ids];
 }
 
-function loadActiveProviderManifestEntries(): { loaded: boolean; plugins: ActiveProviderManifestEntry[] } {
+function loadActiveProviderManifestEntries(): {
+  loaded: boolean;
+  plugins: ActiveProviderManifestEntry[];
+} {
   try {
     const config = getRuntimeConfigSnapshot() ?? loadConfig();
+    const normalizedPluginsConfig = normalizePluginsConfig(config.plugins);
     const registry = loadPluginManifestRegistry({ config });
     const plugins = registry.plugins.filter((plugin) =>
-      isPluginIncludedForManifestRead({ plugin, config }),
+      isPluginIncludedForManifestRead(plugin, config, normalizedPluginsConfig),
     ) as ActiveProviderManifestEntry[];
     return { loaded: true, plugins };
   } catch {
@@ -1053,7 +1053,12 @@ function buildActiveProviderManifestSnapshot(
         if (cardProvider && cardProvider !== providerId) {
           continue;
         }
-        if (!cardProvider && touchedIds.size > 1 && !ownedIds.includes(providerId) && !attachedIds.includes(providerId)) {
+        if (
+          !cardProvider &&
+          touchedIds.size > 1 &&
+          !ownedIds.includes(providerId) &&
+          !attachedIds.includes(providerId)
+        ) {
           continue;
         }
         if (card.auth === "oauth" || card.auth === "device_code" || card.auth === "token") {
@@ -1122,7 +1127,7 @@ function isKnownCatalogOrPluginProvider(providerId: string): boolean {
 }
 
 function missingHintForProvider(providerId: string, opts?: { subscription?: boolean; label?: string }): string {
-  const label = opts?.label?.trim() || providerSubjectLabel(providerId);
+  const label = opts?.label?.trim() || providerConsumerLabel(providerId);
   if (opts?.subscription) {
     if (label.toLowerCase().includes("subscription")) {
       return `${label} extension is not installed`;
@@ -1139,8 +1144,7 @@ function resolveRowExtensionMetadata(
   const normalized = normalizeProviderIdForAuth(row.canonicalProvider ?? row.provider);
   const facts = manifestSnapshot.providers.get(normalized);
 
-  const displayName =
-    facts?.uiMeta?.displayName ?? (getKnownProvider(normalized) ? undefined : facts?.label);
+  const displayName = facts?.uiMeta?.displayName ?? (getKnownProvider(normalized) ? undefined : facts?.label);
   const providerDisplay: ProviderDisplayMeta | undefined =
     displayName || facts?.uiMeta?.logo || facts?.uiMeta?.familyId
       ? {
@@ -1185,7 +1189,11 @@ function resolveRowExtensionMetadata(
           missingExtensionHint = missingHintForProvider(normalized, { label: displayName });
         }
       }
-    } else if (row.source === "config" && isKnownCatalogOrPluginProvider(normalized) && !isRuntimeNativeProvider(normalized)) {
+    } else if (
+      row.source === "config" &&
+      isKnownCatalogOrPluginProvider(normalized) &&
+      !isRuntimeNativeProvider(normalized)
+    ) {
       if (!facts?.installed) {
         extensionStatus = "extension_not_installed";
         missingExtensionHint = missingHintForProvider(normalized, { label: displayName });
@@ -1435,7 +1443,13 @@ export function checkOnboardStatus(stateDir: string, options?: CheckOnboardStatu
         ? (c as CoreAuthProfileCredential & {
             via: VirtualAccountVia;
             accountKind: AccountKind;
-            display?: { email?: string; plan?: string; orgName?: string; accountId?: string; status?: string };
+            display?: {
+              email?: string;
+              plan?: string;
+              orgName?: string;
+              accountId?: string;
+              status?: string;
+            };
           })
         : undefined;
       const virtualDisplay = virtualCred?.display;
