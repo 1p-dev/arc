@@ -10,7 +10,6 @@ import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { makeAttemptResult } from "./run.overflow-compaction.fixture.js";
 import {
   loadRunOverflowCompactionHarness,
-  mockedPrepareProviderRuntimeAuth,
   mockedRunEmbeddedAttempt,
   overflowBaseRunParams,
 } from "./run.overflow-compaction.harness.js";
@@ -33,10 +32,12 @@ let mockedResolveModelAsync: ReturnType<typeof vi.fn>;
 let mockedEnsurePlayerOneModelsJson: ReturnType<typeof vi.fn>;
 let mockedEnsureAuthProfileStore: ReturnType<typeof vi.fn>;
 let mockedResolveAuthProfileOrder: ReturnType<typeof vi.fn>;
+let mockedListProfilesForProvider: ReturnType<typeof vi.fn>;
 let mockedSelectAuthProfile: ReturnType<typeof vi.fn>;
 let mockedGetApiKeyForModel: ReturnType<typeof vi.fn>;
 
 let actualOrder: typeof import("../auth-profiles/order.js");
+let actualProfiles: typeof import("../auth-profiles/profiles.js");
 let actualSelect: typeof import("../auth-profiles/select.js");
 let actualModelAuth: typeof import("../model-auth.js");
 
@@ -105,17 +106,6 @@ describe("runEmbeddedPiAgent live session-pin graceful absence (Red-Alert 3)", (
   beforeAll(async () => {
     ({ runEmbeddedPiAgent } = await loadRunOverflowCompactionHarness());
 
-    // Extend the harness's provider-runtime mock with readProviderPlacementProfileWithPlugin
-    // before loading session-override so settleSessionAccountForTurn avoids jiti plugin loads.
-    vi.doMock("../../plugins/provider-runtime.js", () => ({
-      prepareProviderRuntimeAuth: mockedPrepareProviderRuntimeAuth,
-      prepareProviderExtraParams: vi.fn(() => undefined),
-      resolveProviderCapabilitiesWithPlugin: vi.fn(() => undefined),
-      wrapProviderStreamFn: vi.fn(() => undefined),
-      formatProviderAuthProfileApiKeyWithPlugin: vi.fn(async () => undefined),
-      readProviderPlacementProfileWithPlugin: vi.fn(() => undefined),
-    }));
-
     // Import post-resetModules modules so all modules share the exact same
     // provider-extension-installed seam and auth-store state as run.ts.
     ({ setProviderExtensionInstalledResolver } = await import("../../canon/provider-extension-installed.js"));
@@ -129,6 +119,8 @@ describe("runEmbeddedPiAgent live session-pin graceful absence (Red-Alert 3)", (
     const authProfilesMod = await import("../auth-profiles.js");
 
     actualOrder = await vi.importActual<typeof import("../auth-profiles/order.js")>("../auth-profiles/order.js");
+    actualProfiles =
+      await vi.importActual<typeof import("../auth-profiles/profiles.js")>("../auth-profiles/profiles.js");
     actualSelect = await vi.importActual<typeof import("../auth-profiles/select.js")>("../auth-profiles/select.js");
     actualModelAuth = await vi.importActual<typeof import("../model-auth.js")>("../model-auth.js");
 
@@ -136,6 +128,7 @@ describe("runEmbeddedPiAgent live session-pin graceful absence (Red-Alert 3)", (
     mockedEnsurePlayerOneModelsJson = vi.mocked(modelsConfigMod.ensurePlayerOneModelsJson);
     mockedEnsureAuthProfileStore = vi.mocked(modelAuthMod.ensureAuthProfileStore);
     mockedResolveAuthProfileOrder = vi.mocked(modelAuthMod.resolveAuthProfileOrder);
+    mockedListProfilesForProvider = vi.mocked(authProfilesMod.listProfilesForProvider);
     mockedSelectAuthProfile = vi.mocked(authProfilesMod.selectAuthProfile);
     mockedGetApiKeyForModel = vi.mocked(modelAuthMod.getApiKeyForModel);
   });
@@ -172,6 +165,10 @@ describe("runEmbeddedPiAgent live session-pin graceful absence (Red-Alert 3)", (
     mockedResolveAuthProfileOrder.mockImplementation(
       (params: Parameters<typeof actualOrder.resolveAuthProfileOrder>[0]) =>
         actualOrder.resolveAuthProfileOrder(params),
+    );
+    mockedListProfilesForProvider.mockReset();
+    mockedListProfilesForProvider.mockImplementation((store: AuthProfileStore, provider: string) =>
+      actualProfiles.listProfilesForProvider(store, provider),
     );
     mockedSelectAuthProfile.mockReset();
     mockedSelectAuthProfile.mockImplementation((params: Parameters<typeof actualSelect.selectAuthProfile>[0]) =>
