@@ -123,9 +123,21 @@ export function outsideRoutingWarning(params: {
     .join(" ");
 }
 
-/** The refusal while the switch is off: no card, and where the operator picks it. Only mentions billing when `canBill !== false`. */
-export function outsideRoutingSwitchOffRefusal(subject: string, opts?: { canBill?: boolean }): string {
+/**
+ * The refusal while the switch is off: no card, and where the operator chooses
+ * or enables the model. Only mentions billing when `canBill !== false`. Pass
+ * `page` for non-chat kinds (which have no chat model picker) so the message
+ * points at the kind's Admin routing page instead.
+ */
+export function outsideRoutingSwitchOffRefusal(subject: string, opts?: { canBill?: boolean; page?: string }): string {
   const billingPhrase = opts?.canBill === false ? "" : " and may bill per use";
+  if (opts?.page) {
+    return (
+      `${subject} is used only when picked${billingPhrase}, and the operator has not allowed agents ` +
+      `to ask for it ("${AGENTS_MAY_ASK_SWITCH_NAME}" is off), so no agent can choose it and no card can ask. ` +
+      `The operator can enable it on ${opts.page} (Admin). Nothing was asked.`
+    );
+  }
   return (
     `Not changed: ${subject} is used only when picked${billingPhrase}, and the operator has not allowed agents ` +
     `to ask for it ("${AGENTS_MAY_ASK_SWITCH_NAME}" is off), so no agent can choose it and no card can ask. ` +

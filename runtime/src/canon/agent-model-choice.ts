@@ -19,11 +19,16 @@
  *      whatever the switch says.
  *   3. An agent (any agent, and a harness without `mcp.owner`): decided here.
  *      With the instance's one switch, "Agents can ask to use models outside
- *      routing", OFF (the default): never; the operator can pick it in the
- *      model picker. ON: when words the operator is RECORDED as writing name
- *      the model or its provider (`instructionNamesModel`), it goes ahead with
- *      a warning that it bills per token; otherwise it asks on a card, and a
- *      yes is saved as the operator's confirmed choice.
+ *      routing", OFF (the default): for chat models, never; the operator can
+ *      pick it in the model picker. For non-chat one-off calls (images, voice,
+ *      decisions, etc., which have no chat model picker; Frank, 2026-12-05,
+ *      D-1205-non-chat-explicit-pick), an explicit operator pick (`told`) is
+ *      still honoured while the switch is off (turned-off models/accounts and
+ *      billing-approval `needsOk` accounts remain strictly refused before this
+ *      gate). With the switch ON: when words the operator is RECORDED as
+ *      writing name the model or its provider (`instructionNamesModel`), it
+ *      goes ahead with a warning that it bills per token; otherwise it asks on
+ *      a card, and a yes is saved as the operator's confirmed choice.
  *
  * What counts as the operator's words (Frank, 2026-11-14: jobs and directives
  * the operator wrote count as being told, "yes, but still we want to create
@@ -48,8 +53,10 @@ export type AgentModelChoiceOutcome = (typeof AGENT_MODEL_CHOICE_OUTCOMES)[numbe
 
 /**
  * Pure. An agent's choice of a model: `free` when the rule lets it run by
- * itself; with the switch off, `refused`; with it on, `told` when an
- * instruction the operator wrote names it, else `ask`.
+ * itself; when `honourExplicitPickWhenSwitchOff` is set (non-chat one-off
+ * calls with no chat model picker) and `told`, `told` even while the switch
+ * is off; otherwise with the switch off, `refused`; with it on, `told` when
+ * an instruction the operator wrote names it, else `ask`.
  */
 export function decideAgentModelChoice(facts: {
   /** The one rule lets the model run by itself for the kind. */
@@ -58,9 +65,17 @@ export function decideAgentModelChoice(facts: {
   agentsMayAsk: boolean;
   /** An instruction the operator wrote names the model or its provider (`instructionNamesModel`). */
   told: boolean;
+  /**
+   * Non-chat one-off calls (images, voice, decisions, etc., which have no chat model picker):
+   * honour an explicit operator pick (`told`) even while `agentsMayAsk` is off (D-1205-non-chat-explicit-pick).
+   */
+  honourExplicitPickWhenSwitchOff?: boolean;
 }): AgentModelChoiceOutcome {
   if (facts.routable) {
     return "free";
+  }
+  if (facts.honourExplicitPickWhenSwitchOff && facts.told) {
+    return "told";
   }
   if (!facts.agentsMayAsk) {
     return "refused";

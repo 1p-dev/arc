@@ -3,6 +3,7 @@ import * as os from "node:os";
 import * as nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { curatedImageGenerationChain } from "../../catalog/curated-models.js";
+import * as openaiCompatibleProvider from "../../image-generation/openai-compatible-provider.js";
 import * as imageGenerationRuntime from "../../image-generation/runtime.js";
 import * as imageOps from "../../media/image-ops.js";
 import * as mediaStore from "../../media/store.js";
@@ -11,6 +12,8 @@ import { createEmptyPluginRegistry } from "../../plugins/registry.js";
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
 import * as generatedMediaDestination from "../../sessions/generated-media-destination.js";
 import { placeKindRowsFromConfig } from "../../test-utils/kind-lists.js";
+import { setAgentsMayAskOutsideRouting, writeKindLists } from "../routing/store.js";
+import { holdRunOperatorText } from "../run-operator-text.js";
 import {
   createImageGenerateTool as createImageGenerateToolRaw,
   resolveImageGenerationModelConfigForTool,
@@ -1292,6 +1295,123 @@ describe("createImageGenerateTool", () => {
     expect(generateImage).toHaveBeenCalledWith(
       expect.objectContaining({ modelOverride: "myhost/dall-e-3", size: "1792x1024" }),
     );
+  });
+
+  it("excludes router-parent connections (cliproxy) from custom action=list discovery while keeping standalone custom OpenAI-Images hosts", async () => {
+    stubImageGenerationProviders();
+    access.state.set("cliproxy", "ok");
+    access.state.set("myimages", "ok");
+    const discoverSpy = vi
+      .spyOn(openaiCompatibleProvider, "discoverCustomImageModels")
+      .mockImplementation(async ({ providerId }) => ({
+        baseUrl: providerId === "cliproxy" ? "http://127.0.0.1:8317/v1" : "https://images.example/v1",
+        imageModels: providerId === "cliproxy" ? ["a6/gpt-image-2", "a8/gemini-3.1-flash-image"] : ["flux-custom"],
+        otherModels: [],
+      }));
+
+    const tool = createImageGenerateTool({
+      config: {
+        models: {
+          providers: {
+            cliproxy: {
+              baseUrl: "http://127.0.0.1:8317/v1",
+              api: "openai-completions",
+              models: [],
+            },
+            myimages: {
+              baseUrl: "https://images.example/v1",
+              api: "openai-completions",
+              models: [],
+            },
+          },
+        },
+      },
+    });
+
+    const result = await tool.execute("call-list-no-router", { action: "list" });
+    const text = (result.content?.[0] as { text: string } | undefined)?.text ?? "";
+
+    expect(discoverSpy).toHaveBeenCalledTimes(1);
+    expect(discoverSpy).toHaveBeenCalledWith(expect.objectContaining({ providerId: "myimages" }));
+    expect(text).toContain("myimages (custom OpenAI-compatible @ https://images.example/v1)");
+    expect(text).toContain("flux-custom");
+    expect(text).not.toContain("cliproxy");
+    expect(text).not.toContain("a6/gpt-image-2");
+    expect(text).not.toContain("a8/gemini-3.1-flash-image");
+  });
+
+  it("honours an explicit operator pick for a blocked image model even when agentsMayAsk is off, and still refuses unmentioned picks", async () => {
+    access.state.set("xai", "ok");
+    const agentDir = fs.mkdtempSync(nodePath.join(os.tmpdir(), "image-gen-c1-"));
+    const generateImage = vi.spyOn(imageGenerationRuntime, "generateImage").mockResolvedValue({
+      provider: "xai",
+      model: "grok-imagine-image-2.0",
+      attempts: [],
+      images: [{ buffer: Buffer.from("png-xai"), mimeType: "image/png", fileName: "xai.png" }],
+    });
+    vi.spyOn(mediaStore, "saveMediaBuffer").mockResolvedValue({
+      path: "/tmp/xai.png",
+      id: "xai.png",
+      size: 7,
+      contentType: "image/png",
+    });
+    vi.spyOn(imageGenerationRuntime, "listRuntimeImageGenerationProviders").mockReturnValue([
+      {
+        id: "xai",
+        defaultModel: "grok-imagine-image-2.0",
+        models: ["grok-imagine-image-2.0"],
+        capabilities: {
+          generate: { maxCount: 4, supportsAspectRatio: true, supportsResolution: true },
+          edit: { enabled: false, maxInputImages: 0 },
+        },
+        generateImage: vi.fn(async () => {
+          throw new Error("not used");
+        }),
+      },
+    ]);
+
+    setAgentsMayAskOutsideRouting(false);
+    await writeKindLists("image-generation", {
+      routable: ["openai/gpt-image-1"],
+      notRoutable: ["xai/grok-imagine-image-2.0"],
+    });
+
+    const releaseMention = holdRunOperatorText("run-c1-xai-explicit", "Use xai for this poster.");
+    try {
+      const tool = createImageGenerateToolRaw({
+        config: {},
+        agentDir,
+        sessionKey: "agent:main:aa:c1",
+        runId: "run-c1-xai-explicit",
+      });
+      await tool.execute("call-c1-allowed", { prompt: "a retro poster", model: "xai/grok-imagine-image-2.0" });
+      expect(generateImage).toHaveBeenCalledWith(
+        expect.objectContaining({ modelOverride: "xai/grok-imagine-image-2.0" }),
+      );
+    } finally {
+      releaseMention();
+    }
+
+    generateImage.mockClear();
+    const releaseSilent = holdRunOperatorText("run-c1-xai-unmentioned", "Make a retro poster.");
+    try {
+      const tool = createImageGenerateToolRaw({
+        config: {},
+        agentDir,
+        sessionKey: "agent:main:aa:c1",
+        runId: "run-c1-xai-unmentioned",
+      });
+      const err = await tool
+        .execute("call-c1-refused", { prompt: "a retro poster", model: "xai/grok-imagine-image-2.0" })
+        .catch((caught: unknown) => caught);
+      expect(err).toBeInstanceOf(Error);
+      expect((err as Error).message).toContain("Routing & Models → Other Uses → Images");
+      expect((err as Error).message).not.toContain("model picker");
+      expect(generateImage).not.toHaveBeenCalled();
+    } finally {
+      releaseSilent();
+      fs.rmSync(agentDir, { recursive: true, force: true });
+    }
   });
 
   it("advertises xAI reference-image editing up to 5 refs in action=list and routes xAI edit calls", async () => {

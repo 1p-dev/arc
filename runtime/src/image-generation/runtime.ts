@@ -374,7 +374,7 @@ function buildNoImageGenerationModelConfiguredMessage(cfg: PlayerOneConfig): str
     ? `${registered.id}/${registered.defaultModel}`
     : (curatedImageGenerationChain()[0] ?? "<provider>/<model>");
   return [
-    `No image-generation model can serve. Put a model like "${sampleRef}" in the routable list on Image Models, Generation.`,
+    `No image-generation model can serve. Put a model like "${sampleRef}" in the routable list on Routing & Models → Other Uses → Images.`,
     "Its provider must be connected on the Accounts page (Admin → Accounts), or with the `providers` tool.",
   ].join(" ");
 }

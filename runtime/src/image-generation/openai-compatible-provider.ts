@@ -6,6 +6,8 @@ import {
   providerAccessDepsForStore,
   resolveProviderAccess,
 } from "../agents/providers/provider-access.js";
+import { getProvider } from "../agents/providers/store.js";
+import { getVirtualAccountAdapter } from "../agents/providers/virtual-account-adapter.js";
 import { curatedRowsForProvider } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { GeneratedImageAsset, ImageGenerationProvider, ImageGenerationResult } from "./types.js";
@@ -46,6 +48,33 @@ const IMAGE_OK_APIS = new Set(["openai-completions", "openai-responses"]);
  */
 export function isKnownNonImageProvider(providerId: string): boolean {
   return getKnownProvider(providerId)?.curated === true && curatedRowsForProvider(providerId).length === 0;
+}
+
+const ROUTER_PARENT_TYPES = new Set(["cliproxy"]);
+
+/**
+ * A router-parent connection (e.g. `cliproxy`, or a custom-named router row
+ * backed by a virtual-account adapter, router type, or `routerPanel` metadata)
+ * whose upstream accounts are exposed as virtual accounts under their real
+ * service providers. Never synthesize a standalone generic OpenAI-Images
+ * adapter or list the router parent itself in `image_generate(action="list")`.
+ */
+export function isRouterParentImageProvider(providerId: string): boolean {
+  const normalized = providerId.trim().toLowerCase();
+  if (!normalized) {
+    return false;
+  }
+  if (ROUTER_PARENT_TYPES.has(normalized) || getVirtualAccountAdapter(normalized)) {
+    return true;
+  }
+  const record = getProvider(normalized);
+  if (!record) {
+    return false;
+  }
+  const recordType = record.type.trim().toLowerCase();
+  return Boolean(
+    ROUTER_PARENT_TYPES.has(recordType) || getVirtualAccountAdapter(record.type) || record.meta?.routerPanel,
+  );
 }
 
 /** Is a custom connection eligible for the generic OpenAI-Images adapter? True

@@ -72,6 +72,29 @@ describe("the switch decides first", () => {
     }
   });
 
+  it("honours an explicit operator pick with the switch off when opted in for non-chat calls, and still refuses without a mention", async () => {
+    const xai = { provider: "xai", model: "grok-imagine-image-2.0", routable: false };
+    release = holdRunOperatorText(RUN, "Use xai for this poster.");
+    // Chat default remains refused.
+    expect(await resolveAgentModelChoice({ ...xai, caller })).toMatchObject({
+      outcome: "refused",
+      agentsMayAsk: false,
+    });
+    // Non-chat opt-in honours the explicit operator pick in this turn.
+    expect(await resolveAgentModelChoice({ ...xai, caller, honourExplicitPickWhenSwitchOff: true })).toEqual({
+      outcome: "told",
+      agentsMayAsk: false,
+      toldBy: "the operator's message in this turn",
+    });
+    release();
+    // Without an operator mention, non-chat still refuses while the switch is off.
+    release = holdRunOperatorText(RUN, "Make a poster.");
+    expect(await resolveAgentModelChoice({ ...xai, caller, honourExplicitPickWhenSwitchOff: true })).toMatchObject({
+      outcome: "refused",
+      agentsMayAsk: false,
+    });
+  });
+
   it("leaves a model the rule lets run by itself free, with the switch off or on", async () => {
     expect((await resolveAgentModelChoice({ ...sol, routable: true, caller })).outcome).toBe("free");
     setAgentsMayAskOutsideRouting(true);

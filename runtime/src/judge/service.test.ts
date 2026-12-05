@@ -252,7 +252,7 @@ describe("the Decision Models lists", () => {
       expect(refused).toBeInstanceOf(JudgementError);
       expect((refused as JudgementError).kind).toBe("invalid_request");
       expect((refused as JudgementError).message).toContain(`${LEAD}/judge-a-lead is turned off for decisions`);
-      expect((refused as JudgementError).message).toContain("Decision Models");
+      expect((refused as JudgementError).message).toContain("Routing & Models → Other Uses → Decisions");
     }
     // An unpinned call answers on the next row, and a pin on another model of the same provider still runs.
     expect(await judge({ state, questions }, two(off))).toMatchObject({ provider: OTHER });

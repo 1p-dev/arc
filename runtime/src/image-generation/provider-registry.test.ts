@@ -3,12 +3,17 @@ import type { PlayerOneConfig } from "../config/config.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
 import { resetPluginRuntimeStateForTest, setActivePluginRegistry } from "../plugins/runtime.js";
 
-const { loadPlayerOnePluginsMock } = vi.hoisted(() => ({
+const { loadPlayerOnePluginsMock, providersById } = vi.hoisted(() => ({
   loadPlayerOnePluginsMock: vi.fn(() => createEmptyPluginRegistry()),
+  providersById: new Map<string, { id: string; type: string; meta?: { routerPanel?: unknown } }>(),
 }));
 
 vi.mock("../plugins/loader.js", () => ({
   loadPlayerOnePlugins: loadPlayerOnePluginsMock,
+}));
+vi.mock("../agents/providers/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/providers/store.js")>()),
+  getProvider: (id: string) => providersById.get(id),
 }));
 
 let getImageGenerationProvider: typeof import("./provider-registry.js").getImageGenerationProvider;
@@ -18,6 +23,7 @@ describe("image-generation provider registry", () => {
   afterEach(() => {
     loadPlayerOnePluginsMock.mockReset();
     loadPlayerOnePluginsMock.mockReturnValue(createEmptyPluginRegistry());
+    providersById.clear();
     resetPluginRuntimeStateForTest();
   });
 
@@ -71,6 +77,23 @@ describe("image-generation provider registry", () => {
     ).toBeUndefined();
     // An unknown id with no connection -> nothing.
     expect(getImageGenerationProvider("nope", cfg)).toBeUndefined();
+  });
+
+  it("never synthesizes a generic image provider for router parents (cliproxy or custom-named cliproxy instance)", () => {
+    providersById.set("cliproxy-2", { id: "cliproxy-2", type: "cliproxy" });
+    const cfg = {
+      models: {
+        providers: {
+          cliproxy: { baseUrl: "http://127.0.0.1:8317/v1", api: "openai-completions" },
+          "cliproxy-2": { baseUrl: "http://127.0.0.1:8318/v1", api: "openai-completions" },
+          myimg: { baseUrl: "https://example.com/v1", api: "openai-completions" },
+        },
+      },
+    } as unknown as PlayerOneConfig;
+
+    expect(getImageGenerationProvider("cliproxy", cfg)).toBeUndefined();
+    expect(getImageGenerationProvider("cliproxy-2", cfg)).toBeUndefined();
+    expect(getImageGenerationProvider("myimg", cfg)?.id).toBe("myimg");
   });
 
   it("uses active plugin providers without loading from disk", () => {
