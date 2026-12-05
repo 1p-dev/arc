@@ -229,8 +229,7 @@ export const __testing = {
       resolveProviderCapabilitiesWithPlugin ?? defaultResolveProviderCapabilitiesWithPlugin;
   },
   resetDepsForTests(): void {
-    providerCapabilityDeps.resolveProviderCapabilitiesWithPlugin =
-      defaultResolveProviderCapabilitiesWithPlugin;
+    providerCapabilityDeps.resolveProviderCapabilitiesWithPlugin = defaultResolveProviderCapabilitiesWithPlugin;
   },
 };
 
@@ -300,9 +299,7 @@ export function resolveProviderCapabilities(
     ...(bundled ?? pluginCapabilities),
   };
   const configuredReplay = configuredThinkingReplay(options?.config, normalized);
-  return configuredReplay === undefined
-    ? resolved
-    : { ...resolved, anthropicThinkingReplay: configuredReplay };
+  return configuredReplay === undefined ? resolved : { ...resolved, anthropicThinkingReplay: configuredReplay };
 }
 
 /**
@@ -310,10 +307,7 @@ export function resolveProviderCapabilities(
  * the config sets one (#888, step 2). Keys are normalised like provider ids,
  * so an alias turns on its canonical provider.
  */
-function configuredThinkingReplay(
-  config: PlayerOneConfig | undefined,
-  provider: string,
-): boolean | undefined {
+function configuredThinkingReplay(config: PlayerOneConfig | undefined, provider: string): boolean | undefined {
   const byProvider = config?.models?.thinkingReplayByProvider;
   if (!provider || !byProvider || typeof byProvider !== "object") {
     return undefined;
@@ -338,28 +332,21 @@ export function requiresOpenAiCompatibleAnthropicToolPayload(
   options?: ProviderCapabilityLookupOptions,
 ): boolean {
   const capabilities = resolveProviderCapabilities(provider, options);
-  return (
-    capabilities.anthropicToolSchemaMode !== "native" ||
-    capabilities.anthropicToolChoiceMode !== "native"
-  );
+  return capabilities.anthropicToolSchemaMode !== "native" || capabilities.anthropicToolChoiceMode !== "native";
 }
 
 export function usesOpenAiFunctionAnthropicToolSchema(
   provider?: string | null,
   options?: ProviderCapabilityLookupOptions,
 ): boolean {
-  return (
-    resolveProviderCapabilities(provider, options).anthropicToolSchemaMode === "openai-functions"
-  );
+  return resolveProviderCapabilities(provider, options).anthropicToolSchemaMode === "openai-functions";
 }
 
 export function usesOpenAiStringModeAnthropicToolChoice(
   provider?: string | null,
   options?: ProviderCapabilityLookupOptions,
 ): boolean {
-  return (
-    resolveProviderCapabilities(provider, options).anthropicToolChoiceMode === "openai-string-modes"
-  );
+  return resolveProviderCapabilities(provider, options).anthropicToolChoiceMode === "openai-string-modes";
 }
 
 export function supportsOpenAiCompatTurnValidation(
@@ -373,10 +360,7 @@ export function usesMoonshotThinkingPayloadCompat(
   provider?: string | null,
   options?: ProviderCapabilityLookupOptions,
 ): boolean {
-  return (
-    resolveProviderCapabilities(provider, options).openAiPayloadNormalizationMode ===
-    "moonshot-thinking"
-  );
+  return resolveProviderCapabilities(provider, options).openAiPayloadNormalizationMode === "moonshot-thinking";
 }
 
 export function sanitizesGeminiThoughtSignatures(
@@ -391,10 +375,7 @@ function modelIncludesAnyHint(modelId: string | null | undefined, hints: string[
   return Boolean(normalized) && hints.some((hint) => normalized.includes(hint));
 }
 
-export function isOpenAiProviderFamily(
-  provider?: string | null,
-  options?: ProviderCapabilityLookupOptions,
-): boolean {
+export function isOpenAiProviderFamily(provider?: string | null, options?: ProviderCapabilityLookupOptions): boolean {
   return resolveProviderCapabilities(provider, options).providerFamily === "openai";
 }
 

@@ -59,12 +59,10 @@ export const __testing = {
   setResolveProviderPluginForTest(
     resolver: typeof defaultConnectCheckDeps.resolveProviderRuntimePlugin | undefined,
   ): void {
-    connectCheckDeps.resolveProviderRuntimePlugin =
-      resolver ?? defaultConnectCheckDeps.resolveProviderRuntimePlugin;
+    connectCheckDeps.resolveProviderRuntimePlugin = resolver ?? defaultConnectCheckDeps.resolveProviderRuntimePlugin;
   },
   resetDepsForTest(): void {
-    connectCheckDeps.resolveProviderRuntimePlugin =
-      defaultConnectCheckDeps.resolveProviderRuntimePlugin;
+    connectCheckDeps.resolveProviderRuntimePlugin = defaultConnectCheckDeps.resolveProviderRuntimePlugin;
   },
 };
 
@@ -74,18 +72,10 @@ export const __testing = {
  * flag (landing in Step 1) so connection writes for unrelated bundled providers
  * (e.g. `ollama`, `openai`) never jiti-load their plugin entrypoints.
  */
-const BUNDLED_CONNECT_CHECK_PLUGIN_IDS = new Set([
-  "amazon-bedrock",
-  "cliproxy",
-  "kimi-coding",
-  "moonshot",
-]);
+const BUNDLED_CONNECT_CHECK_PLUGIN_IDS = new Set(["amazon-bedrock", "cliproxy", "kimi-coding", "moonshot"]);
 
 function mayHaveConnectCheckHook(normalizedProvider: string): boolean {
-  if (
-    connectCheckDeps.resolveProviderRuntimePlugin !==
-    defaultConnectCheckDeps.resolveProviderRuntimePlugin
-  ) {
+  if (connectCheckDeps.resolveProviderRuntimePlugin !== defaultConnectCheckDeps.resolveProviderRuntimePlugin) {
     return true;
   }
   const registry = loadPluginManifestRegistry({});
@@ -93,9 +83,7 @@ function mayHaveConnectCheckHook(normalizedProvider: string): boolean {
   for (const plugin of registry.plugins) {
     const ownsProvider =
       plugin.providers.some((id) => normalizeProviderId(id) === normalizedProvider) ||
-      Object.keys(plugin.providerLabels ?? {}).some(
-        (id) => normalizeProviderId(id) === normalizedProvider,
-      );
+      Object.keys(plugin.providerLabels ?? {}).some((id) => normalizeProviderId(id) === normalizedProvider);
     if (!ownsProvider) {
       continue;
     }
@@ -113,16 +101,9 @@ function mayHaveConnectCheckHook(normalizedProvider: string): boolean {
   return !matchedBundled;
 }
 
-function resolveConnectCheckHooks(
-  provider: string,
-): (ProviderPlugin & ProviderConnectCheckHooks) | undefined {
+function resolveConnectCheckHooks(provider: string): (ProviderPlugin & ProviderConnectCheckHooks) | undefined {
   const normalized = normalizeProviderId(provider);
-  if (
-    !normalized ||
-    normalized === "__proto__" ||
-    normalized === "constructor" ||
-    normalized === "prototype"
-  ) {
+  if (!normalized || normalized === "__proto__" || normalized === "constructor" || normalized === "prototype") {
     return undefined;
   }
   if (!mayHaveConnectCheckHook(normalized)) {
@@ -148,8 +129,8 @@ function fixedOriginConnectionProblem(write: ProviderConnectionWrite): string | 
     return `${known.displayName} takes its endpoint from its approved service, not from meta.${metaEndpointKey}`;
   }
   const allowedApis = new Set(
-    [known.api, ...Object.keys(known.baseUrlByApi ?? {}), ...(known.otherApis ?? [])].filter(
-      (api): api is string => Boolean(api),
+    [known.api, ...Object.keys(known.baseUrlByApi ?? {}), ...(known.otherApis ?? [])].filter((api): api is string =>
+      Boolean(api),
     ),
   );
   if (write.api !== undefined && allowedApis.size > 0 && !allowedApis.has(write.api)) {
@@ -214,10 +195,7 @@ export function providerCredentialCheck(providerId: string): ProviderCredentialC
   return hooks.validateCredential;
 }
 
-const REFUSED_ERROR_NAMES = new Set([
-  "ProviderCredentialValidationError",
-  "KimiCredentialValidationError",
-]);
+const REFUSED_ERROR_NAMES = new Set(["ProviderCredentialValidationError", "KimiCredentialValidationError"]);
 const UNAVAILABLE_ERROR_NAMES = new Set([
   "ProviderCredentialValidationUnavailableError",
   "KimiCredentialValidationUnavailableError",
