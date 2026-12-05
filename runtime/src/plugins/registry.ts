@@ -265,6 +265,12 @@ export type PluginRegistryParams = {
   // When true, skip writing to the global plugin command registry during register().
   // Used by non-activating snapshot loads to avoid leaking commands into the running runtime.
   suppressGlobalCommands?: boolean;
+  /**
+   * Provider ids owned by bundled plugin manifests (`providerId -> bundledPluginId`).
+   * Used to refuse non-operator tenant plugins from squatting bundled provider ids
+   * during scoped loads before the bundled plugin has registered.
+   */
+  bundledProviderOwners?: ReadonlyMap<string, string>;
 };
 
 type PluginTypedHookPolicy = {
@@ -288,6 +294,15 @@ export { createEmptyPluginRegistry } from "./registry-empty.js";
 export function createPluginRegistry(registryParams: PluginRegistryParams) {
   const registry = createEmptyPluginRegistry();
   const coreGatewayMethods = new Set(Object.keys(registryParams.coreGatewayHandlers ?? {}));
+  const bundledProviderOwners = new Map<string, string>();
+  if (registryParams.bundledProviderOwners) {
+    for (const [rawProviderId, ownerPluginId] of registryParams.bundledProviderOwners) {
+      const normalized = normalizeProviderId(rawProviderId);
+      if (normalized && ownerPluginId && !bundledProviderOwners.has(normalized)) {
+        bundledProviderOwners.set(normalized, ownerPluginId);
+      }
+    }
+  }
 
   const pushDiagnostic = (diag: PluginDiagnostic) => {
     registry.diagnostics.push(diag);
@@ -670,6 +685,22 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
         pluginId: record.id,
         source: record.source,
         message: `operator provider "${id}" is not declared in manifest providers`,
+      });
+      return;
+    }
+
+    const bundledOwnerPluginId = bundledProviderOwners.get(normalizedId);
+    if (
+      bundledOwnerPluginId &&
+      record.origin !== "bundled" &&
+      !record.operatorExtension &&
+      !(record.origin === "config" && record.id === bundledOwnerPluginId)
+    ) {
+      pushDiagnostic({
+        level: "error",
+        pluginId: record.id,
+        source: record.source,
+        message: `provider "${id}" is owned by bundled plugin "${bundledOwnerPluginId}" and cannot be registered by ${record.origin} plugin "${record.id}"`,
       });
       return;
     }

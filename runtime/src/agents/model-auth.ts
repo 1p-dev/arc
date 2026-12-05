@@ -1,13 +1,17 @@
 import path from "node:path";
 import { type Api, type Model } from "@earendil-works/pi-ai";
 import type { RoutableKind } from "../canon/account-routability.js";
+import { isProviderExtensionInstalled } from "../canon/provider-extension-installed.js";
 import { formatCliCommand } from "../cli/command-format.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelProviderAuthMode, ModelProviderConfig } from "../config/types.js";
 import { getShellEnvAppliedKeys } from "../infra/shell-env.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { buildProviderMissingAuthMessageWithPlugin } from "../plugins/provider-runtime.js";
-import { resolveOwningPluginIdsForProvider } from "../plugins/providers.js";
+import {
+  isProviderCatalogWithoutAuthFromManifests,
+  resolveMissingAuthMessagePluginScope,
+} from "../plugins/providers.js";
 import { normalizeSecretInput } from "../utils/normalize-secret-input.js";
 import { isVaultNativeInstallation } from "../vault/installation-profile.js";
 import { isVaultCutoverCredential } from "../vault/migration/cutover-marker.js";
@@ -163,10 +167,10 @@ function resolveSyntheticLocalProviderAuth(params: {
   }
 
   const normalizedProvider = normalizeProviderId(params.provider);
-  if (normalizedProvider === "ollama") {
+  if (isProviderCatalogWithoutAuthFromManifests({ provider: normalizedProvider, config: params.cfg })) {
     return {
-      apiKey: OLLAMA_LOCAL_AUTH_MARKER,
-      source: "models.providers.ollama (synthetic local key)",
+      apiKey: normalizedProvider === "ollama" ? OLLAMA_LOCAL_AUTH_MARKER : CUSTOM_LOCAL_AUTH_MARKER, // secret-scan-ok: synthetic local auth marker
+      source: `models.providers.${normalizedProvider} (synthetic local key)`,
       mode: "api-key",
     };
   }
@@ -224,7 +228,11 @@ function resolveAwsSdkAuthInfo(): { mode: "aws-sdk"; source: string } {
  * request carries it.
  */
 function hasBedrockHostAuth(provider: string, cfg: PlayerOneConfig | undefined): boolean {
-  return normalizeProviderId(provider) === "amazon-bedrock" && bedrockHostCredentialsEnabled(cfg);
+  return (
+    normalizeProviderId(provider) === "amazon-bedrock" &&
+    isProviderExtensionInstalled("amazon-bedrock") &&
+    bedrockHostCredentialsEnabled(cfg)
+  );
 }
 
 export type ResolvedProviderAuth = {
@@ -479,13 +487,13 @@ export async function resolveApiKeyForProvider(params: {
   if (params.allowProviderPlugins !== false) {
     const providerConfig = resolveProviderConfig(cfg, provider);
     const hasInlineConfiguredModels = Array.isArray(providerConfig?.models) && providerConfig.models.length > 0;
-    const owningPluginIds = !hasInlineConfiguredModels
-      ? resolveOwningPluginIdsForProvider({
+    const missingAuthScope = !hasInlineConfiguredModels
+      ? resolveMissingAuthMessagePluginScope({
           provider,
           config: cfg,
         })
       : undefined;
-    if (owningPluginIds?.length) {
+    if (missingAuthScope?.pluginIds.length) {
       const pluginMissingAuthMessage = buildProviderMissingAuthMessageWithPlugin({
         provider,
         config: cfg,

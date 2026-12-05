@@ -33,5 +33,21 @@
         "properties": {}
       }
     }
+  },
+  "connectCards": [
+    {
+      "cardId": "perplexity",
+      "provider": "perplexity",
+      "title": "Perplexity",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "perplexity": {
+      "displayName": "Perplexity",
+      "logo": "perplexity",
+      "familyId": "Perplexity",
+      "headerChipMode": "none"
+    }
   }
 }

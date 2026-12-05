@@ -27,5 +27,21 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "together",
+      "provider": "together",
+      "title": "Together",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "together": {
+      "displayName": "Together",
+      "logo": "together",
+      "familyId": "Together",
+      "headerChipMode": "none"
+    }
   }
 }
