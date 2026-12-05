@@ -176,11 +176,7 @@ describe("whose text may be a command (#773)", () => {
       }),
     ).toBe(false);
     expect(
-      inputProvenanceAllowsCommands({
-        kind: "internal_system",
-        sourceTool: "timer",
-        origin: "operator",
-      }),
+      inputProvenanceAllowsCommands({ kind: "internal_system", sourceTool: "timer", origin: "operator" }),
     ).toBe(false);
     expect(
       inputProvenanceAllowsCommands({
@@ -194,11 +190,7 @@ describe("whose text may be a command (#773)", () => {
     expect(inputProvenanceAllowsCommands({ kind: "external_user", origin: "api" })).toBe(false);
     expect(inputProvenanceAllowsCommands({ kind: "external_user", origin: "remote" })).toBe(false);
     expect(
-      inputProvenanceAllowsCommands({
-        kind: "external_user",
-        sourceChannel: "webchat",
-        scheduledJobs: ["job-1"],
-      }),
+      inputProvenanceAllowsCommands({ kind: "external_user", sourceChannel: "webchat", scheduledJobs: ["job-1"] }),
     ).toBe(false);
   });
 

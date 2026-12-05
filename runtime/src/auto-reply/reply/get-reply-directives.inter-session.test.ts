@@ -5,7 +5,7 @@ import type { SessionEntry } from "../../config/sessions.js";
 vi.mock("../../agents/model-catalog.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/model-catalog.js")>()),
   loadModelCatalog: vi.fn(async () => [
-    { id: "claude-opus-4-5", name: "Claude Opus 4.5", provider: "anthropic" },
+    { id: "claude-test-opus-d", name: "Claude Opus 4.5", provider: "anthropic" },
     { id: "gpt-6.2-sol", name: "GPT 6.2 Sol", provider: "openai" },
     { id: "gpt-small", name: "GPT Small", provider: "openai" },
   ]),
@@ -46,7 +46,7 @@ function makeConfig(): PlayerOneConfig {
     agents: {
       defaults: {
         models: {
-          "anthropic/claude-opus-4-5": {},
+          "anthropic/claude-test-opus-d": {},
           "openai/gpt-6.2-sol": {},
           "openai/gpt-small": {},
         },
@@ -82,7 +82,7 @@ async function runResolveDirectives(
     sessionId: "sess-t1205",
     updatedAt: Date.now(),
     providerOverride: "anthropic",
-    modelOverride: "claude-opus-4-5",
+    modelOverride: "claude-test-opus-d",
     ...initialEntry,
   };
   const sessionStore: Record<string, SessionEntry> = { "agent:main:main": sessionEntry };
@@ -104,10 +104,10 @@ async function runResolveDirectives(
     triggerBodyNormalized: (ctx.CommandBody ?? ctx.Body ?? "").trim(),
     commandAuthorized: ctx.CommandAuthorized ?? true,
     defaultProvider: "anthropic",
-    defaultModel: "claude-opus-4-5",
+    defaultModel: "claude-test-opus-d",
     aliasIndex: { byAlias: new Map(), byKey: new Map() },
     provider: "anthropic",
-    model: "claude-opus-4-5",
+    model: "claude-test-opus-d",
     hasResolvedSentryModelOverride: false,
     typing: createTyping(),
     opts,
@@ -236,9 +236,9 @@ describe("auto-reply directives and slash commands on non-external_user turns (T
     expect(result.result.resolvedVerboseLevel).toBeUndefined();
     expect(result.result.resolvedReasoningLevel).toBe("off");
     expect(result.result.provider).toBe("anthropic");
-    expect(result.result.model).toBe("claude-opus-4-5");
+    expect(result.result.model).toBe("claude-test-opus-d");
     expect(sessionEntry.providerOverride).toBe("anthropic");
-    expect(sessionEntry.modelOverride).toBe("claude-opus-4-5");
+    expect(sessionEntry.modelOverride).toBe("claude-test-opus-d");
     expect(sessionEntry.authProfileOverride).toBeUndefined();
     expect(sessionEntry.thinkingLevel).toBe("low");
     expect(result.result.cleanedBody).toBe(body);
@@ -330,7 +330,7 @@ describe("auto-reply directives and slash commands on non-external_user turns (T
       resolvedElevatedLevel: "off",
       resolveDefaultThinkingLevel: async () => undefined,
       provider: "anthropic",
-      model: "claude-opus-4-5",
+      model: "claude-test-opus-d",
       contextTokens: 200_000,
       isGroup: false,
     });
