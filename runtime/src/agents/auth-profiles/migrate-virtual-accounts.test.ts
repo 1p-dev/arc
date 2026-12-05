@@ -124,14 +124,14 @@ describe("migrate-virtual-accounts: atomic customer-install migration & billing 
   const stubCliProxyAdapter: VirtualAccountAdapter = {
     id: "cliproxy",
     listAccounts: async () => [],
-    nameAccounts: async () => ({ named: {}, failed: [] }),
+    nameAccounts: async () => ({ ok: true, results: [] }),
     prepareRequest: () => null,
     fetchAccountUsage: async () => ({ provider: "cliproxy", displayName: "CLIProxyAPI", windows: [] }),
     classifyError: () => ({
       kind: "upstream_error",
       retryable: false,
       reason: "test",
-      trace: { adapter: "cliproxy", status: 500, bodySnippet: "" },
+      trace: { connectionProfileId: "cliproxy:default", status: 500 },
     }),
     connectionHealth: () => ({ healthy: true }),
   };

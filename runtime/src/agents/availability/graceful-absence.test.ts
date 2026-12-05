@@ -55,7 +55,7 @@ function makeStubCliProxyAdapter(healthy = true): VirtualAccountAdapter {
   return {
     id: "cliproxy",
     listAccounts: async () => [],
-    nameAccounts: async () => ({ named: {}, failed: [] }),
+    nameAccounts: async () => ({ ok: true, results: [] }),
     prepareRequest: () => null,
     fetchAccountUsage: async () => ({
       provider: "anthropic",
@@ -66,7 +66,7 @@ function makeStubCliProxyAdapter(healthy = true): VirtualAccountAdapter {
       kind: "upstream_error",
       retryable: false,
       reason: "test",
-      trace: { adapter: "cliproxy", status: 500, bodySnippet: "" },
+      trace: { connectionProfileId: "cliproxy:default", status: 500 },
     }),
     connectionHealth: () =>
       healthy ? { healthy: true } : { healthy: false, reason: "connection_unreachable", until: NOW + 20_000 },
