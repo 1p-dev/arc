@@ -65,6 +65,14 @@ describe("resolveProviderCapabilities", () => {
       geminiThoughtSignatureModelHints: [],
       dropThinkingBlockModelHints: ["claude"],
       anthropicThinkingReplay: false,
+      anthropicNativeCacheControl: true,
+      anthropicRunToolPlan: true,
+      promptCachePolicy: "anthropic-native",
+      ollamaCompatNumCtx: false,
+      supportsOpenAIWebSocketTransport: false,
+      usesAnthropicVertexTransport: false,
+      repairMalformedAnthropicToolCallArguments: false,
+      transientPlanProfile: true,
     });
     expect(resolveProviderCapabilities("anthropic-vertex")).toEqual({
       anthropicToolSchemaMode: "native",
@@ -79,6 +87,14 @@ describe("resolveProviderCapabilities", () => {
       geminiThoughtSignatureModelHints: [],
       dropThinkingBlockModelHints: ["claude"],
       anthropicThinkingReplay: false,
+      anthropicNativeCacheControl: true,
+      anthropicRunToolPlan: false,
+      promptCachePolicy: "anthropic-native",
+      ollamaCompatNumCtx: false,
+      supportsOpenAIWebSocketTransport: false,
+      usesAnthropicVertexTransport: true,
+      repairMalformedAnthropicToolCallArguments: false,
+      transientPlanProfile: false,
     });
     expect(resolveProviderCapabilities("amazon-bedrock")).toEqual({
       anthropicToolSchemaMode: "native",
@@ -93,6 +109,14 @@ describe("resolveProviderCapabilities", () => {
       geminiThoughtSignatureModelHints: [],
       dropThinkingBlockModelHints: ["claude"],
       anthropicThinkingReplay: false,
+      anthropicNativeCacheControl: false,
+      anthropicRunToolPlan: false,
+      promptCachePolicy: "bedrock-converse",
+      ollamaCompatNumCtx: false,
+      supportsOpenAIWebSocketTransport: false,
+      usesAnthropicVertexTransport: false,
+      repairMalformedAnthropicToolCallArguments: false,
+      transientPlanProfile: false,
     });
     // Bundled providers resolve statically -- no plugin-registry lookup.
     expect(resolveProviderCapabilitiesWithPluginMock).not.toHaveBeenCalled();
@@ -113,6 +137,14 @@ describe("resolveProviderCapabilities", () => {
       geminiThoughtSignatureModelHints: [],
       dropThinkingBlockModelHints: [],
       anthropicThinkingReplay: false,
+      anthropicNativeCacheControl: false,
+      anthropicRunToolPlan: false,
+      promptCachePolicy: "unknown",
+      ollamaCompatNumCtx: false,
+      supportsOpenAIWebSocketTransport: false,
+      usesAnthropicVertexTransport: false,
+      repairMalformedAnthropicToolCallArguments: true,
+      transientPlanProfile: false,
     });
     expect(resolveProviderCapabilitiesWithPluginMock).not.toHaveBeenCalled();
   });

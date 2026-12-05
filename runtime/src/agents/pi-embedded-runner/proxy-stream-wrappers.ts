@@ -3,10 +3,9 @@ import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { isPlayerOneAiModel } from "../../canon/player-one-plans.js";
 import { curatedModelParams, isCuratedModel, isCuratedProvider } from "../../catalog/curated-models.js";
 import { streamSimple } from "../pi-api-registry.js";
-import { resolveProviderAttributionHeaders } from "../provider-attribution.js";
+import { resolveProviderCapabilities } from "../provider-capabilities.js";
 import { resolveCuratedCanonicalTarget } from "../providers/discovered-model-metadata.js";
 import { isTestHarnessAnthropicModel } from "../test-harness/catalog.js";
-import { promptCacheRoutingKey } from "./prompt-cache-key.js";
 import {
   type RunToolPlan,
   type RunToolPlanDrift,
@@ -15,20 +14,8 @@ import {
 } from "./run-tool-plan.js";
 import { getFinalSystemContextForCache } from "./system-prompt-cache-context.js";
 import { getEphemeralModelContent } from "./trailing-model-context.js";
-const KILOCODE_FEATURE_HEADER = "X-KILOCODE-FEATURE";
-const KILOCODE_FEATURE_DEFAULT = "player-one";
-const KILOCODE_FEATURE_ENV_VAR = "KILOCODE_FEATURE";
 
-function resolveKilocodeAppHeaders(): Record<string, string> {
-  const feature = process.env[KILOCODE_FEATURE_ENV_VAR]?.trim() || KILOCODE_FEATURE_DEFAULT;
-  return { [KILOCODE_FEATURE_HEADER]: feature };
-}
-
-export function isOpenRouterAnthropicModel(provider: string, modelId: string): boolean {
-  return provider.toLowerCase() === "openrouter" && modelId.toLowerCase().startsWith("anthropic/");
-}
-
-function mapThinkingLevelToOpenRouterReasoningEffort(
+function mapThinkingLevelToProxyReasoningEffort(
   thinkingLevel: ThinkLevel,
 ): "none" | "minimal" | "low" | "medium" | "high" | "xhigh" {
   if (thinkingLevel === "off") {
@@ -38,13 +25,13 @@ function mapThinkingLevelToOpenRouterReasoningEffort(
     return "medium";
   }
   if (thinkingLevel === "max") {
-    // OpenRouter's unified reasoning effort tops out at xhigh.
+    // OpenRouter/Kilocode unified reasoning effort tops out at xhigh.
     return "xhigh";
   }
   return thinkingLevel;
 }
 
-function normalizeProxyReasoningPayload(payload: unknown, thinkingLevel?: ThinkLevel): void {
+export function normalizeProxyReasoningPayload(payload: unknown, thinkingLevel?: ThinkLevel): void {
   if (!payload || typeof payload !== "object") {
     return;
   }
@@ -59,11 +46,11 @@ function normalizeProxyReasoningPayload(payload: unknown, thinkingLevel?: ThinkL
   if (existingReasoning && typeof existingReasoning === "object" && !Array.isArray(existingReasoning)) {
     const reasoningObj = existingReasoning as Record<string, unknown>;
     if (!("max_tokens" in reasoningObj) && !("effort" in reasoningObj)) {
-      reasoningObj.effort = mapThinkingLevelToOpenRouterReasoningEffort(thinkingLevel);
+      reasoningObj.effort = mapThinkingLevelToProxyReasoningEffort(thinkingLevel);
     }
   } else if (!existingReasoning) {
     payloadObj.reasoning = {
-      effort: mapThinkingLevelToOpenRouterReasoningEffort(thinkingLevel),
+      effort: mapThinkingLevelToProxyReasoningEffort(thinkingLevel),
     };
   }
 }
@@ -72,23 +59,6 @@ export type AnthropicCacheControl = {
   type: "ephemeral";
   ttl?: "5m" | "1h";
 };
-
-/** The mark the OpenRouter wrapper gives its Claude rows: no ttl, so Anthropic's default lifetime. */
-export const OPENROUTER_ANTHROPIC_CACHE_CONTROL: Readonly<AnthropicCacheControl> = { type: "ephemeral" };
-
-// Marks the last item in an array (system message content blocks, or tool
-// definitions) with OpenRouter's Claude mark. Anthropic caches from the start
-// of the payload up to and including each cache breakpoint, so a single
-// marker on the last entry caches the entire prefix.
-function markLastEntryEphemeral(arr: unknown[]): void {
-  if (arr.length === 0) {
-    return;
-  }
-  const last = arr[arr.length - 1];
-  if (last && typeof last === "object") {
-    (last as Record<string, unknown>).cache_control = { ...OPENROUTER_ANTHROPIC_CACHE_CONTROL };
-  }
-}
 
 function normalizeAnthropicCacheControl(value: unknown): AnthropicCacheControl | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -489,7 +459,7 @@ function stripAllAnthropicPayloadCacheControls(payload: Record<string, unknown>)
  * This uses the fourth explicit breakpoint alongside tools, the full system
  * suffix, and pi-ai's last-user marker.
  */
-function splitFinalSystemContextCacheBlock(blocks: unknown[], finalSystemContext: string | undefined): void {
+export function splitFinalSystemContextCacheBlock(blocks: unknown[], finalSystemContext: string | undefined): void {
   const finalText = finalSystemContext?.trim();
   if (!finalText) {
     return;
@@ -558,7 +528,7 @@ function isEphemeralMessage(message: Record<string, unknown>, ephemeralTexts: re
  * A no-op when the turn registered no ephemeral content, which is every
  * ordinary turn — the existing placement is untouched.
  */
-function placeFinalMessageCacheMarkerOnStableContent(
+export function placeFinalMessageCacheMarkerOnStableContent(
   payload: Record<string, unknown>,
   ephemeralTexts: readonly string[] | undefined,
 ): void {
@@ -660,69 +630,6 @@ function appendBedrockToolsCachePoint(arr: unknown[], cachePoint: Record<string,
 }
 
 /**
- * OpenRouter's sticky-routing key: requests that share it stay on one upstream
- * provider, so its cache can serve them. It carries the agent's prompt cache
- * key, so every chat of an agent reaches the provider holding its shared
- * prefix (#849); outside the agent runner it falls back to the session id.
- */
-function applyOpenRouterSessionId(payload: unknown, routingKey: string | undefined): void {
-  if (!routingKey || !payload || typeof payload !== "object" || Array.isArray(payload)) {
-    return;
-  }
-  (payload as Record<string, unknown>).session_id = routingKey;
-}
-
-export function createOpenRouterSystemCacheWrapper(baseStreamFn: StreamFn | undefined): StreamFn {
-  const underlying = baseStreamFn ?? streamSimple;
-  return (model, context, options) => {
-    if (
-      typeof model.provider !== "string" ||
-      typeof model.id !== "string" ||
-      !isOpenRouterAnthropicModel(model.provider, model.id)
-    ) {
-      return underlying(model, context, options);
-    }
-
-    const originalOnPayload = options?.onPayload;
-    const finalSystemContext = getFinalSystemContextForCache(context);
-    const ephemeralModelContent = getEphemeralModelContent(context);
-    return underlying(model, context, {
-      ...options,
-      onPayload: (payload) => {
-        const obj = payload as Record<string, unknown>;
-        const messages = obj?.messages;
-        if (Array.isArray(messages)) {
-          for (const msg of messages as Array<{ role?: string; content?: unknown }>) {
-            if (msg.role !== "system" && msg.role !== "developer") {
-              continue;
-            }
-            if (typeof msg.content === "string") {
-              msg.content = [
-                { type: "text", text: msg.content, cache_control: { ...OPENROUTER_ANTHROPIC_CACHE_CONTROL } },
-              ];
-            } else if (Array.isArray(msg.content) && msg.content.length > 0) {
-              markLastEntryEphemeral(msg.content);
-            }
-            if (Array.isArray(msg.content)) {
-              splitFinalSystemContextCacheBlock(msg.content, finalSystemContext);
-            }
-          }
-        }
-        // Also cache the tool schema -- this is the ~5-8 KB block that
-        // Claude Code's 92% cache hit rate hinges on. Without this marker,
-        // tool definitions are recomputed at full price every turn.
-        const tools = obj?.tools;
-        if (Array.isArray(tools)) {
-          markLastEntryEphemeral(tools);
-        }
-        placeFinalMessageCacheMarkerOnStableContent(obj, ephemeralModelContent);
-        return originalOnPayload?.(payload, model);
-      },
-    });
-  };
-}
-
-/**
  * The tripwire's reporter: the first finding a wrapper sees goes to `report`,
  * the rest are dropped. A wrapper is built for each attempt of a run, so this is
  * a line an attempt, not a line a request. A report that throws is dropped too:
@@ -759,18 +666,18 @@ export function isInterimAnthropicMessagesCuratedModel(
   return !isCuratedProvider(provider) && api === "anthropic-messages" && isCuratedModel("anthropic", modelId);
 }
 
-// Anthropic-family detection for the tools-only cache wrapper. Direct
-// Anthropic and Vertex use cache_control on a tool definition. Bedrock
+// Anthropic-family detection for the tools-only cache wrapper, driven by
+// provider capabilities and wire API rather than hardcoded provider names.
+// Direct Anthropic and Vertex use cache_control on a tool definition. Bedrock
 // Converse uses a separate cachePoint entry in toolConfig.tools. Router
 // providers that map a model to canonical `anthropic/*` and speak the native
-// Anthropic Messages wire (without dropping prompt caching) also qualify.
+// Anthropic Messages wire also qualify.
 function isDirectAnthropicFamily(provider: string, modelId: string, api?: string): boolean {
-  const p = provider.toLowerCase();
-  const id = modelId.toLowerCase();
-  if (p === "anthropic" || p === "anthropic-vertex") {
-    return true;
-  }
-  if (p === "amazon-bedrock" && id.includes("claude")) {
+  const capabilities = resolveProviderCapabilities(provider);
+  if (capabilities.providerFamily === "anthropic") {
+    if (api === "bedrock-converse-stream" || capabilities.promptCachePolicy === "bedrock-converse") {
+      return modelId.toLowerCase().includes("claude");
+    }
     return true;
   }
   const curatedTarget = resolveCuratedCanonicalTarget(provider, modelId);
@@ -821,7 +728,10 @@ function createAnthropicCacheControlWrapper(
         if (Array.isArray(system)) {
           splitFinalSystemContextCacheBlock(system, finalSystemContext);
         }
-        if (model.provider.toLowerCase() === "amazon-bedrock") {
+        if (
+          model.api === "bedrock-converse-stream" ||
+          resolveProviderCapabilities(model.provider).promptCachePolicy === "bedrock-converse"
+        ) {
           const toolConfig = payloadObj?.toolConfig;
           if (toolConfig && typeof toolConfig === "object" && !Array.isArray(toolConfig)) {
             const tools = (toolConfig as Record<string, unknown>).tools;
@@ -914,7 +824,10 @@ export function createAnthropicToolsCacheWrapper(baseStreamFn: StreamFn | undefi
  * object"), on every model but the Claude 3 ones its rows no longer carry.
  */
 export function appliesAnthropicNativeCacheControl(provider: string, modelId: string, api?: string): boolean {
-  if (provider === "anthropic" || provider === "anthropic-vertex" || isTestHarnessAnthropicModel(provider, modelId)) {
+  if (
+    resolveProviderCapabilities(provider).anthropicNativeCacheControl ||
+    isTestHarnessAnthropicModel(provider, modelId)
+  ) {
     return true;
   }
   const curatedTarget = resolveCuratedCanonicalTarget(provider, modelId);
@@ -937,22 +850,22 @@ export function appliesAnthropicRunToolPlan(provider: string, modelId: string, a
   if (api !== undefined && api !== "anthropic-messages") {
     return false;
   }
-  const normalizedProvider = provider.trim().toLowerCase();
-  // Deferred tool loading is off on Vertex, Bedrock, the masked Player One AI plan row
-  // (until defer_loading billing through providers.1p.dev is proven — T-1202; unmasked
-  // player-one-provider rows stay unchanged), the loopback test harness, and non-delegated
-  // interim custom anthropic-messages endpoints (PR #614).
-  if (
-    normalizedProvider === "anthropic-vertex" ||
-    normalizedProvider === "amazon-bedrock" ||
-    isPlayerOneAiModel(provider, modelId)
-  ) {
+  // Deferred tool loading is off on providers whose capabilities disable it
+  // (Vertex, Bedrock), the masked Player One AI plan row (until defer_loading
+  // billing through providers.1p.dev is proven — T-1202; unmasked
+  // player-one-provider rows stay unchanged), the loopback test harness, and
+  // non-delegated interim custom anthropic-messages endpoints (PR #614).
+  if (isPlayerOneAiModel(provider, modelId)) {
     return false;
   }
   if (isTestHarnessAnthropicModel(provider, modelId)) {
     return false;
   }
   if (isInterimAnthropicMessagesCuratedModel(provider, api, modelId)) {
+    return false;
+  }
+  const capabilities = resolveProviderCapabilities(provider);
+  if (capabilities.providerFamily === "anthropic" && !capabilities.anthropicRunToolPlan) {
     return false;
   }
   return appliesAnthropicNativeCacheControl(provider, modelId, api) && isDirectAnthropicFamily(provider, modelId, api);
@@ -1069,44 +982,8 @@ export function createAnthropicMessagesStableCachePlacementWrapper(baseStreamFn:
   };
 }
 
-export function createOpenRouterWrapper(baseStreamFn: StreamFn | undefined, thinkingLevel?: ThinkLevel): StreamFn {
-  const underlying = baseStreamFn ?? streamSimple;
-  return (model, context, options) => {
-    const onPayload = options?.onPayload;
-    const attributionHeaders = resolveProviderAttributionHeaders("openrouter");
-    return underlying(model, context, {
-      ...options,
-      headers: {
-        ...attributionHeaders,
-        ...options?.headers,
-      },
-      onPayload: (payload) => {
-        normalizeProxyReasoningPayload(payload, thinkingLevel);
-        applyOpenRouterSessionId(payload, promptCacheRoutingKey(options));
-        return onPayload?.(payload, model);
-      },
-    });
-  };
-}
-
 export function isProxyReasoningUnsupported(modelId: string): boolean {
   return modelId.toLowerCase().startsWith("x-ai/");
 }
 
-export function createKilocodeWrapper(baseStreamFn: StreamFn | undefined, thinkingLevel?: ThinkLevel): StreamFn {
-  const underlying = baseStreamFn ?? streamSimple;
-  return (model, context, options) => {
-    const onPayload = options?.onPayload;
-    return underlying(model, context, {
-      ...options,
-      headers: {
-        ...options?.headers,
-        ...resolveKilocodeAppHeaders(),
-      },
-      onPayload: (payload) => {
-        normalizeProxyReasoningPayload(payload, thinkingLevel);
-        return onPayload?.(payload, model);
-      },
-    });
-  };
-}
+export { getEphemeralModelContent, getFinalSystemContextForCache };

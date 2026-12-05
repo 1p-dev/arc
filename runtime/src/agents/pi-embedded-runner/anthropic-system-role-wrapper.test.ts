@@ -6,7 +6,7 @@ import { SYSTEM_ENTRY_WIRE_STAMP } from "../system-message-context.js";
 import {
   createAnthropicSystemRoleMessagesWrapper,
   promoteTaggedAnthropicSystemRoleMessages,
-} from "./anthropic-stream-wrappers.js";
+} from "../../../extensions/anthropic/stream.js";
 
 type PayloadMessage = { role: string; content: unknown };
 

@@ -14,7 +14,10 @@ import { buildAssistantMessageWithZeroUsage, buildStreamErrorAssistantMessage } 
 import { log } from "./logger.js";
 import { resolveModelWithRegistry } from "./model.js";
 import { createOpenAIResponsesContextManagementWrapper } from "./openai-stream-wrappers.js";
-import { __testing as fallbackTesting, createXaiResponsesFallbackWrapper } from "./xai-responses-fallback.js";
+import {
+  __xaiResponsesFallbackTesting as fallbackTesting,
+  createXaiResponsesFallbackWrapper,
+} from "../../../extensions/xai/stream.js";
 
 /**
  * xAI on the Responses API (#867): the agent's cache key reaches it, the

@@ -4,7 +4,7 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { resolveStateDir } from "../../config/paths.js";
 import { readDeviceIdentityId } from "../../infra/device-identity.js";
 import { streamSimple } from "../pi-api-registry.js";
-import { streamWithPayloadPatch } from "./stream-payload-utils.js";
+import { streamWithPayloadPatch, withStreamAgentId } from "./stream-payload-utils.js";
 
 /**
  * The provider prompt cache key: one per instance, agent, provider and model,
@@ -113,7 +113,7 @@ export function createAgentPromptCacheKeyWrapper(
       underlying,
       model,
       context,
-      { ...options, promptCacheKey } as Parameters<StreamFn>[2],
+      withStreamAgentId({ ...options, promptCacheKey }, agent) as Parameters<StreamFn>[2],
       (payload) => {
         if (typeof payload.prompt_cache_key === "string") {
           payload.prompt_cache_key = promptCacheKey;

@@ -13,10 +13,8 @@ import { sanitizeToolUseResultPairing } from "../../session-transcript-repair.js
 import { SYSTEM_MESSAGE_MODEL_EXPLANATION } from "../../system-message-context.js";
 import { sanitizeToolCallIdsForCloudCodeAssist } from "../../tool-call-id.js";
 import { resolveTranscriptPolicy, type TranscriptPolicy } from "../../transcript-policy.js";
-import {
-  createAnthropicEffortWrapper,
-  createAnthropicSystemRoleMessagesWrapper,
-} from "../anthropic-stream-wrappers.js";
+import { createAnthropicSystemRoleMessagesWrapper } from "../../../../extensions/anthropic/stream.js";
+import { createAnthropicEffortWrapper } from "../anthropic-stream-wrappers.js";
 import { sanitizeSessionHistory } from "../google.js";
 import { limitHistoryTurns } from "../history.js";
 import { createAnthropicNativeCacheControlWrapper } from "../proxy-stream-wrappers.js";

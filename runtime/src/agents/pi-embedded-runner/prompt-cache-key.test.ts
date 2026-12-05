@@ -17,8 +17,8 @@ import {
   promptCacheRoutingKey,
   resolvePromptCacheScope,
 } from "./prompt-cache-key.js";
-import { createOpenRouterWrapper } from "./proxy-stream-wrappers.js";
-import { createXaiPromptCacheAffinityWrapper } from "./xai-stream-wrappers.js";
+import { createOpenRouterWrapper } from "../../../extensions/openrouter/stream.js";
+import { createXaiPromptCacheAffinityWrapper } from "../../../extensions/xai/stream.js";
 
 /**
  * One prompt cache key per instance, agent, provider and model (#849). The

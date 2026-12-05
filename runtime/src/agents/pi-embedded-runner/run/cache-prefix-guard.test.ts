@@ -14,10 +14,8 @@ import { sanitizeToolUseResultPairing } from "../../session-transcript-repair.js
 import { formatMidTurnSteerText, MID_TURN_CUSTOM_TYPE } from "../../steering.js";
 import { sanitizeToolCallIdsForCloudCodeAssist } from "../../tool-call-id.js";
 import { resolveTranscriptPolicy, type TranscriptPolicy } from "../../transcript-policy.js";
-import {
-  createAnthropicEffortWrapper,
-  createAnthropicSystemRoleMessagesWrapper,
-} from "../anthropic-stream-wrappers.js";
+import { createAnthropicSystemRoleMessagesWrapper } from "../../../../extensions/anthropic/stream.js";
+import { createAnthropicEffortWrapper } from "../anthropic-stream-wrappers.js";
 import { sanitizeSessionHistory } from "../google.js";
 import { limitHistoryTurns } from "../history.js";
 import { createLiveToolAttach } from "../live-tool-attach.js";

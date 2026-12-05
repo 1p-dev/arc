@@ -39,6 +39,9 @@ export default definePluginEntry({
           },
         }),
       ],
+      capabilities: {
+        accountFamily: "google-ai-studio",
+      },
       wrapStreamFn: (ctx) => createGoogleThinkingPayloadWrapper(ctx.streamFn, ctx.thinkingLevel),
     });
     registerGoogleGeminiCliProvider(api);

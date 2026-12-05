@@ -2,10 +2,24 @@ import type { PlayerOneConfig } from "../config/config.js";
 import { resolveProviderCapabilitiesWithPlugin as resolveProviderCapabilitiesWithPluginRuntime } from "../plugins/provider-runtime.js";
 import { normalizeProviderId } from "./model-selection.js";
 
+export type ProviderPromptCachePolicy =
+  | "unknown"
+  | "none"
+  | "anthropic-native"
+  | "bedrock-converse"
+  | "openai-responses"
+  | "openrouter-claude"
+  | {
+      kind: "fixed";
+      ms: number;
+      /** When set, only these lower-cased model ids are cached; all others return "none". */
+      cachedModelIds?: readonly string[];
+    };
+
 export type ProviderCapabilities = {
   anthropicToolSchemaMode: "native" | "openai-functions";
   anthropicToolChoiceMode: "native" | "openai-string-modes";
-  openAiPayloadNormalizationMode: "default" | "moonshot-thinking";
+  openAiPayloadNormalizationMode: "default" | "moonshot-thinking" | "siliconflow-thinking-off";
   providerFamily: "default" | "openai" | "anthropic";
   preserveAnthropicThinkingSignatures: boolean;
   openAiCompatTurnValidation: boolean;
@@ -28,6 +42,24 @@ export type ProviderCapabilities = {
    * wherever the lookup is handed the config.
    */
   anthropicThinkingReplay: boolean;
+  /** Whether the provider accepts Anthropic's native `cache_control` blocks directly on `anthropic-messages`. */
+  anthropicNativeCacheControl: boolean;
+  /** Whether the provider supports `RunToolPlan` (`defer_loading: true`) on `anthropic-messages`. */
+  anthropicRunToolPlan: boolean;
+  /** Published prompt-cache lifetime strategy for `prompt-cache-lifetime.ts`. */
+  promptCachePolicy: ProviderPromptCachePolicy;
+  /** Whether OpenAI-compatible connections to this provider inject Ollama's `num_ctx`. */
+  ollamaCompatNumCtx: boolean;
+  /** Whether this provider uses the persistent OpenAI Responses WebSocket transport. */
+  supportsOpenAIWebSocketTransport: boolean;
+  /** Whether this provider uses the GCP IAM Anthropic Vertex transport. */
+  usesAnthropicVertexTransport: boolean;
+  /** Whether malformed Anthropic tool-call JSON arguments from this provider should be repaired. */
+  repairMalformedAnthropicToolCallArguments: boolean;
+  /** Shared account-testing family key when aliases share one credential (e.g. google / gemini -> google-ai-studio). */
+  accountFamily?: string;
+  /** Whether the provider's subscription plan tier comes from a separate best-effort profile call that may transiently miss. */
+  transientPlanProfile: boolean;
 };
 
 export type ProviderCapabilityLookupOptions = {
@@ -49,16 +81,47 @@ const DEFAULT_PROVIDER_CAPABILITIES: ProviderCapabilities = {
   geminiThoughtSignatureModelHints: [],
   dropThinkingBlockModelHints: [],
   anthropicThinkingReplay: false,
+  anthropicNativeCacheControl: false,
+  anthropicRunToolPlan: false,
+  promptCachePolicy: "unknown",
+  ollamaCompatNumCtx: false,
+  supportsOpenAIWebSocketTransport: false,
+  usesAnthropicVertexTransport: false,
+  repairMalformedAnthropicToolCallArguments: false,
+  transientPlanProfile: false,
 };
 
 const CORE_PROVIDER_CAPABILITIES: Record<string, Partial<ProviderCapabilities>> = {
   "anthropic-vertex": {
     providerFamily: "anthropic",
     dropThinkingBlockModelHints: ["claude"],
+    anthropicNativeCacheControl: true,
+    anthropicRunToolPlan: false,
+    promptCachePolicy: "anthropic-native",
+    usesAnthropicVertexTransport: true,
   },
   "amazon-bedrock": {
     providerFamily: "anthropic",
     dropThinkingBlockModelHints: ["claude"],
+    anthropicNativeCacheControl: false,
+    anthropicRunToolPlan: false,
+    promptCachePolicy: "bedrock-converse",
+  },
+  "cloud-ollama": {
+    promptCachePolicy: "none",
+  },
+  gemini: {
+    accountFamily: "google-ai-studio",
+  },
+  groq: {
+    promptCachePolicy: {
+      kind: "fixed",
+      ms: 2 * 60 * 60_000,
+      cachedModelIds: ["openai/gpt-oss-20b", "openai/gpt-oss-120b", "openai/gpt-oss-safeguard-20b"],
+    },
+  },
+  siliconflow: {
+    openAiPayloadNormalizationMode: "siliconflow-thinking-off",
   },
 };
 
@@ -83,9 +146,19 @@ const BUNDLED_PROVIDER_CAPABILITIES: Record<string, Partial<ProviderCapabilities
     // so this is the first provider to turn on, with
     // `models.thinkingReplayByProvider.anthropic: true` once step 1 is measured.
     anthropicThinkingReplay: false,
+    anthropicNativeCacheControl: true,
+    anthropicRunToolPlan: true,
+    promptCachePolicy: "anthropic-native",
+    transientPlanProfile: true,
   },
   "github-copilot": {
     dropThinkingBlockModelHints: ["claude"],
+  },
+  google: {
+    accountFamily: "google-ai-studio",
+  },
+  "google-antigravity": {
+    transientPlanProfile: true,
   },
   kilocode: {
     geminiThoughtSignatureSanitization: true,
@@ -95,6 +168,7 @@ const BUNDLED_PROVIDER_CAPABILITIES: Record<string, Partial<ProviderCapabilities
   // replayed Anthropic thinking signatures.
   kimi: {
     preserveAnthropicThinkingSignatures: false,
+    repairMalformedAnthropicToolCallArguments: true,
   },
   mistral: {
     transcriptToolCallIdMode: "strict9",
@@ -110,6 +184,10 @@ const BUNDLED_PROVIDER_CAPABILITIES: Record<string, Partial<ProviderCapabilities
   },
   moonshot: {
     openAiPayloadNormalizationMode: "moonshot-thinking",
+    promptCachePolicy: { kind: "fixed", ms: 5 * 60_000 },
+  },
+  ollama: {
+    ollamaCompatNumCtx: true,
   },
   opencode: {
     openAiCompatTurnValidation: false,
@@ -123,11 +201,14 @@ const BUNDLED_PROVIDER_CAPABILITIES: Record<string, Partial<ProviderCapabilities
   },
   openai: {
     providerFamily: "openai",
+    promptCachePolicy: "openai-responses",
+    supportsOpenAIWebSocketTransport: true,
   },
   openrouter: {
     openAiCompatTurnValidation: false,
     geminiThoughtSignatureSanitization: true,
     geminiThoughtSignatureModelHints: ["gemini"],
+    promptCachePolicy: "openrouter-claude",
   },
 };
 

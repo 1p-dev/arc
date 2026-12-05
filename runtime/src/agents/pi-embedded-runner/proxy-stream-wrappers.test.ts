@@ -2,14 +2,16 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context, Model, ProviderHeaders } from "@earendil-works/pi-ai";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
+import {
+  createOpenRouterSystemCacheWrapper,
+  createOpenRouterWrapper,
+} from "../../../extensions/openrouter/stream.js";
 import { applyExtraParamsToAgent } from "./extra-params.js";
 import {
   appliesAnthropicNativeCacheControl,
   createAnthropicNativeCacheControlWrapper,
   createAnthropicToolsCacheWrapper,
   createInterimAnthropicMessagesCacheControlWrapper,
-  createOpenRouterSystemCacheWrapper,
-  createOpenRouterWrapper,
 } from "./proxy-stream-wrappers.js";
 import { createRunToolPlan, INERT_RUN_TOOL_PLAN, withSessionLoads, type RunToolPlanDrift } from "./run-tool-plan.js";
 import { withFinalSystemContextForCache } from "./system-prompt-cache-context.js";

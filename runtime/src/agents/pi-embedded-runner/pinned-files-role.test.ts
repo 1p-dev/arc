@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { buildSystemEntryMessage } from "../../sessions/system-entry.js";
 import { buildManagerStopNotice } from "../session-branch-halt.js";
 import { finalizeSystemMessagesForModel } from "../system-message-context.js";
-import { createAnthropicSystemRoleMessagesWrapper } from "./anthropic-stream-wrappers.js";
+import { createAnthropicSystemRoleMessagesWrapper } from "../../../extensions/anthropic/stream.js";
 import { buildPinnedFilesEntry, PINNED_FILES_HEADER } from "./pinned-files-context.js";
 import { buildAgentTurnContextEntry } from "./trailing-model-context.js";
 
