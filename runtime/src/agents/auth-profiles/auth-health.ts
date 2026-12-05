@@ -19,6 +19,7 @@ import {
   resolvePlayerOneCanonicalAuthDir as getCanonicalAuthDir,
   resolvePlayerOneStateDir as getStateDir,
 } from "../../canon/paths.js";
+import { isProviderExtensionInstalled } from "../../canon/provider-extension-installed.js";
 import { coerceSecretRef } from "../../config/types.secrets.js";
 import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
@@ -196,7 +197,11 @@ async function proactiveRefresh(
     agentDir: writeDir,
     ...(bootstrapCredential ? { bootstrapCredential } : {}),
   });
-  if (replaced.status === "terminal_suppressed" || replaced.status === "retry_deferred") {
+  if (
+    replaced.status === "terminal_suppressed" ||
+    replaced.status === "retry_deferred" ||
+    replaced.status === "extension_not_installed"
+  ) {
     return false;
   }
   if (replaced.status !== "updated") {
@@ -303,6 +308,9 @@ async function runHealthCheck(log: Logger): Promise<void> {
     })) {
       const { profileId, credential: cred } = candidate;
       if (!isOAuthCredential(cred)) {
+        continue;
+      }
+      if (!isProviderExtensionInstalled(cred.provider, "oauth")) {
         continue;
       }
 

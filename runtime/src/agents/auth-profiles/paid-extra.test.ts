@@ -1,9 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { billingPhraseOfRow, credentialDrawsPaidExtra, phraseCanBill } from "../../canon/billing-phrase.js";
 import { OWNER_BILLING_BY_OPERATOR } from "../../canon/owner-billing.js";
 import { parseClaudeUsagePayload, parseCodexUsagePayload } from "../../infra/provider-usage.parsers.js";
 import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
 import { evaluateAvailability } from "../availability/evaluate.js";
+import {
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+  type VirtualAccountAdapter,
+} from "../providers/virtual-account-adapter.js";
 import { syncProfilePaidExtraFromUsageSnapshot } from "./paid-extra.js";
 import {
   billingPhraseOfStoredProfile,
@@ -57,6 +62,31 @@ describe("a plan account's paid extra usage", () => {
 });
 
 const NOW = Date.parse("2026-12-04T06:00:00Z");
+
+function stubCliProxyAdapter(): VirtualAccountAdapter {
+  return {
+    id: "cliproxy",
+    listAccounts: async () => [],
+    nameAccounts: async () => ({ named: {}, failed: [] }),
+    prepareRequest: () => null,
+    fetchAccountUsage: async () => ({ provider: "cliproxy", displayName: "CLIProxyAPI", windows: [] }),
+    classifyError: () => ({
+      kind: "upstream_error",
+      retryable: false,
+      reason: "test",
+      trace: { adapter: "cliproxy", status: 500, bodySnippet: "" },
+    }),
+    connectionHealth: () => ({ healthy: true }),
+  };
+}
+
+beforeEach(() => {
+  registerVirtualAccountAdapter(stubCliProxyAdapter());
+});
+
+afterEach(() => {
+  clearVirtualAccountAdaptersForTests();
+});
 
 function makeDirectClaudeStore(metadata?: Record<string, string>): AuthProfileStore {
   return {

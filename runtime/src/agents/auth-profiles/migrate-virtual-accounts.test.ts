@@ -3,8 +3,14 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { accountServesOnPlan } from "../account-plan-cost.js";
-import { clearAdapterSnapshotsForTests, setAdapterSnapshots } from "../providers/virtual-account-adapter.js";
-import type { VirtualAccountSnapshot } from "../providers/virtual-account-adapter.js";
+import {
+  clearAdapterSnapshotsForTests,
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+  setAdapterSnapshots,
+  type VirtualAccountAdapter,
+  type VirtualAccountSnapshot,
+} from "../providers/virtual-account-adapter.js";
 import {
   clearVirtualAccountMigrationMarkerForTests,
   lookupMigratedModelRef,
@@ -115,7 +121,23 @@ describe("migrate-virtual-accounts: atomic customer-install migration & billing 
   let routingDbPath: string;
   let prevSingleStore: string | undefined;
 
+  const stubCliProxyAdapter: VirtualAccountAdapter = {
+    id: "cliproxy",
+    listAccounts: async () => [],
+    nameAccounts: async () => ({ named: {}, failed: [] }),
+    prepareRequest: () => null,
+    fetchAccountUsage: async () => ({ provider: "cliproxy", displayName: "CLIProxyAPI", windows: [] }),
+    classifyError: () => ({
+      kind: "upstream_error",
+      retryable: false,
+      reason: "test",
+      trace: { adapter: "cliproxy", status: 500, bodySnippet: "" },
+    }),
+    connectionHealth: () => ({ healthy: true }),
+  };
+
   beforeEach(() => {
+    registerVirtualAccountAdapter(stubCliProxyAdapter);
     prevSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
     process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "p2-1-migrate-"));
@@ -127,6 +149,7 @@ describe("migrate-virtual-accounts: atomic customer-install migration & billing 
   });
 
   afterEach(() => {
+    clearVirtualAccountAdaptersForTests();
     clearAdapterSnapshotsForTests();
     clearRuntimeAuthProfileStoreSnapshots();
     clearVirtualAccountMigrationMarkerForTests();

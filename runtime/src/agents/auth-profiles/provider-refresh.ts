@@ -1,3 +1,4 @@
+import { isProviderExtensionInstalled } from "../../canon/provider-extension-installed.js";
 import { exchangeProviderOAuthCredential } from "../provider-oauth-refresh.js";
 import { writeOAuthDiagnosticEvent } from "./oauth-debug-log.js";
 import {
@@ -22,6 +23,9 @@ export type ProviderOAuthRefreshResult =
       status: "exchange_failed";
       diagnostic: OAuthRefreshFailureDiagnostic;
       message: string;
+    }
+  | {
+      status: "extension_not_installed";
     }
   | Exclude<RefreshOAuthProfileResult, { status: "updated" | "exchange_failed" }>;
 
@@ -85,6 +89,9 @@ export async function refreshProviderOAuthProfile(params: {
   };
   force?: boolean;
 }): Promise<ProviderOAuthRefreshResult> {
+  if (!isProviderExtensionInstalled(params.provider, "oauth")) {
+    return { status: "extension_not_installed" };
+  }
   const events = eventNames(params.source);
   let oldRefreshFingerprint = "NONE";
   let freshIdToken: string | undefined;

@@ -76,8 +76,8 @@ describe("canon/availability-verdict", () => {
     }
   });
 
-  it("defines and produces all 16 AvailabilityReasonCodes with truthful flags", () => {
-    expect(AVAILABILITY_REASON_CODES).toHaveLength(16);
+  it("defines and produces all 17 AvailabilityReasonCodes with truthful flags", () => {
+    expect(AVAILABILITY_REASON_CODES).toHaveLength(17);
 
     const cases: Array<{
       reason: AvailabilityReasonCode;
@@ -185,6 +185,18 @@ describe("canon/availability-verdict", () => {
           accounts: [baseAccount({ credentialState: "expired" })],
         }),
         expected: { automatic: false, pickable: false, enabled: true, canBill: false },
+      },
+      {
+        reason: "extension_not_installed",
+        input: baseInput({
+          accounts: [
+            baseAccount({
+              extensionInstalled: false,
+              extensionHint: 'the "anthropic" sign-in extension is not installed',
+            }),
+          ],
+        }),
+        expected: { automatic: false, pickable: false, enabled: false, canBill: false },
       },
       {
         reason: "not_connected",

@@ -11,6 +11,7 @@ import {
   readAccountPool,
 } from "../routing/pools-store.js";
 import { evaluateStoredCredentialEligibility, type AuthCredentialReasonCode } from "./credential-state.js";
+import { isAbsentDirectSubscriptionProfile, isCredentialExtensionInstalled } from "./extension-ready.js";
 import { getActiveModelCooldown, isProfileModelInCooldown } from "./model-cooldowns.js";
 import { dedupeProfileIds, listProfilesForProvider } from "./profiles.js";
 import { type AccountUse, partitionRoutableProfiles } from "./routability.js";
@@ -22,7 +23,8 @@ export type AuthProfileEligibilityReasonCode =
   | AuthCredentialReasonCode
   | "profile_missing"
   | "provider_mismatch"
-  | "mode_mismatch";
+  | "mode_mismatch"
+  | "extension_not_installed";
 
 export type AuthProfileEligibility = {
   eligible: boolean;
@@ -55,6 +57,9 @@ export function resolveAuthProfileEligibility(params: {
         return { eligible: false, reasonCode: "mode_mismatch" };
       }
     }
+  }
+  if (!isCredentialExtensionInstalled(cred)) {
+    return { eligible: false, reasonCode: "extension_not_installed" };
   }
   const credentialEligibility = evaluateStoredCredentialEligibility({
     credential: cred,
@@ -129,7 +134,7 @@ export function isVirtualConnectionUnreachable(
   }
   const adapter = getVirtualAccountAdapter(cred.via.adapter);
   if (!adapter) {
-    return { unreachable: false };
+    return { unreachable: true };
   }
   const health = adapter.connectionHealth(cred.via.connectionProfileId, now);
   if (!health.healthy && Number.isFinite(health.until) && health.until > now) {
@@ -177,6 +182,26 @@ export function resolveAuthProfileOrder(params: AuthProfileOrderParams): string[
   return resolveAuthProfileOrderForUse(params).order;
 }
 
+function pinsAbsentDirectSubscription(params: {
+  store: AuthProfileStore;
+  providerAuthKey: string;
+  named?: readonly string[];
+  preferredProfile?: string;
+}): boolean {
+  const pinnedIds = [
+    ...(params.named ?? []),
+    ...(params.preferredProfile ? [params.preferredProfile] : []),
+  ];
+  return pinnedIds.some((id) =>
+    isAbsentDirectSubscriptionProfile(params.store.profiles?.[id], params.providerAuthKey),
+  );
+}
+
+function isDirectApiKeyProfile(store: AuthProfileStore, profileId: string): boolean {
+  const cred = store.profiles?.[profileId];
+  return Boolean(cred && !isVirtualAccountCredential(cred) && cred.type === "api_key");
+}
+
 /**
  * The account order, and whether an automatic use was refused because every account it could take is kept out of
  * the kind (`refused`), which the key pick words as the provider access seam's `kept-out`.
@@ -187,6 +212,12 @@ export function resolveAuthProfileOrderForUse(params: AuthProfileOrderParams): {
   poolFenced?: true;
 } {
   const { order: full, poolFenced } = resolveFullAuthProfileOrderWithFence(params);
+  const blockPaidApiSpillover = pinsAbsentDirectSubscription({
+    store: params.store,
+    providerAuthKey: normalizeProviderIdForAuth(params.provider),
+    named: params.named,
+    preferredProfile: params.preferredProfile,
+  });
   const isKey = (id: string) => params.store?.profiles?.[id]?.type === "api_key";
   const order = params.apiKeyOnly ? full.filter(isKey) : full;
   if (!params.routableFor || order.length === 0) {
@@ -199,6 +230,7 @@ export function resolveAuthProfileOrderForUse(params: AuthProfileOrderParams): {
     order,
     named: params.named,
     outside:
+      blockPaidApiSpillover ||
       params.allowedProfiles !== undefined ||
       params.listed !== undefined ||
       poolFenced ||
@@ -367,6 +399,16 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
   }
   if (allowedSet) {
     filtered = filtered.filter((id) => allowedSet.has(id));
+  }
+  if (
+    pinsAbsentDirectSubscription({
+      store,
+      providerAuthKey,
+      named: params.named,
+      preferredProfile,
+    })
+  ) {
+    filtered = filtered.filter((id) => !isDirectApiKeyProfile(store, id));
   }
 
   // While a plan's model is offered, only that plan's account serves Player One Provider: the plan row sends its

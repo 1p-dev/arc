@@ -15,7 +15,12 @@ import { defaultAgentHarnessRow, getAgentHarness, setAgentHarness } from "../age
 import { runWithModelFallback } from "../model-fallback.js";
 import { pickChainEntries, pickFor } from "../model-picks.js";
 import { resolveModelForJob } from "../model-selection.js";
-import type { VirtualAccountSnapshot } from "../providers/virtual-account-adapter.js";
+import {
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+  type VirtualAccountAdapter,
+  type VirtualAccountSnapshot,
+} from "../providers/virtual-account-adapter.js";
 import {
   clearVirtualAccountMigrationMarkerForTests,
   lookupMigratedModelRef,
@@ -148,7 +153,23 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
   let prevConfigPath: string | undefined;
   let prevStateDir: string | undefined;
 
+const stubCliProxyAdapter: VirtualAccountAdapter = {
+  id: "cliproxy",
+  listAccounts: async () => [],
+  nameAccounts: async () => ({ named: {}, failed: [] }),
+  prepareRequest: () => null,
+  fetchAccountUsage: async () => ({ provider: "cliproxy", displayName: "CLIProxyAPI", windows: [] }),
+  classifyError: () => ({
+    kind: "upstream_error",
+    retryable: false,
+    reason: "test",
+    trace: { adapter: "cliproxy", status: 500, bodySnippet: "" },
+  }),
+  connectionHealth: () => ({ healthy: true }),
+};
+
   beforeEach(() => {
+    registerVirtualAccountAdapter(stubCliProxyAdapter);
     prevSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
     prevConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
     prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
@@ -165,6 +186,7 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
 
   afterEach(async () => {
     await settleOffPathEntryWrites();
+    clearVirtualAccountAdaptersForTests();
     clearRuntimeAuthProfileStoreSnapshots();
     clearVirtualAccountMigrationMarkerForTests();
     resetVirtualAccountMigrationForTests();

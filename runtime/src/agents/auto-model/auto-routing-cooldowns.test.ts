@@ -9,6 +9,11 @@ import { resetLogger, setLoggerOverride } from "../../logging/logger.js";
 import { saveAuthProfileStore } from "../auth-profiles.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
+import {
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+  type VirtualAccountAdapter,
+} from "../providers/virtual-account-adapter.js";
 import { writeAccountPool } from "../routing/pools-store.js";
 import { _routerInternals, flushRouterCaches, resolveRoute } from "../routing/router.js";
 import { flagModelUnavailable, setRoutingDbPathForTests, writeRoutingTable } from "../routing/store.js";
@@ -79,6 +84,23 @@ function makeJudge(prefer?: string) {
   });
 }
 
+function stubCliProxyAdapter(): VirtualAccountAdapter {
+  return {
+    id: "cliproxy",
+    listAccounts: async () => [],
+    nameAccounts: async () => ({ named: {}, failed: [] }),
+    prepareRequest: () => null,
+    fetchAccountUsage: async () => ({ provider: "cliproxy", displayName: "CLIProxyAPI", windows: [] }),
+    classifyError: () => ({
+      kind: "upstream_error",
+      retryable: false,
+      reason: "test",
+      trace: { adapter: "cliproxy", status: 500, bodySnippet: "" },
+    }),
+    connectionHealth: () => ({ healthy: true }),
+  };
+}
+
 describe("T-1205: Auto mode unified routing, virtual accounts, cooldowns, @profileId, and pool order", () => {
   let tmpDir: string;
   let prevStateDir: string | undefined;
@@ -86,6 +108,7 @@ describe("T-1205: Auto mode unified routing, virtual accounts, cooldowns, @profi
 
   beforeEach(() => {
     setLoggerOverride({ level: "silent" });
+    registerVirtualAccountAdapter(stubCliProxyAdapter());
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "t1205-auto-"));
     prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
     prevAgentDir = process.env.PLAYER_ONE_AGENT_DIR;
@@ -98,6 +121,7 @@ describe("T-1205: Auto mode unified routing, virtual accounts, cooldowns, @profi
   });
 
   afterEach(() => {
+    clearVirtualAccountAdaptersForTests();
     setRoutingDbPathForTests(null);
     setProvidersDbPathForTests(null);
     _routerInternals.primedCatalogForTests = null;

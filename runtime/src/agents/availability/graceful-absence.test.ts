@@ -45,6 +45,10 @@ vi.mock("../provider-oauth-refresh.js", async (importOriginal) => {
   };
 });
 
+vi.mock("../../plugins/provider-runtime.runtime.js", () => ({
+  formatProviderAuthProfileApiKeyWithPlugin: async () => undefined,
+}));
+
 const NOW = Date.parse("2026-12-05T12:00:00Z");
 
 function makeStubCliProxyAdapter(healthy = true): VirtualAccountAdapter {
@@ -333,6 +337,12 @@ describe("T-1205 Step 9: graceful absence, spillover protection, and VirtualAcco
       accountYesSince: NOW - 10_000,
       profiles: {
         "anthropic:oauth": makeDirectOAuth("anthropic", { expires: Date.now() + 3_600_000 }),
+        "anthropic:token": {
+          type: "token",
+          provider: "anthropic",
+          token: "anthropic-setup-token", // secret-scan-ok: inert unit fixture
+          expires: Date.now() + 3_600_000,
+        },
         "anthropic:api": {
           type: "api_key",
           provider: "anthropic",
@@ -341,6 +351,7 @@ describe("T-1205 Step 9: graceful absence, spillover protection, and VirtualAcco
       },
       accountPlace: {
         "anthropic:oauth": "routable",
+        "anthropic:token": "routable",
         "anthropic:api": "routable",
       },
       accountYes: {
@@ -352,11 +363,11 @@ describe("T-1205 Step 9: graceful absence, spillover protection, and VirtualAcco
       id: "default",
       name: "Default Pool",
       isDefault: true,
-      accountOrder: ["anthropic:oauth", "anthropic:api"],
+      accountOrder: ["anthropic:oauth", "anthropic:token", "anthropic:api"],
       strategy: { kind: "inherit" },
     });
 
-    // 1. Unexpired cached OAuth token must NEVER be emitted while extension is absent (oauth.ts:861).
+    // 1. Unexpired cached OAuth and token credentials must NEVER be emitted while extension is absent (oauth.ts:861).
     expect(
       await resolveApiKeyForProfile({
         cfg: {} as PlayerOneConfig,
@@ -365,8 +376,16 @@ describe("T-1205 Step 9: graceful absence, spillover protection, and VirtualAcco
         agentDir,
       }),
     ).toBeNull();
+    expect(
+      await resolveApiKeyForProfile({
+        cfg: {} as PlayerOneConfig,
+        store,
+        profileId: "anthropic:token",
+        agentDir,
+      }),
+    ).toBeNull();
 
-    // 2. order.ts excludes absent-extension profile from eligibility and candidate order.
+    // 2. order.ts excludes absent-extension profiles from eligibility and candidate order.
     expect(
       resolveAuthProfileEligibility({
         store,
@@ -375,27 +394,37 @@ describe("T-1205 Step 9: graceful absence, spillover protection, and VirtualAcco
         now: NOW,
       }),
     ).toEqual({ eligible: false, reasonCode: "extension_not_installed" });
+    expect(
+      resolveAuthProfileEligibility({
+        store,
+        provider: "anthropic",
+        profileId: "anthropic:token",
+        now: NOW,
+      }),
+    ).toEqual({ eligible: false, reasonCode: "extension_not_installed" });
 
     // 3. Pinned subscription chat (profileId / preferredProfile / user-named) MUST NEVER spill onto paid API key.
-    await expect(
-      resolveApiKeyForProvider({
-        provider: "anthropic",
-        profileId: "anthropic:oauth",
-        poolId: "default",
-        store,
-        agentDir,
-      }),
-    ).rejects.toMatchObject({ code: "extension_not_installed" });
+    for (const pinnedSub of ["anthropic:oauth", "anthropic:token"] as const) {
+      await expect(
+        resolveApiKeyForProvider({
+          provider: "anthropic",
+          profileId: pinnedSub,
+          poolId: "default",
+          store,
+          agentDir,
+        }),
+      ).rejects.toMatchObject({ code: "extension_not_installed" });
 
-    await expect(
-      resolveApiKeyForProvider({
-        provider: "anthropic",
-        preferredProfile: "anthropic:oauth",
-        poolId: "default",
-        store,
-        agentDir,
-      }),
-    ).rejects.toMatchObject({ code: "extension_not_installed" });
+      await expect(
+        resolveApiKeyForProvider({
+          provider: "anthropic",
+          preferredProfile: pinnedSub,
+          poolId: "default",
+          store,
+          agentDir,
+        }),
+      ).rejects.toMatchObject({ code: "extension_not_installed" });
+    }
 
     const pinnedOrder = resolveAuthProfileOrder({
       store,

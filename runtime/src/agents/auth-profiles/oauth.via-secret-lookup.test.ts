@@ -3,6 +3,11 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import type { SecretRef } from "../../config/types.secrets.js";
 import { collectAuthStoreAssignments } from "../../secrets/runtime-auth-collectors.js";
 import { createResolverContext } from "../../secrets/runtime-shared.js";
+import {
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+  type VirtualAccountAdapter,
+} from "../providers/virtual-account-adapter.js";
 import { resolveApiKeyForProfile, secretProviderForProfile } from "./oauth.js";
 import type { AuthProfileStore, VirtualAccountCredential } from "./types.js";
 
@@ -79,12 +84,31 @@ function makeMigratedStore(): AuthProfileStore {
   };
 }
 
+function stubCliProxyAdapter(): VirtualAccountAdapter {
+  return {
+    id: "cliproxy",
+    listAccounts: async () => [],
+    nameAccounts: async () => ({ named: {}, failed: [] }),
+    prepareRequest: () => null,
+    fetchAccountUsage: async () => ({ provider: "cliproxy", displayName: "CLIProxyAPI", windows: [] }),
+    classifyError: () => ({
+      kind: "upstream_error",
+      retryable: false,
+      reason: "test",
+      trace: { adapter: "cliproxy", status: 500, bodySnippet: "" },
+    }),
+    connectionHealth: () => ({ healthy: true }),
+  };
+}
+
 describe("via-account secret provider lookup (roll 69 regression)", () => {
   afterEach(() => {
+    clearVirtualAccountAdaptersForTests();
     vaultCalls.length = 0;
   });
 
   it("resolves a migrated via api_key profile under the parent connection's provider, not the upstream service", async () => {
+    registerVirtualAccountAdapter(stubCliProxyAdapter());
     const store = makeMigratedStore();
     const cfg = {} as PlayerOneConfig;
 
@@ -102,6 +126,7 @@ describe("via-account secret provider lookup (roll 69 regression)", () => {
   });
 
   it("resolves a via token profile under the parent connection's provider", async () => {
+    registerVirtualAccountAdapter(stubCliProxyAdapter());
     const store = makeMigratedStore();
     store.profiles["openai-codex:via:cliproxy:a6"] = {
       type: "token",
@@ -162,6 +187,7 @@ describe("via-account secret provider lookup (roll 69 regression)", () => {
   });
 
   it("falls back cleanly when the parent connection is missing and never hands the router key to a direct profile", async () => {
+    registerVirtualAccountAdapter(stubCliProxyAdapter());
     const store = makeMigratedStore();
     delete store.profiles["cliproxy:default"];
 

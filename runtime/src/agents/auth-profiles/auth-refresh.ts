@@ -80,11 +80,13 @@ export async function handleOnboardOAuthRefresh(params: {
           ? `OAuth credential ${profileId} no longer belongs to ${provider}`
           : replaced.status === "profile_not_found"
             ? `OAuth credential ${profileId} no longer exists`
-            : replaced.status === "terminal_suppressed"
-              ? "OAuth refresh requires reconnecting this provider account"
-              : replaced.status === "retry_deferred"
-                ? "OAuth refresh is temporarily delayed; retry shortly"
-                : "Failed to write refreshed credential safely";
+            : replaced.status === "extension_not_installed"
+              ? `The extension required for ${provider} sign-in is not installed`
+              : replaced.status === "terminal_suppressed"
+                ? "OAuth refresh requires reconnecting this provider account"
+                : replaced.status === "retry_deferred"
+                  ? "OAuth refresh is temporarily delayed; retry shortly"
+                  : "Failed to write refreshed credential safely";
     const code = replaced.status === "exchange_failed" ? replaced.diagnostic.code : replaced.status;
     log.error(
       `[oauth-refresh] OAuth refresh failed profile=${profileId} provider=${provider} status=${replaced.status} code=${code}`,

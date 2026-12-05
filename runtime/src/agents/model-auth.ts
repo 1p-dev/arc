@@ -31,13 +31,18 @@ import {
   resolveAuthProfileOrderForUse,
   resolveAuthStorePathForDisplay,
 } from "./auth-profiles.js";
+import {
+  formatMissingExtensionError,
+  isAbsentDirectSubscriptionProfile,
+  isCredentialExtensionInstalled,
+} from "./auth-profiles/extension-ready.js";
 import { AccountKeptOutError, type AccountUse } from "./auth-profiles/routability.js";
 import { virtualAccountServesModel, virtualProfilesNotServingModel } from "./auth-profiles/virtual-account-fields.js";
 import { bedrockHostCredentialsEnabled, detectAwsCredentialSource } from "./aws-credentials.js";
 import { FailoverError } from "./failover-error.js";
 import { resolveHostCloudCredential } from "./host-cloud-credentials.js";
 import { CUSTOM_LOCAL_AUTH_MARKER, isNonSecretApiKeyMarker, OLLAMA_LOCAL_AUTH_MARKER } from "./model-auth-markers.js";
-import { normalizeProviderId } from "./model-selection.js";
+import { normalizeProviderId, normalizeProviderIdForAuth } from "./model-selection.js";
 import { mayServePlanRow } from "./providers/player-one-plan-in-use.js";
 import { assertSignInDestination } from "./providers/sign-in-destination.js";
 import { isHardPoolFenceId } from "./routing/pools-store.js";
@@ -107,7 +112,9 @@ export function hasStaticProviderAuth(params: { provider: string; cfg?: PlayerOn
     return false;
   }
   const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
-  return listProfilesForProvider(store, params.provider).length > 0;
+  return listProfilesForProvider(store, params.provider).some((id) =>
+    isCredentialExtensionInstalled(store.profiles[id]),
+  );
 }
 
 function resolveProviderAuthOverride(
@@ -324,6 +331,40 @@ export async function resolveApiKeyForProvider(params: {
     };
   }
   const store = params.store ?? ensureAuthProfileStore(params.agentDir);
+  const providerAuthKey = normalizeProviderIdForAuth(provider);
+
+  // Red-Alert 3 (D-1205 Choice #3): an explicit profileId whose extension or
+  // virtual-account adapter is unmounted MUST fail closed immediately instead
+  // of failing `explicitProfileInPool` and silently spilling onto another
+  // profile (such as a paid API key on the same shared provider ID).
+  if (profileId) {
+    const explicitCred = store.profiles?.[profileId];
+    if (explicitCred && !isCredentialExtensionInstalled(explicitCred)) {
+      throw new FailoverError(formatMissingExtensionError(explicitCred, profileId), {
+        reason: "auth",
+        code: "extension_not_installed",
+        provider,
+        profileId,
+        ...(params.modelId ? { model: params.modelId } : {}),
+      });
+    }
+  }
+  // Likewise, a request pinned via `preferredProfile` to a direct subscription
+  // profile (`oauth`/`token`) whose subscription extension is unmounted must
+  // never silently spill onto a paid `api_key` profile on the same provider.
+  if (preferredProfile) {
+    const preferredCred = store.profiles?.[preferredProfile];
+    if (isAbsentDirectSubscriptionProfile(preferredCred, providerAuthKey)) {
+      throw new FailoverError(formatMissingExtensionError(preferredCred!, preferredProfile), {
+        reason: "auth",
+        code: "extension_not_installed",
+        provider,
+        profileId: preferredProfile,
+        ...(params.modelId ? { model: params.modelId } : {}),
+      });
+    }
+  }
+
   const vaultCutover = hasVaultCutoverForProvider(store, provider);
   const authOverride = resolveProviderAuthOverride(cfg, provider);
   if (params.apiKeyOnly && authOverride !== undefined && authOverride !== "api-key") {
@@ -434,6 +475,31 @@ export async function resolveApiKeyForProvider(params: {
       }
     } catch (err) {
       log.debug?.(`auth profile "${candidate}" failed for provider "${provider}": ${String(err)}`);
+    }
+  }
+
+  if (servingOrder.length === 0) {
+    const scopedIds = params.allowedProfiles ?? listProfilesForProvider(store, provider);
+    const absentId = scopedIds.find((id) => {
+      const cred = store.profiles?.[id];
+      return (
+        Boolean(cred) &&
+        normalizeProviderIdForAuth(cred.provider) === providerAuthKey &&
+        !isCredentialExtensionInstalled(cred)
+      );
+    });
+    if (
+      absentId &&
+      (params.allowedProfiles !== undefined ||
+        !listProfilesForProvider(store, provider).some((id) => isCredentialExtensionInstalled(store.profiles[id])))
+    ) {
+      throw new FailoverError(formatMissingExtensionError(store.profiles[absentId], absentId), {
+        reason: "auth",
+        code: "extension_not_installed",
+        provider,
+        profileId: absentId,
+        ...(params.modelId ? { model: params.modelId } : {}),
+      });
     }
   }
 
