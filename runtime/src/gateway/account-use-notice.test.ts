@@ -99,7 +99,7 @@ describe("the account-use upgrade notice", () => {
     expect(cleanRouting).toHaveBeenCalledTimes(1);
   });
 
-  it("rings at once when a removal or a router sync cleans rules, not at the next boot", async () => {
+  it("rings at once when the operator's removal cleans rules, not at the next boot", async () => {
     const { d, notify, current } = deps({});
     announceRoutingCleanups(d);
     try {

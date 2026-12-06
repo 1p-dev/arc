@@ -4,9 +4,10 @@ import {
   accountUseUpgradeNotice,
   providersOfRemovedAccounts,
   recordAccountUsesAtUpgrade,
+  upgradeAgentStoreOnFirstRead,
 } from "../agents/auth-profiles/account-use-upgrade.js";
 import { isAuthSingleStoreEnabled } from "../agents/auth-profiles/paths.js";
-import { ensureAuthProfileStore } from "../agents/auth-profiles/store.js";
+import { ensureAuthProfileStore, setUnmarkedAgentStoreHook } from "../agents/auth-profiles/store.js";
 import { cleanAgentChainsOfAccountsNotInStore } from "../agents/routing/removed-account-agent-chains.js";
 import {
   cleanRoutingOfAccountsNotInStore,
@@ -179,7 +180,7 @@ export async function announceAccountUse(
 }
 
 /**
- * From boot on, a cleanup after an account removal or a router sync drop is added to the notice and rings at once, so
+ * From boot on, a cleanup after an account removal is added to the notice and rings at once, so
  * the operator hears which rules changed when they change, not at the next boot (plan 05: "the one notice lists the
  * rules changed").
  */
@@ -190,4 +191,9 @@ export function announceRoutingCleanups(
     await noteCleaned(cleaned, deps);
     await announceAccountUse(deps);
   });
+}
+
+/** From boot on, an agent's own credential store is upgraded when a read first finds it unmarked (per-agent stores). */
+export function upgradeAgentStoresOnRead(): void {
+  setUnmarkedAgentStoreHook((params) => upgradeAgentStoreOnFirstRead(params));
 }

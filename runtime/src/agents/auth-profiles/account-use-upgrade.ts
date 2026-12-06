@@ -239,3 +239,35 @@ export async function recordAccountUsesAtUpgrade(
     return undefined;
   }
 }
+
+const agentStoresPersisting = new Set<string>();
+
+/**
+ * The upgrade for an agent's own credential store (per-agent stores only, `PLAYER_ONE_AUTH_SINGLE_STORE` off), run
+ * lazily when a read first finds it unmarked: never a walk over agents (no full scans, Frank 1 Dec). The read's copy is
+ * recorded at once, so the turn that read it already sees an existing Kimi account keep unattended work, and the store
+ * itself is recorded once through the locked writer. Its results are not in the notice, which speaks for the main store.
+ */
+export function upgradeAgentStoreOnFirstRead(
+  params: { agentDir: string; store: AuthProfileStore },
+  deps: { persist?: (agentDir: string) => Promise<unknown>; now?: () => number } = {},
+): void {
+  if (params.store.accountUseSince !== undefined || Object.keys(params.store.profiles ?? {}).length === 0) {
+    return;
+  }
+  recordAccountUsesInStore(params.store, (deps.now ?? Date.now)());
+  if (agentStoresPersisting.has(params.agentDir)) {
+    return;
+  }
+  agentStoresPersisting.add(params.agentDir);
+  const persist = deps.persist ?? ((agentDir: string) => recordAccountUsesAtUpgrade({ agentDir }));
+  void persist(params.agentDir).catch(() => {
+    // Not recorded: the next read records its copy again and retries.
+    agentStoresPersisting.delete(params.agentDir);
+  });
+}
+
+/** Forget which agent stores are being recorded (tests). */
+export function resetAgentStoreUpgradesForTests(): void {
+  agentStoresPersisting.clear();
+}

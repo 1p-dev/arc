@@ -1,9 +1,10 @@
 /**
  * Routing entries that name a removed account by `@profile` (Use in Arc, T-1206, plan section 05, "A rule row whose
- * named account is removed"). When an account leaves the credential store (router sync drop, account removal), every
- * routing rule, named list and the default chain loses its `@profile` entries for that account, right after the
- * credential store's own write and outside its lock; a boot pass does the same for entries already dead. The model
- * flags those entries alone caused ("not in the catalogue") are cleared too.
+ * named account is removed"). When the operator removes an account, every routing rule, named list and the default
+ * chain loses its `@profile` entries for that account, right after the credential store's own write and outside its
+ * lock. A router sync that stops listing an account edits nothing (a router may drop one for a moment): the boot pass
+ * cleans entries whose account is still gone. The model flags those entries alone caused ("not in the catalogue") are
+ * cleared too.
  *
  * Only a removed account is cleaned. An entry naming an account switched off in Arc stays as written, and compile skips
  * it (`chain-accounts.ts`), so turning the account back on restores the rule exactly. A chain left with no entries is
@@ -212,7 +213,7 @@ export async function cleanRoutingOfAccountsNotInStore(
 }
 
 /**
- * After a credential-store write removed these accounts (router sync, account removal): clean the routing table of
+ * After the operator removed these accounts (`profiles.ts`; never a router sync): clean the routing table of
  * them, leaving any the runtime's store still holds (a removal from another agent's own store). Never throws.
  */
 export async function cleanRoutingAfterAccountsRemoved(

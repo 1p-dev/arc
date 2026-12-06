@@ -1366,10 +1366,32 @@ function loadEnsuredAuthProfileStore(agentDir?: string, options?: { allowKeychai
     return store;
   }
 
+  if (store.accountUseSince === undefined && unmarkedAgentStoreHook) {
+    // An agent's own store the account-use upgrade has not marked yet (per-agent stores only): the hook answers for it
+    // on this first read and records it once (`account-use-upgrade.ts` `upgradeAgentStoreOnFirstRead`).
+    try {
+      unmarkedAgentStoreHook({ agentDir, store });
+    } catch (err) {
+      log.warn("account-use upgrade of an agent store failed on read", { error: String(err) });
+    }
+  }
   const mainStore = loadAuthProfileStoreForAgent(undefined, options);
   const merged = mergeAuthProfileStores(mainStore, store);
 
   return merged;
+}
+
+/**
+ * Called with an agent's own credential store (never the main one) when a read finds it without the account-use
+ * upgrade's mark (`accountUseSince`). Set once at boot by the gateway; absent, nothing is done. The hook may record in
+ * the store in hand, which is this read's copy, and persists through the locked writer itself.
+ */
+export type UnmarkedAgentStoreHook = (params: { agentDir: string; store: AuthProfileStore }) => void;
+
+let unmarkedAgentStoreHook: UnmarkedAgentStoreHook | undefined;
+
+export function setUnmarkedAgentStoreHook(hook?: UnmarkedAgentStoreHook): void {
+  unmarkedAgentStoreHook = hook;
 }
 
 /**
