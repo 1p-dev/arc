@@ -48,6 +48,7 @@ beforeEach(() => {
   prepareProviderRuntimeAuth.mockReset().mockResolvedValue(undefined);
   resolveModelWithRegistry.mockReset().mockReturnValue(MODEL);
   Object.assign(accountProbeDeps, {
+    usableInArc: () => true,
     discoverAuthStorage: vi.fn(() => ({}) as never),
     discoverModels: vi.fn(async () => ({}) as never),
     resolveModelWithRegistry,
@@ -110,6 +111,25 @@ describe("probeProviderAccount (slim, #500)", () => {
     const result = await probe();
     expect(result.status).not.toBe("ok");
     expect(result.error).toContain("boom");
+  });
+
+  it("refuses an account off in Arc before its credential resolves or anything is sent (Use in Arc 03 row 6)", async () => {
+    const asked: string[] = [];
+    Object.assign(accountProbeDeps, {
+      usableInArc: (profileId: string) => {
+        asked.push(profileId);
+        return false;
+      },
+    });
+    const result = await probe();
+    expect(asked).toEqual(["zai:default"]);
+    expect(result).toMatchObject({
+      status: "unknown",
+      reason: "no_usable_account",
+      error: "zai:default is not used in Arc. Turn on Use in Arc to test it.",
+    });
+    expect(getApiKeyForModel).not.toHaveBeenCalled();
+    expect(completeSimple).not.toHaveBeenCalled();
   });
 
   it("reports an unknown model as model_not_found without touching the wire", async () => {
