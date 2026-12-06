@@ -14,11 +14,11 @@ import {
 import type { createSubsystemLogger } from "../../logging/subsystem.js";
 import { truncateUtf16Safe } from "../../utils.js";
 import { isWebchatClient } from "../../utils/message-channel.js";
+import { closeDictationSessionsForConn } from "../../voice/dictation/sessions.js";
 import type { AuthRateLimiter } from "../auth-rate-limit.js";
 import type { ResolvedGatewayAuth } from "../auth.js";
 import { isLoopbackAddress } from "../net.js";
 import { teardownNodeConnection } from "../node-connection-teardown.js";
-import { closeDictationSessionsForConn } from "../../voice/dictation/sessions.js";
 import { closeRetiresPlatformDeviceToken } from "../platform-token-connection.js";
 import { getHandshakeTimeoutMs } from "../server-constants.js";
 import type { GatewayRequestContext, GatewayRequestHandlers } from "../server-methods/types.js";

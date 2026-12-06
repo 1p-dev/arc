@@ -84,10 +84,7 @@ function isWordBoundaryPrefix(haystackNorm: string, needleNorm: string): boolean
 
 export function parseXaiSttMessage(
   raw: Record<string, unknown>,
-):
-  | { kind: "interim" | "segment_final" | "utterance_final"; text: string }
-  | { kind: "error"; message: string }
-  | null {
+): { kind: "interim" | "segment_final" | "utterance_final"; text: string } | { kind: "error"; message: string } | null {
   if (typeof raw.error === "string" && raw.error.trim()) {
     return { kind: "error", message: raw.error.trim() };
   }
@@ -108,9 +105,9 @@ export function parseXaiSttMessage(
   // 3) Deepgram-like { channel: { alternatives: [{ transcript }] }, is_final, speech_final }
   const inner =
     raw.data && typeof raw.data === "object"
-      ? ((raw.data as { data?: unknown }).data && typeof (raw.data as { data?: unknown }).data === "object"
-          ? ((raw.data as { data: Record<string, unknown> }).data)
-          : (raw.data as Record<string, unknown>))
+      ? (raw.data as { data?: unknown }).data && typeof (raw.data as { data?: unknown }).data === "object"
+        ? (raw.data as { data: Record<string, unknown> }).data
+        : (raw.data as Record<string, unknown>)
       : raw;
 
   let text = "";
@@ -261,9 +258,7 @@ export class XaiLiveSttSession implements LiveSttSession {
             const prevJoined = this.utteranceSegments.join(" ");
             const prevNorm = normalizeWordsForDedup(prevJoined);
             const combined =
-              prevJoined && !isWordBoundaryPrefix(normInterim, prevNorm)
-                ? `${prevJoined} ${evt.text}`
-                : evt.text;
+              prevJoined && !isWordBoundaryPrefix(normInterim, prevNorm) ? `${prevJoined} ${evt.text}` : evt.text;
             this.params.callbacks.onInterim(combined);
           }
         } catch {

@@ -1,8 +1,8 @@
 import { EventEmitter } from "node:events";
 import { describe, expect, it, vi } from "vitest";
 import type WebSocket from "ws";
-import { createVoiceDictationHandlers } from "../../gateway/server-methods/voice-dictation.js";
 import type { GatewayRequestHandlerOptions } from "../../gateway/server-methods/types.js";
+import { createVoiceDictationHandlers } from "../../gateway/server-methods/voice-dictation.js";
 import { buildElevenLabsSttUrl, ElevenLabsLiveSttSession } from "./providers-elevenlabs.js";
 import { buildOpenAiDictationSessionUpdate, OpenAiLiveSttSession, resamplePcm16Mono } from "./providers-openai.js";
 import { buildXaiSttUrl, parseXaiSttMessage, XaiLiveSttSession } from "./providers-xai.js";
@@ -91,8 +91,7 @@ describe("dictation routing & account rules", () => {
           { provider: "openai", model: "gpt-transcribe" },
           { provider: "player-one-voice", model: "whisper-large-v3-turbo" },
         ],
-        accountUseRefusal: ({ provider }) =>
-          provider === "openai" ? "OpenAI is switched off in Arc." : undefined,
+        accountUseRefusal: ({ provider }) => (provider === "openai" ? "OpenAI is switched off in Arc." : undefined),
       },
     );
 
@@ -153,7 +152,10 @@ describe("live STT provider adapters", () => {
     sock.emit("open");
     await p;
     sock.emit("message", Buffer.from(JSON.stringify({ transcript: "testing", is_final: false })));
-    sock.emit("message", Buffer.from(JSON.stringify({ transcript: "testing one two", is_final: true, speech_final: true })));
+    sock.emit(
+      "message",
+      Buffer.from(JSON.stringify({ transcript: "testing one two", is_final: true, speech_final: true })),
+    );
     expect(interims).toEqual(["testing"]);
     expect(finals).toEqual(["testing one two"]);
     session.close();
@@ -314,11 +316,35 @@ describe("live STT provider adapters", () => {
     const p = session.connect();
     sock.emit("open");
     await p;
-    sock.emit("message", Buffer.from(JSON.stringify({ type: "conversation.item.input_audio_transcription.delta", delta: "Hel" })));
-    sock.emit("message", Buffer.from(JSON.stringify({ type: "conversation.item.input_audio_transcription.delta", delta: "lo" })));
-    sock.emit("message", Buffer.from(JSON.stringify({ type: "conversation.item.input_audio_transcription.completed", item_id: "item-1", transcript: "Hello." })));
+    sock.emit(
+      "message",
+      Buffer.from(JSON.stringify({ type: "conversation.item.input_audio_transcription.delta", delta: "Hel" })),
+    );
+    sock.emit(
+      "message",
+      Buffer.from(JSON.stringify({ type: "conversation.item.input_audio_transcription.delta", delta: "lo" })),
+    );
+    sock.emit(
+      "message",
+      Buffer.from(
+        JSON.stringify({
+          type: "conversation.item.input_audio_transcription.completed",
+          item_id: "item-1",
+          transcript: "Hello.",
+        }),
+      ),
+    );
     // Duplicate completed for same item_id must not emit a second final.
-    sock.emit("message", Buffer.from(JSON.stringify({ type: "conversation.item.input_audio_transcription.completed", item_id: "item-1", transcript: "Hello." })));
+    sock.emit(
+      "message",
+      Buffer.from(
+        JSON.stringify({
+          type: "conversation.item.input_audio_transcription.completed",
+          item_id: "item-1",
+          transcript: "Hello.",
+        }),
+      ),
+    );
     expect(interims).toEqual(["Hel", "Hello"]);
     expect(finals).toEqual(["Hello."]);
     session.close();
@@ -361,7 +387,10 @@ describe("live STT provider adapters", () => {
     sock.emit("message", Buffer.from(JSON.stringify({ message_type: "partial_transcript", text: "good morn" })));
     sock.emit("message", Buffer.from(JSON.stringify({ message_type: "committed_transcript", text: "good morning" })));
     // Back-to-back committed_transcript_with_timestamps with same text must not double-emit.
-    sock.emit("message", Buffer.from(JSON.stringify({ message_type: "committed_transcript_with_timestamps", text: "good morning" })));
+    sock.emit(
+      "message",
+      Buffer.from(JSON.stringify({ message_type: "committed_transcript_with_timestamps", text: "good morning" })),
+    );
     // F4 (PE1): two real committed_transcript repeats ("Yes." [0.8 s VAD] "Yes.") MUST both be emitted.
     sock.emit("message", Buffer.from(JSON.stringify({ message_type: "committed_transcript", text: "Yes." })));
     sock.emit("message", Buffer.from(JSON.stringify({ message_type: "committed_transcript", text: "Yes." })));
@@ -447,9 +476,7 @@ describe("dictation session lifecycle & spend safety", () => {
         stopFlushTimeoutMs: 20,
         routing: {
           connectedProviders: () => ["xai"],
-          resolveListeningCandidates: () => [
-            { provider: "xai", model: "grok-voice-transcribe-2.0", allowed: true },
-          ],
+          resolveListeningCandidates: () => [{ provider: "xai", model: "grok-voice-transcribe-2.0", allowed: true }],
           resolveCallConnections: async () => ({
             stt: { provider: "xai", apiKey: "k", profileId: "xai:default" }, // secret-scan-ok: unit-test dummy
           }),
@@ -483,9 +510,7 @@ describe("dictation session lifecycle & spend safety", () => {
         createLiveSession: makeFakeLive,
         routing: {
           connectedProviders: () => ["xai"],
-          resolveListeningCandidates: () => [
-            { provider: "xai", model: "grok-voice-transcribe-2.0", allowed: true },
-          ],
+          resolveListeningCandidates: () => [{ provider: "xai", model: "grok-voice-transcribe-2.0", allowed: true }],
           resolveCallConnections: async () => ({
             stt: { provider: "xai", apiKey: "k", profileId: "xai:default" }, // secret-scan-ok: unit-test dummy
           }),
@@ -518,9 +543,7 @@ describe("dictation session lifecycle & spend safety", () => {
         }),
         routing: {
           connectedProviders: () => ["xai"],
-          resolveListeningCandidates: () => [
-            { provider: "xai", model: "grok-voice-transcribe-2.0", allowed: true },
-          ],
+          resolveListeningCandidates: () => [{ provider: "xai", model: "grok-voice-transcribe-2.0", allowed: true }],
           resolveCallConnections: async () => ({
             stt: { provider: "xai", apiKey: "k", profileId: "xai:default" }, // secret-scan-ok: unit-test dummy
           }),
@@ -567,9 +590,7 @@ describe("dictation session lifecycle & spend safety", () => {
       },
       routing: {
         connectedProviders: () => ["xai"],
-        resolveListeningCandidates: () => [
-          { provider: "xai", model: "grok-voice-transcribe-2.0", allowed: true },
-        ],
+        resolveListeningCandidates: () => [{ provider: "xai", model: "grok-voice-transcribe-2.0", allowed: true }],
         resolveCallConnections: async () => ({
           stt: { provider: "xai", apiKey: "k", profileId: "xai:default" }, // secret-scan-ok: unit-test dummy
         }),
@@ -618,9 +639,7 @@ describe("dictation session lifecycle & spend safety", () => {
       },
       routing: {
         connectedProviders: () => ["elevenlabs"],
-        resolveListeningCandidates: () => [
-          { provider: "elevenlabs", model: "scribe_v2_realtime", allowed: true },
-        ],
+        resolveListeningCandidates: () => [{ provider: "elevenlabs", model: "scribe_v2_realtime", allowed: true }],
         resolveCallConnections: async () => ({
           stt: { provider: "elevenlabs", apiKey: "k", profileId: "elevenlabs:default" }, // secret-scan-ok: unit-test dummy
         }),
@@ -652,9 +671,7 @@ describe("dictation session lifecycle & spend safety", () => {
       createLiveSession: (p) => new XaiLiveSttSession(p, () => sock as unknown as WebSocket),
       routing: {
         connectedProviders: () => ["xai"],
-        resolveListeningCandidates: () => [
-          { provider: "xai", model: "grok-voice-transcribe-2.0", allowed: true },
-        ],
+        resolveListeningCandidates: () => [{ provider: "xai", model: "grok-voice-transcribe-2.0", allowed: true }],
         resolveCallConnections: async () => ({
           stt: { provider: "xai", apiKey: "k", profileId: "xai:default" }, // secret-scan-ok: unit-test dummy
         }),
@@ -665,12 +682,21 @@ describe("dictation session lifecycle & spend safety", () => {
     // Case 1: Normal Stop -> commit sends audio.done, xAI closes socket -> flushes held segment + reason="stopped"
     const sock1 = new FakeSocket();
     const events1: DictationEventPayload[] = [];
-    const p1 = startDictationSession({ connId: "conn-f5-stop", cfg: {}, emit: (e) => events1.push(e) }, makeDeps(sock1));
+    const p1 = startDictationSession(
+      { connId: "conn-f5-stop", cfg: {}, emit: (e) => events1.push(e) },
+      makeDeps(sock1),
+    );
     await new Promise((r) => setTimeout(r, 5));
     sock1.emit("open");
     const started1 = await p1;
-    sock1.emit("message", Buffer.from(JSON.stringify({ transcript: "Held before stop.", is_final: true, speech_final: false })));
-    const stopPromise = stopDictationSession({ connId: "conn-f5-stop", dictationId: started1.dictationId }, { stopFlushTimeoutMs: 200 });
+    sock1.emit(
+      "message",
+      Buffer.from(JSON.stringify({ transcript: "Held before stop.", is_final: true, speech_final: false })),
+    );
+    const stopPromise = stopDictationSession(
+      { connId: "conn-f5-stop", dictationId: started1.dictationId },
+      { stopFlushTimeoutMs: 200 },
+    );
     // Simulate xAI closing its socket right after receiving audio.done
     sock1.emit("close");
     await stopPromise;
@@ -686,11 +712,17 @@ describe("dictation session lifecycle & spend safety", () => {
     // Case 2: Unexpected provider drop BEFORE Stop -> flushes held segment + reason="upstream_closed"
     const sock2 = new FakeSocket();
     const events2: DictationEventPayload[] = [];
-    const p2 = startDictationSession({ connId: "conn-f5-drop", cfg: {}, emit: (e) => events2.push(e) }, makeDeps(sock2));
+    const p2 = startDictationSession(
+      { connId: "conn-f5-drop", cfg: {}, emit: (e) => events2.push(e) },
+      makeDeps(sock2),
+    );
     await new Promise((r) => setTimeout(r, 5));
     sock2.emit("open");
     const started2 = await p2;
-    sock2.emit("message", Buffer.from(JSON.stringify({ transcript: "Held before drop.", is_final: true, speech_final: false })));
+    sock2.emit(
+      "message",
+      Buffer.from(JSON.stringify({ transcript: "Held before drop.", is_final: true, speech_final: false })),
+    );
     sock2.emit("close");
     expect(events2.filter((e) => e.kind === "final").map((e) => (e.kind === "final" ? e.text : ""))).toEqual([
       "Held before drop.",
@@ -710,9 +742,7 @@ describe("dictation session lifecycle & spend safety", () => {
       createLiveSession: (p) => new XaiLiveSttSession(p, () => sock as unknown as WebSocket),
       routing: {
         connectedProviders: () => ["xai"],
-        resolveListeningCandidates: () => [
-          { provider: "xai", model: "grok-voice-transcribe-2.0", allowed: true },
-        ],
+        resolveListeningCandidates: () => [{ provider: "xai", model: "grok-voice-transcribe-2.0", allowed: true }],
         resolveCallConnections: async () => ({
           stt: { provider: "xai", apiKey: "k", profileId: "xai:default" }, // secret-scan-ok: unit-test dummy
         }),
@@ -731,8 +761,14 @@ describe("dictation session lifecycle & spend safety", () => {
     await new Promise((r) => setTimeout(r, 5));
     sockCap.emit("open");
     await pCap;
-    sockCap.emit("message", Buffer.from(JSON.stringify({ transcript: "First half of five min.", is_final: true, speech_final: false })));
-    sockCap.emit("message", Buffer.from(JSON.stringify({ transcript: "Second half held.", is_final: true, speech_final: false })));
+    sockCap.emit(
+      "message",
+      Buffer.from(JSON.stringify({ transcript: "First half of five min.", is_final: true, speech_final: false })),
+    );
+    sockCap.emit(
+      "message",
+      Buffer.from(JSON.stringify({ transcript: "Second half held.", is_final: true, speech_final: false })),
+    );
     await new Promise((r) => setTimeout(r, 120));
     const capKinds = eventsCap.map((e) => e.kind);
     expect(capKinds.indexOf("final")).toBeGreaterThan(-1);
@@ -752,8 +788,14 @@ describe("dictation session lifecycle & spend safety", () => {
     await new Promise((r) => setTimeout(r, 5));
     sockTimeout.emit("open");
     const startedTimeout = await pTimeout;
-    sockTimeout.emit("message", Buffer.from(JSON.stringify({ transcript: "Held on stop timeout.", is_final: true, speech_final: false })));
-    await stopDictationSession({ connId: "conn-f6-timeout", dictationId: startedTimeout.dictationId }, { stopFlushTimeoutMs: 20 });
+    sockTimeout.emit(
+      "message",
+      Buffer.from(JSON.stringify({ transcript: "Held on stop timeout.", is_final: true, speech_final: false })),
+    );
+    await stopDictationSession(
+      { connId: "conn-f6-timeout", dictationId: startedTimeout.dictationId },
+      { stopFlushTimeoutMs: 20 },
+    );
     expect(eventsTimeout.filter((e) => e.kind === "final").map((e) => (e.kind === "final" ? e.text : ""))).toEqual([
       "Held on stop timeout.",
     ]);
@@ -769,7 +811,10 @@ describe("dictation session lifecycle & spend safety", () => {
     await new Promise((r) => setTimeout(r, 5));
     sockErr.emit("open");
     await pErr;
-    sockErr.emit("message", Buffer.from(JSON.stringify({ transcript: "Held before fatal.", is_final: true, speech_final: false })));
+    sockErr.emit(
+      "message",
+      Buffer.from(JSON.stringify({ transcript: "Held before fatal.", is_final: true, speech_final: false })),
+    );
     sockErr.emit("error", new Error("network reset"));
     expect(eventsErr.filter((e) => e.kind === "final").map((e) => (e.kind === "final" ? e.text : ""))).toEqual([
       "Held before fatal.",
@@ -786,7 +831,10 @@ describe("dictation session lifecycle & spend safety", () => {
     await new Promise((r) => setTimeout(r, 5));
     sockCancel.emit("open");
     const startedCancel = await pCancel;
-    sockCancel.emit("message", Buffer.from(JSON.stringify({ transcript: "Should be discarded.", is_final: true, speech_final: false })));
+    sockCancel.emit(
+      "message",
+      Buffer.from(JSON.stringify({ transcript: "Should be discarded.", is_final: true, speech_final: false })),
+    );
     cancelDictationSession({ connId: "conn-f6-cancel", dictationId: startedCancel.dictationId });
     expect(eventsCancel.filter((e) => e.kind === "final")).toEqual([]);
     expect(eventsCancel.find((e) => e.kind === "closed")).toMatchObject({ reason: "cancelled" });
@@ -802,9 +850,7 @@ describe("dictation session lifecycle & spend safety", () => {
         createLiveSession: (p) => new OpenAiLiveSttSession(p, () => sockOai as unknown as WebSocket),
         routing: {
           connectedProviders: () => ["openai"],
-          resolveListeningCandidates: () => [
-            { provider: "openai", model: "gpt-transcribe", allowed: true },
-          ],
+          resolveListeningCandidates: () => [{ provider: "openai", model: "gpt-transcribe", allowed: true }],
           resolveCallConnections: async () => ({
             stt: { provider: "openai", apiKey: "k", profileId: "openai:default" }, // secret-scan-ok: unit-test dummy
           }),
@@ -815,8 +861,16 @@ describe("dictation session lifecycle & spend safety", () => {
     await new Promise((r) => setTimeout(r, 5));
     sockOai.emit("open");
     const startedOai = await pOai;
-    sockOai.emit("message", Buffer.from(JSON.stringify({ type: "conversation.item.input_audio_transcription.delta", delta: "OpenAI held draft" })));
-    await stopDictationSession({ connId: "conn-f6-oai", dictationId: startedOai.dictationId }, { stopFlushTimeoutMs: 20 });
+    sockOai.emit(
+      "message",
+      Buffer.from(
+        JSON.stringify({ type: "conversation.item.input_audio_transcription.delta", delta: "OpenAI held draft" }),
+      ),
+    );
+    await stopDictationSession(
+      { connId: "conn-f6-oai", dictationId: startedOai.dictationId },
+      { stopFlushTimeoutMs: 20 },
+    );
     expect(eventsOai.filter((e) => e.kind === "final").map((e) => (e.kind === "final" ? e.text : ""))).toEqual([
       "OpenAI held draft",
     ]);

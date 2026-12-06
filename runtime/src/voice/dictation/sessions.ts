@@ -25,11 +25,7 @@ import {
 import { transcribeAudioFileWithProvider } from "../../media-understanding/runtime.js";
 import { withTempDownloadPath } from "../../plugin-sdk/temp-path.js";
 import { createLiveSttSession, type LiveSttSessionFactory } from "./providers.js";
-import {
-  formatDictationProviderName,
-  resolveDictationRoutePlan,
-  type DictationRoutingDeps,
-} from "./routing.js";
+import { formatDictationProviderName, resolveDictationRoutePlan, type DictationRoutingDeps } from "./routing.js";
 import {
   DICTATION_CHUNK_FALLBACK_MS,
   DICTATION_IDLE_TIMEOUT_MS,
@@ -224,10 +220,7 @@ export async function startDictationSession(
   const resolveLanguage = deps.resolveLanguage ?? operatorLanguageForTurn;
   const language = resolveLanguage({ agentId: params.agentId, sessionKey: params.sessionKey });
   const sampleRate = params.sampleRate ?? 16_000;
-  const routePlan = await resolveDictationRoutePlan(
-    { cfg: params.cfg, agentId: params.agentId },
-    deps.routing,
-  );
+  const routePlan = await resolveDictationRoutePlan({ cfg: params.cfg, agentId: params.agentId }, deps.routing);
   if (!isStartCurrent()) {
     throw new Error("Dictation cancelled.");
   }
@@ -262,9 +255,7 @@ export async function startDictationSession(
             return;
           }
           sessionRef.finalCount += 1;
-          logVoice.debug(
-            `evt=dictation.final id=${dictationId} provider=${candidate.provider} chars=${text.length}`,
-          );
+          logVoice.debug(`evt=dictation.final id=${dictationId} provider=${candidate.provider} chars=${text.length}`);
           sessionRef.emit({ dictationId, kind: "final", text });
           if (sessionRef.stopResolve) {
             sessionRef.stopResolve();

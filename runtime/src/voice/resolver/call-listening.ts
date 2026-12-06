@@ -92,9 +92,7 @@ export function resolveDictationListeningCandidates(
     if (!model) {
       continue;
     }
-    const allowed = listed.routable.some(
-      (state) => state.row.key === row.key && state.decidedBy === "allowed",
-    );
+    const allowed = listed.routable.some((state) => state.row.key === row.key && state.decidedBy === "allowed");
     candidates.push({ provider: row.provider, model, allowed });
   }
   return candidates;

@@ -41,9 +41,8 @@ export function createVoiceDictationHandlers(deps: DictationManagerDeps = {}): G
       const sessionKey = readTrimmedString(params?.sessionKey);
       const agentId = readTrimmedString(params?.agentId);
       const rawRate = typeof params?.sampleRate === "number" ? Math.round(params.sampleRate) : 16_000;
-      const sampleRate = rawRate === 8_000 || rawRate === 16_000 || rawRate === 24_000 || rawRate === 48_000
-        ? rawRate
-        : 16_000;
+      const sampleRate =
+        rawRate === 8_000 || rawRate === 16_000 || rawRate === 24_000 || rawRate === 48_000 ? rawRate : 16_000;
       // Transcriber context seeding (prompts / keyterms) is intentionally NOT wired
       // from client requests in this round (D-1206, Frank 19:38) so no client can
       // trigger paid keyterm add-ons (e.g. ElevenLabs ~20% surcharge) or inject prompts.

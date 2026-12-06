@@ -14,11 +14,7 @@ import type { LiveSttConnectParams, LiveSttSession } from "./types.js";
 const DEFAULT_ELEVENLABS_HOST = "wss://api.elevenlabs.io";
 const CONNECT_TIMEOUT_MS = 10_000;
 
-export function buildElevenLabsSttUrl(params: {
-  baseUrl?: string;
-  model: string;
-  language?: string;
-}): string {
+export function buildElevenLabsSttUrl(params: { baseUrl?: string; model: string; language?: string }): string {
   const host = params.baseUrl?.trim()
     ? params.baseUrl
         .trim()

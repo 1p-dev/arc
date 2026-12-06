@@ -39,11 +39,7 @@ export function resamplePcm16Mono(input: Buffer, fromRate: number, toRate: numbe
   return out;
 }
 
-export function buildOpenAiDictationSessionUpdate(params: {
-  model: string;
-  language?: string;
-  prompt?: string;
-}) {
+export function buildOpenAiDictationSessionUpdate(params: { model: string; language?: string; prompt?: string }) {
   return {
     type: "session.update",
     session: {

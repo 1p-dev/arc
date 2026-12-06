@@ -9,10 +9,7 @@ import type { LiveSttConnectParams, LiveSttSession } from "./types.js";
 
 export type LiveSttSessionFactory = (params: LiveSttConnectParams) => LiveSttSession;
 
-export function createLiveSttSession(
-  params: LiveSttConnectParams,
-  createSocket?: WebSocketFactory,
-): LiveSttSession {
+export function createLiveSttSession(params: LiveSttConnectParams, createSocket?: WebSocketFactory): LiveSttSession {
   const provider = params.provider.trim().toLowerCase();
   if (provider === "xai") {
     return new XaiLiveSttSession(params, createSocket);

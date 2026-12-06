@@ -17,17 +17,17 @@
 
 import { connectionProviderName } from "../../agents/providers/provider-access-message.js";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { RECORDING_TRANSCRIBER_REFUSAL, type RecordingTranscriber } from "../../media-understanding/recording-transcriber.js";
+import {
+  RECORDING_TRANSCRIBER_REFUSAL,
+  type RecordingTranscriber,
+} from "../../media-understanding/recording-transcriber.js";
 import {
   connectedVoiceProviders,
   liveCallUse,
   resolveVoiceCallConnections,
   type VoiceConnection,
 } from "../connection.js";
-import {
-  resolveDictationListeningCandidates,
-  type DictationListeningCandidate,
-} from "../resolver/call-listening.js";
+import { resolveDictationListeningCandidates, type DictationListeningCandidate } from "../resolver/call-listening.js";
 import { transcriptionChain } from "../resolver/transcription.js";
 
 export interface LiveDictationCandidate {
