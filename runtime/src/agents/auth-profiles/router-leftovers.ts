@@ -39,7 +39,7 @@ import { removeProfileReferencesFromConfig } from "./config-profile-references.j
 import { shouldSkipGlobalStoresInVitest } from "./migrate-saved-choices.js";
 import { hasLegacyRouterDerivedProfiles } from "./migrate-virtual-accounts.js";
 import { getAuthStoreLoadError, loadAuthProfileStore } from "./store.js";
-import { isAuthSingleStore } from "./symlinks.js";
+import { isAuthSingleStoreEnabled } from "./paths.js";
 import type { AuthProfileStore } from "./types.js";
 import { isVirtualAccountCredential } from "./virtual-account-fields.js";
 
@@ -202,7 +202,7 @@ export async function retireRouterLeftovers(deps: RetireRouterLeftoversDeps = {}
     const facts: RouterLeftoversFacts = { store, migratedProfiles };
     // With per-agent stores (PLAYER_ONE_AUTH_SINGLE_STORE opted out) another agent's store could still hold a
     // credential for a stub this read cannot see: keep every registration then (no walk of agent folders at boot).
-    const keepStubs = !(deps.singleStore ?? isAuthSingleStore)();
+    const keepStubs = !(deps.singleStore ?? isAuthSingleStoreEnabled)();
 
     let removed: RouterLeftovers = { stubIds: [], pluginKeys: [] };
     const nothingToWrite = (config: PlainConfig) => {
