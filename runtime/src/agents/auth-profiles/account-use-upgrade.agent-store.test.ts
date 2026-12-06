@@ -4,7 +4,12 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetAgentStoreUpgradesForTests, upgradeAgentStoreOnFirstRead } from "./account-use-upgrade.js";
 import { accountUse } from "./account-use.js";
-import { clearRuntimeAuthProfileStoreSnapshots, ensureAuthProfileStore, setUnmarkedAgentStoreHook } from "./store.js";
+import {
+  clearRuntimeAuthProfileStoreSnapshots,
+  ensureAuthProfileStore,
+  replaceRuntimeAuthProfileStoreSnapshots,
+  setUnmarkedAgentStoreHook,
+} from "./store.js";
 import type { AuthProfileStore } from "./types.js";
 
 // With per-agent credential stores (`PLAYER_ONE_AUTH_SINGLE_STORE` off) a turn reads its agent's own store merged over
@@ -66,6 +71,22 @@ describe("an agent's own credential store", () => {
       expect(onDisk.accountUseSince).toBeTypeOf("number");
       expect(onDisk.unattendedUse?.["kimi:agent"]).toMatchObject({ allowed: true, by: "upgrade" });
     });
+  });
+
+  it("is upgraded on read from the secrets runtime's frozen snapshot too, as a running gateway reads it", () => {
+    const persist = vi.fn(async () => undefined);
+    setUnmarkedAgentStoreHook((params) => upgradeAgentStoreOnFirstRead(params, { persist }));
+    replaceRuntimeAuthProfileStoreSnapshots([
+      { store: { version: 1, profiles: { "anthropic:default": { type: "api_key", provider: "anthropic", key: "k" } } } }, // secret-scan-ok
+      {
+        agentDir,
+        store: { version: 1, profiles: { "kimi:agent": { type: "api_key", provider: "kimi", key: "test-key" } } }, // secret-scan-ok
+      },
+    ]);
+    const merged = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+    expect(merged.profiles["anthropic:default"]).toBeDefined();
+    expect(accountUse(merged, "kimi:agent", "unattended")?.allowed).toBe(true);
+    expect(persist).toHaveBeenCalledWith(agentDir);
   });
 
   it("leaves a marked store alone", () => {

@@ -159,10 +159,13 @@ function resolveRuntimeAuthProfileStore(agentDir?: string): AuthProfileStore | n
   }
 
   if (mainStore && requestedStore) {
-    return mergeAuthProfileStores(cloneAuthProfileStore(mainStore), cloneAuthProfileStore(requestedStore));
+    return mergeAuthProfileStores(
+      cloneAuthProfileStore(mainStore),
+      withAgentStoreUpgrade(agentDir, cloneAuthProfileStore(requestedStore)),
+    );
   }
   if (requestedStore) {
-    return cloneAuthProfileStore(requestedStore);
+    return withAgentStoreUpgrade(agentDir, cloneAuthProfileStore(requestedStore));
   }
   if (mainStore) {
     return cloneAuthProfileStore(mainStore);
@@ -1366,15 +1369,7 @@ function loadEnsuredAuthProfileStore(agentDir?: string, options?: { allowKeychai
     return store;
   }
 
-  if (store.accountUseSince === undefined && unmarkedAgentStoreHook) {
-    // An agent's own store the account-use upgrade has not marked yet (per-agent stores only): the hook answers for it
-    // on this first read and records it once (`account-use-upgrade.ts` `upgradeAgentStoreOnFirstRead`).
-    try {
-      unmarkedAgentStoreHook({ agentDir, store });
-    } catch (err) {
-      log.warn("account-use upgrade of an agent store failed on read", { error: String(err) });
-    }
-  }
+  withAgentStoreUpgrade(agentDir, store);
   const mainStore = loadAuthProfileStoreForAgent(undefined, options);
   const merged = mergeAuthProfileStores(mainStore, store);
 
@@ -1392,6 +1387,22 @@ let unmarkedAgentStoreHook: UnmarkedAgentStoreHook | undefined;
 
 export function setUnmarkedAgentStoreHook(hook?: UnmarkedAgentStoreHook): void {
   unmarkedAgentStoreHook = hook;
+}
+
+/**
+ * An agent's own store (per-agent stores only) the account-use upgrade has not marked yet, read from disk or from the
+ * secrets runtime's frozen snapshot: the hook answers for this read's copy and records the file once
+ * (`account-use-upgrade.ts` `upgradeAgentStoreOnFirstRead`). Returns the store it was given.
+ */
+function withAgentStoreUpgrade(agentDir: string, store: AuthProfileStore): AuthProfileStore {
+  if (store.accountUseSince === undefined && unmarkedAgentStoreHook) {
+    try {
+      unmarkedAgentStoreHook({ agentDir, store });
+    } catch (err) {
+      log.warn("account-use upgrade of an agent store failed on read", { error: String(err) });
+    }
+  }
+  return store;
 }
 
 /**
