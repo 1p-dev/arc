@@ -27,7 +27,7 @@ import {
   type VirtualAccountVia,
 } from "../agents/providers/virtual-account-adapter.js";
 import type { AccountKind } from "../canon/account-kind.js";
-import { hasTerminalOAuthRefreshEvidence } from "../canon/availability.js";
+import { hasTerminalOAuthRefreshEvidence, isOperatorDisableActive } from "../canon/availability.js";
 import { resolvePlayerOneStateDir } from "../canon/paths.js";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 import { resolveRouterManagementUsageKey, type RouterManagementUsageKey } from "../gateway/router-panel/usage-key.js";
@@ -95,13 +95,42 @@ export type ProviderAuth = {
     upstreamProvider: string;
     accountKind: AccountKind;
     planHint?: string;
-    /**
-     * The router reports this account switched off (`display.status: "disabled_upstream"`, any account type): the
-     * orchestrator makes no read, since one would still have the router call the vendor with the account's sign-in.
-     */
-    pausedInRouter?: true;
   };
+  /**
+   * Why no usage read may be made for this account now (`usageReadSkipOf`): the orchestrator makes none and shows the
+   * reason in place of figures. A read is a call about the account to its vendor, which each of these is meant to stop.
+   */
+  readSkip?: UsageReadSkip;
 };
+
+/**
+ * Why an account's usage is not read (Use in Arc 03 row 5), most decisive first:
+ * - `turned_off`: the operator turned it off in Arc (`operatorDisabled`, while it holds).
+ * - `paused_in_router`: the router reports it switched off (`display.status: "disabled_upstream"`). CLIProxyAPI still
+ *   runs a management `api-call` with a disabled account's sign-in, so the pause alone would not stop the read.
+ */
+export type UsageReadSkip = "turned_off" | "paused_in_router";
+
+/** Why `profileId`'s usage may not be read now, or undefined when it may. The one reader every usage path asks. */
+export function usageReadSkipOf(
+  store: Pick<AuthStore, "profiles" | "operatorDisabled">,
+  profileId: string,
+  now: number = Date.now(),
+): UsageReadSkip | undefined {
+  if (isOperatorDisableActive(store.operatorDisabled?.[profileId], now)) {
+    return "turned_off";
+  }
+  const cred = store.profiles?.[profileId];
+  if (isVirtualAccountCredential(cred) && cred.display?.status === "disabled_upstream") {
+    return "paused_in_router";
+  }
+  return undefined;
+}
+
+function withReadSkip(store: AuthStore, auth: ProviderAuth): ProviderAuth {
+  const readSkip = auth.profileId ? usageReadSkipOf(store, auth.profileId) : undefined;
+  return readSkip ? { ...auth, readSkip } : auth;
+}
 
 type AuthStore = ReturnType<typeof ensureAuthProfileStore>;
 
@@ -470,6 +499,7 @@ export async function resolveVirtualAccountUsageAuthForProfile(params: {
   // `viaLabel` carries the adapter label separately for popup detail.
   const fallbackLabel = cred.via.prefix;
   const viaLabel = cred.via.label.trim() || cred.via.adapter;
+  const readSkip = usageReadSkipOf(params.store, params.profileId);
 
   if (key.ok) {
     return {
@@ -492,8 +522,8 @@ export async function resolveVirtualAccountUsageAuthForProfile(params: {
         upstreamProvider: cred.provider,
         accountKind: cred.accountKind,
         ...(planLabel ? { planHint: planLabel } : {}),
-        ...(cred.display?.status === "disabled_upstream" ? { pausedInRouter: true as const } : {}),
       },
+      ...(readSkip ? { readSkip } : {}),
     };
   }
   if (key.linked) {
@@ -804,7 +834,7 @@ async function resolveProviderAuthsForState(params: {
     );
   }
 
-  return auths;
+  return auths.map((auth) => withReadSkip(params.state.store, auth));
 }
 
 export async function resolveProviderAuths(params: {
