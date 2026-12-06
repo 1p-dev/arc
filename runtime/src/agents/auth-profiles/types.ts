@@ -1,6 +1,7 @@
 import type { AccountKind } from "../../canon/account-kind.js";
 import type { AccountPlace, AccountYes, RoutableKind } from "../../canon/account-routability.js";
 import type { AgentUseSetting } from "../../canon/agent-use.js";
+import type { AccountUseSetting } from "../../canon/account-use.js";
 import type { MachineSignInProvider, MachineSignInStatus } from "../../canon/machine-sign-in.js";
 import type { OwnerBillingSetting } from "../../canon/owner-billing.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -303,6 +304,17 @@ export type AuthProfileStore = {
    * it. An account with no entry takes its provider's default. Written only by `agent-use.ts` in this folder.
    */
   agentUse?: Record<string, AgentUseSetting>;
+  /**
+   * Each account's "Use in Arc" switch, where somebody set it (canon `account-use.ts`, T-1206): off, Arc never uses the
+   * account, for any kind or caller, picked or not. Kept beside `agentUse`, never on the credential, for the same
+   * reasons. An account with no entry takes its provider's default. Written only by `account-use.ts` in this folder and
+   * the upgrade (`account-use-upgrade.ts`).
+   */
+  arcUse?: Record<string, AccountUseSetting>;
+  /** Each account's "Unattended work" switch, where somebody set it (canon `account-use.ts`). As `arcUse`. */
+  unattendedUse?: Record<string, AccountUseSetting>;
+  /** Each account's "Other people's use" switch, where somebody set it (canon `account-use.ts`). As `arcUse`. */
+  othersUse?: Record<string, AccountUseSetting>;
   /**
    * Operator-set billing mode for router and custom connections, with optional per-model overrides (A-1129-01, D-1130,
    * canon `owner-billing.ts`). Kept here beside `accountPlace` and `agentUse` so reconnects, token refreshes and

@@ -17,6 +17,11 @@
  *   and `harnessPool:*` in `routing.db`, while active sessions reconcile lazily on point reads.
  */
 
+import {
+  ACCOUNT_USE_STORE_KEY_LIST,
+  type AccountUseSetting,
+  type AccountUseStoreKey,
+} from "../../canon/account-use.js";
 import { carryForwardOperatorMetadata, OPERATOR_AUTHORED_METADATA_KEYS } from "../../canon/account-name.js";
 import type { RoutableKind } from "../../canon/account-routability.js";
 import { normalizeRouterUpstreamRootUrl, readRouterPanelMeta } from "../../gateway/router-panel/config.js";
@@ -261,8 +266,8 @@ function clearPerProfileStoreState(store: AuthProfileStore, profileId: string): 
   if (store.accountYes) {
     delete store.accountYes[profileId];
   }
-  if (store.agentUse) {
-    delete store.agentUse[profileId];
+  for (const key of ACCOUNT_USE_STORE_KEY_LIST) {
+    delete store[key]?.[profileId];
   }
   if (store.operatorDisabled) {
     delete store.operatorDisabled[profileId];
@@ -284,11 +289,25 @@ type CapturedPerProfileState = {
   accountKindPlaces?: NonNullable<AuthProfileStore["accountKindPlaces"]>[string];
   accountYes?: NonNullable<AuthProfileStore["accountYes"]>[string];
   agentUse?: NonNullable<AuthProfileStore["agentUse"]>[string];
+  /** The other account-use switches ("Use in Arc", unattended, others), by store key. */
+  accountUses?: Partial<Record<AccountUseStoreKey, AccountUseSetting>>;
   operatorDisabled?: NonNullable<AuthProfileStore["operatorDisabled"]>[string];
   ownerBilling?: NonNullable<AuthProfileStore["ownerBilling"]>[string];
   usageStats?: NonNullable<AuthProfileStore["usageStats"]>[string];
   account?: unknown;
 };
+
+/** Every account-use switch set on this account but agent use (captured on its own), by store key. */
+function captureAccountUses(store: AuthProfileStore, profileId: string): Pick<CapturedPerProfileState, "accountUses"> {
+  const accountUses: Partial<Record<AccountUseStoreKey, AccountUseSetting>> = {};
+  for (const key of ACCOUNT_USE_STORE_KEY_LIST) {
+    const setting = store[key]?.[profileId];
+    if (key !== "agentUse" && setting !== undefined) {
+      accountUses[key] = structuredClone(setting);
+    }
+  }
+  return Object.keys(accountUses).length > 0 ? { accountUses } : {};
+}
 
 function capturePerProfileStoreState(store: AuthProfileStore, profileId: string): CapturedPerProfileState {
   const storeWithAccounts = store as AuthProfileStore & { accounts?: Record<string, unknown> };
@@ -301,6 +320,7 @@ function capturePerProfileStoreState(store: AuthProfileStore, profileId: string)
       ? { accountYes: structuredClone(store.accountYes[profileId]) }
       : {}),
     ...(store.agentUse?.[profileId] !== undefined ? { agentUse: structuredClone(store.agentUse[profileId]) } : {}),
+    ...captureAccountUses(store, profileId),
     ...(store.operatorDisabled?.[profileId] !== undefined
       ? { operatorDisabled: structuredClone(store.operatorDisabled[profileId]) }
       : {}),
@@ -333,6 +353,11 @@ function restorePerProfileStoreState(
   }
   if (captured.agentUse !== undefined) {
     store.agentUse = { ...store.agentUse, [profileId]: structuredClone(captured.agentUse) };
+  }
+  for (const [key, setting] of Object.entries(captured.accountUses ?? {}) as Array<
+    [AccountUseStoreKey, AccountUseSetting]
+  >) {
+    store[key] = { ...store[key], [profileId]: structuredClone(setting) };
   }
   if (captured.operatorDisabled !== undefined) {
     store.operatorDisabled = { ...store.operatorDisabled, [profileId]: structuredClone(captured.operatorDisabled) };
