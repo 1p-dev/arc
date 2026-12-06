@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { relativeWithin } from "../canon/paths.js";
 
 /**
  * Under vitest the bundled plugins dir is the source checkout (bundled-dir.ts),
@@ -37,6 +38,8 @@ export const SOURCE_PLUGIN_LOAD_MODE_ENV = "PLAYER_ONE_TEST_SOURCE_PLUGIN_LOAD";
  */
 export const SOURCE_PLUGIN_LOAD_VIOLATIONS_KEY = Symbol.for("player-one.test.sourcePluginLoadViolations");
 
+const VITEST_BUNDLED_MODULES_KEY = Symbol.for("player-one.test.vitestBundledPluginModules");
+
 type VitestWorkerState = { filepath?: string };
 
 const warned = new Set<string>();
@@ -46,9 +49,23 @@ function violations(): string[] {
   return (store[SOURCE_PLUGIN_LOAD_VIOLATIONS_KEY] ??= []);
 }
 
+function isVitestWorkerRuntime(runtimeGlobal: unknown = globalThis): boolean {
+  const worker = (runtimeGlobal as { __vitest_worker__?: unknown } | null | undefined)?.__vitest_worker__;
+  return typeof worker === "object" && worker !== null;
+}
+
 function currentTestFile(): string | undefined {
   const state = (globalThis as { __vitest_worker__?: VitestWorkerState }).__vitest_worker__;
   return typeof state?.filepath === "string" ? state.filepath : undefined;
+}
+
+function resolveSourceExtensionsRoot(): string {
+  const raw = fileURLToPath(new URL("../../extensions/", import.meta.url));
+  try {
+    return fs.realpathSync(raw);
+  } catch {
+    return path.resolve(raw);
+  }
 }
 
 /**
@@ -57,8 +74,72 @@ function currentTestFile(): string | undefined {
  * file or two, so it is left alone.
  */
 function isInSourceExtensionsTree(source: string): boolean {
-  const extensionsDir = fileURLToPath(new URL("../../extensions/", import.meta.url));
-  return path.resolve(source).startsWith(extensionsDir);
+  const extensionsDir = resolveSourceExtensionsRoot();
+  const rel = relativeWithin(extensionsDir, path.resolve(source));
+  return rel !== null && rel.length > 0;
+}
+
+function canonicalBundledSourcePath(source: string): string | undefined {
+  if (!isInSourceExtensionsTree(source)) {
+    return undefined;
+  }
+  try {
+    const real = fs.realpathSync(path.resolve(source));
+    return isInSourceExtensionsTree(real) ? real : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Register pre-imported bundled extension modules for a Vitest test that
+ * exercises the real plugin loader (`loadPlayerOnePlugins`) without paying
+ * synchronous jiti TypeScript transpilation.
+ *
+ * Strictly gated on the Vitest worker runtime (`globalThis.__vitest_worker__`,
+ * never an environment variable) and strictly restricted to canonical files
+ * inside this checkout's `runtime/extensions/` source tree. Production runs and
+ * operator extensions can never activate this path.
+ */
+export function registerVitestBundledPluginModules(
+  entries: ReadonlyArray<{ source: string; module: unknown }>,
+  runtimeGlobal: unknown = globalThis,
+): void {
+  if (!isVitestWorkerRuntime(runtimeGlobal)) {
+    return;
+  }
+  const store = runtimeGlobal as Record<symbol, Map<string, unknown> | undefined>;
+  const map = (store[VITEST_BUNDLED_MODULES_KEY] ??= new Map());
+  for (const entry of entries) {
+    const canonical = canonicalBundledSourcePath(entry.source);
+    if (canonical) {
+      map.set(canonical, entry.module);
+    }
+  }
+}
+
+/** Clear any Vitest bundled-plugin module stand-ins registered in this worker. */
+export function clearVitestBundledPluginModules(runtimeGlobal: unknown = globalThis): void {
+  const store = runtimeGlobal as Record<symbol, Map<string, unknown> | undefined>;
+  store[VITEST_BUNDLED_MODULES_KEY]?.clear();
+}
+
+/**
+ * Resolve a Vitest-imported bundled extension module for `source`.
+ * Always returns `undefined` outside a real Vitest worker runtime (regardless
+ * of `process.env.VITEST`) or for any path outside `runtime/extensions/`.
+ */
+export function resolveVitestBundledPluginModule(source: string, runtimeGlobal: unknown = globalThis): unknown {
+  if (!isVitestWorkerRuntime(runtimeGlobal)) {
+    return undefined;
+  }
+  const store = runtimeGlobal as Record<symbol, Map<string, unknown> | undefined>;
+  const map = store[VITEST_BUNDLED_MODULES_KEY];
+  if (!map || map.size === 0) {
+    return undefined;
+  }
+  const canonical = canonicalBundledSourcePath(source);
+  return canonical ? map.get(canonical) : undefined;
 }
 
 /** Repo-relative path of a test file (`runtime/src/...`, `platform-tests/unit/...`), with `/` separators. */
