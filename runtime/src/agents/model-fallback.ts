@@ -1668,6 +1668,7 @@ export async function runWithModelFallback<T>(params: {
           modelId: candidate.model,
           ...(params.poolId ? { poolId: params.poolId } : {}),
           ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
+          routableFor: "chat",
           ...(namedProfile ? { named: namedProfile } : {}),
         }).length > 0;
       if (
