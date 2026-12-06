@@ -332,6 +332,30 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
     expect(readDefaultAccountPool()?.accountOrder).toEqual(poolBefore);
   });
 
+  it("drops a removal tombstone when it creates a router account at that id (T-1206)", async () => {
+    const before = JSON.parse(fs.readFileSync(authPath, "utf8"));
+    before.externalCliRemoved = {
+      "anthropic:via:cliproxy:a1": { accountId: "acct-d3", removedAt: NOW - 1000 },
+      "openai-codex:default": { accountId: "other", removedAt: NOW - 1000 },
+    };
+    fs.writeFileSync(authPath, JSON.stringify(before), "utf8");
+    clearRuntimeAuthProfileStoreSnapshots();
+
+    await syncAdapterAccounts({
+      provider: "cliproxy",
+      agentDir,
+      adapter: makeAdapter(),
+      snapshots: [claudeSnapshot()],
+      now: () => NOW,
+    });
+
+    const after = readStore();
+    expect(after.profiles["anthropic:via:cliproxy:a1"]?.type).toBe("api_key");
+    expect(after.externalCliRemoved?.["anthropic:via:cliproxy:a1"]).toBeUndefined();
+    // Another id's tombstone is untouched.
+    expect(after.externalCliRemoved?.["openai-codex:default"]).toBeDefined();
+  });
+
   it("changes nothing when adapter.listAccounts throws, and cleans Default Pool when an account is removed upstream", async () => {
     const adapter = makeAdapter({ listAccounts: async () => [claudeSnapshot(), codexSnapshot()] });
     const conn: AdapterConnectionContext = {
