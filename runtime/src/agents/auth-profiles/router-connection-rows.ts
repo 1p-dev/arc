@@ -11,7 +11,7 @@
  * stays under the router's own provider) is kept, so every model stays reachable.
  */
 import { normalizeProviderIdForAuth } from "../provider-id.js";
-import { routerPoolReachesAccountOffInArc } from "./account-use.js";
+import { routerPoolReachesAccountOffInArc } from "./account-use-refusal.js";
 import type { AuthProfileStore } from "./types.js";
 import { isVirtualAccountCredential } from "./virtual-account-fields.js";
 

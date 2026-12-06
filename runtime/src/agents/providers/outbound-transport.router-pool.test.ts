@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accountUsableInArc } from "../auth-profiles/account-use.js";
+import { accountUsableInArc } from "../auth-profiles/account-use-refusal.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { resolveOutboundTransport } from "./outbound-transport.js";
 

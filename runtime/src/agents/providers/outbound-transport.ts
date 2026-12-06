@@ -3,7 +3,7 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import type { RoutableKind } from "../../canon/account-routability.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { ModelApi } from "../../config/types.models.js";
-import { routerPoolReachesAccountOffInArc } from "../auth-profiles/account-use.js";
+import { routerPoolReachesAccountOffInArc } from "../auth-profiles/account-use-refusal.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { isVirtualAccountCredential } from "../auth-profiles/virtual-account-fields.js";

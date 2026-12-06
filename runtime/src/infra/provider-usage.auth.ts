@@ -11,7 +11,7 @@ import {
   resolveAuthProfileOrder,
   type StoredProviderAccount,
 } from "../agents/auth-profiles.js";
-import { accountUsableInArc } from "../agents/auth-profiles/account-use.js";
+import { accountUsableInArc } from "../agents/auth-profiles/account-use-refusal.js";
 import { terminalOAuthRefreshError } from "../agents/auth-profiles/oauth.js";
 import { listAgentDirs } from "../agents/auth-profiles/onboard-status.js";
 import { loadAuthProfileStoreForAgent } from "../agents/auth-profiles/store.js";

@@ -4,7 +4,7 @@ import { accountUseOf } from "../../canon/routing-kinds.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { accountUseRefusal } from "../auth-profiles/account-use.js";
+import { accountUseRefusal } from "../auth-profiles/account-use-refusal.js";
 import { listProfilesForProvider } from "../auth-profiles/profiles.js";
 import { readAccountPlace, storedProfileCanBill } from "../auth-profiles/routability.js";
 import { selectAuthProfile } from "../auth-profiles/select.js";

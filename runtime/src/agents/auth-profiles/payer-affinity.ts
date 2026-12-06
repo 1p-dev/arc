@@ -14,7 +14,7 @@ import { curatedProviderAccount } from "../../catalog/curated-models.js";
 import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { isVirtualAccountProfileId, parseVirtualAccountProfileId } from "../providers/virtual-account-adapter.js";
-import { accountUsableInArc } from "./account-use.js";
+import { accountUsableInArc } from "./account-use-refusal.js";
 import type { AuthProfileStore } from "./types.js";
 import { isVirtualAccountCredential, virtualAccountServesModel } from "./virtual-account-fields.js";
 

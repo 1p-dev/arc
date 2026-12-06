@@ -4,7 +4,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import { redactSensitiveText } from "../../logging/redact.js";
 import { prepareProviderRuntimeAuth } from "../../plugins/provider-runtime.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
-import { accountUsableInArc } from "../auth-profiles/account-use.js";
+import { accountUsableInArc } from "../auth-profiles/account-use-refusal.js";
 import { loadAuthProfileStoreForRuntime } from "../auth-profiles/store.js";
 import { describeFailoverError } from "../failover-error.js";
 import { getApiKeyForModel } from "../model-auth.js";

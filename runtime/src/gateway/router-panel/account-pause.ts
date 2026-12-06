@@ -12,7 +12,7 @@
  * what keeps Arc's meter from making those calls.
  */
 
-import { accountUsableInArc } from "../../agents/auth-profiles/account-use.js";
+import { accountUsableInArc } from "../../agents/auth-profiles/account-use-refusal.js";
 import { loadAuthProfileStoreForRuntime, updateAuthProfileStoreWithLock } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-account-fields.js";

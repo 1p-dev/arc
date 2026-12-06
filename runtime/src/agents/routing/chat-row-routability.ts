@@ -25,7 +25,7 @@ import type { NotRoutableReason } from "../../canon/account-routability.js";
 import { resolveRowRoutability, type RowRoutability } from "../../canon/model-routability.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { accountUseRefusal } from "../auth-profiles/account-use.js";
+import { accountUseRefusal } from "../auth-profiles/account-use-refusal.js";
 import { profileRoutabilityOfKind, providerRoutability, storedProfileCanBill } from "../auth-profiles/routability.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
