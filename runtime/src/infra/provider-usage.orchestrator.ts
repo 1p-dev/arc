@@ -20,6 +20,7 @@ export const PAUSED_IN_ROUTER_USAGE_ERROR = "Disabled in CLIProxyAPI";
 
 /** What a skipped account's meter says in place of figures, by why it is skipped. */
 export const USAGE_READ_SKIPPED_ERRORS: Readonly<Record<UsageReadSkip, string>> = {
+  not_used_in_arc: "Usage not read: not used in Arc",
   turned_off: "Usage not read: turned off",
   paused_in_router: PAUSED_IN_ROUTER_USAGE_ERROR,
 };
@@ -540,7 +541,7 @@ export class ProviderUsageOrchestrator {
   }
 
   /**
-   * Whether this account's read is held back (`ProviderAuth.readSkip`: turned off in Arc, or paused in the router), so
+   * Whether this account's read is held back (`ProviderAuth.readSkip`: not used in Arc, turned off, or paused in the router), so
    * no read starts. A read is a call about the account to its vendor, with its own sign-in, which each of those is
    * meant to stop. Each read that falls due while held is logged once and moves the next due time on by the normal
    * interval, so the log carries one line per skipped read, not one per poll. Once nothing holds it, the next load

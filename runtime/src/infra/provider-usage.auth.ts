@@ -11,6 +11,7 @@ import {
   resolveAuthProfileOrder,
   type StoredProviderAccount,
 } from "../agents/auth-profiles.js";
+import { accountUsableInArc } from "../agents/auth-profiles/account-use.js";
 import { terminalOAuthRefreshError } from "../agents/auth-profiles/oauth.js";
 import { listAgentDirs } from "../agents/auth-profiles/onboard-status.js";
 import { loadAuthProfileStoreForAgent } from "../agents/auth-profiles/store.js";
@@ -105,18 +106,22 @@ export type ProviderAuth = {
 
 /**
  * Why an account's usage is not read (Use in Arc 03 row 5), most decisive first:
+ * - `not_used_in_arc`: its "Use in Arc" switch is off (`accountUsableInArc`).
  * - `turned_off`: the operator turned it off in Arc (`operatorDisabled`, while it holds).
  * - `paused_in_router`: the router reports it switched off (`display.status: "disabled_upstream"`). CLIProxyAPI still
  *   runs a management `api-call` with a disabled account's sign-in, so the pause alone would not stop the read.
  */
-export type UsageReadSkip = "turned_off" | "paused_in_router";
+export type UsageReadSkip = "not_used_in_arc" | "turned_off" | "paused_in_router";
 
 /** Why `profileId`'s usage may not be read now, or undefined when it may. The one reader every usage path asks. */
 export function usageReadSkipOf(
-  store: Pick<AuthStore, "profiles" | "operatorDisabled">,
+  store: AuthStore,
   profileId: string,
   now: number = Date.now(),
 ): UsageReadSkip | undefined {
+  if (!accountUsableInArc(store, profileId)) {
+    return "not_used_in_arc";
+  }
   if (isOperatorDisableActive(store.operatorDisabled?.[profileId], now)) {
     return "turned_off";
   }
