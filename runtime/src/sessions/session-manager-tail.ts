@@ -590,11 +590,22 @@ export type PreCompactionMetadataScanBuilder = {
 };
 
 /**
+ * Semantics version for `createPreCompactionMetadataScanBuilder` and the fields
+ * derived into `TranscriptPreCompactionMetadata`. Bump whenever the scan builder
+ * or metadata derivation changes so persisted repair watermarks
+ * (`session-file-repair.ts`) re-scan after a roll instead of reusing an older
+ * build's metadata.
+ */
+export const PRE_COMPACTION_META_SEMANTICS_VERSION = 1;
+
+/**
  * Build exact active-branch pre-compaction metadata and compact pre-tail ID set
  * during a single full streaming scan. Temporary tree indices (`indexById`,
  * `parentIndex`, sparse `branchEvents`) are discarded on `finalize()`, leaving
  * only the sorted `Uint32Array` of 8-hex IDs (~180 KB for 45k entries) plus
  * small summary metadata in the watermark cache.
+ *
+ * Bump `PRE_COMPACTION_META_SEMANTICS_VERSION` above when changing this builder.
  */
 export function createPreCompactionMetadataScanBuilder(): PreCompactionMetadataScanBuilder {
   const fileOrderSnapshots: {

@@ -122,6 +122,15 @@ function readExactSync(fd: number, buffer: Buffer, position: number): boolean {
  * Any mismatch (torn last line, concurrent append, replaced inode, or mid-read
  * modification) aborts without truncating so the caller falls back to full
  * rehydration + `_rewriteFile()`. Symlink refusal (`ELOOP`) is rethrown.
+ *
+ * Known narrow limits (all far tighter than the full-rewrite base path):
+ *   - A microsecond window remains between the final stat check and
+ *     `ftruncateSync` if an external un-locked process appends via `O_APPEND` in
+ *     that instant; Arc's own turn/system writers serialize under `sessionLock`.
+ *   - Verification checks file identity, exact size growth, and the tail line
+ *     bytes; an out-of-band same-inode in-place edit strictly inside the prefix
+ *     between `capturePlayerOneCompactionSafeSeamSnapshot` and removal is not
+ *     re-scanned here.
  */
 function tryBoundedTailTruncateSafeSeamSyntheticEntry(params: {
   sessionFile: string | undefined;

@@ -743,4 +743,46 @@ describe("persisted repair watermark across restarts", () => {
       expect(await repairSessionFileIfNeeded({ sessionFile: file })).toEqual({ repaired: false, droppedLines: 0 });
     });
   });
+
+  it("rejects persisted watermarks from an older seq or pre-compaction semantics version and re-scans", async () => {
+    const { stateDir, file, fileSize, seqEntries } = await createPersistedWatermarkFixture();
+    await withIsolatedStateDir(stateDir, async () => {
+      expect(await repairSessionFileIfNeeded({ sessionFile: file })).toEqual({ repaired: false, droppedLines: 0 });
+      const cacheDir = path.join(stateDir, "cache", "transcript-repair-watermarks");
+      const cacheFiles = await fs.readdir(cacheDir);
+      expect(cacheFiles.length).toBe(1);
+      const cachePath = path.join(cacheDir, cacheFiles[0]);
+
+      // Simulate a persisted watermark from an older roll with a stale seqSemanticsVersion and wrong rawSeq.
+      const stored = JSON.parse(await fs.readFile(cachePath, "utf-8")) as Record<string, unknown>;
+      stored.seqSemanticsVersion = 0;
+      stored.rawSeq = 999_999;
+      await fs.writeFile(cachePath, JSON.stringify(stored), "utf-8");
+
+      resetSessionFileRepairWatermarkForTests();
+      resetTranscriptPreCompactionMetadataForTests();
+      resetSessionTranscriptSeqSeedCacheForTest();
+
+      const rescanBytes = await measureBytesRead(file, async () => {
+        expect(await repairSessionFileIfNeeded({ sessionFile: file })).toEqual({ repaired: false, droppedLines: 0 });
+      });
+      // Must re-scan the entire file rather than trusting the stale-version cached rawSeq.
+      expect(rescanBytes).toBeGreaterThanOrEqual(fileSize);
+      expect(planTailTranscriptAppend(file)?.rawSeq).toBe(seqEntries);
+
+      // Same check for stale preCompactionSemanticsVersion.
+      const stored2 = JSON.parse(await fs.readFile(cachePath, "utf-8")) as Record<string, unknown>;
+      stored2.preCompactionSemanticsVersion = 0;
+      await fs.writeFile(cachePath, JSON.stringify(stored2), "utf-8");
+
+      resetSessionFileRepairWatermarkForTests();
+      resetTranscriptPreCompactionMetadataForTests();
+      resetSessionTranscriptSeqSeedCacheForTest();
+
+      const rescanBytes2 = await measureBytesRead(file, async () => {
+        expect(await repairSessionFileIfNeeded({ sessionFile: file })).toEqual({ repaired: false, droppedLines: 0 });
+      });
+      expect(rescanBytes2).toBeGreaterThanOrEqual(fileSize);
+    });
+  });
 });

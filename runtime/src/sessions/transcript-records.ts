@@ -89,9 +89,19 @@ export function readMidTurnUiResponse(entry: unknown): UiResponseStamp | undefin
 }
 
 /**
+ * Semantics version for `classifyTranscriptSeqEntry`. Bump whenever the set of
+ * transcript records that consume a positional sequence slot changes so
+ * persisted repair watermarks (`session-file-repair.ts`) re-scan after a roll
+ * instead of reusing an older build's `rawSeq`.
+ */
+export const TRANSCRIPT_SEQ_SEMANTICS_VERSION = 1;
+
+/**
  * Classify a parsed transcript record on the one sequence basis shared by
  * history paging, live message sequence tracking, and transcript mutations.
  * Records that are not visible/addressable history items return null.
+ *
+ * Bump `TRANSCRIPT_SEQ_SEMANTICS_VERSION` above when changing this function.
  */
 export function classifyTranscriptSeqEntry(entry: unknown): TranscriptSeqEntryKind | null {
   if (!entry || typeof entry !== "object") {

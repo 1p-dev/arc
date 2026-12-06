@@ -9,16 +9,18 @@ import {
   clonePreCompactionMetadata,
   createPreCompactionMetadataScanBuilder,
   deserializeTranscriptPreCompactionMetadata,
+  PRE_COMPACTION_META_SEMANTICS_VERSION,
   resetTranscriptPreCompactionMetadataForTests,
   serializeTranscriptPreCompactionMetadata,
   setTranscriptPreCompactionMetadata,
+  type PreCompactionMetadataScanBuilder,
   type SerializedTranscriptPreCompactionMetadata,
   type TranscriptPreCompactionMetadata,
 } from "../sessions/session-manager-tail.js";
 import { openTranscript, readTranscriptFile } from "../sessions/transcript-file.js";
 import { readTranscriptLinesOffLoop } from "../sessions/transcript-line-stream.js";
 import { onSessionTranscriptMutation, type TranscriptFileSnapshot } from "../sessions/transcript-mutations.js";
-import { isTranscriptSeqEntry } from "../sessions/transcript-records.js";
+import { isTranscriptSeqEntry, TRANSCRIPT_SEQ_SEMANTICS_VERSION } from "../sessions/transcript-records.js";
 import {
   advanceSessionTranscriptSeqSeedFromOffLoopAppend,
   planTailTranscriptAppend,
@@ -45,6 +47,8 @@ export type RebasableRepairWatermark = RepairWatermark;
 
 type PersistedRepairWatermarkV1 = {
   version: 1;
+  seqSemanticsVersion: number;
+  preCompactionSemanticsVersion: number;
   transcriptPath: string;
   snapshot: TranscriptFileSnapshot;
   verifiedBytes: number;
@@ -62,9 +66,13 @@ const NEWLINE_BYTE = 0x0a;
 const PERSISTED_WATERMARK_VERSION = 1;
 const PERSISTED_WATERMARK_MIN_BYTES = 256 * 1024;
 const PERSISTED_WATERMARK_SAMPLE_BYTES = 4096;
+const PERSISTED_WATERMARK_MAX_FILES = 512;
+const PERSISTED_WATERMARK_PRUNE_TARGET = 256;
+const PERSISTED_WATERMARK_PRUNE_INTERVAL = 64;
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
 const REPAIR_WATERMARKS = new Map<string, RepairWatermark>();
 const IN_FLIGHT_WARMS = new Map<string, Promise<boolean>>();
+let persistedWatermarkWriteCount = 0;
 
 function resolvePersistedWatermarkCacheDir(): string | undefined {
   // Keep isolated unit tests from touching the user's real state dir unless
@@ -186,6 +194,10 @@ export function captureRepairWatermarkForRebase(
 /**
  * Restore a previously captured watermark after a verified bounded tail-truncate
  * returned the file to `watermark.verifiedBytes` on the same inode.
+ *
+ * Assumes no out-of-band same-inode in-place prefix edit happened between
+ * snapshot capture and safe-seam removal during the same turn (Arc's own
+ * writers serialize under `sessionLock`).
  */
 export function restoreRebasedRepairWatermarkAfterTruncate(params: {
   sessionFile: string;
@@ -335,6 +347,8 @@ async function persistRepairWatermark(resolvedPath: string, watermark: RepairWat
 
   const payload: PersistedRepairWatermarkV1 = {
     version: PERSISTED_WATERMARK_VERSION,
+    seqSemanticsVersion: TRANSCRIPT_SEQ_SEMANTICS_VERSION,
+    preCompactionSemanticsVersion: PRE_COMPACTION_META_SEMANTICS_VERSION,
     transcriptPath: resolvedPath,
     snapshot: watermark.snapshot,
     verifiedBytes: watermark.verifiedBytes,
@@ -353,8 +367,43 @@ async function persistRepairWatermark(resolvedPath: string, watermark: RepairWat
     await fs.mkdir(cacheDir, { recursive: true, mode: 0o700 });
     await fs.writeFile(tmpPath, JSON.stringify(payload), { encoding: "utf-8", mode: 0o600 });
     await fs.rename(tmpPath, cacheFile);
+    persistedWatermarkWriteCount += 1;
+    if (persistedWatermarkWriteCount % PERSISTED_WATERMARK_PRUNE_INTERVAL === 0) {
+      await pruneExcessPersistedWatermarks(cacheDir);
+    }
   } catch {
     await fs.unlink(tmpPath).catch(() => undefined);
+  }
+}
+
+/**
+ * Bound on-disk cache growth when transcripts are archived or deleted: when
+ * the cache directory exceeds `PERSISTED_WATERMARK_MAX_FILES`, drop oldest
+ * entries down to `PERSISTED_WATERMARK_PRUNE_TARGET` (best-effort).
+ */
+async function pruneExcessPersistedWatermarks(cacheDir: string): Promise<void> {
+  try {
+    const names = (await fs.readdir(cacheDir)).filter((name) => name.endsWith(".json"));
+    if (names.length <= PERSISTED_WATERMARK_MAX_FILES) {
+      return;
+    }
+    const stats = await Promise.all(
+      names.map(async (name) => {
+        const fullPath = path.join(cacheDir, name);
+        try {
+          const stat = await fs.stat(fullPath);
+          return { fullPath, mtimeMs: stat.mtimeMs };
+        } catch {
+          return undefined;
+        }
+      }),
+    );
+    const live = stats.filter((entry): entry is { fullPath: string; mtimeMs: number } => Boolean(entry));
+    live.sort((a, b) => a.mtimeMs - b.mtimeMs);
+    const toRemove = live.slice(0, Math.max(0, live.length - PERSISTED_WATERMARK_PRUNE_TARGET));
+    await Promise.all(toRemove.map((entry) => fs.unlink(entry.fullPath).catch(() => undefined)));
+  } catch {
+    // Best-effort pruning; never fail a turn.
   }
 }
 
@@ -390,6 +439,8 @@ async function loadPersistedRepairWatermark(resolvedPath: string): Promise<Repai
   const record = parsed as Record<string, unknown>;
   if (
     record.version !== PERSISTED_WATERMARK_VERSION ||
+    record.seqSemanticsVersion !== TRANSCRIPT_SEQ_SEMANTICS_VERSION ||
+    record.preCompactionSemanticsVersion !== PRE_COMPACTION_META_SEMANTICS_VERSION ||
     record.transcriptPath !== resolvedPath ||
     record.headerValid !== true ||
     typeof record.endsWithNewline !== "boolean" ||
@@ -442,11 +493,93 @@ async function loadPersistedRepairWatermark(resolvedPath: string): Promise<Repai
       rawSeq: record.rawSeq,
       preCompactionMeta,
     };
-  } catch {
+  } catch (err) {
+    if ((err as { code?: unknown } | undefined)?.code === "ENOENT") {
+      unlinkPersistedRepairWatermark(resolvedPath);
+    }
     return undefined;
   } finally {
     await handle?.close().catch(() => undefined);
   }
+}
+
+type FullOffLoopTranscriptScan = {
+  scan: Awaited<ReturnType<typeof readTranscriptLinesOffLoop>>;
+  droppedLines: number;
+  parsedEntries: number;
+  rawSeq: number;
+  firstEntry: unknown;
+  preCompactionMetaBuilder: PreCompactionMetadataScanBuilder;
+};
+
+/**
+ * Single shared off-loop full scan used by both `repairSessionFileIfNeeded` and
+ * `warmTranscriptSeedFromWatermarkOrScan` so their parsing, sequence counting,
+ * and clean-watermark criteria cannot drift apart.
+ */
+async function scanTranscriptOffLoop(
+  resolvedPath: string,
+  loopHolderName: "turn:session-repair:full" | "transcript:warm:full",
+): Promise<FullOffLoopTranscriptScan> {
+  let droppedLines = 0;
+  let parsedEntries = 0;
+  let rawSeq = 0;
+  let firstEntry: unknown;
+  const preCompactionMetaBuilder = createPreCompactionMetadataScanBuilder();
+  const scan = await readTranscriptLinesOffLoop(resolvedPath, (line) => {
+    if (!line.trim()) {
+      return;
+    }
+    try {
+      const entry = JSON.parse(line);
+      if (parsedEntries === 0) {
+        firstEntry = entry;
+      }
+      parsedEntries += 1;
+      if (isTranscriptSeqEntry(entry)) {
+        rawSeq += 1;
+      }
+      preCompactionMetaBuilder.observe(entry);
+    } catch {
+      droppedLines += 1;
+    }
+  });
+  if (scan.maxSliceMs >= 1) {
+    recordLoopHolder(loopHolderName, Math.round(scan.maxSliceMs));
+  }
+  return { scan, droppedLines, parsedEntries, rawSeq, firstEntry, preCompactionMetaBuilder };
+}
+
+async function recordCleanScanWatermark(resolvedPath: string, result: FullOffLoopTranscriptScan): Promise<void> {
+  const { scan, droppedLines, parsedEntries, rawSeq, firstEntry, preCompactionMetaBuilder } = result;
+  if (
+    droppedLines !== 0 ||
+    parsedEntries === 0 ||
+    !isSessionHeader(firstEntry) ||
+    scan.changedUnderRead ||
+    !scan.snapshotBefore ||
+    !scan.snapshotAfter
+  ) {
+    return;
+  }
+  const preCompactionMeta = preCompactionMetaBuilder.finalize();
+  const nextWatermark: RepairWatermark = {
+    snapshot: scan.snapshotAfter,
+    verifiedBytes: scan.snapshotAfter.size,
+    headerValid: true,
+    endsWithNewline: scan.endsWithNewline,
+    rawSeq,
+    preCompactionMeta,
+  };
+  setRepairWatermark(resolvedPath, nextWatermark);
+  setTranscriptPreCompactionMetadata(resolvedPath, scan.snapshotAfter, preCompactionMeta);
+  seedSessionTranscriptSeqFromOffLoopScan({
+    transcriptPath: resolvedPath,
+    rawSeq,
+    snapshotBefore: scan.snapshotBefore,
+    snapshotAfter: scan.snapshotAfter,
+  });
+  await persistRepairWatermark(resolvedPath, nextWatermark);
 }
 
 function hydrateInMemoryFromPersistedWatermark(resolvedPath: string, watermark: RepairWatermark): void {
@@ -618,31 +751,9 @@ export async function repairSessionFileIfNeeded(params: {
   // malformed tail) stream the full file in 1 MB chunks with 10 ms `setImmediate`
   // yields, establish the watermark, and seed `transcript-seq`'s cache off-loop
   // so the next append avoids a synchronous `readFileSync` full-file scan.
-  let droppedLines = 0;
-  let parsedEntries = 0;
-  let rawSeq = 0;
-  let firstEntry: unknown;
-  const preCompactionMetaBuilder = createPreCompactionMetadataScanBuilder();
-  let scan: Awaited<ReturnType<typeof readTranscriptLinesOffLoop>>;
+  let fullScan: FullOffLoopTranscriptScan;
   try {
-    scan = await readTranscriptLinesOffLoop(resolvedPath, (line) => {
-      if (!line.trim()) {
-        return;
-      }
-      try {
-        const entry = JSON.parse(line);
-        if (parsedEntries === 0) {
-          firstEntry = entry;
-        }
-        parsedEntries += 1;
-        if (isTranscriptSeqEntry(entry)) {
-          rawSeq += 1;
-        }
-        preCompactionMetaBuilder.observe(entry);
-      } catch {
-        droppedLines += 1;
-      }
-    });
+    fullScan = await scanTranscriptOffLoop(resolvedPath, "turn:session-repair:full");
   } catch (err) {
     const code = (err as { code?: unknown } | undefined)?.code;
     if (code === "ENOENT") {
@@ -653,9 +764,7 @@ export async function repairSessionFileIfNeeded(params: {
     return { repaired: false, droppedLines: 0, reason };
   }
 
-  if (scan.maxSliceMs >= 1) {
-    recordLoopHolder("turn:session-repair:full", Math.round(scan.maxSliceMs));
-  }
+  const { droppedLines, parsedEntries, firstEntry } = fullScan;
 
   if (parsedEntries === 0) {
     return { repaired: false, droppedLines, reason: "empty session file" };
@@ -667,26 +776,7 @@ export async function repairSessionFileIfNeeded(params: {
   }
 
   if (droppedLines === 0) {
-    if (!scan.changedUnderRead && scan.snapshotBefore && scan.snapshotAfter) {
-      const preCompactionMeta = preCompactionMetaBuilder.finalize();
-      const nextWatermark: RepairWatermark = {
-        snapshot: scan.snapshotAfter,
-        verifiedBytes: scan.snapshotAfter.size,
-        headerValid: true,
-        endsWithNewline: scan.endsWithNewline,
-        rawSeq,
-        preCompactionMeta,
-      };
-      setRepairWatermark(resolvedPath, nextWatermark);
-      setTranscriptPreCompactionMetadata(resolvedPath, scan.snapshotAfter, preCompactionMeta);
-      seedSessionTranscriptSeqFromOffLoopScan({
-        transcriptPath: resolvedPath,
-        rawSeq,
-        snapshotBefore: scan.snapshotBefore,
-        snapshotAfter: scan.snapshotAfter,
-      });
-      await persistRepairWatermark(resolvedPath, nextWatermark);
-    }
+    await recordCleanScanWatermark(resolvedPath, fullScan);
     return { repaired: false, droppedLines: 0 };
   }
 
@@ -792,55 +882,18 @@ export async function warmTranscriptSeedFromWatermarkOrScan(transcriptPath: stri
       }
     }
 
-    let droppedLines = 0;
-    let parsedEntries = 0;
-    let rawSeq = 0;
-    let firstEntry: unknown;
-    const preCompactionMetaBuilder = createPreCompactionMetadataScanBuilder();
-    let scan: Awaited<ReturnType<typeof readTranscriptLinesOffLoop>>;
+    let fullScan: FullOffLoopTranscriptScan;
     try {
-      scan = await readTranscriptLinesOffLoop(resolvedPath, (line) => {
-        if (!line.trim()) {
-          return;
-        }
-        try {
-          const entry = JSON.parse(line);
-          if (parsedEntries === 0) {
-            firstEntry = entry;
-          }
-          parsedEntries += 1;
-          if (isTranscriptSeqEntry(entry)) {
-            rawSeq += 1;
-          }
-          preCompactionMetaBuilder.observe(entry);
-        } catch {
-          droppedLines += 1;
-        }
-      });
+      fullScan = await scanTranscriptOffLoop(resolvedPath, "transcript:warm:full");
     } catch {
       return false;
     }
 
-    if (scan.maxSliceMs >= 1) {
-      recordLoopHolder("transcript:warm:full", Math.round(scan.maxSliceMs));
-    }
+    const { scan, rawSeq } = fullScan;
     if (scan.changedUnderRead || !scan.snapshotBefore || !scan.snapshotAfter) {
       return false;
     }
-    if (droppedLines === 0 && parsedEntries > 0 && isSessionHeader(firstEntry)) {
-      const preCompactionMeta = preCompactionMetaBuilder.finalize();
-      const nextWatermark: RepairWatermark = {
-        snapshot: scan.snapshotAfter,
-        verifiedBytes: scan.snapshotAfter.size,
-        headerValid: true,
-        endsWithNewline: scan.endsWithNewline,
-        rawSeq,
-        preCompactionMeta,
-      };
-      setRepairWatermark(resolvedPath, nextWatermark);
-      setTranscriptPreCompactionMetadata(resolvedPath, scan.snapshotAfter, preCompactionMeta);
-      await persistRepairWatermark(resolvedPath, nextWatermark);
-    }
+    await recordCleanScanWatermark(resolvedPath, fullScan);
     return seedSessionTranscriptSeqFromOffLoopScan({
       transcriptPath: resolvedPath,
       rawSeq,
