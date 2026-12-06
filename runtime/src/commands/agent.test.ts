@@ -201,6 +201,19 @@ async function withTempHome<T>(fn: (home: string) => Promise<T>): Promise<T> {
 
 const CONNECTED_IN_MOCK_CONFIG = ["anthropic", "openai"];
 
+/** The providers an agent-defaults override names, in its model or its models map. */
+function providersNamedBy(overrides: { model?: unknown; models?: Record<string, unknown> } | undefined): string[] {
+  const model = overrides?.model;
+  const refs = [
+    ...Object.keys(overrides?.models ?? {}),
+    ...(typeof model === "string" ? [model] : []),
+    ...(model && typeof model === "object"
+      ? [(model as { primary?: string }).primary ?? "", ...((model as { fallbacks?: string[] }).fallbacks ?? [])]
+      : []),
+  ];
+  return refs.map((ref) => ref.split("/")[0] ?? "").filter((provider) => provider.length > 0);
+}
+
 function mockConfig(
   home: string,
   storePath: string,
@@ -225,7 +238,10 @@ function mockConfig(
     // The providers these runs route to are connected: the router keeps only connected providers' rows.
     auth: {
       profiles: Object.fromEntries(
-        CONNECTED_IN_MOCK_CONFIG.map((provider) => [`${provider}:default`, { provider, mode: "api_key" }]),
+        [...new Set([...CONNECTED_IN_MOCK_CONFIG, ...providersNamedBy(agentOverrides)])].map((provider) => [
+          `${provider}:default`,
+          { provider, mode: "api_key" },
+        ]),
       ),
     },
   } as PlayerOneConfig;
@@ -508,6 +524,8 @@ describe("agentCommand", () => {
           },
         },
         session: { store, mainKey: "main" },
+        // A key on a config row is retired on load, so the account is what connects OpenAI.
+        auth: { profiles: { "openai:default": { provider: "openai", mode: "api_key" } } },
         models: {
           providers: {
             openai: {
@@ -522,8 +540,8 @@ describe("agentCommand", () => {
           },
         },
       } as unknown as PlayerOneConfig;
-      // OpenAI is the connected provider here (a key, no models): the chain
-      // names a model on it, since a chain on an unconnected provider is
+      // OpenAI is the connected provider here (an account, no models): the
+      // chain names a model on it, since a chain on an unconnected provider is
       // dropped and there is no platform default model.
       seedRoutingDefaultChain(["openai/test-model"]);
       const sourceConfig = {
@@ -2681,7 +2699,9 @@ describe("agentCommand", () => {
       // out unattended work (agents/model-picks.ts): Fold, which no person
       // watches, gets no model rather than another account's.
       seedRoutingDefaultChain(["nvidia/deepseek-ai/deepseek-v4.1-flash"]);
-      mockConfig(home, store);
+      const cfg = mockConfig(home, store);
+      // The account the chain names is connected; its terms, not a missing connection, are what refuse the job.
+      cfg.auth = { profiles: { ...cfg.auth?.profiles, "nvidia:default": { provider: "nvidia", mode: "api_key" } } };
       await expect(
         agentCommand(
           {
