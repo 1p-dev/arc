@@ -76,9 +76,10 @@ const DROPPED_REASONS: Record<RouteDroppedModel["reason"], { text: string; tone:
   operator_ignored: { text: "Ignored by you", tone: "intent" },
   provider_not_connected: { text: "No connected account for this service", tone: "automatic" },
   provider_disabled: { text: "Switched off by you", tone: "intent" },
-  not_used_in_arc: { text: "Not used in Arc", tone: "intent" },
   account_not_routable: { text: "Accounts set to only when you pick them", tone: "intent" },
   model_not_routable: { text: "Only when you pick it (set by you)", tone: "intent" },
+  account_removed: { text: "Its account was removed", tone: "automatic" },
+  not_used_in_arc: { text: "Its account is not used in Arc", tone: "intent" },
 };
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;

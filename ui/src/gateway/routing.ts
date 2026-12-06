@@ -75,9 +75,10 @@ export type RouteDroppedModel = {
     | "operator_ignored"
     | "provider_not_connected"
     | "provider_disabled"
-    | "not_used_in_arc"
     | "account_not_routable"
-    | "model_not_routable";
+    | "model_not_routable"
+    | "account_removed"
+    | "not_used_in_arc";
 };
 
 export type RouteDecisionSource =
