@@ -132,7 +132,10 @@ function familyWords(label: string): Set<string> {
  * placed in a serving group, so its own hold stands until its deadline.
  */
 export function modelGroupOf(groups: readonly string[], modelId: string): string | undefined {
-  const family = modelId.trim().toLowerCase().split(/[^a-z0-9]+/u)[0];
+  const family = modelId
+    .trim()
+    .toLowerCase()
+    .split(/[^a-z0-9]+/u)[0];
   if (!family) {
     return undefined;
   }

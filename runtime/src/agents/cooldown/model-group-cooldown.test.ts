@@ -34,7 +34,12 @@ const D1_RECORD: ProfileUsageStats = {
 const READ_AT = Date.parse("2026-12-06T09:37:00.000Z");
 const CLAUDE_WEEK_RESET = Date.parse("2026-12-11T14:14:00.000Z");
 const D1_WINDOWS: UsageWindow[] = [
-  { label: "Gemini Models · Week", usedPercent: 0.18, resetAt: Date.parse("2026-12-13T08:39:00.000Z"), accountWide: false },
+  {
+    label: "Gemini Models · Week",
+    usedPercent: 0.18,
+    resetAt: Date.parse("2026-12-13T08:39:00.000Z"),
+    accountWide: false,
+  },
   { label: "Gemini Models · 5h", usedPercent: 0.74, resetAt: READ_AT + 4 * 60 * 60_000, accountWide: false },
   {
     label: "Claude and GPT models · Week",

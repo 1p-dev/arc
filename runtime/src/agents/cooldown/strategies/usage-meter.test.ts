@@ -261,7 +261,12 @@ describe("model groups of a multi-group meter", () => {
   function agSnapshot(status: ProviderUsageSnapshot["status"], windows: UsageWindow[]): ProviderUsageSnapshot {
     return { provider: "google-antigravity", displayName: "Antigravity", status, windows };
   }
-  const geminiServing: UsageWindow = { label: "Gemini Models · Week", usedPercent: 1, resetAt: WEEK, accountWide: false };
+  const geminiServing: UsageWindow = {
+    label: "Gemini Models · Week",
+    usedPercent: 1,
+    resetAt: WEEK,
+    accountWide: false,
+  };
   const claudeSpent: UsageWindow = {
     label: "Claude and GPT models · Week",
     usedPercent: 100,
@@ -280,10 +285,7 @@ describe("model groups of a multi-group meter", () => {
   it("proves nothing when the account reads blocked, every group is spent, or a window is account-wide", () => {
     expect(usageSnapshotServingModelGroups(agSnapshot("blocked", [geminiServing, claudeSpent]), NOW)).toBeNull();
     expect(
-      usageSnapshotServingModelGroups(
-        agSnapshot("active", [{ ...geminiServing, usedPercent: 100 }, claudeSpent]),
-        NOW,
-      ),
+      usageSnapshotServingModelGroups(agSnapshot("active", [{ ...geminiServing, usedPercent: 100 }, claudeSpent]), NOW),
     ).toBeNull();
     expect(
       usageSnapshotServingModelGroups(
