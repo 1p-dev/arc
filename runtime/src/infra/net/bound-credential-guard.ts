@@ -30,7 +30,9 @@
  *   the runtime does that);
  * - the `http2` module (APNs push only) and child processes, which are given their own per-session key, never a
  *   provider key (`seat-keys/harness-session.ts`);
- * - a value shorter than 12 characters, which is never bound (it would match by accident); binding one logs a warn.
+ * - a value shorter than 12 characters, which is never bound (it would match by accident); binding one logs a warn;
+ * - an `http` request to the router's own host on another port whose Host header names the router's port: the
+ *   request object does not expose its port, so the Host header's port is believed when it names the same host.
  *
  * Paths that decide "router account" do so by the id's shape (`isVirtualAccountProfileId`), not the credential's
  * `via` block. That fails safe: a direct sign-in under a router id is routed or refused, and this check backs up a
@@ -193,12 +195,9 @@ function headerValues(headers: unknown, out: string[] = []): string[] {
     return out;
   }
   if (Array.isArray(headers)) {
+    // Strings, [name, value] pairs, Buffers, or (from the dispatcher hook) a headers object beside a query's values.
     for (const entry of headers) {
-      if (typeof entry === "string") {
-        out.push(entry);
-      } else if (Array.isArray(entry) || Buffer.isBuffer(entry)) {
-        headerValues(Buffer.isBuffer(entry) ? entry.toString("latin1") : entry, out);
-      }
+      headerValues(entry, out);
     }
     return out;
   }
@@ -260,7 +259,7 @@ export function findBoundCredentialViolation(
   }
   const href = typeof url === "string" ? url : url.href;
   const carried = [...headerValues(headers), href, decodedOrSelf(href)];
-  for (const text of [...carried]) {
+  for (const text of carried.slice()) {
     const basic = BASIC_AUTH.exec(text);
     if (basic?.[1]) {
       // `Basic base64(user:password)`: the key can be either half.
@@ -311,7 +310,9 @@ export function guardDispatcher(dispatcher: Dispatcher): Dispatcher {
   const guarded = dispatcher.compose((dispatch) => (opts, handler) => {
     if (hasBoundCredentials()) {
       // `query` is added to the path after the interceptors run, so it is read here with the headers.
-      const query = opts.query ? Object.values(opts.query as Record<string, unknown>).map((entry) => String(entry)) : [];
+      const query = opts.query
+        ? Object.values(opts.query as Record<string, unknown>).map((entry) => String(entry))
+        : [];
       assertBoundCredentialDestination(dispatchUrl(opts), [opts.headers, query], "undici");
     }
     return dispatch(opts, handler);

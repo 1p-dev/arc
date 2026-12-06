@@ -129,13 +129,37 @@ describe("findBoundCredentialViolation", () => {
   });
 
   it("allows a value two connections share at either address, and a Vault binding stays strict", () => {
-    bindCredential({ value: ROUTER_KEY, label: "a", source: "connection", scope: "c1", origins: () => [router.origin] });
-    bindCredential({ value: ROUTER_KEY, label: "b", source: "connection", scope: "c2", origins: () => [provider.origin] });
+    bindCredential({
+      value: ROUTER_KEY,
+      label: "a",
+      source: "connection",
+      scope: "c1",
+      origins: () => [router.origin],
+    });
+    bindCredential({
+      value: ROUTER_KEY,
+      label: "b",
+      source: "connection",
+      scope: "c2",
+      origins: () => [provider.origin],
+    });
     expect(findBoundCredentialViolation(`${router.origin}/v1`, { "x-api-key": ROUTER_KEY })).toBe(undefined);
     expect(findBoundCredentialViolation(`${provider.origin}/v1`, { "x-api-key": ROUTER_KEY })).toBe(undefined);
     expect(findBoundCredentialViolation("https://api.anthropic.com/v1", { "x-api-key": ROUTER_KEY })).toBeDefined();
-    bindCredential({ value: ROUTER_KEY, label: "v", source: "vault-binding", scope: "i1", origins: () => [router.origin] });
-    bindCredential({ value: ROUTER_KEY, label: "b", source: "connection", scope: "c2", origins: () => [provider.origin] });
+    bindCredential({
+      value: ROUTER_KEY,
+      label: "v",
+      source: "vault-binding",
+      scope: "i1",
+      origins: () => [router.origin],
+    });
+    bindCredential({
+      value: ROUTER_KEY,
+      label: "b",
+      source: "connection",
+      scope: "c2",
+      origins: () => [provider.origin],
+    });
     expect(findBoundCredentialViolation(`${router.origin}/v1`, { "x-api-key": ROUTER_KEY })).toBe(undefined);
     expect(findBoundCredentialViolation(`${provider.origin}/v1`, { "x-api-key": ROUTER_KEY })).toBeDefined();
   });
@@ -156,7 +180,9 @@ describe("findBoundCredentialViolation", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     bindCredential({ value: "short-key", label: "cliproxy:tiny", source: "connection", origins: () => [] });
     bindCredential({ value: "short-key", label: "cliproxy:tiny", source: "connection", origins: () => [] });
-    const lines = warn.mock.calls.map((call) => String(call[0])).filter((line) => line.includes("bound-credential-too-short"));
+    const lines = warn.mock.calls
+      .map((call) => String(call[0]))
+      .filter((line) => line.includes("bound-credential-too-short"));
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain("cliproxy:tiny");
     expect(lines[0]).not.toContain("short-key");
@@ -262,7 +288,8 @@ describe("where requests leave the process", () => {
     const routerHost = new URL(router.origin).host;
     const error = await new Promise<unknown>((resolve) => {
       const req = httpRequest(
-        `${provider.origin}/v1/models`,
+        // Another host than the Host header names (both servers listen on 127.0.0.1, so the name differs).
+        `${provider.origin.replace("127.0.0.1", "localhost")}/v1/models`,
         { headers: { host: routerHost, "x-api-key": ROUTER_KEY } },
         (res) => {
           res.resume();
