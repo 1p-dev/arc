@@ -134,6 +134,21 @@ describe("models.list and a router connection's own rows (Option A, T-1206)", ()
     ]);
   });
 
+  it("lists none of the connection's own rows while an account behind it is off in Arc (Use in Arc 03 row 7)", async () => {
+    saveAuthProfileStore(
+      {
+        ...routerStore({
+          "anthropic:via:cliproxy:a1": account("anthropic", "a1", ["claude-opus-5-5"]),
+          "anthropic:via:cliproxy:a2": account("anthropic", "a2", ["claude-opus-5-5"]),
+        }),
+        arcUse: { "anthropic:via:cliproxy:a2": { allowed: false, by: "operator", at: "2026-12-06T16:00:00.000Z" } },
+      } as AuthProfileStore,
+      resolvePlayerOneCodingAgentDir(),
+    );
+    // The unprefixed row no synced account serves would go to the router's plain pool, which may choose a2.
+    expect(await listedProviders()).toEqual(["anthropic/claude-opus-5-5", "openai/gpt-test-a"]);
+  });
+
   it("keeps a router's rows while it has no synced account, so its models stay reachable", async () => {
     saveAuthProfileStore(routerStore(), resolvePlayerOneCodingAgentDir());
     expect(await listedProviders()).toEqual([

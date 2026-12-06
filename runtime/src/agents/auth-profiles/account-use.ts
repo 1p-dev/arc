@@ -27,6 +27,7 @@ import { curatedProviderAccount } from "../../catalog/curated-models.js";
 import { accountAgentUse, carriesAgentUseSwitch } from "./agent-use.js";
 import { updateAuthProfileStoreWithLock } from "./store.js";
 import type { AuthProfileCredential, AuthProfileStore } from "./types.js";
+import { isVirtualAccountCredential } from "./virtual-account-fields.js";
 
 type AccountUseStore = Pick<
   AuthProfileStore,
@@ -103,14 +104,35 @@ export function accountUse(
 }
 
 /**
+ * Whether a router connection's plain pool (`cliproxy:default`, unprefixed calls) could reach an account that is off in
+ * Arc: the router picks among every account behind it, so it would (Use in Arc 03 row 7). False for any other account.
+ */
+export function routerPoolReachesAccountOffInArc(store: AccountUseStore, connectionProfileId: string): boolean {
+  for (const [id, entry] of Object.entries(store.profiles)) {
+    if (
+      isVirtualAccountCredential(entry) &&
+      entry.via.connectionProfileId === connectionProfileId &&
+      accountUse(store, id, "arc")?.allowed === false
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Whether Arc may use this account at all: what its "Use in Arc" switch says, and yes for an account with no switch (a
- * sign-in held on a computer, which Arc never sends a call with anyway, or one not in the store).
+ * sign-in held on a computer, which Arc never sends a call with anyway, or one not in the store). A router connection's
+ * own plain pool is off in Arc while any account behind it is, whatever its own switch says.
  */
 export function accountUsableInArc(store: AccountUseStore | undefined, profileId: string): boolean {
   if (!store) {
     return true;
   }
-  return accountUse(store, profileId, "arc")?.allowed ?? true;
+  if (accountUse(store, profileId, "arc")?.allowed === false) {
+    return false;
+  }
+  return !routerPoolReachesAccountOffInArc(store, profileId);
 }
 
 /**

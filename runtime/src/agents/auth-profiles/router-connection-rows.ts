@@ -11,6 +11,7 @@
  * stays under the router's own provider) is kept, so every model stays reachable.
  */
 import { normalizeProviderIdForAuth } from "../provider-id.js";
+import { routerPoolReachesAccountOffInArc } from "./account-use.js";
 import type { AuthProfileStore } from "./types.js";
 import { isVirtualAccountCredential } from "./virtual-account-fields.js";
 
@@ -45,4 +46,27 @@ export function routerRowsServedByAccounts(store: AuthProfileStore): Map<string,
     served.set(connectionProvider, ids);
   }
   return served;
+}
+
+/**
+ * Router connection providers whose own rows are all left out of lists: an account behind the connection is off in
+ * Arc, so its plain pool is too (Use in Arc 03 row 7). A row a synced account serves is listed from that account's
+ * service; a row none serves could only go to the plain pool, which would reach the account that is off.
+ */
+export function routerConnectionsOffInArc(store: AuthProfileStore): Set<string> {
+  const off = new Set<string>();
+  const profiles = store.profiles ?? {};
+  const connections = new Set<string>();
+  for (const credential of Object.values(profiles)) {
+    if (isVirtualAccountCredential(credential)) {
+      connections.add(credential.via.connectionProfileId);
+    }
+  }
+  for (const connectionProfileId of connections) {
+    const connection = profiles[connectionProfileId];
+    if (typeof connection?.provider === "string" && routerPoolReachesAccountOffInArc(store, connectionProfileId)) {
+      off.add(normalizeProviderIdForAuth(connection.provider));
+    }
+  }
+  return off;
 }
