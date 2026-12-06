@@ -2,6 +2,7 @@ import type { AvailabilityReasonCode, AvailabilityVerdict } from "../../canon/av
 import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../../canon/availability.js";
 import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { isFixtureProvider } from "../../canon/fixture-providers.js";
+import { rowDropReason } from "../../canon/model-routability.js";
 import { isProviderExtensionInstalled } from "../../canon/provider-extension-installed.js";
 import { isLiveDiscoveredChatProvider } from "../../canon/routing-kinds.js";
 import { curatedModelsForRole, isCuratedChatUnsupported, isCuratedManualOnly } from "../../catalog/curated-models.js";
@@ -161,7 +162,10 @@ export type RouteDroppedModel = {
     /** The model is in the Not routable list on Agent Models (canon/model-routability.ts): the default, a
      * role, a need, Auto and a fallback never pick it, and a choice on purpose (a pin, the first model of a
      * rule the operator wrote) still serves on it. */
-    | "model_not_routable";
+    | "model_not_routable"
+    /** Every account that could serve it is off in Arc, switched off in its account window (Use in Arc, T-1206): it
+     * serves nothing, picked or not. Never worded as `account_not_routable`, whose accounts still serve when picked. */
+    | "not_used_in_arc";
   /** This was the chain's requested primary, so dropping it changed the model used. */
   wasPrimary?: true;
   /**
@@ -1387,7 +1391,7 @@ function notRoutableDrop(params: {
     return undefined;
   }
   return {
-    reason: verdict.drop,
+    reason: rowDropReason(verdict),
     // A held row is its own line: the card names the model that waits for the operator's OK.
     once:
       verdict.level === "account"
@@ -1576,6 +1580,10 @@ function routerChatJudge(compiled: CompiledRoutes, keptOut: () => KeptOutProvide
   };
   return chatRowJudge({
     accountReason: (row) => (named.hasNamedAccount?.(row) ? named.accountReason(row) : keptOutFor(row)?.reason),
+    accountNotUsedInArc: (row) =>
+      named.hasNamedAccount?.(row)
+        ? named.accountNotUsedInArc?.(row) === true
+        : keptOutFor(row)?.notUsedInArc === true,
     accountCanBill: (row) =>
       named.hasNamedAccount?.(row) ? named.accountCanBill(row) : (keptOutFor(row)?.canBill ?? true),
     allowed: compiled.allowedModels,
@@ -1959,7 +1967,7 @@ function implicitDefaultChain(params: {
     if (top && topVerdict && !topVerdict.routable) {
       dropped.push({
         ref: modelKey(providerId, top),
-        reason: topVerdict.drop,
+        reason: rowDropReason(topVerdict),
         ...(topVerdict.level === "account" && topVerdict.needsOk ? { needsOk: true as const } : {}),
       });
     }
