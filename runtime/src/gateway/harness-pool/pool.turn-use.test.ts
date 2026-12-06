@@ -6,7 +6,7 @@ import { turnUseContext } from "../../sessions/turn-use-context.js";
 // turn (a scheduled job's mark) the pool drops the accounts switched off for unattended work; for a turn from outside,
 // those switched off for other people's use; a person's own chat keeps both. The turn is the one its delivering door
 // held (`harness-turn-origin.ts`). With no turn held, the key's caller says (Plan Owner, 6 Dec 19:12): a session Arc
-// started is inside unless its row records an outside origin, the operator's own harness key (`mcp.owner`) is inside,
+// started is inside only when its row records the operator's origin (none is outside), the operator's own harness key (`mcp.owner`) is inside,
 // and any other key is from outside.
 
 const world = vi.hoisted(() => ({
@@ -130,6 +130,12 @@ describe("a harness's pool skips the accounts switched off for its turn", () => 
   it("a session whose row records an outside origin, with no turn held, is from outside", () => {
     world.listed = ["anthropic:max", "anthropic:pro", "anthropic:key"];
     world.sessionOrigin = "direct";
+    expect(listedNow()).toEqual(["anthropic:max", "anthropic:key"]);
+  });
+
+  it("a session whose row records no origin, with no turn held, is from outside (never the operator's by default)", () => {
+    world.listed = ["anthropic:max", "anthropic:pro", "anthropic:key"];
+    world.sessionOrigin = undefined;
     expect(listedNow()).toEqual(["anthropic:max", "anthropic:key"]);
   });
 
