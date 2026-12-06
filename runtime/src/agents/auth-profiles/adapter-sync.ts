@@ -672,8 +672,18 @@ export function applyAdapterAccountsToStore(
   }
 
   let suspensionLifted = false;
+  let tombstonesCleared = false;
   // 2b. Write every planned profile and restore ref-keyed state (or enroll fresh with holdBillingUses).
   for (const item of planned) {
+    // A removal tombstone left by a direct sign-in once held at this id does not apply to the router's account:
+    // drop it, so no reconcile can mistake the router account for the removed sign-in (T-1206).
+    if (store.externalCliRemoved && Object.hasOwn(store.externalCliRemoved, item.targetProfileId)) {
+      delete store.externalCliRemoved[item.targetProfileId];
+      if (Object.keys(store.externalCliRemoved).length === 0) {
+        delete store.externalCliRemoved;
+      }
+      tombstonesCleared = true;
+    }
     if (item.kind === "add") {
       store.profiles[item.targetProfileId] = item.nextCred;
       writeNewAccountPlacements({
@@ -756,6 +766,7 @@ export function applyAdapterAccountsToStore(
     result.updated.length > 0 ||
     result.removed.length > 0 ||
     suspensionLifted ||
+    tombstonesCleared ||
     prunedPlaces ||
     result.unpinnedDefaultOff;
   return result;

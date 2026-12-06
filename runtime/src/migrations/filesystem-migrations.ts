@@ -153,8 +153,31 @@ function setReconciledMetadata(store: any, key: any, value: any) {
   }
 }
 
+/**
+ * Profile ids an operator removal tombstone still applies to. A tombstone keeps
+ * a removed sign-in from being re-imported from a host CLI login. A router's
+ * account later synced under the same id (a credential carrying `via`) is not
+ * that sign-in: the tombstone does not apply to it, and it is never removed for
+ * it (T-1206: a router account was lost on every restart this way).
+ */
 function externalCliRemovedProfileIds(store: any) {
-  return new Set(isPlainObject(store.externalCliRemoved) ? Object.keys(store.externalCliRemoved) : []);
+  const ids = new Set(isPlainObject(store.externalCliRemoved) ? Object.keys(store.externalCliRemoved) : []);
+  const profiles = isPlainObject(store.profiles) ? store.profiles : {};
+  for (const profileId of ids) {
+    if (isRouterAccountCredential(profiles[profileId])) {
+      ids.delete(profileId);
+    }
+  }
+  return ids;
+}
+
+function isRouterAccountCredential(credential: any): boolean {
+  return (
+    isPlainObject(credential) &&
+    isPlainObject(credential.via) &&
+    typeof credential.via.connectionProfileId === "string" &&
+    credential.via.connectionProfileId.trim().length > 0
+  );
 }
 
 function removeTombstonedProfileReferences(store: any, tombstonedProfileIds: any) {
@@ -215,6 +238,18 @@ function removeTombstonedProfileReferences(store: any, tombstonedProfileIds: any
 function reconcileAuthProfileStoreMetadata(storeInput: any) {
   const store = clone(assertAuthStore(storeInput));
   removeTombstonedProfileReferences(store, externalCliRemovedProfileIds(store));
+  // A tombstone whose id now holds a router account no longer guards anything there (the router sync drops it
+  // too); left in place it keeps the account out of health checks until the next sync (T-1206 review P3).
+  if (isPlainObject(store.externalCliRemoved)) {
+    for (const profileId of Object.keys(store.externalCliRemoved)) {
+      if (isRouterAccountCredential(store.profiles[profileId])) {
+        delete store.externalCliRemoved[profileId];
+      }
+    }
+    if (Object.keys(store.externalCliRemoved).length === 0) {
+      delete store.externalCliRemoved;
+    }
+  }
   const profiles = store.profiles;
   const hasProfile = (profileId: any) => Object.prototype.hasOwnProperty.call(profiles, profileId);
 
@@ -346,6 +381,10 @@ export function mergeAuthProfileStores(
   if (sourceTombstones) {
     const carriedTombstones: Record<string, any> = {};
     for (const [profileId, tombstone] of Object.entries(sourceTombstones)) {
+      // The source store's own router account at this id outranks its tombstone (T-1206).
+      if (isRouterAccountCredential(source.profiles[profileId])) {
+        continue;
+      }
       if (canonical.profiles[profileId]) {
         if (!Object.hasOwn(canonical.externalCliRemoved ?? {}, profileId)) {
           supersededTombstones.push(profileId);
@@ -366,6 +405,15 @@ export function mergeAuthProfileStores(
     }
   }
   const tombstonedProfileIds = externalCliRemovedProfileIds(canonical);
+  // A router account the source brings in is never removed by a tombstone either, unless canonical holds a
+  // different (non-router) credential there, which the tombstone still governs (T-1206).
+  for (const profileId of tombstonedProfileIds) {
+    const incoming = source.profiles[profileId];
+    const held = canonical.profiles[profileId];
+    if (isRouterAccountCredential(incoming) && (held === undefined || isRouterAccountCredential(held))) {
+      tombstonedProfileIds.delete(profileId);
+    }
+  }
   const tombstonedReferencesRemoved = removeTombstonedProfileReferences(canonical, tombstonedProfileIds);
   changed ||= tombstonedReferencesRemoved;
 
