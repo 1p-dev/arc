@@ -599,8 +599,13 @@ describe("provider-usage via virtual account delegation", () => {
       routerRoot: "https://router.example.test",
     });
     const skipOf = async (profileId: string) =>
-      (await resolveVirtualAccountUsageAuthForProfile({ store, profileId, resolveManagementKey: resolveManagementKey as never }))
-        ?.readSkip;
+      (
+        await resolveVirtualAccountUsageAuthForProfile({
+          store,
+          profileId,
+          resolveManagementKey: resolveManagementKey as never,
+        })
+      )?.readSkip;
 
     expect(await skipOf("anthropic:via:cliproxy:a1")).toBe("turned_off");
     expect(await skipOf("anthropic:via:cliproxy:a3")).toBeUndefined();

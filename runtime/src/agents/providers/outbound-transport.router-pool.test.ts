@@ -17,7 +17,13 @@ const routerCopy = (prefix: string) => ({
   accountKind: "subscription",
   servedModels: ["claude-opus-5-5"],
   servedKinds: ["chat"],
-  via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix, ref: `ref-${prefix}`, label: "CLIProxyAPI" },
+  via: {
+    adapter: "cliproxy",
+    connectionProfileId: "cliproxy:default",
+    prefix,
+    ref: `ref-${prefix}`,
+    label: "CLIProxyAPI",
+  },
 });
 
 function store(arcUse?: Record<string, unknown>): AuthProfileStore {
@@ -52,7 +58,10 @@ describe("the router's plain pool while an account behind it is off in Arc", () 
       reason: "not_used_in_arc",
       profileId: "cliproxy:default",
     });
-    expect(resolveOutboundTransport(s, "openai:key", "openai/gpt-test-a", "chat")).toEqual({ ok: true, mode: "direct" });
+    expect(resolveOutboundTransport(s, "openai:key", "openai/gpt-test-a", "chat")).toEqual({
+      ok: true,
+      mode: "direct",
+    });
     expect(resolveOutboundTransport(store(), "cliproxy:default", "cliproxy/claude-opus-5-5", "chat")).toEqual({
       ok: true,
       mode: "direct",
