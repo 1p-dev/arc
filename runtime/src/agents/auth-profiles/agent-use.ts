@@ -17,7 +17,6 @@ import {
   type AgentUseState,
   resolveAgentUse,
 } from "../../canon/agent-use.js";
-import { isMachineSignInProvider } from "../../canon/machine-sign-in.js";
 import { curatedProviderAccount } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveProviderAgentUseSwitchWithPlugin } from "../../plugins/provider-runtime.js";
@@ -120,11 +119,8 @@ export function accountAgentUse(store: AuthProfileStore, profileId: string): Age
     if (virtualMeta.accountKind !== "subscription" && virtualMeta.accountKind !== "included" && !setting) {
       return undefined;
     }
-    // A machine-sign-in provider's off-by-default switch is scoped strictly to `type: "machine"` credentials;
-    // routed virtual accounts follow standard `accountKind` and operator settings.
-    if (isMachineSignInProvider(entry.provider)) {
-      return resolveAgentUse(setting ? { setting } : {});
-    }
+    // A router copy is stored under its upstream provider's id and reads that provider's default and note: the
+    // vendor's terms bind the subscription however it is driven (Use in Arc, T-1206).
     return agentUseOfProvider(entry.provider, setting);
   }
   return undefined;

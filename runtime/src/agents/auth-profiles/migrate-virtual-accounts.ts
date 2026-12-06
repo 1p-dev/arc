@@ -21,10 +21,10 @@
  *      client keys stay untouched on the parent connection (`cliproxy:default`).
  */
 
-import { ACCOUNT_USE_STORE_KEY_LIST } from "../../canon/account-use.js";
 import type { AccountKind } from "../../canon/account-kind.js";
 import { carryForwardOperatorMetadata } from "../../canon/account-name.js";
 import type { AccountPlace, RoutableKind } from "../../canon/account-routability.js";
+import { ACCOUNT_USE_STORE_KEY_LIST } from "../../canon/account-use.js";
 import type { OwnerBillingSetting } from "../../canon/owner-billing.js";
 import { ROUTING_KINDS } from "../../canon/routing-kinds.js";
 import { normalizeRouterUpstreamRootUrl, readRouterPanelMeta } from "../../gateway/router-panel/config.js";

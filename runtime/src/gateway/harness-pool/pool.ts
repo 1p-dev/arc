@@ -482,6 +482,10 @@ function readHarnessListedAndPool(params: {
         if (!cred || cred.type === "machine") {
           continue;
         }
+        // An account off in Arc is never served, pinned or not (Use in Arc, T-1206).
+        if (accountUseRefusal(store, profileId)) {
+          continue;
+        }
         if (normalizeProviderIdForAuth(cred.provider) !== targetProvider) {
           continue;
         }
@@ -515,6 +519,7 @@ function readHarnessListedAndPool(params: {
       store,
     ).filter(
       (profileId) =>
+        !accountUseRefusal(store, profileId) &&
         (ownChat || agentsMayUseAccount(store, profileId)) &&
         (!pinnedAccounts || pinnedAccounts.includes(profileId)) &&
         servesTurn(profileId),

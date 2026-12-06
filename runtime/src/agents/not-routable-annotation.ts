@@ -29,14 +29,21 @@ export type NotRoutableAnnotation =
    * The provider's accounts are all kept out. `needsOk`: the operator allowed the model, but those accounts bill and
    * were never allowed for chat, so it waits for the operator's OK (canon `resolveRowRoutability`).
    */
-  | { level: "account"; reason: NotRoutableReason; needsOk?: true; needsOkAccount?: string }
+  | {
+      level: "account";
+      reason: NotRoutableReason;
+      needsOk?: true;
+      needsOkAccount?: string;
+      /** Every account that serves it is off in Arc (Use in Arc, T-1206): never served, picked or not. */
+      notUsedInArc?: true;
+    }
   /** The model is in the Not routable list on Agent Models. */
   | { level: "model"; reason: ModelNotRoutableReason };
 
 /** The verdict for a provider's models, or, given a model id, for that model on it. */
 export type NotRoutableLookup = (provider: string, modelId?: string) => NotRoutableAnnotation | undefined;
 
-type AccountAnswer = { reason: NotRoutableReason; canBill: boolean; needsOkAccount?: string };
+type AccountAnswer = { reason: NotRoutableReason; canBill: boolean; needsOkAccount?: string; notUsedInArc?: true };
 
 export function collectNotRoutableAnnotations(params?: { agentDir?: string; now?: number }): NotRoutableLookup {
   let accountFor: (provider: string, modelId?: string) => AccountAnswer | undefined = () => undefined;
@@ -68,7 +75,12 @@ export function collectNotRoutableAnnotations(params?: { agentDir?: string; now?
         const okAccount = needsOkAccountOf(store, answer, modelId);
         annotation = answer.routable
           ? undefined
-          : { reason: answer.reason, canBill: answer.canBill, ...(okAccount ? { needsOkAccount: okAccount } : {}) };
+          : {
+              reason: answer.reason,
+              canBill: answer.canBill,
+              ...(okAccount ? { needsOkAccount: okAccount } : {}),
+              ...(answer.notUsedInArc ? { notUsedInArc: true as const } : {}),
+            };
       } catch {
         annotation = undefined;
       }
@@ -88,6 +100,9 @@ export function collectNotRoutableAnnotations(params?: { agentDir?: string; now?
       allowedModels,
       blockedModels: notRoutableModels,
     });
+    if (account?.notUsedInArc) {
+      return { level: "account", reason: account.reason, notUsedInArc: true };
+    }
     if (verdict.routable) {
       return undefined;
     }
