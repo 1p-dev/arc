@@ -28,6 +28,9 @@ const OFF_IN_ARC_MODEL: ModelChoice = {
   verdict: {
     pickable: false,
     enabled: false,
+    automatic: false,
+    canBill: false,
+    billingPhrase: "in_your_plan",
     reason: "not_used_in_arc",
     explanation: "Not used in Arc",
   },
@@ -41,7 +44,11 @@ const ACTIVE_CLAUDE_MODEL: ModelChoice = {
   verdict: {
     pickable: true,
     enabled: true,
+    automatic: true,
+    canBill: false,
+    billingPhrase: "in_your_plan",
     reason: "ok",
+    explanation: "",
   },
 };
 
@@ -67,7 +74,15 @@ describe("Use in Arc across pickers, routing, lists, pools, tiles, and harnesses
       ...ACTIVE_CLAUDE_MODEL,
       id: "claude-haiku-4-5",
       name: "Claude Haiku 4.5",
-      verdict: { pickable: true, enabled: false, reason: "model_ignored" },
+      verdict: {
+        pickable: true,
+        enabled: false,
+        automatic: false,
+        canBill: false,
+        billingPhrase: "in_your_plan",
+        reason: "model_ignored",
+        explanation: "You've ignored Claude Haiku 4.5",
+      },
     };
     const facts = modelRowFacts(ignoredModel, {
       effectiveModel: null,
@@ -184,7 +199,15 @@ describe("Use in Arc across pickers, routing, lists, pools, tiles, and harnesses
         provider: "google-antigravity",
         name: "Gemini 3 Pro",
         usable: false,
-        verdict: { pickable: false, enabled: false, reason: "not_used_in_arc" },
+        verdict: {
+          pickable: false,
+          enabled: false,
+          automatic: false,
+          canBill: false,
+          billingPhrase: "in_your_plan",
+          reason: "not_used_in_arc",
+          explanation: "Not used in Arc",
+        },
         placed: false,
       }),
     ).toBe(false);
@@ -193,18 +216,15 @@ describe("Use in Arc across pickers, routing, lists, pools, tiles, and harnesses
       headerChipTileState(
         {
           key: "google-antigravity:via:cliproxy:a2",
-          provider: "google-antigravity",
+          providerId: "google-antigravity",
           profileId: "google-antigravity:via:cliproxy:a2",
-          displayName: "D1",
-          windows: [],
-        } as never,
-        {
+          label: "D1",
           account: {
             provider: "google-antigravity",
             uses: { arc: { allowed: false, default: "off" } },
           },
-          now: Date.now(),
-        },
+        } as never,
+        null,
       ),
     ).toEqual({ kind: "not-used-in-arc" });
 

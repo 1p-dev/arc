@@ -56,7 +56,6 @@ describe("Account Detail modal — Use in Arc, capabilities, training, and route
       accountUses: uses,
       training,
       usedFor: {
-        profileId: "anthropic:d1",
         accountName: "D1",
         answer: {
           profileId: "anthropic:d1",
@@ -131,11 +130,9 @@ describe("Account Detail modal — Use in Arc, capabilities, training, and route
         providerName: "Claude",
         accountName: "D1",
         notUsedInArc: true,
-        canTest: true,
         onTest: vi.fn(),
       },
       usedFor: {
-        profileId: "anthropic:d1",
         accountName: "D1",
         answer: {
           profileId: "anthropic:d1",

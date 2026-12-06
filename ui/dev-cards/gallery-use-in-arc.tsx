@@ -270,7 +270,7 @@ const ROUTING_MODELS: ModelChoice[] = [
     provider: "anthropic",
     connected: true,
     billing: "in_your_plan",
-    verdict: { pickable: true, enabled: true, reason: "ok" },
+    verdict: { pickable: true, enabled: true, automatic: true, canBill: false, billingPhrase: "in_your_plan", reason: "ok", explanation: "" },
   },
   {
     id: "claude-haiku-4-5",
@@ -278,7 +278,7 @@ const ROUTING_MODELS: ModelChoice[] = [
     provider: "anthropic",
     connected: true,
     billing: "in_your_plan",
-    verdict: { pickable: true, enabled: true, reason: "ok" },
+    verdict: { pickable: true, enabled: true, automatic: true, canBill: false, billingPhrase: "in_your_plan", reason: "ok", explanation: "" },
   },
   {
     id: "gemini-3-pro",
@@ -286,7 +286,7 @@ const ROUTING_MODELS: ModelChoice[] = [
     provider: "google-antigravity",
     connected: true,
     billing: "in_your_plan",
-    verdict: { pickable: false, enabled: false, reason: "not_used_in_arc", explanation: "Not used in Arc" },
+    verdict: { pickable: false, enabled: false, automatic: false, canBill: false, billingPhrase: "in_your_plan", reason: "not_used_in_arc", explanation: "Not used in Arc" },
   },
 ];
 
