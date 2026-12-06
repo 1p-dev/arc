@@ -1,5 +1,7 @@
 import fs from "node:fs/promises";
 import { withHarnessTurnOrigin } from "../../acp/control-plane/harness-turn-origin.js";
+import { withSessionPassOnMark } from "../../agents/tools/policy/inside-session.js";
+import { turnUseContext } from "../../sessions/turn-use-context.js";
 import { getAcpSessionManager } from "../../acp/control-plane/manager.js";
 import type { AcpTurnAttachment } from "../../acp/control-plane/manager.types.js";
 import { steerIntoHarnessTurn } from "../../acp/harness-steer.js";
@@ -302,6 +304,8 @@ export async function tryDispatchAcpReply(params: {
     // An account whose "Let my agents use it" switch is off takes only a person's own chat (A-1127-11).
     const turnEntry = params.ctx.InputProvenance ? { inputProvenance: params.ctx.InputProvenance } : {};
     const personsOwnChat = isPersonsOwnChatTurn(turnOrigin, turnEntry);
+    // What the turn is for the accounts its harness's pool may use (unattended, from outside; T-1206).
+    const useContext = turnUseContext(withSessionPassOnMark(turnOrigin, sessionKey), turnEntry);
     const agentUseRefusal = await harnessAgentUseRefusal({ sessionKey, origin: turnOrigin, ...turnEntry });
     if (agentUseRefusal) {
       throw new Error(agentUseRefusal);
@@ -414,7 +418,7 @@ export async function tryDispatchAcpReply(params: {
               : {}),
           },
           turnOrigin,
-          { personsOwnChat },
+          { personsOwnChat, useContext },
         ),
       );
     } finally {

@@ -7,7 +7,10 @@
 // The orphaned near-duplicate that used to sit at src/agents/agent-command.ts
 // is gone; its history is under that path if you need it.
 // See engram: 2026-06-01-two-agent-command-implementations.
+import { readTurnUseContextOfRun } from "../agents/turn-use-context-of-run.js";
 import { withHarnessTurnOrigin } from "../acp/control-plane/harness-turn-origin.js";
+import { withSessionPassOnMark } from "../agents/tools/policy/inside-session.js";
+import { turnUseContext } from "../sessions/turn-use-context.js";
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { harnessResumeOf, harnessResumeStillDue, type HarnessResumeOf } from "../acp/harness-heartbeat.js";
 import { buildHarnessInputText } from "../acp/harness-input-text.js";
@@ -1536,6 +1539,11 @@ async function agentCommandInternalAdmitted(
           ...(resumesOwnChatTurn ? { resumesOwnChatTurn } : {}),
         };
         const personsOwnChat = isPersonsOwnChatTurn(turnOrigin, turnEntry);
+        // What the turn is for the accounts its harness's pool may use (unattended, from outside; T-1206).
+        const useContext = turnUseContext(withSessionPassOnMark(turnOrigin, sessionKey), {
+          ...turnEntry,
+          trigger: "user",
+        });
         const agentUseRefusal = await harnessAgentUseRefusal({ sessionKey, origin: turnOrigin, ...turnEntry });
         if (agentUseRefusal) {
           throw new Error(agentUseRefusal);
@@ -1636,7 +1644,7 @@ async function agentCommandInternalAdmitted(
               },
             },
             turnOrigin,
-            { personsOwnChat },
+            { personsOwnChat, useContext },
           ),
         );
         sessionEntry = turnTranscript.sessionEntry;
@@ -2781,6 +2789,19 @@ async function agentCommandInternalAdmitted(
         // skipped (ignored by you, switched off by you, flagged) leads the
         // runtime walk's own skips and failures.
         priorTrace: routeDroppedTraceSteps(route.dropped),
+        // What the turn is for the accounts it may use (T-1206), read as the run reads it, so the walk passes over a
+        // model whose accounts are all switched off for it.
+        turnContext: readTurnUseContextOfRun({
+          sessionKey,
+          inputProvenance: opts.inputProvenance,
+          inputSystemEntry: opts.inputSystemEntry,
+          inputSystemEntries: opts.inputSystemEntries,
+          trigger: "user",
+          senderIsOwner: opts.senderIsOwner,
+          ownerAuthoritySource: opts.ownerAuthoritySource,
+          messageChannel,
+          ...(isTelephonyRoutingScope(runContext.routing?.scope) ? { telephonyTurn: true } : {}),
+        }),
         // Same decision runAgentAttempt makes per attempt, asked once up front
         // so the chain can drop a candidate that cannot carry this run's tools.
         // Pure function of opts, so the two can never disagree.

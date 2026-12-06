@@ -5,6 +5,7 @@ import {
   resolveAgentWorkspaceDir,
   resolveDefaultAgentId,
 } from "../../agents/agent-scope.js";
+import { turnUseContext } from "../../sessions/turn-use-context.js";
 import { resolvePayerAffinityProfiles } from "../../agents/auth-profiles/payer-affinity.js";
 import { resolveProviderScopedAuthProfile } from "../../agents/auth-profiles/provider-scope.js";
 import { resolveSessionAuthProfileOverride } from "../../agents/auth-profiles/session-override.js";
@@ -762,6 +763,16 @@ export async function runCronIsolatedAgentTurn(params: {
         ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
         runId: cronSession.sessionEntry.sessionId,
         agentDir,
+        // What the fire is for the accounts it may use (T-1206): unattended always, and from outside when its stamp is
+        // (a webhook's, a contact's job). The run reads it again from its whole origin, never wider than this.
+        turnContext: turnUseContext(
+          {
+            origin:
+              params.messageOrigin ?? params.job.payload.origin ?? scheduledRunOrigin(params.job, params.cfg) ?? "cron",
+            passedOn: false,
+          },
+          { trigger: "cron" },
+        ),
         ...(authProfileId && authProfileIdSource === "user" ? { namedProfileId: authProfileId } : {}),
         // The route asked as this fire gives the chain: a rule for scheduled
         // jobs or the agent's own models. When the route chose the first model

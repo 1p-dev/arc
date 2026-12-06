@@ -1,4 +1,5 @@
 import { resolveAgentDir, resolveDefaultAgentId } from "../../agents/agent-scope.js";
+import { turnUseContext } from "../../sessions/turn-use-context.js";
 import { resolveCompactionAccount } from "../../agents/compaction-account.js";
 import { liveSessionCompactionDeps, requestSessionCompaction } from "../../agents/compaction-request.js";
 import { isNeedlessCompactionSkip } from "../../agents/compaction-status.js";
@@ -107,10 +108,8 @@ export const handleCompactCommand: CommandHandler = async (params) => {
           ctx: params.ctx,
           sender: params.command,
         });
-        const personsOwnChat = isPersonsOwnChatTurn(
-          turnOrigin,
-          params.ctx.InputProvenance ? { inputProvenance: params.ctx.InputProvenance } : {},
-        );
+        const turnEntry = params.ctx.InputProvenance ? { inputProvenance: params.ctx.InputProvenance } : {};
+        const personsOwnChat = isPersonsOwnChatTurn(turnOrigin, turnEntry);
         const activePoolId = resolveActivePoolForContext({
           sessionPoolId: sessionEntry.poolId,
           sessionPoolAssignedBy: sessionEntry.poolAssignedBy,
@@ -124,6 +123,8 @@ export const handleCompactCommand: CommandHandler = async (params) => {
           agentDir,
           personsOwnChat,
           poolId: activePoolId,
+          // What the turn asking is, for the accounts it may use (T-1206).
+          turnContext: turnUseContext(turnOrigin, turnEntry),
         });
         if ("skip" in account) {
           logVerbose(`Skipping /compact separate compactor: reason=${account.skip} episode=${episodeId}`);

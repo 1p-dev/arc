@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { readTurnUseContextOfRun } from "../../agents/turn-use-context-of-run.js";
 import { hasOutboundReplyContent, resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-payload";
 import { resolveRunModelFallbacksOverride } from "../../agents/agent-scope.js";
 import { resolveBootstrapWarningSignaturesSeen } from "../../agents/bootstrap-budget.js";
@@ -279,6 +280,15 @@ export function createFollowupRunner(params: {
             ? { primaryAllowedProfileIds: queued.run.primaryAllowedProfileIds }
             : {}),
           ...(queued.run.poolId ? { poolId: queued.run.poolId } : {}),
+          // What the turn is for the accounts it may use (T-1206), from the facts its run reads.
+          turnContext: readTurnUseContextOfRun({
+            sessionKey: queued.run.sessionKey,
+            trigger: "user",
+            messageChannel: queued.originatingChannel ?? undefined,
+            messageProvider: queued.run.messageProvider,
+            senderIsOwner: queued.run.senderIsOwner,
+            ownerAuthoritySource: queued.run.ownerAuthoritySource,
+          }),
           runId,
           agentDir: queued.run.agentDir,
           includeFallbackTransition: true,

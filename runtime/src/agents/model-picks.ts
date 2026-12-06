@@ -28,7 +28,9 @@ import { curatedPicksForNeed, curatedProviderAccount, type RankedModelNeed } fro
 import type { PlayerOneConfig } from "../config/config.js";
 import { accountPlanZeroesCost } from "./account-plan-predicate.js";
 import { accountOwnerBillingSetting } from "./auth-profiles/owner-billing-read.js";
+import { accountUseRefusal } from "./auth-profiles/account-use.js";
 import { ensureAuthProfileStore } from "./auth-profiles/store.js";
+import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { splitTrailingAuthProfile } from "./model-ref-profile.js";
 import { normalizeProviderId } from "./provider-id.js";
 import { isSubscriptionServedByStore } from "./subscription-served.js";
@@ -193,7 +195,10 @@ export function pickFor(
   const account = { ...params.account, provider: normalizeProviderId(params.account.provider) };
   const usable = params.usable ?? (() => true);
   const routable = params.routable ?? (() => true);
-  const barred = curatedProviderAccount(account.provider)?.unattended === false;
+  // The provider's terms, and for a job no person watches, the account's own "Unattended work" switch (T-1206).
+  const providerBarred = curatedProviderAccount(account.provider)?.unattended === false;
+  const switchedOff = !params.attended && accountUnattendedSwitchedOff(account.profileId);
+  const barred = providerBarred || switchedOff;
   // The account's rows that clear the need and can serve here, then those the rule lets run by themselves.
   const graded: NeedPickEntry[] = barred
     ? []
@@ -223,7 +228,9 @@ export function pickFor(
     return { ...first, need, account, fallbacks: rest.slice(0, NEED_CHAIN_CAP - 1), source: "catalogue" };
   }
 
-  const why = barred
+  const why = switchedOff && !providerBarred
+    ? `this ${account.provider} account's "Unattended work" switch is off`
+    : barred
     ? `${account.provider}'s terms don't allow background use`
     : graded.length > 0
       ? `none of ${account.provider}'s models for the ${need} need is used automatically on this account`
@@ -245,10 +252,28 @@ export function pickFor(
 
 /**
  * Whether a job may run on this account at all: an attended one may, and so
- * may an unattended one unless the provider's terms rule out background use.
+ * may an unattended one unless the provider's terms rule out background use
+ * or the account's own "Unattended work" switch is off (T-1206).
  */
-export function accountAllowsJob(provider: string, attended: boolean): boolean {
-  return attended || curatedProviderAccount(normalizeProviderId(provider))?.unattended !== false;
+export function accountAllowsJob(provider: string, attended: boolean, profileId?: string): boolean {
+  return (
+    attended ||
+    (curatedProviderAccount(normalizeProviderId(provider))?.unattended !== false &&
+      !accountUnattendedSwitchedOff(profileId))
+  );
+}
+
+/** Whether the account named is switched off for unattended work (`accountUse`, step 2's reader); none named: no. */
+function accountUnattendedSwitchedOff(profileId: string | undefined): boolean {
+  const id = profileId?.trim();
+  if (!id) {
+    return false;
+  }
+  const store = authProfileStore();
+  if (!store.profiles) {
+    return false;
+  }
+  return accountUseRefusal(store as AuthProfileStore, id, { unattended: true }) === "not_for_unattended";
 }
 
 /** The cheapest pick for a job on this account (`pickFor("cheap", ...)`). */
