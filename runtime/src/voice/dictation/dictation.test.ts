@@ -14,6 +14,7 @@ import {
   pushDictationAudio,
   startDictationSession,
   stopDictationSession,
+  type DictationManagerDeps,
 } from "./sessions.js";
 import type { DictationEventPayload, LiveSttConnectParams, LiveSttSession } from "./types.js";
 
@@ -239,6 +240,40 @@ describe("live STT provider adapters", () => {
     expect(r2.finals).toEqual([t2Full]);
     // Trailing 24-char segment already at end of 181-char utterance must not re-appear as interim.
     expect(r2.interims).not.toContain(t2Tail);
+
+    // F2 (PX3): empty speech_final flushes pending segment_finals as an utterance boundary without losing them.
+    expect(parseXaiSttMessage({ transcript: "", is_final: true, speech_final: true })).toEqual({
+      kind: "utterance_final",
+      text: "",
+    });
+    const rEmptyBoundary = await runXai([
+      { transcript: "Hello there.", is_final: true, speech_final: false },
+      { transcript: "", is_final: true, speech_final: true },
+      { transcript: "Second one.", is_final: true, speech_final: true },
+    ]);
+    expect(rEmptyBoundary.finals).toEqual(["Hello there.", "Second one."]);
+
+    // F3 (PX4 & PX5): interims clear lastUtteranceFinalNorm, and suffix match requires a word boundary.
+    const rRepeatAfterInterim = await runXai([
+      { transcript: "Okay.", is_final: true, speech_final: true },
+      { transcript: "Ok", is_final: false },
+      { transcript: "Okay.", is_final: true, speech_final: false },
+    ]);
+    expect(rRepeatAfterInterim.interims.at(-1)).toBe("Okay.");
+
+    const rCharSuffix = await runXai([
+      { transcript: "Come home.", is_final: true, speech_final: true },
+      { transcript: "me", is_final: false },
+      { transcript: "me.", is_final: true, speech_final: false },
+    ]);
+    expect(rCharSuffix.interims.at(-1)).toBe("me.");
+
+    // Character suffix even with NO interim (same ms) must NOT drop "me." after "Come home.".
+    const rCharSuffixNoInterim = await runXai([
+      { transcript: "Come home.", is_final: true, speech_final: true },
+      { transcript: "me.", is_final: true, speech_final: false },
+    ]);
+    expect(rCharSuffixNoInterim.interims.at(-1)).toBe("me.");
   });
 
   it("configures OpenAI GA transcription session, resamples 16k -> 24k PCM, and emits deltas/finals", async () => {
@@ -327,8 +362,11 @@ describe("live STT provider adapters", () => {
     sock.emit("message", Buffer.from(JSON.stringify({ message_type: "committed_transcript", text: "good morning" })));
     // Back-to-back committed_transcript_with_timestamps with same text must not double-emit.
     sock.emit("message", Buffer.from(JSON.stringify({ message_type: "committed_transcript_with_timestamps", text: "good morning" })));
+    // F4 (PE1): two real committed_transcript repeats ("Yes." [0.8 s VAD] "Yes.") MUST both be emitted.
+    sock.emit("message", Buffer.from(JSON.stringify({ message_type: "committed_transcript", text: "Yes." })));
+    sock.emit("message", Buffer.from(JSON.stringify({ message_type: "committed_transcript", text: "Yes." })));
     expect(interims).toEqual(["good morn"]);
-    expect(finals).toEqual(["good morning"]);
+    expect(finals).toEqual(["good morning", "Yes.", "Yes."]);
     session.close();
   });
 });
@@ -603,6 +641,184 @@ describe("dictation session lifecycle & spend safety", () => {
     expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ provider: "elevenlabs" }));
     expect(seenContext).toBeUndefined();
     closeDictationSessionsForConn("conn-no-ctx");
+    expect(activeDictationSessionCount()).toBe(0);
+  });
+
+  it("reports reason=stopped on normal Stop when xAI closes after audio.done, and upstream_closed only on unexpected drop (F5)", async () => {
+    const makeDeps = (sock: FakeSocket): DictationManagerDeps => ({
+      resolveLanguage: () => "en",
+      stopFlushTimeoutMs: 50,
+      createLiveSession: (p) => new XaiLiveSttSession(p, () => sock as unknown as WebSocket),
+      routing: {
+        connectedProviders: () => ["xai"],
+        resolveListeningCandidates: () => [
+          { provider: "xai", model: "grok-voice-transcribe-2.0", allowed: true },
+        ],
+        resolveCallConnections: async () => ({
+          stt: { provider: "xai", apiKey: "k", profileId: "xai:default" }, // secret-scan-ok: unit-test dummy
+        }),
+        resolveTranscriptionChain: () => [],
+      },
+    });
+
+    // Case 1: Normal Stop -> commit sends audio.done, xAI closes socket -> flushes held segment + reason="stopped"
+    const sock1 = new FakeSocket();
+    const events1: DictationEventPayload[] = [];
+    const p1 = startDictationSession({ connId: "conn-f5-stop", cfg: {}, emit: (e) => events1.push(e) }, makeDeps(sock1));
+    await new Promise((r) => setTimeout(r, 5));
+    sock1.emit("open");
+    const started1 = await p1;
+    sock1.emit("message", Buffer.from(JSON.stringify({ transcript: "Held before stop.", is_final: true, speech_final: false })));
+    const stopPromise = stopDictationSession({ connId: "conn-f5-stop", dictationId: started1.dictationId }, { stopFlushTimeoutMs: 200 });
+    // Simulate xAI closing its socket right after receiving audio.done
+    sock1.emit("close");
+    await stopPromise;
+    expect(events1.filter((e) => e.kind === "final").map((e) => (e.kind === "final" ? e.text : ""))).toEqual([
+      "Held before stop.",
+    ]);
+    expect(events1.find((e) => e.kind === "closed")).toEqual({
+      dictationId: started1.dictationId,
+      kind: "closed",
+      reason: "stopped",
+    });
+
+    // Case 2: Unexpected provider drop BEFORE Stop -> flushes held segment + reason="upstream_closed"
+    const sock2 = new FakeSocket();
+    const events2: DictationEventPayload[] = [];
+    const p2 = startDictationSession({ connId: "conn-f5-drop", cfg: {}, emit: (e) => events2.push(e) }, makeDeps(sock2));
+    await new Promise((r) => setTimeout(r, 5));
+    sock2.emit("open");
+    const started2 = await p2;
+    sock2.emit("message", Buffer.from(JSON.stringify({ transcript: "Held before drop.", is_final: true, speech_final: false })));
+    sock2.emit("close");
+    expect(events2.filter((e) => e.kind === "final").map((e) => (e.kind === "final" ? e.text : ""))).toEqual([
+      "Held before drop.",
+    ]);
+    expect(events2.find((e) => e.kind === "closed")).toEqual({
+      dictationId: started2.dictationId,
+      kind: "closed",
+      reason: "upstream_closed",
+    });
+    expect(activeDictationSessionCount()).toBe(0);
+  });
+
+  it("flushes held xAI/OpenAI segments on max_duration cap, stop timeout, and fatal error, but not on cancel (F6)", async () => {
+    const makeXaiDeps = (sock: FakeSocket, overrides: Partial<DictationManagerDeps> = {}): DictationManagerDeps => ({
+      resolveLanguage: () => "en",
+      stopFlushTimeoutMs: 25,
+      createLiveSession: (p) => new XaiLiveSttSession(p, () => sock as unknown as WebSocket),
+      routing: {
+        connectedProviders: () => ["xai"],
+        resolveListeningCandidates: () => [
+          { provider: "xai", model: "grok-voice-transcribe-2.0", allowed: true },
+        ],
+        resolveCallConnections: async () => ({
+          stt: { provider: "xai", apiKey: "k", profileId: "xai:default" }, // secret-scan-ok: unit-test dummy
+        }),
+        resolveTranscriptionChain: () => [],
+      },
+      ...overrides,
+    });
+
+    // 1) 5-min cap with held xAI segments and no utterance_final -> emits final BEFORE closed(max_duration)
+    const sockCap = new FakeSocket();
+    const eventsCap: DictationEventPayload[] = [];
+    const pCap = startDictationSession(
+      { connId: "conn-f6-cap", cfg: {}, emit: (e) => eventsCap.push(e) },
+      makeXaiDeps(sockCap, { maxDurationMs: 40, stopFlushTimeoutMs: 20 }),
+    );
+    await new Promise((r) => setTimeout(r, 5));
+    sockCap.emit("open");
+    await pCap;
+    sockCap.emit("message", Buffer.from(JSON.stringify({ transcript: "First half of five min.", is_final: true, speech_final: false })));
+    sockCap.emit("message", Buffer.from(JSON.stringify({ transcript: "Second half held.", is_final: true, speech_final: false })));
+    await new Promise((r) => setTimeout(r, 120));
+    const capKinds = eventsCap.map((e) => e.kind);
+    expect(capKinds.indexOf("final")).toBeGreaterThan(-1);
+    expect(capKinds.indexOf("final")).toBeLessThan(capKinds.indexOf("closed"));
+    expect(eventsCap.filter((e) => e.kind === "final").map((e) => (e.kind === "final" ? e.text : ""))).toEqual([
+      "First half of five min. Second half held.",
+    ]);
+    expect(eventsCap.find((e) => e.kind === "closed")).toMatchObject({ reason: "max_duration" });
+
+    // 2) Stop timeout (upstream never responds to audio.done) -> flushes held segments BEFORE closed(stopped)
+    const sockTimeout = new FakeSocket();
+    const eventsTimeout: DictationEventPayload[] = [];
+    const pTimeout = startDictationSession(
+      { connId: "conn-f6-timeout", cfg: {}, emit: (e) => eventsTimeout.push(e) },
+      makeXaiDeps(sockTimeout, { stopFlushTimeoutMs: 20 }),
+    );
+    await new Promise((r) => setTimeout(r, 5));
+    sockTimeout.emit("open");
+    const startedTimeout = await pTimeout;
+    sockTimeout.emit("message", Buffer.from(JSON.stringify({ transcript: "Held on stop timeout.", is_final: true, speech_final: false })));
+    await stopDictationSession({ connId: "conn-f6-timeout", dictationId: startedTimeout.dictationId }, { stopFlushTimeoutMs: 20 });
+    expect(eventsTimeout.filter((e) => e.kind === "final").map((e) => (e.kind === "final" ? e.text : ""))).toEqual([
+      "Held on stop timeout.",
+    ]);
+    expect(eventsTimeout.find((e) => e.kind === "closed")).toMatchObject({ reason: "stopped" });
+
+    // 3) Fatal error -> flushes held segments BEFORE closed(upstream_closed)
+    const sockErr = new FakeSocket();
+    const eventsErr: DictationEventPayload[] = [];
+    const pErr = startDictationSession(
+      { connId: "conn-f6-err", cfg: {}, emit: (e) => eventsErr.push(e) },
+      makeXaiDeps(sockErr),
+    );
+    await new Promise((r) => setTimeout(r, 5));
+    sockErr.emit("open");
+    await pErr;
+    sockErr.emit("message", Buffer.from(JSON.stringify({ transcript: "Held before fatal.", is_final: true, speech_final: false })));
+    sockErr.emit("error", new Error("network reset"));
+    expect(eventsErr.filter((e) => e.kind === "final").map((e) => (e.kind === "final" ? e.text : ""))).toEqual([
+      "Held before fatal.",
+    ]);
+    expect(eventsErr.find((e) => e.kind === "closed")).toMatchObject({ reason: "upstream_closed" });
+
+    // 4) Cancel -> emits NO final
+    const sockCancel = new FakeSocket();
+    const eventsCancel: DictationEventPayload[] = [];
+    const pCancel = startDictationSession(
+      { connId: "conn-f6-cancel", cfg: {}, emit: (e) => eventsCancel.push(e) },
+      makeXaiDeps(sockCancel),
+    );
+    await new Promise((r) => setTimeout(r, 5));
+    sockCancel.emit("open");
+    const startedCancel = await pCancel;
+    sockCancel.emit("message", Buffer.from(JSON.stringify({ transcript: "Should be discarded.", is_final: true, speech_final: false })));
+    cancelDictationSession({ connId: "conn-f6-cancel", dictationId: startedCancel.dictationId });
+    expect(eventsCancel.filter((e) => e.kind === "final")).toEqual([]);
+    expect(eventsCancel.find((e) => e.kind === "closed")).toMatchObject({ reason: "cancelled" });
+
+    // 5) OpenAI flushPending flushes pendingInterim on stop timeout
+    const sockOai = new FakeSocket();
+    const eventsOai: DictationEventPayload[] = [];
+    const pOai = startDictationSession(
+      { connId: "conn-f6-oai", cfg: {}, emit: (e) => eventsOai.push(e) },
+      {
+        resolveLanguage: () => "en",
+        stopFlushTimeoutMs: 20,
+        createLiveSession: (p) => new OpenAiLiveSttSession(p, () => sockOai as unknown as WebSocket),
+        routing: {
+          connectedProviders: () => ["openai"],
+          resolveListeningCandidates: () => [
+            { provider: "openai", model: "gpt-transcribe", allowed: true },
+          ],
+          resolveCallConnections: async () => ({
+            stt: { provider: "openai", apiKey: "k", profileId: "openai:default" }, // secret-scan-ok: unit-test dummy
+          }),
+          resolveTranscriptionChain: () => [],
+        },
+      },
+    );
+    await new Promise((r) => setTimeout(r, 5));
+    sockOai.emit("open");
+    const startedOai = await pOai;
+    sockOai.emit("message", Buffer.from(JSON.stringify({ type: "conversation.item.input_audio_transcription.delta", delta: "OpenAI held draft" })));
+    await stopDictationSession({ connId: "conn-f6-oai", dictationId: startedOai.dictationId }, { stopFlushTimeoutMs: 20 });
+    expect(eventsOai.filter((e) => e.kind === "final").map((e) => (e.kind === "final" ? e.text : ""))).toEqual([
+      "OpenAI held draft",
+    ]);
     expect(activeDictationSessionCount()).toBe(0);
   });
 });

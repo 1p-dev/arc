@@ -75,6 +75,8 @@ export interface UseLiveDictationOptions {
   onTabHiddenStop?: () => void;
   /** Called when a rearmed hands-free take sees no speech for 8 s and stops itself. */
   onRearmIdleStop?: () => void;
+  /** Called when dictation stops due to the 5-minute max_duration limit so the composer shows a clear notice. */
+  onMaxDurationStop?: () => void;
   /** Optional context seeding seam (left empty for now; wired in future round). */
   getContext?: () => DictationContext | undefined;
 }
@@ -485,6 +487,9 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
             }
             void teardownLocal();
             resetToIdle();
+            if (event.reason === "max_duration") {
+              optionsRef.current.onMaxDurationStop?.();
+            }
             if (notice) toast.info(notice);
           }
         }
@@ -550,6 +555,7 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
       const capMs = Math.max(10_000, started.maxDurationMs || DEFAULT_MAX_DURATION_MS);
       maxDurationTimerRef.current = setTimeout(() => {
         if (phaseRef.current === "listening") {
+          optionsRef.current.onMaxDurationStop?.();
           void finishStop({
             reasonToast: "Dictation reached the 5-minute limit — your text is kept.",
           });

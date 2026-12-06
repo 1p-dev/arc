@@ -173,6 +173,7 @@ describe("voice settings persistence", () => {
     expect(settings.autoSubmitEnabled).toBe(true);
     expect(settings.autoSubmitSensitivity).toBe("patient");
     expect(settings.continueListeningEnabled).toBe(true);
+    expect(settings.pauseAfterHandsFreeTurns).toBe(false);
     expect(settings.recordingInputDeviceId).toBe("usb-mic-42");
     expect(settings.voiceShortcut).toEqual(savedShortcut);
     expect(screen.queryByText("Advanced")).not.toBeInTheDocument();

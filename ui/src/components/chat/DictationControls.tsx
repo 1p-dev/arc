@@ -142,7 +142,10 @@ export function DictationVuPill({
       data-testid="dictation-vu-pill"
       data-dictation-phase={phase}
       className={cn(
-        "inline-flex shrink-0 items-center rounded-full border border-border bg-muted text-foreground animate-in fade-in-0 slide-in-from-right-2 duration-200 ease-out motion-reduce:animate-none",
+        "inline-flex shrink-0 items-center rounded-full border text-foreground animate-in fade-in-0 slide-in-from-right-2 duration-200 ease-out motion-reduce:animate-none",
+        continueListeningActive
+          ? "border-destructive/40 bg-destructive/[0.08] dark:border-destructive/50 dark:bg-destructive/15"
+          : "border-border bg-muted",
         phone ? "h-10 gap-1.5 px-1.5" : "h-8 gap-1.5 px-1",
       )}
     >
@@ -196,12 +199,12 @@ export function DictationVuPill({
               <>
                 <Repeat2
                   data-testid="dictation-loop-indicator"
-                  className="h-3 w-3 shrink-0 text-primary"
+                  className="h-3 w-3 shrink-0 text-destructive"
                   aria-label="Continue listening active"
                 />
                 <span
                   data-testid="dictation-listening-label"
-                  className="text-xs font-medium leading-none text-foreground"
+                  className="text-xs font-medium leading-none text-destructive"
                 >
                   Listening
                 </span>
@@ -239,6 +242,8 @@ export interface DictationMicButtonProps {
   mode: ComposerMicMode;
   phone: boolean;
   disabled?: boolean;
+  /** True when Continue listening is enabled, showing an accented resting state with a loop mark. */
+  continueListeningEnabled?: boolean;
   shortcutLabel?: string | null;
   optionsOpen: boolean;
   onStart: () => void;
@@ -249,6 +254,7 @@ export function DictationMicButton({
   mode,
   phone,
   disabled = false,
+  continueListeningEnabled = false,
   shortcutLabel,
   optionsOpen,
   onStart,
@@ -269,13 +275,22 @@ export function DictationMicButton({
   const isDictate = mode === "dictate";
   const Icon = isDictate ? Mic : AudioLines;
   const actionLabel = isDictate ? "Dictate" : "Send as a voice note";
-  const actionDescription = isDictate
-    ? shortcutLabel
-      ? `Write live into the box as you speak (${shortcutLabel}). Right-click or use the chevron for Voice options.`
-      : "Write live into the box as you speak. Right-click or use the chevron for Voice options."
-    : shortcutLabel
-      ? `Record and attach a voice note (${shortcutLabel}). Right-click or use the chevron for Voice options.`
-      : "Record and attach a voice note. Right-click or use the chevron for Voice options.";
+  const tooltipTitle = continueListeningEnabled ? "Continue listening is on" : actionLabel;
+  const actionDescription = continueListeningEnabled
+    ? isDictate
+      ? shortcutLabel
+        ? `Dictate (${shortcutLabel}) — listens again after every agent reply. Right-click or use the chevron for Voice options.`
+        : "Dictate — listens again after every agent reply. Right-click or use the chevron for Voice options."
+      : shortcutLabel
+        ? `Send as a voice note (${shortcutLabel}) — listens again after every agent reply. Right-click or use the chevron for Voice options.`
+        : "Send as a voice note — listens again after every agent reply. Right-click or use the chevron for Voice options."
+    : isDictate
+      ? shortcutLabel
+        ? `Write live into the box as you speak (${shortcutLabel}). Right-click or use the chevron for Voice options.`
+        : "Write live into the box as you speak. Right-click or use the chevron for Voice options."
+      : shortcutLabel
+        ? `Record and attach a voice note (${shortcutLabel}). Right-click or use the chevron for Voice options.`
+        : "Record and attach a voice note. Right-click or use the chevron for Voice options.";
 
   const handleContextMenu = (e: MouseEvent) => {
     e.preventDefault();
@@ -309,6 +324,7 @@ export function DictationMicButton({
       <button
         type="button"
         data-testid="composer-mic-button"
+        data-continue-listening={continueListeningEnabled ? "on" : "off"}
         disabled={disabled}
         onPointerDown={handlePointerDown}
         onPointerUp={handlePointerUpOrCancel}
@@ -316,10 +332,26 @@ export function DictationMicButton({
         onPointerLeave={handlePointerUpOrCancel}
         onContextMenu={handleContextMenu}
         onClick={handleClick}
-        aria-label={actionLabel}
-        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40"
+        aria-label={continueListeningEnabled ? `${actionLabel} — Continue listening is on` : actionLabel}
+        aria-pressed={continueListeningEnabled}
+        title={tooltipTitle}
+        className={cn(
+          "relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-40",
+          continueListeningEnabled
+            ? "bg-primary/15 text-primary ring-1 ring-inset ring-primary/35 hover:bg-primary/20 dark:bg-primary/20 dark:ring-primary/45"
+            : "text-muted-foreground hover:bg-accent hover:text-foreground",
+        )}
       >
         <Icon className="h-5 w-5" />
+        {continueListeningEnabled ? (
+          <span
+            data-testid="composer-mic-loop-mark"
+            aria-hidden="true"
+            className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm"
+          >
+            <Repeat2 className="h-2.5 w-2.5" strokeWidth={2.5} />
+          </span>
+        ) : null}
       </button>
     );
   }
@@ -327,30 +359,54 @@ export function DictationMicButton({
   return (
     <div
       data-testid="composer-mic-split"
+      data-continue-listening={continueListeningEnabled ? "on" : "off"}
       className={cn(
-        "inline-flex h-8 shrink-0 items-center rounded-full text-muted-foreground transition-colors",
-        optionsOpen ? "bg-accent text-foreground" : "hover:bg-accent/60",
+        "inline-flex h-8 shrink-0 items-center rounded-full transition-colors",
+        continueListeningEnabled
+          ? "bg-primary/15 text-primary ring-1 ring-inset ring-primary/35 hover:bg-primary/20 dark:bg-primary/20 dark:ring-primary/45"
+          : optionsOpen
+            ? "bg-accent text-foreground"
+            : "text-muted-foreground hover:bg-accent/60",
       )}
     >
       <ComposerActionTooltip
-        icon={<Icon className="h-4 w-4" />}
-        title={actionLabel}
+        icon={continueListeningEnabled ? <Repeat2 className="h-4 w-4" /> : <Icon className="h-4 w-4" />}
+        title={tooltipTitle}
         description={actionDescription}
         suppressed={optionsOpen}
       >
         <button
           type="button"
           data-testid="composer-mic-button"
+          data-continue-listening={continueListeningEnabled ? "on" : "off"}
           disabled={disabled}
           onClick={onStart}
           onContextMenu={handleContextMenu}
-          aria-label={actionLabel}
-          className="flex h-8 items-center justify-center rounded-l-full pl-2 pr-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40"
+          aria-label={continueListeningEnabled ? `${actionLabel} — Continue listening is on` : actionLabel}
+          aria-pressed={continueListeningEnabled}
+          title={tooltipTitle}
+          className={cn(
+            "flex h-8 items-center justify-center gap-1 rounded-l-full pl-2 pr-1.5 transition-colors disabled:opacity-40",
+            continueListeningEnabled
+              ? "text-primary hover:bg-primary/15"
+              : "pr-1 text-muted-foreground hover:bg-accent hover:text-foreground",
+          )}
         >
           <Icon className="h-4 w-4" />
+          {continueListeningEnabled ? (
+            <Repeat2
+              data-testid="composer-mic-loop-mark"
+              className="h-3 w-3 shrink-0"
+              strokeWidth={2.25}
+              aria-hidden="true"
+            />
+          ) : null}
         </button>
       </ComposerActionTooltip>
-      <span className="h-3.5 w-px bg-border" aria-hidden="true" />
+      <span
+        className={cn("h-3.5 w-px", continueListeningEnabled ? "bg-primary/30" : "bg-border")}
+        aria-hidden="true"
+      />
       <ComposerActionTooltip
         icon={<ChevronDown className="h-4 w-4" />}
         title="Voice options"
@@ -366,7 +422,12 @@ export function DictationMicButton({
           aria-label="Voice options"
           aria-haspopup="dialog"
           aria-expanded={optionsOpen}
-          className="flex h-8 items-center justify-center rounded-r-full pl-0.5 pr-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40"
+          className={cn(
+            "flex h-8 items-center justify-center rounded-r-full pl-0.5 pr-1.5 transition-colors disabled:opacity-40",
+            continueListeningEnabled
+              ? "text-primary hover:bg-primary/15"
+              : "text-muted-foreground hover:bg-accent hover:text-foreground",
+          )}
         >
           <ChevronDown className="h-3 w-3 opacity-80" />
         </button>

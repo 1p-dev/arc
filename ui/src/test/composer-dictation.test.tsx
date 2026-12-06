@@ -134,9 +134,106 @@ describe("Unified Voice options panel (Row 1 mode switch)", () => {
     expect(screen.getByText("Auto send")).toBeInTheDocument();
     expect(screen.getByText("Pause before sending")).toBeInTheDocument();
   });
+
+  it("renders optional 'Pause after a few hands-free turns' under Continue listening, off by default", () => {
+    const onPauseAfterTurnsChange = vi.fn();
+    render(
+      <VoiceOptionsBody
+        composerMicMode="dictate"
+        onComposerMicModeChange={vi.fn()}
+        speakBackEnabled={false}
+        speakBackPending={false}
+        onSpeakBackChange={vi.fn()}
+        continueListeningEnabled
+        onContinueListeningChange={vi.fn()}
+        pauseAfterHandsFreeTurns={false}
+        onPauseAfterHandsFreeTurnsChange={onPauseAfterTurnsChange}
+        autoSubmitEnabled={false}
+        onAutoSubmitChange={vi.fn()}
+        autoSubmitSensitivity="balanced"
+        onAutoSubmitSensitivityChange={vi.fn()}
+        inputDevices={[]}
+        inputDeviceId=""
+        onInputDeviceChange={vi.fn()}
+      />,
+    );
+
+    const checkbox = screen.getByRole("checkbox", { name: /Pause after a few hands-free turns/i });
+    expect(checkbox).not.toBeChecked();
+    fireEvent.click(checkbox);
+    expect(onPauseAfterTurnsChange).toHaveBeenCalledWith(true);
+  });
 });
 
 describe("DictationMicButton & DictationVuPill", () => {
+  it("distinguishes all three Continue listening states: off at rest, on at rest (accent + loop mark + tooltip), and red while listening", () => {
+    // 1) Continue listening OFF at rest (desktop)
+    const { rerender } = render(
+      <DictationMicButton
+        mode="dictate"
+        phone={false}
+        continueListeningEnabled={false}
+        optionsOpen={false}
+        onStart={vi.fn()}
+        onOpenOptions={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("composer-mic-button")).toHaveAttribute("data-continue-listening", "off");
+    expect(screen.getByTestId("composer-mic-button")).toHaveAttribute("title", "Dictate");
+    expect(screen.queryByTestId("composer-mic-loop-mark")).not.toBeInTheDocument();
+
+    // 2) Continue listening ON at rest (desktop & phone)
+    rerender(
+      <DictationMicButton
+        mode="dictate"
+        phone={false}
+        continueListeningEnabled
+        optionsOpen={false}
+        onStart={vi.fn()}
+        onOpenOptions={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("composer-mic-button")).toHaveAttribute("data-continue-listening", "on");
+    expect(screen.getByTestId("composer-mic-button")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("composer-mic-button")).toHaveAttribute("title", "Continue listening is on");
+    expect(screen.getByTestId("composer-mic-loop-mark")).toBeInTheDocument();
+
+    rerender(
+      <DictationMicButton
+        mode="dictate"
+        phone
+        continueListeningEnabled
+        optionsOpen={false}
+        onStart={vi.fn()}
+        onOpenOptions={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("composer-mic-button")).toHaveAttribute("data-continue-listening", "on");
+    expect(screen.getByTestId("composer-mic-button")).toHaveAttribute("title", "Continue listening is on");
+    expect(screen.getByTestId("composer-mic-loop-mark")).toBeInTheDocument();
+
+    // 3) While actually listening with Continue listening ON -> red pill with loop mark + "Listening"
+    rerender(
+      <DictationVuPill
+        phase="listening"
+        session={{
+          dictationId: "dict-1",
+          mode: "live",
+          provider: "xai",
+          providerName: "xAI",
+          model: "grok-voice-transcribe-2.0",
+        }}
+        phone={false}
+        continueListeningActive
+        sampleLevels={() => 0.3}
+        onCancel={vi.fn()}
+        onStop={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("dictation-vu-pill").className).toContain("border-destructive");
+    expect(screen.getByTestId("dictation-loop-indicator")).toBeInTheDocument();
+    expect(screen.getByTestId("dictation-listening-label")).toHaveTextContent("Listening");
+  });
   it("opens unified Voice options from desktop chevron and right-click, and starts on mic click", () => {
     const onStart = vi.fn();
     const onOpenOptions = vi.fn();
@@ -432,15 +529,20 @@ describe("useLiveDictation lifecycle, Auto send editing pause & spend safety", (
   it("replays all 3 live takes (4514455b, fc330882, 77363078) and guarantees sent text equals box text byte for byte (Auto send & Send button)", async () => {
     vi.useFakeTimers();
 
-    const takes: Array<{ name: string; finals: string[]; expected: string; submitVia: "auto" | "manual" }> = [
+    const takes: Array<{
+      name: string;
+      events: Array<{ kind: "interim" | "final"; text: string }>;
+      expected: string;
+      submitVia: "auto" | "manual";
+    }> = [
       {
         name: "4514455b (Auto send)",
-        finals: [
-          "Hey, okay well, I'm just trying this out.",
-          "And seeing how the voice works.",
-          "Let's check if it will keep up fast,",
-          "auto-send when ready.",
-          "Hey, okay well, I'm just trying this out. And seeing how the voice works. Let's check if it will keep up fast, auto-send when ready.",
+        events: [
+          { kind: "interim", text: "Hey, okay well, I'm just trying this out." },
+          { kind: "interim", text: "Hey, okay well, I'm just trying this out. And seeing how the voice works." },
+          { kind: "interim", text: "Hey, okay well, I'm just trying this out. And seeing how the voice works. Let's check if it will keep up fast," },
+          { kind: "interim", text: "Hey, okay well, I'm just trying this out. And seeing how the voice works. Let's check if it will keep up fast, auto-send when ready." },
+          { kind: "final", text: "Hey, okay well, I'm just trying this out. And seeing how the voice works. Let's check if it will keep up fast, auto-send when ready." },
         ],
         expected:
           "Hey, okay well, I'm just trying this out. And seeing how the voice works. Let's check if it will keep up fast, auto-send when ready.",
@@ -448,28 +550,30 @@ describe("useLiveDictation lifecycle, Auto send editing pause & spend safety", (
       },
       {
         name: "77363078 (Manual Send)",
-        finals: [
-          "I mean, actually showed the text, the last sentence twice.",
-          "Once.",
-          "I mean, actually showed the text, the last sentence twice. Once.",
+        events: [
+          { kind: "interim", text: "I mean, actually showed the text, the last sentence twice." },
+          { kind: "interim", text: "I mean, actually showed the text, the last sentence twice. Once." },
+          { kind: "final", text: "I mean, actually showed the text, the last sentence twice. Once." },
         ],
         expected: "I mean, actually showed the text, the last sentence twice. Once.",
         submitVia: "manual",
       },
       {
-        name: "fc330882 (Auto send with same-ms 181 + 24)",
-        finals: [
-          "Testing the longer take",
-          "with multiple pauses",
-          "Testing the longer take with multiple pauses and checking whether the whole utterance arrives cleanly without repeating chunks across the boundary right at the end of turn",
-          "right at the end of turn",
-          "Now starting a brand new sentence right here ok",
-          "yes",
-          "making sure every single subsequent phrase lands in order with no repetition",
-          "even short pauses",
-          "and medium phrases",
-          "should keep appending cleanly as expected until we end",
-          "and when we finish the whole transcript in the composer matches what was spoken word for ok",
+        name: "fc330882 (Auto send with multi-utterance take)",
+        events: [
+          { kind: "interim", text: "Testing the longer take" },
+          { kind: "interim", text: "Testing the longer take with multiple pauses" },
+          {
+            kind: "final",
+            text: "Testing the longer take with multiple pauses and checking whether the whole utterance arrives cleanly without repeating chunks across the boundary right at the end of turn",
+          },
+          { kind: "final", text: "Now starting a brand new sentence right here ok" },
+          { kind: "final", text: "yes" },
+          { kind: "final", text: "making sure every single subsequent phrase lands in order with no repetition" },
+          { kind: "final", text: "even short pauses" },
+          { kind: "final", text: "and medium phrases" },
+          { kind: "final", text: "should keep appending cleanly as expected until we end" },
+          { kind: "final", text: "and when we finish the whole transcript in the composer matches what was spoken word for ok" },
         ],
         expected:
           "Testing the longer take with multiple pauses and checking whether the whole utterance arrives cleanly without repeating chunks across the boundary right at the end of turn Now starting a brand new sentence right here ok yes making sure every single subsequent phrase lands in order with no repetition even short pauses and medium phrases should keep appending cleanly as expected until we end and when we finish the whole transcript in the composer matches what was spoken word for ok",
@@ -511,8 +615,8 @@ describe("useLiveDictation lifecycle, Auto send editing pause & spend safety", (
       result.current.sampleLevels(bars);
 
       act(() => {
-        for (const f of take.finals) {
-          fake.emitDictation({ dictationId: "dict-1", kind: "final", text: f });
+        for (const evt of take.events) {
+          fake.emitDictation({ dictationId: "dict-1", kind: evt.kind, text: evt.text });
         }
       });
 
@@ -730,7 +834,7 @@ describe("useLiveDictation lifecycle, Auto send editing pause & spend safety", (
         }),
       ).toBe("rearm");
 
-      // After 3 hands-free rounds in a row, loop pauses cleanly
+      // Default (roundCapEnabled=false): loop continues past 3 hands-free rounds
       expect(
         decideHandsFreeRearm({
           enabled: true,
@@ -740,6 +844,32 @@ describe("useLiveDictation lifecycle, Auto send editing pause & spend safety", (
           dictationIdle: true,
           recorderIdle: true,
           handsFreeRoundsCompleted: MAX_HANDS_FREE_ROUNDS,
+          roundCapEnabled: false,
+        }),
+      ).toBe("rearm");
+      expect(
+        decideHandsFreeRearm({
+          enabled: true,
+          sessionActive: true,
+          documentHidden: false,
+          playbackActive: false,
+          dictationIdle: true,
+          recorderIdle: true,
+          handsFreeRoundsCompleted: MAX_HANDS_FREE_ROUNDS + 5,
+        }),
+      ).toBe("rearm");
+
+      // With optional "Pause after a few hands-free turns" enabled, loop pauses at 3
+      expect(
+        decideHandsFreeRearm({
+          enabled: true,
+          sessionActive: true,
+          documentHidden: false,
+          playbackActive: false,
+          dictationIdle: true,
+          recorderIdle: true,
+          handsFreeRoundsCompleted: MAX_HANDS_FREE_ROUNDS,
+          roundCapEnabled: true,
         }),
       ).toBe("pause-cap");
 

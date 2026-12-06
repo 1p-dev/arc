@@ -43,8 +43,8 @@ export class ElevenLabsLiveSttSession implements LiveSttSession {
   private ws: WebSocket | null = null;
   private closed = false;
   private closingByClient = false;
+  private lastEventWasPlainCommitted = false;
   private lastCommittedText = "";
-  private lastCommittedAtMs = 0;
 
   constructor(
     private readonly params: LiveSttConnectParams,
@@ -102,24 +102,29 @@ export class ElevenLabsLiveSttSession implements LiveSttSession {
             message?: string;
           };
           if (msg.message_type === "partial_transcript") {
+            this.lastEventWasPlainCommitted = false;
+            this.lastCommittedText = "";
             const text = (msg.text ?? "").trim();
             if (text) {
               this.params.callbacks.onInterim(text);
             }
-          } else if (
-            msg.message_type === "committed_transcript" ||
-            msg.message_type === "committed_transcript_with_timestamps"
-          ) {
+          } else if (msg.message_type === "committed_transcript") {
             const text = (msg.text ?? "").trim();
             if (text) {
-              const now = Date.now();
-              // ElevenLabs can emit committed_transcript + committed_transcript_with_timestamps
-              // back-to-back for the same committed segment; suppress the duplicate.
-              if (text === this.lastCommittedText && now - this.lastCommittedAtMs < 1_500) {
-                return;
-              }
+              this.lastEventWasPlainCommitted = true;
               this.lastCommittedText = text;
-              this.lastCommittedAtMs = now;
+              this.params.callbacks.onFinal(text);
+            } else {
+              this.lastEventWasPlainCommitted = false;
+              this.lastCommittedText = "";
+            }
+          } else if (msg.message_type === "committed_transcript_with_timestamps") {
+            const text = (msg.text ?? "").trim();
+            const isDuplicateOfPrevious = this.lastEventWasPlainCommitted && text === this.lastCommittedText;
+            this.lastEventWasPlainCommitted = false;
+            this.lastCommittedText = "";
+            // Only drop a committed_transcript_with_timestamps that directly follows an identical committed_transcript.
+            if (text && !isDuplicateOfPrevious) {
               this.params.callbacks.onFinal(text);
             }
           } else if (
@@ -128,6 +133,8 @@ export class ElevenLabsLiveSttSession implements LiveSttSession {
             msg.message_type === "quota_exceeded" ||
             msg.message_type === "rate_limited"
           ) {
+            this.lastEventWasPlainCommitted = false;
+            this.lastCommittedText = "";
             this.params.callbacks.onError({
               code: msg.message_type,
               message: msg.error || msg.message || "ElevenLabs transcription error",

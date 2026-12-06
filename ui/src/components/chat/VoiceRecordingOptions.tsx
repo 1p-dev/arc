@@ -31,6 +31,8 @@ interface VoiceRecordingOptionsProps {
   onSpeakBackChange: (enabled: boolean) => void;
   continueListeningEnabled: boolean;
   onContinueListeningChange: (enabled: boolean) => void;
+  pauseAfterHandsFreeTurns?: boolean;
+  onPauseAfterHandsFreeTurnsChange?: (enabled: boolean) => void;
   autoSubmitEnabled: boolean;
   onAutoSubmitChange: (enabled: boolean) => void;
   autoSubmitSensitivity: AutoSubmitSensitivity;
@@ -61,6 +63,8 @@ export function VoiceRecordingOptions({
   onSpeakBackChange,
   continueListeningEnabled,
   onContinueListeningChange,
+  pauseAfterHandsFreeTurns = false,
+  onPauseAfterHandsFreeTurnsChange,
   autoSubmitEnabled,
   onAutoSubmitChange,
   autoSubmitSensitivity,
@@ -149,6 +153,8 @@ export function VoiceRecordingOptions({
           onSpeakBackChange={onSpeakBackChange}
           continueListeningEnabled={continueListeningEnabled}
           onContinueListeningChange={onContinueListeningChange}
+          pauseAfterHandsFreeTurns={pauseAfterHandsFreeTurns}
+          onPauseAfterHandsFreeTurnsChange={onPauseAfterHandsFreeTurnsChange}
           autoSubmitEnabled={autoSubmitEnabled}
           onAutoSubmitChange={onAutoSubmitChange}
           autoSubmitSensitivity={autoSubmitSensitivity}

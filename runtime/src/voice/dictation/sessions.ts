@@ -67,8 +67,13 @@ interface ActiveDictationSession {
   idleTimer?: ReturnType<typeof setTimeout>;
   maxDurationTimer?: ReturnType<typeof setTimeout>;
   stopResolve?: () => void;
+  /** Set while an intentional Stop or max_duration flush is waiting on upstream commit. */
+  stoppingReason?: "stopped" | "max_duration";
+  finalizing?: boolean;
   closed: boolean;
   startedAtMs: number;
+  interimCount: number;
+  finalCount: number;
 }
 
 interface SessionStore {
@@ -114,11 +119,21 @@ function finalizeSession(
   reason: DictationCloseReason,
   opts: { emitClosed?: boolean } = {},
 ): void {
-  if (session.closed) {
+  if (session.closed || session.finalizing) {
     return;
   }
-  session.closed = true;
+  session.finalizing = true;
   clearTimers(session);
+  // Flush any held provider segments/interims before marking closed so every non-cancel
+  // close (max_duration, stop timeout, idle timeout, fatal error) preserves heard speech.
+  if (reason !== "cancelled" && opts.emitClosed !== false) {
+    try {
+      session.live?.flushPending?.();
+    } catch {
+      // Ignore flush errors during teardown.
+    }
+  }
+  session.closed = true;
   const store = getStore();
   store.byId.delete(session.dictationId);
   if (store.byConn.get(session.connId) === session.dictationId) {
@@ -133,11 +148,40 @@ function finalizeSession(
   session.stopResolve = undefined;
   const durationMs = Date.now() - session.startedAtMs;
   logVoice.info(
-    `evt=dictation.closed id=${session.dictationId} mode=${session.mode} provider=${session.provider} model=${session.model} reason=${reason} durationMs=${durationMs}`,
+    `evt=dictation.closed id=${session.dictationId} mode=${session.mode} provider=${session.provider} model=${session.model} reason=${reason} durationMs=${durationMs} interims=${session.interimCount} finals=${session.finalCount}`,
   );
   if (opts.emitClosed !== false) {
     session.emit({ dictationId: session.dictationId, kind: "closed", reason });
   }
+}
+
+async function commitAndFinalizeLiveSession(
+  session: ActiveDictationSession,
+  reason: "stopped" | "max_duration",
+  flushMs: number,
+): Promise<void> {
+  if (session.closed || session.finalizing) {
+    return;
+  }
+  session.stoppingReason = reason;
+  try {
+    session.live?.commit();
+  } catch {
+    // Ignore commit errors; finalizeSession will still flush held segments.
+  }
+  await new Promise<void>((resolve) => {
+    if (session.closed || session.finalizing) {
+      resolve();
+      return;
+    }
+    const timer = setTimeout(resolve, flushMs);
+    timer.unref?.();
+    session.stopResolve = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+  });
+  finalizeSession(session, reason);
 }
 
 function resetIdleTimer(session: ActiveDictationSession, idleTimeoutMs: number): void {
@@ -210,12 +254,14 @@ export async function startDictationSession(
           if (!sessionRef || sessionRef.closed) {
             return;
           }
+          sessionRef.interimCount += 1;
           sessionRef.emit({ dictationId, kind: "interim", text });
         },
         onFinal: (text) => {
           if (!sessionRef || sessionRef.closed) {
             return;
           }
+          sessionRef.finalCount += 1;
           logVoice.debug(
             `evt=dictation.final id=${dictationId} provider=${candidate.provider} chars=${text.length}`,
           );
@@ -233,14 +279,14 @@ export async function startDictationSession(
           );
           sessionRef.emit({ dictationId, kind: "error", code: err.code, message: err.message, fatal: err.fatal });
           if (err.fatal) {
-            finalizeSession(sessionRef, "upstream_closed");
+            finalizeSession(sessionRef, sessionRef.stoppingReason ?? "upstream_closed");
           }
         },
         onClose: (reason) => {
-          if (!sessionRef || sessionRef.closed) {
+          if (!sessionRef || sessionRef.closed || sessionRef.finalizing) {
             return;
           }
-          finalizeSession(sessionRef, reason);
+          finalizeSession(sessionRef, sessionRef.stoppingReason ?? reason);
         },
       },
     });
@@ -271,21 +317,16 @@ export async function startDictationSession(
         chunkQueue: Promise.resolve(),
         closed: false,
         startedAtMs: Date.now(),
+        interimCount: 0,
+        finalCount: 0,
       };
       sessionRef = session;
       store.byId.set(dictationId, session);
       store.byConn.set(params.connId, dictationId);
       resetIdleTimer(session, idleTimeoutMs);
+      const stopFlushMs = deps.stopFlushTimeoutMs ?? DICTATION_STOP_FLUSH_TIMEOUT_MS;
       session.maxDurationTimer = setTimeout(() => {
-        if (session.closed) {
-          return;
-        }
-        try {
-          session.live?.commit();
-        } catch {
-          // Ignore commit errors on cap expiry.
-        }
-        finalizeSession(session, "max_duration");
+        void commitAndFinalizeLiveSession(session, "max_duration", stopFlushMs);
       }, maxDurationMs);
       session.maxDurationTimer.unref?.();
 
@@ -338,6 +379,8 @@ export async function startDictationSession(
       chunkQueue: Promise.resolve(),
       closed: false,
       startedAtMs: Date.now(),
+      interimCount: 0,
+      finalCount: 0,
     };
     store.byId.set(dictationId, session);
     store.byConn.set(params.connId, dictationId);
@@ -431,6 +474,7 @@ export async function pushDictationAudio(
       }
       const text = result.text?.trim();
       if (text) {
+        session.finalCount += 1;
         logVoice.info(
           `evt=dictation.chunk_transcribed id=${session.dictationId} bytes=${params.audio.length} chars=${text.length} provider=${result.provider ?? session.provider} model=${result.model ?? session.model}`,
         );
@@ -466,16 +510,7 @@ export async function stopDictationSession(
 
   if (session.mode === "live") {
     const flushMs = deps.stopFlushTimeoutMs ?? DICTATION_STOP_FLUSH_TIMEOUT_MS;
-    session.live?.commit();
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, flushMs);
-      timer.unref?.();
-      session.stopResolve = () => {
-        clearTimeout(timer);
-        resolve();
-      };
-    });
-    finalizeSession(session, "stopped");
+    await commitAndFinalizeLiveSession(session, "stopped", flushMs);
     return;
   }
 

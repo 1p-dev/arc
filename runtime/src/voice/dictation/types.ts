@@ -72,6 +72,8 @@ export interface LiveSttSession {
   connect(): Promise<void>;
   sendPcm16(pcm16: Buffer): void;
   commit(): void;
+  /** Flush any held segment/interim text via onFinal before closing (skipped on cancel). */
+  flushPending?(): void;
   close(): void;
 }
 

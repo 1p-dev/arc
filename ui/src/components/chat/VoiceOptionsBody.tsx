@@ -306,6 +306,8 @@ export interface VoiceOptionsBodyProps {
   onSpeakBackChange: (enabled: boolean) => void;
   continueListeningEnabled: boolean;
   onContinueListeningChange: (enabled: boolean) => void;
+  pauseAfterHandsFreeTurns?: boolean;
+  onPauseAfterHandsFreeTurnsChange?: (enabled: boolean) => void;
   autoSubmitEnabled: boolean;
   onAutoSubmitChange: (enabled: boolean) => void;
   autoSubmitSensitivity: AutoSubmitSensitivity;
@@ -339,6 +341,8 @@ export function VoiceOptionsBody({
   onSpeakBackChange,
   continueListeningEnabled,
   onContinueListeningChange,
+  pauseAfterHandsFreeTurns = false,
+  onPauseAfterHandsFreeTurnsChange,
   autoSubmitEnabled,
   onAutoSubmitChange,
   autoSubmitSensitivity,
@@ -382,7 +386,46 @@ export function VoiceOptionsBody({
         checked={continueListeningEnabled}
         onCheckedChange={onContinueListeningChange}
         layout={layout}
-      />
+      >
+        {rows && continueListeningEnabled && typeof onPauseAfterHandsFreeTurnsChange === "function" ? (
+          <label
+            htmlFor={`${id}-pause-after-turns`}
+            className="mt-3 flex max-w-sm cursor-pointer items-center justify-between gap-3 rounded-lg border border-border/70 bg-muted/30 px-3 py-2 text-xs transition-colors hover:bg-muted/60"
+          >
+            <span className="min-w-0">
+              <span className="block font-medium text-foreground">Pause after a few hands-free turns</span>
+              <span className="mt-0.5 block text-muted-foreground">
+                Pause after 3 hands-free turns until you tap the mic.
+              </span>
+            </span>
+            <Checkbox
+              id={`${id}-pause-after-turns`}
+              checked={pauseAfterHandsFreeTurns}
+              onCheckedChange={(next) => onPauseAfterHandsFreeTurnsChange(next === true)}
+              className="shrink-0"
+            />
+          </label>
+        ) : null}
+      </VoiceOptionRow>
+      {!rows && continueListeningEnabled && typeof onPauseAfterHandsFreeTurnsChange === "function" ? (
+        <label
+          htmlFor={`${id}-pause-after-turns`}
+          className="ml-10 mr-2 flex cursor-pointer items-center justify-between gap-3 rounded-lg px-2 py-1.5 text-xs transition-colors hover:bg-muted/60"
+        >
+          <span className="min-w-0">
+            <span className="block font-medium text-foreground">Pause after a few hands-free turns</span>
+            <span className="mt-0.5 block text-muted-foreground">
+              Pause after 3 turns until you tap the mic.
+            </span>
+          </span>
+          <Checkbox
+            id={`${id}-pause-after-turns`}
+            checked={pauseAfterHandsFreeTurns}
+            onCheckedChange={(next) => onPauseAfterHandsFreeTurnsChange(next === true)}
+            className="shrink-0"
+          />
+        </label>
+      ) : null}
       <VoiceOptionRow
         id={`${id}-auto-send`}
         icon={<Gauge className="h-4 w-4" />}

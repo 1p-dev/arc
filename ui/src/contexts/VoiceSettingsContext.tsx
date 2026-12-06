@@ -33,6 +33,8 @@ export interface VoiceSettings {
   autoSubmitSensitivity: AutoSubmitSensitivity;
   /** Start listening again after a fresh assistant reply finishes. */
   continueListeningEnabled: boolean;
+  /** Optional safety cap: pause Continue listening after 3 hands-free turns without deliberate input. */
+  pauseAfterHandsFreeTurns: boolean;
   /** Preferred microphone for dictation, voice messages, and calls. Empty uses the browser default. */
   recordingInputDeviceId: string;
   /** Desktop keyboard shortcut that starts and stops dictation or a voice note. Null is off. */
@@ -63,6 +65,7 @@ export const defaultVoiceSettings: VoiceSettings = {
   autoSubmitEnabled: false,
   autoSubmitSensitivity: DEFAULT_AUTO_SUBMIT_SENSITIVITY,
   continueListeningEnabled: false,
+  pauseAfterHandsFreeTurns: false,
   recordingInputDeviceId: "",
   voiceShortcut: null,
 };
@@ -172,6 +175,10 @@ export function normaliseVoiceSettings(
 
   if (typeof patched.continueListeningEnabled !== "boolean") {
     patched.continueListeningEnabled = defaultVoiceSettings.continueListeningEnabled;
+  }
+
+  if (typeof patched.pauseAfterHandsFreeTurns !== "boolean") {
+    patched.pauseAfterHandsFreeTurns = defaultVoiceSettings.pauseAfterHandsFreeTurns;
   }
 
   if (typeof patched.recordingInputDeviceId !== "string") {

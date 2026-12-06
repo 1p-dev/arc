@@ -193,6 +193,7 @@ export class OpenAiLiveSttSession implements LiveSttSession {
         }
         if (!this.closed) {
           this.closed = true;
+          this.flushPending();
           this.params.callbacks.onClose(this.closingByClient ? "stopped" : "upstream_closed");
         }
       });
@@ -220,6 +221,14 @@ export class OpenAiLiveSttSession implements LiveSttSession {
       this.ws.send(JSON.stringify({ type: "input_audio_buffer.commit" }));
     } catch {
       // Ignore if socket closing.
+    }
+  }
+
+  flushPending(): void {
+    const pending = this.pendingInterim.trim();
+    this.pendingInterim = "";
+    if (pending) {
+      this.params.callbacks.onFinal(pending);
     }
   }
 

@@ -4,8 +4,9 @@
  * Rules:
  * 1. Never listen while a spoken reply (`audio_say` / `<audio>` / voice call orb) is playing,
  *    and wait `CONTINUE_LISTENING_REARM_GAP_MS` (700 ms) after playback ends before rearming.
- * 2. Cap automatic hands-free rounds at `MAX_HANDS_FREE_ROUNDS` (3) in a row without a
- *    deliberate operator action; pause cleanly with a visible hint after round 3.
+ * 2. When the optional "Pause after a few hands-free turns" setting is enabled,
+ *    cap automatic hands-free rounds at `MAX_HANDS_FREE_ROUNDS` (3) in a row
+ *    without a deliberate operator action; off by default so the loop keeps going.
  */
 
 export const CONTINUE_LISTENING_REARM_GAP_MS = 700;
@@ -35,6 +36,8 @@ export function decideHandsFreeRearm(input: {
   dictationIdle: boolean;
   recorderIdle: boolean;
   handsFreeRoundsCompleted: number;
+  /** Optional round cap ("Pause after a few hands-free turns"); false by default. */
+  roundCapEnabled?: boolean;
 }): HandsFreeRearmDecision {
   if (!input.enabled || !input.sessionActive || input.documentHidden) {
     return "skip";
@@ -45,7 +48,7 @@ export function decideHandsFreeRearm(input: {
   if (input.playbackActive) {
     return "block-playback";
   }
-  if (input.handsFreeRoundsCompleted >= MAX_HANDS_FREE_ROUNDS) {
+  if (input.roundCapEnabled && input.handsFreeRoundsCompleted >= MAX_HANDS_FREE_ROUNDS) {
     return "pause-cap";
   }
   return "rearm";

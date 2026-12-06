@@ -11,6 +11,7 @@ import type { LiveSttConnectParams, LiveSttSession } from "./types.js";
 
 const DEFAULT_XAI_STT_WS_URL = "wss://api.x.ai/v1/stt";
 const CONNECT_TIMEOUT_MS = 10_000;
+const TRAILING_SEGMENT_DEDUP_WINDOW_MS = 1_000;
 
 export type WebSocketFactory = (url: string, options: { headers: Record<string, string> }) => WebSocket;
 
@@ -67,6 +68,20 @@ function normalizeWordsForDedup(text: string): string {
     .trim();
 }
 
+function isWordBoundarySuffix(haystackNorm: string, needleNorm: string): boolean {
+  if (!haystackNorm || !needleNorm) {
+    return false;
+  }
+  return haystackNorm === needleNorm || haystackNorm.endsWith(` ${needleNorm}`);
+}
+
+function isWordBoundaryPrefix(haystackNorm: string, needleNorm: string): boolean {
+  if (!haystackNorm || !needleNorm) {
+    return false;
+  }
+  return haystackNorm === needleNorm || haystackNorm.startsWith(`${needleNorm} `);
+}
+
 export function parseXaiSttMessage(
   raw: Record<string, unknown>,
 ):
@@ -114,10 +129,6 @@ export function parseXaiSttMessage(
   }
 
   const trimmed = text.trim();
-  if (!trimmed) {
-    return null;
-  }
-
   const isSpeechFinal =
     inner.speech_final === true ||
     raw.speech_final === true ||
@@ -126,7 +137,12 @@ export function parseXaiSttMessage(
     raw.type === "committed_transcript";
 
   if (isSpeechFinal) {
+    // Preserve empty speech_final as an utterance boundary so pending segment_finals flush.
     return { kind: "utterance_final", text: trimmed };
+  }
+
+  if (!trimmed) {
+    return null;
   }
 
   const isSegmentFinal =
@@ -143,10 +159,12 @@ export class XaiLiveSttSession implements LiveSttSession {
   private ws: WebSocket | null = null;
   private closed = false;
   private closingByClient = false;
+  private committing = false;
   /** Locked per-segment finals (`is_final: true, speech_final: false`) awaiting the utterance final. */
   private utteranceSegments: string[] = [];
-  /** Normalized text of the last emitted utterance final (drops same-ms trailing duplicate segments). */
+  /** Normalized text and timestamp of the last emitted utterance final (drops same-ms trailing duplicate segments). */
   private lastUtteranceFinalNorm = "";
+  private lastUtteranceFinalAtMs = 0;
 
   constructor(
     private readonly params: LiveSttConnectParams,
@@ -202,36 +220,48 @@ export class XaiLiveSttSession implements LiveSttSession {
           if (evt.kind === "error") {
             this.params.callbacks.onError({ code: "xai_stt_error", message: evt.message, fatal: false });
           } else if (evt.kind === "utterance_final") {
+            const finalText = evt.text || this.utteranceSegments.join(" ").trim();
             this.utteranceSegments = [];
-            this.lastUtteranceFinalNorm = normalizeWordsForDedup(evt.text);
-            this.params.callbacks.onFinal(evt.text);
+            if (finalText) {
+              this.lastUtteranceFinalNorm = normalizeWordsForDedup(finalText);
+              this.lastUtteranceFinalAtMs = Date.now();
+              this.params.callbacks.onFinal(finalText);
+            }
           } else if (evt.kind === "segment_final") {
             const normSeg = normalizeWordsForDedup(evt.text);
-            // Drop trailing segment final already included at the end of the just-emitted utterance final
-            // (seen in live xAI takes where utterance final and trailing segment arrive in the same ms).
+            const withinTrailingWindow =
+              this.lastUtteranceFinalAtMs > 0 &&
+              Date.now() - this.lastUtteranceFinalAtMs <= TRAILING_SEGMENT_DEDUP_WINDOW_MS;
+            // Drop a trailing segment final already included at a word boundary at the end of the
+            // just-emitted utterance final (seen in live xAI takes where both arrive within the same ms).
             if (
               this.utteranceSegments.length === 0 &&
-              this.lastUtteranceFinalNorm &&
-              normSeg.length > 0 &&
-              this.lastUtteranceFinalNorm.endsWith(normSeg)
+              withinTrailingWindow &&
+              isWordBoundarySuffix(this.lastUtteranceFinalNorm, normSeg)
             ) {
+              this.lastUtteranceFinalNorm = "";
+              this.lastUtteranceFinalAtMs = 0;
               return;
             }
             this.lastUtteranceFinalNorm = "";
+            this.lastUtteranceFinalAtMs = 0;
             const prevJoined = this.utteranceSegments.join(" ");
             const prevNorm = normalizeWordsForDedup(prevJoined);
-            if (prevNorm && normSeg.startsWith(prevNorm)) {
+            if (isWordBoundaryPrefix(normSeg, prevNorm)) {
               this.utteranceSegments = [evt.text];
             } else {
               this.utteranceSegments.push(evt.text);
             }
             this.params.callbacks.onInterim(this.utteranceSegments.join(" "));
           } else {
+            // Any interim starts/continues active speech, so never suppress a later segment_final against the prior utterance.
+            this.lastUtteranceFinalNorm = "";
+            this.lastUtteranceFinalAtMs = 0;
             const normInterim = normalizeWordsForDedup(evt.text);
             const prevJoined = this.utteranceSegments.join(" ");
             const prevNorm = normalizeWordsForDedup(prevJoined);
             const combined =
-              prevJoined && (!prevNorm || !normInterim.startsWith(prevNorm))
+              prevJoined && !isWordBoundaryPrefix(normInterim, prevNorm)
                 ? `${prevJoined} ${evt.text}`
                 : evt.text;
             this.params.callbacks.onInterim(combined);
@@ -263,12 +293,8 @@ export class XaiLiveSttSession implements LiveSttSession {
         }
         if (!this.closed) {
           this.closed = true;
-          if (this.utteranceSegments.length > 0) {
-            const pending = this.utteranceSegments.join(" ");
-            this.utteranceSegments = [];
-            this.params.callbacks.onFinal(pending);
-          }
-          this.params.callbacks.onClose(this.closingByClient ? "stopped" : "upstream_closed");
+          this.flushPending();
+          this.params.callbacks.onClose(this.closingByClient || this.committing ? "stopped" : "upstream_closed");
         }
       });
     });
@@ -282,6 +308,7 @@ export class XaiLiveSttSession implements LiveSttSession {
   }
 
   commit(): void {
+    this.committing = true;
     if (this.closed || this.ws?.readyState !== WebSocket.OPEN) {
       return;
     }
@@ -292,11 +319,22 @@ export class XaiLiveSttSession implements LiveSttSession {
     }
   }
 
+  flushPending(): void {
+    if (this.utteranceSegments.length > 0) {
+      const pending = this.utteranceSegments.join(" ").trim();
+      this.utteranceSegments = [];
+      if (pending) {
+        this.params.callbacks.onFinal(pending);
+      }
+    }
+  }
+
   close(): void {
     this.closingByClient = true;
     this.closed = true;
     this.utteranceSegments = [];
     this.lastUtteranceFinalNorm = "";
+    this.lastUtteranceFinalAtMs = 0;
     const ws = this.ws;
     this.ws = null;
     if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {

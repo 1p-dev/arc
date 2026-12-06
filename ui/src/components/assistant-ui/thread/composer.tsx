@@ -933,6 +933,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   const { status: gatewayStatus } = useGatewayStatus();
   const [voiceOptionsOpen, setVoiceOptionsOpen] = useState(false);
   const [loopPausedByCap, setLoopPausedByCap] = useState(false);
+  const [stoppedAtMaxDuration, setStoppedAtMaxDuration] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const mirrorRef = useRef<HTMLDivElement | null>(null);
   const voiceModeRef = useRef(Boolean(voiceMode));
@@ -973,6 +974,8 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   autoSubmitSensitivityRef.current = voiceSettings.autoSubmitSensitivity;
   const continueListeningEnabledRef = useRef(voiceSettings.continueListeningEnabled);
   continueListeningEnabledRef.current = voiceSettings.continueListeningEnabled;
+  const pauseAfterHandsFreeTurnsRef = useRef(voiceSettings.pauseAfterHandsFreeTurns);
+  pauseAfterHandsFreeTurnsRef.current = voiceSettings.pauseAfterHandsFreeTurns;
   const recorderPhaseRef = useRef(recorderState.phase);
   recorderPhaseRef.current = recorderState.phase;
   const recorderStreamingRef = useRef(recorderState.streaming);
@@ -992,6 +995,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   const markDeliberateUserAction = useCallback(() => {
     handsFreeRoundsRef.current = 0;
     setLoopPausedByCap(false);
+    setStoppedAtMaxDuration(false);
   }, []);
   const dictationPhaseRef = useRef<"idle" | "connecting" | "listening" | "stopping">("idle");
   const continueListeningSessionActiveRef = useRef(false);
@@ -1078,6 +1082,12 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
       clearRearmTimer();
       continueListeningSessionActiveRef.current = false;
       continueListeningPendingRef.current = false;
+    },
+    onMaxDurationStop: () => {
+      clearRearmTimer();
+      continueListeningSessionActiveRef.current = false;
+      continueListeningPendingRef.current = false;
+      setStoppedAtMaxDuration(true);
     },
   });
   const dictationOpen = liveDictation.state.phase !== "idle";
@@ -1423,6 +1433,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
         dictationIdle: dictationPhaseRef.current === "idle",
         recorderIdle: recorderPhaseRef.current === "idle",
         handsFreeRoundsCompleted: handsFreeRoundsRef.current,
+        roundCapEnabled: pauseAfterHandsFreeTurnsRef.current,
       });
       if (decisionNow === "pause-cap") {
         continueListeningSessionActiveRef.current = false;
@@ -1445,6 +1456,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
           dictationIdle: dictationPhaseRef.current === "idle",
           recorderIdle: recorderPhaseRef.current === "idle",
           handsFreeRoundsCompleted: handsFreeRoundsRef.current,
+          roundCapEnabled: pauseAfterHandsFreeTurnsRef.current,
         });
         if (decisionAfterGap === "pause-cap") {
           continueListeningSessionActiveRef.current = false;
@@ -1582,12 +1594,21 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
     continueListeningPendingRef.current = false;
     updateVoiceSettings({ continueListeningEnabled: enabled });
     if (!enabled) {
+      setLoopPausedByCap(false);
       finishRecordingGenerationRef.current++;
       finishRecordingInFlightRef.current = false;
       recorderPhaseRef.current = "idle";
       recorderControls.cancel();
     }
   }, [recorderControls, updateVoiceSettings]);
+
+  const handlePauseAfterHandsFreeTurnsChange = useCallback((enabled: boolean) => {
+    pauseAfterHandsFreeTurnsRef.current = enabled;
+    if (!enabled) {
+      setLoopPausedByCap(false);
+    }
+    updateVoiceSettings({ pauseAfterHandsFreeTurns: enabled });
+  }, [updateVoiceSettings]);
 
   const handleVoiceShortcutChange = useCallback((shortcut: VoiceShortcut | null) => {
     updateVoiceSettings({ voiceShortcut: shortcut });
@@ -1771,6 +1792,8 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
           onSpeakBackChange={handleSpeakBackChange}
           continueListeningEnabled={voiceSettings.continueListeningEnabled}
           onContinueListeningChange={handleContinueListeningChange}
+          pauseAfterHandsFreeTurns={voiceSettings.pauseAfterHandsFreeTurns}
+          onPauseAfterHandsFreeTurnsChange={handlePauseAfterHandsFreeTurnsChange}
           autoSubmitEnabled={voiceSettings.autoSubmitEnabled}
           onAutoSubmitChange={handleAutoSubmitChange}
           autoSubmitSensitivity={voiceSettings.autoSubmitSensitivity}
@@ -2129,11 +2152,21 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                         >
                           <span>Paused · tap the mic to keep listening</span>
                         </button>
+                      ) : !hideVoiceMessage && stoppedAtMaxDuration ? (
+                        <button
+                          type="button"
+                          data-testid="dictation-max-duration-notice"
+                          onClick={handleStartVoiceInput}
+                          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                        >
+                          <span>Stopped at 5-min limit · text kept</span>
+                        </button>
                       ) : null}
                       {!hideVoiceMessage && (
                         <DictationMicButton
                           mode={composerMicMode}
                           phone={isMobile}
+                          continueListeningEnabled={voiceSettings.continueListeningEnabled}
                           shortcutLabel={voiceShortcutLabel}
                           optionsOpen={voiceOptionsOpen}
                           onStart={handleStartVoiceInput}

@@ -14,15 +14,6 @@ export interface TextSelection {
   end: number;
 }
 
-export interface SettledFinalSegment {
-  /** Start index in `lastWrittenText` (including any auto-inserted leading space). */
-  start: number;
-  /** End index in `lastWrittenText`. */
-  end: number;
-  /** Trimmed final text of this segment. */
-  text: string;
-}
-
 export interface DictationBufferState {
   /** Character index where the current interim span begins (or where the next utterance inserts). */
   anchorStart: number;
@@ -35,10 +26,6 @@ export interface DictationBufferState {
   takeLength: number;
   /** True once the user typed, deleted, or pasted during this dictation take. */
   userEditedDuringTake: boolean;
-  /** Contiguous segment finals since the last utterance replacement or user edit. */
-  recentFinals: SettledFinalSegment[];
-  /** Normalized words of the most recent cumulative utterance final (drops same-ms trailing duplicates). */
-  lastUtteranceFinalNorm: string;
 }
 
 export interface DictationBufferResult {
@@ -193,8 +180,6 @@ export function createDictationBuffer(
     takeStart: anchor,
     takeLength: 0,
     userEditedDuringTake: false,
-    recentFinals: [],
-    lastUtteranceFinalNorm: "",
   };
 }
 
@@ -218,15 +203,6 @@ function reconcileUserEdit(
   // Edit occurred strictly before the active dictation anchor: shift anchor with the edit.
   if (diff.oldEnd <= interimStart) {
     const nextAnchor = clamp(interimStart + diff.delta, 0, currentText.length);
-    const earliestFinal = state.recentFinals[0]?.start ?? interimStart;
-    const shiftedFinals =
-      diff.oldEnd <= earliestFinal
-        ? state.recentFinals.map((seg) => ({
-            ...seg,
-            start: clamp(seg.start + diff.delta, 0, currentText.length),
-            end: clamp(seg.end + diff.delta, 0, currentText.length),
-          }))
-        : [];
     return {
       detectedUserEdit: true,
       state: {
@@ -234,8 +210,6 @@ function reconcileUserEdit(
         anchorStart: nextAnchor,
         lastWrittenText: currentText,
         userEditedDuringTake: true,
-        recentFinals: shiftedFinals,
-        lastUtteranceFinalNorm: diff.oldEnd <= earliestFinal ? state.lastUtteranceFinalNorm : "",
       },
     };
   }
@@ -268,8 +242,6 @@ function reconcileUserEdit(
       interimLength: 0,
       lastWrittenText: currentText,
       userEditedDuringTake: true,
-      recentFinals: [],
-      lastUtteranceFinalNorm: "",
     },
   };
 }
@@ -349,16 +321,12 @@ export function applyDictationInterim(
 }
 
 /**
- * Apply a settled (final) transcript segment, replacing any active interim span
+ * Apply a settled (final) transcript utterance, replacing any active interim span
  * and advancing the anchor for the next spoken phrase.
  *
- * Also defends against streaming transcribers (notably xAI Grok) that emit per-segment
- * finals followed by a cumulative utterance-level final (or a same-ms trailing segment
- * final right after an utterance final):
- * - If `rawFinal` restates/extends a contiguous suffix of `recentFinals` right before
- *   `anchorStart` (never crossing any user edit), it replaces those segment finals in place.
- * - If `rawFinal` arrives right after a cumulative utterance final and its words already
- *   appear as the suffix of that utterance final, it is dropped cleanly.
+ * Server-side provider adapters own vendor-specific deduplication (such as xAI's
+ * segment-final vs utterance-final protocol), so the client buffer preserves every
+ * finalized utterance verbatim without dropping legitimate repeats or overlapping phrases.
  */
 export function applyDictationFinal(
   prevState: DictationBufferState,
@@ -368,64 +336,9 @@ export function applyDictationFinal(
 ): DictationBufferResult {
   const { state: reconciled, detectedUserEdit } = reconcileUserEdit(prevState, currentText, selection);
   const cleaned = rawFinal.trim();
-  const normNew = normalizeWords(cleaned);
 
-  let replaceStart = clamp(reconciled.anchorStart, 0, currentText.length);
+  const replaceStart = clamp(reconciled.anchorStart, 0, currentText.length);
   const replaceEnd = clamp(reconciled.anchorStart + reconciled.interimLength, replaceStart, currentText.length);
-
-  // Case B (e.g. fc330882): trailing segment final arriving right after an utterance final
-  // that already contains it at the end. Drop it without touching the box.
-  if (
-    normNew.length > 0 &&
-    reconciled.recentFinals.length === 0 &&
-    reconciled.lastUtteranceFinalNorm.length > 0 &&
-    reconciled.lastUtteranceFinalNorm.endsWith(normNew)
-  ) {
-    const before = currentText.slice(0, replaceStart);
-    const after = currentText.slice(replaceEnd);
-    const nextText = `${before}${after}`;
-    const nextSelection = adjustSelectionAfterReplace(selection, replaceStart, replaceEnd, replaceStart, nextText.length);
-    return {
-      state: {
-        ...reconciled,
-        anchorStart: replaceStart,
-        interimLength: 0,
-        lastWrittenText: nextText,
-        lastUtteranceFinalNorm: "",
-      },
-      text: nextText,
-      selection: nextSelection,
-      interimRange: null,
-      detectedUserEdit,
-    };
-  }
-
-  // Case A (e.g. 4514455b, 77363078, fc330882): cumulative utterance-level final restating
-  // contiguous segment finals since the last utterance boundary.
-  let replacedUtteranceBoundary = false;
-  if (normNew.length > 0 && reconciled.recentFinals.length > 0) {
-    const lastSeg = reconciled.recentFinals[reconciled.recentFinals.length - 1];
-    if (lastSeg && lastSeg.end === replaceStart) {
-      for (let k = 0; k < reconciled.recentFinals.length; k++) {
-        const joined = reconciled.recentFinals
-          .slice(k)
-          .map((seg) => seg.text)
-          .join(" ");
-        const normJoined = normalizeWords(joined);
-        if (
-          normJoined.length >= 4 &&
-          (normNew === normJoined ||
-            (normNew.length >= normJoined.length &&
-              (normNew.startsWith(normJoined) || normNew.endsWith(normJoined))))
-        ) {
-          replaceStart = clamp(reconciled.recentFinals[k].start, 0, currentText.length);
-          replacedUtteranceBoundary = true;
-          break;
-        }
-      }
-    }
-  }
-
   const before = currentText.slice(0, replaceStart);
   const after = currentText.slice(replaceEnd);
 
@@ -444,12 +357,6 @@ export function applyDictationFinal(
     nextText.length,
   );
 
-  const nextRecentFinals: SettledFinalSegment[] = replacedUtteranceBoundary
-    ? []
-    : cleaned
-      ? [...reconciled.recentFinals, { start: replaceStart, end: newEnd, text: cleaned }].slice(-24)
-      : reconciled.recentFinals;
-
   const nextState: DictationBufferState = {
     ...reconciled,
     anchorStart: newEnd,
@@ -458,8 +365,6 @@ export function applyDictationFinal(
     takeLength: reconciled.userEditedDuringTake
       ? reconciled.takeLength
       : Math.max(0, newEnd - reconciled.takeStart),
-    recentFinals: nextRecentFinals,
-    lastUtteranceFinalNorm: replacedUtteranceBoundary ? normNew : "",
   };
 
   return {

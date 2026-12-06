@@ -131,7 +131,7 @@ describe("dictation-buffer", () => {
     expect(committed.state.interimLength).toBe(0);
   });
 
-  it("replaces cumulative utterance finals and drops same-ms trailing segment duplicates (takes 4514455b, fc330882, 77363078)", () => {
+  it("preserves legitimate repeated or overlapping finals without dropping speech (F1: PU1-PU3)", () => {
     const replayFinals = (finals: string[]) => {
       let state = createDictationBuffer("", { start: 0, end: 0 });
       let text = "";
@@ -145,7 +145,32 @@ describe("dictation-buffer", () => {
       return text;
     };
 
-    // Take 1 (4514455b): 41, 31, 36, 21, then 132 (full utterance)
+    // PU1: "Okay." followed by "Okay, let's go." keeps both utterances.
+    expect(replayFinals(["Okay.", "Okay, let's go."])).toBe("Okay. Okay, let's go.");
+    // PU2: "Thank you." said twice keeps both.
+    expect(replayFinals(["Thank you.", "Thank you."])).toBe("Thank you. Thank you.");
+    // PU3: "go home" followed by "I want to go home" keeps both.
+    expect(replayFinals(["go home", "I want to go home"])).toBe("go home I want to go home");
+  });
+
+  it("replaces interim segment drafts cleanly when the server emits each utterance final (takes 4514455b, fc330882, 77363078)", () => {
+    const replayEvents = (events: Array<{ kind: "interim" | "final"; text: string }>) => {
+      let state = createDictationBuffer("", { start: 0, end: 0 });
+      let text = "";
+      let sel = { start: 0, end: 0 };
+      for (const evt of events) {
+        const r =
+          evt.kind === "interim"
+            ? applyDictationInterim(state, text, sel, evt.text)
+            : applyDictationFinal(state, text, sel, evt.text);
+        state = r.state;
+        text = r.text;
+        sel = r.selection;
+      }
+      return text;
+    };
+
+    // Take 1 (4514455b): cumulative interim segments replaced by one utterance final
     const t1 = [
       "Hey, okay well, I'm just trying this out.",
       "And seeing how the voice works.",
@@ -153,39 +178,25 @@ describe("dictation-buffer", () => {
       "auto-send when ready.",
     ];
     const t1Full = t1.join(" ");
-    expect(t1.map((s) => s.length)).toEqual([41, 31, 36, 21]);
-    expect(t1Full.length).toBe(132);
-    expect(replayFinals([...t1, t1Full])).toBe(t1Full);
+    expect(
+      replayEvents([
+        { kind: "interim", text: t1[0] },
+        { kind: "interim", text: `${t1[0]} ${t1[1]}` },
+        { kind: "interim", text: `${t1[0]} ${t1[1]} ${t1[2]}` },
+        { kind: "interim", text: t1Full },
+        { kind: "final", text: t1Full },
+      ]),
+    ).toBe(t1Full);
 
-    // Take 3 (77363078): 58, 5, then 64 (full utterance)
-    const t3 = [
-      "I mean, actually showed the text, the last sentence twice.",
-      "Once.",
-    ];
-    const t3Full = t3.join(" ");
-    expect(t3.map((s) => s.length)).toEqual([58, 5]);
-    expect(t3Full.length).toBe(64);
-    expect(replayFinals([...t3, t3Full])).toBe(t3Full);
-
-    // Take 2 (fc330882): 23, 20, then 181 (utterance) + 24 (same-ms trailing segment), then 47, 3, 76, 17, 18, 54, 91
-    const s23 = "Testing the longer take";
-    const s20 = "with multiple pauses";
-    const s24 = "right at the end of turn";
-    const s181 = `${s23} ${s20} and checking whether the whole utterance arrives cleanly without repeating chunks across the boundary ${s24}`;
-    const rest = [
-      "Now starting a brand new sentence right here ok",
-      "yes",
-      "making sure every single subsequent phrase lands in order with no repetition",
-      "even short pauses",
-      "and medium phrases",
-      "should keep appending cleanly as expected until we end",
-      "and when we finish the whole transcript in the composer matches what was spoken word for ok",
-    ];
-    expect(s23.length).toBe(23);
-    expect(s20.length).toBe(20);
-    expect(s24.length).toBe(24);
-    expect(rest.map((s) => s.length)).toEqual([47, 3, 76, 17, 18, 54, 91]);
-    expect(replayFinals([s23, s20, s181, s24, ...rest])).toBe(`${s181} ${rest.join(" ")}`);
+    // Take 3 (77363078)
+    const t3Full = "I mean, actually showed the text, the last sentence twice. Once.";
+    expect(
+      replayEvents([
+        { kind: "interim", text: "I mean, actually showed the text, the last sentence twice." },
+        { kind: "interim", text: t3Full },
+        { kind: "final", text: t3Full },
+      ]),
+    ).toBe(t3Full);
   });
 
   it("blocks non-speech tags, fillers, and <3-word takes from auto-sending", () => {
