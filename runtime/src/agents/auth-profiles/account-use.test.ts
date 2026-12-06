@@ -26,8 +26,8 @@ vi.mock("../../catalog/curated-models.js", async (importOriginal) => {
 });
 
 const { accountUseOnNeedsConfirm } = await import("../../canon/account-use.js");
-const { accountUse, accountUsableInArc, accountUseRefusal, setAccountUse, writeAccountUse } =
-  await import("./account-use.js");
+const { accountUse, setAccountUse, writeAccountUse } = await import("./account-use.js");
+const { accountUsableInArc, accountUseRefusal } = await import("./account-use-refusal.js");
 const { coerceAccountUse } = await import("./store.js");
 const { reconcileAuthProfileStoreReferences } = await import("./integrity.js");
 import type { AuthProfileStore } from "./types.js";
