@@ -422,8 +422,11 @@ describe("dictation session lifecycle & spend safety", () => {
         return {
           connect: () =>
             new Promise<void>((resolve) => {
-              if (idx === 1) resolveFirst = resolve;
-              else resolveSecond = resolve;
+              if (idx === 1) {
+                resolveFirst = resolve;
+              } else {
+                resolveSecond = resolve;
+              }
             }),
           sendPcm16: () => {},
           commit: () => {},

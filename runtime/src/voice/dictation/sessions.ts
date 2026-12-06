@@ -304,7 +304,7 @@ export async function startDictationSession(
     } catch (error) {
       live.close();
       if (!isStartCurrent()) {
-        throw new Error("Dictation cancelled.");
+        throw new Error("Dictation cancelled.", { cause: error });
       }
       const msg = error instanceof Error ? error.message : String(error);
       connectErrors.push(`${candidate.provider}: ${msg}`);
