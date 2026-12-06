@@ -125,7 +125,9 @@ describe("Groq live-discovered chat routing vs platform-managed Groq transcripti
       },
       { store },
     );
-    expect(verdict.available).toBe(true);
+    expect(verdict.automatic).toBe(true);
+    expect(verdict.pickable).toBe(true);
+    expect(verdict.reason).toBe("ready");
     expect(verdict.readyProfiles).toEqual([OPERATOR_GROQ_ID]);
   });
 
@@ -172,7 +174,9 @@ describe("Groq live-discovered chat routing vs platform-managed Groq transcripti
       },
       { store },
     );
-    expect(verdict.available).toBe(false);
+    expect(verdict.automatic).toBe(false);
+    expect(verdict.pickable).toBe(false);
+    expect(verdict.reason).toBe("not_connected");
     expect(verdict.readyProfiles).toEqual([]);
 
     // Credential resolution for chat/model inference refuses to return the managed key (even if pinned).
