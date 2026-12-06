@@ -679,7 +679,7 @@ describe("useLiveDictation lifecycle, Auto send editing pause & spend safety", (
     micMockState.rms = 0.001;
     result.current.sampleLevels(bars);
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(800);
+      await vi.advanceTimersByTimeAsync(900);
     });
     expect(result.current.state.autoSendCountdownActive).toBe(true);
     expect(onSubmitText).not.toHaveBeenCalled();

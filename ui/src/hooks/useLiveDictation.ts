@@ -633,7 +633,7 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
       toast.error(formatMicError(err));
       return false;
     }
-  }, [applyEventToBuffer, finishStop, resetToIdle, teardownLocal]);
+  }, [applyEventToBuffer, clearCountdown, clearRearmIdleTimer, finishStop, resetToIdle, teardownLocal]);
 
   // Spend safety: close stream & disarm hands-free loop whenever the tab hides.
   useEffect(() => {
