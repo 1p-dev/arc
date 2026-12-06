@@ -1762,9 +1762,8 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       // Then the account-use switches start (Use in Arc, T-1206): once, accounts whose provider says off are recorded
       // off in Arc, and every account keeps unattended work and others' use; and, every boot, routing entries naming an
       // account no longer in the store are cleaned. One bell notice says both (account-use-notice.ts).
-      const { runAccountUseUpgrade, announceAccountUse, announceRoutingCleanups } = await import(
-        "./account-use-notice.js"
-      );
+      const { runAccountUseUpgrade, announceAccountUse, announceRoutingCleanups } =
+        await import("./account-use-notice.js");
       await runAccountUseUpgrade(undefined, { signal });
       announceRoutingCleanups();
       await sleepWithAbort(ROUTABLE_KEYS_CHECK_DELAY_MS, signal);

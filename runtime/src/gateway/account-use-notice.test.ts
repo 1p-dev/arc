@@ -106,7 +106,9 @@ describe("the account-use upgrade notice", () => {
       const removed = "vendor-off:via:cliproxy:a2";
       const cleaned = await cleanRoutingAfterAccountsRemoved([removed], {
         readTable: () => ({
-          rules: [{ id: "coding", when: [{ provider: "agent", value: "x" }], use: { models: [`vendor-off/m@${removed}`] } }],
+          rules: [
+            { id: "coding", when: [{ provider: "agent", value: "x" }], use: { models: [`vendor-off/m@${removed}`] } },
+          ],
         }),
         rewriteChains: async () => 1,
         clearFlags: () => [],
