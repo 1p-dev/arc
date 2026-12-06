@@ -1,5 +1,7 @@
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
+import { routerProvidersWithSyncedAccounts } from "../../agents/auth-profiles/router-connection-rows.js";
 import {
+  ensureAuthProfileStore,
   getAuthProfileStoreFileStamp,
   getAuthProfileStoreGeneration,
   withAuthProfileStoreReadScope,
@@ -13,6 +15,7 @@ import { buildAllowedModelSet, modelKey, resolveThinkingDefault } from "../../ag
 import { collectChatRowDecisions, collectNotRoutableAnnotations } from "../../agents/not-routable-annotation.js";
 import { foldEffortVariantEntries, stripEffortFromModelName } from "../../agents/providers/effort-variant-folding.js";
 import { getCatalogChangeGeneration } from "../../agents/providers/events.js";
+import { normalizeProviderIdForAuth } from "../../agents/provider-id.js";
 import { providersStoreRevision } from "../../agents/providers/store.js";
 import { collectRoutedModelKeys } from "../../agents/routing/router.js";
 import { routingStoreRevision } from "../../agents/routing/store.js";
@@ -146,7 +149,20 @@ function listModels(catalog: ModelCatalogEntry[], cfg: PlayerOneConfig, agentDir
     cfg,
     catalog,
   });
-  const base = allowedCatalog.length > 0 ? allowedCatalog : catalog;
+  // A router connection with synced accounts lists no rows of its own: its accounts serve those models from their
+  // real services (Option A, D-1203). Fail-open: an unreadable store hides nothing.
+  const syncedRouters = (() => {
+    try {
+      return routerProvidersWithSyncedAccounts(ensureAuthProfileStore(agentDir));
+    } catch {
+      return new Set<string>();
+    }
+  })();
+  const allowed = allowedCatalog.length > 0 ? allowedCatalog : catalog;
+  const base =
+    syncedRouters.size > 0
+      ? allowed.filter((entry) => !syncedRouters.has(normalizeProviderIdForAuth(entry.provider)))
+      : allowed;
   // Annotate reachability-by-routing so pickers can show "manual only" on
   // models excluded from every chain (#181). Fail-open: if the routing
   // store is unavailable the field is simply absent — the list itself must
