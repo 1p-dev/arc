@@ -2148,7 +2148,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                           type="button"
                           data-testid="dictation-loop-paused"
                           onClick={handleStartVoiceInput}
-                          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-muted px-2.5 text-xs font-medium text-muted-foreground [corner-shape:round] transition-colors hover:bg-sidebar-primary hover:text-foreground dark:bg-sidebar-primary dark:text-foreground"
                         >
                           <span>Paused · tap the mic to keep listening</span>
                         </button>
@@ -2157,7 +2157,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                           type="button"
                           data-testid="dictation-max-duration-notice"
                           onClick={handleStartVoiceInput}
-                          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-muted px-2.5 text-xs font-medium text-muted-foreground [corner-shape:round] transition-colors hover:bg-sidebar-primary hover:text-foreground dark:bg-sidebar-primary dark:text-foreground"
                         >
                           <span>Stopped at 5-min limit · text kept</span>
                         </button>

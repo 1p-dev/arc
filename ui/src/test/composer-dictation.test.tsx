@@ -182,7 +182,7 @@ describe("DictationMicButton & DictationVuPill", () => {
     expect(screen.getByTestId("composer-mic-button")).toHaveAttribute("title", "Dictate");
     expect(screen.queryByTestId("composer-mic-loop-mark")).not.toBeInTheDocument();
 
-    // 2) Continue listening ON at rest (desktop & phone)
+    // 2) Continue listening ON at rest (desktop & phone) -> borderless shaded active chip + loop mark
     rerender(
       <DictationMicButton
         mode="dictate"
@@ -193,6 +193,8 @@ describe("DictationMicButton & DictationVuPill", () => {
         onOpenOptions={vi.fn()}
       />,
     );
+    expect(screen.getByTestId("composer-mic-split").className).toContain("bg-sidebar-primary");
+    expect(screen.getByTestId("composer-mic-split").className).not.toMatch(/\bborder\b|\bring-/);
     expect(screen.getByTestId("composer-mic-button")).toHaveAttribute("data-continue-listening", "on");
     expect(screen.getByTestId("composer-mic-button")).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByTestId("composer-mic-button")).toHaveAttribute("title", "Continue listening is on");
@@ -208,11 +210,13 @@ describe("DictationMicButton & DictationVuPill", () => {
         onOpenOptions={vi.fn()}
       />,
     );
+    expect(screen.getByTestId("composer-mic-button").className).toContain("bg-sidebar-primary");
+    expect(screen.getByTestId("composer-mic-button").className).not.toMatch(/\bborder\b|\bring-/);
     expect(screen.getByTestId("composer-mic-button")).toHaveAttribute("data-continue-listening", "on");
     expect(screen.getByTestId("composer-mic-button")).toHaveAttribute("title", "Continue listening is on");
     expect(screen.getByTestId("composer-mic-loop-mark")).toBeInTheDocument();
 
-    // 3) While actually listening with Continue listening ON -> red pill with loop mark + "Listening"
+    // 3) While actually listening with Continue listening ON -> borderless shaded pill; red on live dot, waveform, and stop
     rerender(
       <DictationVuPill
         phase="listening"
@@ -230,7 +234,11 @@ describe("DictationMicButton & DictationVuPill", () => {
         onStop={vi.fn()}
       />,
     );
-    expect(screen.getByTestId("dictation-vu-pill").className).toContain("border-destructive");
+    expect(screen.getByTestId("dictation-vu-pill").className).toContain("bg-muted");
+    expect(screen.getByTestId("dictation-vu-pill").className).not.toMatch(/\bborder\b|\bborder-|\bring-/);
+    expect(screen.getByTestId("dictation-live-dot").className).toContain("bg-destructive");
+    expect(screen.getByTestId("dictation-vu-canvas").className).toContain("text-destructive");
+    expect(screen.getByRole("button", { name: "Stop dictating" }).className).toContain("text-destructive");
     expect(screen.getByTestId("dictation-loop-indicator")).toBeInTheDocument();
     expect(screen.getByTestId("dictation-listening-label")).toHaveTextContent("Listening");
   });
