@@ -436,9 +436,6 @@ function buildAccountInput(params: {
     stats: params.store.usageStats?.[params.profileId],
     operatorDisable: params.store.operatorDisabled?.[params.profileId],
     ...(useRefusal ? { useRefusal, accountName: accountUseSubject(params.store, params.profileId) } : {}),
-          }),
-        }
-      : {}),
     ...(params.agentDisable ? { agentDisable: params.agentDisable } : {}),
     ...(credentialExpiresAt !== undefined ? { credentialExpiresAt } : {}),
     ...(modelCooldown ? { modelCooldownUntil: modelCooldown.until } : {}),
