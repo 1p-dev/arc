@@ -72,6 +72,7 @@ import {
   type VirtualAccountMigrationResult,
 } from "./migrate-virtual-accounts.js";
 import { writeNewAccountPlacements } from "./routability.js";
+import { retireRouterLeftovers } from "./router-leftovers.js";
 import { ensureAuthProfileStore, loadAuthProfileStoreForAgent, updateAuthProfileStoreWithLock } from "./store.js";
 import type { ApiKeyCredential, AuthProfileCredential, AuthProfileStore, VirtualAccountCredential } from "./types.js";
 import { liftVendorSuspensionDisable } from "./usage.js";
@@ -671,8 +672,18 @@ export function applyAdapterAccountsToStore(
   }
 
   let suspensionLifted = false;
+  let tombstonesCleared = false;
   // 2b. Write every planned profile and restore ref-keyed state (or enroll fresh with holdBillingUses).
   for (const item of planned) {
+    // A removal tombstone left by a direct sign-in once held at this id does not apply to the router's account:
+    // drop it, so no reconcile can mistake the router account for the removed sign-in (T-1206).
+    if (store.externalCliRemoved && Object.hasOwn(store.externalCliRemoved, item.targetProfileId)) {
+      delete store.externalCliRemoved[item.targetProfileId];
+      if (Object.keys(store.externalCliRemoved).length === 0) {
+        delete store.externalCliRemoved;
+      }
+      tombstonesCleared = true;
+    }
     if (item.kind === "add") {
       store.profiles[item.targetProfileId] = item.nextCred;
       writeNewAccountPlacements({
@@ -755,6 +766,7 @@ export function applyAdapterAccountsToStore(
     result.updated.length > 0 ||
     result.removed.length > 0 ||
     suspensionLifted ||
+    tombstonesCleared ||
     prunedPlaces ||
     result.unpinnedDefaultOff;
   return result;
@@ -899,6 +911,7 @@ export type SyncAdapterAccountsParams = {
     provider: string,
   ) => Promise<{ ok: true; secret: string; routerRoot: string } | { ok: false }>;
   migrate?: typeof migrateVirtualAccountsIfNeeded;
+  retireLeftovers?: typeof retireRouterLeftovers;
   /** Test seam for injecting partial saved-choice repair failures during first-sync replay. */
   repairDeps?: {
     writeMigratedModelRefs?: typeof writeMigratedModelRefs;
@@ -1057,6 +1070,10 @@ export async function syncAdapterAccounts(
         `evt=adapter_sync_deferred_pending_migration provider=${providerId} connection=${connectionProfileId} status=${migrationResult.status}`,
       );
       return undefined;
+    }
+    if (migrationResult.migratedCount > 0) {
+      // The move just ran on this sync: retire what it leaves behind (see router-leftovers.ts).
+      await (params.retireLeftovers ?? retireRouterLeftovers)();
     }
   }
 

@@ -615,11 +615,22 @@ describe("reconcileProviderUsageCooldowns for multi-group Antigravity via accoun
         ],
       });
       a8Summary.providers[0].status = status;
+      // The real clear changes nothing here: the only hold is on a spent group's model.
+      mocks.clearProfileUsageAndRateLimitCooldowns.mockResolvedValue(false as never);
 
       const cleared = await reconcileProviderUsageCooldowns(a8Summary, NOW);
       expect(cleared).toEqual([]);
       expect(mocks.markProfileUsageCooldown).not.toHaveBeenCalled();
-      expect(mocks.clearProfileUsageAndRateLimitCooldowns).not.toHaveBeenCalled();
+      if (status === "blocked") {
+        expect(mocks.clearProfileUsageAndRateLimitCooldowns).not.toHaveBeenCalled();
+        continue;
+      }
+      // Gemini serves: only holds on Gemini models may end; the Claude hold is kept.
+      const call = mocks.clearProfileUsageAndRateLimitCooldowns.mock.calls[0] as unknown as [
+        { clearModelCooldowns: (modelId: string) => boolean },
+      ];
+      expect(call[0].clearModelCooldowns("claude-opus-5-5")).toBe(false);
+      expect(call[0].clearModelCooldowns("gemini-4-neon-xhigh")).toBe(true);
     }
   });
 });
