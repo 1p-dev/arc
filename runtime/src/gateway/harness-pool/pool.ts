@@ -406,9 +406,10 @@ const MCP_OWNER_SCOPE: McpScope = "mcp.owner";
 /**
  * What a request on Arc's endpoint with no turn held is for the accounts it may use, from what the endpoint knows of
  * its key (T-1206; Plan Owner, 6 Dec 19:12): a harness session's key Arc minted (`resolveHarnessCaller`) is the session
- * that holds it, inside only when the session's row records the operator's origin (`readSessionOrigin`; a row with none is outside, as `originOfSessionRow` reads it); a key carrying the
- * owner switch (`mcp.owner`, `mcp-owner-delegation.ts`) is the operator's own harness, inside; any other key, or one
- * whose records do not read, is from outside (`UNKNOWN_TURN_USE_CONTEXT`). Never unattended: that takes a positive fact.
+ * that holds it, inside only when the session's row records the operator's origin (`readSessionOrigin`; a row with none
+ * is outside, as `originOfSessionRow` reads it); a key carrying the owner switch (`mcp.owner`,
+ * `mcp-owner-delegation.ts`) is the operator's own harness, inside; any other key, or one whose records do not read, is
+ * from outside (`UNKNOWN_TURN_USE_CONTEXT`). Never unattended: that takes a positive fact.
  */
 export function unheldKeyTurnContext(keyId: string, caller?: HarnessCaller): TurnUseContext {
   try {
