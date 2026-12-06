@@ -436,7 +436,13 @@ function missingRouterAccount(
     message: `The router account ${profileId} isn't available right now; it was not sent anywhere.`,
     connectionProfileId: `${parsed.adapter}:default`,
     profileId,
-    via: { adapter: parsed.adapter, connectionProfileId: `${parsed.adapter}:default`, prefix: parsed.prefix, ref: "", label: parsed.adapter },
+    via: {
+      adapter: parsed.adapter,
+      connectionProfileId: `${parsed.adapter}:default`,
+      prefix: parsed.prefix,
+      ref: "",
+      label: parsed.adapter,
+    },
   };
 }
 
