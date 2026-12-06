@@ -46,7 +46,6 @@ async function getSessionsHandlers() {
   return (await import("./server-methods/sessions.js")).sessionsHandlers;
 }
 
-
 /**
  * The routed default these tests list. The router keeps only connected
  * providers' rows, and the gateway under test loads no provider extension

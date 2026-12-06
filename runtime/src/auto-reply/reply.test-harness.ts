@@ -3,10 +3,10 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
-import { flushRouterCaches } from "../agents/routing/router.js";
-import { closeRoutingStore, writeRoutingTable } from "../agents/routing/store.js";
 import { clearRuntimeAuthProfileStoreSnapshots, saveAuthProfileStore } from "../agents/auth-profiles.js";
 import { AUTH_STORE_VERSION } from "../agents/auth-profiles/constants.js";
+import { flushRouterCaches } from "../agents/routing/router.js";
+import { closeRoutingStore, writeRoutingTable } from "../agents/routing/store.js";
 
 type HomeEnvSnapshot = {
   HOME: string | undefined;

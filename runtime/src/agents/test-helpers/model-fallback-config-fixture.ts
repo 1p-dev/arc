@@ -61,13 +61,17 @@ export function makeModelFallbackCfg(overrides: Partial<PlayerOneConfig> = {}): 
  */
 export function makeConnectedModelFallbackCfg(overrides: Partial<PlayerOneConfig> = {}): PlayerOneConfig {
   const cfg = makeModelFallbackCfg(overrides);
-  const providers = [...new Set(legacyChainOf(overrides).flatMap((ref) => (ref.includes("/") ? [ref.slice(0, ref.indexOf("/"))] : [])))];
+  const providers = [
+    ...new Set(legacyChainOf(overrides).flatMap((ref) => (ref.includes("/") ? [ref.slice(0, ref.indexOf("/"))] : []))),
+  ];
   return {
     ...cfg,
     auth: {
       ...cfg.auth,
       profiles: {
-        ...Object.fromEntries(providers.map((provider) => [`${provider}:default`, { provider, mode: "api_key" as const }])),
+        ...Object.fromEntries(
+          providers.map((provider) => [`${provider}:default`, { provider, mode: "api_key" as const }]),
+        ),
         ...cfg.auth?.profiles,
       },
     },
