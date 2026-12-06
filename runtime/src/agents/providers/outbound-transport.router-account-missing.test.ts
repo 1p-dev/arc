@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-const storeState = vi.hoisted(() => ({ throws: false }));
+const storeState = vi.hoisted(() => ({ throws: false, empty: false }));
 vi.mock("../auth-profiles/store.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../auth-profiles/store.js")>();
   return {
@@ -9,12 +9,17 @@ vi.mock("../auth-profiles/store.js", async (importOriginal) => {
       if (storeState.throws) {
         throw new Error("auth store unreadable");
       }
+      if (storeState.empty) {
+        return { version: 1, profiles: {} };
+      }
       return actual.ensureAuthProfileStore(...args);
     },
   };
 });
 import type { AuthProfileStore } from "../auth-profiles/types.js";
+import { stream } from "../pi-api-registry.js";
 import { OutboundTransportError, prepareOutboundStreamCall, resolveOutboundTransport } from "./outbound-transport.js";
+import { withStreamAuthProfileId } from "./served-model-capture.js";
 
 const ROUTER_KEY = "fixture-router-client-key"; // secret-scan-ok: inert fixture
 const A5 = "anthropic:via:cliproxy:a5";
@@ -82,6 +87,29 @@ describe("a router account id with no router credential fails closed (T-1206)", 
       ).toEqual({ handled: false });
     } finally {
       storeState.throws = false;
+    }
+  });
+
+  it("a real stream() call pinned to a5 with the router key, after a5 left the store, sends nothing", async () => {
+    const fetchSpy = vi.fn(async () => new Response("{}", { status: 401 }));
+    vi.stubGlobal("fetch", fetchSpy);
+    storeState.empty = true;
+    try {
+      const context = { messages: [{ role: "user", content: "hi", timestamp: 0 }] } as never;
+      const options = withStreamAuthProfileId({ apiKey: ROUTER_KEY } as Record<string, unknown>, A5);
+      try {
+        const events = stream(model, context, options as never);
+        for await (const _event of events as AsyncIterable<unknown>) {
+          // drain
+        }
+      } catch {
+        // refused: expected at head
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      storeState.empty = false;
+      vi.unstubAllGlobals();
     }
   });
 });

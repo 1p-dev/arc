@@ -124,7 +124,11 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "src/commands/models/list.status-command.ts": { branches: 2, machine: "absent from health" },
   "src/commands/onboard-non-interactive/api-keys.ts": { branches: 1, machine: "API key only" },
   "src/gateway/harness-pool/credential-identity.ts": { branches: 4, machine: "its computer is its identity" },
-  "src/gateway/protocol-proxy-account-walk.ts": { branches: 1, machine: "not a key; ineligible anyway" },
+  "src/gateway/protocol-proxy-account-walk.ts": {
+    branches: 3,
+    machine:
+      "not a key; ineligible anyway. A :via: id without via is skipped unless oauth/token; machine ids are never :via:",
+  },
   "src/gateway/routable-keys-notice.ts": { branches: 1, machine: "API key only" },
   "src/gateway/server-methods/provider-health.ts": { branches: 1, machine: "skipped: its row shows its status" },
   "src/gateway/server-methods/providers-minted-binding.ts": {
