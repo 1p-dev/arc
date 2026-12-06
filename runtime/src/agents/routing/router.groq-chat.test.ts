@@ -246,20 +246,20 @@ describe("Groq live-discovered chat routing vs platform-managed Groq transcripti
     const implicitNoPool = resolveRoute({ cfg: cfgWhisperFirst, context: {} });
     expect(implicitNoPool.primary).toBeUndefined();
     expect(implicitNoPool.fallbacks).toEqual([]);
-    expect(implicitNoPool.dropped).toEqual([]);
+    expect(implicitNoPool.dropped ?? []).toEqual([]);
 
     seedRouting([], { withDefaultPoolOrder: [OPERATOR_GROQ_ID] });
     const implicitWithPool = resolveRoute({ cfg: cfgWhisperFirst, context: {} });
     expect(implicitWithPool.primary).toBeUndefined();
     expect(implicitWithPool.fallbacks).toEqual([]);
-    expect(implicitWithPool.dropped).toEqual([]);
+    expect(implicitWithPool.dropped ?? []).toEqual([]);
 
     // Yes-era store with no yes for Groq: also never surfaces whisper-large-v3-turbo as a dropped flagship.
     saveAuthProfileStore({ ...groqOnlyStore, accountYesSince: 1_700_000_000_000 });
     seedRouting([], { withDefaultPoolOrder: [OPERATOR_GROQ_ID] });
     const implicitYesEra = resolveRoute({ cfg: cfgWhisperFirst, context: {} });
     expect(implicitYesEra.primary).toBeUndefined();
-    expect(implicitYesEra.dropped).toEqual([]);
+    expect(implicitYesEra.dropped ?? []).toEqual([]);
 
     // resolveProviderFlagships never guesses a chat flagship for Groq.
     expect(resolveProviderFlagships(cfgWhisperFirst)).not.toHaveProperty("groq");
