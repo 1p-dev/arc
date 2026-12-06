@@ -15,7 +15,7 @@
  */
 
 import {
-  type AccountUseKind,
+  type AccountUseSwitch,
   type AccountUseProviderFacts,
   type AccountUseSetting,
   type AccountUseState,
@@ -30,10 +30,7 @@ import { updateAuthProfileStoreWithLock } from "./store.js";
 import type { AuthProfileCredential, AuthProfileStore } from "./types.js";
 import { isVirtualAccountCredential } from "./virtual-account-fields.js";
 
-type AccountUseStore = Pick<
-  AuthProfileStore,
-  "profiles" | "arcUse" | "agentUse" | "unattendedUse" | "othersUse"
->;
+type AccountUseStore = Pick<AuthProfileStore, "profiles" | "arcUse" | "agentUse" | "unattendedUse" | "othersUse">;
 
 /**
  * Whether a warning the catalogue scopes to `subscription` reaches this account: a sign-in or plan, by canon
@@ -55,7 +52,7 @@ function warningReachesAccount(provider: string, credential: AuthProfileCredenti
  */
 export function accountUseProviderFacts(
   provider: string,
-  kind: Exclude<AccountUseKind, "agents">,
+  kind: Exclude<AccountUseSwitch, "agents">,
   credential?: AuthProfileCredential,
 ): AccountUseProviderFacts | undefined {
   const account = curatedProviderAccount(provider);
@@ -90,7 +87,7 @@ export function accountUseProviderFacts(
 /** Whether this account carries the switch of this kind. */
 export function carriesAccountUseSwitch(
   entry: AuthProfileCredential | undefined,
-  kind: AccountUseKind,
+  kind: AccountUseSwitch,
   store?: AccountUseStore,
   profileId?: string,
 ): boolean {
@@ -110,7 +107,7 @@ export function carriesAccountUseSwitch(
 export function accountUse(
   store: AccountUseStore,
   profileId: string,
-  kind: AccountUseKind,
+  kind: AccountUseSwitch,
 ): AccountUseState | undefined {
   const entry = store.profiles[profileId];
   if (!entry) {
@@ -167,7 +164,7 @@ export type AccountUseWrite =
 export function setAccountUse(
   store: AuthProfileStore,
   profileId: string,
-  kind: AccountUseKind,
+  kind: AccountUseSwitch,
   setting: AccountUseSetting,
 ): AccountUseWrite {
   const entry = store.profiles[profileId];
@@ -189,7 +186,7 @@ export function setAccountUse(
 export async function writeAccountUse(
   params: {
     profileId: string;
-    kind: AccountUseKind;
+    kind: AccountUseSwitch;
     allowed: boolean;
     by: string;
     now?: number;

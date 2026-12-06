@@ -4,7 +4,7 @@ import { accountUse } from "../../agents/auth-profiles/account-use.js";
 import type { OnboardAccountUses, OnboardStatus } from "../../agents/auth-profiles/onboard-status.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
-import type { AccountUseKind, AccountUseState } from "../../canon/account-use.js";
+import type { AccountUseSwitch, AccountUseState } from "../../canon/account-use.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { agentUseSetterName } from "./onboard-agent-use.js";
 
@@ -27,7 +27,7 @@ export function defaultOnboardAccountUseDeps(cfg?: PlayerOneConfig): OnboardAcco
   };
 }
 
-const ROW_KINDS = ["arc", "unattended", "others"] as const satisfies readonly AccountUseKind[];
+const ROW_KINDS = ["arc", "unattended", "others"] as const satisfies readonly AccountUseSwitch[];
 
 function named(state: AccountUseState, agentName: (agentId: string) => string) {
   const setterName = state.setting ? agentUseSetterName(state.setting.by, agentName) : undefined;

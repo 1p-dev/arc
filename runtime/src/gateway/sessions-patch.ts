@@ -142,7 +142,7 @@ function normalizeSubagentControlScope(raw: string): "children" | "none" | undef
 }
 
 export type AvailabilityPatchRefusal = {
-  kind: "PROVIDER_DISABLED" | "POOL_CAPABILITY_DISABLED" | "MODEL_DISABLED";
+  kind: "PROVIDER_DISABLED" | "POOL_CAPABILITY_DISABLED" | "MODEL_DISABLED" | "ACCOUNT_NOT_USED_IN_ARC";
   candidate: string;
   reason?: AvailabilityReasonCode;
   canBill?: boolean;
@@ -795,7 +795,9 @@ export async function applySessionsPatchToStore(params: {
           !availabilityVerdict.enabled &&
           (availabilityVerdict.reason === "disabled_provider" ||
             availabilityVerdict.reason === "disabled_model_for_kind" ||
-            availabilityVerdict.reason === "disabled_capability_for_pool")
+            availabilityVerdict.reason === "disabled_capability_for_pool" ||
+            // Off in Arc (T-1206): refused for every caller, the operator's own pick included.
+            availabilityVerdict.reason === "not_used_in_arc")
         ) {
           modelRefused = {
             kind:
@@ -803,7 +805,9 @@ export async function applySessionsPatchToStore(params: {
                 ? "PROVIDER_DISABLED"
                 : availabilityVerdict.reason === "disabled_capability_for_pool"
                   ? "POOL_CAPABILITY_DISABLED"
-                  : "MODEL_DISABLED",
+                  : availabilityVerdict.reason === "not_used_in_arc"
+                    ? "ACCOUNT_NOT_USED_IN_ARC"
+                    : "MODEL_DISABLED",
             candidate: resolved.key,
             reason: availabilityVerdict.reason,
             canBill: availabilityVerdict.canBill,

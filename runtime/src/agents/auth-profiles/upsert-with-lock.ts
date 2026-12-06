@@ -46,6 +46,7 @@ function coerceAuthProfileStore(raw: unknown): AuthProfileStore {
   const arcUse = coerceAccountUse(record.arcUse);
   const unattendedUse = coerceAccountUse(record.unattendedUse);
   const othersUse = coerceAccountUse(record.othersUse);
+  const accountUseSince = coerceAccountYesSince(record.accountUseSince);
   const ownerBilling = coerceOwnerBilling(record.ownerBilling);
 
   return {
@@ -67,6 +68,7 @@ function coerceAuthProfileStore(raw: unknown): AuthProfileStore {
     ...(arcUse ? { arcUse } : {}),
     ...(unattendedUse ? { unattendedUse } : {}),
     ...(othersUse ? { othersUse } : {}),
+    ...(accountUseSince !== undefined ? { accountUseSince } : {}),
     ...(ownerBilling ? { ownerBilling } : {}),
   };
 }

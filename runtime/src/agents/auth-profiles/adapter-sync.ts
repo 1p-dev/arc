@@ -17,13 +17,13 @@
  *   and `harnessPool:*` in `routing.db`, while active sessions reconcile lazily on point reads.
  */
 
+import { carryForwardOperatorMetadata, OPERATOR_AUTHORED_METADATA_KEYS } from "../../canon/account-name.js";
+import type { RoutableKind } from "../../canon/account-routability.js";
 import {
   ACCOUNT_USE_STORE_KEY_LIST,
   type AccountUseSetting,
   type AccountUseStoreKey,
 } from "../../canon/account-use.js";
-import { carryForwardOperatorMetadata, OPERATOR_AUTHORED_METADATA_KEYS } from "../../canon/account-name.js";
-import type { RoutableKind } from "../../canon/account-routability.js";
 import { normalizeRouterUpstreamRootUrl, readRouterPanelMeta } from "../../gateway/router-panel/config.js";
 import { guardRouterManagementFetch } from "../../gateway/router-panel/management-hold.js";
 import { resolveRouterManagementUsageKey } from "../../gateway/router-panel/usage-key.js";

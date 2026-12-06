@@ -1,7 +1,7 @@
 import type { AccountKind } from "../../canon/account-kind.js";
 import type { AccountPlace, AccountYes, RoutableKind } from "../../canon/account-routability.js";
-import type { AgentUseSetting } from "../../canon/agent-use.js";
 import type { AccountUseSetting } from "../../canon/account-use.js";
+import type { AgentUseSetting } from "../../canon/agent-use.js";
 import type { MachineSignInProvider, MachineSignInStatus } from "../../canon/machine-sign-in.js";
 import type { OwnerBillingSetting } from "../../canon/owner-billing.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -315,6 +315,11 @@ export type AuthProfileStore = {
   unattendedUse?: Record<string, AccountUseSetting>;
   /** Each account's "Other people's use" switch, where somebody set it (canon `account-use.ts`). As `arcUse`. */
   othersUse?: Record<string, AccountUseSetting>;
+  /**
+   * When the upgrade to the account-use switches ran (ms): it recorded, once, "Use in Arc" off for every account whose
+   * provider's default is off and "Unattended work" on for the rest (`account-use-upgrade.ts`). Absent: not yet run.
+   */
+  accountUseSince?: number;
   /**
    * Operator-set billing mode for router and custom connections, with optional per-model overrides (A-1129-01, D-1130,
    * canon `owner-billing.ts`). Kept here beside `accountPlace` and `agentUse` so reconnects, token refreshes and

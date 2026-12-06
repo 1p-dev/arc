@@ -23,11 +23,11 @@
  */
 
 /** The switches, in the order the account window shows them. */
-export const ACCOUNT_USE_KINDS = ["arc", "agents", "unattended", "others"] as const;
-export type AccountUseKind = (typeof ACCOUNT_USE_KINDS)[number];
+export const ACCOUNT_USE_SWITCHES = ["arc", "agents", "unattended", "others"] as const;
+export type AccountUseSwitch = (typeof ACCOUNT_USE_SWITCHES)[number];
 
-export function isAccountUseKind(value: unknown): value is AccountUseKind {
-  return typeof value === "string" && (ACCOUNT_USE_KINDS as readonly string[]).includes(value);
+export function isAccountUseSwitch(value: unknown): value is AccountUseSwitch {
+  return typeof value === "string" && (ACCOUNT_USE_SWITCHES as readonly string[]).includes(value);
 }
 
 /** The auth-store map each switch is kept in (`agents/auth-profiles/types.ts`). */
@@ -36,16 +36,16 @@ export const ACCOUNT_USE_STORE_KEYS = {
   agents: "agentUse",
   unattended: "unattendedUse",
   others: "othersUse",
-} as const satisfies Record<AccountUseKind, string>;
-export type AccountUseStoreKey = (typeof ACCOUNT_USE_STORE_KEYS)[AccountUseKind];
+} as const satisfies Record<AccountUseSwitch, string>;
+export type AccountUseStoreKey = (typeof ACCOUNT_USE_STORE_KEYS)[AccountUseSwitch];
 
 /** Every store map of the switches, for the bulk writers that must carry each one. */
-export const ACCOUNT_USE_STORE_KEY_LIST: readonly AccountUseStoreKey[] = ACCOUNT_USE_KINDS.map(
+export const ACCOUNT_USE_STORE_KEY_LIST: readonly AccountUseStoreKey[] = ACCOUNT_USE_SWITCHES.map(
   (kind) => ACCOUNT_USE_STORE_KEYS[kind],
 );
 
 /** What each switch is called, on Accounts and in a refusal that names it. */
-export const ACCOUNT_USE_LABELS: Record<AccountUseKind, string> = {
+export const ACCOUNT_USE_LABELS: Record<AccountUseSwitch, string> = {
   arc: "Use in Arc",
   agents: "Let my agents use it",
   unattended: "Unattended work",
@@ -129,7 +129,7 @@ export type AccountUseState = {
  * kind is carried for the callers' sake; the rule is the same for every switch.
  */
 export function resolveAccountUse(
-  _kind: AccountUseKind,
+  _kind: AccountUseSwitch,
   params: { setting?: AccountUseSetting; provider?: AccountUseProviderFacts },
 ): AccountUseState {
   const facts = params.provider;

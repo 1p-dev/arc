@@ -31,6 +31,7 @@
 import { readHarnessTurnOrigin } from "../../acp/control-plane/harness-turn-origin.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
+import { accountUseRefusal } from "../../agents/auth-profiles/account-use.js";
 import { agentsMayUseAccount } from "../../agents/auth-profiles/agent-use.js";
 import {
   billingPhraseOfStoredProfile,
@@ -440,6 +441,10 @@ function readHarnessListedAndPool(params: {
         if (!cred || cred.type === "machine") {
           continue;
         }
+        // An account off in Arc is never served, pinned or not (Use in Arc, T-1206).
+        if (accountUseRefusal(store, profileId)) {
+          continue;
+        }
         if (normalizeProviderIdForAuth(cred.provider) !== targetProvider) {
           continue;
         }
@@ -470,7 +475,9 @@ function readHarnessListedAndPool(params: {
       store,
     ).filter(
       (profileId) =>
-        (ownChat || agentsMayUseAccount(store, profileId)) && (!pinnedAccounts || pinnedAccounts.includes(profileId)),
+        !accountUseRefusal(store, profileId) &&
+        (ownChat || agentsMayUseAccount(store, profileId)) &&
+        (!pinnedAccounts || pinnedAccounts.includes(profileId)),
     );
     return { unreadable: false, listed };
   } catch (error) {
