@@ -106,3 +106,17 @@ export function signInServesImageGeneration(provider: string): boolean {
   const normalized = provider.trim().toLowerCase();
   return SIGN_IN_IMAGE_GENERATION_PROVIDERS.includes(normalized) && isProviderExtensionInstalled(normalized, "oauth");
 }
+
+/**
+ * Built-in providers whose chat models are not curated in `catalog/models/*.jsonc`
+ * (`curated: false` in `agents/providers/known-providers.ts`, pinned equal by
+ * `known-providers.test.ts`): their chat models come from live `/models` discovery
+ * while their catalogue file may still carry curated non-chat blocks (e.g. Groq's
+ * transcription block).
+ */
+export const LIVE_DISCOVERED_CHAT_PROVIDER_IDS: ReadonlySet<string> = new Set(["groq"]);
+
+export function isLiveDiscoveredChatProvider(provider: string): boolean {
+  const normalized = provider.trim().toLowerCase();
+  return normalized.length > 0 && LIVE_DISCOVERED_CHAT_PROVIDER_IDS.has(normalized);
+}

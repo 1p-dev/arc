@@ -1930,7 +1930,7 @@ export function ProvidersSection({
           routerUnreachable={p.routerDown === true}
           providerSwitchedOff={providerSwitchedOff}
           needsAddress={!isViaAccount(p) && p.needsAddress}
-          signedOut={!extensionNotInstalled && Boolean(signedOutAccounts[p.id])}
+          signedOut={!extensionNotInstalled && !suspendedByProvider && Boolean(signedOutAccounts[p.id])}
           stepOffered={stepOffered}
           cooldown={effectiveCooldown}
           accountIssue={accountIssue}
@@ -2107,7 +2107,7 @@ export function ProvidersSection({
           routerUnreachable={p.routerDown === true}
           providerSwitchedOff={providerSwitchedOff}
           needsAddress={!isVia && p.needsAddress}
-          signedOut={!extensionNotInstalled && Boolean(signedOutAccounts[p.id])}
+          signedOut={!extensionNotInstalled && !suspendedByProvider && Boolean(signedOutAccounts[p.id])}
           stepOffered={stepOffered}
           cooldown={effectiveCooldown}
           accountIssue={accountIssue}
@@ -2147,9 +2147,9 @@ export function ProvidersSection({
       onTurnOff: p.source === "profile" ? (ms) => void handleDisableAccount(p, ms) : undefined,
       onTurnBackOn: operatorDisabled ? () => void handleReEnableAccount(p) : undefined,
       suspendedByProvider,
-      signedOut: !extensionNotInstalled && Boolean(signedOutAccounts[p.id]),
+      signedOut: !extensionNotInstalled && !suspendedByProvider && Boolean(signedOutAccounts[p.id]),
       onSignInAgain:
-        !extensionNotInstalled && signedOutAccounts[p.id]
+        !extensionNotInstalled && !suspendedByProvider && signedOutAccounts[p.id]
           ? () => openModal(setupIdForProvider(p, activeProviderDefs), p.id)
           : undefined,
       cooldownDescription: effectiveCooldown

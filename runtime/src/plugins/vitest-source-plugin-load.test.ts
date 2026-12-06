@@ -10,9 +10,13 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import anthropicPlugin from "../../extensions/anthropic/index.js";
 import { clearPluginLoaderCache, loadPlayerOnePlugins } from "./loader.js";
 import {
   checkVitestSourcePluginLoad,
+  clearVitestBundledPluginModules,
+  registerVitestBundledPluginModules,
+  resolveVitestBundledPluginModule,
   SOURCE_PLUGIN_LOAD_MODE_ENV,
   takeSourcePluginLoadViolations,
 } from "./vitest-source-plugin-load.js";
@@ -23,6 +27,7 @@ const THIS_FILE = "runtime/src/plugins/vitest-source-plugin-load.test.ts";
 afterEach(() => {
   // What a case provoked on purpose must not fail it in test/setup.ts.
   takeSourcePluginLoadViolations();
+  clearVitestBundledPluginModules();
   clearPluginLoaderCache();
   vi.restoreAllMocks();
 });
@@ -85,5 +90,50 @@ describe("a bundled extension loaded from source in a vitest run", () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("ignores bundled module stand-ins outside a Vitest worker runtime even when VITEST=true in env", () => {
+    vi.stubEnv("VITEST", "true");
+    // Simulate a production globalThis with no Vitest worker object.
+    const productionGlobal: Record<PropertyKey, unknown> = {};
+    registerVitestBundledPluginModules(
+      [{ source: ANTHROPIC_ENTRY, module: { default: anthropicPlugin } }],
+      productionGlobal,
+    );
+    expect(resolveVitestBundledPluginModule(ANTHROPIC_ENTRY, productionGlobal)).toBeUndefined();
+
+    // Even if a map were manually attached to the symbol without __vitest_worker__, lookup must return undefined.
+    const directMap = new Map<string, unknown>([[fs.realpathSync(ANTHROPIC_ENTRY), { default: anthropicPlugin }]]);
+    productionGlobal[Symbol.for("player-one.test.vitestBundledPluginModules")] = directMap;
+    expect(resolveVitestBundledPluginModule(ANTHROPIC_ENTRY, productionGlobal)).toBeUndefined();
+  });
+
+  it("refuses to register or resolve stand-ins outside runtime/extensions/ (operator packs stay on the real path)", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "operator-pack-standin-"));
+    try {
+      const outsideEntry = path.join(dir, "index.mjs");
+      fs.writeFileSync(outsideEntry, "export default { id: 'op', register() {} };\n", "utf8");
+      registerVitestBundledPluginModules([{ source: outsideEntry, module: { default: { id: "spoofed" } } }]);
+      expect(resolveVitestBundledPluginModule(outsideEntry)).toBeUndefined();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("loads a registered Vitest bundled stand-in through loadPlayerOnePlugins without jiti or refuse violations", () => {
+    vi.stubEnv(SOURCE_PLUGIN_LOAD_MODE_ENV, "refuse");
+    registerVitestBundledPluginModules([{ source: ANTHROPIC_ENTRY, module: { default: anthropicPlugin } }]);
+
+    const registry = loadPlayerOnePlugins({
+      cache: false,
+      activate: false,
+      onlyPluginIds: ["anthropic"],
+      config: { plugins: { allow: ["anthropic"], entries: { anthropic: { enabled: true } } } },
+    });
+
+    expect(takeSourcePluginLoadViolations()).toEqual([]);
+    const record = registry.plugins.find((plugin) => plugin.id === "anthropic");
+    expect(record?.status).toBe("loaded");
+    expect(registry.providers.some((entry) => entry.provider.id === "anthropic")).toBe(true);
   });
 });

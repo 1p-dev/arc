@@ -48,10 +48,11 @@ export function ProviderAddTriggerProvider({ children }: { children: ReactNode }
  */
 export function useRegisterProviderAddTrigger(open: (() => void) | null) {
   const ctx = useContext(ProviderAddTriggerContext);
+  const register = ctx?.register;
   useEffect(() => {
-    ctx?.register(open);
-    return () => ctx?.register(null);
-  }, [ctx, open]);
+    register?.(open);
+    return () => register?.(null);
+  }, [register, open]);
 }
 
 /**
@@ -60,10 +61,11 @@ export function useRegisterProviderAddTrigger(open: (() => void) | null) {
  */
 export function useRegisterNewPoolTrigger(open: (() => void) | null) {
   const ctx = useContext(ProviderAddTriggerContext);
+  const registerNewPool = ctx?.registerNewPool;
   useEffect(() => {
-    ctx?.registerNewPool(open);
-    return () => ctx?.registerNewPool(null);
-  }, [ctx, open]);
+    registerNewPool?.(open);
+    return () => registerNewPool?.(null);
+  }, [registerNewPool, open]);
 }
 
 /**

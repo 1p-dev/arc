@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEEPGRAM_AUDIO_BASE_URLS } from "../../../extensions/deepgram/audio.js";
 import { RUNTIME_NATIVE_PROVIDER_IDS } from "../../canon/provider-extension-installed.js";
+import { LIVE_DISCOVERED_CHAT_PROVIDER_IDS } from "../../canon/routing-kinds.js";
 import { VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
 import { curatedDefaultFor, curatedDefaultsFor } from "../../catalog/curated-models.js";
 import { ELEVENLABS_DEFAULT_BASE_URL } from "../../voice/elevenlabs-api.js";
@@ -249,6 +250,15 @@ describe("runtime-native vs plugin-owned KNOWN_PROVIDERS", () => {
       .toSorted((a, b) => a.localeCompare(b));
     const expected = [...RUNTIME_NATIVE_PROVIDER_IDS].toSorted((a, b) => a.localeCompare(b));
     expect(flagged).toEqual(expected);
+  });
+
+  it("pins LIVE_DISCOVERED_CHAT_PROVIDER_IDS to the exact curated:false entries in KNOWN_PROVIDERS", () => {
+    const uncurated = Object.values(KNOWN_PROVIDERS)
+      .filter((known) => known.curated === false)
+      .map((known) => known.id)
+      .toSorted((a, b) => a.localeCompare(b));
+    const expected = [...LIVE_DISCOVERED_CHAT_PROVIDER_IDS].toSorted((a, b) => a.localeCompare(b));
+    expect(uncurated).toEqual(expected);
   });
 
   it("includes only runtimeNative entries in knownProvidersWithoutPlugin and hides unmounted plugin-owned cards", () => {
