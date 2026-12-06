@@ -153,6 +153,26 @@ export function bindCredential(params: {
   entries.set(value, { label: params.label, source: params.source, readers: new Map([[scope, params.origins]]) });
 }
 
+function isLoopbackHostname(hostname: string): boolean {
+  const bare = hostname.replace(/^\[|\]$/gu, "").toLowerCase();
+  return bare === "localhost" || bare === "::1" || /^127(?:\.\d{1,3}){3}$/u.test(bare);
+}
+
+/**
+ * Whether a request to `actual` goes where `allowed` names. Origins compare exactly, except that a key bound to a
+ * loopback address may go to the same scheme and port under any loopback name (`127.0.0.1`, `localhost`, `[::1]`):
+ * it is the same machine, and a router connection or plugin config may spell it differently from the address the key
+ * was made for. A non-loopback binding is never widened.
+ */
+function sameDestination(allowed: string, actual: string): boolean {
+  if (allowed === actual) {
+    return true;
+  }
+  const a = new URL(allowed);
+  const b = new URL(actual);
+  return a.protocol === b.protocol && a.port === b.port && isLoopbackHostname(a.hostname) && isLoopbackHostname(b.hostname);
+}
+
 function allowedOrigins(entry: BoundEntry): string[] {
   const out: string[] = [];
   for (const read of entry.readers.values()) {
@@ -271,7 +291,7 @@ export function findBoundCredentialViolation(
       continue;
     }
     const origin = requestOrigin(url);
-    if (origin && allowedOrigins(entry).includes(origin)) {
+    if (origin && allowedOrigins(entry).some((allowed) => sameDestination(allowed, origin))) {
       continue;
     }
     return { label: entry.label, host: origin ?? "an unreadable address" };
