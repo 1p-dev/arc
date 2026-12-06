@@ -31,6 +31,7 @@ import {
   resolveAuthProfileOrderForUse,
   resolveAuthStorePathForDisplay,
 } from "./auth-profiles.js";
+import { accountUseRefusal, accountUseRefusalMessage } from "./auth-profiles/account-use-refusal.js";
 import { isManagedInfrastructureCredential } from "./auth-profiles/credential-state.js";
 import {
   formatMissingExtensionError,
@@ -355,6 +356,21 @@ export async function resolveApiKeyForProvider(params: {
           ...(params.modelId ? { model: params.modelId } : {}),
         },
       );
+    }
+    // The backstop of Use in Arc (T-1206, review of #1020): an account its switches refuse gets no key when a call
+    // names it, whoever names it (side jobs, the spoken-reply summary, image understanding, Test). The order and the
+    // verdict already leave it out; this is where a path that skips them still meets the one decider. It sits here and
+    // not in resolveApiKeyForProfile, so the router's own discovery and management reads keep the router connection's
+    // key while that connection reads off because an account behind it is.
+    const useRefusal = explicitCred ? accountUseRefusal(store, profileId) : undefined;
+    if (useRefusal) {
+      throw new FailoverError(accountUseRefusalMessage(store, profileId, useRefusal), {
+        reason: "no_usable_account",
+        code: useRefusal,
+        provider,
+        profileId,
+        ...(params.modelId ? { model: params.modelId } : {}),
+      });
     }
     if (explicitCred && !isCredentialExtensionInstalled(explicitCred)) {
       throw new FailoverError(formatMissingExtensionError(explicitCred, profileId), {

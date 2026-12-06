@@ -159,6 +159,22 @@ export function accountUseOnNeedsConfirm(state: Pick<AccountUseState, "default" 
   return state.default === "off" && Boolean(state.warning);
 }
 
+/** The refusals the switches give, as the availability verdict names them (`availability-verdict.ts`). */
+export type AccountUseRefusalReason = "not_used_in_arc" | "not_for_unattended" | "not_for_others";
+
+/** The one sentence a refusal gives, naming the account ("This account" when unnamed). */
+export function accountUseRefusalSentence(reason: AccountUseRefusalReason, accountName: string | undefined): string {
+  const name = accountName?.trim() || "This account";
+  switch (reason) {
+    case "not_used_in_arc":
+      return `${name} is not used in Arc. Turn it on in its account window.`;
+    case "not_for_unattended":
+      return `${name} is not used for unattended work. Turn it on in its account window.`;
+    case "not_for_others":
+      return `${name} is not used for other people's work. Turn it on in its account window.`;
+  }
+}
+
 /** "Last checked: December 2026" from a `YYYY-MM` month, or undefined for anything else. */
 export function accountUseCheckedLine(checkedAt: string | undefined): string | undefined {
   const match = /^(\d{4})-(\d{2})$/.exec(checkedAt ?? "");
