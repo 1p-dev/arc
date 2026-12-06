@@ -51,6 +51,8 @@ export interface UseInArcSectionProps {
   arcUse?: AccountUseState;
   /** Machine sign-ins have no Use in Arc switch; show this read-only line instead. */
   machineOnlyLine?: string;
+  /** Router connections have no Use in Arc switch of their own; show this read-only line instead. */
+  routerConnectionLine?: string;
   /** Extra risk sentence when the same email is also signed in on a paired computer. */
   overlapLine?: string;
   busy?: boolean;
@@ -65,6 +67,7 @@ export function UseInArcSection({
   accountName,
   arcUse,
   machineOnlyLine,
+  routerConnectionLine,
   overlapLine,
   busy = false,
   disabled = false,
@@ -81,6 +84,16 @@ export function UseInArcSection({
       <DetailSection title="Use in Arc" description={null}>
         <div className={cn(DETAIL_CARD, "px-4 py-3")} data-use-in-arc-machine={profileId}>
           <p className="text-sm text-foreground">{machineOnlyLine}</p>
+        </div>
+      </DetailSection>
+    );
+  }
+
+  if (!arcUse && routerConnectionLine) {
+    return (
+      <DetailSection title="Use in Arc" description={null}>
+        <div className={cn(DETAIL_CARD, "px-4 py-3")} data-use-in-arc-router-connection={profileId}>
+          <p className="text-sm text-foreground">{routerConnectionLine}</p>
         </div>
       </DetailSection>
     );

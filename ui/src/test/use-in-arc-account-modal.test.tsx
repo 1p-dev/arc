@@ -356,6 +356,53 @@ describe("Account Detail modal — Use in Arc, capabilities, training, and route
     ).resolves.toEqual({ paused: false });
   });
 
+  it("shows no Use in Arc switch on a router connection row without arc use, while a router copy still shows its switch", () => {
+    const { rerender } = render(
+      <MemoryRouter>
+        <GatewayContext.Provider value={MOCK_GW}>
+          <ProviderDetailModal
+            open
+            onOpenChange={() => {}}
+            providerId="cliproxy"
+            profileId="cliproxy:default"
+            title="CLIProxyAPI"
+            defaultName="CLIProxyAPI"
+            routerType="cliproxy"
+            showRouterPanelControls
+            accountUses={undefined}
+          />
+        </GatewayContext.Provider>
+      </MemoryRouter>,
+    );
+
+    expect(document.querySelector("[data-use-in-arc-switch]")).toBeNull();
+    expect(document.querySelector("[data-use-in-arc-router-connection]")?.textContent).toBe(
+      "This is the router connection. Each account it brings in has its own Use in Arc switch.",
+    );
+
+    // A synced copy brought in by the router keeps its own Use in Arc switch.
+    rerender(
+      <MemoryRouter>
+        <GatewayContext.Provider value={MOCK_GW}>
+          <ProviderDetailModal
+            open
+            onOpenChange={() => {}}
+            providerId="anthropic"
+            profileId="anthropic:via:cliproxy:d1"
+            title="Claude"
+            defaultName="D1"
+            customName="D1"
+            viaLabel="CLIProxyAPI"
+            accountUses={{ arc: { allowed: true, default: "on" } }}
+          />
+        </GatewayContext.Provider>
+      </MemoryRouter>,
+    );
+
+    expect(document.querySelector("[data-use-in-arc-router-connection]")).toBeNull();
+    expect(document.querySelector("[data-use-in-arc-switch]")).toBeTruthy();
+  });
+
   it("shows the linked off-accounts note in RouterPanelSection and greys plain router pool card when notUsedInArc", async () => {
     const routerGw = {
       status: "connected",

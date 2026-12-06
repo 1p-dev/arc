@@ -289,7 +289,12 @@ export function ProviderDetailModal({
       (accountUses?.arc?.default === "on" ? accountUses.arc.warning : undefined),
   );
   const notUsedInArc = isAccountNotUsedInArc(accountUses);
-  const hasUseInArcSection = Boolean(profileId && (accountUses?.arc || machineOnlyLine));
+  const isRouterConnection = !isVia && (isCliProxyRouterProviderId(providerId) || routerType === "cliproxy");
+  const routerConnectionLine =
+    isRouterConnection && !accountUses?.arc
+      ? "This is the router connection. Each account it brings in has its own Use in Arc switch."
+      : undefined;
+  const hasUseInArcSection = Boolean((profileId && (accountUses?.arc || machineOnlyLine)) || routerConnectionLine);
   const fallbackDataPageUrl =
     safeExternalUrl(accountKind === "subscription" ? catalogueLinks?.subscriptionDataUse ?? catalogueLinks?.dataUse : catalogueLinks?.dataUse);
   const hasTrainingSection = Boolean(training || fallbackDataPageUrl);
@@ -457,12 +462,13 @@ export function ProviderDetailModal({
           <div className={cn(COLUMNS, actions && "pt-4")}>
             {twoColumns ? (
               <div className={COLUMN} data-provider-detail-column="use">
-                {hasUseInArcSection && profileId ? (
+                {hasUseInArcSection ? (
                   <UseInArcSection
-                    profileId={profileId}
+                    profileId={profileId ?? providerId}
                     accountName={displayName}
                     arcUse={accountUses?.arc}
                     machineOnlyLine={machineOnlyLine}
+                    routerConnectionLine={routerConnectionLine}
                     overlapLine={machineOverlapLine}
                     busy={settingAccountUseKind === "arc"}
                     disabled={extensionNotInstalled}
