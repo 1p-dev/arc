@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import type { OAuthCredentials } from "@earendil-works/pi-ai";
 import { type AccountYes, isAccountPlace, isAccountYesVia } from "../../canon/account-routability.js";
-import { type AccountUseSetting, parseAccountUseSetting } from "../../canon/account-use.js";
+import { ACCOUNT_USE_STORE_KEY_LIST, type AccountUseSetting, parseAccountUseSetting } from "../../canon/account-use.js";
 import { isBillingPhrase, PAID_EXTRA_METADATA_KEY } from "../../canon/billing-phrase.js";
 import { normalizeLegacyAuthProfileStore } from "../../canon/legacy-names.js";
 import { parseOwnerBillingSetting } from "../../canon/owner-billing.js";
@@ -159,13 +159,10 @@ function resolveRuntimeAuthProfileStore(agentDir?: string): AuthProfileStore | n
   }
 
   if (mainStore && requestedStore) {
-    return mergeAuthProfileStores(
-      cloneAuthProfileStore(mainStore),
-      withAgentStoreUpgrade(agentDir, cloneAuthProfileStore(requestedStore)),
-    );
+    return mergeAuthProfileStores(cloneAuthProfileStore(mainStore), cloneAuthProfileStore(requestedStore));
   }
   if (requestedStore) {
-    return withAgentStoreUpgrade(agentDir, cloneAuthProfileStore(requestedStore));
+    return cloneAuthProfileStore(requestedStore);
   }
   if (mainStore) {
     return cloneAuthProfileStore(mainStore);
@@ -1359,6 +1356,9 @@ function loadEnsuredAuthProfileStore(agentDir?: string, options?: { allowKeychai
     // reader tracks live availability state; credentials still come from the
     // resolved snapshot. Neither key carries secrets, so this is safe.
     overlayFreshAvailabilityState(runtimeStore, agentDir, options);
+    // After the overlay, which takes the account-use maps from disk: an agent's own store not yet marked by the
+    // account-use upgrade answers this read with the upgrade's records, as a read from disk does.
+    overlayAgentStoreUpgrade(runtimeStore, agentDir, options);
     return runtimeStore;
   }
 
@@ -1387,6 +1387,39 @@ let unmarkedAgentStoreHook: UnmarkedAgentStoreHook | undefined;
 
 export function setUnmarkedAgentStoreHook(hook?: UnmarkedAgentStoreHook): void {
   unmarkedAgentStoreHook = hook;
+}
+
+/**
+ * On a store served from the secrets runtime's snapshot for an agent (per-agent stores only): when that agent's own file
+ * is not yet marked by the account-use upgrade, the hook records a copy of it and its records for the agent's own
+ * accounts are laid over the served store where nothing is set. A no-op without the hook or for the main store.
+ */
+function overlayAgentStoreUpgrade(
+  target: AuthProfileStore,
+  agentDir: string | undefined,
+  options?: { allowKeychainPrompt?: boolean },
+): void {
+  if (!agentDir || !unmarkedAgentStoreHook || resolveAuthStorePath(agentDir) === resolveAuthStorePath()) {
+    return;
+  }
+  try {
+    const own = loadAuthProfileStoreForAgent(agentDir, options);
+    if (own.accountUseSince !== undefined) {
+      return;
+    }
+    const copy = structuredClone(own);
+    withAgentStoreUpgrade(agentDir, copy);
+    for (const key of ACCOUNT_USE_STORE_KEY_LIST) {
+      for (const profileId of Object.keys(copy.profiles ?? {})) {
+        const setting = copy[key]?.[profileId];
+        if (setting && !target[key]?.[profileId]) {
+          target[key] = { ...target[key], [profileId]: setting };
+        }
+      }
+    }
+  } catch (err) {
+    log.warn("account-use upgrade of an agent store failed on read", { error: String(err) });
+  }
 }
 
 /**

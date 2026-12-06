@@ -77,7 +77,9 @@ describe("an agent's own credential store", () => {
     const persist = vi.fn(async () => undefined);
     setUnmarkedAgentStoreHook((params) => upgradeAgentStoreOnFirstRead(params, { persist }));
     replaceRuntimeAuthProfileStoreSnapshots([
-      { store: { version: 1, profiles: { "anthropic:default": { type: "api_key", provider: "anthropic", key: "k" } } } }, // secret-scan-ok
+      {
+        store: { version: 1, profiles: { "anthropic:default": { type: "api_key", provider: "anthropic", key: "k" } } },
+      }, // secret-scan-ok
       {
         agentDir,
         store: { version: 1, profiles: { "kimi:agent": { type: "api_key", provider: "kimi", key: "test-key" } } }, // secret-scan-ok
