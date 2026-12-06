@@ -125,12 +125,12 @@ export function createAccountWalk(
       if (keysOnly && cred?.type !== "api_key") {
         return true;
       }
-      // Legacy router-derived accounts (pre-D-1203 `metadata.routerDerivedFrom`) are never walked as
-      // plain router connection accounts.
       // An account switched off for this kind of turn (unattended, from outside) is never offered (T-1206).
       if (params.turnContext && accountUseRefusal(store, id, params.turnContext) !== undefined) {
         return true;
       }
+      // Legacy router-derived accounts (pre-D-1203 `metadata.routerDerivedFrom`) are never walked as
+      // plain router connection accounts.
       const meta = (cred as { metadata?: { routerDerivedFrom?: unknown } } | undefined)?.metadata;
       return typeof meta?.routerDerivedFrom === "string" && meta.routerDerivedFrom.trim().length > 0;
     }),
