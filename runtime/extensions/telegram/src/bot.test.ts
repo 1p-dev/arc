@@ -690,33 +690,33 @@ describe("createTelegramBot", () => {
 
     await rm(storePath, { force: true });
     try {
-      createTelegramBot({
-        token: "tok",
-        config: {
-          agents: {
-            defaults: {
-              models: {
-                [defaultRef]: {},
-              },
+      const config = {
+        agents: {
+          defaults: {
+            models: {
+              [defaultRef]: {},
             },
-          },
-          // The provider it routes to is connected: the router keeps only connected providers' rows.
-          auth: {
-            profiles: {
-              [`${defaultRef.split("/")[0]}:default`]: { provider: defaultRef.split("/")[0], mode: "api_key" },
-            },
-          },
-          channels: {
-            telegram: {
-              dmPolicy: "open",
-              allowFrom: ["*"],
-            },
-          },
-          session: {
-            store: storePath,
           },
         },
-      });
+        // The provider it routes to is connected: the router keeps only connected providers' rows.
+        auth: {
+          profiles: {
+            [`${defaultRef.split("/")[0]}:default`]: { provider: defaultRef.split("/")[0], mode: "api_key" },
+          },
+        },
+        channels: {
+          telegram: {
+            dmPolicy: "open",
+            allowFrom: ["*"],
+          },
+        },
+        session: {
+          store: storePath,
+        },
+      } satisfies NonNullable<Parameters<typeof createTelegramBot>[0]["config"]>;
+      // The callback reads the live config: this test's own, not one an earlier test left on the mock.
+      loadConfig.mockReturnValue(config);
+      createTelegramBot({ token: "tok", config });
       const callbackHandler = onSpy.mock.calls.find((call) => call[0] === "callback_query")?.[1] as (
         ctx: Record<string, unknown>,
       ) => Promise<void>;
