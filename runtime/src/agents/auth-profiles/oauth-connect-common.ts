@@ -107,7 +107,9 @@ export async function retireSupersededDeadOriginProfile(params: {
     }
     if (isRouterOwnedProfile(store, origin)) {
       // A router's account is the router's to remove (T-1206), whatever a direct sign-in did.
-      params.log.info(`[oauth-reconnect] origin ${origin} is a router account; keeping it alongside ${params.chosenProfileId}`);
+      params.log.info(
+        `[oauth-reconnect] origin ${origin} is a router account; keeping it alongside ${params.chosenProfileId}`,
+      );
       return;
     }
     const stats = store.usageStats?.[origin] as OAuthRefreshFailureKindCarrier | undefined;
