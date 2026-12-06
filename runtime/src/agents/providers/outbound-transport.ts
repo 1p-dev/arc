@@ -7,10 +7,9 @@ import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { isVirtualAccountCredential } from "../auth-profiles/virtual-account-fields.js";
 import { customApiWire } from "../custom-api-wire.js";
-import { getKnownProvider } from "./known-providers.js";
 import { recordVirtualAccountFailureTrace, sanitizeFailureTraceText } from "./outbound-transport-trace.js";
+import { bindRouterCredentialOfProfile, resolveConnectionBaseUrl } from "./router-credential-binding.js";
 import { readStreamAuthProfileId } from "./served-model-capture.js";
-import { getProvider } from "./store.js";
 import {
   getVirtualAccountAdapter,
   type AdapterConnectionContext,
@@ -166,24 +165,6 @@ function parseModelRef(modelRef: string, fallbackProvider: string): { provider: 
     provider: fallbackProvider.trim().toLowerCase(),
     modelId: trimmed,
   };
-}
-
-function resolveConnectionBaseUrl(providerId: string, cfg?: PlayerOneConfig): string | undefined {
-  const normalized = providerId.trim().toLowerCase();
-  try {
-    const rowUrl = getProvider(normalized)?.baseUrl?.trim();
-    if (rowUrl) {
-      return rowUrl;
-    }
-  } catch {
-    // Providers store may be absent in embedded/test contexts.
-  }
-  const known = getKnownProvider(normalized)?.baseUrl?.trim();
-  if (known) {
-    return known;
-  }
-  const configured = cfg?.models?.providers?.[normalized]?.baseUrl;
-  return typeof configured === "string" && configured.trim() ? configured.trim() : undefined;
 }
 
 function inferDefaultWireApi(provider: string, kind: RoutableKind): ModelApi | undefined {
@@ -522,6 +503,8 @@ export function resolveOutboundTransport(
       `Router connection ${via.connectionProfileId} has no resolved client credential for ${trimmedProfileId}.`,
     );
   }
+  // The key goes to this connection alone, whatever path later carries it (bound-credential-guard.ts).
+  bindRouterCredentialOfProfile({ store, profileId: trimmedProfileId, value: clientAuth, cfg: options?.cfg });
 
   const { provider, modelId } = parseModelRef(modelRef, profile.provider);
   const conn: AdapterConnectionContext = {

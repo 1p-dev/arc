@@ -1,3 +1,4 @@
+import { bindCredential } from "../infra/net/bound-credential-guard.js";
 import {
   buildVaultApprovalEntryData,
   notifyVaultApprovalRequested,
@@ -16,6 +17,7 @@ import { isPlatformManagedVaultItem } from "./managed-items.js";
 import { maskableSecretValues } from "./maskable-values.js";
 import { authorizeVaultAction, authorizeVaultCapability, vaultPrincipalMatches } from "./policy.js";
 import { isUserPromptCapturedVaultItem, operatorOnlyMetadataChange, ROUTER_MINTED_SOURCE_TYPE } from "./provenance.js";
+import { routerMintedEndpoint } from "./provider-credential-destination.js";
 import { accessRequestCanBill, isProviderApiKeyItem } from "./provider-key.js";
 import type { VaultItemReference } from "./references.js";
 import { matchesVaultSearchPattern, normalizeVaultSearchPattern } from "./search-pattern.js";
@@ -1984,6 +1986,18 @@ export class VaultService {
     }
     const value = await this.#store.getMaterial(item.id);
     this.#audit(context, "integration_use", "allowed", item.id);
+    // A key the gateway made for a router goes to its bound address alone, whichever path sends it
+    // (infra/net/bound-credential-guard.ts). The binding is read from the item as it is handed out.
+    const boundEndpoint = routerMintedEndpoint(item);
+    if (boundEndpoint) {
+      bindCredential({
+        value: value.toString("utf8"),
+        label: `Vault item ${item.id}`,
+        source: "vault-binding",
+        scope: `vault:${item.id}`,
+        origins: () => [boundEndpoint],
+      });
+    }
     return value;
   }
 

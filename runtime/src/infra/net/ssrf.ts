@@ -12,6 +12,7 @@ import {
   parseCanonicalIpAddress,
   parseLooseIpAddress,
 } from "../../shared/net/ip.js";
+import { guardDispatcher } from "./bound-credential-guard.js";
 import { normalizeHostname } from "./hostname.js";
 import { loadUndiciRuntimeDeps } from "./undici-runtime.js";
 
@@ -369,6 +370,15 @@ function resolvePinnedDispatcherLookup(
 }
 
 export function createPinnedDispatcher(
+  pinned: PinnedHostname,
+  policy?: PinnedDispatcherPolicy,
+  ssrfPolicy?: SsrFPolicy,
+): Dispatcher {
+  // A bound credential (a router's key) goes to its own address alone, on this dispatcher too.
+  return guardDispatcher(createUnguardedPinnedDispatcher(pinned, policy, ssrfPolicy));
+}
+
+function createUnguardedPinnedDispatcher(
   pinned: PinnedHostname,
   policy?: PinnedDispatcherPolicy,
   ssrfPolicy?: SsrFPolicy,
