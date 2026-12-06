@@ -39,6 +39,7 @@ import { removeProfileReferencesFromConfig } from "./config-profile-references.j
 import { shouldSkipGlobalStoresInVitest } from "./migrate-saved-choices.js";
 import { hasLegacyRouterDerivedProfiles } from "./migrate-virtual-accounts.js";
 import { getAuthStoreLoadError, loadAuthProfileStore } from "./store.js";
+import { isAuthSingleStore } from "./symlinks.js";
 import type { AuthProfileStore } from "./types.js";
 import { isVirtualAccountCredential } from "./virtual-account-fields.js";
 
@@ -163,6 +164,8 @@ export function routerGroupRetired(params: {
 }
 
 export type RetireRouterLeftoversDeps = {
+  /** Whether the canonical store is the only one (default). With per-agent stores, stubs are kept. */
+  singleStore?: () => boolean;
   log?: { info: (message: string) => void; warn: (message: string) => void };
   loadStore?: () => AuthProfileStore;
   storeLoadError?: () => unknown;
@@ -197,17 +200,21 @@ export async function retireRouterLeftovers(deps: RetireRouterLeftoversDeps = {}
       ? (deps.readMigratedProfiles ?? readMigratedProfiles)()
       : new Map<string, string>();
     const facts: RouterLeftoversFacts = { store, migratedProfiles };
+    // With per-agent stores (PLAYER_ONE_AUTH_SINGLE_STORE opted out) another agent's store could still hold a
+    // credential for a stub this read cannot see: keep every registration then (no walk of agent folders at boot).
+    const keepStubs = !(deps.singleStore ?? isAuthSingleStore)();
 
     let removed: RouterLeftovers = { stubIds: [], pluginKeys: [] };
     const nothingToWrite = (config: PlainConfig) => {
       const found = findConfigRouterLeftovers(config, facts);
-      return found.stubIds.length === 0 && found.pluginKeys.length === 0;
+      return (keepStubs || found.stubIds.length === 0) && found.pluginKeys.length === 0;
     };
     // The config and the routing order are separate stores: a refused config write leaves the order step to run.
     try {
       await (deps.mutateConfig ?? mutateConfigFile)(
         (config) => {
-          removed = findConfigRouterLeftovers(config, facts);
+          const found = findConfigRouterLeftovers(config, facts);
+          removed = keepStubs ? { ...found, stubIds: [] } : found;
           return removeConfigRouterLeftovers(config, removed) ? true : SKIP_WRITE;
         },
         { label: "router-leftovers-retire", nothingToWrite },
