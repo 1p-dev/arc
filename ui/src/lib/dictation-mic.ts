@@ -105,7 +105,7 @@ export async function startDictationMic(options: {
   let stream = await acquireAudioInput({
     preferredId: preferredDeviceId,
     binding: Boolean(preferredDeviceId),
-    base: { echoCancellation: true, noiseSuppression: true, autoGainControl: false },
+    base: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
   });
   let activeInputId = activeInputIdOf(stream);
   let closed = false;
@@ -166,7 +166,7 @@ export async function startDictationMic(options: {
       const next = await acquireAudioInput({
         preferredId: preferredDeviceId,
         binding: reason === "explicit",
-        base: { echoCancellation: true, noiseSuppression: true, autoGainControl: false },
+        base: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
       if (closed) {
         next.getTracks().forEach((t) => t.stop());

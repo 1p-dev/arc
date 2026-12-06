@@ -43,6 +43,8 @@ export class ElevenLabsLiveSttSession implements LiveSttSession {
   private ws: WebSocket | null = null;
   private closed = false;
   private closingByClient = false;
+  private lastCommittedText = "";
+  private lastCommittedAtMs = 0;
 
   constructor(
     private readonly params: LiveSttConnectParams,
@@ -110,6 +112,14 @@ export class ElevenLabsLiveSttSession implements LiveSttSession {
           ) {
             const text = (msg.text ?? "").trim();
             if (text) {
+              const now = Date.now();
+              // ElevenLabs can emit committed_transcript + committed_transcript_with_timestamps
+              // back-to-back for the same committed segment; suppress the duplicate.
+              if (text === this.lastCommittedText && now - this.lastCommittedAtMs < 1_500) {
+                return;
+              }
+              this.lastCommittedText = text;
+              this.lastCommittedAtMs = now;
               this.params.callbacks.onFinal(text);
             }
           } else if (

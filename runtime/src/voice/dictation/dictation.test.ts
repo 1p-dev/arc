@@ -146,10 +146,93 @@ describe("live STT provider adapters", () => {
     sock.emit("open");
     await p;
     sock.emit("message", Buffer.from(JSON.stringify({ transcript: "testing", is_final: false })));
-    sock.emit("message", Buffer.from(JSON.stringify({ transcript: "testing one two", is_final: true })));
+    sock.emit("message", Buffer.from(JSON.stringify({ transcript: "testing one two", is_final: true, speech_final: true })));
     expect(interims).toEqual(["testing"]);
     expect(finals).toEqual(["testing one two"]);
     session.close();
+  });
+
+  it("replays Frank's 3 live xAI takes (4514455b, fc330882, 77363078) without doubling utterance finals", async () => {
+    const runXai = async (messages: Array<Record<string, unknown>>) => {
+      const sock = new FakeSocket();
+      const interims: string[] = [];
+      const finals: string[] = [];
+      const session = new XaiLiveSttSession(
+        {
+          provider: "xai",
+          model: "grok-voice-transcribe-2.0",
+          apiKey: "test-key", // secret-scan-ok: unit-test dummy
+          sampleRate: 16_000,
+          callbacks: {
+            onInterim: (t) => interims.push(t),
+            onFinal: (t) => finals.push(t),
+            onError: () => {},
+            onClose: () => {},
+          },
+        },
+        () => sock as unknown as WebSocket,
+      );
+      const p = session.connect();
+      sock.emit("open");
+      await p;
+      for (const msg of messages) {
+        sock.emit("message", Buffer.from(JSON.stringify(msg)));
+      }
+      session.close();
+      return { interims, finals };
+    };
+
+    // Take 1 (4514455b): 41, 31, 36, 21 segment finals + 132 utterance final
+    const t1Seg1 = "Hey, okay well, I'm just trying this out."; // 41
+    const t1Seg2 = "And seeing how the voice works."; // 31
+    const t1Seg3 = "Let's check if it will keep up fast,"; // 36
+    const t1Seg4 = "auto-send when ready."; // 21
+    const t1Full = `${t1Seg1} ${t1Seg2} ${t1Seg3} ${t1Seg4}`; // 132
+    expect(t1Seg1.length).toBe(41);
+    expect(t1Seg2.length).toBe(31);
+    expect(t1Seg3.length).toBe(36);
+    expect(t1Seg4.length).toBe(21);
+    expect(t1Full.length).toBe(132);
+
+    const r1 = await runXai([
+      { transcript: t1Seg1, is_final: true, speech_final: false },
+      { transcript: t1Seg2, is_final: true, speech_final: false },
+      { transcript: t1Seg3, is_final: true, speech_final: false },
+      { transcript: t1Seg4, is_final: true, speech_final: false },
+      { transcript: t1Full, is_final: true, speech_final: true },
+    ]);
+    expect(r1.finals).toEqual([t1Full]);
+    expect(r1.interims.at(-1)).toBe(t1Full);
+
+    // Take 3 (77363078): 58, 5 (with speech_final omitted) + 64 utterance final
+    const t3Seg1 = "I mean, actually showed the text, the last sentence twice."; // 58
+    const t3Seg2 = "Once."; // 5
+    const t3Full = `${t3Seg1} ${t3Seg2}`; // 64
+    expect(t3Seg1.length).toBe(58);
+    expect(t3Seg2.length).toBe(5);
+    expect(t3Full.length).toBe(64);
+
+    const r3 = await runXai([
+      { transcript: t3Seg1, is_final: true },
+      { transcript: t3Seg2, is_final: true },
+      { transcript: t3Full, is_final: true, speech_final: true },
+    ]);
+    expect(r3.finals).toEqual([t3Full]);
+
+    // Take 2 (fc330882): 23, 20, then 181 (speech_final) and 24 (trailing segment same ms)
+    const t2Seg1 = "Testing the longer take"; // 23
+    const t2Seg2 = "with multiple pauses"; // 20
+    const t2Tail = "right at the end of turn"; // 24
+    const t2Full = `${t2Seg1} ${t2Seg2} and checking whether the whole utterance arrives cleanly without repeating chunks across boundaries ${t2Tail}`;
+    const r2 = await runXai([
+      { transcript: t2Seg1, is_final: true, speech_final: false },
+      { transcript: t2Seg2, is_final: true, speech_final: false },
+      { transcript: t2Full, is_final: true, speech_final: true },
+      { transcript: t2Tail, is_final: true, speech_final: false },
+    ]);
+    expect(r2.finals).toEqual([t2Full]);
+    // Trailing 24-char segment already at end of 181-char utterance must not re-appear as interim.
+    expect(r2.interims).not.toContain(t2Tail);
   });
 
   it("configures OpenAI GA transcription session, resamples 16k -> 24k PCM, and emits deltas/finals", async () => {
@@ -192,7 +275,9 @@ describe("live STT provider adapters", () => {
     await p;
     sock.emit("message", Buffer.from(JSON.stringify({ type: "conversation.item.input_audio_transcription.delta", delta: "Hel" })));
     sock.emit("message", Buffer.from(JSON.stringify({ type: "conversation.item.input_audio_transcription.delta", delta: "lo" })));
-    sock.emit("message", Buffer.from(JSON.stringify({ type: "conversation.item.input_audio_transcription.completed", transcript: "Hello." })));
+    sock.emit("message", Buffer.from(JSON.stringify({ type: "conversation.item.input_audio_transcription.completed", item_id: "item-1", transcript: "Hello." })));
+    // Duplicate completed for same item_id must not emit a second final.
+    sock.emit("message", Buffer.from(JSON.stringify({ type: "conversation.item.input_audio_transcription.completed", item_id: "item-1", transcript: "Hello." })));
     expect(interims).toEqual(["Hel", "Hello"]);
     expect(finals).toEqual(["Hello."]);
     session.close();
@@ -234,6 +319,8 @@ describe("live STT provider adapters", () => {
     expect(sock.sent).toEqual([]);
     sock.emit("message", Buffer.from(JSON.stringify({ message_type: "partial_transcript", text: "good morn" })));
     sock.emit("message", Buffer.from(JSON.stringify({ message_type: "committed_transcript", text: "good morning" })));
+    // Back-to-back committed_transcript_with_timestamps with same text must not double-emit.
+    sock.emit("message", Buffer.from(JSON.stringify({ message_type: "committed_transcript_with_timestamps", text: "good morning" })));
     expect(interims).toEqual(["good morn"]);
     expect(finals).toEqual(["good morning"]);
     session.close();

@@ -4,7 +4,12 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@t
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DictationMicButton, DictationVuPill } from "@/components/chat/DictationControls";
 import { VoiceOptionsBody } from "@/components/chat/VoiceOptionsBody";
-import { useLiveDictation } from "@/hooks/useLiveDictation";
+import { REARM_IDLE_STOP_MS, useLiveDictation } from "@/hooks/useLiveDictation";
+import {
+  decideHandsFreeRearm,
+  isAgentAudioPlaybackActive,
+  MAX_HANDS_FREE_ROUNDS,
+} from "@/lib/dictation-loop";
 import type { GatewayClient } from "@/gateway/client";
 import type { DictationServerEvent } from "@/gateway/voiceDictationApi";
 
@@ -206,6 +211,7 @@ describe("DictationMicButton & DictationVuPill", () => {
     expect(status.getAttribute("aria-label")).toContain("Listening via xAI · grok-voice-transcribe-2.0");
     expect(status.getAttribute("aria-label")).toContain("Continue listening");
     expect(screen.getByTestId("dictation-loop-indicator")).toBeInTheDocument();
+    expect(screen.getByTestId("dictation-listening-label")).toHaveTextContent("Listening");
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel dictation" }));
     fireEvent.click(screen.getByRole("button", { name: "Stop dictating" }));
@@ -421,5 +427,326 @@ describe("useLiveDictation lifecycle, Auto send editing pause & spend safety", (
     await waitFor(() => expect(result.current.state.phase).toBe("idle"));
     expect(text).toBe("five minute take");
     expect(micMockState.stop).toHaveBeenCalled();
+  });
+
+  it("replays all 3 live takes (4514455b, fc330882, 77363078) and guarantees sent text equals box text byte for byte (Auto send & Send button)", async () => {
+    vi.useFakeTimers();
+
+    const takes: Array<{ name: string; finals: string[]; expected: string; submitVia: "auto" | "manual" }> = [
+      {
+        name: "4514455b (Auto send)",
+        finals: [
+          "Hey, okay well, I'm just trying this out.",
+          "And seeing how the voice works.",
+          "Let's check if it will keep up fast,",
+          "auto-send when ready.",
+          "Hey, okay well, I'm just trying this out. And seeing how the voice works. Let's check if it will keep up fast, auto-send when ready.",
+        ],
+        expected:
+          "Hey, okay well, I'm just trying this out. And seeing how the voice works. Let's check if it will keep up fast, auto-send when ready.",
+        submitVia: "auto",
+      },
+      {
+        name: "77363078 (Manual Send)",
+        finals: [
+          "I mean, actually showed the text, the last sentence twice.",
+          "Once.",
+          "I mean, actually showed the text, the last sentence twice. Once.",
+        ],
+        expected: "I mean, actually showed the text, the last sentence twice. Once.",
+        submitVia: "manual",
+      },
+      {
+        name: "fc330882 (Auto send with same-ms 181 + 24)",
+        finals: [
+          "Testing the longer take",
+          "with multiple pauses",
+          "Testing the longer take with multiple pauses and checking whether the whole utterance arrives cleanly without repeating chunks across the boundary right at the end of turn",
+          "right at the end of turn",
+          "Now starting a brand new sentence right here ok",
+          "yes",
+          "making sure every single subsequent phrase lands in order with no repetition",
+          "even short pauses",
+          "and medium phrases",
+          "should keep appending cleanly as expected until we end",
+          "and when we finish the whole transcript in the composer matches what was spoken word for ok",
+        ],
+        expected:
+          "Testing the longer take with multiple pauses and checking whether the whole utterance arrives cleanly without repeating chunks across the boundary right at the end of turn Now starting a brand new sentence right here ok yes making sure every single subsequent phrase lands in order with no repetition even short pauses and medium phrases should keep appending cleanly as expected until we end and when we finish the whole transcript in the composer matches what was spoken word for ok",
+        submitVia: "auto",
+      },
+    ];
+
+    for (const take of takes) {
+      const fake = createFakeGateway();
+      let boxText = "";
+      let selection = { start: 0, end: 0 };
+      const sentMessages: string[] = [];
+
+      const { result, unmount } = renderHook(() =>
+        useLiveDictation({
+          gateway: fake.gateway,
+          gatewayConnected: true,
+          inputDeviceId: "",
+          autoSubmitEnabled: take.submitVia === "auto",
+          autoSubmitSensitivity: "quick",
+          speakBackPending: false,
+          getTextAndSelection: () => ({ text: boxText, selection }),
+          setTextAndSelection: (next, sel) => {
+            boxText = next;
+            selection = sel;
+          },
+          onSubmitText: () => {
+            sentMessages.push(boxText);
+          },
+        }),
+      );
+
+      await act(async () => {
+        await result.current.start();
+      });
+
+      const bars = new Float32Array(16);
+      micMockState.rms = 0.08;
+      result.current.sampleLevels(bars);
+
+      act(() => {
+        for (const f of take.finals) {
+          fake.emitDictation({ dictationId: "dict-1", kind: "final", text: f });
+        }
+      });
+
+      const visibleBoxBeforeSend = boxText;
+      expect(visibleBoxBeforeSend, take.name).toBe(take.expected);
+
+      if (take.submitVia === "auto") {
+        micMockState.rms = 0.001;
+        result.current.sampleLevels(bars);
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1_600);
+          fake.emitDictation({ dictationId: "dict-1", kind: "closed", reason: "stopped" });
+          await vi.advanceTimersByTimeAsync(50);
+        });
+        expect(sentMessages, take.name).toHaveLength(1);
+        expect(sentMessages[0], take.name).toBe(visibleBoxBeforeSend);
+      } else {
+        const sent = result.current.commitAndStopForSend();
+        expect(sent, take.name).toBe(visibleBoxBeforeSend);
+        expect(boxText, take.name).toBe(visibleBoxBeforeSend);
+      }
+
+      unmount();
+    }
+  });
+
+  it("does not auto-send filler or non-speech takes ('Oh god. Oh.', 'Sound music.'), keeping text in box", async () => {
+    vi.useFakeTimers();
+    for (const phrase of ["Oh god. Oh.", "Sound music.", "[Music]", "Hello there"]) {
+      const fake = createFakeGateway();
+      let boxText = "";
+      let selection = { start: 0, end: 0 };
+      const onSubmitText = vi.fn();
+
+      const { result, unmount } = renderHook(() =>
+        useLiveDictation({
+          gateway: fake.gateway,
+          gatewayConnected: true,
+          inputDeviceId: "",
+          autoSubmitEnabled: true,
+          autoSubmitSensitivity: "quick",
+          speakBackPending: false,
+          getTextAndSelection: () => ({ text: boxText, selection }),
+          setTextAndSelection: (next, sel) => {
+            boxText = next;
+            selection = sel;
+          },
+          onSubmitText,
+        }),
+      );
+
+      await act(async () => {
+        await result.current.start();
+      });
+
+      const bars = new Float32Array(16);
+      micMockState.rms = 0.08;
+      result.current.sampleLevels(bars);
+      act(() => {
+        fake.emitDictation({ dictationId: "dict-1", kind: "final", text: phrase });
+      });
+
+      micMockState.rms = 0.001;
+      result.current.sampleLevels(bars);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_600);
+        fake.emitDictation({ dictationId: "dict-1", kind: "closed", reason: "stopped" });
+        await vi.advanceTimersByTimeAsync(50);
+      });
+
+      expect(onSubmitText, phrase).not.toHaveBeenCalled();
+      expect(boxText, phrase).toBe(phrase);
+      expect(result.current.state.phase, phrase).toBe("idle");
+      unmount();
+    }
+  });
+
+  it("stops a rearmed hands-free take after 8 s of silence (Rule 1: idle stop)", async () => {
+    vi.useFakeTimers();
+    const fake = createFakeGateway();
+    let boxText = "";
+    let selection = { start: 0, end: 0 };
+    const onRearmIdleStop = vi.fn();
+    const onSubmitText = vi.fn();
+
+    const { result } = renderHook(() =>
+      useLiveDictation({
+        gateway: fake.gateway,
+        gatewayConnected: true,
+        inputDeviceId: "",
+        autoSubmitEnabled: true,
+        autoSubmitSensitivity: "balanced",
+        speakBackPending: false,
+        getTextAndSelection: () => ({ text: boxText, selection }),
+        setTextAndSelection: (next, sel) => {
+          boxText = next;
+          selection = sel;
+        },
+        onSubmitText,
+        onRearmIdleStop,
+      }),
+    );
+
+    await act(async () => {
+      await result.current.start({ rearmed: true });
+    });
+    expect(result.current.state.phase).toBe("listening");
+    expect(result.current.state.rearmed).toBe(true);
+
+    // 7 s without speech -> still listening
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(REARM_IDLE_STOP_MS - 1_000);
+    });
+    expect(result.current.state.phase).toBe("listening");
+
+    // 8 s without speech -> stops loop cleanly
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_200);
+      fake.emitDictation({ dictationId: "dict-1", kind: "closed", reason: "stopped" });
+      await vi.advanceTimersByTimeAsync(50);
+    });
+
+    expect(onRearmIdleStop).toHaveBeenCalledTimes(1);
+    expect(onSubmitText).not.toHaveBeenCalled();
+    expect(result.current.state.phase).toBe("idle");
+  });
+
+  it("shows visible 'Sending…' countdown on a rearmed take and lets tap cancel keeping text (Rule 3)", async () => {
+    vi.useFakeTimers();
+    const fake = createFakeGateway();
+    let boxText = "";
+    let selection = { start: 0, end: 0 };
+    const onSubmitText = vi.fn();
+
+    const { result } = renderHook(() =>
+      useLiveDictation({
+        gateway: fake.gateway,
+        gatewayConnected: true,
+        inputDeviceId: "",
+        autoSubmitEnabled: true,
+        autoSubmitSensitivity: "balanced", // 2000 ms countdown
+        speakBackPending: false,
+        getTextAndSelection: () => ({ text: boxText, selection }),
+        setTextAndSelection: (next, sel) => {
+          boxText = next;
+          selection = sel;
+        },
+        onSubmitText,
+      }),
+    );
+
+    await act(async () => {
+      await result.current.start({ rearmed: true });
+    });
+
+    const bars = new Float32Array(16);
+    micMockState.rms = 0.08;
+    result.current.sampleLevels(bars);
+    act(() => {
+      fake.emitDictation({ dictationId: "dict-1", kind: "final", text: "Check the deploy logs now" });
+    });
+
+    // Brief pause triggers the visible "Sending…" countdown (not an immediate send!)
+    micMockState.rms = 0.001;
+    result.current.sampleLevels(bars);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(800);
+    });
+    expect(result.current.state.autoSendCountdownActive).toBe(true);
+    expect(onSubmitText).not.toHaveBeenCalled();
+
+    // User taps "Sending…" to cancel -> stops listening, does NOT send, keeps text in box!
+    await act(async () => {
+      result.current.cancelAutoSendCountdown();
+      fake.emitDictation({ dictationId: "dict-1", kind: "closed", reason: "stopped" });
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(onSubmitText).not.toHaveBeenCalled();
+    expect(boxText).toBe("Check the deploy logs now");
+    expect(result.current.state.phase).toBe("idle");
+  });
+
+  it("blocks rearm while spoken reply playback is active and caps hands-free loop at 3 rounds (Rules 1 & 2)", () => {
+    // Active <audio> playback blocks rearm
+    const audio = document.createElement("audio");
+    Object.defineProperty(audio, "paused", { value: false, configurable: true });
+    Object.defineProperty(audio, "ended", { value: false, configurable: true });
+    document.body.appendChild(audio);
+    try {
+      expect(isAgentAudioPlaybackActive(false)).toBe(true);
+      expect(
+        decideHandsFreeRearm({
+          enabled: true,
+          sessionActive: true,
+          documentHidden: false,
+          playbackActive: isAgentAudioPlaybackActive(false),
+          dictationIdle: true,
+          recorderIdle: true,
+          handsFreeRoundsCompleted: 0,
+        }),
+      ).toBe("block-playback");
+
+      // Once audio finishes playing, rearm is allowed for rounds 0, 1, 2
+      Object.defineProperty(audio, "ended", { value: true, configurable: true });
+      expect(isAgentAudioPlaybackActive(false)).toBe(false);
+      expect(
+        decideHandsFreeRearm({
+          enabled: true,
+          sessionActive: true,
+          documentHidden: false,
+          playbackActive: false,
+          dictationIdle: true,
+          recorderIdle: true,
+          handsFreeRoundsCompleted: MAX_HANDS_FREE_ROUNDS - 1,
+        }),
+      ).toBe("rearm");
+
+      // After 3 hands-free rounds in a row, loop pauses cleanly
+      expect(
+        decideHandsFreeRearm({
+          enabled: true,
+          sessionActive: true,
+          documentHidden: false,
+          playbackActive: false,
+          dictationIdle: true,
+          recorderIdle: true,
+          handsFreeRoundsCompleted: MAX_HANDS_FREE_ROUNDS,
+        }),
+      ).toBe("pause-cap");
+
+      // Voice call orb active also blocks rearm
+      expect(isAgentAudioPlaybackActive(true)).toBe(true);
+    } finally {
+      audio.remove();
+    }
   });
 });

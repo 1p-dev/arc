@@ -59,9 +59,20 @@ export function buildXaiSttUrl(params: {
   return url.toString();
 }
 
+function normalizeWordsForDedup(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export function parseXaiSttMessage(
   raw: Record<string, unknown>,
-): { kind: "interim" | "final"; text: string } | { kind: "error"; message: string } | null {
+):
+  | { kind: "interim" | "segment_final" | "utterance_final"; text: string }
+  | { kind: "error"; message: string }
+  | null {
   if (typeof raw.error === "string" && raw.error.trim()) {
     return { kind: "error", message: raw.error.trim() };
   }
@@ -77,9 +88,9 @@ export function parseXaiSttMessage(
   }
 
   // Handle xAI streaming transcript payload shapes:
-  // 1) { data: { type: "speech_recognized", data: { transcript, is_final } } }
-  // 2) { type: "transcript" | "Results", transcript | text, is_final | final }
-  // 3) Deepgram-like { channel: { alternatives: [{ transcript }] }, is_final }
+  // 1) { data: { type: "speech_recognized", data: { transcript, is_final, speech_final } } }
+  // 2) { type: "transcript" | "Results", transcript | text, is_final | final, speech_final }
+  // 3) Deepgram-like { channel: { alternatives: [{ transcript }] }, is_final, speech_final }
   const inner =
     raw.data && typeof raw.data === "object"
       ? ((raw.data as { data?: unknown }).data && typeof (raw.data as { data?: unknown }).data === "object"
@@ -107,22 +118,35 @@ export function parseXaiSttMessage(
     return null;
   }
 
-  const isFinal =
+  const isSpeechFinal =
+    inner.speech_final === true ||
+    raw.speech_final === true ||
+    raw.type === "utterance_end" ||
+    raw.type === "speech_final" ||
+    raw.type === "committed_transcript";
+
+  if (isSpeechFinal) {
+    return { kind: "utterance_final", text: trimmed };
+  }
+
+  const isSegmentFinal =
     inner.is_final === true ||
     inner.final === true ||
-    inner.speech_final === true ||
     raw.is_final === true ||
     raw.final === true ||
-    raw.type === "committed_transcript" ||
     raw.type === "final";
 
-  return { kind: isFinal ? "final" : "interim", text: trimmed };
+  return { kind: isSegmentFinal ? "segment_final" : "interim", text: trimmed };
 }
 
 export class XaiLiveSttSession implements LiveSttSession {
   private ws: WebSocket | null = null;
   private closed = false;
   private closingByClient = false;
+  /** Locked per-segment finals (`is_final: true, speech_final: false`) awaiting the utterance final. */
+  private utteranceSegments: string[] = [];
+  /** Normalized text of the last emitted utterance final (drops same-ms trailing duplicate segments). */
+  private lastUtteranceFinalNorm = "";
 
   constructor(
     private readonly params: LiveSttConnectParams,
@@ -177,10 +201,40 @@ export class XaiLiveSttSession implements LiveSttSession {
           }
           if (evt.kind === "error") {
             this.params.callbacks.onError({ code: "xai_stt_error", message: evt.message, fatal: false });
-          } else if (evt.kind === "final") {
+          } else if (evt.kind === "utterance_final") {
+            this.utteranceSegments = [];
+            this.lastUtteranceFinalNorm = normalizeWordsForDedup(evt.text);
             this.params.callbacks.onFinal(evt.text);
+          } else if (evt.kind === "segment_final") {
+            const normSeg = normalizeWordsForDedup(evt.text);
+            // Drop trailing segment final already included at the end of the just-emitted utterance final
+            // (seen in live xAI takes where utterance final and trailing segment arrive in the same ms).
+            if (
+              this.utteranceSegments.length === 0 &&
+              this.lastUtteranceFinalNorm &&
+              normSeg.length > 0 &&
+              this.lastUtteranceFinalNorm.endsWith(normSeg)
+            ) {
+              return;
+            }
+            this.lastUtteranceFinalNorm = "";
+            const prevJoined = this.utteranceSegments.join(" ");
+            const prevNorm = normalizeWordsForDedup(prevJoined);
+            if (prevNorm && normSeg.startsWith(prevNorm)) {
+              this.utteranceSegments = [evt.text];
+            } else {
+              this.utteranceSegments.push(evt.text);
+            }
+            this.params.callbacks.onInterim(this.utteranceSegments.join(" "));
           } else {
-            this.params.callbacks.onInterim(evt.text);
+            const normInterim = normalizeWordsForDedup(evt.text);
+            const prevJoined = this.utteranceSegments.join(" ");
+            const prevNorm = normalizeWordsForDedup(prevJoined);
+            const combined =
+              prevJoined && (!prevNorm || !normInterim.startsWith(prevNorm))
+                ? `${prevJoined} ${evt.text}`
+                : evt.text;
+            this.params.callbacks.onInterim(combined);
           }
         } catch {
           // Ignore non-JSON frames.
@@ -209,6 +263,11 @@ export class XaiLiveSttSession implements LiveSttSession {
         }
         if (!this.closed) {
           this.closed = true;
+          if (this.utteranceSegments.length > 0) {
+            const pending = this.utteranceSegments.join(" ");
+            this.utteranceSegments = [];
+            this.params.callbacks.onFinal(pending);
+          }
           this.params.callbacks.onClose(this.closingByClient ? "stopped" : "upstream_closed");
         }
       });
@@ -227,7 +286,7 @@ export class XaiLiveSttSession implements LiveSttSession {
       return;
     }
     try {
-      this.ws.send(JSON.stringify({ type: "Finalize" }));
+      this.ws.send(JSON.stringify({ type: "audio.done" }));
     } catch {
       // Ignore if socket already closing.
     }
@@ -236,6 +295,8 @@ export class XaiLiveSttSession implements LiveSttSession {
   close(): void {
     this.closingByClient = true;
     this.closed = true;
+    this.utteranceSegments = [];
+    this.lastUtteranceFinalNorm = "";
     const ws = this.ws;
     this.ws = null;
     if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {

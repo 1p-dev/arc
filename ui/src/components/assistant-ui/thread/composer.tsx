@@ -38,6 +38,11 @@ import { AudioRecorder } from "@/components/chat/AudioRecorder";
 import { VoiceRecordingOptions } from "@/components/chat/VoiceRecordingOptions";
 import { DictationMicButton, DictationVuPill } from "@/components/chat/DictationControls";
 import { useLiveDictation } from "@/hooks/useLiveDictation";
+import {
+  CONTINUE_LISTENING_REARM_GAP_MS,
+  decideHandsFreeRearm,
+  isAgentAudioPlaybackActive,
+} from "@/lib/dictation-loop";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { ApiKeyExposureWarningDialog } from "@/components/chat/ApiKeyExposureWarning";
 import { ComposerActionTooltip } from "@/components/chat/ComposerActionTooltip";
@@ -927,8 +932,13 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   const gateway = useGateway();
   const { status: gatewayStatus } = useGatewayStatus();
   const [voiceOptionsOpen, setVoiceOptionsOpen] = useState(false);
+  const [loopPausedByCap, setLoopPausedByCap] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const mirrorRef = useRef<HTMLDivElement | null>(null);
+  const voiceModeRef = useRef(Boolean(voiceMode));
+  voiceModeRef.current = Boolean(voiceMode);
+  const handsFreeRoundsRef = useRef(0);
+  const rearmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const audioCtx = useAudioRecording();
   const audioPlaybackEvents = useContext(ChatAudioPlaybackEventsContext);
   const { settings: voiceSettings, update: updateVoiceSettings } = useVoiceSettings();
@@ -970,9 +980,19 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   const speakBackPendingRef = useRef(speakBackPending);
   speakBackPendingRef.current = speakBackPending;
   const startRecordingRef = useRef<() => void>(() => {});
-  const startDictationRef = useRef<() => void>(() => {});
+  const startDictationRef = useRef<(opts?: { rearmed?: boolean }) => void>(() => {});
   const stopDictationRef = useRef<() => void>(() => {});
   const commitDictationForSendRef = useRef<() => void>(() => {});
+  const clearRearmTimer = useCallback(() => {
+    if (rearmTimerRef.current) {
+      clearTimeout(rearmTimerRef.current);
+      rearmTimerRef.current = null;
+    }
+  }, []);
+  const markDeliberateUserAction = useCallback(() => {
+    handsFreeRoundsRef.current = 0;
+    setLoopPausedByCap(false);
+  }, []);
   const dictationPhaseRef = useRef<"idle" | "connecting" | "listening" | "stopping">("idle");
   const continueListeningSessionActiveRef = useRef(false);
   const continueListeningPendingRef = useRef(false);
@@ -1049,14 +1069,21 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
     onSubmitText: handleSend,
     onTabHiddenStop: () => {
       // Spend safety: hiding the tab disarms the Continue listening hands-free loop.
+      clearRearmTimer();
+      continueListeningSessionActiveRef.current = false;
+      continueListeningPendingRef.current = false;
+    },
+    onRearmIdleStop: () => {
+      // Hands-free Rule 1: 8 s without speech after rearm stops the loop cleanly.
+      clearRearmTimer();
       continueListeningSessionActiveRef.current = false;
       continueListeningPendingRef.current = false;
     },
   });
   const dictationOpen = liveDictation.state.phase !== "idle";
   dictationPhaseRef.current = liveDictation.state.phase;
-  startDictationRef.current = () => {
-    void liveDictation.start();
+  startDictationRef.current = (opts) => {
+    void liveDictation.start(opts);
   };
   stopDictationRef.current = () => {
     void liveDictation.stop();
@@ -1064,6 +1091,26 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   commitDictationForSendRef.current = () => {
     liveDictation.commitAndStopForSend();
   };
+
+  // Keep the interim-draft mirror's font-size, line-height, font-family, and padding
+  // byte-for-byte identical to the composer textarea across Small/Default/Large text sizes
+  // and Sidekick sidebar density so interim text never jumps size when settling.
+  useLayoutEffect(() => {
+    const mirror = mirrorRef.current;
+    const textarea = textareaRef.current;
+    if (!mirror || !textarea || !liveDictation.state.interimRange) return;
+    const cs = getComputedStyle(textarea);
+    mirror.style.fontSize = cs.fontSize;
+    mirror.style.lineHeight = cs.lineHeight;
+    mirror.style.fontFamily = cs.fontFamily;
+    mirror.style.fontWeight = cs.fontWeight;
+    mirror.style.letterSpacing = cs.letterSpacing;
+    mirror.style.paddingTop = cs.paddingTop;
+    mirror.style.paddingRight = cs.paddingRight;
+    mirror.style.paddingBottom = cs.paddingBottom;
+    mirror.style.paddingLeft = cs.paddingLeft;
+    mirror.scrollTop = textarea.scrollTop;
+  }, [liveDictation.state.interimRange, composerText]);
   const handleCompactSend = useCallback(() => {
     aui.composer().setText("/compact");
     acceptComposerTurn(() => aui.composer().send());
@@ -1152,25 +1199,28 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
     if (e.key === "Escape" && dictationPhaseRef.current !== "idle") {
       e.preventDefault();
       e.stopPropagation();
+      markDeliberateUserAction();
       stopDictationRef.current();
       return;
     }
     if (e.key === "Enter" && !e.shiftKey && isRunning && !composerIsEmpty) {
       e.preventDefault();
+      markDeliberateUserAction();
       handleSend();
       return;
     }
     if (
-      dictationPhaseRef.current !== "idle" &&
-      e.key !== "Enter" &&
       e.key !== "Shift" &&
       e.key !== "Control" &&
       e.key !== "Alt" &&
       e.key !== "Meta"
     ) {
-      liveDictation.markUserEditing();
+      markDeliberateUserAction();
+      if (dictationPhaseRef.current !== "idle" && e.key !== "Enter") {
+        liveDictation.markUserEditing();
+      }
     }
-  }, [isRunning, composerIsEmpty, handleSend, liveDictation]);
+  }, [isRunning, composerIsEmpty, handleSend, liveDictation, markDeliberateUserAction]);
 
   // Losing focus never sends. Putting a phone's keyboard away, tapping or
   // clicking outside the input, or switching app all leave the typed text in
@@ -1329,13 +1379,15 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
     voiceSettings.recordingInputDeviceId,
   ]);
   const handleStartVoiceInput = useCallback(() => {
+    clearRearmTimer();
+    markDeliberateUserAction();
     continueListeningSessionActiveRef.current = continueListeningEnabledRef.current;
     if (composerMicModeRef.current === "dictate") {
-      void liveDictation.start();
+      void liveDictation.start({ rearmed: false });
     } else {
       void beginRecording(false);
     }
-  }, [beginRecording, liveDictation]);
+  }, [beginRecording, clearRearmTimer, liveDictation, markDeliberateUserAction]);
   startRecordingRef.current = () => {
     recorderPhaseRef.current = "warming";
     void beginRecording(true);
@@ -1346,34 +1398,79 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   useEffect(() => {
     const handleVisibility = () => {
       if (!document.hidden) return;
+      clearRearmTimer();
       if (continueListeningSessionActiveRef.current) {
         continueListeningSessionActiveRef.current = false;
         continueListeningPendingRef.current = false;
       }
     };
     document.addEventListener("visibilitychange", handleVisibility);
-    return () => document.removeEventListener("visibilitychange", handleVisibility);
-  }, []);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibility);
+      clearRearmTimer();
+    };
+  }, [clearRearmTimer]);
 
   useEffect(() => {
     if (!audioPlaybackEvents) return;
+    const scheduleDictationRearm = () => {
+      clearRearmTimer();
+      const decisionNow = decideHandsFreeRearm({
+        enabled: continueListeningEnabledRef.current,
+        sessionActive: continueListeningSessionActiveRef.current,
+        documentHidden: document.hidden,
+        playbackActive: isAgentAudioPlaybackActive(voiceModeRef.current),
+        dictationIdle: dictationPhaseRef.current === "idle",
+        recorderIdle: recorderPhaseRef.current === "idle",
+        handsFreeRoundsCompleted: handsFreeRoundsRef.current,
+      });
+      if (decisionNow === "pause-cap") {
+        continueListeningSessionActiveRef.current = false;
+        continueListeningPendingRef.current = false;
+        setLoopPausedByCap(true);
+        return;
+      }
+      if (decisionNow !== "rearm") {
+        return;
+      }
+      // Wait 700 ms after spoken reply playback ends so room reverb / speaker tail
+      // does not bleed into the microphone on rearm.
+      rearmTimerRef.current = setTimeout(() => {
+        rearmTimerRef.current = null;
+        const decisionAfterGap = decideHandsFreeRearm({
+          enabled: continueListeningEnabledRef.current,
+          sessionActive: continueListeningSessionActiveRef.current,
+          documentHidden: document.hidden,
+          playbackActive: isAgentAudioPlaybackActive(voiceModeRef.current),
+          dictationIdle: dictationPhaseRef.current === "idle",
+          recorderIdle: recorderPhaseRef.current === "idle",
+          handsFreeRoundsCompleted: handsFreeRoundsRef.current,
+        });
+        if (decisionAfterGap === "pause-cap") {
+          continueListeningSessionActiveRef.current = false;
+          continueListeningPendingRef.current = false;
+          setLoopPausedByCap(true);
+          return;
+        }
+        if (decisionAfterGap === "rearm") {
+          handsFreeRoundsRef.current += 1;
+          startDictationRef.current({ rearmed: true });
+        }
+      }, CONTINUE_LISTENING_REARM_GAP_MS);
+    };
+
     const requestSpeechArmedStart = () => {
       if (document.hidden) {
+        clearRearmTimer();
         continueListeningSessionActiveRef.current = false;
         continueListeningPendingRef.current = false;
         return;
       }
       if (composerMicModeRef.current === "dictate") {
-        if (
-          continueListeningEnabledRef.current &&
-          continueListeningSessionActiveRef.current &&
-          dictationPhaseRef.current === "idle" &&
-          recorderPhaseRef.current === "idle"
-        ) {
-          startDictationRef.current();
-        }
+        scheduleDictationRearm();
         return;
       }
+      if (isAgentAudioPlaybackActive(voiceModeRef.current)) return;
       const action = getContinueListeningReplyAction({
         enabled: continueListeningEnabledRef.current,
         sessionActive: continueListeningSessionActiveRef.current,
@@ -1390,14 +1487,15 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
     const unsubscribeReply = audioPlaybackEvents.subscribeReplyComplete((reply) => {
       // A voiced reply continues from its natural playback-ended event so the
       // microphone never opens over the agent's own audio.
-      if (reply.audioSource) return;
+      if (reply.audioSource || isAgentAudioPlaybackActive(voiceModeRef.current)) return;
       requestSpeechArmedStart();
     });
     return () => {
+      clearRearmTimer();
       unsubscribePlayback();
       unsubscribeReply();
     };
-  }, [audioPlaybackEvents]);
+  }, [audioPlaybackEvents, clearRearmTimer]);
 
   useEffect(() => {
     if (
@@ -1443,16 +1541,28 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   }, [updateVoiceSettings]);
 
   const handleCancelDictation = useCallback(() => {
+    clearRearmTimer();
+    markDeliberateUserAction();
     continueListeningSessionActiveRef.current = false;
     continueListeningPendingRef.current = false;
     void liveDictation.cancel();
-  }, [liveDictation]);
+  }, [clearRearmTimer, liveDictation, markDeliberateUserAction]);
 
   const handleStopDictation = useCallback(() => {
+    clearRearmTimer();
+    markDeliberateUserAction();
     continueListeningSessionActiveRef.current = false;
     continueListeningPendingRef.current = false;
     void liveDictation.stop();
-  }, [liveDictation]);
+  }, [clearRearmTimer, liveDictation, markDeliberateUserAction]);
+
+  const handleCancelAutoSendCountdown = useCallback(() => {
+    clearRearmTimer();
+    markDeliberateUserAction();
+    continueListeningSessionActiveRef.current = false;
+    continueListeningPendingRef.current = false;
+    liveDictation.cancelAutoSendCountdown();
+  }, [clearRearmTimer, liveDictation, markDeliberateUserAction]);
 
   const handleComposerMicModeChange = useCallback((composerMicMode: ComposerMicMode) => {
     updateVoiceSettings({ composerMicMode });
@@ -1811,6 +1921,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                       <div
                         ref={mirrorRef}
                         aria-hidden="true"
+                        data-dictation-mirror
                         data-testid="dictation-interim-mirror"
                         className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap break-words px-2 py-1 text-base leading-6 text-foreground"
                       >
@@ -1849,6 +1960,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                       cancelOnEscape={!dictationOpen}
                       enterKeyHint="send"
                       onMouseDown={() => {
+                        markDeliberateUserAction();
                         if (dictationOpen) liveDictation.markUserEditing();
                       }}
                       onScroll={(e) => {
@@ -1982,9 +2094,11 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                         continueListeningActive={
                           voiceSettings.continueListeningEnabled && continueListeningSessionActiveRef.current
                         }
+                        autoSendCountdownActive={liveDictation.state.autoSendCountdownActive}
                         sampleLevels={liveDictation.sampleLevels}
                         onCancel={handleCancelDictation}
                         onStop={handleStopDictation}
+                        onCancelAutoSend={handleCancelAutoSendCountdown}
                       />
                       <div className="ml-auto flex items-center gap-0.5 md:ml-0 md:gap-1">
                         <SendOrCancel onSend={handleSend} />
@@ -2005,6 +2119,16 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                           pending={speakBackPending}
                           onChange={handleSpeakBackChange}
                         />
+                      ) : null}
+                      {!hideVoiceMessage && loopPausedByCap ? (
+                        <button
+                          type="button"
+                          data-testid="dictation-loop-paused"
+                          onClick={handleStartVoiceInput}
+                          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                        >
+                          <span>Paused · tap the mic to keep listening</span>
+                        </button>
                       ) : null}
                       {!hideVoiceMessage && (
                         <DictationMicButton

@@ -27,6 +27,7 @@ import {
   cancelDictationBuffer,
   commitDictationBuffer,
   createDictationBuffer,
+  isAutoSendEligibleTranscript,
   type DictationBufferState,
   type TextSelection,
 } from "@/lib/dictation-buffer";
@@ -49,6 +50,10 @@ export interface LiveDictationState {
   interimRange: { start: number; end: number } | null;
   /** True when the user clicked, typed, or pasted in the box during this take with Auto send on. */
   autoSendPausedWhileEditing: boolean;
+  /** True when this take was started automatically by the Continue listening loop. */
+  rearmed: boolean;
+  /** True during the visible "Sending…" countdown before a rearmed take auto-sends. */
+  autoSendCountdownActive: boolean;
 }
 
 export interface UseLiveDictationOptions {
@@ -68,15 +73,19 @@ export interface UseLiveDictationOptions {
   onSubmitText: () => void;
   /** Called when tab hides while dictating so Continue listening loop also disarms. */
   onTabHiddenStop?: () => void;
+  /** Called when a rearmed hands-free take sees no speech for 8 s and stops itself. */
+  onRearmIdleStop?: () => void;
   /** Optional context seeding seam (left empty for now; wired in future round). */
   getContext?: () => DictationContext | undefined;
 }
 
 export interface LiveDictationControls {
   state: LiveDictationState;
-  start: () => Promise<boolean>;
+  start: (opts?: { rearmed?: boolean }) => Promise<boolean>;
   stop: () => Promise<void>;
   cancel: () => Promise<void>;
+  /** Cancel an active "Sending…" countdown, stop listening, and keep the text in the box. */
+  cancelAutoSendCountdown: () => void;
   /** Commit any active interim draft immediately, stop capture, and return final text. */
   commitAndStopForSend: () => string;
   /** Notify dictation that the user clicked, focused for editing, typed, or pasted in the box. */
@@ -92,6 +101,8 @@ const SILENCE_RMS_THRESHOLD = 0.015;
 const AUTO_SEND_POLL_MS = 120;
 const STOP_FLUSH_WAIT_MS = 1_500;
 const DEFAULT_MAX_DURATION_MS = 5 * 60 * 1_000;
+export const REARM_IDLE_STOP_MS = 8_000;
+const REARM_COUNTDOWN_TRIGGER_SILENCE_MS = 650;
 
 function formatMicError(err: unknown): string {
   if (err instanceof DOMException) {
@@ -112,6 +123,8 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     session: null,
     interimRange: null,
     autoSendPausedWhileEditing: false,
+    rearmed: false,
+    autoSendCountdownActive: false,
   });
 
   const optionsRef = useRef(options);
@@ -124,16 +137,40 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
   const unsubscribeEventsRef = useRef<(() => void) | null>(null);
   const autoSendTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const maxDurationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const rearmIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const countdownTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stopFlushResolverRef = useRef<(() => void) | null>(null);
   const generationRef = useRef(0);
 
-  // Auto-send state refs (read inside interval without re-creating timers)
+  // Auto-send & hands-free state refs (read inside interval without re-creating timers)
+  const isRearmedRef = useRef(false);
   const autoSendPausedRef = useRef(false);
+  const countdownActiveRef = useRef(false);
   const speechDetectedRef = useRef(false);
   const silenceSinceRef = useRef<number | null>(null);
   const lastSampleRmsRef = useRef(0);
   const lastTranscriptAtRef = useRef(0);
   const autoSendTriggeredRef = useRef(false);
+
+  const clearCountdown = useCallback(() => {
+    if (countdownTimerRef.current) {
+      clearTimeout(countdownTimerRef.current);
+      countdownTimerRef.current = null;
+    }
+    if (countdownActiveRef.current) {
+      countdownActiveRef.current = false;
+      setState((prev) =>
+        prev.autoSendCountdownActive ? { ...prev, autoSendCountdownActive: false } : prev,
+      );
+    }
+  }, []);
+
+  const clearRearmIdleTimer = useCallback(() => {
+    if (rearmIdleTimerRef.current) {
+      clearTimeout(rearmIdleTimerRef.current);
+      rearmIdleTimerRef.current = null;
+    }
+  }, []);
 
   const clearTimers = useCallback(() => {
     if (autoSendTimerRef.current) {
@@ -144,7 +181,9 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
       clearTimeout(maxDurationTimerRef.current);
       maxDurationTimerRef.current = null;
     }
-  }, []);
+    clearRearmIdleTimer();
+    clearCountdown();
+  }, [clearCountdown, clearRearmIdleTimer]);
 
   const teardownLocal = useCallback(async () => {
     clearTimers();
@@ -166,7 +205,9 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     phaseRef.current = "idle";
     sessionRef.current = null;
     bufferRef.current = null;
+    isRearmedRef.current = false;
     autoSendPausedRef.current = false;
+    countdownActiveRef.current = false;
     speechDetectedRef.current = false;
     silenceSinceRef.current = null;
     lastSampleRmsRef.current = 0;
@@ -176,6 +217,8 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
       session: null,
       interimRange: null,
       autoSendPausedWhileEditing: false,
+      rearmed: false,
+      autoSendCountdownActive: false,
     });
   }, []);
 
@@ -184,15 +227,17 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     if (bufferRef.current) {
       bufferRef.current = { ...bufferRef.current, userEditedDuringTake: true };
     }
+    clearCountdown();
+    clearRearmIdleTimer();
     if (autoSendPausedRef.current) return;
     autoSendPausedRef.current = true;
     silenceSinceRef.current = null;
     setState((prev) =>
-      prev.autoSendPausedWhileEditing
+      prev.autoSendPausedWhileEditing && !prev.autoSendCountdownActive
         ? prev
-        : { ...prev, autoSendPausedWhileEditing: true },
+        : { ...prev, autoSendPausedWhileEditing: true, autoSendCountdownActive: false },
     );
-  }, []);
+  }, [clearCountdown, clearRearmIdleTimer]);
 
   const applyEventToBuffer = useCallback((kind: "interim" | "final", text: string) => {
     const buf = bufferRef.current;
@@ -209,6 +254,8 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     if (text.trim().length > 0) {
       speechDetectedRef.current = true;
       lastTranscriptAtRef.current = Date.now();
+      clearRearmIdleTimer();
+      clearCountdown();
     }
     optionsRef.current.setTextAndSelection(res.text, res.selection);
     setState((prev) => ({
@@ -216,7 +263,7 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
       interimRange: res.interimRange,
       autoSendPausedWhileEditing: prev.autoSendPausedWhileEditing || res.detectedUserEdit,
     }));
-  }, []);
+  }, [clearCountdown, clearRearmIdleTimer]);
 
   const finishStop = useCallback(
     async (opts?: { reasonToast?: string; sendAfter?: boolean }) => {
@@ -296,6 +343,13 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     await finishStop();
   }, [finishStop]);
 
+  const cancelAutoSendCountdown = useCallback(() => {
+    clearCountdown();
+    autoSendPausedRef.current = true;
+    silenceSinceRef.current = null;
+    void finishStop();
+  }, [clearCountdown, finishStop]);
+
   const cancel = useCallback(async () => {
     if (phaseRef.current === "idle") return;
     generationRef.current++;
@@ -339,16 +393,19 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     return finalText;
   }, [resetToIdle, teardownLocal]);
 
-  const start = useCallback(async (): Promise<boolean> => {
+  const start = useCallback(async (startOpts?: { rearmed?: boolean }): Promise<boolean> => {
     if (phaseRef.current !== "idle") return false;
     if (!optionsRef.current.gatewayConnected) {
       toast.error("Not connected to the gateway — try again in a moment.");
       return false;
     }
 
+    const rearmed = startOpts?.rearmed === true;
     const gen = ++generationRef.current;
     phaseRef.current = "connecting";
+    isRearmedRef.current = rearmed;
     autoSendPausedRef.current = false;
+    countdownActiveRef.current = false;
     speechDetectedRef.current = false;
     silenceSinceRef.current = null;
     autoSendTriggeredRef.current = false;
@@ -361,6 +418,8 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
       session: null,
       interimRange: null,
       autoSendPausedWhileEditing: false,
+      rearmed,
+      autoSendCountdownActive: false,
     });
 
     let started: DictationStartResult | null = null;
@@ -472,7 +531,20 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
         session: info,
         interimRange: null,
         autoSendPausedWhileEditing: autoSendPausedRef.current,
+        rearmed,
+        autoSendCountdownActive: false,
       });
+
+      // Hands-free Rule 1: after an automatic rearm, if no speech starts within 8 s,
+      // stop the loop and return to idle so room noise does not keep a paid mic open.
+      if (rearmed) {
+        rearmIdleTimerRef.current = setTimeout(() => {
+          if (phaseRef.current === "listening" && !speechDetectedRef.current) {
+            optionsRef.current.onRearmIdleStop?.();
+            void finishStop();
+          }
+        }, REARM_IDLE_STOP_MS);
+      }
 
       // Spend safety: client-side backup hard cap matching server maxDurationMs (5 min).
       const capMs = Math.max(10_000, started.maxDurationMs || DEFAULT_MAX_DURATION_MS);
@@ -484,37 +556,67 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
         }
       }, capMs);
 
-      // Auto-send silence detection loop (honours Patient / Balanced / Quick, pauses on user edit).
+      // Auto-send silence detection loop (honours Patient / Balanced / Quick, pauses on user edit,
+      // rejects near-empty/non-speech takes, and shows a visible "Sending…" countdown on rearmed takes).
       autoSendTimerRef.current = setInterval(() => {
         if (phaseRef.current !== "listening" || autoSendTriggeredRef.current) return;
         const opts = optionsRef.current;
         if (!opts.autoSubmitEnabled || opts.speakBackPending || autoSendPausedRef.current) {
           silenceSinceRef.current = null;
+          clearCountdown();
           return;
         }
         const rms = lastSampleRmsRef.current;
         const now = Date.now();
         if (rms >= SPEECH_RMS_THRESHOLD) {
           speechDetectedRef.current = true;
+          clearRearmIdleTimer();
+          clearCountdown();
           silenceSinceRef.current = null;
           return;
         }
         if (!speechDetectedRef.current) return;
+        if (countdownActiveRef.current) return;
         if (rms < SILENCE_RMS_THRESHOLD) {
           if (silenceSinceRef.current === null) {
             silenceSinceRef.current = now;
             return;
           }
           const requiredSilenceMs = getAutoSubmitSilenceMs(opts.autoSubmitSensitivity);
-          // Wait until both microphone silence and transcript quiet exceed the chosen pause.
           const silentFor = now - silenceSinceRef.current;
           const quietTranscriptFor = now - lastTranscriptAtRef.current;
-          if (silentFor >= requiredSilenceMs && quietTranscriptFor >= Math.min(requiredSilenceMs, 900)) {
-            const { text } = opts.getTextAndSelection();
-            if (text.trim().length > 0) {
-              autoSendTriggeredRef.current = true;
-              void finishStop({ sendAfter: true });
+          const { text } = opts.getTextAndSelection();
+
+          if (isRearmedRef.current) {
+            // Hands-free Rule 3: once speech pauses briefly on a rearmed take, show a visible
+            // "Sending…" countdown for the full chosen pause duration (tappable to cancel).
+            if (silentFor >= REARM_COUNTDOWN_TRIGGER_SILENCE_MS && quietTranscriptFor >= REARM_COUNTDOWN_TRIGGER_SILENCE_MS) {
+              if (!isAutoSendEligibleTranscript(text)) {
+                // Non-speech or <3 real words: stop listening and keep text in box without auto-sending.
+                autoSendTriggeredRef.current = true;
+                void finishStop();
+                return;
+              }
+              countdownActiveRef.current = true;
+              setState((prev) => ({ ...prev, autoSendCountdownActive: true }));
+              countdownTimerRef.current = setTimeout(() => {
+                countdownTimerRef.current = null;
+                if (phaseRef.current !== "listening" || autoSendPausedRef.current) return;
+                const latest = optionsRef.current.getTextAndSelection().text;
+                autoSendTriggeredRef.current = true;
+                countdownActiveRef.current = false;
+                void finishStop({ sendAfter: isAutoSendEligibleTranscript(latest) });
+              }, requiredSilenceMs);
             }
+          } else if (silentFor >= requiredSilenceMs && quietTranscriptFor >= Math.min(requiredSilenceMs, 900)) {
+            if (!text.trim()) return;
+            autoSendTriggeredRef.current = true;
+            if (!isAutoSendEligibleTranscript(text)) {
+              // Non-speech or <3 real words: keep text in box, do not auto-send.
+              void finishStop();
+              return;
+            }
+            void finishStop({ sendAfter: true });
           }
         } else {
           silenceSinceRef.current = null;
@@ -593,6 +695,7 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     start,
     stop,
     cancel,
+    cancelAutoSendCountdown,
     commitAndStopForSend,
     markUserEditing,
     setInputDevice,

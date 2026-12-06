@@ -73,6 +73,7 @@ export class OpenAiLiveSttSession implements LiveSttSession {
   private closed = false;
   private closingByClient = false;
   private pendingInterim = "";
+  private completedItemIds = new Set<string>();
 
   constructor(
     private readonly params: LiveSttConnectParams,
@@ -125,6 +126,7 @@ export class OpenAiLiveSttSession implements LiveSttSession {
         try {
           const event = JSON.parse(wsRawDataToUtf8(data)) as {
             type?: string;
+            item_id?: string;
             delta?: string;
             transcript?: string;
             error?: { message?: string; code?: string };
@@ -138,6 +140,19 @@ export class OpenAiLiveSttSession implements LiveSttSession {
               }
             }
           } else if (event.type === "conversation.item.input_audio_transcription.completed") {
+            const itemId = typeof event.item_id === "string" ? event.item_id.trim() : "";
+            if (itemId && this.completedItemIds.has(itemId)) {
+              return;
+            }
+            if (itemId) {
+              this.completedItemIds.add(itemId);
+              if (this.completedItemIds.size > 128) {
+                const oldest = this.completedItemIds.values().next().value;
+                if (oldest) {
+                  this.completedItemIds.delete(oldest);
+                }
+              }
+            }
             const final = (typeof event.transcript === "string" ? event.transcript : this.pendingInterim).trim();
             this.pendingInterim = "";
             if (final) {
@@ -212,6 +227,7 @@ export class OpenAiLiveSttSession implements LiveSttSession {
     this.closingByClient = true;
     this.closed = true;
     this.pendingInterim = "";
+    this.completedItemIds.clear();
     const ws = this.ws;
     this.ws = null;
     if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
