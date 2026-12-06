@@ -1557,6 +1557,8 @@ export function checkOnboardStatus(stateDir: string, options?: CheckOnboardStatu
         ...(virtualCred ? { via: virtualCred.via } : {}),
         ...(routerDown ? { routerDown } : {}),
         ...(disabledInRouter ? { disabledInRouter } : {}),
+        // The router's own `disabled` field, which "Pause in the router too" sets (Use in Arc 03 row 15).
+        ...(disabledInRouter ? { routerPaused: true } : {}),
         ...(suspendedByProvider ? { suspendedByProvider } : {}),
         ...(notServing ? { notServing } : {}),
         ...(paidExtra ? { paidExtra } : {}),

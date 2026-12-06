@@ -9,6 +9,7 @@ import {
   validateProvidersPauseInRouterParams,
   validateProvidersSetAccountUseParams,
 } from "../protocol/index.js";
+import { setRouterAccountPaused } from "../router-panel/account-pause.js";
 import { isOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -71,7 +72,10 @@ export const providerAccountUseHandlers: GatewayRequestHandlers = {
     }
   },
 
-  /** Pauses or resumes a router account in its router (step 4 of Use in Arc builds it; until then it refuses). */
+  /**
+   * Pauses or resumes a router account in its router, for every app on it (Use in Arc 03 row 15). A pause is refused
+   * while Arc uses the account; the page asks the operator to confirm before it calls this.
+   */
   "providers.pauseInRouter": async ({ params, respond, client }) => {
     if (!isOperatorCaller(client)) {
       respond(
@@ -95,6 +99,26 @@ export const providerAccountUseHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, "pausing an account in its router is not built yet"));
+    const { profileId, paused } = params;
+    try {
+      const outcome = await setRouterAccountPaused({ profileId, paused, by: "operator" });
+      if (!outcome.ok) {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            outcome.error === "router_refused" || outcome.error === "management_key"
+              ? ErrorCodes.UNAVAILABLE
+              : ErrorCodes.INVALID_REQUEST,
+            outcome.message,
+          ),
+        );
+        return;
+      }
+      emitCatalogChanged("providers.pauseInRouter");
+      respond(true, { ok: true, profileId, routerPaused: outcome.routerPaused }, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
   },
 };
