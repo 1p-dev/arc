@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { ProviderUsageSnapshot, UsageWindow } from "../../../infra/provider-usage.types.js";
 import type { CooldownContext } from "../types.js";
-import { usageMeterStrategy, usageSnapshotShowsAvailableCapacity } from "./usage-meter.js";
+import {
+  modelGroupOf,
+  usageMeterStrategy,
+  usageSnapshotServingModelGroups,
+  usageSnapshotShowsAvailableCapacity,
+} from "./usage-meter.js";
 
 const NOW = 1_700_000_000_000;
 const FIVE_H = NOW + 4 * 60 * 60_000;
@@ -249,5 +254,78 @@ describe("usageMeterStrategy with multi-group Antigravity accounts", () => {
       { label: "Claude and GPT models · Week", usedPercent: 20, resetAt: WEEK, accountWide: false },
     ]);
     expect(usageSnapshotShowsAvailableCapacity(open, NOW)).toBe(true);
+  });
+});
+
+describe("model groups of a multi-group meter", () => {
+  function agSnapshot(status: ProviderUsageSnapshot["status"], windows: UsageWindow[]): ProviderUsageSnapshot {
+    return { provider: "google-antigravity", displayName: "Antigravity", status, windows };
+  }
+  const geminiServing: UsageWindow = {
+    label: "Gemini Models · Week",
+    usedPercent: 1,
+    resetAt: WEEK,
+    accountWide: false,
+  };
+  const claudeSpent: UsageWindow = {
+    label: "Claude and GPT models · Week",
+    usedPercent: 100,
+    resetAt: WEEK,
+    blocked: true,
+    accountWide: false,
+  };
+
+  it("reads the serving and the spent groups while one group serves", () => {
+    expect(usageSnapshotServingModelGroups(agSnapshot("active", [geminiServing, claudeSpent]), NOW)).toEqual({
+      serving: ["Gemini Models"],
+      spent: ["Claude and GPT models"],
+    });
+  });
+
+  it("proves nothing when the account reads blocked, every group is spent, or a window is account-wide", () => {
+    expect(usageSnapshotServingModelGroups(agSnapshot("blocked", [geminiServing, claudeSpent]), NOW)).toBeNull();
+    expect(
+      usageSnapshotServingModelGroups(agSnapshot("active", [{ ...geminiServing, usedPercent: 100 }, claudeSpent]), NOW),
+    ).toBeNull();
+    expect(
+      usageSnapshotServingModelGroups(
+        agSnapshot("active", [{ label: "Week", usedPercent: 10, resetAt: WEEK }, claudeSpent]),
+        NOW,
+      ),
+    ).toBeNull();
+    // A group whose windows have all passed their reset is not yet a reading of capacity.
+    expect(
+      usageSnapshotServingModelGroups(agSnapshot("active", [{ ...geminiServing, resetAt: NOW - 1 }, claudeSpent]), NOW),
+    ).toBeNull();
+  });
+
+  it("proves nothing from a stale, errored or not-active reading", () => {
+    const windows = [geminiServing, claudeSpent];
+    const unproven: ProviderUsageSnapshot[] = [
+      { ...agSnapshot("active", windows), stale: true },
+      { ...agSnapshot("active", windows), error: "HTTP 500" },
+      { ...agSnapshot("active", windows), refreshIssue: { message: "timeout", observedAt: NOW } },
+      agSnapshot("needs-sign-in", windows),
+      agSnapshot("cooling", windows),
+      agSnapshot("disabled", windows),
+      agSnapshot("error", windows),
+    ];
+    for (const snapshot of unproven) {
+      expect(usageSnapshotServingModelGroups(snapshot, NOW)).toBeNull();
+    }
+    // No status reported at all is still a reading.
+    expect(usageSnapshotServingModelGroups(agSnapshot(undefined, windows), NOW)).not.toBeNull();
+  });
+
+  it("places a model in the one group its family names", () => {
+    const groups = ["Gemini Models", "Claude and GPT models"];
+    expect(modelGroupOf(groups, "gemini-4-neon-xhigh")).toBe("Gemini Models");
+    expect(modelGroupOf(groups, "claude-opus-5-5")).toBe("Claude and GPT models");
+    expect(modelGroupOf(groups, "gpt-oss-120b")).toBe("Claude and GPT models");
+    expect(modelGroupOf(groups, "orchestrator-neon")).toBeUndefined();
+    // A router alias serving another group's family is placed nowhere.
+    expect(modelGroupOf(groups, "gemini-claude-opus-4-5-thinking")).toBeUndefined();
+    expect(modelGroupOf(["Gemini Models", "Gemini Pro models"], "gemini-4-neon")).toBeUndefined();
+    expect(modelGroupOf(groups, "")).toBeUndefined();
   });
 });
