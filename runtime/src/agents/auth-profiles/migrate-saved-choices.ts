@@ -814,7 +814,8 @@ export function rewriteConfigSavedChoices(
   return { next: changed ? next : config, changed };
 }
 
-function shouldSkipGlobalStoresInVitest(): boolean {
+/** Under vitest with no isolated config or state dir, the global stores are the developer's own: leave them alone. */
+export function shouldSkipGlobalStoresInVitest(): boolean {
   if (!process.env.VITEST) {
     return false;
   }

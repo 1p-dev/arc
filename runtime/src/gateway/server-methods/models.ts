@@ -1,5 +1,7 @@
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
+import { routerRowsServedByAccounts } from "../../agents/auth-profiles/router-connection-rows.js";
 import {
+  ensureAuthProfileStore,
   getAuthProfileStoreFileStamp,
   getAuthProfileStoreGeneration,
   withAuthProfileStoreReadScope,
@@ -11,6 +13,7 @@ import { billingPhraseServingKind } from "../../agents/model-billing.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
 import { buildAllowedModelSet, modelKey, resolveThinkingDefault } from "../../agents/model-selection.js";
 import { collectChatRowDecisions, collectNotRoutableAnnotations } from "../../agents/not-routable-annotation.js";
+import { normalizeProviderIdForAuth } from "../../agents/provider-id.js";
 import { foldEffortVariantEntries, stripEffortFromModelName } from "../../agents/providers/effort-variant-folding.js";
 import { getCatalogChangeGeneration } from "../../agents/providers/events.js";
 import { providersStoreRevision } from "../../agents/providers/store.js";
@@ -146,7 +149,22 @@ function listModels(catalog: ModelCatalogEntry[], cfg: PlayerOneConfig, agentDir
     cfg,
     catalog,
   });
-  const base = allowedCatalog.length > 0 ? allowedCatalog : catalog;
+  // A router connection's own row that a synced account in a real service serves is left out: that account lists
+  // the model from its service (Option A, D-1203). Rows no such account serves stay. Fail-open: hides nothing.
+  const servedByAccounts = (() => {
+    try {
+      return routerRowsServedByAccounts(ensureAuthProfileStore(agentDir));
+    } catch {
+      return new Map<string, Set<string>>();
+    }
+  })();
+  const allowed = allowedCatalog.length > 0 ? allowedCatalog : catalog;
+  const base =
+    servedByAccounts.size > 0
+      ? allowed.filter(
+          (entry) => !servedByAccounts.get(normalizeProviderIdForAuth(entry.provider))?.has(entry.id.toLowerCase()),
+        )
+      : allowed;
   // Annotate reachability-by-routing so pickers can show "manual only" on
   // models excluded from every chain (#181). Fail-open: if the routing
   // store is unavailable the field is simply absent — the list itself must

@@ -7,6 +7,7 @@ import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { ACP_SESSION_IDENTITY_RENDERER_VERSION } from "../acp/runtime/session-identifiers.js";
 import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
 import { migrateVirtualAccountsIfNeeded } from "../agents/auth-profiles/migrate-virtual-accounts.js";
+import { retireRouterLeftovers } from "../agents/auth-profiles/router-leftovers.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import {
   bareModelRefError,
@@ -17,7 +18,7 @@ import {
 import { ensurePlayerOneModelsJson } from "../agents/models-config.js";
 import { resolveModelAsync } from "../agents/pi-embedded-runner/model.js";
 import { startProviderDiscovery } from "../agents/providers/discovery-cache.js";
-import { initModelRouter, resolveRoute } from "../agents/routing/router.js";
+import { flushRouterCaches, initModelRouter, resolveRoute } from "../agents/routing/router.js";
 import { resolveAgentSessionDirs } from "../agents/session-dirs.js";
 import { cleanStaleLockFilesAcrossDirs } from "../agents/session-write-lock.js";
 import type { CliDeps } from "../cli/deps.js";
@@ -184,6 +185,9 @@ export async function startGatewaySidecars(params: {
   } catch (err) {
     params.log.warn(`virtual account migration failed at boot (will retry on first sync): ${String(err)}`);
   }
+  // Then retire what that move left behind (old `cliproxy:aN` registrations, `cliproxy` in the
+  // legacy provider order, dead router plugin address keys). Fail-open, zero writes when clean.
+  await retireRouterLeftovers({ onChanged: flushRouterCaches });
 
   // Voice: the prime runner over the gateway subagent runtime, and the
   // tunnel (plugin-migration chunk 23; the plugin used to do both at its own
