@@ -1,6 +1,6 @@
 import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
-import { accountUseRefusal } from "../agents/auth-profiles/account-use.js";
+import { accountUseRefusal } from "../agents/auth-profiles/account-use-refusal.js";
 import { isProfileModelInCooldown } from "../agents/auth-profiles/model-cooldowns.js";
 import { isVirtualConnectionUnreachable, resolveAuthProfileOrder } from "../agents/auth-profiles/order.js";
 import { selectAuthProfile } from "../agents/auth-profiles/select.js";

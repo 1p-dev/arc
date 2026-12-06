@@ -55,7 +55,7 @@ import {
   resolveProfilesUnavailableReason,
   selectAuthProfile,
 } from "../auth-profiles.js";
-import { accountUseRefusal } from "../auth-profiles/account-use.js";
+import { accountUseRefusal } from "../auth-profiles/account-use-refusal.js";
 import { formatMissingExtensionError, isAbsentDirectSubscriptionProfile } from "../auth-profiles/extension-ready.js";
 import { attemptOAuthRefreshRescue } from "../auth-profiles/oauth-refresh-rescue.js";
 import { isProfileUnavailableForModel } from "../auth-profiles/order.js";

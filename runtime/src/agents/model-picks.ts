@@ -27,7 +27,7 @@ import { formatChainEntry, splitTrailingThinkingLevel } from "../canon/chain-ent
 import { curatedPicksForNeed, curatedProviderAccount, type RankedModelNeed } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { accountPlanZeroesCost } from "./account-plan-predicate.js";
-import { accountUseRefusal } from "./auth-profiles/account-use.js";
+import { accountUseRefusal } from "./auth-profiles/account-use-refusal.js";
 import { accountOwnerBillingSetting } from "./auth-profiles/owner-billing-read.js";
 import { ensureAuthProfileStore } from "./auth-profiles/store.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
