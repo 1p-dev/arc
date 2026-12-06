@@ -1,6 +1,7 @@
 import { isMachineSignInProvider } from "../canon/machine-sign-in.js";
 import {
   ACCOUNT_USE_KINDS,
+  isLiveDiscoveredChatProvider,
   type RoutingKind,
   SIGN_IN_KINDS,
   signInServesImageGeneration,
@@ -44,7 +45,12 @@ function offers(provider: string, kind: ProviderOfferKind): boolean {
   switch (kind) {
     case "chat":
       // A row chat can dispatch: an image generator or a decision model is graded out of chat.
-      return curatedRowsForProvider(provider).some((row) => row.api && !isCuratedChatUnsupported(provider, row.id));
+      // Built-in providers with `curated: false` (e.g. Groq) discover chat models live from
+      // `/models` even though their catalogue file keeps `models: []` alongside non-chat blocks.
+      return (
+        isLiveDiscoveredChatProvider(provider) ||
+        curatedRowsForProvider(provider).some((row) => row.api && !isCuratedChatUnsupported(provider, row.id))
+      );
     case "image-generation":
       return curatedImageModelIdsForProvider(provider).length > 0;
     case "judgement":
