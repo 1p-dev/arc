@@ -199,6 +199,8 @@ async function withTempHome<T>(fn: (home: string) => Promise<T>): Promise<T> {
   return withTempHomeBase(fn, { prefix: "player-one-agent-" });
 }
 
+const CONNECTED_IN_MOCK_CONFIG = ["anthropic", "openai"];
+
 function mockConfig(
   home: string,
   storePath: string,
@@ -219,6 +221,12 @@ function mockConfig(
     session: { store: storePath, mainKey: "main" },
     channels: {
       telegram: telegramOverrides ? { ...telegramOverrides } : undefined,
+    },
+    // The providers these runs route to are connected: the router keeps only connected providers' rows.
+    auth: {
+      profiles: Object.fromEntries(
+        CONNECTED_IN_MOCK_CONFIG.map((provider) => [`${provider}:default`, { provider, mode: "api_key" }]),
+      ),
     },
   } as PlayerOneConfig;
   configSpy.mockReturnValue(cfg);

@@ -616,6 +616,8 @@ describe("createTelegramBot", () => {
           model: `bedrock/${modelId}`,
         },
       },
+      // The provider it routes to is connected: the router keeps only connected providers' rows.
+      auth: { profiles: { "bedrock:default": { provider: "bedrock", mode: "api_key" } } },
       channels: {
         telegram: {
           dmPolicy: "open",
@@ -696,6 +698,12 @@ describe("createTelegramBot", () => {
               models: {
                 [defaultRef]: {},
               },
+            },
+          },
+          // The provider it routes to is connected: the router keeps only connected providers' rows.
+          auth: {
+            profiles: {
+              [`${defaultRef.split("/")[0]}:default`]: { provider: defaultRef.split("/")[0], mode: "api_key" },
             },
           },
           channels: {
