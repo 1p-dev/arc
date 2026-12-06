@@ -7,6 +7,7 @@ import {
 import { REASON_POLICY } from "../canon/reason-policy.js";
 import type { ProviderIssue } from "../shared/provider-issue.js";
 import { FailoverError, isFailoverError, resolveFailoverStatus } from "./failover-error.js";
+import { hostCloudAccountHint } from "./host-cloud-hint.js";
 import type { KeyThatCouldServe } from "./model-fallback-routable.js";
 import type { FallbackAttempt, ModelCandidate } from "./model-fallback.types.js";
 import type { FailoverReason } from "./pi-embedded-helpers.js";
@@ -763,13 +764,31 @@ export function createModelFallbackFailureError(params: {
  * the card an unconnected headless turn already reached after failing to
  * dispatch, raised before any model is tried, so nothing is dispatched and no
  * provider is named. The UI never gets here: with no provider connected it
- * shows provider setup instead of a chat.
+ * shows provider setup instead of a chat. When the host holds AWS or Google
+ * credentials, which routing does not count as a connection, the message names
+ * the account to add (host-cloud-hint.ts).
  */
-export function noConnectedProviderFailure(): ModelFallbackFailureError {
-  return createModelFallbackFailureError({
-    message: "No model to run on: no model provider is connected",
+export function noConnectedProviderFailure(env: NodeJS.ProcessEnv = process.env): ModelFallbackFailureError {
+  // Host cloud credentials (AWS, Google) are not a connection; when the host holds some, name the fix.
+  const hint = hostCloudAccountHint(env);
+  const failure = createModelFallbackFailureError({
+    message: `No model to run on: no model provider is connected${hint ? `. ${hint}` : ""}`,
     attempts: [],
     reason: "auth",
+  });
+  if (!hint) {
+    return failure;
+  }
+  return new ModelFallbackFailureError(failure.message, {
+    attempts: [],
+    presentation: {
+      ...failure.presentation,
+      title: "No model provider is connected",
+      message: hint,
+      action: { label: "Open Accounts", path: "/admin/accounts" },
+      why: "No model provider is connected. This computer's own cloud credentials are not an account until you add one.",
+      remedy: `What you can do: ${hint}`,
+    },
   });
 }
 

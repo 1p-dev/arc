@@ -1,4 +1,6 @@
-import { readFileSync } from "node:fs";
+import fs, { readFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { REASON_POLICY, type FailoverReason } from "../canon/reason-policy.js";
@@ -576,6 +578,34 @@ describe("noConnectedProviderFailure", () => {
     expect(failure.presentation.action).toEqual({ label: "Reconnect provider", path: "/admin/accounts" });
     expect(formatTerminalModelFailureForUser(failure)).toBe(
       "⚠️ Provider connections need attention. Reconnect your provider under Admin → Accounts.",
+    );
+  });
+
+  it("names the account to add when the host holds AWS or Google credentials, which routing does not count", () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "no-provider-hint-"));
+    const none = noConnectedProviderFailure({ HOME: home });
+    expect(none.message).toBe("No model to run on: no model provider is connected");
+
+    const aws = noConnectedProviderFailure({ HOME: home, AWS_PROFILE: "work" });
+    expect(aws.message).toBe(
+      "No model to run on: no model provider is connected. Add Amazon Bedrock as an account on the Accounts page.",
+    );
+    expect(formatTerminalModelFailureForUser(aws)).toBe(
+      "⚠️ No model provider is connected. Add Amazon Bedrock as an account on the Accounts page.",
+    );
+    expect(aws.presentation.action).toEqual({ label: "Open Accounts", path: "/admin/accounts" });
+    expect(aws.attempts).toEqual([]);
+
+    // The default credential files count by existing alone; their contents are never read.
+    fs.mkdirSync(path.join(home, ".config", "gcloud"), { recursive: true });
+    fs.writeFileSync(path.join(home, ".config", "gcloud", "application_default_credentials.json"), "not json");
+    expect(noConnectedProviderFailure({ HOME: home }).presentation.message).toBe(
+      "Add Google Vertex as an account on the Accounts page.",
+    );
+    fs.mkdirSync(path.join(home, ".aws"));
+    fs.writeFileSync(path.join(home, ".aws", "credentials"), "");
+    expect(noConnectedProviderFailure({ HOME: home }).presentation.message).toBe(
+      "Add Amazon Bedrock or Google Vertex as an account on the Accounts page.",
     );
   });
 
