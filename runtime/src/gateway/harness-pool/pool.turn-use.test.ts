@@ -5,9 +5,29 @@ import { turnUseContext } from "../../sessions/turn-use-context.js";
 // A harness's pool and the "Unattended work" and "Other people's use" switches (Use in Arc, T-1206): for an unattended
 // turn (a scheduled job's mark) the pool drops the accounts switched off for unattended work; for a turn from outside,
 // those switched off for other people's use; a person's own chat keeps both. The turn is the one its delivering door
-// held (`harness-turn-origin.ts`), and a session with no turn held is judged as from outside (fail closed).
+// held (`harness-turn-origin.ts`). With no turn held, the key's caller says (Plan Owner, 6 Dec 19:12): a session Arc
+// started is inside unless its row records an outside origin, the operator's own harness key (`mcp.owner`) is inside,
+// and any other key is from outside.
 
-const world = vi.hoisted(() => ({ listed: [] as string[] }));
+const world = vi.hoisted(() => ({
+  listed: [] as string[],
+  sessionOrigin: undefined as string | undefined,
+  keyScopes: undefined as string[] | undefined,
+}));
+
+vi.mock("../../sessions/session-origin.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../sessions/session-origin.js")>()),
+  readSessionOrigin: () => world.sessionOrigin,
+}));
+vi.mock("../api-keys-store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api-keys-store.js")>()),
+  resolveLiveApiKeyById: () => (world.keyScopes ? { scopes: world.keyScopes } : null),
+}));
+vi.mock("./caller.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./caller.js")>()),
+  // No seat row for a key the tests name without a caller: an endpoint key that is not a harness session's.
+  resolveHarnessCaller: () => undefined,
+}));
 
 vi.mock("./list-store.js", () => ({
   readHarnessPoolRecord: () => undefined,
@@ -31,6 +51,7 @@ vi.mock("../../logging/subsystem.js", () => ({
 }));
 
 const { openHarnessPool } = await import("./pool.js");
+const { accountUseRefusal } = await import("../../agents/auth-profiles/account-use.js");
 const { holdHarnessTurnOrigin, resetHarnessTurnOriginsForTests } =
   await import("../../acp/control-plane/harness-turn-origin.js");
 
@@ -73,7 +94,11 @@ function holdTurn(origin: Parameters<typeof turnUseContext>[0], entry: Parameter
 }
 
 describe("a harness's pool skips the accounts switched off for its turn", () => {
-  afterEach(() => resetHarnessTurnOriginsForTests());
+  afterEach(() => {
+    resetHarnessTurnOriginsForTests();
+    world.sessionOrigin = undefined;
+    world.keyScopes = undefined;
+  });
 
   it("an unattended turn (a scheduled job's mark) skips the account off for unattended work", () => {
     world.listed = ["anthropic:max", "anthropic:pro", "anthropic:key"];
@@ -96,9 +121,40 @@ describe("a harness's pool skips the accounts switched off for its turn", () => 
     release();
   });
 
-  it("a session with no turn held is judged unknown: from outside, not unattended", () => {
+  it("a session Arc started, with no turn held, is inside: an account off for other people's use still serves it", () => {
     world.listed = ["anthropic:max", "anthropic:pro", "anthropic:key"];
+    world.sessionOrigin = "operator";
+    expect(listedNow()).toEqual(["anthropic:max", "anthropic:pro", "anthropic:key"]);
+  });
+
+  it("a session whose row records an outside origin, with no turn held, is from outside", () => {
+    world.listed = ["anthropic:max", "anthropic:pro", "anthropic:key"];
+    world.sessionOrigin = "direct";
     expect(listedNow()).toEqual(["anthropic:max", "anthropic:key"]);
+  });
+
+  it("the operator's own harness key (mcp.owner), with no pool and no turn, is inside", () => {
+    world.keyScopes = ["mcp.chat", "mcp.owner", "mcp.model"];
+    const pool = openHarnessPool({ apiKeyId: "ak_operator_pc", provider: "anthropic" });
+    expect(pool.caller).toBeUndefined();
+    expect(pool.walkOptions.turnContext).toEqual({ unattended: false, outside: false });
+    expect(accountUseRefusal(store(), "anthropic:pro", pool.walkOptions.turnContext)).toBeUndefined();
+  });
+
+  it("an endpoint key with no known owner is from outside: an account off for other people's use is refused", () => {
+    world.keyScopes = ["mcp.model"];
+    const pool = openHarnessPool({ apiKeyId: "ak_someone", provider: "anthropic" });
+    expect(pool.walkOptions.turnContext).toEqual({ unattended: false, outside: true });
+    expect(accountUseRefusal(store(), "anthropic:pro", pool.walkOptions.turnContext)).toBe("not_for_others");
+    world.keyScopes = undefined;
+    expect(openHarnessPool({ apiKeyId: "ak_revoked", provider: "anthropic" }).walkOptions.turnContext).toEqual({
+      unattended: false,
+      outside: true,
+    });
+  });
+
+  it("a request with no key at all carries no turn context, as before", () => {
+    expect(openHarnessPool({ apiKeyId: undefined, provider: "anthropic" }).walkOptions.turnContext).toBeUndefined();
   });
 
   it("hands the turn's context on to the account walk", () => {

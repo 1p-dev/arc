@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { readHeldRunTurnUseContext } from "../turn-origin.js";
 import os from "node:os";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { estimateTokens } from "@earendil-works/pi-coding-agent/core/compaction/compaction";
@@ -1032,6 +1033,9 @@ export async function compactEmbeddedPiSessionDirect(
           : {}),
       agentDir,
       routableFor: "chat",
+      // The run this compaction is part of: its account is chosen for that turn, unattended or from outside
+      // (T-1206). None held (a manual compaction, whose run id is the session's): today's choice.
+      turnContext: readHeldRunTurnUseContext(params.runId),
     });
 
     if (!apiKeyInfo.apiKey) {

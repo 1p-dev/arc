@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { readHeldRunTurnUseContext } from "../turn-origin.js";
 import path from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { FileOperations } from "@earendil-works/pi-coding-agent/core/compaction";
@@ -1232,9 +1233,18 @@ async function resolveConnectionAuth(
   provider: string,
   cfg: Parameters<typeof resolveApiKeyForProvider>[0]["cfg"],
   agentDir: string | undefined,
+  runId: string | undefined,
 ): Promise<Awaited<ReturnType<typeof resolveApiKeyForProvider>> | undefined> {
   try {
-    return await resolveApiKeyForProvider({ provider, cfg, agentDir, routableFor: "chat" });
+    // The account is chosen for the turn this compaction is part of, unattended or from outside (T-1206).
+    const turnContext = readHeldRunTurnUseContext(runId);
+    return await resolveApiKeyForProvider({
+      provider,
+      cfg,
+      agentDir,
+      routableFor: "chat",
+      ...(turnContext ? { turnContext } : {}),
+    });
   } catch {
     return undefined;
   }
@@ -1375,7 +1385,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
       registryAuthSource(ctx.modelRegistry, model.provider) === "environment" ||
       isProviderKeyFromEnvironment(registryKey)
     ) {
-      const connection = await resolveConnectionAuth(model.provider, runtime?.cfg, runtime?.agentDir);
+      const connection = await resolveConnectionAuth(model.provider, runtime?.cfg, runtime?.agentDir, runtime?.runId);
       if (!connection) {
         log.warn("Compaction safeguard: the compaction model's provider is not connected; cancelling compaction.");
         recordCompactionRefusal({

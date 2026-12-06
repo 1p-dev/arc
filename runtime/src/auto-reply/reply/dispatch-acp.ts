@@ -196,6 +196,8 @@ export async function tryDispatchAcpReply(params: {
   onTurnWritten?: () => void;
   recordProcessed: DispatchProcessedRecorder;
   markIdle: (reason: string) => void;
+  /** The turn is a heartbeat's (`GetReplyOptions.isSentry`): the runtime's own, which nobody watches (T-1206). */
+  isHeartbeat?: boolean;
 }): Promise<AcpDispatchAttemptResult | null> {
   const sessionKey = params.sessionKey?.trim();
   if (!sessionKey || params.bypassForCommand) {
@@ -305,7 +307,10 @@ export async function tryDispatchAcpReply(params: {
     const turnEntry = params.ctx.InputProvenance ? { inputProvenance: params.ctx.InputProvenance } : {};
     const personsOwnChat = isPersonsOwnChatTurn(turnOrigin, turnEntry);
     // What the turn is for the accounts its harness's pool may use (unattended, from outside; T-1206).
-    const useContext = turnUseContext(withSessionPassOnMark(turnOrigin, sessionKey), turnEntry);
+    const useContext = turnUseContext(withSessionPassOnMark(turnOrigin, sessionKey), {
+      ...turnEntry,
+      ...(params.isHeartbeat ? { trigger: "heartbeat" } : {}),
+    });
     const agentUseRefusal = await harnessAgentUseRefusal({ sessionKey, origin: turnOrigin, ...turnEntry });
     if (agentUseRefusal) {
       throw new Error(agentUseRefusal);

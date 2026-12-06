@@ -558,6 +558,8 @@ export async function dispatchReplyFromConfig(params: {
       dispatcher,
       sessionKey: acpDispatchSessionKey,
       abortSignal: params.replyOptions?.abortSignal,
+      // A heartbeat's turn: nobody asked for it in that moment (unattended, Use in Arc T-1206).
+      ...(params.replyOptions?.isSentry ? { isHeartbeat: true } : {}),
       inboundAudio,
       sessionTtsAuto,
       ttsSession,

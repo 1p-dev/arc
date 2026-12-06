@@ -70,7 +70,7 @@ import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import { projectMembershipSet } from "../../projects/store.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import type { MessageOrigin } from "../../sessions/message-origin.js";
-import { FLOW_SOURCE_CHANNEL } from "../../sessions/remote-author.js";
+import { flowInputProvenance, flowRunInputProvenance } from "../../flowdown/builds/maker-origin.js";
 /**
  * The half of the Flowdown runtime gateway that needs the plugin api:
  * `registerFlowRuntimeGateway` and the handler map it installs,
@@ -1092,6 +1092,8 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
 
   return handlers;
 }
+export { flowRunInputProvenance };
+
 /**
  * Land a message as a real turn in a target agent session AND wake its agent.
  * Shared by the `injectIntoSession` runtime verb and by askHuman's session-inject
@@ -1102,33 +1104,10 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
  * queues a normal turn with deliver:false.
  *
  * THE FLOW'S WORDS, NEVER THE OPERATOR'S (#770). The message carries the flow
- * as its provenance (`flowInputProvenance`), so the model reads it under the
+ * as its provenance (`flowInputProvenance`, `flowdown/builds/maker-origin.ts`), so the model reads it under the
  * flow's tag and the chat draws it under the flow's name. Without it the
  * `agent` method classified the row as the operator typing in the chat.
  */
-function flowInputProvenance(args: { runId: string; flowName: string; origin?: "operator" }): InputProvenance {
-  return {
-    kind: "internal_system",
-    sourceChannel: FLOW_SOURCE_CHANNEL,
-    flow: { name: args.flowName, runId: args.runId },
-    // Only a run the operator's turn built, on a call that proved it is the run (`flowdown/builds/maker-origin.ts`).
-    ...(args.origin === "operator" ? { origin: "operator" as const } : {}),
-  };
-}
-
-/**
- * The provenance of a flow run's message: the flow's, with the operator's origin only for a run of a build the
- * operator's turn made (`flow_builds.makerOrigin`), on a call that proved it is that run. Never from the trigger, the
- * call's params or the artifact: a webhook or an email that fires the flow is its input.
- */
-export function flowRunInputProvenance(run: Pick<FlowRun, "id" | "flowName">, provedRun: boolean): InputProvenance {
-  return flowInputProvenance({
-    runId: run.id,
-    flowName: run.flowName,
-    ...flowMakerOriginStamp(readFlowRunMakerOrigin(run.id), provedRun),
-  });
-}
-
 export async function injectMessageIntoSession(
   api: PlayerOnePluginApi,
   args: {
