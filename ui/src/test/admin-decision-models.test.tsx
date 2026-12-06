@@ -230,7 +230,7 @@ describe("Admin > Decision Models", () => {
     renderPage();
     await waitFor(() => routable());
     const row = rowOf(kept.key);
-    expect(within(row).getByText(/Its account is off for this use\./)).toBeTruthy();
+    expect(within(row).getByText(/Its account is used only when you pick it\./)).toBeTruthy();
     expect(within(row).getByRole("link", { name: "Change it on Accounts" }).getAttribute("href")).toBe("/admin/accounts");
     // Free: nothing can bill, so nothing asks.
     moveUp(kept.key, "Judge C");
@@ -305,7 +305,7 @@ describe("Admin > Decision Models", () => {
     renderPage();
     await waitFor(() => routable());
     const row = rowOf(LEAD.key);
-    expect(within(row).getByText(/^Ignored/)).toBeTruthy();
+    expect(within(row).getByText(/^You've ignored Judge A\./)).toBeTruthy();
     expect(within(row).queryByRole("link", { name: "Open Accounts" })).toBeNull();
   });
 

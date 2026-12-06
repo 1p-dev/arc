@@ -176,7 +176,7 @@ describe("Agent Models: Web Search", () => {
     setLists(kindLists([listRow({ ...GEMINI, usable: false, ignored: true }), BRAVE], []));
     renderTab();
     await waitFor(() => routable());
-    expect(within(rowOf("gemini")).getByText(/^Ignored/)).toBeTruthy();
+    expect(within(rowOf("gemini")).getByText(/^You've ignored Gemini 3\.8 Flash\./)).toBeTruthy();
   });
 
   // The Accounts page's Test, on the account the row runs on: Brave has no chat model, so Brave's own test runs.

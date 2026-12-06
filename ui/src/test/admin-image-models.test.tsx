@@ -291,7 +291,7 @@ describe("Image Models: image generation, on the Generation tab", () => {
   it("says why a key's model is below the line, and asks before it is used automatically", async () => {
     renderPage(GENERATION_PATH);
     await waitFor(() => routableIn("image-generation"));
-    expect(within(rowIn("image-generation", GOOGLE.key)).getByText(/Its account is off for this use/)).toBeTruthy();
+    expect(within(rowIn("image-generation", GOOGLE.key)).getByText(/Its account is used only when you pick it/)).toBeTruthy();
     chooseIn("image-generation", GOOGLE.key, "Imagen 5", "Use automatically");
     const dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByText(/Imagen 5, for making images/)).toBeTruthy();
@@ -396,7 +396,7 @@ describe("Image Models: images, video and PDFs, on the Vision tab", () => {
     renderPage(VISION_PATH);
     await waitFor(() => routableIn("video-description"));
     expect(within(rowIn("video-description", VIDEO_A.key)).getByText(/^Connected by a sign-in\./)).toBeTruthy();
-    expect(within(rowIn("video-description", VIDEO_B.key)).getByText(/^Ignored/)).toBeTruthy();
+    expect(within(rowIn("video-description", VIDEO_B.key)).getByText(/^You've ignored Kimi video\./)).toBeTruthy();
     expect(within(rowIn("video-description", VIDEO_B.key)).queryByRole("link", { name: "Open Accounts" })).toBeNull();
   });
 
