@@ -63,7 +63,13 @@ function routerAccountA5(): AuthProfileStore["profiles"][string] {
     accountKind: "subscription",
     servedModels: ["claude-opus-5-5"],
     servedKinds: ["chat"],
-    via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix: "a5", ref: "auth-d3", label: "CLIProxyAPI" },
+    via: {
+      adapter: "cliproxy",
+      connectionProfileId: "cliproxy:default",
+      prefix: "a5",
+      ref: "auth-d3",
+      label: "CLIProxyAPI",
+    },
   } as AuthProfileStore["profiles"][string];
 }
 
@@ -245,7 +251,9 @@ describe("upsertOAuthAccountProfileVaultBacked", () => {
 
     expect(stored.profileId).not.toBe("anthropic:via:cliproxy:a5");
     expect(stored.created).toBe(true);
-    const persisted = JSON.parse(fs.readFileSync(path.join(agentDir, "auth-profiles.json"), "utf8")) as AuthProfileStore;
+    const persisted = JSON.parse(
+      fs.readFileSync(path.join(agentDir, "auth-profiles.json"), "utf8"),
+    ) as AuthProfileStore;
     expect(persisted.profiles["anthropic:via:cliproxy:a5"]).toEqual(before.profiles["anthropic:via:cliproxy:a5"]);
     expect(persisted.profiles[stored.profileId]?.type).toBe("oauth");
   });
