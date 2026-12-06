@@ -28,7 +28,10 @@ import {
   prepareOutboundStreamCall,
 } from "./providers/outbound-transport.js";
 import { withStreamAuthProfileId } from "./providers/served-model-capture.js";
-import { clearVirtualAccountAdaptersForTests, registerVirtualAccountAdapter } from "./providers/virtual-account-adapter.js";
+import {
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+} from "./providers/virtual-account-adapter.js";
 import { prepareModelForSimpleCompletion } from "./simple-completion-transport.js";
 
 const ROUTER_ROOT = "http://127.0.0.1:8317";

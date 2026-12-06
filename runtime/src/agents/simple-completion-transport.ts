@@ -104,20 +104,20 @@ export function prepareModelForSimpleCompletion<TApi extends Api>(params: {
     ensureCustomApiRegistered(
       api,
       (routed, context, options) => {
-      const forward = options?.apiKey
-        ? resolveProviderMessagesForward({
-            provider: routed.provider,
-            api: "anthropic-messages",
-            credential: options.apiKey, // secret-scan-ok: handed to provider hook, never logged
-            config: cfg,
-          })
-        : undefined;
-      const headers =
-        forward?.signInClaimHeaders?.({
-          model: routed,
-          credential: options?.apiKey, // secret-scan-ok: handed to provider hook, never logged
-          headers: options?.headers,
-        }) ?? options?.headers;
+        const forward = options?.apiKey
+          ? resolveProviderMessagesForward({
+              provider: routed.provider,
+              api: "anthropic-messages",
+              credential: options.apiKey, // secret-scan-ok: handed to provider hook, never logged
+              config: cfg,
+            })
+          : undefined;
+        const headers =
+          forward?.signInClaimHeaders?.({
+            model: routed,
+            credential: options?.apiKey, // secret-scan-ok: handed to provider hook, never logged
+            headers: options?.headers,
+          }) ?? options?.headers;
         return shaped({ ...routed, api: "anthropic-messages" } as typeof routed, context, { ...options, headers });
       },
       onVertex ? undefined : { handsOnTo: "anthropic-messages" },
