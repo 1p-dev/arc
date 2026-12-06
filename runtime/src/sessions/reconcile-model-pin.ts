@@ -102,6 +102,9 @@ function readPinRef(entry: SessionEntry): { provider: string; model: string; pro
     modelOverride: rawModelInput,
     authProfileOverride: entry.authProfileOverride,
     authProfileOverrideSource: entry.authProfileOverrideSource,
+    ...(entry.authProfileOverride
+      ? { store: ensureAuthProfileStore(undefined, { allowKeychainPrompt: false }) }
+      : {}),
   });
   const rawProvider = entry.providerOverride?.trim();
   if (rawProvider) {
