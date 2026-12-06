@@ -2188,6 +2188,9 @@ async function agentCommandInternalAdmitted(
       modelOverride: rawStoredModelOverride,
       authProfileOverride: sessionEntry?.authProfileOverride,
       authProfileOverrideSource: sessionEntry?.authProfileOverrideSource,
+      ...(sessionEntry?.authProfileOverride
+        ? { store: ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }) }
+        : {}),
     });
     // A pin with no provider and no route to read it against resolves through
     // the catalogue; one that names no single model is not applied.

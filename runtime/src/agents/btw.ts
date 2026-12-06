@@ -293,6 +293,7 @@ export async function runBtwSideQuestion(params: RunBtwSideQuestionParams): Prom
         modelOverride: params.sessionEntry.modelOverride,
         authProfileOverride: params.sessionEntry.authProfileOverride,
         authProfileOverrideSource: params.sessionEntry.authProfileOverrideSource,
+        store: ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false }),
       }) ??
       (() => {
         if (params.sessionEntry.modelOverride?.trim()) {

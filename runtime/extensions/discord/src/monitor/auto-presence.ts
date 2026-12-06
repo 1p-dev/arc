@@ -102,7 +102,8 @@ function isExhaustedUnavailableReason(reason: AuthProfileFailureReason | null): 
     reason === "overloaded" ||
     reason === "billing" ||
     reason === "auth" ||
-    reason === "auth_permanent"
+    reason === "auth_permanent" ||
+    reason === "suspended"
   );
 }
 

@@ -4,6 +4,7 @@ import {
   ChevronDown,
   Key,
   Loader2,
+  ExternalLink,
   LogIn,
   Power,
   PowerOff,
@@ -18,6 +19,12 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { formatAvailabilityUntil } from "@/lib/modelAvailability";
 import { formatTimeUntil } from "@/lib/duration";
 import { cn } from "@/lib/utils";
+import {
+  vendorAppealHref,
+  vendorSuspensionRemoveSentence,
+  vendorSuspensionSentence,
+  type VendorSuspension,
+} from "@/lib/vendor-suspension";
 import type { CooldownRouterHold, ProviderIssue } from "@/gateway/providerUsage";
 
 export const ACCOUNT_TEST_RESULT_LINE_CLASSES = "min-w-0 flex-1 truncate text-xs leading-5";
@@ -66,6 +73,8 @@ export interface AccountDetailActions {
   disabling?: boolean;
   onTurnOff?: (durationMs?: number) => void;
   onTurnBackOn?: () => void;
+  /** The vendor suspended the account: a notice with the appeal link replaces any reconnect or cooldown clear. */
+  suspendedByProvider?: VendorSuspension | null;
   /** Signed-out reconnect. */
   signedOut?: boolean;
   onSignInAgain?: () => void;
@@ -132,14 +141,24 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
     : Boolean(actions.migratable && actions.onMigrate) ||
       Boolean(actions.operatorDisabled && !actions.providerSwitchedOff && actions.onTurnBackOn) ||
       Boolean(!actions.operatorDisabled && actions.signedOut && actions.onSignInAgain) ||
-      Boolean(!actions.isMachine && !actions.operatorDisabled && !actions.signedOut && actions.cooldownDescription && actions.onClearCooldown) ||
+      Boolean(
+        !actions.isMachine &&
+          !actions.operatorDisabled &&
+          !actions.signedOut &&
+          !actions.suspendedByProvider &&
+          actions.cooldownDescription &&
+          actions.onClearCooldown,
+      ) ||
       Boolean(!actions.isMachine && actions.onTest) ||
       Boolean(actions.onRefresh) ||
       Boolean(!actions.operatorDisabled && !actions.providerSwitchedOff && actions.canDisable && actions.onTurnOff);
   const hasRightAction = Boolean(actions.managedInLabel || actions.onRemoveClick);
 
+  const suspended = Boolean(actions.suspendedByProvider) && !actions.providerSwitchedOff;
+  const appealHref = vendorAppealHref(actions.suspendedByProvider);
   const hasNotices =
     extMissing ||
+    suspended ||
     Boolean(actions.providerSwitchedOff && actions.onTurnProviderOn) ||
     Boolean(actions.needsAddress && actions.onSetAddress) ||
     Boolean(actions.stepOffered && actions.onChooseUsedFor) ||
@@ -229,6 +248,7 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
                 {!actions.isMachine &&
                 !actions.operatorDisabled &&
                 !actions.signedOut &&
+                !actions.suspendedByProvider &&
                 actions.cooldownDescription &&
                 actions.onClearCooldown ? (
                   <button
@@ -362,6 +382,21 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
                 {extMissingTooltip} Your saved credentials and pool position are preserved; reinstall the extension to
                 resume routing, or remove this account.
               </NoticeText>
+            </Notice>
+          ) : null}
+
+          {suspended ? (
+            <Notice tone="warning" compact data-suspended-notice={actions.profileId}>
+              <NoticeText>{vendorSuspensionSentence(actions.providerName)}</NoticeText>
+              {appealHref ? (
+                <NoticeText>
+                  <a href={appealHref} target="_blank" rel="noopener noreferrer" className={NOTICE_ACTION_BTN}>
+                    <ExternalLink className="mr-1.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    Appeal with {actions.providerName}
+                  </a>
+                </NoticeText>
+              ) : null}
+              <NoticeText data-suspended-remove-hint>{vendorSuspensionRemoveSentence(actions.managedInLabel)}</NoticeText>
             </Notice>
           ) : null}
 
