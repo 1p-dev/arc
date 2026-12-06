@@ -1759,8 +1759,13 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       // changes, and from then on a use that bills is automatic only with a recorded yes (account-yes-upgrade.ts).
       const { recordYesForAutomaticUses } = await import("../agents/auth-profiles/account-yes-upgrade.js");
       await recordYesForAutomaticUses({ log: log.child("account-yes") });
+      // Then the account-use switches start (Use in Arc, T-1206): once, accounts whose provider says off are recorded
+      // off in Arc, and the rest keep unattended work; one bell notice names them (account-use-notice.ts).
+      const { runAccountUseUpgrade, announceAccountUse } = await import("./account-use-notice.js");
+      await runAccountUseUpgrade();
       await sleepWithAbort(ROUTABLE_KEYS_CHECK_DELAY_MS, signal);
       await announceKeptOutKeys();
+      await announceAccountUse();
     });
   }
   // Each coding harness's own list of accounts, once: its pool as it stood before lists, so what served a harness
