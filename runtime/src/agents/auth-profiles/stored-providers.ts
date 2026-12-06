@@ -12,6 +12,7 @@
 import { isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
+import { isManagedInfrastructureCredential } from "./credential-state.js";
 import { ensureAuthProfileStore } from "./store.js";
 import type { AuthProfileStore } from "./types.js";
 
@@ -19,6 +20,9 @@ import type { AuthProfileStore } from "./types.js";
 export function providersInStore(store: Pick<AuthProfileStore, "profiles">): string[] {
   const ids = new Set<string>();
   for (const credential of Object.values(store.profiles ?? {})) {
+    if (!credential || isManagedInfrastructureCredential(credential)) {
+      continue;
+    }
     const provider = typeof credential?.provider === "string" ? normalizeProviderIdForAuth(credential.provider) : "";
     if (provider && !isVoiceOnlyProvider(provider)) {
       ids.add(provider);

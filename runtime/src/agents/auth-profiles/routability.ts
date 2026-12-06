@@ -37,7 +37,7 @@ import { isFixtureProvider } from "../../canon/fixture-providers.js";
 import { isMachineSignInProvider } from "../../canon/machine-sign-in.js";
 import { type DecidingLevel, resolveRowRoutability } from "../../canon/model-routability.js";
 import { isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
-import { accountUseOf } from "../../canon/routing-kinds.js";
+import { accountUseOf, isLiveDiscoveredChatProvider } from "../../canon/routing-kinds.js";
 import { curatedAutoModelRows, curatedProviderBillingFacts } from "../../catalog/curated-models.js";
 import { kindsServedByAccount } from "../../catalog/provider-offers.js";
 import { accountKindForCredential } from "../account-plan-predicate.js";
@@ -45,7 +45,7 @@ import { isNonSecretApiKeyMarker } from "../model-auth-markers.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { describeConnectionUnavailable } from "../providers/provider-access-message.js";
 import { writeYesInStore, yesRecord, type YesSource } from "./account-yes.js";
-import { evaluateStoredCredentialEligibility } from "./credential-state.js";
+import { evaluateStoredCredentialEligibility, isManagedInfrastructureCredential } from "./credential-state.js";
 import { isCredentialExtensionInstalled } from "./extension-ready.js";
 import { accountOwnerBillingSetting, resolveStoredProfileOwnerBilling } from "./owner-billing-read.js";
 import type { AuthProfileStore } from "./types.js";
@@ -162,7 +162,9 @@ export function isPlaceStepOpen(store: AuthProfileStore, profileId: string): boo
 export function servedKindsOfStoredProfile(store: AuthProfileStore, profileId: string): RoutableKind[] {
   const credential = store.profiles?.[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
   // A sign-in held on a computer serves no kind of Arc's: only its own harness's agents use it.
-  if (!credential || credential.type === "machine") {
+  // Platform-managed infrastructure credentials (e.g. the platform Groq key for voice transcription)
+  // are never operator chat/media accounts: transcription reads them directly, never through routing.
+  if (!credential || credential.type === "machine" || isManagedInfrastructureCredential(credential)) {
     return [];
   }
   // Virtual accounts backed by a VirtualAccountAdapter declare the exact kinds
@@ -203,13 +205,15 @@ export function accountKindOfStoredProfile(
  * endpoint the operator added, which serves chat).
  */
 export function providerServesChat(provider: string): boolean {
+  const normalized = provider.trim().toLowerCase();
   // A sign-in held on a computer serves only its own harness, never chat through Arc (canon `machine-sign-in.ts`).
-  if (isVoiceOnlyProvider(provider) || isMachineSignInProvider(provider.trim().toLowerCase())) {
+  if (isVoiceOnlyProvider(provider) || isMachineSignInProvider(normalized)) {
     return false;
   }
   return (
+    isLiveDiscoveredChatProvider(normalized) ||
     curatedAutoModelRows(provider).length > 0 ||
-    curatedProviderBillingFacts(provider.trim().toLowerCase()) === undefined
+    curatedProviderBillingFacts(normalized) === undefined
   );
 }
 
