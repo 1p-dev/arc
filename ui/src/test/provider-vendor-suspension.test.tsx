@@ -36,7 +36,7 @@ describe("vendor suspension in the account window", () => {
     expect(screen.queryByText(/Cooling/)).toBeNull();
   });
 
-  it("offers the appeal link and no Clear cooldown", () => {
+  it("offers the appeal link and neither Clear cooldown nor Sign in again when suspended and flagged signed out", () => {
     render(
       <AccountActionBar
         actions={{
@@ -45,6 +45,8 @@ describe("vendor suspension in the account window", () => {
           accountName: "D2",
           managedInLabel: "CLIProxyAPI",
           suspendedByProvider: { appealUrl: APPEAL },
+          signedOut: true,
+          onSignInAgain: () => {},
           cooldownDescription: "Cooling for 5 hours",
           onClearCooldown: () => {},
         }}
@@ -54,6 +56,7 @@ describe("vendor suspension in the account window", () => {
     expect(link.getAttribute("href")).toBe(APPEAL);
     expect(link.getAttribute("rel")).toBe("noopener noreferrer");
     expect(screen.queryByRole("button", { name: /Clear cooldown/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Sign in again/ })).toBeNull();
     expect(screen.getByText(/reconnecting will not help/)).toBeTruthy();
     // Mai, 6 Dec 11:20: name the existing way out for an owner who will not appeal; no new button.
     expect(screen.getByText("Not appealing? Remove it in CLIProxyAPI so it stops showing here.")).toBeTruthy();
