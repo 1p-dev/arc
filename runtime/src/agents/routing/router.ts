@@ -2207,6 +2207,21 @@ function resolveNeedChain(params: {
           return { ref: primary, ...(thinking ? { thinking } : {}) };
         })()
       : undefined;
+  // An account that is not connected has nothing to pick from, whichever pool and however few are connected: say
+  // that, not that its models miss the need. With a model of its own, the job keeps it as before.
+  const account = normalizeProviderId(provider);
+  if (!sessionModel && !params.connected.set.has(account)) {
+    return {
+      chain: empty,
+      pick: {
+        need: params.need,
+        account: { provider: account, ...(named?.profileId ? { profileId: named.profileId } : {}) },
+        source: "none",
+        refused: `${account} is not connected`,
+        refusedBy: "no-model",
+      },
+    };
+  }
   const pick = pickFor(params.need, {
     cfg: params.cfg,
     account: { provider, ...(named?.profileId ? { profileId: named.profileId } : {}) },

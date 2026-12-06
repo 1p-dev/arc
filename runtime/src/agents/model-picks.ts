@@ -73,8 +73,8 @@ export type NeedRefused = {
   refused: string;
   /**
    * `background-use`: a job no person watches, on an account whose terms rule it out. `no-model`: the account has
-   * nothing for the need (none clears its floors, or none is used automatically) and the job names no model of its
-   * own, which only a caller that names an account without its model (Simulate) meets: a job in a chat names the
+   * nothing for the need (it is not connected, none clears its floors, or none is used automatically) and the job
+   * names no model of its own, which only a caller that names an account without its model (Simulate) meets: a job in a chat names the
    * chat's model and runs on it.
    */
   refusedBy: "background-use" | "no-model";
