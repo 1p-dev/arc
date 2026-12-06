@@ -24,7 +24,7 @@ import {
 } from "../config/sessions.js";
 import * as sessionsDb from "../config/sessions/sessions-db.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
-import { isCronRunSessionKey } from "../sessions/session-key-utils.js";
+import { isCronRunSessionKey, parseAgentSessionKey } from "../sessions/session-key-utils.js";
 import type { SessionsListParams } from "./protocol/index.js";
 import { clearSessionTranscriptKeyCache, resolveSessionKeyForTranscriptFile } from "./session-transcript-key.js";
 import { resolveGatewaySessionStoreTarget } from "./session-utils.js";
@@ -539,8 +539,77 @@ describe("walking every page costs no more per row than the whole-map read did",
       expect(page.sessions).toHaveLength(500);
       // At most one resolution per distinct agent in the page plus one for `getSessionDefaults(cfg)`.
       expect(routeSpy.mock.calls.length).toBeLessThanOrEqual(AGENTS.length + 1);
+      // Pin the per-agent cache key: every distinct agent represented on the page must be resolved,
+      // not collapsed onto a single shared cache entry.
+      const resolvedAgentIds = new Set(
+        routeSpy.mock.calls
+          .map(([params]) => params.context.agentId)
+          .filter((id): id is string => typeof id === "string"),
+      );
+      expect(resolvedAgentIds).toEqual(new Set(AGENTS));
     } finally {
       routeSpy.mockRestore();
+    }
+  });
+
+  test("caches default routes keyed by agentId so each agent's rows show its own default", async () => {
+    const routingTmp = fs.mkdtempSync(path.join(os.tmpdir(), "sessions-rpc-route-key-"));
+    const routeSpy = vi.spyOn(routerModule, "resolveRoute");
+    try {
+      setRoutingDbPathForTests(path.join(routingTmp, "routing.db"));
+      setProvidersDbPathForTests(path.join(routingTmp, "providers.db"));
+      const expectedModelByAgent: Record<(typeof AGENTS)[number], string> = {
+        main: "echo-32k",
+        codex: "echo-64k",
+        claude: "echo-128k",
+      };
+      writeRoutingTable({
+        rules: [
+          {
+            id: "r-codex",
+            when: [{ provider: "agent", value: "codex" }],
+            use: { models: [`player-one-dev-fake/${expectedModelByAgent.codex}`] },
+          },
+          {
+            id: "r-claude",
+            when: [{ provider: "agent", value: "claude" }],
+            use: { models: [`player-one-dev-fake/${expectedModelByAgent.claude}`] },
+          },
+        ],
+        default: { models: [`player-one-dev-fake/${expectedModelByAgent.main}`] },
+      });
+      flushRouterCaches();
+
+      const page = await listSessionsPageCooperatively({ cfg, opts: { limit: 60 } });
+      expect(page.sessions).toHaveLength(60);
+      expect(routeSpy.mock.calls.length).toBeLessThanOrEqual(AGENTS.length + 1);
+      const resolvedAgentIds = new Set(
+        routeSpy.mock.calls
+          .map(([params]) => params.context.agentId)
+          .filter((id): id is string => typeof id === "string"),
+      );
+      expect(resolvedAgentIds).toEqual(new Set(AGENTS));
+
+      const seenAgents = new Set<string>();
+      for (const row of page.sessions) {
+        const agentId = parseAgentSessionKey(row.key)?.agentId as (typeof AGENTS)[number] | undefined;
+        expect(agentId).toBeDefined();
+        if (!agentId) {
+          throw new Error(`expected agent session key, got ${row.key}`);
+        }
+        seenAgents.add(agentId);
+        expect(row.modelProvider).toBe("player-one-dev-fake");
+        expect(row.model).toBe(expectedModelByAgent[agentId]);
+      }
+      expect(seenAgents).toEqual(new Set(AGENTS));
+    } finally {
+      routeSpy.mockRestore();
+      closeRoutingStore();
+      setRoutingDbPathForTests(null);
+      closeProvidersStore();
+      setProvidersDbPathForTests(null);
+      flushRouterCaches();
+      fs.rmSync(routingTmp, { recursive: true, force: true });
     }
   });
 
