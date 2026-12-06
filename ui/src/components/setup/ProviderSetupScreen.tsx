@@ -49,6 +49,7 @@ import {
   applyProviderRowCopy,
   catalogueIdOf,
   fallbackProviderDefById,
+  isRowOwnConnectCard,
   providerDefs,
   type ProviderDef,
 } from "@/components/setup/provider-defs";
@@ -871,7 +872,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
   }
 
   const oauthProviderName =
-    previewRow?.fromExtension && previewRow.extensionLabel
+    previewRow?.fromExtension && previewRow.extensionLabel && !(selected && isRowOwnConnectCard(selected, previewRow))
       ? previewRow.extensionLabel
       : selected?.oauthProviderLabel ??
         (selected?.oauthProvider ? providerDisplayName(selected.oauthProvider) : selectedName || "your provider");

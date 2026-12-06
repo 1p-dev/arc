@@ -531,11 +531,21 @@ export function catalogueIdOf(def: Pick<ProviderDef, "id" | "connect" | "oauthPr
 }
 
 /**
+ * True when `def` is one of the cards `row` declares in its own `connectCards[]`:
+ * that card's title, subtitle and sign-in label are already the extension's own
+ * copy, so the row's provider-level label never replaces them.
+ */
+export function isRowOwnConnectCard(def: Pick<ProviderDef, "id">, row: ConnectableProvider | undefined): boolean {
+  return Boolean(row?.connectCards?.some((meta) => meta.cardId === def.id));
+}
+
+/**
  * Overlay an extension-supplied label and description from `providers.available`
- * onto a card definition. Non-extension (stock bundled) rows leave copy untouched.
+ * onto a card definition. Non-extension (stock bundled) rows, and cards the
+ * extension declares itself in `connectCards[]`, leave copy untouched.
  */
 export function applyProviderRowCopy(def: ProviderDef, row: ConnectableProvider | undefined): ProviderDef {
-  if (!row?.fromExtension) return def;
+  if (!row?.fromExtension || isRowOwnConnectCard(def, row)) return def;
   const name = row.extensionLabel ?? def.name;
   const extensionDescription = row.description ?? row.card?.description;
   const description = extensionDescription ?? def.description;
