@@ -12,6 +12,7 @@ import type { EffortLevel } from "../../catalog/curated-models.js";
 import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { isVirtualAccountProfileId, parseVirtualAccountProfileId } from "../providers/virtual-account-adapter.js";
+import { isOperatorDisableActive } from "../../canon/availability.js";
 import type { AuthProfileStore } from "./types.js";
 import { isVirtualAccountCredential, virtualAccountServesModel } from "./virtual-account-fields.js";
 
@@ -51,12 +52,25 @@ export function parsePinnedModelOverride(raw: string): ParsedPinnedModelOverride
  * - Otherwise (direct account, missing profile, or single-account pin), returns `[profileId]`
  *   so downstream ordering fails closed rather than widening payers.
  */
+/**
+ * Whether a sibling may take a pinned account's turn: only one Arc may use now. One the operator turned off, or one the
+ * router has switched off, never joins: rotating onto it would reach an account someone stopped (Use in Arc 03 row 8).
+ */
+function siblingMayJoin(store: AuthProfileStore, profileId: string, now: number): boolean {
+  if (isOperatorDisableActive(store.operatorDisabled?.[profileId], now)) {
+    return false;
+  }
+  const cred = store.profiles[profileId];
+  return !(isVirtualAccountCredential(cred) && cred.display?.status === "disabled_upstream");
+}
+
 export function resolvePayerAffinityProfiles(params: {
   store: AuthProfileStore | null | undefined;
   profileId: string;
   provider: string;
   modelId?: string;
   includeSameConnectionSiblings?: boolean;
+  now?: number;
 }): string[] {
   const pinned = params.profileId.trim();
   if (!pinned) {
@@ -73,6 +87,7 @@ export function resolvePayerAffinityProfiles(params: {
   const targetProvider = normalizeProviderIdForAuth(params.provider || cred.provider);
   const out: string[] = [pinned];
   const seen = new Set<string>([pinned]);
+  const now = params.now ?? Date.now();
   for (const [id, candidate] of Object.entries(params.store.profiles)) {
     if (seen.has(id) || !isVirtualAccountCredential(candidate)) {
       continue;
@@ -84,6 +99,9 @@ export function resolvePayerAffinityProfiles(params: {
       continue;
     }
     if (params.modelId && !virtualAccountServesModel(candidate, params.modelId)) {
+      continue;
+    }
+    if (!siblingMayJoin(params.store, id, now)) {
       continue;
     }
     seen.add(id);
