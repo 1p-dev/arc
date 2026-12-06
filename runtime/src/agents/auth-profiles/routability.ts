@@ -504,7 +504,7 @@ export function providerRoutability(params: {
  * Whether the provider has accounts and every one of them is off in Arc. Every account counts, whatever kinds it serves:
  * an account off in Arc serves nothing, so a provider with only such accounts has nothing left to judge.
  */
-function providerAccountsAllOffInArc(store: AuthProfileStore, provider: string): boolean {
+export function providerAccountsAllOffInArc(store: AuthProfileStore, provider: string): boolean {
   const accounts = profileIdsOfProvider(store, provider);
   return accounts.length > 0 && accounts.every((profileId) => accountUseRefusal(store, profileId) !== undefined);
 }

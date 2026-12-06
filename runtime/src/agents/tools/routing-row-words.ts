@@ -59,6 +59,8 @@ export const DROP_REASON_LEVEL: ReadonlyMap<string, DecidingLevel> = new Map<str
   ["model_not_routable", "blocked"],
   ["operator_ignored", "off"],
   ["provider_disabled", "off"],
+  // An account off in Arc serves nothing, picked or not: the level before the rule, as a provider switched off is.
+  ["not_used_in_arc", "off"],
 ]);
 
 /** A compact row's flag for the level that decided it: none for a row that follows its account, or one that is off. */
