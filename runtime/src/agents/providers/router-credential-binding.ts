@@ -97,12 +97,13 @@ export function bindRouterCredentialsOfStore(store: AuthProfileStore, cfg?: Play
     }
     const connectionProfileId = credential.via.connectionProfileId;
     const origins = connectionOrigins(store, connectionProfileId, cfg);
-    bindCredential({ value: plainKey(credential), label: profileId, source: "connection", origins });
     bindCredential({
       value: plainKey(store.profiles[connectionProfileId]),
       label: connectionProfileId,
       source: "connection",
       origins,
     });
+    // After the connection's, so a key the two share is named by the account (the refusal is read by a person).
+    bindCredential({ value: plainKey(credential), label: profileId, source: "connection", origins });
   }
 }

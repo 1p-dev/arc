@@ -151,6 +151,6 @@ describe("a key the Vault made for a router", () => {
     bindRouterCredentialsOfStore(routerStore());
     expect(
       findBoundCredentialViolation("https://elsewhere.example.com/v1/messages", { "x-api-key": ROUTER_KEY }),
-    ).toBeDefined();
+    ).toMatchObject({ label: "anthropic:via:cliproxy:a5" });
   });
 });

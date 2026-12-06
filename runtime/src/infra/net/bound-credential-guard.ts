@@ -100,6 +100,8 @@ export function bindCredential(params: {
   const { entries } = guardState();
   const existing = entries.get(value);
   if (existing?.source === "vault-binding" && params.source !== "vault-binding") {
+    // The Vault's address stands; the account the key was resolved for names it better than the item id does.
+    entries.set(value, { ...existing, label: params.label });
     return;
   }
   const read = params.origins;
