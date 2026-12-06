@@ -248,20 +248,18 @@ function dispatchUrl(opts: Dispatcher.DispatchOptions): string {
 }
 
 /** `dispatcher` with the check in front of every request it dispatches. The same dispatcher is wrapped once. */
-export function guardDispatcher<D extends Dispatcher>(dispatcher: D): Dispatcher {
+export function guardDispatcher(dispatcher: Dispatcher): Dispatcher {
   const state = guardState();
   if (state.guarded.has(dispatcher) || typeof (dispatcher as { compose?: unknown }).compose !== "function") {
     // Already guarded, or a stand-in that is no undici dispatcher (test doubles injected through undici-runtime.ts).
     return dispatcher;
   }
-  const guarded = dispatcher.compose(
-    (dispatch) => (opts, handler) => {
-      if (hasBoundCredentials()) {
-        assertBoundCredentialDestination(dispatchUrl(opts), opts.headers, "undici");
-      }
-      return dispatch(opts, handler);
-    },
-  );
+  const guarded = dispatcher.compose((dispatch) => (opts, handler) => {
+    if (hasBoundCredentials()) {
+      assertBoundCredentialDestination(dispatchUrl(opts), opts.headers, "undici");
+    }
+    return dispatch(opts, handler);
+  });
   state.guarded.set(guarded, dispatcher);
   return guarded;
 }

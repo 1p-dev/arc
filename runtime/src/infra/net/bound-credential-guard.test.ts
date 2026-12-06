@@ -84,16 +84,14 @@ describe("findBoundCredentialViolation", () => {
       findBoundCredentialViolation(`https://generativelanguage.googleapis.com/v1beta/models?key=${ROUTER_KEY}`),
     ).toBeDefined();
     expect(
-      findBoundCredentialViolation(`https://example.com/?key=${encodeURIComponent(`${ROUTER_KEY}`)}%20`),
+      findBoundCredentialViolation(`https://example.com/?key=${encodeURIComponent(ROUTER_KEY)}%20`),
     ).toBeDefined();
   });
 
   it("lets the bound key go to its own origin, on any path, and over a WebSocket to it", () => {
     bindToRouter();
     expect(findBoundCredentialViolation(`${router.origin}/v1/messages`, { "x-api-key": ROUTER_KEY })).toBe(undefined);
-    expect(findBoundCredentialViolation(`${router.origin}/v1beta/models`, { "x-api-key": ROUTER_KEY })).toBe(
-      undefined,
-    );
+    expect(findBoundCredentialViolation(`${router.origin}/v1beta/models`, { "x-api-key": ROUTER_KEY })).toBe(undefined);
     const wsUrl = router.origin.replace("http:", "ws:");
     expect(findBoundCredentialViolation(`${wsUrl}/v1/responses`, { authorization: `Bearer ${ROUTER_KEY}` })).toBe(
       undefined,

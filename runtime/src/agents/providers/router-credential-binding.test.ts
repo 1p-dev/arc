@@ -6,10 +6,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  findBoundCredentialViolation,
-  resetBoundCredentialsForTests,
-} from "../../infra/net/bound-credential-guard.js";
+import { findBoundCredentialViolation, resetBoundCredentialsForTests } from "../../infra/net/bound-credential-guard.js";
 import { StaticVaultKeyProvider } from "../../vault/key-provider.js";
 import { storeRouterMintedClientKey } from "../../vault/provider-credentials.js";
 import { VaultService } from "../../vault/service.js";
@@ -27,7 +24,6 @@ vi.mock("./store.js", () => ({
   getProvider: (id: string) => providerRows.get(id),
 }));
 
-
 const ROUTER = "http://127.0.0.1:8317/v1";
 const ROUTER_KEY = "router-client-key-fixture-0001"; // secret-scan-ok: test fixture, not a credential
 const DIRECT_KEY = "direct-provider-key-fixture-0002"; // secret-scan-ok: test fixture, not a credential
@@ -42,7 +38,13 @@ function routerStore(): AuthProfileStore {
         type: "api_key",
         provider: "anthropic",
         key: ROUTER_KEY,
-        via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix: "a5", ref: "a5", label: "cliproxy" },
+        via: {
+          adapter: "cliproxy",
+          connectionProfileId: "cliproxy:default",
+          prefix: "a5",
+          ref: "a5",
+          label: "cliproxy",
+        },
         servedKinds: ["chat"],
         servedModels: [],
       },

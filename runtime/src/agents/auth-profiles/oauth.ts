@@ -11,8 +11,8 @@ import {
 } from "../../vault/oauth-credentials.js";
 import { createVaultSecretRefResolver } from "../../vault/runtime.js";
 import { FailoverError, resolveFailoverReasonFromError } from "../failover-error.js";
-import { bindRouterCredentialOfProfile } from "../providers/router-credential-binding.js";
 import { exchangeProviderOAuthCredential, ProviderOAuthRefreshNotSupportedError } from "../provider-oauth-refresh.js";
+import { bindRouterCredentialOfProfile } from "../providers/router-credential-binding.js";
 import { log } from "./constants.js";
 import { resolveTokenExpiryState } from "./credential-state.js";
 import { formatAuthDoctorHint } from "./doctor.js";

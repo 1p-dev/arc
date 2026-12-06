@@ -1,3 +1,4 @@
+import { bindCredential } from "../infra/net/bound-credential-guard.js";
 import {
   buildVaultApprovalEntryData,
   notifyVaultApprovalRequested,
@@ -10,14 +11,13 @@ import {
   type FlowWebhookLookup,
   registeredFlowWebhookLookup,
 } from "./flow-webhook-grant.js";
-import { bindCredential } from "../infra/net/bound-credential-guard.js";
 import { parseFlowWebhookPrincipalId } from "./flow-webhook-principal.js";
 import { VaultLeaseStore } from "./leases.js";
 import { isPlatformManagedVaultItem } from "./managed-items.js";
 import { maskableSecretValues } from "./maskable-values.js";
 import { authorizeVaultAction, authorizeVaultCapability, vaultPrincipalMatches } from "./policy.js";
-import { routerMintedEndpoint } from "./provider-credential-destination.js";
 import { isUserPromptCapturedVaultItem, operatorOnlyMetadataChange, ROUTER_MINTED_SOURCE_TYPE } from "./provenance.js";
+import { routerMintedEndpoint } from "./provider-credential-destination.js";
 import { accessRequestCanBill, isProviderApiKeyItem } from "./provider-key.js";
 import type { VaultItemReference } from "./references.js";
 import { matchesVaultSearchPattern, normalizeVaultSearchPattern } from "./search-pattern.js";

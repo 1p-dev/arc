@@ -40,7 +40,10 @@ import { createCliProxyVirtualAccountAdapter } from "../../extensions/cliproxy/s
 import { clearCliProxyConnectionHealth } from "../../extensions/cliproxy/src/virtual-account-errors.js";
 import { getBuiltInApiProvider } from "./pi-api-registry.js";
 import { withStreamAuthProfileId } from "./providers/served-model-capture.js";
-import { clearVirtualAccountAdaptersForTests, registerVirtualAccountAdapter } from "./providers/virtual-account-adapter.js";
+import {
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+} from "./providers/virtual-account-adapter.js";
 
 const ROUTER_ORIGIN = "http://127.0.0.1:8317";
 const ROUTER_KEY = "router-client-key-fixture-0001"; // secret-scan-ok: inert test fixture

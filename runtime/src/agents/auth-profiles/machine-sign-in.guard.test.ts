@@ -111,6 +111,10 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
     machine:
       'gated explicitly on credential.type === "machine" (isOwnChatAccount) and ineligible before the OAuth expiry check',
   },
+  "src/agents/providers/router-credential-binding.ts": {
+    branches: 2,
+    machine: "reads a key or a token to bind it to its router; a machine sign-in holds neither and is never bound",
+  },
   "src/agents/providers/provider-access.ts": { branches: 1, machine: "not an API key: refused" },
   "src/agents/tools/nodes-steps.text.ts": { branches: 1, machine: "a step target, not a credential" },
   "src/agents/tools/whoami-tool.ts": { branches: 1, machine: "never matches a model's provider" },
@@ -125,9 +129,9 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "src/commands/onboard-non-interactive/api-keys.ts": { branches: 1, machine: "API key only" },
   "src/gateway/harness-pool/credential-identity.ts": { branches: 4, machine: "its computer is its identity" },
   "src/gateway/protocol-proxy-account-walk.ts": {
-    branches: 3,
+    branches: 5,
     machine:
-      "not a key; ineligible anyway. A :via: id without via is skipped unless oauth/token; machine ids are never :via:",
+      "not a key; ineligible anyway. A :via: id without via is skipped unless oauth/token, on the walk and on its ladder (T-1206); machine ids are never :via:",
   },
   "src/gateway/routable-keys-notice.ts": { branches: 1, machine: "API key only" },
   "src/gateway/server-methods/provider-health.ts": { branches: 1, machine: "skipped: its row shows its status" },

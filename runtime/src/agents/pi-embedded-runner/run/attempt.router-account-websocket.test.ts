@@ -75,9 +75,7 @@ describe("OpenAI WebSocket transport on a router account (T-1206)", () => {
     // The transcript the session is opened on is empty, and the provider's auth is configured, so nothing on the
     // way to the session stops the run.
     Object.assign(hoisted.sessionManager, { getEntries: () => [] });
-    sessionSeam.createHeadlessAgentSession
-      .mockReset()
-      .mockImplementation(async () => ({ session: standInSession() }));
+    sessionSeam.createHeadlessAgentSession.mockReset().mockImplementation(async () => ({ session: standInSession() }));
     const { createOpenAIWebSocketStreamFn } = await import("../../openai-ws-stream.js");
     vi.mocked(createOpenAIWebSocketStreamFn)
       .mockReset()

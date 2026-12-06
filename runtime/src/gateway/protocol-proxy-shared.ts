@@ -569,8 +569,7 @@ function logFailedProxyCall(
 ): void {
   const profile = failure?.profileId ?? resolved.profileId ?? "-";
   const destination =
-    failure?.destination ??
-    (failure?.error !== undefined && refusedLocally(failure.error) ? "refused locally" : "-");
+    failure?.destination ?? (failure?.error !== undefined && refusedLocally(failure.error) ? "refused locally" : "-");
   const line =
     `raw proxy call failed model=${resolved.id} key=${keyId} outcome=${outcome} profile=${profile} ` +
     `destination=${destination} reason=${failureReason(failure)}`;
