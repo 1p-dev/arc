@@ -215,7 +215,10 @@ describe("who can reach the router pause", () => {
 
   const everySource = () =>
     [...sourceFiles(path.join(runtimeRoot, "src")), ...sourceFiles(path.join(runtimeRoot, "extensions"))].map(
-      (file) => ({ rel: path.relative(runtimeRoot, file).split(path.sep).join("/"), text: fs.readFileSync(file, "utf8") }),
+      (file) => ({
+        rel: path.relative(runtimeRoot, file).split(path.sep).join("/"),
+        text: fs.readFileSync(file, "utf8"),
+      }),
     );
 
   // The Arc lead, 6 Dec 2026: pausing in the router is the operator's account-window action only. No agent tool,
