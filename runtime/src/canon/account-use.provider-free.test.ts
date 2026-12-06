@@ -11,6 +11,7 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 const FEATURE_FILES = [
   "runtime/src/canon/account-use.ts",
   "runtime/src/agents/auth-profiles/account-use.ts",
+  "runtime/src/agents/auth-profiles/account-use-refusal.ts",
   "runtime/src/gateway/server-methods/providers-account-use.ts",
   "runtime/src/gateway/server-methods/onboard-account-use.ts",
   "runtime/src/agents/tools/providers-account-use.ts",

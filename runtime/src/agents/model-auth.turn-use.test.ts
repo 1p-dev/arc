@@ -32,7 +32,7 @@ describe("resolveApiKeyForProvider for a turn from outside", () => {
         allowProviderPlugins: false,
         turnContext: { outside: true },
       }),
-    ).rejects.toThrow(/not used for this turn/);
+    ).rejects.toThrow(/not used for other people's work/);
   });
 
   it("still gives the named account to a call with no turn context", async () => {

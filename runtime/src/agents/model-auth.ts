@@ -32,7 +32,7 @@ import {
   resolveAuthProfileOrderForUse,
   resolveAuthStorePathForDisplay,
 } from "./auth-profiles.js";
-import { accountUseRefusal } from "./auth-profiles/account-use.js";
+import { accountUseRefusal, accountUseRefusalMessage } from "./auth-profiles/account-use-refusal.js";
 import { isManagedInfrastructureCredential } from "./auth-profiles/credential-state.js";
 import {
   formatMissingExtensionError,
@@ -360,6 +360,22 @@ export async function resolveApiKeyForProvider(params: {
         },
       );
     }
+    // The backstop of Use in Arc (T-1206, review of #1020): an account its switches refuse gets no key when a call
+    // names it, whoever names it (side jobs, the spoken-reply summary, image understanding, Test). The order and the
+    // verdict already leave it out; this is where a path that skips them still meets the one decider. It sits here and
+    // not in resolveApiKeyForProfile, so the router's own discovery and management reads keep the router connection's
+    // key while that connection reads off because an account behind it is.
+    // With the turn's context, the switches for unattended work and other people's use answer too (step 7).
+    const useRefusal = explicitCred ? accountUseRefusal(store, profileId, params.turnContext) : undefined;
+    if (useRefusal) {
+      throw new FailoverError(accountUseRefusalMessage(store, profileId, useRefusal), {
+        reason: "no_usable_account",
+        code: useRefusal,
+        provider,
+        profileId,
+        ...(params.modelId ? { model: params.modelId } : {}),
+      });
+    }
     if (explicitCred && !isCredentialExtensionInstalled(explicitCred)) {
       throw new FailoverError(formatMissingExtensionError(explicitCred, profileId), {
         reason: "auth",
@@ -415,16 +431,6 @@ export async function resolveApiKeyForProvider(params: {
   const explicitProfileNotServing =
     profileId && params.modelId ? !virtualAccountServesModel(store.profiles[profileId], params.modelId) : false;
 
-  // An account its switches keep from this turn serves it by no path, a pin included (T-1206).
-  const explicitRefusal = profileId ? accountUseRefusal(store, profileId, params.turnContext) : undefined;
-  if (profileId && explicitRefusal) {
-    throw new FailoverError(`Account "${profileId}" is not used for this turn (${explicitRefusal}).`, {
-      reason: "auth",
-      provider,
-      profileId,
-      ...(params.modelId ? { model: params.modelId } : {}),
-    });
-  }
   if (profileId && explicitProfileAllowed && explicitProfileInPool && !explicitProfileNotServing) {
     if (params.apiKeyOnly && store.profiles[profileId]?.type !== "api_key") {
       throw new Error(`Profile "${profileId}" is not an API-key credential.`);
