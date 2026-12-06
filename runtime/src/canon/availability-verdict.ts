@@ -25,6 +25,7 @@
  *      "may bill per use").
  */
 
+import { type AccountUseRefusalReason, accountUseRefusalSentence } from "./account-use.js";
 import type { AccountKind } from "./account-kind.js";
 import { type AccountPlace, resolveAccountRoutability } from "./account-routability.js";
 import {
@@ -76,7 +77,7 @@ export type AvailabilityQuery = {
 export type AvailabilityContext = { unattended?: boolean; outside?: boolean };
 
 /** The verdict reasons an account's use switches give (`AvailabilityAccountInput.useRefusal`). */
-export type AccountUseRefusal = "not_used_in_arc" | "not_for_unattended" | "not_for_others";
+export type AccountUseRefusal = AccountUseRefusalReason;
 
 export const AVAILABILITY_REASON_CODES = [
   "ready",
@@ -450,11 +451,9 @@ export function formatAvailabilityExplanation(params: {
     case "not_connected":
       return `No account is connected for ${params.provider}.`;
     case "not_used_in_arc":
-      return `${params.accountName?.trim() || "This account"} is not used in Arc. Turn it on in its account window.`;
     case "not_for_unattended":
-      return `${params.accountName?.trim() || "This account"} is not used for unattended work. Turn it on in its account window.`;
     case "not_for_others":
-      return `${params.accountName?.trim() || "This account"} is not used for other people's work. Turn it on in its account window.`;
+      return accountUseRefusalSentence(params.reason, params.accountName);
   }
 }
 

@@ -13,14 +13,11 @@ import {
   type AccountUseProviderFacts,
   type AccountUseState,
   ACCOUNT_USE_STORE_KEYS,
+  accountUseRefusalSentence,
   resolveAccountUse,
 } from "../../canon/account-use.js";
 import { authProfileDisplayName } from "../../canon/account-name.js";
-import {
-  type AccountUseRefusal,
-  type AvailabilityContext,
-  formatAvailabilityExplanation,
-} from "../../canon/availability-verdict.js";
+import type { AccountUseRefusal, AvailabilityContext } from "../../canon/availability-verdict.js";
 import { providerAccountSubject } from "../../canon/provider-account-subject.js";
 import { curatedProviderAccount } from "../../catalog/curated-models.js";
 import { accountKindForCredential } from "../account-plan-predicate.js";
@@ -141,15 +138,7 @@ export function accountUseSubject(store: AccountUseStore, profileId: string): st
   });
 }
 
-/** The sentence a refusal gives, the verdict's own (`formatAvailabilityExplanation`), naming the account. */
+/** The sentence a refusal gives, the verdict's own (canon `accountUseRefusalSentence`), naming the account. */
 export function accountUseRefusalMessage(store: AccountUseStore, profileId: string, refusal: AccountUseRefusal): string {
-  const provider = store.profiles[profileId]?.provider ?? "";
-  return formatAvailabilityExplanation({
-    reason: refusal,
-    kind: "chat",
-    provider,
-    modelLabel: "",
-    poolName: "",
-    accountName: accountUseSubject(store, profileId),
-  });
+  return accountUseRefusalSentence(refusal, accountUseSubject(store, profileId));
 }
