@@ -405,6 +405,51 @@ export function clearAdapterSnapshotsForTests(): void {
   adapterSnapshotStore().clear();
 }
 
+export type AdapterSyncRefusalReason = "hand-made-profile" | "no-connection-key" | "invalid-snapshot";
+
+export type AdapterSyncRefusalRecord = {
+  profileId: string;
+  /** Stable adapter-side account handle (`auth_index`) when known. */
+  ref?: string;
+  reason: AdapterSyncRefusalReason;
+};
+
+const ADAPTER_SYNC_REFUSALS_KEY = Symbol.for("player-one.virtual-account-sync-refusals");
+
+function adapterSyncRefusalStore(): Map<string, readonly AdapterSyncRefusalRecord[]> {
+  return resolveGlobalMap<string, readonly AdapterSyncRefusalRecord[]>(ADAPTER_SYNC_REFUSALS_KEY);
+}
+
+/** Record the latest sync refusals for an adapter connection (empty/undefined clears). */
+export function setAdapterSyncRefusals(
+  providerId: string,
+  refusals: readonly AdapterSyncRefusalRecord[] | undefined,
+): void {
+  const key = normalizeAdapterId(providerId);
+  if (!key) {
+    return;
+  }
+  if (!refusals || refusals.length === 0) {
+    adapterSyncRefusalStore().delete(key);
+    return;
+  }
+  adapterSyncRefusalStore().set(
+    key,
+    refusals.map((entry) => ({ ...entry })),
+  );
+}
+
+/** Read the latest sync refusals recorded by `syncAdapterAccounts` for an adapter connection, if any. */
+export function getAdapterSyncRefusals(providerId: string): readonly AdapterSyncRefusalRecord[] | undefined {
+  const key = normalizeAdapterId(providerId);
+  return key ? adapterSyncRefusalStore().get(key) : undefined;
+}
+
+/** Test isolation only. */
+export function clearAdapterSyncRefusalsForTests(): void {
+  adapterSyncRefusalStore().clear();
+}
+
 const ADAPTER_PREFIX_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/u;
 
 /** True when `value` is a valid opaque routing prefix segment (e.g. `"a1"`, `"team-a"`). */
