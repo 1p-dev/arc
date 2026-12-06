@@ -16,6 +16,7 @@ export type SessionTranscriptInvalidationReason =
   | "replace"
   | "non_append"
   | "writer_gap"
+  | "unseeded_append"
   | "reset"
   | "evicted";
 

@@ -16,6 +16,7 @@ import { onSessionTranscriptMutation, type TranscriptFileSnapshot } from "../ses
 import { isTranscriptSeqEntry } from "../sessions/transcript-records.js";
 import {
   advanceSessionTranscriptSeqSeedFromOffLoopAppend,
+  planTailTranscriptAppend,
   seedSessionTranscriptSeqFromOffLoopScan,
 } from "../sessions/transcript-seq.js";
 
@@ -40,11 +41,19 @@ export type RebasableRepairWatermark = RepairWatermark;
 const MAX_REPAIR_WATERMARKS = 1024;
 const NEWLINE_BYTE = 0x0a;
 const REPAIR_WATERMARKS = new Map<string, RepairWatermark>();
+const IN_FLIGHT_WARMS = new Map<string, Promise<boolean>>();
 
 onSessionTranscriptMutation((mutation) => {
-  if (mutation.kind !== "append") {
-    REPAIR_WATERMARKS.delete(mutation.path);
+  if (mutation.kind === "append") {
+    return;
   }
+  // An unseeded tail append only adds a line at EOF; the already-verified prefix
+  // `[0..verifiedBytes)` is untouched, so keeping the watermark lets the next
+  // repair or warm pass verify only the appended bytes incrementally.
+  if (mutation.kind === "invalidate" && mutation.reason === "unseeded_append") {
+    return;
+  }
+  REPAIR_WATERMARKS.delete(mutation.path);
 });
 
 function setRepairWatermark(resolvedPath: string, watermark: RepairWatermark): void {
@@ -437,4 +446,104 @@ export async function repairSessionFileIfNeeded(params: {
 
   params.warn?.(`session file repaired: dropped ${droppedLines} malformed line(s) (${path.basename(sessionFile)})`);
   return { repaired: true, droppedLines, backupPath };
+}
+
+/**
+ * Ensure `transcript-seq`'s cache is seeded for `transcriptPath` without
+ * re-scanning the entire transcript when a warm repair watermark can advance
+ * incrementally over only newly appended bytes, and coalescing concurrent cold
+ * scans on the same path into a single off-loop pass that warms repair,
+ * pre-compaction metadata, and sequence caches together.
+ */
+export async function warmTranscriptSeedFromWatermarkOrScan(transcriptPath: string): Promise<boolean> {
+  const trimmed = transcriptPath.trim();
+  if (!trimmed) {
+    return false;
+  }
+  const resolvedPath = path.resolve(trimmed);
+  if (planTailTranscriptAppend(resolvedPath)) {
+    return true;
+  }
+  const existing = IN_FLIGHT_WARMS.get(resolvedPath);
+  if (existing) {
+    return await existing;
+  }
+  const run = (async (): Promise<boolean> => {
+    if (planTailTranscriptAppend(resolvedPath)) {
+      return true;
+    }
+    const cached = REPAIR_WATERMARKS.get(resolvedPath);
+    if (cached) {
+      const inc = await tryIncrementalWatermarkCheck(resolvedPath, cached);
+      if (inc.status === "clean") {
+        return Boolean(planTailTranscriptAppend(resolvedPath));
+      }
+      REPAIR_WATERMARKS.delete(resolvedPath);
+      if (inc.status === "error") {
+        return false;
+      }
+    }
+
+    let droppedLines = 0;
+    let parsedEntries = 0;
+    let rawSeq = 0;
+    let firstEntry: unknown;
+    const preCompactionMetaBuilder = createPreCompactionMetadataScanBuilder();
+    let scan: Awaited<ReturnType<typeof readTranscriptLinesOffLoop>>;
+    try {
+      scan = await readTranscriptLinesOffLoop(resolvedPath, (line) => {
+        if (!line.trim()) {
+          return;
+        }
+        try {
+          const entry = JSON.parse(line);
+          if (parsedEntries === 0) {
+            firstEntry = entry;
+          }
+          parsedEntries += 1;
+          if (isTranscriptSeqEntry(entry)) {
+            rawSeq += 1;
+          }
+          preCompactionMetaBuilder.observe(entry);
+        } catch {
+          droppedLines += 1;
+        }
+      });
+    } catch {
+      return false;
+    }
+
+    if (scan.maxSliceMs >= 1) {
+      recordLoopHolder("transcript:warm:full", Math.round(scan.maxSliceMs));
+    }
+    if (scan.changedUnderRead || !scan.snapshotBefore || !scan.snapshotAfter) {
+      return false;
+    }
+    if (droppedLines === 0 && parsedEntries > 0 && isSessionHeader(firstEntry)) {
+      const preCompactionMeta = preCompactionMetaBuilder.finalize();
+      setRepairWatermark(resolvedPath, {
+        snapshot: scan.snapshotAfter,
+        verifiedBytes: scan.snapshotAfter.size,
+        headerValid: true,
+        endsWithNewline: scan.endsWithNewline,
+        rawSeq,
+        preCompactionMeta,
+      });
+      setTranscriptPreCompactionMetadata(resolvedPath, scan.snapshotAfter, preCompactionMeta);
+    }
+    return seedSessionTranscriptSeqFromOffLoopScan({
+      transcriptPath: resolvedPath,
+      rawSeq,
+      snapshotBefore: scan.snapshotBefore,
+      snapshotAfter: scan.snapshotAfter,
+    });
+  })();
+  IN_FLIGHT_WARMS.set(resolvedPath, run);
+  try {
+    return await run;
+  } finally {
+    if (IN_FLIGHT_WARMS.get(resolvedPath) === run) {
+      IN_FLIGHT_WARMS.delete(resolvedPath);
+    }
+  }
 }
