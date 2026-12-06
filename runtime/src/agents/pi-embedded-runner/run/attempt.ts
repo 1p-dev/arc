@@ -30,6 +30,7 @@ import { FALLBACK_AGENT_ID } from "../../../gateway/http-utils.js";
 import { promptSuppressSections } from "../../../infra/boot-state.js";
 import { getMachineDisplayName } from "../../../infra/machine-name.js";
 import {
+  ensureBoundCredentialGuard,
   ensureGlobalUndiciEnvProxyDispatcher,
   ensureGlobalUndiciStreamTimeouts,
 } from "../../../infra/net/undici-global-dispatcher.js";
@@ -153,7 +154,7 @@ import { resolveProviderCapabilities } from "../../provider-capabilities.js";
 import { getDiscoveredModelMetadata } from "../../providers/discovered-model-metadata.js";
 import { createOutboundTransportStreamWrapper } from "../../providers/outbound-transport.js";
 import { withStreamAuthProfileId } from "../../providers/served-model-capture.js";
-import type { VirtualAccountFailureTrace } from "../../providers/virtual-account-adapter.js";
+import { isVirtualAccountProfileId, type VirtualAccountFailureTrace } from "../../providers/virtual-account-adapter.js";
 import { withRequestContractStream } from "../../request-contract.js";
 import { resolveSandboxContext } from "../../sandbox.js";
 import { resolveSandboxRuntimeStatus } from "../../sandbox/runtime-status.js";
@@ -1827,6 +1828,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
   // active EnvHttpProxyAgent instead of being replaced by a bare proxy dispatcher.
   ensureGlobalUndiciEnvProxyDispatcher();
   ensureGlobalUndiciStreamTimeouts();
+  ensureBoundCredentialGuard();
 
   log.debug(
     `embedded run start: runId=${params.runId} sessionId=${params.sessionId} provider=${params.provider} model=${params.modelId} thinking=${params.thinkLevel} messageChannel=${params.messageChannel ?? params.messageProvider ?? "unknown"}`,
@@ -3190,7 +3192,13 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         // transports below, which do not pass through the API registry's seam.
         activeSession.agent.streamFunction = withRequestContractStream(ollamaStreamFn);
         ensureCustomApiRegistered(params.model.api, ollamaStreamFn);
-      } else if (params.model.api === "openai-responses" && attemptProviderCaps.supportsOpenAIWebSocketTransport) {
+      } else if (
+        params.model.api === "openai-responses" &&
+        attemptProviderCaps.supportsOpenAIWebSocketTransport &&
+        // A router account's turn goes to its router over HTTP (the outbound wrapper below): the WebSocket transport
+        // connects to the provider's own host with the stored key, which is the router's (T-1206).
+        !isVirtualAccountProfileId(params.authProfileId ?? "")
+      ) {
         // pi 0.82: the credential store no longer exposes getApiKey; read the
         // stored (auth-profile-injected) credential and use its api key.
         const wsCredential = await params.authStorage.read(params.provider); // secret-scan-ok: store read, no literal

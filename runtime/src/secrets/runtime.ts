@@ -7,6 +7,7 @@ import {
   replaceRuntimeAuthProfileStoreSnapshots,
 } from "../agents/auth-profiles.js";
 import { resolveAuthStorePath } from "../agents/auth-profiles/paths.js";
+import { bindRouterCredentialsOfStore } from "../agents/providers/router-credential-binding.js";
 import { composeAgentsListFromFiles } from "../config/agent-files.js";
 import {
   clearRuntimeConfigSnapshot,
@@ -340,6 +341,10 @@ export function activateSecretsRuntimeSnapshot(snapshot: PreparedSecretsRuntimeS
     } satisfies SecretsRuntimeRefreshContext);
   setRuntimeConfigSnapshot(next.config, next.sourceConfig);
   replaceRuntimeAuthProfileStoreSnapshots(next.authStores);
+  // Every router key this snapshot resolved goes to its router alone (agents/providers/router-credential-binding.ts).
+  for (const entry of next.authStores) {
+    bindRouterCredentialsOfStore(entry.store, next.config);
+  }
   activeSnapshot = next;
   activeRefreshContext = cloneRefreshContext(refreshContext);
   setRuntimeConfigSnapshotRefreshHandler({

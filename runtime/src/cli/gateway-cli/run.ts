@@ -21,6 +21,7 @@ import type { GatewayWsLogStyle } from "../../gateway/ws-logging.js";
 import { setGatewayWsLogStyle } from "../../gateway/ws-logging.js";
 import { setVerbose } from "../../globals.js";
 import { GatewayLockError } from "../../infra/gateway-lock.js";
+import { installBoundCredentialGuard } from "../../infra/net/bound-credential-guard.js";
 import { ensureGlobalUndiciEnvProxyDispatcher } from "../../infra/net/undici-global-dispatcher.js";
 import { formatPortDiagnostics, inspectPortUsage } from "../../infra/ports.js";
 import { cleanStaleGatewayProcessesSync } from "../../infra/restart-stale-pids.js";
@@ -171,6 +172,9 @@ async function runGatewayCommand(opts: GatewayRunOpts) {
   // and in the Codex and MiniMax logins stay for processes that never boot a
   // gateway, and find this one in place here (#14 security review).
   ensureGlobalUndiciEnvProxyDispatcher();
+  // A router's key goes to its router alone, whatever builds the request: the check sits on the global dispatcher and
+  // the http client channel from here on, before any key is resolved (infra/net/bound-credential-guard.ts, T-1206).
+  installBoundCredentialGuard();
   // Destructive config recovery (backup-ring restore) is runtime-only: a
   // crash-looping runtime is worse than a one-write-back restore, but no other
   // process gets to rewrite the config it merely failed to read. Must be set

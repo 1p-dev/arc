@@ -300,6 +300,8 @@ export async function listProtocolProxyModels(
       model: resolvedModel,
       ...(resolvedModel !== wireModel ? { unpricedCost: wireModel.cost } : {}),
       apiKey: auth.apiKey,
+      // The account the key is, so a router account's key is sent through its router (pi-api-registry.ts).
+      ...(auth.profileId ? { profileId: auth.profileId } : {}),
       stream: provider.stream,
     });
     if (filter?.stopAtFirst) {
