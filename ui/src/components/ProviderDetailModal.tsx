@@ -523,7 +523,7 @@ export function ProviderDetailModal({
                 ) : null}
 
                 {notUsedInArc ? (
-                  <DetailSection title="Usage">
+                  <DetailSection title="Usage" description={null}>
                     <div className={cn(DETAIL_CARD, "px-4 py-3")} data-usage-not-used-in-arc>
                       <p className="text-xs text-muted-foreground">Usage not read: not used in Arc</p>
                     </div>

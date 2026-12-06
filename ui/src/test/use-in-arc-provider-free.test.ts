@@ -8,6 +8,7 @@ import {
   isAccountNotUsedInArc,
   isAccountUseSwitch,
   machineOverlapLine,
+  matchingMachineComputers,
   parseAccountTraining,
   parseAccountUses,
   shortWarningText,
@@ -52,29 +53,32 @@ describe("Use in Arc UI helpers are provider-free and canonical", () => {
       { id: "p2:d1", name: "D1", serviceLabel: "Service B" },
       { id: "p1:frank", name: "Frank", serviceLabel: "Service A" },
     ]);
-    expect(names.get("p1:d1")).toBe("D1 (Service A)");
-    expect(names.get("p2:d1")).toBe("D1 (Service B)");
-    expect(names.get("p1:frank")).toBe("Frank");
+    expect(names["p1:d1"]).toBe("D1 (Service A)");
+    expect(names["p2:d1"]).toBe("D1 (Service B)");
+    expect(names["p1:frank"]).toBe("Frank");
   });
 
   it("computes machine email overlap using computer display name only (provider-free, no node ids)", () => {
-    const line = machineOverlapLine({
+    const computers = matchingMachineComputers({
       provider: "vendor-a",
       email: "User@Example.com",
-      machineSignIns: [
+      arcUseDefault: "off",
+      machineRows: [
         { provider: "vendor-a", email: "user@example.com", computerName: "Work Laptop" },
         { provider: "vendor-b", email: "user@example.com", computerName: "Other Box" },
       ],
     });
-    expect(line).toBe("This account is also signed in on Work Laptop. Using it here too can trigger a suspension.");
+    expect(computers).toEqual(["Work Laptop"]);
+    const line = machineOverlapLine("Desktop App", computers);
+    expect(line).toBe("This account is also used by Desktop App on Work Laptop. Using it here too raises the risk.");
 
-    expect(
-      machineOverlapLine({
-        provider: "vendor-a",
-        email: "other@example.com",
-        machineSignIns: [{ provider: "vendor-a", email: "user@example.com", computerName: "Work Laptop" }],
-      }),
-    ).toBeUndefined();
+    const none = matchingMachineComputers({
+      provider: "vendor-a",
+      email: "other@example.com",
+      arcUseDefault: "off",
+      machineRows: [{ provider: "vendor-a", email: "user@example.com", computerName: "Work Laptop" }],
+    });
+    expect(machineOverlapLine("Desktop App", none)).toBeUndefined();
   });
 
   it("parses wire uses, training facts, checked months, and short warnings cleanly", () => {

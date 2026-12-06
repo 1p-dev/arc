@@ -317,14 +317,14 @@ export function ModelRoutingEditor({
     // Allowed, but its account bills and was never allowed for chat: it waits for the operator's OK (canon `needsOk`).
     const needsOk = !entryNotUsedInArc && model !== undefined && chatModelNeedsOk(model, { switches: current });
     const rawChips =
-      entryNotUsedInArc && !state.chips.some((c) => c.text === NOT_USED_IN_ARC_CHIP.text)
-        ? [NOT_USED_IN_ARC_CHIP, ...state.chips]
+      entryNotUsedInArc && !state.chips.some((c) => c.text === NOT_USED_IN_ARC_CHIP)
+        ? [{ text: NOT_USED_IN_ARC_CHIP, tone: "intent" as const, title: "Not used in Arc." }, ...state.chips]
         : state.chips;
     const chips = rawChips.map((chip, chipIndex) => (
       <span
         key={chipIndex}
         title={chip.title}
-        data-not-used-in-arc={chip.text === NOT_USED_IN_ARC_CHIP.text ? "" : undefined}
+        data-not-used-in-arc={chip.text === NOT_USED_IN_ARC_CHIP ? "" : undefined}
         className={`inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${availabilityToneClasses(chip.tone)}`}
       >
         {chip.tone === "automatic" && <TriangleAlert className="h-3 w-3" aria-hidden="true" />}

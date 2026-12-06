@@ -59,6 +59,7 @@ describe("Account Detail modal — Use in Arc, capabilities, training, and route
         profileId: "anthropic:d1",
         accountName: "D1",
         answer: {
+          profileId: "anthropic:d1",
           stepOpen: false,
           rows: [
             {
@@ -127,7 +128,7 @@ describe("Account Detail modal — Use in Arc, capabilities, training, and route
         "This account is also signed in on Work PC. Using it here too can trigger a suspension.",
       actions: {
         profileId: "anthropic:d1",
-        providerId: "anthropic",
+        providerName: "Claude",
         accountName: "D1",
         notUsedInArc: true,
         canTest: true,
@@ -137,6 +138,7 @@ describe("Account Detail modal — Use in Arc, capabilities, training, and route
         profileId: "anthropic:d1",
         accountName: "D1",
         answer: {
+          profileId: "anthropic:d1",
           stepOpen: false,
           rows: [
             { kind: "chat", place: "not_routable", routable: false, phrase: "in_your_plan", canBill: false },

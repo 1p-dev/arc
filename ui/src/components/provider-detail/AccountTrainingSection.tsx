@@ -48,7 +48,7 @@ export function AccountTrainingSection({
 
   return (
     <>
-      <DetailSection title="Trains on your data">
+      <DetailSection title="Trains on your data" description={null}>
         <div className={cn(DETAIL_CARD, "space-y-1.5 px-4 py-3 text-xs")} data-account-training>
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <span className="text-sm font-medium text-foreground" data-account-training-value>

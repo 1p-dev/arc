@@ -16,12 +16,14 @@ import { ModelRoutingEditor } from "../src/components/ModelRoutingEditor";
 import { AlsoUsedAutomatically } from "../src/components/settings/AlsoUsedAutomatically";
 import { PoolSettingsModal } from "../src/components/settings/pools/PoolSettingsModal";
 import { ProvidersSection } from "../src/components/settings/ProvidersSection";
-import { WhatDecidesTrace, buildWhatDecidesTrace } from "../src/components/settings/what-decides-trace";
+import { WhatDecidesTrace } from "../src/components/settings/WhatDecidesTrace";
+import { buildWhatDecidesTrace } from "../src/components/settings/what-decides-trace";
 import { TooltipProvider } from "../src/components/ui/tooltip";
 import type { GatewayClient } from "../src/gateway/client";
 import type { HarnessPoolView } from "../src/gateway/harnessPool";
 import { GatewayContext } from "../src/gateway/store";
 import type { ResponseFrame } from "../src/gateway/types";
+import type { ChatModelRow } from "../src/lib/chatModelSwitches";
 import type { ModelChoice, ProviderMeta } from "../src/monitors/hooks";
 import { HarnessPoolBindingSection } from "../src/pages/admin/harnesses/HarnessPoolBindingSection";
 import { SiteAssistProvider } from "../src/site-assist/SiteAssistContext";
@@ -268,7 +270,7 @@ const ROUTING_MODELS: ModelChoice[] = [
     provider: "anthropic",
     connected: true,
     billing: "in_your_plan",
-    verdict: { usable: true, pickable: true, enabled: true, reason: "ok" },
+    verdict: { pickable: true, enabled: true, reason: "ok" },
   },
   {
     id: "claude-haiku-4-5",
@@ -276,7 +278,7 @@ const ROUTING_MODELS: ModelChoice[] = [
     provider: "anthropic",
     connected: true,
     billing: "in_your_plan",
-    verdict: { usable: true, pickable: true, enabled: true, reason: "ok" },
+    verdict: { pickable: true, enabled: true, reason: "ok" },
   },
   {
     id: "gemini-3-pro",
@@ -284,7 +286,7 @@ const ROUTING_MODELS: ModelChoice[] = [
     provider: "google-antigravity",
     connected: true,
     billing: "in_your_plan",
-    verdict: { usable: false, pickable: false, enabled: false, reason: "not_used_in_arc", explanation: "Not used in Arc" },
+    verdict: { pickable: false, enabled: false, reason: "not_used_in_arc", explanation: "Not used in Arc" },
   },
 ];
 
@@ -404,7 +406,7 @@ function Page() {
             { id: OPENAI_OFF, name: "Key Off", logoId: "openai", tag: "OpenAI · Direct", billing: "pay_per_use", status: { operatorDisabled: { until: NOW + 3 * HOUR }, nowMs: NOW } },
             { id: CLAUDE_FRANK, name: "Frank API", logoId: "anthropic", tag: "Claude · Direct", billing: "pay_per_use", status: { onlyWhenPicked: true, nowMs: NOW } },
             { id: XAI_SIGNED_OUT, name: "Grok", logoId: "xai", tag: "xAI · Direct", billing: "in_your_plan", status: { signedOut: true, nowMs: NOW } },
-            { id: AGY_SUSPENDED, name: "D2", logoId: "google-antigravity", tag: "Antigravity · via CLIProxyAPI", billing: "in_your_plan", status: { suspendedByProvider: true, nowMs: NOW } },
+            { id: AGY_SUSPENDED, name: "D2", logoId: "google-antigravity", tag: "Antigravity · via CLIProxyAPI", billing: "in_your_plan", status: { suspendedByProvider: { appealUrl: "https://antigravity.google.com/appeal" }, nowMs: NOW } },
           ]}
           profiles={[]}
           onOpenChange={() => {}}
@@ -429,6 +431,7 @@ function Page() {
       pools: [],
       connectedModels: ROUTING_MODELS,
       connectedProviders: ROUTING_PROVIDERS,
+      unavailable: [],
     });
     return (
       <div className="min-h-screen bg-background text-foreground">
@@ -448,7 +451,7 @@ function Page() {
             onSetSwitch={async () => true}
           />
           <AlsoUsedAutomatically
-            models={ROUTING_MODELS}
+            models={ROUTING_MODELS as ChatModelRow[]}
             accounts={ROUTING_PROVIDERS}
             defaultOrderKeys={new Set(["anthropic/claude-sonnet-4-6"])}
             switches={{ allowed: new Set(), blocked: new Set(["anthropic/claude-haiku-4-5"]) }}
@@ -466,8 +469,8 @@ function Page() {
       <div className="min-h-screen bg-background text-foreground">
         <ModelPickerModal
           models={[ROUTING_MODELS[2]]}
-          providers={[ROUTING_PROVIDERS[1]]}
-          currentModel={null}
+          connectedProviders={[ROUTING_PROVIDERS[1]]}
+          currentModel={undefined}
           onSelect={() => {}}
           onClose={() => {}}
         />

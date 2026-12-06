@@ -8,8 +8,9 @@ import { AlsoUsedAutomatically } from "@/components/settings/AlsoUsedAutomatical
 import { hasAccount } from "@/components/settings/model-lists/kind-rows";
 import { PoolSettingsModal } from "@/components/settings/pools/PoolSettingsModal";
 import { buildWhatDecidesTrace } from "@/components/settings/what-decides-trace";
-import { tileStateOf } from "@/components/shell/provider-status/tile-state";
+import { headerChipTileState } from "@/components/shell/provider-status/tile-state";
 import { GatewayContext } from "@/gateway/store";
+import type { ChatModelRow } from "@/lib/chatModelSwitches";
 import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
 import { standingOf } from "@/pages/admin/harnesses/model";
 
@@ -25,7 +26,6 @@ const OFF_IN_ARC_MODEL: ModelChoice = {
   provider: "google-antigravity",
   connected: true,
   verdict: {
-    usable: false,
     pickable: false,
     enabled: false,
     reason: "not_used_in_arc",
@@ -39,7 +39,6 @@ const ACTIVE_CLAUDE_MODEL: ModelChoice = {
   provider: "anthropic",
   connected: true,
   verdict: {
-    usable: true,
     pickable: true,
     enabled: true,
     reason: "ok",
@@ -61,7 +60,6 @@ describe("Use in Arc across pickers, routing, lists, pools, tiles, and harnesses
       providerOrder: [],
       accountKindOf: () => "subscription",
       isSubscriptionProvider: () => true,
-      now: Date.now(),
     });
     expect(families.map((f) => f.id)).toEqual(["anthropic"]);
 
@@ -69,12 +67,13 @@ describe("Use in Arc across pickers, routing, lists, pools, tiles, and harnesses
       ...ACTIVE_CLAUDE_MODEL,
       id: "claude-haiku-4-5",
       name: "Claude Haiku 4.5",
-      verdict: { usable: false, pickable: true, enabled: false, reason: "model_ignored" },
+      verdict: { pickable: true, enabled: false, reason: "model_ignored" },
     };
     const facts = modelRowFacts(ignoredModel, {
       effectiveModel: null,
-      pinnedModel: null,
+      activeModel: null,
       routingModel: null,
+      currentRow: null,
       now: Date.now(),
     });
     expect(facts.switchedOffReason).toBe("You've ignored Claude Haiku 4.5");
@@ -86,8 +85,8 @@ describe("Use in Arc across pickers, routing, lists, pools, tiles, and harnesses
         <GatewayContext.Provider value={MOCK_GW}>
           <ModelPickerModal
             models={[OFF_IN_ARC_MODEL]}
-            providers={[OFF_PROVIDER_META]}
-            currentModel={null}
+            connectedProviders={[OFF_PROVIDER_META]}
+            currentModel={undefined}
             onSelect={() => {}}
             onClose={() => {}}
           />
@@ -126,7 +125,7 @@ describe("Use in Arc across pickers, routing, lists, pools, tiles, and harnesses
     render(
       <MemoryRouter>
         <AlsoUsedAutomatically
-          models={[OFF_IN_ARC_MODEL, ACTIVE_CLAUDE_MODEL]}
+          models={[OFF_IN_ARC_MODEL as ChatModelRow, ACTIVE_CLAUDE_MODEL as ChatModelRow]}
           accounts={[OFF_PROVIDER_META, { id: "anthropic:d1", provider: "anthropic", source: "profile" }]}
           defaultOrderKeys={new Set()}
           switches={{ allowed: new Set(), blocked: new Set() }}
@@ -161,10 +160,11 @@ describe("Use in Arc across pickers, routing, lists, pools, tiles, and harnesses
       pools: [],
       connectedModels: [ACTIVE_CLAUDE_MODEL, OFF_IN_ARC_MODEL],
       connectedProviders: [OFF_PROVIDER_META],
+      unavailable: [],
     });
 
-    expect(trace.skips).toHaveLength(1);
-    expect(trace.skips[0].reason).toBe("skipped: D1 is not used in Arc");
+    expect(trace.skipped).toHaveLength(1);
+    expect(trace.skipped[0].reason).toBe("skipped: D1 is not used in Arc");
   });
 
   it("drops not-used-in-arc rows from Other Uses lists and reports not-used-in-arc on header tiles and harnesses", () => {
@@ -184,21 +184,29 @@ describe("Use in Arc across pickers, routing, lists, pools, tiles, and harnesses
         provider: "google-antigravity",
         name: "Gemini 3 Pro",
         usable: false,
-        verdict: { usable: false, pickable: false, enabled: false, reason: "not_used_in_arc" },
+        verdict: { pickable: false, enabled: false, reason: "not_used_in_arc" },
         placed: false,
       }),
     ).toBe(false);
 
     expect(
-      tileStateOf(
+      headerChipTileState(
         {
+          key: "google-antigravity:via:cliproxy:a2",
           provider: "google-antigravity",
+          profileId: "google-antigravity:via:cliproxy:a2",
           displayName: "D1",
-          notUsedInArc: true,
+          windows: [],
+        } as never,
+        {
+          account: {
+            provider: "google-antigravity",
+            uses: { arc: { allowed: false, default: "off" } },
+          },
+          now: Date.now(),
         },
-        Date.now(),
       ),
-    ).toBe("not-used-in-arc");
+    ).toEqual({ kind: "not-used-in-arc" });
 
     expect(
       standingOf({ state: "ready", reason: "not_used_in_arc" }, Date.now()),

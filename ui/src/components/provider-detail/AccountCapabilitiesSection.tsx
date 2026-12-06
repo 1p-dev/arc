@@ -80,7 +80,7 @@ export function AccountCapabilitiesSection({
   if (!unattended && !others) return null;
 
   return (
-    <DetailSection title="Additional access">
+    <DetailSection title="Additional access" description={null}>
       <div className={cn(DETAIL_CARD, "divide-y divide-border px-4 py-0.5")} data-account-capabilities={profileId}>
         {unattended ? (
           <CapabilitySwitchRow

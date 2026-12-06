@@ -405,7 +405,7 @@ export function HarnessPoolBindingSection({
     return new Map(
       items.map(({ entry, display }) => [
         entry.profileId,
-        { ...display, name: disambiguated.get(entry.profileId) ?? display.name },
+        { ...display, name: disambiguated[entry.profileId] ?? display.name },
       ]),
     );
   }, [previewAccounts, byProfile, usageByProfile]);
@@ -433,7 +433,7 @@ export function HarnessPoolBindingSection({
     );
     return raw.map(({ id, row, baseName }) => ({
       id,
-      name: disambiguated.get(id) ?? baseName,
+      name: disambiguated[id] ?? baseName,
       logoId: accountServiceLogoId({ provider: row.provider }),
       tag: accountRowTag(
         {
@@ -451,7 +451,7 @@ export function HarnessPoolBindingSection({
         routerSwitchedOff: row.disabledInRouter === true,
         notServing: row.notServing === true,
         routerDown: row.routerDown === true,
-        suspendedByProvider: row.suspendedByProvider === true,
+        suspendedByProvider: row.suspendedByProvider,
         onlyWhenPicked: row.routable === false && row.placeStepOpen !== true,
         stepOffered: row.placeStepOpen === true,
         extensionNotInstalled: row.extensionStatus === "extension_not_installed",

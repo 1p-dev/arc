@@ -78,7 +78,7 @@ export function UseInArcSection({
 
   if (machineOnlyLine) {
     return (
-      <DetailSection title="Use in Arc">
+      <DetailSection title="Use in Arc" description={null}>
         <div className={cn(DETAIL_CARD, "px-4 py-3")} data-use-in-arc-machine={profileId}>
           <p className="text-sm text-foreground">{machineOnlyLine}</p>
         </div>
@@ -106,7 +106,7 @@ export function UseInArcSection({
 
   return (
     <>
-      <DetailSection title="Use in Arc">
+      <DetailSection title="Use in Arc" description={null}>
         <div className={cn(DETAIL_CARD, "space-y-3 px-4 py-3")} data-use-in-arc={profileId}>
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-3">
