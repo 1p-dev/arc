@@ -850,8 +850,7 @@ function mergeAuthProfileStores(base: AuthProfileStore, override: AuthProfileSto
     // before, rather than holding its keys for want of a yes nobody was asked for.
     accountYesSince: mergedAccountYesSince(base, override),
     // The switches' upgrade mark goes with the store whose switches it recorded, as the yes mark does.
-    accountUseSince:
-      Object.keys(override.profiles ?? {}).length > 0 ? override.accountUseSince : base.accountUseSince,
+    accountUseSince: Object.keys(override.profiles ?? {}).length > 0 ? override.accountUseSince : base.accountUseSince,
   };
   reconcileAuthProfileStoreReferences(merged);
   return merged;
