@@ -302,9 +302,9 @@ describe("removePlayerOneCompactionSafeSeamSyntheticTail bounded tail-truncate",
     const { file, prefixBytes } = createCompactedFixture();
     const { originalBytes, opened, session, snapshot } = await openTailAndAppendSynthetic(file);
 
-    const realReadSync = fs.readSync.bind(fs);
+    const realReadSync = fs.readSync.bind(fs) as (...readArgs: unknown[]) => number;
     let injected = false;
-    vi.spyOn(fs, "readSync").mockImplementation(((...args: Parameters<typeof fs.readSync>) => {
+    vi.spyOn(fs, "readSync").mockImplementation(((...args: unknown[]) => {
       const result = realReadSync(...args);
       // On the multi-byte read of the synthetic tail line, simulate a concurrent append right before ftruncate.
       const length = args[3];

@@ -734,7 +734,7 @@ describe("persisted repair watermark across restarts", () => {
       const cacheDir = path.join(stateDir, "cache", "transcript-repair-watermarks");
       const cacheFiles = await fs.readdir(cacheDir);
       expect(cacheFiles.length).toBeGreaterThan(0);
-      await fs.writeFile(path.join(cacheDir, cacheFiles[0]!), "{not valid json", "utf-8");
+      await fs.writeFile(path.join(cacheDir, cacheFiles[0]), "{not valid json", "utf-8");
 
       resetSessionFileRepairWatermarkForTests();
       resetTranscriptPreCompactionMetadataForTests();
