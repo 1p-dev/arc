@@ -232,7 +232,10 @@ const MACHINE_CENSUS: Record<string, { mentions: number; does: string }> = {
   },
   "src/agents/account-plan-predicate.ts": { mentions: 1, does: "its kind: a subscription that never bills" },
   "src/agents/auth-health.ts": { mentions: 1, does: "filtered out before health is built" },
-  "src/agents/auth-profiles/account-use-refusal.ts": { mentions: 1, does: "carries no Use in Arc switch, so is never refused" },
+  "src/agents/auth-profiles/account-use-refusal.ts": {
+    mentions: 1,
+    does: "carries no Use in Arc switch, so is never refused",
+  },
   "src/agents/auth-profiles/account-use.ts": { mentions: 1, does: "carries no Use in Arc switch" },
   "src/agents/auth-profiles/agent-use.ts": { mentions: 2, does: "its own agent-use switch" },
   "src/agents/auth-profiles/credential-state.ts": { mentions: 1, does: "never eligible" },

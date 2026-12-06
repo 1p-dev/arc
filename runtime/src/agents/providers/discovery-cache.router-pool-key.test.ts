@@ -19,7 +19,13 @@ const routerCopy = (prefix: string) => ({
   accountKind: "subscription",
   servedModels: ["claude-opus-5-5"],
   servedKinds: ["chat"],
-  via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix, ref: `ref-${prefix}`, label: "CLIProxyAPI" },
+  via: {
+    adapter: "cliproxy",
+    connectionProfileId: "cliproxy:default",
+    prefix,
+    ref: `ref-${prefix}`,
+    label: "CLIProxyAPI",
+  },
 });
 
 function store(): AuthProfileStore {
@@ -46,9 +52,9 @@ describe("a router's discovery while an account behind it is off in Arc", () => 
   });
 
   it("still reads the router's model list with the connection's key", async () => {
-    await expect(resolveStoredProviderApiKey({ provider: "cliproxy", cfg: {}, store: store(), agentDir })).resolves.toBe(
-      ROUTER_KEY,
-    );
+    await expect(
+      resolveStoredProviderApiKey({ provider: "cliproxy", cfg: {}, store: store(), agentDir }),
+    ).resolves.toBe(ROUTER_KEY);
   });
 
   it("while an unprefixed send through the same connection is still refused", () => {
