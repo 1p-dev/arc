@@ -238,6 +238,18 @@ function removeTombstonedProfileReferences(store: any, tombstonedProfileIds: any
 function reconcileAuthProfileStoreMetadata(storeInput: any) {
   const store = clone(assertAuthStore(storeInput));
   removeTombstonedProfileReferences(store, externalCliRemovedProfileIds(store));
+  // A tombstone whose id now holds a router account no longer guards anything there (the router sync drops it
+  // too); left in place it keeps the account out of health checks until the next sync (T-1206 review P3).
+  if (isPlainObject(store.externalCliRemoved)) {
+    for (const profileId of Object.keys(store.externalCliRemoved)) {
+      if (isRouterAccountCredential(store.profiles[profileId])) {
+        delete store.externalCliRemoved[profileId];
+      }
+    }
+    if (Object.keys(store.externalCliRemoved).length === 0) {
+      delete store.externalCliRemoved;
+    }
+  }
   const profiles = store.profiles;
   const hasProfile = (profileId: any) => Object.prototype.hasOwnProperty.call(profiles, profileId);
 

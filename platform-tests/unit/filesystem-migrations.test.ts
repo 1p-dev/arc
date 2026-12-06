@@ -369,6 +369,8 @@ describe("auth profile store migration", () => {
     expect(after.order).toEqual({ anthropic: [profileId] });
     // Control: the tombstoned direct sign-in still goes.
     expect(after.profiles["openai-codex:default"]).toBeUndefined();
+    // The router account's own tombstone is dropped; the direct sign-in's stays.
+    expect(after.externalCliRemoved).toEqual({ "openai-codex:default": { accountId: "removed-account", removedAt: 30 } });
   });
 
   it("merges a router account into a store whose tombstone names its id, keeping its order and usage (T-1206)", () => {
