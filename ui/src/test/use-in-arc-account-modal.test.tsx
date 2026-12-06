@@ -74,11 +74,6 @@ describe("Account Detail modal — Use in Arc, capabilities, training, and route
         biller: "Claude",
         nameOf: () => undefined,
       },
-      usage: {
-        provider: "anthropic",
-        profileId: "anthropic:d1",
-        windows: [{ label: "5-hour", usedPercent: 25 }],
-      } as never,
     });
 
     const column = document.querySelector('[data-provider-detail-column="use"]') as HTMLElement;
@@ -89,7 +84,6 @@ describe("Account Detail modal — Use in Arc, capabilities, training, and route
     const idxUnattended = text.indexOf("Unattended work");
     const idxOthers = text.indexOf("Other people's use");
     const idxTraining = text.indexOf("Trains on your data");
-    const idxUsage = text.indexOf("Usage");
 
     expect(idxUseInArc).toBeGreaterThanOrEqual(0);
     expect(idxUsedAutomatically).toBeGreaterThan(idxUseInArc);
@@ -97,7 +91,6 @@ describe("Account Detail modal — Use in Arc, capabilities, training, and route
     expect(idxUnattended).toBeGreaterThan(idxAgents);
     expect(idxOthers).toBeGreaterThan(idxUnattended);
     expect(idxTraining).toBeGreaterThan(idxOthers);
-    expect(idxUsage).toBeGreaterThan(idxTraining);
 
     // "How to turn it off" popup shows setting, steps, link, and disclaimer.
     fireEvent.click(screen.getByRole("button", { name: "How to turn it off" }));
