@@ -153,8 +153,31 @@ function setReconciledMetadata(store: any, key: any, value: any) {
   }
 }
 
+/**
+ * Profile ids an operator removal tombstone still applies to. A tombstone keeps
+ * a removed sign-in from being re-imported from a host CLI login. A router's
+ * account later synced under the same id (a credential carrying `via`) is not
+ * that sign-in: the tombstone does not apply to it, and it is never removed for
+ * it (T-1206: a router account was lost on every restart this way).
+ */
 function externalCliRemovedProfileIds(store: any) {
-  return new Set(isPlainObject(store.externalCliRemoved) ? Object.keys(store.externalCliRemoved) : []);
+  const ids = new Set(isPlainObject(store.externalCliRemoved) ? Object.keys(store.externalCliRemoved) : []);
+  const profiles = isPlainObject(store.profiles) ? store.profiles : {};
+  for (const profileId of [...ids]) {
+    if (isRouterAccountCredential(profiles[profileId])) {
+      ids.delete(profileId);
+    }
+  }
+  return ids;
+}
+
+function isRouterAccountCredential(credential: any): boolean {
+  return (
+    isPlainObject(credential) &&
+    isPlainObject(credential.via) &&
+    typeof credential.via.connectionProfileId === "string" &&
+    credential.via.connectionProfileId.trim().length > 0
+  );
 }
 
 function removeTombstonedProfileReferences(store: any, tombstonedProfileIds: any) {
@@ -370,7 +393,7 @@ export function mergeAuthProfileStores(
   changed ||= tombstonedReferencesRemoved;
 
   for (const [profileId, sourceCredential] of Object.entries(source.profiles)) {
-    if (tombstonedProfileIds.has(profileId)) {
+    if (tombstonedProfileIds.has(profileId) && !isRouterAccountCredential(sourceCredential)) {
       continue;
     }
     const canonicalCredential = canonical.profiles[profileId]; // secret-scan-ok: runtime data, not a literal
