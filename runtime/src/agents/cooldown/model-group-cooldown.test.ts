@@ -5,6 +5,7 @@ import type { AuthProfileStore, ProfileUsageStats } from "../auth-profiles/types
 import { __testing as usageTesting } from "../auth-profiles/usage.js";
 import { evaluateAvailability, type EvaluateAvailabilityDeps } from "../availability/evaluate.js";
 import type { AccountPool } from "../routing/pools-store.js";
+import type { RoutingKind } from "../../canon/routing-kinds.js";
 import { applyProviderCooldownOnFailure } from "./evaluate.js";
 import { type CooldownEvent, setCooldownEventSink } from "./events.js";
 import { reconcileProviderUsageCooldowns } from "./reconcile.js";
@@ -226,7 +227,7 @@ describe("why routing takes or skips D1 (the shared availability verdict, Defaul
     { id: "work", name: "Work", isDefault: false, accountOrder: [D1], strategy: { kind: "inherit" } },
   ];
 
-  function verdictFor(store: AuthProfileStore, pool: AccountPool, model: string) {
+  function verdictFor(store: AuthProfileStore, pool: AccountPool, model: string, kind: RoutingKind = "chat") {
     const deps: EvaluateAvailabilityDeps = {
       store,
       providers: [],
@@ -239,7 +240,7 @@ describe("why routing takes or skips D1 (the shared availability verdict, Defaul
     };
     return evaluateAvailability(
       {
-        kind: "chat",
+        kind,
         modelRef: { provider: "google-antigravity", model },
         poolId: pool.id,
         caller: "automatic",
@@ -266,6 +267,31 @@ describe("why routing takes or skips D1 (the shared availability verdict, Defaul
       const opus = verdictFor(store, pool, "claude-opus-5-5");
       expect(opus.reason).toBe("cooldown_account_model");
       expect(opus.automatic).toBe(false);
+    }
+  });
+
+  it("keeps an only-when-picked account out of automatic routing once its stale hold clears", async () => {
+    // The account's places: every kind it serves is only when picked.
+    const kinds = ["chat", "image-description", "pdf-reading"] as const;
+    const store = d1Store(D1_RECORD);
+    const cred = store.profiles[D1];
+    if (cred?.type === "api_key") {
+      cred.servedKinds = [...kinds];
+    }
+    store.accountPlace = { [D1]: "not_routable" };
+    store.accountKindPlaces = { [D1]: { places: { "image-description": "not_routable", "pdf-reading": "not_routable" } } };
+
+    await reconcileProviderUsageCooldowns({ updatedAt: READ_AT, providers: [d1Snapshot(D1_WINDOWS)] }, READ_AT);
+    expect(store.usageStats?.[D1]?.usageCooldownUntil).toBeUndefined();
+
+    for (const pool of pools) {
+      for (const kind of kinds) {
+        const gemini = verdictFor(store, pool, "gemini-4-neon-xhigh", kind);
+        expect(gemini.reason).toBe("only_when_picked_account");
+        expect(gemini.automatic).toBe(false);
+        expect(gemini.pickable).toBe(true);
+        expect(gemini.readyProfiles).not.toContain(D1);
+      }
     }
   });
 });
