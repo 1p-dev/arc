@@ -163,7 +163,7 @@ function setReconciledMetadata(store: any, key: any, value: any) {
 function externalCliRemovedProfileIds(store: any) {
   const ids = new Set(isPlainObject(store.externalCliRemoved) ? Object.keys(store.externalCliRemoved) : []);
   const profiles = isPlainObject(store.profiles) ? store.profiles : {};
-  for (const profileId of [...ids]) {
+  for (const profileId of ids) {
     if (isRouterAccountCredential(profiles[profileId])) {
       ids.delete(profileId);
     }
