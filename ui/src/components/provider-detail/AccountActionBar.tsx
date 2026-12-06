@@ -19,7 +19,12 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { formatAvailabilityUntil } from "@/lib/modelAvailability";
 import { formatTimeUntil } from "@/lib/duration";
 import { cn } from "@/lib/utils";
-import { vendorAppealHref, vendorSuspensionSentence, type VendorSuspension } from "@/lib/vendor-suspension";
+import {
+  vendorAppealHref,
+  vendorSuspensionRemoveSentence,
+  vendorSuspensionSentence,
+  type VendorSuspension,
+} from "@/lib/vendor-suspension";
 import type { CooldownRouterHold, ProviderIssue } from "@/gateway/providerUsage";
 
 export const ACCOUNT_TEST_RESULT_LINE_CLASSES = "min-w-0 flex-1 truncate text-xs leading-5";
@@ -391,6 +396,7 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
                   </a>
                 </NoticeText>
               ) : null}
+              <NoticeText data-suspended-remove-hint>{vendorSuspensionRemoveSentence(actions.managedInLabel)}</NoticeText>
             </Notice>
           ) : null}
 

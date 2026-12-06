@@ -94,6 +94,7 @@ for (const theme of ["light", "dark"]) {
         row.overflow <= 0 &&
         win.pill.includes("Suspended by provider") &&
         win.notice.includes("reconnecting will not help") &&
+        win.notice.includes("Not appealing? Remove it in CLIProxyAPI") &&
         win.appealHref === APPEAL &&
         win.appealRel === "noopener noreferrer" &&
         !win.clearCooldown &&

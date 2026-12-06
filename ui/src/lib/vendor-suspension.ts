@@ -23,6 +23,18 @@ export function vendorAppealHref(suspension: VendorSuspension | null | undefined
   }
 }
 
+/**
+ * What to do instead when the owner will not appeal: remove the account, so it stops sitting in the list looking as
+ * if it needs reconnecting. A router-managed account is removed in its router (where the existing Remove action
+ * points); any other with the window's own Remove. No new control: this names the one already there.
+ */
+export function vendorSuspensionRemoveSentence(managedInLabel?: string): string {
+  const router = managedInLabel?.trim();
+  return router
+    ? `Not appealing? Remove it in ${router} so it stops showing here.`
+    : "Not appealing? Remove the account with Remove above so it stops showing here.";
+}
+
 /** One sentence naming the vendor and what the owner can do. */
 export function vendorSuspensionSentence(providerName: string): string {
   return `${providerName} suspended this account, so reconnecting will not help. The account owner can appeal with ${providerName}; until then Arc uses your other accounts.`;

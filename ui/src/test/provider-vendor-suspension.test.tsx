@@ -43,6 +43,7 @@ describe("vendor suspension in the account window", () => {
           profileId: "google-antigravity:via:cliproxy:a8",
           providerName: "Google Antigravity",
           accountName: "D2",
+          managedInLabel: "CLIProxyAPI",
           suspendedByProvider: { appealUrl: APPEAL },
           cooldownDescription: "Cooling for 5 hours",
           onClearCooldown: () => {},
@@ -54,6 +55,9 @@ describe("vendor suspension in the account window", () => {
     expect(link.getAttribute("rel")).toBe("noopener noreferrer");
     expect(screen.queryByRole("button", { name: /Clear cooldown/ })).toBeNull();
     expect(screen.getByText(/reconnecting will not help/)).toBeTruthy();
+    // Mai, 6 Dec 11:20: name the existing way out for an owner who will not appeal; no new button.
+    expect(screen.getByText("Not appealing? Remove it in CLIProxyAPI so it stops showing here.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Remove/ })).toBeNull();
   });
 
   it("keeps the notice but renders no link for a non-https appeal value", () => {
