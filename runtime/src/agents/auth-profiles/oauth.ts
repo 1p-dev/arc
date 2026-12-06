@@ -13,6 +13,7 @@ import { createVaultSecretRefResolver } from "../../vault/runtime.js";
 import { FailoverError, resolveFailoverReasonFromError } from "../failover-error.js";
 import { exchangeProviderOAuthCredential, ProviderOAuthRefreshNotSupportedError } from "../provider-oauth-refresh.js";
 import { bindRouterCredentialOfProfile } from "../providers/router-credential-binding.js";
+import { accountUseRefusal, accountUseRefusalMessage } from "./account-use-refusal.js";
 import { log } from "./constants.js";
 import { resolveTokenExpiryState } from "./credential-state.js";
 import { formatAuthDoctorHint } from "./doctor.js";
@@ -998,6 +999,17 @@ export async function resolveApiKeyForProfile(
   }
   if (!isCredentialExtensionInstalled(cred)) {
     return null;
+  }
+  // The backstop of Use in Arc (T-1206): an account its switches refuse gets no key, whoever asks for it by name. The
+  // order and the verdict already leave it out; this is where a path that skips them still meets the one decider.
+  const refusal = accountUseRefusal(store, profileId);
+  if (refusal) {
+    throw new FailoverError(accountUseRefusalMessage(store, profileId, refusal), {
+      reason: "no_usable_account",
+      provider: cred.provider,
+      profileId,
+      code: refusal,
+    });
   }
   if (
     !isProfileConfigCompatible({
