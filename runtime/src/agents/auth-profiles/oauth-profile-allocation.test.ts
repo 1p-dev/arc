@@ -161,16 +161,27 @@ describe("chooseOAuthProfileId", () => {
 
   it("serves a taken-over direct sign-in under a :via: id directly, and a real router account through the router", () => {
     const store = storeWithProfiles({
-      "anthropic:via:cliproxy:a5": { type: "oauth", provider: "anthropic", access: "a", refresh: "r", expires: Date.now() + 60_000 },
-      "anthropic:via:cliproxy:a1": { ...routerAccountA5(), via: { ...(routerAccountA5() as { via: object }).via, prefix: "a1" } },
+      "anthropic:via:cliproxy:a5": {
+        type: "oauth",
+        provider: "anthropic",
+        access: "a",
+        refresh: "r",
+        expires: Date.now() + 60_000,
+      },
+      "anthropic:via:cliproxy:a1": {
+        ...routerAccountA5(),
+        via: { ...(routerAccountA5() as { via: object }).via, prefix: "a1" },
+      },
     } as AuthProfileStore["profiles"]);
-    expect(resolveOutboundTransport(store, "anthropic:via:cliproxy:a5", "anthropic/claude-opus-5-5", "chat")).toMatchObject({
+    expect(
+      resolveOutboundTransport(store, "anthropic:via:cliproxy:a5", "anthropic/claude-opus-5-5", "chat"),
+    ).toMatchObject({
       ok: true,
       mode: "direct",
     });
-    expect(resolveOutboundTransport(store, "anthropic:via:cliproxy:a1", "anthropic/claude-opus-5-5", "chat").mode).not.toBe(
-      "direct",
-    );
+    expect(
+      resolveOutboundTransport(store, "anthropic:via:cliproxy:a1", "anthropic/claude-opus-5-5", "chat").mode,
+    ).not.toBe("direct");
   });
 
   it("keeps a provider builder's free legacy profile id", () => {

@@ -494,7 +494,13 @@ describe("refreshOAuthProfileWithLock", () => {
       `${JSON.stringify({
         version: 1,
         profiles: {
-          [id]: { type: "oauth", provider: "anthropic", access: "old-access", refresh: "old-refresh", expires: Date.now() - 60_000 },
+          [id]: {
+            type: "oauth",
+            provider: "anthropic",
+            access: "old-access",
+            refresh: "old-refresh",
+            expires: Date.now() - 60_000,
+          },
         },
       })}\n`,
     );
