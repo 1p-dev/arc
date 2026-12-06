@@ -133,7 +133,8 @@ describe("pools.* RPC handlers", () => {
 
     setProviderExtensionInstalledResolver(() => true);
     const remounted = await invoke("pools.list");
-    expect((remounted.payload?.pools as Array<{ readyCount: number }>)[0]?.readyCount).toBe(1);
+    const remountedPools = remounted.payload?.pools as Array<{ readyCount: number }> | undefined;
+    expect(remountedPools?.[0]?.readyCount).toBe(1);
   });
 
   it("auto-generates Pool #2, Pool #3 names when blank/omitted and persists strategy + disabledKinds", async () => {
