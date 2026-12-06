@@ -90,6 +90,43 @@ describe("pay-per-use keys with no automatic place, after the upgrade", () => {
     }
   });
 
+  it("a billing account that could do unattended work before the upgrade keeps it, and is listed for the notice", () => {
+    // An Nvidia key (per token, no plan) and a router copy of Kimi kept as an API account: each gets exactly the
+    // recorded unattended on and others' use off, and nothing else: no Use in Arc, agents switch, place, kind or yes.
+    const NVIDIA = "nvidia:default";
+    const KIMI_COPY = "kimi:via:cliproxy:k1";
+    const fresh = (): AuthProfileStore =>
+      ({
+        version: 1,
+        profiles: {
+          [NVIDIA]: { type: "api_key", provider: "nvidia", key: "test-nvidia-key" }, // secret-scan-ok
+          [KIMI_COPY]: {
+            type: "api_key",
+            provider: "kimi",
+            key: "test-router-client-k1", // secret-scan-ok
+            accountKind: "api",
+            via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix: "k1", ref: "auth-k1", label: "CLIProxyAPI" },
+          },
+        },
+      }) as unknown as AuthProfileStore;
+    const after = fresh();
+    const recorded = recordAccountUsesInStore(after, NOW);
+    const ON_BY_UPGRADE = { allowed: true, by: "upgrade", at: new Date(NOW).toISOString() };
+    const { accountUseSince, unattendedUse, othersUse, ...rest } = after;
+    expect(accountUseSince).toBe(NOW);
+    expect(unattendedUse).toEqual({ [NVIDIA]: ON_BY_UPGRADE, [KIMI_COPY]: ON_BY_UPGRADE });
+    expect(othersUse).toEqual({ [NVIDIA]: OFF_BY_UPGRADE, [KIMI_COPY]: OFF_BY_UPGRADE });
+    expect(rest).toEqual(fresh());
+    expect(recorded?.unattendedBilling.map((account) => account.profileId)).toEqual([NVIDIA, KIMI_COPY]);
+    for (const kind of ROUTING_KINDS) {
+      for (const profileId of [NVIDIA, KIMI_COPY]) {
+        expect(profileRoutabilityOfKind({ store: after, profileId, kind })).toEqual(
+          profileRoutabilityOfKind({ store: fresh(), profileId, kind }),
+        );
+      }
+    }
+  });
+
   it("leaves the operator's own others' use as they set it", () => {
     const after: AuthProfileStore = { ...store(), othersUse: { [KEY]: OPERATOR_ON } };
     const recorded = recordAccountUsesInStore(after, NOW);

@@ -26,6 +26,7 @@ const D1: AccountTurnedOff = {
 function deps(params: {
   turnedOff?: AccountTurnedOff[];
   othersOff?: AccountOthersOff[];
+  unattendedBilling?: AccountOthersOff[];
   cleaned?: RemovedAccountsCleanup;
   storeIds?: string[];
 }) {
@@ -40,6 +41,7 @@ function deps(params: {
         : {
             turnedOff: params.turnedOff,
             othersOff: params.othersOff ?? [],
+            unattendedBilling: params.unattendedBilling ?? [],
             unattendedRecorded: 0,
             othersRecorded: 0,
             since: 1,
@@ -67,6 +69,18 @@ const CLEANED: RemovedAccountsCleanup = {
 };
 
 describe("the account-use upgrade notice", () => {
+  it("names the billing accounts whose scheduled work still runs", async () => {
+    const { d, notify } = deps({
+      turnedOff: [],
+      unattendedBilling: [{ profileId: "nvidia:default", name: "NVIDIA", provider: "NVIDIA" }],
+    });
+    await runAccountUseUpgrade(d);
+    await announceAccountUse(d);
+    expect(notify).toHaveBeenCalledWith(
+      "Scheduled and overnight work still runs on NVIDIA, which can add to your bill. Turn it off in each account's window if you don't want that.",
+    );
+  });
+
   it("names the pay-per-use accounts contacts, callers and public agents no longer use, with nothing turned off", async () => {
     const { d, notify } = deps({
       turnedOff: [],
