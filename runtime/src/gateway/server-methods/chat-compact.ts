@@ -106,7 +106,7 @@ async function compactWithSeparateCompactor(params: {
     personsOwnChat: params.personsOwnChat,
     poolId: activePoolId,
     // The operator's own ask is attended and inside; any other caller names no turn, so it is judged as an unknown one
-    // (both marks, fail closed; T-1206).
+    // (from outside, fail closed; T-1206).
     ...(params.personsOwnChat ? {} : { turnContext: UNKNOWN_TURN_USE_CONTEXT }),
   });
   if ("skip" in account) {

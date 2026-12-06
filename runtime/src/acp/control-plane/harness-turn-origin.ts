@@ -38,7 +38,7 @@ export type HarnessTurn = {
   personsOwnChat?: true;
   /**
    * What the turn is for the accounts it may use (`sessions/turn-use-context.ts`), read by its door with the origin.
-   * Absent between turns and for a turn nobody recorded: the pool then judges it unknown (both marks, fail closed).
+   * Absent between turns and for a turn nobody recorded: the pool then judges it unknown (from outside, fail closed).
    */
   useContext?: TurnUseContext;
 };

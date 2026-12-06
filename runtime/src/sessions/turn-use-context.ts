@@ -99,7 +99,9 @@ export function turnUseContext(origin: TurnOrigin, entry: TurnEntryFacts = {}): 
 }
 
 /**
- * The context to judge a turn by when nothing about it can be read: both marks, so an account switched off for either
- * is not used (fail closed, as an unstamped turn is outside).
+ * The context to judge a turn by when nothing about it can be read (a harness's request with no turn held, a compaction
+ * asked by a caller that names none): outside, as an unstamped turn is (Frank, 24 Nov 2026). Not unattended: that takes
+ * a positive fact (a job's mark, a scheduled run, the runtime's own entry), and a fresh account of a provider whose terms
+ * rule out background work would otherwise refuse every such request.
  */
-export const UNKNOWN_TURN_USE_CONTEXT: TurnUseContext = Object.freeze({ unattended: true, outside: true });
+export const UNKNOWN_TURN_USE_CONTEXT: TurnUseContext = Object.freeze({ unattended: false, outside: true });

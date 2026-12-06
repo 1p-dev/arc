@@ -5,7 +5,7 @@ import { turnUseContext } from "../../sessions/turn-use-context.js";
 // A harness's pool and the "Unattended work" and "Other people's use" switches (Use in Arc, T-1206): for an unattended
 // turn (a scheduled job's mark) the pool drops the accounts switched off for unattended work; for a turn from outside,
 // those switched off for other people's use; a person's own chat keeps both. The turn is the one its delivering door
-// held (`harness-turn-origin.ts`), and a session with no turn held is judged as both (fail closed).
+// held (`harness-turn-origin.ts`), and a session with no turn held is judged as from outside (fail closed).
 
 const world = vi.hoisted(() => ({ listed: [] as string[] }));
 
@@ -96,9 +96,9 @@ describe("a harness's pool skips the accounts switched off for its turn", () => 
     release();
   });
 
-  it("a session with no turn held is judged unknown, so both are skipped", () => {
+  it("a session with no turn held is judged unknown: from outside, not unattended", () => {
     world.listed = ["anthropic:max", "anthropic:pro", "anthropic:key"];
-    expect(listedNow()).toEqual(["anthropic:key"]);
+    expect(listedNow()).toEqual(["anthropic:max", "anthropic:key"]);
   });
 
   it("hands the turn's context on to the account walk", () => {

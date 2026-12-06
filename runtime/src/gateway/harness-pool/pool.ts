@@ -165,7 +165,7 @@ export function openHarnessPool(params: {
   personsOwnChat?: boolean;
   /**
    * What the session's current turn is for the accounts it may use (`sessions/turn-use-context.ts`); what its
-   * delivering door held for it when left out, and both marks (unknown, fail closed) when no turn is held.
+   * delivering door held for it when left out, and from outside (unknown, fail closed) when no turn is held.
    */
   turnContext?: TurnUseContext;
 }): HarnessPool {
