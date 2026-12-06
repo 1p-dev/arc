@@ -29,6 +29,6 @@ export async function pauseAccountInRouter(
   if (!res.ok) {
     throw new Error(res.error?.message ?? "Could not update router pause state.");
   }
-  const payload = (res.payload ?? {}) as { paused?: boolean };
-  return { paused: payload.paused ?? params.paused };
+  const payload = (res.payload ?? {}) as { routerPaused?: boolean };
+  return { paused: payload.routerPaused ?? params.paused };
 }

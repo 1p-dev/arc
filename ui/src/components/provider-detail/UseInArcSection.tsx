@@ -180,68 +180,68 @@ export function UseInArcSection({
             ) : null}
           </div>
 
-          {routerCopy ? (
+          {routerCopy && (!isOn || routerCopy.routerPaused) ? (
             <div className="space-y-2 border-t border-border pt-2.5" data-router-copy-use-note>
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                The router can still use this account for other apps. Remove it in {routerCopy.routerLabel} to stop that.
-                {routerCopy.managementHref ? (
-                  <>
-                    {" "}
-                    <a
-                      href={routerCopy.managementHref}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      data-router-copy-open-management
-                      className="inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-2 hover:text-primary"
-                    >
-                      Open Management
-                      <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
-                    </a>
-                  </>
-                ) : null}
-              </p>
-
               {!isOn ? (
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  {routerCopy.routerPaused ? (
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  The router can still use this account for other apps. Remove it in {routerCopy.routerLabel} to stop that.
+                  {routerCopy.managementHref ? (
                     <>
-                      <span
-                        className="inline-flex h-6 items-center gap-1.5 rounded-md border border-[hsl(var(--tone-warning)/0.35)] bg-[hsl(var(--tone-warning)/0.10)] px-2 text-xs font-medium text-[hsl(var(--tone-warning-fg))]"
-                        data-paused-in-router-label
+                      {" "}
+                      <a
+                        href={routerCopy.managementHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-router-copy-open-management
+                        className="inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-2 hover:text-primary"
                       >
-                        Paused in {routerCopy.routerLabel}
-                      </span>
-                      {routerCopy.onSetRouterPaused ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={routerCopy.pausing || disabled}
-                          onClick={() => setRouterConfirmAction("resume")}
-                          data-router-resume-btn
-                          className="h-8 gap-1.5 rounded-full px-3 text-xs [@media(pointer:coarse)]:min-h-11"
-                        >
-                          <PlayCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                          {routerCopy.pausing ? "Resuming…" : "Resume in router"}
-                        </Button>
-                      ) : null}
+                        Open Management
+                        <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      </a>
                     </>
-                  ) : routerCopy.onSetRouterPaused ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={routerCopy.pausing || disabled}
-                      onClick={() => setRouterConfirmAction("pause")}
-                      data-router-pause-btn
-                      className="h-8 gap-1.5 rounded-full px-3 text-xs [@media(pointer:coarse)]:min-h-11"
-                    >
-                      <PauseCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      {routerCopy.pausing ? "Pausing…" : "Pause in the router too"}
-                    </Button>
                   ) : null}
-                </div>
+                </p>
               ) : null}
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {routerCopy.routerPaused ? (
+                  <>
+                    <span
+                      className="inline-flex h-6 items-center gap-1.5 rounded-md border border-[hsl(var(--tone-warning)/0.35)] bg-[hsl(var(--tone-warning)/0.10)] px-2 text-xs font-medium text-[hsl(var(--tone-warning-fg))]"
+                      data-paused-in-router-label
+                    >
+                      Paused in {routerCopy.routerLabel}
+                    </span>
+                    {routerCopy.onSetRouterPaused ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={routerCopy.pausing || disabled}
+                        onClick={() => setRouterConfirmAction("resume")}
+                        data-router-resume-btn
+                        className="h-8 gap-1.5 rounded-full px-3 text-xs [@media(pointer:coarse)]:min-h-11"
+                      >
+                        <PlayCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        {routerCopy.pausing ? "Resuming…" : "Resume in router"}
+                      </Button>
+                    ) : null}
+                  </>
+                ) : !isOn && routerCopy.onSetRouterPaused ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={routerCopy.pausing || disabled}
+                    onClick={() => setRouterConfirmAction("pause")}
+                    data-router-pause-btn
+                    className="h-8 gap-1.5 rounded-full px-3 text-xs [@media(pointer:coarse)]:min-h-11"
+                  >
+                    <PauseCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    {routerCopy.pausing ? "Pausing…" : "Pause in the router too"}
+                  </Button>
+                ) : null}
+              </div>
             </div>
           ) : null}
         </div>

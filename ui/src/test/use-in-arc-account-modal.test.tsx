@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ProviderDetailModal } from "@/components/ProviderDetailModal";
 import { RouterPanelSection } from "@/components/provider-detail/RouterPanelSection";
 import { RoutersConnectionBlock } from "@/components/settings/pools/RoutersConnectionBlock";
+import { pauseAccountInRouter } from "@/gateway/accountUseApi";
 import { GatewayContext } from "@/gateway/store";
 import type { AccountTrainingInfo, AccountUsesView } from "@/lib/accountUse";
 import { MemoryRouter } from "react-router-dom";
@@ -283,6 +284,76 @@ describe("Account Detail modal — Use in Arc, capabilities, training, and route
     const resumeConfirm = document.querySelector("[data-router-pause-confirm]") as HTMLElement;
     fireEvent.click(within(resumeConfirm).getByRole("button", { name: "Resume in router" }));
     expect(onSetRouterPaused).toHaveBeenCalledWith(false);
+  });
+
+  it("hides Pause in the router too while Use in Arc is on, keeps Resume in router visible when paused, and reads routerPaused from RPC", async () => {
+    const onSetRouterPaused = vi.fn();
+    const { rerender } = render(
+      <MemoryRouter>
+        <GatewayContext.Provider value={MOCK_GW}>
+          <ProviderDetailModal
+            open
+            onOpenChange={() => {}}
+            providerId="anthropic"
+            profileId="anthropic:via:cliproxy:d1"
+            title="Claude"
+            defaultName="D1"
+            customName="D1"
+            viaLabel="CLIProxyAPI"
+            accountUses={{ arc: { allowed: true, default: "on" } }}
+            routerCopy={{
+              routerLabel: "CLIProxyAPI",
+              managementHref: "https://router.example.com/mgmt",
+              routerPaused: false,
+              onSetRouterPaused,
+            }}
+          />
+        </GatewayContext.Provider>
+      </MemoryRouter>,
+    );
+
+    expect(document.querySelector("[data-router-pause-btn]")).toBeNull();
+    expect(document.querySelector("[data-router-resume-btn]")).toBeNull();
+
+    // When paused in the router while Use in Arc is on, Resume in router stays visible.
+    rerender(
+      <MemoryRouter>
+        <GatewayContext.Provider value={MOCK_GW}>
+          <ProviderDetailModal
+            open
+            onOpenChange={() => {}}
+            providerId="anthropic"
+            profileId="anthropic:via:cliproxy:d1"
+            title="Claude"
+            defaultName="D1"
+            customName="D1"
+            viaLabel="CLIProxyAPI"
+            accountUses={{ arc: { allowed: true, default: "on" } }}
+            routerCopy={{
+              routerLabel: "CLIProxyAPI",
+              managementHref: "https://router.example.com/mgmt",
+              routerPaused: true,
+              onSetRouterPaused,
+            }}
+          />
+        </GatewayContext.Provider>
+      </MemoryRouter>,
+    );
+
+    expect(document.querySelector("[data-router-pause-btn]")).toBeNull();
+    expect(document.querySelector("[data-paused-in-router-label]")?.textContent).toContain("Paused in CLIProxyAPI");
+    expect(document.querySelector("[data-router-resume-btn]")).toBeTruthy();
+
+    // pauseAccountInRouter reads payload.routerPaused from providers.pauseInRouter.
+    const pauseGw = {
+      request: vi.fn().mockResolvedValue({
+        ok: true,
+        payload: { ok: true, profileId: "anthropic:via:cliproxy:d1", routerPaused: false },
+      }),
+    } as never;
+    await expect(
+      pauseAccountInRouter(pauseGw, { profileId: "anthropic:via:cliproxy:d1", paused: true }),
+    ).resolves.toEqual({ paused: false });
   });
 
   it("shows the linked off-accounts note in RouterPanelSection and greys plain router pool card when notUsedInArc", async () => {
