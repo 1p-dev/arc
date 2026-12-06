@@ -199,7 +199,7 @@ async function withTempHome<T>(fn: (home: string) => Promise<T>): Promise<T> {
   return withTempHomeBase(fn, { prefix: "player-one-agent-" });
 }
 
-const CONNECTED_IN_MOCK_CONFIG = ["anthropic"];
+const CONNECTED_IN_MOCK_CONFIG = ["anthropic", "openai"];
 
 function mockConfig(
   home: string,
