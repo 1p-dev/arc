@@ -110,7 +110,9 @@ describe("findBoundCredentialViolation", () => {
     bindToRouter();
     const port = new URL(router.origin).port;
     expect(findBoundCredentialViolation(`https://127.0.0.1:${port}/v1`, { "x-api-key": ROUTER_KEY })).toBeDefined();
-    expect(findBoundCredentialViolation(`http://127.0.0.2:${Number(port) + 1}/v1`, { "x-api-key": ROUTER_KEY })).toBeDefined();
+    expect(
+      findBoundCredentialViolation(`http://127.0.0.2:${Number(port) + 1}/v1`, { "x-api-key": ROUTER_KEY }),
+    ).toBeDefined();
     expect(findBoundCredentialViolation(`http://example.com:${port}/v1`, { "x-api-key": ROUTER_KEY })).toBeDefined();
     expect(findBoundCredentialViolation("http://127.0.0.1:1/v1", { "x-api-key": ROUTER_KEY })).toBeDefined();
     expect(requestOrigin("wss://Api.OpenAI.com:443/v1")).toBe("https://api.openai.com");
@@ -122,10 +124,17 @@ describe("findBoundCredentialViolation", () => {
     for (const host of ["localhost", "[::1]", "127.0.0.1", "127.1.2.3"]) {
       expect(findBoundCredentialViolation(`http://${host}:${port}/v1`, { "x-api-key": ROUTER_KEY })).toBe(undefined);
     }
-    expect(findBoundCredentialViolation(`http://localhost:${Number(port) + 1}/v1`, { "x-api-key": ROUTER_KEY })).toBeDefined();
+    expect(
+      findBoundCredentialViolation(`http://localhost:${Number(port) + 1}/v1`, { "x-api-key": ROUTER_KEY }),
+    ).toBeDefined();
     expect(findBoundCredentialViolation(`https://localhost:${port}/v1`, { "x-api-key": ROUTER_KEY })).toBeDefined();
     resetBoundCredentialsForTests();
-    bindCredential({ value: ROUTER_KEY, label: "r", source: "vault-binding", origins: () => ["http://router.internal:8317/v1"] });
+    bindCredential({
+      value: ROUTER_KEY,
+      label: "r",
+      source: "vault-binding",
+      origins: () => ["http://router.internal:8317/v1"],
+    });
     expect(findBoundCredentialViolation("http://localhost:8317/v1", { "x-api-key": ROUTER_KEY })).toBeDefined();
     expect(findBoundCredentialViolation("http://127.0.0.1:8317/v1", { "x-api-key": ROUTER_KEY })).toBeDefined();
   });

@@ -170,7 +170,9 @@ function sameDestination(allowed: string, actual: string): boolean {
   }
   const a = new URL(allowed);
   const b = new URL(actual);
-  return a.protocol === b.protocol && a.port === b.port && isLoopbackHostname(a.hostname) && isLoopbackHostname(b.hostname);
+  return (
+    a.protocol === b.protocol && a.port === b.port && isLoopbackHostname(a.hostname) && isLoopbackHostname(b.hostname)
+  );
 }
 
 function allowedOrigins(entry: BoundEntry): string[] {
