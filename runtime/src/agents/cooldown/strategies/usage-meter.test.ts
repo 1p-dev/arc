@@ -299,12 +299,32 @@ describe("model groups of a multi-group meter", () => {
     ).toBeNull();
   });
 
+  it("proves nothing from a stale, errored or not-active reading", () => {
+    const windows = [geminiServing, claudeSpent];
+    const unproven: ProviderUsageSnapshot[] = [
+      { ...agSnapshot("active", windows), stale: true },
+      { ...agSnapshot("active", windows), error: "HTTP 500" },
+      { ...agSnapshot("active", windows), refreshIssue: { message: "timeout", observedAt: NOW } },
+      agSnapshot("needs-sign-in", windows),
+      agSnapshot("cooling", windows),
+      agSnapshot("disabled", windows),
+      agSnapshot("error", windows),
+    ];
+    for (const snapshot of unproven) {
+      expect(usageSnapshotServingModelGroups(snapshot, NOW)).toBeNull();
+    }
+    // No status reported at all is still a reading.
+    expect(usageSnapshotServingModelGroups(agSnapshot(undefined, windows), NOW)).not.toBeNull();
+  });
+
   it("places a model in the one group its family names", () => {
     const groups = ["Gemini Models", "Claude and GPT models"];
     expect(modelGroupOf(groups, "gemini-4-neon-xhigh")).toBe("Gemini Models");
     expect(modelGroupOf(groups, "claude-opus-5-5")).toBe("Claude and GPT models");
     expect(modelGroupOf(groups, "gpt-oss-120b")).toBe("Claude and GPT models");
     expect(modelGroupOf(groups, "orchestrator-neon")).toBeUndefined();
+    // A router alias serving another group's family is placed nowhere.
+    expect(modelGroupOf(groups, "gemini-claude-opus-4-5-thinking")).toBeUndefined();
     expect(modelGroupOf(["Gemini Models", "Gemini Pro models"], "gemini-4-neon")).toBeUndefined();
     expect(modelGroupOf(groups, "")).toBeUndefined();
   });

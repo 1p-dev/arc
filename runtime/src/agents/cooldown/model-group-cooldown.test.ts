@@ -202,6 +202,19 @@ describe("a spent model group never benches the account at failure time", () => 
     expect(store.usageStats?.[D1]?.usageCooldownUntil).toBeUndefined();
   });
 
+  it("still takes the burst path on a stale last-good meter", async () => {
+    const store = d1Store({});
+    const stale = { ...d1Snapshot(D1_WINDOWS), stale: true };
+
+    const cooled = await applyProviderCooldownOnFailure(
+      { provider: "google-antigravity", profileId: D1, store, now: READ_AT, rateLimitEvents: burst(READ_AT) },
+      { getUsageNow: async () => stale },
+    );
+
+    expect(cooled).toBe(true);
+    expect(store.usageStats?.[D1]?.usageCooldownReason).toBe("rate-limit-burst");
+  });
+
   it("still cools the account when every group is spent", async () => {
     const store = d1Store({});
     const allSpent = d1Snapshot(

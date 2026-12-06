@@ -140,9 +140,11 @@ export async function applyProviderCooldownOnFailure(
     if (usageSnapshotShowsAvailableCapacity(snapshot, now)) {
       return false;
     }
-    // A spent model group (Antigravity's "Claude and GPT models") with another group still serving is that group's
-    // limit, not the account's: the failing model's own hold keeps it off, and the serving group's models keep
-    // routing. Falling through to the burst path here benched the whole account.
+    // A spent model group (Antigravity's "Claude and GPT models") with another group still serving, on a fresh clean
+    // reading, is that group's limit, not the account's: the serving group's models keep routing. What keeps the
+    // spent group off is the model hold a router refusal writes (`account_model_cooldown`) and, otherwise, the
+    // failure path's short transient backoff, which a later reading showing the group serving may clear; the provider
+    // refuses again then, so no quota is spent. Falling through to the burst path here benched the whole account.
     if (usageSnapshotServingModelGroups(snapshot, now)) {
       return false;
     }

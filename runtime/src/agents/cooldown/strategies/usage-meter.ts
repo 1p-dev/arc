@@ -78,8 +78,9 @@ export interface ServingModelGroups {
 
 /**
  * The model groups of a multi-group account (Antigravity) while at least one of them still serves. A group serves when
- * it has a window still in force and none of its windows is blocked or at 100%. Null when the meter is not a fresh
- * multi-group one, the account itself reads blocked or resting, or no group serves: then nothing is proven.
+ * it has a window still in force and none of its windows is blocked or at 100%. Null unless the reading is fresh and
+ * clean (not stale, no error or refresh issue) and the account itself reads active (or reports no status), with no
+ * rest or outside cooldown in force, and some group serves: anything else proves nothing, so every hold stays.
  *
  * A group that serves is the provider's own word that the account is usable for that group's models, so a usage
  * cooldown or model hold written while that group was spent ends here, even when the provider reset the group before
@@ -91,7 +92,10 @@ export function usageSnapshotServingModelGroups(
 ): ServingModelGroups | null {
   if (
     !snapshot ||
-    snapshot.status === "blocked" ||
+    snapshot.stale === true ||
+    snapshot.error ||
+    snapshot.refreshIssue ||
+    (snapshot.status !== undefined && snapshot.status !== "active") ||
     (snapshot.resting && snapshot.resting.until > now) ||
     (snapshot.externalCooldown && snapshot.externalCooldown.until > now)
   ) {
@@ -128,19 +132,27 @@ function familyWords(label: string): Set<string> {
 /**
  * The group a model belongs to, by its family: the first word of its id (`gemini-4-neon-xhigh` → `gemini`,
  * `claude-opus-5-5` → `claude`) named in exactly one group's label ("Gemini Models", "Claude and GPT models"). These
- * are the provider's family names, not prose. Undefined when no group or more than one names it: such a model is never
- * placed in a serving group, so its own hold stands until its deadline.
+ * are the provider's family names, not prose. Undefined when no group or more than one names it, or when another word
+ * of the id names a different group's family (a router alias such as `gemini-claude-opus` serves Claude): such a model
+ * is never placed in a serving group, so its own hold stands until its deadline.
  */
 export function modelGroupOf(groups: readonly string[], modelId: string): string | undefined {
-  const family = modelId
+  const words = modelId
     .trim()
     .toLowerCase()
-    .split(/[^a-z0-9]+/u)[0];
+    .split(/[^a-z0-9]+/u)
+    .filter(Boolean);
+  const family = words[0];
   if (!family) {
     return undefined;
   }
   const named = groups.filter((group) => familyWords(group).has(family));
-  return named.length === 1 ? named[0] : undefined;
+  if (named.length !== 1) {
+    return undefined;
+  }
+  const others = groups.filter((group) => group !== named[0]).map(familyWords);
+  const namesAnother = words.some((word) => /^[a-z]{3,}$/u.test(word) && others.some((other) => other.has(word)));
+  return namesAnother ? undefined : named[0];
 }
 
 function windowResetAhead(window: UsageWindow, now: number): number | undefined {
