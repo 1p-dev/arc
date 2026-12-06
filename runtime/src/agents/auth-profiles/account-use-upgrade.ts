@@ -20,13 +20,13 @@
 
 import { authProfileDisplayName } from "../../canon/account-name.js";
 import { ACCOUNT_USE_BY_UPGRADE, type AccountUseSetting } from "../../canon/account-use.js";
+import { isMachineSignInProvider } from "../../canon/machine-sign-in.js";
 import {
   describeProviderAccount,
   providerConsumerLabel,
   providerFromProfileId,
 } from "../../canon/provider-account-subject.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
-import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { accountUse, setAccountUse } from "./account-use.js";
 import { updateAuthProfileStoreWithLock } from "./store.js";
 import type { AuthProfileStore } from "./types.js";
@@ -43,7 +43,10 @@ export type AccountTurnedOff = {
   provider: string;
   /** The provider catalogue's warning, when it carries one. */
   reason?: string;
-  /** True when the store also holds a sign-in of this provider on a computer, which this does not touch. */
+  /**
+   * True when the provider also signs in on a computer (`isMachineSignInProvider`), which this never touches. Asked of
+   * the provider, never of a stored sign-in: only its harness's start reads one (`machine-sign-in.guard.test.ts`).
+   */
   machineSignIns?: true;
 };
 
@@ -72,13 +75,6 @@ function accountName(store: AuthProfileStore, profileId: string): { name: string
   };
 }
 
-function holdsMachineSignIn(store: AuthProfileStore, provider: string): boolean {
-  const want = normalizeProviderIdForAuth(provider);
-  return Object.values(store.profiles ?? {}).some(
-    (credential) => credential?.type === "machine" && normalizeProviderIdForAuth(credential.provider) === want,
-  );
-}
-
 /**
  * Record, in the store in hand, what the switches start as, and mark the store. Undefined when it ran before. Pure over
  * the store: the boot step below holds the lock.
@@ -100,7 +96,7 @@ export function recordAccountUsesInStore(store: AuthProfileStore, now: number): 
         profileId,
         ...accountName(store, profileId),
         ...(arc.warning ? { reason: arc.warning } : {}),
-        ...(holdsMachineSignIn(store, credentialProvider) ? { machineSignIns: true as const } : {}),
+        ...(isMachineSignInProvider(credentialProvider) ? { machineSignIns: true as const } : {}),
       });
     }
     // Recorded for an account now off too: should it be turned back on, the work it did before still runs.

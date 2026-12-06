@@ -20,6 +20,9 @@ const { recordAccountUsesInStore, accountUseUpgradeNotice, providersOfRemovedAcc
   await import("./account-use-upgrade.js");
 const { accountUse } = await import("./account-use.js");
 const { accountUsableInArc } = await import("./account-use-refusal.js");
+const { registerMachineSignInProvider, unregisterMachineSignInProvider } = await import(
+  "../../canon/machine-sign-in.js"
+);
 import type { AuthProfileStore } from "./types.js";
 
 const NOW = Date.parse("2026-12-06T19:00:00.000Z");
@@ -88,6 +91,16 @@ describe("recordAccountUsesInStore", () => {
     expect(held.othersUse?.["vendor-off:node-1"]).toBeUndefined();
     expect(recorded?.unattendedRecorded).toBe(3);
     expect(recorded?.othersRecorded).toBe(3);
+  });
+
+  it("says a provider that signs in on computers keeps those, asking the provider, not the stored sign-in", () => {
+    expect(recordAccountUsesInStore(store(), NOW)?.turnedOff[0]?.machineSignIns).toBeUndefined();
+    registerMachineSignInProvider("vendor-off");
+    try {
+      expect(recordAccountUsesInStore(store(), NOW)?.turnedOff[0]?.machineSignIns).toBe(true);
+    } finally {
+      unregisterMachineSignInProvider("vendor-off");
+    }
   });
 
   it("keeps today's places as they are", () => {
