@@ -100,38 +100,17 @@ let seededProviders = false;
  */
 export function seedConnectedRoutingDefaultChain(models: string[]): void {
   seedRoutingDefaultChain(models);
-  connectProvidersForTests(
-    models.flatMap((ref) => (ref.includes("/") ? [ref.slice(0, ref.indexOf("/"))] : [])),
-  );
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "model-fallback-providers-"));
+  setProvidersDbPathForTests(path.join(dir, "providers.db"));
+  seededProviders = true;
+  const providers = [...new Set(models.flatMap((ref) => (ref.includes("/") ? [ref.slice(0, ref.indexOf("/"))] : [])))];
+  for (const id of providers) {
+    upsertProvider({ id, type: id, enabled: true, discovery: false }, "operator");
+  }
   for (const ref of models) {
     if (isFixtureProvider(ref.slice(0, ref.indexOf("/")))) {
       setModelSwitch("chat", ref.replace(/\[[^\]]*\]$/, ""), "always");
     }
-  }
-  flushRouterCaches();
-}
-
-/**
- * Connect providers for a test that keeps its own routing seed: an enabled
- * providers.db row each, in a throwaway providers.db. The router keeps only
- * connected providers' rows, and an auth store under a test agentDir is not
- * where connectivity looks. Undo with `resetConnectedProvidersForTests`.
- */
-export function connectProvidersForTests(providers: string[]): void {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "model-fallback-providers-"));
-  setProvidersDbPathForTests(path.join(dir, "providers.db"));
-  seededProviders = true;
-  for (const id of new Set(providers)) {
-    upsertProvider({ id, type: id, enabled: true, discovery: false }, "operator");
-  }
-  flushRouterCaches();
-}
-
-/** Restore the default providers.db after `connectProvidersForTests`. */
-export function resetConnectedProvidersForTests(): void {
-  if (seededProviders) {
-    setProvidersDbPathForTests(null);
-    seededProviders = false;
   }
   flushRouterCaches();
 }

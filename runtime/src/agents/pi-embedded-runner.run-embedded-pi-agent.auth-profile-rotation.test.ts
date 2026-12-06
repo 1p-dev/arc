@@ -12,7 +12,7 @@ import {
   installRefusingFetch,
   loadEmbeddedRunner,
   makeAttempt,
-  makeConfig,
+  makeConfig as harnessMakeConfig,
   mockSingleSuccessfulAttempt,
   readUsageStats,
   resetHarnessMocks,
@@ -25,10 +25,6 @@ import {
   withAgentWorkspace,
   writeAuthStore,
 } from "./test-helpers/embedded-rotation-harness.js";
-import {
-  connectProvidersForTests,
-  resetConnectedProvidersForTests,
-} from "./test-helpers/model-fallback-config-fixture.js";
 
 process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
@@ -98,15 +94,9 @@ beforeEach(() => {
   vi.useRealTimers();
   resetHarnessMocks();
   globalThis.fetch = installRefusingFetch();
-  // The accounts live in each test's own agentDir, which connectivity does not
-  // read, and the openai config row is keyless. Without a connected openai the
-  // router drops every chain row, so the fallback predicate is false and the
-  // run throws a raw Error where these tests expect a FailoverError.
-  connectProvidersForTests(["openai", "anthropic"]);
 });
 
 afterEach(() => {
-  resetConnectedProvidersForTests();
   globalThis.fetch = originalFetch;
   unregisterLogTransport?.();
   unregisterLogTransport = undefined;
@@ -114,11 +104,27 @@ afterEach(() => {
   resetLoggerFn();
 });
 
+// The router keeps a chain row only for a connected provider (#1000). These
+// tests keep their accounts in their own agentDir, which connectivity does not
+// read, and the openai config row is keyless, so without this profile nothing
+// is connected: the fallback predicate turns false and the run throws a raw
+// Error where a FailoverError is expected. The id matches a stored account.
+const connectOpenAi = (cfg: PlayerOneConfig): PlayerOneConfig => ({
+  ...cfg,
+  auth: {
+    ...cfg.auth,
+    profiles: { ...cfg.auth?.profiles, "openai:p1": { provider: "openai", mode: "api_key" } },
+  },
+});
+
+const makeConfig = (opts?: { fallbacks?: string[] }): PlayerOneConfig => connectOpenAi(harnessMakeConfig(opts));
+
 // Seeded like makeConfig: the router reads chains from the routing store, not
 // from cfg, so an unseeded config declares an agent chain nothing can resolve.
 // Without this the agent-scope fallback predicate is false and the run throws a
 // raw Error instead of the FailoverError this test is about (#504).
 const makeAgentOverrideOnlyFallbackConfig = (agentId: string): PlayerOneConfig =>
+  connectOpenAi(
   seedLegacyModelRouting({
     agents: {
       defaults: {
@@ -163,7 +169,8 @@ const makeAgentOverrideOnlyFallbackConfig = (agentId: string): PlayerOneConfig =
         },
       },
     },
-  } satisfies PlayerOneConfig);
+  } satisfies PlayerOneConfig),
+  );
 
 const copilotModelId = "gpt-4o";
 
