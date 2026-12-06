@@ -88,7 +88,7 @@ describe("normalizeCliProxyCredentialsToSnapshots: vendor suspension from the cr
   function snapshotFor(entry: Record<string, unknown>) {
     const [snap] = normalizeCliProxyCredentialsToSnapshots({
       credentials: { files: [entry] },
-      modelsByRef: { a1b2c3d4e5f60718: [{ id: "a8/gemini-4-neon-xhigh" }, { id: "gemini-4-neon-xhigh" }] },
+      modelsByRef: { a1b2c3d4e5f60718: { models: [{ id: "a8/gemini-4-neon-xhigh" }, { id: "gemini-4-neon-xhigh" }] } },
       observedAt: 1_000,
       label: "CLIProxyAPI",
       operatorScoped: false,

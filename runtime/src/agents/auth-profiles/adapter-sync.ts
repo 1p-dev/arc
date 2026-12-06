@@ -72,9 +72,9 @@ import {
   type VirtualAccountMigrationResult,
 } from "./migrate-virtual-accounts.js";
 import { writeNewAccountPlacements } from "./routability.js";
-import { liftVendorSuspensionDisable } from "./usage.js";
 import { ensureAuthProfileStore, loadAuthProfileStoreForAgent, updateAuthProfileStoreWithLock } from "./store.js";
 import type { ApiKeyCredential, AuthProfileCredential, AuthProfileStore, VirtualAccountCredential } from "./types.js";
+import { liftVendorSuspensionDisable } from "./usage.js";
 import { isVirtualAccountCredential, parseAccountKind } from "./virtual-account-fields.js";
 
 const log = createSubsystemLogger("adapter-sync");

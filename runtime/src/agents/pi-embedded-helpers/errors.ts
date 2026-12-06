@@ -15,6 +15,7 @@ export {
   parseApiErrorInfo,
 } from "../../shared/assistant-error-format.js";
 import { describeAbortReason, readAbortReason } from "../abort-reason.js";
+import { parseVendorSuspension } from "../providers/virtual-account-adapter.js";
 import { formatSandboxToolPolicyBlockedMessage } from "../sandbox/runtime-status.js";
 import { stableStringify } from "../stable-stringify.js";
 import {
@@ -31,7 +32,6 @@ import {
   isVendorSuspensionErrorMessage,
   matchesFormatErrorPattern,
 } from "./failover-matches.js";
-import { parseVendorSuspension } from "../providers/virtual-account-adapter.js";
 import type { FailoverReason } from "./types.js";
 
 export {
@@ -151,6 +151,19 @@ export function formatAuthenticationErrorMessage(provider?: string): string {
 }
 
 /**
+ * The vendor suspended the account (a `suspended` verdict). Never "reconnect":
+ * the sign-in works and a new one would be suspended too. The appeal link is
+ * named only when the vendor gave one and it passed `safeVendorAppealUrl`.
+ */
+export function formatVendorSuspensionMessage(provider?: string, appealUrl?: string): string {
+  const providerName = provider?.trim() || "The provider";
+  const appeal = appealUrl
+    ? ` The account owner can appeal at ${appealUrl}.`
+    : " The account owner can appeal with the provider.";
+  return `${providerName} suspended this account, so reconnecting will not help.${appeal} Arc keeps using your other accounts.`;
+}
+
+/**
  * Auth failure WITHOUT evidence of a dead sign-in (#499): a bare 401-class
  * rejection -- the live case was a server-invalidated access token whose
  * refresh chain was fully alive, healed by one refresh. The platform now
@@ -159,17 +172,6 @@ export function formatAuthenticationErrorMessage(provider?: string): string {
  * running. Canon doctrine (canon/availability.ts): "Signed out" copy is
  * earned by terminal evidence alone.
  */
-/**
- * The vendor suspended the account (a `suspended` verdict). Never "reconnect":
- * the sign-in works and a new one would be suspended too. The appeal link is
- * named only when the vendor gave one and it passed `safeVendorAppealUrl`.
- */
-export function formatVendorSuspensionMessage(provider?: string, appealUrl?: string): string {
-  const providerName = provider?.trim() || "The provider";
-  const appeal = appealUrl ? ` The account owner can appeal at ${appealUrl}.` : " The account owner can appeal with the provider.";
-  return `${providerName} suspended this account, so reconnecting will not help.${appeal} Arc keeps using your other accounts.`;
-}
-
 export function formatTransientAuthErrorMessage(provider?: string): string {
   const providerName = provider?.trim();
   return providerName

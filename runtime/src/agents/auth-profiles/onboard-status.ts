@@ -1460,6 +1460,7 @@ export function checkOnboardStatus(stateDir: string, options?: CheckOnboardStatu
               orgName?: string;
               accountId?: string;
               status?: string;
+              suspension?: { appealUrl?: string };
             };
           })
         : undefined;
@@ -1512,10 +1513,14 @@ export function checkOnboardStatus(stateDir: string, options?: CheckOnboardStatu
           ? (true as const)
           : undefined;
       const disabledInRouter = virtualDisplay?.status === "disabled_upstream" ? (true as const) : undefined;
+      const failureStats = store.usageStats?.[profileId] as
+        | { disabledReason?: unknown; disabledUntil?: unknown }
+        | undefined;
       const suspendedByProvider = virtualDisplay?.suspension
         ? { ...virtualDisplay.suspension }
-        : store.usageStats?.[profileId]?.disabledReason === "suspended" &&
-            (store.usageStats[profileId].disabledUntil ?? 0) > Date.now()
+        : failureStats?.disabledReason === "suspended" &&
+            typeof failureStats.disabledUntil === "number" &&
+            failureStats.disabledUntil > Date.now()
           ? {}
           : undefined;
       const notServing = virtualDisplay?.status === "not_serving" ? (true as const) : undefined;
