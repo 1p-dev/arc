@@ -104,19 +104,20 @@ export function seedReplyRouting(home: string, models: string[] = [REPLY_TEST_MO
   closeRoutingStore();
   flushRouterCaches();
   writeRoutingTable({ default: { models } });
+  // Each model's provider is connected (the router keeps only connected providers' rows): an
+  // account in this case's own home, as an install that chats has one.
+  const providers = [...new Set(models.map((ref) => ref.slice(0, ref.indexOf("/"))).filter(Boolean))];
+  saveAuthProfileStore({
+    version: AUTH_STORE_VERSION,
+    profiles: Object.fromEntries(
+      providers.map((provider) => [`${provider}:default`, { type: "api_key" as const, provider, key: "test-key" }]), // secret-scan-ok
+    ),
+  });
+  clearRuntimeAuthProfileStoreSnapshots();
 }
 
 export function makeReplyConfig(home: string) {
   seedReplyRouting(home);
-  // The reply model's provider is connected (the router keeps only connected providers'
-  // rows): an account in this case's own home, as an install that chats has one.
-  saveAuthProfileStore({
-    version: AUTH_STORE_VERSION,
-    profiles: {
-      [`${REPLY_TEST_MODEL.provider}:default`]: { type: "api_key", provider: REPLY_TEST_MODEL.provider, key: "test-key" }, // secret-scan-ok
-    },
-  });
-  clearRuntimeAuthProfileStoreSnapshots();
   return {
     agents: {
       defaults: {
