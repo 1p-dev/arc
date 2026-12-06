@@ -71,7 +71,8 @@ describe("Account Detail modal — Use in Arc, capabilities, training, and route
             },
           ],
         },
-        accountNames: new Map(),
+        biller: "Claude",
+        nameOf: () => undefined,
       },
       usage: {
         provider: "anthropic",
@@ -141,7 +142,8 @@ describe("Account Detail modal — Use in Arc, capabilities, training, and route
             { kind: "chat", place: "not_routable", routable: false, phrase: "in_your_plan", canBill: false },
           ],
         },
-        accountNames: new Map(),
+        biller: "Claude",
+        nameOf: () => undefined,
       },
     });
 
