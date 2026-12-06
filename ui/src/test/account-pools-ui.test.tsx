@@ -60,7 +60,13 @@ vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 vi.mock("@/components/add-account/AddAccountDialog", () => ({ AddAccountDialog: () => null }));
 
 import { ProvidersSection } from "@/components/settings/ProvidersSection";
-import { ProviderAddButton, ProviderAddTriggerProvider } from "@/components/settings/provider-add-trigger";
+import {
+  ProviderAddButton,
+  ProviderAddTriggerProvider,
+  useRegisterAccountCount,
+  useRegisterNewPoolTrigger,
+  useRegisterProviderAddTrigger,
+} from "@/components/settings/provider-add-trigger";
 
 const DIRECT_CLAUDE = {
   id: "anthropic:work",
@@ -257,11 +263,13 @@ describe("Admin Accounts & Pools UI", () => {
       </MemoryRouter>,
     );
 
-    await waitFor(() => expect(container.querySelectorAll("[data-routing-row]")).toHaveLength(3));
+    await waitFor(() => {
+      expect(container.querySelectorAll("[data-routing-row]")).toHaveLength(3);
+      // Header has + New pool beside + Add an account once ProvidersSection's registration effect commits.
+      expect(container.querySelector("[data-header-new-pool]")).not.toBeNull();
+    });
     // Zero pool tab clutter when only Default Pool exists.
     expect(container.querySelector("[data-pool-header-strip]")).toBeNull();
-    // Header has + New pool beside + Add an account.
-    expect(container.querySelector("[data-header-new-pool]")).not.toBeNull();
     // Never show raw `via:cliproxy:a1` internal IDs in visible UI text.
     expect(container.textContent).not.toContain("via:cliproxy:a1");
     expect(container.textContent).toContain("Claude · via CLIProxyAPI");
@@ -494,5 +502,54 @@ describe("Admin Accounts & Pools UI", () => {
     const chip = container.querySelector('[data-account-filter="via:cliproxy"]');
     expect(chip).not.toBeNull();
     expect(chip?.textContent).toContain("CLIProxyAPI");
+  });
+
+  it("keeps the header + New pool button mounted without effect churn when sibling context values update", async () => {
+    const onNewPool = vi.fn();
+    const onAddFirst = vi.fn();
+    const onAddSecond = vi.fn();
+    const observedButtons: Array<Element | null> = [];
+
+    function Harness({ count, addFn }: { count: number | null; addFn: (() => void) | null }) {
+      useRegisterNewPoolTrigger(onNewPool);
+      useRegisterProviderAddTrigger(addFn);
+      useRegisterAccountCount(count);
+      return null;
+    }
+
+    const { container, rerender } = render(
+      <ProviderAddTriggerProvider>
+        <ProviderAddButton />
+        <Harness count={null} addFn={null} />
+      </ProviderAddTriggerProvider>,
+    );
+
+    await waitFor(() => expect(container.querySelector("[data-header-new-pool]")).not.toBeNull());
+    const initialButton = container.querySelector("[data-header-new-pool]");
+    observedButtons.push(initialButton);
+
+    // Updating sibling count and add-account trigger changes ProviderAddTriggerContext's value object,
+    // which must not tear down or remount the registered + New pool action.
+    rerender(
+      <ProviderAddTriggerProvider>
+        <ProviderAddButton />
+        <Harness count={3} addFn={onAddFirst} />
+      </ProviderAddTriggerProvider>,
+    );
+    await waitFor(() => expect(screen.getByRole("button", { name: /Add an account/ })).toBeInTheDocument());
+    observedButtons.push(container.querySelector("[data-header-new-pool]"));
+
+    rerender(
+      <ProviderAddTriggerProvider>
+        <ProviderAddButton />
+        <Harness count={4} addFn={onAddSecond} />
+      </ProviderAddTriggerProvider>,
+    );
+    await waitFor(() => expect(container.querySelector("[data-header-new-pool]")).not.toBeNull());
+    observedButtons.push(container.querySelector("[data-header-new-pool]"));
+
+    expect(observedButtons.every((el) => el === initialButton)).toBe(true);
+    fireEvent.click(initialButton!);
+    expect(onNewPool).toHaveBeenCalledTimes(1);
   });
 });

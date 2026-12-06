@@ -62,7 +62,7 @@ import type {
   PluginFormat,
   PluginLogger,
 } from "./types.js";
-import { checkVitestSourcePluginLoad } from "./vitest-source-plugin-load.js";
+import { checkVitestSourcePluginLoad, resolveVitestBundledPluginModule } from "./vitest-source-plugin-load.js";
 
 export type PluginLoadResult = PluginRegistry;
 
@@ -1380,12 +1380,20 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
           mod = getJiti(safeSource)(safeSource) as PlayerOnePluginModule;
         }
       } else {
-        if (candidate.origin === "bundled") {
-          checkVitestSourcePluginLoad({ pluginId: record.id, source: safeSource });
+        const vitestBundled =
+          candidate.origin === "bundled" && !candidate.operatorExtension
+            ? resolveVitestBundledPluginModule(safeSource)
+            : undefined;
+        if (vitestBundled !== undefined) {
+          mod = vitestBundled as PlayerOnePluginModule;
+        } else {
+          if (candidate.origin === "bundled") {
+            checkVitestSourcePluginLoad({ pluginId: record.id, source: safeSource });
+          }
+          mod = getJiti(safeSource, { includeOperatorOnly: Boolean(candidate.operatorExtension) })(
+            safeSource,
+          ) as PlayerOnePluginModule;
         }
-        mod = getJiti(safeSource, { includeOperatorOnly: Boolean(candidate.operatorExtension) })(
-          safeSource,
-        ) as PlayerOnePluginModule;
       }
     } catch (err) {
       recordPluginError({
