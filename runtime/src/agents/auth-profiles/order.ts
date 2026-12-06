@@ -11,7 +11,7 @@ import {
   isHardPoolFenceId,
   readAccountPool,
 } from "../routing/pools-store.js";
-import { accountUseRefusal } from "./account-use.js";
+import { accountUseRefusal } from "./account-use-refusal.js";
 import {
   evaluateStoredCredentialEligibility,
   isManagedInfrastructureCredential,

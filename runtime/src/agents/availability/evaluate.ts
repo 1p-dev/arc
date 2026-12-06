@@ -16,7 +16,6 @@
  */
 
 import { type AccountKind, accountKindOf } from "../../canon/account-kind.js";
-import { authProfileDisplayName } from "../../canon/account-name.js";
 import {
   type AvailabilityAccountInput,
   type AvailabilityQuery,
@@ -31,14 +30,13 @@ import {
 import { billingPhraseOfRow, credentialDrawsPaidExtra, phraseCanBill } from "../../canon/billing-phrase.js";
 import { isModelRefusedByAccount } from "../../canon/model-account-refusal.js";
 import type { ModelSwitch } from "../../canon/model-routability.js";
-import { providerAccountSubject } from "../../canon/provider-account-subject.js";
 import {
   isProviderExtensionInstalled,
   type ProviderExtensionInstalledResolver,
 } from "../../canon/provider-extension-installed.js";
 import { accountUseOf, type RoutingKind } from "../../canon/routing-kinds.js";
 import { curatedProviderBillingFacts } from "../../catalog/curated-models.js";
-import { accountUseRefusal } from "../auth-profiles/account-use.js";
+import { accountUseRefusal, accountUseSubject } from "../auth-profiles/account-use-refusal.js";
 import {
   evaluateStoredCredentialEligibility,
   isManagedInfrastructureCredential,
@@ -437,19 +435,7 @@ function buildAccountInput(params: {
     ...(upstreamStatus ? { upstreamStatus } : {}),
     stats: params.store.usageStats?.[params.profileId],
     operatorDisable: params.store.operatorDisabled?.[params.profileId],
-    ...(useRefusal
-      ? {
-          useRefusal,
-          accountName: providerAccountSubject({
-            profileId: params.profileId,
-            provider: cred.provider,
-            accountName: authProfileDisplayName(cred),
-            ...(typeof (cred as { email?: unknown }).email === "string"
-              ? { email: (cred as { email: string }).email }
-              : {}),
-          }),
-        }
-      : {}),
+    ...(useRefusal ? { useRefusal, accountName: accountUseSubject(params.store, params.profileId) } : {}),
     ...(params.agentDisable ? { agentDisable: params.agentDisable } : {}),
     ...(credentialExpiresAt !== undefined ? { credentialExpiresAt } : {}),
     ...(modelCooldown ? { modelCooldownUntil: modelCooldown.until } : {}),
