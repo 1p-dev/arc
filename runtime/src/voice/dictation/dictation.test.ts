@@ -120,7 +120,13 @@ describe("live STT provider adapters", () => {
       text: "hello wor",
     });
     expect(parseXaiSttMessage({ data: { data: { transcript: "hello world", is_final: true } } })).toEqual({
-      kind: "final",
+      kind: "segment_final",
+      text: "hello world",
+    });
+    expect(
+      parseXaiSttMessage({ data: { data: { transcript: "hello world", is_final: true, speech_final: true } } }),
+    ).toEqual({
+      kind: "utterance_final",
       text: "hello world",
     });
 
