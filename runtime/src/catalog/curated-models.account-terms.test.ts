@@ -39,12 +39,8 @@ describe("the catalogue's Use in Arc terms, warnings and training facts (T-1206)
   });
 
   it("keeps arcUseDefault off and noAccountRotation exclusive to google-antigravity", () => {
-    const offByDefault = curatedProviderIds().filter(
-      (id) => curatedProviderAccount(id)?.arcUseDefault === "off",
-    );
-    const noRotation = curatedProviderIds().filter(
-      (id) => curatedProviderAccount(id)?.noAccountRotation === true,
-    );
+    const offByDefault = curatedProviderIds().filter((id) => curatedProviderAccount(id)?.arcUseDefault === "off");
+    const noRotation = curatedProviderIds().filter((id) => curatedProviderAccount(id)?.noAccountRotation === true);
     expect(offByDefault).toEqual(["google-antigravity"]);
     expect(noRotation).toEqual(["google-antigravity"]);
   });

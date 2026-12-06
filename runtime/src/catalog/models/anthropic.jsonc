@@ -48,7 +48,10 @@
     "arcUseWarning": "Anthropic's terms don't permit third-party apps to route requests through Pro or Max plan credentials or to intermediate Claude.ai sign-ins. Running Claude Code itself on your own plan is allowed.",
     "arcUseWarningLinks": {
       "label": "Anthropic's terms",
-      "urls": ["https://code.claude.com/docs/en/legal-and-compliance", "https://www.anthropic.com/legal/consumer-terms"],
+      "urls": [
+        "https://code.claude.com/docs/en/legal-and-compliance",
+        "https://www.anthropic.com/legal/consumer-terms",
+      ],
     },
     "arcUseWarningAppliesTo": "subscription",
     // Read 2026-12-06: https://privacy.claude.com/en/articles/10023580-is-my-data-used-for-model-training,
