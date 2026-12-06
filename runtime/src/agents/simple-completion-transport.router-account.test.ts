@@ -4,7 +4,8 @@
 // must still be asked for, and go out on, the real anthropic-messages wire.
 // Before T-1206 the shaper's private api name reached the adapter, which knows
 // only stock wires, so every such call was refused ("does not support routing
-// kind chat") before it left Arc.
+// kind chat") before it left Arc. The same name made the sign-in guard refuse
+// such calls on a direct Claude sign-in.
 
 import fs from "node:fs";
 import os from "node:os";
@@ -28,6 +29,7 @@ import {
   prepareOutboundStreamCall,
 } from "./providers/outbound-transport.js";
 import { withStreamAuthProfileId } from "./providers/served-model-capture.js";
+import { signInDestinationRefusal } from "./providers/sign-in-destination.js";
 import {
   clearVirtualAccountAdaptersForTests,
   registerVirtualAccountAdapter,
@@ -232,6 +234,25 @@ describe("one-shot Claude calls on a router account (T-1206)", () => {
 
     expect(sent).toHaveLength(1);
     expectSentToRouter(sent[0]);
+  });
+
+  it("a direct Claude sign-in may carry a shaped one-shot call to Anthropic's own API, and still not to any other address", () => {
+    // Before T-1206 the sign-in guard read the shaper's private api name as a foreign API, so every one-shot
+    // call (titles, compaction, the Test) on a direct Claude sign-in was refused before it was sent.
+    const shapedDirect = prepareModelForSimpleCompletion({ model: HAIKU });
+    expect(shapedDirect.api).not.toBe("anthropic-messages");
+    expect(signInDestinationRefusal(shapedDirect, "oauth")).toBeUndefined();
+    expect(signInDestinationRefusal(shapedDirect, "token")).toBeUndefined();
+
+    const shapedElsewhere = prepareModelForSimpleCompletion({
+      model: { ...HAIKU, baseUrl: "https://elsewhere.example" } as Model<Api>,
+    });
+    expect(signInDestinationRefusal(shapedElsewhere, "oauth")).toContain("elsewhere.example");
+
+    // A custom api that names no stock wire (Vertex's, Ollama's) is still a foreign API to a sign-in.
+    expect(signInDestinationRefusal({ ...HAIKU, api: "t1206-unregistered-api" }, "oauth")).toContain(
+      "t1206-unregistered-api",
+    );
   });
 
   it("fails closed, naming the profile, the api and both wires, when the adapter would serve a shaped call on another wire", () => {
