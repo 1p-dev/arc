@@ -31,7 +31,7 @@ function reachable(entry: string): Map<string, string> {
     const text = fs.readFileSync(file, "utf8");
     for (const pattern of [STATIC_IMPORT, SIDE_EFFECT_IMPORT]) {
       for (const match of text.matchAll(pattern)) {
-        const target = resolveImport(file, match[1] as string);
+        const target = resolveImport(file, match[1]);
         if (target && !seen.has(target)) {
           seen.set(target, path.relative(SRC, file));
           queue.push(target);
