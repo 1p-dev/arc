@@ -12,6 +12,7 @@ import {
 import { createVaultSecretRefResolver } from "../../vault/runtime.js";
 import { FailoverError, resolveFailoverReasonFromError } from "../failover-error.js";
 import { exchangeProviderOAuthCredential, ProviderOAuthRefreshNotSupportedError } from "../provider-oauth-refresh.js";
+import { bindRouterCredentialOfProfile } from "../providers/router-credential-binding.js";
 import { log } from "./constants.js";
 import { resolveTokenExpiryState } from "./credential-state.js";
 import { formatAuthDoctorHint } from "./doctor.js";
@@ -1030,6 +1031,7 @@ export async function resolveApiKeyForProfile(
     if (!key) {
       return null;
     }
+    bindRouterCredentialOfProfile({ store, profileId, value: key, cfg: configForRefResolution });
     return buildApiKeyProfileResult({ apiKey: key, provider: cred.provider, email: cred.email });
   }
   if (cred.type === "token") {

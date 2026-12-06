@@ -50,6 +50,7 @@ import { isProviderKeyFromEnvironment } from "../model-auth-env.js";
 import { resolveApiKeyForProvider } from "../model-auth.js";
 import { persistSessionAccountMove } from "../pi-embedded-runner/run/session-last-turn-store.js";
 import { signInDestinationRefusal } from "../providers/sign-in-destination.js";
+import { isVirtualAccountProfileId } from "../providers/virtual-account-adapter.js";
 import { sanitizeForPromptLiteral, wrapUntrustedPromptDataBlock } from "../sanitize-for-prompt.js";
 import {
   canonicalizeAssistantContent,
@@ -1494,7 +1495,14 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
         preferredProfileId: runtime?.authProfileId,
         chooseMove: (available: readonly string[], store: AuthProfileStore) =>
           placeMovingSession({ cfg: runtime?.cfg, store, provider: model.provider, among: available }),
-        fallback: { apiKey },
+        // The turn's key carries its account when that account is a router's, so a store with no account for the
+        // provider sends it through the router or refuses it, never untagged to the provider's own host (T-1206).
+        fallback: {
+          apiKey,
+          ...(runtime?.authProfileId && isVirtualAccountProfileId(runtime.authProfileId)
+            ? { profileId: runtime.authProfileId }
+            : {}),
+        },
         inheritedHeaders: auth.ok ? auth.headers : undefined,
         onEvent: (event) => {
           if (event.kind === "rotate") {

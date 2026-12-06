@@ -12,6 +12,7 @@ import { Command } from "commander";
 import { type Dispatcher, EnvHttpProxyAgent, getGlobalDispatcher, setGlobalDispatcher } from "undici";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearConfigCache, clearConfigSnapshotCache } from "../config/io.js";
+import { innerDispatcherOf } from "../infra/net/bound-credential-guard.js";
 import { resetGlobalUndiciStreamTimeoutsForTests } from "../infra/net/undici-global-dispatcher.js";
 import { withEnvAsync } from "../test-utils/env.js";
 
@@ -127,14 +128,17 @@ describe("gateway boot proxy dispatcher", () => {
   it("installs the host's proxy before the first config read, so the server starts behind it", async () => {
     await bootGateway({ HTTPS_PROXY: "http://127.0.0.1:9" });
 
-    expect(boot.atFirstConfigRead).toBeInstanceOf(EnvHttpProxyAgent);
-    expect(boot.atServerStart).toBeInstanceOf(EnvHttpProxyAgent);
+    expect(innerDispatcherOf(boot.atFirstConfigRead)).toBeInstanceOf(EnvHttpProxyAgent);
+    expect(innerDispatcherOf(boot.atServerStart)).toBeInstanceOf(EnvHttpProxyAgent);
+    // The bound-credential guard sits in front of it (T-1206).
+    expect(boot.atServerStart).not.toBe(innerDispatcherOf(boot.atServerStart));
   });
 
   it("leaves the dispatcher alone when only the config's env block names a proxy", async () => {
     await bootGateway({});
 
     expect(boot.httpsProxyAtServerStart).toBeUndefined();
-    expect(boot.atServerStart).toBe(original);
+    // The dispatcher is the one the process had, with only the bound-credential guard in front of it (T-1206).
+    expect(innerDispatcherOf(boot.atServerStart)).toBe(original);
   });
 });
