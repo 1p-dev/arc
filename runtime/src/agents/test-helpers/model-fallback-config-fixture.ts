@@ -1,9 +1,12 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { isFixtureProvider } from "../../canon/fixture-providers.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { clearRuntimeAuthProfileStoreSnapshots, saveAuthProfileStore } from "../auth-profiles.js";
+import { AUTH_STORE_VERSION } from "../auth-profiles/constants.js";
 import { flushRouterCaches } from "../routing/router.js";
-import { setRoutingDbPathForTests, writeRoutingTable } from "../routing/store.js";
+import { setModelSwitch, setRoutingDbPathForTests, writeRoutingTable } from "../routing/store.js";
 
 type LegacyModel = string | { primary?: string; fallbacks?: string[] };
 
@@ -82,8 +85,41 @@ export function seedRoutingDefaultChain(models: string[]): void {
   }
 }
 
-/** Restore the hermetic in-memory store (call from afterEach). */
+let seededAccounts = false;
+
+/**
+ * `seedRoutingDefaultChain` for a caller that passes no auth profiles of its
+ * own: every provider the chain names also gets a stored account, so the
+ * router keeps the rows (it keeps only connected providers' rows), and a
+ * fixture provider's row is switched on by hand, since fixture providers never
+ * route automatically. `resetModelFallbackFixture` empties the store again.
+ */
+export function seedConnectedRoutingDefaultChain(models: string[]): void {
+  seedRoutingDefaultChain(models);
+  const providers = [...new Set(models.flatMap((ref) => (ref.includes("/") ? [ref.slice(0, ref.indexOf("/"))] : [])))];
+  saveAuthProfileStore({
+    version: AUTH_STORE_VERSION,
+    profiles: Object.fromEntries(
+      providers.map((provider) => [`${provider}:default`, { type: "api_key" as const, provider, key: "test-key" }]), // secret-scan-ok
+    ),
+  });
+  seededAccounts = true;
+  clearRuntimeAuthProfileStoreSnapshots();
+  for (const ref of models) {
+    if (isFixtureProvider(ref.slice(0, ref.indexOf("/")))) {
+      setModelSwitch("chat", ref.replace(/\[[^\]]*\]$/, ""), "always");
+    }
+  }
+  flushRouterCaches();
+}
+
+/** Restore the hermetic in-memory store (call from afterEach), and empty the accounts a connected seed wrote. */
 export function resetModelFallbackFixture(): void {
   setRoutingDbPathForTests(null);
+  if (seededAccounts) {
+    saveAuthProfileStore({ version: AUTH_STORE_VERSION, profiles: {} });
+    clearRuntimeAuthProfileStoreSnapshots();
+    seededAccounts = false;
+  }
   flushRouterCaches();
 }

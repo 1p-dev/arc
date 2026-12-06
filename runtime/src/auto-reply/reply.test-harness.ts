@@ -107,6 +107,12 @@ export function seedReplyRouting(home: string, models: string[] = [REPLY_TEST_MO
 export function makeReplyConfig(home: string) {
   seedReplyRouting(home);
   return {
+    // The reply model's provider is connected: the router keeps only connected providers' rows.
+    auth: {
+      profiles: {
+        [`${REPLY_TEST_MODEL.provider}:default`]: { provider: REPLY_TEST_MODEL.provider, mode: "api_key" as const },
+      },
+    },
     agents: {
       defaults: {
         workspace: path.join(home, "player-one"),

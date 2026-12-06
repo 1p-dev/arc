@@ -8,7 +8,7 @@ import { registerRunModelSwitch } from "../agents/pi-embedded-runner/run/model-s
 import { acquireSessionWriteLock } from "../agents/session-write-lock.js";
 import {
   resetModelFallbackFixture,
-  seedRoutingDefaultChain,
+  seedConnectedRoutingDefaultChain,
 } from "../agents/test-helpers/model-fallback-config-fixture.js";
 import { sessionIndexOnMessage } from "../chat-catalog/session-index.js";
 import {
@@ -1243,7 +1243,7 @@ describe("gateway server sessions", () => {
   test("lists and patches session store via sessions.* RPC", async () => {
     const { dir, storePath } = await createSessionStoreDir();
     // The listed default is the router's (no model is written in code): route one.
-    seedRoutingDefaultChain(["openai/gpt-test-a"]);
+    seedConnectedRoutingDefaultChain(["openai/gpt-test-a"]);
     onTestFinished(resetModelFallbackFixture);
     const now = Date.now();
     const recent = now - 30_000;
@@ -1685,7 +1685,7 @@ describe("gateway server sessions", () => {
     };
     // The default model chain lives in the DB-backed routing store now; the
     // config-only agents.defaults.model above is no longer consulted.
-    seedRoutingDefaultChain(["openai/gpt-test-a"]);
+    seedConnectedRoutingDefaultChain(["openai/gpt-test-a"]);
 
     await writeSessionStore({
       entries: {

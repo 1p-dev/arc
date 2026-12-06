@@ -8,7 +8,7 @@ import type { ModelCatalogEntry } from "../agents/model-catalog.js";
 import { addSubagentRunForTests, resetSubagentRegistryForTests } from "../agents/subagent-registry.js";
 import {
   resetModelFallbackFixture,
-  seedRoutingDefaultChain,
+  seedConnectedRoutingDefaultChain,
 } from "../agents/test-helpers/model-fallback-config-fixture.js";
 import { ANTIGRAVITY_HARNESS, harnessOwnModelRef } from "../canon/harnesses/index.js";
 import { clearConfigCache, writeConfigFile } from "../config/config.js";
@@ -416,7 +416,7 @@ describe("resolveSessionModelRef", () => {
     // The default model chain lives in the DB-backed routing store now, not in
     // agents.defaults.model, so the config-only fixture above would silently
     // resolve to the platform default provider.
-    seedRoutingDefaultChain(["google-gemini-cli/gemini-3-pro-preview"]);
+    seedConnectedRoutingDefaultChain(["google-gemini-cli/gemini-3-pro-preview"]);
 
     const resolved = resolveSessionModelRef(cfg, {
       sessionId: "legacy-session",
@@ -537,7 +537,7 @@ describe("resolveSessionThinkingState reads the route's chain entries", () => {
   });
 
   test("names the entry as the source and carries the route's map", () => {
-    seedRoutingDefaultChain(["player-one-dev-fake/echo-32k[low]", "player-one-dev-fake/echo-64k[medium]"]);
+    seedConnectedRoutingDefaultChain(["player-one-dev-fake/echo-32k[low]", "player-one-dev-fake/echo-64k[medium]"]);
     const state = resolveSessionThinkingState({
       cfg: {} as PlayerOneConfig,
       entry: {
@@ -564,7 +564,7 @@ describe("resolveSessionThinkingState reads the route's chain entries", () => {
     // The route sends this session to echo-64k, which has a per-model default.
     // Nothing is recorded on the session and nothing is pinned, so the model
     // the ladder is asked about must be the route's, as the runner's would be.
-    seedRoutingDefaultChain(["player-one-dev-fake/echo-64k"]);
+    seedConnectedRoutingDefaultChain(["player-one-dev-fake/echo-64k"]);
     const cfg = {
       agents: {
         defaults: {
@@ -609,7 +609,7 @@ describe("resolveSessionThinkingState reads the route's chain entries", () => {
   });
 
   test("keeps the chat's own level above the entry", () => {
-    seedRoutingDefaultChain(["player-one-dev-fake/echo-32k[low]"]);
+    seedConnectedRoutingDefaultChain(["player-one-dev-fake/echo-32k[low]"]);
     const state = resolveSessionThinkingState({
       cfg: {} as PlayerOneConfig,
       entry: {
@@ -774,7 +774,7 @@ describe("the sessions list names no route default for a coding harness's own su
   };
   // The route default comes from the routing store, not the config: seeded, so that a row falling through to it shows.
   beforeEach(() => {
-    seedRoutingDefaultChain(["anthropic/claude-sonnet-5-5"]);
+    seedConnectedRoutingDefaultChain(["anthropic/claude-sonnet-5-5"]);
   });
   afterEach(() => {
     resetModelFallbackFixture();
