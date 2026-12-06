@@ -304,8 +304,7 @@ export function capturePlayerOneCompactionSafeSeamSnapshot(params: {
     return undefined;
   }
   const sessionFile = params.sessionManager.getSessionFile();
-  const fileSnapshotBefore =
-    sessionFile && internals.flushed === true ? snapshotPathSync(sessionFile) : undefined;
+  const fileSnapshotBefore = sessionFile && internals.flushed === true ? snapshotPathSync(sessionFile) : undefined;
   return {
     messagesBefore: params.session.agent.state.messages.slice(),
     leafBeforeId: leaf.id,

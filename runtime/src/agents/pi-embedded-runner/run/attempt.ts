@@ -157,10 +157,7 @@ import type { VirtualAccountFailureTrace } from "../../providers/virtual-account
 import { withRequestContractStream } from "../../request-contract.js";
 import { resolveSandboxContext } from "../../sandbox.js";
 import { resolveSandboxRuntimeStatus } from "../../sandbox/runtime-status.js";
-import {
-  refreshAndPersistSessionFileRepairWatermark,
-  repairSessionFileIfNeeded,
-} from "../../session-file-repair.js";
+import { refreshAndPersistSessionFileRepairWatermark, repairSessionFileIfNeeded } from "../../session-file-repair.js";
 import { guardSessionManager } from "../../session-tool-result-guard-wrapper.js";
 import {
   dropFailedAssistantTurns,

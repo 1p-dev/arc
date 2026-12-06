@@ -5,14 +5,8 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { repairSessionFileIfNeeded, resetSessionFileRepairWatermarkForTests } from "../agents/session-file-repair.js";
 import { resetTranscriptPreCompactionMetadataForTests } from "../sessions/session-manager-tail.js";
-import {
-  onSessionTranscriptMutation,
-  type SessionTranscriptMutation,
-} from "../sessions/transcript-mutations.js";
-import {
-  planTailTranscriptAppend,
-  resetSessionTranscriptSeqSeedCacheForTest,
-} from "../sessions/transcript-seq.js";
+import { onSessionTranscriptMutation, type SessionTranscriptMutation } from "../sessions/transcript-mutations.js";
+import { planTailTranscriptAppend, resetSessionTranscriptSeqSeedCacheForTest } from "../sessions/transcript-seq.js";
 import { appendTranscriptEntryByTail } from "../sessions/transcript-tail-append.js";
 import { prepareTranscriptForSystemEntryAppend } from "./transcript-warm.js";
 

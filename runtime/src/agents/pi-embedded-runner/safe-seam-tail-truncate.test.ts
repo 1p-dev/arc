@@ -4,11 +4,11 @@ import os from "node:os";
 import path from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { openSessionManagerOffLoop } from "../../sessions/session-manager-open.js";
 import {
   isTailLoadedSessionManager,
   resetTranscriptPreCompactionMetadataForTests,
 } from "../../sessions/session-manager-tail.js";
-import { openSessionManagerOffLoop } from "../../sessions/session-manager-open.js";
 import { resetSessionTranscriptSeqSeedCacheForTest } from "../../sessions/transcript-seq.js";
 import { PLAYER_ONE_COMPACTION_SAFE_SEAM_PAUSE_MESSAGE } from "../compaction-scheduler.js";
 import { repairSessionFileIfNeeded, resetSessionFileRepairWatermarkForTests } from "../session-file-repair.js";

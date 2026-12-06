@@ -4,12 +4,12 @@ import os from "node:os";
 import path from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { openSessionManagerOffLoop } from "../sessions/session-manager-open.js";
 import {
   getTranscriptPreCompactionMetadata,
   isTailLoadedSessionManager,
   resetTranscriptPreCompactionMetadataForTests,
 } from "../sessions/session-manager-tail.js";
-import { openSessionManagerOffLoop } from "../sessions/session-manager-open.js";
 import {
   getSessionTranscriptSeqForEntry,
   getSessionTranscriptSeqSeedCacheStatsForTest,
@@ -455,7 +455,10 @@ describe("persisted repair watermark across restarts", () => {
           timestamp: new Date(1_700_000_000_000 + i * 1000).toISOString(),
           message: {
             role: i % 2 === 1 ? "user" : "assistant",
-            content: i % 2 === 1 ? `user ${i} ${"x".repeat(850)}` : [{ type: "text", text: `assistant ${i} ${"y".repeat(850)}` }],
+            content:
+              i % 2 === 1
+                ? `user ${i} ${"x".repeat(850)}`
+                : [{ type: "text", text: `assistant ${i} ${"y".repeat(850)}` }],
             timestamp: 1_700_000_000_000 + i * 1000,
           },
         }),
