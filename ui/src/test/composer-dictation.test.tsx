@@ -335,10 +335,9 @@ describe("useLiveDictation lifecycle, Auto send editing pause & spend safety", (
     result.current.sampleLevels(bars);
 
     await act(async () => {
-      vi.advanceTimersByTime(1_600);
-      // Resolve stop flush immediately via closed event
+      await vi.advanceTimersByTimeAsync(1_600);
       fake.emitDictation({ dictationId: "dict-1", kind: "closed", reason: "stopped" });
-      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(50);
     });
 
     expect(onSubmitText).toHaveBeenCalledTimes(1);

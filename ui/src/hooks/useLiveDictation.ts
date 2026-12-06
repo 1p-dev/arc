@@ -229,6 +229,15 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
       setState((prev) => ({ ...prev, phase: "stopping" }));
       clearTimers();
 
+      // Track if server `closed` arrives before or during mic teardown so we never wait out STOP_FLUSH_WAIT_MS unnecessarily.
+      let alreadyClosed = false;
+      let waitClosedPromise: Promise<void> | null = null;
+      if (activeSession && optionsRef.current.gatewayConnected) {
+        stopFlushResolverRef.current = () => {
+          alreadyClosed = true;
+        };
+      }
+
       // Stop mic first (flushes any trailing chunk in chunked mode)
       const mic = micRef.current;
       micRef.current = null;
@@ -236,9 +245,11 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
         await mic.stop().catch(() => {});
       }
 
+      if (generationRef.current !== gen) return;
+
       // Ask gateway to flush trailing interim -> final and wait briefly for `closed`
-      if (activeSession && optionsRef.current.gatewayConnected) {
-        const waitClosed = new Promise<void>((resolve) => {
+      if (activeSession && optionsRef.current.gatewayConnected && !alreadyClosed) {
+        waitClosedPromise = new Promise<void>((resolve) => {
           const timer = setTimeout(() => {
             if (stopFlushResolverRef.current === done) stopFlushResolverRef.current = null;
             resolve();
@@ -253,7 +264,7 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
           stopFlushResolverRef.current?.();
           stopFlushResolverRef.current = null;
         });
-        await waitClosed;
+        await waitClosedPromise;
       }
 
       if (generationRef.current !== gen) return;

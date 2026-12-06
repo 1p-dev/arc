@@ -165,14 +165,15 @@ function adjustSelectionAfterReplace(
   textLength: number,
 ): TextSelection {
   const delta = newEnd - oldEnd;
-  // Caret was strictly before the replaced dictation span: keep user's caret untouched!
-  if (selection.end <= replaceStart) {
+  // Caret was strictly before the replaced dictation span (or at the start of an
+  // existing non-empty span): keep the user's caret untouched.
+  if (selection.end < replaceStart || (selection.end === replaceStart && oldEnd > replaceStart)) {
     return {
       start: clamp(selection.start, 0, textLength),
       end: clamp(selection.end, 0, textLength),
     };
   }
-  // Caret was at or after the replaced dictation span: shift by delta.
+  // Caret was at or after the replaced dictation span (including fresh insertion at anchor): shift by delta.
   if (selection.start >= oldEnd) {
     return {
       start: clamp(selection.start + delta, 0, textLength),

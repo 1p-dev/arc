@@ -256,7 +256,7 @@ export function DictationMicButton({
 
   if (phone) {
     const handlePointerDown = (e: PointerEvent<HTMLButtonElement>) => {
-      if (disabled || e.button !== 0) return;
+      if (disabled || e.button === 2) return;
       longPressTriggeredRef.current = false;
       clearLongPress();
       longPressTimerRef.current = setTimeout(() => {
