@@ -32,6 +32,7 @@ process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 const { chooseOAuthProfileId } = await import("./accounts.js");
 const { upsertOAuthAccountProfileVaultBacked } = await import("./profiles.js");
+const { resolveOutboundTransport } = await import("../providers/outbound-transport.js");
 
 function oauth(provider: string, marker: string): OAuthCredential {
   return {
@@ -134,15 +135,20 @@ describe("chooseOAuthProfileId", () => {
     expect(chosen).toBe("anthropic:default");
   });
 
-  it("keeps away from a router-shaped id even after it lost its via block, and from a router-shaped preferred id", () => {
-    // An account already overwritten as a plain oauth credential; a second sign-in must not settle there.
+  it("reconnects a direct sign-in already stored under a :via: id in place, and makes no new row under a free :via: id", () => {
+    // An account was taken over before this fix and is now a direct sign-in. It stays one.
     const store = storeWithProfiles(
       { "anthropic:via:cliproxy:a5": { type: "oauth", provider: "anthropic", expires: 1 } },
       { "anthropic:via:cliproxy:a5": { provider: "anthropic", accountId: "acct-d3" } },
     );
-    expect(chooseOAuthProfileId({ provider: "anthropic", account: { accountId: "acct-d3" }, store })).toBe(
-      "anthropic:default",
-    );
+    expect(
+      chooseOAuthProfileId({
+        provider: "anthropic",
+        account: { accountId: "acct-d3" },
+        preferredProfileId: "anthropic:via:cliproxy:a5",
+        store,
+      }),
+    ).toBe("anthropic:via:cliproxy:a5");
     expect(
       chooseOAuthProfileId({
         provider: "anthropic",
@@ -151,6 +157,20 @@ describe("chooseOAuthProfileId", () => {
         store: storeWithProfiles({}),
       }),
     ).toBe("anthropic:default");
+  });
+
+  it("serves a taken-over direct sign-in under a :via: id directly, and a real router account through the router", () => {
+    const store = storeWithProfiles({
+      "anthropic:via:cliproxy:a5": { type: "oauth", provider: "anthropic", access: "a", refresh: "r", expires: Date.now() + 60_000 },
+      "anthropic:via:cliproxy:a1": { ...routerAccountA5(), via: { ...(routerAccountA5() as { via: object }).via, prefix: "a1" } },
+    } as AuthProfileStore["profiles"]);
+    expect(resolveOutboundTransport(store, "anthropic:via:cliproxy:a5", "anthropic/claude-opus-5-5", "chat")).toMatchObject({
+      ok: true,
+      mode: "direct",
+    });
+    expect(resolveOutboundTransport(store, "anthropic:via:cliproxy:a1", "anthropic/claude-opus-5-5", "chat").mode).not.toBe(
+      "direct",
+    );
   });
 
   it("keeps a provider builder's free legacy profile id", () => {

@@ -118,13 +118,14 @@ function normalizedProvider(value: string): string {
 }
 
 /**
- * True when `profileId` is a router's virtual account (`<provider>:via:<adapter>:<prefix>`,
- * or a credential carrying `via`). Its id belongs to the router sync: a direct sign-in
- * never lands on it, even for the same upstream account (T-1206: a direct D3 sign-in
- * took over `anthropic:via:cliproxy:a5` and routed D3 around the router).
+ * True when the credential stored at `profileId` is a router's virtual account (it carries
+ * `via`). Its id belongs to the router sync: a direct sign-in never lands on it, even for the
+ * same upstream account (T-1206: a direct D3 sign-in took over `anthropic:via:cliproxy:a5`).
+ * Decided by the credential, never by the id's shape: a direct sign-in already stored under a
+ * `:via:` id (an earlier takeover) is a direct account and stays one.
  */
 export function isRouterOwnedProfile(store: AuthProfileStore, profileId: string): boolean {
-  return isVirtualAccountProfileId(profileId) || isVirtualAccountCredential(store.profiles[profileId]);
+  return isVirtualAccountCredential(store.profiles[profileId]);
 }
 
 /**
@@ -145,7 +146,7 @@ export function chooseOAuthProfileId(params: {
   const preferredProfileId = normalizedIdentityValue(params.preferredProfileId);
   const profilePrefix = preferredProfileId?.split(":")[0]?.trim() || provider;
   const defaultId = `${profilePrefix}:default`;
-  // A sign-in started from a router account's row still lands on a direct id of its own.
+  // A new row is never made under a free `:via:` id: the router sync may claim that id later.
   const preferredDirectId =
     preferredProfileId && !isVirtualAccountProfileId(preferredProfileId) ? preferredProfileId : undefined;
   const existing = Object.keys(params.store.profiles).filter(

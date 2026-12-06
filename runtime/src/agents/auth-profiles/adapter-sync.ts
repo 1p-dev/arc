@@ -78,6 +78,45 @@ import { isVirtualAccountCredential, parseAccountKind } from "./virtual-account-
 
 const log = createSubsystemLogger("adapter-sync");
 
+/**
+ * The refusals each connection last logged, so a standing one (a direct sign-in holding a router
+ * account's id, which stays so on purpose) is logged when it starts and when it ends, not on every
+ * sync. Keyed by the connection; reset by `resetAdapterSyncRefusalLogForTests`.
+ */
+const loggedRefusals = new Map<string, Set<string>>();
+
+/** The lines to log for this sync's refusals: new ones, and the ones that have ended. */
+export function refusalLinesToLog(connection: string, refused: readonly AdapterSyncRefusal[]): string[] {
+  const now = new Set(refused.map((r) => `${r.profileId} (${r.reason})`));
+  const before = loggedRefusals.get(connection) ?? new Set<string>();
+  const lines: string[] = [];
+  for (const key of now) {
+    if (!before.has(key)) {
+      lines.push(
+        key.endsWith("(hand-made-profile)")
+          ? `virtual account refused ${key}: a direct sign-in holds this id; the router's account stays unused until it is removed`
+          : `virtual account refused ${key}`,
+      );
+    }
+  }
+  for (const key of before) {
+    if (!now.has(key)) {
+      lines.push(`virtual account no longer refused ${key}`);
+    }
+  }
+  if (now.size > 0) {
+    loggedRefusals.set(connection, now);
+  } else {
+    loggedRefusals.delete(connection);
+  }
+  return lines;
+}
+
+/** Test isolation only. */
+export function resetAdapterSyncRefusalLogForTests(): void {
+  loggedRefusals.clear();
+}
+
 const DEFAULT_ADAPTER_SYNC_TIMEOUT_MS = 15_000;
 const RESERVED_PREFIXES = new Set(["default"]);
 
@@ -1034,8 +1073,8 @@ export async function syncAdapterAccounts(
     return undefined;
   }
 
-  for (const refusal of syncResult.refused) {
-    log.warn(`${providerId}: virtual account refused ${refusal.profileId} (${refusal.reason})`);
+  for (const line of refusalLinesToLog(connectionProfileId ?? providerId, syncResult.refused)) {
+    log.warn(`${providerId}: ${line}`);
   }
 
   // Apply prefix/provider renames in routing.db (`account_pools`, `migrated_profiles`, `harnessPool:*`)
