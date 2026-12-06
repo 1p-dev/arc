@@ -12,7 +12,7 @@ import {
   installRefusingFetch,
   loadEmbeddedRunner,
   makeAttempt,
-  makeConfig as harnessMakeConfig,
+  makeConfig,
   mockSingleSuccessfulAttempt,
   readUsageStats,
   resetHarnessMocks,
@@ -22,9 +22,13 @@ import {
   runEmbeddedPiAgentInline,
   seedLegacyModelRouting,
   sleepWithAbortMock,
-  withAgentWorkspace,
+  withAgentWorkspace as harnessWithAgentWorkspace,
   writeAuthStore,
 } from "./test-helpers/embedded-rotation-harness.js";
+import {
+  connectProvidersForTests,
+  resetConnectedProvidersForTests,
+} from "./test-helpers/model-fallback-config-fixture.js";
 
 process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
@@ -94,9 +98,15 @@ beforeEach(() => {
   vi.useRealTimers();
   resetHarnessMocks();
   globalThis.fetch = installRefusingFetch();
+  // The accounts live in each test's own agentDir, which connectivity does not
+  // read, and the openai config row is keyless. Without a connected openai the
+  // router drops every chain row, so the fallback predicate is false and the
+  // run throws a raw Error where these tests expect a FailoverError.
+  connectProvidersForTests(["openai", "anthropic"]);
 });
 
 afterEach(() => {
+  resetConnectedProvidersForTests();
   globalThis.fetch = originalFetch;
   unregisterLogTransport?.();
   unregisterLogTransport = undefined;
@@ -104,27 +114,27 @@ afterEach(() => {
   resetLoggerFn();
 });
 
-// The router keeps a chain row only for a connected provider (#1000). These
-// tests keep their accounts in their own agentDir, which connectivity does not
-// read, and the openai config row is keyless, so without this profile nothing
-// is connected: the fallback predicate turns false and the run throws a raw
-// Error where a FailoverError is expected. The id matches a stored account.
-const connectOpenAi = (cfg: PlayerOneConfig): PlayerOneConfig => ({
-  ...cfg,
-  auth: {
-    ...cfg.auth,
-    profiles: { ...cfg.auth?.profiles, "openai:p1": { provider: "openai", mode: "api_key" } },
-  },
-});
+// The router keeps a chain row only for a connected provider (#1000), and it
+// reads stored accounts from the coding agent dir. These tests keep their
+// accounts in their own agentDir, so point that dir at it: openai is then
+// connected exactly when the test stored an openai account, and the fallback
+// predicate sees the chain the test declared.
+function useAgentDirForRouting(agentDir: string): void {
+  vi.stubEnv("PLAYER_ONE_AGENT_DIR", agentDir);
+}
 
-const makeConfig = (opts?: { fallbacks?: string[] }): PlayerOneConfig => connectOpenAi(harnessMakeConfig(opts));
+function withAgentWorkspace<T>(run: (ctx: { agentDir: string; workspaceDir: string }) => Promise<T>) {
+  return harnessWithAgentWorkspace(async (ctx) => {
+    useAgentDirForRouting(ctx.agentDir);
+    return await run(ctx);
+  });
+}
 
 // Seeded like makeConfig: the router reads chains from the routing store, not
 // from cfg, so an unseeded config declares an agent chain nothing can resolve.
 // Without this the agent-scope fallback predicate is false and the run throws a
 // raw Error instead of the FailoverError this test is about (#504).
 const makeAgentOverrideOnlyFallbackConfig = (agentId: string): PlayerOneConfig =>
-  connectOpenAi(
   seedLegacyModelRouting({
     agents: {
       defaults: {
@@ -169,8 +179,7 @@ const makeAgentOverrideOnlyFallbackConfig = (agentId: string): PlayerOneConfig =
         },
       },
     },
-  } satisfies PlayerOneConfig),
-  );
+  } satisfies PlayerOneConfig);
 
 const copilotModelId = "gpt-4o";
 
@@ -342,6 +351,7 @@ async function withTimedAgentWorkspace<T>(
     const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-workspace-"));
     const now = Date.now();
     vi.setSystemTime(now);
+    useAgentDirForRouting(agentDir);
 
     try {
       return await run({ agentDir, workspaceDir, now });
@@ -1403,6 +1413,13 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
       await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
         const authPath = path.join(agentDir, "auth-profiles.json");
         await fs.writeFile(authPath, JSON.stringify({ version: 1, profiles: {}, usageStats: {} }));
+        // No stored account, so only a declared profile connects openai: the
+        // operator set openai up, and its key is what is missing.
+        const base = makeConfig({ fallbacks: ["openai/mock-2"] });
+        const config: PlayerOneConfig = {
+          ...base,
+          auth: { profiles: { "openai:p1": { provider: "openai", mode: "api_key" } } },
+        };
 
         await expect(
           runEmbeddedPiAgentInline({
@@ -1411,7 +1428,7 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
             sessionFile: path.join(workspaceDir, "session.jsonl"),
             workspaceDir,
             agentDir,
-            config: makeConfig({ fallbacks: ["openai/mock-2"] }),
+            config,
             prompt: "hello",
             provider: "openai",
             model: "mock-1",
