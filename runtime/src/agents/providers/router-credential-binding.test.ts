@@ -95,6 +95,35 @@ describe("router keys in a runtime store", () => {
   });
 });
 
+describe("a key two router connections share", () => {
+  it("may go to either connection's address, and nowhere else", () => {
+    providerRows.set("cliproxy-remote", { baseUrl: "http://10.0.0.9:8317/v1" });
+    const store = routerStore();
+    store.profiles["cliproxy-remote:default"] = { type: "api_key", provider: "cliproxy-remote", key: ROUTER_KEY };
+    store.profiles["anthropic:via:cliproxy-remote:a1"] = {
+      type: "api_key",
+      provider: "anthropic",
+      key: ROUTER_KEY,
+      via: {
+        adapter: "cliproxy",
+        connectionProfileId: "cliproxy-remote:default",
+        prefix: "a1",
+        ref: "a1",
+        label: "cliproxy",
+      },
+      servedKinds: ["chat"],
+      servedModels: [],
+    } as unknown as AuthProfileStore["profiles"][string];
+    bindRouterCredentialsOfStore(store);
+    bindRouterCredentialsOfStore(store);
+    expect(findBoundCredentialViolation(`${ROUTER}/messages`, { "x-api-key": ROUTER_KEY })).toBe(undefined);
+    expect(findBoundCredentialViolation("http://10.0.0.9:8317/v1/messages", { "x-api-key": ROUTER_KEY })).toBe(
+      undefined,
+    );
+    expect(findBoundCredentialViolation(ANTHROPIC, { "x-api-key": ROUTER_KEY })).toBeDefined();
+  });
+});
+
 describe("a key the Vault made for a router", () => {
   const operator: VaultAuthorizationContext = {
     principalType: "operator",

@@ -85,6 +85,7 @@ export function bindRouterCredentialOfProfile(params: {
     value: params.value,
     label: params.profileId,
     source: "connection",
+    scope: connectionProfileId,
     origins: connectionOrigins(params.store, connectionProfileId, params.cfg),
   });
 }
@@ -101,9 +102,16 @@ export function bindRouterCredentialsOfStore(store: AuthProfileStore, cfg?: Play
       value: plainKey(store.profiles[connectionProfileId]),
       label: connectionProfileId,
       source: "connection",
+      scope: connectionProfileId,
       origins,
     });
     // After the connection's, so a key the two share is named by the account (the refusal is read by a person).
-    bindCredential({ value: plainKey(credential), label: profileId, source: "connection", origins });
+    bindCredential({
+      value: plainKey(credential),
+      label: profileId,
+      source: "connection",
+      scope: connectionProfileId,
+      origins,
+    });
   }
 }

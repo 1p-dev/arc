@@ -37,12 +37,17 @@ const MIN_BOUND_VALUE_LENGTH = 12;
 
 export type BoundCredentialSource = "vault-binding" | "connection";
 
+type OriginReader = () => readonly (string | undefined)[];
+
 type BoundEntry = {
   /** What the refusal names: a profile or connection id, or a Vault item id. Never the value. */
   label: string;
   source: BoundCredentialSource;
-  /** The origins the value may go to, read when a request carries it (a connection's address can change). */
-  origins: () => readonly string[];
+  /**
+   * Where the value may go, one reader per binding (a connection's address is read when a request carries the value,
+   * since it can change). A value two router connections share may go to either; a Vault binding has one reader.
+   */
+  readers: Map<string, OriginReader>;
 };
 
 const GUARD_STATE_KEY = Symbol.for("player-one.boundCredentialGuard");
@@ -84,14 +89,17 @@ export function requestOrigin(url: string | URL): string | undefined {
 }
 
 /**
- * Bind `value` to the origins `origins()` returns. A Vault binding is the stricter word and is never replaced by a
- * connection's: a key the gateway made for one address goes there even if a row is later pointed elsewhere.
+ * Bind `value` to the origins `origins()` returns. `scope` names the binding (a router connection's id): binding the
+ * same value again under the same scope replaces that reader, and under another scope adds one, so a key two
+ * connections share goes to either. A Vault binding is the stricter word: it replaces every connection's reader and is
+ * never widened by one, so a key the gateway made for one address goes there even if a row is pointed elsewhere.
  */
 export function bindCredential(params: {
   value: string | undefined;
   label: string;
   source: BoundCredentialSource;
-  origins: () => readonly (string | undefined)[];
+  origins: OriginReader;
+  scope?: string;
 }): void {
   const value = params.value?.trim();
   if (!value || value.length < MIN_BOUND_VALUE_LENGTH) {
@@ -99,26 +107,31 @@ export function bindCredential(params: {
   }
   const { entries } = guardState();
   const existing = entries.get(value);
+  const scope = params.scope ?? params.label;
   if (existing?.source === "vault-binding" && params.source !== "vault-binding") {
     // The Vault's address stands; the account the key was resolved for names it better than the item id does.
-    entries.set(value, { ...existing, label: params.label });
+    existing.label = params.label;
     return;
   }
-  const read = params.origins;
-  entries.set(value, {
-    label: params.label,
-    source: params.source,
-    origins: () => {
-      const out: string[] = [];
-      for (const entry of read()) {
-        const origin = entry ? requestOrigin(entry) : undefined;
-        if (origin && !out.includes(origin)) {
-          out.push(origin);
-        }
+  if (existing && existing.source === params.source && params.source === "connection") {
+    existing.readers.set(scope, params.origins);
+    existing.label = params.label;
+    return;
+  }
+  entries.set(value, { label: params.label, source: params.source, readers: new Map([[scope, params.origins]]) });
+}
+
+function allowedOrigins(entry: BoundEntry): string[] {
+  const out: string[] = [];
+  for (const read of entry.readers.values()) {
+    for (const candidate of read()) {
+      const origin = candidate ? requestOrigin(candidate) : undefined;
+      if (origin && !out.includes(origin)) {
+        out.push(origin);
       }
-      return out;
-    },
-  });
+    }
+  }
+  return out;
 }
 
 /** Whether any value is bound (the hooks skip all work while none is). */
@@ -220,7 +233,7 @@ export function findBoundCredentialViolation(
       continue;
     }
     const origin = requestOrigin(url);
-    if (origin && entry.origins().includes(origin)) {
+    if (origin && allowedOrigins(entry).includes(origin)) {
       continue;
     }
     return { label: entry.label, host: origin ?? "an unreadable address" };
