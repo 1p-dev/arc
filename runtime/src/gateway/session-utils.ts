@@ -1746,7 +1746,7 @@ function storeSessionGroupCacheEntry(
     cache.entries.delete(cacheKey);
   }
   while (cache.entries.size >= SESSION_GROUP_CACHE_MAX_ENTRIES) {
-    const oldest = cache.entries.entries().next().value as [string, SessionGroupCacheEntry] | undefined;
+    const oldest = cache.entries.entries().next().value;
     if (!oldest) {
       break;
     }
