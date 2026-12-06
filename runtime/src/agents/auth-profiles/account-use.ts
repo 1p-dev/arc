@@ -11,6 +11,8 @@
  * Which accounts carry which switch:
  * - an account held on a computer (`type: "machine"`) has no "Use in Arc", unattended or others switch: Arc never sends
  *   a call with it, only the harness on that computer does (canon `machine-sign-in.ts`). It keeps its agent-use switch.
+ * - a router connection (the account a router copy's `via.connectionProfileId` names) has none of those three either:
+ *   its copies carry theirs, so the connection's could only say "off" while they kept serving.
  * - every other account carries all three; agent use keeps its own rule (`agent-use.ts` in this folder).
  */
 
@@ -20,7 +22,7 @@ import {
   type AccountUseState,
   ACCOUNT_USE_STORE_KEYS,
 } from "../../canon/account-use.js";
-import { accountUseOfSwitch, type AccountUseStore } from "./account-use-refusal.js";
+import { accountUseOfSwitch, type AccountUseStore, isRouterConnectionAccount } from "./account-use-refusal.js";
 import { accountAgentUse, carriesAgentUseSwitch } from "./agent-use.js";
 import { updateAuthProfileStoreWithLock } from "./store.js";
 import type { AuthProfileCredential, AuthProfileStore } from "./types.js";
@@ -42,7 +44,11 @@ export function carriesAccountUseSwitch(
   if (kind === "agents") {
     return carriesAgentUseSwitch(entry, store, profileId);
   }
-  return entry.type !== "machine";
+  if (entry.type === "machine") {
+    return false;
+  }
+  // A router connection carries no switch of its own; its copies each carry theirs.
+  return !(store && profileId && isRouterConnectionAccount(store, profileId));
 }
 
 /**
@@ -65,7 +71,7 @@ export function accountUse(
 
 export type AccountUseWrite =
   | { ok: true; setting: AccountUseSetting }
-  | { ok: false; error: "unknown_account" | "no_switch" | "unwritten" };
+  | { ok: false; error: "unknown_account" | "no_switch" | "unwritten"; routerConnection?: true };
 
 /**
  * Sets one switch on one account in the store given (the caller holds the store's lock and saves it). Refused for an
@@ -82,7 +88,11 @@ export function setAccountUse(
     return { ok: false, error: "unknown_account" };
   }
   if (!carriesAccountUseSwitch(entry, kind, store, profileId)) {
-    return { ok: false, error: "no_switch" };
+    return {
+      ok: false,
+      error: "no_switch",
+      ...(kind !== "agents" && isRouterConnectionAccount(store, profileId) ? { routerConnection: true as const } : {}),
+    };
   }
   const key = ACCOUNT_USE_STORE_KEYS[kind];
   store[key] = { ...store[key], [profileId]: setting };
@@ -110,19 +120,21 @@ export async function writeAccountUse(
     at: new Date(params.now ?? Date.now()).toISOString(),
   };
   let refused: "unknown_account" | "no_switch" | undefined;
+  let routerConnection = false;
   const store = await deps.update({
     ...(params.agentDir ? { agentDir: params.agentDir } : {}),
     updater: (fresh) => {
       const result = setAccountUse(fresh, params.profileId, params.kind, setting);
       if (!result.ok) {
         refused = result.error === "unwritten" ? undefined : result.error;
+        routerConnection = result.routerConnection === true;
         return false;
       }
       return true;
     },
   });
   if (refused) {
-    return { ok: false, error: refused };
+    return { ok: false, error: refused, ...(routerConnection ? { routerConnection: true as const } : {}) };
   }
   return store ? { ok: true, setting } : { ok: false, error: "unwritten" };
 }

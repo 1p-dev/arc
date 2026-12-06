@@ -1,4 +1,5 @@
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
+import { ROUTER_CONNECTION_NO_SWITCH } from "../../agents/auth-profiles/account-use-refusal.js";
 import { writeAccountUse } from "../../agents/auth-profiles/account-use.js";
 import { emitCatalogChanged } from "../../agents/providers/events.js";
 import { ACCOUNT_USE_BY_OPERATOR, ACCOUNT_USE_LABELS } from "../../canon/account-use.js";
@@ -55,7 +56,9 @@ export const providerAccountUseHandlers: GatewayRequestHandlers = {
           written.error === "unknown_account"
             ? `unknown provider account: ${profileId}`
             : written.error === "no_switch"
-              ? `${profileId} has no "${ACCOUNT_USE_LABELS[kind]}" switch`
+              ? written.routerConnection
+                ? `${profileId}: ${ROUTER_CONNECTION_NO_SWITCH}`
+                : `${profileId} has no "${ACCOUNT_USE_LABELS[kind]}" switch`
               : "the account store could not be written";
         respond(
           false,
