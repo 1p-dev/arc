@@ -11,6 +11,7 @@ import {
 import { storeProviderVaultCredential } from "../../vault/provider-credentials.js";
 import { normalizeProviderId, normalizeProviderIdForAuth } from "../provider-id.js";
 import type { YesSource } from "./account-yes.js";
+import { log } from "./constants.js";
 import {
   chooseOAuthProfileId,
   isRouterOwnedProfile,
@@ -363,6 +364,8 @@ export async function upsertOAuthAccountProfileVaultBacked(params: {
       });
       if (isRouterOwnedProfile(store, selectedProfileId)) {
         // chooseOAuthProfileId never picks one; refuse rather than overwrite a router's account.
+        // The store's lock wrapper turns a throw into a plain failure; name the account here.
+        log.warn(`evt=oauth_upsert_refused_router_account profile=${selectedProfileId}`);
         throw new Error(`refusing to write a direct sign-in over router account ${selectedProfileId}`);
       }
       created = !(selectedProfileId in store.profiles);
