@@ -13,6 +13,7 @@ import { normalizeProviderId, normalizeProviderIdForAuth } from "../provider-id.
 import type { YesSource } from "./account-yes.js";
 import {
   chooseOAuthProfileId,
+  isRouterOwnedProfile,
   readStoredAccounts,
   type OAuthAccountIdentity,
   type StoredProviderAccount,
@@ -360,6 +361,10 @@ export async function upsertOAuthAccountProfileVaultBacked(params: {
         preferredProfileId: params.preferredProfileId,
         store,
       });
+      if (isRouterOwnedProfile(store, selectedProfileId)) {
+        // chooseOAuthProfileId never picks one; refuse rather than overwrite a router's account.
+        throw new Error(`refusing to write a direct sign-in over router account ${selectedProfileId}`);
+      }
       created = !(selectedProfileId in store.profiles);
 
       persistedCredential =

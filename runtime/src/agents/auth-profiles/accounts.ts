@@ -8,7 +8,9 @@ import {
   type OAuthAccountIdentity,
   type StoredAccountIdentity,
 } from "../../canon/profile-identity.js";
+import { isVirtualAccountProfileId } from "../providers/virtual-account-adapter.js";
 import type { AuthProfileStore } from "./types.js";
+import { isVirtualAccountCredential } from "./virtual-account-fields.js";
 
 export {
   authProfileDisplayName,
@@ -116,9 +118,21 @@ function normalizedProvider(value: string): string {
 }
 
 /**
+ * True when `profileId` is a router's virtual account (`<provider>:via:<adapter>:<prefix>`,
+ * or a credential carrying `via`). Its id belongs to the router sync: a direct sign-in
+ * never lands on it, even for the same upstream account (T-1206: a direct D3 sign-in
+ * took over `anthropic:via:cliproxy:a5` and routed D3 around the router).
+ */
+export function isRouterOwnedProfile(store: AuthProfileStore, profileId: string): boolean {
+  return isVirtualAccountProfileId(profileId) || isVirtualAccountCredential(store.profiles[profileId]);
+}
+
+/**
  * Choose a collision-safe OAuth profile id from the live locked store.
  * Existing ids are never renamed. An occupied id is reused only when its
- * recorded identity provably matches the incoming account.
+ * recorded identity provably matches the incoming account. A router's virtual
+ * account is never reused or counted: a direct sign-in of the same account
+ * gets an id of its own beside it.
  */
 export function chooseOAuthProfileId(params: {
   provider: string;
@@ -131,8 +145,13 @@ export function chooseOAuthProfileId(params: {
   const preferredProfileId = normalizedIdentityValue(params.preferredProfileId);
   const profilePrefix = preferredProfileId?.split(":")[0]?.trim() || provider;
   const defaultId = `${profilePrefix}:default`;
+  // A sign-in started from a router account's row still lands on a direct id of its own.
+  const preferredDirectId =
+    preferredProfileId && !isVirtualAccountProfileId(preferredProfileId) ? preferredProfileId : undefined;
   const existing = Object.keys(params.store.profiles).filter(
-    (profileId) => normalizedProvider(providerForProfile(params.store, profileId)) === providerKey,
+    (profileId) =>
+      normalizedProvider(providerForProfile(params.store, profileId)) === providerKey &&
+      !isRouterOwnedProfile(params.store, profileId),
   );
 
   if (params.account) {
@@ -145,14 +164,14 @@ export function chooseOAuthProfileId(params: {
 
   const isFree = (profileId: string): boolean => !params.store.profiles[profileId];
   if (existing.length === 0) {
-    if (preferredProfileId && isFree(preferredProfileId)) {
-      return preferredProfileId;
+    if (preferredDirectId && isFree(preferredDirectId)) {
+      return preferredDirectId;
     }
     if (isFree(defaultId)) {
       return defaultId;
     }
-  } else if (preferredProfileId && isFree(preferredProfileId)) {
-    return preferredProfileId;
+  } else if (preferredDirectId && isFree(preferredDirectId)) {
+    return preferredDirectId;
   }
 
   const slug = profileSlugFromOAuthAccount(params.account);

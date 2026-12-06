@@ -2,6 +2,7 @@ import { readCodexCliCredentialsCached, readMiniMaxCliCredentialsCached } from "
 import {
   credentialAccountIdentity,
   provenDifferentAccount,
+  isRouterOwnedProfile,
   sameKnownAccount,
   storedAccountIdentityForProfile,
 } from "./accounts.js";
@@ -52,6 +53,10 @@ function syncExternalCliCredentialsForProvider(
   options: ExternalCliSyncOptions,
 ): boolean {
   const existing = store.profiles[profileId];
+  // A router's account is never replaced by the host CLI's login (T-1206).
+  if (isRouterOwnedProfile(store, profileId)) {
+    return false;
+  }
   const creds = readCredentials();
   if (!creds) {
     return false;
