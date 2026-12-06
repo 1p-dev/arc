@@ -2,8 +2,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { accountUsableInArc } from "./account-use-refusal.js";
 import { resetAgentStoreUpgradesForTests, upgradeAgentStoreOnFirstRead } from "./account-use-upgrade.js";
 import { accountUse } from "./account-use.js";
+import { resolveAuthProfileOrder } from "./order.js";
 import {
   clearRuntimeAuthProfileStoreSnapshots,
   ensureAuthProfileStore,
@@ -16,6 +18,51 @@ import type { AuthProfileStore } from "./types.js";
 // the main one (`store.ts` `loadEnsuredAuthProfileStore`). The account-use upgrade reaches such a store lazily, on the
 // first read that finds it unmarked, never by walking agents (Use in Arc, T-1206): an agent's own Kimi account keeps
 // unattended work once step 7 reads the switch.
+
+// Antigravity's "Use in Arc" default is off in its catalogue file (#1017, `google-antigravity.jsonc` `account`); given
+// here as that file gives it, so the proof stands with or without #1017 merged beside it.
+vi.mock("../../catalog/curated-models.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../catalog/curated-models.js")>();
+  return {
+    ...actual,
+    curatedProviderAccount: (provider: string) =>
+      provider === "google-antigravity"
+        ? { ...actual.curatedProviderAccount(provider), arcUseDefault: "off" }
+        : actual.curatedProviderAccount(provider),
+  };
+});
+
+const VIA = (provider: string, prefix: string) => ({
+  type: "api_key",
+  provider,
+  key: `test-router-client-${prefix}`, // secret-scan-ok -- test fixture
+  accountKind: "subscription",
+  via: {
+    adapter: "cliproxy",
+    connectionProfileId: "cliproxy:default",
+    prefix,
+    ref: `auth-${prefix}`,
+    label: "CLIProxyAPI",
+  },
+});
+
+/** An install's four existing accounts, none with a Use in Arc setting (the Arc lead's proof for #1021). */
+const FOUR_ACCOUNTS = {
+  version: 1,
+  profiles: {
+    "anthropic:key": { type: "api_key", provider: "anthropic", key: "test-anthropic-key" }, // secret-scan-ok
+    "openai-codex:default": {
+      type: "oauth",
+      provider: "openai-codex",
+      access: "test-codex-access", // secret-scan-ok
+      refresh: "test-codex-refresh", // secret-scan-ok
+      expires: Date.parse("2027-12-01T00:00:00.000Z"),
+    },
+    "anthropic:via:cliproxy:a1": VIA("anthropic", "a1"),
+    "google-antigravity:via:cliproxy:a8": VIA("google-antigravity", "a8"),
+  },
+  order: { anthropic: ["anthropic:key", "anthropic:via:cliproxy:a1"] },
+};
 
 describe("an agent's own credential store", () => {
   let agentDir: string;
@@ -89,6 +136,29 @@ describe("an agent's own credential store", () => {
     expect(merged.profiles["anthropic:default"]).toBeDefined();
     expect(accountUse(merged, "kimi:agent", "unattended")?.allowed).toBe(true);
     expect(persist).toHaveBeenCalledWith(agentDir);
+  });
+
+  it("holding four existing accounts, read before its upgrade has run: the three still work, Antigravity alone is off", () => {
+    fs.writeFileSync(path.join(agentDir, "auth-profiles.json"), JSON.stringify(FOUR_ACCOUNTS));
+    // The base: the same accounts as the store held them before any upgrade.
+    const base = structuredClone(FOUR_ACCOUNTS) as unknown as AuthProfileStore;
+    const baseOrder = {
+      anthropic: resolveAuthProfileOrder({ store: base, provider: "anthropic" }),
+      codex: resolveAuthProfileOrder({ store: base, provider: "openai-codex" }),
+    };
+    const persist = vi.fn(async () => undefined);
+    setUnmarkedAgentStoreHook((params) => upgradeAgentStoreOnFirstRead(params, { persist }));
+    const read = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+    expect(persist).toHaveBeenCalledWith(agentDir);
+    expect(read.arcUse?.["google-antigravity:via:cliproxy:a8"]).toMatchObject({ allowed: false, by: "upgrade" });
+    for (const id of ["anthropic:key", "openai-codex:default", "anthropic:via:cliproxy:a1"]) {
+      expect(accountUsableInArc(read, id)).toBe(true);
+    }
+    expect(accountUsableInArc(read, "google-antigravity:via:cliproxy:a8")).toBe(false);
+    expect(resolveAuthProfileOrder({ store: read, provider: "anthropic" })).toEqual(baseOrder.anthropic);
+    expect(resolveAuthProfileOrder({ store: read, provider: "openai-codex" })).toEqual(baseOrder.codex);
+    expect(baseOrder.anthropic).toContain("anthropic:key");
+    expect(resolveAuthProfileOrder({ store: read, provider: "google-antigravity" })).toEqual([]);
   });
 
   it("leaves a marked store alone", () => {

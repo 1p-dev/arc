@@ -20,6 +20,9 @@ const { recordAccountUsesInStore, accountUseUpgradeNotice, providersOfRemovedAcc
   await import("./account-use-upgrade.js");
 const { accountUse } = await import("./account-use.js");
 const { accountUsableInArc } = await import("./account-use-refusal.js");
+const { storedProfileCanBill } = await import("./routability.js");
+const { registerMachineSignInProvider, unregisterMachineSignInProvider } =
+  await import("../../canon/machine-sign-in.js");
 import type { AuthProfileStore } from "./types.js";
 
 const NOW = Date.parse("2026-12-06T19:00:00.000Z");
@@ -74,20 +77,46 @@ describe("recordAccountUsesInStore", () => {
     expect(held.accountUseSince).toBe(NOW);
   });
 
-  it("keeps unattended work and others' use on for every account that carries them, so nothing running today stops", () => {
+  it("records unattended work on only where the provider's default is off, so nothing running today stops", () => {
     const held = store();
     const recorded = recordAccountUsesInStore(held, NOW);
+    // Every vendor here says `unattended: false`: each account keeps the work it does today, the pay-per-use key too.
     expect(held.unattendedUse?.["vendor-quiet:plan"]).toMatchObject({ allowed: true, by: "upgrade" });
     expect(accountUse(held, "vendor-quiet:plan", "unattended")?.allowed).toBe(true);
-    // The account now off in Arc keeps both too: turned back on, the work it did still runs.
+    expect(held.unattendedUse?.["vendor-set:key"]).toMatchObject({ allowed: true, by: "upgrade" });
+    // The account now off in Arc keeps it too: turned back on, the work it did still runs.
     expect(held.unattendedUse?.["vendor-off:via:cliproxy:a2"]).toMatchObject({ allowed: true, by: "upgrade" });
-    expect(held.othersUse?.["vendor-off:via:cliproxy:a2"]).toMatchObject({ allowed: true, by: "upgrade" });
-    expect(held.othersUse?.["vendor-quiet:plan"]).toMatchObject({ allowed: true, by: "upgrade" });
-    // A sign-in held on a computer carries neither.
+    // A sign-in held on a computer carries none.
     expect(held.unattendedUse?.["vendor-off:node-1"]).toBeUndefined();
-    expect(held.othersUse?.["vendor-off:node-1"]).toBeUndefined();
     expect(recorded?.unattendedRecorded).toBe(3);
-    expect(recorded?.othersRecorded).toBe(3);
+  });
+
+  it("writes nothing where the default is on: no upgrade-written yes an audit could read as consent", () => {
+    const before = store();
+    const held = store();
+    const recorded = recordAccountUsesInStore(held, NOW);
+    // No vendor here defaults others' use off: no on is written. An account the billing facts say can add to a bill
+    // (these unknown vendors fail closed as able to) is recorded off, a restriction; any other is left unset.
+    expect(recorded?.othersRecorded).toBe(0);
+    for (const profileId of ["vendor-off:via:cliproxy:a2", "vendor-quiet:plan"]) {
+      expect(held.othersUse?.[profileId]?.allowed ?? "unset").toBe(
+        storedProfileCanBill(before, profileId) ? false : "unset",
+      );
+      if (!storedProfileCanBill(before, profileId)) {
+        expect(accountUse(held, profileId, "others")).toEqual(accountUse(before, profileId, "others"));
+        expect(accountUse(held, profileId, "others")?.allowed).toBe(true);
+      }
+    }
+  });
+
+  it("says a provider that signs in on computers keeps those, asking the provider, not the stored sign-in", () => {
+    expect(recordAccountUsesInStore(store(), NOW)?.turnedOff[0]?.machineSignIns).toBeUndefined();
+    registerMachineSignInProvider("vendor-off");
+    try {
+      expect(recordAccountUsesInStore(store(), NOW)?.turnedOff[0]?.machineSignIns).toBe(true);
+    } finally {
+      unregisterMachineSignInProvider("vendor-off");
+    }
   });
 
   it("keeps today's places as they are", () => {
@@ -120,10 +149,21 @@ describe("the notice", () => {
       rulesNamingThem: 11,
     });
     expect(message).toBe(
-      "Vendor Off accounts are now off in Arc by default: Vendor Off limits accounts used through apps other than its own. Arc no longer uses D1 (Vendor Off), and 11 routing rules that named it skip it. Vendor Off on your computers isn't affected. Turn an account back on in Admin → Accounts, in its account window.",
+      "Vendor Off accounts are now off in Arc by default: Vendor Off limits accounts used through apps other than its own. Arc no longer uses D1 (Vendor Off), and 11 routing rules that named it skip it. Using Vendor Off's own app on your computers isn't affected. Turn an account back on in Admin → Accounts, in its account window.",
     );
     expect(message).not.toContain("cliproxy:a2");
     expect(accountUseUpgradeNotice({ turnedOff: [], rulesNamingThem: 0 })).toBeUndefined();
+  });
+
+  it("says using their own apps on computers is not affected, for two such providers", () => {
+    const message = accountUseUpgradeNotice({
+      turnedOff: [
+        { profileId: "vendor-a:one", name: "Vendor A", provider: "Vendor A", machineSignIns: true },
+        { profileId: "vendor-b:one", name: "Vendor B", provider: "Vendor B", machineSignIns: true },
+      ],
+      rulesNamingThem: 0,
+    });
+    expect(message).toContain(" Using their own apps on your computers isn't affected. ");
   });
 
   it("counts the rules and the default order cleaned of a removed account", () => {
