@@ -967,7 +967,10 @@ describe("/acp command", () => {
       "refuses a steer that arrives as %s, stamped as the operator's, before it reads the session",
       async (_label, provenance) => {
         mockSteerTarget();
-        const params = createInternalSteerParams({ scopes: [], inputProvenance: { ...provenance, origin: "operator" } });
+        const params = createInternalSteerParams({
+          scopes: [],
+          inputProvenance: { ...provenance, origin: "operator" },
+        });
         const result = await handleAcpCommand(params, true);
         expectDroppedAsNonUserTurn(params, result);
       },
@@ -987,7 +990,10 @@ describe("/acp command", () => {
       "with the sender check taken away, the admin gate still refuses %s stamped as the operator's",
       async (_label, provenance) => {
         mockSteerTarget();
-        const params = createInternalSteerParams({ scopes: [], inputProvenance: { ...provenance, origin: "operator" } });
+        const params = createInternalSteerParams({
+          scopes: [],
+          inputProvenance: { ...provenance, origin: "operator" },
+        });
         params.command.isAuthorizedSender = true;
         const result = await handleAcpCommand(params, true);
         expect(result?.reply?.text).toContain("operator.admin");
