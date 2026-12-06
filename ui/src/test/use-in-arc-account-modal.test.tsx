@@ -314,6 +314,11 @@ describe("Account Detail modal — Use in Arc, capabilities, training, and route
 
     expect(document.querySelector("[data-router-pause-btn]")).toBeNull();
     expect(document.querySelector("[data-router-resume-btn]")).toBeNull();
+    // The router-copy note and its Open Management link stay while Use in Arc is on.
+    expect(document.querySelector("[data-router-copy-use-note]")?.textContent).toContain(
+      "The router can still use this account for other apps.",
+    );
+    expect(document.querySelector("[data-router-copy-open-management]")).toBeTruthy();
 
     // When paused in the router while Use in Arc is on, Resume in router stays visible.
     rerender(

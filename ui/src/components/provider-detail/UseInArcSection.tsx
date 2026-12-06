@@ -193,28 +193,26 @@ export function UseInArcSection({
             ) : null}
           </div>
 
-          {routerCopy && (!isOn || routerCopy.routerPaused) ? (
+          {routerCopy ? (
             <div className="space-y-2 border-t border-border pt-2.5" data-router-copy-use-note>
-              {!isOn ? (
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  The router can still use this account for other apps. Remove it in {routerCopy.routerLabel} to stop that.
-                  {routerCopy.managementHref ? (
-                    <>
-                      {" "}
-                      <a
-                        href={routerCopy.managementHref}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        data-router-copy-open-management
-                        className="inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-2 hover:text-primary"
-                      >
-                        Open Management
-                        <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
-                      </a>
-                    </>
-                  ) : null}
-                </p>
-              ) : null}
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                The router can still use this account for other apps. Remove it in {routerCopy.routerLabel} to stop that.
+                {routerCopy.managementHref ? (
+                  <>
+                    {" "}
+                    <a
+                      href={routerCopy.managementHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      data-router-copy-open-management
+                      className="inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-2 hover:text-primary"
+                    >
+                      Open Management
+                      <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    </a>
+                  </>
+                ) : null}
+              </p>
 
               <div className="flex flex-wrap items-center justify-between gap-2">
                 {routerCopy.routerPaused ? (
