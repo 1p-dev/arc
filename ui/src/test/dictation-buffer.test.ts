@@ -107,7 +107,7 @@ describe("dictation-buffer", () => {
 
   it("cancel removes take text when unedited, but preserves settled/user text when user edited", () => {
     // Case A: unedited take -> Cancel restores exact pre-dictation text.
-    let s = createDictationBuffer("Hello", { start: 5, end: 5 });
+    const s = createDictationBuffer("Hello", { start: 5, end: 5 });
     const f1 = applyDictationFinal(s, "Hello", { start: 5, end: 5 }, "world.");
     const i1 = applyDictationInterim(f1.state, f1.text, f1.selection, "more words");
     const c1 = cancelDictationBuffer(i1.state, i1.text, i1.selection);
