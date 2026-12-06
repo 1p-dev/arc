@@ -1686,7 +1686,11 @@ function sessionGroupMemberIndexKey(scopeKey: string, memberKey: string, include
   return `${scopeKey}\0${memberKey}\0${includeTrashed ? "1" : "0"}`;
 }
 
-function unindexCacheEntryMembers(cache: SessionGroupCacheState, cacheKey: string, entry: SessionGroupCacheEntry): void {
+function unindexCacheEntryMembers(
+  cache: SessionGroupCacheState,
+  cacheKey: string,
+  entry: SessionGroupCacheEntry,
+): void {
   if (entry.isolated || !entry.memberKeys) {
     return;
   }
@@ -1769,10 +1773,7 @@ function projectSessionGroupForActiveKey(
  * loaded `store`, `misses`, and `runIndex` when a cold walk follows so the
  * subagent run index is still built at most once per walk.
  */
-function resolveSessionGroupRootForCache(params: {
-  cfg: PlayerOneConfig;
-  canonicalActiveKey: string;
-}): {
+function resolveSessionGroupRootForCache(params: { cfg: PlayerOneConfig; canonicalActiveKey: string }): {
   rootKey: string;
   runIndex: ReturnType<typeof getSubagentRunRelationshipIndex>;
   store: Record<string, SessionEntry>;
@@ -1961,10 +1962,7 @@ export async function loadSessionGroupCooperatively(
     }
     return await runCooperativeWalk(sessionKey, isolatedCacheKey, true, false);
   }
-  if (
-    canonicalActiveKey === rootKey ||
-    sharedResult.members.some((member) => member.key === canonicalActiveKey)
-  ) {
+  if (canonicalActiveKey === rootKey || sharedResult.members.some((member) => member.key === canonicalActiveKey)) {
     return projectSessionGroupForActiveKey(sharedResult, canonicalActiveKey);
   }
   // Trashed activeKey queried on a cold cache: the shared root entry stays clean,
