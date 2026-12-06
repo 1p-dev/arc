@@ -2,7 +2,7 @@
 // attach + voice controls, draft persistence, and the composer form itself.
 
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type MutableRefObject, type ReactNode } from "react";
-import { ArrowUp, Camera, ClipboardList, FileText, Loader2, Mic, Paperclip, PencilLine, Phone, SlidersHorizontal, Speech, Square, X } from "lucide-react";
+import { ArrowUp, AudioLines, Camera, ClipboardList, FileText, Loader2, Mic, Paperclip, PauseCircle, PencilLine, Phone, Settings2, SlidersHorizontal, Speech, Square, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { ComposerPrimitive, AttachmentPrimitive } from "@assistant-ui/react";
@@ -35,6 +35,10 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useSurface } from "@/hooks/use-surface";
 import { SlashCommandPalette } from "@/components/chat/SlashCommandPalette";
 import { AudioRecorder } from "@/components/chat/AudioRecorder";
+import { VoiceRecordingOptions } from "@/components/chat/VoiceRecordingOptions";
+import { DictationMicButton, DictationVuPill } from "@/components/chat/DictationControls";
+import { useLiveDictation } from "@/hooks/useLiveDictation";
+import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { ApiKeyExposureWarningDialog } from "@/components/chat/ApiKeyExposureWarning";
 import { ComposerActionTooltip } from "@/components/chat/ComposerActionTooltip";
 import { FreshHoverIntentBoundary } from "@/components/ui/fresh-hover-intent-boundary";
@@ -46,7 +50,7 @@ import { formatVoiceShortcut, voiceShortcutActionForPhase, type VoiceShortcut } 
 import { useApiKeyExposureWarning } from "@/hooks/useApiKeyExposureWarning";
 import { useSpeakBackMode } from "@/hooks/useSpeakBackMode";
 import { useAudioRecording } from "@/contexts/AudioRecordingContext";
-import { useVoiceSettings } from "@/contexts/VoiceSettingsContext";
+import { useVoiceSettings, type ComposerMicMode } from "@/contexts/VoiceSettingsContext";
 import { useVoiceEnabled } from "@/gateway/voiceGatewayApi";
 import { describeChatAttachmentUploadError } from "@/lib/chat-attachment-store";
 import {
@@ -920,6 +924,11 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   const setDraftSurfaceRef = useCallback((node: HTMLDivElement | null) => {
     node?.toggleAttribute("inert", recorderOpen);
   }, [recorderOpen]);
+  const gateway = useGateway();
+  const { status: gatewayStatus } = useGatewayStatus();
+  const [voiceOptionsOpen, setVoiceOptionsOpen] = useState(false);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const mirrorRef = useRef<HTMLDivElement | null>(null);
   const audioCtx = useAudioRecording();
   const audioPlaybackEvents = useContext(ChatAudioPlaybackEventsContext);
   const { settings: voiceSettings, update: updateVoiceSettings } = useVoiceSettings();
@@ -932,6 +941,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   const requestApiKeyCheckedSend = apiKeyWarning.requestSend;
   const uploadProgress = useChatUploadProgress();
   const composerIsEmpty = useAuiState((s) => s.composer.isEmpty);
+  const composerText = useAuiState((s) => s.composer.text);
   const isRunning = useAuiState((s) => s.thread.isRunning);
   // Lifted so both the ContextUsageIndicator gauge AND the model picker's
   // "Compaction Needed" row can open the same compact-now confirm dialog.
@@ -944,6 +954,9 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   } = useSpeakBackMode(composerSessionKey, composerAgentName);
   const speakBackPending = speakBackLoading || speakBackUpdating;
   const showComposerVoiceCall = voiceEnabled && !hideVoiceCall;
+  const composerMicMode: ComposerMicMode = voiceSettings.composerMicMode ?? "dictate";
+  const composerMicModeRef = useRef<ComposerMicMode>(composerMicMode);
+  composerMicModeRef.current = composerMicMode;
   const autoSubmitEnabledRef = useRef(voiceSettings.autoSubmitEnabled);
   autoSubmitEnabledRef.current = voiceSettings.autoSubmitEnabled;
   const autoSubmitSensitivityRef = useRef(voiceSettings.autoSubmitSensitivity);
@@ -957,6 +970,10 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   const speakBackPendingRef = useRef(speakBackPending);
   speakBackPendingRef.current = speakBackPending;
   const startRecordingRef = useRef<() => void>(() => {});
+  const startDictationRef = useRef<() => void>(() => {});
+  const stopDictationRef = useRef<() => void>(() => {});
+  const commitDictationForSendRef = useRef<() => void>(() => {});
+  const dictationPhaseRef = useRef<"idle" | "connecting" | "listening" | "stopping">("idle");
   const continueListeningSessionActiveRef = useRef(false);
   const continueListeningPendingRef = useRef(false);
   const finishRecordingRef = useRef<() => void>(() => {});
@@ -984,6 +1001,9 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   // (the trigger reads "Select a model"). Set from the picker's own state below.
   const needsModelSelectionRef = useRef(false);
   const acceptComposerTurn = useCallback((send: () => void) => {
+    if (dictationPhaseRef.current !== "idle") {
+      commitDictationForSendRef.current();
+    }
     const text = aui.composer().getState().text;
     // A slash command (`/model provider/model` itself pins one) is not a turn.
     if (needsModelSelectionRef.current && !text.trimStart().startsWith("/")) {
@@ -996,6 +1016,54 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   const handleSend = useCallback(() => {
     acceptComposerTurn(queueComposerDraft);
   }, [acceptComposerTurn, queueComposerDraft]);
+
+  const liveDictation = useLiveDictation({
+    gateway,
+    gatewayConnected: gatewayStatus === "connected",
+    sessionKey: composerSessionKey ?? undefined,
+    agentId: composerAgentName ?? undefined,
+    inputDeviceId: voiceSettings.recordingInputDeviceId,
+    autoSubmitEnabled: voiceSettings.autoSubmitEnabled,
+    autoSubmitSensitivity: voiceSettings.autoSubmitSensitivity,
+    speakBackPending,
+    getTextAndSelection: () => {
+      const text = aui.composer().getState().text;
+      const el = textareaRef.current;
+      const start = el && typeof el.selectionStart === "number" ? el.selectionStart : text.length;
+      const end = el && typeof el.selectionEnd === "number" ? el.selectionEnd : start;
+      return { text, selection: { start, end } };
+    },
+    setTextAndSelection: (text, selection) => {
+      aui.composer().setText(text);
+      const el = textareaRef.current;
+      if (el && document.activeElement === el) {
+        requestAnimationFrame(() => {
+          try {
+            el.setSelectionRange(selection.start, selection.end);
+          } catch {
+            // Ignore selection errors if textarea blurred.
+          }
+        });
+      }
+    },
+    onSubmitText: handleSend,
+    onTabHiddenStop: () => {
+      // Spend safety: hiding the tab disarms the Continue listening hands-free loop.
+      continueListeningSessionActiveRef.current = false;
+      continueListeningPendingRef.current = false;
+    },
+  });
+  const dictationOpen = liveDictation.state.phase !== "idle";
+  dictationPhaseRef.current = liveDictation.state.phase;
+  startDictationRef.current = () => {
+    void liveDictation.start();
+  };
+  stopDictationRef.current = () => {
+    void liveDictation.stop();
+  };
+  commitDictationForSendRef.current = () => {
+    liveDictation.commitAndStopForSend();
+  };
   const handleCompactSend = useCallback(() => {
     aui.composer().setText("/compact");
     acceptComposerTurn(() => aui.composer().send());
@@ -1081,11 +1149,28 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
     // No scroll-to-bottom on plain typing -- that must not yank the thread down.
     // The jump happens only on an actual send (handleSend), below.
     if (e.nativeEvent.isComposing) return;
+    if (e.key === "Escape" && dictationPhaseRef.current !== "idle") {
+      e.preventDefault();
+      e.stopPropagation();
+      stopDictationRef.current();
+      return;
+    }
     if (e.key === "Enter" && !e.shiftKey && isRunning && !composerIsEmpty) {
       e.preventDefault();
       handleSend();
+      return;
     }
-  }, [isRunning, composerIsEmpty, handleSend]);
+    if (
+      dictationPhaseRef.current !== "idle" &&
+      e.key !== "Enter" &&
+      e.key !== "Shift" &&
+      e.key !== "Control" &&
+      e.key !== "Alt" &&
+      e.key !== "Meta"
+    ) {
+      liveDictation.markUserEditing();
+    }
+  }, [isRunning, composerIsEmpty, handleSend, liveDictation]);
 
   // Losing focus never sends. Putting a phone's keyboard away, tapping or
   // clicking outside the input, or switching app all leave the typed text in
@@ -1220,36 +1305,18 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   const beginRecording = useCallback(async (startOnSpeech: boolean) => {
     // Manual voice messages capture immediately. Continue Listening first
     // enters a visible listening phase and begins capture when speech starts.
-    // The UI reacts to phase changes automatically
+    // The UI reacts to phase changes automatically.
     try {
       const gapDetection = {
         isEnabled: () => autoSubmitEnabledRef.current && !speakBackPendingRef.current,
         onGap: () => finishRecordingRef.current(),
         getSilenceMs: () => getAutoSubmitSilenceMs(autoSubmitSensitivityRef.current),
-        ...(voiceSettings.vadEnabled ? { minimumRms: voiceSettings.vadThreshold } : {}),
       };
-      if (voiceSettings.streamingEnabled) {
-        const chunkMs = Math.max(1, voiceSettings.streamingChunkSec) * 1000;
-        await recorderControls.start({
-          deviceId: voiceSettings.recordingInputDeviceId || undefined,
-          chunkMs,
-          vadThreshold: voiceSettings.vadEnabled ? voiceSettings.vadThreshold : undefined,
-          gapDetection,
-          startOnSpeech: startOnSpeech ? { preRollMs: 500 } : undefined,
-          onChunk: (blob, meta) => {
-            // Fire-and-forget: each chunk uploads + sends as its own message.
-            audioCtx.sendAudioChunk(blob, meta).catch((err) => {
-              toast.error(describeChatAttachmentUploadError(err));
-            });
-          },
-        });
-      } else {
-        await recorderControls.start({
-          deviceId: voiceSettings.recordingInputDeviceId || undefined,
-          gapDetection,
-          startOnSpeech: startOnSpeech ? { preRollMs: 500 } : undefined,
-        });
-      }
+      await recorderControls.start({
+        deviceId: voiceSettings.recordingInputDeviceId || undefined,
+        gapDetection,
+        startOnSpeech: startOnSpeech ? { preRollMs: 500 } : undefined,
+      });
     } catch (err) {
       recorderControls.setIdle();
       const msg = err instanceof DOMException && err.name === "NotAllowedError"
@@ -1260,24 +1327,53 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   }, [
     recorderControls,
     voiceSettings.recordingInputDeviceId,
-    voiceSettings.streamingEnabled,
-    voiceSettings.streamingChunkSec,
-    voiceSettings.vadEnabled,
-    voiceSettings.vadThreshold,
-    audioCtx,
   ]);
-  const handleStartRecording = useCallback(() => {
+  const handleStartVoiceInput = useCallback(() => {
     continueListeningSessionActiveRef.current = continueListeningEnabledRef.current;
-    void beginRecording(false);
-  }, [beginRecording]);
+    if (composerMicModeRef.current === "dictate") {
+      void liveDictation.start();
+    } else {
+      void beginRecording(false);
+    }
+  }, [beginRecording, liveDictation]);
   startRecordingRef.current = () => {
     recorderPhaseRef.current = "warming";
     void beginRecording(true);
   };
 
+  // Spend safety: hiding the tab stops the Continue listening hands-free loop
+  // so neither dictation nor voice notes reopen a paid mic stream in the background.
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (!document.hidden) return;
+      if (continueListeningSessionActiveRef.current) {
+        continueListeningSessionActiveRef.current = false;
+        continueListeningPendingRef.current = false;
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => document.removeEventListener("visibilitychange", handleVisibility);
+  }, []);
+
   useEffect(() => {
     if (!audioPlaybackEvents) return;
     const requestSpeechArmedStart = () => {
+      if (document.hidden) {
+        continueListeningSessionActiveRef.current = false;
+        continueListeningPendingRef.current = false;
+        return;
+      }
+      if (composerMicModeRef.current === "dictate") {
+        if (
+          continueListeningEnabledRef.current &&
+          continueListeningSessionActiveRef.current &&
+          dictationPhaseRef.current === "idle" &&
+          recorderPhaseRef.current === "idle"
+        ) {
+          startDictationRef.current();
+        }
+        return;
+      }
       const action = getContinueListeningReplyAction({
         enabled: continueListeningEnabledRef.current,
         sessionActive: continueListeningSessionActiveRef.current,
@@ -1346,12 +1442,29 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
     updateVoiceSettings({ autoSubmitSensitivity: sensitivity });
   }, [updateVoiceSettings]);
 
+  const handleCancelDictation = useCallback(() => {
+    continueListeningSessionActiveRef.current = false;
+    continueListeningPendingRef.current = false;
+    void liveDictation.cancel();
+  }, [liveDictation]);
+
+  const handleStopDictation = useCallback(() => {
+    continueListeningSessionActiveRef.current = false;
+    continueListeningPendingRef.current = false;
+    void liveDictation.stop();
+  }, [liveDictation]);
+
+  const handleComposerMicModeChange = useCallback((composerMicMode: ComposerMicMode) => {
+    updateVoiceSettings({ composerMicMode });
+  }, [updateVoiceSettings]);
+
   const handleRecordingInputDeviceChange = useCallback((deviceId: string) => {
     updateVoiceSettings({ recordingInputDeviceId: deviceId });
-    // The panel is reachable while recording, so the choice has to reach the
-    // capture in progress -- not just the next one.
+    // The panel is reachable while recording or dictating, so the choice reaches
+    // the capture in progress -- not just the next one.
     recorderControls.setInputDevice(deviceId);
-  }, [recorderControls, updateVoiceSettings]);
+    liveDictation.setInputDevice(deviceId);
+  }, [liveDictation, recorderControls, updateVoiceSettings]);
 
   const handleContinueListeningChange = useCallback((enabled: boolean) => {
     continueListeningEnabledRef.current = enabled;
@@ -1371,9 +1484,8 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   }, [updateVoiceSettings]);
   const voiceShortcut = hideVoiceMessage ? null : voiceSettings.voiceShortcut;
   const voiceShortcutLabel = voiceShortcut ? formatVoiceShortcut(voiceShortcut) : undefined;
-  // One press does what the mouse would: the mic button when nothing is
-  // recording, the send control while something is. The phase ref is read at
-  // press time so a stale closure never starts over a recording in flight.
+  // One press does what the mouse would: starts whichever mode is chosen in
+  // Voice options (Dictate or Voice note), and stops it while active.
   const isComposerEditable = useCallback(
     (element: Element) => composerRef.current?.contains(element) === true,
     [],
@@ -1382,8 +1494,12 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
     shortcut: voiceShortcut,
     isAllowedEditable: isComposerEditable,
     onTrigger: () => {
+      if (dictationPhaseRef.current !== "idle") {
+        stopDictationRef.current();
+        return;
+      }
       const action = voiceShortcutActionForPhase(recorderPhaseRef.current);
-      if (action === "start") handleStartRecording();
+      if (action === "start") handleStartVoiceInput();
       else if (action === "stop") finishRecordingRef.current();
     },
   });
@@ -1416,6 +1532,15 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
     [currentSessionContextPercentage],
   );
   const composerOptions: RowAction[] = [
+    ...(!hideVoiceMessage
+      ? [{
+          key: "voice-options",
+          label: "Voice options",
+          icon: Settings2,
+          hint: composerMicMode === "dictate" ? "Dictate" : "Voice note",
+          onSelect: () => setVoiceOptionsOpen(true),
+        }]
+      : []),
     ...(hideSpeakBack
       ? []
       : [{
@@ -1432,7 +1557,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
       label: "Context & Compact",
       icon: ContextIcon,
       hint: "Review before compacting",
-      separatorBefore: !hideSpeakBack,
+      separatorBefore: !hideSpeakBack || !hideVoiceMessage,
       onSelect: () => setCompactConfirmOpen(true),
     },
   ];
@@ -1461,17 +1586,21 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
         {!hideVoiceMessage && (
         <button
           type="button"
-          onClick={handleStartRecording}
-          disabled={recorderState.phase === "warming"}
+          onClick={handleStartVoiceInput}
+          disabled={recorderState.phase === "warming" || liveDictation.state.phase === "connecting"}
           className="flex flex-col items-center gap-2 text-muted-foreground active:scale-95 transition-transform disabled:opacity-60"
-          aria-label="Record a voice message"
+          aria-label={composerMicMode === "dictate" ? "Dictate a message" : "Record a voice message"}
         >
           <span className="flex h-[68px] w-[68px] items-center justify-center rounded-full bg-[hsl(var(--brand-icon)/0.1)] text-[hsl(var(--brand-icon))]">
-            {recorderState.phase === "warming"
+            {recorderState.phase === "warming" || liveDictation.state.phase === "connecting"
               ? <Loader2 className="h-7 w-7 animate-spin" />
-              : <Mic className="h-7 w-7" />}
+              : composerMicMode === "dictate"
+                ? <Mic className="h-7 w-7" />
+                : <AudioLines className="h-7 w-7" />}
           </span>
-          <span className="text-[11px] font-medium">Voice message</span>
+          <span className="text-[11px] font-medium">
+            {composerMicMode === "dictate" ? "Dictate" : "Voice note"}
+          </span>
         </button>
         )}
         {showComposerVoiceCall && onVoiceCall && (
@@ -1519,6 +1648,29 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
       {homeQuickActionsSlot && homeQuickActionsRow
         ? createPortal(homeQuickActionsRow, homeQuickActionsSlot)
         : homeQuickActionsRow}
+      {!hideVoiceMessage ? (
+        <VoiceRecordingOptions
+          open={voiceOptionsOpen}
+          hideTrigger
+          onOpenChange={setVoiceOptionsOpen}
+          composerMicMode={composerMicMode}
+          onComposerMicModeChange={handleComposerMicModeChange}
+          hideSpeakBack={hideSpeakBack}
+          speakBackEnabled={speakBackEnabled}
+          speakBackPending={speakBackPending}
+          onSpeakBackChange={handleSpeakBackChange}
+          continueListeningEnabled={voiceSettings.continueListeningEnabled}
+          onContinueListeningChange={handleContinueListeningChange}
+          autoSubmitEnabled={voiceSettings.autoSubmitEnabled}
+          onAutoSubmitChange={handleAutoSubmitChange}
+          autoSubmitSensitivity={voiceSettings.autoSubmitSensitivity}
+          onAutoSubmitSensitivityChange={handleAutoSubmitSensitivityChange}
+          inputDeviceId={voiceSettings.recordingInputDeviceId}
+          onInputDeviceChange={handleRecordingInputDeviceChange}
+          voiceShortcut={voiceShortcut}
+          onVoiceShortcutChange={handleVoiceShortcutChange}
+        />
+      ) : null}
       <ApiKeyExposureWarningDialog
         warning={apiKeyWarning}
         onReview={() => {
@@ -1654,28 +1806,70 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                   </div>
                 )}
                 <div className={cn("min-w-0 pt-2.5", compact ? "px-1.5" : "px-3")}>
-                  <ComposerTextInput
-                    placeholder={placeholder ?? "Ask anything"}
-                    className="w-full min-w-0 resize-none bg-transparent px-2 py-1 text-base text-foreground placeholder:text-muted-foreground outline-none"
-                    minRows={minRows}
-                    // Cap visible rows before the textarea scrolls internally.
-                    // 16 was too tall -- on a laptop or phone the composer would
-                    // grow into ~half the viewport for a long paste and obscure
-                    // the conversation behind it (no scroll-behind permitted).
-                    // 8 rows keeps the conversation visible and matches the
-                    // composer cap most chat apps settle on; further text
-                    // scrolls inside the textarea itself.
-                    maxRows={8}
-                    // Don't autofocus on mobile -- it pops the OS keyboard every time
-                    // the chat surface mounts (entering chat, or switching back from
-                    // the preview tab), which is intrusive on a phone. Desktop keeps
-                    // autofocus so you can just start typing.
-                    autoFocus={!isMobile}
-                    disabled={recorderOpen}
-                    enterKeyHint="send"
-                    onKeyDown={handleComposerKeyDown}
-                    onPaste={handleComposerPaste}
-                  />
+                  <div className="relative min-w-0">
+                    {liveDictation.state.interimRange && composerText.length > 0 ? (
+                      <div
+                        ref={mirrorRef}
+                        aria-hidden="true"
+                        data-testid="dictation-interim-mirror"
+                        className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap break-words px-2 py-1 text-base leading-6 text-foreground"
+                      >
+                        <span>{composerText.slice(0, liveDictation.state.interimRange.start)}</span>
+                        <span
+                          data-testid="dictation-interim-span"
+                          className="rounded-sm bg-foreground/[0.06] text-muted-foreground underline decoration-dotted underline-offset-4 dark:bg-foreground/[0.09]"
+                        >
+                          {composerText.slice(liveDictation.state.interimRange.start, liveDictation.state.interimRange.end)}
+                        </span>
+                        <span>{composerText.slice(liveDictation.state.interimRange.end)}</span>
+                      </div>
+                    ) : null}
+                    <ComposerTextInput
+                      ref={textareaRef}
+                      placeholder={placeholder ?? "Ask anything"}
+                      className={cn(
+                        "relative w-full min-w-0 resize-none bg-transparent px-2 py-1 text-base leading-6 placeholder:text-muted-foreground outline-none",
+                        liveDictation.state.interimRange ? "text-transparent caret-foreground" : "text-foreground",
+                      )}
+                      minRows={minRows}
+                      // Cap visible rows before the textarea scrolls internally.
+                      // 16 was too tall -- on a laptop or phone the composer would
+                      // grow into ~half the viewport for a long paste and obscure
+                      // the conversation behind it (no scroll-behind permitted).
+                      // 8 rows keeps the conversation visible and matches the
+                      // composer cap most chat apps settle on; further text
+                      // scrolls inside the textarea itself.
+                      maxRows={8}
+                      // Don't autofocus on mobile -- it pops the OS keyboard every time
+                      // the chat surface mounts (entering chat, or switching back from
+                      // the preview tab), which is intrusive on a phone. Desktop keeps
+                      // autofocus so you can just start typing.
+                      autoFocus={!isMobile}
+                      disabled={recorderOpen}
+                      cancelOnEscape={!dictationOpen}
+                      enterKeyHint="send"
+                      onMouseDown={() => {
+                        if (dictationOpen) liveDictation.markUserEditing();
+                      }}
+                      onScroll={(e) => {
+                        if (mirrorRef.current) mirrorRef.current.scrollTop = e.currentTarget.scrollTop;
+                      }}
+                      onKeyDown={handleComposerKeyDown}
+                      onPaste={(e) => {
+                        if (dictationOpen) liveDictation.markUserEditing();
+                        void handleComposerPaste(e);
+                      }}
+                    />
+                  </div>
+                  {dictationOpen && voiceSettings.autoSubmitEnabled && liveDictation.state.autoSendPausedWhileEditing ? (
+                    <div
+                      data-testid="dictation-autosend-paused-hint"
+                      className="flex items-center gap-1.5 px-2 pb-0.5 pt-1 text-xs text-muted-foreground"
+                    >
+                      <PauseCircle className="h-3.5 w-3.5 shrink-0" />
+                      <span>Auto send paused while editing — tap Send when ready</span>
+                    </div>
+                  ) : null}
                 </div>
               </div>
             </div>
@@ -1703,6 +1897,8 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                   onSend={() => void finishRecording()}
                   onCancel={handleRecordingCancel}
                   sendDisabled={speakBackPending}
+                  composerMicMode={composerMicMode}
+                  onComposerMicModeChange={handleComposerMicModeChange}
                   hideSpeakBack={hideSpeakBack}
                   speakBackEnabled={speakBackEnabled}
                   speakBackPending={speakBackPending}
@@ -1777,64 +1973,78 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                   )}
                 </div>
                 <div data-composer-actions className="flex shrink-0 items-center gap-0.5 md:gap-1">
-                  {!hideAttachments && (
-                    <ComposerAddAttachmentButton
-                      onTakePhoto={fileInputs.openCamera}
-                      onChooseFiles={fileInputs.openFiles}
-                      disabled={fileInputs.disabled}
-                    />
-                  )}
-                  {!isMobile && !hideSpeakBack ? (
-                    <SpeakBackButton
-                      enabled={speakBackEnabled}
-                      pending={speakBackPending}
-                      onChange={handleSpeakBackChange}
-                    />
-                  ) : null}
-                  {!hideVoiceMessage && (
-                    <ComposerActionTooltip
-                      icon={<Mic className="h-4 w-4" />}
-                      title="Voice Message"
-                      badge={voiceShortcutLabel}
-                      description="Send a voice message to your agent."
-                    >
-                      <button
-                        type="button"
-                        onClick={handleStartRecording}
-                        aria-label="Record audio"
-                        className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground md:h-8 md:w-8"
-                      >
-                        <Mic className="h-5 w-5 md:h-4 md:w-4" />
-                      </button>
-                    </ComposerActionTooltip>
-                  )}
-                  {showComposerVoiceCall && (
-                    <VoiceCallButton onClick={onVoiceCall} disabled={speakBackEnabled} />
-                  )}
-                  <div className="ml-auto flex items-center gap-0.5 md:ml-0 md:gap-1">
-                    <SendOrCancel onSend={handleSend} />
-                    {isMobile ? (
-                      // The composer's own options, on a sliders icon so a chat page has one ⋮ and it always
-                      // means this chat (mobile shell, section 04); the one sheet on a phone.
-                      <RowActionsDropdown
-                        sheetTitle="Composer options"
-                        items={composerOptions}
-                        align="end"
-                        side="top"
-                        arrow
-                        contentClassName={inSidekickPanel ? "w-56" : "w-60"}
-                        trigger={
-                          <button
-                            type="button"
-                            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                            aria-label="More composer options"
-                          >
-                            <SlidersHorizontal className="h-5 w-5" />
-                          </button>
+                  {dictationOpen ? (
+                    <>
+                      <DictationVuPill
+                        phase={liveDictation.state.phase}
+                        session={liveDictation.state.session}
+                        phone={isMobile}
+                        continueListeningActive={
+                          voiceSettings.continueListeningEnabled && continueListeningSessionActiveRef.current
                         }
+                        sampleLevels={liveDictation.sampleLevels}
+                        onCancel={handleCancelDictation}
+                        onStop={handleStopDictation}
                       />
-                    ) : null}
-                  </div>
+                      <div className="ml-auto flex items-center gap-0.5 md:ml-0 md:gap-1">
+                        <SendOrCancel onSend={handleSend} />
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      {!hideAttachments && (
+                        <ComposerAddAttachmentButton
+                          onTakePhoto={fileInputs.openCamera}
+                          onChooseFiles={fileInputs.openFiles}
+                          disabled={fileInputs.disabled}
+                        />
+                      )}
+                      {!isMobile && !hideSpeakBack ? (
+                        <SpeakBackButton
+                          enabled={speakBackEnabled}
+                          pending={speakBackPending}
+                          onChange={handleSpeakBackChange}
+                        />
+                      ) : null}
+                      {!hideVoiceMessage && (
+                        <DictationMicButton
+                          mode={composerMicMode}
+                          phone={isMobile}
+                          shortcutLabel={voiceShortcutLabel}
+                          optionsOpen={voiceOptionsOpen}
+                          onStart={handleStartVoiceInput}
+                          onOpenOptions={() => setVoiceOptionsOpen(true)}
+                        />
+                      )}
+                      {showComposerVoiceCall && (
+                        <VoiceCallButton onClick={onVoiceCall} disabled={speakBackEnabled} />
+                      )}
+                      <div className="ml-auto flex items-center gap-0.5 md:ml-0 md:gap-1">
+                        <SendOrCancel onSend={handleSend} />
+                        {isMobile ? (
+                          // The composer's own options, on a sliders icon so a chat page has one ⋮ and it always
+                          // means this chat (mobile shell, section 04); the one sheet on a phone.
+                          <RowActionsDropdown
+                            sheetTitle="Composer options"
+                            items={composerOptions}
+                            align="end"
+                            side="top"
+                            arrow
+                            contentClassName={inSidekickPanel ? "w-56" : "w-60"}
+                            trigger={
+                              <button
+                                type="button"
+                                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                                aria-label="More composer options"
+                              >
+                                <SlidersHorizontal className="h-5 w-5" />
+                              </button>
+                            }
+                          />
+                        ) : null}
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
             )}

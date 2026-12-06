@@ -129,4 +129,53 @@ describe("voice settings persistence", () => {
     expect(screen.getByText("Speech to text")).toBeInTheDocument();
     expect(screen.getByText("Text to speech")).toBeInTheDocument();
   });
+
+  it("strips retired streaming and VAD fields cleanly while preserving unrelated saved settings", () => {
+    const savedShortcut = {
+      code: "Backquote",
+      key: "`",
+      ctrl: true,
+      alt: false,
+      shift: false,
+      meta: false,
+    };
+    localStorage.setItem("aa:voice-settings", JSON.stringify({
+      sttLanguage: "fr",
+      ttsSpeed: 1.15,
+      autoSubmitEnabled: true,
+      autoSubmitSensitivity: "patient",
+      continueListeningEnabled: true,
+      recordingInputDeviceId: "usb-mic-42",
+      voiceShortcut: savedShortcut,
+      streamingEnabled: true,
+      streamingChunkSec: 7,
+      vadEnabled: true,
+      vadThreshold: 0.08,
+    }));
+
+    render(
+      <VoiceSettingsProvider>
+        <SettingsProbe />
+      </VoiceSettingsProvider>,
+    );
+
+    const settings = JSON.parse(screen.getByLabelText("Saved voice settings").textContent ?? "{}");
+    const stored = JSON.parse(localStorage.getItem("aa:voice-settings") ?? "{}");
+
+    for (const retiredKey of ["streamingEnabled", "streamingChunkSec", "vadEnabled", "vadThreshold"]) {
+      expect(settings).not.toHaveProperty(retiredKey);
+      expect(stored).not.toHaveProperty(retiredKey);
+    }
+
+    expect(settings.composerMicMode).toBe("dictate");
+    expect(settings.sttLanguage).toBe("fr");
+    expect(settings.ttsSpeed).toBe(1.15);
+    expect(settings.autoSubmitEnabled).toBe(true);
+    expect(settings.autoSubmitSensitivity).toBe("patient");
+    expect(settings.continueListeningEnabled).toBe(true);
+    expect(settings.recordingInputDeviceId).toBe("usb-mic-42");
+    expect(settings.voiceShortcut).toEqual(savedShortcut);
+    expect(screen.queryByText("Advanced")).not.toBeInTheDocument();
+    expect(screen.queryByText("Stream mic in chunks")).not.toBeInTheDocument();
+  });
 });

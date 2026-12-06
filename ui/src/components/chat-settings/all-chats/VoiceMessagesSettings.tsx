@@ -47,6 +47,8 @@ export function VoiceMessagesSettings({
       </p>
       <VoiceOptionsBody
         layout="rows"
+        composerMicMode={settings.composerMicMode}
+        onComposerMicModeChange={(composerMicMode) => update({ composerMicMode })}
         hideSpeakBack={!speakBackHere}
         speakBackEnabled={speakBack.enabled}
         speakBackPending={speakBack.loading || speakBack.updating}

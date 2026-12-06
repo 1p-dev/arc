@@ -36,6 +36,7 @@ const INSTANCE_EVENTS = [
   "apps.changed",
   "shares.changed",
   "voice.config.changed",
+  "voice.dictation.event",
   "teams.changed",
   "presence",
   "talk.mode",
