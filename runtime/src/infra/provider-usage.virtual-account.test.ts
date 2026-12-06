@@ -508,6 +508,66 @@ describe("provider-usage via virtual account delegation", () => {
     });
   });
 
+  it("makes no usage read for an account the router reports switched off, whatever its type, and reads the rest", async () => {
+    mocks.usageKey.mockResolvedValue({
+      ok: true,
+      secret: MANAGEMENT_KEY, // secret-scan-ok: inert fixture
+      routerRoot: "https://router.example.test",
+    });
+    const via = (prefix: string) => ({
+      adapter: "cliproxy",
+      connectionProfileId: "cliproxy:default",
+      prefix,
+      ref: `ref-${prefix}`,
+      label: "CLIProxyAPI",
+    });
+    replaceRuntimeAuthProfileStoreSnapshots([
+      {
+        store: {
+          version: 1,
+          profiles: {
+            "cliproxy:default": { type: "api_key", provider: "cliproxy", key: ROUTER_CLIENT_KEY },
+            "google-antigravity:via:cliproxy:a2": makeVirtualProfile({
+              provider: "google-antigravity",
+              display: { status: "disabled_upstream" },
+              via: via("a2"),
+            }),
+            "openai-codex:via:cliproxy:a6": makeVirtualProfile({
+              provider: "openai-codex",
+              display: { status: "disabled_upstream" },
+              via: via("a6"),
+            }),
+            "anthropic:via:cliproxy:a1": makeVirtualProfile({ via: via("a1") }),
+          },
+        } as AuthProfileStore,
+      },
+    ]);
+    const read: string[] = [];
+    registerVirtualAccountAdapter(
+      makeStubAdapter(async (conn, account) => {
+        read.push(account.prefix);
+        return {
+          provider: conn.upstreamProvider ?? "cliproxy",
+          displayName: "router account",
+          windows: [{ label: "Week", usedPercent: 12 }],
+        };
+      }),
+    );
+
+    const summary = await loadProviderUsageSummary({
+      providers: ["google-antigravity", "openai-codex", "anthropic"],
+      config: {},
+      now: Date.parse("2026-12-06T15:45:00Z"),
+    });
+
+    expect(read).toEqual(["a1"]);
+    const byProfile = new Map(summary.providers.map((p) => [p.profileId, p]));
+    for (const paused of ["google-antigravity:via:cliproxy:a2", "openai-codex:via:cliproxy:a6"]) {
+      expect(byProfile.get(paused)).toMatchObject({ status: "disabled", error: "Disabled in CLIProxyAPI", windows: [] });
+    }
+    expect(byProfile.get("anthropic:via:cliproxy:a1")?.windows).toEqual([{ label: "Week", usedPercent: 12 }]);
+  });
+
   it("stamps viaRef onto virtual snapshots and clears cached plan/windows when viaRef changes on the same profileId (P1-1)", async () => {
     const t0 = Date.parse("2026-12-04T10:00:00Z");
     const orchestrator = new ProviderUsageOrchestrator();

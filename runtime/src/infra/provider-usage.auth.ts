@@ -95,6 +95,11 @@ export type ProviderAuth = {
     upstreamProvider: string;
     accountKind: AccountKind;
     planHint?: string;
+    /**
+     * The router reports this account switched off (`display.status: "disabled_upstream"`, any account type): the
+     * orchestrator makes no read, since one would still have the router call the vendor with the account's sign-in.
+     */
+    pausedInRouter?: true;
   };
 };
 
@@ -487,6 +492,7 @@ export async function resolveVirtualAccountUsageAuthForProfile(params: {
         upstreamProvider: cred.provider,
         accountKind: cred.accountKind,
         ...(planLabel ? { planHint: planLabel } : {}),
+        ...(cred.display?.status === "disabled_upstream" ? { pausedInRouter: true as const } : {}),
       },
     };
   }
