@@ -377,6 +377,48 @@ describe("a harness's pool as the Admin Harnesses page reads it", () => {
     );
   });
 
+  it("reads each computer's sign-in state as its Accounts row does, not as signed out (Use in Arc 03 row 12)", async () => {
+    const machine = (nodeId: string, status: string) => ({
+      type: "machine",
+      provider: "google-antigravity",
+      nodeId,
+      status,
+      statusAt: NOW - 10_000,
+    });
+    const agyStore = (): AuthProfileStore =>
+      ({
+        version: 1,
+        profiles: {
+          "google-antigravity:node-pc": machine("node-pc", "signed-in"),
+          "google-antigravity:node-dev": machine("node-dev", "signed-in"),
+          "google-antigravity:node-old": machine("node-old", "expired"),
+          "google-antigravity:node-off": machine("node-off", "signed-in"),
+        },
+        usageStats: { "google-antigravity:node-dev": { usageCooldownUntil: NOW + HOUR } },
+        operatorDisabled: { "google-antigravity:node-off": { setAt: NOW - HOUR } },
+      }) as unknown as AuthProfileStore;
+    const view = await readHarnessPoolView(
+      "antigravity",
+      deps({
+        store: agyStore,
+        sessions: async () => [],
+        readList: (harness, s) =>
+          harnessPoolList({
+            harness,
+            record,
+            store: s,
+            familyHarnessesOf: (p) => (p === "google-antigravity" ? ["antigravity"] : []),
+          }),
+      }),
+    );
+
+    const byId = new Map(view.list.map((entry) => [entry.profileId, entry]));
+    expect(byId.get("google-antigravity:node-pc")).toMatchObject({ state: "ready", served: true });
+    expect(byId.get("google-antigravity:node-dev")).toMatchObject({ state: "cooling", restingUntil: NOW + HOUR });
+    expect(byId.get("google-antigravity:node-old")?.state).toBe("signed-out");
+    expect(byId.get("google-antigravity:node-off")?.state).toBe("parked");
+  });
+
   it("skips auto-migration and omits Default Pool when readRecordStrict reports malformed or unavailable (Fable P2)", async () => {
     for (const status of ["malformed", "unavailable"] as const) {
       const view = await readHarnessPoolView(
