@@ -71,8 +71,8 @@ import {
   type SnapshotEvidenceSource,
   type VirtualAccountMigrationResult,
 } from "./migrate-virtual-accounts.js";
-import { retireRouterLeftovers } from "./router-leftovers.js";
 import { writeNewAccountPlacements } from "./routability.js";
+import { retireRouterLeftovers } from "./router-leftovers.js";
 import { ensureAuthProfileStore, loadAuthProfileStoreForAgent, updateAuthProfileStoreWithLock } from "./store.js";
 import type { ApiKeyCredential, AuthProfileCredential, AuthProfileStore, VirtualAccountCredential } from "./types.js";
 import { isVirtualAccountCredential, parseAccountKind } from "./virtual-account-fields.js";

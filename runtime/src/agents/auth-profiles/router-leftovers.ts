@@ -212,7 +212,8 @@ export async function retireRouterLeftovers(deps: RetireRouterLeftoversDeps = {}
     );
 
     let providerOrder = false;
-    const migrationDone = routingReadable && (deps.migrationDone ?? (() => Boolean(readVirtualAccountMigrationMarker())))();
+    const migrationDone =
+      routingReadable && (deps.migrationDone ?? (() => Boolean(readVirtualAccountMigrationMarker())))();
     if (
       routingReadable &&
       (deps.readProviderOrder ?? (() => readRoutingTable().providerOrder ?? []))().includes(ROUTER_PROVIDER) &&

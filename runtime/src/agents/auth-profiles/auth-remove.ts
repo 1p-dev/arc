@@ -43,10 +43,10 @@ import {
   virtualAccountProfilesOf,
 } from "./adapter-sync.js";
 import { findLegacyConfigFiles, flushAuthCaches } from "./auth-config-patch.js";
+import { removeProfileReferencesFromConfig } from "./config-profile-references.js";
 import { listAgentDirs } from "./onboard-status.js";
 import { deleteAuthProfile } from "./profiles.js";
 import { loadAuthProfileStoreForAgent, repairAuthProfileStoreReferences } from "./store.js";
-import { removeProfileReferencesFromConfig } from "./config-profile-references.js";
 import { isAuthSingleStore } from "./symlinks.js";
 
 /** Why a router's derived account can't be removed on its own. */
