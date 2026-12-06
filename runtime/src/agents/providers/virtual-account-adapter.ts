@@ -280,6 +280,16 @@ export type AdapterConnectionHealth =
       detail?: string;
     };
 
+/** Outcome of `VirtualAccountAdapter.setPausedInRouter`. */
+export type VirtualAccountRouterPauseResult = {
+  /** True when the router now holds the account as asked (or already did). */
+  ok: boolean;
+  /** What the router reports for the account after the call; absent when it could not be read. */
+  pausedInRouter?: boolean;
+  /** Plain human note on why it did not happen. Never carries a key. */
+  note?: string;
+};
+
 /** Options for explicit operator `VirtualAccountAdapter.clearCooldown`. */
 export type VirtualAccountClearCooldownOptions = {
   /** Operator explicitly confirmed clearing cooldown on a shared or remote router. */
@@ -339,6 +349,16 @@ export interface VirtualAccountAdapter {
     account: VirtualAccountVia,
     options?: VirtualAccountClearCooldownOptions,
   ): Promise<VirtualAccountClearCooldownResult>;
+  /**
+   * Switch one account off (`paused: true`) or back on in the router itself, for every app that uses the router (Use in
+   * Arc 03 row 15). Only on the operator's own action or an agent's confirmed card, and only while Arc does not use
+   * the account; NEVER called in background sync, routing, upgrades or automatic loops.
+   */
+  setPausedInRouter?(
+    conn: AdapterConnectionContext,
+    account: VirtualAccountVia,
+    paused: boolean,
+  ): Promise<VirtualAccountRouterPauseResult>;
   /** Optional filter to drop adapter-specific per-account prefixed copies from a raw `/models` listing. */
   filterDiscoveredModels?<T extends { id: string }>(rows: readonly T[]): T[];
   onDisconnect?(conn: AdapterConnectionContext): Promise<void>;

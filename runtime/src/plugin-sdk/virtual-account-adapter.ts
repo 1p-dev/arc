@@ -36,6 +36,7 @@ export {
   type VirtualAccountFailureTrace,
   type VirtualAccountFields,
   type VirtualAccountModelEffort,
+  type VirtualAccountRouterPauseResult,
   type VirtualAccountSnapshot,
   type VirtualAccountVia,
 } from "../agents/providers/virtual-account-adapter.js";
