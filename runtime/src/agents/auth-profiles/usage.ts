@@ -41,6 +41,7 @@ export const __testing = {
 
 const FAILURE_REASON_PRIORITY: AuthProfileFailureReason[] = [
   "auth_permanent",
+  "suspended",
   "auth",
   "billing",
   "format",
@@ -893,7 +894,7 @@ function computeNextProfileUsageStats(params: {
     lastFailureAt: params.now,
   };
 
-  if (params.reason === "billing" || params.reason === "auth_permanent") {
+  if (params.reason === "billing" || params.reason === "auth_permanent" || params.reason === "suspended") {
     const billingCount = failureCounts[params.reason] ?? 1;
     const backoffMs = calculateAuthProfileBillingDisableMsWithConfig({
       errorCount: billingCount,
@@ -1094,6 +1095,20 @@ export async function clearAuthProfileCooldown(params: {
       modelCooldowns: undefined,
     }),
   );
+}
+
+/**
+ * Lift a `suspended` failure disable in place, on the store being written. The vendor's suspension is not
+ * Arc's to time out: when the account's router reports it active again (an appeal won, or the operator
+ * switched it back on in the router), the account is usable at once, with no cooldowns.clear. Leaves every
+ * other reason, and the usage cooldown, alone. Returns true when it changed the store.
+ */
+export function liftVendorSuspensionDisable(store: AuthProfileStore, profileId: string): boolean {
+  if (store.usageStats?.[profileId]?.disabledReason !== "suspended") {
+    return false;
+  }
+  updateUsageStatsEntry(store, profileId, (existing) => resetUsageStats(existing));
+  return true;
 }
 
 /**

@@ -118,6 +118,7 @@ const STICKY_FALLBACK_REASONS: ReadonlySet<string> = new Set([
   "billing",
   "auth",
   "auth_permanent",
+  "suspended",
   // The most durable failure of all: the model cannot serve this account at
   // all (unknown id, or a region/account gate like xAI's grok 403). Region
   // 403s classified as "auth" (sticky) until 2026-07-10; the reclassification

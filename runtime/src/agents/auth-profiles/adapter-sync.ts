@@ -72,6 +72,7 @@ import {
   type VirtualAccountMigrationResult,
 } from "./migrate-virtual-accounts.js";
 import { writeNewAccountPlacements } from "./routability.js";
+import { liftVendorSuspensionDisable } from "./usage.js";
 import { ensureAuthProfileStore, loadAuthProfileStoreForAgent, updateAuthProfileStoreWithLock } from "./store.js";
 import type { ApiKeyCredential, AuthProfileCredential, AuthProfileStore, VirtualAccountCredential } from "./types.js";
 import { isVirtualAccountCredential, parseAccountKind } from "./virtual-account-fields.js";
@@ -623,6 +624,7 @@ export function applyAdapterAccountsToStore(
     }
   }
 
+  let suspensionLifted = false;
   // 2b. Write every planned profile and restore ref-keyed state (or enroll fresh with holdBillingUses).
   for (const item of planned) {
     if (item.kind === "add") {
@@ -645,6 +647,13 @@ export function applyAdapterAccountsToStore(
     } else if (!sameVirtualCredential(item.prevCred, item.mergedCred)) {
       store.profiles[item.targetProfileId] = item.mergedCred;
       result.updated.push(item.targetProfileId);
+    }
+
+    // The router says the account serves again: a vendor suspension Arc recorded is over (appeal won, or the
+    // operator re-enabled it in the router). Lift it here rather than leave it to time out or a manual clear.
+    if (item.nextCred.display?.status === "active" && liftVendorSuspensionDisable(store, item.targetProfileId)) {
+      suspensionLifted = true;
+      log.info(`${adapterId}: vendor suspension lifted, the router reports ${item.targetProfileId} active`);
     }
 
     // Never prune operator kind switches on a 0-model snapshot (temporarily not serving).
@@ -694,6 +703,7 @@ export function applyAdapterAccountsToStore(
     result.added.length > 0 ||
     result.updated.length > 0 ||
     result.removed.length > 0 ||
+    suspensionLifted ||
     prunedPlaces ||
     result.unpinnedDefaultOff;
   return result;

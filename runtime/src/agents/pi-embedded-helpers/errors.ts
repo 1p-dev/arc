@@ -28,8 +28,10 @@ import {
   isRevokedAuthTokenErrorMessage,
   isTimeoutErrorMessage,
   isTransientProviderLimitMessage,
+  isVendorSuspensionErrorMessage,
   matchesFormatErrorPattern,
 } from "./failover-matches.js";
+import { parseVendorSuspension } from "../providers/virtual-account-adapter.js";
 import type { FailoverReason } from "./types.js";
 
 export {
@@ -42,6 +44,7 @@ export {
   isRevokedAuthTokenErrorMessage,
   isTimeoutErrorMessage,
   isTransientProviderLimitMessage,
+  isVendorSuspensionErrorMessage,
 } from "./failover-matches.js";
 
 const log = createSubsystemLogger("errors");
@@ -156,6 +159,17 @@ export function formatAuthenticationErrorMessage(provider?: string): string {
  * running. Canon doctrine (canon/availability.ts): "Signed out" copy is
  * earned by terminal evidence alone.
  */
+/**
+ * The vendor suspended the account (a `suspended` verdict). Never "reconnect":
+ * the sign-in works and a new one would be suspended too. The appeal link is
+ * named only when the vendor gave one and it passed `safeVendorAppealUrl`.
+ */
+export function formatVendorSuspensionMessage(provider?: string, appealUrl?: string): string {
+  const providerName = provider?.trim() || "The provider";
+  const appeal = appealUrl ? ` The account owner can appeal at ${appealUrl}.` : " The account owner can appeal with the provider.";
+  return `${providerName} suspended this account, so reconnecting will not help.${appeal} Arc keeps using your other accounts.`;
+}
+
 export function formatTransientAuthErrorMessage(provider?: string): string {
   const providerName = provider?.trim();
   return providerName
@@ -657,6 +671,9 @@ export function classifyFailoverReasonFromHttpStatus(
     if (message && isBillingErrorMessage(message)) {
       return "billing";
     }
+    if (message && isVendorSuspensionErrorMessage(message)) {
+      return "suspended";
+    }
     if (message && isAuthPermanentErrorMessage(message)) {
       return "auth_permanent";
     }
@@ -852,6 +869,11 @@ export function formatAssistantErrorText(
     const model = opts?.model ?? msg.model;
     const modelRef = provider && model ? `${provider}/${model}` : model || "The selected model";
     return `${modelRef} is not available. Choose another model under Admin → Routing & Models.`;
+  }
+
+  const suspension = parseVendorSuspension(raw);
+  if (suspension) {
+    return formatVendorSuspensionMessage(opts?.provider ?? msg.provider, suspension.appealUrl);
   }
 
   if (isAuthErrorMessage(raw)) {
@@ -1246,6 +1268,9 @@ export function classifyFailoverReason(raw: string): FailoverReason | null {
   // that provider errors like {"type":"api_error","message":"invalid api key"}
   // are classified as "auth" rather than "timeout". (Billing is handled earlier,
   // above the rate-limit match.)
+  if (isVendorSuspensionErrorMessage(raw)) {
+    return "suspended";
+  }
   if (isAuthPermanentErrorMessage(raw)) {
     return "auth_permanent";
   }

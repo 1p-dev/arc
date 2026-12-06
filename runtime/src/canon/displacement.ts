@@ -214,6 +214,9 @@ export function describeTraceReason(
       return "signed out on every usable account, needs reconnecting";
     case "auth_permanent":
       return "every usable account was rejected, needs reconnecting";
+    // The vendor refuses the service, the sign-in is fine: reconnecting cannot help.
+    case "suspended":
+      return "suspended by the provider, the account owner can appeal";
     case "session_expired":
       return "session expired on every usable account, needs signing in again";
     case "no_usable_account":
@@ -297,6 +300,8 @@ function describeSelectedModelReason(
       return "Selected model signed out on every usable account";
     case "auth_permanent":
       return "Selected model rejected on every usable account";
+    case "suspended":
+      return "Selected model's account is suspended by the provider";
     case "session_expired":
       return "Selected model's session expired on every usable account";
     case "no_usable_account":
@@ -388,7 +393,8 @@ type RemedyKey =
   | "fix_config"
   | "plan_includes"
   | "make_routable"
-  | "make_model_routable";
+  | "make_model_routable"
+  | "appeal";
 
 const REMEDY_TEXT: Record<RemedyKey, string> = {
   add_fallback: "add a fallback under Routes so the chat can continue on another model",
@@ -407,6 +413,7 @@ const REMEDY_TEXT: Record<RemedyKey, string> = {
   plan_includes: "pick another model, or connect an account whose plan includes this one",
   make_routable: "switch Chat on for an account of the provider, in its Used for panel under Admin → Accounts",
   make_model_routable: "switch the model on under Also used automatically, on Admin → Agent Models",
+  appeal: "pick another model; the account owner can appeal the suspension with the provider",
 };
 
 function remedyFor(reason: TraceReason | undefined): RemedyKey | undefined {
@@ -421,6 +428,8 @@ function remedyFor(reason: TraceReason | undefined): RemedyKey | undefined {
     case "auth_permanent":
     case "session_expired":
       return "reconnect";
+    case "suspended":
+      return "appeal";
     case "billing":
       return "billing";
     case "rate_limit":

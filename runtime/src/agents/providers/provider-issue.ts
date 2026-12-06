@@ -112,6 +112,16 @@ function genericProviderIssue(context: ProviderIssueContext): ProviderIssue {
         ...credentialAction,
         attention: true,
       };
+    case "suspended":
+      return {
+        reason: context.reason,
+        severity: "error",
+        title: `${label} suspended this account`,
+        message: `${label} refuses service on this account, so reconnecting will not help. The account owner can appeal with ${label}; until then Arc uses your other accounts.`,
+        action: "appeal",
+        actionLabel: `Appeal with ${label}`,
+        attention: true,
+      };
     case "billing":
       return {
         reason: context.reason,
