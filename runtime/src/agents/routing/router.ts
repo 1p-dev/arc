@@ -2534,9 +2534,7 @@ function resolutionFacts(cfg: PlayerOneConfig, compiled: CompiledRoutes, activeP
         operatorProviders.add(normalized);
       }
       providersWithProfilesMemo = operatorProviders;
-      managedOnlyProvidersMemo = new Set(
-        [...managedProviders].filter((provider) => !operatorProviders.has(provider)),
-      );
+      managedOnlyProvidersMemo = new Set([...managedProviders].filter((provider) => !operatorProviders.has(provider)));
     }
     if (profileId) {
       const pinnedCred = store.profiles[profileId];
