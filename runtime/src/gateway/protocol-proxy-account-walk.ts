@@ -12,6 +12,7 @@ import { classifyFailoverReasonFromHttpStatus } from "../agents/pi-embedded-help
 import { normalizeProviderId, normalizeProviderIdForAuth } from "../agents/provider-id.js";
 import { resolveOutboundTransport, type ResolvedVirtualTransport } from "../agents/providers/outbound-transport.js";
 import { type SignInTarget, signInDestinationRefusal } from "../agents/providers/sign-in-destination.js";
+import { isVirtualAccountProfileId } from "../agents/providers/virtual-account-adapter.js";
 import { readAccountPool } from "../agents/routing/pools-store.js";
 import type { AvailabilityCaller } from "../canon/availability-verdict.js";
 import { isProviderStatedUsageCooldownActive } from "../canon/availability.js";
@@ -270,6 +271,17 @@ export function createAccountWalk(
       const storedCred = store.profiles[selection.profileId];
       const accountProvider = normalizeProviderId(storedCred?.provider ?? params.provider);
       const isVirtual = isVirtualAccountCredential(storedCred);
+      // A router account id whose credential is not a router account (no via) holds only the router's client
+      // key: never hand it out for a direct send. A direct sign-in stored under such an id stays usable (T-1206).
+      if (
+        !isVirtual &&
+        isVirtualAccountProfileId(selection.profileId) &&
+        storedCred?.type !== "oauth" &&
+        storedCred?.type !== "token"
+      ) {
+        release();
+        continue;
+      }
 
       // Real-upstream virtual accounts (`profile.via`, D-1203 §3): resolve through the single
       // `resolveOutboundTransport` seam, honouring per-model cooldowns and 20 s connectionHealth holds.
