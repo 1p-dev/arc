@@ -37,6 +37,10 @@ export type Refusal = {
   body: string;
   /** Pre-response transport failure on a router connection; skips sibling router accounts without cooling them. */
   routerUnreachable?: true;
+  /** The origin the refused request went to (the router's, for a router account), for the failure log line. */
+  destination?: string;
+  /** The account it went out on, set by the account walk (`protocol-proxy-account-attempts.ts`). */
+  profileId?: string;
 };
 
 /**
