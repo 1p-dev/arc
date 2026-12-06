@@ -268,7 +268,12 @@ describe("a router account id holding a key without via (T-1206)", () => {
       },
       order: { anthropic: ["anthropic:via:cliproxy:a5", "anthropic:via:cliproxy:a9"] },
     } as Partial<AuthProfileStore>);
-    const walk = createAccountWalk({ provider: "anthropic", model: CLAUDE_ROW, store: configured, agentDir: "/test/agent" });
+    const walk = createAccountWalk({
+      provider: "anthropic",
+      model: CLAUDE_ROW,
+      store: configured,
+      agentDir: "/test/agent",
+    });
     expect(await drain(walk)).toEqual(["anthropic:via:cliproxy:a9"]);
   });
 });

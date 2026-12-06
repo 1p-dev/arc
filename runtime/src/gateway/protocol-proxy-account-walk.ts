@@ -5,7 +5,6 @@ import { isVirtualConnectionUnreachable, resolveAuthProfileOrder } from "../agen
 import { selectAuthProfile } from "../agents/auth-profiles/select.js";
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { isVirtualAccountCredential } from "../agents/auth-profiles/virtual-account-fields.js";
-import { isVirtualAccountProfileId } from "../agents/providers/virtual-account-adapter.js";
 import { evaluateAvailability } from "../agents/availability/evaluate.js";
 import { isNonSecretApiKeyMarker } from "../agents/model-auth-markers.js";
 import { resolveApiKeyForProvider } from "../agents/model-auth.js";
@@ -13,6 +12,7 @@ import { classifyFailoverReasonFromHttpStatus } from "../agents/pi-embedded-help
 import { normalizeProviderId, normalizeProviderIdForAuth } from "../agents/provider-id.js";
 import { resolveOutboundTransport, type ResolvedVirtualTransport } from "../agents/providers/outbound-transport.js";
 import { type SignInTarget, signInDestinationRefusal } from "../agents/providers/sign-in-destination.js";
+import { isVirtualAccountProfileId } from "../agents/providers/virtual-account-adapter.js";
 import { readAccountPool } from "../agents/routing/pools-store.js";
 import type { AvailabilityCaller } from "../canon/availability-verdict.js";
 import { isProviderStatedUsageCooldownActive } from "../canon/availability.js";
