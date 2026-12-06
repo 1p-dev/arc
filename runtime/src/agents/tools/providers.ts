@@ -42,7 +42,6 @@ import { modelRoutingKey, type RoutingUnavailableModel } from "./model-routing-s
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 import { raiseTakeOnApprovalCard, TAKE_ON_CARD_BUSY } from "./policy/take-on-card.js";
 import { executeAgentUse } from "./providers-agent-use.js";
-import { executeRouterPause } from "./providers-router-pause.js";
 import { executeConnectRouter } from "./providers-connect-router.js";
 import { executeDisconnect } from "./providers-disconnect.js";
 import { connectWithKeyLinkConfirm, KeyLinkAnswer, type KeyLinkToolContext } from "./providers-key-link.js";
@@ -50,6 +49,7 @@ import { withMachineSignInLine } from "./providers-machine-sign-in.js";
 import { executeNameAdapterAccounts as executeNameRouterAccounts } from "./providers-name-adapter-accounts.js";
 import { executeRetarget } from "./providers-retarget.js";
 import { executeLinkRouterKey } from "./providers-router-key.js";
+import { executeRouterPause } from "./providers-router-pause.js";
 import { withoutAccountEmails } from "./providers-sandbox-emails.js";
 import { executeSetBilling } from "./providers-set-billing.js";
 import { executeSignIn, executeSignInStatus } from "./providers-sign-in.js";
@@ -460,7 +460,10 @@ export function createProvidersTool(ctx?: {
             "set_place / used_for / use_for: the account ('<provider>:<label>', from action=list). clear_cooldown: the exact account to lift, as returned by action=cooldowns (e.g. 'openai-codex:1a2b...'). Clears only that account's cooldown, leaving sibling accounts' backoff intact. test: the account to test, an id from action=list (or a memory account's id). sign_in: a GitHub Copilot account to sign back in ('github-copilot:<label>'); left out, the sign-in adds an account.",
         },
         allowed: { type: "boolean", description: "agent_use: true lets agents use the account." },
-        paused: { type: "boolean", description: "router_pause: true pauses the account in its router, false resumes it." },
+        paused: {
+          type: "boolean",
+          description: "router_pause: true pauses the account in its router, false resumes it.",
+        },
         billing: {
           type: "string",
           enum: ["pay_per_use", "flat_rate", "free", "not_set"],

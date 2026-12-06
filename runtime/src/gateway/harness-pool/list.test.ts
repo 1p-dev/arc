@@ -27,7 +27,13 @@ const routerCopy = (prefix: string) => ({
   accountKind: "subscription",
   servedModels: ["gemini-3-flash"],
   servedKinds: ["chat"],
-  via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix, ref: `ref-${prefix}`, label: "CLIProxyAPI" },
+  via: {
+    adapter: "cliproxy",
+    connectionProfileId: "cliproxy:default",
+    prefix,
+    ref: `ref-${prefix}`,
+    label: "CLIProxyAPI",
+  },
 });
 
 function store(profiles: Record<string, unknown>, extra: Partial<AuthProfileStore> = {}): AuthProfileStore {

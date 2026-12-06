@@ -16,7 +16,13 @@ const routerCopy = (prefix: string, extra: Record<string, unknown> = {}) => ({
   accountKind: "subscription",
   servedModels: ["claude-opus-5-5"],
   servedKinds: ["chat"],
-  via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix, ref: `ref-${prefix}`, label: "CLIProxyAPI" },
+  via: {
+    adapter: "cliproxy",
+    connectionProfileId: "cliproxy:default",
+    prefix,
+    ref: `ref-${prefix}`,
+    label: "CLIProxyAPI",
+  },
   ...extra,
 });
 
@@ -27,7 +33,12 @@ function store(extra: Record<string, unknown> = {}): AuthProfileStore {
       "anthropic:work": { type: "oauth", provider: "anthropic", access: "a", refresh: "r", expires: NOW + 3_600_000 },
       "anthropic:via:cliproxy:a1": routerCopy("a1"),
       "anthropic:via:cliproxy:a2": routerCopy("a2", { display: { status: "disabled_upstream" } }),
-      "google-antigravity:node-pc": { type: "machine", provider: "google-antigravity", nodeId: "node-pc", status: "signed-in" },
+      "google-antigravity:node-pc": {
+        type: "machine",
+        provider: "google-antigravity",
+        nodeId: "node-pc",
+        status: "signed-in",
+      },
     },
     ...extra,
   } as unknown as AuthProfileStore;

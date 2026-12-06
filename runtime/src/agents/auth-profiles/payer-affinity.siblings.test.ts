@@ -27,7 +27,13 @@ function routerCopy(prefix: string, extra: Record<string, unknown> = {}) {
     accountKind: "subscription",
     servedModels: ["claude-opus-5-5"],
     servedKinds: ["chat"],
-    via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix, ref: `ref-${prefix}`, label: "CLIProxyAPI" },
+    via: {
+      adapter: "cliproxy",
+      connectionProfileId: "cliproxy:default",
+      prefix,
+      ref: `ref-${prefix}`,
+      label: "CLIProxyAPI",
+    },
     ...extra,
   };
 }
@@ -65,11 +71,17 @@ describe("sibling rotation never moves a turn onto an account that is off", () =
       A3,
     ]);
     expect(
-      siblings(store({ operatorDisabled: { [A2]: { setAt: NOW - 1, until: NOW + 60_000 } } } as Partial<AuthProfileStore>)),
+      siblings(
+        store({ operatorDisabled: { [A2]: { setAt: NOW - 1, until: NOW + 60_000 } } } as Partial<AuthProfileStore>),
+      ),
     ).toEqual([A1, A3]);
     // A timed turn-off that has run out lets it back in.
     expect(
-      siblings(store({ operatorDisabled: { [A2]: { setAt: NOW - 120_000, until: NOW - 60_000 } } } as Partial<AuthProfileStore>)),
+      siblings(
+        store({
+          operatorDisabled: { [A2]: { setAt: NOW - 120_000, until: NOW - 60_000 } },
+        } as Partial<AuthProfileStore>),
+      ),
     ).toEqual([A1, A2, A3]);
   });
 
@@ -87,13 +99,18 @@ describe("sibling rotation never moves a turn onto an account that is off", () =
         "fixture-no-rotation:via:cliproxy:a2": vendor("a2"),
       },
     } as unknown as AuthProfileStore;
-    const ask = { store: s, provider: "fixture-no-rotation", modelId: "claude-opus-5-5", includeSameConnectionSiblings: true };
+    const ask = {
+      store: s,
+      provider: "fixture-no-rotation",
+      modelId: "claude-opus-5-5",
+      includeSameConnectionSiblings: true,
+    };
     expect(resolvePayerAffinityProfiles({ ...ask, profileId: "fixture-no-rotation:via:cliproxy:a1" })).toEqual([
       "fixture-no-rotation:via:cliproxy:a1",
     ]);
-    expect(resolvePayerAffinityProfilesForSet({ ...ask, profileIds: ["fixture-no-rotation:via:cliproxy:a1"] })).toEqual([
-      "fixture-no-rotation:via:cliproxy:a1",
-    ]);
+    expect(resolvePayerAffinityProfilesForSet({ ...ask, profileIds: ["fixture-no-rotation:via:cliproxy:a1"] })).toEqual(
+      ["fixture-no-rotation:via:cliproxy:a1"],
+    );
   });
 
   it("leaves out a sibling the router has switched off", () => {

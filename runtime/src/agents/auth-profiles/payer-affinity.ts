@@ -7,13 +7,13 @@
  * same-upstream direct account or a different router connection.
  */
 
+import { isOperatorDisableActive } from "../../canon/availability.js";
 import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import type { EffortLevel } from "../../catalog/curated-models.js";
+import { curatedProviderAccount } from "../../catalog/curated-models.js";
 import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { isVirtualAccountProfileId, parseVirtualAccountProfileId } from "../providers/virtual-account-adapter.js";
-import { isOperatorDisableActive } from "../../canon/availability.js";
-import { curatedProviderAccount } from "../../catalog/curated-models.js";
 import { accountUsableInArc } from "./account-use.js";
 import type { AuthProfileStore } from "./types.js";
 import { isVirtualAccountCredential, virtualAccountServesModel } from "./virtual-account-fields.js";

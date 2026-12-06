@@ -121,7 +121,10 @@ describe("pausing a router account in the router itself", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]?.paused).toBe(true);
     expect(calls[0]?.account).toEqual(via);
-    expect(calls[0]?.conn).toMatchObject({ managementToken: MANAGEMENT_KEY, connectionProfileId: via.connectionProfileId });
+    expect(calls[0]?.conn).toMatchObject({
+      managementToken: MANAGEMENT_KEY,
+      connectionProfileId: via.connectionProfileId,
+    });
     // The management fetch is the guard's, not the raw fetch, so a refused key is never retried.
     expect(typeof calls[0]?.conn.managementFetch).toBe("function");
     expect(calls[0]?.conn.managementHeldUntil).toBeTypeOf("function");
@@ -144,10 +147,12 @@ describe("pausing a router account in the router itself", () => {
 
   it("refuses an account that is not behind a router, and one that is not there", async () => {
     const d = deps(store({ arcUse: { "anthropic:work": { allowed: false, by: "operator", at: AT } } }));
-    expect(await setRouterAccountPaused({ profileId: "anthropic:work", paused: true, by: "operator" }, d)).toMatchObject(
-      { ok: false, error: "not_router_account" },
-    );
-    expect(await setRouterAccountPaused({ profileId: "anthropic:gone", paused: true, by: "operator" }, d)).toMatchObject({
+    expect(
+      await setRouterAccountPaused({ profileId: "anthropic:work", paused: true, by: "operator" }, d),
+    ).toMatchObject({ ok: false, error: "not_router_account" });
+    expect(
+      await setRouterAccountPaused({ profileId: "anthropic:gone", paused: true, by: "operator" }, d),
+    ).toMatchObject({
       ok: false,
       error: "unknown_account",
     });
@@ -158,7 +163,11 @@ describe("pausing a router account in the router itself", () => {
     answer = { ok: false, note: "CLIProxyAPI refused the change (HTTP 500)." };
     const d = deps(offInArc());
     const outcome = await setRouterAccountPaused({ profileId: A1, paused: true, by: "operator" }, d);
-    expect(outcome).toEqual({ ok: false, error: "router_refused", message: "CLIProxyAPI refused the change (HTTP 500)." });
+    expect(outcome).toEqual({
+      ok: false,
+      error: "router_refused",
+      message: "CLIProxyAPI refused the change (HTTP 500).",
+    });
     expect(d.recorded).toEqual([]);
   });
 

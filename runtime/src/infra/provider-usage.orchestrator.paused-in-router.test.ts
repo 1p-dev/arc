@@ -153,7 +153,10 @@ describe("ProviderUsageOrchestrator: accounts turned off in Arc (Use in Arc 03 r
       token: "",
       readSkip: "turned_off",
     };
-    const routed: ProviderAuth = { ...routerAccount("anthropic:via:cliproxy:a1", "anthropic", false), readSkip: "turned_off" };
+    const routed: ProviderAuth = {
+      ...routerAccount("anthropic:via:cliproxy:a1", "anthropic", false),
+      readSkip: "turned_off",
+    };
     const read = vi.fn(async (auth: ProviderAuth) => meter(auth, 40));
 
     const summary = await orchestrator.load({ auths: [direct, routed], now: start, read, force: true });

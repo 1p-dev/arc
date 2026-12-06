@@ -761,7 +761,10 @@ export function createCliProxyVirtualAccountAdapter(): VirtualAccountAdapter {
       const managementAuth = conn.managementToken?.trim(); // secret-scan-ok: runtime value from connection context
       const root = resolveCliProxyManagementRoot(resolveManagementRoot(conn));
       if (!managementAuth || !root) {
-        return { ok: false, note: "CLIProxyAPI management key is not linked, so Arc cannot change this account there." };
+        return {
+          ok: false,
+          note: "CLIProxyAPI management key is not linked, so Arc cannot change this account there.",
+        };
       }
       const { fetchFn, heldUntil } = resolveGuardedManagementFetch(conn);
       const recordHold = () => {
@@ -801,7 +804,11 @@ export function createCliProxyVirtualAccountAdapter(): VirtualAccountAdapter {
         }
         const fileName = typeof entry.name === "string" ? entry.name.trim() : "";
         if (!fileName) {
-          return { ok: false, pausedInRouter: entry.disabled === true, note: "CLIProxyAPI gave this account no file name." };
+          return {
+            ok: false,
+            pausedInRouter: entry.disabled === true,
+            note: "CLIProxyAPI gave this account no file name.",
+          };
         }
         const res = await requestCliProxyManagement({
           root,
@@ -822,7 +829,10 @@ export function createCliProxyVirtualAccountAdapter(): VirtualAccountAdapter {
         return { ok: true, pausedInRouter: paused };
       } catch (err) {
         recordHold();
-        return { ok: false, note: `CLIProxyAPI could not be reached: ${err instanceof Error ? err.message : String(err)}` };
+        return {
+          ok: false,
+          note: `CLIProxyAPI could not be reached: ${err instanceof Error ? err.message : String(err)}`,
+        };
       } finally {
         clearTimeout(timer);
       }

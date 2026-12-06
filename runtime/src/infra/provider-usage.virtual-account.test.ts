@@ -39,7 +39,7 @@ vi.mock("../plugins/provider-runtime.js", async (importOriginal) => ({
   resolveRouterManagementUsageSnapshotWithPlugin: mocks.routerSnapshotWithPlugin,
 }));
 
-import { resolveProviderAuths } from "./provider-usage.auth.js";
+import { resolveProviderAuths, resolveVirtualAccountUsageAuthForProfile } from "./provider-usage.auth.js";
 import { loadProviderUsageSummary, resetProviderUsageSummaryCacheForTests } from "./provider-usage.load.js";
 import { ProviderUsageOrchestrator } from "./provider-usage.orchestrator.js";
 
@@ -572,12 +572,7 @@ describe("provider-usage via virtual account delegation", () => {
     expect(byProfile.get("anthropic:via:cliproxy:a1")?.windows).toEqual([{ label: "Week", usedPercent: 12 }]);
   });
 
-  it("makes no usage read for a router account turned off in Arc, and reads its siblings (Use in Arc 03 row 5)", async () => {
-    mocks.usageKey.mockResolvedValue({
-      ok: true,
-      secret: MANAGEMENT_KEY, // secret-scan-ok: inert fixture
-      routerRoot: "https://router.example.test",
-    });
+  it("marks a router account's usage auth with why it may not be read (Use in Arc 03 row 5)", async () => {
     const via = (prefix: string) => ({
       adapter: "cliproxy",
       connectionProfileId: "cliproxy:default",
@@ -585,44 +580,31 @@ describe("provider-usage via virtual account delegation", () => {
       ref: `ref-${prefix}`,
       label: "CLIProxyAPI",
     });
-    replaceRuntimeAuthProfileStoreSnapshots([
-      {
-        store: {
-          version: 1,
-          profiles: {
-            "cliproxy:default": { type: "api_key", provider: "cliproxy", key: ROUTER_CLIENT_KEY },
-            "anthropic:via:cliproxy:a1": makeVirtualProfile({ via: via("a1") }),
-            "anthropic:via:cliproxy:a3": makeVirtualProfile({ via: via("a3") }),
-          },
-          operatorDisabled: { "anthropic:via:cliproxy:a1": { setAt: Date.parse("2026-12-06T15:00:00Z") } },
-        } as AuthProfileStore,
+    // The live store's operatorDisabled and arcUse come from disk over the runtime snapshot, so the builder is given
+    // the store directly here.
+    const store = {
+      version: 1,
+      profiles: {
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", key: ROUTER_CLIENT_KEY },
+        "anthropic:via:cliproxy:a1": makeVirtualProfile({ via: via("a1") }),
+        "anthropic:via:cliproxy:a3": makeVirtualProfile({ via: via("a3") }),
+        "anthropic:via:cliproxy:a4": makeVirtualProfile({ via: via("a4") }),
       },
-    ]);
-    const read: string[] = [];
-    registerVirtualAccountAdapter(
-      makeStubAdapter(async (conn, account) => {
-        read.push(account.prefix);
-        return {
-          provider: conn.upstreamProvider ?? "cliproxy",
-          displayName: "router account",
-          windows: [{ label: "Week", usedPercent: 12 }],
-        };
-      }),
-    );
-
-    const summary = await loadProviderUsageSummary({
-      providers: ["anthropic"],
-      config: {},
-      now: Date.parse("2026-12-06T15:45:00Z"),
+      operatorDisabled: { "anthropic:via:cliproxy:a1": { setAt: Date.parse("2026-12-06T15:00:00Z") } },
+      arcUse: { "anthropic:via:cliproxy:a4": { allowed: false, by: "operator", at: "2026-12-06T15:00:00.000Z" } },
+    } as AuthProfileStore;
+    const resolveManagementKey = async () => ({
+      ok: true as const,
+      secret: MANAGEMENT_KEY, // secret-scan-ok: inert fixture
+      routerRoot: "https://router.example.test",
     });
+    const skipOf = async (profileId: string) =>
+      (await resolveVirtualAccountUsageAuthForProfile({ store, profileId, resolveManagementKey: resolveManagementKey as never }))
+        ?.readSkip;
 
-    expect(read).toEqual(["a3"]);
-    const byProfile = new Map(summary.providers.map((p) => [p.profileId, p]));
-    expect(byProfile.get("anthropic:via:cliproxy:a1")).toMatchObject({
-      status: "disabled",
-      error: "Usage not read: turned off",
-      windows: [],
-    });
+    expect(await skipOf("anthropic:via:cliproxy:a1")).toBe("turned_off");
+    expect(await skipOf("anthropic:via:cliproxy:a3")).toBeUndefined();
+    expect(await skipOf("anthropic:via:cliproxy:a4")).toBe("not_used_in_arc");
   });
 
   it("stamps viaRef onto virtual snapshots and clears cached plan/windows when viaRef changes on the same profileId (P1-1)", async () => {

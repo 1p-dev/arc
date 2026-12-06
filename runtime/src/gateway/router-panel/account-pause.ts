@@ -145,10 +145,7 @@ export async function setRouterAccountPaused(
       message: `${cred.via.label || cred.via.adapter} cannot pause an account from Arc. Do it in the router's own panel.`,
     };
   }
-  const conn = routerAccountManagementConnection(
-    await deps.resolveAuth({ store, profileId }),
-    deps.fetchFn ?? fetch,
-  );
+  const conn = routerAccountManagementConnection(await deps.resolveAuth({ store, profileId }), deps.fetchFn ?? fetch);
   if (!conn) {
     return {
       ok: false,
@@ -168,7 +165,8 @@ export async function setRouterAccountPaused(
   }
   const routerPaused = result.pausedInRouter ?? paused;
   await deps.recordRouterState(profileId, routerPaused);
-  const by = params.by === "operator" ? "by=operator" : `by=agent agent=${params.by.agent} session=${params.by.session}`;
+  const by =
+    params.by === "operator" ? "by=operator" : `by=agent agent=${params.by.agent} session=${params.by.session}`;
   log.info(`evt=${ROUTER_ACCOUNT_PAUSED_EVENT} profile=${profileId} paused=${routerPaused} ${by}`);
   return { ok: true, profileId, routerPaused };
 }
