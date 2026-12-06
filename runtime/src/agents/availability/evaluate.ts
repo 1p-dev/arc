@@ -15,9 +15,8 @@
  *   5. Billing consent (`accountKind` + `ownerBilling` + `accountYes` / `stepOpenAt`).
  */
 
-import { authProfileDisplayName } from "../../canon/account-name.js";
-import { providerAccountSubject } from "../../canon/provider-account-subject.js";
 import { type AccountKind, accountKindOf } from "../../canon/account-kind.js";
+import { authProfileDisplayName } from "../../canon/account-name.js";
 import {
   type AvailabilityAccountInput,
   type AvailabilityQuery,
@@ -32,17 +31,18 @@ import {
 import { billingPhraseOfRow, credentialDrawsPaidExtra, phraseCanBill } from "../../canon/billing-phrase.js";
 import { isModelRefusedByAccount } from "../../canon/model-account-refusal.js";
 import type { ModelSwitch } from "../../canon/model-routability.js";
+import { providerAccountSubject } from "../../canon/provider-account-subject.js";
 import {
   isProviderExtensionInstalled,
   type ProviderExtensionInstalledResolver,
 } from "../../canon/provider-extension-installed.js";
 import { accountUseOf, type RoutingKind } from "../../canon/routing-kinds.js";
 import { curatedProviderBillingFacts } from "../../catalog/curated-models.js";
+import { accountUseRefusal } from "../auth-profiles/account-use.js";
 import {
   evaluateStoredCredentialEligibility,
   isManagedInfrastructureCredential,
 } from "../auth-profiles/credential-state.js";
-import { accountUseRefusal } from "../auth-profiles/account-use.js";
 import { isCredentialExtensionInstalled, missingExtensionHintForCredential } from "../auth-profiles/extension-ready.js";
 import { getActiveModelCooldown } from "../auth-profiles/model-cooldowns.js";
 import { resolveStoredProfileOwnerBilling } from "../auth-profiles/owner-billing-read.js";

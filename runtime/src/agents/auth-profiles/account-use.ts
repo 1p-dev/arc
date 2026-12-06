@@ -30,10 +30,7 @@ import { updateAuthProfileStoreWithLock } from "./store.js";
 import type { AuthProfileCredential, AuthProfileStore } from "./types.js";
 import { isVirtualAccountCredential } from "./virtual-account-fields.js";
 
-type AccountUseStore = Pick<
-  AuthProfileStore,
-  "profiles" | "arcUse" | "agentUse" | "unattendedUse" | "othersUse"
->;
+type AccountUseStore = Pick<AuthProfileStore, "profiles" | "arcUse" | "agentUse" | "unattendedUse" | "othersUse">;
 
 /**
  * Whether a warning the catalogue scopes to `subscription` reaches this account: a sign-in or plan, by canon

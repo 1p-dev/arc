@@ -1,7 +1,6 @@
 import type { RoutableKind } from "../../canon/account-routability.js";
-import { isOperatorDisableActive } from "../../canon/availability.js";
 import type { AvailabilityContext } from "../../canon/availability-verdict.js";
-import { accountUseRefusal } from "./account-use.js";
+import { isOperatorDisableActive } from "../../canon/availability.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { findNormalizedProviderValue, normalizeProviderId, normalizeProviderIdForAuth } from "../model-selection.js";
 import { planRowAccounts } from "../providers/player-one-plan-in-use.js";
@@ -12,6 +11,7 @@ import {
   isHardPoolFenceId,
   readAccountPool,
 } from "../routing/pools-store.js";
+import { accountUseRefusal } from "./account-use.js";
 import { evaluateStoredCredentialEligibility, type AuthCredentialReasonCode } from "./credential-state.js";
 import { isAbsentDirectSubscriptionProfile, isCredentialExtensionInstalled } from "./extension-ready.js";
 import { getActiveModelCooldown, isProfileModelInCooldown } from "./model-cooldowns.js";
@@ -218,9 +218,7 @@ export function resolveAuthProfileOrderForUse(params: AuthProfileOrderParams): {
   const { poolFenced } = fenced;
   // The account's use switches are the operator's last word: an account they refuse leaves the order, a named pin
   // included (Use in Arc, T-1206).
-  const full = fenced.order.filter(
-    (profileId) => !accountUseRefusal(params.store, profileId, params.turnContext),
-  );
+  const full = fenced.order.filter((profileId) => !accountUseRefusal(params.store, profileId, params.turnContext));
   const blockPaidApiSpillover = pinsAbsentDirectSubscription({
     store: params.store,
     providerAuthKey: normalizeProviderIdForAuth(params.provider),

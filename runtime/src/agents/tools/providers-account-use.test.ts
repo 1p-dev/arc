@@ -35,7 +35,13 @@ const STORE: AuthProfileStore = {
   version: 1,
   profiles: {
     "vendor-off:plan": { type: "oauth", provider: "vendor-off", expires: 0 },
-    "vendor-off:node-1": { type: "machine", provider: "vendor-off", nodeId: "node-1", status: "signed-in", statusAt: 1 },
+    "vendor-off:node-1": {
+      type: "machine",
+      provider: "vendor-off",
+      nodeId: "node-1",
+      status: "signed-in",
+      statusAt: 1,
+    },
   },
 };
 const CTX = { sessionKey: "agent:main:main", runId: "run-1", agentId: "main" };

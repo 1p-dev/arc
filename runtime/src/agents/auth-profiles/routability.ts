@@ -13,7 +13,6 @@
  * auth-profiles barrel nor the config module.
  */
 
-import { accountUseRefusal } from "./account-use.js";
 import type { AccountKind } from "../../canon/account-kind.js";
 import {
   type AccountPlace,
@@ -45,6 +44,7 @@ import { accountKindForCredential } from "../account-plan-predicate.js";
 import { isNonSecretApiKeyMarker } from "../model-auth-markers.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { describeConnectionUnavailable } from "../providers/provider-access-message.js";
+import { accountUseRefusal } from "./account-use.js";
 import { writeYesInStore, yesRecord, type YesSource } from "./account-yes.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import { isCredentialExtensionInstalled } from "./extension-ready.js";

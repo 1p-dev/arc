@@ -18,7 +18,12 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { TurnOrigin } from "../../sessions/message-origin.js";
 import { accountUse, writeAccountUse } from "../auth-profiles/account-use.js";
 import { loadAuthProfileStore } from "../auth-profiles/store.js";
-import { type ToolCallConfirm, confirmReasonRequiredMessage, confirmRequiredMessage, toolCallConfirmOf } from "../confirm/call.js";
+import {
+  type ToolCallConfirm,
+  confirmReasonRequiredMessage,
+  confirmRequiredMessage,
+  toolCallConfirmOf,
+} from "../confirm/call.js";
 import { cleanConfirmReason } from "../confirm/reason.js";
 import { recordConfirmedCall } from "../confirm/record.js";
 import { consumeConfirmToken, issueConfirmToken, type ConfirmBinding, type ConfirmRefusal } from "../confirm/tokens.js";

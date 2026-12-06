@@ -1,10 +1,10 @@
-import { accountUseRefusal } from "../auth-profiles/account-use.js";
 import { type RoutableKind, resolveAccountRoutability } from "../../canon/account-routability.js";
 import { isOperatorDisableActive } from "../../canon/availability.js";
 import { accountUseOf } from "../../canon/routing-kinds.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { accountUseRefusal } from "../auth-profiles/account-use.js";
 import { listProfilesForProvider } from "../auth-profiles/profiles.js";
 import { readAccountPlace, storedProfileCanBill } from "../auth-profiles/routability.js";
 import { selectAuthProfile } from "../auth-profiles/select.js";
@@ -249,7 +249,7 @@ function accountFromStore(
   }
   if (selection.order.length === 0) {
     // Every account the call could take is off in Arc: refused as switched off, never the keyless answer.
-    if (offInArc.length > 0 && offInArc.some((profileId) => !params.exclude?.has(profileId))) {
+    if (offInArc.some((profileId) => !params.exclude?.has(profileId))) {
       return { usable: false, reason: "accounts-off" };
     }
     return { usable: true };

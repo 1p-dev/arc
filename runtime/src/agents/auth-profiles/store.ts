@@ -80,6 +80,7 @@ const GATEWAY_STORE_KEYS = new Set([
   "arcUse",
   "unattendedUse",
   "othersUse",
+  "accountUseSince",
   "ownerBilling",
 ]);
 
@@ -595,6 +596,7 @@ function coerceAuthStore(raw: unknown): AuthProfileStore | null {
     arcUse: coerceAccountUse(record.arcUse),
     unattendedUse: coerceAccountUse(record.unattendedUse),
     othersUse: coerceAccountUse(record.othersUse),
+    accountUseSince: coerceAccountYesSince(record.accountUseSince),
     ownerBilling: coerceOwnerBilling(record.ownerBilling),
   };
 }
@@ -820,7 +822,8 @@ function mergeAuthProfileStores(base: AuthProfileStore, override: AuthProfileSto
     !override.unattendedUse &&
     !override.othersUse &&
     !override.ownerBilling &&
-    override.accountYesSince === undefined
+    override.accountYesSince === undefined &&
+    override.accountUseSince === undefined
   ) {
     reconcileAuthProfileStoreReferences(base);
     return base;
@@ -846,6 +849,9 @@ function mergeAuthProfileStores(base: AuthProfileStore, override: AuthProfileSto
     // accounts of its own is kept by its own mark: one the upgrade never recorded keeps the places' answer, as
     // before, rather than holding its keys for want of a yes nobody was asked for.
     accountYesSince: mergedAccountYesSince(base, override),
+    // The switches' upgrade mark goes with the store whose switches it recorded, as the yes mark does.
+    accountUseSince:
+      Object.keys(override.profiles ?? {}).length > 0 ? override.accountUseSince : base.accountUseSince,
   };
   reconcileAuthProfileStoreReferences(merged);
   return merged;
@@ -1486,6 +1492,7 @@ function overlayFreshAvailabilityState(
     target.arcUse = structuredClone(fresh.arcUse);
     target.unattendedUse = structuredClone(fresh.unattendedUse);
     target.othersUse = structuredClone(fresh.othersUse);
+    target.accountUseSince = fresh.accountUseSince;
     // Owner-set router/custom billing changes from Admin -> Accounts while the runtime runs.
     target.ownerBilling = structuredClone(fresh.ownerBilling);
     // An account's facts its provider's reads refresh while the runtime runs (GitHub Copilot's paid extra and the
@@ -1564,6 +1571,7 @@ export function saveAuthProfileStore(store: AuthProfileStore, agentDir?: string)
     arcUse: store.arcUse ?? undefined,
     unattendedUse: store.unattendedUse ?? undefined,
     othersUse: store.othersUse ?? undefined,
+    accountUseSince: store.accountUseSince ?? undefined,
     ownerBilling: store.ownerBilling ?? undefined,
   } satisfies AuthProfileStore;
   saveJsonFileAtomic(authPath, payload);
