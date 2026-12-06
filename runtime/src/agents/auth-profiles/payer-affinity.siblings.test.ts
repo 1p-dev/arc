@@ -1,6 +1,18 @@
-import { describe, expect, it } from "vitest";
-import { resolvePayerAffinityProfiles, resolvePayerAffinityProfilesForSet } from "./payer-affinity.js";
+import { describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "./types.js";
+
+// A fixture vendor whose catalogue file rules out automated account rotation, as Google Antigravity's does (D-1126);
+// every other provider reads the real catalogue.
+vi.mock("../../catalog/curated-models.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../catalog/curated-models.js")>();
+  return {
+    ...real,
+    curatedProviderAccount: (provider: string) =>
+      provider === "fixture-no-rotation" ? { noAccountRotation: true as const } : real.curatedProviderAccount(provider),
+  };
+});
+
+const { resolvePayerAffinityProfiles, resolvePayerAffinityProfilesForSet } = await import("./payer-affinity.js");
 
 // Arc's own sibling rotation (Use in Arc 03 row 8): a failing router account may move its model to another account of
 // the same router and provider, but never onto one that is off. Claude router copies stand in; no real account is read.
@@ -59,6 +71,29 @@ describe("sibling rotation never moves a turn onto an account that is off", () =
     expect(
       siblings(store({ operatorDisabled: { [A2]: { setAt: NOW - 120_000, until: NOW - 60_000 } } } as Partial<AuthProfileStore>)),
     ).toEqual([A1, A2, A3]);
+  });
+
+  it("leaves out a sibling that is off in Arc", () => {
+    const off = { [A2]: { allowed: false, by: "operator", at: "2026-12-06T16:00:00.000Z" } };
+    expect(siblings(store({ arcUse: off } as Partial<AuthProfileStore>))).toEqual([A1, A3]);
+  });
+
+  it("rotates nothing for a vendor whose catalogue says noAccountRotation, even with every sibling on", () => {
+    const vendor = (prefix: string) => ({ ...routerCopy(prefix), provider: "fixture-no-rotation" });
+    const s = {
+      version: 1,
+      profiles: {
+        "fixture-no-rotation:via:cliproxy:a1": vendor("a1"),
+        "fixture-no-rotation:via:cliproxy:a2": vendor("a2"),
+      },
+    } as unknown as AuthProfileStore;
+    const ask = { store: s, provider: "fixture-no-rotation", modelId: "claude-opus-5-5", includeSameConnectionSiblings: true };
+    expect(resolvePayerAffinityProfiles({ ...ask, profileId: "fixture-no-rotation:via:cliproxy:a1" })).toEqual([
+      "fixture-no-rotation:via:cliproxy:a1",
+    ]);
+    expect(resolvePayerAffinityProfilesForSet({ ...ask, profileIds: ["fixture-no-rotation:via:cliproxy:a1"] })).toEqual([
+      "fixture-no-rotation:via:cliproxy:a1",
+    ]);
   });
 
   it("leaves out a sibling the router has switched off", () => {

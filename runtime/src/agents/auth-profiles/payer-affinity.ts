@@ -13,6 +13,8 @@ import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { isVirtualAccountProfileId, parseVirtualAccountProfileId } from "../providers/virtual-account-adapter.js";
 import { isOperatorDisableActive } from "../../canon/availability.js";
+import { curatedProviderAccount } from "../../catalog/curated-models.js";
+import { accountUsableInArc } from "./account-use.js";
 import type { AuthProfileStore } from "./types.js";
 import { isVirtualAccountCredential, virtualAccountServesModel } from "./virtual-account-fields.js";
 
@@ -53,10 +55,14 @@ export function parsePinnedModelOverride(raw: string): ParsedPinnedModelOverride
  *   so downstream ordering fails closed rather than widening payers.
  */
 /**
- * Whether a sibling may take a pinned account's turn: only one Arc may use now. One the operator turned off, or one the
- * router has switched off, never joins: rotating onto it would reach an account someone stopped (Use in Arc 03 row 8).
+ * Whether a sibling may take a pinned account's turn: only one Arc may use now. One off in Arc, one the operator turned
+ * off, or one the router has switched off never joins: rotating onto it would reach an account someone stopped (Use in
+ * Arc 03 row 8).
  */
 function siblingMayJoin(store: AuthProfileStore, profileId: string, now: number): boolean {
+  if (!accountUsableInArc(store, profileId)) {
+    return false;
+  }
   if (isOperatorDisableActive(store.operatorDisabled?.[profileId], now)) {
     return false;
   }
@@ -85,6 +91,11 @@ export function resolvePayerAffinityProfiles(params: {
   }
   const targetConn = cred.via.connectionProfileId;
   const targetProvider = normalizeProviderIdForAuth(params.provider || cred.provider);
+  // A vendor whose terms rule out automated account rotation (its catalogue's `account.noAccountRotation`, D-1126 for
+  // Google Antigravity) gets none: the turn fails over to the next model instead, and the person picks the account.
+  if (curatedProviderAccount(targetProvider)?.noAccountRotation === true) {
+    return [pinned];
+  }
   const out: string[] = [pinned];
   const seen = new Set<string>([pinned]);
   const now = params.now ?? Date.now();
