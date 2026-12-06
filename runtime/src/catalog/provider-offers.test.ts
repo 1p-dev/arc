@@ -83,6 +83,15 @@ describe("the kinds one account serves, on the real catalogue", () => {
     expect(kindsServedByAccount({ provider: "my-endpoint", signIn: true })).toEqual(["chat"]);
     expect(kindsServedByAccount({ provider: "openai-codex", signIn: true })).toContain("image-generation");
   });
+
+  it("counts live-discovered chat alongside transcription for Groq, while keeping non-chat providers out of chat", () => {
+    expect(curatedProviderOffers("groq")).toEqual(["chat", "transcription"]);
+    expect(kindsServedByAccount({ provider: "groq", signIn: false })).toEqual(["chat", "transcription"]);
+    for (const nonChat of ["deepgram", "elevenlabs", "brave", "voyage", "player-one-voice"]) {
+      expect(curatedProviderOffers(nonChat), nonChat).not.toContain("chat");
+      expect(kindsServedByAccount({ provider: nonChat, signIn: false }), nonChat).not.toContain("chat");
+    }
+  });
 });
 
 // Live calls are a pipeline: a key serves them when it serves any part of one, with or without a `realtime` block.

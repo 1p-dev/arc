@@ -32,6 +32,30 @@ export interface RouterManagementKeySummary {
   title?: string;
 }
 
+export interface RouterPanelAccountView {
+  ref: string;
+  label: string;
+  status: string;
+  profileId?: string;
+  nameState?: "unnamed" | "unknown";
+  heldByDirectSignIn?: boolean;
+}
+
+export interface RouterPanelUpstreamAccountsView {
+  id: string;
+  company: string;
+  kind: "subscription" | "api" | "included" | "unknown";
+  label: string;
+  plan?: string;
+  modelCount: number;
+  accounts: RouterPanelAccountView[];
+}
+
+export interface RouterPanelAccountsView {
+  usageDays: number;
+  upstreams: RouterPanelUpstreamAccountsView[];
+}
+
 export interface RouterPanelStatus {
   instanceId: string;
   supported: boolean;
@@ -48,6 +72,8 @@ export interface RouterPanelStatus {
   reasonDetail?: string;
   /** Links to the router's own Management Center and its priority list, built server-side from the stored address. */
   links?: RouterManagementLinks;
+  /** Accounts behind the router by service, including any held by a direct sign-in. */
+  accounts?: RouterPanelAccountsView;
   /**
    * True only when a pre-existing router has a linked management key, unnamed accounts, and neither saved nor carried
    * automatic-naming consent (option a). Absent or false on consented routers (including mai).

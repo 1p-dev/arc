@@ -143,7 +143,13 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
     ? !actions.isMachine
     : Boolean(actions.migratable && actions.onMigrate) ||
       Boolean(!notInArc && actions.operatorDisabled && !actions.providerSwitchedOff && actions.onTurnBackOn) ||
-      Boolean(!notInArc && !actions.operatorDisabled && actions.signedOut && actions.onSignInAgain) ||
+      Boolean(
+        !notInArc &&
+          !actions.operatorDisabled &&
+          !actions.suspendedByProvider &&
+          actions.signedOut &&
+          actions.onSignInAgain,
+      ) ||
       Boolean(
         !notInArc &&
           !actions.isMachine &&
@@ -238,7 +244,11 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
                   </button>
                 ) : null}
 
-                {!notInArc && !actions.operatorDisabled && actions.signedOut && actions.onSignInAgain ? (
+                {!notInArc &&
+                !actions.operatorDisabled &&
+                !actions.suspendedByProvider &&
+                actions.signedOut &&
+                actions.onSignInAgain ? (
                   <button
                     type="button"
                     onClick={actions.onSignInAgain}
