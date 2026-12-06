@@ -24,11 +24,17 @@ describe("a user pin on a :via: id is decided by its credential (T-1206)", () =>
       accountKind: "subscription",
       servedModels: ["claude-opus-5-5"],
       servedKinds: ["chat"],
-      via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix: "a5", ref: "r", label: "CLIProxyAPI" },
+      via: {
+        adapter: "cliproxy",
+        connectionProfileId: "cliproxy:default",
+        prefix: "a5",
+        ref: "r",
+        label: "CLIProxyAPI",
+      },
     });
-    expect(resolveStoredSessionPinProfileId({ authProfileOverride: ID, authProfileOverrideSource: "user", store })).toBe(
-      ID,
-    );
+    expect(
+      resolveStoredSessionPinProfileId({ authProfileOverride: ID, authProfileOverrideSource: "user", store }),
+    ).toBe(ID);
   });
 
   it("falls back to the id shape only with no store to read", () => {

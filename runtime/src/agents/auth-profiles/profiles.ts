@@ -11,7 +11,6 @@ import {
 import { storeProviderVaultCredential } from "../../vault/provider-credentials.js";
 import { normalizeProviderId, normalizeProviderIdForAuth } from "../provider-id.js";
 import type { YesSource } from "./account-yes.js";
-import { log } from "./constants.js";
 import {
   chooseOAuthProfileId,
   isRouterOwnedProfile,
@@ -20,6 +19,7 @@ import {
   type StoredProviderAccount,
 } from "./accounts.js";
 import { isVirtualOrRouterDerivedProfile, virtualAccountProfilesOf } from "./adapter-sync.js";
+import { log } from "./constants.js";
 import {
   beginOAuthRefreshAttempt,
   resolveOAuthRefreshAttemptAuthority,

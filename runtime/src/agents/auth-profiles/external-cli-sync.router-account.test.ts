@@ -22,19 +22,30 @@ describe("external CLI sync and router accounts (T-1206)", () => {
           accountKind: "subscription",
           servedModels: ["gpt-6.2-sol"],
           servedKinds: ["chat"],
-          via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix: "a6", ref: "r6", label: "CLIProxyAPI" },
+          via: {
+            adapter: "cliproxy",
+            connectionProfileId: "cliproxy:default",
+            prefix: "a6",
+            ref: "r6",
+            label: "CLIProxyAPI",
+          },
         },
       },
     } as unknown as AuthProfileStore;
     const before = JSON.stringify(store);
-    const mutated = syncExternalCliCredentials(store, { log: false, readers: { codex: () => CLI_LOGIN, minimax: () => null } });
+    const mutated = syncExternalCliCredentials(store, {
+      log: false,
+      readers: { codex: () => CLI_LOGIN, minimax: () => null },
+    });
     expect(mutated).toBe(false);
     expect(JSON.stringify(store)).toBe(before);
   });
 
   it("control: still syncs the CLI login into an empty slot", () => {
     const store: AuthProfileStore = { version: 1, profiles: {} };
-    expect(syncExternalCliCredentials(store, { log: false, readers: { codex: () => CLI_LOGIN, minimax: () => null } })).toBe(true);
+    expect(
+      syncExternalCliCredentials(store, { log: false, readers: { codex: () => CLI_LOGIN, minimax: () => null } }),
+    ).toBe(true);
     expect(store.profiles["openai-codex:default"]).toMatchObject({ type: "oauth", access: "cli-access" });
   });
 });
