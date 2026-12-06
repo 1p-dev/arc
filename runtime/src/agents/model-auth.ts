@@ -5,6 +5,7 @@ import { isProviderExtensionInstalled } from "../canon/provider-extension-instal
 import { formatCliCommand } from "../cli/command-format.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelProviderAuthMode, ModelProviderConfig } from "../config/types.js";
+import type { TurnUseContext } from "../sessions/turn-use-context.js";
 import { getShellEnvAppliedKeys } from "../infra/shell-env.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { buildProviderMissingAuthMessageWithPlugin } from "../plugins/provider-runtime.js";
@@ -37,6 +38,7 @@ import {
   isCredentialExtensionInstalled,
   signInModeOfCredential,
 } from "./auth-profiles/extension-ready.js";
+import { accountUseRefusal } from "./auth-profiles/account-use.js";
 import { AccountKeptOutError, type AccountUse } from "./auth-profiles/routability.js";
 import { virtualAccountServesModel, virtualProfilesNotServingModel } from "./auth-profiles/virtual-account-fields.js";
 import { bedrockHostCredentialsEnabled, detectAwsCredentialSource } from "./aws-credentials.js";
@@ -322,6 +324,8 @@ export async function resolveApiKeyForProvider(params: {
    * a kept-out account must still find its key there.
    */
   use?: AccountUse;
+  /** The turn the key is for (`sessions/turn-use-context.ts`): an account its switches keep from it is not used. */
+  turnContext?: Partial<TurnUseContext>;
 }): Promise<ResolvedProviderAuth> {
   const { provider, cfg, profileId, preferredProfile } = params;
   if (provider === TEST_HARNESS_PROVIDER_ID && isTestHarnessProviderEnabled()) {
@@ -387,12 +391,23 @@ export async function resolveApiKeyForProvider(params: {
       poolId: params.poolId,
       ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
       ...(params.routableFor ? { routableFor: params.routableFor, named: [profileId] } : {}),
+      ...(params.turnContext ? { turnContext: params.turnContext } : {}),
     });
     return poolOrder.includes(profileId);
   })();
   const explicitProfileNotServing =
     profileId && params.modelId ? !virtualAccountServesModel(store.profiles[profileId], params.modelId) : false;
 
+  // An account its switches keep from this turn serves it by no path, a pin included (T-1206).
+  const explicitRefusal = profileId ? accountUseRefusal(store, profileId, params.turnContext) : undefined;
+  if (profileId && explicitRefusal) {
+    throw new FailoverError(`Account "${profileId}" is not used for this turn (${explicitRefusal}).`, {
+      reason: "auth",
+      provider,
+      profileId,
+      ...(params.modelId ? { model: params.modelId } : {}),
+    });
+  }
   if (profileId && explicitProfileAllowed && explicitProfileInPool && !explicitProfileNotServing) {
     if (params.apiKeyOnly && store.profiles[profileId]?.type !== "api_key") {
       throw new Error(`Profile "${profileId}" is not an API-key credential.`);
@@ -435,6 +450,7 @@ export async function resolveApiKeyForProvider(params: {
     ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
     ...(params.routableFor ? { routableFor: params.routableFor, ...(use ? { use } : {}) } : {}),
     ...(params.apiKeyOnly ? { apiKeyOnly: true } : {}),
+    ...(params.turnContext ? { turnContext: params.turnContext } : {}),
   });
   if (refused && params.routableFor) {
     throw new AccountKeptOutError(provider, params.routableFor);
@@ -710,6 +726,8 @@ export async function getApiKeyForModel(params: {
   apiKeyOnly?: boolean;
   routableFor?: RoutableKind;
   use?: AccountUse;
+  /** The turn the key is for: an account its switches keep from it is not used (`resolveApiKeyForProvider`). */
+  turnContext?: Partial<TurnUseContext>;
 }): Promise<ResolvedProviderAuth> {
   // The Player One AI row runs on its plan's account alone, even when a caller names another (a pin, a probe): it is
   // priced at $0, and an operator's own key of the provider bills per use. Without the plan's account, the row fails.
@@ -734,6 +752,7 @@ export async function getApiKeyForModel(params: {
       apiKeyOnly: params.apiKeyOnly,
       routableFor: params.routableFor,
       ...(params.use ? { use: params.use } : {}),
+      ...(params.turnContext ? { turnContext: params.turnContext } : {}),
     });
   } catch (err) {
     // Never mask a sign-in destination security refusal (e.g. a rogue baseUrl or

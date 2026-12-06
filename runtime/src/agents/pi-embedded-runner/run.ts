@@ -147,6 +147,9 @@ import { holdRunOperatorText, operatorTextOfRun } from "../run-operator-text.js"
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
 import { withSessionPassOnMark } from "../tools/policy/inside-session.js";
 import { holdRunTurnOrigin, readTurnOrigin } from "../turn-origin.js";
+import { turnEntryFactsOfRun } from "../turn-use-context-of-run.js";
+import { turnUseContext } from "../../sessions/turn-use-context.js";
+import { accountUseRefusal } from "../auth-profiles/account-use.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "../usage.js";
 import { redactRunIdentifier, resolveRunWorkspaceDir } from "../workspace-run.js";
 import { buildEmbeddedCompactionRuntimeContext } from "./compaction-runtime-context.js";
@@ -472,6 +475,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   // Marked when its session may not pass an inside origin on (a group, a contact's chat), so nothing it sends, starts
   // or schedules carries the operator's origin (`withSessionPassOnMark`; the #208 second look, item 1).
   const turnOrigin = withSessionPassOnMark(readTurnOrigin(input), input.sessionKey);
+  // And what it is for the accounts it may use: unattended, from outside (Use in Arc, T-1206). Read once, from the same
+  // origin, held with it for the fallbacks, compactions and harness walks of this run.
+  const turnContext = turnUseContext(turnOrigin, turnEntryFactsOfRun(input));
   // This turn's start id, minted here and never taken from the caller; a resumed failed turn keeps the one its
   // persisted message carries (`sessions/turn-start-transcript.ts`, `turnStartIdForRun`).
   const minted: RunEmbeddedPiAgentParams = { ...input, turnStartId: turnStartIdForRun(input) };
@@ -542,7 +548,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   // turn limit's queue, behind only their messages already waiting (#224b).
   // Only under the one limit: "lanes" is the older order, unchanged.
   const operator = isTurnLimitOperatorFirst() && isOperatorRun(params, turnOrigin);
-  const releaseTurnOrigin = holdRunTurnOrigin(params.runId, turnOrigin, params.sessionKey);
+  const releaseTurnOrigin = holdRunTurnOrigin(params.runId, turnOrigin, params.sessionKey, turnContext);
   // The operator's own words, for a tool that checks an agent was told to choose a model (agents/agent-model-choice.ts).
   const releaseOperatorText = holdRunOperatorText(params.runId, operatorTextOfRun(params));
   // A run that cannot start at once in a lane says so (queued-runs.ts): its
@@ -857,6 +863,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 // use leaves the order, unless the user named it for this chat.
                 routableFor: "chat",
                 ...(namedPreferred ? { named: namedPreferred } : {}),
+                turnContext,
               });
               allProfileCandidates = fenced.order;
               poolFenced = fenced.poolFenced === true;
@@ -872,6 +879,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 // use leaves the order, unless the user named it for this chat.
                 routableFor: "chat",
                 ...(namedPreferred ? { named: namedPreferred } : {}),
+                turnContext,
               });
               if (
                 allProfileCandidates.length === 0 &&
@@ -888,12 +896,15 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     ...(allowedProfileIds !== undefined ? { allowedProfiles: allowedProfileIds } : {}),
                     routableFor: "chat",
                     ...(namedPreferred ? { named: namedPreferred } : {}),
+                    turnContext,
                   }).poolFenced === true;
               }
             }
             const effectivePreferredProfileId =
               preferredProfileId &&
               (allowedProfileIds === undefined || allowedProfileIds.includes(preferredProfileId)) &&
+              // A chat's own account its switches keep from this turn is not used, pinned or not (T-1206).
+              accountUseRefusal(authStore, preferredProfileId, turnContext) === undefined &&
               ((!hasHardPoolFence && !poolFenced) || allProfileCandidates.includes(preferredProfileId))
                 ? preferredProfileId
                 : undefined;
@@ -1299,6 +1310,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 ...(candidate === undefined ? { routableFor: "chat" as const } : {}),
                 ...(activePoolId ? { poolId: activePoolId } : {}),
                 ...(allowedProfileIds !== undefined ? { allowedProfiles: allowedProfileIds } : {}),
+                turnContext,
                 store: authStore,
                 agentDir,
               });

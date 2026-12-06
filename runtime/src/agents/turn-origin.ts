@@ -49,6 +49,7 @@ import {
   scheduledJobsStamp,
   timerCallbackScheduledJobs,
 } from "../sessions/turn-scheduled-jobs.js";
+import type { TurnUseContext } from "../sessions/turn-use-context.js";
 import * as turnStartTranscript from "../sessions/turn-start-transcript.js";
 import type { TurnStartTranscriptCheck } from "../sessions/turn-start-transcript.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
@@ -410,7 +411,7 @@ function readAgentCreated(sessionKey: string): boolean {
   }
 }
 
-type HeldTurnOrigin = { origin: TurnOrigin; holds: number; sessionKey?: string };
+type HeldTurnOrigin = { origin: TurnOrigin; holds: number; sessionKey?: string; useContext?: TurnUseContext };
 
 const heldTurnOrigins = resolveGlobalSingleton(Symbol.for("player-one.turnOrigins"), () => ({
   byRunId: new Map<string, HeldTurnOrigin>(),
@@ -424,7 +425,13 @@ const heldTurnOrigins = resolveGlobalSingleton(Symbol.for("player-one.turnOrigin
  * named, remembers it as its latest run, for a report on the session's work
  * that names no run (`reportOriginFor`).
  */
-export function holdRunTurnOrigin(runId: string | undefined, origin: TurnOrigin, sessionKey?: string): () => void {
+export function holdRunTurnOrigin(
+  runId: string | undefined,
+  origin: TurnOrigin,
+  sessionKey?: string,
+  /** The turn's context for the accounts it may use (`sessions/turn-use-context.ts`), read with its origin. */
+  useContext?: TurnUseContext,
+): () => void {
   const id = runId?.trim();
   if (!id) {
     return () => {};
@@ -434,7 +441,12 @@ export function holdRunTurnOrigin(runId: string | undefined, origin: TurnOrigin,
   if (held) {
     held.holds += 1;
   } else {
-    heldTurnOrigins.set(id, { origin: { ...origin }, holds: 1, ...(session ? { sessionKey: session } : {}) });
+    heldTurnOrigins.set(id, {
+      origin: { ...origin },
+      holds: 1,
+      ...(session ? { sessionKey: session } : {}),
+      ...(useContext ? { useContext: { ...useContext } } : {}),
+    });
   }
   if (session) {
     rememberBounded(latestRunOfSession, session, id);
@@ -465,6 +477,16 @@ export function readHeldRunTurnOrigin(runId: string | undefined): TurnOrigin | u
   const id = runId?.trim();
   const held = id ? heldTurnOrigins.get(id) : undefined;
   return held ? { ...held.origin } : undefined;
+}
+
+/**
+ * The context a run's turn holds for the accounts it may use (`holdRunTurnOrigin`), or undefined when this process
+ * holds none for it: a caller then reads the turn itself, or judges it unknown.
+ */
+export function readHeldRunTurnUseContext(runId: string | undefined): TurnUseContext | undefined {
+  const id = runId?.trim();
+  const held = id ? heldTurnOrigins.get(id)?.useContext : undefined;
+  return held ? { ...held } : undefined;
 }
 
 /**

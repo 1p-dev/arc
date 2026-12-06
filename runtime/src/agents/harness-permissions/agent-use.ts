@@ -26,25 +26,17 @@
 import { AGENT_USE_SWITCH_LABEL } from "../../canon/agent-use.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
-import type { InputProvenance } from "../../sessions/input-provenance.js";
 import { type TurnOrigin, turnIsInside } from "../../sessions/message-origin.js";
+import {
+  isPersonsTypedEntry,
+  type TurnEntryFacts,
+  turnHasScheduledJobMark,
+} from "../../sessions/turn-use-context.js";
 
 const log = createSubsystemLogger("acp");
 
 /** What the delivering door holds of the message that starts the turn, beside the turn's origin. */
-export type HarnessTurnEntry = {
-  inputProvenance?: Pick<InputProvenance, "kind" | "scheduledJobs">;
-  /** The runtime's own entries the turn delivers (a notice, a timer's callback), when it is one. */
-  systemEntries?: readonly unknown[];
-  /**
-   * The entries only resume, after a restart, a turn the session's row records as a person's own chat
-   * (`SessionAcpMeta.ownChatTurn`): the resume keeps that turn's verdict.
-   */
-  resumesOwnChatTurn?: true;
-};
-
-/** The kinds of input a person's own message never is: another session's, the runtime's own, another instance's. */
-const NOT_A_PERSONS_MESSAGE = new Set<string>(["inter_session", "internal_system", "remote_peer"]);
+export type HarnessTurnEntry = TurnEntryFacts;
 
 /**
  * Pure. Whether a turn is a person's own message in the chat it runs in: the operator's origin, recorded and not
@@ -53,20 +45,14 @@ const NOT_A_PERSONS_MESSAGE = new Set<string>(["inter_session", "internal_system
  * turn reads this from the turn its door resolved (`agents/turn-origin.ts`) and the message it delivers.
  */
 export function isPersonsOwnChatTurn(origin: TurnOrigin, entry: HarnessTurnEntry = {}): boolean {
-  const provenance = entry.inputProvenance;
   // An operator's own app's send is the operator's own (`chat.app-sender.test.ts`): an install's own apps are its
   // owner's and trusted like his own hand (Frank, 26 Nov 2026), so it counts as a person's own chat here too.
-  const typed =
-    entry.resumesOwnChatTurn === true ||
-    ((entry.systemEntries?.length ?? 0) === 0 && !(provenance?.kind && NOT_A_PERSONS_MESSAGE.has(provenance.kind)));
   return (
     turnIsInside(origin) &&
     origin.passedOn === false &&
     origin.sessionRefused !== true &&
-    (origin.scheduledJobs?.length ?? 0) === 0 &&
-    (origin.receivedScheduledJobs?.length ?? 0) === 0 &&
-    typed &&
-    (provenance?.scheduledJobs?.length ?? 0) === 0
+    !turnHasScheduledJobMark(origin, entry) &&
+    isPersonsTypedEntry(entry)
   );
 }
 
