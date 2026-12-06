@@ -29,6 +29,8 @@ const PROVIDER_LABEL_OVERRIDES: Record<string, string> = {
   "openai-codex": "ChatGPT",
   gemini: "Google Gemini",
   "google-gemini-cli": "Gemini",
+  // The same words as the account subject (canon/provider-account-subject.ts) and the Accounts page.
+  "google-antigravity": "Google Antigravity",
   "google-vertex": "Google Vertex AI",
   "github-copilot": "GitHub Copilot",
   minimax: "MiniMax",
@@ -110,6 +112,16 @@ function genericProviderIssue(context: ProviderIssueContext): ProviderIssue {
         severity: "error",
         title: `${label} credentials rejected`,
         ...credentialAction,
+        attention: true,
+      };
+    case "suspended":
+      return {
+        reason: context.reason,
+        severity: "error",
+        title: `${label} suspended this account`,
+        message: `${label} refuses service on this account, so reconnecting will not help. The account owner can appeal with ${label}; until then Arc uses your other accounts.`,
+        action: "appeal",
+        actionLabel: `Appeal with ${label}`,
         attention: true,
       };
     case "billing":

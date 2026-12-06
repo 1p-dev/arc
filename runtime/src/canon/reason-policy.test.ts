@@ -35,6 +35,8 @@ describe("canon reason policy derived views", () => {
       // so the walk owes the tenant's other accounts a try.
       "model_unavailable_on_account",
       "rate_limit",
+      // A vendor suspension is one account's: the next account may well serve.
+      "suspended",
     ]);
   });
 
@@ -71,7 +73,13 @@ describe("canon reason policy derived views", () => {
   it("sidelines a whole provider only for auth reasons", () => {
     // no_usable_account: the provider has no account that can serve, so its
     // other models are skipped for the walk exactly like an auth failure.
-    expect(reasonsPassing(isPersistentProviderAuthReason)).toEqual(["auth", "auth_permanent", "no_usable_account"]);
+    // suspended: the same row as auth_permanent (6 Dec 2026); only its words differ.
+    expect(reasonsPassing(isPersistentProviderAuthReason)).toEqual([
+      "auth",
+      "auth_permanent",
+      "no_usable_account",
+      "suspended",
+    ]);
     expect(isPersistentProviderAuthReason(null)).toBe(false);
     expect(isPersistentProviderAuthReason(undefined)).toBe(false);
   });

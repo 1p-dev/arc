@@ -67,6 +67,7 @@ interface StatusAccountRow {
   via?: VirtualAccountVia;
   routerDown?: boolean;
   disabledInRouter?: boolean;
+  suspendedByProvider?: { appealUrl?: string };
   notServing?: boolean;
   agentUse?: AgentUseView;
   ownerBilling?: OwnerBillingView;
@@ -193,6 +194,7 @@ export function ConnectedProviderDetailModal({
             via?: unknown;
             routerDown?: boolean;
             disabledInRouter?: boolean;
+            suspendedByProvider?: { appealUrl?: string };
             notServing?: boolean;
             agentUse?: AgentUseView;
             ownerBilling?: OwnerBillingView;
@@ -266,7 +268,11 @@ export function ConnectedProviderDetailModal({
   const providerSwitchedOff = row?.providerSwitchedOff === true;
   const routerSwitchedOff = !operatorDisabled && row?.disabledInRouter === true;
   const routerNotServing = !operatorDisabled && !routerSwitchedOff && row?.notServing === true;
-  const signedOut = healthIssue?.reason === "auth_permanent";
+  const suspendedByProvider =
+    !operatorDisabled && (row?.suspendedByProvider || healthIssue?.reason === "suspended")
+      ? (row?.suspendedByProvider ?? {})
+      : null;
+  const signedOut = !suspendedByProvider && healthIssue?.reason === "auth_permanent";
   const isOAuth = row ? row.type === "oauth" : effectiveAccount?.profileSource === "oauth";
   const isProfile = row ? row.source === "profile" : Boolean(profileId);
   const isMachine = Boolean(row?.machineSignIn);
@@ -602,6 +608,8 @@ export function ConnectedProviderDetailModal({
       operatorDisabled={operatorDisabled}
       extensionNotInstalled={extensionNotInstalled}
       missingExtensionHint={missingExtensionHint}
+      suspendedByProvider={suspendedByProvider}
+      providerName={displayTitle}
       routerSwitchedOff={routerSwitchedOff}
       routerNotServing={routerNotServing}
       routerUnreachable={row?.routerDown === true}
@@ -609,7 +617,7 @@ export function ConnectedProviderDetailModal({
       needsAddress={!isVia && row?.needsAddress}
       signedOut={signedOut}
       cooldown={cooldown}
-      accountIssue={!signedOut ? healthIssue : null}
+      accountIssue={!signedOut && !suspendedByProvider ? healthIssue : null}
       nowMs={effectiveNow}
       compact
       alwaysShowText
@@ -635,6 +643,7 @@ export function ConnectedProviderDetailModal({
         disabling,
         onTurnOff: isProfile ? (ms) => void handleTurnOff(ms) : undefined,
         onTurnBackOn: operatorDisabled ? () => void handleTurnBackOn() : undefined,
+        suspendedByProvider,
         signedOut,
         onSignInAgain: signedOut ? () => setAddOpening({ step: "connect", providerId, profileId }) : undefined,
         cooldownDescription: cooldown?.profileId ? accountCooldownDescription(cooldown, effectiveNow) : undefined,

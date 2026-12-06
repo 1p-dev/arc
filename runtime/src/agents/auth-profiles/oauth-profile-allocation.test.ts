@@ -32,6 +32,7 @@ process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 const { chooseOAuthProfileId } = await import("./accounts.js");
 const { upsertOAuthAccountProfileVaultBacked } = await import("./profiles.js");
+const { resolveOutboundTransport } = await import("../providers/outbound-transport.js");
 
 function oauth(provider: string, marker: string): OAuthCredential {
   return {
@@ -52,6 +53,25 @@ function storeWithProfiles(
     profiles,
     ...(accounts ? { accounts } : {}),
   } as AuthProfileStore;
+}
+
+/** A router's virtual account for D3 (`anthropic:via:cliproxy:a5`), as the router sync stores it. */
+function routerAccountA5(): AuthProfileStore["profiles"][string] {
+  return {
+    type: "api_key",
+    provider: "anthropic",
+    keyRef: { source: "vault", provider: "player-one", id: "item-router-client" },
+    accountKind: "subscription",
+    servedModels: ["claude-opus-5-5"],
+    servedKinds: ["chat"],
+    via: {
+      adapter: "cliproxy",
+      connectionProfileId: "cliproxy:default",
+      prefix: "a5",
+      ref: "auth-d3",
+      label: "CLIProxyAPI",
+    },
+  } as AuthProfileStore["profiles"][string];
 }
 
 describe("chooseOAuthProfileId", () => {
@@ -99,6 +119,69 @@ describe("chooseOAuthProfileId", () => {
         store,
       }),
     ).toBe("openai-codex:user-b-workspace-a");
+  });
+
+  it("never lands a direct sign-in on a router account of the same upstream account (T-1206)", () => {
+    const store = storeWithProfiles(
+      { "anthropic:via:cliproxy:a5": routerAccountA5() },
+      { "anthropic:via:cliproxy:a5": { provider: "anthropic", accountId: "acct-d3" } },
+    );
+    const chosen = chooseOAuthProfileId({
+      provider: "anthropic",
+      account: { accountId: "acct-d3" },
+      store,
+    });
+    expect(chosen).not.toBe("anthropic:via:cliproxy:a5");
+    expect(chosen).toBe("anthropic:default");
+  });
+
+  it("reconnects a direct sign-in already stored under a :via: id in place, and makes no new row under a free :via: id", () => {
+    // An account was taken over before this fix and is now a direct sign-in. It stays one.
+    const store = storeWithProfiles(
+      { "anthropic:via:cliproxy:a5": { type: "oauth", provider: "anthropic", expires: 1 } },
+      { "anthropic:via:cliproxy:a5": { provider: "anthropic", accountId: "acct-d3" } },
+    );
+    expect(
+      chooseOAuthProfileId({
+        provider: "anthropic",
+        account: { accountId: "acct-d3" },
+        preferredProfileId: "anthropic:via:cliproxy:a5",
+        store,
+      }),
+    ).toBe("anthropic:via:cliproxy:a5");
+    expect(
+      chooseOAuthProfileId({
+        provider: "anthropic",
+        account: { accountId: "acct-d3" },
+        preferredProfileId: "anthropic:via:cliproxy:a9",
+        store: storeWithProfiles({}),
+      }),
+    ).toBe("anthropic:default");
+  });
+
+  it("serves a taken-over direct sign-in under a :via: id directly, and a real router account through the router", () => {
+    const store = storeWithProfiles({
+      "anthropic:via:cliproxy:a5": {
+        type: "oauth",
+        provider: "anthropic",
+        access: "a",
+        refresh: "r",
+        expires: Date.now() + 60_000,
+      },
+      "anthropic:via:cliproxy:a1": {
+        ...routerAccountA5(),
+        via: { ...(routerAccountA5() as { via: object }).via, prefix: "a1" },
+      },
+    } as AuthProfileStore["profiles"]);
+    expect(
+      resolveOutboundTransport(store, "anthropic:via:cliproxy:a5", "anthropic/claude-opus-5-5", "chat"),
+    ).toMatchObject({
+      ok: true,
+      mode: "direct",
+    });
+    expect(
+      resolveOutboundTransport(store, "anthropic:via:cliproxy:a1", "anthropic/claude-opus-5-5", "chat").mode,
+    ).not.toBe("direct");
   });
 
   it("keeps a provider builder's free legacy profile id", () => {
@@ -181,6 +264,29 @@ describe("upsertOAuthAccountProfileVaultBacked", () => {
     expect(persisted.accounts?.["xai:user-b"]?.userId).toBe("user-b");
     expect(JSON.stringify(persisted)).not.toContain("access-a");
     expect(JSON.stringify(persisted)).not.toContain("refresh-b");
+  });
+
+  it("writes a D3 sign-in beside the router's D3 account and leaves the router account untouched (T-1206)", async () => {
+    const before = {
+      version: 1,
+      profiles: { "anthropic:via:cliproxy:a5": routerAccountA5() },
+      accounts: { "anthropic:via:cliproxy:a5": { provider: "anthropic", accountId: "acct-d3" } },
+    };
+    fs.writeFileSync(path.join(agentDir, "auth-profiles.json"), JSON.stringify(before));
+
+    const stored = await upsertOAuthAccountProfileVaultBacked({
+      credential: oauth("anthropic", "d3"),
+      account: { provider: "anthropic", profileSource: "oauth", accountId: "acct-d3" },
+      agentDir,
+    });
+
+    expect(stored.profileId).not.toBe("anthropic:via:cliproxy:a5");
+    expect(stored.created).toBe(true);
+    const persisted = JSON.parse(
+      fs.readFileSync(path.join(agentDir, "auth-profiles.json"), "utf8"),
+    ) as AuthProfileStore;
+    expect(persisted.profiles["anthropic:via:cliproxy:a5"]).toEqual(before.profiles["anthropic:via:cliproxy:a5"]);
+    expect(persisted.profiles[stored.profileId]?.type).toBe("oauth");
   });
 
   it("coalesces concurrent reconnects for the same identity", async () => {

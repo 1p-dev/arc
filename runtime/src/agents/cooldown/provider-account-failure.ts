@@ -211,6 +211,7 @@ function isTransient5xxWithoutLimit(error: unknown, verdict: ProviderAccountFail
     verdict.genuineRateLimit ||
     verdict.profileFailureReason === "auth" ||
     verdict.profileFailureReason === "auth_permanent" ||
+    verdict.profileFailureReason === "suspended" ||
     verdict.profileFailureReason === "billing"
   ) {
     return false;
@@ -343,6 +344,27 @@ async function recordProviderAccountFailure(
           return {
             failoverReason: "auth_permanent",
             profileFailureReason: "auth_permanent",
+            shouldRotate: true,
+            genuineRateLimit: false,
+            message,
+          };
+        }
+        // The vendor suspended the account: bench it as long as a dead sign-in, but under its own
+        // reason, so every surface says "suspended, appeal" and none says "reconnect".
+        if (classified.kind === "account_suspended") {
+          await reporterDeps
+            .markAuthProfileFailure({
+              store: params.store,
+              profileId,
+              reason: "suspended",
+              cfg: params.cfg,
+              agentDir: params.agentDir,
+              runId: params.runId,
+            })
+            .catch(() => {});
+          return {
+            failoverReason: "suspended",
+            profileFailureReason: "suspended",
             shouldRotate: true,
             genuineRateLimit: false,
             message,
@@ -495,6 +517,7 @@ export const DIRECT_CALLER_BENCH_REASONS: ReadonlySet<AuthProfileFailureReason> 
   "billing",
   "auth",
   "auth_permanent",
+  "suspended",
   "session_expired",
 ]);
 

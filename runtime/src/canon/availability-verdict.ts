@@ -184,6 +184,11 @@ function isAuthFailureReason(reason: string | undefined): boolean {
   if (reason === "auth" || reason === "auth_permanent" || reason === "session_expired") {
     return true;
   }
+  // A vendor suspension shares auth_permanent's policy row but is no sign-in fault:
+  // calling it "expired, reconnect" is the very message it exists to replace.
+  if (reason === "suspended") {
+    return false;
+  }
   const policy = Object.hasOwn(REASON_POLICY, reason) ? REASON_POLICY[reason as FailoverReason] : undefined;
   return policy?.persistentProviderSkip === true && reason !== "no_usable_account";
 }

@@ -1,4 +1,5 @@
 import { parseCliProxyTraceId } from "player-one/plugin-sdk/router-provider";
+import { parseVendorSuspension } from "player-one/plugin-sdk/virtual-account-adapter";
 import type {
   AdapterConnectionContext,
   AdapterConnectionHealth,
@@ -463,6 +464,14 @@ export function classifyCliProxyWireError(
       return { kind: "connection_unreachable", holdUntil, reason: "router_client_key_rejected", trace };
     }
     return { kind: "auth_expired", reason: err.code?.trim() || "upstream_401", trace };
+  }
+
+  // A vendor suspension is not a sign-in fault: say so, so nobody is sent to reconnect an account that works.
+  if (effectiveStatus === 403 || effectiveStatus === undefined) {
+    const suspension = parseVendorSuspension(`${err.code ?? ""} ${err.message ?? ""}`);
+    if (suspension) {
+      return { kind: "account_suspended", ...suspension, trace };
+    }
   }
 
   if (effectiveStatus === 403) {

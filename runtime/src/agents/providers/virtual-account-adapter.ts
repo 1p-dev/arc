@@ -38,6 +38,10 @@ export type VirtualAccountDisplay = {
   orgName?: string;
   accountId?: string;
   status?: VirtualAccountDisplayStatus;
+  /** The upstream vendor suspended this account (the router reports why it switched it off). Rides with
+   * `status: "disabled_upstream"`, so routing reads stay as they are; surfaces say "suspended by the provider"
+   * and offer the appeal link instead of a reconnect. Absent once the router reports the account active again. */
+  suspension?: { appealUrl?: string };
 };
 
 /** Optional virtual-account fields carried on `ApiKeyCredential` (absent on direct accounts). */
@@ -237,6 +241,15 @@ export type ClassifiedProviderError =
   | {
       kind: "auth_expired";
       reason: string;
+      trace: VirtualAccountFailureTrace;
+    }
+  | {
+      /** The upstream vendor suspended this account (for example Google's 403 `TOS_VIOLATION`): the sign-in is
+       * fine, the vendor refuses the service. Reconnecting cannot help; the account owner appeals with the vendor. */
+      kind: "account_suspended";
+      reason: string;
+      /** The vendor's own appeal page, when it named one (https only, checked by the adapter). */
+      appealUrl?: string;
       trace: VirtualAccountFailureTrace;
     }
   | {
@@ -487,6 +500,52 @@ export function isVirtualAccountProfileId(profileId: string): boolean {
   return parseVirtualAccountProfileId(profileId) !== undefined;
 }
 
+const MAX_VENDOR_APPEAL_URL_CHARS = 512;
+/** Google's machine code for an account suspended under its terms: the ErrorInfo `reason` in a 403 body, and the
+ * code CLIProxyAPI v8.1.14 keeps on the credential (`status_message`). A code, never the English sentence. */
+const VENDOR_SUSPENSION_CODE_RE = /"reason"\s*:\s*"TOS_VIOLATION"|\btos_violation\b/iu;
+const VENDOR_APPEAL_URL_RE = /"appeal_url"\s*:\s*"([^"\\]{1,512})"/u;
+
+/**
+ * The vendor's appeal page, or undefined when it is not a plain https URL.
+ *
+ * Arc shows this as a link, and it arrives inside a provider or router answer, so it is data: only `https:` URLs
+ * with a host, no user or password, and at most 512 characters are kept.
+ */
+export function safeVendorAppealUrl(raw: unknown): string | undefined {
+  if (typeof raw !== "string") {
+    return undefined;
+  }
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > MAX_VENDOR_APPEAL_URL_CHARS) {
+    return undefined;
+  }
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== "https:" || !url.hostname || url.username || url.password) {
+    return undefined;
+  }
+  return url.toString();
+}
+
+/**
+ * A vendor suspension named in an error (its code or body), with the vendor's appeal page when it gave one.
+ * Matches the machine code only, so a suspension worded in any language is still caught and no prose is read.
+ */
+export function parseVendorSuspension(
+  text: string | undefined,
+): { reason: "tos_violation"; appealUrl?: string } | undefined {
+  if (!text || !VENDOR_SUSPENSION_CODE_RE.test(text)) {
+    return undefined;
+  }
+  const appealUrl = safeVendorAppealUrl(VENDOR_APPEAL_URL_RE.exec(text)?.[1]);
+  return { reason: "tos_violation", ...(appealUrl ? { appealUrl } : {}) };
+}
+
 /**
  * Strip operator PII (`email`, `orgName`, `accountId`) from a virtual account's display block at
  * non-operator read boundaries (`usage.status`, `models.list`, sandboxed tools).
@@ -504,6 +563,8 @@ export function redactVirtualAccountDisplay(
   const redacted: VirtualAccountDisplay = {
     ...(display.plan ? { plan: display.plan } : {}),
     ...(display.status ? { status: display.status } : {}),
+    // The vendor's public appeal page names no one: it stays, so a non-operator view still says why.
+    ...(display.suspension ? { suspension: { ...display.suspension } } : {}),
   };
   return Object.keys(redacted).length > 0 ? redacted : undefined;
 }

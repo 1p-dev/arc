@@ -545,6 +545,12 @@ export type ProviderInfo = {
   routerDown?: true;
   /** Upstream adapter reports this synced virtual account is switched off in its manager. */
   disabledInRouter?: true;
+  /**
+   * The vendor suspended this account: the router reports it (status `tos_violation`), or Arc's last call was
+   * refused with the vendor's suspension code. Surfaces say "suspended by the provider" with the appeal link,
+   * never "reconnect". `appealUrl` is https-only, checked where it was read.
+   */
+  suspendedByProvider?: { appealUrl?: string };
   /** Upstream adapter reports zero served models for this synced virtual account right now. */
   notServing?: true;
   /** Paid extra usage is active on this subscription sign-in (D-1204). */
@@ -1455,6 +1461,7 @@ export function checkOnboardStatus(stateDir: string, options?: CheckOnboardStatu
               orgName?: string;
               accountId?: string;
               status?: string;
+              suspension?: { appealUrl?: string };
             };
           })
         : undefined;
@@ -1507,6 +1514,16 @@ export function checkOnboardStatus(stateDir: string, options?: CheckOnboardStatu
           ? (true as const)
           : undefined;
       const disabledInRouter = virtualDisplay?.status === "disabled_upstream" ? (true as const) : undefined;
+      const failureStats = store.usageStats?.[profileId] as
+        | { disabledReason?: unknown; disabledUntil?: unknown }
+        | undefined;
+      const suspendedByProvider = virtualDisplay?.suspension
+        ? { ...virtualDisplay.suspension }
+        : failureStats?.disabledReason === "suspended" &&
+            typeof failureStats.disabledUntil === "number" &&
+            failureStats.disabledUntil > Date.now()
+          ? {}
+          : undefined;
       const notServing = virtualDisplay?.status === "not_serving" ? (true as const) : undefined;
       const paidExtra =
         routability.accountKind === "subscription" && credentialDrawsPaidExtra({ provider, metadata })
@@ -1529,6 +1546,7 @@ export function checkOnboardStatus(stateDir: string, options?: CheckOnboardStatu
         ...(virtualCred ? { via: virtualCred.via } : {}),
         ...(routerDown ? { routerDown } : {}),
         ...(disabledInRouter ? { disabledInRouter } : {}),
+        ...(suspendedByProvider ? { suspendedByProvider } : {}),
         ...(notServing ? { notServing } : {}),
         ...(paidExtra ? { paidExtra } : {}),
         disabled: operatorDisable

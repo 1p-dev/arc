@@ -13,6 +13,7 @@ import type { FailoverReason } from "./pi-embedded-helpers.js";
 import { isTransientProviderLimitMessage } from "./pi-embedded-helpers/failover-matches.js";
 import { isPlayerOnePlanUsedUpError, playerOnePlanUsedUpCard } from "./player-one-plan-used-up.js";
 import { presentProviderIssue, providerDisplayName } from "./providers/provider-issue.js";
+import { parseVendorSuspension } from "./providers/virtual-account-adapter.js";
 
 const AUTH_REASONS = new Set<FailoverReason>(["auth", "auth_permanent", "session_expired"]);
 const LIMIT_REASONS = new Set<FailoverReason>(["billing", "rate_limit", "overloaded"]);
@@ -401,6 +402,31 @@ function presentTerminalModelFailureBase(params: {
         hint,
       ),
       action: { label: "Reconnect provider", path: "/admin/accounts" },
+      attempts,
+      availableProviders,
+      trace,
+      why,
+      errors,
+      remedy,
+    };
+  }
+
+  // A vendor suspension: no "try again", no reconnect. Name the vendor's own appeal page when an attempt carried it
+  // (checked by parseVendorSuspension: https only), else say where the owner appeals (#997 review P2-1).
+  if (reason === "suspended") {
+    const appealUrl = attempts.map((attempt) => parseVendorSuspension(attempt.error)?.appealUrl).find(Boolean);
+    const label = provider ? providerDisplayName(provider) : formatProviderList(providers);
+    return {
+      reason,
+      provider,
+      title: providerIssue?.title ?? `${label} suspended this account`,
+      message: appendHint(
+        `${label} suspended this account, so reconnecting will not help. The account owner can appeal ${
+          appealUrl ? `at ${appealUrl}` : `with ${label}`
+        }; until then Arc uses your other accounts.`,
+        hint,
+      ),
+      action: { label: "Review accounts", path: "/admin/accounts" },
       attempts,
       availableProviders,
       trace,

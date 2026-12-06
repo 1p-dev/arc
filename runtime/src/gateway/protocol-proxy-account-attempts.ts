@@ -182,7 +182,8 @@ export async function attemptAccounts<T>(params: {
         continue;
       }
 
-      if (classified.kind === "auth_expired") {
+      // A suspended account refuses like a dead sign-in here: skip it and try the next one.
+      if (classified.kind === "auth_expired" || classified.kind === "account_suspended") {
         if (account.profileId) {
           pool.accountRefused(account.profileId);
         }

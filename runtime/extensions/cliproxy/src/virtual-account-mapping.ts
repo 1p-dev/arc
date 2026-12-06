@@ -4,7 +4,11 @@ import type {
   VirtualAccountModelEffort,
   VirtualAccountSnapshot,
 } from "player-one/plugin-sdk/virtual-account-adapter";
-import { redactVirtualAccountDisplay } from "player-one/plugin-sdk/virtual-account-adapter";
+import {
+  parseVendorSuspension,
+  redactVirtualAccountDisplay,
+  safeVendorAppealUrl,
+} from "player-one/plugin-sdk/virtual-account-adapter";
 import type { CliProxyVendorUsageAccountType } from "./vendor-usage.js";
 
 type AccountKind = VirtualAccountSnapshot["accountKind"];
@@ -406,11 +410,21 @@ export function normalizeCliProxyCredentialsToSnapshots(params: {
             ? "not_serving"
             : "active";
 
+    // CLIProxyAPI v8.1.14 switches a suspended account off itself and says why: `status_message: "tos_violation"`
+    // and, on v8 reads, `tos_appeal_url`. Carried only while the router has it off, so the day the router reports
+    // it active again (an appeal won, the operator's re-enable) the suspension is gone from the next sync.
+    const appealUrl = safeVendorAppealUrl(entry.tos_appeal_url);
+    const suspension =
+      status === "disabled_upstream" && parseVendorSuspension(safeShortText(entry.status_message))
+        ? { ...(appealUrl ? { appealUrl } : {}) }
+        : undefined;
+
     // Only sign-in accounts carry emails/plans; API-key accounts can place the raw key in `account` or `label`.
     const rawDisplay: VirtualAccountDisplay = {
       ...(isSignIn && safeShortText(entry.email) ? { email: safeShortText(entry.email) } : {}),
       ...(isSignIn && parsePlan(entry.id_token) ? { plan: parsePlan(entry.id_token) } : {}),
       status,
+      ...(suspension ? { suspension } : {}),
     };
     const display = redactVirtualAccountDisplay(rawDisplay, { operatorScoped: params.operatorScoped });
     const nextRetryAt = parseIsoMs(entry.next_retry_after);
