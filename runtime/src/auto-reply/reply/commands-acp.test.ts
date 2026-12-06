@@ -1043,8 +1043,8 @@ describe("/acp command", () => {
     });
 
     // A timer's turn is `internal_system`, so since T-1205 its text is never a command, even a timer the operator
-    // wrote. Whether such a timer should steer a harness again is open with the operator (arc item
-    // T-1206-acp-steer-gate-tests-red-on-main); a yes is a change to `command-auth.ts`, not to this test.
+    // wrote. Frank chose to keep it so on 6 Dec 2026 (arc decision D-1206-operator-timers-run-commands). A timer
+    // still reaches a harness through its agent's tools (`teammate`, the subagents steer), judged by the inside rule.
     it("refuses a steer stamped by an operator-written timer, before it reads the session", async () => {
       mockSteerTarget();
       const params = createInternalSteerParams({ inputProvenance: OPERATOR_TIMER_PROVENANCE });
