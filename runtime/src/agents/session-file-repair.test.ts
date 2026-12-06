@@ -785,4 +785,42 @@ describe("persisted repair watermark across restarts", () => {
       expect(rescanBytes2).toBeGreaterThanOrEqual(fileSize);
     });
   });
+
+  it("rejects persisted watermark on headSha256 or tailSha256 mismatch even when all stat fields match", async () => {
+    const { stateDir, file, fileSize } = await createPersistedWatermarkFixture();
+    await withIsolatedStateDir(stateDir, async () => {
+      expect(await repairSessionFileIfNeeded({ sessionFile: file })).toEqual({ repaired: false, droppedLines: 0 });
+      const cacheDir = path.join(stateDir, "cache", "transcript-repair-watermarks");
+      const cacheFiles = await fs.readdir(cacheDir);
+      const cachePath = path.join(cacheDir, cacheFiles[0]);
+
+      // Alter headSha256 only while the transcript file's stat on disk stays 100% unchanged.
+      const storedHead = JSON.parse(await fs.readFile(cachePath, "utf-8")) as Record<string, unknown>;
+      storedHead.headSha256 = "0".repeat(64);
+      await fs.writeFile(cachePath, JSON.stringify(storedHead), "utf-8");
+
+      resetSessionFileRepairWatermarkForTests();
+      resetTranscriptPreCompactionMetadataForTests();
+      resetSessionTranscriptSeqSeedCacheForTest();
+
+      const headRescan = await measureBytesRead(file, async () => {
+        expect(await repairSessionFileIfNeeded({ sessionFile: file })).toEqual({ repaired: false, droppedLines: 0 });
+      });
+      expect(headRescan).toBeGreaterThanOrEqual(fileSize);
+
+      // Alter tailSha256 only while the transcript file's stat on disk stays 100% unchanged.
+      const storedTail = JSON.parse(await fs.readFile(cachePath, "utf-8")) as Record<string, unknown>;
+      storedTail.tailSha256 = "f".repeat(64);
+      await fs.writeFile(cachePath, JSON.stringify(storedTail), "utf-8");
+
+      resetSessionFileRepairWatermarkForTests();
+      resetTranscriptPreCompactionMetadataForTests();
+      resetSessionTranscriptSeqSeedCacheForTest();
+
+      const tailRescan = await measureBytesRead(file, async () => {
+        expect(await repairSessionFileIfNeeded({ sessionFile: file })).toEqual({ repaired: false, droppedLines: 0 });
+      });
+      expect(tailRescan).toBeGreaterThanOrEqual(fileSize);
+    });
+  });
 });

@@ -350,6 +350,92 @@ describe("removePlayerOneCompactionSafeSeamSyntheticTail bounded tail-truncate",
     expect(onDisk.toString("utf-8")).not.toContain(PLAYER_ONE_COMPACTION_SAFE_SEAM_PAUSE_MESSAGE);
   });
 
+  it("falls back without truncating when the final line has the exact same length but a mutated timestamp digit", async () => {
+    const { file, prefixBytes } = createCompactedFixture();
+    const { opened, session, snapshot } = await openTailAndAppendSynthetic(file);
+
+    const diskText = fs.readFileSync(file, "utf-8");
+    const lastNl = diskText.lastIndexOf("\n", diskText.length - 2);
+    const tail = diskText.slice(lastNl + 1);
+    const mutatedTail = tail.replace('"timestamp":20000', '"timestamp":20001');
+    expect(mutatedTail).not.toBe(tail);
+    expect(Buffer.byteLength(mutatedTail, "utf-8")).toBe(Buffer.byteLength(tail, "utf-8"));
+    const fd = fs.openSync(file, "r+");
+    try {
+      const startOffset = Buffer.byteLength(diskText.slice(0, lastNl + 1), "utf-8");
+      fs.writeSync(fd, Buffer.from(mutatedTail, "utf-8"), 0, Buffer.byteLength(mutatedTail, "utf-8"), startOffset);
+    } finally {
+      fs.closeSync(fd);
+    }
+
+    const ftruncateSpy = vi.spyOn(fs, "ftruncateSync");
+    const removed = removePlayerOneCompactionSafeSeamSyntheticTail({
+      request: { cause: "trigger", requestedAt: 20_000, source: "auto" } as never,
+      snapshot,
+      session,
+      sessionManager: opened.manager,
+      api: "anthropic-messages",
+      provider: "anthropic",
+      model: "claude-sonnet-5-5",
+    });
+
+    expect(removed).toBe(true);
+    expect(ftruncateSpy).not.toHaveBeenCalled();
+    expect(isTailLoadedSessionManager(opened.manager)).toBe(false);
+    const onDisk = fs.readFileSync(file);
+    expect(onDisk.subarray(0, prefixBytes.length).equals(prefixBytes)).toBe(true);
+  });
+
+  it("falls back without truncating when the final line is a same-length real user message with a different id", async () => {
+    const { file, prefixBytes } = createCompactedFixture();
+    const { opened, session, snapshot } = await openTailAndAppendSynthetic(file);
+
+    const diskText = fs.readFileSync(file, "utf-8");
+    const lastNl = diskText.lastIndexOf("\n", diskText.length - 2);
+    const tail = diskText.slice(lastNl + 1);
+    const tailBytes = Buffer.byteLength(tail, "utf-8");
+
+    const buildRealUserLine = (padLen: number) =>
+      `${JSON.stringify({
+        type: "message",
+        id: "realuser",
+        parentId: snapshot?.leafBeforeId ?? null,
+        timestamp: "2026-12-06T00:07:05.000Z",
+        message: { role: "user", content: "x".repeat(padLen), timestamp: 21_005 },
+      })}\n`;
+    const baseLen = Buffer.byteLength(buildRealUserLine(0), "utf-8");
+    expect(tailBytes).toBeGreaterThan(baseLen);
+    const realUserLine = buildRealUserLine(tailBytes - baseLen);
+    expect(Buffer.byteLength(realUserLine, "utf-8")).toBe(tailBytes);
+
+    const fd = fs.openSync(file, "r+");
+    try {
+      const startOffset = Buffer.byteLength(diskText.slice(0, lastNl + 1), "utf-8");
+      fs.writeSync(fd, Buffer.from(realUserLine, "utf-8"), 0, tailBytes, startOffset);
+    } finally {
+      fs.closeSync(fd);
+    }
+
+    const ftruncateSpy = vi.spyOn(fs, "ftruncateSync");
+    const removed = removePlayerOneCompactionSafeSeamSyntheticTail({
+      request: { cause: "trigger", requestedAt: 20_000, source: "auto" } as never,
+      snapshot,
+      session,
+      sessionManager: opened.manager,
+      api: "anthropic-messages",
+      provider: "anthropic",
+      model: "claude-sonnet-5-5",
+    });
+
+    expect(removed).toBe(true);
+    expect(ftruncateSpy).not.toHaveBeenCalled();
+    expect(isTailLoadedSessionManager(opened.manager)).toBe(false);
+    // Assert only that ftruncate was skipped and the prefix stayed intact (do not
+    // pin the pre-existing full-rewrite fallback dropping the out-of-band line).
+    const onDisk = fs.readFileSync(file);
+    expect(onDisk.subarray(0, prefixBytes.length).equals(prefixBytes)).toBe(true);
+  });
+
   it("refuses a symlink swapped into the transcript path with ELOOP", async () => {
     const { dir, file } = createCompactedFixture();
     const { opened, session, snapshot } = await openTailAndAppendSynthetic(file);
