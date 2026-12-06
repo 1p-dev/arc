@@ -1,7 +1,11 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import anthropicPlugin from "../../../extensions/anthropic/index.js";
+import ollamaPlugin from "../../../extensions/ollama/index.js";
+import playerOneModelsPlugin from "../../../extensions/player-one-models/index.js";
+import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
 import { SessionStore } from "../../config/sessions/session-store.js";
 import { saveSessionStore } from "../../config/sessions/store.js";
 import { resolveCronModelSelection } from "../../cron/isolated-agent/model-selection.js";
@@ -57,6 +61,16 @@ import { resolveStoredSessionPinProfileId } from "./payer-affinity.js";
 import { selectAuthProfile } from "./select.js";
 import { clearRuntimeAuthProfileStoreSnapshots, saveAuthProfileStore } from "./store.js";
 import type { AuthProfileStore, VirtualAccountCredential } from "./types.js";
+
+// Stand in bundled catalog-hook plugins through Vitest rather than letting
+// `resolveCronModelSelection -> loadModelCatalog` jiti-transpile their source
+// graphs synchronously on one core (~85 s cold on a runner).
+vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../../plugins/providers.runtime.js")>(),
+  ),
+);
+useBundledProviderPlugins([anthropicPlugin, ollamaPlugin, playerOneModelsPlugin]);
 
 const KEY_REF = { source: "vault" as const, provider: "player-one" as const, id: "item-cliproxy-client" };
 const NOW = Date.parse("2026-12-04T09:10:00Z");

@@ -2,7 +2,21 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import anthropicSubscriptionPlugin from "../../extensions/anthropic-subscription/index.js";
+import anthropicPlugin from "../../extensions/anthropic/index.js";
+import chutesPlugin from "../../extensions/chutes/index.js";
+import cliproxyPlugin from "../../extensions/cliproxy/index.js";
+import githubCopilotPlugin from "../../extensions/github-copilot/index.js";
+import googleAntigravityPlugin from "../../extensions/google-antigravity/index.js";
+import googleGeminiCliPlugin from "../../extensions/google-gemini-cli/index.js";
+import googlePlugin from "../../extensions/google/index.js";
+import kimiCodingPlugin from "../../extensions/kimi-coding/index.js";
+import openaiCodexPlugin from "../../extensions/openai-codex/index.js";
+import openaiPlugin from "../../extensions/openai/index.js";
+import openrouterPlugin from "../../extensions/openrouter/index.js";
+import xaiSubscriptionPlugin from "../../extensions/xai-subscription/index.js";
+import xaiPlugin from "../../extensions/xai/index.js";
 import { buildProviderExtension } from "../../scripts/build-provider-extension.mjs";
 import { validateProviderExtension } from "../../scripts/validate-provider-extension.mjs";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -23,6 +37,7 @@ import {
   warmProviderBootPlugins,
 } from "./provider-runtime.js";
 import { resolveAvailableProviders } from "./providers.runtime.js";
+import { clearVitestBundledPluginModules, registerVitestBundledPluginModules } from "./vitest-source-plugin-load.js";
 
 const jitiCalls = vi.hoisted(() => [] as string[]);
 
@@ -141,6 +156,37 @@ function resetAllCaches(): void {
   clearProviderRuntimeHookCache();
 }
 
+const BUNDLED_VITEST_MODULES = [
+  ["anthropic", anthropicPlugin],
+  ["anthropic-subscription", anthropicSubscriptionPlugin],
+  ["xai", xaiPlugin],
+  ["xai-subscription", xaiSubscriptionPlugin],
+  ["openai", openaiPlugin],
+  ["openai-codex", openaiCodexPlugin],
+  ["google", googlePlugin],
+  ["google-gemini-cli", googleGeminiCliPlugin],
+  ["google-antigravity", googleAntigravityPlugin],
+  ["chutes", chutesPlugin],
+  ["cliproxy", cliproxyPlugin],
+  ["github-copilot", githubCopilotPlugin],
+  ["kimi-coding", kimiCodingPlugin],
+  ["openrouter", openrouterPlugin],
+] as const;
+
+beforeAll(() => {
+  // Pre-register Vitest-imported bundled extension modules so loadPlayerOnePlugins
+  // exercises full real discovery, enablement/deny, operator-override, and attachment
+  // composition without 14 synchronous cold jiti TypeScript transpiles.
+  // Operator packs in temp directories stay outside runtime/extensions/ and still run
+  // through the real nativeRequire / jiti loader path.
+  registerVitestBundledPluginModules(
+    BUNDLED_VITEST_MODULES.map(([dir, plugin]) => ({
+      source: path.join(EXTENSIONS_ROOT, dir, "index.ts"),
+      module: { default: plugin },
+    })),
+  );
+});
+
 beforeEach(() => {
   resetAllCaches();
 });
@@ -150,6 +196,7 @@ afterEach(() => {
 });
 
 afterAll(() => {
+  clearVitestBundledPluginModules();
   fs.rmSync(fixtureRoot, { recursive: true, force: true });
 });
 
