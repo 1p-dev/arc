@@ -143,8 +143,11 @@ describe("a rule the operator wrote", () => {
 
   it("passes over a role's models kept out, since a role is the catalogue's pick and not the operator's", () => {
     freshStore();
-    const coders = curatedModelsForRole("coding");
-    connect(...new Set(coders.map((ref) => ref.split("/")[0] ?? "")));
+    // The core chat providers connected (an extension-backed one serves only while its plugin is loaded), so the
+    // role's list is its rows on them, in catalogue order.
+    const core = ["anthropic", "openai", "openai-codex"];
+    connect(...core);
+    const coders = curatedModelsForRole("coding").filter((ref) => core.includes(ref.split("/")[0] ?? ""));
     writeRoutingTable({
       rules: [{ id: "coding-role", when: [{ provider: "scope", value: "coding" }], use: { role: "coding" } }],
       default: { models: [B] },
@@ -158,8 +161,11 @@ describe("a rule the operator wrote", () => {
 
   it("passes over the built-in capability fallback's models kept out", () => {
     freshStore();
-    const coders = curatedModelsForRole("coding");
-    connect(...new Set(coders.map((ref) => ref.split("/")[0] ?? "")));
+    // The core chat providers connected (an extension-backed one serves only while its plugin is loaded), so the
+    // role's list is its rows on them, in catalogue order.
+    const core = ["anthropic", "openai", "openai-codex"];
+    connect(...core);
+    const coders = curatedModelsForRole("coding").filter((ref) => core.includes(ref.split("/")[0] ?? ""));
     setModelNotRoutable(coders[0], true);
     const route = resolveRoute({ cfg: {}, context: { scope: "coding" } });
     expect(route.source).toBe("capability");

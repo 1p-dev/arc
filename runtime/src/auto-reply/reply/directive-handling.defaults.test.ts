@@ -13,7 +13,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { setProvidersDbPathForTests, upsertProvider } from "../../agents/providers/store.js";
 import { flushRouterCaches } from "../../agents/routing/router.js";
-import { setRoutingDbPathForTests, writeRoutingTable } from "../../agents/routing/store.js";
+import { setModelSwitch, setRoutingDbPathForTests, writeRoutingTable } from "../../agents/routing/store.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveDefaultModel } from "./directive-handling.defaults.js";
 
@@ -30,6 +30,10 @@ function freshStore(): void {
     { id: "player-one-dev-fake", type: "player-one-dev-fake", enabled: true, discovery: false },
     "operator",
   );
+  // A fixture provider is never used by itself (canon/fixture-providers.ts): the operator allows each fake model.
+  for (const id of ["echo-32k", "echo-64k", "echo-128k"]) {
+    setModelSwitch("chat", `player-one-dev-fake/${id}`, "always");
+  }
   flushRouterCaches();
 }
 

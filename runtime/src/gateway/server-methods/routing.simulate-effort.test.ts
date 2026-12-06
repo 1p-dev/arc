@@ -22,7 +22,7 @@ const { setProvidersDbPathForTests, upsertProvider } = await import("../../agent
 const { clearVirtualAccountAdaptersForTests, registerVirtualAccountAdapter } =
   await import("../../agents/providers/virtual-account-adapter.js");
 const { flushRouterCaches } = await import("../../agents/routing/router.js");
-const { closeRoutingStore, setRoutingDbPathForTests, writeRoutingTable } =
+const { closeRoutingStore, setModelSwitch, setRoutingDbPathForTests, writeRoutingTable } =
   await import("../../agents/routing/store.js");
 const { routingHandlers } = await import("./routing.js");
 
@@ -68,6 +68,10 @@ describe("routing.test reports each entry's effective thinking level", () => {
       { id: "player-one-dev-fake", type: "player-one-dev-fake", enabled: true, discovery: false },
       "operator",
     );
+    // A fixture provider is never used by itself (canon/fixture-providers.ts): the operator allows each fake model.
+    for (const id of ["echo-32k", "echo-64k", "echo-128k"]) {
+      setModelSwitch("chat", `player-one-dev-fake/${id}`, "always");
+    }
     flushRouterCaches();
     loadModelCatalog.mockReset();
     loadModelCatalog.mockResolvedValue(catalogueOf([A, B]));

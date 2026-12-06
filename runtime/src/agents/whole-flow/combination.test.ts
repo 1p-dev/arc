@@ -53,11 +53,7 @@ const HARNESS_CONNECTED = {
 };
 
 function arrange() {
-  const cfg = makeModelFallbackCfg({
-    agents: { defaults: { model: { primary: PRIMARY, fallbacks: [FALLBACK] } } },
-    auth: HARNESS_CONNECTED,
-  } as never);
-  return cfg;
+  return harnessChainCfg(PRIMARY, [FALLBACK]);
 }
 
 async function driveCompiledRoute(cfg: ReturnType<typeof arrange>) {

@@ -28,6 +28,7 @@ import { flushRouterCaches } from "../../agents/routing/router.js";
 import {
   flagModelUnavailable,
   readUnavailableModelKeys,
+  setModelSwitch,
   setRoutingDbPathForTests,
   writeRoutingTable,
 } from "../../agents/routing/store.js";
@@ -63,6 +64,10 @@ function freshStores(): void {
     { id: "player-one-dev-fake", type: "player-one-dev-fake", enabled: true, discovery: false },
     "operator",
   );
+  // A fixture provider is never used by itself (canon/fixture-providers.ts): the operator allows each fake model.
+  for (const id of ["echo-32k", "echo-64k", "echo-128k"]) {
+    setModelSwitch("chat", `player-one-dev-fake/${id}`, "always");
+  }
   flushRouterCaches();
   writeRoutingTable({ default: { models: [PERMITTED, ALSO_PERMITTED] } });
 }

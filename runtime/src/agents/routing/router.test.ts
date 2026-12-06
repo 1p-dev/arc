@@ -67,11 +67,17 @@ function connectProvider(id: string): void {
   upsertProvider({ id, type: id, enabled: true, discovery: false }, "operator");
 }
 
-/** Connect every provider these refs name: an instance where each row of a catalogue list has an account. */
-function connectProvidersOf(refs: readonly string[]): void {
-  for (const id of new Set(refs.map((ref) => ref.split("/")[0] ?? ""))) {
+/**
+ * Connect the core chat providers among these refs and return the refs a chain keeps: an instance with an account
+ * on each. Core only, because an extension-backed provider serves chat only while its plugin is loaded, which
+ * depends on what earlier tests in the worker loaded.
+ */
+const CORE_CHAT_PROVIDERS = ["anthropic", "openai", "openai-codex"];
+function connectProvidersOf(refs: readonly string[]): string[] {
+  for (const id of CORE_CHAT_PROVIDERS) {
     connectProvider(id);
   }
+  return refs.filter((ref) => CORE_CHAT_PROVIDERS.includes(ref.split("/")[0] ?? ""));
 }
 
 afterEach(() => {
@@ -1413,6 +1419,7 @@ describe("legacy migration", () => {
     expect(fallbackOnly.fallbacks).toEqual([SONNET]);
 
     freshStore();
+    connectProvider("openai-codex");
     const emptyFallbackCfg = {
       ...fallbackOnlyCfg,
       agents: { defaults: { model: { fallbacks: [] } } },
@@ -1510,26 +1517,28 @@ describe("coding/research capability scope (built-in fallback)", () => {
 
   it("routes a coding-scoped run to the catalogue's coding models with NO rule configured", () => {
     freshStore();
-    connectProvidersOf(CODERS);
+    const kept = connectProvidersOf(CODERS);
     // routingScope "coding" (declared by coding/research workers) -> ctx.scope.
     const route = resolveRoute({ cfg: {}, context: { scope: "coding" } });
     expect(route.source).toBe("capability");
     expect(route.role).toBe("coding");
-    // The resolved chain is exactly the catalogue's coding-graded models — no pinned ids.
+    // The resolved chain is exactly the catalogue's coding-graded models on the connected providers, in catalogue
+    // order — no pinned ids.
     const chain = [`${route.primary?.provider}/${route.primary?.model}`, ...route.fallbacks];
-    expect(chain).toEqual(CODERS);
+    expect(kept.length).toBeGreaterThan(1);
+    expect(chain).toEqual(kept);
   });
 
   it("routes a reasoning-scoped run to the catalogue's agentic reasoning models with NO rule", () => {
     freshStore();
     const REASONERS = curatedModelsForRole("reasoning");
     expect(REASONERS.length).toBeGreaterThan(0);
-    connectProvidersOf(REASONERS);
+    const kept = connectProvidersOf(REASONERS);
     const route = resolveRoute({ cfg: {}, context: { scope: "reasoning" } });
     expect(route.source).toBe("capability");
     expect(route.role).toBe("reasoning");
     const chain = [`${route.primary?.provider}/${route.primary?.model}`, ...route.fallbacks];
-    expect(chain).toEqual(REASONERS);
+    expect(chain).toEqual(kept);
   });
 
   it("an operator rule on scope=coding WINS over the built-in capability fallback", () => {
@@ -1554,7 +1563,7 @@ describe("coding/research capability scope (built-in fallback)", () => {
 
   it("a rule can target a capability with a { role } ref (no pinned ids)", () => {
     freshStore();
-    connectProvidersOf(CODERS);
+    const kept = connectProvidersOf(CODERS);
     writeRoutingTable({
       rules: [
         {
@@ -1568,7 +1577,7 @@ describe("coding/research capability scope (built-in fallback)", () => {
     const route = resolveRoute({ cfg: {}, context: { scope: "coding" } });
     expect(route.source).toBe("rule");
     const chain = [`${route.primary?.provider}/${route.primary?.model}`, ...route.fallbacks];
-    expect(chain).toEqual(CODERS);
+    expect(chain).toEqual(kept);
   });
 
   // The operator's sanctioned "catalogue-graded role, one provider class"
@@ -1606,7 +1615,7 @@ describe("coding/research capability scope (built-in fallback)", () => {
 
   it("a { role } ref with no provider is unchanged", () => {
     freshStore();
-    connectProvidersOf(CODERS);
+    const kept = connectProvidersOf(CODERS);
     writeRoutingTable({
       rules: [
         {
@@ -1619,7 +1628,7 @@ describe("coding/research capability scope (built-in fallback)", () => {
     });
     const route = resolveRoute({ cfg: {}, context: { scope: "coding" } });
     const chain = [`${route.primary?.provider}/${route.primary?.model}`, ...route.fallbacks];
-    expect(chain).toEqual(CODERS);
+    expect(chain).toEqual(kept);
   });
 
   // The empty-answer contract is the resolver's existing one, not a new

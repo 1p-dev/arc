@@ -36,7 +36,7 @@ import { saveAuthProfileStore } from "../../agents/auth-profiles.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../../agents/providers/store.js";
 import { writeAccountPool } from "../../agents/routing/pools-store.js";
 import { flushRouterCaches } from "../../agents/routing/router.js";
-import { setRoutingDbPathForTests, writeRoutingTable } from "../../agents/routing/store.js";
+import { setModelSwitch, setRoutingDbPathForTests, writeRoutingTable } from "../../agents/routing/store.js";
 import { MIN_WORDS_BEFORE_TITLE } from "./conversation.js";
 import { readAutoTitleStateForTest, resetAutoTitleStateForTest, scheduleAutoTitle } from "./titler.js";
 
@@ -77,6 +77,10 @@ function connectDevFake(): void {
     { id: "player-one-dev-fake", type: "player-one-dev-fake", enabled: true, discovery: false },
     "operator",
   );
+  // A fixture provider is never used by itself (canon/fixture-providers.ts): the operator allows each fake model.
+  for (const id of ["echo-32k", "echo-64k", "echo-128k"]) {
+    setModelSwitch("chat", `player-one-dev-fake/${id}`, "always");
+  }
   flushRouterCaches();
 }
 
