@@ -31,6 +31,7 @@ import {
   resolveAuthProfileOrderForUse,
   resolveAuthStorePathForDisplay,
 } from "./auth-profiles.js";
+import { isManagedInfrastructureCredential } from "./auth-profiles/credential-state.js";
 import {
   formatMissingExtensionError,
   isAbsentDirectSubscriptionProfile,
@@ -113,9 +114,10 @@ export function hasStaticProviderAuth(params: { provider: string; cfg?: PlayerOn
     return false;
   }
   const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
-  return listProfilesForProvider(store, params.provider).some((id) =>
-    isCredentialExtensionInstalled(store.profiles[id]),
-  );
+  return listProfilesForProvider(store, params.provider).some((id) => {
+    const cred = store.profiles[id];
+    return Boolean(cred) && !isManagedInfrastructureCredential(cred) && isCredentialExtensionInstalled(cred);
+  });
 }
 
 function resolveProviderAuthOverride(
@@ -322,8 +324,11 @@ export async function resolveApiKeyForProvider(params: {
    * a kept-out account must still find its key there.
    */
   use?: AccountUse;
+  /** Refuse platform-managed infrastructure credentials (always on for chat and `getApiKeyForModel`). */
+  excludeManagedInfrastructure?: boolean;
 }): Promise<ResolvedProviderAuth> {
   const { provider, cfg, profileId, preferredProfile } = params;
+  const excludeManagedInfrastructure = params.excludeManagedInfrastructure === true || params.routableFor === "chat";
   if (provider === TEST_HARNESS_PROVIDER_ID && isTestHarnessProviderEnabled()) {
     return {
       apiKey: TEST_HARNESS_API_KEY, // secret-scan-ok: inert loopback fixture
@@ -340,6 +345,11 @@ export async function resolveApiKeyForProvider(params: {
   // profile (such as a paid API key on the same shared provider ID).
   if (profileId) {
     const explicitCred = store.profiles?.[profileId];
+    if (excludeManagedInfrastructure && explicitCred && isManagedInfrastructureCredential(explicitCred)) {
+      throw new Error(
+        `Profile "${profileId}" is a platform-managed infrastructure credential and cannot be used for chat or model inference.`,
+      );
+    }
     if (explicitCred && !isCredentialExtensionInstalled(explicitCred)) {
       throw new FailoverError(formatMissingExtensionError(explicitCred, profileId), {
         reason: "auth",
@@ -387,6 +397,7 @@ export async function resolveApiKeyForProvider(params: {
       poolId: params.poolId,
       ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
       ...(params.routableFor ? { routableFor: params.routableFor, named: [profileId] } : {}),
+      ...(excludeManagedInfrastructure ? { excludeManagedInfrastructure: true } : {}),
     });
     return poolOrder.includes(profileId);
   })();
@@ -435,6 +446,7 @@ export async function resolveApiKeyForProvider(params: {
     ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
     ...(params.routableFor ? { routableFor: params.routableFor, ...(use ? { use } : {}) } : {}),
     ...(params.apiKeyOnly ? { apiKeyOnly: true } : {}),
+    ...(excludeManagedInfrastructure ? { excludeManagedInfrastructure: true } : {}),
   });
   if (refused && params.routableFor) {
     throw new AccountKeptOutError(provider, params.routableFor);
@@ -734,6 +746,7 @@ export async function getApiKeyForModel(params: {
       apiKeyOnly: params.apiKeyOnly,
       routableFor: params.routableFor,
       ...(params.use ? { use: params.use } : {}),
+      excludeManagedInfrastructure: true,
     });
   } catch (err) {
     // Never mask a sign-in destination security refusal (e.g. a rogue baseUrl or
