@@ -157,7 +157,10 @@ import type { VirtualAccountFailureTrace } from "../../providers/virtual-account
 import { withRequestContractStream } from "../../request-contract.js";
 import { resolveSandboxContext } from "../../sandbox.js";
 import { resolveSandboxRuntimeStatus } from "../../sandbox/runtime-status.js";
-import { repairSessionFileIfNeeded } from "../../session-file-repair.js";
+import {
+  refreshAndPersistSessionFileRepairWatermark,
+  repairSessionFileIfNeeded,
+} from "../../session-file-repair.js";
 import { guardSessionManager } from "../../session-tool-result-guard-wrapper.js";
 import {
   dropFailedAssistantTurns,
@@ -5289,6 +5292,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         });
       }
       session?.dispose();
+      await refreshAndPersistSessionFileRepairWatermark(params.sessionFile);
       releaseWsSession(params.sessionId);
       await bundleMcpRuntime?.dispose();
       await bundleLspRuntime?.dispose();

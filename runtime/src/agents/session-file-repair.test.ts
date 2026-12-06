@@ -17,7 +17,11 @@ import {
   planTailTranscriptAppend,
   resetSessionTranscriptSeqSeedCacheForTest,
 } from "../sessions/transcript-seq.js";
-import { repairSessionFileIfNeeded, resetSessionFileRepairWatermarkForTests } from "./session-file-repair.js";
+import {
+  refreshAndPersistSessionFileRepairWatermark,
+  repairSessionFileIfNeeded,
+  resetSessionFileRepairWatermarkForTests,
+} from "./session-file-repair.js";
 
 function buildSessionHeaderAndMessage() {
   const header = {
@@ -678,6 +682,62 @@ describe("persisted repair watermark across restarts", () => {
       const result = await repairSessionFileIfNeeded({ sessionFile: file });
       expect(result.repaired).toBe(true);
       expect(result.droppedLines).toBe(1);
+    });
+  });
+
+  it("refreshes and persists watermark incrementally at turn teardown so restart verifies updated file in <= 16 KB", async () => {
+    const { stateDir, file, seqEntries } = await createPersistedWatermarkFixture();
+    await withIsolatedStateDir(stateDir, async () => {
+      expect(await repairSessionFileIfNeeded({ sessionFile: file })).toEqual({ repaired: false, droppedLines: 0 });
+
+      // Simulate turn appending two messages, then clean turn teardown refresh.
+      const appended = [
+        JSON.stringify({
+          type: "message",
+          id: "b0000001",
+          parentId: "a0000002",
+          timestamp: "2026-12-06T00:12:00.000Z",
+          message: { role: "user", content: "turn follow-up", timestamp: 1_700_002_000_000 },
+        }),
+        JSON.stringify({
+          type: "message",
+          id: "b0000002",
+          parentId: "b0000001",
+          timestamp: "2026-12-06T00:12:05.000Z",
+          message: { role: "assistant", content: [{ type: "text", text: "done" }], timestamp: 1_700_002_005_000 },
+        }),
+      ];
+      await fs.appendFile(file, `${appended.join("\n")}\n`, "utf-8");
+      await refreshAndPersistSessionFileRepairWatermark(file);
+
+      // Simulate restart.
+      resetSessionFileRepairWatermarkForTests();
+      resetTranscriptPreCompactionMetadataForTests();
+      resetSessionTranscriptSeqSeedCacheForTest();
+
+      const restartBytes = await measureBytesRead(file, async () => {
+        expect(await repairSessionFileIfNeeded({ sessionFile: file })).toEqual({ repaired: false, droppedLines: 0 });
+      });
+      expect(restartBytes).toBeGreaterThan(0);
+      expect(restartBytes).toBeLessThanOrEqual(16 * 1024);
+      expect(planTailTranscriptAppend(file)?.rawSeq).toBe(seqEntries + 2);
+    });
+  });
+
+  it("recovers cleanly when the persisted watermark file on disk is corrupt JSON", async () => {
+    const { stateDir, file } = await createPersistedWatermarkFixture();
+    await withIsolatedStateDir(stateDir, async () => {
+      expect(await repairSessionFileIfNeeded({ sessionFile: file })).toEqual({ repaired: false, droppedLines: 0 });
+      const cacheDir = path.join(stateDir, "cache", "transcript-repair-watermarks");
+      const cacheFiles = await fs.readdir(cacheDir);
+      expect(cacheFiles.length).toBeGreaterThan(0);
+      await fs.writeFile(path.join(cacheDir, cacheFiles[0]!), "{not valid json", "utf-8");
+
+      resetSessionFileRepairWatermarkForTests();
+      resetTranscriptPreCompactionMetadataForTests();
+      resetSessionTranscriptSeqSeedCacheForTest();
+
+      expect(await repairSessionFileIfNeeded({ sessionFile: file })).toEqual({ repaired: false, droppedLines: 0 });
     });
   });
 });
