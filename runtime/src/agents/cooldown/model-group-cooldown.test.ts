@@ -296,4 +296,30 @@ describe("why routing takes or skips D1 (the shared availability verdict, Defaul
       }
     }
   });
+
+  it("leaves a vendor suspension in force though a model group serves (#997's fields untouched)", async () => {
+    const suspendedUntil = READ_AT + 24 * 60 * 60_000;
+    const store = d1Store({
+      ...D1_RECORD,
+      errorCount: 1,
+      disabledUntil: suspendedUntil,
+      disabledReason: "suspended",
+      failureCounts: { suspended: 1 },
+    });
+
+    await reconcileProviderUsageCooldowns({ updatedAt: READ_AT, providers: [d1Snapshot(D1_WINDOWS)] }, READ_AT);
+
+    const stats = store.usageStats?.[D1];
+    expect(stats?.disabledUntil).toBe(suspendedUntil);
+    expect(stats?.disabledReason).toBe("suspended");
+    expect(stats?.failureCounts).toEqual({ suspended: 1 });
+    expect(stats?.errorCount).toBe(1);
+    for (const pool of pools) {
+      const gemini = verdictFor(store, pool, "gemini-4-neon-xhigh");
+      expect(gemini.reason).toBe("cooldown_account");
+      expect(gemini.retryAt).toBe(suspendedUntil);
+      expect(gemini.automatic).toBe(false);
+      expect(gemini.readyProfiles).not.toContain(D1);
+    }
+  });
 });
