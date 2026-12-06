@@ -5,12 +5,19 @@ import path from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  getTranscriptPreCompactionMetadata,
+  isTailLoadedSessionManager,
+  resetTranscriptPreCompactionMetadataForTests,
+} from "../sessions/session-manager-tail.js";
+import { openSessionManagerOffLoop } from "../sessions/session-manager-open.js";
+import {
   getSessionTranscriptSeqForEntry,
   getSessionTranscriptSeqSeedCacheStatsForTest,
   installSessionTranscriptSeqTracker,
+  planTailTranscriptAppend,
   resetSessionTranscriptSeqSeedCacheForTest,
 } from "../sessions/transcript-seq.js";
-import { repairSessionFileIfNeeded } from "./session-file-repair.js";
+import { repairSessionFileIfNeeded, resetSessionFileRepairWatermarkForTests } from "./session-file-repair.js";
 
 function buildSessionHeaderAndMessage() {
   const header = {
@@ -409,4 +416,268 @@ describe("repairSessionFileIfNeeded on a large transcript", () => {
       `streamed ${armProbe.worst()}ms against a control of ${controlProbe.worst()}ms`,
     ).toBeLessThan(controlProbe.worst());
   }, 120_000);
+});
+
+describe("persisted repair watermark across restarts", () => {
+  async function createPersistedWatermarkFixture(): Promise<{
+    stateDir: string;
+    file: string;
+    fileSize: number;
+    seqEntries: number;
+  }> {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-persisted-wm-"));
+    tempDirs.push(dir);
+    const stateDir = path.join(dir, "state");
+    await fs.mkdir(stateDir, { recursive: true });
+    const file = path.join(dir, "session.jsonl");
+    const lines: string[] = [
+      JSON.stringify({
+        type: "session",
+        version: 3,
+        id: "persisted-wm-session",
+        timestamp: "2026-12-06T00:00:00.000Z",
+        cwd: dir,
+      }),
+    ];
+    let parentId: string | null = null;
+    let seqEntries = 0;
+    for (let i = 1; i <= 360; i += 1) {
+      const id = i.toString(16).padStart(8, "0");
+      lines.push(
+        JSON.stringify({
+          type: "message",
+          id,
+          parentId,
+          timestamp: new Date(1_700_000_000_000 + i * 1000).toISOString(),
+          message: {
+            role: i % 2 === 1 ? "user" : "assistant",
+            content: i % 2 === 1 ? `user ${i} ${"x".repeat(850)}` : [{ type: "text", text: `assistant ${i} ${"y".repeat(850)}` }],
+            timestamp: 1_700_000_000_000 + i * 1000,
+          },
+        }),
+      );
+      parentId = id;
+      seqEntries += 1;
+    }
+    const firstKeptId = (359).toString(16).padStart(8, "0");
+    lines.push(
+      JSON.stringify({
+        type: "compaction",
+        id: "c0000001",
+        parentId,
+        timestamp: "2026-12-06T00:10:00.000Z",
+        summary: "compaction summary",
+        firstKeptEntryId: firstKeptId,
+        tokensBefore: 90_000,
+      }),
+    );
+    seqEntries += 1;
+    lines.push(
+      JSON.stringify({
+        type: "message",
+        id: "a0000001",
+        parentId: "c0000001",
+        timestamp: "2026-12-06T00:11:00.000Z",
+        message: { role: "user", content: "after compaction", timestamp: 1_700_001_000_000 },
+      }),
+    );
+    seqEntries += 1;
+    lines.push(
+      JSON.stringify({
+        type: "message",
+        id: "a0000002",
+        parentId: "a0000001",
+        timestamp: "2026-12-06T00:11:05.000Z",
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "ready" }],
+          timestamp: 1_700_001_005_000,
+        },
+      }),
+    );
+    seqEntries += 1;
+    await fs.writeFile(file, `${lines.join("\n")}\n`, "utf-8");
+    const fileSize = (await fs.stat(file)).size;
+    expect(fileSize).toBeGreaterThan(300 * 1024);
+    return { stateDir, file, fileSize, seqEntries };
+  }
+
+  async function withIsolatedStateDir<T>(stateDir: string, fn: () => Promise<T>): Promise<T> {
+    const prev = process.env.PLAYER_ONE_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
+    try {
+      return await fn();
+    } finally {
+      if (prev === undefined) {
+        delete process.env.PLAYER_ONE_STATE_DIR;
+      } else {
+        process.env.PLAYER_ONE_STATE_DIR = prev;
+      }
+      resetSessionFileRepairWatermarkForTests();
+      resetTranscriptPreCompactionMetadataForTests();
+      resetSessionTranscriptSeqSeedCacheForTest();
+    }
+  }
+
+  async function measureBytesRead(file: string, fn: () => Promise<unknown>): Promise<number> {
+    let total = 0;
+    const realOpen = fs.open.bind(fs);
+    const spy = vi.spyOn(fs, "open").mockImplementation((async (...args: Parameters<typeof realOpen>) => {
+      const handle = await realOpen(...args);
+      if (path.resolve(String(args[0])) !== path.resolve(file)) {
+        return handle;
+      }
+      const realRead = handle.read.bind(handle) as (...readArgs: unknown[]) => Promise<{ bytesRead: number }>;
+      handle.read = (async (...readArgs: unknown[]) => {
+        const out = await realRead(...readArgs);
+        total += out.bytesRead;
+        return out;
+      }) as typeof handle.read;
+      return handle;
+    }) as typeof fs.open);
+    try {
+      await fn();
+    } finally {
+      spy.mockRestore();
+    }
+    return total;
+  }
+
+  it("rehydrates watermark, pre-compaction metadata, and seq seed across a restart by reading only head/tail samples", async () => {
+    const { stateDir, file, seqEntries } = await createPersistedWatermarkFixture();
+    await withIsolatedStateDir(stateDir, async () => {
+      // Cold scan persists the watermark to disk.
+      expect(await repairSessionFileIfNeeded({ sessionFile: file })).toEqual({ repaired: false, droppedLines: 0 });
+
+      // Simulate process restart: wipe all in-memory caches while leaving the disk cache intact.
+      resetSessionFileRepairWatermarkForTests();
+      resetTranscriptPreCompactionMetadataForTests();
+      resetSessionTranscriptSeqSeedCacheForTest();
+
+      const restartBytesRead = await measureBytesRead(file, async () => {
+        expect(await repairSessionFileIfNeeded({ sessionFile: file })).toEqual({ repaired: false, droppedLines: 0 });
+      });
+      // Must verify only 4 KB head + 4 KB tail (<= 16 KB), NOT full > 300 KB file.
+      expect(restartBytesRead).toBeGreaterThan(0);
+      expect(restartBytesRead).toBeLessThanOrEqual(16 * 1024);
+
+      const stat = await fs.stat(file, { bigint: true });
+      const meta = getTranscriptPreCompactionMetadata(file, {
+        size: Number(stat.size),
+        mtimeNs: stat.mtimeNs.toString(),
+        ctimeNs: stat.ctimeNs.toString(),
+        birthtimeNs: stat.birthtimeNs.toString(),
+        dev: stat.dev.toString(),
+        ino: stat.ino.toString(),
+      });
+      expect(meta?.hasCompaction).toBe(true);
+      expect(planTailTranscriptAppend(file)?.rawSeq).toBe(seqEntries);
+
+      const opened = await openSessionManagerOffLoop(file, "turn:session-load", { preferCompactedTail: true });
+      expect(opened.path).toBe("tail");
+      expect(isTailLoadedSessionManager(opened.manager)).toBe(true);
+    });
+  });
+
+  it("rejects persisted watermark and runs full repair when size changes (external append of malformed line)", async () => {
+    const { stateDir, file } = await createPersistedWatermarkFixture();
+    await withIsolatedStateDir(stateDir, async () => {
+      expect(await repairSessionFileIfNeeded({ sessionFile: file })).toEqual({ repaired: false, droppedLines: 0 });
+      resetSessionFileRepairWatermarkForTests();
+      resetTranscriptPreCompactionMetadataForTests();
+      resetSessionTranscriptSeqSeedCacheForTest();
+
+      await fs.appendFile(file, '{"type":"message","corrupt"\n', "utf-8");
+      const result = await repairSessionFileIfNeeded({ sessionFile: file });
+      expect(result.repaired).toBe(true);
+      expect(result.droppedLines).toBe(1);
+    });
+  });
+
+  it("rejects persisted watermark and runs full repair when mtime changes (same-size in-place external edit)", async () => {
+    const { stateDir, file } = await createPersistedWatermarkFixture();
+    await withIsolatedStateDir(stateDir, async () => {
+      expect(await repairSessionFileIfNeeded({ sessionFile: file })).toEqual({ repaired: false, droppedLines: 0 });
+      resetSessionFileRepairWatermarkForTests();
+      resetTranscriptPreCompactionMetadataForTests();
+      resetSessionTranscriptSeqSeedCacheForTest();
+
+      // Corrupt one middle JSON line's opening in-place (exact same file size, updated mtime/ctime).
+      const beforeStat = await fs.stat(file);
+      const raw = Buffer.from(await fs.readFile(file));
+      const midLineStart = raw.indexOf('\n{"type":"message"', Math.floor(raw.length / 2)) + 1;
+      expect(midLineStart).toBeGreaterThan(0);
+      const handle = await fs.open(file, "r+");
+      try {
+        await handle.write(Buffer.from("{{BROKEN", "utf-8"), 0, 8, midLineStart);
+      } finally {
+        await handle.close();
+      }
+      // Guarantee mtime advances even on coarse filesystems.
+      const bumped = new Date(beforeStat.mtimeMs + 5000);
+      await fs.utimes(file, bumped, bumped);
+      expect((await fs.stat(file)).size).toBe(beforeStat.size);
+
+      const result = await repairSessionFileIfNeeded({ sessionFile: file });
+      expect(result.repaired).toBe(true);
+      expect(result.droppedLines).toBe(1);
+    });
+  });
+
+  it("rejects persisted watermark and runs full repair when inode changes (atomic replace with same size and preserved mtime)", async () => {
+    const { stateDir, file } = await createPersistedWatermarkFixture();
+    await withIsolatedStateDir(stateDir, async () => {
+      expect(await repairSessionFileIfNeeded({ sessionFile: file })).toEqual({ repaired: false, droppedLines: 0 });
+      resetSessionFileRepairWatermarkForTests();
+      resetTranscriptPreCompactionMetadataForTests();
+      resetSessionTranscriptSeqSeedCacheForTest();
+
+      const beforeStat = await fs.stat(file);
+      const raw = Buffer.from(await fs.readFile(file));
+      // Corrupt one middle JSON line's opening keeping the exact byte length.
+      const midLineStart = raw.indexOf('\n{"type":"message"', Math.floor(raw.length / 2)) + 1;
+      expect(midLineStart).toBeGreaterThan(0);
+      raw.write("{{BROKEN", midLineStart, "utf-8");
+      const replacement = `${file}.external-replace`;
+      await fs.writeFile(replacement, raw);
+      await fs.utimes(replacement, beforeStat.atime, beforeStat.mtime);
+      await fs.rename(replacement, file);
+
+      const afterStat = await fs.stat(file);
+      expect(afterStat.size).toBe(beforeStat.size);
+      expect(afterStat.ino).not.toBe(beforeStat.ino);
+
+      const result = await repairSessionFileIfNeeded({ sessionFile: file });
+      expect(result.repaired).toBe(true);
+      expect(result.droppedLines).toBe(1);
+    });
+  });
+
+  it("rejects persisted watermark and runs full repair when tail is corrupted in-place with restored mtime", async () => {
+    const { stateDir, file } = await createPersistedWatermarkFixture();
+    await withIsolatedStateDir(stateDir, async () => {
+      expect(await repairSessionFileIfNeeded({ sessionFile: file })).toEqual({ repaired: false, droppedLines: 0 });
+      resetSessionFileRepairWatermarkForTests();
+      resetTranscriptPreCompactionMetadataForTests();
+      resetSessionTranscriptSeqSeedCacheForTest();
+
+      const beforeStat = await fs.stat(file);
+      const raw = Buffer.from(await fs.readFile(file));
+      const lastLineStart = raw.lastIndexOf('\n{"type":"message"') + 1;
+      expect(lastLineStart).toBeGreaterThan(0);
+      const handle = await fs.open(file, "r+");
+      try {
+        // Corrupt the final JSON line's opening in-place (same size, same inode).
+        await handle.write(Buffer.from("{{BROKEN", "utf-8"), 0, 8, lastLineStart);
+      } finally {
+        await handle.close();
+      }
+      // Restore original mtime to test ctime + tail SHA-256 protection.
+      await fs.utimes(file, beforeStat.atime, beforeStat.mtime);
+
+      const result = await repairSessionFileIfNeeded({ sessionFile: file });
+      expect(result.repaired).toBe(true);
+      expect(result.droppedLines).toBe(1);
+    });
+  });
 });
