@@ -118,15 +118,26 @@ export function accountUsableInArc(store: AccountUseStore | undefined, profileId
  * "Use in Arc" is off, for every caller, kind and pool, a named pin included. The verdict (`availability/evaluate.ts`)
  * and the account order (`order.ts`) both ask it; nothing else decides an account's use.
  *
- * `not_for_unattended` and `not_for_others` are answered from the turn's `context` (step 7 fills them).
+ * `not_for_unattended` when the turn is unattended and its "Unattended work" is off, and `not_for_others` when the turn
+ * came from outside and its "Other people's use" is off, read from the turn's `context` (`sessions/turn-use-context.ts`,
+ * the one turn-context reader). An account with no such switch (a sign-in held on a computer) refuses no turn.
  */
 export function accountUseRefusal(
   store: AccountUseStore | undefined,
   profileId: string,
-  _context?: AvailabilityContext,
+  context?: AvailabilityContext,
 ): AccountUseRefusal | undefined {
   if (!accountUsableInArc(store, profileId)) {
     return "not_used_in_arc";
+  }
+  if (!store) {
+    return undefined;
+  }
+  if (context?.unattended === true && accountUse(store, profileId, "unattended")?.allowed === false) {
+    return "not_for_unattended";
+  }
+  if (context?.outside === true && accountUse(store, profileId, "others")?.allowed === false) {
+    return "not_for_others";
   }
   return undefined;
 }
