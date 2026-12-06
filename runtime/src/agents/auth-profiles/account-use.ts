@@ -25,13 +25,9 @@ import { accountAgentUse, carriesAgentUseSwitch } from "./agent-use.js";
 import { updateAuthProfileStoreWithLock } from "./store.js";
 import type { AuthProfileCredential, AuthProfileStore } from "./types.js";
 
-export {
-  accountUseOfSwitch,
-  accountUseProviderFacts,
-  accountUsableInArc,
-  accountUseRefusal,
-  type AccountUseStore,
-} from "./account-use-refusal.js";
+// The decider (accountUseRefusal, accountUsableInArc) and what it reads live only in the leaf, account-use-refusal.ts:
+// import them from there, never through this module, which loads the plugin runtime through agent-use.ts.
+export type { AccountUseStore } from "./account-use-refusal.js";
 
 /** Whether this account carries the switch of this kind. */
 export function carriesAccountUseSwitch(
