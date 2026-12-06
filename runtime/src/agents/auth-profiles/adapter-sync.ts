@@ -477,6 +477,7 @@ export function applyAdapterAccountsToStore(
         mergedCred: VirtualAccountCredential;
         nextCred: VirtualAccountCredential;
         servedModelsLength: number;
+        wasOffUpstream: boolean;
       }
     | {
         kind: "rename";
@@ -486,6 +487,7 @@ export function applyAdapterAccountsToStore(
         nextCred: VirtualAccountCredential;
         state: CapturedPerProfileState;
         servedModelsLength: number;
+        wasOffUpstream: boolean;
       };
 
   const planned: PlannedAccount[] = [];
@@ -582,6 +584,9 @@ export function applyAdapterAccountsToStore(
     const prevProfileId = existingMatch.profileId;
     const prevCred = existingMatch.credential;
     const mergedCred = carryForwardOperatorMetadata(prevCred, nextCred) as VirtualAccountCredential;
+    // The router had this account off (or said the vendor suspended it) at the last sync: a change to active now
+    // is the router saying the suspension is over (#997 review P3-1). Read before this write replaces the display.
+    const wasOffUpstream = prevCred.display?.status === "disabled_upstream" || Boolean(prevCred.display?.suspension);
 
     if (prevProfileId !== targetProfileId) {
       planned.push({
@@ -592,6 +597,7 @@ export function applyAdapterAccountsToStore(
         nextCred,
         state: existingMatch.state,
         servedModelsLength: snap.servedModels.length,
+        wasOffUpstream,
       });
     } else {
       stayingInPlaceIds.add(targetProfileId);
@@ -602,6 +608,7 @@ export function applyAdapterAccountsToStore(
         mergedCred,
         nextCred,
         servedModelsLength: snap.servedModels.length,
+        wasOffUpstream,
       });
     }
   }
@@ -649,9 +656,14 @@ export function applyAdapterAccountsToStore(
       result.updated.push(item.targetProfileId);
     }
 
-    // The router says the account serves again: a vendor suspension Arc recorded is over (appeal won, or the
-    // operator re-enabled it in the router). Lift it here rather than leave it to time out or a manual clear.
-    if (item.nextCred.display?.status === "active" && liftVendorSuspensionDisable(store, item.targetProfileId)) {
+    // The router had the account off and now says it serves again: a vendor suspension Arc recorded is over (appeal
+    // won, or the operator re-enabled it in the router). Lift it on that change only, never on every active sync, so a
+    // router that never switches a suspended account off cannot clear Arc's suspension each sync.
+    if (
+      item.wasOffUpstream &&
+      item.nextCred.display?.status === "active" &&
+      liftVendorSuspensionDisable(store, item.targetProfileId)
+    ) {
       suspensionLifted = true;
       log.info(`${adapterId}: vendor suspension lifted, the router reports ${item.targetProfileId} active`);
     }

@@ -2,7 +2,7 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
 import { describeTraceReason, formatDisplacementRemedy } from "../../canon/displacement.js";
 import { REASON_POLICY } from "../../canon/reason-policy.js";
-import { resolveTerminalModelFailureReason } from "../model-fallback-failure.js";
+import { presentTerminalModelFailure, resolveTerminalModelFailureReason } from "../model-fallback-failure.js";
 import { presentProviderIssue } from "../providers/provider-issue.js";
 import { classifyFailoverReason, classifyFailoverReasonFromHttpStatus, formatAssistantErrorText } from "./errors.js";
 
@@ -56,6 +56,27 @@ describe("vendor suspension: the suspended verdict", () => {
     expect(describeTraceReason("suspended")).toBe("suspended by the provider, the account owner can appeal");
     expect(formatDisplacementRemedy(["suspended"])).toContain("appeal the suspension with the provider");
     expect(formatDisplacementRemedy(["suspended"])).not.toContain("reconnect");
+  });
+
+  it("ends a walk that only met the suspension with a suspended card, not an unreadable error (#997 review P2-1)", () => {
+    const card = presentTerminalModelFailure({
+      attempts: [
+        {
+          provider: "google-antigravity",
+          model: "gemini-4-neon-xhigh",
+          error: D2_BODY,
+          reason: "suspended",
+          status: 403,
+          dispatched: true,
+        },
+      ],
+      fallbackConfigured: false,
+    });
+    expect(card.reason).toBe("suspended");
+    expect(card.title).toBe("Google Antigravity suspended this account");
+    expect(card.message).toContain("https://antigravity.google.com/appeal");
+    expect(card.message).not.toMatch(/try again|reconnect (?:it|this)|could not read/i);
+    expect(card.action).toEqual({ label: "Review accounts", path: "/admin/accounts" });
   });
 
   it("presents an appeal, not a reconnect, on the provider issue card", () => {

@@ -25,7 +25,10 @@ function antigravitySnapshot(display: VirtualAccountSnapshot["display"]): Virtua
   };
 }
 
-function storeWithSuspendedD2(reason: "suspended" | "auth_permanent" = "suspended"): AuthProfileStore {
+function storeWithSuspendedD2(
+  reason: "suspended" | "auth_permanent" = "suspended",
+  lastDisplay: VirtualAccountSnapshot["display"] = { status: "disabled_upstream", suspension: { appealUrl: APPEAL } },
+): AuthProfileStore {
   const store: AuthProfileStore = {
     version: 1,
     profiles: { "cliproxy:default": { type: "api_key", provider: "cliproxy", keyRef: KEY_REF } },
@@ -33,15 +36,16 @@ function storeWithSuspendedD2(reason: "suspended" | "auth_permanent" = "suspende
   applyAdapterAccountsToStore(store, {
     adapterId: "cliproxy",
     provider: "cliproxy",
-    snapshots: [antigravitySnapshot({ status: "disabled_upstream", suspension: { appealUrl: APPEAL } })],
+    snapshots: [antigravitySnapshot(lastDisplay)],
     now: NOW,
   });
   store.usageStats = {
     [PROFILE]: {
       errorCount: 1,
+      cooldownUntil: NOW + 30_000,
       disabledUntil: NOW + 5 * 60 * 60 * 1000,
       disabledReason: reason,
-      failureCounts: { [reason]: 1 },
+      failureCounts: { [reason]: 1, rate_limit: 2 },
       usageCooldownUntil: NOW + 60_000,
     },
   };
@@ -79,10 +83,25 @@ describe("adapter-sync: vendor suspension follows the router", () => {
     const stats = store.usageStats?.[PROFILE];
     expect(stats?.disabledReason).toBeUndefined();
     expect(stats?.disabledUntil).toBeUndefined();
-    expect(stats?.failureCounts).toBeUndefined();
-    // A usage cooldown is the cooldown subsystem's, not the suspension's: it stays.
+    // Only the suspension's own fields go (#997 review P3-1): other counts, the transient cooldown, the error count
+    // and the usage cooldown stay.
+    expect(stats?.failureCounts).toEqual({ rate_limit: 2 });
+    expect(stats?.cooldownUntil).toBe(NOW + 30_000);
+    expect(stats?.errorCount).toBe(1);
     expect(stats?.usageCooldownUntil).toBe(NOW + 60_000);
     expect((store.profiles[PROFILE] as VirtualAccountCredential).display?.suspension).toBeUndefined();
+  });
+
+  it("does not lift on a sync that was already active: only the router's change from off to on ends it", () => {
+    // A router that never switches a suspended account off would otherwise clear Arc's suspension every sync.
+    const store = storeWithSuspendedD2("suspended", { status: "active" });
+    applyAdapterAccountsToStore(store, {
+      adapterId: "cliproxy",
+      provider: "cliproxy",
+      snapshots: [antigravitySnapshot({ status: "active" })],
+      now: NOW + 60_000,
+    });
+    expect(store.usageStats?.[PROFILE]?.disabledReason).toBe("suspended");
   });
 
   it("leaves any other failure disable alone when the router reports the account active", () => {

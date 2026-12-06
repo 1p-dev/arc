@@ -1100,14 +1100,24 @@ export async function clearAuthProfileCooldown(params: {
 /**
  * Lift a `suspended` failure disable in place, on the store being written. The vendor's suspension is not
  * Arc's to time out: when the account's router reports it active again (an appeal won, or the operator
- * switched it back on in the router), the account is usable at once, with no cooldowns.clear. Leaves every
- * other reason, and the usage cooldown, alone. Returns true when it changed the store.
+ * switched it back on in the router), the account is usable at once, with no cooldowns.clear. Clears only the
+ * disable window, its reason and code, and the `suspended` failure count; the transient cooldown, error count,
+ * other failure counts and the usage cooldown stay. Returns true when it changed the store.
  */
 export function liftVendorSuspensionDisable(store: AuthProfileStore, profileId: string): boolean {
-  if (store.usageStats?.[profileId]?.disabledReason !== "suspended") {
+  const existing = store.usageStats?.[profileId];
+  if (existing?.disabledReason !== "suspended") {
     return false;
   }
-  updateUsageStatsEntry(store, profileId, (existing) => resetUsageStats(existing));
+  // Only the suspension's own fields go: the transient cooldown, error count and other failure counts stay.
+  const { suspended: _lifted, ...otherCounts } = existing.failureCounts ?? {};
+  updateUsageStatsEntry(store, profileId, (stats) => ({
+    ...stats,
+    disabledUntil: undefined,
+    disabledReason: undefined,
+    disabledCode: undefined,
+    failureCounts: Object.keys(otherCounts).length > 0 ? otherCounts : undefined,
+  }));
   return true;
 }
 
