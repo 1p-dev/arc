@@ -16,7 +16,7 @@ vi.mock("../../catalog/curated-models.js", async (importOriginal) => {
 });
 
 const { resolveAuthProfileOrder } = await import("./order.js");
-const { accountUseRefusal } = await import("./account-use.js");
+const { accountUseRefusal } = await import("./account-use-refusal.js");
 type AuthProfileStore = import("./types.js").AuthProfileStore;
 
 const UPGRADE_ON = { allowed: true, by: "upgrade", at: "2026-12-06T21:00:00.000Z" };

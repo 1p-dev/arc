@@ -3,7 +3,7 @@
  * switches refuse only a turn whose context says so; "Use in Arc" off refuses every turn first.
  */
 import { describe, expect, it } from "vitest";
-import { accountUseRefusal } from "./account-use.js";
+import { accountUseRefusal } from "./account-use-refusal.js";
 import type { AuthProfileStore } from "./types.js";
 
 const AT = "2026-12-06T17:00:00.000Z";

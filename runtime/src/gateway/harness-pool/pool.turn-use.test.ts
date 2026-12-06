@@ -51,7 +51,7 @@ vi.mock("../../logging/subsystem.js", () => ({
 }));
 
 const { openHarnessPool } = await import("./pool.js");
-const { accountUseRefusal } = await import("../../agents/auth-profiles/account-use.js");
+const { accountUseRefusal } = await import("../../agents/auth-profiles/account-use-refusal.js");
 const { holdHarnessTurnOrigin, resetHarnessTurnOriginsForTests } =
   await import("../../acp/control-plane/harness-turn-origin.js");
 

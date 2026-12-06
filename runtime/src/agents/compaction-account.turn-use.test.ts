@@ -16,7 +16,7 @@ vi.mock("./auth-profiles.js", async (importOriginal) => ({
 // The order as the real one leaves it for a turn: every account the one decider refuses for the turn's context is out
 // (`order.ts`, `accountUseRefusal`). The compaction must hand its turn's context on for that to happen.
 vi.mock("./auth-profiles/order.js", async (importOriginal) => {
-  const { accountUseRefusal } = await import("./auth-profiles/account-use.js");
+  const { accountUseRefusal } = await import("./auth-profiles/account-use-refusal.js");
   return {
     ...(await importOriginal<typeof import("./auth-profiles/order.js")>()),
     resolveAuthProfileOrder: (params: { store: AuthProfileStore; turnContext?: { unattended?: boolean } }) => {
