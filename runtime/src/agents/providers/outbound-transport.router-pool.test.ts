@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accountUsableInArc } from "../auth-profiles/account-use-refusal.js";
+import { accountUsableInArc, routerPoolReachesAccountOffInArc } from "../auth-profiles/account-use-refusal.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { resolveOutboundTransport } from "./outbound-transport.js";
 
@@ -42,13 +42,14 @@ function store(arcUse?: Record<string, unknown>): AuthProfileStore {
 const a2Off = { "anthropic:via:cliproxy:a2": { allowed: false, by: "operator", at: AT } };
 
 describe("the router's plain pool while an account behind it is off in Arc", () => {
-  it("is off in Arc itself, and the accounts still on stay usable", () => {
-    expect(accountUsableInArc(store(), "cliproxy:default")).toBe(true);
+  it("reaches an account off in Arc, while the connection itself keeps its own switch (its key still reads /v1/models)", () => {
+    expect(routerPoolReachesAccountOffInArc(store(), "cliproxy:default")).toBe(false);
     const s = store(a2Off);
-    expect(accountUsableInArc(s, "cliproxy:default")).toBe(false);
+    expect(routerPoolReachesAccountOffInArc(s, "cliproxy:default")).toBe(true);
+    expect(routerPoolReachesAccountOffInArc(s, "openai:key")).toBe(false);
+    expect(accountUsableInArc(s, "cliproxy:default")).toBe(true);
     expect(accountUsableInArc(s, "anthropic:via:cliproxy:a1")).toBe(true);
     expect(accountUsableInArc(s, "anthropic:via:cliproxy:a2")).toBe(false);
-    expect(accountUsableInArc(s, "openai:key")).toBe(true);
   });
 
   it("refuses an unprefixed call to the connection, and sends the prefixed and direct ones as before", () => {

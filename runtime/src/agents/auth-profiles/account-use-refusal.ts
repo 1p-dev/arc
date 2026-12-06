@@ -102,6 +102,11 @@ export function accountUseOfSwitch(
 /**
  * Whether a router connection's plain pool (`cliproxy:default`, unprefixed calls) could reach an account that is off in
  * Arc: the router picks among every account behind it, so it would (Use in Arc 03 row 7). False for any other account.
+ *
+ * Asked only where Arc would send through the pool or list what it serves: the outbound check refuses an unprefixed
+ * call, and models.list leaves out the connection's own rows. It is not part of `accountUsableInArc`: the connection's
+ * key still reads its router's model list (`/v1/models` is answered from the router's own registry and reaches no
+ * account), and the connection keeps its own switch.
  */
 export function routerPoolReachesAccountOffInArc(store: AccountUseStore, connectionProfileId: string): boolean {
   for (const [id, entry] of Object.entries(store.profiles)) {
@@ -118,17 +123,13 @@ export function routerPoolReachesAccountOffInArc(store: AccountUseStore, connect
 
 /**
  * Whether Arc may use this account at all: what its "Use in Arc" switch says, and yes for an account with no switch (a
- * sign-in held on a computer, which Arc never sends a call with anyway, or one not in the store). A router connection's
- * own plain pool is off in Arc while any account behind it is, whatever its own switch says.
+ * sign-in held on a computer, which Arc never sends a call with anyway, or one not in the store).
  */
 export function accountUsableInArc(store: AccountUseStore | undefined, profileId: string): boolean {
   if (!store) {
     return true;
   }
-  if (accountUseOfSwitch(store, profileId, "arc")?.allowed === false) {
-    return false;
-  }
-  return !routerPoolReachesAccountOffInArc(store, profileId);
+  return accountUseOfSwitch(store, profileId, "arc")?.allowed ?? true;
 }
 
 /**
