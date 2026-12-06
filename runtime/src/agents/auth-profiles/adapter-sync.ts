@@ -74,6 +74,7 @@ import {
 import { writeNewAccountPlacements } from "./routability.js";
 import { ensureAuthProfileStore, loadAuthProfileStoreForAgent, updateAuthProfileStoreWithLock } from "./store.js";
 import type { ApiKeyCredential, AuthProfileCredential, AuthProfileStore, VirtualAccountCredential } from "./types.js";
+import { liftVendorSuspensionDisable } from "./usage.js";
 import { isVirtualAccountCredential, parseAccountKind } from "./virtual-account-fields.js";
 
 const log = createSubsystemLogger("adapter-sync");
@@ -515,6 +516,7 @@ export function applyAdapterAccountsToStore(
         mergedCred: VirtualAccountCredential;
         nextCred: VirtualAccountCredential;
         servedModelsLength: number;
+        wasOffUpstream: boolean;
       }
     | {
         kind: "rename";
@@ -524,6 +526,7 @@ export function applyAdapterAccountsToStore(
         nextCred: VirtualAccountCredential;
         state: CapturedPerProfileState;
         servedModelsLength: number;
+        wasOffUpstream: boolean;
       };
 
   const planned: PlannedAccount[] = [];
@@ -620,6 +623,9 @@ export function applyAdapterAccountsToStore(
     const prevProfileId = existingMatch.profileId;
     const prevCred = existingMatch.credential;
     const mergedCred = carryForwardOperatorMetadata(prevCred, nextCred) as VirtualAccountCredential;
+    // The router had this account off (or said the vendor suspended it) at the last sync: a change to active now
+    // is the router saying the suspension is over (#997 review P3-1). Read before this write replaces the display.
+    const wasOffUpstream = prevCred.display?.status === "disabled_upstream" || Boolean(prevCred.display?.suspension);
 
     if (prevProfileId !== targetProfileId) {
       planned.push({
@@ -630,6 +636,7 @@ export function applyAdapterAccountsToStore(
         nextCred,
         state: existingMatch.state,
         servedModelsLength: snap.servedModels.length,
+        wasOffUpstream,
       });
     } else {
       stayingInPlaceIds.add(targetProfileId);
@@ -640,6 +647,7 @@ export function applyAdapterAccountsToStore(
         mergedCred,
         nextCred,
         servedModelsLength: snap.servedModels.length,
+        wasOffUpstream,
       });
     }
   }
@@ -662,6 +670,7 @@ export function applyAdapterAccountsToStore(
     }
   }
 
+  let suspensionLifted = false;
   // 2b. Write every planned profile and restore ref-keyed state (or enroll fresh with holdBillingUses).
   for (const item of planned) {
     if (item.kind === "add") {
@@ -684,6 +693,18 @@ export function applyAdapterAccountsToStore(
     } else if (!sameVirtualCredential(item.prevCred, item.mergedCred)) {
       store.profiles[item.targetProfileId] = item.mergedCred;
       result.updated.push(item.targetProfileId);
+    }
+
+    // The router had the account off and now says it serves again: a vendor suspension Arc recorded is over (appeal
+    // won, or the operator re-enabled it in the router). Lift it on that change only, never on every active sync, so a
+    // router that never switches a suspended account off cannot clear Arc's suspension each sync.
+    if (
+      item.wasOffUpstream &&
+      item.nextCred.display?.status === "active" &&
+      liftVendorSuspensionDisable(store, item.targetProfileId)
+    ) {
+      suspensionLifted = true;
+      log.info(`${adapterId}: vendor suspension lifted, the router reports ${item.targetProfileId} active`);
     }
 
     // Never prune operator kind switches on a 0-model snapshot (temporarily not serving).
@@ -733,6 +754,7 @@ export function applyAdapterAccountsToStore(
     result.added.length > 0 ||
     result.updated.length > 0 ||
     result.removed.length > 0 ||
+    suspensionLifted ||
     prunedPlaces ||
     result.unpinnedDefaultOff;
   return result;

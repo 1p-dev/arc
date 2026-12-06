@@ -9,7 +9,9 @@ export type ProviderIssueAction =
   | "wait"
   | "retry"
   | "choose_model"
-  | "review_setup";
+  | "review_setup"
+  /** The vendor suspended the account: only its owner can act, by appealing with the vendor. */
+  | "appeal";
 
 /**
  * Stable, presentation-ready provider failure metadata.

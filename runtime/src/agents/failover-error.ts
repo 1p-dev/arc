@@ -73,6 +73,7 @@ export function resolveFailoverStatus(reason: FailoverReason): number | undefine
     case "auth":
       return 401;
     case "auth_permanent":
+    case "suspended":
       return 403;
     case "timeout":
       return 408;

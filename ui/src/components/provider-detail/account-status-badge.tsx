@@ -1,4 +1,4 @@
-import { Ban, MapPinOff, PackageX, PowerOff, Snowflake, UserX, AlertCircle, WifiOff } from "lucide-react";
+import { Ban, MapPinOff, PackageX, PowerOff, ShieldAlert, Snowflake, UserX, AlertCircle, WifiOff } from "lucide-react";
 import {
   cooldownSentence,
   isModelScopedCooldown,
@@ -7,6 +7,7 @@ import {
 } from "@/lib/cooldown-copy";
 import { availabilityToneClasses, formatAvailabilityUntil } from "@/lib/modelAvailability";
 import { cn } from "@/lib/utils";
+import { vendorSuspensionSentence, type VendorSuspension } from "@/lib/vendor-suspension";
 import type { ProviderAccountCooldown, ProviderAccountIssue } from "@/gateway/providerUsage";
 
 export interface AccountStatusBadgeInput {
@@ -16,6 +17,10 @@ export interface AccountStatusBadgeInput {
   extensionNotInstalled?: boolean;
   /** Optional operator-facing hint explaining which extension is missing. */
   missingExtensionHint?: string;
+  /** The vendor suspended this account: outranks "Disabled in CLIProxyAPI", which is only how the router reacted. */
+  suspendedByProvider?: VendorSuspension | null;
+  /** Provider name for the suspension sentence (e.g. "Google Antigravity"). */
+  providerName?: string;
   routerSwitchedOff?: boolean;
   routerNotServing?: boolean;
   routerUnreachable?: boolean;
@@ -38,7 +43,7 @@ export interface AccountStatusBadgeInput {
 /**
  * Single winning abnormal status pill for an account row or modal subtitle.
  * Follows the availability precedence ladder: Off > Extension not installed >
- * Disabled in CLIProxyAPI > Not serving > Needs address > Signed out >
+ * Suspended by provider > Disabled in CLIProxyAPI > Not serving > Needs address > Signed out >
  * Cooling > Finish setup > Account issue > Sign-in failed.
  */
 export function AccountStatusBadge({
@@ -46,6 +51,8 @@ export function AccountStatusBadge({
   operatorDisabled,
   extensionNotInstalled,
   missingExtensionHint,
+  suspendedByProvider,
+  providerName,
   routerSwitchedOff,
   routerNotServing,
   routerUnreachable,
@@ -108,6 +115,22 @@ export function AccountStatusBadge({
       >
         <PackageX className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span className={textClass}>Extension not installed</span>
+      </span>
+    );
+  }
+
+  if (suspendedByProvider && !providerSwitchedOff) {
+    return (
+      <span
+        className={cn(
+          "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-[color-mix(in_srgb,hsl(var(--destructive))_12%,hsl(var(--card)))] font-medium text-destructive",
+          sizeClass,
+        )}
+        title={vendorSuspensionSentence(providerName?.trim() || "The provider")}
+        data-suspended-by-provider={profileId}
+      >
+        <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span className={textClass}>Suspended by provider</span>
       </span>
     );
   }
