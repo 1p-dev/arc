@@ -259,4 +259,14 @@ describe("CLIProxyAPI VirtualAccountAdapter: pause in the router (Use in Arc 03 
     expect((await adapter.setPausedInRouter!(conn, ACCOUNT, true)).ok).toBe(false);
     expect(banned).toHaveBeenCalledTimes(1);
   });
+
+  it("answers fixed words when the router cannot be reached, never the error's own text", async () => {
+    const adapter = createCliProxyVirtualAccountAdapter();
+    const throwing = vi.fn(async () => {
+      throw new Error("MARKER-http://user:pass@router.example.test:8317"); // secret-scan-ok: inert fixture marker
+    }) as unknown as typeof fetch;
+    const result = await adapter.setPausedInRouter!(makeConn({ fetchFn: throwing }), ACCOUNT, true);
+    expect(result).toEqual({ ok: false, note: "CLIProxyAPI could not be reached." });
+    expect(JSON.stringify(result)).not.toContain("MARKER");
+  });
 });

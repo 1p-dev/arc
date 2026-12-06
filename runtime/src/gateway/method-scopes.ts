@@ -1151,7 +1151,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "providers.setAgentUse",
     // An account's use switches (Use in Arc, T-1206; `providers.setAgentUse` is its `agents` switch under its first
     // name) and pausing a router account in its router: the operator's own connection alone, checked inside the method
-    // too. Agents use the `providers` tool's account_use and router_pause, which ask them to confirm.
+    // too. Agents use the `providers` tool's account_use, which asks them to confirm; no agent tool pauses in the router.
     "providers.setAccountUse",
     "providers.pauseInRouter",
     // Moving one connection's references onto another (router plan B-7): it moves where chats bill, so the operator's

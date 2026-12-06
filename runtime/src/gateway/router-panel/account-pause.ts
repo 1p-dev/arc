@@ -4,8 +4,9 @@
  * Switches one router account off (or back on) in the router itself, for every app that uses that router, through
  * the router's own management API (`adapter.setPausedInRouter`, CLIProxyAPI's `authFileStatus`) with the management
  * key behind the existing guard (`guardRouterManagementFetch`). D-1201 says accounts are paused in Arc, not in the
- * router, so this is offered only while Arc does not use the account, and only on a person's action: the operator's
- * own `providers.pauseInRouter`, or an agent's `account:router-pause` card. Never from sync, routing or the upgrade.
+ * router, so this is offered only while Arc does not use the account, and only on the operator's own action in the
+ * account window (`providers.pauseInRouter`, behind the page's confirm). No agent tool reaches it (Arc lead, 6 Dec 2026),
+ * and never sync, routing or the upgrade.
  *
  * A pause does not stop everything: CLIProxyAPI still refreshes a disabled account's sign-in and still runs a
  * management `api-call` with it (v8.0.52 source, read 6 Dec 2026). Arc's own usage read skip (`usageReadSkipOf`) is
@@ -30,6 +31,9 @@ const log = createSubsystemLogger("router-account-pause");
 /** Logged once per pause or resume the router accepted: who asked, which account, which way. Never the key. */
 export const ROUTER_ACCOUNT_PAUSED_EVENT = "router-account-paused";
 
+/** What the operator reads when the router's management call threw: never the error's own text. */
+export const ROUTER_UNREACHABLE = "The router could not be reached.";
+
 export type RouterPauseError =
   | "unknown_account"
   | "not_router_account"
@@ -38,8 +42,8 @@ export type RouterPauseError =
   | "management_key"
   | "router_refused";
 
-/** Who asked: the operator, or an agent through its confirmed card (its reason stays on the card, never in the log). */
-export type RouterPauseBy = "operator" | { agent: string; session: string };
+/** Who asked: only ever the operator, from the account window. No agent tool reaches this (Arc lead, 6 Dec 2026). */
+export type RouterPauseBy = "operator";
 
 export type RouterPauseOutcome =
   | { ok: true; profileId: string; routerPaused: boolean }
@@ -157,7 +161,8 @@ export async function setRouterAccountPaused(
   try {
     result = await adapter.setPausedInRouter(conn, cred.via, paused);
   } catch (err) {
-    result = { ok: false, note: err instanceof Error ? err.message : String(err) };
+    // Fixed words only: a thrown error's text may carry the router's address or anything else it was given.
+    result = { ok: false, note: ROUTER_UNREACHABLE };
   }
   if (!result.ok) {
     log.warn(`evt=${ROUTER_ACCOUNT_PAUSED_EVENT} profile=${profileId} paused=${paused} outcome=refused`);
@@ -165,8 +170,6 @@ export async function setRouterAccountPaused(
   }
   const routerPaused = result.pausedInRouter ?? paused;
   await deps.recordRouterState(profileId, routerPaused);
-  const by =
-    params.by === "operator" ? "by=operator" : `by=agent agent=${params.by.agent} session=${params.by.session}`;
-  log.info(`evt=${ROUTER_ACCOUNT_PAUSED_EVENT} profile=${profileId} paused=${routerPaused} ${by}`);
+  log.info(`evt=${ROUTER_ACCOUNT_PAUSED_EVENT} profile=${profileId} paused=${routerPaused} by=${params.by}`);
   return { ok: true, profileId, routerPaused };
 }

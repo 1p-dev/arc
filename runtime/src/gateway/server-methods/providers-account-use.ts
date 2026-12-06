@@ -16,9 +16,10 @@ import type { GatewayRequestHandlers } from "./types.js";
 /**
  * An account's use switches on Accounts (Use in Arc, T-1206, canon `account-use.ts`), and pausing a router account in
  * its router. Admin-scoped, and the operator's own connection alone (`isOperatorCaller`): an agent's tool reaches the
- * gateway over the loopback with the same scope, and an agent uses the `providers` tool's account_use and router_pause,
- * which ask it to confirm. The operator's own switch never asks: the confirm for turning a switch on with a vendor's
- * warning is shown by the page before it calls this.
+ * gateway over the loopback with the same scope, and an agent uses the `providers` tool's account_use, which asks it to
+ * confirm. Pausing in the router is the operator's account-window action alone: no agent tool reaches it. The
+ * operator's own switch never asks: the confirm for turning a switch on with a vendor's warning is shown by the page
+ * before it calls this.
  */
 
 const OPERATOR_ONLY =
@@ -83,7 +84,7 @@ export const providerAccountUseHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          "pausing an account in its router is the operator's on Accounts; an agent uses the providers tool's router_pause, which asks it to confirm",
+          "pausing an account in its router is the operator's own action on Accounts; no agent can do it",
         ),
       );
       return;
@@ -117,8 +118,9 @@ export const providerAccountUseHandlers: GatewayRequestHandlers = {
       }
       emitCatalogChanged("providers.pauseInRouter");
       respond(true, { ok: true, profileId, routerPaused: outcome.routerPaused }, undefined);
-    } catch (err) {
-      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    } catch {
+      // Fixed words only: a thrown error's text never goes back to the page.
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, "The router pause could not be made."));
     }
   },
 };

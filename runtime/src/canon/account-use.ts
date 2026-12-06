@@ -69,8 +69,6 @@ export type AccountUseSetting = { allowed: boolean; by: string; at: string };
 
 /** The confirm card an agent's request to turn a switch on goes through (`providers` tool, `action=account_use`). */
 export const ACCOUNT_USE_CONFIRM_KIND = "account:use";
-/** The confirm card an agent's request to pause or resume an account in its router goes through (`router_pause`). */
-export const ACCOUNT_ROUTER_PAUSE_CONFIRM_KIND = "account:router-pause";
 
 /** The longest `by` kept: a session key and one line of why. */
 const MAX_BY = 600;

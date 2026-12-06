@@ -831,7 +831,7 @@ export function createCliProxyVirtualAccountAdapter(): VirtualAccountAdapter {
         recordHold();
         return {
           ok: false,
-          note: `CLIProxyAPI could not be reached: ${err instanceof Error ? err.message : String(err)}`,
+          note: "CLIProxyAPI could not be reached.",
         };
       } finally {
         clearTimeout(timer);
