@@ -7,6 +7,7 @@ import type { SessionBindingRecord } from "../../infra/outbound/session-binding-
 import { buildMcpHarnessRemoteAuthor, MCP_HARNESS_CHANNEL } from "../../sessions/remote-author.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
 import type { MsgContext } from "../templating.js";
+import type { CommandHandlerResult, HandleCommandsParams } from "./commands-types.js";
 
 const hoisted = vi.hoisted(() => {
   const callGatewayMock = vi.fn();
@@ -149,6 +150,7 @@ vi.mock("../../../extensions/discord/src/monitor/gateway-plugin.js", () => ({
 
 const { handleAcpCommand } = await import("./commands-acp.js");
 const { handleAcpSteerAction } = await import("./commands-acp/lifecycle.js");
+const { acpSessionActionScopeBlock, acpSessionTargetRefusal } = await import("./commands-acp/gate.js");
 const { buildCommandTestParams } = await import("./commands-spawn.test-harness.js");
 const { __testing: acpManagerTesting } = await import("../../acp/control-plane/manager.js");
 const { __testing: acpResetTargetTesting } = await import("./acp-reset-target.js");
@@ -438,6 +440,40 @@ function mockSteerTarget() {
 // sender ("may not message a coding harness", T-inside-rule) or the delivery door's.
 const OUTSIDE_REFUSAL =
   /may not message a coding harness|A coding harness runs on this machine with full access to its folder/;
+
+// A harness's teammate send and its MCP report, as `InputProvenance` without an origin stamp.
+const HARNESS_SENDS = [
+  [
+    "a harness's teammate send",
+    { kind: "inter_session", sourceSessionKey: "agent:claude:acp:other", sourceTool: "teammate" },
+  ],
+  [
+    "a harness's MCP report",
+    {
+      kind: "remote_peer",
+      sourceChannel: MCP_HARNESS_CHANNEL,
+      remoteAuthor: buildMcpHarnessRemoteAuthor({ keyId: "agent:claude:acp:other", displayName: "Wren" }),
+    },
+  ],
+] as const;
+
+const OPERATOR_TIMER_PROVENANCE: MsgContext["InputProvenance"] = {
+  kind: "internal_system",
+  origin: "operator",
+  scheduledJobs: ["timer-1"],
+  scheduledJobMakers: {
+    "timer-1": { writtenBy: "operator", makerSessionKey: "agent:main:main", timer: true },
+  },
+};
+
+// The T-1205 refusal: a turn that is not `external_user` is no command's sender, so /acp stops at once, says nothing,
+// resolves no session and steers nothing.
+function expectDroppedAsNonUserTurn(params: HandleCommandsParams, result: CommandHandlerResult | null) {
+  expect(params.command.isAuthorizedSender).toBe(false);
+  expect(result).toEqual({ shouldContinue: false });
+  expect(hoisted.callGatewayMock).not.toHaveBeenCalled();
+  expect(hoisted.runTurnMock).not.toHaveBeenCalled();
+}
 
 // Every /acp action that acts on a session, written as an allowlisted contact would send it, naming a harness by key.
 const HARNESS_KEY = "agent:claude:acp:x";
@@ -922,49 +958,50 @@ describe("/acp command", () => {
     });
 
     // A harness's teammate send and its MCP report, as their doors deliver them: no client scopes, and stamped with
-    // the turn they speak from, which may be the operator's. The admin gate refuses them.
-    it.each([
-      [
-        "a harness's teammate send",
-        { kind: "inter_session", sourceSessionKey: "agent:claude:acp:other", sourceTool: "teammate" },
-      ],
-      [
-        "a harness's MCP report",
-        {
-          kind: "remote_peer",
-          sourceChannel: MCP_HARNESS_CHANNEL,
-          remoteAuthor: buildMcpHarnessRemoteAuthor({ keyId: "agent:claude:acp:other", displayName: "Wren" }),
-        },
-      ],
-    ] as const)("refuses a steer that arrives as %s, stamped as the operator's", async (_label, provenance) => {
-      mockSteerTarget();
-      const result = await handleAcpCommand(
-        createInternalSteerParams({ scopes: [], inputProvenance: { ...provenance, origin: "operator" } }),
-        true,
-      );
-      expect(result?.reply?.text).toContain("operator.admin");
-      expect(hoisted.runTurnMock).not.toHaveBeenCalled();
-    });
-
-    // And past the admin gate (a context that claims admin scopes), the floor refuses one nothing stamped.
-    it.each([
-      [
-        "a harness's teammate send",
-        { kind: "inter_session", sourceSessionKey: "agent:claude:acp:other", sourceTool: "teammate" },
-      ],
-      [
-        "a harness's MCP report",
-        {
-          kind: "remote_peer",
-          sourceChannel: MCP_HARNESS_CHANNEL,
-          remoteAuthor: buildMcpHarnessRemoteAuthor({ keyId: "agent:claude:acp:other", displayName: "Wren" }),
-        },
-      ],
-    ] as const)(
-      "refuses a steer that arrives as %s with no stamp, even with admin scopes",
+    // the turn they speak from, which may be the operator's. Two layers refuse them, and each is pinned on its own:
+    // - first, no turn but an `external_user` one is a command's sender (T-1205, `command-auth.ts`,
+    //   `isNonUserReplyTurn`), so /acp stops before it reads the session: no reply, no gateway call, no steer;
+    // - under it, with that first layer taken away (`isAuthorizedSender` forced true), the admin gate refuses a
+    //   stamped send and the inside rule refuses an unstamped one (`commands-acp/gate.ts`).
+    it.each(HARNESS_SENDS)(
+      "refuses a steer that arrives as %s, stamped as the operator's, before it reads the session",
       async (_label, provenance) => {
         mockSteerTarget();
-        const result = await handleAcpCommand(createInternalSteerParams({ inputProvenance: { ...provenance } }), true);
+        const params = createInternalSteerParams({ scopes: [], inputProvenance: { ...provenance, origin: "operator" } });
+        const result = await handleAcpCommand(params, true);
+        expectDroppedAsNonUserTurn(params, result);
+      },
+    );
+
+    it.each(HARNESS_SENDS)(
+      "refuses a steer that arrives as %s with no stamp, even with admin scopes, before it reads the session",
+      async (_label, provenance) => {
+        mockSteerTarget();
+        const params = createInternalSteerParams({ inputProvenance: { ...provenance } });
+        const result = await handleAcpCommand(params, true);
+        expectDroppedAsNonUserTurn(params, result);
+      },
+    );
+
+    it.each(HARNESS_SENDS)(
+      "with the sender check taken away, the admin gate still refuses %s stamped as the operator's",
+      async (_label, provenance) => {
+        mockSteerTarget();
+        const params = createInternalSteerParams({ scopes: [], inputProvenance: { ...provenance, origin: "operator" } });
+        params.command.isAuthorizedSender = true;
+        const result = await handleAcpCommand(params, true);
+        expect(result?.reply?.text).toContain("operator.admin");
+        expect(hoisted.runTurnMock).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(HARNESS_SENDS)(
+      "with the sender check taken away, the inside rule still refuses %s with no stamp, even with admin scopes",
+      async (_label, provenance) => {
+        mockSteerTarget();
+        const params = createInternalSteerParams({ inputProvenance: { ...provenance } });
+        params.command.isAuthorizedSender = true;
+        const result = await handleAcpCommand(params, true);
         expect(result?.reply?.text).toMatch(OUTSIDE_REFUSAL);
         expect(hoisted.runTurnMock).not.toHaveBeenCalled();
       },
@@ -999,24 +1036,23 @@ describe("/acp command", () => {
       expect(result?.reply?.text).toContain("Applied steering.");
     });
 
-    // Proves the checks only: a timer's callback text is not run as a /acp command in practice.
-    it("passes both checks for a steer stamped by an operator-written timer", async () => {
+    // A timer's turn is `internal_system`, so since T-1205 its text is never a command, even a timer the operator
+    // wrote. Whether such a timer should steer a harness again is open with the operator (arc item
+    // T-1206-acp-steer-gate-tests-red-on-main); a yes is a change to `command-auth.ts`, not to this test.
+    it("refuses a steer stamped by an operator-written timer, before it reads the session", async () => {
       mockSteerTarget();
-      const result = await handleAcpCommand(
-        createInternalSteerParams({
-          inputProvenance: {
-            kind: "internal_system",
-            origin: "operator",
-            scheduledJobs: ["timer-1"],
-            scheduledJobMakers: {
-              "timer-1": { writtenBy: "operator", makerSessionKey: "agent:main:main", timer: true },
-            },
-          },
-        }),
-        true,
-      );
-      expect(hoisted.runTurnMock).toHaveBeenCalledWith(expect.objectContaining({ mode: "steer" }));
-      expect(result?.reply?.text).toContain("Applied steering.");
+      const params = createInternalSteerParams({ inputProvenance: OPERATOR_TIMER_PROVENANCE });
+      const result = await handleAcpCommand(params, true);
+      expectDroppedAsNonUserTurn(params, result);
+    });
+
+    // Under that, the gate's own two halves still let the operator's timer through (the inside rule, 24 Nov 2026):
+    // called directly, as `commands-acp.ts` and `targets.ts` call them.
+    it("passes both of the gate's checks for a steer stamped by an operator-written timer", async () => {
+      mockSteerTarget();
+      const params = createInternalSteerParams({ inputProvenance: OPERATOR_TIMER_PROVENANCE });
+      expect(acpSessionActionScopeBlock(params, "steer")).toBeNull();
+      await expect(acpSessionTargetRefusal(params, defaultAcpSessionKey)).resolves.toBeUndefined();
     });
   });
 
