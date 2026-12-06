@@ -888,6 +888,23 @@ export function ProvidersSection({
     [availableProviders],
   );
 
+  // Disambiguated names for lines that name accounts ("D1 (Claude)" when two accounts share "D1").
+  const disambiguatedAccountNames = useMemo(
+    () =>
+      disambiguateAccountNames(
+        providers.map((entry) => ({
+          id: entry.id,
+          name: accountName(entry),
+          serviceLabel: entry.providerDisplay?.displayName ?? providerDisplayName(entry.provider),
+        })),
+      ),
+    [providers],
+  );
+  const nameOfAccount = useCallback(
+    (profileId: string): string | undefined => disambiguatedAccountNames[profileId],
+    [disambiguatedAccountNames],
+  );
+
   const accountRows: RoutingRow[] = visibleProviders.map((row) => {
     const machine = row.machineSignIn;
     const machineUsage = machine
@@ -908,7 +925,7 @@ export function ProvidersSection({
     return {
       id: row.id,
       place: "routable" as const,
-      name: accountName(row),
+      name: disambiguatedAccountNames[row.id] ?? accountName(row),
       provider: accountServiceLogoId(row),
       account: tag,
       ...(row.accountKind ? { accountKind: row.accountKind } : {}),
@@ -1092,29 +1109,12 @@ export function ProvidersSection({
     [gw],
   );
 
-  // Disambiguated names for lines that name accounts ("D1 (Claude)" when two accounts share "D1").
-  const disambiguatedAccountNames = useMemo(
-    () =>
-      disambiguateAccountNames(
-        providers.map((entry) => ({
-          id: entry.id,
-          name: accountName(entry),
-          serviceLabel: entry.providerDisplay?.displayName ?? providerDisplayName(entry.provider),
-        })),
-      ),
-    [providers],
-  );
-  const nameOfAccount = useCallback(
-    (profileId: string): string | undefined => disambiguatedAccountNames[profileId],
-    [disambiguatedAccountNames],
-  );
-
   // The top line reads every account's rows; the kinds nothing is used for
   // automatically are the runtime's lists (models.purposes), and chat's is the
   // accounts' own answer for chat.
   const billLineAccounts = orderedProviders.flatMap((row) => {
     const answer = usedFor[row.id];
-    return answer ? [{ profileId: row.id, name: accountName(row), rows: answer.rows }] : [];
+    return answer ? [{ profileId: row.id, name: disambiguatedAccountNames[row.id] ?? accountName(row), rows: answer.rows }] : [];
   });
   // Every account on the page has the runtime's answer: a legacy key or a
   // failed read is no evidence that nothing bills, nor that chat has nothing.
@@ -2149,7 +2149,7 @@ export function ProvidersSection({
         const st = accountStatusOf(row);
         return {
           id: row.id,
-          name: accountName(row),
+          name: disambiguatedAccountNames[row.id] ?? accountName(row),
           logoId: accountServiceLogoId(row),
           tag: accountRowTag(row, { routerLabel: routerNameFor(row), usagePlan }),
           billing: billingPhraseForAccount(row),

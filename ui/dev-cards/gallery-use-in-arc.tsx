@@ -171,8 +171,10 @@ const PROVIDERS: Array<{ id: string } & Record<string, unknown>> = [
       nodeId: "node-host.example.com",
       computerName: "host.example.com-wsl",
       email: "d1-shared@example.com",
-      signedIn: true,
-      online: true,
+      status: "signed-in",
+      statusAt: NOW - 3 * 60_000,
+      plan: "AI Pro",
+      onlyHarness: "antigravity",
     },
     account: {
       provider: "google-antigravity",
@@ -342,8 +344,9 @@ function answer(method: string, request: Record<string, unknown>): unknown {
     }
     case "cooldowns.list":
       return { cooldowns: COOLDOWNS };
-    case "routerPanel.status":
+    case "routers.panel.status":
       return {
+        instanceId: "cliproxy",
         supported: true,
         ready: true,
         managementKeyLinked: true,
