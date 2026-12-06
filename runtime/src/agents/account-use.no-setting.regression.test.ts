@@ -5,12 +5,32 @@ import type { AuthProfileStore, VirtualAccountCredential } from "./auth-profiles
 // Use in Arc (T-1206), no regression for an account nobody has set: Roll 84's gate. An `anthropic` API key, an
 // `openai-codex` sign-in and a router Claude copy, in a raw per-agent store that no upgrade has touched (no use maps,
 // no `accountUseSince`), are chosen, keyed, metered and failed over exactly as before the switches. Every assertion
-// here holds at the base too: this file imports nothing the switches added, so it runs unchanged on main to show it.
-// The same file after the upgrade (#1021's account-use-upgrade.ts) is #1021's to add.
+// in the "no Use in Arc setting" cases holds at the base too: they use nothing the switches added, so they run
+// unchanged on main to show it (`-t "no Use in Arc setting"`). The same cases after the upgrade (#1021's
+// account-use-upgrade.ts) are #1021's to add. The all-off cases at the end are the switches' own.
 
 vi.mock("./auth-profiles.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./auth-profiles.js")>();
   return { ...actual, ensureAuthProfileStore: vi.fn() };
+});
+
+// Every way a key is handed out, watched: the all-off cases below must resolve none (the lead's bar for gap 2).
+vi.mock("./model-auth.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./model-auth.js")>();
+  return {
+    ...actual,
+    getApiKeyForModel: vi.fn(actual.getApiKeyForModel),
+    resolveApiKeyForProvider: vi.fn(actual.resolveApiKeyForProvider),
+  };
+});
+vi.mock("./providers/provider-access.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./providers/provider-access.js")>();
+  return {
+    ...actual,
+    resolveProviderAccess: vi.fn(actual.resolveProviderAccess),
+    resolveAccountConnection: vi.fn(actual.resolveAccountConnection),
+    providerAccessStatus: vi.fn(actual.providerAccessStatus),
+  };
 });
 
 const usage = vi.hoisted(() => ({
@@ -25,9 +45,10 @@ const { clearRuntimeAuthProfileStoreSnapshots, replaceRuntimeAuthProfileStoreSna
   await import("./auth-profiles.js");
 const { resolveAuthProfileOrder, resolveAuthProfileOrderForUse } = await import("./auth-profiles/order.js");
 const { evaluateAvailability } = await import("./availability/evaluate.js");
-const { resolveApiKeyForProvider } = await import("./model-auth.js");
+const { getApiKeyForModel, resolveApiKeyForProvider } = await import("./model-auth.js");
 const { runWithModelFallback, _probeThrottleInternals } = await import("./model-fallback.js");
-const { providerAccessDepsForStore, providerAccessStatus, resolveProviderAccess } =
+const { runWithAuthProfileRotation, __testing: rotationTesting } = await import("./auth-profile-rotation.js");
+const { providerAccessDepsForStore, providerAccessStatus, resolveAccountConnection, resolveProviderAccess } =
   await import("./providers/provider-access.js");
 const { clearVirtualAccountAdaptersForTests, registerVirtualAccountAdapter } =
   await import("./providers/virtual-account-adapter.js");
@@ -266,6 +287,148 @@ describe.each(CASES)("$name with no Use in Arc setting, in a store no upgrade to
     });
     expect(result.result).toBe("ok");
     expect(run.mock.calls.map(([p, m]) => `${p}/${m}`)).toEqual([`${c.provider}/${c.model}`]);
+  });
+});
+
+// Gap 2 of the #1020 review: a provider whose every account is off in Arc. Nothing is attempted and no key is
+// resolved, through the rotation (compaction's) or the model walk (chat's), and the reason given is `not_used_in_arc`.
+// These cases use the switches, so unlike the rest of this file they hold only with them.
+const OFF = { allowed: false, by: "operator", at: "2026-12-06T17:00:00.000Z" };
+
+const ALL_OFF: Array<{ name: string; store: () => AuthProfileStore; off: string[] }> = [
+  {
+    name: "two router siblings off",
+    off: ["anthropic:via:cliproxy:c1", "anthropic:via:cliproxy:c2"],
+    store: () => ({
+      version: 1,
+      profiles: {
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", key: ROUTER_KEY }, // secret-scan-ok
+        "anthropic:via:cliproxy:c1": routerCopy("c1"),
+        "anthropic:via:cliproxy:c2": routerCopy("c2"),
+        "openai:on": { type: "api_key", provider: "openai", key: "test-openai-on" }, // secret-scan-ok
+      },
+      arcUse: { "anthropic:via:cliproxy:c1": OFF, "anthropic:via:cliproxy:c2": OFF },
+    }),
+  },
+  {
+    name: "a single direct account off",
+    off: ["anthropic:key-a"],
+    store: () => ({
+      version: 1,
+      profiles: {
+        "anthropic:key-a": { type: "api_key", provider: "anthropic", key: "test-anthropic-a" }, // secret-scan-ok
+        "openai:on": { type: "api_key", provider: "openai", key: "test-openai-on" }, // secret-scan-ok
+      },
+      arcUse: { "anthropic:key-a": OFF },
+    }),
+  },
+];
+
+const ANTHROPIC_MODEL = {
+  id: "claude-opus-5-5",
+  name: "Claude",
+  provider: "anthropic",
+  api: "anthropic-messages",
+  baseUrl: "https://fixture.invalid",
+  reasoning: false,
+  input: ["text"],
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  contextWindow: 200_000,
+  maxTokens: 8_000,
+} as const;
+
+describe.each(ALL_OFF)("every account of a provider off in Arc: $name", (c) => {
+  let realDateNow: () => number;
+
+  function keysHandedOut(): unknown[] {
+    return [
+      ...vi.mocked(getApiKeyForModel).mock.calls,
+      ...vi.mocked(resolveApiKeyForProvider).mock.calls,
+      ...vi.mocked(resolveProviderAccess).mock.calls,
+      ...vi.mocked(resolveAccountConnection).mock.calls,
+      ...vi.mocked(providerAccessStatus).mock.calls,
+    ].filter((call) => JSON.stringify(call).includes("anthropic"));
+  }
+
+  beforeEach(() => {
+    clearVirtualAccountAdaptersForTests();
+    registerRouter();
+    realDateNow = Date.now;
+    Date.now = vi.fn(() => NOW);
+    _probeThrottleInternals.lastProbeAttempt.clear();
+    vi.mocked(getApiKeyForModel).mockClear();
+    vi.mocked(resolveApiKeyForProvider).mockClear();
+    vi.mocked(resolveProviderAccess).mockClear();
+    vi.mocked(resolveAccountConnection).mockClear();
+    vi.mocked(providerAccessStatus).mockClear();
+  });
+
+  afterEach(() => {
+    Date.now = realDateNow;
+    rotationTesting.setDepsForTest(null);
+    clearVirtualAccountAdaptersForTests();
+    resetModelFallbackFixture();
+    vi.mocked(ensureAuthProfileStore).mockReset();
+  });
+
+  it("the rotation (compaction) makes no attempt, resolves no key and refuses with not_used_in_arc", async () => {
+    const store = c.store();
+    rotationTesting.setDepsForTest({ loadAuthProfileStoreForRuntime: () => store });
+    const attempt = vi.fn(async () => "sent");
+    const refused = await runWithAuthProfileRotation({
+      model: ANTHROPIC_MODEL as never,
+      fallback: { apiKey: "test-fallback-binding-key" }, // secret-scan-ok: the caller's own binding, never used
+      attempt,
+    }).catch((err: unknown) => err);
+    expect(refused).toMatchObject({ reason: "no_usable_account", code: "not_used_in_arc", provider: "anthropic" });
+    expect(String((refused as Error).message)).toMatch(/is not used in Arc/u);
+    expect(attempt).not.toHaveBeenCalled();
+    expect(keysHandedOut()).toEqual([]);
+  });
+
+  it("the model walk (chat) passes the provider over before run, with not_used_in_arc, and serves the next", async () => {
+    const store = c.store();
+    vi.mocked(ensureAuthProfileStore).mockReturnValue(store);
+    const cfg = makeModelFallbackCfg({
+      agents: { defaults: { model: { primary: "anthropic/claude-opus-5-5", fallbacks: ["openai/gpt-5.4"] } } },
+    } as unknown as Partial<PlayerOneConfig>);
+    const run = vi.fn(async (_provider: string, _model: string) => "ok");
+    const result = await runWithModelFallback({
+      cfg,
+      provider: "anthropic",
+      model: "claude-opus-5-5",
+      fallbacksOverride: ["openai/gpt-5.4"],
+      run,
+    });
+    expect(run.mock.calls.map(([p, m]) => `${p}/${m}`)).toEqual(["openai/gpt-5.4"]);
+    expect(result.attempts).toEqual([
+      expect.objectContaining({
+        provider: "anthropic",
+        model: "claude-opus-5-5",
+        reason: "no_usable_account",
+        code: "not_used_in_arc",
+      }),
+    ]);
+    expect(keysHandedOut()).toEqual([]);
+  });
+
+  it("the model walk with a payer set gives not_used_in_arc too, not auth", async () => {
+    const store = c.store();
+    vi.mocked(ensureAuthProfileStore).mockReturnValue(store);
+    const cfg = makeModelFallbackCfg({
+      agents: { defaults: { model: { primary: `anthropic/claude-opus-5-5@${c.off[0]}`, fallbacks: [] } } },
+    } as unknown as Partial<PlayerOneConfig>);
+    const run = vi.fn(async (_provider: string, _model: string) => "ok");
+    const refused = await runWithModelFallback({
+      cfg,
+      provider: "anthropic",
+      model: "claude-opus-5-5",
+      fallbacksOverride: [],
+      run,
+    }).catch((err: unknown) => err);
+    expect(run).not.toHaveBeenCalled();
+    expect(JSON.stringify(refused)).not.toMatch(/allowed payer set/u);
+    expect(keysHandedOut()).toEqual([]);
   });
 });
 

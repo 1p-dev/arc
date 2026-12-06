@@ -38,6 +38,7 @@ import {
   loadAuthProfileStoreForRuntime,
   selectAuthProfile,
 } from "./auth-profiles.js";
+import { accountUseRefusalMessage, everyAccountOffInArc } from "./auth-profiles/account-use-refusal.js";
 import { attemptOAuthRefreshRescue } from "./auth-profiles/oauth-refresh-rescue.js";
 import { virtualProfilesNotServingModel } from "./auth-profiles/virtual-account-fields.js";
 import {
@@ -270,6 +271,16 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
   if (!store || candidates.length === 0) {
     // Env key, inline key, or an unreadable store: one binding, no rotation.
     return attemptFallback();
+  }
+  // Use in Arc (T-1206): a provider whose every account is off in Arc is tried on none of them and on no fallback
+  // binding either: the caller's own binding may hold an off account's key (pi's registry), so no attempt is made.
+  if (everyAccountOffInArc(store, candidates)) {
+    throw new FailoverError(accountUseRefusalMessage(store, candidates[0], "not_used_in_arc"), {
+      reason: "no_usable_account",
+      code: "not_used_in_arc",
+      provider,
+      model: params.model.id,
+    });
   }
 
   const chooseMove = params.chooseMove;

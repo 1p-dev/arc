@@ -128,6 +128,14 @@ export function accountUseRefusal(
   return undefined;
 }
 
+/**
+ * Whether these accounts (a provider's, say) are there and every one of them is off in Arc: then nothing may be tried
+ * and no key resolved for them, and the refusal is `not_used_in_arc` (T-1206, Roll 84 review gap 2).
+ */
+export function everyAccountOffInArc(store: AccountUseStore | undefined, profileIds: readonly string[]): boolean {
+  return profileIds.length > 0 && profileIds.every((id) => accountUseRefusal(store, id) === "not_used_in_arc");
+}
+
 /** The account as a refusal names it ("<provider> (<name>) · via <router>"), never its id alone. */
 export function accountUseSubject(store: AccountUseStore, profileId: string): string {
   const credential = store.profiles[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
