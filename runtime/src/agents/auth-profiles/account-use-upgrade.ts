@@ -44,7 +44,8 @@ export type AccountTurnedOff = {
   /** The provider catalogue's warning, when it carries one. */
   reason?: string;
   /**
-   * True when the provider also signs in on a computer (`isMachineSignInProvider`), which this never touches. Asked of
+   * True when the provider can sign in on a computer through its own app (`isMachineSignInProvider`), which this never
+   * touches, whether or not this install holds such a sign-in: the notice says using that app is not affected. Asked of
    * the provider, never of a stored sign-in: only its harness's start reads one (`machine-sign-in.guard.test.ts`).
    */
   machineSignIns?: true;
@@ -171,7 +172,9 @@ export function accountUseUpgradeNotice(params: {
     );
     if (onComputers.length > 0) {
       parts.push(
-        `${joinNames(onComputers)} on your computers ${onComputers.length === 1 ? "isn't" : "aren't"} affected.`,
+        onComputers.length === 1
+          ? `Using ${onComputers[0]}'s own app on your computers isn't affected.`
+          : "Using their own apps on your computers isn't affected.",
       );
     }
     parts.push("Turn an account back on in Admin → Accounts, in its account window.");
