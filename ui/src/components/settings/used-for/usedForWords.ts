@@ -26,7 +26,7 @@ export function choiceWords(position: number): string {
 export const USED_FOR_WORDS = {
   on: "Used automatically.",
   off: "Only when you pick it.",
-  held: "Off until you choose what it is used for.",
+  held: "Waiting for your OK: only when you pick it until then.",
   needsOk: "Needs your OK: it can bill, so switch it on to use it automatically.",
 } as const;
 
@@ -83,10 +83,12 @@ export function usedForNote(
   if (row.why === "plan_covers") {
     const names = [...new Set((row.coveredBy ?? []).map(nameOf).filter((name): name is string => Boolean(name)))];
     const kind = ROUTING_KIND_LABELS[row.kind];
-    if (names.length > 0) return `Off: ${listSentence(names)} ${names.length === 1 ? "covers" : "cover"} ${kind}.`;
-    return `Off: a plan you have covers ${kind}.`;
+    if (names.length > 0) {
+      return `Only when you pick it. ${listSentence(names)} ${names.length === 1 ? "covers" : "cover"} ${kind} automatically.`;
+    }
+    return `Only when you pick it. A plan you have covers ${kind} automatically.`;
   }
-  return inStep ? USED_FOR_WORDS.off : `Off: ${USED_FOR_WORDS.off.charAt(0).toLowerCase()}${USED_FOR_WORDS.off.slice(1)}`;
+  return USED_FOR_WORDS.off;
 }
 
 /** The closed panel's one line: "Used for Chat, Describing images and Reading PDFs. All in your plan." */

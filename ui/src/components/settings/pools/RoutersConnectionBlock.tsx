@@ -11,7 +11,7 @@ import {
   type RouterPanelStatus,
 } from "@/gateway/routerPanelApi";
 import { routerLocationLabel } from "@/lib/accountPoolDisplay";
-import { availabilityToneClasses } from "@/lib/modelAvailability";
+import { availabilityToneClasses, UNAVAILABLE_CONFIG_ROW_CLASSES } from "@/lib/modelAvailability";
 import { cn } from "@/lib/utils";
 
 export type RouterConnectionCardItem = {
@@ -21,6 +21,7 @@ export type RouterConnectionCardItem = {
   baseUrl?: string;
   syncedCount: number;
   needsAddress?: boolean;
+  notUsedInArc?: boolean;
   providerSwitchedOff?: boolean;
   operatorDisabled?: boolean;
   unreachable?: boolean;
@@ -101,6 +102,20 @@ function RouterCard({
         Unreachable
       </span>
     );
+  } else if (router.notUsedInArc) {
+    statusChip = (
+      <span
+        data-router-status="not-used-in-arc"
+        data-not-used-in-arc={router.id}
+        className={cn(
+          "inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-medium",
+          availabilityToneClasses("intent"),
+        )}
+      >
+        <Ban className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        Not used in Arc
+      </span>
+    );
   } else if (router.providerSwitchedOff || router.operatorDisabled) {
     statusChip = (
       <span
@@ -119,7 +134,10 @@ function RouterCard({
   return (
     <div
       data-router-connection-card={router.id}
-      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-card px-4 py-3 shadow-surface"
+      className={cn(
+        "flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-card px-4 py-3 shadow-surface",
+        router.notUsedInArc && UNAVAILABLE_CONFIG_ROW_CLASSES,
+      )}
     >
       <div className="flex min-w-0 items-center gap-3">
         <ProviderLogo providerId={router.provider} name={router.name} className="h-6 w-6 shrink-0 rounded" />

@@ -25,16 +25,26 @@ import {
   type AddressFact,
 } from "@/components/provider-detail/account-facts";
 import { AccountActionBar, type AccountDetailActions } from "@/components/provider-detail/AccountActionBar";
+import { AccountCapabilitiesSection } from "@/components/provider-detail/AccountCapabilitiesSection";
+import { AccountTrainingSection } from "@/components/provider-detail/AccountTrainingSection";
 import { AccountUsageSection, WithAccountUsage, type UsageRefresh } from "@/components/provider-detail/AccountUsage";
 import { BillingSection } from "@/components/provider-detail/BillingSection";
 import { CapabilitiesSection } from "@/components/provider-detail/CapabilitiesSection";
 import { billingLines } from "@/components/provider-detail/billing-lines";
 import { ConnectionTitle } from "@/components/provider-detail/ConnectionTitle";
 import { DETAIL_CARD, DetailSection, FactSection } from "@/components/provider-detail/DetailSection";
+import { UseInArcSection, type RouterCopyControlsProps } from "@/components/provider-detail/UseInArcSection";
 import { UsedForSection, type UsedForSectionProps } from "@/components/provider-detail/UsedForSection";
 import { AccountAgentUse } from "@/components/settings/agent-use/AccountAgentUse";
 import { AccountOwnerBilling } from "@/components/settings/owner-billing/AccountOwnerBilling";
 import type { OwnerBillingModelItem } from "@/components/settings/owner-billing/ModelBillingOverrides";
+import {
+  isAccountNotUsedInArc,
+  shortWarningText,
+  type AccountTrainingInfo,
+  type AccountUsesView,
+  type AccountUseSwitch,
+} from "@/lib/accountUse";
 import type { AgentUseView } from "@/lib/agentUse";
 import type { OwnerBillingMode, OwnerBillingView } from "@/lib/ownerBilling";
 import { PlanTag } from "@/components/provider-detail/PlanTag";
@@ -151,6 +161,13 @@ export function ProviderDetailModal({
   accountKind,
   uses,
   onlyHarness,
+  accountUses,
+  onSetAccountUse,
+  settingAccountUseKind,
+  machineOnlyLine,
+  machineOverlapLine,
+  routerCopy,
+  training,
   agentUse,
   onSetAgentUse,
   settingAgentUse,
@@ -205,6 +222,18 @@ export function ProviderDetailModal({
   uses?: ReadonlyArray<Pick<UsedForRow, "kind" | "phrase">>;
   /** The one harness the account serves, when its Used for answer names one (a sign-in held on a computer). */
   onlyHarness?: string;
+  /** Unified account-use switches (`uses: { arc, agents, unattended, others }`) from `onboard.status`. */
+  accountUses?: AccountUsesView;
+  onSetAccountUse?: (kind: AccountUseSwitch, allowed: boolean) => void;
+  settingAccountUseKind?: AccountUseSwitch | null;
+  /** Read-only Use in Arc line for machine sign-ins (e.g. "Used only by Antigravity on <computer>"). */
+  machineOnlyLine?: string;
+  /** Extra risk sentence when the same email is also signed in on a paired computer (absorbs #1009, provider-free). */
+  machineOverlapLine?: string;
+  /** Router-copy note and "Pause in the router too" controls. */
+  routerCopy?: RouterCopyControlsProps;
+  /** Vendor data-training policy from the catalogue (`onboard.status` `training`). */
+  training?: AccountTrainingInfo;
   /** Its "Let my agents use it" switch, on an account a coding harness can use; with `onSetAgentUse` it can change. */
   agentUse?: AgentUseView;
   onSetAgentUse?: (allowed: boolean) => void;
@@ -248,7 +277,22 @@ export function ProviderDetailModal({
       ? { ...usedFor, onSwitch: undefined }
       : usedFor
     : undefined;
-  const effectiveOnSetAgentUse = extensionNotInstalled ? undefined : onSetAgentUse;
+  const effectiveOnSetAgentUse = extensionNotInstalled
+    ? undefined
+    : onSetAccountUse
+      ? (allowed: boolean) => onSetAccountUse("agents", allowed)
+      : onSetAgentUse;
+  const effectiveOnSetAccountUse = extensionNotInstalled ? undefined : onSetAccountUse;
+  const effectiveAgentUse = accountUses?.agents ?? agentUse;
+  const agentShortWarning = shortWarningText(
+    accountUses?.agents?.warning ??
+      (accountUses?.arc?.default === "on" ? accountUses.arc.warning : undefined),
+  );
+  const notUsedInArc = isAccountNotUsedInArc(accountUses);
+  const hasUseInArcSection = Boolean(profileId && (accountUses?.arc || machineOnlyLine));
+  const fallbackDataPageUrl =
+    safeExternalUrl(accountKind === "subscription" ? catalogueLinks?.subscriptionDataUse ?? catalogueLinks?.dataUse : catalogueLinks?.dataUse);
+  const hasTrainingSection = Boolean(training || fallbackDataPageUrl);
   const effectiveOnSetOwnerBilling = extensionNotInstalled ? undefined : onSetOwnerBilling;
   const effectiveOnSetModelOwnerBilling = extensionNotInstalled ? undefined : onSetModelOwnerBilling;
   const effectiveOnClearModelOwnerBilling = extensionNotInstalled ? undefined : onClearModelOwnerBilling;
@@ -307,9 +351,12 @@ export function ProviderDetailModal({
     const resolvedPlanTier = planTier ?? usagePlan;
     const badge = planBadge(account, resolvedPlanTier);
     const hasLeftColumn =
+      hasUseInArcSection ||
       Boolean(usage) ||
       hasInteractiveUsedFor ||
-      Boolean(agentUse && profileId) ||
+      Boolean(effectiveAgentUse && profileId) ||
+      Boolean((accountUses?.unattended || accountUses?.others) && profileId && !notUsedInArc) ||
+      hasTrainingSection ||
       Boolean(effectiveOwnerBilling && profileId) ||
       (!hasInteractiveUsedFor && hasBilling);
     const twoColumns = hasLeftColumn;
@@ -410,13 +457,81 @@ export function ProviderDetailModal({
           <div className={cn(COLUMNS, actions && "pt-4")}>
             {twoColumns ? (
               <div className={COLUMN} data-provider-detail-column="use">
-                {usage ? <AccountUsageSection snapshot={usage} refresh={refresh} /> : null}
-                {hasInteractiveUsedFor && effectiveUsedFor ? (
-                  <UsedForSection
-                    {...effectiveUsedFor}
-                    highlighted={focusSection === "used-for"}
+                {hasUseInArcSection && profileId ? (
+                  <UseInArcSection
+                    profileId={profileId}
+                    accountName={displayName}
+                    arcUse={accountUses?.arc}
+                    machineOnlyLine={machineOnlyLine}
+                    overlapLine={machineOverlapLine}
+                    busy={settingAccountUseKind === "arc"}
+                    disabled={extensionNotInstalled}
+                    onChange={effectiveOnSetAccountUse ? (allowed) => effectiveOnSetAccountUse("arc", allowed) : undefined}
+                    routerCopy={routerCopy}
                   />
                 ) : null}
+
+                {!notUsedInArc ? (
+                  <>
+                    {hasInteractiveUsedFor && effectiveUsedFor ? (
+                      <UsedForSection
+                        {...effectiveUsedFor}
+                        highlighted={focusSection === "used-for"}
+                      />
+                    ) : null}
+                    {effectiveAgentUse && profileId ? (
+                      <DetailSection
+                        title="Agent access"
+                        description="Whether your coding-harness agents may use this account."
+                      >
+                        <div className={cn(DETAIL_CARD, "px-4 py-2")} data-provider-detail-agent-use>
+                          <AccountAgentUse
+                            profileId={profileId}
+                            accountName={displayName}
+                            agentUse={effectiveAgentUse}
+                            shortWarning={agentShortWarning}
+                            busy={settingAgentUse || settingAccountUseKind === "agents"}
+                            {...(effectiveOnSetAgentUse ? { onChange: effectiveOnSetAgentUse } : {})}
+                          />
+                        </div>
+                      </DetailSection>
+                    ) : null}
+                    {(accountUses?.unattended || accountUses?.others) && profileId ? (
+                      <AccountCapabilitiesSection
+                        profileId={profileId}
+                        accountName={displayName}
+                        unattended={accountUses?.unattended}
+                        others={accountUses?.others}
+                        busyKind={settingAccountUseKind}
+                        disabled={extensionNotInstalled}
+                        onSetUse={
+                          effectiveOnSetAccountUse
+                            ? (kind, allowed) => effectiveOnSetAccountUse(kind, allowed)
+                            : undefined
+                        }
+                      />
+                    ) : null}
+                  </>
+                ) : null}
+
+                {hasTrainingSection ? (
+                  <AccountTrainingSection
+                    vendorName={title}
+                    training={training}
+                    fallbackDataPageUrl={fallbackDataPageUrl}
+                  />
+                ) : null}
+
+                {notUsedInArc ? (
+                  <DetailSection title="Usage">
+                    <div className={cn(DETAIL_CARD, "px-4 py-3")} data-usage-not-used-in-arc>
+                      <p className="text-xs text-muted-foreground">Usage not read: not used in Arc</p>
+                    </div>
+                  </DetailSection>
+                ) : usage ? (
+                  <AccountUsageSection snapshot={usage} refresh={refresh} />
+                ) : null}
+
                 {!hasInteractiveUsedFor ? billingNode : null}
                 {effectiveOwnerBilling && profileId ? (
                   <div className={cn(DETAIL_CARD, "px-4 py-2")} data-provider-detail-owner-billing>
@@ -435,22 +550,6 @@ export function ProviderDetailModal({
                 ) : null}
                 {!hasInteractiveUsedFor ? (
                   <CapabilitiesSection serves={effectiveUses?.map((use) => use.kind) ?? []} onlyHarness={onlyHarness} />
-                ) : null}
-                {agentUse && profileId ? (
-                  <DetailSection
-                    title="Agent access"
-                    description="Whether your coding-harness agents may use this account."
-                  >
-                    <div className={cn(DETAIL_CARD, "px-4 py-2")} data-provider-detail-agent-use>
-                      <AccountAgentUse
-                        profileId={profileId}
-                        accountName={resolvedCustomName ?? defaultName ?? title}
-                        agentUse={agentUse}
-                        busy={settingAgentUse}
-                        {...(effectiveOnSetAgentUse ? { onChange: effectiveOnSetAgentUse } : {})}
-                      />
-                    </div>
-                  </DetailSection>
                 ) : null}
               </div>
             ) : null}

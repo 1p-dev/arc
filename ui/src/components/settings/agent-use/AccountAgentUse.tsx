@@ -17,12 +17,15 @@ export function AccountAgentUse({
   profileId,
   accountName,
   agentUse,
+  shortWarning,
   busy,
   onChange,
 }: {
   profileId: string;
   accountName: string;
   agentUse: AgentUseView;
+  /** Short vendor warning when the account carries a warning without an off default. */
+  shortWarning?: string;
   busy?: boolean;
   /** Absent where the switch cannot be changed (a read-only view): it is shown, not offered. */
   onChange?: (allowed: boolean) => void;
@@ -46,6 +49,11 @@ export function AccountAgentUse({
       <p id={lineId} className="text-muted-foreground" data-agent-use-status>
         {agentUseStatusLine(agentUse)}
       </p>
+      {shortWarning ? (
+        <p className="text-[hsl(var(--tone-warning-fg))]" data-agent-use-warning>
+          {shortWarning}
+        </p>
+      ) : null}
       {agentUse.note ? (
         <p className="text-muted-foreground" data-agent-use-note>
           {agentUse.note}
