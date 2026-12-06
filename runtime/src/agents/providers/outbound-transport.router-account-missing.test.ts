@@ -1,4 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
+
+const storeState = vi.hoisted(() => ({ throws: false }));
+vi.mock("../auth-profiles/store.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../auth-profiles/store.js")>();
+  return {
+    ...actual,
+    ensureAuthProfileStore: (...args: Parameters<typeof actual.ensureAuthProfileStore>) => {
+      if (storeState.throws) {
+        throw new Error("auth store unreadable");
+      }
+      return actual.ensureAuthProfileStore(...args);
+    },
+  };
+});
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { OutboundTransportError, prepareOutboundStreamCall, resolveOutboundTransport } from "./outbound-transport.js";
 
@@ -50,16 +64,24 @@ describe("a router account id with no router credential fails closed (T-1206)", 
     });
   });
 
-  it("a stream call with the router key resolved for a5, after a5 left the store, never leaves", () => {
-    const fetchSpy = vi.fn();
-    vi.stubGlobal("fetch", fetchSpy);
+  it("a stream call with the router key resolved for a5, after a5 left the store, is refused before any send", () => {
+    expect(() =>
+      prepareOutboundStreamCall(model, { apiKey: ROUTER_KEY } as never, { store: storeWith({}), profileId: A5 }),
+    ).toThrow(OutboundTransportError);
+  });
+
+  it("refuses a :via: id when the auth store cannot be read, instead of going direct", () => {
+    storeState.throws = true;
     try {
-      expect(() =>
-        prepareOutboundStreamCall(model, { apiKey: ROUTER_KEY } as never, { store: storeWith({}), profileId: A5 }),
-      ).toThrow(OutboundTransportError);
-      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(() => prepareOutboundStreamCall(model, { apiKey: ROUTER_KEY } as never, { profileId: A5 })).toThrow(
+        OutboundTransportError,
+      );
+      // A non-router id with an unreadable store is still handed back to the direct path, as before.
+      expect(
+        prepareOutboundStreamCall(model, { apiKey: ROUTER_KEY } as never, { profileId: "anthropic:default" }),
+      ).toEqual({ handled: false });
     } finally {
-      vi.unstubAllGlobals();
+      storeState.throws = false;
     }
   });
 });

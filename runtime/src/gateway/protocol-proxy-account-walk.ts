@@ -5,6 +5,7 @@ import { isVirtualConnectionUnreachable, resolveAuthProfileOrder } from "../agen
 import { selectAuthProfile } from "../agents/auth-profiles/select.js";
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { isVirtualAccountCredential } from "../agents/auth-profiles/virtual-account-fields.js";
+import { isVirtualAccountProfileId } from "../agents/providers/virtual-account-adapter.js";
 import { evaluateAvailability } from "../agents/availability/evaluate.js";
 import { isNonSecretApiKeyMarker } from "../agents/model-auth-markers.js";
 import { resolveApiKeyForProvider } from "../agents/model-auth.js";
@@ -270,6 +271,17 @@ export function createAccountWalk(
       const storedCred = store.profiles[selection.profileId];
       const accountProvider = normalizeProviderId(storedCred?.provider ?? params.provider);
       const isVirtual = isVirtualAccountCredential(storedCred);
+      // A router account id whose credential is not a router account (no via) holds only the router's client
+      // key: never hand it out for a direct send. A direct sign-in stored under such an id stays usable (T-1206).
+      if (
+        !isVirtual &&
+        isVirtualAccountProfileId(selection.profileId) &&
+        storedCred?.type !== "oauth" &&
+        storedCred?.type !== "token"
+      ) {
+        release();
+        continue;
+      }
 
       // Real-upstream virtual accounts (`profile.via`, D-1203 §3): resolve through the single
       // `resolveOutboundTransport` seam, honouring per-model cooldowns and 20 s connectionHealth holds.
