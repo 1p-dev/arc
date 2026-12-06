@@ -56,6 +56,7 @@ import {
   rewriteStrategyModelsInAccountPools,
 } from "../routing/pools-store.js";
 import { readRoutingTable, retargetRoutingReferences, type RoutingReferenceRewrite } from "../routing/store.js";
+import { cleanRoutingAfterAccountsRemoved } from "../routing/removed-account-entries.js";
 import {
   applySavedChoicesConfigRewrite,
   buildMigratedModelRefPlan,
@@ -1206,6 +1207,8 @@ export async function syncAdapterAccounts(
     await retargetRoutingReferences(rewrite, { apply: true }).catch((err) => {
       log.warn(`evt=adapter_sync_harness_pool_cleanup_failed provider=${providerId} err=${String(err)}`);
     });
+    // Rules, lists and the default chain lose their `@profile` entries for the vanished accounts (T-1206). Never throws.
+    await cleanRoutingAfterAccountsRemoved(syncResult.removed);
   }
 
   // Keep `migrated_model_refs` current when virtual accounts are added or unpinned default-off

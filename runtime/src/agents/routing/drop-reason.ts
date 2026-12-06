@@ -25,6 +25,8 @@ const ROUTE_DROP_REASON_TEXT: Record<RouteDroppedModel["reason"], string> = {
   provider_disabled: "Switched off by you",
   account_not_routable: "Its accounts are used only when you pick them",
   model_not_routable: "Switched off for chat by you",
+  account_removed: "Its account was removed",
+  not_used_in_arc: "Its account is not used in Arc",
 };
 
 /**

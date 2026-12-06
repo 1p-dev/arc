@@ -66,6 +66,7 @@ import {
 } from "./providers.js";
 import { assessModelForRole, isKnownRole } from "./roles.js";
 import { buildRouteDecisionFromRoute, type RouteDecision } from "./route-decision.js";
+import { type ChainAccountFacts, readChainAccountFacts, resetChainAccountFacts } from "./chain-accounts.js";
 import { skippedModelCause, skippedModelsProblem, type SkippedModel } from "./skipped-models.js";
 import {
   flagModelUnavailable,
@@ -160,7 +161,13 @@ export type RouteDroppedModel = {
     /** The model is in the Not routable list on Agent Models (canon/model-routability.ts): the default, a
      * role, a need, Auto and a fallback never pick it, and a choice on purpose (a pin, the first model of a
      * rule the operator wrote) still serves on it. */
-    | "model_not_routable";
+    | "model_not_routable"
+    /** The entry names its account by `@profile`, and that account is no longer in the credential store: it was
+     * removed (router sync, account removal). Checked before the catalogue, never recorded as unavailable (T-1206). */
+    | "account_removed"
+    /** The entry names an account switched off in Arc (canon `account-use.ts`, Use in Arc, T-1206). The entry stays
+     * in the rule, so turning the account back on restores it as written. */
+    | "not_used_in_arc";
   /** This was the chain's requested primary, so dropping it changed the model used. */
   wasPrimary?: true;
   /**
@@ -419,6 +426,8 @@ type CompiledRule = {
 
 type CompiledRoutes = {
   cacheKey: string;
+  /** What `@profile` entries meet in the credential store (chain-accounts.ts), its key part of `cacheKey`. */
+  chainAccounts: ChainAccountFacts;
   rules: CompiledRule[];
   lists: Map<string, CompiledChain>;
   defaultChain: CompiledChain | null;
@@ -720,6 +729,7 @@ const announcedQuarantineFailOpen = new Set<string>();
 
 export function flushRouterCaches(): void {
   resetKeptOutProviderCache();
+  resetChainAccountFacts();
   compiledCache = null;
   primedCatalog = null;
   announcedProblems.clear();
@@ -757,6 +767,8 @@ function compileChain(params: {
   /** The operator-off set, so a flagged ref whose provider is switched off
    * reports provider_disabled over operator_ignored (ladder: provider > model). */
   disabledProviders?: ReadonlySet<string>;
+  /** An entry naming a removed account, or one off in Arc, leaves with that reason, before the catalogue test. */
+  chainAccounts?: ChainAccountFacts;
 }): CompiledChain {
   const refs: ModelRef[] = [];
   const raw: string[] = [];
@@ -807,6 +819,17 @@ function compileChain(params: {
     seen.add(entryRaw);
     if (entry.thinking && !thinking.has(key)) {
       thinking.set(key, entry.thinking);
+    }
+    // The entry's own account first (Use in Arc, T-1206): a removed account is the true reason, whatever the
+    // catalogue says of a model only that account served, and it never marks the model unavailable.
+    const accountRefusal = profileId ? params.chainAccounts?.refusal(profileId) : undefined;
+    if (accountRefusal) {
+      dropped.push({
+        ref: entryRaw,
+        reason: accountRefusal,
+        ...(index === 0 ? { wasPrimary: true as const } : {}),
+      });
+      continue;
     }
     if (primedCatalog && !primedCatalog.known.has(key)) {
       const cause = skippedModelCause(resolved.ref.provider, params.connectedProviders);
@@ -930,6 +953,7 @@ function resolveListRef(params: {
         operatorIgnored: params.compiled.operatorIgnored,
         connectedProviders: params.compiled.connectedProviders,
         disabledProviders: params.compiled.disabledProviders,
+        chainAccounts: params.compiled.chainAccounts,
       }),
       auto: true,
     };
@@ -963,6 +987,7 @@ function resolveListRef(params: {
       operatorIgnored: params.compiled.operatorIgnored,
       connectedProviders: params.compiled.connectedProviders,
       disabledProviders: params.compiled.disabledProviders,
+      chainAccounts: params.compiled.chainAccounts,
     });
     // A role ref is catalogue-derived: curated models the operator doesn't
     // have are EXPECTED filtering, not a configured chain shrinking. Reporting
@@ -978,6 +1003,7 @@ function resolveListRef(params: {
     operatorIgnored: params.compiled.operatorIgnored,
     connectedProviders: params.compiled.connectedProviders,
     disabledProviders: params.compiled.disabledProviders,
+    chainAccounts: params.compiled.chainAccounts,
   });
 }
 
@@ -1022,7 +1048,8 @@ function liveVoiceRouteHasPriority(context: RoutingContext): boolean {
 }
 
 function compileRoutes(cfg: PlayerOneConfig): CompiledRoutes {
-  const cacheKey = `${routingStoreRevision()}|${primedCatalog?.signature ?? ""}`;
+  const chainAccounts = readChainAccountFacts();
+  const cacheKey = `${routingStoreRevision()}|${primedCatalog?.signature ?? ""}|${chainAccounts.key}`;
   if (compiledCache?.cacheKey === cacheKey) {
     return compiledCache;
   }
@@ -1031,6 +1058,7 @@ function compileRoutes(cfg: PlayerOneConfig): CompiledRoutes {
   const unavailable = readUnavailableModelKeys();
   const compiled: CompiledRoutes = {
     cacheKey,
+    chainAccounts,
     rules: [],
     lists: new Map(),
     defaultChain: null,
@@ -1061,6 +1089,7 @@ function compileRoutes(cfg: PlayerOneConfig): CompiledRoutes {
         operatorIgnored: compiled.operatorIgnored,
         connectedProviders: compiled.connectedProviders,
         disabledProviders: compiled.disabledProviders,
+        chainAccounts: compiled.chainAccounts,
       }),
     );
   }
@@ -2240,6 +2269,7 @@ function resolveNeedChain(params: {
     operatorIgnored: params.compiled.operatorIgnored,
     connectedProviders: params.compiled.connectedProviders,
     disabledProviders: params.compiled.disabledProviders,
+    chainAccounts: params.compiled.chainAccounts,
   });
   const chain = restrictToConnectedProviders({
     chain: { ...compiled, dropped: [] },

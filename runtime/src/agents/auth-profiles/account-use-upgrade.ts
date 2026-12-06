@@ -2,27 +2,31 @@
  * The upgrade to the account-use switches (Use in Arc, T-1206, plan section 05). Once per store, it records:
  * - "Use in Arc" off (`by: "upgrade"`) for every account whose provider's catalogue default is off and that nobody has
  *   set: from now on Arc never uses it, picked or not;
- * - "Unattended work" on (`by: "upgrade"`) for every other account that carries the switch and nobody has set, so no
- *   job running today stops when a provider's default for it is off.
- * and sets `accountUseSince`. Today's places ("only when you pick it") are kept as they are; routing rules are never
- * rewritten (the operator's settings stay theirs): a rule naming an account now off skips it.
+ * - "Unattended work" and "Other people's use" on (`by: "upgrade"`) for every account that carries them and nobody has
+ *   set, so nothing running today stops when a provider's default for either is off;
+ * and sets `accountUseSince`. Today's places ("only when you pick it") are kept as they are; routing rules naming an
+ * account now off are never rewritten (the operator's settings stay theirs): compile skips the entry as
+ * `not_used_in_arc`, and turning the account back on restores it.
  *
  * Copied from `account-yes-upgrade.ts`: not a migration with a marker in 1p.db, since the records live in the
  * credential store, which an older image keeps as foreign keys and an import can replace; the store's own mark says
  * whether it ran. Run at boot after `recordYesForAutomaticUses`, through the store's locked writer. It swallows its own
  * failures: until it runs, the catalogue defaults answer by themselves, which already reads such an account as off.
  *
- * Then one bell notice, once, naming the accounts it turned off and counting the routing rules that name them. No
- * provider is named here: the names and the reason come from the store and the provider's catalogue.
+ * Then one bell notice, once (`gateway/account-use-notice.ts`), naming the accounts it turned off and counting the
+ * routing rules that name them, and the rules cleaned of removed accounts. No provider is named here: names and the
+ * reason come from the store and the provider's catalogue.
  */
 
 import { ACCOUNT_USE_BY_UPGRADE, type AccountUseSetting } from "../../canon/account-use.js";
 import { authProfileDisplayName } from "../../canon/account-name.js";
-import { providerAccountSubject } from "../../canon/provider-account-subject.js";
-import type { ModelRoutingConfig, RoutingListRef } from "../../config/types.model-routing.js";
+import {
+  describeProviderAccount,
+  providerConsumerLabel,
+  providerFromProfileId,
+} from "../../canon/provider-account-subject.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
-import { splitTrailingAuthProfile } from "../model-ref-profile.js";
-import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
+import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { accountUse, setAccountUse } from "./account-use.js";
 import { updateAuthProfileStoreWithLock } from "./store.js";
 import type { AuthProfileStore } from "./types.js";
@@ -31,25 +35,48 @@ import type { AuthProfileStore } from "./types.js";
 export const ACCOUNT_USE_RECORDED_EVENT = "account-use-recorded";
 
 /** One account the upgrade turned off in Arc, as the notice names it. */
-export type AccountTurnedOff = { profileId: string; name: string; reason?: string };
+export type AccountTurnedOff = {
+  profileId: string;
+  /** "<account> (<provider>)", or the provider alone when the account has no name of its own. */
+  name: string;
+  /** The provider's consumer label. */
+  provider: string;
+  /** The provider catalogue's warning, when it carries one. */
+  reason?: string;
+  /** True when the store also holds a sign-in of this provider on a computer, which this does not touch. */
+  machineSignIns?: true;
+};
 
 /** What the upgrade recorded. */
 export type AccountUseUpgrade = {
   turnedOff: AccountTurnedOff[];
   /** How many accounts had "Unattended work" recorded on. */
   unattendedRecorded: number;
+  /** How many accounts had "Other people's use" recorded on. */
+  othersRecorded: number;
   since: number;
 };
 
-function accountName(store: AuthProfileStore, profileId: string): string {
+function accountName(store: AuthProfileStore, profileId: string): { name: string; provider: string } {
   const credential = store.profiles[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
   const email = (credential as { email?: unknown } | undefined)?.email;
-  return providerAccountSubject({
+  const described = describeProviderAccount({
     profileId,
     ...(credential ? { provider: credential.provider } : {}),
     ...(authProfileDisplayName(credential) ? { accountName: authProfileDisplayName(credential) } : {}),
     ...(typeof email === "string" ? { email } : {}),
   });
+  return {
+    name: described.account ? `${described.account} (${described.provider})` : described.provider,
+    provider: described.provider,
+  };
+}
+
+function holdsMachineSignIn(store: AuthProfileStore, provider: string): boolean {
+  const want = normalizeProviderIdForAuth(provider);
+  return Object.values(store.profiles ?? {}).some(
+    (credential) => credential?.type === "machine" && normalizeProviderIdForAuth(credential.provider) === want,
+  );
 }
 
 /**
@@ -64,70 +91,30 @@ export function recordAccountUsesInStore(store: AuthProfileStore, now: number): 
   const record = (allowed: boolean): AccountUseSetting => ({ allowed, by: ACCOUNT_USE_BY_UPGRADE, at });
   const turnedOff: AccountTurnedOff[] = [];
   let unattendedRecorded = 0;
+  let othersRecorded = 0;
   for (const profileId of Object.keys(store.profiles ?? {})) {
     const arc = accountUse(store, profileId, "arc");
-    if (arc && !arc.setting && arc.default === "off") {
-      if (setAccountUse(store, profileId, "arc", record(false)).ok) {
-        turnedOff.push({
-          profileId,
-          name: accountName(store, profileId),
-          ...(arc.warning ? { reason: arc.warning } : {}),
-        });
-      }
-      continue;
+    if (arc && !arc.setting && arc.default === "off" && setAccountUse(store, profileId, "arc", record(false)).ok) {
+      const credentialProvider = store.profiles[profileId]?.provider ?? providerFromProfileId(profileId) ?? "";
+      turnedOff.push({
+        profileId,
+        ...accountName(store, profileId),
+        ...(arc.warning ? { reason: arc.warning } : {}),
+        ...(holdsMachineSignIn(store, credentialProvider) ? { machineSignIns: true as const } : {}),
+      });
     }
+    // Recorded for an account now off too: should it be turned back on, the work it did before still runs.
     const unattended = accountUse(store, profileId, "unattended");
     if (unattended && !unattended.setting && setAccountUse(store, profileId, "unattended", record(true)).ok) {
       unattendedRecorded += 1;
     }
-  }
-  store.accountUseSince = now;
-  return { turnedOff, unattendedRecorded, since: now };
-}
-
-/** The models of one chain reference, when it names them itself. */
-function modelsOf(ref: RoutingListRef | undefined, lists: ModelRoutingConfig["lists"]): readonly string[] {
-  if (!ref) {
-    return [];
-  }
-  if ("list" in ref) {
-    return lists?.[ref.list]?.models ?? [];
-  }
-  if ("models" in ref && Array.isArray(ref.models)) {
-    return ref.models;
-  }
-  return [];
-}
-
-/** The account a chain entry names by `@profile`, if any. */
-export function chainEntryProfile(entry: string): string | undefined {
-  const { ref } = splitTrailingThinkingLevel(entry);
-  return splitTrailingAuthProfile(ref).profile?.trim() || undefined;
-}
-
-/**
- * How many routing rules (and the default chain, counted as one) name any of these accounts by `@profile`. A rule that
- * uses a list counts once, by the list's models.
- */
-export function countRulesNamingAccounts(table: ModelRoutingConfig, profileIds: ReadonlySet<string>): number {
-  if (profileIds.size === 0) {
-    return 0;
-  }
-  const names = (models: readonly string[]) =>
-    models.some((entry) => {
-      const profile = chainEntryProfile(entry);
-      return profile !== undefined && profileIds.has(profile);
-    });
-  let count = 0;
-  for (const rule of table.rules ?? []) {
-    if (names(modelsOf(rule.use, table.lists))) {
-      count += 1;
+    const others = accountUse(store, profileId, "others");
+    if (others && !others.setting && setAccountUse(store, profileId, "others", record(true)).ok) {
+      othersRecorded += 1;
     }
   }
-  if (names(modelsOf(table.default, table.lists))) {
-    count += 1;
-  }
-  return count;
+  store.accountUseSince = now;
+  return { turnedOff, unattendedRecorded, othersRecorded, since: now };
 }
 
 function joinNames(names: readonly string[]): string {
@@ -137,35 +124,76 @@ function joinNames(names: readonly string[]): string {
   return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
+function plural(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** What the boot pass cleaned of removed accounts, as the notice counts it. */
+export type CleanedRules = {
+  /** Routing rules that lost an entry. */
+  rules: number;
+  /** Whether the default chain lost one. */
+  defaultChain?: boolean;
+  /** The providers' consumer labels of the removed accounts (their own names went with them). */
+  providers: string[];
+};
+
+/** The routing that named someone: "11 routing rules", "11 routing rules and the default order", "the default order". */
+function routingWords(rules: number, defaultChain: boolean): string | undefined {
+  const ruleWords = rules > 0 ? `${plural(rules, "routing rule", "routing rules")}` : undefined;
+  if (ruleWords && defaultChain) {
+    return `${ruleWords} and the default order`;
+  }
+  return ruleWords ?? (defaultChain ? "the default order" : undefined);
+}
+
 /**
- * The one bell notice: which accounts are now off in Arc and why, and how many rules that name them skip them; and, when
- * the upgrade cleaned rules of removed accounts, how many. Undefined when there is nothing to say.
+ * The one bell notice: which accounts are now off in Arc and why, and how many rules that name them skip them; and,
+ * when the boot pass cleaned rules of removed accounts, how many. Undefined when there is nothing to say. No ids.
  */
 export function accountUseUpgradeNotice(params: {
   turnedOff: readonly AccountTurnedOff[];
   rulesNamingThem: number;
-  cleaned?: { rules: number; names: readonly string[] };
+  defaultNamingThem?: boolean;
+  cleaned?: CleanedRules;
 }): string | undefined {
   const parts: string[] = [];
   if (params.turnedOff.length > 0) {
-    const names = joinNames(params.turnedOff.map((account) => account.name));
-    const reason = params.turnedOff.find((account) => account.reason)?.reason;
+    const providers = [...new Set(params.turnedOff.map((account) => account.provider))];
+    for (const provider of providers) {
+      const reason = params.turnedOff.find((account) => account.provider === provider && account.reason)?.reason;
+      parts.push(`${provider} accounts are now off in Arc by default${reason ? `: ${reason}` : "."}`);
+    }
     const one = params.turnedOff.length === 1;
-    const rules =
-      params.rulesNamingThem > 0
-        ? `, and ${params.rulesNamingThem} routing ${params.rulesNamingThem === 1 ? "rule" : "rules"} that named ${one ? "it skip it" : "them skip them"}`
-        : "";
-    parts.push(
-      `${names} ${one ? "is" : "are"} now off in Arc: Arc no longer uses ${one ? "it" : "them"}, even when picked${rules}.${reason ? ` ${reason}` : ""} Accounts used only by a harness on your computers aren't affected. Turn one back on in Admin → Accounts, in its account window.`,
+    const naming = routingWords(params.rulesNamingThem, params.defaultNamingThem === true);
+    const skip = naming
+      ? `, and ${naming} that named ${one ? "it" : "them"} ${params.rulesNamingThem + (params.defaultNamingThem ? 1 : 0) === 1 ? "skips" : "skip"} ${one ? "it" : "them"}`
+      : "";
+    parts.push(`Arc no longer uses ${joinNames(params.turnedOff.map((account) => account.name))}${skip}.`);
+    const onComputers = providers.filter((provider) =>
+      params.turnedOff.some((account) => account.provider === provider && account.machineSignIns),
     );
+    if (onComputers.length > 0) {
+      parts.push(`${joinNames(onComputers)} on your computers ${onComputers.length === 1 ? "isn't" : "aren't"} affected.`);
+    }
+    parts.push("Turn an account back on in Admin → Accounts, in its account window.");
   }
-  if (params.cleaned && params.cleaned.rules > 0) {
-    const n = params.cleaned.rules;
-    parts.push(
-      `${n} routing ${n === 1 ? "rule no longer names" : "rules no longer name"} ${joinNames(params.cleaned.names) || "accounts"}, which ${params.cleaned.names.length === 1 ? "was" : "were"} removed.`,
-    );
+  const cleaned = params.cleaned;
+  const cleanedWords = cleaned ? routingWords(cleaned.rules, cleaned.defaultChain === true) : undefined;
+  if (cleaned && cleanedWords) {
+    const many = cleaned.rules > 1 || (cleaned.rules === 1 && cleaned.defaultChain === true);
+    const named =
+      cleaned.providers.length === 1 ? `a ${cleaned.providers[0]} account` : `accounts of ${joinNames(cleaned.providers)}`;
+    const was = cleaned.providers.length === 1 ? "which was removed" : "which were removed";
+    const first = cleanedWords.charAt(0).toUpperCase() + cleanedWords.slice(1);
+    parts.push(`${first} no longer ${many ? "name" : "names"} ${named}, ${was}.`);
   }
   return parts.length > 0 ? parts.join(" ") : undefined;
+}
+
+/** The consumer labels of the providers of these (removed) accounts, from their ids, in order, once each. */
+export function providersOfRemovedAccounts(profileIds: readonly string[]): string[] {
+  return [...new Set(profileIds.map((profileId) => providerConsumerLabel(providerFromProfileId(profileId))))];
 }
 
 /**
@@ -196,7 +224,7 @@ export async function recordAccountUsesAtUpgrade(
     }
     if (recorded) {
       params.log?.info(
-        `evt=${ACCOUNT_USE_RECORDED_EVENT} turnedOff=${recorded.turnedOff.length} unattendedRecorded=${recorded.unattendedRecorded}`,
+        `evt=${ACCOUNT_USE_RECORDED_EVENT} turnedOff=${recorded.turnedOff.length} unattendedRecorded=${recorded.unattendedRecorded} othersRecorded=${recorded.othersRecorded}`,
       );
     }
     return recorded;

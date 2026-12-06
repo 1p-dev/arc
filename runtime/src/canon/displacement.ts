@@ -65,6 +65,7 @@ const SILENT_ON_DEFAULT: ReadonlySet<DisplacementReason> = new Set<DisplacementR
   "provider_switched_off",
   "account_not_routable",
   "model_not_routable",
+  "not_used_in_arc",
 ]);
 
 /** The operator's own decision (calm substitution framing), as opposed to a fault. */
@@ -75,7 +76,8 @@ export function isOperatorIntentDisplacement(reason: DisplacementReason): boolea
     reason === "provider_disabled" ||
     reason === "provider_switched_off" ||
     reason === "account_not_routable" ||
-    reason === "model_not_routable"
+    reason === "model_not_routable" ||
+    reason === "not_used_in_arc"
   );
 }
 
@@ -118,6 +120,8 @@ export function formatDisplacementDetail(params: {
       return `The accounts of ${params.from}'s provider are used for chat only when you pick them`;
     case "model_not_routable":
       return `You've switched ${params.from} off for chat`;
+    case "not_used_in_arc":
+      return `${params.from}'s account is not used in Arc`;
     case "plan_model_gone":
       return `${PLAYER_ONE_AI_GONE} so this chat now uses ${params.to ?? "the default model"}`;
     case "plan_hides_model":
@@ -193,6 +197,10 @@ export function describeTraceReason(
       return "its accounts are used only when you pick them";
     case "model_not_routable":
       return "switched off for chat by you";
+    case "account_removed":
+      return "its account was removed";
+    case "not_used_in_arc":
+      return "its account is not used in Arc";
     case "flagged_unavailable":
     case "model_not_found":
       return "model not found";
@@ -281,6 +289,10 @@ function describeSelectedModelReason(
       return "Selected model's accounts are used only when you pick them";
     case "model_not_routable":
       return "Selected model switched off for chat by you";
+    case "account_removed":
+      return "Selected model's account was removed";
+    case "not_used_in_arc":
+      return "Selected model's account is not used in Arc";
     case "flagged_unavailable":
     case "model_not_found":
       return "Selected model not found";
@@ -455,6 +467,10 @@ function remedyFor(reason: TraceReason | undefined): RemedyKey | undefined {
       return "make_routable";
     case "model_not_routable":
       return "make_model_routable";
+    case "account_removed":
+      return "fix_routing";
+    case "not_used_in_arc":
+      return "account";
     case "gateway_restarting":
       return "retry_shortly";
     case "invalid_config":

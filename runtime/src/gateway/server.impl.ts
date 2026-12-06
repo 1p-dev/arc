@@ -1760,9 +1760,10 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       const { recordYesForAutomaticUses } = await import("../agents/auth-profiles/account-yes-upgrade.js");
       await recordYesForAutomaticUses({ log: log.child("account-yes") });
       // Then the account-use switches start (Use in Arc, T-1206): once, accounts whose provider says off are recorded
-      // off in Arc, and the rest keep unattended work; one bell notice names them (account-use-notice.ts).
+      // off in Arc, and every account keeps unattended work and others' use; and, every boot, routing entries naming an
+      // account no longer in the store are cleaned. One bell notice says both (account-use-notice.ts).
       const { runAccountUseUpgrade, announceAccountUse } = await import("./account-use-notice.js");
-      await runAccountUseUpgrade();
+      await runAccountUseUpgrade(undefined, { signal });
       await sleepWithAbort(ROUTABLE_KEYS_CHECK_DELAY_MS, signal);
       await announceKeptOutKeys();
       await announceAccountUse();
