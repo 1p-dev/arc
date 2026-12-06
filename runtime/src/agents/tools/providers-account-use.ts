@@ -10,9 +10,9 @@
 import {
   ACCOUNT_USE_CONFIRM_KIND,
   ACCOUNT_USE_LABELS,
-  type AccountUseKind,
+  type AccountUseSwitch,
   accountUseCheckedLine,
-  isAccountUseKind,
+  isAccountUseSwitch,
 } from "../../canon/account-use.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { TurnOrigin } from "../../sessions/message-origin.js";
@@ -48,7 +48,7 @@ export function accountUseOnConfirm(
     sessionKey: string;
     runId: string;
     profileId: string;
-    use: AccountUseKind;
+    use: AccountUseSwitch;
     warning?: string;
   },
   now: number = Date.now(),
@@ -111,7 +111,7 @@ export async function executeAccountUse(
 ) {
   const profileId = typeof params.profileId === "string" ? params.profileId.trim() : "";
   const use = params.use === undefined ? "arc" : params.use;
-  if (!profileId || typeof params.allowed !== "boolean" || !isAccountUseKind(use)) {
+  if (!profileId || typeof params.allowed !== "boolean" || !isAccountUseSwitch(use)) {
     return err(
       "invalid_params",
       "account_use needs `profileId` (an account from action=list), `allowed` (true or false) and optionally `use` (arc, unattended or others; arc when left out).",
