@@ -35,6 +35,7 @@ import { stampInputProvenanceOrigin } from "../../sessions/input-provenance.js";
 import { addHandedOverRunCost } from "../../sessions/run-cost.js";
 import { mergeScheduledJobsCarriers } from "../../sessions/turn-scheduled-jobs.js";
 import { turnStartIdForRun } from "../../sessions/turn-start-transcript.js";
+import { turnUseContext } from "../../sessions/turn-use-context.js";
 import { isMarkdownCapableMessageChannel } from "../../utils/message-channel.js";
 import { accountServesOnPlan, applyAccountPlanCost } from "../account-plan-cost.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
@@ -54,6 +55,7 @@ import {
   resolveProfilesUnavailableReason,
   selectAuthProfile,
 } from "../auth-profiles.js";
+import { accountUseRefusal } from "../auth-profiles/account-use.js";
 import { formatMissingExtensionError, isAbsentDirectSubscriptionProfile } from "../auth-profiles/extension-ready.js";
 import { attemptOAuthRefreshRescue } from "../auth-profiles/oauth-refresh-rescue.js";
 import { isProfileUnavailableForModel } from "../auth-profiles/order.js";
@@ -148,8 +150,6 @@ import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
 import { withSessionPassOnMark } from "../tools/policy/inside-session.js";
 import { holdRunTurnOrigin, readTurnOrigin } from "../turn-origin.js";
 import { turnEntryFactsOfRun } from "../turn-use-context-of-run.js";
-import { turnUseContext } from "../../sessions/turn-use-context.js";
-import { accountUseRefusal } from "../auth-profiles/account-use.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "../usage.js";
 import { redactRunIdentifier, resolveRunWorkspaceDir } from "../workspace-run.js";
 import { buildEmbeddedCompactionRuntimeContext } from "./compaction-runtime-context.js";

@@ -1,5 +1,4 @@
 import { resolveAgentDir, resolveAgentWorkspaceDir } from "../../agents/agent-scope.js";
-import { UNKNOWN_TURN_USE_CONTEXT } from "../../sessions/turn-use-context.js";
 import { resolveCompactionAccount } from "../../agents/compaction-account.js";
 import {
   type CompactorFallbackResult,
@@ -21,6 +20,7 @@ import {
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { readSessionProjectId } from "../../projects/pool-read.js";
+import { UNKNOWN_TURN_USE_CONTEXT } from "../../sessions/turn-use-context.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { loadSessionEntry, resolveSessionModelRef } from "../session-utils.js";
 import { resolveSessionStoreAgentId } from "../session-utils.lookup.js";

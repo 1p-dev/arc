@@ -39,15 +39,15 @@ describe("turnUseContext", () => {
   });
 
   it("a restart's resume of a person's own turn stays attended", () => {
-    expect(
-      turnUseContext(own, { systemEntries: [{ type: "resume" }], resumesOwnChatTurn: true }).unattended,
-    ).toBe(false);
+    expect(turnUseContext(own, { systemEntries: [{ type: "resume" }], resumesOwnChatTurn: true }).unattended).toBe(
+      false,
+    );
   });
 
   it("another inside agent's message is neither unattended nor outside", () => {
-    expect(turnUseContext({ origin: "operator", passedOn: true }, { inputProvenance: { kind: "inter_session" } })).toEqual(
-      { unattended: false, outside: false },
-    );
+    expect(
+      turnUseContext({ origin: "operator", passedOn: true }, { inputProvenance: { kind: "inter_session" } }),
+    ).toEqual({ unattended: false, outside: false });
   });
 
   it.each(["direct", "group", "phone", "contact", "remote", "hook", "api"] as const)(

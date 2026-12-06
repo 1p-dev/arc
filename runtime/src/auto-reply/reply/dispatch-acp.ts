@@ -1,7 +1,5 @@
 import fs from "node:fs/promises";
 import { withHarnessTurnOrigin } from "../../acp/control-plane/harness-turn-origin.js";
-import { withSessionPassOnMark } from "../../agents/tools/policy/inside-session.js";
-import { turnUseContext } from "../../sessions/turn-use-context.js";
 import { getAcpSessionManager } from "../../acp/control-plane/manager.js";
 import type { AcpTurnAttachment } from "../../acp/control-plane/manager.types.js";
 import { steerIntoHarnessTurn } from "../../acp/harness-steer.js";
@@ -21,6 +19,7 @@ import {
 } from "../../agents/harness-permissions/index.js";
 import { createHarnessEventScrub } from "../../agents/tool-result-mask/harness-event-scrub.js";
 import { harnessSecretValues } from "../../agents/tool-result-mask/harness-secrets.js";
+import { withSessionPassOnMark } from "../../agents/tools/policy/inside-session.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { TtsAutoMode } from "../../config/types.tts.js";
 import { logVerbose } from "../../globals.js";
@@ -30,6 +29,7 @@ import { prefixSystemMessage } from "../../infra/system-message.js";
 import { applyMediaUnderstanding } from "../../media-understanding/apply.js";
 import { normalizeAttachmentPath, normalizeAttachments } from "../../media-understanding/attachments.normalize.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { turnUseContext } from "../../sessions/turn-use-context.js";
 import type { TtsSummarySession } from "../../tts/tts-core.js";
 import { maybeApplyTtsToPayload, resolveTtsConfig } from "../../tts/tts.js";
 import { resolveCommandAuthorization } from "../command-auth.js";

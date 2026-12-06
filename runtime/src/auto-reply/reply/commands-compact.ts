@@ -1,5 +1,4 @@
 import { resolveAgentDir, resolveDefaultAgentId } from "../../agents/agent-scope.js";
-import { turnUseContext } from "../../sessions/turn-use-context.js";
 import { resolveCompactionAccount } from "../../agents/compaction-account.js";
 import { liveSessionCompactionDeps, requestSessionCompaction } from "../../agents/compaction-request.js";
 import { isNeedlessCompactionSkip } from "../../agents/compaction-status.js";
@@ -11,6 +10,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveSessionFilePath, resolveSessionFilePathOptions } from "../../config/sessions.js";
 import { logVerbose } from "../../globals.js";
 import { readSessionProjectId } from "../../projects/pool-read.js";
+import { turnUseContext } from "../../sessions/turn-use-context.js";
 import type { CommandHandler } from "./commands-types.js";
 import { stripMentions, stripStructuralPrefixes } from "./mentions.js";
 import { readMessageTurnOrigin } from "./message-turn-origin.js";

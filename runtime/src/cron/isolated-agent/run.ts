@@ -5,7 +5,6 @@ import {
   resolveAgentWorkspaceDir,
   resolveDefaultAgentId,
 } from "../../agents/agent-scope.js";
-import { turnUseContext } from "../../sessions/turn-use-context.js";
 import { resolvePayerAffinityProfiles } from "../../agents/auth-profiles/payer-affinity.js";
 import { resolveProviderScopedAuthProfile } from "../../agents/auth-profiles/provider-scope.js";
 import { resolveSessionAuthProfileOverride } from "../../agents/auth-profiles/session-override.js";
@@ -78,6 +77,7 @@ import {
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import type { MessageOrigin } from "../../sessions/message-origin.js";
 import { readModelInitiatedBy } from "../../sessions/model-initiated-by.js";
+import { turnUseContext } from "../../sessions/turn-use-context.js";
 import { estimateUsageCost, resolveModelCostConfig } from "../../utils/usage-format.js";
 import { scheduledRunOrigin } from "../creator-owner.js";
 import { resolveCronDeliveryPlan } from "../delivery.js";

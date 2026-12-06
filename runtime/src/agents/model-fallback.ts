@@ -1,5 +1,4 @@
 import type { ThinkLevel } from "../auto-reply/thinking.js";
-import type { TurnUseContext } from "../sessions/turn-use-context.js";
 import type { RoutableKind } from "../canon/account-routability.js";
 import {
   type DisplacementError,
@@ -22,6 +21,7 @@ import {
   MODEL_FIT_ESTIMATE_ERROR_BAND,
 } from "../sessions/model-fit-check.js";
 import { resolveThreadSize, type ThreadMeasurement } from "../sessions/thread-size.js";
+import type { TurnUseContext } from "../sessions/turn-use-context.js";
 import { formatRawAssistantErrorForUi } from "../shared/assistant-error-format.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { sanitizeForLog } from "../terminal/ansi.js";

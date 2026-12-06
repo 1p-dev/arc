@@ -5,7 +5,6 @@ import { isProviderExtensionInstalled } from "../canon/provider-extension-instal
 import { formatCliCommand } from "../cli/command-format.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelProviderAuthMode, ModelProviderConfig } from "../config/types.js";
-import type { TurnUseContext } from "../sessions/turn-use-context.js";
 import { getShellEnvAppliedKeys } from "../infra/shell-env.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { buildProviderMissingAuthMessageWithPlugin } from "../plugins/provider-runtime.js";
@@ -13,6 +12,7 @@ import {
   isProviderCatalogWithoutAuthFromManifests,
   resolveMissingAuthMessagePluginScope,
 } from "../plugins/providers.js";
+import type { TurnUseContext } from "../sessions/turn-use-context.js";
 import { normalizeSecretInput } from "../utils/normalize-secret-input.js";
 import { isVaultNativeInstallation } from "../vault/installation-profile.js";
 import { isVaultCutoverCredential } from "../vault/migration/cutover-marker.js";
@@ -32,13 +32,13 @@ import {
   resolveAuthProfileOrderForUse,
   resolveAuthStorePathForDisplay,
 } from "./auth-profiles.js";
+import { accountUseRefusal } from "./auth-profiles/account-use.js";
 import {
   formatMissingExtensionError,
   isAbsentDirectSubscriptionProfile,
   isCredentialExtensionInstalled,
   signInModeOfCredential,
 } from "./auth-profiles/extension-ready.js";
-import { accountUseRefusal } from "./auth-profiles/account-use.js";
 import { AccountKeptOutError, type AccountUse } from "./auth-profiles/routability.js";
 import { virtualAccountServesModel, virtualProfilesNotServingModel } from "./auth-profiles/virtual-account-fields.js";
 import { bedrockHostCredentialsEnabled, detectAwsCredentialSource } from "./aws-credentials.js";

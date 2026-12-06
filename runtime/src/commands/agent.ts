@@ -1,16 +1,4 @@
-// THIS is the live agent-run handler, and now the only one. The runtime
-// `agent` RPC (gateway/server-methods/agent.ts -> agentCommandFromIngress),
-// the CLI (cli/program/register.agent.ts), HTTP ingress (openai-http /
-// openresponses-http) and the plugin SDK (plugin-sdk/agent-command.runtime.ts)
-// all run through here. Post-run behaviour for the UI / homepage chat (model
-// fallback promotion, dev toggles, etc.) belongs HERE.
-// The orphaned near-duplicate that used to sit at src/agents/agent-command.ts
-// is gone; its history is under that path if you need it.
-// See engram: 2026-06-01-two-agent-command-implementations.
-import { readTurnUseContextOfRun } from "../agents/turn-use-context-of-run.js";
 import { withHarnessTurnOrigin } from "../acp/control-plane/harness-turn-origin.js";
-import { withSessionPassOnMark } from "../agents/tools/policy/inside-session.js";
-import { turnUseContext } from "../sessions/turn-use-context.js";
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { harnessResumeOf, harnessResumeStillDue, type HarnessResumeOf } from "../acp/harness-heartbeat.js";
 import { buildHarnessInputText } from "../acp/harness-input-text.js";
@@ -27,6 +15,17 @@ import {
   resolveAcpDispatchPolicyError,
   scheduledHarnessTurnRefusal,
 } from "../agents/harness-permissions/index.js";
+import { withSessionPassOnMark } from "../agents/tools/policy/inside-session.js";
+// THIS is the live agent-run handler, and now the only one. The runtime
+// `agent` RPC (gateway/server-methods/agent.ts -> agentCommandFromIngress),
+// the CLI (cli/program/register.agent.ts), HTTP ingress (openai-http /
+// openresponses-http) and the plugin SDK (plugin-sdk/agent-command.runtime.ts)
+// all run through here. Post-run behaviour for the UI / homepage chat (model
+// fallback promotion, dev toggles, etc.) belongs HERE.
+// The orphaned near-duplicate that used to sit at src/agents/agent-command.ts
+// is gone; its history is under that path if you need it.
+// See engram: 2026-06-01-two-agent-command-implementations.
+import { readTurnUseContextOfRun } from "../agents/turn-use-context-of-run.js";
 import { withEngramRunAdmission } from "../engram/admission.js";
 import {
   assertEngramEmbeddedRuntime,
@@ -36,6 +35,7 @@ import {
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { createTaggedLogger } from "../logging/tagged-log.js";
 import { getSessionProjectId } from "../projects/store.js";
+import { turnUseContext } from "../sessions/turn-use-context.js";
 
 const log = createSubsystemLogger("commands/agent");
 const autoLog = createTaggedLogger(log, "auto-model");

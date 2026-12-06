@@ -27,11 +27,7 @@ import { AGENT_USE_SWITCH_LABEL } from "../../canon/agent-use.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { type TurnOrigin, turnIsInside } from "../../sessions/message-origin.js";
-import {
-  isPersonsTypedEntry,
-  type TurnEntryFacts,
-  turnHasScheduledJobMark,
-} from "../../sessions/turn-use-context.js";
+import { isPersonsTypedEntry, type TurnEntryFacts, turnHasScheduledJobMark } from "../../sessions/turn-use-context.js";
 
 const log = createSubsystemLogger("acp");
 

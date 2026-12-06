@@ -27,8 +27,8 @@ import { formatChainEntry, splitTrailingThinkingLevel } from "../canon/chain-ent
 import { curatedPicksForNeed, curatedProviderAccount, type RankedModelNeed } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { accountPlanZeroesCost } from "./account-plan-predicate.js";
-import { accountOwnerBillingSetting } from "./auth-profiles/owner-billing-read.js";
 import { accountUseRefusal } from "./auth-profiles/account-use.js";
+import { accountOwnerBillingSetting } from "./auth-profiles/owner-billing-read.js";
 import { ensureAuthProfileStore } from "./auth-profiles/store.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { splitTrailingAuthProfile } from "./model-ref-profile.js";
@@ -228,13 +228,14 @@ export function pickFor(
     return { ...first, need, account, fallbacks: rest.slice(0, NEED_CHAIN_CAP - 1), source: "catalogue" };
   }
 
-  const why = switchedOff && !providerBarred
-    ? `this ${account.provider} account's "Unattended work" switch is off`
-    : barred
-    ? `${account.provider}'s terms don't allow background use`
-    : graded.length > 0
-      ? `none of ${account.provider}'s models for the ${need} need is used automatically on this account`
-      : `${account.provider} has no model that clears the ${need} need's floors`;
+  const why =
+    switchedOff && !providerBarred
+      ? `this ${account.provider} account's "Unattended work" switch is off`
+      : barred
+        ? `${account.provider}'s terms don't allow background use`
+        : graded.length > 0
+          ? `none of ${account.provider}'s models for the ${need} need is used automatically on this account`
+          : `${account.provider} has no model that clears the ${need} need's floors`;
   if (barred && !params.attended) {
     return { need, account, source: "none", refused: why, refusedBy: "background-use" };
   }
