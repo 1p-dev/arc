@@ -203,13 +203,19 @@ export async function retireRouterLeftovers(deps: RetireRouterLeftoversDeps = {}
       const found = findConfigRouterLeftovers(config, facts);
       return found.stubIds.length === 0 && found.pluginKeys.length === 0;
     };
-    await (deps.mutateConfig ?? mutateConfigFile)(
-      (config) => {
-        removed = findConfigRouterLeftovers(config, facts);
-        return removeConfigRouterLeftovers(config, removed) ? true : SKIP_WRITE;
-      },
-      { label: "router-leftovers-retire", nothingToWrite },
-    );
+    // The config and the routing order are separate stores: a refused config write leaves the order step to run.
+    try {
+      await (deps.mutateConfig ?? mutateConfigFile)(
+        (config) => {
+          removed = findConfigRouterLeftovers(config, facts);
+          return removeConfigRouterLeftovers(config, removed) ? true : SKIP_WRITE;
+        },
+        { label: "router-leftovers-retire", nothingToWrite },
+      );
+    } catch (err) {
+      removed = { stubIds: [], pluginKeys: [] };
+      log.warn(`evt=router_leftovers_retire_failed step=config err=${textFromUnknown(err)}`);
+    }
 
     let providerOrder = false;
     const migrationDone =
