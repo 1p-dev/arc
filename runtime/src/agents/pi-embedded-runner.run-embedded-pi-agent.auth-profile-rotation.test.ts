@@ -25,6 +25,10 @@ import {
   withAgentWorkspace,
   writeAuthStore,
 } from "./test-helpers/embedded-rotation-harness.js";
+import {
+  connectProvidersForTests,
+  resetConnectedProvidersForTests,
+} from "./test-helpers/model-fallback-config-fixture.js";
 
 process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
@@ -94,9 +98,15 @@ beforeEach(() => {
   vi.useRealTimers();
   resetHarnessMocks();
   globalThis.fetch = installRefusingFetch();
+  // The accounts live in each test's own agentDir, which connectivity does not
+  // read, and the openai config row is keyless. Without a connected openai the
+  // router drops every chain row, so the fallback predicate is false and the
+  // run throws a raw Error where these tests expect a FailoverError.
+  connectProvidersForTests(["openai", "anthropic"]);
 });
 
 afterEach(() => {
+  resetConnectedProvidersForTests();
   globalThis.fetch = originalFetch;
   unregisterLogTransport?.();
   unregisterLogTransport = undefined;
