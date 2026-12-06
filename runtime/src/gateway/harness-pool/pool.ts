@@ -31,7 +31,7 @@
 import { readHarnessTurnOrigin } from "../../acp/control-plane/harness-turn-origin.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
-import { accountUseRefusal } from "../../agents/auth-profiles/account-use.js";
+import { accountUseRefusal } from "../../agents/auth-profiles/account-use-refusal.js";
 import { agentsMayUseAccount } from "../../agents/auth-profiles/agent-use.js";
 import {
   billingPhraseOfStoredProfile,
