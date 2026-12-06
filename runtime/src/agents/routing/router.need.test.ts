@@ -109,6 +109,19 @@ describe("the need tier", () => {
     expect(chainOf(fast).some((ref) => !ref.startsWith(`${API}/`))).toBe(false);
   });
 
+  it("says a job's account is not connected, with others connected and with none (one path, every pool)", () => {
+    for (const connected of [[API], []]) {
+      setup();
+      if (connected.length > 0) {
+        connect(...connected);
+      }
+      const route = resolveRoute({ cfg: {}, context: { need: "cheap", account: { provider: PLAN } } });
+      expect(route.primary, String(connected)).toBeUndefined();
+      expect(route.refused?.reason, String(connected)).toBe(`${PLAN} is not connected`);
+      expect(route.refused?.provider, String(connected)).toBe(PLAN);
+    }
+  });
+
   it("carries the account's auth profile, so the job runs on the chat's own credential", () => {
     connect(API);
     const route = resolveRoute({

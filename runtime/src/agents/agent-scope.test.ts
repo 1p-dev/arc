@@ -32,6 +32,21 @@ function seedRoutingStore(table: ModelRoutingConfig): void {
   writeRoutingTable(table);
 }
 
+/**
+ * `cfg` with an auth profile for each of `providers`: real connection state, so
+ * the router keeps those providers' chain rows (it keeps only connected ones).
+ */
+function withConnected(cfg: PlayerOneConfig, ...providers: string[]): PlayerOneConfig {
+  return {
+    ...cfg,
+    auth: {
+      profiles: Object.fromEntries(
+        providers.map((provider) => [`${provider}:default`, { provider, mode: "api_key" as const }]),
+      ),
+    },
+  };
+}
+
 afterEach(() => {
   vi.unstubAllEnvs();
   setRoutingDbPathForTests(null);
@@ -106,7 +121,7 @@ describe("resolveAgentConfig", () => {
   });
 
   it("resolves explicit and effective model primary from the routing store", () => {
-    const cfg: PlayerOneConfig = { agents: { list: [{ id: "main" }] } };
+    const cfg = withConnected({ agents: { list: [{ id: "main" }] } }, "anthropic");
 
     // Default chain only: effective resolves, explicit (rule-scoped) does not.
     seedRoutingStore({ default: { models: ["anthropic/claude-sonnet-4-6"] } });
@@ -120,7 +135,7 @@ describe("resolveAgentConfig", () => {
   });
 
   it("supports per-agent rules with primary+fallback chains", () => {
-    const cfg: PlayerOneConfig = { agents: { list: [{ id: "linus" }] } };
+    const cfg = withConnected({ agents: { list: [{ id: "linus" }] } }, "anthropic", "openai");
     seedRoutingStore({
       rules: [
         {
@@ -173,7 +188,7 @@ describe("resolveAgentConfig", () => {
   });
 
   it("resolves run fallback overrides via shared helper", () => {
-    const cfg: PlayerOneConfig = { agents: { list: [{ id: "support" }] } };
+    const cfg = withConnected({ agents: { list: [{ id: "support" }] } }, "anthropic", "openai");
     seedRoutingStore({
       rules: [
         {
@@ -203,7 +218,7 @@ describe("resolveAgentConfig", () => {
   });
 
   it("resolves a task=job rule's fallbacks for a job-worker key (derives taskKind from the key)", () => {
-    const cfg: PlayerOneConfig = { agents: { list: [{ id: "general" }] } };
+    const cfg = withConnected({ agents: { list: [{ id: "general" }] } }, "anthropic", "openai-codex");
     seedRoutingStore({
       rules: [
         {
@@ -243,7 +258,7 @@ describe("resolveAgentConfig", () => {
   });
 
   it("prepends route.primary@primaryProfileId ahead of fallbacks when a session pin overrides the route primary", () => {
-    const cfg: PlayerOneConfig = { agents: { list: [{ id: "arc-manager" }] } };
+    const cfg = withConnected({ agents: { list: [{ id: "arc-manager" }] } }, "google-antigravity", "openai");
     seedRoutingStore({
       rules: [
         {
@@ -320,7 +335,7 @@ describe("resolveAgentConfig", () => {
   });
 
   it("computes whether any model fallbacks are configured via shared helper", () => {
-    const cfg: PlayerOneConfig = { agents: { list: [{ id: "main" }, { id: "support" }] } };
+    const cfg = withConnected({ agents: { list: [{ id: "main" }, { id: "support" }] } }, "anthropic", "openai");
 
     seedRoutingStore({
       rules: [

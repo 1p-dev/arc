@@ -68,6 +68,18 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+/**
+ * Connect the dev fake provider in this test's own providers.db (a fresh temp
+ * path per test, so it cannot leak): the router keeps only connected providers' rows.
+ */
+function connectDevFake(): void {
+  upsertProvider(
+    { id: "player-one-dev-fake", type: "player-one-dev-fake", enabled: true, discovery: false },
+    "operator",
+  );
+  flushRouterCaches();
+}
+
 describe("scheduleAutoTitle", () => {
   beforeEach(() => {
     // The Model Router is REAL here, not mocked, so its store must be this
@@ -115,6 +127,7 @@ describe("scheduleAutoTitle", () => {
   });
 
   it("uses the model the operator's 'Chat titles' routing rule names", async () => {
+    connectDevFake();
     // The rule the Model Router settings page offers: scope = auto-title.
     writeRoutingTable({
       rules: [
@@ -138,6 +151,7 @@ describe("scheduleAutoTitle", () => {
   });
 
   it("stays on the account the chat uses, with its pinned credential", async () => {
+    connectDevFake();
     // No rule: the need tier picks on the chat's own account, which has no row
     // for the need here, so the title runs on the chat's own model and profile.
     readAutoTitleSessionRow.mockReturnValue({
@@ -160,6 +174,7 @@ describe("scheduleAutoTitle", () => {
   });
 
   it("follows the chat to the account it moved to at a limit (A-1125-18)", async () => {
+    connectDevFake();
     // The run wrote the move on the row when it left the limited account, so the title asks the new one.
     readAutoTitleSessionRow.mockReturnValue({
       agentId: "main",
@@ -178,6 +193,7 @@ describe("scheduleAutoTitle", () => {
   });
 
   it("hands each model the level its route entry carries", async () => {
+    connectDevFake();
     writeRoutingTable({
       rules: [
         {
@@ -202,6 +218,7 @@ describe("scheduleAutoTitle", () => {
   // its second would have served, and only the first was ever asked.
   describe("a rule with more than one model", () => {
     beforeEach(() => {
+      connectDevFake();
       writeRoutingTable({
         rules: [
           {
@@ -447,6 +464,7 @@ describe("scheduleAutoTitle", () => {
   });
 
   it("parses @<viaProfileId> cleanly on pinned title fallbacks without garbling modelRef.model", async () => {
+    connectDevFake();
     writeRoutingTable({
       rules: [
         {

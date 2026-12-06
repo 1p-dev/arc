@@ -490,6 +490,11 @@ describe("statusCommand", () => {
     ]);
     // The default model is the router's (no model is written in code): seed a default chain.
     const routed = realCatalogue.recommended("anthropic");
+    // Its provider connected through an auth profile: the router keeps only connected providers' rows.
+    mocks.loadConfig.mockReturnValue({
+      session: {},
+      auth: { profiles: { [`${routed.provider}:default`]: { provider: routed.provider, mode: "api_key" } } },
+    });
     writeRoutingTable({ default: { models: [routed.ref] } });
     flushRouterCaches();
     try {

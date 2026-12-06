@@ -12,7 +12,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { setProvidersDbPathForTests } from "../providers/store.js";
+import { setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
 import { flushRouterCaches, resolveRoute } from "./router.js";
 import { activateRoute, setRoutingDbPathForTests, setSessionRoute, writeRoutingTable } from "./store.js";
 
@@ -24,6 +24,11 @@ function freshStore(): void {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "router-chain-entry-"));
   setRoutingDbPathForTests(path.join(dir, "routing.db"));
   setProvidersDbPathForTests(path.join(dir, "providers.db"));
+  // The fake provider every chain here names is connected, as it is on an instance that serves these routes.
+  upsertProvider(
+    { id: "player-one-dev-fake", type: "player-one-dev-fake", enabled: true, discovery: false },
+    "operator",
+  );
   flushRouterCaches();
 }
 

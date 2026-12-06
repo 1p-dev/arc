@@ -1829,7 +1829,12 @@ describe("/models command", () => {
     });
     flushRouterCaches();
     try {
-      const scopedCfg = { commands: { text: true } } as unknown as PlayerOneConfig;
+      // The routed provider is connected through an auth profile: the router keeps
+      // only connected providers' rows, and a profile adds nothing to the /models list.
+      const scopedCfg = {
+        commands: { text: true },
+        auth: { profiles: { [`${routedProvider}:default`]: { provider: routedProvider, mode: "api_key" } } },
+      } as unknown as PlayerOneConfig;
       const params = buildPolicyParams("/models", scopedCfg, {
         Provider: "discord",
         Surface: "discord",
