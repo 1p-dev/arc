@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CATALOGUE_AGENT_USE_DEFAULTS } from "../catalog/catalogue-format.js";
 import {
   ACCOUNT_USE_DEFAULTS,
-  ACCOUNT_USE_KINDS,
+  ACCOUNT_USE_SWITCHES,
   ACCOUNT_USE_STORE_KEY_LIST,
   accountUseCheckedLine,
   accountUseOnNeedsConfirm,
@@ -17,7 +17,7 @@ const SET = { allowed: true, by: "operator", at: "2026-12-06T17:00:00.000Z" };
 
 describe("resolveAccountUse", () => {
   it("is on when nothing says otherwise, for every switch", () => {
-    for (const kind of ACCOUNT_USE_KINDS) {
+    for (const kind of ACCOUNT_USE_SWITCHES) {
       expect(resolveAccountUse(kind, {})).toEqual({ allowed: true, default: "on" });
     }
   });

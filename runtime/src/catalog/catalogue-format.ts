@@ -1022,6 +1022,12 @@ export interface ProviderAccount {
   arcUseWarning?: string;
   /** Links shown after `arcUseWarning`, under one label (the provider's own terms pages). Only with the warning. */
   arcUseWarningLinks?: CatalogueAgentUseNoteLinks;
+  /**
+   * `subscription`: `arcUseWarning` is about the provider's sign-ins and plans only, so an API-key account of the same
+   * provider shows none (a router copy counts as a subscription). Absent: it applies to every account. Only with the
+   * warning.
+   */
+  arcUseWarningAppliesTo?: CatalogueArcUseWarningAppliesTo;
   /** Whether work that came from outside (contacts, callers, peers) may use the account while unset: `off`. Absent: on. */
   othersUseDefault?: CatalogueAgentUseDefault;
   /**
@@ -1034,6 +1040,10 @@ export interface ProviderAccount {
   /** Whether the provider trains on what its accounts send, by account kind. Absent: not known. */
   training?: CatalogueAccountTraining;
 }
+
+/** The values of `account.arcUseWarningAppliesTo`. */
+export const CATALOGUE_ARC_USE_WARNING_APPLIES_TO = ["subscription"] as const;
+export type CatalogueArcUseWarningAppliesTo = (typeof CATALOGUE_ARC_USE_WARNING_APPLIES_TO)[number];
 
 /** The values of `account.training.*.trains`. */
 export const CATALOGUE_TRAINING_ANSWERS = ["yes", "no", "if_on", "unknown"] as const;
@@ -1702,6 +1712,7 @@ const ACCOUNT_FIELDS = [
   "arcUseDefault",
   "arcUseWarning",
   "arcUseWarningLinks",
+  "arcUseWarningAppliesTo",
   "othersUseDefault",
   "noAccountRotation",
   "termsCheckedAt",
@@ -2912,6 +2923,17 @@ function checkAccount(value: unknown, at: string, errors: string[]): void {
     checkAgentUseNoteLinks(value.arcUseWarningLinks, `${at}.arcUseWarningLinks`, errors);
     if (value.arcUseWarning === undefined) {
       errors.push(`${at}.arcUseWarningLinks follow arcUseWarning, and there is none`);
+    }
+  }
+  if (value.arcUseWarningAppliesTo !== undefined) {
+    checkOneOf(
+      value.arcUseWarningAppliesTo,
+      CATALOGUE_ARC_USE_WARNING_APPLIES_TO,
+      `${at}.arcUseWarningAppliesTo`,
+      errors,
+    );
+    if (value.arcUseWarning === undefined) {
+      errors.push(`${at}.arcUseWarningAppliesTo qualifies arcUseWarning, and there is none`);
     }
   }
   if (value.noAccountRotation !== undefined && value.noAccountRotation !== true) {
@@ -4337,6 +4359,15 @@ function relaxProviderFile(
   }
   if (isObject(raw.account)) {
     dropUnknownFields(raw.account, ACCOUNT_FIELDS, provider, "account.", ignored);
+    // A scope this runtime does not know drops the whole warning: shown to the wrong accounts, it would mislead.
+    if (isUnknownValue(raw.account.arcUseWarningAppliesTo, CATALOGUE_ARC_USE_WARNING_APPLIES_TO)) {
+      ignored.push(
+        `${provider}: unknown account.arcUseWarningAppliesTo ${JSON.stringify(raw.account.arcUseWarningAppliesTo)}`,
+      );
+      delete raw.account.arcUseWarningAppliesTo;
+      delete raw.account.arcUseWarning;
+      delete raw.account.arcUseWarningLinks;
+    }
     // The training facts are display only: what this runtime cannot read in them is dropped, never the file.
     const training = raw.account.training;
     if (isObject(training)) {

@@ -12,7 +12,7 @@
  *        `connection_unreachable`): keeps the pin intact and records `temporaryFallback` for this turn.
  *      - Disabled (`disabled_provider`, `disabled_account`, `disabled_upstream`,
  *        `disabled_model_for_kind`, `disabled_capability_for_pool`, `not_in_pool`,
- *        `model_not_served_by_account`, `not_connected`): lazily repins once to the active
+ *        `model_not_served_by_account`, `not_used_in_arc`, `not_connected`): lazily repins once to the active
  *        enabled default from `resolveRoute`, clears the stale pin, persists via CAS, and emits `repinNotice`.
  */
 
@@ -84,7 +84,9 @@ function shouldLazilyRepinReason(reason: AvailabilityReasonCode): boolean {
     reason === "disabled_account" ||
     reason === "disabled_upstream" ||
     reason === "not_in_pool" ||
-    reason === "model_not_served_by_account"
+    reason === "model_not_served_by_account" ||
+    // Off in Arc (T-1206): moved once, never back when it is turned on again (no surprise moves, D-1203 §3).
+    reason === "not_used_in_arc"
   );
 }
 

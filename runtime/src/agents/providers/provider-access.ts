@@ -4,6 +4,7 @@ import { accountUseOf } from "../../canon/routing-kinds.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { accountUseRefusal } from "../auth-profiles/account-use.js";
 import { listProfilesForProvider } from "../auth-profiles/profiles.js";
 import { readAccountPlace, storedProfileCanBill } from "../auth-profiles/routability.js";
 import { selectAuthProfile } from "../auth-profiles/select.js";
@@ -215,11 +216,13 @@ function accountFromStore(
   provider: string,
   params: { exclude?: ReadonlySet<string>; preferredProfile?: string; now: number } & ProviderAccessUse,
 ): ProviderAccount {
+  // An account off in Arc is never chosen, named on purpose or not, for any kind (Use in Arc, T-1206).
+  const offInArc = listProfilesForProvider(store, provider).filter((profileId) => accountUseRefusal(store, profileId));
   const select = (exclude: ReadonlySet<string> | undefined) =>
     selectAuthProfile({
       store,
       provider,
-      exclude,
+      exclude: offInArc.length > 0 ? new Set([...(exclude ?? []), ...offInArc]) : exclude,
       preferredProfile: params.preferredProfile,
       now: params.now,
     });
@@ -245,13 +248,19 @@ function accountFromStore(
     selection = select(billing.length > 0 ? new Set([...(params.exclude ?? []), ...billing]) : params.exclude);
   }
   if (selection.order.length === 0) {
+    // Every account the call could take is off in Arc: refused as switched off, never the keyless answer.
+    if (offInArc.some((profileId) => !params.exclude?.has(profileId))) {
+      return { usable: false, reason: "accounts-off" };
+    }
     return { usable: true };
   }
   if (selection.profileId && !selection.allInCooldown) {
     return { usable: true, profileId: selection.profileId };
   }
-  const everyOff = selection.order.every((profileId) =>
-    isOperatorDisableActive(store.operatorDisabled?.[profileId], params.now),
+  const everyOff = selection.order.every(
+    (profileId) =>
+      isOperatorDisableActive(store.operatorDisabled?.[profileId], params.now) ||
+      accountUseRefusal(store, profileId) !== undefined,
   );
   return { usable: false, reason: everyOff ? "accounts-off" : "accounts-unavailable" };
 }
