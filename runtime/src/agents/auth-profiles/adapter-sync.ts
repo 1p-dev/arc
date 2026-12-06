@@ -35,8 +35,10 @@ import {
   getVirtualAccountAdapter,
   isValidAdapterPrefix,
   setAdapterSnapshots,
+  setAdapterSyncRefusals,
   virtualAccountProfileId,
   type AdapterConnectionContext,
+  type AdapterSyncRefusalReason,
   type VirtualAccountAdapter,
   type VirtualAccountDisplay,
   type VirtualAccountSnapshot,
@@ -217,7 +219,9 @@ export function adapterConnectionProfileId(
 
 export type AdapterSyncRefusal = {
   profileId: string;
-  reason: "hand-made-profile" | "no-connection-key" | "invalid-snapshot";
+  /** Stable adapter-side account handle (`auth_index`) when known. */
+  ref?: string;
+  reason: AdapterSyncRefusalReason;
 };
 
 export type AdapterAccountsSyncResult = {
@@ -594,7 +598,7 @@ export function applyAdapterAccountsToStore(
     const targetProfileId = virtualAccountProfileId(upstreamProvider, adapterId, prefix);
     const existingAtTarget = store.profiles[targetProfileId];
     if (existingAtTarget && !initialOwnedProfileIds.has(targetProfileId)) {
-      result.refused.push({ profileId: targetProfileId, reason: "hand-made-profile" });
+      result.refused.push({ profileId: targetProfileId, ref, reason: "hand-made-profile" });
       continue;
     }
     if (plannedTargetIds.has(targetProfileId)) {
@@ -1287,6 +1291,8 @@ export async function syncAdapterAccounts(
     }
   }
 
+  setAdapterSyncRefusals(providerId, syncResult.refused);
+
   return syncResult;
 }
 
@@ -1301,6 +1307,7 @@ export async function notifyAdapterOnDisconnect(params: {
   adapter?: VirtualAccountAdapter;
   now?: () => number;
 }): Promise<void> {
+  setAdapterSyncRefusals(params.provider, undefined);
   const record = params.providerRecord ?? getProvider(params.provider);
   const adapter = params.adapter ?? resolveVirtualAccountAdapterForProvider(params.provider, record);
   if (!adapter?.onDisconnect) {

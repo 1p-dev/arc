@@ -3,6 +3,7 @@ import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../..
 import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { isFixtureProvider } from "../../canon/fixture-providers.js";
 import { isProviderExtensionInstalled } from "../../canon/provider-extension-installed.js";
+import { isLiveDiscoveredChatProvider } from "../../canon/routing-kinds.js";
 import { curatedModelsForRole, isCuratedChatUnsupported, isCuratedManualOnly } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { ModelRoutingConfig, RoutingListRef, RoutingNeed, RoutingRule } from "../../config/types.model-routing.js";
@@ -1364,7 +1365,7 @@ function filterChain(params: {
 type RowAvailabilityCheck = (
   ref: ModelRef,
   profileId?: string,
-) => "not_in_pool" | "extension_not_installed" | undefined;
+) => "not_in_pool" | "extension_not_installed" | "managed_only" | undefined;
 
 function notRoutableDrop(params: {
   judge: ChatRowJudge;
@@ -1380,6 +1381,9 @@ function notRoutableDrop(params: {
   // Unified availability check runs identically across Default Pool and every
   // named pool (zero `.isDefault` bypasses, D-1205).
   const unavailableReason = params.checkAvailability?.(params.ref, params.profileId);
+  if (unavailableReason === "managed_only") {
+    return { reason: "provider_not_connected" };
+  }
   if (unavailableReason === "extension_not_installed" || unavailableReason === "not_in_pool") {
     return {
       reason: "account_not_routable",
@@ -1455,6 +1459,9 @@ function restrictToConnectedProviders(params: {
         !params.hadConnectionData &&
         !(params.activePool && !params.activePool.isDefault);
       if (noConnectionData || params.connected.has(ref.provider)) {
+        if (noConnectionData && params.checkAvailability?.(ref, profileId) === "managed_only") {
+          return { reason: "provider_not_connected" };
+        }
         return params.judge
           ? notRoutableDrop({
               judge: params.judge,
@@ -1511,6 +1518,9 @@ function judgeWrittenRoute(params: {
       const writtenFirst = written && index === 0 && key === params.chain.firstEntryKey;
       if (writtenFirst && params.firstRow === "chosen") {
         const unavailableReason = params.checkAvailability?.(ref, profileId);
+        if (unavailableReason === "managed_only") {
+          return { reason: "provider_not_connected" };
+        }
         if (unavailableReason === "extension_not_installed" || unavailableReason === "not_in_pool") {
           return {
             reason: "account_not_routable",
@@ -1870,17 +1880,25 @@ function providerServesChatInPool(
   }
   const normalizedTarget = normalizeProviderIdForAuth(providerId);
   const matchingIds: string[] = [];
+  let sawProviderProfile = false;
   for (const [id, cred] of Object.entries(store.profiles)) {
-    if (cred.type === "machine") {
+    if (normalizeProviderIdForAuth(cred.provider) !== normalizedTarget) {
       continue;
     }
-    if (normalizeProviderIdForAuth(cred.provider) === normalizedTarget) {
-      if (!pool || pool.isDefault || pool.accountOrder.includes(id)) {
-        matchingIds.push(id);
-      }
+    sawProviderProfile = true;
+    if (cred.type === "machine" || isManagedInfrastructureCredential(cred)) {
+      continue;
+    }
+    if (!pool || pool.isDefault || pool.accountOrder.includes(id)) {
+      matchingIds.push(id);
     }
   }
   if (matchingIds.length === 0) {
+    if (sawProviderProfile) {
+      // Stored profiles exist for this provider, but none are eligible operator chat accounts
+      // (e.g. machine-only, platform-managed infrastructure, or outside a named pool).
+      return false;
+    }
     // Keyless, fixture, or custom operator-defined provider without stored credentials:
     // rely on catalogue chat capability once the provider extension is available.
     if (!isProviderExtensionAvailableForRouter(providerId)) {
@@ -2000,6 +2018,14 @@ function flagshipForProvider(
   /** Models never to answer with (rows the rule keeps out); the next best row answers instead. */
   exclude?: (model: string) => boolean,
 ): string | undefined {
+  // Built-in uncurated live-discovery providers (e.g. Groq) mix audio/TTS/guard
+  // models into their live `/models` list with no chat-capability grading, so
+  // automatic flagship selection must never guess a default chat model for them.
+  // Their chat models run only where the operator explicitly names them (chain,
+  // rule, fallback, or pin).
+  if (isLiveDiscoveredChatProvider(providerId)) {
+    return undefined;
+  }
   const configured = cfg.models?.providers?.[providerId]?.models;
   const models =
     exclude && Array.isArray(configured)
@@ -2526,26 +2552,43 @@ function resolutionFacts(cfg: PlayerOneConfig, compiled: CompiledRoutes, activeP
   const keptOut = (): KeptOutProviders => (keptOutMemo ??= resolveKeptOutProviders({ connectedIds: connected().ids }));
   let batchEvaluator: ReturnType<typeof createBatchAvailabilityEvaluator> | undefined;
   let providersWithProfilesMemo: ReadonlySet<string> | undefined;
+  let managedOnlyProvidersMemo: ReadonlySet<string> | undefined;
   const checkAvailability: RowAvailabilityCheck = (ref, profileId) => {
     const store = readStoreOnce();
     if (!store?.profiles) {
       return undefined;
     }
-    if (!providersWithProfilesMemo) {
-      const set = new Set<string>();
+    if (!providersWithProfilesMemo || !managedOnlyProvidersMemo) {
+      const operatorProviders = new Set<string>();
+      const managedProviders = new Set<string>();
       for (const cred of Object.values(store.profiles)) {
-        if (isManagedInfrastructureCredential(cred) || cred.type === "machine") {
+        if (cred.type === "machine") {
           continue;
         }
-        set.add(normalizeProviderIdForAuth(cred.provider));
+        const normalized = normalizeProviderIdForAuth(cred.provider);
+        if (isManagedInfrastructureCredential(cred)) {
+          managedProviders.add(normalized);
+          continue;
+        }
+        operatorProviders.add(normalized);
       }
-      providersWithProfilesMemo = set;
+      providersWithProfilesMemo = operatorProviders;
+      managedOnlyProvidersMemo = new Set([...managedProviders].filter((provider) => !operatorProviders.has(provider)));
+    }
+    if (profileId) {
+      const pinnedCred = store.profiles[profileId];
+      if (!pinnedCred) {
+        return undefined;
+      }
+      if (isManagedInfrastructureCredential(pinnedCred)) {
+        return "managed_only";
+      }
     }
     const normProvider = normalizeProviderIdForAuth(ref.provider);
-    if (!profileId && !providersWithProfilesMemo.has(normProvider)) {
-      return undefined;
+    if (!profileId && managedOnlyProvidersMemo.has(normProvider)) {
+      return "managed_only";
     }
-    if (profileId && !store.profiles[profileId]) {
+    if (!profileId && !providersWithProfilesMemo.has(normProvider)) {
       return undefined;
     }
     batchEvaluator ??= createBatchAvailabilityEvaluator({

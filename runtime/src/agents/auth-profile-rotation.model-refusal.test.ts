@@ -31,12 +31,31 @@ const MODEL = {
 
 /** Three connected ChatGPT subscription accounts, none cooled. */
 function makeStore(): AuthProfileStore {
+  const expires = Date.now() + 3_600_000;
   return {
     version: 1,
     profiles: {
-      "openai-codex:one": { type: "api_key", provider: "openai-codex", key: "sk-one" },
-      "openai-codex:two": { type: "api_key", provider: "openai-codex", key: "sk-two" },
-      "openai-codex:three": { type: "api_key", provider: "openai-codex", key: "sk-three" },
+      "openai-codex:one": {
+        type: "oauth",
+        provider: "openai-codex",
+        access: "access-one",
+        refresh: "refresh-one",
+        expires,
+      },
+      "openai-codex:two": {
+        type: "oauth",
+        provider: "openai-codex",
+        access: "access-two",
+        refresh: "refresh-two",
+        expires,
+      },
+      "openai-codex:three": {
+        type: "oauth",
+        provider: "openai-codex",
+        access: "access-three",
+        refresh: "refresh-three",
+        expires,
+      },
     },
     order: { "openai-codex": ["openai-codex:one", "openai-codex:two", "openai-codex:three"] },
     usageStats: {},
@@ -52,7 +71,7 @@ beforeEach(() => {
     apiKey: `key-for-${params.profileId}`, // secret-scan-ok -- test fixture, not a credential
     profileId: params.profileId,
     source: `profile:${params.profileId}`,
-    mode: "api-key" as const,
+    mode: "oauth" as const,
   }));
   __testing.setDepsForTest({
     loadAuthProfileStoreForRuntime,
