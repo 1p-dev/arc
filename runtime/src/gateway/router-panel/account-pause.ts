@@ -160,7 +160,7 @@ export async function setRouterAccountPaused(
   let result: VirtualAccountRouterPauseResult;
   try {
     result = await adapter.setPausedInRouter(conn, cred.via, paused);
-  } catch (err) {
+  } catch {
     // Fixed words only: a thrown error's text may carry the router's address or anything else it was given.
     result = { ok: false, note: ROUTER_UNREACHABLE };
   }

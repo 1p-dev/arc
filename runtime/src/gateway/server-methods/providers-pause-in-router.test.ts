@@ -17,7 +17,7 @@ const A1 = "anthropic:via:cliproxy:a1";
 
 async function call(params: Record<string, unknown>) {
   const respond = vi.fn();
-  await providerAccountUseHandlers["providers.pauseInRouter"]!({
+  await providerAccountUseHandlers["providers.pauseInRouter"]({
     params,
     respond,
     client: null,

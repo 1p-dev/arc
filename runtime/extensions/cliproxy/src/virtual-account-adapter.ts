@@ -827,7 +827,7 @@ export function createCliProxyVirtualAccountAdapter(): VirtualAccountAdapter {
           };
         }
         return { ok: true, pausedInRouter: paused };
-      } catch (err) {
+      } catch {
         recordHold();
         return {
           ok: false,
