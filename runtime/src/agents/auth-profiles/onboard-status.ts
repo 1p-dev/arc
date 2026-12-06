@@ -1109,15 +1109,16 @@ function isKnownCatalogOrPluginProvider(providerId: string): boolean {
   return Boolean(getKnownProvider(providerId) || isCuratedProvider(providerId));
 }
 
+/** The `missingExtensionHint` sentence: the UI shows it on its own or ahead of a further sentence, so it ends in a full stop. */
 function missingHintForProvider(providerId: string, opts?: { subscription?: boolean; label?: string }): string {
   const label = opts?.label?.trim() || providerConsumerLabel(providerId);
   if (opts?.subscription) {
     if (label.toLowerCase().includes("subscription")) {
-      return `${label} extension is not installed`;
+      return `${label} extension is not installed.`;
     }
-    return `${label} subscription extension is not installed`;
+    return `${label} subscription extension is not installed.`;
   }
-  return `${label} extension is not installed`;
+  return `${label} extension is not installed.`;
 }
 
 function resolveRowExtensionMetadata(
