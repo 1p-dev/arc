@@ -15,7 +15,11 @@ import {
   isCredentialExtensionInstalled,
   isProviderExtensionAvailableForRouter,
 } from "../auth-profiles/extension-ready.js";
-import { readAccountPlace, servedKindsOfStoredProfile } from "../auth-profiles/routability.js";
+import {
+  providerAccountsAllOffInArc,
+  readAccountPlace,
+  servedKindsOfStoredProfile,
+} from "../auth-profiles/routability.js";
 import { ensureAuthProfileStore, withAuthProfileStoreReadScope } from "../auth-profiles/store.js";
 import { providersWithStoredAccounts } from "../auth-profiles/stored-providers.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
@@ -1578,14 +1582,37 @@ function routerChatJudge(compiled: CompiledRoutes, keptOut: () => KeptOutProvide
     }
     return keptOut().get(row.provider);
   };
+  // Every account of the provider is off in Arc, by the one decider (`accountUseRefusal`), whatever places the store
+  // holds: such a row serves nothing, so it is never the route's choice, also on a store with no place and no yes kept,
+  // where the kept-out providers keep nothing out (Use in Arc, T-1206). The kept-out reading itself is unchanged.
+  const offInArc = new Map<string, boolean>();
+  const allOffInArc = (provider: string): boolean => {
+    let off = offInArc.get(provider);
+    if (off === undefined) {
+      try {
+        store ??= ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+        off = providerAccountsAllOffInArc(store, provider);
+      } catch {
+        // A store that cannot be read keeps nothing out here, as the kept-out reading fails open.
+        off = false;
+      }
+      offInArc.set(provider, off);
+    }
+    return off;
+  };
   return chatRowJudge({
-    accountReason: (row) => (named.hasNamedAccount?.(row) ? named.accountReason(row) : keptOutFor(row)?.reason),
+    accountReason: (row) =>
+      named.hasNamedAccount?.(row)
+        ? named.accountReason(row)
+        : (keptOutFor(row)?.reason ?? (allOffInArc(row.provider) ? "placed_not_routable" : undefined)),
     accountNotUsedInArc: (row) =>
       named.hasNamedAccount?.(row)
         ? named.accountNotUsedInArc?.(row) === true
-        : keptOutFor(row)?.notUsedInArc === true,
+        : keptOutFor(row)?.notUsedInArc === true || allOffInArc(row.provider),
     accountCanBill: (row) =>
-      named.hasNamedAccount?.(row) ? named.accountCanBill(row) : (keptOutFor(row)?.canBill ?? true),
+      named.hasNamedAccount?.(row)
+        ? named.accountCanBill(row)
+        : allOffInArc(row.provider) || (keptOutFor(row)?.canBill ?? true),
     allowed: compiled.allowedModels,
     blocked: compiled.notRoutableModels,
     noteNeedsOk: noteChatNeedsOk,

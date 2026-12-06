@@ -139,6 +139,22 @@ describe("a rule whose every entry is off in Arc", () => {
     expect(body.passedOver.map((row) => row.reason)).not.toContain("account_not_routable");
   });
 
+  it("is dropped the same on a store with no account places and no yes kept, where nothing is kept out", async () => {
+    // The kept-out providers return nothing for such a store; the drop comes from the decider, not from them.
+    arrange({
+      arcUse: { [`${API}:work`]: OFF, [`${API}:home`]: OFF },
+      accountYesSince: undefined,
+      accountPlace: undefined,
+    });
+    const body = await simulate("nova");
+    expect(`${body.route.primary.provider}/${body.route.primary.model}`).toBe(DEFAULT_MODEL);
+    expect(body.passedOver).toContainEqual({
+      ref: RULE_MODEL,
+      reason: "not_used_in_arc",
+      why: "not used in Arc (switched off in its account window)",
+    });
+  });
+
   it("is told apart from accounts used only when picked, which keep their own words", async () => {
     arrange({
       accountPlace: { [`${API}:work`]: "not_routable", [`${API}:home`]: "not_routable", [`${PLAN}:key`]: "routable" },
