@@ -195,7 +195,11 @@ function resolveProviderApiKeyFromConfigAndStore(params: {
     .flatMap((providerId) => listProfilesForProvider(params.state.store, providerId))
     .filter((id) => params.onlyProfileId === undefined || id === params.onlyProfileId)
     .map((id) => ({ id, cred: params.state.store.profiles[id] }))
-    .find((entry) => isDirectApiKeyOrTokenCredential(entry.id, entry.cred));
+    // An account Arc may not read lends no key to any usage read, a plugin's included (Use in Arc 03 row 5).
+    .find(
+      (entry) =>
+        isDirectApiKeyOrTokenCredential(entry.id, entry.cred) && !usageReadSkipOf(params.state.store, entry.id),
+    );
   const cred = match && isDirectApiKeyOrTokenCredential(match.id, match.cred) ? match.cred : undefined;
   if (!cred) {
     return undefined;
@@ -453,11 +457,14 @@ async function resolveProviderUsageAuthViaPlugin(params: {
           onlyProfileId: params.onlyProfileId,
         }),
       resolveOAuthToken: async () => {
-        // The plugin SDK contract is single-token; hand it the primary account.
-        const [auth] = await resolveOAuthTokens({
-          state: params.state,
-          provider: params.provider,
-        });
+        // The plugin SDK contract is single-token; hand it the first account Arc may read (none if every one is
+        // skipped, Use in Arc 03 row 5).
+        const auth = (
+          await resolveOAuthTokens({
+            state: params.state,
+            provider: params.provider,
+          })
+        ).find((candidate) => !candidate.readSkip);
         return auth?.token
           ? {
               token: auth.token,
