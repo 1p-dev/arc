@@ -19,6 +19,17 @@ const signIn = (provider: string, name: string) => ({
 });
 const key = (provider: string) => ({ type: "api_key", provider, key: "sk-test" }); // secret-scan-ok: a test fixture
 
+const machine = (nodeId: string) => ({ type: "machine", provider: "google-antigravity", nodeId, status: "signed-in" });
+const routerCopy = (prefix: string) => ({
+  type: "api_key",
+  provider: "google-antigravity",
+  key: "fixture-router-key", // secret-scan-ok: a test fixture
+  accountKind: "subscription",
+  servedModels: ["gemini-3-flash"],
+  servedKinds: ["chat"],
+  via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix, ref: `ref-${prefix}`, label: "CLIProxyAPI" },
+});
+
 function store(profiles: Record<string, unknown>, extra: Partial<AuthProfileStore> = {}): AuthProfileStore {
   return { version: 1, profiles, ...extra } as unknown as AuthProfileStore;
 }
@@ -67,6 +78,36 @@ describe("a harness's list of accounts", () => {
 
     expect(ids(list("claude", s, record))).toEqual(["anthropic:work", "anthropic:new", "openai:key"]);
     expect(ids(list("claude", s, { ...record, out: ["anthropic:new"] }))).toEqual(["anthropic:work", "openai:key"]);
+  });
+
+  it("lists only a computer's own sign-ins for a harness on one, never a router copy of its provider (Use in Arc 03 row 12)", () => {
+    // The router copy a2 is first in the store's order, then the two computers' sign-ins.
+    const s = store(
+      {
+        "google-antigravity:via:cliproxy:a2": routerCopy("a2"),
+        "google-antigravity:node-pc": machine("node-pc"),
+        "google-antigravity:node-dev": machine("node-dev"),
+      },
+      {
+        order: {
+          "google-antigravity": [
+            "google-antigravity:via:cliproxy:a2",
+            "google-antigravity:node-pc",
+            "google-antigravity:node-dev",
+          ],
+        },
+      },
+    );
+    const agyFamily = (provider: string) => (provider === "google-antigravity" ? ["antigravity"] : []);
+    const read = (record?: HarnessPoolRecord) =>
+      harnessPoolList({ harness: "antigravity", record, store: s, familyHarnessesOf: agyFamily });
+
+    expect(ids(read())).toEqual(["google-antigravity:node-pc", "google-antigravity:node-dev"]);
+    // A stored entry naming the router copy is dropped too: agy can never use it.
+    expect(ids(read({ accounts: [{ profileId: "google-antigravity:via:cliproxy:a2" }] }))).toEqual([
+      "google-antigravity:node-pc",
+      "google-antigravity:node-dev",
+    ]);
   });
 
   it("keeps a stored list's order, and leaves out an account that is gone", () => {

@@ -333,6 +333,50 @@ describe("a harness's pool as the Admin Harnesses page reads it", () => {
     ]);
   });
 
+  it("never marks a router copy served in a harness on a computer's own sign-in (Use in Arc 03 row 12)", async () => {
+    const agyStore = (): AuthProfileStore =>
+      ({
+        version: 1,
+        profiles: {
+          "google-antigravity:via:cliproxy:a2": {
+            type: "api_key",
+            provider: "google-antigravity",
+            key: "fixture-router-key", // secret-scan-ok: a test fixture
+            accountKind: "subscription",
+            servedModels: ["gemini-3-flash"],
+            servedKinds: ["chat"],
+            via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix: "a2", ref: "ref-a2" },
+          },
+          "google-antigravity:node-pc": {
+            type: "machine",
+            provider: "google-antigravity",
+            nodeId: "node-pc",
+            status: "signed-in",
+          },
+        },
+        order: { "google-antigravity": ["google-antigravity:via:cliproxy:a2", "google-antigravity:node-pc"] },
+      }) as unknown as AuthProfileStore;
+    const view = await readHarnessPoolView(
+      "antigravity",
+      deps({
+        store: agyStore,
+        sessions: async () => [],
+        readList: (harness, s) =>
+          harnessPoolList({
+            harness,
+            record,
+            store: s,
+            familyHarnessesOf: (p) => (p === "google-antigravity" ? ["antigravity"] : []),
+          }),
+      }),
+    );
+
+    expect(view.list.map((entry) => entry.profileId)).toEqual(["google-antigravity:node-pc"]);
+    expect(view.addable.find((entry) => entry.profileId === "google-antigravity:via:cliproxy:a2")?.served).not.toBe(
+      true,
+    );
+  });
+
   it("skips auto-migration and omits Default Pool when readRecordStrict reports malformed or unavailable (Fable P2)", async () => {
     for (const status of ["malformed", "unavailable"] as const) {
       const view = await readHarnessPoolView(
