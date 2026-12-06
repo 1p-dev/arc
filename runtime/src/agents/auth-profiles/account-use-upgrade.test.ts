@@ -16,8 +16,9 @@ vi.mock("../../catalog/curated-models.js", async (importOriginal) => {
   };
 });
 
-const { recordAccountUsesInStore, countRulesNamingAccounts, accountUseUpgradeNotice, chainEntryProfile } =
-  await import("./account-use-upgrade.js");
+const { recordAccountUsesInStore, accountUseUpgradeNotice, providersOfRemovedAccounts } = await import(
+  "./account-use-upgrade.js"
+);
 const { accountUsableInArc, accountUse } = await import("./account-use.js");
 import type { AuthProfileStore } from "./types.js";
 
@@ -67,13 +68,26 @@ describe("recordAccountUsesInStore", () => {
     expect(held.accountUseSince).toBe(NOW);
   });
 
-  it("keeps unattended work on for the rest, so nothing running today stops", () => {
+  it("keeps unattended work and others' use on for every account that carries them, so nothing running today stops", () => {
     const held = store();
-    recordAccountUsesInStore(held, NOW);
+    const recorded = recordAccountUsesInStore(held, NOW);
     expect(held.unattendedUse?.["vendor-quiet:plan"]).toMatchObject({ allowed: true, by: "upgrade" });
     expect(accountUse(held, "vendor-quiet:plan", "unattended")?.allowed).toBe(true);
-    // The account now off in Arc gets no unattended record: it is not used at all.
-    expect(held.unattendedUse?.["vendor-off:via:cliproxy:a2"]).toBeUndefined();
+    // The account now off in Arc keeps both too: turned back on, the work it did still runs.
+    expect(held.unattendedUse?.["vendor-off:via:cliproxy:a2"]).toMatchObject({ allowed: true, by: "upgrade" });
+    expect(held.othersUse?.["vendor-off:via:cliproxy:a2"]).toMatchObject({ allowed: true, by: "upgrade" });
+    expect(held.othersUse?.["vendor-quiet:plan"]).toMatchObject({ allowed: true, by: "upgrade" });
+    // A sign-in held on a computer carries neither.
+    expect(held.unattendedUse?.["vendor-off:node-1"]).toBeUndefined();
+    expect(held.othersUse?.["vendor-off:node-1"]).toBeUndefined();
+    expect(recorded?.unattendedRecorded).toBe(3);
+    expect(recorded?.othersRecorded).toBe(3);
+  });
+
+  it("keeps today's places as they are", () => {
+    const held = { ...store(), accountPlace: { "vendor-quiet:plan": "not_routable" as const } };
+    recordAccountUsesInStore(held as AuthProfileStore, NOW);
+    expect(held.accountPlace).toEqual({ "vendor-quiet:plan": "not_routable" });
   });
 
   it("runs once", () => {
@@ -86,32 +100,36 @@ describe("recordAccountUsesInStore", () => {
 });
 
 describe("the notice", () => {
-  it("counts the rules that name an account by @profile, a list's rules once each", () => {
-    const named = "vendor-off/model-x@vendor-off:via:cliproxy:a2[high]";
-    expect(chainEntryProfile(named)).toBe("vendor-off:via:cliproxy:a2");
-    const table = {
-      lists: { coding: { models: ["other/model", named] } },
-      rules: [
-        { id: "a", when: [], use: { list: "coding" } },
-        { id: "b", when: [], use: { models: [named] } },
-        { id: "c", when: [], use: { models: ["other/model"] } },
-      ],
-      default: { list: "coding" },
-    };
-    expect(countRulesNamingAccounts(table, new Set(["vendor-off:via:cliproxy:a2"]))).toBe(3);
-    expect(countRulesNamingAccounts(table, new Set(["nobody"]))).toBe(0);
-  });
-
-  it("names the accounts, the reason and the rules, with no ids", () => {
+  it("names the accounts, the vendor's reason and the rules, with no ids", () => {
     const message = accountUseUpgradeNotice({
-      turnedOff: [{ profileId: "vendor-off:via:cliproxy:a2", name: "D1", reason: "Its terms limit other apps." }],
+      turnedOff: [
+        {
+          profileId: "vendor-off:via:cliproxy:a2",
+          name: "D1 (Vendor Off)",
+          provider: "Vendor Off",
+          reason: "Vendor Off limits accounts used through apps other than its own.",
+          machineSignIns: true,
+        },
+      ],
       rulesNamingThem: 11,
-      cleaned: { rules: 2, names: ["D2"] },
     });
     expect(message).toBe(
-      "D1 is now off in Arc: Arc no longer uses it, even when picked, and 11 routing rules that named it skip it. Its terms limit other apps. Accounts used only by a harness on your computers aren't affected. Turn one back on in Admin → Accounts, in its account window. 2 routing rules no longer name D2, which was removed.",
+      "Vendor Off accounts are now off in Arc by default: Vendor Off limits accounts used through apps other than its own. Arc no longer uses D1 (Vendor Off), and 11 routing rules that named it skip it. Vendor Off on your computers isn't affected. Turn an account back on in Admin → Accounts, in its account window.",
     );
     expect(message).not.toContain("cliproxy:a2");
     expect(accountUseUpgradeNotice({ turnedOff: [], rulesNamingThem: 0 })).toBeUndefined();
+  });
+
+  it("counts the rules and the default order cleaned of a removed account", () => {
+    expect(
+      accountUseUpgradeNotice({
+        turnedOff: [],
+        rulesNamingThem: 0,
+        cleaned: { rules: 11, defaultChain: true, providers: providersOfRemovedAccounts(["vendor-off:via:cliproxy:a2"]) },
+      }),
+    ).toBe("11 routing rules and the default order no longer name a vendor-off account, which was removed.");
+    expect(
+      accountUseUpgradeNotice({ turnedOff: [], rulesNamingThem: 0, cleaned: { rules: 1, providers: ["Vendor Off"] } }),
+    ).toBe("1 routing rule no longer names a Vendor Off account, which was removed.");
   });
 });

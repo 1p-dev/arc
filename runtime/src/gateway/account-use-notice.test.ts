@@ -1,48 +1,94 @@
 import { describe, expect, it, vi } from "vitest";
+import type { AccountTurnedOff } from "../agents/auth-profiles/account-use-upgrade.js";
+import type { RemovedAccountsCleanup } from "../agents/routing/removed-account-entries.js";
 import {
   type AccountUseNoticeDeps,
   type AccountUseNoticeRecord,
   announceAccountUse,
-  noteCleanedRules,
   runAccountUseUpgrade,
 } from "./account-use-notice.js";
 
-// The upgrade's one bell notice (Use in Arc, T-1206): kept until it rings, rung once.
+// The upgrade's one bell notice (Use in Arc, T-1206): kept until it rings, rung once; and the boot pass that cleans
+// routing of accounts no longer in the store, counted in the same notice.
 
-function deps(turnedOff: Array<{ profileId: string; name: string; reason?: string }>) {
+const D1: AccountTurnedOff = {
+  profileId: "vendor-off:via:cliproxy:a1",
+  name: "D1 (Vendor Off)",
+  provider: "Vendor Off",
+  reason: "Vendor Off limits accounts used through apps other than its own.",
+};
+
+function deps(params: { turnedOff?: AccountTurnedOff[]; cleaned?: RemovedAccountsCleanup; storeIds?: string[] }) {
   let record: AccountUseNoticeRecord = { version: 1 };
   const notify = vi.fn(async () => undefined);
+  const cleanRouting = vi.fn(async () => params.cleaned);
+  const cleanAgentChains = vi.fn(async () => 0);
   const d: AccountUseNoticeDeps = {
-    record: vi.fn(async () => ({ turnedOff, unattendedRecorded: 0, since: 1 })),
-    countRules: () => 11,
+    record: vi.fn(async () =>
+      params.turnedOff === undefined
+        ? undefined
+        : { turnedOff: params.turnedOff, unattendedRecorded: 0, othersRecorded: 0, since: 1 },
+    ),
+    naming: () => ({ rules: 11, defaultChain: false }),
+    profileIdsInStore: () => new Set(params.storeIds ?? ["anthropic:default"]),
+    cleanRouting,
+    cleanAgentChains,
     readRecord: async () => record,
     writeRecord: async (next) => {
       record = next;
     },
     notify,
   };
-  return { d, notify, current: () => record };
+  return { d, notify, cleanRouting, cleanAgentChains, current: () => record };
 }
+
+const CLEANED: RemovedAccountsCleanup = {
+  accounts: ["vendor-off:via:cliproxy:a2"],
+  rules: Array.from({ length: 11 }, (_, i) => `rule-${i}`),
+  defaultChain: true,
+  chains: 12,
+  flagsCleared: ["vendor-off/model-x", "vendor-off/model-z"],
+};
 
 describe("the account-use upgrade notice", () => {
   it("keeps what it will say, rings once, and then holds nothing", async () => {
-    const { d, notify, current } = deps([{ profileId: "p:a2", name: "D1", reason: "Its terms limit other apps." }]);
+    const { d, notify, current } = deps({ turnedOff: [D1], cleaned: CLEANED });
     await runAccountUseUpgrade(d);
-    expect(current().pending).toMatchObject({ rulesNamingThem: 11 });
-    await noteCleanedRules({ rules: 2, names: ["D2"] }, d);
+    expect(current().pending).toMatchObject({ rulesNamingThem: 11, cleaned: { rules: 11, defaultChain: true } });
     await announceAccountUse(d);
     expect(notify).toHaveBeenCalledTimes(1);
-    expect(String(notify.mock.calls[0]?.[0])).toContain("11 routing rules that named it skip it");
-    expect(String(notify.mock.calls[0]?.[0])).toContain("2 routing rules no longer name D2");
+    const message = String((notify.mock.calls[0] as unknown[] | undefined)?.[0]);
+    expect(message).toContain("Arc no longer uses D1 (Vendor Off), and 11 routing rules that named it skip it.");
+    expect(message).toContain("11 routing rules and the default order no longer name a vendor-off account, which was removed.");
     expect(current()).toEqual({ version: 1 });
     await announceAccountUse(d);
     expect(notify).toHaveBeenCalledTimes(1);
   });
 
-  it("says nothing when the upgrade turned nothing off", async () => {
-    const { d, notify } = deps([]);
+  it("runs the routing cleanup on every boot, also when the upgrade ran before, and the agents' settings with it", async () => {
+    const { d, notify, cleanRouting, cleanAgentChains } = deps({ cleaned: CLEANED, storeIds: ["a", "b"] });
+    await runAccountUseUpgrade(d);
+    expect(cleanRouting).toHaveBeenCalledWith(new Set(["a", "b"]));
+    expect(cleanAgentChains).toHaveBeenCalledWith(new Set(["a", "b"]));
+    await announceAccountUse(d);
+    expect(String((notify.mock.calls[0] as unknown[] | undefined)?.[0])).toBe(
+      "11 routing rules and the default order no longer name a vendor-off account, which was removed.",
+    );
+  });
+
+  it("says nothing when the upgrade turned nothing off and nothing was cleaned", async () => {
+    const { d, notify } = deps({ turnedOff: [] });
     await runAccountUseUpgrade(d);
     await announceAccountUse(d);
     expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("still cleans routing when the upgrade itself fails", async () => {
+    const { d, cleanRouting } = deps({ cleaned: CLEANED });
+    d.record = vi.fn(async () => {
+      throw new Error("store locked");
+    });
+    await runAccountUseUpgrade(d);
+    expect(cleanRouting).toHaveBeenCalledTimes(1);
   });
 });
