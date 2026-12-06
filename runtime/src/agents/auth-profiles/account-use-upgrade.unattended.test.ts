@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { recordAccountUsesInStore } from "./account-use-upgrade.js";
-import { accountUse, accountUseRefusal } from "./account-use.js";
+import { accountUseRefusal } from "./account-use-refusal.js";
+import { accountUse } from "./account-use.js";
 import { resolveAuthProfileOrder } from "./order.js";
 import type { AuthProfileStore } from "./types.js";
 

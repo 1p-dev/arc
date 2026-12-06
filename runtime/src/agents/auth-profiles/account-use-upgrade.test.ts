@@ -18,7 +18,8 @@ vi.mock("../../catalog/curated-models.js", async (importOriginal) => {
 
 const { recordAccountUsesInStore, accountUseUpgradeNotice, providersOfRemovedAccounts } =
   await import("./account-use-upgrade.js");
-const { accountUsableInArc, accountUse } = await import("./account-use.js");
+const { accountUse } = await import("./account-use.js");
+const { accountUsableInArc } = await import("./account-use-refusal.js");
 import type { AuthProfileStore } from "./types.js";
 
 const NOW = Date.parse("2026-12-06T19:00:00.000Z");
