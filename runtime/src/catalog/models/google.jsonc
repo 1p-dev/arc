@@ -51,6 +51,26 @@
     "dataUse": "https://aistudio.google.com/docs/terms#data-use-unpaid",
     "modelsEndpoint": { "url": "https://generativelanguage.googleapis.com/v1beta/models", "auth": "key" },
   },
+  // Read 2026-12-06: https://aistudio.google.com/docs/terms (#data-use-unpaid and #data-use-paid). Unpaid Gemini API
+  // quota trains outside the EEA, Switzerland and the UK; linking an active Cloud Billing account moves the project to
+  // Paid Services where prompts and responses are not used to improve Google products. `billingNote` keeps the block
+  // readable by older lenient runtimes (checkAccountReadableByLenientRuntimes).
+  "account": {
+    "billingNote": "Billed per token on Paid Services (active Google Cloud Billing account), or free under Unpaid Services quota.",
+    "termsCheckedAt": "2026-12",
+    "training": {
+      "apiKey": {
+        "trains": "if_on",
+        "setting": "Google AI Studio › API keys › Cloud Billing (Paid Services)",
+        "steps": [
+          "Open https://aistudio.google.com/apikey and find the Google Cloud project for your API key.",
+          "Link an active Google Cloud Billing account to that project so requests run under Paid Services terms (Google does not train on Paid Services prompts or responses).",
+          "Note: accounts in the EEA, Switzerland and the UK receive Paid Services data-use terms even on unpaid quota.",
+        ],
+        "link": "https://aistudio.google.com/docs/terms#data-use-paid",
+      },
+    },
+  },
   // How this provider bills: per token, by plan, or both, as its `account` block says (the publish gate holds the two
   // together).
   "billing": { "perToken": true, "plan": false },

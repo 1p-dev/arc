@@ -43,6 +43,27 @@
     "dataUse": "https://openrouter.ai/docs/guides/privacy/data-collection",
     "modelsEndpoint": { "url": "https://openrouter.ai/api/v1/models", "auth": "none" },
   },
+  // Read 2026-12-06: https://openrouter.ai/docs/guides/privacy/data-collection,
+  // https://openrouter.ai/docs/guides/privacy/provider-logging and https://openrouter.ai/docs/guides/features/zdr.
+  // OpenRouter itself does not train by default, but upstream providers may unless disabled in account privacy settings.
+  // `billingNote` keeps the block readable by older lenient runtimes (checkAccountReadableByLenientRuntimes).
+  "account": {
+    "billingNote": "Billed per token against your OpenRouter credits at each upstream provider's rate.",
+    "termsCheckedAt": "2026-12",
+    "training": {
+      "apiKey": {
+        "trains": "if_on",
+        "setting": "openrouter.ai/settings/privacy",
+        "steps": [
+          "Open https://openrouter.ai/settings/privacy.",
+          "Keep OpenRouter Use of Inputs/Outputs off (off by default).",
+          "Turn off routing to upstream providers that may train on your data (separate toggles for paid and free models).",
+          "Optionally enable Zero Data Retention (ZDR) globally or per model group (choose ZDR only to also exclude Safety Retention endpoints).",
+        ],
+        "link": "https://openrouter.ai/docs/guides/privacy/provider-logging",
+      },
+    },
+  },
   // How this provider bills: per token, by plan, or both, as its `account` block says (the publish gate holds the two
   // together).
   "billing": { "perToken": true, "plan": false },

@@ -43,6 +43,36 @@
     "plan": "oauth",
     // Whether its harness agents may use an account nobody switched (canon agent-use.ts; A-1127-11, 27 Nov 2026).
     "agentUseDefault": "on",
+    // Warning without an off default (T-1206, 2026-12-06): https://code.claude.com/docs/en/legal-and-compliance and
+    // https://www.anthropic.com/legal/consumer-terms (§3). Applies to subscription sign-ins only; API keys show no warning.
+    "arcUseWarning": "Anthropic's terms don't permit third-party apps to route requests through Pro or Max plan credentials or to intermediate Claude.ai sign-ins. Running Claude Code itself on your own plan is allowed.",
+    "arcUseWarningLinks": {
+      "label": "Anthropic's terms",
+      "urls": ["https://code.claude.com/docs/en/legal-and-compliance", "https://www.anthropic.com/legal/consumer-terms"],
+    },
+    "arcUseWarningAppliesTo": "subscription",
+    // Read 2026-12-06: https://privacy.claude.com/en/articles/10023580-is-my-data-used-for-model-training,
+    // https://privacy.claude.com/en/articles/12109829-how-do-i-change-my-model-improvement-privacy-settings,
+    // https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training,
+    // https://www.anthropic.com/legal/commercial-terms.
+    "termsCheckedAt": "2026-12",
+    "training": {
+      "subscription": {
+        "trains": "if_on",
+        "setting": "claude.ai › Settings › Privacy › Help Improve our AI models",
+        "steps": [
+          "Open claude.ai and select your name from the settings menu.",
+          "Select Settings, then Privacy (or go to https://claude.ai/settings/data-privacy-controls).",
+          "Under Help Improve our AI models, toggle the setting off.",
+          "Avoid thumbs up/down feedback on sensitive chats: feedback stores the conversation for up to 5 years and may be used for training.",
+        ],
+        "link": "https://privacy.claude.com/en/articles/12109829-how-do-i-change-my-model-improvement-privacy-settings",
+      },
+      "apiKey": {
+        "trains": "no",
+        "link": "https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training",
+      },
+    },
   },
   // How this provider bills: per token, by plan, or both, as its `account` block says (the publish gate holds the two
   // together).
