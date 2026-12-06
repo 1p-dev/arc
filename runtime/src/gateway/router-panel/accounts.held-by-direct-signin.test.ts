@@ -3,7 +3,6 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { notifyAdapterOnDisconnect, syncAdapterAccounts } from "../../agents/auth-profiles/adapter-sync.js";
-import { resolvePlayerOneCanonicalAuthDir } from "../../canon/paths.js";
 import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "../../agents/providers/store.js";
 import {
   clearAdapterSnapshotsForTests,
@@ -13,6 +12,7 @@ import {
   type VirtualAccountSnapshot,
 } from "../../agents/providers/virtual-account-adapter.js";
 import { closeRoutingStore, setRoutingDbPathForTests } from "../../agents/routing/store.js";
+import { resolvePlayerOneCanonicalAuthDir } from "../../canon/paths.js";
 import { closeUsageDb, setUsageDbPathForTests } from "../usage-db/database.js";
 import { readRouterAccounts } from "./accounts.js";
 
