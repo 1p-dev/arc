@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { afterEach, describe, expect, it } from "vitest";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { MANAGED_GROQ_PROFILE_MARKER } from "../../vault/managed-infrastructure-credentials.js";
 import { AUTH_STORE_VERSION } from "../auth-profiles/constants.js";
 import { resolveAuthProfileOrder } from "../auth-profiles/order.js";
@@ -11,9 +12,10 @@ import { clearRuntimeAuthProfileStoreSnapshots, saveAuthProfileStore } from "../
 import { providersInStore } from "../auth-profiles/stored-providers.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { evaluateAvailability } from "../availability/evaluate.js";
+import { isFailoverError } from "../failover-error.js";
 import { getApiKeyForModel, hasStaticProviderAuth, resolveApiKeyForProvider } from "../model-auth.js";
 import { DEFAULT_ACCOUNT_POOL_ID, DEFAULT_ACCOUNT_POOL_NAME, writeAccountPool } from "./pools-store.js";
-import { flushRouterCaches, resolveRoute } from "./router.js";
+import { autoProvidersInRoutingOrder, flushRouterCaches, resolveProviderFlagships, resolveRoute } from "./router.js";
 import { closeRoutingStore, setRoutingDbPathForTests, writeRoutingTable } from "./store.js";
 
 const MANAGED_GROQ_ID = "groq:easy-infrastructure";
@@ -179,16 +181,103 @@ describe("Groq live-discovered chat routing vs platform-managed Groq transcripti
     expect(verdict.reason).toBe("not_connected");
     expect(verdict.readyProfiles).toEqual([]);
 
-    // Credential resolution for chat/model inference refuses to return the managed key (even if pinned).
+    // Credential resolution for chat/model inference refuses to return the managed key (even if pinned)
+    // and surfaces a FailoverError (reason "auth") for a named managed profile so fallback walks can continue.
     await expect(getApiKeyForModel({ model: GROQ_CHAT_MODEL, store })).rejects.toThrow(
       /No API key found for provider "groq"/,
     );
-    await expect(getApiKeyForModel({ model: GROQ_CHAT_MODEL, profileId: MANAGED_GROQ_ID, store })).rejects.toThrow(
-      /platform-managed infrastructure credential/,
-    );
+    const pinnedErr = await getApiKeyForModel({
+      model: GROQ_CHAT_MODEL,
+      profileId: MANAGED_GROQ_ID,
+      store,
+    }).catch((err: unknown) => err);
+    expect(isFailoverError(pinnedErr)).toBe(true);
+    expect(isFailoverError(pinnedErr) ? pinnedErr.reason : undefined).toBe("auth");
+    expect(pinnedErr instanceof Error ? pinnedErr.message : "").toMatch(/platform-managed infrastructure credential/);
     await expect(resolveApiKeyForProvider({ provider: "groq", store, routableFor: "chat" })).rejects.toThrow(
       /No API key found for provider "groq"/,
     );
+
+    // Even when cfg.models.providers.groq exists (putting "groq" in raw connectivity),
+    // providerServesChatInPool refuses to treat a managed-only store as a keyless chat provider.
+    const cfgWithGroqModels = {
+      models: {
+        providers: {
+          groq: {
+            baseUrl: "https://api.groq.com/openai/v1",
+            api: "openai-completions",
+            models: [{ id: "llama-3.3-70b-versatile", name: "Llama 3.3 70B" }],
+          },
+        },
+      },
+    } as unknown as PlayerOneConfig;
+    saveAuthProfileStore(store);
+    seedRouting([]);
+    expect(autoProvidersInRoutingOrder(cfgWithGroqModels).providers).not.toContain("groq");
+  });
+
+  it("keeps live-discovered Groq out of implicitDefaultChain and resolveProviderFlagships so non-chat /models are never auto-picked", () => {
+    const cfgWhisperFirst = {
+      models: {
+        providers: {
+          groq: {
+            baseUrl: "https://api.groq.com/openai/v1",
+            api: "openai-completions",
+            models: [
+              { id: "whisper-large-v3-turbo", name: "Whisper Large v3 Turbo" },
+              { id: "whisper-large-v3", name: "Whisper Large v3" },
+              { id: "llama-3.3-70b-versatile", name: "Llama 3.3 70B" },
+            ],
+          },
+        },
+      },
+    } as unknown as PlayerOneConfig;
+
+    const groqOnlyStore: AuthProfileStore = {
+      version: AUTH_STORE_VERSION,
+      profiles: {
+        [OPERATOR_GROQ_ID]: { type: "api_key", provider: "groq", key: "gsk-operator-key" }, // secret-scan-ok
+      },
+    };
+    saveAuthProfileStore(groqOnlyStore);
+
+    // No routing default, without and with Default Pool row: Groq is never auto-picked as chat primary.
+    seedRouting([]);
+    const implicitNoPool = resolveRoute({ cfg: cfgWhisperFirst, context: {} });
+    expect(implicitNoPool.primary).toBeUndefined();
+    expect(implicitNoPool.fallbacks).toEqual([]);
+    expect(implicitNoPool.dropped).toEqual([]);
+
+    seedRouting([], { withDefaultPoolOrder: [OPERATOR_GROQ_ID] });
+    const implicitWithPool = resolveRoute({ cfg: cfgWhisperFirst, context: {} });
+    expect(implicitWithPool.primary).toBeUndefined();
+    expect(implicitWithPool.fallbacks).toEqual([]);
+    expect(implicitWithPool.dropped).toEqual([]);
+
+    // Yes-era store with no yes for Groq: also never surfaces whisper-large-v3-turbo as a dropped flagship.
+    saveAuthProfileStore({ ...groqOnlyStore, accountYesSince: 1_700_000_000_000 });
+    seedRouting([], { withDefaultPoolOrder: [OPERATOR_GROQ_ID] });
+    const implicitYesEra = resolveRoute({ cfg: cfgWhisperFirst, context: {} });
+    expect(implicitYesEra.primary).toBeUndefined();
+    expect(implicitYesEra.dropped).toEqual([]);
+
+    // resolveProviderFlagships never guesses a chat flagship for Groq.
+    expect(resolveProviderFlagships(cfgWhisperFirst)).not.toHaveProperty("groq");
+
+    // Explicit chain naming a Groq chat model alongside Anthropic still routes to groq/llama-3.3-70b-versatile.
+    saveAuthProfileStore({
+      version: AUTH_STORE_VERSION,
+      profiles: {
+        "anthropic:default": { type: "api_key", provider: "anthropic", key: "sk-ant-test" }, // secret-scan-ok
+        [OPERATOR_GROQ_ID]: { type: "api_key", provider: "groq", key: "gsk-operator-key" }, // secret-scan-ok
+      },
+    });
+    seedRouting(["anthropic/claude-opus-4-6", GROQ_MODEL_REF], {
+      withDefaultPoolOrder: ["anthropic:default", OPERATOR_GROQ_ID],
+    });
+    const explicitChain = resolveRoute({ cfg: cfgWhisperFirst, context: {} });
+    expect(explicitChain.primary).toEqual({ provider: "anthropic", model: "claude-opus-4-6" });
+    expect(explicitChain.fallbacks).toContain(GROQ_MODEL_REF);
   });
 
   it("never falls back to a managed Groq key behind an operator Groq key for chat", async () => {

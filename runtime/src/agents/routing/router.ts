@@ -3,6 +3,7 @@ import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../..
 import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { isFixtureProvider } from "../../canon/fixture-providers.js";
 import { isProviderExtensionInstalled } from "../../canon/provider-extension-installed.js";
+import { isLiveDiscoveredChatProvider } from "../../canon/routing-kinds.js";
 import { curatedModelsForRole, isCuratedChatUnsupported, isCuratedManualOnly } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { ModelRoutingConfig, RoutingListRef, RoutingNeed, RoutingRule } from "../../config/types.model-routing.js";
@@ -1988,6 +1989,14 @@ function flagshipForProvider(
   /** Models never to answer with (rows the rule keeps out); the next best row answers instead. */
   exclude?: (model: string) => boolean,
 ): string | undefined {
+  // Built-in uncurated live-discovery providers (e.g. Groq) mix audio/TTS/guard
+  // models into their live `/models` list with no chat-capability grading, so
+  // automatic flagship selection must never guess a default chat model for them.
+  // Their chat models run only where the operator explicitly names them (chain,
+  // rule, fallback, or pin).
+  if (isLiveDiscoveredChatProvider(providerId)) {
+    return undefined;
+  }
   const configured = cfg.models?.providers?.[providerId]?.models;
   const models =
     exclude && Array.isArray(configured)

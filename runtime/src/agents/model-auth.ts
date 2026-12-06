@@ -346,8 +346,14 @@ export async function resolveApiKeyForProvider(params: {
   if (profileId) {
     const explicitCred = store.profiles?.[profileId];
     if (excludeManagedInfrastructure && explicitCred && isManagedInfrastructureCredential(explicitCred)) {
-      throw new Error(
+      throw new FailoverError(
         `Profile "${profileId}" is a platform-managed infrastructure credential and cannot be used for chat or model inference.`,
+        {
+          reason: "auth",
+          provider,
+          profileId,
+          ...(params.modelId ? { model: params.modelId } : {}),
+        },
       );
     }
     if (explicitCred && !isCredentialExtensionInstalled(explicitCred)) {
