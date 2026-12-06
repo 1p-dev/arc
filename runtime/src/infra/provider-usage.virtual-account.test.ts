@@ -563,7 +563,11 @@ describe("provider-usage via virtual account delegation", () => {
     expect(read).toEqual(["a1"]);
     const byProfile = new Map(summary.providers.map((p) => [p.profileId, p]));
     for (const paused of ["google-antigravity:via:cliproxy:a2", "openai-codex:via:cliproxy:a6"]) {
-      expect(byProfile.get(paused)).toMatchObject({ status: "disabled", error: "Disabled in CLIProxyAPI", windows: [] });
+      expect(byProfile.get(paused)).toMatchObject({
+        status: "disabled",
+        error: "Disabled in CLIProxyAPI",
+        windows: [],
+      });
     }
     expect(byProfile.get("anthropic:via:cliproxy:a1")?.windows).toEqual([{ label: "Week", usedPercent: 12 }]);
   });

@@ -29,7 +29,13 @@ function routerAccount(profileId: string, provider: string, paused: boolean): Pr
     token: MANAGEMENT_KEY,
     viaLabel: "CLIProxyAPI",
     virtualAccount: {
-      via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix: "a2", ref: "ref-a2", label: "CLIProxyAPI" },
+      via: {
+        adapter: "cliproxy",
+        connectionProfileId: "cliproxy:default",
+        prefix: "a2",
+        ref: "ref-a2",
+        label: "CLIProxyAPI",
+      },
       connectionProviderId: "cliproxy",
       baseUrl: "https://router.example.test",
       routerRoot: "https://router.example.test",
@@ -67,7 +73,12 @@ describe("ProviderUsageOrchestrator: accounts the router has switched off", () =
     expect(read).not.toHaveBeenCalled();
     for (const profileId of [antigravity.profileId, claude.profileId]) {
       const snap = summary.providers.find((p) => p.profileId === profileId);
-      expect(snap).toMatchObject({ status: "disabled", error: PAUSED_IN_ROUTER_USAGE_ERROR, windows: [], stale: false });
+      expect(snap).toMatchObject({
+        status: "disabled",
+        error: PAUSED_IN_ROUTER_USAGE_ERROR,
+        windows: [],
+        stale: false,
+      });
       expect(snap?.refreshIssue).toBeUndefined();
     }
     expect(skipLines()).toEqual([

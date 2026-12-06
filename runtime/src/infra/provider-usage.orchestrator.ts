@@ -550,9 +550,7 @@ export class ProviderUsageOrchestrator {
     }
     state.pausedInRouter = true;
     if (!state.inFlight && now >= state.nextRefreshAt) {
-      log.info(
-        `evt=${USAGE_READ_SKIPPED_EVENT} profile=${state.auth.profileId ?? state.key} reason=paused_in_router`,
-      );
+      log.info(`evt=${USAGE_READ_SKIPPED_EVENT} profile=${state.auth.profileId ?? state.key} reason=paused_in_router`);
       state.nextRefreshAt = now + policy.normalIntervalMs;
     }
     return true;
