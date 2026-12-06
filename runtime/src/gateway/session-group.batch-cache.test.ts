@@ -14,7 +14,19 @@ import { withStateDirEnv } from "../test-helpers/state-dir-env.js";
 import { setTrashProofCaptureForTests, trashChatRestoreTree } from "../trash/chat-trash.js";
 import { deleteTrashItems, putTrashItem } from "../trash/store.js";
 import { CHAT_TRASH_TYPE, type TrashItemInput } from "../trash/types.js";
-import { loadSessionGroup, loadSessionGroupCooperatively } from "./session-utils.js";
+import {
+  clearSessionGroupCacheForTests,
+  getSessionGroupTraversalCountForTests,
+  loadSessionGroup,
+  loadSessionGroupCooperatively,
+} from "./session-utils.js";
+
+function readSessionGroupCacheEntryCount(): number {
+  const singleton = (globalThis as Record<symbol, { entries?: Map<string, unknown> } | undefined>)[
+    Symbol.for("player-one.gateway.session-group-cache")
+  ];
+  return singleton?.entries?.size ?? 0;
+}
 
 type QueryCounts = {
   leadQueries: number;
@@ -340,6 +352,178 @@ describe("session_group.get depth-batched BFS, coalescing, and invalidation (T-1
       // Immediate refetch must see the restored child rather than the stale cached tree.
       const afterRestore = await loadSessionGroupCooperatively(rootKey);
       expect(afterRestore?.members.map((m) => m.key).toSorted()).toEqual([rootKey, childKey].toSorted());
+
+      await whenOwnerDisplaySecretPersisted();
+    });
+  });
+
+  it("keys sessionGroupCache and in-flight coalescing by rootKey across 18 distinct descendant tabs", async () => {
+    clearConfigCache();
+    clearSessionStoreTargetsCache();
+    clearSessionGroupCacheForTests();
+    resetSubagentRegistryForTests({ persist: false });
+
+    const sqliteSpy = spySqliteQueries();
+    try {
+      await withStateDirEnv("session-group-root-key-", async ({ stateDir }) => {
+        setSessionsDbPathForTests(path.join(stateDir, "sessions.db"));
+        setChatCatalogDbPathForTests(path.join(stateDir, "1p.db"));
+
+        const agents = ["main", "arc-manager", "arc-coder"];
+        await writeConfigFile({
+          session: {
+            mainKey: "main",
+            store: path.join(stateDir, "agents", "{agentId}", "sessions", "sessions.json"),
+          },
+          agents: { list: agents.map((id, i) => (i === 0 ? { id, default: true } : { id })) },
+        });
+        clearConfigCache();
+        await Promise.all(
+          agents.map((id) => fs.mkdir(path.join(stateDir, "agents", id, "sessions"), { recursive: true })),
+        );
+
+        const byAgent = new Map<string, Record<string, SessionEntry>>(agents.map((id) => [id, {}]));
+        const rootKey = "agent:main:aa:root-coalesce";
+        byAgent.get("main")![rootKey] = { sessionId: "rc-root", updatedAt: 1000 };
+
+        const managers: string[] = [];
+        for (let m = 0; m < 4; m += 1) {
+          const mk = `agent:arc-manager:subagent:mgr-${m}`;
+          managers.push(mk);
+          byAgent.get("arc-manager")![mk] = { sessionId: `rc-mgr-${m}`, updatedAt: 1010 + m, reportsTo: rootKey };
+        }
+
+        const workers: string[] = [];
+        for (let w = 0; w < 30; w += 1) {
+          const wk = `agent:arc-coder:acp:wrk-${w}`;
+          workers.push(wk);
+          byAgent.get("arc-coder")![wk] = {
+            sessionId: `rc-wrk-${w}`,
+            updatedAt: 2000 + w,
+            reportsTo: managers[w % managers.length],
+          };
+        }
+
+        for (const [agent, store] of byAgent) {
+          dbReplaceAllEntries(path.join(stateDir, "agents", agent, "sessions", "sessions.json"), store);
+        }
+
+        // Warm store targets once without warming the cooperative cache.
+        expect(loadSessionGroup(rootKey)?.members).toHaveLength(35);
+        clearSessionGroupCacheForTests();
+        sqliteSpy.reset();
+
+        // 18 concurrent tabs viewing 18 DIFFERENT child/worker keys in the same tree coalesce to ONE walk.
+        const first18Keys = workers.slice(0, 18);
+        const concurrent = await Promise.all(first18Keys.map((key) => loadSessionGroupCooperatively(key)));
+        for (let i = 0; i < first18Keys.length; i += 1) {
+          expect(concurrent[i]?.rootKey).toBe(rootKey);
+          expect(concurrent[i]?.activeKey).toBe(first18Keys[i]);
+          expect(concurrent[i]?.members).toHaveLength(35);
+        }
+        expect(getSessionGroupTraversalCountForTests()).toBe(1);
+        expect(sqliteSpy.counts.leadQueries).toBeLessThanOrEqual(4);
+        expect(sqliteSpy.counts.trashQueries).toBeLessThanOrEqual(4);
+        expect(readSessionGroupCacheEntryCount()).toBe(1);
+
+        // 12 more distinct descendant keys queried sequentially hit the SAME rootKey cache entry with 0 SQLite walks.
+        sqliteSpy.reset();
+        for (const nextKey of workers.slice(18, 30)) {
+          const hit = await loadSessionGroupCooperatively(nextKey);
+          expect(hit?.rootKey).toBe(rootKey);
+          expect(hit?.activeKey).toBe(nextKey);
+          expect(hit?.members).toHaveLength(35);
+        }
+        expect(getSessionGroupTraversalCountForTests()).toBe(1);
+        expect(sqliteSpy.counts.leadQueries).toBe(0);
+        expect(sqliteSpy.counts.trashQueries).toBe(0);
+        expect(readSessionGroupCacheEntryCount()).toBe(1);
+
+        // Cold-cache trashed child query still returns the trashed child without poisoning rootKey's clean cache.
+        const trashedWorker = workers[0];
+        putTrashItem(chatTrashInput(trashedWorker, "rc-wrk-0", managers[0]));
+        clearSessionGroupCacheForTests();
+        const trashedView = await loadSessionGroupCooperatively(trashedWorker);
+        expect(trashedView?.activeKey).toBe(trashedWorker);
+        expect(trashedView?.members.some((m) => m.key === trashedWorker)).toBe(true);
+        const cleanRoot = await loadSessionGroupCooperatively(rootKey);
+        expect(cleanRoot?.members.some((m) => m.key === trashedWorker)).toBe(false);
+        expect(cleanRoot?.members).toHaveLength(34);
+
+        await whenOwnerDisplaySecretPersisted();
+      });
+    } finally {
+      sqliteSpy.restore();
+    }
+  });
+
+  it("evicts expired and stale sessionGroupCache entries and enforces the 16-entry cap", async () => {
+    clearConfigCache();
+    clearSessionStoreTargetsCache();
+    clearSessionGroupCacheForTests();
+    resetSubagentRegistryForTests({ persist: false });
+
+    await withStateDirEnv("session-group-evict-", async ({ stateDir }) => {
+      setSessionsDbPathForTests(path.join(stateDir, "sessions.db"));
+      setChatCatalogDbPathForTests(path.join(stateDir, "1p.db"));
+
+      await writeConfigFile({
+        session: {
+          mainKey: "main",
+          store: path.join(stateDir, "agents", "{agentId}", "sessions", "sessions.json"),
+        },
+        agents: { list: [{ id: "main", default: true }] },
+      });
+      clearConfigCache();
+      await fs.mkdir(path.join(stateDir, "agents", "main", "sessions"), { recursive: true });
+
+      const storePath = path.join(stateDir, "agents", "main", "sessions", "sessions.json");
+      const store: Record<string, SessionEntry> = {};
+      const roots: string[] = [];
+      for (let i = 0; i < 20; i += 1) {
+        const rk = `agent:main:aa:cap-root-${i}`;
+        roots.push(rk);
+        store[rk] = { sessionId: `cap-sid-${i}`, updatedAt: 100 + i };
+      }
+      dbReplaceAllEntries(storePath, store);
+
+      // 1. Cap enforcement: loading 20 distinct roots within TTL retains at most 16 entries.
+      clearSessionGroupCacheForTests();
+      for (const rk of roots) {
+        const res = await loadSessionGroupCooperatively(rk);
+        expect(res?.rootKey).toBe(rk);
+      }
+      expect(readSessionGroupCacheEntryCount()).toBeLessThanOrEqual(16);
+
+      // 2. Stale mutationStamp eviction: any mutation immediately clears superseded entries on next lookup.
+      clearSessionGroupCacheForTests();
+      await loadSessionGroupCooperatively(roots[0]);
+      await loadSessionGroupCooperatively(roots[1]);
+      await loadSessionGroupCooperatively(roots[2]);
+      expect(readSessionGroupCacheEntryCount()).toBe(3);
+
+      await SessionStore.upsert(storePath, "agent:main:aa:cap-extra", {
+        sessionId: "cap-extra-sid",
+        updatedAt: 999,
+      });
+      await loadSessionGroupCooperatively(roots[0]);
+      expect(readSessionGroupCacheEntryCount()).toBe(1);
+
+      // 3. TTL expiry eviction: entries older than 2s are pruned on next access rather than staying pinned.
+      clearSessionGroupCacheForTests();
+      let fakeNow = 1_700_000_000_000;
+      const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => fakeNow);
+      try {
+        await loadSessionGroupCooperatively(roots[0]);
+        await loadSessionGroupCooperatively(roots[1]);
+        expect(readSessionGroupCacheEntryCount()).toBe(2);
+
+        fakeNow += 2_500;
+        await loadSessionGroupCooperatively(roots[2]);
+        expect(readSessionGroupCacheEntryCount()).toBe(1);
+      } finally {
+        nowSpy.mockRestore();
+      }
 
       await whenOwnerDisplaySecretPersisted();
     });
