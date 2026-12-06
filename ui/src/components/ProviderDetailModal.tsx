@@ -279,9 +279,9 @@ export function ProviderDetailModal({
     : undefined;
   const effectiveOnSetAgentUse = extensionNotInstalled
     ? undefined
-    : onSetAccountUse
+    : accountUses?.agents && onSetAccountUse
       ? (allowed: boolean) => onSetAccountUse("agents", allowed)
-      : onSetAgentUse;
+      : onSetAgentUse ?? (onSetAccountUse ? (allowed: boolean) => onSetAccountUse("agents", allowed) : undefined);
   const effectiveOnSetAccountUse = extensionNotInstalled ? undefined : onSetAccountUse;
   const effectiveAgentUse = accountUses?.agents ?? agentUse;
   const agentShortWarning = shortWarningText(

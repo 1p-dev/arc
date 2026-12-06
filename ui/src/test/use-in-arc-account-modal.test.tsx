@@ -9,8 +9,14 @@ import { MemoryRouter } from "react-router-dom";
 
 const MOCK_GW = {
   status: "connected",
-  request: vi.fn().mockResolvedValue({ ok: true, payload: {} }),
+  request: vi.fn().mockImplementation(async (method: string) => {
+    if (method === "usage.status") {
+      return { ok: true, payload: { updatedAt: Date.now(), providers: [] } };
+    }
+    return { ok: true, payload: {} };
+  }),
   on: vi.fn(() => () => {}),
+  onStatus: vi.fn(() => () => {}),
 } as never;
 
 function renderModal(props: Partial<Parameters<typeof ProviderDetailModal>[0]> = {}) {

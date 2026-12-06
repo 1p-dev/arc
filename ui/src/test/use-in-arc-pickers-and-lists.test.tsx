@@ -16,8 +16,17 @@ import { standingOf } from "@/pages/admin/harnesses/model";
 
 const MOCK_GW = {
   status: "connected",
-  request: vi.fn().mockResolvedValue({ ok: true, payload: {} }),
+  request: vi.fn().mockImplementation(async (method: string) => {
+    if (method === "usage.status") {
+      return { ok: true, payload: { updatedAt: Date.now(), providers: [] } };
+    }
+    if (method === "onboard.status") {
+      return { ok: true, payload: { providers: [] } };
+    }
+    return { ok: true, payload: {} };
+  }),
   on: vi.fn(() => () => {}),
+  onStatus: vi.fn(() => () => {}),
 } as never;
 
 const OFF_IN_ARC_MODEL: ModelChoice = {
@@ -179,7 +188,7 @@ describe("Use in Arc across pickers, routing, lists, pools, tiles, and harnesses
     });
 
     expect(trace.skipped).toHaveLength(1);
-    expect(trace.skipped[0].reason).toBe("skipped: D1 is not used in Arc");
+    expect(trace.skipped[0].reason).toBe("skipped: D1 · via CLIProxyAPI is not used in Arc");
   });
 
   it("drops not-used-in-arc rows from Other Uses lists and reports not-used-in-arc on header tiles and harnesses", () => {

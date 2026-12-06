@@ -2,7 +2,7 @@
  * Disambiguate human account names when two or more connected accounts share
  * the same display name (for example two accounts named "D1" on different
  * services): lines that list account names add the service in parentheses,
- * such as "D1 (Claude)", only where a collision exists.
+ * such as "D1 (Service A)", only where a collision exists.
  */
 
 export interface NamedAccountEntry {
