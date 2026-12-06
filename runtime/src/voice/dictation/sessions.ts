@@ -321,13 +321,14 @@ export async function startDictationSession(
     store.pendingByConn.delete(params.connId);
     const primary = routePlan.chunkedChain[0];
     const providerName = formatDictationProviderName(primary.provider);
+    const primaryModel = primary.model ?? "default";
     const session: ActiveDictationSession = {
       dictationId,
       connId: params.connId,
       mode: "chunked",
       provider: primary.provider,
       providerName,
-      model: primary.model,
+      model: primaryModel,
       language,
       context: params.context,
       cfg: params.cfg,
@@ -347,14 +348,14 @@ export async function startDictationSession(
     session.maxDurationTimer.unref?.();
 
     logVoice.info(
-      `evt=dictation.started id=${dictationId} mode=chunked provider=${primary.provider} model=${primary.model} language=${language ?? "detected"} liveSkipped=${routePlan.liveRefusals.length + connectErrors.length}`,
+      `evt=dictation.started id=${dictationId} mode=chunked provider=${primary.provider} model=${primaryModel} language=${language ?? "detected"} liveSkipped=${routePlan.liveRefusals.length + connectErrors.length}`,
     );
     return {
       dictationId,
       mode: "chunked",
       provider: primary.provider,
       providerName,
-      model: primary.model,
+      model: primaryModel,
       ...(language ? { language } : {}),
       chunkMs: DICTATION_CHUNK_FALLBACK_MS,
       maxDurationMs,
@@ -420,7 +421,6 @@ export async function pushDictationAudio(
                 ...(session.context?.prompt ? { prompt: session.context.prompt } : {}),
               }),
             {
-              info: (m) => logVoice.info(m),
               warn: (m) => logVoice.warn(m),
             },
           );

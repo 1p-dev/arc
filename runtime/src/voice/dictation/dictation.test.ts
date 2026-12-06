@@ -291,10 +291,10 @@ describe("dictation session lifecycle & spend safety", () => {
     const events: DictationEventPayload[] = [];
     const closeSpy = vi.fn();
     const commitSpy = vi.fn();
-    let capturedCallbacks: LiveSttConnectParams["callbacks"] | null = null;
+    const captured = { callbacks: null as LiveSttConnectParams["callbacks"] | null };
 
     const makeFakeLive = (p: LiveSttConnectParams): LiveSttSession => {
-      capturedCallbacks = p.callbacks;
+      captured.callbacks = p.callbacks;
       return {
         connect: async () => {},
         sendPcm16: () => {},
@@ -333,7 +333,7 @@ describe("dictation session lifecycle & spend safety", () => {
     cancelDictationSession({ connId: "conn-other", dictationId: started.dictationId });
     expect(closeSpy).not.toHaveBeenCalled();
 
-    capturedCallbacks?.onInterim("half spoken");
+    captured.callbacks?.onInterim("half spoken");
 
     // Wait for the 60 ms hard max-duration cap to fire.
     await new Promise((r) => setTimeout(r, 90));
