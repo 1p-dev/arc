@@ -1,0 +1,65 @@
+import { describe, expect, it, vi } from "vitest";
+import type { AuthProfileStore } from "../auth-profiles/types.js";
+import { OutboundTransportError, prepareOutboundStreamCall, resolveOutboundTransport } from "./outbound-transport.js";
+
+const ROUTER_KEY = "fixture-router-client-key"; // secret-scan-ok: inert fixture
+const A5 = "anthropic:via:cliproxy:a5";
+
+function storeWith(profiles: Record<string, unknown>): AuthProfileStore {
+  return { version: 1, profiles } as unknown as AuthProfileStore;
+}
+
+const model = {
+  id: "claude-opus-5-5",
+  name: "Claude Opus 5.5",
+  provider: "anthropic",
+  api: "anthropic-messages",
+  baseUrl: "https://api.anthropic.com",
+  reasoning: true,
+  input: ["text"],
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  contextWindow: 200_000,
+  maxTokens: 8192,
+} as never;
+
+describe("a router account id with no router credential fails closed (T-1206)", () => {
+  it("refuses a :via: id missing from the store instead of going direct", () => {
+    const resolved = resolveOutboundTransport(storeWith({}), A5, "anthropic/claude-opus-5-5", "chat", {
+      clientToken: ROUTER_KEY,
+    });
+    expect(resolved).toMatchObject({ ok: false, reason: "virtual_account_missing", profileId: A5 });
+  });
+
+  it("refuses a :via: id holding a key without its via block", () => {
+    const store = storeWith({ [A5]: { type: "api_key", provider: "anthropic", key: ROUTER_KEY } });
+    expect(resolveOutboundTransport(store, A5, "anthropic/claude-opus-5-5", "chat").ok).toBe(false);
+  });
+
+  it("keeps a direct sign-in stored under a :via: id (an earlier takeover) direct", () => {
+    const store = storeWith({ [A5]: { type: "oauth", provider: "anthropic", access: "a", refresh: "r", expires: 1 } });
+    expect(resolveOutboundTransport(store, A5, "anthropic/claude-opus-5-5", "chat")).toEqual({
+      ok: true,
+      mode: "direct",
+    });
+  });
+
+  it("keeps an ordinary direct id direct", () => {
+    expect(resolveOutboundTransport(storeWith({}), "anthropic:default", "anthropic/claude-opus-5-5", "chat")).toEqual({
+      ok: true,
+      mode: "direct",
+    });
+  });
+
+  it("a stream call with the router key resolved for a5, after a5 left the store, never leaves", () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+    try {
+      expect(() =>
+        prepareOutboundStreamCall(model, { apiKey: ROUTER_KEY } as never, { store: storeWith({}), profileId: A5 }),
+      ).toThrow(OutboundTransportError);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
