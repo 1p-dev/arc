@@ -25,9 +25,9 @@
  *      "may bill per use").
  */
 
-import { type AccountUseRefusalReason, accountUseRefusalSentence } from "./account-use.js";
 import type { AccountKind } from "./account-kind.js";
 import { type AccountPlace, resolveAccountRoutability } from "./account-routability.js";
+import { type AccountUseRefusalReason, accountUseRefusalSentence } from "./account-use.js";
 import {
   type AccountAvailability,
   type AgentDisable,

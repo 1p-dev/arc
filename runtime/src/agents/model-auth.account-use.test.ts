@@ -65,8 +65,8 @@ describe("a named account off in Arc gets no key", () => {
   });
 
   it("and an unnamed call takes the account still on", async () => {
-    await expect(
-      resolveApiKeyForProvider({ provider: "openai", store: store() }),
-    ).resolves.toMatchObject({ profileId: "openai:on" });
+    await expect(resolveApiKeyForProvider({ provider: "openai", store: store() })).resolves.toMatchObject({
+      profileId: "openai:on",
+    });
   });
 });

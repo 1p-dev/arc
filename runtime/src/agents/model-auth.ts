@@ -1,4 +1,3 @@
-import { accountUseRefusal, accountUseRefusalMessage } from "./auth-profiles/account-use-refusal.js";
 import path from "node:path";
 import { type Api, type Model } from "@earendil-works/pi-ai";
 import type { RoutableKind } from "../canon/account-routability.js";
@@ -32,6 +31,7 @@ import {
   resolveAuthProfileOrderForUse,
   resolveAuthStorePathForDisplay,
 } from "./auth-profiles.js";
+import { accountUseRefusal, accountUseRefusalMessage } from "./auth-profiles/account-use-refusal.js";
 import { isManagedInfrastructureCredential } from "./auth-profiles/credential-state.js";
 import {
   formatMissingExtensionError,

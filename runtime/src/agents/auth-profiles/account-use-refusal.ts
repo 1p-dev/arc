@@ -8,6 +8,7 @@
  * come from a harness extension, is read in `account-use.ts`, which re-exports everything here.
  */
 
+import { authProfileDisplayName } from "../../canon/account-name.js";
 import {
   type AccountUseSwitch,
   type AccountUseProviderFacts,
@@ -16,7 +17,6 @@ import {
   accountUseRefusalSentence,
   resolveAccountUse,
 } from "../../canon/account-use.js";
-import { authProfileDisplayName } from "../../canon/account-name.js";
 import type { AccountUseRefusal, AvailabilityContext } from "../../canon/availability-verdict.js";
 import { providerAccountSubject } from "../../canon/provider-account-subject.js";
 import { curatedProviderAccount } from "../../catalog/curated-models.js";
@@ -24,7 +24,10 @@ import { accountKindForCredential } from "../account-plan-predicate.js";
 import type { AuthProfileCredential, AuthProfileStore } from "./types.js";
 import { isVirtualAccountCredential } from "./virtual-account-fields.js";
 
-export type AccountUseStore = Pick<AuthProfileStore, "profiles" | "arcUse" | "agentUse" | "unattendedUse" | "othersUse">;
+export type AccountUseStore = Pick<
+  AuthProfileStore,
+  "profiles" | "arcUse" | "agentUse" | "unattendedUse" | "othersUse"
+>;
 
 /**
  * Whether a warning the catalogue scopes to `subscription` reaches this account: a sign-in or plan, by canon
@@ -139,6 +142,10 @@ export function accountUseSubject(store: AccountUseStore, profileId: string): st
 }
 
 /** The sentence a refusal gives, the verdict's own (canon `accountUseRefusalSentence`), naming the account. */
-export function accountUseRefusalMessage(store: AccountUseStore, profileId: string, refusal: AccountUseRefusal): string {
+export function accountUseRefusalMessage(
+  store: AccountUseStore,
+  profileId: string,
+  refusal: AccountUseRefusal,
+): string {
   return accountUseRefusalSentence(refusal, accountUseSubject(store, profileId));
 }
