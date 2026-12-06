@@ -17,10 +17,24 @@
  * (scheme, host and port), is refused with `BoundCredentialDestinationError`, which names the credential's label and the
  * host, never the value. Values live in this process's memory only and are never logged.
  *
- * Not covered: a request body (no provider client sends a key in one; the router's own key-rotation PATCH goes to the
- * router), dispatchers built inside extensions from their own undici import (channel transports, which carry their
- * channel's token), and child processes, which are given their own per-session key, never a provider key
- * (`seat-keys/harness-session.ts`).
+ * A `Basic` authorization value is decoded before it is read (it also carries URL userinfo, which Node turns into one),
+ * an undici request's `query` is read with its URL, and an `http` request's address is its own host, with the Host
+ * header's port only when the header names that same host.
+ *
+ * Not covered:
+ * - a request body (no provider client sends a key in one; the router's own key-rotation PATCH goes to the router);
+ * - dispatchers built inside extensions from their own undici import (channel transports, which carry their channel's
+ *   token), and an inner dispatcher that composes undici's `interceptors.redirect`, whose redirect is followed beneath
+ *   this check (Arc composes none; `fetch`'s own redirects come back through it);
+ * - a header set with `req.setHeader` after `http.request()` returns, once the created event has fired (no client in
+ *   the runtime does that);
+ * - the `http2` module (APNs push only) and child processes, which are given their own per-session key, never a
+ *   provider key (`seat-keys/harness-session.ts`);
+ * - a value shorter than 12 characters, which is never bound (it would match by accident); binding one logs a warn.
+ *
+ * Paths that decide "router account" do so by the id's shape (`isVirtualAccountProfileId`), not the credential's
+ * `via` block. That fails safe: a direct sign-in under a router id is routed or refused, and this check backs up a
+ * router credential under a plain id.
  */
 
 import diagnosticsChannel from "node:diagnostics_channel";
@@ -31,6 +45,8 @@ import { getTaggedLogger } from "../../logging/tagged-log.js";
 
 /** The stable event name of a refusal (logging skill: shipped names never change). */
 export const BOUND_CREDENTIAL_REFUSED_EVENT = "bound-credential-refused";
+/** Logged once per credential that is too short to bind (and so not held to its address). */
+export const BOUND_CREDENTIAL_TOO_SHORT_EVENT = "bound-credential-too-short";
 
 /** Shorter values are never bound: they would match by accident. */
 const MIN_BOUND_VALUE_LENGTH = 12;
@@ -57,13 +73,14 @@ type GuardState = {
   installed: boolean;
   guarded: WeakMap<object, Dispatcher>;
   channelListener?: (message: unknown) => void;
+  tooShortWarned: Set<string>;
 };
 
 function guardState(): GuardState {
   const holder = globalThis as unknown as Record<symbol, GuardState | undefined>;
   let state = holder[GUARD_STATE_KEY];
   if (!state) {
-    state = { entries: new Map(), installed: false, guarded: new WeakMap() };
+    state = { entries: new Map(), installed: false, guarded: new WeakMap(), tooShortWarned: new Set() };
     holder[GUARD_STATE_KEY] = state;
   }
   return state;
@@ -102,10 +119,21 @@ export function bindCredential(params: {
   scope?: string;
 }): void {
   const value = params.value?.trim();
-  if (!value || value.length < MIN_BOUND_VALUE_LENGTH) {
+  if (!value) {
     return;
   }
-  const { entries } = guardState();
+  const state = guardState();
+  if (value.length < MIN_BOUND_VALUE_LENGTH) {
+    if (!state.tooShortWarned.has(params.label)) {
+      state.tooShortWarned.add(params.label);
+      getTaggedLogger("bound-credential-guard").warn(
+        { evt: BOUND_CREDENTIAL_TOO_SHORT_EVENT, credential: params.label, minLength: MIN_BOUND_VALUE_LENGTH },
+        "a router credential is too short to hold to its router's address; give the router a longer client key",
+      );
+    }
+    return;
+  }
+  const { entries } = state;
   const existing = entries.get(value);
   const scope = params.scope ?? params.label;
   if (existing?.source === "vault-binding" && params.source !== "vault-binding") {
@@ -113,11 +141,13 @@ export function bindCredential(params: {
     existing.label = params.label;
     return;
   }
-  if (existing && existing.source === params.source && params.source === "connection") {
+  if (existing && existing.source === params.source) {
+    // A union of bindings of one kind: two connections (or two Vault items) holding the same value.
     existing.readers.set(scope, params.origins);
     existing.label = params.label;
     return;
   }
+  // A first binding, or a Vault binding over connections' ones, which it replaces.
   entries.set(value, { label: params.label, source: params.source, readers: new Map([[scope, params.origins]]) });
 }
 
@@ -214,6 +244,8 @@ function decodedOrSelf(text: string): string {
   }
 }
 
+const BASIC_AUTH = /^\s*basic\s+([A-Za-z0-9+/=_-]+)\s*$/iu;
+
 /**
  * The refusal a request would meet, or undefined when it may go: a bound value in a header or the URL, going to an
  * origin it is not bound to. A request whose origin cannot be read is refused when it carries a bound value.
@@ -228,6 +260,13 @@ export function findBoundCredentialViolation(
   }
   const href = typeof url === "string" ? url : url.href;
   const carried = [...headerValues(headers), href, decodedOrSelf(href)];
+  for (const text of [...carried]) {
+    const basic = BASIC_AUTH.exec(text);
+    if (basic?.[1]) {
+      // `Basic base64(user:password)`: the key can be either half.
+      carried.push(Buffer.from(basic[1], "base64").toString("utf8"));
+    }
+  }
   for (const [value, entry] of entries) {
     if (!carried.some((text) => text.includes(value))) {
       continue;
@@ -271,7 +310,9 @@ export function guardDispatcher(dispatcher: Dispatcher): Dispatcher {
   }
   const guarded = dispatcher.compose((dispatch) => (opts, handler) => {
     if (hasBoundCredentials()) {
-      assertBoundCredentialDestination(dispatchUrl(opts), opts.headers, "undici");
+      // `query` is added to the path after the interceptors run, so it is read here with the headers.
+      const query = opts.query ? Object.values(opts.query as Record<string, unknown>).map((entry) => String(entry)) : [];
+      assertBoundCredentialDestination(dispatchUrl(opts), [opts.headers, query], "undici");
     }
     return dispatch(opts, handler);
   });
@@ -287,10 +328,24 @@ export function innerDispatcherOf(dispatcher: unknown): unknown {
   return dispatcher;
 }
 
+/**
+ * Where an `http` request goes: its own host, which the socket connects to. A Host header is only a header, so its
+ * port is taken only when the header names that same host; otherwise the port is left off and a bound value fails
+ * closed (a router on a non-default port does not match).
+ */
 function clientRequestUrl(request: ClientRequest): string {
+  const bare = request.host.replace(/^\[|\]$/gu, "");
+  const hostname = bare.includes(":") ? `[${bare}]` : bare;
   const hostHeader = request.getHeader("host");
-  const host = typeof hostHeader === "string" && hostHeader ? hostHeader : request.host;
-  return `${request.protocol}//${host}${request.path}`;
+  let port = "";
+  if (typeof hostHeader === "string") {
+    const match = /^(\[[^\]]+\]|[^:]+)(?::(\d+))?$/u.exec(hostHeader.trim());
+    const headerHost = match?.[1]?.replace(/^\[|\]$/gu, "").toLowerCase();
+    if (match?.[2] && headerHost === bare.toLowerCase()) {
+      port = `:${match[2]}`;
+    }
+  }
+  return `${request.protocol}//${hostname}${port}${request.path}`;
 }
 
 function onClientRequestCreated(message: unknown): void {

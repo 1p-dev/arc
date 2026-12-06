@@ -1,7 +1,7 @@
 import { createServer, request as httpRequest, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { Agent, fetch as undiciFetch } from "undici";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { Agent, fetch as undiciFetch, request as undiciRequest } from "undici";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
 import {
   BoundCredentialDestinationError,
@@ -128,12 +128,39 @@ describe("findBoundCredentialViolation", () => {
     ).toBeDefined();
   });
 
+  it("allows a value two connections share at either address, and a Vault binding stays strict", () => {
+    bindCredential({ value: ROUTER_KEY, label: "a", source: "connection", scope: "c1", origins: () => [router.origin] });
+    bindCredential({ value: ROUTER_KEY, label: "b", source: "connection", scope: "c2", origins: () => [provider.origin] });
+    expect(findBoundCredentialViolation(`${router.origin}/v1`, { "x-api-key": ROUTER_KEY })).toBe(undefined);
+    expect(findBoundCredentialViolation(`${provider.origin}/v1`, { "x-api-key": ROUTER_KEY })).toBe(undefined);
+    expect(findBoundCredentialViolation("https://api.anthropic.com/v1", { "x-api-key": ROUTER_KEY })).toBeDefined();
+    bindCredential({ value: ROUTER_KEY, label: "v", source: "vault-binding", scope: "i1", origins: () => [router.origin] });
+    bindCredential({ value: ROUTER_KEY, label: "b", source: "connection", scope: "c2", origins: () => [provider.origin] });
+    expect(findBoundCredentialViolation(`${router.origin}/v1`, { "x-api-key": ROUTER_KEY })).toBe(undefined);
+    expect(findBoundCredentialViolation(`${provider.origin}/v1`, { "x-api-key": ROUTER_KEY })).toBeDefined();
+  });
+
+  it("decodes a Basic authorization value", () => {
+    bindToRouter();
+    const basic = `Basic ${Buffer.from(`user:${ROUTER_KEY}`).toString("base64")}`;
+    expect(findBoundCredentialViolation("https://api.anthropic.com/v1", { authorization: basic })).toBeDefined();
+    expect(findBoundCredentialViolation(`${router.origin}/v1`, { authorization: basic })).toBe(undefined);
+  });
+
   it("refuses everywhere when the bound address cannot be read", () => {
     bindCredential({ value: ROUTER_KEY, label: "cliproxy:default", source: "connection", origins: () => [undefined] });
     expect(findBoundCredentialViolation(`${router.origin}/v1`, { "x-api-key": ROUTER_KEY })).toBeDefined();
   });
 
-  it("never binds a value short enough to match by accident", () => {
+  it("never binds a value short enough to match by accident, and says so once", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    bindCredential({ value: "short-key", label: "cliproxy:tiny", source: "connection", origins: () => [] });
+    bindCredential({ value: "short-key", label: "cliproxy:tiny", source: "connection", origins: () => [] });
+    const lines = warn.mock.calls.map((call) => String(call[0])).filter((line) => line.includes("bound-credential-too-short"));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("cliproxy:tiny");
+    expect(lines[0]).not.toContain("short-key");
+    warn.mockRestore();
     bindCredential({ value: "short", label: "x", source: "connection", origins: () => [] });
     expect(findBoundCredentialViolation("https://example.com/short", { a: "short" })).toBe(undefined);
   });
@@ -228,6 +255,57 @@ describe("where requests leave the process", () => {
     await new Promise((resolve) => wss.close(resolve));
     expect(error).toBeInstanceOf(BoundCredentialDestinationError);
     expect(connections).toBe(0);
+  });
+
+  it("reads an http request's own host, not a Host header naming the router", async () => {
+    bindToRouter();
+    const routerHost = new URL(router.origin).host;
+    const error = await new Promise<unknown>((resolve) => {
+      const req = httpRequest(
+        `${provider.origin}/v1/models`,
+        { headers: { host: routerHost, "x-api-key": ROUTER_KEY } },
+        (res) => {
+          res.resume();
+          resolve(undefined);
+        },
+      );
+      req.on("error", (err) => resolve(err));
+      req.end();
+    });
+    expect(error).toBeInstanceOf(BoundCredentialDestinationError);
+    expect(provider.hits).toEqual([]);
+  });
+
+  it("refuses a key in URL userinfo, which Node sends as Basic", async () => {
+    bindToRouter();
+    const target = new URL(`${provider.origin}/v1/models`);
+    target.username = "u";
+    target.password = ROUTER_KEY;
+    const error = await new Promise<unknown>((resolve) => {
+      const req = httpRequest(target, (res) => {
+        res.resume();
+        resolve(undefined);
+      });
+      req.on("error", (err) => resolve(err));
+      req.end();
+    });
+    expect(error).toBeInstanceOf(BoundCredentialDestinationError);
+    expect(provider.hits).toEqual([]);
+  });
+
+  it("reads an undici request's query, which is added after the check", async () => {
+    bindToRouter();
+    const dispatcher = guardDispatcher(new Agent());
+    const refused = await undiciRequest(`${provider.origin}/v1beta/models`, {
+      query: { key: ROUTER_KEY },
+      dispatcher,
+    }).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(refused).toBeInstanceOf(BoundCredentialDestinationError);
+    expect(provider.hits).toEqual([]);
+    await dispatcher.close();
   });
 
   it("lets every other request through untouched", async () => {

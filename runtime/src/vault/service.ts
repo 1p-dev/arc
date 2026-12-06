@@ -1994,6 +1994,7 @@ export class VaultService {
         value: value.toString("utf8"),
         label: `Vault item ${item.id}`,
         source: "vault-binding",
+        scope: `vault:${item.id}`,
         origins: () => [boundEndpoint],
       });
     }
