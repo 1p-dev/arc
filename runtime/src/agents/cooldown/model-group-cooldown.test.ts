@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { RoutingKind } from "../../canon/routing-kinds.js";
 import type { ProviderUsageSnapshot, UsageWindow } from "../../infra/provider-usage.types.js";
 import * as storeModule from "../auth-profiles/store.js";
 import type { AuthProfileStore, ProfileUsageStats } from "../auth-profiles/types.js";
 import { __testing as usageTesting } from "../auth-profiles/usage.js";
 import { evaluateAvailability, type EvaluateAvailabilityDeps } from "../availability/evaluate.js";
 import type { AccountPool } from "../routing/pools-store.js";
-import type { RoutingKind } from "../../canon/routing-kinds.js";
 import { applyProviderCooldownOnFailure } from "./evaluate.js";
 import { type CooldownEvent, setCooldownEventSink } from "./events.js";
 import { reconcileProviderUsageCooldowns } from "./reconcile.js";
@@ -279,7 +279,9 @@ describe("why routing takes or skips D1 (the shared availability verdict, Defaul
       cred.servedKinds = [...kinds];
     }
     store.accountPlace = { [D1]: "not_routable" };
-    store.accountKindPlaces = { [D1]: { places: { "image-description": "not_routable", "pdf-reading": "not_routable" } } };
+    store.accountKindPlaces = {
+      [D1]: { places: { "image-description": "not_routable", "pdf-reading": "not_routable" } },
+    };
 
     await reconcileProviderUsageCooldowns({ updatedAt: READ_AT, providers: [d1Snapshot(D1_WINDOWS)] }, READ_AT);
     expect(store.usageStats?.[D1]?.usageCooldownUntil).toBeUndefined();
