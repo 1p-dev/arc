@@ -71,6 +71,7 @@ import {
   type SnapshotEvidenceSource,
   type VirtualAccountMigrationResult,
 } from "./migrate-virtual-accounts.js";
+import { retireRouterLeftovers } from "./router-leftovers.js";
 import { writeNewAccountPlacements } from "./routability.js";
 import { ensureAuthProfileStore, loadAuthProfileStoreForAgent, updateAuthProfileStoreWithLock } from "./store.js";
 import type { ApiKeyCredential, AuthProfileCredential, AuthProfileStore, VirtualAccountCredential } from "./types.js";
@@ -838,6 +839,7 @@ export type SyncAdapterAccountsParams = {
     provider: string,
   ) => Promise<{ ok: true; secret: string; routerRoot: string } | { ok: false }>;
   migrate?: typeof migrateVirtualAccountsIfNeeded;
+  retireLeftovers?: typeof retireRouterLeftovers;
   /** Test seam for injecting partial saved-choice repair failures during first-sync replay. */
   repairDeps?: {
     writeMigratedModelRefs?: typeof writeMigratedModelRefs;
@@ -996,6 +998,10 @@ export async function syncAdapterAccounts(
         `evt=adapter_sync_deferred_pending_migration provider=${providerId} connection=${connectionProfileId} status=${migrationResult.status}`,
       );
       return undefined;
+    }
+    if (migrationResult.migratedCount > 0) {
+      // The move just ran on this sync: retire what it leaves behind (see router-leftovers.ts).
+      await (params.retireLeftovers ?? retireRouterLeftovers)();
     }
   }
 
