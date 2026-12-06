@@ -617,6 +617,33 @@ export function getSessionDefaults(cfg: PlayerOneConfig): GatewaySessionsDefault
   };
 }
 
+/**
+ * Per-listing cache of each agent's routed default model (`agentId -> ModelRef | undefined`).
+ * Scoped strictly to a single `sessions.list` call so a multi-row page resolves
+ * each agent's default route at most once without retaining cross-request state
+ * across routing table or pool updates.
+ */
+export type AgentDefaultModelCache = Map<string, { provider: string; model: string } | undefined>;
+
+function resolveCachedDefaultModelForAgent(
+  cfg: PlayerOneConfig,
+  agentId: string | undefined,
+  cache: AgentDefaultModelCache | undefined,
+): { provider: string; model: string } | undefined {
+  if (!agentId) {
+    return resolveConfiguredModelRef({ cfg });
+  }
+  if (!cache) {
+    return resolveDefaultModelForAgent({ cfg, agentId });
+  }
+  if (cache.has(agentId)) {
+    return cache.get(agentId);
+  }
+  const resolved = resolveDefaultModelForAgent({ cfg, agentId });
+  cache.set(agentId, resolved);
+  return resolved;
+}
+
 export function resolveSessionModelRef(
   cfg: PlayerOneConfig,
   entry?: SessionEntry | Pick<SessionEntry, "model" | "modelProvider" | "modelOverride" | "providerOverride">,
@@ -628,11 +655,11 @@ export function resolveSessionModelRef(
    * whenever a rule or chain routes this session elsewhere (GitHub #721).
    */
   routed?: { provider: string; model: string },
+  defaultModelCache?: AgentDefaultModelCache,
 ): { provider?: string; model?: string } {
   // Undefined when nothing routes (no provider connected); the session's own
   // runtime record or pin may still name the model.
-  const resolved =
-    routed ?? (agentId ? resolveDefaultModelForAgent({ cfg, agentId }) : resolveConfiguredModelRef({ cfg }));
+  const resolved = routed ?? resolveCachedDefaultModelForAgent(cfg, agentId, defaultModelCache);
 
   // Prefer the last runtime model recorded on the session entry.
   // This is the actual model used by the latest run and must win over defaults.
@@ -756,6 +783,7 @@ export function resolveSessionModelIdentityRef(
     | Pick<SessionEntry, "model" | "modelProvider" | "modelOverride" | "providerOverride" | "acp" | "harnessSubagent">,
   agentId?: string,
   fallbackModelRef?: string,
+  defaultModelCache?: AgentDefaultModelCache,
 ): { provider?: string; model?: string } {
   const runtimeModel = entry?.model?.trim();
   const runtimeProvider = entry?.modelProvider?.trim();
@@ -807,7 +835,7 @@ export function resolveSessionModelIdentityRef(
     }
     return { model: fallbackRef };
   }
-  const resolved = resolveSessionModelRef(cfg, entry, agentId);
+  const resolved = resolveSessionModelRef(cfg, entry, agentId, undefined, defaultModelCache);
   return { provider: resolved.provider, model: resolved.model };
 }
 
@@ -829,6 +857,11 @@ export function buildGatewaySessionRow(params: {
   transcriptUsageBudget?: TranscriptReadBudget;
   /** Bulk callers pass this to avoid per-row store and runs-snapshot scans. */
   relationshipIndex?: SessionRelationshipIndex;
+  /**
+   * Per-listing cache of each agent's routed default model, created fresh for
+   * each listing call so multi-row listings never re-run `resolveRoute` per row.
+   */
+  agentDefaultModelCache?: AgentDefaultModelCache;
 }): GatewaySessionRow {
   const { cfg, storePath, store, key, entry } = params;
   const now = params.now ?? Date.now();
@@ -868,7 +901,13 @@ export function buildGatewaySessionRow(params: {
   const subagentStartedAt = subagentRun ? getSubagentSessionStartedAt(subagentRun) : undefined;
   const subagentEndedAt = subagentRun ? subagentRun.endedAt : undefined;
   const subagentRuntimeMs = subagentRun ? resolveSessionRuntimeMs(subagentRun, now) : undefined;
-  const resolvedModel = resolveSessionModelIdentityRef(cfg, entry, sessionAgentId, subagentRun?.model);
+  const resolvedModel = resolveSessionModelIdentityRef(
+    cfg,
+    entry,
+    sessionAgentId,
+    subagentRun?.model,
+    params.agentDefaultModelCache,
+  );
   const modelProvider = resolvedModel.provider;
   const model = resolvedModel.model;
   const transcriptUsage =
@@ -1815,6 +1854,7 @@ function* generateSessionsListResult(params: ListSessionsFromStoreParams): Gener
   // path still builds every row (search and sort read built fields), which is
   // why it is only the fallback for a store SQLite cannot serve.
   const usageBudget: TranscriptReadBudget = { remaining: SESSIONS_LIST_USAGE_READS_PER_PAGE };
+  const agentDefaultModelCache: AgentDefaultModelCache = new Map();
   const orderedEntries = filteredEntries.toSorted(
     ([keyA, entryA], [keyB, entryB]) =>
       (entryB?.updatedAt ?? 0) - (entryA?.updatedAt ?? 0) || compareKeysDesc(keyA, keyB),
@@ -1834,6 +1874,7 @@ function* generateSessionsListResult(params: ListSessionsFromStoreParams): Gener
         includeLastMessage,
         transcriptUsageBudget: usageBudget,
         relationshipIndex,
+        agentDefaultModelCache,
       }),
     );
     rowsSinceYield += 1;
@@ -2200,6 +2241,7 @@ export async function listSessionsPageCooperatively(params: {
   const relationshipIndex = await buildPageRelationshipIndex(cfg, targets, order);
 
   const usageBudget: TranscriptReadBudget = { remaining: SESSIONS_LIST_USAGE_READS_PER_PAGE };
+  const agentDefaultModelCache: AgentDefaultModelCache = new Map();
   const rows: GatewaySessionRow[] = [];
   let rowsSinceYield = 0;
   for (const key of order) {
@@ -2219,6 +2261,7 @@ export async function listSessionsPageCooperatively(params: {
         includeTranscriptUsageFallback: params.includeTranscriptUsageFallback,
         transcriptUsageBudget: usageBudget,
         relationshipIndex,
+        agentDefaultModelCache,
       }),
     );
     rowsSinceYield += 1;
