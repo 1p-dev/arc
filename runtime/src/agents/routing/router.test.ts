@@ -1779,7 +1779,7 @@ describe("connected-provider filter on resolved chains (#345)", () => {
         const label = JSON.stringify({ poolId, context });
         expect(route.source, label).toBe("none");
         expect(route.primary, label).toBeUndefined();
-        expect(route.reason, label).toBe("no provider is connected");
+        expect(route.source === "none" ? route.reason : undefined, label).toBe("no provider is connected");
         // The chains the operator wrote say why each row left: not connected.
         if (!("scope" in context)) {
           expect(route.dropped?.map((row) => row.reason) ?? [], label).toContain("provider_not_connected");
