@@ -1,5 +1,4 @@
 import fs from "node:fs";
-import { readHeldRunTurnUseContext } from "../turn-origin.js";
 import path from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { FileOperations } from "@earendil-works/pi-coding-agent/core/compaction";
@@ -60,6 +59,7 @@ import {
 } from "../session-transcript-repair.js";
 import { isRedeliveredContextMessage } from "../system-message-context.js";
 import { testHarnessContextHeaders } from "../test-harness/stream-wrapper.js";
+import { readHeldRunTurnUseContext } from "../turn-origin.js";
 import { resolveCompactionInstructions } from "./compaction-instructions.js";
 import { recordCompactionRefusal } from "./compaction-refusal.js";
 import { getCompactionSafeguardRuntime, type CompactionSafeguardRuntimeValue } from "./compaction-safeguard-runtime.js";

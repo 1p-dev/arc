@@ -39,12 +39,12 @@ describe("a pick by need and the account's Unattended work switch (T-1206)", () 
   });
 
   it("keeps picking for an attended job on that account, and for an unattended one on an account left on", () => {
-    expect(
-      pickFor("cheap", { cfg: {}, account: { provider: API, profileId: "api:off" }, attended: true }).source,
-    ).toBe("catalogue");
-    expect(
-      pickFor("cheap", { cfg: {}, account: { provider: API, profileId: "api:on" }, attended: false }).source,
-    ).toBe("catalogue");
+    expect(pickFor("cheap", { cfg: {}, account: { provider: API, profileId: "api:off" }, attended: true }).source).toBe(
+      "catalogue",
+    );
+    expect(pickFor("cheap", { cfg: {}, account: { provider: API, profileId: "api:on" }, attended: false }).source).toBe(
+      "catalogue",
+    );
   });
 
   it("accountAllowsJob reads the account's switch for an unattended job, and nothing when no account is named", () => {

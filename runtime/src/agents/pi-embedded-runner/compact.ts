@@ -1,5 +1,4 @@
 import fs from "node:fs/promises";
-import { readHeldRunTurnUseContext } from "../turn-origin.js";
 import os from "node:os";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { estimateTokens } from "@earendil-works/pi-coding-agent/core/compaction/compaction";
@@ -131,6 +130,7 @@ import {
 import { finalizeSystemMessagesForModel } from "../system-message-context.js";
 import { createTestHarnessContextWrapper } from "../test-harness/stream-wrapper.js";
 import { resolveTranscriptPolicy } from "../transcript-policy.js";
+import { readHeldRunTurnUseContext } from "../turn-origin.js";
 import { resolveCompactionRuntimeTarget } from "./compaction-runtime-target.js";
 import { compactWithSafetyTimeout, resolveCompactionTimeoutMs } from "./compaction-safety-timeout.js";
 import { runContextEngineMaintenance } from "./context-engine-maintenance.js";

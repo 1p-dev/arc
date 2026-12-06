@@ -40,8 +40,8 @@ import {
 } from "../../agents/auth-profiles/routability.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { normalizeProviderIdForAuth } from "../../agents/provider-id.js";
-import { isProviderStatedUsageWindowReason } from "../../canon/availability.js";
 import type { McpScope } from "../../canon/api-key-scopes.js";
+import { isProviderStatedUsageWindowReason } from "../../canon/availability.js";
 import { phraseCanBill } from "../../canon/billing-phrase.js";
 import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";

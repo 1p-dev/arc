@@ -83,7 +83,11 @@ describe("providers account_use: unattended and others", () => {
       expect(d.write).not.toHaveBeenCalled();
       const token = /confirm: "([^"]+)"/.exec(first.message)?.[1];
       expect(token).toBeDefined();
-      const second = await executeAccountUse({ ...call, confirm: token, reason: "The operator asked." }, CTX, d as never);
+      const second = await executeAccountUse(
+        { ...call, confirm: token, reason: "The operator asked." },
+        CTX,
+        d as never,
+      );
       expect(second).toMatchObject({ status: "ok", use });
       expect(d.write).toHaveBeenCalledWith(expect.objectContaining({ kind: use, allowed: true }));
       expect(recorded.calls).toEqual([expect.objectContaining({ kind: "account:use" })]);

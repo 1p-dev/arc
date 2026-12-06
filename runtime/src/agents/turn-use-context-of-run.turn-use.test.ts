@@ -13,9 +13,7 @@ describe("a run's turn context for the accounts it may use (T-1206)", () => {
   });
 
   it("a channel contact's run is outside, by its stamp or its door's", () => {
-    expect(readTurnUseContextOfRun({ inputProvenance: { kind: "external_user", origin: "group" } }).outside).toBe(
-      true,
-    );
+    expect(readTurnUseContextOfRun({ inputProvenance: { kind: "external_user", origin: "group" } }).outside).toBe(true);
     expect(readTurnUseContextOfRun({ messageOrigin: "direct" }).outside).toBe(true);
   });
 

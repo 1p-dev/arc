@@ -30,9 +30,9 @@ function store(): AuthProfileStore {
 
 describe("resolveAuthProfileOrder with a turn's context", () => {
   it("drops the account switched off for unattended work from an unattended turn's order", () => {
-    expect(resolveAuthProfileOrder({ store: store(), provider: "anthropic", turnContext: { unattended: true } })).toEqual(
-      ["anthropic:on"],
-    );
+    expect(
+      resolveAuthProfileOrder({ store: store(), provider: "anthropic", turnContext: { unattended: true } }),
+    ).toEqual(["anthropic:on"]);
   });
 
   it("drops it even when the turn names it on purpose", () => {
