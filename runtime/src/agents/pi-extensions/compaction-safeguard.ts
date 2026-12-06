@@ -1380,9 +1380,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
       recordCompactionRefusal({
         operationId: runtime?.activeOperationId,
         outcome: "skipped",
-        reason: leftOut
-          ? `no usable account for ${model.provider}: ${leftOut}`
-          : "no API key for the compaction model",
+        reason: leftOut ? `no usable account for ${model.provider}: ${leftOut}` : "no API key for the compaction model",
       });
       return { cancel: true };
     }

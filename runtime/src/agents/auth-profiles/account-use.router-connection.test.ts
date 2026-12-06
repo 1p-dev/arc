@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { withAccountUses } from "../../gateway/server-methods/onboard-account-use.js";
-import type { OnboardStatus } from "./onboard-status.js";
 import { accountUsableInArc, isRouterConnectionAccount } from "./account-use-refusal.js";
 import { accountUse, carriesAccountUseSwitch, setAccountUse } from "./account-use.js";
+import type { OnboardStatus } from "./onboard-status.js";
 import { resolveAuthProfileOrder } from "./order.js";
 import type { AuthProfileStore, VirtualAccountCredential } from "./types.js";
 

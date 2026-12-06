@@ -249,9 +249,9 @@ describe("compaction never takes the key of an account that may not be used (T-1
   });
 
   it("keeps the account order, not the order the accounts were stored in", () => {
-    expect(resolvePiCredentialMapFromStore(twoKeys({ order: { anthropic: ["anthropic:b", "anthropic:a"] } }))).toEqual(
-      { anthropic: { type: "api_key", key: KEY_B } },
-    );
+    expect(resolvePiCredentialMapFromStore(twoKeys({ order: { anthropic: ["anthropic:b", "anthropic:a"] } }))).toEqual({
+      anthropic: { type: "api_key", key: KEY_B },
+    });
   });
 
   it("with every account left out, makes no call, keeps the history and says which accounts and why", async () => {

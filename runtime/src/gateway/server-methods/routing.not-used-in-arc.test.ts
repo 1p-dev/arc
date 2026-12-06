@@ -34,7 +34,9 @@ type Simulated = {
 };
 
 const operatorUi = {
-  connect: { client: { id: "player-one-control-ui", displayName: "Player One", version: "1", platform: "test", mode: "ui" } },
+  connect: {
+    client: { id: "player-one-control-ui", displayName: "Player One", version: "1", platform: "test", mode: "ui" },
+  },
 } as never;
 
 async function simulate(agentId: string): Promise<Simulated> {
