@@ -409,14 +409,15 @@ describe("resolveSessionModelRef", () => {
     expect(resolved).toEqual({ provider: "openai-codex", model: "gpt-5.4" });
   });
 
+  // On a provider a unit test can route to: google-gemini-cli, which this test once named, does not route here.
   test("falls back to resolved provider for unprefixed legacy runtime model", () => {
     const cfg = createModelDefaultsConfig({
-      primary: "google-gemini-cli/gemini-3-pro-preview",
+      primary: "openai/gpt-5.4",
     });
     // The default model chain lives in the DB-backed routing store now, not in
     // agents.defaults.model, so the config-only fixture above would silently
     // resolve to the platform default provider.
-    seedConnectedRoutingDefaultChain(["google-gemini-cli/gemini-3-pro-preview"]);
+    seedConnectedRoutingDefaultChain(["openai/gpt-5.4"]);
 
     const resolved = resolveSessionModelRef(cfg, {
       sessionId: "legacy-session",
@@ -426,7 +427,7 @@ describe("resolveSessionModelRef", () => {
     });
 
     expect(resolved).toEqual({
-      provider: "google-gemini-cli",
+      provider: "openai",
       model: "claude-sonnet-4-6",
     });
   });

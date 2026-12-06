@@ -5,6 +5,8 @@ import { afterAll, beforeAll } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
 import { flushRouterCaches } from "../agents/routing/router.js";
 import { closeRoutingStore, writeRoutingTable } from "../agents/routing/store.js";
+import { clearRuntimeAuthProfileStoreSnapshots, saveAuthProfileStore } from "../agents/auth-profiles.js";
+import { AUTH_STORE_VERSION } from "../agents/auth-profiles/constants.js";
 
 type HomeEnvSnapshot = {
   HOME: string | undefined;
@@ -106,13 +108,16 @@ export function seedReplyRouting(home: string, models: string[] = [REPLY_TEST_MO
 
 export function makeReplyConfig(home: string) {
   seedReplyRouting(home);
-  return {
-    // The reply model's provider is connected: the router keeps only connected providers' rows.
-    auth: {
-      profiles: {
-        [`${REPLY_TEST_MODEL.provider}:default`]: { provider: REPLY_TEST_MODEL.provider, mode: "api_key" as const },
-      },
+  // The reply model's provider is connected (the router keeps only connected providers'
+  // rows): an account in this case's own home, as an install that chats has one.
+  saveAuthProfileStore({
+    version: AUTH_STORE_VERSION,
+    profiles: {
+      [`${REPLY_TEST_MODEL.provider}:default`]: { type: "api_key", provider: REPLY_TEST_MODEL.provider, key: "test-key" }, // secret-scan-ok
     },
+  });
+  clearRuntimeAuthProfileStoreSnapshots();
+  return {
     agents: {
       defaults: {
         workspace: path.join(home, "player-one"),

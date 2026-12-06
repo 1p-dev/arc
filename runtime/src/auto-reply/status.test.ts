@@ -765,18 +765,20 @@ describe("buildStatusMessage", () => {
     expect(normalized).not.toContain("Fallback:");
   });
 
+  // A provider the router can route to: google-antigravity, which this test once named, is a sign-in held on a
+  // computer and never serves chat through Arc, so no route names it.
   it("keeps provider prefix from configured model", () => {
-    seedConnectedRoutingDefaultChain(["google-antigravity/claude-sonnet-4-5"]);
+    seedConnectedRoutingDefaultChain(["anthropic/claude-sonnet-4-5"]);
     const text = buildStatusMessage({
       agent: {
-        model: "google-antigravity/claude-sonnet-4-5",
+        model: "anthropic/claude-sonnet-4-5",
       },
       sessionScope: "per-sender",
       queue: { mode: "collect", depth: 0 },
       modelAuth: "api-key",
     });
 
-    expect(normalizeTestText(text)).toContain("Model: google-antigravity/claude-sonnet-4-5");
+    expect(normalizeTestText(text)).toContain("Model: anthropic/claude-sonnet-4-5");
   });
 
   it("handles missing agent config gracefully", () => {
@@ -1194,19 +1196,20 @@ describe("buildStatusMessage", () => {
     expect(normalized).not.toContain("Context: 49k/200k");
   });
 
+  // On a provider a unit test can route to: google-gemini-cli, which this test once named, does not route here.
   it("keeps provider-aware lookup for bare transcript model ids", async () => {
     await withTempHome(
       async (dir) => {
-        MODEL_CONTEXT_TOKEN_CACHE.set("gemini-2.5-pro", 128_000);
-        MODEL_CONTEXT_TOKEN_CACHE.set("google-gemini-cli/gemini-2.5-pro", 1_000_000);
-        seedConnectedRoutingDefaultChain(["google-gemini-cli/gemini-2.5-pro"]);
+        MODEL_CONTEXT_TOKEN_CACHE.set("gpt-test-bare", 128_000);
+        MODEL_CONTEXT_TOKEN_CACHE.set("openai/gpt-test-bare", 1_000_000);
+        seedConnectedRoutingDefaultChain(["openai/gpt-test-bare"]);
 
-        const sessionId = "sess-google-bare-model";
+        const sessionId = "sess-openai-bare-model";
         writeTranscriptUsageLog({
           dir,
           agentId: "main",
           sessionId,
-          model: "gemini-2.5-pro",
+          model: "gpt-test-bare",
           usage: {
             input: 2,
             output: 3,
@@ -1218,7 +1221,7 @@ describe("buildStatusMessage", () => {
 
         const text = buildStatusMessage({
           agent: {
-            model: "google-gemini-cli/gemini-2.5-pro",
+            model: "openai/gpt-test-bare",
           },
           sessionEntry: {
             sessionId,
