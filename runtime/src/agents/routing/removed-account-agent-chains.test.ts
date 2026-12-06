@@ -23,7 +23,10 @@ function config(): Record<string, unknown> {
         subagents: { model: `vendor-off/model-x@${REMOVED}[high]` },
       },
       list: [
-        { id: "planner", model: { primary: `vendor-off/model-x@${REMOVED}`, fallbacks: [`anthropic/claude-opus-5-5@${LIVE}`] } },
+        {
+          id: "planner",
+          model: { primary: `vendor-off/model-x@${REMOVED}`, fallbacks: [`anthropic/claude-opus-5-5@${LIVE}`] },
+        },
         { id: "only-removed", model: { primary: `vendor-off/model-x@${REMOVED}` } },
         { id: "untouched", model: { primary: "openai/gpt-6", fallbacks: [`anthropic/claude-opus-5-5@${LIVE}`] } },
       ],
@@ -45,7 +48,10 @@ describe("cleanAgentChainsInConfig", () => {
     expect(agents.list[0]?.model).toEqual({ primary: `anthropic/claude-opus-5-5@${LIVE}` });
     // Nothing left: the agent takes routing's own answer, never a substitute.
     expect("model" in (agents.list[1] ?? {})).toBe(false);
-    expect(agents.list[2]?.model).toEqual({ primary: "openai/gpt-6", fallbacks: [`anthropic/claude-opus-5-5@${LIVE}`] });
+    expect(agents.list[2]?.model).toEqual({
+      primary: "openai/gpt-6",
+      fallbacks: [`anthropic/claude-opus-5-5@${LIVE}`],
+    });
     // Outside the agents' model settings nothing is read or written.
     expect(held.models).toEqual(config().models);
   });
@@ -61,17 +67,22 @@ describe("cleanAgentChainsInConfig", () => {
 describe("cleanAgentChainsOfAccountsNotInStore", () => {
   it("writes through the config writer, with its unlocked nothing-to-write check", async () => {
     const written: Array<Record<string, unknown>> = [];
-    const mutateConfig = vi.fn(async (mutator: (c: Record<string, unknown>) => unknown, opts?: { nothingToWrite?: (c: Record<string, unknown>) => boolean }) => {
-      const fresh = config();
-      if (opts?.nothingToWrite?.(fresh)) {
-        return SKIP_WRITE;
-      }
-      const result = mutator(fresh);
-      if (result !== SKIP_WRITE) {
-        written.push(fresh);
-      }
-      return result;
-    });
+    const mutateConfig = vi.fn(
+      async (
+        mutator: (c: Record<string, unknown>) => unknown,
+        opts?: { nothingToWrite?: (c: Record<string, unknown>) => boolean },
+      ) => {
+        const fresh = config();
+        if (opts?.nothingToWrite?.(fresh)) {
+          return SKIP_WRITE;
+        }
+        const result = mutator(fresh);
+        if (result !== SKIP_WRITE) {
+          written.push(fresh);
+        }
+        return result;
+      },
+    );
     const changed = await cleanAgentChainsOfAccountsNotInStore(new Set([LIVE, "anthropic:default"]), {
       mutateConfig: mutateConfig as never,
     });
@@ -82,13 +93,18 @@ describe("cleanAgentChainsOfAccountsNotInStore", () => {
 
   it("takes no lock and writes nothing when nothing is dead, or when the store holds no accounts", async () => {
     const mutator = vi.fn();
-    const mutateConfig = vi.fn(async (m: (c: Record<string, unknown>) => unknown, opts?: { nothingToWrite?: (c: Record<string, unknown>) => boolean }) => {
-      if (opts?.nothingToWrite?.(config())) {
-        return SKIP_WRITE;
-      }
-      mutator();
-      return m(config());
-    });
+    const mutateConfig = vi.fn(
+      async (
+        m: (c: Record<string, unknown>) => unknown,
+        opts?: { nothingToWrite?: (c: Record<string, unknown>) => boolean },
+      ) => {
+        if (opts?.nothingToWrite?.(config())) {
+          return SKIP_WRITE;
+        }
+        mutator();
+        return m(config());
+      },
+    );
     expect(
       await cleanAgentChainsOfAccountsNotInStore(new Set([REMOVED, LIVE]), { mutateConfig: mutateConfig as never }),
     ).toBe(0);
@@ -101,6 +117,8 @@ describe("cleanAgentChainsOfAccountsNotInStore", () => {
     const mutateConfig = vi.fn(async () => {
       throw new Error("lock timeout");
     });
-    expect(await cleanAgentChainsOfAccountsNotInStore(new Set([LIVE]), { mutateConfig: mutateConfig as never })).toBe(0);
+    expect(await cleanAgentChainsOfAccountsNotInStore(new Set([LIVE]), { mutateConfig: mutateConfig as never })).toBe(
+      0,
+    );
   });
 });

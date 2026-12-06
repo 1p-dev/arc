@@ -59,7 +59,9 @@ describe("the account-use upgrade notice", () => {
     expect(notify).toHaveBeenCalledTimes(1);
     const message = String((notify.mock.calls[0] as unknown[] | undefined)?.[0]);
     expect(message).toContain("Arc no longer uses D1 (Vendor Off), and 11 routing rules that named it skip it.");
-    expect(message).toContain("11 routing rules and the default order no longer name a vendor-off account, which was removed.");
+    expect(message).toContain(
+      "11 routing rules and the default order no longer name a vendor-off account, which was removed.",
+    );
     expect(current()).toEqual({ version: 1 });
     await announceAccountUse(d);
     expect(notify).toHaveBeenCalledTimes(1);

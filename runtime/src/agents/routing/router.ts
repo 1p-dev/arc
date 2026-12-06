@@ -40,6 +40,7 @@ import {
   resolveActivePoolForContext,
   UNREADABLE_ACTIVE_POOL_ID,
 } from "./active-pool.js";
+import { type ChainAccountFacts, readChainAccountFacts, resetChainAccountFacts } from "./chain-accounts.js";
 import { type ChatRowJudge, chatRowJudge, noteChatNeedsOk, readChatAccountFacts } from "./chat-row-routability.js";
 import { emitRouteEvent } from "./events.js";
 import {
@@ -66,7 +67,6 @@ import {
 } from "./providers.js";
 import { assessModelForRole, isKnownRole } from "./roles.js";
 import { buildRouteDecisionFromRoute, type RouteDecision } from "./route-decision.js";
-import { type ChainAccountFacts, readChainAccountFacts, resetChainAccountFacts } from "./chain-accounts.js";
 import { skippedModelCause, skippedModelsProblem, type SkippedModel } from "./skipped-models.js";
 import {
   flagModelUnavailable,

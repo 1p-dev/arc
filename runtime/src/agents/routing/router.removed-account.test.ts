@@ -135,13 +135,16 @@ describe("a routing entry naming an account off in Arc", () => {
 
     const off = resolveRoute({ cfg: {}, context: {} });
     expect(off.dropped ?? []).toContainEqual({ ref: OFF_ENTRY, reason: "not_used_in_arc" });
-    expect(off.fallbacks).not.toContain("vendor-on/model-y");
+    expect(off.fallbacks).not.toContain(OFF_ENTRY);
     expect(readRoutingTable().default).toEqual({ models: ["anthropic/claude-test-opus", OFF_ENTRY] });
 
-    held.store = { ...held.store, arcUse: { [OFF]: { allowed: true, by: "operator", at: "2026-12-06T18:05:00.000Z" } } };
+    held.store = {
+      ...held.store,
+      arcUse: { [OFF]: { allowed: true, by: "operator", at: "2026-12-06T18:05:00.000Z" } },
+    };
     storeWritten();
     const on = resolveRoute({ cfg: {}, context: {} });
     expect((on.dropped ?? []).some((row) => row.ref === OFF_ENTRY)).toBe(false);
-    expect(on.fallbacks).toContain("vendor-on/model-y");
+    expect(on.fallbacks).toContain(OFF_ENTRY);
   });
 });

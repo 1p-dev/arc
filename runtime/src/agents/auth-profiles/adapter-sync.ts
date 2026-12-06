@@ -55,8 +55,8 @@ import {
   rewriteProfilesInAccountPools,
   rewriteStrategyModelsInAccountPools,
 } from "../routing/pools-store.js";
-import { readRoutingTable, retargetRoutingReferences, type RoutingReferenceRewrite } from "../routing/store.js";
 import { cleanRoutingAfterAccountsRemoved } from "../routing/removed-account-entries.js";
+import { readRoutingTable, retargetRoutingReferences, type RoutingReferenceRewrite } from "../routing/store.js";
 import {
   applySavedChoicesConfigRewrite,
   buildMigratedModelRefPlan,

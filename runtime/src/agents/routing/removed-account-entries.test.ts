@@ -37,7 +37,11 @@ function maiShapedTable() {
         id,
         when: [{ provider: "agent", value: id }],
         use: {
-          models: ["anthropic/claude-opus-5-5[high]", `vendor-off/model-x-xhigh@${REMOVED}[high]`, "openai/gpt-6[high]"],
+          models: [
+            "anthropic/claude-opus-5-5[high]",
+            `vendor-off/model-x-xhigh@${REMOVED}[high]`,
+            "openai/gpt-6[high]",
+          ],
         },
       })),
       { id: "agent-off", when: [{ provider: "agent", value: "off" }], use: { models: [`vendor-on/model-y@${OFF}`] } },
@@ -113,17 +117,21 @@ describe("cleanRoutingOfRemovedAccounts", () => {
     flagModelUnavailable({ modelKey: "openai/gpt-6", reason: "not_in_catalog", catalogSignature: "s" });
     const cleaned = await cleanRoutingOfRemovedAccounts([REMOVED]);
     expect(cleaned?.flagsCleared).toEqual(["vendor-off/model-x-xhigh"]);
-    expect(readUnavailableModels().map((row) => row.modelKey).toSorted()).toEqual([
-      "openai/gpt-6",
-      "vendor-off/model-z",
-    ]);
+    expect(
+      readUnavailableModels()
+        .map((row) => row.modelKey)
+        .toSorted(),
+    ).toEqual(["openai/gpt-6", "vendor-off/model-z"]);
   });
 
   it("never clears an operator's ignore of the same model", async () => {
     writeRoutingTable({ default: { models: [`vendor-off/model-x-xhigh@${REMOVED}`, "openai/gpt-6"] } });
     setModelIgnored("vendor-off/model-x-xhigh", true);
     await cleanRoutingOfRemovedAccounts([REMOVED]);
-    expect(readUnavailableModels()).toContainEqual({ modelKey: "vendor-off/model-x-xhigh", reason: "operator_ignored" });
+    expect(readUnavailableModels()).toContainEqual({
+      modelKey: "vendor-off/model-x-xhigh",
+      reason: "operator_ignored",
+    });
   });
 
   it("leaves a chain empty rather than filling it with anything", async () => {

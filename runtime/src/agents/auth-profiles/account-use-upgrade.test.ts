@@ -16,9 +16,8 @@ vi.mock("../../catalog/curated-models.js", async (importOriginal) => {
   };
 });
 
-const { recordAccountUsesInStore, accountUseUpgradeNotice, providersOfRemovedAccounts } = await import(
-  "./account-use-upgrade.js"
-);
+const { recordAccountUsesInStore, accountUseUpgradeNotice, providersOfRemovedAccounts } =
+  await import("./account-use-upgrade.js");
 const { accountUsableInArc, accountUse } = await import("./account-use.js");
 import type { AuthProfileStore } from "./types.js";
 
@@ -41,7 +40,13 @@ function store(): AuthProfileStore {
         accountKind: "subscription",
         metadata: { displayName: "D1" },
       } as AuthProfileStore["profiles"][string],
-      "vendor-off:node-1": { type: "machine", provider: "vendor-off", nodeId: "node-1", status: "signed-in", statusAt: 1 },
+      "vendor-off:node-1": {
+        type: "machine",
+        provider: "vendor-off",
+        nodeId: "node-1",
+        status: "signed-in",
+        statusAt: 1,
+      },
       "vendor-quiet:plan": { type: "oauth", provider: "vendor-quiet", expires: 0 },
       "vendor-set:key": { type: "api_key", provider: "vendor-off", key: "test-key" }, // secret-scan-ok
     },
@@ -125,7 +130,11 @@ describe("the notice", () => {
       accountUseUpgradeNotice({
         turnedOff: [],
         rulesNamingThem: 0,
-        cleaned: { rules: 11, defaultChain: true, providers: providersOfRemovedAccounts(["vendor-off:via:cliproxy:a2"]) },
+        cleaned: {
+          rules: 11,
+          defaultChain: true,
+          providers: providersOfRemovedAccounts(["vendor-off:via:cliproxy:a2"]),
+        },
       }),
     ).toBe("11 routing rules and the default order no longer name a vendor-off account, which was removed.");
     expect(

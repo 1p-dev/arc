@@ -18,8 +18,8 @@
  * reason come from the store and the provider's catalogue.
  */
 
-import { ACCOUNT_USE_BY_UPGRADE, type AccountUseSetting } from "../../canon/account-use.js";
 import { authProfileDisplayName } from "../../canon/account-name.js";
+import { ACCOUNT_USE_BY_UPGRADE, type AccountUseSetting } from "../../canon/account-use.js";
 import {
   describeProviderAccount,
   providerConsumerLabel,
@@ -140,7 +140,7 @@ export type CleanedRules = {
 
 /** The routing that named someone: "11 routing rules", "11 routing rules and the default order", "the default order". */
 function routingWords(rules: number, defaultChain: boolean): string | undefined {
-  const ruleWords = rules > 0 ? `${plural(rules, "routing rule", "routing rules")}` : undefined;
+  const ruleWords = rules > 0 ? plural(rules, "routing rule", "routing rules") : undefined;
   if (ruleWords && defaultChain) {
     return `${ruleWords} and the default order`;
   }
@@ -174,7 +174,9 @@ export function accountUseUpgradeNotice(params: {
       params.turnedOff.some((account) => account.provider === provider && account.machineSignIns),
     );
     if (onComputers.length > 0) {
-      parts.push(`${joinNames(onComputers)} on your computers ${onComputers.length === 1 ? "isn't" : "aren't"} affected.`);
+      parts.push(
+        `${joinNames(onComputers)} on your computers ${onComputers.length === 1 ? "isn't" : "aren't"} affected.`,
+      );
     }
     parts.push("Turn an account back on in Admin → Accounts, in its account window.");
   }
@@ -183,7 +185,9 @@ export function accountUseUpgradeNotice(params: {
   if (cleaned && cleanedWords) {
     const many = cleaned.rules > 1 || (cleaned.rules === 1 && cleaned.defaultChain === true);
     const named =
-      cleaned.providers.length === 1 ? `a ${cleaned.providers[0]} account` : `accounts of ${joinNames(cleaned.providers)}`;
+      cleaned.providers.length === 1
+        ? `a ${cleaned.providers[0]} account`
+        : `accounts of ${joinNames(cleaned.providers)}`;
     const was = cleaned.providers.length === 1 ? "which was removed" : "which were removed";
     const first = cleanedWords.charAt(0).toUpperCase() + cleanedWords.slice(1);
     parts.push(`${first} no longer ${many ? "name" : "names"} ${named}, ${was}.`);
@@ -229,7 +233,9 @@ export async function recordAccountUsesAtUpgrade(
     }
     return recorded;
   } catch (err) {
-    params.log?.warn(`evt=${ACCOUNT_USE_RECORDED_EVENT}-skipped reason=${err instanceof Error ? err.message : String(err)}`);
+    params.log?.warn(
+      `evt=${ACCOUNT_USE_RECORDED_EVENT}-skipped reason=${err instanceof Error ? err.message : String(err)}`,
+    );
     return undefined;
   }
 }
