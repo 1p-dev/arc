@@ -31,8 +31,11 @@ type RepairWatermark = {
   verifiedBytes: number;
   headerValid: boolean;
   endsWithNewline: boolean;
+  rawSeq: number;
   preCompactionMeta: TranscriptPreCompactionMetadata;
 };
+
+export type RebasableRepairWatermark = RepairWatermark;
 
 const MAX_REPAIR_WATERMARKS = 1024;
 const NEWLINE_BYTE = 0x0a;
@@ -90,6 +93,71 @@ export function resetSessionFileRepairWatermarkForTests(): void {
   resetTranscriptPreCompactionMetadataForTests();
 }
 
+/**
+ * Snapshot an existing clean repair watermark if it matches `expectedSnapshot`
+ * exactly. Used by bounded tail-truncate callers to rebase the watermark across
+ * a verified truncation of a just-appended synthetic tail line.
+ */
+export function captureRepairWatermarkForRebase(
+  sessionFile: string,
+  expectedSnapshot: TranscriptFileSnapshot,
+): RebasableRepairWatermark | undefined {
+  const resolvedPath = path.resolve(sessionFile);
+  const cached = REPAIR_WATERMARKS.get(resolvedPath);
+  if (
+    !cached ||
+    !cached.headerValid ||
+    cached.verifiedBytes !== expectedSnapshot.size ||
+    !sameFileSnapshot(cached.snapshot, expectedSnapshot)
+  ) {
+    return undefined;
+  }
+  return {
+    snapshot: cached.snapshot,
+    verifiedBytes: cached.verifiedBytes,
+    headerValid: cached.headerValid,
+    endsWithNewline: cached.endsWithNewline,
+    rawSeq: cached.rawSeq,
+    preCompactionMeta: clonePreCompactionMetadata(cached.preCompactionMeta),
+  };
+}
+
+/**
+ * Restore a previously captured watermark after a verified bounded tail-truncate
+ * returned the file to `watermark.verifiedBytes` on the same inode.
+ */
+export function restoreRebasedRepairWatermarkAfterTruncate(params: {
+  sessionFile: string;
+  watermark: RebasableRepairWatermark;
+  postTruncateSnapshot: TranscriptFileSnapshot;
+}): void {
+  const { watermark, postTruncateSnapshot } = params;
+  if (
+    !watermark.headerValid ||
+    !sameFileIdentity(watermark.snapshot, postTruncateSnapshot) ||
+    postTruncateSnapshot.size !== watermark.verifiedBytes
+  ) {
+    return;
+  }
+  const resolvedPath = path.resolve(params.sessionFile);
+  const rebased: RepairWatermark = {
+    snapshot: postTruncateSnapshot,
+    verifiedBytes: watermark.verifiedBytes,
+    headerValid: true,
+    endsWithNewline: watermark.endsWithNewline,
+    rawSeq: watermark.rawSeq,
+    preCompactionMeta: clonePreCompactionMetadata(watermark.preCompactionMeta),
+  };
+  setRepairWatermark(resolvedPath, rebased);
+  setTranscriptPreCompactionMetadata(resolvedPath, postTruncateSnapshot, rebased.preCompactionMeta);
+  seedSessionTranscriptSeqFromOffLoopScan({
+    transcriptPath: resolvedPath,
+    rawSeq: rebased.rawSeq,
+    snapshotBefore: postTruncateSnapshot,
+    snapshotAfter: postTruncateSnapshot,
+  });
+}
+
 function isSessionHeader(entry: unknown): entry is { type: string; id: string } {
   if (!entry || typeof entry !== "object") {
     return false;
@@ -117,6 +185,12 @@ async function tryIncrementalWatermarkCheck(
     if (sameFileSnapshot(cached.snapshot, current)) {
       setRepairWatermark(resolvedPath, cached);
       setTranscriptPreCompactionMetadata(resolvedPath, cached.snapshot, cached.preCompactionMeta);
+      seedSessionTranscriptSeqFromOffLoopScan({
+        transcriptPath: resolvedPath,
+        rawSeq: cached.rawSeq,
+        snapshotBefore: cached.snapshot,
+        snapshotAfter: current,
+      });
       return { status: "clean" };
     }
     if (current.size <= cached.verifiedBytes || !cached.endsWithNewline) {
@@ -173,20 +247,31 @@ async function tryIncrementalWatermarkCheck(
   if (!sameFileIdentity(cached.snapshot, scan.snapshotAfter) || scan.snapshotAfter.size < cached.verifiedBytes) {
     return { status: "fallback" };
   }
+  const nextRawSeq = cached.rawSeq + appendedRawSeq;
   setRepairWatermark(resolvedPath, {
     snapshot: scan.snapshotAfter,
     verifiedBytes: scan.snapshotAfter.size,
     headerValid: true,
     endsWithNewline: scan.endsWithNewline,
+    rawSeq: nextRawSeq,
     preCompactionMeta: nextPreCompactionMeta,
   });
   setTranscriptPreCompactionMetadata(resolvedPath, scan.snapshotAfter, nextPreCompactionMeta);
-  advanceSessionTranscriptSeqSeedFromOffLoopAppend({
-    transcriptPath: resolvedPath,
-    fromSnapshot: cached.snapshot,
-    toSnapshot: scan.snapshotAfter,
-    appendedRawSeq,
-  });
+  if (
+    !advanceSessionTranscriptSeqSeedFromOffLoopAppend({
+      transcriptPath: resolvedPath,
+      fromSnapshot: cached.snapshot,
+      toSnapshot: scan.snapshotAfter,
+      appendedRawSeq,
+    })
+  ) {
+    seedSessionTranscriptSeqFromOffLoopScan({
+      transcriptPath: resolvedPath,
+      rawSeq: nextRawSeq,
+      snapshotBefore: scan.snapshotAfter,
+      snapshotAfter: scan.snapshotAfter,
+    });
+  }
   return { status: "clean" };
 }
 
@@ -281,6 +366,7 @@ export async function repairSessionFileIfNeeded(params: {
         verifiedBytes: scan.snapshotAfter.size,
         headerValid: true,
         endsWithNewline: scan.endsWithNewline,
+        rawSeq,
         preCompactionMeta,
       });
       setTranscriptPreCompactionMetadata(resolvedPath, scan.snapshotAfter, preCompactionMeta);
