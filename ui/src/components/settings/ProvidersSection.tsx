@@ -231,6 +231,8 @@ type ProviderInfo = {
   routerDown?: boolean;
   /** Upstream adapter reports this synced account is switched off in its manager. */
   disabledInRouter?: boolean;
+  /** The vendor suspended this account (router or Arc's last call says so); appealUrl is https-only. */
+  suspendedByProvider?: { appealUrl?: string };
   /** Upstream adapter lists zero models for this synced account right now. */
   notServing?: boolean;
   /** Paid extra usage active on this sign-in (D-1204). */
@@ -1825,6 +1827,7 @@ export function ProvidersSection({
     const operatorDisabled = standingOperatorDisable(p);
     const extensionNotInstalled = p.extensionStatus === "extension_not_installed";
     const routerSwitchedOff = !operatorDisabled && !extensionNotInstalled && p.disabledInRouter === true;
+    const suspendedByProvider = !operatorDisabled && !extensionNotInstalled ? (p.suspendedByProvider ?? null) : null;
     const routerNotServing = !operatorDisabled && !extensionNotInstalled && !routerSwitchedOff && p.notServing === true;
     const providerSwitchedOff = p.providerSwitchedOff === true;
     const usageSnap = providerUsage?.providers?.find((snap) => snap.profileId === p.id);
@@ -1849,6 +1852,7 @@ export function ProvidersSection({
       extensionNotInstalled ||
       signedOutAccounts[p.id] ||
       operatorDisabled ||
+      suspendedByProvider ||
       routerSwitchedOff ||
       routerNotServing ||
       providerSwitchedOff
@@ -1864,6 +1868,7 @@ export function ProvidersSection({
     return {
       operatorDisabled,
       extensionNotInstalled,
+      suspendedByProvider,
       routerSwitchedOff,
       routerNotServing,
       providerSwitchedOff,
@@ -1885,6 +1890,7 @@ export function ProvidersSection({
     const {
       operatorDisabled,
       extensionNotInstalled,
+      suspendedByProvider,
       routerSwitchedOff,
       routerNotServing,
       providerSwitchedOff,
@@ -1917,6 +1923,8 @@ export function ProvidersSection({
           operatorDisabled={operatorDisabled}
           extensionNotInstalled={extensionNotInstalled}
           missingExtensionHint={p.missingExtensionHint}
+          suspendedByProvider={suspendedByProvider}
+          providerName={providerName}
           routerSwitchedOff={routerSwitchedOff}
           routerNotServing={routerNotServing}
           routerUnreachable={p.routerDown === true}
@@ -2050,6 +2058,7 @@ export function ProvidersSection({
     const {
       operatorDisabled,
       extensionNotInstalled,
+      suspendedByProvider,
       routerSwitchedOff,
       routerNotServing,
       providerSwitchedOff,
@@ -2091,6 +2100,8 @@ export function ProvidersSection({
           operatorDisabled={operatorDisabled}
           extensionNotInstalled={extensionNotInstalled}
           missingExtensionHint={p.missingExtensionHint}
+          suspendedByProvider={suspendedByProvider}
+          providerName={providerName}
           routerSwitchedOff={routerSwitchedOff}
           routerNotServing={routerNotServing}
           routerUnreachable={p.routerDown === true}
@@ -2135,6 +2146,7 @@ export function ProvidersSection({
       disabling: disablingAccount === p.id,
       onTurnOff: p.source === "profile" ? (ms) => void handleDisableAccount(p, ms) : undefined,
       onTurnBackOn: operatorDisabled ? () => void handleReEnableAccount(p) : undefined,
+      suspendedByProvider,
       signedOut: !extensionNotInstalled && Boolean(signedOutAccounts[p.id]),
       onSignInAgain:
         !extensionNotInstalled && signedOutAccounts[p.id]

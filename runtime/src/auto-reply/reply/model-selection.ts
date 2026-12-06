@@ -474,10 +474,12 @@ export async function createModelSelectionState(params: {
       provider = normalizedStoredOverride.provider;
       model = normalizedStoredOverride.model;
       pinRan = true;
+      const { ensureAuthProfileStore: pinStore } = await import("../../agents/auth-profiles.runtime.js");
       pinnedProfileId = resolveStoredSessionPinProfileId({
         modelOverride: storedOverride.model,
         authProfileOverride: storedOverride.authProfileOverride,
         authProfileOverrideSource: storedOverride.authProfileOverrideSource,
+        store: pinStore(undefined, { allowKeychainPrompt: false }),
       });
     }
   }

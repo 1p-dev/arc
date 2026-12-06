@@ -37,6 +37,7 @@ export type ProviderUsageBalance = {
 export type ProviderIssueReason =
   | "auth"
   | "auth_permanent"
+  | "suspended"
   | "format"
   | "rate_limit"
   | "overloaded"
@@ -59,7 +60,8 @@ export type ProviderIssue = {
     | "wait"
     | "retry"
     | "choose_model"
-    | "review_setup";
+    | "review_setup"
+    | "appeal";
   actionLabel: string;
   detail?: string;
   attention: boolean;

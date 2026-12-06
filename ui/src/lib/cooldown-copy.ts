@@ -13,6 +13,7 @@ export function describeCooldownReason(reason: string): string {
   if (reason === "rate-limit-burst" || reason === "rate-limit") return "rate limited repeatedly";
   if (reason === "weekly-limit") return "weekly usage limit reached";
   if (reason === "model_cooldown" || reason === "model-cooldown") return "model cooling";
+  if (reason === "suspended") return "suspended by the provider";
   if (reason.endsWith("-limit")) return `${reason.slice(0, -"-limit".length)} usage limit reached`;
   return reason;
 }
