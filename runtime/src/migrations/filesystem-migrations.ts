@@ -369,6 +369,10 @@ export function mergeAuthProfileStores(
   if (sourceTombstones) {
     const carriedTombstones: Record<string, any> = {};
     for (const [profileId, tombstone] of Object.entries(sourceTombstones)) {
+      // The source store's own router account at this id outranks its tombstone (T-1206).
+      if (isRouterAccountCredential(source.profiles[profileId])) {
+        continue;
+      }
       if (canonical.profiles[profileId]) {
         if (!Object.hasOwn(canonical.externalCliRemoved ?? {}, profileId)) {
           supersededTombstones.push(profileId);
@@ -389,11 +393,20 @@ export function mergeAuthProfileStores(
     }
   }
   const tombstonedProfileIds = externalCliRemovedProfileIds(canonical);
+  // A router account the source brings in is never removed by a tombstone either, unless canonical holds a
+  // different (non-router) credential there, which the tombstone still governs (T-1206).
+  for (const profileId of tombstonedProfileIds) {
+    const incoming = source.profiles[profileId];
+    const held = canonical.profiles[profileId];
+    if (isRouterAccountCredential(incoming) && (held === undefined || isRouterAccountCredential(held))) {
+      tombstonedProfileIds.delete(profileId);
+    }
+  }
   const tombstonedReferencesRemoved = removeTombstonedProfileReferences(canonical, tombstonedProfileIds);
   changed ||= tombstonedReferencesRemoved;
 
   for (const [profileId, sourceCredential] of Object.entries(source.profiles)) {
-    if (tombstonedProfileIds.has(profileId) && !isRouterAccountCredential(sourceCredential)) {
+    if (tombstonedProfileIds.has(profileId)) {
       continue;
     }
     const canonicalCredential = canonical.profiles[profileId]; // secret-scan-ok: runtime data, not a literal

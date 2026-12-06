@@ -371,6 +371,39 @@ describe("auth profile store migration", () => {
     expect(after.profiles["openai-codex:default"]).toBeUndefined();
   });
 
+  it("merges a router account into a store whose tombstone names its id, keeping its order and usage (T-1206)", () => {
+    const keyRef = { source: "vault", provider: "player-one", id: "item-router-client" };
+    const via = { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix: "a5", ref: "r5", label: "CLIProxyAPI" };
+    const a5 = { type: "api_key", provider: "anthropic", keyRef, accountKind: "subscription", servedModels: ["m"], servedKinds: ["chat"], via };
+    const id = "anthropic:via:cliproxy:a5";
+    const connection = { "cliproxy:default": { type: "api_key", provider: "cliproxy", keyRef } };
+    const sourceExtra = { order: { anthropic: [id] }, usageStats: { [id]: { lastUsed: 5 } } };
+
+    // Shape 1: canonical carries the tombstone, the source brings the router account.
+    const one = mergeAuthProfileStores(
+      authStore(connection, { externalCliRemoved: { [id]: { accountId: "acct-d3", removedAt: 30 } } }),
+      authStore({ [id]: a5 }, sourceExtra),
+    );
+    expect(one.store.profiles[id]).toEqual(a5);
+    expect((one.store as { order?: unknown }).order).toEqual({ anthropic: [id] });
+    expect((one.store as { usageStats?: Record<string, unknown> }).usageStats?.[id]).toEqual({ lastUsed: 5 });
+
+    // Shape 2: the source carries both its own tombstone and the router account.
+    const two = mergeAuthProfileStores(
+      authStore(connection),
+      authStore({ [id]: a5 }, { ...sourceExtra, externalCliRemoved: { [id]: { accountId: "acct-d3", removedAt: 30 } } }),
+    );
+    expect(two.store.profiles[id]).toEqual(a5);
+    expect((two.store as { order?: unknown }).order).toEqual({ anthropic: [id] });
+
+    // Control: a tombstoned direct sign-in in the source is still kept out.
+    const three = mergeAuthProfileStores(
+      authStore(connection, { externalCliRemoved: { "openai-codex:default": { removedAt: 30 } } }),
+      authStore({ "openai-codex:default": { type: "oauth", provider: "openai-codex", expires: 40 } }),
+    );
+    expect(three.store.profiles["openai-codex:default"]).toBeUndefined();
+  });
+
   it("retains a colliding credential under a deterministic recovery id", () => {
     const canonical = authStore({
       "provider:default": { type: "api_key", provider: "provider", key: "canonical-value" },
