@@ -15,10 +15,17 @@ vi.mock("../../catalog/curated-models.js", async (importOriginal) => {
             unattended: false,
             othersUseDefault: "off",
           }
-        : actual.curatedProviderAccount(provider),
+        : provider === "vendor-warn"
+          ? { arcUseWarning: "Its consumer terms limit other apps.", arcUseWarningAppliesTo: "subscription" }
+          : actual.curatedProviderAccount(provider),
+    curatedProviderBillingFacts: (provider: string) =>
+      provider === "vendor-warn"
+        ? { billing: { perToken: true, plan: true }, account: { plan: "oauth" } }
+        : actual.curatedProviderBillingFacts(provider),
   };
 });
 
+const { accountUseOnNeedsConfirm } = await import("../../canon/account-use.js");
 const { accountUse, accountUsableInArc, accountUseRefusal, setAccountUse, writeAccountUse } = await import(
   "./account-use.js"
 );
@@ -125,5 +132,26 @@ describe("an account's use switches, as the store holds them", () => {
     expect(held.arcUse).toEqual({ "someone:key": set });
     expect(held.unattendedUse).toBeUndefined();
     expect(held.othersUse).toBeUndefined();
+  });
+
+  it("a warning scoped to subscriptions reaches sign-ins and router copies, never an API key, and asks nothing", () => {
+    const held: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "vendor-warn:plan": { type: "oauth", provider: "vendor-warn", expires: 0 },
+        "vendor-warn:key": { type: "api_key", provider: "vendor-warn", key: "test-key" }, // secret-scan-ok
+        "vendor-warn:via:cliproxy:a3": {
+          type: "api_key",
+          provider: "vendor-warn",
+          via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix: "a3" },
+          accountKind: "api",
+        } as AuthProfileStore["profiles"][string],
+      },
+    };
+    const plan = accountUse(held, "vendor-warn:plan", "arc");
+    expect(plan).toEqual({ allowed: true, default: "on", warning: "Its consumer terms limit other apps." });
+    expect(accountUseOnNeedsConfirm(plan!)).toBe(false);
+    expect(accountUse(held, "vendor-warn:via:cliproxy:a3", "arc")?.warning).toBe("Its consumer terms limit other apps.");
+    expect(accountUse(held, "vendor-warn:key", "arc")).toEqual({ allowed: true, default: "on" });
   });
 });

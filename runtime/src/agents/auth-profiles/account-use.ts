@@ -24,19 +24,39 @@ import {
 } from "../../canon/account-use.js";
 import type { AccountUseRefusal, AvailabilityContext } from "../../canon/availability-verdict.js";
 import { curatedProviderAccount } from "../../catalog/curated-models.js";
+import { accountKindForCredential } from "../account-plan-predicate.js";
 import { accountAgentUse, carriesAgentUseSwitch } from "./agent-use.js";
 import { updateAuthProfileStoreWithLock } from "./store.js";
 import type { AuthProfileCredential, AuthProfileStore } from "./types.js";
+import { isVirtualAccountCredential } from "./virtual-account-fields.js";
 
 type AccountUseStore = Pick<
   AuthProfileStore,
   "profiles" | "arcUse" | "agentUse" | "unattendedUse" | "othersUse"
 >;
 
-/** What `provider`'s catalogue file says of one switch on its accounts, or undefined when it says nothing. */
+/**
+ * Whether a warning the catalogue scopes to `subscription` reaches this account: a sign-in or plan, by canon
+ * `account-kind.ts`, or a router copy, which reads as a subscription. Unknown (no credential): yes.
+ */
+function warningReachesAccount(provider: string, credential: AuthProfileCredential | undefined): boolean {
+  if (!credential) {
+    return true;
+  }
+  if (isVirtualAccountCredential(credential)) {
+    return true;
+  }
+  return accountKindForCredential(provider, credential) === "subscription";
+}
+
+/**
+ * What `provider`'s catalogue file says of one switch on its accounts, or undefined when it says nothing. With the
+ * account's credential, a warning scoped to subscriptions (`arcUseWarningAppliesTo`) leaves out an API key.
+ */
 export function accountUseProviderFacts(
   provider: string,
   kind: Exclude<AccountUseKind, "agents">,
+  credential?: AuthProfileCredential,
 ): AccountUseProviderFacts | undefined {
   const account = curatedProviderAccount(provider);
   if (!account) {
@@ -46,10 +66,15 @@ export function accountUseProviderFacts(
   let facts: AccountUseProviderFacts;
   if (kind === "arc") {
     const links = account.arcUseWarningLinks;
+    const warning =
+      account.arcUseWarning &&
+      (account.arcUseWarningAppliesTo !== "subscription" || warningReachesAccount(provider, credential))
+        ? account.arcUseWarning
+        : undefined;
     facts = {
       ...(account.arcUseDefault ? { default: account.arcUseDefault } : {}),
-      ...(account.arcUseWarning ? { warning: account.arcUseWarning } : {}),
-      ...(account.arcUseWarning && links ? { warningLinks: { label: links.label, urls: [...links.urls] } } : {}),
+      ...(warning ? { warning } : {}),
+      ...(warning && links ? { warningLinks: { label: links.label, urls: [...links.urls] } } : {}),
     };
   } else if (kind === "unattended") {
     facts = account.unattended === false ? { default: "off" } : {};
@@ -98,7 +123,7 @@ export function accountUse(
     return undefined;
   }
   const setting = store[ACCOUNT_USE_STORE_KEYS[kind]]?.[profileId];
-  const facts = accountUseProviderFacts(entry.provider, kind);
+  const facts = accountUseProviderFacts(entry.provider, kind, entry);
   return resolveAccountUse(kind, { ...(setting ? { setting } : {}), ...(facts ? { provider: facts } : {}) });
 }
 

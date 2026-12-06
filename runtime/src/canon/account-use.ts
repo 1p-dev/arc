@@ -1,7 +1,6 @@
 /**
  * Canon fact: what an account may be used for, switch by switch (Use in Arc, T-1206; Frank, 6 Dec 2026, 16:34 to 17:18:
- * "never used for chat, or by internal routing", "off by default, which has a confirm", "just make sure nobody calls
- * antigravity like that directly").
+ * "never used for chat, or by internal routing", "off by default, which has a confirm").
  *
  * Four switches per account, each recorded with who set it and when (`AccountUseSetting`), each else taking its
  * provider's default:
