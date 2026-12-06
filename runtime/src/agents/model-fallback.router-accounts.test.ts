@@ -158,6 +158,10 @@ describe("runWithModelFallback – non-serving virtual accounts never mask a coo
         [profileA2]: makeVirtualProfile("google-antigravity", "a2", served),
       },
       order: { "google-antigravity": [profileA8, profileA2] },
+      arcUse: {
+        [profileA8]: { allowed: true, by: "operator", at: "2026-12-06T00:00:00Z" },
+        [profileA2]: { allowed: true, by: "operator", at: "2026-12-06T00:00:00Z" },
+      },
       usageStats: {
         // a8: ONLY claude-opus-5-5 is model-cooled; Gemini on a8 is healthy and serving!
         [profileA8]: {
