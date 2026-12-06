@@ -77,20 +77,31 @@ describe("recordAccountUsesInStore", () => {
     expect(held.accountUseSince).toBe(NOW);
   });
 
-  it("keeps unattended work and others' use on for every account that carries them, so nothing running today stops", () => {
+  it("records unattended work on only where the provider's default is off, so nothing running today stops", () => {
     const held = store();
     const recorded = recordAccountUsesInStore(held, NOW);
+    // Every vendor here says `unattended: false`: each account keeps the work it does today, the pay-per-use key too.
     expect(held.unattendedUse?.["vendor-quiet:plan"]).toMatchObject({ allowed: true, by: "upgrade" });
     expect(accountUse(held, "vendor-quiet:plan", "unattended")?.allowed).toBe(true);
-    // The account now off in Arc keeps both too: turned back on, the work it did still runs.
+    expect(held.unattendedUse?.["vendor-set:key"]).toMatchObject({ allowed: true, by: "upgrade" });
+    // The account now off in Arc keeps it too: turned back on, the work it did still runs.
     expect(held.unattendedUse?.["vendor-off:via:cliproxy:a2"]).toMatchObject({ allowed: true, by: "upgrade" });
-    expect(held.othersUse?.["vendor-off:via:cliproxy:a2"]).toMatchObject({ allowed: true, by: "upgrade" });
-    expect(held.othersUse?.["vendor-quiet:plan"]).toMatchObject({ allowed: true, by: "upgrade" });
-    // A sign-in held on a computer carries neither.
+    // A sign-in held on a computer carries none.
     expect(held.unattendedUse?.["vendor-off:node-1"]).toBeUndefined();
-    expect(held.othersUse?.["vendor-off:node-1"]).toBeUndefined();
     expect(recorded?.unattendedRecorded).toBe(3);
-    expect(recorded?.othersRecorded).toBe(3);
+  });
+
+  it("writes nothing where the default is on: no upgrade-written yes an audit could read as consent", () => {
+    const before = store();
+    const held = store();
+    const recorded = recordAccountUsesInStore(held, NOW);
+    // No vendor here defaults others' use off: none is written, and each unset switch reads as it did before.
+    expect(held.othersUse).toBeUndefined();
+    expect(recorded?.othersRecorded).toBe(0);
+    for (const profileId of ["vendor-off:via:cliproxy:a2", "vendor-quiet:plan", "vendor-set:key"]) {
+      expect(accountUse(held, profileId, "others")).toEqual(accountUse(before, profileId, "others"));
+      expect(accountUse(held, profileId, "others")?.allowed).toBe(true);
+    }
   });
 
   it("says a provider that signs in on computers keeps those, asking the provider, not the stored sign-in", () => {

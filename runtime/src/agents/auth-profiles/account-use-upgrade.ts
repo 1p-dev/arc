@@ -2,8 +2,9 @@
  * The upgrade to the account-use switches (Use in Arc, T-1206, plan section 05). Once per store, it records:
  * - "Use in Arc" off (`by: "upgrade"`) for every account whose provider's catalogue default is off and that nobody has
  *   set: from now on Arc never uses it, picked or not;
- * - "Unattended work" and "Other people's use" on (`by: "upgrade"`) for every account that carries them and nobody has
- *   set, so nothing running today stops when a provider's default for either is off;
+ * - "Unattended work" and "Other people's use" on (`by: "upgrade"`) only where the provider's default for that switch is
+ *   off and nobody has set it, so nothing running today stops; where the default is on, nothing is written and the
+ *   unset switch reads as today;
  * and sets `accountUseSince`. Today's places ("only when you pick it") are kept as they are; routing rules naming an
  * account now off are never rewritten (the operator's settings stay theirs): compile skips the entry as
  * `not_used_in_arc`, and turning the account back on restores it.
@@ -100,13 +101,25 @@ export function recordAccountUsesInStore(store: AuthProfileStore, now: number): 
         ...(isMachineSignInProvider(credentialProvider) ? { machineSignIns: true as const } : {}),
       });
     }
+    // Only where the provider's default is off: left unset, work running today would stop. An upgrade-written yes is
+    // never stored where the default is on (an audit would read it as the operator's consent); unset reads as today.
     // Recorded for an account now off too: should it be turned back on, the work it did before still runs.
     const unattended = accountUse(store, profileId, "unattended");
-    if (unattended && !unattended.setting && setAccountUse(store, profileId, "unattended", record(true)).ok) {
+    if (
+      unattended &&
+      !unattended.setting &&
+      unattended.default === "off" &&
+      setAccountUse(store, profileId, "unattended", record(true)).ok
+    ) {
       unattendedRecorded += 1;
     }
     const others = accountUse(store, profileId, "others");
-    if (others && !others.setting && setAccountUse(store, profileId, "others", record(true)).ok) {
+    if (
+      others &&
+      !others.setting &&
+      others.default === "off" &&
+      setAccountUse(store, profileId, "others", record(true)).ok
+    ) {
       othersRecorded += 1;
     }
   }

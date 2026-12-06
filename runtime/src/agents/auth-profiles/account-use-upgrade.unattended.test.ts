@@ -27,7 +27,7 @@ describe("an existing Kimi account after the upgrade", () => {
     expect(accountUse(held, "kimi:default", "unattended")).toMatchObject({ allowed: false, default: "off" });
   });
 
-  it("keeps unattended work and others' use on, recorded by the upgrade", () => {
+  it("keeps unattended work on, recorded by the upgrade; others' use stays unset and allowed", () => {
     const held = store();
     recordAccountUsesInStore(held, NOW);
     expect(held.unattendedUse?.["kimi:default"]).toEqual({
@@ -35,7 +35,9 @@ describe("an existing Kimi account after the upgrade", () => {
       by: "upgrade",
       at: new Date(NOW).toISOString(),
     });
-    expect(held.othersUse?.["kimi:default"]).toMatchObject({ allowed: true, by: "upgrade" });
+    // Others' use defaults on for Kimi: nothing is written, and unset reads as allowed, as before.
+    expect(held.othersUse?.["kimi:default"]).toBeUndefined();
+    expect(accountUse(held, "kimi:default", "others")?.allowed).toBe(true);
     expect(accountUse(held, "kimi:default", "unattended")?.allowed).toBe(true);
   });
 
