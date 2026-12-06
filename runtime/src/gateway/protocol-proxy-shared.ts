@@ -475,10 +475,15 @@ export function recordProxyCall(params: {
   streaming: boolean;
   startedAt: number;
   prompt?: PromptSummary;
+  /** What is known of a failed call: the upstream status and where it went, or the error that stopped it. */
+  failure?: ProxyCallFailure;
 }): void {
   const key = params.apiKey;
   if (!key || !params.resolved) {
     return;
+  }
+  if (params.outcome !== "ok") {
+    logFailedProxyCall(key.id, params.resolved, params.outcome, params.failure);
   }
   const { usage } = params;
   // The ring mirrors what the caller was told it spent, so it uses the same
@@ -514,6 +519,66 @@ export function recordProxyCall(params: {
     }
   } catch (error) {
     log.warn(`raw proxy usage accounting failed for key ${key.id}: ${String(error)}`);
+  }
+}
+
+export type ProxyCallFailure = {
+  status?: number;
+  destination?: string;
+  profileId?: string;
+  error?: unknown;
+};
+
+/**
+ * Why a call failed, in words a log sweep can count: the upstream's status, or the class of the error that stopped it
+ * (a refusal Arc made itself names its code). Never an error's message, which can quote a key or a body.
+ */
+function failureReason(failure: ProxyCallFailure | undefined): string {
+  if (failure?.status !== undefined) {
+    return `upstream_${failure.status}`;
+  }
+  const error = failure?.error as { code?: unknown; reason?: unknown; name?: unknown } | undefined;
+  if (!error || typeof error !== "object") {
+    return "unknown";
+  }
+  const code = typeof error.code === "string" ? error.code : typeof error.reason === "string" ? error.reason : "";
+  const name = typeof error.name === "string" ? error.name : "Error";
+  return code ? `${name}:${code}` : name;
+}
+
+/** Errors Arc raises itself before anything is sent: the call was refused locally, not by an upstream. */
+function refusedLocally(error: unknown): boolean {
+  const name = (error as { name?: unknown } | undefined)?.name;
+  return (
+    name === "OutboundTransportError" ||
+    name === "BoundCredentialDestinationError" ||
+    name === "ProtocolRequestError" ||
+    (error as { cause?: { name?: unknown } } | undefined)?.cause?.name === "BoundCredentialDestinationError"
+  );
+}
+
+/**
+ * One line for every proxy call that did not complete (T-1206): only completed calls were logged, so a failed call,
+ * such as a key refused by the host it reached, left no trace but a row in usage.db with no reason.
+ */
+function logFailedProxyCall(
+  keyId: string,
+  resolved: ProtocolProxyModel,
+  outcome: UsageOutcome,
+  failure: ProxyCallFailure | undefined,
+): void {
+  const profile = failure?.profileId ?? resolved.profileId ?? "-";
+  const destination =
+    failure?.destination ??
+    (failure?.error !== undefined && refusedLocally(failure.error) ? "refused locally" : "-");
+  const line =
+    `raw proxy call failed model=${resolved.id} key=${keyId} outcome=${outcome} profile=${profile} ` +
+    `destination=${destination} reason=${failureReason(failure)}`;
+  // A caller that hung up is routine; anything else is a failure someone may need to explain.
+  if (outcome === "aborted") {
+    log.info(line);
+  } else {
+    log.warn(line);
   }
 }
 
