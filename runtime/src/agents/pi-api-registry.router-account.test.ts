@@ -121,8 +121,12 @@ function stubFetch(): Sent[] {
 
 async function send(profileId: string, apiKey: string): Promise<void> {
   const options = withStreamAuthProfileId({ apiKey } as Record<string, unknown>, profileId);
+  const adapter = getBuiltInApiProvider("anthropic-messages");
+  if (!adapter) {
+    throw new Error("the fixed anthropic-messages adapter is missing");
+  }
   try {
-    const events = getBuiltInApiProvider("anthropic-messages").stream(model, context, options as never);
+    const events = adapter.stream(model, context, options as never);
     // The refusal may come back as an error message; where the request went is what is checked.
     await events.result();
   } catch {
