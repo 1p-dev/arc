@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { relativeWithin } from "../canon/paths.js";
 
 /**
  * Under vitest the bundled plugins dir is the source checkout (bundled-dir.ts),
@@ -74,9 +75,8 @@ function resolveSourceExtensionsRoot(): string {
  */
 function isInSourceExtensionsTree(source: string): boolean {
   const extensionsDir = resolveSourceExtensionsRoot();
-  const resolved = path.resolve(source);
-  const rel = path.relative(extensionsDir, resolved);
-  return rel.length > 0 && !rel.startsWith("..") && !path.isAbsolute(rel);
+  const rel = relativeWithin(extensionsDir, path.resolve(source));
+  return rel !== null && rel.length > 0;
 }
 
 function canonicalBundledSourcePath(source: string): string | undefined {
