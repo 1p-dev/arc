@@ -8,7 +8,7 @@ import { getApiKeyForModel, resolveApiKeyForProvider } from "./model-auth.js";
 // that names an account hands its key out here: simple-completion side jobs and the spoken-reply summary
 // (getApiKeyForModel with the chat's profileId), image understanding (getApiKeyForModel with the media entry's
 // profile), discovery (resolveApiKeyForProvider with each profileId) and an account's Test (getApiKeyForModel with the
-// tested profileId). The refusal sits in resolveApiKeyForProfile, which all of them reach.
+// tested profileId). The refusal sits in resolveApiKeyForProvider's named-account branch, which all of them reach.
 
 const OFF = { allowed: false, by: "operator", at: "2026-12-06T17:00:00.000Z" };
 
@@ -37,13 +37,13 @@ const model = {
 } as unknown as Model<"openai-completions">;
 
 describe("a named account off in Arc gets no key", () => {
-  it("at the credential hand-out, with the verdict's sentence", async () => {
-    await expect(resolveApiKeyForProfile({ store: store(), profileId: "openai:off" })).rejects.toThrow(
-      /is not used in Arc\. Turn it on in its account window\./u,
-    );
-    await expect(resolveApiKeyForProfile({ store: store(), profileId: "openai:on" })).resolves.toMatchObject({
-      apiKey: "test-on",
+  it("is refused where a call names it, not deeper: the profile's own hand-out still serves router reads", async () => {
+    await expect(resolveApiKeyForProfile({ store: store(), profileId: "openai:off" })).resolves.toMatchObject({
+      apiKey: "test-off",
     });
+    await expect(
+      resolveApiKeyForProvider({ provider: "openai", profileId: "openai:off", store: store() }),
+    ).rejects.toThrow(/is not used in Arc\. Turn it on in its account window\./u);
   });
 
   it("through resolveApiKeyForProvider, with or without a kind", async () => {
