@@ -634,5 +634,16 @@ describe("T-1205: Auto mode unified routing, virtual accounts, cooldowns, @profi
     });
     expect(inputs.choices).toEqual([]);
     expect(autoHasRoutableChoice({})).toBe(false);
+
+    // The same store with Use in Arc switched on is offered, so arcUse alone decides the empty list above.
+    saveAuthProfileStore({ ...store, arcUse: { [A8_ID]: ARC_USE_ON } });
+    flushRouterCaches();
+    const optedIn = autoModelInputs({
+      cfg: {},
+      narrowTo: [`google-antigravity/gemini-4-neon-xhigh@${A8_ID}`, "google-antigravity/gemini-4-carbon"],
+    });
+    const optedInModels = optedIn.choices.flatMap((c) => c.rows.map((r) => `${r.provider}/${r.id}`));
+    expect(optedInModels).toContain("google-antigravity/gemini-4-neon-xhigh");
+    expect(autoHasRoutableChoice({})).toBe(true);
   });
 });
