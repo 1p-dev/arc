@@ -13,7 +13,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { accountUsableInArc } from "../auth-profiles/account-use.js";
+import { accountUsableInArc } from "../auth-profiles/account-use-refusal.js";
 import { isAuthSingleStoreEnabled } from "../auth-profiles/paths.js";
 import { ensureAuthProfileStore, getAuthProfileStoreGeneration } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";

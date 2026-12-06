@@ -2,8 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { accountUse } from "./account-use.js";
 import { resetAgentStoreUpgradesForTests, upgradeAgentStoreOnFirstRead } from "./account-use-upgrade.js";
+import { accountUse } from "./account-use.js";
 import { clearRuntimeAuthProfileStoreSnapshots, ensureAuthProfileStore, setUnmarkedAgentStoreHook } from "./store.js";
 import type { AuthProfileStore } from "./types.js";
 
