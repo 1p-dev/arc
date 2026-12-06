@@ -162,14 +162,13 @@ export function resolveStoredSessionPinProfileId(params: {
   if (!authProfile || params.authProfileOverrideSource === "auto") {
     return undefined;
   }
-  if (isVirtualAccountProfileId(authProfile)) {
-    return authProfile;
-  }
+  // The credential decides (T-1206): a direct sign-in stored under a `:via:` id is a direct account,
+  // and a user pin on it is an ordinary pin. The id shape is the answer only with no store to read.
   const cred = params.store?.profiles?.[authProfile];
-  if (cred && isVirtualAccountCredential(cred)) {
-    return authProfile;
+  if (cred) {
+    return isVirtualAccountCredential(cred) ? authProfile : undefined;
   }
-  return undefined;
+  return isVirtualAccountProfileId(authProfile) ? authProfile : undefined;
 }
 
 /**
