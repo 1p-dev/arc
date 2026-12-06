@@ -252,7 +252,6 @@ export async function startDictationSession(
     try {
       await live.connect();
       if (!isStartCurrent()) {
-        live.close();
         throw new Error("Dictation cancelled.");
       }
       store.pendingByConn.delete(params.connId);

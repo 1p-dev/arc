@@ -442,26 +442,30 @@ describe("dictation session lifecycle & spend safety", () => {
       },
     };
 
-    const firstPromise = startDictationSession({ connId: "conn-race", cfg: {}, emit: () => {} }, deps);
-    await new Promise((r) => setTimeout(r, 10));
-    const secondPromise = startDictationSession({ connId: "conn-race", cfg: {}, emit: () => {} }, deps);
-    await new Promise((r) => setTimeout(r, 10));
+    try {
+      const firstPromise = startDictationSession({ connId: "conn-race", cfg: {}, emit: () => {} }, deps);
+      await new Promise((r) => setTimeout(r, 10));
+      const secondPromise = startDictationSession({ connId: "conn-race", cfg: {}, emit: () => {} }, deps);
+      await new Promise((r) => setTimeout(r, 10));
 
-    // Second connects first, then stale first finishes connecting later.
-    resolveSecond();
-    const secondResult = await secondPromise;
-    expect(secondResult.provider).toBe("xai");
-    expect(activeDictationSessionCount()).toBe(1);
+      // Second connects first, then stale first finishes connecting later.
+      resolveSecond();
+      const secondResult = await secondPromise;
+      expect(secondResult.provider).toBe("xai");
+      expect(activeDictationSessionCount()).toBe(1);
 
-    resolveFirst();
-    await expect(firstPromise).rejects.toThrow(/cancelled/i);
-    expect(closeFirst).toHaveBeenCalledTimes(1);
-    expect(closeSecond).not.toHaveBeenCalled();
+      resolveFirst();
+      await expect(firstPromise).rejects.toThrow(/cancelled/i);
+      expect(closeFirst).toHaveBeenCalledTimes(1);
+      expect(closeSecond).not.toHaveBeenCalled();
 
-    // Disconnecting connId closes the second session cleanly, leaving zero orphans.
-    closeDictationSessionsForConn("conn-race");
-    expect(closeSecond).toHaveBeenCalledTimes(1);
-    expect(activeDictationSessionCount()).toBe(0);
+      // Disconnecting connId closes the second session cleanly, leaving zero orphans.
+      closeDictationSessionsForConn("conn-race");
+      expect(closeSecond).toHaveBeenCalledTimes(1);
+      expect(activeDictationSessionCount()).toBe(0);
+    } finally {
+      closeDictationSessionsForConn("conn-race");
+    }
   });
 
   it("drops client-supplied context on voice.dictation.start in this round (P3-1)", async () => {
