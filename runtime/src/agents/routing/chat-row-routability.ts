@@ -21,6 +21,7 @@
  * models (the same contract as `kept-out-providers.ts`).
  */
 
+import { accountUseRefusal } from "../auth-profiles/account-use.js";
 import type { NotRoutableReason } from "../../canon/account-routability.js";
 import { resolveRowRoutability, type RowRoutability } from "../../canon/model-routability.js";
 import { formatErrorMessage } from "../../infra/errors.js";
@@ -161,6 +162,10 @@ export function chatAccountFactsFromStore(store: AuthProfileStore | null, now?: 
       const target = named(row);
       if (target.specified) {
         if (!target.profileId) {
+          return true;
+        }
+        // An account off in Arc fails closed as able to bill, so no allowed model lifts it (Use in Arc, T-1206).
+        if (accountUseRefusal(store, target.profileId)) {
           return true;
         }
         return storedProfileCanBill(store, target.profileId, row.model);

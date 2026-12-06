@@ -15,6 +15,8 @@
  *   5. Billing consent (`accountKind` + `ownerBilling` + `accountYes` / `stepOpenAt`).
  */
 
+import { authProfileDisplayName } from "../../canon/account-name.js";
+import { providerAccountSubject } from "../../canon/provider-account-subject.js";
 import { type AccountKind, accountKindOf } from "../../canon/account-kind.js";
 import {
   type AvailabilityAccountInput,
@@ -435,7 +437,19 @@ function buildAccountInput(params: {
     ...(upstreamStatus ? { upstreamStatus } : {}),
     stats: params.store.usageStats?.[params.profileId],
     operatorDisable: params.store.operatorDisabled?.[params.profileId],
-    ...(useRefusal ? { useRefusal } : {}),
+    ...(useRefusal
+      ? {
+          useRefusal,
+          accountName: providerAccountSubject({
+            profileId: params.profileId,
+            provider: cred.provider,
+            accountName: authProfileDisplayName(cred),
+            ...(typeof (cred as { email?: unknown }).email === "string"
+              ? { email: (cred as { email: string }).email }
+              : {}),
+          }),
+        }
+      : {}),
     ...(params.agentDisable ? { agentDisable: params.agentDisable } : {}),
     ...(credentialExpiresAt !== undefined ? { credentialExpiresAt } : {}),
     ...(modelCooldown ? { modelCooldownUntil: modelCooldown.until } : {}),

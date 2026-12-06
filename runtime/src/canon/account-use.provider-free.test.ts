@@ -13,6 +13,7 @@ const FEATURE_FILES = [
   "runtime/src/agents/auth-profiles/account-use.ts",
   "runtime/src/gateway/server-methods/providers-account-use.ts",
   "runtime/src/gateway/server-methods/onboard-account-use.ts",
+  "runtime/src/agents/tools/providers-account-use.ts",
 ];
 
 const PROVIDER_WORDS = /antigravity|kimi|google|gemini|claude|anthropic|codex|openai|chatgpt|copilot|github|grok|xai/i;
