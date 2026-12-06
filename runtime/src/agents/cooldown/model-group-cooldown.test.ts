@@ -3,6 +3,8 @@ import type { ProviderUsageSnapshot, UsageWindow } from "../../infra/provider-us
 import * as storeModule from "../auth-profiles/store.js";
 import type { AuthProfileStore, ProfileUsageStats } from "../auth-profiles/types.js";
 import { __testing as usageTesting } from "../auth-profiles/usage.js";
+import { evaluateAvailability, type EvaluateAvailabilityDeps } from "../availability/evaluate.js";
+import type { AccountPool } from "../routing/pools-store.js";
 import { applyProviderCooldownOnFailure } from "./evaluate.js";
 import { type CooldownEvent, setCooldownEventSink } from "./events.js";
 import { reconcileProviderUsageCooldowns } from "./reconcile.js";
@@ -215,5 +217,55 @@ describe("a spent model group never benches the account at failure time", () => 
     // Until the earliest group recovers: Claude's week (Gemini's lasts to its own week's reset).
     expect(store.usageStats?.[D1]?.usageCooldownUntil).toBe(CLAUDE_WEEK_RESET);
     expect(store.usageStats?.[D1]?.usageCooldownReason).toBe("weekly-limit");
+  });
+});
+
+describe("why routing takes or skips D1 (the shared availability verdict, Default and named pools alike)", () => {
+  const pools: AccountPool[] = [
+    { id: "default", name: "Default Pool", isDefault: true, accountOrder: [D1], strategy: { kind: "inherit" } },
+    { id: "work", name: "Work", isDefault: false, accountOrder: [D1], strategy: { kind: "inherit" } },
+  ];
+
+  function verdictFor(store: AuthProfileStore, pool: AccountPool, model: string) {
+    const deps: EvaluateAvailabilityDeps = {
+      store,
+      providers: [],
+      readPool: (id) => pools.find((candidate) => candidate.id === id),
+      readLegacyProviderOrder: () => [],
+      ignoredModelKeys: new Set(),
+      modelSwitches: { allowed: [], blocked: [], off: [] },
+      getAdapter: () => ({ connectionHealth: () => ({ healthy: true }) }),
+      now: () => READ_AT,
+    };
+    return evaluateAvailability(
+      {
+        kind: "chat",
+        modelRef: { provider: "google-antigravity", model },
+        poolId: pool.id,
+        caller: "automatic",
+        now: READ_AT,
+      },
+      deps,
+    );
+  }
+
+  it("skips every D1 model on the stale hold, then routes Gemini and still skips Opus once the meter is read", async () => {
+    const store = d1Store(D1_RECORD);
+    for (const pool of pools) {
+      expect(verdictFor(store, pool, "gemini-4-neon-xhigh").reason).toBe("cooldown_account");
+      expect(verdictFor(store, pool, "claude-opus-5-5").reason).toBe("cooldown_account");
+    }
+
+    await reconcileProviderUsageCooldowns({ updatedAt: READ_AT, providers: [d1Snapshot(D1_WINDOWS)] }, READ_AT);
+
+    for (const pool of pools) {
+      const gemini = verdictFor(store, pool, "gemini-4-neon-xhigh");
+      expect(gemini.reason).toBe("ready");
+      expect(gemini.automatic).toBe(true);
+      expect(gemini.readyProfiles).toEqual([D1]);
+      const opus = verdictFor(store, pool, "claude-opus-5-5");
+      expect(opus.reason).toBe("cooldown_account_model");
+      expect(opus.automatic).toBe(false);
+    }
   });
 });
