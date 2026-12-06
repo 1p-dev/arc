@@ -27,6 +27,7 @@ export function buildXaiSttUrl(params: {
         .replace(/^https:\/\//i, "wss://")
         .replace(/^http:\/\//i, "ws://")
         .replace(/\/+$/, "")
+        .replace(/\/v1$/i, "")
     : DEFAULT_XAI_STT_WS_URL;
   const url = new URL(base.endsWith("/stt") ? base : `${base}/v1/stt`);
   url.searchParams.set("model", params.model);

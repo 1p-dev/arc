@@ -40,19 +40,10 @@ describe("dictation routing & account rules", () => {
       { cfg: {} },
       {
         connectedProviders: () => ["xai", "openai"],
-        callListeningOrder: () => ({
-          kind: "call-listening",
-          candidates: [
-            { key: "xai/grok-voice-transcribe-2.0", provider: "xai", tier: 0 },
-            { key: "openai/gpt-transcribe", provider: "openai", tier: 0 },
-          ],
-          routable: [
-            { row: { key: "xai/grok-voice-transcribe-2.0", provider: "xai", tier: 0 }, decidedBy: "allowed" },
-            { row: { key: "openai/gpt-transcribe", provider: "openai", tier: 0 }, decidedBy: "account" },
-          ],
-          notRoutable: [],
-          passedOver: [],
-        } as unknown as ReturnType<NonNullable<Parameters<typeof resolveDictationRoutePlan>[1]>["callListeningOrder"] & ((...args: never[]) => never)>),
+        resolveListeningCandidates: () => [
+          { provider: "xai", model: "grok-voice-transcribe-2.0", allowed: true },
+          { provider: "openai", model: "gpt-transcribe", allowed: false },
+        ],
         resolveCallConnections: async ({ sttProvider }) => ({
           stt: {
             provider: sttProvider!,
@@ -77,13 +68,7 @@ describe("dictation routing & account rules", () => {
       { cfg: {} },
       {
         connectedProviders: () => ["elevenlabs"],
-        callListeningOrder: () => ({
-          kind: "call-listening",
-          candidates: [],
-          routable: [],
-          notRoutable: [],
-          passedOver: [],
-        } as unknown as ReturnType<NonNullable<Parameters<typeof resolveDictationRoutePlan>[1]>["callListeningOrder"] & ((...args: never[]) => never)>),
+        resolveListeningCandidates: () => [],
         resolveTranscriptionChain: () => [{ provider: "player-one-voice", model: "whisper-large-v3-turbo" }],
       },
     );
@@ -96,11 +81,13 @@ describe("dictation routing & account rules", () => {
 describe("live STT provider adapters", () => {
   it("builds xAI URL with keyterm seam and parses interim/final payloads", async () => {
     const url = buildXaiSttUrl({
+      baseUrl: "https://api.x.ai/v1",
       model: "grok-voice-transcribe-2.0",
       sampleRate: 16_000,
       language: "en",
       keyterms: ["Player One", "Fold"],
     });
+    expect(url.startsWith("wss://api.x.ai/v1/stt?")).toBe(true);
     expect(url).toContain("model=grok-voice-transcribe-2.0");
     expect(url).toContain("interim_results=true");
     expect(url).toContain("keyterm=Player+One");
@@ -190,7 +177,12 @@ describe("live STT provider adapters", () => {
   });
 
   it("builds ElevenLabs realtime URL, omits keyterms when absent, and parses partial/committed", async () => {
-    const url = buildElevenLabsSttUrl({ model: "scribe_v2_realtime", language: "en" });
+    const url = buildElevenLabsSttUrl({
+      baseUrl: "https://api.elevenlabs.io/v1",
+      model: "scribe_v2_realtime",
+      language: "en",
+    });
+    expect(url.startsWith("wss://api.elevenlabs.io/v1/speech-to-text/realtime?")).toBe(true);
     expect(url).toContain("model_id=scribe_v2_realtime");
     expect(url).toContain("language_code=en");
     expect(url).toContain("tag_audio_events=false");
@@ -239,13 +231,7 @@ describe("dictation session lifecycle & spend safety", () => {
         resolveLanguage: () => "en",
         routing: {
           connectedProviders: () => [],
-          callListeningOrder: () => ({
-            kind: "call-listening",
-            candidates: [],
-            routable: [],
-            notRoutable: [],
-            passedOver: [],
-          } as unknown as ReturnType<NonNullable<Parameters<typeof resolveDictationRoutePlan>[1]>["callListeningOrder"] & ((...args: never[]) => never)>),
+          resolveListeningCandidates: () => [],
           resolveTranscriptionChain: () => [{ provider: "player-one-voice", model: "whisper-large-v3-turbo" }],
         },
       },
@@ -307,13 +293,9 @@ describe("dictation session lifecycle & spend safety", () => {
         maxDurationMs: 60,
         routing: {
           connectedProviders: () => ["xai"],
-          callListeningOrder: () => ({
-            kind: "call-listening",
-            candidates: [{ key: "xai/grok-voice-transcribe-2.0", provider: "xai", tier: 0 }],
-            routable: [{ row: { key: "xai/grok-voice-transcribe-2.0", provider: "xai", tier: 0 }, decidedBy: "allowed" }],
-            notRoutable: [],
-            passedOver: [],
-          } as unknown as ReturnType<NonNullable<Parameters<typeof resolveDictationRoutePlan>[1]>["callListeningOrder"] & ((...args: never[]) => never)>),
+          resolveListeningCandidates: () => [
+            { provider: "xai", model: "grok-voice-transcribe-2.0", allowed: true },
+          ],
           resolveCallConnections: async () => ({
             stt: { provider: "xai", apiKey: "k", profileId: "xai:default" }, // secret-scan-ok: unit-test dummy
           }),
@@ -347,13 +329,9 @@ describe("dictation session lifecycle & spend safety", () => {
         createLiveSession: makeFakeLive,
         routing: {
           connectedProviders: () => ["xai"],
-          callListeningOrder: () => ({
-            kind: "call-listening",
-            candidates: [{ key: "xai/grok-voice-transcribe-2.0", provider: "xai", tier: 0 }],
-            routable: [{ row: { key: "xai/grok-voice-transcribe-2.0", provider: "xai", tier: 0 }, decidedBy: "allowed" }],
-            notRoutable: [],
-            passedOver: [],
-          } as unknown as ReturnType<NonNullable<Parameters<typeof resolveDictationRoutePlan>[1]>["callListeningOrder"] & ((...args: never[]) => never)>),
+          resolveListeningCandidates: () => [
+            { provider: "xai", model: "grok-voice-transcribe-2.0", allowed: true },
+          ],
           resolveCallConnections: async () => ({
             stt: { provider: "xai", apiKey: "k", profileId: "xai:default" }, // secret-scan-ok: unit-test dummy
           }),

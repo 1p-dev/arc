@@ -25,6 +25,7 @@ export function buildElevenLabsSttUrl(params: {
         .replace(/^https:\/\//i, "wss://")
         .replace(/^http:\/\//i, "ws://")
         .replace(/\/+$/, "")
+        .replace(/\/v1$/i, "")
     : DEFAULT_ELEVENLABS_HOST;
   const url = new URL(`${host}/v1/speech-to-text/realtime`);
   url.searchParams.set("model_id", params.model);

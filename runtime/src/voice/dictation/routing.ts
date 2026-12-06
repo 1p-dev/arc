@@ -3,8 +3,8 @@
  *
  * Account rule (D-1206 + lead review gate):
  * - Live dictation uses ONLY providers in the operator's Listening on calls
- *   routable order (`callListeningKindOrder`), never picking a paid live
- *   transcriber automatically outside that list.
+ *   routable order (resolved through `src/voice/resolver/call-listening.ts`),
+ *   never picking a paid live transcriber automatically outside that list.
  * - Each candidate resolves through `resolveVoiceCallConnections` with
  *   `liveCallUse(true, allowed)`, which enforces both the account's live-voice
  *   permission and `liveCallEndpointRefusal`.
@@ -18,13 +18,16 @@
 import { connectionProviderName } from "../../agents/providers/provider-access-message.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { RECORDING_TRANSCRIBER_REFUSAL, type RecordingTranscriber } from "../../media-understanding/recording-transcriber.js";
-import { callListeningKindOrder } from "../call-listening-kind.js";
 import {
   connectedVoiceProviders,
   liveCallUse,
   resolveVoiceCallConnections,
   type VoiceConnection,
 } from "../connection.js";
+import {
+  resolveDictationListeningCandidates,
+  type DictationListeningCandidate,
+} from "../resolver/call-listening.js";
 import { transcriptionChain } from "../resolver/transcription.js";
 
 export interface LiveDictationCandidate {
@@ -43,7 +46,10 @@ export interface DictationRoutePlan {
 }
 
 export interface DictationRoutingDeps {
-  callListeningOrder?: typeof callListeningKindOrder;
+  resolveListeningCandidates?: (
+    connected: readonly string[],
+    cfg: PlayerOneConfig | undefined,
+  ) => DictationListeningCandidate[];
   connectedProviders?: typeof connectedVoiceProviders;
   resolveCallConnections?: typeof resolveVoiceCallConnections;
   resolveTranscriptionChain?: typeof transcriptionChain;
@@ -82,24 +88,19 @@ export async function resolveDictationRoutePlan(
   params: { cfg: PlayerOneConfig; agentId?: string },
   deps: DictationRoutingDeps = {},
 ): Promise<DictationRoutePlan> {
-  const getOrder = deps.callListeningOrder ?? callListeningKindOrder;
+  const getCandidates = deps.resolveListeningCandidates ?? resolveDictationListeningCandidates;
   const getConnected = deps.connectedProviders ?? connectedVoiceProviders;
   const resolveConnections = deps.resolveCallConnections ?? resolveVoiceCallConnections;
   const getTranscriptionChain = deps.resolveTranscriptionChain ?? transcriptionChain;
 
   const connected = getConnected({ cfg: params.cfg });
-  const order = getOrder({ cfg: params.cfg, connected });
+  const orderedCandidates = getCandidates(connected, params.cfg);
 
   const liveCandidates: LiveDictationCandidate[] = [];
   const liveRefusals: string[] = [];
 
-  for (const row of order.candidates) {
-    const provider = row.provider;
-    const model = row.key.slice(provider.length + 1);
-    if (!model) {
-      continue;
-    }
-    const allowed = order.routable.some((state) => state.row.key === row.key && state.decidedBy === "allowed");
+  for (const row of orderedCandidates) {
+    const { provider, model, allowed } = row;
     try {
       const connections = await resolveConnections({
         sttProvider: provider,
