@@ -10,7 +10,11 @@ import {
   isHardPoolFenceId,
   readAccountPool,
 } from "../routing/pools-store.js";
-import { evaluateStoredCredentialEligibility, type AuthCredentialReasonCode } from "./credential-state.js";
+import {
+  evaluateStoredCredentialEligibility,
+  isManagedInfrastructureCredential,
+  type AuthCredentialReasonCode,
+} from "./credential-state.js";
 import { isAbsentDirectSubscriptionProfile, isCredentialExtensionInstalled } from "./extension-ready.js";
 import { getActiveModelCooldown, isProfileModelInCooldown } from "./model-cooldowns.js";
 import { dedupeProfileIds, listProfilesForProvider } from "./profiles.js";
@@ -120,6 +124,8 @@ export type AuthProfileOrderParams = {
   poolId?: string;
   /** Optional clock override for deterministic cooldown checks. */
   now?: number;
+  /** Exclude platform-managed infrastructure credentials (always enforced when `routableFor === "chat"`). */
+  excludeManagedInfrastructure?: boolean;
 };
 
 /** True when a virtual account's parent router connection is currently in an unreachable hold (20 s backoff). */
@@ -250,9 +256,15 @@ export function resolveAuthProfileOrderForUse(params: AuthProfileOrderParams): {
 function usableAccountsOutside(params: AuthProfileOrderParams, full: readonly string[]): string[] {
   const now = params.now ?? Date.now();
   const listed = new Set(full);
+  const excludeManaged = params.excludeManagedInfrastructure === true || params.routableFor === "chat";
   const usable = listProfilesForProvider(params.store, params.provider).filter(
     (profileId) =>
       !listed.has(profileId) &&
+      !(
+        excludeManaged &&
+        params.store.profiles?.[profileId] &&
+        isManagedInfrastructureCredential(params.store.profiles[profileId])
+      ) &&
       !isOperatorDisableActive(params.store.operatorDisabled?.[profileId], now) &&
       resolveAuthProfileEligibility({
         cfg: params.cfg,
@@ -349,9 +361,13 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
         .filter(([, profile]) => normalizeProviderIdForAuth(profile.provider) === providerAuthKey)
         .map(([profileId]) => profileId)
     : [];
-  const managedInfrastructureFallbacks = listProfilesForProvider(store, provider).filter((profileId) =>
-    store.profiles[profileId]?.metadata?.vaultManaged?.startsWith("managed-infrastructure-"),
-  );
+  const excludeManaged = params.excludeManagedInfrastructure === true || params.routableFor === "chat";
+  const managedInfrastructureFallbacks = excludeManaged
+    ? []
+    : listProfilesForProvider(store, provider).filter((profileId) => {
+        const cred = store.profiles[profileId];
+        return Boolean(cred) && isManagedInfrastructureCredential(cred);
+      });
   // Managed infrastructure credentials used to sit behind the profile set as
   // an ENV fallback. Keep that availability contract even when an operator has
   // an explicit profile list, while preserving their chosen profiles first.
@@ -394,6 +410,12 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
   }
   if (allowedSet) {
     filtered = filtered.filter((id) => allowedSet.has(id));
+  }
+  if (excludeManaged) {
+    filtered = filtered.filter((id) => {
+      const cred = store.profiles?.[id];
+      return !cred || !isManagedInfrastructureCredential(cred);
+    });
   }
   if (
     pinsAbsentDirectSubscription({

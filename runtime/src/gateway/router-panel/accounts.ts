@@ -20,7 +20,13 @@ import type {
   RouterUpstream,
   RouterUpstreamAccount,
 } from "../../agents/providers/router-provider.types.js";
-import { getAdapterSnapshots, type VirtualAccountSnapshot } from "../../agents/providers/virtual-account-adapter.js";
+import {
+  getAdapterSnapshots,
+  getAdapterSyncRefusals,
+  virtualAccountProfileId,
+  type AdapterSyncRefusalRecord,
+  type VirtualAccountSnapshot,
+} from "../../agents/providers/virtual-account-adapter.js";
 import { USAGE_EVENT_RETENTION_DAYS } from "../usage-db/schema.js";
 import { readRouterAccountUsage, type RouterAccountUsage } from "../usage-db/store.js";
 
@@ -39,6 +45,11 @@ export type RouterAccountView = RouterUpstreamAccount & {
    * lists no plain models for it, so nothing tells whether it already has a name and Arc leaves it alone.
    */
   nameState?: "unnamed" | "unknown";
+  /**
+   * True when adapter sync refused this router account (`hand-made-profile`) because a direct sign-in holds its
+   * profile id; the router's own login sits unused.
+   */
+  heldByDirectSignIn?: true;
 };
 
 export type RouterUpstreamAccountsView = Omit<RouterUpstream, "accounts" | "models"> & {
@@ -58,6 +69,7 @@ export type RouterAccountsDeps = {
   getDerived?: (provider: string) => readonly RouterDerivedAccount[];
   getView?: (provider: string) => RouterManagementView | undefined;
   getSnapshots?: (provider: string) => readonly VirtualAccountSnapshot[] | undefined;
+  getRefusals?: (provider: string) => readonly AdapterSyncRefusalRecord[] | undefined;
   readUsage?: typeof readRouterAccountUsage;
   now?: () => number;
 };
@@ -208,8 +220,22 @@ export function readRouterAccounts(provider: string, deps: RouterAccountsDeps = 
     // Without the list, no account reads as named: the panel shows every one as not named yet.
   }
   const nameStates = new Map<string, "named" | "unnamed" | "unknown">();
+  const snapshotByRef = new Map<string, VirtualAccountSnapshot>();
   for (const snap of snapshots ?? []) {
+    snapshotByRef.set(snap.ref, snap);
     nameStates.set(snap.ref, snapshotAccountNameState(snap));
+  }
+  const refusals = (deps.getRefusals ?? getAdapterSyncRefusals)(provider) ?? [];
+  const heldRefs = new Set<string>();
+  const heldProfileIds = new Set<string>();
+  for (const refusal of refusals) {
+    if (refusal.reason !== "hand-made-profile") {
+      continue;
+    }
+    if (refusal.ref) {
+      heldRefs.add(refusal.ref);
+    }
+    heldProfileIds.add(refusal.profileId);
   }
   for (const account of deps.getView?.(provider)?.accounts ?? []) {
     if (!nameStates.has(account.ref)) {
@@ -231,13 +257,23 @@ export function readRouterAccounts(provider: string, deps: RouterAccountsDeps = 
       accounts: accounts.map((account) => {
         const served = usage.get(account.ref);
         const profileId = derivedByRef.get(account.ref);
-        const state = profileId ? undefined : nameStates.get(account.ref);
+        const snap = snapshotByRef.get(account.ref);
+        const expectedProfileId = snap?.prefix
+          ? virtualAccountProfileId(snap.provider, provider, snap.prefix)
+          : undefined;
+        const heldByDirectSignIn =
+          !profileId &&
+          (heldRefs.has(account.ref) || (expectedProfileId !== undefined && heldProfileIds.has(expectedProfileId)))
+            ? (true as const)
+            : undefined;
+        const state = profileId || heldByDirectSignIn ? undefined : nameStates.get(account.ref);
         const nameState = state === "unnamed" ? "unnamed" : state ? "unknown" : undefined;
         return {
           ...account,
           ...(served ? { usage: served } : {}),
           ...(profileId ? { profileId } : {}),
           ...(nameState ? { nameState } : {}),
+          ...(heldByDirectSignIn ? { heldByDirectSignIn } : {}),
         };
       }),
     })),
