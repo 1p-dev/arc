@@ -208,7 +208,7 @@ describe("Slice 6C — metadata-driven header chips & absent-extension hiding", 
           email: "codex@example.com",
           fetchedAt: 0,
           extensionStatus: "extension_not_installed",
-          missingExtensionHint: "ChatGPT extension is not installed",
+          missingExtensionHint: "ChatGPT extension is not installed.",
         },
         "anthropic:default": {
           provider: "anthropic",
@@ -280,7 +280,7 @@ describe("Slice 6D — graceful absence UI, availability verdicts & static brand
       <AccountStatusBadge
         profileId="openai-codex:default"
         extensionNotInstalled
-        missingExtensionHint="ChatGPT extension is not installed"
+        missingExtensionHint="ChatGPT extension is not installed."
         signedOut
         formatRemaining={() => "5m"}
       />,
@@ -290,7 +290,7 @@ describe("Slice 6D — graceful absence UI, availability verdicts & static brand
     expect(badge).toBeTruthy();
     expect(screen.queryByText("Signed out")).toBeNull();
     expect(badge.closest("[data-extension-not-installed]")?.getAttribute("title")).toBe(
-      "ChatGPT extension is not installed",
+      "ChatGPT extension is not installed.",
     );
   });
 

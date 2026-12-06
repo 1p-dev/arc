@@ -143,7 +143,7 @@ describe("onboard.status: manifest-driven extension status & UI metadata (Step 4
     const oauthRow = withoutSub.providers.find((row) => row.id === "anthropic:default");
     const apiRow = withoutSub.providers.find((row) => row.id === "anthropic:api-key");
     expect(oauthRow?.extensionStatus).toBe("extension_not_installed");
-    expect(oauthRow?.missingExtensionHint).toBe("Claude subscription extension is not installed");
+    expect(oauthRow?.missingExtensionHint).toBe("Claude subscription extension is not installed.");
     expect(oauthRow?.missingExtensionHint).not.toContain("anthropic:default");
     expect(oauthRow?.headerChipMode).toBe("none");
     expect(oauthRow?.providerDisplay).toEqual({
@@ -201,7 +201,7 @@ describe("onboard.status: manifest-driven extension status & UI metadata (Step 4
     });
     const viaRowAbsent = cliproxyUnmounted.providers.find((row) => row.id === "anthropic:via:cliproxy:a1");
     expect(viaRowAbsent?.extensionStatus).toBe("extension_not_installed");
-    expect(viaRowAbsent?.missingExtensionHint).toBe("CLIProxyAPI extension is not installed");
+    expect(viaRowAbsent?.missingExtensionHint).toBe("CLIProxyAPI extension is not installed.");
     expect(viaRowAbsent?.missingExtensionHint).not.toContain("via:cliproxy:a1");
   });
 
@@ -223,7 +223,7 @@ describe("onboard.status: manifest-driven extension status & UI metadata (Step 4
     expect(status.providers.find((row) => row.id === "env:ANTHROPIC_API_KEY")).toBeUndefined();
     const codexRow = status.providers.find((row) => row.id === "openai-codex:default");
     expect(codexRow?.extensionStatus).toBe("extension_not_installed");
-    expect(codexRow?.missingExtensionHint).toBe("ChatGPT subscription extension is not installed");
+    expect(codexRow?.missingExtensionHint).toBe("ChatGPT subscription extension is not installed.");
   });
 
   it("derives keyless config providers from manifest providerCatalogWithoutAuth and skips keyless curated entries without a hardcoded list", () => {
