@@ -444,6 +444,7 @@ describe("dictation session lifecycle & spend safety", () => {
         resolveLanguage: () => "en",
         createLiveSession: makeFakeLive,
         maxDurationMs: 60,
+        stopFlushTimeoutMs: 20,
         routing: {
           connectedProviders: () => ["xai"],
           resolveListeningCandidates: () => [
@@ -466,8 +467,8 @@ describe("dictation session lifecycle & spend safety", () => {
 
     captured.callbacks?.onInterim("half spoken");
 
-    // Wait for the 60 ms hard max-duration cap to fire.
-    await new Promise((r) => setTimeout(r, 90));
+    // Wait for the 60 ms hard max-duration cap + 20 ms flush window to fire.
+    await new Promise((r) => setTimeout(r, 120));
     expect(commitSpy).toHaveBeenCalledTimes(1);
     expect(closeSpy).toHaveBeenCalledTimes(1);
     expect(events).toContainEqual({ dictationId: started.dictationId, kind: "closed", reason: "max_duration" });
