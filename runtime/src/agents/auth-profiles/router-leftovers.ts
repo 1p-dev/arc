@@ -38,8 +38,8 @@ import { isRoutingStoreReadable, readRoutingTable, retargetRoutingReferences } f
 import { removeProfileReferencesFromConfig } from "./config-profile-references.js";
 import { shouldSkipGlobalStoresInVitest } from "./migrate-saved-choices.js";
 import { hasLegacyRouterDerivedProfiles } from "./migrate-virtual-accounts.js";
-import { getAuthStoreLoadError, loadAuthProfileStore } from "./store.js";
 import { isAuthSingleStoreEnabled } from "./paths.js";
+import { getAuthStoreLoadError, loadAuthProfileStore } from "./store.js";
 import type { AuthProfileStore } from "./types.js";
 import { isVirtualAccountCredential } from "./virtual-account-fields.js";
 
