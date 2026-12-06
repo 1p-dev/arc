@@ -89,16 +89,21 @@ export function prepareModelForSimpleCompletion<TApi extends Api>(params: {
         : undefined;
     const targetKey = delegatedCanonicalRef ?? (anthropicTarget ? "direct" : "passthrough");
     const api = resolveAnthropicShapedApi(model.provider, model.baseUrl, level, targetKey);
-    const base: StreamFn =
-      model.provider === "anthropic-vertex" ? createAnthropicVertexStreamFnForModel(model) : streamSimple;
+    const onVertex = model.provider === "anthropic-vertex";
+    const base: StreamFn = onVertex ? createAnthropicVertexStreamFnForModel(model) : streamSimple;
     const shaped = createAnthropicEffortWrapper(
       base,
       level,
       delegatedCanonicalRef ? { canonicalRef: delegatedCanonicalRef } : anthropicTarget ? undefined : { cfg: {} },
     );
     // The shaper reads the row's own api; the registration's name is only the route here. A sign-in
-    // credential takes the client version the catalogue asks for with this model.
-    ensureCustomApiRegistered(api, (routed, context, options) => {
+    // credential takes the client version the catalogue asks for with this model. Off Vertex the
+    // shaped request goes on through the registry's own anthropic-messages stream, so a router
+    // account's transport is prepared for that wire (custom-api-wire.ts); Vertex's stream calls its
+    // host itself and names no wire, so a router account on it still fails closed.
+    ensureCustomApiRegistered(
+      api,
+      (routed, context, options) => {
       const forward = options?.apiKey
         ? resolveProviderMessagesForward({
             provider: routed.provider,
@@ -113,8 +118,10 @@ export function prepareModelForSimpleCompletion<TApi extends Api>(params: {
           credential: options?.apiKey, // secret-scan-ok: handed to provider hook, never logged
           headers: options?.headers,
         }) ?? options?.headers;
-      return shaped({ ...routed, api: "anthropic-messages" } as typeof routed, context, { ...options, headers });
-    });
+        return shaped({ ...routed, api: "anthropic-messages" } as typeof routed, context, { ...options, headers });
+      },
+      onVertex ? undefined : { handsOnTo: "anthropic-messages" },
+    );
     return { ...model, api };
   }
   if (model.api === "ollama") {
@@ -146,8 +153,10 @@ export function prepareModelForSimpleCompletion<TApi extends Api>(params: {
     const level = thinking ?? "off";
     const api = resolveBedrockShapedApi(model.provider, model.baseUrl, level);
     const shaped = createBedrockRequestShapeWrapper(streamSimple, level);
-    ensureCustomApiRegistered(api, (routed, context, options) =>
-      shaped({ ...routed, api: BEDROCK_CONVERSE_API } as typeof routed, context, options),
+    ensureCustomApiRegistered(
+      api,
+      (routed, context, options) => shaped({ ...routed, api: BEDROCK_CONVERSE_API } as typeof routed, context, options),
+      { handsOnTo: BEDROCK_CONVERSE_API },
     );
     return { ...model, api };
   }
