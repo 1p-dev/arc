@@ -116,9 +116,12 @@ export type EffectivePoolStanding =
   | HarnessReadyAccount["state"];
 
 export function standingOf(
-  entry: Pick<HarnessReadyAccount, "state" | "restingUntil"> | Pick<HarnessPoolListEntry, "state" | "restingUntil" | "routerAccount">,
+  entry:
+    | Pick<HarnessReadyAccount, "state" | "restingUntil" | "reason">
+    | Pick<HarnessPoolListEntry, "state" | "restingUntil" | "reason" | "routerAccount">,
   now: number,
 ): EffectivePoolStanding {
+  if (entry.state === "not-used-in-arc" || entry.reason === "not_used_in_arc") return "not-used-in-arc";
   if (entry.state === "needs-ok") return "needs-ok";
   if (entry.state === "parked") return "parked";
   if (entry.state === "extension-not-installed") return "extension-not-installed";

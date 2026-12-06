@@ -9,6 +9,7 @@ import {
 import type { ModelSwitch } from "@/gateway/kindLists";
 import type { AccountKind } from "@/lib/accountKind";
 import type { BillingPhrase } from "@/lib/billingPhrase";
+import type { ModelAvailabilityVerdict } from "@/lib/modelAvailability";
 
 /**
  * `models.purposes`, the admin model pages' one read. For each job a model
@@ -73,7 +74,13 @@ export type PurposeVoiceDetail = {
   useCases?: string[];
 };
 
-export type PurposeUnusableReason = "not-connected" | "switched-off" | "unavailable" | "needs-api-key";
+export type PurposeUnusableReason =
+  | "not-connected"
+  | "not-used-in-arc"
+  | "not_used_in_arc"
+  | "switched-off"
+  | "unavailable"
+  | "needs-api-key";
 
 export type PurposeCurrent = {
   saved: string;
@@ -94,6 +101,8 @@ export type PurposeProvider = {
   default?: string;
   usable: boolean;
   reason?: PurposeUnusableReason;
+  /** Canonical availability verdict from the runtime when present. */
+  verdict?: ModelAvailabilityVerdict;
   current?: PurposeCurrent;
   /** The kind of account this use runs on here ("api", "subscription" or "included"): a key of the use's own for voice and web search, the provider's accounts otherwise. Absent when the catalogue has no file for the provider. */
   accountKind?: AccountKind;
@@ -120,6 +129,8 @@ export type PurposeListRow = {
   /** The provider can serve it now, and its model is neither ignored nor turned off for the kind. A row that cannot is still in its list, marked. */
   usable: boolean;
   reason?: PurposeUnusableReason;
+  /** Canonical availability verdict from the runtime when present. */
+  verdict?: ModelAvailabilityVerdict;
   /** The operator ignored the model: off, whichever list it is in. */
   ignored?: true;
   /** The operator placed this row, rather than the catalogue's order leaving it there. */

@@ -17,6 +17,7 @@ import {
   subscribeModelCatalogRevision,
 } from "../gateway/modelCatalogRevision";
 import type { AccountKind } from "../lib/accountKind";
+import type { AccountUsesView } from "../lib/accountUse";
 import type { ModelAvailabilityInfo, ModelAvailabilityVerdict } from "../lib/modelAvailability";
 import type { ModelNotRoutable } from "../lib/notRoutable";
 
@@ -869,6 +870,10 @@ export interface ProviderMeta {
     ref?: string;
     label?: string;
   };
+  /** Account-use switches from onboard.status (`uses`). */
+  uses?: AccountUsesView;
+  /** True when the account's router copy is paused in CLIProxyAPI. */
+  routerPaused?: boolean;
 }
 
 export interface ConnectedModelsResult {

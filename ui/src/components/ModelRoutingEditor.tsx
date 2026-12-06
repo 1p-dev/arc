@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Link, useInRouterContext } from "react-router-dom";
 import { Plus, TriangleAlert } from "lucide-react";
 import { AddAccountDialog, type AddAccountOpening } from "@/components/add-account/AddAccountDialog";
 import { NOT_AGENTIC_INFO } from "@/components/ModelCapabilityBadges";
@@ -35,7 +36,13 @@ import {
   type ChatSwitches,
 } from "@/lib/chatModelSwitches";
 import { billingPhraseFromWire } from "@/lib/billingPhrase";
-import { availabilityToneClasses, nearestAvailabilityDeadline, resolveChainEntryState } from "@/lib/modelAvailability";
+import {
+  availabilityToneClasses,
+  isModelNotUsedInArc,
+  nearestAvailabilityDeadline,
+  NOT_USED_IN_ARC_CHIP,
+  resolveChainEntryState,
+} from "@/lib/modelAvailability";
 import { accountKindFor, chainEntryAccountKind } from "@/lib/providerAccountKind";
 import { connectOpeningFor, providerHasAccount } from "@/lib/providerConnected";
 import { newlyRefusedKeys, type ChainKind } from "@/lib/routableChainPlace";
@@ -278,6 +285,7 @@ export function ModelRoutingEditor({
   });
 
   // Rows with no account behind them: nothing to set an effort on.
+  const inRouter = useInRouterContext();
   const notConnectedIds = new Set<string>();
   const rows: RoutingRow[] = modelList.map((raw, index) => {
     const model = resolveModel(raw);
@@ -285,6 +293,15 @@ export function ModelRoutingEditor({
     const provider = model?.provider ?? (modelRef.includes("/") ? modelRef.split("/")[0] : undefined);
     const name = displayModelName(model ?? { id: modelRef.split("/").pop() ?? modelRef, provider });
     const state = resolveChainEntryState({ ref: modelRef, models, flags: unavailableModels, now: Date.now() });
+    const pinnedRow = findPinnedProviderRow(profile, provider, connectedProviders);
+    const providerMetaRows = provider
+      ? (connectedProviders ?? []).filter((r) => r.provider === provider)
+      : [];
+    const entryNotUsedInArc =
+      state.notUsedInArc === true ||
+      pinnedRow?.uses?.arc?.allowed === false ||
+      (model !== undefined && isModelNotUsedInArc(model)) ||
+      (providerMetaRows.length > 0 && providerMetaRows.every((r) => r.uses?.arc?.allowed === false));
     const grade = role ? model?.capabilities?.[role] : undefined;
     const roleGrade = grade === "limited" || grade === "unsupported" ? grade : undefined;
     const level = model ? levelOf(model) : undefined;
@@ -296,13 +313,18 @@ export function ModelRoutingEditor({
     if (notConnected) notConnectedIds.add(ids[index]);
     // A row the chain uses by itself whose model Player One may not: greyed, with the switch as its fix.
     const automaticHere = chainKind === "default" || index > 0;
-    const keptBack = automaticHere && level !== undefined && level !== "off" && !usedAutomatically(level);
+    const keptBack = !entryNotUsedInArc && automaticHere && level !== undefined && level !== "off" && !usedAutomatically(level);
     // Allowed, but its account bills and was never allowed for chat: it waits for the operator's OK (canon `needsOk`).
-    const needsOk = model !== undefined && chatModelNeedsOk(model, { switches: current });
-    const chips = state.chips.map((chip, chipIndex) => (
+    const needsOk = !entryNotUsedInArc && model !== undefined && chatModelNeedsOk(model, { switches: current });
+    const rawChips =
+      entryNotUsedInArc && !state.chips.some((c) => c.text === NOT_USED_IN_ARC_CHIP.text)
+        ? [NOT_USED_IN_ARC_CHIP, ...state.chips]
+        : state.chips;
+    const chips = rawChips.map((chip, chipIndex) => (
       <span
         key={chipIndex}
         title={chip.title}
+        data-not-used-in-arc={chip.text === NOT_USED_IN_ARC_CHIP.text ? "" : undefined}
         className={`inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${availabilityToneClasses(chip.tone)}`}
       >
         {chip.tone === "automatic" && <TriangleAlert className="h-3 w-3" aria-hidden="true" />}
@@ -334,7 +356,6 @@ export function ModelRoutingEditor({
           )}
         </>
       ) : undefined;
-    const pinnedRow = findPinnedProviderRow(profile, provider, connectedProviders);
     const account = profile
       ? formatPinnedAccountLabel(profile, {
           provider,
@@ -344,6 +365,9 @@ export function ModelRoutingEditor({
       : provider
         ? resolveProviderFamily(provider).label
         : undefined;
+    const openAccountHref = profile
+      ? `/admin/accounts?account=${encodeURIComponent(profile)}`
+      : "/admin/accounts";
     return {
       id: ids[index],
       place: "routable",
@@ -356,7 +380,7 @@ export function ModelRoutingEditor({
         ? undefined
         : (chatModelBilling(model) ?? billingPhraseFromWire((pinnedRow ?? providerRow(providerRows, provider ?? ""))?.billing)),
       badges,
-      muted: state.unavailable || notConnected,
+      muted: state.unavailable || notConnected || entryNotUsedInArc,
       fix: unconnectedProvider !== undefined
         ? {
             reason: `Skipped until ${resolveProviderFamily(unconnectedProvider).label} is connected.`,
@@ -370,6 +394,27 @@ export function ModelRoutingEditor({
               </button>
             ),
           }
+        : entryNotUsedInArc
+          ? {
+              reason: "Not used in Arc.",
+              action: inRouter ? (
+                <Link
+                  to={openAccountHref}
+                  data-open-account-link
+                  className="text-xs font-medium text-foreground underline underline-offset-2 hover:no-underline"
+                >
+                  Open account
+                </Link>
+              ) : (
+                <a
+                  href={openAccountHref}
+                  data-open-account-link
+                  className="text-xs font-medium text-foreground underline underline-offset-2 hover:no-underline"
+                >
+                  Open account
+                </a>
+              ),
+            }
         : needsOk && onSetSwitch && model
           ? {
               // Allowing it again is the account's yes too: the runtime places its account for chat when a model is
@@ -392,7 +437,7 @@ export function ModelRoutingEditor({
               reason:
                 level === "account"
                   ? "Its account is used for chat only when you pick it, so this row is passed over."
-                  : "Switched off for automatic use by you, so this row is passed over.",
+                  : "Only when you pick it (set by you), so this row is passed over.",
               action: (
                 <button
                   type="button"
@@ -436,12 +481,14 @@ export function ModelRoutingEditor({
   // The picker marks what Player One will not use by itself, by the switches the page holds now.
   const pickerModels = useMemo(
     () =>
-      models.map((m) => {
-        const level = levelOf(m);
-        if (level === "blocked") return { ...m, notRoutable: { level: "model" as const, reason: "model_placed_not_routable" } };
-        if (level === "account") return { ...m, notRoutable: m.notRoutable ?? { level: "account" as const, reason: "placed_not_routable" } };
-        return m.notRoutable ? { ...m, notRoutable: undefined } : m;
-      }),
+      models
+        .filter((m) => !isModelNotUsedInArc(m))
+        .map((m) => {
+          const level = levelOf(m);
+          if (level === "blocked") return { ...m, notRoutable: { level: "model" as const, reason: "model_placed_not_routable" } };
+          if (level === "account") return { ...m, notRoutable: m.notRoutable ?? { level: "account" as const, reason: "placed_not_routable" } };
+          return m.notRoutable ? { ...m, notRoutable: undefined } : m;
+        }),
     [models, levelOf],
   );
 

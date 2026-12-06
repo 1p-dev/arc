@@ -24,7 +24,16 @@ export const PROVIDERS_PATH = "/admin/accounts";
  * account?").
  */
 export function hasAccount(row: PurposeListRow): boolean {
-  return row.reason !== "not-connected";
+  const reason = row.reason as string | undefined;
+  if (
+    reason === "not-connected" ||
+    reason === "not-used-in-arc" ||
+    reason === "not_used_in_arc" ||
+    row.verdict?.reason === "not_used_in_arc"
+  ) {
+    return false;
+  }
+  return true;
 }
 
 /** The rows a kind's page draws, both places, in the runtime's order, with the rows that have no account left out. */
@@ -49,11 +58,11 @@ function fixOf(row: PurposeListRow): RoutingRow["fix"] {
 
 /** The quiet line under a row: why a lower row is only picked when its account decided it, or that the model is ignored. */
 function noteOf(row: PurposeListRow, place: RoutingPlace): RoutingRow["note"] {
-  if (row.ignored) return "Ignored, so it is skipped wherever it is listed. Unignore it in the model's information.";
+  if (row.ignored) return `You've ignored ${row.name}. Unignore it in the model's information.`;
   if (place === "notRoutable" && row.decidedBy === "account") {
     return (
       <>
-        Its account is off for this use.{" "}
+        Its account is used only when you pick it.{" "}
         <Link to={PROVIDERS_PATH} className="underline underline-offset-2 hover:text-foreground">
           Change it on Accounts
         </Link>

@@ -1,4 +1,5 @@
 import { forwardRef, useId, useMemo, useState, type ReactNode } from "react";
+import { Link, useInRouterContext } from "react-router-dom";
 import { ChevronRight, GripVertical } from "lucide-react";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
 import { MODEL_ROW_DIVIDER, MODEL_ROW_HOVER_FILL } from "@/components/model-row-surface";
@@ -24,7 +25,7 @@ import {
   type ChatModelSwitch,
   type ChatSwitches,
 } from "@/lib/chatModelSwitches";
-import { availabilityPresentation } from "@/lib/modelAvailability";
+import { availabilityPresentation, UNAVAILABLE_CONFIG_ROW_CLASSES } from "@/lib/modelAvailability";
 import { accountKindFor } from "@/lib/providerAccountKind";
 import { cn } from "@/lib/utils";
 import type { ProviderMeta } from "@/monitors/hooks";
@@ -63,11 +64,11 @@ function modelsWord(count: number): string {
 
 /** What a model's line says beside its switch: who decided, when it was the operator or nothing can change it. */
 function entryNote(entry: ChatModelEntry, keptOut: boolean): string | undefined {
-  if (entry.level === "blocked") return "Switched off by you";
+  if (entry.level === "blocked") return "Only when you pick it (set by you)";
   if (entry.level === "allowed" && keptOut) return "Allowed by you";
   if (entry.level === "off") {
     const chip = availabilityPresentation(entry.model.availability, Date.now())?.chip;
-    return chip ? `${chip.text}: ${chip.title}` : "Ignored: you ignored this model, so it serves nothing until you take that back.";
+    return chip ? `${chip.text}: ${chip.title}` : `You've ignored ${displayModelName(entry.model)}.`;
   }
   return undefined;
 }
@@ -77,6 +78,7 @@ function entryNote(entry: ChatModelEntry, keptOut: boolean): string | undefined 
  * including one allowed on an account that bills and was never allowed for chat, which waits for the operator's OK.
  */
 function shownEntries(group: ChatModelGroup): ChatModelEntry[] {
+  if (group.notUsedInArc) return [];
   return group.keptOut ? group.entries.filter((entry) => entry.on || entry.needsOk) : group.entries;
 }
 
@@ -238,21 +240,24 @@ function GroupView({
 }) {
   const panelId = useId();
   const switchId = useId();
+  const inRouter = useInRouterContext();
   const label = resolveProviderFamily(group.provider).label;
   const entries = shownEntries(group);
-  // An account used only when picked lists nothing unless a model was allowed from it.
-  const expandable = entries.length > 0;
+  // An account used only when picked lists nothing unless a model was allowed from it; off in Arc lists nothing.
+  const expandable = !group.notUsedInArc && entries.length > 0;
   const expanded = open && expandable;
   const allowed = entries.filter((entry) => !entry.needsOk).map((entry) => displayModelName(entry.model));
   const held = entries.filter((entry) => entry.needsOk).map((entry) => displayModelName(entry.model));
   const heldLine = held.length > 0 ? ` Needs your OK: ${namesLine(held)}.` : "";
-  const summary = group.keptOut
-    ? allowed.length > 0
-      ? `Only when picked, but allowed by you: ${namesLine(allowed)}.${heldLine}`
-      : held.length > 0
-        ? `Only when picked.${heldLine}`
-        : "Only when picked"
-    : `${group.onCount} of ${group.entries.length} ${modelsWord(group.entries.length)}${heldLine ? `.${heldLine}` : ""}`;
+  const summary = group.notUsedInArc
+    ? "Not used in Arc"
+    : group.keptOut
+      ? allowed.length > 0
+        ? `Only when picked, but allowed by you: ${namesLine(allowed)}.${heldLine}`
+        : held.length > 0
+          ? `Only when picked.${heldLine}`
+          : "Only when picked"
+      : `${group.onCount} of ${group.entries.length} ${modelsWord(group.entries.length)}${heldLine ? `.${heldLine}` : ""}`;
   const heading = (
     <>
       {expandable ? (
@@ -294,7 +299,12 @@ function GroupView({
       role="listitem"
       data-chat-group={group.provider}
       data-account-on={!group.keptOut}
-      className={cn("first:rounded-t-2xl last:rounded-b-2xl", MODEL_ROW_DIVIDER)}
+      data-not-used-in-arc={group.notUsedInArc ? "" : undefined}
+      className={cn(
+        "first:rounded-t-2xl last:rounded-b-2xl",
+        MODEL_ROW_DIVIDER,
+        group.notUsedInArc && UNAVAILABLE_CONFIG_ROW_CLASSES,
+      )}
     >
       <div className="flex items-center gap-2 pr-3">
         {expandable ? (
@@ -314,15 +324,40 @@ function GroupView({
         ) : (
           <div className="flex min-w-0 flex-1 items-center gap-2.5 py-2.5 pl-3">{heading}</div>
         )}
+        {group.notUsedInArc ? (
+          inRouter ? (
+            <Link
+              to="/admin/accounts"
+              data-open-account-link
+              className="shrink-0 text-xs font-medium text-foreground underline underline-offset-2 hover:no-underline"
+            >
+              Open account
+            </Link>
+          ) : (
+            <a
+              href="/admin/accounts"
+              data-open-account-link
+              className="shrink-0 text-xs font-medium text-foreground underline underline-offset-2 hover:no-underline"
+            >
+              Open account
+            </a>
+          )
+        ) : null}
         {/* The switch's 44 px reach is the label round it. */}
         <label htmlFor={switchId} data-account-switch className="flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center">
           <Switch
             id={switchId}
-            checked={!group.keptOut}
-            disabled={!canSetAccount || disabled || writing === group.provider}
+            checked={!group.keptOut && !group.notUsedInArc}
+            disabled={group.notUsedInArc || !canSetAccount || disabled || writing === group.provider}
             onCheckedChange={onFlipAccount}
             aria-label={`Use ${label} for chat by itself`}
-            title={canSetAccount ? undefined : `Set ${label} on the Accounts page`}
+            title={
+              group.notUsedInArc
+                ? "Not used in Arc. Turn on Use in Arc on the Accounts page."
+                : canSetAccount
+                  ? undefined
+                  : `Set ${label} on the Accounts page`
+            }
           />
         </label>
       </div>

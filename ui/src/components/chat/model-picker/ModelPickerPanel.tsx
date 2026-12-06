@@ -25,7 +25,7 @@ import { servedBillingNote } from "@/lib/billingPhrase";
 import { sameModelServedVia } from "@/lib/provider-display";
 import { ACCOUNT_KIND_LABELS, accountKindTitle, type AccountKind } from "@/lib/accountKind";
 import { clampEffortToSpec, effortName } from "@/lib/effort";
-import { nearestModelAvailabilityDeadline } from "@/lib/modelAvailability";
+import { isModelNotUsedInArc, nearestModelAvailabilityDeadline } from "@/lib/modelAvailability";
 import { modelRowMatchesRef } from "@/lib/foldedModelRef";
 import { resolveModelRow } from "@/lib/resolveModelRow";
 import { splitModelRef } from "@/monitors/hooks";
@@ -661,7 +661,24 @@ export function ModelPickerPanel({
       </>
     );
   } else {
-    modelsBody = (
+    const allOffInArc =
+      !loading &&
+      !error &&
+      !harnessName &&
+      ((connected.models.length > 0 && connected.models.every((m) => isModelNotUsedInArc(m))) ||
+        (providers.length > 0 && providers.every((p) => p.uses?.arc?.allowed === false)));
+    modelsBody = allOffInArc ? (
+      <div className={cn("space-y-2 px-2 py-3 text-muted-foreground", TEXT_11)} data-empty-all-off-in-arc>
+        <p>No models you can pick: every account is off in Arc</p>
+        <Link
+          to="/admin/accounts"
+          onClick={onClose}
+          className="inline-flex items-center rounded-md border border-border bg-card px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent"
+        >
+          Open Accounts
+        </Link>
+      </div>
+    ) : (
       <p className={cn("px-2 py-2 text-muted-foreground", TEXT_11)}>
         {loading
           ? "Loading models…"

@@ -116,8 +116,9 @@ const DROPPED_REASON_LABELS: Record<RouteDroppedModel["reason"], string> = {
   operator_ignored: "Ignored",
   provider_not_connected: "Provider not connected",
   provider_disabled: "Switched off by you",
+  not_used_in_arc: "Not used in Arc",
   account_not_routable: "Accounts used only when you pick them",
-  model_not_routable: "Switched off for chat by you",
+  model_not_routable: "Only when you pick it (set by you)",
 };
 
 // Named lists are HIDDEN for now (operator call, 2026-06-12): the runtime
@@ -756,10 +757,11 @@ export function SimulateBox(props: {
         pools: props.pools ?? [],
         activePoolId: poolId || DEFAULT_POOL_ID,
         connectedModels: props.connectedModels ?? [],
+        connectedProviders: props.connectedProviders ?? [],
         unavailable: props.unavailable ?? [],
         sessionPinModel: sessionPin || undefined,
       }),
-    [activeRoute, props.table, props.pools, poolId, props.connectedModels, props.unavailable, sessionPin],
+    [activeRoute, props.table, props.pools, poolId, props.connectedModels, props.connectedProviders, props.unavailable, sessionPin],
   );
 
   return (

@@ -38,6 +38,7 @@ export type HarnessPoolEntryState =
   | "ready"
   | "cooling"
   | "parked"
+  | "not-used-in-arc"
   | "signed-out"
   | "needs-ok"
   | "extension-not-installed";
