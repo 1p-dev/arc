@@ -29,6 +29,8 @@ const PROVIDER_LABEL_OVERRIDES: Record<string, string> = {
   "openai-codex": "ChatGPT",
   gemini: "Google Gemini",
   "google-gemini-cli": "Gemini",
+  // The same words as the account subject (canon/provider-account-subject.ts) and the Accounts page.
+  "google-antigravity": "Google Antigravity",
   "google-vertex": "Google Vertex AI",
   "github-copilot": "GitHub Copilot",
   minimax: "MiniMax",
