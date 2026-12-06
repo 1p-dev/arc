@@ -1,3 +1,4 @@
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { ProviderAuth } from "./provider-usage.auth.js";
 import { resolveUsageProviderLabel } from "./provider-usage.shared.js";
 import type {
@@ -8,6 +9,14 @@ import type {
 } from "./provider-usage.types.js";
 
 const MINUTE_MS = 60_000;
+
+const log = createSubsystemLogger("provider-usage");
+
+/** Logged once per read the router's pause skipped (at most once per due read), with the profile and the reason. */
+export const USAGE_READ_SKIPPED_EVENT = "usage-read-skipped";
+
+/** What a router-paused account's meter says in place of figures: the same words its account badge uses. */
+export const PAUSED_IN_ROUTER_USAGE_ERROR = "Disabled in CLIProxyAPI";
 const MAX_BACKOFF_MS = 60 * MINUTE_MS;
 /**
  * A just-connected account often fails its first usage read because data the
@@ -204,6 +213,8 @@ type AccountState = {
   /** When a manual refresh last cleared this account's floor, for rate-limiting the override itself. */
   lastManualOverrideAt?: number;
   refreshIssue?: ProviderUsageRefreshIssue;
+  /** The router has this account switched off: no read is made, and its meter reads as paused, not stale. */
+  pausedInRouter?: boolean;
 };
 
 type LoadAccountsOptions = {
@@ -280,7 +291,24 @@ function placeholderSnapshot(state: AccountState): ProviderUsageSnapshot {
   };
 }
 
+/**
+ * A router-paused account's meter: no figures (old ones would read as current) and the router's own word for the
+ * state. It carries `error`, so the cooldown reconciler and the plan sync never take it as a fresh reading.
+ */
+function pausedInRouterSnapshot(state: AccountState): ProviderUsageSnapshot {
+  return {
+    ...placeholderSnapshot(state),
+    status: "disabled",
+    error: PAUSED_IN_ROUTER_USAGE_ERROR,
+    refreshing: false,
+    stale: false,
+  };
+}
+
 function projectState(state: AccountState, now: number): ProviderUsageSnapshot {
+  if (state.pausedInRouter) {
+    return pausedInRouterSnapshot(state);
+  }
   const base = state.lastSuccessful ?? state.lastObserved ?? placeholderSnapshot(state);
   const currentAccountLabel = state.auth.displayName ?? state.auth.account?.email ?? state.auth.account?.name;
   const currentAccountId = state.auth.account?.accountId ?? state.auth.accountId;
@@ -474,6 +502,10 @@ export class ProviderUsageOrchestrator {
       }
       orderedStates.push(state);
 
+      if (this.holdPausedInRouter(state, policy, options.now)) {
+        continue;
+      }
+
       if (!policy.scheduled) {
         if (!state.lastObserved) {
           const pending = this.startRefresh(state, policy, options.now, options.read, options.onCommit);
@@ -499,6 +531,29 @@ export class ProviderUsageOrchestrator {
       updatedAt: summaryObservedAt(providers, options.now),
       providers,
     };
+  }
+
+  /**
+   * Whether the router has this account switched off, so no read starts. A read makes the router call the vendor with
+   * the account's own sign-in, which a pause in the router is meant to stop. Each read that falls due while paused is
+   * logged once and moves the next due time on by the normal interval, so the log carries one line per skipped read,
+   * not one per poll. When the router reports it on again, the next load reads at once.
+   */
+  private holdPausedInRouter(state: AccountState, policy: ProviderUsagePolicy, now: number): boolean {
+    const paused = state.auth.virtualAccount?.pausedInRouter === true;
+    if (!paused) {
+      if (state.pausedInRouter) {
+        state.pausedInRouter = false;
+        state.nextRefreshAt = now;
+      }
+      return false;
+    }
+    state.pausedInRouter = true;
+    if (!state.inFlight && now >= state.nextRefreshAt) {
+      log.info(`evt=${USAGE_READ_SKIPPED_EVENT} profile=${state.auth.profileId ?? state.key} reason=paused_in_router`);
+      state.nextRefreshAt = now + policy.normalIntervalMs;
+    }
+    return true;
   }
 
   /** Serialize a credential-change refresh behind any obsolete request. */
