@@ -38,7 +38,10 @@ import {
   virtualAccountProfilesOf,
 } from "./adapter-sync.js";
 import { handleOnboardAuthRemove, ROUTER_DERIVED_REMOVE_REFUSED } from "./auth-remove.js";
-import { resetVirtualAccountMigrationForTests } from "./migrate-virtual-accounts.js";
+import {
+  resetVirtualAccountMigrationForTests,
+  type VirtualAccountMigrationResult,
+} from "./migrate-virtual-accounts.js";
 import { deleteAuthProfilesForProvider } from "./profiles.js";
 import { readAccountPlace } from "./routability.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "./store.js";
@@ -748,6 +751,60 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
       .prepare("SELECT value_json FROM routing_settings WHERE key = ?")
       .get("harnessPool:claude") as { value_json: string };
     expect(JSON.parse(harnessRow.value_json).accounts[0].profileId).toBe("anthropic:via:cliproxy:a9");
+  });
+
+  it("retires the move's leftovers after a sync that moved accounts, and not after one that moved none", async () => {
+    const legacyStore: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", keyRef: KEY_REF },
+        "cliproxy:a1": {
+          type: "api_key",
+          provider: "cliproxy",
+          keyRef: KEY_REF,
+          metadata: { routerDerivedFrom: "cliproxy:default", routerPrefix: "a1", routerRef: "ref-claude-1" },
+        },
+      },
+    };
+    const result = (
+      status: "migrated" | "store_unavailable",
+      migratedCount: number,
+    ): VirtualAccountMigrationResult => ({
+      status,
+      migratedCount,
+      migratedProfiles: migratedCount > 0 ? { "cliproxy:a1": "anthropic:via:cliproxy:a1" } : {},
+      migratedModelRefs: {},
+      failedClosedIds: [],
+      deferredProfileIds: [],
+      pendingOfflineConnections: status === "store_unavailable" ? ["cliproxy:default"] : [],
+    });
+    const retireLeftovers = vi.fn(async () => ({ stubIds: [], pluginKeys: [], providerOrder: false }));
+
+    fs.writeFileSync(authPath, JSON.stringify(legacyStore), "utf8");
+    clearRuntimeAuthProfileStoreSnapshots();
+    await syncAdapterAccounts({
+      provider: "cliproxy",
+      agentDir,
+      adapter: makeAdapter(),
+      snapshots: [claudeSnapshot()],
+      migrate: async () => result("migrated", 0),
+      retireLeftovers,
+      now: () => NOW,
+    });
+    expect(retireLeftovers).not.toHaveBeenCalled();
+
+    fs.writeFileSync(authPath, JSON.stringify(legacyStore), "utf8");
+    clearRuntimeAuthProfileStoreSnapshots();
+    await syncAdapterAccounts({
+      provider: "cliproxy",
+      agentDir,
+      adapter: makeAdapter(),
+      snapshots: [claudeSnapshot()],
+      migrate: async () => result("migrated", 1),
+      retireLeftovers,
+      now: () => NOW,
+    });
+    expect(retireLeftovers).toHaveBeenCalledTimes(1);
   });
 
   it("stops normal sync when migration for the current parent fails or stays pending, and refuses mismatched key.routerRoot", async () => {
