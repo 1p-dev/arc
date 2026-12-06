@@ -33,6 +33,7 @@ import {
   resolveAuthStorePathForDisplay,
 } from "./auth-profiles.js";
 import { accountUseRefusal } from "./auth-profiles/account-use.js";
+import { isManagedInfrastructureCredential } from "./auth-profiles/credential-state.js";
 import {
   formatMissingExtensionError,
   isAbsentDirectSubscriptionProfile,
@@ -115,9 +116,10 @@ export function hasStaticProviderAuth(params: { provider: string; cfg?: PlayerOn
     return false;
   }
   const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
-  return listProfilesForProvider(store, params.provider).some((id) =>
-    isCredentialExtensionInstalled(store.profiles[id]),
-  );
+  return listProfilesForProvider(store, params.provider).some((id) => {
+    const cred = store.profiles[id];
+    return Boolean(cred) && !isManagedInfrastructureCredential(cred) && isCredentialExtensionInstalled(cred);
+  });
 }
 
 function resolveProviderAuthOverride(
@@ -326,8 +328,11 @@ export async function resolveApiKeyForProvider(params: {
   use?: AccountUse;
   /** The turn the key is for (`sessions/turn-use-context.ts`): an account its switches keep from it is not used. */
   turnContext?: Partial<TurnUseContext>;
+  /** Refuse platform-managed infrastructure credentials (always on for chat and `getApiKeyForModel`). */
+  excludeManagedInfrastructure?: boolean;
 }): Promise<ResolvedProviderAuth> {
   const { provider, cfg, profileId, preferredProfile } = params;
+  const excludeManagedInfrastructure = params.excludeManagedInfrastructure === true || params.routableFor === "chat";
   if (provider === TEST_HARNESS_PROVIDER_ID && isTestHarnessProviderEnabled()) {
     return {
       apiKey: TEST_HARNESS_API_KEY, // secret-scan-ok: inert loopback fixture
@@ -344,6 +349,17 @@ export async function resolveApiKeyForProvider(params: {
   // profile (such as a paid API key on the same shared provider ID).
   if (profileId) {
     const explicitCred = store.profiles?.[profileId];
+    if (excludeManagedInfrastructure && explicitCred && isManagedInfrastructureCredential(explicitCred)) {
+      throw new FailoverError(
+        `Profile "${profileId}" is a platform-managed infrastructure credential and cannot be used for chat or model inference.`,
+        {
+          reason: "auth",
+          provider,
+          profileId,
+          ...(params.modelId ? { model: params.modelId } : {}),
+        },
+      );
+    }
     if (explicitCred && !isCredentialExtensionInstalled(explicitCred)) {
       throw new FailoverError(formatMissingExtensionError(explicitCred, profileId), {
         reason: "auth",
@@ -392,6 +408,7 @@ export async function resolveApiKeyForProvider(params: {
       ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
       ...(params.routableFor ? { routableFor: params.routableFor, named: [profileId] } : {}),
       ...(params.turnContext ? { turnContext: params.turnContext } : {}),
+      ...(excludeManagedInfrastructure ? { excludeManagedInfrastructure: true } : {}),
     });
     return poolOrder.includes(profileId);
   })();
@@ -451,6 +468,7 @@ export async function resolveApiKeyForProvider(params: {
     ...(params.routableFor ? { routableFor: params.routableFor, ...(use ? { use } : {}) } : {}),
     ...(params.apiKeyOnly ? { apiKeyOnly: true } : {}),
     ...(params.turnContext ? { turnContext: params.turnContext } : {}),
+    ...(excludeManagedInfrastructure ? { excludeManagedInfrastructure: true } : {}),
   });
   if (refused && params.routableFor) {
     throw new AccountKeptOutError(provider, params.routableFor);
@@ -753,6 +771,7 @@ export async function getApiKeyForModel(params: {
       routableFor: params.routableFor,
       ...(params.use ? { use: params.use } : {}),
       ...(params.turnContext ? { turnContext: params.turnContext } : {}),
+      excludeManagedInfrastructure: true,
     });
   } catch (err) {
     // Never mask a sign-in destination security refusal (e.g. a rogue baseUrl or
