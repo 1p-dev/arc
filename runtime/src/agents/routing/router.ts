@@ -1254,9 +1254,12 @@ function connectedProviderIds(cfg: PlayerOneConfig): string[] {
  * No exception for an empty connected set, and none for Default Pool: every
  * pool runs this same filter (D-1205). The 2026-07-22 collapse that once
  * justified failing open came from reading `cfg.models.providers` alone;
- * `resolveProviderConnectivity` now reads every connection signal, so an empty
- * set means nothing is connected, and the route ends in "no provider is
- * connected" rather than a pick on a provider with no account.
+ * `resolveProviderConnectivity` now reads config rows, providers.db, auth
+ * profiles and stored accounts, so an empty set means nothing is connected,
+ * and the route ends in "no provider is connected" rather than a pick on a
+ * provider with no account. One kind is not read: host cloud credentials
+ * (the AWS chain for amazon-bedrock, ADC for google-vertex and
+ * anthropic-vertex) count only through a config or providers.db row.
  *
  * `report` OFF for capability chains: those are catalogue-derived, so curated
  * models the operator never connected are EXPECTED filtering, and reporting
@@ -2207,17 +2210,23 @@ function resolveNeedChain(params: {
           return { ref: primary, ...(thinking ? { thinking } : {}) };
         })()
       : undefined;
-  // An account that is not connected has nothing to pick from, whichever pool and however few are connected: say
-  // that, not that its models miss the need. With a model of its own, the job keeps it as before.
+  // An account outside the pool's connected set has nothing to pick from, whichever pool and however few are
+  // connected: say why, not that its models miss the need. The set is the pool's, so a provider connected on the
+  // instance but with no account in this pool is told that. With a model of its own, the job keeps it as before.
   const account = normalizeProviderId(provider);
   if (!sessionModel && !params.connected.set.has(account)) {
+    const connectedElsewhere =
+      params.activePool !== undefined &&
+      resolveProviderConnectivity(params.cfg).ids.some((id) => normalizeProviderId(id) === account);
     return {
       chain: empty,
       pick: {
         need: params.need,
         account: { provider: account, ...(named?.profileId ? { profileId: named.profileId } : {}) },
         source: "none",
-        refused: `${account} is not connected`,
+        refused: connectedElsewhere
+          ? `${account} has no account in ${params.activePool?.name ?? "this pool"}`
+          : `${account} is not connected`,
         refusedBy: "no-model",
       },
     };
