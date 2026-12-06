@@ -102,8 +102,9 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "src/agents/pi-model-discovery.ts": { branches: 3, machine: "API keys only" },
   "src/agents/providers/account-test/chat.ts": { branches: 4, machine: "no secrets to redact; OAuth refresh only" },
   "src/agents/providers/outbound-transport.ts": {
-    branches: 1,
-    machine: "parent key fallback checks api_key only; machine has no via binding",
+    branches: 3,
+    machine:
+      "parent key fallback checks api_key only; machine has no via binding. A :via: id is kept direct only for oauth/token; a machine credential under one fails closed (machine ids are never :via:)",
   },
   "src/agents/providers/player-one-plans-own-chat.ts": {
     branches: 1,
