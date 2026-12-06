@@ -182,6 +182,17 @@ describe("DictationMicButton & DictationVuPill", () => {
     expect(screen.getByTestId("composer-mic-button")).toHaveAttribute("title", "Dictate");
     expect(screen.queryByTestId("composer-mic-loop-mark")).not.toBeInTheDocument();
 
+    const expectBorderless = (el: HTMLElement) => {
+      expect(el.className).not.toMatch(/\bborder\b|\bborder-|\bring-/);
+      const cs = window.getComputedStyle(el);
+      expect(["", "0px"]).toContain(cs.borderTopWidth);
+      expect(["", "0px"]).toContain(cs.borderRightWidth);
+      expect(["", "0px"]).toContain(cs.borderBottomWidth);
+      expect(["", "0px"]).toContain(cs.borderLeftWidth);
+      expect(["", "none"]).toContain(cs.outlineStyle);
+      expect(["", "none"]).toContain(cs.boxShadow);
+    };
+
     // 2) Continue listening ON at rest (desktop & phone) -> borderless shaded active chip + loop mark
     rerender(
       <DictationMicButton
@@ -193,8 +204,10 @@ describe("DictationMicButton & DictationVuPill", () => {
         onOpenOptions={vi.fn()}
       />,
     );
-    expect(screen.getByTestId("composer-mic-split").className).toContain("bg-sidebar-primary");
-    expect(screen.getByTestId("composer-mic-split").className).not.toMatch(/\bborder\b|\bring-/);
+    const desktopSplit = screen.getByTestId("composer-mic-split");
+    expect(desktopSplit.className).toContain("bg-sidebar-primary");
+    expectBorderless(desktopSplit);
+    expectBorderless(screen.getByTestId("composer-mic-button"));
     expect(screen.getByTestId("composer-mic-button")).toHaveAttribute("data-continue-listening", "on");
     expect(screen.getByTestId("composer-mic-button")).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByTestId("composer-mic-button")).toHaveAttribute("title", "Continue listening is on");
@@ -210,10 +223,11 @@ describe("DictationMicButton & DictationVuPill", () => {
         onOpenOptions={vi.fn()}
       />,
     );
-    expect(screen.getByTestId("composer-mic-button").className).toContain("bg-sidebar-primary");
-    expect(screen.getByTestId("composer-mic-button").className).not.toMatch(/\bborder\b|\bring-/);
-    expect(screen.getByTestId("composer-mic-button")).toHaveAttribute("data-continue-listening", "on");
-    expect(screen.getByTestId("composer-mic-button")).toHaveAttribute("title", "Continue listening is on");
+    const phoneMic = screen.getByTestId("composer-mic-button");
+    expect(phoneMic.className).toContain("bg-sidebar-primary");
+    expectBorderless(phoneMic);
+    expect(phoneMic).toHaveAttribute("data-continue-listening", "on");
+    expect(phoneMic).toHaveAttribute("title", "Continue listening is on");
     expect(screen.getByTestId("composer-mic-loop-mark")).toBeInTheDocument();
 
     // 3) While actually listening with Continue listening ON -> borderless shaded pill; red on live dot, waveform, and stop
@@ -234,8 +248,9 @@ describe("DictationMicButton & DictationVuPill", () => {
         onStop={vi.fn()}
       />,
     );
-    expect(screen.getByTestId("dictation-vu-pill").className).toContain("bg-muted");
-    expect(screen.getByTestId("dictation-vu-pill").className).not.toMatch(/\bborder\b|\bborder-|\bring-/);
+    const pill = screen.getByTestId("dictation-vu-pill");
+    expect(pill.className).toContain("bg-muted");
+    expectBorderless(pill);
     expect(screen.getByTestId("dictation-live-dot").className).toContain("bg-destructive");
     expect(screen.getByTestId("dictation-vu-canvas").className).toContain("text-destructive");
     expect(screen.getByRole("button", { name: "Stop dictating" }).className).toContain("text-destructive");
