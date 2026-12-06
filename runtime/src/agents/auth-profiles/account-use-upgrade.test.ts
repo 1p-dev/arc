@@ -95,10 +95,11 @@ describe("recordAccountUsesInStore", () => {
     const before = store();
     const held = store();
     const recorded = recordAccountUsesInStore(held, NOW);
-    // No vendor here defaults others' use off: none is written, and each unset switch reads as it did before.
-    expect(held.othersUse).toBeUndefined();
+    // No vendor here defaults others' use off: no on is written, and each unset switch on an account that cannot add
+    // to a bill (a router copy of a plan, a sign-in) reads as it did before.
     expect(recorded?.othersRecorded).toBe(0);
-    for (const profileId of ["vendor-off:via:cliproxy:a2", "vendor-quiet:plan", "vendor-set:key"]) {
+    for (const profileId of ["vendor-off:via:cliproxy:a2", "vendor-quiet:plan"]) {
+      expect(held.othersUse?.[profileId]).toBeUndefined();
       expect(accountUse(held, profileId, "others")).toEqual(accountUse(before, profileId, "others"));
       expect(accountUse(held, profileId, "others")?.allowed).toBe(true);
     }

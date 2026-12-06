@@ -29,6 +29,7 @@ import {
 } from "../../canon/provider-account-subject.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
 import { accountUse, setAccountUse } from "./account-use.js";
+import { storedProfileCanBill } from "./routability.js";
 import { updateAuthProfileStoreWithLock } from "./store.js";
 import type { AuthProfileStore } from "./types.js";
 
@@ -52,9 +53,14 @@ export type AccountTurnedOff = {
   machineSignIns?: true;
 };
 
+/** One pay-per-use account whose "Other people's use" the upgrade recorded off, as the notice names it. */
+export type AccountOthersOff = { profileId: string; name: string; provider: string };
+
 /** What the upgrade recorded. */
 export type AccountUseUpgrade = {
   turnedOff: AccountTurnedOff[];
+  /** Pay-per-use accounts whose "Other people's use" it recorded off (Frank, 7 Dec 2026, 00:14). */
+  othersOff: AccountOthersOff[];
   /** How many accounts had "Unattended work" recorded on. */
   unattendedRecorded: number;
   /** How many accounts had "Other people's use" recorded on. */
@@ -88,6 +94,7 @@ export function recordAccountUsesInStore(store: AuthProfileStore, now: number): 
   const at = new Date(now).toISOString();
   const record = (allowed: boolean): AccountUseSetting => ({ allowed, by: ACCOUNT_USE_BY_UPGRADE, at });
   const turnedOff: AccountTurnedOff[] = [];
+  const othersOff: AccountOthersOff[] = [];
   let unattendedRecorded = 0;
   let othersRecorded = 0;
   for (const profileId of Object.keys(store.profiles ?? {})) {
@@ -114,17 +121,22 @@ export function recordAccountUsesInStore(store: AuthProfileStore, now: number): 
       unattendedRecorded += 1;
     }
     const others = accountUse(store, profileId, "others");
-    if (
-      others &&
-      !others.setting &&
-      others.default === "off" &&
-      setAccountUse(store, profileId, "others", record(true)).ok
-    ) {
-      othersRecorded += 1;
+    if (others && !others.setting) {
+      // An account that can add to a bill: contacts, callers and public agents no longer use it until the operator
+      // says so (Frank, 7 Dec 2026, 00:14). A restriction, never a consent; the same billing facts that hold a new
+      // account's billing uses (`storedProfileCanBill`), so subscriptions and included accounts are left alone.
+      if (storedProfileCanBill(store, profileId)) {
+        if (setAccountUse(store, profileId, "others", record(false)).ok) {
+          const { name, provider } = accountName(store, profileId);
+          othersOff.push({ profileId, name, provider });
+        }
+      } else if (others.default === "off" && setAccountUse(store, profileId, "others", record(true)).ok) {
+        othersRecorded += 1;
+      }
     }
   }
   store.accountUseSince = now;
-  return { turnedOff, unattendedRecorded, othersRecorded, since: now };
+  return { turnedOff, othersOff, unattendedRecorded, othersRecorded, since: now };
 }
 
 function joinNames(names: readonly string[]): string {
@@ -163,6 +175,7 @@ function routingWords(rules: number, defaultChain: boolean): string | undefined 
  */
 export function accountUseUpgradeNotice(params: {
   turnedOff: readonly AccountTurnedOff[];
+  othersOff?: readonly AccountOthersOff[];
   rulesNamingThem: number;
   defaultNamingThem?: boolean;
   cleaned?: CleanedRules;
@@ -191,6 +204,12 @@ export function accountUseUpgradeNotice(params: {
       );
     }
     parts.push("Turn an account back on in Admin → Accounts, in its account window.");
+  }
+  const othersOff = params.othersOff ?? [];
+  if (othersOff.length > 0) {
+    parts.push(
+      `Contacts, callers and public agents can no longer use ${joinNames(othersOff.map((account) => account.name))}, which can add to your bill. Turn it back on in each account's window.`,
+    );
   }
   const cleaned = params.cleaned;
   const cleanedWords = cleaned ? routingWords(cleaned.rules, cleaned.defaultChain === true) : undefined;
@@ -240,7 +259,7 @@ export async function recordAccountUsesAtUpgrade(
     }
     if (recorded) {
       params.log?.info(
-        `evt=${ACCOUNT_USE_RECORDED_EVENT} turnedOff=${recorded.turnedOff.length} unattendedRecorded=${recorded.unattendedRecorded} othersRecorded=${recorded.othersRecorded}`,
+        `evt=${ACCOUNT_USE_RECORDED_EVENT} turnedOff=${recorded.turnedOff.length} othersOff=${recorded.othersOff.length} unattendedRecorded=${recorded.unattendedRecorded} othersRecorded=${recorded.othersRecorded}`,
       );
     }
     return recorded;

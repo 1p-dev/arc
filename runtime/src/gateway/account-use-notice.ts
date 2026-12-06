@@ -1,4 +1,5 @@
 import {
+  type AccountOthersOff,
   type AccountTurnedOff,
   type CleanedRules,
   accountUseUpgradeNotice,
@@ -36,6 +37,7 @@ export type AccountUseNoticeRecord = {
   version: 1;
   pending?: {
     turnedOff: AccountTurnedOff[];
+    othersOff?: AccountOthersOff[];
     rulesNamingThem: number;
     defaultNamingThem?: boolean;
     cleaned?: CleanedRules;
@@ -121,7 +123,7 @@ export async function runAccountUseUpgrade(
   const d = deps ?? productionDeps(opts.signal);
   try {
     const recorded = await d.record({ log: log.child("record") });
-    if (recorded && recorded.turnedOff.length > 0) {
+    if (recorded && (recorded.turnedOff.length > 0 || recorded.othersOff.length > 0)) {
       let naming = { rules: 0, defaultChain: false };
       try {
         naming = d.naming(new Set(recorded.turnedOff.map((account) => account.profileId)));
@@ -134,6 +136,7 @@ export async function runAccountUseUpgrade(
         pending: {
           ...record.pending,
           turnedOff: recorded.turnedOff,
+          ...(recorded.othersOff.length > 0 ? { othersOff: recorded.othersOff } : {}),
           rulesNamingThem: naming.rules,
           ...(naming.defaultChain ? { defaultNamingThem: true } : {}),
         },

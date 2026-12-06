@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { AccountTurnedOff } from "../agents/auth-profiles/account-use-upgrade.js";
+import type { AccountOthersOff, AccountTurnedOff } from "../agents/auth-profiles/account-use-upgrade.js";
 import type { RemovedAccountsCleanup } from "../agents/routing/removed-account-entries.js";
 import {
   cleanRoutingAfterAccountsRemoved,
@@ -23,7 +23,12 @@ const D1: AccountTurnedOff = {
   reason: "Vendor Off limits accounts used through apps other than its own.",
 };
 
-function deps(params: { turnedOff?: AccountTurnedOff[]; cleaned?: RemovedAccountsCleanup; storeIds?: string[] }) {
+function deps(params: {
+  turnedOff?: AccountTurnedOff[];
+  othersOff?: AccountOthersOff[];
+  cleaned?: RemovedAccountsCleanup;
+  storeIds?: string[];
+}) {
   let record: AccountUseNoticeRecord = { version: 1 };
   const notify = vi.fn(async () => undefined);
   const cleanRouting = vi.fn(async () => params.cleaned);
@@ -32,7 +37,13 @@ function deps(params: { turnedOff?: AccountTurnedOff[]; cleaned?: RemovedAccount
     record: vi.fn(async () =>
       params.turnedOff === undefined
         ? undefined
-        : { turnedOff: params.turnedOff, unattendedRecorded: 0, othersRecorded: 0, since: 1 },
+        : {
+            turnedOff: params.turnedOff,
+            othersOff: params.othersOff ?? [],
+            unattendedRecorded: 0,
+            othersRecorded: 0,
+            since: 1,
+          },
     ),
     naming: () => ({ rules: 11, defaultChain: false }),
     profileIdsInStore: () => new Set(params.storeIds ?? ["anthropic:default"]),
@@ -56,6 +67,22 @@ const CLEANED: RemovedAccountsCleanup = {
 };
 
 describe("the account-use upgrade notice", () => {
+  it("names the pay-per-use accounts contacts, callers and public agents no longer use, with nothing turned off", async () => {
+    const { d, notify } = deps({
+      turnedOff: [],
+      othersOff: [
+        { profileId: "openai:billing", name: "Work key (OpenAI)", provider: "OpenAI" },
+        { profileId: "openrouter:default", name: "OpenRouter", provider: "OpenRouter" },
+      ],
+    });
+    await runAccountUseUpgrade(d);
+    await announceAccountUse(d);
+    expect(notify).toHaveBeenCalledWith(
+      "Contacts, callers and public agents can no longer use Work key (OpenAI) and OpenRouter, which can add to your bill. Turn it back on in each account's window.",
+    );
+  });
+
+
   it("keeps what it will say, rings once, and then holds nothing", async () => {
     const { d, notify, current } = deps({ turnedOff: [D1], cleaned: CLEANED });
     await runAccountUseUpgrade(d);
