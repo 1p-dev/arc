@@ -1,0 +1,214 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ProviderUsageSnapshot, UsageWindow } from "../../infra/provider-usage.types.js";
+import * as storeModule from "../auth-profiles/store.js";
+import type { AuthProfileStore, ProfileUsageStats } from "../auth-profiles/types.js";
+import { __testing as usageTesting } from "../auth-profiles/usage.js";
+import { applyProviderCooldownOnFailure } from "./evaluate.js";
+import { type CooldownEvent, setCooldownEventSink } from "./events.js";
+import { reconcileProviderUsageCooldowns } from "./reconcile.js";
+import type { RateLimitEvent } from "./types.js";
+
+/**
+ * A spent model group (Antigravity's "Claude and GPT models") holds only its own models, and a group the provider
+ * reset early ends the holds written while it was spent (T-1206).
+ */
+
+const D1 = "google-antigravity:via:cliproxy:a2";
+
+// A sample stored record. Every hold came from the provider's own 429s,
+// when both groups were spent: Gemini "Resets in 90h2m15s", Claude "Resets in 160h4m9s".
+const D1_RECORD: ProfileUsageStats = {
+  errorCount: 0,
+  lastFailureAt: Date.parse("2026-12-04T06:00:59.942Z"),
+  usageCooldownUntil: Date.parse("2026-12-08T06:42:24.000Z"),
+  usageCooldownReason: "weekly-limit",
+  modelCooldowns: {
+    "gemini-4-neon-xhigh": { until: 1_796_712_145_015, reason: "model_cooldown" },
+    "gemini-3.8-flash-tiered": { until: 1_796_712_144_609, reason: "model_cooldown" },
+    "gemini-4-carbon": { until: 1_796_712_144_710, reason: "rate_limit" },
+    "claude-opus-5-5": { until: 1_796_998_484_991, reason: "model_cooldown" },
+  },
+};
+
+// The meters Mai read at 10:37 Malta on 6 Dec. The Gemini 5h reset time was not in the read; any time ahead serves.
+const READ_AT = Date.parse("2026-12-06T09:37:00.000Z");
+const CLAUDE_WEEK_RESET = Date.parse("2026-12-11T14:14:00.000Z");
+const D1_WINDOWS: UsageWindow[] = [
+  { label: "Gemini Models · Week", usedPercent: 0.18, resetAt: Date.parse("2026-12-13T08:39:00.000Z"), accountWide: false },
+  { label: "Gemini Models · 5h", usedPercent: 0.74, resetAt: READ_AT + 4 * 60 * 60_000, accountWide: false },
+  {
+    label: "Claude and GPT models · Week",
+    usedPercent: 100,
+    resetAt: CLAUDE_WEEK_RESET,
+    blocked: true,
+    retryAt: CLAUDE_WEEK_RESET,
+    accountWide: false,
+  },
+];
+
+function d1Snapshot(windows: UsageWindow[], status: ProviderUsageSnapshot["status"] = "active"): ProviderUsageSnapshot {
+  return {
+    provider: "google-antigravity",
+    displayName: "Antigravity",
+    profileId: D1,
+    viaLabel: "CLIProxyAPI",
+    status,
+    windows,
+    observedAt: READ_AT,
+    lastSuccessAt: READ_AT,
+  };
+}
+
+function d1Store(stats: ProfileUsageStats): AuthProfileStore {
+  const store: AuthProfileStore = {
+    version: 1,
+    profiles: {
+      [D1]: {
+        type: "api_key",
+        provider: "google-antigravity",
+        key: "router-client-key", // secret-scan-ok: inert fixture
+        accountKind: "subscription",
+        servedModels: ["gemini-4-neon-xhigh", "gemini-4-carbon", "gemini-3.8-flash-tiered", "claude-opus-5-5"],
+        servedKinds: ["chat"],
+        via: {
+          adapter: "cliproxy",
+          connectionProfileId: "cliproxy:default",
+          prefix: "a2",
+          ref: "d1-ref",
+          label: "CLIProxyAPI",
+        },
+      },
+    },
+    usageStats: { [D1]: structuredClone(stats) },
+  };
+  usageTesting.setDepsForTest({
+    updateAuthProfileStoreWithLock: async ({ updater }) => (updater(store) ? store : null),
+  });
+  vi.spyOn(storeModule, "loadAuthProfileStoreForRuntime").mockReturnValue(store);
+  return store;
+}
+
+afterEach(() => {
+  usageTesting.setDepsForTest(null);
+  setCooldownEventSink(null);
+  vi.restoreAllMocks();
+});
+
+describe("a model group the provider reset early ends its holds (D1 replay)", () => {
+  it("clears D1's account hold and Gemini holds, and keeps the spent Claude group's hold", async () => {
+    const store = d1Store(D1_RECORD);
+    const events: CooldownEvent[] = [];
+    setCooldownEventSink((event) => events.push(event));
+
+    const cleared = await reconcileProviderUsageCooldowns(
+      { updatedAt: READ_AT, providers: [d1Snapshot(D1_WINDOWS)] },
+      READ_AT,
+    );
+
+    expect(cleared).toEqual([D1]);
+    const stats = store.usageStats?.[D1];
+    expect(stats?.usageCooldownUntil).toBeUndefined();
+    expect(stats?.usageCooldownReason).toBeUndefined();
+    expect(Object.keys(stats?.modelCooldowns ?? {})).toEqual(["claude-opus-5-5"]);
+    expect(stats?.modelCooldowns?.["claude-opus-5-5"]?.until).toBe(1_796_998_484_991);
+    expect(events).toEqual([{ type: "cleared", profileId: D1, provider: "google-antigravity" }]);
+  });
+
+  it("keeps the Gemini holds when the Gemini group is the spent one", async () => {
+    const store = d1Store(D1_RECORD);
+    const geminiSpent: UsageWindow[] = [
+      {
+        label: "Gemini Models · Week",
+        usedPercent: 100,
+        resetAt: Date.parse("2026-12-08T06:42:24.000Z"),
+        blocked: true,
+        accountWide: false,
+      },
+      { label: "Claude and GPT models · Week", usedPercent: 12, resetAt: CLAUDE_WEEK_RESET, accountWide: false },
+    ];
+
+    await reconcileProviderUsageCooldowns({ updatedAt: READ_AT, providers: [d1Snapshot(geminiSpent)] }, READ_AT);
+
+    const stats = store.usageStats?.[D1];
+    // The account's own hold ends (Claude serves); the Gemini holds stand; the Claude hold ends with its group.
+    expect(stats?.usageCooldownUntil).toBeUndefined();
+    expect(Object.keys(stats?.modelCooldowns ?? {}).toSorted()).toEqual([
+      "gemini-3.8-flash-tiered",
+      "gemini-4-carbon",
+      "gemini-4-neon-xhigh",
+    ]);
+  });
+
+  it("keeps a hold on a model no group names", async () => {
+    const store = d1Store({
+      ...D1_RECORD,
+      modelCooldowns: { ...D1_RECORD.modelCooldowns, "orchestrator-neon": { until: 1_796_712_145_015, reason: "x" } },
+    });
+
+    await reconcileProviderUsageCooldowns({ updatedAt: READ_AT, providers: [d1Snapshot(D1_WINDOWS)] }, READ_AT);
+
+    expect(Object.keys(store.usageStats?.[D1]?.modelCooldowns ?? {}).toSorted()).toEqual([
+      "claude-opus-5-5",
+      "orchestrator-neon",
+    ]);
+  });
+
+  it("proves nothing while the account reads blocked or every group is spent", async () => {
+    const store = d1Store(D1_RECORD);
+    await reconcileProviderUsageCooldowns(
+      { updatedAt: READ_AT, providers: [d1Snapshot(D1_WINDOWS, "blocked")] },
+      READ_AT,
+    );
+    const allSpent = D1_WINDOWS.map((window) => ({ ...window, usedPercent: 100, blocked: true }));
+    await reconcileProviderUsageCooldowns({ updatedAt: READ_AT, providers: [d1Snapshot(allSpent)] }, READ_AT);
+
+    expect(store.usageStats?.[D1]).toEqual(D1_RECORD);
+  });
+
+  it("cannot clear from a reading older than the latest failure", async () => {
+    const store = d1Store({ ...D1_RECORD, lastFailureAt: READ_AT + 1 });
+
+    const cleared = await reconcileProviderUsageCooldowns(
+      { updatedAt: READ_AT, providers: [d1Snapshot(D1_WINDOWS)] },
+      READ_AT,
+    );
+
+    expect(cleared).toEqual([]);
+    expect(store.usageStats?.[D1]?.usageCooldownUntil).toBe(D1_RECORD.usageCooldownUntil);
+  });
+});
+
+describe("a spent model group never benches the account at failure time", () => {
+  const burst = (now: number): RateLimitEvent[] => [{ at: now - 2_000 }, { at: now - 1_000 }, { at: now }];
+
+  it("writes no account cooldown for a Claude burst while Gemini serves", async () => {
+    const store = d1Store({});
+    const snapshot = d1Snapshot(D1_WINDOWS);
+
+    const cooled = await applyProviderCooldownOnFailure(
+      { provider: "google-antigravity", profileId: D1, store, now: READ_AT, rateLimitEvents: burst(READ_AT) },
+      { getUsageNow: async () => snapshot },
+    );
+
+    expect(cooled).toBe(false);
+    expect(store.usageStats?.[D1]?.usageCooldownUntil).toBeUndefined();
+  });
+
+  it("still cools the account when every group is spent", async () => {
+    const store = d1Store({});
+    const allSpent = d1Snapshot(
+      D1_WINDOWS.map((window) => ({ ...window, usedPercent: 100, blocked: true })),
+      "blocked",
+    );
+
+    const cooled = await applyProviderCooldownOnFailure(
+      { provider: "google-antigravity", profileId: D1, store, now: READ_AT, rateLimitEvents: burst(READ_AT) },
+      { getUsageNow: async () => allSpent },
+    );
+
+    expect(cooled).toBe(true);
+    // Until the earliest group recovers: Claude's week (Gemini's lasts to its own week's reset).
+    expect(store.usageStats?.[D1]?.usageCooldownUntil).toBe(CLAUDE_WEEK_RESET);
+    expect(store.usageStats?.[D1]?.usageCooldownReason).toBe("weekly-limit");
+  });
+});

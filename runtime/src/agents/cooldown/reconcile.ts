@@ -7,13 +7,21 @@ import {
   markProfileUsageCooldown,
 } from "../auth-profiles/usage.js";
 import { emitCooldownEvent } from "./events.js";
-import { usageMeterStrategy, usageSnapshotShowsAvailableCapacity } from "./strategies/usage-meter.js";
+import {
+  modelGroupOf,
+  usageMeterStrategy,
+  usageSnapshotServingModelGroups,
+  usageSnapshotShowsAvailableCapacity,
+} from "./strategies/usage-meter.js";
 
 /**
  * Synchronize per-account usage cooldowns from authoritative meter reads. A
  * bounded window at 100% sets or extends the cooldown to its reset time; a
  * newer reading with capacity clears active usage/rate-limit cooldown layers
  * (usage cooldown, transient rate-limit backoff, and per-model cooldowns) early.
+ * On a multi-group meter (Antigravity), a group that serves is that reading:
+ * it clears the account's layers and the holds on that group's models while
+ * another group stays spent.
  *
  * Also persists `metadata.paidExtra` for authoritative subscription reads (D-1204).
  *
@@ -39,7 +47,8 @@ export async function reconcileProviderUsageCooldowns(
         now,
         usage: snapshot,
       }) !== null ||
-        usageSnapshotShowsAvailableCapacity(snapshot, now)),
+        usageSnapshotShowsAvailableCapacity(snapshot, now) ||
+        usageSnapshotServingModelGroups(snapshot, now) !== null),
   );
   const hasPaidExtraSnapshots = summary.providers.some(
     (snapshot) =>
@@ -95,7 +104,12 @@ export async function reconcileProviderUsageCooldowns(
       }
       continue;
     }
-    if (!usageSnapshotShowsAvailableCapacity(snapshot, now)) {
+    // A multi-group meter with a group still serving proves the account usable for that group's models, though another
+    // group stays spent: the account's own layers end, and so do the holds on models of a serving group. Holds on
+    // models of a spent group, or of no group the labels name, keep their own deadlines.
+    const fullCapacity = usageSnapshotShowsAvailableCapacity(snapshot, now);
+    const servingGroups = fullCapacity ? null : usageSnapshotServingModelGroups(snapshot, now);
+    if (!fullCapacity && !servingGroups) {
       continue;
     }
 
@@ -118,12 +132,17 @@ export async function reconcileProviderUsageCooldowns(
     const hasBlockedScopedWindow = snapshot.windows.some(
       (window) => window.accountWide === false && (window.usedPercent >= 100 || window.blocked === true),
     );
+    const groups = servingGroups ? [...servingGroups.serving, ...servingGroups.spent] : [];
+    const servingModel = (modelId: string): boolean => {
+      const group = modelGroupOf(groups, modelId);
+      return group !== undefined && servingGroups?.serving.includes(group) === true;
+    };
     const didClear = await clearProfileUsageAndRateLimitCooldowns({
       store,
       profileId,
       now,
       observedAt: lastSuccessfulObservation,
-      clearModelCooldowns: !hasBlockedScopedWindow,
+      clearModelCooldowns: servingGroups ? servingModel : !hasBlockedScopedWindow,
     });
     if (didClear === false) {
       continue;

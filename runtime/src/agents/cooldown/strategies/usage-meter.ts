@@ -70,6 +70,76 @@ function groupMultiGroupWindows(windows: readonly UsageWindow[]): Map<string, Us
   return groups.size >= 2 ? groups : null;
 }
 
+/** A multi-group meter read as the model groups that serve now and the ones that are spent. */
+export interface ServingModelGroups {
+  serving: readonly string[];
+  spent: readonly string[];
+}
+
+/**
+ * The model groups of a multi-group account (Antigravity) while at least one of them still serves. A group serves when
+ * it has a window still in force and none of its windows is blocked or at 100%. Null when the meter is not a fresh
+ * multi-group one, the account itself reads blocked or resting, or no group serves: then nothing is proven.
+ *
+ * A group that serves is the provider's own word that the account is usable for that group's models, so a usage
+ * cooldown or model hold written while that group was spent ends here, even when the provider reset the group before
+ * the deadline it gave (D1, 6 Dec 2026: the Gemini week restarted two days early while the Claude week stayed spent).
+ */
+export function usageSnapshotServingModelGroups(
+  snapshot: ProviderUsageSnapshot | null,
+  now: number,
+): ServingModelGroups | null {
+  if (
+    !snapshot ||
+    snapshot.status === "blocked" ||
+    (snapshot.resting && snapshot.resting.until > now) ||
+    (snapshot.externalCooldown && snapshot.externalCooldown.until > now)
+  ) {
+    return null;
+  }
+  const groups = groupMultiGroupWindows(snapshot.windows);
+  if (!groups) {
+    return null;
+  }
+  const serving: string[] = [];
+  const spent: string[] = [];
+  for (const [group, windows] of groups) {
+    const atLimit = windows.some((window) => window.blocked === true || window.usedPercent >= FULL_UTILIZATION);
+    if (atLimit) {
+      spent.push(group);
+      continue;
+    }
+    if (windows.some((window) => typeof window.resetAt === "number" && window.resetAt > now)) {
+      serving.push(group);
+    }
+  }
+  return serving.length > 0 ? { serving, spent } : null;
+}
+
+function familyWords(label: string): Set<string> {
+  return new Set(
+    label
+      .toLowerCase()
+      .split(/[^a-z0-9]+/u)
+      .filter(Boolean),
+  );
+}
+
+/**
+ * The group a model belongs to, by its family: the first word of its id (`gemini-4-neon-xhigh` → `gemini`,
+ * `claude-opus-5-5` → `claude`) named in exactly one group's label ("Gemini Models", "Claude and GPT models"). These
+ * are the provider's family names, not prose. Undefined when no group or more than one names it: such a model is never
+ * placed in a serving group, so its own hold stands until its deadline.
+ */
+export function modelGroupOf(groups: readonly string[], modelId: string): string | undefined {
+  const family = modelId.trim().toLowerCase().split(/[^a-z0-9]+/u)[0];
+  if (!family) {
+    return undefined;
+  }
+  const named = groups.filter((group) => familyWords(group).has(family));
+  return named.length === 1 ? named[0] : undefined;
+}
+
 function windowResetAhead(window: UsageWindow, now: number): number | undefined {
   for (const at of [window.resetAt, window.retryAt]) {
     if (typeof at === "number" && Number.isFinite(at) && at > now) {

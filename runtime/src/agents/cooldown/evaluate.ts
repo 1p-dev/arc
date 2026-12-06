@@ -3,7 +3,11 @@ import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { isProfileInUsageCooldown, markProfileUsageCooldown } from "../auth-profiles/usage.js";
 import { emitCooldownEvent } from "./events.js";
 import { genericStrategy } from "./strategies/generic.js";
-import { usageMeterStrategy, usageSnapshotShowsAvailableCapacity } from "./strategies/usage-meter.js";
+import {
+  usageMeterStrategy,
+  usageSnapshotServingModelGroups,
+  usageSnapshotShowsAvailableCapacity,
+} from "./strategies/usage-meter.js";
 import type { CooldownDecision, RateLimitEvent, UsageProvider } from "./types.js";
 
 /**
@@ -134,6 +138,12 @@ export async function applyProviderCooldownOnFailure(
     // A fresh, authoritative read that PROVES the account is under limit is
     // healthy: stop here, do not fall through to the burst path.
     if (usageSnapshotShowsAvailableCapacity(snapshot, now)) {
+      return false;
+    }
+    // A spent model group (Antigravity's "Claude and GPT models") with another group still serving is that group's
+    // limit, not the account's: the failing model's own hold keeps it off, and the serving group's models keep
+    // routing. Falling through to the burst path here benched the whole account.
+    if (usageSnapshotServingModelGroups(snapshot, now)) {
       return false;
     }
     // Unreadable meter (null / empty / no bounded window) -> generic burst path.
