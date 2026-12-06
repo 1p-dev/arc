@@ -187,7 +187,7 @@ describe("Agent Models' Default tab", () => {
 
   it("a blocked model says so, and switching it on writes the one switch away", async () => {
     const { onSetSwitch } = renderDefault({ switches: { allowed: new Set(), blocked: new Set([keyOf(PLAN)]) } });
-    expect(within(group(PLAN.provider)).getByText("Switched off by you")).toBeTruthy();
+    expect(within(group(PLAN.provider)).getByText("Only when you pick it (set by you)")).toBeTruthy();
     expect(switchFor(PLAN)).toHaveAttribute("aria-checked", "false");
     fireEvent.click(switchFor(PLAN));
     await waitFor(() => expect(onSetSwitch).toHaveBeenCalledWith(keyOf(PLAN), null));
@@ -527,7 +527,7 @@ describe("Simulate", () => {
       </GatewayContext.Provider>,
     );
     fireEvent.click(screen.getByRole("button", { name: /run simulation/i }));
-    await waitFor(() => expect(screen.getByText(`${keyOf(KEPT)} (Switched off for chat by you)`)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(`${keyOf(KEPT)} (Only when you pick it (set by you))`)).toBeTruthy());
   });
 });
 

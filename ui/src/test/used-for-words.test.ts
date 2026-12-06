@@ -9,13 +9,21 @@ describe("the Used for note names a kind with its own capitals", () => {
   const nameOf = (id: string) => (id === "openai-codex:plus" ? "ChatGPT" : undefined);
 
   it("keeps the capitals of a kind in the plan-covers sentence, whichever kind it is", () => {
-    expect(usedForNote(off("pdf-reading", { coveredBy: ["openai-codex:plus"] }), false, nameOf)).toBe("Off: ChatGPT covers Reading PDFs.");
-    expect(usedForNote(off("image-generation", { coveredBy: ["openai-codex:plus"] }), false, nameOf)).toBe("Off: ChatGPT covers Making images.");
-    expect(usedForNote(off("chat", { coveredBy: ["openai-codex:plus"] }), false, nameOf)).toBe("Off: ChatGPT covers Chat.");
+    expect(usedForNote(off("pdf-reading", { coveredBy: ["openai-codex:plus"] }), false, nameOf)).toBe(
+      "Only when you pick it. ChatGPT covers Reading PDFs automatically.",
+    );
+    expect(usedForNote(off("image-generation", { coveredBy: ["openai-codex:plus"] }), false, nameOf)).toBe(
+      "Only when you pick it. ChatGPT covers Making images automatically.",
+    );
+    expect(usedForNote(off("chat", { coveredBy: ["openai-codex:plus"] }), false, nameOf)).toBe(
+      "Only when you pick it. ChatGPT covers Chat automatically.",
+    );
   });
 
   it("keeps them when no plan account can be named", () => {
-    expect(usedForNote(off("pdf-reading"), false, () => undefined)).toBe("Off: a plan you have covers Reading PDFs.");
+    expect(usedForNote(off("pdf-reading"), false, () => undefined)).toBe(
+      "Only when you pick it. A plan you have covers Reading PDFs automatically.",
+    );
   });
 });
 
