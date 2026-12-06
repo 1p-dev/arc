@@ -19,6 +19,7 @@ import { ProvidersSection } from "../src/components/settings/ProvidersSection";
 import { WhatDecidesTrace } from "../src/components/settings/WhatDecidesTrace";
 import { buildWhatDecidesTrace } from "../src/components/settings/what-decides-trace";
 import { TooltipProvider } from "../src/components/ui/tooltip";
+import { ProjectProvider } from "../src/contexts/ProjectContext";
 import type { GatewayClient } from "../src/gateway/client";
 import type { HarnessPoolView } from "../src/gateway/harnessPool";
 import { GatewayContext } from "../src/gateway/store";
@@ -506,7 +507,9 @@ createRoot(document.getElementById("root") as HTMLElement).render(
       <SiteAssistProvider>
         <TooltipProvider>
           <MemoryRouter initialEntries={["/admin/accounts"]}>
-            <Page />
+            <ProjectProvider>
+              <Page />
+            </ProjectProvider>
           </MemoryRouter>
         </TooltipProvider>
       </SiteAssistProvider>
