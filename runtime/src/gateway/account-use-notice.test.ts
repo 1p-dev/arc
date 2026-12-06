@@ -2,9 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 import type { AccountTurnedOff } from "../agents/auth-profiles/account-use-upgrade.js";
 import type { RemovedAccountsCleanup } from "../agents/routing/removed-account-entries.js";
 import {
+  cleanRoutingAfterAccountsRemoved,
+  setRoutingCleanedListener,
+} from "../agents/routing/removed-account-entries.js";
+import {
   type AccountUseNoticeDeps,
   type AccountUseNoticeRecord,
   announceAccountUse,
+  announceRoutingCleanups,
   runAccountUseUpgrade,
 } from "./account-use-notice.js";
 
@@ -92,5 +97,29 @@ describe("the account-use upgrade notice", () => {
     });
     await runAccountUseUpgrade(d);
     expect(cleanRouting).toHaveBeenCalledTimes(1);
+  });
+
+  it("rings at once when a removal or a router sync cleans rules, not at the next boot", async () => {
+    const { d, notify, current } = deps({});
+    announceRoutingCleanups(d);
+    try {
+      const removed = "vendor-off:via:cliproxy:a2";
+      const cleaned = await cleanRoutingAfterAccountsRemoved([removed], {
+        readTable: () => ({
+          rules: [{ id: "coding", when: [{ provider: "agent", value: "x" }], use: { models: [`vendor-off/m@${removed}`] } }],
+        }),
+        rewriteChains: async () => 1,
+        clearFlags: () => [],
+        profileIdsInStore: () => new Set(["anthropic:default"]),
+      });
+      expect(cleaned?.rules).toEqual(["coding"]);
+      expect(notify).toHaveBeenCalledTimes(1);
+      expect(String((notify.mock.calls[0] as unknown[] | undefined)?.[0])).toBe(
+        "1 routing rule no longer names a vendor-off account, which was removed.",
+      );
+      expect(current()).toEqual({ version: 1 });
+    } finally {
+      setRoutingCleanedListener();
+    }
   });
 });

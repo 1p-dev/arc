@@ -230,12 +230,30 @@ export async function cleanRoutingAfterAccountsRemoved(
     const held = deps.profileIdsInStore
       ? deps.profileIdsInStore()
       : new Set(Object.keys(ensureAuthProfileStore(undefined, { allowKeychainPrompt: false }).profiles ?? {}));
-    return await cleanRoutingOfRemovedAccounts(
+    const cleaned = await cleanRoutingOfRemovedAccounts(
       removedProfileIds.filter((id) => !held.has(id)),
       deps,
     );
+    if (cleaned && routingCleanedListener) {
+      try {
+        await routingCleanedListener(cleaned);
+      } catch (err) {
+        log.warn(`evt=${REMOVED_ACCOUNT_ENTRIES_EVENT}-unannounced error=${formatErrorMessage(err)}`);
+      }
+    }
+    return cleaned;
   } catch (err) {
     log.warn(`evt=${REMOVED_ACCOUNT_ENTRIES_EVENT}-failed error=${formatErrorMessage(err)}`);
     return undefined;
   }
+}
+
+/** Told of each cleanup after a removal, so the operator hears which rules changed (the gateway's bell notice). */
+export type RoutingCleanedListener = (cleaned: RemovedAccountsCleanup) => void | Promise<void>;
+
+let routingCleanedListener: RoutingCleanedListener | undefined;
+
+/** Set (or, with none, clear) who is told of each cleanup after a removal. The gateway sets it at boot. */
+export function setRoutingCleanedListener(listener?: RoutingCleanedListener): void {
+  routingCleanedListener = listener;
 }

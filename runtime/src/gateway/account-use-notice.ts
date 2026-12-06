@@ -12,6 +12,7 @@ import {
   cleanRoutingOfAccountsNotInStore,
   type RemovedAccountsCleanup,
   routingNamingAccounts,
+  setRoutingCleanedListener,
 } from "../agents/routing/removed-account-entries.js";
 import { readRoutingTable } from "../agents/routing/store.js";
 import { playerOneStatePath } from "../canon/paths.js";
@@ -175,4 +176,18 @@ export async function announceAccountUse(
   } catch (err) {
     log.warn(`evt=account_use_announce_failed error=${formatErrorMessage(err)}`);
   }
+}
+
+/**
+ * From boot on, a cleanup after an account removal or a router sync drop is added to the notice and rings at once, so
+ * the operator hears which rules changed when they change, not at the next boot (plan 05: "the one notice lists the
+ * rules changed").
+ */
+export function announceRoutingCleanups(
+  deps: Pick<AccountUseNoticeDeps, "readRecord" | "writeRecord" | "notify"> = productionDeps(),
+): void {
+  setRoutingCleanedListener(async (cleaned) => {
+    await noteCleaned(cleaned, deps);
+    await announceAccountUse(deps);
+  });
 }
