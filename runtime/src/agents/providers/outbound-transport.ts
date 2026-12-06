@@ -6,6 +6,7 @@ import type { ModelApi } from "../../config/types.models.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { isVirtualAccountCredential } from "../auth-profiles/virtual-account-fields.js";
+import { customApiWire } from "../custom-api-wire.js";
 import { recordVirtualAccountFailureTrace, sanitizeFailureTraceText } from "./outbound-transport-trace.js";
 import { bindRouterCredentialOfProfile, resolveConnectionBaseUrl } from "./router-credential-binding.js";
 import { readStreamAuthProfileId } from "./served-model-capture.js";
@@ -529,7 +530,8 @@ export function resolveOutboundTransport(
   if (!prepared) {
     return fail(
       "unsupported_wire",
-      `Adapter "${via.adapter}" does not support routing kind "${kind}" for ${provider}/${modelId || "*"}.`,
+      `Adapter "${via.adapter}" does not support routing kind "${kind}" for ${provider}/${modelId || "*"}` +
+        ` on api ${wireApi ?? "(none)"} (${trimmedProfileId}).`,
     );
   }
 
@@ -726,8 +728,15 @@ export function prepareOutboundStreamCall<
     }
   }
   const kind = ctx.kind ?? readStreamRoutingKind(options) ?? "chat";
+  // A custom api that only shapes the request and hands it on to a stock wire
+  // (a one-shot call's shaper, simple-completion-transport.ts) is asked for by
+  // that wire: no adapter knows the custom name. The call keeps its custom api
+  // below, so its shaping still runs, and its inner call goes out on this
+  // transport, already applied.
+  const handsOnTo = customApiWire(model.api);
+  const wireApi = (handsOnTo ?? model.api) as ModelApi;
   const resolved = resolveOutboundTransport(store, profileId, `${model.provider}/${model.id}`, kind, {
-    api: model.api as ModelApi,
+    api: wireApi,
     clientToken: options?.apiKey, // secret-scan-ok: runtime credential passed through
     baseUrl: ctx.baseUrl,
     cfg: ctx.cfg,
@@ -738,22 +747,38 @@ export function prepareOutboundStreamCall<
   if (resolved.ok && resolved.mode === "direct") {
     return { handled: false };
   }
-  if (!resolved.ok) {
+  const failClosed = (failure: {
+    reason: OutboundTransportFailureReason;
+    message: string;
+    connectionProfileId: string;
+    profileId: string;
+    via: VirtualAccountVia;
+  }): never => {
     const trace = recordVirtualAccountFailureTrace({
-      connectionProfileId: resolved.connectionProfileId,
-      profileId: resolved.profileId,
-      viaRef: resolved.via.ref,
+      connectionProfileId: failure.connectionProfileId,
+      profileId: failure.profileId,
+      viaRef: failure.via.ref,
       modelId: model.id,
-      upstreamError: sanitizeFailureTraceText(resolved.message),
+      upstreamError: sanitizeFailureTraceText(failure.message),
     });
     ctx.onFailureTrace?.(trace);
-    throw new OutboundTransportError({
-      reason: resolved.reason,
-      message: resolved.message,
-      connectionProfileId: resolved.connectionProfileId,
+    throw new OutboundTransportError({ ...failure, trace });
+  };
+  if (!resolved.ok) {
+    return failClosed(resolved);
+  }
+  // The shaped request is built for its wire; the adapter answering on another
+  // wire would send it in a shape the router cannot read. Fail closed, naming why.
+  if (handsOnTo && resolved.api !== handsOnTo) {
+    return failClosed({
+      reason: "unsupported_wire",
+      message:
+        `Virtual account ${resolved.profileId} cannot carry ${model.provider}/${model.id}: its one-shot request ` +
+        `is shaped for the ${handsOnTo} wire (api ${model.api}), but adapter "${resolved.via.adapter}" ` +
+        `serves it on ${resolved.api}.`,
+      connectionProfileId: resolved.via.connectionProfileId,
       profileId: resolved.profileId,
       via: resolved.via,
-      trace,
     });
   }
 
@@ -764,7 +789,8 @@ export function prepareOutboundStreamCall<
   const nextModel: TModel = {
     ...model,
     baseUrl: resolved.baseUrl,
-    api: resolved.api,
+    // A shaping custom api stays itself so its shaper runs; it hands on to `resolved.api` (checked above).
+    api: handsOnTo ? model.api : resolved.api,
   };
   const mergedHeaders: Record<string, string> = {
     ...options?.headers,
