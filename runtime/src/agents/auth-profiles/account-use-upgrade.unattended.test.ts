@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { accountUse, accountUseRefusal } from "./account-use.js";
 import { recordAccountUsesInStore } from "./account-use-upgrade.js";
+import { accountUse, accountUseRefusal } from "./account-use.js";
 import { resolveAuthProfileOrder } from "./order.js";
 import type { AuthProfileStore } from "./types.js";
 
@@ -29,7 +29,11 @@ describe("an existing Kimi account after the upgrade", () => {
   it("keeps unattended work and others' use on, recorded by the upgrade", () => {
     const held = store();
     recordAccountUsesInStore(held, NOW);
-    expect(held.unattendedUse?.["kimi:default"]).toEqual({ allowed: true, by: "upgrade", at: new Date(NOW).toISOString() });
+    expect(held.unattendedUse?.["kimi:default"]).toEqual({
+      allowed: true,
+      by: "upgrade",
+      at: new Date(NOW).toISOString(),
+    });
     expect(held.othersUse?.["kimi:default"]).toMatchObject({ allowed: true, by: "upgrade" });
     expect(accountUse(held, "kimi:default", "unattended")?.allowed).toBe(true);
   });
