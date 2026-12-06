@@ -29,6 +29,7 @@
  * and boot goes on. One log line names what it removed, ids only.
  */
 import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
+import type { PlayerOneConfig } from "../../config/types.player-one.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
@@ -46,7 +47,8 @@ const ROUTER_CONNECTION_PROFILE = "cliproxy:default";
 /** The plugin config keys the provider loader drops for a plugin outside `plugins.allow` (providers.runtime.ts). */
 const DEAD_PLUGIN_ADDRESS_KEYS = ["baseUrl", "api"] as const;
 
-type PlainConfig = Record<string, any>;
+/** The config as a mutator sees it: untrusted shapes, so every level is checked. */
+type PlainConfig = PlayerOneConfig;
 
 const defaultLog = createSubsystemLogger("router-leftovers");
 
@@ -63,7 +65,7 @@ export type RouterLeftoversFacts = {
   migratedProfiles: ReadonlyMap<string, string>;
 };
 
-function isRecord(value: unknown): value is Record<string, any> {
+function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
@@ -81,7 +83,7 @@ function viaConnectionIds(store: AuthProfileStore): Set<string> {
 /** What in this config is a router leftover, given the auth store and routing.db's migration record. */
 export function findConfigRouterLeftovers(config: PlainConfig, facts: RouterLeftoversFacts): RouterLeftovers {
   const stubIds: string[] = [];
-  const registrations = isRecord(config.auth?.profiles) ? config.auth.profiles : {};
+  const registrations: Record<string, unknown> = isRecord(config.auth?.profiles) ? config.auth.profiles : {};
   const viaIds = viaConnectionIds(facts.store);
   for (const [id, registration] of Object.entries(registrations)) {
     const provider = isRecord(registration) && typeof registration.provider === "string" ? registration.provider : "";
@@ -97,12 +99,12 @@ export function findConfigRouterLeftovers(config: PlainConfig, facts: RouterLeft
   }
 
   const pluginKeys: string[] = [];
-  const allow = config.plugins?.allow;
-  const pluginConfig = config.plugins?.entries?.[ROUTER_PROVIDER]?.config;
+  const allow: unknown = config.plugins?.allow;
+  const pluginConfig: unknown = config.plugins?.entries?.[ROUTER_PROVIDER]?.config;
   const outsideAllow =
     Array.isArray(allow) &&
-    allow.some((id) => typeof id === "string" && id.trim()) &&
-    !allow.some((id) => typeof id === "string" && id.trim() === ROUTER_PROVIDER);
+    allow.some((id: unknown) => typeof id === "string" && id.trim()) &&
+    !allow.some((id: unknown) => typeof id === "string" && id.trim() === ROUTER_PROVIDER);
   if (outsideAllow && isRecord(pluginConfig)) {
     for (const key of DEAD_PLUGIN_ADDRESS_KEYS) {
       if (Object.hasOwn(pluginConfig, key)) {
@@ -121,14 +123,15 @@ export function removeConfigRouterLeftovers(config: PlainConfig, leftovers: Rout
   }
   const entries = config.plugins?.entries;
   const entry = entries?.[ROUTER_PROVIDER];
-  if (leftovers.pluginKeys.length > 0 && isRecord(entry) && isRecord(entry.config)) {
+  const pluginConfig: unknown = entry?.config;
+  if (leftovers.pluginKeys.length > 0 && entries && isRecord(entry) && isRecord(pluginConfig)) {
     for (const key of leftovers.pluginKeys) {
-      if (Object.hasOwn(entry.config, key)) {
-        delete entry.config[key];
+      if (Object.hasOwn(pluginConfig, key)) {
+        delete pluginConfig[key];
         changed = true;
       }
     }
-    if (Object.keys(entry.config).length === 0) {
+    if (Object.keys(pluginConfig).length === 0) {
       delete entry.config;
     }
     if (Object.keys(entry).length === 0) {

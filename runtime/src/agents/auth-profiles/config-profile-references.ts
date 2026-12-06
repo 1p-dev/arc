@@ -1,3 +1,5 @@
+import type { PlayerOneConfig } from "../../config/types.player-one.js";
+
 /**
  * Remove one profile's registration (`auth.profiles.<id>`) and every mention of
  * it in `auth.order` from a config object, in place. An emptied provider list is
@@ -5,7 +7,7 @@
  * `[]` says no account is acceptable), and so is an emptied `auth.order`.
  * Shared by `onboard.auth.remove` and the router leftovers heal.
  */
-export function removeProfileReferencesFromConfig(config: any, profileId: string): boolean {
+export function removeProfileReferencesFromConfig(config: PlayerOneConfig, profileId: string): boolean {
   let changed = false;
 
   if (config.auth?.profiles?.[profileId]) {

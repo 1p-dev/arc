@@ -38,7 +38,7 @@ import {
   virtualAccountProfilesOf,
 } from "./adapter-sync.js";
 import { handleOnboardAuthRemove, ROUTER_DERIVED_REMOVE_REFUSED } from "./auth-remove.js";
-import { resetVirtualAccountMigrationForTests } from "./migrate-virtual-accounts.js";
+import { resetVirtualAccountMigrationForTests, type VirtualAccountMigrationResult } from "./migrate-virtual-accounts.js";
 import { deleteAuthProfilesForProvider } from "./profiles.js";
 import { readAccountPlace } from "./routability.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "./store.js";
@@ -763,7 +763,7 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
         },
       },
     };
-    const result = (status: "migrated" | "store_unavailable", migratedCount: number) => ({
+    const result = (status: "migrated" | "store_unavailable", migratedCount: number): VirtualAccountMigrationResult => ({
       status,
       migratedCount,
       migratedProfiles: migratedCount > 0 ? { "cliproxy:a1": "anthropic:via:cliproxy:a1" } : {},
