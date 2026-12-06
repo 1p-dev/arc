@@ -36,7 +36,13 @@ function account(provider: string, prefix: string, servedModels: string[], wireM
     servedModels,
     servedKinds: ["chat"],
     ...(wireModelIds ? { wireModelIds } : {}),
-    via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix, ref: `r-${prefix}`, label: "CLIProxyAPI" },
+    via: {
+      adapter: "cliproxy",
+      connectionProfileId: "cliproxy:default",
+      prefix,
+      ref: `r-${prefix}`,
+      label: "CLIProxyAPI",
+    },
   };
 }
 
