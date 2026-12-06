@@ -74,13 +74,15 @@ interface ActiveDictationSession {
 interface SessionStore {
   byId: Map<string, ActiveDictationSession>;
   byConn: Map<string, string>;
+  /** Tracks the latest in-flight start per connId so WS close or a newer start cancels stale connects. */
+  pendingByConn: Map<string, symbol>;
 }
 
 function getStore(): SessionStore {
   const host = globalThis as unknown as Record<symbol, SessionStore | undefined>;
   let store = host[SESSIONS_SLOT];
   if (!store) {
-    store = { byId: new Map(), byConn: new Map() };
+    store = { byId: new Map(), byConn: new Map(), pendingByConn: new Map() };
     host[SESSIONS_SLOT] = store;
   }
   return store;
@@ -161,7 +163,12 @@ export async function startDictationSession(
   deps: DictationManagerDeps = {},
 ): Promise<DictationStartResponse> {
   const store = getStore();
-  // One active dictation per connection: close any lingering session first.
+  // One active or pending dictation per connection: stamp a per-conn token BEFORE
+  // the first await so WS disconnect or a second concurrent start invalidates this one.
+  const startToken = Symbol("dictation-start");
+  store.pendingByConn.set(params.connId, startToken);
+  const isStartCurrent = () => store.pendingByConn.get(params.connId) === startToken;
+
   const existingId = store.byConn.get(params.connId);
   if (existingId) {
     const existing = store.byId.get(existingId);
@@ -177,6 +184,9 @@ export async function startDictationSession(
     { cfg: params.cfg, agentId: params.agentId },
     deps.routing,
   );
+  if (!isStartCurrent()) {
+    throw new Error("Dictation cancelled.");
+  }
   const idleTimeoutMs = deps.idleTimeoutMs ?? DICTATION_IDLE_TIMEOUT_MS;
   const maxDurationMs = deps.maxDurationMs ?? DICTATION_MAX_DURATION_MS;
   const createLive = deps.createLiveSession ?? ((p) => createLiveSttSession(p));
@@ -235,8 +245,17 @@ export async function startDictationSession(
       },
     });
 
+    if (!isStartCurrent()) {
+      throw new Error("Dictation cancelled.");
+    }
+
     try {
       await live.connect();
+      if (!isStartCurrent()) {
+        live.close();
+        throw new Error("Dictation cancelled.");
+      }
+      store.pendingByConn.delete(params.connId);
       const session: ActiveDictationSession = {
         dictationId,
         connId: params.connId,
@@ -285,14 +304,22 @@ export async function startDictationSession(
       };
     } catch (error) {
       live.close();
+      if (!isStartCurrent()) {
+        throw new Error("Dictation cancelled.");
+      }
       const msg = error instanceof Error ? error.message : String(error);
       connectErrors.push(`${candidate.provider}: ${msg}`);
       logVoice.warn(`evt=dictation.connect_failed provider=${candidate.provider} model=${candidate.model}`);
     }
   }
 
+  if (!isStartCurrent()) {
+    throw new Error("Dictation cancelled.");
+  }
+
   // 2) Fallback to file-based chunked transcription (included Player One Voice Whisper first).
   if (routePlan.chunkedChain.length > 0) {
+    store.pendingByConn.delete(params.connId);
     const primary = routePlan.chunkedChain[0];
     const providerName = formatDictationProviderName(primary.provider);
     const session: ActiveDictationSession = {
@@ -335,6 +362,9 @@ export async function startDictationSession(
     };
   }
 
+  if (isStartCurrent()) {
+    store.pendingByConn.delete(params.connId);
+  }
   throw new Error(RECORDING_TRANSCRIBER_REFUSAL);
 }
 
@@ -467,6 +497,8 @@ export function cancelDictationSession(params: { connId: string; dictationId: st
 /** Called from `ws-connection.ts` when a browser WebSocket closes so upstream STT billing stops at once. */
 export function closeDictationSessionsForConn(connId: string): void {
   const store = getStore();
+  // Invalidate any in-flight start so it closes its upstream immediately on connect.
+  store.pendingByConn.delete(connId);
   const dictationId = store.byConn.get(connId);
   if (!dictationId) {
     return;

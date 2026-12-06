@@ -1,6 +1,8 @@
 import { EventEmitter } from "node:events";
 import { describe, expect, it, vi } from "vitest";
 import type WebSocket from "ws";
+import { createVoiceDictationHandlers } from "../../gateway/server-methods/voice-dictation.js";
+import type { GatewayRequestHandlerOptions } from "../../gateway/server-methods/types.js";
 import { buildElevenLabsSttUrl, ElevenLabsLiveSttSession } from "./providers-elevenlabs.js";
 import { buildOpenAiDictationSessionUpdate, OpenAiLiveSttSession, resamplePcm16Mono } from "./providers-openai.js";
 import { buildXaiSttUrl, parseXaiSttMessage, XaiLiveSttSession } from "./providers-xai.js";
@@ -51,7 +53,8 @@ describe("dictation routing & account rules", () => {
             profileId: sttProvider === "xai" ? "xai:off-in-arc" : "openai:active",
           },
         }),
-        accountUseRefusal: (profileId) => (profileId === "xai:off-in-arc" ? "Account is switched off in Arc." : undefined),
+        accountUseRefusal: ({ profileId }) =>
+          profileId === "xai:off-in-arc" ? "Account is switched off in Arc." : undefined,
         resolveTranscriptionChain: () => [{ provider: "player-one-voice", model: "whisper-large-v3-turbo" }],
       },
     );
@@ -75,6 +78,25 @@ describe("dictation routing & account rules", () => {
 
     expect(plan.liveCandidates).toEqual([]);
     expect(plan.chunkedChain).toEqual([{ provider: "player-one-voice", model: "whisper-large-v3-turbo" }]);
+  });
+
+  it("applies accountUseRefusal seam to chunked fallback rows as well (P2-3)", async () => {
+    const plan = await resolveDictationRoutePlan(
+      { cfg: {} },
+      {
+        connectedProviders: () => [],
+        resolveListeningCandidates: () => [],
+        resolveTranscriptionChain: () => [
+          { provider: "openai", model: "gpt-transcribe" },
+          { provider: "player-one-voice", model: "whisper-large-v3-turbo" },
+        ],
+        accountUseRefusal: ({ provider }) =>
+          provider === "openai" ? "OpenAI is switched off in Arc." : undefined,
+      },
+    );
+
+    expect(plan.chunkedChain).toEqual([{ provider: "player-one-voice", model: "whisper-large-v3-turbo" }]);
+    expect(plan.chunkedRefusals).toEqual(["openai: OpenAI is switched off in Arc."]);
   });
 });
 
@@ -342,6 +364,145 @@ describe("dictation session lifecycle & spend safety", () => {
     expect(activeDictationSessionCount()).toBe(1);
     closeDictationSessionsForConn("conn-drop");
     expect(closeSpy).toHaveBeenCalledTimes(1);
+    expect(activeDictationSessionCount()).toBe(0);
+  });
+
+  it("closes upstream immediately if WS disconnects while start connect is in flight (P2-1)", async () => {
+    let resolveConnect!: () => void;
+    const closeSpy = vi.fn();
+
+    const startPromise = startDictationSession(
+      { connId: "conn-close-during-connect", cfg: {}, emit: () => {} },
+      {
+        resolveLanguage: () => "en",
+        createLiveSession: () => ({
+          connect: () =>
+            new Promise<void>((resolve) => {
+              resolveConnect = resolve;
+            }),
+          sendPcm16: () => {},
+          commit: () => {},
+          close: closeSpy,
+        }),
+        routing: {
+          connectedProviders: () => ["xai"],
+          resolveListeningCandidates: () => [
+            { provider: "xai", model: "grok-voice-transcribe-2.0", allowed: true },
+          ],
+          resolveCallConnections: async () => ({
+            stt: { provider: "xai", apiKey: "k", profileId: "xai:default" }, // secret-scan-ok: unit-test dummy
+          }),
+          resolveTranscriptionChain: () => [],
+        },
+      },
+    );
+
+    // Allow route plan to finish and enter connect().
+    await new Promise((r) => setTimeout(r, 10));
+    // Browser socket closes while upstream connect is still pending.
+    closeDictationSessionsForConn("conn-close-during-connect");
+    resolveConnect();
+
+    await expect(startPromise).rejects.toThrow(/cancelled/i);
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+    expect(activeDictationSessionCount()).toBe(0);
+  });
+
+  it("cancels and closes the first upstream when two starts race on the same connId (P2-2)", async () => {
+    let resolveFirst!: () => void;
+    let resolveSecond!: () => void;
+    const closeFirst = vi.fn();
+    const closeSecond = vi.fn();
+    let callIndex = 0;
+
+    const deps = {
+      resolveLanguage: () => "en",
+      createLiveSession: (): LiveSttSession => {
+        const idx = ++callIndex;
+        return {
+          connect: () =>
+            new Promise<void>((resolve) => {
+              if (idx === 1) resolveFirst = resolve;
+              else resolveSecond = resolve;
+            }),
+          sendPcm16: () => {},
+          commit: () => {},
+          close: idx === 1 ? closeFirst : closeSecond,
+        };
+      },
+      routing: {
+        connectedProviders: () => ["xai"],
+        resolveListeningCandidates: () => [
+          { provider: "xai", model: "grok-voice-transcribe-2.0", allowed: true },
+        ],
+        resolveCallConnections: async () => ({
+          stt: { provider: "xai", apiKey: "k", profileId: "xai:default" }, // secret-scan-ok: unit-test dummy
+        }),
+        resolveTranscriptionChain: () => [],
+      },
+    };
+
+    const firstPromise = startDictationSession({ connId: "conn-race", cfg: {}, emit: () => {} }, deps);
+    await new Promise((r) => setTimeout(r, 10));
+    const secondPromise = startDictationSession({ connId: "conn-race", cfg: {}, emit: () => {} }, deps);
+    await new Promise((r) => setTimeout(r, 10));
+
+    // Second connects first, then stale first finishes connecting later.
+    resolveSecond();
+    const secondResult = await secondPromise;
+    expect(secondResult.provider).toBe("xai");
+    expect(activeDictationSessionCount()).toBe(1);
+
+    resolveFirst();
+    await expect(firstPromise).rejects.toThrow(/cancelled/i);
+    expect(closeFirst).toHaveBeenCalledTimes(1);
+    expect(closeSecond).not.toHaveBeenCalled();
+
+    // Disconnecting connId closes the second session cleanly, leaving zero orphans.
+    closeDictationSessionsForConn("conn-race");
+    expect(closeSecond).toHaveBeenCalledTimes(1);
+    expect(activeDictationSessionCount()).toBe(0);
+  });
+
+  it("drops client-supplied context on voice.dictation.start in this round (P3-1)", async () => {
+    let seenContext: LiveSttConnectParams["context"] | "unset" = "unset";
+    const handlers = createVoiceDictationHandlers({
+      resolveLanguage: () => "en",
+      createLiveSession: (p) => {
+        seenContext = p.context;
+        return {
+          connect: async () => {},
+          sendPcm16: () => {},
+          commit: () => {},
+          close: () => {},
+        };
+      },
+      routing: {
+        connectedProviders: () => ["elevenlabs"],
+        resolveListeningCandidates: () => [
+          { provider: "elevenlabs", model: "scribe_v2_realtime", allowed: true },
+        ],
+        resolveCallConnections: async () => ({
+          stt: { provider: "elevenlabs", apiKey: "k", profileId: "elevenlabs:default" }, // secret-scan-ok: unit-test dummy
+        }),
+        resolveTranscriptionChain: () => [],
+      },
+    });
+
+    const respond = vi.fn();
+    await handlers["voice.dictation.start"]({
+      params: {
+        sampleRate: 16_000,
+        context: { prompt: "secret prompt", keyterms: ["paid-term"] },
+      },
+      respond,
+      client: { connId: "conn-no-ctx" },
+      context: { broadcastToConnIds: vi.fn() },
+    } as unknown as GatewayRequestHandlerOptions);
+
+    expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ provider: "elevenlabs" }));
+    expect(seenContext).toBeUndefined();
+    closeDictationSessionsForConn("conn-no-ctx");
     expect(activeDictationSessionCount()).toBe(0);
   });
 });

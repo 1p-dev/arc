@@ -38,11 +38,20 @@ export interface LiveDictationCandidate {
   connection: VoiceConnection;
 }
 
+export interface DictationAccountTarget {
+  provider: string;
+  profileId?: string;
+}
+
+export type DictationAccountUseCheck = (target: DictationAccountTarget) => string | undefined;
+
 export interface DictationRoutePlan {
   liveCandidates: LiveDictationCandidate[];
   chunkedChain: RecordingTranscriber[];
-  /** Non-empty when live candidates existed in Listening on calls but every one failed account resolution. */
+  /** Non-empty when live candidates existed in Listening on calls but failed account resolution. */
   liveRefusals: string[];
+  /** Non-empty when chunked fallback rows were skipped by the account-use seam. */
+  chunkedRefusals: string[];
 }
 
 export interface DictationRoutingDeps {
@@ -55,21 +64,22 @@ export interface DictationRoutingDeps {
   resolveTranscriptionChain?: typeof transcriptionChain;
   /**
    * Account-use gate seam for Use in Arc (`accountUseRefusal`, PR #1020).
-   * Returns a refusal message if the account is switched off in Arc, else undefined.
+   * Returns a refusal message if the account/provider is switched off in Arc, else undefined.
    */
-  accountUseRefusal?: (profileId: string) => string | undefined;
+  accountUseRefusal?: DictationAccountUseCheck;
 }
 
 /**
  * Single call site for the Use in Arc account switch (`accountUseRefusal` once #1020 lands).
+ * Called on BOTH live Listening on calls candidates and chunked Transcription fallback rows.
  * Returning a non-empty string skips the candidate so an account switched off in Arc is
- * never used for live dictation.
+ * never used for dictation.
  */
 export function checkDictationAccountUse(
-  profileId: string,
-  check?: (profileId: string) => string | undefined,
+  target: DictationAccountTarget,
+  check?: DictationAccountUseCheck,
 ): string | undefined {
-  return check ? check(profileId) : undefined;
+  return check ? check(target) : undefined;
 }
 
 export function formatDictationProviderName(provider: string): string {
@@ -111,7 +121,10 @@ export async function resolveDictationRoutePlan(
       if (!connection) {
         continue;
       }
-      const useRefusal = checkDictationAccountUse(connection.profileId, deps.accountUseRefusal);
+      const useRefusal = checkDictationAccountUse(
+        { provider, profileId: connection.profileId },
+        deps.accountUseRefusal,
+      );
       if (useRefusal) {
         liveRefusals.push(`${provider}: ${useRefusal}`);
         continue;
@@ -128,8 +141,18 @@ export async function resolveDictationRoutePlan(
     }
   }
 
-  const chunkedChain = getTranscriptionChain(params.cfg, params.agentId ? { agentId: params.agentId } : {});
-  return { liveCandidates, chunkedChain, liveRefusals };
+  const rawChunkedChain = getTranscriptionChain(params.cfg, params.agentId ? { agentId: params.agentId } : {});
+  const chunkedChain: RecordingTranscriber[] = [];
+  const chunkedRefusals: string[] = [];
+  for (const row of rawChunkedChain) {
+    const useRefusal = checkDictationAccountUse({ provider: row.provider }, deps.accountUseRefusal);
+    if (useRefusal) {
+      chunkedRefusals.push(`${row.provider}: ${useRefusal}`);
+      continue;
+    }
+    chunkedChain.push(row);
+  }
+  return { liveCandidates, chunkedChain, liveRefusals, chunkedRefusals };
 }
 
 export { RECORDING_TRANSCRIBER_REFUSAL };

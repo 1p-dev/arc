@@ -16,12 +16,8 @@ import {
 } from "../../voice/dictation/sessions.js";
 import {
   DICTATION_MAX_CHUNK_BYTES,
-  DICTATION_MAX_CONTEXT_KEYTERMS,
-  DICTATION_MAX_CONTEXT_KEYTERM_CHARS,
-  DICTATION_MAX_CONTEXT_PROMPT_CHARS,
   DICTATION_MAX_LIVE_FRAME_BYTES,
   VOICE_DICTATION_EVENT,
-  type DictationContext,
 } from "../../voice/dictation/types.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
@@ -32,28 +28,6 @@ function readTrimmedString(value: unknown): string | undefined {
   }
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : undefined;
-}
-
-function parseDictationContext(raw: unknown): DictationContext | undefined {
-  if (!raw || typeof raw !== "object") {
-    return undefined;
-  }
-  const obj = raw as { prompt?: unknown; keyterms?: unknown };
-  const prompt = readTrimmedString(obj.prompt)?.slice(0, DICTATION_MAX_CONTEXT_PROMPT_CHARS);
-  const keyterms = Array.isArray(obj.keyterms)
-    ? obj.keyterms
-        .filter((item): item is string => typeof item === "string")
-        .map((item) => item.trim().slice(0, DICTATION_MAX_CONTEXT_KEYTERM_CHARS))
-        .filter(Boolean)
-        .slice(0, DICTATION_MAX_CONTEXT_KEYTERMS)
-    : undefined;
-  if (!prompt && (!keyterms || keyterms.length === 0)) {
-    return undefined;
-  }
-  return {
-    ...(prompt ? { prompt } : {}),
-    ...(keyterms && keyterms.length > 0 ? { keyterms } : {}),
-  };
 }
 
 export function createVoiceDictationHandlers(deps: DictationManagerDeps = {}): GatewayRequestHandlers {
@@ -70,7 +44,10 @@ export function createVoiceDictationHandlers(deps: DictationManagerDeps = {}): G
       const sampleRate = rawRate === 8_000 || rawRate === 16_000 || rawRate === 24_000 || rawRate === 48_000
         ? rawRate
         : 16_000;
-      const dictationContext = parseDictationContext(params?.context);
+      // Transcriber context seeding (prompts / keyterms) is intentionally NOT wired
+      // from client requests in this round (D-1206, Frank 19:38) so no client can
+      // trigger paid keyterm add-ons (e.g. ElevenLabs ~20% surcharge) or inject prompts.
+      // The typed `DictationContext` seam remains ready in `sessions.ts` & adapters.
 
       try {
         const result = await startDictationSession(
@@ -80,7 +57,6 @@ export function createVoiceDictationHandlers(deps: DictationManagerDeps = {}): G
             sessionKey,
             agentId,
             sampleRate,
-            context: dictationContext,
             emit: (payload) => {
               context.broadcastToConnIds(VOICE_DICTATION_EVENT, payload, new Set([connId]));
             },
