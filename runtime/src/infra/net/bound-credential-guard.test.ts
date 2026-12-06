@@ -78,6 +78,9 @@ describe("findBoundCredentialViolation", () => {
     expect(findBoundCredentialViolation(url, new Headers({ authorization: `Bearer ${ROUTER_KEY}` }))).toBeDefined();
     expect(findBoundCredentialViolation(url, { "x-goog-api-key": [ROUTER_KEY] })).toBeDefined();
     expect(
+      findBoundCredentialViolation(url, new Map([["authorization", `Bearer ${ROUTER_KEY}`]]).entries()),
+    ).toBeDefined();
+    expect(
       findBoundCredentialViolation(`https://generativelanguage.googleapis.com/v1beta/models?key=${ROUTER_KEY}`),
     ).toBeDefined();
     expect(

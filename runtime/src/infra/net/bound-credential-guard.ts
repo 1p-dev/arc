@@ -173,6 +173,13 @@ function headerValues(headers: unknown, out: string[] = []): string[] {
     }
     return out;
   }
+  if (typeof (headers as { [Symbol.iterator]?: unknown })[Symbol.iterator] === "function") {
+    // An iterable of entries or of flat strings (undici hands `fetch`'s headers over in either shape).
+    for (const entry of headers as Iterable<unknown>) {
+      headerValues(entry, out);
+    }
+    return out;
+  }
   if (typeof headers === "object") {
     for (const value of Object.values(headers as Record<string, unknown>)) {
       if (typeof value === "number") {
