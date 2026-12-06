@@ -68,4 +68,31 @@ describe("a catalogue entry's key never comes from an account off in Arc", () =>
     const providers = await resolveImplicitProvidersForTest({ agentDir: await agentDirWith({}), env: {} });
     expect(providers?.chutes?.apiKey).toBe(KEY_OFF);
   });
+
+  it("cloudflare-ai-gateway takes no key or address from an account off in Arc", async () => {
+    const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
+    const gateway = (key: string, accountId: string) => ({
+      type: "api_key",
+      provider: "cloudflare-ai-gateway",
+      key, // pragma: allowlist secret
+      metadata: { accountId, gatewayId: "gateway_1" },
+    });
+    await writeFile(
+      join(agentDir, "auth-profiles.json"),
+      JSON.stringify({
+        version: 1,
+        profiles: {
+          "cloudflare-ai-gateway:off": gateway("cf-key-of-the-account-off", "acct_off"), // pragma: allowlist secret
+          "cloudflare-ai-gateway:on": gateway("cf-key-of-the-account-on", "acct_on"), // pragma: allowlist secret
+        },
+        arcUse: { "cloudflare-ai-gateway:off": OFF },
+      }),
+      "utf8",
+    );
+    const providers = await resolveImplicitProvidersForTest({ agentDir, env: {} });
+    const entry = providers?.["cloudflare-ai-gateway"];
+    expect(entry?.apiKey).toBe("cf-key-of-the-account-on"); // pragma: allowlist secret
+    expect(entry?.baseUrl).toContain("acct_on");
+    expect(JSON.stringify(providers ?? {})).not.toContain("acct_off");
+  });
 });
