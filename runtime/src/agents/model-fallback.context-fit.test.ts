@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PlayerOneConfig } from "../config/config.js";
 import { resetLogger, setLoggerOverride } from "../logging/logger.js";
 import { MODEL_CONTEXT_TOKEN_CACHE } from "./context-cache.js";
 import { FailoverError } from "./failover-error.js";
@@ -14,36 +13,12 @@ import {
 } from "./model-fallback.js";
 import { _routerInternals, getPrimedContextWindow } from "./routing/router.js";
 import { setModelSwitch } from "./routing/store.js";
-import { makeModelFallbackCfg } from "./test-helpers/model-fallback-config-fixture.js";
+import { makeConnectedModelFallbackCfg } from "./test-helpers/model-fallback-config-fixture.js";
 
 // Fixture chain: primary openai/gpt-4.1-mini -> fallback anthropic/claude-haiku-3-5.
 const FALLBACK_MODEL = "claude-haiku-3-5";
 const SMALL_MODEL = "small-context";
 const FIT_MODEL = "large-context";
-
-/**
- * The fixture cfg plus an auth profile for every provider its chain names:
- * real connection state, so the router keeps those chain rows (it keeps only
- * connected providers'). With no override the fixture chain is openai -> anthropic.
- */
-function makeConnectedCfg(overrides: Partial<PlayerOneConfig> = {}): PlayerOneConfig {
-  type Legacy = { agents?: { defaults?: { model?: { primary?: string; fallbacks?: string[] } } } };
-  const legacy = (overrides as unknown as Legacy).agents?.defaults?.model;
-  const chain = legacy
-    ? [legacy.primary, ...(legacy.fallbacks ?? [])]
-    : ["openai/gpt-4.1-mini", `anthropic/${FALLBACK_MODEL}`];
-  const providers = [...new Set(chain.flatMap((ref) => (ref ? [ref.slice(0, ref.indexOf("/"))] : [])))];
-  const cfg = makeModelFallbackCfg(overrides);
-  return {
-    ...cfg,
-    auth: {
-      ...cfg.auth,
-      profiles: Object.fromEntries(
-        providers.map((provider) => [`${provider}:default`, { provider, mode: "api_key" as const }]),
-      ),
-    },
-  };
-}
 
 function rateLimit(provider: string, model: string): FailoverError {
   return new FailoverError(`rate limited ${provider}/${model}`, {
@@ -86,7 +61,7 @@ describe("runWithModelFallback context-window fit gate", () => {
 
     await expect(
       runWithModelFallback({
-        cfg: makeConnectedCfg(),
+        cfg: makeConnectedModelFallbackCfg(),
         provider: "openai",
         model: "gpt-4.1-mini",
         sessionInputTokens: 180_000,
@@ -105,7 +80,7 @@ describe("runWithModelFallback context-window fit gate", () => {
 
     await expect(
       runWithModelFallback({
-        cfg: makeConnectedCfg(),
+        cfg: makeConnectedModelFallbackCfg(),
         provider: "openai",
         model: "gpt-4.1-mini",
         sessionInputTokens: 180_000,
@@ -119,7 +94,7 @@ describe("runWithModelFallback context-window fit gate", () => {
     const run = vi.fn().mockRejectedValueOnce(rateLimit("openai", "gpt-4.1-mini")).mockResolvedValueOnce("ok");
 
     const result = await runWithModelFallback({
-      cfg: makeConnectedCfg(),
+      cfg: makeConnectedModelFallbackCfg(),
       provider: "openai",
       model: "gpt-4.1-mini",
       sessionInputTokens: 180_000,
@@ -136,7 +111,7 @@ describe("runWithModelFallback context-window fit gate", () => {
     const run = vi.fn().mockRejectedValueOnce(rateLimit("openai", "gpt-4.1-mini")).mockResolvedValueOnce("ok");
 
     const result = await runWithModelFallback({
-      cfg: makeConnectedCfg(),
+      cfg: makeConnectedModelFallbackCfg(),
       provider: "openai",
       model: "gpt-4.1-mini",
       sessionInputTokens: 180_000,
@@ -152,7 +127,7 @@ describe("runWithModelFallback context-window fit gate", () => {
     const run = vi.fn().mockRejectedValueOnce(rateLimit("openai", "gpt-4.1-mini")).mockResolvedValueOnce("ok");
 
     const result = await runWithModelFallback({
-      cfg: makeConnectedCfg(),
+      cfg: makeConnectedModelFallbackCfg(),
       provider: "openai",
       model: "gpt-4.1-mini",
       run,
@@ -171,7 +146,7 @@ describe("runWithModelFallback context-window fit gate", () => {
     const run = vi.fn(async (provider: string, model: string) => `${provider}/${model}`);
 
     const result = await runWithModelFallback({
-      cfg: makeConnectedCfg(),
+      cfg: makeConnectedModelFallbackCfg(),
       provider: "openai",
       model: "gpt-4.1-mini",
       fallbacksOverride: [],
@@ -197,7 +172,7 @@ describe("runWithModelFallback context-window fit gate", () => {
     MODEL_CONTEXT_TOKEN_CACHE.set("anthropic/previous-large-model", 250_000);
     MODEL_CONTEXT_TOKEN_CACHE.set("openai/gpt-4.1-mini", 200_000);
     MODEL_CONTEXT_TOKEN_CACHE.set(`google/${FIT_MODEL}`, 250_000);
-    const cfg = makeConnectedCfg({
+    const cfg = makeConnectedModelFallbackCfg({
       agents: {
         defaults: {
           model: {
@@ -235,7 +210,7 @@ describe("runWithModelFallback context-window fit gate", () => {
     MODEL_CONTEXT_TOKEN_CACHE.set("anthropic/previous-large-model", 250_000);
     MODEL_CONTEXT_TOKEN_CACHE.set("openai/gpt-4.1-mini", 200_000);
     MODEL_CONTEXT_TOKEN_CACHE.set(`google/${FIT_MODEL}`, 500_000);
-    const cfg = makeConnectedCfg({
+    const cfg = makeConnectedModelFallbackCfg({
       agents: {
         defaults: {
           model: {
@@ -268,7 +243,7 @@ describe("runWithModelFallback context-window fit gate", () => {
     MODEL_CONTEXT_TOKEN_CACHE.set("anthropic/previous-large-model", 500_000);
     MODEL_CONTEXT_TOKEN_CACHE.set("openai/gpt-4.1-mini", 200_000);
     MODEL_CONTEXT_TOKEN_CACHE.set(`google/${FIT_MODEL}`, 500_000);
-    const cfg = makeConnectedCfg({
+    const cfg = makeConnectedModelFallbackCfg({
       agents: {
         defaults: {
           model: {
@@ -301,7 +276,7 @@ describe("runWithModelFallback context-window fit gate", () => {
     const run = vi.fn(async (provider: string, model: string) => `${provider}/${model}`);
 
     const result = await runWithModelFallback({
-      cfg: makeConnectedCfg(),
+      cfg: makeConnectedModelFallbackCfg(),
       provider: "openai",
       model: "gpt-4.1-mini",
       fallbacksOverride: [],
@@ -320,7 +295,7 @@ describe("runWithModelFallback context-window fit gate", () => {
     const run = vi.fn(async (provider: string, model: string) => `${provider}/${model}`);
 
     const result = await runWithModelFallback({
-      cfg: makeConnectedCfg(),
+      cfg: makeConnectedModelFallbackCfg(),
       provider: "openai",
       model: "gpt-4.1-mini",
       fallbacksOverride: [],
@@ -339,7 +314,7 @@ describe("runWithModelFallback context-window fit gate", () => {
     const run = vi.fn(async (provider: string, model: string) => `${provider}/${model}`);
 
     const result = await runWithModelFallback({
-      cfg: makeConnectedCfg(),
+      cfg: makeConnectedModelFallbackCfg(),
       provider: "openai",
       model: "gpt-4.1-mini",
       fallbacksOverride: [],
@@ -355,7 +330,7 @@ describe("runWithModelFallback context-window fit gate", () => {
   it("keeps the conservative margin when active identity is unknown", async () => {
     MODEL_CONTEXT_TOKEN_CACHE.set("openai/gpt-4.1-mini", 32_000);
     MODEL_CONTEXT_TOKEN_CACHE.set(`google/${FIT_MODEL}`, 64_000);
-    const cfg = makeConnectedCfg({
+    const cfg = makeConnectedModelFallbackCfg({
       agents: {
         defaults: {
           model: {
@@ -392,7 +367,7 @@ describe("runWithModelFallback context-window fit gate", () => {
     const run = vi.fn(async (provider: string, model: string) => `${provider}/${model}`);
 
     const result = await runWithModelFallback({
-      cfg: makeConnectedCfg(),
+      cfg: makeConnectedModelFallbackCfg(),
       provider: "anthropic",
       model: "claude-haiku-4-5-20251001",
       fallbacksOverride: [],
@@ -414,7 +389,7 @@ describe("runWithModelFallback context-window fit gate", () => {
     const run = vi.fn(async (provider: string, model: string) => `${provider}/${model}`);
 
     const result = await runWithModelFallback({
-      cfg: makeConnectedCfg(),
+      cfg: makeConnectedModelFallbackCfg(),
       provider: "openai",
       model: "gpt-4.1-mini",
       fallbacksOverride: [],
@@ -445,7 +420,7 @@ describe("runWithModelFallback context-window fit gate", () => {
     expect(activeCandidate).toEqual({ provider: "custom", model: "custom/foo" });
 
     const result = await runWithModelFallback({
-      cfg: makeConnectedCfg(),
+      cfg: makeConnectedModelFallbackCfg(),
       provider: "custom",
       model: "custom/foo",
       fallbacksOverride: [],
@@ -463,7 +438,7 @@ describe("runWithModelFallback context-window fit gate", () => {
   it("tries a later fitting candidate before an earlier smaller-window candidate", async () => {
     MODEL_CONTEXT_TOKEN_CACHE.set(`anthropic/${SMALL_MODEL}`, 8_000);
     MODEL_CONTEXT_TOKEN_CACHE.set(`google/${FIT_MODEL}`, 1_000_000);
-    const cfg = makeConnectedCfg({
+    const cfg = makeConnectedModelFallbackCfg({
       agents: {
         defaults: {
           model: {
@@ -496,7 +471,7 @@ describe("runWithModelFallback context-window fit gate", () => {
   });
 
   it("uses primed catalogue windows for runtime-only fallback candidates", async () => {
-    const cfg = makeConnectedCfg();
+    const cfg = makeConnectedModelFallbackCfg();
     _routerInternals.primedCatalogForTests = {
       known: new Set(["player-one-test-harness/chat-32k", "player-one-dev-fake/echo-64k"]),
       capabilities: new Map(),
@@ -536,7 +511,7 @@ describe("runWithModelFallback context-window fit gate", () => {
   it("dispatches a later fitting candidate before an undersized selected primary", async () => {
     MODEL_CONTEXT_TOKEN_CACHE.set("openai/gpt-4.1-mini", 8_000);
     MODEL_CONTEXT_TOKEN_CACHE.set(`google/${FIT_MODEL}`, 1_000_000);
-    const cfg = makeConnectedCfg({
+    const cfg = makeConnectedModelFallbackCfg({
       agents: {
         defaults: {
           model: {
@@ -596,7 +571,7 @@ describe("runWithModelFallback context-window fit gate", () => {
   it("includes the final persisted completion before fit-first candidate ordering", async () => {
     MODEL_CONTEXT_TOKEN_CACHE.set(`anthropic/${SMALL_MODEL}`, 32_000);
     MODEL_CONTEXT_TOKEN_CACHE.set(`google/${FIT_MODEL}`, 64_000);
-    const cfg = makeConnectedCfg({
+    const cfg = makeConnectedModelFallbackCfg({
       agents: {
         defaults: {
           model: {
@@ -643,7 +618,7 @@ describe("runWithModelFallback context-window fit gate", () => {
   it("compacts and dispatches the selected primary when every candidate is undersized", async () => {
     MODEL_CONTEXT_TOKEN_CACHE.set("openai/gpt-4.1-mini", 8_000);
     MODEL_CONTEXT_TOKEN_CACHE.set(`anthropic/${SMALL_MODEL}`, 8_000);
-    const cfg = makeConnectedCfg({
+    const cfg = makeConnectedModelFallbackCfg({
       agents: {
         defaults: {
           model: {
@@ -687,7 +662,7 @@ describe("runWithModelFallback context-window fit gate", () => {
 
   it("compacts once when every remaining candidate is too small, then dispatches that model", async () => {
     MODEL_CONTEXT_TOKEN_CACHE.set(`anthropic/${SMALL_MODEL}`, 8_000);
-    const cfg = makeConnectedCfg({
+    const cfg = makeConnectedModelFallbackCfg({
       agents: {
         defaults: {
           model: {
@@ -728,7 +703,7 @@ describe("runWithModelFallback context-window fit gate", () => {
   it("uses provider-qualified windows for identical model ids", async () => {
     MODEL_CONTEXT_TOKEN_CACHE.set("provider-a/shared-model", 8_000);
     MODEL_CONTEXT_TOKEN_CACHE.set("provider-b/shared-model", 1_000_000);
-    const cfg = makeConnectedCfg({
+    const cfg = makeConnectedModelFallbackCfg({
       agents: {
         defaults: {
           model: {
@@ -760,7 +735,7 @@ describe("runWithModelFallback context-window fit gate", () => {
   it("keeps compaction outside the fallback candidate timeout", async () => {
     process.env.PLAYER_ONE_FALLBACK_CANDIDATE_TIMEOUT_MS = "5";
     MODEL_CONTEXT_TOKEN_CACHE.set(`anthropic/${SMALL_MODEL}`, 8_000);
-    const cfg = makeConnectedCfg({
+    const cfg = makeConnectedModelFallbackCfg({
       agents: {
         defaults: {
           model: {
@@ -793,7 +768,7 @@ describe("runWithModelFallback context-window fit gate", () => {
   it("builds the deferred transition from the last model actually dispatched", async () => {
     MODEL_CONTEXT_TOKEN_CACHE.set(`anthropic/${SMALL_MODEL}`, 8_000);
     MODEL_CONTEXT_TOKEN_CACHE.set(`google/${FIT_MODEL}`, 1_000_000);
-    const cfg = makeConnectedCfg({
+    const cfg = makeConnectedModelFallbackCfg({
       agents: {
         defaults: {
           model: {

@@ -5,6 +5,28 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import { flushRouterCaches } from "../routing/router.js";
 import { setRoutingDbPathForTests, writeRoutingTable } from "../routing/store.js";
 
+type LegacyModel = string | { primary?: string; fallbacks?: string[] };
+
+function legacyAgentsOf(
+  overrides: Partial<PlayerOneConfig>,
+): ({ defaults?: { model?: LegacyModel } & Record<string, unknown> } & Record<string, unknown>) | undefined {
+  return overrides.agents as
+    | ({ defaults?: { model?: LegacyModel } & Record<string, unknown> } & Record<string, unknown>)
+    | undefined;
+}
+
+/** The chain the overrides' legacy `agents.defaults.model` names, or the fixture default (openai, then anthropic). */
+function legacyChainOf(overrides: Partial<PlayerOneConfig>): string[] {
+  const legacy = legacyAgentsOf(overrides)?.defaults?.model;
+  if (legacy === undefined) {
+    return ["openai/gpt-4.1-mini", "anthropic/claude-haiku-3-5"];
+  }
+  if (typeof legacy === "string") {
+    return [legacy];
+  }
+  return [legacy.primary, ...(legacy.fallbacks ?? [])].filter((value): value is string => Boolean(value));
+}
+
 /**
  * Model-fallback test fixture. Chains live in the Model Router's routing
  * store now, not in config: this helper accepts the historical
@@ -17,20 +39,8 @@ import { setRoutingDbPathForTests, writeRoutingTable } from "../routing/store.js
  * afterEach (or rely on a fresh seed per makeModelFallbackCfg call).
  */
 export function makeModelFallbackCfg(overrides: Partial<PlayerOneConfig> = {}): PlayerOneConfig {
-  type LegacyModel = string | { primary?: string; fallbacks?: string[] };
-  const agents = overrides.agents as { defaults?: { model?: LegacyModel } & Record<string, unknown> } | undefined;
-  const legacy = agents?.defaults?.model;
-
-  let chain: string[];
-  if (legacy === undefined) {
-    chain = ["openai/gpt-4.1-mini", "anthropic/claude-haiku-3-5"];
-  } else if (typeof legacy === "string") {
-    chain = [legacy];
-  } else {
-    chain = [legacy.primary, ...(legacy.fallbacks ?? [])].filter((value): value is string => Boolean(value));
-  }
-
-  seedRoutingDefaultChain(chain);
+  const agents = legacyAgentsOf(overrides);
+  seedRoutingDefaultChain(legacyChainOf(overrides));
 
   // Strip the legacy key from the returned cfg -- nothing reads it.
   const cfg: Partial<PlayerOneConfig> = { ...overrides };
@@ -39,6 +49,27 @@ export function makeModelFallbackCfg(overrides: Partial<PlayerOneConfig> = {}): 
     cfg.agents = { ...agents, defaults } as PlayerOneConfig["agents"];
   }
   return cfg as PlayerOneConfig;
+}
+
+/**
+ * `makeModelFallbackCfg` plus an auth profile for every provider its chain
+ * names: real connection state, so the router keeps those chain rows (it
+ * keeps only connected providers' rows, in every pool). Profiles the
+ * overrides name win over the generated ones.
+ */
+export function makeConnectedModelFallbackCfg(overrides: Partial<PlayerOneConfig> = {}): PlayerOneConfig {
+  const cfg = makeModelFallbackCfg(overrides);
+  const providers = [...new Set(legacyChainOf(overrides).flatMap((ref) => (ref.includes("/") ? [ref.slice(0, ref.indexOf("/"))] : [])))];
+  return {
+    ...cfg,
+    auth: {
+      ...cfg.auth,
+      profiles: {
+        ...Object.fromEntries(providers.map((provider) => [`${provider}:default`, { provider, mode: "api_key" as const }])),
+        ...cfg.auth?.profiles,
+      },
+    },
+  };
 }
 
 /** Seed a fresh throwaway routing store whose default chain is `models`. */
