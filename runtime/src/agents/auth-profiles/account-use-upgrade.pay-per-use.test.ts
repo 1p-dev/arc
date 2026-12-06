@@ -105,7 +105,13 @@ describe("pay-per-use keys with no automatic place, after the upgrade", () => {
             provider: "kimi",
             key: "test-router-client-k1", // secret-scan-ok
             accountKind: "api",
-            via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix: "k1", ref: "auth-k1", label: "CLIProxyAPI" },
+            via: {
+              adapter: "cliproxy",
+              connectionProfileId: "cliproxy:default",
+              prefix: "k1",
+              ref: "auth-k1",
+              label: "CLIProxyAPI",
+            },
           },
         },
       }) as unknown as AuthProfileStore;
