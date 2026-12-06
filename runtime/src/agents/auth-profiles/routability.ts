@@ -479,7 +479,7 @@ export function providerRoutability(params: {
   if (verdicts.size === 0) {
     // Accounts the provider has, all off in Arc, are no "nothing to judge": the provider is out, and fails closed as
     // able to bill so an allowed model cannot lift it (Use in Arc, T-1206).
-    if (providerAccountsAllOffInArc(params.store, params.provider, use)) {
+    if (providerAccountsAllOffInArc(params.store, params.provider)) {
       return { routable: false, reason: "placed_not_routable", keptOut: [], canBill: true, notUsedInArc: true };
     }
     return { routable: true };
@@ -496,12 +496,13 @@ export function providerRoutability(params: {
   return { routable: false, reason: "placed_not_routable", keptOut, canBill };
 }
 
-/** Whether the provider has accounts that serve `use` and every one of them is off in Arc. */
-function providerAccountsAllOffInArc(store: AuthProfileStore, provider: string, use: RoutableKind): boolean {
-  const serving = profileIdsOfProvider(store, provider).filter((profileId) =>
-    servedKindsOfStoredProfile(store, profileId).includes(use),
-  );
-  return serving.length > 0 && serving.every((profileId) => accountUseRefusal(store, profileId) !== undefined);
+/**
+ * Whether the provider has accounts and every one of them is off in Arc. Every account counts, whatever kinds it serves:
+ * an account off in Arc serves nothing, so a provider with only such accounts has nothing left to judge.
+ */
+function providerAccountsAllOffInArc(store: AuthProfileStore, provider: string): boolean {
+  const accounts = profileIdsOfProvider(store, provider);
+  return accounts.length > 0 && accounts.every((profileId) => accountUseRefusal(store, profileId) !== undefined);
 }
 
 /**
