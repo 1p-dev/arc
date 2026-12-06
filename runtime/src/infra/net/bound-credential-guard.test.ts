@@ -83,9 +83,7 @@ describe("findBoundCredentialViolation", () => {
     expect(
       findBoundCredentialViolation(`https://generativelanguage.googleapis.com/v1beta/models?key=${ROUTER_KEY}`),
     ).toBeDefined();
-    expect(
-      findBoundCredentialViolation(`https://example.com/?key=${encodeURIComponent(ROUTER_KEY)}%20`),
-    ).toBeDefined();
+    expect(findBoundCredentialViolation(`https://example.com/?key=${encodeURIComponent(ROUTER_KEY)}%20`)).toBeDefined();
   });
 
   it("lets the bound key go to its own origin, on any path, and over a WebSocket to it", () => {
