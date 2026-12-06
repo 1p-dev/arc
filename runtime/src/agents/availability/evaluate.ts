@@ -40,6 +40,7 @@ import {
   evaluateStoredCredentialEligibility,
   isManagedInfrastructureCredential,
 } from "../auth-profiles/credential-state.js";
+import { accountUseRefusal } from "../auth-profiles/account-use.js";
 import { isCredentialExtensionInstalled, missingExtensionHintForCredential } from "../auth-profiles/extension-ready.js";
 import { getActiveModelCooldown } from "../auth-profiles/model-cooldowns.js";
 import { resolveStoredProfileOwnerBilling } from "../auth-profiles/owner-billing-read.js";
@@ -418,6 +419,8 @@ function buildAccountInput(params: {
     resolvedPlace === "not_routable" &&
     (isPlaceStepOpen(params.store, params.profileId) || storedPlace !== "not_routable");
 
+  // The account's use switches (Use in Arc, T-1206): the one decider, for this query's turn.
+  const useRefusal = accountUseRefusal(params.store, params.profileId, params.query.context);
   const modelCooldown = getActiveModelCooldown(params.store, params.profileId, modelId, params.now);
   const credentialExpiresAt = cred.type === "oauth" || cred.type === "token" ? cred.expires : undefined;
 
@@ -432,6 +435,7 @@ function buildAccountInput(params: {
     ...(upstreamStatus ? { upstreamStatus } : {}),
     stats: params.store.usageStats?.[params.profileId],
     operatorDisable: params.store.operatorDisabled?.[params.profileId],
+    ...(useRefusal ? { useRefusal } : {}),
     ...(params.agentDisable ? { agentDisable: params.agentDisable } : {}),
     ...(credentialExpiresAt !== undefined ? { credentialExpiresAt } : {}),
     ...(modelCooldown ? { modelCooldownUntil: modelCooldown.until } : {}),

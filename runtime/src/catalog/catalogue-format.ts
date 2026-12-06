@@ -1012,6 +1012,48 @@ export interface ProviderAccount {
    * runtime drops the field and shows the note without them.
    */
   agentUseNoteLinks?: CatalogueAgentUseNoteLinks;
+  /**
+   * Whether Arc may use one of this provider's accounts at all while nobody has set the account's own "Use in Arc"
+   * switch (canon `account-use.ts`, T-1206): `off` where the provider's terms limit use through other apps. Absent: on.
+   * Never for an account held on a computer, which has no such switch. An older runtime drops the field.
+   */
+  arcUseDefault?: CatalogueAgentUseDefault;
+  /** Plain text shown at the confirm for turning "Use in Arc" on: what the provider's terms say. Factual, quoted. */
+  arcUseWarning?: string;
+  /** Links shown after `arcUseWarning`, under one label (the provider's own terms pages). Only with the warning. */
+  arcUseWarningLinks?: CatalogueAgentUseNoteLinks;
+  /** Whether work that came from outside (contacts, callers, peers) may use the account while unset: `off`. Absent: on. */
+  othersUseDefault?: CatalogueAgentUseDefault;
+  /**
+   * `true`: Arc never moves a model to a sibling account of the same router for this provider, even when both are on;
+   * the turn fails over to the next model instead (D-1126). Absent: sibling rotation as before. `false` is never written.
+   */
+  noAccountRotation?: true;
+  /** The month (`YYYY-MM`) the provider's own pages were last read for every fact in this block. */
+  termsCheckedAt?: string;
+  /** Whether the provider trains on what its accounts send, by account kind. Absent: not known. */
+  training?: CatalogueAccountTraining;
+}
+
+/** The values of `account.training.*.trains`. */
+export const CATALOGUE_TRAINING_ANSWERS = ["yes", "no", "if_on", "unknown"] as const;
+export type CatalogueTrainingAnswer = (typeof CATALOGUE_TRAINING_ANSWERS)[number];
+
+/** One account kind's training facts: whether it trains, the setting that controls it and how to turn it off. */
+export interface CatalogueTrainingEntry {
+  trains: CatalogueTrainingAnswer;
+  /** Where the setting lives, as the provider's page names it ("Settings › Privacy › Model improvement"). */
+  setting?: string;
+  /** The steps to turn it off, one line each. */
+  steps?: string[];
+  /** The provider's own page that says so. */
+  link?: string;
+}
+
+/** `account.training`: a subscription or sign-in reads `subscription`, an API key `apiKey`. */
+export interface CatalogueAccountTraining {
+  subscription?: CatalogueTrainingEntry;
+  apiKey?: CatalogueTrainingEntry;
 }
 
 /** `account.agentUseNoteLinks`: the canon's `AgentUseNoteLinks`, restated as `CATALOGUE_AGENT_USE_DEFAULTS` is. */
@@ -1657,8 +1699,19 @@ const ACCOUNT_FIELDS = [
   "agentUseDefault",
   "agentUseNote",
   "agentUseNoteLinks",
+  "arcUseDefault",
+  "arcUseWarning",
+  "arcUseWarningLinks",
+  "othersUseDefault",
+  "noAccountRotation",
+  "termsCheckedAt",
+  "training",
 ] as const;
 const AGENT_USE_NOTE_LINKS_FIELDS = ["label", "urls"] as const;
+const TRAINING_FIELDS = ["subscription", "apiKey"] as const;
+const TRAINING_ENTRY_FIELDS = ["trains", "setting", "steps", "link"] as const;
+/** The most steps one training entry may carry. */
+const TRAINING_STEPS_MAX = 10;
 const LINK_FIELDS = [...PROVIDER_PAGE_LINKS, "modelsEndpoint"] as const;
 const MODELS_ENDPOINT_FIELDS = ["url", "auth"] as const;
 /** The longest link a provider file may carry. */
@@ -2817,7 +2870,7 @@ function checkAccount(value: unknown, at: string, errors: string[]): void {
   if (Object.keys(value).length === 0) {
     errors.push(`${at} is empty; leave it out instead`);
   }
-  for (const field of ["termsNote", "billingNote", "agentUseNote"] as const) {
+  for (const field of ["termsNote", "billingNote", "agentUseNote", "arcUseWarning"] as const) {
     if (value[field] !== undefined && !isNonEmptyString(value[field])) {
       errors.push(`${at}.${field} must be non-empty plain text`);
     }
@@ -2848,6 +2901,74 @@ function checkAccount(value: unknown, at: string, errors: string[]): void {
     checkAgentUseNoteLinks(value.agentUseNoteLinks, `${at}.agentUseNoteLinks`, errors);
     if (value.agentUseNote === undefined) {
       errors.push(`${at}.agentUseNoteLinks follow agentUseNote, and there is none`);
+    }
+  }
+  for (const field of ["arcUseDefault", "othersUseDefault"] as const) {
+    if (value[field] !== undefined) {
+      checkOneOf(value[field], CATALOGUE_AGENT_USE_DEFAULTS, `${at}.${field}`, errors);
+    }
+  }
+  if (value.arcUseWarningLinks !== undefined) {
+    checkAgentUseNoteLinks(value.arcUseWarningLinks, `${at}.arcUseWarningLinks`, errors);
+    if (value.arcUseWarning === undefined) {
+      errors.push(`${at}.arcUseWarningLinks follow arcUseWarning, and there is none`);
+    }
+  }
+  if (value.noAccountRotation !== undefined && value.noAccountRotation !== true) {
+    errors.push(`${at}.noAccountRotation must be true (leave it out otherwise)`);
+  }
+  if (value.termsCheckedAt !== undefined && !isCatalogueMonth(value.termsCheckedAt)) {
+    errors.push(`${at}.termsCheckedAt must be a month, YYYY-MM`);
+  }
+  if (value.training !== undefined) {
+    checkTraining(value.training, `${at}.training`, errors);
+  }
+}
+
+/** A `YYYY-MM` month. */
+function isCatalogueMonth(value: unknown): boolean {
+  const match = typeof value === "string" ? /^(\d{4})-(\d{2})$/.exec(value) : null;
+  return Boolean(match && Number(match[2]) >= 1 && Number(match[2]) <= 12);
+}
+
+function checkTraining(value: unknown, at: string, errors: string[]): void {
+  if (!isObject(value)) {
+    errors.push(`${at} must be an object of subscription and apiKey`);
+    return;
+  }
+  checkKeys(value, TRAINING_FIELDS, [], at, errors);
+  if (Object.keys(value).length === 0) {
+    errors.push(`${at} is empty; leave it out instead`);
+  }
+  for (const kind of TRAINING_FIELDS) {
+    const entry = value[kind];
+    if (entry === undefined) {
+      continue;
+    }
+    const where = `${at}.${kind}`;
+    if (!isObject(entry)) {
+      errors.push(`${where} must be an object`);
+      continue;
+    }
+    checkKeys(entry, TRAINING_ENTRY_FIELDS, ["trains"], where, errors);
+    if (entry.trains !== undefined) {
+      checkOneOf(entry.trains, CATALOGUE_TRAINING_ANSWERS, `${where}.trains`, errors);
+    }
+    if (entry.setting !== undefined && !isNonEmptyString(entry.setting)) {
+      errors.push(`${where}.setting must be non-empty plain text`);
+    }
+    if (entry.steps !== undefined) {
+      if (
+        !Array.isArray(entry.steps) ||
+        entry.steps.length === 0 ||
+        entry.steps.length > TRAINING_STEPS_MAX ||
+        !entry.steps.every(isNonEmptyString)
+      ) {
+        errors.push(`${where}.steps must be a list of 1 to ${TRAINING_STEPS_MAX} lines of plain text`);
+      }
+    }
+    if (entry.link !== undefined) {
+      checkLink(entry.link, `${where}.link`, errors);
     }
   }
 }
@@ -4216,6 +4337,21 @@ function relaxProviderFile(
   }
   if (isObject(raw.account)) {
     dropUnknownFields(raw.account, ACCOUNT_FIELDS, provider, "account.", ignored);
+    // The training facts are display only: what this runtime cannot read in them is dropped, never the file.
+    const training = raw.account.training;
+    if (isObject(training)) {
+      dropUnknownFields(training, TRAINING_FIELDS, provider, "account.training.", ignored);
+      for (const kind of TRAINING_FIELDS) {
+        const entry = training[kind];
+        if (isObject(entry)) {
+          dropUnknownFields(entry, TRAINING_ENTRY_FIELDS, provider, `account.training.${kind}.`, ignored);
+          if (isUnknownValue(entry.trains, CATALOGUE_TRAINING_ANSWERS)) {
+            ignored.push(`${provider}: unknown account.training.${kind}.trains ${JSON.stringify(entry.trains)}`);
+            entry.trains = "unknown";
+          }
+        }
+      }
+    }
     // A plan kind this runtime does not know is dropped, so the provider reads
     // as per token: an unknown plan must never price a turn at zero.
     if (isUnknownValue(raw.account.plan, PROVIDER_PLANS)) {

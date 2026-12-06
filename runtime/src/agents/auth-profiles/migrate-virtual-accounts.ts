@@ -21,6 +21,7 @@
  *      client keys stay untouched on the parent connection (`cliproxy:default`).
  */
 
+import { ACCOUNT_USE_STORE_KEY_LIST } from "../../canon/account-use.js";
 import type { AccountKind } from "../../canon/account-kind.js";
 import { carryForwardOperatorMetadata } from "../../canon/account-name.js";
 import type { AccountPlace, RoutableKind } from "../../canon/account-routability.js";
@@ -1004,11 +1005,14 @@ export function applyVirtualAccountMigrationToStore(
         delete store.accountYes[entry.profileId];
       }
 
-      // Carry forward agentUse.
-      if (store.agentUse?.[entry.profileId]) {
-        store.agentUse = { ...store.agentUse, [newProfileId]: structuredClone(store.agentUse[entry.profileId]) };
-        if (newProfileId !== entry.profileId) {
-          delete store.agentUse[entry.profileId];
+      // Carry forward the account-use switches (agentUse, arcUse, unattendedUse, othersUse).
+      for (const key of ACCOUNT_USE_STORE_KEY_LIST) {
+        const setting = store[key]?.[entry.profileId];
+        if (setting) {
+          store[key] = { ...store[key], [newProfileId]: structuredClone(setting) };
+          if (newProfileId !== entry.profileId) {
+            delete store[key]?.[entry.profileId];
+          }
         }
       }
 
