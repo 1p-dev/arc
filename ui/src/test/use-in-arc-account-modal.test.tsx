@@ -153,7 +153,7 @@ describe("Account Detail modal — Use in Arc, capabilities, training, and route
     expect(screen.queryByText("Other people's use")).toBeNull();
 
     // Test button is disabled with clear copy; usage card says not read.
-    const testBtn = document.querySelector("[data-account-action-test-disabled]") as HTMLButtonElement;
+    const testBtn = document.querySelector("[data-test-disabled-not-in-arc]") as HTMLButtonElement;
     expect(testBtn).toBeTruthy();
     expect(testBtn.disabled).toBe(true);
     expect(testBtn.textContent).toContain("Turn on Use in Arc to test");

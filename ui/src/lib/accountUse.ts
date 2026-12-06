@@ -112,11 +112,12 @@ export function parseAccountUseState(value: unknown): AccountUseState | undefine
 }
 
 export function parseAccountUses(value: unknown, legacyAgentUse?: unknown): AccountUsesView | undefined {
-  const raw = value && typeof value === "object" ? (value as Record<string, unknown>) : undefined;
-  const arc = parseAccountUseState(raw?.arc);
-  const agents = parseAccountUseState(raw?.agents) ?? parseAccountUseState(legacyAgentUse);
-  const unattended = parseAccountUseState(raw?.unattended);
-  const others = parseAccountUseState(raw?.others);
+  if (!value || typeof value !== "object") return undefined;
+  const raw = value as Record<string, unknown>;
+  const arc = parseAccountUseState(raw.arc);
+  const agents = parseAccountUseState(raw.agents) ?? parseAccountUseState(legacyAgentUse);
+  const unattended = parseAccountUseState(raw.unattended);
+  const others = parseAccountUseState(raw.others);
   if (!arc && !agents && !unattended && !others) return undefined;
   return {
     ...(arc ? { arc } : {}),
