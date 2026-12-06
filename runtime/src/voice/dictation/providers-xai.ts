@@ -14,6 +14,16 @@ const CONNECT_TIMEOUT_MS = 10_000;
 
 export type WebSocketFactory = (url: string, options: { headers: Record<string, string> }) => WebSocket;
 
+export function wsRawDataToUtf8(data: WebSocket.RawData): string {
+  if (Buffer.isBuffer(data)) {
+    return data.toString("utf8");
+  }
+  if (Array.isArray(data)) {
+    return Buffer.concat(data).toString("utf8");
+  }
+  return Buffer.from(data).toString("utf8");
+}
+
 export function buildXaiSttUrl(params: {
   baseUrl?: string;
   model: string;
@@ -160,7 +170,7 @@ export class XaiLiveSttSession implements LiveSttSession {
           return;
         }
         try {
-          const parsed = JSON.parse(data.toString()) as Record<string, unknown>;
+          const parsed = JSON.parse(wsRawDataToUtf8(data)) as Record<string, unknown>;
           const evt = parseXaiSttMessage(parsed);
           if (!evt) {
             return;

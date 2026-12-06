@@ -8,7 +8,7 @@
  */
 
 import WebSocket from "ws";
-import type { WebSocketFactory } from "./providers-xai.js";
+import { wsRawDataToUtf8, type WebSocketFactory } from "./providers-xai.js";
 import type { LiveSttConnectParams, LiveSttSession } from "./types.js";
 
 const DEFAULT_ELEVENLABS_HOST = "wss://api.elevenlabs.io";
@@ -93,7 +93,7 @@ export class ElevenLabsLiveSttSession implements LiveSttSession {
           return;
         }
         try {
-          const msg = JSON.parse(data.toString()) as {
+          const msg = JSON.parse(wsRawDataToUtf8(data)) as {
             message_type?: string;
             text?: string;
             error?: string;

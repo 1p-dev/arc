@@ -8,7 +8,7 @@
  */
 
 import WebSocket from "ws";
-import type { WebSocketFactory } from "./providers-xai.js";
+import { wsRawDataToUtf8, type WebSocketFactory } from "./providers-xai.js";
 import type { LiveSttConnectParams, LiveSttSession } from "./types.js";
 
 const DEFAULT_OPENAI_REALTIME_URL = "wss://api.openai.com/v1/realtime?intent=transcription";
@@ -123,7 +123,7 @@ export class OpenAiLiveSttSession implements LiveSttSession {
           return;
         }
         try {
-          const event = JSON.parse(data.toString()) as {
+          const event = JSON.parse(wsRawDataToUtf8(data)) as {
             type?: string;
             delta?: string;
             transcript?: string;
