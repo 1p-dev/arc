@@ -82,7 +82,6 @@ describe("the account-use upgrade notice", () => {
     );
   });
 
-
   it("keeps what it will say, rings once, and then holds nothing", async () => {
     const { d, notify, current } = deps({ turnedOff: [D1], cleaned: CLEANED });
     await runAccountUseUpgrade(d);

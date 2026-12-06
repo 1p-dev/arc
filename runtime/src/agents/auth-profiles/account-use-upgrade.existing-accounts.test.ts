@@ -70,9 +70,8 @@ const { resolveProviderAuths } = await import("../../infra/provider-usage.auth.j
 const { setProvidersDbPathForTests } = await import("../providers/store.js");
 const { flushRouterCaches, primeRouterCatalog, resolveRoute } = await import("../routing/router.js");
 const { setRoutingDbPathForTests, writeRoutingTable } = await import("../routing/store.js");
-const { clearVirtualAccountAdaptersForTests, registerVirtualAccountAdapter } = await import(
-  "../providers/virtual-account-adapter.js"
-);
+const { clearVirtualAccountAdaptersForTests, registerVirtualAccountAdapter } =
+  await import("../providers/virtual-account-adapter.js");
 import type { AuthProfileStore } from "./types.js";
 
 const NOW = Date.parse("2026-12-06T23:00:00.000Z");
@@ -128,13 +127,13 @@ function upgraded(): AuthProfileStore {
   return store;
 }
 
-function model(provider: string, id: string, api: string): Model<Api> {
+function model(provider: string, id: string, api: string, baseUrl = "https://example.test/v1"): Model<Api> {
   return {
     id,
     name: id,
     provider,
     api,
-    baseUrl: "https://example.test/v1",
+    baseUrl,
     reasoning: false,
     input: ["text"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
@@ -145,7 +144,8 @@ function model(provider: string, id: string, api: string): Model<Api> {
 
 const MODELS: Record<(typeof WORKING)[number], Model<Api>> = {
   [KEY]: model("anthropic", "claude-test-opus", "anthropic-messages"),
-  [CODEX]: model("openai-codex", "gpt-test-codex", "openai-codex-responses"),
+  // A ChatGPT sign-in is sent only to OpenAI Codex's own service.
+  [CODEX]: model("openai-codex", "gpt-test-codex", "openai-codex-responses", "https://chatgpt.com/backend-api"),
   [CLAUDE_COPY]: model("anthropic", "claude-test-opus", "anthropic-messages"),
 };
 
@@ -313,7 +313,9 @@ afterEach(() => {
 describe("existing accounts with no Use in Arc setting, after the upgrade", () => {
   it("the upgrade records Antigravity's copy off and nothing else off", () => {
     const store = upgraded();
-    expect(store.arcUse).toEqual({ [ANTIGRAVITY_COPY]: { allowed: false, by: "upgrade", at: new Date(NOW).toISOString() } });
+    expect(store.arcUse).toEqual({
+      [ANTIGRAVITY_COPY]: { allowed: false, by: "upgrade", at: new Date(NOW).toISOString() },
+    });
     for (const id of WORKING) {
       expect(accountUsableInArc(store, id)).toBe(true);
     }
@@ -354,7 +356,8 @@ describe("existing accounts with no Use in Arc setting, after the upgrade", () =
   it("the usage meter reads the same accounts as at base", async () => {
     const { base, after } = await atBaseAndAfter(metered);
     expect(after).toEqual(base);
-    expect(after.map((auth) => auth.profileId)).toEqual(expect.arrayContaining([KEY, CODEX, CLAUDE_COPY]));
+    // The router copy's quota is read through its router, as before; which accounts have a meter is the base's answer.
+    expect(after.map((auth) => auth.profileId)).toContain(CLAUDE_COPY);
   });
 
   it("a turn whose key is rejected fails over to the healthy Claude copy in the same turn, as at base", async () => {

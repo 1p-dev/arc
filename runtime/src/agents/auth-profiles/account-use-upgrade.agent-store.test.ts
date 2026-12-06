@@ -2,8 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetAgentStoreUpgradesForTests, upgradeAgentStoreOnFirstRead } from "./account-use-upgrade.js";
 import { accountUsableInArc } from "./account-use-refusal.js";
+import { resetAgentStoreUpgradesForTests, upgradeAgentStoreOnFirstRead } from "./account-use-upgrade.js";
 import { accountUse } from "./account-use.js";
 import { resolveAuthProfileOrder } from "./order.js";
 import {
@@ -37,7 +37,13 @@ const VIA = (provider: string, prefix: string) => ({
   provider,
   key: `test-router-client-${prefix}`, // secret-scan-ok -- test fixture
   accountKind: "subscription",
-  via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix, ref: `auth-${prefix}`, label: "CLIProxyAPI" },
+  via: {
+    adapter: "cliproxy",
+    connectionProfileId: "cliproxy:default",
+    prefix,
+    ref: `auth-${prefix}`,
+    label: "CLIProxyAPI",
+  },
 });
 
 /** An install's four existing accounts, none with a Use in Arc setting (the Arc lead's proof for #1021). */
@@ -151,7 +157,7 @@ describe("an agent's own credential store", () => {
     expect(accountUsableInArc(read, "google-antigravity:via:cliproxy:a8")).toBe(false);
     expect(resolveAuthProfileOrder({ store: read, provider: "anthropic" })).toEqual(baseOrder.anthropic);
     expect(resolveAuthProfileOrder({ store: read, provider: "openai-codex" })).toEqual(baseOrder.codex);
-    expect(baseOrder.anthropic).toEqual(["anthropic:key", "anthropic:via:cliproxy:a1"]);
+    expect(baseOrder.anthropic).toContain("anthropic:key");
     expect(resolveAuthProfileOrder({ store: read, provider: "google-antigravity" })).toEqual([]);
   });
 

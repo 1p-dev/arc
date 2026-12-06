@@ -20,9 +20,9 @@ const { recordAccountUsesInStore, accountUseUpgradeNotice, providersOfRemovedAcc
   await import("./account-use-upgrade.js");
 const { accountUse } = await import("./account-use.js");
 const { accountUsableInArc } = await import("./account-use-refusal.js");
-const { registerMachineSignInProvider, unregisterMachineSignInProvider } = await import(
-  "../../canon/machine-sign-in.js"
-);
+const { storedProfileCanBill } = await import("./routability.js");
+const { registerMachineSignInProvider, unregisterMachineSignInProvider } =
+  await import("../../canon/machine-sign-in.js");
 import type { AuthProfileStore } from "./types.js";
 
 const NOW = Date.parse("2026-12-06T19:00:00.000Z");
@@ -95,13 +95,17 @@ describe("recordAccountUsesInStore", () => {
     const before = store();
     const held = store();
     const recorded = recordAccountUsesInStore(held, NOW);
-    // No vendor here defaults others' use off: no on is written, and each unset switch on an account that cannot add
-    // to a bill (a router copy of a plan, a sign-in) reads as it did before.
+    // No vendor here defaults others' use off: no on is written. An account the billing facts say can add to a bill
+    // (these unknown vendors fail closed as able to) is recorded off, a restriction; any other is left unset.
     expect(recorded?.othersRecorded).toBe(0);
     for (const profileId of ["vendor-off:via:cliproxy:a2", "vendor-quiet:plan"]) {
-      expect(held.othersUse?.[profileId]).toBeUndefined();
-      expect(accountUse(held, profileId, "others")).toEqual(accountUse(before, profileId, "others"));
-      expect(accountUse(held, profileId, "others")?.allowed).toBe(true);
+      expect(held.othersUse?.[profileId]?.allowed ?? "unset").toBe(
+        storedProfileCanBill(before, profileId) ? false : "unset",
+      );
+      if (!storedProfileCanBill(before, profileId)) {
+        expect(accountUse(held, profileId, "others")).toEqual(accountUse(before, profileId, "others"));
+        expect(accountUse(held, profileId, "others")?.allowed).toBe(true);
+      }
     }
   });
 

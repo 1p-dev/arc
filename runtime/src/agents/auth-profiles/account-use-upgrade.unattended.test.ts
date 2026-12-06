@@ -27,7 +27,7 @@ describe("an existing Kimi account after the upgrade", () => {
     expect(accountUse(held, "kimi:default", "unattended")).toMatchObject({ allowed: false, default: "off" });
   });
 
-  it("keeps unattended work on, recorded by the upgrade; others' use is recorded off for the key", () => {
+  it("keeps unattended work on, recorded by the upgrade; others' use stays unset for a plan's key", () => {
     const held = store();
     recordAccountUsesInStore(held, NOW);
     expect(held.unattendedUse?.["kimi:default"]).toEqual({
@@ -35,8 +35,9 @@ describe("an existing Kimi account after the upgrade", () => {
       by: "upgrade",
       at: new Date(NOW).toISOString(),
     });
-    // A Kimi API key can add to a bill: its others' use is recorded off (Frank, 7 Dec 2026), a restriction only.
-    expect(held.othersUse?.["kimi:default"]).toMatchObject({ allowed: false, by: "upgrade" });
+    // Kimi's key is a plan's, which cannot add to a bill: its others' use is left unset and reads allowed, as before.
+    expect(held.othersUse?.["kimi:default"]).toBeUndefined();
+    expect(accountUse(held, "kimi:default", "others")?.allowed).toBe(true);
     expect(accountUse(held, "kimi:default", "unattended")?.allowed).toBe(true);
   });
 
