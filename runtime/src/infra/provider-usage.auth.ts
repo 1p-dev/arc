@@ -239,7 +239,8 @@ async function resolveProviderApiKeyIncludingRefs(params: {
     .filter((id) => params.onlyProfileId === undefined || id === params.onlyProfileId);
   for (const profileId of profileIds) {
     const profile = params.state.store.profiles[profileId];
-    if (!isDirectApiKeyOrTokenCredential(profileId, profile)) {
+    // An account Arc may not read lends no key to a usage read (Use in Arc 03 row 5).
+    if (!isDirectApiKeyOrTokenCredential(profileId, profile) || usageReadSkipOf(params.state.store, profileId)) {
       continue;
     }
     try {
@@ -304,6 +305,23 @@ async function resolveOAuthTokens(params: {
     const displayName = authProfileDisplayName(cred);
     const headerAccountId =
       cred.type === "oauth" && "accountId" in cred ? (cred as { accountId?: string }).accountId : undefined;
+
+    // Use in Arc 03 row 5: an account Arc may not read is not asked for its token either, since resolving one may
+    // refresh the sign-in at the vendor. It stays listed, and the orchestrator shows why it is not read.
+    const readSkip = usageReadSkipOf(params.state.store, profileId);
+    if (readSkip) {
+      auths.push({
+        provider: params.provider,
+        token: "",
+        accountId: headerAccountId,
+        profileId,
+        account,
+        displayName,
+        credentialType: cred.type,
+        readSkip,
+      });
+      continue;
+    }
 
     let token: string | undefined;
     let resolutionIssue: ProviderIssue | undefined;
@@ -576,6 +594,20 @@ async function resolveApiKeyProfileAuths(params: {
       !isDirectApiKeyOrTokenCredential(profileId, cred) ||
       params.skipScopedKeys?.has(`${params.provider}\u0000${profileId}`)
     ) {
+      continue;
+    }
+    const readSkip = usageReadSkipOf(params.state.store, profileId);
+    if (readSkip) {
+      // Not read, so its key is not resolved either (Use in Arc 03 row 5).
+      const skippedName = authProfileDisplayName(cred);
+      auths.push({
+        provider: params.provider,
+        token: "",
+        profileId,
+        ...(skippedName ? { displayName: skippedName } : {}),
+        credentialType: "api_key",
+        readSkip,
+      });
       continue;
     }
     const auth = await resolveProviderUsageAuthViaPlugin({
