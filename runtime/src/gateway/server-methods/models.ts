@@ -1,5 +1,5 @@
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
-import { routerProvidersWithSyncedAccounts } from "../../agents/auth-profiles/router-connection-rows.js";
+import { routerRowsServedByAccounts } from "../../agents/auth-profiles/router-connection-rows.js";
 import {
   ensureAuthProfileStore,
   getAuthProfileStoreFileStamp,
@@ -149,19 +149,21 @@ function listModels(catalog: ModelCatalogEntry[], cfg: PlayerOneConfig, agentDir
     cfg,
     catalog,
   });
-  // A router connection with synced accounts lists no rows of its own: its accounts serve those models from their
-  // real services (Option A, D-1203). Fail-open: an unreadable store hides nothing.
-  const syncedRouters = (() => {
+  // A router connection's own row that a synced account in a real service serves is left out: that account lists
+  // the model from its service (Option A, D-1203). Rows no such account serves stay. Fail-open: hides nothing.
+  const servedByAccounts = (() => {
     try {
-      return routerProvidersWithSyncedAccounts(ensureAuthProfileStore(agentDir));
+      return routerRowsServedByAccounts(ensureAuthProfileStore(agentDir));
     } catch {
-      return new Set<string>();
+      return new Map<string, Set<string>>();
     }
   })();
   const allowed = allowedCatalog.length > 0 ? allowedCatalog : catalog;
   const base =
-    syncedRouters.size > 0
-      ? allowed.filter((entry) => !syncedRouters.has(normalizeProviderIdForAuth(entry.provider)))
+    servedByAccounts.size > 0
+      ? allowed.filter(
+          (entry) => !servedByAccounts.get(normalizeProviderIdForAuth(entry.provider))?.has(entry.id.toLowerCase()),
+        )
       : allowed;
   // Annotate reachability-by-routing so pickers can show "manual only" on
   // models excluded from every chain (#181). Fail-open: if the routing

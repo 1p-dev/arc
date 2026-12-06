@@ -1,29 +1,48 @@
 /**
- * Which router connections have synced accounts of their own (D-1203, Option A).
+ * Which of a router connection's own model rows its synced accounts already serve (D-1203, Option A).
  *
  * Once a router's accounts are synced, each one lives in its real service
- * (Claude, ChatGPT, Antigravity...) and serves that service's models. The
- * connection itself keeps only its connection-level controls (Admin → Routers),
- * so lists of models (the pickers, the Routing page) leave out the connection's
- * own rows: shown, they read as one "CLIProxyAPI" account holding every model.
- * A router with no synced account keeps its rows, so its models stay reachable.
+ * (Claude, ChatGPT, Antigravity...) and serves its models from there. The
+ * connection keeps only its connection-level controls (Admin → Routers), so
+ * lists of models (the pickers, the Routing page) leave out a connection row
+ * that a synced account in a real service serves: shown, the rows read as one
+ * "CLIProxyAPI" account holding every model. A row no such account serves (an
+ * unprefixed account's model, an account whose backend maps to no service and
+ * stays under the router's own provider) is kept, so every model stays reachable.
  */
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import type { AuthProfileStore } from "./types.js";
 import { isVirtualAccountCredential } from "./virtual-account-fields.js";
 
-/** Providers of router connections that at least one synced (virtual) account names as its connection. */
-export function routerProvidersWithSyncedAccounts(store: AuthProfileStore): Set<string> {
-  const providers = new Set<string>();
+/** Router connection provider -> the model ids (lower case) its synced accounts in real services serve. */
+export function routerRowsServedByAccounts(store: AuthProfileStore): Map<string, Set<string>> {
+  const served = new Map<string, Set<string>>();
   const profiles = store.profiles ?? {};
   for (const credential of Object.values(profiles)) {
     if (!isVirtualAccountCredential(credential)) {
       continue;
     }
     const connection = profiles[credential.via.connectionProfileId];
-    if (connection && typeof connection.provider === "string" && connection.provider.trim()) {
-      providers.add(normalizeProviderIdForAuth(connection.provider));
+    if (!connection || typeof connection.provider !== "string" || !connection.provider.trim()) {
+      continue;
     }
+    const connectionProvider = normalizeProviderIdForAuth(connection.provider);
+    // An account that stays under the router's own provider serves those rows itself: keep them.
+    if (normalizeProviderIdForAuth(credential.provider) === connectionProvider) {
+      continue;
+    }
+    const ids = served.get(connectionProvider) ?? new Set<string>();
+    for (const id of credential.servedModels ?? []) {
+      if (typeof id === "string" && id.trim()) {
+        ids.add(id.trim().toLowerCase());
+      }
+    }
+    for (const wire of Object.values(credential.wireModelIds ?? {})) {
+      if (typeof wire === "string" && wire.trim()) {
+        ids.add(wire.trim().toLowerCase());
+      }
+    }
+    served.set(connectionProvider, ids);
   }
-  return providers;
+  return served;
 }

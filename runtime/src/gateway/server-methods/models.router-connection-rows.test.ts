@@ -27,32 +27,24 @@ const CATALOG: ModelCatalogEntry[] = [
 
 const KEY_REF = { source: "vault" as const, provider: "player-one" as const, id: "item-router-client" };
 
-function routerStore(withSyncedAccount: boolean): AuthProfileStore {
+function account(provider: string, prefix: string, servedModels: string[], wireModelIds?: Record<string, string>) {
+  return {
+    type: "api_key",
+    provider,
+    keyRef: KEY_REF,
+    accountKind: "subscription",
+    servedModels,
+    servedKinds: ["chat"],
+    ...(wireModelIds ? { wireModelIds } : {}),
+    via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix, ref: `r-${prefix}`, label: "CLIProxyAPI" },
+  };
+}
+
+function routerStore(accounts: Record<string, unknown> = {}): AuthProfileStore {
   return {
     version: 1,
-    profiles: {
-      "cliproxy:default": { type: "api_key", provider: "cliproxy", keyRef: KEY_REF },
-      ...(withSyncedAccount
-        ? {
-            "anthropic:via:cliproxy:a1": {
-              type: "api_key",
-              provider: "anthropic",
-              keyRef: KEY_REF,
-              accountKind: "subscription",
-              servedModels: ["claude-opus-5-5"],
-              servedKinds: ["chat"],
-              via: {
-                adapter: "cliproxy",
-                connectionProfileId: "cliproxy:default",
-                prefix: "a1",
-                ref: "r1",
-                label: "CLIProxyAPI",
-              },
-            },
-          }
-        : {}),
-    },
-  } as AuthProfileStore;
+    profiles: { "cliproxy:default": { type: "api_key", provider: "cliproxy", keyRef: KEY_REF }, ...accounts },
+  } as unknown as AuthProfileStore;
 }
 
 async function listedProviders(): Promise<string[]> {
@@ -97,13 +89,47 @@ describe("models.list and a router connection's own rows (Option A, T-1206)", ()
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  it("lists no rows of a router connection that has synced accounts", async () => {
-    saveAuthProfileStore(routerStore(true), resolvePlayerOneCodingAgentDir());
+  it("leaves out a connection row a synced account in a real service serves", async () => {
+    saveAuthProfileStore(
+      routerStore({
+        "anthropic:via:cliproxy:a1": account("anthropic", "a1", ["claude-opus-5-5"]),
+        // Antigravity stores the base id and maps it to the router's effort-suffixed wire id.
+        "google-antigravity:via:cliproxy:a2": account("google-antigravity", "a2", ["gemini-4-neon"], {
+          "gemini-4-neon": "gemini-4-neon-high",
+        }),
+      }),
+      resolvePlayerOneCodingAgentDir(),
+    );
     expect(await listedProviders()).toEqual(["anthropic/claude-opus-5-5", "openai/gpt-test-a"]);
   });
 
+  it("keeps a connection row no synced account serves (an unprefixed account's model)", async () => {
+    saveAuthProfileStore(
+      routerStore({ "anthropic:via:cliproxy:a1": account("anthropic", "a1", ["claude-opus-5-5"]) }),
+      resolvePlayerOneCodingAgentDir(),
+    );
+    expect(await listedProviders()).toEqual([
+      "anthropic/claude-opus-5-5",
+      "cliproxy/gemini-4-neon-high",
+      "openai/gpt-test-a",
+    ]);
+  });
+
+  it("keeps the rows of an account whose backend maps to no service and stays under the router's provider", async () => {
+    saveAuthProfileStore(
+      routerStore({ "cliproxy:via:cliproxy:a3": account("cliproxy", "a3", ["claude-opus-5-5", "gemini-4-neon-high"]) }),
+      resolvePlayerOneCodingAgentDir(),
+    );
+    expect(await listedProviders()).toEqual([
+      "anthropic/claude-opus-5-5",
+      "cliproxy/claude-opus-5-5",
+      "cliproxy/gemini-4-neon-high",
+      "openai/gpt-test-a",
+    ]);
+  });
+
   it("keeps a router's rows while it has no synced account, so its models stay reachable", async () => {
-    saveAuthProfileStore(routerStore(false), resolvePlayerOneCodingAgentDir());
+    saveAuthProfileStore(routerStore(), resolvePlayerOneCodingAgentDir());
     expect(await listedProviders()).toEqual([
       "anthropic/claude-opus-5-5",
       "cliproxy/claude-opus-5-5",

@@ -753,7 +753,7 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
     expect(JSON.parse(harnessRow.value_json).accounts[0].profileId).toBe("anthropic:via:cliproxy:a9");
   });
 
-  it("retires the move's leftovers after a sync that ran the move, and not after one that deferred it", async () => {
+  it("retires the move's leftovers after a sync that moved accounts, and not after one that moved none", async () => {
     const legacyStore: AuthProfileStore = {
       version: 1,
       profiles: {
@@ -787,7 +787,7 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
       agentDir,
       adapter: makeAdapter(),
       snapshots: [claudeSnapshot()],
-      migrate: async () => result("store_unavailable", 0),
+      migrate: async () => result("migrated", 0),
       retireLeftovers,
       now: () => NOW,
     });
