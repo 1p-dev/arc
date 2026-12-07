@@ -35,6 +35,11 @@ export type DoorWalkInput = {
   seeds: readonly DoorSeed[];
   /** Files that enter the turn scope themselves: their exports hand no door on. */
   stopFiles?: ReadonlySet<string>;
+  /**
+   * Whether a declaration that sets the turn hands no door on (the default). Off for the widener walk, whose doors ARE
+   * the ways of setting a turn: a helper around `runInTurnUseScope` is a widener, and so are its callers.
+   */
+  stopAtTurn?: boolean;
 };
 
 export type DoorWalk = {
@@ -337,6 +342,7 @@ function usesOf(node: ts.Node): Uses {
 export function walkDoorCallers(input: DoorWalkInput): DoorWalk {
   const { files } = input;
   const stopFiles = input.stopFiles ?? new Set<string>();
+  const stopAtTurn = input.stopAtTurn ?? true;
   const parsed = new Map<string, ParsedFile>();
   const declUses = new Map<string, Uses[]>();
   for (const [path, source] of files) {
@@ -431,7 +437,8 @@ export function walkDoorCallers(input: DoorWalkInput): DoorWalk {
       // What a declaration reaches by CALLING a door (or a local declaration that does): only this hands a door on.
       const calls = file.decls.map(() => new Set<string>());
       const setsTurn = file.decls.map(
-        (_, index) => SCOPE_ENTRIES.some((entry) => uses[index].identifiers.has(entry)) || uses[index].passesTurn,
+        (_, index) =>
+          stopAtTurn && (SCOPE_ENTRIES.some((entry) => uses[index].identifiers.has(entry)) || uses[index].passesTurn),
       );
       const localTaint = new Map<string, Set<string>>();
       const localCalls = new Map<string, Set<string>>();

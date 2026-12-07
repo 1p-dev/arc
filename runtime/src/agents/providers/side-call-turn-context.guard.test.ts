@@ -426,8 +426,32 @@ function readTree(): Map<string, string> {
   return files;
 }
 
+/** The ways of setting a turn, as doors: whatever uses one, or a helper around one, widens. */
+const WIDENER_SEEDS: readonly DoorSeed[] = [
+  { file: "src/agents/turn-use-scope.ts", name: "runInTurnUseScope" },
+  { file: "src/agents/turn-use-scope.ts", name: "runOutsideAnyTurn" },
+  { file: "src/agents/turn-use-scope.ts", name: "OUTSIDE_ANY_TURN" },
+  { file: "src/gateway/harness-pool/key-turn-context.ts", name: "INSIDE_TURN_USE_CONTEXT" },
+  { file: "src/agents/auth-profiles/oauth.ts", name: "resolveApiKeyForProfile" },
+  { file: "src/agents/providers/provider-access.ts", name: "resolveAccountConnection" },
+];
+
+/**
+ * Extensions that may set a turn, each through a helper that reads the turn from its message (none yet). Any other
+ * extension that does fails.
+ */
+const EXTENSION_WIDENERS: Record<string, string> = {};
+
 const TREE = readTree();
 const WALK = walkDoorCallers({ files: TREE, seeds: SEEDS });
+// A named widener sets the turn from its own reader (or for no turn, for the operator's own listing): what calls it is
+// judged by that. An unnamed helper around one hands it on, so its callers are wideners too.
+const WIDENER_WALK = walkDoorCallers({
+  files: TREE,
+  seeds: WIDENER_SEEDS,
+  stopAtTurn: false,
+  stopFiles: new Set(Object.keys(WIDENERS)),
+});
 
 describe("every key a part takes is judged by the turn it is for (T-1207)", () => {
   it("lists every caller of a key door, through any helper, with how its turn reaches the door", () => {
@@ -446,6 +470,13 @@ describe("every key a part takes is judged by the turn it is for (T-1207)", () =
     const found = new Map<string, string[]>();
     for (const [file, source] of TREE) {
       const named = widenersIn(file, source);
+      // A helper around a way of setting the turn, any number of files away (osc-side's inbound scope, say).
+      for (const door of WIDENER_WALK.callers.get(file) ?? []) {
+        const name = door.split("#")[1];
+        if (!named.includes(name)) {
+          named.push(name);
+        }
+      }
       if (named.length > 0) {
         found.set(file, named);
       }
@@ -456,7 +487,9 @@ describe("every key a part takes is judged by the turn it is for (T-1207)", () =
     expect(unnamed, "a file that can widen the turn a key is for: name it in WIDENERS with its reader").toEqual([]);
     const stale = Object.keys(WIDENERS).filter((file) => !found.has(file));
     expect(stale, "a named widener that no longer widens: remove its row").toEqual([]);
-    expect(Object.keys(WIDENERS).filter((file) => file.startsWith("extensions/"))).toEqual([]);
+    expect(
+      Object.keys(WIDENERS).filter((file) => file.startsWith("extensions/") && !(file in EXTENSION_WIDENERS)),
+    ).toEqual([]);
   });
 
   it("keeps the doors with no switch from every extension", () => {
@@ -590,6 +623,22 @@ describe("the walk finds a caller however it reaches a door", () => {
 });
 
 describe("the widener scan", () => {
+  it("finds a helper around the scope, and the extension that calls it through the sdk", () => {
+    const files = new Map<string, string>([
+      ["src/agents/turn-use-scope.ts", "export function runInTurnUseScope(c, f) { return f(); }\n"],
+      [
+        "src/plugin-sdk/reply-runtime.ts",
+        'import { runInTurnUseScope } from "../agents/turn-use-scope.js";\nexport function withInboundScope(ctx, fn) { return runInTurnUseScope(ctx, fn); }\n',
+      ],
+      [
+        "extensions/foo/src/dispatch.ts",
+        'import { withInboundScope } from "player-one/plugin-sdk/reply-runtime";\nexport const go = () => withInboundScope({}, () => 1);\n',
+      ],
+    ]);
+    const walk = walkDoorCallers({ files, seeds: WIDENER_SEEDS, stopAtTurn: false });
+    expect(walk.callers.has("extensions/foo/src/dispatch.ts")).toBe(true);
+  });
+
   it("catches an extension that passes an inside context by hand, outside any run", () => {
     const source =
       'import { resolveProviderAccess } from "player-one/plugin-sdk/provider-auth";\nexport const go = () => resolveProviderAccess({ provider: "x", turnContext: { outside: false, unattended: false } });\n';
