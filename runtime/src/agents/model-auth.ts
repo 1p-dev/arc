@@ -478,15 +478,12 @@ export async function resolveApiKeyForProvider(params: {
   });
   // "Only when you pick it" is never a fallback (T-1207): refused before any key, with the plain reason.
   if (onlyWhenPicked) {
-    throw new FailoverError(
-      onlyWhenPickedMessage(store, onlyWhenPicked, params.modelId ? { provider, id: params.modelId } : undefined),
-      {
-        reason: "no_usable_account",
-        code: onlyWhenPicked.code,
-        provider,
-        ...(params.modelId ? { model: params.modelId } : {}),
-      },
-    );
+    throw new FailoverError(onlyWhenPickedMessage(store, onlyWhenPicked), {
+      reason: "no_usable_account",
+      code: onlyWhenPicked.code,
+      provider,
+      ...(params.modelId ? { model: params.modelId } : {}),
+    });
   }
   if (refused && params.routableFor) {
     throw new AccountKeptOutError(provider, params.routableFor);

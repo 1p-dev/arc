@@ -299,6 +299,14 @@ function appendHint(message: string, hint: string | undefined): string {
 
 const LIMIT_CARD_REASONS = new Set<FailoverReason>(["billing", "rate_limit", "overloaded", "no_usable_account"]);
 
+/** Refusals by the operator's own settings: their attempt's words are the card's (T-1207). */
+const REFUSED_BY_CHOICE: ReadonlySet<string> = new Set([
+  "only_when_picked",
+  "not_used_in_arc",
+  "not_for_unattended",
+  "not_for_others",
+]);
+
 /**
  * The sentence a limit card adds when a key could have answered: it names the
  * key, says why it was not used, and gives both ways on, in the pages' words
@@ -532,6 +540,24 @@ function presentTerminalModelFailureBase(params: {
   }
 
   if (reason === "no_usable_account") {
+    // Refused by the operator's own settings (Use in Arc, its turn switches, "only when you pick it"): the refusal's own
+    // plain words, never a credentials fault or "reconnect" (T-1207; Dev check step 08, 7 Dec).
+    const byChoice = attempts.find((attempt) => attempt.code !== undefined && REFUSED_BY_CHOICE.has(attempt.code));
+    if (byChoice) {
+      return {
+        reason,
+        provider,
+        title: "Not used by your account settings",
+        message: byChoice.error,
+        action: { label: "Review accounts", path: "/admin/accounts" },
+        attempts,
+        availableProviders,
+        trace,
+        why,
+        errors,
+        remedy,
+      };
+    }
     return {
       reason,
       provider,

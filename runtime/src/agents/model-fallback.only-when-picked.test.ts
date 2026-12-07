@@ -3,10 +3,12 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { withStateDirEnv } from "../test-helpers/state-dir-env.js";
 import { saveAuthProfileStore } from "./auth-profiles.js";
-import { onlyWhenPickedRefusal, partitionRoutableProfiles } from "./auth-profiles/routability.js";
+import { accountUsedFor, onlyWhenPickedRefusal, partitionRoutableProfiles } from "./auth-profiles/routability.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
+import { chooseActiveCliProfile } from "./claude-cli-provision.js";
 import { FailoverError } from "./failover-error.js";
 import { resolveApiKeyForProvider } from "./model-auth.js";
+import { presentTerminalModelFailure } from "./model-fallback-failure.js";
 import { runWithModelFallback } from "./model-fallback.js";
 import { makeModelFallbackCfg, resetModelFallbackFixture } from "./test-helpers/model-fallback-config-fixture.js";
 
@@ -101,7 +103,87 @@ describe("a model pick never falls back to an account that is only when picked (
     expect(text).toContain("only_when_picked");
     expect(text).toContain("is switched off in Arc");
     expect(text).toContain("only when you pick it");
-    expect(text).toContain(`/model xai/${MODEL}@${KEY}`);
+    // Labels only: no profile id (an id can hold an email) and no ready-made pick of the pay-per-use key.
+    expect(text).not.toContain(KEY);
+    expect(text).toContain("pick xAI");
+  });
+
+  it("the card Frank sees is the refusal's own words, never a credentials fault (not 401, no reconnect)", async () => {
+    const failure = await walk(franksStore(), "xai", MODEL, async () => "served").then(
+      () => undefined,
+      (error: unknown) => error as { status?: number; presentation?: { title: string; message: string } },
+    );
+    expect(failure?.presentation?.message).toContain("is switched off in Arc");
+    expect(failure?.presentation?.message).toContain("only when you pick it");
+    expect(`${failure?.presentation?.title} ${failure?.presentation?.message}`).not.toMatch(/reconnect|credentials/i);
+    expect(failure?.status).not.toBe(401);
+  });
+
+  it("the same words for a refusal by Other people's use (Dev check step 08)", () => {
+    const presented = presentTerminalModelFailure({
+      attempts: [
+        {
+          provider: "anthropic",
+          model: "claude-haiku-5-5",
+          error: "Claude (Pro) is not used for other people's work. Turn it on in its account window.",
+          reason: "no_usable_account",
+          code: "not_for_others",
+        },
+      ],
+    });
+    expect(presented.message).toBe(
+      "Claude (Pro) is not used for other people's work. Turn it on in its account window.",
+    );
+    expect(`${presented.title} ${presented.message}`).not.toMatch(/reconnect|credentials/i);
+  });
+
+  it("a key-only call (harness pins, the protocol proxies) refuses too: the sign-in it can't carry is still placed", async () => {
+    const refused = await resolveApiKeyForProvider({
+      provider: "xai",
+      modelId: MODEL,
+      routableFor: "chat",
+      apiKeyOnly: true,
+      store: franksStore(),
+      cfg: {} as never,
+    }).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(refused).toBeInstanceOf(FailoverError);
+    expect((refused as FailoverError).code).toBe("only_when_picked");
+  });
+
+  it("Used for reads an account off in Arc as used for nothing, never \"used automatically\"", () => {
+    const rows = accountUsedFor({ store: franksStore(), profileId: SIGN_IN }) ?? [];
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      expect(row).toMatchObject({ routable: false, why: "not_used_in_arc" });
+    }
+    const on = accountUsedFor({ store: franksStore({ arcUse: {} }), profileId: SIGN_IN }) ?? [];
+    expect(on.find((row) => row.kind === "chat")).toMatchObject({ routable: true });
+  });
+
+  it("a CLI harness's only-when-picked sign-in is not the fallback of a placed key: refused in plain words", () => {
+    const now = Date.now();
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "anthropic:me": { type: "oauth", provider: "anthropic", access: "a", refresh: "r", expires: now + HOUR },
+        "anthropic:work": { type: "api_key", provider: "anthropic", key: "sk-test" }, // secret-scan-ok
+      },
+      accountPlace: { "anthropic:me": "not_routable", "anthropic:work": "routable" },
+    };
+    const choice = chooseActiveCliProfile({ harness: "claude", provider: "anthropic", store });
+    expect(choice.profileId).toBeUndefined();
+    expect(choice.refusal).toContain("only when you pick it");
+    expect(choice.refusal).not.toContain("anthropic:");
+    // With the sign-in placed, it serves the harness as before.
+    const placed = chooseActiveCliProfile({
+      harness: "claude",
+      provider: "anthropic",
+      store: { ...store, accountPlace: { "anthropic:work": "routable" } },
+    });
+    expect(placed.profileId).toBe("anthropic:me");
   });
 
   it("the key-only path (no account candidates in the run) refuses before any key is handed out", async () => {

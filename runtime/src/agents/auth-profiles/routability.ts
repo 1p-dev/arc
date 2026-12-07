@@ -452,6 +452,8 @@ export function onlyWhenPickedRefusal(params: {
   if (keptOut.length === 0) {
     return undefined;
   }
+  // Every placed account counts, one the call can't carry too (a sign-in on a key-only call): the rule is "placed for
+  // the kind, usable or not".
   const placed = placedAccountsForKind({
     store: params.store,
     provider: params.provider,
@@ -462,26 +464,21 @@ export function onlyWhenPickedRefusal(params: {
 }
 
 /**
- * The refusal in plain words: why the placed account can't serve, and that the other is used only when picked, with
- * the pick that uses it. "xAI (me@) is switched off in Arc. xAI (API key) is used for chat only when you pick it: …"
+ * The refusal in plain words, by the accounts' labels: why the placed account can't serve, and that the other is used
+ * only when picked. "xAI (me@) is switched off in Arc. xAI (API key) is used for chat only when you pick it, …"
  */
-export function onlyWhenPickedMessage(
-  store: AuthProfileStore,
-  refusal: OnlyWhenPickedRefusal,
-  model?: { provider: string; id: string },
-): string {
-  const placed = refusal.placed[0] ?? "";
-  const other = refusal.keptOut[0] ?? "";
-  const placedName = accountUseSubject(store, placed);
-  const otherName = accountUseSubject(store, other);
-  const why = accountUseRefusal(store, placed)
+export function onlyWhenPickedMessage(store: AuthProfileStore, refusal: OnlyWhenPickedRefusal): string {
+  const placedName = accountUseSubject(store, refusal.placed[0] ?? "");
+  const otherName = accountUseSubject(store, refusal.keptOut[0] ?? "");
+  const why = accountUseRefusal(store, refusal.placed[0] ?? "")
     ? `${placedName} is switched off in Arc.`
     : `${placedName} can't serve this right now.`;
-  const pick = model ? ` /model ${model.provider}/${model.id}@${other}` : "";
-  const kindWord = refusal.kind === "chat" ? "chat" : "this";
+  const kind = refusal.kind === "chat" ? "chat" : "this";
+  // Labels only, never a profile id (an id can hold an email), and no ready-made pick: a pay-per-use account is the
+  // operator's own choice (D-1206, 7 Dec 00:14).
   return (
-    `${why} ${otherName} is used for ${kindWord} only when you pick it, so Arc won't fall back to it.` +
-    ` To use it, pick that account${pick ? ` (${pick.trim()})` : ""}, or switch ${kindWord === "chat" ? "Chat" : "it"} on in its Used for panel under Admin → Accounts.`
+    `${why} ${otherName} is used for ${kind} only when you pick it, so Arc won't fall back to it.` +
+    ` To use it, pick ${otherName} in the model picker, or switch ${kind === "chat" ? "Chat" : "it"} on in its Used for panel under Admin → Accounts.`
   );
 }
 
@@ -894,7 +891,7 @@ export type AccountUsedForRow = {
  * placed, but with no recorded yes, or gained after its places were stored); a plan covers the kind; or it was placed
  * off. Stored nowhere: the page's words read it.
  */
-export const USED_FOR_WHYS = ["held", "needs_ok", "plan_covers", "placed_off"] as const;
+export const USED_FOR_WHYS = ["held", "needs_ok", "plan_covers", "placed_off", "not_used_in_arc"] as const;
 export type UsedForWhy = (typeof USED_FOR_WHYS)[number];
 
 /**
@@ -922,9 +919,13 @@ export function accountUsedFor(params: {
     : undefined;
   const coverage = planCoverage({ store, excludeProfileId: profileId, now: params.now });
   const routerParents = routerParentProfileIds(store.profiles ?? {});
+  // An account off in Arc is used for nothing, automatically or not (T-1207: `used_for` said "used automatically"
+  // beside an off switch). Its place is kept and shown, so turning it back on finds it as it was.
+  const offInArc = accountUseRefusal(store, profileId) !== undefined;
   return servedKindsOfStoredProfile(store, profileId).map((kind) => {
     const place = readAccountPlace(store, profileId, kind) ?? "routable";
-    const verdict = resolveAccountRoutability({ kind, place });
+    const placeVerdict = resolveAccountRoutability({ kind, place });
+    const verdict: AccountRoutability = offInArc && placeVerdict.routable ? { routable: false, reason: "placed_not_routable" } : placeVerdict;
     const proposed = proposals?.get(kind);
     const held = stepOpen && canBill && proposed === "routable" && place === "not_routable";
     // Off only for want of the operator's yes: nothing stored keeps it out, and it can bill.
@@ -947,7 +948,9 @@ export function accountUsedFor(params: {
     );
     const why: UsedForWhy | undefined = verdict.routable
       ? undefined
-      : held
+      : offInArc
+        ? "not_used_in_arc"
+        : held
         ? "held"
         : needsOk
           ? "needs_ok"
@@ -962,7 +965,7 @@ export function accountUsedFor(params: {
       canBill,
       ...(proposed ? { proposed } : {}),
       ...(held ? { held: true as const } : {}),
-      ...(verdict.routable ? {} : { reason: verdict.reason }),
+      ...(placeVerdict.routable ? {} : { reason: placeVerdict.reason }),
       decidedBy,
       ...(why ? { why } : {}),
       ...(why === "plan_covers" ? { coveredBy } : {}),
