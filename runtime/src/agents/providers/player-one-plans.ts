@@ -42,6 +42,7 @@ import {
   playerOnePlanAccountName,
   playerOnePlanIdOfProfile,
   playerOnePlanProfileId,
+  playerOnePlanProfilePrefix,
   playerOnePlanProviderForTier,
   type PlayerOnePlanTier,
 } from "../../canon/player-one-plans.js";
@@ -197,6 +198,12 @@ export type PlayerOnePlanDeps = {
   notifyTimeoutMs: number;
   /** The providers the operator switched off: their accounts are not the operator's AI for chat. */
   switchedOffProviders: () => ReadonlySet<string>;
+  /**
+   * Moves (or finishes moving) trial plan accounts still under Player One Provider to Player One Trial, with their
+   * settings and references (`player-one-trial-move.ts`). Run by a check, on the plan lane, before it reads the
+   * accounts, so the check never writes a trial account fresh beside, or in place of, an unmoved one.
+   */
+  moveLegacyTrialAccounts: () => Promise<unknown>;
 };
 
 const defaultDeps: PlayerOnePlanDeps = {
@@ -213,6 +220,8 @@ const defaultDeps: PlayerOnePlanDeps = {
   timeoutMs: PLAYER_ONE_PLAN_CHECK_TIMEOUT_MS,
   notifyTimeoutMs: PLAYER_ONE_PLAN_NOTIFY_TIMEOUT_MS,
   switchedOffProviders: readSwitchedOffProviderIds,
+  // Imported when needed: the move imports this module.
+  moveLegacyTrialAccounts: async () => (await import("./player-one-trial-move.js")).runPlayerOneTrialMove(),
 };
 
 /** The plan code's effects, with a test's overrides. */
@@ -615,6 +624,59 @@ export async function removePlanAccounts(
   }
 }
 
+/**
+ * Hand a plan's Vault item to `provider` (the trial move, `player-one-trial-move.ts`): a `use` grant to it first, then
+ * every other grant revoked, so a run cut short leaves the key usable by one of the two providers, never neither; then
+ * its metadata names the new provider and account. Returns false when the plan has no item.
+ */
+/**
+ * Let `provider` use a plan's Vault item as well, revoking nothing (the trial move's first step, before any account
+ * is renamed, so the key resolves for the account under either id throughout). Returns false when the plan has no item.
+ */
+export async function grantPlanItemTo(service: VaultService, planId: string, provider: string): Promise<boolean> {
+  const item = await service.findImportedItem(managementContext, planSourceId(planId));
+  if (!item) {
+    return false;
+  }
+  const integration = playerOnePlanIntegration(provider);
+  const grants = await service.listItemGrants(managementContext, item.id);
+  if (!grants.some((grant) => isExactPlanGrant(grant, integration))) {
+    await service.grantItem(managementContext, {
+      itemId: item.id,
+      principalType: "integration",
+      principalId: integration,
+      actions: ["use"],
+    });
+  }
+  return true;
+}
+
+export async function movePlanItemToProvider(
+  service: VaultService,
+  planId: string,
+  provider: string,
+): Promise<boolean> {
+  const item = await service.findImportedItem(managementContext, planSourceId(planId));
+  if (!item) {
+    return false;
+  }
+  await restrictToPlanProvider(service, item.id, provider);
+  const previous = item.metadata;
+  const profileId = `${playerOnePlanProfilePrefix(provider)}${planId}`;
+  const metadata: VaultItemMetadata = {
+    ...previous,
+    tags: ["managed", "player-one-ai", "provider", provider],
+    aliases: [profileId],
+    ...(previous?.provenance
+      ? { provenance: { ...previous.provenance, provider, consumers: [playerOnePlanIntegration(provider)] } }
+      : {}),
+  };
+  if (JSON.stringify(metadata) !== JSON.stringify(previous)) {
+    await service.updateItemMetadata(managementContext, item.id, metadata);
+  }
+  return true;
+}
+
 async function removePlanItem(service: VaultService, planId: string): Promise<void> {
   const item = await service.findImportedItem(managementContext, planSourceId(planId));
   if (item) {
@@ -799,6 +861,10 @@ async function checkOnce(
   if (answer.status === "ok" && input.usePlanId) {
     clearRemovedPlayerOnePlan(input.usePlanId, overrides);
   }
+  // A trial plan account still under Player One Provider (an install the boot's move has not reached yet), or one a
+  // cut-short move left marked, is moved or finished first, whole, so this check finds it where it now belongs and
+  // never rewrites a marked credential over the mark (review of T-1207 steps 1-3, P2). Idle, the move writes nothing.
+  await d.moveLegacyTrialAccounts();
   const previous = readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_MARKER_PROVIDER_ID));
   const removedAtStart = new Set(previous?.removedPlanIds ?? []);
   const removedPlanIds = new Set(removedAtStart);
@@ -1043,7 +1109,8 @@ export async function runClaimPlayerOnePlanCheck(
  */
 async function enforceRemovedPlans(overrides?: Partial<PlayerOnePlanDeps>): Promise<void> {
   const d = playerOnePlanDeps(overrides);
-  const removedPlanIds = readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_MARKER_PROVIDER_ID))?.removedPlanIds ?? [];
+  const removedPlanIds =
+    readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_MARKER_PROVIDER_ID))?.removedPlanIds ?? [];
   if (removedPlanIds.length === 0) {
     return;
   }
@@ -1108,7 +1175,11 @@ export function recordRemovedPlayerOnePlan(profileId: string, overrides?: Partia
     return;
   }
   const d = playerOnePlanDeps(overrides);
-  keepPlayerOnePlanMarker(readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_MARKER_PROVIDER_ID)), [profileId], overrides);
+  keepPlayerOnePlanMarker(
+    readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_MARKER_PROVIDER_ID)),
+    [profileId],
+    overrides,
+  );
 }
 
 /**

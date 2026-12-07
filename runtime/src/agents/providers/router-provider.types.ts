@@ -180,6 +180,13 @@ export type ProviderRouterCapabilities = {
   enrichDiscoveredModels?: true;
   probeRouterCapabilities?: true;
   describeUpstreams?: true;
+  /**
+   * The router answers `/v1/models` per client key (each key lists only what its plan lets it call), so discovery
+   * reads the list once per account with that account's own key, keeps each account's last good list across restarts,
+   * and routes a model only to the accounts whose list carries it. Such a router is centrally managed: it is
+   * discovered whatever its stored discovery flag says.
+   */
+  perKeyModels?: true;
 };
 
 /** How a router's plan is paid for, as far as the router says: a sign-in plan, a pay-per-use key, included, or not known. */

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { rememberInternalServedModel } from "../../agents/providers/served-model-capture.js";
-import { PLAYER_ONE_AI_MODEL_ID, PLAYER_ONE_PLAN_PROVIDER_ID } from "../../canon/player-one-plans.js";
+import { PLAYER_ONE_AI_MODEL_ID, PLAYER_ONE_TRIAL_PROVIDER_ID } from "../../canon/player-one-plans.js";
 import { harnessTurnUsageField, NO_HARNESS_ROW_USAGE } from "../../sessions/harness-turn-usage.js";
 import { closeUsageDb, getUsageDb, setUsageDbPathForTests } from "./database.js";
 import { recordSessionTurn } from "./session-turns.js";
@@ -339,7 +339,7 @@ describe("recordSessionTurn with servedModel", () => {
 
   it("records the internal served model for a plan turn while keeping listUsageEvents and rollups on player-one-ai", () => {
     const planMessage = assistantMessage({
-      provider: PLAYER_ONE_PLAN_PROVIDER_ID,
+      provider: PLAYER_ONE_TRIAL_PROVIDER_ID,
       model: PLAYER_ONE_AI_MODEL_ID,
     });
     rememberInternalServedModel(planMessage, "claude-haiku-5-5-served");

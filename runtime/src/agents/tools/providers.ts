@@ -17,7 +17,6 @@ import {
   ownerBillingSetByWords,
 } from "../../canon/owner-billing.js";
 import { isPlayerOnePlanProvider } from "../../canon/player-one-plans.js";
-import { managedAccountsConnectionProblem } from "../providers/connect-checks.js";
 import { ACCOUNT_USE_KINDS, isRoutingKind, ROUTING_KIND_LABELS, type RoutingKind } from "../../canon/routing-kinds.js";
 import { JUDGEMENT_APIS } from "../../catalog/catalogue-format.js";
 import { curatedProviderBillingFacts } from "../../catalog/curated-models.js";
@@ -36,6 +35,7 @@ import {
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { VaultRef } from "../../vault/types.js";
 import { normalizeCliProxyBaseUrl } from "../providers/cliproxy-wire.js";
+import { managedAccountsConnectionProblem } from "../providers/connect-checks.js";
 import { getKnownProvider, isUserAddressProvider, resolveKnownProviderRegion } from "../providers/known-providers.js";
 import { liveRetargetStores } from "../providers/retarget/stores.js";
 import { readAccountUsage } from "./account-usage-load.js";

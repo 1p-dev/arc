@@ -1,4 +1,3 @@
-import { managedAccountsConnectionProblem } from "../../agents/providers/connect-checks.js";
 import { backfillAccountProfiles } from "../../agents/auth-profiles/account-identity.js";
 import { handleOnboardOAuthRefresh } from "../../agents/auth-profiles/auth-refresh.js";
 import { handleOnboardAuthRemove } from "../../agents/auth-profiles/auth-remove.js";
@@ -19,6 +18,7 @@ import { listProfilesForProvider } from "../../agents/auth-profiles/profiles.js"
 import { getAuthStoreLoadError, loadAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import { formatVirtualAccountPlanLabel } from "../../agents/auth-profiles/virtual-account-fields.js";
 import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
+import { managedAccountsConnectionProblem } from "../../agents/providers/connect-checks.js";
 import { forgetProviderDiscovery, maybeRefreshProviderDiscovery } from "../../agents/providers/discovery-cache.js";
 import { emitCatalogChanged } from "../../agents/providers/events.js";
 import { recordRemovedPlayerOnePlan } from "../../agents/providers/player-one-plans.js";
@@ -139,15 +139,14 @@ export function withCatalogueAccounts(status: OnboardStatus): OnboardStatus {
       const facts = curatedProviderBillingFacts(provider);
       // What the provider offers, from its catalogue file: the card lists it.
       const kinds = curatedProviderOffers(provider);
-      if (!account && !links && !facts && kinds.length === 0) {
-        return row;
-      }
       // A Player One AI plan account comes with the plan: its row says Included, as the runtime's own kind for it
       // does (`account-plan-predicate.ts`), while an operator's own key of the provider keeps the file's answer.
+      // Asked before the early return: Player One Trial has no catalogue file of its own while no plan holds a model.
       const isPlanAccountRow =
-        row.source === "profile" &&
-        isPlayerOnePlanProvider(provider) &&
-        isPlayerOnePlanAccount(row.id);
+        row.source === "profile" && isPlayerOnePlanProvider(provider) && isPlayerOnePlanAccount(row.id);
+      if (!account && !links && !facts && kinds.length === 0) {
+        return isPlanAccountRow ? { ...row, catalogueIncluded: true as const } : row;
+      }
       // On a provider whose accounts are on a plan unless declined, an account
       // never answered is on it, so the panel says so as it does for an "on".
       const onPlanUnlessDeclined =

@@ -9,6 +9,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import playerOneProviderPlugin from "../../../extensions/player-one-provider/index.js";
+import playerOneTrialPlugin from "../../../extensions/player-one-trial/index.js";
 import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import {
@@ -24,7 +25,7 @@ import { applyPlayerOnePlanModel } from "../../agents/providers/player-one-plan-
 import { runNudgedPlayerOnePlanCheck } from "../../agents/providers/player-one-plans.js";
 import { closeProvidersStore, setProvidersDbPathForTests } from "../../agents/providers/store.js";
 import { closeRoutingStore, setRoutingDbPathForTests } from "../../agents/routing/store.js";
-import { playerOnePlanProfileId } from "../../canon/player-one-plans.js";
+import { PLAYER_ONE_TRIAL_PROVIDER_ID, playerOnePlanProfileId } from "../../canon/player-one-plans.js";
 import { curatedRowsForProvider } from "../../catalog/curated-models.js";
 import { clearConfigCache } from "../../config/config.js";
 import type { PlayerOnePlanCheck, PlayerOnePlanSource } from "../../plugin-sdk/player-one-plans.js";
@@ -42,7 +43,8 @@ vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
     await importOriginal<typeof import("../../plugins/providers.runtime.js")>(),
   ),
 );
-useBundledProviderPlugins([playerOneProviderPlugin]);
+// T-1207 two extensions: the trial plan account and its "Player One AI" row are Player One Trial's.
+useBundledProviderPlugins([playerOneProviderPlugin, playerOneTrialPlugin]);
 // The Accounts page's positions read the search providers, which the loader would also find from source: none here.
 vi.mock("../../web-search/runtime.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../web-search/runtime.js")>()),
@@ -86,7 +88,9 @@ const LEGACY_OAUTH = {
 };
 const PROFILE_ID = playerOnePlanProfileId("free-trial");
 
-const CATALOG: ModelCatalogEntry[] = [{ id: "player-one-ai", name: "Player One AI", provider: "player-one-provider" }];
+const CATALOG: ModelCatalogEntry[] = [
+  { id: "player-one-ai", name: "Player One AI", provider: PLAYER_ONE_TRIAL_PROVIDER_ID },
+];
 
 type Respond = [boolean, unknown?, { code: string | number; message: string }?];
 
@@ -106,7 +110,7 @@ async function usedFor(profileId: string): Promise<Respond> {
 async function testAccount(account: string): Promise<Respond> {
   const respond = vi.fn();
   await accountTestHandlers["providers.testAccount"]({
-    params: { provider: "player-one-provider", account },
+    params: { provider: PLAYER_ONE_TRIAL_PROVIDER_ID, account },
     respond: respond as never,
     context: { loadGatewayModelCatalog: async () => CATALOG } as never,
     client: null,
@@ -116,7 +120,7 @@ async function testAccount(account: string): Promise<Respond> {
   return respond.mock.calls[0] as Respond;
 }
 
-/** The provider's rows models.list gives, with whether it says the provider is connected (an account it can run on). */
+/** Player One Trial's rows models.list gives, with whether it says the provider is connected (an account it can run on). */
 async function listedPlanModels(): Promise<Array<ModelCatalogEntry & { connected?: boolean }>> {
   const respond = vi.fn();
   await modelsHandlers["models.list"]({
@@ -132,7 +136,7 @@ async function listedPlanModels(): Promise<Array<ModelCatalogEntry & { connected
     { models: Array<ModelCatalogEntry & { connected?: boolean }> }?,
   ];
   expect(ok).toBe(true);
-  return (payload?.models ?? []).filter((model) => model.provider === "player-one-provider");
+  return (payload?.models ?? []).filter((model) => model.provider === PLAYER_ONE_TRIAL_PROVIDER_ID);
 }
 
 describe("Player One AI plan accounts on a running gateway (live check pass 1)", () => {
@@ -196,7 +200,13 @@ describe("Player One AI plan accounts on a running gateway (live check pass 1)",
   const nudge = async (revision: number) =>
     await runNudgedPlayerOnePlanCheck(
       { id: `nudge-${revision}`, revision },
-      { getSource: () => source, getVaultService: async () => service, emitCatalogChanged: () => {}, timeoutMs: 2_000 },
+      {
+        getSource: () => source,
+        getVaultService: async () => service,
+        emitCatalogChanged: () => {},
+        timeoutMs: 2_000,
+        moveLegacyTrialAccounts: async () => undefined,
+      },
     );
 
   it("sees the plan account the nudge writes, and drops it when the platform takes the plan away, with no restart", async () => {
@@ -209,7 +219,7 @@ describe("Player One AI plan accounts on a running gateway (live check pass 1)",
     expect(await nudge(1)).toMatchObject({ status: "checked", outcome: "ok" });
 
     // The running gateway sees it at once: the store every reader takes, the Accounts page's uses, the model list.
-    expect(ensureAuthProfileStore().profiles[PROFILE_ID]).toMatchObject({ provider: "player-one-provider" });
+    expect(ensureAuthProfileStore().profiles[PROFILE_ID]).toMatchObject({ provider: PLAYER_ONE_TRIAL_PROVIDER_ID });
     expect(ensureAuthProfileStore(resolvePlayerOneCodingAgentDir()).profiles[PROFILE_ID]).toBeDefined();
     const [ok, payload] = await usedFor(PROFILE_ID);
     expect(ok).toBe(true);
@@ -228,14 +238,22 @@ describe("Player One AI plan accounts on a running gateway (live check pass 1)",
 
   it("tests the plan account with a chat on Player One AI, pinned to it, and never only its address (pass 1's HTTP 404)", async () => {
     expect(await nudge(1)).toMatchObject({ status: "checked", outcome: "ok" });
-    // The plan's model is the provider's one row (#782), so the Test has a chat model to talk to.
-    expect(curatedRowsForProvider("player-one-provider").map((row) => row.id)).toEqual(["player-one-ai"]);
+    // The plan's model is Player One Trial's one row (#782), so the Test has a chat model to talk to.
+    expect(curatedRowsForProvider(PLAYER_ONE_TRIAL_PROVIDER_ID).map((row) => row.id)).toEqual(["player-one-ai"]);
+    // T-1207 two extensions: Player One Provider's own rows stay offered beside it, and none of them is the plan row.
+    const providerRows = curatedRowsForProvider("player-one-provider").map((row) => row.id);
+    expect(providerRows.length).toBeGreaterThan(0);
+    expect(providerRows).not.toContain("player-one-ai");
 
     const [ok, payload] = await testAccount(PROFILE_ID);
     expect(ok).toBe(true);
     expect(payload).toMatchObject({ result: { ok: true, via: "chat", account: PROFILE_ID } });
     expect(accountTest.chat).toHaveBeenCalledWith(
-      expect.objectContaining({ modelProvider: "player-one-provider", model: "player-one-ai", profileId: PROFILE_ID }),
+      expect.objectContaining({
+        modelProvider: PLAYER_ONE_TRIAL_PROVIDER_ID,
+        model: "player-one-ai",
+        profileId: PROFILE_ID,
+      }),
     );
     expect(accountTest.address).not.toHaveBeenCalled();
   });

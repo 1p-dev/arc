@@ -4,7 +4,7 @@ import {
   resolveOperatorDisabledProviderIds,
   resolveOperatorIgnoredModelKeys,
 } from "../canon/availability.js";
-import { isPlayerOneAiModel } from "../canon/player-one-plans.js";
+import { isPlayerOneAiModel, playerOneLegacyTrialModelRef } from "../canon/player-one-plans.js";
 import { isVoiceOnlyProvider, voiceOnlyProviderRefusal } from "../canon/player-one-voice.js";
 import { isCatalogueModelIdOf } from "../catalog/catalogue-model-ids.js";
 import {
@@ -119,7 +119,12 @@ function normalizeProviderModelId(provider: string, model: string): string {
 export function normalizeModelRef(provider: string, model: string): ModelRef {
   const normalizedProvider = normalizeProviderId(provider);
   const normalizedModel = normalizeProviderModelId(normalizedProvider, model.trim());
-  return { provider: normalizedProvider, model: normalizedModel };
+  return (
+    playerOneLegacyTrialModelRef(normalizedProvider, normalizedModel) ?? {
+      provider: normalizedProvider,
+      model: normalizedModel,
+    }
+  );
 }
 
 /** What a bare model id (one with no `provider/`) names, read from the catalogue and the instance. */

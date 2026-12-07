@@ -51,6 +51,7 @@ import {
   usePlayerOnePlan,
 } from "../../agents/providers/player-one-plans.js";
 import { probeProviderConnection } from "../../agents/providers/probe.js";
+import { providerListsModelsPerKey } from "../../agents/providers/router-discovery.js";
 import { assertNoCredentialFields, ProviderWriteSchema } from "../../agents/providers/schema.js";
 import { fixedOriginUrlKey } from "../../agents/providers/sign-in-destination.js";
 import {
@@ -1411,6 +1412,22 @@ export const providersHandlers: GatewayRequestHandlers = {
   // provider defaults discovery:TRUE so its live /models populate the picker. An
   // explicit caller value always wins.
   "providers.connect": async ({ params, respond, client }) => {
+    // A provider whose accounts only its own service makes (Player One Trial) is refused before anything else is read,
+    // whatever credential form the call carries.
+    const named = (params as { provider?: unknown }).provider;
+    const managed =
+      named && typeof named === "object"
+        ? managedAccountsConnectionProblem({
+            id: typeof (named as { id?: unknown }).id === "string" ? (named as { id: string }).id : "",
+            ...(typeof (named as { type?: unknown }).type === "string"
+              ? { type: (named as { type: string }).type }
+              : {}),
+          })
+        : undefined;
+    if (managed) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, managed));
+      return;
+    }
     const credentialInput = parseConnectParams(params);
     if (!credentialInput.ok) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, credentialInput.message));
@@ -1685,7 +1702,8 @@ export const providersHandlers: GatewayRequestHandlers = {
         forgetProviderDiscovery(parsed.value.id);
       }
       pruneDiscoveredRowsToLiveRouters();
-      if (discovery) {
+      // A per-key router is listed whatever its stored flag: fetch the new account's own list now.
+      if (discovery || providerListsModelsPerKey({ id: parsed.value.id, type: parsed.value.type })) {
         // A connect writes the credential, which is exactly the event a refused
         // key was backed off waiting for. Clear the back-off so the new key is
         // tried at once instead of on the old ladder.
