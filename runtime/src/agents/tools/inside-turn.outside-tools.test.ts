@@ -26,7 +26,7 @@ vi.mock("../../sessions/session-origin.js", async (importOriginal) => ({
   readSessionOrigin: () => undefined,
 }));
 
-const TOOLS = ["providers", "site_admin", "voice_setup", "cli_mirror", "operator_channel_config"] as const;
+const TOOLS = ["providers", "site_admin", "voice_setup", "cli_mirror", "operator_channel_config", "hosting"] as const;
 
 let directory = "";
 const previous: Record<string, string | undefined> = {};
@@ -101,8 +101,8 @@ function registered(name: string, facts: Facts | null): Built {
   throw new Error(`${name} is not registered as a core tool`);
 }
 
-/** Whether the gate refused the call. A call it let through is not run to the end: its action is one no tool has. */
-async function refused(name: string, facts: Facts | null): Promise<string | undefined> {
+/** What the call answered. A call the gate let through is not run to the end: its action is one no tool has. */
+async function answer(name: string, facts: Facts | null): Promise<Record<string, unknown> | undefined> {
   const tool = registered(name, facts);
   let result: unknown;
   try {
@@ -110,7 +110,13 @@ async function refused(name: string, facts: Facts | null): Promise<string | unde
   } catch {
     return undefined;
   }
-  const details = (result as { details?: { error?: unknown; message?: unknown } })?.details;
+  const typed = result as { details?: Record<string, unknown> } & Record<string, unknown>;
+  return typed?.details ?? typed;
+}
+
+/** The outside-turn refusal's words, when the gate refused the call. */
+async function refused(name: string, facts: Facts | null): Promise<string | undefined> {
+  const details = await answer(name, facts);
   return details?.error === "outside_turn" ? String(details.message) : undefined;
 }
 
@@ -238,5 +244,32 @@ describe("main's own work keeps them", () => {
         expect(await refused(name, facts)).toBeUndefined();
       });
     }
+  }
+});
+
+/**
+ * operator_notes keeps its own gate, the one notification_modes has (`operator/card-tool-access.ts`): a contact's, a
+ * group's, another instance's or a hook's turn is refused. Unlike the tools above it lets a job of unknown maker and
+ * a run with no origin read and write the card (the lead's call for tonight).
+ */
+describe("operator_notes refuses a contact's, a group's and a hook's turn", () => {
+  const card = async (facts: Facts | null) => {
+    const details = await answer("operator_notes", facts);
+    return details?.error === "access_denied" ? String(details.message) : undefined;
+  };
+  for (const label of [
+    "a channel contact's DM in its own chat",
+    "a channel contact's DM on a main whose DMs share the main chat (dmScope main)",
+    "a group member's message",
+    "a webhook's run",
+  ]) {
+    it(`refused for ${label}`, async () => {
+      expect(await card(REFUSED[label] ?? null)).toMatch(/^The operator's notes are not available on an outside turn/);
+    });
+  }
+  for (const [label, facts] of Object.entries(KEPT)) {
+    it(`kept for ${label}`, async () => {
+      expect(await card(facts)).toBeUndefined();
+    });
   }
 });

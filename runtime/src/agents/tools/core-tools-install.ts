@@ -377,7 +377,13 @@ export function installCoreAgentTools(): void {
   // The operator's notes and time zone, on their card: every non-sandboxed
   // agent's (TOOLS_ANY_ACTIVE), refused in-tool to a jailed agent and in a
   // chat another instance started.
-  api.registerTool((ctx: any) => createOperatorNotesTool({ agentId: ctx?.agentId, sessionKey: ctx?.sessionKey }));
+  api.registerTool((ctx: any) =>
+    createOperatorNotesTool({
+      agentId: ctx?.agentId,
+      sessionKey: ctx?.sessionKey,
+      ...(typeof ctx?.runId === "string" ? { runId: ctx.runId } : {}),
+    }),
+  );
   // How the operator's chats draw messages between agents, on their card:
   // every agent's, sandboxed ones included, and owner-only, so only a turn the
   // operator is driving sees it.
@@ -609,7 +615,9 @@ export function installCoreAgentTools(): void {
     ),
   );
   api.registerTool((ctx: any) => createServeFileTool(workspaceCallerContext(ctx)));
-  api.registerTool((ctx: any) => createHostSiteTool(workspaceCallerContext(ctx)));
+  // Its host-app runs any command as an app that starts with the machine: a second shell on the host, refused to a
+  // turn from outside (T-1207, `inside-turn.ts`).
+  api.registerTool((ctx: any) => refuseOutsideTurns(createHostSiteTool(workspaceCallerContext(ctx)), ctx?.runId));
   api.registerTool((ctx: any) => createWhatsAppConnectTool(ctx.sessionKey));
 
   // --- Workspace management (agent tools) ---

@@ -42,6 +42,7 @@ import { checkIanaTimeZone } from "../../infra/iana-time-zone.js";
 import { readOperatorLanguageHint } from "../../infra/operator-language.js";
 import { readOperatorTimeZoneHint } from "../../infra/operator-time-zone.js";
 import { checkSpeechLanguage, speechLanguageName } from "../../infra/speech-language.js";
+import { readRunTurnOrigin } from "../turn-origin.js";
 import { checkOperatorCardToolAccess } from "./operator/card-tool-access.js";
 
 export const OPERATOR_NOTES_TOOL_NAME = "operator_notes";
@@ -233,7 +234,7 @@ function writeNotes(cardId: string, next: string, revision: string): ToolResult 
   };
 }
 
-export function createOperatorNotesTool(registrationCtx?: { agentId?: string; sessionKey?: string }) {
+export function createOperatorNotesTool(registrationCtx?: { agentId?: string; sessionKey?: string; runId?: string }) {
   return {
     name: OPERATOR_NOTES_TOOL_NAME,
     label: "Operator notes",
@@ -278,10 +279,14 @@ export function createOperatorNotesTool(registrationCtx?: { agentId?: string; se
     async execute(_id: string, params: Record<string, unknown>, ctx?: { agentId?: unknown; sessionKey?: unknown }) {
       const agentId = (typeof ctx?.agentId === "string" && ctx.agentId) || registrationCtx?.agentId || "";
       const sessionKey = (typeof ctx?.sessionKey === "string" && ctx.sessionKey) || registrationCtx?.sessionKey || "";
+      // A contact's, a group's, a hook's or another instance's turn may not read or rewrite the operator's card, which
+      // every agent reads (T-1207), as notification_modes refuses them.
       const access = checkOperatorCardToolAccess({
         agentId,
         sessionKey,
         subject: "The operator's notes",
+        origin: readRunTurnOrigin(registrationCtx?.runId || undefined).origin,
+        refuseOutsideOrigins: true,
       });
       if (!access.ok) {
         return refuse("access_denied", access.message);
