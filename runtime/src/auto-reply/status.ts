@@ -1,5 +1,4 @@
 import fs from "node:fs";
-import type { TurnContextInput } from "../agents/turn-use-scope.js";
 import { resolveContextTokensForModel } from "../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../agents/defaults.js";
 import { resolveModelAuthMode } from "../agents/model-auth.js";
@@ -10,6 +9,7 @@ import {
 } from "../agents/model-selection.js";
 import { resolveSandboxRuntimeStatus } from "../agents/sandbox.js";
 import type { SkillCommandSpec } from "../agents/skills.js";
+import type { TurnContextInput } from "../agents/turn-use-scope.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "../agents/usage.js";
 import { PRODUCT_EMOJI, formatProductVersionLine } from "../canon/product-name.js";
 import { resolveChannelModelOverride } from "../channels/model-overrides.js";
