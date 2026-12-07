@@ -19,6 +19,15 @@ describe("an agent.wait answer for the plugin runtime", () => {
     expect(toSubagentWaitResult({ status: "ok", startedAt: 1 })).toEqual({ status: "ok" });
   });
 
+  it("keeps why every model failed on an error, as a code the session-input queue reads (T-1206)", () => {
+    expect(toSubagentWaitResult({ status: "error", error: "All models failed", failoverReason: "rate_limit" })).toEqual({
+      status: "error",
+      error: "All models failed",
+      failoverReason: "rate_limit",
+    });
+    expect(toSubagentWaitResult({ status: "ok", failoverReason: "rate_limit" })).toEqual({ status: "ok" });
+  });
+
   it("drops a queued value that is not the runtime's shape", () => {
     expect(toSubagentWaitResult({ status: "timeout", queued: { lane: "main" } })).toEqual({ status: "timeout" });
   });

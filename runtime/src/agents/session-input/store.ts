@@ -882,6 +882,21 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       return Number(result.changes ?? 0) === 1;
     },
 
+    /**
+     * Make a row that is waiting to retry claimable now (`service.ts`, a new row behind an outage-waiting head). Only an
+     * unleased row whose retry is still ahead moves; its attempts are untouched. True when it moved.
+     */
+    pullForward(params: { deliveryId: string; now: number }): boolean {
+      const result = db
+        .prepare(
+          `UPDATE session_input_queue
+              SET available_at = ?, updated_at = ?
+            WHERE delivery_id = ? AND lease_owner IS NULL AND available_at > ?`,
+        )
+        .run(params.now, params.now, params.deliveryId, params.now);
+      return Number(result.changes ?? 0) === 1;
+    },
+
     recordFailure(params: {
       deliveryId: string;
       owner: string;

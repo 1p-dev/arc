@@ -46,6 +46,7 @@ import type { MidTurnSteerLostReason } from "../steering-pending.js";
 import { steerIntoActiveRun, steerSystemEntryIntoActiveRun, withdrawMidTurnSteer } from "../steering.js";
 import { giveTeamChatReplyTool, teamChatReplyTool } from "../team-chat/reply-tool.js";
 import { checkQueuedSteerUserPromptAnswer } from "../tools/user-prompt-answer-check.js";
+import { SessionInputTurnFailedError } from "./outage-retry.js";
 import { createGatewayPreHaltGuard } from "./pre-halt.js";
 import { applyQueuedMessageLateness, logQueuedMessageLate, queuedMessageSenderKey } from "./queued-message-lateness.js";
 import {
@@ -53,6 +54,7 @@ import {
   SessionInputPersistenceRepairError,
   type SessionInputSteerCallbacks,
 } from "./service.js";
+import { senderNoticeFor } from "./sender-notice.js";
 import { createSessionInputQueueStore, type SessionInputQueueStore } from "./store.js";
 import { systemInputProvenance } from "./system-input-provenance.js";
 import { applyTimerCallbackLateness, logTimerCallbackLate } from "./timer-callback-lateness.js";
@@ -940,7 +942,8 @@ export function createGatewaySessionInputDeliveryService(params: {
             continue;
           }
           if (result.status === "error") {
-            throw new Error(result.error || "queued session input turn failed");
+            // The reason every model failed, when that ended the turn, decides how long the row waits (T-1206).
+            throw new SessionInputTurnFailedError(result.error || "queued session input turn failed", result.failoverReason);
           }
           return;
         }
@@ -949,6 +952,17 @@ export function createGatewaySessionInputDeliveryService(params: {
         releasePendingTurn?.();
         finishRunRegistration?.();
       }
+    },
+    notifySender: async (item, attempts) => {
+      const notice = senderNoticeFor(item, attempts);
+      if (!notice) {
+        return;
+      }
+      const queued = await deliver(notice);
+      params.logger.info?.(
+        `evt=session-input-sender-notice deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} ` +
+          `sender=${notice.sessionKey} status=${queued.status}`,
+      );
     },
     appendFailureNotice: async (item, attempts) => {
       try {

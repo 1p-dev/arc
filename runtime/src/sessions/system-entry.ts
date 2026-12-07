@@ -195,6 +195,13 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "connection-status",
   "connection-setup", // a trusted connection setup workflow requested action in its chat
   "session-input-failed", // durable automatic input was dropped after bounded retries
+  // A teammate message this session sent was dropped by its target's queue
+  // after its retries (T-1206: a model outage outlasted them): which message,
+  // to whom, why, and that it may be sent again. Delivered to the SENDER
+  // through the session-input queue (`session-input/sender-notice.ts`), so it
+  // is an inbound type; it starts a turn with the sender's ordinary tools,
+  // listed in ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES, so it can resend.
+  "team-chat-undelivered",
   "job-completion", // a delegated job finished and its originating chat should resume
   "job-cancelled", // a delegated job was cancelled and its originating chat should resume
   // A copy of a Memory Space to another memory provider, started on a card in
@@ -744,6 +751,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "cli-watchdog": "omit",
   "acp-progress": "omit",
   "session-input-failed": "omit",
+  "team-chat-undelivered": "omit", // a sent message was dropped; the sender resends or not
   "resource-pressure": "omit",
   "disk-safeguard": "omit",
   "fold-unindexed": "omit",
