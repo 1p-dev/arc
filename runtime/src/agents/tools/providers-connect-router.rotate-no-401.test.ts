@@ -127,7 +127,8 @@ function storeFor(key: string): AuthProfileStore {
   };
 }
 
-function rotationHarness(over: { verifyOk?: boolean; initialKeys?: string[] } = {}) {
+function rotationHarness(over: { verifyOk?: boolean; initialKeys?: string[]; newKeys?: string[] } = {}) {
+  const newKeys = [...(over.newKeys ?? [])];
   const router = fakeRouter(over.initialKeys ?? [OTHER_APP_KEY, OLD_KEY]);
   let vaultValue = OLD_KEY;
   // A run under way since before the rotation holds its resolved key and its own copy of the store.
@@ -163,7 +164,7 @@ function rotationHarness(over: { verifyOk?: boolean; initialKeys?: string[] } = 
       facts: { kind: "api-key", sourceType: "agent-import", version: 1, materialFingerprint: "fp-1" },
     }),
     readManagementKey: async () => ({ ok: true as const, secret: FAKE_MGMT }),
-    makeKey: () => NEW_KEY,
+    makeKey: () => newKeys.shift() ?? NEW_KEY,
     mintedKeyExists: async () => true,
     readMintedKey: (async () => ({
       ok: true as const,
@@ -265,6 +266,45 @@ describe("router key rotation without a 401 window (T-1206)", () => {
     expect(h.refused).toEqual([]);
     expect(h.router.keys).toEqual([OTHER_APP_KEY, OLD_KEY]);
     expect(h.vault()).toBe(OLD_KEY);
+  });
+
+  // Review of #1036: two rotations at once each added a key, and the one recorded first stayed live on the router with
+  // nothing in Arc knowing it. One rotation per connection runs; the other is refused before it writes anything.
+  it("runs one rotation per connection at a time: two at once leave exactly one new key and no orphan", async () => {
+    const SECOND_KEY = "fake-second-client-key-never-added"; // secret-scan-ok: test fake
+    const h = rotationHarness({ newKeys: [NEW_KEY, SECOND_KEY] });
+    const answers = (await Promise.all([
+      executeConnectRouter(CALL, CTX, h.deps),
+      executeConnectRouter(CALL, CTX, h.deps),
+    ])) as Array<Record<string, unknown>>;
+
+    expect(answers.map((answer) => answer.status).toSorted()).toEqual(["error", "ok"]);
+    const refusedAnswer = answers.find((answer) => answer.status === "error");
+    expect(refusedAnswer).toMatchObject({ error: "rotation_in_progress" });
+    expect(String(refusedAnswer?.message)).toContain("a rotation is already in progress");
+    expect(h.router.keys).toEqual([OTHER_APP_KEY, NEW_KEY]);
+    expect(h.router.keys).not.toContain(SECOND_KEY);
+    expect(h.router.writes).toEqual(["add", "delete"]);
+    expect(h.vault()).toBe(NEW_KEY);
+    expect(h.refused).toEqual([]);
+
+    // The claim is released: the next rotation runs, and still leaves one key of Arc's on the router.
+    const next = (await executeConnectRouter(CALL, CTX, h.deps)) as Record<string, unknown>;
+    expect(next).toMatchObject({ status: "ok", rotated: true });
+    expect(h.router.keys).toEqual([OTHER_APP_KEY, SECOND_KEY]);
+  });
+
+  // The orphan main left when the old key was already gone (PATCH {old, new} appends): add-then-remove leaves only the
+  // new key, never a second one.
+  it("leaves exactly the new key when the old one was already gone from the router", async () => {
+    const h = rotationHarness({ initialKeys: [OTHER_APP_KEY] });
+    const answer = (await executeConnectRouter(CALL, CTX, h.deps)) as Record<string, unknown>;
+
+    expect(answer).toMatchObject({ status: "ok", rotated: true });
+    expect(String(answer.note)).toContain("the previous key was already gone from the router");
+    expect(h.router.keys).toEqual([OTHER_APP_KEY, NEW_KEY]);
+    expect(h.router.writes).toEqual(["add"]);
+    expect(h.vault()).toBe(NEW_KEY);
   });
 
   it("never puts back an old key the operator had already removed", async () => {

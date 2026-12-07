@@ -65,7 +65,7 @@ import { recordConfirmedCall } from "../confirm/record.js";
 import { consumeConfirmToken, issueConfirmToken, type ConfirmBinding, type ConfirmRefusal } from "../confirm/tokens.js";
 import { normalizeCliProxyBaseUrl } from "../providers/cliproxy-wire.js";
 import { refreshProviderDiscoveryNow } from "../providers/discovery-cache.js";
-import { recordRouterKeyRotation } from "../providers/router-key-rotation.js";
+import { beginRouterKeyRotation, recordRouterKeyRotation } from "../providers/router-key-rotation.js";
 import { deleteProvider, getProvider as getProviderDefault, type ProviderRecord } from "../providers/store.js";
 import {
   type VerifyRouterTurnConnectionParams,
@@ -523,7 +523,7 @@ export async function executeConnectRouter(
   };
 }
 
-async function rotateExistingRouterClientKey(params: {
+type RotateParams = {
   provider: string;
   label: string;
   endpoint: string;
@@ -535,7 +535,29 @@ async function rotateExistingRouterClientKey(params: {
   ctx: ConnectRouterToolContext;
   deps: ConnectRouterDeps;
   getProvider: (id: string) => ProviderRecord | undefined;
-}): Promise<Result> {
+};
+
+/**
+ * One rotation per connection at a time, from minting the new key to removing the old one (T-1206): two at once would
+ * each add a key, and the one recorded first would stay live on the router with nothing in Arc that knows it.
+ */
+async function rotateExistingRouterClientKey(params: RotateParams): Promise<Result> {
+  const profileId = `${params.provider}:${params.label}`;
+  const release = beginRouterKeyRotation(profileId);
+  if (!release) {
+    return err(
+      "rotation_in_progress",
+      `Nothing was rotated: a rotation is already in progress for ${profileId}. Try again once it has finished.`,
+    );
+  }
+  try {
+    return await rotateHeldRouterClientKey(params);
+  } finally {
+    release();
+  }
+}
+
+async function rotateHeldRouterClientKey(params: RotateParams): Promise<Result> {
   const { provider, label, endpoint, routerRoot, host, projectId, managementItem, verdict, ctx, deps, getProvider } =
     params;
   const existingMinted = await (deps.readMintedKey ?? readRouterMintedClientKey)({

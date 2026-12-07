@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  beginRouterKeyRotation,
   currentRouterKeyFor,
   forgetRouterKeyRotation,
   recordRouterKeyRotation,
@@ -80,6 +81,20 @@ describe("router key rotation map", () => {
     const other = { apiKey: "a-key-nobody-retired" }; // secret-scan-ok: test fake
     expect(swapRetiredRouterKey(other)).toBe(other);
     expect(swapRetiredRouterKey(undefined)).toBeUndefined();
+  });
+
+  it("lets one rotation per connection run at a time, and frees the claim once released", () => {
+    const release = beginRouterKeyRotation(CONN);
+    expect(release).toBeTypeOf("function");
+    expect(beginRouterKeyRotation(CONN)).toBeUndefined();
+    const other = beginRouterKeyRotation("cliproxy:other");
+    expect(other).toBeTypeOf("function");
+    release?.();
+    release?.();
+    const again = beginRouterKeyRotation(CONN);
+    expect(again).toBeTypeOf("function");
+    again?.();
+    other?.();
   });
 
   it("ignores a rotation with a missing or unchanged key", () => {

@@ -26,6 +26,8 @@ type RotationState = {
   byRetired: Map<string, string>;
   /** Connection profile id (`cliproxy:default`) -> its current key and every fingerprint it retired. */
   byConnection: Map<string, ConnectionRotation>;
+  /** Connections with a rotation under way in this process (`beginRouterKeyRotation`). */
+  rotating: Set<string>;
 };
 
 const STATE_KEY = Symbol.for("player-one.routerKeyRotation");
@@ -34,7 +36,7 @@ function state(): RotationState {
   const holder = globalThis as unknown as Record<symbol, RotationState | undefined>;
   let current = holder[STATE_KEY];
   if (!current) {
-    current = { byRetired: new Map(), byConnection: new Map() };
+    current = { byRetired: new Map(), byConnection: new Map(), rotating: new Set() };
     holder[STATE_KEY] = current;
   }
   return current;
@@ -117,9 +119,30 @@ export function swapRetiredRouterKey<T extends { apiKey?: unknown } | undefined>
   return current && options ? { ...options, apiKey: current } : options;
 }
 
-/** For tests: forget every rotation. */
+/**
+ * Claim `connectionProfileId` for one rotation. Returns the release, or undefined when a rotation of that connection is
+ * already under way in this process.
+ */
+export function beginRouterKeyRotation(connectionProfileId: string): (() => void) | undefined {
+  const connection = connectionProfileId.trim();
+  const { rotating } = state();
+  if (rotating.has(connection)) {
+    return undefined;
+  }
+  rotating.add(connection);
+  let released = false;
+  return () => {
+    if (!released) {
+      released = true;
+      rotating.delete(connection);
+    }
+  };
+}
+
+/** For tests: forget every rotation, and every claim. */
 export function resetRouterKeyRotationsForTests(): void {
-  const { byRetired, byConnection } = state();
+  const { byRetired, byConnection, rotating } = state();
   byRetired.clear();
   byConnection.clear();
+  rotating.clear();
 }
