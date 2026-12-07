@@ -53,7 +53,11 @@ import {
   payerAffinityGroupKey,
   resolvePayerAffinityProfilesForSet,
 } from "./auth-profiles/payer-affinity.js";
-import { AccountKeptOutError } from "./auth-profiles/routability.js";
+import {
+  AccountKeptOutError,
+  type OnlyWhenPickedRefusal,
+  onlyWhenPickedMessage,
+} from "./auth-profiles/routability.js";
 import { withAuthProfileStoreReadScope } from "./auth-profiles/store.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { resolveContextTokensForModel } from "./context.js";
@@ -1617,6 +1621,7 @@ export async function runWithModelFallback<T>(params: {
           : undefined;
       let profileIds: string[];
       let poolFenced = false;
+      let onlyWhenPicked: OnlyWhenPickedRefusal | undefined;
       if (hasHardPoolFence) {
         const fenced = resolveAuthProfileOrderForUse({
           cfg: params.cfg,
@@ -1631,8 +1636,9 @@ export async function runWithModelFallback<T>(params: {
         });
         profileIds = fenced.order;
         poolFenced = fenced.poolFenced === true;
+        onlyWhenPicked = fenced.onlyWhenPicked;
       } else {
-        profileIds = resolveAuthProfileOrder({
+        const ordered = resolveAuthProfileOrderForUse({
           cfg: params.cfg,
           store: authStore,
           provider: candidate.provider,
@@ -1643,6 +1649,8 @@ export async function runWithModelFallback<T>(params: {
           ...(namedProfile ? { named: namedProfile } : {}),
           ...(params.turnContext ? { turnContext: params.turnContext } : {}),
         });
+        profileIds = ordered.order;
+        onlyWhenPicked = ordered.onlyWhenPicked;
         if (profileIds.length === 0 && authStore.profiles && Object.keys(authStore.profiles).length > 0) {
           poolFenced =
             resolveAuthProfileOrderForUse({
@@ -1657,6 +1665,38 @@ export async function runWithModelFallback<T>(params: {
               ...(params.turnContext ? { turnContext: params.turnContext } : {}),
             }).poolFenced === true;
         }
+      }
+      // "Only when you pick it" is never a fallback (T-1207): the account placed for chat can't serve, and the ones left
+      // serve only their own pick. Passed over before any attempt and before any key is resolved, saying why.
+      if (profileIds.length === 0 && onlyWhenPicked) {
+        const error = onlyWhenPickedMessage(authStore, onlyWhenPicked, {
+          provider: candidate.provider,
+          id: candidate.model,
+        });
+        attempts.push({
+          provider: candidate.provider,
+          model: candidate.model,
+          error,
+          reason: "no_usable_account",
+          code: onlyWhenPicked.code,
+        });
+        logModelFallbackDecision({
+          decision: "skip_candidate",
+          runId: params.runId,
+          requestedProvider: params.provider,
+          requestedModel: params.model,
+          candidate,
+          attempt: i + 1,
+          total: candidates.length,
+          reason: "no_usable_account",
+          error,
+          nextCandidate: candidates[i + 1],
+          isPrimary,
+          requestedModelMatched: requestedModel,
+          fallbackConfigured: hasFallbackCandidates,
+          profileCount: 0,
+        });
+        continue;
       }
       // Use in Arc (T-1206): a provider whose every account is off in Arc is passed over before any attempt and before
       // any key is resolved, whatever fence or payer set applies, with its own reason.

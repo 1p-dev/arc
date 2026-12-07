@@ -20,7 +20,7 @@ import {
 import { isAbsentDirectSubscriptionProfile, isCredentialExtensionInstalled } from "./extension-ready.js";
 import { getActiveModelCooldown, isProfileModelInCooldown } from "./model-cooldowns.js";
 import { dedupeProfileIds, listProfilesForProvider } from "./profiles.js";
-import { type AccountUse, partitionRoutableProfiles } from "./routability.js";
+import { type AccountUse, type OnlyWhenPickedRefusal, partitionRoutableProfiles } from "./routability.js";
 import type { AuthProfileStore } from "./types.js";
 import { clearExpiredCooldowns, isProfileInCooldown, resolveProfileUnusableUntil } from "./usage.js";
 import { isVirtualAccountCredential, virtualAccountServesModel } from "./virtual-account-fields.js";
@@ -218,6 +218,8 @@ function isDirectApiKeyProfile(store: AuthProfileStore, profileId: string): bool
 export function resolveAuthProfileOrderForUse(params: AuthProfileOrderParams): {
   order: string[];
   refused?: true;
+  /** Refused because "only when you pick it" is never a fallback (T-1207): what to say. */
+  onlyWhenPicked?: OnlyWhenPickedRefusal;
   poolFenced?: true;
 } {
   const fenced = resolveFullAuthProfileOrderWithFence(params);
@@ -256,6 +258,7 @@ export function resolveAuthProfileOrderForUse(params: AuthProfileOrderParams): {
   return {
     order: partition.routable,
     ...(partition.refused ? { refused: true as const } : {}),
+    ...(partition.onlyWhenPicked ? { onlyWhenPicked: partition.onlyWhenPicked } : {}),
     ...(poolFenced ? { poolFenced: true as const } : {}),
   };
 }

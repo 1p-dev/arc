@@ -44,13 +44,17 @@ import { accountKindForCredential } from "../account-plan-predicate.js";
 import { isNonSecretApiKeyMarker } from "../model-auth-markers.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { describeConnectionUnavailable } from "../providers/provider-access-message.js";
-import { accountUseRefusal } from "./account-use-refusal.js";
+import { accountUseRefusal, accountUseSubject } from "./account-use-refusal.js";
 import { writeYesInStore, yesRecord, type YesSource } from "./account-yes.js";
 import { evaluateStoredCredentialEligibility, isManagedInfrastructureCredential } from "./credential-state.js";
 import { isCredentialExtensionInstalled } from "./extension-ready.js";
 import { accountOwnerBillingSetting, resolveStoredProfileOwnerBilling } from "./owner-billing-read.js";
 import type { AuthProfileStore } from "./types.js";
-import { isVirtualAccountCredential, virtualProfilesNotServingModel } from "./virtual-account-fields.js";
+import {
+  isVirtualAccountCredential,
+  virtualAccountServesModel,
+  virtualProfilesNotServingModel,
+} from "./virtual-account-fields.js";
 
 /**
  * THE ONE READER of an account's place (routing experience): where the account
@@ -328,6 +332,8 @@ export function partitionRoutableProfiles(params: {
   routable: string[];
   keptOut: Array<{ profileId: string; reason: NotRoutableReason }>;
   refused?: true;
+  /** The refusal was "only when you pick it is never a fallback" (T-1207), with what to say. */
+  onlyWhenPicked?: OnlyWhenPickedRefusal;
 } {
   const verdicts = resolveProviderAccountRoutability({
     store: params.store,
@@ -363,15 +369,120 @@ export function partitionRoutableProfiles(params: {
   if (outside.length > 0) {
     return { routable: outside, keptOut };
   }
+  if (params.use === "automatic") {
+    return { routable: [], keptOut, refused: true };
+  }
+  // "Only when you pick it" is never a fallback (Frank, 7 Dec 12:55, T-1207): while an account of the provider is
+  // placed for the kind, usable or not, its kept-out siblings serve nothing but their own pick (`named`).
+  const onlyWhenPicked = onlyWhenPickedRefusal({
+    store: params.store,
+    provider: params.provider,
+    kind: params.kind,
+    ...(params.modelId ? { modelId: params.modelId } : {}),
+    keptOut: order,
+  });
+  if (onlyWhenPicked) {
+    return { routable: [], keptOut, refused: true, onlyWhenPicked };
+  }
   if (params.use === "allowed") {
     // A row the operator allowed, chosen by itself: only a kept-out account that cannot bill may serve it.
     const free = order.filter((profileId) => !storedProfileCanBill(params.store, profileId, params.modelId));
     return free.length > 0 ? { routable: free, keptOut } : { routable: [], keptOut, refused: true };
   }
-  if (params.use === "automatic") {
-    return { routable: [], keptOut, refused: true };
-  }
   return { routable: [...order], keptOut: [] };
+}
+
+/**
+ * The accounts of `provider` placed for `kind` (and serving `modelId`), read over EVERY stored account of the
+ * provider: off in Arc, cooling, expired or uninstalled included. Only the place is read (with the operator's yes,
+ * `readAccountPlace`), so an account switched off in Arc still counts as the one the operator placed.
+ */
+export function placedAccountsForKind(params: {
+  store: AuthProfileStore;
+  provider: string;
+  kind: RoutableKind;
+  modelId?: string;
+}): string[] {
+  return profileIdsOfProvider(params.store, params.provider).filter((profileId) => {
+    if (!servedKindsOfStoredProfile(params.store, profileId).includes(params.kind)) {
+      return false;
+    }
+    if (params.modelId && !virtualAccountServesModel(params.store.profiles[profileId], params.modelId)) {
+      return false;
+    }
+    return resolveAccountRoutability({
+      kind: params.kind,
+      place: readAccountPlace(params.store, profileId, params.kind, params.modelId),
+    }).routable;
+  });
+}
+
+/** A model pick refused because the accounts left could serve it only as a fallback (T-1207). */
+export type OnlyWhenPickedRefusal = {
+  code: "only_when_picked";
+  kind: RoutableKind;
+  /** The accounts placed for the kind, none of which can serve now. */
+  placed: string[];
+  /** The "only when you pick it" accounts that are never their fallback. */
+  keptOut: string[];
+};
+
+/**
+ * THE ONE DECIDER of "only when you pick it is never a fallback" (Frank, 7 Dec 12:55, T-1207). A model picked without
+ * naming an account may use a provider's kept-out accounts only when no account of the provider is placed for the
+ * kind at all (the provider's only way in, Frank's 14 Nov "if the user picks it it's ok"). While one is placed, off in
+ * Arc, cooling or unusable, the kept-out accounts are its fallback, which they never are: refused. Only a pick of the
+ * account itself (`model@profile`, the picker's account row) uses it. `keptOut` is the candidates that would serve;
+ * answers undefined when none is kept out or nothing is placed.
+ */
+export function onlyWhenPickedRefusal(params: {
+  store: AuthProfileStore;
+  provider: string;
+  kind: RoutableKind;
+  modelId?: string;
+  keptOut: readonly string[];
+}): OnlyWhenPickedRefusal | undefined {
+  const keptOut = params.keptOut.filter(
+    (profileId) =>
+      resolveAccountRoutability({
+        kind: params.kind,
+        place: readAccountPlace(params.store, profileId, params.kind, params.modelId),
+      }).routable === false,
+  );
+  if (keptOut.length === 0) {
+    return undefined;
+  }
+  const placed = placedAccountsForKind({
+    store: params.store,
+    provider: params.provider,
+    kind: params.kind,
+    ...(params.modelId ? { modelId: params.modelId } : {}),
+  }).filter((profileId) => !keptOut.includes(profileId));
+  return placed.length > 0 ? { code: "only_when_picked", kind: params.kind, placed, keptOut } : undefined;
+}
+
+/**
+ * The refusal in plain words: why the placed account can't serve, and that the other is used only when picked, with
+ * the pick that uses it. "xAI (me@) is switched off in Arc. xAI (API key) is used for chat only when you pick it: …"
+ */
+export function onlyWhenPickedMessage(
+  store: AuthProfileStore,
+  refusal: OnlyWhenPickedRefusal,
+  model?: { provider: string; id: string },
+): string {
+  const placed = refusal.placed[0] ?? "";
+  const other = refusal.keptOut[0] ?? "";
+  const placedName = accountUseSubject(store, placed);
+  const otherName = accountUseSubject(store, other);
+  const why = accountUseRefusal(store, placed)
+    ? `${placedName} is switched off in Arc.`
+    : `${placedName} can't serve this right now.`;
+  const pick = model ? ` /model ${model.provider}/${model.id}@${other}` : "";
+  const kindWord = refusal.kind === "chat" ? "chat" : "this";
+  return (
+    `${why} ${otherName} is used for ${kindWord} only when you pick it, so Arc won't fall back to it.` +
+    ` To use it, pick that account${pick ? ` (${pick.trim()})` : ""}, or switch ${kindWord === "chat" ? "Chat" : "it"} on in its Used for panel under Admin → Accounts.`
+  );
 }
 
 /**
