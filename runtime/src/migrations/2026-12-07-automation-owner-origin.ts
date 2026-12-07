@@ -158,13 +158,23 @@ function readCronStoreReadOnly(storePath: string): { exists: boolean; store: Cro
     return { exists: false, store: { version: 1, jobs: [] } };
   }
   const raw = fs.readFileSync(storePath, "utf8");
-  const parsed = JSON.parse(raw) as Partial<CronStoreFile> | null;
+  const parsed = JSON.parse(raw) as (Record<string, unknown> & Partial<CronStoreFile>) | null;
   const jobs = Array.isArray(parsed?.jobs) ? parsed.jobs.filter(Boolean) : [];
-  return { exists: true, store: { version: 1, jobs } };
+  const base = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  return { exists: true, store: { ...base, version: 1, jobs } };
 }
 
 function writeCronStoreAtomicSync(storePath: string, store: CronStoreFile): void {
   fs.mkdirSync(path.dirname(storePath), { recursive: true });
+  const backupPath = `${storePath}.pre-owner-flag.bak`;
+  if (fs.existsSync(storePath) && !fs.existsSync(backupPath)) {
+    fs.copyFileSync(storePath, backupPath);
+    try {
+      fs.chmodSync(backupPath, 0o600);
+    } catch {
+      // best-effort on filesystems without POSIX modes
+    }
+  }
   const tmp = `${storePath}.${process.pid}.${Date.now()}.tmp`;
   fs.writeFileSync(tmp, `${JSON.stringify(store, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
   fs.renameSync(tmp, storePath);

@@ -28,7 +28,7 @@ vi.mock("../config/config.js", async (importOriginal) => ({
 
 vi.mock("./auth.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./auth.js")>()),
-  authorizeHttpGatewayConnect: async () => ({ ok: true as const }),
+  authorizeHttpGatewayConnect: async () => ({ ok: true as const, method: "token" as const }),
 }));
 
 vi.mock("../logger.js", async (importOriginal) => ({
