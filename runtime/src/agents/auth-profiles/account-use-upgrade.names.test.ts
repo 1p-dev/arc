@@ -65,7 +65,7 @@ describe("how the upgrade notice names an account", () => {
     });
     // Together they serve every kind, so the notice names them all (the lead, 11:51: exactly what an outsider loses).
     expect(message).toBe(
-      "Contacts, callers and public agents can no longer use G1 (OpenAI), OpenRouter, Google, Brave Search, ElevenLabs, xAI (API key), Player One and TypeSafe, which can add to your bill: no chat replies, decisions, web search, image making, describing images, describing video, reading PDFs, transcription, spoken replies, live calls or memory lookup in their chats. Turn it back on in each account's window.",
+      "Contacts, callers and public agents can no longer use G1 (OpenAI), OpenRouter, Google, Brave Search, ElevenLabs, xAI (API key), Player One and TypeSafe, which can add to your bill: no chat, decisions, web search, making images, describing images, describing video, reading PDFs, transcription, spoken replies, live calls or embeddings in their chats. Turn it back on in each account's window.",
     );
     for (const raw of ["default", "api-key", "brave", "elevenlabs"]) {
       expect(message).not.toMatch(new RegExp(`\\b${raw} \\(|\\(${raw}\\)`));

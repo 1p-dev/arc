@@ -44,13 +44,13 @@ function renderModal(props: Partial<Parameters<typeof ProviderDetailModal>[0]> =
 }
 
 describe("Account Detail modal — Use in Arc, capabilities, training, and router controls", () => {
-  it("says under Other people's use what an outsider loses, from the account's own kinds, only on an account that can bill", () => {
+  it("says under Other people's use what an outsider loses, in the account's own Used for labels, only on an account that can bill", () => {
     const uses: AccountUsesView = {
       arc: { allowed: true, default: "on" },
       unattended: { allowed: true, default: "on" },
       others: { allowed: false, default: "off" },
     };
-    type Kind = "chat" | "web-search" | "judgement" | "spoken-replies" | "realtime";
+    type Kind = "chat" | "web-search" | "judgement" | "spoken-replies" | "live-voice";
     const usedForWith = (phrase: "pay_per_use" | "plan_can_cost_extra" | "in_your_plan", kinds: Kind[]) => ({
       accountName: "D1",
       answer: {
@@ -79,20 +79,20 @@ describe("Account Detail modal — Use in Arc, capabilities, training, and route
       expect(row.textContent).toContain("Contacts, callers and public agents may use it.");
       // In the canon's order, whatever order the Used for rows come in.
       expect(captionOf()).toBe(
-        "When off, this account does nothing in contacts', callers' and public agents' chats: no chat replies, decisions, web search or spoken replies.",
+        "When off, this account does nothing in contacts', callers' and public agents' chats: no chat, decisions, web search or spoken replies.",
       );
       // Only Other people's use carries it.
       expect(document.querySelector('[data-account-capability-caption="unattended"]')).toBeNull();
       unmount();
     }
 
-    // A search-only account says only web search; a call's realtime reads as live calls.
+    // A search-only account says only web search; each kind in its own Used for label.
     let view = renderModal({ accountUses: uses, usedFor: usedForWith("pay_per_use", ["web-search"]) });
     expect(captionOf()).toBe(
       "When off, this account does nothing in contacts', callers' and public agents' chats: no web search.",
     );
     view.unmount();
-    view = renderModal({ accountUses: uses, usedFor: usedForWith("pay_per_use", ["realtime", "spoken-replies"]) });
+    view = renderModal({ accountUses: uses, usedFor: usedForWith("pay_per_use", ["live-voice", "spoken-replies"]) });
     expect(captionOf()).toBe(
       "When off, this account does nothing in contacts', callers' and public agents' chats: no spoken replies or live calls.",
     );

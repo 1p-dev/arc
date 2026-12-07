@@ -69,38 +69,19 @@ export const ROUTING_KIND_LABELS: Readonly<Record<RoutingKind, string>> = {
 };
 
 /**
- * What an outsider loses on an account whose "Other people's use" is off, one phrase per kind, in a sentence's own
- * case ("no chat replies, decisions or web search"): Frank, 7 Dec 2026 08:43, "enforce it fully", and the lead's
- * 11:51 rule that the words name exactly the kinds the account serves, never a fixed sentence. A call's listening
- * and its realtime conversation are its Live calls use, so all three read "live calls". Memory lookup is the
- * embedding kind's work.
- */
-export const ROUTING_KIND_OUTSIDE_WORDS: Readonly<Record<RoutingKind, string>> = {
-  chat: "chat replies",
-  judgement: "decisions",
-  "web-search": "web search",
-  "image-generation": "image making",
-  "image-description": "describing images",
-  "video-description": "describing video",
-  "pdf-reading": "reading PDFs",
-  transcription: "transcription",
-  "spoken-replies": "spoken replies",
-  "live-voice": "live calls",
-  "call-listening": "live calls",
-  realtime: "live calls",
-  embedding: "memory lookup",
-};
-
-/**
- * "chat replies, decisions or web search": the kinds given, in the canon's order, each phrase once, joined with "or"
- * for a sentence that reads "no …". Unknown kinds are dropped (the list may come from a stored record). Undefined when
- * none is left, so the caller says the sentence without a list.
+ * What an outsider loses on an account whose "Other people's use" is off, as one phrase ("chat, decisions or web
+ * search"): the kinds given, in the canon's order, each in its own label (`ROUTING_KIND_LABELS`) lowercased at the
+ * start, so the caption and the notice say exactly what the Used for rows show. Frank, 7 Dec 2026 08:43, "enforce it
+ * fully", and the lead's 11:51 rule: name the kinds the account serves, never a fixed list.
+ * A call's listening and realtime are its Live calls use (`accountUseOf`), so they read as Live calls.
+ * Unknown kinds are dropped (the list may come from a stored record). Undefined when none is left.
  */
 export function outsideLossWords(kinds: readonly string[]): string | undefined {
-  const given = new Set(kinds);
+  const given = new Set(kinds.map((kind) => (isRoutingKind(kind) ? accountUseOf(kind) : kind)));
   const words: string[] = [];
   for (const kind of ROUTING_KINDS) {
-    const word = ROUTING_KIND_OUTSIDE_WORDS[kind];
+    const label = ROUTING_KIND_LABELS[kind];
+    const word = label.charAt(0).toLowerCase() + label.slice(1);
     if (given.has(kind) && !words.includes(word)) {
       words.push(word);
     }
