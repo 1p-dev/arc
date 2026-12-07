@@ -59,11 +59,9 @@ import { openFileWithinRoot } from "../../infra/fs-safe.js";
 import { isPathInside } from "../../infra/path-guards.js";
 import { createPlayerOneAdminClientFromEnv } from "../../platform/player-one-admin/client.js";
 import type {
-  HostAppEnsureResult,
   HostAppEnsureSpec,
   HostAppLaunchOptions,
   HostAppMountSummary,
-  HostAppRemoveResult,
   HostAppReconcileOptions,
   HostAppRuntimeInfo,
 } from "../../plugins/host-apps-bridge.js";
@@ -1385,20 +1383,29 @@ function sameAppSpec(a: AppSpec, b: AppSpec): boolean {
 }
 
 /**
+ * Why host-site declined an operator extension's registry change. Internal: the gateway's bridge
+ * (`gateway/host-apps-operator.ts`) turns it into the seam's `{ ok: false, code, message }`. These never reach an
+ * agent tool's result, so the envelope is built there, outside this agent-tool module and its refusal census.
+ */
+export type OperatorHostAppDeclined<Code extends string> = { declined: Code; message: string };
+
+/**
  * Register (or update in place) a permanent app an operator extension owns (T-992c9b4b8aec). Registers only: the boot
  * autostart, or `launchHostApp`, starts it. The caller's operator check is the bridge's (`host-apps-operator.ts`).
  */
 export async function ensureOperatorHostApp(
   ownerPluginId: string,
   spec: HostAppEnsureSpec,
-): Promise<HostAppEnsureResult> {
+): Promise<
+  { id: string; created: boolean; changed: boolean } | OperatorHostAppDeclined<"unavailable" | "invalid_params" | "id_taken">
+> {
   const stateDir = g().__hostSiteStateDir;
   if (!stateDir) {
-    return { ok: false, code: "unavailable", message: "host-site is not initialised yet" };
+    return { declined: "unavailable", message: "host-site is not initialised yet" };
   }
   const invalid = invalidEnsureSpec(spec, stateDir);
   if (invalid) {
-    return { ok: false, code: "invalid_params", message: invalid };
+    return { declined: "invalid_params", message: invalid };
   }
   const name = spec.name?.trim() || undefined;
   const wanted: AppSpec = {
@@ -1414,13 +1421,12 @@ export async function ensureOperatorHostApp(
   if (existing) {
     if (existing.operatorOwner !== ownerPluginId || existing.kind !== "app" || !existing.app) {
       return {
-        ok: false,
-        code: "id_taken",
+        declined: "id_taken",
         message: `A hosted app or site with id ${spec.id} exists that this extension did not make.`,
       };
     }
     if (sameAppSpec(existing.app, wanted) && existing.name === name) {
-      return { ok: true, id: spec.id, created: false, changed: false };
+      return { id: spec.id, created: false, changed: false };
     }
     // Keep what the runtime manages on the row (url binding, respawn counters); replace only the declared spec.
     existing.app = {
@@ -1430,7 +1436,7 @@ export async function ensureOperatorHostApp(
     };
     existing.name = name;
     await persistMounts(map);
-    return { ok: true, id: spec.id, created: false, changed: true };
+    return { id: spec.id, created: false, changed: true };
   }
   map.set(spec.id, {
     id: spec.id,
@@ -1445,31 +1451,33 @@ export async function ensureOperatorHostApp(
     app: wanted,
   });
   await persistMounts(map);
-  return { ok: true, id: spec.id, created: true, changed: false };
+  return { id: spec.id, created: true, changed: false };
 }
 
 /** Stop, then remove, an app this operator extension made (T-992c9b4b8aec). No such row: `removed: false`. */
-export async function removeOperatorHostApp(ownerPluginId: string, id: string): Promise<HostAppRemoveResult> {
+export async function removeOperatorHostApp(
+  ownerPluginId: string,
+  id: string,
+): Promise<{ removed: boolean } | OperatorHostAppDeclined<"unavailable" | "invalid_params" | "not_owner" | "stop_failed">> {
   if (!g().__hostSiteStateDir) {
-    return { ok: false, code: "unavailable", message: "host-site is not initialised yet" };
+    return { declined: "unavailable", message: "host-site is not initialised yet" };
   }
   if (typeof id !== "string" || !OPERATOR_HOST_APP_ID_RE.test(id)) {
-    return { ok: false, code: "invalid_params", message: "id must match /^[a-z][a-z0-9-]{1,62}$/" };
+    return { declined: "invalid_params", message: "id must match /^[a-z][a-z0-9-]{1,62}$/" };
   }
   const map = await loadMounts();
   const existing = map.get(id);
   if (!existing) {
-    return { ok: true, removed: false };
+    return { removed: false };
   }
   if (existing.operatorOwner !== ownerPluginId) {
-    return { ok: false, code: "not_owner", message: `The hosted app ${id} was not made by this extension.` };
+    return { declined: "not_owner", message: `The hosted app ${id} was not made by this extension.` };
   }
   if (existing.kind === "app") {
     const stopped = await stopApp(id, supervisorDeps());
     if (stopped && "error" in stopped && stopped.error) {
       return {
-        ok: false,
-        code: "stop_failed",
+        declined: "stop_failed",
         message: `Could not stop ${id} (${stopped.error}); its row is kept so the live process is not orphaned.`,
       };
     }
@@ -1479,7 +1487,7 @@ export async function removeOperatorHostApp(ownerPluginId: string, id: string): 
   if (had) {
     await persistMounts(fresh);
   }
-  return { ok: true, removed: had };
+  return { removed: had };
 }
 
 /** Live in-memory runtime state for a managed app (sub-millisecond, no I/O). */
