@@ -29,6 +29,9 @@ async function shoot(page, name) {
 for (const theme of ["light", "dark"]) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 1 });
   const page = await context.newPage();
+  await page.route("**/__avatars__/**", (route) =>
+    route.fulfill({ status: 200, contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }),
+  );
   page.on("pageerror", (e) => errors.push(`${theme} chat: ${String(e).slice(0, 300)}`));
   page.on("console", (m) => m.type() === "error" && errors.push(`${theme} chat: ${m.text().slice(0, 300)}`));
   for (let attempt = 0; attempt < 30; attempt += 1) {
@@ -64,6 +67,9 @@ for (const theme of ["light", "dark"]) {
 
   const modalContext = await browser.newContext({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 1 });
   const modal = await modalContext.newPage();
+  await modal.route("**/__avatars__/**", (route) =>
+    route.fulfill({ status: 200, contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }),
+  );
   modal.on("pageerror", (e) => errors.push(`${theme} modal: ${String(e).slice(0, 300)}`));
   modal.on("console", (m) => m.type() === "error" && errors.push(`${theme} modal: ${m.text().slice(0, 300)}`));
   await modal.goto(`${base}/dev-cards/gallery-model-picker.html?theme=${theme}&p1provider=1&modal=1`, {
