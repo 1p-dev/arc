@@ -128,6 +128,10 @@ const ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES = new Set<SystemEntryType>([
   // (`agents/session-end-notice.ts`): the turn exists for the manager to look,
   // resume or replace, which a tool-free turn could only describe.
   "session-end",
+  // A teammate message this session sent was dropped by its target's queue
+  // (`agents/session-input/sender-notice.ts`, T-1206): the turn exists for the
+  // sender to send it again, which needs its `teammate` tool.
+  "team-chat-undelivered",
 ]);
 
 export function isEngramAgentId(agentId: string | undefined): boolean {

@@ -143,4 +143,21 @@ describe("providers.delete cleans up Arc-minted router client keys", () => {
       routerClientKeyLeftovers: [{ label: "default", message: "the router refused the management key (HTTP 401)" }],
     });
   });
+
+  // T-1206 review: a removed connection's rotations go with it, also when no management key is linked.
+  it("forgets the connection's key rotations itself, not only through the router clean-up", async () => {
+    const OLD = "fake-old-router-client-key-0003"; // secret-scan-ok: test fake
+    const NEW = "fake-new-router-client-key-0003"; // secret-scan-ok: test fake
+    const { currentRouterKeyFor, recordRouterKeyRotation, resetRouterKeyRotationsForTests } =
+      await import("../../agents/providers/router-key-rotation.js");
+    resetRouterKeyRotationsForTests();
+    recordRouterKeyRotation({ connectionProfileId: "cliproxy:default", retiredKey: OLD, currentKey: NEW });
+    expect(currentRouterKeyFor(OLD)).toBe(NEW);
+
+    await callDelete("cliproxy").run();
+
+    // The router clean-up is a mock here, so the forget comes from providers.delete itself, not from it.
+    expect(currentRouterKeyFor(OLD)).toBeUndefined();
+    resetRouterKeyRotationsForTests();
+  });
 });

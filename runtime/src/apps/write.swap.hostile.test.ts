@@ -28,6 +28,8 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     opendir: wrap("opendir", actual.opendir),
     mkdir: wrap("mkdir", actual.mkdir),
     lstat: wrap("lstat", actual.lstat),
+    open: wrap("open", actual.open),
+    unlink: wrap("unlink", actual.unlink),
     writeFile: wrap("writeFile", actual.writeFile),
   };
   return { ...actual, ...wrapped, default: { ...actual, ...wrapped } };
@@ -60,11 +62,18 @@ function realOf(at: string): string {
   }
 }
 
-/** Moves `folder` aside and puts a link to `target` in its place, once, on the first call that matches. */
-function swapOnce(match: (op: string, target: string) => boolean, folder: string, target: string): () => boolean {
+/**
+ * Moves `folder` aside and puts a link to `target` in its place, once, on the first call that matches. `match` gets
+ * where the call's path really leads now, and the path as the code passed it (a held folder's is a descriptor path).
+ */
+function swapOnce(
+  match: (op: string, target: string, raw: string) => boolean,
+  folder: string,
+  target: string,
+): () => boolean {
   let done = false;
   hook.before = (op, at) => {
-    if (!done && match(op, realOf(at))) {
+    if (!done && match(op, realOf(at), at)) {
       done = true;
       renameSync(folder, `${folder}.orig`);
       symlinkSync(target, folder);
@@ -75,8 +84,12 @@ function swapOnce(match: (op: string, target: string) => boolean, folder: string
 
 const endsWith = (suffix: string) => (_op: string, at: string) => at.endsWith(`${path.sep}${suffix}`);
 
+const heldPath = /^\/proc\/self\/fd\/\d+\//;
+
 describe("an apps folder swapped for a link after it was checked", () => {
-  it("a remove deletes nothing outside the workspace", async () => {
+  // The app's folder was checked; the swap comes as its remove is counted, through the apps folder held open. The
+  // delete that follows pins the apps folder again, finds a link, and refuses.
+  it("a remove refuses and deletes nothing outside the workspace when the swap comes as it counts", async () => {
     expect(
       await addApp({ projectId: PROJECT_A, name: "board", files: goodFiles("board") }, fixture.roots),
     ).toMatchObject({
@@ -84,14 +97,31 @@ describe("an apps folder swapped for a link after it was checked", () => {
     });
     const victim = writeAppFolder(outside, "board");
     const swapped = swapOnce(
-      (op, at) => op === "readdir" && endsWith("apps")(op, at),
+      (op, at, raw) => op === "lstat" && heldPath.test(raw) && endsWith(path.join("apps", "board"))(op, at),
       fixture.project(PROJECT_A),
       outside,
     );
     const ref = { source: "project" as const, projectId: PROJECT_A, name: "board" };
+    const result = await removeAppFolder({ ref, confirm: true }, fixture.roots).catch(() => undefined);
+    expect(swapped()).toBe(true);
+    expect(result).toMatchObject({ ok: false, code: "unsafe_folder" });
+    expect(readdirSync(victim).toSorted()).toEqual(["app.json", "index.html"]);
+  });
+
+  // The swap comes in the middle of the delete, after its first file went: the walk goes on through the folders it
+  // holds, so it finishes the app's own folder and never reaches the link's.
+  it("a remove deletes nothing outside the workspace when the swap comes as it deletes", async () => {
+    expect(
+      await addApp({ projectId: PROJECT_A, name: "board", files: goodFiles("board") }, fixture.roots),
+    ).toMatchObject({
+      ok: true,
+    });
+    const victim = writeAppFolder(outside, "board");
+    const swapped = swapOnce((op) => op === "unlink", fixture.project(PROJECT_A), outside);
+    const ref = { source: "project" as const, projectId: PROJECT_A, name: "board" };
     await removeAppFolder({ ref, confirm: true }, fixture.roots).catch(() => undefined);
     expect(swapped()).toBe(true);
-    expect(existsSync(path.join(victim, "app.json"))).toBe(true);
+    expect(readdirSync(victim).toSorted()).toEqual(["app.json", "index.html"]);
   });
 
   it("an add writes nothing outside the workspace", async () => {

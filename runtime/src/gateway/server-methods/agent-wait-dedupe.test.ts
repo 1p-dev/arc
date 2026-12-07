@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DedupeEntry } from "../server-shared.js";
 import {
   __testing,
+  readTerminalSnapshotFromDedupeEntry,
   readTerminalSnapshotFromGatewayDedupe,
   setGatewayDedupeEntry,
   waitForTerminalGatewayDedupe,
@@ -362,5 +363,21 @@ describe("agent wait dedupe helper", () => {
     await vi.advanceTimersByTimeAsync(25);
     await expect(wait).resolves.toBeNull();
     expect(__testing.getWaiterCount(runId)).toBe(0);
+  });
+
+  it("keeps why every model failed on a failed run's entry (T-1206)", () => {
+    const entry: DedupeEntry = {
+      ts: 50,
+      ok: false,
+      payload: {
+        runId: "r",
+        status: "error",
+        summary: "ModelFallbackFailureError: All models failed (2)",
+        failoverReason: "overloaded",
+      },
+    };
+    expect(readTerminalSnapshotFromDedupeEntry(entry)).toMatchObject({ status: "error", failoverReason: "overloaded" });
+    const plain: DedupeEntry = { ts: 50, ok: false, payload: { runId: "r", status: "error", summary: "boom" } };
+    expect(readTerminalSnapshotFromDedupeEntry(plain)).not.toHaveProperty("failoverReason");
   });
 });
