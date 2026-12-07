@@ -34,11 +34,13 @@ import {
   getSoonestProbeFloor,
   isProfileInCooldown,
   listActiveUsageCooldowns,
+  listProfilesForProvider,
   listReconnectNeededAccounts,
   resolveProfilesUnavailableReason,
   resolveAuthProfileOrder,
   resolveAuthProfileOrderForUse,
 } from "./auth-profiles.js";
+import { accountUseRefusalMessage, everyAccountOffInArc } from "./auth-profiles/account-use-refusal.js";
 import {
   evaluateStoredCredentialEligibility,
   isManagedInfrastructureCredential,
@@ -1646,6 +1648,39 @@ export async function runWithModelFallback<T>(params: {
               ...(namedProfile ? { named: namedProfile } : {}),
             }).poolFenced === true;
         }
+      }
+      // Use in Arc (T-1206): a provider whose every account is off in Arc is passed over before any attempt and before
+      // any key is resolved, whatever fence or payer set applies, with its own reason.
+      if (
+        profileIds.length === 0 &&
+        everyAccountOffInArc(authStore, listProfilesForProvider(authStore, candidate.provider))
+      ) {
+        const offAccount = listProfilesForProvider(authStore, candidate.provider)[0] ?? candidate.provider;
+        const error = accountUseRefusalMessage(authStore, offAccount, "not_used_in_arc");
+        attempts.push({
+          provider: candidate.provider,
+          model: candidate.model,
+          error,
+          reason: "no_usable_account",
+          code: "not_used_in_arc",
+        });
+        logModelFallbackDecision({
+          decision: "skip_candidate",
+          runId: params.runId,
+          requestedProvider: params.provider,
+          requestedModel: params.model,
+          candidate,
+          attempt: i + 1,
+          total: candidates.length,
+          reason: "no_usable_account",
+          error,
+          nextCandidate: candidates[i + 1],
+          isPrimary,
+          requestedModelMatched: requestedModel,
+          fallbackConfigured: hasFallbackCandidates,
+          profileCount: 0,
+        });
+        continue;
       }
       if ((candidateAllowedProfiles !== undefined || hasHardPoolFence || poolFenced) && profileIds.length === 0) {
         const error =

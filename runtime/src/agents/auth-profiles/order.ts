@@ -1,4 +1,5 @@
 import type { RoutableKind } from "../../canon/account-routability.js";
+import type { AvailabilityContext } from "../../canon/availability-verdict.js";
 import { isOperatorDisableActive } from "../../canon/availability.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { findNormalizedProviderValue, normalizeProviderId, normalizeProviderIdForAuth } from "../model-selection.js";
@@ -10,6 +11,7 @@ import {
   isHardPoolFenceId,
   readAccountPool,
 } from "../routing/pools-store.js";
+import { accountUseRefusal } from "./account-use-refusal.js";
 import {
   evaluateStoredCredentialEligibility,
   isManagedInfrastructureCredential,
@@ -124,6 +126,12 @@ export type AuthProfileOrderParams = {
   poolId?: string;
   /** Optional clock override for deterministic cooldown checks. */
   now?: number;
+  /**
+   * What the turn choosing is (Use in Arc, T-1206): unattended, or work from outside. An account whose use switches
+   * refuse it (`account-use.ts` `accountUseRefusal`, the one decider) leaves the order, named or pinned or not; an
+   * account off in Arc leaves it for every turn.
+   */
+  turnContext?: AvailabilityContext;
   /** Exclude platform-managed infrastructure credentials (always enforced when `routableFor === "chat"`). */
   excludeManagedInfrastructure?: boolean;
 };
@@ -212,7 +220,11 @@ export function resolveAuthProfileOrderForUse(params: AuthProfileOrderParams): {
   refused?: true;
   poolFenced?: true;
 } {
-  const { order: full, poolFenced } = resolveFullAuthProfileOrderWithFence(params);
+  const fenced = resolveFullAuthProfileOrderWithFence(params);
+  const { poolFenced } = fenced;
+  // The account's use switches are the operator's last word: an account they refuse leaves the order, a named pin
+  // included (Use in Arc, T-1206).
+  const full = fenced.order.filter((profileId) => !accountUseRefusal(params.store, profileId, params.turnContext));
   const blockPaidApiSpillover = pinsAbsentDirectSubscription({
     store: params.store,
     providerAuthKey: normalizeProviderIdForAuth(params.provider),
@@ -266,6 +278,7 @@ function usableAccountsOutside(params: AuthProfileOrderParams, full: readonly st
         isManagedInfrastructureCredential(params.store.profiles[profileId])
       ) &&
       !isOperatorDisableActive(params.store.operatorDisabled?.[profileId], now) &&
+      !accountUseRefusal(params.store, profileId, params.turnContext) &&
       resolveAuthProfileEligibility({
         cfg: params.cfg,
         store: params.store,

@@ -103,6 +103,7 @@ import { projectAvatarHandlers } from "./server-methods/project-avatars.js";
 import { projectSetupHandlers } from "./server-methods/project-setup.js";
 import { projectsHandlers } from "./server-methods/projects.js";
 import { providerHealthHandlers } from "./server-methods/provider-health.js";
+import { providerAccountUseHandlers } from "./server-methods/providers-account-use.js";
 import { providerAgentUseHandlers } from "./server-methods/providers-agent-use.js";
 import { providerBillingHandlers } from "./server-methods/providers-billing.js";
 import { providerPlacesHandlers } from "./server-methods/providers-places.js";
@@ -305,6 +306,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...createRouterPanelRpcHandlers(),
   ...providerPlacesHandlers,
   ...providerAgentUseHandlers,
+  ...providerAccountUseHandlers,
   ...providersRetargetHandlers,
   ...providerBillingHandlers,
   ...providerHealthHandlers,
