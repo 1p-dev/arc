@@ -9,7 +9,9 @@
  *
  * `deleteOperatorSecret` removes only an item the same extension made, and refuses while anything still references it.
  *
- * The caller's operator check is the bridge's (`gateway/host-apps-operator.ts`); this module trusts `pluginId`.
+ * The caller's operator check is the bridge's (`gateway/host-apps-operator.ts`); this module trusts `pluginId`. The
+ * grants above decide what agents and integrations may use; they do not keep the item from code inside the gateway's
+ * process, which shares the live Vault (`vault/runtime.ts`).
  */
 
 import type {

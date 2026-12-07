@@ -116,8 +116,8 @@ export type HostAppsBridge = {
 };
 
 // ── Operator-only calls (router for hosted customers, T-992c9b4b8aec) ──────
-// Each takes the caller's own plugin `api` first; the gateway side refuses any caller the registry did not mark as an
-// operator extension (`operator-callers.ts`). Expected refusals resolve as `{ ok: false, code, message }`, never throw,
+// Each takes the caller's own plugin `api` first; the gateway side answers `operator_only` to any caller the registry
+// did not mark as an operator extension (`operator-callers.ts`): a guard against mistakes, not a security boundary. Expected refusals resolve as `{ ok: false, code, message }`, never throw,
 // and no message ever holds a key value.
 
 /** Refusal codes every operator-only call can answer. */

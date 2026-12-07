@@ -1,13 +1,14 @@
 /**
- * Call-time check for operator-only seams (router for hosted customers, T-992c9b4b8aec).
+ * Call-time guard for operator-only seams (router for hosted customers, T-992c9b4b8aec).
  *
  * The plugin registry marks the `api` object it builds for an operator extension (`record.operatorExtension`), and the
- * gateway side of an operator-only bridge asks `isOperatorExtensionCaller(api)` before it acts. An ordinary plugin's
- * `api`, or any object built by hand, is not marked, so its call is refused. Keeping operator-only subpaths out of
- * ordinary plugins' alias map (`sdk-alias.ts`) stays as a second layer.
+ * gateway side of an operator-only bridge asks `isOperatorExtensionCaller(api)` before it acts. A call made with an
+ * ordinary plugin's `api`, or with anything else, is answered `operator_only`. Keeping operator-only subpaths out of
+ * ordinary plugins' alias map (`sdk-alias.ts`) is the other half of the same guard.
  *
- * Plugins share the gateway's process: code that deliberately reaches into this process's globals could still forge
- * its way in, and no in-process layer can stop that. The boundary for that is which packages are loaded at all.
+ * This is a guard against mistakes (a plugin reaching for a call that isn't meant for it), not a security boundary.
+ * Every plugin runs in the gateway's process, which already holds the live Vault and every other store on shared
+ * globals (`vault/runtime.ts`), so it does not keep out a plugin that sets out to get round it (Arc lead, 7 Dec 2026).
  *
  * Leaf module: the set lives on a `Symbol.for` singleton so every bundled chunk sees the same one.
  */

@@ -1308,7 +1308,8 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
       on: (hookName, handler, opts) =>
         registrationMode === "full" ? registerTypedHook(record, hookName, handler, opts, params.hookPolicy) : undefined,
     };
-    // Operator-only seams check the caller at call time against this mark (`operator-callers.ts`).
+    // Operator-only seams check the caller at call time against this mark (`operator-callers.ts`): a guard against
+    // mistakes, not a security boundary.
     if (record.operatorExtension === true) {
       markOperatorExtensionCaller(api, record.id);
     }

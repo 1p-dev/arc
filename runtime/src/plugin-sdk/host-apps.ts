@@ -135,7 +135,8 @@ export async function notifyHostAppOperator(params: HostAppOperatorNoticeParams)
 
 // ── Operator-only calls (router for hosted customers, T-992c9b4b8aec) ──────
 // Each takes the calling extension's own plugin `api` (the object `register(api)` received) first. The gateway checks
-// it at call time and answers `operator_only` to anything that is not an operator extension's api. Expected refusals
+// it at call time and answers `operator_only` to anything that is not an operator extension's api: a guard against
+// mistakes, not a security boundary (every plugin shares the gateway's process). Expected refusals
 // resolve as `{ ok: false, code, message }`. On a gateway older than these calls they are not exported at all: import
 // this subpath as a namespace and check `typeof hostApps.ensureHostApp === "function"`.
 

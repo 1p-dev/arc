@@ -3,8 +3,9 @@
  * interface: arc-arc `arc-000000000000/plans/router-for-hosted/details/step1-runtime-seams-interface.md`).
  *
  * Every call first checks its caller at call time: it must be the `api` object the plugin registry built for an
- * operator extension (`plugins/operator-callers.ts`). Anything else, an ordinary plugin's `api` or an object built by
- * hand, is refused `operator_only` before anything is read or changed. Each call then runs the one existing copy of
+ * operator extension (`plugins/operator-callers.ts`). Anything else is answered `operator_only` before anything is read
+ * or changed. That guards against mistakes, such as an ordinary plugin calling what isn't meant for it; it is not a
+ * security boundary, since every plugin shares this process and its stores (`plugins/operator-callers.ts`). Each call then runs the one existing copy of
  * what it does: host-site's registry (`ensureOperatorHostApp`, `removeOperatorHostApp`), `connect_router`'s core
  * (`executeConnectRouterAsOperator`), `providers.delete`'s removal (`removeProviderAfterGates`) and the Vault
  * (`vault/operator-secrets.ts`). Expected refusals resolve; nothing here throws to the extension, and no message holds

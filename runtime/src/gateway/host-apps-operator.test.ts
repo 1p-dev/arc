@@ -4,6 +4,7 @@ import type { PlayerOneConfig } from "../config/config.js";
 // Operator-only host-apps calls (T-992c9b4b8aec): every call checks at call time that its caller is the `api` the
 // plugin registry built for an operator extension. An ordinary plugin's api, or an object built by hand, is refused
 // `operator_only`, and nothing behind the call runs. One guard test per call, through the SDK and the bridge directly.
+// The guard is against mistakes, not a security boundary: every plugin shares the gateway's process (Arc lead, 7 Dec).
 
 const calls = vi.hoisted(() => ({ list: [] as string[] }));
 
