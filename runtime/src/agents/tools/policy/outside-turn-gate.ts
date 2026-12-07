@@ -1,7 +1,11 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { isEngramAgentId } from "../../../engram/runtime-policy.js";
 import { type TurnOrigin, turnIsInside } from "../../../sessions/message-origin.js";
 import { readPublicAgentMark } from "../../../sessions/public-chat-marks.js";
 import type { TurnUseContext } from "../../../sessions/turn-use-context.js";
+import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 import { readAgentJailStatus } from "../../policy/local-resource-principal.js";
 import { normalizeToolName } from "../../tool-policy-shared.js";
 import { readRunTurnOrigin } from "../../turn-origin.js";
@@ -51,6 +55,8 @@ export const OUTSIDE_TURN_ALLOWLIST: ReadonlySet<string> = new Set([
 
 export type OutsideTurnGateContext = {
   toolName: string;
+  /** Tool arguments (used strictly for the exact-path inbound-attachment `read` exception). */
+  params?: unknown;
   agentId?: string;
   sessionKey?: string;
   runId?: string;
@@ -63,6 +69,110 @@ export type OutsideTurnGateContext = {
   /** Whether the calling agent is sandboxed/jailed (keeps its own jail unchanged). */
   sandboxed?: boolean;
 };
+
+type InboundReadGrant = {
+  workspaceDir: string;
+  allowedPaths: ReadonlySet<string>;
+};
+
+const heldInboundReadGrants = resolveGlobalSingleton(Symbol.for("player-one.outsideTurnInboundReadGrants"), () => ({
+  byRunId: new Map<string, InboundReadGrant>(),
+})).byRunId;
+
+function canonicalPathForInboundRead(rawPath: string, workspaceDir: string): string | null {
+  const trimmed = rawPath.trim();
+  if (!trimmed || trimmed.includes("\0")) {
+    return null;
+  }
+  const expanded = trimmed.startsWith("~/") ? path.join(os.homedir(), trimmed.slice(2)) : trimmed;
+  const resolved = path.resolve(workspaceDir, expanded);
+  try {
+    return fs.realpathSync(resolved);
+  } catch {
+    return resolved;
+  }
+}
+
+/**
+ * Hold the exact door-supplied inbound attachment paths for one running turn so
+ * an outside turn's `read` call may open ONLY the files that message carried.
+ * Cleared automatically when the returned release function runs.
+ */
+export function holdRunInboundAttachmentPaths(
+  runId: string | undefined,
+  workspaceDir: string | undefined,
+  rawPaths: readonly string[] | undefined,
+): () => void {
+  const id = runId?.trim();
+  const root = workspaceDir?.trim();
+  if (!id || !root || !rawPaths?.length) {
+    return () => {};
+  }
+  const allowed = new Set<string>();
+  for (const raw of rawPaths) {
+    if (typeof raw !== "string") {
+      continue;
+    }
+    const canonical = canonicalPathForInboundRead(raw, root);
+    if (canonical) {
+      allowed.add(canonical);
+    }
+  }
+  if (allowed.size === 0) {
+    return () => {};
+  }
+  const grant: InboundReadGrant = { workspaceDir: root, allowedPaths: allowed };
+  heldInboundReadGrants.set(id, grant);
+  return () => {
+    if (heldInboundReadGrants.get(id) === grant) {
+      heldInboundReadGrants.delete(id);
+    }
+  };
+}
+
+/** Reset held inbound attachment read grants (tests only). */
+export function resetRunInboundAttachmentPathsForTests(): void {
+  heldInboundReadGrants.clear();
+}
+
+function extractReadToolPath(params: unknown): string | null {
+  if (!params || typeof params !== "object" || Array.isArray(params)) {
+    return null;
+  }
+  const record = params as Record<string, unknown>;
+  const pathArg = typeof record.path === "string" && record.path.trim() ? record.path.trim() : null;
+  const filePathArg = typeof record.file_path === "string" && record.file_path.trim() ? record.file_path.trim() : null;
+  if (pathArg && filePathArg && pathArg !== filePathArg) {
+    return null;
+  }
+  return pathArg ?? filePathArg;
+}
+
+/**
+ * Narrow fail-closed exception: an outside turn may invoke `read` ONLY on an
+ * exact path the door recorded as an attachment on this running turn's own
+ * inbound message. Never matches neighbouring files, `~/.ssh/...`, traversals,
+ * or attachments from earlier/other messages.
+ */
+function isAllowedInboundAttachmentRead(ctx: OutsideTurnGateContext): boolean {
+  if (normalizeToolName(ctx.toolName) !== "read") {
+    return false;
+  }
+  const id = ctx.runId?.trim();
+  if (!id) {
+    return false;
+  }
+  const grant = heldInboundReadGrants.get(id);
+  if (!grant || grant.allowedPaths.size === 0) {
+    return false;
+  }
+  const requestedRaw = extractReadToolPath(ctx.params);
+  if (!requestedRaw) {
+    return false;
+  }
+  const resolved = canonicalPathForInboundRead(requestedRaw, grant.workspaceDir);
+  return resolved !== null && grant.allowedPaths.has(resolved);
+}
 
 export type OutsideTurnGateVerdict =
   | { allowed: true }
@@ -134,20 +244,20 @@ export function checkOutsideTurnToolCall(ctx: OutsideTurnGateContext): OutsideTu
     return { allowed: true };
   }
   if (ctx.turnOrigin !== undefined) {
-    if (turnOriginHasOwnerFlag(ctx.turnOrigin)) {
+    if (turnOriginHasOwnerFlag(ctx.turnOrigin) || isAllowedInboundAttachmentRead(ctx)) {
       return { allowed: true };
     }
     return { allowed: false, code: OUTSIDE_TURN_ERROR_CODE, reason: OUTSIDE_TURN_REFUSAL_MESSAGE };
   }
   if (ctx.runId !== undefined) {
     const turn = readRunTurnOrigin(ctx.runId);
-    if (turnOriginHasOwnerFlag(turn)) {
+    if (turnOriginHasOwnerFlag(turn) || isAllowedInboundAttachmentRead(ctx)) {
       return { allowed: true };
     }
     return { allowed: false, code: OUTSIDE_TURN_ERROR_CODE, reason: OUTSIDE_TURN_REFUSAL_MESSAGE };
   }
   if (ctx.useContext !== undefined) {
-    if (ctx.useContext.outside === false) {
+    if (ctx.useContext.outside === false || isAllowedInboundAttachmentRead(ctx)) {
       return { allowed: true };
     }
     return { allowed: false, code: OUTSIDE_TURN_ERROR_CODE, reason: OUTSIDE_TURN_REFUSAL_MESSAGE };

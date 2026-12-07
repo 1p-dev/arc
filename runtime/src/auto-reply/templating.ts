@@ -129,6 +129,8 @@ export type MsgContext = {
   MediaType?: string;
   MediaDir?: string;
   MediaPaths?: string[];
+  /** Door-verified attachment paths for web uploads (never parsed from untrusted text). */
+  InboundAttachmentPaths?: string[];
   MediaUrls?: string[];
   MediaTypes?: string[];
   /** Telegram sticker metadata (emoji, set name, file IDs, cached description). */

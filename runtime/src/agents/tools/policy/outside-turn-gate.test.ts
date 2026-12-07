@@ -16,10 +16,12 @@ import type { AnyAgentTool } from "../common.js";
 import { createOperatorNotesTool } from "../operator-notes.js";
 import {
   checkOutsideTurnToolCall,
+  holdRunInboundAttachmentPaths,
   isToolAllowedOnOutsideTurn,
   OUTSIDE_TURN_ALLOWLIST,
   OUTSIDE_TURN_ERROR_CODE,
   OUTSIDE_TURN_REFUSAL_MESSAGE,
+  resetRunInboundAttachmentPathsForTests,
   turnOriginHasOwnerFlag,
 } from "./outside-turn-gate.js";
 
@@ -28,6 +30,7 @@ const NO_CTX = undefined as unknown as Parameters<ReturnType<typeof toToolDefini
 
 afterEach(() => {
   resetRunTurnOriginsForTest();
+  resetRunInboundAttachmentPathsForTests();
 });
 
 function makeStubTool(name: string): { tool: AnyAgentTool; spy: ReturnType<typeof vi.fn> } {
@@ -491,5 +494,89 @@ describe("dispatch enforcement on the external tool door (agent-tool-door-invoke
       code: OUTSIDE_TURN_ERROR_CODE,
       reason: OUTSIDE_TURN_REFUSAL_MESSAGE,
     });
+  });
+
+  it("allows read on an outside turn ONLY for exact door-recorded inbound attachment paths of that run", () => {
+    const ws = fs.mkdtempSync(path.join(os.tmpdir(), "outside-gate-attach-"));
+    try {
+      fs.mkdirSync(path.join(ws, "media", "inbound"), { recursive: true });
+      fs.writeFileSync(path.join(ws, "media", "inbound", "doc.pdf"), "pdf");
+      fs.writeFileSync(path.join(ws, "media", "inbound", "neighbour.pdf"), "secret");
+      fs.writeFileSync(path.join(ws, "secret.txt"), "secret");
+
+      holdRunTurnOrigin("run-attach-1", { origin: "direct", passedOn: false }, "agent:main:telegram:default:direct:55");
+      const release = holdRunInboundAttachmentPaths("run-attach-1", ws, ["media/inbound/doc.pdf"]);
+      try {
+        expect(
+          checkOutsideTurnToolCall({
+            toolName: "read",
+            params: { path: "media/inbound/doc.pdf" },
+            agentId: "main",
+            sessionKey: "agent:main:telegram:default:direct:55",
+            runId: "run-attach-1",
+          }),
+        ).toEqual({ allowed: true });
+
+        for (const badPath of [
+          "media/inbound/neighbour.pdf",
+          "media/inbound/../../secret.txt",
+          "~/.ssh/id_rsa",
+          "/etc/passwd",
+        ]) {
+          expect(
+            checkOutsideTurnToolCall({
+              toolName: "read",
+              params: { path: badPath },
+              agentId: "main",
+              sessionKey: "agent:main:telegram:default:direct:55",
+              runId: "run-attach-1",
+            }),
+          ).toEqual({
+            allowed: false,
+            code: OUTSIDE_TURN_ERROR_CODE,
+            reason: OUTSIDE_TURN_REFUSAL_MESSAGE,
+          });
+        }
+
+        // Another turn (different runId) cannot read run-attach-1's attachment.
+        holdRunTurnOrigin(
+          "run-attach-2",
+          { origin: "direct", passedOn: false },
+          "agent:main:telegram:default:direct:55",
+        );
+        expect(
+          checkOutsideTurnToolCall({
+            toolName: "read",
+            params: { path: "media/inbound/doc.pdf" },
+            agentId: "main",
+            sessionKey: "agent:main:telegram:default:direct:55",
+            runId: "run-attach-2",
+          }),
+        ).toEqual({
+          allowed: false,
+          code: OUTSIDE_TURN_ERROR_CODE,
+          reason: OUTSIDE_TURN_REFUSAL_MESSAGE,
+        });
+      } finally {
+        release();
+      }
+
+      // After release, the same runId can no longer read it.
+      expect(
+        checkOutsideTurnToolCall({
+          toolName: "read",
+          params: { path: "media/inbound/doc.pdf" },
+          agentId: "main",
+          sessionKey: "agent:main:telegram:default:direct:55",
+          runId: "run-attach-1",
+        }),
+      ).toEqual({
+        allowed: false,
+        code: OUTSIDE_TURN_ERROR_CODE,
+        reason: OUTSIDE_TURN_REFUSAL_MESSAGE,
+      });
+    } finally {
+      fs.rmSync(ws, { recursive: true, force: true });
+    }
   });
 });

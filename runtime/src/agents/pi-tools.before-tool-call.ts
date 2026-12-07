@@ -135,6 +135,7 @@ export async function runBeforeToolCallHook(args: {
   if (shouldCheckOutsideTurn) {
     const verdict = checkOutsideTurnToolCall({
       toolName,
+      params,
       agentId: args.ctx?.agentId,
       sessionKey: args.ctx?.sessionKey,
       runId: args.ctx?.runId,

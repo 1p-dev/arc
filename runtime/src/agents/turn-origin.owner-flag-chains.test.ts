@@ -37,7 +37,7 @@ vi.mock("../jobs/store/job-origin.js", async (importOriginal) => {
   return {
     ...actual,
     readJobOrigin: (jobId: string) => mockState.jobOrigins.get(jobId),
-    readJobOriginForSession: () => undefined,
+    readJobOriginForSession: (sessionKey: string) => mockState.jobOrigins.get(sessionKey),
     readJobScheduledJobs: () => ({}),
     readJobScheduledJobsForSession: () => ({}),
   };
@@ -53,7 +53,8 @@ vi.mock("./policy/local-resource-principal.js", async (importOriginal) => ({
   resolveAgentLocalResourcePrincipal: () => "local",
 }));
 
-const { readTurnOrigin, resetRunTurnOriginsForTest } = await import("./turn-origin.js");
+const { noticeOriginFor, readTurnOrigin, reportOriginFor, resetRunTurnOriginsForTest } =
+  await import("./turn-origin.js");
 const { turnOriginHasOwnerFlag } = await import("./tools/policy/outside-turn-gate.js");
 const { buildJobCompletionTurn, buildJobCancellationTurn } = await import("../jobs/orchestrator/completion-turn.js");
 const { cronJobOrigin } = await import("../cron/origin-migration.js");
@@ -325,5 +326,25 @@ describe("cron maker rule and flow starter capping (Design Gate items 4 & 5)", (
       { internal: { apiKeyCaller: { scopes: ["mcp.owner"] } } },
     );
     expect(flowRunStarterOrigin(ownerKeyParams)).toBeNull();
+  });
+
+  it("falls back to job.origin for resume turns and notices when coordinator/worker session row has no origin, without widening a recorded outside session", () => {
+    const coordNullRow = "agent:coordinator:subagent:job-legacy-r1";
+    mockState.jobOrigins.set(coordNullRow, "operator");
+    expect(reportOriginFor({ sessionKey: coordNullRow })).toBe("operator");
+    expect(noticeOriginFor(coordNullRow)).toBe("operator");
+
+    // Recorded outside session origin still wins over operator job origin.
+    const coordContactRow = "agent:coordinator:subagent:job-contact-session-r1";
+    mockState.sessionOrigins.set(coordContactRow, "contact");
+    mockState.jobOrigins.set(coordContactRow, "operator");
+    expect(reportOriginFor({ sessionKey: coordContactRow })).toBe("contact");
+    expect(noticeOriginFor(coordContactRow)).toBe("contact");
+
+    // Contact job origin stays outside when session row has no origin.
+    const coordContactJob = "agent:coordinator:subagent:job-contact-origin-r1";
+    mockState.jobOrigins.set(coordContactJob, "contact");
+    expect(reportOriginFor({ sessionKey: coordContactJob })).toBe("contact");
+    expect(noticeOriginFor(coordContactJob)).toBe("contact");
   });
 });

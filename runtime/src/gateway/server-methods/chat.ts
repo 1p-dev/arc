@@ -1755,6 +1755,16 @@ export const chatHandlers: GatewayRequestHandlers = {
             message: sanitizedMessageResult.message,
           })
         : sanitizedMessageResult.message;
+    const webUploadAttachmentPaths =
+      chatUiClient && !uiPress
+        ? [
+            ...new Set(
+              extractAttachmentManifestFromText(inboundMessage)
+                .attachments.map((ref) => ref.path.trim())
+                .filter(Boolean),
+            ),
+          ]
+        : [];
     // What the CALLER declared, kept apart from the default below. chat.send
     // tags every turn `external_user` unless the ACP bridge says otherwise, so
     // the default says nothing about who sent this turn -- only the declaration
@@ -2127,6 +2137,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         SessionKey: sessionKey,
         Provider: INTERNAL_MESSAGE_CHANNEL,
         Surface: INTERNAL_MESSAGE_CHANNEL,
+        ...(webUploadAttachmentPaths.length > 0 ? { InboundAttachmentPaths: webUploadAttachmentPaths } : {}),
         OriginatingChannel: originatingChannel,
         OriginatingTo: originatingTo,
         ExplicitDeliverRoute: explicitDeliverRoute,

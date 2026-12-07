@@ -653,6 +653,14 @@ function sessionRecordStamp(sessionKey: string): SessionRecordStamp {
   let sessionOrigin: MessageOrigin | undefined;
   try {
     sessionOrigin = readSessionNoticeOrigin(sessionKey);
+    // Coordinator/worker sessions created before origin stamping carry no row
+    // `messageOrigin`. Fall back to the job's recorded origin only when the
+    // session row has none; a recorded outside session origin (or outside job
+    // origin) still wins via `moreOutsideOrigin`.
+    const jobOrigin = isSubagentSessionKey(sessionKey) ? readJobOriginForSession(sessionKey) : undefined;
+    if (jobOrigin !== undefined) {
+      sessionOrigin = sessionOrigin === undefined ? jobOrigin : moreOutsideOrigin(sessionOrigin, jobOrigin);
+    }
   } catch {
     return { kind: "outside", unreadable: true };
   }
