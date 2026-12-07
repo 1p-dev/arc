@@ -241,7 +241,7 @@ describe("a web tool in an outsider's turn (T-1207)", () => {
     "brave:work": { type: "api_key", provider: "brave", key: WORK_KEY, metadata: { displayName: "Studio key" } },
     "brave:spare": { type: "api_key", provider: "brave", key: CONNECTION_KEY },
   };
-  const onlyWork: AuthProfileStore["profiles"] = { "brave:work": accounts["brave:work"]! };
+  const onlyWork: AuthProfileStore["profiles"] = { "brave:work": accounts["brave:work"] };
   const OUTSIDE = { unattended: false, outside: true };
   const INSIDE = { unattended: false, outside: false };
   const resolve = (profiles: AuthProfileStore["profiles"]) =>
