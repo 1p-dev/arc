@@ -38,9 +38,9 @@ import {
   type RouterVaultValidationResult,
   validateRouterManagementKeyVaultItem,
 } from "../../gateway/router-panel/vault-key.js";
+import { bindCredential } from "../../infra/net/bound-credential-guard.js";
 import { getSessionProjectId } from "../../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
-import { bindCredential } from "../../infra/net/bound-credential-guard.js";
 import { generateVaultSecretValue } from "../../vault/generate.js";
 import {
   discardProviderVaultCredential,

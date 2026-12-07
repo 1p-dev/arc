@@ -199,8 +199,8 @@ function rotationHarness(over: { verifyOk?: boolean; initialKeys?: string[]; new
       probe("after cache flush");
       // Review P2: once a run under way is handed the new key, that key is already held to the router alone, so a path
       // that sends a router key elsewhere is refused with it as it was with the old one.
-      const handed = rotation.swapRetiredRouterKey({ apiKey: OLD }).apiKey ?? "";
-      if (handed !== OLD) {
+      const handed = rotation.swapRetiredRouterKey({ apiKey: OLD_KEY }).apiKey ?? "";
+      if (handed !== OLD_KEY) {
         const headers = { Authorization: `Bearer ${handed}` };
         if (!findBoundCredentialViolation("https://api.anthropic.com/v1/messages", headers)) {
           refused.push("after cache flush: the new key could leave for another host");

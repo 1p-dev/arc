@@ -34,7 +34,6 @@ import {
   resolveProviderApiKeyFromAuthStore,
 } from "../../agents/providers/discovery-cache.js";
 import { emitCatalogChanged } from "../../agents/providers/events.js";
-import { forgetRouterKeyRotation } from "../../agents/providers/router-key-rotation.js";
 import {
   getKnownProvider,
   getUserAddressProviderCard,
@@ -50,6 +49,7 @@ import {
   usePlayerOnePlan,
 } from "../../agents/providers/player-one-plans.js";
 import { probeProviderConnection } from "../../agents/providers/probe.js";
+import { forgetRouterKeyRotation } from "../../agents/providers/router-key-rotation.js";
 import { assertNoCredentialFields, ProviderWriteSchema } from "../../agents/providers/schema.js";
 import { fixedOriginUrlKey } from "../../agents/providers/sign-in-destination.js";
 import {
