@@ -87,6 +87,28 @@ function ownedBy(item: VaultStoredItem, pluginId: string): boolean {
   );
 }
 
+/**
+ * Whether the Vault item `itemId` is one `pluginId` made with `generateOperatorSecret`: `"unavailable"` when the
+ * Vault can't be read. Used to keep the extension's router disconnect to a router it set up itself.
+ */
+export async function isOperatorSecretOwnedBy(
+  pluginId: string,
+  itemId: string,
+  deps: OperatorSecretDeps = {},
+): Promise<boolean | "unavailable"> {
+  const id = itemId.trim();
+  if (!id) {
+    return false;
+  }
+  try {
+    const service = deps.service ?? (await getVaultService());
+    const item = (await service.listItems(extensionContext(pluginId))).find((candidate) => candidate.id === id);
+    return item !== undefined && ownedBy(item, pluginId);
+  } catch {
+    return "unavailable";
+  }
+}
+
 export async function generateOperatorSecret(
   pluginId: string,
   params: HostAppSecretGenerateParams,

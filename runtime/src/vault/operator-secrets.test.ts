@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { validateRouterManagementKeyVaultItem } from "../gateway/router-panel/vault-key.js";
 import { StaticVaultKeyProvider } from "./key-provider.js";
-import { deleteOperatorSecret, generateOperatorSecret } from "./operator-secrets.js";
+import { deleteOperatorSecret, generateOperatorSecret, isOperatorSecretOwnedBy } from "./operator-secrets.js";
 import { listRegisteredVaultItemReferences, registerVaultItemReferenceSource } from "./references.js";
 import { VaultService } from "./service.js";
 import { VaultStore } from "./store.js";
@@ -170,6 +170,33 @@ describe("operator extension secrets", () => {
       removed: false,
     });
     expect((await service.listItems(reviewer)).map((item) => item.id)).toEqual([other.ref.id]);
+  });
+
+  it("tells whether an item is one this extension made (the router disconnect's ownership rule)", async () => {
+    const made = await generateOperatorSecret(
+      "player-one-cloud",
+      { name: "cliproxy-management-key", sourceId: "cliproxy-management-key" },
+      { service, generate: () => KNOWN_VALUE },
+    );
+    if (!made.ok) {
+      throw new Error("not made");
+    }
+    const typed = await service.createItem(reviewer, {
+      metadata: {
+        kind: "secret-text",
+        title: "my own router key",
+        tags: [],
+        aliases: [],
+        provenance: { sourceType: "operator-ui", sourceId: "operator-ui:1" },
+      },
+      material: Buffer.from("f".repeat(48), "utf8"),
+      initialAccess: "none",
+    });
+    expect(await isOperatorSecretOwnedBy("player-one-cloud", made.ref.id, { service })).toBe(true);
+    expect(await isOperatorSecretOwnedBy("another-extension", made.ref.id, { service })).toBe(false);
+    expect(await isOperatorSecretOwnedBy("player-one-cloud", typed.id, { service })).toBe(false);
+    expect(await isOperatorSecretOwnedBy("player-one-cloud", "no-such-item", { service })).toBe(false);
+    expect(await isOperatorSecretOwnedBy("player-one-cloud", "", { service })).toBe(false);
   });
 
   it("refuses bad input before the Vault is touched", async () => {

@@ -33,6 +33,8 @@ vi.mock("../vault/operator-secrets.js", () => ({
     calls.list.push(`delete-secret ${pluginId}`);
     return { ok: true, removed: false };
   },
+  isOperatorSecretOwnedBy: async (pluginId: string, itemId: string) =>
+    pluginId === "player-one-cloud" && itemId === "mgmt-made-by-extension",
 }));
 vi.mock("./server-methods/providers.js", () => ({
   removeProviderAfterGates: async () => {
@@ -49,7 +51,15 @@ vi.mock("./server-methods/disconnect-references.js", () => ({
 vi.mock("../agents/providers/store.js", () => ({
   getProvider: (id: string) => {
     calls.list.push(`get-provider ${id}`);
-    return { id, type: "cliproxy", baseUrl: "http://127.0.0.1:8317/v1", enabled: true, discovery: true, position: 0 };
+    return {
+      id,
+      type: "cliproxy",
+      baseUrl: "http://127.0.0.1:8317/v1",
+      enabled: true,
+      discovery: true,
+      position: 0,
+      meta: { routerPanel: { managementKeyVaultItemId: "mgmt-made-by-extension" } },
+    };
   },
 }));
 
@@ -203,12 +213,16 @@ describe("disconnectRouterAsOperator", () => {
     enabled: true,
     discovery: true,
     position: 0,
+    meta: { routerPanel: { managementKeyVaultItemId: "mgmt-made-by-extension" } },
   };
+  const ownsItem = async (pluginId: string, itemId: string) =>
+    pluginId === "player-one-cloud" && itemId === "mgmt-made-by-extension";
 
   it("acknowledges the references list it has just read, then runs providers.delete's removal", async () => {
     const gates: unknown[] = [];
     const answer = await disconnectRouterAsOperatorFor("player-one-cloud", undefined, {
       getProvider: () => ROW,
+      ownsItem,
       disconnectGate: async (_from, acknowledged) => {
         gates.push(acknowledged);
         return acknowledged === "fp-1"
@@ -259,6 +273,7 @@ describe("disconnectRouterAsOperator", () => {
     const removeProvider = vi.fn();
     const answer = await disconnectRouterAsOperatorFor("player-one-cloud", undefined, {
       getProvider: () => ROW,
+      ownsItem,
       disconnectGate: async () =>
         ({
           go: false,
@@ -267,6 +282,41 @@ describe("disconnectRouterAsOperator", () => {
       removeProvider,
     });
     expect(answer).toMatchObject({ ok: false, code: "unavailable" });
+    expect(removeProvider).not.toHaveBeenCalled();
+  });
+
+  // Review P1-1 (#1052): a router the customer set up or linked themselves is never removed by the extension.
+  it("refuses not_owner, removing nothing, unless the row's management key is one this extension made", async () => {
+    const removeProvider = vi.fn();
+    const gate = vi.fn();
+    const customers = {
+      ...ROW,
+      baseUrl: "https://router.example/v1",
+      meta: { routerPanel: { managementKeyVaultItemId: "mgmt-typed-by-operator" } },
+    };
+    for (const [row, pluginId] of [
+      [customers, "player-one-cloud"], // linked on Admin → Accounts with the operator's own key
+      [{ ...ROW, meta: undefined }, "player-one-cloud"], // no management key linked at all
+      [ROW, "another-extension"], // set up by a different extension
+    ] as const) {
+      expect(
+        await disconnectRouterAsOperatorFor(pluginId, undefined, {
+          getProvider: () => row,
+          ownsItem,
+          disconnectGate: gate,
+          removeProvider,
+        }),
+      ).toMatchObject({ ok: false, code: "not_owner" });
+    }
+    expect(
+      await disconnectRouterAsOperatorFor("player-one-cloud", undefined, {
+        getProvider: () => ROW,
+        ownsItem: async () => "unavailable",
+        disconnectGate: gate,
+        removeProvider,
+      }),
+    ).toMatchObject({ ok: false, code: "unavailable" });
+    expect(gate).not.toHaveBeenCalled();
     expect(removeProvider).not.toHaveBeenCalled();
   });
 });

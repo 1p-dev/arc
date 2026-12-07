@@ -24,8 +24,8 @@ import type {
   HostAppsOperatorBridge,
 } from "../plugins/host-apps-bridge.js";
 import { operatorExtensionCallerId } from "../plugins/operator-callers.js";
-import { deleteOperatorSecret, generateOperatorSecret } from "../vault/operator-secrets.js";
-import { isCliProxyProviderRecord } from "./router-panel/config.js";
+import { deleteOperatorSecret, generateOperatorSecret, isOperatorSecretOwnedBy } from "../vault/operator-secrets.js";
+import { isCliProxyProviderRecord, readRouterPanelMeta } from "./router-panel/config.js";
 import { disconnectGate } from "./server-methods/disconnect-references.js";
 import { removeProviderAfterGates } from "./server-methods/providers.js";
 
@@ -37,6 +37,7 @@ export type HostAppsOperatorDeps = {
   disconnectGate?: typeof disconnectGate;
   removeProvider?: typeof removeProviderAfterGates;
   getProvider?: typeof getProvider;
+  ownsItem?: (pluginId: string, itemId: string) => Promise<boolean | "unavailable">;
 };
 
 function operatorOnly(): HostAppOperatorRefusal<"operator_only"> {
@@ -53,7 +54,10 @@ function unavailable(what: string, error: unknown): HostAppOperatorRefusal<HostA
 /**
  * `disconnectRouterAsOperator`: `providers.delete` on a CLIProxyAPI row, through the same removal. Its references
  * gate is acknowledged with the list it has just read (the customer's tick is the consent, Plan Owner 7 Dec 2026).
- * It runs in process because the RPC refuses a linked router to anything but an operator admin connection.
+ * It runs in process because the RPC refuses a linked router to anything but an operator admin connection, so it
+ * keeps its own rule in that gate's place: only a row whose linked management key is an item this extension made
+ * (`generateOperatorSecret`) is removed. A router the customer set up or linked themselves answers `not_owner`
+ * (review P1-1, #1052; section 03: Arc never touches a router the customer set up).
  */
 export async function disconnectRouterAsOperatorFor(
   pluginId: string,
@@ -70,6 +74,18 @@ export async function disconnectRouterAsOperatorFor(
   }
   if (!isCliProxyProviderRecord(existing)) {
     return { ok: false, code: "not_router", message: `"${provider}" is not a CLIProxyAPI router connection.` };
+  }
+  const linkedKey = readRouterPanelMeta(existing.meta)?.managementKeyVaultItemId;
+  const owned = linkedKey ? await (deps.ownsItem ?? isOperatorSecretOwnedBy)(pluginId, linkedKey) : false;
+  if (owned === "unavailable") {
+    return { ok: false, code: "unavailable", message: "The Vault could not be read to check who set up this router." };
+  }
+  if (!owned) {
+    return {
+      ok: false,
+      code: "not_owner",
+      message: `"${provider}" is not a router this extension set up (its management key is not one it made); nothing was removed.`,
+    };
   }
   const gateOf = deps.disconnectGate ?? disconnectGate;
   let gate = await gateOf(provider, undefined);

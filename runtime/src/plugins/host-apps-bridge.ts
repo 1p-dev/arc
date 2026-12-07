@@ -191,7 +191,7 @@ export type HostAppRouterDisconnectResult =
       vaultCleanupPending: boolean;
       routerClientKeyLeftovers?: { label: string; message: string }[];
     }
-  | HostAppOperatorRefusal<HostAppOperatorCommonCode | "not_router">;
+  | HostAppOperatorRefusal<HostAppOperatorCommonCode | "not_router" | "not_owner">;
 
 export type HostAppSecretGenerateParams = {
   name: string;
