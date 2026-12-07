@@ -30,6 +30,7 @@ import { lookupContextTokens } from "../context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../defaults.js";
 import { resolveProviderDisplay } from "../providers/provider-display.js";
 import { formatRouterDegradationNotices, getCachedRouterCapabilities } from "../providers/router-capabilities.js";
+import { currentTurnUseScope, effectiveTurnUseContext } from "../turn-use-scope.js";
 import { readAccountUsage } from "./account-usage-load.js";
 import {
   automaticRoutingStatus,
@@ -39,7 +40,6 @@ import {
 import { billingWords } from "./routing-row-words.js";
 import { getResolvedSessionEffort } from "./session-effort.js";
 import { readWhoamiServedBy } from "./whoami-served-by.js";
-import { currentTurnUseScope, effectiveTurnUseContext } from "../turn-use-scope.js";
 
 const NOOP_LOG = { info: () => {}, warn: () => {}, error: () => {} };
 

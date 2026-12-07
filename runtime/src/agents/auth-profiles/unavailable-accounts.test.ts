@@ -9,8 +9,8 @@ import {
   clearVirtualAccountAdaptersForTests,
   registerVirtualAccountAdapter,
 } from "../providers/virtual-account-adapter.js";
-import type { AuthProfileStore, VirtualAccountCredential } from "./types.js";
 import { runInTurnUseScope } from "../turn-use-scope.js";
+import type { AuthProfileStore, VirtualAccountCredential } from "./types.js";
 import { describeUnavailableAccounts } from "./unavailable-accounts.js";
 
 // 2023-11-14 22:13:20 UTC. Every reader below is given this clock, so the fixture cannot expire.
