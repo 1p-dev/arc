@@ -337,6 +337,7 @@ async function replyToAcceptedMessage(
     ctx: finalized,
     cfg,
     sessionKey,
+    sessionCtx,
     trigger: opts?.isSentry ? "heartbeat" : "user",
   });
   await runInTurnUseScope(preRunTurn, () =>

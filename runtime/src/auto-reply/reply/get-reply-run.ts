@@ -48,7 +48,7 @@ import type { InlineDirectives } from "./directive-handling.js";
 import { buildGroupChatContext, buildGroupIntro } from "./groups.js";
 import { buildInboundMetaSystemPrompt, buildInboundUserContextPrefix } from "./inbound-meta.js";
 import type { createModelSelectionState } from "./model-selection.js";
-import { resolveOriginMessageProvider } from "./origin-routing.js";
+import { messageOriginFacts } from "./inbound-turn-use.js";
 import { resolveQueueSettings } from "./queue/settings.js";
 import { drainSystemEventsEntry } from "./session-system-events.js";
 import { resolveTypingMode } from "./typing-mode.js";
@@ -523,13 +523,8 @@ export async function runPreparedReply(
       agentDir,
       sessionId: sessionIdFinal,
       sessionKey,
-      messageProvider: resolveOriginMessageProvider({
-        originatingChannel: ctx.OriginatingChannel ?? sessionCtx.OriginatingChannel,
-        // Prefer Provider over Surface for fallback channel identity.
-        // Surface can carry relayed metadata (for example "webchat") while Provider
-        // still reflects the active channel that should own tool routing.
-        provider: ctx.Provider ?? ctx.Surface ?? sessionCtx.Provider,
-      }),
+      // The message's channel, by the one expression what runs before the run reads it by too (T-1207).
+      messageProvider: messageOriginFacts(ctx, sessionCtx).messageProvider,
       agentAccountId: sessionCtx.AccountId,
       groupId: resolveGroupSessionKey(sessionCtx)?.id ?? undefined,
       groupChannel: sessionCtx.GroupChannel?.trim() ?? sessionCtx.GroupSubject?.trim(),
@@ -603,7 +598,7 @@ export async function runPreparedReply(
         sessionCtx.ReplyToId ??
         sessionCtx.ReplyToBody,
       ),
-      inputProvenance: ctx.InputProvenance ?? sessionCtx.InputProvenance,
+      inputProvenance: messageOriginFacts(ctx, sessionCtx).inputProvenance,
       extraSystemPrompt: extraSystemPromptParts.join("\n\n") || undefined,
       ...(isReasoningTagProvider(provider) ? { enforceFinalTag: true } : {}),
     },
