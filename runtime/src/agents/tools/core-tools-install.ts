@@ -144,6 +144,7 @@ import { createProvidersInfoTool, createWhoamiTool } from "../../agents/tools/wh
 import {
   createImportApplyTool,
   createImportArchiveTool,
+  createImportCancelTool,
   createImportConversationsTool,
   createImportPlanTool,
 } from "../../backup/agent-tools/import-tools.js";
@@ -855,6 +856,7 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx) => createImportArchiveTool(importContext(ctx)));
   api.registerTool(() => createImportPlanTool());
   api.registerTool((ctx) => createImportApplyTool(importContext(ctx)));
+  api.registerTool((ctx) => createImportCancelTool(importContext(ctx)));
   api.registerTool(() => createMemorySystemSleepTriggerTool());
   api.registerTool(() => createMemorySystemDeleteTool());
   api.registerTool(() => createMemorySystemUpdateAccessTool());

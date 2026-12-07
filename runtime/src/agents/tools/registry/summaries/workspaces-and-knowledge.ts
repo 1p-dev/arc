@@ -115,9 +115,11 @@ export const WORKSPACE_AND_KNOWLEDGE_SUMMARIES: Readonly<Record<string, string>>
   import_archive:
     "Owner only: stages and previews a backup archive the Backups page exported, from its parts in a workspace. Load the import-export skill first.",
   import_plan:
-    "Owner only: shows what applying an import would do (added, replaced, kept, skipped, projects created) and its warnings. Changes nothing.",
+    "Owner only: shows what applying an import would do (added, replaced, kept, skipped, projects created) and its warnings. Changes nothing. An agent's import always merges: this instance's own settings are never applied.",
   import_apply:
     "Owner only: applies a planned import after the operator presses Import on the confirm card it hands out; show that card with ui_show as given.",
+  import_cancel:
+    "Owner only: discards a staged import that will not be applied, deleting its uploaded parts and extracted copy; its record stays as cancelled.",
   backup_status:
     "Owner only, main only: reads this instance's backups, imports, restores and audit trail with links to the exact pages. Read-only; starting a backup, a move or a restore stays with the operator in the UI.",
   sandbox_memory_search:
