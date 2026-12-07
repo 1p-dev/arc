@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { OUTSIDE_ANY_TURN } from "../agents/turn-use-scope.js";
 import { createManagedTempDir } from "./managed-temp.js";
 import { isAtLeast, parseSemver } from "./runtime-guard.js";
 import { satisfiesSemverRange } from "./semver-range.js";
@@ -263,11 +264,15 @@ export async function resolveClawHubAuthToken(): Promise<string | undefined> {
   const vaultCutover = hasVaultCutoverForProvider(authStore, "clawhub");
   try {
     return (
-      await resolveApiKeyForProvider({
-        provider: "clawhub",
-        store: authStore,
-      })
-    ).apiKey;
+      // The skills store's own token, for no turn (T-1207).
+      (
+        await resolveApiKeyForProvider({
+          provider: "clawhub",
+          store: authStore,
+          turnContext: OUTSIDE_ANY_TURN,
+        })
+      ).apiKey
+    );
   } catch (error) {
     if (vaultCutover) {
       throw error;

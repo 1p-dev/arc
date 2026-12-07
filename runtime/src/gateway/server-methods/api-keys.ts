@@ -148,6 +148,7 @@ const LISTED_ENDPOINTS = PROTOCOL_PROXY_ENDPOINTS.filter((endpoint) => endpoint.
 async function countEndpointModels(): Promise<Map<ProtocolProxyId, number>> {
   const counts = new Map<ProtocolProxyId, number>(LISTED_ENDPOINTS.map((endpoint) => [endpoint.id, 0]));
   try {
+    // The API keys page lists what the endpoint serves, the operator's own screen: for no turn (T-1207).
     const models = await listProtocolProxyModels(loadConfig());
     for (const endpoint of LISTED_ENDPOINTS) {
       counts.set(

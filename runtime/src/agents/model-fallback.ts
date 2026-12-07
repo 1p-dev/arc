@@ -38,7 +38,11 @@ import {
   resolveAuthProfileOrder,
   resolveAuthProfileOrderForUse,
 } from "./auth-profiles.js";
-import { accountUseRefusalMessage, everyAccountOffInArc } from "./auth-profiles/account-use-refusal.js";
+import {
+  accountUseRefusalMessage,
+  everyAccountOffInArc,
+  firstTurnRefusalOf,
+} from "./auth-profiles/account-use-refusal.js";
 import {
   evaluateStoredCredentialEligibility,
   isManagedInfrastructureCredential,
@@ -1720,16 +1724,23 @@ export async function runWithModelFallback<T>(params: {
         (candidateAllowedProfiles !== undefined || hasHardPoolFence || poolFenced || offForTurn) &&
         profileIds.length === 0
       ) {
-        const error = offForTurn
-          ? `Every account for ${candidate.provider}/${candidate.model} is switched off for this kind of turn (unattended work or other people's use)`
+        // Refused for this kind of turn (T-1207): one switch named, on the account it refuses, and classed as no account
+        // can serve (as Use in Arc off is), never as an auth failure.
+        const turnRefusal = offForTurn
+          ? firstTurnRefusalOf(authStore, listProfilesForProvider(authStore, candidate.provider), params.turnContext)
+          : undefined;
+        const error = turnRefusal
+          ? accountUseRefusalMessage(authStore, turnRefusal.profileId, turnRefusal.refusal)
           : hasHardPoolFence || poolFenced
             ? `No eligible account in pool "${params.poolId ?? "default"}" for ${candidate.provider}/${candidate.model}`
             : `No eligible account in the allowed payer set for ${candidate.provider}/${candidate.model}`;
+        const skipReason = turnRefusal ? ("no_usable_account" as const) : ("auth" as const);
         attempts.push({
           provider: candidate.provider,
           model: candidate.model,
           error,
-          reason: "auth",
+          reason: skipReason,
+          ...(turnRefusal ? { code: turnRefusal.refusal } : {}),
         });
         logModelFallbackDecision({
           decision: "skip_candidate",
@@ -1739,7 +1750,7 @@ export async function runWithModelFallback<T>(params: {
           candidate,
           attempt: i + 1,
           total: candidates.length,
-          reason: "auth",
+          reason: skipReason,
           error,
           nextCandidate: candidates[i + 1],
           isPrimary,

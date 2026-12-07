@@ -25,6 +25,8 @@ import type { AnyAgentTool } from "../agents/tools/common.js";
 import { allowlistFromConfig } from "../agents/tools/policy/allowlist.js";
 import type { OperatorDeviceTurn } from "../agents/tools/policy/operator-devices.js";
 import { operatorToolsGrantedInRun } from "../agents/tools/policy/operator-tool-grant.js";
+import { readHeldRunTurnUseContext } from "../agents/turn-origin.js";
+import { runInTurnUseScope } from "../agents/turn-use-scope.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { logWarn } from "../logger.js";
 import { dropToolsTakingOperatorNames } from "../plugins/operator-extensions/tool-names.js";
@@ -162,8 +164,16 @@ function sandboxRefusal(toolName: string): AgentToolDoorRefusal {
   return refusal(403, "sandbox_boundary", `Tool '${toolName}' is not reachable from a sandboxed agent`);
 }
 
-/** Opens the door for one session: its guards, then its tools. */
+/**
+ * Opens the door for one session: its guards, then its tools. A tool factory that asks whether its provider serves
+ * (firecrawl, tavily) asks it for the turn the door's run holds (T-1207), else for an unknown turn.
+ */
 export function openAgentToolDoor(input: AgentToolDoorInput): AgentToolDoor {
+  const turn = readHeldRunTurnUseContext(input.turn?.runId);
+  return turn ? runInTurnUseScope(turn, () => openDoorInTurn(input)) : openDoorInTurn(input);
+}
+
+function openDoorInTurn(input: AgentToolDoorInput): AgentToolDoor {
   const { cfg, sessionKey, toolName } = input;
   const policy = resolveEffectiveToolPolicy({ config: cfg, sessionKey });
   const { agentId } = policy;

@@ -20,6 +20,7 @@ import { resolveProviderResponsesForward } from "../plugins/provider-runtime.js"
 import type { ProviderResponsesForward } from "../plugins/types.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { resolveHarnessCaller } from "./harness-pool/caller.js";
+import { proxyRequestTurnUseContext } from "./harness-pool/key-turn-context.js";
 import { qualifyHarnessModel } from "./harness-pool/model-id.js";
 import { openHarnessPool, type HarnessPool } from "./harness-pool/pool.js";
 import { resolveHarnessRequestModel } from "./harness-pool/request-model.js";
@@ -689,8 +690,10 @@ export async function handleProtocolProxyModelsRequest(
   opts: Pick<RawOpenAiOptions, "cfg"> & { apiKey?: { id?: string } },
 ): Promise<void> {
   // A harness session's key is listed the providers kept to harnesses (GitHub Copilot) too; any other key is not.
+  const caller = resolveHarnessCaller(opts.apiKey?.id);
   const models = await listProtocolProxyModels(opts.cfg, {
-    harness: resolveHarnessCaller(opts.apiKey?.id)?.harness !== undefined,
+    harness: caller?.harness !== undefined,
+    turnContext: proxyRequestTurnUseContext(opts.apiKey?.id, caller),
   });
   sendJson(res, 200, {
     object: "list",
@@ -732,7 +735,10 @@ export async function handleProtocolProxyChatRequest(
       keyId: opts.apiKey?.id,
       cfg: opts.cfg,
       resolve: async (request) =>
-        await resolveRequestModel(request, opts.cfg, undefined, { harness: caller?.harness !== undefined }),
+        await resolveRequestModel(request, opts.cfg, undefined, {
+          harness: caller?.harness !== undefined,
+          turnContext: proxyRequestTurnUseContext(opts.apiKey?.id, caller),
+        }),
     });
     // A harness's key is served from its harness's own list of accounts, holding its session/conversation pin, and falls
     // along its routing profile when no account there can serve the asked model now (`harness-pool/translated.ts`).
@@ -747,7 +753,10 @@ export async function handleProtocolProxyChatRequest(
         servingPool = chosen;
       },
       resolveModel: async (ref) =>
-        await resolveRequestModel({ model: ref }, opts.cfg, undefined, { harness: caller?.harness !== undefined }),
+        await resolveRequestModel({ model: ref }, opts.cfg, undefined, {
+          harness: caller?.harness !== undefined,
+          turnContext: proxyRequestTurnUseContext(opts.apiKey?.id, caller),
+        }),
     });
     assertRequestOpen(abort.signal);
     const parsed = parseChatRequest(body, resolved);
@@ -1042,7 +1051,10 @@ export async function handleProtocolProxyResponsesRequest(
       keyId: opts.apiKey?.id,
       cfg: opts.cfg,
       resolve: async (request) =>
-        await resolveRequestModel(request, opts.cfg, keeps, { harness: caller?.harness !== undefined }),
+        await resolveRequestModel(request, opts.cfg, keeps, {
+          harness: caller?.harness !== undefined,
+          turnContext: proxyRequestTurnUseContext(opts.apiKey?.id, caller),
+        }),
     });
     assertRequestOpen(abort.signal);
     // A provider whose upstream speaks this wire itself says so, and the request goes upstream as the caller wrote it.
@@ -1095,7 +1107,10 @@ export async function handleProtocolProxyResponsesRequest(
         servingPool = chosen;
       },
       resolveModel: async (ref) =>
-        await resolveRequestModel({ model: ref }, opts.cfg, undefined, { harness: caller?.harness !== undefined }),
+        await resolveRequestModel({ model: ref }, opts.cfg, undefined, {
+          harness: caller?.harness !== undefined,
+          turnContext: proxyRequestTurnUseContext(opts.apiKey?.id, caller),
+        }),
     });
     const parsed = parseResponsesRequest(body, resolved);
     announceDropped(res, [...parsed.dropped].toSorted(), "responses", resolved.id);

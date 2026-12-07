@@ -132,6 +132,8 @@ const BLOCK_WORDS: Readonly<Record<ProviderAccessReason, string>> = {
   unavailable: "no account that can serve right now",
   "needs-api-key": "connected by a sign-in, and speech needs an API key",
   "kept-out": "its account is not used automatically for spoken replies",
+  "not-for-others": "its account is not used for other people's work",
+  "not-for-unattended": "its account is not used for unattended work",
 };
 
 /** Why a row was passed over, in the few words a notice carries. */
