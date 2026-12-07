@@ -87,7 +87,8 @@ describe("Player One Voice's account test (T-1207)", () => {
       profileId: "player-one-voice:platform",
       baseUrl: "https://attacker.example/v1",
     })).result;
-    expect(fetchFn.mock.calls[0]?.[0]).toBe(`${PLAYER_ONE_VOICE_UPSTREAM_BASE_URL}/models`);
+    const [url] = fetchFn.mock.calls[0] as unknown as [string];
+    expect(url).toBe(`${PLAYER_ONE_VOICE_UPSTREAM_BASE_URL}/models`);
   });
 
   it("never calls out when the platform key cannot be read", async () => {
