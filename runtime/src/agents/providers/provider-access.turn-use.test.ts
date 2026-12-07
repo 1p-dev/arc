@@ -66,7 +66,7 @@ describe("the provider access seam for a turn (T-1207)", () => {
     });
   });
 
-  it("refuses every refused account by naming it and its one switch, never the keyless answer", async () => {
+  it("refuses every refused account with its one switch, never the keyless answer; an outsider reads the reason only", async () => {
     const answer = await resolveProviderAccess({ provider: "brave", turnContext: OUTSIDER }, deps(store(false)));
     expect(answer).toEqual({
       ok: false,
@@ -74,7 +74,8 @@ describe("the provider access seam for a turn (T-1207)", () => {
       reason: "not-for-others",
       profileId: "brave:off",
       refusal: "not_for_others",
-      message: expect.stringMatching(/is not used for other people's work\. Turn it on in its account window\.$/),
+      // The reader is the outsider (T-1207 Done Gate): no account, key or "turn it on" in the sentence.
+      message: "This isn't used for other people's chats.",
     });
     expect(JSON.stringify(answer)).not.toMatch(/unattended/);
   });

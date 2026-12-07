@@ -378,7 +378,7 @@ export async function resolveApiKeyForProvider(params: {
     // With the turn's context, the switches for unattended work and other people's use answer too (step 7).
     const useRefusal = explicitCred ? accountUseRefusal(store, profileId, turnContext) : undefined;
     if (useRefusal) {
-      throw new FailoverError(accountUseRefusalMessage(store, profileId, useRefusal), {
+      throw new FailoverError(accountUseRefusalMessage(store, profileId, useRefusal, turnContext), {
         reason: "no_usable_account",
         code: useRefusal,
         provider,
@@ -488,7 +488,7 @@ export async function resolveApiKeyForProvider(params: {
   });
   // "Only when you pick it" is never a fallback (T-1207): refused before any key, with the plain reason.
   if (onlyWhenPicked) {
-    throw new FailoverError(onlyWhenPickedMessage(store, onlyWhenPicked), {
+    throw new FailoverError(onlyWhenPickedMessage(store, onlyWhenPicked, turnContext), {
       reason: "no_usable_account",
       code: onlyWhenPicked.code,
       provider,
@@ -507,13 +507,16 @@ export async function resolveApiKeyForProvider(params: {
       turnContext,
     );
     if (turnRefused) {
-      throw new FailoverError(accountUseRefusalMessage(store, turnRefused.profileId, turnRefused.refusal), {
-        reason: "no_usable_account",
-        code: turnRefused.refusal,
-        provider,
-        profileId: turnRefused.profileId,
-        ...(params.modelId ? { model: params.modelId } : {}),
-      });
+      throw new FailoverError(
+        accountUseRefusalMessage(store, turnRefused.profileId, turnRefused.refusal, turnContext),
+        {
+          reason: "no_usable_account",
+          code: turnRefused.refusal,
+          provider,
+          profileId: turnRefused.profileId,
+          ...(params.modelId ? { model: params.modelId } : {}),
+        },
+      );
     }
   }
   const nonServing =

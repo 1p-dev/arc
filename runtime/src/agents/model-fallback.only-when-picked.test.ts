@@ -11,6 +11,7 @@ import { resolveApiKeyForProvider } from "./model-auth.js";
 import { presentTerminalModelFailure } from "./model-fallback-failure.js";
 import { runWithModelFallback } from "./model-fallback.js";
 import { makeModelFallbackCfg, resetModelFallbackFixture } from "./test-helpers/model-fallback-config-fixture.js";
+import { runInTurnUseScope } from "./turn-use-scope.js";
 
 // T-1207, Frank 7 Dec 12:55: "when i used xai subscription, it shouldnt have fallen back to xai api - because that is
 // set to 'not automatically' right? i would assume that includes as a fallback". An account that is "only when you
@@ -66,6 +67,7 @@ async function walk(
   model: string,
   run: (provider: string, model: string) => Promise<string>,
   namedProfileId?: string,
+  turnContext: { outside: boolean; unattended: boolean } = { outside: false, unattended: false },
 ) {
   return withStateDirEnv("only-when-picked-", async ({ stateDir }) => {
     const agentDir = path.join(stateDir, "agent");
@@ -81,6 +83,8 @@ async function walk(
       agentDir,
       pickedModel: true,
       ...(namedProfileId ? { namedProfileId } : {}),
+      // Frank's own chat by default: the refusal names his accounts and where to pick (an outsider: the reason only).
+      turnContext,
       run,
     });
   });
@@ -117,6 +121,22 @@ describe("a model pick never falls back to an account that is only when picked (
     expect(failure?.presentation?.message).toContain("only when you pick it");
     expect(`${failure?.presentation?.title} ${failure?.presentation?.message}`).not.toMatch(/reconnect|credentials/i);
     expect(failure?.status).not.toBe(401);
+  });
+
+  // T-1207 Done Gate: the failure card is the reply an outsider's chat gets (agent-runner-execution's final payload).
+  // Theirs is the plain failure: no kept-out key sentence, no /model pick, no account label, no Used for panel.
+  it("an outsider's card is the plain failure; Frank's keeps the key that could answer and where to pick it", async () => {
+    const failed = (turnContext?: { outside: boolean; unattended: boolean }) =>
+      walk(franksStore(), "xai", MODEL, async () => "served", undefined, turnContext).then(
+        () => undefined,
+        (error: unknown) => error as { presentation?: { title: string; message: string } },
+      );
+    const outsiders = await failed({ outside: true, unattended: false });
+    const text = `${outsiders?.presentation?.title} ${outsiders?.presentation?.message}`;
+    expect(outsiders?.presentation).toBeDefined();
+    expect(text).not.toMatch(/\/model|xAI \(|API key|Used for|Admin|could answer now|pick/);
+    const franks = await failed();
+    expect(franks?.presentation?.message).toMatch(/could answer now.*\/model .*Used for panel/s);
   });
 
   it("the same words for a refusal by Other people's use (Dev check step 08)", () => {
@@ -173,9 +193,16 @@ describe("a model pick never falls back to an account that is only when picked (
       },
       accountPlace: { "anthropic:me": "not_routable", "anthropic:work": "routable" },
     };
-    const choice = chooseActiveCliProfile({ harness: "claude", provider: "anthropic", store });
+    // The operator's own harness turn: the refusal names the accounts and where to pick (T-1207).
+    const choice = runInTurnUseScope({ outside: false, unattended: false }, () =>
+      chooseActiveCliProfile({ harness: "claude", provider: "anthropic", store }),
+    );
     expect(choice.profileId).toBeUndefined();
     expect(choice.refusal).toContain("only when you pick it");
+    // With no turn at all (unknown, judged outside), the reason only: no labels, picker or Used for panel.
+    expect(chooseActiveCliProfile({ harness: "claude", provider: "anthropic", store }).refusal).toBe(
+      "This model isn't used automatically in this chat.",
+    );
     expect(choice.refusal).not.toContain("anthropic:");
     // With the sign-in placed, it serves the harness as before.
     const placed = chooseActiveCliProfile({

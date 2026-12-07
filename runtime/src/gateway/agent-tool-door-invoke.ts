@@ -7,6 +7,7 @@ import { readHeldRunTurnUseContext } from "../agents/turn-origin.js";
 import { runInTurnUseScope } from "../agents/turn-use-scope.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { logWarn } from "../logger.js";
+import type { TurnUseContext } from "../sessions/turn-use-context.js";
 import type { AgentToolDoorRefusal } from "./agent-tool-door.js";
 
 /**
@@ -30,6 +31,8 @@ export type AgentToolDoorCall = {
   toolCallId: string;
   /** The run the call acts in, for the before-tool-call hook (the MCP door's current ACP turn). */
   runId?: string;
+  /** The turn the session holds when no run is held here (the MCP door's `sessionTurnUseContext`, T-1207). */
+  useContext?: TurnUseContext;
   /**
    * Answer a deliberate refusal the tool throws (`PlatformRefusalError`) by
    * its own sentence, as a 403, rather than as a fault. The MCP door sets it;
@@ -125,7 +128,7 @@ export async function invokeAgentDoorTool(call: AgentToolDoorCall): Promise<Agen
   // A tool called through the door is outside the run's own async chain: it acts in the turn its run holds (a coding
   // harness's ACP turn), so a key it asks for is judged by that turn (agents/turn-use-scope.ts, T-1207). With no run
   // held, it is judged an unknown turn at the key doors.
-  const turn = readHeldRunTurnUseContext(call.runId);
+  const turn = readHeldRunTurnUseContext(call.runId) ?? call.useContext;
   return turn ? runInTurnUseScope(turn, () => invokeInTurn(call)) : invokeInTurn(call);
 }
 
