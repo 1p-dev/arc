@@ -17,6 +17,9 @@
 //     hand-made archive meets the refusal, and it would otherwise write
 //     credentials of its author's choosing into live rows.
 
+import { getMemorySystem } from "../../knowledge/memory-systems.js";
+import { getOrchestrationDb, sqlParams } from "../../player-one-db/orchestration-store.js";
+import { getProject, listProjects } from "../../projects/store.js";
 import { getApplier } from "../apply.js";
 import {
   INSTANCE_ENTITY_TYPE,
@@ -29,9 +32,6 @@ import { importStagingDir, isImportEncrypted, readMasterManifest } from "../impo
 import type { EntityDiff } from "../import-types.js";
 import { isMasterManifestV2 } from "../manifest.js";
 import { getImport } from "../registry.js";
-import { getMemorySystem } from "../../knowledge/memory-systems.js";
-import { getOrchestrationDb, sqlParams } from "../../player-one-db/orchestration-store.js";
-import { getProject, listProjects } from "../../projects/store.js";
 import { codePointsOf, countsByKind, quoted, type ImportOrganisation, type KindCounts } from "./import-confirm-card.js";
 
 export type AgentResolutionInput = {
@@ -109,17 +109,26 @@ function checkedProjectNames(
       refuse(`projectNames names ${quoted(sourceProjectId) || "a project"}, which the backup does not hold.`);
     }
     if (sourceProjectId in projectIdMap) {
-      refuse(`projectNames and projectIdMap both name ${quoted(sourceProjectId)}: it goes into a project here or becomes a new one, not both.`);
+      refuse(
+        `projectNames and projectIdMap both name ${quoted(sourceProjectId)}: it goes into a project here or becomes a new one, not both.`,
+      );
     }
     const name = typeof raw === "string" ? raw.trim() : "";
-    if (!name || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name) || codePointsOf(name).length > MAX_NEW_PROJECT_NAME || !quoted(name)) {
+    if (
+      !name ||
+      /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name) ||
+      codePointsOf(name).length > MAX_NEW_PROJECT_NAME ||
+      !quoted(name)
+    ) {
       refuse(
         `The new name for ${quoted(sourceProjectId)} must be 1 to ${MAX_NEW_PROJECT_NAME} printable characters on one line, with letters or numbers.`,
       );
     }
     const key = nameKey(name);
     if (live.has(key)) {
-      refuse(`A project named ${quoted(name)} is already here: choose another name, or put it into that project with projectIdMap.`);
+      refuse(
+        `A project named ${quoted(name)} is already here: choose another name, or put it into that project with projectIdMap.`,
+      );
     }
     if (taken.has(key)) {
       refuse(`Two new projects would both be named ${quoted(name)}.`);
@@ -333,9 +342,9 @@ function liveNameOf(kind: string, targetId: string): string | null {
     const space = getMemorySystem(targetId);
     return space ? (space.title ?? space.slug) : null;
   }
-  const row = getOrchestrationDb().prepare("SELECT name FROM workspaces WHERE id = ?").get(...sqlParams(targetId)) as
-    | { name: string }
-    | undefined;
+  const row = getOrchestrationDb()
+    .prepare("SELECT name FROM workspaces WHERE id = ?")
+    .get(...sqlParams(targetId)) as { name: string } | undefined;
   return row?.name ?? null;
 }
 
@@ -351,7 +360,9 @@ export function organisationOf(params: {
 }): ImportOrganisation {
   const { planned, resolution, diff, projects } = params;
   const nameOf = new Map(diff.map((entity) => [`${entity.type}:${entity.id}`, entity.name]));
-  const plannedKinds = new Set(planned.operations.map((entity) => entity.sourceKey.slice(0, entity.sourceKey.indexOf(":"))));
+  const plannedKinds = new Set(
+    planned.operations.map((entity) => entity.sourceKey.slice(0, entity.sourceKey.indexOf(":"))),
+  );
   return {
     projects: planned.projects.map((project) => {
       const from = projects.get(project.sourceProjectId) ?? project.sourceProjectId;

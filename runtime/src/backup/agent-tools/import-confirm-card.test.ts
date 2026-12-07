@@ -247,12 +247,16 @@ describe("the card names where things go and the clash rules", () => {
     expect(summary).toContain(
       "Projects: \u201COld work\u201D into \u201CWork\u201D; \u201CSide\u201D as a new project \u201CSide host.example.com\u201D.",
     );
-    expect(summary).toContain("Items already here: kept, except Memory Spaces replaced; chats already here are always kept.");
+    expect(summary).toContain(
+      "Items already here: kept, except Memory Spaces replaced; chats already here are always kept.",
+    );
     expect(summary).toContain(
       "Replaced with the backup's: Memory Space \u201CNotes\u201D (the backup's \u201COld notes\u201D).",
     );
     expect(summary).toContain("Left out: the backup's own instance settings; scheduled tasks.");
-    expect(summary.endsWith("**Includes secrets**: connected accounts, keys and vault items are written too.")).toBe(true);
+    expect(summary.endsWith("**Includes secrets**: connected accounts, keys and vault items are written too.")).toBe(
+      true,
+    );
   });
 
   it("never says a chat is replaced, even when everything else is", () => {
@@ -265,7 +269,8 @@ describe("the card names where things go and the clash rules", () => {
   });
 
   it("changes when any choice changes", () => {
-    const card = (change: Partial<ImportOrganisation>) => importConfirmCard({ ...base, organisation: { ...organisation, ...change } }).summary;
+    const card = (change: Partial<ImportOrganisation>) =>
+      importConfirmCard({ ...base, organisation: { ...organisation, ...change } }).summary;
     const plain = card({});
     expect(card({ projects: [{ from: "Old work", to: "Other", isNew: false }] })).not.toBe(plain);
     expect(card({ projects: [{ from: "Old work", to: "Work", isNew: true }] })).not.toBe(plain);

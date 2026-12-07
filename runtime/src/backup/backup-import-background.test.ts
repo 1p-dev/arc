@@ -1188,7 +1188,10 @@ describe("an agent organises an import on arrival", () => {
 
   it("takes a rule per kind over the default, and keeps every chat", async () => {
     const id = await previewed({ inUse: true });
-    const planned = planWithLiveDependencies(id, { collisions: "skip", collisionsByType: { " ScheduledTask": "overwrite" } });
+    const planned = planWithLiveDependencies(id, {
+      collisions: "skip",
+      collisionsByType: { " ScheduledTask": "overwrite" },
+    });
     expect(planned.resolution.collisionExceptions).toEqual({ "scheduledTask:task-1": "overwrite" });
     expect(planned.organisation.clash).toEqual({ byDefault: "skip", byKind: { scheduledTask: "overwrite" } });
   });
@@ -1197,9 +1200,10 @@ describe("an agent organises an import on arrival", () => {
     const id = await previewed({ inUse: true });
     for (const kind of ["chat", " Chat", "CHAT"]) {
       // The fixture holds no chat, yet the rule is refused before the kind is looked up.
-      expect(refusalOf(() => planWithLiveDependencies(id, { collisionsByType: { [kind]: "overwrite" } }))?.code, kind).toBe(
-        "invalid_choice",
-      );
+      expect(
+        refusalOf(() => planWithLiveDependencies(id, { collisionsByType: { [kind]: "overwrite" } }))?.code,
+        kind,
+      ).toBe("invalid_choice");
     }
     expect(refusalOf(() => planWithLiveDependencies(id, { collisionsByType: { Instance: "skip" } }))?.code).toBe(
       "instance_not_applied",
@@ -1207,9 +1211,9 @@ describe("an agent organises an import on arrival", () => {
     expect(refusalOf(() => planWithLiveDependencies(id, { collisionsByType: { widget: "skip" } }))?.code).toBe(
       "invalid_choice",
     );
-    expect(refusalOf(() => planWithLiveDependencies(id, { collisionsByType: { scheduledTask: "replace" } }))?.code).toBe(
-      "invalid_choice",
-    );
+    expect(
+      refusalOf(() => planWithLiveDependencies(id, { collisionsByType: { scheduledTask: "replace" } }))?.code,
+    ).toBe("invalid_choice");
   });
 
   it("names a new project only for one the backup holds, with a printable name no project here or new one has", async () => {

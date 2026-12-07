@@ -68,7 +68,12 @@ export function quoted(name: string): string {
     .replace(/\s+/gu, " ")
     .trim();
   const points = codePointsOf(plain);
-  return points.length > CARD_NAME_LIMIT ? `${points.slice(0, CARD_NAME_LIMIT - 1).join("").trimEnd()}…` : plain;
+  return points.length > CARD_NAME_LIMIT
+    ? `${points
+        .slice(0, CARD_NAME_LIMIT - 1)
+        .join("")
+        .trimEnd()}…`
+    : plain;
 }
 
 /** A text's code points, so a cut never splits a character in two. */
@@ -104,7 +109,9 @@ function organisationLines(organisation: ImportOrganisation): string[] {
   const lines: string[] = [];
   if (organisation.projects.length > 0) {
     const entries = organisation.projects.map((project) =>
-      project.isNew ? `${q(project.from)} as a new project ${q(project.to)}` : `${q(project.from)} into ${q(project.to)}`,
+      project.isNew
+        ? `${q(project.from)} as a new project ${q(project.to)}`
+        : `${q(project.from)} into ${q(project.to)}`,
     );
     lines.push(`Projects: ${capped(entries)}.`);
   }
