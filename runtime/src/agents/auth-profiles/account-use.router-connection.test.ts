@@ -1,5 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { withAccountUses } from "../../gateway/server-methods/onboard-account-use.js";
+import {
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+} from "../providers/virtual-account-adapter.js";
 import { accountUsableInArc, isRouterConnectionAccount } from "./account-use-refusal.js";
 import { accountUse, carriesAccountUseSwitch, setAccountUse } from "./account-use.js";
 import type { OnboardStatus } from "./onboard-status.js";
@@ -37,6 +41,28 @@ function store(extra: Partial<AuthProfileStore> = {}): AuthProfileStore {
 }
 
 describe("a router connection has no Use in Arc switch", () => {
+  beforeEach(() => {
+    clearVirtualAccountAdaptersForTests();
+    registerVirtualAccountAdapter({
+      id: "cliproxy",
+      listAccounts: async () => [],
+      nameAccounts: async () => ({ ok: true, results: [] }),
+      prepareRequest: () => null,
+      fetchAccountUsage: async () => ({ provider: "anthropic" as never, displayName: "Claude", windows: [] }),
+      classifyError: () => ({
+        kind: "upstream_error",
+        retryable: false,
+        reason: "err",
+        trace: { connectionProfileId: "cliproxy:default" },
+      }),
+      connectionHealth: () => ({ healthy: true }),
+    });
+  });
+
+  afterEach(() => {
+    clearVirtualAccountAdaptersForTests();
+  });
+
   it("is known by the copies that name it, and only it", () => {
     const held = store();
     expect(isRouterConnectionAccount(held, "cliproxy:default")).toBe(true);
