@@ -1693,6 +1693,19 @@ function fail(code: string, message: string) {
 }
 
 /**
+ * A row an operator extension owns (`ensureOperatorHostApp`, T-992c9b4b8aec) is that extension's alone: the `hosting`
+ * tool lists none and refuses every action on one, whatever the caller's workspace access (review P3-1, #1052).
+ */
+function operatorOwnedRefusal(mount: SiteMount | undefined) {
+  return mount?.operatorOwner
+    ? fail(
+        "operator_owned",
+        `This app is managed by the operator extension ${mount.operatorOwner}; it can't be read or changed from here.`,
+      )
+    : undefined;
+}
+
+/**
  * A hosted address has no gate but the unguessable id inside it: whoever holds
  * the link can fetch the page. Every result that hands an address back carries
  * this once, so the agent tells the operator what the link is before they pass
@@ -1863,6 +1876,9 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
             const items: unknown[] = [];
             let dirty = false;
             for (const [id, mount] of map) {
+              if (mount.operatorOwner) {
+                continue;
+              }
               // Permanent entries are exempt from TTL pruning.
               if (mount.expiresAt && mount.expiresAt < now && !mount.permanent) {
                 map.delete(id);
@@ -2060,6 +2076,10 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
             }
             const map = await loadMounts();
             const m = map.get(id);
+            const operatorOwned = operatorOwnedRefusal(m);
+            if (operatorOwned) {
+              return operatorOwned;
+            }
             if (!m) {
               return fail("not_found", `No mount with id: ${id}`);
             }
@@ -2093,6 +2113,10 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
             }
             const map = await loadMounts();
             const m = map.get(id);
+            const operatorOwned = operatorOwnedRefusal(m);
+            if (operatorOwned) {
+              return operatorOwned;
+            }
             if (!m) {
               return fail("not_found", `No mount with id: ${id}`);
             }
@@ -2115,6 +2139,10 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
             }
             const map = await loadMounts();
             const m = map.get(id);
+            const operatorOwned = operatorOwnedRefusal(m);
+            if (operatorOwned) {
+              return operatorOwned;
+            }
             if (!m || m.kind !== "app") {
               return fail("not_app", `Mount ${id} is not a managed app`);
             }
@@ -2138,6 +2166,10 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
             }
             const map = await loadMounts();
             const m = map.get(id);
+            const operatorOwned = operatorOwnedRefusal(m);
+            if (operatorOwned) {
+              return operatorOwned;
+            }
             if (!m) {
               return fail("not_found", `No mount with id: ${id}`);
             }
@@ -2162,6 +2194,10 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
             }
             const map = await loadMounts();
             const existing = map.get(id);
+            const operatorOwned = operatorOwnedRefusal(existing);
+            if (operatorOwned) {
+              return operatorOwned;
+            }
             if (existing) {
               try {
                 await requireWorkspaceBasePathAccess(

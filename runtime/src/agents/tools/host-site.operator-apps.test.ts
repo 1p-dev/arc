@@ -8,13 +8,26 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // taken over from another owner, and stopped before it is removed.
 
 const stopApp = vi.hoisted(() => vi.fn());
+const restartApp = vi.hoisted(() => vi.fn());
+const requireWorkspaceBasePathAccess = vi.hoisted(() => vi.fn());
+
+// Workspace access allows everything here, so only the explicit operator-owned refusal can stop the hosting tool.
+vi.mock("../../workspaces/access.js", () => ({
+  requireWorkspaceBasePathAccess: (...args: unknown[]) => requireWorkspaceBasePathAccess(...args),
+}));
+vi.mock("./host-app/player-one-admin-binding.js", () => ({
+  ensureStableBinding: vi.fn(),
+  releasePublicAllocation: vi.fn(),
+  describePublicUrl: vi.fn(() => ({ publicUrl: null })),
+  liveBindingsFor: vi.fn(async () => undefined),
+}));
 
 vi.mock("./host-app/supervisor.js", () => ({
   appLogs: vi.fn(),
   appRuntime: vi.fn(() => ({ running: false, awaitingRespawn: false })),
   defaultSpawn: vi.fn(),
   launchApp: vi.fn(),
-  restartApp: vi.fn(),
+  restartApp: (...args: unknown[]) => restartApp(...args),
   stopApp: (...args: unknown[]) => stopApp(...args),
 }));
 vi.mock("../../platform/player-one-admin/client.js", () => ({
@@ -26,7 +39,7 @@ vi.mock("../../gateway/loopback/subagent-backend.js", () => ({
   shouldFallbackToLoopbackSubagent: () => false,
 }));
 
-const { initHostSite, ensureOperatorHostApp, removeOperatorHostApp, __resetHostSiteStateForTests } =
+const { initHostSite, ensureOperatorHostApp, removeOperatorHostApp, createHostSiteTool, __resetHostSiteStateForTests } =
   await import("./host-site.js");
 const { shouldAutostart } = await import("./host-app/reconciler.js");
 
@@ -44,6 +57,9 @@ describe("operator extension host apps", () => {
     initHostSite(stateDir);
     stopApp.mockReset();
     stopApp.mockResolvedValue(undefined);
+    restartApp.mockReset();
+    requireWorkspaceBasePathAccess.mockReset();
+    requireWorkspaceBasePathAccess.mockResolvedValue({ workspace: { id: "ws-1", localPath: stateDir }, basePath: "" });
     spec = {
       id: "cliproxyapi",
       name: "Router",
@@ -150,5 +166,23 @@ describe("operator extension host apps", () => {
     expect((await registry()).cliproxyapi).toBeUndefined();
 
     expect(await removeOperatorHostApp("player-one-cloud", "cliproxyapi")).toEqual({ ok: true, removed: false });
+  });
+
+  // Review P3-1 (#1052): the agent's hosting tool neither lists nor touches a row an operator extension owns.
+  it("is invisible to the hosting tool, and every hosting action on it is refused", async () => {
+    await ensureOperatorHostApp("player-one-cloud", spec);
+    const before = await fs.readFile(path.join(stateDir, "site-mounts.json"), "utf8");
+    const tool = createHostSiteTool({ agentId: "main", sessionKey: "agent:main:main" });
+
+    const listed = JSON.parse((await tool.execute("call", { action: "list" })).content[0].text);
+    expect(JSON.stringify(listed)).not.toContain("cliproxyapi");
+
+    for (const action of ["promote", "stop", "restart", "logs", "unmount"]) {
+      const answer = JSON.parse((await tool.execute("call", { action, id: "cliproxyapi" })).content[0].text);
+      expect(answer).toMatchObject({ error: "operator_owned" });
+    }
+    expect(stopApp).not.toHaveBeenCalled();
+    expect(restartApp).not.toHaveBeenCalled();
+    expect(await fs.readFile(path.join(stateDir, "site-mounts.json"), "utf8")).toBe(before);
   });
 });
