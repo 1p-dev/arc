@@ -408,20 +408,32 @@ export function formatUsageCooldownMessage(params: {
   cooldowns: ActiveUsageCooldown[];
   /** Accounts a reconnect, not time, will bring back. Named after the limited ones. */
   reconnectNeeded?: ReconnectNeededAccount[];
+  /**
+   * What else is wrong with the other accounts, already worded (`unavailable-accounts.ts`): `leading` before the
+   * limited ones (a fault a person must fix, such as a router refusing Arc's key), `trailing` after them (holds that
+   * pass by themselves). Either one means the limited accounts are not "All" of them.
+   */
+  leading?: string | null;
+  trailing?: string | null;
   now?: number;
 }): string | null {
   const { providerLabel, cooldowns } = params;
   const reconnectSentence = formatReconnectNeededSentence(providerLabel, params.reconnectNeeded ?? []);
+  const leading = params.leading?.trim() || null;
+  const trailing = params.trailing?.trim() || null;
+  const join = (limited: string | null): string | null => {
+    const parts = [leading, limited, reconnectSentence, trailing].filter((part): part is string => Boolean(part));
+    return parts.length > 0 ? parts.join(" ") : null;
+  };
   if (cooldowns.length === 0) {
-    return reconnectSentence;
+    return join(null);
   }
   const now = params.now ?? Date.now();
   const soonest = cooldowns[0];
   const resetClock = `${new Date(soonest.until).toISOString().slice(11, 16)} UTC`;
   const resetPhrase = `usable again in ${formatApproxDuration(soonest.until - now)} (${resetClock})`;
-  const withReconnect = (sentence: string) => (reconnectSentence ? `${sentence} ${reconnectSentence}` : sentence);
   if (cooldowns.length === 1) {
-    return withReconnect(
+    return join(
       `Your ${providerLabel} account (${soonest.accountLabel}) hit its ${usageCooldownReasonLabel(
         soonest.reason,
       )}; it is ${resetPhrase}.`,
@@ -429,10 +441,8 @@ export function formatUsageCooldownMessage(params: {
   }
   const labels = cooldowns.map((c) => c.accountLabel).join(", ");
   // "All" is only true when nothing else is wrong with the rest of them.
-  const scope = reconnectSentence ? `${cooldowns.length}` : `All ${cooldowns.length}`;
-  return withReconnect(
-    `${scope} ${providerLabel} accounts (${labels}) hit their usage limits; the first is ${resetPhrase}.`,
-  );
+  const scope = reconnectSentence || leading || trailing ? `${cooldowns.length}` : `All ${cooldowns.length}`;
+  return join(`${scope} ${providerLabel} accounts (${labels}) hit their usage limits; the first is ${resetPhrase}.`);
 }
 
 /**

@@ -6,6 +6,7 @@ import {
   providerEndpoint,
   resolveProviderAccess,
 } from "player-one/plugin-sdk/provider-auth";
+import { CALLER_TURN_CONTEXT } from "player-one/plugin-sdk/speech-runtime";
 import { createWebhookInFlightLimiter, WEBHOOK_BODY_READ_DEFAULTS } from "player-one/plugin-sdk/webhook-ingress";
 import { isRequestBodyLimitError, readRequestBodyWithLimit, requestBodyErrorToText } from "../api.js";
 import { normalizeVoiceCallConfig, type VoiceCallConfig } from "./config.js";
@@ -155,7 +156,12 @@ export class VoiceCallWebhookServer {
    * (one-provider-connection, phase 6).
    */
   private async resolveRealtimeKey(): Promise<string> {
-    const access = await resolveProviderAccess({ provider: "openai", cfg: this.coreConfig ?? undefined });
+    // A caller's turn (T-1207): an OpenAI account off for other people never listens on a call.
+    const access = await resolveProviderAccess({
+      provider: "openai",
+      cfg: this.coreConfig ?? undefined,
+      turnContext: CALLER_TURN_CONTEXT,
+    });
     if (!access.ok) {
       throw new Error(describeConnectionUnavailable(access.provider, access.reason));
     }
@@ -174,7 +180,13 @@ export class VoiceCallWebhookServer {
    */
   private initializeMediaStreaming(): void {
     const streaming = this.config.streaming;
-    const access = providerAccessStatus({ provider: "openai", cfg: this.coreConfig ?? undefined });
+    // The stream only ever listens to callers, so whether it can is read for a caller's turn (T-1207). A line whose
+    // listening account is off for other people refuses its calls at their start (manager `voiceRefusal`).
+    const access = providerAccessStatus({
+      provider: "openai",
+      cfg: this.coreConfig ?? undefined,
+      turnContext: CALLER_TURN_CONTEXT,
+    });
     const refusal = !access.ok
       ? describeConnectionUnavailable(access.provider, access.reason)
       : isOpenAIPublicEndpoint(providerEndpoint("openai"))

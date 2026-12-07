@@ -75,7 +75,8 @@ function harness(
     record?: ProviderRecord;
     addOk?: boolean;
     replaceOk?: boolean;
-    replaceRevertOk?: boolean;
+    routerTakesKey?: boolean;
+    restoreVaultThrows?: boolean;
     replaceOldKeyPresent?: boolean;
     removeOk?: boolean;
     replaceVaultThrows?: boolean;
@@ -137,6 +138,9 @@ function harness(
       if (over.replaceVaultThrows && input.value === (over.nextClientKey ?? FAKE_CLIENT)) {
         throw new Error("Vault is locked");
       }
+      if (over.restoreVaultThrows && input.value === (over.oldClientKey ?? FAKE_CLIENT)) {
+        throw new Error("Vault is locked");
+      }
       return { sourceId: "router-minted:cliproxy:default", ref: MINTED_REF, item: {} as never };
     }) as never,
     discard: async () => {
@@ -150,21 +154,26 @@ function harness(
       log.push(`add ${params.routerRoot} ${params.clientKey === FAKE_CLIENT} ${params.managementKeyItemId}`);
       return over.addOk === false ? { ok: false as const, message: "the router refused" } : { ok: true as const };
     },
-    replaceKey: async (params: { oldClientKey: string; newClientKey: string; routerRoot: string }) => {
-      log.push(`replace-router ${params.routerRoot}`);
+    addRotatedKey: async (params: { oldClientKey: string; newClientKey: string; routerRoot: string }) => {
+      log.push(`add-rotated ${params.routerRoot}`);
       replaceRouterCalls.push({
         oldClientKey: params.oldClientKey,
         newClientKey: params.newClientKey,
         routerRoot: params.routerRoot,
       });
-      const isRevert = replaceRouterCalls.length > 1;
-      if (isRevert && over.replaceRevertOk === false) {
-        return { ok: false as const, message: "the router could not be reached" };
-      }
-      if (!isRevert && over.replaceOk === false) {
+      if (over.replaceOk === false) {
         return { ok: false as const, message: "the router refused" };
       }
       return { ok: true as const, oldKeyPresent: over.replaceOldKeyPresent ?? true };
+    },
+    verifyKey: async (params: { clientKey: string }) => {
+      log.push(`verify-key ${params.clientKey === (over.nextClientKey ?? FAKE_CLIENT)}`);
+      return over.routerTakesKey === false
+        ? { ok: false as const, message: "the router refused the new client key on GET /v1/models (HTTP 401)" }
+        : { ok: true as const };
+    },
+    recordRotation: (params: { retiredKey: string; currentKey: string }) => {
+      log.push(`record ${params.retiredKey === FAKE_CLIENT ? "old->new" : "new->old"}`);
     },
     removeKey: async (params: { clientKey: string }) => {
       log.push(`remove ${params.clientKey === FAKE_CLIENT}`);
@@ -718,7 +727,7 @@ describe("providers connect_router", () => {
       usedFor: ROUTABLE_USED_FOR.rows,
       stepOpen: false,
     });
-    // Exact old -> new order on router PATCH, same Vault item replaced, never store/connect!
+    // T-1206: the new key is added beside the old one, Arc switches over, and only then is the old key removed.
     expect(h.replaceRouterCalls).toEqual([
       {
         oldClientKey: FAKE_CLIENT,
@@ -729,12 +738,17 @@ describe("providers connect_router", () => {
     expect(h.replaceVaultCalls).toEqual([{ value: FAKE_ROTATED_CLIENT, boundEndpoint: ENDPOINT }]);
     expect(h.stores).toEqual([]);
     expect(h.connects).toEqual([]);
+    expect(h.removeRouterCalls).toEqual([FAKE_CLIENT]);
     expect(h.log).toEqual([
-      "replace-router https://router.example.test",
+      "add-rotated https://router.example.test",
+      "verify-key true",
       "replace-vault true",
+      "record old->new",
       "flush",
       "verify cliproxy cliproxy:default https://router.example.test",
+      "remove true",
     ]);
+    expect(String(done.note)).toContain("then removed the previous key from the router");
     expect(JSON.stringify(done)).not.toContain(FAKE_CLIENT);
     expect(JSON.stringify(done)).not.toContain(FAKE_ROTATED_CLIENT);
     expect(JSON.stringify(done)).not.toContain(FAKE_MGMT);
@@ -759,12 +773,14 @@ describe("providers connect_router", () => {
     });
     const answer = (await executeConnectRouter({ ...CALL, rotate: true }, CTX, h.deps)) as Record<string, unknown>;
     expect(answer).toMatchObject({ status: "error", error: "client_key_not_live" });
-    expect(String(answer.message)).toContain("previous client key was restored on the router");
+    expect(String(answer.message)).toContain("The new key was taken off the router again");
     expect(String(answer.message)).toContain("Vault item was restored to the previous key");
+    // The old key never left the router: Arc switches back first, and only the new key is taken off.
     expect(h.replaceRouterCalls).toEqual([
       { oldClientKey: FAKE_CLIENT, newClientKey: FAKE_ROTATED_CLIENT, routerRoot: "https://router.example.test" },
-      { oldClientKey: FAKE_ROTATED_CLIENT, newClientKey: FAKE_CLIENT, routerRoot: "https://router.example.test" },
     ]);
+    expect(h.removeRouterCalls).toEqual([FAKE_ROTATED_CLIENT]);
+    expect(h.log.filter((line) => line.startsWith("record"))).toEqual(["record old->new", "record new->old"]);
     expect(h.replaceVaultCalls).toEqual([
       { value: FAKE_ROTATED_CLIENT, boundEndpoint: ENDPOINT },
       { value: FAKE_CLIENT, boundEndpoint: ENDPOINT },
@@ -804,8 +820,9 @@ describe("providers connect_router", () => {
     expect(noMinted.checks).toEqual([]);
   });
 
-  // review-829 P2-1: when live verification fails AND the router revert PATCH fails, keep Vault on the new key.
-  it("rotate: true keeps the new key in Vault when live verify fails and router revert also fails", async () => {
+  // review-829 P2-1, as rotation now works (T-1206): when live verification fails and the Vault can't be switched back,
+  // Arc keeps the new key and both keys stay on the router, so nothing is refused.
+  it("rotate: true keeps the new key and both keys on the router when live verify fails and the Vault can't be restored", async () => {
     const existingRow: ProviderRecord = {
       id: "cliproxy",
       type: "cliproxy",
@@ -821,14 +838,43 @@ describe("providers connect_router", () => {
       oldClientKey: FAKE_CLIENT,
       nextClientKey: FAKE_ROTATED_CLIENT,
       verifyOk: false,
-      replaceRevertOk: false,
+      restoreVaultThrows: true,
     });
     const answer = (await executeConnectRouter({ ...CALL, rotate: true }, CTX, h.deps)) as Record<string, unknown>;
     expect(answer).toMatchObject({ status: "error", error: "client_key_not_live" });
     expect(String(answer.message)).toContain("Rotated, live check failed");
-    expect(String(answer.message)).toContain("the new key stays in both places");
-    // Vault was written once (to the new key) and NOT reverted back to the old key!
-    expect(h.replaceVaultCalls).toEqual([{ value: FAKE_ROTATED_CLIENT, boundEndpoint: ENDPOINT }]);
+    expect(String(answer.message)).toContain("both keys stay on the router");
+    expect(h.replaceVaultCalls).toEqual([
+      { value: FAKE_ROTATED_CLIENT, boundEndpoint: ENDPOINT },
+      { value: FAKE_CLIENT, boundEndpoint: ENDPOINT },
+    ]);
+    expect(h.removeRouterCalls).toEqual([]);
+    expect(h.log.filter((line) => line.startsWith("record"))).toEqual(["record old->new"]);
+  });
+
+  it("rotate: true touches nothing in Arc when the router does not take the new key, and takes it off again", async () => {
+    const existingRow: ProviderRecord = {
+      id: "cliproxy",
+      type: "cliproxy",
+      baseUrl: ENDPOINT,
+      enabled: true,
+      discovery: true,
+      position: 0,
+      meta: { routerPanel: { managementKeyVaultItemId: "mgmt-1" } },
+    };
+    const h = harness({
+      record: existingRow,
+      minted: true,
+      oldClientKey: FAKE_CLIENT,
+      nextClientKey: FAKE_ROTATED_CLIENT,
+      routerTakesKey: false,
+    });
+    const answer = (await executeConnectRouter({ ...CALL, rotate: true }, CTX, h.deps)) as Record<string, unknown>;
+    expect(answer).toMatchObject({ status: "error", error: "client_key_not_live" });
+    expect(String(answer.message)).toContain("Nothing was rotated: the router did not take the new key");
+    expect(h.replaceVaultCalls).toEqual([]);
+    expect(h.removeRouterCalls).toEqual([FAKE_ROTATED_CLIENT]);
+    expect(h.log.some((line) => line.startsWith("record") || line === "flush")).toBe(false);
   });
 
   // review-829 P2-2: when old key was already removed from the router, NEVER re-add it: keep new in both places and report.
@@ -855,7 +901,7 @@ describe("providers connect_router", () => {
     expect(String(answer.message)).toContain("Rotated, live check failed");
     expect(String(answer.message)).toContain("old key was already gone from the router");
     expect(String(answer.message)).toContain("new key stays in both places");
-    // Only the initial old->new PATCH ran; rollback NEVER patched old back onto the router!
+    // Only the add ran; the rollback never put the old key back onto the router!
     expect(h.replaceRouterCalls).toEqual([
       { oldClientKey: FAKE_CLIENT, newClientKey: FAKE_ROTATED_CLIENT, routerRoot: "https://router.example.test" },
     ]);
@@ -884,7 +930,7 @@ describe("providers connect_router", () => {
   });
 
   // review-829 P3-1: when Vault replace fails and router revert also fails, tell the operator how to repair.
-  it("rotate: true tells the operator to rotate again and remove the extra key when Vault replace and router revert both fail", async () => {
+  it("rotate: true tells the operator to remove the extra key when the Vault replace and taking the new key off both fail", async () => {
     const existingRow: ProviderRecord = {
       id: "cliproxy",
       type: "cliproxy",
@@ -900,11 +946,11 @@ describe("providers connect_router", () => {
       oldClientKey: FAKE_CLIENT,
       nextClientKey: FAKE_ROTATED_CLIENT,
       replaceVaultThrows: true,
-      replaceRevertOk: false,
+      removeOk: false,
     });
     const answer = (await executeConnectRouter({ ...CALL, rotate: true }, CTX, h.deps)) as Record<string, unknown>;
     expect(answer).toMatchObject({ status: "error", error: "vault_replace_failed" });
-    expect(String(answer.message)).toContain("rotate again to repair the account");
+    expect(String(answer.message)).toContain("the previous key was never removed");
     expect(String(answer.message)).toContain("remove the extra client key in CLIProxyAPI's panel");
   });
 });

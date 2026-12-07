@@ -183,7 +183,7 @@ export async function handleProtocolProxyHttpRequest(
       if (wire === "anthropic") {
         await handleProtocolProxyAnthropicModelsRequest(res, { cfg: opts.cfg, endpoint, apiKey });
       } else if (wire === "google") {
-        await handleProtocolProxyGoogleModelsRequest(res, { cfg: opts.cfg });
+        await handleProtocolProxyGoogleModelsRequest(res, { cfg: opts.cfg, apiKey });
       } else {
         await handleProtocolProxyModelsRequest(res, { cfg: opts.cfg, apiKey });
       }

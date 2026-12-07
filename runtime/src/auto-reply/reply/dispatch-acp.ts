@@ -20,6 +20,7 @@ import {
 import { createHarnessEventScrub } from "../../agents/tool-result-mask/harness-event-scrub.js";
 import { harnessSecretValues } from "../../agents/tool-result-mask/harness-secrets.js";
 import { withSessionPassOnMark } from "../../agents/tools/policy/inside-session.js";
+import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { TtsAutoMode } from "../../config/types.tts.js";
 import { logVerbose } from "../../globals.js";
@@ -311,16 +312,21 @@ export async function tryDispatchAcpReply(params: {
       ...turnEntry,
       ...(params.isHeartbeat ? { trigger: "heartbeat" } : {}),
     });
+    // Its replies are spoken by the same turn (T-1207).
+    delivery.setTurnContext(useContext);
     const agentUseRefusal = await harnessAgentUseRefusal({ sessionKey, origin: turnOrigin, ...turnEntry });
     if (agentUseRefusal) {
       throw new Error(agentUseRefusal);
     }
     if (!params.ctx.MediaUnderstanding?.length) {
       try {
-        await applyMediaUnderstanding({
-          ctx: params.ctx,
-          cfg: params.cfg,
-        });
+        // The harness turn's own context judges the accounts that read its media (T-1207).
+        await runInTurnUseScope(useContext, () =>
+          applyMediaUnderstanding({
+            ctx: params.ctx,
+            cfg: params.cfg,
+          }),
+        );
       } catch (err) {
         logVerbose(
           `dispatch-acp: media understanding failed, proceeding with raw content: ${err instanceof Error ? err.message : String(err)}`,
@@ -444,6 +450,7 @@ export async function tryDispatchAcpReply(params: {
           inboundAudio: params.inboundAudio,
           ttsAuto: params.sessionTtsAuto,
           ...(params.ttsSession ? { session: params.ttsSession } : {}),
+          turnContext: delivery.turnContext(),
         });
         if (ttsSyntheticReply.mediaUrl || ttsSyntheticReply.ttsNotice) {
           // The audio, and the line about how it was spoken when there is one (a later provider, or an own voice that could not).

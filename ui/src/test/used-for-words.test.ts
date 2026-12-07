@@ -103,3 +103,13 @@ describe("the Used for note on a derived router account", () => {
     expect(usedForNote(off("chat", { why: "held" }), false, nameOf, false, "CLIProxyAPI")).toBe(USED_FOR_WORDS.held);
   });
 });
+
+// T-1207: an account switched off in Arc is used for nothing; its Used for rows never read "only when you pick it".
+describe("a Used for row of an account off in Arc", () => {
+  it("says it is not used, in and out of the last step and under a router", () => {
+    const row = off("chat", { why: "not_used_in_arc", place: "routable" });
+    expect(usedForNote(row, false, () => undefined)).toBe(USED_FOR_WORDS.notUsedInArc);
+    expect(usedForNote(row, false, () => undefined, true)).toBe(USED_FOR_WORDS.notUsedInArc);
+    expect(usedForNote(row, false, () => undefined, false, "CLIProxyAPI")).toBe(USED_FOR_WORDS.notUsedInArc);
+  });
+});

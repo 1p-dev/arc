@@ -86,7 +86,7 @@ describe("the last step for a key added beside two subscriptions", () => {
       "embedding",
     ]);
     expect(switchFor("Spoken replies")).toHaveAttribute("aria-checked", "true");
-    expect(switchFor("Embeddings")).toHaveAttribute("aria-checked", "true");
+    expect(switchFor("Memory search")).toHaveAttribute("aria-checked", "true");
     expect(switchFor("Chat")).toHaveAttribute("aria-checked", "false");
     expect(screen.getAllByText("Pay per use")).toHaveLength(5);
     // The primary button says what it does; the count it used to carry is the line above the buttons.
@@ -133,7 +133,7 @@ describe("the last step for a key added beside two subscriptions", () => {
     expect(automatic).toBeEnabled();
     fireEvent.click(switchFor("Spoken replies"));
     expect(automatic).toBeEnabled();
-    fireEvent.click(switchFor("Embeddings"));
+    fireEvent.click(switchFor("Memory search"));
     // Nothing is switched on: the button would make nothing automatic, so it waits and the line says what to do.
     expect(automatic).toBeDisabled();
     expect(screen.getByText("Switch on a use first.")).toBeInTheDocument();

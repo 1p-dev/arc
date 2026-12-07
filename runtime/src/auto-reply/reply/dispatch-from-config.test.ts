@@ -616,6 +616,35 @@ describe("dispatchReplyFromConfig", () => {
     read.mockRestore();
   });
 
+  // T-1207: a reply is spoken after its run has returned, by the turn the run read, never by a second read.
+  it("speaks the final reply by the turn the run read, and an unread turn as outside", async () => {
+    setNoAbort();
+    const ctx = buildTestCtx({ Provider: "webchat", Surface: "webchat", SessionKey: "agent:main:main" });
+    const turnOf = () =>
+      (ttsMocks.maybeApplyTtsToPayload.mock.calls.at(-1)?.[0] as { turnContext?: unknown } | undefined)?.turnContext;
+
+    const inside = { outside: false, unattended: false };
+    await dispatchReplyFromConfig({
+      ctx,
+      cfg: emptyConfig,
+      dispatcher: createDispatcher(),
+      replyResolver: async (_ctx, opts) => {
+        opts?.onTurnUseContext?.(inside);
+        return { text: "hi" } satisfies ReplyPayload;
+      },
+    });
+    expect(turnOf()).toEqual(inside);
+
+    ttsMocks.maybeApplyTtsToPayload.mockClear();
+    await dispatchReplyFromConfig({
+      ctx,
+      cfg: emptyConfig,
+      dispatcher: createDispatcher(),
+      replyResolver: async () => ({ text: "hi" }) satisfies ReplyPayload,
+    });
+    expect(turnOf()).toEqual({ outside: true, unattended: false });
+  });
+
   it("falls back to thread-scoped session key when current ctx has no MessageThreadId", async () => {
     setNoAbort();
     mocks.routeReply.mockClear();

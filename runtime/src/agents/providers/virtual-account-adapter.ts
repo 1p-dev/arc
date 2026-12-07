@@ -278,6 +278,12 @@ export type AdapterConnectionHealth =
       reason: "connection_unreachable" | "management_held";
       until: number;
       detail?: string;
+      /**
+       * The router answered, and refused Arc's own key to it (with its HTTP status when it gave one, 401): every account behind it fails
+       * auth until the key is fixed, and waiting does not help. Absent for a router that could not be reached.
+       * The outage message names it (`auth-profiles/unavailable-accounts.ts`, T-1206).
+       */
+      clientKeyRejected?: { status?: number };
     };
 
 /** Outcome of `VirtualAccountAdapter.setPausedInRouter`. */
