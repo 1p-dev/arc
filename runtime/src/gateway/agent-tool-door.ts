@@ -27,7 +27,6 @@ import type { OperatorDeviceTurn } from "../agents/tools/policy/operator-devices
 import { operatorToolsGrantedInRun } from "../agents/tools/policy/operator-tool-grant.js";
 import { readHeldRunTurnUseContext } from "../agents/turn-origin.js";
 import { runInTurnUseScope } from "../agents/turn-use-scope.js";
-import type { TurnUseContext } from "../sessions/turn-use-context.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { logWarn } from "../logger.js";
 import { dropToolsTakingOperatorNames } from "../plugins/operator-extensions/tool-names.js";
@@ -37,6 +36,7 @@ import { ENGRAM_AGENT_ID } from "../projects/types.js";
 import { classifySessionKeyShape, isAcpSessionKey, isSubagentSessionKey } from "../routing/session-key.js";
 import { DEFAULT_GATEWAY_HTTP_TOOL_DENY } from "../security/dangerous-tools.js";
 import type { TeamChatCausalChain } from "../sessions/team-chat.js";
+import type { TurnUseContext } from "../sessions/turn-use-context.js";
 import type { GatewayMessageChannel } from "../utils/message-channel.js";
 import { loadSessionEntry } from "./session-utils.js";
 

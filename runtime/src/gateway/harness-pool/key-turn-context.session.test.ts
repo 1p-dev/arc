@@ -12,17 +12,20 @@ const origins = vi.hoisted(() => new Map<string, string>());
 const seats = vi.hoisted(() => new Map<string, string>());
 const keyScopes = vi.hoisted(() => new Map<string, string[]>());
 
-vi.mock("../../acp/control-plane/harness-turn-origin.js", () => ({
+vi.mock("../../acp/control-plane/harness-turn-origin.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../acp/control-plane/harness-turn-origin.js")>()),
   readHarnessTurnOrigin: (sessionKey: string) => held.get(sessionKey),
 }));
-vi.mock("../../sessions/session-origin.js", () => ({
+vi.mock("../../sessions/session-origin.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../sessions/session-origin.js")>()),
   readSessionOrigin: (sessionKey: string) => origins.get(sessionKey),
 }));
 vi.mock("../api-keys-store.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api-keys-store.js")>()),
   resolveLiveApiKeyById: (id: string) => (keyScopes.has(id) ? { id, scopes: keyScopes.get(id) } : null),
 }));
-vi.mock("./caller.js", () => ({
+vi.mock("./caller.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./caller.js")>()),
   resolveHarnessCaller: (keyId: string | undefined) =>
     keyId && seats.has(keyId) ? { keyId, sessionKey: seats.get(keyId), harness: "claude" } : undefined,
 }));

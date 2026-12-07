@@ -25,9 +25,9 @@ import {
   DICTATION_MAX_LIVE_FRAME_BYTES,
   VOICE_DICTATION_EVENT,
 } from "../../voice/dictation/types.js";
-import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { resolveHarnessCaller } from "../harness-pool/caller.js";
 import { proxyRequestTurnUseContext } from "../harness-pool/key-turn-context.js";
+import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 
 function readTrimmedString(value: unknown): string | undefined {

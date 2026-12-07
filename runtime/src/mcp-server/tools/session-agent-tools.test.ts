@@ -272,8 +272,6 @@ describe("the policy and the read-only setting a harness session is served by", 
 });
 
 describe("a call to one of them", () => {
-
-
   it("runs the agent tool itself and answers with its text and details", async () => {
     const actor = actorFor(operatorTurn);
     const tools = buildSessionAgentTools(actor, RESERVED, depsWith([agentTool("agents_list")]).deps);

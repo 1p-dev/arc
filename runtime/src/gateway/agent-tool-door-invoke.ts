@@ -5,9 +5,9 @@ import { readLegacyRefsInToolArguments } from "../agents/tools/tool-arguments.js
 import { isThrownPlatformRefusal } from "../agents/tools/tool-refusal.js";
 import { readHeldRunTurnUseContext } from "../agents/turn-origin.js";
 import { runInTurnUseScope } from "../agents/turn-use-scope.js";
-import type { TurnUseContext } from "../sessions/turn-use-context.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { logWarn } from "../logger.js";
+import type { TurnUseContext } from "../sessions/turn-use-context.js";
 import type { AgentToolDoorRefusal } from "./agent-tool-door.js";
 
 /**
