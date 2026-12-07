@@ -5,6 +5,7 @@ import { accountUseOf } from "../../canon/routing-kinds.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import type { TurnUseContext } from "../../sessions/turn-use-context.js";
 import { accountUseRefusal, accountUseRefusalMessage } from "../auth-profiles/account-use-refusal.js";
 import { listProfilesForProvider } from "../auth-profiles/profiles.js";
 import { readAccountPlace, storedProfileCanBill } from "../auth-profiles/routability.js";
@@ -14,7 +15,6 @@ import type { AuthProfileCredential, AuthProfileStore } from "../auth-profiles/t
 import { isVirtualAccountCredential, virtualAccountServesModel } from "../auth-profiles/virtual-account-fields.js";
 import { resolveApiKeyForProvider } from "../model-auth.js";
 import { OUTSIDE_ANY_TURN, type TurnContextInput, effectiveTurnUseContext } from "../turn-use-scope.js";
-import type { TurnUseContext } from "../../sessions/turn-use-context.js";
 import { getKnownProvider } from "./known-providers.js";
 import { resolveOutboundTransport } from "./outbound-transport.js";
 import { getProvider, type ProviderRecord } from "./store.js";
@@ -357,8 +357,7 @@ function accountFromStore(
     return { usable: true, profileId: selection.profileId };
   }
   const everyOff = selection.order.every(
-    (profileId) =>
-      isOperatorDisableActive(store.operatorDisabled?.[profileId], params.now) || refusals.has(profileId),
+    (profileId) => isOperatorDisableActive(store.operatorDisabled?.[profileId], params.now) || refusals.has(profileId),
   );
   if (!everyOff) {
     return { usable: false, reason: "accounts-unavailable" };
@@ -539,7 +538,13 @@ export async function resolveProviderAccess(
   const { provider, profileId } = status;
   let apiKey: string | undefined;
   try {
-    apiKey = await deps.resolveKey({ provider, profileId, cfg: params.cfg, agentDir: params.agentDir, turnContext: turn });
+    apiKey = await deps.resolveKey({
+      provider,
+      profileId,
+      cfg: params.cfg,
+      agentDir: params.agentDir,
+      turnContext: turn,
+    });
   } catch (err) {
     log.warn(
       `evt=provider_access_key_unresolved provider=${provider} profile=${profileId} error=${formatErrorMessage(err)}`,

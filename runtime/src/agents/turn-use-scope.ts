@@ -92,8 +92,7 @@ function passedTurnUseContext(input: TurnContextInput): TurnUseContext {
   if (isOutsideAnyTurn(input)) {
     return NO_TURN_CONTEXT;
   }
-  const passed = input as Partial<TurnUseContext>;
-  return { unattended: passed.unattended === true, outside: passed.outside !== false };
+  return { unattended: input.unattended === true, outside: input.outside !== false };
 }
 
 /**

@@ -20,8 +20,8 @@ import { resolveProviderResponsesForward } from "../plugins/provider-runtime.js"
 import type { ProviderResponsesForward } from "../plugins/types.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { resolveHarnessCaller } from "./harness-pool/caller.js";
-import { qualifyHarnessModel } from "./harness-pool/model-id.js";
 import { proxyRequestTurnUseContext } from "./harness-pool/key-turn-context.js";
+import { qualifyHarnessModel } from "./harness-pool/model-id.js";
 import { openHarnessPool, type HarnessPool } from "./harness-pool/pool.js";
 import { resolveHarnessRequestModel } from "./harness-pool/request-model.js";
 import { servedFromHarnessList } from "./harness-pool/translated.js";

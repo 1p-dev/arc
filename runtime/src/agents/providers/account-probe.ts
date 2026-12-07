@@ -1,4 +1,3 @@
-import { OUTSIDE_ANY_TURN } from "../turn-use-scope.js";
 import type { Api, Context, Model, ThinkingLevel } from "@earendil-works/pi-ai";
 import { attemptProviderDispatch, type ProviderResultAssessment } from "../../canon/provider-result.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -15,6 +14,7 @@ import { resolveModelWithRegistry } from "../pi-embedded-runner/model.js";
 import { mapThinkingLevel } from "../pi-embedded-runner/utils.js";
 import { discoverAuthStorage, discoverModels } from "../pi-model-discovery.js";
 import { prepareModelForSimpleCompletion } from "../simple-completion-transport.js";
+import { OUTSIDE_ANY_TURN } from "../turn-use-scope.js";
 import { resolveEffectiveEffortDefault } from "./delegated-effort.js";
 import { applyProvidersOverlay } from "./overlay.js";
 import { withStreamAuthProfileId } from "./served-model-capture.js";

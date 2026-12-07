@@ -1,5 +1,3 @@
-import { readHeldRunTurnUseContext } from "../agents/turn-origin.js";
-import { runInTurnUseScope } from "../agents/turn-use-scope.js";
 import {
   resolveAgentConfig,
   resolveAgentDir,
@@ -27,6 +25,8 @@ import type { AnyAgentTool } from "../agents/tools/common.js";
 import { allowlistFromConfig } from "../agents/tools/policy/allowlist.js";
 import type { OperatorDeviceTurn } from "../agents/tools/policy/operator-devices.js";
 import { operatorToolsGrantedInRun } from "../agents/tools/policy/operator-tool-grant.js";
+import { readHeldRunTurnUseContext } from "../agents/turn-origin.js";
+import { runInTurnUseScope } from "../agents/turn-use-scope.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { logWarn } from "../logger.js";
 import { dropToolsTakingOperatorNames } from "../plugins/operator-extensions/tool-names.js";

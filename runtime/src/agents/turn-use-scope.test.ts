@@ -20,7 +20,7 @@ describe("effectiveTurnUseContext", () => {
   it("takes the caller's context outside any run", () => {
     expect(effectiveTurnUseContext(OUTSIDER)).toEqual(OUTSIDER);
     expect(effectiveTurnUseContext(INSIDE)).toEqual(INSIDE);
-    expect(effectiveTurnUseContext({ unattended: true })).toEqual(UNATTENDED);
+    expect(effectiveTurnUseContext({ unattended: true, outside: false })).toEqual(UNATTENDED);
   });
 
   it("reads a flag the caller leaves out as an unknown turn's: outside, not unattended", () => {
