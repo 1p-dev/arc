@@ -55,7 +55,9 @@ describe("presentTerminalModelFailure: a router that refused Arc's key", () => {
   });
 
   it("leaves a walk with no rejected key as it was", () => {
-    const result = presentTerminalModelFailure({ attempts: outageAttempts.slice(1), now: NOW });
+    const attempts = outageAttempts.map(({ keyRejectedBy: _dropped, ...attempt }) => attempt);
+    const result = presentTerminalModelFailure({ attempts, now: NOW });
     expect(result.title).toBe("Every configured provider is rate-limited");
+    expect(result.message).not.toContain("rejected Arc's key");
   });
 });
