@@ -31,6 +31,9 @@ export function toSubagentWaitResult(payload: unknown): SubagentWaitResult {
     status,
     ...(typeof answer.error === "string" && answer.error ? { error: answer.error } : {}),
     ...(typeof answer.waitExpired === "boolean" ? { waitExpired: answer.waitExpired } : {}),
+    ...(status === "error" && typeof answer.failoverReason === "string" && answer.failoverReason
+      ? { failoverReason: answer.failoverReason }
+      : {}),
     ...(queued ? { queued } : {}),
   };
 }

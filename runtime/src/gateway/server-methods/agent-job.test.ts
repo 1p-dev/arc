@@ -56,6 +56,23 @@ describe("agent run lifecycle registry", () => {
     expect(readAgentRunTerminalOutcome(runId)?.status).toBe("error");
   });
 
+  it("carries why every model failed from the terminal failure's code (T-1206)", () => {
+    const runId = freshRunId("model-failure");
+    lifecycle(runId, { phase: "start", startedAt: 10 });
+    lifecycle(runId, {
+      phase: "error",
+      endedAt: 20,
+      error: "⚠️ Every configured provider is rate-limited.",
+      modelFailure: { reason: "rate_limit", title: "Every configured provider is rate-limited" },
+    });
+    expect(readAgentRunTerminalOutcome(runId)?.failoverReason).toBe("rate_limit");
+
+    const plain = freshRunId("plain-error");
+    lifecycle(plain, { phase: "start", startedAt: 10 });
+    lifecycle(plain, { phase: "error", endedAt: 20, error: "boom" });
+    expect(readAgentRunTerminalOutcome(plain)?.failoverReason).toBeUndefined();
+  });
+
   it("forgets a parked error when the run starts again", () => {
     const runId = freshRunId("retried");
     lifecycle(runId, { phase: "error", endedAt: 20, error: "transient auth failover" });
