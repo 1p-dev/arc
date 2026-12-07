@@ -12,9 +12,11 @@
  *   so a removal finds the entry's index server-side and deletes by index. The list the router answers with holds
  *   every client key; it is read here and never returned.
  * - Routes (CLIProxyAPI v8.0.52, `config_lists.go`): `PATCH /v0/management/api-keys {"old": V, "new": V}` replaces a
- *   matching entry or appends one, so adding is idempotent; `GET` lists them; `DELETE ?index=N` removes one.
+ *   matching entry or appends one, so adding is idempotent; `GET` lists them; `DELETE ?index=N` removes one. A rotation
+ *   adds the new key beside the old one and removes the old one last; the list holds both in between.
  */
 
+import { forgetRouterKeyRotation } from "../../agents/providers/router-key-rotation.js";
 import { sleepWithAbort } from "../../infra/backoff.js";
 import { readRouterMintedClientKey } from "../../vault/provider-credentials.js";
 import { isLoopbackHost } from "../net.js";
@@ -156,22 +158,24 @@ export async function addRouterClientKey(params: RouterClientKeyParams): Promise
   return { ok: true };
 }
 
-export type ReplaceRouterClientKeyParams = Omit<RouterClientKeyParams, "clientKey"> & {
+export type RotatedRouterClientKeyParams = Omit<RouterClientKeyParams, "clientKey"> & {
   oldClientKey: string;
   newClientKey: string;
 };
 
-export type ReplaceRouterClientKeyResult = { ok: true; oldKeyPresent: boolean } | { ok: false; message: string };
+export type RotatedRouterClientKeyResult = { ok: true; oldKeyPresent: boolean } | { ok: false; message: string };
 
 /**
- * Replace `oldClientKey` with `newClientKey` in place (`PATCH {"old", "new"}`, T-ca59d142d96f).
- * Reads the current client-key list first (`GET`) so callers know whether `oldClientKey` was present before the PATCH:
- * CLIProxyAPI's `patchStringList` appends `new` when `old` is absent, so a rollback when `oldKeyPresent === false`
- * must remove `new` rather than patching an already-removed leaked `old` key back onto the router (review-829 P2-2).
+ * The first half of a rotation: add `newClientKey` beside `oldClientKey`, leaving the old key where it is
+ * (`PATCH {"old": new, "new": new}`, which appends a key not yet listed). The old key is removed only once Arc sends
+ * the new one everywhere (`removeRouterClientKey`), so no request is refused in between (T-1206: replacing in place cut
+ * every router account for two minutes on 6 Dec 2026).
+ * Reads the client-key list first (`GET`) so the caller knows whether `oldClientKey` was there at all: an operator may
+ * have removed a leaked key in CLIProxyAPI's panel, and then a failed rotation must never put it back (review-829 P2-2).
  */
-export async function replaceRouterClientKey(
-  params: ReplaceRouterClientKeyParams,
-): Promise<ReplaceRouterClientKeyResult> {
+export async function addRotatedRouterClientKey(
+  params: RotatedRouterClientKeyParams,
+): Promise<RotatedRouterClientKeyResult> {
   if (!routerManagementWriteRoot(params.routerRoot)) {
     return { ok: false, message: ROOT_REFUSED };
   }
@@ -179,6 +183,9 @@ export async function replaceRouterClientKey(
   const newKey = params.newClientKey.trim();
   if (!oldKey || !newKey) {
     return { ok: false, message: "rotating the client key needs both the existing key and the new key" };
+  }
+  if (oldKey === newKey) {
+    return { ok: false, message: "the new client key is the existing key" };
   }
   const managementKey = await managementKeyOf(params);
   if (typeof managementKey !== "string") {
@@ -199,13 +206,13 @@ export async function replaceRouterClientKey(
   const oldKeyPresent = keys.some((entry) => typeof entry === "string" && entry.trim() === oldKey);
   const res = await managementRequest(params, managementKey, {
     method: "PATCH",
-    body: { old: oldKey, new: newKey },
+    body: { old: newKey, new: newKey },
   });
   if (typeof res === "string") {
     return { ok: false, message: res };
   }
   if (!res.ok) {
-    return { ok: false, message: refusal(res, "replace the client key") };
+    return { ok: false, message: refusal(res, "add the new client key") };
   }
   return { ok: true, oldKeyPresent };
 }
@@ -235,6 +242,10 @@ export async function removeRouterMintedClientKeysOnDisconnect(
   } = {},
 ): Promise<RouterClientKeyLeftover[]> {
   const provider = params.provider.trim().toLowerCase();
+  // The connection goes: nothing it rotated is swapped any more, and its current key leaves this process's memory.
+  for (const raw of params.labels) {
+    forgetRouterKeyRotation(`${provider}:${raw.trim().toLowerCase() || "default"}`);
+  }
   const routerRoot = normalizeRouterUpstreamRootUrl(params.routerRoot);
   const managementKeyItemId = params.managementKeyItemId?.trim();
   if (!provider || !routerRoot || !managementKeyItemId || params.labels.length === 0) {

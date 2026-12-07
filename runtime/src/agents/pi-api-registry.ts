@@ -35,6 +35,7 @@ import {
   stripStreamAuthProfileId,
   wrapPlayerOneServedModel,
 } from "./providers/served-model-capture.js";
+import { swapRetiredRouterKey } from "./providers/router-key-rotation.js";
 import { isVirtualAccountProfileId } from "./providers/virtual-account-adapter.js";
 import { withRequestContract } from "./request-contract.js";
 
@@ -257,7 +258,7 @@ function withRouterAccountTransport(api: Api): BuiltInStreams {
           );
         }
       }
-      return (endpointKeyStreams(api)[kind] as ApiStreamSimpleFunction)(model, context, options);
+      return (endpointKeyStreams(api)[kind] as ApiStreamSimpleFunction)(model, context, swapRetiredRouterKey(options));
     }) as BuiltInStreams[K];
   return { stream: route("stream"), streamSimple: route("streamSimple") };
 }
@@ -335,7 +336,8 @@ export function stream<TApi extends Api>(
       );
     }
   }
-  return resolveApiProvider(model.api).stream(model, context, options);
+  // A direct call carrying a router key Arc retired sends the current one (router-key-rotation.ts, T-1206).
+  return resolveApiProvider(model.api).stream(model, context, swapRetiredRouterKey(options));
 }
 
 export async function complete<TApi extends Api>(
@@ -369,7 +371,7 @@ export function streamSimple<TApi extends Api>(
       );
     }
   }
-  return resolveApiProvider(model.api).streamSimple(model, context, options);
+  return resolveApiProvider(model.api).streamSimple(model, context, swapRetiredRouterKey(options));
 }
 
 export async function completeSimple<TApi extends Api>(
