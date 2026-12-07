@@ -1280,8 +1280,9 @@ describe("an agent organises an import on arrival", () => {
       planWithLiveDependencies(id, { collisionsByType: { scheduledTask: "overwrite" } }),
       planWithLiveDependencies(id, { projectNames: { [P1]: "New name" } }),
       planWithLiveDependencies(id, { collisions: "overwrite" }),
+      planWithLiveDependencies(id, { exceptKinds: ["cron"] }),
     ].map((planned) => planned.plan.planDigest);
-    expect(new Set(digests).size).toBe(4);
+    expect(new Set(digests).size).toBe(5);
   });
 
   it("reads where projects go from the plan's outcome, a match by name included", () => {
@@ -1322,6 +1323,29 @@ describe("an agent organises an import on arrival", () => {
     expect(organisation.kindsLeftOut).toEqual(["instance"]);
     // The workspace lost is the one here, by the name it has here.
     expect(organisation.replaced).toEqual([{ kind: "workspace", name: "Renamed here", incoming: "Old name" }]);
+  });
+
+  it("names chats as not brought unless the kind filter's own line already counts them", () => {
+    const leftOut = (excludedChatKinds: Record<string, number> | undefined) =>
+      organisationOf({
+        planned: {
+          response: { excludedChatKinds } as never,
+          operations: [{ sourceKey: "scheduledTask:task-1", operation: "create", targetId: "task-1" }],
+          projects: [],
+        },
+        resolution: { ...everything, exceptChatKinds: ["cron"] },
+        diff: [
+          { type: "chat", id: "c1", name: "Chat", action: "new" },
+          { type: "scheduledTask", id: "task-1", name: "Task", action: "new" },
+        ] as Parameters<typeof organisationOf>[0]["diff"],
+        projects: new Map(),
+        byKind: {},
+      }).kindsLeftOut;
+    // The filter asked for, but it left nothing out: the chats are still named.
+    expect(leftOut(undefined)).toEqual(["chat"]);
+    expect(leftOut({ cron: 0 })).toEqual(["chat"]);
+    // The filter's line counts them: not named twice.
+    expect(leftOut({ cron: 3 })).toEqual([]);
   });
 
   it("refuses two new projects of one name, chosen or the backup's own, or one named like a project here", () => {

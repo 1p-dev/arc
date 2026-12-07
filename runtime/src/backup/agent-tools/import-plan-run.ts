@@ -370,6 +370,7 @@ export function organisationOf(params: {
   byKind: Record<string, "skip" | "overwrite">;
 }): ImportOrganisation {
   const { planned, resolution, diff, projects } = params;
+  const chatKindsLeftOut = Object.values(planned.response.excludedChatKinds ?? {}).some((count) => (count ?? 0) > 0);
   const nameOf = new Map(diff.map((entity) => [`${entity.type}:${entity.id}`, entity.name]));
   const plannedKinds = new Set(
     planned.operations.map((entity) => entity.sourceKey.slice(0, entity.sourceKey.indexOf(":"))),
@@ -392,9 +393,9 @@ export function organisationOf(params: {
         const live = liveNameOf(entity.kind, entity.targetId) ?? incoming;
         return { kind: entity.kind, name: live, ...(nameKey(live) !== nameKey(incoming) ? { incoming } : {}) };
       }),
-    // Chats left out by kind have their own card line (exceptKinds); not named twice.
+    // Chats the kind filter left out have their own card line; not named twice.
     kindsLeftOut: [...new Set(diff.map((entity) => entity.type as string))].filter(
-      (kind) => !plannedKinds.has(kind) && !(kind === "chat" && resolution.exceptChatKinds !== undefined),
+      (kind) => !plannedKinds.has(kind) && !(kind === "chat" && chatKindsLeftOut),
     ),
   };
 }
