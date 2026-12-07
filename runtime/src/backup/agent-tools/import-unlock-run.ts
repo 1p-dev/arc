@@ -12,14 +12,12 @@
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { createVaultAgentContext, type VaultToolContext } from "../../vault/access.js";
 import { getVaultService } from "../../vault/runtime.js";
-import { MAX_BACKUP_PASSPHRASE_LENGTH, type UnlockRefusalCode } from "../full-contracts.js";
+import type { UnlockRefusalCode } from "../full-contracts.js";
 import { unlockImport, UNLOCK_REFUSAL_MESSAGES, type UnlockSource } from "../import-unlock.js";
 import { getImport } from "../registry.js";
+import { VAULT_COMMAND_REF, type AgentUnlockInput } from "./import-unlock-input.js";
 
 const log = createSubsystemLogger("backup");
-
-/** What the agent passes: a Vault item's command reference, or the code itself. */
-export type AgentUnlockInput = { vaultRef: string } | { code: string };
 
 export type AgentUnlockRefusal =
   | UnlockRefusalCode
@@ -32,47 +30,6 @@ export type AgentUnlockRefusal =
 export type AgentUnlockOutcome =
   | { ok: true; source: UnlockSource["kind"] }
   | { ok: false; refusal: AgentUnlockRefusal; message: string };
-
-/** `vault:{<item id>}`, the form `oc_vault` gives as an item's `commandRef`. */
-const VAULT_COMMAND_REF = /^vault:\{([^{}\s]{1,200})\}$/u;
-
-/**
- * Reads the tool's `unlock` argument: exactly one of `vaultRef` and `code`.
- * Undefined when the argument is absent; a refusal when it is malformed.
- */
-export function parseAgentUnlock(
-  value: unknown,
-): AgentUnlockInput | undefined | { refusal: "unlock_invalid" | "vault_ref_invalid"; message: string } {
-  if (value === undefined || value === null) {
-    return undefined;
-  }
-  const invalid = {
-    refusal: "unlock_invalid" as const,
-    message: "unlock must hold exactly one of vaultRef (a Vault item, as vault:{id}) and code.",
-  };
-  if (typeof value !== "object" || Array.isArray(value)) {
-    return invalid;
-  }
-  const entries = value as Record<string, unknown>;
-  const hasRef = entries.vaultRef !== undefined;
-  const hasCode = entries.code !== undefined;
-  if (hasRef === hasCode) {
-    return invalid;
-  }
-  if (hasRef) {
-    if (typeof entries.vaultRef !== "string" || !VAULT_COMMAND_REF.test(entries.vaultRef.trim())) {
-      return {
-        refusal: "vault_ref_invalid",
-        message: "vaultRef must be a Vault item's reference, as vault:{id} (oc_vault gives it as commandRef).",
-      };
-    }
-    return { vaultRef: entries.vaultRef.trim() };
-  }
-  if (typeof entries.code !== "string" || entries.code.length === 0 || entries.code.length > MAX_BACKUP_PASSPHRASE_LENGTH) {
-    return { refusal: "unlock_invalid", message: "code must be the backup's unlock code, as the user gave it." };
-  }
-  return { code: entries.code };
-}
 
 export type AgentUnlockDeps = {
   /** The Vault value for the calling agent, or a throw when it may not have it. */

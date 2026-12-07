@@ -18,10 +18,15 @@
 //     credentials of its author's choosing into live rows.
 
 import { getApplier } from "../apply.js";
-import { INSTANCE_ENTITY_TYPE, type EntityTypeV7, type ImportPlanResponse, type ImportResolutionV7 } from "../full-contracts.js";
+import {
+  INSTANCE_ENTITY_TYPE,
+  type EntityTypeV7,
+  type ImportPlanResponse,
+  type ImportResolutionV7,
+} from "../full-contracts.js";
 import { planImportV7WithOperations, startApply } from "../import-background.js";
-import type { EntityDiff } from "../import-types.js";
 import { importStagingDir, isImportEncrypted, readMasterManifest } from "../import-staging.js";
+import type { EntityDiff } from "../import-types.js";
 import { getImport } from "../registry.js";
 import { countsByKind, type KindCounts } from "./import-confirm-card.js";
 

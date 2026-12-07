@@ -179,7 +179,14 @@ export const TOOLS_TEAM_ADMIN = ["team_admin"];
 // the Backups page's import for any active agent, ruled 2026-11-10. Owner-only in-tool, and every apply waits for
 // the operator's press on the confirm card. Not in SANDBOX_BUILTINS or SUPPORT_TOOLS: a customer-facing agent
 // never writes the instance's chats.
-export const TOOLS_IMPORT_EXPORT = ["import_conversations", "import_archive", "import_plan", "import_apply", "import_cancel"];
+export const TOOLS_IMPORT_EXPORT = [
+  "import_conversations",
+  "import_archive",
+  "import_plan",
+  "import_apply",
+  "import_cancel",
+  "import_unlock",
+];
 
 export const TOOLS_MANAGEMENT = [
   "search_index_status",

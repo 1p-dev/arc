@@ -145,6 +145,7 @@ import {
   createImportApplyTool,
   createImportArchiveTool,
   createImportCancelTool,
+  createImportUnlockTool,
   createImportConversationsTool,
   createImportPlanTool,
 } from "../../backup/agent-tools/import-tools.js";
@@ -187,6 +188,7 @@ import {
   getGatewaySessionInputRuntime,
   getGatewaySubagentRuntime,
 } from "../../plugins/runtime/index.js";
+import type { PlayerOnePluginToolContext } from "../../plugins/types.js";
 import { createContextSearchTool } from "../../search/context-search.js";
 import { uiCardsTools } from "../../ui-cards/index.js";
 import { createAudioSayTool } from "../../voice/audio-say-tool.js";
@@ -847,16 +849,27 @@ export function installCoreAgentTools(): void {
   api.registerTool(() => createBackupStatusTool());
   // The import half of the import-export toolset (private-repo/1p/plans/backup-restore/sections/04-agent-import-export.md):
   // any active agent (TOOLS_IMPORT_EXPORT), owner-only, every apply behind the operator's confirm card.
-  const importContext = (ctx: { sessionKey?: string; agentId?: string }) => ({
+  const importContext = (ctx: PlayerOnePluginToolContext) => ({
     sessionKey: ctx.sessionKey,
     agentId: ctx.agentId,
     platformVersion: getPlayerOneBuildInfo().commit,
+    // An unlock code given as a Vault item is resolved as this agent, from the
+    // same tool context `oc_vault` is built from, never from the call. No
+    // operator or harness field: an agent's own `use` grant decides.
+    vault: {
+      agentId: ctx.agentId,
+      sessionKey: ctx.sessionKey,
+      workspaceDir: ctx.workspaceDir,
+      senderIsOwner: ctx.senderIsOwner,
+      config: ctx.config,
+    },
   });
   api.registerTool((ctx) => createImportConversationsTool(importContext(ctx)));
   api.registerTool((ctx) => createImportArchiveTool(importContext(ctx)));
   api.registerTool(() => createImportPlanTool());
   api.registerTool((ctx) => createImportApplyTool(importContext(ctx)));
   api.registerTool((ctx) => createImportCancelTool(importContext(ctx)));
+  api.registerTool((ctx) => createImportUnlockTool(importContext(ctx)));
   api.registerTool(() => createMemorySystemSleepTriggerTool());
   api.registerTool(() => createMemorySystemDeleteTool());
   api.registerTool(() => createMemorySystemUpdateAccessTool());
