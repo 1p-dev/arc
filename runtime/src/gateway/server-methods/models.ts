@@ -32,6 +32,7 @@ import { providersStoreRevision } from "../../agents/providers/store.js";
 import { collectRoutedModelKeys } from "../../agents/routing/router.js";
 import { routingStoreRevision } from "../../agents/routing/store.js";
 import { authProfileDisplayName } from "../../canon/account-name.js";
+import { isOperatorDisableActive } from "../../canon/availability.js";
 import type { AvailabilityVerdict } from "../../canon/availability-verdict.js";
 import type { BillingPhrase } from "../../canon/billing-phrase.js";
 import { withoutPlanModelIdentity } from "../../canon/player-one-plans.js";
@@ -194,9 +195,9 @@ function resolveChatServingAccount(params: {
       // Every placed/routable account is currently unavailable (operator-disabled or cooling). Ask the #1049 decider
       // against the remaining usable kept-out accounts so the picker refuses fallback rather than showing an
       // unavailable account as live or silently falling back to an only-when-picked key.
-      const usableKeptOut = accountOrder.keptOut
-        .map((entry) => entry.profileId)
-        .filter((id) => !isProfileUnavailableForModel(store, id, params.modelId, params.now));
+      const usableKeptOut = (accountOrder.keptOut ?? []).filter(
+        (id) => !isProfileUnavailableForModel(store, id, params.modelId, params.now),
+      );
       if (usableKeptOut.length > 0) {
         const refusal = onlyWhenPickedRefusal({
           store,
@@ -210,7 +211,9 @@ function resolveChatServingAccount(params: {
         }
       }
     }
-    const profileId = accountOrder.order.find((id) => !store.operatorDisabled?.[id] && Boolean(store.profiles?.[id]));
+    const profileId = accountOrder.order.find(
+      (id) => !isOperatorDisableActive(store.operatorDisabled?.[id], params.now) && Boolean(store.profiles?.[id]),
+    );
     if (!profileId) {
       return {};
     }

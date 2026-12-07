@@ -320,8 +320,8 @@ describe("T-1207: models.list and models.get name the serving account from the #
         },
       },
       accountPlace: {
-        "xai:default": "automatically",
-        "xai:api-key": "only-when-picked",
+        "xai:default": "routable",
+        "xai:api-key": "not_routable",
       },
       usageStats: {},
     };
@@ -331,7 +331,7 @@ describe("T-1207: models.list and models.get name the serving account from the #
       {
         ...baseStore,
         operatorDisabled: {
-          "xai:default": { disabledAt: AT, by: "operator" },
+          "xai:default": { setAt: AT },
         },
       },
       tempDir,
@@ -377,7 +377,7 @@ describe("T-1207: models.list and models.get name the serving account from the #
           "xai:default": baseStore.profiles["xai:default"],
         },
         operatorDisabled: {
-          "xai:default": { disabledAt: AT, by: "operator" },
+          "xai:default": { setAt: AT },
         },
         usageStats: {},
       },

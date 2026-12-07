@@ -218,6 +218,8 @@ function isDirectApiKeyProfile(store: AuthProfileStore, profileId: string): bool
 export function resolveAuthProfileOrderForUse(params: AuthProfileOrderParams): {
   order: string[];
   refused?: true;
+  /** Accounts of this provider kept out of automatic/fallback use ("only when you pick it"). */
+  keptOut?: string[];
   /** Refused because "only when you pick it" is never a fallback (T-1207): what to say. */
   onlyWhenPicked?: OnlyWhenPickedRefusal;
   poolFenced?: true;
@@ -259,6 +261,7 @@ export function resolveAuthProfileOrderForUse(params: AuthProfileOrderParams): {
   });
   return {
     order: partition.routable,
+    ...(partition.keptOut.length > 0 ? { keptOut: partition.keptOut.map((entry) => entry.profileId) } : {}),
     ...(partition.refused ? { refused: true as const } : {}),
     ...(partition.onlyWhenPicked ? { onlyWhenPicked: partition.onlyWhenPicked } : {}),
     ...(poolFenced ? { poolFenced: true as const } : {}),
