@@ -80,6 +80,10 @@ const SPEECH: Allowed = new Map([
   ["src/tts/speech-kind.ts", "list: the Spoken replies list's own builder"],
   ["src/tts/tts.ts", "list: reads the Spoken replies list, hands it to the resolver, and writes /tts provider"],
   ["src/voice/audio-say-tool.ts", "list: hands the resolver the list read with the voice connection's answer"],
+  [
+    "src/voice/phone-line-voice.ts",
+    "list: reads the list for a caller's turn only to say whether any voice may speak on a phone line's call; what speaks is still chosen through tts.ts",
+  ],
   ["src/gateway/server-methods/tts.ts", "not a choice: the tts status's list of providers"],
   ["src/gateway/server-methods/model-purposes.ts", "not a choice: the Voice Models page's rows of Speech"],
 ]);
