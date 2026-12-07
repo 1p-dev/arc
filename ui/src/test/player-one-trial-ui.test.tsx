@@ -349,7 +349,7 @@ describe("Player One Trial managed window vs Player One Provider window", () => 
           managedByPlayerOne: true,
           signedOut: true,
           onSignInAgain: () => {},
-        } as never}
+        }}
       />,
     );
     expect(screen.getByRole("button", { name: "Check your Player One plan" })).toBeInTheDocument();
@@ -364,7 +364,7 @@ describe("Player One Trial managed window vs Player One Provider window", () => 
           accountName: "Player One AI",
           managedByPlayerOne: true,
           extensionNotInstalled: true,
-        } as never}
+        }}
       />,
     );
     expect(screen.queryByRole("button", { name: "Reconnect" })).toBeNull();

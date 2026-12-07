@@ -79,6 +79,8 @@ export interface AccountDetailActions {
   suspendedByProvider?: VendorSuspension | null;
   /** Signed-out reconnect. */
   signedOut?: boolean;
+  /** Player One Trial, managed centrally (T-1207): no reconnect, and a signed-out account checks its plan instead. */
+  managedByPlayerOne?: boolean;
   onSignInAgain?: () => void;
   /** Cooldown clearing. */
   cooldownDescription?: string;
@@ -207,15 +209,17 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
                     <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     Refresh
                   </button>
-                  <button
-                    type="button"
-                    disabled
-                    title={extMissingTooltip}
-                    className={cn(PILL_BASE, PILL_SECONDARY)}
-                  >
-                    <LogIn className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    {actions.isOAuth ? "Sign in again" : "Reconnect"}
-                  </button>
+                  {actions.managedByPlayerOne ? null : (
+                    <button
+                      type="button"
+                      disabled
+                      title={extMissingTooltip}
+                      className={cn(PILL_BASE, PILL_SECONDARY)}
+                    >
+                      <LogIn className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      {actions.isOAuth ? "Sign in again" : "Reconnect"}
+                    </button>
+                  )}
                 </>
               ) : null
             ) : (
@@ -255,7 +259,7 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
                     className={cn(PILL_BASE, PILL_PRIMARY)}
                   >
                     <LogIn className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    Sign in again
+                    {actions.managedByPlayerOne ? "Check your Player One plan" : "Sign in again"}
                   </button>
                 ) : null}
 

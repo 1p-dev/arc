@@ -88,6 +88,7 @@ try {
     height: 860,
     touch: false,
     act: async (page) => {
+      await page.locator('[data-routing-row="player-one-trial:plan-free-trial"]').first().click();
       await page.locator("[data-provider-detail]").waitFor();
     },
   });
@@ -99,6 +100,7 @@ try {
     touch: false,
     theme: "dark",
     act: async (page) => {
+      await page.locator('[data-routing-row="player-one-trial:plan-free-trial"]').first().click();
       await page.locator("[data-provider-detail]").waitFor();
     },
   });
@@ -109,6 +111,7 @@ try {
     height: 844,
     touch: true,
     act: async (page) => {
+      await page.locator('[data-routing-row="player-one-trial:plan-free-trial"]').first().click();
       await page.locator("[data-provider-detail]").waitFor();
     },
   });
@@ -133,6 +136,7 @@ try {
     height: 860,
     touch: false,
     act: async (page) => {
+      await page.locator('[data-routing-row="player-one-provider:default"]').first().click();
       await page.locator("[data-provider-detail]").waitFor();
     },
   });
