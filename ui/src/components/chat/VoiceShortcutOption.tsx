@@ -147,7 +147,7 @@ export function VoiceShortcutOption({ value, onChange, className, layout = "pane
           <div className="min-w-0 flex-1 basis-60">
             <span id={titleId} className="block text-sm font-medium leading-5 text-foreground">Shortcut</span>
             <span className="mt-0.5 block max-w-[30rem] text-xs leading-[18px] text-muted-foreground">
-              Start or stop a voice note from the keyboard.
+              Starts and stops dictation or voice notes from the keyboard.
             </span>
           </div>
           <div className="flex min-h-6 shrink-0 items-center gap-x-3" aria-live="polite">
@@ -173,7 +173,7 @@ export function VoiceShortcutOption({ value, onChange, className, layout = "pane
       <div className="min-w-0 flex-1">
         <span id={titleId} className="block text-sm font-medium text-foreground">Shortcut</span>
         <span className="block text-xs leading-4 text-muted-foreground">
-          Start or stop a voice note from the keyboard.
+          Starts and stops dictation or voice notes from the keyboard.
         </span>
 
         <div className="mt-2 flex min-h-6 flex-wrap items-center gap-x-3 gap-y-1" aria-live="polite">

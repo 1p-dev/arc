@@ -140,6 +140,7 @@ import type { GatewayRequestHandlers, GatewayRequestOptions } from "./server-met
 import { uiPrefsHandlers } from "./server-methods/ui-prefs.js";
 import { updateHandlers } from "./server-methods/update.js";
 import { usageHandlers } from "./server-methods/usage.js";
+import { voiceDictationHandlers } from "./server-methods/voice-dictation.js";
 import { voiceHandlers } from "./server-methods/voice.js";
 import { voicewakeHandlers } from "./server-methods/voicewake.js";
 import { webHandlers } from "./server-methods/web.js";
@@ -229,6 +230,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...connectHandlers,
   ...logsHandlers,
   ...voiceHandlers,
+  ...voiceDictationHandlers,
   ...workspaceHandlers,
   ...workspaceMountActionHandlers,
   ...projectSetupHandlers,
