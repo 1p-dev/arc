@@ -224,7 +224,12 @@ async function stageArchive(importId: string, options: ArchiveOptions = {}): Pro
     selection: {},
     flags: { includeDependencies: true, includeWorkspaceFiles: false, includeSecrets: false },
     scope: { kind: "allProjects" },
-    projects: (options.projects ?? []).map((project) => ({ ...project, description: null, isDefault: false })),
+    projects: (options.projects ?? []).map((project) => ({
+      ...project,
+      description: null,
+      isDefault: false,
+      defaultWorkspaceSourceId: null,
+    })),
     memberships: [],
     foldSourceConnections: [],
     globalLinks: [],
