@@ -71,11 +71,11 @@ for (const theme of ["light", "dark"]) {
         const style = getComputedStyle(dialogEl);
         const d = box(dialogEl);
         const inner = { left: d.left + parseFloat(style.paddingLeft), right: d.right - parseFloat(style.paddingRight) };
-        const buttons = [...dialogEl.querySelectorAll("[data-disconnect-buttons] button")].map((b) => ({
+        const buttons = [...dialogEl.querySelectorAll("button")].map((b) => ({
           text: b.textContent,
           ...box(b),
         }));
-        const rows = [...dialogEl.querySelectorAll("[data-disconnect-body] li, [data-disconnect-body] p, [data-disconnect-body] h2")];
+        const rows = [...dialogEl.querySelectorAll("li, p, h2")];
         const widest = Math.max(...rows.map((el) => box(el).right));
         const places = [...dialogEl.querySelectorAll("[data-disconnect-places] li")].map((li) => {
           const a = li.querySelector("a, span");
