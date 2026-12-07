@@ -26,6 +26,7 @@ import { withSessionPassOnMark } from "../agents/tools/policy/inside-session.js"
 // is gone; its history is under that path if you need it.
 // See engram: 2026-06-01-two-agent-command-implementations.
 import { readTurnUseContextOfRun } from "../agents/turn-use-context-of-run.js";
+import { runInTurnUseScope } from "../agents/turn-use-scope.js";
 import { withEngramRunAdmission } from "../engram/admission.js";
 import {
   assertEngramEmbeddedRuntime,
@@ -1996,33 +1997,48 @@ async function agentCommandInternalAdmitted(
     // model and effort before its turn, pinned as Auto's and read below like
     // any other pin (agents/auto-model/ask.ts, which a channel chat's turn
     // calls too). Auto never holds a turn up.
+    // Auto asks before the run, outside its turn scope: the turn, read as the run reads it, judges the decision
+    // accounts it uses (T-1207).
+    const autoTurnContext = readTurnUseContextOfRun({
+      sessionKey,
+      inputProvenance: opts.inputProvenance,
+      inputSystemEntry: opts.inputSystemEntry,
+      inputSystemEntries: opts.inputSystemEntries,
+      trigger: "user",
+      senderIsOwner: opts.senderIsOwner,
+      ownerAuthoritySource: opts.ownerAuthoritySource,
+      messageChannel,
+      ...(isTelephonyRoutingScope(runContext.routing?.scope) ? { telephonyTurn: true } : {}),
+    });
     const { thinking: autoThinking } = autoMayAsk(sessionEntry, route)
-      ? await askAutoBeforeTurn({
-          cfg,
-          agentDir,
-          agentId: sessionAgentId,
-          entry: sessionEntry,
-          sessionKey,
-          canPersist: Boolean(sessionStore && sessionKey),
-          route,
-          routingContext,
-          prompt: body,
-          callerNamedModel: typeof opts.model === "string" || typeof opts.provider === "string",
-          ...(opts.abortSignal ? { signal: opts.abortSignal } : {}),
-          persist: async (entry) => {
-            if (sessionStore && sessionKey) {
-              await persistSessionEntry({
-                sessionStore,
-                sessionKey,
-                storePath,
-                entry,
-                generationGuard: sessionGenerationWriteGuard,
-              });
-            }
-          },
-          log,
-          autoLog,
-        })
+      ? await runInTurnUseScope(autoTurnContext, () =>
+          askAutoBeforeTurn({
+            cfg,
+            agentDir,
+            agentId: sessionAgentId,
+            entry: sessionEntry,
+            sessionKey,
+            canPersist: Boolean(sessionStore && sessionKey),
+            route,
+            routingContext,
+            prompt: body,
+            callerNamedModel: typeof opts.model === "string" || typeof opts.provider === "string",
+            ...(opts.abortSignal ? { signal: opts.abortSignal } : {}),
+            persist: async (entry) => {
+              if (sessionStore && sessionKey) {
+                await persistSessionEntry({
+                  sessionStore,
+                  sessionKey,
+                  storePath,
+                  entry,
+                  generationGuard: sessionGenerationWriteGuard,
+                });
+              }
+            },
+            log,
+            autoLog,
+          }),
+        )
       : {};
     // A chat pinned to a superseded model moves to its successor before the pin
     // is read (this entry in memory now, the stored entry off the turn's path).

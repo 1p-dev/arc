@@ -36,3 +36,15 @@ export function describeConnectionUnavailable(provider: string, reason: Provider
       return accountUseRefusalSentence("not_for_unattended", name);
   }
 }
+
+/**
+ * The sentence for a refusal the seam gave, as a part shows it: the seam's own when it has one (a turn refusal names
+ * the refused account and its switch, T-1207), else the reason's sentence for the provider.
+ */
+export function describeAccessRefusal(refused: {
+  provider: string;
+  reason: ProviderAccessReason;
+  message?: string;
+}): string {
+  return refused.message ?? describeConnectionUnavailable(refused.provider, refused.reason);
+}

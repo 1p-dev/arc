@@ -4,6 +4,7 @@ import type { MidTurnSteerLostReason } from "../agents/steering-pending.js";
 import type { MidTurnSteerRejectReason } from "../agents/steering.js";
 import type { InteractiveReply } from "../interactive/payload.js";
 import type { EnqueueCommandOptions } from "../process/command-queue.js";
+import type { TurnUseContext } from "../sessions/turn-use-context.js";
 import type { TypingController } from "./reply/typing.js";
 
 export type BlockReplyContext = {
@@ -98,6 +99,12 @@ export type GetReplyOptions = {
   onAssistantMessageStart?: () => Promise<void> | void;
   onBlockReply?: (payload: ReplyPayload, context?: BlockReplyContext) => Promise<void> | void;
   onToolResult?: (payload: ReplyPayload) => Promise<void> | void;
+  /**
+   * Called with the turn's context for the accounts it may use, as the run reads it (`readTurnUseContextOfRun`), before
+   * the run starts, so a side call the dispatch makes after the run returns (a spoken reply, T-1207) is judged by the
+   * same turn rather than a second read.
+   */
+  onTurnUseContext?: (context: TurnUseContext) => void;
   /** Called when a tool phase starts/updates, before summary payloads are emitted. */
   onToolStart?: (payload: { name?: string; phase?: string }) => Promise<void> | void;
   /** Called when context auto-compaction starts (allows UX feedback during the pause). */

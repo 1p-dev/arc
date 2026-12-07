@@ -154,6 +154,7 @@ import {
 } from "./chat-transcript-append.js";
 import { rejectReservedEngramSessionMutation } from "./reserved-engram-session.js";
 import type { GatewayRequestContext, GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
+import { resolveDictationTurnUseContext } from "./voice-dictation.js";
 
 type AbortOrigin = "rpc" | "stop-command";
 
@@ -1816,6 +1817,8 @@ export const chatHandlers: GatewayRequestHandlers = {
         sessionKey,
         workspaceRoot: voiceWorkspaceRoot,
         log: context.logGateway,
+        // The recording's turn, by the dictation door's rule: the connection's owner authority and the chat (T-1207).
+        turnContext: resolveDictationTurnUseContext({ client, sessionKey, agentId: sessionAgentId }),
       });
       // A recording's transcript IS the message, so there is nothing useful to
       // deliver without it. Keeping the untranscribed text delivered a silent

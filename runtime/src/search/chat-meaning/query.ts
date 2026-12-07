@@ -1,7 +1,9 @@
+import { effectiveTurnUseContext } from "../../agents/turn-use-scope.js";
 import type { KindEmbedderResult } from "../../embeddings/kind-embedder.js";
 import { embeddingModelKey } from "../../embeddings/model-key.js";
 import { TimeoutError, withTimeout } from "../../infra/timeout.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import type { TurnUseContext } from "../../sessions/turn-use-context.js";
 import type { ChatMeaningDeps } from "./deps.js";
 
 /**
@@ -24,6 +26,11 @@ export type ChatMeaningQuery =
   | { ok: true; model: string; values: number[] }
   | { ok: false; why: "off" | "cannot-serve" | "timeout" | "failed" };
 
+/** The turn's facts the opened embedder was judged by, as part of its reuse key. */
+function turnUseKey(context: TurnUseContext): string {
+  return `outside=${context.outside}:unattended=${context.unattended}`;
+}
+
 let opened: { key: string; changedAt?: string; at: number; result: KindEmbedderResult } | null = null;
 
 export async function chatMeaningQueryVector(
@@ -35,7 +42,9 @@ export async function chatMeaningQueryVector(
   if (!state.on || !state.binding || !query.trim()) {
     return { ok: false, why: "off" };
   }
-  const key = embeddingModelKey(state.binding);
+  // The turn is part of what was opened: an embedder opened for one turn's accounts never serves another's, so an
+  // account off for other people's use is never reused for an outsider's search (T-1207).
+  const key = `${embeddingModelKey(state.binding)}|${turnUseKey(effectiveTurnUseContext(undefined))}`;
   const now = deps.now().getTime();
   try {
     return await withTimeout(

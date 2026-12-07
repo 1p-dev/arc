@@ -20,6 +20,7 @@ import {
 import { createHarnessEventScrub } from "../../agents/tool-result-mask/harness-event-scrub.js";
 import { harnessSecretValues } from "../../agents/tool-result-mask/harness-secrets.js";
 import { withSessionPassOnMark } from "../../agents/tools/policy/inside-session.js";
+import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { TtsAutoMode } from "../../config/types.tts.js";
 import { logVerbose } from "../../globals.js";
@@ -317,10 +318,13 @@ export async function tryDispatchAcpReply(params: {
     }
     if (!params.ctx.MediaUnderstanding?.length) {
       try {
-        await applyMediaUnderstanding({
-          ctx: params.ctx,
-          cfg: params.cfg,
-        });
+        // The harness turn's own context judges the accounts that read its media (T-1207).
+        await runInTurnUseScope(useContext, () =>
+          applyMediaUnderstanding({
+            ctx: params.ctx,
+            cfg: params.cfg,
+          }),
+        );
       } catch (err) {
         logVerbose(
           `dispatch-acp: media understanding failed, proceeding with raw content: ${err instanceof Error ? err.message : String(err)}`,
