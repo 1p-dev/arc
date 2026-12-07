@@ -17,6 +17,7 @@
 // skills, and the operator's press would mean nothing. Pure.
 
 import type { CardRecord } from "../../ui-cards/types.js";
+import type { ImportChatKind } from "../full-contracts.js";
 
 export const IMPORT_CONFIRM_ACTION = "import";
 const IMPORT_CONFIRM_LABEL = "Import";
@@ -30,6 +31,8 @@ export type ImportConfirmFacts = {
   kinds: KindCounts;
   /** Items the plan leaves as they are (already here, or not selected). */
   untouched: number;
+  /** Chats left out by `exceptKinds` (including their child chats), counted by chat kind. */
+  leftOutChatKinds?: Partial<Record<ImportChatKind, number>>;
   includesSecrets: boolean;
 };
 
@@ -83,13 +86,48 @@ function listed(kinds: KindCounts, operation: "create" | "overwrite"): string {
     .join(", ");
 }
 
+const CHAT_KIND_NAMES: Record<ImportChatKind, [string, string]> = {
+  cron: ["cron run", "cron runs"],
+  helper: ["helper chat", "helper chats"],
+  user: ["user chat", "user chats"],
+};
+
+const CHAT_KIND_ORDER: readonly ImportChatKind[] = ["cron", "helper", "user"];
+
+/** Human-readable count of chats left out by kind, e.g. "214 cron runs and 40 helper chats", or null when none. */
+export function formatLeftOutChatKinds(counts: Partial<Record<ImportChatKind, number>> | undefined): string | null {
+  if (!counts) {
+    return null;
+  }
+  const parts: string[] = [];
+  for (const kind of CHAT_KIND_ORDER) {
+    const count = counts[kind] ?? 0;
+    if (count > 0) {
+      const [one, many] = CHAT_KIND_NAMES[kind];
+      parts.push(`${count} ${count === 1 ? one : many}`);
+    }
+  }
+  if (parts.length === 0) {
+    return null;
+  }
+  if (parts.length === 1) {
+    return parts[0];
+  }
+  if (parts.length === 2) {
+    return `${parts[0]} and ${parts[1]}`;
+  }
+  return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+}
+
 export function importConfirmCard(facts: ImportConfirmFacts): ImportConfirmCard {
   const added = listed(facts.kinds, "create");
   const replaced = listed(facts.kinds, "overwrite");
+  const leftOut = formatLeftOutChatKinds(facts.leftOutChatKinds);
   const lines = [
     added ? `Adds **${added}**.` : "Adds nothing.",
     ...(replaced ? [`Replaces **${replaced}** already here.`] : []),
     ...(facts.untouched > 0 ? [`Leaves ${facts.untouched} item${facts.untouched === 1 ? "" : "s"} as they are.`] : []),
+    ...(leftOut ? [`Leaves out ${leftOut}.`] : []),
     ...(facts.includesSecrets
       ? ["**Includes secrets**: connected accounts, keys and vault items are written too."]
       : []),

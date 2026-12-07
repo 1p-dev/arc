@@ -59,6 +59,39 @@ describe("cursors", () => {
     expect(encodeCursor({ key: "Été / ? & =", id: "x+y" })).toMatch(/^[A-Za-z0-9_-]+$/);
   });
 
+  it("carries deduplicated exceptChatKinds and refuses invalid kind names", () => {
+    const resolution = expandImportResolution(
+      {
+        ...base,
+        defaultCollision: "skip",
+        selection: { mode: "all", except: [] },
+        exceptChatKinds: ["cron", "helper", "cron"],
+      },
+      diff,
+    );
+    expect(resolution.exceptChatKinds).toEqual(["cron", "helper"]);
+
+    const empty = expandImportResolution(
+      { ...base, defaultCollision: "skip", selection: { mode: "all", except: [] }, exceptChatKinds: [] },
+      diff,
+    );
+    expect(empty).not.toHaveProperty("exceptChatKinds");
+
+    for (const bad of [["bogus"], "cron", [123]]) {
+      expect(() =>
+        expandImportResolution(
+          {
+            ...base,
+            defaultCollision: "skip",
+            selection: { mode: "all", except: [] },
+            exceptChatKinds: bad,
+          } as unknown as ImportResolutionV7,
+          diff,
+        ),
+      ).toThrow(/exceptChatKinds/);
+    }
+  });
+
   it.each([
     ["characters outside base64url", "not a cursor!"],
     ["an empty string", ""],
@@ -99,6 +132,39 @@ describe("cursors", () => {
 });
 
 describe("clampLimit", () => {
+  it("carries deduplicated exceptChatKinds and refuses invalid kind names", () => {
+    const resolution = expandImportResolution(
+      {
+        ...base,
+        defaultCollision: "skip",
+        selection: { mode: "all", except: [] },
+        exceptChatKinds: ["cron", "helper", "cron"],
+      },
+      diff,
+    );
+    expect(resolution.exceptChatKinds).toEqual(["cron", "helper"]);
+
+    const empty = expandImportResolution(
+      { ...base, defaultCollision: "skip", selection: { mode: "all", except: [] }, exceptChatKinds: [] },
+      diff,
+    );
+    expect(empty).not.toHaveProperty("exceptChatKinds");
+
+    for (const bad of [["bogus"], "cron", [123]]) {
+      expect(() =>
+        expandImportResolution(
+          {
+            ...base,
+            defaultCollision: "skip",
+            selection: { mode: "all", except: [] },
+            exceptChatKinds: bad,
+          } as unknown as ImportResolutionV7,
+          diff,
+        ),
+      ).toThrow(/exceptChatKinds/);
+    }
+  });
+
   it.each([
     [undefined, DEFAULT_PAGE_LIMIT],
     [null, DEFAULT_PAGE_LIMIT],
@@ -383,6 +449,39 @@ describe("expandImportResolution", () => {
     expect(Object.hasOwn(resolution.perEntity, "__proto__")).toBe(true);
   });
 
+  it("carries deduplicated exceptChatKinds and refuses invalid kind names", () => {
+    const resolution = expandImportResolution(
+      {
+        ...base,
+        defaultCollision: "skip",
+        selection: { mode: "all", except: [] },
+        exceptChatKinds: ["cron", "helper", "cron"],
+      },
+      diff,
+    );
+    expect(resolution.exceptChatKinds).toEqual(["cron", "helper"]);
+
+    const empty = expandImportResolution(
+      { ...base, defaultCollision: "skip", selection: { mode: "all", except: [] }, exceptChatKinds: [] },
+      diff,
+    );
+    expect(empty).not.toHaveProperty("exceptChatKinds");
+
+    for (const bad of [["bogus"], "cron", [123]]) {
+      expect(() =>
+        expandImportResolution(
+          {
+            ...base,
+            defaultCollision: "skip",
+            selection: { mode: "all", except: [] },
+            exceptChatKinds: bad,
+          } as unknown as ImportResolutionV7,
+          diff,
+        ),
+      ).toThrow(/exceptChatKinds/);
+    }
+  });
+
   it.each([
     ["an unknown default", { defaultCollision: "merge", selection: { mode: "all", except: [] } }, /defaultCollision/],
     [
@@ -472,5 +571,30 @@ describe("pageImportItems", () => {
       "j2",
     ]);
     expect(() => pageImportItems(diff.slice(2), { cursor: first.nextCursor ?? undefined })).toThrow(InvalidCursorError);
+  });
+
+  it("populates chatKind on chat rows and filters by excludeChatKinds without dropping other types", () => {
+    const mixed: EntityDiff[] = [
+      { type: "agent", id: "a1", name: "Alpha", action: "new" },
+      { type: "chat", id: "agent:main:aa:user-1", name: "Planning", action: "new", chatKind: "user" },
+      { type: "chat", id: "agent:main:subagent:h1:subagent:h2", name: "Deep helper", action: "new" },
+      { type: "chat", id: "agent:main:cron:nightly:run:r1", name: "Nightly run", action: "new", chatKind: "cron" },
+    ];
+    const all = pageImportItems(mixed);
+    expect(all.items[0]).not.toHaveProperty("chatKind");
+    expect(all.items.slice(1).map((item) => [item.id, item.chatKind])).toEqual([
+      ["agent:main:aa:user-1", "user"],
+      ["agent:main:subagent:h1:subagent:h2", "helper"],
+      ["agent:main:cron:nightly:run:r1", "cron"],
+    ]);
+
+    const withoutCronAndHelper = pageImportItems(mixed, { filter: { excludeChatKinds: ["cron", "helper"] } });
+    expect(withoutCronAndHelper.items.map((item) => item.id)).toEqual(["a1", "agent:main:aa:user-1"]);
+    expect(withoutCronAndHelper.total).toBe(2);
+
+    const onlyChatsAllLeftOut = pageImportItems(mixed, {
+      filter: { type: "chat", excludeChatKinds: ["cron", "helper", "user"] },
+    });
+    expect(onlyChatsAllLeftOut).toEqual({ items: [], nextCursor: null, total: 0 });
   });
 });

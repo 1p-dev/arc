@@ -18,10 +18,16 @@
 //     credentials of its author's choosing into live rows.
 
 import { getApplier } from "../apply.js";
-import { INSTANCE_ENTITY_TYPE, type EntityTypeV7, type ImportPlanResponse, type ImportResolutionV7 } from "../full-contracts.js";
+import {
+  INSTANCE_ENTITY_TYPE,
+  type EntityTypeV7,
+  type ImportChatKind,
+  type ImportPlanResponse,
+  type ImportResolutionV7,
+} from "../full-contracts.js";
 import { planImportV7WithOperations, startApply } from "../import-background.js";
-import type { EntityDiff } from "../import-types.js";
 import { importStagingDir, isImportEncrypted, readMasterManifest } from "../import-staging.js";
+import type { EntityDiff } from "../import-types.js";
 import { getImport } from "../registry.js";
 import { countsByKind, type KindCounts } from "./import-confirm-card.js";
 
@@ -29,6 +35,7 @@ export type AgentResolutionInput = {
   collisions?: "skip" | "overwrite";
   select?: string[];
   except?: string[];
+  exceptKinds?: ImportChatKind[];
   projectIdMap?: Record<string, string>;
   entityIdMap?: Record<string, string>;
 };
@@ -95,9 +102,18 @@ export function resolutionFrom(
   }
   const instanceKeys = merge?.instanceKeys ?? [];
   const except = [...new Set([...(input.except ?? []), ...instanceKeys])];
+  const exceptChatKinds =
+    input.exceptKinds === undefined
+      ? undefined
+      : Array.isArray(input.exceptKinds)
+        ? input.exceptKinds.length > 0
+          ? [...new Set(input.exceptKinds)]
+          : undefined
+        : input.exceptKinds;
   return {
     defaultCollision: input.collisions ?? "skip",
     selection: input.select && input.select.length > 0 ? { mode: "some", ids: input.select } : { mode: "all", except },
+    ...(exceptChatKinds ? { exceptChatKinds } : {}),
     missingDeps: "abort",
     ...(input.projectIdMap ? { projectIdMap: input.projectIdMap } : {}),
     ...(input.entityIdMap ? { entityIdMap: input.entityIdMap } : {}),
