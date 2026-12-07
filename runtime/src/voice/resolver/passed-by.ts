@@ -7,6 +7,9 @@ const BLOCK_WORDS: Readonly<Record<string, string>> = {
   unavailable: "no account that can serve right now",
   "needs-api-key": "connected by a sign-in, and voice needs an API key",
   "kept-out": "its account is not used automatically for this",
+  // A row refused for this turn's use (T-1207, "Other people's use covers side calls").
+  "not-for-others": "not used for other people's work (its account window can turn it on)",
+  "not-for-unattended": "not used for unattended work (its account window can turn it on)",
 };
 
 /** Why a list row was passed by, in a few fixed words (`use` names the use: "spoken replies", "live calls"). */
