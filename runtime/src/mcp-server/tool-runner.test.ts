@@ -1,11 +1,24 @@
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { currentTurnUseScope } from "../agents/turn-use-scope.js";
 import type { ApiKeyCaller } from "../gateway/api-key-caller.js";
+import type { TurnOrigin } from "../sessions/message-origin.js";
 import { buildApiKeyCaller, isHarnessKey, toolsForScopes } from "./caller.js";
-import { defineMcpTool, MCP_ANY_SCOPE, McpToolError } from "./tool-definition.js";
-import { createMcpToolContext, runMcpTool, toMcpToolError } from "./tool-runner.js";
+import type { McpSessionActor } from "./session-actor.js";
+import { defineMcpTool, MCP_ANY_SCOPE, type McpSessionToolDefinition, McpToolError } from "./tool-definition.js";
+import { createMcpToolContext, runMcpSessionTool, runMcpTool, toMcpToolError } from "./tool-runner.js";
 import { MCP_TOOLS } from "./tools/index.js";
+
+// The key store, as the operator-key door reads a key's owner switch (T-1207): ak_owner carries `mcp.owner`.
+const keys = vi.hoisted(() => ({ scopes: new Map<string, string[]>() }));
+vi.mock("../gateway/api-keys-store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../gateway/api-keys-store.js")>()),
+  resolveLiveApiKeyById: (id: string) => {
+    const scopes = keys.scopes.get(id);
+    return scopes ? { id, scopes } : null;
+  },
+}));
 
 const CALLER: ApiKeyCaller = {
   keyId: "ak_test",
@@ -219,5 +232,76 @@ describe("the caller a key calls as", () => {
     expect(buildApiKeyCaller({ ...key, contactId: null }, MCP_TOOLS)).toBeNull();
     expect(isHarnessKey({ ...key, scopes: ["completions"] as never, contactId: "contact_1" })).toBe(false);
     expect(buildApiKeyCaller({ ...key, scopes: ["completions"] as never }, MCP_TOOLS)).toBeNull();
+  });
+});
+
+describe("runMcpSessionTool and the turn it is for (T-1207)", () => {
+  /** A session tool that reports the turn scope its call ran in, as a key door would read it. */
+  const seesTurn: McpSessionToolDefinition = {
+    name: "sees_turn",
+    description: "reports the turn scope",
+    inputSchema: {},
+    async run() {
+      return { text: JSON.stringify(currentTurnUseScope() ?? null) };
+    },
+  };
+
+  function actorIn(origin: TurnOrigin): McpSessionActor {
+    return {
+      logId: "credential=hs_test",
+      sessionKey: "agent:main:harness-test",
+      agentId: "main",
+      speakerKey: "agent:main:harness-test",
+      requireStanding: () => "test",
+      turn: () => ({ origin }),
+    };
+  }
+
+  async function scopeOf(origin: TurnOrigin): Promise<unknown> {
+    const result = await runMcpSessionTool({ tool: seesTurn, actor: actorIn(origin), args: {} });
+    const first = result.content[0];
+    return JSON.parse(first && "text" in first ? String(first.text) : "null");
+  }
+
+  it("runs a harness session's call as its operator turn: inside, so an account off for others still serves", async () => {
+    expect(await scopeOf({ origin: "operator", passedOn: false })).toEqual({ unattended: false, outside: false });
+  });
+
+  it("runs a call made in an outsider's turn as outside, so an account off for others is passed over", async () => {
+    expect(await scopeOf({ origin: "contact", passedOn: false })).toEqual({ unattended: false, outside: true });
+  });
+
+  it("runs a call made between turns (no origin recorded) as outside, as an unstamped turn is", async () => {
+    expect(await scopeOf({ passedOn: false })).toEqual({ unattended: false, outside: true });
+  });
+});
+
+describe("runMcpTool and the turn a key's call is for (T-1207)", () => {
+  const seesTurn = defineMcpTool({
+    name: "sees_turn_key",
+    description: "reports the turn scope",
+    scope: "mcp.read",
+    methods: [],
+    inputSchema: {},
+    async run() {
+      return { text: JSON.stringify(currentTurnUseScope() ?? null) };
+    },
+  });
+
+  async function scopeFor(keyId: string): Promise<unknown> {
+    const result = await runMcpTool({ tool: seesTurn, caller: { ...CALLER, keyId }, args: {}, dispatch: async () => ({}) });
+    const first = result.content[0];
+    return JSON.parse(first && "text" in first ? String(first.text) : "null");
+  }
+
+  it("runs the operator's own harness key (its owner switch) as inside, so its search keeps its decision account", async () => {
+    keys.scopes.set("ak_owner", ["mcp.read", "mcp.owner"]);
+    expect(await scopeFor("ak_owner")).toEqual({ unattended: false, outside: false });
+  });
+
+  it("runs any other key as outside, so an account off for others is passed over", async () => {
+    keys.scopes.set("ak_other", ["mcp.read"]);
+    expect(await scopeFor("ak_other")).toEqual({ unattended: false, outside: true });
+    expect(await scopeFor("ak_gone")).toEqual({ unattended: false, outside: true });
   });
 });

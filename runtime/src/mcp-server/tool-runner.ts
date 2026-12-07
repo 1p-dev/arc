@@ -2,6 +2,7 @@ import { withSessionPassOnMark } from "../agents/tools/policy/inside-session.js"
 import { readHeldRunTurnUseContext } from "../agents/turn-origin.js";
 import { runInTurnUseScope } from "../agents/turn-use-scope.js";
 import type { ApiKeyCaller } from "../gateway/api-key-caller.js";
+import { unheldKeyTurnContext } from "../gateway/harness-pool/unheld-key-turn-context.js";
 import { ErrorCodes } from "../gateway/protocol/schema/error-codes.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { type TurnUseContext, turnUseContext } from "../sessions/turn-use-context.js";
@@ -201,10 +202,14 @@ export async function runMcpTool(params: {
   connection?: McpConnection;
 }): Promise<McpCallToolResult> {
   const { tool, caller, args, dispatch, connection } = params;
-  return await answerToolCall(
-    tool.name,
-    `key=${caller.keyId}`,
-    async () => await tool.run(createMcpToolContext(tool, caller, dispatch, connection), args),
+  // A key's call runs in no run: the key says whose turn it is (T-1207), by the one rule Arc's endpoint judges an unheld
+  // key by: the operator's own harness (its owner switch) inside, any other key outside.
+  return await runInTurnUseScope(unheldKeyTurnContext(caller.keyId), () =>
+    answerToolCall(
+      tool.name,
+      `key=${caller.keyId}`,
+      async () => await tool.run(createMcpToolContext(tool, caller, dispatch, connection), args),
+    ),
   );
 }
 
