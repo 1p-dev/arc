@@ -396,7 +396,7 @@ type ToolActionLabels = { default?: string; actions: Record<string, ActionLabel>
 
 /** `providers` account_use and agent_use: on waits for the operator's answer on a card, off is done at once. */
 function accountSwitchLabel(args: Record<string, unknown>): string {
-  if (args.allowed === true) return "Waiting for your answer on the card in the bell";
+  if (args.allowed === true) return "Waiting for your answer on the card";
   if (args.allowed === false) return "Turning an account off";
   return "Checking providers";
 }
@@ -430,8 +430,8 @@ const TOOL_ACTION_LABELS: Record<string, ToolActionLabels> = {
       disconnect: "Disconnecting provider",
       cooldowns: "Checking cooldowns",
       clear_cooldown: "Clearing cooldown",
-      // Turning a use switch on waits on the operator's card, which shows only in the bell until the turn ends
-      // (T-1207): the step names where it is, so the wait never reads as "Checking providers".
+      // Turning a use switch on waits in the turn on the operator's card, for up to five minutes
+      // (T-1207): the step says so, so the wait never reads as "Checking providers".
       account_use: accountSwitchLabel,
       agent_use: accountSwitchLabel,
     },

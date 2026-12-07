@@ -603,10 +603,10 @@ describe("tools that take an action: the step names the action", () => {
     expect(toolEntryLabel("providers", { action: "connect", provider: "xai" })).toBe("Connecting provider");
   });
 
-  it("says a use switch turned on waits for the operator's card in the bell, and names turning one off", () => {
+  it("says a use switch turned on waits for the operator's card, and names turning one off", () => {
     for (const action of ["account_use", "agent_use"]) {
       expect(toolEntryLabel("providers", { action, profileId: "anthropic:default", allowed: true })).toBe(
-        "Waiting for your answer on the card in the bell",
+        "Waiting for your answer on the card",
       );
       expect(toolEntryLabel("oc_providers", { action, profileId: "anthropic:default", allowed: false })).toBe(
         "Turning an account off",
