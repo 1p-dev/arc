@@ -32,7 +32,40 @@ const SEEDS: readonly DoorSeed[] = [
   { file: "src/agents/model-auth.ts", name: "getApiKeyForModel" },
   // A named account's key with no switch at all (the router's own discovery needs it so): listed, never from an extension.
   { file: "src/agents/auth-profiles/oauth.ts", name: "resolveApiKeyForProfile", handsOn: false },
+  // Keys taken for no turn, handed to whoever asks (discovery's readers, the proxy's listing): callers listed.
+  { file: "src/agents/providers/discovery-cache.ts", name: "resolveStoredProviderApiKey", handsOn: false },
+  { file: "src/agents/providers/discovery-cache.ts", name: "resolveProviderApiKeyFromAuthStore", handsOn: false },
+  { file: "src/gateway/protocol-proxy-inference.ts", name: "listProtocolProxyModels", handsOn: false },
 ];
+
+/**
+ * Exported declarations that take a door's key for no turn and return NO key (a listing, a probe's result, a screen's
+ * payload, a command), each with why. Any other declaration that takes a key for no turn must be a seed above.
+ */
+const NO_KEY_TURN_SETTERS: Record<string, string> = {
+  "src/agents/providers/discovery-cache.ts#maybeRefreshProviderDiscovery":
+    "refreshes the discovery cache: models, no key",
+  "src/agents/providers/discovery-cache.ts#refreshProviderDiscovery": "refreshes the discovery cache: models, no key",
+  "src/agents/providers/discovery-cache.ts#refreshProviderDiscoveryNow":
+    "refreshes the discovery cache: models, no key",
+  "src/agents/providers/discovery-cache.ts#startProviderDiscovery": "starts discovery at boot",
+  "src/agents/providers/discovery-cache.ts#syncRouterProviderBackground": "a router's model sync: models, no key",
+  "src/agents/providers/discovery-cache.ts#syncRouterProviderDiscoveryNow": "a router's model sync: models, no key",
+  "src/commands/models/scan.ts#modelsScanCommand": "the models scan command, the operator's",
+  "src/embeddings/probe.ts#probeEmbeddingModel": "the embedding probe's result, no key",
+  "src/gateway/server-methods/account-test.ts#accountTestHandlers": "Test on the Accounts page: its result, no key",
+  "src/gateway/server-methods/model-purposes.ts#modelPurposesHandlers": "the model pages' RPC: a payload, no key",
+  "src/gateway/server-methods/model-purposes.ts#modelPurposesPayload": "the model pages' payload, no key",
+  "src/infra/clawhub.ts#resolveClawHubAuthToken": "the skills store's own token: no provider account, no switch",
+  "src/infra/clawhub.ts#listClawHubSkills": "the skills store: its listing",
+  "src/infra/clawhub.ts#searchClawHubSkills": "the skills store: its search",
+  "src/infra/clawhub.ts#searchClawHubPackages": "the skills store: its search",
+  "src/infra/clawhub.ts#fetchClawHubSkillDetail": "the skills store: a detail",
+  "src/infra/clawhub.ts#fetchClawHubPackageDetail": "the skills store: a detail",
+  "src/infra/clawhub.ts#fetchClawHubPackageVersion": "the skills store: a version",
+  "src/infra/clawhub.ts#downloadClawHubSkillArchive": "the skills store: an archive",
+  "src/infra/clawhub.ts#downloadClawHubPackageArchive": "the skills store: an archive",
+};
 
 /** How a caller's turn reaches the door. */
 type Class = { kind: string; why: string };
@@ -70,6 +103,10 @@ const CHANNEL: Class = {
   kind: "pending",
   why: "a channel's inbound door: its message reaches inbound understanding before the run (getReplyFromConfig); carried once step 4 passes the turn there",
 };
+const LISTING: Class = {
+  kind: "listing",
+  why: "the operator's own screen or RPC reading a listing taken for no turn (the endpoint's models, a router's discovery): it sends nothing for a turn",
+};
 const REGISTRY: Class = {
   kind: "registry",
   why: "registers or starts what calls a door (a CLI command, the gateway's start, a plugin's entry): it makes no call for a turn itself",
@@ -82,6 +119,10 @@ const CALLERS: Record<string, Class> = {
   "src/agents/pi-embedded-runner/run.ts": EXPLICIT,
   "src/agents/pi-extensions/compaction-safeguard.ts": EXPLICIT,
   "src/gateway/protocol-proxy-account-walk.ts": EXPLICIT,
+  "src/gateway/protocol-proxy-anthropic-strict.ts": EXPLICIT,
+  "src/gateway/protocol-proxy-anthropic.ts": EXPLICIT,
+  "src/gateway/protocol-proxy-google-models.ts": EXPLICIT,
+  "src/gateway/protocol-proxy-openai.ts": EXPLICIT,
   "src/agents/providers/account-probe.ts": OUTSIDE,
   "src/agents/providers/discovery-cache.ts": OUTSIDE,
   "src/commands/models/scan.ts": OUTSIDE,
@@ -92,6 +133,8 @@ const CALLERS: Record<string, Class> = {
   "src/infra/clawhub.ts": OUTSIDE,
   "src/gateway/server-methods/judge-probe.ts": OUTSIDE_PENDING,
   "src/judge/probe.ts": OUTSIDE_PENDING,
+  "src/gateway/server-methods/api-keys.ts": LISTING,
+  "src/gateway/server-methods/providers.ts": LISTING,
   "src/agents/cooldown/usage-provider.ts": NO_SWITCH,
   "src/commands/onboard-non-interactive/api-keys.ts": NO_SWITCH,
   "src/infra/provider-usage.auth.ts": NO_SWITCH,
@@ -330,7 +373,6 @@ const WIDENERS: Record<string, string> = {
   "src/infra/provider-usage.auth.ts": "resolveApiKeyForProfile: usage reads, the operator's",
   "src/commands/onboard-non-interactive/api-keys.ts": "resolveApiKeyForProfile: setup, the operator's",
   "src/agents/providers/account-probe.ts": "OUTSIDE_ANY_TURN: the account probe (Test, models list --probe)",
-  "src/agents/providers/account-test/run.ts": "resolveAccountConnection: Test of one named account",
   "src/agents/tools/providers-connect-router.verify.ts":
     "resolveAccountConnection: an agent's check of the router it connects, in its run (joined with the run's turn)",
   "src/agents/providers/discovery-cache.ts": "runOutsideAnyTurn: model discovery fills a shared cache, for no turn",
@@ -357,6 +399,9 @@ const WIDENER_NAMES = [
 const NOT_FOR_EXTENSIONS = [
   "src/agents/auth-profiles/oauth.ts#resolveApiKeyForProfile",
   "src/agents/providers/provider-access.ts#resolveAccountConnection",
+  "src/agents/providers/discovery-cache.ts#resolveStoredProviderApiKey",
+  "src/agents/providers/discovery-cache.ts#resolveProviderApiKeyFromAuthStore",
+  "src/gateway/protocol-proxy-inference.ts#listProtocolProxyModels",
 ];
 
 /** The turn's property names a context literal is read under. */
@@ -434,6 +479,8 @@ const WIDENER_SEEDS: readonly DoorSeed[] = [
   { file: "src/gateway/harness-pool/key-turn-context.ts", name: "INSIDE_TURN_USE_CONTEXT" },
   { file: "src/agents/auth-profiles/oauth.ts", name: "resolveApiKeyForProfile" },
   { file: "src/agents/providers/provider-access.ts", name: "resolveAccountConnection" },
+  { file: "src/agents/providers/discovery-cache.ts", name: "resolveStoredProviderApiKey" },
+  { file: "src/agents/providers/discovery-cache.ts", name: "resolveProviderApiKeyFromAuthStore" },
 ];
 
 /**
@@ -453,7 +500,7 @@ const WIDENER_WALK = walkDoorCallers({
   stopFiles: new Set(Object.keys(WIDENERS)),
 });
 
-describe("every key a part takes is judged by the turn it is for (T-1207)", () => {
+describe("every key a part takes is judged by the turn it is for (T-1207)", { timeout: 120_000 }, () => {
   it("lists every caller of a key door, through any helper, with how its turn reaches the door", () => {
     const unlisted = [...WALK.callers.keys()].filter((file) => !(file in CALLERS)).toSorted();
     expect(unlisted, "a new caller of a key door: list it in CALLERS with how its turn reaches the door").toEqual([]);
@@ -490,6 +537,14 @@ describe("every key a part takes is judged by the turn it is for (T-1207)", () =
     expect(
       Object.keys(WIDENERS).filter((file) => file.startsWith("extensions/") && !(file in EXTENSION_WIDENERS)),
     ).toEqual([]);
+  });
+
+  it("makes every declaration that takes a key for no turn a seed, or says why it returns none", () => {
+    const seeded = new Set(SEEDS.map((seed) => `${seed.file}#${seed.name}`));
+    const unnamed = [...WALK.turnSetters].filter((symbol) => !seeded.has(symbol) && !(symbol in NO_KEY_TURN_SETTERS));
+    expect(unnamed, "takes a door's key for no turn: seed it (its callers listed) or name what it returns").toEqual([]);
+    const stale = Object.keys(NO_KEY_TURN_SETTERS).filter((symbol) => !WALK.turnSetters.has(symbol));
+    expect(stale).toEqual([]);
   });
 
   it("keeps the doors with no switch from every extension", () => {
@@ -602,6 +657,22 @@ describe("the walk finds a caller however it reaches a door", () => {
     expect(walk.callers.has("src/agents/tools/new-tool.ts")).toBe(true);
   });
 
+  it("a key taken for no turn behind a helper: the helper is a turn setter and its new caller is found", () => {
+    const files = new Map<string, string>([
+      ["src/agents/model-auth.ts", "export async function resolveApiKeyForProvider(p) { return 1; }\n"],
+      [
+        "src/agents/turn-use-scope.ts",
+        "export const OUTSIDE_ANY_TURN = {};\nexport function runOutsideAnyTurn(f) { return f(); }\n",
+      ],
+      [
+        "src/cache/keys.ts",
+        'import { resolveApiKeyForProvider } from "../agents/model-auth.js";\nimport { OUTSIDE_ANY_TURN, runOutsideAnyTurn } from "../agents/turn-use-scope.js";\nexport async function storedKey() { return runOutsideAnyTurn(() => resolveApiKeyForProvider({ turnContext: OUTSIDE_ANY_TURN })); }\nexport async function keyFromStore() { return storedKey(); }\n',
+      ],
+    ]);
+    const walk = walkDoorCallers({ files, seeds: SEEDS });
+    expect([...walk.turnSetters].toSorted()).toEqual(["src/cache/keys.ts#keyFromStore", "src/cache/keys.ts#storedKey"]);
+  });
+
   it("a type position is no use", () => {
     const walk = plantedWalk({
       "src/types.ts":
@@ -610,7 +681,7 @@ describe("the walk finds a caller however it reaches a door", () => {
     expect(walk.callers.has("src/types.ts")).toBe(false);
   });
 
-  it("on the real tree: a new tool behind web search's helper is an unlisted caller", () => {
+  it("on the real tree: a new tool behind web search's helper is an unlisted caller", { timeout: 120_000 }, () => {
     const files = new Map(TREE);
     files.set(
       "src/agents/tools/planted-search-tool.ts",
