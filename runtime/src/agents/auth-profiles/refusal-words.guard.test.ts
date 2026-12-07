@@ -83,7 +83,8 @@ describe("refusal words name their reader", () => {
   it("names no call that already passes its reader, nor one that is gone", () => {
     const stale = Object.keys(READER_FROM_SCOPE).filter((key) => {
       const mine = found.filter((call) => call.key === key);
-      return mine.length === 0 || mine.every((call) => call.args >= readerArgs(key));
+      // Gone (no call left) or every call now passes its reader: either way the row is stale.
+      return !mine.some((call) => call.args < readerArgs(key));
     });
     expect(stale).toEqual([]);
   });
