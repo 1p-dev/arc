@@ -1,3 +1,4 @@
+import { accountUseRefusalOfReason } from "../../agents/providers/provider-access.js";
 import { isNarrationModelAlias } from "../../canon/voice-speech-models.js";
 import { curatedKindDispatchId } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -27,6 +28,35 @@ function isAudioSayProvider(value: string): value is AudioSayProvider {
   return (AUDIO_SAY_PROVIDERS as readonly string[]).includes(value);
 }
 
+/**
+ * A voice account refused for this turn's use ("Other people's use", or unattended use, is off for it; T-1207): the
+ * account is connected, so never `provider_not_connected`. Whoever reads the answer may be the outsider, so the
+ * sentence gives only the reason and names no account or key; the operator's log names them.
+ */
+export const AUDIO_SAY_TURN_REFUSAL_CODE = "provider_refused_for_turn";
+
+type VoiceConnectionReason = Extract<VoiceConnectionStatus, { connected: false }>["reason"];
+
+/** The sentence for a turn refusal, by the switch that refused it: no account, provider or key named. */
+export function audioSayTurnRefusalMessage(reason: VoiceConnectionReason): string {
+  return accountUseRefusalOfReason(reason) === "not_for_unattended"
+    ? "Spoken replies aren't available in this run: the voice accounts are not used for unattended work."
+    : "Spoken replies aren't available in this chat: the voice accounts are not used for other people's chats.";
+}
+
+/**
+ * The tool's answer for a voice connection that cannot serve: a turn refusal gets its own code and the sentence that
+ * names nothing; anything else is not connected, with the connection's own message for the operator's agent.
+ */
+export function audioSayConnectionRefusal(
+  reason: VoiceConnectionReason,
+  message: string,
+): { code: string; message: string; forTurn: boolean } {
+  return accountUseRefusalOfReason(reason)
+    ? { code: AUDIO_SAY_TURN_REFUSAL_CODE, message: audioSayTurnRefusalMessage(reason), forTurn: true }
+    : { code: "provider_not_connected", message, forTurn: false };
+}
+
 export type AudioSayRequest = { provider?: string; voiceId?: string; model?: string };
 
 export type AudioSayDeps = {
@@ -46,7 +76,13 @@ export type AudioSayDeps = {
 };
 
 /** A clip that cannot be made: the tool's error code, its sentence and the fields it returns beside them. */
-export type AudioSayRefusal = { code: string; message: string; details?: Record<string, unknown> };
+export type AudioSayRefusal = {
+  code: string;
+  message: string;
+  details?: Record<string, unknown>;
+  /** For the operator's log only, never the answer: the accounts a turn refusal refused, by their sentence. */
+  operatorNote?: string;
+};
 
 export type AudioSayRoute =
   | { refusal: AudioSayRefusal; answer: VoiceAnswer }
@@ -96,16 +132,31 @@ export function resolveAudioSay(
   const explicit = request.provider?.trim().toLowerCase() ?? "";
   const explicitStatus = explicit && isAudioSayProvider(explicit) ? deps.status(explicit) : undefined;
   if (explicitStatus && !explicitStatus.connected) {
+    const refusal = audioSayConnectionRefusal(explicitStatus.reason, explicitStatus.message);
     return refuse(
-      {
-        code: "provider_not_connected",
-        message: explicitStatus.message,
-        details: { provider: explicit, reason: explicitStatus.reason },
-      },
+      refusal.forTurn
+        ? { code: refusal.code, message: refusal.message, operatorNote: explicitStatus.message }
+        : {
+            code: refusal.code,
+            message: refusal.message,
+            details: { provider: explicit, reason: explicitStatus.reason },
+          },
       { provider: explicit, decidedBy: "request" },
     );
   }
   if (available.length === 0) {
+    // Voices connected but refused for this turn are named with the seam's own sentence, never "not connected".
+    const refusedForTurn = AUDIO_SAY_PROVIDERS.flatMap((provider) => {
+      const status = deps.status(provider);
+      return !status.connected && accountUseRefusalOfReason(status.reason) ? [status] : [];
+    });
+    if (refusedForTurn.length > 0) {
+      return refuse({
+        code: AUDIO_SAY_TURN_REFUSAL_CODE,
+        message: audioSayTurnRefusalMessage(refusedForTurn[0].reason),
+        operatorNote: refusedForTurn.map((status) => status.message).join(" "),
+      });
+    }
     return refuse({
       code: "provider_not_connected",
       message:
