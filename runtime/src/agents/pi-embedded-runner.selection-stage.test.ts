@@ -81,7 +81,9 @@ const turnsFor = (signal: AbortSignal) => {
     }
   };
   return {
-    runTurn: async (params: Parameters<typeof runAutoPinnedOpenAiTurn>[0]): ReturnType<typeof runAutoPinnedOpenAiTurn> => {
+    runTurn: async (
+      params: Parameters<typeof runAutoPinnedOpenAiTurn>[0],
+    ): ReturnType<typeof runAutoPinnedOpenAiTurn> => {
       stillRunning();
       const turn = runAutoPinnedOpenAiTurn(params);
       inFlightTurns.add(turn);
@@ -99,6 +101,20 @@ const turnsFor = (signal: AbortSignal) => {
     },
   };
 };
+
+beforeEach(() => {
+  vi.useRealTimers();
+  resetHarnessMocks();
+  globalThis.fetch = installRefusingFetch();
+  warnSpy = vi.spyOn(runnerLog, "warn").mockImplementation(() => undefined);
+});
+
+afterEach(async () => {
+  await Promise.allSettled([...inFlightTurns]);
+  globalThis.fetch = originalFetch;
+  warnSpy?.mockRestore();
+  warnSpy = undefined;
+}, 120_000);
 
 /** The decision lines that name a terminal exclusion, in call order. */
 const terminalExclusionLines = (): string[] =>
@@ -149,7 +165,9 @@ const writeTerminalFirstStore = async (
 };
 
 describe("ruling 27 at account selection (unit-collected)", () => {
-  it("A: fans out past a first account whose credential RESOLUTION fails at SELECTION: benched, the sibling serves", async ({ signal }) => {
+  it("A: fans out past a first account whose credential RESOLUTION fails at SELECTION: benched, the sibling serves", async ({
+    signal,
+  }) => {
     const { runTurn } = turnsFor(signal);
     await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
       await writeTerminalFirstStore(agentDir, { kind: "in_flight" });
@@ -182,7 +200,9 @@ describe("ruling 27 at account selection (unit-collected)", () => {
     });
   });
 
-  it("A, all dead: when every account fails resolution, the FIRST account's error surfaces and nothing is dispatched", async ({ signal }) => {
+  it("A, all dead: when every account fails resolution, the FIRST account's error surfaces and nothing is dispatched", async ({
+    signal,
+  }) => {
     const { runTurn } = turnsFor(signal);
     await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
       await writeTerminalFirstStore(agentDir, { bothDead: true, kind: "in_flight" });
@@ -202,7 +222,9 @@ describe("ruling 27 at account selection (unit-collected)", () => {
     });
   });
 
-  it("B1: a terminal-dead first account is never SELECTED, stays out on the next turn, and a reconnect re-admits it", async ({ signal }) => {
+  it("B1: a terminal-dead first account is never SELECTED, stays out on the next turn, and a reconnect re-admits it", async ({
+    signal,
+  }) => {
     const { runTurn, rearmSingleAttempt } = turnsFor(signal);
     await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
       await writeTerminalFirstStore(agentDir);
@@ -291,7 +313,9 @@ describe("ruling 27 at account selection (unit-collected)", () => {
     });
   });
 
-  it("B1, all dead: every account terminal -> nothing is selected and the sentence speaks for all of them", async ({ signal }) => {
+  it("B1, all dead: every account terminal -> nothing is selected and the sentence speaks for all of them", async ({
+    signal,
+  }) => {
     const { runTurn } = turnsFor(signal);
     await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
       await writeTerminalFirstStore(agentDir, { bothDead: true });
