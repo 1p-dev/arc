@@ -367,6 +367,51 @@ describe("DictationMicButton & DictationVuPill", () => {
     expect(screen.queryByTestId("dictation-loop-indicator")).toBeNull();
     expect(screen.getByRole("status").getAttribute("aria-label")).toContain("Listening via Included Whisper (chunked)");
   });
+
+  it("draws the mic, its arrow and the listening pill as squircles like the composer's other buttons; only dots and the loop badge stay round (Frank, 7 Dec 2026)", () => {
+    // The global `corner-shape: squircle` (index.css) applies unless an element opts out with [corner-shape:round].
+    const opted = (el: Element) => el.getAttribute("class")?.includes("[corner-shape:round]") ?? false;
+    const roundOnly = (root: HTMLElement) =>
+      [root, ...root.querySelectorAll("*")].filter(opted).map((el) => el.getAttribute("data-testid") ?? el.tagName.toLowerCase());
+    const mic = (phone: boolean, continueListeningEnabled: boolean) => (
+      <DictationMicButton
+        mode="dictate"
+        phone={phone}
+        continueListeningEnabled={continueListeningEnabled}
+        optionsOpen={false}
+        onStart={vi.fn()}
+        onOpenOptions={vi.fn()}
+      />
+    );
+    const { container, rerender } = render(mic(false, false));
+    expect(screen.getByTestId("composer-mic-split")).toBeInTheDocument();
+    expect(roundOnly(container)).toEqual([]);
+    rerender(mic(false, true));
+    expect(roundOnly(container)).toEqual([]);
+    rerender(mic(true, false));
+    expect(screen.getByTestId("composer-mic-button").className).toContain("rounded-full");
+    expect(roundOnly(container)).toEqual([]);
+    rerender(mic(true, true));
+    expect(roundOnly(container)).toEqual(["composer-mic-loop-mark"]);
+
+    const pill = (autoSendCountdownActive: boolean) => (
+      <DictationVuPill
+        phase="listening"
+        session={null}
+        phone={false}
+        continueListeningActive={false}
+        autoSendCountdownActive={autoSendCountdownActive}
+        sampleLevels={() => 0}
+        onCancel={vi.fn()}
+        onStop={vi.fn()}
+      />
+    );
+    rerender(pill(false));
+    expect(roundOnly(container)).toEqual(["dictation-live-dot"]);
+    rerender(pill(true));
+    expect(roundOnly(container)).toEqual(["span"]);
+    expect(screen.getByTestId("dictation-sending-countdown").className).not.toContain("[corner-shape:round]");
+  });
 });
 
 describe("useLiveDictation lifecycle, Auto send editing pause & spend safety", () => {
