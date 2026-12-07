@@ -20,7 +20,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/gateway/jobsApi", () => ({
-  useProviderAccounts: () => ({ data: [] }),
+  useProviderAccounts: () => ({ data: null }),
 }));
 
 vi.mock("@/hooks/useOperatorProviderOrder", () => ({
