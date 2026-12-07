@@ -36,6 +36,7 @@ import { ENGRAM_AGENT_ID } from "../projects/types.js";
 import { classifySessionKeyShape, isAcpSessionKey, isSubagentSessionKey } from "../routing/session-key.js";
 import { DEFAULT_GATEWAY_HTTP_TOOL_DENY } from "../security/dangerous-tools.js";
 import type { TeamChatCausalChain } from "../sessions/team-chat.js";
+import type { TurnUseContext } from "../sessions/turn-use-context.js";
 import type { GatewayMessageChannel } from "../utils/message-channel.js";
 import { loadSessionEntry } from "./session-utils.js";
 
@@ -97,6 +98,11 @@ export type AgentToolDoorInput = {
     senderIsOwner?: boolean;
     /** The exchange the turn answers, so a send it makes is the next hop of it. */
     teamChatChain?: TeamChatCausalChain;
+    /**
+     * The turn the session holds when no run is held here, for the accounts a key may be handed (T-1207): the MCP
+     * door's own harness session (`sessionTurnUseContext`), never a claim from the request.
+     */
+    useContext?: TurnUseContext;
   };
 };
 
@@ -169,7 +175,7 @@ function sandboxRefusal(toolName: string): AgentToolDoorRefusal {
  * (firecrawl, tavily) asks it for the turn the door's run holds (T-1207), else for an unknown turn.
  */
 export function openAgentToolDoor(input: AgentToolDoorInput): AgentToolDoor {
-  const turn = readHeldRunTurnUseContext(input.turn?.runId);
+  const turn = readHeldRunTurnUseContext(input.turn?.runId) ?? input.turn?.useContext;
   return turn ? runInTurnUseScope(turn, () => openDoorInTurn(input)) : openDoorInTurn(input);
 }
 
