@@ -88,11 +88,11 @@ describe("a take-on card's note", () => {
     service.stop();
 
     expect(run).toHaveBeenCalledOnce();
-    const params: SubagentRunParams & Record<string, unknown> = run.mock.calls[0]![0];
+    const params: Record<string, unknown> = { ...run.mock.calls[0][0] };
     expect(params.sessionKey).toBe(LEAD);
     expect(params.deliver).toBe(false);
     expect(params.channel).toBeUndefined();
     expect(params.to).toBeUndefined();
-    expect((params as Record<string, unknown>).accountId).toBeUndefined();
+    expect(params.accountId).toBeUndefined();
   });
 });

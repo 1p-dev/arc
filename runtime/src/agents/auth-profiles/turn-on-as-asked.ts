@@ -28,7 +28,10 @@ export function turnOnChangedSince(
   if (!sameRow(now.setting ?? null, asAsked.row)) {
     return "switch";
   }
-  if (options.terms && ((now.warning ?? "") !== (asAsked.warning ?? "") || (now.checkedAt ?? "") !== (asAsked.checkedAt ?? ""))) {
+  if (
+    options.terms &&
+    ((now.warning ?? "") !== (asAsked.warning ?? "") || (now.checkedAt ?? "") !== (asAsked.checkedAt ?? ""))
+  ) {
     return "terms";
   }
   return undefined;

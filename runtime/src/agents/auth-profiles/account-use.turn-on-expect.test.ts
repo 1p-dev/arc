@@ -132,9 +132,10 @@ describe("turning a switch on as the card asked it", () => {
 
   it("writes nothing when the account went away, or no longer carries the switch", async () => {
     const gone: AuthProfileStore = { version: 1, profiles: {} };
-    expect(
-      await writeAccountUse({ ...YES, asAsked: DEFAULT_OFF }, { update: updateOn(gone) as never }),
-    ).toEqual({ ok: false, error: "unknown_account" });
+    expect(await writeAccountUse({ ...YES, asAsked: DEFAULT_OFF }, { update: updateOn(gone) as never })).toEqual({
+      ok: false,
+      error: "unknown_account",
+    });
 
     // A router connection carries no use switch (the card was raised on an account that became one: a router copy now
     // names it).
@@ -144,7 +145,13 @@ describe("turning a switch on as the card asked it", () => {
       provider: "anthropic",
       key: "test-router-client-key", // secret-scan-ok: inert fixture
       accountKind: "subscription",
-      via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix: "a", ref: "a", label: "CLIProxyAPI" },
+      via: {
+        adapter: "cliproxy",
+        connectionProfileId: "cliproxy:default",
+        prefix: "a",
+        ref: "a",
+        label: "CLIProxyAPI",
+      },
     } as never;
     expect(
       await writeAccountUse(
@@ -167,9 +174,9 @@ describe("turning a switch on as the card asked it", () => {
       ...(shown.warning ? { warning: shown.warning } : {}),
       ...(shown.checkedAt ? { checkedAt: shown.checkedAt } : {}),
     };
-    expect(
-      await writeAccountUse({ ...YES, kind, asAsked }, { update: updateOn(held) as never }),
-    ).toMatchObject({ ok: true });
+    expect(await writeAccountUse({ ...YES, kind, asAsked }, { update: updateOn(held) as never })).toMatchObject({
+      ok: true,
+    });
     expect(held[key]?.["vendor-off:plan"]?.allowed).toBe(true);
 
     // Others recorded off on upgrade for a pay-per-use account (D-1206 00:14): that row, unchanged, accepts the yes;

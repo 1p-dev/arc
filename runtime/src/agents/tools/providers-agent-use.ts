@@ -68,6 +68,7 @@ export async function executeAgentUse(
         accountName: accountNoticeName(store, profileId).name,
         sessionKey: ctx.sessionKey,
         agentId: ctx.agentId,
+        ...(ctx.runId ? { runId: ctx.runId } : {}),
         ...(ctx.operatorDeviceTurn ? { operatorDeviceTurn: ctx.operatorDeviceTurn } : {}),
         target: { profileId },
         asAsked: { allowed: state?.allowed ?? false, row: state?.setting ?? null },

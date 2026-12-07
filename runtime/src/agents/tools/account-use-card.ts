@@ -38,6 +38,8 @@ export type TurnOnAsk<Target extends { profileId: string }> = {
   warning?: string;
   sessionKey: string;
   agentId: string;
+  /** The asking run: its origin, held for the run, is the one the note to the chat carries (T-1207). */
+  runId?: string;
   operatorDeviceTurn?: OperatorDeviceTurn;
   /** Which switch the writer sets, passed to it as is. */
   target: Target;
@@ -92,7 +94,10 @@ export async function askOperatorToTurnOn<Target extends { profileId: string }>(
       });
       if (written.ok) {
         ask.onWritten?.(written.setting);
-        return { event: "completed", text: `The operator said yes on the card, and ${what} is turned on. Continue the task.` };
+        return {
+          event: "completed",
+          text: `The operator said yes on the card, and ${what} is turned on. Continue the task.`,
+        };
       }
       return {
         event: "denied",
@@ -103,20 +108,27 @@ export async function askOperatorToTurnOn<Target extends { profileId: string }>(
       };
     }
     return answer === "expired"
-      ? { event: "expired", text: `The operator did not answer the card in time, so ${what} stays off. Nothing was changed.` }
+      ? {
+          event: "expired",
+          text: `The operator did not answer the card in time, so ${what} stays off. Nothing was changed.`,
+        }
       : { event: "denied", text: `The operator said no on the card, so ${what} stays off. Nothing was changed.` };
   };
   const raised = await raiseTakeOnCardPending(
     {
       line: turnOnCardLine(ask),
-      turn: ask.operatorDeviceTurn ?? { sessionKey, agentId: ask.agentId },
+      turn: ask.operatorDeviceTurn ?? { sessionKey, agentId: ask.agentId, ...(ask.runId ? { runId: ask.runId } : {}) },
       agentId: ask.agentId,
     },
     onAnswer,
     card,
   );
   if (!raised.ok) {
-    return { ok: false, error: raised.error === "busy" ? "operator_busy" : "operator_unavailable", message: raised.message };
+    return {
+      ok: false,
+      error: raised.error === "busy" ? "operator_busy" : "operator_unavailable",
+      message: raised.message,
+    };
   }
   return {
     ok: true,

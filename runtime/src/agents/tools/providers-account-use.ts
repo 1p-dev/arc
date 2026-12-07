@@ -90,6 +90,7 @@ export async function executeAccountUse(
         ...(state.warning ? { warning: checked ? `${state.warning} (${checked})` : state.warning } : {}),
         sessionKey: ctx.sessionKey,
         agentId: ctx.agentId,
+        ...(ctx.runId ? { runId: ctx.runId } : {}),
         ...(ctx.operatorDeviceTurn ? { operatorDeviceTurn: ctx.operatorDeviceTurn } : {}),
         target: { profileId, kind: use },
         asAsked: {

@@ -140,7 +140,13 @@ export function takeOnCardNoteInput(params: {
     severity: params.event === "completed" ? "info" : "warn",
     rollupKey: `exec-approval:${params.approvalId}`,
     modelContextLimit: 1,
-    data: { source: "take-on", event: params.event, approvalId: params.approvalId, command: params.line, host: "gateway" },
+    data: {
+      source: "take-on",
+      event: params.event,
+      approvalId: params.approvalId,
+      command: params.line,
+      host: "gateway",
+    },
     ...(origin?.origin ? { origin: origin.origin } : {}),
     ...(origin?.scheduledJobs?.length ? { scheduledJobs: [...origin.scheduledJobs] } : {}),
     ...(origin?.scheduledJobs?.length && origin.scheduledJobMakers
@@ -255,7 +261,9 @@ async function tellTakeOnCardAnswer(params: {
     try {
       note = await params.onAnswer(params.answer);
     } catch (error) {
-      log.warn(`evt=take-on-card-work-failed session=${sessionKey} error=${error instanceof Error ? error.name : "unknown"}`);
+      log.warn(
+        `evt=take-on-card-work-failed session=${sessionKey} error=${error instanceof Error ? error.name : "unknown"}`,
+      );
       note = {
         event: "denied",
         text:
@@ -294,6 +302,8 @@ async function tellTakeOnCardAnswer(params: {
       delivery: { deliver: false },
     });
   } catch (error) {
-    log.warn(`evt=take-on-card-tell-failed session=${sessionKey} error=${error instanceof Error ? error.name : "unknown"}`);
+    log.warn(
+      `evt=take-on-card-tell-failed session=${sessionKey} error=${error instanceof Error ? error.name : "unknown"}`,
+    );
   }
 }

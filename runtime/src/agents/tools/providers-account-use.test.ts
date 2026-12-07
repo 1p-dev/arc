@@ -122,7 +122,7 @@ describe("providers account_use", () => {
     expect(asks[0]?.line).toBe(
       'Turn on "Use in Arc" for vendor-off (sign-in)? Its terms limit other apps. (Last checked: December 2026)',
     );
-    expect(asks[0]?.turn).toEqual({ sessionKey: "agent:main:main", agentId: "main" });
+    expect(asks[0]?.turn).toEqual({ sessionKey: "agent:main:main", agentId: "main", runId: "run-1" });
     expect(d.write).not.toHaveBeenCalled();
     answer(true);
     await vi.waitFor(() => expect(c.notes).toHaveLength(1));
@@ -175,11 +175,10 @@ describe("providers account_use", () => {
   it("the agent's own confirm token never turns it on", async () => {
     const d = deps();
     const c = card(vi.fn(async () => false));
-    const answer = await executeAccountUse(
-      { ...ON, confirm: "confirm-made-up", reason: "I confirm it myself." },
-      CTX,
-      { ...d, card: c.deps } as never,
-    );
+    const answer = await executeAccountUse({ ...ON, confirm: "confirm-made-up", reason: "I confirm it myself." }, CTX, {
+      ...d,
+      card: c.deps,
+    } as never);
     expect(c.deps.askOperator).toHaveBeenCalledTimes(1);
     expect(answer).toMatchObject({ status: "ok", pending: true });
     await vi.waitFor(() => expect(c.notes).toHaveLength(1));

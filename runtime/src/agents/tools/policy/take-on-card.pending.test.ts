@@ -13,7 +13,11 @@ import {
 } from "./take-on-card.js";
 
 /** The operator's own chat, asking from an operator turn. */
-const turn = { sessionKey: "agent:main:main", agentId: "main", origin: { origin: "operator" as const, passedOn: false } };
+const turn = {
+  sessionKey: "agent:main:main",
+  agentId: "main",
+  origin: { origin: "operator" as const, passedOn: false },
+};
 
 afterEach(() => {
   clearTakeOnCardsForTest();
@@ -119,8 +123,16 @@ describe("a take-on card that does not hold the turn", () => {
 
   it("keeps one card per chat: a second ask while one waits is refused, another chat is not held up", async () => {
     const r = rig();
-    const first = await raiseTakeOnCardPending({ line: "Turn on X?", turn }, async () => said("completed", "x"), r.deps);
-    const second = await raiseTakeOnCardPending({ line: "Turn on Y?", turn }, async () => said("completed", "y"), r.deps);
+    const first = await raiseTakeOnCardPending(
+      { line: "Turn on X?", turn },
+      async () => said("completed", "x"),
+      r.deps,
+    );
+    const second = await raiseTakeOnCardPending(
+      { line: "Turn on Y?", turn },
+      async () => said("completed", "y"),
+      r.deps,
+    );
     expect(second).toEqual({ ok: false, error: "busy", message: TAKE_ON_CARD_BUSY });
     expect(r.asked).toHaveLength(1);
 
@@ -136,7 +148,11 @@ describe("a take-on card that does not hold the turn", () => {
       throw new Error("not raised");
     }
     await r.answer(first.approvalId, false);
-    const later = await raiseTakeOnCardPending({ line: "Turn on Y?", turn }, async () => said("completed", "y"), r.deps);
+    const later = await raiseTakeOnCardPending(
+      { line: "Turn on Y?", turn },
+      async () => said("completed", "y"),
+      r.deps,
+    );
     expect(later.ok).toBe(true);
   });
 

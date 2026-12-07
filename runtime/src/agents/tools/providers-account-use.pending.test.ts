@@ -105,8 +105,9 @@ describe("providers account_use on, without holding the turn", () => {
       asAsked: { allowed: false, row: null, warning: "Its terms limit other apps.", checkedAt: "2026-12" },
     });
     expect(r.notes).toEqual([{ text: expect.stringMatching(/turned on/i), event: "completed" }]);
-    expect(recorded.logs.some((line) => line.includes("evt=account-use-set-by-agent") && line.includes("allowed=true")))
-      .toBe(true);
+    expect(
+      recorded.logs.some((line) => line.includes("evt=account-use-set-by-agent") && line.includes("allowed=true")),
+    ).toBe(true);
   });
 
   it.each([

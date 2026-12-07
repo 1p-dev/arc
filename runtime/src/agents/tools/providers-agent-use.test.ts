@@ -90,7 +90,7 @@ describe("providers agent_use", () => {
     const pending = await executeAgentUse(ON, CTX, d as never, c.deps as never);
     expect(pending).toMatchObject({ status: "ok", profileId: "google-antigravity:node-1", pending: true });
     expect(asks[0]?.line).toBe('Turn on "Let my agents use it" for Google Antigravity?');
-    expect(asks[0]?.turn).toEqual({ sessionKey: "agent:main:main", agentId: "main" });
+    expect(asks[0]?.turn).toEqual({ sessionKey: "agent:main:main", agentId: "main", runId: "run-1" });
     expect(d.write).not.toHaveBeenCalled();
     answer(true);
     await vi.waitFor(() => expect(c.notes).toHaveLength(1));
