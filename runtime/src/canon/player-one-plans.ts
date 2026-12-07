@@ -71,6 +71,21 @@ export const PLAYER_ONE_AI_DISPLAY_NAME = "Player One AI";
  */
 export const PLAYER_ONE_AI_MODEL_ID = "player-one-ai";
 
+/**
+ * The trial's model under the provider it had before Player One Trial was its own (`player-one-provider/player-one-ai`):
+ * read as `player-one-trial/player-one-ai` wherever a ref is parsed, so a stored pin, list, fallback, cron model or
+ * session override is never rewritten and still names the trial (D-1201 A2: plans never rewrite pins). Player One
+ * Provider has no row of that id: its rows are real models.
+ */
+export function playerOneLegacyTrialModelRef(
+  provider: string,
+  modelId: string,
+): { provider: string; model: string } | undefined {
+  return provider === PLAYER_ONE_PROVIDER_ID && modelId === PLAYER_ONE_AI_MODEL_ID
+    ? { provider: PLAYER_ONE_TRIAL_PROVIDER_ID, model: PLAYER_ONE_AI_MODEL_ID }
+    : undefined;
+}
+
 /** True for the plan row's ref: the provider and the stable id, nothing else (no base URL, no router kind). */
 export function isPlayerOneAiModel(provider: string | undefined | null, modelId: string | undefined | null): boolean {
   return provider?.trim() === PLAYER_ONE_TRIAL_PROVIDER_ID && modelId?.trim() === PLAYER_ONE_AI_MODEL_ID;

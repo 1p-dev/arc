@@ -42,6 +42,7 @@ import {
   playerOnePlanAccountName,
   playerOnePlanIdOfProfile,
   playerOnePlanProfileId,
+  playerOnePlanProfilePrefix,
   playerOnePlanProviderForTier,
   type PlayerOnePlanTier,
 } from "../../canon/player-one-plans.js";
@@ -613,6 +614,55 @@ export async function removePlanAccounts(
   for (const planId of planIds) {
     await removePlanItem(service, planId);
   }
+}
+
+/**
+ * Hand a plan's Vault item to `provider` (the trial move, `player-one-trial-move.ts`): a `use` grant to it first, then
+ * every other grant revoked, so a run cut short leaves the key usable by one of the two providers, never neither; then
+ * its metadata names the new provider and account. Returns false when the plan has no item.
+ */
+/**
+ * Let `provider` use a plan's Vault item as well, revoking nothing (the trial move's first step, before any account
+ * is renamed, so the key resolves for the account under either id throughout). Returns false when the plan has no item.
+ */
+export async function grantPlanItemTo(service: VaultService, planId: string, provider: string): Promise<boolean> {
+  const item = await service.findImportedItem(managementContext, planSourceId(planId));
+  if (!item) {
+    return false;
+  }
+  const integration = playerOnePlanIntegration(provider);
+  const grants = await service.listItemGrants(managementContext, item.id);
+  if (!grants.some((grant) => isExactPlanGrant(grant, integration))) {
+    await service.grantItem(managementContext, {
+      itemId: item.id,
+      principalType: "integration",
+      principalId: integration,
+      actions: ["use"],
+    });
+  }
+  return true;
+}
+
+export async function movePlanItemToProvider(service: VaultService, planId: string, provider: string): Promise<boolean> {
+  const item = await service.findImportedItem(managementContext, planSourceId(planId));
+  if (!item) {
+    return false;
+  }
+  await restrictToPlanProvider(service, item.id, provider);
+  const previous = item.metadata;
+  const profileId = `${playerOnePlanProfilePrefix(provider)}${planId}`;
+  const metadata: VaultItemMetadata = {
+    ...previous,
+    tags: ["managed", "player-one-ai", "provider", provider],
+    aliases: [profileId],
+    ...(previous?.provenance
+      ? { provenance: { ...previous.provenance, provider, consumers: [playerOnePlanIntegration(provider)] } }
+      : {}),
+  };
+  if (JSON.stringify(metadata) !== JSON.stringify(previous)) {
+    await service.updateItemMetadata(managementContext, item.id, metadata);
+  }
+  return true;
 }
 
 async function removePlanItem(service: VaultService, planId: string): Promise<void> {

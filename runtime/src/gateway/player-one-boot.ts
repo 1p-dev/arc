@@ -26,6 +26,7 @@
  * `registerTool` wrap.
  */
 
+import { startPlayerOneTrialMove } from "../agents/providers/player-one-trial-move.js";
 import * as fs from "fs/promises";
 import fsSync from "node:fs";
 import * as nodePath from "path";
@@ -199,6 +200,10 @@ export function runPlayerOneBootSequence({
     bootTime("config-lock:sweep-candidates", () => sweepDeadConfigLockCandidates(resolvePlayerOneConfigPath(), signal)),
   );
   bootTimeSync("model-catalogue:confirm", () => confirmCatalogueCacheOnce(log));
+  // The trial's plan accounts become Player One Trial's (D-1207, two extensions), once: first on the plan lane, so a
+  // plan check, a claim or an own-account removal only ever sees the moved accounts. Background and never fatal; a
+  // run cut short finishes on the next boot.
+  void startPlayerOneTrialMove();
   // A Player One AI plan's model, when a plan check stored one: the provider's one row from the first read, and a
   // later check that changes it reloads what reads the catalogue, as a refresh's change does (A-1201-11).
   bootTimeSync("player-one-plans:model", () =>
