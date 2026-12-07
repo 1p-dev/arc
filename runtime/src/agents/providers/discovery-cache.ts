@@ -459,6 +459,8 @@ function adapterSyncChangedAccounts(result: AdapterAccountsSyncResult): boolean 
 /**
  * Whether a fetched list differs from what the cache holds. A refresh that lands the same list is not a catalogue
  * change: calling it one reset the catalogue and made every open UI refetch at once, every five minutes (T-1207).
+ * Order is not a change: CLIProxyAPI lists its models from a Go map, so the same list comes back reshuffled whenever
+ * its registry changes (a quota cooldown, an account registering), and the catalogue sorts its rows anyway.
  */
 function discoveredListChanged(
   previous: CacheEntry | undefined,
@@ -469,9 +471,14 @@ function discoveredListChanged(
     return true;
   }
   return (
-    JSON.stringify(previous.models) !== JSON.stringify(models) ||
-    JSON.stringify(previous.rawModels ?? null) !== JSON.stringify(rawModels ?? null)
+    listFingerprint(previous.models) !== listFingerprint(models) ||
+    listFingerprint(previous.rawModels) !== listFingerprint(rawModels)
   );
+}
+
+/** One string per list that ignores the rows' order; undefined stays apart from an empty list. */
+function listFingerprint(rows: readonly unknown[] | undefined): string {
+  return rows === undefined ? "none" : JSON.stringify(rows.map((row) => JSON.stringify(row)).toSorted());
 }
 
 /** Sync virtual accounts (and auto-name if consented) through the generic VirtualAccountAdapter seam. Never throws. */
@@ -595,6 +602,8 @@ export function refreshProviderDiscovery(opts?: {
     // Resolve provider keys ONCE per refresh (one auth-store read), not per fetch.
     const apiKeys = await (opts?.resolveApiKeys ? opts.resolveApiKeys() : realResolveApiKeys(providers));
     let changed = false;
+    // Which provider changed what, for the one log line a change gets: without it a rebuild's cause is a guess.
+    const changedBy: string[] = [];
     for (const rec of providers) {
       // A provider inside its back-off window is not asked at all. This is the
       // whole point of the back-off: skipping the fetch, not making it cheaper.
@@ -628,6 +637,9 @@ export function refreshProviderDiscovery(opts?: {
           );
           backoff.delete(rec.id);
           changed ||= listChanged;
+          if (listChanged) {
+            changedBy.push(`provider=${rec.id} reason=list`);
+          }
           if (isAdapterConnection) {
             const sync = await syncViaVirtualAccountAdapter({
               providerId: rec.id,
@@ -638,6 +650,9 @@ export function refreshProviderDiscovery(opts?: {
               syncDerived: opts?.syncDerived,
             });
             changed ||= sync.accountsChanged;
+            if (sync.accountsChanged) {
+              changedBy.push(`provider=${rec.id} reason=accounts`);
+            }
             outcomes.set(rec.id, sync.status === "failed" && preserveManagementView ? "failed" : "ok");
           }
         } else if (failure) {
@@ -661,6 +676,9 @@ export function refreshProviderDiscovery(opts?: {
           if (sync.status === "ok") {
             outcomes.set(rec.id, "ok");
             changed ||= sync.accountsChanged;
+            if (sync.accountsChanged) {
+              changedBy.push(`provider=${rec.id} reason=accounts`);
+            }
           } else if (sync.status === "cached") {
             outcomes.set(rec.id, "ok");
           } else {
@@ -694,6 +712,7 @@ export function refreshProviderDiscovery(opts?: {
     // Lazy import breaks the model-catalog -> pi-model-discovery -> discovery-
     // cache require cycle. No thrash: refresh runs at most per REFRESH_TTL_MS.
     if (changed) {
+      log.info(`discovery changed ${changedBy.join("; ")}`);
       try {
         const { resetModelCatalogCache } = await import("../model-catalog.runtime.js");
         resetModelCatalogCache();
