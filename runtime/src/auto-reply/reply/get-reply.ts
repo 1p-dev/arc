@@ -7,6 +7,7 @@ import {
 } from "../../agents/agent-scope.js";
 import { resolveModelRefFromString } from "../../agents/model-selection.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
+import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
 import { DEFAULT_AGENT_WORKSPACE_DIR, ensureAgentWorkspace } from "../../agents/workspace.js";
 import { resolveChannelModelOverride } from "../../channels/model-overrides.js";
 import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
@@ -26,6 +27,7 @@ import { finalizeInboundContext } from "./inbound-context.js";
 import { importInboundMedia } from "./inbound-media-attachments.js";
 import { transcribeInboundVoiceNotes } from "./inbound-voice-notes.js";
 import { emitPreAgentMessageHooks } from "./message-preprocess-hooks.js";
+import { inboundTurnUseContext, withInboundTurnUseScope } from "./inbound-turn-use.js";
 import { initSessionState, resolveSessionStateKey } from "./session.js";
 import { stageSandboxMedia } from "./stage-sandbox-media.js";
 import { createTypingController } from "./typing.js";
@@ -204,13 +206,16 @@ async function replyToAcceptedMessage(
   const finalized = finalizeInboundContext(ctx);
 
   if (!isFastTestEnv) {
-    await applyMediaUnderstandingIfNeeded({
-      ctx: finalized,
-      cfg,
-      agentDir,
-      activeModel: { provider, model },
-      inboundTurn: true,
-    });
+    // Before the run, so outside its turn scope: the message's own turn judges the accounts that read its media (T-1207).
+    await withInboundTurnUseScope({ ctx: finalized, cfg, trigger: opts?.isSentry ? "heartbeat" : "user" }, () =>
+      applyMediaUnderstandingIfNeeded({
+        ctx: finalized,
+        cfg,
+        agentDir,
+        activeModel: { provider, model },
+        inboundTurn: true,
+      }),
+    );
     await applyLinkUnderstandingIfNeeded({
       ctx: finalized,
       cfg,
@@ -230,13 +235,17 @@ async function replyToAcceptedMessage(
     sessionKey: inboundSessionKey,
     workspaceDir,
   });
-  const inboundAttachments = await transcribeInboundVoiceNotes({
-    ctx: finalized,
-    cfg,
-    agentId,
-    sessionKey: inboundSessionKey,
-    imported: importedMedia,
-  });
+  const inboundAttachments = await withInboundTurnUseScope(
+    { ctx: finalized, cfg, sessionKey: inboundSessionKey, trigger: opts?.isSentry ? "heartbeat" : "user" },
+    () =>
+      transcribeInboundVoiceNotes({
+        ctx: finalized,
+        cfg,
+        agentId,
+        sessionKey: inboundSessionKey,
+        imported: importedMedia,
+      }),
+  );
   emitPreAgentMessageHooks({
     ctx: finalized,
     cfg,
@@ -322,7 +331,15 @@ async function replyToAcceptedMessage(
 
   // A chat on a messaging channel asks Auto as a web chat does, once its
   // route is settled and before its pin is read (channel-auto.ts).
-  await askAutoForChannelTurn({
+  // Auto's ask, the message's commands and inline actions run before the run: its turn, read once the session is
+  // settled, judges the accounts they use (T-1207).
+  const preRunTurn = inboundTurnUseContext({
+    ctx: finalized,
+    cfg,
+    sessionKey,
+    trigger: opts?.isSentry ? "heartbeat" : "user",
+  });
+  await runInTurnUseScope(preRunTurn, () => askAutoForChannelTurn({
     cfg,
     agentId,
     agentDir,
@@ -338,7 +355,7 @@ async function replyToAcceptedMessage(
     ...(opts?.abortSignal ? { signal: opts.abortSignal } : {}),
     runNamesModel: hasResolvedSentryModelOverride || channelModelApplied,
     automated: opts?.isSentry === true,
-  });
+  }));
 
   const directiveResult = await resolveReplyDirectives({
     ctx: finalized,
@@ -403,7 +420,7 @@ async function replyToAcceptedMessage(
   provider = resolvedProvider;
   model = resolvedModel;
 
-  const inlineActionResult = await handleInlineActions({
+  const inlineActionResult = await runInTurnUseScope(preRunTurn, () => handleInlineActions({
     ctx,
     sessionCtx,
     cfg,
@@ -442,7 +459,7 @@ async function replyToAcceptedMessage(
     directiveAck,
     abortedLastRun,
     skillFilter: mergedSkillFilter,
-  });
+  }));
   if (inlineActionResult.kind === "reply") {
     return inlineActionResult.reply;
   }
