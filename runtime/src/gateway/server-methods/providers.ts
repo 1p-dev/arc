@@ -70,7 +70,9 @@ import {
   isValidPlayerOnePlanId,
   mergePreservingPlanCheckMeta,
   PLAYER_ONE_PLAN_LABEL_RESERVED_MESSAGE,
-  PLAYER_ONE_PLAN_PROVIDER_ID,
+  isPlayerOnePlanProvider,
+  PLAYER_ONE_PLAN_MARKER_PROVIDER_ID,
+  playerOnePlanProviderOfProfile,
   PLAYER_ONE_PLAN_REMOVE_CONFIRM_CODE,
   PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT,
   withoutPlanModelsMeta,
@@ -791,7 +793,14 @@ export async function removeProviderAfterGates(
   // The plan check's marker outlives the connection, so the removal holds: no start checks again, no check adds a
   // removed plan back by itself, and a nudge revision already handled stays handled (`player-one-plans.ts`). It
   // is read right before the row goes, so a check that ended during the awaits above is kept.
-  const planMarker = isPlanProvider ? readPlayerOnePlanMarker(existingProvider) : undefined;
+  // The marker lives on Player One Provider's row whichever plan provider goes, so it is read from there.
+  const planMarker = isPlanProvider
+    ? readPlayerOnePlanMarker(
+        normalizeProviderId(id) === PLAYER_ONE_PLAN_MARKER_PROVIDER_ID
+          ? existingProvider
+          : getProvider(PLAYER_ONE_PLAN_MARKER_PROVIDER_ID),
+      )
+    : undefined;
   deleteProvider(id);
   if (isPlanProvider) {
     keepPlayerOnePlanMarker(planMarker, planProfiles);
@@ -1023,8 +1032,13 @@ export const providersHandlers: GatewayRequestHandlers = {
       return;
     }
     // Player One AI's plan accounts go only on a confirm (Frank: confirm, never refuse), since they may be the only AI.
-    const isPlanProvider = normalizeProviderId(id) === PLAYER_ONE_PLAN_PROVIDER_ID;
-    const planProfiles = isPlanProvider ? heldPlayerOnePlanProfileIds(loadAuthProfileStore().profiles) : [];
+    // Either plan provider (the trial, or Player One Provider for paid plans): the confirm lists its own plan accounts.
+    const isPlanProvider = isPlayerOnePlanProvider(normalizeProviderId(id));
+    const planProfiles = isPlanProvider
+      ? heldPlayerOnePlanProfileIds(loadAuthProfileStore().profiles).filter(
+          (profileId) => playerOnePlanProviderOfProfile(profileId) === normalizeProviderId(id),
+        )
+      : [];
     const planPending = planProfiles.length > 0 && confirmPlayerOnePlanRemove !== true;
     try {
       // What still names it is checked first: with anything left and no acknowledgement of that exact list, nothing

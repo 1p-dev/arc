@@ -27,7 +27,7 @@ import { impliedBilling } from "../../canon/account-kind.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import {
   isPlayerOnePlanAccount,
-  PLAYER_ONE_PLAN_PROVIDER_ID,
+  isPlayerOnePlanProvider,
   PLAYER_ONE_PLAN_REMOVE_CONFIRM_CODE,
   PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT,
 } from "../../canon/player-one-plans.js";
@@ -145,7 +145,7 @@ export function withCatalogueAccounts(status: OnboardStatus): OnboardStatus {
       // does (`account-plan-predicate.ts`), while an operator's own key of the provider keeps the file's answer.
       const isPlanAccountRow =
         row.source === "profile" &&
-        provider.trim().toLowerCase() === PLAYER_ONE_PLAN_PROVIDER_ID &&
+        isPlayerOnePlanProvider(provider) &&
         isPlayerOnePlanAccount(row.id);
       // On a provider whose accounts are on a plan unless declined, an account
       // never answered is on it, so the panel says so as it does for an "on".

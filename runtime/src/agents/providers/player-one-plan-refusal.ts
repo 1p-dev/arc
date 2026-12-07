@@ -22,8 +22,10 @@
  */
 import {
   isPlayerOnePlanAccount,
+  isPlayerOnePlanProvider,
   PLAYER_ONE_PLAN_MODEL_REFUSED_CODE,
-  PLAYER_ONE_PLAN_PROVIDER_ID,
+  PLAYER_ONE_TRIAL_PROVIDER_ID,
+  playerOnePlanProviderOfProfile,
   type PlayerOnePlanTier,
 } from "../../canon/player-one-plans.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -37,6 +39,11 @@ import { playerOnePlanBuyUrl, playerOnePlanTier } from "../player-one-plan-resti
 import { PlayerOnePlanUsedUpError } from "../player-one-plan-used-up.js";
 import { notifyPlayerOnePlanUsage } from "./player-one-plan-usage-notice.js";
 import { type PlayerOnePlanCheckResult, runPlayerOnePlanCheck } from "./player-one-plans.js";
+
+/** The provider a plan account belongs to (trial or paid), for the errors a refusal ends in. */
+function planProviderOf(profileId: string | undefined): string {
+  return (profileId && playerOnePlanProviderOfProfile(profileId)) || PLAYER_ONE_TRIAL_PROVIDER_ID;
+}
 
 const log = createSubsystemLogger("agents/player-one-plans");
 
@@ -63,7 +70,7 @@ export function readPlayerOnePlanRefusal(params: {
   now: number;
   read?: typeof readProviderAccountLimitWithPlugin;
 }): PlayerOnePlanRefusal | undefined {
-  if (params.provider !== PLAYER_ONE_PLAN_PROVIDER_ID || !isPlayerOnePlanAccount(params.profileId)) {
+  if (!isPlayerOnePlanProvider(params.provider) || !isPlayerOnePlanAccount(params.profileId)) {
     return undefined;
   }
   const status = params.errorText ? extractLeadingHttpStatus(params.errorText.trim()) : null;
@@ -237,7 +244,7 @@ export function createPlayerOnePlanRefusalHandler(deps: PlayerOnePlanRefusalDeps
           action: "fail",
           error: new FailoverError("Your Player One AI plan is no longer active.", {
             reason: "model_unavailable_on_account",
-            provider: PLAYER_ONE_PLAN_PROVIDER_ID,
+            provider: planProviderOf(profileId),
             model,
             profileId,
             status: 401,
@@ -254,7 +261,7 @@ function modelRefused(model: string, profileId: string): FailoverError {
   // The message names no model: a plan's model is shown only as Player One AI.
   return new FailoverError("Your Player One AI plan does not include this model right now.", {
     reason: "model_unavailable_on_account",
-    provider: PLAYER_ONE_PLAN_PROVIDER_ID,
+    provider: planProviderOf(profileId),
     model,
     profileId,
     status: 403,

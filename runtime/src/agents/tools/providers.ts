@@ -16,7 +16,7 @@ import {
   isOwnerBillingMode,
   ownerBillingSetByWords,
 } from "../../canon/owner-billing.js";
-import { PLAYER_ONE_PLAN_PROVIDER_ID } from "../../canon/player-one-plans.js";
+import { isPlayerOnePlanProvider } from "../../canon/player-one-plans.js";
 import { ACCOUNT_USE_KINDS, isRoutingKind, ROUTING_KIND_LABELS, type RoutingKind } from "../../canon/routing-kinds.js";
 import { JUDGEMENT_APIS } from "../../catalog/catalogue-format.js";
 import { curatedProviderBillingFacts } from "../../catalog/curated-models.js";
@@ -650,7 +650,7 @@ export function createProvidersTool(ctx?: {
             // install has and brings their accounts in line (`providers.plans.check`). No address is needed, and one
             // given changes nothing: its models come from the catalogue, and a live `/models` list there would show a
             // plan's real model ids (trust review of #774, P1-1).
-            if (normalizeConnection(params).id === PLAYER_ONE_PLAN_PROVIDER_ID) {
+            if (isPlayerOnePlanProvider(normalizeConnection(params).id)) {
               const result = await withLoopbackGateway(async (client) =>
                 client.request<Record<string, unknown>>("providers.plans.check", {}),
               );
