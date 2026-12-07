@@ -31,7 +31,8 @@ vi.mock("./caller.js", async (importOriginal) => ({
 }));
 
 const { sessionTurnUseContext } = await import("./key-turn-context.js");
-const { resolveCallerTurnUseContext, resolveDictationTurnUseContext } = await import("../server-methods/voice-dictation.js");
+const { resolveCallerTurnUseContext, resolveDictationTurnUseContext } =
+  await import("../server-methods/voice-dictation.js");
 
 const INSIDE = { unattended: false, outside: false };
 const OUTSIDE = { unattended: false, outside: true };
@@ -114,10 +115,10 @@ describe("an in-process call names its calling session (resolveCallerTurnUseCont
   });
 
   it("a connection without owner authority cannot name a session: it is judged as itself", () => {
-    expect(resolveCallerTurnUseContext({ client: connection(["operator.write"]), callerSessionKey: OPERATORS })).toEqual(
-      OUTSIDE,
-    );
-    expect(resolveCallerTurnUseContext({ client: undefined, callerSessionKey: OPERATORS })).toEqual(OUTSIDE);
+    expect(
+      resolveCallerTurnUseContext({ client: connection(["operator.write"]), callerSessionKey: OPERATORS }),
+    ).toEqual(OUTSIDE);
+    expect(resolveCallerTurnUseContext({ client: null, callerSessionKey: OPERATORS })).toEqual(OUTSIDE);
     // A harness key naming the operator's session keeps its own key's turn: a tool key without the owner switch is out.
     keyScopes.set("ak_tool", ["mcp.read"]);
     expect(resolveCallerTurnUseContext({ client: keyClient("ak_tool"), callerSessionKey: OPERATORS })).toEqual(OUTSIDE);
