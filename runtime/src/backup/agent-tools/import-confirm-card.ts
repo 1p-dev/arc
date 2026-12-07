@@ -63,10 +63,20 @@ export function quoted(name: string): string {
     .normalize("NFKC")
     .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ")
     .replace(/https?:\/\/\S*|www\.\S*/giu, " ")
-    .replace(/[*_`[\]()<>#|~\\!"'\u2018\u2019\u201A\u201B\u201C\u201D\u201E\u201F\u00AB\u00BB\u2039\u203A]/gu, " ")
+    .replace(/[*_`[\]()<>#|~\\!"'\u2018\u2019\u201A\u201B\u201C\u201D\u201E\u201F\u00AB\u00BB\u2039\u203A]/gu, "")
     .replace(/\s+/gu, " ")
     .trim();
-  return [...plain].length > CARD_NAME_LIMIT ? `${[...plain].slice(0, CARD_NAME_LIMIT - 1).join("").trimEnd()}…` : plain;
+  const points = codePointsOf(plain);
+  return points.length > CARD_NAME_LIMIT ? `${points.slice(0, CARD_NAME_LIMIT - 1).join("").trimEnd()}…` : plain;
+}
+
+/** A text's code points, so a cut never splits a character in two. */
+export function codePointsOf(text: string): string[] {
+  const points: string[] = [];
+  for (const point of text) {
+    points.push(point);
+  }
+  return points;
 }
 
 function q(name: string): string {

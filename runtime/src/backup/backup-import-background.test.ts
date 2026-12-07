@@ -1169,6 +1169,9 @@ describe("an agent's import of a full backup", () => {
 });
 
 describe("an agent organises an import on arrival", () => {
+  const P1 = "0f1e2d3c-0000-4000-8000-000000000001";
+  const P2 = "0f1e2d3c-0000-4000-8000-000000000002";
+  const P3 = "0f1e2d3c-0000-4000-8000-000000000003";
   const refusalOf = (run: () => unknown): AgentImportRefusal | undefined => {
     try {
       run();
@@ -1208,31 +1211,31 @@ describe("an agent organises an import on arrival", () => {
     const id = await previewed({
       inUse: true,
       projects: [
-        { sourceId: "p1", name: "Old work" },
-        { sourceId: "p2", name: "Side" },
+        { sourceId: P1, name: "Old work" },
+        { sourceId: P2, name: "Side" },
       ],
     });
     const refused = (projectNames: Record<string, string>, projectIdMap?: Record<string, string>) =>
       refusalOf(() => planWithLiveDependencies(id, { projectNames, ...(projectIdMap ? { projectIdMap } : {}) }))?.code;
     expect(refused({ nope: "Work" })).toBe("invalid_choice");
-    expect(refused({ p1: "Work" }, { p1: DEFAULT_PROJECT_ID })).toBe("invalid_choice");
+    expect(refused({ [P1]: "Work" }, { [P1]: DEFAULT_PROJECT_ID })).toBe("invalid_choice");
     for (const name of ["", "  ", "Two\nlines", "bidi\u202Ename", "***", "x".repeat(81)]) {
-      expect(refused({ p1: name }), JSON.stringify(name)).toBe("invalid_choice");
+      expect(refused({ [P1]: name }), JSON.stringify(name)).toBe("invalid_choice");
     }
-    expect(refused({ p1: DEFAULT_PROJECT_NAME.toUpperCase() })).toBe("invalid_choice");
+    expect(refused({ [P1]: DEFAULT_PROJECT_NAME.toUpperCase() })).toBe("invalid_choice");
     // Full-width letters read the same on the card, so they clash too.
-    expect(refused({ p1: `\uFF24${DEFAULT_PROJECT_NAME.slice(1)}` })).toBe("invalid_choice");
-    expect(refused({ p1: "Same", p2: "same" })).toBe("invalid_choice");
-    const planned = planWithLiveDependencies(id, { projectNames: { p1: "  Work from host.example.com " } });
-    expect(planned.resolution.projectCreateNames).toEqual({ p1: "Work from host.example.com" });
+    expect(refused({ [P1]: `\uFF24${DEFAULT_PROJECT_NAME.slice(1)}` })).toBe("invalid_choice");
+    expect(refused({ [P1]: "Same", [P2]: "same" })).toBe("invalid_choice");
+    const planned = planWithLiveDependencies(id, { projectNames: { [P1]: "  Work from host.example.com " } });
+    expect(planned.resolution.projectCreateNames).toEqual({ [P1]: "Work from host.example.com" });
   });
 
   it("gives a new digest for any changed choice, so a card answered on the old plan is refused at apply", async () => {
-    const id = await previewed({ inUse: true, projects: [{ sourceId: "p1", name: "Old work" }] });
+    const id = await previewed({ inUse: true, projects: [{ sourceId: P1, name: "Old work" }] });
     const digests = [
       planWithLiveDependencies(id, {}),
       planWithLiveDependencies(id, { collisionsByType: { scheduledTask: "overwrite" } }),
-      planWithLiveDependencies(id, { projectNames: { p1: "New name" } }),
+      planWithLiveDependencies(id, { projectNames: { [P1]: "New name" } }),
       planWithLiveDependencies(id, { collisions: "overwrite" }),
     ].map((planned) => planned.plan.planDigest);
     expect(new Set(digests).size).toBe(4);
@@ -1250,21 +1253,21 @@ describe("an agent organises an import on arrival", () => {
           { sourceKey: "workspace:w1", operation: "overwrite", targetId: "w1" },
         ],
         projects: [
-          { sourceProjectId: "p1", targetProjectId: DEFAULT_PROJECT_ID, create: false },
-          { sourceProjectId: "p2", targetProjectId: "p2", create: true },
-          { sourceProjectId: "p3", targetProjectId: "p3", create: true },
+          { sourceProjectId: P1, targetProjectId: DEFAULT_PROJECT_ID, create: false },
+          { sourceProjectId: P2, targetProjectId: P2, create: true },
+          { sourceProjectId: P3, targetProjectId: P3, create: true },
         ],
       },
-      resolution: { ...everything, projectCreateNames: { p3: "Chosen" } },
+      resolution: { ...everything, projectCreateNames: { [P3]: "Chosen" } },
       diff: [
         { type: "chat", id: "c1", name: "Chat", action: "new" },
         { type: "workspace", id: "w1", name: "Old name", action: "collision" },
         { type: "instance", id: "instance", name: "This instance", action: "new" },
       ] as Parameters<typeof organisationOf>[0]["diff"],
       projects: new Map([
-        ["p1", "Default project"],
-        ["p2", "Side"],
-        ["p3", "Third"],
+        [P1, "Default project"],
+        [P2, "Side"],
+        [P3, "Third"],
       ]),
       byKind: {},
     });
@@ -1280,19 +1283,19 @@ describe("an agent organises an import on arrival", () => {
 
   it("refuses two new projects of one name, chosen or the backup's own, or one named like a project here", () => {
     const projects = new Map([
-      ["p1", "Work"],
-      ["p2", "Side"],
+      [P1, "Work"],
+      [P2, "Side"],
     ]);
     const created = [
-      { sourceProjectId: "p1", create: true },
-      { sourceProjectId: "p2", create: true },
+      { sourceProjectId: P1, create: true },
+      { sourceProjectId: P2, create: true },
     ];
     const refusal = (names: Record<string, string>) =>
       refusalOf(() => checkNewProjectNames(created, { ...everything, projectCreateNames: names }, projects))?.code;
-    expect(refusal({ p2: "work" })).toBe("invalid_choice");
-    expect(refusal({ p2: "\uFF37ork" })).toBe("invalid_choice");
-    expect(refusal({ p1: DEFAULT_PROJECT_NAME })).toBe("invalid_choice");
-    expect(refusal({ p2: "Other" })).toBeUndefined();
+    expect(refusal({ [P2]: "work" })).toBe("invalid_choice");
+    expect(refusal({ [P2]: "\uFF37ork" })).toBe("invalid_choice");
+    expect(refusal({ [P1]: DEFAULT_PROJECT_NAME })).toBe("invalid_choice");
+    expect(refusal({ [P2]: "Other" })).toBeUndefined();
   });
 });
 

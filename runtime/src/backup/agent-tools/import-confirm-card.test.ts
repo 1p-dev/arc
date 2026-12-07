@@ -7,6 +7,7 @@ import {
   importConfirmCard,
   IMPORT_CONFIRM_ACTION,
   quoted,
+  type ImportOrganisation,
 } from "./import-confirm-card.js";
 import { secretsRefusal } from "./import-plan-run.js";
 
@@ -230,12 +231,12 @@ describe("the card names where things go and the clash rules", () => {
     untouched: 0,
     includesSecrets: true,
   };
-  const organisation = {
+  const organisation: ImportOrganisation = {
     projects: [
       { from: "Old work", to: "Work", isNew: false },
       { from: "Side", to: "Side (host.example.com)", isNew: true },
     ],
-    clash: { byDefault: "skip" as const, byKind: { memorySystem: "overwrite" as const } },
+    clash: { byDefault: "skip", byKind: { memorySystem: "overwrite" } },
     replaced: [{ kind: "memorySystem", name: "Notes", incoming: "Old notes" }],
     kindsLeftOut: ["instance", "scheduledTask"],
   };
@@ -264,7 +265,7 @@ describe("the card names where things go and the clash rules", () => {
   });
 
   it("changes when any choice changes", () => {
-    const card = (change: Partial<typeof organisation>) => importConfirmCard({ ...base, organisation: { ...organisation, ...change } }).summary;
+    const card = (change: Partial<ImportOrganisation>) => importConfirmCard({ ...base, organisation: { ...organisation, ...change } }).summary;
     const plain = card({});
     expect(card({ projects: [{ from: "Old work", to: "Other", isNew: false }] })).not.toBe(plain);
     expect(card({ projects: [{ from: "Old work", to: "Work", isNew: true }] })).not.toBe(plain);
@@ -310,6 +311,6 @@ describe("the card names where things go and the clash rules", () => {
     expect(quoted("***")).toBe("");
     expect(quoted(" \u200B\n ")).toBe("");
     expect(quoted("Work \u201Cnotes\u201D")).toBe("Work notes");
-    expect([...quoted("b".repeat(100))]).toHaveLength(40);
+    expect(quoted("b".repeat(100))).toHaveLength(40);
   });
 });

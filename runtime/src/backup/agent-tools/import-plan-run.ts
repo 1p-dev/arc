@@ -32,7 +32,7 @@ import { getImport } from "../registry.js";
 import { getMemorySystem } from "../../knowledge/memory-systems.js";
 import { getOrchestrationDb, sqlParams } from "../../player-one-db/orchestration-store.js";
 import { getProject, listProjects } from "../../projects/store.js";
-import { countsByKind, quoted, type ImportOrganisation, type KindCounts } from "./import-confirm-card.js";
+import { codePointsOf, countsByKind, quoted, type ImportOrganisation, type KindCounts } from "./import-confirm-card.js";
 
 export type AgentResolutionInput = {
   collisions?: "skip" | "overwrite";
@@ -112,7 +112,7 @@ function checkedProjectNames(
       refuse(`projectNames and projectIdMap both name ${quoted(sourceProjectId)}: it goes into a project here or becomes a new one, not both.`);
     }
     const name = typeof raw === "string" ? raw.trim() : "";
-    if (!name || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name) || [...name].length > MAX_NEW_PROJECT_NAME || !quoted(name)) {
+    if (!name || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name) || codePointsOf(name).length > MAX_NEW_PROJECT_NAME || !quoted(name)) {
       refuse(
         `The new name for ${quoted(sourceProjectId)} must be 1 to ${MAX_NEW_PROJECT_NAME} printable characters on one line, with letters or numbers.`,
       );
