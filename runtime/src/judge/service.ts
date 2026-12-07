@@ -142,7 +142,7 @@ export function judgementAccountFor(
     return {
       usable: false,
       reason: "accounts-refused-for-turn",
-      message: status.message ?? describeConnectionUnavailable(provider, status.reason),
+      message: status.message ?? describeConnectionUnavailable(provider, status.reason, params.turnContext),
     };
   }
   return { usable: false, reason: status.reason === "switched-off" ? "accounts-off" : "accounts-unavailable" };
