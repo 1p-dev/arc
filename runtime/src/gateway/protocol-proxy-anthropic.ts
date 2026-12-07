@@ -144,9 +144,10 @@ export async function handleProtocolProxyAnthropicModelsRequest(
   opts: { cfg?: PlayerOneConfig; endpoint: ProtocolProxyEndpoint; apiKey?: { id?: string } },
 ): Promise<void> {
   // A harness session's key is listed the providers kept to harnesses (GitHub Copilot) too; any other key is not.
+  const caller = resolveHarnessCaller(opts.apiKey?.id);
   const models = await listProtocolProxyModels(
     opts.cfg,
-    { harness: resolveHarnessCaller(opts.apiKey?.id)?.harness !== undefined },
+    { harness: caller?.harness !== undefined, turnContext: proxyRequestTurnUseContext(opts.apiKey?.id, caller) },
     opts.endpoint.translate ? undefined : { api: "anthropic-messages" },
   );
   const data = anthropicModelRows(models, opts.endpoint);
