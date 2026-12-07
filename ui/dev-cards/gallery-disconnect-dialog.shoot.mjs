@@ -28,6 +28,8 @@ const SIZES = [
   ["phone", 390, 844, true],
 ];
 const CASES = ["mai", "many"];
+// The runner has no Inter and its `sans-serif` is a monospace face; a proportional face is closer to what Frank sees.
+const SANS = 'body, button { font-family: "Liberation Sans", "DejaVu Sans", Arial, Helvetica, sans-serif !important; }';
 
 let failures = 0;
 const fail = (tag, why) => {
@@ -54,6 +56,7 @@ for (const theme of ["light", "dark"]) {
         waitUntil: "networkidle",
       });
       await page.waitForSelector("body[data-gallery-ready]");
+      await page.addStyleTag({ content: SANS });
       const dialog = page.getByRole("alertdialog");
       await dialog.waitFor();
       // Wait for the chat titles to arrive and the open animation to settle.
@@ -103,7 +106,7 @@ for (const theme of ["light", "dark"]) {
       await page.screenshot({ path: path.join(out, `disconnect-${tag}.png`) });
       // Hover a long title: its full text is the link's title.
       const firstChat = dialog.locator('[data-disconnect-places] li[data-group="chats"] a').first();
-      await firstChat.hover();
+      await firstChat.hover({ timeout: 3000 }).catch((error) => fail(tag, `hover: ${String(error).split("\n")[0]}`));
       console.log(JSON.stringify({ shot: tag, ...facts, errors }));
 
       const eps = 0.5;
