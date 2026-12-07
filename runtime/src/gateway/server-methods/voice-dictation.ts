@@ -37,12 +37,14 @@ function readTrimmedString(value: unknown): string | undefined {
 }
 
 /**
- * Resolve the turn's account-use context for `voice.dictation.start` the same way the chat path does:
- * - Non-owner connections (missing `operator.admin` / owner app authority, or API key callers) are
- *   judged as outside (`UNKNOWN_TURN_USE_CONTEXT`), enforcing "Other people's use".
- * - Owner connections targeting a session that cannot pass an inside origin on (group/channel chat,
- *   contact's chat, hosted chat, or public/sandboxed agent) are also judged as outside via
- *   `withSessionPassOnMark` -> `turnUseContext`.
+ * Resolve the turn's account-use context for `voice.dictation.start`:
+ * - Connection half follows `chat-compact.ts`'s `isOperatorCompactClient` rule
+ *   (`connectionCarriesOwnerAuthority` + `appSenderFields(client).ownerConnection`, excluding API
+ *   key callers). Unlike `chat.send`'s `resolveSessionOwnerAuthority`, this intentionally omits the
+ *   `session-stamp` arm (fail-closed; the composer UI connects with `operator.admin`).
+ * - Session half follows the chat turn's `withSessionPassOnMark` read through the shared
+ *   `turnUseContext`, so group/channel, contact, hosted, or public/sandboxed sessions are judged
+ *   as outside (`not_for_others`).
  */
 export function resolveDictationTurnUseContext(params: {
   client: GatewayRequestHandlerOptions["client"];

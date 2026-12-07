@@ -1130,6 +1130,44 @@ describe("Use in Arc & outsider turn wiring (T-1206)", () => {
     expect(plan.liveCandidates).toHaveLength(1);
     expect(plan.liveCandidates[0].connection.profileId).toBe("xai:shared");
 
+    // Chunked fallback with the same mixed store on an outsider's turn fails closed (skips xai)
+    // because provider-access.ts does not receive turnContext and could otherwise pick xai:personal.
+    const chunkedOutsidePlan = await resolveDictationRoutePlan(
+      { cfg: {}, turnContext: { unattended: false, outside: true } },
+      {
+        authStore: multiStore,
+        connectedProviders: () => [],
+        resolveListeningCandidates: () => [],
+        resolveTranscriptionChain: () => [
+          { provider: "xai", model: "grok-voice-transcribe-2.0" },
+          { provider: "player-one-voice", model: "whisper-large-v3-turbo" },
+        ],
+      },
+    );
+    expect(chunkedOutsidePlan.chunkedChain).toEqual([
+      { provider: "player-one-voice", model: "whisper-large-v3-turbo" },
+    ]);
+    expect(chunkedOutsidePlan.accountRefusals).toEqual([
+      expect.objectContaining({
+        provider: "xai",
+        profileId: "xai:personal",
+        reason: "not_for_others",
+      }),
+    ]);
+
+    // Same mixed store on the operator's own turn still serves xai in chunked fallback.
+    const chunkedOwnerPlan = await resolveDictationRoutePlan(
+      { cfg: {}, turnContext: { unattended: false, outside: false } },
+      {
+        authStore: multiStore,
+        connectedProviders: () => [],
+        resolveListeningCandidates: () => [],
+        resolveTranscriptionChain: () => [{ provider: "xai", model: "grok-voice-transcribe-2.0" }],
+      },
+    );
+    expect(chunkedOwnerPlan.chunkedChain).toEqual([{ provider: "xai", model: "grok-voice-transcribe-2.0" }]);
+    expect(chunkedOwnerPlan.accountRefusals).toEqual([]);
+
     // And when startDictationSession has only refused accounts, it throws DictationAccountUseError with reason=not_for_others.
     await expect(
       startDictationSession(

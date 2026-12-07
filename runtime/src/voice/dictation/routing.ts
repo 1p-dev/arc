@@ -130,10 +130,19 @@ export function checkDictationAccountUse(
         check?: DictationAccountUseCheck;
         store?: AccountUseStore;
         turnContext?: AvailabilityContext;
+        /**
+         * When true and no `profileId` is pinned (chunked fallback, where `transcribeAudioFileWithProvider`
+         * resolves keys through `provider-access.ts` without a turn context), fail closed if any sibling
+         * account for the provider is refused by the turn context (`not_for_others` / `not_for_unattended`)
+         * so store order can never pick a sibling that is off for this turn.
+         */
+        failClosedOnMixedTurnRefusal?: boolean;
       },
 ): DictationAccountUseRefusal | undefined {
   const check = typeof options === "function" ? options : options?.check;
   const turnContext = typeof options === "function" ? undefined : options?.turnContext;
+  const failClosedOnMixedTurnRefusal =
+    typeof options === "function" ? false : options?.failClosedOnMixedTurnRefusal === true;
   if (check) {
     const custom = check(target, turnContext);
     if (!custom) {
@@ -175,13 +184,33 @@ export function checkDictationAccountUse(
   }
 
   let firstRefusal: { profileId: string; reason: AccountUseRefusal } | undefined;
+  let firstTurnRefusal: { profileId: string; reason: AccountUseRefusal } | undefined;
+  let hasAllowed = false;
   for (const profileId of profileIds) {
     const reason = accountUseRefusal(store, profileId, turnContext);
     if (!reason) {
-      // At least one account for this provider is allowed for this turn.
-      return undefined;
+      hasAllowed = true;
+      continue;
     }
     firstRefusal ??= { profileId, reason };
+    if (reason !== "not_used_in_arc") {
+      firstTurnRefusal ??= { profileId, reason };
+    }
+  }
+
+  if (hasAllowed) {
+    // On chunked fallback, `provider-access.ts` excludes `not_used_in_arc` itself but does not receive
+    // `turnContext`; if any sibling is refused for this turn (`not_for_others` / `not_for_unattended`),
+    // fail closed rather than letting store order hand out the refused sibling's key.
+    if (failClosedOnMixedTurnRefusal && firstTurnRefusal) {
+      return {
+        provider: target.provider,
+        profileId: firstTurnRefusal.profileId,
+        reason: firstTurnRefusal.reason,
+        message: accountUseRefusalMessage(store, firstTurnRefusal.profileId, firstTurnRefusal.reason),
+      };
+    }
+    return undefined;
   }
 
   if (!firstRefusal) {
@@ -295,8 +324,9 @@ export async function resolveDictationRoutePlan(
   const rawChunkedChain = getTranscriptionChain(params.cfg, params.agentId ? { agentId: params.agentId } : {});
   const chunkedChain: RecordingTranscriber[] = [];
   const chunkedRefusals: string[] = [];
+  const chunkedCheckOpts = { ...checkOpts, failClosedOnMixedTurnRefusal: true };
   for (const row of rawChunkedChain) {
-    const useRefusal = checkDictationAccountUse({ provider: row.provider }, checkOpts);
+    const useRefusal = checkDictationAccountUse({ provider: row.provider }, chunkedCheckOpts);
     if (useRefusal) {
       chunkedRefusals.push(`${row.provider}: ${useRefusal.message}`);
       accountRefusals.push(useRefusal);
