@@ -310,7 +310,7 @@ describe("one plan check per refusal", () => {
       code: PLAYER_ONE_PLAN_USED_UP_CODE,
       buyUrl: "https://1p.dev/buy",
       tier: "paid",
-      message: "Your Player One AI allowance is used up.",
+      message: "Your Player One plan allowance is used up.",
     });
   });
 
