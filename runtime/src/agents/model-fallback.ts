@@ -41,7 +41,11 @@ import {
   resolveAuthProfileOrder,
   resolveAuthProfileOrderForUse,
 } from "./auth-profiles.js";
-import { accountUseRefusalMessage, everyAccountOffInArc, firstTurnRefusalOf } from "./auth-profiles/account-use-refusal.js";
+import {
+  accountUseRefusalMessage,
+  everyAccountOffInArc,
+  firstTurnRefusalOf,
+} from "./auth-profiles/account-use-refusal.js";
 import {
   evaluateStoredCredentialEligibility,
   isManagedInfrastructureCredential,

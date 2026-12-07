@@ -14,8 +14,8 @@ import {
   type AnthropicDroppedFeature,
 } from "./anthropic-wire.js";
 import { resolveHarnessCaller } from "./harness-pool/caller.js";
-import { qualifyHarnessModel } from "./harness-pool/model-id.js";
 import { proxyRequestTurnUseContext } from "./harness-pool/key-turn-context.js";
+import { qualifyHarnessModel } from "./harness-pool/model-id.js";
 import type { HarnessPool } from "./harness-pool/pool.js";
 import { resolveHarnessRequestModel } from "./harness-pool/request-model.js";
 import { servedFromHarnessList } from "./harness-pool/translated.js";

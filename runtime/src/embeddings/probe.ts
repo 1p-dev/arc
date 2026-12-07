@@ -1,5 +1,5 @@
-import { OUTSIDE_ANY_TURN } from "../agents/turn-use-scope.js";
 import { resolveProviderAccess } from "../agents/providers/provider-access.js";
+import { OUTSIDE_ANY_TURN } from "../agents/turn-use-scope.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { TimeoutError, withTimeout } from "../infra/timeout.js";
 import { safeFailureMessage } from "../logging/safe-failure-message.js";

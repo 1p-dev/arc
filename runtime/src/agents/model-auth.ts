@@ -31,7 +31,11 @@ import {
   resolveAuthProfileOrderForUse,
   resolveAuthStorePathForDisplay,
 } from "./auth-profiles.js";
-import { accountUseRefusal, accountUseRefusalMessage, firstTurnRefusalOf } from "./auth-profiles/account-use-refusal.js";
+import {
+  accountUseRefusal,
+  accountUseRefusalMessage,
+  firstTurnRefusalOf,
+} from "./auth-profiles/account-use-refusal.js";
 import { isManagedInfrastructureCredential } from "./auth-profiles/credential-state.js";
 import {
   formatMissingExtensionError,
@@ -488,7 +492,11 @@ export async function resolveApiKeyForProvider(params: {
   if (order.length === 0) {
     // Every account the call could take is refused for this turn by its own switch (T-1207): refused, naming the
     // account and the one switch, never the keyless answer that follows (a host's cloud identity, a local marker).
-    const turnRefused = firstTurnRefusalOf(store, params.allowedProfiles ?? listProfilesForProvider(store, provider), turnContext);
+    const turnRefused = firstTurnRefusalOf(
+      store,
+      params.allowedProfiles ?? listProfilesForProvider(store, provider),
+      turnContext,
+    );
     if (turnRefused) {
       throw new FailoverError(accountUseRefusalMessage(store, turnRefused.profileId, turnRefused.refusal), {
         reason: "no_usable_account",

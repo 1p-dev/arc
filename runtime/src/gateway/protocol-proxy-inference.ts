@@ -1,5 +1,3 @@
-import { OUTSIDE_ANY_TURN, type TurnContextInput } from "../agents/turn-use-scope.js";
-import type { TurnUseContext } from "../sessions/turn-use-context.js";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Api, AssistantMessageEventStream, Context, Model, ProviderStreamOptions } from "@earendil-works/pi-ai";
 import { applyAccountPlanCost } from "../agents/account-plan-cost.js";
@@ -26,9 +24,11 @@ import { onConnectionWire } from "../agents/providers/row-wire.js";
 import { withStreamAuthProfileId } from "../agents/providers/served-model-capture.js";
 import { withRequestContract } from "../agents/request-contract.js";
 import { TEST_HARNESS_PROVIDER_ID } from "../agents/test-harness/catalog.js";
+import { OUTSIDE_ANY_TURN, type TurnContextInput } from "../agents/turn-use-scope.js";
 import { isVoiceOnlyProvider } from "../canon/player-one-voice.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import type { TurnUseContext } from "../sessions/turn-use-context.js";
 import { carriesNonApiKeyCredential, usesCodexWire } from "./protocol-proxy-carried-credentials.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
 import { ProtocolRequestError } from "./protocol-proxy-errors.js";
@@ -287,8 +287,8 @@ export async function listProtocolProxyModels(
     let freshWire = false;
     if (!pendingAuth) {
       // The listing says what the endpoint serves, for no turn; the request that runs one is judged by its own turn.
-      pendingAuth = resolveForwardableAuth({ model, cfg, agentDir, turnContext: OUTSIDE_ANY_TURN }).then(async (found) =>
-        found?.apiKey && (await preparedForDispatch(model, found, agentDir)) ? found : undefined,
+      pendingAuth = resolveForwardableAuth({ model, cfg, agentDir, turnContext: OUTSIDE_ANY_TURN }).then(
+        async (found) => (found?.apiKey && (await preparedForDispatch(model, found, agentDir)) ? found : undefined),
       );
       authByWire.set(wireKey, pendingAuth);
       freshWire = true;

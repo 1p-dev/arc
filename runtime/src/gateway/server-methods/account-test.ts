@@ -1,4 +1,3 @@
-import { OUTSIDE_ANY_TURN } from "../../agents/turn-use-scope.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { listProfilesForProvider } from "../../agents/auth-profiles/profiles.js";
 import { loadAuthProfileStoreForRuntime } from "../../agents/auth-profiles/store.js";
@@ -21,6 +20,7 @@ import {
 import { setCachedRouterCapabilities } from "../../agents/providers/router-capabilities.js";
 import { filterSameOriginWireBaseUrls } from "../../agents/providers/router-origin-guard.js";
 import { fixedOriginUrlKey } from "../../agents/providers/sign-in-destination.js";
+import { OUTSIDE_ANY_TURN } from "../../agents/turn-use-scope.js";
 import { selectProviderTestModel, type TestModelCandidate } from "../../canon/test-model.js";
 import type { CuratedModel } from "../../catalog/catalogue-format.js";
 import {
@@ -212,7 +212,9 @@ export const accountTestHandlers: GatewayRequestHandlers = {
       // one switched off), so a test is always pinned to one account whose secrets it strikes out. Only a provider
       // with no stored account at all (a local endpoint that runs with no key) is tested unpinned.
       // Test is the operator's, for no turn (T-1207).
-      const serving = account ? undefined : providerAccessStatus({ provider, cfg, agentDir, turnContext: OUTSIDE_ANY_TURN });
+      const serving = account
+        ? undefined
+        : providerAccessStatus({ provider, cfg, agentDir, turnContext: OUTSIDE_ANY_TURN });
       const tested = account ?? (serving?.ok ? serving.profileId : listProfilesForProvider(store, provider).at(0));
       const credential = tested ? store.profiles[tested] : undefined;
       const catalog = await context.loadGatewayModelCatalog();
