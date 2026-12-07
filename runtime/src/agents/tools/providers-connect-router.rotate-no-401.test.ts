@@ -278,7 +278,8 @@ describe("router key rotation without a 401 window (T-1206)", () => {
       executeConnectRouter(CALL, CTX, h.deps),
     ])) as Array<Record<string, unknown>>;
 
-    expect(answers.map((answer) => answer.status).toSorted()).toEqual(["error", "ok"]);
+    const statuses = answers.map((answer) => String(answer.status));
+    expect(statuses.toSorted((a, b) => a.localeCompare(b))).toEqual(["error", "ok"]);
     const refusedAnswer = answers.find((answer) => answer.status === "error");
     expect(refusedAnswer).toMatchObject({ error: "rotation_in_progress" });
     expect(String(refusedAnswer?.message)).toContain("a rotation is already in progress");
