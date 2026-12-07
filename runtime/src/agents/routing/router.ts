@@ -62,6 +62,7 @@ import {
   DEFAULT_ACCOUNT_POOL_ID,
   deriveProviderOrderFromPool,
   isHardPoolFenceId,
+  listAccountPools,
   readAccountPool,
   readDefaultAccountPool,
 } from "./pools-store.js";
@@ -1920,6 +1921,29 @@ function formatPoolRefusalReason(resolved: ResolvedActivePool): string | undefin
   return undefined;
 }
 
+/**
+ * Whether a provider with no stored account serves in `pool` (D-1207 review P2-6). Its config-defined account
+ * (`<provider>:config`, an Accounts row) is a real member: once that row sits in some pool, the provider serves only
+ * the pools that list it. A keyless provider with no such row anywhere (a fixture, the test harness) keeps the payer
+ * policy: outside a hard fence only.
+ */
+export function keylessProviderInPool(providerId: string, pool: AccountPool | undefined): boolean {
+  if (!pool) {
+    return true;
+  }
+  const configIds = new Set([`${providerId}:config`, `${normalizeProviderIdForAuth(providerId)}:config`]);
+  if (pool.accountOrder.some((id) => configIds.has(id))) {
+    return true;
+  }
+  let listedElsewhere = false;
+  try {
+    listedElsewhere = listAccountPools().some((other) => other.accountOrder.some((id) => configIds.has(id)));
+  } catch {
+    listedElsewhere = true;
+  }
+  return !listedElsewhere && !isHardPoolFenceId(pool.id);
+}
+
 function providerServesChatInPool(
   providerId: string,
   pool: AccountPool | undefined,
@@ -1932,9 +1956,6 @@ function providerServesChatInPool(
   // fixture, custom endpoint) may serve, as env keys and managed infrastructure may. A stored profile is reached only
   // through the active pool's own list, Default's included.
   const payerFallback = !isHardPoolFenceId(pool?.id);
-  if (pool && !payerFallback && pool.accountOrder.length === 0) {
-    return false;
-  }
   if (!store?.profiles) {
     return payerFallback && isProviderExtensionAvailableForRouter(providerId);
   }
@@ -1964,7 +1985,7 @@ function providerServesChatInPool(
     if (!isProviderExtensionAvailableForRouter(providerId)) {
       return false;
     }
-    return payerFallback;
+    return keylessProviderInPool(providerId, pool);
   }
   return matchingIds.some((id) => {
     const cred = store.profiles[id];
@@ -2032,11 +2053,10 @@ function implicitDefaultChain(params: {
   const storedProviders = new Set(
     Object.values(store?.profiles ?? {}).map((cred) => normalizeProviderIdForAuth(cred.provider)),
   );
-  const keylessCounts = !isHardPoolFenceId(activePool?.id);
   const candidateIds = poolProviderSet
     ? params.connectedIds.filter((id) => {
         const key = normalizeProviderIdForAuth(id);
-        return poolProviderSet.has(key) || (keylessCounts && !storedProviders.has(key));
+        return poolProviderSet.has(key) || (!storedProviders.has(key) && keylessProviderInPool(id, activePool));
       })
     : params.connectedIds;
   const orderedIds = orderConnectedProviders(candidateIds, effectiveOrder);

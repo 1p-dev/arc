@@ -77,9 +77,11 @@ export function PoolMembershipDialog({
     const leavesNone = ask.otherPools.every((p) => alsoFrom.includes(p.id));
     title = `Remove ${ask.account.name} from ${ask.pool.name}?`;
     body =
-      ask.otherPools.length > 0
-        ? `It stays in ${ask.otherPools.map((p) => p.name).join(", ")} unless you remove it from those too.`
-        : `${ask.pool.name} is the only pool it's in.`;
+      ask.otherPools.length === 0
+        ? `${ask.pool.name} is the only pool it's in.`
+        : leavesNone
+          ? `It's also in ${ask.otherPools.map((p) => p.name).join(", ")}, and you've chosen to remove it from those too.`
+          : `It stays in ${ask.otherPools.map((p) => p.name).join(", ")} unless you remove it from those too.`;
     if (leavesNone) {
       blocked = routerLine([ask.account]);
       warning = blocked ? null : "This is its last pool, so this disconnects the account.";

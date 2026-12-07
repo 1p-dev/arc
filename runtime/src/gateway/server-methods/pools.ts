@@ -9,7 +9,7 @@
  * - `pools.assignProject` (WRITE): `{ projectId, allowedPools?, defaultPoolId? }` -> `{ ok: true }`
  * - `pools.assignAgent` (WRITE): `{ agentId, poolId }` -> `{ ok: true }`
  * - `pools.removeAccount` (WRITE): `{ profileId, poolId, alsoFromPoolIds? }` -> `{ removedFrom: string[] }`
- * - `pools.setAddTarget` (WRITE): `{ poolId: string | null }` -> `{ target: { poolId, expiresAt } | null }`
+ * - `pools.setAddTarget` (WRITE): `{ poolId: string | null, providerId? }` -> `{ target: { poolId, expiresAt, providerId? } | null }`
  *
  * No pool method leaves an account in no pool (D-1207: removing it from its last pool disconnects it). An update,
  * delete or remove that would refuses with `pool_remove_last_pool` and `details.accounts` naming them, and changes
@@ -18,7 +18,10 @@
  */
 
 import { isCredentialExtensionInstalled } from "../../agents/auth-profiles/extension-ready.js";
-import { listPoolMemberCandidates } from "../../agents/auth-profiles/pool-members.js";
+import {
+  listPoolMemberCandidates,
+  reconcileAccountPoolMembership,
+} from "../../agents/auth-profiles/pool-members.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { isProfileInCooldown } from "../../agents/auth-profiles/usage.js";
@@ -613,7 +616,10 @@ const setAddTarget: GatewayRequestHandler = ({ params, respond }) => {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `Account pool "${poolId}" does not exist.`));
       return;
     }
-    const target = writeAccountAddTarget(poolId);
+    // Place any account already waiting in no pool first, so only the account this connect brings takes the target.
+    reconcileAccountPoolMembership();
+    const providerId = typeof params.providerId === "string" ? params.providerId.trim() : "";
+    const target = writeAccountAddTarget(poolId, Date.now(), providerId || undefined);
     respond(true, { target: target ?? null }, undefined);
   } catch (err) {
     respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, String(err)));

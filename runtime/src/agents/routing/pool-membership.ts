@@ -22,6 +22,7 @@ import {
   normalizeAccountPoolId,
   normalizeAccountPoolOrder,
 } from "./pools-store.js";
+import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { openRoutingStoreHandle } from "./store.js";
 
 /**
@@ -37,8 +38,12 @@ export const ACCOUNT_ADD_TARGET_TTL_MS = 15 * 60_000;
 
 export type PoolMemberCandidate = {
   id: string;
+  /** The account's provider (normalized for auth), matched against the add target's. */
+  provider?: string;
   /** A router's copy of an upstream account: never placed by the add target. */
   routerCopy?: boolean;
+  /** The platform's own (a Player One plan account): never placed by the add target. */
+  platformOwned?: boolean;
 };
 
 export type PoolMembershipMarker = {
@@ -48,7 +53,8 @@ export type PoolMembershipMarker = {
   seedAdded: number;
 };
 
-export type AccountAddTarget = { poolId: string; expiresAt: number };
+/** `providerId`: the provider whose connect set it; only an account of that provider takes it (review P2-3). */
+export type AccountAddTarget = { poolId: string; expiresAt: number; providerId?: string };
 
 export type PoolMembershipReconcileResult = {
   seeded: boolean;
@@ -56,6 +62,8 @@ export type PoolMembershipReconcileResult = {
 };
 
 type PoolRow = { id: string; account_order_json: string };
+
+const sameProvider = (a: string, b: string) => normalizeProviderIdForAuth(a) === normalizeProviderIdForAuth(b);
 
 function parseOrder(raw: string): string[] {
   try {
@@ -104,7 +112,8 @@ function parseAddTarget(value: unknown): AccountAddTarget | undefined {
   const rec = value as Record<string, unknown>;
   const poolId = typeof rec.poolId === "string" ? rec.poolId.trim().toLowerCase() : "";
   const expiresAt = typeof rec.expiresAt === "number" && Number.isFinite(rec.expiresAt) ? rec.expiresAt : 0;
-  return poolId ? { poolId, expiresAt } : undefined;
+  const providerId = typeof rec.providerId === "string" && rec.providerId.trim() ? rec.providerId.trim() : undefined;
+  return poolId ? { poolId, expiresAt, ...(providerId ? { providerId } : {}) } : undefined;
 }
 
 /** The one-time seed's record, or undefined before it has run. */
@@ -123,7 +132,11 @@ export function readAccountAddTarget(now: number = Date.now()): AccountAddTarget
  * dialog. It is not cleared when the dialog closes, since a sign-in can finish after that; the first account placed
  * consumes it, and it expires after `ACCOUNT_ADD_TARGET_TTL_MS`.
  */
-export function writeAccountAddTarget(poolId: string | null, now: number = Date.now()): AccountAddTarget | undefined {
+export function writeAccountAddTarget(
+  poolId: string | null,
+  now: number = Date.now(),
+  providerId?: string,
+): AccountAddTarget | undefined {
   const handle = openRoutingStoreHandle();
   if (!handle) {
     throw new Error("routing store unavailable");
@@ -138,7 +151,12 @@ export function writeAccountAddTarget(poolId: string | null, now: number = Date.
   if (!exists && id !== DEFAULT_ACCOUNT_POOL_ID) {
     throw new Error("account_pool_not_found");
   }
-  const target: AccountAddTarget = { poolId: id, expiresAt: now + ACCOUNT_ADD_TARGET_TTL_MS };
+  const provider = providerId?.trim();
+  const target: AccountAddTarget = {
+    poolId: id,
+    expiresAt: now + ACCOUNT_ADD_TARGET_TTL_MS,
+    ...(provider ? { providerId: provider } : {}),
+  };
   handle.db
     .prepare(
       `INSERT INTO routing_settings (key, value_json) VALUES (?, ?)
@@ -260,7 +278,11 @@ export function reconcilePoolMembership(params: {
         if (inAnyPool(c.id)) {
           continue;
         }
-        if (!c.routerCopy && targetLive && target) {
+        const takesTarget =
+          !c.routerCopy &&
+          !c.platformOwned &&
+          (!target?.providerId || !c.provider || sameProvider(target.providerId, c.provider));
+        if (takesTarget && targetLive && target) {
           append(target.poolId, c.id);
           // One account per add: the first placement consumes the target.
           handle.db.prepare(`DELETE FROM routing_settings WHERE key = ?`).run(ACCOUNT_ADD_TARGET_KEY);

@@ -260,12 +260,24 @@ export async function removeAccountFromPool(
   return Array.isArray(removedFrom) ? removedFrom.filter((p): p is string => typeof p === "string") : [];
 }
 
-/** The pool the next new account joins (the pool open when a connect starts in Add an account). Best effort. */
-export async function setAccountAddTarget(gw: PoolsGateway, poolId: string | null): Promise<void> {
+/**
+ * The pool the next new account of `providerId` joins (the pool open when a connect starts in Add an account).
+ * Returns an error to show when the runtime refused or failed, since the account would then land in Default; an older
+ * runtime without the method returns nothing (the account lands in Default there, as it always did).
+ */
+export async function setAccountAddTarget(
+  gw: PoolsGateway,
+  poolId: string | null,
+  providerId?: string,
+): Promise<string | undefined> {
   try {
-    await gw.request("pools.setAddTarget", { poolId });
-  } catch {
-    // An older runtime without the method: the account lands in Default, as it did there.
+    const res = await gw.request("pools.setAddTarget", { poolId, ...(providerId ? { providerId } : {}) });
+    if (res?.ok) return undefined;
+    const message = (res?.error as { message?: string } | undefined)?.message ?? "";
+    return isUnsupportedRpc(message) ? undefined : message || "Arc could not note the pool for this account.";
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return isUnsupportedRpc(message) ? undefined : message;
   }
 }
 

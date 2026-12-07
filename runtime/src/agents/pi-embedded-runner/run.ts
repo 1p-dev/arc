@@ -142,7 +142,7 @@ import {
   reloadPlayerOnePlanAccount,
 } from "../providers/player-one-plan-refusal.js";
 import { providerDisplayName } from "../providers/provider-issue.js";
-import { isHardPoolFenceId, readAccountPool } from "../routing/pools-store.js";
+import { DEFAULT_ACCOUNT_POOL_ID, isHardPoolFenceId, isPoolListFenced, readAccountPool } from "../routing/pools-store.js";
 import { holdRunOperatorText, operatorTextOfRun } from "../run-operator-text.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
 import { withSessionPassOnMark } from "../tools/policy/inside-session.js";
@@ -830,11 +830,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 ? [preferredProfileId]
                 : undefined;
             const preferredInActivePool = (() => {
-              if (!preferredProfileId || !hasHardPoolFence || !activePoolId) {
+              // Every pool's own list, Default's included once it exists (D-1207 review P2-5).
+              if (!preferredProfileId || !isPoolListFenced(activePoolId)) {
                 return true;
               }
               try {
-                const pool = readAccountPool(activePoolId);
+                const pool = readAccountPool(activePoolId || DEFAULT_ACCOUNT_POOL_ID);
                 return Boolean(pool?.accountOrder.includes(preferredProfileId));
               } catch {
                 return false;
@@ -908,7 +909,8 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               (allowedProfileIds === undefined || allowedProfileIds.includes(preferredProfileId)) &&
               // A chat's own account its switches keep from this turn is not used, pinned or not (T-1206).
               accountUseRefusal(authStore, preferredProfileId, turnContext) === undefined &&
-              ((!hasHardPoolFence && !poolFenced) || allProfileCandidates.includes(preferredProfileId))
+              // Once a pool's list applies, Default's included (D-1207 review P2-5), a pick outside it is never used.
+              ((!isPoolListFenced(activePoolId) && !poolFenced) || allProfileCandidates.includes(preferredProfileId))
                 ? preferredProfileId
                 : undefined;
             const isIsolatedAuthProfileProbe = Boolean(params.authProfileProbe && effectivePreferredProfileId);

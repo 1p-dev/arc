@@ -1440,11 +1440,30 @@ export function ProvidersSection({
     [membershipAsk, gw, closeMembership, reloadPools],
   );
 
-  const handleMembershipDisconnect = useCallback(async () => {
+  const handleMembershipDisconnect = useCallback(async (alsoFromPoolIds: string[] = []) => {
     const ask = membershipAsk;
     if (!ask) return;
     const ids = ask.kind === "remove" ? [ask.account.id] : ask.accounts.map((a) => a.id);
     setMembershipBusy(true);
+    if (ask.kind === "remove") {
+      // The server decides whether this is the last pool (review P3-8): another tab may have added the account to a
+      // pool this page doesn't show yet. Only its refusal naming this account leads on to the disconnect.
+      try {
+        await removeAccountFromPool(gw, { profileId: ask.account.id, poolId: ask.pool.id, alsoFromPoolIds });
+        closeMembership();
+        toast.success(`Removed ${ask.account.name} from ${ask.pool.name}; it stays in another pool.`);
+        setMembershipBusy(false);
+        void reloadPools();
+        return;
+      } catch (err) {
+        if (!(err instanceof PoolOrphansError && err.accounts.some((a) => a.id === ask.account.id))) {
+          setMembershipNote(err instanceof Error ? err.message : "Could not remove it from the pool.");
+          setMembershipBusy(false);
+          void reloadPools();
+          return;
+        }
+      }
+    }
     // The change that waits on the disconnects; it may refuse again if more accounts became pool-less meanwhile.
     let refusedAgain: PoolOrphansError | undefined;
     const apply = async () => {
@@ -2838,7 +2857,7 @@ export function ProvidersSection({
           if (!nextOpen) closeMembership();
         }}
         onRemove={(alsoFrom) => void handleMembershipRemove(alsoFrom)}
-        onDisconnect={() => void handleMembershipDisconnect()}
+        onDisconnect={(alsoFrom) => void handleMembershipDisconnect(alsoFrom)}
         onMoveToDefault={() => void handleMembershipMoveToDefault()}
       />
 
@@ -2869,8 +2888,12 @@ export function ProvidersSection({
         onAdded={announceAdded}
         nameOf={nameOfAccount}
         // D-1207: the new account joins the pool open here, even if its sign-in finishes after the dialog closes.
-        onConnectStart={() => {
-          if (poolsSupported && activePool) void setAccountAddTarget(gw, activePool.id);
+        onConnectStart={(providerId) => {
+          if (!poolsSupported || !activePool) return;
+          const pool = activePool;
+          void setAccountAddTarget(gw, pool.id, providerId).then((error) => {
+            if (error) toast.error(`The new account may land in Default Pool, not ${pool.name}: ${error}`);
+          });
         }}
       />
 

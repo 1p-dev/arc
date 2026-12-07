@@ -14,6 +14,8 @@ import {
 import {
   DEFAULT_ACCOUNT_POOL_ID,
   DEFAULT_ACCOUNT_POOL_NAME,
+  inheritAccountPools,
+  isPoolListFenced,
   readAccountPool,
   removeProfileFromNamedAccountPools,
   writeAccountPool,
@@ -199,5 +201,70 @@ describe("removeProfileFromNamedAccountPools", () => {
     expect(order(DEFAULT_ACCOUNT_POOL_ID)).toEqual(["anthropic:b"]);
     expect(order("g1")).toEqual([]);
     expect(order("studio")).toEqual(["anthropic:a"]);
+  });
+});
+
+describe("review fixes (D-1207 review, 7 Dec 2026)", () => {
+  beforeEach(() => {
+    pool(DEFAULT_ACCOUNT_POOL_ID, ["openai:b"]);
+    pool("g1", ["anthropic:dead-g1"]);
+    reconcilePoolMembership({ candidates: candidates("openai:b", "anthropic:dead-g1"), now: NOW });
+  });
+
+  it("P1-1: a reconnect that lands on a new id takes the old row's pools, never Default", () => {
+    // The reconcile got there first and put the new id in Default: the inheritance undoes that.
+    reconcilePoolMembership({ candidates: candidates("openai:b", "anthropic:dead-g1", "anthropic:new"), now: NOW + 1 });
+    expect(order(DEFAULT_ACCOUNT_POOL_ID)).toContain("anthropic:new");
+    expect(inheritAccountPools("anthropic:dead-g1", "anthropic:new")).toEqual(["g1"]);
+    expect(order("g1")).toEqual(["anthropic:dead-g1", "anthropic:new"]);
+    expect(order(DEFAULT_ACCOUNT_POOL_ID)).toEqual(["openai:b"]);
+  });
+
+  it("P1-1: does nothing when the old row sits in no pool, so the usual placement applies", () => {
+    expect(inheritAccountPools("anthropic:nowhere", "anthropic:new")).toEqual([]);
+    expect(order(DEFAULT_ACCOUNT_POOL_ID)).toEqual(["openai:b"]);
+  });
+
+  it("P2-3: only an account of the connecting provider takes the target", () => {
+    writeAccountAddTarget("g1", NOW, "anthropic");
+    reconcilePoolMembership({
+      candidates: [
+        { id: "openai:b", provider: "openai" },
+        { id: "anthropic:dead-g1", provider: "anthropic" },
+        { id: "xai:unrelated", provider: "xai" },
+        { id: "anthropic:g1-new", provider: "anthropic" },
+      ],
+      now: NOW + 1,
+    });
+    expect(order("g1")).toEqual(["anthropic:dead-g1", "anthropic:g1-new"]);
+    expect(order(DEFAULT_ACCOUNT_POOL_ID)).toEqual(["openai:b", "xai:unrelated"]);
+  });
+
+  it("P2-3: a platform-owned account (a Player One plan) never takes the target", () => {
+    writeAccountAddTarget("g1", NOW);
+    reconcilePoolMembership({
+      candidates: [
+        { id: "openai:b" },
+        { id: "anthropic:dead-g1" },
+        { id: "player-one-provider:plan-trial", platformOwned: true },
+        { id: "anthropic:mine" },
+      ],
+      now: NOW + 1,
+    });
+    expect(order(DEFAULT_ACCOUNT_POOL_ID)).toEqual(["openai:b", "player-one-provider:plan-trial"]);
+    expect(order("g1")).toEqual(["anthropic:dead-g1", "anthropic:mine"]);
+  });
+
+  it("P2-5: Default's list fences once Default exists; before any pool it does not", () => {
+    expect(isPoolListFenced(undefined)).toBe(true);
+    expect(isPoolListFenced(DEFAULT_ACCOUNT_POOL_ID)).toBe(true);
+    expect(isPoolListFenced("g1")).toBe(true);
+  });
+});
+
+describe("no pools yet", () => {
+  it("P2-5: Default is no fence before its row exists", () => {
+    expect(isPoolListFenced(undefined)).toBe(false);
+    expect(isPoolListFenced("g1")).toBe(true);
   });
 });

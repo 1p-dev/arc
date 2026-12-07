@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
-import { DEFAULT_ACCOUNT_POOL_ID, writeAccountPool } from "./pools-store.js";
-import { autoProvidersInRoutingOrder } from "./router.js";
+import { DEFAULT_ACCOUNT_POOL_ID, readAccountPool, writeAccountPool } from "./pools-store.js";
+import { autoProvidersInRoutingOrder, keylessProviderInPool } from "./router.js";
 import { setRoutingDbPathForTests } from "./store.js";
 
 /**
@@ -71,6 +71,17 @@ describe("router provider candidates follow each pool's own list (D-1207)", () =
     const providers = autoProvidersInRoutingOrder({}, { poolId: DEFAULT_ACCOUNT_POOL_ID }).providers;
     expect(providers).toContain("anthropic");
     expect(providers).not.toContain("openai");
+  });
+
+  it("serves a config-defined (keyless) account only in the pools that list its row (review P2-6)", () => {
+    const g1 = { id: "g1", name: "G1", isDefault: false, accountOrder: ["ollama:config"], strategy: { kind: "inherit" as const } };
+    writeAccountPool(g1);
+    const def = readAccountPool(DEFAULT_ACCOUNT_POOL_ID)!;
+    expect(keylessProviderInPool("ollama", g1)).toBe(true);
+    expect(keylessProviderInPool("ollama", def)).toBe(false);
+    // A keyless provider with no row anywhere (a fixture) keeps the payer policy: Default yes, a named pool no.
+    expect(keylessProviderInPool("fixture-keyless", def)).toBe(true);
+    expect(keylessProviderInPool("fixture-keyless", g1)).toBe(false);
   });
 
   it("offers a G1 chat only G1's provider", () => {

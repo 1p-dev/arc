@@ -12,7 +12,8 @@ import {
   type PoolMembershipReconcileResult,
 } from "../routing/pool-membership.js";
 import { isRouterConnectionAccount } from "./account-use-refusal.js";
-import { isManagedInfrastructureCredential } from "./credential-state.js";
+import { normalizeProviderIdForAuth } from "../provider-id.js";
+import { isManagedInfrastructureCredential, isPlatformOwnedProfile } from "./credential-state.js";
 import { checkOnboardStatus } from "./onboard-status.js";
 import { ensureAuthProfileStore, onAuthProfileStoreSnapshotsCleared } from "./store.js";
 import type { AuthProfileStore } from "./types.js";
@@ -55,7 +56,12 @@ export function listPoolMemberCandidates(params?: {
     }
     seen.add(row.id);
     const cred = store.profiles?.[row.id];
-    out.push({ id: row.id, ...(cred && isVirtualAccountCredential(cred) ? { routerCopy: true } : {}) });
+    out.push({
+      id: row.id,
+      provider: normalizeProviderIdForAuth(row.provider),
+      ...(cred && isVirtualAccountCredential(cred) ? { routerCopy: true } : {}),
+      ...(cred && isPlatformOwnedProfile(row.id, cred) ? { platformOwned: true } : {}),
+    });
   }
   return out;
 }

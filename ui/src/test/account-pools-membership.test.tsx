@@ -54,6 +54,9 @@ describe("the Remove dialog", () => {
   it("says once that ticking every other pool disconnects it, in the same dialog", () => {
     const h = renderAsk({ kind: "remove", account: claude, pool: defaultPool, otherPools: [g1] });
     fireEvent.click(screen.getByRole("checkbox", { name: "Also remove it from G1" }));
+    // The body no longer says it stays in G1 once G1 is ticked too (review P3-10).
+    expect(screen.queryByText(/It stays in G1/)).toBeNull();
+    expect(screen.getByText("It's also in G1, and you've chosen to remove it from those too.")).toBeTruthy();
     expect(document.querySelector("[data-last-pool-warning]")?.textContent).toContain(
       "This is its last pool, so this disconnects the account.",
     );
