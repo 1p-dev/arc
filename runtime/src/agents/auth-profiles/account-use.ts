@@ -25,6 +25,7 @@ import {
 import { accountUseOfSwitch, type AccountUseStore, isRouterConnectionAccount } from "./account-use-refusal.js";
 import { accountAgentUse, carriesAgentUseSwitch } from "./agent-use.js";
 import { updateAuthProfileStoreWithLock } from "./store.js";
+import { type TurnOnAsAsked, type TurnOnChange, turnOnChangedSince } from "./turn-on-as-asked.js";
 import type { AuthProfileCredential, AuthProfileStore } from "./types.js";
 
 // The decider (accountUseRefusal, accountUsableInArc) and what it reads live only in the leaf, account-use-refusal.ts:
@@ -71,7 +72,8 @@ export function accountUse(
 
 export type AccountUseWrite =
   | { ok: true; setting: AccountUseSetting }
-  | { ok: false; error: "unknown_account" | "no_switch" | "unwritten"; routerConnection?: true };
+  | { ok: false; error: "unknown_account" | "no_switch" | "unwritten"; routerConnection?: true }
+  | { ok: false; error: "changed"; what: TurnOnChange };
 
 /**
  * Sets one switch on one account in the store given (the caller holds the store's lock and saves it). Refused for an
@@ -111,6 +113,8 @@ export async function writeAccountUse(
     by: string;
     now?: number;
     agentDir?: string;
+    /** For a yes on the operator's card: written only if the switch is still as the card showed it. */
+    asAsked?: TurnOnAsAsked;
   },
   deps: { update: typeof updateAuthProfileStoreWithLock } = { update: updateAuthProfileStoreWithLock },
 ): Promise<AccountUseWrite> {
@@ -121,9 +125,17 @@ export async function writeAccountUse(
   };
   let refused: "unknown_account" | "no_switch" | undefined;
   let routerConnection = false;
+  let changed: TurnOnChange | undefined;
   const store = await deps.update({
     ...(params.agentDir ? { agentDir: params.agentDir } : {}),
     updater: (fresh) => {
+      const current = params.asAsked ? accountUse(fresh, params.profileId, params.kind) : undefined;
+      if (params.asAsked && current) {
+        changed = turnOnChangedSince(current, params.asAsked, { terms: params.kind !== "agents" });
+        if (changed) {
+          return false;
+        }
+      }
       const result = setAccountUse(fresh, params.profileId, params.kind, setting);
       if (!result.ok) {
         refused = result.error === "unwritten" ? undefined : result.error;
@@ -135,6 +147,9 @@ export async function writeAccountUse(
   });
   if (refused) {
     return { ok: false, error: refused, ...(routerConnection ? { routerConnection: true as const } : {}) };
+  }
+  if (changed) {
+    return { ok: false, error: "changed", what: changed };
   }
   return store ? { ok: true, setting } : { ok: false, error: "unwritten" };
 }
