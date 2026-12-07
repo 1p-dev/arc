@@ -30,8 +30,8 @@ export type ImportOrganisation = {
   projects: Array<{ from: string; to: string; isNew: boolean }>;
   /** The rule for an item already here, and any rule of its own a kind has. */
   clash: { byDefault: "skip" | "overwrite"; byKind: Record<string, "skip" | "overwrite"> };
-  /** Memory Spaces and workspaces the plan replaces, by their name in the backup. */
-  replaced: Array<{ kind: string; name: string }>;
+  /** Memory Spaces and workspaces the plan replaces: the name here, and the backup's when it differs. */
+  replaced: Array<{ kind: string; name: string; incoming?: string }>;
   /** Kinds the backup holds that the plan brings none of. */
   kindsLeftOut: string[];
 };
@@ -106,7 +106,10 @@ function organisationLines(organisation: ImportOrganisation): string[] {
     `Items already here: ${ruleWords(byDefault)}${exceptions.length > 0 ? `, except ${capped(exceptions)}` : ""}; chats already here are always kept.`,
   );
   if (organisation.replaced.length > 0) {
-    const entries = organisation.replaced.map((item) => `${(KIND_NAMES[item.kind] ?? [item.kind])[0]} ${q(item.name)}`);
+    const entries = organisation.replaced.map(
+      (item) =>
+        `${(KIND_NAMES[item.kind] ?? [item.kind])[0]} ${q(item.name)}${item.incoming === undefined ? "" : ` (the backup's ${q(item.incoming)})`}`,
+    );
     lines.push(`Replaced with the backup's: ${capped(entries)}.`);
   }
   if (organisation.kindsLeftOut.length > 0) {

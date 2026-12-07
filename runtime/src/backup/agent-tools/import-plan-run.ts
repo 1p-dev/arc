@@ -29,6 +29,8 @@ import { importStagingDir, isImportEncrypted, readMasterManifest } from "../impo
 import type { EntityDiff } from "../import-types.js";
 import { isMasterManifestV2 } from "../manifest.js";
 import { getImport } from "../registry.js";
+import { getMemorySystem } from "../../knowledge/memory-systems.js";
+import { getOrchestrationDb, sqlParams } from "../../player-one-db/orchestration-store.js";
 import { getProject, listProjects } from "../../projects/store.js";
 import { countsByKind, quoted, type ImportOrganisation, type KindCounts } from "./import-confirm-card.js";
 
@@ -65,6 +67,11 @@ export class AgentImportRefusal extends Error {
   }
 }
 
+/** How two project names are compared: as the card shows them, case aside. */
+function nameKey(name: string): string {
+  return name.normalize("NFKC").trim().toLowerCase();
+}
+
 /** The longest name a new project may be given, in characters. */
 export const MAX_NEW_PROJECT_NAME = 80;
 
@@ -94,7 +101,7 @@ function checkedProjectNames(
   projects: ReadonlyMap<string, string>,
   projectIdMap: Record<string, string>,
 ): Record<string, string> {
-  const live = new Set(listProjects().map((project) => project.name.toLowerCase()));
+  const live = new Set(listProjects().map((project) => nameKey(project.name)));
   const taken = new Set<string>();
   const checked: Record<string, string> = {};
   for (const [sourceProjectId, raw] of Object.entries(names)) {
@@ -110,7 +117,7 @@ function checkedProjectNames(
         `The new name for ${quoted(sourceProjectId)} must be 1 to ${MAX_NEW_PROJECT_NAME} printable characters on one line, with letters or numbers.`,
       );
     }
-    const key = name.toLowerCase();
+    const key = nameKey(name);
     if (live.has(key)) {
       refuse(`A project named ${quoted(name)} is already here: choose another name, or put it into that project with projectIdMap.`);
     }
@@ -279,6 +286,7 @@ export function planWithLiveDependencies(importId: string, input: AgentResolutio
   ) {
     throw new AgentImportRefusal(INSTANCE_REFUSAL);
   }
+  checkNewProjectNames(planned.projects, resolution, projects);
   // The flag apply hands the appliers, read where apply reads it: the staged
   // master manifest, not the summary beside it, which an archive could word differently.
   const includesSecrets = readMasterManifest(importStagingDir(importId))?.flags.includeSecrets === true; // secret-scan-ok: a flag name, not a credential
@@ -290,6 +298,45 @@ export function planWithLiveDependencies(importId: string, input: AgentResolutio
     autoMapped,
     organisation: organisationOf({ planned, resolution, diff, projects, byKind: clash.byKind }),
   };
+}
+
+/**
+ * Every project the plan creates, chosen name or the backup's own, against
+ * the projects here and each other: two new projects of one name, or a new
+ * one named like a project here, would fail the apply after the yes.
+ */
+export function checkNewProjectNames(
+  planned: ReadonlyArray<{ sourceProjectId: string; create: boolean }>,
+  resolution: ImportResolutionV7,
+  projects: ReadonlyMap<string, string>,
+): void {
+  const live = new Set(listProjects().map((project) => nameKey(project.name)));
+  const seen = new Set<string>();
+  for (const project of planned.filter((item) => item.create)) {
+    const name = resolution.projectCreateNames?.[project.sourceProjectId] ?? projects.get(project.sourceProjectId);
+    if (!name) {
+      continue;
+    }
+    const key = nameKey(name);
+    if (live.has(key) || seen.has(key)) {
+      refuse(
+        `More than one project would be named ${quoted(name)}: give the new one another name with projectNames, or put it into the project here with projectIdMap.`,
+      );
+    }
+    seen.add(key);
+  }
+}
+
+/** The name the operator knows a Memory Space or workspace here by, or null. */
+function liveNameOf(kind: string, targetId: string): string | null {
+  if (kind === "memorySystem") {
+    const space = getMemorySystem(targetId);
+    return space ? (space.title ?? space.slug) : null;
+  }
+  const row = getOrchestrationDb().prepare("SELECT name FROM workspaces WHERE id = ?").get(...sqlParams(targetId)) as
+    | { name: string }
+    | undefined;
+  return row?.name ?? null;
 }
 
 const NAMED_WHEN_REPLACED: ReadonlySet<string> = new Set(["memorySystem", "workspace"]);
@@ -315,9 +362,14 @@ export function organisationOf(params: {
     clash: { byDefault: resolution.defaultCollision, byKind: params.byKind },
     replaced: planned.operations
       .filter((entity) => entity.operation === "overwrite")
-      .map((entity) => ({ kind: entity.sourceKey.slice(0, entity.sourceKey.indexOf(":")), key: entity.sourceKey }))
+      .map((entity) => ({ ...entity, kind: entity.sourceKey.slice(0, entity.sourceKey.indexOf(":")) }))
       .filter((entity) => NAMED_WHEN_REPLACED.has(entity.kind))
-      .map((entity) => ({ kind: entity.kind, name: nameOf.get(entity.key) ?? entity.key })),
+      .map((entity) => {
+        // The one lost is the one here, by its own name; the backup's name beside it when they differ.
+        const incoming = nameOf.get(entity.sourceKey) ?? entity.sourceKey;
+        const live = liveNameOf(entity.kind, entity.targetId) ?? incoming;
+        return { kind: entity.kind, name: live, ...(nameKey(live) !== nameKey(incoming) ? { incoming } : {}) };
+      }),
     kindsLeftOut: [...new Set(diff.map((entity) => entity.type as string))].filter((kind) => !plannedKinds.has(kind)),
   };
 }

@@ -490,7 +490,7 @@ export function planImportV7WithOperations(
   resolutionV7: ImportResolutionV7,
 ): {
   response: ImportPlanResponse;
-  operations: Array<{ sourceKey: string; operation: string }>;
+  operations: Array<{ sourceKey: string; operation: string; targetId: string }>;
   projects: Array<{ sourceProjectId: string; targetProjectId: string; create: boolean }>;
 } {
   const rec = requirePreviewed(importId);
@@ -520,6 +520,7 @@ export function planImportV7WithOperations(
   const operations = (plan?.entities ?? []).map((entity) => ({
     sourceKey: entity.sourceKey,
     operation: entity.operation,
+    targetId: entity.targetId,
   }));
   const projects = (plan?.projects ?? []).map((project) => ({
     sourceProjectId: project.sourceProjectId,

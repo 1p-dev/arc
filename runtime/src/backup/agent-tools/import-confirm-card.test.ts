@@ -236,7 +236,7 @@ describe("the card names where things go and the clash rules", () => {
       { from: "Side", to: "Side (host.example.com)", isNew: true },
     ],
     clash: { byDefault: "skip" as const, byKind: { memorySystem: "overwrite" as const } },
-    replaced: [{ kind: "memorySystem", name: "Notes" }],
+    replaced: [{ kind: "memorySystem", name: "Notes", incoming: "Old notes" }],
     kindsLeftOut: ["instance", "scheduledTask"],
   };
 
@@ -247,7 +247,9 @@ describe("the card names where things go and the clash rules", () => {
       "Projects: \u201COld work\u201D into \u201CWork\u201D; \u201CSide\u201D as a new project \u201CSide host.example.com\u201D.",
     );
     expect(summary).toContain("Items already here: kept, except Memory Spaces replaced; chats already here are always kept.");
-    expect(summary).toContain("Replaced with the backup's: Memory Space \u201CNotes\u201D.");
+    expect(summary).toContain(
+      "Replaced with the backup's: Memory Space \u201CNotes\u201D (the backup's \u201COld notes\u201D).",
+    );
     expect(summary).toContain("Left out: the backup's own instance settings; scheduled tasks.");
     expect(summary.endsWith("**Includes secrets**: connected accounts, keys and vault items are written too.")).toBe(true);
   });

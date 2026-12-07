@@ -24,6 +24,7 @@ import { VERSION } from "../version.js";
 import {
   AgentImportRefusal,
   applyPlanned,
+  checkNewProjectNames,
   organisationOf,
   planWithLiveDependencies,
 } from "./agent-tools/import-plan-run.js";
@@ -1219,6 +1220,8 @@ describe("an agent organises an import on arrival", () => {
       expect(refused({ p1: name }), JSON.stringify(name)).toBe("invalid_choice");
     }
     expect(refused({ p1: DEFAULT_PROJECT_NAME.toUpperCase() })).toBe("invalid_choice");
+    // Full-width letters read the same on the card, so they clash too.
+    expect(refused({ p1: `\uFF24${DEFAULT_PROJECT_NAME.slice(1)}` })).toBe("invalid_choice");
     expect(refused({ p1: "Same", p2: "same" })).toBe("invalid_choice");
     const planned = planWithLiveDependencies(id, { projectNames: { p1: "  Work from host.example.com " } });
     expect(planned.resolution.projectCreateNames).toEqual({ p1: "Work from host.example.com" });
@@ -1236,10 +1239,16 @@ describe("an agent organises an import on arrival", () => {
   });
 
   it("reads where projects go from the plan's outcome, a match by name included", () => {
+    getOrchestrationDb()
+      .prepare("INSERT INTO workspaces (id, slug, name, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)")
+      .run("w1", "w1", "Renamed here", "2026-12-07T00:00:00Z", "2026-12-07T00:00:00Z");
     const organisation = organisationOf({
       planned: {
         response: {} as never,
-        operations: [{ sourceKey: "chat:c1", operation: "create" }],
+        operations: [
+          { sourceKey: "chat:c1", operation: "create", targetId: "c1" },
+          { sourceKey: "workspace:w1", operation: "overwrite", targetId: "w1" },
+        ],
         projects: [
           { sourceProjectId: "p1", targetProjectId: DEFAULT_PROJECT_ID, create: false },
           { sourceProjectId: "p2", targetProjectId: "p2", create: true },
@@ -1249,6 +1258,7 @@ describe("an agent organises an import on arrival", () => {
       resolution: { ...everything, projectCreateNames: { p3: "Chosen" } },
       diff: [
         { type: "chat", id: "c1", name: "Chat", action: "new" },
+        { type: "workspace", id: "w1", name: "Old name", action: "collision" },
         { type: "instance", id: "instance", name: "This instance", action: "new" },
       ] as Parameters<typeof organisationOf>[0]["diff"],
       projects: new Map([
@@ -1264,6 +1274,25 @@ describe("an agent organises an import on arrival", () => {
       { from: "Third", to: "Chosen", isNew: true },
     ]);
     expect(organisation.kindsLeftOut).toEqual(["instance"]);
+    // The workspace lost is the one here, by the name it has here.
+    expect(organisation.replaced).toEqual([{ kind: "workspace", name: "Renamed here", incoming: "Old name" }]);
+  });
+
+  it("refuses two new projects of one name, chosen or the backup's own, or one named like a project here", () => {
+    const projects = new Map([
+      ["p1", "Work"],
+      ["p2", "Side"],
+    ]);
+    const created = [
+      { sourceProjectId: "p1", create: true },
+      { sourceProjectId: "p2", create: true },
+    ];
+    const refusal = (names: Record<string, string>) =>
+      refusalOf(() => checkNewProjectNames(created, { ...everything, projectCreateNames: names }, projects))?.code;
+    expect(refusal({ p2: "work" })).toBe("invalid_choice");
+    expect(refusal({ p2: "\uFF37ork" })).toBe("invalid_choice");
+    expect(refusal({ p1: DEFAULT_PROJECT_NAME })).toBe("invalid_choice");
+    expect(refusal({ p2: "Other" })).toBeUndefined();
   });
 });
 
