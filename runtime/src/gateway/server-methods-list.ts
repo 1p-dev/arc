@@ -338,6 +338,9 @@ export const GATEWAY_EVENTS = [
   // An agent's voice changed (voice/voice-config-events.ts); its id only, to the
   // operator pages that may read it, which read `voice.config.get` again.
   "voice.config.changed",
+  // Live composer dictation events (interim/final/error/closed), delivered only
+  // to the connection that opened the take (`broadcastToConnIds`).
+  "voice.dictation.event",
   // Which teams changed (private-repo/1p/plans/teams/PLAN.md); ids only, to
   // every operator page that may read teams, which reads `teams.list` or `teams.get` again.
   "teams.changed",

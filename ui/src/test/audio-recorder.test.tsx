@@ -196,14 +196,14 @@ describe("AudioRecorder mode controls", () => {
     const options = screen.getByRole("button", { name: "Voice options" });
     fireEvent.focus(options);
     await waitFor(() => {
-      expect(screen.getAllByText("Choose how voice messages and spoken replies behave.").length)
+      expect(screen.getAllByText("Choose how voice input and spoken replies behave.").length)
         .toBeGreaterThan(0);
     });
     fireEvent.click(options);
-    expect(screen.getByText("Choose how voice messages and replies behave.")).toBeInTheDocument();
+    expect(screen.getAllByText("Choose how voice input and spoken replies behave.").length).toBeGreaterThan(0);
     expect(screen.getByText("Have the agent read replies aloud.")).toBeInTheDocument();
     expect(screen.getByText("Listen again after every agent reply.")).toBeInTheDocument();
-    expect(screen.getByText("Send the recording after you pause.")).toBeInTheDocument();
+    expect(screen.getByText("Send after you pause (pauses if you edit).")).toBeInTheDocument();
     expect(screen.getByRole("group", { name: "Pause before sending" })).toBeInTheDocument();
     // The panel is a centred modal now, not an arrowed popover.
     expect(screen.getByRole("dialog")).toBeInTheDocument();
@@ -291,7 +291,7 @@ describe("AudioRecorder mode controls", () => {
       fireEvent.click(screen.getByRole("button", { name: "Voice options" }));
       const selector = await screen.findByRole("combobox", { name: "Microphone" });
       expect(selector).toHaveTextContent("Desk microphone");
-      expect(screen.getByText("Applies straight away, even mid-recording.")).toBeInTheDocument();
+      expect(screen.getByText("Applies straight away to dictation and voice notes.")).toBeInTheDocument();
       expect(screen.getByRole("region", { name: "Microphone" })).toHaveClass(
         "animate-in",
         "slide-in-from-bottom-2",
