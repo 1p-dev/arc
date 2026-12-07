@@ -39,10 +39,13 @@ const { readTurnUseContextOfRun } = await import("../../agents/turn-use-context-
 const { resetSessionLastTurnsForTests } = await import("../../agents/pi-embedded-runner/run/session-last-turn.js");
 const { buildCommandContext } = await import("./commands-context.js");
 const { inboundTurnUseContext, messageOriginFacts } = await import("./inbound-turn-use.js");
+const { registerChannelChatOwnerCheck } = await import("../../agents/tools/policy/inside-session.js");
 
 installDiscordRegistryHooks();
 
 const OWNER_ID = "1000001";
+// As the gateway registers it at start (`gateway/server.impl.ts`): the operator's own direct chat, by the owner list.
+registerChannelChatOwnerCheck((chat) => chat.channel === "discord" && chat.peerId === OWNER_ID);
 const CONTACT_ID = "2000002";
 const CFG = {
   channels: { discord: { token: "d", allowFrom: [OWNER_ID, CONTACT_ID] } },
