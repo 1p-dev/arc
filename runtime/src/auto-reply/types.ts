@@ -3,8 +3,8 @@ import type { EmbeddedRunOrigin } from "../agents/pi-embedded-runner/runs.js";
 import type { MidTurnSteerLostReason } from "../agents/steering-pending.js";
 import type { MidTurnSteerRejectReason } from "../agents/steering.js";
 import type { InteractiveReply } from "../interactive/payload.js";
-import type { TurnUseContext } from "../sessions/turn-use-context.js";
 import type { EnqueueCommandOptions } from "../process/command-queue.js";
+import type { TurnUseContext } from "../sessions/turn-use-context.js";
 import type { TypingController } from "./reply/typing.js";
 
 export type BlockReplyContext = {

@@ -34,9 +34,9 @@ beforeEach(() => {
 
 describe("the turn a live call is (T-1207)", () => {
   it("is outside for a call an API client started, and for a phone leg whoever started it", () => {
-    expect(voiceCallTurnContext({ startedByOrigin: "api", transport: "browser", sessionKey: "agent:main:main" }).outside).toBe(
-      true,
-    );
+    expect(
+      voiceCallTurnContext({ startedByOrigin: "api", transport: "browser", sessionKey: "agent:main:main" }).outside,
+    ).toBe(true);
     expect(
       voiceCallTurnContext({ startedByOrigin: "operator", transport: "telephony", sessionKey: "agent:main:main" })
         .outside,

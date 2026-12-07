@@ -23,7 +23,10 @@ const refused = (provider: string): ProviderAccessStatus => ({
 });
 const served = (provider: string): ProviderAccessStatus => ({ ok: true, provider, profileId: `${provider}:main` });
 
-function deps(state: { off: Set<string>; notConnected?: Set<string> }, notify = vi.fn(async () => undefined)) {
+function deps(
+  state: { off: Set<string>; notConnected?: Set<string> },
+  notify = vi.fn(async (_message: string): Promise<unknown> => undefined),
+) {
   const statusOf = (provider: string): ProviderAccessStatus =>
     state.notConnected?.has(provider)
       ? { ok: false, provider, reason: "not-connected" }

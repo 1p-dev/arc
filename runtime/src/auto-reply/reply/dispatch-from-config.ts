@@ -589,7 +589,9 @@ export async function dispatchReplyFromConfig(params: {
     // The turn the reply answers, as the run read it; until the run reports it (a command's own reply), the reply is
     // judged an unknown turn (outside), as an unstamped one is (T-1207).
     let replyTurnContext: TurnUseContext | undefined;
-    const replyTurn = (): { turnContext: TurnUseContext } => ({ turnContext: replyTurnContext ?? UNKNOWN_TURN_USE_CONTEXT });
+    const replyTurn = (): { turnContext: TurnUseContext } => ({
+      turnContext: replyTurnContext ?? UNKNOWN_TURN_USE_CONTEXT,
+    });
 
     const resolveToolDeliveryPayload = (payload: ReplyPayload): ReplyPayload | null => {
       if (

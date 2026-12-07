@@ -31,7 +31,9 @@ export const ttsHandlers: GatewayRequestHandlers = {
       // The Spoken replies list: the provider that speaks now, and the rows behind it that can serve.
       const provider = getTtsProvider(cfg, turnContext);
       const autoMode = resolveTtsAutoMode({ config, prefsPath });
-      const fallbackProviders = readSpeechOrder(cfg, { turnContext }).candidates.filter((candidate) => candidate !== provider);
+      const fallbackProviders = readSpeechOrder(cfg, { turnContext }).candidates.filter(
+        (candidate) => candidate !== provider,
+      );
       respond(true, {
         enabled: isTtsEnabled(config, prefsPath),
         auto: autoMode,
@@ -83,7 +85,12 @@ export const ttsHandlers: GatewayRequestHandlers = {
       const cfg = loadConfig();
       const channel = typeof params.channel === "string" ? params.channel.trim() : undefined;
       // Spoken for this connection's turn (T-1207): an outside caller never speaks on an account kept from others.
-      const result = await textToSpeech({ text, cfg, channel, turnContext: resolveDictationTurnUseContext({ client }) });
+      const result = await textToSpeech({
+        text,
+        cfg,
+        channel,
+        turnContext: resolveDictationTurnUseContext({ client }),
+      });
       if (result.success && result.audioPath) {
         respond(true, {
           audioPath: result.audioPath,

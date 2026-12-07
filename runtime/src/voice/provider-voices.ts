@@ -1,3 +1,4 @@
+import type { TurnContextInput } from "../agents/turn-use-scope.js";
 /**
  * The voices a voice provider offers, for the Voice pages and `voice_setup
  * list_voices`: OpenAI's built-in voices from the model catalogue, and an
@@ -5,7 +6,6 @@
  * (voice/connection.ts; plan one-provider-connection, phase 6).
  */
 import { realtimeVoiceDetailsFor, realtimeVoicesFor, VOICE_CALL_PROVIDERS } from "../canon/voice-speech-models.js";
-import type { TurnContextInput } from "../agents/turn-use-scope.js";
 import { resolveVoiceConnection, voiceConnectionStatus, VoiceConnectionError } from "./connection.js";
 import { ELEVENLABS_DEFAULT_BASE_URL } from "./elevenlabs-api.js";
 

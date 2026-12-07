@@ -6,8 +6,8 @@ import type { ChannelOutboundTargetMode } from "../../channels/plugins/types.js"
 import type { EnqueueCommandOptions } from "../../process/command-queue.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import type { InputSystemEntry } from "../../sessions/system-entry.js";
-import type { TurnUseContext } from "../../sessions/turn-use-context.js";
 import type { TeamChatRunContext } from "../../sessions/team-chat.js";
+import type { TurnUseContext } from "../../sessions/turn-use-context.js";
 import type { UiResponseStamp } from "../../ui-cards/stamp.js";
 
 /** Image content block for Claude API multimodal messages. */

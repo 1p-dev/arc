@@ -1,8 +1,8 @@
+import { CALLER_TURN_CONTEXT } from "player-one/plugin-sdk/speech-runtime";
 import type { VoiceCallTtsConfig } from "./config.js";
 import type { CoreConfig } from "./core-bridge.js";
 import { deepMergeDefined } from "./deep-merge.js";
 import { convertPcmToMulaw8k } from "./telephony-audio.js";
-import { CALLER_TURN_CONTEXT } from "player-one/plugin-sdk/speech-runtime";
 
 export type TelephonyTtsRuntime = {
   textToSpeechTelephony: (params: {

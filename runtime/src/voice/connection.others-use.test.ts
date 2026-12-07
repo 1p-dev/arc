@@ -65,7 +65,11 @@ describe("live voice accounts and Other people's use, on the real seam (T-1207)"
         ttsProvider: "elevenlabs",
         sttUse: liveCallUse(false),
         ttsUse: liveCallUse(false),
-        turnContext: voiceCallTurnContext({ startedByOrigin: "operator", transport: "browser", sessionKey: "agent:main:main" }),
+        turnContext: voiceCallTurnContext({
+          startedByOrigin: "operator",
+          transport: "browser",
+          sessionKey: "agent:main:main",
+        }),
       },
       elevenOnlyOff(),
     );
@@ -94,7 +98,9 @@ describe("live voice accounts and Other people's use, on the real seam (T-1207)"
 
   it("never lets a call inside an outsider's run widen it to inside", async () => {
     await runInTurnUseScope(OUTSIDE, async () => {
-      await expect(resolveVoiceConnection("elevenlabs", { turnContext: INSIDE }, elevenOnlyOff())).rejects.toMatchObject({
+      await expect(
+        resolveVoiceConnection("elevenlabs", { turnContext: INSIDE }, elevenOnlyOff()),
+      ).rejects.toMatchObject({
         reason: "not-for-others",
       });
     });

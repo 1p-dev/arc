@@ -23,9 +23,9 @@ import { extractAssistantText } from "../agents/tools/sessions-helpers.js";
 import { VOICE_TUNNEL_CAPABILITY_FAST_VOICE_UPDATE } from "../canon/voice-speech-models.js";
 import type { getGatewaySubagentRuntime } from "../plugins/runtime/index.js";
 import type { InputSystemEntry } from "../sessions/system-entry.js";
+import { voiceAskOrigin } from "./call-turn-context.js";
 import { REMOTE_LIVE_VOICE_FIELD, remoteLiveVoiceOf } from "./remote-live-voice.js";
 import { getVoiceSession, type VoiceSessionRecord } from "./sessions.js";
-import { voiceAskOrigin } from "./call-turn-context.js";
 import { getVoiceTunnelClient } from "./tunnel-runtime.js";
 
 /** How long the voice waits for the agent's answer before it is told to go on without it. */

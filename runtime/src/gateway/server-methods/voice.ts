@@ -43,8 +43,10 @@ import { curatedCatalogueRevision, curatedDefaultFor, curatedKindModels } from "
  */
 import { loadConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import type { TurnUseContext } from "../../sessions/turn-use-context.js";
 import { endVoiceBotCall, getVoiceBotCall, startVoiceBotCall } from "../../voice/bot-http.js";
 import { voiceCallStarterOrigin } from "../../voice/call-starter-origin.js";
+import { stricterTurnUseContext, voiceCallTurnContext } from "../../voice/call-turn-context.js";
 import {
   getAgentVoiceConfig,
   getVoiceBotPublicUrl,
@@ -52,8 +54,6 @@ import {
   setAgentVoiceConfig,
   type AgentVoiceConfig,
 } from "../../voice/config.js";
-import type { TurnUseContext } from "../../sessions/turn-use-context.js";
-import { stricterTurnUseContext, voiceCallTurnContext } from "../../voice/call-turn-context.js";
 import { connectionCuesForStart } from "../../voice/connection-cues.js";
 import {
   connectedVoiceProviders,
@@ -1003,7 +1003,9 @@ export const voiceHandlers: GatewayRequestHandlers = {
   "voice.connections": async ({ respond, client }) => {
     try {
       // What this connection's turn may use (T-1207): the operator's own page sees its accounts as they serve it.
-      respond(true, { providers: voiceConnectionStatuses({ turnContext: resolveDictationTurnUseContext({ client }) }) });
+      respond(true, {
+        providers: voiceConnectionStatuses({ turnContext: resolveDictationTurnUseContext({ client }) }),
+      });
     } catch (error) {
       respond(false, undefined, {
         code: "voice_connections_error",

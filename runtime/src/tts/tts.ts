@@ -13,10 +13,10 @@ import {
   rowUse,
 } from "../agents/providers/provider-access.js";
 import { logKindRouteDecision } from "../agents/routing/decision-log.js";
-import type { TurnContextInput } from "../agents/turn-use-scope.js";
 import { turnedOffRefusal, type KindOrder } from "../agents/routing/kind-resolver.js";
 import { isTurnedOffForKind } from "../agents/routing/kind-sources.js";
 import { readKindLists, writeKindLists } from "../agents/routing/store.js";
+import type { TurnContextInput } from "../agents/turn-use-scope.js";
 import type { ReplyPayload } from "../auto-reply/types.js";
 import { curatedDefaultFor } from "../catalog/curated-models.js";
 import { normalizeChannelId } from "../channels/plugins/index.js";
@@ -678,9 +678,7 @@ async function resolveSpeechConnection(
   row: { named: boolean; allowed?: boolean; modelId?: string } = { named: true },
   /** The turn the speech is for (T-1207): an account its switches keep from the turn never speaks it. */
   turnContext?: TurnContextInput,
-): Promise<
-  { ok: true; connection?: SpeechConnection } | { ok: false; error: string; reason: ProviderAccessReason }
-> {
+): Promise<{ ok: true; connection?: SpeechConnection } | { ok: false; error: string; reason: ProviderAccessReason }> {
   if (!connection) {
     return { ok: true };
   }
@@ -1183,7 +1181,9 @@ export async function synthesizeSpeech(params: {
 
 /** A speech provider's name as the notices give it. */
 function speechNameOf(provider: TtsProvider, cfg: PlayerOneConfig): string {
-  return speechProviderName(getSpeechProvider(provider, cfg) ?? { id: provider, label: provider, connection: undefined });
+  return speechProviderName(
+    getSpeechProvider(provider, cfg) ?? { id: provider, label: provider, connection: undefined },
+  );
 }
 
 /**
