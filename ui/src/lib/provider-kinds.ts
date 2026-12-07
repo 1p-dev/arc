@@ -64,7 +64,7 @@ export const ROUTING_KIND_LABELS: Readonly<Record<RoutingKind, string>> = {
   "live-voice": "Live calls",
   "call-listening": "Listening on calls",
   realtime: "Realtime",
-  embedding: "Embeddings",
+  embedding: "Memory search",
 };
 
 /**
@@ -118,7 +118,7 @@ export const ROUTING_KIND_PAGES: Readonly<Record<RoutingKind, string>> = {
 export const PROVIDER_OFFER_KIND_LABELS: Record<ProviderOfferKind, string> = {
   chat: "Chat",
   "image-generation": "Images",
-  embedding: "Embeddings",
+  embedding: "Memory search",
   judgement: "Decisions",
   "web-search": "Web search",
   speech: "Speech",
@@ -137,7 +137,7 @@ export function parseProviderOfferKinds(value: unknown): ProviderOfferKind[] {
   return PROVIDER_OFFER_KINDS.filter((kind) => named.has(kind));
 }
 
-/** The line a card shows, "Offers: Chat · Embeddings · Web search", or undefined when the provider lists none. */
+/** The line a card shows, "Offers: Chat · Memory search · Web search", or undefined when the provider lists none. */
 export function providerOffersLine(kinds: readonly ProviderOfferKind[]): string | undefined {
   return kinds.length > 0 ? `Offers: ${kinds.map((kind) => PROVIDER_OFFER_KIND_LABELS[kind]).join(" · ")}` : undefined;
 }

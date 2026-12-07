@@ -38,7 +38,7 @@ describe("routing kinds, runtime and UI", () => {
       expect(ui.outsideLossWords(kinds), kinds.join(",")).toBe(outsideLossWords(kinds));
     }
     expect(outsideLossWords(["realtime", "call-listening", "spoken-replies", "embedding"])).toBe(
-      "spoken replies, live calls or embeddings",
+      "spoken replies, live calls or memory search",
     );
   });
 });

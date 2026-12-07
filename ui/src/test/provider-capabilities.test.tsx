@@ -36,7 +36,7 @@ describe("capabilitiesOf", () => {
       { id: "images", label: "Images", kinds: ["image-generation"] },
       { id: "voice", label: "Voice", kinds: ["transcription", "spoken-replies"] },
       { id: "search", label: "Web search", kinds: ["web-search"] },
-      { id: "embeddings", label: "Embeddings", kinds: ["embedding"] },
+      { id: "embeddings", label: "Memory search", kinds: ["embedding"] },
     ]);
   });
 

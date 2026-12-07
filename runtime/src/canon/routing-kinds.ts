@@ -14,7 +14,7 @@ import { isProviderExtensionInstalled } from "./provider-extension-installed.js"
  * The ids are the ones the kind resolver and its stores already use:
  *
  *   - `chat` is the one resolver of its own (`resolveRoute`);
- *   - `judgement` is Decisions, `embedding` is Embeddings, `live-voice` is
+ *   - `judgement` is Decisions, `embedding` is Memory search, `live-voice` is
  *     Live calls;
  *   - `spoken-replies` is named for the use, since `speech` is the voice model
  *     each provider speaks with;
@@ -65,7 +65,7 @@ export const ROUTING_KIND_LABELS: Readonly<Record<RoutingKind, string>> = {
   "live-voice": "Live calls",
   "call-listening": "Listening on calls",
   realtime: "Realtime",
-  embedding: "Embeddings",
+  embedding: "Memory search",
 };
 
 /**
