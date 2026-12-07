@@ -54,9 +54,8 @@ afterAll(() => {
 // The runtime's own install: the module registers every core tool when it loads.
 await import("./core-tools-install.js");
 const { coreToolFactories } = await import("../../plugins/core-registrations.js");
-const { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest, scheduledEventProvenance } = await import(
-  "../turn-origin.js"
-);
+const { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest, scheduledEventProvenance } =
+  await import("../turn-origin.js");
 const { OUTSIDE_TURN_WHO } = await import("./inside-turn.js");
 
 afterEach(() => {
@@ -126,11 +125,32 @@ const REFUSED: Record<string, Facts | null> = {
     messageProvider: "telegram",
     senderIsOwner: false,
   },
+  // `cron/isolated-agent/run.ts:840-841`: a job with no maker stamp runs as "cron", its own, which is outside. Its run
+  // still holds the owner flag (`:878`), which is why the owner-only list let it through.
   "a scheduled job whose maker is unknown": {
     sessionKey: "agent:main:cron:job-unknown",
     trigger: "cron",
     senderIsOwner: true,
-    inputProvenance: { kind: "internal_system" } as InputProvenance,
+    messageOrigin: "cron",
+    inputProvenance: {
+      kind: "internal_system",
+      sourceChannel: "cron",
+      sourceTool: "cron.isolated_agent",
+      origin: "cron",
+    } as InputProvenance,
+  },
+  // `gateway/server/hooks.ts:152`: a webhook runs as a job with the owner flag, stamped "hook".
+  "a webhook's run": {
+    sessionKey: "agent:main:hook:inbound-1",
+    trigger: "cron",
+    senderIsOwner: true,
+    messageOrigin: "hook",
+    inputProvenance: {
+      kind: "internal_system",
+      sourceChannel: "hook",
+      sourceTool: "gateway.hooks.agent",
+      origin: "hook",
+    } as InputProvenance,
   },
   "a call with no run (the HTTP /tools/invoke route)": null,
 };
@@ -157,7 +177,12 @@ const KEPT: Record<string, Facts> = {
     trigger: "cron",
     senderIsOwner: true,
     messageOrigin: "operator",
-    inputProvenance: { kind: "internal_system", ...OPERATOR_STAMP } as InputProvenance,
+    inputProvenance: {
+      kind: "internal_system",
+      sourceChannel: "cron",
+      sourceTool: "cron.isolated_agent",
+      ...OPERATOR_STAMP,
+    } as InputProvenance,
   },
   "a heartbeat an operator-made job's event woke": {
     sessionKey: "agent:main:main",
@@ -185,10 +210,7 @@ describe("the operator's setup tools and cli_mirror refuse a turn from outside",
     holdRunTurnOrigin(runId, { origin: "operator", passedOn: false, sessionRefused: true });
     const { refuseOutsideTurns } = await import("./inside-turn.js");
     const inner = vi.fn(async () => ({ content: [], details: { status: "ok" } }));
-    const tool = refuseOutsideTurns(
-      { name: "providers", description: "", parameters: { type: "object", properties: {} }, execute: inner } as never,
-      runId,
-    );
+    const tool = refuseOutsideTurns({ name: "providers", execute: inner }, runId);
     const result = (await tool.execute("c", {})) as { details?: { error?: unknown } };
     expect(result.details?.error).toBe("outside_turn");
     expect(inner).not.toHaveBeenCalled();

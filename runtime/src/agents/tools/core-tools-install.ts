@@ -59,6 +59,7 @@ import { createForgePackOpenTool } from "../../agents/tools/forge-pack-open.js";
 import { createHarnessAgentUpdateTool } from "../../agents/tools/harness-agent-update-tool.js";
 import { createHarnessPoolsTool } from "../../agents/tools/harness-pools.js";
 import { createHostSiteTool } from "../../agents/tools/host-site.js";
+import { refuseOutsideTurns } from "../../agents/tools/inside-turn.js";
 import { createInstructionsTool } from "../../agents/tools/instructions-tool.js";
 import { createJobCancelTool } from "../../agents/tools/jobs/job-cancel.js";
 import { createJobCloseTool } from "../../agents/tools/jobs/job-close.js";
@@ -120,7 +121,6 @@ import { createProjectMembershipTool } from "../../agents/tools/project-membersh
 import { createProjectSessionsTool } from "../../agents/tools/project-sessions.js";
 import { createProjectSkillsAdminTool } from "../../agents/tools/project-skills-admin.js";
 import { createProjectSkillsTool } from "../../agents/tools/project-skills.js";
-import { refuseOutsideTurns } from "../../agents/tools/inside-turn.js";
 import { createProvidersTool } from "../../agents/tools/providers.js";
 import { createRoutingTool } from "../../agents/tools/routing.js";
 import { createRunNoticeTool } from "../../agents/tools/run-notice-tool.js";

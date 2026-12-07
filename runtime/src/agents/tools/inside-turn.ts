@@ -2,7 +2,6 @@ import { turnOriginIsOperator } from "../pins/turn-origin-is-operator.js";
 import type { SessionOwnerAuthoritySource } from "../session-owner-authority.js";
 import { resolveSubagentReach } from "../subagent-reach.js";
 import { readRunTurnOrigin } from "../turn-origin.js";
-import type { AnyAgentTool } from "./common.js";
 
 /**
  * Whether this turn may change what a session keeps or what it costs: its
@@ -82,16 +81,19 @@ export function operatorSetupRefusal(tool: string): string {
 }
 
 /** `tool` refusing every call from a turn that is not the operator's (`operatorSetupTurnAllowed`). */
-export function refuseOutsideTurns<T extends AnyAgentTool>(tool: T, runId: unknown): T {
+export function refuseOutsideTurns<T extends { name: string; execute: (...args: never[]) => Promise<unknown> }>(
+  tool: T,
+  runId: unknown,
+): T {
   const execute = tool.execute;
   const id = typeof runId === "string" ? runId : undefined;
-  const guarded: AnyAgentTool["execute"] = async (...args) => {
+  const guarded = async (...args: Parameters<T["execute"]>) => {
     if (!operatorSetupTurnAllowed(id)) {
       const message = operatorSetupRefusal(tool.name);
       const details = { status: "error", error: "outside_turn", message };
-      return { content: [{ type: "text", text: JSON.stringify(details) }], details };
+      return { content: [{ type: "text" as const, text: JSON.stringify(details) }], details };
     }
     return await execute(...args);
   };
-  return { ...tool, execute: guarded };
+  return { ...tool, execute: guarded as T["execute"] };
 }
