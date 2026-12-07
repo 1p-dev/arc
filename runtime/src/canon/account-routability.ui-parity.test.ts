@@ -9,7 +9,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { ROUTING_KIND_LABELS, ROUTING_KINDS } from "./routing-kinds.js";
+import { outsideLossWords, ROUTING_KIND_LABELS, ROUTING_KIND_OUTSIDE_WORDS, ROUTING_KINDS } from "./routing-kinds.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const uiModule = path.resolve(here, "..", "..", "..", "ui", "src", "lib", "provider-kinds.ts");
@@ -18,6 +18,8 @@ type UiModule = {
   ROUTING_KINDS: readonly string[];
   ROUTING_KIND_LABELS: Record<string, string>;
   ROUTING_KIND_PAGES: Record<string, string>;
+  ROUTING_KIND_OUTSIDE_WORDS: Record<string, string>;
+  outsideLossWords: (kinds: readonly string[]) => string | undefined;
 };
 
 describe("routing kinds, runtime and UI", () => {
@@ -27,6 +29,14 @@ describe("routing kinds, runtime and UI", () => {
     expect(ui.ROUTING_KIND_LABELS).toEqual(ROUTING_KIND_LABELS);
     for (const kind of ROUTING_KINDS) {
       expect(ui.ROUTING_KIND_PAGES[kind], kind).toMatch(/^\/admin\//);
+    }
+  });
+
+  it("name what an outsider loses with the same words", async () => {
+    const ui = (await import(/* @vite-ignore */ uiModule)) as UiModule;
+    expect(ui.ROUTING_KIND_OUTSIDE_WORDS).toEqual(ROUTING_KIND_OUTSIDE_WORDS);
+    for (const kinds of [[], ["web-search"], [...ROUTING_KINDS].toReversed(), ["realtime", "chat", "nope"]]) {
+      expect(ui.outsideLossWords(kinds), kinds.join(",")).toBe(outsideLossWords(kinds));
     }
   });
 });

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ROUTING_KINDS } from "../../canon/routing-kinds.js";
 import { recordAccountUsesInStore } from "./account-use-upgrade.js";
 import { accountUse } from "./account-use.js";
-import { profileRoutabilityOfKind, providerRoutability } from "./routability.js";
+import { profileRoutabilityOfKind, providerRoutability, servedKindsOfStoredProfile } from "./routability.js";
 import type { AuthProfileStore } from "./types.js";
 
 // An upgrade never makes a pay-per-use account automatic for any kind; only the operator's yes may (the lead's rule,
@@ -64,6 +64,11 @@ describe("pay-per-use keys with no automatic place, after the upgrade", () => {
     expect(othersUse).toEqual({ [KEY]: OFF_BY_UPGRADE, [ROUTER]: OFF_BY_UPGRADE });
     expect(rest).toEqual(store());
     expect(recorded?.othersOff.map((account) => account.profileId)).toEqual([KEY, ROUTER]);
+    // Each keeps the kinds it serves, which the notice names as what outsiders lose.
+    for (const account of recorded?.othersOff ?? []) {
+      expect(account.kinds, account.profileId).toEqual(servedKindsOfStoredProfile(store(), account.profileId));
+      expect(account.kinds?.length, account.profileId).toBeGreaterThan(0);
+    }
   });
 
   it("read others' use off, and every other switch exactly as before", () => {

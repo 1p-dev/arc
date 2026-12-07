@@ -69,6 +69,49 @@ export const ROUTING_KIND_LABELS: Readonly<Record<RoutingKind, string>> = {
 };
 
 /**
+ * What an outsider loses on an account whose "Other people's use" is off, one phrase per kind, in a sentence's own
+ * case ("no chat replies, decisions or web search"): Frank, 7 Dec 2026 08:43, "enforce it fully", and the lead's
+ * 11:51 rule that the words name exactly the kinds the account serves, never a fixed sentence. A call's listening
+ * and its realtime conversation are its Live calls use, so all three read "live calls". Memory lookup is the
+ * embedding kind's work.
+ */
+export const ROUTING_KIND_OUTSIDE_WORDS: Readonly<Record<RoutingKind, string>> = {
+  chat: "chat replies",
+  judgement: "decisions",
+  "web-search": "web search",
+  "image-generation": "image making",
+  "image-description": "describing images",
+  "video-description": "describing video",
+  "pdf-reading": "reading PDFs",
+  transcription: "transcription",
+  "spoken-replies": "spoken replies",
+  "live-voice": "live calls",
+  "call-listening": "live calls",
+  realtime: "live calls",
+  embedding: "memory lookup",
+};
+
+/**
+ * "chat replies, decisions or web search": the kinds given, in the canon's order, each phrase once, joined with "or"
+ * for a sentence that reads "no …". Unknown kinds are dropped (the list may come from a stored record). Undefined when
+ * none is left, so the caller says the sentence without a list.
+ */
+export function outsideLossWords(kinds: readonly string[]): string | undefined {
+  const given = new Set(kinds);
+  const words: string[] = [];
+  for (const kind of ROUTING_KINDS) {
+    const word = ROUTING_KIND_OUTSIDE_WORDS[kind];
+    if (given.has(kind) && !words.includes(word)) {
+      words.push(word);
+    }
+  }
+  if (words.length <= 1) {
+    return words[0];
+  }
+  return `${words.slice(0, -1).join(", ")} or ${words[words.length - 1]}`;
+}
+
+/**
  * The kind whose use an account keeps for a kind's rows: its own, or, for a call's lists, Live calls. An account has
  * three voice uses, Transcription, Spoken replies and Live calls (voice routing plan, section 02, "Permission stays on
  * the account"), and every step of a call, listening, speaking or conversing, passes the account's Live calls use. So

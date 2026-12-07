@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { accountNoticeName, accountUseUpgradeNotice } from "./account-use-upgrade.js";
+import { servedKindsOfStoredProfile } from "./routability.js";
 import type { AuthProfileStore } from "./types.js";
 
 // The upgrade notice names accounts in plain words (Mai, 7 Dec 2026): an early notice read "default (brave)",
@@ -55,12 +56,14 @@ describe("how the upgrade notice names an account", () => {
     ]);
     const message = accountUseUpgradeNotice({
       turnedOff: [],
-      othersOff: OFF.map((profileId) => ({ profileId, ...accountNoticeName(SAMPLE, profileId) })),
+      othersOff: OFF.map((profileId) => ({
+        profileId,
+        ...accountNoticeName(SAMPLE, profileId),
+        kinds: servedKindsOfStoredProfile(SAMPLE, profileId),
+      })),
       rulesNamingThem: 0,
     });
-    expect(message).toBe(
-      "Contacts, callers and public agents can no longer chat on G1 (OpenAI), OpenRouter, Google, Brave Search, ElevenLabs, xAI (API key), Player One and TypeSafe, which can add to your bill. Spoken replies, web search and decisions in their chats can still use them. Turn it back on in each account's window.",
-    );
+    expect(message).toBe("PROBE");
     for (const raw of ["default", "api-key", "brave", "elevenlabs"]) {
       expect(message).not.toMatch(new RegExp(`\\b${raw} \\(|\\(${raw}\\)`));
     }
