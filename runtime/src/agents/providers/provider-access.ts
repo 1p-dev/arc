@@ -6,7 +6,12 @@ import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { accountUseRefusal } from "../auth-profiles/account-use-refusal.js";
 import { listProfilesForProvider } from "../auth-profiles/profiles.js";
-import { readAccountPlace, storedProfileCanBill } from "../auth-profiles/routability.js";
+import {
+  onlyWhenPickedMessage,
+  onlyWhenPickedRefusal,
+  readAccountPlace,
+  storedProfileCanBill,
+} from "../auth-profiles/routability.js";
 import { selectAuthProfile } from "../auth-profiles/select.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileCredential, AuthProfileStore } from "../auth-profiles/types.js";
@@ -82,7 +87,7 @@ export type ProviderAccess =
       wireModelId?: string;
       fetch?: typeof fetch;
     }
-  | { ok: false; provider: string; reason: ProviderAccessReason };
+  | { ok: false; provider: string; reason: ProviderAccessReason; message?: string };
 
 /**
  * Whether a provider's stored accounts can serve a call, and which one would.
@@ -93,7 +98,9 @@ export type ProviderAccess =
  */
 export type ProviderAccount =
   | { usable: true; profileId?: string }
-  | { usable: false; reason: "accounts-off" | "accounts-unavailable" | "accounts-kept-out" };
+  | { usable: false; reason: "accounts-off" | "accounts-unavailable" | "accounts-kept-out" }
+  /** "Only when you pick it" is never a fallback (T-1207): `message` says why, in plain words. */
+  | { usable: false; reason: "accounts-only-when-picked"; message: string };
 
 /** What a call asks the seam for, beside the provider: the kind it serves and whether it chose by itself. */
 export type ProviderAccessUse = {
@@ -244,6 +251,24 @@ function accountFromStore(
     if (params.automatic && liftable === 0) {
       return { usable: false, reason: "accounts-kept-out" };
     }
+    // The one decider (T-1207): a provider or model named on purpose, or allowed, is not the pick of a kept-out
+    // account. While another account of the provider is placed for the kind, usable or not, none is lifted.
+    const onlyWhenPicked = params.kind
+      ? onlyWhenPickedRefusal({
+          store,
+          provider,
+          kind: params.kind,
+          ...(params.modelId ? { modelId: params.modelId } : {}),
+          keptOut: [...keptOut],
+        })
+      : undefined;
+    if (onlyWhenPicked) {
+      return {
+        usable: false,
+        reason: "accounts-only-when-picked",
+        message: onlyWhenPickedMessage(store, onlyWhenPicked),
+      };
+    }
     // Chosen on purpose: an account kept out of the kind serves it when no other can.
     selection = select(billing.length > 0 ? new Set([...(params.exclude ?? []), ...billing]) : params.exclude);
   }
@@ -285,7 +310,7 @@ function keptOutOfKind(
 /** Which account would serve, or why none can: the access decision without reading a key. */
 export type ProviderAccessStatus =
   | { ok: true; provider: string; profileId: string }
-  | { ok: false; provider: string; reason: ProviderAccessReason };
+  | { ok: false; provider: string; reason: ProviderAccessReason; message?: string };
 
 /**
  * Whether `provider`'s connection can serve a part other than chat, and which
@@ -386,6 +411,10 @@ export function providerAccessStatus(
     ...(params.modelId ? { modelId: params.modelId } : {}),
   });
   if (!account.usable) {
+    if (account.reason === "accounts-only-when-picked") {
+      log.debug(`evt=provider_access_only_when_picked provider=${provider} kind=${params.kind}`);
+      return { ok: false, provider, reason: "kept-out", message: account.message };
+    }
     if (account.reason === "accounts-kept-out") {
       log.debug(`evt=provider_access_kept_out provider=${provider} kind=${params.kind}`);
       return refuse("kept-out");
