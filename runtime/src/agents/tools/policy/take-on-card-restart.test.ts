@@ -3,6 +3,10 @@
  * `plans/turn-on-cards-dont-block/02-shape.md`): the waiting cards are kept in a small file, and on boot each one left
  * there is marked expired in the chat it sits in, its asking chat is told, and a Yes pressed on it later is refused
  * as expired. Nothing it asked for is done.
+ *
+ * Two steps (review of 118f3d7f72): on the boot path, before the gateway serves, only the file is read, each card is
+ * seeded into the approval manager as expired, and the file is cleared; the chat entries and notes go out after the
+ * gateway is up, not awaited by the boot and each bounded, so a note that never settles cannot hold the boot.
  */
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -14,7 +18,8 @@ import {
   keepWaitingTakeOnCard,
   markTakeOnCardAnswered,
   readWaitingTakeOnCards,
-  sweepTakeOnCardsAfterRestart,
+  seedTakeOnCardsDroppedOnRestart,
+  tellTakeOnCardsDroppedOnRestart,
   type WaitingTakeOnCard,
 } from "./take-on-card-restart.js";
 
@@ -47,6 +52,12 @@ function sweepDeps(options: { outside?: boolean } = {}) {
     recordNote: vi.fn(async (_note: { sessionKey: string; text: string }) => {}),
     markExpired: vi.fn((_id: string, _expiredAtMs: number) => {}),
   };
+}
+
+/** Both steps, as the boot runs them. */
+async function sweepTakeOnCardsAfterRestart(d: ReturnType<typeof sweepDeps>): Promise<void> {
+  const dropped = await seedTakeOnCardsDroppedOnRestart(d);
+  await tellTakeOnCardsDroppedOnRestart(dropped, d);
 }
 
 describe("waiting take-on cards across a restart", () => {
@@ -85,7 +96,7 @@ describe("waiting take-on cards across a restart", () => {
     expect(await readWaitingTakeOnCards({ file })).toEqual([]);
   });
 
-  it("records the note without waking a turn in a chat whose last turn came from outside", async () => {
+  it("records the note without waking a turn in a chat that is an outside party's own", async () => {
     await keepWaitingTakeOnCard(CARD, { file });
     const d = sweepDeps({ outside: true });
     await sweepTakeOnCardsAfterRestart(d);
@@ -149,5 +160,30 @@ describe("waiting take-on cards across a restart", () => {
     await sweepTakeOnCardsAfterRestart(d);
     expect(d.markExpired).toHaveBeenCalledTimes(2);
     expect(d.deliverNote).toHaveBeenCalledTimes(2);
+  });
+
+  it("seeds and clears on the boot path even when a note would never settle, and the notes are bounded", async () => {
+    await keepWaitingTakeOnCard(CARD, { file });
+    const d = sweepDeps();
+    d.deliverNote.mockImplementation(() => new Promise<void>(() => {}));
+    d.recordEntry.mockImplementation(() => new Promise<void>(() => {}));
+
+    // The boot path does no chat work at all.
+    const dropped = await seedTakeOnCardsDroppedOnRestart(d);
+    expect(dropped.map((card) => card.id)).toEqual(["card-1"]);
+    expect(d.markExpired).toHaveBeenCalledWith("card-1", Date.parse("2026-12-07T15:40:00.000Z"));
+    expect(await readWaitingTakeOnCards({ file })).toEqual([]);
+    expect(d.deliverNote).not.toHaveBeenCalled();
+    expect(d.recordEntry).not.toHaveBeenCalled();
+
+    // After the gateway is up, a note that hangs is given up on, and the tell still returns.
+    vi.useFakeTimers();
+    try {
+      const told = tellTakeOnCardsDroppedOnRestart(dropped, { ...d, timeoutMs: 5_000 });
+      await vi.advanceTimersByTimeAsync(5_001);
+      await expect(told).resolves.toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
