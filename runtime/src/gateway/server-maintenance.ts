@@ -1,7 +1,7 @@
 import path from "node:path";
-import { runOutsideAnyTurn } from "../agents/turn-use-scope.js";
 import { maintainRoutingStoreAsync } from "../agents/routing/store.js";
 import { resolveAgentSessionDirs } from "../agents/session-dirs.js";
+import { runOutsideAnyTurn } from "../agents/turn-use-scope.js";
 import type { HealthSummary, SlimHealthSummary } from "../commands/health.js";
 import { resolveStateDir } from "../config/paths.js";
 import { SessionStore } from "../config/sessions/session-store.js";

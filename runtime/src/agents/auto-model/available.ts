@@ -12,12 +12,12 @@
  * before Auto starts.
  */
 
-import { runOutsideAnyTurn } from "../turn-use-scope.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveJudgementTarget } from "../../judge/service.js";
 import { resolveAgentDir } from "../agent-scope.js";
 import { autoProvidersInRoutingOrder } from "../routing/router.js";
 import { readOperatorIgnoredModelKeys } from "../routing/store.js";
+import { runOutsideAnyTurn } from "../turn-use-scope.js";
 import { autoModelChoices, autoModelRowsForProvider } from "./candidates.js";
 
 export const AUTO_NEEDS_DECISION_MODEL =

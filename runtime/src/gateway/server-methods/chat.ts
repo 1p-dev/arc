@@ -137,7 +137,6 @@ import {
 } from "../session-utils.js";
 import { formatForLog } from "../ws-log.js";
 import { transcribeAudioAttachments, webchatTranscribableAttachments } from "./agent-audio-transcription.js";
-import { resolveDictationTurnUseContext } from "./voice-dictation.js";
 import { ensureAgentRunTracking, readAgentRunTerminalOutcome } from "./agent-job.js";
 import { injectTimestamp, timestampOptsFromConfig } from "./agent-timestamp.js";
 import { setGatewayDedupeEntry } from "./agent-wait-dedupe.js";
@@ -155,6 +154,7 @@ import {
 } from "./chat-transcript-append.js";
 import { rejectReservedEngramSessionMutation } from "./reserved-engram-session.js";
 import type { GatewayRequestContext, GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
+import { resolveDictationTurnUseContext } from "./voice-dictation.js";
 
 type AbortOrigin = "rpc" | "stop-command";
 

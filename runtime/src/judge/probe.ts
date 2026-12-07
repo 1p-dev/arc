@@ -1,5 +1,5 @@
-import type { JudgementQuestions } from "../canon/judgement-contract.js";
 import { runOutsideAnyTurn } from "../agents/turn-use-scope.js";
+import type { JudgementQuestions } from "../canon/judgement-contract.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { safeFailureMessage } from "../logging/safe-failure-message.js";
 import { judge, productionDeps, type JudgeServiceDeps } from "./service.js";

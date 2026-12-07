@@ -13,7 +13,9 @@ vi.mock("../../judge/service.js", async () => {
     },
   };
 });
-vi.mock("../routing/router.js", () => ({ autoProvidersInRoutingOrder: () => ({ providers: ["anthropic"], routable: [] }) }));
+vi.mock("../routing/router.js", () => ({
+  autoProvidersInRoutingOrder: () => ({ providers: ["anthropic"], routable: [] }),
+}));
 vi.mock("./candidates.js", () => ({
   autoModelChoices: () => [{ provider: "anthropic", model: "claude" }],
   autoModelRowsForProvider: () => [],

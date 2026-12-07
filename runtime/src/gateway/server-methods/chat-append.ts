@@ -1,3 +1,9 @@
+import { isA2aHostedChat } from "../../a2a/conversation/admission.js";
+import {
+  A2A_CAPTURE_CHAT_OWNER_REFUSAL,
+  a2aHostedCrossing,
+  isA2aHostedSessionKeyShape,
+} from "../../a2a/conversation/hosted-turn.js";
 /**
  * `chat.appendMessage`, `chat.deliveryStatus` and `chat.deliveryCancel`.
  *
@@ -18,13 +24,6 @@
  * 30 KiB rejection envelope and its reader.
  */
 import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
-import { resolveDictationTurnUseContext } from "./voice-dictation.js";
-import { isA2aHostedChat } from "../../a2a/conversation/admission.js";
-import {
-  A2A_CAPTURE_CHAT_OWNER_REFUSAL,
-  a2aHostedCrossing,
-  isA2aHostedSessionKeyShape,
-} from "../../a2a/conversation/hosted-turn.js";
 import { appHostedChatRefusal, appSenderFields } from "../../apps/permissions/index.js";
 import { sessionIndexOnMessage, sessionIndexOnStart } from "../../chat-catalog/session-index.js";
 import { loadConfig } from "../../config/config.js";
@@ -60,6 +59,7 @@ import { parseChatSessionOverrides } from "./chat-append/session-overrides.js";
 import { withdrawChatSendMessage } from "./chat-withdraw.js";
 import { resolveChatAbortRequester } from "./chat.js";
 import type { GatewayRequestHandlers } from "./types.js";
+import { resolveDictationTurnUseContext } from "./voice-dictation.js";
 
 /**
  * The durable session-input queue, resolved late. The proxy reads the process

@@ -1,6 +1,4 @@
 import fs from "node:fs";
-import { readTurnUseContextOfRun } from "../turn-use-context-of-run.js";
-import { runInTurnUseScope } from "../turn-use-scope.js";
 import path from "node:path";
 import { createRemoteSpeakerResolver } from "../../a2a/conversation/speaker-label.js";
 import { harnessTurnIsComing, steerIntoHarnessTurnWhenItStarts } from "../../acp/harness-steer.js";
@@ -48,6 +46,8 @@ import type { MidTurnSteerLostReason } from "../steering-pending.js";
 import { steerIntoActiveRun, steerSystemEntryIntoActiveRun, withdrawMidTurnSteer } from "../steering.js";
 import { giveTeamChatReplyTool, teamChatReplyTool } from "../team-chat/reply-tool.js";
 import { checkQueuedSteerUserPromptAnswer } from "../tools/user-prompt-answer-check.js";
+import { readTurnUseContextOfRun } from "../turn-use-context-of-run.js";
+import { runInTurnUseScope } from "../turn-use-scope.js";
 import { createGatewayPreHaltGuard } from "./pre-halt.js";
 import { applyQueuedMessageLateness, logQueuedMessageLate, queuedMessageSenderKey } from "./queued-message-lateness.js";
 import {

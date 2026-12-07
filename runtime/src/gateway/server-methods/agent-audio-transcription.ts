@@ -16,11 +16,10 @@
  * one. Nothing about the message has to declare which.
  */
 
-import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
-import type { TurnUseContext } from "../../sessions/turn-use-context.js";
 import fs from "node:fs/promises";
 import { resolveAgentDir } from "../../agents/agent-scope.js";
 import { operatorLanguageForTurn } from "../../agents/prompt/operator-section.js";
+import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import {
   RECORDING_TRANSCRIBER_REFUSAL,
@@ -29,6 +28,7 @@ import {
 import { transcribeAudioFileWithProvider } from "../../media-understanding/runtime.js";
 import { resolveWorkspaceAttachmentReference } from "../../media-understanding/workspace-attachment-preprocessor.js";
 import { withTempDownloadPath } from "../../plugin-sdk/temp-path.js";
+import type { TurnUseContext } from "../../sessions/turn-use-context.js";
 import { transcriptionChain } from "../../voice/resolver/transcription.js";
 
 // Accept ChatAttachment-shaped input (content: unknown) and runtime-check
