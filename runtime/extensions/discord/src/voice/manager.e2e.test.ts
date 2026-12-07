@@ -65,7 +65,11 @@ const {
       state: { status: "idle" },
     })),
     resolveAgentRouteMock: vi.fn(() => ({ agentId: "agent-1", sessionKey: "discord:g1:c1" })),
-    agentCommandMock: vi.fn(async (_opts?: unknown, _runtime?: unknown) => ({ payloads: [] })),
+    agentCommandMock: vi.fn(
+      async (_opts?: unknown, _runtime?: unknown): Promise<{ payloads: Array<{ text?: string }> }> => ({
+        payloads: [],
+      }),
+    ),
     transcribeAudioFileMock: vi.fn(async () => ({ text: "hello from voice" })),
     textToSpeechMock: vi.fn(async (_params?: unknown) => ({ success: false, error: "not spoken in this test" })),
   };
@@ -343,7 +347,7 @@ describe("DiscordVoiceManager", () => {
     ["outside", { outside: true, unattended: false }],
   ])("speaks the reply by the turn the run read (%s)", async (_label, turn) => {
     textToSpeechMock.mockClear();
-    agentCommandMock.mockImplementation(async (opts?: unknown) => {
+    agentCommandMock.mockImplementation(async (opts?: unknown, _runtime?: unknown) => {
       (opts as { onTurnUseContext?: (context: unknown) => void }).onTurnUseContext?.(turn);
       return { payloads: [{ text: "a reply to speak" }] };
     });
