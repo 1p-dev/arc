@@ -79,7 +79,6 @@ describe("operator extension host apps", () => {
 
   it("registers a permanent, portless, autostarting app it owns, and launches nothing", async () => {
     expect(await ensureOperatorHostApp("player-one-cloud", spec)).toEqual({
-      ok: true,
       id: "cliproxyapi",
       created: true,
       changed: false,
@@ -104,7 +103,6 @@ describe("operator extension host apps", () => {
     await ensureOperatorHostApp("player-one-cloud", spec);
     const first = await fs.readFile(path.join(stateDir, "site-mounts.json"), "utf8");
     expect(await ensureOperatorHostApp("player-one-cloud", spec)).toEqual({
-      ok: true,
       id: "cliproxyapi",
       created: false,
       changed: false,
@@ -116,7 +114,6 @@ describe("operator extension host apps", () => {
       argv: ["/etc/1p/tools/cliproxyapi/cli-proxy-api", "-config", path.join(spec.cwd, "v2.yaml")],
     };
     expect(await ensureOperatorHostApp("player-one-cloud", moved)).toEqual({
-      ok: true,
       id: "cliproxyapi",
       created: false,
       changed: true,
@@ -129,10 +126,9 @@ describe("operator extension host apps", () => {
 
   it("never takes over or removes a row another owner made", async () => {
     await ensureOperatorHostApp("player-one-cloud", spec);
-    expect(await ensureOperatorHostApp("another-extension", spec)).toMatchObject({ ok: false, code: "id_taken" });
+    expect(await ensureOperatorHostApp("another-extension", spec)).toMatchObject({ declined: "id_taken" });
     expect(await removeOperatorHostApp("another-extension", "cliproxyapi")).toMatchObject({
-      ok: false,
-      code: "not_owner",
+      declined: "not_owner",
     });
     expect(stopApp).not.toHaveBeenCalled();
     expect((await registry()).cliproxyapi).toMatchObject({ operatorOwner: "player-one-cloud" });
@@ -147,7 +143,7 @@ describe("operator extension host apps", () => {
       { ...spec, id: "Has Caps" },
       { ...spec, port: 0 },
     ]) {
-      expect(await ensureOperatorHostApp("player-one-cloud", bad)).toMatchObject({ ok: false, code: "invalid_params" });
+      expect(await ensureOperatorHostApp("player-one-cloud", bad)).toMatchObject({ declined: "invalid_params" });
     }
   });
 
@@ -156,16 +152,15 @@ describe("operator extension host apps", () => {
 
     stopApp.mockResolvedValueOnce({ error: "app cliproxyapi is running unsupervised as pid 42" });
     expect(await removeOperatorHostApp("player-one-cloud", "cliproxyapi")).toMatchObject({
-      ok: false,
-      code: "stop_failed",
+      declined: "stop_failed",
     });
     expect((await registry()).cliproxyapi).toBeDefined();
 
-    expect(await removeOperatorHostApp("player-one-cloud", "cliproxyapi")).toEqual({ ok: true, removed: true });
+    expect(await removeOperatorHostApp("player-one-cloud", "cliproxyapi")).toEqual({ removed: true });
     expect(stopApp).toHaveBeenLastCalledWith("cliproxyapi", expect.anything());
     expect((await registry()).cliproxyapi).toBeUndefined();
 
-    expect(await removeOperatorHostApp("player-one-cloud", "cliproxyapi")).toEqual({ ok: true, removed: false });
+    expect(await removeOperatorHostApp("player-one-cloud", "cliproxyapi")).toEqual({ removed: false });
   });
 
   // Review P3-1 (#1052): the agent's hosting tool neither lists nor touches a row an operator extension owns.

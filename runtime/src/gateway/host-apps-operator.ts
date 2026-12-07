@@ -14,7 +14,7 @@
  */
 
 import { getProvider } from "../agents/providers/store.js";
-import { ensureOperatorHostApp, removeOperatorHostApp } from "../agents/tools/host-site.js";
+import { ensureOperatorHostApp, type OperatorHostAppDeclined, removeOperatorHostApp } from "../agents/tools/host-site.js";
 import { executeConnectRouterAsOperator } from "../agents/tools/providers-connect-router.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type {
@@ -49,6 +49,23 @@ function unavailable(what: string, error: unknown): HostAppOperatorRefusal<HostA
   const name = error instanceof Error ? error.name : "Error";
   log.warn(`evt=host-apps-operator-failed call=${what} error=${name}`);
   return { ok: false, code: "unavailable", message: `${what} failed unexpectedly (${name}).` };
+}
+
+function isDeclined<Code extends string>(outcome: object): outcome is OperatorHostAppDeclined<Code> {
+  return "declined" in outcome;
+}
+
+/**
+ * host-site's registry answers in its own terms (`OperatorHostAppDeclined`); the seam's `{ ok, code, message }` result
+ * is built here, outside the agent-tool module, since it reaches only the operator extension and never an agent.
+ */
+function hostAppResult<T extends object, Code extends string>(
+  outcome: T | OperatorHostAppDeclined<Code>,
+): (T & { ok: true }) | HostAppOperatorRefusal<Code> {
+  if (isDeclined<Code>(outcome)) {
+    return { ok: false, code: outcome.declined, message: outcome.message };
+  }
+  return { ...(outcome as T), ok: true };
 }
 
 /**
@@ -119,7 +136,7 @@ export function createHostAppsOperatorBridge(deps: HostAppsOperatorDeps = {}): H
         return operatorOnly();
       }
       try {
-        return await ensureOperatorHostApp(pluginId, spec);
+        return hostAppResult(await ensureOperatorHostApp(pluginId, spec));
       } catch (error) {
         return unavailable("ensureHostApp", error);
       }
@@ -130,7 +147,7 @@ export function createHostAppsOperatorBridge(deps: HostAppsOperatorDeps = {}): H
         return operatorOnly();
       }
       try {
-        return await removeOperatorHostApp(pluginId, id);
+        return hostAppResult(await removeOperatorHostApp(pluginId, id));
       } catch (error) {
         return unavailable("removeHostApp", error);
       }
