@@ -1638,7 +1638,7 @@ export async function runWithModelFallback<T>(params: {
         poolFenced = fenced.poolFenced === true;
         onlyWhenPicked = fenced.onlyWhenPicked;
       } else {
-        const ordered = resolveAuthProfileOrderForUse({
+        profileIds = resolveAuthProfileOrder({
           cfg: params.cfg,
           store: authStore,
           provider: candidate.provider,
@@ -1649,21 +1649,21 @@ export async function runWithModelFallback<T>(params: {
           ...(namedProfile ? { named: namedProfile } : {}),
           ...(params.turnContext ? { turnContext: params.turnContext } : {}),
         });
-        profileIds = ordered.order;
-        onlyWhenPicked = ordered.onlyWhenPicked;
         if (profileIds.length === 0 && authStore.profiles && Object.keys(authStore.profiles).length > 0) {
-          poolFenced =
-            resolveAuthProfileOrderForUse({
-              cfg: params.cfg,
-              store: authStore,
-              provider: candidate.provider,
-              modelId: candidate.model,
-              ...(params.poolId ? { poolId: params.poolId } : {}),
-              ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
-              routableFor: "chat",
-              ...(namedProfile ? { named: namedProfile } : {}),
-              ...(params.turnContext ? { turnContext: params.turnContext } : {}),
-            }).poolFenced === true;
+          // Why the order is empty: a pool's fence, or "only when you pick it" (T-1207), asked once.
+          const why = resolveAuthProfileOrderForUse({
+            cfg: params.cfg,
+            store: authStore,
+            provider: candidate.provider,
+            modelId: candidate.model,
+            ...(params.poolId ? { poolId: params.poolId } : {}),
+            ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
+            routableFor: "chat",
+            ...(namedProfile ? { named: namedProfile } : {}),
+            ...(params.turnContext ? { turnContext: params.turnContext } : {}),
+          });
+          poolFenced = why.poolFenced === true;
+          onlyWhenPicked = why.onlyWhenPicked;
         }
       }
       // "Only when you pick it" is never a fallback (T-1207): the account placed for chat can't serve, and the ones left
