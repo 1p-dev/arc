@@ -16,13 +16,13 @@
  * managed infrastructure or router connections.
  */
 
+import { normalizeProviderIdForAuth } from "../provider-id.js";
 import {
   DEFAULT_ACCOUNT_POOL_ID,
   DEFAULT_ACCOUNT_POOL_NAME,
   normalizeAccountPoolId,
   normalizeAccountPoolOrder,
 } from "./pools-store.js";
-import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { openRoutingStoreHandle } from "./store.js";
 
 /**

@@ -279,7 +279,9 @@ export async function settleOAuthConnect(params: {
       const { inheritAccountPools } = await import("../routing/pools-store.js");
       inheritAccountPools(params.originProfileId!, profileId);
     } catch (err) {
-      params.log.warn(`[oauth-reconnect] could not carry ${params.originProfileId}'s pools to ${profileId}: ${textFromUnknown(err)}`);
+      params.log.warn(
+        `[oauth-reconnect] could not carry ${params.originProfileId}'s pools to ${profileId}: ${textFromUnknown(err)}`,
+      );
     }
     await retireSupersededDeadOriginProfile({
       originProfileId: params.originProfileId,

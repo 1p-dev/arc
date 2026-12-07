@@ -351,7 +351,9 @@ describe("the databases a restore replaces whole", () => {
       expect(operatorRoutingEntries(db)).toEqual([]);
 
       // The one-time pool seed (D-1207) puts a new hosted tenant's plan account in Default: still fresh.
-      db.exec(`UPDATE account_pools SET account_order_json = '["player-one-provider:plan-trial"]' WHERE id = 'default';`);
+      db.exec(
+        `UPDATE account_pools SET account_order_json = '["player-one-provider:plan-trial"]' WHERE id = 'default';`,
+      );
       expect(operatorRoutingEntries(db)).toEqual([]);
 
       db.exec(`

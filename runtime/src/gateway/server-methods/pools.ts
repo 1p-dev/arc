@@ -18,10 +18,7 @@
  */
 
 import { isCredentialExtensionInstalled } from "../../agents/auth-profiles/extension-ready.js";
-import {
-  listPoolMemberCandidates,
-  reconcileAccountPoolMembership,
-} from "../../agents/auth-profiles/pool-members.js";
+import { listPoolMemberCandidates, reconcileAccountPoolMembership } from "../../agents/auth-profiles/pool-members.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { isProfileInCooldown } from "../../agents/auth-profiles/usage.js";

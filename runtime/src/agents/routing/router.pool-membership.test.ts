@@ -74,7 +74,13 @@ describe("router provider candidates follow each pool's own list (D-1207)", () =
   });
 
   it("serves a config-defined (keyless) account only in the pools that list its row (review P2-6)", () => {
-    const g1 = { id: "g1", name: "G1", isDefault: false, accountOrder: ["ollama:config"], strategy: { kind: "inherit" as const } };
+    const g1 = {
+      id: "g1",
+      name: "G1",
+      isDefault: false,
+      accountOrder: ["ollama:config"],
+      strategy: { kind: "inherit" as const },
+    };
     writeAccountPool(g1);
     const def = readAccountPool(DEFAULT_ACCOUNT_POOL_ID)!;
     expect(keylessProviderInPool("ollama", g1)).toBe(true);

@@ -6,13 +6,13 @@
 
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { normalizeProviderIdForAuth } from "../provider-id.js";
 import {
   reconcilePoolMembership,
   type PoolMemberCandidate,
   type PoolMembershipReconcileResult,
 } from "../routing/pool-membership.js";
 import { isRouterConnectionAccount } from "./account-use-refusal.js";
-import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { isManagedInfrastructureCredential, isPlatformOwnedProfile } from "./credential-state.js";
 import { checkOnboardStatus } from "./onboard-status.js";
 import { ensureAuthProfileStore, onAuthProfileStoreSnapshotsCleared } from "./store.js";
