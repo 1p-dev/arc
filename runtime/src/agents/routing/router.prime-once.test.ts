@@ -1,5 +1,10 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetLogger, setLoggerOverride } from "../../logging/logger.js";
+import { setProvidersDbPathForTests } from "../providers/store.js";
+import { setRoutingDbPathForTests } from "./store.js";
 
 const loadModelCatalog = vi.fn();
 
@@ -30,14 +35,22 @@ function countedCatalogue(size: number): { rows: unknown[]; reads: () => number 
 }
 
 describe("primeRouterCatalog builds once per catalogue", () => {
+  let scratch = "";
+
   beforeEach(() => {
     setLoggerOverride({ level: "silent" });
+    scratch = fs.mkdtempSync(path.join(os.tmpdir(), "router-prime-once-"));
+    setRoutingDbPathForTests(path.join(scratch, "routing.db"));
+    setProvidersDbPathForTests(path.join(scratch, "providers.db"));
     loadModelCatalog.mockReset();
     flushRouterCaches();
   });
 
   afterEach(() => {
     _routerInternals.primedCatalogForTests = null;
+    setRoutingDbPathForTests(null);
+    setProvidersDbPathForTests(null);
+    fs.rmSync(scratch, { recursive: true, force: true });
     setLoggerOverride(null);
     resetLogger();
   });

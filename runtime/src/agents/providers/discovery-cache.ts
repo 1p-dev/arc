@@ -3,8 +3,8 @@ import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import type { ModelDefinitionConfig } from "../../config/types.models.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
-import type { AdapterAccountsSyncResult } from "../auth-profiles/adapter-sync.js";
 import { ensureAuthProfileStore, resolveAuthProfileOrder, type AuthProfileStore } from "../auth-profiles.js";
+import type { AdapterAccountsSyncResult } from "../auth-profiles/adapter-sync.js";
 import { hasVaultCutoverForProvider, resolveApiKeyForProvider } from "../model-auth.js";
 import { normalizeProviderId } from "../model-selection.js";
 import {
@@ -454,9 +454,7 @@ async function discoverForProvider(
 type AdapterSyncOutcome = { status: "ok" | "cached" | "failed"; accountsChanged: boolean };
 
 function adapterSyncChangedAccounts(result: AdapterAccountsSyncResult): boolean {
-  return (
-    result.added.length > 0 || result.updated.length > 0 || result.removed.length > 0 || result.unpinnedDefaultOff
-  );
+  return result.added.length > 0 || result.updated.length > 0 || result.removed.length > 0 || result.unpinnedDefaultOff;
 }
 
 /**

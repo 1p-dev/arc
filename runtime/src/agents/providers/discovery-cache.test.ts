@@ -465,7 +465,12 @@ describe("a discovery refresh reports a catalogue change only when the list chan
         ollama: async () => [],
         openaiCompat: async () => [...ids, "m-new"].map((id) => ({ ...model(id), contextWindow: 16_384 })),
       };
-      await refreshProviderDiscovery({ discover: resized, providers: [box], resolveApiKeys: () => ({}), now: 1_600_000 });
+      await refreshProviderDiscovery({
+        discover: resized,
+        providers: [box],
+        resolveApiKeys: () => ({}),
+        now: 1_600_000,
+      });
       expect(events).toHaveLength(3);
     } finally {
       setCatalogChangedSink(null);
