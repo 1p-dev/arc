@@ -27,6 +27,7 @@ import { readRoutingTable } from "../../agents/routing/store.js";
 import { authProfileDisplayName } from "../../canon/account-name.js";
 import { hasTerminalOAuthRefreshEvidence, isOperatorDisableActive } from "../../canon/availability.js";
 import { harnessDefinitionOf, type HarnessTransportMode } from "../../canon/harnesses/index.js";
+import { isMachineSignInCredentialType } from "../../canon/machine-sign-in.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionAcpMeta, SessionAcpWaiting, SessionEntry } from "../../config/sessions/types.js";
 import { DEFAULT_ON_LIMIT, type RoutingOnLimit, type RoutingRule } from "../../config/types.model-routing.js";
@@ -40,7 +41,12 @@ import {
   readHarnessPoolRecordStrict,
   type HarnessPoolRecordReadResult,
 } from "./list-store.js";
-import { type HarnessListedAccount, type HarnessPoolRecord, usableListedAccounts } from "./list.js";
+import {
+  harnessOnMachineSignIn,
+  type HarnessListedAccount,
+  type HarnessPoolRecord,
+  usableListedAccounts,
+} from "./list.js";
 import { buildHarnessMachinesSummary, type HarnessMachineSummary } from "./machine-sessions.js";
 import { resolveHarnessBoundPool } from "./pool-binding.js";
 import { chainEntryProviderReader, harnessPoolProviders } from "./providers.js";
@@ -181,6 +187,7 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
   const providers = harnessPoolProviders(harness, rule, deps);
   const store = readOr("accounts", harness, undefined, () => deps.store());
   const listed = store ? readOr("list", harness, [], () => deps.readList(harness, store)) : [];
+  const machineOnly = harnessOnMachineSignIn(harness);
   const servedByProvider = (provider: string) =>
     providers.some((one) => normalizeProviderIdForAuth(one) === normalizeProviderIdForAuth(provider));
   const served = (provider: string, profileId: string): boolean => {
@@ -189,6 +196,10 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
     }
     const cred = store.profiles[profileId];
     if (isVirtualAccountCredential(cred) && cred.display?.status === "not_serving") {
+      return false;
+    }
+    // A harness on a computer's own sign-in is served by those sign-ins alone, never a router copy of its provider.
+    if (machineOnly && !isMachineSignInCredentialType(cred)) {
       return false;
     }
     return servedByProvider(provider);

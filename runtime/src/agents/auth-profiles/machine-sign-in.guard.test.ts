@@ -215,3 +215,109 @@ describe("every branch on a stored credential's type was audited for a sign-in h
     expect(nodeIdOfMachineSignInProfile("google-antigravity:node-7f3a", GOOGLE_ANTIGRAVITY_PROVIDER)).toBe("node-7f3a");
   });
 });
+
+/**
+ * Use in Arc 03 row 13 ("just make sure nobody calls antigravity like that directly", Frank, 6 Dec 2026): a sign-in
+ * held on a computer is read to act on it only by `routeOwnSignInSession` (the start of its own harness on that
+ * computer, through `ownSignInAccount`). Every other file that names the type does so to show it, count it, write what
+ * its computer last read, or keep it out; and no file on a path that sends a call names it at all. A new mention, or
+ * one in a new file, is checked against that before this census is updated.
+ */
+const MACHINE_MENTION = /\.type [!=]== "machine"|case "machine":|isMachineSignInCredential(?:Type)?\(/g;
+
+const MACHINE_CENSUS: Record<string, { mentions: number; does: string }> = {
+  "src/acp/control-plane/harness-endpoint.runtime.ts": {
+    mentions: 1,
+    does: "THE READ: the sign-in routeOwnSignInSession checks before its harness starts on that computer",
+  },
+  "src/agents/account-plan-predicate.ts": { mentions: 1, does: "its kind: a subscription that never bills" },
+  "src/agents/auth-health.ts": { mentions: 1, does: "filtered out before health is built" },
+  "src/agents/auth-profiles/account-use-refusal.ts": {
+    mentions: 1,
+    does: "carries no Use in Arc switch, so is never refused",
+  },
+  "src/agents/auth-profiles/account-use.ts": { mentions: 1, does: "carries no Use in Arc switch" },
+  "src/agents/auth-profiles/agent-use.ts": { mentions: 2, does: "its own agent-use switch" },
+  "src/agents/auth-profiles/credential-state.ts": { mentions: 1, does: "never eligible" },
+  "src/agents/auth-profiles/extension-ready.ts": { mentions: 2, does: "whether its extension is installed" },
+  "src/agents/auth-profiles/machine-sign-in-credential.ts": { mentions: 3, does: "parses the record; no secret ref" },
+  "src/agents/auth-profiles/migrate-saved-choices.ts": { mentions: 1, does: "skipped" },
+  "src/agents/auth-profiles/oauth.ts": { mentions: 1, does: "resolves no key" },
+  "src/agents/auth-profiles/onboard-status.ts": { mentions: 3, does: "its own Accounts row" },
+  "src/agents/auth-profiles/owner-billing-read.ts": { mentions: 1, does: "no owner billing" },
+  "src/agents/auth-profiles/paid-extra.ts": { mentions: 1, does: "skipped" },
+  "src/agents/auth-profiles/routability.ts": { mentions: 2, does: "serves no kind" },
+  "src/agents/auth-profiles/store.ts": { mentions: 2, does: "parsed and saved as is" },
+  "src/agents/availability/evaluate.ts": { mentions: 1, does: "skipped from candidates" },
+  "src/agents/harness-permissions/settings.ts": { mentions: 1, does: "a harness's computer setting, not a credential" },
+  "src/agents/harnesses/machine-sign-in-account.ts": { mentions: 2, does: "writes what its computer's last read said" },
+  "src/agents/harnesses/machine-sign-in-usage.ts": { mentions: 1, does: "quota from agy turns that already ran" },
+  "src/agents/model-auth-label.ts": { mentions: 1, does: "its own label" },
+  "src/agents/models-config.providers.ts": { mentions: 1, does: "skipped as a provider's auth" },
+  "src/agents/providers/player-one-plans-own-chat.ts": { mentions: 2, does: "ineligible" },
+  "src/agents/routing/router.ts": { mentions: 3, does: "skipped" },
+  "src/agents/tools/account-usage-load.ts": { mentions: 1, does: "listed apart; no read" },
+  "src/auto-reply/reply/directive-handling.auth.ts": { mentions: 2, does: "its own label" },
+  "src/canon/machine-sign-in.ts": { mentions: 4, does: "the predicate and its docs" },
+  "src/commands/models/list.auth-overview.ts": { mentions: 1, does: "its own line" },
+  "src/gateway/harness-pool/credential-identity.ts": { mentions: 1, does: "its computer is its identity" },
+  "src/gateway/harness-pool/list.ts": { mentions: 1, does: "a machine-signed-in harness lists only these" },
+  "src/gateway/harness-pool/machine-sessions.ts": { mentions: 2, does: "the computers on the harness page" },
+  "src/gateway/harness-pool/pool-binding.ts": { mentions: 1, does: "filtered out" },
+  "src/gateway/harness-pool/pool.ts": { mentions: 1, does: "skipped" },
+  "src/gateway/harness-pool/view-list.ts": { mentions: 3, does: "not addable; its list row's state" },
+  "src/gateway/harness-pool/view.ts": { mentions: 2, does: "served only by these; skipped" },
+  "src/gateway/server-methods/cooldowns.ts": { mentions: 1, does: "left out of a provider-wide clear" },
+  "src/gateway/server-methods/pools.ts": { mentions: 2, does: "filtered out" },
+  "src/gateway/server-methods/provider-health.ts": { mentions: 4, does: "skipped" },
+  "src/gateway/server-methods/providers-places.ts": { mentions: 1, does: "no Used for rows" },
+  "src/plugins/provider-auth-helpers.ts": { mentions: 2, does: "refused before anything is stored" },
+  "src/plugins/providers.ts": { mentions: 2, does: "comments only" },
+  "src/vault/migration/provider-credentials.ts": { mentions: 1, does: "skipped: nothing to move" },
+};
+
+/** The paths that send a call about an account (chat, endpoint, fallback, Test, usage, compaction, media, one-shot). */
+const CALL_PATHS = [
+  /^src\/agents\/providers\/(outbound-transport|provider-access|account-probe)\.ts$/,
+  /^src\/agents\/providers\/account-test\//,
+  /^src\/agents\/(compaction-account|simple-completion-transport|pi-api-registry|model-fallback)[^/]*\.ts$/,
+  /^src\/agents\/pi-embedded-runner\//,
+  /^src\/gateway\/protocol-proxy[^/]*\.ts$/,
+  /^src\/infra\/provider-usage[^/]*\.ts$/,
+  /^src\/(image-generation|media-understanding)\//,
+  /^extensions\/cliproxy\//,
+];
+
+function machineCensus(): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const dir of ["src", "extensions"]) {
+    for (const file of sourceFiles(path.join(runtimeRoot, dir))) {
+      const found = fs.readFileSync(file, "utf8").match(MACHINE_MENTION)?.length ?? 0;
+      if (found > 0) {
+        counts[path.relative(runtimeRoot, file).split(path.sep).join("/")] = found;
+      }
+    }
+  }
+  return counts;
+}
+
+describe("only routeOwnSignInSession reads a sign-in held on a computer (Use in Arc 03 row 13)", () => {
+  it("matches the audited census of every file that names one", () => {
+    const expected = Object.fromEntries(Object.entries(MACHINE_CENSUS).map(([file, entry]) => [file, entry.mentions]));
+    expect(machineCensus()).toEqual(expected);
+  });
+
+  it("is named by no file on a path that sends a call", () => {
+    expect(Object.keys(machineCensus()).filter((file) => CALL_PATHS.some((re) => re.test(file)))).toEqual([]);
+  });
+
+  it("is acted on by its harness's start alone: ownSignInAccount is called only inside routeOwnSignInSession", () => {
+    const source = fs.readFileSync(path.join(runtimeRoot, "src/acp/control-plane/harness-endpoint.ts"), "utf8");
+    const start = source.indexOf("async function routeOwnSignInSession(");
+    expect(start).toBeGreaterThan(-1);
+    const end = source.indexOf("\nasync function ", start + 1);
+    const calls = [...source.matchAll(/deps\.ownSignInAccount\b/g)].map((match) => match.index ?? -1);
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.every((at) => at > start && (end < 0 || at < end))).toBe(true);
+  });
+});

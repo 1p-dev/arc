@@ -52,6 +52,29 @@ export type HarnessPoolAddable = {
   routerAccount?: HarnessPoolRouterAccount;
 };
 
+/**
+ * Where a sign-in held on a computer stands, read as its Accounts row reads it (`onboard-status.ts`): turned off is
+ * parked; a read there that said expired or needs verifying is signed out; at its limit until a time is cooling; else
+ * ready. The pool's standing never holds one (it is no routable account), so without this every one read signed out.
+ */
+function machineSignInStanding(
+  store: AuthProfileStore,
+  profileId: string,
+  now: number,
+): Pick<HarnessPoolListEntry, "state" | "restingUntil"> {
+  const cred = store.profiles[profileId];
+  if (isOperatorDisableActive(store.operatorDisabled?.[profileId], now)) {
+    return { state: "parked" };
+  }
+  if (cred?.type !== "machine" || cred.status !== "signed-in") {
+    return { state: "signed-out" };
+  }
+  const restingUntil = store.usageStats?.[profileId]?.usageCooldownUntil;
+  return typeof restingUntil === "number" && restingUntil > now
+    ? { state: "cooling", restingUntil }
+    : { state: "ready" };
+}
+
 /** Where a listed account stands now, from the pool's own reading of its provider. */
 export function listEntry(
   account: HarnessListedAccount,
@@ -62,6 +85,9 @@ export function listEntry(
 ): HarnessPoolListEntry {
   const cred = store.profiles[account.profileId];
   const label = authProfileDisplayName(cred);
+  if (cred?.type === "machine") {
+    return { ...account, ...(label ? { label } : {}), served, ...machineSignInStanding(store, account.profileId, now) };
+  }
   const stands = standing.get(account.profileId);
   const notServing = isVirtualAccountCredential(cred) && cred.display?.status === "not_serving";
   const state: HarnessPoolListEntry["state"] = account.needsOk

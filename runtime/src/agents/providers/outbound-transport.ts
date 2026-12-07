@@ -3,6 +3,7 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import type { RoutableKind } from "../../canon/account-routability.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { ModelApi } from "../../config/types.models.js";
+import { routerPoolReachesAccountOffInArc } from "../auth-profiles/account-use-refusal.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { isVirtualAccountCredential } from "../auth-profiles/virtual-account-fields.js";
@@ -79,7 +80,8 @@ export type OutboundTransportFailureReason =
   | "missing_client_token" // secret-scan-ok: enum literal, not a secret
   | "kind_not_served"
   | "unsupported_wire"
-  | "virtual_account_missing";
+  | "virtual_account_missing"
+  | "not_used_in_arc";
 
 export type ResolvedVirtualTransport = {
   adapter: VirtualAccountAdapter;
@@ -428,6 +430,27 @@ function missingRouterAccount(
   };
 }
 
+/**
+ * An unprefixed call to a router connection (`cliproxy:default`) while an account behind it is off in Arc: the router
+ * would choose among every account it holds, that one included, so the call is refused here and sent nowhere (Use in
+ * Arc 03 row 7). The verdict already keeps the connection out of every order; this is the last line.
+ */
+function routerPoolOffInArc(store: AuthProfileStore, profileId: string): OutboundTransportResolution | undefined {
+  if (!routerPoolReachesAccountOffInArc(store, profileId)) {
+    return undefined;
+  }
+  const adapter = store.profiles[profileId]?.provider ?? profileId.split(":")[0] ?? profileId;
+  return {
+    ok: false,
+    mode: "virtual",
+    reason: "not_used_in_arc",
+    message: `${profileId} reaches every account on its router, and one of them is not used in Arc, so this call was not sent. Pick a model through one of the router's accounts instead.`,
+    connectionProfileId: profileId,
+    profileId,
+    via: { adapter, connectionProfileId: profileId, prefix: "", ref: "", label: adapter },
+  };
+}
+
 export function resolveOutboundTransport(
   store: AuthProfileStore | undefined,
   profileId: string | undefined,
@@ -442,7 +465,7 @@ export function resolveOutboundTransport(
   const profile = store.profiles[trimmedProfileId];
   if (!profile || !isVirtualAccountCredential(profile)) {
     const missing = missingRouterAccount(trimmedProfileId, profile);
-    return missing ?? { ok: true, mode: "direct" };
+    return missing ?? routerPoolOffInArc(store, trimmedProfileId) ?? { ok: true, mode: "direct" };
   }
   const via = profile.via;
   const fail = (

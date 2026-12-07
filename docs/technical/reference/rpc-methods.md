@@ -960,7 +960,7 @@ Live updates come as the `instance.overview.changed` event, which carries the sa
 | `providers.health` | `operator.read` |  | `gateway/server-methods/provider-health.ts` |  |
 | `providers.list` | `operator.read` |  | `gateway/server-methods/providers.ts` |  |
 | `providers.migrateFromEnv` | `operator.write` |  | `gateway/server-methods/providers.ts` | Move a provider's legacy env-var credential onto the modern store. |
-| `providers.pauseInRouter` | `operator.admin` |  | `gateway/server-methods/providers-account-use.ts` | Pauses or resumes a router account in its router (`{ profileId, paused }`), for every app on that router. Only the operator's own connection: an agent uses the `providers` tool's `router_pause`, which asks it to confirm. |
+| `providers.pauseInRouter` | `operator.admin` |  | `gateway/server-methods/providers-account-use.ts` | Pauses or resumes a router account in its router (`{ profileId, paused }`), for every app on that router. Only the operator's own connection, from the account window's confirm; no agent tool reaches it. |
 | `providers.plans.check` | `operator.admin` |  | `gateway/server-methods/providers.ts` | Player One AI (A-1201-11): ask the platform once for this install's AI plans and bring the plan accounts in line (`agents/providers/player-one-plans.ts`). |
 | `providers.plans.use` | `operator.admin` |  | `gateway/server-methods/providers.ts` | The card's "Use this plan" (A-1201-11): bring back a plan the operator removed, then one check as above, whose answer it returns. |
 | `providers.probe` | `operator.write` |  | `gateway/server-methods/provider-health.ts` |  |

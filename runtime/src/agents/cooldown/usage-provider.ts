@@ -2,6 +2,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import {
   isMeteredVirtualAccountCredential,
   resolveVirtualAccountUsageAuthForProfile,
+  usageReadSkipOf,
   type ProviderAuth,
 } from "../../infra/provider-usage.auth.js";
 import { loadProviderUsageSummary } from "../../infra/provider-usage.load.js";
@@ -163,6 +164,17 @@ function accountUsageLoader(usageId: UsageProviderId, params: AccountUsageParams
     }
     const accountId =
       cred?.type === "oauth" && "accountId" in cred ? (cred as { accountId?: string }).accountId : undefined;
+    // An account Arc may not read (turned off): its token is not even resolved, and the orchestrator makes no read.
+    const readSkip = usageReadSkipOf(params.store, params.profileId, opts?.now);
+    if (readSkip) {
+      return load({
+        providers: [usageId],
+        now: opts?.now,
+        auth: [{ provider: usageId, token: "", profileId: params.profileId, readSkip }],
+        config: params.cfg,
+        agentDir: params.agentDir,
+      });
+    }
     let token = "";
     try {
       const resolved = await resolveApiKeyForProfile({

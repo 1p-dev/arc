@@ -333,6 +333,92 @@ describe("a harness's pool as the Admin Harnesses page reads it", () => {
     ]);
   });
 
+  it("never marks a router copy served in a harness on a computer's own sign-in (Use in Arc 03 row 12)", async () => {
+    const agyStore = (): AuthProfileStore =>
+      ({
+        version: 1,
+        profiles: {
+          "google-antigravity:via:cliproxy:a2": {
+            type: "api_key",
+            provider: "google-antigravity",
+            key: "fixture-router-key", // secret-scan-ok: a test fixture
+            accountKind: "subscription",
+            servedModels: ["gemini-3-flash"],
+            servedKinds: ["chat"],
+            via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix: "a2", ref: "ref-a2" },
+          },
+          "google-antigravity:node-pc": {
+            type: "machine",
+            provider: "google-antigravity",
+            nodeId: "node-pc",
+            status: "signed-in",
+          },
+        },
+        order: { "google-antigravity": ["google-antigravity:via:cliproxy:a2", "google-antigravity:node-pc"] },
+      }) as unknown as AuthProfileStore;
+    const view = await readHarnessPoolView(
+      "antigravity",
+      deps({
+        store: agyStore,
+        sessions: async () => [],
+        readList: (harness, s) =>
+          harnessPoolList({
+            harness,
+            record,
+            store: s,
+            familyHarnessesOf: (p) => (p === "google-antigravity" ? ["antigravity"] : []),
+          }),
+      }),
+    );
+
+    expect(view.list.map((entry) => entry.profileId)).toEqual(["google-antigravity:node-pc"]);
+    expect(view.addable.find((entry) => entry.profileId === "google-antigravity:via:cliproxy:a2")?.served).not.toBe(
+      true,
+    );
+  });
+
+  it("reads each computer's sign-in state as its Accounts row does, not as signed out (Use in Arc 03 row 12)", async () => {
+    const machine = (nodeId: string, status: string) => ({
+      type: "machine",
+      provider: "google-antigravity",
+      nodeId,
+      status,
+      statusAt: NOW - 10_000,
+    });
+    const agyStore = (): AuthProfileStore =>
+      ({
+        version: 1,
+        profiles: {
+          "google-antigravity:node-pc": machine("node-pc", "signed-in"),
+          "google-antigravity:node-dev": machine("node-dev", "signed-in"),
+          "google-antigravity:node-old": machine("node-old", "expired"),
+          "google-antigravity:node-off": machine("node-off", "signed-in"),
+        },
+        usageStats: { "google-antigravity:node-dev": { usageCooldownUntil: NOW + HOUR } },
+        operatorDisabled: { "google-antigravity:node-off": { setAt: NOW - HOUR } },
+      }) as unknown as AuthProfileStore;
+    const view = await readHarnessPoolView(
+      "antigravity",
+      deps({
+        store: agyStore,
+        sessions: async () => [],
+        readList: (harness, s) =>
+          harnessPoolList({
+            harness,
+            record,
+            store: s,
+            familyHarnessesOf: (p) => (p === "google-antigravity" ? ["antigravity"] : []),
+          }),
+      }),
+    );
+
+    const byId = new Map(view.list.map((entry) => [entry.profileId, entry]));
+    expect(byId.get("google-antigravity:node-pc")).toMatchObject({ state: "ready", served: true });
+    expect(byId.get("google-antigravity:node-dev")).toMatchObject({ state: "cooling", restingUntil: NOW + HOUR });
+    expect(byId.get("google-antigravity:node-old")?.state).toBe("signed-out");
+    expect(byId.get("google-antigravity:node-off")?.state).toBe("parked");
+  });
+
   it("skips auto-migration and omits Default Pool when readRecordStrict reports malformed or unavailable (Fable P2)", async () => {
     for (const status of ["malformed", "unavailable"] as const) {
       const view = await readHarnessPoolView(
