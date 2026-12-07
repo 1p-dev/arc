@@ -68,7 +68,7 @@ async function listModels(catalog: ModelCatalogEntry[], params: Record<string, u
   await modelsHandlers["models.list"]({
     params,
     context: { loadGatewayModelCatalog: async () => catalog } as unknown as GatewayRequestContext,
-    respond: (ok, payload) => {
+    respond: (ok: boolean, payload: unknown) => {
       expect(ok).toBe(true);
       rows = (payload as { models?: ListedRow[] } | undefined)?.models ?? [];
     },
@@ -84,7 +84,7 @@ async function getModel(
   await modelsHandlers["models.get"]({
     params,
     context: { loadGatewayModelCatalog: async () => catalog } as unknown as GatewayRequestContext,
-    respond: (ok, payload) => {
+    respond: (ok: boolean, payload: unknown) => {
       expect(ok).toBe(true);
       model = (payload as { model?: ListedRow | null } | undefined)?.model ?? null;
     },
