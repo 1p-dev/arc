@@ -11,7 +11,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../agents/auth-profiles/store.js";
 import { runInTurnUseScope } from "../agents/turn-use-scope.js";
-import { judgementAccountFor, judgementCandidates } from "./service.js";
+import { judge, judgementAccountFor, judgementCandidates } from "./service.js";
 
 const ENV_KEYS = ["PLAYER_ONE_AUTH_SINGLE_STORE", "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"] as const;
 const ENVIRONMENT_KEY = "fixture-environment-key"; // secret-scan-ok: inert fixture
@@ -108,6 +108,37 @@ describe("the judge on the provider's connection", () => {
     it("decides the operator's own turn on that account", () => {
       writeStore({ "google:work": work });
       expect(runInTurnUseScope(INSIDE, providers)).toContain("google");
+    });
+
+    // Done Gate row 8: an outsider's `decide` that names a model whose account is off for others is told why, in words
+    // that name no account and no key (the account stays in the log), with the models usable now after it.
+    it("tells an outsider's pin why its model can't be used, naming no account", async () => {
+      fs.writeFileSync(
+        path.join(agentDir, "auth-profiles.json"),
+        JSON.stringify({
+          version: 1,
+          profiles: {
+            "openai:work": { ...work, provider: "openai", metadata: { displayName: "Studio key" } },
+            "google:spare": spare,
+          },
+          othersUse: { "openai:work": { allowed: false, by: "operator", at: "2026-12-07T10:00:00.000Z" } },
+        }),
+        "utf8",
+      );
+      clearRuntimeAuthProfileStoreSnapshots();
+      const pin = "openai/gpt-6.2-sol";
+      const error = await runInTurnUseScope(OUTSIDE, () =>
+        judge({ state: { text: "hi" }, questions: { ok: { type: "noul", instructions: "Fine?" } }, model: pin, agentDir }),
+      ).catch((e: unknown) => e);
+      expect(error).toMatchObject({ kind: "invalid_request" });
+      const message = (error as Error).message;
+      expect(message).toContain(`"${pin}" can't be used in this chat: its account is not used for other people's chats.`);
+      expect(message).toMatch(/ Usable now: .*google\//);
+      expect(message).not.toMatch(/Studio key|openai:work|fixture-/);
+      // The operator's own turn reaches the pin on that account.
+      expect(runInTurnUseScope(INSIDE, () => judgementCandidates({ agentDir, model: pin }))).toEqual([
+        { provider: "openai", model: "gpt-6.2-sol" },
+      ]);
     });
   });
 });
