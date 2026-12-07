@@ -36,6 +36,7 @@ import { coreOwnsPluginId } from "../../plugins/core-registrations.js";
 import { getGlobalHookRunner, getGlobalPluginRegistry } from "../../plugins/hook-runner-global.js";
 import { readSessionProjectId } from "../../projects/pool-read.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
+import { type TurnUseContext, UNKNOWN_TURN_USE_CONTEXT } from "../../sessions/turn-use-context.js";
 import { normalizeTtsAutoMode, resolveConfiguredTtsMode } from "../../tts/tts-config.js";
 import { INTERNAL_MESSAGE_CHANNEL, normalizeMessageChannel } from "../../utils/message-channel.js";
 import type { FinalizedMsgContext } from "../templating.js";
@@ -585,6 +586,10 @@ export async function dispatchReplyFromConfig(params: {
     let accumulatedBlockText = "";
     let blockCount = 0;
     const { maybeApplyTtsToPayload } = await loadTtsRuntime();
+    // The turn the reply answers, as the run read it; until the run reports it (a command's own reply), the reply is
+    // judged an unknown turn (outside), as an unstamped one is (T-1207).
+    let replyTurnContext: TurnUseContext | undefined;
+    const replyTurn = (): { turnContext: TurnUseContext } => ({ turnContext: replyTurnContext ?? UNKNOWN_TURN_USE_CONTEXT });
 
     const resolveToolDeliveryPayload = (payload: ReplyPayload): ReplyPayload | null => {
       if (
@@ -628,6 +633,11 @@ export async function dispatchReplyFromConfig(params: {
       ctx,
       {
         ...params.replyOptions,
+        // The turn the run reads (T-1207): every spoken reply below is judged by it, after the run has returned.
+        onTurnUseContext: (context: TurnUseContext) => {
+          replyTurnContext = context;
+          params.replyOptions?.onTurnUseContext?.(context);
+        },
         typingPolicy: typing.typingPolicy,
         suppressTyping: typing.suppressTyping,
         onPartialReply: onPartialReply
@@ -654,6 +664,7 @@ export async function dispatchReplyFromConfig(params: {
               inboundAudio,
               ttsAuto: sessionTtsAuto,
               session: ttsSession,
+              ...replyTurn(),
             });
             const deliveryPayload = resolveToolDeliveryPayload(ttsPayload);
             if (!deliveryPayload) {
@@ -698,6 +709,7 @@ export async function dispatchReplyFromConfig(params: {
               inboundAudio,
               ttsAuto: sessionTtsAuto,
               session: ttsSession,
+              ...replyTurn(),
             });
             if (shouldRouteToOriginating) {
               await sendPayloadAsync(ttsPayload, context?.abortSignal, false);
@@ -734,6 +746,7 @@ export async function dispatchReplyFromConfig(params: {
         inboundAudio,
         ttsAuto: sessionTtsAuto,
         session: ttsSession,
+        ...replyTurn(),
       });
       if (shouldRouteToOriginating && originatingChannel && originatingTo) {
         // Route final reply to originating channel.
@@ -775,6 +788,7 @@ export async function dispatchReplyFromConfig(params: {
           inboundAudio,
           ttsAuto: sessionTtsAuto,
           session: ttsSession,
+          ...replyTurn(),
         });
         // Only send if TTS was actually applied (mediaUrl exists), or when it has a line to say about how the reply
         // was spoken (a later provider spoke, or an agent's own voice could not)

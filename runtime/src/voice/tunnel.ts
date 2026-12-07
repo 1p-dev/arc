@@ -17,6 +17,7 @@ import { ROUTING_SURFACE_HEADER, pickWireHeaders } from "../canon/wire-headers.j
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { keepVoiceCallLanguage } from "./call-language.js";
 import { setAgentVoiceConfig } from "./config.js";
+import { voiceCallTurnContext } from "./call-turn-context.js";
 import { liveCallUse, resolveVoiceCallConnections, voiceCallKeys } from "./connection.js";
 import { runFastVoiceTool } from "./fast-voice-tools.js";
 import { deriveGatewayIdFromCredential, deriveVoiceBotCredential, signVoiceStart } from "./gateway-identity.js";
@@ -416,6 +417,9 @@ export class VoiceTunnelClient {
         // live calls, a key kept out of them only when no other key of the provider can serve.
         sttUse: liveCallUse(false),
         ttsUse: liveCallUse(false),
+        // The turn the call is (T-1207): the registered call's, as the gateway door recorded who started it; never
+        // the peer's word. A start with no registered call is an unknown turn (outside).
+        turnContext: voiceCallTurnContext(preexistingCall),
       });
       const runtime = voiceCallKeys(connections);
       const supportsPreparationAck = this.supportsCapability(VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK);

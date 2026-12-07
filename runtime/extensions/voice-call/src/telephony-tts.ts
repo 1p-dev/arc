@@ -2,9 +2,16 @@ import type { VoiceCallTtsConfig } from "./config.js";
 import type { CoreConfig } from "./core-bridge.js";
 import { deepMergeDefined } from "./deep-merge.js";
 import { convertPcmToMulaw8k } from "./telephony-audio.js";
+import { CALLER_TURN_CONTEXT } from "player-one/plugin-sdk/speech-runtime";
 
 export type TelephonyTtsRuntime = {
-  textToSpeechTelephony: (params: { text: string; cfg: CoreConfig; prefsPath?: string }) => Promise<{
+  textToSpeechTelephony: (params: {
+    text: string;
+    cfg: CoreConfig;
+    prefsPath?: string;
+    /** The turn the speech is for: a caller's, always outside (T-1207). */
+    turnContext?: { unattended: boolean; outside: boolean };
+  }) => Promise<{
     success: boolean;
     audioBuffer?: Buffer;
     sampleRate?: number;
@@ -30,6 +37,9 @@ export function createTelephonyTtsProvider(params: {
       const result = await runtime.textToSpeechTelephony({
         text,
         cfg: mergedConfig,
+        // A caller's turn, whatever number calls (Mai, D-1206): a voice whose account is off for other people never
+        // speaks on a call, and the next one on the Spoken replies list that may does.
+        turnContext: CALLER_TURN_CONTEXT,
       });
 
       if (!result.success || !result.audioBuffer || !result.sampleRate) {

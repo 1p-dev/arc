@@ -5,6 +5,7 @@
  * (voice/connection.ts; plan one-provider-connection, phase 6).
  */
 import { realtimeVoiceDetailsFor, realtimeVoicesFor, VOICE_CALL_PROVIDERS } from "../canon/voice-speech-models.js";
+import type { TurnContextInput } from "../agents/turn-use-scope.js";
 import { resolveVoiceConnection, voiceConnectionStatus, VoiceConnectionError } from "./connection.js";
 import { ELEVENLABS_DEFAULT_BASE_URL } from "./elevenlabs-api.js";
 
@@ -116,17 +117,22 @@ export function builtInVoiceRecords(provider: string): VoiceProviderVoiceRecord[
  * the account's own voices, then the shared library's, read with its key.
  * Throws a `VoiceConnectionError` when the provider's connection cannot serve.
  */
-export async function listProviderVoices(input: { provider?: unknown }): Promise<VoiceProviderVoiceRecord[]> {
+export async function listProviderVoices(input: {
+  provider?: unknown;
+  /** The turn the list is read for (T-1207): the Voice pages pass their connection's; a tool in a run, its run's. */
+  turnContext?: TurnContextInput;
+}): Promise<VoiceProviderVoiceRecord[]> {
   const provider = normaliseVoiceProvider(input.provider);
+  const turn = input.turnContext ? { turnContext: input.turnContext } : {};
   if (provider !== "elevenlabs") {
-    const status = voiceConnectionStatus(provider);
+    const status = voiceConnectionStatus(provider, turn);
     if (!status.connected) {
-      throw new VoiceConnectionError(status.provider, status.reason);
+      throw new VoiceConnectionError(status.provider, status.reason, status.message);
     }
     return builtInVoiceRecords(provider);
   }
 
-  const connection = await resolveVoiceConnection(provider);
+  const connection = await resolveVoiceConnection(provider, turn);
   const base = (connection.baseUrl ?? ELEVENLABS_DEFAULT_BASE_URL).replace(/\/+$/, "");
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 20_000);

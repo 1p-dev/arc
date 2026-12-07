@@ -1544,6 +1544,7 @@ async function agentCommandInternalAdmitted(
           ...turnEntry,
           trigger: "user",
         });
+        opts.onTurnUseContext?.(useContext);
         const agentUseRefusal = await harnessAgentUseRefusal({ sessionKey, origin: turnOrigin, ...turnEntry });
         if (agentUseRefusal) {
           throw new Error(agentUseRefusal);
@@ -2770,6 +2771,20 @@ async function agentCommandInternalAdmitted(
           }),
       });
       const effectiveRunPoolId = effectiveTurnPoolId ?? sessionEntryForRun?.poolId?.trim() ?? undefined;
+      // What the turn is for the accounts it may use (T-1206), read as the run reads it, so the walk passes over a
+      // model whose accounts are all switched off for it; handed to the caller for its own side calls (T-1207).
+      const runTurnContext = readTurnUseContextOfRun({
+        sessionKey,
+        inputProvenance: opts.inputProvenance,
+        inputSystemEntry: opts.inputSystemEntry,
+        inputSystemEntries: opts.inputSystemEntries,
+        trigger: "user",
+        senderIsOwner: opts.senderIsOwner,
+        ownerAuthoritySource: opts.ownerAuthoritySource,
+        messageChannel,
+        ...(isTelephonyRoutingScope(runContext.routing?.scope) ? { telephonyTurn: true } : {}),
+      });
+      opts.onTurnUseContext?.(runTurnContext);
       const fallbackResult = await runWithModelFallback({
         cfg,
         provider,
@@ -2789,19 +2804,7 @@ async function agentCommandInternalAdmitted(
         // skipped (ignored by you, switched off by you, flagged) leads the
         // runtime walk's own skips and failures.
         priorTrace: routeDroppedTraceSteps(route.dropped),
-        // What the turn is for the accounts it may use (T-1206), read as the run reads it, so the walk passes over a
-        // model whose accounts are all switched off for it.
-        turnContext: readTurnUseContextOfRun({
-          sessionKey,
-          inputProvenance: opts.inputProvenance,
-          inputSystemEntry: opts.inputSystemEntry,
-          inputSystemEntries: opts.inputSystemEntries,
-          trigger: "user",
-          senderIsOwner: opts.senderIsOwner,
-          ownerAuthoritySource: opts.ownerAuthoritySource,
-          messageChannel,
-          ...(isTelephonyRoutingScope(runContext.routing?.scope) ? { telephonyTurn: true } : {}),
-        }),
+        turnContext: runTurnContext,
         // Same decision runAgentAttempt makes per attempt, asked once up front
         // so the chain can drop a candidate that cannot carry this run's tools.
         // Pure function of opts, so the two can never disagree.

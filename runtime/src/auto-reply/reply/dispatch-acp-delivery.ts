@@ -1,6 +1,7 @@
 import { hasOutboundReplyContent } from "player-one/plugin-sdk/reply-payload";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { TtsAutoMode } from "../../config/types.tts.js";
+import { type TurnUseContext, UNKNOWN_TURN_USE_CONTEXT } from "../../sessions/turn-use-context.js";
 import { logVerbose } from "../../globals.js";
 import { runMessageAction } from "../../infra/outbound/message-action-runner.js";
 import type { TtsSummarySession } from "../../tts/tts-core.js";
@@ -38,6 +39,10 @@ export type AcpDispatchDeliveryCoordinator = {
   getAccumulatedBlockText: () => string;
   getRoutedCounts: () => Record<ReplyDispatchKind, number>;
   applyRoutedCounts: (counts: Record<ReplyDispatchKind, number>) => void;
+  /** The turn the replies answer, once the dispatch has read it: every spoken reply is judged by it (T-1207). */
+  setTurnContext: (context: TurnUseContext) => void;
+  /** The turn a spoken reply is judged by: the one set, else an unknown turn (outside). */
+  turnContext: () => TurnUseContext;
 };
 
 export function createAcpDispatchDeliveryCoordinator(params: {
@@ -65,6 +70,7 @@ export function createAcpDispatchDeliveryCoordinator(params: {
     },
     toolMessageByCallId: new Map(),
   };
+  let turnContext: TurnUseContext | undefined;
 
   const startReplyLifecycleOnce = async () => {
     if (state.startedReplyLifecycle) {
@@ -136,6 +142,7 @@ export function createAcpDispatchDeliveryCoordinator(params: {
       inboundAudio: params.inboundAudio,
       ttsAuto: params.sessionTtsAuto,
       ...(params.ttsSession ? { session: params.ttsSession } : {}),
+      turnContext: turnContext ?? UNKNOWN_TURN_USE_CONTEXT,
     });
 
     if (params.shouldRouteToOriginating && params.originatingChannel && params.originatingTo) {
@@ -194,5 +201,9 @@ export function createAcpDispatchDeliveryCoordinator(params: {
       counts.block += state.routedCounts.block;
       counts.final += state.routedCounts.final;
     },
+    setTurnContext: (context) => {
+      turnContext = context;
+    },
+    turnContext: () => turnContext ?? UNKNOWN_TURN_USE_CONTEXT,
   };
 }

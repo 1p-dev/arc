@@ -1,4 +1,5 @@
 import { listAgentIds } from "../agents/agent-scope.js";
+import { OUTSIDE_ANY_TURN } from "../agents/turn-use-scope.js";
 import { isRoutingStoreReadable, readKindOrder, writeKindOrder } from "../agents/routing/store.js";
 import { playerOneStatePath } from "../canon/paths.js";
 import { notifyOperator } from "../channels/operator/registry.js";
@@ -50,7 +51,8 @@ function productionDeps(): CallAnswersDeps {
       setAgentVoiceConfig(agentId, patch);
     },
     storeReadable: () => isRoutingStoreReadable(),
-    connected: () => connectedVoiceProviders({ cfg }),
+    // A boot step, for no turn: the accounts as the operator set them up (T-1207).
+    connected: () => connectedVoiceProviders({ cfg, turnContext: OUTSIDE_ANY_TURN }),
     liveCallsOrder: (connected) => liveVoiceKindOrder({ connected }),
     speakingOrder: (connected) => callSpeakingKindOrder({ connected }),
     listeningOrder: (connected) => callListeningKindOrder({ cfg, connected }),

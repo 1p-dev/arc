@@ -311,6 +311,8 @@ export async function tryDispatchAcpReply(params: {
       ...turnEntry,
       ...(params.isHeartbeat ? { trigger: "heartbeat" } : {}),
     });
+    // Its replies are spoken by the same turn (T-1207).
+    delivery.setTurnContext(useContext);
     const agentUseRefusal = await harnessAgentUseRefusal({ sessionKey, origin: turnOrigin, ...turnEntry });
     if (agentUseRefusal) {
       throw new Error(agentUseRefusal);
@@ -444,6 +446,7 @@ export async function tryDispatchAcpReply(params: {
           inboundAudio: params.inboundAudio,
           ttsAuto: params.sessionTtsAuto,
           ...(params.ttsSession ? { session: params.ttsSession } : {}),
+          turnContext: delivery.turnContext(),
         });
         if (ttsSyntheticReply.mediaUrl || ttsSyntheticReply.ttsNotice) {
           // The audio, and the line about how it was spoken when there is one (a later provider, or an own voice that could not).

@@ -66,9 +66,17 @@ export class CallManager {
   private maxDurationTimers = new Map<CallId, NodeJS.Timeout>();
   private initialMessageInFlight = new Set<CallId>();
 
+  /** Why a call may not start for want of a voice account callers may use (T-1207); set by the runtime. */
+  private voiceRefusal: (() => string | undefined) | undefined;
+
   constructor(config: VoiceCallConfig, storePath?: string) {
     this.config = config;
     this.storePath = resolveDefaultStoreBase(config, storePath);
+  }
+
+  /** The check every call start asks: a refusal refuses the call before it is answered or dialled. */
+  setVoiceRefusal(check: () => string | undefined): void {
+    this.voiceRefusal = check;
   }
 
   /**
@@ -251,6 +259,7 @@ export class CallManager {
       onCallAnswered: (call) => {
         this.maybeSpeakInitialMessageOnAnswered(call);
       },
+      ...(this.voiceRefusal ? { voiceRefusal: this.voiceRefusal } : {}),
     };
   }
 

@@ -1,4 +1,5 @@
 import { logVerbose } from "../../globals.js";
+import { turnUseContext } from "../../sessions/turn-use-context.js";
 import { getSpeechProvider, normalizeSpeechProviderId } from "../../tts/provider-registry.js";
 import {
   getLastTtsAttempt,
@@ -19,6 +20,7 @@ import {
 } from "../../tts/tts.js";
 import type { ReplyPayload } from "../types.js";
 import type { CommandHandler } from "./commands-types.js";
+import { readMessageTurnOrigin } from "./message-turn-origin.js";
 
 type ParsedTtsCommand = {
   action: string;
@@ -85,6 +87,12 @@ export const handleTtsCommands: CommandHandler = async (params, allowTextCommand
 
   const config = resolveTtsConfig(params.cfg);
   const prefsPath = resolveTtsPrefsPath(config);
+  // The turn the command is (T-1207): what it speaks, and what its status says can speak, is judged by it, as /compact
+  // judges its compactor (commands-compact.ts).
+  const turnContext = turnUseContext(
+    readMessageTurnOrigin({ sessionKey: params.sessionKey, ctx: params.ctx, sender: params.command }),
+    params.ctx.InputProvenance ? { inputProvenance: params.ctx.InputProvenance } : {},
+  );
   const action = parsed.action;
   const args = parsed.args;
 
@@ -121,6 +129,7 @@ export const handleTtsCommands: CommandHandler = async (params, allowTextCommand
       cfg: params.cfg,
       channel: params.command.channel,
       prefsPath,
+      turnContext,
     });
 
     if (result.success && result.audioPath) {
@@ -156,11 +165,11 @@ export const handleTtsCommands: CommandHandler = async (params, allowTextCommand
   }
 
   if (action === "provider") {
-    const currentProvider = getTtsProvider(params.cfg);
+    const currentProvider = getTtsProvider(params.cfg, turnContext);
     if (!args.trim()) {
-      const hasOpenAI = isTtsProviderConfigured(config, "openai", params.cfg);
-      const hasElevenLabs = isTtsProviderConfigured(config, "elevenlabs", params.cfg);
-      const hasMicrosoft = isTtsProviderConfigured(config, "microsoft", params.cfg);
+      const hasOpenAI = isTtsProviderConfigured(config, "openai", params.cfg, turnContext);
+      const hasElevenLabs = isTtsProviderConfigured(config, "elevenlabs", params.cfg, turnContext);
+      const hasMicrosoft = isTtsProviderConfigured(config, "microsoft", params.cfg, turnContext);
       return {
         shouldContinue: false,
         reply: {
@@ -251,10 +260,10 @@ export const handleTtsCommands: CommandHandler = async (params, allowTextCommand
 
   if (action === "status") {
     const enabled = isTtsEnabled(config, prefsPath);
-    const provider = getTtsProvider(params.cfg);
-    const hasKey = isTtsProviderConfigured(config, provider, params.cfg);
+    const provider = getTtsProvider(params.cfg, turnContext);
+    const hasKey = isTtsProviderConfigured(config, provider, params.cfg, turnContext);
     // A provider that speaks on a connection that cannot serve says why, with the way to the Accounts page.
-    const connection = speechProviderConnectionStatus(provider, params.cfg);
+    const connection = speechProviderConnectionStatus(provider, params.cfg, turnContext);
     const maxLength = getTtsMaxLength(prefsPath);
     const summarize = isSummarizationEnabled(prefsPath);
     const last = getLastTtsAttempt();

@@ -5,12 +5,15 @@ import { resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-p
 import { getKnownProvider } from "../agents/providers/known-providers.js";
 import { describeConnectionUnavailable } from "../agents/providers/provider-access-message.js";
 import {
+  accountUseRefusalOfReason,
+  type ProviderAccessReason,
   providerAccessStatus,
   providerEndpoint,
   resolveProviderAccess,
   rowUse,
 } from "../agents/providers/provider-access.js";
 import { logKindRouteDecision } from "../agents/routing/decision-log.js";
+import type { TurnContextInput } from "../agents/turn-use-scope.js";
 import { turnedOffRefusal, type KindOrder } from "../agents/routing/kind-resolver.js";
 import { isTurnedOffForKind } from "../agents/routing/kind-sources.js";
 import { readKindLists, writeKindLists } from "../agents/routing/store.js";
@@ -484,8 +487,11 @@ export function setTtsEnabled(prefsPath: string, enabled: boolean): void {
  */
 export function readSpeechOrder(
   cfg: PlayerOneConfig,
-  /** Who can serve, when the caller holds that answer already (the voice connection's, for `audio_say`). Absent: the provider access seam. */
-  deps: Pick<SpeechKindDeps, "blockOf"> = {},
+  /**
+   * Who can serve, when the caller holds that answer already (the voice connection's, for `audio_say`). Absent: the
+   * provider access seam, for the turn the list is read for (`turnContext`, T-1207).
+   */
+  deps: Pick<SpeechKindDeps, "blockOf" | "turnContext"> = {},
 ): {
   order: KindOrder;
   providers: SpeechProviderPlugin[];
@@ -502,8 +508,8 @@ export function readSpeechOrder(
  * that can serve. When none can, the list's first row, so a status line names
  * the provider that is missing rather than another.
  */
-export function getTtsProvider(cfg: PlayerOneConfig): TtsProvider {
-  const { order, candidates } = readSpeechOrder(cfg);
+export function getTtsProvider(cfg: PlayerOneConfig, turnContext?: TurnContextInput): TtsProvider {
+  const { order, candidates } = readSpeechOrder(cfg, turnContext ? { turnContext } : {});
   return candidates[0] ?? order.routable[0]?.row.key ?? "microsoft";
 }
 
@@ -600,6 +606,8 @@ function resolveEdgeOutputFormat(config: ResolvedTtsConfig): string {
 export function speechProviderConnectionStatus(
   provider: TtsProvider,
   cfg?: PlayerOneConfig,
+  /** The turn the status is read for (T-1207): a page passes its connection's turn. */
+  turnContext?: TurnContextInput,
 ):
   | { connection: string; connected: true }
   | { connection: string; connected: false; reason: string; message: string }
@@ -608,14 +616,14 @@ export function speechProviderConnectionStatus(
   if (!connection) {
     return undefined;
   }
-  const status = providerAccessStatus({ provider: connection, cfg });
+  const status = providerAccessStatus({ provider: connection, cfg, ...(turnContext ? { turnContext } : {}) });
   return status.ok
     ? { connection, connected: true }
     : {
         connection,
         connected: false,
         reason: status.reason,
-        message: describeConnectionUnavailable(connection, status.reason),
+        message: status.message ?? describeConnectionUnavailable(connection, status.reason),
       };
 }
 
@@ -623,13 +631,19 @@ export function isTtsProviderConfigured(
   config: ResolvedTtsConfig,
   provider: TtsProvider,
   cfg?: PlayerOneConfig,
+  /** The turn it is asked for (T-1207): a page passes its connection's turn. */
+  turnContext?: TurnContextInput,
 ): boolean {
   const resolvedProvider = getSpeechProvider(provider, cfg);
   if (!resolvedProvider) {
     return false;
   }
   if (resolvedProvider.connection) {
-    return providerAccessStatus({ provider: resolvedProvider.connection, cfg }).ok;
+    return providerAccessStatus({
+      provider: resolvedProvider.connection,
+      cfg,
+      ...(turnContext ? { turnContext } : {}),
+    }).ok;
   }
   return resolvedProvider.isConfigured?.({ cfg, config }) ?? true;
 }
@@ -662,7 +676,11 @@ async function resolveSpeechConnection(
    * allowed its row (`allowed`: a kept-out account speaks only if it cannot bill).
    */
   row: { named: boolean; allowed?: boolean; modelId?: string } = { named: true },
-): Promise<{ ok: true; connection?: SpeechConnection } | { ok: false; error: string }> {
+  /** The turn the speech is for (T-1207): an account its switches keep from the turn never speaks it. */
+  turnContext?: TurnContextInput,
+): Promise<
+  { ok: true; connection?: SpeechConnection } | { ok: false; error: string; reason: ProviderAccessReason }
+> {
   if (!connection) {
     return { ok: true };
   }
@@ -671,9 +689,14 @@ async function resolveSpeechConnection(
     provider: connection,
     cfg,
     ...rowUse("spoken-replies", row),
+    ...(turnContext ? { turnContext } : {}),
   });
   if (!access.ok) {
-    return { ok: false, error: describeConnectionUnavailable(access.provider, access.reason) };
+    return {
+      ok: false,
+      error: access.message ?? describeConnectionUnavailable(access.provider, access.reason),
+      reason: access.reason,
+    };
   }
   return {
     ok: true,
@@ -701,7 +724,9 @@ async function resolveReadySpeechProvider(params: {
   onPurpose: boolean;
   /** The list chose a row the operator allowed. */
   allowed?: boolean;
-}): Promise<ReadySpeechProvider | { unavailable: true } | null> {
+  /** The turn the speech is for (T-1207). */
+  turnContext?: TurnContextInput;
+}): Promise<ReadySpeechProvider | { unavailable: true; reason: ProviderAccessReason } | null> {
   const resolvedProvider = getSpeechProvider(params.provider, params.cfg);
   if (!resolvedProvider) {
     params.errors.push(`${params.provider}: no provider registered`);
@@ -716,13 +741,15 @@ async function resolveReadySpeechProvider(params: {
     params.errors.push(`${params.provider}: not configured`);
     return null;
   }
-  const connection = await resolveSpeechConnection(resolvedProvider.connection, params.cfg, {
-    named: params.onPurpose,
-    allowed: params.allowed,
-  });
+  const connection = await resolveSpeechConnection(
+    resolvedProvider.connection,
+    params.cfg,
+    { named: params.onPurpose, allowed: params.allowed },
+    params.turnContext,
+  );
   if (!connection.ok) {
     params.errors.push(`${params.provider}: ${connection.error}`);
-    return { unavailable: true };
+    return { unavailable: true, reason: connection.reason };
   }
   return { provider: resolvedProvider, ...(connection.connection ? { connection: connection.connection } : {}) };
 }
@@ -764,6 +791,8 @@ function planSpeech(params: {
   agentId?: string;
   disableFallback?: boolean;
   fn?: "spoken-reply" | "phone-speech";
+  /** The turn the speech is for (T-1207): the list passes over a row whose accounts the turn may not use. */
+  turnContext?: TurnContextInput;
 }): SpeechPlan {
   const config = resolveTtsConfig(params.cfg);
   if (params.text.length > config.maxTextLength) {
@@ -781,7 +810,7 @@ function planSpeech(params: {
     {
       ownProvider: () =>
         params.agentId ? normalizeSpeechProviderId(getAgentVoiceConfig(params.agentId)?.ttsProvider) : undefined,
-      speechOrder: () => readSpeechOrder(params.cfg),
+      speechOrder: () => readSpeechOrder(params.cfg, params.turnContext ? { turnContext: params.turnContext } : {}),
       turnedOff: (provider) => isTurnedOffForKind("spoken-replies", provider),
       turnedOffMessage: (provider) => turnedOffRefusal("spoken-replies", provider),
       cannotSpeak: (provider) => cannotSpeakWords(provider, params.cfg),
@@ -863,6 +892,11 @@ export async function textToSpeech(params: {
   caller?: { sessionKey?: string; runId?: string };
   disableFallback?: boolean;
   agentId?: string;
+  /**
+   * The turn the reply answers (T-1207): an account its switches keep from the turn never speaks it. Absent, the run
+   * it is made in judges it, else it is judged an unknown turn (outside).
+   */
+  turnContext?: TurnContextInput;
 }): Promise<TtsResult> {
   const synthesis = await synthesizeSpeech(params);
   if (!synthesis.success || !synthesis.audioBuffer || !synthesis.fileExtension) {
@@ -962,8 +996,13 @@ export async function synthesizeSpeech(params: {
    */
   caller?: { sessionKey?: string; runId?: string };
   disableFallback?: boolean;
-  /** The agent speaking: one with a voice of its own is spoken on that voice's provider or not at all. */
+  /**
+   * The agent speaking: one with a voice of its own is spoken on that voice's provider, or, when that voice's account
+   * is refused for this turn by its own switch, on the next voice of the list that may speak (T-1207).
+   */
   agentId?: string;
+  /** The turn the speech is for (T-1207); see `textToSpeech`. */
+  turnContext?: TurnContextInput;
 }): Promise<TtsSynthesisResult> {
   // A provider the agent names in its reply goes through the one-call gate (agents/one-call-model.ts): an account
   // that bills and is not allowed waits for the operator's yes, and any other provider used only when picked asks
@@ -976,7 +1015,7 @@ export async function synthesizeSpeech(params: {
     const gate = await decideOneCallModel({
       kind: "spoken-replies",
       named: agentNamed,
-      order: readSpeechOrder(params.cfg).order,
+      order: readSpeechOrder(params.cfg, params.turnContext ? { turnContext: params.turnContext } : {}).order,
       caller: { cfg: params.cfg, ...params.caller },
     });
     agentNamedRefusal = gate.go ? undefined : gate.message;
@@ -989,6 +1028,7 @@ export async function synthesizeSpeech(params: {
     ...(agentNamedRefusal ? { agentNamedRefusal } : {}),
     agentId: params.agentId,
     disableFallback: params.disableFallback,
+    ...(params.turnContext ? { turnContext: params.turnContext } : {}),
   });
   if ("error" in plan) {
     if (plan.answer) {
@@ -997,7 +1037,12 @@ export async function synthesizeSpeech(params: {
     return { success: false, error: plan.error, ...ownVoiceRefusalNotice(plan.answer, params.cfg) };
   }
 
-  const { config, providers, bound, list } = plan;
+  const { config, bound } = plan;
+  let { list } = plan;
+  // The providers to try, first to last: a bound voice refused for this turn adds the list's behind it.
+  const providers = [...plan.providers];
+  /** Set when a bound voice was refused for this turn and the list's next voice is tried instead (T-1207). */
+  let boundRefusedForTurn: { provider: TtsProvider; message: string } | undefined;
   // The agent's own voice speaks its replies on its voice's provider, and the Speech row's model pick on any.
   const agentVoice = params.agentId ? getAgentVoiceConfig(params.agentId) : null;
   // The one line for this reply's answer, naming the provider that spoke and what it spoke with, or none.
@@ -1025,17 +1070,40 @@ export async function synthesizeSpeech(params: {
         cfg: params.cfg,
         config,
         errors,
-        onPurpose: bound !== undefined,
-        allowed: bound === undefined && speechRowAllowed(list, provider),
+        onPurpose: bound !== undefined && !boundRefusedForTurn,
+        allowed: (bound === undefined || boundRefusedForTurn !== undefined) && speechRowAllowed(list, provider),
+        ...(params.turnContext ? { turnContext: params.turnContext } : {}),
       });
       if (!ready || "unavailable" in ready) {
-        failed.push({ provider, why: "it cannot serve now", detail: errors.at(-1)?.slice(provider.length + 2) });
+        const detail = errors.at(-1)?.slice(provider.length + 2);
+        const refusedReason = ready ? ready.reason : undefined;
+        failed.push({ provider, why: "it cannot serve now", detail });
+        // Mai's ruling 1 (D-1206, 7 Dec 2026 11:50): a bound voice (the agent's own, or one the reply names) whose
+        // account is off for this turn ("Other people's use" off in a contact's turn, say) falls to the next voice of
+        // the Spoken replies list that may speak, and the reply names the voice that spoke. This is NOT the silent swap
+        // phase 6 forbids (one-provider-connection): that rule is about a provider that cannot serve at all, which
+        // still leaves the reply unspoken below. Here the provider can serve, the operator's switch keeps it from this
+        // turn alone, and the notice says so. Talk (`disableFallback`) is never moved.
+        if (
+          bound &&
+          !boundRefusedForTurn &&
+          provider === bound.provider &&
+          !params.disableFallback &&
+          refusedReason !== undefined &&
+          accountUseRefusalOfReason(refusedReason) !== undefined
+        ) {
+          boundRefusedForTurn = { provider, message: detail ?? describeConnectionUnavailable(provider, refusedReason) };
+          list = readSpeechOrder(params.cfg, params.turnContext ? { turnContext: params.turnContext } : {});
+          providers.push(...list.candidates.filter((candidate) => candidate !== provider));
+        }
         continue;
       }
       // An agent's reply only: Talk and the phone plugin speak with their own settings. An OpenAI-compatible endpoint of
       // the operator's own (Kokoro, LocalAI) has voices and models of its own, which an OpenAI voice is not.
       const own: ReplyVoice =
-        params.agentId && !(provider === "openai" && isCustomOpenAIEndpoint(ready.connection?.baseUrl))
+        params.agentId &&
+        !boundRefusedForTurn &&
+        !(provider === "openai" && isCustomOpenAIEndpoint(ready.connection?.baseUrl))
           ? replyVoiceOn(provider, agentVoice, params.cfg)
           : {};
       // An ElevenLabs voice id the render would refuse is not sent: the settings' voice speaks, as before.
@@ -1076,9 +1144,11 @@ export async function synthesizeSpeech(params: {
         houseNotice = house.notice;
       }
       // Spoken on a later row than the list's first: say so, with why each row ahead did not.
-      const fallbackNotice = list
-        ? speechFallbackNotice({ order: list.order, providers: list.providers, used: provider, failed })
-        : undefined;
+      const fallbackNotice = boundRefusedForTurn
+        ? boundVoiceFallbackNotice(boundRefusedForTurn, provider, bound?.why, params.cfg)
+        : list
+          ? speechFallbackNotice({ order: list.order, providers: list.providers, used: provider, failed })
+          : undefined;
       const notice = [fallbackNotice, houseNotice].filter(Boolean).join(" ") || undefined;
       if (notice) {
         logVerbose(`TTS: ${notice}`);
@@ -1103,18 +1173,54 @@ export async function synthesizeSpeech(params: {
   logAnswer();
   return {
     ...buildTtsFailureResult(errors),
-    ...(bound?.why === "agent-voice"
-      ? { notSpokenNotice: notSpokenNotice(bound.provider, params.cfg, failed[0]?.detail ?? failed[0]?.why) }
-      : {}),
+    ...(boundRefusedForTurn && bound?.why === "agent-voice"
+      ? { notSpokenNotice: notSpokenForTurnNotice(boundRefusedForTurn, params.cfg) }
+      : bound?.why === "agent-voice"
+        ? { notSpokenNotice: notSpokenNotice(bound.provider, params.cfg, failed[0]?.detail ?? failed[0]?.why) }
+        : {}),
   };
+}
+
+/** A speech provider's name as the notices give it. */
+function speechNameOf(provider: TtsProvider, cfg: PlayerOneConfig): string {
+  return speechProviderName(getSpeechProvider(provider, cfg) ?? { id: provider, label: provider, connection: undefined });
+}
+
+/**
+ * What a reply carries when its bound voice was refused for this turn and the list's next voice spoke it (Mai's ruling
+ * 1, D-1206): which voice spoke, and the refusal naming the account and its switch.
+ */
+function boundVoiceFallbackNotice(
+  refused: { provider: TtsProvider; message: string },
+  used: TtsProvider,
+  why: "named" | "agent-voice" | undefined,
+  cfg: PlayerOneConfig,
+): string {
+  const whose = why === "agent-voice" ? "this agent's own voice" : "the voice this reply named";
+  return `Spoken on ${speechNameOf(used, cfg)}, not on ${whose} on ${speechNameOf(refused.provider, cfg)}: ${refused.message}`;
+}
+
+/** What a reply carries when its agent's own voice was refused for this turn and no voice of the list may speak it. */
+function notSpokenForTurnNotice(refused: { provider: TtsProvider; message: string }, cfg: PlayerOneConfig): string {
+  return `This reply was not spoken: this agent's own voice is on ${speechNameOf(refused.provider, cfg)} (${refused.message}), and no other voice in the Spoken replies list may speak in this chat.`;
 }
 
 export async function textToSpeechTelephony(params: {
   text: string;
   cfg: PlayerOneConfig;
   prefsPath?: string;
+  /**
+   * The turn the call is (T-1207). A caller's turn is outside whatever number calls (Mai, D-1206 11:50), so the phone
+   * plugin passes an outside context; absent, the turn is judged unknown, which is outside too.
+   */
+  turnContext?: TurnContextInput;
 }): Promise<TtsTelephonyResult> {
-  const plan = planSpeech({ text: params.text, cfg: params.cfg, fn: "phone-speech" });
+  const plan = planSpeech({
+    text: params.text,
+    cfg: params.cfg,
+    fn: "phone-speech",
+    ...(params.turnContext ? { turnContext: params.turnContext } : {}),
+  });
   if ("error" in plan) {
     if (plan.answer) {
       logVoiceRoute(plan.answer);
@@ -1141,6 +1247,7 @@ export async function textToSpeechTelephony(params: {
         requireTelephony: true,
         onPurpose: false,
         allowed: speechRowAllowed(list, provider),
+        ...(params.turnContext ? { turnContext: params.turnContext } : {}),
       });
       if (!ready || "unavailable" in ready || !ready.provider.synthesizeTelephony) {
         failed.push({ provider, why: "it cannot serve now" });
@@ -1229,6 +1336,11 @@ export async function maybeApplyTtsToPayload(params: {
   session?: TtsSummarySession;
   /** The chat the reply is for: an agent-named provider in its directive is asked about in that chat. */
   caller?: { sessionKey?: string; runId?: string };
+  /**
+   * The turn the reply answers (T-1207). A reply is spoken after its run has returned, outside the run's scope, so the
+   * dispatch passes the turn it read with `readTurnUseContextOfRun`; absent, the turn is judged unknown (outside).
+   */
+  turnContext?: TurnContextInput;
 }): Promise<SpokenReplyPayload> {
   // Compaction notices are informational UI signals — never synthesise them as speech.
   if (params.payload.isCompactionNotice) {
@@ -1308,6 +1420,7 @@ export async function maybeApplyTtsToPayload(params: {
           config,
           timeoutMs: config.timeoutMs,
           ...(params.session ? { session: params.session } : {}),
+          ...(params.turnContext ? { turnContext: params.turnContext } : {}),
         });
         textForAudio = summary.summary;
         wasSummarized = true;
@@ -1343,6 +1456,7 @@ export async function maybeApplyTtsToPayload(params: {
     ...(directives.overrides.provider ? { overrideByAgent: true } : {}),
     ...(params.caller ? { caller: params.caller } : {}),
     ...(params.session?.agentId ? { agentId: params.session.agentId } : {}),
+    ...(params.turnContext ? { turnContext: params.turnContext } : {}),
   });
 
   if (result.success && result.audioPath) {
