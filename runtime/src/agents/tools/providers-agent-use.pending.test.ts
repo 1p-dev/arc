@@ -43,6 +43,7 @@ function rig(written: { ok: true } | { ok: false; error: string; what?: string }
       notes.push({ text: params.input.text, event: params.input.data?.event });
     },
     recordNote: async () => undefined,
+    waiting: { keep: async () => undefined, markAnswered: async () => undefined, forget: async () => undefined },
   };
   const deps = { read: () => STORE, write, turnOrigin: () => ({ origin: "operator" as const, passedOn: false }) };
   const answer = async (id: string, yes: boolean | null) => {

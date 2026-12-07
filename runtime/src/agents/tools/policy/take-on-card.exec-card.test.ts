@@ -22,12 +22,17 @@ afterEach(() => {
   gateway.requests = [];
 });
 
-const notes = { deliverNote: async () => undefined, recordNote: async () => undefined, chatIsOutside: () => false };
+const notes = {
+  deliverNote: async () => undefined,
+  recordNote: async () => undefined,
+  chatIsOutside: () => false,
+  waiting: { keep: async () => undefined, markAnswered: async () => undefined, forget: async () => undefined },
+};
 
 async function answerFor(decision: string | null): Promise<string> {
   gateway.decision = decision;
   let seen = "";
-  raiseTakeOnCardPending(
+  void raiseTakeOnCardPending(
     { line: "Turn on X?", turn: { sessionKey: "agent:main:main", agentId: "main" }, agentId: "main" },
     async (answer) => {
       seen = answer;
