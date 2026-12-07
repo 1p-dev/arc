@@ -22,6 +22,8 @@ import { normalizeProviderId } from "../../agents/model-selection.js";
 import { normalizeCliProxyBaseUrl } from "../../agents/providers/cliproxy-wire.js";
 import {
   credentialCheckFailure,
+  managedAccountsConnectionProblem,
+  managedRowEditProblem,
   providerConnectionProblem,
   providerCredentialCheck,
 } from "../../agents/providers/connect-checks.js";
@@ -902,7 +904,15 @@ export const providersHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, PLAN_CHECK_META_PROTECTED_MESSAGE));
       return;
     }
-    const connectionProblem = providerConnectionProblem(parsed.value);
+    // A row its own service already made (a managed provider's, such as Player One Trial's) takes the operator's edits
+    // behind the usual checks; creating one, or turning another row into one, is refused (review P3 of #1032).
+    const existingRow = getProvider(parsed.value.id);
+    const editsManagedRow =
+      existingRow !== undefined &&
+      managedAccountsConnectionProblem({ id: existingRow.id, type: existingRow.type }) !== undefined;
+    const connectionProblem = editsManagedRow
+      ? managedRowEditProblem(parsed.value)
+      : providerConnectionProblem(parsed.value);
     if (connectionProblem) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, connectionProblem));
       return;

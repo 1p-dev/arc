@@ -1,3 +1,4 @@
+import { managedAccountsConnectionProblem } from "../../agents/providers/connect-checks.js";
 import { backfillAccountProfiles } from "../../agents/auth-profiles/account-identity.js";
 import { handleOnboardOAuthRefresh } from "../../agents/auth-profiles/auth-refresh.js";
 import { handleOnboardAuthRemove } from "../../agents/auth-profiles/auth-remove.js";
@@ -521,6 +522,12 @@ export const onboardHandlers: GatewayRequestHandlers = {
     try {
       const input = params as { provider?: unknown; profileId?: unknown } | undefined;
       const provider = typeof input?.provider === "string" ? input.provider.trim() : "";
+      // No sign-in makes an account of a provider whose accounts only its own service makes (Player One Trial).
+      const managed = provider ? managedAccountsConnectionProblem({ id: provider }) : undefined;
+      if (managed) {
+        respond(false, undefined, { code: "managed_provider", message: managed });
+        return;
+      }
       let deviceSignIn: Awaited<ReturnType<typeof resolveProviderDeviceSignInWithPlugin>>;
       try {
         deviceSignIn = provider ? await resolveProviderDeviceSignInWithPlugin({ provider }) : undefined;

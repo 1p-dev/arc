@@ -17,6 +17,7 @@ import {
   ownerBillingSetByWords,
 } from "../../canon/owner-billing.js";
 import { isPlayerOnePlanProvider } from "../../canon/player-one-plans.js";
+import { managedAccountsConnectionProblem } from "../providers/connect-checks.js";
 import { ACCOUNT_USE_KINDS, isRoutingKind, ROUTING_KIND_LABELS, type RoutingKind } from "../../canon/routing-kinds.js";
 import { JUDGEMENT_APIS } from "../../catalog/catalogue-format.js";
 import { curatedProviderBillingFacts } from "../../catalog/curated-models.js";
@@ -731,6 +732,14 @@ export function createProvidersTool(ctx?: {
                 "invalid_credential_ref",
                 "connect needs credentialRef: the native ref of an API-key item in the Vault (a secret field's capture, or oc_vault search).",
               );
+            }
+            // A provider whose accounts only its own service makes (Player One Trial's come with a plan) is never
+            // connected by hand: refused before anything is asked, whatever the id or the endpoint's type.
+            const managed =
+              managedAccountsConnectionProblem({ id: textFromUnknown(params.provider ?? "") }) ??
+              managedAccountsConnectionProblem(normalizeConnection(params));
+            if (managed) {
+              return err("managed_provider", managed);
             }
             const label = typeof params.label === "string" ? params.label.trim() : "";
             const projectId = typeof params.projectId === "string" ? params.projectId.trim() : "";

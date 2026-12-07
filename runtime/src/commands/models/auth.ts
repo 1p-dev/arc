@@ -14,6 +14,7 @@ import { parseDurationMs } from "../../cli/parse-duration.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { logConfigUpdated } from "../../config/logging.js";
 import { applyAuthProfileConfig, storeProviderAuthProfile } from "../../plugins/provider-auth-helpers.js";
+import { isManagedAccountsProvider, managedAccountsRefusalMessage } from "../../plugins/providers.js";
 import { resolvePluginProviders } from "../../plugins/providers.runtime.js";
 import type { ProviderAuthMethod, ProviderAuthResult, ProviderPlugin } from "../../plugins/types.js";
 import type { RuntimeEnv } from "../../runtime.js";
@@ -328,6 +329,13 @@ export async function modelsAuthSetupTokenCommand(opts: { provider?: string; yes
   });
 }
 
+/** A provider whose accounts only its own service makes (Player One Trial) takes no token by hand (review P3 of #1032). */
+function refuseManagedProvider(provider: string): void {
+  if (isManagedAccountsProvider({ provider })) {
+    throw new Error(managedAccountsRefusalMessage(provider));
+  }
+}
+
 export async function modelsAuthPasteTokenCommand(
   opts: {
     provider?: string;
@@ -342,6 +350,7 @@ export async function modelsAuthPasteTokenCommand(
     throw new Error("Missing --provider.");
   }
   const provider = normalizeProviderId(rawProvider);
+  refuseManagedProvider(provider);
   const profileId = opts.profileId?.trim() || resolveDefaultTokenProfileId(provider);
 
   const tokenInput = await text({
@@ -397,6 +406,7 @@ export async function modelsAuthAddCommand(_opts: Record<string, never>, runtime
           }),
         )
       : provider;
+  refuseManagedProvider(providerId);
 
   const providerPlugin = provider === "custom" ? null : resolveRequestedProviderOrThrow(tokenProviders, providerId);
   if (providerPlugin) {
