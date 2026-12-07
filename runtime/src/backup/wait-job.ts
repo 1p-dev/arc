@@ -7,7 +7,7 @@
 
 import { TimeoutError, withTimeout } from "../infra/timeout.js";
 import type { ExportPhase, ImportPhase, ImportStatusV7 } from "./full-contracts.js";
-import { hasBackgroundWork, settledBackgroundWork } from "./import-background.js";
+import type { hasBackgroundWork, settledBackgroundWork } from "./import-background.js";
 import { subscribeImportEvents, type ImportJobEvent } from "./job-events.js";
 import { preparedSetProgressSnapshot, subscribePreparedSet, type PreparedSetEvent } from "./prepared-set.js";
 import { isExportEnded, isImportEnded } from "./progress.js";
@@ -35,8 +35,8 @@ export interface WaitBackupJobDeps {
   importPhase: (importId: string) => ImportPhase | null;
   subscribeExport: typeof subscribePreparedSet;
   subscribeImport: typeof subscribeImportEvents;
-  hasImportWork: typeof hasBackgroundWork;
-  settledImportWork: typeof settledBackgroundWork;
+  hasImportWork?: typeof hasBackgroundWork;
+  settledImportWork?: typeof settledBackgroundWork;
 }
 
 const defaultDeps: WaitBackupJobDeps = {
@@ -49,8 +49,6 @@ const defaultDeps: WaitBackupJobDeps = {
   },
   subscribeExport: subscribePreparedSet,
   subscribeImport: subscribeImportEvents,
-  hasImportWork: hasBackgroundWork,
-  settledImportWork: settledBackgroundWork,
 };
 
 function exportPhaseOf(status: ExportStatus, phase: ExportPhase | null): ExportPhase {
@@ -249,12 +247,27 @@ function waitOnImport(
           }
           signal.addEventListener("abort", onAbort, { once: true });
           // Also wake when the active background preview/apply promise settles.
-          if (deps.hasImportWork(id)) {
-            void deps.settledImportWork(id).finally(() => {
-              if (!settled) {
-                evaluateCurrent();
-              }
-            });
+          if (deps.hasImportWork && deps.settledImportWork) {
+            if (deps.hasImportWork(id)) {
+              void deps.settledImportWork(id).finally(() => {
+                if (!settled) {
+                  evaluateCurrent();
+                }
+              });
+            }
+          } else {
+            void import("./import-background.js")
+              .then((mod) => {
+                if (settled || !mod.hasBackgroundWork?.(id)) {
+                  return;
+                }
+                void mod.settledBackgroundWork?.(id).finally(() => {
+                  if (!settled) {
+                    evaluateCurrent();
+                  }
+                });
+              })
+              .catch(() => undefined);
           }
           evaluateCurrent();
         }),
