@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createCliProxyVirtualAccountAdapter } from "../../../extensions/cliproxy/src/virtual-account-adapter.js";
 import { clearCliProxyConnectionHealth } from "../../../extensions/cliproxy/src/virtual-account-errors.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
-import { registerApiProvider, streamSimple, unregisterApiProviders } from "../pi-api-registry.js";
+import { registerApiProvider, stream, streamSimple, unregisterApiProviders } from "../pi-api-registry.js";
 import { createOutboundTransportStreamWrapper, resolveOutboundTransport } from "./outbound-transport.js";
 import { recordRouterKeyRotation, resetRouterKeyRotationsForTests } from "./router-key-rotation.js";
 import { clearVirtualAccountAdaptersForTests, registerVirtualAccountAdapter } from "./virtual-account-adapter.js";
@@ -108,21 +108,25 @@ describe("router key rotation at the send paths", () => {
     expect(sent).toEqual([NEW, "unrelated-key-0001"]);
   });
 
-  it("a direct call through the registry's streamSimple sends the current key", () => {
+  it("a direct call through the registry's stream and streamSimple sends the current key", () => {
     const sent: Array<string | undefined> = [];
     registerApiProvider(
       {
         api: "t1206-test-api" as Api,
-        stream: () => createAssistantMessageEventStream(),
+        stream: (_model, _context, options) => {
+          sent.push(`stream ${options?.apiKey}`);
+          return createAssistantMessageEventStream();
+        },
         streamSimple: (_model, _context, options) => {
-          sent.push(options?.apiKey);
+          sent.push(`streamSimple ${options?.apiKey}`);
           return createAssistantMessageEventStream();
         },
       },
       "t1206-test",
     );
     recordRouterKeyRotation({ connectionProfileId: "cliproxy:default", retiredKey: OLD, currentKey: NEW });
+    void stream(routerModel, { messages: [] }, { apiKey: OLD });
     void streamSimple(routerModel, { messages: [] }, { apiKey: OLD });
-    expect(sent).toEqual([NEW]);
+    expect(sent).toEqual([`stream ${NEW}`, `streamSimple ${NEW}`]);
   });
 });
