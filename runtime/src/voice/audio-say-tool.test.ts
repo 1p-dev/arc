@@ -166,6 +166,28 @@ describe("what audio_say refuses before it spends anything", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  // T-1207 (Done Gate row 3): an outsider's turn whose voice accounts are both off for other people is told the real
+  // reason, never "not connected", and the sentence names no account, provider or key; the operator's log names them.
+  it("tells an outside turn, both voices off for others, the real reason and names no account", async () => {
+    const fetchMock = stubFetch();
+    credentials.connectedVoiceProviders.mockReturnValue([]);
+    credentials.voiceConnectionStatus.mockImplementation((provider: string) => ({
+      provider,
+      connected: false,
+      reason: "not-for-others",
+      message: `${provider} (main) is not used for other people's work. Turn it on in its account window.`,
+    }));
+    for (const params of [{ text: "hello" }, { text: "hello", provider: "elevenlabs" }]) {
+      const result = await run(params);
+      expect(result.error).toBe("provider_refused_for_turn");
+      expect(String(result.message)).toBe(
+        "Spoken replies aren't available in this chat: the voice accounts are not used for other people's chats.",
+      );
+      expect(JSON.stringify(result)).not.toMatch(/elevenlabs|openai|\(main\)|account window|key/i);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("refuses an explicit provider audio_say cannot render on, and picks a supported connected provider when none is named", async () => {
     // Note: `no_supported_provider` is live when the Spoken replies list excludes OpenAI and ElevenLabs
     // (covered under the Spoken replies list suite below); here only the explicit vs omitted provider choice is tested.

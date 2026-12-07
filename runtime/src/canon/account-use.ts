@@ -157,8 +157,34 @@ export function accountUseOnNeedsConfirm(state: Pick<AccountUseState, "default" 
 /** The refusals the switches give, as the availability verdict names them (`availability-verdict.ts`). */
 export type AccountUseRefusalReason = "not_used_in_arc" | "not_for_unattended" | "not_for_others";
 
-/** The one sentence a refusal gives, naming the account ("This account" when unnamed). */
-export function accountUseRefusalSentence(reason: AccountUseRefusalReason, accountName: string | undefined): string {
+/**
+ * Who reads a refusal: `outside` only when the turn it answers is an outsider's (a contact, a caller, a peer, a public
+ * agent), or an unknown turn, which is judged outside. Anything else is the operator's own reading.
+ */
+export type AccountUseRefusalAudience = { outside?: boolean };
+
+/**
+ * What an outsider is told (T-1207 Done Gate): the reason only. No account, no key, no provider and no "turn it on",
+ * since the reader cannot turn anything on and the account's name is the operator's.
+ */
+const OUTSIDER_REFUSAL_SENTENCES: Readonly<Record<AccountUseRefusalReason, string>> = {
+  not_used_in_arc: "This isn't used in this chat.",
+  not_for_unattended: "This isn't used for unattended work.",
+  not_for_others: "This isn't used for other people's chats.",
+};
+
+/**
+ * The one sentence a refusal gives. To the operator it names the account ("This account" when unnamed) and where to
+ * turn it on; to an outsider (`audience.outside === true`, and only then) it gives the reason alone.
+ */
+export function accountUseRefusalSentence(
+  reason: AccountUseRefusalReason,
+  accountName: string | undefined,
+  audience?: AccountUseRefusalAudience,
+): string {
+  if (audience?.outside === true) {
+    return OUTSIDER_REFUSAL_SENTENCES[reason];
+  }
   const name = accountName?.trim() || "This account";
   switch (reason) {
     case "not_used_in_arc":
