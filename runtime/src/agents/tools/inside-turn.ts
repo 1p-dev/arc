@@ -1,6 +1,7 @@
 import { turnOriginIsOperator } from "../pins/turn-origin-is-operator.js";
 import type { SessionOwnerAuthoritySource } from "../session-owner-authority.js";
 import { resolveSubagentReach } from "../subagent-reach.js";
+import { readRunTurnOrigin } from "../turn-origin.js";
 
 /**
  * Whether this turn may change what a session keeps or what it costs: its
@@ -52,4 +53,47 @@ export function readInsideTurnRefusal(caller: InsideTurnCaller): InsideTurnRefus
     return "outside";
   }
   return undefined;
+}
+
+/**
+ * The tools a turn from outside may not run: the operator's setup tools, `providers` (accounts, keys, billing),
+ * `site_admin` (the config, agents, restart) and `voice_setup` (voices and the voice account) and `operator_channel_config`
+ * (the operator's verified channel rows: exec approvers, where alerts go), and `cli_mirror` and `hosting`, which run commands on the host. None of them is
+ * owner-only, since main's own work (a teammate's message, a timer, a job the operator made) runs them without the
+ * owner's authority; what they must not take is a contact's, a group's, a hook's or an app's turn, which reached them
+ * on main through a channel DM (T-1207). So the verdict is the turn's origin (`turnOriginIsOperator`), as for pins,
+ * plus the run's mark for the operator's own message in a group or a contact's chat (`withSessionPassOnMark`), whose
+ * turn holds the others' words. A call with no run (the HTTP `/tools/invoke` route) cannot show it is inside, and is
+ * refused too.
+ *
+ * The tools stay offered; a call is refused before it does anything, with the words `operatorSetupRefusal` gives.
+ * Each is wrapped where it is registered (`core-tools-install.ts`).
+ */
+
+/** Whether this run's turn may run these tools: its origin is the operator's, in a chat of theirs. */
+export function operatorSetupTurnAllowed(runId: string | undefined): boolean {
+  return turnOriginIsOperator(runId) && readRunTurnOrigin(runId).sessionRefused !== true;
+}
+
+/** The refusal an outside turn meets on `tool`. */
+export function operatorSetupRefusal(tool: string): string {
+  return `${OUTSIDE_TURN_WHO}, so it cannot use ${tool}: only the operator's own chats, and work they start, can. Nothing was done. ${INSIDE_TURN_WHO}`;
+}
+
+/** `tool` refusing every call from a turn that is not the operator's (`operatorSetupTurnAllowed`). */
+export function refuseOutsideTurns<T extends { name: string; execute: (...args: never[]) => Promise<unknown> }>(
+  tool: T,
+  runId: unknown,
+): T {
+  const execute = tool.execute;
+  const id = typeof runId === "string" ? runId : undefined;
+  const guarded = async (...args: Parameters<T["execute"]>) => {
+    if (!operatorSetupTurnAllowed(id)) {
+      const message = operatorSetupRefusal(tool.name);
+      const details = { status: "error", error: "outside_turn", message };
+      return { content: [{ type: "text" as const, text: JSON.stringify(details) }], details };
+    }
+    return await execute(...args);
+  };
+  return { ...tool, execute: guarded as T["execute"] };
 }
