@@ -1,8 +1,9 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
 import { redactIdentifier } from "../logging/redact-identifier.js";
 import type { AuthProfileFailureReason } from "./auth-profiles.js";
@@ -88,6 +89,22 @@ beforeAll(async () => {
   registerLogTransportFn = loaded.logger.registerLogTransport;
   resetLoggerFn = loaded.logger.resetLogger;
   setLoggerOverrideFn = loaded.logger.setLoggerOverride;
+  // The turns load the openai plugin. Through the loader that is a cold jiti
+  // transpile of extensions/openai and the runtime graph behind it, which took
+  // "#498" past 120 s on a gate (T-1207). The loader takes the module vitest
+  // imports here instead (vitest-source-plugin-load.ts); the registry is
+  // process-wide, so it outlives the harness's module reset.
+  const [{ registerVitestBundledPluginModules }, openaiModule] = await Promise.all([
+    import("../plugins/vitest-source-plugin-load.js"),
+    import("../../extensions/openai/index.js"),
+  ]);
+  registerVitestBundledPluginModules([
+    { source: fileURLToPath(new URL("../../extensions/openai/index.ts", import.meta.url)), module: openaiModule },
+  ]);
+});
+
+afterAll(async () => {
+  (await import("../plugins/vitest-source-plugin-load.js")).clearVitestBundledPluginModules();
 });
 
 beforeEach(() => {

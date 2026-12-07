@@ -2,10 +2,25 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import ollamaPlugin from "../../extensions/ollama/index.js";
+import openrouterPlugin from "../../extensions/openrouter/index.js";
+import playerOneModelsPlugin from "../../extensions/player-one-models/index.js";
+import { useBundledProviderPlugins } from "../../test/helpers/bundled-provider-plugins.js";
 import { saveAuthProfileStore } from "../agents/auth-profiles.js";
 import { clearConfigCache } from "../config/config.js";
 import { withEnvAsync } from "../test-utils/env.js";
 import { modelsListCommand } from "./models/list.list-command.js";
+
+// Bundled plugins through vitest's own import, not the plugin loader: the loader
+// would jiti-transpile the runtime's source graph behind each one on one core,
+// which took the first test here to 110-128 s on a busy runner (T-1207;
+// test/helpers/bundled-provider-plugins.ts).
+vi.mock("../plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../plugins/providers.runtime.js")>(),
+  ),
+);
+useBundledProviderPlugins([ollamaPlugin, openrouterPlugin, playerOneModelsPlugin]);
 
 async function pathExists(pathname: string): Promise<boolean> {
   try {

@@ -9,12 +9,27 @@ process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import kimiCodingPlugin from "../../extensions/kimi-coding/index.js";
+import modelstudioPlugin from "../../extensions/modelstudio/index.js";
+import playerOneModelsPlugin from "../../extensions/player-one-models/index.js";
+import { useBundledProviderPlugins } from "../../test/helpers/bundled-provider-plugins.js";
 import { realCatalogue } from "../../test/helpers/models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { saveAuthProfileStore } from "./auth-profiles.js";
 import { resolveModel } from "./pi-embedded-runner/model.js";
 import { AuthProfilesCredentialStore, discoverModels } from "./pi-model-discovery.js";
+
+// Bundled plugins through vitest's own import, not the plugin loader: the loader
+// would jiti-transpile the runtime's source graph behind each one on one core,
+// which took the first test here to 110-128 s on a busy runner (T-1207;
+// test/helpers/bundled-provider-plugins.ts).
+vi.mock("../plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../plugins/providers.runtime.js")>(),
+  ),
+);
+useBundledProviderPlugins([kimiCodingPlugin, modelstudioPlugin, playerOneModelsPlugin]);
 
 /**
  * A curated provider's connection can name a region: Model Studio's Coding
