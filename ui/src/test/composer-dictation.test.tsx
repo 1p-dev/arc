@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DictationMicButton, DictationVuPill } from "@/components/chat/DictationControls";
+import { DictationMicButton, DictationNotice, DictationVuPill } from "@/components/chat/DictationControls";
 import { VoiceOptionsBody } from "@/components/chat/VoiceOptionsBody";
 import { REARM_IDLE_STOP_MS, useLiveDictation } from "@/hooks/useLiveDictation";
 import {
@@ -367,6 +367,62 @@ describe("DictationMicButton & DictationVuPill", () => {
     );
     expect(screen.queryByTestId("dictation-loop-indicator")).toBeNull();
     expect(screen.getByRole("status").getAttribute("aria-label")).toContain("Listening via Included Whisper (chunked)");
+  });
+
+  it("draws the mic, its arrow, the listening pill and the notices as squircles like the composer's other buttons; only dots and the loop badge stay round (Frank, 7 Dec 2026)", () => {
+    // The global `corner-shape: squircle` (index.css) applies unless an element opts out with [corner-shape:round].
+    const opted = (el: Element) => el.getAttribute("class")?.includes("[corner-shape:round]") ?? false;
+    const roundOnly = (root: HTMLElement) =>
+      [root, ...root.querySelectorAll("*")].filter(opted).map((el) => el.getAttribute("data-testid") ?? el.tagName.toLowerCase());
+    const mic = (phone: boolean, continueListeningEnabled: boolean) => (
+      <DictationMicButton
+        mode="dictate"
+        phone={phone}
+        continueListeningEnabled={continueListeningEnabled}
+        optionsOpen={false}
+        onStart={vi.fn()}
+        onOpenOptions={vi.fn()}
+      />
+    );
+    const { container, rerender } = render(mic(false, false));
+    expect(screen.getByTestId("composer-mic-split")).toBeInTheDocument();
+    expect(roundOnly(container)).toEqual([]);
+    rerender(mic(false, true));
+    expect(roundOnly(container)).toEqual([]);
+    rerender(mic(true, false));
+    expect(screen.getByTestId("composer-mic-button").className).toContain("rounded-full");
+    expect(roundOnly(container)).toEqual([]);
+    rerender(mic(true, true));
+    expect(roundOnly(container)).toEqual(["composer-mic-loop-mark"]);
+
+    const pill = (autoSendCountdownActive: boolean) => (
+      <DictationVuPill
+        phase="listening"
+        session={null}
+        phone={false}
+        continueListeningActive={false}
+        autoSendCountdownActive={autoSendCountdownActive}
+        sampleLevels={() => 0}
+        onCancel={vi.fn()}
+        onStop={vi.fn()}
+      />
+    );
+    rerender(pill(false));
+    expect(roundOnly(container)).toEqual(["dictation-live-dot"]);
+    rerender(pill(true));
+    expect(roundOnly(container)).toEqual(["span"]);
+    expect(screen.getByTestId("dictation-sending-countdown").className).not.toContain("[corner-shape:round]");
+
+    // The notices in the mic's place: squircles too, and a tap listens again.
+    const onClick = vi.fn();
+    rerender(<DictationNotice kind="paused" onClick={onClick} />);
+    expect(screen.getByTestId("dictation-loop-paused")).toHaveTextContent("Paused · tap the mic to keep listening");
+    expect(roundOnly(container)).toEqual([]);
+    fireEvent.click(screen.getByTestId("dictation-loop-paused"));
+    expect(onClick).toHaveBeenCalledTimes(1);
+    rerender(<DictationNotice kind="max-duration" onClick={onClick} />);
+    expect(screen.getByTestId("dictation-max-duration-notice")).toHaveTextContent("Stopped at 5-min limit · text kept");
+    expect(roundOnly(container)).toEqual([]);
   });
 });
 

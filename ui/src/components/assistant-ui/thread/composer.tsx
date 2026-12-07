@@ -36,7 +36,7 @@ import { useSurface } from "@/hooks/use-surface";
 import { SlashCommandPalette } from "@/components/chat/SlashCommandPalette";
 import { AudioRecorder } from "@/components/chat/AudioRecorder";
 import { VoiceRecordingOptions } from "@/components/chat/VoiceRecordingOptions";
-import { DictationMicButton, DictationVuPill } from "@/components/chat/DictationControls";
+import { DictationMicButton, DictationNotice, DictationVuPill } from "@/components/chat/DictationControls";
 import { useLiveDictation } from "@/hooks/useLiveDictation";
 import {
   CONTINUE_LISTENING_REARM_GAP_MS,
@@ -2144,23 +2144,9 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                         />
                       ) : null}
                       {!hideVoiceMessage && loopPausedByCap ? (
-                        <button
-                          type="button"
-                          data-testid="dictation-loop-paused"
-                          onClick={handleStartVoiceInput}
-                          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-muted px-2.5 text-xs font-medium text-muted-foreground [corner-shape:round] transition-colors hover:bg-sidebar-primary hover:text-foreground dark:bg-sidebar-primary dark:text-foreground"
-                        >
-                          <span>Paused · tap the mic to keep listening</span>
-                        </button>
+                        <DictationNotice kind="paused" onClick={handleStartVoiceInput} />
                       ) : !hideVoiceMessage && stoppedAtMaxDuration ? (
-                        <button
-                          type="button"
-                          data-testid="dictation-max-duration-notice"
-                          onClick={handleStartVoiceInput}
-                          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-muted px-2.5 text-xs font-medium text-muted-foreground [corner-shape:round] transition-colors hover:bg-sidebar-primary hover:text-foreground dark:bg-sidebar-primary dark:text-foreground"
-                        >
-                          <span>Stopped at 5-min limit · text kept</span>
-                        </button>
+                        <DictationNotice kind="max-duration" onClick={handleStartVoiceInput} />
                       ) : null}
                       {!hideVoiceMessage && (
                         <DictationMicButton
