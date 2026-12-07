@@ -58,6 +58,15 @@ export type ExecApprovalIdLookupResult =
   | { kind: "ambiguous"; ids: string[] }
   | { kind: "none" };
 
+/**
+ * The shortest id prefix a lookup accepts (T-1207): the 8-character slug the
+ * chat card tells the operator to type (`createApprovalSlug`). Below it a
+ * prefix of a random id was a guess, and `/approve 0` to `/approve f` found a
+ * lone card in 16 tries; 8 hex characters is 2^32. A whole id shorter than
+ * this still matches exactly.
+ */
+export const EXEC_APPROVAL_MIN_PREFIX_LENGTH = 8;
+
 export type ExecApprovalExpiredLookup = { id: string; expiredAtMs: number };
 
 /**
@@ -250,6 +259,9 @@ export class ExecApprovalManager {
       return exact.record.resolvedAtMs === undefined ? { kind: "exact", id: normalized } : { kind: "none" };
     }
 
+    if (normalized.length < EXEC_APPROVAL_MIN_PREFIX_LENGTH) {
+      return { kind: "none" };
+    }
     const lowerPrefix = normalized.toLowerCase();
     const matches: string[] = [];
     for (const [id, entry] of this.pending.entries()) {
@@ -288,6 +300,9 @@ export class ExecApprovalManager {
       return { id: normalized, expiredAtMs: exact.expiredAtMs };
     }
 
+    if (normalized.length < EXEC_APPROVAL_MIN_PREFIX_LENGTH) {
+      return null;
+    }
     const lowerPrefix = normalized.toLowerCase();
     let match: ExecApprovalExpiredLookup | null = null;
     for (const [id, entry] of this.expiredAt.entries()) {

@@ -14,6 +14,7 @@ import {
   type AnthropicDroppedFeature,
 } from "./anthropic-wire.js";
 import { resolveHarnessCaller } from "./harness-pool/caller.js";
+import { proxyRequestTurnUseContext } from "./harness-pool/key-turn-context.js";
 import { qualifyHarnessModel } from "./harness-pool/model-id.js";
 import type { HarnessPool } from "./harness-pool/pool.js";
 import { resolveHarnessRequestModel } from "./harness-pool/request-model.js";
@@ -143,9 +144,10 @@ export async function handleProtocolProxyAnthropicModelsRequest(
   opts: { cfg?: PlayerOneConfig; endpoint: ProtocolProxyEndpoint; apiKey?: { id?: string } },
 ): Promise<void> {
   // A harness session's key is listed the providers kept to harnesses (GitHub Copilot) too; any other key is not.
+  const caller = resolveHarnessCaller(opts.apiKey?.id);
   const models = await listProtocolProxyModels(
     opts.cfg,
-    { harness: resolveHarnessCaller(opts.apiKey?.id)?.harness !== undefined },
+    { harness: caller?.harness !== undefined, turnContext: proxyRequestTurnUseContext(opts.apiKey?.id, caller) },
     opts.endpoint.translate ? undefined : { api: "anthropic-messages" },
   );
   const data = anthropicModelRows(models, opts.endpoint);
@@ -248,7 +250,10 @@ export async function handleProtocolProxyAnthropicMessagesRequest(
     // (`harness-pool/model-id.ts`, `harness-pool/request-model.ts`). Claude Code on a model it does not describe still
     // names its own release's models now and then.
     const caller = resolveHarnessCaller(opts.apiKey?.id);
-    const harness = { harness: caller?.harness !== undefined };
+    const harness = {
+      harness: caller?.harness !== undefined,
+      turnContext: proxyRequestTurnUseContext(opts.apiKey?.id, caller),
+    };
     if (isObject(body) && typeof body.model === "string") {
       body.model = qualifyHarnessModel(body.model, caller, opts.cfg);
     }

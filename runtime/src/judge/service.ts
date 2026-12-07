@@ -1,5 +1,7 @@
 import { modelKey } from "../agents/model-key.js";
+import { describeConnectionUnavailable } from "../agents/providers/provider-access-message.js";
 import {
+  accountUseRefusalOfReason,
   isProviderSwitchedOff,
   providerAccessStatus,
   providerEndpoint,
@@ -108,7 +110,10 @@ export interface JudgementTarget {
  * failed). The rule is the provider access seam's (agents/providers/
  * provider-access.ts), which is also where a judgement call's key comes from.
  */
-export type JudgementAccount = ProviderAccount;
+export type JudgementAccount =
+  | ProviderAccount
+  /** Every account that could serve is refused for this turn by its own switch (T-1207): the seam's sentence names it. */
+  | { usable: false; reason: "accounts-refused-for-turn"; message: string };
 
 /**
  * The account a judgement call on `provider` would use, as the provider access
@@ -132,6 +137,13 @@ export function judgementAccountFor(
   }
   if (status.reason === "kept-out") {
     return { usable: false, reason: "accounts-kept-out" };
+  }
+  if (accountUseRefusalOfReason(status.reason) !== undefined) {
+    return {
+      usable: false,
+      reason: "accounts-refused-for-turn",
+      message: status.message ?? describeConnectionUnavailable(provider, status.reason),
+    };
   }
   return { usable: false, reason: status.reason === "switched-off" ? "accounts-off" : "accounts-unavailable" };
 }
@@ -250,6 +262,10 @@ function blockedBy(provider: string, deps: JudgeServiceDeps): string | undefined
   }
   const account = deps.account?.(provider);
   if (account && !account.usable) {
+    if (account.reason === "accounts-refused-for-turn") {
+      // One clause of the list `notUsableMessage` joins with semicolons: the sentence without its closing stop.
+      return `is refused for this turn: ${account.message.replace(/\.$/, "")}`;
+    }
     return account.reason === "accounts-off" ? "has every account switched off" : "has no account that can serve now";
   }
   return undefined;
@@ -653,6 +669,10 @@ async function judgeOn(
     apiKey = await deps.resolveApiKey(target.provider, profileId, use);
   }
   if (!apiKey) {
+    // An account refused for this turn is named, and the chain moves on as for a missing key (T-1207).
+    if (account && !account.usable && account.reason === "accounts-refused-for-turn") {
+      throw new JudgementError("account", account.message);
+    }
     throw new JudgementError("not_connected", `no usable credential for ${target.provider}`);
   }
   const transport = {

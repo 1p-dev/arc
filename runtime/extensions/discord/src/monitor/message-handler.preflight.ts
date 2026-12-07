@@ -655,6 +655,7 @@ export async function preflightDiscordMessage(
     shouldRequireMention,
     mentionRegexes,
     cfg: params.cfg,
+    turn: { sessionKey: effectiveRoute.sessionKey, senderId: sender.id },
     abortSignal: params.abortSignal,
   });
   if (isPreflightAborted(params.abortSignal)) {

@@ -61,7 +61,6 @@ const ROWS = [
         placeholder: "https://router.example.com",
         hint: "Your CLIProxyAPI router URL (with or without /v1).",
       },
-      hiddenFromAdd: true,
     },
     newAccount: {
       key: { serves: ["chat", "image-generation"], phrase: "pay_per_use" },
@@ -131,7 +130,7 @@ afterEach(() => {
 });
 
 describe("CLIProxyAPI and Player One Provider connect cards", () => {
-  it("parses both cards into genericProviderDefs, marks cliproxy hiddenFromAdd, and omits it from providerChoices", () => {
+  it("parses both cards into genericProviderDefs and offers both in providerChoices", () => {
     const parsed = parseConnectableProviders({ providers: ROWS });
     const defs = genericProviderDefs(parsed);
     const cliproxy = defs.find((d) => d.id === "cliproxy");
@@ -142,7 +141,6 @@ describe("CLIProxyAPI and Player One Provider connect cards", () => {
       auth: "api-key",
       logoSrc: "/provider-logos/cliproxy.png",
       connect: { type: "cliproxy" },
-      hiddenFromAdd: true,
       baseUrlField: {
         label: "Router address",
         placeholder: "https://router.example.com",
@@ -155,26 +153,27 @@ describe("CLIProxyAPI and Player One Provider connect cards", () => {
       connect: { type: "player-one-provider" },
       account: { accountPlan: true },
     });
+    expect(cliproxy?.hiddenFromAdd).toBeUndefined();
     expect(p1?.hiddenFromAdd).toBeUndefined();
 
-    // Add-account chooser choices exclude hidden cards; includeHidden retains them for existing-account reconnects.
-    expect(providerChoices(parsed).some((c) => c.id === "cliproxy")).toBe(false);
+    expect(providerChoices(parsed).some((c) => c.id === "cliproxy")).toBe(true);
     expect(providerChoices(parsed).some((c) => c.id === "player-one-provider")).toBe(true);
-    expect(providerChoices(parsed, { includeHidden: true }).some((c) => c.id === "cliproxy")).toBe(true);
   });
 
-  it("hides CLIProxyAPI from Add an account while still showing Player One Provider", async () => {
+  it("offers CLIProxyAPI in Add an account beside Player One Provider", async () => {
     renderAddAccount();
     await screen.findByRole("dialog", { name: "Add an account" });
     await waitFor(() => {
       expect(hasCard("player-one-provider")).toBe(true);
     });
-    expect(hasCard("cliproxy")).toBe(false);
+    expect(hasCard("cliproxy")).toBe(true);
+    expect(cardOf("cliproxy")).toHaveTextContent("CLIProxyAPI");
+    expect(cardOf("cliproxy")).toHaveTextContent("Address and key");
 
-    // Searching for CLIProxyAPI in the chooser must not surface the hidden card either.
+    // Searching for CLIProxyAPI in the chooser finds it.
     const search = screen.getByPlaceholderText("Search providers or what you need");
     fireEvent.change(search, { target: { value: "cliproxy" } });
-    expect(hasCard("cliproxy")).toBe(false);
+    expect(hasCard("cliproxy")).toBe(true);
 
     fireEvent.change(search, { target: { value: "" } });
     const p1Card = cardOf("player-one-provider")!;

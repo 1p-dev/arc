@@ -1,0 +1,105 @@
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  beginRouterKeyRotation,
+  currentRouterKeyFor,
+  forgetRouterKeyRotation,
+  recordRouterKeyRotation,
+  resetRouterKeyRotationsForTests,
+  routerKeyFingerprint,
+  swapRetiredRouterKey,
+} from "./router-key-rotation.js";
+
+// T-1206: a rotated router key is known by its fingerprint; a run still holding it sends its connection's current key.
+
+const OLD = "fake-old-router-client-key"; // secret-scan-ok: test fake
+const NEW = "fake-new-router-client-key"; // secret-scan-ok: test fake
+const NEWER = "fake-newer-router-client-key"; // secret-scan-ok: test fake
+const CONN = "cliproxy:default";
+
+function heldState(): unknown {
+  return (globalThis as unknown as Record<symbol, unknown>)[Symbol.for("player-one.routerKeyRotation")];
+}
+
+describe("router key rotation map", () => {
+  afterEach(() => resetRouterKeyRotationsForTests());
+
+  it("swaps a retired key for the current one, and leaves every other value alone", () => {
+    expect(currentRouterKeyFor(OLD)).toBeUndefined();
+    recordRouterKeyRotation({ connectionProfileId: CONN, retiredKey: OLD, currentKey: NEW });
+    expect(currentRouterKeyFor(OLD)).toBe(NEW);
+    expect(currentRouterKeyFor(` ${OLD} `)).toBe(NEW);
+    expect(currentRouterKeyFor(NEW)).toBeUndefined();
+    expect(currentRouterKeyFor("someone-elses-key-entirely")).toBeUndefined();
+    expect(currentRouterKeyFor(undefined)).toBeUndefined();
+  });
+
+  it("only swaps for the connection that retired the key, when one is named", () => {
+    recordRouterKeyRotation({ connectionProfileId: CONN, retiredKey: OLD, currentKey: NEW });
+    expect(currentRouterKeyFor(OLD, CONN)).toBe(NEW);
+    expect(currentRouterKeyFor(OLD, "cliproxy:other")).toBeUndefined();
+  });
+
+  it("holds a retired key by its fingerprint only, never its value", () => {
+    recordRouterKeyRotation({ connectionProfileId: CONN, retiredKey: OLD, currentKey: NEW });
+    const state = heldState() as {
+      byRetired: Map<string, string>;
+      byConnection: Map<string, { retired: Set<string> }>;
+    };
+    expect([...state.byRetired.keys()]).toEqual([routerKeyFingerprint(OLD)]);
+    expect([...(state.byConnection.get(CONN)?.retired ?? [])]).toEqual([routerKeyFingerprint(OLD)]);
+    const flattened = JSON.stringify(state, (_k, v: unknown) =>
+      v instanceof Map ? [...v.entries()] : v instanceof Set ? [...v] : v,
+    );
+    expect(flattened).not.toContain(OLD);
+  });
+
+  it("sends every earlier key to the latest one after a second rotation", () => {
+    recordRouterKeyRotation({ connectionProfileId: CONN, retiredKey: OLD, currentKey: NEW });
+    recordRouterKeyRotation({ connectionProfileId: CONN, retiredKey: NEW, currentKey: NEWER });
+    expect(currentRouterKeyFor(OLD)).toBe(NEWER);
+    expect(currentRouterKeyFor(NEW)).toBe(NEWER);
+  });
+
+  it("a rollback makes the old key current again and retires the new one", () => {
+    recordRouterKeyRotation({ connectionProfileId: CONN, retiredKey: OLD, currentKey: NEW });
+    recordRouterKeyRotation({ connectionProfileId: CONN, retiredKey: NEW, currentKey: OLD });
+    expect(currentRouterKeyFor(OLD)).toBeUndefined();
+    expect(currentRouterKeyFor(NEW)).toBe(OLD);
+  });
+
+  it("forgets a connection's rotations when it is removed", () => {
+    recordRouterKeyRotation({ connectionProfileId: CONN, retiredKey: OLD, currentKey: NEW });
+    forgetRouterKeyRotation(CONN);
+    expect(currentRouterKeyFor(OLD)).toBeUndefined();
+  });
+
+  it("swaps a call's apiKey, and hands back the same options otherwise", () => {
+    recordRouterKeyRotation({ connectionProfileId: CONN, retiredKey: OLD, currentKey: NEW });
+    const retired = { apiKey: OLD, headers: { a: "1" } };
+    expect(swapRetiredRouterKey(retired)).toEqual({ apiKey: NEW, headers: { a: "1" } });
+    expect(retired.apiKey).toBe(OLD);
+    const other = { apiKey: "a-key-nobody-retired" }; // secret-scan-ok: test fake
+    expect(swapRetiredRouterKey(other)).toBe(other);
+    expect(swapRetiredRouterKey(undefined)).toBeUndefined();
+  });
+
+  it("lets one rotation per connection run at a time, and frees the claim once released", () => {
+    const release = beginRouterKeyRotation(CONN);
+    expect(release).toBeTypeOf("function");
+    expect(beginRouterKeyRotation(CONN)).toBeUndefined();
+    const other = beginRouterKeyRotation("cliproxy:other");
+    expect(other).toBeTypeOf("function");
+    release?.();
+    release?.();
+    const again = beginRouterKeyRotation(CONN);
+    expect(again).toBeTypeOf("function");
+    again?.();
+    other?.();
+  });
+
+  it("ignores a rotation with a missing or unchanged key", () => {
+    recordRouterKeyRotation({ connectionProfileId: CONN, retiredKey: OLD, currentKey: OLD });
+    recordRouterKeyRotation({ connectionProfileId: CONN, retiredKey: "", currentKey: NEW });
+    expect(currentRouterKeyFor(OLD)).toBeUndefined();
+  });
+});

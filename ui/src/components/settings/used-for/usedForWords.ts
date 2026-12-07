@@ -28,6 +28,7 @@ export const USED_FOR_WORDS = {
   off: "Only when you pick it.",
   held: "Waiting for your OK: only when you pick it until then.",
   needsOk: "Needs your OK: it can bill, so switch it on to use it automatically.",
+  notUsedInArc: "Not used: this account is switched off in Arc.",
 } as const;
 
 const DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
@@ -74,6 +75,7 @@ export function usedForNote(
     const yes = row.routable && !inStep ? allowedWords(row) : undefined;
     return yes ? `${lead} ${yes}` : lead;
   }
+  if (row.why === "not_used_in_arc") return USED_FOR_WORDS.notUsedInArc;
   if (row.why === "needs_ok" && !inStep) return USED_FOR_WORDS.needsOk;
   if (row.why === "held" && !inStep) return USED_FOR_WORDS.held;
   const trimmedRouter = routerName?.trim();

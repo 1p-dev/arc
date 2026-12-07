@@ -1,3 +1,4 @@
+import { runOutsideAnyTurn } from "../agents/turn-use-scope.js";
 import type { JudgementQuestions } from "../canon/judgement-contract.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { safeFailureMessage } from "../logging/safe-failure-message.js";
@@ -75,17 +76,20 @@ export async function probeJudgementModel(
   const dispatchModel = (deps.dispatchModelId ?? ((_provider, model) => model))(params.provider, params.model);
   const started = deps.now();
   try {
-    const result = await judge(
-      {
-        state: PROBE_STATE,
-        questions: PROBE_QUESTIONS,
-        model: `${params.provider}/${dispatchModel}`,
-        cfg: params.cfg,
-        agentDir: params.agentDir,
-        deadlineMs: PROBE_DEADLINE_MS,
-        retries: false,
-      },
-      deps,
+    // Test on the Decision Models page, the operator's own, for no turn (T-1207), as the embedding probe is.
+    const result = await runOutsideAnyTurn(() =>
+      judge(
+        {
+          state: PROBE_STATE,
+          questions: PROBE_QUESTIONS,
+          model: `${params.provider}/${dispatchModel}`,
+          cfg: params.cfg,
+          agentDir: params.agentDir,
+          deadlineMs: PROBE_DEADLINE_MS,
+          retries: false,
+        },
+        deps,
+      ),
     );
     const answer = result.answers.probe;
     if (answer?.type !== "noul") {

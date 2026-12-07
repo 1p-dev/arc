@@ -64,6 +64,7 @@ export { requireApiKey, resolveApiKeyForProvider } from "../agents/model-auth.js
 // from its connection only, or a reason (plan one-provider-connection).
 export {
   PROVIDER_ACCESS_REASONS,
+  accountUseRefusalOfReason,
   providerAccessStatus,
   providerEndpoint,
   resolveProviderAccess,
@@ -80,7 +81,7 @@ export {
   type ResolveOutboundTransportOptions,
   type ResolvedVirtualTransport,
 } from "../agents/providers/outbound-transport.js";
-export { describeConnectionUnavailable } from "../agents/providers/provider-access-message.js";
+export { describeAccessRefusal, describeConnectionUnavailable } from "../agents/providers/provider-access-message.js";
 export { deriveCodexAccountId } from "../agents/codex-account-id.js";
 export { formatApiKeyPreview, normalizeApiKeyInput, validateApiKeyInput } from "../plugins/provider-auth-input.js";
 export {

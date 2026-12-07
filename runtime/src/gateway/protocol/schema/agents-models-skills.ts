@@ -675,7 +675,7 @@ export const AccountUsedForRowSchema = Type.Object(
     decidedBy: Type.Optional(DecidingLevelSchema),
     /**
      * Why a use is off: the last step holds it, it can bill and waits for the operator's OK (no recorded yes), a plan
-     * covers the kind, or it was placed off.
+     * covers the kind, it was placed off, or the account is switched off in Arc (used for nothing).
      */
     why: Type.Optional(
       Type.Union([
@@ -683,6 +683,7 @@ export const AccountUsedForRowSchema = Type.Object(
         Type.Literal("needs_ok"),
         Type.Literal("plan_covers"),
         Type.Literal("placed_off"),
+        Type.Literal("not_used_in_arc"),
       ]),
     ),
     /** The operator's yes to this use, when one is recorded (canon `AccountYes`). */

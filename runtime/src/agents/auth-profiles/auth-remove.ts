@@ -33,6 +33,7 @@ import {
 } from "../../gateway/router-panel/config.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { deleteProviderVaultCredentials } from "../../vault/provider-credentials.js";
+import { forgetRouterKeyRotation } from "../providers/router-key-rotation.js";
 import { getProvider } from "../providers/store.js";
 import { removeProfilesFromAccountPools } from "../routing/pools-store.js";
 import { accountBackfillAttempts } from "./account-identity.js";
@@ -221,6 +222,8 @@ export async function handleOnboardAuthRemove(params: {
     const label = separator >= 0 ? profileId.slice(separator + 1) : "default";
     // Remove any Arc-minted client key from CLIProxyAPI and invoke adapter.onDisconnect before the Vault item is deleted.
     // Never blocks local removal: leftovers are returned and logged without any secret value.
+    // Nothing the connection rotated is swapped any more, and its current key leaves this process's memory (T-1206).
+    forgetRouterKeyRotation(profileId);
     try {
       const providerRecord = getProvider(removedProvider);
       await notifyAdapterOnDisconnect({

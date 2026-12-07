@@ -46,8 +46,12 @@ import type { MidTurnSteerLostReason } from "../steering-pending.js";
 import { steerIntoActiveRun, steerSystemEntryIntoActiveRun, withdrawMidTurnSteer } from "../steering.js";
 import { giveTeamChatReplyTool, teamChatReplyTool } from "../team-chat/reply-tool.js";
 import { checkQueuedSteerUserPromptAnswer } from "../tools/user-prompt-answer-check.js";
+import { readTurnUseContextOfRun } from "../turn-use-context-of-run.js";
+import { runInTurnUseScope } from "../turn-use-scope.js";
+import { SessionInputTurnFailedError } from "./outage-retry.js";
 import { createGatewayPreHaltGuard } from "./pre-halt.js";
 import { applyQueuedMessageLateness, logQueuedMessageLate, queuedMessageSenderKey } from "./queued-message-lateness.js";
+import { senderNoticeFor } from "./sender-notice.js";
 import {
   createSessionInputDeliveryService,
   SessionInputPersistenceRepairError,
@@ -817,16 +821,28 @@ export function createGatewaySessionInputDeliveryService(params: {
         if (requiredTeamChatGuidanceKey(item) && input.kind === "user") {
           await giveTeamChatReplyTool(input.teamChat?.record);
         }
+        // Its recordings are transcribed before its run, in the turn that run will read, from the facts a steer of this
+        // delivery is judged by (T-1207).
         const prepared =
           input.kind === "user" && input.attachments?.length
-            ? await (params.prepareAttachments ?? prepareWorkspaceAttachmentInput)({
-                deliveryId: item.deliveryId,
-                sessionKey: item.sessionKey,
-                message: input.text,
-                attachments: input.attachments,
-                cfg: loaded.cfg,
-                signal,
-              })
+            ? await runInTurnUseScope(
+                readTurnUseContextOfRun({
+                  sessionKey: item.sessionKey,
+                  ...(input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
+                  senderIsOwner: hasTrustedOwnerTurnAuthorization(item.payload),
+                  ...(item.payload.delivery?.channel ? { messageChannel: item.payload.delivery.channel } : {}),
+                  trigger: "user",
+                }),
+                () =>
+                  (params.prepareAttachments ?? prepareWorkspaceAttachmentInput)({
+                    deliveryId: item.deliveryId,
+                    sessionKey: item.sessionKey,
+                    message: input.text,
+                    attachments: input.attachments ?? [],
+                    cfg: loaded.cfg,
+                    signal,
+                  }),
+              )
             : undefined;
         const runDispatchId = resolveSessionInputRunDispatchId(item);
         const turnLane = resolveSessionInputTurnLane({
@@ -940,7 +956,11 @@ export function createGatewaySessionInputDeliveryService(params: {
             continue;
           }
           if (result.status === "error") {
-            throw new Error(result.error || "queued session input turn failed");
+            // The reason every model failed, when that ended the turn, decides how long the row waits (T-1206).
+            throw new SessionInputTurnFailedError(
+              result.error || "queued session input turn failed",
+              result.failoverReason,
+            );
           }
           return;
         }
@@ -949,6 +969,17 @@ export function createGatewaySessionInputDeliveryService(params: {
         releasePendingTurn?.();
         finishRunRegistration?.();
       }
+    },
+    notifySender: async (item, attempts) => {
+      const notice = senderNoticeFor(item, attempts);
+      if (!notice) {
+        return;
+      }
+      const queued = await deliver(notice);
+      params.logger.info?.(
+        `evt=session-input-sender-notice deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} ` +
+          `sender=${notice.sessionKey} status=${queued.status}`,
+      );
     },
     appendFailureNotice: async (item, attempts) => {
       try {

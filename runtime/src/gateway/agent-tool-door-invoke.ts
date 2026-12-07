@@ -3,6 +3,8 @@ import { resolveToolLoopDetectionConfig } from "../agents/pi-tools.js";
 import { type AnyAgentTool, ToolInputError } from "../agents/tools/common.js";
 import { readLegacyRefsInToolArguments } from "../agents/tools/tool-arguments.js";
 import { isThrownPlatformRefusal } from "../agents/tools/tool-refusal.js";
+import { readHeldRunTurnUseContext } from "../agents/turn-origin.js";
+import { runInTurnUseScope } from "../agents/turn-use-scope.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { logWarn } from "../logger.js";
 import type { AgentToolDoorRefusal } from "./agent-tool-door.js";
@@ -120,6 +122,14 @@ function toolError(status: number, message: string): AgentToolDoorRefusal {
 }
 
 export async function invokeAgentDoorTool(call: AgentToolDoorCall): Promise<AgentToolDoorOutcome> {
+  // A tool called through the door is outside the run's own async chain: it acts in the turn its run holds (a coding
+  // harness's ACP turn), so a key it asks for is judged by that turn (agents/turn-use-scope.ts, T-1207). With no run
+  // held, it is judged an unknown turn at the key doors.
+  const turn = readHeldRunTurnUseContext(call.runId);
+  return turn ? runInTurnUseScope(turn, () => invokeInTurn(call)) : invokeInTurn(call);
+}
+
+async function invokeInTurn(call: AgentToolDoorCall): Promise<AgentToolDoorOutcome> {
   const { tool, agentId, sessionKey, toolCallId } = call;
   const toolName = tool.name;
   try {

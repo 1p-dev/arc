@@ -44,41 +44,64 @@ function renderModal(props: Partial<Parameters<typeof ProviderDetailModal>[0]> =
 }
 
 describe("Account Detail modal — Use in Arc, capabilities, training, and router controls", () => {
-  it("says under Other people's use what it does not cover, only on an account that can bill", () => {
+  it("says under Other people's use what an outsider loses, in the account's own Used for labels, only on an account that can bill", () => {
     const uses: AccountUsesView = {
       arc: { allowed: true, default: "on" },
       unattended: { allowed: true, default: "on" },
       others: { allowed: false, default: "off" },
     };
-    const caption =
-      "Applies to their chat replies. Spoken replies, web search and decisions in their chats can still use this account.";
-    const usedForWith = (phrase: "pay_per_use" | "plan_can_cost_extra" | "in_your_plan") => ({
+    type Kind = "chat" | "web-search" | "judgement" | "spoken-replies" | "live-voice";
+    const usedForWith = (phrase: "pay_per_use" | "plan_can_cost_extra" | "in_your_plan", kinds: Kind[]) => ({
       accountName: "D1",
       answer: {
         profileId: "anthropic:d1",
         stepOpen: false,
-        rows: [
-          { kind: "chat" as const, place: "routable" as const, routable: true, phrase, canBill: phrase !== "in_your_plan", position: 1 },
-        ],
+        rows: kinds.map((kind, index) => ({
+          kind,
+          place: "routable" as const,
+          routable: true,
+          phrase,
+          canBill: phrase !== "in_your_plan",
+          position: index + 1,
+        })),
       },
       biller: "Claude",
       nameOf: () => undefined,
     });
+    const captionOf = () => document.querySelector('[data-account-capability-caption="others"]')?.textContent;
 
     for (const phrase of ["pay_per_use", "plan_can_cost_extra"] as const) {
-      const { unmount } = renderModal({ accountUses: uses, usedFor: usedForWith(phrase) });
+      const { unmount } = renderModal({
+        accountUses: uses,
+        usedFor: usedForWith(phrase, ["spoken-replies", "chat", "web-search", "judgement"]),
+      });
       const row = document.querySelector('[data-account-capability="others"]') as HTMLElement;
       expect(row.textContent).toContain("Contacts, callers and public agents may use it.");
-      expect(row.querySelector('[data-account-capability-caption="others"]')?.textContent).toBe(caption);
+      // In the canon's order, whatever order the Used for rows come in.
+      expect(captionOf()).toBe(
+        "When off, this account does nothing in contacts', callers' and public agents' chats: no chat, decisions, web search or spoken replies.",
+      );
       // Only Other people's use carries it.
       expect(document.querySelector('[data-account-capability-caption="unattended"]')).toBeNull();
       unmount();
     }
 
-    renderModal({ accountUses: uses, usedFor: usedForWith("in_your_plan") });
+    // A search-only account says only web search; each kind in its own Used for label.
+    let view = renderModal({ accountUses: uses, usedFor: usedForWith("pay_per_use", ["web-search"]) });
+    expect(captionOf()).toBe(
+      "When off, this account does nothing in contacts', callers' and public agents' chats: no web search.",
+    );
+    view.unmount();
+    view = renderModal({ accountUses: uses, usedFor: usedForWith("pay_per_use", ["live-voice", "spoken-replies"]) });
+    expect(captionOf()).toBe(
+      "When off, this account does nothing in contacts', callers' and public agents' chats: no spoken replies or live calls.",
+    );
+    view.unmount();
+
+    renderModal({ accountUses: uses, usedFor: usedForWith("in_your_plan", ["chat"]) });
     expect(document.querySelector('[data-account-capability="others"]')).toBeTruthy();
-    expect(document.querySelector('[data-account-capability-caption="others"]')).toBeNull();
-    expect(document.body.textContent).not.toContain("Spoken replies, web search and decisions");
+    expect(captionOf()).toBeUndefined();
+    expect(document.body.textContent).not.toContain("does nothing in contacts'");
   });
 
   it("orders Use in Arc, four capabilities, Trains on your data, and Usage top-to-bottom when Use in Arc is on", () => {

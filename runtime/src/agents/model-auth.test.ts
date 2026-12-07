@@ -434,8 +434,9 @@ describe("resolveApiKeyForProvider API-key-only boundary", () => {
     });
   });
 
-  it("finds a kept-out key when the provider's account used automatically is a sign-in the call cannot carry", async () => {
-    // The kind's partition reads the keys alone, so its answer when every key is kept out is a key, not the sign-in.
+  it("refuses a kept-out key when the provider's account used automatically is a sign-in the call cannot carry", async () => {
+    // T-1207 (Mai 13:02, the Plan Owner 13:07): a placed account counts whatever the call can carry, so the kept-out
+    // key is never its fallback; the call refuses in plain words and hands out no key.
     const store: AuthProfileStore = {
       version: 1,
       profiles: {
@@ -460,7 +461,7 @@ describe("resolveApiKeyForProvider API-key-only boundary", () => {
         routableFor: "chat",
         allowProviderPlugins: false,
       }),
-    ).resolves.toMatchObject({ apiKey: "raw-api-key", profileId: "raw-provider:key", mode: "api-key" });
+    ).rejects.toMatchObject({ code: "only_when_picked", reason: "no_usable_account" });
   });
 
   it("still takes a key used automatically before one kept out", async () => {

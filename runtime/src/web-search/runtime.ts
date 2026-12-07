@@ -173,13 +173,39 @@ function noConnectedSearchProviderNotice(providers: PluginWebSearchProviderEntry
     : `No search provider is connected, so this search ran on ${used}, which needs no key.`;
 }
 
-/** The note an answer carries when an earlier provider in the list failed and a later one answered. */
+/**
+ * The note an answer carries when an earlier provider in the list failed and a later one answered. A provider whose
+ * accounts this turn may not use (T-1207) is named by the seam's own sentence, which names the account and its switch,
+ * never as "not connected".
+ */
 function failoverNotice(failed: readonly SearchFailure[], used: string): string {
-  const named = failed.map((entry) => `${entry.label} (${entry.reason})`).join(", ");
-  return `Web search could not use ${named}, so this answer is from ${used}, the next provider in the Web Search list.`;
+  const refused = failed.flatMap((entry) => (entry.sentence ? [entry.sentence] : []));
+  const others = failed.filter((entry) => !entry.sentence);
+  const named = others.map((entry) => `${entry.label} (${entry.reason})`).join(", ");
+  const tail = `this answer is from ${used}, the next provider in the Web Search list.`;
+  if (refused.length === 0) {
+    return `Web search could not use ${named}, so ${tail}`;
+  }
+  return others.length > 0
+    ? `${refused.join(" ")} Web search could not use ${named} either, so ${tail}`
+    : `${refused.join(" ")} So ${tail}`;
 }
 
-type SearchFailure = { label: string; reason: string };
+/** A provider the search could not use: its label and reason, and for a turn refusal the seam's sentence. */
+type SearchFailure = { label: string; reason: string; sentence?: string };
+
+/** The seam's sentence for a provider refused for this turn by its accounts' own switches, else undefined. */
+function turnRefusalSentence(
+  provider: PluginWebSearchProviderEntry | undefined,
+  reason: string,
+  config: PlayerOneConfig | undefined,
+): string | undefined {
+  if (!provider?.connection || (reason !== "not-for-others" && reason !== "not-for-unattended")) {
+    return undefined;
+  }
+  const status = providerAccessStatus({ provider: provider.connection, cfg: config });
+  return !status.ok && status.message ? status.message : undefined;
+}
 
 /**
  * The rows of the list ahead of the one that answered that the list passed
@@ -192,6 +218,7 @@ function passedOverAhead(
   order: KindOrder,
   used: string,
   providers: readonly PluginWebSearchProviderEntry[],
+  config?: PlayerOneConfig,
 ): SearchFailure[] {
   const ahead: SearchFailure[] = [];
   for (const state of order.routable) {
@@ -207,10 +234,11 @@ function passedOverAhead(
     ) {
       continue;
     }
-    ahead.push({
-      label: providers.find((provider) => provider.id === state.row.key)?.label ?? state.row.key,
-      reason: kept.drop === "provider_unavailable" ? kept.detail : describeKindDrop(kept),
-    });
+    const provider = providers.find((entry) => entry.id === state.row.key);
+    const reason = kept.drop === "provider_unavailable" ? kept.detail : describeKindDrop(kept);
+    const sentence =
+      kept.drop === "provider_unavailable" ? turnRefusalSentence(provider, kept.detail, config) : undefined;
+    ahead.push({ label: provider?.label ?? state.row.key, reason, ...(sentence ? { sentence } : {}) });
   }
   return ahead;
 }
@@ -312,7 +340,7 @@ function withFailover(params: {
           : { ok: false, reason: "it has no search tool here" };
         if (attempt.ok) {
           const keyless = !entry.provider.connection;
-          const passed = params.order ? passedOverAhead(params.order, entry.provider.id, params.providers) : [];
+          const passed = params.order ? passedOverAhead(params.order, entry.provider.id, params.providers, config) : [];
           if (passed.length > 0 || failed.length > 0) {
             return { ...attempt.result, notice: failoverNotice([...passed, ...failed], entry.provider.label) };
           }
@@ -321,7 +349,14 @@ function withFailover(params: {
             : attempt.result;
         }
         first ??= attempt;
-        failed.push({ label: entry.provider.label, reason: attempt.reason });
+        const sentence =
+          typeof attempt.result?.message === "string" &&
+          (attempt.reason === "not-for-others" ||
+            attempt.reason === "not-for-unattended" ||
+            attempt.reason === "only-when-picked")
+            ? attempt.result.message
+            : undefined;
+        failed.push({ label: entry.provider.label, reason: attempt.reason, ...(sentence ? { sentence } : {}) });
       }
       if (first && !first.ok) {
         if (first.thrown !== undefined) {

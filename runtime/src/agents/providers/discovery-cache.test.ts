@@ -429,6 +429,73 @@ describe("provider discovery cache", () => {
   });
 });
 
+describe("a discovery refresh reports a catalogue change only when the list changed (T-1207)", () => {
+  const box = rec({ id: "vllm-box" });
+  const listOf = (ids: string[]): DiscoverFns => ({
+    ollama: async () => ids.map(model),
+    openaiCompat: async ({ onRawModels }) => {
+      onRawModels?.(ids.map((id) => ({ id, ownedBy: "vllm" })));
+      return ids.map(model);
+    },
+  });
+
+  it("emits once for the first landing, never for the same list again, and again when it changes", async () => {
+    const events: string[] = [];
+    setCatalogChangedSink((reason) => events.push(reason));
+    try {
+      const ids = Array.from({ length: 200 }, (_, i) => `m-${i}`);
+      // Each refresh after the 5-minute window lands the same list: every one of these used to reset the catalogue and
+      // make every open UI refetch.
+      for (const now of [1_000, 400_000, 800_000]) {
+        await refreshProviderDiscovery({ discover: listOf(ids), providers: [box], resolveApiKeys: () => ({}), now });
+      }
+      expect(events).toEqual(["discovery"]);
+
+      await refreshProviderDiscovery({
+        discover: listOf([...ids, "m-new"]),
+        providers: [box],
+        resolveApiKeys: () => ({}),
+        now: 1_200_000,
+      });
+      expect(events).toEqual(["discovery", "discovery"]);
+      expect(getDiscoveredModels("vllm-box").map((m) => m.id)).toContain("m-new");
+
+      // A changed field on a listed model is a change too, not only a changed id.
+      const resized: DiscoverFns = {
+        ollama: async () => [],
+        openaiCompat: async () => [...ids, "m-new"].map((id) => ({ ...model(id), contextWindow: 16_384 })),
+      };
+      await refreshProviderDiscovery({
+        discover: resized,
+        providers: [box],
+        resolveApiKeys: () => ({}),
+        now: 1_600_000,
+      });
+      expect(events).toHaveLength(3);
+    } finally {
+      setCatalogChangedSink(null);
+    }
+  });
+
+  it("a refresh that fails keeps the list and reports no change", async () => {
+    const events: string[] = [];
+    setCatalogChangedSink((reason) => events.push(reason));
+    try {
+      await refreshProviderDiscovery({ discover: listOf(["a"]), providers: [box], resolveApiKeys: () => ({}), now: 1 });
+      await refreshProviderDiscovery({
+        discover: { ollama: async () => [], openaiCompat: async () => [] },
+        providers: [box],
+        resolveApiKeys: () => ({}),
+        now: 400_000,
+      });
+      expect(events).toEqual(["discovery"]);
+      expect(getDiscoveredModels("vllm-box").map((m) => m.id)).toEqual(["a"]);
+    } finally {
+      setCatalogChangedSink(null);
+    }
+  });
+});
+
 describe("provider discovery skips curated providers", () => {
   const CURATED_ID = "player-one-fixture-curated-connection";
 
