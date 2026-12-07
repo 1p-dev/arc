@@ -1,7 +1,4 @@
-import {
-  accountUseRefusalOfReason,
-  type ProviderAccessReason,
-} from "../../agents/providers/provider-access.js";
+import { accountUseRefusalOfReason, type ProviderAccessReason } from "../../agents/providers/provider-access.js";
 import { describeKindDrop, type KindOrder, type KindRow } from "../../agents/routing/kind-resolver.js";
 import { splitKindKey } from "../../agents/routing/kind-sources.js";
 import {
