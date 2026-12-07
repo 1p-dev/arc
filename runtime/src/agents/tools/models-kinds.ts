@@ -130,9 +130,9 @@ const UNUSABLE_TEXT: Readonly<Record<PurposeUnusableReason, string>> = {
   unavailable: "the provider's accounts can't be used right now (each is cooling down or unavailable)",
   "needs-api-key": "the provider is connected only by a sign-in, and this use needs an API key on the same provider",
   "not-for-others":
-    "the provider's accounts are not used for other people's work (each account's window can turn it on)",
+    "the provider's accounts are not used for other people's work",
   "not-for-unattended":
-    "the provider's accounts are not used for unattended work (each account's window can turn it on)",
+    "the provider's accounts are not used for unattended work",
   "only-when-picked":
     "the provider's account for this use can't serve, and its other accounts are used only when picked",
 };
