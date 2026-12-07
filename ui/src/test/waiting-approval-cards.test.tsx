@@ -120,6 +120,20 @@ describe("WaitingApprovalCards", () => {
     expect(document.querySelector("[data-exec-approval-open-command]")?.textContent).toContain("Use in Arc");
   });
 
+  it("draws it at once, inside the bell's quiet two minutes", async () => {
+    vi.useFakeTimers();
+    const { emit, view } = harness();
+    render(view());
+    await act(async () => {});
+    emit("exec.approval.requested", takeOn("card-now"));
+    // No clock moved: the card is in its chat while the bell still holds it back.
+    expect(cards()).toHaveLength(1);
+    await act(async () => {
+      vi.advanceTimersByTime(1_000);
+    });
+    expect(cards()).toHaveLength(1);
+  });
+
   it("draws it in the lead chat a helper's card is asked in", async () => {
     const { emit, view } = harness();
     render(view(CHAT));
