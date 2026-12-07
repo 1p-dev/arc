@@ -5,14 +5,8 @@ import { curatedDefaultFor } from "../catalog/curated-models.js";
 import { transcribeOpenAiCompatibleAudio } from "./openai-compatible-audio.js";
 import type { MediaUnderstandingProvider } from "./types.js";
 
-/**
- * Player One Voice's transcriber (canon/player-one-voice.ts): the platform's key, which
- * the media runner resolves from the `player-one-voice` auth profile, sent to Groq's
- * speech-to-text endpoint with the catalogue's `player-one-voice` transcription
- * default. Audio only: it describes nothing and runs no chat.
- */
 export const PLAYER_ONE_VOICE_ACCOUNT_TEST_METHOD =
-  "Checked the platform's transcription key with its provider's model list (no audio sent, nothing billed)";
+  "Checked the platform's transcription key with Groq's model list (no audio sent, nothing billed)";
 
 /**
  * Test on the Player One Voice row (T-1207): the provider has no chat model and no address of its own on record, so
@@ -39,6 +33,12 @@ export function playerOneVoiceAccountTest(fetchFn: typeof fetch = fetch): Provid
   };
 }
 
+/**
+ * Player One Voice's transcriber (canon/player-one-voice.ts): the platform's key, which
+ * the media runner resolves from the `player-one-voice` auth profile, sent to Groq's
+ * speech-to-text endpoint with the catalogue's `player-one-voice` transcription
+ * default. Audio only: it describes nothing and runs no chat.
+ */
 export const playerOneVoiceMediaUnderstandingProvider: MediaUnderstandingProvider = {
   id: PLAYER_ONE_VOICE_PROVIDER_ID,
   capabilities: ["audio"],
