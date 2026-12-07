@@ -21,7 +21,6 @@ This adds what code needs to the role skills; it changes none of them. A coding 
 - **What only the operator decides about code is in their rules:** who merges, what deploys need their word, how reviews are done. Where those rules leave it open, try to have a review done by a model from a different family than the one that wrote the code, at about the same level: another family tends to miss different things, and a much weaker model finds little.
 
 Checking a coder's check-in, beside the lead's own list
-- [ ] Its memory search, and what already existed, named before it coded (open its session and look on a bigger job)
 - [ ] The branch and its commits, the checks run and what they showed
 - [ ] The real thing looked at in planning and used live when done, or why not (`coding-best-practices`)
 - [ ] Docs and anything else that describes the changed code brought in line
@@ -29,15 +28,13 @@ Checking a coder's check-in, beside the lead's own list
 
 ## For the worker
 
-- **Get up to speed first,** as `coding-best-practices` says: memory first, then the repository's own instruction files (AGENTS.md, CLAUDE.md and their kind) in full, then only what the job needs.
 - **A plan for code** adds `arc-coding-plan` to `arc-plan`.
-- **Search memory the whole way through, not only at the start.** Whenever you move to another part of the code, or need anything from a repository (where something lives, how it works, what calls it, why it is so), search its memory first and rely on it: that is what the index is for. If you find yourself grepping or reading around for code, take that as the cue to search memory, then use grep to confirm what it found.
 - **Start from up to date:** fetch and pull the repository, and start or rebase your branch on the latest of its base, before any work and again before you push.
 - **Your worktree is your own,** and you keep it from job to job. Work on your round's branch; where others share the round in the same repository, work on a short branch off it and merge into it when done. Change files only in your worktree. A push, a shared branch, an install or anything outside it only where your job or the operator's rules say so.
 - **A repo without its ready note:** stop and tell your lead.
 - **The repository's rules win** over yours where they differ, except where the operator's rules say otherwise.
 - **Check your work the way the repository says,** on the machines the operator's rules name, and attack it: how could it break or be abused? A check that passed on a version is not run again on that version, by you or by anyone you hand it to: every run takes a shared runner from someone else. After you bring your branch up to date, re-run only what the update could have changed.
-- **Can it be solved here?** Some problems can't be fixed at the layer you're in: security from reading free text, catching every spelling of something, guaranteeing what a model says. Don't build around them: say why in one line, recommend the approach and where it belongs, put it in the plan, and let your lead choose. If a change is about to go to review a fourth time, flag it to your lead.
+- **Can it be solved here?** Some problems can't be fixed at the layer you're in: security from reading free text, catching every spelling of something, guaranteeing what a model says. Don't build around them: say why in one line, recommend the approach and where it belongs, put it in the plan, and let your lead choose.
 - **Commit as you go,** with the item in each message, and push when your work should be seen or kept. No secret in a file, a commit or a message.
 - **Leave no mess.** When a round is merged or dropped, delete its branches (local and remote); when you finish, remove your worktree. Stop any process you started and delete scratch files. Nothing of yours is left lying around for someone else to wonder about.
 
