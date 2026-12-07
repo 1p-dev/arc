@@ -960,7 +960,9 @@ describe("connectRouterAsOperator", () => {
     // No confirm, and the management key is checked as the operator's own link is.
     expect(op.checks).toEqual([{ mode: "operator-link" }]);
     expect(recorded.calls).toHaveLength(1); // the agent's confirm only
-    expect(audits).toEqual(["evt=router-operator-connect plugin=player-one-cloud host=router.example.test provider=cliproxy"]);
+    expect(audits).toEqual([
+      "evt=router-operator-connect plugin=player-one-cloud host=router.example.test provider=cliproxy",
+    ]);
     // No key value in the result or the audit line.
     expect(JSON.stringify(opDone)).not.toContain(FAKE_CLIENT);
     expect(audits.join("\n")).not.toContain(FAKE_CLIENT);

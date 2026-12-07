@@ -18,10 +18,7 @@ const OPERATOR_CALLERS_KEY = Symbol.for("player-one.plugins.operator-callers");
 
 type OperatorCallerEntry = { pluginId: string };
 
-const callers = resolveGlobalSingleton<WeakMap<object, OperatorCallerEntry>>(
-  OPERATOR_CALLERS_KEY,
-  () => new WeakMap(),
-);
+const callers = resolveGlobalSingleton<WeakMap<object, OperatorCallerEntry>>(OPERATOR_CALLERS_KEY, () => new WeakMap());
 
 /** Mark the `api` the registry built for an operator extension. Called only by the plugin registry. */
 export function markOperatorExtensionCaller(api: object, pluginId: string): void {

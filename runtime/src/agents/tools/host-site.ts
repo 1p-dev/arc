@@ -1388,7 +1388,10 @@ function sameAppSpec(a: AppSpec, b: AppSpec): boolean {
  * Register (or update in place) a permanent app an operator extension owns (T-992c9b4b8aec). Registers only: the boot
  * autostart, or `launchHostApp`, starts it. The caller's operator check is the bridge's (`host-apps-operator.ts`).
  */
-export async function ensureOperatorHostApp(ownerPluginId: string, spec: HostAppEnsureSpec): Promise<HostAppEnsureResult> {
+export async function ensureOperatorHostApp(
+  ownerPluginId: string,
+  spec: HostAppEnsureSpec,
+): Promise<HostAppEnsureResult> {
   const stateDir = g().__hostSiteStateDir;
   if (!stateDir) {
     return { ok: false, code: "unavailable", message: "host-site is not initialised yet" };

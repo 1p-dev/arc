@@ -31,13 +31,18 @@ import {
   readRouterPanelMeta,
 } from "../../gateway/router-panel/config.js";
 import { linkRouterManagementKey } from "../../gateway/router-panel/link.js";
-import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   type RouterManagementKeyCheck,
   type RouterVaultReadResult,
   type RouterVaultValidationResult,
   validateRouterManagementKeyVaultItem,
 } from "../../gateway/router-panel/vault-key.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import type {
+  HostAppRouterConnectCode,
+  HostAppRouterConnectResult,
+  HostAppVaultRef,
+} from "../../plugins/host-apps-bridge.js";
 import { getSessionProjectId } from "../../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import { generateVaultSecretValue } from "../../vault/generate.js";
@@ -50,7 +55,6 @@ import {
   type StoredProviderVaultCredential,
   storeRouterMintedClientKey,
 } from "../../vault/provider-credentials.js";
-import type { HostAppRouterConnectCode, HostAppRouterConnectResult, HostAppVaultRef } from "../../plugins/host-apps-bridge.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
 import type { RouterNamingResult } from "../auth-profiles/adapter-naming.js";
 import { deleteAuthProfile } from "../auth-profiles/profiles.js";

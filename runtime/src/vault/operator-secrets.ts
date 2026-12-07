@@ -100,7 +100,11 @@ export async function generateOperatorSecret(
   }
   const length = params.length ?? DEFAULT_LENGTH;
   if (!Number.isSafeInteger(length) || length < MIN_LENGTH || length > MAX_LENGTH) {
-    return { ok: false, code: "invalid_params", message: `length must be an integer from ${MIN_LENGTH} to ${MAX_LENGTH}` };
+    return {
+      ok: false,
+      code: "invalid_params",
+      message: `length must be an integer from ${MIN_LENGTH} to ${MAX_LENGTH}`,
+    };
   }
   const format = params.format ?? "hex";
   if (!ALLOWED_FORMATS.has(format)) {

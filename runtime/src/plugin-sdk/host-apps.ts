@@ -167,7 +167,10 @@ export async function connectRouterAsOperator(
 }
 
 /** `providers.delete` on a CLIProxyAPI row (default `cliproxy`): its accounts, minted key and row go. */
-export async function disconnectRouterAsOperator(api: object, provider?: string): Promise<HostAppRouterDisconnectResult> {
+export async function disconnectRouterAsOperator(
+  api: object,
+  provider?: string,
+): Promise<HostAppRouterDisconnectResult> {
   const bridge = getHostAppsOperatorBridge();
   return bridge ? bridge.disconnectRouterAsOperator(api, provider) : OPERATOR_BRIDGE_MISSING;
 }

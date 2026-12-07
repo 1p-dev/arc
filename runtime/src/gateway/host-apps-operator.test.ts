@@ -110,7 +110,11 @@ type Seam = { name: string; viaSdk: (api: object) => Promise<{ ok: boolean }>; r
 
 const SEAMS: Seam[] = [
   { name: "ensureHostApp", viaSdk: (api) => sdk.ensureHostApp(api, SPEC), ran: "ensure player-one-cloud cliproxyapi" },
-  { name: "removeHostApp", viaSdk: (api) => sdk.removeHostApp(api, "cliproxyapi"), ran: "remove player-one-cloud cliproxyapi" },
+  {
+    name: "removeHostApp",
+    viaSdk: (api) => sdk.removeHostApp(api, "cliproxyapi"),
+    ran: "remove player-one-cloud cliproxyapi",
+  },
   {
     name: "connectRouterAsOperator",
     viaSdk: (api) => sdk.connectRouterAsOperator(api, { baseUrl: "http://127.0.0.1:8317", managementKeyRef: REF }),
@@ -119,10 +123,15 @@ const SEAMS: Seam[] = [
   { name: "disconnectRouterAsOperator", viaSdk: (api) => sdk.disconnectRouterAsOperator(api), ran: "remove-provider" },
   {
     name: "generateOperatorSecret",
-    viaSdk: (api) => sdk.generateOperatorSecret(api, { name: "cliproxy-management-key", sourceId: "cliproxy-management-key" }),
+    viaSdk: (api) =>
+      sdk.generateOperatorSecret(api, { name: "cliproxy-management-key", sourceId: "cliproxy-management-key" }),
     ran: "generate player-one-cloud",
   },
-  { name: "deleteOperatorSecret", viaSdk: (api) => sdk.deleteOperatorSecret(api, REF), ran: "delete-secret player-one-cloud" },
+  {
+    name: "deleteOperatorSecret",
+    viaSdk: (api) => sdk.deleteOperatorSecret(api, REF),
+    ran: "delete-secret player-one-cloud",
+  },
 ];
 
 function viaBridge(name: string, api: unknown): Promise<{ ok: boolean }> {
@@ -186,7 +195,14 @@ describe("operator-only host-apps calls refuse anything but an operator extensio
 });
 
 describe("disconnectRouterAsOperator", () => {
-  const ROW = { id: "cliproxy", type: "cliproxy", baseUrl: "http://127.0.0.1:8317/v1", enabled: true, discovery: true, position: 0 };
+  const ROW = {
+    id: "cliproxy",
+    type: "cliproxy",
+    baseUrl: "http://127.0.0.1:8317/v1",
+    enabled: true,
+    discovery: true,
+    position: 0,
+  };
 
   it("acknowledges the references list it has just read, then runs providers.delete's removal", async () => {
     const gates: unknown[] = [];
@@ -224,7 +240,10 @@ describe("disconnectRouterAsOperator", () => {
   it("is idempotent when there is no row, and refuses a row that is not a router", async () => {
     const removeProvider = vi.fn();
     expect(
-      await disconnectRouterAsOperatorFor("player-one-cloud", "cliproxy", { getProvider: () => undefined, removeProvider }),
+      await disconnectRouterAsOperatorFor("player-one-cloud", "cliproxy", {
+        getProvider: () => undefined,
+        removeProvider,
+      }),
     ).toEqual({ ok: true, removed: false, removedProfiles: [], removedVaultItems: [], vaultCleanupPending: false });
     expect(
       await disconnectRouterAsOperatorFor("player-one-cloud", "openai", {
@@ -240,7 +259,10 @@ describe("disconnectRouterAsOperator", () => {
     const answer = await disconnectRouterAsOperatorFor("player-one-cloud", undefined, {
       getProvider: () => ROW,
       disconnectGate: async () =>
-        ({ go: false, payload: { error: "references_left", message: "", check: { fingerprint: `fp-${Math.random()}` } } }) as never,
+        ({
+          go: false,
+          payload: { error: "references_left", message: "", check: { fingerprint: `fp-${Math.random()}` } },
+        }) as never,
       removeProvider,
     });
     expect(answer).toMatchObject({ ok: false, code: "unavailable" });

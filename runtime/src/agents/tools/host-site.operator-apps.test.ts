@@ -47,7 +47,11 @@ describe("operator extension host apps", () => {
     spec = {
       id: "cliproxyapi",
       name: "Router",
-      argv: ["/etc/1p/tools/cliproxyapi/cli-proxy-api", "-config", path.join(stateDir, "services/cliproxyapi/config.yaml")],
+      argv: [
+        "/etc/1p/tools/cliproxyapi/cli-proxy-api",
+        "-config",
+        path.join(stateDir, "services/cliproxyapi/config.yaml"),
+      ],
       cwd: path.join(stateDir, "services/cliproxyapi"),
     };
   });
@@ -91,14 +95,20 @@ describe("operator extension host apps", () => {
     });
     expect(await fs.readFile(path.join(stateDir, "site-mounts.json"), "utf8")).toBe(first);
 
-    const moved = { ...spec, argv: ["/etc/1p/tools/cliproxyapi/cli-proxy-api", "-config", path.join(spec.cwd, "v2.yaml")] };
+    const moved = {
+      ...spec,
+      argv: ["/etc/1p/tools/cliproxyapi/cli-proxy-api", "-config", path.join(spec.cwd, "v2.yaml")],
+    };
     expect(await ensureOperatorHostApp("player-one-cloud", moved)).toEqual({
       ok: true,
       id: "cliproxyapi",
       created: false,
       changed: true,
     });
-    expect((await registry()).cliproxyapi).toMatchObject({ app: { argv: moved.argv }, operatorOwner: "player-one-cloud" });
+    expect((await registry()).cliproxyapi).toMatchObject({
+      app: { argv: moved.argv },
+      operatorOwner: "player-one-cloud",
+    });
   });
 
   it("never takes over or removes a row another owner made", async () => {

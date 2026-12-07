@@ -53,7 +53,6 @@ import { registerPlayerOneAdminCompatibilityRoute } from "../../platform/player-
 import { readSiteSettings, toClientSettings } from "../../platform/site-settings.js";
 import { registerCoreHttpRoute } from "../../plugins/core-registrations.js";
 import { registerHostAppsBridge, registerHostAppsOperatorBridge } from "../../plugins/host-apps-bridge.js";
-import { createHostAppsOperatorBridge } from "../host-apps-operator.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
 import { configureProjectAvatarStorage, handleProjectAvatarHttpRequest } from "../../projects/avatars.js";
 import { isValidAgentId } from "../../routing/session-key.js";
@@ -64,6 +63,7 @@ import { readonlyHttpHandler } from "../../sharing/readonly/route.js";
 import { READONLY_ROUTE_PREFIX } from "../../sharing/readonly/types.js";
 import { handleWebPictureRequest } from "../../web-pictures/route.js";
 import { setContentHostHandler } from "../content-origin.js";
+import { createHostAppsOperatorBridge } from "../host-apps-operator.js";
 import { setRouterHostHandler } from "../router-origin.js";
 import { createRouterPanelHttpHandler } from "../router-panel/proxy.js";
 import { loadSessionEntry } from "../session-utils.lookup.js";

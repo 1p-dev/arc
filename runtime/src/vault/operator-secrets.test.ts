@@ -113,9 +113,13 @@ describe("operator extension secrets", () => {
     if (!made.ok) {
       throw new Error("not made");
     }
-    const checked = await validateRouterManagementKeyVaultItem(made.ref.id, { getService: async () => service }, {
-      mode: "operator-link",
-    });
+    const checked = await validateRouterManagementKeyVaultItem(
+      made.ref.id,
+      { getService: async () => service },
+      {
+        mode: "operator-link",
+      },
+    );
     expect(checked).toMatchObject({ ok: true, item: { id: made.ref.id } });
     expect(JSON.stringify(checked)).not.toContain(KNOWN_VALUE);
   });
@@ -160,7 +164,10 @@ describe("operator extension secrets", () => {
     unregister = undefined;
 
     expect(await deleteOperatorSecret("player-one-cloud", made.ref, { service })).toEqual({ ok: true, removed: true });
-    expect(await deleteOperatorSecret("player-one-cloud", made.ref.id, { service })).toEqual({ ok: true, removed: false });
+    expect(await deleteOperatorSecret("player-one-cloud", made.ref.id, { service })).toEqual({
+      ok: true,
+      removed: false,
+    });
     expect((await service.listItems(reviewer)).map((item) => item.id)).toEqual([other.ref.id]);
   });
 
