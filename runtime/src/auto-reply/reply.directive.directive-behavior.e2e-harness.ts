@@ -2,7 +2,11 @@ import path from "node:path";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
 import { withTempHome as withTempHomeBase } from "../../test/helpers/temp-home.js";
-import { clearRuntimeAuthProfileStoreSnapshots, saveAuthProfileStore } from "../agents/auth-profiles.js";
+import {
+  clearRuntimeAuthProfileStoreSnapshots,
+  loadAuthProfileStore,
+  saveAuthProfileStore,
+} from "../agents/auth-profiles.js";
 import { AUTH_STORE_VERSION } from "../agents/auth-profiles/constants.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import { buildMigratedRoutingTable } from "../agents/routing/migrate.js";
@@ -112,12 +116,16 @@ function connectRoutedProviders(table: unknown): void {
     }
   };
   visit(table);
-  saveAuthProfileStore({
-    version: AUTH_STORE_VERSION,
-    profiles: Object.fromEntries(
-      [...providers].map((provider) => [`${provider}:default`, { type: "api_key" as const, provider, key: "test-key" }]), // secret-scan-ok
-    ),
-  });
+  // Keep any account the case stored itself (a named profile it switches to).
+  const existing = loadAuthProfileStore().profiles;
+  const held = new Set(Object.values(existing).map((profile) => profile.provider));
+  const added = [...providers]
+    .filter((provider) => !held.has(provider))
+    .map((provider) => [`${provider}:default`, { type: "api_key" as const, provider, key: "test-key" }]); // secret-scan-ok
+  if (added.length === 0) {
+    return;
+  }
+  saveAuthProfileStore({ version: AUTH_STORE_VERSION, profiles: { ...existing, ...Object.fromEntries(added) } });
   clearRuntimeAuthProfileStoreSnapshots();
 }
 
