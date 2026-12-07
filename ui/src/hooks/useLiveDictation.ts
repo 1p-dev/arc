@@ -457,6 +457,20 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
           applyEventToBuffer("final", event.text);
           return;
         }
+        if (event.kind === "provider_changed") {
+          const moved: LiveDictationSessionInfo = {
+            ...info,
+            provider: event.provider,
+            providerName: event.providerName,
+            model: event.model,
+          };
+          if (sessionRef.current?.dictationId === info.dictationId) sessionRef.current = moved;
+          setState((prev) =>
+            prev.session?.dictationId === info.dictationId ? { ...prev, session: moved } : prev,
+          );
+          toast.info(event.message);
+          return;
+        }
         if (event.kind === "error") {
           if (event.fatal) {
             toast.error(`${event.message} Your text is kept.`);
