@@ -98,6 +98,10 @@ export interface DictationRoutingDeps {
   accountUseRefusal?: DictationAccountUseCheck;
 }
 
+function profilesForProvider(store: AccountUseStore, provider: string): string[] {
+  return listProfilesForProvider({ version: 1, ...store }, provider);
+}
+
 function readAuthStore(dep: DictationRoutingDeps["authStore"], agentDir?: string): AccountUseStore | undefined {
   if (typeof dep === "function") {
     return dep(agentDir);
@@ -164,7 +168,7 @@ export function checkDictationAccountUse(
     };
   }
 
-  const profileIds = listProfilesForProvider(store, target.provider);
+  const profileIds = profilesForProvider(store, target.provider);
   if (profileIds.length === 0) {
     // Keyless/included transcribers (e.g. Player One Voice) or unset store: behave as before.
     return undefined;
@@ -209,7 +213,7 @@ function preferredAllowedProfileForTurn(
   if (!store || !turnContext) {
     return undefined;
   }
-  const profileIds = listProfilesForProvider(store, provider);
+  const profileIds = profilesForProvider(store, provider);
   if (profileIds.length < 2) {
     return undefined;
   }
