@@ -7,15 +7,17 @@ import type { PlayerOneConfig } from "../config/config.js";
 // The guard is against mistakes, not a security boundary: every plugin shares the gateway's process (Arc lead, 7 Dec).
 
 const calls = vi.hoisted(() => ({ list: [] as string[] }));
+// host-site's registry answers in its own terms; a test sets what it answers next (default: done).
+const hostSite = vi.hoisted(() => ({ ensure: undefined as object | undefined, remove: undefined as object | undefined }));
 
 vi.mock("../agents/tools/host-site.js", () => ({
   ensureOperatorHostApp: async (pluginId: string, spec: { id: string }) => {
     calls.list.push(`ensure ${pluginId} ${spec.id}`);
-    return { ok: true, id: spec.id, created: true, changed: false };
+    return hostSite.ensure ?? { id: spec.id, created: true, changed: false };
   },
   removeOperatorHostApp: async (pluginId: string, id: string) => {
     calls.list.push(`remove ${pluginId} ${id}`);
-    return { ok: true, removed: true };
+    return hostSite.remove ?? { removed: true };
   },
 }));
 vi.mock("../agents/tools/providers-connect-router.js", () => ({
@@ -168,6 +170,8 @@ function viaBridge(name: string, api: unknown): Promise<{ ok: boolean }> {
 
 beforeEach(() => {
   calls.list = [];
+  hostSite.ensure = undefined;
+  hostSite.remove = undefined;
   registerHostAppsOperatorBridge(createHostAppsOperatorBridge());
 });
 
@@ -202,6 +206,27 @@ describe("operator-only host-apps calls refuse anything but an operator extensio
       expect(await seam.viaSdk(operator)).toMatchObject({ ok: false, code: "unavailable" });
     }
     expect(calls.list).toEqual([]);
+  });
+});
+
+describe("ensureHostApp and removeHostApp results", () => {
+  // host-site's registry is an agent-tool module, so it answers in its own terms and the seam's `{ ok, code,
+  // message }` is built in the bridge: the codes and shapes the extension depends on are the interface's.
+  it("passes a done answer on as ok, and a declined one as its code and message", async () => {
+    const { operator } = apis();
+    expect(await sdk.ensureHostApp(operator, SPEC)).toEqual({ ok: true, id: "cliproxyapi", created: true, changed: false });
+    expect(await sdk.removeHostApp(operator, "cliproxyapi")).toEqual({ ok: true, removed: true });
+
+    hostSite.ensure = { declined: "id_taken", message: "taken" };
+    expect(await sdk.ensureHostApp(operator, SPEC)).toEqual({ ok: false, code: "id_taken", message: "taken" });
+    for (const declined of ["not_owner", "stop_failed", "invalid_params", "unavailable"]) {
+      hostSite.remove = { declined, message: `said ${declined}` };
+      expect(await sdk.removeHostApp(operator, "cliproxyapi")).toEqual({
+        ok: false,
+        code: declined,
+        message: `said ${declined}`,
+      });
+    }
   });
 });
 
