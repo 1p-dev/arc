@@ -43,12 +43,9 @@ import { hasConfiguredModelFallbacks } from "../agent-scope.js";
 import {
   type AccountPreferenceSource,
   type AccountSelection,
-  formatUsageCooldownMessage,
   isProfileInCooldown,
   isProfileInUsageCooldown,
   isProfileModelInCooldown,
-  listActiveUsageCooldowns,
-  listReconnectNeededAccounts,
   markAuthProfileGood,
   markAuthProfileUsed,
   resolveAuthProfileOrderForUse,
@@ -66,6 +63,7 @@ import {
   type AuthProfileCredentialUpdate,
 } from "../auth-profiles/runtime-credential-updates.js";
 import { loadAuthProfileStoreForRuntime, resolveAuthProfileStoreIdentityForProfile } from "../auth-profiles/store.js";
+import { describeUnavailableAccounts } from "../auth-profiles/unavailable-accounts.js";
 import { isVirtualAccountCredential, virtualProfilesNotServingModel } from "../auth-profiles/virtual-account-fields.js";
 import { MINIMUM_COMPACTION_SAVINGS_TOKENS } from "../compaction-boundaries.js";
 import { noteIdleTurnEnded, noteIdleTurnQueued } from "../compaction-idle-turns.js";
@@ -1149,11 +1147,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 ) {
                   return `OAuth session for ${provider} can no longer be refreshed on any account. Reconnect this provider's accounts.`;
                 }
-                const usageMessage = formatUsageCooldownMessage({
+                const usageMessage = describeUnavailableAccounts({
+                  store: authStore,
+                  profileIds: candidateIds,
                   providerLabel: providerDisplayName(provider),
-                  cooldowns: listActiveUsageCooldowns(authStore, candidateIds),
-                  reconnectNeeded: listReconnectNeededAccounts(authStore, candidateIds),
-                });
+                  modelId,
+                }).message;
                 if (!usageMessage) {
                   return generic;
                 }
