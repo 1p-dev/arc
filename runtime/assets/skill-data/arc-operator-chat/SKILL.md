@@ -47,6 +47,7 @@ When the operator says they are going to sleep or can't be disturbed, switch the
 - **Your working note:** one page, live state only, with an end date on anything temporary.
 - **Finished branches off your tree:** a branch whose work is done can leave your tree without being lost: `teammate action=place` with `top: true` and `sessionKeys` makes each a top-level chat, its own sessions still under it, still listed and found. Run it with `dryRun: true` first and show the operator the list; add `chatFolder` to file them; keep the `placeId` it answers, which `undo` takes. A running branch is refused. `under` attaches a top-level chat into your tree.
 - **Tidy at natural breaks, at every save-memory reminder and before each compaction:** the arc's files, the waiting list, your note, and pins, skills and tools you no longer use. Every decision written down before you compact. After any compaction, run the "After a compaction" checklist below before you answer anything.
+- **Run the pace check below at natural breaks and after every compaction.** Each lead sees only its own division, so only you see work across the arc held behind one step while people or capacity sit idle.
 
 ## Checklists
 
@@ -81,4 +82,13 @@ After a compaction
 - [ ] Read the waiting list from its file and Now with `questions`, not from the summary
 - [ ] Check what you were waiting on, and any open ask in the summary, against the journal before you act on it
 - [ ] If no tidy ran before the compaction, run "Before compaction" too
+- [ ] Pace check run
 - [ ] Only then answer
+
+Pace check
+- [ ] What is moving now, against what is ready and waiting: the journal and the sessions under you
+- [ ] Ready work held in one queue, or behind one person or step, that could run side by side
+- [ ] People or capacity idle while ready work waits
+- [ ] Estimates that slipped more than once, and waits with no time set
+- [ ] Anything slow: its lead told exactly what is slow and the faster route, and the operator told in one line; nothing slow, no message
+- [ ] An arc with coding work: `arc-health-coding` too
