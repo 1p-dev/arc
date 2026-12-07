@@ -6,12 +6,26 @@ process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import githubCopilotPlugin from "../../extensions/github-copilot/index.js";
+import playerOneModelsPlugin from "../../extensions/player-one-models/index.js";
+import { useBundledProviderPlugins } from "../../test/helpers/bundled-provider-plugins.js";
 import { realCatalogue } from "../../test/helpers/models.js";
 import { saveAuthProfileStore } from "./auth-profiles.js";
 import { resolveModel } from "./pi-embedded-runner/model.js";
 import { AuthProfilesCredentialStore, discoverModels } from "./pi-model-discovery.js";
 import { COPILOT_MODELS_METADATA_KEY } from "./providers/github-copilot-models.js";
+
+// Bundled plugins through vitest's own import, not the plugin loader: the loader
+// would jiti-transpile the runtime's source graph behind each one on one core,
+// which took the first test here to 110-128 s on a busy runner (T-1207;
+// test/helpers/bundled-provider-plugins.ts).
+vi.mock("../plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../plugins/providers.runtime.js")>(),
+  ),
+);
+useBundledProviderPlugins([githubCopilotPlugin, playerOneModelsPlugin]);
 
 /**
  * Frank's live bug on host.example.com (22 Nov 2026): main on a Copilot Free account was sent Claude Sonnet 5.5, the

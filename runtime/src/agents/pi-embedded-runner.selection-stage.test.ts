@@ -43,23 +43,59 @@ const originalFetch = globalThis.fetch;
 let runnerLog: typeof import("./pi-embedded-runner/logger.js").log;
 let warnSpy: ReturnType<typeof vi.spyOn>;
 
+// The dead-account turns ask the openai plugin for its auth sentences. Through
+// the loader that is a cold jiti transpile of extensions/openai behind it,
+// 110-128 s on a busy runner (T-1207); imported through vitest it is an ordinary
+// import (test/helpers/bundled-provider-plugins.ts). The harness resets the
+// module graph, so the stand-in is installed with it and fed from the
+// post-reset copy of the helper.
 beforeAll(async () => {
+  vi.doMock("../plugins/providers.runtime.js", async (importOriginal) =>
+    (await import("../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+      await importOriginal<typeof import("../plugins/providers.runtime.js")>(),
+    ),
+  );
   await loadEmbeddedRunner();
+  const [{ useBundledProviderPlugins }, { default: openaiPlugin }] = await Promise.all([
+    import("../../test/helpers/bundled-provider-plugins.js"),
+    import("../../extensions/openai/index.js"),
+  ]);
+  useBundledProviderPlugins([openaiPlugin]);
   runnerLog = (await import("./pi-embedded-runner/logger.js")).log;
 });
 
-beforeEach(() => {
-  vi.useRealTimers();
-  resetHarnessMocks();
-  globalThis.fetch = installRefusingFetch();
-  warnSpy = vi.spyOn(runnerLog, "warn").mockImplementation(() => undefined);
-});
-
-afterEach(() => {
-  globalThis.fetch = originalFetch;
-  warnSpy?.mockRestore();
-  warnSpy = undefined;
-});
+// A turn still running after its test timed out would dispatch into the next
+// test's mocks and log into its spy, failing a test that did nothing wrong
+// (Roll 84's gate: "B1" timed out and "B1, all dead" saw its call). Each test
+// starts its turns, and re-arms the attempt mock, through its own signal: once
+// the test has ended neither happens again, and afterEach waits for the turn in
+// flight before the next test resets the mocks.
+const inFlightTurns = new Set<Promise<unknown>>();
+const turnsFor = (signal: AbortSignal) => {
+  const stillRunning = () => {
+    if (signal.aborted) {
+      throw new Error("a turn from a test that has already ended");
+    }
+  };
+  return {
+    runTurn: async (params: Parameters<typeof runAutoPinnedOpenAiTurn>[0]): ReturnType<typeof runAutoPinnedOpenAiTurn> => {
+      stillRunning();
+      const turn = runAutoPinnedOpenAiTurn(params);
+      inFlightTurns.add(turn);
+      try {
+        return await turn;
+      } finally {
+        inFlightTurns.delete(turn);
+      }
+    },
+    /** The next turn's one successful attempt, with the earlier turns' calls forgotten. */
+    rearmSingleAttempt: () => {
+      stillRunning();
+      runEmbeddedAttemptMock.mockReset();
+      mockSingleSuccessfulAttempt();
+    },
+  };
+};
 
 /** The decision lines that name a terminal exclusion, in call order. */
 const terminalExclusionLines = (): string[] =>
@@ -110,11 +146,12 @@ const writeTerminalFirstStore = async (
 };
 
 describe("ruling 27 at account selection (unit-collected)", () => {
-  it("A: fans out past a first account whose credential RESOLUTION fails at SELECTION: benched, the sibling serves", async () => {
+  it("A: fans out past a first account whose credential RESOLUTION fails at SELECTION: benched, the sibling serves", async ({ signal }) => {
+    const { runTurn } = turnsFor(signal);
     await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
       await writeTerminalFirstStore(agentDir, { kind: "in_flight" });
       mockSingleSuccessfulAttempt();
-      await runAutoPinnedOpenAiTurn({
+      await runTurn({
         agentDir,
         workspaceDir,
         sessionKey: "agent:test:selection-fanout",
@@ -142,12 +179,13 @@ describe("ruling 27 at account selection (unit-collected)", () => {
     });
   });
 
-  it("A, all dead: when every account fails resolution, the FIRST account's error surfaces and nothing is dispatched", async () => {
+  it("A, all dead: when every account fails resolution, the FIRST account's error surfaces and nothing is dispatched", async ({ signal }) => {
+    const { runTurn } = turnsFor(signal);
     await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
       await writeTerminalFirstStore(agentDir, { bothDead: true, kind: "in_flight" });
       mockSingleSuccessfulAttempt();
       await expect(
-        runAutoPinnedOpenAiTurn({
+        runTurn({
           agentDir,
           workspaceDir,
           sessionKey: "agent:test:selection-all-fail",
@@ -161,11 +199,12 @@ describe("ruling 27 at account selection (unit-collected)", () => {
     });
   });
 
-  it("B1: a terminal-dead first account is never SELECTED, stays out on the next turn, and a reconnect re-admits it", async () => {
+  it("B1: a terminal-dead first account is never SELECTED, stays out on the next turn, and a reconnect re-admits it", async ({ signal }) => {
+    const { runTurn, rearmSingleAttempt } = turnsFor(signal);
     await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
       await writeTerminalFirstStore(agentDir);
       mockSingleSuccessfulAttempt();
-      await runAutoPinnedOpenAiTurn({
+      await runTurn({
         agentDir,
         workspaceDir,
         sessionKey: "agent:test:terminal-selection-fanout",
@@ -198,9 +237,8 @@ describe("ruling 27 at account selection (unit-collected)", () => {
       expect(verdict).toEqual({ state: "disabled", source: "failure", reason: "auth_permanent" });
       expect(isAccountUsable(verdict)).toBe(false);
 
-      runEmbeddedAttemptMock.mockReset();
-      mockSingleSuccessfulAttempt();
-      await runAutoPinnedOpenAiTurn({
+      rearmSingleAttempt();
+      await runTurn({
         agentDir,
         workspaceDir,
         sessionKey: "agent:test:terminal-selection-fanout",
@@ -237,9 +275,8 @@ describe("ruling 27 at account selection (unit-collected)", () => {
           }),
         ),
       ).toBe(true);
-      runEmbeddedAttemptMock.mockReset();
-      mockSingleSuccessfulAttempt();
-      await runAutoPinnedOpenAiTurn({
+      rearmSingleAttempt();
+      await runTurn({
         agentDir,
         workspaceDir,
         sessionKey: "agent:test:terminal-selection-fanout",
@@ -251,12 +288,13 @@ describe("ruling 27 at account selection (unit-collected)", () => {
     });
   });
 
-  it("B1, all dead: every account terminal -> nothing is selected and the sentence speaks for all of them", async () => {
+  it("B1, all dead: every account terminal -> nothing is selected and the sentence speaks for all of them", async ({ signal }) => {
+    const { runTurn } = turnsFor(signal);
     await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
       await writeTerminalFirstStore(agentDir, { bothDead: true });
       mockSingleSuccessfulAttempt();
       await expect(
-        runAutoPinnedOpenAiTurn({
+        runTurn({
           agentDir,
           workspaceDir,
           sessionKey: "agent:test:terminal-selection-all-dead",
