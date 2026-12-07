@@ -479,7 +479,10 @@ export function createPlayerOneCodingTools(options?: {
       protectedPathPolicy,
     });
     const notice = (tool: AnyAgentTool) =>
-      wrapToolWorkspaceWriteNotice(tool, workspaceRoot, options?.sessionKey, { workspaceOnly, protectedPathPolicy });
+      wrapToolWorkspaceWriteNotice(tool, workspaceRoot, options?.sessionKey, {
+        workspaceOnly,
+        protectedPathPolicy,
+      });
     base.push(
       notice(workspaceOnly ? wrapToolWorkspaceRootGuard(edit, workspaceRoot) : edit),
       notice(workspaceOnly ? wrapToolWorkspaceRootGuard(write, workspaceRoot) : write),
@@ -744,6 +747,7 @@ export function createPlayerOneCodingTools(options?: {
     runId: options?.runId,
     loopDetection: resolveToolLoopDetectionConfig({ cfg: options?.config, agentId }),
     skipPluginHooks: isEngramAgentId(agentId),
+    sandboxed: Boolean(options?.sandbox?.enabled),
     abortSignal: options?.abortSignal,
   });
 

@@ -206,6 +206,8 @@ export async function handleToolsInvokeHttpRequest(
     args,
     action,
     toolCallId: `http-${Date.now()}`,
+    // Gateway token/password auth belongs to the operator's own setup (Design Gate item 6).
+    ownerAuthorized: true,
   });
   if (!outcome.ok) {
     sendJson(res, outcome.status, { ok: false, error: outcome.error });

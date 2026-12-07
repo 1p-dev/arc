@@ -33,9 +33,6 @@ const INSIDE_TURN_READERS = new Set([
   "agents/tools/apps-tool.ts",
   "agents/tools/compaction-settings-param.ts",
   "agents/tools/compaction-tool.ts",
-  // The operator's setup tools (providers, site_admin, voice_setup) refuse an outside turn where they are registered:
-  // they change this installation's accounts and settings, and reach no harness or paired computer (T-1207).
-  "agents/tools/core-tools-install.ts",
   "agents/tools/panels.ts",
   "agents/tools/pins-tool.ts",
 ]);

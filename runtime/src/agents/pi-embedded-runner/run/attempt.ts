@@ -2766,31 +2766,36 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         systemPrompt: systemPromptText,
       });
 
-      const { customTools } = splitSdkTools({
-        tools: effectiveTools,
-        sandboxEnabled: !!sandbox?.enabled,
-        maskScope: toolResultMaskScope,
-      });
-
-      // Add client tools (OpenResponses hosted tools) to customTools
-      let clientToolCallDetected: { name: string; params: Record<string, unknown> } | null = null;
       const clientToolLoopDetection = resolveToolLoopDetectionConfig({
         cfg: params.config,
         agentId: sessionAgentId,
       });
+      const turnHookContext = {
+        agentId: sessionAgentId,
+        sessionKey: sandboxSessionKey,
+        sessionId: params.sessionId,
+        runId: params.runId,
+        loopDetection: clientToolLoopDetection,
+        enforceOutsideTurnGate: true,
+        sandboxed: Boolean(sandbox?.enabled),
+      };
+
+      const { customTools } = splitSdkTools({
+        tools: effectiveTools,
+        sandboxEnabled: !!sandbox?.enabled,
+        maskScope: toolResultMaskScope,
+        hookContext: turnHookContext,
+      });
+
+      // Add client tools (OpenResponses hosted tools) to customTools
+      let clientToolCallDetected: { name: string; params: Record<string, unknown> } | null = null;
       const clientToolDefs = clientTools
         ? toClientToolDefinitions(
             clientTools,
             (toolName, toolParams) => {
               clientToolCallDetected = { name: toolName, params: toolParams };
             },
-            {
-              agentId: sessionAgentId,
-              sessionKey: sandboxSessionKey,
-              sessionId: params.sessionId,
-              runId: params.runId,
-              loopDetection: clientToolLoopDetection,
-            },
+            turnHookContext,
           )
         : [];
 
@@ -2815,6 +2820,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             tools: universeDefs,
             sandboxEnabled: !!sandbox?.enabled,
             maskScope: toolResultMaskScope,
+            hookContext: turnHookContext,
           }).customTools;
         },
         allowedToolNames,
@@ -2868,6 +2874,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           tools: runTools.filter((tool) => wantedSet.has(tool.name)),
           sandboxEnabled: !!sandbox?.enabled,
           maskScope: toolResultMaskScope,
+          hookContext: turnHookContext,
         }).customTools;
         const byName = new Map(resolved.map((tool) => [tool.name, tool]));
         // Plan order, so the array pi hands us is already the order the
@@ -3694,7 +3701,11 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         },
         // Every provider event is progress for the stuck-turn notice, thinking
         // included: a model that only thinks emits no agent event (#778).
-        onEvent: () => noteDiagnosticSessionProgress({ sessionId: params.sessionId, sessionKey: params.sessionKey }),
+        onEvent: () =>
+          noteDiagnosticSessionProgress({
+            sessionId: params.sessionId,
+            sessionKey: params.sessionKey,
+          }),
       });
       let requiredTurnPersistenceIdempotencyKey: string | undefined;
       if (
@@ -3723,7 +3734,10 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           // Before the sanitiser turns typed entries into model text, while
           // they can still be told apart: a turn that may not reach the
           // operator's devices loses the entries about them here.
-          messages: resolveAttemptHistoryForTurn({ messages: activeSession.messages, sidekickEntriesHidden }),
+          messages: resolveAttemptHistoryForTurn({
+            messages: activeSession.messages,
+            sidekickEntriesHidden,
+          }),
           modelApi: params.model.api,
           modelId: params.modelId,
           provider: params.provider,
@@ -4190,13 +4204,16 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             ? params.model.contextWindow
             : (rawRegistryContextWindow ?? params.model.contextWindow);
           const compactionReserveTokens = settingsManager.getCompactionReserveTokens(); // secret-scan-ok
-          const compactionKeepRecentTokens = /* secret-scan-ok -- token count */ managedCompactionSession
-            ? settingsManager.getCompactionKeepRecentTokens()
-            : undefined;
+          const compactionKeepRecentTokens =
+            /* secret-scan-ok -- token count */ managedCompactionSession
+              ? settingsManager.getCompactionKeepRecentTokens()
+              : undefined;
           // The session's trigger on this window, from its measured base or the
           // default one. A base found unrecorded on the transcript, or measured
           // at this attempt's first reply, is recorded on the session once.
-          const compactionStorePath = resolveStorePath(params.config?.session?.store, { agentId: sessionAgentId });
+          const compactionStorePath = resolveStorePath(params.config?.session?.store, {
+            agentId: sessionAgentId,
+          });
           const compactionSessionKey = params.sessionKey?.trim();
           compactionThreshold = managedCompactionSession
             ? createAttemptCompactionThreshold({
@@ -4266,10 +4283,11 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
               openAIResponsesServerCompactionEnabled,
             });
           const compactionSystemPrompt = systemPromptText;
-          estimatedImmutablePromptTokens = /* secret-scan-ok -- token count */ estimateCompactionImmutablePromptTokens({
-            systemPrompt: compactionSystemPrompt,
-            tools: activeSession.agent.state.tools,
-          });
+          estimatedImmutablePromptTokens =
+            /* secret-scan-ok -- token count */ estimateCompactionImmutablePromptTokens({
+              systemPrompt: compactionSystemPrompt,
+              tools: activeSession.agent.state.tools,
+            });
           const boundaries = resolveAttemptCompactionBoundaries(estimatedImmutablePromptTokens);
           compactionBoundaries = boundaries;
           preflightImpossibleFitReason = managedCompactionSession ? boundaries.impossibleFitReason : undefined;
@@ -4628,7 +4646,10 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             // key, so this position is how the silent-abort discard below
             // recognizes the row this run appended (see aborted-turn.ts);
             // nothing else reads it.
-            turnInputBoundary = captureTurnInputBoundary({ agent: activeSession.agent, sessionManager });
+            turnInputBoundary = captureTurnInputBoundary({
+              agent: activeSession.agent,
+              sessionManager,
+            });
 
             // Only pass images option if there are actually images to pass
             // This avoids potential issues with models that don't expect the images parameter
@@ -4720,7 +4741,10 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             } else {
               const prompting = activeSession.prompt(
                 effectivePrompt,
-                resolveAttemptPromptOptions({ inputProvenance: params.inputProvenance, images: imageResult.images }),
+                resolveAttemptPromptOptions({
+                  inputProvenance: params.inputProvenance,
+                  images: imageResult.images,
+                }),
               );
               // Stopped before it began (its caller left while it waited in
               // the lane): pi's prompt still runs to its end behind the stream

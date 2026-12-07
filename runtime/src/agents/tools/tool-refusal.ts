@@ -100,10 +100,14 @@ export const TOOL_REFUSAL_ERROR_FIELD = "platformRefusal" as const;
  */
 export class PlatformRefusalError extends Error {
   readonly [TOOL_REFUSAL_ERROR_FIELD] = true;
+  readonly code?: string;
 
-  constructor(message: string, options?: ErrorOptions) {
+  constructor(message: string, options?: ErrorOptions & { code?: string }) {
     super(message, options);
     this.name = "PlatformRefusalError";
+    if (options?.code) {
+      this.code = options.code;
+    }
   }
 }
 
@@ -113,6 +117,15 @@ export function isThrownPlatformRefusal(err: unknown): boolean {
     return false;
   }
   return (err as Record<string, unknown>)[TOOL_REFUSAL_ERROR_FIELD] === true;
+}
+
+/** Optional machine-readable refusal code carried on a thrown `PlatformRefusalError`. */
+export function readThrownPlatformRefusalCode(err: unknown): string | undefined {
+  if (!isThrownPlatformRefusal(err)) {
+    return undefined;
+  }
+  const code = (err as { code?: unknown }).code;
+  return typeof code === "string" && code.trim() ? code : undefined;
 }
 
 /**

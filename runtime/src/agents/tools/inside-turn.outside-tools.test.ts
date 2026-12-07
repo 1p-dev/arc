@@ -5,16 +5,12 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 
 /**
- * T-1207: a channel contact's DM reached `providers`, `site_admin`, `voice_setup`, `operator_channel_config` and
- * `cli_mirror` on main, none of
- * them owner-only and none checking the turn. They now refuse a turn from outside, by its origin, where they are
- * registered (`core-tools-install.ts`, `refuseOutsideTurns` in `inside-turn.ts`), and keep working for main's own
- * work: the operator's web chat, a teammate's message into a fresh main chat, a job the operator made, and a
- * heartbeat such a job woke.
- *
- * This drives the real registration list, and each turn's origin is read from its facts as `runEmbeddedPiAgent`
- * reads it (`readTurnOrigin`), then held for the run as the runner holds it. The refused cases are red at main 75e3a94913,
- * where every call went through; the kept cases pin that the gate leaves main's own turns alone.
+ * T-1207: every non-allowlisted tool — including the six setup/host tools
+ * (`providers`, `site_admin`, `voice_setup`, `cli_mirror`, `operator_channel_config`,
+ * `hosting`) and `operator_notes` — is gated once at dispatch
+ * (`runBeforeToolCallHook` -> `policy/outside-turn-gate.ts`) with the exact
+ * sentence `"This isn't available for other people's chats."` and code
+ * `outside_turn`, while main's own work keeps them.
  */
 
 vi.mock("../../jobs/store/job-origin.js", () => ({
@@ -55,10 +51,12 @@ afterAll(() => {
 // The runtime's own install: the module registers every core tool when it loads.
 await import("./core-tools-install.js");
 const { coreToolFactories } = await import("../../plugins/core-registrations.js");
+const { toToolDefinitions } = await import("../pi-tool-definition-adapter.js");
+const { wrapToolWithBeforeToolCallHook } = await import("../pi-tools.before-tool-call.js");
 const { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest, scheduledEventProvenance } =
   await import("../turn-origin.js");
-const { OUTSIDE_TURN_WHO } = await import("./inside-turn.js");
 const { registerChannelChatOwnerCheck, withSessionPassOnMark } = await import("./policy/inside-session.js");
+const { OUTSIDE_TURN_ERROR_CODE, OUTSIDE_TURN_REFUSAL_MESSAGE } = await import("./policy/outside-turn-gate.js");
 
 // The gateway registers the channels' owner lists as it starts: here the one channel chat the operator writes from.
 const OPERATOR_DM = "agent:main:telegram:default:direct:1001";
@@ -69,20 +67,20 @@ afterEach(() => {
 });
 
 type Facts = Parameters<typeof readTurnOrigin>[0];
-type Built = { name: string; execute: (id: string, params: Record<string, unknown>) => Promise<unknown> };
+type AnyTool = Parameters<typeof wrapToolWithBeforeToolCallHook>[0];
 
 let runs = 0;
 
-/** The tool `name` as registered, built for a run whose turn has these facts. */
-function registered(name: string, facts: Facts | null): Built {
+/** The tool `name` as registered and wrapped for dispatch in a run whose turn has these facts. */
+function registeredForDispatch(name: string, facts: Facts | null) {
   const runId = facts ? `run-outside-${(runs += 1)}` : undefined;
+  const sessionKey = facts?.sessionKey ?? "agent:main:main";
   if (facts && runId) {
-    // As the runner holds it (`pi-embedded-runner/run.ts:476`): the origin, marked when its chat may not pass it on.
     holdRunTurnOrigin(runId, withSessionPassOnMark(readTurnOrigin(facts), facts.sessionKey), facts.sessionKey);
   }
   const ctx = {
     agentId: "main",
-    sessionKey: facts?.sessionKey ?? "agent:main:main",
+    sessionKey,
     workspaceDir: directory,
     sandboxed: false,
     ...(runId ? { runId } : {}),
@@ -94,30 +92,35 @@ function registered(name: string, facts: Facts | null): Built {
     } catch {
       continue;
     }
-    if (built && typeof built === "object" && (built as Built).name === name) {
-      return built as Built;
+    if (built && typeof built === "object" && (built as AnyTool).name === name) {
+      const wrapped = wrapToolWithBeforeToolCallHook(built as AnyTool, {
+        agentId: "main",
+        sessionKey,
+        ...(runId ? { runId } : {}),
+        enforceOutsideTurnGate: true,
+      });
+      return toToolDefinitions([wrapped])[0]!;
     }
   }
   throw new Error(`${name} is not registered as a core tool`);
 }
 
-/** What the call answered. A call the gate let through is not run to the end: its action is one no tool has. */
+/** What dispatch answered. A call the gate let through is not run to the end: its action is one no tool has. */
 async function answer(name: string, facts: Facts | null): Promise<Record<string, unknown> | undefined> {
-  const tool = registered(name, facts);
-  let result: unknown;
-  try {
-    result = await tool.execute("call-1", { action: "zz-no-such-action" });
-  } catch {
-    return undefined;
-  }
-  const typed = result as { details?: Record<string, unknown> } & Record<string, unknown>;
-  return typed?.details ?? typed;
+  const def = registeredForDispatch(name, facts);
+  const result = (await def.execute("call-1", { action: "zz-no-such-action" }, undefined, undefined, undefined)) as {
+    details?: Record<string, unknown>;
+  };
+  return result?.details;
 }
 
-/** The outside-turn refusal's words, when the gate refused the call. */
-async function refused(name: string, facts: Facts | null): Promise<string | undefined> {
+/** The outside-turn refusal's words, when the dispatch gate refused the call. */
+async function refused(name: string, facts: Facts | null): Promise<{ code?: unknown; message?: unknown } | undefined> {
   const details = await answer(name, facts);
-  return details?.error === "outside_turn" ? String(details.message) : undefined;
+  if (details?.code === OUTSIDE_TURN_ERROR_CODE) {
+    return { code: details.code, message: details.error };
+  }
+  return undefined;
 }
 
 const OPERATOR_STAMP = { origin: "operator" } as const;
@@ -138,8 +141,6 @@ const REFUSED: Record<string, Facts | null> = {
     messageProvider: "telegram",
     senderIsOwner: false,
   },
-  // `cron/isolated-agent/run.ts:840-841`: a job with no maker stamp runs as "cron", its own, which is outside. Its run
-  // still holds the owner flag (`:878`), which is why the owner-only list let it through.
   "a scheduled job whose maker is unknown": {
     sessionKey: "agent:main:cron:job-unknown",
     trigger: "cron",
@@ -152,7 +153,6 @@ const REFUSED: Record<string, Facts | null> = {
       origin: "cron",
     } as InputProvenance,
   },
-  // `gateway/server/hooks.ts:152`: a webhook runs as a job with the owner flag, stamped "hook".
   "a webhook's run": {
     sessionKey: "agent:main:hook:inbound-1",
     trigger: "cron",
@@ -165,7 +165,7 @@ const REFUSED: Record<string, Facts | null> = {
       origin: "hook",
     } as InputProvenance,
   },
-  "a call with no run (the HTTP /tools/invoke route)": null,
+  "an unowned call with no run": null,
 };
 
 const KEPT: Record<string, Facts> = {
@@ -211,15 +211,15 @@ const KEPT: Record<string, Facts> = {
   },
 };
 
-describe("the operator's setup tools, operator_channel_config and cli_mirror refuse a turn from outside", () => {
+describe("dispatch gate refuses outside turns on setup, channel-config, host and notes tools", () => {
   for (const [label, facts] of Object.entries(REFUSED)) {
-    for (const name of TOOLS) {
+    for (const name of [...TOOLS, "operator_notes"] as const) {
       it(`${name}: refused for ${label}`, async () => {
-        const message = await refused(name, facts);
-        expect(message).toBeDefined();
-        expect(message).toContain(OUTSIDE_TURN_WHO);
-        expect(message).toContain(`so it cannot use ${name}`);
-        expect(message).toContain("Nothing was done.");
+        const verdict = await refused(name, facts);
+        expect(verdict).toEqual({
+          code: OUTSIDE_TURN_ERROR_CODE,
+          message: OUTSIDE_TURN_REFUSAL_MESSAGE,
+        });
       });
     }
   }
@@ -227,12 +227,23 @@ describe("the operator's setup tools, operator_channel_config and cli_mirror ref
   it("refuses the operator's own message in a contact's chat, whose turn holds the contact's words", async () => {
     const runId = "run-outside-operator-in-contact-chat";
     holdRunTurnOrigin(runId, { origin: "operator", passedOn: false, sessionRefused: true });
-    const { refuseOutsideTurns } = await import("./inside-turn.js");
     const inner = vi.fn(async () => ({ content: [], details: { status: "ok" } }));
-    const execute = inner as (id: string, params: Record<string, unknown>) => Promise<unknown>;
-    const tool = refuseOutsideTurns({ name: "providers", execute }, runId);
-    const result = (await tool.execute("c", {})) as { details?: { error?: unknown } };
-    expect(result.details?.error).toBe("outside_turn");
+    const wrapped = wrapToolWithBeforeToolCallHook(
+      {
+        name: "providers",
+        label: "providers",
+        description: "",
+        parameters: {},
+        execute: inner,
+      } as unknown as AnyTool,
+      { agentId: "main", sessionKey: "agent:main:telegram:default:direct:4455", runId },
+    );
+    const def = toToolDefinitions([wrapped])[0]!;
+    const result = (await def.execute("c", {}, undefined, undefined, undefined)) as {
+      details?: { code?: unknown; error?: unknown };
+    };
+    expect(result.details?.code).toBe(OUTSIDE_TURN_ERROR_CODE);
+    expect(result.details?.error).toBe(OUTSIDE_TURN_REFUSAL_MESSAGE);
     expect(inner).not.toHaveBeenCalled();
   });
 });
@@ -244,32 +255,5 @@ describe("main's own work keeps them", () => {
         expect(await refused(name, facts)).toBeUndefined();
       });
     }
-  }
-});
-
-/**
- * operator_notes keeps its own gate, the one notification_modes has (`operator/card-tool-access.ts`): a contact's, a
- * group's, another instance's or a hook's turn is refused. Unlike the tools above it lets a job of unknown maker and
- * a run with no origin read and write the card (the lead's call for tonight).
- */
-describe("operator_notes refuses a contact's, a group's and a hook's turn", () => {
-  const card = async (facts: Facts | null) => {
-    const details = await answer("operator_notes", facts);
-    return details?.error === "access_denied" ? String(details.message) : undefined;
-  };
-  for (const label of [
-    "a channel contact's DM in its own chat",
-    "a channel contact's DM on a main whose DMs share the main chat (dmScope main)",
-    "a group member's message",
-    "a webhook's run",
-  ]) {
-    it(`refused for ${label}`, async () => {
-      expect(await card(REFUSED[label] ?? null)).toMatch(/^The operator's notes are not available on an outside turn/);
-    });
-  }
-  for (const [label, facts] of Object.entries(KEPT)) {
-    it(`kept for ${label}`, async () => {
-      expect(await card(facts)).toBeUndefined();
-    });
   }
 });
