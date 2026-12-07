@@ -55,7 +55,8 @@ describe("the platform's transcription key on a hosted install (T-1207)", () => 
   });
 
   it("still reads another catalogue provider's key as not installed when its extension is missing", () => {
-    const anthropic = { type: "api_key", provider: "anthropic", key: "x" } as unknown as AuthProfileCredential; // secret-scan-ok: unit-test dummy
+    // secret-scan-ok: unit-test dummy
+    const anthropic = { type: "api_key", provider: "anthropic", key: "x" } as unknown as AuthProfileCredential;
     expect(isCredentialExtensionInstalled(anthropic, { isExtensionInstalled: () => false })).toBe(false);
     // Only the platform's API key: a Player One Voice sign-in is no shape the platform writes.
     const signIn = { type: "oauth", provider: PLAYER_ONE_VOICE_PROVIDER_ID } as unknown as AuthProfileCredential;
@@ -67,7 +68,7 @@ describe("the platform's transcription key on a hosted install (T-1207)", () => 
     expect(order).toEqual([PLATFORM]);
   });
 
-  it("hands a recorded voice note and chunked dictation the platform key, as the media runner asks for it", async () => {
+  it("hands a voice note and chunked dictation the platform key, as the media runner asks", async () => {
     const store = hostedStore();
     // What `resolveMediaConnection` asks for a row the Transcription list chose by itself.
     const use = {
