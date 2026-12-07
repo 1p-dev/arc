@@ -43,12 +43,9 @@ import { hasConfiguredModelFallbacks } from "../agent-scope.js";
 import {
   type AccountPreferenceSource,
   type AccountSelection,
-  formatUsageCooldownMessage,
   isProfileInCooldown,
   isProfileInUsageCooldown,
   isProfileModelInCooldown,
-  listActiveUsageCooldowns,
-  listReconnectNeededAccounts,
   markAuthProfileGood,
   markAuthProfileUsed,
   resolveAuthProfileOrderForUse,
@@ -66,6 +63,7 @@ import {
   type AuthProfileCredentialUpdate,
 } from "../auth-profiles/runtime-credential-updates.js";
 import { loadAuthProfileStoreForRuntime, resolveAuthProfileStoreIdentityForProfile } from "../auth-profiles/store.js";
+import { describeUnavailableAccounts } from "../auth-profiles/unavailable-accounts.js";
 import { isVirtualAccountCredential, virtualProfilesNotServingModel } from "../auth-profiles/virtual-account-fields.js";
 import { MINIMUM_COMPACTION_SAVINGS_TOKENS } from "../compaction-boundaries.js";
 import { noteIdleTurnEnded, noteIdleTurnQueued } from "../compaction-idle-turns.js";
@@ -150,6 +148,7 @@ import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
 import { withSessionPassOnMark } from "../tools/policy/inside-session.js";
 import { holdRunTurnOrigin, readTurnOrigin } from "../turn-origin.js";
 import { turnEntryFactsOfRun } from "../turn-use-context-of-run.js";
+import { runInTurnUseScope } from "../turn-use-scope.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "../usage.js";
 import { redactRunIdentifier, resolveRunWorkspaceDir } from "../workspace-run.js";
 import { buildEmbeddedCompactionRuntimeContext } from "./compaction-runtime-context.js";
@@ -549,6 +548,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   // Only under the one limit: "lanes" is the older order, unchanged.
   const operator = isTurnLimitOperatorFirst() && isOperatorRun(params, turnOrigin);
   const releaseTurnOrigin = holdRunTurnOrigin(params.runId, turnOrigin, params.sessionKey, turnContext);
+  // The run's turn travels to every key asked for in it (agents/turn-use-scope.ts): entered as the global lane calls
+  // the task, since a lane runs its tasks from its own drain and would drop a scope set before enqueueing.
+  const enqueueGlobalInTurn: typeof enqueueGlobal = (task, opts) =>
+    enqueueGlobal(() => runInTurnUseScope(turnContext, task), opts);
   // The operator's own words, for a tool that checks an agent was told to choose a model (agents/agent-model-choice.ts).
   const releaseOperatorText = holdRunOperatorText(params.runId, operatorTextOfRun(params));
   // A run that cannot start at once in a lane says so (queued-runs.ts): its
@@ -569,7 +572,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   // can say so; the lane fires this only when the turn cannot start at once.
   const result = await enqueueSession(
     async () => {
-      const queuedResult = await enqueueGlobal(
+      const queuedResult = await enqueueGlobalInTurn(
         withTurnSlot(
           turnClass
             ? {
@@ -1149,11 +1152,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 ) {
                   return `OAuth session for ${provider} can no longer be refreshed on any account. Reconnect this provider's accounts.`;
                 }
-                const usageMessage = formatUsageCooldownMessage({
+                const usageMessage = describeUnavailableAccounts({
+                  store: authStore,
+                  profileIds: candidateIds,
                   providerLabel: providerDisplayName(provider),
-                  cooldowns: listActiveUsageCooldowns(authStore, candidateIds),
-                  reconnectNeeded: listReconnectNeededAccounts(authStore, candidateIds),
-                });
+                  modelId,
+                }).message;
                 if (!usageMessage) {
                   return generic;
                 }

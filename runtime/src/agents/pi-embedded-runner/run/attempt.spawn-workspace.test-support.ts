@@ -27,6 +27,7 @@ const hoisted = vi.hoisted(() => {
   const subscribeEmbeddedPiSessionMock = vi.fn();
   const acquireSessionWriteLockMock = vi.fn();
   const repairSessionFileIfNeededMock = vi.fn<(params: unknown) => Promise<void>>(async () => {});
+  const refreshAndPersistSessionFileRepairWatermarkMock = vi.fn<(sessionFile: string) => Promise<void>>(async () => {});
   const resolveBootstrapContextForRunMock = vi.fn<() => Promise<BootstrapContext>>(async () => ({
     bootstrapFiles: [],
     contextFiles: [],
@@ -56,6 +57,7 @@ const hoisted = vi.hoisted(() => {
     subscribeEmbeddedPiSessionMock,
     acquireSessionWriteLockMock,
     repairSessionFileIfNeededMock,
+    refreshAndPersistSessionFileRepairWatermarkMock,
     resolveBootstrapContextForRunMock,
     getGlobalHookRunnerMock,
     initializeGlobalHookRunnerMock,
@@ -177,6 +179,8 @@ vi.mock("../google.js", () => ({
 
 vi.mock("../../session-file-repair.js", () => ({
   repairSessionFileIfNeeded: (params: unknown) => hoisted.repairSessionFileIfNeededMock(params),
+  refreshAndPersistSessionFileRepairWatermark: (sessionFile: string) =>
+    hoisted.refreshAndPersistSessionFileRepairWatermarkMock(sessionFile),
 }));
 
 vi.mock("../session-manager-cache.js", () => ({
@@ -527,6 +531,7 @@ export function resetEmbeddedAttemptHarness(
     release: async () => {},
   });
   hoisted.repairSessionFileIfNeededMock.mockReset().mockResolvedValue(undefined);
+  hoisted.refreshAndPersistSessionFileRepairWatermarkMock.mockReset().mockResolvedValue(undefined);
   hoisted.resolveBootstrapContextForRunMock.mockReset().mockResolvedValue({
     bootstrapFiles: [],
     contextFiles: [],

@@ -7,6 +7,7 @@ import {
 } from "../../agents/agent-scope.js";
 import { resolveModelRefFromString } from "../../agents/model-selection.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
+import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
 import { DEFAULT_AGENT_WORKSPACE_DIR, ensureAgentWorkspace } from "../../agents/workspace.js";
 import { resolveChannelModelOverride } from "../../channels/model-overrides.js";
 import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
@@ -24,6 +25,7 @@ import { handleInlineActions } from "./get-reply-inline-actions.js";
 import { runPreparedReply } from "./get-reply-run.js";
 import { finalizeInboundContext } from "./inbound-context.js";
 import { importInboundMedia } from "./inbound-media-attachments.js";
+import { inboundTurnUseContext, withInboundTurnUseScope } from "./inbound-turn-use.js";
 import { transcribeInboundVoiceNotes } from "./inbound-voice-notes.js";
 import { emitPreAgentMessageHooks } from "./message-preprocess-hooks.js";
 import { initSessionState, resolveSessionStateKey } from "./session.js";
@@ -204,13 +206,16 @@ async function replyToAcceptedMessage(
   const finalized = finalizeInboundContext(ctx);
 
   if (!isFastTestEnv) {
-    await applyMediaUnderstandingIfNeeded({
-      ctx: finalized,
-      cfg,
-      agentDir,
-      activeModel: { provider, model },
-      inboundTurn: true,
-    });
+    // Before the run, so outside its turn scope: the message's own turn judges the accounts that read its media (T-1207).
+    await withInboundTurnUseScope({ ctx: finalized, cfg, trigger: opts?.isSentry ? "heartbeat" : "user" }, () =>
+      applyMediaUnderstandingIfNeeded({
+        ctx: finalized,
+        cfg,
+        agentDir,
+        activeModel: { provider, model },
+        inboundTurn: true,
+      }),
+    );
     await applyLinkUnderstandingIfNeeded({
       ctx: finalized,
       cfg,
@@ -230,13 +235,17 @@ async function replyToAcceptedMessage(
     sessionKey: inboundSessionKey,
     workspaceDir,
   });
-  const inboundAttachments = await transcribeInboundVoiceNotes({
-    ctx: finalized,
-    cfg,
-    agentId,
-    sessionKey: inboundSessionKey,
-    imported: importedMedia,
-  });
+  const inboundAttachments = await withInboundTurnUseScope(
+    { ctx: finalized, cfg, sessionKey: inboundSessionKey, trigger: opts?.isSentry ? "heartbeat" : "user" },
+    () =>
+      transcribeInboundVoiceNotes({
+        ctx: finalized,
+        cfg,
+        agentId,
+        sessionKey: inboundSessionKey,
+        imported: importedMedia,
+      }),
+  );
   emitPreAgentMessageHooks({
     ctx: finalized,
     cfg,
@@ -322,52 +331,68 @@ async function replyToAcceptedMessage(
 
   // A chat on a messaging channel asks Auto as a web chat does, once its
   // route is settled and before its pin is read (channel-auto.ts).
-  await askAutoForChannelTurn({
-    cfg,
-    agentId,
-    agentDir,
-    sessionEntry,
-    sessionStore,
-    sessionKey,
-    storePath,
-    route,
-    routingContext,
-    prompt: triggerBodyNormalized,
-    arrivedOn: finalized.Provider,
-    provenanceKind: finalized.InputProvenance?.kind,
-    ...(opts?.abortSignal ? { signal: opts.abortSignal } : {}),
-    runNamesModel: hasResolvedSentryModelOverride || channelModelApplied,
-    automated: opts?.isSentry === true,
-  });
-
-  const directiveResult = await resolveReplyDirectives({
+  // Auto's ask, the message's commands and inline actions run before the run: its turn, read once the session is
+  // settled, judges the accounts they use (T-1207).
+  const preRunTurn = inboundTurnUseContext({
     ctx: finalized,
     cfg,
-    agentId,
-    agentDir,
-    workspaceDir,
-    agentCfg,
-    sessionCtx,
-    sessionEntry,
-    sessionStore,
     sessionKey,
-    storePath,
-    sessionScope,
-    groupResolution,
-    isGroup,
-    triggerBodyNormalized,
-    commandAuthorized,
-    defaultProvider,
-    defaultModel,
-    aliasIndex,
-    route,
-    provider,
-    model,
-    hasResolvedSentryModelOverride,
-    typing,
-    opts: resolvedOpts,
-    skillFilter: mergedSkillFilter,
+    sessionCtx,
+    trigger: opts?.isSentry ? "heartbeat" : "user",
   });
+  // The same turn for a reply that has no run (a command's, an inline action's): what the dispatch speaks it by. A run
+  // that starts later reports its own read over this one.
+  opts?.onTurnUseContext?.(preRunTurn);
+  await runInTurnUseScope(preRunTurn, () =>
+    askAutoForChannelTurn({
+      cfg,
+      agentId,
+      agentDir,
+      sessionEntry,
+      sessionStore,
+      sessionKey,
+      storePath,
+      route,
+      routingContext,
+      prompt: triggerBodyNormalized,
+      arrivedOn: finalized.Provider,
+      provenanceKind: finalized.InputProvenance?.kind,
+      ...(opts?.abortSignal ? { signal: opts.abortSignal } : {}),
+      runNamesModel: hasResolvedSentryModelOverride || channelModelApplied,
+      automated: opts?.isSentry === true,
+    }),
+  );
+
+  const directiveResult = await runInTurnUseScope(preRunTurn, () =>
+    resolveReplyDirectives({
+      ctx: finalized,
+      cfg,
+      agentId,
+      agentDir,
+      workspaceDir,
+      agentCfg,
+      sessionCtx,
+      sessionEntry,
+      sessionStore,
+      sessionKey,
+      storePath,
+      sessionScope,
+      groupResolution,
+      isGroup,
+      triggerBodyNormalized,
+      commandAuthorized,
+      defaultProvider,
+      defaultModel,
+      aliasIndex,
+      route,
+      provider,
+      model,
+      hasResolvedSentryModelOverride,
+      typing,
+      opts: resolvedOpts,
+      skillFilter: mergedSkillFilter,
+    }),
+  );
   if (directiveResult.kind === "reply") {
     return directiveResult.reply;
   }
@@ -403,46 +428,48 @@ async function replyToAcceptedMessage(
   provider = resolvedProvider;
   model = resolvedModel;
 
-  const inlineActionResult = await handleInlineActions({
-    ctx,
-    sessionCtx,
-    cfg,
-    agentId,
-    agentDir,
-    sessionEntry,
-    previousSessionEntry,
-    sessionStore,
-    sessionKey,
-    storePath,
-    sessionScope,
-    workspaceDir,
-    isGroup,
-    opts: resolvedOpts,
-    typing,
-    allowTextCommands,
-    inlineStatusRequested,
-    command,
-    skillCommands,
-    directives,
-    cleanedBody,
-    elevatedEnabled,
-    elevatedAllowed,
-    elevatedFailures,
-    defaultActivation: () => defaultActivation,
-    resolvedThinkLevel,
-    resolvedVerboseLevel,
-    resolvedReasoningLevel,
-    resolvedElevatedLevel,
-    blockReplyChunking,
-    resolvedBlockStreamingBreak,
-    resolveDefaultThinkingLevel: modelState.resolveDefaultThinkingLevel,
-    provider,
-    model,
-    contextTokens,
-    directiveAck,
-    abortedLastRun,
-    skillFilter: mergedSkillFilter,
-  });
+  const inlineActionResult = await runInTurnUseScope(preRunTurn, () =>
+    handleInlineActions({
+      ctx,
+      sessionCtx,
+      cfg,
+      agentId,
+      agentDir,
+      sessionEntry,
+      previousSessionEntry,
+      sessionStore,
+      sessionKey,
+      storePath,
+      sessionScope,
+      workspaceDir,
+      isGroup,
+      opts: resolvedOpts,
+      typing,
+      allowTextCommands,
+      inlineStatusRequested,
+      command,
+      skillCommands,
+      directives,
+      cleanedBody,
+      elevatedEnabled,
+      elevatedAllowed,
+      elevatedFailures,
+      defaultActivation: () => defaultActivation,
+      resolvedThinkLevel,
+      resolvedVerboseLevel,
+      resolvedReasoningLevel,
+      resolvedElevatedLevel,
+      blockReplyChunking,
+      resolvedBlockStreamingBreak,
+      resolveDefaultThinkingLevel: modelState.resolveDefaultThinkingLevel,
+      provider,
+      model,
+      contextTokens,
+      directiveAck,
+      abortedLastRun,
+      skillFilter: mergedSkillFilter,
+    }),
+  );
   if (inlineActionResult.kind === "reply") {
     return inlineActionResult.reply;
   }

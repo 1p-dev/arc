@@ -510,6 +510,7 @@ export function ProviderDetailModal({
                         unattended={accountUses?.unattended}
                         others={accountUses?.others}
                         othersCanBill={lines.some((line) => billingCanCost(line.phrase))}
+                        othersKinds={(effectiveUses ?? []).map((row) => row.kind)}
                         busyKind={settingAccountUseKind}
                         disabled={extensionNotInstalled}
                         onSetUse={

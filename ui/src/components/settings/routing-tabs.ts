@@ -6,7 +6,7 @@
  * - Effort (`/admin/routing/effort`)
  * - Profiles (`/admin/routing/profiles`)
  * - Other Uses (`/admin/routing/other/...`) with clean sub-tabs for Images, Vision & PDFs,
- *   Voice & Audio (Speech, Transcription, Calls, Health), Decisions, Web Search, and Embeddings.
+ *   Voice & Audio (Speech, Transcription, Calls, Health), Decisions, Web Search, and Memory search.
  *
  * Every tab and sub-tab has a real URL so deep links, browser Back, and all 19 legacy
  * redirects (`ui/src/lib/legacy-routes.ts`) land on the exact right surface.
@@ -47,7 +47,7 @@ export const ROUTING_TOP_TABS = [
     label: "Other Uses",
     path: "/admin/routing/other/images",
     description:
-      "Model order for every non-chat job: Images, Vision & PDFs, Voice & Audio, Decisions, Web Search, and Embeddings.",
+      "Model order for every non-chat job: Images, Vision & PDFs, Voice & Audio, Decisions, Web Search, and Memory search.",
     prompt:
       "Explain how Other Uses routing works for images, vision, PDFs, voice, decisions, web search, and embeddings, and how the three availability tiers decide what runs.",
   },
@@ -103,10 +103,9 @@ export const OTHER_USES_TABS = [
   },
   {
     key: "embeddings",
-    label: "Embeddings",
+    label: "Memory search",
     path: "/admin/routing/other/embeddings",
-    description:
-      "The models that turn text into embeddings for meaning search and the embeddings tool, in the order they are tried.",
+    description: "Turns text into numbers so memory can find things by meaning.",
     prompt:
       "Explain embedding models: what an embedding model does, how my connected models compare, and what changing the first one affects.",
   },

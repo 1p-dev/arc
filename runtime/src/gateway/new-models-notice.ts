@@ -35,8 +35,11 @@ import { type CatalogueModel, catalogueModelsByProvider } from "./new-models-cat
  * only grows, so a catalogue in hand that is older than one seen (a cache
  * cleared, an older image) names nothing, and a model seen once is never new
  * again. The first check on an instance records what is there and names
- * nothing. It runs after the boot settles and after each catalogue refresh
- * that changes the catalogue, one at a time, and never throws.
+ * nothing, and so does a check of the revision already seen: a model that
+ * shows up without a new revision (a code change in how rows are read) is
+ * recorded quietly, so the next revision, whatever it brings, never names it.
+ * It runs after the boot settles and after each catalogue refresh that
+ * changes the catalogue, one at a time, and never throws.
  */
 
 export const NEW_MODELS_DEDUPE_KEY = "models:new-on-automatic-accounts";
@@ -89,26 +92,33 @@ export function decideNewModels(inputs: {
   automaticKinds: (provider: string) => AutomaticKinds;
 }): NewModelsDecision {
   const { record, revision, catalogue } = inputs;
-  if (record && revision <= record.revision) {
+  if (record && revision < record.revision) {
     return { announce: [] };
   }
+  // The revision already checked: whatever shows up now is recorded quietly.
+  const quiet = !record || revision === record.revision;
   const known: Record<string, string[]> = { ...record?.known };
   const announce: NewAutomaticModel[] = [];
+  let grew = false;
   for (const [provider, models] of catalogue) {
     const seen = new Set(known[provider] ?? []);
-    const automatic = record ? inputs.automaticKinds(provider) : new Map<RoutingKind, BillingPhrase>();
+    const automatic = quiet ? new Map<RoutingKind, BillingPhrase>() : inputs.automaticKinds(provider);
     for (const model of models) {
       if (seen.has(model.id)) {
         continue;
       }
       seen.add(model.id);
+      grew = true;
       const kinds = model.kinds.filter((kind) => automatic.has(kind));
       const billing = kinds.length > 0 ? automatic.get(kinds[0]) : undefined;
-      if (record && billing) {
+      if (billing) {
         announce.push({ provider, id: model.id, name: model.name, kinds, billing });
       }
     }
     known[provider] = [...seen].toSorted();
+  }
+  if (record && revision === record.revision) {
+    return grew ? { record: { ...record, known }, announce: [] } : { announce: [] };
   }
   return {
     record: { version: 1, revision, known, ...(record?.requestId ? { requestId: record.requestId } : {}) },

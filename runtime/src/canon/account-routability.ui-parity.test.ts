@@ -9,7 +9,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { ROUTING_KIND_LABELS, ROUTING_KINDS } from "./routing-kinds.js";
+import { ACCOUNT_USE_KINDS, outsideLossWords, ROUTING_KIND_LABELS, ROUTING_KINDS } from "./routing-kinds.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const uiModule = path.resolve(here, "..", "..", "..", "ui", "src", "lib", "provider-kinds.ts");
@@ -18,6 +18,7 @@ type UiModule = {
   ROUTING_KINDS: readonly string[];
   ROUTING_KIND_LABELS: Record<string, string>;
   ROUTING_KIND_PAGES: Record<string, string>;
+  outsideLossWords: (kinds: readonly string[]) => string | undefined;
 };
 
 describe("routing kinds, runtime and UI", () => {
@@ -28,5 +29,16 @@ describe("routing kinds, runtime and UI", () => {
     for (const kind of ROUTING_KINDS) {
       expect(ui.ROUTING_KIND_PAGES[kind], kind).toMatch(/^\/admin\//);
     }
+  });
+
+  it("name what an outsider loses with the same words", async () => {
+    const ui = (await import(/* @vite-ignore */ uiModule)) as UiModule;
+    // The UI is given account uses only (the Used for rows); the runtime folds a call's kinds into Live calls.
+    for (const kinds of [[], ["web-search"], [...ACCOUNT_USE_KINDS].toReversed(), ["chat", "nope"]]) {
+      expect(ui.outsideLossWords(kinds), kinds.join(",")).toBe(outsideLossWords(kinds));
+    }
+    expect(outsideLossWords(["realtime", "call-listening", "spoken-replies", "embedding"])).toBe(
+      "spoken replies, live calls or memory search",
+    );
   });
 });

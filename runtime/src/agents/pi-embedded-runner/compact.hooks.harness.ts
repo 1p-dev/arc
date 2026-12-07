@@ -411,6 +411,7 @@ export async function loadCompactHooksHarness(): Promise<{
 
   vi.doMock("../session-file-repair.js", () => ({
     repairSessionFileIfNeeded: vi.fn(async () => {}),
+    refreshAndPersistSessionFileRepairWatermark: vi.fn(async () => {}),
   }));
 
   vi.doMock("../session-write-lock.js", () => ({
