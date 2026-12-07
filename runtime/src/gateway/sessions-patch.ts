@@ -19,6 +19,7 @@ import {
   resolveSubagentConfiguredModelSelection,
 } from "../agents/model-selection.js";
 import { normalizeProviderIdForAuth } from "../agents/provider-id.js";
+import { accountListsModel } from "../agents/providers/router-account-lists.js";
 import {
   checkCrossPayerPoolAccess,
   resolveActivePoolForContext,
@@ -752,7 +753,11 @@ export async function applySessionsPatchToStore(params: {
         ) {
           return invalid(`unknown account: ${namedAccount}`);
         }
-        if (!virtualAccountServesModel(namedCred, resolved.ref.model)) {
+        if (
+          !virtualAccountServesModel(namedCred, resolved.ref.model) ||
+          // A per-key router's account serves only what its own key lists.
+          accountListsModel(namedAccount, resolved.ref.model) === false
+        ) {
           return invalid(
             `account "${namedAccount}" does not serve model "${resolved.ref.provider}/${resolved.ref.model}"`,
           );

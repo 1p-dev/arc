@@ -313,6 +313,12 @@ export const CENSUS: readonly CensusEntry[] = [
   pathOwner(
     "keepTarget",
     "state",
+    "router-model-lists.json",
+    "Each account's last model list from a router that lists per key; the target's discovery reads its own accounts' lists.",
+  ),
+  pathOwner(
+    "keepTarget",
+    "state",
     "routable-keys-notice.json",
     "The accounts this instance's routable-keys notice already asked the operator to place; the target asks about its own.",
   ),

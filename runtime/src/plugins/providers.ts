@@ -1675,7 +1675,8 @@ export type ProviderRouterCapability =
   | "wireBaseUrls"
   | "enrichDiscoveredModels"
   | "probeRouterCapabilities"
-  | "describeUpstreams";
+  | "describeUpstreams"
+  | "perKeyModels";
 
 export type RouterPluginScope = {
   /** All plugin ids owning `provider` that may carry the requested router hook. */
