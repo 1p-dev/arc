@@ -126,7 +126,9 @@ describe("resolveApiKeyForProvider for a turn from outside", () => {
       turnContext: { outside: false, unattended: true },
     });
     await expect(operators).rejects.toMatchObject({ code: "not_for_unattended" });
-    await expect(operators).rejects.toThrow(/^.+ is not used for unattended work\. Turn it on in its account window\.$/);
+    await expect(operators).rejects.toThrow(
+      /^.+ is not used for unattended work\. Turn it on in its account window\.$/,
+    );
     await expect(operators).rejects.not.toThrow(/^This isn't/);
     const unknown = resolveApiKeyForProvider({
       provider: "anthropic",

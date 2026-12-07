@@ -31,7 +31,9 @@ type Call = { key: string; line: number; args: number };
 function sourceFiles(): string[] {
   return execFileSync("git", ["ls-files", "src", "extensions"], { cwd: RUNTIME, encoding: "utf8" })
     .split("\n")
-    .filter((file) => /\.(ts|mts|tsx)$/.test(file) && !/\.test\.|\.test-|test-helpers|test-support|\.d\.ts$/.test(file));
+    .filter(
+      (file) => /\.(ts|mts|tsx)$/.test(file) && !/\.test\.|\.test-|test-helpers|test-support|\.d\.ts$/.test(file),
+    );
 }
 
 function calls(): Call[] {

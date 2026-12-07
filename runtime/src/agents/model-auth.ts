@@ -498,13 +498,16 @@ export async function resolveApiKeyForProvider(params: {
       turnContext,
     );
     if (turnRefused) {
-      throw new FailoverError(accountUseRefusalMessage(store, turnRefused.profileId, turnRefused.refusal, turnContext), {
-        reason: "no_usable_account",
-        code: turnRefused.refusal,
-        provider,
-        profileId: turnRefused.profileId,
-        ...(params.modelId ? { model: params.modelId } : {}),
-      });
+      throw new FailoverError(
+        accountUseRefusalMessage(store, turnRefused.profileId, turnRefused.refusal, turnContext),
+        {
+          reason: "no_usable_account",
+          code: turnRefused.refusal,
+          provider,
+          profileId: turnRefused.profileId,
+          ...(params.modelId ? { model: params.modelId } : {}),
+        },
+      );
     }
   }
   const nonServing =
