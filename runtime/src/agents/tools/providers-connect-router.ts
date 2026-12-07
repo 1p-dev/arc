@@ -31,6 +31,7 @@ import {
   readRouterPanelMeta,
 } from "../../gateway/router-panel/config.js";
 import { linkRouterManagementKey } from "../../gateway/router-panel/link.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   type RouterManagementKeyCheck,
   type RouterVaultReadResult,
@@ -42,12 +43,14 @@ import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import { generateVaultSecretValue } from "../../vault/generate.js";
 import {
   discardProviderVaultCredential,
+  findRouterMintedClientKeyRef,
   readRouterMintedClientKey,
   replaceRouterMintedClientKey,
   routerMintedClientKeyExists,
   type StoredProviderVaultCredential,
   storeRouterMintedClientKey,
 } from "../../vault/provider-credentials.js";
+import type { HostAppRouterConnectCode, HostAppRouterConnectResult, HostAppVaultRef } from "../../plugins/host-apps-bridge.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
 import type { RouterNamingResult } from "../auth-profiles/adapter-naming.js";
 import { deleteAuthProfile } from "../auth-profiles/profiles.js";
@@ -70,6 +73,8 @@ import {
 import { type AccountUsedFor, connectedUsesNote, readUsedFor } from "./providers-used-for.js";
 
 export const CONNECT_ROUTER_CONFIRM_KIND = "providers:connect-router";
+
+const log = createSubsystemLogger("agents/providers-connect-router");
 
 const SANDBOXED = "providers action=connect_router is not available to a sandboxed session.";
 
@@ -366,6 +371,47 @@ export async function executeConnectRouter(
     });
   }
 
+  return await mintAndConnectRouter({
+    provider,
+    label,
+    endpoint,
+    routerRoot,
+    host,
+    projectId,
+    managementItem: validated.item,
+    hadExistingProvider: existing !== undefined,
+    alreadyThere,
+    actor: { requestedBy: ctx.agentId, by: `agent:${ctx.agentId}` },
+    recordConfirmed: verdict.recordConfirmed,
+    deps,
+    getProvider,
+  });
+}
+
+/**
+ * Everything `connect_router` does once it may go ahead (its confirm answered, or the operator's own call): mint the
+ * key, store it bound to this endpoint, add it to the router, connect, prove it live, link the management key and name
+ * the accounts. Shared by the agent tool and `connectRouterAsOperator` (T-992c9b4b8aec): one copy of the steps and of
+ * their undo.
+ */
+async function mintAndConnectRouter(params: {
+  provider: string;
+  label: string;
+  endpoint: string;
+  routerRoot: string;
+  host: string;
+  projectId: string | undefined;
+  managementItem: { id: string; name: string };
+  hadExistingProvider: boolean;
+  alreadyThere: boolean;
+  /** `requestedBy` for `providers.connect`, and `by` for the link and the naming run. */
+  actor: { requestedBy: string; by: string };
+  recordConfirmed: () => void;
+  deps: ConnectRouterDeps;
+  getProvider: (id: string) => ProviderRecord | undefined;
+}): Promise<Result> {
+  const { provider, label, endpoint, routerRoot, host, projectId, alreadyThere, actor, deps, getProvider } = params;
+  const validated = { item: params.managementItem };
   const clientKey = (deps.makeKey ?? (() => generateVaultSecretValue({ length: 48, format: "hex" })))();
   let stored: StoredProviderVaultCredential;
   try {
@@ -409,7 +455,7 @@ export async function executeConnectRouter(
       provider: { id: provider, type: provider, baseUrl: endpoint, api: "openai-completions", discovery: true },
       credentialRef: stored.ref,
       ...(label !== "default" ? { profileLabel: label } : {}),
-      requestedBy: ctx.agentId,
+      requestedBy: actor.requestedBy,
       // Every use that can bill stays off until the operator confirms the last step of adding it.
       holdBillingUses: true,
     });
@@ -437,7 +483,7 @@ export async function executeConnectRouter(
     const rollbackProblem = await (deps.rollbackConnect ?? rollbackConnectThroughRuntime)({
       provider,
       profileId,
-      hadExistingProvider: existing !== undefined,
+      hadExistingProvider: params.hadExistingProvider,
     });
     const removed = await (deps.removeKey ?? removeRouterClientKey)(routerParams);
     const left = await discard(stored.ref);
@@ -455,7 +501,7 @@ export async function executeConnectRouter(
     return err("client_key_not_live", `Nothing was connected: ${verified.message}. ${cleanup}`);
   }
   // The account is connected and live: whatever happens to the management-key link, the confirm stands and is recorded.
-  verdict.recordConfirmed();
+  params.recordConfirmed();
   const record = getProvider(provider);
   let linkProblem: string | undefined;
   if (!record) {
@@ -466,7 +512,7 @@ export async function executeConnectRouter(
         record,
         vaultItemId: validated.item.id,
         ...(!alreadyThere ? { grantNamingConsent: true } : {}),
-        by: `agent:${ctx.agentId}`,
+        by: actor.by,
       });
     } catch (error) {
       linkProblem = error instanceof Error ? error.message : String(error);
@@ -479,7 +525,7 @@ export async function executeConnectRouter(
   const naming =
     linkProblem || alreadyThere
       ? undefined
-      : await (deps.nameAccounts ?? nameThroughRuntime)(provider, { by: `agent:${ctx.agentId}` }).catch(
+      : await (deps.nameAccounts ?? nameThroughRuntime)(provider, { by: actor.by }).catch(
           (error: unknown): RouterNamingResult => ({
             ok: false,
             code: "write_failed",
@@ -678,6 +724,143 @@ async function rotateExistingRouterClientKey(params: {
     clientKey: { ref: updated.ref, boundTo: endpoint },
     ...(usedFor ? { usedFor: usedFor.rows, stepOpen: usedFor.stepOpen } : {}),
     note: `Rotated: Arc replaced the client key for ${profileId} on the router at ${host} and updated its Vault item in place (keeping places, order, and billing intact). That key goes only to ${endpoint}; nobody, you included, holds or sees it. ${linkedLine} ${connectedUsesNote(usedFor)}`,
+  };
+}
+
+export type ConnectRouterAsOperatorDeps = ConnectRouterDeps & {
+  findMintedKeyRef?: (provider: string, label: string) => Promise<HostAppVaultRef | undefined>;
+  /** The one audit line for a connect with no confirm (no key in it). */
+  audit?: (line: string) => void;
+};
+
+const OPERATOR_CONNECT_CODES: ReadonlySet<string> = new Set<HostAppRouterConnectCode>([
+  "invalid_params",
+  "not_router",
+  "router_elsewhere",
+  "refused",
+  "vault_unavailable",
+  "router_refused",
+  "connect_failed",
+  "client_key_not_live",
+]);
+
+function operatorRefusal(code: string, message: string): HostAppRouterConnectResult {
+  return {
+    ok: false,
+    code: (OPERATOR_CONNECT_CODES.has(code) ? code : "refused") as HostAppRouterConnectCode,
+    message,
+  };
+}
+
+/**
+ * `connectRouterAsOperator` (T-992c9b4b8aec): the operator's own `connect_router`, called by an operator extension for
+ * a router it set up (the hosted router). The same checks and the same steps as the agent tool, through
+ * `mintAndConnectRouter`, with no confirm: the customer's tick is the consent (Arc lead, 7 Dec 2026, 13:04). The
+ * management key is checked as the operator's own link is (`operator-link`), since no chat project is involved.
+ * Account `cliproxy:default`, provider `cliproxy`. Already connected to this router with a key Arc made and this
+ * management key linked: nothing changes (`alreadyConnected`). It never moves a row and never rotates.
+ * The caller's operator check is the bridge's (`gateway/host-apps-operator.ts`); `pluginId` is trusted here.
+ */
+export async function executeConnectRouterAsOperator(
+  pluginId: string,
+  params: { baseUrl?: unknown; managementKeyRef?: unknown },
+  deps: ConnectRouterAsOperatorDeps = {},
+): Promise<HostAppRouterConnectResult> {
+  const provider = "cliproxy";
+  const label = "default";
+  const managementItemId = vaultItemIdOf(params?.managementKeyRef);
+  const rawBaseUrl = typeof params?.baseUrl === "string" ? params.baseUrl.trim() : "";
+  if (!managementItemId || !rawBaseUrl) {
+    return operatorRefusal("invalid_params", "baseUrl and managementKeyRef are required.");
+  }
+  const endpoint = /[?#]/u.test(rawBaseUrl) ? undefined : normalizeCliProxyBaseUrl(rawBaseUrl);
+  const routerRoot = normalizeRouterUpstreamRootUrl(endpoint);
+  const writeRoot = routerManagementWriteRoot(routerRoot);
+  if (!endpoint || !routerRoot || !writeRoot) {
+    return operatorRefusal(
+      "invalid_params",
+      "baseUrl must be an https:// router address (or http:// to this computer) with no credentials, query or fragment.",
+    );
+  }
+  const getProvider = deps.getProvider ?? getProviderDefault;
+  const existing = getProvider(provider);
+  if (existing && !isCliProxyProviderRecord(existing)) {
+    return operatorRefusal("not_router", `"${provider}" is connected, but not as a CLIProxyAPI router.`);
+  }
+  const existingRoot = existing ? normalizeRouterUpstreamRootUrl(existing.baseUrl) : undefined;
+  if (existing && existingRoot !== routerRoot) {
+    return operatorRefusal(
+      "router_elsewhere",
+      `${provider} is already connected to the router at ${existingRoot ? new URL(existingRoot).host : "another address"}; nothing was changed.`,
+    );
+  }
+  const validated = await (deps.validate ?? ((id, check) => validateRouterManagementKeyVaultItem(id, {}, check)))(
+    managementItemId,
+    { mode: "operator-link" },
+  );
+  if (!validated.ok) {
+    return operatorRefusal(
+      validated.code === "locked" || validated.code === "unavailable" ? "vault_unavailable" : "refused",
+      validated.message,
+    );
+  }
+  const hasMintedKey = await (deps.mintedKeyExists ?? routerMintedClientKeyExists)(provider, label);
+  const linkedHere =
+    existing !== undefined && readRouterPanelMeta(existing.meta)?.managementKeyVaultItemId === validated.item.id;
+  if (hasMintedKey && linkedHere) {
+    const ref = await (deps.findMintedKeyRef ?? findRouterMintedClientKeyRef)(provider, label);
+    if (ref) {
+      return {
+        ok: true,
+        provider,
+        profileId: `${provider}:${label}`,
+        baseUrl: endpoint,
+        clientKeyRef: ref,
+        managementKeyLinked: true,
+        alreadyConnected: true,
+      };
+    }
+  }
+  if (hasMintedKey) {
+    return operatorRefusal(
+      "refused",
+      `Arc already made a client key for ${provider}:${label}, but the connection is not complete; disconnect ${provider} first to make a new one.`,
+    );
+  }
+  const by = `operator-extension:${pluginId}`;
+  const result = await mintAndConnectRouter({
+    provider,
+    label,
+    endpoint,
+    routerRoot,
+    host: writeRoot.host,
+    projectId: undefined,
+    managementItem: validated.item,
+    hadExistingProvider: existing !== undefined,
+    alreadyThere: false,
+    actor: { requestedBy: by, by },
+    recordConfirmed: () =>
+      (deps.audit ?? ((line) => log.info(line)))(
+        `evt=router-operator-connect plugin=${pluginId} host=${writeRoot.host} provider=${provider}`,
+      ),
+    deps,
+    getProvider,
+  });
+  if (result.status !== "ok") {
+    return operatorRefusal(
+      typeof result.error === "string" ? result.error : "refused",
+      typeof result.message === "string" ? result.message : "connect failed",
+    );
+  }
+  const clientKey = result.clientKey as { ref: HostAppVaultRef } | undefined;
+  return {
+    ok: true,
+    provider,
+    profileId: typeof result.profile === "string" ? result.profile : `${provider}:${label}`,
+    baseUrl: endpoint,
+    clientKeyRef: clientKey?.ref as HostAppVaultRef,
+    managementKeyLinked: result.managementKeyLinked === true,
+    alreadyConnected: false,
   };
 }
 

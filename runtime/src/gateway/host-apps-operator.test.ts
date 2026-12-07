@@ -1,0 +1,249 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PlayerOneConfig } from "../config/config.js";
+
+// Operator-only host-apps calls (T-992c9b4b8aec): every call checks at call time that its caller is the `api` the
+// plugin registry built for an operator extension. An ordinary plugin's api, or an object built by hand, is refused
+// `operator_only`, and nothing behind the call runs. One guard test per call, through the SDK and the bridge directly.
+
+const calls = vi.hoisted(() => ({ list: [] as string[] }));
+
+vi.mock("../agents/tools/host-site.js", () => ({
+  ensureOperatorHostApp: async (pluginId: string, spec: { id: string }) => {
+    calls.list.push(`ensure ${pluginId} ${spec.id}`);
+    return { ok: true, id: spec.id, created: true, changed: false };
+  },
+  removeOperatorHostApp: async (pluginId: string, id: string) => {
+    calls.list.push(`remove ${pluginId} ${id}`);
+    return { ok: true, removed: true };
+  },
+}));
+vi.mock("../agents/tools/providers-connect-router.js", () => ({
+  executeConnectRouterAsOperator: async (pluginId: string) => {
+    calls.list.push(`connect ${pluginId}`);
+    return { ok: false, code: "refused", message: "test" };
+  },
+}));
+vi.mock("../vault/operator-secrets.js", () => ({
+  generateOperatorSecret: async (pluginId: string) => {
+    calls.list.push(`generate ${pluginId}`);
+    return { ok: true, created: false, ref: { source: "vault", provider: "player-one", id: "item-1" } };
+  },
+  deleteOperatorSecret: async (pluginId: string) => {
+    calls.list.push(`delete-secret ${pluginId}`);
+    return { ok: true, removed: false };
+  },
+}));
+vi.mock("./server-methods/providers.js", () => ({
+  removeProviderAfterGates: async () => {
+    calls.list.push("remove-provider");
+    return { ok: true, removedProfiles: [], removedVaultItems: [], vaultCleanupPending: false };
+  },
+}));
+vi.mock("./server-methods/disconnect-references.js", () => ({
+  disconnectGate: async () => {
+    calls.list.push("gate");
+    return { go: true };
+  },
+}));
+vi.mock("../agents/providers/store.js", () => ({
+  getProvider: (id: string) => {
+    calls.list.push(`get-provider ${id}`);
+    return { id, type: "cliproxy", baseUrl: "http://127.0.0.1:8317/v1", enabled: true, discovery: true, position: 0 };
+  },
+}));
+
+const { createHostAppsOperatorBridge, disconnectRouterAsOperatorFor } = await import("./host-apps-operator.js");
+const { getHostAppsOperatorBridge, registerHostAppsOperatorBridge } = await import("../plugins/host-apps-bridge.js");
+const sdk = await import("../plugin-sdk/host-apps.js");
+const { createPluginRegistry } = await import("../plugins/registry.js");
+type PluginRecord = import("../plugins/registry.js").PluginRecord;
+type PluginRuntime = import("../plugins/runtime/types.js").PluginRuntime;
+
+function record(overrides: Partial<PluginRecord>): PluginRecord {
+  return {
+    id: "player-one-cloud",
+    name: "Player One Cloud",
+    source: "/etc/1p/extensions/player-one-cloud/index.mjs",
+    rootDir: "/etc/1p/extensions/player-one-cloud",
+    origin: "config",
+    enabled: true,
+    status: "loaded",
+    toolNames: [],
+    hookNames: [],
+    channelIds: [],
+    providerIds: [],
+    speechProviderIds: [],
+    mediaUnderstandingProviderIds: [],
+    imageGenerationProviderIds: [],
+    webSearchProviderIds: [],
+    gatewayMethods: [],
+    cliCommands: [],
+    services: [],
+    commands: [],
+    httpRoutes: 0,
+    hookCount: 0,
+    configSchema: true,
+    ...overrides,
+  };
+}
+
+function apis() {
+  const { createApi } = createPluginRegistry({
+    logger: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
+    runtime: {} as PluginRuntime,
+    suppressGlobalCommands: true,
+  });
+  const config = {} as PlayerOneConfig;
+  return {
+    operator: createApi(record({ operatorExtension: true }), { config }),
+    // An ordinary plugin, even one that names itself after the operator extension.
+    ordinary: createApi(record({ origin: "workspace", operatorExtension: undefined }), { config }),
+    // An object built by hand to look like the operator extension's api.
+    forged: { id: "player-one-cloud", name: "Player One Cloud", operatorExtension: true },
+  };
+}
+
+const REF = { source: "vault", provider: "player-one", id: "item-1" } as const;
+const SPEC = { id: "cliproxyapi", argv: ["/etc/1p/tools/cliproxyapi/cli-proxy-api"], cwd: "/data/state/services/x" };
+
+type Seam = { name: string; viaSdk: (api: object) => Promise<{ ok: boolean }>; ran: string };
+
+const SEAMS: Seam[] = [
+  { name: "ensureHostApp", viaSdk: (api) => sdk.ensureHostApp(api, SPEC), ran: "ensure player-one-cloud cliproxyapi" },
+  { name: "removeHostApp", viaSdk: (api) => sdk.removeHostApp(api, "cliproxyapi"), ran: "remove player-one-cloud cliproxyapi" },
+  {
+    name: "connectRouterAsOperator",
+    viaSdk: (api) => sdk.connectRouterAsOperator(api, { baseUrl: "http://127.0.0.1:8317", managementKeyRef: REF }),
+    ran: "connect player-one-cloud",
+  },
+  { name: "disconnectRouterAsOperator", viaSdk: (api) => sdk.disconnectRouterAsOperator(api), ran: "remove-provider" },
+  {
+    name: "generateOperatorSecret",
+    viaSdk: (api) => sdk.generateOperatorSecret(api, { name: "cliproxy-management-key", sourceId: "cliproxy-management-key" }),
+    ran: "generate player-one-cloud",
+  },
+  { name: "deleteOperatorSecret", viaSdk: (api) => sdk.deleteOperatorSecret(api, REF), ran: "delete-secret player-one-cloud" },
+];
+
+function viaBridge(name: string, api: unknown): Promise<{ ok: boolean }> {
+  const bridge = getHostAppsOperatorBridge();
+  if (!bridge) {
+    throw new Error("bridge not registered");
+  }
+  switch (name) {
+    case "ensureHostApp":
+      return bridge.ensureHostApp(api, SPEC);
+    case "removeHostApp":
+      return bridge.removeHostApp(api, "cliproxyapi");
+    case "connectRouterAsOperator":
+      return bridge.connectRouterAsOperator(api, { baseUrl: "http://127.0.0.1:8317", managementKeyRef: REF });
+    case "disconnectRouterAsOperator":
+      return bridge.disconnectRouterAsOperator(api);
+    case "generateOperatorSecret":
+      return bridge.generateOperatorSecret(api, { name: "k", sourceId: "k" });
+    default:
+      return bridge.deleteOperatorSecret(api, REF);
+  }
+}
+
+beforeEach(() => {
+  calls.list = [];
+  registerHostAppsOperatorBridge(createHostAppsOperatorBridge());
+});
+
+afterEach(() => {
+  registerHostAppsOperatorBridge(null);
+});
+
+describe("operator-only host-apps calls refuse anything but an operator extension's api", () => {
+  for (const seam of SEAMS) {
+    it(`${seam.name}: an ordinary plugin and a hand-built api are refused, and nothing behind it runs`, async () => {
+      const { operator, ordinary, forged } = apis();
+      for (const caller of [ordinary, forged, null, undefined, "player-one-cloud"] as unknown[]) {
+        expect(await seam.viaSdk(caller as object)).toEqual({
+          ok: false,
+          code: "operator_only",
+          message: "Only an operator extension may make this call, with its own plugin api.",
+        });
+        expect(await viaBridge(seam.name, caller)).toMatchObject({ ok: false, code: "operator_only" });
+      }
+      expect(calls.list).toEqual([]);
+
+      // The operator extension's own api goes through, named by its plugin id.
+      await seam.viaSdk(operator);
+      expect(calls.list).toContain(seam.ran);
+    });
+  }
+
+  it("answers unavailable, without throwing, before the gateway installed the bridge", async () => {
+    registerHostAppsOperatorBridge(null);
+    const { operator } = apis();
+    for (const seam of SEAMS) {
+      expect(await seam.viaSdk(operator)).toMatchObject({ ok: false, code: "unavailable" });
+    }
+    expect(calls.list).toEqual([]);
+  });
+});
+
+describe("disconnectRouterAsOperator", () => {
+  const ROW = { id: "cliproxy", type: "cliproxy", baseUrl: "http://127.0.0.1:8317/v1", enabled: true, discovery: true, position: 0 };
+
+  it("acknowledges the references list it has just read, then runs providers.delete's removal", async () => {
+    const gates: unknown[] = [];
+    const answer = await disconnectRouterAsOperatorFor("player-one-cloud", undefined, {
+      getProvider: () => ROW,
+      disconnectGate: async (_from, acknowledged) => {
+        gates.push(acknowledged);
+        return acknowledged === "fp-1"
+          ? { go: true }
+          : { go: false, payload: { error: "references_left", message: "", check: { fingerprint: "fp-1" } } as never };
+      },
+      removeProvider: async (id) => {
+        calls.list.push(`remove-provider ${id}`);
+        return {
+          ok: true,
+          removedProfiles: ["cliproxy:default", "anthropic:via:cliproxy:a1"],
+          removedVaultItems: ["minted-1"],
+          vaultCleanupPending: false,
+          routerClientKeyLeftovers: [{ label: "default", message: "the router could not be reached" }],
+        };
+      },
+    });
+    expect(gates).toEqual([undefined, "fp-1"]);
+    expect(calls.list).toEqual(["remove-provider cliproxy"]);
+    expect(answer).toEqual({
+      ok: true,
+      removed: true,
+      removedProfiles: ["cliproxy:default", "anthropic:via:cliproxy:a1"],
+      removedVaultItems: ["minted-1"],
+      vaultCleanupPending: false,
+      routerClientKeyLeftovers: [{ label: "default", message: "the router could not be reached" }],
+    });
+  });
+
+  it("is idempotent when there is no row, and refuses a row that is not a router", async () => {
+    const removeProvider = vi.fn();
+    expect(
+      await disconnectRouterAsOperatorFor("player-one-cloud", "cliproxy", { getProvider: () => undefined, removeProvider }),
+    ).toEqual({ ok: true, removed: false, removedProfiles: [], removedVaultItems: [], vaultCleanupPending: false });
+    expect(
+      await disconnectRouterAsOperatorFor("player-one-cloud", "openai", {
+        getProvider: () => ({ ...ROW, id: "openai", type: "openai", baseUrl: "https://api.openai.com/v1" }),
+        removeProvider,
+      }),
+    ).toMatchObject({ ok: false, code: "not_router" });
+    expect(removeProvider).not.toHaveBeenCalled();
+  });
+
+  it("removes nothing when the references change between its read and its acknowledgement", async () => {
+    const removeProvider = vi.fn();
+    const answer = await disconnectRouterAsOperatorFor("player-one-cloud", undefined, {
+      getProvider: () => ROW,
+      disconnectGate: async () =>
+        ({ go: false, payload: { error: "references_left", message: "", check: { fingerprint: `fp-${Math.random()}` } } }) as never,
+      removeProvider,
+    });
+    expect(answer).toMatchObject({ ok: false, code: "unavailable" });
+    expect(removeProvider).not.toHaveBeenCalled();
+  });
+});

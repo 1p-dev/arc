@@ -14,7 +14,7 @@ vi.mock("../confirm/record.js", () => ({
 }));
 
 const { clearConfirmTokensForTest } = await import("../confirm/tokens.js");
-const { executeConnectRouter } = await import("./providers-connect-router.js");
+const { executeConnectRouter, executeConnectRouterAsOperator } = await import("./providers-connect-router.js");
 const { verifyRouterConnectionThroughTurnPath } = await import("./providers-connect-router.verify.js");
 type ConnectRouterDeps = NonNullable<Parameters<typeof executeConnectRouter>[2]>;
 const { addRouterClientKey } = await import("../../gateway/router-panel/client-key.js");
@@ -906,5 +906,138 @@ describe("providers connect_router", () => {
     expect(answer).toMatchObject({ status: "error", error: "vault_replace_failed" });
     expect(String(answer.message)).toContain("rotate again to repair the account");
     expect(String(answer.message)).toContain("remove the extra client key in CLIProxyAPI's panel");
+  });
+});
+
+// connectRouterAsOperator (T-992c9b4b8aec): an operator extension's connect for the hosted router. The same steps as
+// connect_router after its confirm (one shared core), with no confirm, the operator's own management-key check, and
+// idempotent when it is already connected there.
+describe("connectRouterAsOperator", () => {
+  const OP_CALL = { baseUrl: "https://router.example.test", managementKeyRef: CALL.managementKey };
+
+  beforeEach(() => {
+    clearConfirmTokensForTest();
+    recorded.calls = [];
+  });
+
+  function strip(request: Record<string, unknown>): Record<string, unknown> {
+    const { requestedBy: _by, ...rest } = request;
+    return rest;
+  }
+
+  it("gives the same row, minted key and link as connect_router, with no confirm", async () => {
+    const agent = harness();
+    const agentDone = await confirmed(agent.deps);
+    expect(agentDone).toMatchObject({ status: "ok" });
+
+    const op = harness();
+    const audits: string[] = [];
+    const opDone = await executeConnectRouterAsOperator("player-one-cloud", OP_CALL, {
+      ...op.deps,
+      audit: (line) => audits.push(line),
+    });
+    expect(opDone).toEqual({
+      ok: true,
+      provider: "cliproxy",
+      profileId: "cliproxy:default",
+      baseUrl: ENDPOINT,
+      clientKeyRef: MINTED_REF,
+      managementKeyLinked: true,
+      alreadyConnected: false,
+    });
+    // The same steps in the same order: store, add to the router, connect, prove live, link with naming consent.
+    expect(op.log.map((line) => line.replace("operator-extension:player-one-cloud", "BY"))).toEqual(
+      agent.log.map((line) => line.replace("agent:main", "BY")),
+    );
+    expect(op.log).toContain("link mgmt-1 operator-extension:player-one-cloud consent");
+    // The same connection request (a CLIProxyAPI row at this endpoint, the minted key's ref, billing held).
+    expect(op.connects.map(strip)).toEqual(agent.connects.map(strip));
+    expect(op.connects[0]).toMatchObject({ requestedBy: "operator-extension:player-one-cloud", holdBillingUses: true });
+    // The same minted key: bound to this endpoint. The operator's has no chat project; the agent's belongs to its chat's.
+    expect(op.stores).toEqual([{ ...agent.stores[0], projectId: undefined }]);
+    expect(op.stores[0]).toMatchObject({ provider: "cliproxy", label: "default", boundEndpoint: ENDPOINT });
+    expect(op.namings).toEqual(["cliproxy operator-extension:player-one-cloud"]);
+    // No confirm, and the management key is checked as the operator's own link is.
+    expect(op.checks).toEqual([{ mode: "operator-link" }]);
+    expect(recorded.calls).toHaveLength(1); // the agent's confirm only
+    expect(audits).toEqual(["evt=router-operator-connect plugin=player-one-cloud host=router.example.test provider=cliproxy"]);
+    // No key value in the result or the audit line.
+    expect(JSON.stringify(opDone)).not.toContain(FAKE_CLIENT);
+    expect(audits.join("\n")).not.toContain(FAKE_CLIENT);
+  });
+
+  it("changes nothing when it is already connected there with a key Arc made and this management key", async () => {
+    const op = harness({
+      minted: true,
+      record: {
+        id: "cliproxy",
+        type: "cliproxy",
+        baseUrl: ENDPOINT,
+        enabled: true,
+        discovery: true,
+        position: 0,
+        meta: { routerPanel: { managementKeyVaultItemId: "mgmt-1" } },
+      },
+    });
+    const answer = await executeConnectRouterAsOperator("player-one-cloud", OP_CALL, {
+      ...op.deps,
+      findMintedKeyRef: async () => MINTED_REF,
+    });
+    expect(answer).toEqual({
+      ok: true,
+      provider: "cliproxy",
+      profileId: "cliproxy:default",
+      baseUrl: ENDPOINT,
+      clientKeyRef: MINTED_REF,
+      managementKeyLinked: true,
+      alreadyConnected: true,
+    });
+    expect(op.log).toEqual([]);
+  });
+
+  it("never moves a row at another address, and never makes a second key", async () => {
+    const elsewhere = harness({
+      record: {
+        id: "cliproxy",
+        type: "cliproxy",
+        baseUrl: "https://other-router.example.test/v1",
+        enabled: true,
+        discovery: true,
+        position: 0,
+      },
+    });
+    const moved = await executeConnectRouterAsOperator("player-one-cloud", OP_CALL, elsewhere.deps);
+    expect(moved).toMatchObject({ ok: false, code: "router_elsewhere" });
+    expect(elsewhere.log).toEqual([]);
+
+    const half = harness({ minted: true });
+    const again = await executeConnectRouterAsOperator("player-one-cloud", OP_CALL, half.deps);
+    expect(again).toMatchObject({ ok: false, code: "refused" });
+    expect(half.log).toEqual([]);
+  });
+
+  it("undoes the key when the router refuses it, and answers with the agent tool's code", async () => {
+    const op = harness({ addOk: false });
+    const answer = await executeConnectRouterAsOperator("player-one-cloud", OP_CALL, op.deps);
+    expect(answer).toMatchObject({ ok: false, code: "router_refused" });
+    expect(op.log).toEqual(["store", "add https://router.example.test true mgmt-1", "discard"]);
+    expect(JSON.stringify(answer)).not.toContain(FAKE_CLIENT);
+  });
+
+  it("refuses bad input before anything is read", async () => {
+    const op = harness();
+    expect(await executeConnectRouterAsOperator("player-one-cloud", { baseUrl: "" }, op.deps)).toMatchObject({
+      ok: false,
+      code: "invalid_params",
+    });
+    expect(
+      await executeConnectRouterAsOperator(
+        "player-one-cloud",
+        { ...OP_CALL, baseUrl: "https://router.example.test/?x=1" },
+        op.deps,
+      ),
+    ).toMatchObject({ ok: false, code: "invalid_params" });
+    expect(op.checks).toEqual([]);
+    expect(op.log).toEqual([]);
   });
 });

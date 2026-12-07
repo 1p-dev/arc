@@ -59,8 +59,11 @@ import { openFileWithinRoot } from "../../infra/fs-safe.js";
 import { isPathInside } from "../../infra/path-guards.js";
 import { createPlayerOneAdminClientFromEnv } from "../../platform/player-one-admin/client.js";
 import type {
+  HostAppEnsureResult,
+  HostAppEnsureSpec,
   HostAppLaunchOptions,
   HostAppMountSummary,
+  HostAppRemoveResult,
   HostAppReconcileOptions,
   HostAppRuntimeInfo,
 } from "../../plugins/host-apps-bridge.js";
@@ -117,6 +120,11 @@ interface SiteMount {
   ownerSessionKey?: string;
   /** agentId of the owning agent (logged for audit). */
   ownerAgentId?: string;
+  /**
+   * The operator extension (plugin id) that made this app through `ensureHostApp` (T-992c9b4b8aec). Such a row has no
+   * workspace, so the `hosting` tool's workspace check refuses every agent action on it; only its extension removes it.
+   */
+  operatorOwner?: string;
 
   // ── Permanent-hosting extension ──────────────────────────────────────────
   // A mount with no `kind` was written by pre-feature code -> treat as
@@ -1325,6 +1333,150 @@ export async function launchHostApp(
     void rebindAppUrlBestEffort(m, createPlayerOneAdminClientFromEnv());
   }
   return launched;
+}
+
+const OPERATOR_HOST_APP_ID_RE = /^[a-z][a-z0-9-]{1,62}$/;
+
+function invalidEnsureSpec(spec: HostAppEnsureSpec, stateDir: string): string | undefined {
+  if (!spec || typeof spec !== "object") {
+    return "spec is required";
+  }
+  if (typeof spec.id !== "string" || !OPERATOR_HOST_APP_ID_RE.test(spec.id)) {
+    return "id must match /^[a-z][a-z0-9-]{1,62}$/";
+  }
+  if (
+    !Array.isArray(spec.argv) ||
+    spec.argv.length === 0 ||
+    spec.argv.some((part) => typeof part !== "string" || part.length === 0)
+  ) {
+    return "argv must be a non-empty array of non-empty strings";
+  }
+  if (!path.isAbsolute(spec.argv[0])) {
+    return "argv[0] must be an absolute path";
+  }
+  if (typeof spec.cwd !== "string" || !path.isAbsolute(spec.cwd) || !isPathInside(stateDir, path.resolve(spec.cwd))) {
+    return "cwd must be an absolute path inside the gateway's state directory";
+  }
+  if (spec.port !== undefined && (!Number.isInteger(spec.port) || spec.port <= 0 || spec.port > 65535)) {
+    return "port must be an integer from 1 to 65535, or left out for a background service";
+  }
+  if (spec.env !== undefined) {
+    if (!spec.env || typeof spec.env !== "object" || Array.isArray(spec.env)) {
+      return "env must be an object of strings";
+    }
+    if (Object.values(spec.env).some((value) => typeof value !== "string")) {
+      return "env must be an object of strings";
+    }
+  }
+  if (spec.name !== undefined && typeof spec.name !== "string") {
+    return "name must be a string";
+  }
+  if (spec.autostart !== undefined && typeof spec.autostart !== "boolean") {
+    return "autostart must be a boolean";
+  }
+  return undefined;
+}
+
+function sameAppSpec(a: AppSpec, b: AppSpec): boolean {
+  return (
+    JSON.stringify([a.argv, a.cwd ?? null, a.port ?? null, a.env ?? null, a.autostart]) ===
+    JSON.stringify([b.argv, b.cwd ?? null, b.port ?? null, b.env ?? null, b.autostart])
+  );
+}
+
+/**
+ * Register (or update in place) a permanent app an operator extension owns (T-992c9b4b8aec). Registers only: the boot
+ * autostart, or `launchHostApp`, starts it. The caller's operator check is the bridge's (`host-apps-operator.ts`).
+ */
+export async function ensureOperatorHostApp(ownerPluginId: string, spec: HostAppEnsureSpec): Promise<HostAppEnsureResult> {
+  const stateDir = g().__hostSiteStateDir;
+  if (!stateDir) {
+    return { ok: false, code: "unavailable", message: "host-site is not initialised yet" };
+  }
+  const invalid = invalidEnsureSpec(spec, stateDir);
+  if (invalid) {
+    return { ok: false, code: "invalid_params", message: invalid };
+  }
+  const name = spec.name?.trim() || undefined;
+  const wanted: AppSpec = {
+    argv: [...spec.argv],
+    cwd: path.resolve(spec.cwd),
+    ...(spec.port !== undefined ? { port: spec.port } : {}),
+    ...(spec.env && Object.keys(spec.env).length > 0 ? { env: { ...spec.env } } : {}),
+    autostart: spec.autostart ?? true,
+    respawn: { ...DEFAULT_RESPAWN_POLICY },
+  };
+  const map = await loadMounts();
+  const existing = map.get(spec.id);
+  if (existing) {
+    if (existing.operatorOwner !== ownerPluginId || existing.kind !== "app" || !existing.app) {
+      return {
+        ok: false,
+        code: "id_taken",
+        message: `A hosted app or site with id ${spec.id} exists that this extension did not make.`,
+      };
+    }
+    if (sameAppSpec(existing.app, wanted) && existing.name === name) {
+      return { ok: true, id: spec.id, created: false, changed: false };
+    }
+    // Keep what the runtime manages on the row (url binding, respawn counters); replace only the declared spec.
+    existing.app = {
+      ...wanted,
+      respawn: existing.app.respawn ?? wanted.respawn,
+      ...(existing.app.urlBinding ? { urlBinding: existing.app.urlBinding } : {}),
+    };
+    existing.name = name;
+    await persistMounts(map);
+    return { ok: true, id: spec.id, created: false, changed: true };
+  }
+  map.set(spec.id, {
+    id: spec.id,
+    workspaceId: "",
+    dirPath: "",
+    ...(name ? { name } : {}),
+    createdAt: Date.now(),
+    kind: "app",
+    permanent: true,
+    operatorOwner: ownerPluginId,
+    // No appState: `stopped` would keep the boot autostart from launching it (`shouldAutostart`).
+    app: wanted,
+  });
+  await persistMounts(map);
+  return { ok: true, id: spec.id, created: true, changed: false };
+}
+
+/** Stop, then remove, an app this operator extension made (T-992c9b4b8aec). No such row: `removed: false`. */
+export async function removeOperatorHostApp(ownerPluginId: string, id: string): Promise<HostAppRemoveResult> {
+  if (!g().__hostSiteStateDir) {
+    return { ok: false, code: "unavailable", message: "host-site is not initialised yet" };
+  }
+  if (typeof id !== "string" || !OPERATOR_HOST_APP_ID_RE.test(id)) {
+    return { ok: false, code: "invalid_params", message: "id must match /^[a-z][a-z0-9-]{1,62}$/" };
+  }
+  const map = await loadMounts();
+  const existing = map.get(id);
+  if (!existing) {
+    return { ok: true, removed: false };
+  }
+  if (existing.operatorOwner !== ownerPluginId) {
+    return { ok: false, code: "not_owner", message: `The hosted app ${id} was not made by this extension.` };
+  }
+  if (existing.kind === "app") {
+    const stopped = await stopApp(id, supervisorDeps());
+    if (stopped && "error" in stopped && stopped.error) {
+      return {
+        ok: false,
+        code: "stop_failed",
+        message: `Could not stop ${id} (${stopped.error}); its row is kept so the live process is not orphaned.`,
+      };
+    }
+  }
+  const fresh = await loadMounts();
+  const had = fresh.delete(id);
+  if (had) {
+    await persistMounts(fresh);
+  }
+  return { ok: true, removed: had };
 }
 
 /** Live in-memory runtime state for a managed app (sub-millisecond, no I/O). */
