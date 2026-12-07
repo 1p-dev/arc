@@ -9,6 +9,15 @@ tags: [arc, coding, code, repository, worktree, branch, pull-request, review, ch
 
 > **Experimental: arcs are not in production use yet.**
 
+## Time comes first
+People wait on everything you do, so treat their time as precious. These are guidelines, not rules: use your judgement and keep it simple.
+- Before a slow step (a full test run, a build, a deploy, a review), batch what will need it soon and run it once.
+- Run steps that don't depend on each other side by side, not one after another.
+- When a slow step fails, fix the causes you can already see before running it again, rather than one fix per run.
+- Ask: if ten of these were waiting, would I do them one by one?
+- Give times as the clock time a person will wait, and say so at once when one slips.
+- If batching or waiting would cost more than it saves, don't.
+
 This adds what code needs to the role skills; it changes none of them. A coding worker is usually a harness (such as Claude Code or Codex), kept long on one area of a repository. `coding-best-practices` is how any coder works; this is only what an arc adds.
 
 ## For the lead
