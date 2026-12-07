@@ -67,3 +67,33 @@ export function inferListeningProvider(
     passedOver: listed.passedOver,
   };
 }
+
+export interface DictationListeningCandidate {
+  provider: string;
+  model: string;
+  allowed: boolean;
+}
+
+/**
+ * Ordered live listening candidates from Listening on calls for live composer
+ * dictation. Lives in `src/voice/resolver/` so every voice path reads and logs
+ * the Listening on calls list through the single resolver.
+ */
+export function resolveDictationListeningCandidates(
+  connected: readonly string[],
+  cfg: PlayerOneConfig | undefined,
+  order: () => KindOrder = () => callListeningKindOrder({ cfg, connected }),
+): DictationListeningCandidate[] {
+  const listed = order();
+  logKindRouteDecision("call-listening", listed);
+  const candidates: DictationListeningCandidate[] = [];
+  for (const row of listed.candidates) {
+    const model = row.key.slice(row.provider.length + 1);
+    if (!model) {
+      continue;
+    }
+    const allowed = listed.routable.some((state) => state.row.key === row.key && state.decidedBy === "allowed");
+    candidates.push({ provider: row.provider, model, allowed });
+  }
+  return candidates;
+}

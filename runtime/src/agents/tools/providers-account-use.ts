@@ -16,6 +16,7 @@ import {
 } from "../../canon/account-use.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { TurnOrigin } from "../../sessions/message-origin.js";
+import { isRouterConnectionAccount, ROUTER_CONNECTION_NO_SWITCH } from "../auth-profiles/account-use-refusal.js";
 import { accountUse, writeAccountUse } from "../auth-profiles/account-use.js";
 import { loadAuthProfileStore } from "../auth-profiles/store.js";
 import {
@@ -130,6 +131,9 @@ export async function executeAccountUse(
   const store = deps.read();
   if (!store.profiles[profileId]) {
     return err("unknown_account", `No account "${profileId}". Use action=list to see the account ids.`);
+  }
+  if (isRouterConnectionAccount(store, profileId)) {
+    return err("no_switch", `${profileId}: ${ROUTER_CONNECTION_NO_SWITCH}.`);
   }
   const state = accountUse(store, profileId, use);
   if (!state) {

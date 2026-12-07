@@ -104,6 +104,12 @@ export type RowRoutability =
        * the operator allows the account for the kind ("Needs your OK"). Absent for a plain kept-out account.
        */
       needsOk?: true;
+      /**
+       * Every account that could serve the row is off in Arc (switched off in its account window, Use in Arc,
+       * T-1206): the row serves nothing, picked or not, and no allowed model lifts it. A surface says so
+       * (`not_used_in_arc`) rather than "used only when you pick them". Absent for an account kept out by its place.
+       */
+      notUsedInArc?: true;
     }
   | {
       routable: false;
@@ -120,7 +126,8 @@ export type NotRoutableDropReason = "account_not_routable" | "model_not_routable
  * May Player One pick this row by itself, for this kind? `accountReason` is the
  * account level's answer for the row's provider and kind (absent: routable),
  * `accountCanBill` whether the accounts that keep it out can add to a bill
- * (absent: read as they can), `allowedModels` and `blockedModels` the
+ * (absent: read as they can), `accountNotUsedInArc` whether they are all off in
+ * Arc (the verdict then says `notUsedInArc`, and nothing lifts it), `allowedModels` and `blockedModels` the
  * operator's switches for the kind, as `provider/model` keys (a kind whose rows
  * are not models keys them as its resolver does). Off is the caller's, before
  * this: a model switched "off" for the kind never reaches it.
@@ -130,11 +137,14 @@ export function resolveRowRoutability(params: {
   modelKey: string;
   accountReason?: NotRoutableReason;
   accountCanBill?: boolean;
+  /** With `accountReason`: every account that keeps the row out is off in Arc, which nothing lifts. */
+  accountNotUsedInArc?: boolean;
   allowedModels?: ReadonlySet<string>;
   blockedModels?: ReadonlySet<string>;
 }): RowRoutability {
   const allowed = params.allowedModels?.has(params.modelKey) === true;
-  if (allowed && (!params.accountReason || params.accountCanBill === false)) {
+  const notUsedInArc = Boolean(params.accountReason) && params.accountNotUsedInArc === true;
+  if (allowed && (!params.accountReason || (params.accountCanBill === false && !notUsedInArc))) {
     return { routable: true, decidedBy: "allowed" };
   }
   if (params.accountReason) {
@@ -144,7 +154,7 @@ export function resolveRowRoutability(params: {
       decidedBy: "account",
       reason: params.accountReason,
       drop: "account_not_routable",
-      ...(allowed ? { needsOk: true as const } : {}),
+      ...(notUsedInArc ? { notUsedInArc: true as const } : allowed ? { needsOk: true as const } : {}),
     };
   }
   if (params.blockedModels?.has(params.modelKey)) {
@@ -157,6 +167,17 @@ export function resolveRowRoutability(params: {
     };
   }
   return { routable: true, decidedBy: "nothing" };
+}
+
+/**
+ * The reason a kept-out row is passed over, as the router's drops and the walk's trace carry it: an account off in Arc
+ * is `not_used_in_arc` (it serves nothing, picked or not), never `account_not_routable` ("used only when you pick
+ * them"), which would tell the operator the opposite of the truth.
+ */
+export function rowDropReason(
+  verdict: Exclude<RowRoutability, { routable: true }>,
+): NotRoutableDropReason | "not_used_in_arc" {
+  return verdict.level === "account" && verdict.notUsedInArc ? "not_used_in_arc" : verdict.drop;
 }
 
 /** Why an allowed row is held for the operator's OK, in a sentence a log, a tool and Simulate print. */

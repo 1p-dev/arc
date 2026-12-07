@@ -47,12 +47,16 @@ export function VoiceMessagesSettings({
       </p>
       <VoiceOptionsBody
         layout="rows"
+        composerMicMode={settings.composerMicMode}
+        onComposerMicModeChange={(composerMicMode) => update({ composerMicMode })}
         hideSpeakBack={!speakBackHere}
         speakBackEnabled={speakBack.enabled}
         speakBackPending={speakBack.loading || speakBack.updating}
         onSpeakBackChange={onSpeakBackChange}
         continueListeningEnabled={settings.continueListeningEnabled}
         onContinueListeningChange={(continueListeningEnabled) => update({ continueListeningEnabled })}
+        pauseAfterHandsFreeTurns={settings.pauseAfterHandsFreeTurns}
+        onPauseAfterHandsFreeTurnsChange={(pauseAfterHandsFreeTurns) => update({ pauseAfterHandsFreeTurns })}
         autoSubmitEnabled={settings.autoSubmitEnabled}
         onAutoSubmitChange={(autoSubmitEnabled) => update({ autoSubmitEnabled })}
         autoSubmitSensitivity={settings.autoSubmitSensitivity}
