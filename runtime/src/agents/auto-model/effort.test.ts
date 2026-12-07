@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ChoiceAnswer } from "../../canon/judgement-contract.js";
 import type { EffortSpec } from "../../catalog/curated-models.js";
-import { AUTO_EFFORT_LOWER_MIN, autoEffort } from "./effort.js";
+import { AUTO_EFFORT_LOWER_MIN, AUTO_EFFORT_TOP_MIN, autoEffort } from "./effort.js";
 
 /**
  * Auto's effort starts from routing's level for the model and only moves it:
@@ -62,5 +62,68 @@ describe("autoEffort", () => {
     const fixed: EffortSpec = { levels: ["medium"], native: "medium", default: "medium" };
     expect(autoEffort({ baseline: "medium", answer: answer({ high: 1 }), spec: fixed })).toBeUndefined();
     expect(autoEffort({ baseline: "medium", answer: undefined, spec: ladder })).toBeUndefined();
+  });
+
+  describe("the top level of a ladder with more than four rungs (D-1207)", () => {
+    const five: EffortSpec = {
+      levels: ["low", "medium", "high", "xhigh", "max", "adaptive"],
+      native: "high",
+      default: "high",
+    };
+    const unsureMax = answer({ max: AUTO_EFFORT_TOP_MIN - 0.05, high: 1 - (AUTO_EFFORT_TOP_MIN - 0.05) });
+
+    it("raises to high, not max, when the decision model is not sure", () => {
+      expect(autoEffort({ baseline: "medium", answer: unsureMax, spec: five })).toEqual({
+        level: "high",
+        baseline: "medium",
+        change: "raised",
+        heldBack: { top: "max", p: AUTO_EFFORT_TOP_MIN - 0.05 },
+      });
+    });
+
+    it("keeps routing's high, saying max was held back", () => {
+      expect(autoEffort({ baseline: "high", answer: unsureMax, spec: five })).toEqual({
+        level: "high",
+        baseline: "high",
+        change: "kept",
+        heldBack: { top: "max", p: AUTO_EFFORT_TOP_MIN - 0.05 },
+      });
+    });
+
+    it("raises to max when it is sure", () => {
+      const sure = answer({ max: AUTO_EFFORT_TOP_MIN, high: 1 - AUTO_EFFORT_TOP_MIN });
+      expect(autoEffort({ baseline: "high", answer: sure, spec: five })).toEqual({
+        level: "max",
+        baseline: "high",
+        change: "raised",
+      });
+    });
+
+    it("never lowers a top level routing or the operator set", () => {
+      expect(autoEffort({ baseline: "max", answer: unsureMax, spec: five })).toEqual({
+        level: "max",
+        baseline: "max",
+        change: "kept",
+      });
+    });
+
+    it("guards the top rung whatever it is called", () => {
+      const toXhigh: EffortSpec = { levels: ["minimal", "low", "medium", "high", "xhigh"], native: "medium", default: "medium" };
+      expect(autoEffort({ baseline: "medium", answer: unsureMax, spec: toXhigh })).toMatchObject({
+        level: "high",
+        heldBack: { top: "xhigh" },
+      });
+    });
+
+    it("leaves a ladder of four rungs as it was: max on a plain max answer", () => {
+      expect(autoEffort({ baseline: "high", answer: unsureMax, spec: ladder })).toEqual({
+        level: "max",
+        baseline: "high",
+        change: "raised",
+      });
+      // off and adaptive are not rungs: this ladder has four.
+      const withOff: EffortSpec = { levels: ["off", "low", "medium", "high", "max", "adaptive"], native: "medium", default: "medium" };
+      expect(autoEffort({ baseline: "high", answer: unsureMax, spec: withOff })?.level).toBe("max");
+    });
   });
 });
