@@ -24,3 +24,17 @@ export function turnEntryFactsOfRun(run: TurnOriginRun): TurnEntryFacts {
 export function readTurnUseContextOfRun(run: TurnOriginRun): TurnUseContext {
   return turnUseContext(withSessionPassOnMark(readTurnOrigin(run), run.sessionKey), turnEntryFactsOfRun(run));
 }
+
+/**
+ * The context of the turn a session last ran, for work done after that turn on its behalf (its chat's title, T-1207):
+ * the origin the runtime's own entry continuing that turn would read (`readTurnOrigin` over an unstamped system entry,
+ * so the session's last turn), judged as that turn. A session that records no last turn reads outside, as an unstamped
+ * turn does. Not unattended by itself: only that turn's own facts (its origin, its jobs' marks) make it so.
+ */
+export function readSessionLastTurnUseContext(sessionKey: string): TurnUseContext {
+  const origin = withSessionPassOnMark(readTurnOrigin({ sessionKey, inputSystemEntry: LAST_TURN_CONTINUATION }), sessionKey);
+  return turnUseContext(origin);
+}
+
+/** The runtime's own entry with no stamp of its own: what continues the session's last turn (`readTurnOrigin`). */
+const LAST_TURN_CONTINUATION = Object.freeze({ kind: "last-turn-continuation" });
