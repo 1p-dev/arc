@@ -1,3 +1,4 @@
+import { runOutsideAnyTurn } from "../../agents/turn-use-scope.js";
 import { accountKindForCredential } from "../../agents/account-plan-predicate.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import {
@@ -700,6 +701,11 @@ export function getModelPurposesCacheBuildCountForTests(): number {
  * the same revision pay one build and serve the rest in <0.1 ms.
  */
 export function modelPurposesPayload(deps?: ModelPurposesDeps): ModelPurposesPayload {
+  // The operator's model pages, for no turn: a run that asks (an agent's tool) never shapes the shared cache (T-1207).
+  return runOutsideAnyTurn(() => modelPurposesPayloadForNoTurn(deps));
+}
+
+function modelPurposesPayloadForNoTurn(deps?: ModelPurposesDeps): ModelPurposesPayload {
   if (deps) {
     return withAuthProfileStoreReadScope(() => buildModelPurposesPayload(deps));
   }

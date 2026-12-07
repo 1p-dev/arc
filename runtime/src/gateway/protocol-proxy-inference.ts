@@ -1,3 +1,5 @@
+import { OUTSIDE_ANY_TURN, type TurnContextInput } from "../agents/turn-use-scope.js";
+import type { TurnUseContext } from "../sessions/turn-use-context.js";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Api, AssistantMessageEventStream, Context, Model, ProviderStreamOptions } from "@earendil-works/pi-ai";
 import { applyAccountPlanCost } from "../agents/account-plan-cost.js";
@@ -84,6 +86,8 @@ async function resolveForwardableAuth(params: {
   agentDir: string;
   /** The account a session already ran on, honoured while it is healthy (the selector's own rule). */
   preferredProfile?: string;
+  /** The turn the request is for (`ProtocolProxyCaller.turnContext`), or the listing's `OUTSIDE_ANY_TURN`. */
+  turnContext?: TurnContextInput;
 }): Promise<ResolvedProviderAuth | undefined> {
   const anyKind = carriesNonApiKeyCredential(params.model, params.cfg);
   const knownMode = resolveModelAuthMode(params.model.provider, params.cfg);
@@ -104,6 +108,7 @@ async function resolveForwardableAuth(params: {
       routableFor: "chat",
       ...(params.preferredProfile ? { preferredProfile: params.preferredProfile } : {}),
       ...(anyKind ? {} : { apiKeyOnly: true }),
+      ...(params.turnContext ? { turnContext: params.turnContext } : {}),
     });
     const apiKey = auth.apiKey?.trim();
     if (!apiKey || isNonSecretApiKeyMarker(apiKey)) {
@@ -131,8 +136,12 @@ async function resolveForwardableAuth(params: {
   }
 }
 
-/** What the endpoint knows of the key calling it: whether it is a harness session's (`harness-pool/caller.ts`). */
-export type ProtocolProxyCaller = { harness: boolean };
+/**
+ * What the endpoint knows of the key calling it: whether it is a harness session's (`harness-pool/caller.ts`), and the
+ * turn its request is for (`harness-pool/pool.ts` `proxyRequestTurnUseContext`). With none, the request is judged an
+ * unknown turn: from outside (T-1207).
+ */
+export type ProtocolProxyCaller = { harness: boolean; turnContext?: TurnUseContext };
 
 /**
  * The account's provider readies what its requests need before one is sent (GitHub Copilot's API host for the
@@ -175,7 +184,10 @@ async function resolveEligibleModel(params: {
   if (!provider) {
     return undefined;
   }
-  const auth = await resolveForwardableAuth(params);
+  const auth = await resolveForwardableAuth({
+    ...params,
+    ...(params.caller.turnContext ? { turnContext: params.caller.turnContext } : {}),
+  });
   if (!auth?.apiKey || !(await preparedForDispatch(params.model, auth, params.agentDir))) {
     return undefined;
   }
@@ -274,7 +286,8 @@ export async function listProtocolProxyModels(
     let pendingAuth = authByWire.get(wireKey);
     let freshWire = false;
     if (!pendingAuth) {
-      pendingAuth = resolveForwardableAuth({ model, cfg, agentDir }).then(async (found) =>
+      // The listing says what the endpoint serves, for no turn; the request that runs one is judged by its own turn.
+      pendingAuth = resolveForwardableAuth({ model, cfg, agentDir, turnContext: OUTSIDE_ANY_TURN }).then(async (found) =>
         found?.apiKey && (await preparedForDispatch(model, found, agentDir)) ? found : undefined,
       );
       authByWire.set(wireKey, pendingAuth);

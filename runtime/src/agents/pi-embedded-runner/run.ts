@@ -149,6 +149,7 @@ import { holdRunOperatorText, operatorTextOfRun } from "../run-operator-text.js"
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
 import { withSessionPassOnMark } from "../tools/policy/inside-session.js";
 import { holdRunTurnOrigin, readTurnOrigin } from "../turn-origin.js";
+import { runInTurnUseScope } from "../turn-use-scope.js";
 import { turnEntryFactsOfRun } from "../turn-use-context-of-run.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "../usage.js";
 import { redactRunIdentifier, resolveRunWorkspaceDir } from "../workspace-run.js";
@@ -581,7 +582,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 operator,
               }
             : null,
-          async (): Promise<EmbeddedPiRunResult> => {
+          // The run's turn travels to every key asked for in it (agents/turn-use-scope.ts): entered here, inside the
+          // lanes and the slot, because a lane runs its tasks from its own drain and would drop a scope set outside.
+          (): Promise<EmbeddedPiRunResult> =>
+            runInTurnUseScope(turnContext, async (): Promise<EmbeddedPiRunResult> => {
             // The session lane withdraws a queued turn the moment its
             // withdrawSignal fires, but a turn can also wait after it: on the
             // global lane and for a turn slot. Withdrawn by then, it is not
@@ -3843,7 +3847,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               stopRuntimeAuthRefreshTimer();
               await contextEngine.dispose?.();
             }
-          },
+          }),
         ),
         // The global lane is where a turn waits behind other sessions' runs:
         // `main` is a few wide and FIFO (protocol test 3: 82 s behind four).

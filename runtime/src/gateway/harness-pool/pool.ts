@@ -52,6 +52,7 @@ import type { PoolLimit } from "./answer.js";
 import { type HarnessCaller, resolveHarnessCaller } from "./caller.js";
 import { unheldKeyTurnContext } from "./unheld-key-turn-context.js";
 import { harnessConversationOf, type HarnessRequestView } from "./conversation.js";
+import { unheldKeyTurnContext } from "./key-turn-context.js";
 import { credentialIdentity } from "./credential-identity.js";
 import { readHarnessOnLimit } from "./limit-option.js";
 import { readHarnessPoolList, readHarnessPoolRecordStrict } from "./list-store.js";

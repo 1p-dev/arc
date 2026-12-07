@@ -1,3 +1,4 @@
+import { OUTSIDE_ANY_TURN } from "../turn-use-scope.js";
 import type { Api, Context, Model, ThinkingLevel } from "@earendil-works/pi-ai";
 import { attemptProviderDispatch, type ProviderResultAssessment } from "../../canon/provider-result.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -191,11 +192,13 @@ export async function probeProviderAccount(params: {
       return buildResult("unknown", "model_not_found", `Unknown model: ${params.provider}/${params.model}`);
     }
 
+    // A probe of one account is the operator's (Test, `models list --probe`), for no turn (T-1207).
     const resolved = await accountProbeDeps.getApiKeyForModel({
       model,
       cfg,
       profileId: params.profileId,
       agentDir,
+      turnContext: OUTSIDE_ANY_TURN,
     });
     // A provider plugin may rewrite the base URL or swap in a per-account
     // runtime token; skipping it would probe the wrong endpoint (same rule as
