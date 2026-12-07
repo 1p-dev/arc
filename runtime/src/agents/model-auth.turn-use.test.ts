@@ -34,7 +34,7 @@ describe("resolveApiKeyForProvider for a turn from outside", () => {
         allowProviderPlugins: false,
         turnContext: { outside: true },
       }),
-    ).rejects.toThrow(/not used for other people's work/);
+    ).rejects.toThrow(/^This isn't used for other people's chats\.$/);
   });
 
   it("refuses the named account to a call with no turn context outside any run: an unknown turn is outside (T-1207)", async () => {
@@ -109,8 +109,32 @@ describe("resolveApiKeyForProvider for a turn from outside", () => {
       code: "not_for_others",
       profileId: "anthropic:off",
     });
-    await expect(refusal).rejects.toThrow(/not used for other people's work\. Turn it on in its account window\./);
-    await expect(refusal).rejects.not.toThrow(/unattended/);
+    // Read by the outsider: the reason only, never the account, its key or "turn it on" (T-1207 Done Gate).
+    await expect(refusal).rejects.toThrow(/^This isn't used for other people's chats\.$/);
+  });
+
+  it("names the account and its switch to the operator's own unattended job, and the reason only to an unknown turn", async () => {
+    const only = store();
+    delete only.profiles["anthropic:on"];
+    delete only.othersUse;
+    only.order = { anthropic: ["anthropic:off"] };
+    only.unattendedUse = { "anthropic:off": OFF };
+    const operators = resolveApiKeyForProvider({
+      provider: "anthropic",
+      store: only,
+      allowProviderPlugins: false,
+      turnContext: { outside: false, unattended: true },
+    });
+    await expect(operators).rejects.toMatchObject({ code: "not_for_unattended" });
+    await expect(operators).rejects.toThrow(/^.+ is not used for unattended work\. Turn it on in its account window\.$/);
+    await expect(operators).rejects.not.toThrow(/^This isn't/);
+    const unknown = resolveApiKeyForProvider({
+      provider: "anthropic",
+      store: store(),
+      profileId: "anthropic:off",
+      allowProviderPlugins: false,
+    });
+    await expect(unknown).rejects.toThrow(/^This isn't used for other people's chats\.$/);
   });
 
   it("getApiKeyForModel judges the same turn on every path", async () => {

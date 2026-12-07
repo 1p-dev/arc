@@ -1679,7 +1679,8 @@ export async function runWithModelFallback<T>(params: {
         everyAccountOffInArc(authStore, listProfilesForProvider(authStore, candidate.provider))
       ) {
         const offAccount = listProfilesForProvider(authStore, candidate.provider)[0] ?? candidate.provider;
-        const error = accountUseRefusalMessage(authStore, offAccount, "not_used_in_arc");
+        // Worded for whoever reads it: an outsider's turn (or one with no context) is told the reason only (T-1207).
+        const error = accountUseRefusalMessage(authStore, offAccount, "not_used_in_arc", params.turnContext);
         attempts.push({
           provider: candidate.provider,
           model: candidate.model,
@@ -1730,7 +1731,7 @@ export async function runWithModelFallback<T>(params: {
           ? firstTurnRefusalOf(authStore, listProfilesForProvider(authStore, candidate.provider), params.turnContext)
           : undefined;
         const error = turnRefusal
-          ? accountUseRefusalMessage(authStore, turnRefusal.profileId, turnRefusal.refusal)
+          ? accountUseRefusalMessage(authStore, turnRefusal.profileId, turnRefusal.refusal, params.turnContext)
           : hasHardPoolFence || poolFenced
             ? `No eligible account in pool "${params.poolId ?? "default"}" for ${candidate.provider}/${candidate.model}`
             : `No eligible account in the allowed payer set for ${candidate.provider}/${candidate.model}`;

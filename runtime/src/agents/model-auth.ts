@@ -378,7 +378,7 @@ export async function resolveApiKeyForProvider(params: {
     // With the turn's context, the switches for unattended work and other people's use answer too (step 7).
     const useRefusal = explicitCred ? accountUseRefusal(store, profileId, turnContext) : undefined;
     if (useRefusal) {
-      throw new FailoverError(accountUseRefusalMessage(store, profileId, useRefusal), {
+      throw new FailoverError(accountUseRefusalMessage(store, profileId, useRefusal, turnContext), {
         reason: "no_usable_account",
         code: useRefusal,
         provider,
@@ -498,7 +498,7 @@ export async function resolveApiKeyForProvider(params: {
       turnContext,
     );
     if (turnRefused) {
-      throw new FailoverError(accountUseRefusalMessage(store, turnRefused.profileId, turnRefused.refusal), {
+      throw new FailoverError(accountUseRefusalMessage(store, turnRefused.profileId, turnRefused.refusal, turnContext), {
         reason: "no_usable_account",
         code: turnRefused.refusal,
         provider,

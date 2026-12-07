@@ -168,7 +168,7 @@ export type AccountUseRefusalAudience = { outside?: boolean };
  * since the reader cannot turn anything on and the account's name is the operator's.
  */
 const OUTSIDER_REFUSAL_SENTENCES: Readonly<Record<AccountUseRefusalReason, string>> = {
-  not_used_in_arc: "This isn't used in this chat.",
+  not_used_in_arc: "This isn't available.",
   not_for_unattended: "This isn't used for unattended work.",
   not_for_others: "This isn't used for other people's chats.",
 };
