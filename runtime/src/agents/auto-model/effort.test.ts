@@ -108,7 +108,11 @@ describe("autoEffort", () => {
     });
 
     it("guards the top rung whatever it is called", () => {
-      const toXhigh: EffortSpec = { levels: ["minimal", "low", "medium", "high", "xhigh"], native: "medium", default: "medium" };
+      const toXhigh: EffortSpec = {
+        levels: ["minimal", "low", "medium", "high", "xhigh"],
+        native: "medium",
+        default: "medium",
+      };
       expect(autoEffort({ baseline: "medium", answer: unsureMax, spec: toXhigh })).toMatchObject({
         level: "high",
         heldBack: { top: "xhigh" },
@@ -122,7 +126,11 @@ describe("autoEffort", () => {
         change: "raised",
       });
       // off and adaptive are not rungs: this ladder has four.
-      const withOff: EffortSpec = { levels: ["off", "low", "medium", "high", "max", "adaptive"], native: "medium", default: "medium" };
+      const withOff: EffortSpec = {
+        levels: ["off", "low", "medium", "high", "max", "adaptive"],
+        native: "medium",
+        default: "medium",
+      };
       expect(autoEffort({ baseline: "high", answer: unsureMax, spec: withOff })?.level).toBe("max");
     });
   });
