@@ -1074,7 +1074,8 @@ describe("Use in Arc & outsider turn wiring (T-1206)", () => {
       undefined,
       expect.objectContaining({
         code: "UNAVAILABLE",
-        message: expect.stringContaining("is not used for other people's work. Turn it on in its account window."),
+        // An outsider's turn is told the reason only (T-1207 Done Gate).
+        message: "This isn't used for other people's chats.",
         details: expect.objectContaining({
           reason: "not_for_others",
           provider: "xai",

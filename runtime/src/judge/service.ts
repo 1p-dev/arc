@@ -397,9 +397,37 @@ function pinNotUsable(pin: string | undefined, deps: JudgeServiceDeps): Judgemen
         .map((target) => `${target.provider}/${target.model}`),
     ),
   ];
-  return usable.length === 0
-    ? undefined
-    : new JudgementError("invalid_request", `the judge cannot use "${wanted}" here. Usable now: ${usable.join(", ")}`);
+  if (usable.length === 0) {
+    return undefined;
+  }
+  // A pin whose account is refused for this turn by its own switch says why, in the seam's sentence: worded for the
+  // turn, so an outsider is told the reason only, never the account, its key or where to turn it on (T-1207).
+  const why = pinTurnRefusal(wanted, deps);
+  return new JudgementError(
+    "invalid_request",
+    `the judge cannot use "${wanted}" here.${why ? ` ${why}` : ""} Usable now: ${usable.join(", ")}`,
+  );
+}
+
+/**
+ * The seam's sentence for a pin refused for this turn by its account's own switch: the pin's own provider for
+ * `provider/model`, else the provider of a chain or opt-in row with the bare id. Undefined when the pin failed for any
+ * other reason.
+ */
+function pinTurnRefusal(wanted: string, deps: JudgeServiceDeps): string | undefined {
+  const providers = wanted.includes("/")
+    ? [splitRef(wanted).provider]
+    : [...deps.chain(), ...(deps.optIns?.() ?? [])]
+        .map(splitRef)
+        .filter((row) => row.model === wanted)
+        .map((row) => row.provider);
+  for (const provider of new Set(providers)) {
+    const account = deps.account?.(provider);
+    if (account && !account.usable && account.reason === "accounts-refused-for-turn") {
+      return account.message;
+    }
+  }
+  return undefined;
 }
 
 /**

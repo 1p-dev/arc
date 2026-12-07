@@ -169,12 +169,14 @@ describe("image generation on the provider's connection, with the real seam", ()
     expect(seen.map((req) => req.connection?.apiKey)).toEqual([SPARE_KEY]);
   });
 
-  it("refuses an outsider's turn, naming the account and its switch, when no account that is on can serve (T-1207)", async () => {
+  it("refuses an outsider's turn with the reason only, naming no account, when no account that is on can serve (T-1207)", async () => {
     writeAuthStore({ "fal:work": WORK_ACCOUNT }, OTHERS_OFF);
 
-    await expect(
-      runInTurnUseScope(OUTSIDE, () => generateImage({ cfg: OLD_CONFIG, prompt: "a lighthouse", agentDir })),
-    ).rejects.toThrow(/Studio key.*is not used for other people's work/);
+    const error = await runInTurnUseScope(OUTSIDE, () =>
+      generateImage({ cfg: OLD_CONFIG, prompt: "a lighthouse", agentDir }),
+    ).catch((e: unknown) => e);
+    expect(String(error)).toContain("This isn't used for other people's chats.");
+    expect(String(error)).not.toMatch(/Studio key|turn it on|Turn it on|account window/);
     expect(seen).toHaveLength(0);
   });
 
