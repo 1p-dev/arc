@@ -270,6 +270,47 @@ describe("cron maker rule and flow starter capping (Design Gate items 4 & 5)", (
       sourceOrigin: (k) => mockState.sessionOrigins.get(k),
     });
     expect(answer.decided && answer.origin).not.toBe("operator");
+
+    // S3: at runtime, an unstamped timer whose makerSessionKey has NO recorded row origin stays outside (no structural widening).
+    const unrecordedMakerTimer = makeCronJob({
+      makerSessionKey: "agent:main:main",
+      payload: { kind: "sessionInput", systemMessage: "wake", uiMessage: "wake", maxRuns: 1 },
+    });
+    expect(effectiveCronJobOrigin(unrecordedMakerTimer, {})).toBeUndefined();
+  });
+
+  it("resolves a Telegram timer at runtime via channel owner list: owner keeps operator, contact stays outside (B2/S3)", () => {
+    const ownerTelegramTimer = makeCronJob({
+      createdBy: { provider: "telegram", senderId: "1001" },
+      payload: { kind: "sessionInput", systemMessage: "check", uiMessage: "check", maxRuns: 1 },
+    });
+    const contactTelegramTimer = makeCronJob({
+      createdBy: { provider: "telegram", senderId: "9999" },
+      payload: { kind: "sessionInput", systemMessage: "check", uiMessage: "check", maxRuns: 1 },
+    });
+    const ownerAnswer = cronJobOrigin(ownerTelegramTimer, {
+      sourceOrigin: () => undefined,
+      isChannelOwner: (c) => c.provider === "telegram" && c.senderId === "1001",
+    });
+    expect(ownerAnswer).toEqual({ decided: true, origin: "operator" });
+
+    const contactAnswer = cronJobOrigin(contactTelegramTimer, {
+      sourceOrigin: () => undefined,
+      isChannelOwner: (c) => c.provider === "telegram" && c.senderId === "1001",
+    });
+    expect(contactAnswer).toEqual({ decided: true, origin: "contact" });
+
+    // Unknown plugin channel with isChannelOwner also decides cleanly (never { decided: true, origin: undefined }).
+    const pluginContactTimer = makeCronJob({
+      createdBy: { provider: "telegram-plugin", senderId: "stranger" },
+      payload: { kind: "sessionInput", systemMessage: "check", uiMessage: "check", maxRuns: 1 },
+    });
+    expect(
+      cronJobOrigin(pluginContactTimer, {
+        sourceOrigin: () => undefined,
+        isChannelOwner: () => false,
+      }),
+    ).toEqual({ decided: true, origin: "contact" });
   });
 
   it("caps a non-owner API key caller starting a flow run so it cannot borrow an operator build's flag", () => {

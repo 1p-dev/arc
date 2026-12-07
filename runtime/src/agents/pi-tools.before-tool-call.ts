@@ -2,6 +2,7 @@ import type { ToolLoopDetectionConfig } from "../config/types.tools.js";
 import type { SessionState } from "../logging/diagnostic-session-state.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
+import type { TurnOrigin } from "../sessions/message-origin.js";
 import type { TurnUseContext } from "../sessions/turn-use-context.js";
 import { createLazyRuntimeSurface } from "../shared/lazy-runtime.js";
 import { isPlainObject } from "../utils.js";
@@ -19,8 +20,10 @@ export type HookContext = {
   loopDetection?: ToolLoopDetectionConfig;
   /** Keep native loop protection but bypass general plugin parameter/block hooks. */
   skipPluginHooks?: boolean;
-  /** Enforce the outside-turn dispatch gate even when no runId is held (door calls). */
+  /** Enforce the outside-turn dispatch gate even when no runId is held (door calls, skill commands, wrapped tools). */
   enforceOutsideTurnGate?: boolean;
+  /** Resolved turn origin for direct dispatch paths without a held runId (e.g. skill tool commands). */
+  turnOrigin?: TurnOrigin;
   /** Explicit owner authorization from the external door (gateway token/password on `/tools/invoke`). */
   ownerAuthorized?: boolean;
   /** Turn use context when no runId is held (e.g. session MCP door `sessionTurnUseContext`). */
@@ -125,6 +128,7 @@ export async function runBeforeToolCallHook(args: {
 
   const shouldCheckOutsideTurn =
     args.ctx?.runId !== undefined ||
+    args.ctx?.turnOrigin !== undefined ||
     args.ctx?.enforceOutsideTurnGate === true ||
     args.ctx?.useContext !== undefined ||
     args.ctx?.ownerAuthorized !== undefined;
@@ -134,6 +138,7 @@ export async function runBeforeToolCallHook(args: {
       agentId: args.ctx?.agentId,
       sessionKey: args.ctx?.sessionKey,
       runId: args.ctx?.runId,
+      turnOrigin: args.ctx?.turnOrigin,
       ownerAuthorized: args.ctx?.ownerAuthorized,
       useContext: args.ctx?.useContext,
       sandboxed: args.ctx?.sandboxed,

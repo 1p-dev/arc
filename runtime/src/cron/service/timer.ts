@@ -1522,7 +1522,7 @@ export async function executeJobCore(
         "cron: timer callback fired late",
       );
     }
-    const effectiveTimerOrigin = effectiveCronJobOrigin(job);
+    const effectiveTimerOrigin = effectiveCronJobOrigin(job, state.deps.loadConfig?.());
     const delivery = await deliver({
       sessionKey,
       idempotencyKey: `timer:${job.id}:${occurrence}`,
@@ -1577,7 +1577,8 @@ export async function executeJobCore(
     // routing can deliver follow-through in the originating channel/thread.
     // Downstream runtime wiring canonicalizes/guards this key per agent.
     const targetMainSessionKey = job.sessionKey;
-    const effectiveSystemEventOrigin = job.payload.kind === "systemEvent" ? effectiveCronJobOrigin(job) : undefined;
+    const effectiveSystemEventOrigin =
+      job.payload.kind === "systemEvent" ? effectiveCronJobOrigin(job, state.deps.loadConfig?.()) : undefined;
     state.deps.enqueueSystemEvent(text, {
       agentId: job.agentId,
       sessionKey: targetMainSessionKey,

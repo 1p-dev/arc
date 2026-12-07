@@ -1,7 +1,8 @@
 import { isEngramAgentId } from "../../../engram/runtime-policy.js";
 import { type TurnOrigin, turnIsInside } from "../../../sessions/message-origin.js";
+import { readPublicAgentMark } from "../../../sessions/public-chat-marks.js";
 import type { TurnUseContext } from "../../../sessions/turn-use-context.js";
-import { isAgentJailed } from "../../policy/local-resource-principal.js";
+import { readAgentJailStatus } from "../../policy/local-resource-principal.js";
 import { normalizeToolName } from "../../tool-policy-shared.js";
 import { readRunTurnOrigin } from "../../turn-origin.js";
 
@@ -11,18 +12,22 @@ import { readRunTurnOrigin } from "../../turn-origin.js";
  * A turn carries the owner flag (`TurnOrigin.origin === "operator"`, positively
  * inside and not marked `sessionRefused`) from whoever started the chain. Every
  * tool call — through an agent run (`pi-tools.before-tool-call.ts`,
- * `pi-tool-definition-adapter.ts`) or through the external tool door
+ * `pi-tool-definition-adapter.ts`), a direct skill command dispatch
+ * (`auto-reply/reply/get-reply-inline-actions.ts`), or the external tool door
  * (`gateway/agent-tool-door-invoke.ts`, `/tools/invoke` and session MCP) —
  * passes here once at dispatch.
  *
  * On an outside turn, only the tight allowlist below runs (`OUTSIDE_TURN_ALLOWLIST`):
- * communication back to teammates/operator, read-only lookup tools, and
- * `tools_load`/`skills_load`. Every other tool is refused with the same exact
- * sentence (`OUTSIDE_TURN_REFUSAL_MESSAGE`) and error code (`outside_turn`),
- * naming no policy, account, key or setting.
+ * communication back to teammates/operator, public web lookup, and
+ * `tools_load`/`skills_load`. Every other tool (including `read`, `memory_search`,
+ * `memory_get`, `context_search`) is refused with the same exact sentence
+ * (`OUTSIDE_TURN_REFUSAL_MESSAGE`) and error code (`outside_turn`), naming no
+ * policy, account, key or setting.
  *
- * Sandboxed/jailed agents keep their own jail unchanged, and coordinator-owned
- * Engram sleep sessions keep their own admission boundary unchanged.
+ * Sandboxed/jailed agents and public agents (`public_agent_marks`) are outside
+ * this gate: their own jail already bounds them, and they serve strangers from
+ * their own workspace and memory spaces. Coordinator-owned Engram sleep sessions
+ * likewise keep their own admission boundary unchanged.
  */
 
 export const OUTSIDE_TURN_ERROR_CODE = "outside_turn" as const;
@@ -31,19 +36,15 @@ export const OUTSIDE_TURN_REFUSAL_MESSAGE = "This isn't available for other peop
 
 /**
  * Normalized tool names (via `normalizeToolName`, so `oc_` aliases fold in)
- * that an outside turn may invoke at dispatch.
+ * that an outside turn may invoke at dispatch (Plan Owner ruling, 7 Dec 22:20).
  */
 export const OUTSIDE_TURN_ALLOWLIST: ReadonlySet<string> = new Set([
   "teammate",
   "teammate_send",
   "operator_notify",
   "operator_ask",
-  "context_search",
-  "memory_search",
-  "memory_get",
   "web_search",
   "web_fetch",
-  "read",
   "tools_load",
   "skills_load",
 ]);
@@ -53,6 +54,8 @@ export type OutsideTurnGateContext = {
   agentId?: string;
   sessionKey?: string;
   runId?: string;
+  /** Resolved turn origin for direct dispatch paths without a held runId (e.g. skill tool commands). */
+  turnOrigin?: TurnOrigin;
   /** Explicit owner authorization from the external door (gateway token/password on `/tools/invoke`). */
   ownerAuthorized?: boolean;
   /** Turn use context when no runId is held (e.g. session MCP door `sessionTurnUseContext`). */
@@ -77,7 +80,30 @@ export function isToolAllowedOnOutsideTurn(toolName: string): boolean {
  * or group chat whose transcript holds other people's words).
  */
 export function turnOriginHasOwnerFlag(turn: TurnOrigin | undefined): boolean {
-  return turnIsInside(turn) && turn?.sessionRefused !== true;
+  return turn !== undefined && turnIsInside(turn) && turn.sessionRefused !== true;
+}
+
+/**
+ * Whether `agentId` is positively known to be jailed/sandboxed or marked public
+ * (`public_agent_marks`). Fails closed (`false`) on unknown/unreadable state so a
+ * broken config or DB read can never skip the gate for `main`.
+ */
+function isSandboxedOrPublicAgent(ctx: Pick<OutsideTurnGateContext, "agentId" | "sandboxed">): boolean {
+  if (ctx.sandboxed === true) {
+    return true;
+  }
+  const agentId = ctx.agentId?.trim();
+  if (!agentId) {
+    return false;
+  }
+  if (readAgentJailStatus(agentId) === "jailed") {
+    return true;
+  }
+  try {
+    return readPublicAgentMark(agentId) === "marked";
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -87,7 +113,7 @@ export function checkOutsideTurnToolCall(ctx: OutsideTurnGateContext): OutsideTu
   if (isToolAllowedOnOutsideTurn(ctx.toolName)) {
     return { allowed: true };
   }
-  if (ctx.sandboxed === true || (ctx.agentId && isAgentJailed(ctx.agentId))) {
+  if (isSandboxedOrPublicAgent(ctx)) {
     return { allowed: true };
   }
   if (ctx.agentId && isEngramAgentId(ctx.agentId)) {
@@ -95,6 +121,12 @@ export function checkOutsideTurnToolCall(ctx: OutsideTurnGateContext): OutsideTu
   }
   if (ctx.ownerAuthorized === true) {
     return { allowed: true };
+  }
+  if (ctx.turnOrigin !== undefined) {
+    if (turnOriginHasOwnerFlag(ctx.turnOrigin)) {
+      return { allowed: true };
+    }
+    return { allowed: false, code: OUTSIDE_TURN_ERROR_CODE, reason: OUTSIDE_TURN_REFUSAL_MESSAGE };
   }
   if (ctx.runId !== undefined) {
     const turn = readRunTurnOrigin(ctx.runId);

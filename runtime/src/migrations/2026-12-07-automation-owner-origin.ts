@@ -2,7 +2,7 @@
  * One-time upgrade migration: grant the operator's owner flag to every
  * automation that already existed before T-1207-owner-flag-at-dispatch
  * (cron jobs, `sessionInput` timers, `systemEvent` jobs, scheduled and
- * recurring jobs, flow builds including `makerOrigin = NULL`, and their
+ * recurring jobs, pre-#208 flow builds with `makerOrigin = NULL`, and their
  * triggers via their build).
  *
  * WHY (Design Gate item 14, Frank 7 Dec 2026):
@@ -12,32 +12,39 @@
  * the operator flag is restricted to the outside allowlist. Upgrading must not
  * silently break existing customer automations.
  *
- * THE ONLY EXCEPTION: any schedule or flow build that already records an
- * outside maker stays outside, is never promoted, and is counted in both the
- * migration log and a one-time operator upgrade notice (`notifyOperator`).
+ * EXCEPTIONS (Plan Owner rulings, 7 Dec 22:20):
+ * - Any schedule or flow build that records an outside maker stays outside, is
+ *   never promoted, and is counted in both the migration log and a one-time
+ *   operator upgrade notice (`notifyOperator`).
+ * - Any cron job created by an external channel (`createdBy.provider !== "webchat"`)
+ *   is left unstamped so runtime resolves it with channel plugins loaded (B2).
+ * - Any `flow_builds` row created on or after #208's release (`PRE_MAKER_ORIGIN_CUTOFF_ISO`)
+ *   whose `makerOrigin` is NULL stays NULL (outside) and is counted separately (B1).
  *
- * IDEMPOTENCY & FIELD SAFETY (Ops pre-roll contract):
- * - Behind the migration runner's `player_one_meta` done-flag
- *   (`player_one_migration:2026-12-07-automation-owner-origin`): a second boot
- *   changes nothing, and any job or flow created after the migration with no
- *   maker stays outside.
- * - Touches ONLY the origin flag (`payload.origin = "operator"` in
- *   `cron/jobs.json`, `makerOrigin = 'operator'` in `orchestration.db`
- *   `flow_builds`). No other field or row is modified.
+ * ATOMICITY & FIELD SAFETY (Ops pre-roll contract + S1):
+ * - `prepare` is strictly read-only: it reads `cron/jobs.json` without writing.
+ * - `run` executes inside the runner's exclusive write transaction right before the
+ *   `player_one_migration:2026-12-07-automation-owner-origin` done-flag is written
+ *   into `player_one_meta`, so no partial write can happen before the done-flag.
+ * - Touches ONLY the origin flag (`payload.origin = "operator"` in `cron/jobs.json`,
+ *   `makerOrigin = 'operator'` in `orchestration.db` `flow_builds`).
  */
 
+import fs from "node:fs";
+import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { readSourceSessionOrigin } from "../agents/turn-origin.js";
 import { notifyOperator } from "../channels/operator/registry.js";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
-import { isCronCreatorChannelOwner, isCronMakerSessionInside } from "../cron/creator-owner.js";
+import { isCronMakerSessionInside } from "../cron/creator-owner.js";
 import {
   applyCronJobsOwnerUpgrade,
   countCronJobsForOwnerUpgrade,
   type CronJobOriginOptions,
   type CronOwnerUpgradeSummary,
 } from "../cron/origin-migration.js";
-import { loadCronStore, resolveCronStorePath, saveCronStore } from "../cron/store.js";
+import { resolveCronStorePath } from "../cron/store.js";
+import type { CronStoreFile } from "../cron/types.js";
 import {
   applyFlowBuildsOwnerUpgrade,
   countFlowBuildsForOwnerUpgrade,
@@ -54,13 +61,19 @@ const log = createSubsystemLogger("migrations/automation-owner-origin");
 export type AutomationOwnerUpgradeNoticeCounts = {
   cronPromoted: number;
   cronOutsideMaker: number;
+  cronChannelCreatorSkipped: number;
   flowBuildsPromoted: number;
   flowBuildsOutsideMaker: number;
+  flowBuildsPostCutoffNull: number;
 };
 
 type Prepared = {
-  cron: CronOwnerUpgradeSummary;
-  cronLeft: number;
+  storePath: string;
+  storeExists: boolean;
+  store: CronStoreFile;
+  originOptions: CronJobOriginOptions;
+  cronBefore: CronOwnerUpgradeSummary;
+  applied: boolean;
 };
 
 export type AutomationOwnerOriginDeps = {
@@ -75,7 +88,6 @@ const defaultDeps: AutomationOwnerOriginDeps = {
   cronStorePath: (cfg) => resolveCronStorePath(cfg.cron?.store),
   cronOriginOptions: (cfg) => ({
     sourceOrigin: readSourceSessionOrigin,
-    isChannelOwner: (createdBy) => isCronCreatorChannelOwner(cfg, createdBy),
     makerSessionIsInside: (sessionKey) => isCronMakerSessionInside(sessionKey, cfg),
   }),
   orchestrationDb: () => getOrchestrationDb(),
@@ -83,22 +95,25 @@ const defaultDeps: AutomationOwnerOriginDeps = {
 
 let pendingUpgradeNotice: AutomationOwnerUpgradeNoticeCounts | null = null;
 
-/** Format the one-time operator upgrade notice when outside-maker automations were left outside; null if none. */
+/** Format the one-time operator upgrade notice when outside-maker/post-cutoff automations were left outside; null if none. */
 export function formatAutomationOwnerUpgradeNotice(counts: AutomationOwnerUpgradeNoticeCounts): string | null {
-  const outsideTotal = counts.cronOutsideMaker + counts.flowBuildsOutsideMaker;
+  const outsideTotal = counts.cronOutsideMaker + counts.flowBuildsOutsideMaker + counts.flowBuildsPostCutoffNull;
   if (outsideTotal <= 0) {
     return null;
   }
   const parts: string[] = [];
   if (counts.cronOutsideMaker > 0) {
-    parts.push(`${counts.cronOutsideMaker} scheduled job(s)/timer(s)`);
+    parts.push(`${counts.cronOutsideMaker} scheduled job(s)/timer(s) with an outside maker`);
   }
   if (counts.flowBuildsOutsideMaker > 0) {
-    parts.push(`${counts.flowBuildsOutsideMaker} flow build(s)`);
+    parts.push(`${counts.flowBuildsOutsideMaker} flow build(s) with an outside maker`);
+  }
+  if (counts.flowBuildsPostCutoffNull > 0) {
+    parts.push(`${counts.flowBuildsPostCutoffNull} post-#208 unattributed flow build(s)`);
   }
   return (
-    `Upgrade notice: kept ${parts.join(" and ")} outside because they record an outside maker ` +
-    `(promoted ${counts.cronPromoted} existing schedule(s)/timer(s) and ${counts.flowBuildsPromoted} flow build(s) to owner permission).`
+    `Upgrade notice: kept ${parts.join(", ")} outside ` +
+    `(promoted ${counts.cronPromoted} existing schedule(s)/timer(s) and ${counts.flowBuildsPromoted} pre-#208 flow build(s) to owner permission).`
   );
 }
 
@@ -129,7 +144,7 @@ export async function announceAutomationOwnerUpgrade(
   try {
     await notify(message);
     log.info(
-      `evt=automation_owner_upgrade_announced cronOutside=${counts.cronOutsideMaker} flowOutside=${counts.flowBuildsOutsideMaker}`,
+      `evt=automation_owner_upgrade_announced cronOutside=${counts.cronOutsideMaker} flowOutside=${counts.flowBuildsOutsideMaker} flowPostCutoffNull=${counts.flowBuildsPostCutoffNull}`,
     );
     return true;
   } catch (err) {
@@ -138,18 +153,37 @@ export async function announceAutomationOwnerUpgrade(
   }
 }
 
+function readCronStoreReadOnly(storePath: string): { exists: boolean; store: CronStoreFile } {
+  if (!fs.existsSync(storePath)) {
+    return { exists: false, store: { version: 1, jobs: [] } };
+  }
+  const raw = fs.readFileSync(storePath, "utf8");
+  const parsed = JSON.parse(raw) as Partial<CronStoreFile> | null;
+  const jobs = Array.isArray(parsed?.jobs) ? parsed.jobs.filter(Boolean) : [];
+  return { exists: true, store: { version: 1, jobs } };
+}
+
+function writeCronStoreAtomicSync(storePath: string, store: CronStoreFile): void {
+  fs.mkdirSync(path.dirname(storePath), { recursive: true });
+  const tmp = `${storePath}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmp, `${JSON.stringify(store, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
+  fs.renameSync(tmp, storePath);
+}
+
 function readPrepared(context: PlayerOneMigrationContext): Prepared | undefined {
   const prepared = context.prepared as Prepared | undefined;
-  return prepared && typeof prepared.cronLeft === "number" ? prepared : undefined;
+  return prepared && typeof prepared.storePath === "string" ? prepared : undefined;
 }
 
 function recordPendingNotice(cron: CronOwnerUpgradeSummary, flows: FlowBuildOwnerUpgradeSummary): void {
-  if (cron.outsideMaker > 0 || flows.outsideMaker > 0) {
+  if (cron.outsideMaker > 0 || flows.outsideMaker > 0 || flows.postCutoffNull > 0) {
     pendingUpgradeNotice = {
       cronPromoted: cron.promoted,
       cronOutsideMaker: cron.outsideMaker,
+      cronChannelCreatorSkipped: cron.channelCreatorSkipped,
       flowBuildsPromoted: flows.promoted,
       flowBuildsOutsideMaker: flows.outsideMaker,
+      flowBuildsPostCutoffNull: flows.postCutoffNull,
     };
   }
 }
@@ -162,48 +196,58 @@ export function createAutomationOwnerOriginMigration(
     id,
     introducedIn: "4.0.54",
     kind: "boot-once",
-    prepare: async ({ log: migrationLog }) => {
+    // Strictly read-only: no files or DB rows are modified until `run()` executes beside the done-flag.
+    prepare: async () => {
       const cfg = deps.loadConfig();
       const storePath = deps.cronStorePath(cfg);
-      const store = await loadCronStore(storePath);
+      const { exists, store } = readCronStoreReadOnly(storePath);
       const originOptions = deps.cronOriginOptions(cfg);
-      const cron = applyCronJobsOwnerUpgrade(store.jobs, originOptions);
-      if (cron.promoted > 0) {
-        await saveCronStore(storePath, store);
-      }
-      const cronLeft = countCronJobsForOwnerUpgrade(store.jobs, originOptions).promoted;
+      const cronBefore = countCronJobsForOwnerUpgrade(store.jobs, originOptions);
       const flowsBefore = countFlowBuildsForOwnerUpgrade(deps.orchestrationDb());
-      if (cron.promoted > 0 || cron.outsideMaker > 0) {
-        migrationLog.info(
-          `${id}: cron store promoted=${cron.promoted} alreadyOperator=${cron.alreadyOperator} outsideMaker=${cron.outsideMaker}`,
-        );
+      if (cronBefore.promoted === 0 && flowsBefore.promoted === 0) {
+        recordPendingNotice(cronBefore, flowsBefore);
       }
-      if (flowsBefore.promoted === 0) {
-        recordPendingNotice(cron, flowsBefore);
-        if (flowsBefore.outsideMaker > 0) {
-          migrationLog.info(
-            `${id}: flow_builds promoted=0 alreadyOperator=${flowsBefore.alreadyOperator} outsideMaker=${flowsBefore.outsideMaker}`,
-          );
-        }
-      }
-      return { cron, cronLeft } satisfies Prepared;
+      return {
+        storePath,
+        storeExists: exists,
+        store,
+        originOptions,
+        cronBefore,
+        applied: false,
+      } satisfies Prepared;
     },
     run: (context) => {
       const prepared = readPrepared(context);
       if (!prepared) {
         throw new Error("automation owner origin: cron store was not prepared on this boot");
       }
+      const cron = applyCronJobsOwnerUpgrade(prepared.store.jobs, prepared.originOptions);
+      if (prepared.storeExists && cron.promoted > 0) {
+        writeCronStoreAtomicSync(prepared.storePath, prepared.store);
+      }
+      prepared.applied = true;
       const flows = applyFlowBuildsOwnerUpgrade(deps.orchestrationDb());
-      if (flows.promoted > 0 || flows.outsideMaker > 0) {
+      if (cron.promoted > 0 || cron.outsideMaker > 0 || cron.channelCreatorSkipped > 0 || cron.missingPayload > 0) {
         context.log.info(
-          `${id}: flow_builds promoted=${flows.promoted} alreadyOperator=${flows.alreadyOperator} outsideMaker=${flows.outsideMaker} triggers=${flows.triggersTotal}`,
+          `${id}: cron store promoted=${cron.promoted} alreadyOperator=${cron.alreadyOperator} outsideMaker=${cron.outsideMaker} channelCreatorSkipped=${cron.channelCreatorSkipped} missingPayload=${cron.missingPayload}`,
         );
       }
-      recordPendingNotice(prepared.cron, flows);
+      if (flows.promoted > 0 || flows.outsideMaker > 0 || flows.postCutoffNull > 0) {
+        context.log.info(
+          `${id}: flow_builds promoted=${flows.promoted} alreadyOperator=${flows.alreadyOperator} outsideMaker=${flows.outsideMaker} postCutoffNull=${flows.postCutoffNull} triggers=${flows.triggersTotal}`,
+        );
+      }
+      recordPendingNotice(cron, flows);
     },
     verify: (context) => {
       const prepared = readPrepared(context);
-      if (!prepared || prepared.cronLeft !== 0) {
+      if (!prepared) {
+        return false;
+      }
+      const cronLeft = prepared.applied
+        ? countCronJobsForOwnerUpgrade(prepared.store.jobs, prepared.originOptions).promoted
+        : prepared.cronBefore.promoted;
+      if (cronLeft !== 0) {
         return false;
       }
       return countFlowBuildsForOwnerUpgrade(deps.orchestrationDb()).promoted === 0;

@@ -53,7 +53,10 @@ export function patchedFlowMakerOrigin(
   patching: MessageOrigin | null | undefined,
 ): MessageOrigin | null {
   if (prior !== "operator") {
-    return prior ? heldOutsideOrigin(prior, patching) : null;
+    if (prior) {
+      return heldOutsideOrigin(prior, patching);
+    }
+    return patching && patching !== "operator" ? patching : null;
   }
   return patching ?? null;
 }
@@ -168,16 +171,26 @@ export function flowRunInputProvenance(run: { id: string; flowName: string }, pr
   });
 }
 
+/**
+ * Release timestamp of v4.0.38 (the first release carrying PR #208 / `flow_builds.makerOrigin`).
+ * Builds created before this cutoff could never have recorded `makerOrigin`; NULL rows created
+ * on or after this cutoff are intentionally outside (`flowBuildMakerOriginOfTurn` returning null
+ * on door-default/unreadable turns) and must NOT be promoted on upgrade.
+ */
+export const PRE_MAKER_ORIGIN_CUTOFF_ISO = "2026-11-26T03:33:05.000Z";
+
 export type FlowBuildOwnerUpgradeSummary = {
   total: number;
   promoted: number;
   alreadyOperator: number;
   outsideMaker: number;
+  /** Builds created on or after #208's release whose `makerOrigin` is NULL (stay outside). */
+  postCutoffNull: number;
   triggersTotal: number;
 };
 
-function countScalar(db: DatabaseSync, sql: string): number {
-  const row = db.prepare(sql).get() as { n?: unknown } | undefined;
+function countScalar(db: DatabaseSync, sql: string, ...args: string[]): number {
+  const row = db.prepare(sql).get(...args) as { n?: unknown } | undefined;
   return typeof row?.n === "number" ? row.n : Number(row?.n ?? 0);
 }
 
@@ -190,17 +203,28 @@ function tableExists(db: DatabaseSync, tableName: string): boolean {
 
 /**
  * Read-only dry-run count for the one-time flow build owner-origin upgrade migration (Design Gate item 14).
+ * Promotes only NULL/empty `makerOrigin` builds created before #208 shipped (`PRE_MAKER_ORIGIN_CUTOFF_ISO`);
+ * later NULL builds are reported separately in `postCutoffNull` and stay outside.
  * Triggers (webhook, schedule, app) inherit their run's maker origin from their build (`readFlowRunMakerOrigin`),
  * so flagging `flow_builds.makerOrigin` covers every trigger attached to those builds.
  */
-export function countFlowBuildsForOwnerUpgrade(db: DatabaseSync = getOrchestrationDb()): FlowBuildOwnerUpgradeSummary {
+export function countFlowBuildsForOwnerUpgrade(
+  db: DatabaseSync = getOrchestrationDb(),
+  cutoffIso: string = PRE_MAKER_ORIGIN_CUTOFF_ISO,
+): FlowBuildOwnerUpgradeSummary {
   if (!tableExists(db, "flow_builds")) {
-    return { total: 0, promoted: 0, alreadyOperator: 0, outsideMaker: 0, triggersTotal: 0 };
+    return { total: 0, promoted: 0, alreadyOperator: 0, outsideMaker: 0, postCutoffNull: 0, triggersTotal: 0 };
   }
   const total = countScalar(db, "SELECT COUNT(*) AS n FROM flow_builds");
   const promoted = countScalar(
     db,
-    "SELECT COUNT(*) AS n FROM flow_builds WHERE makerOrigin IS NULL OR TRIM(makerOrigin) = ''",
+    "SELECT COUNT(*) AS n FROM flow_builds WHERE (makerOrigin IS NULL OR TRIM(makerOrigin) = '') AND createdAt < ?",
+    cutoffIso,
+  );
+  const postCutoffNull = countScalar(
+    db,
+    "SELECT COUNT(*) AS n FROM flow_builds WHERE (makerOrigin IS NULL OR TRIM(makerOrigin) = '') AND createdAt >= ?",
+    cutoffIso,
   );
   const alreadyOperator = countScalar(db, "SELECT COUNT(*) AS n FROM flow_builds WHERE makerOrigin = 'operator'");
   const outsideMaker = countScalar(
@@ -210,20 +234,24 @@ export function countFlowBuildsForOwnerUpgrade(db: DatabaseSync = getOrchestrati
   const triggersTotal = tableExists(db, "flow_trigger_state")
     ? countScalar(db, "SELECT COUNT(*) AS n FROM flow_trigger_state")
     : 0;
-  return { total, promoted, alreadyOperator, outsideMaker, triggersTotal };
+  return { total, promoted, alreadyOperator, outsideMaker, postCutoffNull, triggersTotal };
 }
 
 /**
  * One-time upgrade backfill for existing flow builds (Design Gate item 14):
- * sets ONLY `makerOrigin = 'operator'` on rows where `makerOrigin` is NULL or empty.
- * Every row with a recorded outside maker stays untouched and is counted in `outsideMaker`.
+ * sets ONLY `makerOrigin = 'operator'` on pre-#208 rows (`createdAt < cutoffIso`)
+ * where `makerOrigin` is NULL or empty. Recorded outside makers and post-#208 NULL rows
+ * stay untouched and are counted separately.
  */
-export function applyFlowBuildsOwnerUpgrade(db: DatabaseSync = getOrchestrationDb()): FlowBuildOwnerUpgradeSummary {
-  const before = countFlowBuildsForOwnerUpgrade(db);
+export function applyFlowBuildsOwnerUpgrade(
+  db: DatabaseSync = getOrchestrationDb(),
+  cutoffIso: string = PRE_MAKER_ORIGIN_CUTOFF_ISO,
+): FlowBuildOwnerUpgradeSummary {
+  const before = countFlowBuildsForOwnerUpgrade(db, cutoffIso);
   if (before.promoted > 0) {
     db.prepare(
-      "UPDATE flow_builds SET makerOrigin = 'operator' WHERE makerOrigin IS NULL OR TRIM(makerOrigin) = ''",
-    ).run();
+      "UPDATE flow_builds SET makerOrigin = 'operator' WHERE (makerOrigin IS NULL OR TRIM(makerOrigin) = '') AND createdAt < ?",
+    ).run(cutoffIso);
   }
   return before;
 }

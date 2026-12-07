@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -5,7 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { countCronJobsForOwnerUpgrade } from "../cron/origin-migration.js";
 import { loadCronStore, saveCronStore } from "../cron/store.js";
 import type { CronJob } from "../cron/types.js";
-import { countFlowBuildsForOwnerUpgrade, readFlowRunMakerOrigin } from "../flowdown/builds/maker-origin.js";
+import {
+  countFlowBuildsForOwnerUpgrade,
+  patchedFlowMakerOrigin,
+  PRE_MAKER_ORIGIN_CUTOFF_ISO,
+  readFlowRunMakerOrigin,
+} from "../flowdown/builds/maker-origin.js";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
 import { closePlayerOneDb, getPlayerOneDb } from "../player-one-db/database.js";
 import {
@@ -25,15 +31,17 @@ import { playerOneMigrationMarkerKey, preparePlayerOneMigrations, runPlayerOneMi
 import type { PlayerOneMigration, PlayerOneMigrationLogger } from "./types.js";
 
 /**
- * Design Gate item 14 + Ops pre-roll contract for `2026-12-07-automation-owner-origin`:
+ * Design Gate item 14 + Ops pre-roll contract + Ada B1/B2/S1/S2 rulings for `2026-12-07-automation-owner-origin`:
  * - mai-shaped fixture (`cron/jobs.json` with operator-made jobs with and without `payload.origin`,
  *   a `makerSessionKey` job, a disabled no-maker job, an agent `sessionInput` timer, a `systemEvent` job,
- *   plus recorded outside-maker jobs; `orchestration.db` with `flow_builds.makerOrigin = NULL` + trigger,
- *   already-operator build, and outside-maker build).
- * - Idempotent: a second boot changes nothing (done-flag in `player_one_meta`).
- * - Field safety: ONLY sets the origin flag (`payload.origin` / `makerOrigin`); no other field touched.
- * - Outside makers stay outside and are counted in logs and the one-time upgrade notice.
- * - New no-maker jobs/flows created AFTER the migration stay outside.
+ *   a malformed job with missing `payload`, channel-created jobs including an unknown plugin channel,
+ *   and recorded outside-maker jobs; `orchestration.db` with pre-#208 NULL `flow_builds` + trigger,
+ *   post-#208 intentional NULL `flow_builds`, already-operator build, and outside-maker build).
+ * - B1: only pre-#208 NULL flow builds (`createdAt < PRE_MAKER_ORIGIN_CUTOFF_ISO`) are promoted;
+ *   post-#208 NULLs stay NULL (outside) and are counted separately; `patchedFlowMakerOrigin(null, "contact") === "contact"`.
+ * - B2: channel-created jobs (`createdBy.provider !== "webchat"`) are skipped and left unstamped.
+ * - S1: missing `payload` does not stall boot; `prepare` is strictly read-only and writes happen in `run()`.
+ * - S2: `scripts/dry-run-automation-owner-upgrade.ts` is strictly read-only (zero writes / mtime changes).
  */
 
 const ownershipKey = Symbol.for("player-one.gatewayProcessOwnership");
@@ -65,11 +73,11 @@ function seedFlowBuild(params: {
   id: string;
   flowName: string;
   makerOrigin: string | null;
+  createdAt: string;
   withTrigger?: boolean;
 }): void {
   const db = getOrchestrationDb();
-  const now = "2026-12-01T10:00:00.000Z";
-  const nowMs = Date.parse(now);
+  const nowMs = Date.parse(params.createdAt);
   db.prepare(
     `INSERT INTO flow_builds (
       id, workspaceId, flowName, flowPath, sourceHash, artifact, status, createdAt, makerOrigin
@@ -82,7 +90,7 @@ function seedFlowBuild(params: {
     `hash-${params.id}`,
     JSON.stringify({ version: 1, name: params.flowName }),
     "accepted",
-    now,
+    params.createdAt,
     params.makerOrigin,
   );
   if (params.withTrigger) {
@@ -130,7 +138,6 @@ function makeMigration() {
     cronStorePath: () => cronPath,
     cronOriginOptions: () => ({
       sourceOrigin: (sessionKey) => sessionOrigins.get(sessionKey),
-      isChannelOwner: (createdBy) => createdBy.provider === "telegram" && createdBy.senderId === "1001",
       makerSessionIsInside: (sessionKey) => sessionKey.startsWith("agent:main:aa:") || sessionKey === "agent:main:main",
     }),
     orchestrationDb: () => getOrchestrationDb(),
@@ -141,7 +148,7 @@ beforeEach(() => {
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "automation-owner-origin-"));
   prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
   process.env.PLAYER_ONE_STATE_DIR = tempDir;
-  claimGatewayProcessOwnership("test-automation-owner-origin");
+  claimGatewayProcessOwnership();
   cronPath = path.join(tempDir, "cron", "jobs.json");
   closePlayerOneDb();
   setOrchestrationDbPathForTests(path.join(tempDir, "orchestration.db"));
@@ -164,8 +171,27 @@ afterEach(() => {
 });
 
 describe("2026-12-07-automation-owner-origin migration", () => {
-  it("promotes existing no-maker jobs/timers/flows, preserves all other fields, keeps outside makers outside, is idempotent, and leaves post-migration no-maker items outside", async () => {
+  it("records contact when patching a NULL flow build from a contact turn (B1)", () => {
+    expect(patchedFlowMakerOrigin(null, "contact")).toBe("contact");
+    expect(patchedFlowMakerOrigin(undefined, "contact")).toBe("contact");
+    expect(patchedFlowMakerOrigin(null, "operator")).toBeNull();
+    expect(patchedFlowMakerOrigin(null, null)).toBeNull();
+  });
+
+  it("promotes pre-#208 automations, skips channel creators and post-#208 NULL builds, tolerates missing payload, keeps prepare read-only, is idempotent, and dry-run writes nothing", async () => {
     sessionOrigins.set("agent:main:aa:ops-chat", "operator");
+
+    const malformedNoPayload = {
+      id: "job-missing-payload",
+      name: "Malformed legacy job",
+      enabled: false,
+      createdAtMs: 1_760_000_000_000,
+      updatedAtMs: 1_760_000_000_500,
+      schedule: { kind: "cron", expr: "0 8 * * *" },
+      sessionTarget: "isolated",
+      wakeMode: "now",
+      state: {},
+    } as unknown as CronJob;
 
     const initialJobs: CronJob[] = [
       // 1. Operator-made job WITH payload.origin = "operator" (already operator)
@@ -203,12 +229,7 @@ describe("2026-12-07-automation-owner-origin migration", () => {
         name: "Timer: Runner 58",
         schedule: { kind: "at", at: "2026-12-08T01:00:00Z" },
         sessionTarget: "session:agent:daedalus:subagent:a2a-1",
-        payload: {
-          kind: "sessionInput",
-          systemMessage: "check slot",
-          uiMessage: "check",
-          maxRuns: 1,
-        },
+        payload: { kind: "sessionInput", systemMessage: "check slot", uiMessage: "check", maxRuns: 1 },
       }),
       // 6. systemEvent main job with NO payload.origin
       makeJob({
@@ -223,57 +244,127 @@ describe("2026-12-07-automation-owner-origin migration", () => {
         name: "Contact reminder",
         payload: { kind: "agentTurn", message: "ping", origin: "contact" },
       }),
-      // 8. Outside-maker job (recorded external email creator, no payload.origin)
+      // 8. External/plugin channel creator (B2: skipped and left unstamped)
       makeJob({
-        id: "job-outside-creator",
+        id: "job-plugin-channel-stranger",
+        name: "Plugin channel timer",
+        createdBy: { provider: "telegram-plugin", senderId: "stranger" },
+        payload: { kind: "sessionInput", systemMessage: "ping", uiMessage: "ping", maxRuns: 1 },
+      }),
+      // 9. Email channel creator (B2: skipped and left unstamped)
+      makeJob({
+        id: "job-email-creator",
         name: "Email-created schedule",
         createdBy: { provider: "email", senderId: "stranger@example.com" },
         payload: { kind: "agentTurn", message: "ping" },
       }),
+      // 10. Malformed job with missing payload (S1: must not crash or stall boot)
+      malformedNoPayload,
     ];
     await saveCronStore(cronPath, { version: 1, jobs: structuredClone(initialJobs) });
 
-    // Seed orchestration.db flow_builds + trigger
+    // Seed orchestration.db flow_builds: pre-#208 NULL, post-#208 NULL (B1), already operator, outside contact.
     seedFlowBuild({
-      id: "build-legacy-null",
+      id: "build-pre208-null",
       flowName: "github-email-triage",
       makerOrigin: null,
+      createdAt: "2026-11-20T10:00:00.000Z",
       withTrigger: true,
     });
-    seedFlowBuild({ id: "build-already-op", flowName: "daily-digest", makerOrigin: "operator" });
+    seedFlowBuild({
+      id: "build-post208-null",
+      flowName: "post-cutoff-unattributed",
+      makerOrigin: null,
+      createdAt: "2026-12-01T10:00:00.000Z",
+    });
+    seedFlowBuild({
+      id: "build-already-op",
+      flowName: "daily-digest",
+      makerOrigin: "operator",
+      createdAt: "2026-12-02T10:00:00.000Z",
+    });
     seedFlowBuild({
       id: "build-outside-contact",
       flowName: "contact-flow",
       makerOrigin: "contact",
+      createdAt: "2026-12-03T10:00:00.000Z",
     });
 
     // Dry-run counts BEFORE migration must match without mutating anything.
     const dryCron = countCronJobsForOwnerUpgrade((await loadCronStore(cronPath)).jobs, {
       sourceOrigin: (k) => sessionOrigins.get(k),
-      isChannelOwner: (c) => c.provider === "telegram" && c.senderId === "1001",
       makerSessionIsInside: (k) => k.startsWith("agent:main:aa:") || k === "agent:main:main",
     });
-    expect(dryCron).toEqual({ total: 8, promoted: 5, alreadyOperator: 1, outsideMaker: 2 });
+    expect(dryCron).toEqual({
+      total: 10,
+      promoted: 5,
+      alreadyOperator: 1,
+      outsideMaker: 1,
+      channelCreatorSkipped: 2,
+      missingPayload: 1,
+    });
 
     const dryFlows = countFlowBuildsForOwnerUpgrade(getOrchestrationDb());
     expect(dryFlows).toEqual({
-      total: 3,
+      total: 4,
       promoted: 1,
       alreadyOperator: 1,
       outsideMaker: 1,
+      postCutoffNull: 1,
       triggersTotal: 1,
     });
 
-    // Capture full flow_builds rows before migration to verify ONLY makerOrigin changes.
+    // S2: verify the CLI dry-run script is strictly read-only (zero writes, orphan temp file untouched).
+    const orphanTmp = path.join(tempDir, "cron", "jobs.json.orphan.tmp");
+    fs.writeFileSync(orphanTmp, "orphan");
+    const cronStatBefore = fs.statSync(cronPath);
+    const orchStatBefore = fs.statSync(path.join(tempDir, "orchestration.db"));
+    const scriptPath = path.resolve(import.meta.dirname, "../../scripts/dry-run-automation-owner-upgrade.ts");
+    const tsxBin = path.resolve(import.meta.dirname, "../../node_modules/.bin/tsx");
+    const stdout = execFileSync(tsxBin, [scriptPath], {
+      env: { ...process.env, PLAYER_ONE_STATE_DIR: tempDir, PLAYER_ONE_CONFIG_PATH: path.join(tempDir, "1p.json") },
+      encoding: "utf8",
+    });
+    const report = JSON.parse(stdout) as {
+      stores: {
+        cron: { wouldFlag: number; channelCreatorSkipped: number; missingPayload: number; outsideMaker: number };
+        flows: {
+          preMakerOriginCutoffIso: string;
+          wouldFlagBuilds: number;
+          postCutoffNullBuilds: number;
+          outsideMakerBuilds: number;
+        };
+      };
+    };
+    expect(report.stores.cron.wouldFlag).toBe(5);
+    expect(report.stores.cron.channelCreatorSkipped).toBe(2);
+    expect(report.stores.cron.missingPayload).toBe(1);
+    expect(report.stores.cron.outsideMaker).toBe(1);
+    expect(report.stores.flows.preMakerOriginCutoffIso).toBe(PRE_MAKER_ORIGIN_CUTOFF_ISO);
+    expect(report.stores.flows.wouldFlagBuilds).toBe(1);
+    expect(report.stores.flows.postCutoffNullBuilds).toBe(1);
+    expect(report.stores.flows.outsideMakerBuilds).toBe(1);
+    expect(fs.existsSync(orphanTmp)).toBe(true);
+    expect(fs.existsSync(path.join(tempDir, "1p.db"))).toBe(false);
+    expect(fs.statSync(cronPath).mtimeMs).toBe(cronStatBefore.mtimeMs);
+    expect(fs.statSync(path.join(tempDir, "orchestration.db")).mtimeMs).toBe(orchStatBefore.mtimeMs);
+    fs.rmSync(orphanTmp);
+
+    // S1: verify `prepare` alone writes NOTHING to cron/jobs.json.
+    const logs: string[] = [];
+    const migration = makeMigration();
+    const logger = { info: (m: string) => logs.push(m), warn: (m: string) => logs.push(m) };
+    const cronRawBeforePrepare = fs.readFileSync(cronPath, "utf8");
+    const prepared = await preparePlayerOneMigrations({ migrations: [migration], log: logger });
+    expect(fs.readFileSync(cronPath, "utf8")).toBe(cronRawBeforePrepare);
+
+    // Capture full flow_builds rows before run to verify ONLY makerOrigin on pre-#208 NULL changes.
     const buildsBefore = getOrchestrationDb().prepare("SELECT * FROM flow_builds ORDER BY id").all() as Array<
       Record<string, unknown>
     >;
 
-    // Boot 1: prepare + run migration.
-    const logs: string[] = [];
-    const migration = makeMigration();
-    const logger = { info: (m: string) => logs.push(m), warn: (m: string) => logs.push(m) };
-    const boot1 = await bootMigration([migration], logger);
+    // Boot 1: run migration (writes cron store + flow_builds right before done-flag).
+    const boot1 = runPlayerOneMigrations({ migrations: [migration], log: logger, prepared });
     expect(boot1.results[0]?.outcome).toBe("ran");
     expect(boot1.results[0]?.verified).toBe(true);
 
@@ -283,8 +374,8 @@ describe("2026-12-07-automation-owner-origin migration", () => {
       .get(playerOneMigrationMarkerKey(AUTOMATION_OWNER_ORIGIN_MIGRATION_ID));
     expect(marker).toBeDefined();
 
-    // Check cron store: promoted jobs got ONLY payload.origin = "operator"; outside makers untouched.
-    const afterCron = await loadCronStore(cronPath);
+    // Check cron store: promoted jobs got ONLY payload.origin = "operator"; channel creators & outside makers untouched.
+    const afterCron = JSON.parse(fs.readFileSync(cronPath, "utf8")) as { jobs: CronJob[] };
     const byId = new Map(afterCron.jobs.map((j) => [j.id, j]));
     const promotedIds = new Set([
       "job-email-triage",
@@ -297,7 +388,6 @@ describe("2026-12-07-automation-owner-origin migration", () => {
       const after = byId.get(before.id)!;
       if (promotedIds.has(before.id)) {
         expect(after.payload.origin, before.id).toBe("operator");
-        // Verify NO other field was touched.
         const expected = structuredClone(before);
         expected.payload.origin = "operator";
         expect(after).toEqual(expected);
@@ -307,39 +397,46 @@ describe("2026-12-07-automation-owner-origin migration", () => {
     }
     expect(byId.get("job-disabled-watcher")?.enabled).toBe(false);
     expect(byId.get("job-outside-origin")?.payload.origin).toBe("contact");
-    expect(byId.get("job-outside-creator")?.payload.origin).toBeUndefined();
+    expect(byId.get("job-plugin-channel-stranger")?.payload.origin).toBeUndefined();
+    expect(byId.get("job-email-creator")?.payload.origin).toBeUndefined();
 
-    // Check flow_builds: NULL row promoted to 'operator', outside row untouched, all other columns untouched.
+    // Check flow_builds: ONLY pre-#208 NULL promoted; post-#208 NULL stays NULL; outside row untouched.
     const buildsAfter = getOrchestrationDb().prepare("SELECT * FROM flow_builds ORDER BY id").all() as Array<
       Record<string, unknown>
     >;
     expect(buildsAfter).toEqual(
-      buildsBefore.map((row) => (row.id === "build-legacy-null" ? { ...row, makerOrigin: "operator" } : row)),
+      buildsBefore.map((row) => (row.id === "build-pre208-null" ? { ...row, makerOrigin: "operator" } : row)),
     );
-    // A run launched for the promoted legacy build (e.g. via its webhook trigger) now inherits operator.
-    seedFlowRun("run-legacy-1", "build-legacy-null", "github-email-triage");
+    seedFlowRun("run-legacy-1", "build-pre208-null", "github-email-triage");
     expect(readFlowRunMakerOrigin("run-legacy-1")).toBe("operator");
+    seedFlowRun("run-post208-1", "build-post208-null", "post-cutoff-unattributed");
+    expect(readFlowRunMakerOrigin("run-post208-1")).toBeUndefined();
     seedFlowRun("run-outside-1", "build-outside-contact", "contact-flow");
     expect(readFlowRunMakerOrigin("run-outside-1")).toBe("contact");
 
-    // Log + one-time upgrade notice count both outside-maker cron jobs and outside-maker flow builds.
-    expect(logs.some((line) => line.includes("promoted=5") && line.includes("outsideMaker=2"))).toBe(true);
-    expect(logs.some((line) => line.includes("flow_builds promoted=1") && line.includes("outsideMaker=1"))).toBe(true);
+    // Log + one-time upgrade notice count outside-maker cron jobs, outside-maker flow builds, and post-#208 NULL builds.
+    expect(logs.some((line) => line.includes("promoted=5") && line.includes("channelCreatorSkipped=2"))).toBe(true);
+    expect(logs.some((line) => line.includes("flow_builds promoted=1") && line.includes("postCutoffNull=1"))).toBe(
+      true,
+    );
 
     const pending = peekPendingAutomationOwnerUpgradeNotice();
     expect(pending).toEqual({
       cronPromoted: 5,
-      cronOutsideMaker: 2,
+      cronOutsideMaker: 1,
+      cronChannelCreatorSkipped: 2,
       flowBuildsPromoted: 1,
       flowBuildsOutsideMaker: 1,
+      flowBuildsPostCutoffNull: 1,
     });
-    expect(formatAutomationOwnerUpgradeNotice(pending!)).toContain("2 scheduled job(s)/timer(s)");
-    expect(formatAutomationOwnerUpgradeNotice(pending!)).toContain("1 flow build(s)");
+    const formatted = formatAutomationOwnerUpgradeNotice(pending!);
+    expect(formatted).toContain("1 scheduled job(s)/timer(s)");
+    expect(formatted).toContain("1 flow build(s)");
+    expect(formatted).toContain("1 post-#208 unattributed flow build(s)");
 
     const notifySpy = vi.fn(async () => ({ ok: true }));
     expect(await announceAutomationOwnerUpgrade(notifySpy)).toBe(true);
     expect(notifySpy).toHaveBeenCalledTimes(1);
-    // Second announce is a no-op.
     expect(await announceAutomationOwnerUpgrade(notifySpy)).toBe(false);
     expect(notifySpy).toHaveBeenCalledTimes(1);
 
@@ -353,19 +450,20 @@ describe("2026-12-07-automation-owner-origin migration", () => {
       }),
     );
     await saveCronStore(cronPath, postCron);
-    seedFlowBuild({ id: "build-post-migration-null", flowName: "later-flow", makerOrigin: null });
+    seedFlowBuild({
+      id: "build-post-migration-null",
+      flowName: "later-flow",
+      makerOrigin: null,
+      createdAt: "2026-11-01T10:00:00.000Z",
+    });
 
     const boot2Logs: string[] = [];
-    const boot2Logger = {
-      info: (m: string) => boot2Logs.push(m),
-      warn: (m: string) => boot2Logs.push(m),
-    };
+    const boot2Logger = { info: (m: string) => boot2Logs.push(m), warn: (m: string) => boot2Logs.push(m) };
     const boot2 = await bootMigration([makeMigration()], boot2Logger);
     expect(boot2.results[0]?.outcome).toBe("already-marked");
     expect(boot2Logs).toEqual([]);
 
-    // Post-migration no-maker job and flow build stay unstamped (outside).
-    const finalCron = await loadCronStore(cronPath);
+    const finalCron = JSON.parse(fs.readFileSync(cronPath, "utf8")) as { jobs: CronJob[] };
     expect(finalCron.jobs.find((j) => j.id === "job-post-migration-no-maker")?.payload.origin).toBeUndefined();
     const postBuild = getOrchestrationDb()
       .prepare("SELECT makerOrigin FROM flow_builds WHERE id = ?")

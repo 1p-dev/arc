@@ -64,8 +64,17 @@ function creatorAnswer(createdBy: CronJob["createdBy"] | null | undefined, optio
   }
   if (!isDeliverableMessageChannel(provider)) {
     // A channel a plugin adds is not known until the plugins load, so without
-    // them (no owner check either) the run decides.
-    return options.isChannelOwner ? { decided: true } : { decided: false };
+    // them (no owner check either) the run decides. When an owner check IS given,
+    // judge it like any external channel so an unknown plugin channel never
+    // resolves as `{ decided: true, origin: undefined }`.
+    if (!options.isChannelOwner) {
+      return { decided: false };
+    }
+    const chatType = options.creatingSession ? deriveSessionChatType(options.creatingSession) : undefined;
+    if (chatType === "group" || chatType === "channel") {
+      return { decided: true, origin: "contact" };
+    }
+    return { decided: true, origin: options.isChannelOwner(createdBy) ? "operator" : "contact" };
   }
   // A group's job stays a contact's; the channel's owner, by the check a live
   // message from them takes, is the operator, as their live message is.
@@ -199,26 +208,47 @@ export function cronJobOrigin(
 export type CronUpgradeClassification =
   | { action: "already-operator" }
   | { action: "promote" }
+  | { action: "channel-creator-skipped" }
+  | { action: "missing-payload" }
   | {
       action: "outside-maker";
       origin?: MessageOrigin;
       reason: "payload.origin" | "maker" | "undecided-creator";
     };
 
+function hasExternalChannelCreator(createdBy: CronJob["createdBy"] | null | undefined): boolean {
+  const provider = createdBy?.provider?.trim().toLowerCase();
+  const senderId = createdBy?.senderId?.trim();
+  if (!provider || !senderId) {
+    return false;
+  }
+  return provider !== INTERNAL_MESSAGE_CHANNEL;
+}
+
 /**
  * Pure. Classify one existing cron job (isolated `agentTurn`, `sessionInput` timer, or
  * `systemEvent` job) for the one-time upgrade migration (Design Gate item 14):
+ * - missing/malformed payload -> untouched (`missing-payload`);
  * - already `payload.origin === "operator"` -> untouched (`already-operator`);
- * - recorded outside `payload.origin` or recorded outside maker -> untouched and counted (`outside-maker`);
+ * - recorded outside `payload.origin` -> untouched and counted (`outside-maker`);
+ * - created by an external channel (`createdBy.provider !== "webchat"`) -> skipped and left unstamped
+ *   so runtime resolves owner vs contact with channel plugins loaded (`channel-creator-skipped`, B2 ruling);
+ * - recorded outside maker -> untouched and counted (`outside-maker`);
  * - operator maker or no maker recorded -> promote by setting `payload.origin = "operator"` only (`promote`).
  */
 export function classifyCronJobForOwnerUpgrade(job: CronJob, options: CronJobOriginOptions): CronUpgradeClassification {
+  if (!job?.payload || typeof job.payload !== "object") {
+    return { action: "missing-payload" };
+  }
   const existing = job.payload.origin;
   if (existing === "operator") {
     return { action: "already-operator" };
   }
   if (existing !== undefined && existing !== null) {
     return { action: "outside-maker", origin: existing, reason: "payload.origin" };
+  }
+  if (hasExternalChannelCreator(job.createdBy)) {
+    return { action: "channel-creator-skipped" };
   }
   const answer = cronJobOrigin(job, options);
   if (!answer.decided) {
@@ -235,6 +265,10 @@ export type CronOwnerUpgradeSummary = {
   promoted: number;
   alreadyOperator: number;
   outsideMaker: number;
+  /** Jobs with an external channel `createdBy` left unstamped for runtime owner-list evaluation. */
+  channelCreatorSkipped: number;
+  /** Malformed jobs missing a payload object (left untouched). */
+  missingPayload: number;
 };
 
 /** Read-only dry-run count for the one-time cron owner-origin upgrade migration (Design Gate item 14). */
@@ -245,22 +279,28 @@ export function countCronJobsForOwnerUpgrade(
   let promoted = 0;
   let alreadyOperator = 0;
   let outsideMaker = 0;
+  let channelCreatorSkipped = 0;
+  let missingPayload = 0;
   for (const job of jobs) {
     const verdict = classifyCronJobForOwnerUpgrade(job, options);
     if (verdict.action === "promote") {
       promoted += 1;
     } else if (verdict.action === "already-operator") {
       alreadyOperator += 1;
+    } else if (verdict.action === "channel-creator-skipped") {
+      channelCreatorSkipped += 1;
+    } else if (verdict.action === "missing-payload") {
+      missingPayload += 1;
     } else {
       outsideMaker += 1;
     }
   }
-  return { total: jobs.length, promoted, alreadyOperator, outsideMaker };
+  return { total: jobs.length, promoted, alreadyOperator, outsideMaker, channelCreatorSkipped, missingPayload };
 }
 
 /**
  * Apply the one-time cron owner-origin upgrade in place: ONLY sets `job.payload.origin = "operator"`
- * on jobs classified `"promote"`, leaving every other field and every outside-maker job untouched.
+ * on jobs classified `"promote"`, leaving every other field, channel-created jobs, and outside-maker jobs untouched.
  */
 export function applyCronJobsOwnerUpgrade(
   jobs: readonly CronJob[],
@@ -269,6 +309,8 @@ export function applyCronJobsOwnerUpgrade(
   let promoted = 0;
   let alreadyOperator = 0;
   let outsideMaker = 0;
+  let channelCreatorSkipped = 0;
+  let missingPayload = 0;
   for (const job of jobs) {
     const verdict = classifyCronJobForOwnerUpgrade(job, options);
     if (verdict.action === "promote") {
@@ -276,11 +318,15 @@ export function applyCronJobsOwnerUpgrade(
       promoted += 1;
     } else if (verdict.action === "already-operator") {
       alreadyOperator += 1;
+    } else if (verdict.action === "channel-creator-skipped") {
+      channelCreatorSkipped += 1;
+    } else if (verdict.action === "missing-payload") {
+      missingPayload += 1;
     } else {
       outsideMaker += 1;
     }
   }
-  return { total: jobs.length, promoted, alreadyOperator, outsideMaker };
+  return { total: jobs.length, promoted, alreadyOperator, outsideMaker, channelCreatorSkipped, missingPayload };
 }
 
 /**
@@ -300,6 +346,9 @@ export function cronJobsToStamp(
 ): Array<{ job: CronJob; origin: MessageOrigin }> {
   const toStamp: Array<{ job: CronJob; origin: MessageOrigin }> = [];
   for (const job of jobs) {
+    if (!job?.payload || typeof job.payload !== "object") {
+      continue;
+    }
     // A stored `null` is no origin.
     if (job.payload.origin) {
       continue;

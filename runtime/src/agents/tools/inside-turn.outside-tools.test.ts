@@ -99,16 +99,18 @@ function registeredForDispatch(name: string, facts: Facts | null) {
         ...(runId ? { runId } : {}),
         enforceOutsideTurnGate: true,
       });
-      return toToolDefinitions([wrapped])[0]!;
+      return toToolDefinitions([wrapped])[0];
     }
   }
   throw new Error(`${name} is not registered as a core tool`);
 }
 
+const NO_CTX = undefined as unknown as Parameters<ReturnType<typeof toToolDefinitions>[number]["execute"]>[4];
+
 /** What dispatch answered. A call the gate let through is not run to the end: its action is one no tool has. */
 async function answer(name: string, facts: Facts | null): Promise<Record<string, unknown> | undefined> {
   const def = registeredForDispatch(name, facts);
-  const result = (await def.execute("call-1", { action: "zz-no-such-action" }, undefined, undefined, undefined)) as {
+  const result = (await def.execute("call-1", { action: "zz-no-such-action" }, undefined, undefined, NO_CTX)) as {
     details?: Record<string, unknown>;
   };
   return result?.details;
@@ -238,8 +240,8 @@ describe("dispatch gate refuses outside turns on setup, channel-config, host and
       } as unknown as AnyTool,
       { agentId: "main", sessionKey: "agent:main:telegram:default:direct:4455", runId },
     );
-    const def = toToolDefinitions([wrapped])[0]!;
-    const result = (await def.execute("c", {}, undefined, undefined, undefined)) as {
+    const def = toToolDefinitions([wrapped])[0];
+    const result = (await def.execute("c", {}, undefined, undefined, NO_CTX)) as {
       details?: { code?: unknown; error?: unknown };
     };
     expect(result.details?.code).toBe(OUTSIDE_TURN_ERROR_CODE);

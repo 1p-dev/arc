@@ -198,6 +198,7 @@ export async function handleToolsInvokeHttpRequest(
     return true;
   }
 
+  const ownerAuthorized = authResult.method === "token" || authResult.method === "password";
   const outcome = await invokeAgentDoorTool({
     cfg,
     tool,
@@ -206,8 +207,8 @@ export async function handleToolsInvokeHttpRequest(
     args,
     action,
     toolCallId: `http-${Date.now()}`,
-    // Gateway token/password auth belongs to the operator's own setup (Design Gate item 6).
-    ownerAuthorized: true,
+    // Gateway token or password auth belongs to the operator's own setup (Design Gate item 6).
+    ...(ownerAuthorized ? { ownerAuthorized: true } : {}),
   });
   if (!outcome.ok) {
     sendJson(res, outcome.status, { ok: false, error: outcome.error });

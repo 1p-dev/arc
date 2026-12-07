@@ -3,7 +3,7 @@ import { insideSessionPassesOn } from "../agents/tools/policy/inside-session.js"
 import { readSourceSessionOrigin } from "../agents/turn-origin.js";
 import { resolveCommandAuthorization } from "../auto-reply/command-auth.js";
 import type { MsgContext } from "../auto-reply/templating.js";
-import type { PlayerOneConfig } from "../config/config.js";
+import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 import { type MessageOrigin, moreOutsideOrigin } from "../sessions/message-origin.js";
 import { cronJobOrigin } from "./origin-migration.js";
 import type { CronJob, CronJobCreatedBy } from "./types.js";
@@ -55,30 +55,47 @@ export function isCronMakerSessionInside(sessionKey: string, cfg?: PlayerOneConf
   }
 }
 
+function resolveRuntimeConfig(cfg?: PlayerOneConfig): PlayerOneConfig | undefined {
+  if (cfg) {
+    return cfg;
+  }
+  try {
+    return loadConfig();
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The origin a scheduled job's run acts as when the job carries no stamp: the
- * one `cronJobOrigin` gives, the function every migration asks too, here with
- * the owner check the channel plugins make possible and the maker-session check.
- * None when nothing shows one, which the run reads as a scheduled job's own origin, outside.
+ * one `cronJobOrigin` gives, with the channel-owner check enabled using `cfg`.
+ * Structural `makerSessionIsInside` widening is reserved for the one-time upgrade
+ * migration only (S3): at runtime, an unstamped `makerSessionKey` only grants
+ * operator if its session row positively records `messageOrigin: "operator"`.
  */
 export function scheduledRunOrigin(job: CronJob, cfg?: PlayerOneConfig): MessageOrigin | undefined {
+  const effectiveCfg = resolveRuntimeConfig(cfg);
   const answer = cronJobOrigin(job, {
     sourceOrigin: readSourceSessionOrigin,
-    ...(cfg ? { isChannelOwner: (createdBy) => isCronCreatorChannelOwner(cfg, createdBy) } : {}),
-    makerSessionIsInside: (sessionKey) => isCronMakerSessionInside(sessionKey, cfg),
+    ...(effectiveCfg ? { isChannelOwner: (createdBy) => isCronCreatorChannelOwner(effectiveCfg, createdBy) } : {}),
   });
   return answer.decided ? answer.origin : undefined;
 }
 
 /**
  * The effective origin a scheduled job, timer (`sessionInput`), or `systemEvent` acts as
- * when it fires (Design Gate item 4):
+ * when it fires (Design Gate item 4 + B2/S3 rulings):
+ * - A malformed job with no payload returns `undefined` (outside).
  * - A non-operator `payload.origin` stays outside (never widened).
  * - An `"operator"` `payload.origin` is kept unless the job's recorded maker/creator explicitly contradicts it as outside.
- * - An absent `payload.origin` falls back to `scheduledRunOrigin` (`writtenBy`, `makerSessionKey`, `createdBy`, `sessionKey`, `parentJobMakers`).
+ * - An absent `payload.origin` falls back to `scheduledRunOrigin` (`writtenBy`, recorded `makerSessionKey` origin,
+ *   channel-owner `createdBy`, `sessionKey`, `parentJobMakers`).
  * - No maker recorded -> `undefined` (outside).
  */
 export function effectiveCronJobOrigin(job: CronJob, cfg?: PlayerOneConfig): MessageOrigin | undefined {
+  if (!job?.payload || typeof job.payload !== "object") {
+    return undefined;
+  }
   const stamped = job.payload.origin;
   if (stamped !== undefined && stamped !== "operator") {
     return stamped;

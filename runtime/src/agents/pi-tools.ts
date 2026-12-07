@@ -234,6 +234,12 @@ export function createPlayerOneCodingTools(options?: {
   sessionId?: string;
   /** Stable run identifier for this agent invocation. */
   runId?: string;
+  /**
+   * Enforce the outside-turn dispatch gate even if `runId` is omitted (real
+   * embedded runs always set this so a missing `runId` fails closed rather
+   * than silently bypassing the gate).
+   */
+  enforceOutsideTurnGate?: boolean;
   /** Trusted causal context for team-chat tools in this run. */
   teamChatChain?: TeamChatCausalChain;
   /** Private callback context for same-session internal continuations. */
@@ -745,6 +751,7 @@ export function createPlayerOneCodingTools(options?: {
     sessionKey: options?.sessionKey,
     sessionId: options?.sessionId,
     runId: options?.runId,
+    ...(options?.enforceOutsideTurnGate ? { enforceOutsideTurnGate: true } : {}),
     loopDetection: resolveToolLoopDetectionConfig({ cfg: options?.config, agentId }),
     skipPluginHooks: isEngramAgentId(agentId),
     sandboxed: Boolean(options?.sandbox?.enabled),

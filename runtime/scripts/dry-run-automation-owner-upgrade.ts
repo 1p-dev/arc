@@ -1,10 +1,10 @@
 #!/usr/bin/env tsx
 /**
- * Read-only pre-roll dry-run for `2026-12-07-automation-owner-origin` (Design Gate item 14).
+ * Strictly read-only pre-roll dry-run for `2026-12-07-automation-owner-origin` (Design Gate item 14).
  *
- * Prints per-store counts of how many existing automations would receive the
- * operator flag and how many would stay outside (recorded outside makers),
- * without creating or modifying any file or database.
+ * Reads `cron/jobs.json` with plain `fs.readFileSync` + `JSON.parse`, reads per-agent
+ * `sessions.json` read-only (never calls `loadCronStore` or `dbActiveFor`, which touch disk/DB),
+ * and opens `orchestration.db` and `1p.db` with `{ readOnly: true }`. Writes zero bytes.
  *
  * Usage:
  *   PLAYER_ONE_STATE_DIR=/path/to/state pnpm --dir runtime exec tsx scripts/dry-run-automation-owner-upgrade.ts
@@ -13,15 +13,30 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { readSourceSessionOrigin } from "../src/agents/turn-origin.js";
 import { playerOneStatePath } from "../src/canon/paths.js";
-import { loadConfig, type PlayerOneConfig } from "../src/config/config.js";
-import { isCronCreatorChannelOwner, isCronMakerSessionInside } from "../src/cron/creator-owner.js";
 import { classifyCronJobForOwnerUpgrade } from "../src/cron/origin-migration.js";
-import { loadCronStore, resolveCronStorePath } from "../src/cron/store.js";
-import { countFlowBuildsForOwnerUpgrade } from "../src/flowdown/builds/maker-origin.js";
+import type { CronJob, CronStoreFile } from "../src/cron/types.js";
+import { countFlowBuildsForOwnerUpgrade, PRE_MAKER_ORIGIN_CUTOFF_ISO } from "../src/flowdown/builds/maker-origin.js";
 import { AUTOMATION_OWNER_ORIGIN_MIGRATION_ID } from "../src/migrations/2026-12-07-automation-owner-origin.js";
 import { playerOneMigrationMarkerKey } from "../src/migrations/index.js";
+import type { MessageOrigin } from "../src/sessions/message-origin.js";
+import {
+  deriveSessionChatType,
+  isA2aSessionKeyShape,
+  parseAgentSessionKey,
+} from "../src/sessions/session-key-utils.js";
+import { creatorOriginOfSessionRow } from "../src/sessions/session-origin.js";
+
+function readJsonReadOnly<T>(filePath: string): T | null {
+  if (!fs.existsSync(filePath)) {
+    return null;
+  }
+  try {
+    return JSON.parse(fs.readFileSync(filePath, "utf8")) as T;
+  } catch {
+    return null;
+  }
+}
 
 function readDoneFlagReadOnly(dbPath: string): boolean | null {
   if (!fs.existsSync(dbPath)) {
@@ -44,34 +59,55 @@ function readDoneFlagReadOnly(dbPath: string): boolean | null {
   }
 }
 
-function loadConfigReadOnly(): PlayerOneConfig {
-  const stateDir = process.env.PLAYER_ONE_STATE_DIR?.trim();
-  if (stateDir && !process.env.PLAYER_ONE_CONFIG_PATH?.trim()) {
-    const candidate = path.join(stateDir, "1p.json");
-    if (fs.existsSync(candidate)) {
-      process.env.PLAYER_ONE_CONFIG_PATH = candidate;
-    } else {
-      return {};
+function createReadOnlySessionOriginReader(stateDir: string): (sessionKey: string) => MessageOrigin | undefined {
+  const cache = new Map<string, Record<string, Record<string, unknown>> | null>();
+  return (sessionKey: string): MessageOrigin | undefined => {
+    const parsed = parseAgentSessionKey(sessionKey);
+    if (!parsed?.agentId) {
+      return undefined;
     }
+    if (!cache.has(parsed.agentId)) {
+      const storePath = path.join(stateDir, "agents", parsed.agentId, "sessions", "sessions.json");
+      cache.set(parsed.agentId, readJsonReadOnly<Record<string, Record<string, unknown>>>(storePath));
+    }
+    const entries = cache.get(parsed.agentId);
+    const entry = entries?.[sessionKey];
+    return creatorOriginOfSessionRow(sessionKey, entry);
+  };
+}
+
+function isReadOnlyMakerSessionInside(sessionKey: string, dmScope: string | undefined): boolean {
+  const trimmed = sessionKey.trim();
+  if (!trimmed || isA2aSessionKeyShape(trimmed)) {
+    return false;
   }
-  try {
-    return loadConfig();
-  } catch {
-    return {};
+  const chatType = deriveSessionChatType(trimmed);
+  if (chatType === "group" || chatType === "channel") {
+    return false;
   }
+  const parsed = parseAgentSessionKey(trimmed);
+  if (!parsed?.agentId) {
+    return false;
+  }
+  const rest = parsed.rest.toLowerCase();
+  if (rest === "main") {
+    return dmScope !== "main";
+  }
+  return rest.startsWith("aa:") || rest.startsWith("webchat:") || rest.startsWith("subagent:");
 }
 
 async function main(): Promise<void> {
-  const cfg = loadConfigReadOnly();
-  const cronPath = resolveCronStorePath(cfg.cron?.store);
-  const orchestrationDbPath = playerOneStatePath("orchestration.db");
-  const playerOneDbPath = playerOneStatePath("1p.db");
+  const stateDir = process.env.PLAYER_ONE_STATE_DIR?.trim() || path.dirname(playerOneStatePath("1p.db"));
+  const cfgPath = process.env.PLAYER_ONE_CONFIG_PATH?.trim() || path.join(stateDir, "1p.json");
+  const cfg = readJsonReadOnly<{ cron?: { store?: string }; session?: { dmScope?: string } }>(cfgPath) ?? {};
+  const cronPath = cfg.cron?.store?.trim() || path.join(stateDir, "cron", "jobs.json");
+  const orchestrationDbPath = path.join(stateDir, "orchestration.db");
+  const playerOneDbPath = path.join(stateDir, "1p.db");
 
+  const readSessionOrigin = createReadOnlySessionOriginReader(stateDir);
   const originOptions = {
-    sourceOrigin: readSourceSessionOrigin,
-    isChannelOwner: (createdBy: Parameters<typeof isCronCreatorChannelOwner>[1]) =>
-      isCronCreatorChannelOwner(cfg, createdBy),
-    makerSessionIsInside: (sessionKey: string) => isCronMakerSessionInside(sessionKey, cfg),
+    sourceOrigin: readSessionOrigin,
+    makerSessionIsInside: (sessionKey: string) => isReadOnlyMakerSessionInside(sessionKey, cfg.session?.dmScope),
   };
 
   const cronSummary = {
@@ -81,22 +117,26 @@ async function main(): Promise<void> {
     wouldFlag: 0,
     alreadyOperator: 0,
     outsideMaker: 0,
+    channelCreatorSkipped: 0,
+    missingPayload: 0,
     byKind: {
-      agentTurn: { total: 0, wouldFlag: 0, alreadyOperator: 0, outsideMaker: 0 },
-      sessionInput: { total: 0, wouldFlag: 0, alreadyOperator: 0, outsideMaker: 0 },
-      systemEvent: { total: 0, wouldFlag: 0, alreadyOperator: 0, outsideMaker: 0 },
+      agentTurn: { total: 0, wouldFlag: 0, alreadyOperator: 0, outsideMaker: 0, channelCreatorSkipped: 0 },
+      sessionInput: { total: 0, wouldFlag: 0, alreadyOperator: 0, outsideMaker: 0, channelCreatorSkipped: 0 },
+      systemEvent: { total: 0, wouldFlag: 0, alreadyOperator: 0, outsideMaker: 0, channelCreatorSkipped: 0 },
     },
     disabledWouldFlag: 0,
   };
 
   if (cronSummary.exists) {
-    const store = await loadCronStore(cronPath);
-    for (const job of store.jobs) {
+    const parsed = readJsonReadOnly<Partial<CronStoreFile>>(cronPath);
+    const jobs: CronJob[] = Array.isArray(parsed?.jobs) ? parsed.jobs.filter(Boolean) : [];
+    for (const job of jobs) {
       const verdict = classifyCronJobForOwnerUpgrade(job, originOptions);
       cronSummary.total += 1;
+      const kind = job?.payload && typeof job.payload === "object" ? job.payload.kind : undefined;
       const kindBucket =
-        job.payload.kind === "agentTurn" || job.payload.kind === "sessionInput" || job.payload.kind === "systemEvent"
-          ? cronSummary.byKind[job.payload.kind]
+        kind === "agentTurn" || kind === "sessionInput" || kind === "systemEvent"
+          ? cronSummary.byKind[kind]
           : undefined;
       if (kindBucket) {
         kindBucket.total += 1;
@@ -114,6 +154,13 @@ async function main(): Promise<void> {
         if (kindBucket) {
           kindBucket.alreadyOperator += 1;
         }
+      } else if (verdict.action === "channel-creator-skipped") {
+        cronSummary.channelCreatorSkipped += 1;
+        if (kindBucket) {
+          kindBucket.channelCreatorSkipped += 1;
+        }
+      } else if (verdict.action === "missing-payload") {
+        cronSummary.missingPayload += 1;
       } else {
         cronSummary.outsideMaker += 1;
         if (kindBucket) {
@@ -126,10 +173,12 @@ async function main(): Promise<void> {
   let flowSummary = {
     path: orchestrationDbPath,
     exists: fs.existsSync(orchestrationDbPath),
+    preMakerOriginCutoffIso: PRE_MAKER_ORIGIN_CUTOFF_ISO,
     totalBuilds: 0,
     wouldFlagBuilds: 0,
     alreadyOperatorBuilds: 0,
     outsideMakerBuilds: 0,
+    postCutoffNullBuilds: 0,
     triggersTotal: 0,
   };
 
@@ -140,10 +189,12 @@ async function main(): Promise<void> {
       flowSummary = {
         path: orchestrationDbPath,
         exists: true,
+        preMakerOriginCutoffIso: PRE_MAKER_ORIGIN_CUTOFF_ISO,
         totalBuilds: counts.total,
         wouldFlagBuilds: counts.promoted,
         alreadyOperatorBuilds: counts.alreadyOperator,
         outsideMakerBuilds: counts.outsideMaker,
+        postCutoffNullBuilds: counts.postCutoffNull,
         triggersTotal: counts.triggersTotal,
       };
     } finally {
