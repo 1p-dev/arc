@@ -30,18 +30,19 @@ import {
   ensureAuthProfileStore,
   everyProfileInsideProbeFloor,
   everyProfileUnderProviderStatedUsageWindow,
-  formatUsageCooldownMessage,
   getSoonestCooldownExpiry,
   getSoonestProbeFloor,
   isProfileInCooldown,
-  listActiveUsageCooldowns,
   listProfilesForProvider,
-  listReconnectNeededAccounts,
   resolveProfilesUnavailableReason,
   resolveAuthProfileOrder,
   resolveAuthProfileOrderForUse,
 } from "./auth-profiles.js";
-import { accountUseRefusalMessage, everyAccountOffInArc } from "./auth-profiles/account-use-refusal.js";
+import {
+  accountUseRefusalMessage,
+  everyAccountOffInArc,
+  firstTurnRefusalOf,
+} from "./auth-profiles/account-use-refusal.js";
 import {
   evaluateStoredCredentialEligibility,
   isManagedInfrastructureCredential,
@@ -56,6 +57,7 @@ import {
 import { AccountKeptOutError } from "./auth-profiles/routability.js";
 import { withAuthProfileStoreReadScope } from "./auth-profiles/store.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
+import { describeUnavailableAccounts } from "./auth-profiles/unavailable-accounts.js";
 import { resolveContextTokensForModel } from "./context.js";
 import { createProviderAccountFailureReporter } from "./cooldown/provider-account-failure.js";
 import {
@@ -1086,12 +1088,18 @@ type CooldownDecision =
       type: "skip";
       reason: FailoverReason;
       error: string;
+      /** Routers that refused Arc's own key for these accounts (`FallbackAttempt.keyRejectedBy`). */
+      keyRejectedBy?: string[];
     }
   | {
       type: "attempt";
       reason: FailoverReason;
       markProbe: boolean;
     };
+
+function keyRejectedField(routers: string[]): { keyRejectedBy?: string[] } {
+  return routers.length > 0 ? { keyRejectedBy: routers } : {};
+}
 
 function resolveCooldownDecision(params: {
   candidate: ModelCandidate;
@@ -1127,12 +1135,14 @@ function resolveCooldownDecision(params: {
     // leaves must name WHO is limited and WHEN they return -- otherwise a walk
     // where every candidate declined would aggregate into a terminal error that
     // mentions no account at all, which is worse copy than the one we replaced.
-    const usageDetail = formatUsageCooldownMessage({
+    const unavailable = describeUnavailableAccounts({
+      store: params.authStore,
+      profileIds: params.profileIds,
       providerLabel: providerDisplayName(params.candidate.provider),
-      cooldowns: listActiveUsageCooldowns(params.authStore, params.profileIds, params.now),
-      reconnectNeeded: listReconnectNeededAccounts(params.authStore, params.profileIds),
+      modelId: params.candidate.model,
       now: params.now,
     });
+    const usageDetail = unavailable.message;
     const floorPhrase =
       `Provider ${params.candidate.provider} asked us not to retry before ` +
       (until !== null ? new Date(until).toISOString() : "its stated retry time");
@@ -1140,6 +1150,7 @@ function resolveCooldownDecision(params: {
       type: "skip",
       reason,
       error: usageDetail ? `${floorPhrase}: ${usageDetail}` : floorPhrase,
+      ...keyRejectedField(unavailable.keyRejectedRouters),
     };
   };
 
@@ -1226,18 +1237,21 @@ function resolveCooldownDecision(params: {
     // Name the usage-limited account(s) and the reset time in the attempt
     // record -- "in cooldown (all profiles unavailable)" told a user with one
     // subscription account nothing about what happened or when it recovers.
-    const usageDetail = formatUsageCooldownMessage({
+    const unavailable = describeUnavailableAccounts({
+      store: params.authStore,
+      profileIds: params.profileIds,
       providerLabel: providerDisplayName(params.candidate.provider),
-      cooldowns: listActiveUsageCooldowns(params.authStore, params.profileIds, params.now),
-      reconnectNeeded: listReconnectNeededAccounts(params.authStore, params.profileIds),
+      modelId: params.candidate.model,
       now: params.now,
     });
+    const usageDetail = unavailable.message;
     return {
       type: "skip",
       reason: inferredReason,
       error: usageDetail
         ? `Provider ${params.candidate.provider} is in cooldown: ${usageDetail}`
         : `Provider ${params.candidate.provider} is in cooldown (all profiles unavailable)`,
+      ...keyRejectedField(unavailable.keyRejectedRouters),
     };
   }
 
@@ -1710,16 +1724,23 @@ export async function runWithModelFallback<T>(params: {
         (candidateAllowedProfiles !== undefined || hasHardPoolFence || poolFenced || offForTurn) &&
         profileIds.length === 0
       ) {
-        const error = offForTurn
-          ? `Every account for ${candidate.provider}/${candidate.model} is switched off for this kind of turn (unattended work or other people's use)`
+        // Refused for this kind of turn (T-1207): one switch named, on the account it refuses, and classed as no account
+        // can serve (as Use in Arc off is), never as an auth failure.
+        const turnRefusal = offForTurn
+          ? firstTurnRefusalOf(authStore, listProfilesForProvider(authStore, candidate.provider), params.turnContext)
+          : undefined;
+        const error = turnRefusal
+          ? accountUseRefusalMessage(authStore, turnRefusal.profileId, turnRefusal.refusal)
           : hasHardPoolFence || poolFenced
             ? `No eligible account in pool "${params.poolId ?? "default"}" for ${candidate.provider}/${candidate.model}`
             : `No eligible account in the allowed payer set for ${candidate.provider}/${candidate.model}`;
+        const skipReason = turnRefusal ? ("no_usable_account" as const) : ("auth" as const);
         attempts.push({
           provider: candidate.provider,
           model: candidate.model,
           error,
-          reason: "auth",
+          reason: skipReason,
+          ...(turnRefusal ? { code: turnRefusal.refusal } : {}),
         });
         logModelFallbackDecision({
           decision: "skip_candidate",
@@ -1729,7 +1750,7 @@ export async function runWithModelFallback<T>(params: {
           candidate,
           attempt: i + 1,
           total: candidates.length,
-          reason: "auth",
+          reason: skipReason,
           error,
           nextCandidate: candidates[i + 1],
           isPrimary,
@@ -1790,6 +1811,7 @@ export async function runWithModelFallback<T>(params: {
             reason: decision.reason,
             ...(planUsedUp?.code ? { code: planUsedUp.code } : {}),
             ...(attemptUntil !== undefined ? { until: attemptUntil } : {}),
+            ...(decision.keyRejectedBy ? { keyRejectedBy: decision.keyRejectedBy } : {}),
           });
           logModelFallbackDecision({
             decision: "skip_candidate",
@@ -2344,12 +2366,13 @@ function describeUnavailableMediaProvider(params: {
   if (isPersistentProviderAuthReason(reason)) {
     return { reason, error: `Provider ${params.provider} has ${reason} issue (skipping all models)`, ...until };
   }
-  const usageDetail = formatUsageCooldownMessage({
+  const usageDetail = describeUnavailableAccounts({
+    store: params.authStore,
+    profileIds: params.profileIds,
     providerLabel: providerDisplayName(params.provider),
-    cooldowns: listActiveUsageCooldowns(params.authStore, params.profileIds, params.now),
-    reconnectNeeded: listReconnectNeededAccounts(params.authStore, params.profileIds),
+    ...(params.modelId ? { modelId: params.modelId } : {}),
     now: params.now,
-  });
+  }).message;
   return {
     reason,
     error: usageDetail

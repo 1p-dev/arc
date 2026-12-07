@@ -55,7 +55,10 @@ export async function createRemoteEmbeddingOnConnection(
     agentDir: options.agentDir,
   });
   if (!access.ok) {
-    return { ok: false, unavailable: { reason: access.reason, provider } };
+    return {
+      ok: false,
+      unavailable: { reason: access.reason, provider, ...(access.message ? { message: access.message } : {}) },
+    };
   }
   if (!access.baseUrl) {
     // A connection with no endpoint of its own and none in the registry: not

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { currentTurnUseScope, runInTurnUseScope } from "../agents/turn-use-scope.js";
 import { probeJudgementModel } from "./probe.js";
 import type { JudgeServiceDeps } from "./service.js";
 import { JudgementError, type JudgementAdapter } from "./types.js";
@@ -46,6 +47,23 @@ describe("probeJudgementModel", () => {
     expect(judgeSpy).toHaveBeenCalledTimes(1);
     const sent = judgeSpy.mock.calls[0][0] as unknown as { questions: Record<string, { type: string }> };
     expect(Object.values(sent.questions).map((question) => question.type)).toEqual(["noul"]);
+  });
+
+  it("tests the model for no turn: the operator's own Test, even when reached from inside an outsider's run (T-1207)", async () => {
+    let seen: unknown = "not asked";
+    const result = await runInTurnUseScope({ unattended: false, outside: true }, () =>
+      probeJudgementModel(
+        { provider: "typesafe", model: "jev-1.13.0" },
+        deps({
+          resolveApiKey: async () => {
+            seen = currentTurnUseScope();
+            return KEY;
+          },
+        }),
+      ),
+    );
+    expect(result).toMatchObject({ ok: true });
+    expect(seen).toEqual({ unattended: false, outside: false });
   });
 
   it("sends the id the judge would send for the row, as it does for the operator's pick", async () => {

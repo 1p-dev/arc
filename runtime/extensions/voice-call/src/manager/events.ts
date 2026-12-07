@@ -25,6 +25,7 @@ type EventContext = Pick<
   | "transcriptWaiters"
   | "maxDurationTimers"
   | "onCallAnswered"
+  | "voiceRefusal"
 >;
 
 function shouldAcceptInbound(config: EventContext["config"], from: string | undefined): boolean {
@@ -55,6 +56,16 @@ function shouldAcceptInbound(config: EventContext["config"], from: string | unde
     default:
       return false;
   }
+}
+
+/** Whether a caller's call is refused for want of a voice account callers may use (T-1207). */
+function refuseForVoice(ctx: Pick<EventContext, "voiceRefusal">): boolean {
+  const refusal = ctx.voiceRefusal?.();
+  if (refusal) {
+    console.log("[voice-call] Inbound call rejected: no voice account may serve callers (Other people's use is off)");
+    return true;
+  }
+  return false;
 }
 
 function createWebhookCall(params: {
@@ -115,7 +126,11 @@ export function processEvent(ctx: EventContext, event: NormalizedEvent): void {
   if (!call && providerCallId && eventDirection) {
     // Apply inbound policy for true inbound calls; external outbound-api calls
     // are implicitly trusted because the caller controls the webhook URL.
-    if (eventDirection === "inbound" && !shouldAcceptInbound(ctx.config, event.from)) {
+    // A caller's call with no voice account it may use is refused the same way, before it is answered: the carrier
+    // gives the caller its own declined-call message, and core has rung the operator's notice (T-1207).
+    const refusedByPolicy = eventDirection === "inbound" && !shouldAcceptInbound(ctx.config, event.from);
+    const refusedForVoice = eventDirection === "inbound" && !refusedByPolicy && refuseForVoice(ctx);
+    if (refusedByPolicy || refusedForVoice) {
       const pid = providerCallId;
       if (!ctx.provider) {
         console.warn(
@@ -128,7 +143,9 @@ export function processEvent(ctx: EventContext, event: NormalizedEvent): void {
       }
       ctx.rejectedProviderCallIds.add(pid);
       const callId = event.callId ?? pid;
-      console.log(`[voice-call] Rejecting inbound call by policy: ${pid}`);
+      console.log(
+        `[voice-call] Rejecting inbound call ${refusedForVoice ? "for want of a voice account callers may use" : "by policy"}: ${pid}`,
+      );
       void ctx.provider
         .hangupCall({
           callId,

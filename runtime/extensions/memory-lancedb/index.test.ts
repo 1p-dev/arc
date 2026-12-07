@@ -154,10 +154,21 @@ describe("memory plugin e2e", () => {
     }));
     const asked: Array<Record<string, unknown>> = [];
     let keptOut = false;
+    let offForOthers = false;
     vi.doMock("player-one/plugin-sdk/provider-auth", async (importOriginal) => ({
       ...(await importOriginal<object>()),
       resolveProviderAccess: async (params: Record<string, unknown>) => {
         asked.push(params);
+        if (offForOthers) {
+          return {
+            ok: false,
+            provider: "openai",
+            reason: "not-for-others",
+            profileId: "openai:work",
+            refusal: "not_for_others",
+            message: "OpenAI (Studio key) is not used for other people's work. Turn it on in its account window.",
+          };
+        }
         return keptOut
           ? { ok: false, provider: "openai", reason: "kept-out" }
           : {
@@ -236,6 +247,15 @@ describe("memory plugin e2e", () => {
         (error: unknown) => String(error),
       );
       expect(held).toContain("Needs your OK");
+      expect(embeddingsCreate).toHaveBeenCalledTimes(1);
+      // T-1207: an outsider's turn whose only OpenAI account is off for other people's use is refused, naming it.
+      keptOut = false;
+      offForOthers = true;
+      const refused = await recallTool.execute("test-call-others", { query: "hello outsider" }).then(
+        (result: unknown) => JSON.stringify(result),
+        (error: unknown) => String(error),
+      );
+      expect(refused).toContain("OpenAI (Studio key) is not used for other people's work.");
       expect(embeddingsCreate).toHaveBeenCalledTimes(1);
     } finally {
       vi.doUnmock("player-one/plugin-sdk/provider-auth");

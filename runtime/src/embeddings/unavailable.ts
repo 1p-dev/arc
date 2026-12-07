@@ -13,7 +13,11 @@ export type EmbeddingUnavailable =
   | { reason: "no-provider" }
   /** The caller names a built-in provider with no embedding models (a chat-only provider, Player One Voice). */
   | { reason: "does-not-embed"; provider: string }
-  | { reason: ProviderAccessReason; provider: string }
+  /**
+   * The seam's reason; for a turn refusal (T-1207) also its own sentence (`message`), which names the refused account
+   * and its switch rather than the provider alone.
+   */
+  | { reason: ProviderAccessReason; provider: string; message?: string }
   /**
    * The index is built on `model` and that model cannot serve now (`cause`, in the
    * words of the other reasons). The index is never moved to another model by
@@ -55,6 +59,8 @@ function unavailableParts(unavailable: EmbeddingUnavailable): { cause: string; f
       unavailable: `${name} has no account that can serve right now`,
       "needs-api-key": `${name} is connected by a sign-in, and embeddings need an API key`,
       "kept-out": `${name}'s account is not used automatically for embeddings`,
+      "not-for-others": `${name}'s account is not used for other people's work`,
+      "not-for-unattended": `${name}'s account is not used for unattended work`,
       "does-not-embed": `${name} offers no embedding models`,
       "model-changed": `${name} now serves it under another id`,
       "needs-ok": `${name}'s account bills and is not allowed for embeddings, so searching by meaning waits for your OK`,
@@ -63,7 +69,7 @@ function unavailableParts(unavailable: EmbeddingUnavailable): { cause: string; f
       cause: `The index is built on ${unavailable.model}, and ${why[unavailable.cause]}`,
       fix:
         unavailable.cause === "needs-ok"
-          ? "Allow Embeddings in the account's Used for panel on the Accounts page. Keyword search keeps working, and nothing is re-embedded."
+          ? "Allow Memory search in the account's Used for panel on the Accounts page. Keyword search keeps working, and nothing is re-embedded."
           : "Fix that on the Accounts page. An index is never moved to another model by itself.",
     };
   }
@@ -97,13 +103,26 @@ function unavailableParts(unavailable: EmbeddingUnavailable): { cause: string; f
     case "kept-out":
       return {
         cause: `${name}'s account is not used automatically for embeddings`,
-        fix: "Choose another embedding model, or switch Embeddings on in the account's Used for panel on the Accounts page.",
+        fix: "Choose another embedding model, or switch Memory search on in the account's Used for panel on the Accounts page.",
+      };
+    case "not-for-others":
+      return {
+        cause: `${name}'s account is not used for other people's work`,
+        fix: "Turn it on in its account window. Keyword search keeps working.",
+      };
+    case "not-for-unattended":
+      return {
+        cause: `${name}'s account is not used for unattended work`,
+        fix: "Turn it on in its account window. Keyword search keeps working.",
       };
   }
 }
 
 /** The plain sentence for an operator or an agent: what is missing, then where to fix it. */
 export function describeEmbeddingUnavailable(unavailable: EmbeddingUnavailable): string {
+  if ("message" in unavailable && unavailable.message) {
+    return `${unavailable.message} Keyword search keeps working.`;
+  }
   const { cause, fix } = unavailableParts(unavailable);
   return `${cause}. ${fix}`;
 }

@@ -31,4 +31,7 @@ export type FallbackAttempt = {
    * card must not promise a return it cannot make (#546). Read at the walk,
    * so the presenter stays a pure function of what it was given. */
   drainCause?: GatewayDrainCause;
+  /** Routers that refused Arc's own key for this candidate's accounts, by label: the failure card names them, and
+   * does not call the walk rate-limited when a fixed key is what it needs (T-1206). */
+  keyRejectedBy?: string[];
 };

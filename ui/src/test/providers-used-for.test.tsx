@@ -245,7 +245,7 @@ describe("the Used for section in the account window", () => {
     const claudePanel = await openAccount("anthropic:max");
     fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Reading PDFs:/ }));
     const keyPanel = await openAccount("openai:default");
-    fireEvent.click(within(keyPanel).getByRole("switch", { name: /^Embeddings:/ }));
+    fireEvent.click(within(keyPanel).getByRole("switch", { name: /^Memory search:/ }));
     await waitFor(() =>
       expect(calls("providers.setAccountPlace")).toEqual([
         { profileId: "anthropic:max", kind: "pdf-reading", place: "routable" },
@@ -327,7 +327,7 @@ describe("the top line", () => {
     });
     expect(line.textContent).toContain("2 uses can add to a bill");
     expect(toggle().getAttribute("aria-expanded")).toBe("false");
-    expect(line.textContent).not.toContain("Spoken replies and Embeddings, on OpenAI.");
+    expect(line.textContent).not.toContain("Spoken replies and Memory search, on OpenAI.");
     expect(within(line).queryByRole("button", { name: "Show OpenAI" })).toBeNull();
   });
 
@@ -337,7 +337,7 @@ describe("the top line", () => {
     fireEvent.click(toggle());
     const line = document.querySelector('[data-bill-line="bills"]') as HTMLElement;
     expect(toggle().getAttribute("aria-expanded")).toBe("true");
-    expect(line.textContent).toContain("Spoken replies and Embeddings, on OpenAI.");
+    expect(line.textContent).toContain("Spoken replies and Memory search, on OpenAI.");
     // No modal open until Show opens it.
     expect(kindsIn("openai:default")).toEqual([]);
     fireEvent.click(within(line).getByRole("button", { name: "Show OpenAI" }));
@@ -410,7 +410,7 @@ describe("the top line", () => {
       },
     };
     await renderPage();
-    await waitFor(() => expect(document.querySelector("[data-quiet-kinds]")?.textContent).toContain("Embeddings"));
+    await waitFor(() => expect(document.querySelector("[data-quiet-kinds]")?.textContent).toContain("Memory search"));
     // Spoken replies still has the free voice used automatically: not named.
     expect(document.querySelector("[data-quiet-kinds]")?.textContent).not.toContain("Spoken replies");
   });

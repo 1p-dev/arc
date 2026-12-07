@@ -19,6 +19,7 @@ vi.mock("../../agents/providers/provider-access.js", async (importOriginal) =>
   (await import("../../test-utils/provider-access-fake.js")).fakeProviderAccessModule(await importOriginal(), access),
 );
 
+import { currentTurnUseScope } from "../../agents/turn-use-scope.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { registerOperatorCardFacts, resetOperatorCardFactsForTests } from "../../infra/operator-card-facts.js";
 import { resetOperatorLanguageForTests, setOperatorLanguageHintForTests } from "../../infra/operator-language.js";
@@ -374,5 +375,41 @@ describe("webchatTranscribableAttachments", () => {
 
   it("keeps the recording out of a mixed batch's rejection", () => {
     expect(webchatTranscribableAttachments([recording, paperclipAudio])).toEqual([recording]);
+  });
+});
+
+describe("transcribeAudioAttachments: the turn a recording is transcribed for (T-1207)", () => {
+  const clip = {
+    content: Buffer.from("voice note").toString("base64"),
+    mimeType: "audio/webm",
+    fileName: "recording.webm",
+  };
+
+  async function turnSeen(turnContext?: { unattended: boolean; outside: boolean }): Promise<unknown> {
+    let seen: unknown = "not called";
+    const transcribeFile = vi.fn(async (_params: Record<string, unknown>) => {
+      seen = currentTurnUseScope() ?? null;
+      return { text: "Hello." };
+    });
+    await transcribeAudioAttachments({
+      message: "",
+      attachments: [clip],
+      cfg: RECORDER_CFG,
+      agentDir: "/tmp/agent",
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      transcribeFile: transcribeFile as never,
+      ...(turnContext ? { turnContext } : {}),
+    });
+    return seen;
+  }
+
+  it("transcribes in the turn its door read: the operator's recording inside, an outsider's outside", async () => {
+    expect(await turnSeen({ unattended: false, outside: false })).toEqual({ unattended: false, outside: false });
+    expect(await turnSeen({ unattended: false, outside: true })).toEqual({ unattended: false, outside: true });
+  });
+
+  it("with no turn read, holds no scope of its own, so the key doors judge an unknown turn", async () => {
+    expect(await turnSeen()).toBeNull();
   });
 });

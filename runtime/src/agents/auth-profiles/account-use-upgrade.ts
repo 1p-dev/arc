@@ -27,9 +27,10 @@ import {
   providerConsumerLabel,
   providerFromProfileId,
 } from "../../canon/provider-account-subject.js";
+import { outsideLossWords } from "../../canon/routing-kinds.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
 import { accountUse, setAccountUse } from "./account-use.js";
-import { storedProfileCanBill } from "./routability.js";
+import { servedKindsOfStoredProfile, storedProfileCanBill } from "./routability.js";
 import { updateAuthProfileStoreWithLock } from "./store.js";
 import type { AuthProfileStore } from "./types.js";
 
@@ -54,7 +55,16 @@ export type AccountTurnedOff = {
 };
 
 /** One pay-per-use account whose "Other people's use" the upgrade recorded off, as the notice names it. */
-export type AccountOthersOff = { profileId: string; name: string; provider: string };
+export type AccountOthersOff = {
+  profileId: string;
+  name: string;
+  provider: string;
+  /**
+   * The kinds it serves when recorded (`servedKindsOfStoredProfile`), which the notice names as what outsiders lose.
+   * Absent in a record written before the notice named them: the notice then gives no list.
+   */
+  kinds?: string[];
+};
 
 /** What the upgrade recorded. */
 export type AccountUseUpgrade = {
@@ -98,6 +108,18 @@ export function accountNoticeName(store: AuthProfileStore, profileId: string): {
       id !== profileId && providerConsumerLabel(other.provider ?? providerFromProfileId(id)) === provider,
   );
   return { name: sameProvider.length > 0 ? `${provider} (${kind})` : provider, provider };
+}
+
+/**
+ * The kinds an account serves, for the notice's words only. The upgrade runs on the boot path and must never fail for
+ * its wording: a router copy stored without its `servedKinds` makes the reader throw, and the notice then gives no list.
+ */
+function noticeKinds(store: AuthProfileStore, profileId: string): string[] | undefined {
+  try {
+    return servedKindsOfStoredProfile(store, profileId);
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -152,7 +174,8 @@ export function recordAccountUsesInStore(store: AuthProfileStore, now: number): 
       if (storedProfileCanBill(store, profileId)) {
         if (setAccountUse(store, profileId, "others", record(false)).ok) {
           const { name, provider } = accountNoticeName(store, profileId);
-          othersOff.push({ profileId, name, provider });
+          const kinds = noticeKinds(store, profileId);
+          othersOff.push({ profileId, name, provider, ...(kinds ? { kinds } : {}) });
         }
       } else if (others.default === "off" && setAccountUse(store, profileId, "others", record(true)).ok) {
         othersRecorded += 1;
@@ -232,8 +255,11 @@ export function accountUseUpgradeNotice(params: {
   }
   const othersOff = params.othersOff ?? [];
   if (othersOff.length > 0) {
+    // Off for others means nothing at all in an outsider's turn, side calls included (Frank, 7 Dec 2026 08:43): the
+    // notice names what they lose, from the kinds those accounts serve (the lead, 11:51), never a fixed list.
+    const lost = outsideLossWords(othersOff.flatMap((account) => (Array.isArray(account.kinds) ? account.kinds : [])));
     parts.push(
-      `Contacts, callers and public agents can no longer chat on ${joinNames(othersOff.map((account) => account.name))}, which can add to your bill. Spoken replies, web search and decisions in their chats can still use them. Turn it back on in each account's window.`,
+      `Contacts, callers and public agents can no longer use ${joinNames(othersOff.map((account) => account.name))}, which can add to your bill${lost ? `: no ${lost} in their chats` : ""}. Turn it back on in each account's window.`,
     );
   }
   const unattendedBilling = params.unattendedBilling ?? [];

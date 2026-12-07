@@ -10,6 +10,12 @@ import { INBOUND_SYSTEM_ENTRY_TYPE_VALUES, SYSTEM_SEVERITY_VALUES } from "../../
 import { normalizeTeamChatRunContext } from "../../sessions/team-chat.js";
 import { isSessionWriteLockTimeoutError } from "../session-write-lock.js";
 import type { MidTurnSteerLostReason, MidTurnSteerWithdrawal } from "../steering-pending.js";
+import {
+  DEFAULT_OUTAGE_RETRY_POLICY,
+  isModelOutageFailure,
+  type OutageRetryPolicy,
+  outageRetryAt,
+} from "./outage-retry.js";
 import type { SessionInputQueueStore } from "./store.js";
 import {
   hasTrustedModelOverrideAuthorization,
@@ -137,6 +143,11 @@ export type SessionInputDeliveryDeps = {
   /** Best-effort visible warning before a terminal item is discarded. */
   appendFailureNotice: (item: QueuedSessionInput, attempts: number) => Promise<void>;
   /**
+   * Best-effort word to whoever sent a terminal item, when it has a sender to tell (a teammate's message: T-1206).
+   * Called beside `appendFailureNotice`, bounded by the same timeout; the item is discarded either way.
+   */
+  notifySender?: (item: QueuedSessionInput, attempts: number) => Promise<void>;
+  /**
    * A halt means the session runs nothing that was queued before it
    * (`agents/halted-inputs.ts`, `agents/halt-fence.ts`). Absent, nothing is
    * held and nothing dropped, as for every session no manager halted.
@@ -164,6 +175,8 @@ export type SessionInputDeliveryDeps = {
   maxConcurrent?: number | (() => number | null);
   maxAttempts?: number;
   retryDelayMs?: (attempts: number) => number;
+  /** How a turn that failed for want of a model waits the outage out (`outage-retry.ts`). */
+  outageRetry?: Partial<OutageRetryPolicy>;
   receiptRetentionMs?: number;
   deadLetterTimeoutMs?: number;
 };
@@ -536,6 +549,17 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   };
   const maxAttempts = Math.max(1, deps.maxAttempts ?? DEFAULT_MAX_ATTEMPTS);
   const retryDelayMs = deps.retryDelayMs ?? defaultRetryDelayMs;
+  const outagePolicy: OutageRetryPolicy = { ...DEFAULT_OUTAGE_RETRY_POLICY, ...deps.outageRetry };
+  // A claimed row never carries more attempts than the larger of the two budgets: one past it is dead-lettered.
+  const claimAttemptLimit = Math.max(maxAttempts, outagePolicy.maxAttempts);
+  /**
+   * Each chat's head row that is waiting out a model outage, by its delivery id (in process only: after a restart the
+   * row keeps its stored retry time, and is found again at its next failure). A new row behind it pulls its retry
+   * forward, at most once per `pullForwardDebounceMs`, so a message sent after the models came back never waits on
+   * the head's backoff (T-1206).
+   */
+  const outageWaiting = new Map<string, string>();
+  const lastPullForward = new Map<string, number>();
   /**
    * One line per step of a delivery, at info, naming the delivery and the worker (A-1125-51, 25 Nov 2026): one
    * `manager_respond` row was both dispatched as a turn and armed into it, and with these steps at debug the log could
@@ -631,6 +655,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     }
     if (result.status === "queued") {
       queueEnqueued(SESSION_INPUT_QUEUE_SERIES);
+      pullOutageHeadForward(normalized.sessionKey, result.deliveryId);
     }
     if (result.status === "queued" && isGatewayDraining()) {
       // Accepted, and not claimed until the next process starts the queue.
@@ -642,7 +667,37 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     return result;
   };
 
+  /**
+   * A new row arrived behind a head that is waiting out an outage: the head tries again now instead of at its backoff,
+   * and the new row runs right after it if the models are back. Nothing jumps the head; the early try counts against
+   * its window and cap like any other, and a burst of arrivals buys one early try per debounce.
+   */
+  const pullOutageHeadForward = (sessionKey: string, arrivedId: string): void => {
+    const headId = outageWaiting.get(sessionKey);
+    if (!headId || headId === arrivedId || stopped) {
+      return;
+    }
+    const at = now();
+    const last = lastPullForward.get(sessionKey);
+    if (last !== undefined && at - last < outagePolicy.pullForwardDebounceMs) {
+      return;
+    }
+    lastPullForward.set(sessionKey, at);
+    const pulled = deps.store.pullForward({ deliveryId: headId, now: at });
+    deps.logger.info?.(
+      `evt=session-input-outage-pull-forward deliveryId=${headId} sessionKey=${sessionKey} arrived=${arrivedId} pulled=${pulled}`,
+    );
+  };
+
+  const forgetOutageWait = (item: QueuedSessionInput): void => {
+    if (outageWaiting.get(item.sessionKey) === item.deliveryId) {
+      outageWaiting.delete(item.sessionKey);
+      lastPullForward.delete(item.sessionKey);
+    }
+  };
+
   const finish = (item: QueuedSessionInput, outcome: "processed" | "dropped"): void => {
+    forgetOutageWait(item);
     if (item.consumedOnClaim) {
       return;
     }
@@ -672,6 +727,19 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     } catch (error) {
       deps.logger.warn(
         `session input failure notice could not be appended: deliveryId=${item.deliveryId} ${errorText(error)}`,
+      );
+    }
+    try {
+      const notifySender = deps.notifySender;
+      if (notifySender) {
+        await withTimeout(() => notifySender(item, attempts), {
+          timeoutMs: deadLetterTimeoutMs,
+          label: "sender notice",
+        });
+      }
+    } catch (error) {
+      deps.logger.warn(
+        `session input sender notice could not be queued: deliveryId=${item.deliveryId} ${errorText(error)}`,
       );
     } finally {
       // A broken notice writer must never wedge this queue. The compact receipt
@@ -763,13 +831,26 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       return;
     }
     const nextAttempts = item.attempts + 1;
-    const terminal = nextAttempts >= maxAttempts;
+    const failedAt = now();
+    // No model could serve the turn, for a reason that passes: wait it out for minutes, not seconds (T-1206).
+    const outage = isModelOutageFailure(error);
+    const outageAt = outage
+      ? outageRetryAt({
+          attempts: nextAttempts,
+          createdAt: item.createdAt,
+          now: failedAt,
+          ordinaryMaxAttempts: maxAttempts,
+          policy: outagePolicy,
+        })
+      : null;
+    const terminal = outage ? outageAt === null : nextAttempts >= maxAttempts;
+    const retryInMs = outageAt !== null ? Math.max(1, outageAt - failedAt) : Math.max(1, retryDelayMs(nextAttempts));
     const failure = errorText(error);
     const recordedAttempts = deps.store.recordFailure({
       deliveryId: item.deliveryId,
       owner,
-      now: now(),
-      retryAt: now() + (terminal ? 0 : Math.max(1, retryDelayMs(nextAttempts))),
+      now: failedAt,
+      retryAt: failedAt + (terminal ? 0 : retryInMs),
       error: failure,
       terminal,
     });
@@ -777,9 +858,12 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       return;
     }
     if (!terminal) {
+      if (outage) {
+        outageWaiting.set(item.sessionKey, item.deliveryId);
+      }
       deps.logger.info?.(
         `evt=session-input-retry deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} attempts=${recordedAttempts} ` +
-          `retryInMs=${Math.max(1, retryDelayMs(nextAttempts))} error=${JSON.stringify(failure.slice(0, 200))}`,
+          `retryInMs=${retryInMs}${outage ? " outage=true" : ""} error=${JSON.stringify(failure.slice(0, 200))}`,
       );
     }
     if (terminal) {
@@ -909,7 +993,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       await fail(item, new Error("stored session input payload is invalid"));
       return;
     }
-    if (item.attempts >= maxAttempts) {
+    if (item.attempts >= claimAttemptLimit) {
       await deadLetter(item, item.attempts);
       return;
     }

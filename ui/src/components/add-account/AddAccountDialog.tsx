@@ -295,7 +295,7 @@ function AddAccountSteps({
     () => (memoryOnly ? memoryProviderChoices(memory.providers) : providerChoices(rows)),
     [memoryOnly, rows, memory.providers],
   );
-  // Hidden cards (e.g. CLIProxyAPI) stay out of the Add an account chooser, while
+  // Hidden cards (a card with hiddenFromAdd) stay out of the Add an account chooser, while
   // existing accounts of that provider still resolve their header when reconnecting.
   const allChoices = useMemo(
     () => (memoryOnly ? memoryProviderChoices(memory.providers) : providerChoices(rows, { includeHidden: true })),
