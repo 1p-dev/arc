@@ -8,9 +8,11 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CARD_QUOTE_MAX_CHARS } from "./card-text.js";
 import {
   forgetWaitingTakeOnCard,
   keepWaitingTakeOnCard,
+  markTakeOnCardAnswered,
   readWaitingTakeOnCards,
   sweepTakeOnCardsAfterRestart,
   type WaitingTakeOnCard,
@@ -107,6 +109,36 @@ describe("waiting take-on cards across a restart", () => {
     await fs.writeFile(file, "{ not json", "utf8");
     await sweepTakeOnCardsAfterRestart(d);
     expect(d.recordEntry).not.toHaveBeenCalled();
+  });
+
+  it("never says 'nothing was changed' for a card answered before the restart: its work may have run", async () => {
+    await keepWaitingTakeOnCard(CARD, { file });
+    // The yes arrived and the work started; the gateway died before the card was forgotten.
+    await markTakeOnCardAnswered(CARD.id, { file });
+    const d = sweepDeps();
+    await sweepTakeOnCardsAfterRestart(d);
+    const text = d.deliverNote.mock.calls[0]![0].input.text;
+    expect(text).not.toMatch(/nothing was changed/i);
+    expect(text).toMatch(/may have been applied/i);
+    expect(text).toMatch(/check/i);
+    // An answered card is not expired on the card: its answer stands.
+    expect(d.markExpired).not.toHaveBeenCalled();
+    expect(await readWaitingTakeOnCards({ file })).toEqual([]);
+  });
+
+  it("loses no card when many are kept at once", async () => {
+    const ids = Array.from({ length: 12 }, (_, i) => `card-${i}`);
+    await Promise.all(ids.map((id) => keepWaitingTakeOnCard({ ...CARD, id }, { file })));
+    expect((await readWaitingTakeOnCards({ file })).map((card) => card.id).toSorted()).toEqual(ids.toSorted());
+    await Promise.all(ids.slice(0, 6).map((id) => forgetWaitingTakeOnCard(id, { file })));
+    expect((await readWaitingTakeOnCards({ file })).map((card) => card.id).toSorted()).toEqual(ids.slice(6).toSorted());
+  });
+
+  it("cuts a long card line in the note to the card quote limit", async () => {
+    await keepWaitingTakeOnCard({ ...CARD, line: "x".repeat(10_000) }, { file });
+    const d = sweepDeps();
+    await sweepTakeOnCardsAfterRestart(d);
+    expect(d.deliverNote.mock.calls[0]![0].input.text.length).toBeLessThan(CARD_QUOTE_MAX_CHARS + 400);
   });
 
   it("one card whose note fails does not stop the others", async () => {
