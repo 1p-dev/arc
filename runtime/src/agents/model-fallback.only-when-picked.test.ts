@@ -6,12 +6,12 @@ import { saveAuthProfileStore } from "./auth-profiles.js";
 import { accountUsedFor, onlyWhenPickedRefusal, partitionRoutableProfiles } from "./auth-profiles/routability.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { chooseActiveCliProfile } from "./claude-cli-provision.js";
-import { runInTurnUseScope } from "./turn-use-scope.js";
 import { FailoverError } from "./failover-error.js";
 import { resolveApiKeyForProvider } from "./model-auth.js";
 import { presentTerminalModelFailure } from "./model-fallback-failure.js";
 import { runWithModelFallback } from "./model-fallback.js";
 import { makeModelFallbackCfg, resetModelFallbackFixture } from "./test-helpers/model-fallback-config-fixture.js";
+import { runInTurnUseScope } from "./turn-use-scope.js";
 
 // T-1207, Frank 7 Dec 12:55: "when i used xai subscription, it shouldnt have fallen back to xai api - because that is
 // set to 'not automatically' right? i would assume that includes as a fallback". An account that is "only when you

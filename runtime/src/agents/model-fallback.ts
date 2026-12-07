@@ -101,7 +101,6 @@ import { type ChatRowJudge, readChatRowJudge } from "./routing/chat-row-routabil
 import { turnedOffRefusal } from "./routing/kind-resolver.js";
 import { isTurnedOffForKind } from "./routing/kind-sources.js";
 import { isHardPoolFenceId } from "./routing/pools-store.js";
-import { effectiveTurnUseContext } from "./turn-use-scope.js";
 import {
   getPrimedCapabilities,
   getPrimedContextWindow,
@@ -109,6 +108,7 @@ import {
   markRouteModelUnavailable,
   resolveRoute,
 } from "./routing/router.js";
+import { effectiveTurnUseContext } from "./turn-use-scope.js";
 
 const log = createSubsystemLogger("model-fallback");
 
