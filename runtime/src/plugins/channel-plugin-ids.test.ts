@@ -103,6 +103,58 @@ describe("resolveGatewayStartupPluginIds", () => {
   });
 });
 
+describe("resolveGatewayStartupPluginIds with an operator extension", () => {
+  beforeEach(() => {
+    listPotentialConfiguredChannelIds.mockReset().mockReturnValue([]);
+    loadPluginManifestRegistry.mockReset().mockReturnValue({
+      plugins: [
+        { id: "player-one-cloud", channels: [], origin: "config", operatorExtension: true },
+        { id: "custom-sidecar", channels: [], origin: "global" },
+        { id: "allowed-sidecar", channels: [], origin: "global" },
+        { id: "diagnostics-otel", channels: [], origin: "bundled" },
+      ],
+      diagnostics: [],
+    });
+  });
+
+  it("keeps an operator extension in the startup scope when a non-empty allow list does not name it", () => {
+    // Hosted containers write a non-empty `plugins.allow` (container bootstrap) that names no operator extension.
+    const config = { plugins: { allow: ["allowed-sidecar"] } } as PlayerOneConfig;
+
+    expect(resolveGatewayStartupPluginIds({ config, workspaceDir: "/tmp", env: process.env })).toEqual([
+      "player-one-cloud",
+      "allowed-sidecar",
+    ]);
+  });
+
+  it("keeps an operator extension in scope whatever the tenant's plugin settings say", () => {
+    for (const plugins of [
+      { deny: ["player-one-cloud"] },
+      { entries: { "player-one-cloud": { enabled: false } } },
+      { enabled: false },
+    ]) {
+      const config = { plugins } as PlayerOneConfig;
+      expect(resolveGatewayStartupPluginIds({ config, workspaceDir: "/tmp", env: process.env })).toContain(
+        "player-one-cloud",
+      );
+    }
+  });
+
+  it("still applies the allow list to every ordinary plugin", () => {
+    const config = { plugins: { allow: ["allowed-sidecar"] } } as PlayerOneConfig;
+    const ids = resolveGatewayStartupPluginIds({ config, workspaceDir: "/tmp", env: process.env });
+
+    expect(ids).not.toContain("custom-sidecar");
+    expect(ids).not.toContain("diagnostics-otel");
+    // With no allow list, the ordinary non-bundled sidecars load as before and the bundled one stays lazy.
+    expect(resolveGatewayStartupPluginIds({ config: {} as PlayerOneConfig, workspaceDir: "/tmp", env: process.env })).toEqual([
+      "player-one-cloud",
+      "custom-sidecar",
+      "allowed-sidecar",
+    ]);
+  });
+});
+
 describe("resolveGatewayStartupPluginIds with a bundled email channel", () => {
   // Side chunk R3 moves the email channel from an image-owned load path (origin
   // config) into dist/extensions (origin bundled). Its channel id is not one of
