@@ -16,7 +16,11 @@ vi.mock("../agents/auth-profiles.js", () => ({ ensureAuthProfileStore: () => ({ 
 const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
 
 const HOUR = 60 * 60 * 1000;
-const XAI_ROW = { provider: "xai", api: "openai-completions", baseUrl: KNOWN_PROVIDERS.xai?.baseUrl ?? "https://api.x.ai/v1" };
+const XAI_ROW = {
+  provider: "xai",
+  api: "openai-completions",
+  baseUrl: KNOWN_PROVIDERS.xai?.baseUrl ?? "https://api.x.ai/v1",
+};
 
 function franksStore(): AuthProfileStore {
   const now = Date.now();
@@ -55,6 +59,8 @@ describe("the endpoint's account walk and an only-when-picked key (T-1207)", () 
       seen.push(account.profileId);
     }
     expect(seen).not.toContain("xai:api-key");
-    expect(auth.resolveApiKeyForProvider).not.toHaveBeenCalledWith(expect.objectContaining({ profileId: "xai:api-key" }));
+    expect(auth.resolveApiKeyForProvider).not.toHaveBeenCalledWith(
+      expect.objectContaining({ profileId: "xai:api-key" }),
+    );
   });
 });
