@@ -145,6 +145,10 @@ const JUDGING: Allowed = new Map([
   ["src/agents/routing/router.ts", "resolver: resolveRoute reads the switches once and hands them to the canon"],
   ["src/agents/routing/chat-row-routability.ts", "resolver: chat's one judge, which hands the canon its facts"],
   ["src/agents/routing/kept-out-providers.ts", "resolver: the account level for chat, through the one reader"],
+  [
+    "src/agents/auth-profiles/routability.ts",
+    "resolver: the account level's one reader; onlyWhenPickedRefusal (T-1207) asks it of every placed account",
+  ],
   ["src/agents/routing/kind-sources.ts", "resolver: a kind's stored lists, handed to the kind resolver"],
   ["src/judge/service.ts", "resolver: decision models' stored lists, handed to the kind resolver"],
   ["src/web-search/search-kind.ts", "resolver: web search's stored lists, handed to the kind resolver"],
