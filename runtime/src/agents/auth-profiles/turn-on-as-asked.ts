@@ -3,7 +3,7 @@ import type { AccountUseSetting, AccountUseState } from "../../canon/account-use
 /**
  * A switch as the operator's card showed it when the agent asked (T-1207, turn-on cards don't block; Plan Owner ruling
  * 2, 7 Dec 2026 15:46): whether it was on, the row stored then (null for none, the provider's default applying), and
- * the provider's warning and its date the card quoted. The yes may come up to 30 minutes later, so it is written only
+ * the provider's warning and its date the card quoted. The yes may come minutes later, so it is written only
  * if the switch is still exactly so, compared inside the store's locked update.
  */
 export type TurnOnAsAsked = {

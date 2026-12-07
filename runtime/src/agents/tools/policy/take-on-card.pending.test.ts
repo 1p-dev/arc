@@ -8,6 +8,7 @@ import {
   clearTakeOnCardsForTest,
   raiseTakeOnCardPending,
   TAKE_ON_CARD_BUSY,
+  takeOnCardNoteInput,
   type TakeOnCardAnswerNote,
   type TakeOnCardPendingDeps,
 } from "./take-on-card.js";
@@ -215,6 +216,38 @@ describe("a take-on card that does not hold the turn", () => {
       clearTakeOnCardsForTest();
     }
   });
+
+  it.each([
+    ["unreadable", { unreadable: true as const }],
+    ["door default", { doorDefault: true as const }],
+    ["session refused", { sessionRefused: true as const }],
+    ["unverified", { unverifiedReason: "turn-start-mismatch" as const }],
+  ])(
+    "never passes on an operator origin the inside rule refused (%s): the note is recorded, no turn is woken",
+    async (_name, mark) => {
+      const r = rig();
+      const raised = await raiseTakeOnCardPending(
+        { line: "Turn on X?", turn: { ...turn, origin: { origin: "operator", passedOn: false, ...mark } } },
+        async () => said("completed", "x"),
+        r.deps,
+      );
+      if (!raised.ok) {
+        throw new Error("not raised");
+      }
+      await r.answer(raised.approvalId, true);
+      expect(r.woken).toEqual([]);
+      expect(r.recorded).toEqual([{ sessionKey: "agent:main:main", text: "x", event: "completed" }]);
+      expect(
+        takeOnCardNoteInput({
+          approvalId: "a",
+          line: "x",
+          event: "completed",
+          text: "x",
+          origin: { origin: "operator", passedOn: false, ...mark },
+        }).origin,
+      ).toBeUndefined();
+    },
+  );
 
   it("still tells the chat when the work throws, without saying it was done", async () => {
     const r = rig();

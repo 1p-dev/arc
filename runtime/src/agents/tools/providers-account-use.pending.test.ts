@@ -83,9 +83,10 @@ describe("providers account_use on, without holding the turn", () => {
     const r = rig();
     const answer = (await executeAccountUse(ON, CTX, r.deps as never)) as Pending;
     expect(answer).toMatchObject({ status: "ok", pending: true, approvalId: expect.any(String) });
-    // The pending text says the card ends on a restart (02-shape.md).
+    // No restart sweep in this cut: the pending text points the agent at the switch itself if no note comes.
     expect(answer.message).toMatch(/card/i);
-    expect(answer.message).toMatch(/restart/i);
+    expect(answer.message).toMatch(/5 minutes/);
+    expect(answer.message).toMatch(/action=list/);
     expect(r.lines).toEqual([
       'Turn on "Use in Arc" for vendor-off (sign-in)? Its terms limit other apps. (Last checked: December 2026)',
     ]);

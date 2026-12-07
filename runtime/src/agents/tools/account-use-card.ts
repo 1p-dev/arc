@@ -136,6 +136,6 @@ export async function askOperatorToTurnOn<Target extends { profileId: string }>(
     message:
       `I asked the operator on a card to turn on ${what}; nothing is changed until they say yes. ` +
       "Carry on with the rest of your work: you will be told in this chat when they answer. Do not ask again " +
-      "meanwhile. If Arc restarts before they answer, the card ends and you will be told to ask again.",
+      "meanwhile. If you are not told within about 5 minutes, check the switch with action=list before asking again.",
   };
 }

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { AppendSystemEntryParams } from "../../../gateway/system-entry.js";
 import { createSubsystemLogger } from "../../../logging/subsystem.js";
-import type { TurnOrigin } from "../../../sessions/message-origin.js";
+import { type TurnOrigin, turnProvenanceStamp } from "../../../sessions/message-origin.js";
 import { requestExecApprovalDecision } from "../../bash-tools.exec-approval-request.js";
 import { DEFAULT_APPROVAL_TIMEOUT_MS } from "../../bash-tools.exec-runtime.js";
 import { resolveExecApprovalLeadChat } from "../../exec-approval-lead.js";
@@ -132,7 +132,9 @@ export function takeOnCardNoteInput(params: {
   text: string;
   origin?: TurnOrigin;
 }): SessionSystemInput {
-  const origin = params.origin;
+  // As every carrier stamps a turn (`turnProvenanceStamp`): a turn the inside rule refused for its marks passes on no
+  // inside origin, so the woken turn is never more trusted than the turn that asked (review of 7ff47644e1, P1).
+  const stamp = turnProvenanceStamp(params.origin);
   return {
     kind: "system",
     type: "exec-approval",
@@ -147,11 +149,7 @@ export function takeOnCardNoteInput(params: {
       command: params.line,
       host: "gateway",
     },
-    ...(origin?.origin ? { origin: origin.origin } : {}),
-    ...(origin?.scheduledJobs?.length ? { scheduledJobs: [...origin.scheduledJobs] } : {}),
-    ...(origin?.scheduledJobs?.length && origin.scheduledJobMakers
-      ? { scheduledJobMakers: origin.scheduledJobMakers }
-      : {}),
+    ...stamp,
   };
 }
 
