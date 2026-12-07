@@ -36,7 +36,12 @@ describe("compaction and only-when-picked accounts (T-1207)", () => {
   it("an agent's compaction takes no account: the key is not the off sign-in's fallback", () => {
     mockState.store = franksStore();
     expect(
-      resolveCompactionAccount({ cfg: {} as PlayerOneConfig, entry, provider: "xai", agentDir: "/tmp/t1207-compaction" }),
+      resolveCompactionAccount({
+        cfg: {} as PlayerOneConfig,
+        entry,
+        provider: "xai",
+        agentDir: "/tmp/t1207-compaction",
+      }),
     ).toEqual({ skip: "account_unavailable" });
   });
 

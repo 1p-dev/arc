@@ -114,16 +114,18 @@ describe("only when you pick it is never a fallback: every account order asks th
         }
       }
     }
-    expect(kindless).toEqual(Object.fromEntries(Object.entries(KINDLESS_CALLS).map(([file, { count }]) => [file, count])));
+    expect(kindless).toEqual(
+      Object.fromEntries(Object.entries(KINDLESS_CALLS).map(([file, { count }]) => [file, count])),
+    );
   });
 
   it("the side-call seam asks the decider before it lifts a kept-out account", () => {
     const text = read("src/agents/providers/provider-access.ts");
     const asks = text.indexOf("onlyWhenPickedRefusal({");
     expect(asks).toBeGreaterThan(-1);
-    expect(text.indexOf("// Chosen on purpose: an account kept out of the kind serves it when no other can.")).toBeGreaterThan(
-      asks,
-    );
+    expect(
+      text.indexOf("// Chosen on purpose: an account kept out of the kind serves it when no other can."),
+    ).toBeGreaterThan(asks);
   });
 
   it("the partition asks the decider before it hands a kept-out account to anyone", () => {

@@ -28,7 +28,9 @@ function store(placed: "off" | "cooling" | "absent"): AuthProfileStore {
     },
     order: { brave: placed === "absent" ? [PICKED] : [PLACED, PICKED] },
     accountKindPlaces: { [PICKED]: { places: { "web-search": "not_routable" } } },
-    ...(placed === "off" ? { arcUse: { [PLACED]: { allowed: false, by: "operator", at: new Date(now).toISOString() } } } : {}),
+    ...(placed === "off"
+      ? { arcUse: { [PLACED]: { allowed: false, by: "operator", at: new Date(now).toISOString() } } }
+      : {}),
     ...(placed === "cooling"
       ? { usageStats: { [PLACED]: { cooldownUntil: now + 3 * HOUR, usageCooldownUntil: now + 3 * HOUR } } }
       : {}),
