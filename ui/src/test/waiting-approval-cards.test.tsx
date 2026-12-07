@@ -8,13 +8,32 @@ import { GatewayContext } from "@/gateway/store";
 // approvals feed meanwhile, and stands it down when the entry lands, when it
 // is answered and when it expires.
 
-const thread = vi.hoisted(() => ({ messages: [] as unknown[] }));
+// A subscribable stand-in for the thread store, as the real `useAuiState` subscribes: a memoised slot re-reads it
+// only when the store says it changed.
+const thread = vi.hoisted(() => {
+  const listeners = new Set<() => void>();
+  let messages: unknown[] = [];
+  return {
+    get: () => messages,
+    set: (next: unknown[]) => {
+      messages = next;
+      for (const listener of listeners) listener();
+    },
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+});
 
-vi.mock("@assistant-ui/store", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@assistant-ui/store")>()),
-  useAuiState: (selector: (state: { thread: { messages: unknown[] } }) => unknown) =>
-    selector({ thread: { messages: thread.messages } }),
-}));
+vi.mock("@assistant-ui/store", async (importOriginal) => {
+  const { useSyncExternalStore } = await import("react");
+  return {
+    ...(await importOriginal<typeof import("@assistant-ui/store")>()),
+    useAuiState: (selector: (state: { thread: { messages: unknown[] } }) => unknown) =>
+      useSyncExternalStore(thread.subscribe, () => selector({ thread: { messages: thread.get() } })),
+  };
+});
 
 vi.mock("@/monitors/hooks", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/monitors/hooks")>()),
@@ -82,7 +101,7 @@ function transcriptEntry(approvalId: string, folded = false): unknown {
 const cards = () => document.querySelectorAll("[data-waiting-approval]");
 
 beforeEach(() => {
-  thread.messages = [];
+  thread.set([]);
 });
 
 afterEach(() => {
@@ -122,19 +141,17 @@ describe("WaitingApprovalCards", () => {
 
   it("stands down when the transcript entry with the same id lands: one card, not two", async () => {
     const { emit, view } = harness();
-    const { rerender } = render(view());
+    render(view());
     await act(async () => {});
     emit("exec.approval.requested", takeOn("card-1"));
     emit("exec.approval.requested", takeOn("card-2"));
     expect(cards()).toHaveLength(2);
 
-    thread.messages = [transcriptEntry("card-1")];
-    rerender(view());
+    act(() => thread.set([transcriptEntry("card-1")]));
     expect([...cards()].map((node) => node.getAttribute("data-waiting-approval"))).toEqual(["card-2"]);
 
     // Folded onto an assistant row's timeline counts the same.
-    thread.messages = [transcriptEntry("card-1"), transcriptEntry("card-2", true)];
-    rerender(view());
+    act(() => thread.set([transcriptEntry("card-1"), transcriptEntry("card-2", true)]));
     expect(cards()).toHaveLength(0);
   });
 
