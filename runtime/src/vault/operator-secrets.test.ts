@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { validateRouterManagementKeyVaultItem } from "../gateway/router-panel/vault-key.js";
 import { StaticVaultKeyProvider } from "./key-provider.js";
 import { deleteOperatorSecret, generateOperatorSecret } from "./operator-secrets.js";
-import { registerVaultItemReferenceSource } from "./references.js";
+import { listRegisteredVaultItemReferences, registerVaultItemReferenceSource } from "./references.js";
 import { VaultService } from "./service.js";
 import { VaultStore } from "./store.js";
 import type { VaultAuthorizationContext } from "./types.js";
@@ -39,7 +39,8 @@ describe("operator extension secrets", () => {
         protection: "memory",
       }),
     });
-    service = new VaultService({ store });
+    // As the gateway's Vault does (`vault/runtime.ts`): registered reference sources decide what is in use.
+    service = new VaultService({ store, referenceResolver: listRegisteredVaultItemReferences });
     await service.initialize();
   });
 
