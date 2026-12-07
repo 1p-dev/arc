@@ -79,6 +79,7 @@ describe("only the plan check and the move write plan accounts", () => {
       const text = read(file);
       return WRITES_THE_AUTH_STORE.test(text) && PICKS_A_PLAN_PROVIDER.test(text);
     });
-    expect([...writers].toSorted()).toEqual([...PLAN_ACCOUNT_WRITERS].toSorted());
+    const byName = (a: string, b: string) => a.localeCompare(b);
+    expect([...writers].toSorted(byName)).toEqual([...PLAN_ACCOUNT_WRITERS].toSorted(byName));
   });
 });
