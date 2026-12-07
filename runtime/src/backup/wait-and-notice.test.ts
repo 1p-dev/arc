@@ -295,13 +295,13 @@ describe("backup_status wait (event-driven, no disk polling)", () => {
     expect(doneOut.imports[0]?.status).toBe("applied");
 
     // `done` wakes on discarded (`discardImport`).
-    createImport("imp-cancel", "agent:main", { startedBySessionKey: CHAT_A });
-    updateImportStatus("imp-cancel", "staged");
+    createImport("impCancel1", "agent:main", { startedBySessionKey: CHAT_A });
+    updateImportStatus("impCancel1", "staged");
     const waitCancel = tool.execute("call-imp-cancel", {
-      wait: { id: "imp-cancel", waitFor: "done", timeoutSeconds: 60 },
+      wait: { id: "impCancel1", waitFor: "done", timeoutSeconds: 60 },
     });
     await Promise.resolve();
-    const discarded = await discardImport({ importId: "imp-cancel", actor: "agent:main", sessionKey: CHAT_A });
+    const discarded = await discardImport({ importId: "impCancel1", actor: "agent:main", sessionKey: CHAT_A });
     expect(discarded.ok).toBe(true);
     const cancelOut = parseToolResult((await waitCancel) as never);
     expect(cancelOut.wait?.timedOut).toBe(false);
@@ -335,13 +335,13 @@ describe("backup_status wait (event-driven, no disk polling)", () => {
     const missing = await tool.execute("call-missing", {
       wait: { id: "does-not-exist", waitFor: "done", timeoutSeconds: 10 },
     });
-    expect(JSON.stringify(missing)).toContain('"status": "error"');
+    expect((missing.details as { status?: string })?.status).toBe("error");
 
     const mismatch = await tool.execute("call-mismatch", {
       importId: "imp-already",
       wait: { id: "other-id", waitFor: "done", timeoutSeconds: 10 },
     });
-    expect(JSON.stringify(mismatch)).toContain('"status": "error"');
+    expect((mismatch.details as { status?: string })?.status).toBe("error");
   });
 });
 
@@ -392,19 +392,19 @@ describe("end-of-job system notices (once per job, starting chat only, survives 
     }
 
     // Another chat calling apply/discard on chat A's import never redirects the notice away from chat A.
-    createImport("imp-chat", "agent:main", { startedBySessionKey: CHAT_A });
-    setImportStartedBySessionKeyIfUnset("imp-chat", CHAT_B);
-    expect(getImport("imp-chat")?.startedBySessionKey).toBe(CHAT_A);
-    const outcome = await discardImport({ importId: "imp-cancel-missing", actor: "agent:other", sessionKey: CHAT_B });
+    createImport("impChat1", "agent:main", { startedBySessionKey: CHAT_A });
+    setImportStartedBySessionKeyIfUnset("impChat1", CHAT_B);
+    expect(getImport("impChat1")?.startedBySessionKey).toBe(CHAT_A);
+    const outcome = await discardImport({ importId: "impCancelMissing1", actor: "agent:other", sessionKey: CHAT_B });
     expect(outcome.ok).toBe(false);
-    const discarded = await discardImport({ importId: "imp-chat", actor: "agent:other", sessionKey: CHAT_B });
+    const discarded = await discardImport({ importId: "impChat1", actor: "agent:other", sessionKey: CHAT_B });
     expect(discarded.ok).toBe(true);
     // Wait a tick for the fire-and-forget notify in discardImport.
     await Promise.resolve();
     await Promise.resolve();
     expect(delivered).toHaveLength(2);
     expect(delivered[1].sessionKey).toBe(CHAT_A);
-    expect(delivered[1].idempotencyKey).toBe("backup-job:import:imp-chat");
+    expect(delivered[1].idempotencyKey).toBe("backup-job:import:impChat1");
     expect(delivered[1].input.kind === "system" && delivered[1].input.data?.outcome).toBe("discarded");
   });
 

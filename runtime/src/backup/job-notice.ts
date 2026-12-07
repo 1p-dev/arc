@@ -168,7 +168,7 @@ function importProgressFromDb(rec: ImportRecord): string {
     phase: state.phase,
     partsReceived: rec.partsReceived,
     partsTotal: rec.partCount,
-    bytes: state.bytesReceived ?? state.preview?.summary.restoredBytes ?? null,
+    bytes: state.bytesReceived ?? state.preview?.summary?.restoredBytes ?? null,
     entitiesDone: state.progress.entitiesDone,
     entitiesTotal: state.progress.entitiesTotal,
     blockers,

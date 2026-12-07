@@ -175,7 +175,7 @@ export async function stageArchive(params: {
   if (relative.length === 0 || relative.some((path) => path === null)) {
     return { ok: false, code: "unsafe_path", message: "Every path must be a relative path inside the workspace." };
   }
-  const record = createImportRecord(params.actor);
+  const record = createImportRecord(params.actor, undefined, { startedBySessionKey: params.sessionKey });
   const refusals: StagedImport["refusals"] = [];
   for (const path of relative as string[]) {
     const name = basename(path);

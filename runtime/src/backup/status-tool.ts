@@ -77,6 +77,8 @@ export interface BackupStatusBackupSource {
   phase?: ExportPhase;
   /** Parts on offer now: on disk, with a working link to download or move. */
   partsReady: number;
+  /** Parts written so far (equals partCount when ready, or prepared set partsWritten while building). */
+  partsWritten?: number;
   /** Archive bytes written or finished, when known. */
   bytes?: number | null;
   /** Entities packed so far, when known. */
@@ -175,8 +177,13 @@ export interface BackupStatusReadPaths {
 /** The real read paths. The prepared set loads on first use; the move loads only for an export with a code. */
 export const BACKUP_STATUS_READ_PATHS: BackupStatusReadPaths = {
   async preparedSetStatus(exportId) {
-    const { preparedSetOverview } = await import("./prepared-set.js");
-    return await preparedSetOverview(exportId);
+    const { preparedSetOverview, preparedSetProgressSnapshot } = await import("./prepared-set.js");
+    const overview = await preparedSetOverview(exportId);
+    if (!overview) {
+      return null;
+    }
+    const progress = preparedSetProgressSnapshot(exportId);
+    return progress ? { ...overview, ...progress } : overview;
   },
   async moveStatus(exportId) {
     if (!getMove(exportId)) {
@@ -242,6 +249,7 @@ async function backupSource(record: ExportRecord, paths: BackupStatusReadPaths):
     // A part is on offer while its link works; a part that is still being prepared, was
     // downloaded in a rolling window, or expired has none.
     partsReady: prepared?.partsOffered ?? 0,
+    partsWritten: prepared?.partsWritten ?? (record.status === "ready" ? (record.partCount ?? 0) : undefined),
     bytes: record.totalBytes ?? prepared?.bytesWritten ?? null,
     entitiesDone: prepared?.entitiesDone,
     entitiesTotal: prepared?.entitiesTotal,
@@ -280,7 +288,7 @@ async function importSource(
     restoreState.bytesReceived ??
     sumPartBytes(pull?.parts) ??
     sumPartBytes(status.parts) ??
-    status.preview?.summary.restoredBytes ??
+    status.preview?.summary?.restoredBytes ??
     null;
   return {
     createdAt: iso(record.createdAt),
@@ -458,6 +466,7 @@ export function buildBackupStatusOutput(snapshot: BackupStatusSnapshot): BackupS
         mode,
         phase: rawPhase,
         partsReady,
+        partsWritten,
         bytes: rawBytes,
         entitiesDone,
         entitiesTotal,
@@ -478,7 +487,7 @@ export function buildBackupStatusOutput(snapshot: BackupStatusSnapshot): BackupS
           progress: formatExportProgressLine({
             status: item.status,
             phase,
-            partsReady,
+            partsReady: partsWritten ?? partsReady,
             partsTotal: item.partCount,
             bytes,
             entitiesDone,
@@ -502,7 +511,7 @@ export function buildBackupStatusOutput(snapshot: BackupStatusSnapshot): BackupS
           rawBytes ??
           sumPartBytes(pull?.parts) ??
           sumPartBytes(status.parts) ??
-          status.preview?.summary.restoredBytes ??
+          status.preview?.summary?.restoredBytes ??
           null;
         const error = scrubNullableText(status.error);
         const errorCode = status.errorCode ?? null;

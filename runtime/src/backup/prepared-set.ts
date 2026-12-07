@@ -775,7 +775,6 @@ export async function finishPreparedSet(params: {
     throw new Error(`prepared set missing for export ${exportId}`);
   }
   updateSetRow(exportId, { phase: "finishing" });
-  emit({ kind: "phaseChanged", exportId, phase: "finishing" });
   const encrypted = set.encrypted === 1;
   const outDir = preparedSetDir(exportId);
   const manifestFilename = formatPreparedSetManifestFileName(exportId, encrypted);
@@ -1172,27 +1171,16 @@ export async function preparedSetStatus(
  */
 export async function preparedSetOverview(exportId: string): Promise<{
   mode: PreparedSetMode;
-  phase: ExportPhase;
   partsOffered: number;
-  partsWritten: number;
-  bytesWritten: number;
-  entitiesDone: number;
-  entitiesTotal: number;
   warningCount: number;
 } | null> {
   const read = await readPreparedSet(exportId, false, false);
   if (!read) {
     return null;
   }
-  const bytesWritten = read.status.parts.reduce((sum, part) => sum + (part.bytes ?? 0), 0);
   return {
     mode: read.status.mode,
-    phase: read.status.phase,
     partsOffered: read.partsOffered,
-    partsWritten: read.status.parts.length,
-    bytesWritten,
-    entitiesDone: read.status.progress.entitiesDone,
-    entitiesTotal: read.status.progress.entitiesTotal,
     warningCount: read.status.warningCount,
   };
 }
