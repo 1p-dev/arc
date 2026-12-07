@@ -1,6 +1,6 @@
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
 import { getKnownProvider } from "../agents/providers/known-providers.js";
-import { describeConnectionUnavailable } from "../agents/providers/provider-access-message.js";
+import { describeAccessRefusal } from "../agents/providers/provider-access-message.js";
 import {
   productionProviderAccessDeps,
   providerAccessDepsForStore,
@@ -193,7 +193,7 @@ export async function discoverCustomImageModels(params: {
     params.authStore ? providerAccessDepsForStore(params.authStore) : productionProviderAccessDeps,
   );
   if (!access.ok) {
-    return { imageModels: [], otherModels: [], error: describeConnectionUnavailable(access.provider, access.reason) };
+    return { imageModels: [], otherModels: [], error: describeAccessRefusal(access) };
   }
   const baseUrl = access.baseUrl?.trim();
   if (!baseUrl) {

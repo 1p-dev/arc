@@ -1218,7 +1218,6 @@ export const USER_ADDRESS_PROVIDER_CARDS: Readonly<Record<string, KnownProviderC
       placeholder: "https://router.example.com",
       hint: "Your CLIProxyAPI router URL (with or without /v1).",
     },
-    hiddenFromAdd: true,
   },
 };
 

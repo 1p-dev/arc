@@ -162,4 +162,38 @@ describe("embeddings-ollama", () => {
     const init = fetchMock.mock.calls[0]?.[1];
     expect(init?.headers).not.toHaveProperty("Authorization");
   });
+
+  it("refuses, naming the account, when the Ollama account is off for this turn: never called without its key (T-1207)", async () => {
+    const fetchMock = vi.fn(
+      async (_url: string, _init?: RequestInit) =>
+        new Response(JSON.stringify({ embedding: [1, 0] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const sentence = "Ollama (Lab box) is not used for other people's work. Turn it on in its account window.";
+    resolveProviderAccessMock.mockResolvedValue({
+      ok: false,
+      provider: "ollama",
+      reason: "not-for-others",
+      profileId: "ollama:lab",
+      refusal: "not_for_others",
+      message: sentence,
+    });
+
+    const attempt = (async () => {
+      const { provider } = await createOllamaEmbeddingProvider({
+        config: {
+          models: { providers: { ollama: { baseUrl: "https://ollama.example.test", models: [] } } },
+        } as unknown as PlayerOneConfig,
+        provider: "ollama",
+        model: "local-embed-fixture",
+      });
+      return await provider.embedQuery("hello");
+    })();
+
+    await expect(attempt).rejects.toThrow(sentence);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });

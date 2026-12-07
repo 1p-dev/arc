@@ -387,7 +387,7 @@ describe("the provider access seam", () => {
     // Frank, 2026-11-16: nothing that can bill is used automatically until the operator said yes for that use. The
     // review's case: a row the operator allowed, the provider's key that is on for the kind switched off, and a key
     // kept out of the kind beside it. Allowing the model is not the kept-out key's yes.
-    it("never lifts a kept-out key that bills for a row the operator allowed, while a call that names it still may", async () => {
+    it("never lifts a kept-out key that bills for a row the operator allowed, nor for a call that names only the model", async () => {
       writeAuthStore({
         profiles: {
           "openai:images": apiKey("openai", SECOND_KEY),
@@ -403,9 +403,22 @@ describe("the provider access seam", () => {
         provider: "openai",
         reason: "kept-out",
       });
-      // Named for this call: the pick is the consent for it, so the kept-out key serves as before.
+      // Named for this call: naming the provider or model is not naming the key (T-1207, Frank 7 Dec 12:55). While
+      // the account placed for images is there, off or not, the kept-out key is never its fallback: refused, plainly.
       await expect(
         resolveProviderAccess({ provider: "openai", agentDir, ...rowUse("image-generation", { named: true }) }, deps),
+      ).resolves.toMatchObject({ ok: false, reason: "only-when-picked" });
+      // Naming the key itself is its pick: it serves.
+      await expect(
+        resolveProviderAccess(
+          {
+            provider: "openai",
+            agentDir,
+            preferredProfile: "openai:chat-only",
+            ...rowUse("image-generation", { named: true }),
+          },
+          deps,
+        ),
       ).resolves.toMatchObject({ ok: true, profileId: "openai:chat-only" });
     });
 

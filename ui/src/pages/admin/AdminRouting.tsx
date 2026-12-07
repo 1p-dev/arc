@@ -35,7 +35,7 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
  * - Chat & Rules (`/admin/routing`): Default strategy, Advanced Routing rules, Simulate & "What decides?" trace
  * - Effort (`/admin/routing/effort`): global & per-model effort defaults
  * - Profiles (`/admin/routing/profiles`): shared RoutingProfilesSection used by Pools & Harnesses
- * - Other Uses (`/admin/routing/other/...`): Images, Vision & PDFs, Voice & Audio, Decisions, Web Search, Embeddings
+ * - Other Uses (`/admin/routing/other/...`): Images, Vision & PDFs, Voice & Audio, Decisions, Web Search, Memory search
  */
 
 const ROUTING_PAGE_ASSIST = defineAssist({
@@ -48,7 +48,7 @@ const ROUTING_PAGE_ASSIST = defineAssist({
   summary:
     "Admin → AI Providers → Routing & Models consolidates Chat & Rules (default strategy, Advanced Routing rules, " +
     "Simulate and the 'What decides?' resolution trace), Effort defaults, shared Routing Profiles, and Other Uses " +
-    "(Images, Vision & PDFs, Voice & Audio, Decisions, Web Search, and Embeddings).",
+    "(Images, Vision & PDFs, Voice & Audio, Decisions, Web Search, and Memory search).",
   skills: ["ui-models"],
   panel: {
     autoOpen: true,

@@ -432,7 +432,7 @@ export function createProvidersTool(ctx?: {
           type: "string",
           enum: [...ACCOUNT_USE_KINDS],
           description:
-            "set_place: the kind the place is for (chat when left out): chat, judgement (Decisions), web-search, image-generation (Making images), image-description (Describing images), video-description, pdf-reading, transcription, spoken-replies, live-voice (Live calls) or embedding (Embeddings).",
+            "set_place: the kind the place is for (chat when left out): chat, judgement (Decisions), web-search, image-generation (Making images), image-description (Describing images), video-description, pdf-reading, transcription, spoken-replies, live-voice (Live calls) or embedding (Memory search).",
         },
         grant: {
           type: "string",
