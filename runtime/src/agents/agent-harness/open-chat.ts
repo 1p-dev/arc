@@ -25,8 +25,10 @@
  * change of a harness chat's model and effort passes).
  */
 
+import { resolveSessionStorePathForAcp } from "../../acp/runtime/session-meta.js";
 import { harnessDefinition } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { SessionStore } from "../../config/sessions.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -58,7 +60,33 @@ export type OpenHarnessChatDeps = {
   }) => Promise<void>;
   /** The models the new chat may use; `harnessChatModels` when none is given. */
   models?: typeof harnessChatModels;
+  /**
+   * Record `messageOrigin: "operator"` on the newly opened dashboard harness session row
+   * (`open-chat`'s `byPerson` path only, never in shared `acpManager.initializeSession`).
+   */
+  stampOperatorOrigin?: (params: { cfg: PlayerOneConfig; sessionKey: string }) => Promise<void>;
 };
+
+async function stampDashboardHarnessOperatorOrigin(params: {
+  cfg: PlayerOneConfig;
+  sessionKey: string;
+}): Promise<void> {
+  const sessionKey = params.sessionKey.trim();
+  if (!sessionKey) {
+    return;
+  }
+  const { storePath } = resolveSessionStorePathForAcp({ cfg: params.cfg, sessionKey });
+  await SessionStore.mutate(storePath, sessionKey, (current) => {
+    if (!current) {
+      return undefined;
+    }
+    // Never overwrite an existing origin or legacy device denial.
+    if (current.messageOrigin !== undefined || current.operatorDeviceDenial) {
+      return undefined;
+    }
+    return { ...current, messageOrigin: "operator" };
+  });
+}
 
 const DEFAULT_DEPS: OpenHarnessChatDeps = {
   initialize: async (params) => {
@@ -77,6 +105,7 @@ const DEFAULT_DEPS: OpenHarnessChatDeps = {
     });
   },
   models: harnessChatModels,
+  stampOperatorOrigin: stampDashboardHarnessOperatorOrigin,
 };
 
 /** One opening at a time per chat: two sends at once into a new chat start one harness session. */
@@ -187,6 +216,10 @@ export async function openHarnessAgentChat(
         ...(pinned ? { pinModel: true } : {}),
         ...(effort ? { effort } : {}),
         ...(effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
+      });
+      await (deps.stampOperatorOrigin ?? stampDashboardHarnessOperatorOrigin)({
+        cfg: params.cfg,
+        sessionKey: params.sessionKey,
       });
       log.info(`evt=harness_agent_chat_opened agent=${agentId} harness=${target.harness} session=${params.sessionKey}`);
       return { kind: "opened" };

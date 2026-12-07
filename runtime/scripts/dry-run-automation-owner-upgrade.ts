@@ -13,7 +13,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { summarizeDashboardHarnessRowsForOwnerUpgrade } from "../src/acp/dashboard-harness-origin-migration.js";
+import {
+  type AgentLocalResourceEntry,
+  resolveAgentLocalResourcePrincipalFromEntry,
+} from "../src/canon/agent-local-resource-principal.js";
 import { playerOneStatePath } from "../src/canon/paths.js";
+import type { SessionEntry } from "../src/config/sessions/types.js";
 import { classifyCronJobForOwnerUpgrade } from "../src/cron/origin-migration.js";
 import type { CronJob, CronStoreFile } from "../src/cron/types.js";
 import { countFlowBuildsForOwnerUpgrade, PRE_MAKER_ORIGIN_CUTOFF_ISO } from "../src/flowdown/builds/maker-origin.js";
@@ -96,12 +102,60 @@ function isReadOnlyMakerSessionInside(sessionKey: string, dmScope: string | unde
   return rest.startsWith("aa:") || rest.startsWith("webchat:") || rest.startsWith("subagent:");
 }
 
+type ReadOnlyConfigShape = {
+  cron?: { store?: string };
+  session?: { dmScope?: string };
+  agents?: {
+    defaults?: { sandbox?: unknown };
+    list?: Array<{ id?: string; runtime?: { type?: unknown } | null; sandbox?: unknown }>;
+  };
+};
+
+function createReadOnlyLocalAgentChecker(stateDir: string, cfg: ReadOnlyConfigShape): (agentId: string) => boolean {
+  const defaultSandbox = cfg.agents?.defaults?.sandbox;
+  const byId = new Map<string, AgentLocalResourceEntry>();
+  for (const entry of cfg.agents?.list ?? []) {
+    if (typeof entry?.id === "string" && entry.id.trim()) {
+      byId.set(entry.id.trim().toLowerCase(), {
+        runtime: entry.runtime,
+        sandbox: entry.sandbox ?? defaultSandbox,
+      });
+    }
+  }
+  const cache = new Map<string, boolean>();
+  return (agentId: string): boolean => {
+    const normalized = agentId.trim().toLowerCase();
+    const cached = cache.get(normalized);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const fromCfg = byId.get(normalized);
+    const rawFile = readJsonReadOnly<{ agent?: AgentLocalResourceEntry } & AgentLocalResourceEntry>(
+      path.join(stateDir, "agents", normalized, "agent.json"),
+    );
+    const fileEntry = rawFile?.agent && typeof rawFile.agent === "object" ? rawFile.agent : rawFile;
+    const merged: AgentLocalResourceEntry | undefined =
+      fromCfg || fileEntry
+        ? {
+            runtime: fileEntry?.runtime ?? fromCfg?.runtime,
+            sandbox: fileEntry?.sandbox ?? fromCfg?.sandbox ?? defaultSandbox,
+          }
+        : defaultSandbox !== undefined
+          ? { sandbox: defaultSandbox }
+          : undefined;
+    const isLocal = resolveAgentLocalResourcePrincipalFromEntry(merged) === "local";
+    cache.set(normalized, isLocal);
+    return isLocal;
+  };
+}
+
 async function main(): Promise<void> {
   const stateDir = process.env.PLAYER_ONE_STATE_DIR?.trim() || path.dirname(playerOneStatePath("1p.db"));
   const cfgPath = process.env.PLAYER_ONE_CONFIG_PATH?.trim() || path.join(stateDir, "1p.json");
-  const cfg = readJsonReadOnly<{ cron?: { store?: string }; session?: { dmScope?: string } }>(cfgPath) ?? {};
+  const cfg = readJsonReadOnly<ReadOnlyConfigShape>(cfgPath) ?? {};
   const cronPath = cfg.cron?.store?.trim() || path.join(stateDir, "cron", "jobs.json");
   const orchestrationDbPath = path.join(stateDir, "orchestration.db");
+  const sessionsDbPath = path.join(stateDir, "sessions.db");
   const playerOneDbPath = path.join(stateDir, "1p.db");
 
   const readSessionOrigin = createReadOnlySessionOriginReader(stateDir);
@@ -202,6 +256,71 @@ async function main(): Promise<void> {
     }
   }
 
+  let dashboardHarnessSummary = {
+    path: sessionsDbPath,
+    exists: fs.existsSync(sessionsDbPath),
+    totalAcpRows: 0,
+    wouldFlag: 0,
+    alreadyOperator: 0,
+    hasOtherOrigin: 0,
+    hasStarter: 0,
+    notDashboardKey: 0,
+    externalChannel: 0,
+    nonLocalOrHosted: 0,
+    wouldFlagKeys: [] as string[],
+  };
+
+  if (dashboardHarnessSummary.exists) {
+    const db = new DatabaseSync(sessionsDbPath, { readOnly: true });
+    try {
+      const table = db.prepare("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'sessions'").get() as
+        | { ok?: unknown }
+        | undefined;
+      if (table?.ok === 1) {
+        const rawRows = db
+          .prepare(
+            `SELECT session_key, data_json
+               FROM sessions
+              WHERE json_extract(data_json, '$.acp') IS NOT NULL
+              ORDER BY agent_id ASC, session_key ASC`,
+          )
+          .all() as Array<{ session_key?: unknown; data_json?: unknown }>;
+        const parsedRows: Array<{ sessionKey: string; entry: SessionEntry }> = [];
+        for (const row of rawRows) {
+          if (typeof row.session_key !== "string" || typeof row.data_json !== "string") {
+            continue;
+          }
+          try {
+            const entry = JSON.parse(row.data_json) as SessionEntry;
+            if (entry && typeof entry === "object") {
+              parsedRows.push({ sessionKey: row.session_key, entry });
+            }
+          } catch {
+            // Skip malformed JSON rows without touching disk.
+          }
+        }
+        const summary = summarizeDashboardHarnessRowsForOwnerUpgrade(parsedRows, {
+          isLocalAgent: createReadOnlyLocalAgentChecker(stateDir, cfg),
+        });
+        dashboardHarnessSummary = {
+          path: sessionsDbPath,
+          exists: true,
+          totalAcpRows: summary.totalAcpRows,
+          wouldFlag: summary.promoted,
+          alreadyOperator: summary.alreadyOperator,
+          hasOtherOrigin: summary.hasOtherOrigin,
+          hasStarter: summary.hasStarter,
+          notDashboardKey: summary.notDashboardKey,
+          externalChannel: summary.externalChannel,
+          nonLocalOrHosted: summary.nonLocalOrHosted,
+          wouldFlagKeys: summary.promotedKeys,
+        };
+      }
+    } finally {
+      db.close();
+    }
+  }
+
   const doneFlag = readDoneFlagReadOnly(playerOneDbPath);
 
   const report = {
@@ -210,6 +329,7 @@ async function main(): Promise<void> {
     stores: {
       cron: cronSummary,
       flows: flowSummary,
+      dashboardHarnessSessions: dashboardHarnessSummary,
     },
   };
 

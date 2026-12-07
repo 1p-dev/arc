@@ -3,6 +3,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resolveStorePath } from "../config/sessions/paths.js";
+import {
+  closeSessionsDb,
+  dbReadEntry,
+  dbUpsertEntry,
+  setSessionsDbPathForTests,
+} from "../config/sessions/sessions-db.js";
+import type { SessionEntry } from "../config/sessions/types.js";
 import { countCronJobsForOwnerUpgrade } from "../cron/origin-migration.js";
 import { loadCronStore, saveCronStore } from "../cron/store.js";
 import type { CronJob } from "../cron/types.js";
@@ -160,6 +168,8 @@ afterEach(() => {
   closePlayerOneDb();
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(null);
+  closeSessionsDb();
+  setSessionsDbPathForTests(null);
   delete (globalThis as Record<symbol, unknown>)[ownershipKey];
   if (prevStateDir === undefined) {
     delete process.env.PLAYER_ONE_STATE_DIR;
@@ -469,5 +479,226 @@ describe("2026-12-07-automation-owner-origin migration", () => {
       .prepare("SELECT makerOrigin FROM flow_builds WHERE id = ?")
       .get("build-post-migration-null") as { makerOrigin: string | null };
     expect(postBuild.makerOrigin).toBeNull();
+  });
+
+  it("back-stamps only plain UUID local dashboard harness rows once, leaves binding/settings/spawned/channel/non-local rows untouched, and dry-run reports counts without writing", async () => {
+    const sessionsDbPath = path.join(tempDir, "sessions.db");
+    setSessionsDbPathForTests(sessionsDbPath);
+
+    // Write a minimal 1p.json marking one agent remote/imported and one sandboxed so both
+    // live migration and read-only dry-run classify non-local agents identically.
+    const cfgPath = path.join(tempDir, "1p.json");
+    fs.writeFileSync(
+      cfgPath,
+      JSON.stringify({
+        agents: {
+          list: [
+            { id: "agy-pc" },
+            { id: "claude" },
+            { id: "remote-helper", runtime: { type: "a2a" } },
+            { id: "jailed-helper", sandbox: { mode: "all" } },
+          ],
+        },
+      }),
+    );
+
+    const makeAcpEntry = (id: string, agent: string, overrides: Partial<SessionEntry> = {}): SessionEntry => ({
+      sessionId: `sess-${id}`,
+      updatedAt: 1_760_000_000_123,
+      acp: {
+        backend: "arc-harness",
+        agent,
+        runtimeSessionName: `rt-${id}`,
+        mode: "persistent",
+        state: "idle",
+        lastActivityAt: 1_760_000_000_123,
+      },
+      ...overrides,
+    });
+
+    const agyStore = resolveStorePath(undefined, { agentId: "agy-pc" });
+    const claudeStore = resolveStorePath(undefined, { agentId: "claude" });
+    const remoteStore = resolveStorePath(undefined, { agentId: "remote-helper" });
+    const jailedStore = resolveStorePath(undefined, { agentId: "jailed-helper" });
+
+    // Eligible dashboard-opened rows (2): plain UUID, no starter, no origin, local agent.
+    const keyDashWithOwnerAuth = "agent:agy-pc:acp:11111111-1111-4111-8111-111111111111";
+    const entryDashWithOwnerAuth = makeAcpEntry("dash-1", "antigravity", {
+      ownerAuthority: true,
+      label: "Dashboard chat 1",
+    });
+    const keyDashNoOwnerAuth = "agent:claude:acp:22222222-2222-4222-8222-222222222222";
+    const entryDashNoOwnerAuth = makeAcpEntry("dash-2", "claude", {
+      channel: "webchat",
+      origin: { provider: "webchat", surface: "webchat" },
+    });
+
+    // Excluded rows:
+    // 1. Channel-bound persistent ACP row with no starter & no origin
+    const keyBinding = "agent:claude:acp:binding:telegram:default:0123456789abcdef";
+    const entryBinding = makeAcpEntry("binding-1", "claude");
+    // 2. Settings stub row
+    const keySettings = "agent:claude:acp:settings";
+    const entrySettings = makeAcpEntry("settings-1", "claude");
+    // 3. Agent-spawned row with existing contact origin
+    const keySpawnedContact = "agent:claude:acp:33333333-3333-4333-8333-333333333333";
+    const entrySpawnedContact = makeAcpEntry("spawned-contact", "claude", {
+      spawnedBy: "agent:main:telegram:dm:contact-1",
+      messageOrigin: "contact",
+    });
+    // 4. Agent-spawned row with starter and NO origin
+    const keySpawnedNoOrigin = "agent:claude:acp:44444444-4444-4444-8444-444444444444";
+    const entrySpawnedNoOrigin = makeAcpEntry("spawned-no-origin", "claude", {
+      spawnedBy: "agent:main:main",
+    });
+    // 5. Already operator-stamped row
+    const keyAlreadyOp = "agent:claude:acp:55555555-5555-4555-8555-555555555555";
+    const entryAlreadyOp = makeAcpEntry("already-op", "claude", {
+      messageOrigin: "operator",
+    });
+    // 6. Legacy operatorDeviceDenial row (counts as recorded outside origin)
+    const keyLegacyDenial = "agent:claude:acp:66666666-6666-4666-8666-666666666666";
+    const entryLegacyDenial = makeAcpEntry("legacy-denial", "claude", {
+      operatorDeviceDenial: "contact",
+    });
+    // 7. External-channel row with plain UUID key
+    const keyExternalChannel = "agent:claude:acp:77777777-7777-4777-8777-777777777777";
+    const entryExternalChannel = makeAcpEntry("external-ch", "claude", {
+      channel: "telegram",
+    });
+    // 8. Remote/imported agent row
+    const keyRemoteAgent = "agent:remote-helper:acp:88888888-8888-4888-8888-888888888888";
+    const entryRemoteAgent = makeAcpEntry("remote-agent", "claude");
+    // 9. Sandboxed agent row
+    const keyJailedAgent = "agent:jailed-helper:acp:99999999-9999-4999-8999-999999999999";
+    const entryJailedAgent = makeAcpEntry("jailed-agent", "claude");
+
+    const seeded: Array<[string, string, SessionEntry]> = [
+      [agyStore, keyDashWithOwnerAuth, entryDashWithOwnerAuth],
+      [claudeStore, keyDashNoOwnerAuth, entryDashNoOwnerAuth],
+      [claudeStore, keyBinding, entryBinding],
+      [claudeStore, keySettings, entrySettings],
+      [claudeStore, keySpawnedContact, entrySpawnedContact],
+      [claudeStore, keySpawnedNoOrigin, entrySpawnedNoOrigin],
+      [claudeStore, keyAlreadyOp, entryAlreadyOp],
+      [claudeStore, keyLegacyDenial, entryLegacyDenial],
+      [claudeStore, keyExternalChannel, entryExternalChannel],
+      [remoteStore, keyRemoteAgent, entryRemoteAgent],
+      [jailedStore, keyJailedAgent, entryJailedAgent],
+    ];
+    const beforeRows = new Map<string, SessionEntry>();
+    for (const [storePath, key, entry] of seeded) {
+      expect(dbUpsertEntry(storePath, key, entry)).toBe(true);
+      const stored = dbReadEntry(storePath, key);
+      expect(stored).toBeDefined();
+      beforeRows.set(key, structuredClone(stored!));
+    }
+
+    // Dry-run script reports dashboardHarnessSessions separately and writes nothing to sessions.db.
+    const sessionsStatBefore = fs.statSync(sessionsDbPath);
+    const scriptPath = path.resolve(import.meta.dirname, "../../scripts/dry-run-automation-owner-upgrade.ts");
+    const tsxBin = path.resolve(import.meta.dirname, "../../node_modules/.bin/tsx");
+    const stdout = execFileSync(tsxBin, [scriptPath], {
+      env: { ...process.env, PLAYER_ONE_STATE_DIR: tempDir, PLAYER_ONE_CONFIG_PATH: cfgPath },
+      encoding: "utf8",
+    });
+    const report = JSON.parse(stdout) as {
+      stores: {
+        dashboardHarnessSessions: {
+          exists: boolean;
+          totalAcpRows: number;
+          wouldFlag: number;
+          alreadyOperator: number;
+          hasOtherOrigin: number;
+          hasStarter: number;
+          notDashboardKey: number;
+          externalChannel: number;
+          nonLocalOrHosted: number;
+          wouldFlagKeys: string[];
+        };
+      };
+    };
+    expect(report.stores.dashboardHarnessSessions).toMatchObject({
+      exists: true,
+      totalAcpRows: 11,
+      wouldFlag: 2,
+      alreadyOperator: 1,
+      hasOtherOrigin: 2,
+      hasStarter: 1,
+      notDashboardKey: 2,
+      externalChannel: 1,
+      nonLocalOrHosted: 2,
+      wouldFlagKeys: [keyDashWithOwnerAuth, keyDashNoOwnerAuth],
+    });
+    expect(fs.statSync(sessionsDbPath).mtimeMs).toBe(sessionsStatBefore.mtimeMs);
+
+    const migration = createAutomationOwnerOriginMigration({
+      loadConfig: () => ({}),
+      cronStorePath: () => cronPath,
+      cronOriginOptions: () => ({
+        sourceOrigin: () => undefined,
+        makerSessionIsInside: () => false,
+      }),
+      orchestrationDb: () => getOrchestrationDb(),
+      harnessOriginOptions: () => ({
+        isLocalAgent: (agentId) => agentId !== "remote-helper" && agentId !== "jailed-helper",
+        isHostedSession: () => false,
+      }),
+    });
+
+    // Prepare alone writes NOTHING to sessions.db.
+    const logs: string[] = [];
+    const logger = { info: (m: string) => logs.push(m), warn: (m: string) => logs.push(m) };
+    const prepared = await preparePlayerOneMigrations({ migrations: [migration], log: logger });
+    expect(dbReadEntry(agyStore, keyDashWithOwnerAuth)?.messageOrigin).toBeUndefined();
+    expect(dbReadEntry(claudeStore, keyDashNoOwnerAuth)?.messageOrigin).toBeUndefined();
+
+    // Boot 1: runs migration and stamps ONLY the 2 eligible dashboard harness rows.
+    const boot1 = runPlayerOneMigrations({ migrations: [migration], log: logger, prepared });
+    expect(boot1.results[0]?.outcome).toBe("ran");
+    expect(boot1.results[0]?.verified).toBe(true);
+
+    // Eligible rows gained ONLY `messageOrigin: "operator"`; every other field (including updatedAt) stayed identical.
+    expect(dbReadEntry(agyStore, keyDashWithOwnerAuth)).toEqual({
+      ...beforeRows.get(keyDashWithOwnerAuth),
+      messageOrigin: "operator",
+    });
+    expect(dbReadEntry(claudeStore, keyDashNoOwnerAuth)).toEqual({
+      ...beforeRows.get(keyDashNoOwnerAuth),
+      messageOrigin: "operator",
+    });
+
+    // All excluded rows stayed completely untouched.
+    expect(dbReadEntry(claudeStore, keyBinding)).toEqual(beforeRows.get(keyBinding));
+    expect(dbReadEntry(claudeStore, keySettings)).toEqual(beforeRows.get(keySettings));
+    expect(dbReadEntry(claudeStore, keySpawnedContact)).toEqual(beforeRows.get(keySpawnedContact));
+    expect(dbReadEntry(claudeStore, keySpawnedNoOrigin)).toEqual(beforeRows.get(keySpawnedNoOrigin));
+    expect(dbReadEntry(claudeStore, keyAlreadyOp)).toEqual(beforeRows.get(keyAlreadyOp));
+    expect(dbReadEntry(claudeStore, keyLegacyDenial)).toEqual(beforeRows.get(keyLegacyDenial));
+    expect(dbReadEntry(claudeStore, keyExternalChannel)).toEqual(beforeRows.get(keyExternalChannel));
+    expect(dbReadEntry(remoteStore, keyRemoteAgent)).toEqual(beforeRows.get(keyRemoteAgent));
+    expect(dbReadEntry(jailedStore, keyJailedAgent)).toEqual(beforeRows.get(keyJailedAgent));
+
+    expect(
+      logs.some(
+        (line) =>
+          line.includes("dashboard harness sessions promoted=2") &&
+          line.includes(keyDashWithOwnerAuth) &&
+          line.includes(keyDashNoOwnerAuth),
+      ),
+    ).toBe(true);
+
+    // Boot 2 (idempotency): add a new unstamped dashboard-shaped row after the done-flag; second run is a no-op.
+    const keyPostMigration = "agent:claude:acp:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const entryPostMigration = makeAcpEntry("post-mig", "claude");
+    expect(dbUpsertEntry(claudeStore, keyPostMigration, entryPostMigration)).toBe(true);
+    const beforePostMigration = structuredClone(dbReadEntry(claudeStore, keyPostMigration)!);
+
+    const boot2Logs: string[] = [];
+    const boot2Logger = { info: (m: string) => boot2Logs.push(m), warn: (m: string) => boot2Logs.push(m) };
+    const boot2 = await bootMigration([migration], boot2Logger);
+    expect(boot2.results[0]?.outcome).toBe("already-marked");
+    expect(boot2Logs).toEqual([]);
+    expect(dbReadEntry(claudeStore, keyPostMigration)).toEqual(beforePostMigration);
   });
 });

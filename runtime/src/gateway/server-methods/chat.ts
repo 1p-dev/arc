@@ -28,6 +28,7 @@ import { resolveRoute } from "../../agents/routing/router.js";
 import { isAuthorizedSessionAgent } from "../../agents/session-agent-authority.js";
 import { hasQueuedSessionInput } from "../../agents/session-input/store.js";
 import {
+  connectionCarriesOwnerAuthority,
   resolveSessionOwnerAuthority,
   shouldStampSessionOwnerAuthority,
 } from "../../agents/session-owner-authority.js";
@@ -1493,15 +1494,21 @@ export const chatHandlers: GatewayRequestHandlers = {
       return;
     }
     // A HARNESS AGENT'S NEW CHAT (agents/agent-harness/open-chat.ts): a person
-    // writing into it gives it its ACP metadata before anything below reads the
-    // entry, so it runs on its harness like any harness chat. Only a send with
-    // no declared provenance, on a connection that is not the runtime's own,
-    // is a person's own.
+    // writing into it gives it its ACP metadata and stamps `messageOrigin: "operator"`
+    // before anything below reads the entry, so it runs on its harness like any
+    // harness chat. Only a send with no declared provenance, on an operator-
+    // authenticated connection that is not the runtime's own, is a person's own.
+    const operatorDashboardConnection =
+      client?.internal === undefined &&
+      connectionCarriesOwnerAuthority({
+        scopes: client?.connect?.scopes,
+        ...appSenderFields(client).ownerConnection,
+      });
     const harnessChat = await openHarnessAgentChat({
       cfg: authorityCfg,
       sessionKey,
       readEntry: () => entry,
-      byPerson: p.systemInputProvenance === undefined && client?.internal === undefined,
+      byPerson: p.systemInputProvenance === undefined && operatorDashboardConnection,
     });
     if (harnessChat.kind === "refused") {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, harnessChat.message));

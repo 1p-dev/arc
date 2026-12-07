@@ -27,15 +27,41 @@
  *   `player_one_migration:2026-12-07-automation-owner-origin` done-flag is written
  *   into `player_one_meta`, so no partial write can happen before the done-flag.
  * - Touches ONLY the origin flag (`payload.origin = "operator"` in `cron/jobs.json`,
- *   `makerOrigin = 'operator'` in `orchestration.db` `flow_builds`).
+ *   `makerOrigin = 'operator'` in `orchestration.db` `flow_builds`, and
+ *   `messageOrigin = "operator"` on plain `agent:<id>:acp:<uuid>` dashboard-opened
+ *   harness rows in `sessions.db`).
+ * - Dashboard harness back-stamp (T-1208, Mai ruling 8 Dec 2026): stamps ONLY
+ *   local, non-hosted, non-external-channel `agent:<id>:acp:<uuid>` rows with
+ *   `entry.acp`, no starter/lineage, and no recorded origin (`messageOrigin` /
+ *   `operatorDeviceDenial`). Never stamps `:acp:binding:*`, `:acp:settings`,
+ *   spawned/agent-created rows, or rows that already record an origin.
  */
 
 import fs from "node:fs";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { resolveA2aHostedTurn } from "../a2a/conversation/hosted-turn.js";
+import {
+  classifyDashboardHarnessRowForOwnerUpgrade,
+  type DashboardHarnessOriginUpgradeOptions,
+  type DashboardHarnessOriginUpgradeSummary,
+  summarizeDashboardHarnessRowsForOwnerUpgrade,
+  withDashboardHarnessOperatorOrigin,
+} from "../acp/dashboard-harness-origin-migration.js";
+import { resolveAgentLocalResourcePrincipal } from "../agents/policy/local-resource-principal.js";
 import { readSourceSessionOrigin } from "../agents/turn-origin.js";
 import { notifyOperator } from "../channels/operator/registry.js";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
+import { resolveStateDir } from "../config/paths.js";
+import { resolveStorePath } from "../config/sessions/paths.js";
+import {
+  dbListEntriesWithAcp,
+  dbListNamespaces,
+  dbUpsertEntry,
+  sessionStoreNamespace,
+  sessionsDbReady,
+} from "../config/sessions/sessions-db.js";
+import type { SessionEntry } from "../config/sessions/types.js";
 import { isCronMakerSessionInside } from "../cron/creator-owner.js";
 import {
   applyCronJobsOwnerUpgrade,
@@ -67,12 +93,22 @@ export type AutomationOwnerUpgradeNoticeCounts = {
   flowBuildsPostCutoffNull: number;
 };
 
+export type DashboardHarnessSessionRow = {
+  storePath: string;
+  sessionKey: string;
+  entry: SessionEntry;
+};
+
 type Prepared = {
+  cfg: PlayerOneConfig;
   storePath: string;
   storeExists: boolean;
   store: CronStoreFile;
   originOptions: CronJobOriginOptions;
   cronBefore: CronOwnerUpgradeSummary;
+  harnessRows: DashboardHarnessSessionRow[];
+  harnessOptions: DashboardHarnessOriginUpgradeOptions;
+  harnessBefore: DashboardHarnessOriginUpgradeSummary;
   applied: boolean;
 };
 
@@ -81,7 +117,46 @@ export type AutomationOwnerOriginDeps = {
   cronStorePath: (cfg: PlayerOneConfig) => string;
   cronOriginOptions: (cfg: PlayerOneConfig) => CronJobOriginOptions;
   orchestrationDb: () => DatabaseSync;
+  listHarnessSessions?: (cfg: PlayerOneConfig) => DashboardHarnessSessionRow[];
+  upsertHarnessSession?: (storePath: string, sessionKey: string, entry: SessionEntry) => boolean;
+  harnessOriginOptions?: (cfg: PlayerOneConfig) => DashboardHarnessOriginUpgradeOptions;
 };
+
+function storePathForSessionNamespace(namespace: string, cfg: PlayerOneConfig): string {
+  if (path.isAbsolute(namespace)) {
+    return path.join(namespace, "sessions.json");
+  }
+  const candidate = resolveStorePath(cfg.session?.store, { agentId: namespace });
+  if (sessionStoreNamespace(candidate) === namespace) {
+    return candidate;
+  }
+  return path.join(resolveStateDir(), "agents", namespace, "sessions", "sessions.json");
+}
+
+function defaultListHarnessSessions(cfg: PlayerOneConfig): DashboardHarnessSessionRow[] {
+  if (!sessionsDbReady()) {
+    return [];
+  }
+  const rows: DashboardHarnessSessionRow[] = [];
+  for (const namespace of dbListNamespaces()) {
+    const storePath = storePathForSessionNamespace(namespace, cfg);
+    for (const row of dbListEntriesWithAcp(storePath)) {
+      rows.push({
+        storePath,
+        sessionKey: row.sessionKey,
+        entry: row.entry,
+      });
+    }
+  }
+  return rows;
+}
+
+function defaultHarnessOriginOptions(): DashboardHarnessOriginUpgradeOptions {
+  return {
+    isLocalAgent: (agentId) => resolveAgentLocalResourcePrincipal(agentId) === "local",
+    isHostedSession: (sessionKey) => Boolean(resolveA2aHostedTurn(sessionKey)),
+  };
+}
 
 const defaultDeps: AutomationOwnerOriginDeps = {
   loadConfig,
@@ -91,6 +166,9 @@ const defaultDeps: AutomationOwnerOriginDeps = {
     makerSessionIsInside: (sessionKey) => isCronMakerSessionInside(sessionKey, cfg),
   }),
   orchestrationDb: () => getOrchestrationDb(),
+  listHarnessSessions: defaultListHarnessSessions,
+  upsertHarnessSession: dbUpsertEntry,
+  harnessOriginOptions: defaultHarnessOriginOptions,
 };
 
 let pendingUpgradeNotice: AutomationOwnerUpgradeNoticeCounts | null = null;
@@ -202,6 +280,10 @@ export function createAutomationOwnerOriginMigration(
   deps: AutomationOwnerOriginDeps = defaultDeps,
   id: string = AUTOMATION_OWNER_ORIGIN_MIGRATION_ID,
 ): PlayerOneMigration {
+  const listHarnessSessions = deps.listHarnessSessions ?? defaultListHarnessSessions;
+  const upsertHarnessSession = deps.upsertHarnessSession ?? dbUpsertEntry;
+  const harnessOriginOptions = deps.harnessOriginOptions ?? defaultHarnessOriginOptions;
+
   return {
     id,
     introducedIn: "4.0.54",
@@ -214,15 +296,22 @@ export function createAutomationOwnerOriginMigration(
       const originOptions = deps.cronOriginOptions(cfg);
       const cronBefore = countCronJobsForOwnerUpgrade(store.jobs, originOptions);
       const flowsBefore = countFlowBuildsForOwnerUpgrade(deps.orchestrationDb());
-      if (cronBefore.promoted === 0 && flowsBefore.promoted === 0) {
+      const harnessRows = listHarnessSessions(cfg);
+      const harnessOptions = harnessOriginOptions(cfg);
+      const harnessBefore = summarizeDashboardHarnessRowsForOwnerUpgrade(harnessRows, harnessOptions);
+      if (cronBefore.promoted === 0 && flowsBefore.promoted === 0 && harnessBefore.promoted === 0) {
         recordPendingNotice(cronBefore, flowsBefore);
       }
       return {
+        cfg,
         storePath,
         storeExists: exists,
         store,
         originOptions,
         cronBefore,
+        harnessRows,
+        harnessOptions,
+        harnessBefore,
         applied: false,
       } satisfies Prepared;
     },
@@ -235,6 +324,19 @@ export function createAutomationOwnerOriginMigration(
       if (prepared.storeExists && cron.promoted > 0) {
         writeCronStoreAtomicSync(prepared.storePath, prepared.store);
       }
+      const harness = summarizeDashboardHarnessRowsForOwnerUpgrade(prepared.harnessRows, prepared.harnessOptions);
+      for (const row of prepared.harnessRows) {
+        if (
+          classifyDashboardHarnessRowForOwnerUpgrade(row.sessionKey, row.entry, prepared.harnessOptions).action !==
+          "promote"
+        ) {
+          continue;
+        }
+        const updated = withDashboardHarnessOperatorOrigin(row.entry);
+        if (!upsertHarnessSession(row.storePath, row.sessionKey, updated)) {
+          throw new Error(`automation owner origin: failed to stamp dashboard harness session ${row.sessionKey}`);
+        }
+      }
       prepared.applied = true;
       const flows = applyFlowBuildsOwnerUpgrade(deps.orchestrationDb());
       if (cron.promoted > 0 || cron.outsideMaker > 0 || cron.channelCreatorSkipped > 0 || cron.missingPayload > 0) {
@@ -245,6 +347,16 @@ export function createAutomationOwnerOriginMigration(
       if (flows.promoted > 0 || flows.outsideMaker > 0 || flows.postCutoffNull > 0) {
         context.log.info(
           `${id}: flow_builds promoted=${flows.promoted} alreadyOperator=${flows.alreadyOperator} outsideMaker=${flows.outsideMaker} postCutoffNull=${flows.postCutoffNull} triggers=${flows.triggersTotal}`,
+        );
+      }
+      if (
+        harness.promoted > 0 ||
+        harness.notDashboardKey > 0 ||
+        harness.externalChannel > 0 ||
+        harness.hasOtherOrigin > 0
+      ) {
+        context.log.info(
+          `${id}: dashboard harness sessions promoted=${harness.promoted} alreadyOperator=${harness.alreadyOperator} hasOtherOrigin=${harness.hasOtherOrigin} hasStarter=${harness.hasStarter} notDashboardKey=${harness.notDashboardKey} externalChannel=${harness.externalChannel} nonLocalOrHosted=${harness.nonLocalOrHosted}${harness.promotedKeys.length > 0 ? ` keys=${harness.promotedKeys.join(",")}` : ""}`,
         );
       }
       recordPendingNotice(cron, flows);
@@ -260,7 +372,14 @@ export function createAutomationOwnerOriginMigration(
       if (cronLeft !== 0) {
         return false;
       }
-      return countFlowBuildsForOwnerUpgrade(deps.orchestrationDb()).promoted === 0;
+      if (countFlowBuildsForOwnerUpgrade(deps.orchestrationDb()).promoted !== 0) {
+        return false;
+      }
+      const harnessLeft = prepared.applied
+        ? summarizeDashboardHarnessRowsForOwnerUpgrade(listHarnessSessions(prepared.cfg), prepared.harnessOptions)
+            .promoted
+        : prepared.harnessBefore.promoted;
+      return harnessLeft === 0;
     },
   };
 }
