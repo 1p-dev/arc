@@ -64,8 +64,33 @@ export const ROUTING_KIND_LABELS: Readonly<Record<RoutingKind, string>> = {
   "live-voice": "Live calls",
   "call-listening": "Listening on calls",
   realtime: "Realtime",
-  embedding: "Embeddings",
+  embedding: "Memory search",
 };
+
+/**
+ * What an outsider loses on an account whose "Other people's use" is off, as one phrase ("chat, decisions or web
+ * search"): the kinds given, in the canon's order, each in its own label (`ROUTING_KIND_LABELS`) lowercased at the
+ * start, so the caption and the notice say exactly what the Used for rows show. Frank, 7 Dec 2026 08:43, "enforce it
+ * fully", and the lead's 11:51 rule: name the kinds the account serves, never a fixed list.
+ * The Used for rows name account uses only, so a call's listening and realtime never come here (the runtime's
+ * `accountUseOf` folds them into Live calls); a copy of the runtime's, pinned by account-routability.ui-parity.test.ts.
+ * Unknown kinds are dropped (the list may come from a stored record). Undefined when none is left.
+ */
+export function outsideLossWords(kinds: readonly string[]): string | undefined {
+  const given = new Set(kinds);
+  const words: string[] = [];
+  for (const kind of ROUTING_KINDS) {
+    const label = ROUTING_KIND_LABELS[kind];
+    const word = label.charAt(0).toLowerCase() + label.slice(1);
+    if (given.has(kind) && !words.includes(word)) {
+      words.push(word);
+    }
+  }
+  if (words.length <= 1) {
+    return words[0];
+  }
+  return `${words.slice(0, -1).join(", ")} or ${words[words.length - 1]}`;
+}
 
 /**
  * Where each kind's order is set: its page (the site map of section 05). The
@@ -93,7 +118,7 @@ export const ROUTING_KIND_PAGES: Readonly<Record<RoutingKind, string>> = {
 export const PROVIDER_OFFER_KIND_LABELS: Record<ProviderOfferKind, string> = {
   chat: "Chat",
   "image-generation": "Images",
-  embedding: "Embeddings",
+  embedding: "Memory search",
   judgement: "Decisions",
   "web-search": "Web search",
   speech: "Speech",
@@ -112,7 +137,7 @@ export function parseProviderOfferKinds(value: unknown): ProviderOfferKind[] {
   return PROVIDER_OFFER_KINDS.filter((kind) => named.has(kind));
 }
 
-/** The line a card shows, "Offers: Chat · Embeddings · Web search", or undefined when the provider lists none. */
+/** The line a card shows, "Offers: Chat · Memory search · Web search", or undefined when the provider lists none. */
 export function providerOffersLine(kinds: readonly ProviderOfferKind[]): string | undefined {
   return kinds.length > 0 ? `Offers: ${kinds.map((kind) => PROVIDER_OFFER_KIND_LABELS[kind]).join(" · ")}` : undefined;
 }

@@ -8,6 +8,8 @@
  * hardcoded here.
  */
 
+import { outsideLossWords } from "./provider-kinds";
+
 export const ACCOUNT_USE_SWITCHES = ["arc", "agents", "unattended", "others"] as const;
 export type AccountUseSwitch = (typeof ACCOUNT_USE_SWITCHES)[number];
 
@@ -265,4 +267,15 @@ export function capabilityStatusLine(view: AccountUseState, defaultOnText: strin
       ? "you"
       : view.setterName || (/^agent:([^:\s]+):/u.exec(view.setting.by)?.[1] ?? "an agent");
   return `${state} since ${date}, by ${by}.`;
+}
+
+/**
+ * What "Other people's use" off takes away, under the switch of an account
+ * that can bill: nothing at all in an outsider's chat, side calls included
+ * (Frank, 7 Dec 2026 08:43, "enforce it fully"), listing the kinds the account
+ * serves (its Used for kinds, from the catalogue), never a fixed list.
+ */
+export function othersCaption(kinds: readonly string[]): string {
+  const lost = outsideLossWords(kinds);
+  return `When off, this account does nothing in contacts', callers' and public agents' chats${lost ? `: no ${lost}` : ""}.`;
 }

@@ -84,7 +84,7 @@ export const LISTED_KIND_PAGES: Readonly<Record<ListedKind, string>> = {
   // The Live calls tab is Calls, with the Realtime list on it (voice routing phase 3).
   "call-listening": "Routing & Models → Other Uses → Voice & Audio → Transcription → Listening on calls",
   realtime: "Routing & Models → Other Uses → Voice & Audio → Calls → Realtime",
-  embedding: "Routing & Models → Other Uses → Embeddings",
+  embedding: "Routing & Models → Other Uses → Memory search",
 };
 
 export type KindRow = {
