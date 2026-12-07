@@ -87,6 +87,37 @@ describe("models-config", () => {
     });
   });
 
+  it("sends GitHub no token of an account off in Arc: the first account still used in Arc is asked (T-1206)", async () => {
+    await withTempHome(async (home) => {
+      await withUnsetCopilotTokenEnv(async () => {
+        const fetchMock = mockCopilotAccountRead();
+        const agentDir = path.join(home, "agent-off-in-arc");
+        const offToken = `${PROFILE_TOKEN}-off-in-arc`; // secret-scan-ok: inert fixture
+        const onToken = `${PROFILE_TOKEN}-on-in-arc`; // secret-scan-ok: inert fixture
+        await fs.mkdir(agentDir, { recursive: true });
+        saveAuthProfileStore(
+          {
+            version: 1,
+            profiles: {
+              "github-copilot:a-off": { type: "token", provider: "github-copilot", token: offToken }, // secret-scan-ok
+              "github-copilot:b-on": { type: "token", provider: "github-copilot", token: onToken }, // secret-scan-ok
+            },
+            arcUse: { "github-copilot:a-off": { allowed: false, by: "operator", at: "2026-12-06T17:00:00.000Z" } },
+          },
+          agentDir,
+        );
+
+        await ensurePlayerOneModelsJson({ models: { providers: {} } }, agentDir);
+
+        const sent = fetchMock.mock.calls.map(
+          ([, opts]) => (opts as { headers?: Record<string, string> } | undefined)?.headers?.Authorization,
+        );
+        expect(sent).not.toContain(`Bearer ${offToken}`);
+        expect(sent).toContain(`Bearer ${onToken}`);
+      });
+    });
+  });
+
   it("does not inject github-copilot on env tokens alone: a token in the environment is no connection", async () => {
     await withTempHome(async (home) => {
       await withEnvAsync(

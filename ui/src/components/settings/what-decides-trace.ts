@@ -74,6 +74,7 @@ const DROPPED_REASONS: Record<RouteDroppedModel["reason"], { text: string; tone:
   provider_disabled: { text: "Switched off by you", tone: "intent" },
   account_not_routable: { text: "Accounts set to only when you pick them", tone: "intent" },
   model_not_routable: { text: "Switched off for chat by you", tone: "intent" },
+  not_used_in_arc: { text: "Not used in Arc (switched off in its account window)", tone: "intent" },
 };
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;

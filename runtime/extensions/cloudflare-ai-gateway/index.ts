@@ -4,6 +4,7 @@ import {
   buildApiKeyCredential,
   coerceSecretRef,
   ensureApiKeyFromOptionEnvOrPrompt,
+  accountUsableInArc,
   ensureAuthProfileStore,
   listProfilesForProvider,
   normalizeApiKeyInput,
@@ -211,7 +212,8 @@ export default definePluginEntry({
           const envManagedApiKey = ctx.env[PROVIDER_ENV_VAR]?.trim() ? PROVIDER_ENV_VAR : undefined;
           for (const profileId of listProfilesForProvider(authStore, PROVIDER_ID)) {
             const cred = authStore.profiles[profileId];
-            if (!cred || cred.type !== "api_key") {
+            // An account off in Arc lends the gateway no key or address (T-1206).
+            if (!cred || cred.type !== "api_key" || !accountUsableInArc(authStore, profileId)) {
               continue;
             }
             const apiKey = envManagedApiKey ?? resolveApiKeyFromCredential(cred);
