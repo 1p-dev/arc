@@ -186,4 +186,23 @@ describe("waiting take-on cards across a restart", () => {
       vi.useRealTimers();
     }
   });
+
+  it("never rejects, since the boot does not await it: every dep that throws, at once or later, is caught", async () => {
+    await keepWaitingTakeOnCard(CARD, { file });
+    await keepWaitingTakeOnCard({ ...CARD, id: "card-2" }, { file });
+    const d = sweepDeps();
+    const dropped = await seedTakeOnCardsDroppedOnRestart(d);
+    d.chatIsOutside.mockImplementation(() => {
+      throw new Error("store unreadable");
+    });
+    d.recordEntry.mockImplementation(() => {
+      throw new Error("thrown at once");
+    });
+    d.deliverNote.mockRejectedValue(new Error("queue down"));
+    d.recordNote.mockRejectedValue(new Error("lane closed"));
+    await expect(tellTakeOnCardsDroppedOnRestart(dropped, d)).resolves.toBeUndefined();
+    // Both cards were tried: one failure does not stop the next.
+    expect(d.recordEntry).toHaveBeenCalledTimes(2);
+  });
 });
+
