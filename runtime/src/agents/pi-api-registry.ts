@@ -30,12 +30,12 @@ import {
 } from "./providers/outbound-transport.js";
 import { streamAsPlayerOnePlanModel } from "./providers/player-one-plan-models.js";
 import { providerDispatchModel } from "./providers/provider-dispatch.js";
+import { swapRetiredRouterKey } from "./providers/router-key-rotation.js";
 import {
   readStreamAuthProfileId,
   stripStreamAuthProfileId,
   wrapPlayerOneServedModel,
 } from "./providers/served-model-capture.js";
-import { swapRetiredRouterKey } from "./providers/router-key-rotation.js";
 import { isVirtualAccountProfileId } from "./providers/virtual-account-adapter.js";
 import { withRequestContract } from "./request-contract.js";
 

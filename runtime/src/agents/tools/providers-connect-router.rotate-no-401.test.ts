@@ -71,7 +71,7 @@ function fakeRouter(initial: string[]) {
     }
     if (method === "PATCH") {
       // CLIProxyAPI's patchStringList: replace the first entry equal to `old`, or append `new`.
-      const body = JSON.parse(String(init?.body)) as { old: string; new: string };
+      const body = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as { old: string; new: string };
       const at = keys.indexOf(body.old);
       if (at >= 0) {
         keys[at] = body.new;
@@ -113,7 +113,13 @@ function storeFor(key: string): AuthProfileStore {
         accountKind: "subscription",
         servedModels: ["claude-opus-5-5"],
         servedKinds: ["chat"],
-        via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix: "a5", ref: "r5", label: "CLIProxyAPI" },
+        via: {
+          adapter: "cliproxy",
+          connectionProfileId: "cliproxy:default",
+          prefix: "a5",
+          ref: "r5",
+          label: "CLIProxyAPI",
+        },
       } as AuthProfileStore["profiles"][string],
     },
   };

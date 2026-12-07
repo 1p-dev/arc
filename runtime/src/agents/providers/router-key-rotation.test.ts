@@ -40,7 +40,10 @@ describe("router key rotation map", () => {
 
   it("holds a retired key by its fingerprint only, never its value", () => {
     recordRouterKeyRotation({ connectionProfileId: CONN, retiredKey: OLD, currentKey: NEW });
-    const state = heldState() as { byRetired: Map<string, string>; byConnection: Map<string, { retired: Set<string> }> };
+    const state = heldState() as {
+      byRetired: Map<string, string>;
+      byConnection: Map<string, { retired: Set<string> }>;
+    };
     expect([...state.byRetired.keys()]).toEqual([routerKeyFingerprint(OLD)]);
     expect([...(state.byConnection.get(CONN)?.retired ?? [])]).toEqual([routerKeyFingerprint(OLD)]);
     const flattened = JSON.stringify(state, (_k, v: unknown) =>
