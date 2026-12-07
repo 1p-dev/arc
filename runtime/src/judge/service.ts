@@ -35,7 +35,6 @@ import {
   curatedJudgementLimits,
   curatedTokenizerFamily,
 } from "../catalog/curated-models.js";
-import type { AccountUseRefusal } from "../canon/availability-verdict.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { fitsJudgeBudget, type JudgeBudget, judgeBudgetFor } from "./budget.js";
 import {
@@ -114,13 +113,7 @@ export interface JudgementTarget {
 export type JudgementAccount =
   | ProviderAccount
   /** Every account that could serve is refused for this turn by its own switch (T-1207): the seam's sentence names it. */
-  | {
-      usable: false;
-      reason: "accounts-refused-for-turn";
-      message: string;
-      /** Which of the account's own switches refused it, for words that name no account. */
-      refusal?: Exclude<AccountUseRefusal, "not_used_in_arc">;
-    };
+  | { usable: false; reason: "accounts-refused-for-turn"; message: string };
 
 /**
  * The account a judgement call on `provider` would use, as the provider access
@@ -145,13 +138,11 @@ export function judgementAccountFor(
   if (status.reason === "kept-out") {
     return { usable: false, reason: "accounts-kept-out" };
   }
-  const refusal = accountUseRefusalOfReason(status.reason);
-  if (refusal !== undefined) {
+  if (accountUseRefusalOfReason(status.reason) !== undefined) {
     return {
       usable: false,
       reason: "accounts-refused-for-turn",
       message: status.message ?? describeConnectionUnavailable(provider, status.reason),
-      refusal,
     };
   }
   return { usable: false, reason: status.reason === "switched-off" ? "accounts-off" : "accounts-unavailable" };
@@ -409,37 +400,31 @@ function pinNotUsable(pin: string | undefined, deps: JudgeServiceDeps): Judgemen
   if (usable.length === 0) {
     return undefined;
   }
-  // A pin whose account is refused for this turn by its own switch says why in words fit for whoever is in the chat,
-  // an outsider included: the reason, never the account or its key (the account is named in the log only).
-  const refusal = pinTurnRefusal(wanted, deps);
-  const why = refusal ? `"${wanted}" can't be used in this chat: ${TURN_REFUSAL_WORDS[refusal]}.` : undefined;
+  // A pin whose account is refused for this turn by its own switch says why, in the seam's sentence: worded for the
+  // turn, so an outsider is told the reason only, never the account, its key or where to turn it on (T-1207).
+  const why = pinTurnRefusal(wanted, deps);
   return new JudgementError(
     "invalid_request",
-    `${why ?? `the judge cannot use "${wanted}" here.`} Usable now: ${usable.join(", ")}`,
+    `the judge cannot use "${wanted}" here.${why ? ` ${why}` : ""} Usable now: ${usable.join(", ")}`,
   );
 }
 
-/** Why a model's account cannot serve this turn, in words that name no account (T-1207). */
-const TURN_REFUSAL_WORDS: Readonly<Record<Exclude<AccountUseRefusal, "not_used_in_arc">, string>> = {
-  not_for_others: "its account is not used for other people's chats",
-  not_for_unattended: "its account is not used for unattended work",
-};
-
 /**
- * The account switch that refuses a pin for this turn, if one does: the pin's own provider for `provider/model`, else
- * the provider of a chain or opt-in row with the bare id. Undefined when the pin failed for any other reason.
+ * The seam's sentence for a pin refused for this turn by its account's own switch: the pin's own provider for
+ * `provider/model`, else the provider of a chain or opt-in row with the bare id. Undefined when the pin failed for any
+ * other reason.
  */
-function pinTurnRefusal(
-  wanted: string,
-  deps: JudgeServiceDeps,
-): Exclude<AccountUseRefusal, "not_used_in_arc"> | undefined {
+function pinTurnRefusal(wanted: string, deps: JudgeServiceDeps): string | undefined {
   const providers = wanted.includes("/")
     ? [splitRef(wanted).provider]
-    : [...deps.chain(), ...(deps.optIns?.() ?? [])].map(splitRef).filter((row) => row.model === wanted).map((row) => row.provider);
+    : [...deps.chain(), ...(deps.optIns?.() ?? [])]
+        .map(splitRef)
+        .filter((row) => row.model === wanted)
+        .map((row) => row.provider);
   for (const provider of new Set(providers)) {
     const account = deps.account?.(provider);
-    if (account && !account.usable && account.reason === "accounts-refused-for-turn" && account.refusal) {
-      return account.refusal;
+    if (account && !account.usable && account.reason === "accounts-refused-for-turn") {
+      return account.message;
     }
   }
   return undefined;

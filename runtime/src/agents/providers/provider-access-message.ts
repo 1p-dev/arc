@@ -1,4 +1,5 @@
-import { accountUseRefusalSentence } from "../../canon/account-use.js";
+import { type AccountUseRefusalAudience, accountUseRefusalSentence } from "../../canon/account-use.js";
+import { type TurnContextInput, effectiveTurnUseContext } from "../turn-use-scope.js";
 import { getKnownProvider } from "./known-providers.js";
 import type { ProviderAccessReason } from "./provider-access.js";
 
@@ -16,8 +17,17 @@ export function connectionProviderName(provider: string): string {
   return getKnownProvider(provider)?.displayName ?? provider;
 }
 
-/** The plain sentence for a reason the seam gave: what is missing and where to fix it. */
-export function describeConnectionUnavailable(provider: string, reason: ProviderAccessReason): string {
+/**
+ * The plain sentence for a reason the seam gave: what is missing and where to fix it. A turn refusal
+ * (`not-for-others`, `not-for-unattended`) is worded for whoever reads it: the turn the call answers, its explicit
+ * context `turn` joined with the run's scope (`effectiveTurnUseContext`, as the doors judge it), so an outsider is told
+ * the reason only (T-1207).
+ */
+export function describeConnectionUnavailable(
+  provider: string,
+  reason: ProviderAccessReason,
+  turn?: TurnContextInput,
+): string {
   const name = connectionProviderName(provider);
   switch (reason) {
     case "not-connected":
@@ -31,20 +41,29 @@ export function describeConnectionUnavailable(provider: string, reason: Provider
     case "kept-out":
       return `${name} is used for this only when it is picked: its accounts are not used automatically for it. Switch the use on in the account's Used for panel on the Accounts page (Admin → Accounts), or pick ${name} on purpose.`;
     case "not-for-others":
-      return accountUseRefusalSentence("not_for_others", name);
+      return accountUseRefusalSentence("not_for_others", name, turnAudience(turn));
     case "not-for-unattended":
-      return accountUseRefusalSentence("not_for_unattended", name);
+      return accountUseRefusalSentence("not_for_unattended", name, turnAudience(turn));
   }
 }
 
+/** Who reads a refusal: the turn it answers, `turn` joined with the run's scope, as the doors judge it. */
+function turnAudience(turn: TurnContextInput | undefined): AccountUseRefusalAudience {
+  return { outside: effectiveTurnUseContext(turn).outside };
+}
+
 /**
- * The sentence for a refusal the seam gave, as a part shows it: the seam's own when it has one (a turn refusal names
- * the refused account and its switch, T-1207), else the reason's sentence for the provider.
+ * The sentence for a refusal the seam gave, as a part shows it: the seam's own when it has one (a turn refusal, worded
+ * for the turn: the account and its switch for the operator, the reason only for an outsider, T-1207), else the
+ * reason's sentence for the provider, worded the same way.
  */
-export function describeAccessRefusal(refused: {
-  provider: string;
-  reason: ProviderAccessReason;
-  message?: string;
-}): string {
-  return refused.message ?? describeConnectionUnavailable(refused.provider, refused.reason);
+export function describeAccessRefusal(
+  refused: {
+    provider: string;
+    reason: ProviderAccessReason;
+    message?: string;
+  },
+  turn?: TurnContextInput,
+): string {
+  return refused.message ?? describeConnectionUnavailable(refused.provider, refused.reason, turn);
 }

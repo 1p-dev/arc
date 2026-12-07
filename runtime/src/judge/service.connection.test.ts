@@ -95,13 +95,14 @@ describe("the judge on the provider's connection", () => {
       });
     });
 
-    it("passes the provider over, naming the account and its switch, when no account that is on can serve", () => {
+    it("passes the provider over, giving the outsider the reason only, when no account that is on can serve", () => {
       writeStore({ "google:work": work });
       expect(runInTurnUseScope(OUTSIDE, providers)).not.toContain("google");
       const account = runInTurnUseScope(OUTSIDE, () => judgementAccountFor("google", { agentDir }));
       expect(account).toMatchObject({ usable: false, reason: "accounts-refused-for-turn" });
-      expect(account.usable ? "" : "message" in account ? account.message : "").toMatch(
-        /Studio key.*is not used for other people's work/,
+      // Worded for the outsider who reads it: the reason, never the account or where to turn it on (T-1207).
+      expect(account.usable ? "" : "message" in account ? account.message : "").toBe(
+        "This isn't used for other people's chats.",
       );
     });
 
@@ -128,11 +129,17 @@ describe("the judge on the provider's connection", () => {
       clearRuntimeAuthProfileStoreSnapshots();
       const pin = "openai/gpt-6.2-sol";
       const error = await runInTurnUseScope(OUTSIDE, () =>
-        judge({ state: { text: "hi" }, questions: { ok: { type: "noul", instructions: "Fine?" } }, model: pin, agentDir }),
+        judge({
+          state: { text: "hi" },
+          questions: { ok: { type: "noul", instructions: "Fine?" } },
+          model: pin,
+          agentDir,
+        }),
       ).catch((e: unknown) => e);
       expect(error).toMatchObject({ kind: "invalid_request" });
       const message = (error as Error).message;
-      expect(message).toContain(`"${pin}" can't be used in this chat: its account is not used for other people's chats.`);
+      expect(message).toContain(`the judge cannot use "${pin}" here. This isn't used for other people's chats.`);
+      expect(message).not.toMatch(/turn it on|Turn it on|Accounts page|Admin/);
       expect(message).toMatch(/ Usable now: .*google\//);
       expect(message).not.toMatch(/Studio key|openai:work|fixture-/);
       // The operator's own turn reaches the pin on that account.
