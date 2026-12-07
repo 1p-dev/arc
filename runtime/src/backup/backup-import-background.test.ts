@@ -1078,7 +1078,7 @@ describe("an agent's import of a full backup", () => {
       importId: id,
       resolution: planned.resolution,
       planDigest: planned.plan.planDigest,
-      includesSecrets: planned.includesSecrets,
+      includesSecrets: planned.includesSecrets, // secret-scan-ok: a flag name, not a credential
       actor: "agent:main",
     });
     await settledBackgroundWork(id);
@@ -1165,7 +1165,13 @@ describe("discarding an import", () => {
     expect(JSON.stringify(row)).toContain("agent:main:main");
     // A cancelled import is not applied after all: the apply refuses it cleanly.
     await expect(
-      applyPlanned({ importId: id, resolution: everything, planDigest: "x", includesSecrets: false, actor: "agent:main" }),
+      applyPlanned({
+        importId: id,
+        resolution: everything,
+        planDigest: "x",
+        includesSecrets: false, // secret-scan-ok: a flag name, not a credential
+        actor: "agent:main",
+      }),
     ).rejects.toThrow("import_not_previewed");
   });
 
