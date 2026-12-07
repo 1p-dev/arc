@@ -4,19 +4,6 @@
   "providerLabels": {
     "xai": "xAI"
   },
-  "providerUsage": {
-    "xai": {
-      "authMode": "oauth-accounts",
-      "signInOnlyMeter": true
-    }
-  },
-  "providerSignIn": {
-    "xai": {
-      "webOAuth": true,
-      "accountIdentity": true,
-      "refreshOAuth": true
-    }
-  },
   "providerAuthEnvVars": {
     "xai": ["XAI_API_KEY"]
   },
@@ -62,6 +49,23 @@
           }
         }
       }
+    }
+  },
+  "connectCards": [
+    {
+      "cardId": "xai-api",
+      "provider": "xai",
+      "title": "xAI (Grok)",
+      "subtitle": "Direct xAI API key",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "xai": {
+      "displayName": "xAI",
+      "logo": "xai",
+      "familyId": "Grok",
+      "headerChipMode": "none"
     }
   }
 }

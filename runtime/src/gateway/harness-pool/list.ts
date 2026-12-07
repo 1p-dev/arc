@@ -27,6 +27,8 @@ import {
   normalizeProviderIdForAuth,
 } from "../../agents/provider-id.js";
 import { type BillingPhrase, isBillingPhrase, phraseCanBill } from "../../canon/billing-phrase.js";
+import { ownSignInProviderOf } from "../../canon/harnesses/index.js";
+import { isMachineSignInCredentialType, machineSignInProviderOfHarness } from "../../canon/machine-sign-in.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { credentialIdentity } from "./credential-identity.js";
 
@@ -100,7 +102,7 @@ function readYes(raw: unknown): HarnessPoolYes | undefined {
 
 /** A stored list, read leniently: an entry that is not one is left out, never the whole list. */
 export function parseHarnessPoolRecord(raw: unknown): HarnessPoolRecord | undefined {
-  if (!raw || typeof raw !== "object") {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return undefined;
   }
   const value = raw as Record<string, unknown>;
@@ -151,8 +153,18 @@ function accountOrder(store: AuthProfileStore, cfg: PlayerOneConfig | undefined,
 }
 
 /**
+ * Whether `harness` runs on a sign-in held on a computer (Antigravity CLI): its CLI uses that computer's own sign-in and
+ * Arc never sends its calls, so only those sign-ins (`type: "machine"`) can serve it (canon `machine-sign-in.ts`).
+ */
+export function harnessOnMachineSignIn(harness: string): boolean {
+  return Boolean(ownSignInProviderOf(harness) ?? machineSignInProviderOfHarness(harness));
+}
+
+/**
  * The harness's list as it reads now: the stored entries whose accounts still exist, in their order, with the plan
- * accounts of its own family that are not in it and that no one took out, ahead of the first entry that can bill.
+ * accounts of its own family that are not in it and that no one took out, ahead of the first entry that can bill. A
+ * harness on a computer's own sign-in lists only those sign-ins: a router copy of the same provider shares its provider
+ * id but is never one its CLI can use (Use in Arc, 03 row 12).
  */
 export function harnessPoolList(params: {
   harness: string;
@@ -162,6 +174,10 @@ export function harnessPoolList(params: {
   familyHarnessesOf: HarnessFamilyReader;
 }): HarnessListedAccount[] {
   const { harness, record, store, cfg } = params;
+  const machineOnly = harnessOnMachineSignIn(harness);
+  const exists = (profileId: string): boolean =>
+    Object.hasOwn(store.profiles, profileId) &&
+    (!machineOnly || isMachineSignInCredentialType(store.profiles[profileId]));
   const families = new Map<string, boolean>();
   const providerInFamily = (provider: string): boolean => {
     const key = normalizeProviderIdForAuth(provider);
@@ -191,7 +207,7 @@ export function harnessPoolList(params: {
     };
   };
   const stored = (record?.accounts ?? [])
-    .filter((entry) => Object.hasOwn(store.profiles, entry.profileId))
+    .filter((entry) => exists(entry.profileId))
     .map((entry) => describe(entry.profileId, entry.yes));
   const listed = new Set(stored.map((account) => account.profileId));
   const out = new Set(record?.out ?? []);
@@ -201,7 +217,7 @@ export function harnessPoolList(params: {
   const joining = providers
     .filter((provider) => providerInFamily(provider))
     .flatMap((provider) => accountOrder(store, cfg, provider))
-    .filter((id) => !listed.has(id) && !out.has(id))
+    .filter((id) => !listed.has(id) && !out.has(id) && exists(id))
     .map((id) => describe(id))
     .filter((account) => account.family);
   const firstBilling = stored.findIndex((account) => account.canBill);

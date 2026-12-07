@@ -2,12 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { Dialog, DialogClose, DialogContent, DialogDescription } from "@/components/ui/dialog";
 import { ProviderLogo } from "@/components/ProviderLogo";
-import {
-  routerAccountFamilyLabel,
-  routerAccountLogoId,
-  routerAccountSubtitle,
-  routerPlanName,
-} from "@/lib/routerDerivedAccount";
+import { accountServiceLogoId, stripInternalViaIds } from "@/lib/accountPoolDisplay";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
 import { AccountTestControl } from "@/components/account-test/AccountTestControl";
 import { PANEL_BAND_BUTTON } from "@/components/panels/panel-controls-slot";
@@ -30,17 +25,28 @@ import {
   type AddressFact,
 } from "@/components/provider-detail/account-facts";
 import { AccountActionBar, type AccountDetailActions } from "@/components/provider-detail/AccountActionBar";
+import { AccountCapabilitiesSection } from "@/components/provider-detail/AccountCapabilitiesSection";
+import { AccountTrainingSection } from "@/components/provider-detail/AccountTrainingSection";
 import { AccountUsageSection, WithAccountUsage, type UsageRefresh } from "@/components/provider-detail/AccountUsage";
 import { BillingSection } from "@/components/provider-detail/BillingSection";
 import { CapabilitiesSection } from "@/components/provider-detail/CapabilitiesSection";
 import { billingLines } from "@/components/provider-detail/billing-lines";
 import { ConnectionTitle } from "@/components/provider-detail/ConnectionTitle";
 import { DETAIL_CARD, DetailSection, FactSection } from "@/components/provider-detail/DetailSection";
+import { UseInArcSection, type RouterCopyControlsProps } from "@/components/provider-detail/UseInArcSection";
 import { UsedForSection, type UsedForSectionProps } from "@/components/provider-detail/UsedForSection";
 import { AccountAgentUse } from "@/components/settings/agent-use/AccountAgentUse";
 import { AccountOwnerBilling } from "@/components/settings/owner-billing/AccountOwnerBilling";
 import type { OwnerBillingModelItem } from "@/components/settings/owner-billing/ModelBillingOverrides";
+import {
+  isAccountNotUsedInArc,
+  shortWarningText,
+  type AccountTrainingInfo,
+  type AccountUsesView,
+  type AccountUseSwitch,
+} from "@/lib/accountUse";
 import type { AgentUseView } from "@/lib/agentUse";
+import { billingCanCost } from "@/lib/billingPhrase";
 import type { OwnerBillingMode, OwnerBillingView } from "@/lib/ownerBilling";
 import { PlanTag } from "@/components/provider-detail/PlanTag";
 import { ProviderAbout } from "@/components/provider-detail/ProviderAbout";
@@ -92,16 +98,16 @@ function CloseButton() {
 }
 
 /** The window's facts: a sign-in's account facts, else the credential's, each with a router's Address when given.
- *  A derived account behind a router shows only a read-only "Through <router>" fact, never the router's address or key. */
+ *  A synced virtual account (`viaLabel` present) shows only a read-only "Through <router>" fact, never the router's
+ *  address or shared client key. */
 function accountWindowFacts(
   account: ProviderAccount | null | undefined,
   credential: { authType?: string; keyPreview?: string; source?: string } | undefined,
   address: AddressFact | undefined,
-  routerAccount: { type?: string; routerName?: string } | undefined,
+  viaLabel: string | undefined,
 ): AccountFacts {
-  if (routerAccount) {
-    const built = account ? buildAccountFacts(account, routerAccount.type) : { billing: [], groups: [] };
-    if (!routerAccount.routerName) return built;
+  if (viaLabel) {
+    const built = account ? buildAccountFacts(account) : { billing: [], groups: [] };
     return {
       ...built,
       groups: [
@@ -109,7 +115,7 @@ function accountWindowFacts(
         {
           title: "Connection",
           description: "How Arc reaches this account.",
-          facts: [{ label: "Through", value: routerAccount.routerName }],
+          facts: [{ label: "Through", value: viaLabel }],
         },
       ],
     };
@@ -156,6 +162,13 @@ export function ProviderDetailModal({
   accountKind,
   uses,
   onlyHarness,
+  accountUses,
+  onSetAccountUse,
+  settingAccountUseKind,
+  machineOnlyLine,
+  machineOverlapLine,
+  routerCopy,
+  training,
   agentUse,
   onSetAgentUse,
   settingAgentUse,
@@ -170,7 +183,7 @@ export function ProviderDetailModal({
   routerType,
   address,
   statusBadge,
-  routerAccount,
+  viaLabel,
   actions,
   usedFor,
   focusSection,
@@ -210,6 +223,18 @@ export function ProviderDetailModal({
   uses?: ReadonlyArray<Pick<UsedForRow, "kind" | "phrase">>;
   /** The one harness the account serves, when its Used for answer names one (a sign-in held on a computer). */
   onlyHarness?: string;
+  /** Unified account-use switches (`uses: { arc, agents, unattended, others }`) from `onboard.status`. */
+  accountUses?: AccountUsesView;
+  onSetAccountUse?: (kind: AccountUseSwitch, allowed: boolean) => void;
+  settingAccountUseKind?: AccountUseSwitch | null;
+  /** Read-only Use in Arc line for machine sign-ins (e.g. "Used only by Antigravity on <computer>"). */
+  machineOnlyLine?: string;
+  /** Extra risk sentence when the same email is also signed in on a paired computer (absorbs #1009, provider-free). */
+  machineOverlapLine?: string;
+  /** Router-copy note and "Pause in the router too" controls. */
+  routerCopy?: RouterCopyControlsProps;
+  /** Vendor data-training policy from the catalogue (`onboard.status` `training`). */
+  training?: AccountTrainingInfo;
   /** Its "Let my agents use it" switch, on an account a coding harness can use; with `onSetAgentUse` it can change. */
   agentUse?: AgentUseView;
   onSetAgentUse?: (allowed: boolean) => void;
@@ -230,9 +255,9 @@ export function ProviderDetailModal({
   address?: AddressFact;
   /** Active abnormal status pill (Cooling, Off until ..., Signed out, Needs address, issue) shown in the subtitle. */
   statusBadge?: ReactNode;
-  /** An account behind a router (`cliproxy:a1`): its credential type picks the logo and service subtitle, label adds the router label for custom-named accounts, and routerName its read-only Through fact and "via <Router>" subtitle. */
-  routerAccount?: { type?: string; routerName?: string; label?: string };
-  /** Unified header action strip (Clear cooldown, Turn back on, Sign in again, Migrate, Test, Refresh, Turn off, Remove). */
+  /** Transport label for a synced virtual account (e.g. "CLIProxyAPI"): shows "Through CLIProxyAPI" and hides router-connection-only controls. */
+  viaLabel?: string;
+  /** Unified header action strip (Clear cooldown, Turn back on, Sign in again, Migrate, Test, Refresh, Turn off, Remove / Managed in). */
   actions?: AccountDetailActions;
   /** Interactive Used for section inside the modal; replaces the read-only CapabilitiesSection when present. */
   usedFor?: UsedForSectionProps;
@@ -242,11 +267,43 @@ export function ProviderDetailModal({
   const [editingName, setEditingName] = useState(false);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const resolvedCustomName = customName ?? account?.customName;
-  const effectiveCredential = routerAccount ? undefined : credential;
-  const effectiveAddress = routerAccount ? undefined : address;
-  const effectiveOwnerBilling = routerAccount ? undefined : ownerBilling;
-  const facts = accountWindowFacts(account, effectiveCredential, effectiveAddress, routerAccount);
-  const effectiveUses = uses ?? usedFor?.answer.rows;
+  const resolvedViaLabel = viaLabel?.trim() || account?.via?.label?.trim() || undefined;
+  const isVia = Boolean(resolvedViaLabel);
+  const extensionNotInstalled = actions?.extensionNotInstalled === true;
+  const effectiveCredential = isVia ? undefined : credential;
+  const effectiveAddress = isVia ? undefined : address;
+  const effectiveOwnerBilling = isVia ? undefined : ownerBilling;
+  const effectiveUsedFor = usedFor
+    ? extensionNotInstalled
+      ? { ...usedFor, onSwitch: undefined }
+      : usedFor
+    : undefined;
+  const effectiveOnSetAgentUse = extensionNotInstalled
+    ? undefined
+    : accountUses?.agents && onSetAccountUse
+      ? (allowed: boolean) => onSetAccountUse("agents", allowed)
+      : onSetAgentUse ?? (onSetAccountUse ? (allowed: boolean) => onSetAccountUse("agents", allowed) : undefined);
+  const effectiveOnSetAccountUse = extensionNotInstalled ? undefined : onSetAccountUse;
+  const effectiveAgentUse = accountUses?.agents ?? agentUse;
+  const agentShortWarning = shortWarningText(
+    accountUses?.agents?.warning ??
+      (accountUses?.arc?.default === "on" ? accountUses.arc.warning : undefined),
+  );
+  const notUsedInArc = isAccountNotUsedInArc(accountUses);
+  const isRouterConnection = !isVia && (isCliProxyRouterProviderId(providerId) || routerType === "cliproxy");
+  const routerConnectionLine =
+    isRouterConnection && !accountUses?.arc
+      ? "This is the router connection. Each account it brings in has its own Use in Arc switch."
+      : undefined;
+  const hasUseInArcSection = Boolean((profileId && (accountUses?.arc || machineOnlyLine)) || routerConnectionLine);
+  const fallbackDataPageUrl =
+    safeExternalUrl(accountKind === "subscription" ? catalogueLinks?.subscriptionDataUse ?? catalogueLinks?.dataUse : catalogueLinks?.dataUse);
+  const hasTrainingSection = Boolean(training || fallbackDataPageUrl);
+  const effectiveOnSetOwnerBilling = extensionNotInstalled ? undefined : onSetOwnerBilling;
+  const effectiveOnSetModelOwnerBilling = extensionNotInstalled ? undefined : onSetModelOwnerBilling;
+  const effectiveOnClearModelOwnerBilling = extensionNotInstalled ? undefined : onClearModelOwnerBilling;
+  const facts = accountWindowFacts(account, effectiveCredential, effectiveAddress, resolvedViaLabel);
+  const effectiveUses = uses ?? effectiveUsedFor?.answer.rows;
   const lines = billingLines(effectiveUses);
   const synced = account ? fmtDateTime(account.fetchedAt) : undefined;
   const statusUrl = providerStatusUrl(providerId, catalogueLinks);
@@ -259,7 +316,7 @@ export function ProviderDetailModal({
   const hasBilling =
     lines.length > 0 || Boolean(catalogueAccount?.billingNote) || planAnswer !== undefined || facts.billing.length > 0;
   const hasInteractiveUsedFor = Boolean(
-    usedFor && (usedFor.answer.rows.length > 0 || Boolean(usedFor.machineContent)),
+    effectiveUsedFor && (effectiveUsedFor.answer.rows.length > 0 || Boolean(effectiveUsedFor.machineContent)),
   );
 
   useEffect(() => {
@@ -283,32 +340,35 @@ export function ProviderDetailModal({
     : titleIsEmail
       ? undefined
       : effectiveCredential?.keyPreview || undefined;
-  const displayName = resolvedCustomName ?? defaultName ?? title;
+  const displayName = stripInternalViaIds(resolvedCustomName ?? defaultName) ?? title;
   const hasAbout = Boolean(statusUrl) || pageLinks.length > 0 || Boolean(catalogueAccount?.termsNote);
   const nothingToSay = facts.groups.length === 0 && !hasAbout;
-  const subtitle = routerAccount
-    ? routerAccountSubtitle({
-        type: routerAccount.type,
-        routerLabel: routerAccount.routerName?.trim() || title,
-        accountLabel: routerAccount.label,
-        displayName,
-        named: titleIsName,
-      })
-    : [titleIsName || titleIsEmail ? title : undefined, identity].filter((part): part is string => Boolean(part));
+  const subtitle = [
+    titleIsName || titleIsEmail ? title : undefined,
+    identity,
+    resolvedViaLabel ? `Through ${resolvedViaLabel}` : undefined,
+  ].filter((part): part is string => Boolean(part));
 
   const body = (usage: ProviderUsageSnapshot | undefined, refresh?: UsageRefresh): ReactNode => {
-    const resolvedPlanTier = planTier ?? (routerAccount ? routerPlanName(routerAccount.type, usage?.plan) : undefined);
+    const usagePlan =
+      usage?.plan && usage.plan.trim().toLowerCase() !== title.toLowerCase()
+        ? usage.plan.replace(/^(claude|chatgpt)\s+/i, "").trim() || usage.plan
+        : undefined;
+    const resolvedPlanTier = planTier ?? usagePlan;
     const badge = planBadge(account, resolvedPlanTier);
     const hasLeftColumn =
+      hasUseInArcSection ||
       Boolean(usage) ||
       hasInteractiveUsedFor ||
-      Boolean(agentUse && profileId) ||
+      Boolean(effectiveAgentUse && profileId) ||
+      Boolean((accountUses?.unattended || accountUses?.others) && profileId && !notUsedInArc) ||
+      hasTrainingSection ||
       Boolean(effectiveOwnerBilling && profileId) ||
       (!hasInteractiveUsedFor && hasBilling);
     const twoColumns = hasLeftColumn;
     const noDetails = nothingToSay && !twoColumns && !hasBilling;
     const routerPanelEligible =
-      Boolean(showRouterPanelControls) && !routerAccount && (isCliProxyRouterProviderId(providerId) || routerType === "cliproxy");
+      Boolean(showRouterPanelControls) && !isVia && (isCliProxyRouterProviderId(providerId) || routerType === "cliproxy");
     const billingNode = (
       <BillingSection
         lines={lines}
@@ -330,12 +390,11 @@ export function ProviderDetailModal({
           ) : null}
         </div>
       ) : null;
-    const aboutProviderName = routerAccount ? (routerAccountFamilyLabel(routerAccount.type) ?? title) : title;
     const aboutRow =
       hasAbout || synced ? (
         <div className={cn(COLUMN, "col-span-full")} data-provider-detail-row="about">
           <ProviderAbout
-            providerName={aboutProviderName}
+            providerName={title}
             termsNote={catalogueAccount?.termsNote}
             statusUrl={statusUrl}
             links={pageLinks}
@@ -358,15 +417,15 @@ export function ProviderDetailModal({
       >
         <div className="group/header flex shrink-0 items-start gap-3.5 px-5 pb-3 pt-5 sm:px-6">
           <ProviderLogo
-            providerId={routerAccountLogoId(routerAccount?.type) ?? providerId}
+            providerId={accountServiceLogoId({ provider: providerId })}
             name={title}
             className="mt-0.5 h-11 w-11 rounded-xl"
           />
           <div className="min-w-0 flex-1">
             <ConnectionTitle
-              name={resolvedCustomName ?? defaultName ?? title}
+              name={displayName}
               customName={resolvedCustomName}
-              defaultName={defaultName ?? title}
+              defaultName={stripInternalViaIds(defaultName) ?? title}
               onRename={onRename}
               editing={editingName}
               onEditingChange={setEditingName}
@@ -390,7 +449,7 @@ export function ProviderDetailModal({
               <AccountTestControl
                 provider={providerId}
                 account={profileId}
-                label={`Test ${resolvedCustomName ?? defaultName ?? title}`}
+                label={`Test ${displayName}`}
                 className="-ml-2.5 mt-1.5 flex min-w-0 items-start gap-1"
               />
             ) : null}
@@ -404,14 +463,83 @@ export function ProviderDetailModal({
           <div className={cn(COLUMNS, actions && "pt-4")}>
             {twoColumns ? (
               <div className={COLUMN} data-provider-detail-column="use">
-                {usage ? <AccountUsageSection snapshot={usage} refresh={refresh} /> : null}
-                {hasInteractiveUsedFor && usedFor ? (
-                  <UsedForSection
-                    {...usedFor}
-                    routerName={usedFor.routerName ?? (routerAccount ? routerAccount.routerName?.trim() || title : undefined)}
-                    highlighted={focusSection === "used-for"}
+                {hasUseInArcSection ? (
+                  <UseInArcSection
+                    profileId={profileId ?? providerId}
+                    accountName={displayName}
+                    arcUse={accountUses?.arc}
+                    machineOnlyLine={machineOnlyLine}
+                    routerConnectionLine={routerConnectionLine}
+                    overlapLine={machineOverlapLine}
+                    busy={settingAccountUseKind === "arc"}
+                    disabled={extensionNotInstalled}
+                    onChange={effectiveOnSetAccountUse ? (allowed) => effectiveOnSetAccountUse("arc", allowed) : undefined}
+                    routerCopy={routerCopy}
                   />
                 ) : null}
+
+                {!notUsedInArc ? (
+                  <>
+                    {hasInteractiveUsedFor && effectiveUsedFor ? (
+                      <UsedForSection
+                        {...effectiveUsedFor}
+                        highlighted={focusSection === "used-for"}
+                      />
+                    ) : null}
+                    {effectiveAgentUse && profileId ? (
+                      <DetailSection
+                        title="Agent access"
+                        description="Whether your coding-harness agents may use this account."
+                      >
+                        <div className={cn(DETAIL_CARD, "px-4 py-2")} data-provider-detail-agent-use>
+                          <AccountAgentUse
+                            profileId={profileId}
+                            accountName={displayName}
+                            agentUse={effectiveAgentUse}
+                            shortWarning={agentShortWarning}
+                            busy={settingAgentUse || settingAccountUseKind === "agents"}
+                            {...(effectiveOnSetAgentUse ? { onChange: effectiveOnSetAgentUse } : {})}
+                          />
+                        </div>
+                      </DetailSection>
+                    ) : null}
+                    {(accountUses?.unattended || accountUses?.others) && profileId ? (
+                      <AccountCapabilitiesSection
+                        profileId={profileId}
+                        accountName={displayName}
+                        unattended={accountUses?.unattended}
+                        others={accountUses?.others}
+                        othersCanBill={lines.some((line) => billingCanCost(line.phrase))}
+                        busyKind={settingAccountUseKind}
+                        disabled={extensionNotInstalled}
+                        onSetUse={
+                          effectiveOnSetAccountUse
+                            ? (kind, allowed) => effectiveOnSetAccountUse(kind, allowed)
+                            : undefined
+                        }
+                      />
+                    ) : null}
+                  </>
+                ) : null}
+
+                {hasTrainingSection ? (
+                  <AccountTrainingSection
+                    vendorName={title}
+                    training={training}
+                    fallbackDataPageUrl={fallbackDataPageUrl}
+                  />
+                ) : null}
+
+                {notUsedInArc ? (
+                  <DetailSection title="Usage" description={null}>
+                    <div className={cn(DETAIL_CARD, "px-4 py-3")} data-usage-not-used-in-arc>
+                      <p className="text-xs text-muted-foreground">Usage not read: not used in Arc</p>
+                    </div>
+                  </DetailSection>
+                ) : usage ? (
+                  <AccountUsageSection snapshot={usage} refresh={refresh} />
+                ) : null}
+
                 {!hasInteractiveUsedFor ? billingNode : null}
                 {effectiveOwnerBilling && profileId ? (
                   <div className={cn(DETAIL_CARD, "px-4 py-2")} data-provider-detail-owner-billing>
@@ -422,30 +550,14 @@ export function ProviderDetailModal({
                       models={providerModels}
                       busy={settingOwnerBilling}
                       busyModel={settingOwnerBillingModel}
-                      {...(onSetOwnerBilling ? { onSetConnection: onSetOwnerBilling } : {})}
-                      {...(onSetModelOwnerBilling ? { onSetModel: onSetModelOwnerBilling } : {})}
-                      {...(onClearModelOwnerBilling ? { onClearModelOverrides: onClearModelOwnerBilling } : {})}
+                      {...(effectiveOnSetOwnerBilling ? { onSetConnection: effectiveOnSetOwnerBilling } : {})}
+                      {...(effectiveOnSetModelOwnerBilling ? { onSetModel: effectiveOnSetModelOwnerBilling } : {})}
+                      {...(effectiveOnClearModelOwnerBilling ? { onClearModelOverrides: effectiveOnClearModelOwnerBilling } : {})}
                     />
                   </div>
                 ) : null}
                 {!hasInteractiveUsedFor ? (
                   <CapabilitiesSection serves={effectiveUses?.map((use) => use.kind) ?? []} onlyHarness={onlyHarness} />
-                ) : null}
-                {agentUse && profileId ? (
-                  <DetailSection
-                    title="Agent access"
-                    description="Whether your coding-harness agents may use this account."
-                  >
-                    <div className={cn(DETAIL_CARD, "px-4 py-2")} data-provider-detail-agent-use>
-                      <AccountAgentUse
-                        profileId={profileId}
-                        accountName={resolvedCustomName ?? defaultName ?? title}
-                        agentUse={agentUse}
-                        busy={settingAgentUse}
-                        {...(onSetAgentUse ? { onChange: onSetAgentUse } : {})}
-                      />
-                    </div>
-                  </DetailSection>
                 ) : null}
               </div>
             ) : null}

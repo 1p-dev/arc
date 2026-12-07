@@ -57,8 +57,14 @@ import { ConnectedProviderDetailModal } from "@/components/provider-detail/Conne
 import { AccountAlertLine } from "@/components/shell/provider-status/AccountAlertLine";
 import type { HeaderChip } from "@/components/shell/provider-status/header-chips";
 
+const SENT_ID = "openai-codex:via:cliproxy:a6";
+const D1_ID = "google-antigravity:via:cliproxy:a2";
+const D4_ID = "anthropic:via:cliproxy:a7";
+
 beforeEach(() => {
   state.request.mockReset();
+  state.toast.success.mockReset();
+  state.toast.error.mockReset();
   state.usageSnapshots.current = [];
 });
 
@@ -71,39 +77,35 @@ describe("roll 52 router Step 7 UI fixes", () => {
     const now = 1_796_240_000_000;
     const until = now + 11 * 3600_000 + 58 * 60_000;
     const chip: HeaderChip = {
-      key: "cliproxy:a7",
-      family: "Router",
-      providerId: "cliproxy",
-      profileId: "cliproxy:a7",
-      routerAccount: {
-        prefix: "a7",
-        type: "claude",
-        company: "anthropic",
-        routerLabel: "CLIProxyAPI",
-        familyLabel: "Claude Code",
-      },
+      key: D4_ID,
+      family: "Claude",
+      providerId: "anthropic",
+      profileId: D4_ID,
+      viaLabel: "CLIProxyAPI",
       provider: {
-        provider: "cliproxy",
-        displayName: "CLIProxyAPI",
-        profileId: "cliproxy:a7",
-        routerAccountStatus: "active",
+        provider: "anthropic",
+        displayName: "Claude",
+        profileId: D4_ID,
+        viaLabel: "CLIProxyAPI",
+        status: "active",
         windows: [{ label: "Week", usedPercent: 82 }],
       },
       percents: [82],
       max: 82,
       tokenUsage: null,
       account: {
-        provider: "cliproxy",
-        profileId: "cliproxy:a7",
-        profileSource: "api_key",
+        provider: "anthropic",
+        profileId: D4_ID,
+        profileSource: "oauth",
         customName: "D4",
+        email: "d4@example.com",
         fetchedAt: 0,
-        routerAccount: {
+        via: {
+          adapter: "cliproxy",
+          connectionProfileId: "cliproxy:default",
           prefix: "a7",
-          type: "claude",
-          label: "d4@example.com",
-          unavailable: true,
-          retryAt: until,
+          ref: "a7",
+          label: "CLIProxyAPI",
         },
       },
       name: "D4",
@@ -111,7 +113,7 @@ describe("roll 52 router Step 7 UI fixes", () => {
 
     const cooled = {
       profileId: "",
-      provider: "cliproxy",
+      provider: "anthropic",
       label: "D4",
       until,
       reason: "router_unavailable",
@@ -145,35 +147,53 @@ describe("roll 52 router Step 7 UI fixes", () => {
         accountKind: "subscription",
         routerType: "cliproxy",
         baseUrl: "http://127.0.0.1:8317/v1",
-        ownerBilling: { configurable: true, default: { mode: "flat_rate", by: "operator", at: "2026-12-01T00:00:00Z" }, models: {} },
+        ownerBilling: {
+          configurable: true,
+          default: { mode: "flat_rate", by: "operator", at: "2026-12-01T00:00:00Z" },
+          models: {},
+        },
       },
       {
-        id: "cliproxy:a6",
-        provider: "cliproxy",
+        id: SENT_ID,
+        provider: "openai-codex",
         source: "profile",
-        type: "api_key",
+        type: "oauth",
         customName: "SENT",
         accountKind: "subscription",
         ownerBilling: { configurable: true, models: {} },
-        routerAccount: {
+        via: {
+          adapter: "cliproxy",
+          connectionProfileId: "cliproxy:default",
           prefix: "a6",
-          type: "codex",
+          ref: "a6",
+          label: "CLIProxyAPI",
+        },
+        account: {
+          provider: "openai-codex",
+          profileId: SENT_ID,
+          profileSource: "oauth",
+          email: "sent@example.com",
           plan: "plus",
-          label: "sent@example.com",
-          from: "cliproxy:default",
+          planLabel: "ChatGPT Plus",
+          fetchedAt: 0,
         },
       },
     ];
 
     state.request.mockImplementation(async (method: string) => {
-      if (method === "onboard.status") return { ok: true, payload: { providers: rows, accountOrder: { cliproxy: ["cliproxy:a6", "cliproxy:default"] } } };
+      if (method === "onboard.status") {
+        return { ok: true, payload: { providers: rows, accountOrder: { "openai-codex": [SENT_ID] } } };
+      }
       if (method === "providers.usedFor") {
         return {
           ok: true,
           payload: {
             accounts: {
-              "cliproxy:a6": { profileId: "cliproxy:a6", rows: [{ kind: "chat", routable: true, phrase: "In your plan" }] },
-              "cliproxy:default": { profileId: "cliproxy:default", rows: [{ kind: "chat", routable: true, phrase: "In your plan" }] },
+              [SENT_ID]: { profileId: SENT_ID, rows: [{ kind: "chat", routable: true, phrase: "in_your_plan" }] },
+              "cliproxy:default": {
+                profileId: "cliproxy:default",
+                rows: [{ kind: "chat", routable: true, phrase: "in_your_plan" }],
+              },
             },
           },
         };
@@ -187,7 +207,7 @@ describe("roll 52 router Step 7 UI fixes", () => {
     fireEvent.click(sentRow);
 
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText("ChatGPT Plus")).toBeInTheDocument();
+    expect(within(dialog).getAllByText("ChatGPT Plus").length).toBeGreaterThanOrEqual(1);
   });
 
   it("shows ChatGPT Plus in ConnectedProviderDetailModal when opened without explicit planTier", async () => {
@@ -198,18 +218,27 @@ describe("roll 52 router Step 7 UI fixes", () => {
           payload: {
             providers: [
               {
-                id: "cliproxy:a6",
-                provider: "cliproxy",
+                id: SENT_ID,
+                provider: "openai-codex",
                 source: "profile",
-                type: "api_key",
+                type: "oauth",
                 customName: "SENT",
                 accountKind: "subscription",
-                routerAccount: {
+                via: {
+                  adapter: "cliproxy",
+                  connectionProfileId: "cliproxy:default",
                   prefix: "a6",
-                  type: "codex",
+                  ref: "a6",
+                  label: "CLIProxyAPI",
+                },
+                account: {
+                  provider: "openai-codex",
+                  profileId: SENT_ID,
+                  profileSource: "oauth",
+                  email: "sent@example.com",
                   plan: "plus",
-                  label: "sent@example.com",
-                  from: "cliproxy:default",
+                  planLabel: "ChatGPT Plus",
+                  fetchedAt: 0,
                 },
               },
             ],
@@ -221,7 +250,7 @@ describe("roll 52 router Step 7 UI fixes", () => {
           ok: true,
           payload: {
             accounts: {
-              "cliproxy:a6": { profileId: "cliproxy:a6", rows: [{ kind: "chat", routable: true, phrase: "In your plan" }] },
+              [SENT_ID]: { profileId: SENT_ID, rows: [{ kind: "chat", routable: true, phrase: "in_your_plan" }] },
             },
           },
         };
@@ -233,13 +262,13 @@ describe("roll 52 router Step 7 UI fixes", () => {
       <ConnectedProviderDetailModal
         open
         onOpenChange={() => {}}
-        providerId="cliproxy"
-        profileId="cliproxy:a6"
-        title="CLIProxyAPI"
+        providerId="openai-codex"
+        profileId={SENT_ID}
+        title="ChatGPT"
         account={{
-          provider: "cliproxy",
-          profileId: "cliproxy:a6",
-          profileSource: "api_key",
+          provider: "openai-codex",
+          profileId: SENT_ID,
+          profileSource: "oauth",
           customName: "SENT",
           fetchedAt: 0,
         }}
@@ -248,7 +277,7 @@ describe("roll 52 router Step 7 UI fixes", () => {
 
     const dialog = await screen.findByRole("dialog");
     await waitFor(() => {
-      expect(within(dialog).getByText("ChatGPT Plus")).toBeInTheDocument();
+      expect(within(dialog).getAllByText("ChatGPT Plus").length).toBeGreaterThanOrEqual(1);
     });
   });
 
@@ -257,10 +286,11 @@ describe("roll 52 router Step 7 UI fixes", () => {
     // Gemini Models · 5h 15% (serving), Claude and GPT models · Week Blocked 100% (spent group).
     state.usageSnapshots.current = [
       {
-        provider: "cliproxy",
-        displayName: "CLIProxyAPI",
-        profileId: "cliproxy:a2",
-        routerAccountStatus: "active",
+        provider: "google-antigravity",
+        displayName: "Antigravity",
+        profileId: D1_ID,
+        viaLabel: "CLIProxyAPI",
+        status: "active",
         windows: [
           { label: "Gemini Models · Week", usedPercent: 84, accountWide: false },
           { label: "Gemini Models · 5h", usedPercent: 15, accountWide: false },
@@ -271,18 +301,26 @@ describe("roll 52 router Step 7 UI fixes", () => {
 
     const rows = [
       {
-        id: "cliproxy:a2",
-        provider: "cliproxy",
+        id: D1_ID,
+        provider: "google-antigravity",
         source: "profile",
-        type: "api_key",
+        type: "oauth",
         customName: "D1",
         accountKind: "subscription",
         ownerBilling: { configurable: true, models: {} },
-        routerAccount: {
+        via: {
+          adapter: "cliproxy",
+          connectionProfileId: "cliproxy:default",
           prefix: "a2",
-          type: "antigravity",
-          label: "d1@example.com",
-          from: "cliproxy:default",
+          ref: "a2",
+          label: "CLIProxyAPI",
+        },
+        account: {
+          provider: "google-antigravity",
+          profileId: D1_ID,
+          profileSource: "oauth",
+          email: "d1@example.com",
+          fetchedAt: 0,
         },
       },
       {
@@ -293,19 +331,28 @@ describe("roll 52 router Step 7 UI fixes", () => {
         accountKind: "subscription",
         routerType: "cliproxy",
         baseUrl: "http://127.0.0.1:8317/v1",
-        ownerBilling: { configurable: true, default: { mode: "flat_rate", by: "operator", at: "2026-12-01T00:00:00Z" }, models: {} },
+        ownerBilling: {
+          configurable: true,
+          default: { mode: "flat_rate", by: "operator", at: "2026-12-01T00:00:00Z" },
+          models: {},
+        },
       },
     ];
 
     state.request.mockImplementation(async (method: string) => {
-      if (method === "onboard.status") return { ok: true, payload: { providers: rows, accountOrder: { cliproxy: ["cliproxy:a2", "cliproxy:default"] } } };
+      if (method === "onboard.status") {
+        return { ok: true, payload: { providers: rows, accountOrder: { "google-antigravity": [D1_ID] } } };
+      }
       if (method === "providers.usedFor") {
         return {
           ok: true,
           payload: {
             accounts: {
-              "cliproxy:a2": { profileId: "cliproxy:a2", rows: [{ kind: "chat", routable: true, phrase: "In your plan" }] },
-              "cliproxy:default": { profileId: "cliproxy:default", rows: [{ kind: "chat", routable: true, phrase: "In your plan" }] },
+              [D1_ID]: { profileId: D1_ID, rows: [{ kind: "chat", routable: true, phrase: "in_your_plan" }] },
+              "cliproxy:default": {
+                profileId: "cliproxy:default",
+                rows: [{ kind: "chat", routable: true, phrase: "in_your_plan" }],
+              },
             },
           },
         };
@@ -326,19 +373,28 @@ describe("roll 52 router Step 7 UI fixes", () => {
 describe("T-1203 router Refresh controls", () => {
   const routerRows = [
     {
-      id: "cliproxy:a6",
-      provider: "cliproxy",
+      id: SENT_ID,
+      provider: "openai-codex",
       source: "profile",
-      type: "api_key",
+      type: "oauth",
       customName: "SENT",
       accountKind: "subscription",
       ownerBilling: { configurable: true, models: {} },
-      routerAccount: {
+      via: {
+        adapter: "cliproxy",
+        connectionProfileId: "cliproxy:default",
         prefix: "a6",
-        type: "codex",
+        ref: "a6",
+        label: "CLIProxyAPI",
+      },
+      account: {
+        provider: "openai-codex",
+        profileId: SENT_ID,
+        profileSource: "oauth",
+        email: "sent@example.com",
         plan: "plus",
-        label: "sent@example.com",
-        from: "cliproxy:default",
+        planLabel: "ChatGPT Plus",
+        fetchedAt: 0,
       },
     },
     {
@@ -364,7 +420,7 @@ describe("T-1203 router Refresh controls", () => {
         statusCalls += 1;
         return {
           ok: true,
-          payload: { providers: routerRows, accountOrder: { cliproxy: ["cliproxy:a6", "cliproxy:default"] } },
+          payload: { providers: routerRows, accountOrder: { "openai-codex": [SENT_ID] } },
         };
       }
       if (method === "providers.usedFor") {
@@ -372,10 +428,10 @@ describe("T-1203 router Refresh controls", () => {
           ok: true,
           payload: {
             accounts: {
-              "cliproxy:a6": { profileId: "cliproxy:a6", rows: [{ kind: "chat", routable: true, phrase: "In your plan" }] },
+              [SENT_ID]: { profileId: SENT_ID, rows: [{ kind: "chat", routable: true, phrase: "in_your_plan" }] },
               "cliproxy:default": {
                 profileId: "cliproxy:default",
-                rows: [{ kind: "chat", routable: true, phrase: "In your plan" }],
+                rows: [{ kind: "chat", routable: true, phrase: "in_your_plan" }],
               },
             },
           },
@@ -394,7 +450,7 @@ describe("T-1203 router Refresh controls", () => {
     expect(document.querySelector('[data-routing-row="cliproxy:default"]')).toBeNull();
     const routerCard = document.querySelector('[data-router-connection-card="cliproxy:default"]') as HTMLElement;
     expect(routerCard).not.toBeNull();
-    const derivedRow = document.querySelector('[data-routing-row="cliproxy:a6"]') as HTMLElement;
+    const derivedRow = document.querySelector(`[data-routing-row="${SENT_ID}"]`) as HTMLElement;
     expect(within(derivedRow).queryByRole("button", { name: /^(Refresh|Sync)$/i })).toBeNull();
 
     const cardSync = within(routerCard).getByRole("button", { name: /^Sync$/i });
@@ -410,12 +466,12 @@ describe("T-1203 router Refresh controls", () => {
     expect(state.toast.success).toHaveBeenCalledWith("Refreshed CLIProxyAPI accounts.");
   });
 
-  it("wires top-bar Refresh in the derived router-account window (ProvidersSection) to routers.panel.sync", async () => {
+  it("wires top-bar Refresh in the virtual router-account window (ProvidersSection) to routers.panel.sync", async () => {
     state.request.mockImplementation(async (method: string) => {
       if (method === "onboard.status") {
         return {
           ok: true,
-          payload: { providers: routerRows, accountOrder: { cliproxy: ["cliproxy:a6", "cliproxy:default"] } },
+          payload: { providers: routerRows, accountOrder: { "openai-codex": [SENT_ID] } },
         };
       }
       if (method === "providers.usedFor") {
@@ -423,10 +479,10 @@ describe("T-1203 router Refresh controls", () => {
           ok: true,
           payload: {
             accounts: {
-              "cliproxy:a6": { profileId: "cliproxy:a6", rows: [{ kind: "chat", routable: true, phrase: "In your plan" }] },
+              [SENT_ID]: { profileId: SENT_ID, rows: [{ kind: "chat", routable: true, phrase: "in_your_plan" }] },
               "cliproxy:default": {
                 profileId: "cliproxy:default",
-                rows: [{ kind: "chat", routable: true, phrase: "In your plan" }],
+                rows: [{ kind: "chat", routable: true, phrase: "in_your_plan" }],
               },
             },
           },
@@ -443,7 +499,7 @@ describe("T-1203 router Refresh controls", () => {
     fireEvent.click(await screen.findByText("SENT"));
 
     const dialog = await screen.findByRole("dialog");
-    const actionBar = dialog.querySelector('[data-provider-detail-actions="cliproxy:a6"]') as HTMLElement;
+    const actionBar = dialog.querySelector(`[data-provider-detail-actions="${SENT_ID}"]`) as HTMLElement;
     expect(actionBar).not.toBeNull();
     const refreshBtn = within(actionBar).getByRole("button", { name: /^Refresh$/i });
     fireEvent.click(refreshBtn);
@@ -454,7 +510,7 @@ describe("T-1203 router Refresh controls", () => {
     expect(await within(actionBar).findByText("Refreshed from CLIProxyAPI.")).toBeInTheDocument();
   });
 
-  it("wires top-bar Refresh in ConnectedProviderDetailModal for router-derived cliproxy:aN accounts", async () => {
+  it("wires top-bar Refresh in ConnectedProviderDetailModal for virtual via:cliproxy accounts", async () => {
     state.request.mockImplementation(async (method: string) => {
       if (method === "onboard.status") {
         return { ok: true, payload: { providers: routerRows } };
@@ -464,7 +520,7 @@ describe("T-1203 router Refresh controls", () => {
           ok: true,
           payload: {
             accounts: {
-              "cliproxy:a6": { profileId: "cliproxy:a6", rows: [{ kind: "chat", routable: true, phrase: "In your plan" }] },
+              [SENT_ID]: { profileId: SENT_ID, rows: [{ kind: "chat", routable: true, phrase: "in_your_plan" }] },
             },
           },
         };
@@ -479,13 +535,13 @@ describe("T-1203 router Refresh controls", () => {
       <ConnectedProviderDetailModal
         open
         onOpenChange={() => {}}
-        providerId="cliproxy"
-        profileId="cliproxy:a6"
-        title="CLIProxyAPI"
+        providerId="openai-codex"
+        profileId={SENT_ID}
+        title="ChatGPT"
         account={{
-          provider: "cliproxy",
-          profileId: "cliproxy:a6",
-          profileSource: "api_key",
+          provider: "openai-codex",
+          profileId: SENT_ID,
+          profileSource: "oauth",
           customName: "SENT",
           fetchedAt: 0,
         }}
@@ -493,7 +549,7 @@ describe("T-1203 router Refresh controls", () => {
     );
 
     const dialog = await screen.findByRole("dialog");
-    const actionBar = dialog.querySelector('[data-provider-detail-actions="cliproxy:a6"]') as HTMLElement;
+    const actionBar = dialog.querySelector(`[data-provider-detail-actions="${SENT_ID}"]`) as HTMLElement;
     expect(actionBar).not.toBeNull();
 
     const refreshBtn = await within(actionBar).findByRole("button", { name: /^Refresh$/i });
@@ -512,7 +568,7 @@ describe("T-1203 router Refresh controls", () => {
       if (method === "onboard.status") {
         return {
           ok: true,
-          payload: { providers: routerRows, accountOrder: { cliproxy: ["cliproxy:a6", "cliproxy:default"] } },
+          payload: { providers: routerRows, accountOrder: { "openai-codex": [SENT_ID] } },
         };
       }
       if (method === "providers.usedFor") {
@@ -520,10 +576,10 @@ describe("T-1203 router Refresh controls", () => {
           ok: true,
           payload: {
             accounts: {
-              "cliproxy:a6": { profileId: "cliproxy:a6", rows: [{ kind: "chat", routable: true, phrase: "In your plan" }] },
+              [SENT_ID]: { profileId: SENT_ID, rows: [{ kind: "chat", routable: true, phrase: "in_your_plan" }] },
               "cliproxy:default": {
                 profileId: "cliproxy:default",
-                rows: [{ kind: "chat", routable: true, phrase: "In your plan" }],
+                rows: [{ kind: "chat", routable: true, phrase: "in_your_plan" }],
               },
             },
           },
@@ -550,10 +606,10 @@ describe("T-1203 router Refresh controls", () => {
     });
     expect(state.toast.success).not.toHaveBeenCalled();
 
-    // 2. Derived router-account window top-bar Refresh shows error alert instead of "Refreshed from ...".
+    // 2. Virtual router-account window top-bar Refresh shows error alert instead of "Refreshed from ...".
     fireEvent.click(screen.getByText("SENT"));
     const dialog = await screen.findByRole("dialog");
-    const actionBar = dialog.querySelector('[data-provider-detail-actions="cliproxy:a6"]') as HTMLElement;
+    const actionBar = dialog.querySelector(`[data-provider-detail-actions="${SENT_ID}"]`) as HTMLElement;
     fireEvent.click(within(actionBar).getByRole("button", { name: /^Refresh$/i }));
     expect(await within(actionBar).findByText("Couldn't read CLIProxyAPI's accounts.")).toBeInTheDocument();
     expect(within(actionBar).queryByText("Refreshed from CLIProxyAPI.")).toBeNull();
@@ -564,20 +620,20 @@ describe("T-1203 router Refresh controls", () => {
       <ConnectedProviderDetailModal
         open
         onOpenChange={() => {}}
-        providerId="cliproxy"
-        profileId="cliproxy:a6"
-        title="CLIProxyAPI"
+        providerId="openai-codex"
+        profileId={SENT_ID}
+        title="ChatGPT"
         account={{
-          provider: "cliproxy",
-          profileId: "cliproxy:a6",
-          profileSource: "api_key",
+          provider: "openai-codex",
+          profileId: SENT_ID,
+          profileSource: "oauth",
           customName: "SENT",
           fetchedAt: 0,
         }}
       />,
     );
     const connectedDialog = await screen.findByRole("dialog");
-    const connectedBar = connectedDialog.querySelector('[data-provider-detail-actions="cliproxy:a6"]') as HTMLElement;
+    const connectedBar = connectedDialog.querySelector(`[data-provider-detail-actions="${SENT_ID}"]`) as HTMLElement;
     fireEvent.click(await within(connectedBar).findByRole("button", { name: /^Refresh$/i }));
     expect(await within(connectedBar).findByText("Couldn't read CLIProxyAPI's accounts.")).toBeInTheDocument();
     expect(within(connectedBar).queryByText("Refreshed from CLIProxyAPI.")).toBeNull();

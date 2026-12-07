@@ -1,0 +1,63 @@
+{
+  "name": "flow-diagram",
+  "hint": "steps with arrows: pipelines, workflows",
+  "when": "A workflow, pipeline, approval path or state flow where stages join by labelled arrows, straight or branching (up to 16 nodes, 28 edges). A checklist with progress bar, progress; a single origin-to-destination journey, route-rows.",
+  "vary": "Fill: data shaped like the sample (nodes: id, label, sublabel, tone, status, icon; edges: from, to, label, tone, style; caption); omit unused optional fields; for top-down desktop layout send components with direction tb.",
+  "title": "Expense approval flow",
+  "summary": "Automatic under £500 · manager sign-off above",
+  "components": [
+    {"id":"root","component":"Column","children":["flow"]},
+    {"id":"flow","component":"Flow","direction":"lr","nodes":{"path":"/nodes"},"edges":{"path":"/edges"},"caption":{"path":"/caption"}}
+  ],
+  "data": {
+    "nodes": [
+      {
+        "id": "submit",
+        "label": "Submit claim",
+        "sublabel": "Receipt & category",
+        "tone": "brand",
+        "status": "done",
+        "icon": "file-text"
+      },
+      {
+        "id": "auto",
+        "label": "Policy check",
+        "sublabel": "Automated rules",
+        "tone": "info",
+        "status": "done"
+      },
+      {
+        "id": "review",
+        "label": "Manager review",
+        "sublabel": "Budget owner",
+        "tone": "warning",
+        "status": "active",
+        "icon": "user"
+      },
+      {
+        "id": "payout",
+        "label": "Payout",
+        "sublabel": "Next payroll run",
+        "tone": "success",
+        "status": "todo",
+        "icon": "circle-check"
+      },
+      {
+        "id": "revise",
+        "label": "Return to sender",
+        "sublabel": "Fix & resubmit",
+        "tone": "danger",
+        "status": "skipped"
+      }
+    ],
+    "edges": [
+      {"from": "submit", "to": "auto", "label": "< £500", "tone": "neutral", "style": "solid"},
+      {"from": "submit", "to": "review", "label": "≥ £500", "tone": "warning", "style": "solid"},
+      {"from": "auto", "to": "payout", "label": "Pass", "tone": "success", "style": "solid"},
+      {"from": "review", "to": "payout", "label": "Approve", "tone": "success", "style": "solid"},
+      {"from": "review", "to": "revise", "label": "Reject", "tone": "danger", "style": "solid"},
+      {"from": "revise", "to": "submit", "label": "Resubmit", "tone": "neutral", "style": "dashed"}
+    ],
+    "caption": "Standard operating expenses; travel claims use a separate cap."
+  }
+}

@@ -142,8 +142,25 @@ const saveSessionToMemory: HookHandler = async (event) => {
 
       if (sessionContent && cfg && allowLlmSlug) {
         log.debug("Calling generateSlugViaLLM...");
+        const sessionPoolId =
+          typeof sessionEntry.poolId === "string" && sessionEntry.poolId.trim()
+            ? sessionEntry.poolId.trim()
+            : undefined;
+        const sessionPoolAssignedBy =
+          sessionEntry.poolAssignedBy === "operator" ||
+          sessionEntry.poolAssignedBy === "agent" ||
+          sessionEntry.poolAssignedBy === "inherited"
+            ? sessionEntry.poolAssignedBy
+            : undefined;
         // Use LLM to generate a descriptive slug
-        slug = await generateSlugViaLLM({ sessionContent, cfg });
+        slug = await generateSlugViaLLM({
+          sessionContent,
+          cfg,
+          agentId,
+          ...(event.sessionKey ? { sessionKey: event.sessionKey } : {}),
+          ...(sessionPoolId ? { poolId: sessionPoolId } : {}),
+          ...(sessionPoolAssignedBy ? { poolAssignedBy: sessionPoolAssignedBy } : {}),
+        });
         log.debug("Generated slug", { slug });
       }
     }

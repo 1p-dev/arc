@@ -103,7 +103,14 @@ export async function attemptAccounts<T>(params: {
       }
       return { served: outcome.served, ...(account.profileId ? { profileId: account.profileId } : {}) };
     }
-    refusal = outcome.refusal;
+    refusal = account.profileId ? { ...outcome.refusal, profileId: account.profileId } : outcome.refusal;
+    // Every refused send is logged where it is handled: status, where it went and the account, never the body or the
+    // key (T-1206: refused calls left no line, so a key sent to the wrong host could not be ruled in or out).
+    log.warn(
+      `proxy account attempt refused provider=${provider} model=${params.modelId ?? "-"} ` +
+        `profile=${account.profileId ?? "-"} status=${refusal.status} ` +
+        `destination=${refusal.destination ?? (refusal.routerUnreachable ? "router (unreachable)" : "-")}`,
+    );
     if (account.virtualTransport) {
       const now = params.now?.() ?? Date.now();
       const networkError = isVirtualTransportNetworkRefusal(refusal);
@@ -182,7 +189,8 @@ export async function attemptAccounts<T>(params: {
         continue;
       }
 
-      if (classified.kind === "auth_expired") {
+      // A suspended account refuses like a dead sign-in here: skip it and try the next one.
+      if (classified.kind === "auth_expired" || classified.kind === "account_suspended") {
         if (account.profileId) {
           pool.accountRefused(account.profileId);
         }

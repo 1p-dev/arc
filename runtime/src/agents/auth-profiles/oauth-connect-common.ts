@@ -27,6 +27,7 @@ import { providerConsumerLabel } from "../../canon/provider-account-subject.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { Logger } from "./account-identity.js";
 import { describeStoredProviderAccount } from "./account-subject.js";
+import { isRouterOwnedProfile } from "./accounts.js";
 import type { OAuthConnectFailureCode, OAuthConnectOutcome } from "./oauth-connect-codes.js";
 import { exchangeNetworkCode, OAUTH_EXCHANGE_TIMEOUT_MS } from "./oauth-error-code.js";
 import { deleteAuthProfile } from "./profiles.js";
@@ -102,6 +103,13 @@ export async function retireSupersededDeadOriginProfile(params: {
     const agentDir = getCanonicalAuthDir();
     const store = loadAuthProfileStore({ mode: "canonical-no-external-sync" });
     if (!store.profiles[origin]) {
+      return;
+    }
+    if (isRouterOwnedProfile(store, origin)) {
+      // A router's account is the router's to remove (T-1206), whatever a direct sign-in did.
+      params.log.info(
+        `[oauth-reconnect] origin ${origin} is a router account; keeping it alongside ${params.chosenProfileId}`,
+      );
       return;
     }
     const stats = store.usageStats?.[origin] as OAuthRefreshFailureKindCarrier | undefined;

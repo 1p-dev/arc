@@ -12,10 +12,13 @@
 
 import { harnessWaitOf } from "../../acp/harness-wait.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
-import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
+import { ensureAuthProfileStore, readStoredAccounts } from "../../agents/auth-profiles.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { isProfileInCooldown } from "../../agents/auth-profiles/usage.js";
-import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-account-fields.js";
+import {
+  formatVirtualAccountPlanLabel,
+  isVirtualAccountCredential,
+} from "../../agents/auth-profiles/virtual-account-fields.js";
 import { harnessRoutingScope } from "../../agents/harness-scope.js";
 import { normalizeProviderId, normalizeProviderIdForAuth } from "../../agents/provider-id.js";
 import { findHarnessRule } from "../../agents/routing/harness-rule.js";
@@ -24,14 +27,26 @@ import { readRoutingTable } from "../../agents/routing/store.js";
 import { authProfileDisplayName } from "../../canon/account-name.js";
 import { hasTerminalOAuthRefreshEvidence, isOperatorDisableActive } from "../../canon/availability.js";
 import { harnessDefinitionOf, type HarnessTransportMode } from "../../canon/harnesses/index.js";
+import { isMachineSignInCredentialType } from "../../canon/machine-sign-in.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionAcpMeta, SessionAcpWaiting, SessionEntry } from "../../config/sessions/types.js";
 import { DEFAULT_ON_LIMIT, type RoutingOnLimit, type RoutingRule } from "../../config/types.model-routing.js";
+import { peekProviderUsageSnapshots } from "../../infra/provider-usage.load.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { harnessAccountsOf } from "../../sessions/session-account.js";
 import type { NodeListNode } from "../../shared/node-list-types.js";
-import { readHarnessPoolList, readHarnessPoolRecord } from "./list-store.js";
-import { type HarnessListedAccount, type HarnessPoolRecord, usableListedAccounts } from "./list.js";
+import {
+  readHarnessPoolList,
+  readHarnessPoolRecord,
+  readHarnessPoolRecordStrict,
+  type HarnessPoolRecordReadResult,
+} from "./list-store.js";
+import {
+  harnessOnMachineSignIn,
+  type HarnessListedAccount,
+  type HarnessPoolRecord,
+  usableListedAccounts,
+} from "./list.js";
 import { buildHarnessMachinesSummary, type HarnessMachineSummary } from "./machine-sessions.js";
 import { resolveHarnessBoundPool } from "./pool-binding.js";
 import { chainEntryProviderReader, harnessPoolProviders } from "./providers.js";
@@ -68,8 +83,11 @@ export type HarnessReadyAccountPreview = {
   profileId: string;
   provider: string;
   label?: string;
+  planLabel?: string;
   state: "ready" | "cooling" | "parked" | "signed-out";
   via?: string;
+  viaLabel?: string;
+  viaRef?: string;
 };
 
 export type HarnessPoolView = {
@@ -130,6 +148,8 @@ export type HarnessPoolViewDeps = {
   readList: (harness: string, store: AuthProfileStore) => HarnessListedAccount[];
   /** The harness's stored record, for its settings (`list-store.ts`); none stored when absent. */
   readRecord?: (harness: string) => HarnessPoolRecord | undefined;
+  /** Strict read used by default so view reads never auto-migrate or overwrite unavailable/malformed rows. */
+  readRecordStrict?: (harness: string) => HarnessPoolRecordReadResult;
   /** Paired Sidekick nodes for Mode 2 (`machine-signed-in`) harnesses. */
   nodes?: () => Promise<NodeListNode[]> | NodeListNode[];
 };
@@ -147,6 +167,7 @@ export function defaultHarnessPoolViewDeps(
     providerOfEntry: chainEntryProviderReader(cfg),
     readList: (harness, store) => readHarnessPoolList({ harness, store, cfg }),
     readRecord: readHarnessPoolRecord,
+    readRecordStrict: readHarnessPoolRecordStrict,
     ...rest,
   };
 }
@@ -166,6 +187,7 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
   const providers = harnessPoolProviders(harness, rule, deps);
   const store = readOr("accounts", harness, undefined, () => deps.store());
   const listed = store ? readOr("list", harness, [], () => deps.readList(harness, store)) : [];
+  const machineOnly = harnessOnMachineSignIn(harness);
   const servedByProvider = (provider: string) =>
     providers.some((one) => normalizeProviderIdForAuth(one) === normalizeProviderIdForAuth(provider));
   const served = (provider: string, profileId: string): boolean => {
@@ -174,6 +196,10 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
     }
     const cred = store.profiles[profileId];
     if (isVirtualAccountCredential(cred) && cred.display?.status === "not_serving") {
+      return false;
+    }
+    // A harness on a computer's own sign-in is served by those sign-ins alone, never a router copy of its provider.
+    if (machineOnly && !isMachineSignInCredentialType(cred)) {
       return false;
     }
     return servedByProvider(provider);
@@ -263,7 +289,15 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
     .toSorted((a, b) => b.lastActivityAt - a.lastActivityAt);
   const definition = harnessDefinitionOf(harness);
   const transportMode: HarnessTransportMode = definition?.transportMode ?? "endpoint-routed";
-  const record = readOr("settings", harness, undefined, () => deps.readRecord?.(harness));
+  let record: HarnessPoolRecord | undefined;
+  let recordRead: HarnessPoolRecordReadResult | undefined;
+  if (deps.readRecordStrict) {
+    recordRead = readOr("settings", harness, { status: "unavailable" as const }, () => deps.readRecordStrict!(harness));
+    record = recordRead.status === "present" ? recordRead.record : undefined;
+  } else {
+    record = readOr("settings", harness, undefined, () => deps.readRecord?.(harness));
+  }
+  const recordUnreadable = recordRead?.status === "unavailable" || recordRead?.status === "malformed";
   const settings = definition ? harnessSettingsView(definition, record) : undefined;
 
   let modeFields: Partial<HarnessPoolView>;
@@ -281,14 +315,27 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
       ...(record?.defaultMachineId ? { defaultMachineId: record.defaultMachineId } : {}),
     };
   } else {
-    const bound = readOr("pool-binding", harness, undefined, () =>
-      resolveHarnessBoundPool(
-        { harness, store, cfg: deps.cfg },
-        deps.readRecord ? { readRecord: deps.readRecord } : undefined,
-      ),
-    );
+    const bound = recordUnreadable
+      ? undefined
+      : readOr("pool-binding", harness, undefined, () =>
+          resolveHarnessBoundPool(
+            { harness, store, cfg: deps.cfg },
+            recordRead
+              ? { readRecordStrict: () => recordRead }
+              : deps.readRecord
+                ? { readRecord: deps.readRecord }
+                : undefined,
+          ),
+        );
     const readyAccounts: HarnessReadyAccountPreview[] = [];
     if (bound && store) {
+      const storedAccounts = readStoredAccounts(store);
+      const usagePlanByProfile = new Map<string, { plan: string; viaRef: string }>();
+      for (const snap of peekProviderUsageSnapshots(deps.now)) {
+        if (snap.profileId && snap.plan && snap.viaRef && !snap.stale && !snap.error) {
+          usagePlanByProfile.set(snap.profileId, { plan: snap.plan, viaRef: snap.viaRef });
+        }
+      }
       for (const profileId of bound.pool.accountOrder) {
         const cred = store.profiles[profileId];
         if (!cred || cred.type === "machine") {
@@ -296,10 +343,32 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
         }
         const provider = normalizeProviderId(cred.provider);
         const label = authProfileDisplayName(cred);
+        const isVirtual = isVirtualAccountCredential(cred);
+        const rawStoredAccount = storedAccounts[profileId];
+        const storedViaRef =
+          typeof rawStoredAccount?.details?.viaRef === "string" ? rawStoredAccount.details.viaRef.trim() : undefined;
+        const validStoredAccount = isVirtual
+          ? storedViaRef === cred.via.ref
+            ? rawStoredAccount
+            : undefined
+          : rawStoredAccount;
+        const observedUsage = isVirtual ? usagePlanByProfile.get(profileId) : undefined;
+        const matchedUsagePlan =
+          isVirtual && cred.accountKind !== "api" && observedUsage && observedUsage.viaRef === cred.via.ref
+            ? observedUsage.plan
+            : undefined;
+        const planLabel = isVirtual
+          ? cred.accountKind === "api"
+            ? undefined
+            : formatVirtualAccountPlanLabel(
+                provider,
+                cred.display?.plan ?? validStoredAccount?.planLabel ?? validStoredAccount?.plan ?? matchedUsagePlan,
+              )
+          : validStoredAccount?.planLabel;
         const parked = isOperatorDisableActive(store.operatorDisabled?.[profileId], deps.now);
         const dead = hasTerminalOAuthRefreshEvidence(store.usageStats?.[profileId]?.oauthRefreshFailure);
         const cooling = isProfileInCooldown(store, profileId, deps.now);
-        const notServing = isVirtualAccountCredential(cred) && cred.display?.status === "not_serving";
+        const notServing = isVirtual && cred.display?.status === "not_serving";
         const state: HarnessReadyAccountPreview["state"] = parked
           ? "parked"
           : dead || notServing
@@ -312,15 +381,20 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
             profileId,
             provider,
             ...(label ? { label } : {}),
+            ...(planLabel ? { planLabel } : {}),
             state,
-            ...(isVirtualAccountCredential(cred) ? { via: cred.via.adapter } : {}),
+            ...(isVirtual ? { via: cred.via.adapter, viaLabel: cred.via.label, viaRef: cred.via.ref } : {}),
           });
         }
       }
     }
     const routingProfile = record?.routingProfile ?? definition?.routingProfile;
     modeFields = {
-      ...(bound ? { poolId: bound.poolId, poolName: bound.poolName } : { poolId: "default", poolName: "Default Pool" }),
+      ...(bound
+        ? { poolId: bound.poolId, poolName: bound.poolName }
+        : recordUnreadable
+          ? {}
+          : { poolId: "default", poolName: "Default Pool" }),
       ...(routingProfile ? { routingProfile } : {}),
       readyAccounts,
     };

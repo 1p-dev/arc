@@ -1,3 +1,4 @@
+import type { AvailabilityContext } from "../canon/availability-verdict.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -7,6 +8,7 @@ import { agentsMayUseAccount } from "./auth-profiles/agent-use.js";
 import { resolveAuthProfileOrder } from "./auth-profiles/order.js";
 import { listProfilesForProvider } from "./auth-profiles/profiles.js";
 import { isProfileInCooldown } from "./auth-profiles/usage.js";
+import { isHardPoolFenceId } from "./routing/pools-store.js";
 
 const log = createSubsystemLogger("agents/compaction-account");
 
@@ -43,13 +45,22 @@ export function resolveCompactionAccount(params: {
    * the "Let my agents use it" switch (fail-closed).
    */
   personsOwnChat?: boolean;
+  /** Active account pool ID (D-1203) to fence manual compaction strictly to the chat's pool. */
+  poolId?: string;
+  /**
+   * What the turn asking for the compaction is (`sessions/turn-use-context.ts`, T-1206): an account its switches keep
+   * from such a turn leaves every order here, the session's own included, so the compaction skips rather than use it.
+   */
+  turnContext?: AvailabilityContext;
 }): CompactionAccountDecision {
   const provider = params.provider?.trim() || undefined;
   const personsOwnChat = params.personsOwnChat === true;
+  const activePoolId = params.poolId?.trim() || undefined;
+  const hasHardPoolFence = isHardPoolFenceId(activePoolId);
   const account = resolveSessionAccount(params.entry, provider);
 
   if (!account) {
-    if (personsOwnChat) {
+    if (personsOwnChat && !hasHardPoolFence) {
       return {};
     }
     if (!provider) {
@@ -57,12 +68,23 @@ export function resolveCompactionAccount(params: {
     }
     try {
       const store = ensureAuthProfileStore(params.agentDir);
-      const order = resolveAuthProfileOrder({ cfg: params.cfg, store, provider, routableFor: "chat" });
+      const order = resolveAuthProfileOrder({
+        cfg: params.cfg,
+        store,
+        provider,
+        ...(activePoolId ? { poolId: activePoolId } : {}),
+        routableFor: "chat",
+        ...(params.turnContext ? { turnContext: params.turnContext } : {}),
+      });
       const candidate = order.find(
-        (profileId) => agentsMayUseAccount(store, profileId) && !isProfileInCooldown(store, profileId),
+        (profileId) =>
+          (personsOwnChat || agentsMayUseAccount(store, profileId)) && !isProfileInCooldown(store, profileId),
       );
       if (candidate) {
         return { profileId: candidate };
+      }
+      if (hasHardPoolFence) {
+        return { skip: "account_unavailable" };
       }
       // If the provider has any stored profiles (kept out of chat, off for agents, or cooling), never return {} to the
       // compactor (which could read a wider list). Only a provider with no stored accounts at all (local Ollama,
@@ -76,7 +98,7 @@ export function resolveCompactionAccount(params: {
 
   if (account.source === "override-user" || account.source === "override-auto") {
     if (!provider) {
-      return personsOwnChat ? {} : { skip: "account_unavailable" };
+      return personsOwnChat && !hasHardPoolFence ? {} : { skip: "account_unavailable" };
     }
     try {
       const store = ensureAuthProfileStore(params.agentDir);
@@ -86,12 +108,21 @@ export function resolveCompactionAccount(params: {
         cfg: params.cfg,
         store,
         provider,
+        ...(activePoolId ? { poolId: activePoolId } : {}),
         routableFor: "chat",
+        ...(params.turnContext ? { turnContext: params.turnContext } : {}),
         ...(account.source === "override-user" ? { named: [account.profileId] } : {}),
       });
       const inOrder = order.includes(account.profileId);
       if (personsOwnChat) {
-        return inOrder ? { profileId: account.profileId } : {};
+        if (inOrder) {
+          return { profileId: account.profileId };
+        }
+        if (hasHardPoolFence) {
+          const inPoolFallback = order.find((profileId) => !isProfileInCooldown(store, profileId));
+          return inPoolFallback ? { profileId: inPoolFallback } : { skip: "account_unavailable" };
+        }
+        return {};
       }
       return inOrder && agentsMayUseAccount(store, account.profileId)
         ? { profileId: account.profileId }
@@ -108,7 +139,14 @@ export function resolveCompactionAccount(params: {
 
   try {
     const store = ensureAuthProfileStore(params.agentDir);
-    const order = resolveAuthProfileOrder({ cfg: params.cfg, store, provider, routableFor: "chat" });
+    const order = resolveAuthProfileOrder({
+      cfg: params.cfg,
+      store,
+      provider,
+      ...(activePoolId ? { poolId: activePoolId } : {}),
+      routableFor: "chat",
+      ...(params.turnContext ? { turnContext: params.turnContext } : {}),
+    });
     const allowed = personsOwnChat || agentsMayUseAccount(store, account.profileId);
     return allowed && order.includes(account.profileId) && !isProfileInCooldown(store, account.profileId)
       ? { profileId: account.profileId }

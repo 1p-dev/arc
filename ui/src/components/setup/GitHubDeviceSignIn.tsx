@@ -23,13 +23,23 @@ type SignInState = { status?: string; profileId?: string; login?: string; error?
 
 interface Props {
   signIn: DeviceSignIn;
+  /** Provider label from the card's manifest metadata (defaults to "GitHub"). */
+  providerLabel?: string;
+  /** Expected verification page URL from the card's manifest metadata (defaults to GitHub's device page). */
+  verifyUrl?: string;
   /** The account the sign-in wrote. */
   onDone: (done: DeviceSignInDone) => void;
   /** The sign-in ended without an account, in the runtime's words. */
   onFail: (message: string) => void;
 }
 
-export function GitHubDeviceSignIn({ signIn, onDone, onFail }: Props) {
+export function GitHubDeviceSignIn({
+  signIn,
+  providerLabel = "GitHub",
+  verifyUrl = GITHUB_DEVICE_PAGE,
+  onDone,
+  onFail,
+}: Props) {
   const gw = useGateway();
   // The latest callbacks, so a re-render does not restart the reads.
   const handlers = useRef({ onDone, onFail });
@@ -70,32 +80,34 @@ export function GitHubDeviceSignIn({ signIn, onDone, onFail }: Props) {
   }, [gw, signIn.sessionId]);
 
   const until = new Date(signIn.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const allowedUrl = verifyUrl.trim() || GITHUB_DEVICE_PAGE;
+  const label = providerLabel.trim() || "GitHub";
   return (
     <div className="space-y-4" data-github-device-sign-in>
       <ol className="list-inside list-decimal space-y-1.5 text-sm text-muted-foreground">
-        <li>Open GitHub and sign in to the account whose Copilot you want to use.</li>
+        <li>Open {label} and sign in to the account you want to connect.</li>
         <li>Enter the code below and approve Arc.</li>
         <li>Come back here: the sign-in finishes by itself.</li>
       </ol>
       <p className="text-sm leading-relaxed text-muted-foreground" data-github-device-check>
-        Approve only if GitHub&apos;s page asks you to authorize <strong className="text-foreground">Arc</strong>. If it
+        Approve only if {label}&apos;s page asks you to authorize <strong className="text-foreground">Arc</strong>. If it
         names another app, stop: that is not this sign-in.
       </p>
       <div className="space-y-1.5">
         <p className="text-sm font-medium text-foreground">Your code</p>
         <CopyBox text={signIn.userCode} label="Your code" />
       </div>
-      {signIn.url === GITHUB_DEVICE_PAGE && (
+      {signIn.url === allowedUrl && (
         <Button asChild className="w-full gap-2 [@media(pointer:coarse)]:min-h-11">
-          <a href={GITHUB_DEVICE_PAGE} target="_blank" rel="noopener noreferrer">
-            Open GitHub
+          <a href={allowedUrl} target="_blank" rel="noopener noreferrer">
+            {`Open ${label}`}
             <ExternalLink aria-hidden="true" className="h-4 w-4" />
           </a>
         </Button>
       )}
       <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
         <Loader2 aria-hidden="true" className="h-4 w-4 shrink-0 animate-spin motion-reduce:animate-none" />
-        {`Waiting for you to approve Arc on GitHub. The code works until ${until}.`}
+        {`Waiting for you to approve Arc on ${label}. The code works until ${until}.`}
       </p>
     </div>
   );

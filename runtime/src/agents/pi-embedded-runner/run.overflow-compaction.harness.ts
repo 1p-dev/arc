@@ -281,7 +281,9 @@ export async function loadRunOverflowCompactionHarness(): Promise<{
     prepareProviderRuntimeAuth: mockedPrepareProviderRuntimeAuth,
     prepareProviderExtraParams: vi.fn(() => undefined),
     resolveProviderCapabilitiesWithPlugin: vi.fn(() => undefined),
+    resolveProviderMessagesForward: vi.fn(() => undefined),
     wrapProviderStreamFn: vi.fn(() => undefined),
+    readProviderPlacementProfileWithPlugin: vi.fn(() => undefined),
   }));
 
   vi.doMock("../auth-profiles.js", async (importOriginal) => ({

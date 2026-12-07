@@ -13,11 +13,13 @@ import { normalizeProviderId, normalizeProviderIdForAuth } from "../provider-id.
 import type { YesSource } from "./account-yes.js";
 import {
   chooseOAuthProfileId,
+  isRouterOwnedProfile,
   readStoredAccounts,
   type OAuthAccountIdentity,
   type StoredProviderAccount,
 } from "./accounts.js";
 import { isVirtualOrRouterDerivedProfile, virtualAccountProfilesOf } from "./adapter-sync.js";
+import { log } from "./constants.js";
 import {
   beginOAuthRefreshAttempt,
   resolveOAuthRefreshAttemptAuthority,
@@ -360,6 +362,12 @@ export async function upsertOAuthAccountProfileVaultBacked(params: {
         preferredProfileId: params.preferredProfileId,
         store,
       });
+      if (isRouterOwnedProfile(store, selectedProfileId)) {
+        // chooseOAuthProfileId never picks one; refuse rather than overwrite a router's account.
+        // The store's lock wrapper turns a throw into a plain failure; name the account here.
+        log.warn(`evt=oauth_upsert_refused_router_account profile=${selectedProfileId}`);
+        throw new Error(`refusing to write a direct sign-in over router account ${selectedProfileId}`);
+      }
       created = !(selectedProfileId in store.profiles);
 
       persistedCredential =
@@ -1269,6 +1277,7 @@ export async function deleteAuthProfile(params: {
 }): Promise<DeleteAuthProfileResult> {
   let deleted: DeletedAuthProfile | null = null;
   let unconfirmed: string[] | undefined;
+  let derivedRemoved: string[] = [];
   const updated = await updateAuthProfileStoreWithLock({
     agentDir: params.agentDir,
     updater: (store) => {
@@ -1285,6 +1294,7 @@ export async function deleteAuthProfile(params: {
       for (const profileId of derived) {
         delete store.profiles[profileId];
       }
+      derivedRemoved = derived;
       if (credential.type === "oauth") {
         const account = readStoredAccounts(store)[params.profileId];
         const rawAccountId = (credential as { accountId?: unknown }).accountId;
@@ -1307,6 +1317,13 @@ export async function deleteAuthProfile(params: {
         type: credential.type,
       };
       delete store.profiles[params.profileId];
+      const storeWithAccounts = store as AuthProfileStore & { accounts?: Record<string, unknown> };
+      if (storeWithAccounts.accounts) {
+        delete storeWithAccounts.accounts[params.profileId];
+        for (const profileId of derived) {
+          delete storeWithAccounts.accounts[profileId];
+        }
+      }
       return true;
     },
   });
@@ -1319,7 +1336,22 @@ export async function deleteAuthProfile(params: {
   if (!deleted) {
     return { status: "not_found" };
   }
+  // Outside the store's lock: routing entries naming the removed accounts go too (Use in Arc, T-1206). Never throws.
+  await cleanRoutingAfterRemoval([params.profileId, ...derivedRemoved]);
   return { status: "deleted", profile: deleted };
+}
+
+/** Routing rules, lists and the default chain lose their `@profile` entries for removed accounts (T-1206). */
+async function cleanRoutingAfterRemoval(profileIds: readonly string[]): Promise<void> {
+  if (profileIds.length === 0) {
+    return;
+  }
+  try {
+    const { cleanRoutingAfterAccountsRemoved } = await import("../routing/removed-account-entries.js");
+    await cleanRoutingAfterAccountsRemoved(profileIds);
+  } catch {
+    // The cleanup logs its own failures; compile already drops the dead entries as `account_removed`.
+  }
 }
 
 /**
@@ -1420,7 +1452,7 @@ export async function deleteAuthProfilesForProvider(params: {
           store.lastGood = undefined;
         }
       }
-      // usageStats is keyed by profileId -- drop the accounts we just removed.
+      // usageStats and cached accounts entries are keyed by profileId -- drop the accounts we just removed.
       if (store.usageStats) {
         for (const profileId of removed) {
           if (profileId in store.usageStats) {
@@ -1432,12 +1464,22 @@ export async function deleteAuthProfilesForProvider(params: {
           store.usageStats = undefined;
         }
       }
+      const storeWithAccounts = store as AuthProfileStore & { accounts?: Record<string, unknown> };
+      if (storeWithAccounts.accounts) {
+        for (const profileId of removed) {
+          if (profileId in storeWithAccounts.accounts) {
+            delete storeWithAccounts.accounts[profileId];
+            changed = true;
+          }
+        }
+      }
       return changed;
     },
   });
   if (!updated) {
     return { status: "store_unavailable" };
   }
+  await cleanRoutingAfterRemoval(removed);
   return { status: "updated", removedProfiles: removed, derivedProfiles: derived };
 }
 

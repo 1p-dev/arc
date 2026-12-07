@@ -4,6 +4,7 @@ import { accountAgentUse } from "../../agents/auth-profiles/agent-use.js";
 import type { OnboardStatus } from "../../agents/auth-profiles/onboard-status.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { ACCOUNT_USE_BY_UPGRADE } from "../../canon/account-use.js";
 import { AGENT_USE_BY_OPERATOR, type AgentUseState } from "../../canon/agent-use.js";
 import { HARNESS_IDS } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -31,11 +32,12 @@ export type OnboardAgentUseDeps = {
 };
 
 /**
- * Who set a switch, as the row names them: undefined for the operator (the row says "you"), else the name of the agent
- * whose session key the setting starts with, or its id when it has none. The key and the why after it are never shown.
+ * Who set a switch, as the row names them: undefined for the operator (the row says "you") and for the upgrade (the
+ * row says "set by the upgrade"; no agent set it), else the name of the agent whose session key the setting starts
+ * with, or its id when it has none. The key and the why after it are never shown.
  */
 export function agentUseSetterName(by: string, agentName: (agentId: string) => string): string | undefined {
-  if (by === AGENT_USE_BY_OPERATOR) {
+  if (by === AGENT_USE_BY_OPERATOR || by === ACCOUNT_USE_BY_UPGRADE) {
     return undefined;
   }
   // Stored as "<session key>: <why>"; a session key holds no space, so the first ": " ends it.

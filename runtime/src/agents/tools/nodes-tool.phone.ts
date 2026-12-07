@@ -1,6 +1,9 @@
 /**
  * What an agent may ask a Sidekick phone for (Sidekick Mobile phase 8): photos (the latest, or one the person
- * picks), a document the person picks, the location, and the calendar's upcoming events.
+ * picks), a document the person picks, the location, and the calendar's upcoming events. Then: a new photo the
+ * person takes, contacts matching a query that the person picks (name, phones and emails only), the open
+ * reminders and a new one the person confirms (iPhone only), the clipboard's text once the person has seen it, and
+ * places the person agrees to have watched, whose arrivals and departures come back as `place.event`.
  *
  * The phone decides. Each kind is off until the person allows it on the phone (Off, Ask every time, Allowed), and a
  * kind that is off comes back as `NOT_ALLOWED: not allowed on this phone ...`, which the agent passes on rather than
@@ -24,6 +27,20 @@ import { sanitizeToolResultImages } from "../tool-images.js";
 export const PHONE_INVOKE_TIMEOUT_MS = 120_000;
 /** The gateway call outlives the invoke it waits on. */
 export const PHONE_GATEWAY_TIMEOUT_MS = PHONE_INVOKE_TIMEOUT_MS + 5_000;
+// The clipboard's text goes into the tool result and so into the chat's transcript: a long paste is cut, not kept whole.
+export const MAX_CLIPBOARD_CHARS = 8000;
+
+/** The phone's clipboard answer with its text cut to MAX_CLIPBOARD_CHARS, saying so when it was. */
+export function boundedClipboard(payload: unknown): unknown {
+  if (!payload || typeof payload !== "object") {
+    return payload;
+  }
+  const text = (payload as { text?: unknown }).text;
+  if (typeof text !== "string" || text.length <= MAX_CLIPBOARD_CHARS) {
+    return payload;
+  }
+  return { ...payload, text: text.slice(0, MAX_CLIPBOARD_CHARS), truncated: true, totalChars: text.length };
+}
 
 /** The phone's actions, by the command each sends. */
 export const PHONE_ACTION_COMMANDS = {
@@ -32,19 +49,48 @@ export const PHONE_ACTION_COMMANDS = {
   documents_pick: "documents.pick",
   location_get: "location.get",
   calendar_events: "calendar.events",
+  camera_take: "camera.take",
+  contacts_pick: "contacts.pick",
+  reminders_list: "reminders.list",
+  // Not reminders.add: that is the unattended write a Mac node does, which stays on the dangerous list. On a
+  // phone the agent proposes and the person adds it, so it is a verb of its own that no deny list already names.
+  reminders_add: "reminders.propose",
+  clipboard_read: "clipboard.read",
+  place_watch: "place.watch",
+  place_list: "place.list",
+  place_unwatch: "place.unwatch",
 } as const;
 
+/** The longest contact query, reminder title, reminder notes and place name the phone is sent. */
+export const PHONE_QUERY_MAX = 100;
+export const PHONE_REMINDER_TITLE_MAX = 200;
+export const PHONE_REMINDER_NOTES_MAX = 1000;
+export const PHONE_PLACE_NAME_MAX = 80;
+/** A watched place's radius, in metres: the phone keeps it inside these. */
+export const PHONE_PLACE_RADIUS_MIN = 100;
+export const PHONE_PLACE_RADIUS_MAX = 5000;
+export const PHONE_PLACE_RADIUS_DEFAULT = 150;
+export const PHONE_PLACE_ON = ["arrive", "leave", "both"] as const;
+
 /** Who is asking and why, for the phone's prompt and its log. */
-export function phoneRequester(params: { agentId?: string; config?: PlayerOneConfig; reason?: string }): {
-  requestedBy: { agentId?: string; agentName?: string };
+export function phoneRequester(params: {
+  agentId?: string;
+  config?: PlayerOneConfig;
+  reason?: string;
+  /** The chat that asked. A watched place's arrivals and departures come back into it (`place.event`). */
+  sessionKey?: string;
+}): {
+  requestedBy: { agentId?: string; agentName?: string; sessionKey?: string };
   reason?: string;
 } {
   const agentName = params.agentId ? resolveAgentName(params.config ?? {}, params.agentId).trim() : undefined;
   const reason = params.reason?.trim().slice(0, 300);
+  const sessionKey = params.sessionKey?.trim();
   return {
     requestedBy: {
       ...(params.agentId ? { agentId: params.agentId } : {}),
       ...(agentName ? { agentName } : {}),
+      ...(sessionKey ? { sessionKey } : {}),
     },
     ...(reason ? { reason } : {}),
   };
@@ -155,4 +201,68 @@ export async function phoneDocumentsResult(payload: unknown, tmpDir = os.tmpdir(
     content,
     details: { documents: details, media: { mediaUrls: details.map((entry) => entry.path as string) } },
   };
+}
+
+/**
+ * What `place.watch` sends: the place the agent proposes. The phone asks the person every time, and they may change
+ * the name and the radius, so the answer (not this) is what is watched.
+ */
+export function phonePlaceWatchParams(params: Record<string, unknown>): Record<string, unknown> {
+  const raw = params.placeName ?? params.name;
+  const name = typeof raw === "string" ? raw.trim().slice(0, PHONE_PLACE_NAME_MAX) : "";
+  if (!name) {
+    throw new Error("placeName required: what the person calls the place, such as Home or the office");
+  }
+  const lat = finiteNumber(params.lat);
+  const lon = finiteNumber(params.lon);
+  if ((lat === undefined) !== (lon === undefined)) {
+    throw new Error("give lat and lon together, or neither for the place the person is at now");
+  }
+  if (lat !== undefined && (lat < -90 || lat > 90)) {
+    throw new Error("lat must be between -90 and 90");
+  }
+  if (lon !== undefined && (lon < -180 || lon > 180)) {
+    throw new Error("lon must be between -180 and 180");
+  }
+  const radius = finiteNumber(params.radiusMeters);
+  const on = typeof params.on === "string" ? params.on.trim().toLowerCase() : "";
+  if (on && !(PHONE_PLACE_ON as readonly string[]).includes(on)) {
+    throw new Error("on must be arrive, leave or both");
+  }
+  return {
+    name,
+    ...(lat !== undefined && lon !== undefined ? { lat, lon } : {}),
+    radiusMeters: Math.round(
+      Math.min(PHONE_PLACE_RADIUS_MAX, Math.max(PHONE_PLACE_RADIUS_MIN, radius ?? PHONE_PLACE_RADIUS_DEFAULT)),
+    ),
+    on: on || "both",
+  };
+}
+
+/** What `reminders.propose` sends: the reminder the person is asked to confirm. */
+export function phoneReminderAddParams(params: Record<string, unknown>): Record<string, unknown> {
+  const title = typeof params.title === "string" ? params.title.trim().slice(0, PHONE_REMINDER_TITLE_MAX) : "";
+  if (!title) {
+    throw new Error("title required: the reminder's words, which the person confirms on the phone");
+  }
+  const dueISO = typeof params.dueISO === "string" ? params.dueISO.trim() : "";
+  if (dueISO && Number.isNaN(Date.parse(dueISO))) {
+    throw new Error("dueISO must be an ISO 8601 time");
+  }
+  const notes = typeof params.notes === "string" ? params.notes.trim().slice(0, PHONE_REMINDER_NOTES_MAX) : "";
+  return { title, ...(dueISO ? { dueISO } : {}), ...(notes ? { notes } : {}) };
+}
+
+/** What `contacts.pick` sends: the query the person sees, and how many they may pick. */
+export function phoneContactsPickParams(params: Record<string, unknown>): Record<string, unknown> {
+  const query = typeof params.query === "string" ? params.query.trim().slice(0, PHONE_QUERY_MAX) : "";
+  if (!query) {
+    throw new Error("query required: a name, a phone number or an email address to find");
+  }
+  const limit = finiteNumber(params.limit);
+  return { query, ...(limit !== undefined ? { limit: Math.max(1, Math.min(10, Math.floor(limit))) } : {}) };
+}
+
+function finiteNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }

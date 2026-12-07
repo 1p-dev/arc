@@ -4,7 +4,7 @@
  */
 
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { readHarnessPoolRecord, writeHarnessPoolRecord } from "./list-store.js";
+import { readHarnessPoolRecord, readHarnessPoolRecordStrict, writeHarnessPoolRecord } from "./list-store.js";
 import type { HarnessSettingChoice } from "./list.js";
 import { type HarnessSessionReporting, resolveHarnessSessionReporting, withHarnessSetting } from "./reporting.js";
 
@@ -23,11 +23,24 @@ export function readHarnessSessionReporting(harness: string): HarnessSessionRepo
   }
 }
 
-/** The operator's choice for one setting of a harness, or its default back (`"default"`). */
+/**
+ * The operator's choice for one setting of a harness, or its default back (`"default"`).
+ * Refuses to overwrite when the stored record is unavailable or malformed so existing
+ * bindings/accounts are never erased on a store fault.
+ */
 export function writeHarnessSetting(
   harness: string,
   setting: "reporting" | "connectors",
   value: HarnessSettingChoice | "default",
 ): void {
-  writeHarnessPoolRecord(harness, withHarnessSetting(readHarnessPoolRecord(harness), setting, value));
+  const current = readHarnessPoolRecordStrict(harness);
+  if (current.status === "unavailable" || current.status === "malformed") {
+    throw new Error(
+      `Cannot update ${harness}'s ${setting} setting: stored record is ${current.status}${current.error ? ` (${current.error})` : ""}.`,
+    );
+  }
+  writeHarnessPoolRecord(
+    harness,
+    withHarnessSetting(current.status === "present" ? current.record : undefined, setting, value),
+  );
 }

@@ -1,5 +1,10 @@
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import {
+  routerConnectionsOffInArc,
+  routerRowsServedByAccounts,
+} from "../../agents/auth-profiles/router-connection-rows.js";
+import {
+  ensureAuthProfileStore,
   getAuthProfileStoreFileStamp,
   getAuthProfileStoreGeneration,
   withAuthProfileStoreReadScope,
@@ -11,12 +16,9 @@ import { billingPhraseServingKind } from "../../agents/model-billing.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
 import { buildAllowedModelSet, modelKey, resolveThinkingDefault } from "../../agents/model-selection.js";
 import { collectChatRowDecisions, collectNotRoutableAnnotations } from "../../agents/not-routable-annotation.js";
+import { normalizeProviderIdForAuth } from "../../agents/provider-id.js";
+import { foldEffortVariantEntries, stripEffortFromModelName } from "../../agents/providers/effort-variant-folding.js";
 import { getCatalogChangeGeneration } from "../../agents/providers/events.js";
-import {
-  listRouterUpstreams,
-  routerUpstreamsRevision,
-  summarizeRouterUpstream,
-} from "../../agents/providers/router-upstreams.js";
 import { providersStoreRevision } from "../../agents/providers/store.js";
 import { collectRoutedModelKeys } from "../../agents/routing/router.js";
 import { routingStoreRevision } from "../../agents/routing/store.js";
@@ -95,7 +97,6 @@ type ModelsListCacheEntry = {
   catalogChangeGeneration: number;
   routingRevision: number;
   providersRevision: number;
-  routerUpstreamsRevision: number;
   authGeneration: number;
   authFileStamp: string;
   expiresAtMs: number;
@@ -151,7 +152,25 @@ function listModels(catalog: ModelCatalogEntry[], cfg: PlayerOneConfig, agentDir
     cfg,
     catalog,
   });
-  const base = allowedCatalog.length > 0 ? allowedCatalog : catalog;
+  // A router connection's own row that a synced account in a real service serves is left out: that account lists
+  // the model from its service (Option A, D-1203). Rows no such account serves stay. Fail-open: hides nothing.
+  // A connection whose plain pool reaches an account off in Arc lists none of its own rows (Use in Arc 03 row 7).
+  const { servedByAccounts, connectionsOff } = (() => {
+    try {
+      const store = ensureAuthProfileStore(agentDir);
+      return { servedByAccounts: routerRowsServedByAccounts(store), connectionsOff: routerConnectionsOffInArc(store) };
+    } catch {
+      return { servedByAccounts: new Map<string, Set<string>>(), connectionsOff: new Set<string>() };
+    }
+  })();
+  const allowed = allowedCatalog.length > 0 ? allowedCatalog : catalog;
+  const base =
+    servedByAccounts.size > 0 || connectionsOff.size > 0
+      ? allowed.filter((entry) => {
+          const provider = normalizeProviderIdForAuth(entry.provider);
+          return !connectionsOff.has(provider) && !servedByAccounts.get(provider)?.has(entry.id.toLowerCase());
+        })
+      : allowed;
   // Annotate reachability-by-routing so pickers can show "manual only" on
   // models excluded from every chain (#181). Fail-open: if the routing
   // store is unavailable the field is simply absent — the list itself must
@@ -212,17 +231,18 @@ function listModels(catalog: ModelCatalogEntry[], cfg: PlayerOneConfig, agentDir
     caller: "operator",
     deps: { agentDir },
   });
-  const models = base.map((entry) => {
+  const annotated = base.map((entry) => {
     const availability = availabilityFor(entry.provider, entry.id);
     const notRoutable = notRoutableFor(entry.provider, entry.id);
     const decision = decisionFor(entry.provider, entry.id, {
       off: availability?.state === "unavailable" && availability.source === "operator",
     });
-    const fullVerdict = evaluateVerdict({ provider: entry.provider, model: entry.id }, entry.name);
+    const cleanEntryName = stripEffortFromModelName(entry.name);
+    const fullVerdict = evaluateVerdict({ provider: entry.provider, model: entry.id }, cleanEntryName);
     const verdict = toWireModelVerdict(fullVerdict);
     return {
       // A Player One AI plan row shows nothing that names or prices its real model (trust review of #782, P1-1).
-      ...withoutPlanModelIdentity(withConfiguredEffort({ entry, cfg, catalog })),
+      ...withoutPlanModelIdentity(withConfiguredEffort({ entry: { ...entry, name: cleanEntryName }, cfg, catalog })),
       connected: connectedByProvider.get(entry.provider) ?? false,
       ...(routedKeys ? { routed: routedKeys.has(modelKey(entry.provider, entry.id)) } : {}),
       ...(availability ? { availability } : {}),
@@ -237,14 +257,10 @@ function listModels(catalog: ModelCatalogEntry[], cfg: PlayerOneConfig, agentDir
       ...(testModelByProvider?.get(entry.provider) === entry.id ? { testModel: true } : {}),
     };
   });
-  // What is behind each router that has rows here: one declaration per router, which rows name by id. Each
-  // upstream says how many accounts it has and the worst state among them, never the accounts (their labels are
-  // emails, and agents' tools read this list); Accounts and usage read the full accounts from core.
-  const listedProviders = new Set(models.map((model) => model.provider.toLowerCase()));
-  const routers = listRouterUpstreams()
-    .filter((router) => listedProviders.has(router.provider))
-    .map((router) => ({ provider: router.provider, upstreams: router.upstreams.map(summarizeRouterUpstream) }));
-  return { models, ...(routers.length > 0 ? { routers } : {}) };
+  // Fold effort-suffixed siblings within the same (provider, upstream) group into one display row with Option A
+  // effort-to-id mapping; every underlying id stays registered so saved pins/routes/rules keep resolving.
+  const { folded: models } = foldEffortVariantEntries(annotated);
+  return { models };
 }
 
 function listModelsCached(catalog: ModelCatalogEntry[], poolId?: string): ModelsListPayload {
@@ -256,7 +272,6 @@ function listModelsCached(catalog: ModelCatalogEntry[], poolId?: string): Models
   const catalogChangeGeneration = getCatalogChangeGeneration();
   const routingRevision = routingStoreRevision();
   const providersRevision = providersStoreRevision();
-  const upstreamsRevision = routerUpstreamsRevision();
   const authGeneration = getAuthProfileStoreGeneration();
   const authFileStamp = getAuthProfileStoreFileStamp(agentDir, now);
   const cached = cache.entry;
@@ -272,7 +287,6 @@ function listModelsCached(catalog: ModelCatalogEntry[], poolId?: string): Models
     cached.catalogChangeGeneration === catalogChangeGeneration &&
     cached.routingRevision === routingRevision &&
     cached.providersRevision === providersRevision &&
-    cached.routerUpstreamsRevision === upstreamsRevision &&
     cached.authGeneration === authGeneration &&
     cached.authFileStamp === authFileStamp
   ) {
@@ -296,7 +310,6 @@ function listModelsCached(catalog: ModelCatalogEntry[], poolId?: string): Models
       catalogChangeGeneration: getCatalogChangeGeneration(),
       routingRevision: routingStoreRevision(),
       providersRevision: providersStoreRevision(),
-      routerUpstreamsRevision: routerUpstreamsRevision(),
       authGeneration: getAuthProfileStoreGeneration(),
       authFileStamp,
       expiresAtMs,
@@ -377,13 +390,24 @@ export const modelsHandlers: GatewayRequestHandlers = {
       const entry = catalog.find((e) => e.provider === provider && e.id === id);
       const model = entry
         ? withAuthProfileStoreReadScope(() => {
+            const sameProvider = catalog.filter((e) => e.provider === provider);
+            const { groupByMemberKey } = foldEffortVariantEntries(sameProvider);
+            const foldedGroup = groupByMemberKey.get(`${provider.toLowerCase()}::${id.toLowerCase()}`);
+            const cleanName = foldedGroup?.name ?? stripEffortFromModelName(entry.name);
             const fullVerdict = evaluateAvailability(
               { kind: "chat", modelRef: { provider, model: id }, caller: "operator" },
-              { modelLabel: entry.name },
+              { modelLabel: cleanName },
             );
             const verdict = toWireModelVerdict(fullVerdict);
+            const baseEntry: ModelCatalogEntry = {
+              ...entry,
+              name: cleanName,
+              ...(foldedGroup?.effort ? { effort: foldedGroup.effort } : {}),
+              ...(foldedGroup?.effortVariants ? { effortVariants: foldedGroup.effortVariants } : {}),
+              ...(foldedGroup?.foldedIds ? { foldedIds: foldedGroup.foldedIds } : {}),
+            };
             return {
-              ...withoutPlanModelIdentity(withConfiguredEffort({ entry, cfg, catalog })),
+              ...withoutPlanModelIdentity(withConfiguredEffort({ entry: baseEntry, cfg, catalog })),
               ...billingOf(provider, id),
               verdict,
               off: !verdict.enabled,

@@ -37,21 +37,18 @@ import { isFixtureProvider } from "../../canon/fixture-providers.js";
 import { isMachineSignInProvider } from "../../canon/machine-sign-in.js";
 import { type DecidingLevel, resolveRowRoutability } from "../../canon/model-routability.js";
 import { isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
-import { accountUseOf } from "../../canon/routing-kinds.js";
+import { accountUseOf, isLiveDiscoveredChatProvider } from "../../canon/routing-kinds.js";
 import { curatedAutoModelRows, curatedProviderBillingFacts } from "../../catalog/curated-models.js";
 import { kindsServedByAccount } from "../../catalog/provider-offers.js";
 import { accountKindForCredential } from "../account-plan-predicate.js";
 import { isNonSecretApiKeyMarker } from "../model-auth-markers.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { describeConnectionUnavailable } from "../providers/provider-access-message.js";
-import { isRouterDerivedProfile } from "../providers/router-management-view.js";
+import { accountUseRefusal } from "./account-use-refusal.js";
 import { writeYesInStore, yesRecord, type YesSource } from "./account-yes.js";
-import { evaluateStoredCredentialEligibility } from "./credential-state.js";
-import {
-  accountOwnerBillingSetting,
-  isDerivedRouterSubscriptionProfile,
-  resolveStoredProfileOwnerBilling,
-} from "./owner-billing-read.js";
+import { evaluateStoredCredentialEligibility, isManagedInfrastructureCredential } from "./credential-state.js";
+import { isCredentialExtensionInstalled } from "./extension-ready.js";
+import { accountOwnerBillingSetting, resolveStoredProfileOwnerBilling } from "./owner-billing-read.js";
 import type { AuthProfileStore } from "./types.js";
 import { isVirtualAccountCredential, virtualProfilesNotServingModel } from "./virtual-account-fields.js";
 
@@ -78,19 +75,17 @@ export function readAccountPlace(
     place: beforeYes,
     yesKept: store.accountYesSince !== undefined,
     yes: readAccountYes(store, profileId, use),
-    // D-1130 (conservative ruling): a billing setting never turns on automatic
-    // routing for ordinary accounts, custom keys, pooled router connections, or
-    // derived API-key accounts. Unplaced chat always checks the underlying
-    // credential alone (`storedProfileBaseCanBill`). Gained non-chat kinds check
-    // `storedProfileGainedKindCanBill`, where router-derived subscription
-    // sign-ins (`signIn: true`) match direct subscriptions (D-1201) while still
-    // failing closed on Not set, Pay per use, agent clear, or missing view.
-    // Already-placed "routable" uses clear their billing hold on Flat rate/Free.
+    // D-1130 + Astra review conservative ruling:
+    // - For unplaced uses (including unplaced chat and gained non-chat kinds),
+    //   take the MORE conservative of base credential billing and effective
+    //   billing (`base || effective`): Flat rate/Free still never turn on
+    //   unplaced keys, agent-cleared traces stay conservative, AND an explicit
+    //   `pay_per_use` override on a virtual sign-in is held behind consent.
+    // - Already-placed "routable" uses follow effective billing (Flat rate/Free
+    //   clear their billing hold unless authoritative `paidExtra` is on).
     canBill: () =>
       beforeYes === undefined
-        ? use === "chat"
-          ? storedProfileBaseCanBill(store, profileId)
-          : storedProfileGainedKindCanBill(store, profileId, modelId)
+        ? storedProfileConservativeCanBill(store, profileId, modelId)
         : storedProfileCanBill(store, profileId, modelId),
   });
 }
@@ -116,20 +111,13 @@ function storedProfileBaseCanBill(store: AuthProfileStore, profileId: string): b
 }
 
 /**
- * Whether a gained non-chat kind (no stored place yet) can bill:
- * - Ordinary accounts, custom keys, pooled router connections, and derived key
- *   accounts stay on `storedProfileBaseCanBill` (D-1130: owner Flat rate/Free
- *   never auto-enables gained uses).
- * - Router-derived subscription sign-ins (`signIn: true` on a subscription
- *   service) read effective billing (`storedProfileCanBill`): routable when
- *   inheriting Flat rate/Free (matching direct sign-ins, D-1201), and still
- *   held when Not set, Pay per use, agent-cleared, or missing a view (PR #813).
+ * Conservative billing check for unplaced uses and gained non-chat kinds:
+ * takes `base || effective` so `Flat rate`/`Free` never turn on unplaced API
+ * keys (D-1130) AND an explicit `pay_per_use` override on a virtual sign-in
+ * still holds unplaced/gained uses behind operator consent.
  */
-function storedProfileGainedKindCanBill(store: AuthProfileStore, profileId: string, modelId?: string): boolean {
-  if (isDerivedRouterSubscriptionProfile(store, profileId)) {
-    return storedProfileCanBill(store, profileId, modelId);
-  }
-  return storedProfileBaseCanBill(store, profileId);
+function storedProfileConservativeCanBill(store: AuthProfileStore, profileId: string, modelId?: string): boolean {
+  return storedProfileBaseCanBill(store, profileId) || storedProfileCanBill(store, profileId, modelId);
 }
 
 /** The place the stored entries give, before the operator's yes is asked: the stored place, or the gained-kind answer. */
@@ -149,7 +137,7 @@ function placeBeforeYes(
   }
   return placeOfUnstoredKind({
     hasStoredPlaces: true,
-    canBill: storedProfileGainedKindCanBill(store, profileId, modelId),
+    canBill: storedProfileConservativeCanBill(store, profileId, modelId),
   });
 }
 
@@ -175,7 +163,9 @@ export function isPlaceStepOpen(store: AuthProfileStore, profileId: string): boo
 export function servedKindsOfStoredProfile(store: AuthProfileStore, profileId: string): RoutableKind[] {
   const credential = store.profiles?.[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
   // A sign-in held on a computer serves no kind of Arc's: only its own harness's agents use it.
-  if (!credential || credential.type === "machine") {
+  // Platform-managed infrastructure credentials (e.g. the platform Groq key for voice transcription)
+  // are never operator chat/media accounts: transcription reads them directly, never through routing.
+  if (!credential || credential.type === "machine" || isManagedInfrastructureCredential(credential)) {
     return [];
   }
   // Virtual accounts backed by a VirtualAccountAdapter declare the exact kinds
@@ -216,20 +206,32 @@ export function accountKindOfStoredProfile(
  * endpoint the operator added, which serves chat).
  */
 export function providerServesChat(provider: string): boolean {
+  const normalized = provider.trim().toLowerCase();
   // A sign-in held on a computer serves only its own harness, never chat through Arc (canon `machine-sign-in.ts`).
-  if (isVoiceOnlyProvider(provider) || isMachineSignInProvider(provider.trim().toLowerCase())) {
+  if (isVoiceOnlyProvider(provider) || isMachineSignInProvider(normalized)) {
     return false;
   }
   return (
+    isLiveDiscoveredChatProvider(normalized) ||
     curatedAutoModelRows(provider).length > 0 ||
-    curatedProviderBillingFacts(provider.trim().toLowerCase()) === undefined
+    curatedProviderBillingFacts(normalized) === undefined
   );
 }
 
-/** Accounts that could serve at all: a credential that is not expired or malformed. */
+/**
+ * Accounts that could serve at all: used in Arc (`account-use.ts` `accountUseRefusal`, the one decider), an installed
+ * extension/adapter and a credential that is not expired or malformed.
+ */
 function servingProfileIds(store: AuthProfileStore, provider: string, now: number): string[] {
   return profileIdsOfProvider(store, provider).filter((profileId) => {
-    const eligibility = evaluateStoredCredentialEligibility({ credential: store.profiles[profileId], now }); // secret-scan-ok -- typed runtime value, not a literal secret
+    if (accountUseRefusal(store, profileId)) {
+      return false;
+    }
+    const credential = store.profiles[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
+    if (!isCredentialExtensionInstalled(credential)) {
+      return false;
+    }
+    const eligibility = evaluateStoredCredentialEligibility({ credential, now });
     return eligibility.eligible;
   });
 }
@@ -337,7 +339,9 @@ export function partitionRoutableProfiles(params: {
   const named = new Set(params.named ?? []);
   const routable: string[] = [];
   const keptOut: Array<{ profileId: string; reason: NotRoutableReason }> = [];
-  for (const profileId of params.order) {
+  // An account off in Arc serves nothing, named or not (Use in Arc, T-1206): it leaves the order before any place.
+  const order = params.order.filter((profileId) => !accountUseRefusal(params.store, profileId));
+  for (const profileId of order) {
     const verdict = verdicts.get(profileId);
     if (!verdict || verdict.routable || named.has(profileId)) {
       routable.push(profileId);
@@ -348,7 +352,7 @@ export function partitionRoutableProfiles(params: {
   if (routable.length > 0) {
     return { routable, keptOut };
   }
-  const inOrder = new Set(params.order);
+  const inOrder = new Set(order);
   const outside = (params.outside ?? []).filter(
     (profileId) =>
       !inOrder.has(profileId) &&
@@ -361,13 +365,13 @@ export function partitionRoutableProfiles(params: {
   }
   if (params.use === "allowed") {
     // A row the operator allowed, chosen by itself: only a kept-out account that cannot bill may serve it.
-    const free = params.order.filter((profileId) => !storedProfileCanBill(params.store, profileId, params.modelId));
+    const free = order.filter((profileId) => !storedProfileCanBill(params.store, profileId, params.modelId));
     return free.length > 0 ? { routable: free, keptOut } : { routable: [], keptOut, refused: true };
   }
   if (params.use === "automatic") {
     return { routable: [], keptOut, refused: true };
   }
-  return { routable: [...params.order], keptOut: [] };
+  return { routable: [...order], keptOut: [] };
 }
 
 /**
@@ -376,7 +380,14 @@ export function partitionRoutableProfiles(params: {
  */
 export type ProviderRoutability =
   | { routable: true }
-  | { routable: false; reason: NotRoutableReason; keptOut: string[]; canBill: boolean };
+  | {
+      routable: false;
+      reason: NotRoutableReason;
+      keptOut: string[];
+      canBill: boolean;
+      /** Every account that could serve is off in Arc (Use in Arc, T-1206): nothing lifts it, picked or allowed. */
+      notUsedInArc?: true;
+    };
 
 /** How one stored account (or one model on it) bills: explicit owner billing first, else its kind's phrase. */
 export function billingPhraseOfStoredProfile(
@@ -447,7 +458,7 @@ export function providerRoutability(params: {
     // routable for that kind.
     const hasExplicitRoutablePlace =
       entry?.type !== "machine" &&
-      !isRouterDerivedProfile(params.store.profiles, profileId) &&
+      !isVirtualAccountCredential(entry) &&
       storedAccountPlace(params.store, profileId, use) === "routable";
     if (!servesKind && !hasExplicitRoutablePlace) {
       verdicts.delete(profileId);
@@ -470,6 +481,11 @@ export function providerRoutability(params: {
     }
   }
   if (verdicts.size === 0) {
+    // Accounts the provider has, all off in Arc, are no "nothing to judge": the provider is out, and fails closed as
+    // able to bill so an allowed model cannot lift it (Use in Arc, T-1206).
+    if (providerAccountsAllOffInArc(params.store, params.provider)) {
+      return { routable: false, reason: "placed_not_routable", keptOut: [], canBill: true, notUsedInArc: true };
+    }
     return { routable: true };
   }
   const keptOut: string[] = [];
@@ -485,6 +501,15 @@ export function providerRoutability(params: {
 }
 
 /**
+ * Whether the provider has accounts and every one of them is off in Arc. Every account counts, whatever kinds it serves:
+ * an account off in Arc serves nothing, so a provider with only such accounts has nothing left to judge.
+ */
+export function providerAccountsAllOffInArc(store: AuthProfileStore, provider: string): boolean {
+  const accounts = profileIdsOfProvider(store, provider);
+  return accounts.length > 0 && accounts.every((profileId) => accountUseRefusal(store, profileId) !== undefined);
+}
+
+/**
  * Router parent connections (`cliproxy:default`) that have derived accounts in
  * the store (`metadata.routerDerivedFrom` pointing at them). Used only to keep
  * the parent router connection out of `accountUsedFor`'s display `coveredBy`
@@ -494,22 +519,13 @@ export function providerRoutability(params: {
  */
 function routerParentProfileIds(profiles: Readonly<Record<string, unknown>>): Set<string> {
   const parents = new Set<string>();
-  for (const [id, entry] of Object.entries(profiles)) {
+  for (const entry of Object.values(profiles)) {
     if (isVirtualAccountCredential(entry as AuthProfileStore["profiles"][string] | undefined)) {
       const via = (entry as { via: { connectionProfileId: string } }).via;
       const from = via.connectionProfileId.trim();
       if (from) {
         parents.add(from);
       }
-      continue;
-    }
-    if (!isRouterDerivedProfile(profiles, id)) {
-      continue;
-    }
-    const metadata = (entry as { metadata?: { routerDerivedFrom?: unknown } } | undefined)?.metadata;
-    const from = typeof metadata?.routerDerivedFrom === "string" ? metadata.routerDerivedFrom.trim() : "";
-    if (from) {
-      parents.add(from);
     }
   }
   return parents;
@@ -613,17 +629,7 @@ export function newAccountPlacements(params: {
   if (!credential) {
     return [];
   }
-  const baseKind = accountKindForCredential(credential.provider, credential);
-  // A router-derived subscription sign-in (`signIn: true` on a subscription
-  // service) whose effective billing cannot bill (inheriting Flat rate/Free) is
-  // placed as a subscription — matching direct OAuth connect (D-1201) — while
-  // Not set, Pay per use, agent-cleared, key-type, custom, and pooled accounts
-  // stay on their base credential kind (D-1130 + PR #813 fail-closed rule).
-  const accountKind =
-    isDerivedRouterSubscriptionProfile(params.store, params.profileId) &&
-    !storedProfileCanBill(params.store, params.profileId)
-      ? "subscription"
-      : baseKind;
+  const accountKind = accountKindForCredential(credential.provider, credential);
   return placementsForNewAccount({
     accountKind,
     keyless: isKeylessStoredProfile(params.store, params.profileId),
@@ -693,6 +699,8 @@ export type ProfileKindRoutability = {
   place?: AccountPlace;
   routable: boolean;
   reason?: NotRoutableReason;
+  /** The account is off in Arc (Use in Arc, T-1206): it serves nothing, picked or not, whatever its place. */
+  notUsedInArc?: true;
 };
 
 /** One account's verdict as an automatic choice for `kind` reads it: its stored place for the kind. */
@@ -706,6 +714,15 @@ export function profileRoutabilityOfKind(params: {
     return undefined;
   }
   const place = readAccountPlace(params.store, params.profileId, params.kind, params.modelId);
+  if (accountUseRefusal(params.store, params.profileId)) {
+    return {
+      kind: params.kind,
+      ...(place ? { place } : {}),
+      routable: false,
+      reason: "placed_not_routable",
+      notUsedInArc: true,
+    };
+  }
   const verdict = resolveAccountRoutability({ kind: params.kind, place });
   return {
     kind: params.kind,

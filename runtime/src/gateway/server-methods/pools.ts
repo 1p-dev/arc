@@ -10,6 +10,7 @@
  * - `pools.assignAgent` (WRITE): `{ agentId, poolId }` -> `{ ok: true }`
  */
 
+import { isCredentialExtensionInstalled } from "../../agents/auth-profiles/extension-ready.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { isProfileInCooldown } from "../../agents/auth-profiles/usage.js";
@@ -71,6 +72,11 @@ function countReadyAccounts(accountOrder: readonly string[], store: AuthProfileS
   for (const profileId of accountOrder) {
     const cred = store.profiles[profileId];
     if (!cred || cred.type === "machine") {
+      continue;
+    }
+    // The same installed check the availability verdict routes on: an account whose
+    // extension is unmounted keeps its pool place but serves nothing.
+    if (!isCredentialExtensionInstalled(cred)) {
       continue;
     }
     if (isOperatorDisableActive(store.operatorDisabled?.[profileId], now)) {

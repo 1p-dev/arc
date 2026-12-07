@@ -17,6 +17,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { REQUIRED_SYSTEM_AGENT_IDS, SYSTEM_AGENT_TAG } from "../agents/policy/system-agents.js";
+import { isPreRingStockSleepRouting, STOCK_SLEEP_ROUTING } from "../notifications/modes-contract.js";
 import { buildNotificationTags } from "../notifications/tags.js";
 import { getPlayerOneBuildInfo } from "../platform/build-info.js";
 
@@ -1923,6 +1924,53 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
 
   seedDefaultTags(db);
   repairRequiredSystemAgentTagsInDb(db);
+  migrateStockSleepModeNoRing(db);
+}
+
+const SLEEP_NO_RING_MIGRATION_META_KEY = "sleep_mode_urgent_no_ring_migrated";
+
+/**
+ * One-shot upgrade for existing installs seeded before T-1204: sets `urgent.ring = false`
+ * on untouched stock Sleep rows (`builtIn = 1`, `name = 'Sleep'`, `instructions = ''`,
+ * `createdAt = updatedAt`, and exact pre-ring stock routing). Any operator-edited Sleep
+ * row is left alone, and the `meta` marker ensures later operator edits are never overwritten.
+ */
+export function migrateStockSleepModeNoRing(db: DatabaseSync): number {
+  const marker = db.prepare("SELECT value FROM meta WHERE key = ?").get(SLEEP_NO_RING_MIGRATION_META_KEY) as
+    | { value: string }
+    | undefined;
+  if (marker) {
+    return 0;
+  }
+  const rows = db
+    .prepare(
+      `SELECT contactId, routing
+         FROM contact_modes
+        WHERE id = 'sleep'
+          AND builtIn = 1
+          AND name = 'Sleep'
+          AND instructions = ''
+          AND createdAt = updatedAt`,
+    )
+    .all() as Array<{ contactId: string; routing: string }>;
+  const update = db.prepare(`UPDATE contact_modes SET routing = ? WHERE contactId = ? AND id = 'sleep'`);
+  const targetJson = JSON.stringify(STOCK_SLEEP_ROUTING);
+  let updated = 0;
+  for (const row of rows) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(row.routing);
+    } catch {
+      continue;
+    }
+    if (!isPreRingStockSleepRouting(parsed)) {
+      continue;
+    }
+    update.run(targetJson, row.contactId);
+    updated += 1;
+  }
+  db.prepare(`INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)`).run(SLEEP_NO_RING_MIGRATION_META_KEY, "1");
+  return updated;
 }
 
 function seedDefaultTags(db: DatabaseSync): void {

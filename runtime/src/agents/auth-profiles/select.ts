@@ -2,6 +2,8 @@ import type { RoutableKind } from "../../canon/account-routability.js";
 import { isOperatorDisableActive } from "../../canon/availability.js";
 import { hasTerminalOAuthRefreshEvidence } from "../../canon/availability.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { normalizeProviderIdForAuth } from "../model-selection.js";
+import { isAbsentDirectSubscriptionProfile } from "./extension-ready.js";
 import { isProfileUnavailableForModel, resolveAuthProfileOrder } from "./order.js";
 import type { AuthProfileStore } from "./types.js";
 
@@ -74,6 +76,8 @@ export interface SelectAuthProfileParams {
   routableFor?: RoutableKind;
   /** A coding harness's own list: the only accounts to choose among, in its order (`AuthProfileOrderParams.listed`). */
   listed?: readonly string[];
+  /** Hard payer-affinity allowlist (`AuthProfileOrderParams.allowedProfiles`). */
+  allowedProfiles?: readonly string[];
   /**
    * Where a session goes when it must leave its preferred account (account placement, part 6): given the healthy
    * accounts left, in order, it returns the one to take (the placer, counting recent placements), so the sessions one
@@ -111,12 +115,22 @@ export function selectAuthProfile(params: SelectAuthProfileParams): AccountSelec
     allowCooldownProbe = false,
     routableFor,
     listed,
+    allowedProfiles,
     chooseMove,
     modelId,
     poolId,
     now,
   } = params;
   const ts = now ?? Date.now();
+
+  if (
+    preferredProfile &&
+    !exclude?.has(preferredProfile) &&
+    (allowedProfiles === undefined || allowedProfiles.includes(preferredProfile)) &&
+    isAbsentDirectSubscriptionProfile(store.profiles?.[preferredProfile], normalizeProviderIdForAuth(provider))
+  ) {
+    return { profileId: undefined, allInCooldown: false, isProbe: false, order: [] };
+  }
 
   // Cooldown-aware order: available accounts first, cooled ones last. We do NOT
   // pass `preferredProfile` to the ordering primitive -- preference is applied
@@ -128,6 +142,7 @@ export function selectAuthProfile(params: SelectAuthProfileParams): AccountSelec
     provider,
     now: ts,
     ...(listed ? { listed } : {}),
+    ...(allowedProfiles !== undefined ? { allowedProfiles } : {}),
     ...(modelId ? { modelId } : {}),
     ...(poolId ? { poolId } : {}),
     ...(routableFor

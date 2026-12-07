@@ -518,6 +518,15 @@ function createForwardScope(req: IncomingMessage, res: ServerResponse) {
 
 type ForwardRoute = ProviderMessagesForwardRoute;
 
+/** The origin a forward went to, for the failure log line (never the path or the query). */
+function destinationOf(url: string): { destination?: string } {
+  try {
+    return { destination: new URL(url).origin };
+  } catch {
+    return {};
+  }
+}
+
 /** An upstream refusal is read whole (`Refusal`), so it can be classified. */
 type AttemptResult = {
   response?: Response;
@@ -672,7 +681,14 @@ async function tryAnthropicAccounts(params: {
           };
         }
         const errorText = withoutSecret(await response.text(), vt.token);
-        return { refusal: { status: response.status, headers: response.headers, body: errorText } };
+        return {
+          refusal: {
+            status: response.status,
+            headers: response.headers,
+            body: errorText,
+            ...destinationOf(virtualUrl),
+          },
+        };
       }
 
       const response = await fetch(params.url, {
@@ -709,7 +725,14 @@ async function tryAnthropicAccounts(params: {
       }
       // An error reply is a small JSON document, never a stream, so reading it whole costs nothing and is the only
       // way to classify it.
-      return { refusal: { status: response.status, headers: response.headers, body: await response.text() } };
+      return {
+        refusal: {
+          status: response.status,
+          headers: response.headers,
+          body: await response.text(),
+          ...destinationOf(params.url),
+        },
+      };
     },
   });
   if ("served" in result) {
@@ -842,6 +865,7 @@ async function forwardToUpstream(
           outcome: "error",
           streaming,
           startedAt,
+          failure: { status: refusal.status, destination: refusal.destination, profileId: refusal.profileId },
         });
       }
       return;
@@ -892,6 +916,7 @@ async function forwardToUpstream(
         outcome: scope.signal.aborted ? "aborted" : "error",
         streaming,
         startedAt,
+        failure: { error },
       });
     }
     if (error instanceof ProtocolRequestError) {

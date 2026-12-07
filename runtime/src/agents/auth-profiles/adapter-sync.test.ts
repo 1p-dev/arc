@@ -8,8 +8,8 @@ import {
   runRouterBackgroundSync,
 } from "../../gateway/router-panel/background-sync.js";
 import { lastAccountProvider } from "../../gateway/server-methods/disconnect-references.js";
-import { clearRouterManagementViews } from "../providers/router-management-view.js";
 import type { ProviderRecord } from "../providers/store.js";
+import { clearAdapterSnapshotsForTests } from "../providers/virtual-account-adapter.js";
 import {
   clearVirtualAccountAdaptersForTests,
   registerVirtualAccountAdapter,
@@ -23,7 +23,13 @@ import {
 } from "../providers/virtual-account-models.js";
 import { clearVirtualAccountMigrationMarkerForTests, lookupMigratedProfile } from "../routing/migration-redirects.js";
 import { readDefaultAccountPool, writeAccountPool } from "../routing/pools-store.js";
-import { closeRoutingStore, openRoutingStoreHandle, setRoutingDbPathForTests } from "../routing/store.js";
+import {
+  closeRoutingStore,
+  openRoutingStoreHandle,
+  readRoutingTable,
+  setRoutingDbPathForTests,
+  writeRoutingTable,
+} from "../routing/store.js";
 import {
   autoNameAdapterAccountsAfterRead,
   nameAdapterAccounts,
@@ -38,11 +44,30 @@ import {
   virtualAccountProfilesOf,
 } from "./adapter-sync.js";
 import { handleOnboardAuthRemove, ROUTER_DERIVED_REMOVE_REFUSED } from "./auth-remove.js";
-import { resetVirtualAccountMigrationForTests } from "./migrate-virtual-accounts.js";
+import {
+  resetVirtualAccountMigrationForTests,
+  type VirtualAccountMigrationResult,
+} from "./migrate-virtual-accounts.js";
 import { deleteAuthProfilesForProvider } from "./profiles.js";
 import { readAccountPlace } from "./routability.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "./store.js";
 import type { AuthProfileStore, VirtualAccountCredential } from "./types.js";
+
+// A router sync never edits routing rules (Use in Arc, T-1206, plan 05): the operator's removal does, and the boot pass.
+const routingCleanup = vi.hoisted(() => ({ calls: [] as string[][] }));
+vi.mock("../routing/removed-account-entries.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../routing/removed-account-entries.js")>();
+  return {
+    ...actual,
+    cleanRoutingAfterAccountsRemoved: async (
+      ids: readonly string[],
+      deps?: Parameters<typeof actual.cleanRoutingAfterAccountsRemoved>[1],
+    ) => {
+      routingCleanup.calls.push([...ids]);
+      return actual.cleanRoutingAfterAccountsRemoved(ids, deps);
+    },
+  };
+});
 
 const KEY_REF = { source: "vault" as const, provider: "player-one" as const, id: "item-cliproxy-client" };
 const NOW = Date.parse("2026-12-04T02:00:00Z");
@@ -165,7 +190,7 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
   afterEach(() => {
     clearVirtualAccountAdaptersForTests();
     clearVirtualAccountModelEffortsForTests();
-    clearRouterManagementViews();
+    clearAdapterSnapshotsForTests();
     clearRuntimeAuthProfileStoreSnapshots();
     clearVirtualAccountMigrationMarkerForTests();
     resetVirtualAccountMigrationForTests();
@@ -332,6 +357,30 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
     expect(readDefaultAccountPool()?.accountOrder).toEqual(poolBefore);
   });
 
+  it("drops a removal tombstone when it creates a router account at that id (T-1206)", async () => {
+    const before = JSON.parse(fs.readFileSync(authPath, "utf8"));
+    before.externalCliRemoved = {
+      "anthropic:via:cliproxy:a1": { accountId: "acct-d3", removedAt: NOW - 1000 },
+      "openai-codex:default": { accountId: "other", removedAt: NOW - 1000 },
+    };
+    fs.writeFileSync(authPath, JSON.stringify(before), "utf8");
+    clearRuntimeAuthProfileStoreSnapshots();
+
+    await syncAdapterAccounts({
+      provider: "cliproxy",
+      agentDir,
+      adapter: makeAdapter(),
+      snapshots: [claudeSnapshot()],
+      now: () => NOW,
+    });
+
+    const after = readStore();
+    expect(after.profiles["anthropic:via:cliproxy:a1"]?.type).toBe("api_key");
+    expect(after.externalCliRemoved?.["anthropic:via:cliproxy:a1"]).toBeUndefined();
+    // Another id's tombstone is untouched.
+    expect(after.externalCliRemoved?.["openai-codex:default"]).toBeDefined();
+  });
+
   it("changes nothing when adapter.listAccounts throws, and cleans Default Pool when an account is removed upstream", async () => {
     const adapter = makeAdapter({ listAccounts: async () => [claudeSnapshot(), codexSnapshot()] });
     const conn: AdapterConnectionContext = {
@@ -364,6 +413,51 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
     expect(removedRes?.removed).toEqual(["openai-codex:via:cliproxy:a6"]);
     expect(readStore().profiles["openai-codex:via:cliproxy:a6"]).toBeUndefined();
     expect(readDefaultAccountPool()?.accountOrder).not.toContain("openai-codex:via:cliproxy:a6");
+  });
+
+  it("leaves routing rules as written when a sync drops an account for a moment and the next one brings it back", async () => {
+    const conn: AdapterConnectionContext = {
+      connectionProfileId: "cliproxy:default",
+      providerId: "cliproxy",
+      baseUrl: "http://127.0.0.1:8317/v1",
+    };
+    await syncAdapterAccounts({
+      provider: "cliproxy",
+      agentDir,
+      adapter: makeAdapter({ listAccounts: async () => [claudeSnapshot(), codexSnapshot()] }),
+      conn,
+      now: () => NOW,
+    });
+    const named = "openai-codex/gpt-6.2-astra@openai-codex:via:cliproxy:a6[high]";
+    const table = {
+      rules: [{ id: "coding", when: [{ provider: "agent" as const, value: "planner" }], use: { models: [named] } }],
+      default: { models: ["anthropic/claude-opus-5-5", named] },
+    };
+    writeRoutingTable(table);
+    routingCleanup.calls = [];
+
+    const dropped = await syncAdapterAccounts({
+      provider: "cliproxy",
+      agentDir,
+      adapter: makeAdapter({ listAccounts: async () => [claudeSnapshot()] }),
+      conn,
+      now: () => NOW + 10_000,
+    });
+    expect(dropped?.removed).toEqual(["openai-codex:via:cliproxy:a6"]);
+    expect(readRoutingTable().rules?.[0]?.use).toEqual(table.rules[0]?.use);
+    expect(readRoutingTable().default).toEqual(table.default);
+
+    await syncAdapterAccounts({
+      provider: "cliproxy",
+      agentDir,
+      adapter: makeAdapter({ listAccounts: async () => [claudeSnapshot(), codexSnapshot()] }),
+      conn,
+      now: () => NOW + 20_000,
+    });
+    expect(readStore().profiles["openai-codex:via:cliproxy:a6"]).toBeDefined();
+    expect(readRoutingTable().rules?.[0]?.use).toEqual(table.rules[0]?.use);
+    expect(readRoutingTable().default).toEqual(table.default);
+    expect(routingCleanup.calls).toEqual([]);
   });
 
   it("enforces disconnect confirm, invokes adapter.onDisconnect, and removes synced virtual accounts with parent connection", async () => {
@@ -403,6 +497,17 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
     });
     expect(onDisconnect).toHaveBeenCalledTimes(1);
 
+    // Seed cached store.accounts entries for the router's virtual profiles; disconnecting must drop them (P1-3).
+    const beforeDisconnect = readStore() as AuthProfileStore & {
+      accounts?: Record<string, { planLabel?: string; details?: { viaRef?: string } }>;
+    };
+    beforeDisconnect.accounts = {
+      "anthropic:via:cliproxy:a1": { planLabel: "Claude Max 20x", details: { viaRef: "ref-claude-1" } },
+      "openai-codex:via:cliproxy:a6": { planLabel: "ChatGPT Plus", details: { viaRef: "ref-codex-6" } },
+    };
+    fs.writeFileSync(authPath, JSON.stringify(beforeDisconnect), "utf8");
+    clearRuntimeAuthProfileStoreSnapshots();
+
     // Disconnecting `cliproxy` removes parent + all its `:via:cliproxy:*` virtual accounts (and marks them derived).
     const routerDel = await deleteAuthProfilesForProvider({ provider: "cliproxy", agentDir });
     expect(routerDel.status).toBe("updated");
@@ -417,7 +522,10 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
         "openai-codex:via:cliproxy:a6",
       ]);
     }
-    expect(Object.keys(readStore().profiles)).toEqual([]);
+    const afterDisconnect = readStore() as AuthProfileStore & { accounts?: Record<string, unknown> };
+    expect(Object.keys(afterDisconnect.profiles)).toEqual([]);
+    expect(afterDisconnect.accounts?.["anthropic:via:cliproxy:a1"]).toBeUndefined();
+    expect(afterDisconnect.accounts?.["openai-codex:via:cliproxy:a6"]).toBeUndefined();
   });
 
   it("refuses solo removal of a virtual account in handleOnboardAuthRemove", async () => {
@@ -736,6 +844,60 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
     expect(JSON.parse(harnessRow.value_json).accounts[0].profileId).toBe("anthropic:via:cliproxy:a9");
   });
 
+  it("retires the move's leftovers after a sync that moved accounts, and not after one that moved none", async () => {
+    const legacyStore: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", keyRef: KEY_REF },
+        "cliproxy:a1": {
+          type: "api_key",
+          provider: "cliproxy",
+          keyRef: KEY_REF,
+          metadata: { routerDerivedFrom: "cliproxy:default", routerPrefix: "a1", routerRef: "ref-claude-1" },
+        },
+      },
+    };
+    const result = (
+      status: "migrated" | "store_unavailable",
+      migratedCount: number,
+    ): VirtualAccountMigrationResult => ({
+      status,
+      migratedCount,
+      migratedProfiles: migratedCount > 0 ? { "cliproxy:a1": "anthropic:via:cliproxy:a1" } : {},
+      migratedModelRefs: {},
+      failedClosedIds: [],
+      deferredProfileIds: [],
+      pendingOfflineConnections: status === "store_unavailable" ? ["cliproxy:default"] : [],
+    });
+    const retireLeftovers = vi.fn(async () => ({ stubIds: [], pluginKeys: [], providerOrder: false }));
+
+    fs.writeFileSync(authPath, JSON.stringify(legacyStore), "utf8");
+    clearRuntimeAuthProfileStoreSnapshots();
+    await syncAdapterAccounts({
+      provider: "cliproxy",
+      agentDir,
+      adapter: makeAdapter(),
+      snapshots: [claudeSnapshot()],
+      migrate: async () => result("migrated", 0),
+      retireLeftovers,
+      now: () => NOW,
+    });
+    expect(retireLeftovers).not.toHaveBeenCalled();
+
+    fs.writeFileSync(authPath, JSON.stringify(legacyStore), "utf8");
+    clearRuntimeAuthProfileStoreSnapshots();
+    await syncAdapterAccounts({
+      provider: "cliproxy",
+      agentDir,
+      adapter: makeAdapter(),
+      snapshots: [claudeSnapshot()],
+      migrate: async () => result("migrated", 1),
+      retireLeftovers,
+      now: () => NOW,
+    });
+    expect(retireLeftovers).toHaveBeenCalledTimes(1);
+  });
+
   it("stops normal sync when migration for the current parent fails or stays pending, and refuses mismatched key.routerRoot", async () => {
     const legacyStore: AuthProfileStore = {
       version: 1,
@@ -755,6 +917,7 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
     const pendingRes = await syncAdapterAccounts({
       provider: "cliproxy",
       agentDir,
+      adapter: makeAdapter(),
       snapshots: [claudeSnapshot()],
       migrate: async () => ({
         status: "store_unavailable",
@@ -930,5 +1093,62 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
     // Neither swapped live ID is written as a cyclic redirect in migrated_profiles.
     expect(lookupMigratedProfile(idA1)).toBeUndefined();
     expect(lookupMigratedProfile(idA2)).toBeUndefined();
+  });
+
+  it("clears store.accounts[profileId] on vacate, removal, and orphan cleanup while preserving it across prefix rename (P1-3)", () => {
+    type StoreWithAccounts = AuthProfileStore & {
+      accounts?: Record<string, { planLabel?: string; details?: { viaRef?: string } }>;
+    };
+    const store: StoreWithAccounts = {
+      version: 1,
+      profiles: {
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", keyRef: KEY_REF },
+      },
+    };
+    applyAdapterAccountsToStore(store, {
+      adapterId: "cliproxy",
+      provider: "cliproxy",
+      snapshots: [claudeSnapshot({ ref: "ref-a1", prefix: "a1" }), codexSnapshot({ ref: "ref-a6", prefix: "a6" })],
+      now: NOW,
+    });
+    store.accounts = {
+      "anthropic:via:cliproxy:a1": { planLabel: "Claude Max 20x", details: { viaRef: "ref-a1" } },
+      "openai-codex:via:cliproxy:a6": { planLabel: "ChatGPT Plus", details: { viaRef: "ref-a6" } },
+    };
+
+    // Rename a1 -> a9 (same via.ref), remove a6: a1's account entry moves to a9; a6's entry is deleted.
+    applyAdapterAccountsToStore(store, {
+      adapterId: "cliproxy",
+      provider: "cliproxy",
+      snapshots: [claudeSnapshot({ ref: "ref-a1", prefix: "a9" })],
+      now: NOW + 1000,
+    });
+    expect(store.accounts["anthropic:via:cliproxy:a1"]).toBeUndefined();
+    expect(store.accounts["anthropic:via:cliproxy:a9"]).toEqual({
+      planLabel: "Claude Max 20x",
+      details: { viaRef: "ref-a1" },
+    });
+    expect(store.accounts["openai-codex:via:cliproxy:a6"]).toBeUndefined();
+
+    // Replace a9 with a different via.ref ("ref-a9-new"): stale account entry is deleted on vacate.
+    applyAdapterAccountsToStore(store, {
+      adapterId: "cliproxy",
+      provider: "cliproxy",
+      snapshots: [claudeSnapshot({ ref: "ref-a9-new", prefix: "a9" })],
+      now: NOW + 2000,
+    });
+    expect(store.accounts["anthropic:via:cliproxy:a9"]).toBeUndefined();
+
+    // Orphan cleanup when parent connection disappears also removes store.accounts[profileId].
+    store.accounts["anthropic:via:cliproxy:a9"] = { planLabel: "Claude Max 5x", details: { viaRef: "ref-a9-new" } };
+    delete store.profiles["cliproxy:default"];
+    applyAdapterAccountsToStore(store, {
+      adapterId: "cliproxy",
+      provider: "cliproxy",
+      snapshots: [claudeSnapshot({ ref: "ref-a9-new", prefix: "a9" })],
+      now: NOW + 3000,
+    });
+    expect(store.profiles["anthropic:via:cliproxy:a9"]).toBeUndefined();
+    expect(store.accounts["anthropic:via:cliproxy:a9"]).toBeUndefined();
   });
 });

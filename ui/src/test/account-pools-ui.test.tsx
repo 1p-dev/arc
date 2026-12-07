@@ -23,6 +23,15 @@ const state = vi.hoisted(() => {
       setTable: vi.fn(async () => undefined),
     },
     toast: { success: vi.fn(), error: vi.fn() },
+    usageProviders: [] as Array<{
+      provider: string;
+      profileId?: string;
+      viaRef?: string;
+      plan?: string;
+      stale?: boolean;
+      error?: string;
+      windows: unknown[];
+    }>,
   };
 });
 
@@ -40,7 +49,7 @@ vi.mock("@/gateway/providerUsage", async (importOriginal) => ({
 vi.mock("@/gateway/jobsApi", () => ({
   useProviderCooldowns: () => ({}),
   useProviderHealth: () => ({ data: { updatedAt: Date.now(), issues: [] }, loading: false }),
-  useProviderUsage: () => ({ data: { updatedAt: Date.now(), providers: [] }, loading: false }),
+  useProviderUsage: () => ({ data: { updatedAt: Date.now(), providers: state.usageProviders }, loading: false }),
 }));
 vi.mock("@/site-assist/schema", () => ({ defineAssist: (definition: unknown) => definition }));
 vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn() }));
@@ -51,7 +60,13 @@ vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 vi.mock("@/components/add-account/AddAccountDialog", () => ({ AddAccountDialog: () => null }));
 
 import { ProvidersSection } from "@/components/settings/ProvidersSection";
-import { ProviderAddButton, ProviderAddTriggerProvider } from "@/components/settings/provider-add-trigger";
+import {
+  ProviderAddButton,
+  ProviderAddTriggerProvider,
+  useRegisterAccountCount,
+  useRegisterNewPoolTrigger,
+  useRegisterProviderAddTrigger,
+} from "@/components/settings/provider-add-trigger";
 
 const DIRECT_CLAUDE = {
   id: "anthropic:work",
@@ -136,15 +151,38 @@ beforeEach(() => {
   state.request.mockReset();
   state.toast.success.mockReset();
   state.toast.error.mockReset();
+  state.usageProviders = [];
 });
 
 afterEach(() => cleanup());
 
 describe("pure account pool display & ordering helpers", () => {
-  it("formats concise Direct and via CLIProxyAPI tags with zero raw internal IDs", () => {
+  it("formats concise Direct and via CLIProxyAPI tags with plan tiers and zero raw internal IDs", () => {
     expect(accountRowTag(DIRECT_CLAUDE)).toBe("Claude · Direct · Claude Max");
     expect(accountRowTag(VIA_CLAUDE)).toBe("Claude · via CLIProxyAPI");
+    expect(accountRowTag(VIA_CLAUDE, { usagePlan: "Claude Max 20x" })).toBe(
+      "Claude · via CLIProxyAPI · Claude Max 20x",
+    );
+    expect(
+      accountRowTag(
+        {
+          id: "openai-codex:via:cliproxy:a6",
+          provider: "openai-codex",
+          account: { planLabel: "plus" },
+          via: {
+            adapter: "cliproxy",
+            connectionProfileId: "cliproxy:default",
+            prefix: "a6",
+            ref: "ref-6",
+            label: "CLIProxyAPI",
+          },
+        },
+      ),
+    ).toBe("ChatGPT · via CLIProxyAPI · ChatGPT Plus");
     expect(accountRowTag(VIA_ANTIGRAVITY)).toBe("Antigravity · via CLIProxyAPI");
+    expect(accountRowTag(VIA_ANTIGRAVITY, { usagePlan: "Google AI Pro" })).toBe(
+      "Antigravity · via CLIProxyAPI · Google AI Pro",
+    );
     expect(accountRowTag(VIA_CLAUDE)).not.toContain("via:cliproxy:a1");
   });
 
@@ -225,21 +263,67 @@ describe("Admin Accounts & Pools UI", () => {
       </MemoryRouter>,
     );
 
-    await waitFor(() => expect(container.querySelectorAll("[data-routing-row]")).toHaveLength(3));
+    await waitFor(() => {
+      expect(container.querySelectorAll("[data-routing-row]")).toHaveLength(3);
+      // Header has + New pool beside + Add an account once ProvidersSection's registration effect commits.
+      expect(container.querySelector("[data-header-new-pool]")).not.toBeNull();
+    });
     // Zero pool tab clutter when only Default Pool exists.
     expect(container.querySelector("[data-pool-header-strip]")).toBeNull();
-    // Header has + New pool beside + Add an account.
-    expect(container.querySelector("[data-header-new-pool]")).not.toBeNull();
     // Never show raw `via:cliproxy:a1` internal IDs in visible UI text.
     expect(container.textContent).not.toContain("via:cliproxy:a1");
     expect(container.textContent).toContain("Claude · via CLIProxyAPI");
-    // Compact Routers block at bottom with Open Management, Sync, Settings.
+    // Compact Routers block at top (before the Default Pool accounts list) with Open Management, Sync, Settings.
+    const routersSection = container.querySelector("[data-routers-section]") as HTMLElement;
+    const firstAccountRow = container.querySelector("[data-routing-row]") as HTMLElement;
+    expect(routersSection).not.toBeNull();
+    expect(routersSection.textContent).toContain("Accounts behind a router appear in the list below");
+    expect(routersSection.compareDocumentPosition(firstAccountRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const routerCard = container.querySelector('[data-router-connection-card="cliproxy:default"]') as HTMLElement;
     expect(routerCard).not.toBeNull();
     expect(routerCard.textContent).toContain("Local · 1 synced account");
     expect(within(routerCard).getByRole("link", { name: /Open Management/ })).toBeInTheDocument();
     expect(within(routerCard).getByRole("button", { name: /Sync/ })).toBeInTheDocument();
     expect(within(routerCard).getByRole("button", { name: /details/ })).toBeInTheDocument();
+  });
+
+  it("omits the Routers section when no router is connected", async () => {
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "onboard.status") {
+        return { ok: true, payload: { providers: [DIRECT_CLAUDE, DIRECT_CHATGPT] } };
+      }
+      if (method === "config.get") return { ok: true, payload: { config: {} } };
+      if (method === "pools.list") {
+        return {
+          ok: true,
+          payload: {
+            defaultPoolId: "default",
+            pools: [
+              {
+                id: "default",
+                name: "Default Pool",
+                isDefault: true,
+                accountOrder: ["anthropic:work", "openai-codex:main"],
+                strategy: { kind: "inherit" },
+                accountCount: 2,
+              },
+            ],
+          },
+        };
+      }
+      if (method === "routing.profiles.list") return { ok: true, payload: { profiles: [] } };
+      return { ok: false, error: { message: "unknown" } };
+    });
+
+    const { container } = render(
+      <MemoryRouter>
+        <ProvidersSection />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(container.querySelectorAll("[data-routing-row]")).toHaveLength(2));
+    expect(container.querySelector("[data-routers-section]")).toBeNull();
+    expect(container.querySelector("[data-router-connection-card]")).toBeNull();
   });
 
   it("shows multi-pool selector tabs, Pool Settings modal (all 13 capability switches, rename, strategy, delete), and filter bar for long lists", async () => {
@@ -302,6 +386,11 @@ describe("Admin Accounts & Pools UI", () => {
     );
 
     await waitFor(() => expect(container.querySelector("[data-pool-header-strip]")).not.toBeNull());
+    // Connected Routers block renders above the pool selector strip and accounts list.
+    const routersSection = container.querySelector("[data-routers-section]") as HTMLElement;
+    const poolStrip = container.querySelector("[data-pool-header-strip]") as HTMLElement;
+    expect(routersSection).not.toBeNull();
+    expect(routersSection.compareDocumentPosition(poolStrip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // Optional filter bar appears because Default Pool has 6 accounts.
     expect(container.querySelector("[data-account-filter-bar]")).not.toBeNull();
     fireEvent.click(container.querySelector('[data-account-filter="via:cliproxy"]')!);
@@ -318,5 +407,149 @@ describe("Admin Accounts & Pools UI", () => {
     const modal = await screen.findByRole("dialog");
     expect(modal.querySelectorAll("[data-pool-kind-switch]")).toHaveLength(ROUTING_KINDS.length);
     expect(modal.querySelector("[data-pool-delete-trigger]")).not.toBeNull();
+  });
+
+  it("renders router rows with via CLIProxyAPI + observed plan tier, direct rows with Direct + plan tier, and CLIProxyAPI filter chip", async () => {
+    const directClaude20x = {
+      ...DIRECT_CLAUDE,
+      account: { provider: "anthropic", profileSource: "oauth", planLabel: "Claude Max 20x", fetchedAt: 1 },
+    };
+    const routerClaude = {
+      ...VIA_CLAUDE,
+      id: "anthropic:via:cliproxy:a1",
+      customName: "D1",
+    };
+    const routerCodex = {
+      id: "openai-codex:via:cliproxy:a6",
+      provider: "openai-codex",
+      source: "profile",
+      type: "api_key",
+      accountKind: "subscription",
+      customName: "Codex Router",
+      account: { provider: "openai-codex", profileSource: "oauth", planLabel: "ChatGPT Plus", fetchedAt: 1 },
+      via: {
+        adapter: "cliproxy",
+        connectionProfileId: "cliproxy:default",
+        prefix: "a6",
+        ref: "ref-6",
+        label: "CLIProxyAPI",
+      },
+    };
+    state.usageProviders = [
+      {
+        provider: "anthropic",
+        profileId: "anthropic:via:cliproxy:a1",
+        viaRef: "ref-1",
+        plan: "Claude Max 20x",
+        windows: [],
+      },
+      // Stale snapshot for VIA_ANTIGRAVITY must NOT leak its plan onto the row (P1-1).
+      {
+        provider: "google-antigravity",
+        profileId: "via:cliproxy:a2",
+        viaRef: "ref-2",
+        plan: "Google AI Pro",
+        stale: true,
+        windows: [],
+      },
+    ];
+    const accounts = [
+      directClaude20x,
+      routerClaude,
+      routerCodex,
+      VIA_ANTIGRAVITY,
+      DIRECT_OPENAI_KEY,
+      DIRECT_XAI,
+      ROUTER_LOCAL,
+    ];
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "onboard.status") return { ok: true, payload: { providers: accounts } };
+      if (method === "config.get") return { ok: true, payload: { config: {} } };
+      if (method === "pools.list") {
+        return {
+          ok: true,
+          payload: {
+            defaultPoolId: "default",
+            pools: [
+              {
+                id: "default",
+                name: "Default Pool",
+                isDefault: true,
+                accountOrder: accounts.filter((a) => a.id !== "cliproxy:default").map((a) => a.id),
+                strategy: { kind: "inherit" },
+                accountCount: 6,
+              },
+            ],
+          },
+        };
+      }
+      if (method === "routing.profiles.list") return { ok: true, payload: { profiles: [] } };
+      return { ok: false, error: { message: "unknown" } };
+    });
+
+    const { container } = render(
+      <MemoryRouter>
+        <ProvidersSection />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(container.querySelectorAll("[data-routing-row]")).toHaveLength(6));
+    expect(container.textContent).toContain("Claude · Direct · Claude Max 20x");
+    expect(container.textContent).toContain("Claude · via CLIProxyAPI · Claude Max 20x");
+    expect(container.textContent).toContain("ChatGPT · via CLIProxyAPI · ChatGPT Plus");
+    expect(container.textContent).toContain("Antigravity · via CLIProxyAPI");
+    expect(container.textContent).not.toContain("Google AI Pro");
+    const chip = container.querySelector('[data-account-filter="via:cliproxy"]');
+    expect(chip).not.toBeNull();
+    expect(chip?.textContent).toContain("CLIProxyAPI");
+  });
+
+  it("keeps the header + New pool button mounted without effect churn when sibling context values update", async () => {
+    const onNewPool = vi.fn();
+    const onAddFirst = vi.fn();
+    const onAddSecond = vi.fn();
+    const observedButtons: Array<Element | null> = [];
+
+    function Harness({ count, addFn }: { count: number | null; addFn: (() => void) | null }) {
+      useRegisterNewPoolTrigger(onNewPool);
+      useRegisterProviderAddTrigger(addFn);
+      useRegisterAccountCount(count);
+      return null;
+    }
+
+    const { container, rerender } = render(
+      <ProviderAddTriggerProvider>
+        <ProviderAddButton />
+        <Harness count={null} addFn={null} />
+      </ProviderAddTriggerProvider>,
+    );
+
+    await waitFor(() => expect(container.querySelector("[data-header-new-pool]")).not.toBeNull());
+    const initialButton = container.querySelector("[data-header-new-pool]");
+    observedButtons.push(initialButton);
+
+    // Updating sibling count and add-account trigger changes ProviderAddTriggerContext's value object,
+    // which must not tear down or remount the registered + New pool action.
+    rerender(
+      <ProviderAddTriggerProvider>
+        <ProviderAddButton />
+        <Harness count={3} addFn={onAddFirst} />
+      </ProviderAddTriggerProvider>,
+    );
+    await waitFor(() => expect(screen.getByRole("button", { name: /Add an account/ })).toBeInTheDocument());
+    observedButtons.push(container.querySelector("[data-header-new-pool]"));
+
+    rerender(
+      <ProviderAddTriggerProvider>
+        <ProviderAddButton />
+        <Harness count={4} addFn={onAddSecond} />
+      </ProviderAddTriggerProvider>,
+    );
+    await waitFor(() => expect(container.querySelector("[data-header-new-pool]")).not.toBeNull());
+    observedButtons.push(container.querySelector("[data-header-new-pool]"));
+
+    expect(observedButtons.every((el) => el === initialButton)).toBe(true);
+    fireEvent.click(initialButton!);
+    expect(onNewPool).toHaveBeenCalledTimes(1);
   });
 });

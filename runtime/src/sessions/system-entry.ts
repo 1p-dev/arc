@@ -304,6 +304,7 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "operator-request",
   "exec-event", // a background command changed state and its originating chat should resume
   "notification-event", // a device notification changed and its originating chat should resume
+  "place-event", // the person arrived at or left a place their phone watches for this chat's agent
   // A Sidekick computer changed access mode. Passive: it is written into the
   // sessions that used that computer recently so the next turn plans against
   // the mode the computer is in now, and it starts no turn of its own -- a
@@ -758,6 +759,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "connection-setup": "omit",
   "exec-event": "omit",
   "notification-event": "omit",
+  "place-event": "omit", // where the person was then; the watched place is the phone's state
   "browser-handback": "omit",
   "browser-control-request": "omit",
   "prepared-agent-attachment": "omit", // untrusted source material, not a fact

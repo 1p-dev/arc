@@ -12,26 +12,28 @@ describe("active nav route", () => {
     expect(activeNavRoute(ADMIN_NAV, "/admin/branding")).toBe("/admin/branding");
     expect(activeNavRoute(ADMIN_NAV, "/admin/vault")).toBe("/admin/vault");
     expect(activeNavRoute(ADMIN_NAV, "/admin/engram/history")).toBe("/admin/engram");
-    expect(activeNavRoute(ADMIN_NAV, "/admin/models/routing")).toBe("/admin/models");
+    expect(activeNavRoute(ADMIN_NAV, "/admin/memory/accounts")).toBe("/admin/memory/accounts");
+    expect(activeNavRoute(ADMIN_NAV, "/admin/memory")).toBe("/admin/memory");
+    expect(activeNavRoute(ADMIN_NAV, "/admin/routing/effort")).toBe("/admin/routing");
+    expect(activeNavRoute(ADMIN_NAV, "/admin/routing/other/images")).toBe("/admin/routing");
   });
 
   it("opens the group that owns the active route, and none for Overview", () => {
     expect(openGroupForPath(ADMIN_NAV, "/admin")).toBeNull();
     expect(openGroupForPath(ADMIN_NAV, "/admin/skills")).toBe("admin-memory");
     expect(openGroupForPath(ADMIN_NAV, "/admin/branding")).toBe("admin-instance");
-    expect(openGroupForPath(ADMIN_NAV, "/admin/models/effort")).toBe("admin-models");
+    expect(openGroupForPath(ADMIN_NAV, "/admin/routing/effort")).toBe("admin-models");
     expect(openGroupForPath(ADMIN_NAV, "/admin/vault")).toBe("admin-security");
     expect(openGroupForPath(ADMIN_NAV, "/admin/fold")).toBe("admin-memory");
-    // Embedding Models is under AI Providers only: it is not about memory.
-    expect(activeNavRoute(ADMIN_NAV, "/admin/embedding-models")).toBe("/admin/embedding-models");
-    expect(openGroupForPath(ADMIN_NAV, "/admin/embedding-models")).toBe("admin-models");
-    // Voice's Health tab is Voice's own route.
-    expect(activeNavRoute(ADMIN_NAV, "/admin/voice/health")).toBe("/admin/voice");
-    expect(openGroupForPath(ADMIN_NAV, "/admin/voice/health")).toBe("admin-models");
-    // So is Image Models' Vision tab.
-    expect(activeNavRoute(ADMIN_NAV, "/admin/images/vision")).toBe("/admin/images");
-    expect(openGroupForPath(ADMIN_NAV, "/admin/images/vision")).toBe("admin-models");
-    expect(openGroupForPath(ADMIN_NAV, "/admin/decision-models")).toBe("admin-models");
+    expect(openGroupForPath(ADMIN_NAV, "/admin/memory/accounts")).toBe("admin-memory");
+    // Routing & Models sub-routes stay under AI Providers.
+    expect(activeNavRoute(ADMIN_NAV, "/admin/routing/other/embeddings")).toBe("/admin/routing");
+    expect(openGroupForPath(ADMIN_NAV, "/admin/routing/other/embeddings")).toBe("admin-models");
+    expect(activeNavRoute(ADMIN_NAV, "/admin/routing/other/voice/health")).toBe("/admin/routing");
+    expect(openGroupForPath(ADMIN_NAV, "/admin/routing/other/voice/health")).toBe("admin-models");
+    expect(activeNavRoute(ADMIN_NAV, "/admin/routing/other/vision")).toBe("/admin/routing");
+    expect(openGroupForPath(ADMIN_NAV, "/admin/routing/other/vision")).toBe("admin-models");
+    expect(openGroupForPath(ADMIN_NAV, "/admin/routing/other/decisions")).toBe("admin-models");
   });
 
   it("puts each section's hub page in its section, so the menu and the rail mark it there", () => {
@@ -48,18 +50,14 @@ describe("active nav route", () => {
     expect(activeNavRoute(shown, "/admin")).toBe("/admin");
   });
 
-  it("lists Decision Models straight after Agent Models in the AI Providers group", () => {
-    // Operator, 2026-11-12: the model pages the operator reaches for most come first.
+  it("lists exactly 3 consolidated pages in the AI Providers group (P5-1)", () => {
     const group = ADMIN_NAV.find((node) => node.key === "admin-models");
-    const keys = (group?.children ?? []).map((node) => node.key);
-    expect(keys[0]).toBe("admin-providers");
-    // Operator, 2026-11-14: the group is AI Providers and its first page Accounts.
-    // The keys stay (a stored closed group and the Often used list read them).
     expect(group?.label).toBe("AI Providers");
-    expect(group?.children?.[0]?.label).toBe("Accounts");
-    expect(group?.children?.[0]?.to).toBe("/admin/accounts");
-    expect(keys.indexOf("admin-decision-models")).toBe(keys.indexOf("admin-agent-models") + 1);
-    expect(keys.indexOf("admin-agent-models")).toBeGreaterThan(-1);
+    expect((group?.children ?? []).map((node) => ({ key: node.key, label: node.label, to: node.to }))).toEqual([
+      { key: "admin-providers", label: "Accounts & Pools", to: "/admin/accounts" },
+      { key: "admin-routing", label: "Routing & Models", to: "/admin/routing" },
+      { key: "admin-harnesses", label: "Harnesses", to: "/admin/harnesses" },
+    ]);
   });
 
   it("applies the same rule to the main menu", () => {

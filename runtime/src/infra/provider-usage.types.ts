@@ -86,29 +86,13 @@ export type ProviderUsageRefreshIssue = {
   issue?: ProviderIssue;
 };
 
-/** One account behind a router, as the router reports it (CLIProxyAPI's management API). Never a secret. */
-export type RouterUsageAccount = {
-  /** The router's own handle for the account (CLIProxyAPI `auth_index`). */
-  ref: string;
-  /** The router's label for it (an email for a sign-in). */
-  label: string;
-  /** The router's credential type (`claude`, `codex`, `antigravity`, `xai`, ...). */
-  type: string;
-  /** The plan the router pools it in, as a person reads it ("Claude Code", "Codex", "Antigravity", "Grok"). */
-  plan: string;
-  /** Canonical upstream family id from the router's upstream declaration (`"claude-code"`, `"codex"`, `"antigravity"`, `"grok"`). */
-  upstreamId?: string;
-  /** Company behind the upstream family (`"anthropic"`, `"openai"`, `"google"`, `"xai"`), matching the model picker. */
-  company?: string;
-  /** The vendor's plan tier, when the router knows it (Codex `plus`). */
-  tier?: string;
-  status: "active" | "cooling" | "blocked" | "needs-sign-in" | "disabled" | "error";
-  /** When a cooling or blocked account serves again, when the router says. */
-  retryAt?: number;
-  /** The account's windows: the vendor's own rate-limit signals, or the router's quota plugin. */
-  windows: UsageWindow[];
-  /** Requests it answered in the last three hours (the router's own ten-minute buckets). */
-  recentRequests?: { success: number; failed: number };
+/** Status of a per-account usage snapshot (direct or virtual account). */
+export type ProviderUsageAccountStatus = "active" | "cooling" | "blocked" | "needs-sign-in" | "disabled" | "error";
+
+/** External/router-side cooldown holding an account unavailable apart from Arc's own cooldowns. */
+export type ProviderUsageExternalCooldown = {
+  until: number;
+  reason: string;
 };
 
 export type ProviderUsageSnapshot = {
@@ -123,16 +107,22 @@ export type ProviderUsageSnapshot = {
   issue?: ProviderIssue;
   /**
    * Per-account identity, present when the provider has account-scoped auth
-   * profiles (the OAuth subscription providers). Two accounts of the same
+   * profiles (the OAuth subscription providers and virtual accounts). Two accounts of the same
    * provider produce two snapshots distinguished by `profileId`, which is the
    * stable chip key the UI renders one chip per. Single-account/legacy
    * providers leave these undefined and render exactly as before.
    */
   profileId?: string;
-  /** Account label for the chip (email or display name). Masked client-side. */
+  /** Account label for the chip (clean display name or prefix, without `· via ...` clutter). Masked client-side. */
   accountLabel?: string;
+  /** Optional transport adapter label (e.g. `"CLIProxyAPI"`) shown in popup detail, kept separate from `accountLabel`. */
+  viaLabel?: string;
+  /** Stable adapter-side account handle (`via.ref`), stamped on virtual-account snapshots to prevent cross-account bleed. */
+  viaRef?: string;
   /** Provider account id (e.g. the ChatGPT account id), when known. */
   accountId?: string;
+  /** Standard account status reported by the provider or transport adapter. */
+  status?: ProviderUsageAccountStatus;
   /** Time the latest upstream attempt completed, whether it succeeded or failed. */
   observedAt?: number;
   /** Time the currently displayed usage windows were last read successfully. */
@@ -147,8 +137,8 @@ export type ProviderUsageSnapshot = {
   refreshIssue?: ProviderUsageRefreshIssue;
   /**
    * Extra usage / usage credits, when the provider reports them (Anthropic
-   * subscriptions, xAI sign-ins' on-demand usage). `extraUsage.canServe` overrides a maxed window: the account
-   * is still being served, so the usage cooldown must not bench it.
+   * subscriptions, xAI sign-ins' on-demand usage, Codex paid credits). `extraUsage.canServe` overrides a maxed window:
+   * the account is still being served, so the usage cooldown must not bench it.
    */
   extraUsage?: ProviderUsageExtraUsage;
   /**
@@ -158,30 +148,18 @@ export type ProviderUsageSnapshot = {
    */
   limitsReached?: ProviderUsageLimitReached[];
   /**
-   * `"router-accounts"`: a router's one tile. `windows` holds one window per plan behind it, each at that plan's best
-   * account (the router rotates between a plan's accounts, so a plan is limited only when all of them are), and
-   * `routerAccounts` lists every account for the pop-up. Such a snapshot never carries a `profileId`, so the usage
-   * cooldown never rests the router's own account on an upstream account's limit.
-   *
    * `"cpa-key-billing"`: per-key allowance read from a `cpa-key-billing` endpoint (e.g. Player One Provider). The UI
    * keys its remaining-% meters, "No plan" / "Unlimited" states, per-key plan tag and per-key tile fan-out on this
    * flag rather than on a hardcoded provider or family name.
    */
-  usageKind?: "router-accounts" | "cpa-key-billing";
-  routerAccounts?: RouterUsageAccount[];
+  usageKind?: "cpa-key-billing";
   /**
-   * The upstream account is resting on its own provider or router cooldown until `until` (not an Arc-owned cooldown,
-   * so the UI pauses its tile without offering Clear cooldown). Used by harness sign-ins and cooling router-derived
-   * accounts.
+   * External or router-side cooldown holding this account unavailable until `until` (distinct from Arc's own
+   * cooldowns so the UI and availability verdicts can explain a router-side hold truthfully).
    */
+  externalCooldown?: ProviderUsageExternalCooldown;
+  /** The upstream account is resting on its own provider or harness cooldown until `until` (used by machine sign-ins). */
   resting?: { until: number; reason: string };
-  /**
-   * For a snapshot projected from a router's `router-accounts` read (`projectRouterDerivedUsage`), that upstream
-   * account's own status from the last-good read. Carried apart from `error` / `refreshIssue` so a stale router
-   * refresh failure never masks `needs-sign-in`, `error`, `cooling`, or `blocked` into Idle or No limits, and an
-   * active account with no observed windows yet reads Idle rather than No limits.
-   */
-  routerAccountStatus?: RouterUsageAccount["status"];
   // Per-account cooldown is NOT carried here: it is owned by the cooldown
   // subsystem and reaches the header via the cooldown RPCs (keyed by profileId).
   // The chip joins cooldown to this snapshot by `profileId`.

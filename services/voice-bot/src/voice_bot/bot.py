@@ -52,6 +52,7 @@ from pipecat.transports.websocket.fastapi import (
 )
 from pipecat.workers.runner import WorkerRunner
 
+from voice_bot.camera import CameraFrameTracker
 from voice_bot.call_updates import register_call, unregister_call
 from voice_bot.reconnect_notices import reconnect_notice
 from voice_bot.chat.player_one import RESUME_PLACEHOLDER, TunnelLLMService, build_llm_service
@@ -149,6 +150,30 @@ def _strip_non_speech(text: str) -> str:
         return ""
     return cleaned
 
+def _camera_message(frame: Frame) -> bool:
+    """Whether the frame is the phone's camera-frame or camera-off client message."""
+    if not isinstance(frame, InputTransportMessageFrame):
+        return False
+    try:
+        msg = frame.message if isinstance(frame.message, dict) else __import__("json").loads(frame.message)
+    except Exception:
+        return False
+    if not isinstance(msg, dict) or msg.get("type") != "client-message":
+        return False
+    inner = msg.get("data")
+    return isinstance(inner, dict) and inner.get("t") in ("camera-frame", "camera-off")
+
+
+class CameraMessageDrop(FrameProcessor):
+    """A realtime call takes no stills: the phone's camera messages stop here, never reaching the model."""
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+        if _camera_message(frame):
+            return
+        await self.push_frame(frame, direction)
+
+
 class NonSpeechFilter(FrameProcessor):
     """Drops non-speech transcriptions and extracts interrupted-text messages.
 
@@ -174,11 +199,14 @@ class NonSpeechFilter(FrameProcessor):
         interrupted_tracker: "_InterruptedTextTracker",
         on_resume: Callable[[str], None] | None = None,
         language: str | None = None,
+        camera: "CameraFrameTracker | None" = None,
         **kwargs,
     ):
         super().__init__(**kwargs)
         self._interrupted_tracker = interrupted_tracker
         self._on_resume = on_resume
+        # The caller's camera (camera.py); None where the call's model cannot take a picture.
+        self._camera = camera
         # The call's language, which a reconnect notice is said in (reconnect_notices.py).
         self._language = language
 
@@ -200,6 +228,16 @@ class NonSpeechFilter(FrameProcessor):
                 msg = frame.message if isinstance(frame.message, dict) else __import__("json").loads(frame.message)
                 if msg.get("type") == "client-message":
                     inner = msg.get("data", {})
+                    if inner.get("t") in ("camera-frame", "camera-off"):
+                        # A still is never the caller's words: it is kept for the next turn, or dropped.
+                        if self._camera is not None:
+                            if inner.get("t") == "camera-off":
+                                self._camera.clear()
+                            else:
+                                still = inner.get("d")
+                                if isinstance(still, dict):
+                                    self._camera.set(still.get("mime"), still.get("data"))
+                        return
                     if inner.get("t") == "interrupted-text":
                         text = (inner.get("d") or {}).get("text", "")
                         if text:
@@ -2067,7 +2105,12 @@ async def _run_voice_session_pipeline(
     interrupted_tracker = _InterruptedTextTracker()
     # A call the runtime marked resumes a reply a drop cut off itself (wire.CAPABILITY_VOICE_RESUME).
     resume_heard = llm.set_resume_heard if session.voice_resume and isinstance(llm, TunnelLLMService) else None
-    noise_filter = NonSpeechFilter(interrupted_tracker, on_resume=resume_heard, language=session.stt_language)
+    noise_filter = NonSpeechFilter(
+        interrupted_tracker,
+        on_resume=resume_heard,
+        language=session.stt_language,
+        camera=llm.camera if isinstance(llm, TunnelLLMService) else None,
+    )
     assistant_activity = AssistantTurnActivity()
 
     def _report_admission(decision: AdmissionDecision) -> None:
@@ -2429,6 +2472,7 @@ async def _run_realtime_session(
     pipeline = Pipeline(
         [
             transport.input(),
+            CameraMessageDrop(),
             # OpenAI Realtime emits ErrorFrame upstream too, so the handler must
             # sit before the service rather than after it.
             upstream_error_handler,

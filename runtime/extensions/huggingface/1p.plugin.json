@@ -28,5 +28,21 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "huggingface",
+      "provider": "huggingface",
+      "title": "Hugging Face",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "huggingface": {
+      "displayName": "Hugging Face",
+      "logo": "huggingface",
+      "familyId": "Hugging Face",
+      "headerChipMode": "none"
+    }
   }
 }

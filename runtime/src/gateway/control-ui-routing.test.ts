@@ -269,6 +269,7 @@ describe("isKnownUiRoutePath", () => {
     "/chat/",
     "/chat/agent/main/aa/0f2c",
     "/admin/models/routing",
+    "/admin/memory/accounts",
     "/project",
     "/sidekick/main",
     "/settings/models",

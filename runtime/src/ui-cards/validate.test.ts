@@ -9,7 +9,11 @@
  */
 
 import { describe, expect, it, vi } from "vitest";
-import type { CardSpec, LocatedError, ValidateCardStructure } from "./types.js";
+import { LIMITS as CANON_LIMITS, validateCardStructure, validateDataModel } from "../canon/a2ui-chat-catalogue.mjs";
+import { planCardUpdate } from "./build.js";
+import { fillRecipe } from "./recipes/fill.js";
+import type { Recipe } from "./recipes/index.js";
+import type { CardRecord, CardSpec, LocatedError, ValidateCardStructure } from "./types.js";
 import { createCardValidator, MAX_LOCATED_ERRORS } from "./validate.js";
 
 const LIMITS = { maxDataBytes: 200 };
@@ -231,5 +235,215 @@ describe("createCardValidator", () => {
     expect(validator.validate({ spec: spec([{ id: "root", component: "Marquee" }]), data: {} })).toMatchObject({
       ok: true,
     });
+  });
+});
+
+describe("five visuals runtime validation seam (validate.ts, build.ts, recipes/fill.ts)", () => {
+  const realValidator = createCardValidator({
+    validateCardStructure,
+    validateDataModel,
+    limits: CANON_LIMITS,
+  });
+
+  const makeRecord = (components: CardSpec["components"], data: Record<string, unknown>): CardRecord => ({
+    version: "v0.9.1",
+    catalogue: "player-one-chat@1",
+    uiId: "ui_aaaaaaaaaaaaaaaaaaaa",
+    sessionKey: "agent:main:main",
+    projectId: null,
+    title: "Test",
+    spec: { components, root: "root" },
+    data,
+    finalActions: [],
+    wait: false,
+    round: 1,
+    revision: 1,
+    state: "open",
+    allowedSenders: null,
+    chatPending: false,
+    ownerAgentId: "main",
+    notes: null,
+    createdAt: "2026-12-04T00:00:00Z",
+    updatedAt: "2026-12-04T00:00:00Z",
+    answeredEntryId: null,
+  });
+
+  it("enforces OrgChart, Flow, Chart multi-series/sparkline, Timeline, and Meter in ui_show validator", () => {
+    // OrgChart depth > 4 refused in data
+    expect(
+      realValidator.validate({
+        spec: spec([{ id: "root", component: "OrgChart", root: { path: "/org" } }]),
+        data: {
+          org: {
+            title: "L1",
+            children: [
+              { title: "L2", children: [{ title: "L3", children: [{ title: "L4", children: [{ title: "L5" }] }] }] },
+            ],
+          },
+        },
+      }),
+    ).toMatchObject({ ok: false, errors: [{ path: "/data/org/children/0/children/0/children/0/children" }] });
+
+    // Flow unknown edge target refused in data
+    expect(
+      realValidator.validate({
+        spec: spec([{ id: "root", component: "Flow", nodes: { path: "/nodes" }, edges: { path: "/edges" } }]),
+        data: { nodes: [{ id: "a", label: "A" }], edges: [{ from: "a", to: "missing" }] },
+      }),
+    ).toMatchObject({ ok: false, errors: [{ path: "/data/edges/0/to" }] });
+
+    // Chart stackedBar negative refused in data
+    expect(
+      realValidator.validate({
+        spec: spec([
+          { id: "root", component: "Chart", kind: "stackedBar", series: { path: "/s" }, points: { path: "/p" } },
+        ]),
+        data: { s: ["A", "B"], p: [{ label: "Q1", values: [10, -2] }] },
+      }),
+    ).toMatchObject({ ok: false, errors: [{ path: "/data/p/0/values/1" }] });
+
+    // Timeline impossible date refused in data
+    expect(
+      realValidator.validate({
+        spec: spec([{ id: "root", component: "Timeline", rows: { path: "/rows" } }]),
+        data: { rows: [{ label: "Task", start: "2026-02-30", end: "2026-03-02" }] },
+      }),
+    ).toMatchObject({ ok: false, errors: [{ path: "/data/rows/0/start" }] });
+
+    // Meter half-supplied refused in data
+    expect(
+      realValidator.validate({
+        spec: spec([{ id: "root", component: "Meter", value: { path: "/m/value" }, max: { path: "/m/max" } }]),
+        data: { m: { value: 50 } },
+      }),
+    ).toMatchObject({ ok: false, errors: [{ path: "/data/m/max" }] });
+  });
+
+  it("enforces bound visual rules in ui_update (planCardUpdate) and locates errors in patches", () => {
+    const meterSpec = [{ id: "root", component: "Meter", value: { path: "/m/value" }, max: { path: "/m/max" } }];
+    const record = makeRecord(meterSpec, { m: { value: 50, max: 100 } });
+    expect(
+      planCardUpdate(record, { patches: [{ op: "set", path: "/m/value", value: -10 }] }, { limits: CANON_LIMITS }),
+    ).toMatchObject({ ok: false, errors: [{ path: "/patches/0/value" }] });
+    // Over-quota update succeeds
+    expect(
+      planCardUpdate(record, { patches: [{ op: "set", path: "/m/value", value: 120 }] }, { limits: CANON_LIMITS }),
+    ).toMatchObject({ ok: true });
+
+    const flowSpec = [{ id: "root", component: "Flow", nodes: { path: "/nodes" }, edges: { path: "/edges" } }];
+    const flowRec = makeRecord(flowSpec, {
+      nodes: [
+        { id: "a", label: "A" },
+        { id: "b", label: "B" },
+      ],
+      edges: [{ from: "a", to: "b" }],
+    });
+    expect(
+      planCardUpdate(flowRec, { patches: [{ op: "set", path: "/edges/0/to", value: "a" }] }, { limits: CANON_LIMITS }),
+    ).toMatchObject({ ok: false, errors: [{ path: "/patches/0/value" }] });
+  });
+
+  it("supports OrgChart recursive fill, groupedBar null gaps, and sparkline/Meter fills in fillRecipe", () => {
+    const groupedRecipe: Recipe = {
+      name: "grouped-bars",
+      hint: "grouped or 100% stacked bars",
+      when: "Comparing series",
+      vary: "Fill: data shaped like the sample",
+      title: "Revenue",
+      components: [
+        { id: "root", component: "Column", children: ["c"] },
+        { id: "c", component: "Chart", kind: "groupedBar", series: { path: "/series" }, points: { path: "/points" } },
+      ],
+      data: {
+        series: ["Direct", "Partner"],
+        points: [{ label: "Q1", values: [10, 20] }],
+      },
+    };
+    expect(
+      fillRecipe(groupedRecipe, {
+        data: { series: ["Direct", "Partner"], points: [{ label: "Q1", values: [10, null] }] },
+      }),
+    ).toMatchObject({ ok: true });
+
+    const orgRecipe: Recipe = {
+      name: "org-chart",
+      hint: "hierarchy, org chart",
+      when: "Org chart",
+      vary: "Fill: data shaped like the sample",
+      title: "Team",
+      components: [
+        { id: "root", component: "Column", children: ["o"] },
+        { id: "o", component: "OrgChart", root: { path: "/org" } },
+      ],
+      data: { org: { title: "CEO", children: [{ title: "VP" }] } },
+    };
+    // 4-level fill passes even when sample is 2 levels
+    expect(
+      fillRecipe(orgRecipe, {
+        data: {
+          org: {
+            title: "CEO",
+            children: [{ title: "VP", children: [{ title: "Dir", children: [{ title: "Lead" }] }] }],
+          },
+        },
+      }),
+    ).toMatchObject({ ok: true });
+    // 5-level fill refused by orgChartInData
+    expect(
+      fillRecipe(orgRecipe, {
+        data: {
+          org: {
+            title: "CEO",
+            children: [
+              {
+                title: "VP",
+                children: [{ title: "Dir", children: [{ title: "Lead", children: [{ title: "IC" }] }] }],
+              },
+            ],
+          },
+        },
+      }),
+    ).toMatchObject({ ok: false, errors: [{ path: "/data/org/children/0/children/0/children/0/children" }] });
+
+    const metricRecipe: Recipe = {
+      name: "metric-tiles",
+      hint: "KPIs with sparklines or quotas",
+      when: "KPIs",
+      vary: "Fill: data shaped like the sample",
+      title: "Metrics",
+      components: [
+        { id: "root", component: "Grid", children: { componentId: "tile", path: "/stats" } },
+        { id: "tile", component: "Card", child: "body" },
+        { id: "body", component: "Column", children: ["spark", "meter"] },
+        {
+          id: "spark",
+          component: "Chart",
+          kind: "sparkline",
+          points: { path: "sparkline" },
+          tone: { path: "sparkTone" },
+        },
+        { id: "meter", component: "Meter", value: { path: "meter/value" }, max: { path: "meter/max" } },
+      ],
+      data: {
+        stats: [{ sparkline: [1, 2, 3], sparkTone: "success" }, { meter: { value: 11.8, max: 10 } }],
+      },
+    };
+    // Accepts both plain number[] and { label, value }[] sparklines and optional paired meter omit
+    expect(
+      fillRecipe(metricRecipe, {
+        data: {
+          stats: [
+            {
+              sparkline: [
+                { label: "Mon", value: 1 },
+                { label: "Tue", value: 2 },
+              ],
+              sparkTone: "info",
+            },
+            { meter: { value: 12, max: 10 } },
+          ],
+        },
+      }),
+    ).toMatchObject({ ok: true });
   });
 });

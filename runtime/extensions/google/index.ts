@@ -2,7 +2,6 @@ import { definePluginEntry } from "player-one/plugin-sdk/plugin-entry";
 import { createProviderApiKeyAuthMethod } from "player-one/plugin-sdk/provider-auth";
 import { applyGoogleGeminiModelDefault, googleDefaultModelRef } from "player-one/plugin-sdk/provider-models";
 import { createGoogleThinkingPayloadWrapper } from "player-one/plugin-sdk/provider-stream";
-import { registerGoogleGeminiCliProvider } from "./gemini-cli-provider.js";
 import { buildGoogleImageGenerationProvider } from "./image-generation-provider.js";
 import { googleMediaUnderstandingProvider } from "./media-understanding-provider.js";
 import { createGeminiWebSearchProvider } from "./src/gemini-web-search-provider.js";
@@ -39,9 +38,11 @@ export default definePluginEntry({
           },
         }),
       ],
+      capabilities: {
+        accountFamily: "google-ai-studio",
+      },
       wrapStreamFn: (ctx) => createGoogleThinkingPayloadWrapper(ctx.streamFn, ctx.thinkingLevel),
     });
-    registerGoogleGeminiCliProvider(api);
     api.registerImageGenerationProvider(buildGoogleImageGenerationProvider());
     api.registerMediaUnderstandingProvider(googleMediaUnderstandingProvider);
     api.registerWebSearchProvider(createGeminiWebSearchProvider());

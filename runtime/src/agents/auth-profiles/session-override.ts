@@ -3,8 +3,10 @@ import type { SessionEntry } from "../../config/sessions/types.js";
 import { resolveAuthProfileOrder } from "../auth-profiles/order.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import { isProfileInCooldown } from "../auth-profiles/usage.js";
-import { normalizeProviderId } from "../model-selection.js";
+import { normalizeProviderId, normalizeProviderIdForAuth } from "../model-selection.js";
 import { sessionCacheColdAt } from "../pi-embedded-runner/run/session-cache-cold.js";
+import { isHardPoolFenceId, readAccountPool } from "../routing/pools-store.js";
+import { isAbsentDirectSubscriptionProfile } from "./extension-ready.js";
 import { settleSessionAccountForTurn } from "./place-moving-session.js";
 import { sessionAccountSource } from "./place-session-account.js";
 
@@ -54,6 +56,18 @@ export async function clearSessionAuthProfileOverride(params: {
  * A row's account that no longer exists, belongs to another provider or is out of the provider's order is cleared
  * first.
  */
+function isOverrideInActivePool(profileId: string, activePoolId: string | undefined): boolean {
+  if (!isHardPoolFenceId(activePoolId) || !activePoolId) {
+    return true;
+  }
+  try {
+    const pool = readAccountPool(activePoolId);
+    return Boolean(pool?.accountOrder.includes(profileId));
+  } catch {
+    return false;
+  }
+}
+
 export async function resolveSessionAuthProfileOverride(params: {
   cfg: PlayerOneConfig;
   provider: string;
@@ -68,24 +82,59 @@ export async function resolveSessionAuthProfileOverride(params: {
    * active (whose requests keep the cache warm though the row's last turn is old), or a side question.
    */
   coldMove?: { agentId?: string };
+  /** Optional active account pool ID (D-1203) to fence sticky/placed accounts strictly to the active pool. */
+  poolId?: string;
 }): Promise<string | undefined> {
   const { cfg, provider, agentDir, sessionEntry, sessionStore, sessionKey, storePath } = params;
+  const activePoolId = params.poolId?.trim() || undefined;
+  const hasHardPoolFence = isHardPoolFenceId(activePoolId);
   if (!sessionEntry || !sessionStore || !sessionKey) {
+    if (hasHardPoolFence && sessionEntry?.authProfileOverride) {
+      const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+      const current = sessionEntry.authProfileOverride.trim();
+      if (
+        isAbsentDirectSubscriptionProfile(store.profiles[current], normalizeProviderIdForAuth(provider)) &&
+        isOverrideInActivePool(current, activePoolId)
+      ) {
+        return current;
+      }
+      const order = resolveAuthProfileOrder({
+        cfg,
+        store,
+        provider,
+        poolId: activePoolId,
+        routableFor: "chat",
+        ...(sessionAccountSource(sessionEntry) === "user" ? { named: [current] } : {}),
+      });
+      return order.includes(current) ? current : undefined;
+    }
     return sessionEntry?.authProfileOverride;
   }
 
   const store = ensureAuthProfileStore(agentDir, {
     allowKeychainPrompt: false,
   });
+  const storedOverride = sessionEntry.authProfileOverride?.trim() || undefined;
+  if (
+    storedOverride &&
+    isAbsentDirectSubscriptionProfile(store.profiles[storedOverride], normalizeProviderIdForAuth(provider)) &&
+    isOverrideInActivePool(storedOverride, activePoolId)
+  ) {
+    // Keep a session's subscription pin (user or auto) intact when its direct
+    // subscription extension is unmounted: never return undefined, clear it, or
+    // silently rewrite it onto a direct paid api_key (D-1205 Choice #3). The
+    // runner sees the pin and fails closed with extension_not_installed.
+    return storedOverride;
+  }
   // The session's account is a sticky choice made by itself, so an account kept
   // out of automatic use is not kept as the sticky one -- unless the user named
   // it. An override with no recorded source is read as the user's own, as below.
-  const storedOverride = sessionEntry.authProfileOverride?.trim() || undefined;
   const namedByUser = storedOverride && sessionAccountSource(sessionEntry) === "user" ? storedOverride : undefined;
   const order = resolveAuthProfileOrder({
     cfg,
     store,
     provider,
+    ...(activePoolId ? { poolId: activePoolId } : {}),
     routableFor: "chat",
     ...(namedByUser ? { named: [namedByUser] } : {}),
   });
@@ -94,7 +143,8 @@ export async function resolveSessionAuthProfileOverride(params: {
     current &&
     (!store.profiles[current] ||
       !isProfileForProvider({ provider, profileId: current, store }) ||
-      (order.length > 0 && !order.includes(current)));
+      (order.length > 0 && !order.includes(current)) ||
+      (hasHardPoolFence && !order.includes(current)));
   if (unusable) {
     await clearSessionAuthProfileOverride({
       sessionEntry,
@@ -114,6 +164,7 @@ export async function resolveSessionAuthProfileOverride(params: {
     cfg,
     store,
     provider,
+    ...(activePoolId ? { poolId: activePoolId } : {}),
     mayUseReserved: true,
     ...(params.coldMove
       ? {

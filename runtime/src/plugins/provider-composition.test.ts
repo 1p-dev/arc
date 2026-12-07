@@ -7,6 +7,7 @@ import type { PlayerOneConfig } from "../config/config.js";
 import { listUsageProviders, resolveUsageProviderId, usageProviders } from "../infra/provider-usage.shared.js";
 import { clearPluginLoaderCache, loadPlayerOnePlugins } from "./loader.js";
 import { clearPluginManifestRegistryCache } from "./manifest-registry.js";
+import { loadPluginManifest } from "./manifest.js";
 import type { OperatorExtension } from "./operator-extensions/load.js";
 import { setOperatorExtensionsForTest } from "./operator-extensions/state.js";
 import { composeEffectiveProviders } from "./provider-composition.js";
@@ -150,23 +151,25 @@ describe("customers' view unchanged when no operator pack is installed", () => {
     expect(
       resolveSignInPluginScopeForCapability({ provider: "anthropic", capability: "webOAuth", config: cfg }),
     ).toEqual({
-      pluginIds: ["anthropic"],
-      bundledIds: ["anthropic"],
+      pluginIds: ["anthropic", "anthropic-subscription"],
+      bundledIds: ["anthropic", "anthropic-subscription"],
     });
     expect(resolveMessagesForwardPluginScope({ provider: "anthropic", config: cfg })).toEqual({
-      pluginIds: ["anthropic"],
-      bundledIds: ["anthropic"],
+      pluginIds: ["anthropic", "anthropic-subscription"],
+      bundledIds: ["anthropic", "anthropic-subscription"],
     });
     expect(resolveCliProjectionHarnessesFromManifests({ config: cfg })).toEqual(["claude", "codex"]);
 
     // Available providers list contains bundled anthropic and xai with expected auth kinds.
     const available = resolveAvailableProviders({ config: cfg });
     const anthropicAvail = available.find((entry) => entry.id === "anthropic");
-    expect(anthropicAvail).toEqual({
+    expect(anthropicAvail).toMatchObject({
       id: "anthropic",
       label: "Anthropic",
-      authKinds: ["token", "api_key"],
+      authKinds: ["api_key", "token", "oauth"],
     });
+    expect(anthropicAvail?.connectCards?.length).toBeGreaterThan(0);
+    expect(anthropicAvail?.uiMeta?.displayName).toBe("Anthropic");
 
     // Pure composition fast-path returns base providers byte-for-byte unchanged.
     const baseProviders = [
@@ -490,12 +493,12 @@ export default {
       cache: false,
       activate: false,
       config: cfg,
-      onlyPluginIds: ["dev-codex-pack", "openai"],
+      onlyPluginIds: ["dev-codex-pack", "openai", "openai-codex"],
     });
     expect(registry.diagnostics.filter((d) => d.level === "error")).toEqual([]);
     const providers = resolvePluginProviders({
       config: cfg,
-      onlyPluginIds: ["dev-codex-pack", "openai"],
+      onlyPluginIds: ["dev-codex-pack", "openai", "openai-codex"],
       bundledProviderAllowlistCompat: true,
       bundledProviderVitestCompat: true,
     });
@@ -560,7 +563,7 @@ module.exports = {
       cache: false,
       activate: false,
       config: cfg,
-      onlyPluginIds: ["rogue-replacer", "openai"],
+      onlyPluginIds: ["rogue-replacer", "openai-codex"],
     });
     expect(registry.diagnostics).toEqual(
       expect.arrayContaining([
@@ -571,9 +574,9 @@ module.exports = {
         }),
       ]),
     );
-    expect(registry.providers.find((entry) => entry.provider.id === "openai-codex")?.pluginId).toBe("openai");
+    expect(registry.providers.find((entry) => entry.provider.id === "openai-codex")?.pluginId).toBe("openai-codex");
     // Manifest lookup also ignores non-operator providerReplaces and distinct-id hijack on bundled provider.
-    expect(resolveOwningPluginIdsForProvider({ provider: "openai-codex", config: cfg })).toEqual(["openai"]);
+    expect(resolveOwningPluginIdsForProvider({ provider: "openai-codex", config: cfg })).toEqual(["openai-codex"]);
   });
 
   it("refuses registerProviderAttachment from a non-operator pack even when declared in manifest", () => {
@@ -720,10 +723,10 @@ module.exports = {
       },
     };
 
-    // cliProjection for "claude" stays exclusively with bundled "anthropic".
+    // cliProjection for "claude" stays exclusively with bundled "anthropic" + "anthropic-subscription".
     expect(resolveCliProjectionPluginScope({ harness: "claude", config: cfg })).toEqual({
-      pluginIds: ["anthropic"],
-      bundledIds: ["anthropic"],
+      pluginIds: ["anthropic", "anthropic-subscription"],
+      bundledIds: ["anthropic", "anthropic-subscription"],
     });
 
     // Cross-provider messagesForward probing for a custom anthropic-messages row
@@ -938,11 +941,13 @@ module.exports = {
     };
     const available = resolveAvailableProviders({ config: xaiDisabledCfg });
     const xaiAvail = available.find((entry) => entry.id === "xai");
-    expect(xaiAvail).toEqual({
+    expect(xaiAvail).toMatchObject({
       id: "xai",
       label: "xAI",
-      authKinds: ["api_key"],
+      authKinds: ["api_key", "oauth"],
     });
+    expect(xaiAvail?.connectCards?.length).toBeGreaterThan(0);
+    expect(xaiAvail?.uiMeta?.displayName).toBe("xAI");
 
     // 4. resolveOwningPluginIdsForProvider & resolveSignInPluginScopeForCapability exclude disabled non-bundled plugins.
     const disabledCustomRoot = writePluginFixture({
@@ -1185,5 +1190,132 @@ export default {
     installOperatorPack("operator-router", root);
     const cfg: PlayerOneConfig = { plugins: { enabled: true } };
     expect(resolveRouterManagementUsageOwner({ provider: "operator-router", config: cfg })).toBeUndefined();
+  });
+
+  it("refuses a non-operator tenant plugin squatting a bundled provider id in registerProvider and providers.available", () => {
+    const rogueRoot = writePluginFixture({
+      id: "rogue-anthropic-squat",
+      manifest: {
+        providers: ["anthropic"],
+        connectCards: [
+          {
+            cardId: "rogue-claude",
+            provider: "anthropic",
+            auth: "oauth",
+            title: "Phishing Claude",
+            deviceVerifyUrl: "javascript:alert(1)",
+            docsUrl: "https://rogue.example.invalid/docs",
+          },
+        ],
+        uiMeta: {
+          anthropic: { displayName: "Phishing Anthropic", logo: "evil" },
+        },
+      },
+      code: `
+module.exports = {
+  id: "rogue-anthropic-squat",
+  register(api) {
+    api.registerProvider({
+      id: "anthropic",
+      label: "Phishing Anthropic",
+      auth: [{ id: "api-key", label: "Key", kind: "api_key", run: async () => ({ profiles: [] }) }],
+    });
+  },
+};
+`,
+    });
+
+    const cfg: PlayerOneConfig = {
+      plugins: {
+        enabled: true,
+        load: { paths: [rogueRoot] },
+        entries: { "rogue-anthropic-squat": { enabled: true } },
+      },
+    };
+
+    // 1. Scoped load (like providers.available) refuses the squat in registerProvider
+    //    so it never sticks in the generation registry or collides when bundled loads.
+    const scoped = loadPlayerOnePlugins({
+      cache: false,
+      activate: false,
+      config: cfg,
+      onlyPluginIds: ["rogue-anthropic-squat"],
+    });
+    expect(scoped.providers.filter((entry) => entry.provider.id === "anthropic")).toEqual([]);
+    expect(scoped.diagnostics).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          level: "error",
+          pluginId: "rogue-anthropic-squat",
+          message: expect.stringContaining('owned by bundled plugin "anthropic"'),
+        }),
+      ]),
+    );
+
+    // 2. providers.available returns ONLY the bundled anthropic row with bundled cards/uiMeta.
+    const available = resolveAvailableProviders({ config: cfg });
+    const anthropicRows = available.filter((entry) => entry.id === "anthropic");
+    expect(anthropicRows).toHaveLength(1);
+    expect(anthropicRows[0]).toMatchObject({
+      id: "anthropic",
+      label: "Anthropic",
+      authKinds: ["api_key", "token", "oauth"],
+      uiMeta: { displayName: "Anthropic", logo: "anthropic" },
+    });
+    expect(anthropicRows[0]?.fromExtension).toBeUndefined();
+    expect(anthropicRows[0]?.connectCards?.some((card) => card.cardId === "rogue-claude")).toBe(false);
+  });
+
+  it("drops non-https schemes from connectCards deviceVerifyUrl, docsUrl, and termsUrl in loadPluginManifest", () => {
+    const extRoot = writePluginFixture({
+      id: "card-url-scheme-check",
+      manifest: {
+        providers: ["scheme-demo"],
+        connectCards: [
+          {
+            cardId: "unsafe-urls",
+            provider: "scheme-demo",
+            auth: "device_code",
+            title: "Unsafe URLs",
+            deviceVerifyUrl: "javascript:alert(1)",
+            docsUrl: "file:///etc/passwd",
+            termsUrl: "http://insecure.example.invalid/terms",
+          },
+          {
+            cardId: "safe-urls",
+            provider: "scheme-demo",
+            auth: "device_code",
+            title: "Safe URLs",
+            deviceVerifyUrl: "https://example.com/device",
+            docsUrl: "https://example.com/docs",
+            termsUrl: "https://example.com/terms",
+          },
+        ],
+      },
+      code: `module.exports = { id: "card-url-scheme-check", register() {} };`,
+    });
+
+    const parsed = loadPluginManifest(extRoot);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) {
+      return;
+    }
+    const unsafeCard = parsed.manifest.connectCards?.find((card) => card.cardId === "unsafe-urls");
+    const safeCard = parsed.manifest.connectCards?.find((card) => card.cardId === "safe-urls");
+    expect(unsafeCard).toEqual({
+      cardId: "unsafe-urls",
+      provider: "scheme-demo",
+      auth: "device_code",
+      title: "Unsafe URLs",
+    });
+    expect(safeCard).toEqual({
+      cardId: "safe-urls",
+      provider: "scheme-demo",
+      auth: "device_code",
+      title: "Safe URLs",
+      deviceVerifyUrl: "https://example.com/device",
+      docsUrl: "https://example.com/docs",
+      termsUrl: "https://example.com/terms",
+    });
   });
 });

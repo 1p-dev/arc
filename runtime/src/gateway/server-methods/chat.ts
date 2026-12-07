@@ -58,11 +58,13 @@ import {
   CommandLaneWithdrawnError,
   getQueuedCommandCount,
 } from "../../process/command-queue.js";
+import { getTurnHoldForSession, isSessionWaitingInTurnBudget } from "../../process/turn-budget.js";
 import { isAcpSessionKey } from "../../routing/session-key.js";
 import { extractAttachmentManifestFromText } from "../../sessions/chat-attachment-manifest-codec.js";
 import { harnessSubagentSendRefusal } from "../../sessions/harness-subagent.js";
 import {
   HARNESS_DRIVER_NOT_STATED,
+  inputProvenanceAllowsCommands,
   INTER_SESSION_NOT_STATED,
   normalizeInputProvenance,
   type InputProvenance,
@@ -768,6 +770,7 @@ function resolveQueuedRunPending(sessionKey: string, canonicalKey?: string, sess
       (key) =>
         getQueuedCommandCount(resolveSessionLane(key)) > 0 ||
         isSessionRunQueued({ sessionKey: key }) ||
+        isSessionWaitingInTurnBudget(key) ||
         hasQueuedSessionInput(getPlayerOneDb(), key),
     ) || isSessionRunQueued({ sessionId })
   );
@@ -894,6 +897,7 @@ export async function resolveChatActivitySnapshot(sessionKey: string, context: G
     autoContinuationPending,
     status,
     messages: rawMessages.slice(-100),
+    hold: getTurnHoldForSession(canonicalKey) ?? getTurnHoldForSession(sessionKey) ?? null,
     // The stuck-turn notice (#778), under the key the run registered with.
     stuck: activeRunId ? (getStuckTurnNotice(canonicalKey ?? sessionKey) ?? getStuckTurnNotice(sessionKey)) : null,
   });
@@ -1103,6 +1107,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       autoContinuationPending,
       status,
       messages: rawMessages.slice(-100),
+      hold: getTurnHoldForSession(canonicalKey) ?? getTurnHoldForSession(sessionKey) ?? null,
     });
 
     respond(true, {
@@ -2127,9 +2132,8 @@ export const chatHandlers: GatewayRequestHandlers = {
         ChatType: "direct",
         // A card press carries the operator's answer, never a command or an
         // inline directive: a `/model x` typed into a field is words.
-        // Nor an Arc app's text (`appSender.messageContext` below): an app acts as the person, never with their
-        // commands (`/approve`, `/config`).
-        CommandAuthorized: !uiPress,
+        // Nor non-external_user turns or non-owner Arc apps (`appSender.messageContext` below).
+        CommandAuthorized: !uiPress && inputProvenanceAllowsCommands(inputProvenance) && appSender.textMayCommand,
         MessageSid: clientRunId,
         ClientMessageId: clientMessageId,
         // The press, as the user entry records it (`__playerOne.uiResponse`).
@@ -2268,7 +2272,12 @@ export const chatHandlers: GatewayRequestHandlers = {
       // would otherwise sort above the command bubble). resolveTextCommand only
       // matches real commands, so a normal message or an unrecognised /foo (which
       // falls through to an agent run that persists its own turn) is left alone.
-      if (resolveTextCommand(rawMessage, cfg)) {
+      if (
+        !uiPress &&
+        inputProvenanceAllowsCommands(inputProvenance) &&
+        appSender.textMayCommand &&
+        resolveTextCommand(rawMessage, cfg)
+      ) {
         await persistInboundUserTurn();
       }
 

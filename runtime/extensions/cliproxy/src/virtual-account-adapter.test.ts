@@ -346,6 +346,26 @@ describe("CLIProxyAPI VirtualAccountAdapter — prepareRequest, fetchAccountUsag
     expect(
       adapter.prepareRequest(conn, sampleVia, { provider: "brave", modelId: "brave-search", kind: "web-search" }),
     ).toBeNull();
+
+    // The adapter knows stock wires only: a Claude call is served on anthropic-messages at the router
+    // root, and a private api name (a one-shot shaper's) is refused, so core must ask by the real wire
+    // (custom-api-wire.ts, T-1206).
+    const claudePrep = adapter.prepareRequest(conn, sampleVia, {
+      provider: "anthropic",
+      modelId: "claude-haiku-5-5",
+      kind: "chat",
+      api: "anthropic-messages",
+    });
+    expect(claudePrep?.api).toBe("anthropic-messages");
+    expect(claudePrep?.wireModelId).toBe(`${sampleVia.prefix}/claude-haiku-5-5`);
+    expect(
+      adapter.prepareRequest(conn, sampleVia, {
+        provider: "anthropic",
+        modelId: "claude-haiku-5-5",
+        kind: "chat",
+        api: "player-one-anthropic-shaped:anthropic:default:off:direct" as never,
+      }),
+    ).toBeNull();
   });
 
   it("serializes fetchAccountUsage at concurrency 1 per connection through allow-listed vendor usage endpoint", async () => {
@@ -389,7 +409,100 @@ describe("CLIProxyAPI VirtualAccountAdapter — prepareRequest, fetchAccountUsag
     expect(maxInFlight).toBe(1);
     expect(first.provider).toBe("openai-codex");
     expect(second.provider).toBe("openai-codex");
+    expect(first.plan).toBe("ChatGPT Plus");
+    expect(first.viaLabel).toBe("CLIProxyAPI");
     expect(first.windows.length).toBeGreaterThan(0);
+  });
+
+  it("propagates real plan tiers for Claude Max 20x, Codex Plus, and Antigravity without fabricating unobserved tiers", async () => {
+    const adapter = createCliProxyVirtualAccountAdapter();
+    const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/v8/management/credentials")) {
+        return jsonResponse({
+          files: [
+            {
+              auth_index: "ref-ag-plan",
+              provider: "antigravity",
+              account_type: "oauth",
+              project_id: "proj-ag-1",
+              status: "active",
+            },
+          ],
+        });
+      }
+      const parsedBody = JSON.parse(String(init?.body)) as { auth_index?: string; url?: string };
+      if (parsedBody.url?.endsWith("/api/oauth/usage")) {
+        return jsonResponse({
+          status_code: 200,
+          body: JSON.stringify({ five_hour: { utilization: 15, resets_at: "2026-12-05T00:00:00Z" } }),
+        });
+      }
+      if (parsedBody.url?.endsWith("/api/oauth/profile")) {
+        if (parsedBody.auth_index === "ref-claude-unobserved") {
+          return jsonResponse({ status_code: 500, body: "" });
+        }
+        return jsonResponse({
+          status_code: 200,
+          body: JSON.stringify({
+            account: { has_claude_max: true },
+            organization: { rate_limit_tier: "default_claude_max_20x" },
+          }),
+        });
+      }
+      if (parsedBody.url?.includes("retrieveUserQuotaSummary")) {
+        return jsonResponse({
+          status_code: 200,
+          body: JSON.stringify({
+            groups: [{ displayName: "Gemini Models", buckets: [{ window: "5h", remainingFraction: 0.9 }] }],
+          }),
+        });
+      }
+      if (parsedBody.url?.includes("loadCodeAssist")) {
+        return jsonResponse({
+          status_code: 200,
+          body: JSON.stringify({ paidTier: { id: "g1-pro-tier", name: "Google AI Pro" } }),
+        });
+      }
+      return new Response("not found", { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const claudeSnap = await adapter.fetchAccountUsage(
+      baseConn({
+        managementToken: "mgmt-key-plan-test", // secret-scan-ok: unit test fixture
+        fetchFn: fetchMock,
+        upstreamProvider: "anthropic",
+        accountKind: "subscription",
+      }),
+      { ...sampleVia, prefix: "a1", ref: "ref-claude-20x" },
+    );
+    expect(claudeSnap.provider).toBe("anthropic");
+    expect(claudeSnap.viaLabel).toBe("CLIProxyAPI");
+    expect(claudeSnap.plan).toBe("Claude Max 20x");
+
+    const claudeUnknown = await adapter.fetchAccountUsage(
+      baseConn({
+        managementToken: "mgmt-key-plan-test", // secret-scan-ok: unit test fixture
+        fetchFn: fetchMock,
+        upstreamProvider: "anthropic",
+        accountKind: "subscription",
+      }),
+      { ...sampleVia, prefix: "a3", ref: "ref-claude-unobserved" },
+    );
+    expect(claudeUnknown.plan).toBeUndefined();
+
+    const agSnap = await adapter.fetchAccountUsage(
+      baseConn({
+        managementToken: "mgmt-key-plan-test", // secret-scan-ok: unit test fixture
+        fetchFn: fetchMock,
+        upstreamProvider: "google-antigravity",
+        accountKind: "subscription",
+      }),
+      { ...sampleVia, prefix: "a2", ref: "ref-ag-plan" },
+    );
+    expect(agSnap.provider).toBe("google-antigravity");
+    expect(agSnap.viaLabel).toBe("CLIProxyAPI");
+    expect(agSnap.plan).toBe("Google AI Pro");
   });
 
   it("classifies 503 auth_unavailable/model_cooldown, 429 Retry-After, 404 on served models, 401/403, and 20s connection holds", async () => {

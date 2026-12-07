@@ -17,12 +17,13 @@ import type { ConnectedAccount } from "./catalogue";
  * renders cannot read it in a loop. A failed read leaves the hand-written cards
  * alone; `loaded` says the answer, or its failure, is in.
  */
-export function useConnectableProviders(): { rows: ConnectableProvider[]; loaded: boolean } {
+export function useConnectableProviders(enabled = true): { rows: ConnectableProvider[]; loaded: boolean } {
   const gw = useGateway();
   const gwRef = useRef(gw);
   gwRef.current = gw;
-  const [state, setState] = useState<{ rows: ConnectableProvider[]; loaded: boolean }>({ rows: [], loaded: false });
+  const [state, setState] = useState<{ rows: ConnectableProvider[]; loaded: boolean }>({ rows: [], loaded: !enabled });
   useEffect(() => {
+    if (!enabled) return;
     let cancelled = false;
     void (async () => {
       let rows: ConnectableProvider[] | undefined;
@@ -37,7 +38,7 @@ export function useConnectableProviders(): { rows: ConnectableProvider[]; loaded
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [enabled]);
   return state;
 }
 
@@ -46,12 +47,13 @@ export function useConnectableProviders(): { rows: ConnectableProvider[]; loaded
  * connected. Read once per mount; a failed read says nothing is, which only
  * leaves the tags off.
  */
-export function useConnectedAccounts(): ConnectedAccount[] {
+export function useConnectedAccounts(enabled = true): ConnectedAccount[] {
   const gw = useGateway();
   const gwRef = useRef(gw);
   gwRef.current = gw;
   const [accounts, setAccounts] = useState<ConnectedAccount[]>([]);
   useEffect(() => {
+    if (!enabled) return;
     let cancelled = false;
     void (async () => {
       try {
@@ -72,40 +74,52 @@ export function useConnectedAccounts(): ConnectedAccount[] {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [enabled]);
   return accounts;
 }
 
-type MemoryCatalogue = { providers: MemoryProviderChoice[]; accounts: MemoryAccount[]; memories: ConnectedMemory[] };
+type MemoryCatalogue = {
+  providers: MemoryProviderChoice[];
+  accounts: MemoryAccount[];
+  memories: ConnectedMemory[];
+  loaded: boolean;
+};
 
 /**
  * The memory providers an account can be added for, the memory accounts
  * there are and the memories connected from them (`memory_accounts.list`), so
- * the Memory group has its cards, a card can say it is connected, and a memory
+ * the Memory Accounts modal has its cards, a card can say it is connected, and a memory
  * an account's new key did not reach is named with its ref and connected again
- * from its space. Read once per mount; a failed read leaves the group out, as
- * it was before memory providers existed.
+ * from its space. Read once per mount when enabled; a failed read leaves the list empty.
  */
-export function useMemoryProviderCatalogue(): MemoryCatalogue {
+export function useMemoryProviderCatalogue(enabled = true): MemoryCatalogue {
   const gw = useGateway();
   const gwRef = useRef(gw);
   gwRef.current = gw;
-  const [state, setState] = useState<MemoryCatalogue>({ providers: [], accounts: [], memories: [] });
+  const [state, setState] = useState<MemoryCatalogue>({ providers: [], accounts: [], memories: [], loaded: !enabled });
   useEffect(() => {
+    if (!enabled) return;
     let cancelled = false;
     void memoryAccountsApi
       .list(gwRef.current)
       .then((answer) => {
         if (!cancelled) {
-          setState({ providers: answer.providers ?? [], accounts: answer.accounts ?? [], memories: answer.memories ?? [] });
+          setState({
+            providers: answer.providers ?? [],
+            accounts: answer.accounts ?? [],
+            memories: answer.memories ?? [],
+            loaded: true,
+          });
         }
       })
       .catch(() => {
-        // No Memory group.
+        if (!cancelled) {
+          setState((prev) => ({ ...prev, loaded: true }));
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [enabled]);
   return state;
 }

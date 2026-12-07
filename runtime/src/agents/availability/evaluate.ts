@@ -30,12 +30,18 @@ import {
 import { billingPhraseOfRow, credentialDrawsPaidExtra, phraseCanBill } from "../../canon/billing-phrase.js";
 import { isModelRefusedByAccount } from "../../canon/model-account-refusal.js";
 import type { ModelSwitch } from "../../canon/model-routability.js";
+import {
+  isProviderExtensionInstalled,
+  type ProviderExtensionInstalledResolver,
+} from "../../canon/provider-extension-installed.js";
 import { accountUseOf, type RoutingKind } from "../../canon/routing-kinds.js";
 import { curatedProviderBillingFacts } from "../../catalog/curated-models.js";
+import { accountUseRefusal, accountUseSubject } from "../auth-profiles/account-use-refusal.js";
 import {
   evaluateStoredCredentialEligibility,
   isManagedInfrastructureCredential,
 } from "../auth-profiles/credential-state.js";
+import { isCredentialExtensionInstalled, missingExtensionHintForCredential } from "../auth-profiles/extension-ready.js";
 import { getActiveModelCooldown } from "../auth-profiles/model-cooldowns.js";
 import { resolveStoredProfileOwnerBilling } from "../auth-profiles/owner-billing-read.js";
 import {
@@ -76,8 +82,10 @@ export type EvaluateAvailabilityDeps = {
   ignoredModelKeys?: ReadonlySet<string>;
   /** Model switches for `query.kind` (defaults to `readModelSwitches(query.kind)`). */
   modelSwitches?: { allowed: readonly string[]; blocked: readonly string[]; off: readonly string[] };
-  /** Adapter lookup for `connectionHealth` (defaults to `getVirtualAccountAdapter`). */
+  /** Adapter lookup for `connectionHealth` and presence (defaults to `getVirtualAccountAdapter`). */
   getAdapter?: (adapterId: string) => Pick<VirtualAccountAdapter, "connectionHealth"> | undefined;
+  /** Manifest-only extension check (defaults to `isProviderExtensionInstalled`). */
+  isExtensionInstalled?: ProviderExtensionInstalledResolver;
   /** Optional durable agent disables keyed by profileId. */
   agentDisables?: Readonly<Record<string, AgentDisable>>;
   /** Per-account, per-model refusal memo reader (defaults to `isModelRefusedByAccount`). */
@@ -324,6 +332,7 @@ function buildAccountInput(params: {
   query: AvailabilityQuery;
   now: number;
   getAdapter: (adapterId: string) => Pick<VirtualAccountAdapter, "connectionHealth"> | undefined;
+  isExtensionInstalled: ProviderExtensionInstalledResolver;
   agentDisable?: AgentDisable;
   isModelRefused: (args: { provider: string; modelId: string; profileId: string; now: number }) => boolean;
 }): AvailabilityAccountInput | undefined {
@@ -338,6 +347,8 @@ function buildAccountInput(params: {
   const credentialState = resolveCredentialState(params.store, cred, params.now);
 
   const isVirtual = isVirtualAccountCredential(cred);
+  let extensionInstalled = true;
+  let extensionHint: string | undefined;
   let servesKind = false;
   let servesModel = false;
   let connectionHealth: AvailabilityAccountInput["connectionHealth"];
@@ -360,9 +371,19 @@ function buildAccountInput(params: {
       connectionHealth = health.healthy
         ? { healthy: true }
         : { healthy: false, until: health.until, reason: health.reason };
+    } else {
+      extensionInstalled = false;
+      extensionHint = missingExtensionHintForCredential(cred);
     }
     upstreamStatus = cred.display?.status;
   } else {
+    extensionInstalled = isCredentialExtensionInstalled(cred, {
+      getAdapter: params.getAdapter,
+      isExtensionInstalled: params.isExtensionInstalled,
+    });
+    if (!extensionInstalled) {
+      extensionHint = missingExtensionHintForCredential(cred);
+    }
     const servedKinds = servedKindsOfStoredProfile(params.store, params.profileId);
     servesKind = providerMatches && (servedKinds.includes(kind) || servedKinds.includes(use));
     servesModel =
@@ -398,6 +419,8 @@ function buildAccountInput(params: {
     resolvedPlace === "not_routable" &&
     (isPlaceStepOpen(params.store, params.profileId) || storedPlace !== "not_routable");
 
+  // The account's use switches (Use in Arc, T-1206): the one decider, for this query's turn.
+  const useRefusal = accountUseRefusal(params.store, params.profileId, params.query.context);
   const modelCooldown = getActiveModelCooldown(params.store, params.profileId, modelId, params.now);
   const credentialExpiresAt = cred.type === "oauth" || cred.type === "token" ? cred.expires : undefined;
 
@@ -412,11 +435,14 @@ function buildAccountInput(params: {
     ...(upstreamStatus ? { upstreamStatus } : {}),
     stats: params.store.usageStats?.[params.profileId],
     operatorDisable: params.store.operatorDisabled?.[params.profileId],
+    ...(useRefusal ? { useRefusal, accountName: accountUseSubject(params.store, params.profileId) } : {}),
     ...(params.agentDisable ? { agentDisable: params.agentDisable } : {}),
     ...(credentialExpiresAt !== undefined ? { credentialExpiresAt } : {}),
     ...(modelCooldown ? { modelCooldownUntil: modelCooldown.until } : {}),
     accountPlace: resolvedPlace,
     billingHold,
+    extensionInstalled,
+    ...(extensionHint ? { extensionHint } : {}),
     accountKind,
     keyless,
     chargedApart,
@@ -468,6 +494,7 @@ export function evaluateAvailability(query: AvailabilityQuery, deps?: EvaluateAv
   const poolCapabilityDisabled = pool.disabledKinds?.[query.kind] === true;
 
   const getAdapter = deps?.getAdapter ?? getVirtualAccountAdapter;
+  const isExtensionInstalled = deps?.isExtensionInstalled ?? isProviderExtensionInstalled;
   const isModelRefused = deps?.isModelRefused ?? isModelRefusedByAccount;
 
   const candidatePairs: Array<{ profileId: string; inPool: boolean }> = query.profileId
@@ -479,7 +506,21 @@ export function evaluateAvailability(query: AvailabilityQuery, deps?: EvaluateAv
           },
         ]
       : []
-    : orderCandidateProfiles({ pool, store, providerProfileIds, deps });
+    : query.allowedProfileIds !== undefined
+      ? (() => {
+          const allowedSet = new Set(query.allowedProfileIds.map((id) => id.trim()).filter(Boolean));
+          if (allowedSet.size === 0) {
+            return [];
+          }
+          const ordered = orderCandidateProfiles({
+            pool,
+            store,
+            providerProfileIds: providerProfileIds.filter((id) => allowedSet.has(id)),
+            deps,
+          });
+          return ordered;
+        })()
+      : orderCandidateProfiles({ pool, store, providerProfileIds, deps });
 
   const accounts: AvailabilityAccountInput[] = [];
   if (store) {
@@ -492,6 +533,7 @@ export function evaluateAvailability(query: AvailabilityQuery, deps?: EvaluateAv
         query,
         now,
         getAdapter,
+        isExtensionInstalled,
         agentDisable: deps?.agentDisables?.[profileId],
         isModelRefused,
       });
@@ -530,7 +572,10 @@ export function createBatchAvailabilityEvaluator(params: {
   caller: AvailabilityQuery["caller"];
   now?: number;
   deps?: EvaluateAvailabilityDeps;
-}): (modelRef: { provider: string; model: string }, modelLabel?: string) => AvailabilityVerdict {
+}): (
+  modelRef: { provider: string; model: string },
+  opts?: string | { modelLabel?: string; profileId?: string; allowedProfileIds?: readonly string[] },
+) => AvailabilityVerdict {
   const now = params.now ?? params.deps?.now?.() ?? Date.now();
   const sharedDeps: EvaluateAvailabilityDeps = {
     ...params.deps,
@@ -540,11 +585,16 @@ export function createBatchAvailabilityEvaluator(params: {
     modelSwitches: safeReadSwitches(params.kind, params.deps),
     now: () => now,
   };
-  return (modelRef, modelLabel) =>
-    evaluateAvailability(
+  return (modelRef, opts) => {
+    const modelLabel = typeof opts === "string" ? opts : opts?.modelLabel;
+    const profileId = typeof opts === "string" ? undefined : opts?.profileId;
+    const allowedProfileIds = typeof opts === "string" ? undefined : opts?.allowedProfileIds;
+    return evaluateAvailability(
       {
         kind: params.kind,
         modelRef,
+        ...(profileId ? { profileId } : {}),
+        ...(allowedProfileIds !== undefined ? { allowedProfileIds } : {}),
         ...(params.poolId ? { poolId: params.poolId } : {}),
         caller: params.caller,
         now,
@@ -554,4 +604,5 @@ export function createBatchAvailabilityEvaluator(params: {
         ...(modelLabel ? { modelLabel } : {}),
       },
     );
+  };
 }

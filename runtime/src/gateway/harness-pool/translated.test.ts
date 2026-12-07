@@ -1,5 +1,6 @@
 import type { Model } from "@earendil-works/pi-ai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import openaiCodexPlugin from "../../../extensions/openai-codex/index.js";
 import openaiPlugin from "../../../extensions/openai/index.js";
 import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
@@ -26,7 +27,7 @@ vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
     await importOriginal<typeof import("../../plugins/providers.runtime.js")>(),
   ),
 );
-useBundledProviderPlugins([openaiPlugin]);
+useBundledProviderPlugins([openaiPlugin, openaiCodexPlugin]);
 
 const { servedFromHarnessList } = await import("./translated.js");
 
@@ -446,5 +447,93 @@ describe("a harness's key on a translating route holds its session pin (T-cfaebc
     expect(out).toMatchObject({ id: "anthropic/claude-sonnet-5-5", profileId: "anthropic:alt" });
     expect(onPool).toHaveBeenCalledTimes(1);
     expect(onPool).toHaveBeenCalledWith(anthropicPool);
+  });
+});
+
+describe("bound Account Pool payer fence on translated routes (Astra P1)", () => {
+  it("refuses a missing/deleted non-default bound pool even when placement returned no pin and resolved.profileId is in listed", async () => {
+    const missingPool: HarnessPool = {
+      ...pool(["anthropic:work"]),
+      walkOptions: {
+        probeStatedRest: false,
+        listed: ["anthropic:work"],
+        poolId: "deleted-client-pool",
+      },
+    };
+    const onPool = vi.fn();
+    await expect(
+      servedFromHarnessList({
+        resolved: resolved("anthropic:work"),
+        apiKeyId: "ak_seat",
+        pool: missingPool,
+        onPool,
+      }),
+    ).rejects.toMatchObject({ status: 503 });
+    expect(auth.resolveApiKeyForProvider).not.toHaveBeenCalled();
+    expect(onPool).not.toHaveBeenCalled();
+  });
+
+  it("never bypasses a bound pool when listed is absent and placement produced no pin", async () => {
+    const missingPoolNoListed: HarnessPool = {
+      ...pool(undefined),
+      caller: { keyId: "ak_seat", sessionKey: "agent:claude:acp:1", harness: "claude" },
+      walkOptions: {
+        probeStatedRest: false,
+        poolId: "deleted-client-pool",
+      },
+    };
+    await expect(
+      servedFromHarnessList({
+        resolved: resolved("anthropic:work"),
+        apiKeyId: "ak_seat",
+        pool: missingPoolNoListed,
+      }),
+    ).rejects.toMatchObject({ status: 503 });
+    expect(auth.resolveApiKeyForProvider).not.toHaveBeenCalled();
+  });
+
+  it("enforces bound named-pool membership and order even when placement returned no pin", async () => {
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { writeAccountPool } = await import("../../agents/routing/pools-store.js");
+    const { closeRoutingStore } = await import("../../agents/routing/store.js");
+    const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    const stateDir = mkdtempSync(join(tmpdir(), "p3-1-translated-pool-"));
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
+    closeRoutingStore();
+    try {
+      writeAccountPool({
+        id: "client-x",
+        name: "Client X",
+        isDefault: false,
+        accountOrder: ["anthropic:alt"],
+        strategy: { kind: "inherit" },
+      });
+      // Even if a stale legacy `listed` still contained `anthropic:work` and placement returned no pin,
+      // the bound pool `client-x` excludes `anthropic:work` and dispatches `anthropic:alt`.
+      const boundPool: HarnessPool = {
+        ...pool(["anthropic:work", "anthropic:alt"]),
+        walkOptions: {
+          probeStatedRest: false,
+          listed: ["anthropic:work", "anthropic:alt"],
+          poolId: "client-x",
+        },
+      };
+      const out = await servedFromHarnessList({
+        resolved: resolved("anthropic:work"),
+        apiKeyId: "ak_seat",
+        pool: boundPool,
+      });
+      expect(out).toMatchObject({ apiKey: "walk-anthropic:alt", profileId: "anthropic:alt" }); // secret-scan-ok -- a test fixture
+    } finally {
+      closeRoutingStore();
+      if (prevStateDir === undefined) {
+        delete process.env.PLAYER_ONE_STATE_DIR;
+      } else {
+        process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
+      }
+      rmSync(stateDir, { recursive: true, force: true });
+    }
   });
 });

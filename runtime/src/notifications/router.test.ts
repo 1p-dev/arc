@@ -78,13 +78,17 @@ import {
   resolveContactRouteRows,
   routeNotification,
   switchContactMode,
+  updateContactMode,
   type NotificationChannel,
   type NotificationChannelCapabilities,
   type NotificationDeliveryInput,
   type NotificationDeliveryResult,
   type NotificationUpdateInput,
+  type PhoneRingInput,
+  type PhoneRingOutcome,
   type WebUiAlertPayload,
 } from "./index.js";
+import type { NotificationRouteItem } from "./router.js";
 
 const START_MS = Date.parse("2026-11-30T10:00:00.000Z");
 /** A phone registration's collapse-id and chatRef key, made up for the test. */
@@ -1783,5 +1787,221 @@ describe("N-07 planNotificationRoute unit checks", () => {
     });
     expect(selfResult.notifiedChannels).toEqual(["in-app"]);
     expect(selfTestCalls).toEqual([{ recipientId: op.id }]);
+  });
+});
+
+describe("incoming calls: the phone rings only for an Urgent item the operator's mode routes to it", () => {
+  function registerRingingPhone(ringOutcome: () => Promise<PhoneRingOutcome> = async () => ({ rung: 1, phones: 1 })) {
+    const rings: PhoneRingInput[] = [];
+    const phoneSends: NotificationDeliveryInput[] = [];
+    registerNotificationChannel(
+      createPhoneNotificationChannel({
+        hasPhone: () => true,
+        notify: async (input) => {
+          phoneSends.push(input);
+          return true;
+        },
+        ring: async (input) => {
+          rings.push(input);
+          return await ringOutcome();
+        },
+      }),
+    );
+    return { rings, phoneSends };
+  }
+
+  it("rings under Work and Home for an Urgent notice with its reason, from the item's own chat", async () => {
+    const { rings, phoneSends } = registerRingingPhone();
+    registerNotificationChannel(makeMockChannel({ id: "telegram", addressKey: "chat_id" }).channel);
+    const { operatorId } = seedMaiOperatorCardAndJson();
+    switchContactMode({ contactId: operatorId, modeId: "work", now: START_MS });
+
+    const notice = await notifyOperator({
+      message: "The deploy is stuck",
+      source: AGENT_SOURCE,
+      urgency: "urgent",
+      reason: "Production is down",
+    });
+    expect(notice.notifiedChannels).toContain("push");
+    expect(rings).toEqual([
+      {
+        itemId: notice.requestId,
+        chatId: AGENT_SOURCE.sessionKey,
+        reason: "Production is down",
+        senderAgentId: "main",
+      },
+    ]);
+    // The ordinary notification goes too, marked as routed by the operator's mode.
+    expect(phoneSends).toHaveLength(1);
+    expect(phoneSends[0]?.routedByOperatorMode).toBe(true);
+  });
+
+  it("never rings under stock Sleep for an Urgent item, but still sends a normal phone push and Telegram (T-1204)", async () => {
+    const { rings, phoneSends } = registerRingingPhone();
+    const tg = makeMockChannel({ id: "telegram", addressKey: "chat_id" });
+    registerNotificationChannel(tg.channel);
+    const { operatorId } = seedMaiOperatorCardAndJson();
+    switchContactMode({ contactId: operatorId, modeId: "sleep", now: START_MS });
+
+    const notice = await notifyOperator({
+      message: "The deploy is stuck",
+      source: AGENT_SOURCE,
+      urgency: "urgent",
+      reason: "Production is down",
+    });
+    expect(notice.notifiedChannels).toContain("push");
+    expect(notice.notifiedChannels).toContain("telegram");
+    expect(rings).toEqual([]);
+    expect(phoneSends).toHaveLength(1);
+    expect(phoneSends[0]?.routedByOperatorMode).toBeUndefined();
+    expect(tg.deliveries).toHaveLength(1);
+  });
+
+  it("rings under Sleep when the operator explicitly edited Sleep to allow ringing", async () => {
+    const { rings, phoneSends } = registerRingingPhone();
+    registerNotificationChannel(makeMockChannel({ id: "telegram", addressKey: "chat_id" }).channel);
+    const { operatorId } = seedMaiOperatorCardAndJson();
+    updateContactMode({
+      contactId: operatorId,
+      modeId: "sleep",
+      routing: {
+        urgent: { channels: ["push", "telegram"], strategy: "all-at-once", ring: true },
+        normal: { channels: [], strategy: "all-at-once" },
+        low: { channels: [], strategy: "all-at-once" },
+      },
+      now: START_MS + 1_000,
+    });
+    switchContactMode({ contactId: operatorId, modeId: "sleep", now: START_MS + 2_000 });
+
+    const notice = await notifyOperator({
+      message: "The deploy is stuck",
+      source: AGENT_SOURCE,
+      urgency: "urgent",
+      reason: "Production is down",
+    });
+    expect(notice.notifiedChannels).toContain("push");
+    expect(rings).toHaveLength(1);
+    expect(phoneSends).toHaveLength(1);
+    expect(phoneSends[0]?.routedByOperatorMode).toBe(true);
+  });
+
+  it("never rings when the active mode omits push on Urgent", async () => {
+    const { rings, phoneSends } = registerRingingPhone();
+    const { operatorId } = seedMaiOperatorCardAndJson();
+    switchContactMode({
+      contactId: operatorId,
+      override: {
+        name: "Desk only",
+        routing: {
+          urgent: { channels: ["in-app"], strategy: "all-at-once" },
+          normal: { channels: ["in-app"], strategy: "all-at-once" },
+          low: { channels: [], strategy: "all-at-once" },
+        },
+      },
+      now: START_MS,
+    });
+
+    const notice = await notifyOperator({
+      message: "The deploy is stuck",
+      source: AGENT_SOURCE,
+      urgency: "urgent",
+      reason: "Production is down",
+    });
+    expect(notice.notifiedChannels).not.toContain("push");
+    expect(rings).toEqual([]);
+    expect(phoneSends).toEqual([]);
+  });
+
+  it("never rings for Normal or Low, whatever the mode sends to the phone", async () => {
+    const { rings, phoneSends } = registerRingingPhone();
+    const { operatorId } = seedMaiOperatorCardAndJson();
+    switchContactMode({ contactId: operatorId, modeId: "home", now: START_MS });
+
+    await notifyOperator({ message: "FYI", source: AGENT_SOURCE, urgency: "normal" });
+    await askOperator({ question: "Merge it?", source: AGENT_SOURCE, urgency: "normal" });
+    expect(phoneSends.length).toBeGreaterThan(0);
+    expect(rings).toEqual([]);
+  });
+
+  it("never rings when the caller names the channels itself: the mode did not choose the phone", async () => {
+    const { rings, phoneSends } = registerRingingPhone();
+    const { operatorId } = seedMaiOperatorCardAndJson();
+    switchContactMode({ contactId: operatorId, modeId: "home", now: START_MS });
+
+    await notifyOperator({
+      message: "Ring me",
+      source: AGENT_SOURCE,
+      urgency: "urgent",
+      reason: "Testing",
+      channels: ["push"],
+    });
+    expect(phoneSends).toHaveLength(1);
+    expect(phoneSends[0]?.routedByOperatorMode).toBeUndefined();
+    expect(rings).toEqual([]);
+  });
+
+  it("drops a caller's own claim that the mode routed it", async () => {
+    const { rings, phoneSends } = registerRingingPhone();
+    seedMaiOperatorCardAndJson();
+    await routeNotification(
+      {
+        itemId: "req-forged",
+        kind: "notice",
+        tags: ["source:agent", "kind:notice"],
+        reason: "Forged",
+        senderName: "Main",
+        text: "x",
+        chatId: AGENT_SOURCE.sessionKey,
+        expectReply: false,
+        routedByOperatorMode: true,
+      } as NotificationRouteItem,
+      "urgent",
+      undefined,
+      { ruleOverride: { channels: ["push"], strategy: "all-at-once" } },
+    );
+    expect(phoneSends).toHaveLength(1);
+    expect(phoneSends[0]?.routedByOperatorMode).toBeUndefined();
+    expect(rings).toEqual([]);
+  });
+
+  it("marks only the primary operator's mode-chosen route, never another contact's", () => {
+    const { operatorId } = seedMaiOperatorCardAndJson();
+    switchContactMode({ contactId: operatorId, modeId: "sleep", now: START_MS });
+    expect(planNotificationRoute({ level: "urgent" }).viaOperatorMode).toBe(true);
+    expect(
+      planNotificationRoute({ level: "urgent", ruleOverride: { channels: ["push"], strategy: "all-at-once" } })
+        .viaOperatorMode,
+    ).toBeUndefined();
+    const customer = createContact({ listId: MAIN_LIST_ID, displayName: "Alice", kind: "customer" });
+    expect(planNotificationRoute({ recipientContactId: customer.id, level: "urgent" }).viaOperatorMode).toBeUndefined();
+  });
+
+  it("fails the phone step when a phone could be rung and none took it, so the router fails over", async () => {
+    registerRingingPhone(async () => ({ rung: 0, phones: 2 }));
+    const { operatorId } = seedMaiOperatorCardAndJson();
+    switchContactMode({ contactId: operatorId, modeId: "home", now: START_MS });
+
+    const notice = await notifyOperator({
+      message: "The deploy is stuck",
+      source: AGENT_SOURCE,
+      urgency: "urgent",
+      reason: "Production is down",
+    });
+    expect(notice.notifiedChannels).not.toContain("push");
+    expect(notice.failedChannels).toContainEqual({ channel: "push", error: "call_not_rung" });
+  });
+
+  it("keeps the ordinary notification when no phone here can take a call", async () => {
+    registerRingingPhone(async () => "no-phone");
+    const { operatorId } = seedMaiOperatorCardAndJson();
+    switchContactMode({ contactId: operatorId, modeId: "home", now: START_MS });
+
+    const notice = await notifyOperator({
+      message: "The deploy is stuck",
+      source: AGENT_SOURCE,
+      urgency: "urgent",
+      reason: "Production is down",
+    });
+    expect(notice.notifiedChannels).toContain("push");
   });
 });

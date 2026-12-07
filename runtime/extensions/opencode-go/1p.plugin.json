@@ -27,5 +27,21 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "opencode-go",
+      "provider": "opencode-go",
+      "title": "OpenCode Go",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "opencode-go": {
+      "displayName": "OpenCode Go",
+      "logo": "opencode-go",
+      "familyId": "OpenCode Go",
+      "headerChipMode": "none"
+    }
   }
 }

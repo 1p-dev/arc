@@ -450,6 +450,11 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "push.register",
     "push.unregister",
     "push.selfTest",
+    // Incoming calls (`push/incoming-call.ts`): the rung phone saying the person
+    // declined or missed it, which writes that into the chat, so WRITE. Ringing
+    // itself has no method: only an Urgent item the operator's mode routes to
+    // the phone channel rings (`notifications/phone.ts`).
+    "push.declineCall",
     // A real tool-free model request. Like ordinary dispatch it can update the
     // selected account's success/failure state, so it is not a pure READ.
     "providers.probe",
@@ -662,6 +667,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "voice.bot.start",
     "voice.bot.end",
     "voice.bot.call",
+    "voice.dictation.start",
+    "voice.dictation.audio",
+    "voice.dictation.stop",
+    "voice.dictation.cancel",
     "session_index.reconcile",
     "trash.move",
     "trash.cleanupAbsent",
@@ -1141,9 +1150,14 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "providers.clearAccountDisabled",
     "providers.setAccountPlace",
     // An account's "Let my agents use it" switch (A-1127-11): the operator's own connection alone, checked inside the
-    // method too, since an agent's tool reaches the gateway over the loopback with this scope. Agents set it through
-    // the `providers` tool's confirm step instead.
+    // method too, since an agent's tool reaches the gateway over the loopback with this scope. Agents turn it on only
+    // with the operator's yes on the `providers` tool's card.
     "providers.setAgentUse",
+    // An account's use switches (Use in Arc, T-1206; `providers.setAgentUse` is its `agents` switch under its first
+    // name) and pausing a router account in its router: the operator's own connection alone, checked inside the method
+    // too. Agents use the `providers` tool's account_use, whose turning on asks the operator on a card; no agent tool pauses in the router.
+    "providers.setAccountUse",
+    "providers.pauseInRouter",
     // Moving one connection's references onto another (router plan B-7): it moves where chats bill, so the operator's
     // own connection alone, checked inside the method too; agents move them through the `providers` tool's retarget,
     // which asks them to confirm.

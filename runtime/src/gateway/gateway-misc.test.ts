@@ -501,17 +501,30 @@ describe("node subscription manager", () => {
 });
 
 describe("resolveNodeCommandAllowlist", () => {
-  // A phone answers four kinds and nothing else (Sidekick Mobile phase 8): the
-  // gateway offers exactly those commands to it, and the phone itself refuses
-  // each until the person allows that kind there.
-  const PHONE_COMMANDS = ["photos.latest", "photos.pick", "documents.pick", "location.get", "calendar.events"];
+  // A phone answers its own kinds and nothing else (Sidekick Mobile phase 8):
+  // the gateway offers exactly those commands to it, and the phone itself
+  // refuses each until the person allows that kind there.
+  const PHONE_COMMANDS = [
+    "photos.latest",
+    "photos.pick",
+    "documents.pick",
+    "location.get",
+    "calendar.events",
+    "camera.take",
+    "contacts.pick",
+    "reminders.list",
+    "reminders.propose",
+    "clipboard.read",
+    "place.watch",
+    "place.list",
+    "place.unwatch",
+  ];
   const NEVER_ON_A_PHONE = [
     "contacts.search",
     "contacts.add",
     "sms.search",
     "sms.send",
     "callLog.search",
-    "reminders.list",
     "motion.activity",
     "notifications.list",
     "device.info",
@@ -523,7 +536,7 @@ describe("resolveNodeCommandAllowlist", () => {
     "system.run",
   ];
 
-  it("offers an iPhone exactly the four phone kinds", () => {
+  it("offers an iPhone exactly the phone kinds", () => {
     const allow = resolveNodeCommandAllowlist({}, { platform: "ios 26.0", deviceFamily: "iPhone" });
     expect([...allow].toSorted()).toEqual([...PHONE_COMMANDS].toSorted());
     for (const cmd of [...NEVER_ON_A_PHONE, ...DEFAULT_DANGEROUS_NODE_COMMANDS]) {
@@ -531,7 +544,18 @@ describe("resolveNodeCommandAllowlist", () => {
     }
   });
 
-  it("offers an Android phone exactly the four phone kinds", () => {
+  it("gives a phone a new reminder as reminders.propose, which no default deny list names", () => {
+    // The person confirms each one on the phone; reminders.add, the unattended write, stays dangerous.
+    expect(DEFAULT_DANGEROUS_NODE_COMMANDS).toContain("reminders.add");
+    expect(DEFAULT_DANGEROUS_NODE_COMMANDS).not.toContain("reminders.propose");
+    const phone = resolveNodeCommandAllowlist(
+      { gateway: { nodes: { denyCommands: [...DEFAULT_DANGEROUS_NODE_COMMANDS] } } },
+      { platform: "ios 26.0", deviceFamily: "iPhone" },
+    );
+    expect(phone.has("reminders.propose")).toBe(true);
+  });
+
+  it("offers an Android phone exactly the phone kinds (it declares only those it has)", () => {
     const allow = resolveNodeCommandAllowlist({}, { platform: "android 16", deviceFamily: "Android" });
     expect([...allow].toSorted()).toEqual([...PHONE_COMMANDS].toSorted());
     for (const cmd of NEVER_ON_A_PHONE) {

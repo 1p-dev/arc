@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { curatedRowsForProvider } from "../../catalog/curated-models.js";
 import type { AuthProfileStore, VirtualAccountCredential } from "../auth-profiles/types.js";
-import { clearDiscoveredModelMetadata, getDiscoveredModelMetadata } from "./router-feature-carry.js";
+import { clearDiscoveredModelMetadata, getDiscoveredModelMetadata } from "./discovered-model-metadata.js";
+import {
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+  type VirtualAccountAdapter,
+} from "./virtual-account-adapter.js";
 import {
   clearVirtualAccountModelEffortsForTests,
   registerVirtualAccountProviders,
@@ -10,7 +15,25 @@ import {
   synthesizeVirtualAccountProviderModels,
 } from "./virtual-account-models.js";
 
+function stubCliProxyAdapter(): VirtualAccountAdapter {
+  return {
+    id: "cliproxy",
+    listAccounts: async () => [],
+    nameAccounts: async () => ({ ok: true, results: [] }),
+    prepareRequest: () => null,
+    fetchAccountUsage: async () => ({ provider: "cliproxy", displayName: "CLIProxyAPI", windows: [] }),
+    classifyError: () => ({
+      kind: "upstream_error",
+      retryable: false,
+      reason: "test",
+      trace: { connectionProfileId: "cliproxy:default", status: 500 },
+    }),
+    connectionHealth: () => ({ healthy: true }),
+  };
+}
+
 afterEach(() => {
+  clearVirtualAccountAdaptersForTests();
   clearVirtualAccountModelEffortsForTests();
   clearDiscoveredModelMetadata();
 });
@@ -31,6 +54,7 @@ describe("virtual-account-models synthesizer", () => {
     });
 
     expect(synthesizedClaude.definition.id).toBe(claudeModelId);
+    expect(synthesizedClaude.definition.name).toBe(anthropicRow!.name);
     expect(synthesizedClaude.definition.contextWindow).toBe(anthropicRow!.contextWindow);
     expect(synthesizedClaude.definition.maxTokens).toBe(anthropicRow!.maxTokens);
     // Antigravity must never use Claude's native anthropic-messages wire.
@@ -41,6 +65,15 @@ describe("virtual-account-models synthesizer", () => {
     expect(synthesizedClaude.effortWithoutOff).toBeUndefined();
     expect(synthesizedClaude.contextWindowKnown).toBe(true);
 
+    const claudeLow = synthesizeVirtualAccountModel({
+      provider: "google-antigravity",
+      modelId: `${anthropicRow!.id}-low`,
+      accountKind: "subscription",
+    });
+    expect(claudeLow.definition.name).toBe(anthropicRow!.name);
+    expect(claudeLow.canonicalRef).toBe(`anthropic/${anthropicRow!.id}`);
+    expect(claudeLow.effortCeiling).toBe("low");
+
     const geminiModelId = `${googleRow!.id}-xhigh`;
     const synthesizedGemini = synthesizeVirtualAccountModel({
       provider: "google-antigravity",
@@ -50,10 +83,22 @@ describe("virtual-account-models synthesizer", () => {
     });
 
     expect(synthesizedGemini.definition.id).toBe(geminiModelId);
+    expect(synthesizedGemini.definition.name).toBe(googleRow!.name);
     expect(synthesizedGemini.definition.contextWindow).toBe(googleRow!.contextWindow);
     expect(synthesizedGemini.canonicalRef).toBe(`google/${googleRow!.id}`);
     expect(synthesizedGemini.effortCeiling).toBe("xhigh");
+    expect(synthesizedGemini.routerEffortLevels).toEqual(["low", "medium", "high", "xhigh"]);
     expect(synthesizedGemini.effortWithoutOff).toBe(true);
+
+    const geminiTieredXhigh = synthesizeVirtualAccountModel({
+      provider: "google-antigravity",
+      modelId: `${googleRow!.id}-tiered-xhigh`,
+      accountKind: "subscription",
+    });
+    expect(geminiTieredXhigh.definition.name).toBe(`${googleRow!.name} (Tiered)`);
+    expect(geminiTieredXhigh.effortCeiling).toBe("xhigh");
+    expect(geminiTieredXhigh.routerEffortLevels).toEqual(["xhigh"]);
+    expect(geminiTieredXhigh.variant).toBe(true);
   });
 
   it("falls back safely for unknown models without fabricating curated capabilities", () => {
@@ -138,6 +183,7 @@ describe("virtual-account-models synthesizer", () => {
       ],
     };
 
+    registerVirtualAccountAdapter(stubCliProxyAdapter());
     registerVirtualAccountProviders(
       fakeRegistry as unknown as Parameters<typeof registerVirtualAccountProviders>[0],
       store,
@@ -161,5 +207,34 @@ describe("virtual-account-models synthesizer", () => {
       accounts: [antigravityAccount, antigravityAccount],
     });
     expect(deduped).toHaveLength(2);
+  });
+
+  it("skips registering virtual-account models when the adapter itself is not registered", () => {
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "google-antigravity:via:cliproxy:a8": {
+          type: "api_key",
+          provider: "google-antigravity",
+          key: "router-key", // secret-scan-ok: inert fixture
+          accountKind: "subscription",
+          servedModels: ["gemini-4-neon"],
+          servedKinds: ["chat"],
+          via: {
+            adapter: "cliproxy",
+            connectionProfileId: "cliproxy:default",
+            prefix: "a8",
+            ref: "ref-a8",
+            label: "CLIProxyAPI",
+          },
+        },
+      },
+    };
+    const registerProvider = vi.fn();
+    registerVirtualAccountProviders(
+      { registerProvider, getAll: () => [] } as unknown as Parameters<typeof registerVirtualAccountProviders>[0],
+      store,
+    );
+    expect(registerProvider).not.toHaveBeenCalled();
   });
 });

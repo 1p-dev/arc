@@ -1,11 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import type { AuthProfileStore, VirtualAccountCredential } from "../../agents/auth-profiles/types.js";
 import { type CooldownEvent, setCooldownEventSink } from "../../agents/cooldown/events.js";
+import {
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+  type VirtualAccountAdapter,
+} from "../../agents/providers/virtual-account-adapter.js";
 import { cooldownsHandlers } from "./cooldowns.js";
+import {
+  clearSharedRouterClearApprovalsForTest,
+  issueSharedRouterClearApproval,
+} from "./shared-router-clear-approval.js";
 
 const mocks = vi.hoisted(() => ({
   loadAuthProfileStoreForRuntime: vi.fn<() => AuthProfileStore>(),
-  clearProfileUsageCooldown: vi.fn(async () => {}),
+  clearAuthProfileCooldown: vi.fn(async () => {}),
+  invalidateProviderUsageSummaryCache: vi.fn(),
+  loadProviderUsageSummary: vi.fn(async () => ({ updatedAt: Date.now(), providers: [] })),
+  resolveVirtualAccountUsageAuthForProfile: vi.fn(async () => null as unknown),
 }));
 
 vi.mock("../../agents/auth-profiles/store.js", async (importOriginal) => ({
@@ -15,7 +27,18 @@ vi.mock("../../agents/auth-profiles/store.js", async (importOriginal) => ({
 
 vi.mock("../../agents/auth-profiles/usage.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/auth-profiles/usage.js")>()),
-  clearProfileUsageCooldown: mocks.clearProfileUsageCooldown,
+  clearAuthProfileCooldown: mocks.clearAuthProfileCooldown,
+}));
+
+vi.mock("../../infra/provider-usage.load.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../infra/provider-usage.load.js")>()),
+  invalidateProviderUsageSummaryCache: mocks.invalidateProviderUsageSummaryCache,
+  loadProviderUsageSummary: mocks.loadProviderUsageSummary,
+}));
+
+vi.mock("../../infra/provider-usage.auth.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../infra/provider-usage.auth.js")>()),
+  resolveVirtualAccountUsageAuthForProfile: mocks.resolveVirtualAccountUsageAuthForProfile,
 }));
 
 const FUTURE = Date.now() + 5 * 60 * 60_000;
@@ -40,25 +63,57 @@ function makeStore(usageStats: AuthProfileStore["usageStats"]): AuthProfileStore
 
 type Result = { ok: boolean; payload?: unknown; error?: unknown };
 
-async function invoke(method: "cooldowns.list" | "cooldowns.clear", params: Record<string, unknown>): Promise<Result> {
+async function invoke(
+  method: "cooldowns.list" | "cooldowns.clear",
+  params: Record<string, unknown>,
+  client?: Record<string, unknown> | null,
+): Promise<Result> {
   let result: Result | null = null;
   const respond = (ok: boolean, payload?: unknown, error?: unknown) => {
     result = { ok, payload, error };
   };
   const handler = cooldownsHandlers[method];
-  await handler({ params, respond } as unknown as Parameters<typeof handler>[0]);
+  await handler({ params, client, respond } as unknown as Parameters<typeof handler>[0]);
   if (!result) {
     throw new Error("handler did not respond");
   }
   return result;
 }
 
+function makeOperatorClient() {
+  return {
+    connect: {
+      role: "operator",
+      scopes: ["operator.admin", "operator.write", "operator.read"],
+      client: { id: "player-one-control-ui", mode: "webchat" },
+    },
+  };
+}
+
+function makeLoopbackAgentClient() {
+  return {
+    connect: {
+      role: "operator",
+      scopes: ["operator.admin", "operator.write", "operator.read"],
+      client: { id: "gateway-client", mode: "backend" },
+    },
+  };
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.clearProfileUsageCooldown.mockResolvedValue(undefined);
+  clearVirtualAccountAdaptersForTests();
+  clearSharedRouterClearApprovalsForTest();
+  mocks.clearAuthProfileCooldown.mockResolvedValue(undefined);
+  mocks.loadProviderUsageSummary.mockResolvedValue({ updatedAt: Date.now(), providers: [] });
+  mocks.resolveVirtualAccountUsageAuthForProfile.mockResolvedValue(null);
 });
 
-afterEach(() => setCooldownEventSink(null));
+afterEach(() => {
+  setCooldownEventSink(null);
+  clearVirtualAccountAdaptersForTests();
+  clearSharedRouterClearApprovalsForTest();
+});
 
 describe("cooldowns RPC handlers (per-account)", () => {
   it("cooldowns.list returns active per-account cooldowns, filtering expired", async () => {
@@ -80,6 +135,7 @@ describe("cooldowns RPC handlers (per-account)", () => {
         label: "Work Claude",
         until: FUTURE,
         reason: "weekly-limit",
+        scope: "account",
       },
     ]);
   });
@@ -105,17 +161,73 @@ describe("cooldowns RPC handlers (per-account)", () => {
     expect(cooldowns[1].reason).toBe("weekly-limit");
   });
 
-  it("cooldowns.clear lifts one account by profileId", async () => {
+  it("cooldowns.list distinguishes account-wide cooldowns from model-scoped modelCooldowns", async () => {
+    const t1 = Date.now() + 60_000;
+    const t2 = Date.now() + 120_000;
+    const t3 = Date.now() + 300_000;
+    mocks.loadAuthProfileStoreForRuntime.mockReturnValue(
+      makeStore({
+        "anthropic:default": { cooldownUntil: t1 },
+        "anthropic:work": { disabledUntil: t3, disabledReason: "auth" },
+        "openai:default": {
+          modelCooldowns: {
+            "gpt-5.4": { until: t2, reason: "model_rate_limit" },
+            "claude-opus-5-5": { until: t3, reason: "model_cooldown" },
+          },
+        },
+      }),
+    );
+    const res = await invoke("cooldowns.list", {});
+    expect(res.ok).toBe(true);
+    const { cooldowns } = res.payload as {
+      cooldowns: Array<{
+        profileId: string;
+        until: number;
+        reason: string;
+        scope: "account" | "model";
+        models?: string[];
+      }>;
+    };
+    expect(cooldowns).toEqual([
+      expect.objectContaining({
+        profileId: "anthropic:default",
+        until: t1,
+        reason: "rate-limit",
+        scope: "account",
+      }),
+      expect.objectContaining({
+        profileId: "openai:default",
+        until: t2,
+        reason: "model_rate_limit",
+        scope: "model",
+        models: ["claude-opus-5-5", "gpt-5.4"],
+      }),
+      expect.objectContaining({
+        profileId: "anthropic:work",
+        until: t3,
+        reason: "auth",
+        scope: "account",
+      }),
+    ]);
+    expect(cooldowns[0].models).toBeUndefined();
+    expect(cooldowns[2].models).toBeUndefined();
+  });
+
+  it("cooldowns.clear lifts all Arc pause layers on one account by profileId and invalidates usage cache", async () => {
     mocks.loadAuthProfileStoreForRuntime.mockReturnValue(
       makeStore({ "anthropic:work": { usageCooldownUntil: FUTURE } }),
     );
     const res = await invoke("cooldowns.clear", { profileId: "anthropic:work" });
     expect(res.ok).toBe(true);
-    expect(mocks.clearProfileUsageCooldown).toHaveBeenCalledTimes(1);
-    expect(mocks.clearProfileUsageCooldown).toHaveBeenCalledWith(
+    expect(mocks.clearAuthProfileCooldown).toHaveBeenCalledTimes(1);
+    expect(mocks.clearAuthProfileCooldown).toHaveBeenCalledWith(
       expect.objectContaining({ profileId: "anthropic:work" }),
     );
-    expect((res.payload as { cleared: string[] }).cleared).toEqual(["anthropic:work"]);
+    expect(mocks.invalidateProviderUsageSummaryCache).toHaveBeenCalledWith({ profileId: "anthropic:work" });
+    expect(mocks.loadProviderUsageSummary).toHaveBeenCalledWith(
+      expect.objectContaining({ providers: ["anthropic"], force: true }),
+    );
+    expect(res.payload).toEqual({ ok: true, cleared: ["anthropic:work"] });
   });
 
   it("cooldowns.clear lifts every account of a provider", async () => {
@@ -130,7 +242,88 @@ describe("cooldowns RPC handlers (per-account)", () => {
     expect(res.ok).toBe(true);
     const cleared = (res.payload as { cleared: string[] }).cleared;
     expect(cleared.toSorted()).toEqual(["anthropic:default", "anthropic:work"]);
-    expect(mocks.clearProfileUsageCooldown).toHaveBeenCalledTimes(2);
+    expect(mocks.clearAuthProfileCooldown).toHaveBeenCalledTimes(2);
+  });
+
+  it("cooldowns.clear invokes adapter.clearCooldown for virtual accounts and reports routerHolds when still held", async () => {
+    const virtualCred: VirtualAccountCredential = {
+      type: "api_key",
+      provider: "anthropic",
+      key: "router-client-key", // secret-scan-ok: inert fixture
+      accountKind: "subscription",
+      servedModels: ["claude-opus-5-5"],
+      servedKinds: ["chat"],
+      via: {
+        adapter: "cliproxy",
+        connectionProfileId: "cliproxy:default",
+        prefix: "a1",
+        ref: "idx-a1",
+        label: "CLIProxyAPI",
+      },
+    };
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "anthropic:via:cliproxy:a1": virtualCred,
+      },
+      usageStats: {
+        "anthropic:via:cliproxy:a1": { usageCooldownUntil: FUTURE },
+      },
+    };
+    mocks.loadAuthProfileStoreForRuntime.mockReturnValue(store);
+    mocks.resolveVirtualAccountUsageAuthForProfile.mockResolvedValue({
+      provider: "anthropic",
+      token: "mgmt-secret", // secret-scan-ok: inert fixture
+      profileId: "anthropic:via:cliproxy:a1",
+      virtualAccount: {
+        via: virtualCred.via,
+        connectionProviderId: "cliproxy",
+        baseUrl: "https://shared-router.example.test",
+        routerRoot: "https://shared-router.example.test",
+        upstreamProvider: "anthropic",
+        accountKind: "subscription",
+      },
+    });
+    const clearCooldownSpy = vi.fn(async () => ({
+      cleared: false,
+      routerStillHolding: true,
+      requiresConfirm: true,
+      retryAt: FUTURE,
+      note: "Confirm shared router clear.",
+    }));
+    const stubAdapter: VirtualAccountAdapter = {
+      id: "cliproxy",
+      listAccounts: async () => [],
+      nameAccounts: async () => ({ ok: true, results: [] }),
+      prepareRequest: () => null,
+      fetchAccountUsage: async () => ({ provider: "anthropic", displayName: "Claude", windows: [] }),
+      classifyError: () => ({
+        kind: "upstream_error",
+        retryable: false,
+        reason: "test",
+        trace: { connectionProfileId: "cliproxy:default" },
+      }),
+      connectionHealth: () => ({ healthy: true }),
+      clearCooldown: clearCooldownSpy,
+    };
+    registerVirtualAccountAdapter(stubAdapter);
+
+    const res = await invoke("cooldowns.clear", { profileId: "anthropic:via:cliproxy:a1" }, makeOperatorClient());
+    expect(res.ok).toBe(true);
+    expect(clearCooldownSpy).toHaveBeenCalledTimes(1);
+    expect(res.payload).toEqual({
+      ok: true,
+      cleared: ["anthropic:via:cliproxy:a1"],
+      routerHolds: [
+        {
+          profileId: "anthropic:via:cliproxy:a1",
+          routerStillHolding: true,
+          requiresConfirm: true,
+          retryAt: FUTURE,
+          note: "Confirm shared router clear.",
+        },
+      ],
+    });
   });
 
   it("cooldowns.clear emits a per-account `cleared` event for each cleared account", async () => {
@@ -147,6 +340,212 @@ describe("cooldowns RPC handlers (per-account)", () => {
     const res = await invoke("cooldowns.clear", {});
     expect(res.ok).toBe(false);
     expect(res.error).toBeTruthy();
-    expect(mocks.clearProfileUsageCooldown).not.toHaveBeenCalled();
+    expect(mocks.clearAuthProfileCooldown).not.toHaveBeenCalled();
+  });
+
+  it("ignores agent-supplied confirmSharedRouter over loopback, allows trusted operator or redeemed one-shot approval, and reports missing clearCooldown hook", async () => {
+    const virtualCred: VirtualAccountCredential = {
+      type: "api_key",
+      provider: "anthropic",
+      key: "router-client-key", // secret-scan-ok: inert fixture
+      accountKind: "subscription",
+      servedModels: ["claude-opus-5-5"],
+      servedKinds: ["chat"],
+      via: {
+        adapter: "cliproxy",
+        connectionProfileId: "cliproxy:default",
+        prefix: "a1",
+        ref: "idx-a1",
+        label: "CLIProxyAPI",
+      },
+    };
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: { "anthropic:via:cliproxy:a1": virtualCred },
+      usageStats: { "anthropic:via:cliproxy:a1": { usageCooldownUntil: FUTURE } },
+    };
+    mocks.loadAuthProfileStoreForRuntime.mockReturnValue(store);
+    mocks.resolveVirtualAccountUsageAuthForProfile.mockResolvedValue({
+      provider: "anthropic",
+      token: "mgmt-secret", // secret-scan-ok: inert fixture
+      profileId: "anthropic:via:cliproxy:a1",
+      virtualAccount: {
+        via: virtualCred.via,
+        connectionProviderId: "cliproxy",
+        baseUrl: "https://shared-router.example.test",
+        routerRoot: "https://shared-router.example.test",
+        upstreamProvider: "anthropic",
+        accountKind: "subscription",
+      },
+    });
+    const clearCooldownSpy = vi.fn(async (_conn, _via, options?: { confirmSharedRouter?: boolean }) =>
+      options?.confirmSharedRouter === true
+        ? { cleared: true, routerStillHolding: false }
+        : {
+            cleared: false,
+            routerStillHolding: true,
+            requiresConfirm: true,
+            retryAt: FUTURE,
+            note: "Confirm shared router clear.",
+          },
+    );
+    registerVirtualAccountAdapter({
+      id: "cliproxy",
+      listAccounts: async () => [],
+      nameAccounts: async () => ({ ok: true, results: [] }),
+      prepareRequest: () => null,
+      fetchAccountUsage: async () => ({ provider: "anthropic", displayName: "Claude", windows: [] }),
+      classifyError: () => ({
+        kind: "upstream_error",
+        retryable: false,
+        reason: "test",
+        trace: { connectionProfileId: "cliproxy:default" },
+      }),
+      connectionHealth: () => ({ healthy: true }),
+      clearCooldown: clearCooldownSpy,
+    });
+
+    // 1. Agent/loopback client spoofing confirmSharedRouter=true MUST NOT invoke adapter.clearCooldown at all.
+    const spoofed = await invoke(
+      "cooldowns.clear",
+      { profileId: "anthropic:via:cliproxy:a1", confirmSharedRouter: true },
+      makeLoopbackAgentClient(),
+    );
+    expect(spoofed.ok).toBe(true);
+    expect(clearCooldownSpy).not.toHaveBeenCalled();
+    expect(
+      (spoofed.payload as { routerHolds?: Array<{ requiresConfirm?: boolean }> }).routerHolds?.[0]?.requiresConfirm,
+    ).toBe(true);
+
+    // 2. Genuine operator client with confirmSharedRouter=true SUCCEEDS.
+    const opRes = await invoke(
+      "cooldowns.clear",
+      { profileId: "anthropic:via:cliproxy:a1", confirmSharedRouter: true },
+      makeOperatorClient(),
+    );
+    expect(opRes.ok).toBe(true);
+    expect(clearCooldownSpy).toHaveBeenCalledTimes(1);
+    expect(clearCooldownSpy).toHaveBeenLastCalledWith(expect.anything(), virtualCred.via, {
+      confirmSharedRouter: true,
+    });
+    expect((opRes.payload as { routerHolds?: unknown }).routerHolds).toBeUndefined();
+
+    // 3. Loopback client with a server-issued one-shot approval token SUCCEEDS ONCE, and replay does NOT call adapter.
+    const { token } = issueSharedRouterClearApproval({ profileIds: ["anthropic:via:cliproxy:a1"] });
+    const redeemed = await invoke(
+      "cooldowns.clear",
+      { profileId: "anthropic:via:cliproxy:a1", sharedRouterApprovalToken: token },
+      makeLoopbackAgentClient(),
+    );
+    expect(redeemed.ok).toBe(true);
+    expect(clearCooldownSpy).toHaveBeenCalledTimes(2);
+    expect(clearCooldownSpy).toHaveBeenLastCalledWith(expect.anything(), virtualCred.via, {
+      confirmSharedRouter: true,
+    });
+    expect((redeemed.payload as { routerHolds?: unknown }).routerHolds).toBeUndefined();
+
+    const replayed = await invoke(
+      "cooldowns.clear",
+      { profileId: "anthropic:via:cliproxy:a1", sharedRouterApprovalToken: token },
+      makeLoopbackAgentClient(),
+    );
+    expect(replayed.ok).toBe(true);
+    expect(clearCooldownSpy).toHaveBeenCalledTimes(2);
+    expect(
+      (replayed.payload as { routerHolds?: Array<{ requiresConfirm?: boolean }> }).routerHolds?.[0]?.requiresConfirm,
+    ).toBe(true);
+
+    // 4. Local (127.0.0.1) router: unapproved agent call STILL must NOT call adapter.clearCooldown,
+    // while a direct trusted operator call clears in one step without double-confirming.
+    mocks.resolveVirtualAccountUsageAuthForProfile.mockResolvedValue({
+      provider: "anthropic",
+      token: "mgmt-secret", // secret-scan-ok: inert fixture
+      profileId: "anthropic:via:cliproxy:a1",
+      virtualAccount: {
+        via: virtualCred.via,
+        connectionProviderId: "cliproxy",
+        baseUrl: "http://127.0.0.1:8317",
+        routerRoot: "http://127.0.0.1:8317",
+        upstreamProvider: "anthropic",
+        accountKind: "subscription",
+      },
+    });
+    const localClearSpy = vi.fn(async () => ({ cleared: true, routerStillHolding: false }));
+    clearVirtualAccountAdaptersForTests();
+    registerVirtualAccountAdapter({
+      id: "cliproxy",
+      listAccounts: async () => [],
+      nameAccounts: async () => ({ ok: true, results: [] }),
+      prepareRequest: () => null,
+      fetchAccountUsage: async () => ({ provider: "anthropic", displayName: "Claude", windows: [] }),
+      classifyError: () => ({
+        kind: "upstream_error",
+        retryable: false,
+        reason: "test",
+        trace: { connectionProfileId: "cliproxy:default" },
+      }),
+      connectionHealth: () => ({ healthy: true }),
+      clearCooldown: localClearSpy,
+    });
+
+    const unapprovedLocal = await invoke(
+      "cooldowns.clear",
+      { profileId: "anthropic:via:cliproxy:a1" },
+      makeLoopbackAgentClient(),
+    );
+    expect(unapprovedLocal.ok).toBe(true);
+    expect(localClearSpy).not.toHaveBeenCalled();
+    expect(
+      (unapprovedLocal.payload as { routerHolds?: Array<{ requiresConfirm?: boolean }> }).routerHolds?.[0]
+        ?.requiresConfirm,
+    ).toBe(true);
+
+    // Direct operator call on a local 127.0.0.1 router clears in ONE step (without confirmSharedRouter).
+    const operatorLocal = await invoke(
+      "cooldowns.clear",
+      { profileId: "anthropic:via:cliproxy:a1" },
+      makeOperatorClient(),
+    );
+    expect(operatorLocal.ok).toBe(true);
+    expect(localClearSpy).toHaveBeenCalledTimes(1);
+    expect(localClearSpy).toHaveBeenLastCalledWith(expect.anything(), virtualCred.via, undefined);
+    expect((operatorLocal.payload as { routerHolds?: unknown }).routerHolds).toBeUndefined();
+
+    // Agent with a redeemed one-shot approval token on a local 127.0.0.1 router also succeeds once.
+    const { token: localToken } = issueSharedRouterClearApproval({ profileIds: ["anthropic:via:cliproxy:a1"] });
+    const approvedLocal = await invoke(
+      "cooldowns.clear",
+      { profileId: "anthropic:via:cliproxy:a1", sharedRouterApprovalToken: localToken },
+      makeLoopbackAgentClient(),
+    );
+    expect(approvedLocal.ok).toBe(true);
+    expect(localClearSpy).toHaveBeenCalledTimes(2);
+    expect((approvedLocal.payload as { routerHolds?: unknown }).routerHolds).toBeUndefined();
+
+    // 5. Adapter without clearCooldown hook reports plainly that upstream router state was not checked.
+    clearVirtualAccountAdaptersForTests();
+    registerVirtualAccountAdapter({
+      id: "cliproxy",
+      listAccounts: async () => [],
+      nameAccounts: async () => ({ ok: true, results: [] }),
+      prepareRequest: () => null,
+      fetchAccountUsage: async () => ({ provider: "anthropic", displayName: "Claude", windows: [] }),
+      classifyError: () => ({
+        kind: "upstream_error",
+        retryable: false,
+        reason: "test",
+        trace: { connectionProfileId: "cliproxy:default" },
+      }),
+      connectionHealth: () => ({ healthy: true }),
+    });
+    const noHook = await invoke("cooldowns.clear", { profileId: "anthropic:via:cliproxy:a1" }, makeOperatorClient());
+    expect(noHook.ok).toBe(true);
+    expect((noHook.payload as { routerHolds?: unknown[] }).routerHolds).toEqual([
+      expect.objectContaining({
+        profileId: "anthropic:via:cliproxy:a1",
+        routerStillHolding: false,
+        upstreamNotChecked: true,
+      }),
+    ]);
   });
 });

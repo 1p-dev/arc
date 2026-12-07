@@ -86,6 +86,8 @@ export type EnrichedRouterModel = ModelDefinitionConfig & {
   effortCeiling?: EffortLevel;
   /** True when this router id cannot switch thinking off: `off` leaves its ladder. */
   effortWithoutOff?: boolean;
+  /** Discrete effort levels explicitly declared by the router/channel for this id. */
+  routerEffortLevels?: EffortLevel[];
   /**
    * True when this router id is a variant of its canonical model rather than the model itself (an upstream channel's
    * `-tiered` or `-thinking` id): it keeps the maker's identity for its facts, but never stands in for a pick of the
@@ -143,7 +145,7 @@ export type ProviderEnrichDiscoveredModelsContext = {
   wireBaseUrls?: Partial<Record<ModelApi, string>>;
   routerCapabilities?: RouterCapabilityReport;
   /**
-   * The router's own names for its ids, checked by core (`router-model-names.ts`): each spells the id it names, so it
+   * Optional router-supplied names for discovered ids. A name brings no grades, price or effort.
    * can't pass for another model, and none reads like a key. From the management API when a key is linked, else from
    * the router's Claude-shaped model list (`claude-*` ids only). A name brings no grades, price or effort.
    */

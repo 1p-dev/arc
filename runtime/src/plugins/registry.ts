@@ -126,6 +126,8 @@ export type PluginProviderAttachmentRegistration = {
   attachment: ProviderConnectionAttachment;
   source: string;
   rootDir?: string;
+  /** Manifest origin of the registering plugin. Set from the plugin record, never from the call. */
+  origin?: PluginOrigin;
   /** Registered by a trusted operator extension. Set from the plugin record, never from the call. */
   operatorExtension?: true;
 };
@@ -265,6 +267,12 @@ export type PluginRegistryParams = {
   // When true, skip writing to the global plugin command registry during register().
   // Used by non-activating snapshot loads to avoid leaking commands into the running runtime.
   suppressGlobalCommands?: boolean;
+  /**
+   * Provider ids owned by bundled plugin manifests (`providerId -> bundledPluginId`).
+   * Used to refuse non-operator tenant plugins from squatting bundled provider ids
+   * during scoped loads before the bundled plugin has registered.
+   */
+  bundledProviderOwners?: ReadonlyMap<string, string>;
 };
 
 type PluginTypedHookPolicy = {
@@ -288,6 +296,15 @@ export { createEmptyPluginRegistry } from "./registry-empty.js";
 export function createPluginRegistry(registryParams: PluginRegistryParams) {
   const registry = createEmptyPluginRegistry();
   const coreGatewayMethods = new Set(Object.keys(registryParams.coreGatewayHandlers ?? {}));
+  const bundledProviderOwners = new Map<string, string>();
+  if (registryParams.bundledProviderOwners) {
+    for (const [rawProviderId, ownerPluginId] of registryParams.bundledProviderOwners) {
+      const normalized = normalizeProviderId(rawProviderId);
+      if (normalized && ownerPluginId && !bundledProviderOwners.has(normalized)) {
+        bundledProviderOwners.set(normalized, ownerPluginId);
+      }
+    }
+  }
 
   const pushDiagnostic = (diag: PluginDiagnostic) => {
     registry.diagnostics.push(diag);
@@ -674,6 +691,22 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
       return;
     }
 
+    const bundledOwnerPluginId = bundledProviderOwners.get(normalizedId);
+    if (
+      bundledOwnerPluginId &&
+      record.origin !== "bundled" &&
+      !record.operatorExtension &&
+      !(record.origin === "config" && record.id === bundledOwnerPluginId)
+    ) {
+      pushDiagnostic({
+        level: "error",
+        pluginId: record.id,
+        source: record.source,
+        message: `provider "${id}" is owned by bundled plugin "${bundledOwnerPluginId}" and cannot be registered by ${record.origin} plugin "${record.id}"`,
+      });
+      return;
+    }
+
     const existingIndex = registry.providers.findIndex(
       (entry) => normalizeProviderId(entry.provider.id) === normalizedId,
     );
@@ -733,12 +766,13 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
     }
     const providerId = normalizedAttachment.providerId;
     const normalizedId = normalizeProviderId(providerId);
-    if (!record.operatorExtension) {
+    const isTrustedAttachmentPlugin = record.operatorExtension === true || record.origin === "bundled";
+    if (!isTrustedAttachmentPlugin) {
       pushDiagnostic({
         level: "error",
         pluginId: record.id,
         source: record.source,
-        message: `provider attachment requires a trusted operator extension: ${providerId}`,
+        message: `provider attachment requires a trusted operator extension or bundled plugin: ${providerId}`,
       });
       return;
     }
@@ -747,7 +781,7 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
         level: "error",
         pluginId: record.id,
         source: record.source,
-        message: `operator provider attachment "${providerId}" is not declared in manifest providerAttachments`,
+        message: `${record.operatorExtension ? "operator " : ""}provider attachment "${providerId}" is not declared in manifest providerAttachments`,
       });
       return;
     }
@@ -781,7 +815,8 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
       attachment: normalizedAttachment,
       source: record.source,
       rootDir: record.rootDir,
-      operatorExtension: true,
+      origin: record.origin,
+      ...(record.operatorExtension ? { operatorExtension: true as const } : {}),
     });
   };
 

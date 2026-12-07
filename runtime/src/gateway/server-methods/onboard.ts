@@ -9,15 +9,19 @@ import {
 } from "../../agents/auth-profiles/oauth-connect-last-attempt.js";
 import { recordOAuthConnectResult } from "../../agents/auth-profiles/oauth-connect-trail.js";
 import { handleOnboardOAuthStart } from "../../agents/auth-profiles/oauth-start.js";
-import { checkOnboardStatus, type OnboardStatus } from "../../agents/auth-profiles/onboard-status.js";
+import {
+  checkOnboardStatus,
+  type OnboardAccountTraining,
+  type OnboardStatus,
+} from "../../agents/auth-profiles/onboard-status.js";
 import { listProfilesForProvider } from "../../agents/auth-profiles/profiles.js";
 import { getAuthStoreLoadError, loadAuthProfileStore } from "../../agents/auth-profiles/store.js";
+import { formatVirtualAccountPlanLabel } from "../../agents/auth-profiles/virtual-account-fields.js";
 import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
 import { forgetProviderDiscovery, maybeRefreshProviderDiscovery } from "../../agents/providers/discovery-cache.js";
 import { emitCatalogChanged } from "../../agents/providers/events.js";
 import { recordRemovedPlayerOnePlan } from "../../agents/providers/player-one-plans.js";
 import type { RouterUpstream } from "../../agents/providers/router-provider.types.js";
-import { getRouterUpstreams } from "../../agents/providers/router-upstreams.js";
 import { deleteProvider, getProvider } from "../../agents/providers/store.js";
 import { impliedBilling } from "../../canon/account-kind.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
@@ -33,21 +37,59 @@ import {
   curatedProviderPageLinks,
 } from "../../catalog/curated-models.js";
 import { curatedProviderOffers, routerAccountCatalogueProviderId } from "../../catalog/provider-offers.js";
+import { peekProviderUsageSnapshots } from "../../infra/provider-usage.load.js";
 import { resolveUsageProviderLabel } from "../../infra/provider-usage.shared.js";
 import { resolveProviderDeviceSignInWithPlugin } from "../../plugins/provider-runtime.runtime.js";
 import { resolveProviderUsageMetadataFromManifests } from "../../plugins/providers.js";
 import { afterChatUseMayHaveStarted } from "../player-one-plans-own-account.js";
+import { buildVirtualAccountUpstreams } from "../router-panel/accounts.js";
 import { isCliProxyProviderRecord, isLinkedRouterProvider } from "../router-panel/config.js";
 import { isAuthoritativeRouterOperator } from "../router-panel/rpc.js";
 import { forgetRouterPanelSessions } from "../router-panel/signin.js";
 import { invalidateHelloOnboardingCache } from "../server/ws-connection/hello-onboarding-cache.js";
 import { disconnectGate, lastAccountProvider } from "./disconnect-references.js";
+import { withAccountUses } from "./onboard-account-use.js";
 import { withAgentUse } from "./onboard-agent-use.js";
 import { deviceSignInStarter, readProviderDeviceSignIn, startProviderDeviceSignIn } from "./onboard-device-sign-in.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /** Above this, a status read is worth telling the operator about. */
 const SLOW_STATUS_MS = 500;
+
+/**
+ * The row's training facts (`training`), from its catalogue file's `account.training`, chosen by the account's kind
+ * (Use in Arc plan 02, "Training is chosen by account kind"): an API key reads `apiKey`, a subscription or sign-in
+ * `subscription`. A router copy is a row of its upstream provider, so it reads the upstream's entry for its own kind
+ * (a Pro/Max copy: `subscription`). Every kind is covered (Mai, 7 Dec 2026 06:53): a sign-in held on a computer
+ * (Antigravity on the PC) is the person's own sign-in, so it reads `subscription`; an included account reads the
+ * entry for the credential it holds, `apiKey` for a key and `subscription` for a sign-in or token. Only a kind the file
+ * has no entry for gets none, so the window says "Not known": never a guess.
+ */
+export function trainingOfRow(
+  row: OnboardStatus["providers"][number],
+  account: ReturnType<typeof curatedProviderAccount>,
+): OnboardAccountTraining | undefined {
+  if (row.source !== "profile" || !account?.training) {
+    return undefined;
+  }
+  const signIn = row.type === "oauth" || row.type === "token" || row.type === "machine";
+  const byHeldType = row.type === "api_key" ? "api" : signIn ? "subscription" : undefined;
+  // An included account's kind says who pays, not which terms apply, and a computer's sign-in is the person's own
+  // subscription: both read the entry for the credential they hold.
+  const kind = row.accountKind === "included" || row.type === "machine" ? byHeldType : (row.accountKind ?? byHeldType);
+  const entry =
+    kind === "api" ? account.training.apiKey : kind === "subscription" ? account.training.subscription : undefined;
+  if (!entry) {
+    return undefined;
+  }
+  return {
+    trains: entry.trains,
+    ...(entry.setting ? { setting: entry.setting } : {}),
+    ...(entry.steps && entry.steps.length > 0 ? { steps: [...entry.steps] } : {}),
+    ...(entry.link ? { link: entry.link } : {}),
+    ...(account.termsCheckedAt ? { checkedAt: account.termsCheckedAt } : {}),
+  };
+}
 
 /**
  * Each row with the account notes, the page links, the kinds of model and the
@@ -109,9 +151,11 @@ export function withCatalogueAccounts(status: OnboardStatus): OnboardStatus {
       // never answered is on it, so the panel says so as it does for an "on".
       const onPlanUnlessDeclined =
         account?.planUnlessDeclined === true && row.source === "profile" && row.accountPlanDeclined !== true;
+      const training = trainingOfRow(row, account);
       return {
         ...row,
         ...(account ? { catalogueAccount: account } : {}),
+        ...(training ? { training } : {}),
         ...(links ? { catalogueLinks: links } : {}),
         ...(kinds.length > 0 ? { catalogueKinds: kinds } : {}),
         ...(facts ? { catalogueBilling: facts.billing ?? impliedBilling(facts.account) } : {}),
@@ -135,20 +179,21 @@ export function withUsageMetadata(
   status: OnboardStatus,
   deps: { getUpstreams?: (provider: string) => readonly RouterUpstream[] | undefined } = {},
 ): OnboardStatus {
-  const readUpstreams = deps.getUpstreams ?? getRouterUpstreams;
+  const readUpstreams = deps.getUpstreams ?? buildVirtualAccountUpstreams;
   return {
     ...status,
     providers: status.providers.map((row) => {
       const provider = row.canonicalProvider ?? row.provider;
       const meta = resolveProviderUsageMetadataFromManifests({ provider });
       const usageKind = meta?.usageKind;
-      if (!usageKind) {
+      const isLinkedRouter = meta?.authMode === "router-management" && row.routerKeyLinked === true;
+      if (!usageKind && !isLinkedRouter) {
         return row;
       }
-      if (meta.authMode === "router-management" && !row.routerKeyLinked) {
+      if (meta?.authMode === "router-management" && !row.routerKeyLinked) {
         return row;
       }
-      const rawUpstreams = usageKind === "router-accounts" ? readUpstreams(provider) : undefined;
+      const rawUpstreams = isLinkedRouter ? readUpstreams(provider) : undefined;
       const routerUpstreams =
         rawUpstreams && rawUpstreams.length > 0 && !rawUpstreams.every((u) => u.kind === "included")
           ? rawUpstreams.map(({ id, company, kind, label, plan }) => ({
@@ -161,9 +206,57 @@ export function withUsageMetadata(
           : undefined;
       return {
         ...row,
-        usageKind,
+        ...(usageKind ? { usageKind } : {}),
         usageLabel: resolveUsageProviderLabel(provider),
         ...(routerUpstreams ? { routerUpstreams } : {}),
+      };
+    }),
+  };
+}
+
+/**
+ * Attach any in-memory observed plan tier from `ProviderUsageOrchestrator` onto virtual
+ * account rows that have not yet persisted a `planLabel` in `auth-profiles.json`.
+ * Never starts a network read and never fabricates a tier.
+ */
+export function withVirtualUsagePlans(status: OnboardStatus, snapshots = peekProviderUsageSnapshots()): OnboardStatus {
+  if (snapshots.length === 0) {
+    return status;
+  }
+  const planByProfile = new Map<string, { plan: string; viaRef: string }>();
+  for (const snap of snapshots) {
+    if (!snap.profileId || !snap.plan || !snap.viaRef || snap.stale || snap.error) {
+      continue;
+    }
+    const formatted = formatVirtualAccountPlanLabel(snap.provider, snap.plan);
+    if (formatted) {
+      planByProfile.set(snap.profileId, { plan: formatted, viaRef: snap.viaRef });
+    }
+  }
+  if (planByProfile.size === 0) {
+    return status;
+  }
+  return {
+    ...status,
+    providers: status.providers.map((row) => {
+      if (!row.via || row.accountKind === "api" || row.account?.planLabel) {
+        return row;
+      }
+      const observed = planByProfile.get(row.id);
+      if (!observed || observed.viaRef !== row.via.ref) {
+        return row;
+      }
+      return {
+        ...row,
+        account: {
+          ...(row.account ?? {
+            provider: row.provider,
+            profileSource: "oauth" as const,
+            fetchedAt: 0,
+          }),
+          plan: row.account?.plan ?? observed.plan,
+          planLabel: observed.plan,
+        },
       };
     }),
   };
@@ -517,7 +610,12 @@ export const onboardHandlers: GatewayRequestHandlers = {
           `[onboard.status] slow: ${elapsed}ms hasCredentials=${result?.hasCredentials} sources=${result?.sources?.length ?? 0}`,
         );
       }
-      respond(true, withUsageMetadata(withAgentUse(withLastSignInAttempts(withCatalogueAccounts(result)))));
+      respond(
+        true,
+        withUsageMetadata(
+          withAccountUses(withAgentUse(withLastSignInAttempts(withCatalogueAccounts(withVirtualUsagePlans(result))))),
+        ),
+      );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       context.logGateway.error(`[onboard.status] failed after ${Date.now() - startedAt}ms: ${message}`);

@@ -1,7 +1,6 @@
 import type {
   EnrichedRouterModel,
   ProviderDescribeUpstreamsContext,
-  RouterIdentityHint,
   RouterManagementAccount,
   RouterManagementView,
   RouterModelUpstream,
@@ -10,6 +9,7 @@ import type {
   RouterUpstreamKind,
 } from "player-one/plugin-sdk/router-provider";
 import { cliProxyAccountStatus } from "./account-status.js";
+import type { RouterIdentityHint } from "./router-model-map.js";
 
 /**
  * Upstream channels behind CLIProxyAPI that publish model ids of their own.
@@ -29,7 +29,8 @@ import { cliProxyAccountStatus } from "./account-status.js";
 
 const ANTIGRAVITY: RouterModelUpstream = { kind: "antigravity", label: "Antigravity" };
 
-const CHANNEL_SUFFIX_RE = /^(?<base>.+?)-(?<suffix>high|xhigh|medium|tiered|thinking)$/i;
+const EFFORT_SUFFIX_RE = /^(?<base>.+?)-(?<effort>minimal|low|medium|high|xhigh|max)$/i;
+const VARIANT_SUFFIX_RE = /^(?<base>.+?)-(?<variant>tiered|thinking)$/i;
 
 const MAKER_BY_PREFIX: ReadonlyArray<readonly [prefix: string, maker: string]> = [
   ["claude-", "anthropic"],
@@ -37,39 +38,23 @@ const MAKER_BY_PREFIX: ReadonlyArray<readonly [prefix: string, maker: string]> =
   ["gpt-oss-", "openai"],
 ];
 
-/** Suffixes that top a dynamic ladder; the rest name a variant of their own. */
-const CEILING_SUFFIXES: Readonly<Record<string, NonNullable<EnrichedRouterModel["effortCeiling"]>>> = {
-  high: "high",
-  xhigh: "xhigh",
-};
-
-/**
- * What a ceiling suffix reads as after the maker's name, when a variant needs telling apart from the bare id beside it
- * (`claude-opus-5-5-high` next to `claude-opus-5-5`): the router's own form, "Claude Opus 5.5 (High)".
- */
-const CEILING_NAMES: Readonly<Record<string, string>> = {
-  high: "High",
-  xhigh: "XHigh",
-};
-
-const VARIANT_NAMES: Readonly<Record<string, string>> = {
-  medium: "Medium",
+/** Non-effort variant qualifiers that stay on the display name (`Gemini 3.8 Flash (Tiered)`). */
+const NON_EFFORT_VARIANT_NAMES: Readonly<Record<string, string>> = {
   tiered: "Tiered",
-  thinking: "Thinking",
 };
 
 export type CliProxyChannelReading = {
   upstream: RouterModelUpstream;
-  /** The id without its channel suffix (`claude-opus-5-5` for `claude-opus-5-5-high`). */
+  /** The id without its channel/effort suffix (`claude-opus-5-5` for `claude-opus-5-5-high`). */
   baseId: string;
-  /** For a ceiling suffix, what it reads as after the maker's name (`High`), when the bare id is listed too. */
-  ceilingName?: string;
   /** Which maker row the id stands for, when its prefix names a maker. */
   identityHint?: RouterIdentityHint;
-  /** The level the id's ladder stops at (`-high`, `-xhigh`). */
+  /** The level the id's ladder stops at (`-low`, `-medium`, `-high`, `-xhigh`). */
   effortCeiling?: NonNullable<EnrichedRouterModel["effortCeiling"]>;
-  /** A variant shown after the maker's name, so it never reads as a copy (`Tiered`). */
+  /** A non-effort variant shown after the maker's name (`Tiered`). */
   variantName?: string;
+  /** True when the id names a distinct non-effort variant (`-tiered` or `-thinking`). */
+  isVariant?: boolean;
   /** The channel cannot switch thinking off for this id (Antigravity's Gemini ids take no zero budget). */
   withoutOff?: boolean;
 };
@@ -79,24 +64,33 @@ export function readCliProxyUpstreamChannel(raw: { id: string; ownedBy?: string 
   if (raw.ownedBy?.trim().toLowerCase() !== ANTIGRAVITY.kind) {
     return undefined;
   }
-  const match = CHANNEL_SUFFIX_RE.exec(raw.id.trim());
-  const base = match?.groups?.base;
-  const suffix = match?.groups?.suffix?.toLowerCase();
-  if (!base || !suffix) {
+  let base = raw.id.trim();
+  let effortCeiling: NonNullable<EnrichedRouterModel["effortCeiling"]> | undefined;
+  let variantKey: string | undefined;
+
+  const effortMatch = EFFORT_SUFFIX_RE.exec(base);
+  if (effortMatch?.groups?.base && effortMatch.groups.effort) {
+    base = effortMatch.groups.base;
+    effortCeiling = effortMatch.groups.effort.toLowerCase() as NonNullable<EnrichedRouterModel["effortCeiling"]>;
+  }
+  const variantMatch = VARIANT_SUFFIX_RE.exec(base);
+  if (variantMatch?.groups?.base && variantMatch.groups.variant) {
+    base = variantMatch.groups.base;
+    variantKey = variantMatch.groups.variant.toLowerCase();
+  }
+  if (!effortCeiling && !variantKey) {
     return undefined;
   }
   const lowerBase = base.toLowerCase();
   const maker = MAKER_BY_PREFIX.find(([prefix]) => lowerBase.startsWith(prefix))?.[1];
-  const effortCeiling = CEILING_SUFFIXES[suffix];
-  const variantName = VARIANT_NAMES[suffix];
-  const ceilingName = CEILING_NAMES[suffix];
+  const variantName = variantKey ? NON_EFFORT_VARIANT_NAMES[variantKey] : undefined;
   return {
     upstream: ANTIGRAVITY,
     baseId: base,
-    ...(ceilingName ? { ceilingName } : {}),
     ...(maker ? { identityHint: { baseId: base, makerProvider: maker } } : {}),
     ...(effortCeiling ? { effortCeiling } : {}),
     ...(variantName ? { variantName } : {}),
+    ...(variantKey ? { isVariant: true } : {}),
     ...(maker === "google" ? { withoutOff: true } : {}),
   };
 }

@@ -1,7 +1,15 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import anthropicPlugin from "../../extensions/anthropic/index.js";
+import ollamaPlugin from "../../extensions/ollama/index.js";
+import playerOneModelsPlugin from "../../extensions/player-one-models/index.js";
+import { useBundledProviderPlugins } from "../../test/helpers/bundled-provider-plugins.js";
+import { closeProvidersStore, setProvidersDbPathForTests } from "../agents/providers/store.js";
+import * as routerModule from "../agents/routing/router.js";
+import { flushRouterCaches } from "../agents/routing/router.js";
+import { closeRoutingStore, setRoutingDbPathForTests, writeRoutingTable } from "../agents/routing/store.js";
 import { resolveStoredSubagentCapabilities } from "../agents/subagent-capabilities.js";
 import { addSubagentRunForTests, resetSubagentRegistryForTests } from "../agents/subagent-registry.js";
 import { clearConfigCache } from "../config/config.js";
@@ -16,7 +24,7 @@ import {
 } from "../config/sessions.js";
 import * as sessionsDb from "../config/sessions/sessions-db.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
-import { isCronRunSessionKey } from "../sessions/session-key-utils.js";
+import { isCronRunSessionKey, parseAgentSessionKey } from "../sessions/session-key-utils.js";
 import type { SessionsListParams } from "./protocol/index.js";
 import { clearSessionTranscriptKeyCache, resolveSessionKeyForTranscriptFile } from "./session-transcript-key.js";
 import { resolveGatewaySessionStoreTarget } from "./session-utils.js";
@@ -28,6 +36,16 @@ import {
 } from "./session-utils.js";
 import { SESSIONS_LIST_DEFAULT_LIMIT, SESSIONS_LIST_MAX_LIMIT } from "./sessions-list-paging.js";
 import { resolveSessionKeyFromResolveParams } from "./sessions-resolve.js";
+
+// Stand in bundled catalog-hook plugins through Vitest so background context
+// priming (`resolveContextTokensForModel -> loadModelCatalog`) never triggers a
+// 30+ s synchronous jiti transpile of `extensions/ollama/index.ts`.
+vi.mock("../plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../plugins/providers.runtime.js")>(),
+  ),
+);
+useBundledProviderPlugins([anthropicPlugin, ollamaPlugin, playerOneModelsPlugin]);
 
 /**
  * #727: the gateway session RPCs at scale.
@@ -81,11 +99,12 @@ const SUBAGENT_RUNS = 300;
 
 let tempRoot: string;
 let stateDir: string;
+let sharedDbPath: string;
 let cfg: PlayerOneConfig;
 let previousStateDir: string | undefined;
 
-function storePathFor(agentId: string): string {
-  return path.join(stateDir, "agents", agentId, "sessions", "sessions.json");
+function storePathFor(agentId: string, rootStateDir = stateDir): string {
+  return path.join(rootStateDir, "agents", agentId, "sessions", "sessions.json");
 }
 
 /**
@@ -93,9 +112,9 @@ function storePathFor(agentId: string): string {
  * own one-time migration import it, which is far faster than 10,000 awaited
  * upserts and exercises the real import path.
  */
-function seedStore(): void {
+function seedStore(rootStateDir = stateDir): void {
   for (const [agentIndex, agentId] of AGENTS.entries()) {
-    const dir = path.dirname(storePathFor(agentId));
+    const dir = path.dirname(storePathFor(agentId, rootStateDir));
     fs.mkdirSync(dir, { recursive: true });
     const store: Record<string, SessionEntry> = {};
     for (let i = 0; i < PER_AGENT; i++) {
@@ -139,7 +158,7 @@ function seedStore(): void {
       updatedAt: 1_700_998_000_000,
       spawnedBy: "main",
     } as SessionEntry;
-    fs.writeFileSync(storePathFor(agentId), JSON.stringify(store), "utf8");
+    fs.writeFileSync(storePathFor(agentId, rootStateDir), JSON.stringify(store), "utf8");
   }
 }
 
@@ -172,13 +191,47 @@ async function wholeMapListMs(): Promise<number> {
   });
 }
 
-beforeEach(() => {
+/**
+ * Shared whole-map baseline, measured once per suite on the read-only 10,002-row
+ * fixture. Every ratio test compares against this same replacement baseline;
+ * measuring it repeatedly in five separate tests multiplied whole-store reads
+ * for no extra signal.
+ */
+let cachedWholeMapBaselineMs = 0;
+async function getWholeMapBaselineMs(): Promise<number> {
+  if (cachedWholeMapBaselineMs === 0) {
+    cachedWholeMapBaselineMs = await wholeMapListMs();
+  }
+  return cachedWholeMapBaselineMs;
+}
+
+beforeAll(() => {
   previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
   tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "sessions-rpc-scale-"));
   stateDir = path.join(tempRoot, "state");
   fs.mkdirSync(stateDir, { recursive: true });
+  sharedDbPath = path.join(stateDir, "sessions.db");
   process.env.PLAYER_ONE_STATE_DIR = stateDir;
-  setSessionsDbPathForTests(path.join(stateDir, "sessions.db"));
+  setSessionsDbPathForTests(sharedDbPath);
+  clearConfigCache();
+  seedStore(stateDir);
+  cfg = {
+    session: {
+      mainKey: "main",
+      store: path.join(stateDir, "agents", "{agentId}", "sessions", "sessions.json"),
+    },
+    agents: { list: AGENTS.map((id, i) => ({ id, default: i === 0 })) },
+  } as PlayerOneConfig;
+  // Warm the one-time legacy JSON -> SQLite import once for all read-only cases.
+  for (const agentId of AGENTS) {
+    countSessionEntries(storePathFor(agentId));
+  }
+});
+
+beforeEach(() => {
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  setSessionsDbPathForTests(sharedDbPath);
+  clearConfigCache();
   resetSubagentRegistryForTests();
   // A live gateway's runs registry is not empty, and the per-row registry scans
   // this suite guards against cost `rows x runs`: with no runs they are free and
@@ -202,18 +255,9 @@ beforeEach(() => {
       outcome: { status: "ok" },
     } as Parameters<typeof addSubagentRunForTests>[0]);
   }
-  clearConfigCache();
-  seedStore();
-  cfg = {
-    session: {
-      mainKey: "main",
-      store: path.join(stateDir, "agents", "{agentId}", "sessions", "sessions.json"),
-    },
-    agents: { list: AGENTS.map((id, i) => ({ id, default: i === 0 })) },
-  } as PlayerOneConfig;
 });
 
-afterEach(() => {
+afterAll(() => {
   closeSessionsDb();
   setSessionsDbPathForTests(null);
   if (previousStateDir === undefined) {
@@ -371,7 +415,7 @@ describe(`sessions.list at ${SESSION_COUNT} sessions`, () => {
 
     // Timing half: a ratio against the whole-map read, plus a loose ceiling.
     const median = await medianMs(readPage);
-    const baseline = await wholeMapListMs();
+    const baseline = await getWholeMapBaselineMs();
     expect(median).toBeLessThan(baseline / 5);
     expect(median).toBeLessThan(PAGE_CEILING_MS);
   });
@@ -486,6 +530,121 @@ describe("walking every page costs no more per row than the whole-map read did",
     expect(perChild).not.toHaveBeenCalled();
     perController.mockRestore();
     perChild.mockRestore();
+  });
+
+  test("resolves each agent's default route at most once per listing, not once per row", async () => {
+    const routeSpy = vi.spyOn(routerModule, "resolveRoute");
+    try {
+      const page = await listSessionsPageCooperatively({ cfg, opts: { limit: 500 } });
+      expect(page.sessions).toHaveLength(500);
+      // At most one resolution per distinct agent in the page plus one for `getSessionDefaults(cfg)`.
+      expect(routeSpy.mock.calls.length).toBeLessThanOrEqual(AGENTS.length + 1);
+      // Pin the per-agent cache key: every distinct agent represented on the page must be resolved,
+      // not collapsed onto a single shared cache entry.
+      const resolvedAgentIds = new Set(
+        routeSpy.mock.calls
+          .map(([params]) => params.context.agentId)
+          .filter((id): id is string => typeof id === "string"),
+      );
+      expect(resolvedAgentIds).toEqual(new Set(AGENTS));
+    } finally {
+      routeSpy.mockRestore();
+    }
+  });
+
+  test("caches default routes keyed by agentId so each agent's rows show its own default", async () => {
+    const routingTmp = fs.mkdtempSync(path.join(os.tmpdir(), "sessions-rpc-route-key-"));
+    const routeSpy = vi.spyOn(routerModule, "resolveRoute");
+    try {
+      setRoutingDbPathForTests(path.join(routingTmp, "routing.db"));
+      setProvidersDbPathForTests(path.join(routingTmp, "providers.db"));
+      const expectedModelByAgent: Record<(typeof AGENTS)[number], string> = {
+        main: "echo-32k",
+        codex: "echo-64k",
+        claude: "echo-128k",
+      };
+      writeRoutingTable({
+        rules: [
+          {
+            id: "r-codex",
+            when: [{ provider: "agent", value: "codex" }],
+            use: { models: [`player-one-dev-fake/${expectedModelByAgent.codex}`] },
+          },
+          {
+            id: "r-claude",
+            when: [{ provider: "agent", value: "claude" }],
+            use: { models: [`player-one-dev-fake/${expectedModelByAgent.claude}`] },
+          },
+        ],
+        default: { models: [`player-one-dev-fake/${expectedModelByAgent.main}`] },
+      });
+      flushRouterCaches();
+
+      const page = await listSessionsPageCooperatively({ cfg, opts: { limit: 60 } });
+      expect(page.sessions).toHaveLength(60);
+      expect(routeSpy.mock.calls.length).toBeLessThanOrEqual(AGENTS.length + 1);
+      const resolvedAgentIds = new Set(
+        routeSpy.mock.calls
+          .map(([params]) => params.context.agentId)
+          .filter((id): id is string => typeof id === "string"),
+      );
+      expect(resolvedAgentIds).toEqual(new Set(AGENTS));
+
+      const seenAgents = new Set<string>();
+      for (const row of page.sessions) {
+        const agentId = parseAgentSessionKey(row.key)?.agentId as (typeof AGENTS)[number] | undefined;
+        expect(agentId).toBeDefined();
+        if (!agentId) {
+          throw new Error(`expected agent session key, got ${row.key}`);
+        }
+        seenAgents.add(agentId);
+        expect(row.modelProvider).toBe("player-one-dev-fake");
+        expect(row.model).toBe(expectedModelByAgent[agentId]);
+      }
+      expect(seenAgents).toEqual(new Set(AGENTS));
+    } finally {
+      routeSpy.mockRestore();
+      closeRoutingStore();
+      setRoutingDbPathForTests(null);
+      closeProvidersStore();
+      setProvidersDbPathForTests(null);
+      flushRouterCaches();
+      fs.rmSync(routingTmp, { recursive: true, force: true });
+    }
+  });
+
+  test("picks up a routing change between two listings (no cross-request default model cache)", async () => {
+    const routingTmp = fs.mkdtempSync(path.join(os.tmpdir(), "sessions-rpc-route-fresh-"));
+    try {
+      setRoutingDbPathForTests(path.join(routingTmp, "routing.db"));
+      setProvidersDbPathForTests(path.join(routingTmp, "providers.db"));
+      writeRoutingTable({ default: { models: ["player-one-dev-fake/echo-32k"] } });
+      flushRouterCaches();
+
+      const first = await listSessionsPageCooperatively({ cfg, opts: { limit: 5 } });
+      expect(first.sessions).toHaveLength(5);
+      for (const row of first.sessions) {
+        expect(row.modelProvider).toBe("player-one-dev-fake");
+        expect(row.model).toBe("echo-32k");
+      }
+
+      writeRoutingTable({ default: { models: ["player-one-dev-fake/echo-64k"] } });
+      flushRouterCaches();
+
+      const second = await listSessionsPageCooperatively({ cfg, opts: { limit: 5 } });
+      expect(second.sessions).toHaveLength(5);
+      for (const row of second.sessions) {
+        expect(row.modelProvider).toBe("player-one-dev-fake");
+        expect(row.model).toBe("echo-64k");
+      }
+    } finally {
+      closeRoutingStore();
+      setRoutingDbPathForTests(null);
+      closeProvidersStore();
+      setProvidersDbPathForTests(null);
+      flushRouterCaches();
+      fs.rmSync(routingTmp, { recursive: true, force: true });
+    }
   });
 
   test("a walk of every page yields, so no single stretch blocks the loop", async () => {
@@ -615,7 +774,7 @@ describe(`sessions.resolve at ${SESSION_COUNT} sessions`, () => {
 
     // Timing half: a point query against the whole-map read it replaced.
     const median = await medianMs(resolve);
-    const baseline = await wholeMapListMs();
+    const baseline = await getWholeMapBaselineMs();
     expect(median).toBeLessThan(baseline / 10);
     expect(median).toBeLessThan(POINT_QUERY_CEILING_MS);
   });
@@ -633,7 +792,7 @@ describe(`sessions.resolve at ${SESSION_COUNT} sessions`, () => {
     spy.mockRestore();
 
     const median = await medianMs(resolve);
-    const baseline = await wholeMapListMs();
+    const baseline = await getWholeMapBaselineMs();
     expect(median).toBeLessThan(baseline / 10);
     expect(median).toBeLessThan(POINT_QUERY_CEILING_MS);
   });
@@ -761,7 +920,7 @@ describe("the key point filter", () => {
 
     // Timing half: one keyed lookup against the whole-map read it replaced.
     const median = await medianMs(lookup);
-    const baseline = await wholeMapListMs();
+    const baseline = await getWholeMapBaselineMs();
     expect(median).toBeLessThan(baseline / 10);
     expect(median).toBeLessThan(POINT_QUERY_CEILING_MS);
   });
@@ -803,9 +962,7 @@ describe(`the remaining whole-store callers at ${SESSION_COUNT} sessions`, () =>
    */
   let wholeMapBaselineMs = 0;
   beforeEach(async () => {
-    if (wholeMapBaselineMs === 0) {
-      wholeMapBaselineMs = await wholeMapListMs();
-    }
+    wholeMapBaselineMs = await getWholeMapBaselineMs();
   });
 
   test("the cron reaper selects its expired runs without reading a namespace", async () => {
@@ -899,27 +1056,42 @@ describe(`the remaining whole-store callers at ${SESSION_COUNT} sessions`, () =>
   });
 
   test("a bounded multi-key write touches its keys and leaves the rest alone", async () => {
-    const storePath = storePathFor("main");
-    const before = countSessionEntries(storePath);
+    const isolatedRoot = fs.mkdtempSync(path.join(os.tmpdir(), "sessions-rpc-scale-write-"));
+    const isolatedStateDir = path.join(isolatedRoot, "state");
+    fs.mkdirSync(isolatedStateDir, { recursive: true });
+    const isolatedDbPath = path.join(isolatedStateDir, "sessions.db");
+    try {
+      closeSessionsDb();
+      process.env.PLAYER_ONE_STATE_DIR = isolatedStateDir;
+      setSessionsDbPathForTests(isolatedDbPath);
+      seedStore(isolatedStateDir);
+      const storePath = storePathFor("main", isolatedStateDir);
+      const before = countSessionEntries(storePath);
 
-    const spy = vi.spyOn(sessionsDb, "dbReadAllEntries");
-    await updateSessionStoreKeys({
-      storePath,
-      caller: "test",
-      sessionKeys: ["agent:main:sess-11"],
-      mutate: (store) => {
-        store["agent:main:sess-11"] = {
-          ...store["agent:main:sess-11"],
-          subject: "touched by the bounded writer",
-        } as SessionEntry;
-      },
-    });
-    expect(spy).not.toHaveBeenCalled();
-    spy.mockRestore();
+      const spy = vi.spyOn(sessionsDb, "dbReadAllEntries");
+      await updateSessionStoreKeys({
+        storePath,
+        caller: "test",
+        sessionKeys: ["agent:main:sess-11"],
+        mutate: (store) => {
+          store["agent:main:sess-11"] = {
+            ...store["agent:main:sess-11"],
+            subject: "touched by the bounded writer",
+          } as SessionEntry;
+        },
+      });
+      expect(spy).not.toHaveBeenCalled();
+      spy.mockRestore();
 
-    // The whole point: a bounded map must never reach the whole-map save, which
-    // would have left this store holding one row.
-    expect(countSessionEntries(storePath)).toBe(before);
-    expect(getSessionEntry(storePath, "agent:main:sess-11")?.subject).toBe("touched by the bounded writer");
+      // The whole point: a bounded map must never reach the whole-map save, which
+      // would have left this store holding one row.
+      expect(countSessionEntries(storePath)).toBe(before);
+      expect(getSessionEntry(storePath, "agent:main:sess-11")?.subject).toBe("touched by the bounded writer");
+    } finally {
+      closeSessionsDb();
+      process.env.PLAYER_ONE_STATE_DIR = stateDir;
+      setSessionsDbPathForTests(sharedDbPath);
+      fs.rmSync(isolatedRoot, { recursive: true, force: true });
+    }
   });
 });

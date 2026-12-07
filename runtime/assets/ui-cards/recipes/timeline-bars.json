@@ -1,0 +1,86 @@
+{
+  "name": "timeline-bars",
+  "hint": "schedule bars, milestones: roadmaps, Gantt",
+  "when": "A schedule, roadmap, Gantt or release plan of horizontal time bars across rows, with milestones and an optional today line. Discrete daily slots to view or pick, time-slots; a sequential checklist without dates, progress.",
+  "vary": "Fill: data shaped like the sample (rows: label, sublabel, group, start, end, progress, tone, milestone; milestones: label, at, tone; today, todayLabel, caption); use ISO dates YYYY-MM-DD, or adapt components with unit for numeric offsets; omit unused optional fields.",
+  "title": "Website redesign roadmap",
+  "summary": "4 to 22 May · 2 phases · target launch 22 May",
+  "components": [
+    { "id": "root", "component": "Column", "children": ["timeline"] },
+    {
+      "id": "timeline",
+      "component": "Timeline",
+      "rows": { "path": "/rows" },
+      "milestones": { "path": "/milestones" },
+      "today": { "path": "/today" },
+      "todayLabel": { "path": "/todayLabel" },
+      "caption": { "path": "/caption" }
+    }
+  ],
+  "data": {
+    "rows": [
+      {
+        "label": "Wireframes & user interviews",
+        "sublabel": "Design team",
+        "group": "Discovery & design",
+        "start": "2026-05-04",
+        "end": "2026-05-09",
+        "progress": 1,
+        "tone": "success",
+        "milestone": false
+      },
+      {
+        "label": "Design sign-off",
+        "sublabel": "Product lead",
+        "group": "Discovery & design",
+        "start": "2026-05-10",
+        "tone": "brand",
+        "milestone": true
+      },
+      {
+        "label": "Component library & pages",
+        "sublabel": "Frontend",
+        "group": "Build & launch",
+        "start": "2026-05-11",
+        "end": "2026-05-17",
+        "progress": 0.45,
+        "tone": "info",
+        "milestone": false
+      },
+      {
+        "label": "Content migration & SEO",
+        "sublabel": "Marketing",
+        "group": "Build & launch",
+        "start": "2026-05-13",
+        "end": "2026-05-19",
+        "progress": 0.2,
+        "tone": "warning",
+        "milestone": false
+      },
+      {
+        "label": "QA & accessibility audit",
+        "sublabel": "QA team",
+        "group": "Build & launch",
+        "start": "2026-05-19",
+        "end": "2026-05-21",
+        "tone": "neutral",
+        "milestone": false
+      },
+      {
+        "label": "Production launch",
+        "sublabel": "Release crew",
+        "group": "Build & launch",
+        "start": "2026-05-22",
+        "tone": "success",
+        "milestone": true
+      }
+    ],
+    "milestones": [
+      { "label": "Design lock", "at": "2026-05-10", "tone": "brand" },
+      { "label": "Public launch", "at": "2026-05-22", "tone": "success" }
+    ],
+    "today": "2026-05-11",
+    "todayLabel": "Today",
+    "caption": "Dates in UTC; milestone dates are inclusive."
+  }
+}

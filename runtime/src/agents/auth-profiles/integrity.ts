@@ -1,3 +1,4 @@
+import { ACCOUNT_USE_STORE_KEY_LIST } from "../../canon/account-use.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import type { AuthProfileStore } from "./types.js";
 
@@ -127,16 +128,21 @@ export function reconcileAuthProfileStoreReferences(store: AuthProfileStore): bo
     }
   }
 
-  // And the agent-use switch: an account added again later under the same id starts on its default.
-  if (store.agentUse) {
-    for (const profileId of Object.keys(store.agentUse)) {
+  // And the account-use switches (agent use, Use in Arc, unattended, others): an account added again later under the
+  // same id starts on its default.
+  for (const key of ACCOUNT_USE_STORE_KEY_LIST) {
+    const map = store[key];
+    if (!map) {
+      continue;
+    }
+    for (const profileId of Object.keys(map)) {
       if (!(profileId in store.profiles)) {
-        delete store.agentUse[profileId];
+        delete map[profileId];
         changed = true;
       }
     }
-    if (Object.keys(store.agentUse).length === 0) {
-      store.agentUse = undefined;
+    if (Object.keys(map).length === 0) {
+      store[key] = undefined;
       changed = true;
     }
   }

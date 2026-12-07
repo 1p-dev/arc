@@ -183,4 +183,79 @@ describe("reconcileSessionModelPin", () => {
     expect(entry.providerOverride).toBe("anthropic");
     expect(entry.modelOverride).toBe("claude-opus-5-5");
   });
+
+  it("preserves defaultRoute.primaryProfileId on lazy repin and honours :via: authProfileOverride during evaluation", () => {
+    const entry = makeEntry({
+      providerOverride: "openai",
+      modelOverride: "gpt-5",
+      authProfileOverride: "openai:via:cliproxy:o1",
+      authProfileOverrideSource: "user",
+    });
+    let observedAllowedProfileIds: readonly string[] | undefined;
+    const result = reconcileSessionModelPinDetailed({
+      entry,
+      cfg: {},
+      deps: {
+        evaluate: (query) => {
+          observedAllowedProfileIds = query.allowedProfileIds;
+          return makeVerdict({
+            automatic: false,
+            pickable: false,
+            enabled: false,
+            reason: "disabled_account",
+            explanation: "Account disabled",
+            readyProfiles: [],
+            accounts: [],
+          });
+        },
+        resolveDefaultRoute: () => ({
+          source: "default",
+          primary: { provider: "anthropic", model: "claude-opus-5-5" },
+          primaryProfileId: "anthropic:via:cliproxy:a1",
+          fallbacks: [],
+        }),
+      },
+    });
+    expect(observedAllowedProfileIds).toEqual(["openai:via:cliproxy:o1"]);
+    expect(result.repinned).toBe(true);
+    expect(entry.providerOverride).toBe("anthropic");
+    expect(entry.modelOverride).toBe("claude-opus-5-5@anthropic:via:cliproxy:a1");
+  });
+
+  it("repins once, with the notice, a pin on an account off in Arc (T-1206)", () => {
+    const entry = makeEntry({
+      providerOverride: "openai",
+      modelOverride: "gpt-5",
+      authProfileOverride: "openai:via:cliproxy:o1",
+      authProfileOverrideSource: "user",
+    });
+    const result = reconcileSessionModelPinDetailed({
+      entry,
+      cfg: {},
+      deps: {
+        evaluate: () =>
+          makeVerdict({
+            automatic: false,
+            pickable: false,
+            enabled: false,
+            reason: "not_used_in_arc",
+            explanation: "OpenAI (o1) is not used in Arc. Turn it on in its account window.",
+            readyProfiles: [],
+            accounts: [],
+          }),
+        resolveDefaultRoute: () => ({
+          source: "default",
+          primary: { provider: "anthropic", model: "claude-opus-5-5" },
+          fallbacks: [],
+        }),
+      },
+    });
+    expect(result.repinned).toBe(true);
+    expect(result.repinNotice).toMatchObject({
+      oldModel: "openai/gpt-5",
+      newModel: "anthropic/claude-opus-5-5",
+      reason: "OpenAI (o1) is not used in Arc. Turn it on in its account window.",
+    });
+    expect(entry.providerOverride).toBe("anthropic");
+  });
 });

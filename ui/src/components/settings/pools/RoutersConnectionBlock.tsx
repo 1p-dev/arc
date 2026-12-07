@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { AlertTriangle, Ban, ExternalLink, MapPinOff, RefreshCw, Settings2, WifiOff } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { AlertTriangle, Ban, ExternalLink, Info, MapPinOff, RefreshCw, Settings2, WifiOff } from "lucide-react";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { Button } from "@/components/ui/button";
 import { useGateway } from "@/gateway/hooks";
@@ -11,7 +11,8 @@ import {
   type RouterPanelStatus,
 } from "@/gateway/routerPanelApi";
 import { routerLocationLabel } from "@/lib/accountPoolDisplay";
-import { availabilityToneClasses } from "@/lib/modelAvailability";
+import { availabilityToneClasses, UNAVAILABLE_CONFIG_ROW_CLASSES } from "@/lib/modelAvailability";
+import { extractHeldRouterAccounts } from "@/lib/routerHeldAccounts";
 import { cn } from "@/lib/utils";
 
 export type RouterConnectionCardItem = {
@@ -21,6 +22,7 @@ export type RouterConnectionCardItem = {
   baseUrl?: string;
   syncedCount: number;
   needsAddress?: boolean;
+  notUsedInArc?: boolean;
   providerSwitchedOff?: boolean;
   operatorDisabled?: boolean;
   unreachable?: boolean;
@@ -40,6 +42,16 @@ function RouterCard({
 }) {
   const gw = useGateway();
   const [panelStatus, setPanelStatus] = useState<RouterPanelStatus | null>(null);
+  const [statusTick, setStatusTick] = useState(0);
+  const wasSyncingRef = useRef(Boolean(router.syncing));
+
+  useEffect(() => {
+    const isSyncing = Boolean(router.syncing);
+    if (wasSyncingRef.current && !isSyncing) {
+      setStatusTick((n) => n + 1);
+    }
+    wasSyncingRef.current = isSyncing;
+  }, [router.syncing]);
 
   useEffect(() => {
     let active = true;
@@ -54,7 +66,7 @@ function RouterCard({
     return () => {
       active = false;
     };
-  }, [gw, router.provider]);
+  }, [gw, router.provider, statusTick]);
 
   const directManagementHref = isRouterManagementLink(panelStatus?.links?.management, "")
     ? panelStatus?.links?.management
@@ -63,6 +75,7 @@ function RouterCard({
   const keyRejected = panelStatus?.reason === "management_key_invalid";
   const locationLabel = routerLocationLabel(router.baseUrl);
   const syncedText = `${router.syncedCount} ${router.syncedCount === 1 ? "synced account" : "synced accounts"}`;
+  const heldAccounts = extractHeldRouterAccounts(panelStatus);
 
   let statusChip: React.ReactNode = null;
   if (router.needsAddress) {
@@ -101,6 +114,20 @@ function RouterCard({
         Unreachable
       </span>
     );
+  } else if (router.notUsedInArc) {
+    statusChip = (
+      <span
+        data-router-status="not-used-in-arc"
+        data-not-used-in-arc={router.id}
+        className={cn(
+          "inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-medium",
+          availabilityToneClasses("intent"),
+        )}
+      >
+        <Ban className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        Not used in Arc
+      </span>
+    );
   } else if (router.providerSwitchedOff || router.operatorDisabled) {
     statusChip = (
       <span
@@ -119,74 +146,102 @@ function RouterCard({
   return (
     <div
       data-router-connection-card={router.id}
-      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-card px-4 py-3 shadow-surface"
+      className={cn(
+        "rounded-2xl bg-card px-4 py-3 shadow-surface",
+        router.notUsedInArc && UNAVAILABLE_CONFIG_ROW_CLASSES,
+      )}
     >
-      <div className="flex min-w-0 items-center gap-3">
-        <ProviderLogo providerId={router.provider} name={router.name} className="h-6 w-6 shrink-0 rounded" />
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="truncate text-sm font-medium text-foreground">{router.name}</span>
-            {statusChip}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <ProviderLogo providerId={router.provider} name={router.name} className="h-6 w-6 shrink-0 rounded" />
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="truncate text-sm font-medium text-foreground">{router.name}</span>
+              {statusChip}
+            </div>
+            <p className="truncate text-xs text-muted-foreground">
+              {locationLabel} · {syncedText}
+              {heldAccounts.length > 0 ? ` · ${heldAccounts.length} held by direct sign-in` : ""}
+              {router.unpinnedPoolOn === false ? " · Unpinned pool off" : ""}
+            </p>
           </div>
-          <p className="truncate text-xs text-muted-foreground">
-            {locationLabel} · {syncedText}
-            {router.unpinnedPoolOn === false ? " · Unpinned pool off" : ""}
-          </p>
         </div>
-      </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        {managementHref && !router.needsAddress ? (
-          <Button
-            asChild
-            variant="outline"
-            size="sm"
-            className="h-8 gap-1.5 rounded-full px-3 text-xs [@media(pointer:coarse)]:min-h-10"
-          >
-            <a href={managementHref} target="_blank" rel="noopener noreferrer" data-router-open-management={router.provider}>
-              <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              Open Management
-            </a>
-          </Button>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-2">
+          {managementHref && !router.needsAddress ? (
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              className="h-8 gap-1.5 rounded-full px-3 text-xs [@media(pointer:coarse)]:min-h-10"
+            >
+              <a href={managementHref} target="_blank" rel="noopener noreferrer" data-router-open-management={router.provider}>
+                <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                Open Management
+              </a>
+            </Button>
+          ) : null}
 
-        {!router.needsAddress && !router.providerSwitchedOff ? (
+          {!router.needsAddress && !router.providerSwitchedOff ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={router.syncing}
+              onClick={onSync}
+              data-router-refresh={router.provider}
+              className="h-8 gap-1.5 rounded-full px-3 text-xs [@media(pointer:coarse)]:min-h-10"
+            >
+              <RefreshCw
+                className={cn("h-3.5 w-3.5 shrink-0", router.syncing && "animate-spin")}
+                aria-hidden="true"
+              />
+              {router.syncing ? "Syncing…" : "Sync"}
+            </Button>
+          ) : null}
+
           <Button
             type="button"
             variant="outline"
             size="sm"
-            disabled={router.syncing}
-            onClick={onSync}
-            data-router-refresh={router.provider}
+            onClick={onOpenSettings}
+            data-router-settings={router.id}
+            aria-label={`${router.name}: details`}
             className="h-8 gap-1.5 rounded-full px-3 text-xs [@media(pointer:coarse)]:min-h-10"
           >
-            <RefreshCw
-              className={cn("h-3.5 w-3.5 shrink-0", router.syncing && "animate-spin")}
-              aria-hidden="true"
-            />
-            {router.syncing ? "Syncing…" : "Sync"}
+            <Settings2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            Settings
           </Button>
-        ) : null}
-
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={onOpenSettings}
-          data-router-settings={router.id}
-          aria-label={`${router.name}: details`}
-          className="h-8 gap-1.5 rounded-full px-3 text-xs [@media(pointer:coarse)]:min-h-10"
-        >
-          <Settings2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          Settings
-        </Button>
+        </div>
       </div>
+
+      {heldAccounts.length > 0 ? (
+        <ul
+          className="mt-2.5 space-y-1.5 border-t border-border/60 pt-2.5"
+          aria-label="Router accounts held by a direct sign-in"
+          data-router-held-accounts={router.provider}
+        >
+          {heldAccounts.map((item) => (
+            <li
+              key={item.key}
+              data-router-held-account
+              className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs"
+            >
+              <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                <Info className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--status-warn))]" aria-hidden="true" />
+                <span>{item.displayName}</span>
+              </span>
+              <span className="text-muted-foreground">{item.statusText}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </div>
   );
 }
 
 /**
- * Compact Routers connection section shown at the bottom of Admin > Accounts & Pools.
+ * Compact Routers connection section shown at the top of Admin > Accounts & Pools.
  */
 export function RoutersConnectionBlock({
   routers,
@@ -200,13 +255,13 @@ export function RoutersConnectionBlock({
   if (routers.length === 0) return null;
 
   return (
-    <section aria-labelledby="accounts-routers-heading" className="space-y-2.5 pt-2" data-routers-section>
+    <section aria-labelledby="accounts-routers-heading" className="space-y-2.5 pb-1" data-routers-section>
       <div className="flex items-baseline justify-between gap-2">
         <h3 id="accounts-routers-heading" className="text-sm font-semibold text-foreground">
           Routers
         </h3>
         <span className="text-xs text-muted-foreground">
-          Accounts behind a router appear in the list above
+          Accounts behind a router appear in the list below
         </span>
       </div>
       <div className="space-y-2">

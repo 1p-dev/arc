@@ -369,4 +369,38 @@ describe("completeSimpleText", () => {
     expect(markProfileProbeFloor.mock.calls[0]?.[0]).toMatchObject({ profileId: "anthropic:acct-a" });
     expect(noteGenuineProviderRateLimitAsync).toHaveBeenCalledTimes(1);
   });
+
+  it("threads poolId into resolveModelForJob and getApiKeyForModel alongside allowedProfiles", async () => {
+    resolveModelForJob.mockReturnValue({
+      ref: { provider: "anthropic", model: "claude-haiku-4-5" },
+      profileId: "anthropic:via:cliproxy:b1",
+      allowedProfileIds: ["anthropic:via:cliproxy:b1"],
+    });
+    resolveModelAsync.mockResolvedValue({ model: ANTHROPIC_ROW });
+
+    const text = await completeSimpleText({
+      message: "summarize",
+      cfg: {},
+      agentId: "main",
+      need: "fast",
+      poolId: "pool-client-b",
+      maxTokens: 128,
+      timeoutMs: 1000,
+      logLabel: "helper-test",
+    });
+
+    expect(text).toBe("ranked");
+    expect(resolveModelForJob).toHaveBeenCalledWith(
+      expect.objectContaining({
+        need: "fast",
+        poolId: "pool-client-b",
+      }),
+    );
+    expect(getApiKeyForModel).toHaveBeenCalledWith(
+      expect.objectContaining({
+        poolId: "pool-client-b",
+        allowedProfiles: ["anthropic:via:cliproxy:b1"],
+      }),
+    );
+  });
 });

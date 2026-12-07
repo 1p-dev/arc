@@ -1,6 +1,7 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context, Model } from "@earendil-works/pi-ai";
 import { describe, expect, it, vi } from "vitest";
+import openaiCodexPlugin from "../../../extensions/openai-codex/index.js";
 import openaiPlugin from "../../../extensions/openai/index.js";
 import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
 import { runExtraParamsCase } from "./extra-params.test-support.js";
@@ -17,7 +18,7 @@ vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
     await importOriginal<typeof import("../../plugins/providers.runtime.js")>(),
   ),
 );
-useBundledProviderPlugins([openaiPlugin]);
+useBundledProviderPlugins([openaiPlugin, openaiCodexPlugin]);
 
 function codexModel(id = "gpt-6.2-sol"): Model<"openai-codex-responses"> {
   return {

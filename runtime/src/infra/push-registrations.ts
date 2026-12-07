@@ -3,6 +3,7 @@ import path from "node:path";
 import { resolveGlobalMap } from "../shared/global-singleton.js";
 import { createAsyncLock, readJsonFile, resolvePairingPaths, writeJsonAtomic } from "./pairing-files.js";
 import { isPushAppId, isPushKind, type PushAppId, type PushKind } from "./push-apps.js";
+import { removeVoipTokensForDevices, removeVoipTokensOfOtherUsers } from "./push-voip-tokens.js";
 
 /**
  * The phone apps' notification tokens, one file beside the pairing records.
@@ -344,6 +345,40 @@ export async function registerPushToken(params: RegisterPushTokenParams): Promis
 }
 
 /**
+ * Set the preview choice of a device's own APNs registrations for one app, as
+ * its VoIP token was just registered with (`push-voip-tokens.ts`): an iPhone
+ * has one preview choice, whichever of its two tokens said it last. Returns
+ * how many rows changed. An FCM row is never touched: an Android phone has no
+ * VoIP token.
+ */
+export async function setApnsPreviewForDevice(params: {
+  deviceId: string;
+  appId: PushAppId;
+  preview: boolean;
+  baseDir?: string;
+}): Promise<number> {
+  const deviceId = params.deviceId.trim();
+  return await withLock(async () => {
+    const store = await loadPushStore(params.baseDir);
+    let changed = 0;
+    const next = store.registrations.map((row) => {
+      if (row.deviceId !== deviceId || row.appId !== params.appId || row.kind === "fcm") {
+        return row;
+      }
+      if (row.preview === params.preview) {
+        return row;
+      }
+      changed += 1;
+      return { ...row, preview: params.preview };
+    });
+    if (changed > 0) {
+      await persistPushStore({ ...store, registrations: next }, params.baseDir);
+    }
+    return changed;
+  });
+}
+
+/**
  * Drop one device's own token, a phone's or a Live Activity's. False for a
  * token the device does not hold, so one phone cannot switch off another's
  * notifications by naming its token.
@@ -366,7 +401,10 @@ export async function unregisterPushToken(params: {
   });
 }
 
-/** Every removal path for a paired device owes the store this call. Returns how many phone tokens went. */
+/**
+ * Every removal path for a paired device owes the store this call. Returns how
+ * many phone tokens went. Live Activities and VoIP tokens (`push-voip-tokens.ts`) go with them.
+ */
 export async function removePushRegistrationsForDevices(
   deviceIds: Iterable<string>,
   baseDir?: string,
@@ -375,16 +413,27 @@ export async function removePushRegistrationsForDevices(
   if (gone.size === 0) {
     return 0;
   }
-  return await withLock(async () => {
-    const store = await loadPushStore(baseDir);
-    const kept = store.registrations.filter((row) => !gone.has(row.deviceId));
-    const liveActivities = keepActivities(store.liveActivities, { deviceIds: gone });
-    const removed = store.registrations.length - kept.length;
-    if (removed > 0 || liveActivities.length !== store.liveActivities.length) {
-      await persistPushStore({ registrations: kept, liveActivities }, baseDir);
-    }
-    return removed;
-  });
+  // Both files, each whatever the other does: a failure on one must not leave the other's tokens behind.
+  const [voip, own] = await Promise.allSettled([
+    removeVoipTokensForDevices(gone, baseDir),
+    withLock(async () => {
+      const store = await loadPushStore(baseDir);
+      const kept = store.registrations.filter((row) => !gone.has(row.deviceId));
+      const liveActivities = keepActivities(store.liveActivities, { deviceIds: gone });
+      const removed = store.registrations.length - kept.length;
+      if (removed > 0 || liveActivities.length !== store.liveActivities.length) {
+        await persistPushStore({ registrations: kept, liveActivities }, baseDir);
+      }
+      return removed;
+    }),
+  ]);
+  if (own.status === "rejected") {
+    throw own.reason;
+  }
+  if (voip.status === "rejected") {
+    throw voip.reason;
+  }
+  return own.value;
 }
 
 /**
@@ -397,19 +446,29 @@ export async function removePushRegistrationsOfOtherUsers(params: {
   baseDir?: string;
 }): Promise<number> {
   const deviceId = params.deviceId.trim();
-  return await withLock(async () => {
-    const store = await loadPushStore(params.baseDir);
-    const kept = store.registrations.filter((row) => row.deviceId !== deviceId || row.userId === params.userId);
-    const liveActivities = store.liveActivities.filter((row) => {
-      const record = row && typeof row === "object" ? (row as Record<string, unknown>) : {};
-      return record.deviceId !== deviceId || record.userId === params.userId;
-    });
-    const removed = store.registrations.length - kept.length;
-    if (removed > 0 || liveActivities.length !== store.liveActivities.length) {
-      await persistPushStore({ registrations: kept, liveActivities }, params.baseDir);
-    }
-    return removed;
-  });
+  const [voip, own] = await Promise.allSettled([
+    removeVoipTokensOfOtherUsers(params),
+    withLock(async () => {
+      const store = await loadPushStore(params.baseDir);
+      const kept = store.registrations.filter((row) => row.deviceId !== deviceId || row.userId === params.userId);
+      const liveActivities = store.liveActivities.filter((row) => {
+        const record = row && typeof row === "object" ? (row as Record<string, unknown>) : {};
+        return record.deviceId !== deviceId || record.userId === params.userId;
+      });
+      const removed = store.registrations.length - kept.length;
+      if (removed > 0 || liveActivities.length !== store.liveActivities.length) {
+        await persistPushStore({ registrations: kept, liveActivities }, params.baseDir);
+      }
+      return removed;
+    }),
+  ]);
+  if (own.status === "rejected") {
+    throw own.reason;
+  }
+  if (voip.status === "rejected") {
+    throw voip.reason;
+  }
+  return own.value;
 }
 
 /**

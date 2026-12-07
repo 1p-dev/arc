@@ -7,15 +7,16 @@
  * inputs (recommend.ts).
  */
 
+import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { judge } from "../../judge/service.js";
 import { accountKindServed } from "../model-billing.js";
 import { modelKey } from "../model-key.js";
 import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { autoProvidersInRoutingOrder, type ResolvedRoute } from "../routing/router.js";
-import { readOperatorIgnoredModelKeys, readRoutingTable } from "../routing/store.js";
+import { readOperatorIgnoredModelKeys, readRoutingTable, readUnavailableModelKeys } from "../routing/store.js";
 import { accountsText, modelNamer, routingText } from "./blocks.js";
-import { type AutoModelChoice, autoModelChoices } from "./candidates.js";
+import { type AutoModelChoice, autoModelChoices, autoModelRowsForProvider } from "./candidates.js";
 import { type AutoChooseParams, type AutoModelOutcome, type AutoWorkChoice, chooseAutoModel } from "./choose.js";
 import { autoWorkRoutes } from "./work-routes.js";
 
@@ -40,6 +41,7 @@ export function autoModelInputs(params: {
 }): AutoModelInputs {
   const table = readRoutingTable();
   const ignored = readOperatorIgnoredModelKeys();
+  const unavailable = readUnavailableModelKeys();
   const poolScope =
     params.poolId || params.agentId || params.projectId
       ? {
@@ -49,12 +51,16 @@ export function autoModelInputs(params: {
         }
       : undefined;
   const auto = autoProvidersInRoutingOrder(params.cfg, poolScope);
+  const only = params.narrowTo && params.narrowTo.length > 0 ? new Set(params.narrowTo) : undefined;
   const choices = autoModelChoices({
     providers: auto.providers,
     routable: auto.routable,
+    readyProfiles: auto.readyProfiles,
     ignored,
-    ...(params.narrowTo && params.narrowTo.length > 0 ? { only: new Set(params.narrowTo) } : {}),
+    unavailable,
+    ...(only ? { only } : {}),
     kindOf: accountKindServed,
+    rowsOf: (provider) => autoModelRowsForProvider(provider, ...(only ? [{ only }] : [])),
   });
   const note = table.autoNote?.trim();
   return {
@@ -65,6 +71,8 @@ export function autoModelInputs(params: {
       ignored,
       nameOf: modelNamer(choices),
       ...(params.matchedRuleId ? { matchedRuleId: params.matchedRuleId } : {}),
+      ...(auto.pool ? { poolName: auto.pool.name } : {}),
+      ...(auto.effectiveProviderOrder ? { providerOrder: auto.effectiveProviderOrder } : {}),
     }),
     ...(note ? { note } : {}),
   };
@@ -74,12 +82,34 @@ export function autoModelInputs(params: {
  * A route's chain entry (`provider/model`, as the router answers it, an account on it left off: Auto pins a model)
  * as a row, or undefined for one it cannot read.
  */
-function parseRouteRef(ref: string): { provider: string; model: string } | undefined {
-  const bare = splitTrailingAuthProfile(ref).model;
+function parseRouteRef(ref: string): { provider: string; model: string; profileId?: string } | undefined {
+  const { ref: withoutThinking } = splitTrailingThinkingLevel(ref.trim());
+  const { model: bare, profile } = splitTrailingAuthProfile(withoutThinking);
   const slash = bare.indexOf("/");
-  return slash > 0 && slash < bare.length - 1
-    ? { provider: bare.slice(0, slash), model: bare.slice(slash + 1) }
-    : undefined;
+  if (slash <= 0 || slash >= bare.length - 1) {
+    return undefined;
+  }
+  const profileId = profile?.trim() || undefined;
+  return {
+    provider: bare.slice(0, slash),
+    model: bare.slice(slash + 1),
+    ...(profileId ? { profileId } : {}),
+  };
+}
+
+function profilesFromChoices(choices: readonly AutoModelChoice[]): Record<string, string> | undefined {
+  const out: Record<string, string> = {};
+  for (const choice of choices) {
+    for (const row of choice.rows) {
+      if (row.profileId) {
+        const key = modelKey(row.provider, row.id);
+        if (!out[key]) {
+          out[key] = row.profileId;
+        }
+      }
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 /**
@@ -107,6 +137,7 @@ export function autoWorkChoices(params: {
     return [];
   }
   const ignored = readOperatorIgnoredModelKeys();
+  const unavailable = readUnavailableModelKeys();
   const poolScope =
     params.poolId || params.agentId || params.projectId
       ? {
@@ -115,34 +146,68 @@ export function autoWorkChoices(params: {
           ...(params.projectId ? { projectId: params.projectId } : {}),
         }
       : undefined;
-  const { providers, routable } = autoProvidersInRoutingOrder(params.cfg, poolScope);
-  const every = autoModelChoices({ providers, routable, ignored, kindOf: accountKindServed });
+  const { providers, routable, readyProfiles } = autoProvidersInRoutingOrder(params.cfg, poolScope);
+  const every = autoModelChoices({
+    providers,
+    routable,
+    readyProfiles,
+    ignored,
+    unavailable,
+    kindOf: accountKindServed,
+    rowsOf: (provider) => autoModelRowsForProvider(provider),
+  });
   return routes.flatMap(({ scope, ruleId, route }): AutoWorkChoice[] => {
     if (route.autoPick) {
-      const among =
-        route.autoPick.models.length > 0
-          ? autoModelChoices({
-              providers,
-              routable,
-              ignored,
-              kindOf: accountKindServed,
-              only: new Set(route.autoPick.models),
-            })
-          : every;
+      const only = route.autoPick.models.length > 0 ? new Set(route.autoPick.models) : undefined;
+      const among = only
+        ? autoModelChoices({
+            providers,
+            routable,
+            readyProfiles,
+            ignored,
+            unavailable,
+            kindOf: accountKindServed,
+            only,
+            rowsOf: (provider) => autoModelRowsForProvider(provider, { only }),
+          })
+        : every;
+      const profiles = profilesFromChoices(among);
       return among.length > 0
-        ? [{ scope, ruleId, serve: { among, ...(route.thinking ? { thinking: route.thinking } : {}) } }]
+        ? [
+            {
+              scope,
+              ruleId,
+              serve: {
+                among,
+                ...(route.thinking ? { thinking: route.thinking } : {}),
+                ...(profiles ? { profiles } : {}),
+              },
+            },
+          ]
         : [];
     }
     // Auto pins only what the rule lets run by itself: a route's first model the operator wrote on purpose, but
     // blocked or on a kept-out account, is passed over for the route's next model the rule lets run, and a route
     // with none is not offered.
-    const pinned = [modelKey(route.primary.provider, route.primary.model), ...route.fallbacks]
+    const primaryKey = modelKey(route.primary.provider, route.primary.model);
+    const primaryEntry = route.primaryProfileId ? `${primaryKey}@${route.primaryProfileId}` : primaryKey;
+    const pinned = [primaryEntry, ...route.fallbacks]
       .map((ref) => parseRouteRef(ref))
-      .find((ref) => ref !== undefined && !ignored.has(modelKey(ref.provider, ref.model)) && routable(ref));
+      .find(
+        (ref) =>
+          ref !== undefined &&
+          !ignored.has(modelKey(ref.provider, ref.model)) &&
+          !unavailable.has(modelKey(ref.provider, ref.model)) &&
+          routable({
+            provider: ref.provider,
+            model: ref.model,
+            ...(ref.profileId ? { allowedProfileIds: [ref.profileId] } : {}),
+          }),
+      );
     if (!pinned) {
       return [];
     }
-    const { provider, model } = pinned;
+    const { provider, model, profileId } = pinned;
     const thinking = route.thinking?.[modelKey(provider, model)];
     const effort = every.find((choice) =>
       choice.rows.some((row) => row.provider === provider && row.id === model),
@@ -151,7 +216,15 @@ export function autoWorkChoices(params: {
       {
         scope,
         ruleId,
-        serve: { pin: { provider, model, ...(thinking ? { thinking } : {}), ...(effort ? { effort } : {}) } },
+        serve: {
+          pin: {
+            provider,
+            model,
+            ...(profileId ? { profileId } : {}),
+            ...(thinking ? { thinking } : {}),
+            ...(effort ? { effort } : {}),
+          },
+        },
       },
     ];
   });
@@ -185,12 +258,14 @@ export async function runAutoModel(params: {
     ...(params.agentId ? { agentId: params.agentId } : {}),
     ...(params.projectId ? { projectId: params.projectId } : {}),
   });
+  const routeProfiles = profilesFromChoices(inputs.choices);
   return chooseAutoModel(
     {
       prompt: params.prompt,
       ...inputs,
       ...(params.workRoutes && params.workRoutes.length > 0 ? { workRoutes: params.workRoutes } : {}),
       ...(params.routeThinking ? { routeThinking: params.routeThinking } : {}),
+      ...(routeProfiles ? { routeProfiles } : {}),
       ...(params.effortBaseline ? { effortBaseline: params.effortBaseline } : {}),
       cfg: params.cfg,
       ...(params.agentDir ? { agentDir: params.agentDir } : {}),

@@ -14,6 +14,9 @@ export default definePluginEntry({
       id: GOOGLE_ANTIGRAVITY_PROVIDER,
       label: "Google Antigravity",
       auth: [],
+      capabilities: {
+        transientPlanProfile: true,
+      },
       agentUseSwitch: harnessSignIn.agentUseSwitch,
       harnessSignIn,
     });

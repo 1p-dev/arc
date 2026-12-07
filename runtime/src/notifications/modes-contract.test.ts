@@ -6,11 +6,13 @@ import {
   buildStartingModesSeed,
   DEFAULT_ONE_AFTER_ANOTHER_WAIT_MS,
   evaluateModeWarnings,
+  isPreRingStockSleepRouting,
   isValidModeChannelRef,
   MODE_ROW_REF_MAX_LENGTH,
   normalizeModeChannelRef,
   parseModeChannelRef,
   resolveModeChannelRefs,
+  STOCK_SLEEP_ROUTING,
   validateModeRoutingTable,
   type ModeResolvableCardRow,
 } from "./modes-contract.js";
@@ -303,10 +305,53 @@ describe("starting set and real operator.json day-one parity", () => {
       low: { channels: [], strategy: "all-at-once" },
     });
     expect(freshSeed[4]?.routing).toEqual({
-      urgent: { channels: ["push", "telegram"], strategy: "all-at-once" },
+      urgent: { channels: ["push", "telegram"], strategy: "all-at-once", ring: false },
       normal: { channels: [], strategy: "all-at-once" },
       low: { channels: [], strategy: "all-at-once" },
     });
+    expect(freshSeed[4]?.routing).toEqual(STOCK_SLEEP_ROUTING);
+  });
+
+  it("validates optional ring boolean on level rules and matches only untouched pre-ring stock Sleep", () => {
+    const valid = validateModeRoutingTable({
+      urgent: { channels: ["push", "telegram"], strategy: "all-at-once", ring: false },
+      normal: { channels: [], strategy: "all-at-once" },
+      low: { channels: [], strategy: "all-at-once" },
+    });
+    expect(valid.ok).toBe(true);
+    if (valid.ok) {
+      expect(valid.routing.urgent.ring).toBe(false);
+    }
+
+    const invalid = validateModeRoutingTable({
+      urgent: { channels: ["push"], strategy: "all-at-once", ring: "no" },
+      normal: { channels: [], strategy: "all-at-once" },
+      low: { channels: [], strategy: "all-at-once" },
+    });
+    expect(invalid.ok).toBe(false);
+
+    expect(
+      isPreRingStockSleepRouting({
+        urgent: { channels: ["push", "telegram"], strategy: "all-at-once" },
+        normal: { channels: [], strategy: "all-at-once" },
+        low: { channels: [], strategy: "all-at-once" },
+      }),
+    ).toBe(true);
+    expect(isPreRingStockSleepRouting(STOCK_SLEEP_ROUTING)).toBe(false);
+    expect(
+      isPreRingStockSleepRouting({
+        urgent: { channels: ["push", "telegram"], strategy: "all-at-once", ring: true },
+        normal: { channels: [], strategy: "all-at-once" },
+        low: { channels: [], strategy: "all-at-once" },
+      }),
+    ).toBe(false);
+    expect(
+      isPreRingStockSleepRouting({
+        urgent: { channels: ["telegram"], strategy: "all-at-once" },
+        normal: { channels: [], strategy: "all-at-once" },
+        low: { channels: [], strategy: "all-at-once" },
+      }),
+    ).toBe(false);
   });
 
   it("reproduces the real operator.json routing exactly in Current mode (with and without phone push)", () => {

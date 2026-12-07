@@ -37,6 +37,19 @@
     "dataUse": "https://developers.openai.com/api/docs/guides/your-data",
     "modelsEndpoint": { "url": "https://api.openai.com/v1/models", "auth": "key" },
   },
+  // Read 2026-12-06: https://developers.openai.com/api/docs/guides/your-data and
+  // https://openai.com/policies/services-agreement/. `billingNote` keeps the block readable by older lenient runtimes
+  // (checkAccountReadableByLenientRuntimes).
+  "account": {
+    "billingNote": "Billed per token at OpenAI API rates.",
+    "termsCheckedAt": "2026-12",
+    "training": {
+      "apiKey": {
+        "trains": "no",
+        "link": "https://developers.openai.com/api/docs/guides/your-data",
+      },
+    },
+  },
   // How this provider bills: per token, by plan, or both, as its `account` block says (the publish gate holds the two
   // together).
   "billing": { "perToken": true, "plan": false },

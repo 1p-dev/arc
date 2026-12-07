@@ -485,6 +485,41 @@ describe("refreshOAuthProfileWithLock", () => {
     });
   });
 
+  it("keeps refreshing a direct sign-in that was stored under a :via: id before T-1206, in place", async () => {
+    // An account a direct sign-in took over (anthropic:via:cliproxy:a5) is a direct account:
+    // it refreshes under its own id, is never moved, flipped back to the router, or refused.
+    const id = "anthropic:via:cliproxy:a5";
+    fs.writeFileSync(
+      authPath,
+      `${JSON.stringify({
+        version: 1,
+        profiles: {
+          [id]: {
+            type: "oauth",
+            provider: "anthropic",
+            access: "old-access",
+            refresh: "old-refresh",
+            expires: Date.now() - 60_000,
+          },
+        },
+      })}\n`,
+    );
+    const exchange = vi.fn(async () => ({
+      access: "new-access",
+      refresh: "new-refresh",
+      expires: Date.now() + 2 * 60 * 60_000,
+    }));
+
+    const result = await refreshOAuthProfileWithLock({ profileId: id, provider: "anthropic", agentDir, exchange });
+
+    expect(result.status).toBe("updated");
+    expect(exchange).toHaveBeenCalledOnce();
+    const persisted = JSON.parse(fs.readFileSync(authPath, "utf8")).profiles;
+    expect(Object.keys(persisted)).toEqual([id]);
+    expect(persisted[id]).toMatchObject({ type: "oauth", provider: "anthropic", access: "new-access" });
+    expect(persisted[id].via).toBeUndefined();
+  });
+
   it("resets transient backoff history on a forced (operator) attempt", async () => {
     // Operator ruling (#480 follow-up): a manual interaction overrides any
     // cooldown timers -- the manual attempt becomes the new reference point,

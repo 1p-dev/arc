@@ -1,5 +1,6 @@
 import type { ChatType } from "../channels/chat-type.js";
 import type { SessionEntry } from "../config/sessions.js";
+import type { TurnPauseReason } from "../process/turn-budget.js";
 import type { SessionAccount } from "../sessions/session-account.js";
 import type {
   GatewayAgentRow as SharedGatewayAgentRow,
@@ -49,7 +50,8 @@ export type GatewaySessionRow = {
   totalTokens?: number;
   totalTokensFresh?: boolean;
   estimatedCostUsd?: number;
-  status?: SessionRunStatus;
+  status?: SessionRunStatus | "paused";
+  pauseReason?: TurnPauseReason;
   startedAt?: number;
   endedAt?: number;
   runtimeMs?: number;

@@ -3,18 +3,24 @@
  *
  * When a router connection's shared unpinned profile (`cliproxy:default`) is turned off for
  * automatic routing (`not_routable`, D-1203 §6), every saved model choice naming that router
- * (`cliproxy/<model>[thinking][@profile]` or `cliproxy/<prefix>/<model>`) must move onto the
- * real upstream models served by that router's synced virtual accounts:
- * - Only synced virtual accounts belonging to the router connection are considered (never direct
- *   accounts, and never modifying any account's billing/routability).
- * - Multi-upstream pooled refs (e.g. `cliproxy/claude-opus-5-5` served by both `anthropic` and
- *   `google-antigravity` via-accounts) expand in chains in Default Pool order (routable synced
- *   via-accounts ahead of held ones), and resolve deterministically to the first target in
- *   single-ref slots / `migrated_model_refs` for lazy O(1) session pin redirects.
- * - Models with zero synced virtual accounts serving them are left untouched so routing reports
- *   them plainly rather than silently swapping to another model.
- * - Trailing thinking levels (`[high]`, `[xhigh]`, …) and `@profile` suffixes (remapped via
- *   `migrated_profiles`, or dropped when naming the disabled parent connection) are preserved.
+ * (`cliproxy/<model>[thinking][@profile]` or `cliproxy/<prefix>/<model>`) moves onto the
+ * real upstream models served by that router's synced virtual accounts while strictly
+ * preserving payer affinity:
+ * - Only synced virtual accounts belonging to the source router connection are considered
+ *   (never direct accounts, never other router connections, never altering billing/routability).
+ * - Targets are emitted as payer-pinned `upstream/model@<viaProfileId>` entries in Default Pool
+ *   order (routable synced via-accounts ahead of held ones), so dispatch and failover never widen
+ *   onto a same-upstream direct account (including an approved pay-per-use API key) or another router.
+ * - Explicit parent-connection pins (e.g. `@cliproxy:default`) expand strictly to that connection's
+ *   synced `:via:` `@profileId` entries — never dropped to a bare `upstream/model` ref.
+ * - Bare-only slots (`routing_kind_order`, `routing_model_switches`, `kindSeed:*`, `tools.media`
+ *   `{ provider, model }`, `agents.defaults.models` map keys) only rewrite when the target upstream
+ *   provider has zero direct or other-router accounts in `store.profiles`; otherwise they stay
+ *   untouched so payers are never widened.
+ * - On already-rewritten v1 installs (`virtualAccountSavedChoicesV1` version 1), `migrated_model_refs`
+ *   is upgraded to `@<viaProfileId>` and bare v1 targets are tightened ONLY when every non-machine
+ *   account of that upstream provider belongs to the source router connection (never touching
+ *   pre-existing direct routes such as `smart-fold` `anthropic/claude-haiku-5-5`).
  */
 
 import fs from "node:fs/promises";
@@ -26,6 +32,7 @@ import { rewriteAgentHarnessModels, type AgentHarnessRow } from "../agent-harnes
 import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import type { RoutingReferenceRewrite } from "../routing/store.js";
+import { isManagedInfrastructureCredential } from "./credential-state.js";
 import { readAccountPlace } from "./routability.js";
 import type { AuthProfileStore, VirtualAccountCredential } from "./types.js";
 import { isVirtualAccountCredential } from "./virtual-account-fields.js";
@@ -37,19 +44,30 @@ const SKIPPED_CONFIG_PATHS = new Set(["models.providers", "auth", "plugins"]);
 type PlainRecord = Record<string, unknown>;
 
 export type MigratedModelRefPlan = {
-  /** Deterministic 1:1 target per legacy ref (for `migrated_model_refs`, single-ref slots, kind order/switches). */
+  /** Deterministic 1:1 payer-pinned target per legacy ref (for `migrated_model_refs` & single-ref slots). */
   singleRefs: Record<string, string>;
-  /** Ordered 1:N targets per legacy ref (for chains: default, rules, routing profiles/lists, fallbacks, pool auto). */
+  /** Ordered 1:N payer-pinned targets per legacy ref (for chains: default, rules, lists, fallbacks, pool auto). */
   chainRefs: Record<string, string[]>;
-  /** Exact unambiguous 1:1 subset (single upstream provider only). */
+  /** Exact unambiguous 1:1 subset (single target only). */
   unambiguousRefs: Record<string, string>;
   /** Lowercased lookup maps for O(1) case-insensitive rewrites. */
   singleRefsLower: ReadonlyMap<string, string>;
   chainRefsLower: ReadonlyMap<string, readonly string[]>;
+  /** Per-connection lookup keyed by `${connIdLower}\0${oldRefLower}` for explicit parent pins (`@cliproxy:default`). */
+  connectionSingleRefsLower: ReadonlyMap<string, string>;
+  connectionChainRefsLower: ReadonlyMap<string, readonly string[]>;
+  /** Bare `upstream/model` targets proven safe for bare-only slots (zero direct or other-router accounts on upstream). */
+  bareSafeSingleRefsLower: ReadonlyMap<string, string>;
+  /** Bare-to-pinned tightening maps for v1-already-rewritten installs (strictly router-exclusive upstreams only). */
+  v1BareTightenSingleRefsLower: ReadonlyMap<string, string>;
+  v1BareTightenChainRefsLower: ReadonlyMap<string, readonly string[]>;
 };
 
 type CandidateTarget = {
   target: string;
+  bareTarget: string;
+  upstream: string;
+  connectionProfileId: string;
   routable: boolean;
   poolRank: number;
 };
@@ -68,11 +86,12 @@ function providerOfProfileId(profileId: string): string | undefined {
 }
 
 function providerOfModelRef(ref: string): string | undefined {
-  const slash = ref.indexOf("/");
+  const { model } = splitTrailingAuthProfile(ref);
+  const slash = model.indexOf("/");
   if (slash <= 0) {
     return undefined;
   }
-  const raw = ref.slice(0, slash).trim();
+  const raw = model.slice(0, slash).trim();
   return raw ? normalizeProviderIdForAuth(raw) : undefined;
 }
 
@@ -92,8 +111,48 @@ function isVirtualAccountRoutableForChat(store: AuthProfileStore, profileId: str
 }
 
 /**
- * Build the complete saved-choice redirect plan from synced virtual accounts in `store`,
- * ordered by `defaultPoolAccountOrder`, merged with any already-persisted `existingModelRefs`.
+ * True when EVERY non-machine, non-infrastructure account for `upstream` in `store.profiles`
+ * is a virtual account belonging to `connectionProfileId` (zero direct accounts and zero
+ * other-router accounts). Only then is a bare `upstream/model` ref guaranteed not to widen
+ * onto another payer or collide with a pre-existing direct route.
+ */
+function isUpstreamExclusiveToConnection(
+  store: AuthProfileStore,
+  upstream: string,
+  connectionProfileId: string,
+): boolean {
+  const normalizedUpstream = normalizeProviderIdForAuth(upstream);
+  if (!normalizedUpstream) {
+    return false;
+  }
+  let matchedVirtual = false;
+  for (const cred of Object.values(store.profiles ?? {})) {
+    if (!cred || cred.type === "machine" || isManagedInfrastructureCredential(cred)) {
+      continue;
+    }
+    if (normalizeProviderIdForAuth(cred.provider) !== normalizedUpstream) {
+      continue;
+    }
+    if (!isVirtualAccountCredential(cred) || cred.via.connectionProfileId !== connectionProfileId) {
+      return false;
+    }
+    matchedVirtual = true;
+  }
+  return matchedVirtual;
+}
+
+function sortCandidateTargets(targets: Iterable<CandidateTarget>): CandidateTarget[] {
+  return [...targets].toSorted((a, b) => {
+    if (a.routable !== b.routable) {
+      return a.routable ? -1 : 1;
+    }
+    return a.poolRank - b.poolRank;
+  });
+}
+
+/**
+ * Build the complete payer-affinity saved-choice redirect plan from synced virtual accounts
+ * in `store`, ordered by `defaultPoolAccountOrder`, merged with any persisted `existingModelRefs`.
  *
  * Triggered strictly by migration state (presence of synced `:via:` virtual accounts or
  * persisted `migrated_model_refs`), never by whether the parent connection (`cliproxy:default`)
@@ -105,6 +164,12 @@ export function buildMigratedModelRefPlan(params: {
   defaultPoolAccountOrder?: readonly string[];
   connectionProfileIds?: readonly string[];
   existingModelRefs?: ReadonlyMap<string, string>;
+  /**
+   * When true (v1 -> v2 upgrade replay), build safe tightening maps for bare `upstream/model`
+   * refs previously written by v1, strictly limited to upstreams owned exclusively by the
+   * source router connection (zero direct or other-router accounts on that upstream).
+   */
+  tightenBareV1Refs?: boolean;
 }): MigratedModelRefPlan {
   const { store } = params;
   const profiles = store.profiles ?? {};
@@ -123,6 +188,7 @@ export function buildMigratedModelRefPlan(params: {
   const virtuals: Array<{
     profileId: string;
     credential: VirtualAccountCredential;
+    connectionProfileId: string;
     connectionProvider: string;
     poolRank: number;
     routable: boolean;
@@ -149,6 +215,7 @@ export function buildMigratedModelRefPlan(params: {
     virtuals.push({
       profileId,
       credential,
+      connectionProfileId: connId,
       connectionProvider: connProvider,
       poolRank,
       routable: isVirtualAccountRoutableForChat(store, profileId),
@@ -158,24 +225,52 @@ export function buildMigratedModelRefPlan(params: {
   const orderedVirtuals = virtuals.toSorted((a, b) => a.poolRank - b.poolRank);
 
   const buckets = new Map<string, { displayOld: string; targets: Map<string, CandidateTarget> }>();
-  const addCandidate = (oldRef: string, target: string, routable: boolean, poolRank: number): void => {
-    if (!oldRef || !target || oldRef.toLowerCase() === target.toLowerCase()) {
+  const connBuckets = new Map<string, { displayOld: string; connId: string; targets: Map<string, CandidateTarget> }>();
+
+  const recordInBucket = (
+    map: Map<string, { displayOld: string; targets: Map<string, CandidateTarget> }>,
+    key: string,
+    displayOld: string,
+    candidate: CandidateTarget,
+  ): void => {
+    let bucket = map.get(key);
+    if (!bucket) {
+      bucket = { displayOld, targets: new Map() };
+      map.set(key, bucket);
+    }
+    const targetKey = candidate.target.toLowerCase();
+    const existing = bucket.targets.get(targetKey);
+    if (!existing) {
+      bucket.targets.set(targetKey, { ...candidate });
+    } else {
+      existing.routable = existing.routable || candidate.routable;
+      if (candidate.poolRank < existing.poolRank) {
+        existing.poolRank = candidate.poolRank;
+      }
+    }
+  };
+
+  const addCandidate = (oldRef: string, candidate: CandidateTarget): void => {
+    if (!oldRef || !candidate.target || oldRef.toLowerCase() === candidate.target.toLowerCase()) {
       return;
     }
     const oldKey = oldRef.toLowerCase();
-    let bucket = buckets.get(oldKey);
-    if (!bucket) {
-      bucket = { displayOld: oldRef, targets: new Map() };
-      buckets.set(oldKey, bucket);
+    recordInBucket(buckets, oldKey, oldRef, candidate);
+
+    const connKey = `${candidate.connectionProfileId.toLowerCase()}\u0000${oldKey}`;
+    let cBucket = connBuckets.get(connKey);
+    if (!cBucket) {
+      cBucket = { displayOld: oldRef, connId: candidate.connectionProfileId, targets: new Map() };
+      connBuckets.set(connKey, cBucket);
     }
-    const targetKey = target.toLowerCase();
-    const existing = bucket.targets.get(targetKey);
+    const targetKey = candidate.target.toLowerCase();
+    const existing = cBucket.targets.get(targetKey);
     if (!existing) {
-      bucket.targets.set(targetKey, { target, routable, poolRank });
+      cBucket.targets.set(targetKey, { ...candidate });
     } else {
-      existing.routable = existing.routable || routable;
-      if (poolRank < existing.poolRank) {
-        existing.poolRank = poolRank;
+      existing.routable = existing.routable || candidate.routable;
+      if (candidate.poolRank < existing.poolRank) {
+        existing.poolRank = candidate.poolRank;
       }
     }
   };
@@ -188,16 +283,24 @@ export function buildMigratedModelRefPlan(params: {
       if (!canonical) {
         continue;
       }
-      const target = `${upstream}/${canonical}`;
-      addCandidate(`${item.connectionProvider}/${canonical}`, target, item.routable, item.poolRank);
+      const bareTarget = `${upstream}/${canonical}`;
+      const candidate: CandidateTarget = {
+        target: `${bareTarget}@${item.profileId}`,
+        bareTarget,
+        upstream,
+        connectionProfileId: item.connectionProfileId,
+        routable: item.routable,
+        poolRank: item.poolRank,
+      };
+      addCandidate(`${item.connectionProvider}/${canonical}`, candidate);
       if (prefix) {
-        addCandidate(`${item.connectionProvider}/${prefix}/${canonical}`, target, item.routable, item.poolRank);
+        addCandidate(`${item.connectionProvider}/${prefix}/${canonical}`, candidate);
       }
       const wire = item.credential.wireModelIds?.[canonical]?.trim();
       if (wire && wire !== canonical) {
-        addCandidate(`${item.connectionProvider}/${wire}`, target, item.routable, item.poolRank);
+        addCandidate(`${item.connectionProvider}/${wire}`, candidate);
         if (prefix) {
-          addCandidate(`${item.connectionProvider}/${prefix}/${wire}`, target, item.routable, item.poolRank);
+          addCandidate(`${item.connectionProvider}/${prefix}/${wire}`, candidate);
         }
       }
     }
@@ -208,29 +311,64 @@ export function buildMigratedModelRefPlan(params: {
   const unambiguousRefs: Record<string, string> = {};
   const singleRefsLower = new Map<string, string>();
   const chainRefsLower = new Map<string, readonly string[]>();
+  const connectionSingleRefsLower = new Map<string, string>();
+  const connectionChainRefsLower = new Map<string, readonly string[]>();
+  const bareSafeSingleRefsLower = new Map<string, string>();
+  const v1BareTightenSingleRefsLower = new Map<string, string>();
+  const v1BareTightenChainRefsLower = new Map<string, readonly string[]>();
+
+  const exclusivityCache = new Map<string, boolean>();
+  const isExclusive = (upstream: string, connId: string): boolean => {
+    const key = `${upstream}\u0000${connId}`;
+    let cached = exclusivityCache.get(key);
+    if (cached === undefined) {
+      cached = isUpstreamExclusiveToConnection(store, upstream, connId);
+      exclusivityCache.set(key, cached);
+    }
+    return cached;
+  };
 
   for (const [oldKey, { displayOld, targets }] of buckets) {
-    const ordered = [...targets.values()]
-      .toSorted((a, b) => {
-        if (a.routable !== b.routable) {
-          return a.routable ? -1 : 1;
-        }
-        return a.poolRank - b.poolRank;
-      })
-      .map((entry) => entry.target);
-    const first = ordered[0];
+    const orderedCandidates = sortCandidateTargets(targets.values());
+    const ordered = orderedCandidates.map((entry) => entry.target);
+    const first = orderedCandidates[0];
     if (!first) {
       continue;
     }
-    singleRefs[displayOld] = first;
+    singleRefs[displayOld] = first.target;
     chainRefs[displayOld] = ordered;
-    singleRefsLower.set(oldKey, first);
+    singleRefsLower.set(oldKey, first.target);
     chainRefsLower.set(oldKey, ordered);
     if (ordered.length === 1) {
-      unambiguousRefs[displayOld] = first;
+      unambiguousRefs[displayOld] = first.target;
+    }
+    if (isExclusive(first.upstream, first.connectionProfileId)) {
+      bareSafeSingleRefsLower.set(oldKey, first.bareTarget);
     }
   }
 
+  for (const [connKey, { displayOld, connId, targets }] of connBuckets) {
+    const orderedCandidates = sortCandidateTargets(targets.values());
+    const ordered = orderedCandidates.map((entry) => entry.target);
+    const first = orderedCandidates[0];
+    if (!first) {
+      continue;
+    }
+    connectionSingleRefsLower.set(connKey, first.target);
+    connectionChainRefsLower.set(connKey, ordered);
+    // Also record explicit `oldRef@connectionProfileId` in `singleRefs` so `migrated_model_refs`
+    // supports O(1) connection-scoped lazy session redirects for parent-pinned sessions.
+    const parentPinnedKey = `${displayOld}@${connId}`;
+    if (!singleRefsLower.has(parentPinnedKey.toLowerCase())) {
+      singleRefs[parentPinnedKey] = first.target;
+      singleRefsLower.set(parentPinnedKey.toLowerCase(), first.target);
+    }
+  }
+
+  // Inherit persisted `existingModelRefs` that are NOT superseded by live synced `:via:` targets,
+  // only when they already carry a `@profileId` pin (never propagating stale bare refs that could
+  // widen onto a direct account). When `tightenBareV1Refs` is enabled, also build safe bare->pinned
+  // tightening entries strictly for router-exclusive upstreams.
   for (const [rawOld, rawNew] of params.existingModelRefs ?? []) {
     const oldRef = rawOld.trim();
     const newRef = rawNew.trim();
@@ -238,7 +376,34 @@ export function buildMigratedModelRefPlan(params: {
       continue;
     }
     const oldKey = oldRef.toLowerCase();
+    const newSplit = splitTrailingAuthProfile(newRef);
+
+    if (params.tightenBareV1Refs && !newSplit.profile) {
+      const bareKey = newSplit.model.trim().toLowerCase();
+      const upgradedTargets = chainRefsLower.get(oldKey);
+      const bucket = buckets.get(oldKey);
+      if (upgradedTargets && upgradedTargets.length > 0 && bucket) {
+        const matchingCandidates = sortCandidateTargets(bucket.targets.values()).filter(
+          (candidate) => candidate.bareTarget.toLowerCase() === bareKey,
+        );
+        const firstMatch = matchingCandidates[0];
+        if (
+          firstMatch &&
+          matchingCandidates.every((c) => c.connectionProfileId === firstMatch.connectionProfileId) &&
+          isExclusive(firstMatch.upstream, firstMatch.connectionProfileId) &&
+          !v1BareTightenChainRefsLower.has(bareKey)
+        ) {
+          const tightenedTargets = matchingCandidates.map((c) => c.target);
+          v1BareTightenSingleRefsLower.set(bareKey, tightenedTargets[0]);
+          v1BareTightenChainRefsLower.set(bareKey, tightenedTargets);
+        }
+      }
+    }
+
     if (singleRefsLower.has(oldKey)) {
+      continue;
+    }
+    if (!newSplit.profile) {
       continue;
     }
     singleRefs[oldRef] = newRef;
@@ -254,6 +419,11 @@ export function buildMigratedModelRefPlan(params: {
     unambiguousRefs,
     singleRefsLower,
     chainRefsLower,
+    connectionSingleRefsLower,
+    connectionChainRefsLower,
+    bareSafeSingleRefsLower,
+    v1BareTightenSingleRefsLower,
+    v1BareTightenChainRefsLower,
   };
 }
 
@@ -263,16 +433,17 @@ function normalizeEntryDedupKey(entry: string): string {
 
 /**
  * Rewrite one saved model entry (`provider/model[@profile][thinking]`), preserving its
- * trailing thinking level and remapping any migrated `@profile`.
+ * trailing thinking level and payer affinity (`@<viaProfileId>`).
  *
- * Returns undefined when the entry is untouched (including malformed thinking levels or
- * models with zero synced virtual accounts serving them).
+ * Returns undefined when the entry is untouched (including malformed thinking levels,
+ * unserved router models, unmapped parent pins, or bare-only slots whose upstream is not
+ * exclusive to the source router connection).
  */
 export function rewriteMigratedModelEntry(
   entry: string,
   plan: MigratedModelRefPlan,
   profileMap: ReadonlyMap<string, string>,
-  opts?: { expandChain?: boolean },
+  opts?: { expandChain?: boolean; bareOnly?: boolean },
 ): string[] | undefined {
   const { ref, thinking, invalidThinking } = splitTrailingThinkingLevel(entry);
   if (invalidThinking !== undefined) {
@@ -289,65 +460,120 @@ export function rewriteMigratedModelEntry(
     return undefined;
   }
 
-  const remappedProfile = profile ? profileMap.get(profile) : undefined;
-  const oldModelProvider = providerOfModelRef(bareModel);
   const bareKey = bareModel.toLowerCase();
+  const oldModelProvider = providerOfModelRef(bareModel);
 
+  // Bare-only slots (e.g. `routing_kind_order`, `kindSeed:*`, `{ provider, model }`,
+  // `agents.defaults.models` map keys) cannot carry `@profileId`. Only rewrite them when
+  // the target upstream is exclusively owned by the source router connection.
+  if (opts?.bareOnly) {
+    if (profile) {
+      return undefined;
+    }
+    const bareSafe = plan.bareSafeSingleRefsLower.get(bareKey);
+    if (!bareSafe) {
+      return undefined;
+    }
+    const formatted = formatChainEntry(bareSafe, thinking);
+    return formatted === entry ? undefined : [formatted];
+  }
+
+  const remappedProfile = profile ? profileMap.get(profile) : undefined;
   const allTargets = plan.chainRefsLower.get(bareKey);
-  const remappedProfileProvider = remappedProfile ? providerOfProfileId(remappedProfile) : undefined;
-  let targetModels: readonly string[] | undefined;
-  // If the entry carried an explicit migrated `@profile`, narrow any multi-upstream pooled ref
-  // to the upstream provider that owns the remapped profile (never mismatching provider & profile).
-  if (remappedProfileProvider && allTargets && allTargets.length > 0) {
-    const narrowed = allTargets.filter((candidate) => providerOfModelRef(candidate) === remappedProfileProvider);
-    if (narrowed.length > 0) {
-      targetModels = opts?.expandChain ? narrowed : [narrowed[0]];
+
+  // Case 1: Explicit migrated child `@profile` (e.g. `@cliproxy:a1` -> `@anthropic:via:cliproxy:a1`).
+  if (profile && remappedProfile) {
+    const remappedLower = remappedProfile.toLowerCase();
+    const remappedProfileProvider = providerOfProfileId(remappedProfile);
+    let targetEntries: string[] | undefined;
+    if (allTargets && allTargets.length > 0) {
+      const exactProfileMatches = allTargets.filter(
+        (candidate) => splitTrailingAuthProfile(candidate).profile?.toLowerCase() === remappedLower,
+      );
+      if (exactProfileMatches.length > 0) {
+        targetEntries = opts?.expandChain ? [...exactProfileMatches] : [exactProfileMatches[0]];
+      } else if (remappedProfileProvider) {
+        const narrowed = allTargets
+          .filter((candidate) => providerOfModelRef(candidate) === remappedProfileProvider)
+          .map((candidate) => `${splitTrailingAuthProfile(candidate).model}@${remappedProfile}`);
+        if (narrowed.length > 0) {
+          targetEntries = opts?.expandChain ? narrowed : [narrowed[0]];
+        }
+      }
+    }
+    if (!targetEntries) {
+      if (remappedProfile === profile) {
+        return undefined;
+      }
+      targetEntries = [`${bareModel}@${remappedProfile}`];
+    }
+    const formatted = targetEntries.map((item) => formatChainEntry(item, thinking));
+    return formatted.length === 1 && formatted[0] === entry ? undefined : formatted;
+  }
+
+  // Case 2: Explicit unmapped parent-connection `@profile` (e.g. `@cliproxy:default`).
+  // Expand strictly to THAT connection's synced `:via:` `@profileId` entries — never drop to bare.
+  if (profile && !remappedProfile && oldModelProvider && providerOfProfileId(profile) === oldModelProvider) {
+    const connKey = `${profile.toLowerCase()}\u0000${bareKey}`;
+    const connTargets = opts?.expandChain
+      ? plan.connectionChainRefsLower.get(connKey)
+      : (() => {
+          const single = plan.connectionSingleRefsLower.get(connKey);
+          return single ? [single] : undefined;
+        })();
+    if (!connTargets || connTargets.length === 0) {
+      return undefined;
+    }
+    const formatted = connTargets.map((item) => formatChainEntry(item, thinking));
+    return formatted.length === 1 && formatted[0] === entry ? undefined : formatted;
+  }
+
+  // Case 3: Unpinned router model ref (no `@profile`), or unrelated explicit `@profile`.
+  let targetEntries: readonly string[] | undefined;
+  if (opts?.expandChain) {
+    targetEntries = allTargets;
+  } else {
+    const single = plan.singleRefsLower.get(bareKey);
+    targetEntries = single ? [single] : undefined;
+  }
+
+  if (targetEntries && targetEntries.length > 0) {
+    // If an unrelated explicit `@profile` was carried (not belonging to the router provider),
+    // never widen or drop it — only rewrite when no conflicting profile is present.
+    if (profile) {
+      return undefined;
+    }
+    const formatted = targetEntries.map((item) => formatChainEntry(item, thinking));
+    return formatted.length === 1 && formatted[0] === entry ? undefined : formatted;
+  }
+
+  // Case 4: Already-rewritten v1 bare ref on a router-exclusive upstream -> tighten to `@<viaProfileId>`.
+  if (!profile) {
+    const tightened = opts?.expandChain
+      ? plan.v1BareTightenChainRefsLower.get(bareKey)
+      : (() => {
+          const single = plan.v1BareTightenSingleRefsLower.get(bareKey);
+          return single ? [single] : undefined;
+        })();
+    if (tightened && tightened.length > 0) {
+      const formatted = tightened.map((item) => formatChainEntry(item, thinking));
+      return formatted.length === 1 && formatted[0] === entry ? undefined : formatted;
     }
   }
-  if (!targetModels) {
-    if (opts?.expandChain) {
-      targetModels = allTargets;
-    } else {
-      const single = plan.singleRefsLower.get(bareKey);
-      targetModels = single ? [single] : undefined;
-    }
-  }
 
-  const modelChanged = Boolean(targetModels && targetModels.length > 0);
-  const resolvedModels = modelChanged ? targetModels! : [bareModel];
-
-  let nextProfile = remappedProfile ?? profile;
-  let profileChanged = Boolean(remappedProfile && remappedProfile !== profile);
-  if (modelChanged && profile && !remappedProfile && oldModelProvider) {
-    // Drop a stale parent-connection pin (e.g. `@cliproxy:default`) when the model moves to
-    // its real upstream provider, so the active pool selects the synced via-account instead.
-    const profileProvider = providerOfProfileId(profile);
-    if (profileProvider === oldModelProvider) {
-      nextProfile = undefined;
-      profileChanged = true;
-    }
-  }
-
-  if (!modelChanged && !profileChanged) {
-    return undefined;
-  }
-
-  return resolvedModels.map((targetModel) => {
-    const withProfile = nextProfile ? `${targetModel}@${nextProfile}` : targetModel;
-    return formatChainEntry(withProfile, thinking);
-  });
+  return undefined;
 }
 
 /**
- * Rewrite an ordered model chain, expanding multi-upstream pooled router refs in Default Pool
- * order while preserving `[thinking]` and `@profile`, and deduplicating (earlier entry wins).
+ * Rewrite an ordered model chain, expanding router refs into payer-pinned `@<viaProfileId>`
+ * entries in Default Pool order while preserving `[thinking]` and deduplicating (earlier entry wins).
  */
 export function rewriteMigratedModelChain(
   models: readonly string[],
   plan: MigratedModelRefPlan,
   profileMap: ReadonlyMap<string, string>,
 ): string[] | undefined {
-  if (plan.chainRefsLower.size === 0 && profileMap.size === 0) {
+  if (plan.chainRefsLower.size === 0 && plan.v1BareTightenChainRefsLower.size === 0 && profileMap.size === 0) {
     return undefined;
   }
   let changed = false;
@@ -372,7 +598,7 @@ export function rewriteMigratedModelChain(
   return changed ? out : undefined;
 }
 
-/** Rewrite a `|`-joined `kindSeed:*` value, or return undefined when unchanged. */
+/** Rewrite a `|`-joined `kindSeed:*` value (bare-only), or return undefined when unchanged. */
 export function rewriteMigratedKindSeed(
   value: unknown,
   plan: MigratedModelRefPlan,
@@ -383,7 +609,7 @@ export function rewriteMigratedKindSeed(
   }
   let changed = false;
   const parts = value.split("|").map((part) => {
-    const moved = rewriteMigratedModelEntry(part, plan, profileMap, { expandChain: false });
+    const moved = rewriteMigratedModelEntry(part, plan, profileMap, { expandChain: false, bareOnly: true });
     if (!moved || moved.length === 0 || moved[0] === part) {
       return part;
     }
@@ -405,7 +631,7 @@ export function buildSavedChoicesRoutingRewrite(params: {
     providerOrder: () => undefined,
     harnessPool: rewriteHarnessPool,
     rowKey: (key) => {
-      const moved = rewriteMigratedModelEntry(key, plan, profileMap, { expandChain: false });
+      const moved = rewriteMigratedModelEntry(key, plan, profileMap, { expandChain: false, bareOnly: true });
       return moved && moved[0] !== key ? moved[0] : undefined;
     },
     kindSeed: (value) => rewriteMigratedKindSeed(value, plan, profileMap),
@@ -469,7 +695,7 @@ function rewriteModelMapKeys(
 ): boolean {
   let changed = false;
   for (const key of Object.keys(map)) {
-    const targets = rewriteMigratedModelEntry(key, plan, profileMap, { expandChain: true });
+    const targets = rewriteMigratedModelEntry(key, plan, profileMap, { expandChain: false, bareOnly: true });
     if (!targets || targets.length === 0 || (targets.length === 1 && targets[0] === key)) {
       continue;
     }
@@ -511,7 +737,7 @@ function walkConfigNode(
     return changed;
   }
 
-  // Handle `{ provider, model }` pairs (e.g. `tools.media.*.models[]`, including `a8/model` prefixed model IDs).
+  // Handle `{ provider, model }` pairs (e.g. `tools.media.*.models[]`, bare-only).
   if (
     typeof node.provider === "string" &&
     typeof node.model === "string" &&
@@ -520,7 +746,7 @@ function walkConfigNode(
     providerOfModelRef(node.model.trim()) !== normalizeProviderIdForAuth(node.provider)
   ) {
     const combined = `${node.provider.trim()}/${node.model.trim()}`;
-    const moved = rewriteMigratedModelEntry(combined, plan, profileMap, { expandChain: false });
+    const moved = rewriteMigratedModelEntry(combined, plan, profileMap, { expandChain: false, bareOnly: true });
     if (moved && moved[0]) {
       const parsed = parseProviderAndModel(moved[0]);
       if (parsed && (parsed.provider !== node.provider || parsed.model !== node.model)) {
@@ -580,7 +806,7 @@ export function rewriteConfigSavedChoices(
   plan: MigratedModelRefPlan,
   profileMap: ReadonlyMap<string, string>,
 ): { next: PlainRecord; changed: boolean } {
-  if (plan.chainRefsLower.size === 0 && profileMap.size === 0) {
+  if (plan.chainRefsLower.size === 0 && plan.v1BareTightenChainRefsLower.size === 0 && profileMap.size === 0) {
     return { next: config, changed: false };
   }
   const next = structuredClone(config);
@@ -588,7 +814,8 @@ export function rewriteConfigSavedChoices(
   return { next: changed ? next : config, changed };
 }
 
-function shouldSkipGlobalStoresInVitest(): boolean {
+/** Under vitest with no isolated config or state dir, the global stores are the developer's own: leave them alone. */
+export function shouldSkipGlobalStoresInVitest(): boolean {
   if (!process.env.VITEST) {
     return false;
   }
@@ -604,7 +831,7 @@ export async function applySavedChoicesConfigRewrite(
   profileMap: ReadonlyMap<string, string>,
   opts?: { mutateConfig?: typeof mutateConfigFile },
 ): Promise<boolean> {
-  if (plan.chainRefsLower.size === 0 && profileMap.size === 0) {
+  if (plan.chainRefsLower.size === 0 && plan.v1BareTightenChainRefsLower.size === 0 && profileMap.size === 0) {
     return true;
   }
   if (!opts?.mutateConfig && shouldSkipGlobalStoresInVitest()) {
@@ -660,7 +887,7 @@ export async function rewriteHarnessAgentsSavedChoices(
     set?: (row: AgentHarnessRow) => Promise<void>;
   },
 ): Promise<boolean> {
-  if (plan.chainRefsLower.size === 0 && profileMap.size === 0) {
+  if (plan.chainRefsLower.size === 0 && plan.v1BareTightenChainRefsLower.size === 0 && profileMap.size === 0) {
     return true;
   }
   if (!deps?.list && !deps?.set && shouldSkipGlobalStoresInVitest()) {

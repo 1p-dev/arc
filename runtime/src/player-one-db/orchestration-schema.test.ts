@@ -200,6 +200,7 @@ describe("orchestration schema: a fresh store", () => {
     expect(keys).toEqual([
       "agent_tags_seeded",
       "flowdown_schema_version",
+      "sleep_mode_urgent_no_ring_migrated",
       "store_version",
       "sync_baselines_authoritative",
     ]);
@@ -633,5 +634,72 @@ describe("orchestration schema: repairs at every open", () => {
       { id: "ch_tie2", position: 2 },
       { id: "ch_high", position: 3 },
     ]);
+  });
+
+  it("migrates untouched stock Sleep to urgent.ring = false once, leaving operator-edited Sleep alone (T-1204)", () => {
+    // Open once to build the schema, then simulate a pre-T-1204 database without the migration marker.
+    const initial = getOrchestrationDb();
+    const t0 = "2026-12-01T10:00:00.000Z";
+    const tEdit = "2026-12-02T12:00:00.000Z";
+    const oldStockSleep = JSON.stringify({
+      urgent: { channels: ["push", "telegram"], strategy: "all-at-once" },
+      normal: { channels: [], strategy: "all-at-once" },
+      low: { channels: [], strategy: "all-at-once" },
+    });
+    const editedChannelsSleep = JSON.stringify({
+      urgent: { channels: ["push", "telegram", "email"], strategy: "all-at-once" },
+      normal: { channels: [], strategy: "all-at-once" },
+      low: { channels: [], strategy: "all-at-once" },
+    });
+    initial.prepare("DELETE FROM meta WHERE key = 'sleep_mode_urgent_no_ring_migrated'").run();
+    const insertContact = initial.prepare(`
+      INSERT INTO contacts (id, workspaceId, listId, displayName, kind, isPrimary, metadata, createdAt, updatedAt)
+      VALUES (?, 'default', 'list_main', ?, 'operator', 0, NULL, ?, ?)
+    `);
+    for (const id of ["c_stock", "c_resaved", "c_instructions", "c_channels", "c_renamed"]) {
+      insertContact.run(id, id, t0, t0);
+    }
+    const insert = initial.prepare(`
+      INSERT INTO contact_modes (id, contactId, name, builtIn, routing, instructions, createdAt, updatedAt)
+      VALUES ('sleep', ?, ?, 1, ?, ?, ?, ?)
+    `);
+    // 1. Untouched stock Sleep -> must be migrated.
+    insert.run("c_stock", "Sleep", oldStockSleep, "", t0, t0);
+    // 2. Operator saved Sleep later (updatedAt !== createdAt) with same channels -> must be left alone.
+    insert.run("c_resaved", "Sleep", oldStockSleep, "", t0, tEdit);
+    // 3. Operator added instructions -> must be left alone.
+    insert.run("c_instructions", "Sleep", oldStockSleep, "Only wake for fire", t0, t0);
+    // 4. Operator changed channels -> must be left alone.
+    insert.run("c_channels", "Sleep", editedChannelsSleep, "", t0, t0);
+    // 5. Operator renamed Sleep -> must be left alone.
+    insert.run("c_renamed", "Night", oldStockSleep, "", t0, t0);
+
+    let db = reopen();
+    const readRouting = (contactId: string) =>
+      JSON.parse(
+        (
+          db.prepare("SELECT routing FROM contact_modes WHERE contactId = ? AND id = 'sleep'").get(contactId) as {
+            routing: string;
+          }
+        ).routing,
+      );
+
+    expect(readRouting("c_stock").urgent).toEqual({
+      channels: ["push", "telegram"],
+      strategy: "all-at-once",
+      ring: false,
+    });
+    expect(readRouting("c_resaved").urgent).toEqual({ channels: ["push", "telegram"], strategy: "all-at-once" });
+    expect(readRouting("c_instructions").urgent).toEqual({ channels: ["push", "telegram"], strategy: "all-at-once" });
+    expect(readRouting("c_channels").urgent).toEqual({
+      channels: ["push", "telegram", "email"],
+      strategy: "all-at-once",
+    });
+    expect(readRouting("c_renamed").urgent).toEqual({ channels: ["push", "telegram"], strategy: "all-at-once" });
+
+    // Once migrated, if the operator later re-enables ringing on Sleep, reopening must never revert it.
+    db.prepare("UPDATE contact_modes SET routing = ? WHERE contactId = 'c_stock' AND id = 'sleep'").run(oldStockSleep);
+    db = reopen();
+    expect(readRouting("c_stock").urgent).toEqual({ channels: ["push", "telegram"], strategy: "all-at-once" });
   });
 });

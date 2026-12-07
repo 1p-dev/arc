@@ -50,7 +50,7 @@ function emptyDeps(overrides: Partial<EvaluateAvailabilityDeps> = {}): EvaluateA
     readLegacyProviderOrder: () => [],
     ignoredModelKeys: new Set(),
     modelSwitches: { allowed: [], blocked: [], off: [] },
-    getAdapter: () => undefined,
+    getAdapter: () => ({ connectionHealth: () => ({ healthy: true }) }),
     now: () => NOW,
     ...overrides,
   };
@@ -116,7 +116,7 @@ describe("agents/availability/evaluateAvailability", () => {
     }
   });
 
-  it("reproduces all 16 AvailabilityReasonCodes end to end through evaluateAvailability", () => {
+  it("reproduces every AvailabilityReasonCode end to end through evaluateAvailability", () => {
     const seen = new Set<AvailabilityReasonCode>();
     const record = (code: AvailabilityReasonCode, expected: AvailabilityReasonCode) => {
       expect(code).toBe(expected);
@@ -378,7 +378,16 @@ describe("agents/availability/evaluateAvailability", () => {
       "auth_expired",
     );
 
-    // 16. not_connected
+    // 16. extension_not_installed (adapter or direct extension absent)
+    record(
+      evaluateAvailability(
+        { kind: "chat", modelRef: { provider: "anthropic", model: "claude-opus-5-5" }, caller: "automatic", now: NOW },
+        emptyDeps({ store: baseStore, getAdapter: () => undefined }),
+      ).reason,
+      "extension_not_installed",
+    );
+
+    // 17. not_connected
     record(
       evaluateAvailability(
         { kind: "chat", modelRef: { provider: "anthropic", model: "claude-opus-5-5" }, caller: "automatic", now: NOW },
@@ -387,7 +396,27 @@ describe("agents/availability/evaluateAvailability", () => {
       "not_connected",
     );
 
-    expect([...seen].toSorted()).toEqual([...AVAILABILITY_REASON_CODES].toSorted());
+    // 18. not_used_in_arc: the account's "Use in Arc" is off (T-1206), for every caller, the operator's pick included.
+    for (const caller of ["automatic", "agent", "operator"] as const) {
+      const verdict = evaluateAvailability(
+        { kind: "chat", modelRef: { provider: "anthropic", model: "claude-opus-5-5" }, caller, now: NOW },
+        emptyDeps({
+          store: {
+            ...baseStore,
+            arcUse: { "anthropic:via:cliproxy:a1": { allowed: false, by: "operator", at: "2026-12-06T17:00:00.000Z" } },
+          },
+        }),
+      );
+      expect(verdict.pickable).toBe(false);
+      expect(verdict.readyProfiles).toEqual([]);
+      record(verdict.reason, "not_used_in_arc");
+    }
+
+    // not_for_unattended and not_for_others are answered by the decider once step 7 of Use in Arc fills them.
+    const notYetDecided = new Set<AvailabilityReasonCode>(["not_for_unattended", "not_for_others"]);
+    expect([...seen].toSorted()).toEqual(
+      [...AVAILABILITY_REASON_CODES].filter((code) => !notYetDecided.has(code)).toSorted(),
+    );
   });
 
   it("enforces per-model cooldowns only for the cooled model and recovers automatically at expiry", () => {

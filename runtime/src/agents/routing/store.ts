@@ -1213,6 +1213,29 @@ export function flagModelUnavailable(row: RoutingUnavailableRow): boolean {
 }
 
 /**
+ * Clear the automatic "not in the catalogue" flags of these models, and only those: an operator's ignore and a
+ * "model not found" from a provider stay. For the models a removed account's `@profile` entries alone named, which
+ * compile once flagged as missing from the catalogue (Use in Arc, T-1206). Returns the keys cleared.
+ */
+export function clearCatalogueMissFlags(modelKeys: Iterable<string>): string[] {
+  const s = open();
+  if (!s) {
+    return [];
+  }
+  const cleared: string[] = [];
+  const del = s.db.prepare(`DELETE FROM routing_unavailable WHERE model_key = ? AND reason = 'not_in_catalog'`);
+  for (const key of new Set(modelKeys)) {
+    if (Number(del.run(key).changes) > 0) {
+      cleared.push(key);
+    }
+  }
+  if (cleared.length > 0) {
+    bump(s);
+  }
+  return cleared;
+}
+
+/**
  * Set or clear an operator-owned routing ignore. Unlike automatic availability
  * flags, an operator ignore survives catalogue changes until it is explicitly
  * removed. Setting it over an automatic flag promotes that row to operator
@@ -1393,6 +1416,46 @@ export function setAgentsMayAskOutsideRouting(on: boolean): boolean {
 const HARNESS_POOL_SETTING_PREFIX = "harnessPool:";
 const HARNESS_POOLS_SEEDED_SETTING = "harnessPoolsSeededAt";
 
+export type HarnessPoolValueReadResult =
+  | { status: "present"; value: unknown }
+  | { status: "absent" }
+  | { status: "unavailable"; error?: string }
+  | { status: "malformed"; error?: string };
+
+/**
+ * Strict read of a coding harness's stored pool/binding setting (`harnessPool:<name>`):
+ * distinguishes an absent row (`"absent"`, store opened cleanly and row not found) from
+ * a store open/read failure (`"unavailable"`) or corrupt JSON (`"malformed"`), so
+ * payer-fenced callers fail closed instead of falling back to legacy family-plan defaults.
+ */
+export function readHarnessPoolValueStrict(harness: string): HarnessPoolValueReadResult {
+  let s: StoreState | null;
+  try {
+    s = open();
+  } catch (error) {
+    return { status: "unavailable", error: error instanceof Error ? error.message : String(error) };
+  }
+  if (!s) {
+    return { status: "unavailable" };
+  }
+  let row: { value_json: string } | undefined;
+  try {
+    row = stmt(s, `SELECT value_json FROM routing_settings WHERE key = ?`).get(
+      `${HARNESS_POOL_SETTING_PREFIX}${harness}`,
+    ) as { value_json: string } | undefined;
+  } catch (error) {
+    return { status: "unavailable", error: error instanceof Error ? error.message : String(error) };
+  }
+  if (!row) {
+    return { status: "absent" };
+  }
+  try {
+    return { status: "present", value: JSON.parse(row.value_json) as unknown };
+  } catch (error) {
+    return { status: "malformed", error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 /**
  * A coding harness's own list of accounts, its pool, as stored: one routing setting per harness (`harnessPool:<name>`),
  * beside the harness's rule and in the same store, so a backup and a restore carry both, and the previous image, which
@@ -1400,8 +1463,8 @@ const HARNESS_POOLS_SEEDED_SETTING = "harnessPoolsSeededAt";
  * only keeps it. Undefined when the harness has none, or the store cannot be read.
  */
 export function readHarnessPoolValue(harness: string): unknown {
-  const s = open();
-  return s ? readSetting<unknown>(s, `${HARNESS_POOL_SETTING_PREFIX}${harness}`) : undefined;
+  const result = readHarnessPoolValueStrict(harness);
+  return result.status === "present" ? result.value : undefined;
 }
 
 /** Store a harness's list (undefined: its list goes, and its pool is its defaults again). Throws when the store cannot be written. */

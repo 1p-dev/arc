@@ -40,6 +40,14 @@ vi.mock("../secrets/provider-env-vars.js", async (importOriginal) => {
         : actual.getProviderEnvVars(providerId),
   };
 });
+vi.mock("../canon/provider-extension-installed.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../canon/provider-extension-installed.js")>();
+  return {
+    ...actual,
+    isProviderExtensionInstalled: (providerId: string, credType?: "api_key" | "oauth" | "token") =>
+      providerId.startsWith("player-one-fixture-") ? true : actual.isProviderExtensionInstalled(providerId, credType),
+  };
+});
 
 // Fake values throughout: these must never look like a real key.
 const PROFILE_KEY = "test-profile-cloud-ollama"; // secret-scan-ok: fixture

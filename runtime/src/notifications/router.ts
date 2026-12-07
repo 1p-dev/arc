@@ -65,7 +65,10 @@ import { WEB_UI_NOTIFICATION_CHANNEL_ID } from "./web-ui.js";
 
 const log = createSubsystemLogger("notifications-router");
 
-export type NotificationRouteItem = Omit<NotificationDeliveryInput, "targets" | "level" | "idempotencyKey"> & {
+export type NotificationRouteItem = Omit<
+  NotificationDeliveryInput,
+  "targets" | "level" | "idempotencyKey" | "routedByOperatorMode"
+> & {
   readonly idempotencyKey?: string;
 };
 
@@ -89,6 +92,13 @@ export type PlannedNotificationRoute = {
   readonly steps: readonly NotificationRouteStep[];
   readonly fallbackUsed: boolean;
   readonly fallbackError?: string;
+  /**
+   * True only when the recipient is the primary operator and the steps come
+   * from the mode in force on their card: not an explicit channel list or a
+   * test (`ruleOverride`), not the fallback, not a contact with no mode.
+   * Channels read it as `routedByOperatorMode` (the phone rings on it).
+   */
+  readonly viaOperatorMode?: boolean;
 };
 
 export type PlanNotificationRouteParams = {
@@ -474,6 +484,7 @@ export function planNotificationRoute(params: PlanNotificationRouteParams): Plan
       rule,
       steps: buildSteps(rule.channels, cardRows, snapshot),
       fallbackUsed: false,
+      ...(isPrimaryOperator && activeMode !== null ? { viaOperatorMode: true } : {}),
     };
   } catch (error) {
     // D5: mode or legacy operator.json lookup failure must never block inbox
@@ -595,16 +606,23 @@ async function dispatchStepSendTest(
 async function dispatchStep(
   step: NotificationRouteStep,
   item: NotificationRouteItem,
-  level: NotificationLevel,
-  recipientContactId: string,
+  plan: PlannedNotificationRoute,
   options?: RouteNotificationOptions,
 ): Promise<StepDispatchOutcome> {
+  const level = plan.level;
+  const recipientContactId = plan.contactId;
   const tags = withCanonicalChannelTag(item.tags, step.channelId);
+  // Only the plan says whether the operator's mode chose this: a caller's own field is dropped.
+  const {
+    routedByOperatorMode: _callerClaim,
+    ...itemFields
+  }: NotificationRouteItem & { routedByOperatorMode?: unknown } = item;
   const idempotencyScope = step.ref !== step.channelId ? step.ref : step.channelId;
   const deliveryInput: NotificationDeliveryInput = {
-    ...item,
+    ...itemFields,
     tags,
     level,
+    ...(plan.viaOperatorMode === true && plan.rule.ring !== false ? { routedByOperatorMode: true } : {}),
     ...(step.targets.length > 0 ? { targets: step.targets } : {}),
     idempotencyKey: item.idempotencyKey ?? (item.itemId ? `op_${item.itemId}_${idempotencyScope}` : undefined),
   };
@@ -882,7 +900,7 @@ export async function routeNotification(
     const outcomes = await Promise.all(
       stepsToDispatch.map(async (step) => {
         attemptedStepIndexes.push(step.index);
-        return await dispatchStep(step, item, plan.level, plan.contactId, options);
+        return await dispatchStep(step, item, plan, options);
       }),
     );
 
@@ -921,7 +939,7 @@ export async function routeNotification(
         continue;
       }
       attemptedStepIndexes.push(step.index);
-      const outcome = await dispatchStep(step, item, plan.level, plan.contactId, options);
+      const outcome = await dispatchStep(step, item, plan, options);
       if (outcome.ok) {
         notifiedChannels.push(outcome.channelId);
         deliveries.push(...outcome.deliveries);
@@ -952,7 +970,7 @@ export async function routeNotification(
       continue;
     }
     attemptedStepIndexes.push(step.index);
-    const outcome = await dispatchStep(step, item, plan.level, plan.contactId, options);
+    const outcome = await dispatchStep(step, item, plan, options);
     if (outcome.ok) {
       notifiedChannels.push(outcome.channelId);
       deliveries.push(...outcome.deliveries);

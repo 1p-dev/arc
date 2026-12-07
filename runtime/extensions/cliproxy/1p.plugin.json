@@ -1,14 +1,15 @@
 {
   "id": "cliproxy",
   "providers": ["cliproxy"],
+  "providerMessagesForward": true,
+  "providerConnectChecks": true,
   "providerLabels": {
     "cliproxy": "CLIProxyAPI"
   },
   "providerUsage": {
     "cliproxy": {
       "authMode": "router-management",
-      "cooldownMeter": false,
-      "usageKind": "router-accounts"
+      "cooldownMeter": false
     }
   },
   "providerRouter": {
@@ -72,16 +73,45 @@
                 "additionalProperties": false,
                 "required": ["input", "output", "cacheRead", "cacheWrite"],
                 "properties": {
-                  "input": { "type": "number", "minimum": 0 },
-                  "output": { "type": "number", "minimum": 0 },
-                  "cacheRead": { "type": "number", "minimum": 0 },
-                  "cacheWrite": { "type": "number", "minimum": 0 }
+                  "input": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "output": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "cacheRead": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "cacheWrite": {
+                    "type": "number",
+                    "minimum": 0
+                  }
                 }
               }
             }
           }
         }
       }
+    }
+  },
+  "providerResponsesForward": true,
+  "connectCards": [
+    {
+      "cardId": "cliproxy",
+      "provider": "cliproxy",
+      "title": "CLIProxyAPI",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "cliproxy": {
+      "displayName": "CLIProxyAPI",
+      "logo": "cliproxy",
+      "familyId": "CLIProxyAPI",
+      "headerChipMode": "usage"
     }
   }
 }

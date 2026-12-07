@@ -1,4 +1,5 @@
 import { curatedRowsForProvider } from "../../catalog/curated-models.js";
+import { customApiWire } from "../custom-api-wire.js";
 import { normalizeProviderId } from "../provider-id.js";
 import { getKnownProvider, officialProviderEndpoints } from "./known-providers.js";
 import { providerNeedsDispatchSeam } from "./provider-dispatch.js";
@@ -111,7 +112,9 @@ export function signInDestinationRefusal(model: SignInTarget, mode: string): str
   }
   const name = known.displayName;
   const apis = ownApis(provider);
-  if (apis.size > 0 && !apis.has(model.api)) {
+  // A one-shot call's shaping api is judged by the stock wire it hands its request on to (custom-api-wire.ts);
+  // the address below is still checked as for any other call.
+  if (apis.size > 0 && !apis.has(customApiWire(model.api) ?? model.api)) {
     if (fixedOrigin) {
       return `${name}'s credentials are sent only over ${name}'s own APIs, and this model is set to use ${model.api}.`;
     }

@@ -62,7 +62,7 @@ import type {
   PluginFormat,
   PluginLogger,
 } from "./types.js";
-import { checkVitestSourcePluginLoad } from "./vitest-source-plugin-load.js";
+import { checkVitestSourcePluginLoad, resolveVitestBundledPluginModule } from "./vitest-source-plugin-load.js";
 
 export type PluginLoadResult = PluginRegistry;
 
@@ -1003,11 +1003,28 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
   });
 
   if (!generation.registry || !generation.createApi) {
+    const bundledProviderOwners = new Map<string, string>();
+    for (const manifest of build.manifestRegistry.plugins) {
+      if (manifest.origin !== "bundled") {
+        continue;
+      }
+      for (const rawProvider of manifest.providers) {
+        if (rawProvider && !bundledProviderOwners.has(rawProvider)) {
+          bundledProviderOwners.set(rawProvider, manifest.id);
+        }
+      }
+      for (const rawProvider of Object.keys(manifest.providerLabels ?? {})) {
+        if (rawProvider && !bundledProviderOwners.has(rawProvider)) {
+          bundledProviderOwners.set(rawProvider, manifest.id);
+        }
+      }
+    }
     const created = createPluginRegistry({
       logger,
       runtime,
       coreGatewayHandlers: options.coreGatewayHandlers as Record<string, GatewayRequestHandler>,
       suppressGlobalCommands: !shouldActivate,
+      bundledProviderOwners,
     });
     generation.registry = created.registry;
     generation.createApi = created.createApi;
@@ -1363,12 +1380,20 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
           mod = getJiti(safeSource)(safeSource) as PlayerOnePluginModule;
         }
       } else {
-        if (candidate.origin === "bundled") {
-          checkVitestSourcePluginLoad({ pluginId: record.id, source: safeSource });
+        const vitestBundled =
+          candidate.origin === "bundled" && !candidate.operatorExtension
+            ? resolveVitestBundledPluginModule(safeSource)
+            : undefined;
+        if (vitestBundled !== undefined) {
+          mod = vitestBundled as PlayerOnePluginModule;
+        } else {
+          if (candidate.origin === "bundled") {
+            checkVitestSourcePluginLoad({ pluginId: record.id, source: safeSource });
+          }
+          mod = getJiti(safeSource, { includeOperatorOnly: Boolean(candidate.operatorExtension) })(
+            safeSource,
+          ) as PlayerOnePluginModule;
         }
-        mod = getJiti(safeSource, { includeOperatorOnly: Boolean(candidate.operatorExtension) })(
-          safeSource,
-        ) as PlayerOnePluginModule;
       }
     } catch (err) {
       recordPluginError({

@@ -1,8 +1,8 @@
 {
-  "name": "@1p-dev/openai-provider",
+  "name": "@1p-dev/openai",
   "version": "2026.3.22",
   "private": true,
-  "description": "Player One OpenAI provider plugins",
+  "description": "Player One OpenAI API provider plugin",
   "type": "module",
   "player-one": {
     "extensions": [

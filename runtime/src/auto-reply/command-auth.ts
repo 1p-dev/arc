@@ -3,6 +3,7 @@ import { getChannelPlugin, listChannelPlugins } from "../channels/plugins/index.
 import type { ChannelId, ChannelPlugin } from "../channels/plugins/types.js";
 import { normalizeAnyChannelId } from "../channels/registry.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import { inputProvenanceAllowsCommands } from "../sessions/input-provenance.js";
 import { normalizeStringEntries } from "../shared/string-normalization.js";
 import {
   INTERNAL_MESSAGE_CHANNEL,
@@ -11,6 +12,26 @@ import {
 } from "../utils/message-channel.js";
 import { configuredMessagingChannels, ownerAllowFromConfigured, ownerEntriesForChannel } from "./owner-allow-from.js";
 import type { MsgContext } from "./templating.js";
+
+const NON_USER_REPLY_PROVIDERS = new Set(["cron-event", "exec-event", "heartbeat"]);
+
+export function isNonUserReplyProvider(provider?: string): boolean {
+  const normalized = provider?.trim().toLowerCase();
+  return Boolean(normalized && NON_USER_REPLY_PROVIDERS.has(normalized));
+}
+
+export function isNonUserReplyTurn(
+  ctx: Pick<MsgContext, "InputProvenance" | "Provider" | "Surface" | "SenderIsApp">,
+  opts?: { isSentry?: boolean },
+): boolean {
+  return (
+    opts?.isSentry === true ||
+    ctx.SenderIsApp === true ||
+    !inputProvenanceAllowsCommands(ctx.InputProvenance) ||
+    isNonUserReplyProvider(ctx.Provider) ||
+    isNonUserReplyProvider(ctx.Surface)
+  );
+}
 
 export type CommandAuthorization = {
   providerId?: ChannelId;
@@ -540,8 +561,10 @@ export function resolveCommandAuthorization(params: {
     // Fall back to existing behavior
     isAuthorizedSender = commandAuthorized && isOwnerForCommands;
   }
-  // An Arc app is never a command's sender, a wildcard `commands.allowFrom` included.
-  if (ctx.SenderIsApp === true) {
+  // An Arc app or any non-external_user turn (inter_session, internal_system,
+  // remote_peer, cron/exec/heartbeat) is never a command's sender, a wildcard
+  // `commands.allowFrom` included (T-1205).
+  if (isNonUserReplyTurn(ctx)) {
     isAuthorizedSender = false;
   }
 

@@ -13,11 +13,10 @@ import { resolveGlobalMap } from "../../shared/global-singleton.js";
 import type { AuthProfileStore, VirtualAccountCredential } from "../auth-profiles/types.js";
 import { isVirtualAccountCredential } from "../auth-profiles/virtual-account-fields.js";
 import { normalizeProviderId } from "../provider-id.js";
-import { setDiscoveredModelMetadata } from "./router-feature-carry.js";
-import { getRouterManagementView } from "./router-management-view.js";
+import { setDiscoveredModelMetadata } from "./discovered-model-metadata.js";
 import type { RouterModelEffortDefinition } from "./router-provider.types.js";
 import { readProviders } from "./store.js";
-import type { VirtualAccountModelEffort } from "./virtual-account-adapter.js";
+import { getVirtualAccountAdapter, type VirtualAccountModelEffort } from "./virtual-account-adapter.js";
 
 type ProviderConfigInput = Parameters<PiModelRegistry["registerProvider"]>[1];
 
@@ -32,24 +31,14 @@ const DEFAULT_FALLBACK_CONTEXT_WINDOW = 128_000;
 const DEFAULT_FALLBACK_MAX_TOKENS = 16_384;
 const DEFAULT_VIRTUAL_PROVIDER_BASE_URL = "http://127.0.0.1:8317/v1";
 
-const CHANNEL_SUFFIX_RE = /^(?<base>.+?)-(?<suffix>high|xhigh|medium|tiered|thinking)$/iu;
+const EFFORT_SUFFIX_RE = /^(?<base>.+?)-(?<effort>minimal|low|medium|high|xhigh|max)$/iu;
+const VARIANT_SUFFIX_RE = /^(?<base>.+?)-(?<variant>tiered|thinking)$/iu;
 
 const EFFORT_ORDER: readonly EffortLevel[] = ["minimal", "low", "medium", "high", "xhigh", "max"];
 
-const CEILING_SUFFIXES: Readonly<Record<string, EffortLevel>> = {
-  high: "high",
-  xhigh: "xhigh",
-};
-
-const SUFFIX_DISPLAY_NAMES: Readonly<Record<string, string>> = {
-  high: "High",
-  xhigh: "XHigh",
-  medium: "Medium",
+const NON_EFFORT_VARIANT_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   tiered: "Tiered",
-  thinking: "Thinking",
 };
-
-const VARIANT_SUFFIXES = new Set(["medium", "tiered", "thinking"]);
 
 const MAKER_BY_PREFIX: ReadonlyArray<readonly [prefix: string, maker: string]> = [
   ["claude-", "anthropic"],
@@ -112,6 +101,7 @@ export type SynthesizedVirtualAccountModel = {
   canonicalRef?: string;
   effortCeiling?: EffortLevel;
   effortWithoutOff?: boolean;
+  routerEffortLevels?: EffortLevel[];
   variant?: boolean;
   contextWindowKnown: boolean;
   maxTokensKnown: boolean;
@@ -196,28 +186,42 @@ export function synthesizeVirtualAccountModel(params: {
   accountKind?: AccountKind;
 }): SynthesizedVirtualAccountModel {
   const id = params.modelId.trim();
-  const suffixMatch = CHANNEL_SUFFIX_RE.exec(id);
-  const baseId = suffixMatch?.groups?.base?.trim() || id;
-  const suffix = suffixMatch?.groups?.suffix?.toLowerCase();
+  let baseId = id;
+  let effortSuffix: EffortLevel | undefined;
+  let variantKey: string | undefined;
+  const effortMatch = EFFORT_SUFFIX_RE.exec(baseId);
+  if (effortMatch?.groups?.base && effortMatch.groups.effort) {
+    baseId = effortMatch.groups.base.trim();
+    effortSuffix = effortMatch.groups.effort.toLowerCase() as EffortLevel;
+  }
+  const variantMatch = VARIANT_SUFFIX_RE.exec(baseId);
+  if (variantMatch?.groups?.base && variantMatch.groups.variant) {
+    baseId = variantMatch.groups.base.trim();
+    variantKey = variantMatch.groups.variant.toLowerCase();
+  }
   const makerMatch = resolveCuratedMakerMatch(params.provider, id, baseId);
   const makerProvider = makerMatch?.provider ?? inferMakerProvider(baseId);
   const isZeroCostPlan = params.accountKind === "subscription" || params.accountKind === "included";
 
-  let effortCeiling: EffortLevel | undefined = suffix ? CEILING_SUFFIXES[suffix] : undefined;
-  let effortWithoutOff: boolean | undefined = suffix && makerProvider === "google" ? true : undefined;
-  const variant = suffix && VARIANT_SUFFIXES.has(suffix) ? true : undefined;
+  let effortCeiling: EffortLevel | undefined = effortSuffix;
+  let effortWithoutOff: boolean | undefined =
+    (effortSuffix || variantKey) && makerProvider === "google" ? true : undefined;
+  let routerEffortLevels: EffortLevel[] | undefined = effortSuffix === "xhigh" ? ["xhigh"] : undefined;
+  const variant = variantKey ? true : undefined;
 
   if (params.effortDefinition) {
-    effortCeiling = highestEffortLevel(params.effortDefinition.levels);
+    const declared = EFFORT_ORDER.filter((level) => params.effortDefinition!.levels.includes(level));
+    effortCeiling = highestEffortLevel(declared);
     effortWithoutOff = params.effortDefinition.zeroAllowed ? undefined : true;
+    routerEffortLevels = declared.length > 0 ? declared : routerEffortLevels;
   }
 
   if (makerMatch) {
     const curatedDef = toModelDefinition(makerMatch.row);
-    const suffixLabel = suffix ? SUFFIX_DISPLAY_NAMES[suffix] : undefined;
+    const variantLabel = variantKey ? NON_EFFORT_VARIANT_DISPLAY_NAMES[variantKey] : undefined;
     const displayName =
-      suffixLabel && !curatedDef.name.toLowerCase().includes(`(${suffixLabel.toLowerCase()})`)
-        ? `${curatedDef.name} (${suffixLabel})`
+      variantLabel && !curatedDef.name.toLowerCase().includes(`(${variantLabel.toLowerCase()})`)
+        ? `${curatedDef.name} (${variantLabel})`
         : curatedDef.name;
     const api = selectSynthesizedApi({
       provider: params.provider,
@@ -245,6 +249,7 @@ export function synthesizeVirtualAccountModel(params: {
       canonicalRef: `${makerMatch.provider}/${makerMatch.row.id}`,
       ...(effortCeiling ? { effortCeiling } : {}),
       ...(effortWithoutOff ? { effortWithoutOff } : {}),
+      ...(routerEffortLevels ? { routerEffortLevels } : {}),
       ...(variant ? { variant } : {}),
       contextWindowKnown: curatedDef.contextWindow !== undefined,
       maxTokensKnown: curatedDef.maxTokens !== undefined,
@@ -269,6 +274,7 @@ export function synthesizeVirtualAccountModel(params: {
     },
     ...(effortCeiling ? { effortCeiling } : {}),
     ...(effortWithoutOff ? { effortWithoutOff } : {}),
+    ...(routerEffortLevels ? { routerEffortLevels } : {}),
     ...(variant ? { variant } : {}),
     contextWindowKnown: false,
     maxTokensKnown: false,
@@ -307,22 +313,6 @@ function lookupEffortDefinition(params: {
       const hit = cached.get(key);
       if (hit) {
         return hit;
-      }
-    }
-  }
-
-  if (params.connectionProviderId) {
-    const view = getRouterManagementView(params.connectionProviderId);
-    const defs =
-      normProvider === "google-antigravity"
-        ? view?.modelDefinitions?.antigravity
-        : view?.modelDefinitions?.[normProvider];
-    if (defs) {
-      for (const key of keys) {
-        const hit = defs.find((entry) => entry.id.trim().toLowerCase() === key);
-        if (hit) {
-          return { levels: hit.levels, zeroAllowed: hit.zeroAllowed };
-        }
       }
     }
   }
@@ -404,7 +394,11 @@ export function registerVirtualAccountProviders(
 ): void {
   const byProvider = new Map<string, VirtualAccountCredential[]>();
   for (const credential of Object.values(store.profiles)) {
-    if (!isVirtualAccountCredential(credential) || credential.servedModels.length === 0) {
+    if (
+      !isVirtualAccountCredential(credential) ||
+      credential.servedModels.length === 0 ||
+      !getVirtualAccountAdapter(credential.via.adapter)
+    ) {
       continue;
     }
     const provider = normalizeProviderId(credential.provider) || credential.provider.trim().toLowerCase();
@@ -441,6 +435,7 @@ export function registerVirtualAccountProviders(
           ...(entry.canonicalRef ? { canonicalRef: entry.canonicalRef } : {}),
           ...(entry.effortCeiling ? { effortCeiling: entry.effortCeiling } : {}),
           ...(entry.effortWithoutOff ? { effortWithoutOff: entry.effortWithoutOff } : {}),
+          ...(entry.routerEffortLevels?.length ? { routerEffortLevels: entry.routerEffortLevels } : {}),
           ...(entry.variant ? { variant: entry.variant } : {}),
           ...(entry.capabilities ? { capabilities: entry.capabilities } : {}),
           contextWindowKnown: entry.contextWindowKnown,

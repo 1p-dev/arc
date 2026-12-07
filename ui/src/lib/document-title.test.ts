@@ -31,11 +31,13 @@ describe("the browser tab title", () => {
       expect(title("/dashboard")).toBe("Acme | Dashboard");
       expect(title("/manage/flows")).toBe("Acme | Flows");
       expect(title("/admin")).toBe("Acme | Overview");
+      expect(title("/admin/routing")).toBe("Acme | Routing & Models");
+      expect(title("/admin/memory/accounts")).toBe("Acme | Memory Accounts");
     });
 
     it("names a page under a menu row by that row, the deepest match", () => {
       expect(title("/manage/flows/flow/ws-1/nightly")).toBe("Acme | Flows");
-      expect(title("/admin/models/routing")).toBe("Acme | Agent Models");
+      expect(title("/admin/routing/other/voice")).toBe("Acme | Routing & Models");
       expect(title("/agents/scarlett/settings")).toBe("Acme | Agents");
     });
 

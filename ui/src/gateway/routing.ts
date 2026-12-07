@@ -76,7 +76,35 @@ export type RouteDroppedModel = {
     | "provider_not_connected"
     | "provider_disabled"
     | "account_not_routable"
-    | "model_not_routable";
+    | "model_not_routable"
+    | "account_removed"
+    | "not_used_in_arc";
+};
+
+export type RouteDecisionSource =
+  | "session_pin"
+  | "chat_route"
+  | "rule"
+  | "pool_strategy"
+  | "default_list"
+  | "auto"
+  | "account_order";
+
+export type RouteDecision = {
+  source: RouteDecisionSource;
+  label: string;
+  effectiveModel?: {
+    provider: string;
+    model: string;
+    label?: string;
+    effort?: string;
+  };
+};
+
+export type RoutePassedOverEntry = {
+  ref: string;
+  reason: RouteDroppedModel["reason"] | string;
+  why?: string;
 };
 
 export type ResolvedRoute = {
@@ -85,10 +113,21 @@ export type ResolvedRoute = {
   fallbacks: string[];
   role?: string;
   /** Which tier decided (runtime RoutedRoute.source). `need`: a background job's pick by need (cheap or fast). */
-  source: "activation" | "session" | "rule" | "need" | "capability" | "default" | "platform" | "none";
+  source: "activation" | "session" | "rule" | "pool_strategy" | "need" | "capability" | "default" | "platform" | "none";
   matchedRuleId?: string;
+  /** Active account pool id and human name reported by the runtime (D-1203). */
+  poolId?: string;
+  poolName?: string;
   /** Configured entries the winning chain lost at compile time (absent when none). */
   dropped?: RouteDroppedModel[];
+  /** Human-described entries skipped during route resolution (from routing.test). */
+  passedOver?: RoutePassedOverEntry[];
+  /** Transparent "What decided this?" decision metadata (from routing.test). */
+  routeDecision?: RouteDecision;
+  /** Short chosen-by descriptor from routing.test. */
+  chosenBy?: { kind: string; label?: string } | null;
+  /** Why no model could resolve when `source === "none"`. */
+  reason?: string;
   /**
    * The thinking level each chain entry carries (`provider/model[level]`, see
    * lib/chainEntry.ts), keyed by `provider/model`; absent when no entry carries
@@ -164,6 +203,10 @@ export type RoutingTestContext = {
   messageChannel?: string;
   /** Run scope (session-key segment / caller-declared): auto-title, test, aa, ... */
   scope?: string;
+  /** Active account pool id (D-1203). */
+  poolId?: string;
+  /** Active project id for project-scoped rules. */
+  projectId?: string;
 };
 
 function errMessage(error: unknown, fallback: string): string {
@@ -297,8 +340,22 @@ export function useRoutingApi() {
     async (context: RoutingTestContext): Promise<ResolvedRoute> => {
       const res = await gw.request("routing.test", { context });
       if (!res.ok) throw new Error(errMessage(res.error, "routing.test failed"));
-      const payload = res.payload as { route: ResolvedRoute; effort?: RouteEffortEntry[] };
-      return { ...payload.route, ...(payload.effort ? { effort: payload.effort } : {}) };
+      const payload = res.payload as {
+        route: ResolvedRoute;
+        effort?: RouteEffortEntry[];
+        routeDecision?: RouteDecision;
+        chosenBy?: { kind: string; label?: string } | null;
+        passedOver?: RoutePassedOverEntry[];
+        reason?: string;
+      };
+      return {
+        ...payload.route,
+        ...(payload.effort ? { effort: payload.effort } : {}),
+        ...(payload.routeDecision ? { routeDecision: payload.routeDecision } : {}),
+        ...(payload.chosenBy !== undefined ? { chosenBy: payload.chosenBy } : {}),
+        ...(payload.passedOver ? { passedOver: payload.passedOver } : {}),
+        ...(payload.reason ? { reason: payload.reason } : {}),
+      };
     },
     [gw],
   );

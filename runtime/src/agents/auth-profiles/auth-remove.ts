@@ -43,42 +43,11 @@ import {
   virtualAccountProfilesOf,
 } from "./adapter-sync.js";
 import { findLegacyConfigFiles, flushAuthCaches } from "./auth-config-patch.js";
+import { removeProfileReferencesFromConfig } from "./config-profile-references.js";
 import { listAgentDirs } from "./onboard-status.js";
 import { deleteAuthProfile } from "./profiles.js";
 import { loadAuthProfileStoreForAgent, repairAuthProfileStoreReferences } from "./store.js";
 import { isAuthSingleStore } from "./symlinks.js";
-
-function removeProfileReferencesFromConfig(config: any, profileId: string): boolean {
-  let changed = false;
-
-  if (config.auth?.profiles?.[profileId]) {
-    delete config.auth.profiles[profileId];
-    changed = true;
-  }
-
-  if (config.auth?.order && typeof config.auth.order === "object") {
-    for (const [provider, ids] of Object.entries(config.auth.order)) {
-      if (!Array.isArray(ids)) {
-        continue;
-      }
-      const filtered = ids.filter((id): id is string => id !== profileId);
-      if (filtered.length === ids.length) {
-        continue;
-      }
-      changed = true;
-      if (filtered.length > 0) {
-        config.auth.order[provider] = filtered;
-      } else {
-        delete config.auth.order[provider];
-      }
-    }
-    if (Object.keys(config.auth.order).length === 0) {
-      delete config.auth.order;
-    }
-  }
-
-  return changed;
-}
 
 /** Why a router's derived account can't be removed on its own. */
 export const ROUTER_DERIVED_REMOVE_REFUSED =

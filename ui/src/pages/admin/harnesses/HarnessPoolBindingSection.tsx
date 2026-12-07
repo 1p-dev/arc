@@ -5,6 +5,7 @@ import {
   Ban,
   CheckCircle2,
   Layers,
+  PackageX,
   Plus,
   Settings2,
   Snowflake,
@@ -23,6 +24,7 @@ import {
   type PoolSettingsPayload,
 } from "@/components/settings/pools/PoolSettingsModal";
 import { Button } from "@/components/ui/button";
+import { Notice, NoticeText } from "@/components/ui/notice";
 import {
   Select,
   SelectContent,
@@ -44,6 +46,8 @@ import {
   type HarnessReadyAccount,
 } from "@/gateway/harnessPool";
 import { useGateway } from "@/gateway/hooks";
+import { useProviderUsage } from "@/gateway/jobsApi";
+import type { ProviderUsageSnapshot } from "@/gateway/providerUsage";
 import {
   getCachedProviderAccounts,
   loadProviderAccounts,
@@ -52,15 +56,17 @@ import {
 } from "@/gateway/providerAccounts";
 import { useRoutingProfiles } from "@/gateway/routingProfiles";
 import { accountDisplayName } from "@/lib/accountName";
+import { disambiguateAccountNames } from "@/lib/accountNameDisambiguate";
+import { isAccountNotUsedInArc } from "@/lib/accountUse";
 import {
   accountRowTag,
+  accountServiceLabel,
   accountServiceLogoId,
   nextDefaultPoolName,
 } from "@/lib/accountPoolDisplay";
 import { formatExactInstant } from "@/lib/duration";
-import { availabilityToneClasses } from "@/lib/modelAvailability";
+import { availabilityToneClasses, UNAVAILABLE_CONFIG_ROW_CLASSES } from "@/lib/modelAvailability";
 import { providerDisplayName } from "@/lib/provider-display";
-import { routerAccountFamilyLabel, routerAccountLogoId } from "@/lib/routerDerivedAccount";
 import { cn } from "@/lib/utils";
 import {
   coolingChipText,
@@ -97,6 +103,17 @@ function ReadyAccountStatusBadge({
         >
           <Snowflake className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           {coolingChipText(account.restingUntil ?? now, now)}
+        </span>
+      );
+    case "not-used-in-arc":
+      return (
+        <span
+          className={cn(STATUS_CHIP, availabilityToneClasses("intent"))}
+          title="Use in Arc is off for this account."
+          data-not-used-in-arc={account.profileId}
+        >
+          <Ban className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          Not used in Arc
         </span>
       );
     case "parked":
@@ -141,6 +158,20 @@ function ReadyAccountStatusBadge({
           Needs OK
         </span>
       );
+    case "extension-not-installed":
+      return (
+        <span
+          className={cn(STATUS_CHIP, availabilityToneClasses("automatic"))}
+          title={
+            account.missingExtensionHint?.trim() ||
+            "This provider's extension is not installed. Reinstall the extension to resume routing."
+          }
+          data-extension-not-installed={account.profileId}
+        >
+          <PackageX className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          Extension not installed
+        </span>
+      );
     default:
       return null;
   }
@@ -151,72 +182,142 @@ function ReadyAccountStatusBadge({
  * falling back cleanly to `view.list` or the selected pool's accounts so the
  * screen stays truthful whether P3-1 is live or running in parallel.
  */
+function annotateAccountStates(
+  entries: readonly HarnessReadyAccount[],
+  byProfile: Readonly<Record<string, ProviderAccount>>,
+): HarnessReadyAccount[] {
+  return entries.map((entry) => {
+    const info = byProfile[entry.profileId];
+    if (entry.state === "not-used-in-arc" || entry.reason === "not_used_in_arc" || isAccountNotUsedInArc(info?.uses)) {
+      return {
+        ...entry,
+        state: "not-used-in-arc" as const,
+      };
+    }
+    if (entry.state !== "parked" && info?.extensionStatus === "extension_not_installed") {
+      return {
+        ...entry,
+        state: "extension-not-installed" as const,
+        ...(info.missingExtensionHint ? { missingExtensionHint: info.missingExtensionHint } : {}),
+      };
+    }
+    return entry;
+  });
+}
+
 function resolvePreviewAccounts(
   view: HarnessPoolView,
   selectedPool: AccountPool | undefined,
   byProfile: Readonly<Record<string, ProviderAccount>>,
 ): HarnessReadyAccount[] {
   if (Array.isArray(view.readyAccounts) && view.readyAccounts.length > 0) {
-    return view.readyAccounts;
+    return annotateAccountStates(view.readyAccounts, byProfile);
   }
   if (view.list.length > 0) {
-    return view.list.map((entry) => {
-      const viaLabel = entry.via?.label ?? entry.routerAccount?.routerLabel;
-      const standing = standingOf(entry, view.now);
-      return {
-        profileId: entry.profileId,
-        provider: entry.provider,
-        label: entry.label,
-        planLabel: entry.planLabel,
-        viaLabel,
-        phrase: entry.phrase,
-        canBill: entry.canBill,
-        state: standing,
-        restingUntil: entry.restingUntil,
-        reason: entry.reason,
-      };
-    });
+    return annotateAccountStates(
+      view.list.map((entry) => {
+        const viaLabel = entry.via?.label ?? entry.routerAccount?.routerLabel;
+        const standing = standingOf(entry, view.now);
+        return {
+          profileId: entry.profileId,
+          provider: entry.provider,
+          label: entry.label,
+          planLabel: entry.planLabel,
+          via: entry.via?.adapter,
+          viaLabel,
+          viaRef: entry.via?.ref,
+          phrase: entry.phrase,
+          canBill: entry.canBill,
+          state: standing,
+          restingUntil: entry.restingUntil,
+          reason: entry.reason,
+        };
+      }),
+      byProfile,
+    );
   }
   if (selectedPool && selectedPool.accountOrder.length > 0) {
     return selectedPool.accountOrder.map((profileId) => {
       const info = byProfile[profileId];
       const provider = info?.provider ?? profileId.split(":")[0] ?? "provider";
+      const notUsed = isAccountNotUsedInArc(info?.uses);
+      const missing = info?.extensionStatus === "extension_not_installed";
       return {
         profileId,
         provider,
         label: info?.customName ?? info?.email ?? undefined,
-        planLabel: info?.planLabel,
-        viaLabel: info?.routerAccount ? providerDisplayName(info.provider) : undefined,
-        state: "ready" as const,
+        planLabel: info?.accountKind === "api" ? undefined : info?.planLabel,
+        via: info?.via?.adapter,
+        viaLabel: info?.via?.label,
+        viaRef: info?.via?.ref,
+        state: notUsed
+          ? ("not-used-in-arc" as const)
+          : missing
+            ? ("extension-not-installed" as const)
+            : ("ready" as const),
+        ...(missing && !notUsed && info?.missingExtensionHint ? { missingExtensionHint: info.missingExtensionHint } : {}),
       };
     });
   }
   return [];
 }
 
+function matchingVirtualUsagePlan(
+  snap: ProviderUsageSnapshot | undefined,
+  viaRef: string | undefined,
+  accountKind: ProviderAccount["accountKind"],
+): string | undefined {
+  if (!snap || !viaRef || accountKind === "api") return undefined;
+  if (snap.stale || snap.error || !snap.viaRef || snap.viaRef !== viaRef) return undefined;
+  return snap.plan;
+}
+
 function previewLogoAndTag(
   entry: HarnessReadyAccount,
   byProfile: Readonly<Record<string, ProviderAccount>>,
+  usageSnap?: ProviderUsageSnapshot,
 ): { logoId: string; name: string; tag: string } {
-  const cached = byProfile[entry.profileId];
-  const serviceName =
-    cached?.routerAccount?.type
-      ? (routerAccountFamilyLabel(cached.routerAccount.type) ?? providerDisplayName(entry.provider))
-      : entry.provider.toLowerCase() === "google-antigravity"
-        ? "Antigravity"
-        : providerDisplayName(entry.provider);
-  const logoId =
-    (cached?.routerAccount?.type ? routerAccountLogoId(cached.routerAccount.type) : undefined) ??
-    accountServiceLogoId({ provider: entry.provider });
+  const rawCached = byProfile[entry.profileId];
+  const entryIsVirtual = Boolean(entry.viaLabel || entry.via || entry.viaRef);
+  const cached =
+    rawCached &&
+    entryIsVirtual === Boolean(rawCached.via) &&
+    (!entry.viaRef || !rawCached.via?.ref || rawCached.via.ref === entry.viaRef)
+      ? rawCached
+      : undefined;
+  const serviceName = accountServiceLabel({ provider: entry.provider });
+  const logoId = accountServiceLogoId({ provider: entry.provider });
   const name = accountDisplayName({
     accountName: entry.label ?? cached?.customName,
     email: cached?.email,
     providerName: serviceName,
   });
-  const transport = entry.viaLabel ? `via ${entry.viaLabel}` : "Direct";
-  const tag = [serviceName, transport, entry.planLabel ?? cached?.planLabel]
-    .filter((part): part is string => Boolean(part))
-    .join(" · ");
+  const viaLabel = entry.viaLabel ?? (entry.via ? cached?.via?.label : undefined);
+  const viaRef = entry.viaRef ?? (viaLabel ? cached?.via?.ref : undefined);
+  const usagePlan = matchingVirtualUsagePlan(usageSnap, viaRef, cached?.accountKind);
+  const tag = accountRowTag(
+    {
+      id: entry.profileId,
+      provider: entry.provider,
+      customName: entry.label ?? cached?.customName,
+      account: {
+        email: cached?.email,
+        planLabel: entry.planLabel ?? (cached?.accountKind === "api" ? undefined : cached?.planLabel),
+      },
+      ...(viaLabel
+        ? {
+            via: cached?.via ?? {
+              adapter: entry.via ?? "router",
+              connectionProfileId: "",
+              prefix: "",
+              ref: viaRef ?? "",
+              label: viaLabel,
+            },
+          }
+        : {}),
+    },
+    { routerLabel: viaLabel, usagePlan },
+  );
   return { logoId, name, tag };
 }
 
@@ -237,8 +338,17 @@ export function HarnessPoolBindingSection({
 }) {
   const gw = useGateway();
   const name = harnessLabel(view.harness);
-  const { pools, defaultPoolId, reload: reloadPools, setPools } = useAccountPools();
+  const { pools, defaultPoolId, supported: poolsSupported, loading: poolsLoading, reload: reloadPools, setPools } = useAccountPools();
   const { profiles } = useRoutingProfiles();
+  const { data: providerUsage } = useProviderUsage();
+
+  const usageByProfile = useMemo(() => {
+    const map = new Map<string, ProviderUsageSnapshot>();
+    for (const snap of providerUsage?.providers ?? []) {
+      if (snap.profileId) map.set(snap.profileId, snap);
+    }
+    return map;
+  }, [providerUsage?.providers]);
 
   const [byProfile, setByProfile] = useState<Record<string, ProviderAccount>>(
     () => getCachedProviderAccounts()?.byProfile ?? {},
@@ -262,39 +372,94 @@ export function HarnessPoolBindingSection({
   const [poolModal, setPoolModal] = useState<{ mode: "create" | "edit"; pool?: AccountPool } | null>(null);
   const [savingPool, setSavingPool] = useState(false);
 
-  const assignedPoolId = view.poolId ?? defaultPoolId ?? DEFAULT_POOL_ID;
-  const assignedPool = pools.find((p) => p.id === assignedPoolId) ?? pools[0];
+  const rawPoolId = view.poolId?.trim() || "";
+  const assignedPoolId = rawPoolId || defaultPoolId || DEFAULT_POOL_ID;
+  const matchedPool = pools.find((p) => p.id === assignedPoolId);
+  // P3-1 (review-956.md): when an endpoint-routed harness references a deleted non-default pool,
+  // runtime fails closed. Never silently pretend it points to Default Pool or leak the raw UUID.
+  const isDanglingPool =
+    Boolean(rawPoolId) &&
+    rawPoolId !== DEFAULT_POOL_ID &&
+    !poolsLoading &&
+    poolsSupported &&
+    !matchedPool;
+  const assignedPool = isDanglingPool ? undefined : (matchedPool ?? pools[0]);
   const assignedProfileId = view.routingProfile ?? view.profile ?? "";
 
   const previewAccounts = useMemo(
-    () => resolvePreviewAccounts(view, assignedPool, byProfile),
-    [view, assignedPool, byProfile],
+    () => (isDanglingPool ? [] : resolvePreviewAccounts(view, assignedPool, byProfile)),
+    [isDanglingPool, view, assignedPool, byProfile],
   );
+  const previewDisplays = useMemo(() => {
+    const items = previewAccounts.map((entry) => ({
+      entry,
+      display: previewLogoAndTag(entry, byProfile, usageByProfile.get(entry.profileId)),
+    }));
+    const disambiguated = disambiguateAccountNames(
+      items.map(({ entry, display }) => ({
+        id: entry.profileId,
+        name: display.name,
+        serviceLabel: accountServiceLabel({ provider: entry.provider }),
+      })),
+    );
+    return new Map(
+      items.map(({ entry, display }) => [
+        entry.profileId,
+        { ...display, name: disambiguated[entry.profileId] ?? display.name },
+      ]),
+    );
+  }, [previewAccounts, byProfile, usageByProfile]);
   const readyCount = previewAccounts.filter((item) => standingOf(item, now) === "ready").length;
   const coolingCount = previewAccounts.filter((item) => standingOf(item, now) === "cooling").length;
 
-  const selectableAccounts: PoolSelectableAccount[] = useMemo(
-    () =>
-      Object.entries(byProfile)
-        .filter(([, row]) => row.provider.toLowerCase() !== "cliproxy" || Boolean(row.routerAccount))
-        .map(([id, row]) => ({
+  const selectableAccounts: PoolSelectableAccount[] = useMemo(() => {
+    const raw = Object.entries(byProfile)
+      .filter(([, row]) => row.provider.toLowerCase() !== "cliproxy" || Boolean(row.via))
+      .map(([id, row]) => {
+        const serviceLabel = accountServiceLabel({ provider: row.provider });
+        return {
           id,
-          name: accountDisplayName({
+          row,
+          serviceLabel,
+          baseName: accountDisplayName({
             accountName: row.customName,
             email: row.email,
             providerName: providerDisplayName(row.provider),
           }),
-          logoId: accountServiceLogoId({ provider: row.provider, routerAccount: row.routerAccount }),
-          tag: accountRowTag({
-            id,
-            provider: row.provider,
-            customName: row.customName,
-            account: { email: row.email, planLabel: row.planLabel },
-            routerAccount: row.routerAccount,
-          }),
-        })),
-    [byProfile],
-  );
+        };
+      });
+    const disambiguated = disambiguateAccountNames(
+      raw.map((item) => ({ id: item.id, name: item.baseName, serviceLabel: item.serviceLabel })),
+    );
+    return raw.map(({ id, row, baseName }) => ({
+      id,
+      name: disambiguated[id] ?? baseName,
+      logoId: accountServiceLogoId({ provider: row.provider }),
+      tag: accountRowTag(
+        {
+          id,
+          provider: row.provider,
+          customName: row.customName,
+          account: { email: row.email, planLabel: row.accountKind === "api" ? undefined : row.planLabel },
+          via: row.via,
+        },
+        { usagePlan: matchingVirtualUsagePlan(usageByProfile.get(id), row.via?.ref, row.accountKind) },
+      ),
+      status: {
+        notUsedInArc: isAccountNotUsedInArc(row.uses),
+        routerPaused: row.routerPaused === true,
+        routerSwitchedOff: row.disabledInRouter === true,
+        notServing: row.notServing === true,
+        routerDown: row.routerDown === true,
+        suspendedByProvider: row.suspendedByProvider,
+        onlyWhenPicked: row.routable === false && row.placeStepOpen !== true,
+        stepOffered: row.placeStepOpen === true,
+        extensionNotInstalled: row.extensionStatus === "extension_not_installed",
+        missingExtensionHint: row.missingExtensionHint,
+        nowMs: now,
+      },
+    }));
+  }, [byProfile, usageByProfile, now]);
 
   const handlePoolChange = async (nextValue: string) => {
     if (nextValue === CREATE_POOL_SENTINEL) {
@@ -387,13 +552,22 @@ export function HarnessPoolBindingSection({
               </Button>
             ) : null}
             <Button asChild variant="outline" size="sm" className={ADMIN_ACTION_BUTTON_CLASS}>
-              <Link to={`/admin/accounts?pool=${encodeURIComponent(assignedPoolId)}`}>
+              <Link to={isDanglingPool ? "/admin/accounts" : `/admin/accounts?pool=${encodeURIComponent(assignedPoolId)}`}>
                 Manage in Accounts
               </Link>
             </Button>
           </div>
         }
       />
+
+      {isDanglingPool ? (
+        <Notice role="alert" tone="warning" accent data-harness-dangling-pool>
+          <AlertTriangle aria-hidden="true" />
+          <NoticeText>
+            The account pool assigned to {name} was deleted. {name} will not run until you choose another pool below.
+          </NoticeText>
+        </Notice>
+      ) : null}
 
       {/* Pool & Routing Profile pickers */}
       <div className={SECTION_LIST_CLASS}>
@@ -403,7 +577,7 @@ export function HarnessPoolBindingSection({
           data-harness-pool-picker-row
           control={() => (
             <Select
-              value={assignedPoolId}
+              value={isDanglingPool ? "" : assignedPoolId}
               disabled={savingBinding}
               onValueChange={(value) => void handlePoolChange(value)}
             >
@@ -412,7 +586,7 @@ export function HarnessPoolBindingSection({
                 className="h-9 w-56 text-sm"
                 data-harness-pool-select
               >
-                <SelectValue placeholder={view.poolName ?? "Default Pool"} />
+                <SelectValue placeholder={isDanglingPool ? "Choose a pool…" : (assignedPool?.name ?? "Default Pool")} />
               </SelectTrigger>
               <SelectContent>
                 {pools.map((pool) => (
@@ -472,16 +646,28 @@ export function HarnessPoolBindingSection({
       <div className="space-y-2" data-harness-ready-accounts>
         <div className="flex items-baseline justify-between gap-2">
           <h3 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-            Accounts in {view.poolName ?? assignedPool?.name ?? "Default Pool"}
+            {isDanglingPool
+              ? "Assigned pool deleted"
+              : `Accounts in ${assignedPool?.name ?? "Default Pool"}`}
           </h3>
-          <span className="text-xs text-muted-foreground">Read-only preview · ordered by pool priority</span>
+          {!isDanglingPool ? (
+            <span className="text-xs text-muted-foreground">Read-only preview · ordered by pool priority</span>
+          ) : null}
         </div>
 
-        {previewAccounts.length === 0 ? (
+        {isDanglingPool ? (
+          <div className={SECTION_LIST_CLASS}>
+            <EmptyState
+              icon={AlertTriangle}
+              title={`Choose a pool for ${name}`}
+              description={`This harness's previous pool no longer exists. Select an active pool above so ${name} can run again.`}
+            />
+          </div>
+        ) : previewAccounts.length === 0 ? (
           <div className={SECTION_LIST_CLASS}>
             <EmptyState
               icon={Layers}
-              title={`No accounts in ${view.poolName ?? assignedPool?.name ?? "this pool"}`}
+              title={`No accounts in ${assignedPool?.name ?? "this pool"}`}
               description={`Add accounts to this pool in Accounts & Pools so ${name} can run.`}
               action={
                 <Button asChild variant="outline" size="sm" className={ADMIN_ACTION_BUTTON_CLASS}>
@@ -492,16 +678,23 @@ export function HarnessPoolBindingSection({
           </div>
         ) : (
           <ul
-            aria-label={`Accounts in ${view.poolName ?? assignedPool?.name ?? "Default Pool"}`}
+            aria-label={`Accounts in ${assignedPool?.name ?? "Default Pool"}`}
             className={cn(SECTION_LIST_CLASS, "divide-y divide-border")}
           >
             {previewAccounts.map((entry, idx) => {
-              const display = previewLogoAndTag(entry, byProfile);
+              const display =
+                previewDisplays.get(entry.profileId) ??
+                previewLogoAndTag(entry, byProfile, usageByProfile.get(entry.profileId));
+              const standing = standingOf(entry, now);
+              const mutedRow = standing === "extension-not-installed" || standing === "not-used-in-arc";
               return (
                 <li
                   key={entry.profileId}
                   data-harness-preview-account={entry.profileId}
-                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5"
+                  className={cn(
+                    "flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5",
+                    mutedRow && UNAVAILABLE_CONFIG_ROW_CLASSES,
+                  )}
                 >
                   <div className="flex min-w-0 items-center gap-3">
                     <span className="w-5 shrink-0 text-right text-xs tabular-nums text-muted-foreground">

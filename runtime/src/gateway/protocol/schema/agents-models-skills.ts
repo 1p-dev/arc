@@ -176,6 +176,10 @@ export const ModelChoiceSchema = Type.Object(
     verdict: Type.Optional(ModelChoiceVerdictSchema),
     /** True whenever `!verdict.enabled` (D-1203 shared wire contract). */
     off: Type.Optional(Type.Boolean()),
+    /** Option A effort-to-id dispatch map when effort-suffixed variants fold into one row. */
+    effortVariants: Type.Optional(Type.Record(NonEmptyString, NonEmptyString)),
+    /** Underlying sibling model ids folded into this display row (includes `id`). */
+    foldedIds: Type.Optional(Type.Array(NonEmptyString)),
   },
   { additionalProperties: false },
 );
@@ -727,6 +731,32 @@ export const ProvidersSetAgentUseParamsSchema = Type.Object(
   {
     profileId: NonEmptyString,
     allowed: Type.Boolean(),
+  },
+  { additionalProperties: false },
+);
+
+/**
+ * Sets one of an account's use switches from Accounts (Use in Arc, T-1206, canon `account-use.ts`): "Use in Arc"
+ * (`arc`), "Let my agents use it" (`agents`), "Unattended work" (`unattended`) or "Other people's use" (`others`). The
+ * operator's own connection alone, recorded as set by the operator.
+ */
+export const ProvidersSetAccountUseParamsSchema = Type.Object(
+  {
+    profileId: NonEmptyString,
+    kind: Type.Union([Type.Literal("arc"), Type.Literal("agents"), Type.Literal("unattended"), Type.Literal("others")]),
+    allowed: Type.Boolean(),
+  },
+  { additionalProperties: false },
+);
+
+/**
+ * Pauses or resumes one router account in its router, for every app on that router (Use in Arc, T-1206, step 4). The
+ * operator's own connection alone, after a confirm.
+ */
+export const ProvidersPauseInRouterParamsSchema = Type.Object(
+  {
+    profileId: NonEmptyString,
+    paused: Type.Boolean(),
   },
   { additionalProperties: false },
 );

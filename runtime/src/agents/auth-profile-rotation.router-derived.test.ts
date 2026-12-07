@@ -3,6 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearModelAccountRefusals } from "../canon/model-account-refusal.js";
 import { __testing, runWithAuthProfileRotation } from "./auth-profile-rotation.js";
 import type { AuthProfileStore, VirtualAccountCredential } from "./auth-profiles/types.js";
+import {
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+} from "./providers/virtual-account-adapter.js";
 
 // Virtual accounts serve only their own models (`servedModels`). A turn on a model one virtual
 // account lacks passes it over and is served by the next serving account without spending a request
@@ -36,6 +40,23 @@ function virtualAccount(prefix: string, servedModels: string[]): VirtualAccountC
 beforeEach(() => {
   vi.clearAllMocks();
   clearModelAccountRefusals();
+  clearVirtualAccountAdaptersForTests();
+  registerVirtualAccountAdapter({
+    id: "cliproxy",
+    listAccounts: async () => [],
+    nameAccounts: async () => ({ ok: true, results: [] }),
+    prepareRequest: () => null,
+    fetchAccountUsage: async () => {
+      throw new Error("unused");
+    },
+    classifyError: () => ({
+      kind: "upstream_error",
+      retryable: false,
+      reason: "test",
+      trace: { connectionProfileId: "cliproxy:default", status: 500 },
+    }),
+    connectionHealth: () => ({ healthy: true }),
+  });
   getApiKeyForModel.mockImplementation(async (params: { profileId?: string }) => ({
     apiKey: `key-for-${params.profileId}`, // secret-scan-ok -- test fixture, not a credential
     profileId: params.profileId,
@@ -50,6 +71,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  clearVirtualAccountAdaptersForTests();
   __testing.setDepsForTest(null);
 });
 

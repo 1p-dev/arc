@@ -1,9 +1,10 @@
 /* eslint-disable react-refresh/only-export-components */
 import { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
+import { Link, useInRouterContext } from "react-router-dom";
 import { X, Search, Check, Brain, Shield, Globe, Key, AlertTriangle, Info, ChevronRight } from "lucide-react";
-import { useConnectedModels, type ModelChoice, type ModelRouterDeclaration, type ProviderMeta } from "@/monitors/hooks";
-import { groupModelsByFamily, groupNamesRowUpstream, isCataloguedModel, splitUnclassified, UNCLASSIFIED_MODELS, resolveModelFamily, routerPicksAccount, upstreamAccountKind, displayModelName, compareOllamaModels, compareModelsByRelease, isSubscriptionServed, collapseProviderRows, providerRow, formatReleaseDate, NON_REASONING_AGENTIC_WARNING } from "@/components/modelProviders";
+import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
+import { groupModelsByFamily, isCataloguedModel, splitUnclassified, UNCLASSIFIED_MODELS, resolveProviderFamily, displayModelName, compareOllamaModels, compareModelsByRelease, isSubscriptionServed, collapseProviderRows, providerRow, formatReleaseDate, NON_REASONING_AGENTIC_WARNING } from "@/components/modelProviders";
 import { useOperatorProviderOrder } from "@/hooks/useOperatorProviderOrder";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
 import { accountKindFor, sharedAccountKind } from "@/lib/providerAccountKind";
@@ -11,46 +12,42 @@ import { ModelCapabilityBadges } from "@/components/ModelCapabilityBadges";
 import { ModelInfoModal } from "@/components/ModelInfoModal";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { notRoutablePresentation } from "@/lib/notRoutable";
-import { modelUpstreamTag, ROUTER_PICKS_MARK } from "@/lib/modelUpstream";
+import { modelUpstreamTag } from "@/lib/modelUpstream";
 import { useProviderAccounts } from "@/gateway/jobsApi";
 import { allAccountsOperatorDisabled } from "@/gateway/providerAccounts";
 import {
   availabilityPresentation,
   availabilityToneClasses,
+  isModelNotUsedInArc,
   nearestAvailabilityDeadline,
   UNAVAILABLE_CONFIG_ROW_CLASSES,
 } from "@/lib/modelAvailability";
 
 // ---------------------------------------------------------------------------
-// Provider display helpers (shared with ProvidersSection)
+// Provider fallback icon tint (display names & logos live in modelProviders.ts
+// and providerLogos.ts — Slice 6D removes the duplicate PROVIDER_DISPLAY map)
 // ---------------------------------------------------------------------------
 
-const PROVIDER_DISPLAY: Record<string, { name: string; color: string }> = {
-  anthropic: { name: "Anthropic", color: "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]" },
-  "openai-codex": { name: "ChatGPT", color: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))]" },
-  openai: { name: "OpenAI", color: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))]" },
-  openrouter: { name: "OpenRouter", color: "bg-brand-icon/12 text-brand-icon" },
-  gemini: { name: "Google Gemini", color: "bg-blue-500/10 text-blue-600" },
-  google: { name: "Google", color: "bg-blue-500/10 text-blue-600" },
-  "google-vertex": { name: "Google Vertex", color: "bg-blue-500/10 text-blue-600" },
-  mistral: { name: "Mistral", color: "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]" },
-  cohere: { name: "Cohere", color: "bg-pink-500/10 text-pink-600" },
-  together: { name: "Together", color: "bg-cyan-500/10 text-cyan-600" },
-  deepseek: { name: "DeepSeek", color: "bg-indigo-500/10 text-indigo-600" },
-  groq: { name: "Groq", color: "bg-destructive/12 text-destructive" },
-  perplexity: { name: "Perplexity", color: "bg-teal-500/10 text-teal-600" },
-  xai: { name: "Grok (xAI)", color: "bg-neutral-500/10 text-neutral-600" },
-  "cloud-ollama": { name: "Ollama Cloud", color: "bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))]" },
-  "amazon-bedrock": { name: "Amazon Bedrock", color: "bg-orange-500/10 text-orange-600" },
-  "player-one-dev-fake": { name: "Player One Development", color: "bg-violet-500/10 text-violet-600" },
-};
-
 function providerColor(provider: string): string {
-  return PROVIDER_DISPLAY[provider]?.color ?? "bg-muted text-muted-foreground";
+  const familyId = resolveProviderFamily(provider).id;
+  if (familyId === "anthropic" || familyId === "mistral") {
+    return "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]";
+  }
+  if (familyId === "openai" || familyId === "openai-codex") {
+    return "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))]";
+  }
+  if (familyId === "google" || familyId === "google-antigravity") {
+    return "bg-blue-500/10 text-blue-600";
+  }
+  if (familyId === "ollama") {
+    return "bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))]";
+  }
+  return "bg-muted text-muted-foreground";
 }
 
 function credTypeBadge(meta: ProviderMeta): string {
   if (meta.source === "env") return "Env var";
+  if (meta.accountKind === "subscription") return "Subscription";
   if (meta.type === "oauth") return "OAuth";
   if (meta.type === "token") return "Token";
   if (meta.type === "api_key") return "API key";
@@ -218,7 +215,6 @@ export function ModelPickerModal({
   onClear,
   onCompactRequest,
   excludeNonChat = true,
-  routers: routersProp,
   onClose,
 }: {
   models: ModelChoice[];
@@ -246,14 +242,8 @@ export function ModelPickerModal({
    *  image/translate/judgement specialists (capabilities.chat === "unsupported")
    *  by default; pass false only for a context that should list them. */
   excludeNonChat?: boolean;
-  /** models.list's `routers` block: a router's rows group by the service behind them. Defaults to the shared
-   *  connected-models store's, which every caller's models come from. */
-  routers?: readonly ModelRouterDeclaration[];
   onClose: () => void;
 }) {
-  // Subscribes to the shared store without fetching: the caller's models came from it.
-  const sharedRouters = useConnectedModels({ autoFetch: false }).routers;
-  const routers = routersProp ?? sharedRouters;
   const [search, setSearch] = useState("");
   const [providerFilter, setProviderFilter] = useState<string | null>(null);
   // Groups whose "More models" fold the operator opened, in memory only (group ids are not stable).
@@ -352,18 +342,19 @@ export function ModelPickerModal({
   // columns line up and the two pickers label providers identically. A chip is
   // keyed on its group's id, never its label: a router's "Antigravity" group
   // and Arc's own direct Antigravity provider are different accounts.
+  const inRouter = useInRouterContext();
+  const visibleModels = useMemo(() => models.filter((m) => isModelFresh(m) && !isModelNotUsedInArc(m)), [models]);
   const allProviders = useMemo(() => {
-    return groupModelsByFamily(models.filter(isModelFresh), ranking, routers).map((g) => g.family);
-  }, [models, ranking, routers]);
-  // A group can go (a router's upstream ids change with its source): a filter on one that went shows everything.
+    return groupModelsByFamily(visibleModels, ranking).map((g) => g.family);
+  }, [visibleModels, ranking]);
   const activeFilter = providerFilter && allProviders.some((f) => f.id === providerFilter) ? providerFilter : null;
 
   // Filtered models (provider filter + search only). No client-side curation --
   // the runtime is the sole curator.
   const filtered = useMemo(() => {
-    let list = models.filter(isModelFresh);
+    let list = visibleModels;
     if (activeFilter) {
-      list = list.filter((m) => resolveModelFamily(m, routers).some((family) => family.id === activeFilter));
+      list = list.filter((m) => resolveProviderFamily(m.provider).id === activeFilter);
     }
     if (search.trim()) {
       const q = search.toLowerCase();
@@ -373,9 +364,7 @@ export function ModelPickerModal({
           m.name.toLowerCase().includes(q) ||
           m.id.toLowerCase().includes(q) ||
           m.provider.toLowerCase().includes(q) ||
-          resolveModelFamily(m, routers).some(
-            (family) => family.label.toLowerCase().includes(q) || !!family.router?.label.toLowerCase().includes(q),
-          ),
+          resolveProviderFamily(m.provider).label.toLowerCase().includes(q),
       );
     }
     if (excludeNonChat) {
@@ -388,7 +377,14 @@ export function ModelPickerModal({
     }
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- matchesCapabilityFilters reads only the filter sets + providerMetaMap below
-  }, [models, search, activeFilter, routers, capabilityFilters, providerMetaMap, excludeNonChat]);
+  }, [visibleModels, search, activeFilter, capabilityFilters, providerMetaMap, excludeNonChat]);
+  const allOffInArc =
+    !search.trim() &&
+    !activeFilter &&
+    capabilityFilters.size === 0 &&
+    models.length > 0 &&
+    visibleModels.length === 0 &&
+    models.every((m) => isModelNotUsedInArc(m));
 
   // The currently-active model -- used as the cap for `currentSessionTokens`
   // in getModelFitStatus. See the comment on that function for why this
@@ -414,7 +410,7 @@ export function ModelPickerModal({
   // ones so the user sees viable options first.
   const grouped = useMemo(() => {
     // A row two of a router's services serve is in both groups; a chip filters to its own group alone.
-    const groups = groupModelsByFamily(filtered, ranking, routers).filter(({ family }) => !activeFilter || family.id === activeFilter);
+    const groups = groupModelsByFamily(filtered, ranking).filter(({ family }) => !activeFilter || family.id === activeFilter);
     return groups.map(({ family, models: famModels }) => {
       // Ollama sorts by largest context window first; every other family by
       // release date, newest first.
@@ -435,7 +431,7 @@ export function ModelPickerModal({
       }
       return { family, models: [...fits, ...tooSmall] };
     });
-  }, [filtered, currentSessionTokens, sourceContextWindow, ranking, routers, activeFilter]);
+  }, [filtered, currentSessionTokens, sourceContextWindow, ranking, activeFilter]);
 
   /*
    * Vibrant Figma mirror for the model picker:
@@ -519,7 +515,6 @@ export function ModelPickerModal({
               key={family.id}
               type="button"
               data-provider-filter={family.id}
-              title={family.router ? `${family.label} via ${family.router.label}` : undefined}
               onClick={() => setProviderFilter(activeFilter === family.id ? null : family.id)}
               className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all shrink-0 border ${
                 activeFilter === family.id
@@ -528,7 +523,6 @@ export function ModelPickerModal({
               }`}
             >
               {family.label}
-              {family.router && <span className="font-medium opacity-70"> · {family.router.label}</span>}
             </button>
           ))}
         </div>
@@ -592,9 +586,32 @@ export function ModelPickerModal({
       <div className="relative flex-1 min-h-0">
         <div className="h-full overflow-y-auto px-3 sm:px-6 py-4 sm:py-6">
         {filtered.length === 0 ? (
-          <div className="text-sm text-muted-foreground text-center py-12">
-            No models match your search.
-          </div>
+          allOffInArc ? (
+            <div className="flex flex-col items-center justify-center gap-3 py-12 text-center" data-empty-all-off-in-arc>
+              <p className="text-sm text-muted-foreground">No models you can pick: every account is off in Arc</p>
+              {inRouter ? (
+                <Link
+                  to="/admin/accounts"
+                  onClick={onClose}
+                  className="inline-flex items-center rounded-md border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-accent"
+                >
+                  Open Accounts
+                </Link>
+              ) : (
+                <a
+                  href="/admin/accounts"
+                  onClick={onClose}
+                  className="inline-flex items-center rounded-md border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-accent"
+                >
+                  Open Accounts
+                </a>
+              )}
+            </div>
+          ) : (
+            <div className="text-sm text-muted-foreground text-center py-12">
+              No models match your search.
+            </div>
+          )
         ) : (
           /* Each provider is a full-width SECTION stacked top-to-bottom; its
              models flow left-to-right in a responsive grid (1 card per row on
@@ -619,7 +636,6 @@ export function ModelPickerModal({
               // "Subscription" or "Included"), read off the same rows the
               // group order ranks by; none where they differ.
               const familyAccountKind =
-                upstreamAccountKind(family) ??
                 sharedAccountKind(
                   [...new Set(providerModels.map((entry) => entry.provider))].map((provider) =>
                     accountKindFor(providerRow(providerMetaMap, provider)),
@@ -641,11 +657,8 @@ export function ModelPickerModal({
                     currentModel === qualifiedId ||
                     currentModel === m.id;
                   const recommendation = getRecommendation(m);
-                  // The "via" tag is left out inside the group of the very service it names: the heading says it.
-                  const upstreamTag = groupNamesRowUpstream(family.id, m) ? undefined : modelUpstreamTag(m);
-                  const routerPicks = routerPicksAccount(m, routers);
-                  // The row's name replaces its content for a screen reader, so it carries what the chips say.
-                  const spokenMarks = `${upstreamTag ? `, ${upstreamTag.label}` : ""}${routerPicks ? `, ${ROUTER_PICKS_MARK.title.toLowerCase()}` : ""}`;
+                  const upstreamTag = modelUpstreamTag(m);
+                  const spokenMarks = upstreamTag ? `, ${upstreamTag.label}` : "";
                   const fit = getModelFitStatus(
                     m,
                     currentSessionTokens,
@@ -779,14 +792,6 @@ export function ModelPickerModal({
                                   {upstreamTag.label}
                                 </span>
                               )}
-                              {routerPicks && (
-                                <span
-                                  title={ROUTER_PICKS_MARK.title}
-                                  className="text-[10px] font-semibold px-2 py-0.5 rounded-md shrink-0 text-muted-foreground shadow-[inset_0_0_0_1px_hsl(var(--input))]"
-                                >
-                                  {ROUTER_PICKS_MARK.label}
-                                </span>
-                              )}
                               {/* Bare triangle only for UNCURATED rows (no
                                   agentic grade) the gateway flags non-reasoning. */}
                               {m.reasoning === false && m.capabilities?.agentic === undefined && (
@@ -889,7 +894,7 @@ export function ModelPickerModal({
                         column rendered the same generic icon — Grok, Claude,
                         Gemini all looked identical regardless of selection. */}
                     <ProviderLogo
-                      providerId={family.logoId ?? firstProvider}
+                      providerId={firstProvider}
                       name={family.label}
                       className="h-10 w-10 rounded-full"
                       fallbackClassName={`rounded-full ${providerColor(firstProvider)}`}
@@ -907,8 +912,6 @@ export function ModelPickerModal({
                       <div className="flex items-center gap-1.5 min-w-0">
                         <h3 className="text-[15px] font-bold text-foreground leading-tight truncate">
                           {family.label}
-                          {/* The router's own xAI and a direct xAI key are two groups: a heading names its router. */}
-                          {family.router && <span className="sr-only">{` via ${family.router.label}`}</span>}
                         </h3>
                         <AccountKindLabel kind={familyAccountKind} />
                         {/* Every account of this provider is switched off by
@@ -929,11 +932,6 @@ export function ModelPickerModal({
                         )}
                       </div>
                       <div className="flex items-center gap-2 mt-0.5">
-                        {family.router && (
-                          <span aria-hidden className="text-[11px] text-muted-foreground font-semibold" data-router-via>
-                            via {family.router.label}
-                          </span>
-                        )}
                         {meta && (
                           <span className="text-[11px] text-muted-foreground font-semibold">
                             {credTypeBadge(meta)}

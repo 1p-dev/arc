@@ -10,6 +10,7 @@ const resolveProviderUsageSnapshotWithPlugin = vi.hoisted(() =>
 );
 
 vi.mock("../../plugins/provider-runtime.js", () => ({
+  resolveProviderCapabilitiesWithPlugin: vi.fn(() => undefined),
   resolveProviderUsageSnapshotWithPlugin,
 }));
 

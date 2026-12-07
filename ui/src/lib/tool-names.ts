@@ -188,7 +188,7 @@ const TOOL_PROGRESS_LABELS: Record<string, string> = {
   skills_load: "Using skill",
   skills_refresh: "Refreshing skills",
   tools_search: "Searching tools",
-  tools_load: "Loading tool",
+  tools_load: "Grabbing tool",
   tools_list: "Listing tools",
   tools_manage: "Managing tools",
   tool_create: "Creating tool",
@@ -295,7 +295,7 @@ export const TOOL_LIST_EXPANSIONS: Record<
   },
   tools_load: {
     keys: ["tools", "toolsets", "names"],
-    label: "Loading tool",
+    label: "Grabbing tool",
     kind: "tool",
     // The display name as written ("Search the web"), never Title Cased;
     // an unknown tool reads as words with the oc_ plumbing prefix dropped.

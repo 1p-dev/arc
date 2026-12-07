@@ -1,13 +1,29 @@
 import type { UsageSummary } from "../../infra/provider-usage.types.js";
+import { syncUsageSummaryPaidExtra } from "../auth-profiles/paid-extra.js";
 import { loadAuthProfileStoreForRuntime } from "../auth-profiles/store.js";
-import { clearProfileUsageCooldown, markProfileUsageCooldown } from "../auth-profiles/usage.js";
+import {
+  clearProfileUsageAndRateLimitCooldowns,
+  hasActiveUsageOrRateLimitCooldown,
+  markProfileUsageCooldown,
+} from "../auth-profiles/usage.js";
 import { emitCooldownEvent } from "./events.js";
-import { usageMeterStrategy, usageSnapshotShowsAvailableCapacity } from "./strategies/usage-meter.js";
+import {
+  modelGroupOf,
+  usageMeterStrategy,
+  usageSnapshotServingModelGroups,
+  usageSnapshotShowsAvailableCapacity,
+} from "./strategies/usage-meter.js";
 
 /**
  * Synchronize per-account usage cooldowns from authoritative meter reads. A
  * bounded window at 100% sets or extends the cooldown to its reset time; a
- * newer reading with capacity clears an active cooldown early.
+ * newer reading with capacity clears active usage/rate-limit cooldown layers
+ * (usage cooldown, transient rate-limit backoff, and per-model cooldowns) early.
+ * On a multi-group meter (Antigravity), a group that serves is that reading:
+ * it clears the account's layers and the holds on that group's models while
+ * another group stays spent.
+ *
+ * Also persists `metadata.paidExtra` for authoritative subscription reads (D-1204).
  *
  * A successful account reading older than the account's latest failure cannot
  * clear anything. It may be cached pre-failure data racing a newly-written
@@ -31,13 +47,28 @@ export async function reconcileProviderUsageCooldowns(
         now,
         usage: snapshot,
       }) !== null ||
-        usageSnapshotShowsAvailableCapacity(snapshot, now)),
+        usageSnapshotShowsAvailableCapacity(snapshot, now) ||
+        usageSnapshotServingModelGroups(snapshot, now) !== null),
   );
-  if (authoritative.length === 0) {
+  const hasPaidExtraSnapshots = summary.providers.some(
+    (snapshot) =>
+      snapshot.profileId &&
+      !snapshot.error &&
+      !snapshot.refreshIssue &&
+      snapshot.stale !== true &&
+      snapshot.extraUsage !== undefined &&
+      typeof snapshot.extraUsage.enabled === "boolean",
+  );
+  if (authoritative.length === 0 && !hasPaidExtraSnapshots) {
     return [];
   }
 
   const store = loadAuthProfileStoreForRuntime();
+  if (hasPaidExtraSnapshots) {
+    // Best-effort D-1204 persistence: never block cooldown reconciliation on a
+    // store-lock issue (or when unit tests stub auth-profiles/store.js).
+    await syncUsageSummaryPaidExtra(summary, { store }).catch(() => {});
+  }
   const cleared: string[] = [];
   const seen = new Set<string>();
   for (const snapshot of authoritative) {
@@ -73,12 +104,16 @@ export async function reconcileProviderUsageCooldowns(
       }
       continue;
     }
-    if (!usageSnapshotShowsAvailableCapacity(snapshot, now)) {
+    // A multi-group meter with a group still serving proves the account usable for that group's models, though another
+    // group stays spent: the account's own layers end, and so do the holds on models of a serving group. Holds on
+    // models of a spent group, or of no group the labels name, keep their own deadlines.
+    const fullCapacity = usageSnapshotShowsAvailableCapacity(snapshot, now);
+    const servingGroups = fullCapacity ? null : usageSnapshotServingModelGroups(snapshot, now);
+    if (!fullCapacity && !servingGroups) {
       continue;
     }
 
-    const until = stats?.usageCooldownUntil;
-    if (typeof until !== "number" || !Number.isFinite(until) || until <= now) {
+    if (!hasActiveUsageOrRateLimitCooldown(stats, now)) {
       continue;
     }
     const lastFailureAt = stats?.lastFailureAt;
@@ -86,12 +121,32 @@ export async function reconcileProviderUsageCooldowns(
     if (
       typeof lastFailureAt === "number" &&
       Number.isFinite(lastFailureAt) &&
-      (!Number.isFinite(lastSuccessfulObservation) || lastSuccessfulObservation < lastFailureAt)
+      (!Number.isFinite(lastSuccessfulObservation) || lastSuccessfulObservation <= lastFailureAt)
     ) {
       continue;
     }
 
-    await clearProfileUsageCooldown({ store, profileId });
+    // Only clear per-model holds when the snapshot shows no blocked/full supplemental
+    // or group-scoped window; an account-level reading must never wipe a still-blocked
+    // supplemental model hold.
+    const hasBlockedScopedWindow = snapshot.windows.some(
+      (window) => window.accountWide === false && (window.usedPercent >= 100 || window.blocked === true),
+    );
+    const groups = servingGroups ? [...servingGroups.serving, ...servingGroups.spent] : [];
+    const servingModel = (modelId: string): boolean => {
+      const group = modelGroupOf(groups, modelId);
+      return group !== undefined && servingGroups?.serving.includes(group) === true;
+    };
+    const didClear = await clearProfileUsageAndRateLimitCooldowns({
+      store,
+      profileId,
+      now,
+      observedAt: lastSuccessfulObservation,
+      clearModelCooldowns: servingGroups ? servingModel : !hasBlockedScopedWindow,
+    });
+    if (didClear === false) {
+      continue;
+    }
     emitCooldownEvent({
       type: "cleared",
       profileId,

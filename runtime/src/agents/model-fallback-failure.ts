@@ -13,6 +13,7 @@ import type { FailoverReason } from "./pi-embedded-helpers.js";
 import { isTransientProviderLimitMessage } from "./pi-embedded-helpers/failover-matches.js";
 import { isPlayerOnePlanUsedUpError, playerOnePlanUsedUpCard } from "./player-one-plan-used-up.js";
 import { presentProviderIssue, providerDisplayName } from "./providers/provider-issue.js";
+import { parseVendorSuspension } from "./providers/virtual-account-adapter.js";
 
 const AUTH_REASONS = new Set<FailoverReason>(["auth", "auth_permanent", "session_expired"]);
 const LIMIT_REASONS = new Set<FailoverReason>(["billing", "rate_limit", "overloaded"]);
@@ -258,7 +259,7 @@ function availabilityHint(providers: readonly AvailableFallbackProvider[]): stri
   }
   const additional =
     providers.length > 1 ? ` ${providers.length - 1} other connected providers are also available.` : "";
-  return `${first.label} is connected but is not in this agent's model chain. Switch to it or add it under Settings → Models.${additional}`;
+  return `${first.label} is connected but is not in this agent's model chain. Switch to it or add it under Admin → Routing & Models.${additional}`;
 }
 
 /**
@@ -313,10 +314,16 @@ export function formatKeyThatCouldServeSentence(keys: readonly KeyThatCouldServe
   const subject = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
   const verb = keys.length === 1 ? "is" : "are";
   const one = keys.length === 1;
+  const ref = first.ref.trim();
+  const profileId = first.profileId.trim();
+  const pickTarget = ref && profileId ? `${ref}@${profileId}` : ref;
+  const pickSentence = pickTarget
+    ? `To use ${one ? "it" : "one"} for this chat, pick it with /model ${pickTarget}. `
+    : "";
   return (
     `${subject} ${verb} connected and could answer now, but ${one ? "it bills" : "they bill"} per use ` +
     `and ${one ? "is" : "are"} used for chat only when you pick ${one ? "it" : "them"}. ` +
-    `To use ${one ? "it" : "one"} for this chat, pick it with /model ${first.ref}@${first.profileId}. ` +
+    pickSentence +
     `To let Arc use ${one ? "it" : "them"} automatically when a subscription is at its limit, ` +
     `switch Chat on in ${one ? "its" : "their"} Used for ${one ? "panel" : "panels"} under Admin → Accounts.`
   );
@@ -395,6 +402,31 @@ function presentTerminalModelFailureBase(params: {
         hint,
       ),
       action: { label: "Reconnect provider", path: "/admin/accounts" },
+      attempts,
+      availableProviders,
+      trace,
+      why,
+      errors,
+      remedy,
+    };
+  }
+
+  // A vendor suspension: no "try again", no reconnect. Name the vendor's own appeal page when an attempt carried it
+  // (checked by parseVendorSuspension: https only), else say where the owner appeals (#997 review P2-1).
+  if (reason === "suspended") {
+    const appealUrl = attempts.map((attempt) => parseVendorSuspension(attempt.error)?.appealUrl).find(Boolean);
+    const label = provider ? providerDisplayName(provider) : formatProviderList(providers);
+    return {
+      reason,
+      provider,
+      title: providerIssue?.title ?? `${label} suspended this account`,
+      message: appendHint(
+        `${label} suspended this account, so reconnecting will not help. The account owner can appeal ${
+          appealUrl ? `at ${appealUrl}` : `with ${label}`
+        }; until then Arc uses your other accounts.`,
+        hint,
+      ),
+      action: { label: "Review accounts", path: "/admin/accounts" },
       attempts,
       availableProviders,
       trace,
@@ -628,7 +660,7 @@ function presentTerminalModelFailureBase(params: {
       // genuinely useful to mention -- unlike on the reasons above, where the
       // same hint sent a customer looking for a Groq account they never had.
       message: appendHint(
-        "The provider does not offer this model on the connected account. Choose another model or update this agent's fallback chain under Settings → Models.",
+        "The provider does not offer this model on the connected account. Choose another model or update this agent's fallback chain under Admin → Routing & Models.",
         hint,
       ),
       action: { label: "Review model routing", path: "/admin/models" },
@@ -659,7 +691,7 @@ function presentTerminalModelFailureBase(params: {
         provider,
         title: TERMINAL_WALK_HEADLINE,
         message: appendHint(
-          `${causes.map((cause) => cause.text).join("; ")}. Review this agent's model chain under Settings → Models.`,
+          `${causes.map((cause) => cause.text).join("; ")}. Review this agent's model chain under Admin → Routing & Models.`,
           hint,
         ),
         action: { label: "Review model routing", path: "/admin/models" },
@@ -694,7 +726,7 @@ function presentTerminalModelFailureBase(params: {
     // be classified, so the customer is not being asked to fix a config fault.
     title: provider ? unclassifiedFailureHeadlineFor(providerDisplayName(provider)) : UNCLASSIFIED_FAILURE_HEADLINE,
     message: appendHint(
-      "The account is paused briefly as a precaution. Try again in a moment, or switch to another connected provider under Settings → Models.",
+      "The account is paused briefly as a precaution. Try again in a moment, or switch to another connected provider under Admin → Routing & Models.",
       hint,
     ),
     action: { label: "Review model routing", path: "/admin/models" },

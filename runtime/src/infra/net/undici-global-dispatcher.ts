@@ -1,5 +1,6 @@
 import * as net from "node:net";
 import { Agent, EnvHttpProxyAgent, getGlobalDispatcher, setGlobalDispatcher } from "undici";
+import { guardDispatcher, innerDispatcherOf, installBoundCredentialGuard } from "./bound-credential-guard.js";
 import { hasEnvHttpProxyConfigured } from "./proxy-env.js";
 
 export const DEFAULT_UNDICI_STREAM_TIMEOUT_MS = 30 * 60 * 1000;
@@ -11,7 +12,9 @@ let lastAppliedProxyBootstrap = false;
 
 type DispatcherKind = "agent" | "env-proxy" | "unsupported";
 
-function resolveDispatcherKind(dispatcher: unknown): DispatcherKind {
+function resolveDispatcherKind(guardedOrPlain: unknown): DispatcherKind {
+  // The bound-credential guard wraps the dispatcher it is given; the kind is the wrapped one's.
+  const dispatcher = innerDispatcherOf(guardedOrPlain);
   const ctorName = (dispatcher as { constructor?: { name?: string } })?.constructor?.name;
   if (typeof ctorName !== "string" || ctorName.length === 0) {
     return "unsupported";
@@ -92,7 +95,7 @@ export function ensureGlobalUndiciEnvProxyDispatcher(): void {
     return;
   }
   try {
-    setGlobalDispatcher(new EnvHttpProxyAgent());
+    setGlobalDispatcher(guardDispatcher(new EnvHttpProxyAgent()));
     lastAppliedProxyBootstrap = true;
   } catch {
     // Best-effort bootstrap only.
@@ -124,20 +127,30 @@ export function ensureGlobalUndiciStreamTimeouts(opts?: { timeoutMs?: number }):
         headersTimeout: timeoutMs,
         ...(connect ? { connect } : {}),
       } as ConstructorParameters<typeof EnvHttpProxyAgent>[0];
-      setGlobalDispatcher(new EnvHttpProxyAgent(proxyOptions));
+      setGlobalDispatcher(guardDispatcher(new EnvHttpProxyAgent(proxyOptions)));
     } else {
       setGlobalDispatcher(
-        new Agent({
-          bodyTimeout: timeoutMs,
-          headersTimeout: timeoutMs,
-          ...(connect ? { connect } : {}),
-        }),
+        guardDispatcher(
+          new Agent({
+            bodyTimeout: timeoutMs,
+            headersTimeout: timeoutMs,
+            ...(connect ? { connect } : {}),
+          }),
+        ),
       );
     }
     lastAppliedTimeoutKey = nextKey;
   } catch {
     // Best-effort hardening only.
   }
+}
+
+/**
+ * The check that keeps a router's key on its way to that router alone (`bound-credential-guard.ts`), installed for a
+ * process that runs a turn without booting a gateway. Idempotent; the gateway installs it at boot.
+ */
+export function ensureBoundCredentialGuard(): void {
+  installBoundCredentialGuard();
 }
 
 export function resetGlobalUndiciStreamTimeoutsForTests(): void {

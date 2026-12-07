@@ -14,7 +14,8 @@ import { BUNDLED_WEB_SEARCH_PLUGIN_IDS } from "./bundled-web-search-ids.js";
  */
 
 const skill = readFileSync(new URL("../../assets/skill-data/ui-models/SKILL.md", import.meta.url), "utf8");
-const webSearchLine = skill.split("\n").find((line) => line.startsWith("- `/admin/models/web-search`")) ?? "";
+const webSearchLine =
+  skill.split("\n").find((line) => line.trimStart().startsWith("- `/admin/routing/other/web-search`")) ?? "";
 
 /** How the skill names each bundled search plugin. */
 const SKILL_NAMES: Record<string, string> = {

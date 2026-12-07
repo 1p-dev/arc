@@ -55,12 +55,17 @@ export type PluginManifestRecord = {
   providerAuthEnvVars?: Record<string, string[]>;
   providerCatalogWithoutAuth?: boolean;
   providerMessagesForward?: boolean;
+  providerResponsesForward?: boolean;
+  providerMissingAuthMessage?: boolean;
+  providerConnectChecks?: boolean;
   providerLabels?: Record<string, string>;
   providerUsage?: PluginManifest["providerUsage"];
   providerSignIn?: PluginManifest["providerSignIn"];
   providerAgentUse?: PluginManifest["providerAgentUse"];
   providerRouter?: PluginManifest["providerRouter"];
   providerAuthChoices?: PluginManifest["providerAuthChoices"];
+  connectCards?: PluginManifest["connectCards"];
+  uiMeta?: PluginManifest["uiMeta"];
   skills: string[];
   settingsFiles?: string[];
   hooks: string[];
@@ -211,12 +216,17 @@ function buildRecord(params: {
     providerAuthEnvVars: params.manifest.providerAuthEnvVars,
     providerCatalogWithoutAuth: params.manifest.providerCatalogWithoutAuth === true ? true : undefined,
     providerMessagesForward: params.manifest.providerMessagesForward === true ? true : undefined,
+    providerResponsesForward: params.manifest.providerResponsesForward === true ? true : undefined,
+    providerMissingAuthMessage: params.manifest.providerMissingAuthMessage === true ? true : undefined,
+    providerConnectChecks: params.manifest.providerConnectChecks === true ? true : undefined,
     providerLabels: params.manifest.providerLabels,
     providerUsage: params.manifest.providerUsage,
     providerSignIn: params.manifest.providerSignIn,
     providerAgentUse: params.manifest.providerAgentUse,
     providerRouter: params.manifest.providerRouter,
     providerAuthChoices: params.manifest.providerAuthChoices,
+    ...(params.manifest.connectCards ? { connectCards: params.manifest.connectCards } : {}),
+    ...(params.manifest.uiMeta ? { uiMeta: params.manifest.uiMeta } : {}),
     skills: params.manifest.skills ?? [],
     settingsFiles: [],
     hooks: [],
@@ -489,26 +499,31 @@ export function loadPluginManifestRegistry(
         }
         continue;
       }
-      diagnostics.push({
-        level: "warn",
-        pluginId: manifest.id,
-        source: candidate.source,
-        message:
-          resolveDuplicatePrecedenceRank({
-            pluginId: manifest.id,
-            candidate,
-            config,
-            env,
-          }) <
-          resolveDuplicatePrecedenceRank({
-            pluginId: manifest.id,
-            candidate: existing.candidate,
-            config,
-            env,
-          })
-            ? `duplicate plugin id detected; ${existing.candidate.origin} plugin will be overridden by ${candidate.origin} plugin (${candidate.source})`
-            : `duplicate plugin id detected; ${candidate.origin} plugin will be overridden by ${existing.candidate.origin} plugin (${candidate.source})`,
-      });
+      const isOperatorOverridingBundled =
+        (existing.candidate.operatorExtension === true && candidate.origin === "bundled") ||
+        (candidate.operatorExtension === true && existing.candidate.origin === "bundled");
+      if (!isOperatorOverridingBundled) {
+        diagnostics.push({
+          level: "warn",
+          pluginId: manifest.id,
+          source: candidate.source,
+          message:
+            resolveDuplicatePrecedenceRank({
+              pluginId: manifest.id,
+              candidate,
+              config,
+              env,
+            }) <
+            resolveDuplicatePrecedenceRank({
+              pluginId: manifest.id,
+              candidate: existing.candidate,
+              config,
+              env,
+            })
+              ? `duplicate plugin id detected; ${existing.candidate.origin} plugin will be overridden by ${candidate.origin} plugin (${candidate.source})`
+              : `duplicate plugin id detected; ${candidate.origin} plugin will be overridden by ${existing.candidate.origin} plugin (${candidate.source})`,
+        });
+      }
     } else {
       seenIds.set(manifest.id, { candidate, recordIndex: records.length });
     }

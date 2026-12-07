@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
+import { virtualAccountServesModel } from "../agents/auth-profiles/virtual-account-fields.js";
 import { autoModelUnavailable } from "../agents/auto-model/available.js";
 import { evaluateAvailability } from "../agents/availability/evaluate.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
@@ -70,7 +71,7 @@ import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js
 import { normalizeSendPolicy } from "../sessions/send-policy.js";
 import { parseSessionLabel } from "../sessions/session-label.js";
 import { stampEntryLineage } from "../sessions/session-lineage-stamp.js";
-import { leadKeyOf, type SessionLineage } from "../sessions/session-lineage.js";
+import { isInitialSpawnAttachLineage, leadKeyOf, type SessionLineage } from "../sessions/session-lineage.js";
 import { diffSessionSettings, type SessionSettingsDelta } from "../sessions/settings-change.js";
 import { spawnChatDescription } from "../sessions/spawn-chat-identity.js";
 import { normalizeScheduledJobs, normalizeScheduledJobsCarrier } from "../sessions/turn-scheduled-jobs.js";
@@ -141,7 +142,7 @@ function normalizeSubagentControlScope(raw: string): "children" | "none" | undef
 }
 
 export type AvailabilityPatchRefusal = {
-  kind: "PROVIDER_DISABLED" | "POOL_CAPABILITY_DISABLED" | "MODEL_DISABLED";
+  kind: "PROVIDER_DISABLED" | "POOL_CAPABILITY_DISABLED" | "MODEL_DISABLED" | "ACCOUNT_NOT_USED_IN_ARC";
   candidate: string;
   reason?: AvailabilityReasonCode;
   canBill?: boolean;
@@ -743,12 +744,18 @@ export async function applySessionsPatchToStore(params: {
       // replaces it. One that is not an account of the model's provider is refused.
       const namedAccount = splitTrailingAuthProfile(trimmed).profile;
       if (namedAccount) {
-        const namedProvider = ensureAuthProfileStore().profiles[namedAccount]?.provider;
+        const namedCred = ensureAuthProfileStore().profiles[namedAccount];
+        const namedProvider = namedCred?.provider;
         if (
           !namedProvider ||
           normalizeProviderIdForAuth(namedProvider) !== normalizeProviderIdForAuth(resolved.ref.provider)
         ) {
           return invalid(`unknown account: ${namedAccount}`);
+        }
+        if (!virtualAccountServesModel(namedCred, resolved.ref.model)) {
+          return invalid(
+            `account "${namedAccount}" does not serve model "${resolved.ref.provider}/${resolved.ref.model}"`,
+          );
         }
       }
       // A CONCRETE pick pins, even when it happens to equal the resolved
@@ -788,7 +795,9 @@ export async function applySessionsPatchToStore(params: {
           !availabilityVerdict.enabled &&
           (availabilityVerdict.reason === "disabled_provider" ||
             availabilityVerdict.reason === "disabled_model_for_kind" ||
-            availabilityVerdict.reason === "disabled_capability_for_pool")
+            availabilityVerdict.reason === "disabled_capability_for_pool" ||
+            // Off in Arc (T-1206): refused for every caller, the operator's own pick included.
+            availabilityVerdict.reason === "not_used_in_arc")
         ) {
           modelRefused = {
             kind:
@@ -796,7 +805,9 @@ export async function applySessionsPatchToStore(params: {
                 ? "PROVIDER_DISABLED"
                 : availabilityVerdict.reason === "disabled_capability_for_pool"
                   ? "POOL_CAPABILITY_DISABLED"
-                  : "MODEL_DISABLED",
+                  : availabilityVerdict.reason === "not_used_in_arc"
+                    ? "ACCOUNT_NOT_USED_IN_ARC"
+                    : "MODEL_DISABLED",
             candidate: resolved.key,
             reason: availabilityVerdict.reason,
             canBill: availabilityVerdict.canBill,
@@ -976,7 +987,32 @@ export async function applySessionsPatchToStore(params: {
       // and may only stamp `"inherited"` on a newly created child when the claimed pool matches
       // what its parent session actually propagates (`resolveInheritedPoolIdForChild`).
       const parentKey = leadKeyOf(next);
-      const isNewChildWithParentage = !existing && Boolean(parentKey);
+      const patchedSpawnedBy =
+        typeof patch.spawnedBy === "string" && patch.spawnedBy.trim().length > 0 ? patch.spawnedBy.trim() : undefined;
+      // Newly created child rows reach `sessions.patch` in two shapes:
+      // 1. Create-by-patch (`!existing`, e.g. `acp-spawn`), where `spawnedBy` and `poolId` ride the creating patch.
+      // 2. Create-then-patch (`createTeamChatSession` after `sessions.create`, `subagent-spawn` lineage patch after
+      //    initial row creation), where `existing` is a newly created, unparented (`!existing.spawnedBy`), non-ACP,
+      //    unpooled, never-run row receiving its initial `spawnedBy`, either matching the `parentSessionKey` stamped
+      //    at `sessions.create` time or carrying `spawnDepth >= 1` on a `subagent:*` row created by `subagent-spawn`.
+      //    Top-level/running `acp:*` rows, unparented/reset rows, mismatched `reportsTo`, and already-parented,
+      //    already-pooled, or already-run sessions can never spoof `"inherited"`.
+      const isInitialSpawnedByAttach =
+        existing !== undefined &&
+        patchedSpawnedBy !== undefined &&
+        !existing.acp &&
+        !existing.poolId &&
+        !existing.poolAssignedBy &&
+        !existing.sessionFile &&
+        !existing.totalTokens &&
+        !existing.inputTokens &&
+        !existing.outputTokens &&
+        isInitialSpawnAttachLineage({
+          existing,
+          patchedSpawnedBy,
+          allowSubagentDepthWithoutParent: isSubagentSessionKey(storeKey),
+        });
+      const isNewChildWithParentage = (!existing || isInitialSpawnedByAttach) && Boolean(parentKey);
       let verifiedInherited = false;
       if (
         patch.initiatedBy === "agent" &&

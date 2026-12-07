@@ -105,6 +105,9 @@ const ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES = new Set<SystemEntryType>([
   // that was waiting for the answer, so it needs the chat's ordinary tools.
   "operator-request",
   "notification-event",
+  // The person arrived at or left a place they asked their phone to watch for
+  // this agent: the turn exists for the agent to do what that arrival was for.
+  "place-event",
   "cli-watchdog",
   "acp-progress",
   "tool-call-recovery",

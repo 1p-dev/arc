@@ -26,16 +26,23 @@ describe("account facts", () => {
     expect(idFacts(account({ details: { accountId: "acct_2" } }))).toEqual(["Identifiers"]);
   });
 
-  it("matches router-derived accounts by upstream service rather than cliproxy and omits stripped fields with no placeholders", () => {
+  it("matches virtual accounts by their real upstream provider and omits stripped fields with no placeholders", () => {
+    const via = {
+      adapter: "cliproxy",
+      connectionProfileId: "cliproxy:default",
+      prefix: "a6",
+      ref: "a6",
+      label: "CLIProxyAPI",
+    };
     const codexFacts = buildAccountFacts(
       account({
-        provider: "cliproxy",
+        provider: "openai-codex",
         email: ["owner", "example.com"].join("@"),
         plan: "plus",
         planLabel: "ChatGPT Plus",
         accountId: "5eed0006-7e57-4a66-8b0b-c0ffee000006",
         details: { planType: "plus" },
-        routerAccount: { prefix: "a6", type: "codex" },
+        via,
       }),
     );
     expect(codexFacts.groups).toEqual([
@@ -58,7 +65,7 @@ describe("account facts", () => {
 
     const claudeFacts = buildAccountFacts(
       account({
-        provider: "cliproxy",
+        provider: "anthropic",
         email: ["claude", "example.com"].join("@"),
         name: "Sam Example",
         planLabel: "Claude Max 20x",
@@ -74,7 +81,7 @@ describe("account facts", () => {
           hasExtraUsageEnabled: true,
           application: "Claude Code",
         },
-        routerAccount: { prefix: "a1", type: "claude" },
+        via: { ...via, prefix: "a1", ref: "a1" },
       }),
     );
     expect(claudeFacts.groups.map((g) => g.title)).toEqual(["Account", "Organisation", "Identifiers"]);
@@ -92,10 +99,10 @@ describe("account facts", () => {
 
     const agFacts = buildAccountFacts(
       account({
-        provider: "cliproxy",
+        provider: "google-antigravity",
         email: ["ag", "example.com"].join("@"),
         planLabel: "Google AI Ultra",
-        routerAccount: { prefix: "a2", type: "antigravity" },
+        via: { ...via, prefix: "a2", ref: "a2" },
       }),
     );
     expect(agFacts.groups).toEqual([
@@ -114,5 +121,31 @@ describe("account facts", () => {
   it("uses Arc rather than Player One in credential connection copy", () => {
     const groups = buildCredentialFacts({ authType: "No key" });
     expect(groups[0]?.description).toBe("How Arc connects to it.");
+  });
+
+  it("hides internal viaRef hash from the Other facts table without mutating stored details", () => {
+    const details = { viaRef: "a1b2c3d4e5f60718", tierNote: "Early access" };
+    const facts = buildAccountFacts(
+      account({
+        provider: "google-antigravity",
+        email: ["ag", "example.com"].join("@"),
+        details,
+      }),
+    );
+    const otherGroup = facts.groups.find((g) => g.title === "Other");
+    expect(otherGroup?.facts).toEqual([{ label: "Tier Note", value: "Early access", mono: false }]);
+    expect(JSON.stringify(facts)).not.toContain("a1b2c3d4e5f60718");
+    expect(JSON.stringify(facts)).not.toContain("Via Ref");
+    // Stored details.viaRef remains untouched.
+    expect(details.viaRef).toBe("a1b2c3d4e5f60718");
+
+    // When viaRef is the only detail key, no empty Other group is emitted.
+    const onlyViaRef = buildAccountFacts(
+      account({
+        provider: "google-antigravity",
+        details: { viaRef: "a1b2c3d4e5f60718" },
+      }),
+    );
+    expect(onlyViaRef.groups.find((g) => g.title === "Other")).toBeUndefined();
   });
 });

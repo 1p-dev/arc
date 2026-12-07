@@ -257,9 +257,10 @@
     if (isAtWork(session, starts)) return "running";
     if (session.halted || session.state === "killed") return "stopped";
     if (own(BAD_RUNS, session.state)) return "failed";
+    if (session.state === "paused") return "waiting";
     if (isWaiting(session, waitingKeys)) return "waiting";
     var status = session.latestEntry ? session.latestEntry.status : "";
-    return own(ENDED, status) && session.state !== "queued" ? ENDED[status] : "idle";
+    return own(ENDED, status) && session.state !== "queued" && session.state !== "paused" ? ENDED[status] : "idle";
   }
 
   /** Whether a word is one of a table's own keys, so a status such as "constructor" never reads as one. */

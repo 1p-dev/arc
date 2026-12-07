@@ -152,6 +152,7 @@ async function runDispatch(params: {
   runId?: string;
   onTurnWritten?: () => void;
   recordProcessed?: Parameters<typeof tryDispatchAcpReply>[0]["recordProcessed"];
+  isHeartbeat?: boolean;
 }) {
   return tryDispatchAcpReply({
     ctx: buildTestCtx({
@@ -173,6 +174,7 @@ async function runDispatch(params: {
     bypassForCommand: false,
     ...(params.onReplyStart ? { onReplyStart: params.onReplyStart } : {}),
     ...(params.runId ? { runId: params.runId } : {}),
+    ...(params.isHeartbeat ? { isHeartbeat: true } : {}),
     ...(params.onTurnWritten ? { onTurnWritten: params.onTurnWritten } : {}),
     recordProcessed: params.recordProcessed ?? vi.fn(),
     markIdle: vi.fn(),
@@ -436,6 +438,24 @@ describe("tryDispatchAcpReply", () => {
     await runDispatch({ bodyForAgent: "carry on" });
 
     expect(seen).toEqual({ origin: "operator", passedOn: false });
+  });
+
+  it("holds a heartbeat's turn as unattended for the accounts its pool may use, and a person's message as attended (T-1206)", async () => {
+    setReadyAcpResolution();
+    const seen: unknown[] = [];
+    managerMocks.runTurn.mockImplementation(async (input: { onTurnStart?: () => Promise<void> }) => {
+      await input.onTurnStart?.();
+      const { readHarnessTurnOrigin } = await import("../../acp/control-plane/harness-turn-origin.js");
+      seen.push(readHarnessTurnOrigin(sessionKey).useContext);
+    });
+
+    await runDispatch({ bodyForAgent: "check in", isHeartbeat: true });
+    await runDispatch({ bodyForAgent: "carry on" });
+
+    expect(seen).toEqual([
+      { unattended: true, outside: false },
+      { unattended: false, outside: false },
+    ]);
   });
 
   it("does not start reply lifecycle for empty ACP prompt", async () => {

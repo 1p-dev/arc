@@ -3,13 +3,14 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import type { RoutableKind } from "../../canon/account-routability.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { ModelApi } from "../../config/types.models.js";
+import { routerPoolReachesAccountOffInArc } from "../auth-profiles/account-use-refusal.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { isVirtualAccountCredential } from "../auth-profiles/virtual-account-fields.js";
-import { getKnownProvider } from "./known-providers.js";
+import { customApiWire } from "../custom-api-wire.js";
 import { recordVirtualAccountFailureTrace, sanitizeFailureTraceText } from "./outbound-transport-trace.js";
+import { bindRouterCredentialOfProfile, resolveConnectionBaseUrl } from "./router-credential-binding.js";
 import { readStreamAuthProfileId } from "./served-model-capture.js";
-import { getProvider } from "./store.js";
 import {
   getVirtualAccountAdapter,
   type AdapterConnectionContext,
@@ -23,6 +24,7 @@ import {
   type VirtualAccountAdapter,
   type VirtualAccountFailureTrace,
   type VirtualAccountVia,
+  parseVirtualAccountProfileId,
 } from "./virtual-account-adapter.js";
 
 export {
@@ -77,7 +79,9 @@ export type OutboundTransportFailureReason =
   | "missing_connection_endpoint"
   | "missing_client_token" // secret-scan-ok: enum literal, not a secret
   | "kind_not_served"
-  | "unsupported_wire";
+  | "unsupported_wire"
+  | "virtual_account_missing"
+  | "not_used_in_arc";
 
 export type ResolvedVirtualTransport = {
   adapter: VirtualAccountAdapter;
@@ -163,24 +167,6 @@ function parseModelRef(modelRef: string, fallbackProvider: string): { provider: 
     provider: fallbackProvider.trim().toLowerCase(),
     modelId: trimmed,
   };
-}
-
-function resolveConnectionBaseUrl(providerId: string, cfg?: PlayerOneConfig): string | undefined {
-  const normalized = providerId.trim().toLowerCase();
-  try {
-    const rowUrl = getProvider(normalized)?.baseUrl?.trim();
-    if (rowUrl) {
-      return rowUrl;
-    }
-  } catch {
-    // Providers store may be absent in embedded/test contexts.
-  }
-  const known = getKnownProvider(normalized)?.baseUrl?.trim();
-  if (known) {
-    return known;
-  }
-  const configured = cfg?.models?.providers?.[normalized]?.baseUrl;
-  return typeof configured === "string" && configured.trim() ? configured.trim() : undefined;
 }
 
 function inferDefaultWireApi(provider: string, kind: RoutableKind): ModelApi | undefined {
@@ -409,6 +395,62 @@ export function createOutboundTransportFetch(params: {
  * unhealthy, or returns `null` for an unsupported wire so Arc never sends an unprefixed
  * call to a router's unpinned pool.
  */
+/**
+ * A `<provider>:via:<adapter>:<prefix>` id whose router credential is not in the store, or holds a key that is
+ * not a direct sign-in. The only key such a call can carry is the router connection's client key: it fails
+ * closed, never going direct to the upstream provider (T-1206: a5's router key reached api.anthropic.com once
+ * after a boot dropped the account). A direct sign-in stored under such an id (a takeover from before #999)
+ * is a direct account and stays direct.
+ */
+function missingRouterAccount(
+  profileId: string,
+  profile: AuthProfileStore["profiles"][string] | undefined,
+): OutboundTransportResolution | undefined {
+  const parsed = parseVirtualAccountProfileId(profileId);
+  if (!parsed) {
+    return undefined;
+  }
+  if (profile && (profile.type === "oauth" || profile.type === "token")) {
+    return undefined;
+  }
+  return {
+    ok: false,
+    mode: "virtual",
+    reason: "virtual_account_missing",
+    message: `The router account ${profileId} isn't available right now; it was not sent anywhere.`,
+    connectionProfileId: `${parsed.adapter}:default`,
+    profileId,
+    via: {
+      adapter: parsed.adapter,
+      connectionProfileId: `${parsed.adapter}:default`,
+      prefix: parsed.prefix,
+      ref: "",
+      label: parsed.adapter,
+    },
+  };
+}
+
+/**
+ * An unprefixed call to a router connection (`cliproxy:default`) while an account behind it is off in Arc: the router
+ * would choose among every account it holds, that one included, so the call is refused here and sent nowhere (Use in
+ * Arc 03 row 7). The verdict already keeps the connection out of every order; this is the last line.
+ */
+function routerPoolOffInArc(store: AuthProfileStore, profileId: string): OutboundTransportResolution | undefined {
+  if (!routerPoolReachesAccountOffInArc(store, profileId)) {
+    return undefined;
+  }
+  const adapter = store.profiles[profileId]?.provider ?? profileId.split(":")[0] ?? profileId;
+  return {
+    ok: false,
+    mode: "virtual",
+    reason: "not_used_in_arc",
+    message: `${profileId} reaches every account on its router, and one of them is not used in Arc, so this call was not sent. Pick a model through one of the router's accounts instead.`,
+    connectionProfileId: profileId,
+    profileId,
+    via: { adapter, connectionProfileId: profileId, prefix: "", ref: "", label: adapter },
+  };
+}
+
 export function resolveOutboundTransport(
   store: AuthProfileStore | undefined,
   profileId: string | undefined,
@@ -422,7 +464,8 @@ export function resolveOutboundTransport(
   }
   const profile = store.profiles[trimmedProfileId];
   if (!profile || !isVirtualAccountCredential(profile)) {
-    return { ok: true, mode: "direct" };
+    const missing = missingRouterAccount(trimmedProfileId, profile);
+    return missing ?? routerPoolOffInArc(store, trimmedProfileId) ?? { ok: true, mode: "direct" };
   }
   const via = profile.via;
   const fail = (
@@ -483,6 +526,8 @@ export function resolveOutboundTransport(
       `Router connection ${via.connectionProfileId} has no resolved client credential for ${trimmedProfileId}.`,
     );
   }
+  // The key goes to this connection alone, whatever path later carries it (bound-credential-guard.ts).
+  bindRouterCredentialOfProfile({ store, profileId: trimmedProfileId, value: clientAuth, cfg: options?.cfg });
 
   const { provider, modelId } = parseModelRef(modelRef, profile.provider);
   const conn: AdapterConnectionContext = {
@@ -508,7 +553,8 @@ export function resolveOutboundTransport(
   if (!prepared) {
     return fail(
       "unsupported_wire",
-      `Adapter "${via.adapter}" does not support routing kind "${kind}" for ${provider}/${modelId || "*"}.`,
+      `Adapter "${via.adapter}" does not support routing kind "${kind}" for ${provider}/${modelId || "*"}` +
+        ` on api ${wireApi ?? "(none)"} (${trimmedProfileId}).`,
     );
   }
 
@@ -700,12 +746,20 @@ export function prepareOutboundStreamCall<
     try {
       store = ensureAuthProfileStore(ctx.agentDir, { allowKeychainPrompt: false });
     } catch {
-      return { handled: false };
+      // Unreadable store: a router-shaped id cannot be checked, so it is not sent direct either.
+      store = { version: 1, profiles: {} };
     }
   }
   const kind = ctx.kind ?? readStreamRoutingKind(options) ?? "chat";
+  // A custom api that only shapes the request and hands it on to a stock wire
+  // (a one-shot call's shaper, simple-completion-transport.ts) is asked for by
+  // that wire: no adapter knows the custom name. The call keeps its custom api
+  // below, so its shaping still runs, and its inner call goes out on this
+  // transport, already applied.
+  const handsOnTo = customApiWire(model.api);
+  const wireApi = (handsOnTo ?? model.api) as ModelApi;
   const resolved = resolveOutboundTransport(store, profileId, `${model.provider}/${model.id}`, kind, {
-    api: model.api as ModelApi,
+    api: wireApi,
     clientToken: options?.apiKey, // secret-scan-ok: runtime credential passed through
     baseUrl: ctx.baseUrl,
     cfg: ctx.cfg,
@@ -716,22 +770,38 @@ export function prepareOutboundStreamCall<
   if (resolved.ok && resolved.mode === "direct") {
     return { handled: false };
   }
-  if (!resolved.ok) {
+  const failClosed = (failure: {
+    reason: OutboundTransportFailureReason;
+    message: string;
+    connectionProfileId: string;
+    profileId: string;
+    via: VirtualAccountVia;
+  }): never => {
     const trace = recordVirtualAccountFailureTrace({
-      connectionProfileId: resolved.connectionProfileId,
-      profileId: resolved.profileId,
-      viaRef: resolved.via.ref,
+      connectionProfileId: failure.connectionProfileId,
+      profileId: failure.profileId,
+      viaRef: failure.via.ref,
       modelId: model.id,
-      upstreamError: sanitizeFailureTraceText(resolved.message),
+      upstreamError: sanitizeFailureTraceText(failure.message),
     });
     ctx.onFailureTrace?.(trace);
-    throw new OutboundTransportError({
-      reason: resolved.reason,
-      message: resolved.message,
-      connectionProfileId: resolved.connectionProfileId,
+    throw new OutboundTransportError({ ...failure, trace });
+  };
+  if (!resolved.ok) {
+    return failClosed(resolved);
+  }
+  // The shaped request is built for its wire; the adapter answering on another
+  // wire would send it in a shape the router cannot read. Fail closed, naming why.
+  if (handsOnTo && resolved.api !== handsOnTo) {
+    return failClosed({
+      reason: "unsupported_wire",
+      message:
+        `Virtual account ${resolved.profileId} cannot carry ${model.provider}/${model.id}: its one-shot request ` +
+        `is shaped for the ${handsOnTo} wire (api ${model.api}), but adapter "${resolved.via.adapter}" ` +
+        `serves it on ${resolved.api}.`,
+      connectionProfileId: resolved.via.connectionProfileId,
       profileId: resolved.profileId,
       via: resolved.via,
-      trace,
     });
   }
 
@@ -742,7 +812,8 @@ export function prepareOutboundStreamCall<
   const nextModel: TModel = {
     ...model,
     baseUrl: resolved.baseUrl,
-    api: resolved.api,
+    // A shaping custom api stays itself so its shaper runs; it hands on to `resolved.api` (checked above).
+    api: handsOnTo ? model.api : resolved.api,
   };
   const mergedHeaders: Record<string, string> = {
     ...options?.headers,

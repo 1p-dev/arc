@@ -63,8 +63,8 @@ export type ApnsPushResult = {
 export type ApnsPushAlertResult = ApnsPushResult;
 export type ApnsPushWakeResult = ApnsPushResult;
 
-/** `liveactivity` updates, ends or starts a Live Activity; its topic is the app id plus `.push-type.liveactivity`. */
-type ApnsPushType = "alert" | "background" | "liveactivity";
+/** `voip` rings an iPhone through PushKit (`.voip`); `liveactivity` updates, ends or starts a Live Activity (`.push-type.liveactivity`). */
+type ApnsPushType = "alert" | "background" | "liveactivity" | "voip";
 
 /**
  * How a notification behaves once Apple has it. Both are for a notification a
@@ -982,8 +982,8 @@ export async function sendApnsNotification(params: {
   delivery?: ApnsDeliveryOptions;
   timeoutMs?: number;
   requestSender?: ApnsRequestSender;
-  /** `alert` at priority 10 unless said otherwise: a Live Activity's pushes say `liveactivity`. */
-  pushType?: "alert" | "liveactivity";
+  /** `alert` at priority 10 unless said otherwise: an incoming call says `voip`, a Live Activity says `liveactivity`. */
+  pushType?: "alert" | "liveactivity" | "voip";
   priority?: "10" | "5";
 }): Promise<ApnsPushResult> {
   return await sendDirectApnsPush({

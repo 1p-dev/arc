@@ -2,8 +2,15 @@ import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
 import type { Api, Context, Model } from "@earendil-works/pi-ai";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import anthropicSubscriptionPlugin from "../../../extensions/anthropic-subscription/index.js";
+import anthropicPlugin from "../../../extensions/anthropic/index.js";
+import openaiCodexPlugin from "../../../extensions/openai-codex/index.js";
+import openaiPlugin from "../../../extensions/openai/index.js";
+import xaiPlugin from "../../../extensions/xai/index.js";
+import { providersOf } from "../../../test/helpers/bundled-provider-plugins.js";
 import { fixtureModel } from "../../../test/helpers/models.js";
 import { buildSystemEntryMessage } from "../../sessions/system-entry.js";
+import { normalizeProviderId } from "../model-selection.js";
 import { CODEX_SESSION_HEADER_PATCH, piAiPatchApplied } from "../pi-ai-patch-state.test-support.js";
 import { streamSimple } from "../pi-api-registry.js";
 import { validateAnthropicTurns, validateGeminiTurns } from "../pi-embedded-helpers.js";
@@ -382,11 +389,29 @@ describe("two chats of one agent share a prefix and a prompt cache key (#849)", 
   let realFetch: typeof globalThis.fetch;
 
   beforeAll(() => {
-    // The plugin provider hooks are not what this pins, and a provider outside
-    // the static capability table would load the whole plugin registry (25 s).
+    // Stand in the bundled provider plugins directly (zero jiti cost) so
+    // provider-owned stream wrappers (Codex developer instructions, xAI
+    // prompt-cache affinity, Anthropic system-role/tools cache) run as in production.
+    const bundledProviders = providersOf(
+      anthropicPlugin,
+      anthropicSubscriptionPlugin,
+      openaiPlugin,
+      openaiCodexPlugin,
+      xaiPlugin,
+    );
+    const findProvider = (provider: string) => {
+      const normalized = normalizeProviderId(provider);
+      return bundledProviders.find(
+        (entry) =>
+          normalizeProviderId(entry.id) === normalized ||
+          (entry.aliases ?? []).some((alias) => normalizeProviderId(alias) === normalized),
+      );
+    };
     extraParamsTesting.setProviderRuntimeDepsForTest({
-      prepareProviderExtraParams: () => undefined,
-      wrapProviderStreamFn: () => undefined,
+      prepareProviderExtraParams: (params) =>
+        findProvider(params.provider)?.prepareExtraParams?.(params.context) ?? undefined,
+      wrapProviderStreamFn: (params) => findProvider(params.provider)?.wrapStreamFn?.(params.context) ?? undefined,
+      resolveProviderMessagesForward: (params) => findProvider(params.provider)?.messagesForward,
     });
     providerCapabilitiesTesting.setResolveProviderCapabilitiesWithPluginForTest(() => undefined);
   });

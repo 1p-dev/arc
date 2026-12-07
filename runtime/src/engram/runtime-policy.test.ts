@@ -116,6 +116,7 @@ describe("Engram runtime policy", () => {
       // ask's own wait ended: the turn finishes the work the answer was for.
       "operator-request",
       "notification-event",
+      "place-event",
       "cli-watchdog",
       "acp-progress",
       "tool-call-recovery",

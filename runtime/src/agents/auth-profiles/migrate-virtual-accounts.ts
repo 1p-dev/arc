@@ -24,6 +24,7 @@
 import type { AccountKind } from "../../canon/account-kind.js";
 import { carryForwardOperatorMetadata } from "../../canon/account-name.js";
 import type { AccountPlace, RoutableKind } from "../../canon/account-routability.js";
+import { ACCOUNT_USE_STORE_KEY_LIST } from "../../canon/account-use.js";
 import type { OwnerBillingSetting } from "../../canon/owner-billing.js";
 import { ROUTING_KINDS } from "../../canon/routing-kinds.js";
 import { normalizeRouterUpstreamRootUrl, readRouterPanelMeta } from "../../gateway/router-panel/config.js";
@@ -31,10 +32,10 @@ import { guardRouterManagementFetch } from "../../gateway/router-panel/managemen
 import { resolveRouterManagementUsageKey } from "../../gateway/router-panel/usage-key.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
-import { getRouterManagementView, isRouterDerivedProfile } from "../providers/router-management-view.js";
 import type { RouterManagementView } from "../providers/router-provider.types.js";
 import { getProvider, type ProviderRecord } from "../providers/store.js";
 import {
+  getAdapterSnapshots,
   getVirtualAccountAdapter,
   redactVirtualAccountDisplay,
   virtualAccountProfileId,
@@ -49,6 +50,7 @@ import {
   readMigratedProfiles,
   readVirtualAccountMigrationMarker,
   readVirtualAccountSavedChoicesMarker,
+  VIRTUAL_ACCOUNT_SAVED_CHOICES_CURRENT_VERSION,
   writeMigratedModelRefs,
   writeMigratedProfiles,
   writeVirtualAccountMigrationMarker,
@@ -84,6 +86,13 @@ const log = createSubsystemLogger("virtual-account-migration");
 
 /** Non-operator credential metadata marking that unpinned router default-off has already been applied once. */
 export const ROUTER_UNPINNED_DEFAULT_OFF_KEY = "routerUnpinnedDefaultOff";
+
+/**
+ * Durable pending-repair marker written atomically alongside `ROUTER_UNPINNED_DEFAULT_OFF_KEY`
+ * in `auth-profiles.json`. Kept set across syncs and gateway restarts until every saved-choice
+ * write (`migrated_model_refs`, `routing.db`, `account_pools`, `1p.json`, `agent_harness`) succeeds.
+ */
+export const ROUTER_SAVED_CHOICES_REPAIR_PENDING_KEY = "routerSavedChoicesRepairPending";
 
 const LEGACY_DERIVED_FROM_KEY = "routerDerivedFrom";
 const LEGACY_DERIVED_PREFIX_KEY = "routerPrefix";
@@ -289,6 +298,46 @@ export type LegacyRouterDerivedEntry = {
   ref?: string;
 };
 
+/** True when a stored credential carries the legacy pre-Phase-2 `metadata.routerDerivedFrom` marker. */
+export function hasLegacyRouterDerivedMarker(credential: unknown): boolean {
+  const metadata = (credential as { metadata?: { routerDerivedFrom?: unknown } } | undefined)?.metadata;
+  return typeof metadata?.routerDerivedFrom === "string" && metadata.routerDerivedFrom.trim().length > 0;
+}
+
+/**
+ * True when `profileId` is an unmigrated legacy pre-Phase-2 router-derived profile
+ * (`api_key` carrying `metadata.routerDerivedFrom` pointing to a sibling non-derived connection
+ * profile on the same provider). Used strictly by offline-upgrade migration & sync reconciliation.
+ */
+export function hasLegacyRouterDerivedLink(
+  profiles: Readonly<Record<string, unknown>> | undefined,
+  profileId: string,
+): boolean {
+  if (!profiles || !Object.hasOwn(profiles, profileId)) {
+    return false;
+  }
+  const entry = profiles[profileId] as
+    | { type?: unknown; provider?: unknown; metadata?: { routerDerivedFrom?: unknown } }
+    | undefined;
+  if (!entry || entry.type !== "api_key" || typeof entry.provider !== "string") {
+    return false;
+  }
+  const from = typeof entry.metadata?.routerDerivedFrom === "string" ? entry.metadata.routerDerivedFrom.trim() : "";
+  if (!from || from === profileId || !Object.hasOwn(profiles, from)) {
+    return false;
+  }
+  const parent = profiles[from] as { type?: unknown; provider?: unknown } | undefined;
+  if (
+    !parent ||
+    parent.type !== "api_key" ||
+    typeof parent.provider !== "string" ||
+    hasLegacyRouterDerivedMarker(parent)
+  ) {
+    return false;
+  }
+  return parent.provider.trim().toLowerCase() === entry.provider.trim().toLowerCase();
+}
+
 /**
  * Find every legacy router-derived profile (`provider: "cliproxy"` or router connection
  * carrying `metadata.routerDerivedFrom` + `metadata.routerPrefix` without `via`).
@@ -300,7 +349,7 @@ export function listLegacyRouterDerivedProfiles(store: AuthProfileStore): Legacy
     if (credential.type !== "api_key" || isVirtualAccountCredential(credential)) {
       continue;
     }
-    if (!isRouterDerivedProfile(profiles as Record<string, unknown>, profileId)) {
+    if (!hasLegacyRouterDerivedLink(profiles as Record<string, unknown>, profileId)) {
       continue;
     }
     const from = credential.metadata?.[LEGACY_DERIVED_FROM_KEY]?.trim();
@@ -379,17 +428,80 @@ export function placeConnectionUnpinnedOffByDefault(
       },
     };
   }
-  if (connection.metadata?.[ROUTER_UNPINNED_DEFAULT_OFF_KEY] !== "1") {
+  if (
+    connection.metadata?.[ROUTER_UNPINNED_DEFAULT_OFF_KEY] !== "1" ||
+    connection.metadata?.[ROUTER_SAVED_CHOICES_REPAIR_PENDING_KEY] !== "1"
+  ) {
     store.profiles[connectionProfileId] = {
       ...connection,
       metadata: {
         ...connection.metadata,
         [ROUTER_UNPINNED_DEFAULT_OFF_KEY]: "1",
+        [ROUTER_SAVED_CHOICES_REPAIR_PENDING_KEY]: "1",
       },
     };
     changed = true;
   }
   return changed;
+}
+
+/** True when a router connection still has an unfinished saved-choice repair pending replay. */
+export function hasPendingSavedChoicesRepair(store: AuthProfileStore, connectionProfileId: string): boolean {
+  const connection = store.profiles?.[connectionProfileId];
+  return Boolean(
+    connection &&
+    connection.type === "api_key" &&
+    connection.metadata?.[ROUTER_SAVED_CHOICES_REPAIR_PENDING_KEY] === "1",
+  );
+}
+
+/** List every router connection profile ID in `store` with a durable pending saved-choice repair. */
+export function listPendingSavedChoicesRepairConnections(store: AuthProfileStore): string[] {
+  const out: string[] = [];
+  for (const [profileId, cred] of Object.entries(store.profiles ?? {})) {
+    if (cred.type === "api_key" && cred.metadata?.[ROUTER_SAVED_CHOICES_REPAIR_PENDING_KEY] === "1") {
+      out.push(profileId);
+    }
+  }
+  return out;
+}
+
+/**
+ * Clear `ROUTER_SAVED_CHOICES_REPAIR_PENDING_KEY` on the named connection profiles after every
+ * saved-choice repair write has durably succeeded. Returns false if the store update failed.
+ */
+export async function clearPendingSavedChoicesRepair(params: {
+  agentDir?: string;
+  connectionProfileIds: readonly string[];
+}): Promise<boolean> {
+  const targets = new Set(params.connectionProfileIds.map((id) => id.trim()).filter(Boolean));
+  if (targets.size === 0) {
+    return true;
+  }
+  const saved = await updateAuthProfileStoreWithLock({
+    ...(params.agentDir ? { agentDir: params.agentDir } : {}),
+    updater: (store) => {
+      let changed = false;
+      for (const profileId of targets) {
+        const connection = store.profiles?.[profileId];
+        if (!connection || connection.type !== "api_key") {
+          continue;
+        }
+        if (connection.metadata?.[ROUTER_SAVED_CHOICES_REPAIR_PENDING_KEY] !== "1") {
+          continue;
+        }
+        const nextMeta = { ...connection.metadata };
+        delete nextMeta[ROUTER_SAVED_CHOICES_REPAIR_PENDING_KEY];
+        store.profiles[profileId] = {
+          ...connection,
+          metadata: nextMeta,
+        };
+        changed = true;
+      }
+      return changed;
+    },
+  });
+  return Boolean(saved);
 }
 
 /**
@@ -399,9 +511,11 @@ export function placeConnectionUnpinnedOffByDefault(
  */
 export function buildUnambiguousMigratedModelRefs(params: {
   connectionProvider: string;
+  connectionProfileId?: string;
   accounts: ReadonlyArray<{
     provider: string;
     prefix: string;
+    profileId?: string;
     servedModels: readonly string[];
     wireModelIds?: Readonly<Record<string, string>>;
   }>;
@@ -410,18 +524,22 @@ export function buildUnambiguousMigratedModelRefs(params: {
   if (!connProvider) {
     return {};
   }
-  const candidatesByOld = new Map<string, { displayOld: string; targets: Set<string> }>();
-  const addCandidate = (oldRef: string, newRef: string) => {
-    if (!oldRef || !newRef || oldRef.toLowerCase() === newRef.toLowerCase()) {
+  const connId = params.connectionProfileId?.trim() || undefined;
+  const candidatesByOld = new Map<string, { displayOld: string; bareTargets: Map<string, string> }>();
+  const addCandidate = (oldRef: string, bareTarget: string, pinnedTarget: string) => {
+    if (!oldRef || !bareTarget || oldRef.toLowerCase() === bareTarget.toLowerCase()) {
       return;
     }
     const key = oldRef.toLowerCase();
     let bucket = candidatesByOld.get(key);
     if (!bucket) {
-      bucket = { displayOld: oldRef, targets: new Set<string>() };
+      bucket = { displayOld: oldRef, bareTargets: new Map() };
       candidatesByOld.set(key, bucket);
     }
-    bucket.targets.add(newRef);
+    const bareKey = bareTarget.toLowerCase();
+    if (!bucket.bareTargets.has(bareKey)) {
+      bucket.bareTargets.set(bareKey, pinnedTarget);
+    }
   };
 
   for (const account of params.accounts) {
@@ -430,30 +548,38 @@ export function buildUnambiguousMigratedModelRefs(params: {
       continue;
     }
     const prefix = account.prefix.trim();
+    const profileId = account.profileId?.trim() || undefined;
     for (const canonicalModel of account.servedModels) {
       const canonical = canonicalModel.trim();
       if (!canonical) {
         continue;
       }
-      const target = `${upstream}/${canonical}`;
-      addCandidate(`${connProvider}/${canonical}`, target);
+      const bareTarget = `${upstream}/${canonical}`;
+      const pinnedTarget = profileId ? `${bareTarget}@${profileId}` : bareTarget;
+      addCandidate(`${connProvider}/${canonical}`, bareTarget, pinnedTarget);
+      if (connId && profileId) {
+        addCandidate(`${connProvider}/${canonical}@${connId}`, bareTarget, pinnedTarget);
+      }
       if (prefix) {
-        addCandidate(`${connProvider}/${prefix}/${canonical}`, target);
+        addCandidate(`${connProvider}/${prefix}/${canonical}`, bareTarget, pinnedTarget);
       }
       const wire = account.wireModelIds?.[canonical]?.trim();
       if (wire && wire !== canonical) {
-        addCandidate(`${connProvider}/${wire}`, target);
+        addCandidate(`${connProvider}/${wire}`, bareTarget, pinnedTarget);
+        if (connId && profileId) {
+          addCandidate(`${connProvider}/${wire}@${connId}`, bareTarget, pinnedTarget);
+        }
         if (prefix) {
-          addCandidate(`${connProvider}/${prefix}/${wire}`, target);
+          addCandidate(`${connProvider}/${prefix}/${wire}`, bareTarget, pinnedTarget);
         }
       }
     }
   }
 
   const out: Record<string, string> = {};
-  for (const { displayOld, targets } of candidatesByOld.values()) {
-    if (targets.size === 1) {
-      const [only] = [...targets];
+  for (const { displayOld, bareTargets } of candidatesByOld.values()) {
+    if (bareTargets.size === 1) {
+      const [only] = [...bareTargets.values()];
       if (only) {
         out[displayOld] = only;
       }
@@ -714,6 +840,7 @@ export function applyVirtualAccountMigrationToStore(
     const verifiedAccountsForModelRefs: Array<{
       provider: string;
       prefix: string;
+      profileId?: string;
       servedModels: readonly string[];
       wireModelIds?: Readonly<Record<string, string>>;
     }> = [];
@@ -878,11 +1005,14 @@ export function applyVirtualAccountMigrationToStore(
         delete store.accountYes[entry.profileId];
       }
 
-      // Carry forward agentUse.
-      if (store.agentUse?.[entry.profileId]) {
-        store.agentUse = { ...store.agentUse, [newProfileId]: structuredClone(store.agentUse[entry.profileId]) };
-        if (newProfileId !== entry.profileId) {
-          delete store.agentUse[entry.profileId];
+      // Carry forward the account-use switches (agentUse, arcUse, unattendedUse, othersUse).
+      for (const key of ACCOUNT_USE_STORE_KEY_LIST) {
+        const setting = store[key]?.[entry.profileId];
+        if (setting) {
+          store[key] = { ...store[key], [newProfileId]: structuredClone(setting) };
+          if (newProfileId !== entry.profileId) {
+            delete store[key]?.[entry.profileId];
+          }
         }
       }
 
@@ -933,6 +1063,7 @@ export function applyVirtualAccountMigrationToStore(
         verifiedAccountsForModelRefs.push({
           provider: target.provider,
           prefix: target.prefix,
+          profileId: newProfileId,
           servedModels: target.servedModels,
           ...(target.wireModelIds ? { wireModelIds: target.wireModelIds } : {}),
         });
@@ -950,6 +1081,7 @@ export function applyVirtualAccountMigrationToStore(
       placeConnectionUnpinnedOffByDefault(store, connectionProfileId, { force: true });
       const refs = buildUnambiguousMigratedModelRefs({
         connectionProvider: parent.provider,
+        connectionProfileId,
         accounts: verifiedAccountsForModelRefs,
       });
       Object.assign(result.migratedModelRefs, refs);
@@ -1073,7 +1205,7 @@ async function resolveLiveSnapshotsForConnection(params: {
   now: () => number;
 }): Promise<{ snapshots?: VirtualAccountSnapshot[]; source?: SnapshotEvidenceSource; adapterId: string }> {
   const providerId = params.connectionProvider;
-  const cachedView = getRouterManagementView(providerId);
+  const cachedRaw = getAdapterSnapshots(providerId);
   const record = (params.getProvider ?? getProvider)(providerId);
   const adapter =
     (params.getAdapter ?? getVirtualAccountAdapter)(record?.type ?? providerId) ??
@@ -1087,12 +1219,7 @@ async function resolveLiveSnapshotsForConnection(params: {
     }
   }
 
-  const cachedSnapshots = cachedView
-    ? snapshotsFromRouterManagementView(cachedView, {
-        knownPrefixesByRef,
-        operatorScoped: true,
-      })
-    : undefined;
+  const cachedSnapshots = cachedRaw ? [...cachedRaw] : undefined;
   const cachedCoversAll = Boolean(
     cachedSnapshots &&
     cachedSnapshots.length > 0 &&
@@ -1257,19 +1384,20 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
   const rewriteHarnessAgentsFn = opts.routingDeps?.rewriteHarnessAgents ?? rewriteHarnessAgentsSavedChoices;
   const seedPoolsFn = opts.routingDeps?.seedOrUpdatePools ?? seedOrUpdateRoutingStoreAfterMigration;
   const writeMarkerFn = opts.routingDeps?.writeMarker ?? writeVirtualAccountMigrationMarker;
-  const readSavedChoicesMarkerFn = opts.routingDeps?.readSavedChoicesMarker ?? readVirtualAccountSavedChoicesMarker;
   const writeSavedChoicesMarkerFn = opts.routingDeps?.writeSavedChoicesMarker ?? writeVirtualAccountSavedChoicesMarker;
 
   const applySavedChoicesEverywhere = async (params: {
     store: AuthProfileStore;
     profileRedirects: ReadonlyMap<string, string>;
     existingModelRedirects: ReadonlyMap<string, string>;
+    tightenBareV1Refs?: boolean;
   }): Promise<{ ok: boolean; plan: MigratedModelRefPlan }> => {
     const defaultPoolOrder = readDefaultAccountPool()?.accountOrder;
     const plan = buildMigratedModelRefPlan({
       store: params.store,
       defaultPoolAccountOrder: defaultPoolOrder,
       existingModelRefs: params.existingModelRedirects,
+      ...(params.tightenBareV1Refs ? { tightenBareV1Refs: true } : {}),
     });
     const newSingleRefs: Record<string, string> = {};
     for (const [oldRef, newRef] of Object.entries(plan.singleRefs)) {
@@ -1285,8 +1413,10 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
         return { ok: false, plan };
       }
     }
+    const hasRewrites =
+      params.profileRedirects.size > 0 || plan.chainRefsLower.size > 0 || plan.v1BareTightenChainRefsLower.size > 0;
     let routingOk = true;
-    if (params.profileRedirects.size > 0 || plan.chainRefsLower.size > 0) {
+    if (hasRewrites) {
       const rewrite = buildRoutingRewriteForMigration(params.profileRedirects, plan);
       try {
         const scan = await retargetFn(rewrite, { apply: true });
@@ -1297,7 +1427,7 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
       }
     }
     let poolStrategiesOk = true;
-    if (plan.chainRefsLower.size > 0 || params.profileRedirects.size > 0) {
+    if (hasRewrites) {
       try {
         rewritePoolStrategiesFn((models) => rewriteMigratedModelChain(models, plan, params.profileRedirects), now);
       } catch (err) {
@@ -1315,10 +1445,15 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
     : ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
 
   const marker = readVirtualAccountMigrationMarker();
-  const savedChoicesMarker = readSavedChoicesMarkerFn();
+  const savedChoicesMarker = readVirtualAccountSavedChoicesMarker();
   const legacyEntries = listLegacyRouterDerivedProfiles(initialStore);
+  const pendingRepairConnections = listPendingSavedChoicesRepairConnections(initialStore);
+  const savedChoicesUpToDate =
+    savedChoicesMarker !== undefined &&
+    savedChoicesMarker.version >= VIRTUAL_ACCOUNT_SAVED_CHOICES_CURRENT_VERSION &&
+    pendingRepairConnections.length === 0;
 
-  if (marker && savedChoicesMarker && legacyEntries.length === 0) {
+  if (marker && savedChoicesUpToDate && legacyEntries.length === 0) {
     return {
       status: "already_migrated",
       migratedCount: 0,
@@ -1330,10 +1465,10 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
     };
   }
 
-  // Already-migrated install (e.g. rolled out before saved-choices rewrite handled `[thinking]` /
-  // multi-upstream pooled refs / `1p.json` / `account_pools.strategy_json` / `agent_harness`):
-  // replay saved-choice rewrites idempotently once and stamp `virtualAccountSavedChoicesV1`.
-  if (marker && !savedChoicesMarker && legacyEntries.length === 0) {
+  // Already-migrated install (roll 69 / v1 bare saved-choices replay / interrupted first-sync
+  // repair): replay saved-choice rewrites idempotently, clear any pending first-sync repair flags,
+  // and stamp `virtualAccountSavedChoicesV1` at version 2.
+  if (marker && !savedChoicesUpToDate && legacyEntries.length === 0) {
     if (!routingReadableFn()) {
       return {
         status: "store_unavailable",
@@ -1351,6 +1486,7 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
       store: initialStore,
       profileRedirects: existingProfileRedirects,
       existingModelRedirects,
+      tightenBareV1Refs: savedChoicesMarker?.version === 1,
     });
     if (!ok) {
       return {
@@ -1363,8 +1499,29 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
         pendingOfflineConnections: [],
       };
     }
+    if (pendingRepairConnections.length > 0) {
+      const cleared = await clearPendingSavedChoicesRepair({
+        ...(opts.agentDir ? { agentDir: opts.agentDir } : {}),
+        connectionProfileIds: pendingRepairConnections,
+      });
+      if (!cleared) {
+        return {
+          status: "store_unavailable",
+          migratedCount: 0,
+          migratedProfiles: {},
+          migratedModelRefs: {},
+          failedClosedIds: [],
+          deferredProfileIds: [],
+          pendingOfflineConnections: [],
+        };
+      }
+    }
     try {
-      writeSavedChoicesMarkerFn({ version: 1, completedAt: now, modelRefCount: Object.keys(plan.singleRefs).length });
+      writeSavedChoicesMarkerFn({
+        version: VIRTUAL_ACCOUNT_SAVED_CHOICES_CURRENT_VERSION,
+        completedAt: now,
+        modelRefCount: Object.keys(plan.singleRefs).length,
+      });
     } catch (err) {
       log.warn(`evt=virtual_account_saved_choices_marker_write_failed err=${String(err)}`);
       return {
@@ -1418,6 +1575,7 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
           store: initialStore,
           profileRedirects: existingProfileRedirects,
           existingModelRedirects,
+          tightenBareV1Refs: savedChoicesMarker?.version === 1,
         })
       : {
           ok: false,
@@ -1434,10 +1592,27 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
         pendingOfflineConnections: [],
       };
     }
+    if (pendingRepairConnections.length > 0) {
+      const cleared = await clearPendingSavedChoicesRepair({
+        ...(opts.agentDir ? { agentDir: opts.agentDir } : {}),
+        connectionProfileIds: pendingRepairConnections,
+      });
+      if (!cleared) {
+        return {
+          status: "store_unavailable",
+          migratedCount: 0,
+          migratedProfiles: {},
+          migratedModelRefs: {},
+          failedClosedIds: [],
+          deferredProfileIds: [],
+          pendingOfflineConnections: [],
+        };
+      }
+    }
     try {
       writeMarkerFn({ version: 1, completedAt: now, migratedCount: existingProfileRedirects.size });
       writeSavedChoicesMarkerFn({
-        version: 1,
+        version: VIRTUAL_ACCOUNT_SAVED_CHOICES_CURRENT_VERSION,
         completedAt: now,
         modelRefCount: Object.keys(savedChoices.plan.singleRefs).length,
       });
@@ -1493,18 +1668,9 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
       continue;
     }
     if (opts.skipLiveRead) {
-      const cached = getRouterManagementView(connectionProvider);
-      if (cached) {
-        const knownPrefixesByRef: Record<string, string> = {};
-        for (const entry of entries) {
-          if (entry.ref) {
-            knownPrefixesByRef[entry.ref] = entry.prefix;
-          }
-        }
-        snapshotsByConnection[connectionProfileId] = snapshotsFromRouterManagementView(cached, {
-          knownPrefixesByRef,
-          operatorScoped: true,
-        });
+      const cached = getAdapterSnapshots(connectionProvider);
+      if (cached && cached.length > 0) {
+        snapshotsByConnection[connectionProfileId] = [...cached];
         snapshotSourceByConnection[connectionProfileId] = "cache";
       }
       adapterIdByConnection[connectionProfileId] ??= connectionProvider;
@@ -1718,7 +1884,17 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
         };
 
   const migratedCount = Object.keys(applied.migratedProfiles).length;
-  const routingWorkComplete = readDurableOk && poolOk && savedChoices.ok;
+  let clearPendingOk = true;
+  if (readDurableOk && poolOk && savedChoices.ok) {
+    const postPendingConnections = listPendingSavedChoicesRepairConnections(finalStoreSnapshot ?? initialStore);
+    if (postPendingConnections.length > 0) {
+      clearPendingOk = await clearPendingSavedChoicesRepair({
+        ...(opts.agentDir ? { agentDir: opts.agentDir } : {}),
+        connectionProfileIds: postPendingConnections,
+      });
+    }
+  }
+  const routingWorkComplete = readDurableOk && poolOk && savedChoices.ok && clearPendingOk;
   const fullyMigrated =
     routingWorkComplete && applied.skippedOfflineConnections.length === 0 && applied.deferredProfileIds.length === 0;
 
@@ -1728,7 +1904,7 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
     try {
       writeMarkerFn({ version: 1, completedAt: now, migratedCount: allProfileRedirects.size });
       writeSavedChoicesMarkerFn({
-        version: 1,
+        version: VIRTUAL_ACCOUNT_SAVED_CHOICES_CURRENT_VERSION,
         completedAt: now,
         modelRefCount: Object.keys(savedChoices.plan.singleRefs).length,
       });

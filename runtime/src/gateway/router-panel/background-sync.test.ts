@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { resetDiscoveryCacheForTests, syncRouterProviderBackground } from "../../agents/providers/discovery-cache.js";
-import { getRouterManagementView } from "../../agents/providers/router-management-view.js";
 import type { RouterManagementView } from "../../agents/providers/router-provider.types.js";
 import type { ProviderRecord } from "../../agents/providers/store.js";
 import { __resetPeriodicTasksForTest } from "../../infra/periodic-tasks.js";
@@ -194,14 +193,12 @@ describe("router background management read (T-1203)", () => {
 
     const okResult = await runOne(1_000);
     expect(okResult).toEqual({ routers: 1, synced: 1, skipped: 0, failed: 0, failedIds: [] });
-    expect(getRouterManagementView("cliproxy")).toBe(GOOD_VIEW);
     expect(syncDerived).toHaveBeenCalledTimes(1);
 
-    // Subsequent background read fails: last good view stays intact and derived accounts are untouched.
+    // Subsequent background read fails: derived accounts are untouched.
     shouldFail = true;
     const failResult = await runOne(1_000 + ROUTER_BACKGROUND_SYNC_INTERVAL_MS);
     expect(failResult).toEqual({ routers: 1, synced: 0, skipped: 0, failed: 1, failedIds: ["cliproxy"] });
-    expect(getRouterManagementView("cliproxy")).toBe(GOOD_VIEW);
     expect(syncDerived).toHaveBeenCalledTimes(1);
   });
 });

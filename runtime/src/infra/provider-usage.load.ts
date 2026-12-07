@@ -1,6 +1,8 @@
-import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
+import {
+  syncProfilePaidExtraFromUsageSnapshot,
+  syncVirtualAccountPlanFromUsageSnapshot,
+} from "../agents/auth-profiles/paid-extra.js";
 import { describeProviderIssue, presentProviderIssue } from "../agents/providers/provider-issue.js";
-import { getRouterDerivedAccounts } from "../agents/providers/router-management-view.js";
 import {
   type AdapterConnectionContext,
   getVirtualAccountAdapter,
@@ -8,10 +10,7 @@ import {
 import { hasInFlightOAuthRefresh, hasTerminalOAuthRefreshEvidence } from "../canon/availability.js";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 import { guardRouterManagementFetch } from "../gateway/router-panel/management-hold.js";
-import {
-  resolveProviderUsageSnapshotWithPlugin,
-  resolveRouterManagementUsageSnapshotWithPlugin,
-} from "../plugins/provider-runtime.js";
+import { resolveProviderUsageSnapshotWithPlugin } from "../plugins/provider-runtime.js";
 import { resolveProviderUsageMetadataFromManifests } from "../plugins/providers.js";
 import { resolveFetch } from "./fetch.js";
 import { type ProviderAuth, resolveProviderAuths } from "./provider-usage.auth.js";
@@ -23,7 +22,6 @@ import {
   resolveUsageProviderLabel,
 } from "./provider-usage.shared.js";
 import type { ProviderUsageSnapshot, UsageProviderId, UsageSummary } from "./provider-usage.types.js";
-import { projectRouterDerivedUsage } from "./router-derived-usage.js";
 import { withTimeout } from "./timeout.js";
 
 type UsageSummaryOptions = {
@@ -47,13 +45,21 @@ type UsageSummaryOptions = {
  */
 function stampAccountIdentity(snapshot: ProviderUsageSnapshot, auth: ProviderAuth): ProviderUsageSnapshot {
   const usageKind = snapshot.usageKind ?? auth.usageKind;
+  const viaLabel = snapshot.viaLabel ?? auth.viaLabel;
+  const viaRef = snapshot.viaRef ?? auth.virtualAccount?.via.ref;
   if (!auth.profileId && !auth.account) {
-    return usageKind && snapshot.usageKind !== usageKind ? { ...snapshot, usageKind } : snapshot;
+    return usageKind && snapshot.usageKind !== usageKind
+      ? { ...snapshot, usageKind, ...(viaLabel ? { viaLabel } : {}), ...(viaRef ? { viaRef } : {}) }
+      : (viaLabel && snapshot.viaLabel !== viaLabel) || (viaRef && snapshot.viaRef !== viaRef)
+        ? { ...snapshot, ...(viaLabel ? { viaLabel } : {}), ...(viaRef ? { viaRef } : {}) }
+        : snapshot;
   }
   return {
     ...snapshot,
     profileId: snapshot.profileId ?? auth.profileId,
     accountLabel: snapshot.accountLabel ?? auth.displayName ?? auth.account?.email ?? auth.account?.name,
+    ...(viaLabel ? { viaLabel } : {}),
+    ...(viaRef ? { viaRef } : {}),
     accountId: snapshot.accountId ?? auth.account?.accountId ?? auth.accountId,
     plan: snapshot.plan ?? auth.account?.planLabel ?? auth.account?.plan,
     ...(usageKind ? { usageKind } : {}),
@@ -162,6 +168,7 @@ async function resolveProviderUsageSnapshotRaw(params: {
       now: () => params.now,
       operatorScoped: false,
       upstreamProvider: virtual.upstreamProvider,
+      accountKind: virtual.accountKind,
       ...(virtual.planHint ? { planHint: virtual.planHint } : {}),
     };
     return await adapter.fetchAccountUsage(conn, virtual.via);
@@ -177,41 +184,13 @@ async function resolveProviderUsageSnapshotRaw(params: {
     timeoutMs: params.timeoutMs,
     fetchFn: params.fetchFn,
   };
-  const router = params.auth.routerManagement;
-  // A router's management key goes only to its bundled owner's own usage hook, never through the composed provider,
-  // and through a fetch that holds a refused key (shared with the declaration read, `management-hold.ts`).
-  const guard = router
-    ? guardRouterManagementFetch({
-        provider: params.auth.provider,
-        managementKey: params.auth.token,
-        fetchFn: params.fetchFn,
-        now: () => params.now,
-      })
-    : undefined;
-  const pluginSnapshot =
-    router && guard
-      ? await resolveRouterManagementUsageSnapshotWithPlugin({
-          pluginId: router.pluginId,
-          provider: params.auth.provider,
-          config: params.config,
-          workspaceDir: params.workspaceDir,
-          env: params.env,
-          context: {
-            ...context,
-            fetchFn: guard.fetchFn,
-            routerRoot: router.routerRoot,
-            routerManagementHeldUntil: guard.heldUntil,
-            ...(router.account ? { routerAccount: router.account } : {}),
-            now: () => params.now,
-          },
-        })
-      : await resolveProviderUsageSnapshotWithPlugin({
-          provider: params.auth.provider,
-          config: params.config,
-          workspaceDir: params.workspaceDir,
-          env: params.env,
-          context,
-        });
+  const pluginSnapshot = await resolveProviderUsageSnapshotWithPlugin({
+    provider: params.auth.provider,
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+    context,
+  });
   if (pluginSnapshot) {
     return pluginSnapshot;
   }
@@ -289,7 +268,7 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
       workspaceDir: opts.workspaceDir,
       env,
     })?.usageKind;
-    if (!usageKind || (usageKind === "router-accounts" && (auth.routerManagement?.account || auth.virtualAccount))) {
+    if (!usageKind) {
       return auth;
     }
     return { ...auth, usageKind };
@@ -299,6 +278,33 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
     auths,
     now,
     force: opts.force,
+    onCommit: async (snapshot, auth) => {
+      if (!snapshot.profileId || snapshot.error || snapshot.refreshIssue || snapshot.stale === true) {
+        return;
+      }
+      const accountId = auth.account?.accountId ?? auth.accountId ?? snapshot.accountId;
+      const expectedIdentity = {
+        provider: auth.provider,
+        isVirtual: Boolean(auth.virtualAccount),
+        ...(auth.virtualAccount?.via.ref ? { viaRef: auth.virtualAccount.via.ref } : {}),
+        ...(accountId ? { accountId } : {}),
+      };
+      if (snapshot.extraUsage) {
+        await syncProfilePaidExtraFromUsageSnapshot({
+          snapshot,
+          agentDir: opts.agentDir,
+          expectedIdentity,
+        }).catch(() => {});
+      }
+      if (auth.virtualAccount) {
+        await syncVirtualAccountPlanFromUsageSnapshot({
+          snapshot,
+          agentDir: opts.agentDir,
+          expectedIdentity,
+          now,
+        }).catch(() => {});
+      }
+    },
     read: async (auth) => {
       const displayName = resolveUsageProviderLabel(auth.provider, {
         config,
@@ -359,11 +365,11 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
   // A stored key read on its own (B-5b) is held to the unscoped rule below: before it carried a profileId, a key whose
   // read ended in an ignored error showed nothing, and it still shows nothing.
   const keyProfiles = new Set(
-    auths.filter((auth) => auth.credentialType === "api_key" && auth.profileId).map((auth) => auth.profileId),
+    auths
+      .filter((auth) => auth.credentialType === "api_key" && !auth.virtualAccount && auth.profileId)
+      .map((auth) => auth.profileId),
   );
-  // Each account derived from an account behind a router gets its own snapshot from the router's one read (S2).
-  const withDerived = withRouterDerivedUsage(summary.providers);
-  const providers = withDerived.filter((entry) => {
+  const providers = summary.providers.filter((entry) => {
     // Account-scoped chips (those carrying a profileId) always render, even with
     // no live usage / an ignored error, so a connected but cooled or signed-out
     // account stays visible to the operator.
@@ -382,40 +388,6 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
   return { updatedAt: summary.updatedAt, providers };
 }
 
-function storedProfilesForRouterAccounts(): Record<string, unknown> | undefined {
-  try {
-    return ensureAuthProfileStore().profiles;
-  } catch {
-    // No store to check against: derive nothing rather than risk naming an account the operator made.
-    return undefined;
-  }
-}
-
-function withRouterDerivedUsage(snapshots: ProviderUsageSnapshot[]): ProviderUsageSnapshot[] {
-  if (!snapshots.some((entry) => entry.usageKind === "router-accounts")) {
-    return snapshots;
-  }
-  const storedProfiles = storedProfilesForRouterAccounts();
-  if (!storedProfiles) {
-    return snapshots;
-  }
-  // Any derived account that already owns a per-profile orchestrated snapshot keeps it without duplication.
-  const orchestratedProfiles = new Set(
-    snapshots.map((entry) => entry.profileId).filter((id): id is string => Boolean(id)),
-  );
-  return snapshots.flatMap((entry) => [
-    entry,
-    ...projectRouterDerivedUsage(
-      entry,
-      entry.usageKind === "router-accounts"
-        ? getRouterDerivedAccounts(entry.provider, { storedProfiles }).filter(
-            (account) => !orchestratedProfiles.has(account.profileId),
-          )
-        : [],
-    ),
-  ]);
-}
-
 /**
  * The usage held now, with no read and no wait: for a caller that must not
  * block on a first read (a cold read compiles provider plugins synchronously).
@@ -425,8 +397,7 @@ export function peekProviderUsageSummary(now = Date.now()): {
   warmProviders: UsageProviderId[];
   providers: ProviderUsageSnapshot[];
 } {
-  const held = providerUsageOrchestrator.peek(now);
-  return { ...held, providers: withRouterDerivedUsage(held.providers) };
+  return providerUsageOrchestrator.peek(now);
 }
 
 /** Mark matching usage state stale without bypassing its request floor or backoff. */
@@ -436,7 +407,7 @@ export function invalidateProviderUsageSummaryCache(target?: ProviderUsageInvali
 
 /** The latest held snapshot of every account read so far, starting no read (`ProviderUsageOrchestrator.peekSnapshots`). */
 export function peekProviderUsageSnapshots(now = Date.now()): ProviderUsageSnapshot[] {
-  return withRouterDerivedUsage(providerUsageOrchestrator.peekSnapshots(now));
+  return providerUsageOrchestrator.peekSnapshots(now);
 }
 
 /** Test isolation only. Production invalidation deliberately retains request deadlines. */

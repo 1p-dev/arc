@@ -30,6 +30,7 @@ import { FALLBACK_AGENT_ID } from "../../../gateway/http-utils.js";
 import { promptSuppressSections } from "../../../infra/boot-state.js";
 import { getMachineDisplayName } from "../../../infra/machine-name.js";
 import {
+  ensureBoundCredentialGuard,
   ensureGlobalUndiciEnvProxyDispatcher,
   ensureGlobalUndiciStreamTimeouts,
 } from "../../../infra/net/undici-global-dispatcher.js";
@@ -149,14 +150,15 @@ import { turnOriginIsOperator } from "../../pins/turn-origin-is-operator.js";
 import { wrapStreamFnPromptShapeLog } from "../../prompt-shape-log.js";
 import { operatorTimeZoneForTurn } from "../../prompt/operator-section.js";
 import { sidekickEntriesHiddenFrom } from "../../prompt/sidekick-lines.js";
+import { resolveProviderCapabilities } from "../../provider-capabilities.js";
+import { getDiscoveredModelMetadata } from "../../providers/discovered-model-metadata.js";
 import { createOutboundTransportStreamWrapper } from "../../providers/outbound-transport.js";
-import { getDiscoveredModelMetadata } from "../../providers/router-feature-carry.js";
 import { withStreamAuthProfileId } from "../../providers/served-model-capture.js";
-import type { VirtualAccountFailureTrace } from "../../providers/virtual-account-adapter.js";
+import { isVirtualAccountProfileId, type VirtualAccountFailureTrace } from "../../providers/virtual-account-adapter.js";
 import { withRequestContractStream } from "../../request-contract.js";
 import { resolveSandboxContext } from "../../sandbox.js";
 import { resolveSandboxRuntimeStatus } from "../../sandbox/runtime-status.js";
-import { repairSessionFileIfNeeded } from "../../session-file-repair.js";
+import { refreshAndPersistSessionFileRepairWatermark, repairSessionFileIfNeeded } from "../../session-file-repair.js";
 import { guardSessionManager } from "../../session-tool-result-guard-wrapper.js";
 import {
   dropFailedAssistantTurns,
@@ -241,7 +243,6 @@ import {
 import { recordSessionLoad, wrapStreamFnTurnTiming } from "../turn-timing.js";
 import { describeUnknownError, mapThinkingLevel } from "../utils.js";
 import { flushPendingToolResultsAfterIdle, resolveTeardownIdleWaitMs } from "../wait-for-idle-before-flush.js";
-import { createXaiResponsesFallbackWrapper } from "../xai-responses-fallback.js";
 import {
   captureTurnInputBoundary,
   messageHasText,
@@ -517,8 +518,11 @@ export function stripSessionsYieldArtifacts(activeSession: {
 }
 
 export function isOllamaCompatProvider(model: { provider?: string; baseUrl?: string; api?: string }): boolean {
+  if (model.api === "ollama") {
+    return true;
+  }
   const providerId = normalizeProviderId(model.provider ?? "");
-  if (providerId === "ollama") {
+  if (resolveProviderCapabilities(providerId).ollamaCompatNumCtx) {
     return true;
   }
   if (!model.baseUrl) {
@@ -534,11 +538,10 @@ export function isOllamaCompatProvider(model: { provider?: string; baseUrl?: str
     }
 
     // Allow remote/LAN Ollama OpenAI-compatible endpoints when the provider id
-    // itself indicates Ollama usage (e.g. "my-ollama").
-    const providerHintsOllama = providerId.includes("ollama");
+    // itself indicates Ollama usage (e.g. "my-ollama") on Ollama's default port.
     const isOllamaPort = parsed.port === "11434";
     const isOllamaCompatPath = parsed.pathname === "/" || /^\/v1\/?$/i.test(parsed.pathname);
-    return providerHintsOllama && isOllamaPort && isOllamaCompatPath;
+    return isOllamaPort && isOllamaCompatPath && providerId.includes("ollama");
   } catch {
     return false;
   }
@@ -1458,7 +1461,7 @@ export function wrapStreamFnRepairMalformedToolCallArguments(baseFn: StreamFn): 
 }
 
 function shouldRepairMalformedAnthropicToolCallArguments(provider?: string): boolean {
-  return normalizeProviderId(provider ?? "") === "kimi";
+  return resolveProviderCapabilities(provider).repairMalformedAnthropicToolCallArguments;
 }
 
 // ---------------------------------------------------------------------------
@@ -1825,6 +1828,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
   // active EnvHttpProxyAgent instead of being replaced by a bare proxy dispatcher.
   ensureGlobalUndiciEnvProxyDispatcher();
   ensureGlobalUndiciStreamTimeouts();
+  ensureBoundCredentialGuard();
 
   log.debug(
     `embedded run start: runId=${params.runId} sessionId=${params.sessionId} provider=${params.provider} model=${params.modelId} thinking=${params.thinkLevel} messageChannel=${params.messageChannel ?? params.messageProvider ?? "unknown"}`,
@@ -3161,8 +3165,18 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         workspaceDir: params.workspaceDir,
       });
 
-      // Ollama native API: bypass SDK's streamSimple and use direct /api/chat calls
-      // for reliable streaming + tool calling support (#11828).
+      const attemptProviderCaps = resolveProviderCapabilities(params.provider, {
+        config: params.config,
+        workspaceDir: params.workspaceDir,
+      });
+      const modelProviderCaps =
+        params.model.provider === params.provider
+          ? attemptProviderCaps
+          : resolveProviderCapabilities(params.model.provider, {
+              config: params.config,
+              workspaceDir: params.workspaceDir,
+            });
+      // Wire-API / capability-driven base transport selection.
       if (params.model.api === "ollama") {
         // Prioritize configured provider baseUrl so Docker/remote Ollama hosts work reliably.
         const providerConfig = params.config?.models?.providers?.[params.model.provider];
@@ -3178,7 +3192,13 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         // transports below, which do not pass through the API registry's seam.
         activeSession.agent.streamFunction = withRequestContractStream(ollamaStreamFn);
         ensureCustomApiRegistered(params.model.api, ollamaStreamFn);
-      } else if (params.model.api === "openai-responses" && params.provider === "openai") {
+      } else if (
+        params.model.api === "openai-responses" &&
+        attemptProviderCaps.supportsOpenAIWebSocketTransport &&
+        // A router account's turn goes to its router over HTTP (the outbound wrapper below): the WebSocket transport
+        // connects to the provider's own host with the stored key, which is the router's (T-1206).
+        !isVirtualAccountProfileId(params.authProfileId ?? "")
+      ) {
         // pi 0.82: the credential store no longer exposes getApiKey; read the
         // stored (auth-profile-injected) credential and use its api key.
         const wsCredential = await params.authStorage.read(params.provider); // secret-scan-ok: store read, no literal
@@ -3194,7 +3214,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           log.warn(`[ws-stream] no API key for provider=${params.provider}; using HTTP transport`);
           activeSession.agent.streamFunction = streamSimple;
         }
-      } else if (params.model.provider === "anthropic-vertex") {
+      } else if (modelProviderCaps.usesAnthropicVertexTransport) {
         // Anthropic Vertex AI: inject AnthropicVertex client into pi-ai's
         // streamAnthropic for GCP IAM auth instead of Anthropic API keys.
         activeSession.agent.streamFunction = withRequestContractStream(
@@ -3355,6 +3375,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
               drift,
             }),
           ),
+        params.authProfileId ? { profileId: params.authProfileId } : undefined,
       );
       let virtualAccountFailureTrace: VirtualAccountFailureTrace | undefined;
       if (params.authProfileId) {
@@ -3384,12 +3405,15 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       } catch {
         // ignore
       }
-      // xAI on Responses falls back to Chat Completions for an account the
-      // Responses surface refuses before any output (HTTP 403), re-entering the
-      // provider stack above so the retry gets every API-specific wrapper (#867).
-      activeSession.agent.streamFunction = createXaiResponsesFallbackWrapper(activeSession.agent.streamFunction, {
-        authProfileId: params.authProfileId,
-      });
+      // Also stamp `authProfileId` outside the provider wrapper stack so extension
+      // stream wrappers (such as xAI's Responses->Completions fallback) can read it
+      // via `readStreamAuthProfileId(options)`.
+      if (params.authProfileId) {
+        const authProfileId = params.authProfileId;
+        const innerStreamFn = activeSession.agent.streamFunction;
+        activeSession.agent.streamFunction = (model, context, options) =>
+          innerStreamFn(model, context, withStreamAuthProfileId(options, authProfileId));
+      }
 
       // The loopback harness control plane scripts and captures by real runtime
       // session/run identifiers. Attach them out of band so test directives do
@@ -5273,6 +5297,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         });
       }
       session?.dispose();
+      await refreshAndPersistSessionFileRepairWatermark(params.sessionFile);
       releaseWsSession(params.sessionId);
       await bundleMcpRuntime?.dispose();
       await bundleLspRuntime?.dispose();

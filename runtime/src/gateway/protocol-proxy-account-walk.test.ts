@@ -252,6 +252,32 @@ describe("the account walk, on Anthropic's accounts", () => {
   });
 });
 
+describe("a router account id holding a key without via (T-1206)", () => {
+  it("is never handed out for a direct send; a direct sign-in under such an id still is", async () => {
+    const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
+    const configured = store({
+      profiles: {
+        "anthropic:via:cliproxy:a5": { type: "api_key", provider: "anthropic", key: "router-client-key" }, // secret-scan-ok: test fixture
+        "anthropic:via:cliproxy:a9": {
+          type: "oauth",
+          provider: "anthropic",
+          access: "tok-a9",
+          refresh: "r",
+          expires: Date.now() + HOUR,
+        },
+      },
+      order: { anthropic: ["anthropic:via:cliproxy:a5", "anthropic:via:cliproxy:a9"] },
+    } as Partial<AuthProfileStore>);
+    const walk = createAccountWalk({
+      provider: "anthropic",
+      model: CLAUDE_ROW,
+      store: configured,
+      agentDir: "/test/agent",
+    });
+    expect(await drain(walk)).toEqual(["anthropic:via:cliproxy:a9"]);
+  });
+});
+
 describe("a harness session's walk, over its own list", () => {
   // A harness session's pool is its harness's own list (`harness-pool/list.ts`): the walk offers those accounts only,
   // in the list's order, a resting one after the rest, and nothing from outside it, not even the environment's key.

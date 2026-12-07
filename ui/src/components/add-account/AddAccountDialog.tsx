@@ -116,8 +116,13 @@ function CloseButton({ disabled }: { disabled?: boolean }) {
  * its sign-in at once, a form holds a typed key, and a phone has room for one
  * thing at a time; the chooser keeps its groups and search one click away.
  */
+function isMemoryOpening(opensOn: AddAccountOpening): boolean {
+  return opensOn.step === "memory-used-for" || (opensOn.step === "choose" && opensOn.group === "memory");
+}
+
 export function AddAccountDialog({ open, opensOn, onClose, onConnected, onAdded, firstKinds, nameOf }: AddAccountDialogProps) {
   const wide = useSurface().desktop;
+  const memoryOnly = isMemoryOpening(opensOn);
   // A sign-in's finishing call is in flight: the dialog refuses to close, or its answer would reach nobody.
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
@@ -170,11 +175,12 @@ export function AddAccountDialog({ open, opensOn, onClose, onConnected, onAdded,
           if (busyRef.current) event.preventDefault();
         }}
         onOpenAutoFocus={(event) => {
-          // The search on a desktop's chooser; on a phone, and on the last step, the dialog itself, so no keyboard
-          // rises unasked and no control wears a ring it was not given. A connect step's field takes the caret itself.
+          // The search on a desktop's AI chooser; on a phone, in the Memory chooser, and on the last step,
+          // the dialog itself, so no keyboard rises unasked and no control wears a ring it was not given.
+          // A connect step's field takes the caret itself.
           if (opensOn.step === "connect") return;
           event.preventDefault();
-          if (wide && opensOn.step === "choose") searchRef.current?.focus();
+          if (wide && opensOn.step === "choose" && !memoryOnly) searchRef.current?.focus();
           else contentRef.current?.focus();
         }}
         onCloseAutoFocus={(event) => {
@@ -262,12 +268,14 @@ function AddAccountSteps({
   onDone: () => void;
 }) {
   const gateway = useGateway();
+  const memoryOnly = isMemoryOpening(opensOn);
   const [step, setStep] = useState<Step>(() => firstStep(opensOn));
   const [group, setGroup] = useState<ProviderGroupView>(opensOn.step === "choose" ? (opensOn.group ?? ALL_PROVIDERS) : ALL_PROVIDERS);
   const [query, setQuery] = useState("");
-  const { rows, loaded } = useConnectableProviders();
-  const accounts = useConnectedAccounts();
-  const memory = useMemoryProviderCatalogue();
+  const { rows, loaded: aiLoaded } = useConnectableProviders(!memoryOnly);
+  const accounts = useConnectedAccounts(!memoryOnly);
+  const memory = useMemoryProviderCatalogue(memoryOnly);
+  const loaded = memoryOnly ? memory.loaded : aiLoaded;
   // The memories the add's key did not reach, and those connected again since: held here, so the spaces step
   // and the last step show one notice.
   const [left, setLeft] = useState<MemoryLeftOnOldKey[]>([]);
@@ -284,28 +292,31 @@ function AddAccountSteps({
       />
     ) : undefined;
   const choices = useMemo(
-    () => [...providerChoices(rows), ...memoryProviderChoices(memory.providers)],
-    [rows, memory.providers],
+    () => (memoryOnly ? memoryProviderChoices(memory.providers) : providerChoices(rows)),
+    [memoryOnly, rows, memory.providers],
   );
   // Hidden cards (e.g. CLIProxyAPI) stay out of the Add an account chooser, while
   // existing accounts of that provider still resolve their header when reconnecting.
   const allChoices = useMemo(
-    () => [...providerChoices(rows, { includeHidden: true }), ...memoryProviderChoices(memory.providers)],
-    [rows, memory.providers],
+    () => (memoryOnly ? memoryProviderChoices(memory.providers) : providerChoices(rows, { includeHidden: true })),
+    [memoryOnly, rows, memory.providers],
   );
   const connected = useMemo(() => {
-    const counts = connectedByChoice(accounts);
-    for (const account of memory.accounts) {
-      if (!account.own) counts.set(`memory:${account.provider}`, (counts.get(`memory:${account.provider}`) ?? 0) + 1);
+    if (memoryOnly) {
+      const counts = new Map<string, number>();
+      for (const account of memory.accounts) {
+        if (!account.own) counts.set(`memory:${account.provider}`, (counts.get(`memory:${account.provider}`) ?? 0) + 1);
+      }
+      return counts;
     }
-    return counts;
-  }, [accounts, memory.accounts]);
+    return connectedByChoice(accounts, rows);
+  }, [memoryOnly, accounts, rows, memory.accounts]);
 
-  // Back on the chooser from a card, the search takes the caret again on a desktop.
+  // Back on the chooser from a card, the search takes the caret again on a desktop AI chooser.
   const backedRef = useRef(false);
   useEffect(() => {
-    if (step.step === "choose" && backedRef.current && wide) searchRef.current?.focus();
-  }, [step.step, wide, searchRef]);
+    if (step.step === "choose" && backedRef.current && wide && !memoryOnly) searchRef.current?.focus();
+  }, [step.step, wide, memoryOnly, searchRef]);
 
   const toChooser = () => {
     backedRef.current = true;
@@ -314,7 +325,7 @@ function AddAccountSteps({
 
   if (step.step === "choose") {
     return (
-      <div className="contents" data-assist-surface="Add an account › Choose a provider">
+      <div className="contents" data-assist-surface={memoryOnly ? "Add a memory account › Choose a provider" : "Add an account › Choose a provider"}>
         <AddAccountChooser
           wide={wide}
           close={<CloseButton />}
@@ -327,6 +338,7 @@ function AddAccountSteps({
           onQueryChange={setQuery}
           onPick={(choice) => setStep({ step: "connect", providerId: choice.id, fromChooser: true })}
           searchRef={searchRef}
+          memoryOnly={memoryOnly}
         />
       </div>
     );
@@ -412,7 +424,7 @@ function AddAccountSteps({
               className="-ml-2 inline-flex h-8 items-center gap-1 rounded-lg px-2 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-60 [@media(pointer:coarse)]:min-h-11"
             >
               <ChevronLeft aria-hidden="true" className="h-4 w-4" />
-              {step.fromChooser ? groupViewWords(group).label : "All providers"}
+              {step.fromChooser ? (memoryOnly ? "Memory providers" : groupViewWords(group).label) : "All providers"}
             </button>
           )}
           <CloseButton disabled={busy} />

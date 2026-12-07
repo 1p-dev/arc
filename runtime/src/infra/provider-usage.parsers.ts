@@ -15,6 +15,7 @@ export type ParsedClaudeUsagePayload = {
 export type ParsedCodexUsagePayload = {
   windows: UsageWindow[];
   plan?: string;
+  extraUsage?: ProviderUsageExtraUsage;
   limitsReached?: ProviderUsageLimitReached[];
 };
 
@@ -141,7 +142,12 @@ function buildClaudeExtraUsage(data: ClaudeUsageResponse): ProviderUsageExtraUsa
     return undefined;
   }
   const raw = block as ClaudeExtraUsageResponse;
-  const enabled = raw.is_enabled === true;
+  // Unreported or non-boolean `is_enabled` stays unreported (`undefined`), never
+  // normalised to `false`, so partial telemetry cannot erase an authoritative `On`.
+  if (typeof raw.is_enabled !== "boolean") {
+    return undefined;
+  }
+  const enabled = raw.is_enabled;
   const spendLimitReached = raw.spend_limit_reached === true;
   const disabledReason = nonEmptyString(raw.disabled_reason);
   const usedPercent = finiteNumber(raw.utilization);
@@ -260,6 +266,13 @@ type CodexRateLimit = {
   limit_reached?: boolean;
 };
 
+type CodexCreditsResponse = {
+  has_credits?: unknown;
+  unlimited?: unknown;
+  balance?: number | string | null;
+  auto_reload?: unknown;
+};
+
 type CodexUsageResponse = {
   rate_limit?: CodexRateLimit | null;
   code_review_rate_limit?: CodexRateLimit | null;
@@ -268,7 +281,8 @@ type CodexUsageResponse = {
     rate_limit?: CodexRateLimit | null;
   }> | null;
   plan_type?: string;
-  credits?: { balance?: number | string | null };
+  credits?: CodexCreditsResponse | null;
+  extra_usage?: unknown;
 };
 
 const WEEKLY_RESET_GAP_SECONDS = 3 * 24 * 60 * 60;
@@ -379,7 +393,60 @@ function appendCodexRateLimitWindows(
   }
 }
 
-/** Parse a Codex `/backend-api/wham/usage` JSON payload into windows, plan, and limitsReached. */
+function parseCodexCreditBalance(value: unknown): number | undefined {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : undefined;
+  }
+  if (typeof value === "string" && value.trim()) {
+    const parsed = Number(value.trim());
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  return undefined;
+}
+
+/**
+ * Derive paid extra-usage state from Codex `/backend-api/wham/usage` credits/extra_usage fields (D-1204).
+ * Returns undefined when the payload reports no credits/extra-usage signal so Arc never invents a false block.
+ */
+function buildCodexExtraUsage(data: CodexUsageResponse): ProviderUsageExtraUsage | undefined {
+  if (isRecord(data.extra_usage) && typeof data.extra_usage.is_enabled === "boolean") {
+    const enabled = data.extra_usage.is_enabled;
+    const spendLimitReached = data.extra_usage.spend_limit_reached === true;
+    const canServe = enabled && !spendLimitReached && data.extra_usage.user_disabled !== true;
+    return { enabled, canServe, spendLimitReached };
+  }
+  const credits = data.credits;
+  if (!isRecord(credits)) {
+    return undefined;
+  }
+  const hasCreditsFlag = typeof credits.has_credits === "boolean" ? credits.has_credits : undefined;
+  const unlimitedFlag = typeof credits.unlimited === "boolean" ? credits.unlimited : undefined;
+  const autoReloadFlag = typeof credits.auto_reload === "boolean" ? credits.auto_reload : undefined;
+  const balance = parseCodexCreditBalance(credits.balance);
+  if (
+    hasCreditsFlag === undefined &&
+    unlimitedFlag === undefined &&
+    autoReloadFlag === undefined &&
+    balance === undefined
+  ) {
+    return undefined;
+  }
+  const enabled =
+    hasCreditsFlag === true ||
+    unlimitedFlag === true ||
+    autoReloadFlag === true ||
+    (balance !== undefined && balance > 0);
+  const spendLimitReached = enabled && unlimitedFlag !== true && balance !== undefined && balance <= 0;
+  const canServe = enabled && !spendLimitReached;
+  return {
+    enabled,
+    canServe,
+    spendLimitReached,
+    ...(balance !== undefined ? { currency: "USD", decimalPlaces: 2 } : {}),
+  };
+}
+
+/** Parse a Codex `/backend-api/wham/usage` JSON payload into windows, plan, extraUsage, and limitsReached. */
 export function parseCodexUsagePayload(payload: unknown, now = Date.now()): ParsedCodexUsagePayload {
   if (!isRecord(payload)) {
     return { windows: [] };
@@ -406,10 +473,12 @@ export function parseCodexUsagePayload(payload: unknown, now = Date.now()): Pars
       typeof data.credits.balance === "number" ? data.credits.balance : parseFloat(data.credits.balance) || 0;
     plan = plan ? `${plan} ($${balance.toFixed(2)})` : `$${balance.toFixed(2)}`;
   }
+  const extraUsage = buildCodexExtraUsage(data);
 
   return {
     windows,
     ...(plan !== undefined ? { plan } : {}),
+    ...(extraUsage ? { extraUsage } : {}),
     ...(limitsReached.length > 0 ? { limitsReached } : {}),
   };
 }

@@ -11,8 +11,11 @@ import type { AuthProfileStore } from "./types.js";
  * config/config.ts` into a circular import with `config/io.ts`.
  */
 export function listProfilesForProvider(store: AuthProfileStore, provider: string): string[] {
+  if (!store?.profiles || typeof store.profiles !== "object") {
+    return [];
+  }
   const providerKey = normalizeProviderIdForAuth(provider);
   return Object.entries(store.profiles)
-    .filter(([, cred]) => normalizeProviderIdForAuth(cred.provider) === providerKey)
+    .filter(([, cred]) => Boolean(cred) && normalizeProviderIdForAuth(cred.provider) === providerKey)
     .map(([id]) => id);
 }

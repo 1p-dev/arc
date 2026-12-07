@@ -1,5 +1,6 @@
-import { EnvHttpProxyAgent, ProxyAgent, fetch as undiciFetch } from "undici";
+import { EnvHttpProxyAgent, ProxyAgent, fetch as undiciFetch, type Dispatcher } from "undici";
 import { logWarn } from "../../logger.js";
+import { guardDispatcher } from "./bound-credential-guard.js";
 import { hasEnvHttpProxyConfigured } from "./proxy-env.js";
 
 export const PROXY_FETCH_PROXY_URL = Symbol.for("player-one.proxyFetch.proxyUrl");
@@ -12,10 +13,10 @@ type ProxyFetchWithMetadata = typeof fetch & {
  * Uses undici's ProxyAgent under the hood.
  */
 export function makeProxyFetch(proxyUrl: string): typeof fetch {
-  let agent: ProxyAgent | null = null;
-  const resolveAgent = (): ProxyAgent => {
+  let agent: Dispatcher | null = null;
+  const resolveAgent = (): Dispatcher => {
     if (!agent) {
-      agent = new ProxyAgent(proxyUrl);
+      agent = guardDispatcher(new ProxyAgent(proxyUrl));
     }
     return agent;
   };
@@ -56,7 +57,7 @@ export function resolveProxyFetchFromEnv(env: NodeJS.ProcessEnv = process.env): 
     return undefined;
   }
   try {
-    const agent = new EnvHttpProxyAgent();
+    const agent = guardDispatcher(new EnvHttpProxyAgent());
     return ((input: RequestInfo | URL, init?: RequestInit) =>
       undiciFetch(input as string | URL, {
         ...(init as Record<string, unknown>),

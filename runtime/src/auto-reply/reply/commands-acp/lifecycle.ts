@@ -4,6 +4,7 @@ import { resolveAcpSessionResolutionError } from "../../../acp/control-plane/man
 import { resolveAcpDispatchPolicyError } from "../../../agents/harness-permissions/index.js";
 import type { PlayerOneConfig } from "../../../config/config.js";
 import { getSessionBindingService } from "../../../infra/outbound/session-binding-service.js";
+import { turnUseContext } from "../../../sessions/turn-use-context.js";
 import type { CommandHandlerResult, HandleCommandsParams } from "../commands-types.js";
 import {
   ACP_STEER_OUTPUT_LIMIT,
@@ -140,6 +141,8 @@ async function runAcpSteer(params: {
         },
       },
       { passedOn: true },
+      // Nothing stamped it: outside for the accounts too (T-1206).
+      { useContext: turnUseContext({ passedOn: true }) },
     ),
   );
   return output.trim();

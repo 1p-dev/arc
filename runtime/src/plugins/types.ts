@@ -482,7 +482,7 @@ export type ProviderUsageMetadata = {
    * timeout, thrown-read, unsupported-provider and orchestrator placeholder snapshots) and projected
    * on `onboard.status` rows so the UI keeps a placeholder tile before `usage.status` answers.
    */
-  usageKind?: "router-accounts" | "cpa-key-billing";
+  usageKind?: "cpa-key-billing";
 };
 
 /**
@@ -1574,6 +1574,20 @@ export type ProviderPlugin = {
    */
   buildMissingAuthMessage?: (ctx: ProviderBuildMissingAuthMessageContext) => string | null | undefined;
   /**
+   * Provider-owned connection write validation (`providers.connect` /
+   * `providers.upsert`). Return a plain-word problem string to refuse the write,
+   * or `undefined`/`null` when acceptable.
+   */
+  validateConnectionWrite?: (write: ProviderConnectionWriteValidationInput) => string | null | undefined;
+  /**
+   * Provider-owned credential proof before linking a key/token. Resolves when
+   * the provider accepts the credential (optionally returning metadata to store
+   * on the profile) and throws when refused or unreachable.
+   */
+  validateCredential?: (
+    params: ProviderCredentialValidationInput,
+  ) => Promise<void | ProviderCredentialValidationResult>;
+  /**
    * Provider-owned built-in model suppression.
    *
    * Return `{ suppress: true }` to hide a stale upstream row. Include
@@ -1765,6 +1779,56 @@ export type ProviderPlugin = {
   onModelSelected?: (ctx: ProviderModelSelectedContext) => Promise<void>;
 };
 
+export type ProviderConnectCardAuth = "api_key" | "oauth" | "device_code" | "token" | "keyless" | "assistant_setup";
+
+export type ProviderConnectCardMeta = {
+  /** Stable card identifier (e.g. `"claude-code"`, `"anthropic-api"`, `"codex"`). */
+  cardId: string;
+  /** Optional provider id when a manifest owns multiple providers. */
+  provider?: string;
+  /** Human-readable card title (e.g. `"Claude Subscription"`, `"Anthropic API key"`). */
+  title: string;
+  subtitle?: string;
+  auth: ProviderConnectCardAuth;
+  /** Surfaces in the Quick Add strip on Admin > Accounts. */
+  quickAdd?: boolean;
+  quickAddOrder?: number;
+  /** Human label for the OAuth flow (e.g. `"Claude"`, `"ChatGPT"`, `"SuperGrok"`). */
+  oauthProviderLabel?: string;
+  /** Verification URL for device-code flows (e.g. `"https://github.com/login/device"`). */
+  deviceVerifyUrl?: string;
+  docsUrl?: string;
+  termsUrl?: string;
+};
+
+export type ProviderHeaderChipMode = "usage" | "token-count" | "sign-in" | "none";
+
+export type ProviderUiMeta = {
+  displayName?: string;
+  /** Built-in icon token or relative SVG/PNG asset. */
+  logo?: string;
+  /** Service grouping key. */
+  familyId?: string;
+  headerChipMode?: ProviderHeaderChipMode;
+};
+
+export type ProviderConnectionWriteValidationInput = {
+  id: string;
+  type?: string;
+  baseUrl?: string;
+  api?: string;
+  meta?: Record<string, unknown>;
+};
+
+export type ProviderCredentialValidationInput = {
+  apiKey: string;
+  baseUrl?: string;
+};
+
+export type ProviderCredentialValidationResult = {
+  metadata?: Record<string, string>;
+};
+
 /** Options for `api.registerProvider`. */
 export type ProviderRegistrationOptions = {
   /**
@@ -1797,6 +1861,8 @@ export type ProviderConnectionAttachment = Pick<
   | "resolveUsageAuth"
   | "fetchUsageSnapshot"
   | "buildMissingAuthMessage"
+  | "validateConnectionWrite"
+  | "validateCredential"
   | "formatApiKey"
   | "webOAuth"
   | "deviceSignIn"

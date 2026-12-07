@@ -140,16 +140,20 @@ describe("image generation on the provider's connection, with the real seam", ()
   it("asks no connection for a sign-in adapter, which reads its own sign-in, nor for a keyless one", async () => {
     // The sign-in adapter's own account is the sign-in; the keyless adapter needs none.
     writeAuthStore({
-      "fixture-sign-in:default": { type: "token", provider: "fixture-sign-in", token: CONNECTION_KEY }, // secret-scan-ok: inert fixture
+      "player-one-fixture-sign-in:default": {
+        type: "token",
+        provider: "player-one-fixture-sign-in",
+        token: CONNECTION_KEY, // secret-scan-ok: inert fixture
+      },
     });
     const registry = createEmptyPluginRegistry();
     for (const auth of ["sign-in", "none"] as const) {
       registry.imageGenerationProviders.push({
-        pluginId: `fixture-${auth}`,
+        pluginId: `player-one-fixture-${auth}`,
         pluginName: auth,
         source: "test",
         provider: {
-          id: `fixture-${auth}`,
+          id: `player-one-fixture-${auth}`,
           auth,
           capabilities: { generate: {}, edit: { enabled: false } },
           generateImage: async (req) => {
@@ -164,10 +168,10 @@ describe("image generation on the provider's connection, with the real seam", ()
     for (const auth of ["sign-in", "none"]) {
       seen = [];
       const cfg = {
-        agents: { defaults: { imageGenerationModel: { primary: `fixture-${auth}/model` } } },
+        agents: { defaults: { imageGenerationModel: { primary: `player-one-fixture-${auth}/model` } } },
       } as unknown as PlayerOneConfig;
       const result = await generateImage({ cfg, prompt: "a lighthouse", agentDir });
-      expect(result.provider, auth).toBe(`fixture-${auth}`);
+      expect(result.provider, auth).toBe(`player-one-fixture-${auth}`);
       expect(seen[0]?.connection, auth).toBeUndefined();
     }
   });

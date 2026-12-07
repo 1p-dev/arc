@@ -139,14 +139,31 @@ describe("the management key leaves core only for the panel proxy and the two ma
       "src/agents/auth-profiles/adapter-naming.ts",
       "src/agents/auth-profiles/adapter-sync.ts",
       "src/agents/auth-profiles/migrate-virtual-accounts.ts",
-      "src/agents/providers/router-management-read.ts",
       "src/gateway/router-panel/usage-key.ts",
       "src/infra/provider-usage.auth.ts",
     ]);
-    const handers = sourceFiles(path.join(runtimeRoot, "src"))
-      .filter((file) => /routerRoot: router\.routerRoot/u.test(fs.readFileSync(file, "utf8")))
-      .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"));
-    expect(handers).toEqual(["src/infra/provider-usage.load.ts"]);
+    const virtualRootHanders = sourceFiles(path.join(runtimeRoot, "src"))
+      .filter((file) => /managementRoot: virtual\.routerRoot/u.test(fs.readFileSync(file, "utf8")))
+      .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"))
+      .toSorted();
+    // account-pause.ts: the operator's account-window pause only (Use in Arc 03 row 15). It also holds the router
+    // account management connection builder, moved there unchanged from cooldowns.ts, which cooldowns.clear still uses
+    // with the reach it had; no other file gains the key.
+    expect(virtualRootHanders).toEqual([
+      "src/gateway/router-panel/account-pause.ts",
+      "src/infra/provider-usage.load.ts",
+    ]);
+    const managementTokenHanders = sourceFiles(path.join(runtimeRoot, "src"))
+      .filter((file) => /\bmanagementToken:/u.test(fs.readFileSync(file, "utf8"))) // secret-scan-ok: regex
+      .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"))
+      .toSorted();
+    expect(managementTokenHanders).toEqual([
+      "src/agents/auth-profiles/adapter-naming.ts",
+      "src/agents/auth-profiles/adapter-sync.ts",
+      "src/agents/auth-profiles/migrate-virtual-accounts.ts",
+      "src/gateway/router-panel/account-pause.ts",
+      "src/infra/provider-usage.load.ts",
+    ]);
     const rootHanders = sourceFiles(path.join(runtimeRoot, "src"))
       .filter((file) => /(?:routerRoot|managementRoot): key\.routerRoot/u.test(fs.readFileSync(file, "utf8")))
       .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"))
@@ -155,7 +172,6 @@ describe("the management key leaves core only for the panel proxy and the two ma
       "src/agents/auth-profiles/adapter-naming.ts",
       "src/agents/auth-profiles/adapter-sync.ts",
       "src/agents/auth-profiles/migrate-virtual-accounts.ts",
-      "src/agents/providers/router-management-read.ts",
       "src/infra/provider-usage.auth.ts",
     ]);
     const readHookCallers = sourceFiles(path.join(runtimeRoot, "src"))
@@ -179,7 +195,7 @@ describe("the management key leaves core only for the panel proxy and the two ma
     expect(runStarters).toEqual([
       "src/agents/auth-profiles/adapter-naming.ts",
       "src/agents/tools/providers-connect-router.ts",
-      "src/agents/tools/providers-name-router-accounts.ts",
+      "src/agents/tools/providers-name-adapter-accounts.ts",
       "src/gateway/router-panel/rpc.ts",
     ]);
     // Automatic naming runs ONLY after discovery's router management read — never on page load or panel status.
@@ -205,7 +221,7 @@ describe("the management key leaves core only for the panel proxy and the two ma
     expect(consentGranters).toEqual([
       "src/agents/auth-profiles/adapter-naming.ts",
       "src/agents/tools/providers-connect-router.ts",
-      "src/agents/tools/providers-name-router-accounts.ts",
+      "src/agents/tools/providers-name-adapter-accounts.ts",
       "src/gateway/router-panel/link.ts",
       "src/gateway/router-panel/rpc.ts",
     ]);

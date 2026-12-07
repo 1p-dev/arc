@@ -1,5 +1,6 @@
 import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
+import { accountUseRefusal } from "../agents/auth-profiles/account-use-refusal.js";
 import { isProfileModelInCooldown } from "../agents/auth-profiles/model-cooldowns.js";
 import { isVirtualConnectionUnreachable, resolveAuthProfileOrder } from "../agents/auth-profiles/order.js";
 import { selectAuthProfile } from "../agents/auth-profiles/select.js";
@@ -11,12 +12,16 @@ import { resolveApiKeyForProvider } from "../agents/model-auth.js";
 import { classifyFailoverReasonFromHttpStatus } from "../agents/pi-embedded-helpers/errors.js";
 import { normalizeProviderId, normalizeProviderIdForAuth } from "../agents/provider-id.js";
 import { resolveOutboundTransport, type ResolvedVirtualTransport } from "../agents/providers/outbound-transport.js";
+import { routerConnectionOf } from "../agents/providers/router-credential-binding.js";
 import { type SignInTarget, signInDestinationRefusal } from "../agents/providers/sign-in-destination.js";
+import { isVirtualAccountProfileId } from "../agents/providers/virtual-account-adapter.js";
+import { readAccountPool } from "../agents/routing/pools-store.js";
 import type { AvailabilityCaller } from "../canon/availability-verdict.js";
 import { isProviderStatedUsageCooldownActive } from "../canon/availability.js";
 import { REASON_POLICY } from "../canon/reason-policy.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelApi } from "../config/types.models.js";
+import type { TurnUseContext } from "../sessions/turn-use-context.js";
 
 /**
  * Which account serves a forwarded model request, one account at a time: the walk every model endpoint that forwards
@@ -82,6 +87,11 @@ export type AccountWalkPreferences = {
   poolId?: string;
   /** Caller authority for `evaluateAvailability` (defaults to `"automatic"`). */
   caller?: AvailabilityCaller;
+  /**
+   * The turn the walk serves (`sessions/turn-use-context.ts`): an account its switches keep from such a turn
+   * (`accountUseRefusal`) is never offered (Use in Arc, T-1206).
+   */
+  turnContext?: Partial<TurnUseContext>;
 };
 
 export function createAccountWalk(
@@ -115,6 +125,10 @@ export function createAccountWalk(
       if (keysOnly && cred?.type !== "api_key") {
         return true;
       }
+      // An account switched off for this kind of turn (unattended, from outside) is never offered (T-1206).
+      if (params.turnContext && accountUseRefusal(store, id, params.turnContext) !== undefined) {
+        return true;
+      }
       // Legacy router-derived accounts (pre-D-1203 `metadata.routerDerivedFrom`) are never walked as
       // plain router connection accounts.
       const meta = (cred as { metadata?: { routerDerivedFrom?: unknown } } | undefined)?.metadata;
@@ -122,6 +136,7 @@ export function createAccountWalk(
     }),
   );
   let poolDisabledForChat = false;
+  let poolDerivedListed: string[] | undefined;
   if (normalizedBoundPoolId && requestedModelId) {
     const verdict = evaluateAvailability(
       {
@@ -129,6 +144,7 @@ export function createAccountWalk(
         modelRef: { provider: normalizeProviderId(params.provider), model: requestedModelId },
         poolId: normalizedBoundPoolId,
         caller: params.caller ?? "automatic",
+        ...(params.turnContext ? { context: params.turnContext } : {}),
         ...(params.now ? { now: params.now() } : {}),
       },
       { store, agentDir },
@@ -139,19 +155,53 @@ export function createAccountWalk(
     ) {
       poolDisabledForChat = true;
     } else if (verdict.accounts.length > 0) {
-      let inPoolCount = 0;
+      const inPoolOrder: string[] = [];
       for (const account of verdict.accounts) {
         if (account.status === "not_in_pool") {
           initialExcluded.add(account.profileId);
         } else {
-          inPoolCount += 1;
+          inPoolOrder.push(account.profileId);
         }
       }
-      if (isNonDefaultBoundPool && inPoolCount === 0) {
+      if (isNonDefaultBoundPool && inPoolOrder.length === 0) {
         poolDisabledForChat = true;
+      } else if (params.listed === undefined) {
+        const routableSet = new Set(
+          resolveAuthProfileOrder({
+            cfg: params.cfg,
+            store,
+            provider: params.provider,
+            routableFor: "chat",
+            ...(params.turnContext ? { turnContext: params.turnContext } : {}),
+          }),
+        );
+        poolDerivedListed = inPoolOrder.filter((id) => routableSet.has(id));
       }
     }
+  } else if (isNonDefaultBoundPool && normalizedBoundPoolId) {
+    const boundPool = (() => {
+      try {
+        return readAccountPool(normalizedBoundPoolId);
+      } catch {
+        return undefined;
+      }
+    })();
+    if (!boundPool || boundPool.disabledKinds?.chat === true) {
+      poolDisabledForChat = true;
+    } else if (params.listed === undefined) {
+      const routableSet = new Set(
+        resolveAuthProfileOrder({
+          cfg: params.cfg,
+          store,
+          provider: params.provider,
+          routableFor: "chat",
+          ...(params.turnContext ? { turnContext: params.turnContext } : {}),
+        }),
+      );
+      poolDerivedListed = boundPool.accountOrder.filter((id) => routableSet.has(id));
+    }
   }
+  const effectiveListed = params.listed ?? poolDerivedListed;
 
   const tried = new Set<string>(initialExcluded);
   let handedOut = 0;
@@ -162,7 +212,7 @@ export function createAccountWalk(
   let skippedUnreachableRouter = false;
   let held: Set<string> | undefined;
   let narrowed = false;
-  let endedByPool = params.listed !== undefined || isNonDefaultBoundPool || poolDisabledForChat;
+  let endedByPool = effectiveListed !== undefined || isNonDefaultBoundPool || poolDisabledForChat;
 
   const narrow = (): void => {
     if (narrowed) {
@@ -176,7 +226,8 @@ export function createAccountWalk(
       cfg: params.cfg,
       store,
       provider: params.provider,
-      ...(params.listed ? { listed: params.listed } : { routableFor: "chat" as const }),
+      ...(effectiveListed ? { listed: effectiveListed } : { routableFor: "chat" as const }),
+      ...(params.turnContext ? { turnContext: params.turnContext } : {}),
     });
     if (!order.includes(params.restrictTo)) {
       return;
@@ -223,7 +274,7 @@ export function createAccountWalk(
         exclude,
         allowCooldownProbe: !probeSpent,
         ...(params.preferredProfile ? { preferredProfile: params.preferredProfile } : {}),
-        ...(params.listed ? { listed: params.listed } : { routableFor: "chat" as const }),
+        ...(effectiveListed ? { listed: effectiveListed } : { routableFor: "chat" as const }),
       });
       if (!selection.profileId) {
         break;
@@ -236,6 +287,17 @@ export function createAccountWalk(
       const storedCred = store.profiles[selection.profileId];
       const accountProvider = normalizeProviderId(storedCred?.provider ?? params.provider);
       const isVirtual = isVirtualAccountCredential(storedCred);
+      // A router account id whose credential is not a router account (no via) holds only the router's client
+      // key: never hand it out for a direct send. A direct sign-in stored under such an id stays usable (T-1206).
+      if (
+        !isVirtual &&
+        isVirtualAccountProfileId(selection.profileId) &&
+        storedCred?.type !== "oauth" &&
+        storedCred?.type !== "token"
+      ) {
+        release();
+        continue;
+      }
 
       // Real-upstream virtual accounts (`profile.via`, D-1203 §3): resolve through the single
       // `resolveOutboundTransport` seam, honouring per-model cooldowns and 20 s connectionHealth holds.
@@ -376,7 +438,19 @@ export function createAccountWalk(
         allowProviderPlugins: false,
         routableFor: "chat",
         ...(keysOnly ? { apiKeyOnly: true } : {}),
+        ...(params.turnContext ? { turnContext: params.turnContext } : {}),
       });
+      // The ladder sends direct, with no account id, so it never hands out a router's key: the walk above already
+      // offered every router account through its router, and a router it skipped (unreachable, cooled, not serving)
+      // is no reason to send that router's key to the provider's own host (T-1206, review of #1008).
+      const ladderCred = auth.profileId ? store.profiles[auth.profileId] : undefined;
+      const directSignIn = ladderCred?.type === "oauth" || ladderCred?.type === "token";
+      if (
+        auth.profileId &&
+        ((isVirtualAccountProfileId(auth.profileId) && !directSignIn) || routerConnectionOf(store, auth.profileId))
+      ) {
+        return undefined;
+      }
       const apiKey = usable(auth); // secret-scan-ok: a resolved credential, never logged
       if (!apiKey) {
         return undefined;

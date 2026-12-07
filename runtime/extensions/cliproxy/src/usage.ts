@@ -13,15 +13,44 @@ import {
   buildUsageHttpErrorSnapshot,
   clampPercent,
   withTimeout,
+  type ProviderUsageAccountStatus,
   type ProviderUsageSnapshot,
-  type RouterAccountProfileData,
-  type RouterUsageAccount,
   type UsageWindow,
 } from "player-one/plugin-sdk/provider-usage";
 import { cliProxyAccountStatus } from "./account-status.js";
 import { requestCliProxyManagement, resolveCliProxyManagementRoot } from "./management-api.js";
 import { resolveCliProxyCredentialUpstream } from "./upstreams.js";
 import { CLIPROXY_PROVIDER_ID } from "./wires.js";
+
+/** Non-secret vendor profile fields parsed from Claude/Codex/Antigravity usage reads. */
+export type RouterAccountProfileData = {
+  provider: string;
+  profileSource: "oauth";
+  email?: string;
+  name?: string;
+  plan?: string;
+  planLabel?: string;
+  orgName?: string;
+  rateTier?: string;
+  accountId?: string;
+  fetchedAt: number;
+  details?: Record<string, unknown>;
+};
+
+/** Internal parsed view of one CLIProxyAPI credential entry from `/v8/management/credentials`. */
+export type CliProxyUsageAccount = {
+  ref: string;
+  label: string;
+  type: string;
+  plan: string;
+  upstreamId?: string;
+  company?: string;
+  tier?: string;
+  status: ProviderUsageAccountStatus;
+  retryAt?: number;
+  windows: UsageWindow[];
+  recentRequests?: { success: number; failed: number };
+};
 
 export const CLIPROXY_USAGE_LABEL = "CLIProxyAPI";
 /** Ten-minute buckets in three hours. */
@@ -149,7 +178,7 @@ function bucketLabel(group: string | undefined, window: string | undefined): str
  * models" week while Gemini still serves). An account with a group that still serves is serving: it reads active, and
  * the spent group's window keeps its block and retry time for the detail (4.0.47 soak, A-1201-10).
  */
-export function servingGroupsLift(account: RouterUsageAccount): RouterUsageAccount {
+export function servingGroupsLift(account: CliProxyUsageAccount): CliProxyUsageAccount {
   if (account.status !== "blocked") {
     return account;
   }
@@ -204,12 +233,12 @@ export function parseCliProxyQuotaFetch(payload: unknown): UsageWindow[] {
   return windows;
 }
 
-type CredentialAccount = RouterUsageAccount & {
+type CredentialAccount = CliProxyUsageAccount & {
   /** The router's quota plugin covers this account (`supports_quota`). */
   supportsQuota: boolean;
 };
 
-function accountStatus(entry: Record<string, unknown>, now: number): Pick<RouterUsageAccount, "status" | "retryAt"> {
+function accountStatus(entry: Record<string, unknown>, now: number): Pick<CliProxyUsageAccount, "status" | "retryAt"> {
   const nextRetryAt = isoTime(entry.next_retry_after);
   return cliProxyAccountStatus(
     {
@@ -228,7 +257,7 @@ function accountStatus(entry: Record<string, unknown>, now: number): Pick<Router
   );
 }
 
-function recentRequests(entry: Record<string, unknown>): RouterUsageAccount["recentRequests"] {
+function recentRequests(entry: Record<string, unknown>): CliProxyUsageAccount["recentRequests"] {
   if (!Array.isArray(entry.recent_requests)) {
     return undefined;
   }
@@ -359,8 +388,8 @@ function tightest(windows: readonly UsageWindow[]): UsageWindow | undefined {
  * left out while any other plan still serves, so one spent plan never turns the router's tile red; the detail's
  * accounts list shows that plan blocked. Only when every plan is blocked does the tile read blocked.
  */
-export function cliProxyPoolWindows(accounts: readonly RouterUsageAccount[]): UsageWindow[] {
-  const plans = new Map<string, RouterUsageAccount[]>();
+export function cliProxyPoolWindows(accounts: readonly CliProxyUsageAccount[]): UsageWindow[] {
+  const plans = new Map<string, CliProxyUsageAccount[]>();
   for (const account of accounts) {
     if (account.status === "disabled") {
       continue;
@@ -426,7 +455,7 @@ export type TransientRouterAccountHints = {
   antigravityProjectId?: string;
   kimiDomain?: "ai" | "com";
   xaiUserId?: string;
-  routerAccountFallback?: Pick<RouterUsageAccount, "status" | "retryAt" | "windows" | "plan">;
+  routerAccountFallback?: Pick<CliProxyUsageAccount, "status" | "retryAt" | "windows" | "plan">;
 };
 
 const MAX_TRANSIENT_ROUTER_HINTS = 256;
@@ -755,7 +784,7 @@ async function readCliProxyUsage(params: {
     return routerErrorSnapshot(buildUsageErrorSnapshot(CLIPROXY_PROVIDER_ID, "Unsupported response shape"));
   }
   // The quota plugin is asked only for an account it covers, and only for windows the vendor's own signals lack.
-  const accounts: RouterUsageAccount[] = await Promise.all(
+  const accounts: CliProxyUsageAccount[] = await Promise.all(
     parsed.map(async ({ supportsQuota, ...account }) => {
       if (!supportsQuota || account.windows.length > 0 || account.status === "disabled") {
         return account;
@@ -777,14 +806,12 @@ async function readCliProxyUsage(params: {
     provider: CLIPROXY_PROVIDER_ID,
     displayName: CLIPROXY_USAGE_LABEL,
     windows: cliProxyPoolWindows(accounts),
-    usageKind: "router-accounts",
-    routerAccounts: accounts,
   };
 }
 
-/** A failed read keeps the router's tile, with no accounts, so its problem shows in the header. */
+/** A failed read keeps the router's standard snapshot so its problem shows cleanly. */
 function routerErrorSnapshot(snapshot: ProviderUsageSnapshot): ProviderUsageSnapshot {
-  return { ...snapshot, displayName: CLIPROXY_USAGE_LABEL, usageKind: "router-accounts", routerAccounts: [] };
+  return { ...snapshot, displayName: CLIPROXY_USAGE_LABEL };
 }
 
 /**

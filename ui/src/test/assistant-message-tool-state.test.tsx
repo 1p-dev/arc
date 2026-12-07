@@ -349,7 +349,7 @@ describe("assistant tool activity hand-off", () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByRole("button", { name: "Show what happened (2 steps)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show what happened (1 step)" })).toBeInTheDocument();
   });
 
   it("keeps voice transcript and activity nodes mounted when the player is inserted", () => {

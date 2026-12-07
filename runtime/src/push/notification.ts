@@ -241,8 +241,8 @@ export type ApnsPushMessage = {
   payload: Record<string, unknown>;
   collapseId?: string;
   expiresAtSec: number;
-  /** `alert` when left out. A Live Activity's push (`live-activity.ts`) is `liveactivity`, on its own topic. */
-  pushType?: "alert" | "liveactivity";
+  /** `alert` when left out. A Live Activity (`live-activity.ts`) is `liveactivity`; an incoming call (`incoming-call.ts`) is `voip`, each on its own topic. */
+  pushType?: "alert" | "liveactivity" | "voip";
   /** 10 when left out. */
   priority?: "10" | "5";
 };

@@ -21,6 +21,7 @@ import type { ChatAttachmentManifestRef } from "../../sessions/chat-attachment-m
 import type { InboundSystemEntry } from "../../sessions/system-entry.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import { isReasoningTagProvider } from "../../utils/provider-utils.js";
+import { isNonUserReplyTurn } from "../command-auth.js";
 import { hasControlCommand } from "../command-detection.js";
 import { resolveEnvelopeFormatOptions } from "../envelope.js";
 import {
@@ -317,8 +318,8 @@ export async function runPreparedReply(
   // the typed one is a live instruction and travels to whichever candidate
   // answers, the stored one belongs to the model the chat selected.
   let turnThinkLevel: ThinkLevel | undefined = directives.hasThinkDirective ? directives.thinkLevel : undefined;
-  // Extract first-token think hint from the user body.
-  if (!resolvedThinkLevel && prefixedBodyBase) {
+  // Extract first-token think hint from the user body (external_user turns only).
+  if (!resolvedThinkLevel && prefixedBodyBase && allowTextCommands && !isNonUserReplyTurn(ctx, opts)) {
     const parts = prefixedBodyBase.split(/\s+/);
     const maybeLevel = normalizeThinkLevel(parts[0]);
     if (maybeLevel && (maybeLevel !== "xhigh" || supportsXHighThinking(provider, model))) {
@@ -469,6 +470,7 @@ export async function runPreparedReply(
   const shouldSteer = resolvedQueue.mode === "steer" || resolvedQueue.mode === "steer-backlog";
   const shouldFollowup =
     resolvedQueue.mode === "followup" || resolvedQueue.mode === "collect" || resolvedQueue.mode === "steer-backlog";
+  const effectiveTurnPoolId = modelState.route?.poolId ?? sessionEntry?.poolId?.trim() ?? undefined;
   const authProfileId = await resolveSessionAuthProfileOverride({
     cfg,
     provider,
@@ -477,12 +479,17 @@ export async function runPreparedReply(
     sessionStore,
     sessionKey,
     storePath,
+    ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
     // Only a turn that starts now may move a cold session (part 6): never a steer or follow-up into an active run.
     ...(isActive ? {} : { coldMove: { agentId } }),
   });
   const authProfileIdSource = sessionEntry?.authProfileOverrideSource;
   // The chat's own pick rotates through every account that serves it before another model (T-15b94974f8f3).
   const pickedModel = modelState.pinned === true && provider === modelState.provider && model === modelState.model;
+  const primaryAllowedProfileIds =
+    modelState.pinnedProfileId && provider === modelState.provider && model === modelState.model
+      ? [modelState.pinnedProfileId]
+      : undefined;
   const enqueuedAt = Date.now();
   const requestSystemContext = [
     // In the operator's zone, except for a sandboxed agent or a chat another
@@ -542,6 +549,8 @@ export async function runPreparedReply(
       authProfileId,
       authProfileIdSource,
       ...(pickedModel ? { pickedModel: true } : {}),
+      ...(primaryAllowedProfileIds ? { primaryAllowedProfileIds } : {}),
+      ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
       thinkLevel: resolvedThinkLevel,
       attemptThinking: {
         route: modelState.route,

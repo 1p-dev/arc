@@ -5,6 +5,7 @@ import {
   coerceAccountKindPlaces,
   coerceAccountPlace,
   coerceAccountYes,
+  coerceAccountUse,
   coerceAccountYesSince,
   coerceAgentUse,
   coerceOwnerBilling,
@@ -42,6 +43,10 @@ function coerceAuthProfileStore(raw: unknown): AuthProfileStore {
   const accountYes = coerceAccountYes(record.accountYes);
   const accountYesSince = coerceAccountYesSince(record.accountYesSince);
   const agentUse = coerceAgentUse(record.agentUse);
+  const arcUse = coerceAccountUse(record.arcUse);
+  const unattendedUse = coerceAccountUse(record.unattendedUse);
+  const othersUse = coerceAccountUse(record.othersUse);
+  const accountUseSince = coerceAccountYesSince(record.accountUseSince);
   const ownerBilling = coerceOwnerBilling(record.ownerBilling);
 
   return {
@@ -60,6 +65,10 @@ function coerceAuthProfileStore(raw: unknown): AuthProfileStore {
     ...(accountYes ? { accountYes } : {}),
     ...(accountYesSince !== undefined ? { accountYesSince } : {}),
     ...(agentUse ? { agentUse } : {}),
+    ...(arcUse ? { arcUse } : {}),
+    ...(unattendedUse ? { unattendedUse } : {}),
+    ...(othersUse ? { othersUse } : {}),
+    ...(accountUseSince !== undefined ? { accountUseSince } : {}),
     ...(ownerBilling ? { ownerBilling } : {}),
   };
 }

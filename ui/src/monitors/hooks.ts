@@ -16,6 +16,8 @@ import {
   getModelCatalogRevision,
   subscribeModelCatalogRevision,
 } from "../gateway/modelCatalogRevision";
+import type { AccountKind } from "../lib/accountKind";
+import type { AccountUsesView } from "../lib/accountUse";
 import type { ModelAvailabilityInfo, ModelAvailabilityVerdict } from "../lib/modelAvailability";
 import type { ModelNotRoutable } from "../lib/notRoutable";
 
@@ -686,6 +688,10 @@ export interface ModelChoice {
   off?: boolean;
   /** Optional human summary of what decided this row's eligibility/routing. */
   decidedBy?: string;
+  /** Option A effort-to-id dispatch map when effort-suffixed variants fold into this row. */
+  effortVariants?: Record<string, string>;
+  /** Underlying sibling model ids folded into this display row (always includes `id`). */
+  foldedIds?: string[];
 }
 
 /** One company and plan behind a router, as models.list's `routers` block carries it (runtime RouterUpstream). Its
@@ -848,8 +854,26 @@ export interface ProviderMeta {
   catalogueBilling?: unknown;
   /** The provider is the platform's own, provided with Player One. */
   catalogueIncluded?: boolean;
+  /** Canonical account kind computed by the runtime (`"api" | "subscription" | "included"`). */
+  accountKind?: AccountKind;
   /** How the account bills, as the runtime's phrase (read it through `billingPhraseFromWire`). */
   billing?: unknown;
+  /** Optional operator-assigned connection name from onboard.status. */
+  customName?: string;
+  /** Optional account summary from onboard.status (email, name, planLabel). */
+  account?: { email?: string; name?: string; planLabel?: string };
+  /** Optional virtual router transport binding from onboard.status (`via`). */
+  via?: {
+    adapter?: string;
+    connectionProfileId?: string;
+    prefix?: string;
+    ref?: string;
+    label?: string;
+  };
+  /** Account-use switches from onboard.status (`uses`). */
+  uses?: AccountUsesView;
+  /** True when the account's router copy is paused in CLIProxyAPI. */
+  routerPaused?: boolean;
 }
 
 export interface ConnectedModelsResult {
@@ -1250,6 +1274,7 @@ export interface SessionGroupMemberRow {
   arcMain?: boolean;
   task?: string;
   status?: string;
+  pauseReason?: "disk" | "operator";
   startedAt?: number;
   endedAt?: number;
   /** Total time the member has been working: live for a running one, else

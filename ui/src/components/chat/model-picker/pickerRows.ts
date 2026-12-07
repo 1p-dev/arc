@@ -8,18 +8,18 @@ import {
   displayModelName,
   formatReleaseDate,
   groupModelsByFamily,
-  upstreamAccountKind,
   NON_REASONING_AGENTIC_WARNING,
 } from "@/components/modelProviders";
 import { formatContextWindow, getModelFitStatus, isModelFresh } from "@/components/ModelPickerModal";
 import {
+  isModelNotUsedInArc,
   isModelSwitchedOff,
   modelAvailabilityPresentation,
   type AvailabilityPresentation,
 } from "@/lib/modelAvailability";
 import { sanitizeUiModelLabel } from "@/lib/chatModelNotices";
 import { effortName, effortShape, topEffortLevel } from "@/lib/effort";
-import { matchesModelRef } from "@/hooks/useModelEffortState";
+import { modelRowMatchesRef } from "@/lib/foldedModelRef";
 import { modelUpstreamTag, ROUTER_PICKS_MARK } from "@/lib/modelUpstream";
 
 /** One provider in the picker's left column: a display family (ChatGPT,
@@ -56,14 +56,18 @@ export function buildPickerFamilies(params: {
 }): PickerFamily[] {
   const fresh = params.everyModel
     ? params.models
-    : params.models.filter((m) => isModelFresh(m) && m.capabilities?.chat !== "unsupported");
+    : params.models.filter(
+        (m) =>
+          isModelFresh(m) &&
+          m.capabilities?.chat !== "unsupported" &&
+          !isModelNotUsedInArc(m),
+      );
   return groupModelsByFamily(
     fresh,
     {
       providerOrder: params.providerOrder,
       isSubscriptionProvider: params.isSubscriptionProvider,
     },
-    params.routers,
   ).map(({ family, models }) => {
     const kinds = new Set(models.map((m) => params.accountKindOf(m.provider)));
     const [only] = [...kinds];
@@ -71,10 +75,8 @@ export function buildPickerFamilies(params: {
       id: family.id,
       label: family.label,
       logo: family.logo,
-      ...(family.logoId ? { logoId: family.logoId } : {}),
-      ...(family.router ? { via: family.router.label } : {}),
       models: [...models].sort(family.id === "ollama" ? compareOllamaModels : compareModelsByRelease),
-      accountKind: upstreamAccountKind(family) ?? (kinds.size === 1 ? only : undefined),
+      accountKind: kinds.size === 1 ? only : undefined,
     };
   });
 }
@@ -113,13 +115,14 @@ export function harnessPickerRows(
   });
 }
 
-/** Display name or raw id contains the query; an empty query matches all. */
+/** Display name, raw id, or any folded sibling id contains the query; an empty query matches all. */
 export function modelMatchesQuery(model: ModelChoice, query: string): boolean {
   const needle = query.trim().toLowerCase();
   if (!needle) return true;
   return (
     displayModelName(model).toLowerCase().includes(needle) ||
-    model.id.toLowerCase().includes(needle)
+    model.id.toLowerCase().includes(needle) ||
+    Boolean(model.foldedIds?.some((fid) => fid.toLowerCase().includes(needle)))
   );
 }
 
@@ -156,7 +159,7 @@ export function splitByAgentic(
     else agentic.push(m);
   }
   for (const list of [agentic, nonAgentic]) {
-    const i = list.findIndex((m) => matchesModelRef(`${m.provider}/${m.id}`, routingModel));
+    const i = list.findIndex((m) => modelRowMatchesRef(m, routingModel));
     if (i > 0) list.unshift(...list.splice(i, 1));
   }
   return { agentic, nonAgentic };
@@ -227,10 +230,10 @@ export function modelRowFacts(
 ): ModelRowFacts {
   const fullId = `${m.provider}/${m.id}`;
   const name = sanitizeUiModelLabel(displayModelName(m)) || displayModelName(m);
-  const inUse = matchesModelRef(fullId, params.effectiveModel);
-  const isPinned = !params.harness && matchesModelRef(fullId, params.activeModel);
+  const inUse = modelRowMatchesRef(m, params.effectiveModel);
+  const isPinned = !params.harness && modelRowMatchesRef(m, params.activeModel);
   const isSelected = params.harness ? inUse : isPinned;
-  const isDefault = !params.harness && matchesModelRef(fullId, params.routingModel);
+  const isDefault = !params.harness && modelRowMatchesRef(m, params.routingModel);
   const current = params.currentRow;
   // The row in use (pinned or routed) is never blocked: a thread that outgrew
   // its window after the pick still has to be able to stay or move away. A
@@ -247,8 +250,14 @@ export function modelRowFacts(
   // An account's cooldown or switch-off is about Arc's own use of the model; a harness reaches it through its own.
   const availability = params.harness ? null : modelAvailabilityPresentation(m, params.now);
   const switchedOff = !params.harness && isModelSwitchedOff(m);
+  const isIgnored =
+    m.verdict?.reason === "model_ignored" ||
+    Boolean(m.verdict?.reason?.includes("ignored")) ||
+    m.availability?.reason === "model_ignored";
   const switchedOffReason = switchedOff
-    ? sanitizeUiModelLabel(m.verdict?.explanation || availability?.chip?.title || "Switched off for chat.")
+    ? isIgnored
+      ? `You've ignored ${name}`
+      : sanitizeUiModelLabel(m.verdict?.explanation || availability?.chip?.title || "Switched off for chat.")
     : null;
   const disabled = (!!availability?.unusable || switchedOff) && !tooSmall;
   const effectiveTokens =

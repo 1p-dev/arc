@@ -160,12 +160,13 @@ const NO_PLAN_SNAPSHOT: ProviderUsageSnapshot = {
 };
 
 const ROUTER_SNAPSHOT: ProviderUsageSnapshot = {
-  provider: "cliproxy",
-  displayName: "CLIProxyAPI",
-  profileId: "cliproxy:a1",
-  accountLabel: "Claude Code a1",
-  plan: "Claude Code",
-  routerAccountStatus: "active",
+  provider: "anthropic",
+  displayName: "Claude",
+  profileId: "anthropic:via:cliproxy:a1",
+  accountLabel: "Claude Max",
+  plan: "Claude Max",
+  viaLabel: "CLIProxyAPI",
+  status: "active",
   observedAt: NOW,
   lastSuccessAt: NOW,
   windows: [{ label: "5h", usedPercent: 35 }],
@@ -207,7 +208,7 @@ describe("Player One usage card (cpa-key-billing)", () => {
     const tabs = buildHeaderStatusTabs(chips);
     expect(tabs[0].value).toBe("provider:Player One");
     expect(tabs[0].label).toBe("Player One");
-    expect(tabs[0].title).toBe("Player One");
+    expect(tabs[0].title).toBe("Player One · Direct");
 
     const state = headerChipTileState(chips[0], null);
     expect(state).toEqual({ kind: "meter", percent: 72, label: "5-hour", reads: "left" });
@@ -258,8 +259,8 @@ describe("Player One usage card (cpa-key-billing)", () => {
 
     const tabs = buildHeaderStatusTabs(chips);
     expect(tabs.map((t) => [t.value, t.label, t.title])).toEqual([
-      ["provider:player-one-provider:default", "Player One 1", "Player One"],
-      ["provider:player-one-provider:work", "Work key", "Player One: Work key"],
+      ["provider:player-one-provider:default", "Player One 1", "Player One · Direct"],
+      ["provider:player-one-provider:work", "Work key", "Work key · Player One · Direct"],
     ]);
 
     expect(tileValueText(headerChipTileState(chips[0], null))).toBe("10% left");
@@ -507,7 +508,7 @@ describe("Player One usage card (cpa-key-billing)", () => {
     expect(plainHtml).not.toContain("Plan limits apply per key");
   });
 
-  it("leaves the router tile untouched alongside single- and multi-key cpa-key-billing tiles", () => {
+  it("renders a via CLIProxyAPI snapshot as an ordinary upstream tile alongside single- and multi-key cpa-key-billing tiles", () => {
     const chips = chipsFor([
       { ...ACTIVE_MULTI_DIM_SNAPSHOT, profileId: "player-one-provider:a" },
       { ...ACTIVE_MULTI_DIM_SNAPSHOT, profileId: "player-one-provider:b" },
@@ -516,12 +517,14 @@ describe("Player One usage card (cpa-key-billing)", () => {
     expect(chips.map((c) => [c.key, c.family])).toEqual([
       ["player-one-provider:a", "Player One"],
       ["player-one-provider:b", "Player One"],
-      ["cliproxy:a1", "Router"],
+      ["anthropic:via:cliproxy:a1", "Claude"],
     ]);
-    const routerChip = chips[2];
-    expect(headerChipSuppliesUsage(routerChip)).toBe(true);
-    expect(headerChipTileState(routerChip, null)).toEqual({ kind: "meter", percent: 35, label: "5h" });
-    expect(tileValueText(headerChipTileState(routerChip, null))).toBe("35%");
+    const viaChip = chips[2];
+    expect(viaChip.profileId).toBe("anthropic:via:cliproxy:a1");
+    expect(viaChip.viaLabel).toBe("CLIProxyAPI");
+    expect(headerChipSuppliesUsage(viaChip)).toBe(true);
+    expect(headerChipTileState(viaChip, null)).toEqual({ kind: "meter", percent: 35, label: "5h" });
+    expect(tileValueText(headerChipTileState(viaChip, null))).toBe("35%");
   });
 
   it("applies the same Q5 tile-key and real-profile filtering rules to Kimi Code snapshots", async () => {
@@ -642,10 +645,10 @@ describe("Player One usage card (cpa-key-billing)", () => {
     expect(customHtml).toContain(">AC<");
     expect(customHtml).not.toContain("/grok-logo.png");
 
-    const routerFallbackHtml = renderToStaticMarkup(
-      <ProviderStatusGlyph family="Router" providerId="acme-router" usageKind="router-accounts" />,
+    const customProviderHtml = renderToStaticMarkup(
+      <ProviderStatusGlyph family="Acme Provider" providerId="acme-router" />,
     );
-    expect(routerFallbackHtml).toContain(">AC<");
+    expect(customProviderHtml).toContain(">AC<");
 
     const grokHtml = renderToStaticMarkup(<ProviderStatusGlyph family="Grok" providerId="xai" />);
     expect(grokHtml).toContain("/grok-logo.png");

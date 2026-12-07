@@ -53,3 +53,10 @@ export function sessionMainOfKey(keyId: string | undefined): string | undefined 
   const models = profiledSessionOfKey(keyId);
   return models?.main && models.provider ? `${models.provider}/${models.main}` : undefined;
 }
+
+/** Optional `@<viaProfileId>` payer-affinity allowlist for `provider` on a session's key; undefined when unpinned. */
+export function pinnedAccountsOfKey(keyId: string | undefined, provider: string): readonly string[] | undefined {
+  const models = keyId ? harnessSessionModelsOfKey(keyId) : undefined;
+  const pins = models?.profilePins?.[normalizeProviderId(provider)];
+  return pins && pins.length > 0 ? pins : undefined;
+}

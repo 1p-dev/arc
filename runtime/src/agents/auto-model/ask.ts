@@ -186,9 +186,10 @@ export async function askAutoBeforeTurn(params: {
         ...(params.signal ? { signal: params.signal } : {}),
       });
       if (outcome.kind === "chosen") {
+        const pinnedModel = outcome.profileId ? `${outcome.model}@${outcome.profileId}` : outcome.model;
         applyModelOverrideToSessionEntry({
           entry,
-          selection: { provider: outcome.provider, model: outcome.model },
+          selection: { provider: outcome.provider, model: pinnedModel },
           initiatedBy: "auto",
         });
         // A chat started on Auto asked for the model and the effort. A chat
@@ -223,6 +224,7 @@ export async function askAutoBeforeTurn(params: {
           model: chosen,
           ...(outcome.route ? { route: outcome.route.scope } : {}),
         };
+        const rankedSummary = outcome.ranked.map((item) => `${item.key}:${item.probability.toFixed(2)}`).join(",");
         autoLog.info(
           {
             evt: AUTO_ROUTE_DECISION_EVT,
@@ -230,6 +232,8 @@ export async function askAutoBeforeTurn(params: {
             via: outcome.route ? "classified" : "auto",
             ...(outcome.route ? { route: outcome.route.scope, rule: outcome.route.ruleId } : {}),
             model: chosen,
+            ...(outcome.profileId ? { profile: outcome.profileId } : {}),
+            ...(rankedSummary ? { ranked: rankedSummary } : {}),
             p: outcome.probability.toFixed(2),
             by: outcome.decidedBy,
             ms: outcome.latencyMs,

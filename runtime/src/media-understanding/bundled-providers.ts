@@ -27,10 +27,8 @@ import {
 } from "../../extensions/minimax/media-understanding-provider.js";
 import { mistralMediaUnderstandingProvider } from "../../extensions/mistral/media-understanding-provider.js";
 import { moonshotMediaUnderstandingProvider } from "../../extensions/moonshot/media-understanding-provider.js";
-import {
-  openaiCodexMediaUnderstandingProvider,
-  openaiMediaUnderstandingProvider,
-} from "../../extensions/openai/media-understanding-provider.js";
+import { openaiCodexMediaUnderstandingProvider } from "../../extensions/openai-codex/media-understanding-provider.js";
+import { openaiMediaUnderstandingProvider } from "../../extensions/openai/media-understanding-provider.js";
 import { xaiMediaUnderstandingProvider } from "../../extensions/xai/media-understanding-provider.js";
 import { zaiMediaUnderstandingProvider } from "../../extensions/zai/media-understanding-provider.js";
 import { elevenLabsMediaUnderstandingProvider } from "./elevenlabs-provider.js";

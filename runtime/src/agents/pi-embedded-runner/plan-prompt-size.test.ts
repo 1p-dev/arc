@@ -3,6 +3,7 @@ import type { Context, Message, Model, Tool } from "@earendil-works/pi-ai";
 import { streamAnthropic } from "@earendil-works/pi-ai/compat";
 import { Type } from "@sinclair/typebox";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import anthropicSubscriptionPlugin from "../../../extensions/anthropic-subscription/index.js";
 import anthropicPlugin from "../../../extensions/anthropic/index.js";
 import playerOneProviderPlugin, {
   buildPlayerOneProvider,
@@ -13,12 +14,12 @@ import { PLAYER_ONE_AI_MODEL_ID, PLAYER_ONE_PLAN_PROVIDER_ID } from "../../canon
 import { curatedRowsForProvider } from "../../catalog/curated-models.js";
 import { getCachedGatewayModelPricing } from "../../gateway/model-pricing-cache.js";
 import { estimateTokensFromText } from "../../sessions/tokenizer-calibration.js";
-import { applyPlayerOnePlanModel } from "../providers/player-one-plan-models.js";
 import {
   clearDiscoveredModelMetadata,
-  resolveEffectiveModelIdentity,
+  resolveCuratedCanonicalTarget,
   setDiscoveredModelMetadata,
-} from "../providers/router-feature-carry.js";
+} from "../providers/discovered-model-metadata.js";
+import { applyPlayerOnePlanModel } from "../providers/player-one-plan-models.js";
 import {
   resolveTurnToolDispatch,
   resolveTurnToolPlan,
@@ -61,7 +62,7 @@ vi.mock("../tools/model-routing-status.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../tools/model-routing-status.js")>()),
   readRoutingUnavailableModels: async () => [],
 }));
-useBundledProviderPlugins([playerOneProviderPlugin, anthropicPlugin]);
+useBundledProviderPlugins([playerOneProviderPlugin, anthropicPlugin, anthropicSubscriptionPlugin]);
 
 /**
  * Regression test for T-1202 (the plan row's prompt grew when its model changed).
@@ -363,9 +364,8 @@ describe("T-1202: Player One AI first-turn prompt size does not blow up", () => 
     });
 
     // Private delegation works internally for cache/wire wrappers...
-    const identity = resolveEffectiveModelIdentity({ provider: P1, modelId: PLAYER_ONE_AI_MODEL_ID });
-    expect(identity.isDelegated).toBe(true);
-    expect(identity.effectiveProvider).toBe("anthropic");
+    const target = resolveCuratedCanonicalTarget(P1, PLAYER_ONE_AI_MODEL_ID);
+    expect(target?.provider).toBe("anthropic");
 
     // ...while the internal catalogue row carries no inheritsFrom, no supportsDeferredToolUniverse,
     // and no real model name (internal dispatch fields like api/tokenizerFamily are stripped by
@@ -447,19 +447,8 @@ describe("T-1202: Player One AI first-turn prompt size does not blow up", () => 
         compat: flagged,
       } as Parameters<typeof modelSupportsDeferredToolUniverse>[0]),
     ).toBe(false);
-    // Delegated router on a healthy native anthropic-messages wire stays eligible when flagged
-    setDiscoveredModelMetadata("cliproxy", "claude-sonnet-5-5", {
-      canonicalRef: "anthropic/claude-sonnet-5-5",
-      routerCapabilities: {
-        checkedAt: 1,
-        wires: { "anthropic-messages": "verified" },
-        nativeAnthropicWire: "verified",
-        promptCache: "verified",
-        thinking: "verified",
-        sessionAffinity: "unverified",
-        notices: [],
-      },
-    });
+    // Non-curated router provider stays fail-closed even if compat flags it
+    // (virtual accounts run directly on canonical provider: "anthropic").
     expect(
       modelSupportsDeferredToolUniverse({
         provider: "cliproxy",
@@ -467,7 +456,7 @@ describe("T-1202: Player One AI first-turn prompt size does not blow up", () => 
         api: "anthropic-messages",
         compat: flagged,
       } as Parameters<typeof modelSupportsDeferredToolUniverse>[0]),
-    ).toBe(true);
+    ).toBe(false);
     // Same router on a non-Anthropic wire still fails closed
     expect(
       modelSupportsDeferredToolUniverse({
@@ -477,7 +466,7 @@ describe("T-1202: Player One AI first-turn prompt size does not blow up", () => 
         compat: flagged,
       } as Parameters<typeof modelSupportsDeferredToolUniverse>[0]),
     ).toBe(false);
-    // Direct Anthropic with the flag stays enabled
+    // Canonical Anthropic (direct or via virtual account) with the flag stays enabled
     expect(
       modelSupportsDeferredToolUniverse({
         provider: "anthropic",

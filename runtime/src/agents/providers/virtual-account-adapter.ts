@@ -38,6 +38,10 @@ export type VirtualAccountDisplay = {
   orgName?: string;
   accountId?: string;
   status?: VirtualAccountDisplayStatus;
+  /** The upstream vendor suspended this account (the router reports why it switched it off). Rides with
+   * `status: "disabled_upstream"`, so routing reads stay as they are; surfaces say "suspended by the provider"
+   * and offer the appeal link instead of a reconnect. Absent once the router reports the account active again. */
+  suspension?: { appealUrl?: string };
 };
 
 /** Optional virtual-account fields carried on `ApiKeyCredential` (absent on direct accounts). */
@@ -128,6 +132,8 @@ export type AdapterConnectionContext = {
   accountTypeHint?: string;
   /** Optional canonical upstream provider id of the virtual account (for usage reads). */
   upstreamProvider?: string;
+  /** True canon account kind of the virtual account (`"subscription" | "api" | "included"`). */
+  accountKind?: AccountKind;
   /** Optional plan hint for usage reads. */
   planHint?: string;
 };
@@ -238,6 +244,15 @@ export type ClassifiedProviderError =
       trace: VirtualAccountFailureTrace;
     }
   | {
+      /** The upstream vendor suspended this account (for example Google's 403 `TOS_VIOLATION`): the sign-in is
+       * fine, the vendor refuses the service. Reconnecting cannot help; the account owner appeals with the vendor. */
+      kind: "account_suspended";
+      reason: string;
+      /** The vendor's own appeal page, when it named one (https only, checked by the adapter). */
+      appealUrl?: string;
+      trace: VirtualAccountFailureTrace;
+    }
+  | {
       kind: "connection_unreachable";
       holdUntil: number;
       reason: string;
@@ -265,6 +280,36 @@ export type AdapterConnectionHealth =
       detail?: string;
     };
 
+/** Outcome of `VirtualAccountAdapter.setPausedInRouter`. */
+export type VirtualAccountRouterPauseResult = {
+  /** True when the router now holds the account as asked (or already did). */
+  ok: boolean;
+  /** What the router reports for the account after the call; absent when it could not be read. */
+  pausedInRouter?: boolean;
+  /** Plain human note on why it did not happen. Never carries a key. */
+  note?: string;
+};
+
+/** Options for explicit operator `VirtualAccountAdapter.clearCooldown`. */
+export type VirtualAccountClearCooldownOptions = {
+  /** Operator explicitly confirmed clearing cooldown on a shared or remote router. */
+  confirmSharedRouter?: boolean;
+};
+
+/** Outcome of explicit operator `VirtualAccountAdapter.clearCooldown`. */
+export type VirtualAccountClearCooldownResult = {
+  /** True when the adapter confirmed the router-side cooldown was cleared (or none was held). */
+  cleared: boolean;
+  /** True when the router itself is still holding the account unavailable. */
+  routerStillHolding?: boolean;
+  /** Earliest epoch ms when the router reports it will retry the account. */
+  retryAt?: number;
+  /** Plain human note explaining a router-side hold or confirmation prompt. */
+  note?: string;
+  /** True when the router is shared/remote and requires an explicit operator confirmation before resetting. */
+  requiresConfirm?: boolean;
+};
+
 /**
  * The 5-method contract implemented by router/virtual-account provider plugins (e.g. CLIProxyAPI).
  * Everything outside these methods uses ordinary Arc account paths.
@@ -288,13 +333,34 @@ export interface VirtualAccountAdapter {
   /** 4. Read usage for ONE synced account as an ordinary per-profile ProviderUsageSnapshot. */
   fetchAccountUsage(conn: AdapterConnectionContext, account: VirtualAccountVia): Promise<ProviderUsageSnapshot>;
 
-  /** 5. Classify wire errors, report connection health (20 s router-down / ban hold), and clean up on disconnect. */
+  /** 5. Classify wire errors, report connection health (20 s router-down / ban hold), explicit clear cooldown, and clean up on disconnect. */
   classifyError(
     conn: AdapterConnectionContext,
     account: VirtualAccountVia | null,
     err: ProviderWireError,
   ): ClassifiedProviderError;
   connectionHealth(connectionProfileId: string, now?: number): AdapterConnectionHealth;
+  /**
+   * Explicitly clear a router-side cooldown for one virtual account on direct operator action.
+   * NEVER called in background sync, routing, or automatic loops.
+   */
+  clearCooldown?(
+    conn: AdapterConnectionContext,
+    account: VirtualAccountVia,
+    options?: VirtualAccountClearCooldownOptions,
+  ): Promise<VirtualAccountClearCooldownResult>;
+  /**
+   * Switch one account off (`paused: true`) or back on in the router itself, for every app that uses the router (Use in
+   * Arc 03 row 15). Only on the operator's own action or an agent's confirmed card, and only while Arc does not use
+   * the account; NEVER called in background sync, routing, upgrades or automatic loops.
+   */
+  setPausedInRouter?(
+    conn: AdapterConnectionContext,
+    account: VirtualAccountVia,
+    paused: boolean,
+  ): Promise<VirtualAccountRouterPauseResult>;
+  /** Optional filter to drop adapter-specific per-account prefixed copies from a raw `/models` listing. */
+  filterDiscoveredModels?<T extends { id: string }>(rows: readonly T[]): T[];
   onDisconnect?(conn: AdapterConnectionContext): Promise<void>;
 }
 
@@ -339,6 +405,91 @@ export function clearVirtualAccountAdaptersForTests(): void {
   adapterRegistry().clear();
 }
 
+const ADAPTER_SNAPSHOTS_KEY = Symbol.for("player-one.virtual-account-snapshots");
+
+function adapterSnapshotStore(): Map<string, readonly VirtualAccountSnapshot[]> {
+  return resolveGlobalMap<string, readonly VirtualAccountSnapshot[]>(ADAPTER_SNAPSHOTS_KEY);
+}
+
+/** Record the latest listed `VirtualAccountSnapshot[]` for an adapter connection (empty/undefined clears). */
+export function setAdapterSnapshots(
+  providerId: string,
+  snapshots: readonly VirtualAccountSnapshot[] | undefined,
+): void {
+  const key = normalizeAdapterId(providerId);
+  if (!key) {
+    return;
+  }
+  if (!snapshots || snapshots.length === 0) {
+    adapterSnapshotStore().delete(key);
+    return;
+  }
+  adapterSnapshotStore().set(key, [...snapshots]);
+}
+
+/** Read the latest listed `VirtualAccountSnapshot[]` for an adapter connection, if any. */
+export function getAdapterSnapshots(providerId: string): readonly VirtualAccountSnapshot[] | undefined {
+  const key = normalizeAdapterId(providerId);
+  return key ? adapterSnapshotStore().get(key) : undefined;
+}
+
+/** Test isolation only. */
+export function clearAdapterSnapshotsForTests(): void {
+  adapterSnapshotStore().clear();
+}
+
+export type AdapterSyncRefusalReason = "hand-made-profile" | "no-connection-key" | "invalid-snapshot";
+
+export type AdapterSyncRefusalRecord = {
+  profileId: string;
+  /** Stable adapter-side account handle (`auth_index`) when known. */
+  ref?: string;
+  reason: AdapterSyncRefusalReason;
+};
+
+const ADAPTER_SYNC_REFUSALS_KEY = Symbol.for("player-one.virtual-account-sync-refusals");
+
+function adapterSyncRefusalStore(): Map<string, readonly AdapterSyncRefusalRecord[]> {
+  return resolveGlobalMap<string, readonly AdapterSyncRefusalRecord[]>(ADAPTER_SYNC_REFUSALS_KEY);
+}
+
+/** Record the latest sync refusals for an adapter connection (empty/undefined clears). */
+export function setAdapterSyncRefusals(
+  providerId: string,
+  refusals: readonly AdapterSyncRefusalRecord[] | undefined,
+): void {
+  const key = normalizeAdapterId(providerId);
+  if (!key) {
+    return;
+  }
+  if (!refusals || refusals.length === 0) {
+    adapterSyncRefusalStore().delete(key);
+    return;
+  }
+  adapterSyncRefusalStore().set(
+    key,
+    refusals.map((entry) => ({ ...entry })),
+  );
+}
+
+/** Read the latest sync refusals recorded by `syncAdapterAccounts` for an adapter connection, if any. */
+export function getAdapterSyncRefusals(providerId: string): readonly AdapterSyncRefusalRecord[] | undefined {
+  const key = normalizeAdapterId(providerId);
+  return key ? adapterSyncRefusalStore().get(key) : undefined;
+}
+
+/** Test isolation only. */
+export function clearAdapterSyncRefusalsForTests(): void {
+  adapterSyncRefusalStore().clear();
+}
+
+const ADAPTER_PREFIX_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/u;
+
+/** True when `value` is a valid opaque routing prefix segment (e.g. `"a1"`, `"team-a"`). */
+export function isValidAdapterPrefix(value: string): boolean {
+  return ADAPTER_PREFIX_RE.test(value.trim());
+}
+
 const VIA_PROFILE_ID_RE = /^([^:]+):via:([^:]+):([^:]+)$/u;
 
 /** Build the canonical profile id for a virtual account: `<upstreamProvider>:via:<adapter>:<prefix>`. */
@@ -369,6 +520,52 @@ export function isVirtualAccountProfileId(profileId: string): boolean {
   return parseVirtualAccountProfileId(profileId) !== undefined;
 }
 
+const MAX_VENDOR_APPEAL_URL_CHARS = 512;
+/** Google's machine code for an account suspended under its terms: the ErrorInfo `reason` in a 403 body, and the
+ * code CLIProxyAPI v8.1.14 keeps on the credential (`status_message`). A code, never the English sentence. */
+const VENDOR_SUSPENSION_CODE_RE = /"reason"\s*:\s*"TOS_VIOLATION"|\btos_violation\b/iu;
+const VENDOR_APPEAL_URL_RE = /"appeal_url"\s*:\s*"([^"\\]{1,512})"/u;
+
+/**
+ * The vendor's appeal page, or undefined when it is not a plain https URL.
+ *
+ * Arc shows this as a link, and it arrives inside a provider or router answer, so it is data: only `https:` URLs
+ * with a host, no user or password, and at most 512 characters are kept.
+ */
+export function safeVendorAppealUrl(raw: unknown): string | undefined {
+  if (typeof raw !== "string") {
+    return undefined;
+  }
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > MAX_VENDOR_APPEAL_URL_CHARS) {
+    return undefined;
+  }
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== "https:" || !url.hostname || url.username || url.password) {
+    return undefined;
+  }
+  return url.toString();
+}
+
+/**
+ * A vendor suspension named in an error (its code or body), with the vendor's appeal page when it gave one.
+ * Matches the machine code only, so a suspension worded in any language is still caught and no prose is read.
+ */
+export function parseVendorSuspension(
+  text: string | undefined,
+): { reason: "tos_violation"; appealUrl?: string } | undefined {
+  if (!text || !VENDOR_SUSPENSION_CODE_RE.test(text)) {
+    return undefined;
+  }
+  const appealUrl = safeVendorAppealUrl(VENDOR_APPEAL_URL_RE.exec(text)?.[1]);
+  return { reason: "tos_violation", ...(appealUrl ? { appealUrl } : {}) };
+}
+
 /**
  * Strip operator PII (`email`, `orgName`, `accountId`) from a virtual account's display block at
  * non-operator read boundaries (`usage.status`, `models.list`, sandboxed tools).
@@ -386,6 +583,8 @@ export function redactVirtualAccountDisplay(
   const redacted: VirtualAccountDisplay = {
     ...(display.plan ? { plan: display.plan } : {}),
     ...(display.status ? { status: display.status } : {}),
+    // The vendor's public appeal page names no one: it stays, so a non-operator view still says why.
+    ...(display.suspension ? { suspension: { ...display.suspension } } : {}),
   };
   return Object.keys(redacted).length > 0 ? redacted : undefined;
 }

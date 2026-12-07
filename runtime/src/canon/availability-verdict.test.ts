@@ -76,8 +76,8 @@ describe("canon/availability-verdict", () => {
     }
   });
 
-  it("defines and produces all 16 AvailabilityReasonCodes with truthful flags", () => {
-    expect(AVAILABILITY_REASON_CODES).toHaveLength(16);
+  it("defines and produces all 20 AvailabilityReasonCodes with truthful flags", () => {
+    expect(AVAILABILITY_REASON_CODES).toHaveLength(20);
 
     const cases: Array<{
       reason: AvailabilityReasonCode;
@@ -187,8 +187,35 @@ describe("canon/availability-verdict", () => {
         expected: { automatic: false, pickable: false, enabled: true, canBill: false },
       },
       {
+        reason: "extension_not_installed",
+        input: baseInput({
+          accounts: [
+            baseAccount({
+              extensionInstalled: false,
+              extensionHint: 'the "anthropic" sign-in extension is not installed',
+            }),
+          ],
+        }),
+        expected: { automatic: false, pickable: false, enabled: false, canBill: false },
+      },
+      {
         reason: "not_connected",
         input: baseInput({ accounts: [] }),
+        expected: { automatic: false, pickable: false, enabled: false, canBill: false },
+      },
+      {
+        reason: "not_used_in_arc",
+        input: baseInput({ accounts: [baseAccount({ useRefusal: "not_used_in_arc" })] }),
+        expected: { automatic: false, pickable: false, enabled: false, canBill: false },
+      },
+      {
+        reason: "not_for_unattended",
+        input: baseInput({ accounts: [baseAccount({ useRefusal: "not_for_unattended" })] }),
+        expected: { automatic: false, pickable: false, enabled: false, canBill: false },
+      },
+      {
+        reason: "not_for_others",
+        input: baseInput({ accounts: [baseAccount({ useRefusal: "not_for_others" })] }),
         expected: { automatic: false, pickable: false, enabled: false, canBill: false },
       },
     ];
@@ -208,6 +235,46 @@ describe("canon/availability-verdict", () => {
       expect(verdict.explanation.length).toBeGreaterThan(0);
     }
     expect([...seen].toSorted()).toEqual([...AVAILABILITY_REASON_CODES].toSorted());
+  });
+
+  it("an account off in Arc is refused before every other account reason, for every caller and kind", () => {
+    for (const caller of ["operator", "agent", "automatic"] as const) {
+      for (const kind of ROUTING_KINDS) {
+        const verdict = decideAvailabilityVerdict(
+          baseInput({
+            query: { kind, modelRef: { provider: "anthropic", model: "claude-opus-5-5" }, caller, now: NOW },
+            accounts: [
+              baseAccount({
+                useRefusal: "not_used_in_arc",
+                accountName: "D1",
+                accountPlace: "not_routable",
+                credentialState: "expired",
+                inPool: false,
+              }),
+            ],
+          }),
+        );
+        expect(verdict.reason).toBe("not_used_in_arc");
+        expect(verdict.pickable).toBe(false);
+        expect(verdict.automatic).toBe(false);
+        expect(verdict.enabled).toBe(false);
+        expect(verdict.readyProfiles).toEqual([]);
+        expect(verdict.explanation).toBe("D1 is not used in Arc. Turn it on in its account window.");
+      }
+    }
+  });
+
+  it("an account off in Arc leaves the others in the pool to serve", () => {
+    const verdict = decideAvailabilityVerdict(
+      baseInput({
+        accounts: [
+          baseAccount({ profileId: "a:off", useRefusal: "not_used_in_arc" }),
+          baseAccount({ profileId: "a:on" }),
+        ],
+      }),
+    );
+    expect(verdict.reason).toBe("ready");
+    expect(verdict.readyProfiles).toEqual(["a:on"]);
   });
 
   it("never claims an in-plan model switched off for chat may bill per use", () => {

@@ -284,4 +284,53 @@ describe("the spoken-reply summariser's model", () => {
     expect(markProfileProbeFloor.mock.calls[0]?.[0]).toMatchObject({ profileId: "mini:acct-a" });
     expect(noteGenuineProviderRateLimitAsync).toHaveBeenCalledTimes(1);
   });
+
+  it("preserves @<viaProfileId> on configured summaryModel and passes allowedProfiles to getApiKeyForModel", async () => {
+    const { getApiKeyForModel } = await import("../agents/model-auth.js");
+    await summarise({ summaryModel: `${FLAGSHIP.ref}@${FLAGSHIP.provider}:via:cliproxy:a1` });
+    const [model] = mocks.completeSimple.mock.calls[0] ?? [];
+    expect(model).toMatchObject({ provider: FLAGSHIP.provider, id: FLAGSHIP.id });
+    expect(getApiKeyForModel).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        allowedProfiles: [`${FLAGSHIP.provider}:via:cliproxy:a1`],
+        profileId: `${FLAGSHIP.provider}:via:cliproxy:a1`,
+      }),
+    );
+  });
+
+  it("threads the chat session's poolId into resolveModelForJob and getApiKeyForModel alongside allowedProfiles", async () => {
+    mocks.resolveModelForJob.mockReturnValue({
+      ref: { provider: MINI.provider, model: MINI.id },
+      thinking: "low",
+      profileId: `${MINI.provider}:via:cliproxy:b1`,
+      allowedProfileIds: [`${MINI.provider}:via:cliproxy:b1`],
+    });
+    const cfg = { messages: { tts: {} } };
+    await _test.summarizeText({
+      text: LONG,
+      targetLength: 200,
+      cfg,
+      config: resolveTtsConfig(cfg),
+      timeoutMs: 5_000,
+      session: {
+        agentId: "main",
+        modelProvider: MINI.provider,
+        model: MINI.id,
+        poolId: "pool-client-b",
+        poolAssignedBy: "operator",
+      },
+    });
+    expect(mocks.resolveModelForJob).toHaveBeenCalledWith(
+      expect.objectContaining({
+        poolId: "pool-client-b",
+      }),
+    );
+    const { getApiKeyForModel } = await import("../agents/model-auth.js");
+    expect(getApiKeyForModel).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        poolId: "pool-client-b",
+        allowedProfiles: [`${MINI.provider}:via:cliproxy:b1`],
+      }),
+    );
+  });
 });

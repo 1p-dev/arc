@@ -13,9 +13,9 @@ import {
   useProviderHealth,
 } from "@/gateway/jobsApi";
 import type { ProviderAccountIssue } from "@/gateway/providerUsage";
-import { useGatewayStatus } from "@/gateway/hooks";
+import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import { listAccountPools } from "@/gateway/accountPools";
 import { useRoutingApi } from "@/gateway/routing";
-import { useConnectedModels } from "@/monitors/hooks";
 import { useGatewayClients } from "@/components/PassthroughIndicator";
 import { useAlertAttention } from "@/hooks/use-alert-attention";
 import { getHiddenHorizontalItemValues, getHorizontalScrollState } from "@/lib/horizontal-scroll";
@@ -42,7 +42,7 @@ import {
 import { headerChipTileState, type HeaderTileState } from "./tile-state";
 import { orderChipsActiveFirst, tileOrderParts } from "./tile-order";
 import { useHeldTileOrder } from "./useHeldTileOrder";
-import { useSessionTokenUsage } from "./useSessionTokenUsage";
+import { useTokenUsageByProviders } from "./useSessionTokenUsage";
 import { useAccountUses } from "./useAccountUses";
 
 /**
@@ -68,11 +68,17 @@ export function useProviderStatus() {
   const { status: gatewayStatus } = useGatewayStatus();
   const { data: providerData, refreshing: usageRefreshing, refetch: refetchProviderUsage } = useProviderUsage();
   const { data: accounts, refetch: refetchAccounts } = useProviderAccounts();
-  const { routers } = useConnectedModels({ autoFetch: false });
   const { data: cooldowns, refetch: refetchCooldowns } = useProviderCooldownState();
   const { data: providerHealth, refetch: refetchProviderHealth } = useProviderHealth();
-  const ollamaTokens = useSessionTokenUsage("ollama"); // secret-scan-ok: a token count, not a secret
-  const grokTokens = useSessionTokenUsage("xai"); // secret-scan-ok: a token count, not a secret
+  // Poll session token counts ONLY for installed providers whose manifest declared
+  // `headerChipMode: "token-count"` (Slice 6C — zero unconditional ollama/xai polling).
+  const tokenCountProviderIds = useMemo(() => {
+    if (!accounts?.headerChipModes) return [];
+    return Object.entries(accounts.headerChipModes)
+      .filter(([, mode]) => mode === "token-count")
+      .map(([providerId]) => providerId);
+  }, [accounts?.headerChipModes]);
+  const tokenUsageByProvider = useTokenUsageByProviders(tokenCountProviderIds);
   const [open, setOpen] = useState(false);
   const [selectedTab, setSelectedTab] = useState<string | null>(null);
   const [detailsChipKey, setDetailsChipKey] = useState<string | null>(null);
@@ -88,12 +94,15 @@ export function useProviderStatus() {
   // tile class's own 96px). See fitTilesToTrack.
   const [tileBasis, setTileBasis] = useState<number | null>(null);
 
-  // The operator's provider order, the same list the Accounts page sorts its
-  // cards by. Read when the panel opens as well as on connect, so a reorder
-  // made on that page is reflected the next time the panel is looked at
-  // instead of on the next reload.
+  // The operator's account priority order: Default Pool's flat accountOrder first
+  // (D-1203: direct and `via` accounts interleaved), with legacy `providerOrder` +
+  // `accountOrder` as fallback for unranked/non-pool tiles. Read when the panel
+  // opens as well as on connect, with no extra polling, so a reorder on Accounts
+  // & Pools is reflected the next time the panel opens.
+  const gw = useGateway();
   const routingApi = useRoutingApi();
   const [providerOrder, setProviderOrder] = useState<string[]>([]);
+  const [defaultPoolOrder, setDefaultPoolOrder] = useState<string[]>([]);
   useEffect(() => {
     if (gatewayStatus !== "connected") return;
     let cancelled = false;
@@ -103,23 +112,32 @@ export function useProviderStatus() {
       },
       () => { /* routing store unavailable: keep the built-in order */ },
     );
+    if (gw?.request) {
+      void listAccountPools(gw).then(
+        (result) => {
+          if (cancelled) return;
+          const defaultPool =
+            result.pools.find((pool) => pool.isDefault || pool.id === result.defaultPoolId) ?? result.pools[0];
+          setDefaultPoolOrder(result.supported ? (defaultPool?.accountOrder ?? []) : []);
+        },
+        () => { /* pools store unavailable: fall back to legacy provider/account order */ },
+      );
+    }
     return () => { cancelled = true; };
-  }, [routingApi, gatewayStatus, open]);
+  }, [gw, routingApi, gatewayStatus, open]);
 
   const unorderedChips = useMemo(
     () =>
       buildHeaderChips({
         providers: providerData?.providers ?? [],
         accounts: accounts ?? null,
-        routers,
-        ollamaTokens,
-        grokTokens,
+        tokenUsageByProvider,
       }),
-    [accounts, grokTokens, ollamaTokens, providerData?.providers, routers],
+    [accounts, tokenUsageByProvider, providerData?.providers],
   );
   const usualChips = useMemo(
-    () => sortHeaderChipsByProviderOrder(unorderedChips, providerOrder, accounts?.accountOrder),
-    [unorderedChips, providerOrder, accounts?.accountOrder],
+    () => sortHeaderChipsByProviderOrder(unorderedChips, providerOrder, accounts?.accountOrder, defaultPoolOrder),
+    [unorderedChips, providerOrder, accounts?.accountOrder, defaultPoolOrder],
   );
   const healthIssues = useMemo(
     () =>

@@ -9,7 +9,7 @@ import { ListScopeNote } from "@/components/settings/ListScopeNote";
 import { useDragIntoOrder } from "@/components/settings/useDragIntoOrder";
 import { useSwitchAsking } from "@/components/settings/useSwitchAsking";
 import type { RoutingUnavailableModel } from "@/gateway/routing";
-import { splitTrailingThinkingLevel } from "@/lib/chainEntry";
+import { parseChainEntryRef, resolveChainEntryModel } from "@/lib/chainEntryDisplay";
 import {
   chatModelKey,
   chatModelLevel,
@@ -83,9 +83,8 @@ export function AgentModelsDefault(props: AgentModelsDefaultProps) {
   const orderKeys = useMemo(() => {
     const keys = new Set<string>();
     for (const raw of props.chain) {
-      const ref = splitTrailingThinkingLevel(raw).ref;
-      const model = models.find((m) => chatModelKey(m) === ref || m.id === ref);
-      keys.add(model ? chatModelKey(model) : ref);
+      const model = resolveChainEntryModel(raw, models);
+      keys.add(model ? chatModelKey(model) : parseChainEntryRef(raw).modelRef);
     }
     return keys;
   }, [props.chain, models]);

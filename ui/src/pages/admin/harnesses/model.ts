@@ -39,14 +39,15 @@ export const MACHINE_HARNESSES = ["antigravity"] as const;
 
 export const HARNESSES_ROUTE = "/admin/harnesses";
 
-/** The Profiles tab's address. */
-export const PROFILES_PATH = `${HARNESSES_ROUTE}/profiles`;
+/** The shared Profiles tab's canonical address under Routing & Models (P5-1). */
+export const PROFILES_PATH = "/admin/routing/profiles";
 
 /** The LLM Endpoints tab's address inside Harnesses. */
 export const ENDPOINTS_TAB_PATH = `${HARNESSES_ROUTE}?tab=endpoints`;
 
 export function isProfilesPath(pathname: string): boolean {
-  return pathname.replace(/\/+$/, "") === PROFILES_PATH;
+  const normalized = pathname.replace(/\/+$/, "");
+  return normalized === PROFILES_PATH || normalized === `${HARNESSES_ROUTE}/profiles`;
 }
 
 export function isEndpointsTab(search: string): boolean {
@@ -115,11 +116,15 @@ export type EffectivePoolStanding =
   | HarnessReadyAccount["state"];
 
 export function standingOf(
-  entry: Pick<HarnessReadyAccount, "state" | "restingUntil"> | Pick<HarnessPoolListEntry, "state" | "restingUntil" | "routerAccount">,
+  entry:
+    | Pick<HarnessReadyAccount, "state" | "restingUntil" | "reason">
+    | Pick<HarnessPoolListEntry, "state" | "restingUntil" | "reason" | "routerAccount">,
   now: number,
 ): EffectivePoolStanding {
+  if (entry.state === "not-used-in-arc" || entry.reason === "not_used_in_arc") return "not-used-in-arc";
   if (entry.state === "needs-ok") return "needs-ok";
   if (entry.state === "parked") return "parked";
+  if (entry.state === "extension-not-installed") return "extension-not-installed";
   if ("routerAccount" in entry && entry.routerAccount) {
     if (entry.routerAccount.disabledInRouter) return "disabled-in-router";
     if (entry.routerAccount.routerDown) return "router-down";

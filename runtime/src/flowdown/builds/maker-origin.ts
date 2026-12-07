@@ -16,6 +16,7 @@
  */
 
 import { getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
+import type { InputProvenance } from "../../sessions/input-provenance.js";
 import {
   heldOutsideOrigin,
   isMessageOrigin,
@@ -24,6 +25,7 @@ import {
   type TurnOrigin,
   turnIsInside,
 } from "../../sessions/message-origin.js";
+import { FLOW_SOURCE_CHANNEL } from "../../sessions/remote-author.js";
 
 /**
  * Pure. The maker a build records from the turn that built it: that turn's origin, none when it has none or would not
@@ -136,4 +138,31 @@ export function flowRunHeldTurn(
   const { origin: reported, ...rest } = report;
   const origin = reported === undefined ? maker : moreOutsideOrigin(reported, maker);
   return { ...rest, ...(origin ? { origin } : {}) };
+}
+
+/**
+ * A flow's message as its provenance: the flow's name and run, under the flow's tag (#770), with the operator's origin only
+ * as `flowMakerOriginStamp` gives it.
+ */
+export function flowInputProvenance(args: { runId: string; flowName: string; origin?: "operator" }): InputProvenance {
+  return {
+    kind: "internal_system",
+    sourceChannel: FLOW_SOURCE_CHANNEL,
+    flow: { name: args.flowName, runId: args.runId },
+    // Only a run the operator's turn built, on a call that proved it is the run (`flowdown/builds/maker-origin.ts`).
+    ...(args.origin === "operator" ? { origin: "operator" as const } : {}),
+  };
+}
+
+/**
+ * The provenance of a flow run's message: the flow's, with the operator's origin only for a run of a build the
+ * operator's turn made (`flow_builds.makerOrigin`), on a call that proved it is that run. Never from the trigger, the
+ * call's params or the artifact: a webhook or an email that fires the flow is its input.
+ */
+export function flowRunInputProvenance(run: { id: string; flowName: string }, provedRun: boolean): InputProvenance {
+  return flowInputProvenance({
+    runId: run.id,
+    flowName: run.flowName,
+    ...flowMakerOriginStamp(readFlowRunMakerOrigin(run.id), provedRun),
+  });
 }

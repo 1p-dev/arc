@@ -4,8 +4,20 @@ import { streamSimple } from "@earendil-works/pi-ai/compat";
 import { convertToLlm } from "@earendil-works/pi-coding-agent/core/messages";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { Type } from "@sinclair/typebox";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import anthropicSubscriptionPlugin from "../../../../extensions/anthropic-subscription/index.js";
+import anthropicPlugin from "../../../../extensions/anthropic/index.js";
+import { createAnthropicSystemRoleMessagesWrapper } from "../../../../extensions/anthropic/stream.js";
+import cliproxyPlugin from "../../../../extensions/cliproxy/index.js";
+import { useBundledProviderPlugins } from "../../../../test/helpers/bundled-provider-plugins.js";
 import { realCatalogue } from "../../../../test/helpers/models.js";
+
+vi.mock("../../../plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../../../plugins/providers.runtime.js")>(),
+  ),
+);
+useBundledProviderPlugins([anthropicPlugin, anthropicSubscriptionPlugin, cliproxyPlugin]);
 import { buildSystemEntryMessage } from "../../../sessions/system-entry.js";
 import { buildTeamChatGuidanceSystemEntry, type TeamChatRecord } from "../../../sessions/team-chat.js";
 import { INBOUND_CONTEXT_CUSTOM_TYPE } from "../../../sessions/transcript-records.js";
@@ -14,10 +26,7 @@ import { sanitizeToolUseResultPairing } from "../../session-transcript-repair.js
 import { formatMidTurnSteerText, MID_TURN_CUSTOM_TYPE } from "../../steering.js";
 import { sanitizeToolCallIdsForCloudCodeAssist } from "../../tool-call-id.js";
 import { resolveTranscriptPolicy, type TranscriptPolicy } from "../../transcript-policy.js";
-import {
-  createAnthropicEffortWrapper,
-  createAnthropicSystemRoleMessagesWrapper,
-} from "../anthropic-stream-wrappers.js";
+import { createAnthropicEffortWrapper } from "../anthropic-stream-wrappers.js";
 import { sanitizeSessionHistory } from "../google.js";
 import { limitHistoryTurns } from "../history.js";
 import { createLiveToolAttach } from "../live-tool-attach.js";

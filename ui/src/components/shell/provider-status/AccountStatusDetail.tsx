@@ -7,7 +7,6 @@
  */
 import { Activity, Check, ChevronRight, ExternalLink, Volume2, VolumeX } from "lucide-react";
 import type { ProviderAccount } from "@/gateway/jobsApi";
-import { getCachedProviderAccounts } from "@/gateway/providerAccounts";
 import type { ProviderAccountCooldown, ProviderAccountIssue } from "@/gateway/providerUsage";
 import type { UsedForRow } from "@/gateway/accountUsedFor";
 import { ProviderLogo } from "@/components/ProviderLogo";
@@ -16,7 +15,6 @@ import { PlanTag } from "@/components/provider-detail/PlanTag";
 import { billingLines } from "@/components/provider-detail/billing-lines";
 import { BillingChip } from "@/components/routing-list/BillingChip";
 import type { ProviderAlertMuteMode } from "@/lib/provider-alert-mutes";
-import { routerAccountSubtitle } from "@/lib/routerDerivedAccount";
 import { cn } from "@/lib/utils";
 import { ShellTouchReach } from "../corner-segments";
 import {
@@ -33,8 +31,11 @@ import type { HeaderTileState } from "./tile-state";
 
 /** The provider id a chip's service status page is published under. */
 function providerStatusId(chip: HeaderChip): string | undefined {
-  if (chip.provider?.provider) return chip.provider.provider.toLowerCase();
-  if (chip.account?.provider) return chip.account.provider.toLowerCase();
+  const direct = chip.provider?.provider ?? chip.account?.provider;
+  if (direct) {
+    const id = direct.toLowerCase();
+    return id === "antigravity" ? "google-antigravity" : id;
+  }
   if (chip.family === "Ollama" || chip.family === "Google") return undefined;
   return headerChipProviderId(chip);
 }
@@ -89,21 +90,30 @@ function ProviderAlertMuteControl({
 
 /**
  * The account's tags in one wrapping row under its name: the plan tag, how it bills (the routing list's billing
- * chips, from the account's Used for answer) and, for a Claude account, its subscription's status and extra usage.
+ * chips, from the account's Used for answer or paidExtra metadata) and, for a Claude account, its subscription's
+ * status and extra usage.
  */
 function AccountTags({
   plan,
   uses,
   account,
+  snapshotExtraUsageEnabled,
 }: {
   plan: string | undefined;
   uses: ReadonlyArray<Pick<UsedForRow, "kind" | "phrase">> | undefined;
   account: ProviderAccount | null;
+  snapshotExtraUsageEnabled?: boolean;
 }) {
   const lines = billingLines(uses);
   const status = account ? detailString(account, "subscriptionStatus") : undefined;
-  const extraUsage = account ? detailFlag(account, "hasExtraUsageEnabled") : false;
-  if (!plan && lines.length === 0 && !status && !extraUsage) return null;
+  const extraUsage = Boolean(
+    (account && detailFlag(account, "hasExtraUsageEnabled")) ||
+      account?.paidExtra === true ||
+      snapshotExtraUsageEnabled,
+  );
+  const showFallbackPaidExtraChip =
+    lines.length === 0 && (account?.billingPhrase === "plan_can_cost_extra" || account?.paidExtra === true);
+  if (!plan && lines.length === 0 && !showFallbackPaidExtraChip && !status && !extraUsage) return null;
   const active = status === "active";
   return (
     <span className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
@@ -112,6 +122,7 @@ function AccountTags({
       {lines.map((line) => (
         <BillingChip key={line.phrase} phrase={line.phrase} />
       ))}
+      {showFallbackPaidExtraChip ? <BillingChip phrase="plan_can_cost_extra" /> : null}
       {status ? (
         <span className="inline-flex items-center gap-1 pl-0.5">
           <span
@@ -148,30 +159,30 @@ function AccountHeader({
   const account = chip.account;
   const hasDetails = accountHasDetails(account);
   const named = Boolean(account?.customName?.trim());
-  const subtitle = chip.routerAccount
-    ? routerAccountSubtitle({
-        familyLabel: chip.routerAccount.familyLabel,
-        type: chip.routerAccount.type,
-        routerLabel: chip.routerAccount.routerLabel,
-        accountLabel: account?.routerAccount?.label,
-        displayName: label,
-        named,
-      })
-    : [
-        label.startsWith(chip.family) ? undefined : chip.family,
-        named ? account?.email : undefined,
-        account?.orgName,
-      ].filter((part): part is string => Boolean(part));
+  const isDirectAccount = Boolean(
+    !chip.viaLabel && (chip.profileId || account) && !chip.provider?.signIn,
+  );
+  const subtitle = [
+    label.startsWith(chip.family) ? undefined : chip.family,
+    named ? account?.email : undefined,
+    account?.orgName,
+    chip.viaLabel ? `Through ${chip.viaLabel}` : isDirectAccount ? "Direct" : undefined,
+  ].filter((part): part is string => Boolean(part));
   const verified = Boolean(account?.email) && account !== null && detailFlag(account, "emailVerified");
+  const snapshotPlan =
+    chip.provider?.plan && chip.provider.plan.trim().toLowerCase() !== chip.family.toLowerCase()
+      ? chip.provider.plan.replace(/^(claude|chatgpt)\s+/i, "").trim() || chip.provider.plan
+      : undefined;
 
   const body = (
     <span className="flex min-w-0 items-start gap-3">
       <ProviderLogo
         providerId={
-          chip.routerAccount?.company ??
-          (chip.family === "Google" ? "google" : headerChipProviderId(chip))
+          chip.family === "Google" || chip.family === "Antigravity"
+            ? "google"
+            : headerChipProviderId(chip)
         }
-        name={chip.routerAccount?.familyLabel ?? chip.family}
+        name={chip.family}
         className="mt-0.5 h-9 w-9 rounded-[10px]"
       />
       <span className="block min-w-0 flex-1">
@@ -189,23 +200,23 @@ function AccountHeader({
         </span>
         {subtitle.length > 0 ? (
           // One run of text, each dot held to the word before it, so a wrapped line never starts with a dot.
-          <span className="mt-0.5 block text-xs leading-[18px] text-muted-foreground [overflow-wrap:anywhere]">
+          <span
+            data-account-subtitle
+            className="mt-0.5 block text-xs leading-[18px] text-muted-foreground [overflow-wrap:anywhere]"
+          >
             {subtitle.join("\u00a0· ")}
           </span>
         ) : null}
         {/* A harness sign-in's plan (or a cpa-key-billing plan) comes directly from its usage snapshot. */}
         <AccountTags
           plan={
-            chip.routerAccount
-              ? chip.routerAccount.planName
-              : chip.provider?.signIn || isCpaKeyBillingUsage(chip.provider)
-                ? chip.provider?.plan
-                : account
-                  ? planTierLabel(account)
-                  : undefined
+            chip.provider?.signIn || isCpaKeyBillingUsage(chip.provider)
+              ? chip.provider?.plan
+              : (account ? planTierLabel(account) : undefined) ?? snapshotPlan
           }
           uses={uses}
           account={account}
+          snapshotExtraUsageEnabled={chip.provider?.extraUsage?.enabled}
         />
       </span>
     </span>
@@ -259,17 +270,7 @@ export function AccountStatusDetail({
 }) {
   const { chip } = tab;
   const statusId = providerStatusId(chip);
-  const routerStatusLinks =
-    chip.routerAccount && chip.profileId
-      ? getCachedProviderAccounts()?.catalogueLinksByProfile?.[chip.profileId]
-      : undefined;
-  const statusUrl = chip.routerAccount
-    ? routerStatusLinks
-      ? providerStatusUrl(statusId ?? chip.providerId ?? "cliproxy", routerStatusLinks)
-      : undefined
-    : statusId
-      ? providerStatusUrl(statusId)
-      : undefined;
+  const statusUrl = statusId ? providerStatusUrl(statusId) : undefined;
   return (
     <div data-account-detail>
       <div className="flex items-start gap-1 px-2 pb-1.5 pt-2.5">
@@ -296,14 +297,21 @@ export function AccountStatusDetail({
       />
 
       {(() => {
+        if (state.kind === "not-used-in-arc") {
+          return (
+            <div className="border-t border-border" data-tile-usage-not-in-arc>
+              <p className="px-4 py-3 text-[13px] text-muted-foreground">Usage not read: not used in Arc</p>
+            </div>
+          );
+        }
         if (!chip.provider) {
           return (
             <div className="border-t border-border">
               {chip.countsTokens ? (
                 <TokenUsagePanel name={chip.family} tokenUsage={chip.tokenUsage} />
-              ) : chip.routerAccount ? (
+              ) : chip.viaLabel ? (
                 <p className="px-4 py-3 text-[13px] text-muted-foreground">
-                  Waiting for the first usage reading from {chip.routerAccount.routerLabel}.
+                  Waiting for the first usage reading through {chip.viaLabel}.
                 </p>
               ) : (
                 <p className="px-4 py-3 text-[13px] text-muted-foreground">Usage information is not available yet.</p>

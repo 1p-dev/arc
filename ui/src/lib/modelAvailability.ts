@@ -27,6 +27,8 @@
  */
 
 import type { BillingPhrase } from "@/lib/billingPhrase";
+import { splitTrailingThinkingLevel } from "@/lib/chainEntry";
+import { splitEntryProfile } from "@/lib/providerAccountKind";
 
 /** UI mirror of the runtime's ModelAvailabilityAnnotation (additive wire
  * field; absent = usable-as-today, including on older runtimes). */
@@ -34,11 +36,13 @@ export interface ModelAvailabilityInfo {
   state: "available" | "cooled" | "unavailable";
   level?: "model" | "account" | "provider";
   reason?:
+    | "not_used_in_arc"
     | "model_ignored"
     | "model_unavailable"
     | "account_disabled"
     | "provider_disabled"
-    | "cooled";
+    | "cooled"
+    | "extension_not_installed";
   source?: "operator" | "automatic";
   /** Earliest recovery when derivable. `until <= now` means NOT blocked --
    * the read-side derivation rule; no expiry event exists. */
@@ -173,6 +177,16 @@ function standing(a: ModelAvailabilityInfo, now: number): boolean {
   return true;
 }
 
+export const NOT_USED_IN_ARC_CHIP = "Not used in Arc";
+
+/** True when a model's verdict or availability annotation says its account is not used in Arc. */
+export function isModelNotUsedInArc(model: {
+  verdict?: ModelAvailabilityVerdict;
+  availability?: ModelAvailabilityInfo;
+}): boolean {
+  return model.verdict?.reason === "not_used_in_arc" || model.availability?.reason === "not_used_in_arc";
+}
+
 export function availabilityPresentation(
   a: ModelAvailabilityInfo | undefined,
   now: number,
@@ -194,7 +208,14 @@ export function availabilityPresentation(
   let chip: AvailabilityChip;
   let unusable = false;
 
-  if (a.reason === "provider_disabled") {
+  if (a.reason === "not_used_in_arc") {
+    chip = {
+      text: NOT_USED_IN_ARC_CHIP,
+      tone: "intent",
+      title: "This account is not used in Arc. Turn it on in its account window.",
+    };
+    unusable = true;
+  } else if (a.reason === "provider_disabled") {
     // Top of the ladder: the broadest deliberate switch is the governing fact.
     chip = {
       text: "Off",
@@ -203,12 +224,20 @@ export function availabilityPresentation(
         "You switched this provider off. Nothing routes to it and its models cannot be chosen to run; they stay listed so you can see what is off. Turn it back on under Admin → Accounts.",
     };
     unusable = true;
+  } else if (a.reason === "extension_not_installed") {
+    chip = {
+      text: "Extension not installed",
+      tone: "automatic",
+      title:
+        "This provider's extension is not installed. Reinstall the extension to use its models.",
+    };
+    unusable = true;
   } else if (a.reason === "model_ignored") {
     chip = {
       text: "Ignored",
       tone: "intent",
       title:
-        "You ignored this model. Routing skips it and it can't be picked here. Unignore it in model information.",
+        "You've ignored this model. Routing skips it and it can't be picked here. Unignore it in model information.",
     };
     unusable = true;
   } else if (a.reason === "account_disabled" && a.source === "operator") {
@@ -291,7 +320,9 @@ export function routingFlagChip(
 export interface AvailabilityModelRow {
   provider: string;
   id: string;
+  foldedIds?: string[];
   availability?: ModelAvailabilityInfo;
+  verdict?: ModelAvailabilityVerdict;
 }
 
 export interface RoutingFlagRow {
@@ -311,6 +342,8 @@ export interface ChainEntryState {
   blocked: boolean;
   /** Recovering on its own; it will serve again without anyone acting. */
   cooling: boolean;
+  /** True when the model's account is switched off for Use in Arc. */
+  notUsedInArc?: boolean;
   /** One-word grouping key for a summary line. */
   summary?: "ignored" | "unavailable" | "off" | "locked" | "cooling";
 }
@@ -334,8 +367,11 @@ export function resolveChainEntryState(params: {
   flags?: readonly RoutingFlagRow[];
   now: number;
 }): ChainEntryState {
-  const { ref, models, flags, now } = params;
-  const model = models.find((m) => `${m.provider}/${m.id}` === ref || m.id === ref);
+  const { ref: rawRef, models, flags, now } = params;
+  const ref = splitEntryProfile(splitTrailingThinkingLevel(rawRef).ref).model;
+  const model =
+    models.find((m) => `${m.provider}/${m.id}` === ref || m.id === ref) ??
+    models.find((m) => Boolean(m.foldedIds?.some((fid) => `${m.provider}/${fid}` === ref || fid === ref)));
 
   // A bare-id entry is flagged under the runtime's normalized "provider/id"
   // key, so bare rows also match a flag by its model segment.
@@ -351,6 +387,7 @@ export function resolveChainEntryState(params: {
   let summary: ChainEntryState["summary"];
   let blocked = false;
   let cooling = false;
+  let notUsedInArc = false;
 
   if (flagged) {
     chips.push(routingFlagChip(flagged.reason));
@@ -359,19 +396,31 @@ export function resolveChainEntryState(params: {
   }
 
   const annotation = model?.availability;
-  const presentation = availabilityPresentation(annotation, now);
-  if (presentation?.chip && annotation?.level !== "model") {
-    chips.push(presentation.chip);
-    if (annotation?.state === "cooled") {
-      cooling = true;
-      summary ??= "cooling";
-    } else {
-      blocked = true;
-      summary ??= annotation?.source === "operator" ? "off" : "locked";
+  const verdict = model?.verdict;
+  if (verdict?.reason === "not_used_in_arc" || annotation?.reason === "not_used_in_arc") {
+    chips.push({
+      text: NOT_USED_IN_ARC_CHIP,
+      tone: "intent",
+      title: verdict?.explanation || "This account is not used in Arc. Turn it on in its account window.",
+    });
+    blocked = true;
+    notUsedInArc = true;
+    summary ??= "off";
+  } else {
+    const presentation = availabilityPresentation(annotation, now);
+    if (presentation?.chip && annotation?.level !== "model") {
+      chips.push(presentation.chip);
+      if (annotation?.state === "cooled") {
+        cooling = true;
+        summary ??= "cooling";
+      } else {
+        blocked = true;
+        summary ??= annotation?.source === "operator" ? "off" : "locked";
+      }
     }
   }
 
-  return { chips, unavailable: blocked || cooling, blocked, cooling, summary };
+  return { chips, unavailable: blocked || cooling, blocked, cooling, ...(notUsedInArc ? { notUsedInArc: true } : {}), summary };
 }
 
 /** Earliest future recovery deadline across a set of rows, for the caller's
@@ -422,14 +471,42 @@ export function modelAvailabilityPresentation(
 ): AvailabilityPresentation | null {
   const verdict = model.verdict;
   if (verdict) {
+    if (verdict.reason === "not_used_in_arc") {
+      return {
+        chip: {
+          text: NOT_USED_IN_ARC_CHIP,
+          tone: "intent",
+          title:
+            verdict.explanation ||
+            "This account is not used in Arc. Turn it on in its account window.",
+        },
+        unusable: true,
+      };
+    }
+    if (verdict.reason === "extension_not_installed") {
+      return {
+        chip: {
+          text: "Extension not installed",
+          tone: "automatic",
+          title:
+            verdict.explanation ||
+            "This provider's extension is not installed. Reinstall the extension to use its models.",
+        },
+        unusable: true,
+      };
+    }
     if (!verdict.enabled) {
-      const text =
-        verdict.reason === "model_ignored" || verdict.reason.includes("ignored") ? "Ignored" : "Off";
+      const isIgnored = verdict.reason === "model_ignored" || verdict.reason.includes("ignored");
+      const text = isIgnored ? "Ignored" : "Off";
       return {
         chip: {
           text,
           tone: "intent",
-          title: verdict.explanation || "Switched off for chat.",
+          title:
+            verdict.explanation ||
+            (isIgnored
+              ? "You've ignored this model. Unignore it in model information."
+              : "Switched off for chat."),
         },
         unusable: !verdict.pickable,
       };

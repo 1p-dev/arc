@@ -1,3 +1,13 @@
+import { parseVendorSuspension } from "../providers/virtual-account-adapter.js";
+/**
+ * The vendor suspended this account (Google's 403 `TOS_VIOLATION`):
+ * not a credential fault, so it must win over the auth matchers -- the body also
+ * says PERMISSION_DENIED, which reads as a dead key. Machine code only.
+ */
+export function isVendorSuspensionErrorMessage(raw: string): boolean {
+  return parseVendorSuspension(raw) !== undefined;
+}
+
 type ErrorPattern = RegExp | string;
 
 const PERIODIC_USAGE_LIMIT_RE =

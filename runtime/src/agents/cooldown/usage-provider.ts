@@ -1,12 +1,18 @@
 import type { PlayerOneConfig } from "../../config/config.js";
-import type { ProviderAuth } from "../../infra/provider-usage.auth.js";
+import {
+  isMeteredVirtualAccountCredential,
+  resolveVirtualAccountUsageAuthForProfile,
+  usageReadSkipOf,
+  type ProviderAuth,
+} from "../../infra/provider-usage.auth.js";
 import { loadProviderUsageSummary } from "../../infra/provider-usage.load.js";
 import { resolveUsageProviderId } from "../../infra/provider-usage.shared.js";
 import type { UsageProviderId } from "../../infra/provider-usage.types.js";
 import { resolveProviderUsageMetadataFromManifests } from "../../plugins/providers.js";
 import { resolveApiKeyForProfile } from "../auth-profiles/oauth.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
-import { getRouterDerivedAccounts } from "../providers/router-management-view.js";
+import { isVirtualAccountCredential } from "../auth-profiles/virtual-account-fields.js";
+import { normalizeProviderId } from "../provider-id.js";
 import type { UsageProvider } from "./types.js";
 
 /**
@@ -30,12 +36,27 @@ export type UsageSummaryLoader = typeof loadProviderUsageSummary;
  * Build the cooldown-facing projection for a usage-meter provider. `load` is
  * injected for tests; production uses the centrally orchestrated loader.
  */
-export function createUsageProvider(usageId: UsageProviderId, load: UsageSummaryLoader): UsageProvider {
+export function createUsageProvider(
+  usageId: UsageProviderId,
+  load: UsageSummaryLoader,
+  profileId?: string,
+): UsageProvider {
+  const normalizedTarget = resolveUsageProviderId(usageId) ?? normalizeProviderId(usageId);
   return {
     async getUsageNow(now, options) {
       try {
         const summary = await load({ providers: [usageId], now, ...(options?.force ? { force: true } : {}) });
-        return summary.providers.find((p) => resolveUsageProviderId(p.provider) === usageId) ?? null;
+        if (profileId) {
+          const exact = summary.providers.find((p) => p.profileId === profileId);
+          if (exact) {
+            return exact;
+          }
+        }
+        return (
+          summary.providers.find(
+            (p) => (resolveUsageProviderId(p.provider) ?? normalizeProviderId(p.provider)) === normalizedTarget,
+          ) ?? null
+        );
       } catch {
         // Fail-open: an unreadable meter must never cool a provider down.
         return null;
@@ -123,8 +144,37 @@ export function setAccountUsageProviderForTests(resolver: AccountUsageResolver |
 function accountUsageLoader(usageId: UsageProviderId, params: AccountUsageParams): UsageSummaryLoader {
   return async (opts) => {
     const cred = params.store.profiles[params.profileId];
+    const load = loaderOverride ?? loadProviderUsageSummary;
+    if (isVirtualAccountCredential(cred)) {
+      const virtualAuth = await resolveVirtualAccountUsageAuthForProfile({
+        store: params.store,
+        profileId: params.profileId,
+      });
+      if (!virtualAuth) {
+        return { updatedAt: opts?.now ?? Date.now(), providers: [] };
+      }
+      return load({
+        providers: [usageId],
+        now: opts?.now,
+        ...(opts?.force ? { force: true } : {}),
+        auth: [virtualAuth],
+        config: params.cfg,
+        agentDir: params.agentDir,
+      });
+    }
     const accountId =
       cred?.type === "oauth" && "accountId" in cred ? (cred as { accountId?: string }).accountId : undefined;
+    // An account Arc may not read (turned off): its token is not even resolved, and the orchestrator makes no read.
+    const readSkip = usageReadSkipOf(params.store, params.profileId, opts?.now);
+    if (readSkip) {
+      return load({
+        providers: [usageId],
+        now: opts?.now,
+        auth: [{ provider: usageId, token: "", profileId: params.profileId, readSkip }],
+        config: params.cfg,
+        agentDir: params.agentDir,
+      });
+    }
     let token = "";
     try {
       const resolved = await resolveApiKeyForProfile({
@@ -150,7 +200,6 @@ function accountUsageLoader(usageId: UsageProviderId, params: AccountUsageParams
       profileId: params.profileId,
       ...(keyAccount ? { credentialType: "api_key" as const } : {}),
     };
-    const load = loaderOverride ?? loadProviderUsageSummary;
     return load({
       providers: [usageId],
       now: opts?.now,
@@ -165,75 +214,45 @@ function accountUsageLoader(usageId: UsageProviderId, params: AccountUsageParams
 /**
  * The FAILING ACCOUNT's link to its live usage meter, or null if the provider
  * has no usage meter (-> generic burst path). Per-account: the meter is read for
- * the account that failed, with its own token and the orchestrator's provider-
- * specific policy, so a maxed `:work` never reads `:default`'s usage.
+ * the account that failed, with its own token (or parent router management key
+ * for a virtual account) and the orchestrator's provider-specific policy, so a
+ * maxed `:work` never reads `:default`'s usage.
  */
 export function resolveAccountUsageProvider(params: AccountUsageParams): UsageProvider | null {
   if (accountResolverOverride) {
     return accountResolverOverride(params);
   }
-  const derived = derivedRouterAccountUsageProvider(params);
-  if (derived) {
-    return derived;
+  const cred = params.store.profiles[params.profileId];
+  if (isVirtualAccountCredential(cred)) {
+    // API-key virtual accounts carry no OAuth quota meter; keep them on the generic burst path.
+    if (cred.accountKind === "api") {
+      return null;
+    }
+    if (!isMeteredVirtualAccountCredential(cred, params.cfg ? { config: params.cfg } : undefined)) {
+      return null;
+    }
+    const virtualUsageId =
+      normalizeProviderId(cred.provider) || normalizeProviderId(params.provider) || params.provider;
+    const key = `via:${cred.via.adapter}:${virtualUsageId}:${params.profileId}`;
+    let instance = accountInstances.get(key);
+    if (!instance) {
+      instance = createUsageProvider(virtualUsageId, accountUsageLoader(virtualUsageId, params), params.profileId);
+      accountInstances.set(key, instance);
+    }
+    return instance;
   }
   const usageId = resolveCooldownMeterId(params.provider, params.cfg);
   if (!usageId) {
     return null;
   }
   const usageMeta = resolveProviderUsageMetadataFromManifests({ provider: usageId, config: params.cfg });
-  if (usageMeta?.signInOnlyMeter === true && params.store.profiles[params.profileId]?.type === "api_key") {
+  if (usageMeta?.signInOnlyMeter === true && cred?.type === "api_key") {
     return null;
   }
   const key = `${usageId}:${params.profileId}`;
   let instance = accountInstances.get(key);
   if (!instance) {
-    instance = createUsageProvider(usageId, accountUsageLoader(usageId, params));
-    accountInstances.set(key, instance);
-  }
-  return instance;
-}
-
-/**
- * An account derived from an account behind a router (full-integration plan S2) is one upstream account, so its own
- * limits bench it: its meter is the router's one read (with the router's management key, as the router's tile reads
- * it), projected onto this account. The router's own pooled account stays without a meter (`cooldownMeter: false`).
- */
-function derivedRouterAccountUsageProvider(params: AccountUsageParams): UsageProvider | null {
-  const account = getRouterDerivedAccounts(params.provider, { storedProfiles: params.store.profiles }).find(
-    (entry) => entry.profileId === params.profileId,
-  );
-  const usageId = resolveUsageProviderId(params.provider, params.cfg ? { config: params.cfg } : undefined);
-  if (!account || !usageId) {
-    return null;
-  }
-  const key = `${usageId}:${params.profileId}`;
-  let instance = accountInstances.get(key);
-  if (!instance) {
-    const profileId = params.profileId;
-    instance = {
-      async getUsageNow(now, options) {
-        try {
-          const load = loaderOverride ?? loadProviderUsageSummary;
-          const summary = await load({
-            providers: [usageId],
-            now,
-            ...(options?.force ? { force: true } : {}),
-            config: params.cfg,
-            agentDir: params.agentDir,
-          });
-          const snapshot = summary.providers.find((entry) => entry.profileId === profileId) ?? null;
-          // Only a fresh, clean read may prove capacity (which stops the burst path in `evaluate.ts`); a held,
-          // stale or failed router read is no reading at all.
-          if (!snapshot || snapshot.stale === true || snapshot.refreshIssue || snapshot.error) {
-            return null;
-          }
-          return snapshot;
-        } catch {
-          // Fail-open, as every meter: an unreadable router never cools a derived account down.
-          return null;
-        }
-      },
-    };
+    instance = createUsageProvider(usageId, accountUsageLoader(usageId, params), params.profileId);
     accountInstances.set(key, instance);
   }
   return instance;

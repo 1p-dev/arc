@@ -2,6 +2,7 @@ import { createRequire } from "node:module";
 import type { ConnectionOptions } from "node:tls";
 import { pathToFileURL } from "node:url";
 import type { Dispatcher } from "undici";
+import { guardDispatcher } from "./net/bound-credential-guard.js";
 
 type ProxyRule = RegExp | URL | string;
 type TlsCert = ConnectionOptions["cert"];
@@ -161,17 +162,21 @@ function buildDispatcher(init: GaxiosFetchRequestInit, url: URL): Dispatcher | u
   const proxyUri = resolveProxyUri(init, url) ?? (hasProxyAgentShape(agent) ? String(agent.proxy) : undefined);
   if (proxyUri) {
     const { ProxyAgent } = loadUndiciRuntimeDeps();
-    return new ProxyAgent({
-      requestTls: cert !== undefined || key !== undefined ? { cert, key } : undefined,
-      uri: proxyUri,
-    });
+    return guardDispatcher(
+      new ProxyAgent({
+        requestTls: cert !== undefined || key !== undefined ? { cert, key } : undefined,
+        uri: proxyUri,
+      }),
+    );
   }
 
   if (cert !== undefined || key !== undefined) {
     const { UndiciAgent } = loadUndiciRuntimeDeps();
-    return new UndiciAgent({
-      connect: { cert, key },
-    });
+    return guardDispatcher(
+      new UndiciAgent({
+        connect: { cert, key },
+      }),
+    );
   }
 
   return undefined;

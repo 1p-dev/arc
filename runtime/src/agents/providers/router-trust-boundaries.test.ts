@@ -26,7 +26,7 @@ import {
 } from "../model-catalog.js";
 import { sanitizeEnrichedModelHeaders, sanitizeEnrichedRouterModels } from "../pi-model-discovery.js";
 import { flushRouterCaches, primeRouterCatalog, resolveProviderFlagships } from "../routing/router.js";
-import { clearDiscoveredModelMetadata, setDiscoveredModelMetadata } from "./router-feature-carry.js";
+import { clearDiscoveredModelMetadata, setDiscoveredModelMetadata } from "./discovered-model-metadata.js";
 import { filterSameOriginWireBaseUrls, isSameOriginUrl } from "./router-origin-guard.js";
 import { providerConnection, rowWire } from "./row-wire.js";
 
@@ -526,32 +526,7 @@ export default {
     });
     expect(filtered).toEqual({ "anthropic-messages": "http://127.0.0.1:8317" });
 
-    // 2. parseRouterModelMapConfig drops unsupported wire values; resolveRouterModelMapping ignores prototype ownedBy.
-    const parsedMap = routerProviderSdk.parseRouterModelMapConfig({
-      version: 1,
-      entries: [
-        { routerId: "m-bad", canonical: "openai/gpt-6.2-astra", wire: "unsupported-wire" },
-        { routerId: "m-proto", canonical: "openai/gpt-6.2-astra", wire: "constructor" },
-        { routerId: "m-good", canonical: "openai/gpt-6.2-astra", wire: "openai-responses" },
-      ],
-    });
-    expect(parsedMap?.entries.find((e) => e.routerId === "m-bad")?.wire).toBeUndefined();
-    expect(parsedMap?.entries.find((e) => e.routerId === "m-proto")?.wire).toBeUndefined();
-    expect(parsedMap?.entries.find((e) => e.routerId === "m-good")?.wire).toBe("openai-responses");
-
-    const mapped = routerProviderSdk.resolveRouterModelMapping({
-      rawModel: { id: "mystery", ownedBy: "toString", api: "unsupported-wire" as never },
-      defaultApi: "openai-completions",
-      wireBaseUrls: { "openai-completions": "http://127.0.0.1:8317/v1" },
-      catalogLookup: {
-        findRow: () => undefined,
-        findByBareId: () => [],
-      },
-    });
-    expect(mapped.api).toBe("openai-completions");
-    expect(mapped.baseUrl).toBe("http://127.0.0.1:8317/v1");
-
-    // 3. sanitizeEnrichedRouterModels rejects unsupported wire values before registration.
+    // 2. sanitizeEnrichedRouterModels rejects unsupported wire values before registration.
     const sanitized = sanitizeEnrichedRouterModels({
       anchorBaseUrl: "http://127.0.0.1:8317",
       defaultApi: "openai-completions",

@@ -348,12 +348,12 @@ export function appendTranscriptEntryByTail(params: {
   // never be reported as a failed append.
   if (!plan) {
     try {
-      // `writer_gap` is exactly what this is: a write no accelerator can chain
-      // from, made behind whatever in-memory state other readers hold. Telling
-      // the bus is what makes the unseeded append safe -- every tracker for this
-      // path marks itself unreliable and re-derives, instead of counting on from
-      // a sequence that no longer describes the file.
-      invalidateSessionTranscriptMutation({ path: transcriptPath, reason: "writer_gap" });
+      // `unseeded_append` is an append made without a sequence seed: sequence
+      // and index trackers invalidate and re-derive, while append-only prefix
+      // watermarks (`session-file-repair`) keep their verified offset so the
+      // next repair or warm pass reads only the newly appended line instead of
+      // rescanning the whole transcript.
+      invalidateSessionTranscriptMutation({ path: transcriptPath, reason: "unseeded_append" });
     } catch {
       // The bus refusing a notification cannot unwrite the entry.
     }

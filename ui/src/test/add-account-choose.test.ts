@@ -150,6 +150,7 @@ describe("the cards, from the connectable list", () => {
           },
         },
         { id: "openai", label: "OpenAI", newAccount: { key: { serves: ["embedding", "chat"], phrase: "pay_per_use" } } },
+        { id: "anthropic", label: "Anthropic", authKinds: ["oauth"] },
         { id: "custom", label: "Custom", newAccount: { key: { serves: ["chat"], phrase: "pay_per_use" } } },
       ],
     });
@@ -161,8 +162,10 @@ describe("the cards, from the connectable list", () => {
     // A custom endpoint may be a free local server: it says nothing about billing.
     expect(byId.get("custom")).toMatchObject({ method: "endpoint", serves: ["chat"] });
     expect(byId.get("custom")).not.toHaveProperty("phrase");
-    // A card the runtime said nothing about is in no group, and only the all-providers view shows it.
+    // A card the runtime offered without `newAccount` is in no group, and only the all-providers view shows it.
     expect(byId.get("claude-code")).toMatchObject({ serves: [], groups: [] });
+    // A provider the runtime did not offer at all (uninstalled extension) is absent.
+    expect(byId.get("xai")).toBeUndefined();
   });
 
   it("say which card an account came from, a key and a sign-in of one provider apart", () => {

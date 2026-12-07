@@ -11,26 +11,36 @@ import {
   resolveAuthProfileOrder,
   type StoredProviderAccount,
 } from "../agents/auth-profiles.js";
+import { accountUsableInArc } from "../agents/auth-profiles/account-use-refusal.js";
 import { terminalOAuthRefreshError } from "../agents/auth-profiles/oauth.js";
 import { listAgentDirs } from "../agents/auth-profiles/onboard-status.js";
 import { loadAuthProfileStoreForAgent } from "../agents/auth-profiles/store.js";
 import { isAuthSingleStore } from "../agents/auth-profiles/symlinks.js";
-import type { OAuthRefreshFailureState } from "../agents/auth-profiles/types.js";
+import type { AuthProfileCredential, OAuthRefreshFailureState } from "../agents/auth-profiles/types.js";
 import { isNonSecretApiKeyMarker } from "../agents/model-auth-markers.js";
 import { hasVaultCutoverForProvider } from "../agents/model-auth.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
 import { describeProviderIssue } from "../agents/providers/provider-issue.js";
-import { deriveRouterAccounts, getRouterManagementView } from "../agents/providers/router-management-view.js";
-import { isVirtualAccountProfileId, type VirtualAccountVia } from "../agents/providers/virtual-account-adapter.js";
+import {
+  getVirtualAccountAdapter,
+  isVirtualAccountProfileId,
+  type VirtualAccountFields,
+  type VirtualAccountVia,
+} from "../agents/providers/virtual-account-adapter.js";
 import type { AccountKind } from "../canon/account-kind.js";
-import { hasTerminalOAuthRefreshEvidence } from "../canon/availability.js";
+import { hasTerminalOAuthRefreshEvidence, isOperatorDisableActive } from "../canon/availability.js";
 import { resolvePlayerOneStateDir } from "../canon/paths.js";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 import { resolveRouterManagementUsageKey, type RouterManagementUsageKey } from "../gateway/router-panel/usage-key.js";
 import { resolveProviderUsageAuthWithPlugin } from "../plugins/provider-runtime.js";
-import { resolveProviderUsageMetadataFromManifests, resolveRouterManagementUsageOwner } from "../plugins/providers.js";
+import {
+  resolveOwningPluginIdsForProvider,
+  resolveProviderUsageMetadataFromManifests,
+  resolveProviderUsagePluginScope,
+} from "../plugins/providers.js";
 import type { ProviderIssue } from "../shared/provider-issue.js";
 import { normalizeSecretInput } from "../utils/normalize-secret-input.js";
+import { resolveUsageProviderId } from "./provider-usage.shared.js";
 import type { ProviderUsageSnapshot, UsageProviderId } from "./provider-usage.types.js";
 
 /**
@@ -51,6 +61,8 @@ export type ProviderAuth = {
   account?: ProviderUsageAccountInfo;
   /** Operator-defined account name, preferred over provider-supplied identity. */
   displayName?: string;
+  /** Optional transport adapter label (e.g. `"CLIProxyAPI"`) for popup detail, kept separate from `accountLabel`. */
+  viaLabel?: string;
   /** Sanitized failure from resolving this account's credential. */
   resolutionIssue?: ProviderIssue;
   /**
@@ -71,22 +83,6 @@ export type ProviderAuth = {
    */
   usageKind?: ProviderUsageSnapshot["usageKind"];
   /**
-   * `"router-management"` reads only: `token` is the router's management key, which goes only to the usage fetch of
-   * the bundled plugin named here, and only to `routerRoot`, the root of the provider row the key was linked on.
-   * When `account` is present, the read targets that one derived sign-in account behind the router (`cliproxy:aN`)
-   * on its own profile schedule rather than the router's unscoped credentials tile.
-   */
-  routerManagement?: {
-    pluginId: string;
-    routerRoot: string;
-    account?: {
-      ref: string;
-      type: "claude" | "codex" | "antigravity" | "kimi" | "xai";
-      prefix: string;
-      plan?: string;
-    };
-  };
-  /**
    * Virtual-account (`credential.via`) per-profile usage read: delegates directly to
    * `adapter.fetchAccountUsage(conn, via)` inside the standard per-profile usage orchestrator
    * using the parent router connection's management key — never passing a router client key
@@ -101,7 +97,45 @@ export type ProviderAuth = {
     accountKind: AccountKind;
     planHint?: string;
   };
+  /**
+   * Why no usage read may be made for this account now (`usageReadSkipOf`): the orchestrator makes none and shows the
+   * reason in place of figures. A read is a call about the account to its vendor, which each of these is meant to stop.
+   */
+  readSkip?: UsageReadSkip;
 };
+
+/**
+ * Why an account's usage is not read (Use in Arc 03 row 5), most decisive first:
+ * - `not_used_in_arc`: its "Use in Arc" switch is off (`accountUsableInArc`).
+ * - `turned_off`: the operator turned it off in Arc (`operatorDisabled`, while it holds).
+ * - `paused_in_router`: the router reports it switched off (`display.status: "disabled_upstream"`). CLIProxyAPI still
+ *   runs a management `api-call` with a disabled account's sign-in, so the pause alone would not stop the read.
+ */
+export type UsageReadSkip = "not_used_in_arc" | "turned_off" | "paused_in_router";
+
+/** Why `profileId`'s usage may not be read now, or undefined when it may. The one reader every usage path asks. */
+export function usageReadSkipOf(
+  store: AuthStore,
+  profileId: string,
+  now: number = Date.now(),
+): UsageReadSkip | undefined {
+  if (!accountUsableInArc(store, profileId)) {
+    return "not_used_in_arc";
+  }
+  if (isOperatorDisableActive(store.operatorDisabled?.[profileId], now)) {
+    return "turned_off";
+  }
+  const cred = store.profiles?.[profileId];
+  if (isVirtualAccountCredential(cred) && cred.display?.status === "disabled_upstream") {
+    return "paused_in_router";
+  }
+  return undefined;
+}
+
+function withReadSkip(store: AuthStore, auth: ProviderAuth): ProviderAuth {
+  const readSkip = auth.profileId ? usageReadSkipOf(store, auth.profileId) : undefined;
+  return readSkip ? { ...auth, readSkip } : auth;
+}
 
 type AuthStore = ReturnType<typeof ensureAuthProfileStore>;
 
@@ -161,7 +195,11 @@ function resolveProviderApiKeyFromConfigAndStore(params: {
     .flatMap((providerId) => listProfilesForProvider(params.state.store, providerId))
     .filter((id) => params.onlyProfileId === undefined || id === params.onlyProfileId)
     .map((id) => ({ id, cred: params.state.store.profiles[id] }))
-    .find((entry) => isDirectApiKeyOrTokenCredential(entry.id, entry.cred));
+    // An account Arc may not read lends no key to any usage read, a plugin's included (Use in Arc 03 row 5).
+    .find(
+      (entry) =>
+        isDirectApiKeyOrTokenCredential(entry.id, entry.cred) && !usageReadSkipOf(params.state.store, entry.id),
+    );
   const cred = match && isDirectApiKeyOrTokenCredential(match.id, match.cred) ? match.cred : undefined;
   if (!cred) {
     return undefined;
@@ -205,7 +243,8 @@ async function resolveProviderApiKeyIncludingRefs(params: {
     .filter((id) => params.onlyProfileId === undefined || id === params.onlyProfileId);
   for (const profileId of profileIds) {
     const profile = params.state.store.profiles[profileId];
-    if (!isDirectApiKeyOrTokenCredential(profileId, profile)) {
+    // An account Arc may not read lends no key to a usage read (Use in Arc 03 row 5).
+    if (!isDirectApiKeyOrTokenCredential(profileId, profile) || usageReadSkipOf(params.state.store, profileId)) {
       continue;
     }
     try {
@@ -270,6 +309,23 @@ async function resolveOAuthTokens(params: {
     const displayName = authProfileDisplayName(cred);
     const headerAccountId =
       cred.type === "oauth" && "accountId" in cred ? (cred as { accountId?: string }).accountId : undefined;
+
+    // Use in Arc 03 row 5: an account Arc may not read is not asked for its token either, since resolving one may
+    // refresh the sign-in at the vendor. It stays listed, and the orchestrator shows why it is not read.
+    const readSkip = usageReadSkipOf(params.state.store, profileId);
+    if (readSkip) {
+      auths.push({
+        provider: params.provider,
+        token: "",
+        accountId: headerAccountId,
+        profileId,
+        account,
+        displayName,
+        credentialType: cred.type,
+        readSkip,
+      });
+      continue;
+    }
 
     let token: string | undefined;
     let resolutionIssue: ProviderIssue | undefined;
@@ -401,11 +457,14 @@ async function resolveProviderUsageAuthViaPlugin(params: {
           onlyProfileId: params.onlyProfileId,
         }),
       resolveOAuthToken: async () => {
-        // The plugin SDK contract is single-token; hand it the primary account.
-        const [auth] = await resolveOAuthTokens({
-          state: params.state,
-          provider: params.provider,
-        });
+        // The plugin SDK contract is single-token; hand it the first account Arc may read (none if every one is
+        // skipped, Use in Arc 03 row 5).
+        const auth = (
+          await resolveOAuthTokens({
+            state: params.state,
+            provider: params.provider,
+          })
+        ).find((candidate) => !candidate.readSkip);
         return auth?.token
           ? {
               token: auth.token,
@@ -425,118 +484,90 @@ async function resolveProviderUsageAuthViaPlugin(params: {
   };
 }
 
-type RouterVendorUsageType = "claude" | "codex" | "antigravity" | "kimi" | "xai";
-
-const ROUTER_VENDOR_USAGE_LABELS: Readonly<Record<RouterVendorUsageType, string>> = {
-  claude: "Claude",
-  codex: "ChatGPT",
-  antigravity: "Antigravity",
-  kimi: "Kimi Code",
-  xai: "Grok",
-};
-
-function resolveRouterVendorUsageType(type: string): RouterVendorUsageType | undefined {
-  const normalized = type.trim().toLowerCase();
-  if (normalized === "grok") {
-    return "xai";
+/**
+ * Whether a stored virtual (`via`) account's adapter supports usage reads.
+ * Keyed on `cred.via.adapter` (manifest `providerUsage` or a registered
+ * `VirtualAccountAdapter`), never on whether the upstream provider is a
+ * built-in usage provider — so `google-antigravity:via:cliproxy:a8` reads its
+ * quota meter while direct Mode 2 `google-antigravity:<node>` machine sign-ins
+ * stay unchanged.
+ */
+export function isMeteredVirtualAccountCredential(
+  cred: AuthProfileCredential | undefined,
+  opts?: { config?: PlayerOneConfig; env?: NodeJS.ProcessEnv },
+): cred is AuthProfileCredential & VirtualAccountFields {
+  if (!isVirtualAccountCredential(cred)) {
+    return false;
   }
-  if (normalized === "kimi-ai" || normalized === "kimi-code" || normalized === "kimi-coding") {
-    return "kimi";
+  const adapterId = cred.via.adapter.trim();
+  if (!adapterId) {
+    return false;
   }
-  if (
-    normalized === "claude" ||
-    normalized === "codex" ||
-    normalized === "antigravity" ||
-    normalized === "kimi" ||
-    normalized === "xai"
-  ) {
-    return normalized;
-  }
-  return undefined;
+  return resolveUsageProviderId(adapterId, opts) !== undefined || getVirtualAccountAdapter(adapterId) !== undefined;
 }
 
 /**
- * A router whose usage only its management API reports (CLIProxyAPI): the management key the router panel linked on
- * the provider's row, never the chat client key in the auth store (no client-key route reports usage). Nothing when
- * the router has no linked key, so it shows no usage tile; an account that explains itself when the key can't be read.
- * The key goes only to the bundled owner's usage fetch (`resolveRouterManagementUsageOwner`).
- *
- * Beside the router's unscoped credentials read, each derived Claude, Codex, Antigravity, Kimi, or Grok/xAI sign-in
- * account (`cliproxy:aN`) joins the orchestrator as its own per-profile account so its windows, 10-minute cadence,
- * 429 backoff, Signed out, Blocked and stale marking flow through the exact same usage path as a direct account.
+ * Build a single `ProviderAuth` for one stored virtual account (`credential.via`) so both the full
+ * usage sweep and per-account cooldown meter checks share one credential-resolution path.
  */
-async function resolveRouterManagementUsageAuths(params: {
-  state: UsageAuthState;
-  provider: UsageProviderId;
-  skipScopedKeys?: ReadonlySet<string>;
-}): Promise<ProviderAuth[]> {
-  const pluginId = resolveRouterManagementUsageOwner({
-    provider: params.provider,
-    config: params.state.cfg,
-    env: params.state.env,
-  });
-  if (!pluginId) {
-    return [];
+export async function resolveVirtualAccountUsageAuthForProfile(params: {
+  store: AuthStore;
+  profileId: string;
+  resolveManagementKey?: (connectionProviderId: string) => Promise<RouterManagementUsageKey>;
+}): Promise<ProviderAuth | null> {
+  const cred = params.store.profiles?.[params.profileId];
+  if (!isVirtualAccountCredential(cred)) {
+    return null;
   }
-  const key = await resolveRouterManagementUsageKey(params.provider);
+  const upstreamProvider = normalizeProviderId(cred.provider) || cred.provider;
+  const parentProfile = params.store.profiles[cred.via.connectionProfileId];
+  const connectionProviderId = parentProfile?.provider?.trim() || cred.via.adapter;
+  const key = await (params.resolveManagementKey ?? resolveRouterManagementUsageKey)(connectionProviderId);
+  const displayName = authProfileDisplayName(cred);
+  const planLabel = cred.display?.plan;
+  // Keep fallback accountLabel clean without `· via ...` clutter on header tile faces;
+  // `viaLabel` carries the adapter label separately for popup detail.
+  const fallbackLabel = cred.via.prefix;
+  const viaLabel = cred.via.label.trim() || cred.via.adapter;
+  const readSkip = usageReadSkipOf(params.store, params.profileId);
+
   if (key.ok) {
-    const auths: ProviderAuth[] = [
-      {
-        provider: params.provider,
-        token: key.secret,
-        routerManagement: { pluginId, routerRoot: key.routerRoot },
+    return {
+      provider: upstreamProvider,
+      token: key.secret, // secret-scan-ok: parent router management key (never the router client key)
+      profileId: params.profileId,
+      ...(displayName ? { displayName } : {}),
+      viaLabel,
+      account: {
+        // Never copy operator email/orgName here (#706 keeps emails operator-only at usage.status).
+        name: fallbackLabel,
+        ...(planLabel ? { plan: planLabel } : {}),
       },
-    ];
-    const view = getRouterManagementView(params.provider);
-    if (view) {
-      const viewByRef = new Map(view.accounts.map((account) => [account.ref, account]));
-      const derived = deriveRouterAccounts(params.provider, view, {
-        storedProfiles: params.state.store.profiles,
-      });
-      for (const account of derived) {
-        if (params.skipScopedKeys?.has(`${params.provider}\u0000${account.profileId}`)) {
-          continue;
-        }
-        const meta = viewByRef.get(account.ref);
-        const vendorType = resolveRouterVendorUsageType(account.type);
-        if (!meta?.signIn || account.disabledInRouter || meta.disabled || !vendorType) {
-          continue;
-        }
-        const storedCred = params.state.store.profiles[account.profileId];
-        const displayName = storedCred ? authProfileDisplayName(storedCred) : undefined;
-        const planLabel = ROUTER_VENDOR_USAGE_LABELS[vendorType];
-        auths.push({
-          provider: params.provider,
-          token: key.secret,
-          profileId: account.profileId,
-          ...(displayName ? { displayName } : {}),
-          account: {
-            // Plan and prefix, never the router's email label (#706 keeps emails operator-only).
-            name: `${planLabel} ${account.prefix}`,
-            planLabel,
-          },
-          routerManagement: {
-            pluginId,
-            routerRoot: key.routerRoot,
-            account: {
-              ref: account.ref,
-              type: vendorType,
-              prefix: account.prefix,
-              ...(account.plan ? { plan: account.plan } : {}),
-            },
-          },
-        });
-      }
-    }
-    return auths;
+      credentialType: cred.accountKind === "api" ? "api_key" : "oauth",
+      virtualAccount: {
+        via: cred.via,
+        connectionProviderId,
+        baseUrl: key.routerRoot,
+        routerRoot: key.routerRoot,
+        upstreamProvider: cred.provider,
+        accountKind: cred.accountKind,
+        ...(planLabel ? { planHint: planLabel } : {}),
+      },
+      ...(readSkip ? { readSkip } : {}),
+    };
   }
-  if (!key.linked) {
-    return [];
-  }
-  return [
-    {
-      provider: params.provider,
+  if (key.linked) {
+    return {
+      provider: upstreamProvider,
       token: "",
+      profileId: params.profileId,
+      ...(displayName ? { displayName } : {}),
+      viaLabel,
+      account: {
+        name: fallbackLabel,
+        ...(planLabel ? { plan: planLabel } : {}),
+      },
+      credentialType: cred.accountKind === "api" ? "api_key" : "oauth",
       resolutionIssue: {
         reason: "auth",
         severity: "warning",
@@ -547,8 +578,9 @@ async function resolveRouterManagementUsageAuths(params: {
         detail: "Management key unavailable",
         attention: true,
       },
-    },
-  ];
+    };
+  }
+  return null;
 }
 
 /**
@@ -569,6 +601,20 @@ async function resolveApiKeyProfileAuths(params: {
       !isDirectApiKeyOrTokenCredential(profileId, cred) ||
       params.skipScopedKeys?.has(`${params.provider}\u0000${profileId}`)
     ) {
+      continue;
+    }
+    const readSkip = usageReadSkipOf(params.state.store, profileId);
+    if (readSkip) {
+      // Not read, so its key is not resolved either (Use in Arc 03 row 5).
+      const skippedName = authProfileDisplayName(cred);
+      auths.push({
+        provider: params.provider,
+        token: "",
+        profileId,
+        ...(skippedName ? { displayName: skippedName } : {}),
+        credentialType: "api_key",
+        readSkip,
+      });
       continue;
     }
     const auth = await resolveProviderUsageAuthViaPlugin({
@@ -688,59 +734,13 @@ async function resolveVirtualAccountUsageAuths(params: {
     }
     params.seenProfileIds.add(profileId);
 
-    const key = await resolveManagementKey(connectionProviderId);
-    const displayName = authProfileDisplayName(cred);
-    const planLabel = cred.display?.plan;
-    const accountLabel = displayName
-      ? `${displayName} · via ${cred.via.label}`
-      : `${cred.via.prefix} · via ${cred.via.label}`;
-
-    if (key.ok) {
-      auths.push({
-        provider: scopedProvider,
-        token: key.secret, // secret-scan-ok: parent router management key (never the router client key)
-        profileId,
-        ...(displayName ? { displayName } : {}),
-        account: {
-          // Never copy operator email/orgName here (#706 keeps emails operator-only at usage.status).
-          name: accountLabel,
-          ...(planLabel ? { plan: planLabel } : {}),
-        },
-        credentialType: cred.accountKind === "api" ? "api_key" : "oauth",
-        virtualAccount: {
-          via: cred.via,
-          connectionProviderId,
-          baseUrl: key.routerRoot,
-          routerRoot: key.routerRoot,
-          upstreamProvider: cred.provider,
-          accountKind: cred.accountKind,
-          ...(planLabel ? { planHint: planLabel } : {}),
-        },
-      });
-      continue;
-    }
-    if (key.linked) {
-      auths.push({
-        provider: scopedProvider,
-        token: "",
-        profileId,
-        ...(displayName ? { displayName } : {}),
-        account: {
-          name: accountLabel,
-          ...(planLabel ? { plan: planLabel } : {}),
-        },
-        credentialType: cred.accountKind === "api" ? "api_key" : "oauth",
-        resolutionIssue: {
-          reason: "auth",
-          severity: "warning",
-          title: "Management key unavailable",
-          message: `The router's management key can't be read: ${key.message}`,
-          action: "retry",
-          actionLabel: "Retry",
-          detail: "Management key unavailable",
-          attention: true,
-        },
-      });
+    const auth = await resolveVirtualAccountUsageAuthForProfile({
+      store: params.state.store,
+      profileId,
+      resolveManagementKey,
+    });
+    if (auth) {
+      auths.push(auth);
     }
   }
 
@@ -802,12 +802,8 @@ async function resolveProviderAuthsForState(params: {
       continue;
     }
     if (usageMeta?.authMode === "router-management") {
-      const routerAuths = await resolveRouterManagementUsageAuths({
-        state: params.state,
-        provider,
-        skipScopedKeys: params.skipScopedKeys,
-      });
-      auths.push(...routerAuths);
+      // Every virtual account behind a router uses its own per-profile usage entry via
+      // `adapter.fetchAccountUsage`; there is no unscoped `router-accounts` tile anymore.
       auths.push(
         ...(await resolveVirtualAccountUsageAuths({
           state: params.state,
@@ -839,12 +835,36 @@ async function resolveProviderAuthsForState(params: {
       );
       continue;
     }
-    const pluginAuth = await resolveProviderUsageAuthViaPlugin({
-      state: params.state,
-      provider,
-    });
-    if (pluginAuth) {
-      auths.push(pluginAuth);
+    // Skip cold-loading bundled/operator plugins whose manifests explicitly own
+    // `provider` without declaring `providerUsage` (e.g. `google-antigravity`
+    // machine sign-ins paired with `:via:` virtual accounts), while still
+    // consulting non-bundled/custom/unregistered providers that supply a
+    // runtime `resolveUsageAuth` hook.
+    const owningPluginIds = usageMeta
+      ? undefined
+      : resolveOwningPluginIdsForProvider({
+          provider,
+          config: params.state.cfg,
+          env: params.state.env,
+        });
+    const shouldQueryPluginUsageAuth =
+      Boolean(usageMeta) ||
+      !owningPluginIds ||
+      Boolean(
+        resolveProviderUsagePluginScope({
+          provider,
+          config: params.state.cfg,
+          env: params.state.env,
+        })?.pluginIds.length,
+      );
+    if (shouldQueryPluginUsageAuth) {
+      const pluginAuth = await resolveProviderUsageAuthViaPlugin({
+        state: params.state,
+        provider,
+      });
+      if (pluginAuth) {
+        auths.push(pluginAuth);
+      }
     }
     auths.push(
       ...(await resolveVirtualAccountUsageAuths({
@@ -858,7 +878,7 @@ async function resolveProviderAuthsForState(params: {
     );
   }
 
-  return auths;
+  return auths.map((auth) => withReadSkip(params.state.store, auth));
 }
 
 export async function resolveProviderAuths(params: {

@@ -27,6 +27,7 @@
 
 import type { AccountKind } from "./account-kind.js";
 import { type AccountPlace, resolveAccountRoutability } from "./account-routability.js";
+import { type AccountUseRefusalReason, accountUseRefusalSentence } from "./account-use.js";
 import {
   type AccountAvailability,
   type AgentDisable,
@@ -57,11 +58,26 @@ export type AvailabilityQuery = {
   modelRef: AvailabilityModelRef;
   /** Optional: evaluate one account, or all eligible accounts in the active pool. */
   profileId?: string;
+  /** Optional: restrict evaluation strictly to a payer-affinity set of profile IDs. */
+  allowedProfileIds?: readonly string[];
   /** Active pool id (defaults to `"default"`). */
   poolId?: string;
   caller: AvailabilityCaller;
+  /**
+   * What the turn asking is (Use in Arc, T-1206): `unattended` when nobody is watching it (a scheduled job, a flow, a
+   * timer, a job's children), `outside` when the work came from outside (a contact, a caller, a peer, a public agent).
+   * An account whose "Unattended work" or "Other people's use" switch is off answers `not_for_unattended` or
+   * `not_for_others` for such a turn only. Absent: neither.
+   */
+  context?: AvailabilityContext;
   now?: number;
 };
+
+/** The turn facts the account-use switches read (`AvailabilityQuery.context`). */
+export type AvailabilityContext = { unattended?: boolean; outside?: boolean };
+
+/** The verdict reasons an account's use switches give (`AvailabilityAccountInput.useRefusal`). */
+export type AccountUseRefusal = AccountUseRefusalReason;
 
 export const AVAILABILITY_REASON_CODES = [
   "ready",
@@ -79,7 +95,11 @@ export const AVAILABILITY_REASON_CODES = [
   "cooldown_account",
   "connection_unreachable",
   "auth_expired",
+  "extension_not_installed",
   "not_connected",
+  "not_used_in_arc",
+  "not_for_unattended",
+  "not_for_others",
 ] as const;
 
 export type AvailabilityReasonCode = (typeof AVAILABILITY_REASON_CODES)[number];
@@ -131,12 +151,24 @@ export type AvailabilityAccountInput = {
   operatorDisable?: OperatorDisable;
   agentDisable?: AgentDisable;
   credentialExpiresAt?: number;
+  /**
+   * What the account's use switches refuse for this query (canon `account-use.ts`; decided by
+   * `agents/auth-profiles/account-use.ts` `accountUseRefusal`, the one decider, from the query's `context`):
+   * `not_used_in_arc` for every caller, kind and pool, checked before every other account reason. Absent: none.
+   */
+  useRefusal?: AccountUseRefusal;
+  /** The account's name as the operator sees it, for the sentence that names it. */
+  accountName?: string;
   /** Active per-account, per-model cooldown expiry (`ProfileUsageStats.modelCooldowns[modelId].until`). */
   modelCooldownUntil?: number;
   /** Resolved account place for `accountUseOf(kind)` (`"routable" | "not_routable" | undefined`). */
   accountPlace?: AccountPlace;
   /** True when the account can bill and is currently held for operator billing consent (`stepOpenAt` or missing `yes`). */
   billingHold?: boolean;
+  /** False when the required provider extension, connection-mode attachment, or virtual-account adapter is not installed. Defaults to true when omitted. */
+  extensionInstalled?: boolean;
+  /** Optional plain-word hint naming the missing extension or adapter layer for `extension_not_installed`. */
+  extensionHint?: string;
   accountKind: AccountKind | undefined;
   keyless?: boolean;
   chargedApart?: boolean;
@@ -161,6 +193,8 @@ export type AvailabilityEvaluationInput = {
 
 type EvaluatedAccount = AvailabilityAccountVerdict & {
   billingPhrase: BillingPhrase;
+  extensionHint?: string;
+  accountName?: string;
 };
 
 const EMPTY_SET: ReadonlySet<string> = new Set();
@@ -175,6 +209,11 @@ function isAuthFailureReason(reason: string | undefined): boolean {
   }
   if (reason === "auth" || reason === "auth_permanent" || reason === "session_expired") {
     return true;
+  }
+  // A vendor suspension shares auth_permanent's policy row but is no sign-in fault:
+  // calling it "expired, reconnect" is the very message it exists to replace.
+  if (reason === "suspended") {
+    return false;
   }
   const policy = Object.hasOwn(REASON_POLICY, reason) ? REASON_POLICY[reason as FailoverReason] : undefined;
   return policy?.persistentProviderSkip === true && reason !== "no_usable_account";
@@ -195,11 +234,32 @@ function evaluateSingleAccount(
   input: AvailabilityEvaluationInput,
 ): EvaluatedAccount {
   const { billingPhrase, canBill } = deriveAccountBilling(account);
-  const base = { profileId: account.profileId, canBill, billingPhrase };
+  const base = {
+    profileId: account.profileId,
+    canBill,
+    billingPhrase,
+    ...(account.accountName ? { accountName: account.accountName } : {}),
+  };
   const now = input.now;
+
+  // Step 0 (the account's use switches, T-1206): "Use in Arc" off is the operator's last word on the account, before
+  // every other reason, for every caller, kind and pool; the unattended and others switches only for such a turn.
+  if (account.useRefusal) {
+    return { ...base, status: account.useRefusal };
+  }
 
   if (!account.inPool) {
     return { ...base, status: "not_in_pool" };
+  }
+  // Step 1 (extension & adapter presence): an unmounted provider extension,
+  // subscription attachment, or VirtualAccountAdapter fails closed before any
+  // credential, disable, or cooldown check across every pool (D-1205).
+  if (account.extensionInstalled === false) {
+    return {
+      ...base,
+      status: "extension_not_installed",
+      ...(account.extensionHint ? { extensionHint: account.extensionHint } : {}),
+    };
   }
   if (account.credentialState === "missing") {
     return { ...base, status: "not_connected" };
@@ -326,21 +386,29 @@ function pickPrimaryUnready(evaluated: readonly EvaluatedAccount[]): EvaluatedAc
   }
   return (
     firstOf(["auth_expired"]) ??
+    firstOf(["not_used_in_arc"]) ??
+    firstOf(["not_for_unattended"]) ??
+    firstOf(["not_for_others"]) ??
     firstOf(["disabled_account"]) ??
     firstOf(["disabled_upstream"]) ??
     firstOf(["model_not_served_by_account"]) ??
+    firstOf(["extension_not_installed"]) ??
     firstOf(["not_in_pool"]) ??
     firstOf(["not_connected"])
   );
 }
 
-/** Human-readable truthful explanation for any of the 16 reason codes. Never mentions billing unless `billing_hold`. */
+/** Human-readable truthful explanation for any of the 20 reason codes. Never mentions billing unless `billing_hold`. */
 export function formatAvailabilityExplanation(params: {
   reason: AvailabilityReasonCode;
   kind: RoutingKind;
   provider: string;
   modelLabel: string;
   poolName: string;
+  billingPhrase?: BillingPhrase;
+  extensionHint?: string;
+  /** The account a use switch names; "This account" when unknown. */
+  accountName?: string;
 }): string {
   const kindLabel = ROUTING_KIND_LABELS[params.kind];
   switch (params.reason) {
@@ -365,7 +433,9 @@ export function formatAvailabilityExplanation(params: {
     case "model_not_served_by_account":
       return `No account in ${params.poolName} serves ${params.modelLabel} for ${kindLabel}.`;
     case "billing_hold":
-      return `${params.modelLabel} can bill per use and needs your approval before automatic use for ${kindLabel}.`;
+      return params.billingPhrase === "plan_can_cost_extra"
+        ? `${params.modelLabel} is on a plan that can cost extra and needs your approval before automatic use for ${kindLabel}.`
+        : `${params.modelLabel} can bill per use and needs your approval before automatic use for ${kindLabel}.`;
     case "cooldown_account_model":
       return `${params.modelLabel} is temporarily cooling on its accounts.`;
     case "cooldown_account":
@@ -374,8 +444,16 @@ export function formatAvailabilityExplanation(params: {
       return `The router connection for ${params.modelLabel} is temporarily unreachable.`;
     case "auth_expired":
       return `Sign-in for ${params.modelLabel} has expired and needs to be reconnected.`;
+    case "extension_not_installed":
+      return params.extensionHint
+        ? `${params.modelLabel} is unavailable because ${params.extensionHint}.`
+        : `The extension required for ${params.modelLabel} (${params.provider}) is not installed.`;
     case "not_connected":
       return `No account is connected for ${params.provider}.`;
+    case "not_used_in_arc":
+    case "not_for_unattended":
+    case "not_for_others":
+      return accountUseRefusalSentence(params.reason, params.accountName);
   }
 }
 
@@ -532,6 +610,9 @@ export function decideAvailabilityVerdict(input: AvailabilityEvaluationInput): A
       provider,
       modelLabel,
       poolName,
+      billingPhrase: primary.billingPhrase,
+      ...(primary.extensionHint ? { extensionHint: primary.extensionHint } : {}),
+      ...(primary.accountName ? { accountName: primary.accountName } : {}),
     }),
     ...(retryAt !== undefined ? { retryAt } : {}),
     readyProfiles,

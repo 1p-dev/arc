@@ -1,7 +1,8 @@
 import { defineSingleProviderPluginEntry } from "player-one/plugin-sdk/provider-entry";
-import { createKilocodeWrapper, isProxyReasoningUnsupported } from "player-one/plugin-sdk/provider-stream";
+import { isProxyReasoningUnsupported } from "player-one/plugin-sdk/provider-stream";
 import { applyKilocodeConfig, KILOCODE_DEFAULT_MODEL_REF } from "./onboard.js";
 import { buildKilocodeProviderWithDiscovery } from "./provider-catalog.js";
+import { createKilocodeWrapper } from "./stream.js";
 
 const PROVIDER_ID = "kilocode";
 

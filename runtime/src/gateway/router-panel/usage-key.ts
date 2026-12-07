@@ -4,7 +4,7 @@
  * CLIProxyAPI reports the accounts behind it only on its management API; its chat client key has no usage route. So a
  * `"router-management"` usage read takes the management key the router panel linked on the provider's row, read here
  * on the server, with that row's own root. The callers (`infra/provider-usage.auth.ts` for the usage read,
- * `agents/providers/router-management-read.ts` for the declaration read, B-2) hand both to the bundled owner's own hook
+ * `agents/auth-profiles/adapter-sync.ts` and `adapter-naming.ts` for virtual-account adapter reads/writes, hand both to the bundled owner's own hook
  * and nowhere else.
  */
 

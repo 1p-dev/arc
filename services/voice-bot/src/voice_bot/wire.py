@@ -67,6 +67,11 @@ CAPABILITY_FAST_VOICE_END_CALL = "fast-voice-end-call-v1"
 CAPABILITY_VOICE_RESUME = "voice-resume-v1"
 VOICE_RESUME_HEADER = "x-player-one-voice-resume"
 VOICE_RESUME_HEARD_HEADER = "x-player-one-voice-resume-heard"
+# On a request that carries a still from the caller's camera (camera.py): the
+# runtime sends it to the model with that turn only and never writes it to the
+# chat, so later turns do not carry it again (runtime
+# sessions/transient-images.ts).
+VOICE_CAMERA_HEADER = "x-player-one-voice-camera"
 # With this one, the runtime offers xAI's realtime voice model on the Realtime
 # list, and this voice-bot runs a realtime call on it
 # (providers.FastVoiceGrokRealtimeLLMService), with the same tools, opening,

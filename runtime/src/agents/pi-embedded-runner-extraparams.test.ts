@@ -1,14 +1,25 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import anthropicSubscriptionPlugin from "../../extensions/anthropic-subscription/index.js";
+import anthropicPlugin from "../../extensions/anthropic/index.js";
+import cliproxyPlugin from "../../extensions/cliproxy/index.js";
+import googleGeminiCliPlugin from "../../extensions/google-gemini-cli/index.js";
+import googlePlugin from "../../extensions/google/index.js";
+import kilocodePlugin from "../../extensions/kilocode/index.js";
+import moonshotPlugin from "../../extensions/moonshot/index.js";
+import ollamaPlugin from "../../extensions/ollama/index.js";
+import openaiCodexPlugin from "../../extensions/openai-codex/index.js";
+import openaiPlugin from "../../extensions/openai/index.js";
+import openrouterPlugin from "../../extensions/openrouter/index.js";
+import xaiSubscriptionPlugin from "../../extensions/xai-subscription/index.js";
+import xaiPlugin from "../../extensions/xai/index.js";
+import zaiPlugin from "../../extensions/zai/index.js";
+import { providersOf, useBundledProviderPlugins } from "../../test/helpers/bundled-provider-plugins.js";
 import { fixtureModel, realCatalogue } from "../../test/helpers/models.js";
+import { normalizeProviderId } from "./model-selection.js";
 import { bindsThinkingToPrefixStopgap } from "./pi-embedded-runner/anthropic-stream-wrappers.js";
 import { __testing as extraParamsTesting } from "./pi-embedded-runner/extra-params.js";
-import {
-  createOpenRouterSystemCacheWrapper,
-  createOpenRouterWrapper,
-  isProxyReasoningUnsupported,
-} from "./pi-embedded-runner/proxy-stream-wrappers.js";
 import type { ProviderCapabilities } from "./provider-capabilities.js";
 import { __testing as providerCapabilitiesTesting } from "./provider-capabilities.js";
 
@@ -45,49 +56,47 @@ if (!anthropicCachedRow) {
 const anthropicCachedModelId = anthropicCachedRow.id;
 const anthropicCatalogueParams = anthropicCachedRow.params as Record<string, unknown>;
 
+const bundledPlugins = [
+  anthropicPlugin,
+  anthropicSubscriptionPlugin,
+  cliproxyPlugin,
+  openaiPlugin,
+  openaiCodexPlugin,
+  googlePlugin,
+  googleGeminiCliPlugin,
+  xaiPlugin,
+  xaiSubscriptionPlugin,
+  zaiPlugin,
+  moonshotPlugin,
+  openrouterPlugin,
+  kilocodePlugin,
+  ollamaPlugin,
+];
+
+vi.mock("../plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../plugins/providers.runtime.js")>(),
+  ),
+);
+useBundledProviderPlugins(bundledPlugins);
+
+const bundledProviders = providersOf(...bundledPlugins);
+
+function findBundledProvider(provider: string) {
+  const normalized = normalizeProviderId(provider);
+  return bundledProviders.find(
+    (entry) =>
+      normalizeProviderId(entry.id) === normalized ||
+      (entry.aliases ?? []).some((alias) => normalizeProviderId(alias) === normalized),
+  );
+}
+
 beforeEach(() => {
   extraParamsTesting.setProviderRuntimeDepsForTest({
-    prepareProviderExtraParams: (params) => {
-      if (params.provider !== "openai-codex") {
-        return undefined;
-      }
-      const transport = params.context.extraParams?.transport;
-      if (transport === "auto" || transport === "sse" || transport === "websocket") {
-        return params.context.extraParams;
-      }
-      return {
-        ...params.context.extraParams,
-        transport: "auto",
-      };
-    },
-    wrapProviderStreamFn: (params) => {
-      if (params.provider !== "openrouter") {
-        return params.context.streamFn;
-      }
-
-      const providerRouting =
-        params.context.extraParams?.provider != null && typeof params.context.extraParams.provider === "object"
-          ? (params.context.extraParams.provider as Record<string, unknown>)
-          : undefined;
-      let streamFn = params.context.streamFn;
-      if (providerRouting) {
-        const underlying = streamFn;
-        streamFn = (model, context, options) =>
-          (underlying as StreamFn)(
-            {
-              ...model,
-              compat: { ...model.compat, openRouterRouting: providerRouting },
-            },
-            context,
-            options,
-          );
-      }
-
-      const skipReasoningInjection =
-        params.context.modelId === "auto" || isProxyReasoningUnsupported(params.context.modelId);
-      const thinkingLevel = skipReasoningInjection ? undefined : params.context.thinkingLevel;
-      return createOpenRouterSystemCacheWrapper(createOpenRouterWrapper(streamFn, thinkingLevel));
-    },
+    prepareProviderExtraParams: (params) =>
+      findBundledProvider(params.provider)?.prepareExtraParams?.(params.context) ?? undefined,
+    wrapProviderStreamFn: (params) => findBundledProvider(params.provider)?.wrapStreamFn?.(params.context) ?? undefined,
+    resolveProviderMessagesForward: (params) => findBundledProvider(params.provider)?.messagesForward,
   });
   providerCapabilitiesTesting.setResolveProviderCapabilitiesWithPluginForTest(
     resolveProviderCapabilitiesWithPluginMock,

@@ -9,6 +9,7 @@ import {
   writeAccountPool,
 } from "../../agents/routing/pools-store.js";
 import { closeRoutingStore } from "../../agents/routing/store.js";
+import { setProviderExtensionInstalledResolver } from "../../canon/provider-extension-installed.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { createProject, getProject } from "../../projects/store.js";
 import { poolsHandlers } from "./pools.js";
@@ -83,6 +84,7 @@ describe("pools.* RPC handlers", () => {
   });
 
   afterEach(() => {
+    setProviderExtensionInstalledResolver(undefined);
     closeRoutingStore();
     closePlayerOneDb();
     setPlayerOneDbPathForTests(null);
@@ -115,6 +117,24 @@ describe("pools.* RPC handlers", () => {
       readyCount: 1,
     });
     expect(pools[0]?.accountOrder).not.toContain("google-antigravity:pc-1");
+  });
+
+  it("leaves an account whose extension is not installed out of readyCount but keeps it in accountCount", async () => {
+    // The Claude subscription attachment is unmounted: its API-key mode stays, its sign-in mode is gone.
+    setProviderExtensionInstalledResolver((provider, credType) =>
+      provider === "anthropic" ? credType === undefined || credType === "api_key" : true,
+    );
+    const res = await invoke("pools.list");
+    expect(res.ok).toBe(true);
+    const pools = res.payload?.pools as Array<{ accountCount: number; readyCount: number; accountOrder: string[] }>;
+    expect(pools[0]?.accountOrder).toContain("anthropic:sub");
+    // `openai:api` is switched off by the operator, so the Claude sign-in was the one ready account.
+    expect(pools[0]).toMatchObject({ accountCount: 2, readyCount: 0 });
+
+    setProviderExtensionInstalledResolver(() => true);
+    const remounted = await invoke("pools.list");
+    const remountedPools = remounted.payload?.pools as Array<{ readyCount: number }> | undefined;
+    expect(remountedPools?.[0]?.readyCount).toBe(1);
   });
 
   it("auto-generates Pool #2, Pool #3 names when blank/omitted and persists strategy + disabledKinds", async () => {

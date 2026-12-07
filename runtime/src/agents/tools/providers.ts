@@ -21,6 +21,7 @@ import { ACCOUNT_USE_KINDS, isRoutingKind, ROUTING_KIND_LABELS, type RoutingKind
 import { JUDGEMENT_APIS } from "../../catalog/catalogue-format.js";
 import { curatedProviderBillingFacts } from "../../catalog/curated-models.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
+import { issueSharedRouterClearApproval } from "../../gateway/server-methods/shared-router-clear-approval.js";
 import {
   DECISIONS_API_META_KEY,
   DECISIONS_ENDPOINT_TYPE,
@@ -39,12 +40,14 @@ import { liveRetargetStores } from "../providers/retarget/stores.js";
 import { readAccountUsage } from "./account-usage-load.js";
 import { modelRoutingKey, type RoutingUnavailableModel } from "./model-routing-status.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
+import { raiseTakeOnApprovalCard, TAKE_ON_CARD_BUSY } from "./policy/take-on-card.js";
+import { executeAccountUse } from "./providers-account-use.js";
 import { executeAgentUse } from "./providers-agent-use.js";
 import { executeConnectRouter } from "./providers-connect-router.js";
 import { executeDisconnect } from "./providers-disconnect.js";
 import { connectWithKeyLinkConfirm, KeyLinkAnswer, type KeyLinkToolContext } from "./providers-key-link.js";
 import { withMachineSignInLine } from "./providers-machine-sign-in.js";
-import { executeNameRouterAccounts } from "./providers-name-router-accounts.js";
+import { executeNameAdapterAccounts as executeNameRouterAccounts } from "./providers-name-adapter-accounts.js";
 import { executeRetarget } from "./providers-retarget.js";
 import { executeLinkRouterKey } from "./providers-router-key.js";
 import { withoutAccountEmails } from "./providers-sandbox-emails.js";
@@ -381,7 +384,7 @@ export function createProvidersTool(ctx?: {
     name: "providers",
     label: "Connect AI providers (discover models + link a Vault key)",
     description:
-      "Connect and manage AI providers using a native Vault reference (`credentialRef` from a secret form field or `oc_vault` search). Linking reads no secret value; never accept, request, resolve, or forward a raw key or legacy `vault:` token. Existing keys bind only to their own provider's endpoints; custom endpoints need a key captured for them. Load the `models-providers` skill for data-terms consent, Used-for billing rules, and GitHub Copilot sign-in steps. Actions: `list` (default) returns connected providers, accounts, usage windows, failover order, active router issues, skipped models, `usedFor` rows, and `turnedOff` models. `used_for` returns an account's per-kind rows alone (answer what a key is used for from it). `available` lists installed provider types plus custom OpenAI-compatible and Ollama options. `discover` fetches live models from a custom `baseUrl` (`apiType='decisions'` connects a custom decisions server; see `decision-provider-setup`). With `provider: 'player-one-provider'`, `discover` instead checks which Player One AI plans this install has (Player One Cloud only), with or without a `baseUrl`, and never lists that endpoint's models; a plan's model shows as Player One AI. `use_plan` (`planId`) brings Player One AI back on a plan the operator removed (one `discover` lists with `account: 'removed'`); asks to confirm first. `connect` links a Vault key (`provider` for a known provider, `name` and `baseUrl` for custom; distinct `label` adds another account, same `label` replaces its key and keeps places; new accounts hold billing uses). `use_for` enables automatic kinds in chat (raises an approval card for any kind that can bill). `set_order` sets per-provider account failover priority. `set_place` moves one account down to `not_routable` for a kind, or up via `use_for` or the chat notice grant. `disconnect` removes a provider (confirms with counts when still in use, and when it holds Player One AI's plan accounts, since Player One AI may be the only AI). `test` runs a live account check (may cost a fraction of a cent). `cooldowns` and `clear_cooldown` inspect or lift account cooldowns. `sign_in` and `sign_in_status` run GitHub Copilot device sign-in from the operator's chat only. `agent_use` (main or owner only) toggles a sign-in account's \"Let my agents use it\" switch. `retarget` moves references onto another connection (run `dryRun: true` first, then apply with confirm). `link_router_key` links a Vault management key to a CLIProxyAPI router (confirms first). `connect_router` (`baseUrl`, `managementKey` Vault ref, optional `provider` defaulting to `cliproxy`) connects a remote CLIProxyAPI router by minting an endpoint-bound client key in the Vault, adding it to the router, connecting it, and linking the management key without exposing the key (asks to confirm once, naming the management key and host, unless already connected there with that key); that confirm also has Arc name each account behind the router that has no name yet (a1, a2…), which other apps on the router see too. Pass `rotate: true` to replace an existing Arc-minted client key in place on the same router without resetting places or billing. `name_router_accounts` (optional `provider`, default `cliproxy`) names them later, after its own confirm; accounts that already have a name keep it. `set_billing` sets how a router or custom account bills (`flat_rate` and `free` raise an approval card; `pay_per_use` and `not_set` confirm). Safety stop: you can see a `disabled` account on `list` but CANNOT change it (only the operator can switch accounts on or off on Admin → Accounts). Never pick an outside-routing or paying use without operator approval.",
+      "Connect and manage AI providers using a native Vault reference (`credentialRef` from a secret form field or `oc_vault` search). Linking reads no secret value; never accept, request, resolve, or forward a raw key or legacy `vault:` token. Existing keys bind only to their own provider's endpoints; custom endpoints need a key captured for them. Load the `models-providers` skill for data-terms consent, Used-for billing rules, and GitHub Copilot sign-in steps. Actions: `list` (default) returns connected providers, accounts, usage windows, failover order, active router issues, skipped models, `usedFor` rows, and `turnedOff` models. `used_for` returns an account's per-kind rows alone (answer what a key is used for from it). `available` lists installed provider types plus custom OpenAI-compatible and Ollama options. `discover` fetches live models from a custom `baseUrl` (`apiType='decisions'` connects a custom decisions server; see `decision-provider-setup`). With `provider: 'player-one-provider'`, `discover` instead checks which Player One AI plans this install has (Player One Cloud only), with or without a `baseUrl`, and never lists that endpoint's models; a plan's model shows as Player One AI. `use_plan` (`planId`) brings Player One AI back on a plan the operator removed (one `discover` lists with `account: 'removed'`); asks to confirm first. `connect` links a Vault key (`provider` for a known provider, `name` and `baseUrl` for custom; distinct `label` adds another account, same `label` replaces its key and keeps places; new accounts hold billing uses). `use_for` enables automatic kinds in chat (raises an approval card for any kind that can bill). `set_order` sets per-provider account failover priority. `set_place` moves one account down to `not_routable` for a kind, or up via `use_for` or the chat notice grant. `disconnect` removes a provider (confirms with counts when still in use, and when it holds Player One AI's plan accounts, since Player One AI may be the only AI). `test` runs a live account check (may cost a fraction of a cent). `cooldowns` and `clear_cooldown` inspect or lift account cooldowns. `sign_in` and `sign_in_status` run GitHub Copilot device sign-in from the operator's chat only. `agent_use` (main or owner only) toggles a sign-in account's \"Let my agents use it\" switch: turning on asks the operator on a card. `account_use` (`profileId`, `allowed`, `use` arc|unattended|others, arc by default) sets an account's \"Use in Arc\" or other use switch: off at once; turning on asks the operator on a card that shows the provider's terms; an account off in Arc is never used, picked or not. `retarget` moves references onto another connection (run `dryRun: true` first, then apply with confirm). `link_router_key` links a Vault management key to a CLIProxyAPI router (confirms first). `connect_router` (`baseUrl`, `managementKey` Vault ref, optional `provider` defaulting to `cliproxy`) connects a remote CLIProxyAPI router by minting an endpoint-bound client key in the Vault, adding it to the router, connecting it, and linking the management key without exposing the key (asks to confirm once, naming the management key and host, unless already connected there with that key); that confirm also has Arc name each account behind the router that has no name yet (a1, a2…), which other apps on the router see too. Pass `rotate: true` to replace an existing Arc-minted client key in place on the same router without resetting places or billing. `name_router_accounts` (optional `provider`, default `cliproxy`) names them later, after its own confirm; accounts that already have a name keep it. `set_billing` sets how a router or custom account bills (`flat_rate` and `free` raise an approval card; `pay_per_use` and `not_set` confirm). Safety stop: you can see a `disabled` account on `list` but CANNOT change it (only the operator can switch accounts on or off on Admin → Accounts). Never pick an outside-routing or paying use without operator approval.",
     parameters: {
       type: "object",
       properties: {
@@ -403,6 +406,7 @@ export function createProvidersTool(ctx?: {
             "sign_in",
             "sign_in_status",
             "agent_use",
+            "account_use",
             "retarget",
             "link_router_key",
             "connect_router",
@@ -455,7 +459,15 @@ export function createProvidersTool(ctx?: {
           description:
             "set_place / used_for / use_for: the account ('<provider>:<label>', from action=list). clear_cooldown: the exact account to lift, as returned by action=cooldowns (e.g. 'openai-codex:1a2b...'). Clears only that account's cooldown, leaving sibling accounts' backoff intact. test: the account to test, an id from action=list (or a memory account's id). sign_in: a GitHub Copilot account to sign back in ('github-copilot:<label>'); left out, the sign-in adds an account.",
         },
-        allowed: { type: "boolean", description: "agent_use: true lets agents use the account." },
+        allowed: {
+          type: "boolean",
+          description: "agent_use: true lets agents use the account. account_use: true turns the switch on.",
+        },
+        use: {
+          type: "string",
+          enum: ["arc", "agents", "unattended", "others"],
+          description: "account_use: which switch (arc, Use in Arc, when left out).",
+        },
         billing: {
           type: "string",
           enum: ["pay_per_use", "flat_rate", "free", "not_set"],
@@ -1000,11 +1012,19 @@ export function createProvidersTool(ctx?: {
               agentId: typeof ctx?.agentId === "string" ? ctx.agentId : "main",
               operatorDeviceTurn: ctx?.operatorDeviceTurn,
             });
+          case "account_use":
+            return await executeAccountUse(params, {
+              sessionKey: typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "",
+              runId: (typeof ctx?.runId === "string" && ctx.runId) || ctx?.operatorDeviceTurn?.runId || "",
+              agentId: typeof ctx?.agentId === "string" ? ctx.agentId : "main",
+              ...(ctx?.operatorDeviceTurn ? { operatorDeviceTurn: ctx.operatorDeviceTurn } : {}),
+            });
           case "agent_use":
             return await executeAgentUse(params, {
               sessionKey: typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "",
               runId: ctx?.operatorDeviceTurn?.runId ?? "",
               agentId: typeof ctx?.agentId === "string" ? ctx.agentId : "main",
+              ...(ctx?.operatorDeviceTurn ? { operatorDeviceTurn: ctx.operatorDeviceTurn } : {}),
             });
           case "retarget":
             return await executeRetarget(
@@ -1163,7 +1183,7 @@ export function createProvidersTool(ctx?: {
             });
             return ok({
               cooldowns,
-              note: "Accounts currently on cooldown (over their usage limit, or rate-limited too often). The router routes around them until each `until` passes; lift one early with action=clear_cooldown + that row's profileId.",
+              note: "Active cooldowns: `scope=account` means routing is skipping the whole account until `until`; `scope=model` means only the listed `models` are cooling on that account while its other models remain routable. Lift one early with action=clear_cooldown + that row's profileId.",
             });
           }
           case "clear_cooldown": {
@@ -1185,17 +1205,85 @@ export function createProvidersTool(ctx?: {
                 `'${providerId}' looks like an account id, not a provider id. Pass it as profileId to lift that one account; \`provider\` takes a bare provider id and lifts every account of it.`,
               );
             }
-            if (profileId) {
-              await withLoopbackGateway(async (client) => client.request("cooldowns.clear", { profileId }));
-              return ok({
-                profileId,
-                note: "Cooldown lifted for that account only. The router will route to it again; it re-cools automatically if it is still over its limit.",
-              });
+            // Never trust or forward an agent-supplied `confirmSharedRouter` boolean over loopback:
+            // remote/shared router cooldown resets require a real operator approval card redeemed
+            // via a scoped, server-verified one-shot token.
+            type CooldownClearHold = {
+              profileId: string;
+              routerStillHolding: boolean;
+              retryAt?: number;
+              note?: string;
+              requiresConfirm?: boolean;
+              upstreamNotChecked?: boolean;
+            };
+            type CooldownClearResponse = {
+              ok?: boolean;
+              cleared?: string[];
+              routerHolds?: CooldownClearHold[];
+            };
+            const baseClearPayload = profileId ? { profileId } : { provider: providerId };
+            let cleared = await withLoopbackGateway(async (client) =>
+              client.request<CooldownClearResponse>("cooldowns.clear", baseClearPayload),
+            );
+            let routerHolds = Array.isArray(cleared?.routerHolds) ? cleared.routerHolds : [];
+            const confirmProfileIds = routerHolds
+              .filter((hold) => hold.requiresConfirm === true)
+              .map((hold) => hold.profileId);
+            let approvalOutcome: "yes" | "no" | "expired" | "busy" | "unavailable" | undefined;
+            if (confirmProfileIds.length > 0) {
+              const sessionKey = typeof ctx?.sessionKey === "string" ? ctx.sessionKey.trim() : "";
+              if (!sessionKey) {
+                approvalOutcome = "unavailable";
+              } else {
+                const accountList = confirmProfileIds.join(", ");
+                approvalOutcome = await raiseTakeOnApprovalCard({
+                  line: `Clear cooldown on upstream router for ${accountList} (briefly disables and re-enables the account on the router)?`,
+                  turn: ctx?.operatorDeviceTurn ?? { sessionKey, ...(requestedBy ? { agentId: requestedBy } : {}) },
+                  ...(requestedBy ? { agentId: requestedBy } : {}),
+                });
+                if (approvalOutcome === "yes") {
+                  const { token } = issueSharedRouterClearApproval({ profileIds: confirmProfileIds });
+                  cleared = await withLoopbackGateway(async (client) =>
+                    client.request<CooldownClearResponse>("cooldowns.clear", {
+                      ...baseClearPayload,
+                      sharedRouterApprovalToken: token,
+                    }),
+                  );
+                  routerHolds = Array.isArray(cleared?.routerHolds) ? cleared.routerHolds : [];
+                }
+              }
             }
-            await withLoopbackGateway(async (client) => client.request("cooldowns.clear", { provider: providerId }));
+            const stillHolding = routerHolds.some((hold) => hold.routerStillHolding === true);
+            const stillNeedsConfirm = routerHolds.some((hold) => hold.requiresConfirm === true);
+            const upstreamNotChecked = routerHolds.some((hold) => hold.upstreamNotChecked === true);
+            const scopeWords = profileId ? "that account" : "every account of that provider";
+            let note: string;
+            if (stillNeedsConfirm) {
+              if (approvalOutcome === "busy") {
+                note = `Arc cleared its own cooldowns for ${scopeWords}, but its upstream router still holds it. ${TAKE_ON_CARD_BUSY}`;
+              } else if (approvalOutcome === "no") {
+                note = `Arc cleared its own cooldowns for ${scopeWords}, but the operator declined resetting the upstream router hold (see routerHolds).`;
+              } else if (approvalOutcome === "expired") {
+                note = `Arc cleared its own cooldowns for ${scopeWords}, but the operator approval card for resetting the upstream router hold expired (see routerHolds).`;
+              } else {
+                note = `Arc cleared its own cooldowns for ${scopeWords}, but resetting the upstream router hold requires direct operator approval (use Admin -> Accounts or retry from an operator chat).`;
+              }
+            } else if (stillHolding) {
+              note = `Arc cleared its own cooldowns for ${scopeWords}, but the upstream router is still holding it (see routerHolds).`;
+            } else if (upstreamNotChecked) {
+              note = `Arc cleared its own cooldowns for ${scopeWords}, but the upstream router adapter has no cooldown-clear hook so upstream router state was not checked (see routerHolds).`;
+            } else if (profileId) {
+              note =
+                "Cooldown lifted for that account only. The router will route to it again; it re-cools automatically if it is still over its limit.";
+            } else {
+              note =
+                "Cooldown lifted for EVERY account of that provider. Each re-cools automatically if it is still over its limit; to lift a single account next time, pass profileId from action=cooldowns.";
+            }
             return ok({
-              provider: providerId,
-              note: "Cooldown lifted for EVERY account of that provider. Each re-cools automatically if it is still over its limit; to lift a single account next time, pass profileId from action=cooldowns.",
+              ...(profileId ? { profileId } : { provider: providerId }),
+              ...(routerHolds.length > 0 ? { routerHolds } : {}),
+              ...(approvalOutcome && approvalOutcome !== "yes" ? { approvalRequired: true, approvalOutcome } : {}),
+              note,
             });
           }
           case "test": {

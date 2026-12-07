@@ -12,6 +12,8 @@ import {
   type ProviderAccountIssue,
   type ProviderUsageWindow,
 } from "@/gateway/providerUsage";
+import { isAccountNotUsedInArc } from "@/lib/accountUse";
+import { isModelScopedCooldown } from "@/lib/cooldown-copy";
 import {
   formatRemaining,
   formatTokenCount,
@@ -42,7 +44,9 @@ export type HeaderTileState =
   /** A subscription whose usage has not been read yet. */
   | { kind: "waiting" }
   /** A sign-in held on a computer, whose provider shares no usage reading: its plan, when a session named one. */
-  | { kind: "unshared"; plan?: string };
+  | { kind: "unshared"; plan?: string }
+  /** Account has Use in Arc switched off: usage is not read. */
+  | { kind: "not-used-in-arc" };
 
 /** The providers counted from the local session index rather than a provider's own limits: those with no usage reader. */
 function isTokenChip(chip: HeaderChip): boolean {
@@ -87,10 +91,15 @@ export function headerChipTileState(
   cooled: ProviderAccountCooldown | null,
   healthIssue: ProviderAccountIssue | null = null,
 ): HeaderTileState {
+  if (isAccountNotUsedInArc(chip.account?.uses)) {
+    return { kind: "not-used-in-arc" };
+  }
   const alert = resolveHeaderProviderAlert(chip, cooled, healthIssue);
   if (alert?.kind === "issue") return { kind: "problem", title: alert.issue.title };
   if (alert?.kind === "error") return alert.error === "Signed out" ? { kind: "signed-out" } : { kind: "problem", title: "Error" };
-  if (alert?.kind === "cooldown") return { kind: "paused", until: alert.cooldown.until };
+  if (alert?.kind === "cooldown" && !isModelScopedCooldown(alert.cooldown)) {
+    return { kind: "paused", until: alert.cooldown.until };
+  }
 
   if (isTokenChip(chip)) {
     const count = chip.tokenUsage?.day.totalTokens ?? 0;
@@ -98,7 +107,7 @@ export function headerChipTileState(
   }
   const provider = chip.provider;
   if (!provider) {
-    return chip.account || chip.routerAccount || chip.usageKind ? { kind: "waiting" } : { kind: "idle" };
+    return chip.account || chip.viaLabel || chip.usageKind ? { kind: "waiting" } : { kind: "idle" };
   }
   const window = mostUsedWindowOf(provider.windows ?? []);
   if (window) {
@@ -110,13 +119,16 @@ export function headerChipTileState(
     }
     return window.percent === 0 ? { kind: "idle" } : { kind: "meter", percent: window.percent, label: window.label };
   }
+  if (provider.limitsReached === true) {
+    return { kind: "blocked", label: "Usage" };
+  }
   if (provider.signIn) return provider.plan ? { kind: "unshared", plan: provider.plan } : { kind: "unshared" };
   if (provider.balance) return { kind: "balance", amount: formatProviderUsageBalance(provider.balance) };
   if (isCpaKeyBillingUsage(provider) && (provider.plan === "No plan" || provider.plan === "Unlimited")) {
     return { kind: "no-limits", label: provider.plan };
   }
-  // An active derived router account with no observed windows yet reads Idle, matching direct accounts at 0%.
-  if (provider.routerAccountStatus === "active") {
+  // An active account with no observed windows yet reads Idle, matching direct accounts at 0%.
+  if (provider.status === "active") {
     return { kind: "idle" };
   }
   const everRead = provider.lastSuccessAt !== undefined || provider.observedAt !== undefined;
@@ -153,6 +165,8 @@ export function tileValueText(state: HeaderTileState): string {
       return "Not read yet";
     case "unshared":
       return state.plan ?? "Signed in";
+    case "not-used-in-arc":
+      return "Not used in Arc";
   }
 }
 
@@ -167,7 +181,13 @@ export function tileCaptionText(state: HeaderTileState, now: number): string | n
 
 /** A value that says nothing is wrong and nothing is happening, drawn quiet. */
 export function tileValueIsQuiet(state: HeaderTileState): boolean {
-  return state.kind === "idle" || state.kind === "no-limits" || state.kind === "waiting" || state.kind === "unshared";
+  return (
+    state.kind === "idle" ||
+    state.kind === "no-limits" ||
+    state.kind === "waiting" ||
+    state.kind === "unshared" ||
+    state.kind === "not-used-in-arc"
+  );
 }
 
 /** The whole state in words, for the tile's accessible name and the hidden tiles' menu. */

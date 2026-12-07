@@ -1,4 +1,5 @@
 import type { ProviderMessagesForward, ProviderResponsesForward } from "player-one/plugin-sdk/plugin-entry";
+import { CLIPROXY_PROVIDER_ID } from "./wires.js";
 
 /**
  * Forward hooks for CLIProxyAPI on Arc's strict Anthropic Messages (`/proxy/anthropic`)
@@ -60,10 +61,14 @@ function redactRouterErrorIdentifiers(text: string): string {
     .replace(/(?<![A-Za-z0-9])sk-[A-Za-z0-9_\-*.]{4,}/g, "sk-[redacted]");
 }
 
+function isCliProxyProvider(provider: string | undefined): boolean {
+  return provider?.trim().toLowerCase() === CLIPROXY_PROVIDER_ID;
+}
+
 /** CLIProxyAPI strict Anthropic Messages forward (`/v1/messages` and `/v1/messages/count_tokens`). */
 export function buildCliProxyMessagesForward(): ProviderMessagesForward {
   return {
-    forwards: ({ model }) => model.api === "anthropic-messages",
+    forwards: ({ model }) => model.api === "anthropic-messages" && isCliProxyProvider(model.provider),
     upstreamUrl: ({ model, route }) => {
       const path = route === "messages" ? "/v1/messages" : "/v1/messages/count_tokens";
       return `${model.baseUrl.replace(/\/+$/, "")}${path}`;
@@ -76,7 +81,7 @@ export function buildCliProxyMessagesForward(): ProviderMessagesForward {
 /** CLIProxyAPI native OpenAI Responses forward (`/v1/responses`). */
 export function buildCliProxyResponsesForward(): ProviderResponsesForward {
   return {
-    forwards: ({ model }) => model.api === "openai-responses",
+    forwards: ({ model }) => model.api === "openai-responses" && isCliProxyProvider(model.provider),
     upstreamUrl: (model) => {
       const base = model.baseUrl.replace(/\/+$/, "");
       return base.endsWith("/responses") ? base : `${base}/responses`;

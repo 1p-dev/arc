@@ -14,12 +14,17 @@ import {
   type ResponseHeaderInput,
   type ResponseTraceMeta,
   type VirtualAccountAdapter,
+  type VirtualAccountClearCooldownOptions,
+  type VirtualAccountClearCooldownResult,
+  type VirtualAccountRouterPauseResult,
   type VirtualAccountSnapshot,
   type VirtualAccountVia,
 } from "player-one/plugin-sdk/virtual-account-adapter";
+import { isLocalCliProxyRoot, requestCliProxyManagement, resolveCliProxyManagementRoot } from "./management-api.js";
 import { readCliProxyManagement } from "./management-read.js";
 import { assignCliProxyAccountPrefixes } from "./management-write.js";
-import { fetchCliProxyAccountUsageSnapshot } from "./vendor-usage.js";
+import { dropRouterPrefixedCopies } from "./router-prefixed-ids.js";
+import { fetchCliProxyAccountUsageSnapshot, fetchCliProxyRouterObservedAccountUsageSnapshot } from "./vendor-usage.js";
 import {
   classifyCliProxyWireError,
   clearCliProxyConnectionHealth,
@@ -36,6 +41,63 @@ import { buildCliProxyWireBaseUrls, CLIPROXY_PROVIDER_ID, normalizeCliProxyRootU
 
 export const CLIPROXY_ADAPTER_LABEL = "CLIProxyAPI";
 const DEFAULT_MANAGEMENT_TIMEOUT_MS = 15_000;
+
+const CODEX_BRANDED_PLANS: Readonly<Record<string, string>> = {
+  free: "Free",
+  plus: "Plus",
+  pro: "Pro",
+  team: "Team",
+  business: "Business",
+  enterprise: "Enterprise",
+  edu: "Edu",
+};
+
+const ANTIGRAVITY_BRANDED_PLANS: Readonly<Record<string, string>> = {
+  free: "Free",
+  pro: "Pro",
+  ultra: "Ultra",
+  "ultra-lite": "Ultra Lite",
+};
+
+const GENERIC_UPSTREAM_PLAN_LABELS = new Set([
+  "claude",
+  "anthropic",
+  "chatgpt",
+  "openai",
+  "openai-codex",
+  "codex",
+  "antigravity",
+  "google-antigravity",
+]);
+
+function formatObservedAdapterPlan(provider: string, rawPlan: string | undefined): string | undefined {
+  const trimmed = typeof rawPlan === "string" ? rawPlan.trim() : "";
+  if (!trimmed) {
+    return undefined;
+  }
+  const lower = trimmed.toLowerCase();
+  if (GENERIC_UPSTREAM_PLAN_LABELS.has(lower)) {
+    return undefined;
+  }
+  const normalized = provider.trim().toLowerCase();
+  if (normalized === "openai-codex" || normalized === "codex") {
+    if (lower.startsWith("chatgpt ")) {
+      return trimmed;
+    }
+    const match = /^([a-z][a-z0-9_-]{0,23})(\s+\(\$[0-9.,]+\))?$/iu.exec(trimmed);
+    if (match) {
+      const known = CODEX_BRANDED_PLANS[match[1].toLowerCase()];
+      if (known) {
+        return `ChatGPT ${known}${match[2] ?? ""}`;
+      }
+    }
+    return trimmed;
+  }
+  if (normalized === "google-antigravity" || normalized === "antigravity") {
+    return ANTIGRAVITY_BRANDED_PLANS[lower] ?? trimmed;
+  }
+  return trimmed;
+}
 
 /** Routing kinds CLIProxyAPI does not proxy (fail closed in `prepareRequest`). */
 const UNSUPPORTED_PROXY_KINDS = new Set<OutboundProviderRequest["kind"]>([
@@ -234,8 +296,89 @@ function createRewritingFetch(params: {
   }) as typeof fetch;
 }
 
+function parseCliProxyRetryMs(raw: unknown): number | undefined {
+  if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) {
+    return raw < 10_000_000_000 ? raw * 1000 : raw;
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      return undefined;
+    }
+    const parsed = Date.parse(trimmed);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+  }
+  return undefined;
+}
+
+function collectAuthFileRetryAt(entry: Record<string, unknown>, now: number): number | undefined {
+  let latest: number | undefined;
+  const consider = (raw: unknown) => {
+    const ts = parseCliProxyRetryMs(raw);
+    if (ts !== undefined && ts > now && (latest === undefined || ts > latest)) {
+      latest = ts;
+    }
+  };
+  consider(entry.next_retry_after);
+  const cooldowns = entry.cooldowns;
+  if (Array.isArray(cooldowns)) {
+    for (const item of cooldowns) {
+      if (item && typeof item === "object") {
+        const rec = item as Record<string, unknown>;
+        consider(rec.next_retry_after);
+        consider(rec.retry_after);
+        consider(rec.until);
+      }
+    }
+  } else if (cooldowns && typeof cooldowns === "object") {
+    for (const value of Object.values(cooldowns as Record<string, unknown>)) {
+      if (value && typeof value === "object") {
+        const rec = value as Record<string, unknown>;
+        consider(rec.next_retry_after);
+        consider(rec.retry_after);
+        consider(rec.until);
+      } else {
+        consider(value);
+      }
+    }
+  }
+  return latest;
+}
+
+function formatCliProxyStillHoldingNote(retryAt: number | undefined, detail?: string): string {
+  const suffix = detail ? ` (${detail})` : "";
+  if (retryAt !== undefined) {
+    return `CLIProxyAPI is still holding this account in cooldown until ${new Date(retryAt).toISOString()}${suffix}.`;
+  }
+  return `CLIProxyAPI is still holding this account in cooldown${suffix}.`;
+}
+
+function extractAuthFilesList(payload: unknown): Array<Record<string, unknown>> {
+  const raw = Array.isArray(payload)
+    ? payload
+    : payload && typeof payload === "object" && Array.isArray((payload as { files?: unknown }).files)
+      ? (payload as { files: unknown[] }).files
+      : [];
+  return raw.filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === "object");
+}
+
+function findMatchingAuthFile(files: Array<Record<string, unknown>>, ref: string): Record<string, unknown> | undefined {
+  const target = ref.trim();
+  if (!target) {
+    return undefined;
+  }
+  return files.find((entry) => {
+    const authIndex = typeof entry.auth_index === "string" ? entry.auth_index.trim() : "";
+    if (authIndex === target) {
+      return true;
+    }
+    const id = typeof entry.id === "string" ? entry.id.trim() : "";
+    return id === target;
+  });
+}
+
 /**
- * Create the 5-method CLIProxyAPI `VirtualAccountAdapter`, reusing `management-api.ts`,
+ * Create the CLIProxyAPI `VirtualAccountAdapter`, reusing `management-api.ts`,
  * `management-read.ts`, `management-write.ts`, `vendor-usage.ts`, and `guardRouterManagementFetch`.
  */
 export function createCliProxyVirtualAccountAdapter(): VirtualAccountAdapter {
@@ -357,19 +500,42 @@ export function createCliProxyVirtualAccountAdapter(): VirtualAccountAdapter {
       account: VirtualAccountVia,
     ): Promise<ProviderUsageSnapshot> {
       return await enqueueConnectionUsage(conn.connectionProfileId, async () => {
-        const vendorType = resolveCliProxyVendorUsageType(conn.accountTypeHint, conn.upstreamProvider);
         const provider = conn.upstreamProvider?.trim() || CLIPROXY_PROVIDER_ID;
-        if (!vendorType) {
-          return {
-            provider,
-            displayName: account.label || CLIPROXY_ADAPTER_LABEL,
-            windows: [],
-            routerAccountStatus: "active",
-          };
-        }
+        const viaLabel = account.label || CLIPROXY_ADAPTER_LABEL;
         const managementAuth = conn.managementToken?.trim() ?? ""; // secret-scan-ok: runtime value from connection context
         const routerRoot = resolveManagementRoot(conn);
         const { fetchFn, heldUntil } = resolveGuardedManagementFetch(conn);
+
+        // API-key virtual accounts must never hit vendor OAuth quota endpoints (`/v8/management/requests/api-call`);
+        // return router-observed status and signals through the standard per-profile snapshot instead.
+        const vendorType =
+          conn.accountKind === "api"
+            ? undefined
+            : resolveCliProxyVendorUsageType(conn.accountTypeHint, conn.upstreamProvider);
+        if (!vendorType) {
+          const fallback = await fetchCliProxyRouterObservedAccountUsageSnapshot({
+            ref: account.ref,
+            ...(conn.planHint ? { plan: conn.planHint } : {}),
+            token: managementAuth,
+            routerRoot,
+            routerManagementHeldUntil: heldUntil,
+            timeoutMs: conn.timeoutMs ?? DEFAULT_MANAGEMENT_TIMEOUT_MS,
+            fetchFn,
+            ...(conn.now ? { now: conn.now } : {}),
+          });
+          const managementHold = heldUntil();
+          if (managementHold !== undefined) {
+            recordCliProxyManagementHold(conn.connectionProfileId, managementHold, conn.now?.() ?? Date.now());
+          }
+          const formattedPlan = formatObservedAdapterPlan(provider, fallback.plan ?? conn.planHint);
+          const { plan: _rawPlan, ...fallbackRest } = fallback;
+          return {
+            ...fallbackRest,
+            provider,
+            viaLabel,
+            ...(formattedPlan ? { plan: formattedPlan } : {}),
+          };
+        }
         const snapshot = await fetchCliProxyAccountUsageSnapshot({
           provider: conn.providerId,
           token: managementAuth,
@@ -389,9 +555,13 @@ export function createCliProxyVirtualAccountAdapter(): VirtualAccountAdapter {
         if (managementHold !== undefined) {
           recordCliProxyManagementHold(conn.connectionProfileId, managementHold, conn.now?.() ?? Date.now());
         }
+        const formattedPlan = formatObservedAdapterPlan(provider, snapshot.plan ?? conn.planHint);
+        const { plan: _rawPlan, ...snapshotRest } = snapshot;
         return {
-          ...snapshot,
+          ...snapshotRest,
           provider,
+          viaLabel,
+          ...(formattedPlan ? { plan: formattedPlan } : {}),
         };
       });
     },
@@ -411,6 +581,265 @@ export function createCliProxyVirtualAccountAdapter(): VirtualAccountAdapter {
     async onDisconnect(conn: AdapterConnectionContext): Promise<void> {
       clearCliProxyConnectionHealth(conn.connectionProfileId);
       usageQueueByConnection.delete(conn.connectionProfileId.trim().toLowerCase());
+    },
+
+    async clearCooldown(
+      conn: AdapterConnectionContext,
+      account: VirtualAccountVia,
+      options?: VirtualAccountClearCooldownOptions,
+    ): Promise<VirtualAccountClearCooldownResult> {
+      const now = conn.now?.() ?? Date.now();
+      const timeoutMs = conn.timeoutMs ?? DEFAULT_MANAGEMENT_TIMEOUT_MS;
+      const managementAuth = conn.managementToken?.trim(); // secret-scan-ok: runtime value from connection context
+      const routerRoot = resolveManagementRoot(conn);
+      const root = resolveCliProxyManagementRoot(routerRoot);
+      if (!managementAuth || !root) {
+        return {
+          cleared: false,
+          routerStillHolding: true,
+          note: "CLIProxyAPI management key is not linked; Arc cleared its own cooldowns, but the router's state could not be checked.",
+        };
+      }
+
+      const { fetchFn, heldUntil } = resolveGuardedManagementFetch(conn);
+      const recordHold = () => {
+        const hold = heldUntil();
+        if (hold !== undefined) {
+          recordCliProxyManagementHold(conn.connectionProfileId, hold, now);
+        }
+      };
+
+      if (heldUntil() !== undefined) {
+        recordHold();
+        return {
+          cleared: false,
+          routerStillHolding: true,
+          note: "CLIProxyAPI management access is paused after an auth error; relink the management key to check or clear router holds.",
+        };
+      }
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const listRes = await requestCliProxyManagement({
+          root,
+          route: "authFiles",
+          managementKey: managementAuth,
+          fetchFn,
+          signal: controller.signal,
+        });
+        recordHold();
+        if (!listRes.ok) {
+          return {
+            cleared: false,
+            routerStillHolding: true,
+            note: `CLIProxyAPI did not expose /v0/management/auth-files (HTTP ${listRes.status}); the router may still hold this account in cooldown.`,
+          };
+        }
+        const payload = (await listRes.json().catch(() => null)) as unknown;
+        const entry = findMatchingAuthFile(extractAuthFilesList(payload), account.ref);
+        if (!entry) {
+          return {
+            cleared: false,
+            routerStillHolding: false,
+            note: "Account was not found in CLIProxyAPI auth files.",
+          };
+        }
+
+        const retryAt = collectAuthFileRetryAt(entry, now);
+        if (entry.disabled === true) {
+          return {
+            cleared: false,
+            routerStillHolding: true,
+            ...(retryAt !== undefined ? { retryAt } : {}),
+            note: "This account is disabled in CLIProxyAPI. Re-enable it in the router's management panel.",
+          };
+        }
+
+        const hasActiveCooldown = entry.unavailable === true || retryAt !== undefined;
+        if (!hasActiveCooldown) {
+          return { cleared: true, routerStillHolding: false };
+        }
+
+        const fileName = typeof entry.name === "string" ? entry.name.trim() : "";
+        if (!fileName) {
+          return {
+            cleared: false,
+            routerStillHolding: true,
+            ...(retryAt !== undefined ? { retryAt } : {}),
+            note: formatCliProxyStillHoldingNote(retryAt, "missing auth file name"),
+          };
+        }
+
+        if (!isLocalCliProxyRoot(root) && options?.confirmSharedRouter !== true) {
+          return {
+            cleared: false,
+            routerStillHolding: true,
+            requiresConfirm: true,
+            ...(retryAt !== undefined ? { retryAt } : {}),
+            note: "Clearing cooldown on a remote/shared CLIProxyAPI router briefly disables and re-enables this account for all router users. Confirm to proceed.",
+          };
+        }
+
+        let disabledSucceeded = false;
+        let reenableOk = false;
+        let reenableError: string | undefined;
+        try {
+          const disableRes = await requestCliProxyManagement({
+            root,
+            route: "authFileStatus",
+            managementKey: managementAuth,
+            fetchFn,
+            signal: controller.signal,
+            body: { name: fileName, disabled: true },
+          });
+          recordHold();
+          if (!disableRes.ok) {
+            return {
+              cleared: false,
+              routerStillHolding: true,
+              ...(retryAt !== undefined ? { retryAt } : {}),
+              note: formatCliProxyStillHoldingNote(retryAt, `HTTP ${disableRes.status}`),
+            };
+          }
+          disabledSucceeded = true;
+        } finally {
+          if (disabledSucceeded) {
+            const restoreController = new AbortController();
+            const restoreTimer = setTimeout(() => restoreController.abort(), timeoutMs);
+            try {
+              const enableRes = await requestCliProxyManagement({
+                root,
+                route: "authFileStatus",
+                managementKey: managementAuth,
+                fetchFn,
+                signal: restoreController.signal,
+                body: { name: fileName, disabled: false },
+              });
+              recordHold();
+              reenableOk = enableRes.ok;
+              if (!enableRes.ok) {
+                reenableError = `HTTP ${enableRes.status}`;
+              }
+            } catch (err) {
+              recordHold();
+              reenableError = err instanceof Error ? err.message : String(err);
+            } finally {
+              clearTimeout(restoreTimer);
+            }
+          }
+        }
+
+        if (!reenableOk) {
+          return {
+            cleared: false,
+            routerStillHolding: true,
+            ...(retryAt !== undefined ? { retryAt } : {}),
+            note: `CLIProxyAPI accepted disable=true for ${fileName} but re-enabling failed (${reenableError ?? "unknown error"}). Re-enable it in the router's management panel.`,
+          };
+        }
+        return { cleared: true, routerStillHolding: false };
+      } catch (err) {
+        recordHold();
+        const detail = err instanceof Error ? err.message : String(err);
+        return {
+          cleared: false,
+          routerStillHolding: true,
+          note: formatCliProxyStillHoldingNote(undefined, detail),
+        };
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+
+    async setPausedInRouter(
+      conn: AdapterConnectionContext,
+      account: VirtualAccountVia,
+      paused: boolean,
+    ): Promise<VirtualAccountRouterPauseResult> {
+      const now = conn.now?.() ?? Date.now();
+      const managementAuth = conn.managementToken?.trim(); // secret-scan-ok: runtime value from connection context
+      const root = resolveCliProxyManagementRoot(resolveManagementRoot(conn));
+      if (!managementAuth || !root) {
+        return {
+          ok: false,
+          note: "CLIProxyAPI management key is not linked, so Arc cannot change this account there.",
+        };
+      }
+      const { fetchFn, heldUntil } = resolveGuardedManagementFetch(conn);
+      const recordHold = () => {
+        const hold = heldUntil();
+        if (hold !== undefined) {
+          recordCliProxyManagementHold(conn.connectionProfileId, hold, now);
+        }
+      };
+      if (heldUntil() !== undefined) {
+        recordHold();
+        return {
+          ok: false,
+          note: "CLIProxyAPI management access is paused after an auth error; relink the management key first.",
+        };
+      }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), conn.timeoutMs ?? DEFAULT_MANAGEMENT_TIMEOUT_MS);
+      try {
+        const listRes = await requestCliProxyManagement({
+          root,
+          route: "authFiles",
+          managementKey: managementAuth,
+          fetchFn,
+          signal: controller.signal,
+        });
+        recordHold();
+        if (!listRes.ok) {
+          return { ok: false, note: `CLIProxyAPI did not list its accounts (HTTP ${listRes.status}).` };
+        }
+        const entry = findMatchingAuthFile(extractAuthFilesList(await listRes.json().catch(() => null)), account.ref);
+        if (!entry) {
+          return { ok: false, note: "This account was not found in CLIProxyAPI." };
+        }
+        // The router's own word is what the account window shows, so an account already as asked is left untouched.
+        if ((entry.disabled === true) === paused) {
+          return { ok: true, pausedInRouter: paused };
+        }
+        const fileName = typeof entry.name === "string" ? entry.name.trim() : "";
+        if (!fileName) {
+          return {
+            ok: false,
+            pausedInRouter: entry.disabled === true,
+            note: "CLIProxyAPI gave this account no file name.",
+          };
+        }
+        const res = await requestCliProxyManagement({
+          root,
+          route: "authFileStatus",
+          managementKey: managementAuth,
+          fetchFn,
+          signal: controller.signal,
+          body: { name: fileName, disabled: paused },
+        });
+        recordHold();
+        if (!res.ok) {
+          return {
+            ok: false,
+            pausedInRouter: entry.disabled === true,
+            note: `CLIProxyAPI refused the change (HTTP ${res.status}).`,
+          };
+        }
+        return { ok: true, pausedInRouter: paused };
+      } catch {
+        recordHold();
+        return {
+          ok: false,
+          note: "CLIProxyAPI could not be reached.",
+        };
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+
+    filterDiscoveredModels<T extends { id: string }>(rows: readonly T[]): T[] {
+      return dropRouterPrefixedCopies(rows);
     },
   };
 }

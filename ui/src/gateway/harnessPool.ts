@@ -34,7 +34,14 @@ export type HarnessPoolAccount = {
 
 export type HarnessPoolProvider = { provider: string; accounts: HarnessPoolAccount[] };
 
-export type HarnessPoolEntryState = "ready" | "cooling" | "parked" | "signed-out" | "needs-ok";
+export type HarnessPoolEntryState =
+  | "ready"
+  | "cooling"
+  | "parked"
+  | "not-used-in-arc"
+  | "signed-out"
+  | "needs-ok"
+  | "extension-not-installed";
 
 /** Read-only preview row for an account in an endpoint-routed harness's assigned pool. */
 export type HarnessReadyAccount = {
@@ -42,12 +49,15 @@ export type HarnessReadyAccount = {
   provider: string;
   label?: string;
   planLabel?: string;
+  via?: string;
   viaLabel?: string;
+  viaRef?: string;
   phrase?: BillingPhrase;
   canBill?: boolean;
   state: HarnessPoolEntryState | "disabled-in-router" | "router-down" | "not-serving";
   restingUntil?: number;
   reason?: string;
+  missingExtensionHint?: string;
 };
 
 /** Legacy list entry kept for graceful fallback when talking to an un-upgraded runtime. */
@@ -63,7 +73,7 @@ export type HarnessPoolListEntry = {
   state: HarnessPoolEntryState;
   restingUntil?: number;
   reason?: string;
-  via?: { label?: string };
+  via?: { adapter?: string; label?: string; ref?: string };
   routerAccount?: {
     prefix?: string;
     type?: string;
@@ -85,6 +95,8 @@ export type HarnessSignedInMachine = {
   quotaState: string;
   activeSessions: number;
   staleSessions: number;
+  extensionStatus?: "installed" | "extension_not_installed";
+  missingExtensionHint?: string;
 };
 
 export type HarnessSessionState = "idle" | "running" | "error";

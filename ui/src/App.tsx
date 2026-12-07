@@ -82,15 +82,11 @@ const AdminUser = lazyWithRetry(() => import("./pages/admin/AdminUser"));
 const AdminRuntime = lazyWithRetry(() => import("./pages/admin/AdminRuntime"));
 const AdminBackgroundTasks = lazyWithRetry(() => import("./pages/admin/AdminBackgroundTasks"));
 const AdminAccounts = lazyWithRetry(() => import("./pages/admin/AdminAccounts"));
+const AdminMemoryAccounts = lazyWithRetry(() => import("./pages/admin/AdminMemoryAccounts"));
 const RouterPanelOpen = lazyWithRetry(() => import("./pages/admin/RouterPanelOpen"));
 const AdminHarnesses = lazyWithRetry(() => import("./pages/admin/AdminHarnesses"));
-const AdminModels = lazyWithRetry(() => import("./pages/admin/AdminModels"));
-const AdminImages = lazyWithRetry(() => import("./pages/admin/AdminImages"));
-// Embedding Models; the file keeps its old name. /admin/memory-models redirects here (legacy-routes.ts).
-const AdminMemoryModels = lazyWithRetry(() => import("./pages/admin/AdminMemoryModels"));
+const AdminRouting = lazyWithRetry(() => import("./pages/admin/AdminRouting"));
 const AdminChatMeaning = lazyWithRetry(() => import("./pages/admin/AdminChatMeaning"));
-const AdminDecisionModels = lazyWithRetry(() => import("./pages/admin/AdminDecisionModels"));
-const AdminVoice = lazyWithRetry(() => import("./pages/admin/AdminVoice"));
 const AdminPhoneLines = lazyWithRetry(() => import("./pages/admin/AdminPhoneLines"));
 const AdminSearch = lazyWithRetry(() => import("./pages/admin/AdminSearch"));
 const AdminDevelopmentTesting = lazyWithRetry(() => import("./pages/admin/AdminDevelopmentTesting"));
@@ -295,20 +291,16 @@ export const appRoutes = (
       <Route path="/admin/accounts" element={<AdminAccounts />} />
       <Route path="/admin/routers/:instanceId" element={<RouterPanelOpen />} />
       <Route path="/admin/harnesses" element={<AdminHarnesses />} />
+      {/* Profiles moved into Routing & Models (/admin/routing/profiles); static route wins over :harness. */}
+      <Route path="/admin/harnesses/profiles" element={<LegacyRouteRedirect />} />
       <Route path="/admin/harnesses/:harness" element={<AdminHarnesses />} />
-      <Route path="/admin/models" element={<AdminModels />} />
-      <Route path="/admin/models/effort" element={<AdminModels />} />
-      <Route path="/admin/models/routing" element={<AdminModels />} />
-      <Route path="/admin/models/simulate" element={<AdminModels />} />
-      <Route path="/admin/models/web-search" element={<AdminModels />} />
-      <Route path="/admin/images" element={<AdminImages />} />
-      <Route path="/admin/images/vision" element={<AdminImages />} />
-      <Route path="/admin/embedding-models" element={<AdminMemoryModels />} />
-      <Route path="/admin/voice" element={<AdminVoice />} />
-      <Route path="/admin/voice/transcription" element={<AdminVoice />} />
-      <Route path="/admin/voice/calls" element={<AdminVoice />} />
-      <Route path="/admin/voice/health" element={<AdminVoice />} />
-      <Route path="/admin/decision-models" element={<AdminDecisionModels />} />
+      {/* Consolidated Routing & Models (P5-1): Chat & Rules, Effort, Profiles, and Other Uses sub-tabs. */}
+      <Route path="/admin/routing" element={<AdminRouting />} />
+      <Route path="/admin/routing/effort" element={<AdminRouting />} />
+      <Route path="/admin/routing/profiles" element={<AdminRouting />} />
+      <Route path="/admin/routing/other" element={<AdminRouting />} />
+      <Route path="/admin/routing/other/:otherTab" element={<AdminRouting />} />
+      <Route path="/admin/routing/other/voice/:voiceTab" element={<AdminRouting />} />
       <Route path="/admin/api-keys" element={<ApiKeys />} />
       <Route path="/admin/api-keys/mcp" element={<ApiKeys />} />
       <Route path="/admin/connections" element={<ExternalConnections />} />
@@ -325,6 +317,7 @@ export const appRoutes = (
       <Route path="/admin/engram" element={<EngramCoordinator />} />
       <Route path="/admin/engram/history" element={<EngramCoordinator />} />
       <Route path="/admin/engram/settings" element={<EngramCoordinator />} />
+      <Route path="/admin/memory/accounts" element={<AdminMemoryAccounts />} />
       <Route path="/admin/fold" element={<Fold />} />
       <Route path="/admin/chat-meaning" element={<AdminChatMeaning />} />
       <Route path="/admin/search" element={<AdminSearch />} />

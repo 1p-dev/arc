@@ -606,3 +606,54 @@ describe("Chart: values clear of the lines, and a lone point drawn (live check 2
     expect(scores.querySelectorAll("circle.uc-chart-dot[data-lone]")).toHaveLength(0);
   });
 });
+
+describe("Chart: dispatch to groupedBar, stackedBar and sparkline (T-1204)", () => {
+  it("dispatches groupedBar through MultiSeriesBarChart with legend, series bars and highlight", () => {
+    const { figure } = draw({
+      kind: "groupedBar",
+      series: ["Direct", "Partner"],
+      points: [
+        { label: "Q1", values: [42, 28] },
+        { label: "Q2", values: [61, 36] },
+      ],
+      unit: "£",
+      highlight: "Q2",
+      caption: "Quarterly revenue",
+    });
+    expect(figure.getAttribute("data-kind")).toBe("groupedBar");
+    expect(figure.querySelectorAll(".uc-chart-legend [data-series]")).toHaveLength(2);
+    expect(figure.querySelectorAll("path.uc-chart-bar[data-series]")).toHaveLength(4);
+    expect(figure.querySelector("figcaption")?.textContent).toBe("Quarterly revenue");
+  });
+
+  it("dispatches stackedBar through MultiSeriesBarChart with 100% segments", () => {
+    const { figure } = draw({
+      kind: "stackedBar",
+      series: ["Web", "Telegram", "Email"],
+      points: [
+        { label: "Q1", values: [50, 30, 20] },
+        { label: "Q2", values: [40, 40, 20] },
+      ],
+      unit: "tickets",
+    });
+    expect(figure.getAttribute("data-kind")).toBe("stackedBar");
+    expect(figure.getAttribute("data-layout")).toBe("stacked");
+    expect(figure.querySelectorAll(".uc-stack-row")).toHaveLength(2);
+    expect(figure.querySelectorAll(".uc-stack-seg")).toHaveLength(6);
+  });
+
+  it("dispatches sparkline through SparklineChart with tone and collapses when empty", () => {
+    const filled = render(
+      <Chart {...host()} kind="sparkline" points={[10, 14, 12, 18]} tone="success" unit="£" caption="7d trend" />,
+    );
+    const spark = filled.container.querySelector("figure.uc-sparkline");
+    expect(spark).not.toBeNull();
+    expect(spark?.getAttribute("data-layout")).toBe("sparkline");
+    expect(spark?.getAttribute("data-tone")).toBe("success");
+    expect(spark?.querySelector("path.uc-spark-line")).not.toBeNull();
+    expect(spark?.querySelector("figcaption")?.textContent).toBe("7d trend");
+
+    const empty = render(<Chart {...host()} kind="sparkline" points={[]} />);
+    expect(empty.container.firstChild).toBeNull();
+  });
+});

@@ -45,6 +45,8 @@ describe("cliproxy protocol proxy forward hooks", () => {
     expect(forward.forwards({ model: claudeModel, route: "messages" })).toBe(true);
     expect(forward.forwards({ model: claudeModel, route: "count_tokens" })).toBe(true);
     expect(forward.forwards({ model: responsesModel, route: "messages" })).toBe(false);
+    expect(forward.forwards({ model: fakeModel({ provider: "my-claude" }), route: "messages" })).toBe(false);
+    expect(forward.forwards({ model: fakeModel({ provider: "anthropic" }), route: "messages" })).toBe(false);
 
     expect(forward.upstreamUrl?.({ model: claudeModel, route: "messages" })).toBe("http://127.0.0.1:8317/v1/messages");
     expect(forward.upstreamUrl?.({ model: claudeModel, route: "count_tokens" })).toBe(
@@ -80,6 +82,7 @@ describe("cliproxy protocol proxy forward hooks", () => {
 
     expect(forward.forwards({ model: codexModel, body: {} })).toBe(true);
     expect(forward.forwards({ model: chatModel, body: {} })).toBe(false);
+    expect(forward.forwards({ model: { ...codexModel, provider: "openai" }, body: {} })).toBe(false);
     expect(forward.upstreamUrl(codexModel)).toBe("http://127.0.0.1:8317/v1/responses");
 
     const headers = forward.requestHeaders?.({

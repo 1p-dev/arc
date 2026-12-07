@@ -145,6 +145,43 @@ describe("chooser cards and connect dialog provider labels", () => {
     expect(await screen.findByRole("button", { name: "Sign in with Codex (swapped pack)" })).toBeInTheDocument();
   });
 
+  it("keeps the extension's own connect card copy when an operator-mounted extension declares connectCards", async () => {
+    // As `providers.available` answers for the mounted openai-codex extension (its 1p.plugin.json).
+    currentRows = [
+      {
+        id: "openai-codex",
+        label: "OpenAI Codex",
+        fromExtension: true,
+        authKinds: ["oauth"],
+        connectCards: [
+          {
+            cardId: "codex",
+            provider: "openai-codex",
+            title: "ChatGPT Subscription",
+            subtitle: "Sign in with your ChatGPT Plus or Pro account",
+            auth: "oauth",
+            quickAdd: true,
+            quickAddOrder: 2,
+            oauthProviderLabel: "ChatGPT",
+          },
+        ],
+        uiMeta: { displayName: "OpenAI Codex", logo: "openai-codex", familyId: "ChatGPT", headerChipMode: "usage" },
+        newAccount: { signIn: { serves: ["chat"], phrase: "in_your_plan" } },
+      },
+      ...STOCK_ROWS.slice(1),
+    ];
+
+    renderAddAccount();
+    await waitFor(() => expect(hasCard("codex")).toBe(true));
+    expect(cardOf("codex")).toHaveTextContent("ChatGPT Subscription");
+    expect(cardOf("codex")).toHaveTextContent("Sign in with your ChatGPT Plus or Pro account");
+    expect(within(cardOf("codex")).queryByText("OpenAI Codex")).toBeNull();
+
+    fireEvent.click(cardOf("codex"));
+    expect(await screen.findByRole("heading", { name: "Connect ChatGPT Subscription" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Sign in with ChatGPT" })).toBeInTheDocument();
+  });
+
   it("uses extension-supplied description on both chooser card and connect dialog subtitle, and updates reconnect titles", async () => {
     currentRows = [
       {

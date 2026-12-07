@@ -135,6 +135,30 @@ describe("ProvidersSection credential changes", () => {
           },
         };
       }
+      if (method === "providers.available") {
+        return {
+          ok: true,
+          payload: {
+            providers: [
+              {
+                id: "openai-codex",
+                label: "OpenAI Codex",
+                authKinds: ["oauth"],
+                connectCards: [
+                  {
+                    cardId: "codex",
+                    provider: "openai-codex",
+                    title: "ChatGPT Subscription",
+                    subtitle: "Sign in with your ChatGPT Plus or Pro account",
+                    auth: "oauth",
+                    oauthProviderLabel: "ChatGPT",
+                  },
+                ],
+              },
+            ],
+          },
+        };
+      }
       if (method === "config.get") {
         return { ok: true, payload: { config: {} } };
       }

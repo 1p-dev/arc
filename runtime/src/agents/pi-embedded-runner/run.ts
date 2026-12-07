@@ -35,6 +35,7 @@ import { stampInputProvenanceOrigin } from "../../sessions/input-provenance.js";
 import { addHandedOverRunCost } from "../../sessions/run-cost.js";
 import { mergeScheduledJobsCarriers } from "../../sessions/turn-scheduled-jobs.js";
 import { turnStartIdForRun } from "../../sessions/turn-start-transcript.js";
+import { turnUseContext } from "../../sessions/turn-use-context.js";
 import { isMarkdownCapableMessageChannel } from "../../utils/message-channel.js";
 import { accountServesOnPlan, applyAccountPlanCost } from "../account-plan-cost.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
@@ -50,9 +51,12 @@ import {
   listReconnectNeededAccounts,
   markAuthProfileGood,
   markAuthProfileUsed,
+  resolveAuthProfileOrderForUse,
   resolveProfilesUnavailableReason,
   selectAuthProfile,
 } from "../auth-profiles.js";
+import { accountUseRefusal } from "../auth-profiles/account-use-refusal.js";
+import { formatMissingExtensionError, isAbsentDirectSubscriptionProfile } from "../auth-profiles/extension-ready.js";
 import { attemptOAuthRefreshRescue } from "../auth-profiles/oauth-refresh-rescue.js";
 import { isProfileUnavailableForModel } from "../auth-profiles/order.js";
 import { placeMovingSession } from "../auth-profiles/place-moving-session.js";
@@ -104,7 +108,7 @@ import {
   type ResolvedProviderAuth,
 } from "../model-auth.js";
 import { noConnectedProviderFailure } from "../model-fallback-failure.js";
-import { resolveRunModelRef } from "../model-selection.js";
+import { normalizeProviderIdForAuth, resolveRunModelRef } from "../model-selection.js";
 import { ensurePlayerOneModelsJson } from "../models-config.js";
 import {
   describeOutputSpentOnThinking,
@@ -140,10 +144,12 @@ import {
   reloadPlayerOnePlanAccount,
 } from "../providers/player-one-plan-refusal.js";
 import { providerDisplayName } from "../providers/provider-issue.js";
+import { isHardPoolFenceId, readAccountPool } from "../routing/pools-store.js";
 import { holdRunOperatorText, operatorTextOfRun } from "../run-operator-text.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
 import { withSessionPassOnMark } from "../tools/policy/inside-session.js";
 import { holdRunTurnOrigin, readTurnOrigin } from "../turn-origin.js";
+import { turnEntryFactsOfRun } from "../turn-use-context-of-run.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "../usage.js";
 import { redactRunIdentifier, resolveRunWorkspaceDir } from "../workspace-run.js";
 import { buildEmbeddedCompactionRuntimeContext } from "./compaction-runtime-context.js";
@@ -469,6 +475,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   // Marked when its session may not pass an inside origin on (a group, a contact's chat), so nothing it sends, starts
   // or schedules carries the operator's origin (`withSessionPassOnMark`; the #208 second look, item 1).
   const turnOrigin = withSessionPassOnMark(readTurnOrigin(input), input.sessionKey);
+  // And what it is for the accounts it may use: unattended, from outside (Use in Arc, T-1206). Read once, from the same
+  // origin, held with it for the fallbacks, compactions and harness walks of this run.
+  const turnContext = turnUseContext(turnOrigin, turnEntryFactsOfRun(input));
   // This turn's start id, minted here and never taken from the caller; a resumed failed turn keeps the one its
   // persisted message carries (`sessions/turn-start-transcript.ts`, `turnStartIdForRun`).
   const minted: RunEmbeddedPiAgentParams = { ...input, turnStartId: turnStartIdForRun(input) };
@@ -539,7 +548,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   // turn limit's queue, behind only their messages already waiting (#224b).
   // Only under the one limit: "lanes" is the older order, unchanged.
   const operator = isTurnLimitOperatorFirst() && isOperatorRun(params, turnOrigin);
-  const releaseTurnOrigin = holdRunTurnOrigin(params.runId, turnOrigin, params.sessionKey);
+  const releaseTurnOrigin = holdRunTurnOrigin(params.runId, turnOrigin, params.sessionKey, turnContext);
   // The operator's own words, for a tool that checks an agent was told to choose a model (agents/agent-model-choice.ts).
   const releaseOperatorText = holdRunOperatorText(params.runId, operatorTextOfRun(params));
   // A run that cannot start at once in a lane says so (queued-runs.ts): its
@@ -808,19 +817,100 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             // The cooldown-aware candidate order (available first, cooled last). Used
             // for the retry-cap scale and the all-cooled failover reason; the per-pick
             // account choice goes through `selectAuthProfile` below.
-            const allProfileCandidates = resolveAuthProfileOrder({
-              cfg: params.config,
-              store: authStore,
-              provider,
-              modelId,
-              // Chat picks an account by itself, so one kept out of automatic
-              // use leaves the order, unless the user named it for this chat.
-              routableFor: "chat",
-              ...(preferredProfileId && preferredSource === "user" ? { named: [preferredProfileId] } : {}),
-            });
-            const isIsolatedAuthProfileProbe = Boolean(params.authProfileProbe && preferredProfileId);
+            const activePoolId = params.poolId?.trim() || undefined;
+            const hasHardPoolFence = isHardPoolFenceId(activePoolId);
+            const allowedProfileIds = params.allowedProfileIds;
+            const namedPreferred =
+              preferredProfileId &&
+              preferredSource === "user" &&
+              (allowedProfileIds === undefined || allowedProfileIds.includes(preferredProfileId))
+                ? [preferredProfileId]
+                : undefined;
+            const preferredInActivePool = (() => {
+              if (!preferredProfileId || !hasHardPoolFence || !activePoolId) {
+                return true;
+              }
+              try {
+                const pool = readAccountPool(activePoolId);
+                return Boolean(pool?.accountOrder.includes(preferredProfileId));
+              } catch {
+                return false;
+              }
+            })();
+            const preferredAbsentDirectSubCred =
+              preferredProfileId &&
+              preferredInActivePool &&
+              (allowedProfileIds === undefined || allowedProfileIds.includes(preferredProfileId)) &&
+              isAbsentDirectSubscriptionProfile(
+                authStore.profiles?.[preferredProfileId],
+                normalizeProviderIdForAuth(provider),
+              )
+                ? authStore.profiles[preferredProfileId]
+                : undefined;
+            let allProfileCandidates: string[];
+            let poolFenced = false;
+            if (preferredAbsentDirectSubCred) {
+              allProfileCandidates = [];
+            } else if (hasHardPoolFence) {
+              const fenced = resolveAuthProfileOrderForUse({
+                cfg: params.config,
+                store: authStore,
+                provider,
+                modelId,
+                ...(activePoolId ? { poolId: activePoolId } : {}),
+                ...(allowedProfileIds !== undefined ? { allowedProfiles: allowedProfileIds } : {}),
+                // Chat picks an account by itself, so one kept out of automatic
+                // use leaves the order, unless the user named it for this chat.
+                routableFor: "chat",
+                ...(namedPreferred ? { named: namedPreferred } : {}),
+                turnContext,
+              });
+              allProfileCandidates = fenced.order;
+              poolFenced = fenced.poolFenced === true;
+            } else {
+              allProfileCandidates = resolveAuthProfileOrder({
+                cfg: params.config,
+                store: authStore,
+                provider,
+                modelId,
+                ...(activePoolId ? { poolId: activePoolId } : {}),
+                ...(allowedProfileIds !== undefined ? { allowedProfiles: allowedProfileIds } : {}),
+                // Chat picks an account by itself, so one kept out of automatic
+                // use leaves the order, unless the user named it for this chat.
+                routableFor: "chat",
+                ...(namedPreferred ? { named: namedPreferred } : {}),
+                turnContext,
+              });
+              if (
+                allProfileCandidates.length === 0 &&
+                authStore?.profiles &&
+                Object.keys(authStore.profiles).length > 0
+              ) {
+                poolFenced =
+                  resolveAuthProfileOrderForUse({
+                    cfg: params.config,
+                    store: authStore,
+                    provider,
+                    modelId,
+                    ...(activePoolId ? { poolId: activePoolId } : {}),
+                    ...(allowedProfileIds !== undefined ? { allowedProfiles: allowedProfileIds } : {}),
+                    routableFor: "chat",
+                    ...(namedPreferred ? { named: namedPreferred } : {}),
+                    turnContext,
+                  }).poolFenced === true;
+              }
+            }
+            const effectivePreferredProfileId =
+              preferredProfileId &&
+              (allowedProfileIds === undefined || allowedProfileIds.includes(preferredProfileId)) &&
+              // A chat's own account its switches keep from this turn is not used, pinned or not (T-1206).
+              accountUseRefusal(authStore, preferredProfileId, turnContext) === undefined &&
+              ((!hasHardPoolFence && !poolFenced) || allProfileCandidates.includes(preferredProfileId))
+                ? preferredProfileId
+                : undefined;
+            const isIsolatedAuthProfileProbe = Boolean(params.authProfileProbe && effectivePreferredProfileId);
             const profileCandidates = isIsolatedAuthProfileProbe
-              ? [preferredProfileId as string]
+              ? [effectivePreferredProfileId as string]
               : allProfileCandidates;
             const hasAuthProfiles = profileCandidates.length > 0;
             // Accounts already tried this run -- `selectAuthProfile` excludes these so a
@@ -836,7 +926,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             // The placed account the session's row names, as this run has written it. A move off it at a limit is
             // written on the row the moment the run leaves it (A-1125-18), not only when the turn ends well: a turn
             // that then fails, a restart mid-turn, the chat's title and a side question all follow the new account.
-            let rowAccount: string | undefined = preferredSource === "auto" ? preferredProfileId : undefined;
+            let rowAccount: string | undefined = preferredSource === "auto" ? effectivePreferredProfileId : undefined;
             // #732: an account that refused THIS model inside the memo window
             // starts the run already passed over, so a pinned chat stops
             // knocking on the same door every turn. When every account has
@@ -1214,6 +1304,13 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 model: runtimeModel,
                 cfg: params.config,
                 profileId: candidate,
+                ...(candidate === undefined && (effectivePreferredProfileId ?? preferredProfileId)
+                  ? { preferredProfile: effectivePreferredProfileId ?? preferredProfileId }
+                  : {}),
+                ...(candidate === undefined ? { routableFor: "chat" as const } : {}),
+                ...(activePoolId ? { poolId: activePoolId } : {}),
+                ...(allowedProfileIds !== undefined ? { allowedProfiles: allowedProfileIds } : {}),
+                turnContext,
                 store: authStore,
                 agentDir,
               });
@@ -1343,7 +1440,25 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               }
             };
             const resolveUsableProfile = async (): Promise<AccountSelection | null> => {
+              if (preferredAbsentDirectSubCred && preferredProfileId) {
+                throw new FailoverError(formatMissingExtensionError(preferredAbsentDirectSubCred, preferredProfileId), {
+                  reason: "auth_permanent",
+                  code: "extension_not_installed",
+                  provider,
+                  model: modelId,
+                  profileId: preferredProfileId,
+                });
+              }
               if (!hasAuthProfiles) {
+                if (allowedProfileIds !== undefined || hasHardPoolFence || poolFenced) {
+                  throwAuthProfileFailover({
+                    allInCooldown: false,
+                    message:
+                      hasHardPoolFence || poolFenced
+                        ? `No eligible account in pool "${activePoolId ?? "default"}" for ${provider}/${modelId}.`
+                        : `No eligible account in the allowed payer set for ${provider}/${modelId}.`,
+                  });
+                }
                 // Provider has no configured auth profiles -> env / inline key path.
                 // Funnel a resolution failure through throwAuthProfileFailover so it is
                 // classified (FailoverError) for the outer model-fallback loop, exactly
@@ -1358,23 +1473,23 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 }
                 return { profileId: undefined, allInCooldown: false, isProbe: false, order: [] };
               }
-              if (isIsolatedAuthProfileProbe && preferredProfileId) {
-                if (triedProfiles.has(preferredProfileId)) {
+              if (isIsolatedAuthProfileProbe && effectivePreferredProfileId) {
+                if (triedProfiles.has(effectivePreferredProfileId)) {
                   return null;
                 }
                 try {
-                  await applyApiKeyInfo(preferredProfileId);
+                  await applyApiKeyInfo(effectivePreferredProfileId);
                   return {
-                    profileId: preferredProfileId,
-                    allInCooldown: isProfileInCooldown(authStore, preferredProfileId),
+                    profileId: effectivePreferredProfileId,
+                    allInCooldown: isProfileInCooldown(authStore, effectivePreferredProfileId),
                     isProbe: true,
-                    order: [preferredProfileId],
+                    order: [effectivePreferredProfileId],
                   };
                 } catch (err) {
                   if (err instanceof FailoverError) {
                     throw err;
                   }
-                  triedProfiles.add(preferredProfileId);
+                  triedProfiles.add(effectivePreferredProfileId);
                   lastSelectError = err;
                   return null;
                 }
@@ -1385,7 +1500,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   store: authStore,
                   provider,
                   modelId,
-                  preferredProfile: preferredProfileId,
+                  ...(activePoolId ? { poolId: activePoolId } : {}),
+                  ...(allowedProfileIds !== undefined ? { allowedProfiles: allowedProfileIds } : {}),
+                  preferredProfile: effectivePreferredProfileId,
                   preferredSource,
                   exclude: triedProfiles,
                   allowCooldownProbe: cooldownProbeAvailable,
@@ -1395,7 +1512,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   // only compacts and would refuse the move) takes the order's next, as before, and counts no
                   // placement.
                   chooseMove: (available) =>
-                    preferredProfileId && !params.compactOnly && movesAtLimit(preferredProfileId)
+                    effectivePreferredProfileId && !params.compactOnly && movesAtLimit(effectivePreferredProfileId)
                       ? placeMovingSession({ cfg: params.config, store: authStore, provider, among: available })
                       : undefined,
                 });

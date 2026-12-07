@@ -19,19 +19,26 @@
 
 import { carryForwardOperatorMetadata, OPERATOR_AUTHORED_METADATA_KEYS } from "../../canon/account-name.js";
 import type { RoutableKind } from "../../canon/account-routability.js";
+import {
+  ACCOUNT_USE_STORE_KEY_LIST,
+  type AccountUseSetting,
+  type AccountUseStoreKey,
+} from "../../canon/account-use.js";
 import { normalizeRouterUpstreamRootUrl, readRouterPanelMeta } from "../../gateway/router-panel/config.js";
 import { guardRouterManagementFetch } from "../../gateway/router-panel/management-hold.js";
 import { resolveRouterManagementUsageKey } from "../../gateway/router-panel/usage-key.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
-import { carriesRouterDerivedMarker, isRouterDerivedProfile } from "../providers/router-management-view.js";
 import type { RouterManagementView } from "../providers/router-provider.types.js";
-import { isRouterAccountPrefix } from "../providers/router-upstreams.js";
 import { getProvider, type ProviderRecord } from "../providers/store.js";
 import {
   getVirtualAccountAdapter,
+  isValidAdapterPrefix,
+  setAdapterSnapshots,
+  setAdapterSyncRefusals,
   virtualAccountProfileId,
   type AdapterConnectionContext,
+  type AdapterSyncRefusalReason,
   type VirtualAccountAdapter,
   type VirtualAccountDisplay,
   type VirtualAccountSnapshot,
@@ -59,7 +66,11 @@ import {
   rewriteMigratedModelChain,
 } from "./migrate-saved-choices.js";
 import {
+  clearPendingSavedChoicesRepair,
+  hasLegacyRouterDerivedLink,
+  hasLegacyRouterDerivedMarker,
   hasLegacyRouterDerivedProfiles,
+  hasPendingSavedChoicesRepair,
   listLegacyRouterDerivedProfiles,
   migrateVirtualAccountsIfNeeded,
   placeConnectionUnpinnedOffByDefault,
@@ -68,11 +79,52 @@ import {
   type VirtualAccountMigrationResult,
 } from "./migrate-virtual-accounts.js";
 import { writeNewAccountPlacements } from "./routability.js";
+import { retireRouterLeftovers } from "./router-leftovers.js";
 import { ensureAuthProfileStore, loadAuthProfileStoreForAgent, updateAuthProfileStoreWithLock } from "./store.js";
 import type { ApiKeyCredential, AuthProfileCredential, AuthProfileStore, VirtualAccountCredential } from "./types.js";
+import { liftVendorSuspensionDisable } from "./usage.js";
 import { isVirtualAccountCredential, parseAccountKind } from "./virtual-account-fields.js";
 
 const log = createSubsystemLogger("adapter-sync");
+
+/**
+ * The refusals each connection last logged, so a standing one (a direct sign-in holding a router
+ * account's id, which stays so on purpose) is logged when it starts and when it ends, not on every
+ * sync. Keyed by the connection; reset by `resetAdapterSyncRefusalLogForTests`.
+ */
+const loggedRefusals = new Map<string, Set<string>>();
+
+/** The lines to log for this sync's refusals: new ones, and the ones that have ended. */
+export function refusalLinesToLog(connection: string, refused: readonly AdapterSyncRefusal[]): string[] {
+  const now = new Set(refused.map((r) => `${r.profileId} (${r.reason})`));
+  const before = loggedRefusals.get(connection) ?? new Set<string>();
+  const lines: string[] = [];
+  for (const key of now) {
+    if (!before.has(key)) {
+      lines.push(
+        key.endsWith("(hand-made-profile)")
+          ? `virtual account refused ${key}: a direct sign-in holds this id; the router's account stays unused until it is removed`
+          : `virtual account refused ${key}`,
+      );
+    }
+  }
+  for (const key of before) {
+    if (!now.has(key)) {
+      lines.push(`virtual account no longer refused ${key}`);
+    }
+  }
+  if (now.size > 0) {
+    loggedRefusals.set(connection, now);
+  } else {
+    loggedRefusals.delete(connection);
+  }
+  return lines;
+}
+
+/** Test isolation only. */
+export function resetAdapterSyncRefusalLogForTests(): void {
+  loggedRefusals.clear();
+}
 
 const DEFAULT_ADAPTER_SYNC_TIMEOUT_MS = 15_000;
 const RESERVED_PREFIXES = new Set(["default"]);
@@ -101,7 +153,7 @@ export function isVirtualOrRouterDerivedProfile(
   if (isVirtualAccountCredential(entry)) {
     return true;
   }
-  return isRouterDerivedProfile(profiles, profileId);
+  return hasLegacyRouterDerivedLink(profiles, profileId);
 }
 
 /** All synced virtual accounts (and any unmigrated legacy derived accounts) tied to `connectionProfileId`. */
@@ -119,7 +171,7 @@ export function virtualAccountProfilesOf(store: AuthProfileStore, connectionProf
     }
     if (
       virtualAccountConnectionOf(credential) === target &&
-      isRouterDerivedProfile(profiles as Record<string, unknown>, profileId)
+      hasLegacyRouterDerivedLink(profiles as Record<string, unknown>, profileId)
     ) {
       out.push(profileId);
     }
@@ -143,7 +195,7 @@ export function adapterConnectionProfileId(
       normalizeProviderIdForAuth(credential.provider) === providerKey &&
       credential.type === "api_key" &&
       !isVirtualAccountCredential(credential) &&
-      !carriesRouterDerivedMarker(credential) &&
+      !hasLegacyRouterDerivedMarker(credential) &&
       !excludeIds.has(profileId),
   );
   if (own.length === 1) {
@@ -166,7 +218,9 @@ export function adapterConnectionProfileId(
 
 export type AdapterSyncRefusal = {
   profileId: string;
-  reason: "hand-made-profile" | "no-connection-key" | "invalid-snapshot";
+  /** Stable adapter-side account handle (`auth_index`) when known. */
+  ref?: string;
+  reason: AdapterSyncRefusalReason;
 };
 
 export type AdapterAccountsSyncResult = {
@@ -216,8 +270,8 @@ function clearPerProfileStoreState(store: AuthProfileStore, profileId: string): 
   if (store.accountYes) {
     delete store.accountYes[profileId];
   }
-  if (store.agentUse) {
-    delete store.agentUse[profileId];
+  for (const key of ACCOUNT_USE_STORE_KEY_LIST) {
+    delete store[key]?.[profileId];
   }
   if (store.operatorDisabled) {
     delete store.operatorDisabled[profileId];
@@ -228,6 +282,10 @@ function clearPerProfileStoreState(store: AuthProfileStore, profileId: string): 
   if (store.usageStats) {
     delete store.usageStats[profileId];
   }
+  const storeWithAccounts = store as AuthProfileStore & { accounts?: Record<string, unknown> };
+  if (storeWithAccounts.accounts) {
+    delete storeWithAccounts.accounts[profileId];
+  }
 }
 
 type CapturedPerProfileState = {
@@ -235,12 +293,28 @@ type CapturedPerProfileState = {
   accountKindPlaces?: NonNullable<AuthProfileStore["accountKindPlaces"]>[string];
   accountYes?: NonNullable<AuthProfileStore["accountYes"]>[string];
   agentUse?: NonNullable<AuthProfileStore["agentUse"]>[string];
+  /** The other account-use switches ("Use in Arc", unattended, others), by store key. */
+  accountUses?: Partial<Record<AccountUseStoreKey, AccountUseSetting>>;
   operatorDisabled?: NonNullable<AuthProfileStore["operatorDisabled"]>[string];
   ownerBilling?: NonNullable<AuthProfileStore["ownerBilling"]>[string];
   usageStats?: NonNullable<AuthProfileStore["usageStats"]>[string];
+  account?: unknown;
 };
 
+/** Every account-use switch set on this account but agent use (captured on its own), by store key. */
+function captureAccountUses(store: AuthProfileStore, profileId: string): Pick<CapturedPerProfileState, "accountUses"> {
+  const accountUses: Partial<Record<AccountUseStoreKey, AccountUseSetting>> = {};
+  for (const key of ACCOUNT_USE_STORE_KEY_LIST) {
+    const setting = store[key]?.[profileId];
+    if (key !== "agentUse" && setting !== undefined) {
+      accountUses[key] = structuredClone(setting);
+    }
+  }
+  return Object.keys(accountUses).length > 0 ? { accountUses } : {};
+}
+
 function capturePerProfileStoreState(store: AuthProfileStore, profileId: string): CapturedPerProfileState {
+  const storeWithAccounts = store as AuthProfileStore & { accounts?: Record<string, unknown> };
   return {
     ...(store.accountPlace?.[profileId] !== undefined ? { accountPlace: store.accountPlace[profileId] } : {}),
     ...(store.accountKindPlaces?.[profileId] !== undefined
@@ -250,6 +324,7 @@ function capturePerProfileStoreState(store: AuthProfileStore, profileId: string)
       ? { accountYes: structuredClone(store.accountYes[profileId]) }
       : {}),
     ...(store.agentUse?.[profileId] !== undefined ? { agentUse: structuredClone(store.agentUse[profileId]) } : {}),
+    ...captureAccountUses(store, profileId),
     ...(store.operatorDisabled?.[profileId] !== undefined
       ? { operatorDisabled: structuredClone(store.operatorDisabled[profileId]) }
       : {}),
@@ -258,6 +333,9 @@ function capturePerProfileStoreState(store: AuthProfileStore, profileId: string)
       : {}),
     ...(store.usageStats?.[profileId] !== undefined
       ? { usageStats: structuredClone(store.usageStats[profileId]) }
+      : {}),
+    ...(storeWithAccounts.accounts?.[profileId] !== undefined
+      ? { account: structuredClone(storeWithAccounts.accounts[profileId]) }
       : {}),
   };
 }
@@ -280,6 +358,11 @@ function restorePerProfileStoreState(
   if (captured.agentUse !== undefined) {
     store.agentUse = { ...store.agentUse, [profileId]: structuredClone(captured.agentUse) };
   }
+  for (const [key, setting] of Object.entries(captured.accountUses ?? {}) as Array<
+    [AccountUseStoreKey, AccountUseSetting]
+  >) {
+    store[key] = { ...store[key], [profileId]: structuredClone(setting) };
+  }
   if (captured.operatorDisabled !== undefined) {
     store.operatorDisabled = { ...store.operatorDisabled, [profileId]: structuredClone(captured.operatorDisabled) };
   }
@@ -288,6 +371,10 @@ function restorePerProfileStoreState(
   }
   if (captured.usageStats !== undefined) {
     store.usageStats = { ...store.usageStats, [profileId]: structuredClone(captured.usageStats) };
+  }
+  if (captured.account !== undefined) {
+    const storeWithAccounts = store as AuthProfileStore & { accounts?: Record<string, unknown> };
+    storeWithAccounts.accounts = { ...storeWithAccounts.accounts, [profileId]: structuredClone(captured.account) };
   }
 }
 
@@ -358,6 +445,10 @@ function removeOrphanedVirtualAccounts(
     const parent = store.profiles[stored.via.connectionProfileId];
     if (!parent || parent.type !== "api_key") {
       delete store.profiles[profileId];
+      const storeWithAccounts = store as AuthProfileStore & { accounts?: Record<string, unknown> };
+      if (storeWithAccounts.accounts) {
+        delete storeWithAccounts.accounts[profileId];
+      }
       result.removed.push(profileId);
     }
   }
@@ -455,6 +546,7 @@ export function applyAdapterAccountsToStore(
         mergedCred: VirtualAccountCredential;
         nextCred: VirtualAccountCredential;
         servedModelsLength: number;
+        wasOffUpstream: boolean;
       }
     | {
         kind: "rename";
@@ -464,6 +556,7 @@ export function applyAdapterAccountsToStore(
         nextCred: VirtualAccountCredential;
         state: CapturedPerProfileState;
         servedModelsLength: number;
+        wasOffUpstream: boolean;
       };
 
   const planned: PlannedAccount[] = [];
@@ -491,7 +584,7 @@ export function applyAdapterAccountsToStore(
           ? carriedPrefix
           : undefined;
 
-    if (!prefix || !isRouterAccountPrefix(prefix) || RESERVED_PREFIXES.has(prefix)) {
+    if (!prefix || !isValidAdapterPrefix(prefix) || RESERVED_PREFIXES.has(prefix)) {
       if (livePrefix) {
         result.refused.push({
           profileId: virtualAccountProfileId(upstreamProvider, adapterId, livePrefix),
@@ -504,7 +597,7 @@ export function applyAdapterAccountsToStore(
     const targetProfileId = virtualAccountProfileId(upstreamProvider, adapterId, prefix);
     const existingAtTarget = store.profiles[targetProfileId];
     if (existingAtTarget && !initialOwnedProfileIds.has(targetProfileId)) {
-      result.refused.push({ profileId: targetProfileId, reason: "hand-made-profile" });
+      result.refused.push({ profileId: targetProfileId, ref, reason: "hand-made-profile" });
       continue;
     }
     if (plannedTargetIds.has(targetProfileId)) {
@@ -560,6 +653,9 @@ export function applyAdapterAccountsToStore(
     const prevProfileId = existingMatch.profileId;
     const prevCred = existingMatch.credential;
     const mergedCred = carryForwardOperatorMetadata(prevCred, nextCred) as VirtualAccountCredential;
+    // The router had this account off (or said the vendor suspended it) at the last sync: a change to active now
+    // is the router saying the suspension is over (#997 review P3-1). Read before this write replaces the display.
+    const wasOffUpstream = prevCred.display?.status === "disabled_upstream" || Boolean(prevCred.display?.suspension);
 
     if (prevProfileId !== targetProfileId) {
       planned.push({
@@ -570,6 +666,7 @@ export function applyAdapterAccountsToStore(
         nextCred,
         state: existingMatch.state,
         servedModelsLength: snap.servedModels.length,
+        wasOffUpstream,
       });
     } else {
       stayingInPlaceIds.add(targetProfileId);
@@ -580,6 +677,7 @@ export function applyAdapterAccountsToStore(
         mergedCred,
         nextCred,
         servedModelsLength: snap.servedModels.length,
+        wasOffUpstream,
       });
     }
   }
@@ -602,8 +700,19 @@ export function applyAdapterAccountsToStore(
     }
   }
 
+  let suspensionLifted = false;
+  let tombstonesCleared = false;
   // 2b. Write every planned profile and restore ref-keyed state (or enroll fresh with holdBillingUses).
   for (const item of planned) {
+    // A removal tombstone left by a direct sign-in once held at this id does not apply to the router's account:
+    // drop it, so no reconcile can mistake the router account for the removed sign-in (T-1206).
+    if (store.externalCliRemoved && Object.hasOwn(store.externalCliRemoved, item.targetProfileId)) {
+      delete store.externalCliRemoved[item.targetProfileId];
+      if (Object.keys(store.externalCliRemoved).length === 0) {
+        delete store.externalCliRemoved;
+      }
+      tombstonesCleared = true;
+    }
     if (item.kind === "add") {
       store.profiles[item.targetProfileId] = item.nextCred;
       writeNewAccountPlacements({
@@ -624,6 +733,18 @@ export function applyAdapterAccountsToStore(
     } else if (!sameVirtualCredential(item.prevCred, item.mergedCred)) {
       store.profiles[item.targetProfileId] = item.mergedCred;
       result.updated.push(item.targetProfileId);
+    }
+
+    // The router had the account off and now says it serves again: a vendor suspension Arc recorded is over (appeal
+    // won, or the operator re-enabled it in the router). Lift it on that change only, never on every active sync, so a
+    // router that never switches a suspended account off cannot clear Arc's suspension each sync.
+    if (
+      item.wasOffUpstream &&
+      item.nextCred.display?.status === "active" &&
+      liftVendorSuspensionDisable(store, item.targetProfileId)
+    ) {
+      suspensionLifted = true;
+      log.info(`${adapterId}: vendor suspension lifted, the router reports ${item.targetProfileId} active`);
     }
 
     // Never prune operator kind switches on a 0-model snapshot (temporarily not serving).
@@ -673,6 +794,8 @@ export function applyAdapterAccountsToStore(
     result.added.length > 0 ||
     result.updated.length > 0 ||
     result.removed.length > 0 ||
+    suspensionLifted ||
+    tombstonesCleared ||
     prunedPlaces ||
     result.unpinnedDefaultOff;
   return result;
@@ -817,6 +940,15 @@ export type SyncAdapterAccountsParams = {
     provider: string,
   ) => Promise<{ ok: true; secret: string; routerRoot: string } | { ok: false }>;
   migrate?: typeof migrateVirtualAccountsIfNeeded;
+  retireLeftovers?: typeof retireRouterLeftovers;
+  /** Test seam for injecting partial saved-choice repair failures during first-sync replay. */
+  repairDeps?: {
+    writeMigratedModelRefs?: typeof writeMigratedModelRefs;
+    retargetRoutingReferences?: typeof retargetRoutingReferences;
+    rewritePoolStrategies?: typeof rewriteStrategyModelsInAccountPools;
+    rewriteConfig?: typeof applySavedChoicesConfigRewrite;
+    rewriteHarnessAgents?: typeof rewriteHarnessAgentsSavedChoices;
+  };
   fetchFn?: typeof fetch;
   now?: () => number;
 };
@@ -842,7 +974,13 @@ export async function syncAdapterAccounts(
 
   const record = (params.getProvider ?? getProvider)(providerId);
   const adapter = params.adapter ?? resolveVirtualAccountAdapterForProvider(providerId, record);
-  const adapterId = adapter?.id ?? record?.type ?? providerId;
+  // Strict no-op when the VirtualAccountAdapter itself is not registered/mounted:
+  // never treat an absent adapter (even with `snapshots: []` or `fallbackView`)
+  // as returning 0 accounts and wiping stored `:via:` profiles (D-1205 Step 9).
+  if (!adapter) {
+    return undefined;
+  }
+  const adapterId = adapter.id;
 
   const initialStore = params.agentDir
     ? loadAuthProfileStoreForAgent(params.agentDir, { allowKeychainPrompt: false })
@@ -924,6 +1062,9 @@ export async function syncAdapterAccounts(
     }
   }
 
+  // Record latest listed snapshots for panel status & naming confirm prompts.
+  setAdapterSnapshots(providerId, snapshots);
+
   // Feed adapter-reported model effort definitions (e.g. Antigravity) into the virtual-account synthesizer cache.
   for (const snap of snapshots) {
     if (snap.modelEfforts && Object.keys(snap.modelEfforts).length > 0) {
@@ -958,6 +1099,10 @@ export async function syncAdapterAccounts(
         `evt=adapter_sync_deferred_pending_migration provider=${providerId} connection=${connectionProfileId} status=${migrationResult.status}`,
       );
       return undefined;
+    }
+    if (migrationResult.migratedCount > 0) {
+      // The move just ran on this sync: retire what it leaves behind (see router-leftovers.ts).
+      await (params.retireLeftovers ?? retireRouterLeftovers)();
     }
   }
 
@@ -996,8 +1141,8 @@ export async function syncAdapterAccounts(
     return undefined;
   }
 
-  for (const refusal of syncResult.refused) {
-    log.warn(`${providerId}: virtual account refused ${refusal.profileId} (${refusal.reason})`);
+  for (const line of refusalLinesToLog(connectionProfileId ?? providerId, syncResult.refused)) {
+    log.warn(`${providerId}: ${line}`);
   }
 
   // Apply prefix/provider renames in routing.db (`account_pools`, `migrated_profiles`, `harnessPool:*`)
@@ -1065,12 +1210,23 @@ export async function syncAdapterAccounts(
     await retargetRoutingReferences(rewrite, { apply: true }).catch((err) => {
       log.warn(`evt=adapter_sync_harness_pool_cleanup_failed provider=${providerId} err=${String(err)}`);
     });
+    // Rules naming a vanished account are NOT edited here (Use in Arc, T-1206, plan 05): a router may stop listing an
+    // account for a moment. Compile skips the entry as `account_removed` meanwhile, and the boot pass cleans what is
+    // still gone (`gateway/account-use-notice.ts`).
   }
 
   // Keep `migrated_model_refs` current when virtual accounts are added or unpinned default-off
-  // activates, and heal any saved router model choices when unpinned default-off flips on.
-  if (syncResult.unpinnedDefaultOff || syncResult.added.length > 0) {
-    const storeForRefs = postStoreSnapshot ?? initialStore;
+  // activates, and durably replay saved-choice repair across subsequent syncs and boots until
+  // every store write succeeds (clearing `ROUTER_SAVED_CHOICES_REPAIR_PENDING_KEY` only at the end).
+  const storeForRefs = postStoreSnapshot ?? saved;
+  const repairPending = Boolean(connectionProfileId && hasPendingSavedChoicesRepair(storeForRefs, connectionProfileId));
+  const shouldRepairSavedChoices = syncResult.unpinnedDefaultOff || repairPending;
+  if (shouldRepairSavedChoices || syncResult.added.length > 0) {
+    const writeModelRefsFn = params.repairDeps?.writeMigratedModelRefs ?? writeMigratedModelRefs;
+    const retargetFn = params.repairDeps?.retargetRoutingReferences ?? retargetRoutingReferences;
+    const rewritePoolStrategiesFn = params.repairDeps?.rewritePoolStrategies ?? rewriteStrategyModelsInAccountPools;
+    const rewriteConfigFn = params.repairDeps?.rewriteConfig ?? applySavedChoicesConfigRewrite;
+    const rewriteHarnessAgentsFn = params.repairDeps?.rewriteHarnessAgents ?? rewriteHarnessAgentsSavedChoices;
     try {
       const existingModelRefs = readMigratedModelRefs();
       const existingProfileRefs = readMigratedProfiles();
@@ -1086,33 +1242,56 @@ export async function syncAdapterAccounts(
           newSingleRefs[oldRef] = newRef;
         }
       }
+      let refsOk = true;
       if (Object.keys(newSingleRefs).length > 0) {
-        writeMigratedModelRefs(newSingleRefs, now);
+        try {
+          writeModelRefsFn(newSingleRefs, now);
+        } catch (err) {
+          refsOk = false;
+          log.warn(`evt=adapter_sync_migrated_model_refs_write_failed provider=${providerId} err=${String(err)}`);
+        }
       }
-      if (syncResult.unpinnedDefaultOff && plan.chainRefsLower.size > 0) {
+      if (shouldRepairSavedChoices && plan.chainRefsLower.size > 0) {
         const savedChoicesRewrite = buildSavedChoicesRoutingRewrite({
           profileMap: existingProfileRefs,
           plan,
           rewriteHarnessPool: () => undefined,
         });
-        await retargetRoutingReferences(savedChoicesRewrite, { apply: true }).catch((err) => {
-          log.warn(`evt=adapter_sync_saved_choices_routing_failed provider=${providerId} err=${String(err)}`);
-        });
+        let routingOk = true;
         try {
-          rewriteStrategyModelsInAccountPools(
-            (models) => rewriteMigratedModelChain(models, plan, existingProfileRefs),
-            now,
-          );
+          const scan = await retargetFn(savedChoicesRewrite, { apply: true });
+          routingOk = scan !== null && !scan.rolledBack;
         } catch (err) {
+          routingOk = false;
+          log.warn(`evt=adapter_sync_saved_choices_routing_failed provider=${providerId} err=${String(err)}`);
+        }
+        let poolStrategiesOk = true;
+        try {
+          rewritePoolStrategiesFn((models) => rewriteMigratedModelChain(models, plan, existingProfileRefs), now);
+        } catch (err) {
+          poolStrategiesOk = false;
           log.warn(`evt=adapter_sync_saved_choices_pool_strategy_failed provider=${providerId} err=${String(err)}`);
         }
-        await applySavedChoicesConfigRewrite(plan, existingProfileRefs);
-        await rewriteHarnessAgentsSavedChoices(plan, existingProfileRefs);
+        const configOk = await rewriteConfigFn(plan, existingProfileRefs);
+        const harnessOk = await rewriteHarnessAgentsFn(plan, existingProfileRefs);
+        if (refsOk && routingOk && poolStrategiesOk && configOk && harnessOk && connectionProfileId && repairPending) {
+          const cleared = await clearPendingSavedChoicesRepair({
+            ...(params.agentDir ? { agentDir: params.agentDir } : {}),
+            connectionProfileIds: [connectionProfileId],
+          });
+          if (!cleared) {
+            log.warn(
+              `evt=adapter_sync_saved_choices_pending_clear_failed provider=${providerId} connection=${connectionProfileId}`,
+            );
+          }
+        }
       }
     } catch (err) {
       log.warn(`evt=adapter_sync_migrated_model_refs_failed provider=${providerId} err=${String(err)}`);
     }
   }
+
+  setAdapterSyncRefusals(providerId, syncResult.refused);
 
   return syncResult;
 }
@@ -1128,6 +1307,7 @@ export async function notifyAdapterOnDisconnect(params: {
   adapter?: VirtualAccountAdapter;
   now?: () => number;
 }): Promise<void> {
+  setAdapterSyncRefusals(params.provider, undefined);
   const record = params.providerRecord ?? getProvider(params.provider);
   const adapter = params.adapter ?? resolveVirtualAccountAdapterForProvider(params.provider, record);
   if (!adapter?.onDisconnect) {

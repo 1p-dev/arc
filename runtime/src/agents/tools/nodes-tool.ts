@@ -147,10 +147,16 @@ import { runInputSteps, type StepRefusal } from "./nodes-steps.js";
 import { DESKTOP_LOCATE_JOB, askDesktopCommit, SidekickSnapshotMemory } from "./nodes-steps.locate.js";
 import { runNodesDeviceAction } from "./nodes-tool.devices.js";
 import {
+  PHONE_ACTION_COMMANDS,
   PHONE_GATEWAY_TIMEOUT_MS,
   PHONE_INVOKE_TIMEOUT_MS,
+  boundedClipboard,
   phoneDocumentsResult,
   phonePhotosResult,
+  PHONE_PLACE_ON,
+  phoneContactsPickParams,
+  phonePlaceWatchParams,
+  phoneReminderAddParams,
   phoneRequester,
 } from "./nodes-tool.phone.js";
 import { listNodes, type NodeListNode, resolveNode, resolveNodeId, resolveNodeIdFromList } from "./nodes-utils.js";
@@ -173,6 +179,14 @@ const NODES_TOOL_ACTIONS = [
   "photos_pick",
   "documents_pick",
   "calendar_events",
+  "camera_take",
+  "contacts_pick",
+  "reminders_list",
+  "reminders_add",
+  "clipboard_read",
+  "place_watch",
+  "place_list",
+  "place_unwatch",
   "screen_record",
   "screen_capture",
   "displays",
@@ -233,11 +247,18 @@ const MEDIA_INVOKE_ACTIONS = {
   "photos.latest": "photos_latest",
   "photos.pick": "photos_pick",
   "documents.pick": "documents_pick",
+  "camera.take": "camera_take",
   "screen.record": "screen_record",
   // A raw invoke of screen.capture would put a whole PNG in the transcript as
   // base64. The dedicated action writes it to disk and hands back MEDIA:<path>.
   "screen.capture": "screen_capture",
 } as const;
+// A raw invoke of a phone verb would skip who is asking and why (and could
+// name another agent or chat as the asker), the checks on its params and the
+// person's two minutes to decide. Each one goes through its own action.
+const PHONE_INVOKE_ACTIONS: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.entries(PHONE_ACTION_COMMANDS).map(([action, command]) => [command, action]),
+);
 const NODE_READ_ACTION_COMMANDS = {
   camera_list: "camera.list",
   notifications_list: "notifications.list",
@@ -1340,14 +1361,33 @@ const NodesToolSchema = Type.Object({
   content: Type.Optional(Type.String({ description: "fs_write: the text to write." })),
   append: Type.Optional(Type.Boolean({ description: "fs_write: add to the end instead of replacing the file." })),
   createDirs: Type.Optional(Type.Boolean({ description: "fs_write: create missing parent folders." })),
-  // a phone: photos_latest, photos_pick, documents_pick, location_get, calendar_events
+  // a phone: photos_*, documents_pick, location_get, calendar_events, camera_take, contacts_pick, reminders_*,
+  // clipboard_read, place_*
   reason: Type.Optional(
     Type.String({
       maxLength: 500,
       description:
-        "Why, in one line. photos_*, documents_pick, location_get, calendar_events on a phone: a short sentence the person reads on their phone before they decide.",
+        "Why, in one line. Every phone action (photos_*, documents_pick, location_get, calendar_events, camera_take, contacts_pick, reminders_*, clipboard_read, place_*): a short sentence the person reads on their phone before they decide.",
     }),
   ),
+  dueISO: Type.Optional(Type.String({ description: "reminders_add: when it is due (ISO 8601). Leave out for none." })),
+  notes: Type.Optional(Type.String({ maxLength: 1000, description: "reminders_add: notes under the title." })),
+  placeName: Type.Optional(
+    Type.String({ maxLength: 80, description: "place_watch: what the person calls the place, such as Home." }),
+  ),
+  lat: Type.Optional(
+    Type.Number({
+      description: "place_watch: the place's latitude. Leave lat and lon out for where the person is now.",
+    }),
+  ),
+  lon: Type.Optional(Type.Number({ description: "place_watch: the place's longitude, with lat." })),
+  radiusMeters: Type.Optional(
+    Type.Number({ description: "place_watch: how far around the place counts as there, 100 to 5000, 150 by default." }),
+  ),
+  on: optionalStringEnum(PHONE_PLACE_ON, {
+    description: "place_watch: tell you when the person arrives, leaves, or both (the default).",
+  }),
+  placeId: Type.Optional(Type.String({ description: "place_unwatch: the id place_watch or place_list gave." })),
   startISO: Type.Optional(Type.String({ description: "calendar_events: from when (ISO 8601). Defaults to now." })),
   endISO: Type.Optional(
     Type.String({ description: "calendar_events: until when (ISO 8601). Defaults to a week after startISO." }),
@@ -1410,7 +1450,7 @@ export function createNodesTool(options?: {
     ownerOnly: true,
     description:
       "Discover and control paired nodes and the user's own computers (status/describe/devices/forget/rename/screen_capture/displays/windows/pairing/notify/camera/photos/location/notifications). " +
-      "On the user's phone (Sidekick iOS or Android, platform ios or android): photos_latest (the newest photos, limit), photos_pick (one photo the person picks), documents_pick (one file the person picks), location_get and calendar_events (startISO, endISO, limit) are all it answers; give reason, which the person reads on the phone. Each kind is off until the person allows it on the phone, and may ask them first: a refusal that starts \"not allowed on this phone\" or a decline is the person's answer, so tell them and do not retry. " +
+      "On the user's phone (Sidekick iOS or Android, platform ios or android): photos_latest (the newest photos, limit), photos_pick (one photo the person picks), documents_pick (one file the person picks), location_get, calendar_events (startISO, endISO, limit), camera_take (a new photo the person takes), contacts_pick (query: the person picks which matching contacts go, name, phones and emails only), reminders_list and reminders_add (title, dueISO, notes; iPhone only, the person confirms every new one), clipboard_read (the clipboard's text, which the person sees first; it may hold a password or a code, so use it and do not repeat it back whole) and place_watch (placeName, lat and lon or neither for where they are now, radiusMeters, on; iPhone only, the person confirms and may change it), place_list and place_unwatch (placeId) are all it answers; give reason, which the person reads on the phone. A watched place's arrivals and departures come into this chat as a place event. Each kind is off until the person allows it on the phone, and may ask them first: a refusal that starts \"not allowed on this phone\" or a decline is the person's answer, so tell them and do not retry. " +
       "On a Sidekick computer: displays and windows list what is on screen, screen_capture takes a screenshot of a display or a window and ui_snapshot lists a window's elements (all of them need Observe only or higher), screen_record records the screen (needs Change things or higher); a computer that does not offer the verb says so. " +
       "input_click/input_type/input_key/input_scroll act on a window's elements by token (needs Change things or higher); most actions come back delivered but unproven, so give the action the check that proves it (exists/valueEquals/enabled/selected) and snapshotAfter: true, and the computer runs all three in one call. " +
       'input_type with replace: true sets a field\'s value instead of typing into it, so it clears ("") or overwrites a field without selecting its text first. ' +
@@ -1446,6 +1486,20 @@ export function createNodesTool(options?: {
         sidekickFilesCall = computer.files;
         return computer;
       };
+
+      // Who asks from a phone and why: the phone shows both and keeps them in its log.
+      const askedBy = () =>
+        phoneRequester({ agentId, config: options?.config, reason: readStringParam(params, "reason"), sessionKey });
+      // One of the phone's own actions, with two minutes for the person to read it and decide.
+      const askPhone = async (command: string, commandParams: Record<string, unknown> = {}) =>
+        await invokeNodeCommandPayload({
+          gatewayOpts,
+          sessionKey,
+          node: readStringParam(params, "node", { required: true }),
+          command,
+          commandParams: { ...commandParams, ...askedBy() },
+          invokeTimeoutMs: PHONE_INVOKE_TIMEOUT_MS,
+        });
 
       try {
         switch (action) {
@@ -1636,7 +1690,7 @@ export function createNodesTool(options?: {
                   limit,
                   maxWidth,
                   quality,
-                  ...phoneRequester({ agentId, config: options?.config, reason: readStringParam(params, "reason") }),
+                  ...askedBy(),
                 },
                 timeoutMs: PHONE_INVOKE_TIMEOUT_MS,
                 idempotencyKey: crypto.randomUUID(),
@@ -1667,7 +1721,7 @@ export function createNodesTool(options?: {
                   typeof params.quality === "number" && Number.isFinite(params.quality)
                     ? params.quality
                     : DEFAULT_PHOTOS_QUALITY,
-                ...phoneRequester({ agentId, config: options?.config, reason: readStringParam(params, "reason") }),
+                ...askedBy(),
               },
               invokeTimeoutMs: PHONE_INVOKE_TIMEOUT_MS,
             });
@@ -1686,11 +1740,7 @@ export function createNodesTool(options?: {
               sessionKey,
               node,
               command: "documents.pick",
-              commandParams: phoneRequester({
-                agentId,
-                config: options?.config,
-                reason: readStringParam(params, "reason"),
-              }),
+              commandParams: askedBy(),
               invokeTimeoutMs: PHONE_INVOKE_TIMEOUT_MS,
             });
             return await phoneDocumentsResult(payload);
@@ -1710,11 +1760,68 @@ export function createNodesTool(options?: {
                 ...(typeof params.limit === "number" && Number.isFinite(params.limit)
                   ? { limit: Math.floor(params.limit) }
                   : {}),
-                ...phoneRequester({ agentId, config: options?.config, reason: readStringParam(params, "reason") }),
+                ...askedBy(),
               },
               invokeTimeoutMs: PHONE_INVOKE_TIMEOUT_MS,
             });
             return jsonResult(payload);
+          }
+          case "camera_take": {
+            const node = readStringParam(params, "node", { required: true });
+            const resolvedNode = await resolveNode(gatewayOpts, node);
+            const facing = params.facing === "front" || params.facing === "back" ? params.facing : undefined;
+            const payload = await invokeNodeCommandPayload({
+              gatewayOpts,
+              sessionKey,
+              nodeId: resolvedNode.nodeId,
+              command: "camera.take",
+              commandParams: {
+                maxWidth:
+                  typeof params.maxWidth === "number" && Number.isFinite(params.maxWidth)
+                    ? params.maxWidth
+                    : DEFAULT_PHOTOS_MAX_WIDTH,
+                quality:
+                  typeof params.quality === "number" && Number.isFinite(params.quality)
+                    ? params.quality
+                    : DEFAULT_PHOTOS_QUALITY,
+                ...(facing ? { facing } : {}),
+                ...askedBy(),
+              },
+              invokeTimeoutMs: PHONE_INVOKE_TIMEOUT_MS,
+            });
+            return await phonePhotosResult({
+              payload,
+              label: "nodes:camera_take",
+              remoteIp: resolvedNode.remoteIp,
+              modelHasVision: options?.modelHasVision,
+              imageSanitization,
+            });
+          }
+          case "contacts_pick":
+            return jsonResult(await askPhone("contacts.pick", phoneContactsPickParams(params)));
+          case "reminders_list":
+            return jsonResult(
+              await askPhone(
+                "reminders.list",
+                typeof params.limit === "number" && Number.isFinite(params.limit)
+                  ? { limit: Math.max(1, Math.min(100, Math.floor(params.limit))) }
+                  : {},
+              ),
+            );
+          case "reminders_add":
+            return jsonResult(await askPhone("reminders.propose", phoneReminderAddParams(params)));
+          case "clipboard_read":
+            return jsonResult(boundedClipboard(await askPhone("clipboard.read")));
+          case "place_watch":
+            return jsonResult(await askPhone("place.watch", phonePlaceWatchParams(params)));
+          case "place_list":
+            return jsonResult(await askPhone("place.list"));
+          case "place_unwatch": {
+            const placeId = readStringParam(params, "placeId");
+            if (!placeId) {
+              throw new Error("placeId required: the id place_watch or place_list gave");
+            }
+            return jsonResult(await askPhone("place.unwatch", { placeId }));
           }
           case "camera_list":
           case "notifications_list":
@@ -2136,7 +2243,7 @@ export function createNodesTool(options?: {
                 maxAgeMs,
                 desiredAccuracy,
                 timeoutMs: locationTimeoutMs,
-                ...phoneRequester({ agentId, config: options?.config, reason: readStringParam(params, "reason") }),
+                ...askedBy(),
               },
               invokeTimeoutMs: PHONE_INVOKE_TIMEOUT_MS,
             });
@@ -2313,6 +2420,12 @@ export function createNodesTool(options?: {
                 modelHasVision: options?.modelHasVision,
                 imageSanitization,
               });
+            }
+            const phoneAction = PHONE_INVOKE_ACTIONS[invokeCommandNormalized];
+            if (phoneAction && !(invokeCommandNormalized in MEDIA_INVOKE_ACTIONS)) {
+              throw new Error(
+                `invokeCommand "${invokeCommand}" asks the person on their phone and must say who asks and why; use action="${phoneAction}"`,
+              );
             }
             const node = readStringParam(params, "node", { required: true });
             const nodeId = await resolveNodeId(gatewayOpts, node);

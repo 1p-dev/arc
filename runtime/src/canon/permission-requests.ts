@@ -109,9 +109,13 @@ import {
   normalizeAccountBillingRequestChange,
 } from "./permission-requests-billing.js";
 import {
+  describeHarnessBindingChangeAsked,
+  describeHarnessBindingRequestOutcome,
   describeHarnessPoolChangeAsked,
   describeHarnessPoolRequestOutcome,
+  normalizeHarnessBindingRequestChange,
   normalizeHarnessPoolRequestChange,
+  type HarnessBindingRequestChange,
   type HarnessPoolRequestChange,
 } from "./permission-requests-harness-pool.js";
 import {
@@ -170,6 +174,7 @@ export const PERMISSION_REQUEST_KINDS = [
   "account-billing",
   "memory",
   "harness-pool",
+  "harness-binding",
   "trash-purge",
   "share",
   "mcp-server",
@@ -372,6 +377,7 @@ export type PermissionRequestChange =
   | AccountBillingRequestChange
   | MemoryRequestChange
   | HarnessPoolRequestChange
+  | HarnessBindingRequestChange
   | TrashPurgeRequestChange
   | ShareRequestChange
   | McpServerRequestChange
@@ -435,6 +441,7 @@ export function permissionRequestKindIsInstanceWide(kind: PermissionRequestKind)
     kind === "account-billing" ||
     kind === "memory" ||
     kind === "harness-pool" ||
+    kind === "harness-binding" ||
     kind === "trash-purge" ||
     kind === "share" ||
     kind === "instructions-edit" ||
@@ -820,6 +827,8 @@ export function normalizePermissionRequestChange(
       return normalizeMemoryRequestChange(raw);
     case "harness-pool":
       return normalizeHarnessPoolRequestChange(raw);
+    case "harness-binding":
+      return normalizeHarnessBindingRequestChange(raw);
     case "trash-purge":
       return normalizeTrashPurgeRequestChange(raw);
     case "share":
@@ -907,6 +916,8 @@ export function describePermissionChangeAsked(change: PermissionRequestChange): 
       return describeMemoryChangeAsked(change);
     case "harness-pool":
       return describeHarnessPoolChangeAsked(change);
+    case "harness-binding":
+      return describeHarnessBindingChangeAsked(change);
     case "trash-purge":
       return describeTrashPurgeChangeAsked(change);
     case "share":
@@ -1028,6 +1039,9 @@ export function describePermissionRequestOutcome(
   }
   if (change.kind === "harness-pool") {
     return describeHarnessPoolRequestOutcome(change, status);
+  }
+  if (change.kind === "harness-binding") {
+    return describeHarnessBindingRequestOutcome(change, status);
   }
   if (change.kind === "trash-purge") {
     return describeTrashPurgeRequestOutcome(change, status, outcomeData);

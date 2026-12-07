@@ -31,16 +31,16 @@ describe("ProviderDetailModal: router-derived display parity (T-1203 Part 2)", (
       <ProviderDetailModal
         open
         onOpenChange={() => {}}
-        providerId="cliproxy"
-        profileId="cliproxy:a6"
-        title="CLIProxyAPI"
+        providerId="openai-codex"
+        profileId="openai-codex:via:cliproxy:a6"
+        title="ChatGPT"
         customName="SENT"
         accountKind="subscription"
-        routerAccount={{ type: "codex", routerName: "CLIProxyAPI", label: email }}
+        viaLabel="CLIProxyAPI"
         catalogueLinks={{ status: "https://status.openai.com" }}
         account={{
-          provider: "cliproxy",
-          profileId: "cliproxy:a6",
+          provider: "openai-codex",
+          profileId: "openai-codex:via:cliproxy:a6",
           profileSource: "oauth",
           email,
           plan: "plus",
@@ -48,7 +48,6 @@ describe("ProviderDetailModal: router-derived display parity (T-1203 Part 2)", (
           accountId,
           fetchedAt: Date.parse("2026-12-03T10:00:00Z"),
           details: { planType: "plus" },
-          routerAccount: { prefix: "a6", type: "codex", label: email, plan: "plus" },
         }}
         planTier="ChatGPT Plus"
       />,
@@ -84,16 +83,16 @@ describe("ProviderDetailModal: router-derived display parity (T-1203 Part 2)", (
       <ProviderDetailModal
         open
         onOpenChange={() => {}}
-        providerId="cliproxy"
-        profileId="cliproxy:a1"
-        title="CLIProxyAPI"
+        providerId="anthropic"
+        profileId="anthropic:via:cliproxy:a1"
+        title="Claude"
         customName="Sam"
         accountKind="subscription"
-        routerAccount={{ type: "claude", routerName: "CLIProxyAPI", label: email }}
+        viaLabel="CLIProxyAPI"
         catalogueLinks={{ status: "https://status.claude.com" }}
         account={{
-          provider: "cliproxy",
-          profileId: "cliproxy:a1",
+          provider: "anthropic",
+          profileId: "anthropic:via:cliproxy:a1",
           profileSource: "oauth",
           email,
           name: "Sam Example",
@@ -113,7 +112,6 @@ describe("ProviderDetailModal: router-derived display parity (T-1203 Part 2)", (
             organizationUuid: orgUuid,
             application: "Claude Web",
           },
-          routerAccount: { prefix: "a1", type: "claude", label: email, plan: "Claude Max 20x" },
         }}
         planTier="Claude Max 20x"
       />,
@@ -141,21 +139,20 @@ describe("ProviderDetailModal: router-derived display parity (T-1203 Part 2)", (
       <ProviderDetailModal
         open
         onOpenChange={() => {}}
-        providerId="cliproxy"
-        profileId="cliproxy:a2"
-        title="CLIProxyAPI"
+        providerId="google-antigravity"
+        profileId="google-antigravity:via:cliproxy:a2"
+        title="Antigravity"
         customName="D1"
         accountKind="subscription"
-        routerAccount={{ type: "antigravity", routerName: "CLIProxyAPI", label: email }}
+        viaLabel="CLIProxyAPI"
         catalogueLinks={{ status: "https://aistudio.google.com/status" }}
         account={{
-          provider: "cliproxy",
-          profileId: "cliproxy:a2",
+          provider: "google-antigravity",
+          profileId: "google-antigravity:via:cliproxy:a2",
           profileSource: "oauth",
           email,
           planLabel: "Google AI Ultra",
           fetchedAt: Date.parse("2026-12-03T10:00:00Z"),
-          routerAccount: { prefix: "a2", type: "antigravity", label: email, plan: "Google AI Ultra" },
         }}
         planTier="Google AI Ultra"
       />,

@@ -20,6 +20,7 @@ const APPEND = fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CR
 const CREATE = fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT | fs.constants.O_EXCL | NO_FOLLOW;
 const APPEND_EXISTING = fs.constants.O_WRONLY | fs.constants.O_APPEND | NO_FOLLOW;
 const WRITE_EXISTING = fs.constants.O_WRONLY | NO_FOLLOW;
+const READ_WRITE_EXISTING = fs.constants.O_RDWR | NO_FOLLOW;
 
 /** The error a link in a transcript's place answers where the platform cannot refuse it at the open. */
 function linkRefused(transcriptPath: string): NodeJS.ErrnoException {
@@ -46,6 +47,14 @@ export function openTranscriptSync(transcriptPath: string): number {
     refuseTranscriptLink(transcriptPath);
   }
   return fs.openSync(transcriptPath, READ);
+}
+
+/** Opens an existing transcript for read/write without following a symlink; the caller closes the descriptor. */
+export function openTranscriptReadWriteSync(transcriptPath: string): number {
+  if (!NO_FOLLOW) {
+    refuseTranscriptLink(transcriptPath);
+  }
+  return fs.openSync(transcriptPath, READ_WRITE_EXISTING);
 }
 
 /** Opens a transcript to read, asynchronously; the caller closes the handle. */

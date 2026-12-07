@@ -54,6 +54,9 @@ export type DisplacementReason =
    */
   | "plan_hides_model";
 
+/** An account switched off in Arc, in the walk's and Simulate's words (Use in Arc, T-1206). */
+export const NOT_USED_IN_ARC_PHRASE = "not used in Arc (switched off in its account window)";
+
 /** The plan model's notice, before the model the chat now uses (A-1201-11). Its own name, never the real model's. */
 const PLAYER_ONE_AI_GONE = "Player One AI is no longer on this install,";
 
@@ -65,6 +68,7 @@ const SILENT_ON_DEFAULT: ReadonlySet<DisplacementReason> = new Set<DisplacementR
   "provider_switched_off",
   "account_not_routable",
   "model_not_routable",
+  "not_used_in_arc",
 ]);
 
 /** The operator's own decision (calm substitution framing), as opposed to a fault. */
@@ -75,7 +79,8 @@ export function isOperatorIntentDisplacement(reason: DisplacementReason): boolea
     reason === "provider_disabled" ||
     reason === "provider_switched_off" ||
     reason === "account_not_routable" ||
-    reason === "model_not_routable"
+    reason === "model_not_routable" ||
+    reason === "not_used_in_arc"
   );
 }
 
@@ -116,6 +121,8 @@ export function formatDisplacementDetail(params: {
       return `You've switched off the provider of ${params.from}`;
     case "account_not_routable":
       return `The accounts of ${params.from}'s provider are used for chat only when you pick them`;
+    case "not_used_in_arc":
+      return `The accounts of ${params.from}'s provider are not used in Arc (switched off in their account window)`;
     case "model_not_routable":
       return `You've switched ${params.from} off for chat`;
     case "plan_model_gone":
@@ -191,8 +198,12 @@ export function describeTraceReason(
       return "ignored by you";
     case "account_not_routable":
       return "its accounts are used only when you pick them";
+    case "not_used_in_arc":
+      return NOT_USED_IN_ARC_PHRASE;
     case "model_not_routable":
       return "switched off for chat by you";
+    case "account_removed":
+      return "its account was removed";
     case "flagged_unavailable":
     case "model_not_found":
       return "model not found";
@@ -214,6 +225,9 @@ export function describeTraceReason(
       return "signed out on every usable account, needs reconnecting";
     case "auth_permanent":
       return "every usable account was rejected, needs reconnecting";
+    // The vendor refuses the service, the sign-in is fine: reconnecting cannot help.
+    case "suspended":
+      return "suspended by the provider, the account owner can appeal";
     case "session_expired":
       return "session expired on every usable account, needs signing in again";
     case "no_usable_account":
@@ -276,8 +290,12 @@ function describeSelectedModelReason(
       return "Selected model ignored by you";
     case "account_not_routable":
       return "Selected model's accounts are used only when you pick them";
+    case "not_used_in_arc":
+      return "Selected model's accounts are not used in Arc (switched off in their account window)";
     case "model_not_routable":
       return "Selected model switched off for chat by you";
+    case "account_removed":
+      return "Selected model's account was removed";
     case "flagged_unavailable":
     case "model_not_found":
       return "Selected model not found";
@@ -297,6 +315,8 @@ function describeSelectedModelReason(
       return "Selected model signed out on every usable account";
     case "auth_permanent":
       return "Selected model rejected on every usable account";
+    case "suspended":
+      return "Selected model's account is suspended by the provider";
     case "session_expired":
       return "Selected model's session expired on every usable account";
     case "no_usable_account":
@@ -388,7 +408,8 @@ type RemedyKey =
   | "fix_config"
   | "plan_includes"
   | "make_routable"
-  | "make_model_routable";
+  | "make_model_routable"
+  | "appeal";
 
 const REMEDY_TEXT: Record<RemedyKey, string> = {
   add_fallback: "add a fallback under Routes so the chat can continue on another model",
@@ -407,6 +428,7 @@ const REMEDY_TEXT: Record<RemedyKey, string> = {
   plan_includes: "pick another model, or connect an account whose plan includes this one",
   make_routable: "switch Chat on for an account of the provider, in its Used for panel under Admin → Accounts",
   make_model_routable: "switch the model on under Also used automatically, on Admin → Agent Models",
+  appeal: "pick another model; the account owner can appeal the suspension with the provider",
 };
 
 function remedyFor(reason: TraceReason | undefined): RemedyKey | undefined {
@@ -421,6 +443,8 @@ function remedyFor(reason: TraceReason | undefined): RemedyKey | undefined {
     case "auth_permanent":
     case "session_expired":
       return "reconnect";
+    case "suspended":
+      return "appeal";
     case "billing":
       return "billing";
     case "rate_limit":
@@ -444,8 +468,12 @@ function remedyFor(reason: TraceReason | undefined): RemedyKey | undefined {
       return "plan_includes";
     case "account_not_routable":
       return "make_routable";
+    case "not_used_in_arc":
+      return "account";
     case "model_not_routable":
       return "make_model_routable";
+    case "account_removed":
+      return "fix_routing";
     case "gateway_restarting":
       return "retry_shortly";
     case "invalid_config":

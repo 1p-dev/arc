@@ -146,7 +146,7 @@ describe("ProviderDetailModal unified layout", () => {
 
     // Left column has Used for + Agent access, and omits duplicate What it can do chips.
     const left = dialog.querySelector('[data-provider-detail-column="use"]') as HTMLElement;
-    expect(within(left).getByText("Used for")).toBeInTheDocument();
+    expect(within(left).getByText("Used automatically for")).toBeInTheDocument();
     expect(within(left).getByText("Agent access")).toBeInTheDocument();
     expect(within(left).queryByText("What it can do")).toBeNull();
 
@@ -188,17 +188,17 @@ describe("ProviderDetailModal unified layout", () => {
       <ProviderDetailModal
         open
         onOpenChange={() => {}}
-        providerId="cliproxy"
-        profileId="cliproxy:a1"
-        title="CLIProxyAPI"
+        providerId="anthropic"
+        profileId="anthropic:via:cliproxy:a1"
+        title="Claude"
         customName="Frank"
-        routerAccount={{ type: "claude", routerName: "CLIProxyAPI", label: "frank-sub" }}
+        viaLabel="CLIProxyAPI"
         accountKind="subscription"
         uses={routerUsedFor.rows}
         usedFor={{
           answer: routerUsedFor,
           accountName: "Frank",
-          biller: "CLIProxyAPI",
+          biller: "Claude",
           nameOf: (id) => (id === "anthropic:frank" ? "Frank" : id === "openai-codex:sent" ? "SENT" : undefined),
           onSwitch: async () => {},
         }}
@@ -206,15 +206,12 @@ describe("ProviderDetailModal unified layout", () => {
     );
 
     const dialog = screen.getByRole("dialog");
-    expect(dialog.querySelector('[data-used-for-kind="chat"] [data-used-for-note]')?.textContent).toBe(
-      "CLIProxyAPI covers Chat.",
-    );
-    expect(dialog.querySelector('[data-used-for-kind="image-generation"] [data-used-for-note]')?.textContent).toBe(
-      "CLIProxyAPI covers Making images.",
-    );
-    expect(within(dialog).queryByText(/^Off:/i)).toBeNull();
+    expect(within(dialog).getByText("Through CLIProxyAPI")).toBeInTheDocument();
+    expect(within(dialog).getByText("Through")).toBeInTheDocument();
+    expect(within(dialog).getByText("CLIProxyAPI")).toBeInTheDocument();
     expect(within(dialog).getByRole("switch", { name: /^Chat:/ })).not.toBeChecked();
     expect(within(dialog).getByRole("switch", { name: /^Making images:/ })).not.toBeChecked();
+    expect(dialog.textContent).not.toContain("via:cliproxy:a1");
   });
 });
 
@@ -282,7 +279,7 @@ describe("ConnectedProviderDetailModal (header status panel entry point)", () =>
     );
 
     const dialog = await screen.findByRole("dialog");
-    await waitFor(() => expect(within(dialog).getByText("Used for")).toBeInTheDocument());
+    await waitFor(() => expect(within(dialog).getByText("Used automatically for")).toBeInTheDocument());
     await waitFor(() => expect(within(dialog).getByText("Agent access")).toBeInTheDocument());
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Clear cooldown" }));
@@ -379,17 +376,18 @@ describe("ConnectedProviderDetailModal (header status panel entry point)", () =>
                 routerType: "cliproxy",
               },
               {
-                provider: "cliproxy",
-                profileId: "cliproxy:a1",
-                type: "api_key",
+                provider: "anthropic",
+                profileId: "anthropic:via:cliproxy:a1",
+                type: "oauth",
                 source: "profile",
                 customName: "Frank",
                 accountKind: "subscription",
-                routerAccount: {
-                  from: "cliproxy:default",
+                via: {
+                  adapter: "cliproxy",
+                  connectionProfileId: "cliproxy:default",
                   prefix: "a1",
-                  type: "claude",
-                  label: "frank-sub",
+                  ref: "a1",
+                  label: "CLIProxyAPI",
                 },
               },
             ],
@@ -401,7 +399,7 @@ describe("ConnectedProviderDetailModal (header status panel entry point)", () =>
           ok: true,
           payload: {
             ok: true,
-            profileId: "cliproxy:a1",
+            profileId: "anthropic:via:cliproxy:a1",
             stepOpen: false,
             rows: [
               {
@@ -434,20 +432,15 @@ describe("ConnectedProviderDetailModal (header status panel entry point)", () =>
       <ConnectedProviderDetailModal
         open
         onOpenChange={() => {}}
-        providerId="cliproxy"
-        profileId="cliproxy:a1"
-        title="CLIProxyAPI"
+        providerId="anthropic"
+        profileId="anthropic:via:cliproxy:a1"
+        title="Claude"
       />,
     );
 
     const dialog = await screen.findByRole("dialog");
-    await waitFor(() =>
-      expect(dialog.querySelector('[data-used-for-kind="chat"] [data-used-for-note]')?.textContent).toBe(
-        "CLIProxyAPI covers Chat.",
-      ),
-    );
-    expect(dialog.querySelector('[data-used-for-kind="image-generation"] [data-used-for-note]')?.textContent).toBe(
-      "CLIProxyAPI covers Making images.",
-    );
+    await waitFor(() => expect(within(dialog).getByText("Through CLIProxyAPI")).toBeInTheDocument());
+    expect(within(dialog).getByText("Managed in CLIProxyAPI")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: /^Remove$/i })).toBeNull();
   });
 });

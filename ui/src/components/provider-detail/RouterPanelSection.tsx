@@ -4,7 +4,7 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
-import { ExternalLink, KeyRound, Trash2 } from "lucide-react";
+import { ExternalLink, Info, KeyRound, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -31,6 +31,7 @@ import {
   type RouterPanelStatus,
 } from "@/gateway/routerPanelApi";
 import { captureVaultMaterial } from "@/gateway/vaultApi";
+import { extractHeldRouterAccounts } from "@/lib/routerHeldAccounts";
 import { DETAIL_CARD } from "./DetailSection";
 
 export function RouterPanelSection({ instanceId }: { instanceId: string }) {
@@ -159,6 +160,7 @@ export function RouterPanelSection({ instanceId }: { instanceId: string }) {
       ? status.reasonDetail
       : undefined;
   const showAutoNamingPrompt = status.needsAutoNamingConsent === true && status.managementKeyLinked && !keyProblem;
+  const heldAccounts = extractHeldRouterAccounts(status);
 
   return (
     <section className="space-y-2" data-router-panel-section>
@@ -167,6 +169,26 @@ export function RouterPanelSection({ instanceId }: { instanceId: string }) {
         <p className="text-xs text-muted-foreground">
           Opens CLIProxyAPI&apos;s Management Center in a new tab. The router decides which account serves each
           request, in the order set in its priority list. The management key stays in your Vault.
+        </p>
+        <p className="text-xs text-muted-foreground" data-router-off-accounts-note>
+          Accounts you&apos;ve turned off in Arc can still be chosen by the router for plain requests from other apps.{" "}
+          {managementHref ? (
+            <>
+              Remove them in{" "}
+              <a
+                href={managementHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-router-off-accounts-link
+                className="font-medium text-foreground underline underline-offset-2 hover:text-primary"
+              >
+                CLIProxyAPI
+              </a>{" "}
+              to stop that.
+            </>
+          ) : (
+            "Remove them in CLIProxyAPI to stop that."
+          )}
         </p>
 
         {status.managementKeyLinked ? (
@@ -250,6 +272,24 @@ export function RouterPanelSection({ instanceId }: { instanceId: string }) {
               </Button>
             ) : null}
           </div>
+        ) : null}
+
+        {heldAccounts.length > 0 ? (
+          <ul
+            className="space-y-1.5 border-t border-border/60 pt-3"
+            aria-label="Router accounts held by a direct sign-in"
+            data-router-panel-held-accounts
+          >
+            {heldAccounts.map((item) => (
+              <li key={item.key} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                  <Info className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--status-warn))]" aria-hidden="true" />
+                  <span>{item.displayName}</span>
+                </span>
+                <span className="text-muted-foreground">{item.statusText}</span>
+              </li>
+            ))}
+          </ul>
         ) : null}
 
         {showAutoNamingPrompt ? (

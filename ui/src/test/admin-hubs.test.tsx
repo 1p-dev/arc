@@ -127,10 +127,10 @@ describe("the Admin tree as the one source for the hubs", () => {
   it("marks the mockups' most-used pages, each with a tile line", () => {
     expect(Object.fromEntries(SECTIONS.map((section) => [section.label, sectionPages(section).common.map((page) => page.label)]))).toEqual({
       Installation: ["Resources", "Runtime", "Usage"],
-      "AI Providers": ["Accounts", "Agent Models", "Voice Models"],
+      "AI Providers": ["Accounts & Pools", "Routing & Models"],
       Communications: ["Sharing", "Connections", "Phone lines"],
       Security: ["Vault", "Devices"],
-      Memory: ["Engram", "Skills"],
+      Memory: ["Engram", "Memory Accounts", "Skills"],
       Developer: [],
     });
     for (const page of SECTIONS.flatMap((section) => sectionPages(section).common)) {

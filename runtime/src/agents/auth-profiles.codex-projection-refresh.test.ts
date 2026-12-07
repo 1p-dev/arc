@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import openaiCodexPlugin from "../../extensions/openai-codex/index.js";
 import openaiPlugin from "../../extensions/openai/index.js";
 import { useBundledProviderPlugins } from "../../test/helpers/bundled-provider-plugins.js";
 
@@ -13,7 +14,7 @@ vi.mock("../plugins/providers.runtime.js", async (importOriginal) =>
     await importOriginal<typeof import("../plugins/providers.runtime.js")>(),
   ),
 );
-useBundledProviderPlugins([openaiPlugin]);
+useBundledProviderPlugins([openaiPlugin, openaiCodexPlugin]);
 
 const previousEnv = {
   PLAYER_ONE_AUTH_SINGLE_STORE: process.env.PLAYER_ONE_AUTH_SINGLE_STORE,

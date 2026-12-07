@@ -355,7 +355,7 @@ describe("compacted-tail open preserves full-file byte identity across all four 
     expect(onDisk.subarray(0, prefixBytes.length).equals(prefixBytes)).toBe(true);
   });
 
-  it("rehydrates and stays full-file byte-identical through removePlayerOneCompactionSafeSeamSyntheticTail", async () => {
+  it("stays tail-loaded and full-file byte-identical through removePlayerOneCompactionSafeSeamSyntheticTail", async () => {
     const { file, prefixBytes } = createCompactedTranscript({ includePostCompactionAssistant: true });
     const originalBytes = fs.readFileSync(file);
     await repairSessionFileIfNeeded({ sessionFile: file });
@@ -406,7 +406,7 @@ describe("compacted-tail open preserves full-file byte identity across all four 
       model: "claude-sonnet-5-5",
     });
     expect(removed).toBe(true);
-    expect(isTailLoadedSessionManager(opened.manager)).toBe(false);
+    expect(isTailLoadedSessionManager(opened.manager)).toBe(true);
 
     const onDisk = fs.readFileSync(file);
     expect(onDisk.subarray(0, prefixBytes.length).equals(prefixBytes)).toBe(true);

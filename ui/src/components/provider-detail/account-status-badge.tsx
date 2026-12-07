@@ -1,12 +1,32 @@
-import { Ban, MapPinOff, PowerOff, Snowflake, UserX, AlertCircle, WifiOff } from "lucide-react";
-import { cooldownSentence } from "@/lib/cooldown-copy";
+import { Ban, MapPinOff, PackageX, PowerOff, ShieldAlert, Snowflake, UserX, AlertCircle, WifiOff } from "lucide-react";
+import {
+  cooldownSentence,
+  isModelScopedCooldown,
+  modelScopedCooldownLabel,
+  modelScopedCooldownSentence,
+} from "@/lib/cooldown-copy";
 import { availabilityToneClasses, formatAvailabilityUntil } from "@/lib/modelAvailability";
 import { cn } from "@/lib/utils";
+import { vendorSuspensionSentence, type VendorSuspension } from "@/lib/vendor-suspension";
 import type { ProviderAccountCooldown, ProviderAccountIssue } from "@/gateway/providerUsage";
 
 export interface AccountStatusBadgeInput {
   profileId: string;
+  /** The account's "Use in Arc" master switch is off (highest precedence). */
+  notUsedInArc?: boolean;
+  /** Optional tooltip explaining why Use in Arc is off. */
+  notUsedInArcTitle?: string;
   operatorDisabled?: { until: number | null; note?: string } | null;
+  /** The provider extension backing this stored account is not installed (Slice 6D). */
+  extensionNotInstalled?: boolean;
+  /** Optional operator-facing hint explaining which extension is missing. */
+  missingExtensionHint?: string;
+  /** The vendor suspended this account: outranks "Disabled in CLIProxyAPI", which is only how the router reacted. */
+  suspendedByProvider?: VendorSuspension | null;
+  /** Provider name for the suspension sentence (e.g. "Google Antigravity"). */
+  providerName?: string;
+  /** Explicitly paused in the router (`routerPaused: true`). */
+  routerPaused?: boolean;
   routerSwitchedOff?: boolean;
   routerNotServing?: boolean;
   routerUnreachable?: boolean;
@@ -14,7 +34,9 @@ export interface AccountStatusBadgeInput {
   needsAddress?: boolean;
   signedOut?: boolean;
   stepOffered?: boolean;
-  cooldown?: Pick<ProviderAccountCooldown, "reason" | "until"> | null;
+  /** Account is on in Arc, but set to only when you pick it (used in pools editor). */
+  onlyWhenPicked?: boolean;
+  cooldown?: Pick<ProviderAccountCooldown, "reason" | "until" | "scope" | "models"> | null;
   accountIssue?: Pick<ProviderAccountIssue, "reason" | "title" | "message"> | null;
   /** Undismissed failed/unfinished sign-in attempt (tooltip text or boolean). */
   lastSignInFailed?: string | boolean;
@@ -28,13 +50,20 @@ export interface AccountStatusBadgeInput {
 
 /**
  * Single winning abnormal status pill for an account row or modal subtitle.
- * Follows the availability precedence ladder: Off > Disabled in CLIProxyAPI >
- * Not serving > Needs address > Signed out > Cooling > Finish setup >
- * Account issue > Sign-in failed.
+ * Follows the availability precedence ladder: Off > Extension not installed >
+ * Suspended by provider > Disabled in CLIProxyAPI > Not serving > Needs address > Signed out >
+ * Cooling > Finish setup > Account issue > Sign-in failed.
  */
 export function AccountStatusBadge({
   profileId,
+  notUsedInArc,
+  notUsedInArcTitle,
   operatorDisabled,
+  extensionNotInstalled,
+  missingExtensionHint,
+  suspendedByProvider,
+  providerName,
+  routerPaused,
   routerSwitchedOff,
   routerNotServing,
   routerUnreachable,
@@ -42,6 +71,7 @@ export function AccountStatusBadge({
   needsAddress,
   signedOut,
   stepOffered,
+  onlyWhenPicked,
   cooldown,
   accountIssue,
   lastSignInFailed,
@@ -56,6 +86,26 @@ export function AccountStatusBadge({
     operatorDisabled && (operatorDisabled.until === null || operatorDisabled.until > nowMs)
       ? operatorDisabled
       : null;
+
+  if (notUsedInArc && !providerSwitchedOff) {
+    return (
+      <span
+        className={cn(
+          "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md font-medium",
+          sizeClass,
+          availabilityToneClasses("intent"),
+        )}
+        title={
+          notUsedInArcTitle?.trim() ||
+          "Arc never uses this account: not when picked, not by agents, no tests or usage checks. Turn on Use in Arc in its account window."
+        }
+        data-not-used-in-arc={profileId}
+      >
+        <Ban className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span className={textClass}>Not used in Arc</span>
+      </span>
+    );
+  }
 
   if (activeDisabled && !providerSwitchedOff) {
     return (
@@ -81,7 +131,7 @@ export function AccountStatusBadge({
     );
   }
 
-  if (routerSwitchedOff && !providerSwitchedOff) {
+  if (extensionNotInstalled && !providerSwitchedOff) {
     return (
       <span
         className={cn(
@@ -89,11 +139,52 @@ export function AccountStatusBadge({
           sizeClass,
           availabilityToneClasses("automatic"),
         )}
-        title="Switched off in the router's own panel. Turn it back on there."
+        title={
+          missingExtensionHint?.trim() ||
+          "This provider's extension is not installed. Saved credentials and pool order are preserved, and nothing routes to it until the extension is reinstalled."
+        }
+        data-extension-not-installed={profileId}
+      >
+        <PackageX className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span className={textClass}>Extension not installed</span>
+      </span>
+    );
+  }
+
+  if (suspendedByProvider && !providerSwitchedOff) {
+    return (
+      <span
+        className={cn(
+          "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-[color-mix(in_srgb,hsl(var(--destructive))_12%,hsl(var(--card)))] font-medium text-destructive",
+          sizeClass,
+        )}
+        title={vendorSuspensionSentence(providerName?.trim() || "The provider")}
+        data-suspended-by-provider={profileId}
+      >
+        <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span className={textClass}>Suspended by provider</span>
+      </span>
+    );
+  }
+
+  if ((routerPaused || routerSwitchedOff) && !providerSwitchedOff) {
+    const label = routerPaused ? "Paused in CLIProxyAPI" : "Disabled in CLIProxyAPI";
+    return (
+      <span
+        className={cn(
+          "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md font-medium",
+          sizeClass,
+          availabilityToneClasses("automatic"),
+        )}
+        title={
+          routerPaused
+            ? "Paused in CLIProxyAPI for every app that uses this router. Resume it in this account's window or in CLIProxyAPI."
+            : "Switched off in the router's own panel. Turn it back on there."
+        }
         data-router-disabled={profileId}
       >
         <PowerOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        <span className={textClass}>Disabled in CLIProxyAPI</span>
+        <span className={textClass}>{label}</span>
       </span>
     );
   }
@@ -164,6 +255,7 @@ export function AccountStatusBadge({
   }
 
   if (cooldown && !providerSwitchedOff) {
+    const modelScoped = isModelScopedCooldown(cooldown);
     return (
       <>
         {accountIssue ? (
@@ -182,12 +274,19 @@ export function AccountStatusBadge({
           className={cn(
             "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md font-medium",
             sizeClass,
-            availabilityToneClasses("intent"),
+            availabilityToneClasses(modelScoped ? "automatic" : "intent"),
           )}
-          title={`${cooldownSentence(cooldown.reason, cooldown.until, nowMs)} Routing is skipping this account.`}
+          data-cooldown-scope={modelScoped ? "model" : "account"}
+          title={
+            modelScoped
+              ? modelScopedCooldownSentence(cooldown, nowMs)
+              : `${cooldownSentence(cooldown.reason, cooldown.until, nowMs)} Routing is skipping this account.`
+          }
         >
           <Snowflake className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span className={textClass}>Cooling {formatRemaining(cooldown.until, nowMs)}</span>
+          <span className={textClass}>
+            {modelScoped ? modelScopedCooldownLabel(cooldown) : `Cooling ${formatRemaining(cooldown.until, nowMs)}`}
+          </span>
         </span>
       </>
     );
@@ -200,7 +299,7 @@ export function AccountStatusBadge({
           "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-[color-mix(in_srgb,hsl(var(--status-warn))_14%,hsl(var(--card)))] font-medium text-[hsl(var(--status-warn))]",
           sizeClass,
         )}
-        title="Not finished: anything it can bill for stays off until you choose what it is used for."
+        title="Waiting for your OK: only when you pick it until then."
         data-step-offered-chip={profileId}
       >
         <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -240,6 +339,21 @@ export function AccountStatusBadge({
       >
         <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span className={textClass}>Sign-in failed</span>
+      </span>
+    );
+  }
+
+  if (onlyWhenPicked && !providerSwitchedOff) {
+    return (
+      <span
+        className={cn(
+          "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-border bg-muted/40 font-medium text-muted-foreground",
+          sizeClass,
+        )}
+        title="Arc does not pick this account automatically. It still works when you pick it."
+        data-only-when-picked={profileId}
+      >
+        <span className={textClass}>Only when picked</span>
       </span>
     );
   }

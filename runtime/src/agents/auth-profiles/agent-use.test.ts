@@ -129,7 +129,7 @@ describe("setting an account's switch", () => {
     expect(held.agentUse).toBeUndefined();
   });
 
-  it("keeps google-antigravity agentUseDefault 'off' scoped to type: 'machine', while routed :via: accounts follow accountKind and operator settings", () => {
+  it("a routed :via: Antigravity subscription reads its upstream's default and note, as the machine sign-in does (T-1206)", () => {
     const routedSubscription = {
       type: "api_key" as const,
       provider: "google-antigravity",
@@ -180,9 +180,27 @@ describe("setting an account's switch", () => {
     expect(accountAgentUse(held, "google-antigravity:node-1")?.allowed).toBe(false);
     expect(accountAgentUse(held, "google-antigravity:node-1")?.default).toBe("off");
 
-    // Routed :via: google-antigravity subscription follows standard default ("on"), not machine-only "off".
-    expect(accountAgentUse(held, "google-antigravity:via:cliproxy:a8")).toEqual({ allowed: true, default: "on" });
-    expect(agentsMayUseAccount(held, "google-antigravity:via:cliproxy:a8")).toBe(true);
+    // Routed :via: google-antigravity subscription reads the vendor's off and its note: Google's terms bind the
+    // subscription however it is driven (Use in Arc, T-1206; was "on" by a machine-only bypass since bb7a75a8c0).
+    expect(accountAgentUse(held, "google-antigravity:via:cliproxy:a8")).toEqual({
+      allowed: false,
+      default: "off",
+      note: ANTIGRAVITY_NOTE,
+      noteLinks: {
+        label: "Google's answers",
+        urls: ["https://discuss.ai.google.dev/t/197826", "https://discuss.ai.google.dev/t/200697"],
+      },
+    });
+    expect(agentsMayUseAccount(held, "google-antigravity:via:cliproxy:a8")).toBe(false);
+
+    // An operator's on keeps the copy on.
+    const operatorOn: AuthProfileStore = {
+      ...held,
+      agentUse: {
+        "google-antigravity:via:cliproxy:a8": { allowed: true, by: "operator", at: "2026-12-03T22:00:00.000Z" },
+      },
+    };
+    expect(agentsMayUseAccount(operatorOn, "google-antigravity:via:cliproxy:a8")).toBe(true);
 
     // Operator setting on a routed :via: subscription is respected.
     const operatorOff: AuthProfileStore = {

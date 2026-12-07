@@ -4,7 +4,6 @@ import type { ModelDefinitionConfig } from "../../config/types.models.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
 import { ensureAuthProfileStore, resolveAuthProfileOrder, type AuthProfileStore } from "../auth-profiles.js";
-import { unnamedRouterAccountRefs } from "../auth-profiles/adapter-naming.js";
 import { hasVaultCutoverForProvider, resolveApiKeyForProvider } from "../model-auth.js";
 import { normalizeProviderId } from "../model-selection.js";
 import {
@@ -13,16 +12,35 @@ import {
   type ProviderDiscoveryFailure,
 } from "../models-config.providers.discovery.js";
 import { normalizeCliProxyBaseUrl } from "./cliproxy-wire.js";
-import { isDiscoverableProvider } from "./discoverable-routers.js";
+import {
+  clearDiscoveredModelMetadata,
+  retainDiscoveredModelIds,
+  retainDiscoveredModelMetadataFor,
+} from "./discovered-model-metadata.js";
 import { emitCatalogChanged, emitProviderCredentialRefused } from "./events.js";
-import { discoverRouterClaudeModelNames } from "./router-claude-names.js";
-import { clearDiscoveredModelMetadata, retainDiscoveredModelIds } from "./router-feature-carry.js";
-import { clearRouterManagementViews, setRouterManagementView } from "./router-management-view.js";
-import type { RouterClaudeListedName } from "./router-model-names.js";
-import { dropRouterPrefixedCopies } from "./router-prefixed-ids.js";
+import { isCuratedKnownProvider } from "./known-providers.js";
 import type { DiscoveredRouterModelRaw, RouterManagementView } from "./router-provider.types.js";
 import { type ProviderRecord, readProviders } from "./store.js";
-import type { VirtualAccountSnapshot } from "./virtual-account-adapter.js";
+import { clearAdapterSnapshotsForTests, getVirtualAccountAdapter } from "./virtual-account-adapter.js";
+
+/** A stored connection whose models come from its own live list: on, with an address, and not a curated built-in. */
+export function isDiscoverableProvider(p: ProviderRecord): boolean {
+  return p.discovery && p.enabled && Boolean(p.baseUrl) && !isCuratedKnownProvider(p.id);
+}
+
+/**
+ * Drops the recorded rows of every router that is no longer discoverable (removed, switched off, taken off discovery),
+ * right when that changes rather than at the next discovery pass, so routing never offers its rows meanwhile.
+ */
+export function pruneDiscoveredRowsToLiveRouters(): void {
+  let live: ProviderRecord[];
+  try {
+    live = readProviders().filter(isDiscoverableProvider);
+  } catch {
+    return;
+  }
+  retainDiscoveredModelMetadataFor(live.map((p) => p.id));
+}
 
 const log = createSubsystemLogger("providers-discovery");
 
@@ -90,8 +108,6 @@ const DISCOVERY_BACKOFF_MAX_MS = 30 * 60_000;
 interface CacheEntry {
   models: ModelDefinitionConfig[];
   rawModels?: DiscoveredRouterModelRaw[];
-  /** A CLIProxyAPI router's Claude-shaped list, read for names when no management key is linked (B-4). */
-  claudeListed?: RouterClaudeListedName[];
   fetchedAt: number;
 }
 
@@ -116,6 +132,8 @@ interface BackoffEntry {
 
 const cache = new Map<string, CacheEntry>();
 const backoff = new Map<string, BackoffEntry>();
+const lastAdapterSyncAt = new Map<string, number>();
+const ADAPTER_SYNC_FLOOR_MS = 5 * 60_000;
 const passReadOutcomes = new WeakMap<Promise<void>, Map<string, "ok" | "failed">>();
 let refreshInFlight: Promise<void> | null = null;
 let lastRefreshAt = 0;
@@ -219,14 +237,11 @@ export function clearProviderDiscoveryBackoff(providerId?: string): void {
 export interface DiscoverFns {
   ollama: typeof discoverOllamaModels;
   openaiCompat: typeof discoverOpenAICompatibleLocalModels;
-  /** A CLIProxyAPI router's Claude-shaped list, for names (B-4); left out, no names are read. */
-  claudeNames?: typeof discoverRouterClaudeModelNames;
 }
 
 const realDiscover: DiscoverFns = {
   ollama: discoverOllamaModels,
   openaiCompat: discoverOpenAICompatibleLocalModels,
-  claudeNames: discoverRouterClaudeModelNames,
 };
 
 /** Resolve provider -> api key from the canonical auth-profiles store (the
@@ -327,11 +342,6 @@ async function realResolveApiKeys(providers: ProviderRecord[]): Promise<Record<s
 /** The discovered models for a provider, or [] if none are cached yet. Sync. */
 export function getDiscoveredModels(providerId: string): ModelDefinitionConfig[] {
   return cache.get(providerId)?.models ?? [];
-}
-
-/** A CLIProxyAPI router's Claude-shaped list from the last pass, or undefined (a management key is linked, or none). */
-export function getDiscoveredClaudeListedNames(providerId: string): RouterClaudeListedName[] | undefined {
-  return cache.get(providerId)?.claudeListed;
 }
 
 /**
@@ -438,91 +448,87 @@ async function discoverForProvider(
   };
 }
 
-type ManagementReadResult = {
-  view: RouterManagementView | undefined;
-  status: "ok" | "cached" | "failed" | "unlinked";
-};
-
-/** The router's management view, or undefined; never throws (a failure is the model-list fallback). */
-async function readManagementView(
-  providerId: string,
-  read?: (providerId: string, opts?: { force?: boolean }) => Promise<RouterManagementView | undefined>,
-  force = false,
-  preserveLastGoodView = false,
-  now?: number,
-): Promise<ManagementReadResult> {
-  try {
-    if (read) {
-      const view = force ? await read(providerId, { force: true }) : await read(providerId);
-      return { view, status: view ? "ok" : "failed" };
+/** Sync virtual accounts (and auto-name if consented) through the generic VirtualAccountAdapter seam. Never throws. */
+async function syncViaVirtualAccountAdapter(params: {
+  providerId: string;
+  force: boolean;
+  now: number;
+  readManagement?: (providerId: string, opts?: { force?: boolean }) => Promise<RouterManagementView | undefined>;
+  autoName?: (providerId: string, view: RouterManagementView | undefined) => Promise<RouterManagementView | undefined>;
+  syncDerived?: (providerId: string, view: RouterManagementView | undefined) => Promise<void>;
+}): Promise<"ok" | "cached" | "failed"> {
+  const key = params.providerId.trim().toLowerCase();
+  if (params.readManagement) {
+    try {
+      const view = params.force
+        ? await params.readManagement(params.providerId, { force: true })
+        : await params.readManagement(params.providerId);
+      if (!view) {
+        return "failed";
+      }
+      lastAdapterSyncAt.set(key, params.now);
+      let namedView: RouterManagementView | undefined = view;
+      if (params.autoName) {
+        try {
+          namedView = await params.autoName(params.providerId, view);
+        } catch (err) {
+          log.warn(
+            `adapter auto-naming failed for ${params.providerId}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      }
+      if (params.syncDerived) {
+        try {
+          await params.syncDerived(params.providerId, namedView);
+        } catch (err) {
+          log.warn(
+            `adapter accounts sync failed for ${params.providerId}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      } else if (!process.env.VITEST && process.env.NODE_ENV !== "test") {
+        const { syncAdapterAccounts } = await import("../auth-profiles/adapter-sync.js");
+        await syncAdapterAccounts({ provider: params.providerId, fallbackView: namedView });
+      }
+      return "ok";
+    } catch (err) {
+      log.warn(
+        `adapter management read failed for ${params.providerId}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return "failed";
     }
-    const runtime = await import("./router-management-read.runtime.js");
-    const deps = now !== undefined ? { now: () => now } : undefined;
-    if (force) {
-      return await runtime.forceRouterManagementReadWithStatus(providerId, deps);
-    }
-    if (preserveLastGoodView) {
-      return await runtime.readRouterManagementViewWithStatus(providerId, deps);
-    }
-    const view = await runtime.readRouterManagementView(providerId, deps);
-    return { view, status: view ? "ok" : "failed" };
-  } catch (err) {
-    log.warn(`router management read failed for ${providerId}: ${err instanceof Error ? err.message : String(err)}`);
-    return { view: undefined, status: "failed" };
   }
-}
-
-/** Names unnamed accounts behind a consented adapter connection after a management read; never throws. */
-async function autoNameAccounts(
-  providerId: string,
-  view: RouterManagementView | undefined,
-  autoName?: (providerId: string, view: RouterManagementView | undefined) => Promise<RouterManagementView | undefined>,
-): Promise<{ view: RouterManagementView | undefined; snapshots?: readonly VirtualAccountSnapshot[] }> {
-  if (!view) {
-    return { view: undefined };
+  const lastAt = lastAdapterSyncAt.get(key);
+  if (!params.force && lastAt !== undefined && params.now - lastAt < ADAPTER_SYNC_FLOOR_MS) {
+    return "cached";
+  }
+  if (process.env.VITEST || process.env.NODE_ENV === "test") {
+    return "ok";
   }
   try {
-    if (autoName) {
-      return { view: await autoName(providerId, view) };
-    }
-    // Tests inject autoName; the real job reads providers.db, Vault and writes to the adapter.
-    if (process.env.VITEST || process.env.NODE_ENV === "test") {
-      return { view };
-    }
-    if (unnamedRouterAccountRefs(view).length === 0) {
-      return { view };
-    }
-    const { autoNameAdapterAccountsAfterRead } = await import("../auth-profiles/adapter-naming.js");
-    return await autoNameAdapterAccountsAfterRead(providerId, view);
-  } catch (err) {
-    log.warn(`adapter auto-naming failed for ${providerId}: ${err instanceof Error ? err.message : String(err)}`);
-    return { view };
-  }
-}
-
-/** Brings the adapter's virtual accounts in line with the read; a failed read changes nothing. Never throws. */
-async function syncDerivedAccounts(
-  providerId: string,
-  view: RouterManagementView | undefined,
-  sync?: (providerId: string, view: RouterManagementView | undefined) => Promise<void>,
-  snapshots?: readonly VirtualAccountSnapshot[],
-): Promise<void> {
-  try {
-    if (sync) {
-      await sync(providerId, view);
-      return;
-    }
-    // Tests inject the sync; the real one reconciles auth-profiles.json + Default Pool via VirtualAccountAdapter.
-    if (!view || process.env.VITEST || process.env.NODE_ENV === "test") {
-      return;
-    }
     const { syncAdapterAccounts } = await import("../auth-profiles/adapter-sync.js");
-    await syncAdapterAccounts({
-      provider: providerId,
-      ...(snapshots ? { snapshots } : { fallbackView: view }),
-    });
+    const result = await syncAdapterAccounts({ provider: params.providerId });
+    if (!result) {
+      return "failed";
+    }
+    lastAdapterSyncAt.set(key, params.now);
+    const { getAdapterSnapshots } = await import("./virtual-account-adapter.js");
+    const snapshots = getAdapterSnapshots(params.providerId);
+    if (snapshots && snapshots.length > 0) {
+      const { autoNameAdapterAccountsAfterRead, unnamedSnapshotAccountRefs } =
+        await import("../auth-profiles/adapter-naming.js");
+      if (unnamedSnapshotAccountRefs(snapshots).length > 0) {
+        const named = await autoNameAdapterAccountsAfterRead(params.providerId, undefined, undefined, snapshots);
+        if (named.snapshots) {
+          await syncAdapterAccounts({ provider: params.providerId, snapshots: named.snapshots });
+        }
+      }
+    }
+    return "ok";
   } catch (err) {
-    log.warn(`adapter accounts sync failed for ${providerId}: ${err instanceof Error ? err.message : String(err)}`);
+    log.warn(
+      `adapter accounts sync failed for ${params.providerId}: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return "failed";
   }
 }
 
@@ -574,12 +580,15 @@ export function refreshProviderDiscovery(opts?: {
           failure ??= reported;
         });
         const { credentialSent } = discovered;
-        // A CLIProxyAPI router lists every model again per prefixed account (`a1/<id>`); the pooled list keeps one row
-        // per model (router full integration S4).
-        const cliproxy = isCliProxyRecord(rec);
-        const models = cliproxy ? dropRouterPrefixedCopies(discovered.models) : discovered.models;
+        const adapter = getVirtualAccountAdapter(rec.type) ?? getVirtualAccountAdapter(rec.id);
+        const isAdapterConnection = Boolean(adapter) || isCliProxyRecord(rec);
+        const models = adapter?.filterDiscoveredModels
+          ? adapter.filterDiscoveredModels(discovered.models)
+          : discovered.models;
         const rawModels =
-          cliproxy && discovered.rawModels ? dropRouterPrefixedCopies(discovered.rawModels) : discovered.rawModels;
+          adapter?.filterDiscoveredModels && discovered.rawModels
+            ? adapter.filterDiscoveredModels(discovered.rawModels)
+            : discovered.rawModels;
         if (models.length > 0) {
           cache.set(rec.id, { models, ...(rawModels ? { rawModels } : {}), fetchedAt: stamp });
           // A model the router stopped listing loses its recorded row now, not at the next registry pass (P1-4).
@@ -589,48 +598,16 @@ export function refreshProviderDiscovery(opts?: {
           );
           backoff.delete(rec.id);
           changed = true;
-          if (cliproxy) {
-            // What is behind the router, from its management API when a key is linked (router plan v2, B-2); a
-            // failed unforced discovery read drops the view so this router declares from its model list until the next
-            // pass. A forced or background router read preserves any existing good view instead of blanking it for 5
-            // minutes (T-1203 P2).
-            const mgmt = await readManagementView(
-              rec.id,
-              opts?.readManagement,
-              forceManagementRead,
-              preserveManagementView,
-              opts?.now,
-            );
-            if (preserveManagementView && mgmt.status === "failed") {
-              outcomes.set(rec.id, "failed");
-              if (mgmt.view) {
-                setRouterManagementView(rec.id, mgmt.view);
-              }
-            } else if (preserveManagementView && mgmt.status === "cached") {
-              outcomes.set(rec.id, "ok");
-              if (mgmt.view) {
-                setRouterManagementView(rec.id, mgmt.view);
-              }
-            } else {
-              outcomes.set(rec.id, "ok");
-              // Adapter Name job: name unnamed accounts once under connect consent via VirtualAccountAdapter.nameAccounts.
-              const namedOutcome = await autoNameAccounts(rec.id, mgmt.view, opts?.autoName);
-              const view = namedOutcome.view;
-              setRouterManagementView(rec.id, view);
-              // Reconcile virtual accounts (`<upstream>:via:<adapter>:<prefix>`) + Default Pool.
-              await syncDerivedAccounts(rec.id, view, opts?.syncDerived, namedOutcome.snapshots);
-              // Without it, the router's names for its Claude ids come from its Claude-shaped list (B-4).
-              const claudeListed =
-                view || !discover.claudeNames || !rec.baseUrl
-                  ? undefined
-                  : await discover.claudeNames({
-                      baseUrl: normalizeCliProxyBaseUrl(rec.baseUrl) ?? rec.baseUrl,
-                      apiKey: resolved?.apiKey, // secret-scan-ok: the resolved client key, passed on, not a literal
-                    });
-              if (claudeListed) {
-                cache.set(rec.id, { models, ...(rawModels ? { rawModels } : {}), claudeListed, fetchedAt: stamp });
-              }
-            }
+          if (isAdapterConnection) {
+            const syncStatus = await syncViaVirtualAccountAdapter({
+              providerId: rec.id,
+              force: forceManagementRead,
+              now: stamp,
+              readManagement: opts?.readManagement,
+              autoName: opts?.autoName,
+              syncDerived: opts?.syncDerived,
+            });
+            outcomes.set(rec.id, syncStatus === "failed" && preserveManagementView ? "failed" : "ok");
           }
         } else if (failure) {
           outcomes.set(rec.id, "failed");
@@ -641,20 +618,19 @@ export function refreshProviderDiscovery(opts?: {
             credentialSent,
             now: stamp,
           });
-        } else if (cliproxy && preserveManagementView) {
-          // Explicit or background router sync when the router returned 0 models (e.g. a newly added account with no
-          // listed models yet, or the last account removed in CLIProxyAPI): sync derived accounts only when a fresh
-          // management read succeeds, without wiping prior state if the management read failed, was held, or stayed
-          // inside the 5-minute floor.
-          const mgmt = await readManagementView(rec.id, opts?.readManagement, forceManagementRead, true, opts?.now);
-          if (mgmt.status === "ok" && mgmt.view) {
+        } else if (isAdapterConnection && preserveManagementView) {
+          const syncStatus = await syncViaVirtualAccountAdapter({
+            providerId: rec.id,
+            force: forceManagementRead,
+            now: stamp,
+            readManagement: opts?.readManagement,
+            autoName: opts?.autoName,
+            syncDerived: opts?.syncDerived,
+          });
+          if (syncStatus === "ok") {
             outcomes.set(rec.id, "ok");
-            const namedOutcome = await autoNameAccounts(rec.id, mgmt.view, opts?.autoName);
-            const view = namedOutcome.view;
-            setRouterManagementView(rec.id, view);
-            await syncDerivedAccounts(rec.id, view, opts?.syncDerived, namedOutcome.snapshots);
             changed = true;
-          } else if (mgmt.status === "cached") {
+          } else if (syncStatus === "cached") {
             outcomes.set(rec.id, "ok");
           } else {
             outcomes.set(rec.id, "failed");
@@ -912,8 +888,8 @@ export async function syncRouterProviderBackground(
     if (opts?.isWithinFloor) {
       return opts.isWithinFloor(id, stamp);
     }
-    const runtime = await import("./router-management-read.runtime.js");
-    return runtime.isRouterManagementReadWithinFloor(id, { now: () => stamp });
+    const lastAt = lastAdapterSyncAt.get(id.toLowerCase());
+    return lastAt !== undefined && stamp - lastAt < ADAPTER_SYNC_FLOOR_MS;
   };
   try {
     const allProviders = opts?.providers ?? discoverableProviders();
@@ -952,7 +928,8 @@ export async function syncRouterProviderBackground(
 export function resetDiscoveryCacheForTests(): void {
   cache.clear();
   backoff.clear();
+  lastAdapterSyncAt.clear();
   refreshInFlight = null;
   lastRefreshAt = 0;
-  clearRouterManagementViews();
+  clearAdapterSnapshotsForTests();
 }

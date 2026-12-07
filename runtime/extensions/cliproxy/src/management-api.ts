@@ -40,6 +40,8 @@ export const CLIPROXY_MANAGEMENT_ROUTES = Object.freeze({
   vendorUsageApiCall: Object.freeze({ method: "POST", path: "/v8/management/requests/api-call" }),
   serverVersion: Object.freeze({ method: "GET", path: "/v0/management/debug" }),
   credentialPrefix: Object.freeze({ method: "PATCH", path: "/v8/management/credentials/fields" }),
+  authFiles: Object.freeze({ method: "GET", path: "/v0/management/auth-files" }),
+  authFileStatus: Object.freeze({ method: "PATCH", path: "/v0/management/auth-files/status" }),
 } as const);
 
 export type CliProxyManagementRoute = keyof typeof CLIPROXY_MANAGEMENT_ROUTES;
@@ -336,7 +338,7 @@ function assertAllowedVendorUsageApiCallBody(body: Record<string, unknown> | und
   }
 }
 
-const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 
 /** Common unresolved placeholders that must never be sent as a Bearer management key. */
 const PLACEHOLDER_MANAGEMENT_KEY_RE = /^(?:undefined|null|\$\{[^}]*\}|vault:.*)$/iu;
@@ -344,6 +346,27 @@ const PLACEHOLDER_MANAGEMENT_KEY_RE = /^(?:undefined|null|\$\{[^}]*\}|vault:.*)$
 /** Plain http only to this computer (a CLIProxyAPI installed beside the gateway on 127.0.0.1:8317). */
 function isLoopbackHost(hostname: string): boolean {
   return LOOPBACK_HOSTS.has(hostname) || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/u.test(hostname);
+}
+
+/** True when the resolved CLIProxyAPI management root targets this computer (loopback). */
+export function isLocalCliProxyRoot(root: URL): boolean {
+  return isLoopbackHost(root.hostname);
+}
+
+function assertAllowedAuthFileStatusBody(body: Record<string, unknown> | undefined): void {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    throw new CliProxyManagementError("Auth file status update requires a JSON body");
+  }
+  const keys = Object.keys(body);
+  if (keys.length !== 2 || !Object.hasOwn(body, "name") || !Object.hasOwn(body, "disabled")) {
+    throw new CliProxyManagementError("Auth file status update may contain only name and disabled");
+  }
+  if (typeof body.name !== "string" || !body.name.trim()) {
+    throw new CliProxyManagementError("Auth file status update requires a non-empty name");
+  }
+  if (typeof body.disabled !== "boolean") {
+    throw new CliProxyManagementError("Auth file status update requires a boolean disabled flag");
+  }
 }
 
 /**
@@ -406,6 +429,8 @@ export async function requestCliProxyManagement(params: {
   }
   if (params.route === "vendorUsageApiCall") {
     assertAllowedVendorUsageApiCallBody(params.body);
+  } else if (params.route === "authFileStatus") {
+    assertAllowedAuthFileStatusBody(params.body);
   }
   const managementKey = typeof params.managementKey === "string" ? params.managementKey.trim() : "";
   if (!managementKey) {

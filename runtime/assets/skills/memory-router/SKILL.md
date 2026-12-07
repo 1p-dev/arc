@@ -34,7 +34,7 @@ You auto-search your canonical primary Memory, shared Memories connected to the 
 - Engram is the reserved background agent that consolidates the inbox and evolves the Space's structure during sleep. There is no Engram skill to load.
 
 ## Memory kept by another provider
-- **`memory-providers`** — Fold (fold spaces) and a Fold Community server the operator runs: memory accounts on the Accounts page, connecting their spaces to projects, why one was not searched ("only when you pick it"), and what leaves the instance.
+- **`memory-providers`** — Fold (fold spaces) and a Fold Community server the operator runs: memory accounts on Memory Accounts (`/admin/memory/accounts`), connecting their spaces to projects, why one was not searched ("only when you pick it"), and what leaves the instance.
 - **`memory-migration`** — move one of this instance's Memory Spaces to Fold: its files are copied there on the operator's card, and the new space is connected in its place.
 - **`repository-memory`**: save to a repository space (a Fold Community project that indexes a git repository): file the note in the repository's engram folder in your own checkout, commit and push it.
 

@@ -88,6 +88,11 @@ export const VOICE_MODEL_PROVIDER_HEADER = `${PREFIX}voice-model-provider`;
  */
 export const VOICE_RESUME_HEADER = `${PREFIX}voice-resume`;
 export const VOICE_RESUME_HEARD_HEADER = `${PREFIX}voice-resume-heard`;
+/**
+ * `1`: the request's images are the caller's live camera on a call (the voice-bot's `camera.py`). They go to the
+ * model with that turn only and are never written to the chat (`sessions/transient-images.ts`).
+ */
+export const VOICE_CAMERA_HEADER = `${PREFIX}voice-camera`;
 
 // -- The APNs push relay. Stored format: the relay is a separately deployed
 //    service outside this repository that reads these exact names, so they
@@ -186,6 +191,7 @@ export const WIRE_HEADER_NAMES: readonly string[] = [
   VOICE_MODEL_PROVIDER_HEADER,
   VOICE_RESUME_HEADER,
   VOICE_RESUME_HEARD_HEADER,
+  VOICE_CAMERA_HEADER,
   ROUTING_SURFACE_HEADER,
   HARNESS_SESSION_HEADER,
   HARNESS_RUN_HEADER,

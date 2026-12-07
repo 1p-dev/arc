@@ -66,6 +66,7 @@ vi.mock("@/components/ProviderLogo", () => ({ ProviderLogo: () => null }));
 vi.mock("sonner", () => ({ toast: state.toast }));
 
 import AdminHarnesses from "@/pages/admin/AdminHarnesses";
+import AdminRouting from "@/pages/admin/AdminRouting";
 
 const NOW = Date.UTC(2026, 10, 17, 12, 0, 0);
 const MIN = 60_000;
@@ -257,7 +258,7 @@ describe("the model", () => {
     answer(poolView({ rule: { ...RULE, use: { list: "main" } } }));
     open();
     expect(await screen.findByText(/takes its models from the list “main”/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Open Advanced Routing" }).getAttribute("href")).toBe("/admin/models/routing");
+    expect(screen.getByRole("link", { name: "Open Advanced Routing" }).getAttribute("href")).toBe("/admin/routing?section=rules");
     expect(screen.queryByTestId("routing-list")).toBeNull();
   });
 });
@@ -289,10 +290,14 @@ describe("reading and mode navigation", () => {
   });
 });
 
-describe("the Profiles tab", () => {
+describe("the Profiles tab (now under Routing & Models)", () => {
   it("lists each harness's own profile with a way to its tab, and the custom ones with who uses them", async () => {
     answer(poolView());
-    open("/admin/harnesses/profiles");
+    render(
+      <MemoryRouter initialEntries={["/admin/routing/profiles"]}>
+        <AdminRouting />
+      </MemoryRouter>,
+    );
     expect(await screen.findByText("GPT for code")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Profiles" }).getAttribute("aria-current")).toBe("page");
     expect(screen.getByRole("link", { name: "Edit on its tab" }).getAttribute("href")).toBe("/admin/harnesses");
@@ -307,7 +312,11 @@ describe("the Profiles tab", () => {
 
   it("makes a new profile from its name, with the models chosen, through routing.profiles.set", async () => {
     answer(poolView());
-    open("/admin/harnesses/profiles");
+    render(
+      <MemoryRouter initialEntries={["/admin/routing/profiles"]}>
+        <AdminRouting />
+      </MemoryRouter>,
+    );
     fireEvent.change(await screen.findByLabelText("New profile's name"), { target: { value: "Cheap and fast" } });
     fireEvent.click(screen.getByRole("button", { name: "New profile" }));
     fireEvent.click(await screen.findByRole("button", { name: "add haiku" }));

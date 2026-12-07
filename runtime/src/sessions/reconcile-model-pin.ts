@@ -12,10 +12,16 @@
  *        `connection_unreachable`): keeps the pin intact and records `temporaryFallback` for this turn.
  *      - Disabled (`disabled_provider`, `disabled_account`, `disabled_upstream`,
  *        `disabled_model_for_kind`, `disabled_capability_for_pool`, `not_in_pool`,
- *        `model_not_served_by_account`, `not_connected`): lazily repins once to the active
+ *        `model_not_served_by_account`, `not_used_in_arc`, `not_connected`): lazily repins once to the active
  *        enabled default from `resolveRoute`, clears the stale pin, persists via CAS, and emits `repinNotice`.
  */
 
+import {
+  parsePinnedModelOverride,
+  resolvePayerAffinityProfiles,
+  resolveStoredSessionPinProfileId,
+} from "../agents/auth-profiles/payer-affinity.js";
+import { ensureAuthProfileStore } from "../agents/auth-profiles/store.js";
 import { evaluateAvailability, type EvaluateAvailabilityDeps } from "../agents/availability/evaluate.js";
 import { modelKey } from "../agents/model-key.js";
 import { chatRoutingContext } from "../agents/routing/chat-context.js";
@@ -78,26 +84,39 @@ function shouldLazilyRepinReason(reason: AvailabilityReasonCode): boolean {
     reason === "disabled_account" ||
     reason === "disabled_upstream" ||
     reason === "not_in_pool" ||
-    reason === "model_not_served_by_account"
+    reason === "model_not_served_by_account" ||
+    // Off in Arc (T-1206): moved once, never back when it is turned on again (no surprise moves, D-1203 §3).
+    reason === "not_used_in_arc"
   );
 }
 
-function readPinRef(entry: SessionEntry): { provider: string; model: string } | undefined {
-  const rawModel = entry.modelOverride?.trim();
+function readPinRef(entry: SessionEntry): { provider: string; model: string; profileId?: string } | undefined {
+  const rawModelInput = entry.modelOverride?.trim();
+  if (!rawModelInput) {
+    return undefined;
+  }
+  const parsedPin = parsePinnedModelOverride(rawModelInput);
+  const rawModel = parsedPin.model;
   if (!rawModel) {
     return undefined;
   }
+  const profileId = resolveStoredSessionPinProfileId({
+    modelOverride: rawModelInput,
+    authProfileOverride: entry.authProfileOverride,
+    authProfileOverrideSource: entry.authProfileOverrideSource,
+    ...(entry.authProfileOverride ? { store: ensureAuthProfileStore(undefined, { allowKeychainPrompt: false }) } : {}),
+  });
   const rawProvider = entry.providerOverride?.trim();
   if (rawProvider) {
     const prefix = `${rawProvider.toLowerCase()}/`;
     const model = rawModel.toLowerCase().startsWith(prefix) ? rawModel.slice(prefix.length).trim() : rawModel;
-    return model ? { provider: rawProvider, model } : undefined;
+    return model ? { provider: rawProvider, model, ...(profileId ? { profileId } : {}) } : undefined;
   }
   const slash = rawModel.indexOf("/");
   if (slash > 0 && slash < rawModel.length - 1) {
     const provider = rawModel.slice(0, slash).trim();
     const model = rawModel.slice(slash + 1).trim();
-    return provider && model ? { provider, model } : undefined;
+    return provider && model ? { provider, model, ...(profileId ? { profileId } : {}) } : undefined;
   }
   return undefined;
 }
@@ -269,10 +288,33 @@ export function reconcileSessionModelPinDetailed(params: {
   const now = params.deps?.now?.() ?? Date.now();
   const caller = entry.modelInitiatedBy === "agent" ? "agent" : "operator";
   const evaluate = params.deps?.evaluate ?? evaluateAvailability;
+  const pinAllowedProfileIds = (() => {
+    if (!pin.profileId) {
+      return undefined;
+    }
+    const store =
+      params.deps?.evaluateDeps?.store !== undefined
+        ? params.deps.evaluateDeps.store
+        : (() => {
+            try {
+              return ensureAuthProfileStore(params.deps?.evaluateDeps?.agentDir, { allowKeychainPrompt: false });
+            } catch {
+              return null;
+            }
+          })();
+    return resolvePayerAffinityProfiles({
+      store,
+      profileId: pin.profileId,
+      provider: pin.provider,
+      modelId: pin.model,
+      includeSameConnectionSiblings: true,
+    });
+  })();
   const verdict = evaluate(
     {
       kind: "chat",
       modelRef: { provider: pin.provider, model: pin.model },
+      ...(pinAllowedProfileIds ? { allowedProfileIds: pinAllowedProfileIds } : {}),
       ...(params.poolId ? { poolId: params.poolId } : {}),
       caller,
       now,
@@ -365,7 +407,13 @@ export function reconcileSessionModelPinDetailed(params: {
     });
     if (defaultRoute.source !== "none") {
       const nextRef = `${defaultRoute.primary.provider}/${defaultRoute.primary.model}`;
-      if (nextRef.toLowerCase() !== pinnedRef.toLowerCase()) {
+      const targetModel = defaultRoute.primaryProfileId
+        ? `${defaultRoute.primary.model}@${defaultRoute.primaryProfileId}`
+        : defaultRoute.primary.model;
+      const sameModelAndProfile =
+        nextRef.toLowerCase() === pinnedRef.toLowerCase() &&
+        (defaultRoute.primaryProfileId ?? undefined) === (pin.profileId ?? undefined);
+      if (!sameModelAndProfile) {
         const beforeProvider = entry.providerOverride;
         const beforeModel = entry.modelOverride;
         const repinNotice: RepinNotice = {
@@ -378,7 +426,7 @@ export function reconcileSessionModelPinDetailed(params: {
           entry,
           selection: {
             provider: defaultRoute.primary.provider,
-            model: defaultRoute.primary.model,
+            model: targetModel,
           },
         });
         entry.repinNotice = repinNotice;
@@ -388,7 +436,7 @@ export function reconcileSessionModelPinDetailed(params: {
             sessionKey: params.sessionKey,
             beforeProvider,
             beforeModel,
-            target: defaultRoute.primary,
+            target: { provider: defaultRoute.primary.provider, model: targetModel },
             repinNotice,
           });
         }
