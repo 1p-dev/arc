@@ -41,8 +41,8 @@ import { stripEffortFromModelName } from "./providers/effort-variant-folding.js"
 import { isGitHubCopilotProvider } from "./providers/github-copilot-api.js";
 import { copilotServedModels } from "./providers/github-copilot-models.js";
 import { KNOWN_PROVIDERS } from "./providers/known-providers.js";
-import { providerListsModelsPerKey } from "./providers/router-discovery.js";
 import { getCachedRouterCapabilities } from "./providers/router-capabilities.js";
+import { providerListsModelsPerKey } from "./providers/router-discovery.js";
 import {
   filterSameOriginWireBaseUrls,
   getOwnWireBaseUrl,
