@@ -8,6 +8,7 @@ import {
   type ProviderAccessDeps,
 } from "../agents/providers/provider-access.js";
 import { PLAYER_ONE_VOICE_PROVIDER_ID } from "../canon/player-one-voice.js";
+import { resolveDictationRoutePlan } from "../voice/dictation/routing.js";
 import { playerOneVoiceMediaUnderstandingProvider } from "./player-one-voice-provider.js";
 import { recordingTranscribersOf, transcriptionKindOrder } from "./recording-transcriber.js";
 
@@ -46,6 +47,24 @@ function accessDeps(store: AuthProfileStore): ProviderAccessDeps {
     resolveKey: async ({ profileId }) => (profileId === PLATFORM ? "platform-key" : undefined),
     now: () => Date.now(),
   } as ProviderAccessDeps;
+}
+
+function hostedTranscriptionOrder(store: AuthProfileStore) {
+  return transcriptionKindOrder(
+    {},
+    {
+      mediaProviders: () => [playerOneVoiceMediaUnderstandingProvider],
+      managedProviders: () => [PLAYER_ONE_VOICE_PROVIDER_ID],
+      blockOf: (provider) => {
+        const status = providerAccessStatus({ provider }, accessDeps(store));
+        return status.ok ? undefined : status.reason;
+      },
+      providerOrder: () => [],
+      stored: () => ({ routable: [], notRoutable: [] }),
+      ignored: () => new Set(),
+      authStore: store,
+    },
+  );
 }
 
 describe("the platform's transcription key on a hosted install (T-1207)", () => {
@@ -89,23 +108,26 @@ describe("the platform's transcription key on a hosted install (T-1207)", () => 
     });
   });
 
-  it("puts Player One Voice first in the recording chain on that store", () => {
+  it("starts dictation in chunked mode on Player One Voice, with nothing refused", async () => {
     const store = hostedStore();
-    const order = transcriptionKindOrder(
-      {},
+    const plan = await resolveDictationRoutePlan(
+      { cfg: {} },
       {
-        mediaProviders: () => [playerOneVoiceMediaUnderstandingProvider],
-        managedProviders: () => [PLAYER_ONE_VOICE_PROVIDER_ID],
-        blockOf: (provider) => {
-          const status = providerAccessStatus({ provider }, accessDeps(store));
-          return status.ok ? undefined : status.reason;
-        },
-        providerOrder: () => [],
-        stored: () => ({ routable: [], notRoutable: [] }),
-        ignored: () => new Set(),
+        connectedProviders: () => [],
+        resolveListeningCandidates: () => [],
+        resolveTranscriptionChain: () => recordingTranscribersOf(hostedTranscriptionOrder(store)),
         authStore: store,
       },
     );
+    expect(plan.liveCandidates).toEqual([]);
+    expect(plan.chunkedChain[0]?.provider).toBe(PLAYER_ONE_VOICE_PROVIDER_ID);
+    expect(plan.chunkedRefusals).toEqual([]);
+    expect(plan.accountRefusals).toEqual([]);
+  });
+
+  it("puts Player One Voice first in the recording chain on that store", () => {
+    const store = hostedStore();
+    const order = hostedTranscriptionOrder(store);
     expect(recordingTranscribersOf(order)[0]?.provider).toBe(PLAYER_ONE_VOICE_PROVIDER_ID);
   });
 });
