@@ -55,3 +55,57 @@ export function fakeProviderAccessModule<T extends object>(actual: T, fake: Fake
     },
   };
 }
+
+/**
+ * A stand-in for the seam that judges each call by its turn (T-1207, "Other people's use covers side calls"): a
+ * provider in `othersOff` answers `not-for-others`, naming its account as the seam does, exactly when the turn the call
+ * passes (joined with the run's scope, `effectiveTurnUseContext`) is outside. A caller that drops the turn is judged an
+ * unknown turn, outside, so an inside turn shows whether it was carried. Create the state with `vi.hoisted`:
+ *
+ *   const seam = vi.hoisted(() => ({ othersOff: new Set<string>(), notConnected: new Set<string>(), judged: [] }));
+ *   vi.mock("../agents/providers/provider-access.js", async (importOriginal) =>
+ *     (await import("../test-utils/provider-access-fake.js")).turnAwareProviderAccessModule(await importOriginal(), seam),
+ *   );
+ */
+export type TurnAwareProviderAccess = {
+  /** Providers whose every account has "Other people's use" off. */
+  othersOff: Set<string>;
+  /** Providers not connected at all. */
+  notConnected: Set<string>;
+  /** The turn each call was judged by, in order. */
+  judged: Array<{ provider: string; outside: boolean }>;
+};
+
+export async function turnAwareProviderAccessModule<T extends object>(actual: T, fake: TurnAwareProviderAccess) {
+  const { effectiveTurnUseContext } = await import("../agents/turn-use-scope.js");
+  const answer = (params: {
+    provider: string;
+    turnContext?: import("../agents/turn-use-scope.js").TurnContextInput;
+  }) => {
+    const id = params.provider.trim().toLowerCase();
+    const outside = effectiveTurnUseContext(params.turnContext).outside;
+    fake.judged.push({ provider: id, outside });
+    if (fake.notConnected.has(id)) {
+      return { ok: false as const, provider: id, reason: "not-connected" as const };
+    }
+    if (outside && fake.othersOff.has(id)) {
+      return {
+        ok: false as const,
+        provider: id,
+        reason: "not-for-others" as const,
+        profileId: `${id}:main`,
+        refusal: "not_for_others" as const,
+        message: `${id} (main) is not used for other people's work. Turn it on in its account window.`,
+      };
+    }
+    return { ok: true as const, provider: id, profileId: `${id}:main` };
+  };
+  return {
+    ...actual,
+    providerAccessStatus: answer,
+    resolveProviderAccess: async (params: Parameters<typeof answer>[0]) => {
+      const status = answer(params);
+      return status.ok ? { ...status, apiKey: fakeConnectionKey(status.provider) } : status;
+    },
+  };
+}
