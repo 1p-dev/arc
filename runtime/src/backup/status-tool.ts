@@ -11,14 +11,13 @@
 
 import type { AnyAgentTool } from "../agents/tools/common.js";
 import { errorResult, jsonResult } from "../agents/tools/common.js";
-import { escapeRegExp } from "../utils.js";
 import { listAudit } from "./audit.js";
 import {
-  MOVE_CODE_PREFIXES,
   type AuditActionV7,
   type AuditListItem,
   type BackupStatusToolOutput,
   type ExportListItem,
+  type ExportPhase,
   type ExportStatusResponse,
   type FinishChecklistItem,
   type ImportStatusResponse,
@@ -30,9 +29,14 @@ import {
   type PullStatusResponse,
 } from "./full-contracts.js";
 import { getMove } from "./move/store.js";
+import { formatExportProgressLine, formatImportProgressLine, scrubBackupStatusText } from "./progress.js";
 import { readerAuditDetails } from "./reader-view.js";
 import { isSecretKey, SECRET_SENTINEL } from "./redact.js";
-import { getImport, listExports, listImports, type ExportRecord, type ImportRecord } from "./registry.js";
+import { getExport, getImport, listExports, listImports, type ExportRecord, type ImportRecord } from "./registry.js";
+import { readRestoreState } from "./restore-state.js";
+import { waitForBackupJob, type BackupWaitMode, type BackupWaitOutcome, type BackupWaitRequest } from "./wait-job.js";
+
+export { scrubBackupStatusText } from "./progress.js";
 
 export const BACKUP_STATUS_TOOL_NAME = "backup_status";
 
@@ -51,6 +55,9 @@ const DEFAULT_LIMIT = 5;
 const MAX_LIMIT = 20;
 const DEFAULT_AUDIT_LIMIT = 10;
 const MAX_AUDIT_LIMIT = 50;
+const DEFAULT_WAIT_SECONDS = 30;
+const MIN_WAIT_SECONDS = 1;
+const MAX_WAIT_SECONDS = 120;
 /** Items an import cannot restore, listed per call. */
 const UNRESTORABLE_PAGE = 50;
 
@@ -60,11 +67,21 @@ const UNRESTORABLE_PAGE = 50;
 
 /** One backup as read, in the contracts' shapes. */
 export interface BackupStatusBackupSource {
-  export: Pick<ExportListItem, "exportId" | "kind" | "createdAt" | "status" | "includesSecrets" | "partCount">;
+  export: Pick<ExportListItem, "exportId" | "kind" | "createdAt" | "status" | "includesSecrets" | "partCount"> & {
+    totalBytes?: number | null;
+    error?: string | null;
+  };
   /** Preparation mode, when known. */
   mode: PreparedSetMode | null;
+  /** Preparation phase, when known. */
+  phase?: ExportPhase;
   /** Parts on offer now: on disk, with a working link to download or move. */
   partsReady: number;
+  /** Archive bytes written or finished, when known. */
+  bytes?: number | null;
+  /** Entities packed so far, when known. */
+  entitiesDone?: number;
+  entitiesTotal?: number;
   /** Credential-shaped strings found in the customer's own content and carried anyway. */
   warningCount: number;
   /** The move by code, when one was issued. */
@@ -78,9 +95,18 @@ export interface BackupStatusImportSource {
   status: Pick<
     ImportStatusResponse,
     "importId" | "status" | "phase" | "source" | "preview" | "hold" | "checklist" | "error" | "errorCode"
-  >;
+  > & {
+    progress?: ImportStatusResponse["progress"];
+    parts?: ImportStatusResponse["parts"];
+  };
+  /** Parts received so far. */
+  partsReceived?: number;
+  /** Total parts expected, when known. */
+  partCount?: number | null;
+  /** Staged or estimated archive bytes, when known. */
+  bytes?: number | null;
   /** The pull that feeds it, when its parts arrive by code. */
-  pull: Pick<PullStatusResponse, "state" | "refusal"> | null;
+  pull: (Pick<PullStatusResponse, "state" | "refusal"> & { parts?: PullStatusResponse["parts"] }) | null;
   /** One page of the items its preview cannot restore. */
   unrestorable: Page<PreviewItemProblem>;
 }
@@ -97,6 +123,8 @@ export interface BackupStatusSnapshot {
 export interface BackupStatusQuery {
   /** One import to focus on; backups are then left out and the audit is that import's. */
   importId?: string;
+  /** One export to focus on; imports are then left out and the audit is that export's. */
+  exportId?: string;
   /** Recent backups and imports to return. */
   limit: number;
   /** Audit rows to return. */
@@ -121,13 +149,23 @@ export interface BackupStatusReadPaths {
    * The prepared set's mode, how many parts are on offer and its warnings, or null for an unknown
    * export. Read without any link: an agent never sees one, and its read serves none.
    */
-  preparedSetStatus(
-    exportId: string,
-  ): Promise<(Pick<ExportStatusResponse, "mode" | "warningCount"> & { partsOffered: number }) | null>;
+  preparedSetStatus(exportId: string): Promise<
+    | (Pick<ExportStatusResponse, "mode" | "warningCount"> & {
+        partsOffered: number;
+        phase?: ExportPhase;
+        partsWritten?: number;
+        bytesWritten?: number;
+        entitiesDone?: number;
+        entitiesTotal?: number;
+      })
+    | null
+  >;
   /** A move's state on this, the old, instance, or null when no code was issued for the export. */
   moveStatus(exportId: string): Promise<Pick<MoveStatusResponse, "state" | "expiresAt"> | null>;
   /** A pull's state on this, the new, instance, or null when the import is not a pull. */
-  pullStatus(importId: string): Promise<Pick<PullStatusResponse, "state" | "refusal"> | null>;
+  pullStatus(
+    importId: string,
+  ): Promise<(Pick<PullStatusResponse, "state" | "refusal"> & { parts?: PullStatusResponse["parts"] }) | null>;
   /** The import as `backup.import.status` reads it: phase, source, preview, hold and checklist. */
   importStatus(record: ImportRecord): Promise<ImportStatusResponse>;
   /** One page of the items the import's preview cannot restore; throws `InvalidCursorError` for a cursor it never gave. */
@@ -176,6 +214,13 @@ async function optional<T>(read: () => Promise<T | null>): Promise<T | null> {
   }
 }
 
+function derivedExportPhase(status: ExportRecord["status"]): ExportPhase {
+  if (status === "failed") {
+    return "failed";
+  }
+  return status === "building" ? "packing" : "done";
+}
+
 async function backupSource(record: ExportRecord, paths: BackupStatusReadPaths): Promise<BackupStatusBackupSource> {
   const [prepared, move] = await Promise.all([
     optional(() => paths.preparedSetStatus(record.id)),
@@ -187,16 +232,37 @@ async function backupSource(record: ExportRecord, paths: BackupStatusReadPaths):
       kind: record.scope.kind === "instance" ? "full" : "selective",
       createdAt: iso(record.createdAt),
       status: record.status,
-      includesSecrets: record.flags.includeSecrets, // secret-scan-ok: a flag, not a secret
+      includesSecrets: record.flags.includeSecrets, // secret-scan-ok: a flag, not a credential
       partCount: record.partCount,
+      totalBytes: record.totalBytes,
+      error: record.error,
     },
     mode: prepared?.mode ?? null,
+    phase: prepared?.phase ?? derivedExportPhase(record.status),
     // A part is on offer while its link works; a part that is still being prepared, was
     // downloaded in a rolling window, or expired has none.
     partsReady: prepared?.partsOffered ?? 0,
+    bytes: record.totalBytes ?? prepared?.bytesWritten ?? null,
+    entitiesDone: prepared?.entitiesDone,
+    entitiesTotal: prepared?.entitiesTotal,
     warningCount: prepared?.warningCount ?? 0,
     move: move ? { state: move.state, expiresAt: move.expiresAt } : null,
   };
+}
+
+function sumPartBytes(parts: readonly { bytes?: number | null }[] | undefined): number | null {
+  if (!parts || parts.length === 0) {
+    return null;
+  }
+  let total = 0;
+  let seen = false;
+  for (const part of parts) {
+    if (typeof part.bytes === "number" && Number.isFinite(part.bytes) && part.bytes >= 0) {
+      total += part.bytes;
+      seen = true;
+    }
+  }
+  return seen ? total : null;
 }
 
 async function importSource(
@@ -209,10 +275,20 @@ async function importSource(
     optional(() => paths.pullStatus(record.id)),
     paths.unrestorable(record, unrestorableCursor),
   ]);
+  const restoreState = readRestoreState(record);
+  const bytes =
+    restoreState.bytesReceived ??
+    sumPartBytes(pull?.parts) ??
+    sumPartBytes(status.parts) ??
+    status.preview?.summary.restoredBytes ??
+    null;
   return {
     createdAt: iso(record.createdAt),
     status,
-    pull: pull ? { state: pull.state, refusal: pull.refusal } : null,
+    partsReceived: record.partsReceived,
+    partCount: record.partCount,
+    bytes,
+    pull: pull ? { state: pull.state, refusal: pull.refusal, ...(pull.parts ? { parts: pull.parts } : {}) } : null,
     unrestorable,
   };
 }
@@ -220,11 +296,19 @@ async function importSource(
 /** A reader over the backup registry, the audit log and the given read paths. */
 export function createBackupStatusReader(paths: BackupStatusReadPaths = BACKUP_STATUS_READ_PATHS): BackupStatusReader {
   return async (query) => {
+    const exportRecords = query.exportId
+      ? [getExport(query.exportId)].filter((record): record is ExportRecord => record !== null)
+      : query.importId
+        ? []
+        : listExports(query.limit);
     const importRecords = query.importId
       ? [getImport(query.importId)].filter((record): record is ImportRecord => record !== null)
-      : listImports(query.limit);
+      : query.exportId
+        ? []
+        : listImports(query.limit);
+    const auditTargetId = query.importId ?? query.exportId;
     const auditRows = query.auditLimit
-      ? listAudit(query.auditLimit, 0, query.importId ? { targetId: query.importId } : undefined)
+      ? listAudit(query.auditLimit, 0, auditTargetId ? { targetId: auditTargetId } : undefined)
       : [];
     const isImport = new Map(importRecords.map((record) => [record.id, true]));
     const aboutImport = (row: { action: string; targetId: string }): boolean => {
@@ -241,7 +325,7 @@ export function createBackupStatusReader(paths: BackupStatusReadPaths = BACKUP_S
       return false;
     };
     const [backups, imports] = await Promise.all([
-      Promise.all((query.importId ? [] : listExports(query.limit)).map((record) => backupSource(record, paths))),
+      Promise.all(exportRecords.map((record) => backupSource(record, paths))),
       Promise.all(
         importRecords.map((record) =>
           importSource(record, paths, query.importId ? query.unrestorableCursor : undefined),
@@ -273,17 +357,9 @@ export const readBackupStatusSnapshot: BackupStatusReader = createBackupStatusRe
  */
 const DROPPED_KEYS = new Set(["movecode", "downloadurl", "manifesturl", "ageheaderbase64"]);
 
-/** A move code under any prefix it is read under: one from an older instance carries a live secret too. */
-const MOVE_CODE_RE = new RegExp(`(?:${MOVE_CODE_PREFIXES.map(escapeRegExp).join("|")})[A-Za-z0-9_-]*`, "g");
-const FILE_TOKEN_RE = /\/__files__\/[^\s"'<>]+/g;
 const MAX_DEPTH = 4;
 const MAX_ITEMS = 20;
 const MAX_DETAIL_CHARS = 2000;
-
-/** Replaces a move code or a tokened download path inside free text. */
-export function scrubBackupStatusText(text: string): string {
-  return text.replace(MOVE_CODE_RE, SECRET_SENTINEL).replace(FILE_TOKEN_RE, `/__files__/${SECRET_SENTINEL}`);
-}
 
 function scrubValue(value: unknown, depth: number): unknown {
   if (typeof value === "string") {
@@ -376,51 +452,112 @@ function auditOut({ row, importId }: BackupStatusSnapshot["audit"][number]): Bac
 /** Projects what was read onto the tool's output, copying only the fields the contract names. */
 export function buildBackupStatusOutput(snapshot: BackupStatusSnapshot): BackupStatusToolOutput {
   return {
-    backups: snapshot.backups.map(({ export: item, mode, partsReady, warningCount, move }) => ({
-      exportId: item.exportId,
-      kind: item.kind,
-      createdAt: item.createdAt,
-      status: item.status,
-      mode: item.kind === "full" ? mode : null,
-      parts: { ready: partsReady, total: item.partCount },
-      warningCount,
-      includesSecrets: item.includesSecrets, // secret-scan-ok: a flag, not a secret
-      move: move ? { state: move.state, expiresAt: move.expiresAt } : null,
-      link: BACKUP_TAB_LINK,
-    })),
-    imports: snapshot.imports.map(({ createdAt, status, pull, unrestorable }) => ({
-      importId: status.importId,
-      createdAt,
-      status: status.status,
-      phase: status.phase,
-      source: status.source,
-      fullRestore: status.preview?.fullRestore === true,
-      blockers: (status.preview?.blockers ?? []).map(blockerOut),
-      mergeStillPossible: mergeStillPossible(status.status, status.preview?.blockers ?? []),
-      pullState: pull?.state ?? null,
-      pullRefusal: pull?.refusal ?? null,
-      error: scrubNullableText(status.error),
-      errorCode: status.errorCode ?? null,
-      // Names and ids come from the archive: scrubbed like any other free text.
-      unrestorable: {
-        items: unrestorable.items.map((item) => ({
-          type: item.type,
-          id: scrubBackupStatusText(item.id),
-          name: scrubBackupStatusText(item.name),
-          problem: item.problem,
-        })),
-        nextCursor: unrestorable.nextCursor,
-        total: unrestorable.total,
+    backups: snapshot.backups.map(
+      ({
+        export: item,
+        mode,
+        phase: rawPhase,
+        partsReady,
+        bytes: rawBytes,
+        entitiesDone,
+        entitiesTotal,
+        warningCount,
+        move,
+      }) => {
+        const phase = rawPhase ?? derivedExportPhase(item.status);
+        const bytes = rawBytes ?? item.totalBytes ?? null;
+        return {
+          exportId: item.exportId,
+          kind: item.kind,
+          createdAt: item.createdAt,
+          status: item.status,
+          phase,
+          mode: item.kind === "full" ? mode : null,
+          parts: { ready: partsReady, total: item.partCount },
+          bytes,
+          progress: formatExportProgressLine({
+            status: item.status,
+            phase,
+            partsReady,
+            partsTotal: item.partCount,
+            bytes,
+            entitiesDone,
+            entitiesTotal,
+            error: item.error ?? null,
+          }),
+          warningCount,
+          includesSecrets: item.includesSecrets, // secret-scan-ok: a flag, not a secret
+          move: move ? { state: move.state, expiresAt: move.expiresAt } : null,
+          link: BACKUP_TAB_LINK,
+        };
       },
-      hold: status.hold
-        ? {
-            held: status.hold.releasedAt ? 0 : status.hold.items.length,
-            releasedAt: status.hold.releasedAt,
-          }
-        : null,
-      checklist: status.checklist.map(checklistOut),
-      link: restoreImportLink(status.importId),
-    })),
+    ),
+    imports: snapshot.imports.map(
+      ({ createdAt, status, partsReceived, partCount, bytes: rawBytes, pull, unrestorable }) => {
+        const blockers = (status.preview?.blockers ?? []).map(blockerOut);
+        const canMerge = mergeStillPossible(status.status, status.preview?.blockers ?? []);
+        const received = partsReceived ?? status.parts?.length ?? 0;
+        const total = partCount ?? null;
+        const bytes =
+          rawBytes ??
+          sumPartBytes(pull?.parts) ??
+          sumPartBytes(status.parts) ??
+          status.preview?.summary.restoredBytes ??
+          null;
+        const error = scrubNullableText(status.error);
+        const errorCode = status.errorCode ?? null;
+        return {
+          importId: status.importId,
+          createdAt,
+          status: status.status,
+          phase: status.phase,
+          source: status.source,
+          parts: { received, total },
+          bytes,
+          progress: formatImportProgressLine({
+            status: status.status,
+            phase: status.phase,
+            partsReceived: received,
+            partsTotal: total,
+            bytes,
+            entitiesDone: status.progress?.entitiesDone,
+            entitiesTotal: status.progress?.entitiesTotal,
+            blockers,
+            errorCode,
+            pullState: pull?.state ?? null,
+            pullRefusal: pull?.refusal ?? null,
+            mergeStillPossible: canMerge,
+            error,
+          }),
+          fullRestore: status.preview?.fullRestore === true,
+          blockers,
+          mergeStillPossible: canMerge,
+          pullState: pull?.state ?? null,
+          pullRefusal: pull?.refusal ?? null,
+          error,
+          errorCode,
+          // Names and ids come from the archive: scrubbed like any other free text.
+          unrestorable: {
+            items: unrestorable.items.map((item) => ({
+              type: item.type,
+              id: scrubBackupStatusText(item.id),
+              name: scrubBackupStatusText(item.name),
+              problem: item.problem,
+            })),
+            nextCursor: unrestorable.nextCursor,
+            total: unrestorable.total,
+          },
+          hold: status.hold
+            ? {
+                held: status.hold.releasedAt ? 0 : status.hold.items.length,
+                releasedAt: status.hold.releasedAt,
+              }
+            : null,
+          checklist: status.checklist.map(checklistOut),
+          link: restoreImportLink(status.importId),
+        };
+      },
+    ),
     audit: snapshot.audit.map(auditOut),
   };
 }
@@ -436,17 +573,51 @@ function boundedInteger(value: unknown, fallback: number, min: number, max: numb
   return Math.min(max, Math.max(min, Math.trunc(value)));
 }
 
-export const BACKUP_STATUS_TOOL_DESCRIPTION =
-  "Read this instance's backups and restores: recent backups (full or selective, state, parts ready, " +
-  "secrets included, a move by code in progress), recent imports (state, phase, what blocks a restore, " +
-  "a pull's state and why it was refused, what it waits for, the items it cannot restore and why, items paused until " +
-  "Go live, the Finish setting up checklist) and the latest audit entries, each with a link to the exact page. Pass " +
-  "importId for one import, and unrestorableCursor with it for the next page of items it cannot restore. Read-only: it never " +
-  "returns a passphrase, move code, download link or secret, and starting a backup, moving, restoring " +
-  "and Go live stay with the operator on the Backups page. The backup-router skill explains every field.";
+function boundedNumber(value: unknown, fallback: number, min: number, max: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return fallback;
+  }
+  return Math.min(max, Math.max(min, value));
+}
 
-export function createBackupStatusTool(options: { read?: BackupStatusReader } = {}): AnyAgentTool {
+function parseWaitParam(
+  raw: unknown,
+): { ok: true; value?: { id: string; waitFor: BackupWaitMode; timeoutMs: number } } | { ok: false; message: string } {
+  if (raw === undefined || raw === null) {
+    return { ok: true };
+  }
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    return { ok: false, message: "wait must be an object with id and waitFor ('next' or 'done')." };
+  }
+  const obj = raw as Record<string, unknown>;
+  const id = typeof obj.id === "string" ? obj.id.trim() : "";
+  if (!id) {
+    return { ok: false, message: "wait.id must name an exportId or importId." };
+  }
+  if (obj.waitFor !== "next" && obj.waitFor !== "done") {
+    return { ok: false, message: "wait.waitFor must be 'next' or 'done'." };
+  }
+  const seconds = boundedNumber(obj.timeoutSeconds, DEFAULT_WAIT_SECONDS, MIN_WAIT_SECONDS, MAX_WAIT_SECONDS);
+  return { ok: true, value: { id, waitFor: obj.waitFor, timeoutMs: Math.round(seconds * 1000) } };
+}
+
+export const BACKUP_STATUS_TOOL_DESCRIPTION =
+  "Read this instance's backups and restores: recent backups (full or selective, state, phase, parts ready, " +
+  "bytes, one-line progress, secrets included, a move by code in progress), recent imports (state, phase, parts, " +
+  "bytes, one-line progress, what blocks a restore, a pull's state and why it was refused, what it waits for, the " +
+  "items it cannot restore and why, items paused until Go live, the Finish setting up checklist) and the latest audit " +
+  "entries. Pass importId for one import, and unrestorableCursor with it for the next page of items it cannot restore. " +
+  "Pass wait: { id, waitFor: 'next' | 'done', timeoutSeconds } (at most 120 s) to wait on a running backup or import " +
+  "without polling. Read-only: it never returns a passphrase, move code, download link or secret.";
+
+export function createBackupStatusTool(
+  options: {
+    read?: BackupStatusReader;
+    wait?: (request: BackupWaitRequest) => Promise<BackupWaitOutcome | null>;
+  } = {},
+): AnyAgentTool {
   const read = options.read ?? readBackupStatusSnapshot;
+  const waitJob = options.wait ?? waitForBackupJob;
   return {
     name: BACKUP_STATUS_TOOL_NAME,
     label: "Backup status",
@@ -478,6 +649,27 @@ export function createBackupStatusTool(options: { read?: BackupStatusReader } = 
           description:
             "With importId: the unrestorable.nextCursor a previous call gave, for the next page of items the import cannot restore.",
         },
+        wait: {
+          type: "object",
+          additionalProperties: false,
+          required: ["id", "waitFor"],
+          description:
+            "Wait on a running backup or import using in-process events (no polling), returning on the next phase change ('next'), when it ends ('done'), or at timeoutSeconds (max 120).",
+          properties: {
+            id: { type: "string", description: "The exportId or importId to wait on." },
+            waitFor: {
+              type: "string",
+              enum: ["next", "done"],
+              description: "Return on the next phase change ('next') or when the job ends ('done').",
+            },
+            timeoutSeconds: {
+              type: "number",
+              minimum: MIN_WAIT_SECONDS,
+              maximum: MAX_WAIT_SECONDS,
+              description: `Maximum seconds to wait before returning the current state (1 to ${MAX_WAIT_SECONDS}; defaults to ${DEFAULT_WAIT_SECONDS}).`,
+            },
+          },
+        },
       },
     },
     async execute(_toolCallId: string, rawParams: unknown) {
@@ -488,11 +680,63 @@ export function createBackupStatusTool(options: { read?: BackupStatusReader } = 
         typeof params.unrestorableCursor === "string" && params.unrestorableCursor
           ? params.unrestorableCursor
           : undefined;
+      const parsedWait = parseWaitParam(params.wait);
+      if (!parsedWait.ok) {
+        return errorResult({
+          tool: BACKUP_STATUS_TOOL_NAME,
+          kind: "unsupported",
+          message: parsedWait.message,
+          remedy: "Pass wait as { id, waitFor: 'next' | 'done', timeoutSeconds } with timeoutSeconds up to 120.",
+        });
+      }
+      const waitReq = parsedWait.value;
+      if (waitReq && importId && importId !== waitReq.id) {
+        return errorResult({
+          tool: BACKUP_STATUS_TOOL_NAME,
+          kind: "unsupported",
+          message: "importId and wait.id name different jobs.",
+          remedy: "Pass wait.id alone, or pass the same id in both importId and wait.id.",
+        });
+      }
+
+      let waited: BackupWaitOutcome | null = null;
+      if (waitReq) {
+        waited = await waitJob(waitReq);
+        if (!waited) {
+          const { startRefusal } = await import("./full-backup.js");
+          const refused = startRefusal(waitReq.id);
+          if (refused) {
+            const progress = `failed — parts 0 of ?, 0 B; ${scrubBackupStatusText(refused.message)}`;
+            return jsonResult({
+              backups: [],
+              imports: [],
+              audit: [],
+              wait: {
+                id: waitReq.id,
+                kind: "export",
+                waitFor: waitReq.waitFor,
+                timedOut: false,
+                progress,
+              },
+            });
+          }
+          return errorResult({
+            tool: BACKUP_STATUS_TOOL_NAME,
+            kind: "missing",
+            message: "There is no backup or import with that id on this instance.",
+            remedy: "Call backup_status without wait to list the recent backups and imports and their ids.",
+          });
+        }
+      }
+
+      const focusImportId = waited?.kind === "import" ? waitReq?.id : importId;
+      const focusExportId = waited?.kind === "export" ? waitReq?.id : undefined;
       const query: BackupStatusQuery = {
-        ...(importId ? { importId } : {}),
+        ...(focusImportId ? { importId: focusImportId } : {}),
+        ...(focusExportId ? { exportId: focusExportId } : {}),
         limit: boundedInteger(params.limit, DEFAULT_LIMIT, 1, MAX_LIMIT),
         auditLimit: boundedInteger(params.auditLimit, DEFAULT_AUDIT_LIMIT, 0, MAX_AUDIT_LIMIT),
-        ...(importId && unrestorableCursor ? { unrestorableCursor } : {}),
+        ...(focusImportId && unrestorableCursor ? { unrestorableCursor } : {}),
       };
       let snapshot: BackupStatusSnapshot;
       try {
@@ -513,7 +757,7 @@ export function createBackupStatusTool(options: { read?: BackupStatusReader } = 
           message: `Could not read the backup records: ${scrubBackupStatusText(cause instanceof Error ? cause.message : String(cause))}`,
         });
       }
-      if (importId && snapshot.imports.length === 0) {
+      if (!waited && importId && snapshot.imports.length === 0) {
         return errorResult({
           tool: BACKUP_STATUS_TOOL_NAME,
           kind: "missing",
@@ -521,7 +765,31 @@ export function createBackupStatusTool(options: { read?: BackupStatusReader } = 
           remedy: "Call backup_status without importId to list the recent imports and their ids.",
         });
       }
-      return jsonResult(buildBackupStatusOutput(snapshot));
+      const output = buildBackupStatusOutput(snapshot);
+      if (waitReq && waited) {
+        let progress: string;
+        if (waited.kind === "import") {
+          progress =
+            output.imports[0]?.progress ??
+            (waited.discarded ? "cancelled — parts 0 of ?, 0 B" : "missing — parts 0 of ?, 0 B");
+        } else if (output.backups[0]) {
+          progress = output.backups[0].progress;
+        } else {
+          const { startRefusal } = await import("./full-backup.js");
+          const refused = startRefusal(waitReq.id);
+          progress = refused
+            ? `failed — parts 0 of ?, 0 B; ${scrubBackupStatusText(refused.message)}`
+            : "discarded — parts 0 of ?, 0 B";
+        }
+        output.wait = {
+          id: waitReq.id,
+          kind: waited.kind,
+          waitFor: waitReq.waitFor,
+          timedOut: waited.timedOut,
+          progress,
+        };
+      }
+      return jsonResult(output);
     },
   };
 }

@@ -1735,10 +1735,16 @@ export interface BackupStatusToolOutput {
     createdAt: string;
     /** Export status. */
     status: ExportStatus;
+    /** Export preparation phase. */
+    phase: ExportPhase;
     /** Preparation mode, for full backups. */
     mode: PreparedSetMode | null;
     /** Parts ready and total. */
     parts: { ready: number; total: number | null };
+    /** Total or written archive bytes, when known. */
+    bytes: number | null;
+    /** One-line progress: phase, parts n of m, bytes, and any error. */
+    progress: string;
     /** Credential-shaped strings found in the customer's own content and carried anyway (`ExportStatusResponse.warningCount`). */
     warningCount: number;
     /** True when secrets were ticked. */
@@ -1760,6 +1766,12 @@ export interface BackupStatusToolOutput {
     phase: ImportPhase;
     /** Upload or pull. */
     source: ImportSource;
+    /** Parts received and total. */
+    parts: { received: number; total: number | null };
+    /** Staged or estimated archive bytes, when known. */
+    bytes: number | null;
+    /** One-line progress: phase, parts n of m, bytes, and any blocker or error in words. */
+    progress: string;
     /** True when the backup carries this instance's own settings (the `instance` part): a full backup. */
     fullRestore: boolean;
     /** Blockers from the preview. */
@@ -1789,4 +1801,12 @@ export interface BackupStatusToolOutput {
   }>;
   /** Latest audit rows, each with a same-origin deep link: the import's Restore view for import and move rows about an import, the Audit log otherwise. */
   audit: Array<AuditListItem & { link: string }>;
+  /** Present when called with `wait`: how the wait resolved and the watched job's one-line progress. */
+  wait?: {
+    id: string;
+    kind: "export" | "import";
+    waitFor: "next" | "done";
+    timedOut: boolean;
+    progress: string;
+  };
 }
