@@ -11,10 +11,20 @@ import { capabilityStatusLine, type AccountUseState, type AccountUseSwitch } fro
 import { cn } from "@/lib/utils";
 import { DETAIL_CARD, DetailSection } from "./DetailSection";
 
+/**
+ * The switch stops only the chat model on someone else's turn. Spoken replies,
+ * web search and decisions take their account without the turn, so a billing
+ * account says so under the switch.
+ */
+export const OTHERS_CAPTION =
+  "Applies to their chat replies. Spoken replies, web search and decisions in their chats can still use this account.";
+
 interface CapabilityRowProps {
   kind: Extract<AccountUseSwitch, "unattended" | "others">;
   label: string;
   description: string;
+  /** A second line under the switch, set by the caller only when it applies. */
+  caption?: string;
   accountName: string;
   state: AccountUseState;
   busy?: boolean;
@@ -26,6 +36,7 @@ function CapabilitySwitchRow({
   kind,
   label,
   description,
+  caption,
   accountName,
   state,
   busy,
@@ -55,6 +66,11 @@ function CapabilitySwitchRow({
         {description}
         {showExtraStatus ? ` ${statusLine}` : ""}
       </p>
+      {caption ? (
+        <p className="text-muted-foreground" data-account-capability-caption={kind}>
+          {caption}
+        </p>
+      ) : null}
       {state.note ? <p className="text-muted-foreground">{state.note}</p> : null}
     </div>
   );
@@ -65,6 +81,7 @@ export function AccountCapabilitiesSection({
   accountName,
   unattended,
   others,
+  othersCanBill,
   busyKind,
   disabled,
   onSetUse,
@@ -73,6 +90,11 @@ export function AccountCapabilitiesSection({
   accountName: string;
   unattended?: AccountUseState;
   others?: AccountUseState;
+  /**
+   * The account can add to a bill, from the same Used for phrases the billing
+   * lines show. Only then does "Other people's use" say what it does not cover.
+   */
+  othersCanBill?: boolean;
   busyKind?: AccountUseSwitch | null;
   disabled?: boolean;
   onSetUse?: (kind: Extract<AccountUseSwitch, "unattended" | "others">, allowed: boolean) => void;
@@ -99,6 +121,7 @@ export function AccountCapabilitiesSection({
             kind="others"
             label="Other people's use"
             description="Contacts, callers and public agents may use it."
+            caption={othersCanBill ? OTHERS_CAPTION : undefined}
             accountName={accountName}
             state={others}
             busy={busyKind === "others"}

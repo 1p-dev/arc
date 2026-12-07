@@ -92,7 +92,7 @@ describe("the account-use upgrade notice", () => {
     await runAccountUseUpgrade(d);
     await announceAccountUse(d);
     expect(notify).toHaveBeenCalledWith(
-      "Contacts, callers and public agents can no longer use Work key (OpenAI) and OpenRouter, which can add to your bill. Turn it back on in each account's window.",
+      "Contacts, callers and public agents can no longer chat on Work key (OpenAI) and OpenRouter, which can add to your bill. Spoken replies, web search and decisions in their chats can still use them. Turn it back on in each account's window.",
     );
   });
 

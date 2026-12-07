@@ -46,6 +46,7 @@ import {
   type AccountUseSwitch,
 } from "@/lib/accountUse";
 import type { AgentUseView } from "@/lib/agentUse";
+import { billingCanCost } from "@/lib/billingPhrase";
 import type { OwnerBillingMode, OwnerBillingView } from "@/lib/ownerBilling";
 import { PlanTag } from "@/components/provider-detail/PlanTag";
 import { ProviderAbout } from "@/components/provider-detail/ProviderAbout";
@@ -508,6 +509,7 @@ export function ProviderDetailModal({
                         accountName={displayName}
                         unattended={accountUses?.unattended}
                         others={accountUses?.others}
+                        othersCanBill={lines.some((line) => billingCanCost(line.phrase))}
                         busyKind={settingAccountUseKind}
                         disabled={extensionNotInstalled}
                         onSetUse={

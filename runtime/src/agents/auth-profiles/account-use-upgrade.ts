@@ -221,7 +221,7 @@ export function accountUseUpgradeNotice(params: {
   const othersOff = params.othersOff ?? [];
   if (othersOff.length > 0) {
     parts.push(
-      `Contacts, callers and public agents can no longer use ${joinNames(othersOff.map((account) => account.name))}, which can add to your bill. Turn it back on in each account's window.`,
+      `Contacts, callers and public agents can no longer chat on ${joinNames(othersOff.map((account) => account.name))}, which can add to your bill. Spoken replies, web search and decisions in their chats can still use them. Turn it back on in each account's window.`,
     );
   }
   const unattendedBilling = params.unattendedBilling ?? [];
