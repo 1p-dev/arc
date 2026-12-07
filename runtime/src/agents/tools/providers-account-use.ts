@@ -1,34 +1,24 @@
 /**
  * `providers` action=account_use: the agent equivalent of an account's use switches on Accounts (Use in Arc, T-1206,
  * canon `account-use.ts`): "Use in Arc" (`use: "arc"`, the default), "Unattended work" and "Other people's use".
- * Frank's "confirm, don't lock down": an agent turns a switch off freely, and turns one on only through the confirm
- * card (kind `account:use`), whose facts carry the provider's warning and its date. "Let my agents use it" keeps its own
- * step (`agent_use`, `harness:agent-use`). The operator's own switch is `providers.setAccountUse`, which no agent's tool
- * calls. Every change an agent makes logs `evt=account-use-set-by-agent`.
+ * Frank's "confirm, don't lock down": an agent turns a switch off freely, and turns one on only with the operator's yes
+ * on an approval card (`account-use-card.ts`, Mai's ruling 7 Dec 2026), whose line carries the provider's warning and
+ * its date; its own confirm token no longer turns anything on. "Let my agents use it" is `agent_use`. The operator's own
+ * switch is `providers.setAccountUse`, which no agent's tool calls. Every change an agent makes logs
+ * `evt=account-use-set-by-agent`.
  */
 
-import {
-  ACCOUNT_USE_CONFIRM_KIND,
-  ACCOUNT_USE_LABELS,
-  type AccountUseSwitch,
-  accountUseCheckedLine,
-  isAccountUseSwitch,
-} from "../../canon/account-use.js";
+import { ACCOUNT_USE_LABELS, accountUseCheckedLine, isAccountUseSwitch } from "../../canon/account-use.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { TurnOrigin } from "../../sessions/message-origin.js";
 import { isRouterConnectionAccount, ROUTER_CONNECTION_NO_SWITCH } from "../auth-profiles/account-use-refusal.js";
+import { accountNoticeName } from "../auth-profiles/account-use-upgrade.js";
 import { accountUse, writeAccountUse } from "../auth-profiles/account-use.js";
 import { loadAuthProfileStore } from "../auth-profiles/store.js";
-import {
-  type ToolCallConfirm,
-  confirmReasonRequiredMessage,
-  confirmRequiredMessage,
-  toolCallConfirmOf,
-} from "../confirm/call.js";
-import { cleanConfirmReason } from "../confirm/reason.js";
-import { recordConfirmedCall } from "../confirm/record.js";
-import { consumeConfirmToken, issueConfirmToken, type ConfirmBinding, type ConfirmRefusal } from "../confirm/tokens.js";
 import { readRunTurnOrigin } from "../turn-origin.js";
+import { askOperatorToTurnOn } from "./account-use-card.js";
+import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
+import type { TakeOnCardDeps } from "./policy/take-on-card.js";
 import { executeAgentUse } from "./providers-agent-use.js";
 
 const log = createSubsystemLogger("agents/providers-account-use");
@@ -40,79 +30,22 @@ function err(code: string, message: string) {
   return { status: "error", error: code, message };
 }
 
-type ConfirmVerdict =
-  | { ok: true; by: string; recordConfirmed: () => void }
-  | { ok: false; error: "confirm_required" | "confirm_reason_required"; message: string };
-
-/**
- * Whether the agent's call to turn `use` on for `profileId` goes ahead, or the answer that asks it to confirm. The
- * token is bound to the call's own arguments and to what it would do, so a token for one change never makes another.
- */
-export function accountUseOnConfirm(
-  params: {
-    confirm: ToolCallConfirm;
-    sessionKey: string;
-    runId: string;
-    profileId: string;
-    use: AccountUseSwitch;
-    warning?: string;
-  },
-  now: number = Date.now(),
-): ConfirmVerdict {
-  const { confirm, profileId, use } = params;
-  const sessionKey = params.sessionKey.trim();
-  const does = `turn "${ACCOUNT_USE_LABELS[use]}" on for ${profileId}`;
-  const binding: ConfirmBinding = {
-    kind: ACCOUNT_USE_CONFIRM_KIND,
-    sessionKey,
-    runId: params.runId,
-    parts: { tool: confirm.tool, call: confirm.call },
-    fingerprint: JSON.stringify([profileId, use, true]),
-  };
-  let refused: ConfirmRefusal | undefined;
-  if (confirm.presented) {
-    const reason = cleanConfirmReason(confirm.presented.reason);
-    if (!reason) {
-      const text = confirmReasonRequiredMessage({ tool: confirm.tool, why: "you are making this change" });
-      return { ok: false, error: "confirm_reason_required", message: text.slice("confirm_reason_required".length + 2) };
-    }
-    const spent = consumeConfirmToken(confirm.presented.token, binding, now);
-    if (spent.ok) {
-      confirm.state.confirmed = true;
-      const recordConfirmed = () =>
-        void recordConfirmedCall({
-          kind: ACCOUNT_USE_CONFIRM_KIND,
-          tool: confirm.tool,
-          summary: `that this would ${does}`,
-          reason,
-          sessionKey,
-          runId: params.runId,
-          data: { profileId, use, allowed: true },
-        });
-      return { ok: true, by: `${sessionKey || "an agent"}: ${reason}`, recordConfirmed };
-    }
-    const { ok: _ok, ...why } = spent;
-    refused = why;
-  }
-  const { token } = issueConfirmToken(binding, now);
-  const text = confirmRequiredMessage({
-    facts: `this ${confirm.tool} call would ${does}${params.warning ? `. The provider's terms: ${params.warning}` : ""}`,
-    tool: confirm.tool,
-    token,
-    intent: "make this change",
-    factsChanged: "what the call would change is not what it was when that token was issued",
-    ...(refused ? { refused } : {}),
-  });
-  return { ok: false, error: "confirm_required", message: text.slice("confirm_required".length + 2) };
-}
+/** The account-use switches an agent may turn on only with the operator's yes on a card. */
+export type AccountUseCtx = {
+  sessionKey: string;
+  runId: string;
+  agentId: string;
+  operatorDeviceTurn?: OperatorDeviceTurn;
+};
 
 export async function executeAccountUse(
   params: Record<string, unknown>,
-  ctx: { sessionKey: string; runId: string; agentId: string },
+  ctx: AccountUseCtx,
   deps: {
     read: typeof loadAuthProfileStore;
     write: typeof writeAccountUse;
     turnOrigin?: (runId: string) => TurnOrigin;
+    askOperator?: TakeOnCardDeps["askOperator"];
   } = { read: loadAuthProfileStore, write: writeAccountUse },
 ) {
   const profileId = typeof params.profileId === "string" ? params.profileId.trim() : "";
@@ -124,8 +57,8 @@ export async function executeAccountUse(
     );
   }
   if (use === "agents") {
-    // "Let my agents use it" keeps its own confirm step, both ways.
-    return await executeAgentUse(params, ctx);
+    // "Let my agents use it": on asks the operator on a card, off keeps its own confirm step.
+    return await executeAgentUse(params, ctx, undefined, deps.askOperator ? { askOperator: deps.askOperator } : {});
   }
   const allowed = params.allowed;
   const store = deps.read();
@@ -140,22 +73,24 @@ export async function executeAccountUse(
     return err("no_switch", `${profileId} has no "${ACCOUNT_USE_LABELS[use]}" switch: Arc never sends a call with it.`);
   }
   let by: string;
-  let recordConfirmed: (() => void) | undefined;
   if (allowed) {
+    // Turning a switch on is the operator's yes on a card, never the agent's own token (Mai, 7 Dec 2026 04:56).
     const checked = accountUseCheckedLine(state.checkedAt);
-    const verdict = accountUseOnConfirm({
-      confirm: toolCallConfirmOf("providers", params),
-      sessionKey: ctx.sessionKey,
-      runId: ctx.runId,
-      profileId,
-      use,
-      ...(state.warning ? { warning: checked ? `${state.warning} (${checked})` : state.warning } : {}),
-    });
+    const verdict = await askOperatorToTurnOn(
+      {
+        label: ACCOUNT_USE_LABELS[use],
+        accountName: accountNoticeName(store, profileId).name,
+        ...(state.warning ? { warning: checked ? `${state.warning} (${checked})` : state.warning } : {}),
+        sessionKey: ctx.sessionKey,
+        agentId: ctx.agentId,
+        ...(ctx.operatorDeviceTurn ? { operatorDeviceTurn: ctx.operatorDeviceTurn } : {}),
+      },
+      deps.askOperator ? { askOperator: deps.askOperator } : {},
+    );
     if (!verdict.ok) {
       return err(verdict.error, verdict.message);
     }
     by = verdict.by;
-    recordConfirmed = verdict.recordConfirmed;
   } else {
     // Turning a switch off never asks (Frank's "confirm, don't lock down").
     const why = typeof params.reason === "string" ? params.reason.trim().slice(0, 300) : "";
@@ -165,7 +100,6 @@ export async function executeAccountUse(
   if (!written.ok) {
     return err(written.error, `${profileId}'s "${ACCOUNT_USE_LABELS[use]}" switch was not changed (${written.error}).`);
   }
-  recordConfirmed?.();
   const turn = (deps.turnOrigin ?? readRunTurnOrigin)(ctx.runId);
   log.info(
     `evt=account-use-set-by-agent agent=${ctx.agentId} session=${ctx.sessionKey} origin=${turn.origin ?? "none"} passedOn=${turn.passedOn} scheduledJobs=${turn.scheduledJobs?.length ?? 0} profile=${profileId} use=${use} allowed=${allowed}`,

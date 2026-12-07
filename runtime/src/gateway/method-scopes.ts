@@ -1150,12 +1150,12 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "providers.clearAccountDisabled",
     "providers.setAccountPlace",
     // An account's "Let my agents use it" switch (A-1127-11): the operator's own connection alone, checked inside the
-    // method too, since an agent's tool reaches the gateway over the loopback with this scope. Agents set it through
-    // the `providers` tool's confirm step instead.
+    // method too, since an agent's tool reaches the gateway over the loopback with this scope. Agents turn it on only
+    // with the operator's yes on the `providers` tool's card.
     "providers.setAgentUse",
     // An account's use switches (Use in Arc, T-1206; `providers.setAgentUse` is its `agents` switch under its first
     // name) and pausing a router account in its router: the operator's own connection alone, checked inside the method
-    // too. Agents use the `providers` tool's account_use, which asks them to confirm; no agent tool pauses in the router.
+    // too. Agents use the `providers` tool's account_use, whose turning on asks the operator on a card; no agent tool pauses in the router.
     "providers.setAccountUse",
     "providers.pauseInRouter",
     // Moving one connection's references onto another (router plan B-7): it moves where chats bill, so the operator's

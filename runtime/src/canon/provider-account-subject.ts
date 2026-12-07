@@ -36,10 +36,12 @@ import { normalizeProviderId } from "../agents/provider-id.js";
  */
 export const PROVIDER_CONSUMER_LABELS: Record<string, string> = {
   anthropic: "Claude",
+  brave: "Brave Search",
   "cloud-ollama": "Ollama Cloud",
   cliproxy: "CLIProxyAPI",
   cohere: "Cohere",
   deepseek: "DeepSeek",
+  elevenlabs: "ElevenLabs",
   fal: "fal",
   gemini: "Google Gemini",
   "github-copilot": "Copilot",

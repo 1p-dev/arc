@@ -67,9 +67,6 @@ export const ACCOUNT_USE_BY_UPGRADE = "upgrade";
 /** One account's switch as somebody set it: allowed or not, who set it, and when (ISO 8601). */
 export type AccountUseSetting = { allowed: boolean; by: string; at: string };
 
-/** The confirm card an agent's request to turn a switch on goes through (`providers` tool, `action=account_use`). */
-export const ACCOUNT_USE_CONFIRM_KIND = "account:use";
-
 /** The longest `by` kept: a session key and one line of why. */
 const MAX_BY = 600;
 
