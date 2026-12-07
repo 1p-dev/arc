@@ -209,7 +209,11 @@ describe("review fixes (D-1207 review, 7 Dec 2026)", () => {
     pool(DEFAULT_ACCOUNT_POOL_ID, ["openai:b"]);
     pool("g1", ["anthropic:dead-g1"]);
     // Seeded with (b), so the G1 account stays out of Default (with (a) it would join Default too, by design).
-    reconcilePoolMembership({ candidates: candidates("openai:b", "anthropic:dead-g1"), now: NOW, seedEveryAccount: false });
+    reconcilePoolMembership({
+      candidates: candidates("openai:b", "anthropic:dead-g1"),
+      now: NOW,
+      seedEveryAccount: false,
+    });
   });
 
   it("P1-1: a reconnect that lands on a new id takes the old row's pools, never Default", () => {
