@@ -1,4 +1,5 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { fileURLToPath } from "node:url";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { isAccountUsable, resolveAccountAvailability } from "../canon/availability.js";
 import { upsertAuthProfile } from "./auth-profiles.js";
 import { hashOAuthRefreshCredential, resolveOAuthRefreshFailureGate } from "./auth-profiles/oauth-refresh-failure.js";
@@ -43,25 +44,27 @@ const originalFetch = globalThis.fetch;
 let runnerLog: typeof import("./pi-embedded-runner/logger.js").log;
 let warnSpy: ReturnType<typeof vi.spyOn>;
 
-// The dead-account turns ask the openai plugin for its auth sentences. Through
-// the loader that is a cold jiti transpile of extensions/openai behind it,
-// 110-128 s on a busy runner (T-1207); imported through vitest it is an ordinary
-// import (test/helpers/bundled-provider-plugins.ts). The harness resets the
-// module graph, so the stand-in is installed with it and fed from the
-// post-reset copy of the helper.
+// The dead-account turns load the openai plugin. Through the loader that is a
+// cold jiti transpile of extensions/openai and the runtime graph behind it,
+// 110-128 s on a busy runner (T-1207). The loader takes a module vitest already
+// imported instead (vitest-source-plugin-load.ts), so the real load path runs
+// at the cost of an ordinary import. The registry is process-wide, so it
+// outlives the harness's module reset; the plugin is imported after the reset
+// so it shares the runner's graph.
 beforeAll(async () => {
-  vi.doMock("../plugins/providers.runtime.js", async (importOriginal) =>
-    (await import("../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
-      await importOriginal<typeof import("../plugins/providers.runtime.js")>(),
-    ),
-  );
   await loadEmbeddedRunner();
-  const [{ useBundledProviderPlugins }, { default: openaiPlugin }] = await Promise.all([
-    import("../../test/helpers/bundled-provider-plugins.js"),
+  const [{ registerVitestBundledPluginModules }, openaiModule] = await Promise.all([
+    import("../plugins/vitest-source-plugin-load.js"),
     import("../../extensions/openai/index.js"),
   ]);
-  useBundledProviderPlugins([openaiPlugin]);
+  registerVitestBundledPluginModules([
+    { source: fileURLToPath(new URL("../../extensions/openai/index.ts", import.meta.url)), module: openaiModule },
+  ]);
   runnerLog = (await import("./pi-embedded-runner/logger.js")).log;
+});
+
+afterAll(async () => {
+  (await import("../plugins/vitest-source-plugin-load.js")).clearVitestBundledPluginModules();
 });
 
 // A turn still running after its test timed out would dispatch into the next
