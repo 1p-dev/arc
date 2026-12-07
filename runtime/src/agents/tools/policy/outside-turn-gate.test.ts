@@ -431,4 +431,65 @@ describe("dispatch enforcement on the external tool door (agent-tool-door-invoke
     expect(spy).toHaveBeenCalledTimes(1);
     expect(outcome.ok).toBe(true);
   });
+
+  it("lets an operator own-number phone call pass the dispatch gate while keeping phone strangers and non-phone senderIsOwner-only turns refused", () => {
+    const ownPhoneTurn = readTurnOrigin({
+      sessionKey: "agent:main:main",
+      messageProvider: "webchat",
+      senderIsOwner: true,
+      ownerAuthoritySource: "connection",
+      telephonyTurn: true,
+    });
+    expect(ownPhoneTurn.origin).toBe("phone");
+    expect(ownPhoneTurn.ownerPhoneTurn).toBe(true);
+    expect(
+      checkOutsideTurnToolCall({
+        toolName: "read",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        turnOrigin: ownPhoneTurn,
+      }),
+    ).toEqual({ allowed: true });
+
+    // A phone stranger stays refused at the dispatch gate.
+    const strangerPhoneTurn = readTurnOrigin({
+      sessionKey: "agent:main:main",
+      messageProvider: "webchat",
+      senderIsOwner: false,
+      telephonyTurn: true,
+    });
+    expect(strangerPhoneTurn.ownerPhoneTurn).toBeUndefined();
+    expect(
+      checkOutsideTurnToolCall({
+        toolName: "read",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        turnOrigin: strangerPhoneTurn,
+      }),
+    ).toEqual({
+      allowed: false,
+      code: OUTSIDE_TURN_ERROR_CODE,
+      reason: OUTSIDE_TURN_REFUSAL_MESSAGE,
+    });
+
+    // A non-phone turn with senderIsOwner=true and no ownerAuthoritySource (or WhatsApp/email) does NOT get ownerPhoneTurn.
+    const bareOwnerTurn = readTurnOrigin({
+      sessionKey: "agent:main:whatsapp:group:123",
+      messageProvider: "whatsapp",
+      senderIsOwner: true,
+    });
+    expect(bareOwnerTurn.ownerPhoneTurn).toBeUndefined();
+    expect(
+      checkOutsideTurnToolCall({
+        toolName: "read",
+        agentId: "main",
+        sessionKey: "agent:main:whatsapp:group:123",
+        turnOrigin: bareOwnerTurn,
+      }),
+    ).toEqual({
+      allowed: false,
+      code: OUTSIDE_TURN_ERROR_CODE,
+      reason: OUTSIDE_TURN_REFUSAL_MESSAGE,
+    });
+  });
 });

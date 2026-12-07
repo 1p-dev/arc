@@ -1214,7 +1214,7 @@ type FlowGatewayClient = AppMarkedClient & {
   };
 };
 
-function isNonOwnerApiKeyClient(client?: FlowGatewayClient): boolean {
+function isNonOwnerApiKeyClient(client?: FlowGatewayClient | null): boolean {
   const caller = client?.internal?.apiKeyCaller;
   if (!caller) {
     return false;
@@ -1230,7 +1230,7 @@ function isNonOwnerApiKeyClient(client?: FlowGatewayClient): boolean {
  */
 export function gatewayRuntimeParams(
   params: Record<string, unknown> | undefined,
-  client?: FlowGatewayClient,
+  client?: FlowGatewayClient | null,
 ): Record<string, unknown> {
   const {
     __grantValidated: _bridgeOnly,

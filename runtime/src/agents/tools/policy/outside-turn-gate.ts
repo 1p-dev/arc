@@ -74,13 +74,24 @@ export function isToolAllowedOnOutsideTurn(toolName: string): boolean {
 }
 
 /**
- * Pure. Whether a resolved turn origin carries the owner flag: positively
- * operator-originated (`turnIsInside`: not unreadable, not a door default, not
- * unverified) and not marked `sessionRefused` (the operator typing in a contact
- * or group chat whose transcript holds other people's words).
+ * Pure. Whether a resolved turn origin carries the owner flag for the dispatch
+ * gate: positively operator-originated (`turnIsInside`: not unreadable, not a
+ * door default, not unverified), or a direct phone call from the operator's own
+ * number (`origin === "phone" && ownerPhoneTurn === true && passedOn === false`,
+ * which keeps owner tools while `turnIsInside` stays false so the paired
+ * computer and coding harnesses remain refused; Frank, 24 Nov 2026), and not
+ * marked `sessionRefused` (e.g. a hosted, group, or contact chat).
  */
 export function turnOriginHasOwnerFlag(turn: TurnOrigin | undefined): boolean {
-  return turn !== undefined && turnIsInside(turn) && turn.sessionRefused !== true;
+  if (
+    turn === undefined ||
+    turn.sessionRefused === true ||
+    turn.unreadable === true ||
+    turn.unverifiedReason !== undefined
+  ) {
+    return false;
+  }
+  return turnIsInside(turn) || (turn.origin === "phone" && turn.ownerPhoneTurn === true && turn.passedOn === false);
 }
 
 /**

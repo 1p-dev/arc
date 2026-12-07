@@ -265,6 +265,13 @@ export type TurnOrigin = {
    * kept on the refused turn so the refusal names the real reason instead of blaming an upstream turn.
    */
   unverifiedReason?: TurnOriginUnverifiedReason;
+  /**
+   * A phone call from the operator's own number (`telephonyTurn === true && senderIsOwner === true` at the door).
+   * Keeps `origin: "phone"` so `turnIsInside` stays false and the paired computer and coding harnesses stay refused
+   * (Frank, 24 Nov 2026), while letting the outside-turn dispatch gate preserve owner tools on the call. Never copied
+   * by `turnProvenanceStamp`.
+   */
+  ownerPhoneTurn?: true;
 };
 
 /**
@@ -353,7 +360,14 @@ export function resolveTurnOrigin(facts: TurnOriginFacts): TurnOrigin {
     }
     return { origin: systemEntryOrigin(facts.entry), passedOn: false, doorDefault: true };
   }
-  return { origin: resolveEntryOrigin(facts.entry), passedOn: false };
+  const origin = resolveEntryOrigin(facts.entry);
+  return {
+    origin,
+    passedOn: false,
+    ...(origin === "phone" && facts.entry.telephonyTurn === true && facts.entry.senderIsOwner === true
+      ? { ownerPhoneTurn: true as const }
+      : {}),
+  };
 }
 
 /**
