@@ -127,7 +127,9 @@ function storeFor(key: string): AuthProfileStore {
   };
 }
 
-function rotationHarness(over: { verifyOk?: boolean; initialKeys?: string[]; newKeys?: string[] } = {}) {
+function rotationHarness(
+  over: { verifyOk?: boolean; initialKeys?: string[]; newKeys?: string[]; bindingCheckOnly?: boolean } = {},
+) {
   const newKeys = [...(over.newKeys ?? [])];
   const router = fakeRouter(over.initialKeys ?? [OTHER_APP_KEY, OLD_KEY]);
   let vaultValue = OLD_KEY;
@@ -135,6 +137,11 @@ function rotationHarness(over: { verifyOk?: boolean; initialKeys?: string[]; new
   const inFlightStore = storeFor(OLD_KEY);
   const refused: string[] = [];
   const probe = (step: string) => {
+    // The binding check below must see the new key as the rotation left it: a probe resolving a new run first would
+    // bind it itself, through the connection, and hide a missing binding.
+    if (over.bindingCheckOnly) {
+      return;
+    }
     const readers: Array<[string, AuthProfileStore, string]> = [
       ["run under way", inFlightStore, OLD_KEY],
       ["new run", storeFor(vaultValue), vaultValue],
@@ -196,7 +203,6 @@ function rotationHarness(over: { verifyOk?: boolean; initialKeys?: string[]; new
     verifyKey: (params: Parameters<typeof clientKeys.verifyRouterClientKey>[0]) =>
       clientKeys.verifyRouterClientKey({ ...withFetch(params), retryDelaysMs: [], sleep: async () => {} }),
     flushCaches: async () => {
-      probe("after cache flush");
       // Review P2: once a run under way is handed the new key, that key is already held to the router alone, so a path
       // that sends a router key elsewhere is refused with it as it was with the old one.
       const handed = rotation.swapRetiredRouterKey({ apiKey: OLD_KEY }).apiKey ?? "";
@@ -209,6 +215,7 @@ function rotationHarness(over: { verifyOk?: boolean; initialKeys?: string[]; new
           refused.push("after cache flush: the new key was refused at its own router");
         }
       }
+      probe("after cache flush");
     },
     verifyLive: async () => {
       probe("during live check");
@@ -306,6 +313,14 @@ describe("router key rotation without a 401 window (T-1206)", () => {
     expect(h.router.keys).toEqual([OTHER_APP_KEY, NEW_KEY]);
     expect(h.router.writes).toEqual(["add"]);
     expect(h.vault()).toBe(NEW_KEY);
+  });
+
+  it("holds the new key to the router before a run under way is handed it, before anything else could bind it", async () => {
+    const h = rotationHarness({ bindingCheckOnly: true });
+    const answer = (await executeConnectRouter(CALL, CTX, h.deps)) as Record<string, unknown>;
+
+    expect(answer).toMatchObject({ status: "ok", rotated: true });
+    expect(h.refused).toEqual([]);
   });
 
   it("never puts back an old key the operator had already removed", async () => {
