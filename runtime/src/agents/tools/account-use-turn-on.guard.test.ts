@@ -26,6 +26,24 @@ const WRITERS: Record<string, string> = {
   "src/gateway/server-methods/providers-agent-use.ts": "the operator's RPC: refuses any caller but the operator",
 };
 
+/** A direct write of a switch map, or the key list that reaches one: what the writers above do inside. */
+const WRITES_A_MAP =
+  /\.(arcUse|agentUse|unattendedUse|othersUse)\s*=(?!=)|\bACCOUNT_USE_STORE_KEY(S|_LIST)\b|\b(arcUse|agentUse|unattendedUse|othersUse)\s*:\s*\{\s*\.\.\.|"(arcUse|agentUse|unattendedUse|othersUse)"/;
+
+/** Every file that writes a switch map directly (or names the key list that does), with why it turns nothing on. */
+const MAP_WRITERS: Record<string, string> = {
+  "src/canon/account-use.ts": "defines the store keys; writes nothing",
+  "src/agents/auth-profiles/account-use.ts": "setAccountUse, the one writer of the three use maps",
+  "src/agents/auth-profiles/agent-use.ts": "setAccountAgentUse, the one writer of the agents map",
+  "src/agents/auth-profiles/account-use-refusal.ts": "reads the maps to decide; writes nothing",
+  "src/agents/auth-profiles/adapter-sync.ts":
+    "store plumbing: restores the values it captured before a sync, never new ones",
+  "src/agents/auth-profiles/integrity.ts": "store plumbing: prunes removed accounts and empty maps",
+  "src/agents/auth-profiles/migrate-virtual-accounts.ts":
+    "store plumbing: carries an account's own values to its new id",
+  "src/agents/auth-profiles/store.ts": "store plumbing: load, merge and save carry the maps as they are",
+};
+
 function sourceFiles(): string[] {
   const out = execFileSync("git", ["ls-files", "src", "extensions"], { cwd: RUNTIME, encoding: "utf8" });
   return out
@@ -54,6 +72,11 @@ describe("an agent turns a use switch on only through the operator's card", () =
   it("names every file that writes a switch, with whether it can turn one on", () => {
     const named = sourceFiles().filter((file) => WRITES_A_SWITCH.test(read(file)));
     expect(named.sort()).toEqual(Object.keys(WRITERS).sort());
+  });
+
+  it("names every file that writes a switch map directly, none of them an agent tool or extension", () => {
+    const named = sourceFiles().filter((file) => WRITES_A_MAP.test(read(file)));
+    expect(named.sort()).toEqual(Object.keys(MAP_WRITERS).sort());
   });
 
   it("the operator RPCs refuse any caller but the operator before they write", () => {

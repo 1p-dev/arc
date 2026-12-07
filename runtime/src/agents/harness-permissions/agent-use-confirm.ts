@@ -4,7 +4,8 @@ import { recordConfirmedCall } from "../confirm/record.js";
 import { consumeConfirmToken, issueConfirmToken, type ConfirmBinding, type ConfirmRefusal } from "../confirm/tokens.js";
 
 /**
- * The confirm step an agent takes to set an account's "Let my agents use it" switch (A-1127-11, canon `agent-use.ts`),
+ * The confirm step an agent takes to turn an account's "Let my agents use it" switch OFF (A-1127-11, canon `agent-use.ts`;
+ * turning it on is the operator's yes on a card since 7 Dec 2026),
  * a sibling of the harness settings' (`confirm.ts`, `harness:settings`) in the words and shape every tool's confirm
  * takes (`agents/confirm/call.ts`). Every agent call to set it asks: the first answer is `confirm_required` with a
  * token, and the same call sent again with the token and a reason goes ahead and is recorded (a Confirmed notice in the
@@ -35,13 +36,14 @@ export function harnessAgentUseConfirmRefusal(
     runId: string;
     profileId: string;
     account: string;
-    allowed: boolean;
+    /** Off only: turning the switch on is the operator's yes on a card (`tools/account-use-card.ts`), never a token. */
+    allowed: false;
   },
   now: number = Date.now(),
 ): AgentUseConfirmVerdict {
   const { confirm, profileId, allowed } = params;
   const sessionKey = params.sessionKey.trim();
-  const does = allowed ? "let your agents use" : "stop your agents using";
+  const does = "stop your agents using";
   const binding: ConfirmBinding = {
     kind: HARNESS_AGENT_USE_CONFIRM_KIND,
     sessionKey,

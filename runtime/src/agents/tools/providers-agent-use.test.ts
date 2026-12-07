@@ -6,13 +6,19 @@ import type { AuthProfileStore } from "../auth-profiles/types.js";
 // harness:agent-use confirm step, whose why is recorded with who set it.
 
 const recorded = vi.hoisted(() => ({ calls: [] as Array<Record<string, unknown>>, logs: [] as string[] }));
-vi.mock("../../logging/subsystem.js", () => ({
-  createSubsystemLogger: () => ({
+vi.mock("../../logging/subsystem.js", () => {
+  // The card's import chain reaches modules that take a child logger at load.
+  const logger = {
     info: (line: string) => recorded.logs.push(line),
     warn: vi.fn(),
     debug: vi.fn(),
-  }),
-}));
+    error: vi.fn(),
+    trace: vi.fn(),
+    fatal: vi.fn(),
+    child: () => logger,
+  };
+  return { createSubsystemLogger: () => logger };
+});
 vi.mock("../confirm/record.js", () => ({
   recordConfirmedCall: async (call: Record<string, unknown>) => {
     recorded.calls.push(call);
@@ -128,6 +134,23 @@ describe("providers agent_use", () => {
       { askOperator },
     );
     expect(askOperator).toHaveBeenCalledTimes(1);
+    expect(answer).toMatchObject({ status: "error", error: "operator_declined" });
+    expect(d.write).not.toHaveBeenCalled();
+  });
+
+  it("a no on the card writes nothing, even with a token the old confirm step issued for turning on", async () => {
+    const d = deps();
+    const { issueConfirmToken } = await import("../confirm/tokens.js");
+    const { token } = issueConfirmToken({
+      kind: "harness:agent-use",
+      sessionKey: "agent:main:main",
+      runId: "run-1",
+      parts: { tool: "providers", call: ON },
+      fingerprint: JSON.stringify(["google-antigravity:node-1", true]),
+    } as never);
+    const answer = await executeAgentUse({ ...ON, confirm: token, reason: "I confirm it myself." }, CTX, d as never, {
+      askOperator: async () => false,
+    });
     expect(answer).toMatchObject({ status: "error", error: "operator_declined" });
     expect(d.write).not.toHaveBeenCalled();
   });

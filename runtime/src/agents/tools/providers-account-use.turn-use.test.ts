@@ -5,13 +5,19 @@ import type { AuthProfileStore } from "../auth-profiles/types.js";
 // the same operator card as "Use in Arc" to turn one on, and nothing to turn one off.
 
 const recorded = vi.hoisted(() => ({ calls: [] as Array<Record<string, unknown>>, logs: [] as string[] }));
-vi.mock("../../logging/subsystem.js", () => ({
-  createSubsystemLogger: () => ({
+vi.mock("../../logging/subsystem.js", () => {
+  // The card's import chain reaches modules that take a child logger at load.
+  const logger = {
     info: (line: string) => recorded.logs.push(line),
     warn: vi.fn(),
     debug: vi.fn(),
-  }),
-}));
+    error: vi.fn(),
+    trace: vi.fn(),
+    fatal: vi.fn(),
+    child: () => logger,
+  };
+  return { createSubsystemLogger: () => logger };
+});
 vi.mock("../confirm/record.js", () => ({
   recordConfirmedCall: async (call: Record<string, unknown>) => {
     recorded.calls.push(call);

@@ -6,13 +6,19 @@ import type { AuthProfileStore } from "../auth-profiles/types.js";
 // with its own confirm token. Each change logs evt=account-use-set-by-agent.
 
 const recorded = vi.hoisted(() => ({ calls: [] as Array<Record<string, unknown>>, logs: [] as string[] }));
-vi.mock("../../logging/subsystem.js", () => ({
-  createSubsystemLogger: () => ({
+vi.mock("../../logging/subsystem.js", () => {
+  // The card's import chain reaches modules that take a child logger at load.
+  const logger = {
     info: (line: string) => recorded.logs.push(line),
     warn: vi.fn(),
     debug: vi.fn(),
-  }),
-}));
+    error: vi.fn(),
+    trace: vi.fn(),
+    fatal: vi.fn(),
+    child: () => logger,
+  };
+  return { createSubsystemLogger: () => logger };
+});
 vi.mock("../confirm/record.js", () => ({
   recordConfirmedCall: async (call: Record<string, unknown>) => {
     recorded.calls.push(call);
@@ -163,6 +169,24 @@ describe("providers account_use", () => {
     expect(answer).toMatchObject({ status: "error", error: "operator_declined" });
     expect(d.write).not.toHaveBeenCalled();
     expect(recorded.calls).toEqual([]);
+  });
+
+  it("a no on the card writes nothing, even with a valid token of the old confirm step", async () => {
+    const d = deps();
+    const { issueConfirmToken } = await import("../confirm/tokens.js");
+    const { token } = issueConfirmToken({
+      kind: "account:use",
+      sessionKey: "agent:main:main",
+      runId: "run-1",
+      parts: { tool: "providers", call: { action: "account_use", profileId: "vendor-off:plan", allowed: true } },
+      fingerprint: JSON.stringify(["vendor-off:plan", "arc", true]),
+    } as never);
+    const answer = await executeAccountUse({ ...ON, confirm: token, reason: "I confirm it myself." }, CTX, {
+      ...d,
+      askOperator: async () => false,
+    } as never);
+    expect(answer).toMatchObject({ status: "error", error: "operator_declined" });
+    expect(d.write).not.toHaveBeenCalled();
   });
 
   it("refuses without asking when the call has no chat to ask in", async () => {
