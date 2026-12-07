@@ -145,6 +145,34 @@ describe("classifyCliProxyWireError — live roll 69 regressions", () => {
     expect(getCliProxyConnectionHealth(CONN.connectionProfileId, t21).healthy).toBe(true);
   });
 
+  it("marks a router's 401 to Arc's own key on the hold, and a plain network failure not (T-1206)", () => {
+    const now = 1_765_000_000_000;
+    // The 6 Dec 2026 line: `401 {"error":"Invalid API key"}` from the router itself.
+    const rejected = classifyCliProxyWireError(CONN, VIA_A2, {
+      status: 401,
+      message: '401 {"error":"Invalid API key"}',
+      now,
+    });
+    expect(rejected).toMatchObject({ kind: "connection_unreachable", reason: "router_client_key_rejected" });
+    expect(getCliProxyConnectionHealth(CONN.connectionProfileId, now)).toMatchObject({
+      healthy: false,
+      reason: "connection_unreachable",
+      clientKeyRejected: { status: 401 },
+    });
+    // The local refusal that follows keeps the hold, and what it says, as it was.
+    classifyCliProxyWireError(CONN, VIA_A2, {
+      message: "Router connection cliproxy:default is temporarily unavailable (connection_unreachable).",
+      now: now + 1_000,
+    });
+    expect(getCliProxyConnectionHealth(CONN.connectionProfileId, now + 1_000)).toMatchObject({
+      clientKeyRejected: { status: 401 },
+    });
+
+    clearCliProxyConnectionHealth();
+    classifyCliProxyWireError(CONN, VIA_A2, { networkError: true, message: "connect ECONNREFUSED", now });
+    expect(getCliProxyConnectionHealth(CONN.connectionProfileId, now)).not.toHaveProperty("clientKeyRejected");
+  });
+
   it("does not hold the router on an opaque status-less error with no network failure signal", () => {
     const now = 1_765_000_000_000;
     const result = classifyCliProxyWireError(CONN, VIA_A2, {

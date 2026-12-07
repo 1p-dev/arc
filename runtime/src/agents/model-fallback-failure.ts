@@ -340,7 +340,7 @@ export function formatKeyThatCouldServeSentence(keys: readonly KeyThatCouldServe
 export function presentTerminalModelFailure(
   params: Parameters<typeof presentTerminalModelFailureBase>[0],
 ): TerminalModelFailurePresentation {
-  const presented = presentTerminalModelFailureBase(params);
+  const presented = withRouterKeyRejection(presentTerminalModelFailureBase(params), params.attempts);
   if (!LIMIT_CARD_REASONS.has(presented.reason)) {
     return presented;
   }
@@ -348,6 +348,34 @@ export function presentTerminalModelFailure(
   return sentence
     ? { ...presented, message: `${presented.message} ${sentence}`, why: `${presented.why} ${sentence}` }
     : presented;
+}
+
+/**
+ * A router that refused Arc's own key is a fault to fix, not a limit to wait out (T-1206): on 6 Dec 2026 a router
+ * answered 401 for two accounts while two others were on a usage limit, and the card said "Every configured provider
+ * is rate-limited". When any candidate's router refused the key, the card says the connection needs attention and
+ * names the router first; the rest of its message (a reset to wait for, another provider) still holds for the others.
+ * The reason is unchanged, so nothing that routes on it moves.
+ */
+function withRouterKeyRejection(
+  presented: TerminalModelFailurePresentation,
+  attempts: readonly FallbackAttempt[],
+): TerminalModelFailurePresentation {
+  const routers = Array.from(new Set(attempts.flatMap((attempt) => attempt.keyRejectedBy ?? [])));
+  if (routers.length === 0 || AUTH_REASONS.has(presented.reason)) {
+    return presented;
+  }
+  const names = routers.length === 1 ? routers[0] : `${routers.slice(0, -1).join(", ")} and ${routers.at(-1)}`;
+  const sentence =
+    `${names} rejected Arc's key, so the accounts behind ${routers.length === 1 ? "it" : "them"} fail auth until ` +
+    `the key is fixed under Admin → Accounts.`;
+  return {
+    ...presented,
+    title: "Provider connections need attention",
+    message: `${sentence} ${presented.message}`,
+    why: `${sentence} ${presented.why}`,
+    action: { label: "Review accounts", path: "/admin/accounts" },
+  };
 }
 
 function presentTerminalModelFailureBase(params: {
