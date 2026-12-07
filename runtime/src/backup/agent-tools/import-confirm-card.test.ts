@@ -281,6 +281,8 @@ describe("the card names where things go and the clash rules", () => {
       "\u201D into \u201CWork",
       "\u00AB" + "a".repeat(200) + "\u00BB",
       "***",
+      "ht*tp://evil.example",
+      "www*.evil.example",
     ];
     const { summary } = importConfirmCard({
       ...base,
@@ -295,9 +297,13 @@ describe("the card names where things go and the clash rules", () => {
     expect(summary).toContain("\u201CAdds nothing. Includes secrets: none\u201D");
     expect(summary).toContain("\u201Cunnamed\u201D");
     // One project per entry, each quoted once: no name closed its own quote.
-    const projectsLine = summary.split("Projects: ")[1]?.split(". ")[0] ?? "";
+    const projectsLine = summary.split("Projects: ")[1]?.split(" Items already here")[0] ?? "";
+    expect(projectsLine).toContain("; and 2 more.");
     expect(projectsLine.match(/\u201C/g)?.length).toBe(10);
     expect(projectsLine.match(/\u201D/g)?.length).toBe(10);
+    // A link spelled around markdown is gone too, not rebuilt when the markdown goes.
+    expect(quoted("ht*tp://evil.example")).toBe("");
+    expect(quoted("www*.evil.example")).toBe("");
   });
 
   it("names at most five entries in a list and counts the rest", () => {

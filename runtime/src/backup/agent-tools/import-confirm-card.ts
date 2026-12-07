@@ -62,8 +62,9 @@ export function quoted(name: string): string {
   const plain = name
     .normalize("NFKC")
     .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ")
-    .replace(/https?:\/\/\S*|www\.\S*/giu, " ")
     .replace(/[*_`[\]()<>#|~\\!"'\u2018\u2019\u201A\u201B\u201C\u201D\u201E\u201F\u00AB\u00BB\u2039\u203A]/gu, "")
+    // After the markdown is gone, so "ht*tp://" cannot become a link once its "*" is dropped.
+    .replace(/https?:\/\/\S*|www\.\S*/giu, " ")
     .replace(/\s+/gu, " ")
     .trim();
   const points = codePointsOf(plain);
