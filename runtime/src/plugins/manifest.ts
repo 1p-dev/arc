@@ -113,6 +113,12 @@ export type PluginManifest = {
    */
   providerAgentUse?: Record<string, AgentUseProviderFacts>;
   /**
+   * How each provider's accounts come to be, keyed by provider id. `managed: true` says only the provider's own
+   * service writes its accounts (Player One Trial's come from the plan check alone): every hand-made write naming it
+   * is refused (`isManagedAccountsProvider`, plugins/providers.ts), whatever surface it comes through.
+   */
+  providerAccounts?: Record<string, ProviderAccountsFacts>;
+  /**
    * Cheap router-provider capability flags keyed by provider id (`wireBaseUrls`,
    * `enrichDiscoveredModels`, `probeRouterCapabilities`, `describeUpstreams`) so core skips bundled
    * plugins without router hooks from manifests alone without cold-loading JS.
@@ -280,6 +286,23 @@ function normalizeProviderSignIn(value: unknown): Record<string, ProviderSignInC
   return Object.keys(normalized).length > 0 ? normalized : undefined;
 }
 
+/** What a manifest says about how a provider's accounts come to be. */
+export type ProviderAccountsFacts = { managed?: true };
+
+function normalizeProviderAccounts(value: unknown): Record<string, ProviderAccountsFacts> | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const normalized: Record<string, ProviderAccountsFacts> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    const providerId = key.trim();
+    if (providerId && isRecord(entry) && entry.managed === true) {
+      normalized[providerId] = { managed: true };
+    }
+  }
+  return Object.keys(normalized).length > 0 ? normalized : undefined;
+}
+
 function normalizeProviderAgentUse(value: unknown): Record<string, AgentUseProviderFacts> | undefined {
   if (!isRecord(value)) {
     return undefined;
@@ -434,6 +457,7 @@ function normalizeConnectCardEntry(entry: unknown, fallbackProvider?: string): P
   const deviceVerifyUrl = normalizeHttpsUrl(entry.deviceVerifyUrl);
   const docsUrl = normalizeHttpsUrl(entry.docsUrl);
   const termsUrl = normalizeHttpsUrl(entry.termsUrl);
+  const hiddenFromAdd = entry.hiddenFromAdd === true;
   const quickAdd = entry.quickAdd === true;
   const quickAddOrder =
     typeof entry.quickAddOrder === "number" && Number.isFinite(entry.quickAddOrder) ? entry.quickAddOrder : undefined;
@@ -450,6 +474,7 @@ function normalizeConnectCardEntry(entry: unknown, fallbackProvider?: string): P
     ...(deviceVerifyUrl ? { deviceVerifyUrl } : {}),
     ...(docsUrl ? { docsUrl } : {}),
     ...(termsUrl ? { termsUrl } : {}),
+    ...(hiddenFromAdd ? { hiddenFromAdd } : {}),
   };
 }
 
@@ -602,6 +627,7 @@ export function loadPluginManifest(rootDir: string, rejectHardlinks = true): Plu
   const providerUsage = normalizeProviderUsage(raw.providerUsage);
   const providerSignIn = normalizeProviderSignIn(raw.providerSignIn);
   const providerAgentUse = normalizeProviderAgentUse(raw.providerAgentUse);
+  const providerAccounts = normalizeProviderAccounts(raw.providerAccounts);
   const providerRouter = normalizeProviderRouter(raw.providerRouter);
   const providerAuthChoices = normalizeProviderAuthChoices(raw.providerAuthChoices);
   const singleTargetProvider =
@@ -640,6 +666,7 @@ export function loadPluginManifest(rootDir: string, rejectHardlinks = true): Plu
       ...(providerUsage ? { providerUsage } : {}),
       ...(providerSignIn ? { providerSignIn } : {}),
       ...(providerAgentUse ? { providerAgentUse } : {}),
+      ...(providerAccounts ? { providerAccounts } : {}),
       ...(providerRouter ? { providerRouter } : {}),
       providerAuthChoices,
       ...(connectCards ? { connectCards } : {}),
