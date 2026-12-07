@@ -10,6 +10,7 @@ import { isVirtualAccountCredential } from "../auth-profiles/virtual-account-fie
 import { customApiWire } from "../custom-api-wire.js";
 import { recordVirtualAccountFailureTrace, sanitizeFailureTraceText } from "./outbound-transport-trace.js";
 import { bindRouterCredentialOfProfile, resolveConnectionBaseUrl } from "./router-credential-binding.js";
+import { currentRouterKeyFor, swapRetiredRouterKey } from "./router-key-rotation.js";
 import { readStreamAuthProfileId } from "./served-model-capture.js";
 import {
   getVirtualAccountAdapter,
@@ -519,7 +520,10 @@ export function resolveOutboundTransport(
   }
 
   const parentKey = parentProfile?.type === "api_key" ? parentProfile.key?.trim() : undefined;
-  const clientAuth = options?.clientToken?.trim() || profile.key?.trim() || parentKey; // secret-scan-ok: runtime credential
+  const heldAuth = options?.clientToken?.trim() || profile.key?.trim() || parentKey; // secret-scan-ok: runtime credential
+  // A run that resolved its key before a rotation still holds the retired one: it sends the current key instead, so
+  // the router can drop the old key without a 401 window (router-key-rotation.ts, T-1206).
+  const clientAuth = currentRouterKeyFor(heldAuth, via.connectionProfileId) ?? heldAuth;
   if (!clientAuth) {
     return fail(
       "missing_client_token",
@@ -1032,7 +1036,8 @@ export function createOutboundTransportStreamWrapper(
   return (model, context, options) => {
     const prepared = prepareOutboundStreamCall(model, options as StreamCallOptionsLike | undefined, ctx);
     if (!prepared.handled) {
-      return baseStreamFn(model, context, options);
+      // A call on the router connection itself carries its own key: a retired one is swapped (router-key-rotation.ts).
+      return baseStreamFn(model, context, swapRetiredRouterKey(options));
     }
     try {
       const stream = baseStreamFn(prepared.model, context, prepared.options as Parameters<StreamFn>[2]);
