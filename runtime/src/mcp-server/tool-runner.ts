@@ -2,7 +2,7 @@ import { withSessionPassOnMark } from "../agents/tools/policy/inside-session.js"
 import { readHeldRunTurnUseContext } from "../agents/turn-origin.js";
 import { runInTurnUseScope } from "../agents/turn-use-scope.js";
 import type { ApiKeyCaller } from "../gateway/api-key-caller.js";
-import { unheldKeyTurnContext } from "../gateway/harness-pool/unheld-key-turn-context.js";
+import { unheldKeyTurnContext } from "../gateway/harness-pool/key-turn-context.js";
 import { ErrorCodes } from "../gateway/protocol/schema/error-codes.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { type TurnUseContext, turnUseContext } from "../sessions/turn-use-context.js";

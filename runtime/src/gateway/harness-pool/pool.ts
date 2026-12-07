@@ -50,7 +50,6 @@ import { harnessSessionModelsOfKey } from "../../seat-keys/harness-session-regis
 import type { TurnUseContext } from "../../sessions/turn-use-context.js";
 import type { PoolLimit } from "./answer.js";
 import { type HarnessCaller, resolveHarnessCaller } from "./caller.js";
-import { unheldKeyTurnContext } from "./unheld-key-turn-context.js";
 import { harnessConversationOf, type HarnessRequestView } from "./conversation.js";
 import { unheldKeyTurnContext } from "./key-turn-context.js";
 import { credentialIdentity } from "./credential-identity.js";
@@ -541,6 +540,3 @@ function readHarnessListedAndPool(params: {
     return { unreadable: true };
   }
 }
-
-/** Kept here for the pool's importers; the rule is the leaf's (T-1207). */
-export { unheldKeyTurnContext };
