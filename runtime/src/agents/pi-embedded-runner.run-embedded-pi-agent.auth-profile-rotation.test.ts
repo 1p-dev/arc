@@ -89,22 +89,17 @@ beforeAll(async () => {
   registerLogTransportFn = loaded.logger.registerLogTransport;
   resetLoggerFn = loaded.logger.resetLogger;
   setLoggerOverrideFn = loaded.logger.setLoggerOverride;
-  // The turns load the openai and github-copilot plugins. Through the loader
-  // that is a cold jiti transpile of each extension and the runtime graph behind
-  // it, which took "#498" past 120 s on a gate (T-1207). The loader takes the
-  // modules vitest imports here instead (vitest-source-plugin-load.ts); the
-  // registry is process-wide, so it outlives the harness's module reset.
-  const [{ registerVitestBundledPluginModules }, openaiModule, githubCopilotModule] = await Promise.all([
+  // The turns load the openai plugin. Through the loader that is a cold jiti
+  // transpile of extensions/openai and the runtime graph behind it, which took
+  // "#498" past 120 s on a gate (T-1207). The loader takes the module vitest
+  // imports here instead (vitest-source-plugin-load.ts); the registry is
+  // process-wide, so it outlives the harness's module reset.
+  const [{ registerVitestBundledPluginModules }, openaiModule] = await Promise.all([
     import("../plugins/vitest-source-plugin-load.js"),
     import("../../extensions/openai/index.js"),
-    import("../../extensions/github-copilot/index.js"),
   ]);
   registerVitestBundledPluginModules([
     { source: fileURLToPath(new URL("../../extensions/openai/index.ts", import.meta.url)), module: openaiModule },
-    {
-      source: fileURLToPath(new URL("../../extensions/github-copilot/index.ts", import.meta.url)),
-      module: githubCopilotModule,
-    },
   ]);
 });
 
