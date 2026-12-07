@@ -60,19 +60,23 @@ const SLOW_STATUS_MS = 500;
  * The row's training facts (`training`), from its catalogue file's `account.training`, chosen by the account's kind
  * (Use in Arc plan 02, "Training is chosen by account kind"): an API key reads `apiKey`, a subscription or sign-in
  * `subscription`. A router copy is a row of its upstream provider, so it reads the upstream's entry for its own kind
- * (a Pro/Max copy: `subscription`). A sign-in held on a computer, an included account and a kind the file has no entry
- * for get none, so the window says "Not known": never a guess.
+ * (a Pro/Max copy: `subscription`). Every kind is covered (Mai, 7 Dec 2026 06:53): a sign-in held on a computer
+ * (Antigravity on the PC) is the person's own sign-in, so it reads `subscription`; an included account reads the
+ * entry for the credential it holds, `apiKey` for a key and `subscription` for a sign-in or token. Only a kind the file
+ * has no entry for gets none, so the window says "Not known": never a guess.
  */
 export function trainingOfRow(
   row: OnboardStatus["providers"][number],
   account: ReturnType<typeof curatedProviderAccount>,
 ): OnboardAccountTraining | undefined {
-  if (row.source !== "profile" || row.type === "machine" || !account?.training) {
+  if (row.source !== "profile" || !account?.training) {
     return undefined;
   }
-  const kind =
-    row.accountKind ??
-    (row.type === "api_key" ? "api" : row.type === "oauth" || row.type === "token" ? "subscription" : undefined);
+  const signIn = row.type === "oauth" || row.type === "token" || row.type === "machine";
+  const byHeldType = row.type === "api_key" ? "api" : signIn ? "subscription" : undefined;
+  // An included account's kind says who pays, not which terms apply, and a computer's sign-in is the person's own
+  // subscription: both read the entry for the credential they hold.
+  const kind = row.accountKind === "included" || row.type === "machine" ? byHeldType : (row.accountKind ?? byHeldType);
   const entry =
     kind === "api" ? account.training.apiKey : kind === "subscription" ? account.training.subscription : undefined;
   if (!entry) {

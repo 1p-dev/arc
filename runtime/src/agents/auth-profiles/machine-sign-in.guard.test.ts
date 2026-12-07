@@ -136,7 +136,7 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "src/gateway/routable-keys-notice.ts": { branches: 1, machine: "API key only" },
   "src/gateway/server-methods/onboard.ts": {
     branches: 3,
-    machine: "skipped: a row's training facts are for an account Arc uses, never a sign-in held on a computer",
+    machine: "training facts: a sign-in held on a computer reads its provider's subscription entry",
   },
   "src/gateway/server-methods/provider-health.ts": { branches: 1, machine: "skipped: its row shows its status" },
   "src/gateway/server-methods/providers-minted-binding.ts": {
@@ -272,7 +272,7 @@ const MACHINE_CENSUS: Record<string, { mentions: number; does: string }> = {
   "src/gateway/harness-pool/view-list.ts": { mentions: 3, does: "not addable; its list row's state" },
   "src/gateway/harness-pool/view.ts": { mentions: 2, does: "served only by these; skipped" },
   "src/gateway/server-methods/cooldowns.ts": { mentions: 1, does: "left out of a provider-wide clear" },
-  "src/gateway/server-methods/onboard.ts": { mentions: 1, does: "skipped: no training facts on its row" },
+  "src/gateway/server-methods/onboard.ts": { mentions: 2, does: "training reads its provider's subscription entry" },
   "src/gateway/server-methods/pools.ts": { mentions: 2, does: "filtered out" },
   "src/gateway/server-methods/provider-health.ts": { mentions: 4, does: "skipped" },
   "src/gateway/server-methods/providers-places.ts": { mentions: 1, does: "no Used for rows" },
