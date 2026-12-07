@@ -67,6 +67,7 @@ async function walk(
   model: string,
   run: (provider: string, model: string) => Promise<string>,
   namedProfileId?: string,
+  turnContext: { outside: boolean; unattended: boolean } = { outside: false, unattended: false },
 ) {
   return withStateDirEnv("only-when-picked-", async ({ stateDir }) => {
     const agentDir = path.join(stateDir, "agent");
@@ -82,8 +83,8 @@ async function walk(
       agentDir,
       pickedModel: true,
       ...(namedProfileId ? { namedProfileId } : {}),
-      // Frank's own chat: the refusal names his accounts and where to pick (an outsider is told the reason only, T-1207).
-      turnContext: { outside: false, unattended: false },
+      // Frank's own chat by default: the refusal names his accounts and where to pick (an outsider: the reason only).
+      turnContext,
       run,
     });
   });
@@ -120,6 +121,22 @@ describe("a model pick never falls back to an account that is only when picked (
     expect(failure?.presentation?.message).toContain("only when you pick it");
     expect(`${failure?.presentation?.title} ${failure?.presentation?.message}`).not.toMatch(/reconnect|credentials/i);
     expect(failure?.status).not.toBe(401);
+  });
+
+  // T-1207 Done Gate: the failure card is the reply an outsider's chat gets (agent-runner-execution's final payload).
+  // Theirs is the plain failure: no kept-out key sentence, no /model pick, no account label, no Used for panel.
+  it("an outsider's card is the plain failure; Frank's keeps the key that could answer and where to pick it", async () => {
+    const failed = (turnContext?: { outside: boolean; unattended: boolean }) =>
+      walk(franksStore(), "xai", MODEL, async () => "served", undefined, turnContext).then(
+        () => undefined,
+        (error: unknown) => error as { presentation?: { title: string; message: string } },
+      );
+    const outsiders = await failed({ outside: true, unattended: false });
+    const text = `${outsiders?.presentation?.title} ${outsiders?.presentation?.message}`;
+    expect(outsiders?.presentation).toBeDefined();
+    expect(text).not.toMatch(/\/model|xAI \(|API key|Used for|Admin|could answer now|pick/);
+    const franks = await failed();
+    expect(franks?.presentation?.message).toMatch(/could answer now.*\/model .*Used for panel/s);
   });
 
   it("the same words for a refusal by Other people's use (Dev check step 08)", () => {

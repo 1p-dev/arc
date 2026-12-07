@@ -101,6 +101,7 @@ import { type ChatRowJudge, readChatRowJudge } from "./routing/chat-row-routabil
 import { turnedOffRefusal } from "./routing/kind-resolver.js";
 import { isTurnedOffForKind } from "./routing/kind-sources.js";
 import { isHardPoolFenceId } from "./routing/pools-store.js";
+import { effectiveTurnUseContext } from "./turn-use-scope.js";
 import {
   getPrimedCapabilities,
   getPrimedContextWindow,
@@ -2348,7 +2349,11 @@ export async function runWithModelFallback<T>(params: {
     fallbackConfigured: hasFallbackCandidates || notRoutableCandidates.length > 0,
     requestedRef: `${params.provider}/${params.model}`,
     priorTrace: [...priorTrace, ...deferredTraceRows()],
-    keysThatCouldServe: resolveKeysThatCouldServe({ store: authStore, attempts }),
+    // Keys kept out of automatic use name the operator's accounts, a /model pick and the Used for panel: the operator's
+    // to act on. An outsider's turn (or an unknown one) gets the plain failure only (T-1207 Done Gate).
+    ...(effectiveTurnUseContext(params.turnContext).outside
+      ? {}
+      : { keysThatCouldServe: resolveKeysThatCouldServe({ store: authStore, attempts }) }),
     // A provider passed over as not routable is named by the key sentence, not offered as "outside the chain".
     availableProviderIds: resolveAvailableProvidersOutsideChain({
       authStore,
