@@ -133,7 +133,7 @@ describe("settingPlaceOf", () => {
     });
     expect(settingPlaceOf("1p.json talk.provider")).toEqual({ label: "Voice & Audio setting", href: "/admin/routing/other/voice" });
     expect(settingPlaceOf("1p.json agents.defaults.memorySearch.model")).toEqual({
-      label: "Embeddings model",
+      label: "Memory search model",
       href: "/admin/routing/other/embeddings",
     });
   });
