@@ -1117,26 +1117,18 @@ describe("an agent's import of a full backup", () => {
     expect(planned.plan.counts.create).toBe(1);
   });
 
-  it("keeps the instance part out when a chosen item names it as a dependency", async () => {
+  it("refuses a plan that pulls a hand-made instance entity in as a chosen item's dependency", async () => {
+    // The planner keeps only `instance:instance` out of a selection's dependencies;
+    // any other instance entity arrives as an ordinary one. The check after the plan stops it.
     const id = await previewed({ inUse: true, instanceId: "x", taskDeps: ["instance:x"] });
-    const planned = planFor(id, { select: ["scheduledTask:task-1"] });
-    expect(planned.plan.counts.create).toBe(1);
-  });
-
-  it("refuses a plan that would still apply an instance entity the choices did not leave out", async () => {
-    const id = await previewed({ inUse: true });
-    // The diff the choices are read from loses the instance entity; the plan, read
-    // from the staged archive, still holds it. The check after the plan stops it.
-    const rec = getImport(id)!;
-    const diff = (JSON.parse(rec.diffJson!) as Array<{ type: string }>).filter((entity) => entity.type !== "instance");
-    updateImportStatus(id, "previewed", { diffJson: JSON.stringify(diff) });
     let refusal: unknown;
     try {
-      planFor(id);
+      planFor(id, { select: ["scheduledTask:task-1"] });
     } catch (error) {
       refusal = error;
     }
     expect(refusal).toBeInstanceOf(AgentImportRefusal);
+    expect(getImport(id)?.status).toBe("previewed");
   });
 
   it("gives every refusal a remedy naming a tool, never a page, a path or a link", () => {
@@ -1165,7 +1157,7 @@ describe("an agent's import of a full backup", () => {
     expect(remedyFor(Object.assign(new Error("the restore is blocked: too_new"), { code: "too_new" }))).toContain(
       "too_new",
     );
-    expect(remedyFor(new Error("import_not_previewed"))).toMatch(/not previewed/);
+    expect(remedyFor(new Error("import_not_previewed"))).toMatch(/preview has not finished/);
     // A discarded or applied import is not told to wait for a preview.
     const cancelled = Object.assign(new Error("import not previewed: cancelled"), { code: "not_previewed" });
     expect(remedyFor(cancelled)).toMatch(/cancelled/);
@@ -1174,7 +1166,8 @@ describe("an agent's import of a full backup", () => {
 });
 
 describe("discarding an import", () => {
-  const cancelTool = () => createImportCancelTool({ agentId: "main", sessionKey: "agent:main:main", platformVersion: "test" });
+  const cancelTool = () =>
+    createImportCancelTool({ agentId: "main", sessionKey: "agent:main:main", platformVersion: "test" });
   const runCancel = async (importId: string) =>
     (await cancelTool().execute("call-1", { importId })).details as Record<string, unknown>;
 
