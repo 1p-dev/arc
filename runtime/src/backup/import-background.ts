@@ -488,7 +488,11 @@ export function planImportV7(importId: string, resolutionV7: ImportResolutionV7)
 export function planImportV7WithOperations(
   importId: string,
   resolutionV7: ImportResolutionV7,
-): { response: ImportPlanResponse; operations: Array<{ sourceKey: string; operation: string }> } {
+): {
+  response: ImportPlanResponse;
+  operations: Array<{ sourceKey: string; operation: string }>;
+  projects: Array<{ sourceProjectId: string; targetProjectId: string; create: boolean }>;
+} {
   const rec = requirePreviewed(importId);
   const preview = requirePreviewSummary(rec);
   const diff = diffOf(rec);
@@ -517,7 +521,12 @@ export function planImportV7WithOperations(
     sourceKey: entity.sourceKey,
     operation: entity.operation,
   }));
-  return { response, operations };
+  const projects = (plan?.projects ?? []).map((project) => ({
+    sourceProjectId: project.sourceProjectId,
+    targetProjectId: project.targetProjectId,
+    create: project.create,
+  }));
+  return { response, operations, projects };
 }
 
 // ---------------------------------------------------------------------------

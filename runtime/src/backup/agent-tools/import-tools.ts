@@ -60,6 +60,8 @@ function resolutionInput(params: Record<string, unknown>): AgentResolutionInput 
     except: texts(params, "except"),
     projectIdMap: idMap(params, "projectIdMap"),
     entityIdMap: idMap(params, "entityIdMap"),
+    projectNames: idMap(params, "projectNames"),
+    collisionsByType: idMap(params, "collisionsByType"),
   };
 }
 
@@ -76,6 +78,8 @@ export function remedyFor(cause: unknown): string {
         ? "not_previewed"
         : "";
   switch (code) {
+    case "invalid_choice":
+      return "Fix the choice the message names (projectNames, collisionsByType or a map) and call import_plan again.";
     case "instance_not_applied":
       return "Call import_plan again without naming the instance part in select or the id maps; everything else in the backup merges.";
     case "not_previewed": {
@@ -112,6 +116,18 @@ const RESOLUTION_PROPERTIES = {
     type: "string",
     enum: ["skip", "overwrite"],
     description: "What to do with an item already here. Defaults to skip. A chat is never overwritten.",
+  },
+  collisionsByType: {
+    type: "object",
+    additionalProperties: { type: "string", enum: ["skip", "overwrite"] },
+    description:
+      "A kind of item (memorySystem, workspace, agent, skill, ...) to its own rule for one already here, over collisions. Chats are always kept.",
+  },
+  projectNames: {
+    type: "object",
+    additionalProperties: { type: "string" },
+    description:
+      "A source project id to the name of the new project it becomes here. Not for one put into an existing project with projectIdMap.",
   },
   select: { type: "array", items: { type: "string" }, description: "Only these items, as <type>:<id>." },
   except: { type: "array", items: { type: "string" }, description: "Everything but these items, as <type>:<id>." },
@@ -259,7 +275,8 @@ export function createImportPlanTool(): AnyAgentTool {
           byKind: planned.kinds,
           includesSecrets: planned.includesSecrets, // secret-scan-ok: a flag name, not a credential
           mappedToLiveAgents: planned.autoMapped,
-          next: "Call import_apply with the same choices.",
+          organisation: planned.organisation,
+          next: "Agree where things go with the operator, then call import_apply with the same choices; its card shows them.",
         });
       } catch (cause) {
         return errorResult({
@@ -328,6 +345,7 @@ export function createImportApplyTool(ctx: ImportToolContext): AnyAgentTool {
         kinds: planned.kinds,
         untouched: plan.counts.keep + plan.counts.skip,
         includesSecrets: planned.includesSecrets, // secret-scan-ok: a flag name, not a credential
+        organisation: planned.organisation,
       });
       const confirmation = text(params, "confirmation");
       if (!confirmation) {

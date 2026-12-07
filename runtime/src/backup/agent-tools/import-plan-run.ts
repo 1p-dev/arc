@@ -27,8 +27,10 @@ import {
 import { planImportV7WithOperations, startApply } from "../import-background.js";
 import { importStagingDir, isImportEncrypted, readMasterManifest } from "../import-staging.js";
 import type { EntityDiff } from "../import-types.js";
+import { isMasterManifestV2 } from "../manifest.js";
 import { getImport } from "../registry.js";
-import { countsByKind, type KindCounts } from "./import-confirm-card.js";
+import { getProject, listProjects } from "../../projects/store.js";
+import { countsByKind, quoted, type ImportOrganisation, type KindCounts } from "./import-confirm-card.js";
 
 export type AgentResolutionInput = {
   collisions?: "skip" | "overwrite";
@@ -36,6 +38,10 @@ export type AgentResolutionInput = {
   except?: string[];
   projectIdMap?: Record<string, string>;
   entityIdMap?: Record<string, string>;
+  /** A source project to the name of the new project it becomes here. */
+  projectNames?: Record<string, string>;
+  /** A kind of item to its own rule for one already here. */
+  collisionsByType?: Record<string, string>;
 };
 
 export type AgentPlan = {
@@ -45,15 +51,116 @@ export type AgentPlan = {
   includesSecrets: boolean;
   /** The dependencies mapped to live agents for the caller. */
   autoMapped: Record<string, string>;
+  /** Where the items go and the clash rules, as the confirm card names them. */
+  organisation: ImportOrganisation;
 };
 
-/** Why an agent's import was refused before any plan: the `instance` part asked for. */
+/** Why an agent's import was refused before any plan: the `instance` part asked for, or a choice that cannot be made. */
 export class AgentImportRefusal extends Error {
-  readonly code = "instance_not_applied";
-  constructor(message: string) {
+  readonly code: "instance_not_applied" | "invalid_choice";
+  constructor(message: string, code: "instance_not_applied" | "invalid_choice" = "instance_not_applied") {
     super(message);
     this.name = "AgentImportRefusal";
+    this.code = code;
   }
+}
+
+/** The longest name a new project may be given, in characters. */
+export const MAX_NEW_PROJECT_NAME = 80;
+
+function diffOfImport(importId: string): EntityDiff[] {
+  const diffJson = getImport(importId)?.diffJson;
+  return diffJson ? (JSON.parse(diffJson) as EntityDiff[]) : [];
+}
+
+/** The backup's projects, by source id, with their names. */
+function archiveProjects(importId: string): Map<string, string> {
+  const master = readMasterManifest(importStagingDir(importId));
+  const projects = master && isMasterManifestV2(master) ? master.projects : [];
+  return new Map(projects.map((project) => [project.sourceId, project.name]));
+}
+
+function refuse(message: string): never {
+  throw new AgentImportRefusal(message, "invalid_choice");
+}
+
+/**
+ * The new projects' names, checked: each names a project the backup holds that
+ * is not put into one here, is printable and short, shows as something on the
+ * card, and clashes with no project here and no other new name.
+ */
+function checkedProjectNames(
+  names: Record<string, string>,
+  projects: ReadonlyMap<string, string>,
+  projectIdMap: Record<string, string>,
+): Record<string, string> {
+  const live = new Set(listProjects().map((project) => project.name.toLowerCase()));
+  const taken = new Set<string>();
+  const checked: Record<string, string> = {};
+  for (const [sourceProjectId, raw] of Object.entries(names)) {
+    if (!projects.has(sourceProjectId)) {
+      refuse(`projectNames names ${quoted(sourceProjectId) || "a project"}, which the backup does not hold.`);
+    }
+    if (sourceProjectId in projectIdMap) {
+      refuse(`projectNames and projectIdMap both name ${quoted(sourceProjectId)}: it goes into a project here or becomes a new one, not both.`);
+    }
+    const name = typeof raw === "string" ? raw.trim() : "";
+    if (!name || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name) || [...name].length > MAX_NEW_PROJECT_NAME || !quoted(name)) {
+      refuse(
+        `The new name for ${quoted(sourceProjectId)} must be 1 to ${MAX_NEW_PROJECT_NAME} printable characters on one line, with letters or numbers.`,
+      );
+    }
+    const key = name.toLowerCase();
+    if (live.has(key)) {
+      refuse(`A project named ${quoted(name)} is already here: choose another name, or put it into that project with projectIdMap.`);
+    }
+    if (taken.has(key)) {
+      refuse(`Two new projects would both be named ${quoted(name)}.`);
+    }
+    taken.add(key);
+    checked[sourceProjectId] = name;
+  }
+  return checked;
+}
+
+/**
+ * Each kind's own clash rule, checked against the kinds the backup holds and
+ * expanded to one exception per item of that kind. A chat is never replaced
+ * (D-fa2eef18), and the instance part has no rule.
+ */
+function checkedCollisionsByType(
+  rules: Record<string, string>,
+  diff: readonly EntityDiff[],
+): { byKind: Record<string, "skip" | "overwrite">; exceptions: Record<string, "skip" | "overwrite"> } {
+  const kinds = new Map(diff.map((entity) => [entity.type.toLowerCase(), entity.type as string]));
+  const byKind: Record<string, "skip" | "overwrite"> = {};
+  for (const [rawKind, rule] of Object.entries(rules)) {
+    const asked = rawKind.trim().toLowerCase();
+    if (asked === INSTANCE_ENTITY_TYPE) {
+      throw new AgentImportRefusal(INSTANCE_REFUSAL);
+    }
+    if (rule !== "skip" && rule !== "overwrite") {
+      refuse(`The rule for ${quoted(rawKind)} must be skip or overwrite.`);
+    }
+    if (asked === "chat" && rule === "overwrite") {
+      refuse("A chat already here is never replaced: leave chats at skip.");
+    }
+    const kind = kinds.get(asked);
+    if (!kind) {
+      refuse(`The backup holds no items of the kind ${quoted(rawKind)}.`);
+    }
+    byKind[kind] = rule;
+  }
+  const exceptions: Record<string, "skip" | "overwrite"> = {};
+  for (const entity of diff) {
+    // Every chat is kept, whatever the default rule: the applier refuses to
+    // replace one, which would fail the whole apply after the operator's yes.
+    const rule = entity.type === "chat" ? "skip" : byKind[entity.type];
+    if (rule) {
+      exceptions[`${entity.type}:${entity.id}`] = rule;
+    }
+  }
+  return { byKind, exceptions };
 }
 
 export const INSTANCE_REFUSAL =
@@ -76,8 +183,7 @@ function isInstanceKey(key: string): boolean {
 
 /** The archive's `instance` entities, as `<type>:<id>`, from the previewed diff. */
 function instanceKeysOf(importId: string): string[] {
-  const diffJson = getImport(importId)?.diffJson;
-  const diff = diffJson ? (JSON.parse(diffJson) as EntityDiff[]) : [];
+  const diff = diffOfImport(importId);
   return diff.filter((entity) => isInstanceKey(entity.type)).map((entity) => `${entity.type}:${entity.id}`);
 }
 
@@ -138,7 +244,15 @@ export function secretsRefusal(facts: { includesSecrets: boolean; encrypted: boo
  */
 export function planWithLiveDependencies(importId: string, input: AgentResolutionInput): AgentPlan {
   const mergeOnly = agentAppliesInstance(importId) ? null : { instanceKeys: instanceKeysOf(importId) };
-  const merge = (choices: AgentResolutionInput): ImportResolutionV7 => resolutionFrom(choices, mergeOnly);
+  const diff = diffOfImport(importId);
+  const projects = archiveProjects(importId);
+  const projectNames = checkedProjectNames(input.projectNames ?? {}, projects, input.projectIdMap ?? {});
+  const clash = checkedCollisionsByType(input.collisionsByType ?? {}, diff);
+  const merge = (choices: AgentResolutionInput): ImportResolutionV7 => ({
+    ...resolutionFrom(choices, mergeOnly),
+    ...(Object.keys(projectNames).length > 0 ? { projectCreateNames: projectNames } : {}),
+    ...(Object.keys(clash.exceptions).length > 0 ? { collisionExceptions: clash.exceptions } : {}),
+  });
   let resolution = merge(input);
   let planned = planImportV7WithOperations(importId, resolution);
   const autoMapped: Record<string, string> = {};
@@ -174,6 +288,37 @@ export function planWithLiveDependencies(importId: string, input: AgentResolutio
     kinds: countsByKind(planned.operations),
     includesSecrets,
     autoMapped,
+    organisation: organisationOf({ planned, resolution, diff, projects, byKind: clash.byKind }),
+  };
+}
+
+const NAMED_WHEN_REPLACED: ReadonlySet<string> = new Set(["memorySystem", "workspace"]);
+
+/** Where the plan puts things and what it does on a clash, read from the plan itself. */
+export function organisationOf(params: {
+  planned: ReturnType<typeof planImportV7WithOperations>;
+  resolution: ImportResolutionV7;
+  diff: readonly EntityDiff[];
+  projects: ReadonlyMap<string, string>;
+  byKind: Record<string, "skip" | "overwrite">;
+}): ImportOrganisation {
+  const { planned, resolution, diff, projects } = params;
+  const nameOf = new Map(diff.map((entity) => [`${entity.type}:${entity.id}`, entity.name]));
+  const plannedKinds = new Set(planned.operations.map((entity) => entity.sourceKey.slice(0, entity.sourceKey.indexOf(":"))));
+  return {
+    projects: planned.projects.map((project) => {
+      const from = projects.get(project.sourceProjectId) ?? project.sourceProjectId;
+      return project.create
+        ? { from, to: resolution.projectCreateNames?.[project.sourceProjectId] ?? from, isNew: true }
+        : { from, to: getProject(project.targetProjectId)?.name ?? project.targetProjectId, isNew: false };
+    }),
+    clash: { byDefault: resolution.defaultCollision, byKind: params.byKind },
+    replaced: planned.operations
+      .filter((entity) => entity.operation === "overwrite")
+      .map((entity) => ({ kind: entity.sourceKey.slice(0, entity.sourceKey.indexOf(":")), key: entity.sourceKey }))
+      .filter((entity) => NAMED_WHEN_REPLACED.has(entity.kind))
+      .map((entity) => ({ kind: entity.kind, name: nameOf.get(entity.key) ?? entity.key })),
+    kindsLeftOut: [...new Set(diff.map((entity) => entity.type as string))].filter((kind) => !plannedKinds.has(kind)),
   };
 }
 

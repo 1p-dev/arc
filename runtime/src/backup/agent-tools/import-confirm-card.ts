@@ -24,6 +24,18 @@ const IMPORT_CONFIRM_LABEL = "Import";
 /** Per kind of item (`chat`, `agent`, `skill`, ...): how many the plan adds and replaces. */
 export type KindCounts = Record<string, { create: number; overwrite: number }>;
 
+/** Where the incoming items go and what happens on a clash: the choices the one yes covers. */
+export type ImportOrganisation = {
+  /** Each planned project: its name in the backup, and the project here it lands in, or the new one it becomes. */
+  projects: Array<{ from: string; to: string; isNew: boolean }>;
+  /** The rule for an item already here, and any rule of its own a kind has. */
+  clash: { byDefault: "skip" | "overwrite"; byKind: Record<string, "skip" | "overwrite"> };
+  /** Memory Spaces and workspaces the plan replaces, by their name in the backup. */
+  replaced: Array<{ kind: string; name: string }>;
+  /** Kinds the backup holds that the plan brings none of. */
+  kindsLeftOut: string[];
+};
+
 export type ImportConfirmFacts = {
   importId: string;
   planDigest: string;
@@ -31,7 +43,80 @@ export type ImportConfirmFacts = {
   /** Items the plan leaves as they are (already here, or not selected). */
   untouched: number;
   includesSecrets: boolean;
+  organisation?: ImportOrganisation;
 };
+
+/** The most entries a card names in one list; the rest are counted. */
+export const CARD_LIST_LIMIT = 5;
+/** The longest name a card shows, in characters, before it is cut with an ellipsis. */
+const CARD_NAME_LIMIT = 40;
+
+/**
+ * A name someone else chose (the backup's, another chat's, the agent's), made
+ * safe to show inside the card's markdown: no control, format or bidi
+ * characters, no markdown or link syntax, no quotes of its own to close the
+ * card's, whitespace collapsed and its length capped. Empty when nothing
+ * printable is left.
+ */
+export function quoted(name: string): string {
+  const plain = name
+    .normalize("NFKC")
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ")
+    .replace(/https?:\/\/\S*|www\.\S*/giu, " ")
+    .replace(/[*_`[\]()<>#|~\\!"'\u2018\u2019\u201A\u201B\u201C\u201D\u201E\u201F\u00AB\u00BB\u2039\u203A]/gu, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+  return [...plain].length > CARD_NAME_LIMIT ? `${[...plain].slice(0, CARD_NAME_LIMIT - 1).join("").trimEnd()}…` : plain;
+}
+
+function q(name: string): string {
+  return `\u201C${quoted(name) || "unnamed"}\u201D`;
+}
+
+/** A list of at most CARD_LIST_LIMIT entries, the rest counted. */
+function capped(entries: readonly string[]): string {
+  const shown = entries.slice(0, CARD_LIST_LIMIT);
+  const more = entries.length - shown.length;
+  return more > 0 ? `${shown.join("; ")}; and ${more} more` : shown.join("; ");
+}
+
+function kindPlural(kind: string): string {
+  return (KIND_NAMES[kind] ?? [kind, kind])[1];
+}
+
+function ruleWords(rule: "skip" | "overwrite"): string {
+  return rule === "overwrite" ? "replaced" : "kept";
+}
+
+/** The card's lines on where things go and what happens on a clash, in a fixed order. */
+function organisationLines(organisation: ImportOrganisation): string[] {
+  const lines: string[] = [];
+  if (organisation.projects.length > 0) {
+    const entries = organisation.projects.map((project) =>
+      project.isNew ? `${q(project.from)} as a new project ${q(project.to)}` : `${q(project.from)} into ${q(project.to)}`,
+    );
+    lines.push(`Projects: ${capped(entries)}.`);
+  }
+  const { byDefault, byKind } = organisation.clash;
+  const exceptions = Object.keys(byKind)
+    .toSorted()
+    .filter((kind) => kind !== "chat")
+    .map((kind) => `${kindPlural(kind)} ${ruleWords(byKind[kind])}`);
+  lines.push(
+    `Items already here: ${ruleWords(byDefault)}${exceptions.length > 0 ? `, except ${capped(exceptions)}` : ""}; chats already here are always kept.`,
+  );
+  if (organisation.replaced.length > 0) {
+    const entries = organisation.replaced.map((item) => `${(KIND_NAMES[item.kind] ?? [item.kind])[0]} ${q(item.name)}`);
+    lines.push(`Replaced with the backup's: ${capped(entries)}.`);
+  }
+  if (organisation.kindsLeftOut.length > 0) {
+    const leftOut = organisation.kindsLeftOut
+      .toSorted()
+      .map((kind) => (kind === "instance" ? "the backup's own instance settings" : kindPlural(kind)));
+    lines.push(`Left out: ${capped(leftOut)}.`);
+  }
+  return lines;
+}
 
 export type ImportConfirmCard = {
   title: string;
@@ -90,6 +175,8 @@ export function importConfirmCard(facts: ImportConfirmFacts): ImportConfirmCard 
     added ? `Adds **${added}**.` : "Adds nothing.",
     ...(replaced ? [`Replaces **${replaced}** already here.`] : []),
     ...(facts.untouched > 0 ? [`Leaves ${facts.untouched} item${facts.untouched === 1 ? "" : "s"} as they are.`] : []),
+    ...(facts.organisation ? organisationLines(facts.organisation) : []),
+    // Last, so no list above can push it out of sight.
     ...(facts.includesSecrets
       ? ["**Includes secrets**: connected accounts, keys and vault items are written too."]
       : []),

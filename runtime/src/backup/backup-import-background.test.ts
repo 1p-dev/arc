@@ -19,9 +19,14 @@ import {
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../player-one-db/orchestration-store.js";
-import { DEFAULT_PROJECT_ID } from "../projects/types.js";
+import { DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME } from "../projects/types.js";
 import { VERSION } from "../version.js";
-import { AgentImportRefusal, applyPlanned, planWithLiveDependencies } from "./agent-tools/import-plan-run.js";
+import {
+  AgentImportRefusal,
+  applyPlanned,
+  organisationOf,
+  planWithLiveDependencies,
+} from "./agent-tools/import-plan-run.js";
 import { createImportCancelTool, remedyFor } from "./agent-tools/import-tools.js";
 import { runAppliedStagingSweep } from "./applied-staging-sweep.js";
 import { listAudit } from "./audit.js";
@@ -102,6 +107,8 @@ interface ArchiveOptions {
   withInstance?: boolean;
   /** The `instance` entity's id in the manifest; a hand-made archive may use any. */
   instanceId?: string;
+  /** The archive's projects, by source id and name. */
+  projects?: Array<{ sourceId: string; name: string }>;
   tamperLogo?: boolean;
   /** The scheduled task's dependencies in the manifest. */
   taskDeps?: string[];
@@ -216,7 +223,7 @@ async function stageArchive(importId: string, options: ArchiveOptions = {}): Pro
     selection: {},
     flags: { includeDependencies: true, includeWorkspaceFiles: false, includeSecrets: false },
     scope: { kind: "allProjects" },
-    projects: [],
+    projects: (options.projects ?? []).map((project) => ({ ...project, description: null, isDefault: false })),
     memberships: [],
     foldSourceConnections: [],
     globalLinks: [],
@@ -1128,6 +1135,7 @@ describe("an agent's import of a full backup", () => {
   it("gives every refusal a remedy naming a tool, never a page, a path or a link", () => {
     const codes = [
       "instance_not_applied",
+      "invalid_choice",
       "not_previewed",
       "not_found",
       "busy",
@@ -1156,6 +1164,106 @@ describe("an agent's import of a full backup", () => {
     const cancelled = Object.assign(new Error("import not previewed: cancelled"), { code: "not_previewed" });
     expect(remedyFor(cancelled)).toMatch(/cancelled/);
     expect(remedyFor(cancelled)).not.toMatch(/preview has not finished/);
+  });
+});
+
+describe("an agent organises an import on arrival", () => {
+  const refusalOf = (run: () => unknown): AgentImportRefusal | undefined => {
+    try {
+      run();
+    } catch (error) {
+      return error instanceof AgentImportRefusal ? error : undefined;
+    }
+    return undefined;
+  };
+
+  it("takes a rule per kind over the default, and keeps every chat", async () => {
+    const id = await previewed({ inUse: true });
+    const planned = planWithLiveDependencies(id, { collisions: "skip", collisionsByType: { " ScheduledTask": "overwrite" } });
+    expect(planned.resolution.collisionExceptions).toEqual({ "scheduledTask:task-1": "overwrite" });
+    expect(planned.organisation.clash).toEqual({ byDefault: "skip", byKind: { scheduledTask: "overwrite" } });
+  });
+
+  it("refuses a rule that would replace a chat, names the instance part or a kind the backup lacks", async () => {
+    const id = await previewed({ inUse: true });
+    for (const kind of ["chat", " Chat", "CHAT"]) {
+      // The fixture holds no chat, yet the rule is refused before the kind is looked up.
+      expect(refusalOf(() => planWithLiveDependencies(id, { collisionsByType: { [kind]: "overwrite" } }))?.code, kind).toBe(
+        "invalid_choice",
+      );
+    }
+    expect(refusalOf(() => planWithLiveDependencies(id, { collisionsByType: { Instance: "skip" } }))?.code).toBe(
+      "instance_not_applied",
+    );
+    expect(refusalOf(() => planWithLiveDependencies(id, { collisionsByType: { widget: "skip" } }))?.code).toBe(
+      "invalid_choice",
+    );
+    expect(refusalOf(() => planWithLiveDependencies(id, { collisionsByType: { scheduledTask: "replace" } }))?.code).toBe(
+      "invalid_choice",
+    );
+  });
+
+  it("names a new project only for one the backup holds, with a printable name no project here or new one has", async () => {
+    const id = await previewed({
+      inUse: true,
+      projects: [
+        { sourceId: "p1", name: "Old work" },
+        { sourceId: "p2", name: "Side" },
+      ],
+    });
+    const refused = (projectNames: Record<string, string>, projectIdMap?: Record<string, string>) =>
+      refusalOf(() => planWithLiveDependencies(id, { projectNames, ...(projectIdMap ? { projectIdMap } : {}) }))?.code;
+    expect(refused({ nope: "Work" })).toBe("invalid_choice");
+    expect(refused({ p1: "Work" }, { p1: DEFAULT_PROJECT_ID })).toBe("invalid_choice");
+    for (const name of ["", "  ", "Two\nlines", "bidi\u202Ename", "***", "x".repeat(81)]) {
+      expect(refused({ p1: name }), JSON.stringify(name)).toBe("invalid_choice");
+    }
+    expect(refused({ p1: DEFAULT_PROJECT_NAME.toUpperCase() })).toBe("invalid_choice");
+    expect(refused({ p1: "Same", p2: "same" })).toBe("invalid_choice");
+    const planned = planWithLiveDependencies(id, { projectNames: { p1: "  Work from host.example.com " } });
+    expect(planned.resolution.projectCreateNames).toEqual({ p1: "Work from host.example.com" });
+  });
+
+  it("gives a new digest for any changed choice, so a card answered on the old plan is refused at apply", async () => {
+    const id = await previewed({ inUse: true, projects: [{ sourceId: "p1", name: "Old work" }] });
+    const digests = [
+      planWithLiveDependencies(id, {}),
+      planWithLiveDependencies(id, { collisionsByType: { scheduledTask: "overwrite" } }),
+      planWithLiveDependencies(id, { projectNames: { p1: "New name" } }),
+      planWithLiveDependencies(id, { collisions: "overwrite" }),
+    ].map((planned) => planned.plan.planDigest);
+    expect(new Set(digests).size).toBe(4);
+  });
+
+  it("reads where projects go from the plan's outcome, a match by name included", () => {
+    const organisation = organisationOf({
+      planned: {
+        response: {} as never,
+        operations: [{ sourceKey: "chat:c1", operation: "create" }],
+        projects: [
+          { sourceProjectId: "p1", targetProjectId: DEFAULT_PROJECT_ID, create: false },
+          { sourceProjectId: "p2", targetProjectId: "p2", create: true },
+          { sourceProjectId: "p3", targetProjectId: "p3", create: true },
+        ],
+      },
+      resolution: { ...everything, projectCreateNames: { p3: "Chosen" } },
+      diff: [
+        { type: "chat", id: "c1", name: "Chat", action: "new" },
+        { type: "instance", id: "instance", name: "This instance", action: "new" },
+      ] as Parameters<typeof organisationOf>[0]["diff"],
+      projects: new Map([
+        ["p1", "Default project"],
+        ["p2", "Side"],
+        ["p3", "Third"],
+      ]),
+      byKind: {},
+    });
+    expect(organisation.projects).toEqual([
+      { from: "Default project", to: DEFAULT_PROJECT_NAME, isNew: false },
+      { from: "Side", to: "Side", isNew: true },
+      { from: "Third", to: "Chosen", isNew: true },
+    ]);
+    expect(organisation.kindsLeftOut).toEqual(["instance"]);
   });
 });
 

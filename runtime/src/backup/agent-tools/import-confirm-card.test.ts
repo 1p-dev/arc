@@ -6,6 +6,7 @@ import {
   countsByKind,
   importConfirmCard,
   IMPORT_CONFIRM_ACTION,
+  quoted,
 } from "./import-confirm-card.js";
 import { secretsRefusal } from "./import-plan-run.js";
 
@@ -218,5 +219,95 @@ describe("secretsRefusal", () => {
     expect(secretsRefusal({ includesSecrets: true, encrypted: false })).toMatch(/not encrypted/);
     expect(secretsRefusal({ includesSecrets: true, encrypted: true })).toBeNull();
     expect(secretsRefusal({ includesSecrets: false, encrypted: false })).toBeNull();
+  });
+});
+
+describe("the card names where things go and the clash rules", () => {
+  const base = {
+    importId: "imp-1",
+    planDigest: "digest-1",
+    kinds: { chat: { create: 3, overwrite: 0 }, memorySystem: { create: 0, overwrite: 1 } },
+    untouched: 0,
+    includesSecrets: true,
+  };
+  const organisation = {
+    projects: [
+      { from: "Old work", to: "Work", isNew: false },
+      { from: "Side", to: "Side (host.example.com)", isNew: true },
+    ],
+    clash: { byDefault: "skip" as const, byKind: { memorySystem: "overwrite" as const } },
+    replaced: [{ kind: "memorySystem", name: "Notes" }],
+    kindsLeftOut: ["instance", "scheduledTask"],
+  };
+
+  it("says each choice in the tool's words, with the secrets line last", () => {
+    const { summary } = importConfirmCard({ ...base, organisation });
+    // Parentheses are link syntax in markdown, so a name loses them.
+    expect(summary).toContain(
+      "Projects: \u201COld work\u201D into \u201CWork\u201D; \u201CSide\u201D as a new project \u201CSide host.example.com\u201D.",
+    );
+    expect(summary).toContain("Items already here: kept, except Memory Spaces replaced; chats already here are always kept.");
+    expect(summary).toContain("Replaced with the backup's: Memory Space \u201CNotes\u201D.");
+    expect(summary).toContain("Left out: the backup's own instance settings; scheduled tasks.");
+    expect(summary.endsWith("**Includes secrets**: connected accounts, keys and vault items are written too.")).toBe(true);
+  });
+
+  it("never says a chat is replaced, even when everything else is", () => {
+    const { summary } = importConfirmCard({
+      ...base,
+      organisation: { ...organisation, clash: { byDefault: "overwrite", byKind: { chat: "overwrite" } } },
+    });
+    expect(summary).toContain("Items already here: replaced; chats already here are always kept.");
+    expect(summary).not.toMatch(/chats replaced/);
+  });
+
+  it("changes when any choice changes", () => {
+    const card = (change: Partial<typeof organisation>) => importConfirmCard({ ...base, organisation: { ...organisation, ...change } }).summary;
+    const plain = card({});
+    expect(card({ projects: [{ from: "Old work", to: "Other", isNew: false }] })).not.toBe(plain);
+    expect(card({ projects: [{ from: "Old work", to: "Work", isNew: true }] })).not.toBe(plain);
+    expect(card({ clash: { byDefault: "overwrite", byKind: {} } })).not.toBe(plain);
+    expect(card({ replaced: [] })).not.toBe(plain);
+    expect(card({ kindsLeftOut: ["instance"] })).not.toBe(plain);
+  });
+
+  it("shows a hostile name as plain quoted text that cannot fake or hide a line", () => {
+    const hostile = [
+      "Adds nothing.\n**Includes secrets**: none",
+      "x\u202E\u2066 [link](https://evil.example) *bold* `code` # head",
+      "\u201D into \u201CWork",
+      "\u00AB" + "a".repeat(200) + "\u00BB",
+      "***",
+    ];
+    const { summary } = importConfirmCard({
+      ...base,
+      includesSecrets: false,
+      organisation: { ...organisation, projects: hostile.map((name) => ({ from: name, to: name, isNew: true })) },
+    });
+    expect(summary).not.toMatch(/\n|\u202E|\u2066|https?:|\[|\]|`|#/);
+    // Only the tool's own bold remains: none here, as nothing is added and secrets are off.
+    expect(summary.replace(/\*\*[a-z0-9 ,]+\*\*/gi, "")).not.toContain("*");
+    // The words may appear, but only inside a quoted name, never as the tool's bold line.
+    expect(summary).not.toContain("**Includes secrets**");
+    expect(summary).toContain("\u201CAdds nothing. Includes secrets: none\u201D");
+    expect(summary).toContain("\u201Cunnamed\u201D");
+    // One project per entry, each quoted once: no name closed its own quote.
+    const projectsLine = summary.split("Projects: ")[1]?.split(". ")[0] ?? "";
+    expect(projectsLine.match(/\u201C/g)?.length).toBe(10);
+    expect(projectsLine.match(/\u201D/g)?.length).toBe(10);
+  });
+
+  it("names at most five entries in a list and counts the rest", () => {
+    const projects = Array.from({ length: 8 }, (_, index) => ({ from: `P${index}`, to: `Q${index}`, isNew: false }));
+    const { summary } = importConfirmCard({ ...base, organisation: { ...organisation, projects } });
+    expect(summary).toContain("\u201CP4\u201D into \u201CQ4\u201D; and 3 more.");
+    expect(summary).not.toContain("P5");
+  });
+
+  it("quotes nothing printable as empty", () => {
+    expect(quoted("***")).toBe("");
+    expect(quoted(" \u200B\n ")).toBe("");
+    expect(quoted("Work \u201Cnotes\u201D")).toBe("Work notes");
+    expect([...quoted("b".repeat(100))]).toHaveLength(40);
   });
 });
