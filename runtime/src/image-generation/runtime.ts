@@ -3,9 +3,11 @@ import { describeFailoverError, isFailoverError } from "../agents/failover-error
 import type { FallbackAttempt } from "../agents/model-fallback.types.js";
 import { modelKey } from "../agents/model-key.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
-import { describeConnectionUnavailable } from "../agents/providers/provider-access-message.js";
+import { describeAccessRefusal, describeConnectionUnavailable } from "../agents/providers/provider-access-message.js";
 import {
+  accountUseRefusalOfReason,
   isProviderSwitchedOff,
+  providerAccessStatus,
   type ProviderAccessReason,
   resolveProviderAccess,
   rowUse,
@@ -73,7 +75,7 @@ async function resolveAdapterConnection(params: {
     accessDeps(params.authStore),
   );
   if (!access.ok) {
-    return { ok: false, error: describeConnectionUnavailable(access.provider, access.reason) };
+    return { ok: false, error: describeAccessRefusal(access) };
   }
   if ((access.wireModelId || access.fetch) && !params.provider.supportsVirtualTransport) {
     return { ok: false, error: describeConnectionUnavailable(access.provider, "unavailable") };
@@ -335,6 +337,18 @@ export function resolveImageGenerationSelectionPlan(params: {
   return { candidates, excluded, pinned: false, connectedProviders, keptOut: describeKeptOut(order) };
 }
 
+/**
+ * The sentence for a provider the list passed over: for one whose accounts this turn may not use (T-1207), the seam's
+ * own, which names the account and its switch; else the reason's.
+ */
+function passedOverSentence(provider: string, reason: ProviderAccessReason): string {
+  if (accountUseRefusalOfReason(reason) === undefined) {
+    return describeConnectionUnavailable(provider, reason);
+  }
+  const status = providerAccessStatus({ provider, kind: "image-generation" });
+  return status.ok ? describeConnectionUnavailable(provider, reason) : describeAccessRefusal(status);
+}
+
 /** What the lists passed over, for the message that says nothing can serve: the seam's own words for a provider, then the model rows. */
 function describeKeptOut(order: KindOrder): string[] {
   const sentences: string[] = [];
@@ -343,7 +357,7 @@ function describeKeptOut(order: KindOrder): string[] {
     if (entry.drop === "provider_unavailable") {
       if (!providers.has(entry.row.provider)) {
         providers.add(entry.row.provider);
-        sentences.push(describeConnectionUnavailable(entry.row.provider, entry.detail as ProviderAccessReason));
+        sentences.push(passedOverSentence(entry.row.provider, entry.detail as ProviderAccessReason));
       }
     } else {
       sentences.push(`${entry.row.key}: ${describeKindDrop(entry)}.`);

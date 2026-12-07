@@ -81,7 +81,7 @@ export {
   type ResolveOutboundTransportOptions,
   type ResolvedVirtualTransport,
 } from "../agents/providers/outbound-transport.js";
-export { describeConnectionUnavailable } from "../agents/providers/provider-access-message.js";
+export { describeAccessRefusal, describeConnectionUnavailable } from "../agents/providers/provider-access-message.js";
 export { deriveCodexAccountId } from "../agents/codex-account-id.js";
 export { formatApiKeyPreview, normalizeApiKeyInput, validateApiKeyInput } from "../plugins/provider-auth-input.js";
 export {

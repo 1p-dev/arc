@@ -1,4 +1,4 @@
-import { describeConnectionUnavailable } from "../agents/providers/provider-access-message.js";
+import { describeAccessRefusal } from "../agents/providers/provider-access-message.js";
 import { resolveProviderAccess } from "../agents/providers/provider-access.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { MediaUnderstandingModelConfig } from "../config/types.tools.js";
@@ -76,7 +76,7 @@ export async function resolveMediaConnection(params: {
   }
   throw new MediaUnderstandingSkipError(
     "no-connection",
-    describeConnectionUnavailable(access.provider, access.reason),
+    describeAccessRefusal(access),
     access.reason,
   );
 }
