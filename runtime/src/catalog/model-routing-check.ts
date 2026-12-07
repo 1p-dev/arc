@@ -72,7 +72,7 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { AMAZON_BEDROCK_PROVIDER_ID } from "../agents/amazon-bedrock-region.js";
 import { resolvePlayerOneConfigPath } from "../canon/paths.js";
-import { isPlayerOneAiModel } from "../canon/player-one-plans.js";
+import { isPlayerOneAiModel, playerOneLegacyTrialModelRef } from "../canon/player-one-plans.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
 import {
   curatedRowIdForSpelling,
@@ -107,7 +107,12 @@ function providerInfo(provider: string): ProviderInfo | undefined {
  * moved. Player One Provider's own rows are never hidden by a plan any more (D-1207, two extensions).
  */
 function heldByPlayerOnePlan(provider: string, id: string): boolean {
-  return isPlayerOneAiModel(provider, id.trim().toLowerCase());
+  // A pin still spelled the way it was before the trial had its own provider names the trial too, and is kept.
+  const ref = playerOneLegacyTrialModelRef(provider.trim(), id.trim().toLowerCase()) ?? {
+    provider,
+    model: id.trim().toLowerCase(),
+  };
+  return isPlayerOneAiModel(ref.provider, ref.model);
 }
 
 type ReplacementDecision =

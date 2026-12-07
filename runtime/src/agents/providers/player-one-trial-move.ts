@@ -288,11 +288,16 @@ export async function runPlayerOneTrialMove(overrides?: Partial<PlayerOneTrialMo
   }
   let pending: string[] = [];
   let renamed: Record<string, string> = {};
-  await d.updateStore((store) => {
+  const saved = await d.updateStore((store) => {
     renamed = renameTrialPlanAccounts(store, planTiers);
     pending = pendingTrialMoves(store);
     return Object.keys(renamed).length > 0;
   });
+  if (!saved) {
+    // Nothing was written (the store is unreadable or locked out): no grant is revoked, and the next run starts over.
+    log.warn("evt=trial_move_deferred reason=store-unwritable");
+    return [];
+  }
   for (const [oldId, newId] of Object.entries(renamed)) {
     log.info(`evt=trial_move_account from=${oldId} to=${newId} step=rename`);
   }

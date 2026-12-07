@@ -5,19 +5,25 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
 import { billingPhraseOfRow, phraseCanBill } from "../canon/billing-phrase.js";
-import { PLAYER_ONE_PLAN_PROFILE_MARKER, PLAYER_ONE_PLAN_PROVIDER_ID } from "../canon/player-one-plans.js";
+import {
+  PLAYER_ONE_PLAN_PROFILE_MARKER,
+  PLAYER_ONE_PROVIDER_ID,
+  PLAYER_ONE_TRIAL_PROVIDER_ID,
+} from "../canon/player-one-plans.js";
 import { accountServesOnPlan, applyAccountPlanCost } from "./account-plan-cost.js";
 import { accountKindForCredential, accountPlanZeroesCost } from "./account-plan-predicate.js";
 import type { AuthProfileStore } from "./auth-profiles.js";
 
-const P1 = PLAYER_ONE_PLAN_PROVIDER_ID;
-const PLAN_PROFILE = `${P1}:plan-trial`;
+// T-1207 two extensions: the trial plan account is Player One Trial's; the operator's own key stays Player One Provider's.
+const TRIAL = PLAYER_ONE_TRIAL_PROVIDER_ID;
+const P1 = PLAYER_ONE_PROVIDER_ID;
+const PLAN_PROFILE = `${TRIAL}:plan-trial`;
 const OPERATOR_PROFILE = `${P1}:default`;
 
 /** A plan account's credential as the plan check writes it (`player-one-plans.ts` planCredential). */
 const planCredential = {
   type: "api_key" as const,
-  provider: P1,
+  provider: TRIAL,
   keyRef: { source: "vault" as const, provider: "player-one", id: "item-1" },
   metadata: {
     vaultCutover: "player-one-vault-v1",
@@ -38,12 +44,12 @@ const store = {
   profiles: { [PLAN_PROFILE]: planCredential, [OPERATOR_PROFILE]: operatorKey },
 } as unknown as AuthProfileStore;
 
-function pricedModel(): Model<Api> {
+function pricedModel(provider: string = TRIAL): Model<Api> {
   return {
     id: "player-one-ai",
     name: "Player One AI",
     api: "anthropic-messages",
-    provider: P1,
+    provider,
     baseUrl: "https://providers.1p.dev",
     reasoning: true,
     input: ["text"],
@@ -55,7 +61,7 @@ function pricedModel(): Model<Api> {
 
 describe("a Player One AI plan account bills as Included", () => {
   it("is an Included account whose uses can never add to a bill", () => {
-    const kind = accountKindForCredential(P1, planCredential);
+    const kind = accountKindForCredential(TRIAL, planCredential);
     expect(kind).toBe("included");
     const phrase = billingPhraseOfRow({ accountKind: kind });
     expect(phrase).toBe("included");
@@ -63,8 +69,8 @@ describe("a Player One AI plan account bills as Included", () => {
   });
 
   it("costs nothing per token: the turn it serves is priced at zero and the run records it as on the plan", () => {
-    expect(accountPlanZeroesCost(P1, planCredential)).toBe(true);
-    expect(accountServesOnPlan(P1, { profileId: PLAN_PROFILE }, { store })).toBe(true);
+    expect(accountPlanZeroesCost(TRIAL, planCredential)).toBe(true);
+    expect(accountServesOnPlan(TRIAL, { profileId: PLAN_PROFILE }, { store })).toBe(true);
     expect(applyAccountPlanCost(pricedModel(), { profileId: PLAN_PROFILE }, { store }).cost).toEqual({
       input: 0,
       output: 0,
@@ -78,7 +84,7 @@ describe("only the plan account: never a base URL, a router or a marker on anoth
   it("keeps an operator's own Player One Provider key paying per use, priced as listed", () => {
     expect(accountKindForCredential(P1, operatorKey)).toBe("api");
     expect(accountPlanZeroesCost(P1, operatorKey)).toBe(false);
-    expect(applyAccountPlanCost(pricedModel(), { profileId: OPERATOR_PROFILE }, { store }).cost.input).toBe(1);
+    expect(applyAccountPlanCost(pricedModel(P1), { profileId: OPERATOR_PROFILE }, { store }).cost.input).toBe(1);
   });
 
   it("keeps a customer's router key paying per use, even one carrying the plan's marker", () => {
@@ -90,7 +96,7 @@ describe("only the plan account: never a base URL, a router or a marker on anoth
   it("takes no credential with a malformed plan id or another marker for a plan's", () => {
     const badId = { ...planCredential, metadata: { ...planCredential.metadata, playerOnePlanId: "../x" } };
     const otherMarker = { ...planCredential, metadata: { ...planCredential.metadata, vaultManaged: "x" } };
-    expect(accountKindForCredential(P1, badId)).toBe("api");
-    expect(accountKindForCredential(P1, otherMarker)).toBe("api");
+    expect(accountKindForCredential(TRIAL, badId)).toBe("api");
+    expect(accountKindForCredential(TRIAL, otherMarker)).toBe("api");
   });
 });

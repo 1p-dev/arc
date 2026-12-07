@@ -134,9 +134,11 @@ describe("customers' view unchanged when no operator pack is installed", () => {
     resetAllCaches();
     const cfg: PlayerOneConfig = { plugins: { enabled: true } };
 
-    // Dynamic usage providers match the exact 12 built-in bundled usage providers.
-    expect(resolveUsageProvidersFromManifests({ config: cfg })).toEqual([...usageProviders].toSorted());
-    expect(listUsageProviders({ config: cfg })).toEqual([...usageProviders].toSorted());
+    // Dynamic usage providers match the exact 12 built-in seed usage providers plus the bundled Player One Trial
+    // (D-1207), which the seed list does not carry.
+    const bundledUsageProviders = [...new Set([...usageProviders, "player-one-trial"])].toSorted();
+    expect(resolveUsageProvidersFromManifests({ config: cfg })).toEqual(bundledUsageProviders);
+    expect(listUsageProviders({ config: cfg })).toEqual(bundledUsageProviders);
     expect(resolveUsageProviderId("anthropic", { config: cfg })).toBe("anthropic");
     expect(resolveUsageProviderId("unknown-provider", { config: cfg })).toBeUndefined();
 
