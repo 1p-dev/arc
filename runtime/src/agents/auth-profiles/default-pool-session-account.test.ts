@@ -49,7 +49,13 @@ beforeEach(() => {
     accountOrder: ["openai:b"],
     strategy: { kind: "inherit" },
   });
-  writeAccountPool({ id: "g1", name: "G1", isDefault: false, accountOrder: ["anthropic:g1-only"], strategy: { kind: "inherit" } });
+  writeAccountPool({
+    id: "g1",
+    name: "G1",
+    isDefault: false,
+    accountOrder: ["anthropic:g1-only"],
+    strategy: { kind: "inherit" },
+  });
 });
 
 afterEach(() => {
@@ -118,7 +124,11 @@ describe("a reconnect onto a new id keeps the old row's pools (review P1-1 wirin
     const result = await settleOAuthConnect({
       provider: "anthropic",
       originProfileId: "anthropic:g1-only",
-      stored: { profileId: "anthropic:new-row", created: true, store: { version: 1, profiles: {} } as AuthProfileStore },
+      stored: {
+        profileId: "anthropic:new-row",
+        created: true,
+        store: { version: 1, profiles: {} } as AuthProfileStore,
+      },
       expiresAt: Date.now() + 60_000,
       log: { info: () => {}, warn: () => {} } as never,
     });
