@@ -1,4 +1,3 @@
-import { OUTSIDE_ANY_TURN, runOutsideAnyTurn } from "../turn-use-scope.js";
 import { isPlayerOnePlanAccount } from "../../canon/player-one-plans.js";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import type { ModelDefinitionConfig } from "../../config/types.models.js";
@@ -12,6 +11,7 @@ import {
   discoverOpenAICompatibleLocalModels,
   type ProviderDiscoveryFailure,
 } from "../models-config.providers.discovery.js";
+import { OUTSIDE_ANY_TURN, runOutsideAnyTurn } from "../turn-use-scope.js";
 import { normalizeCliProxyBaseUrl } from "./cliproxy-wire.js";
 import {
   clearDiscoveredModelMetadata,

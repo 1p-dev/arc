@@ -1,4 +1,3 @@
-import { runOutsideAnyTurn } from "../../agents/turn-use-scope.js";
 import { accountKindForCredential } from "../../agents/account-plan-predicate.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import {
@@ -22,6 +21,7 @@ import type { KindSources } from "../../agents/routing/kind-sources.js";
 import { routingStoreRevision } from "../../agents/routing/store.js";
 import { pdfReadingKindOrder } from "../../agents/tools/pdf-kind.js";
 import { resolveProviderWebSearchPluginConfig } from "../../agents/tools/web-search-provider-config.js";
+import { runOutsideAnyTurn } from "../../agents/turn-use-scope.js";
 import { accountKindOf, type AccountKind } from "../../canon/account-kind.js";
 import type { BillingPhrase } from "../../canon/billing-phrase.js";
 import { PLAYER_ONE_VOICE_DISPLAY_NAME, isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
@@ -166,7 +166,11 @@ export type PurposeUnusableReason =
   /** Connected, but none of its accounts can serve right now (cooling down or failed). */
   | "unavailable"
   /** Connected only by a sign-in, and this use needs an API key on the same provider (the provider access seam's answer). */
-  | "needs-api-key";
+  | "needs-api-key"
+  /** Every account that could serve is off for other people's use, and the turn came from outside (T-1207). */
+  | "not-for-others"
+  /** Every account that could serve is off for unattended work, and nobody is watching the turn (T-1207). */
+  | "not-for-unattended";
 
 /**
  * The instance's saved choice for a purpose on one provider, as the runtime
