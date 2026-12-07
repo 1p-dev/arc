@@ -292,6 +292,66 @@ describe("T-1207: composer picker (ModelRow + ModelPickerPanel) shows serving ac
     expect(onPick).not.toHaveBeenCalled();
   });
 
+  it("harness chat suppresses Arc servedBy account line and does not drop billing on Arc servingRefusal", () => {
+    const plainFacts = modelRowFacts(PLAIN_SIGNIN, {
+      effectiveModel: null,
+      activeModel: null,
+      routingModel: null,
+      currentRow: null,
+      now: NOW,
+      harness: true,
+    });
+    expect(plainFacts.servedBy).toBeNull();
+    expect(plainFacts.harness).toBe(true);
+
+    const { container: plainContainer, unmount } = render(
+      <ModelRow
+        model={PLAIN_SIGNIN}
+        facts={plainFacts}
+        accountKind="subscription"
+        expanded
+        onToggleExpanded={() => {}}
+        highlighted={false}
+        onPick={() => {}}
+        onApply={() => {}}
+        onMoreDetails={() => {}}
+        tabStop
+        onFocusItem={() => {}}
+      />,
+    );
+    expect(plainContainer.querySelector("[data-served-by]")).toBeNull();
+    expect(plainContainer.textContent).not.toContain("Claude (Max)");
+    unmount();
+
+    const refusedFacts = modelRowFacts(REFUSED_FRANK_CASE, {
+      effectiveModel: null,
+      activeModel: null,
+      routingModel: null,
+      currentRow: null,
+      now: NOW,
+      harness: true,
+    });
+    expect(refusedFacts.disabled).toBe(false);
+    expect(refusedFacts.servingRefusal).toBeNull();
+    const { container: refusedContainer } = render(
+      <ModelRow
+        model={REFUSED_FRANK_CASE}
+        facts={refusedFacts}
+        accountKind="api"
+        expanded={false}
+        onToggleExpanded={() => {}}
+        highlighted={false}
+        onPick={() => {}}
+        onApply={() => {}}
+        onMoreDetails={() => {}}
+        tabStop
+        onFocusItem={() => {}}
+      />,
+    );
+    expect(refusedContainer.querySelector("[data-serving-refusal]")).toBeNull();
+    expect(refusedContainer.textContent).toContain("Pay per use");
+  });
+
   it("shows empty all-off-in-Arc state in ModelPickerPanel", () => {
     mocks.models = ALL_OFF_IN_ARC;
     render(

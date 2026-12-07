@@ -1,7 +1,11 @@
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { accountUseRefusal } from "../../agents/auth-profiles/account-use-refusal.js";
-import { resolveAuthProfileOrderForUse } from "../../agents/auth-profiles/order.js";
-import { billingPhraseOfStoredProfile } from "../../agents/auth-profiles/routability.js";
+import { isProfileUnavailableForModel, resolveAuthProfileOrderForUse } from "../../agents/auth-profiles/order.js";
+import {
+  billingPhraseOfStoredProfile,
+  onlyWhenPickedRefusal,
+  type OnlyWhenPickedRefusal,
+} from "../../agents/auth-profiles/routability.js";
 import {
   routerConnectionsOffInArc,
   routerRowsServedByAccounts,
@@ -134,6 +138,24 @@ function servingAccountLabel(store: AuthProfileStore, profileId: string): string
   }).subject;
 }
 
+function formatServingRefusal(store: AuthProfileStore, refusal: OnlyWhenPickedRefusal): WireModelServingRefusal {
+  const placedId = refusal.placed[0];
+  const keptOutId = refusal.keptOut[0];
+  const placedLabel = placedId ? servingAccountLabel(store, placedId) : undefined;
+  const keptOutLabel = keptOutId ? servingAccountLabel(store, keptOutId) : undefined;
+  const why =
+    placedId && accountUseRefusal(store, placedId)
+      ? `${placedLabel ?? "Your default account"} is switched off in Arc.`
+      : `${placedLabel ?? "Your default account"} can't serve this right now.`;
+  const message = `${why} ${keptOutLabel ?? "The remaining account"} is used for chat only when you pick it.`;
+  return {
+    code: "only_when_picked",
+    message,
+    ...(placedLabel ? { placedLabel } : {}),
+    ...(keptOutLabel ? { keptOutLabel } : {}),
+  };
+}
+
 /**
  * Which account will answer `(provider, modelId)` in a chat using `poolId`, asked of the exact same #1049 order and
  * partition (`resolveAuthProfileOrderForUse` + `partitionRoutableProfiles` + `onlyWhenPickedRefusal`) that chat turns
@@ -151,10 +173,11 @@ function resolveChatServingAccount(params: {
   if (!params.verdictEnabled || !params.store) {
     return {};
   }
+  const store = params.store;
   try {
     const accountOrder = resolveAuthProfileOrderForUse({
       cfg: params.cfg,
-      store: params.store,
+      store,
       provider: params.provider,
       modelId: params.modelId,
       routableFor: "chat",
@@ -162,33 +185,40 @@ function resolveChatServingAccount(params: {
       now: params.now,
     });
     if (accountOrder.order.length === 0 && accountOrder.onlyWhenPicked) {
-      const placedId = accountOrder.onlyWhenPicked.placed[0];
-      const keptOutId = accountOrder.onlyWhenPicked.keptOut[0];
-      const placedLabel = placedId ? servingAccountLabel(params.store, placedId) : undefined;
-      const keptOutLabel = keptOutId ? servingAccountLabel(params.store, keptOutId) : undefined;
-      const why =
-        placedId && accountUseRefusal(params.store, placedId)
-          ? `${placedLabel ?? "Your default account"} is switched off in Arc.`
-          : `${placedLabel ?? "Your default account"} can't serve this right now.`;
-      const message = `${why} ${keptOutLabel ?? "The remaining account"} is used for chat only when you pick it.`;
-      return {
-        servingRefusal: {
-          code: "only_when_picked",
-          message,
-          ...(placedLabel ? { placedLabel } : {}),
-          ...(keptOutLabel ? { keptOutLabel } : {}),
-        },
-      };
+      return { servingRefusal: formatServingRefusal(store, accountOrder.onlyWhenPicked) };
     }
-    const profileId = accountOrder.order[0];
-    if (!profileId || !params.store.profiles?.[profileId]) {
+    const hasAvailable = accountOrder.order.some(
+      (id) => !isProfileUnavailableForModel(store, id, params.modelId, params.now),
+    );
+    if (!hasAvailable) {
+      // Every placed/routable account is currently unavailable (operator-disabled or cooling). Ask the #1049 decider
+      // against the remaining usable kept-out accounts so the picker refuses fallback rather than showing an
+      // unavailable account as live or silently falling back to an only-when-picked key.
+      const usableKeptOut = accountOrder.keptOut
+        .map((entry) => entry.profileId)
+        .filter((id) => !isProfileUnavailableForModel(store, id, params.modelId, params.now));
+      if (usableKeptOut.length > 0) {
+        const refusal = onlyWhenPickedRefusal({
+          store,
+          provider: params.provider,
+          kind: "chat",
+          modelId: params.modelId,
+          keptOut: usableKeptOut,
+        });
+        if (refusal) {
+          return { servingRefusal: formatServingRefusal(store, refusal) };
+        }
+      }
+    }
+    const profileId = accountOrder.order.find((id) => !store.operatorDisabled?.[id] && Boolean(store.profiles?.[id]));
+    if (!profileId) {
       return {};
     }
     return {
       servedBy: {
         profileId,
-        label: servingAccountLabel(params.store, profileId),
-        billing: billingPhraseOfStoredProfile(params.store, profileId, params.modelId),
+        label: servingAccountLabel(store, profileId),
+        billing: billingPhraseOfStoredProfile(store, profileId, params.modelId),
       },
     };
   } catch {

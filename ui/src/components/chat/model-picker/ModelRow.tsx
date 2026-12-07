@@ -79,7 +79,7 @@ export function ModelRow({
   muted?: boolean;
 }) {
   const detailsId = useId();
-  const chips = capabilityChips(model, accountKind, { routerPicks, hideUpstream });
+  const chips = capabilityChips(model, accountKind, { routerPicks, hideUpstream, harness: facts.harness });
   const compactCta = facts.tooSmall && !!onCompact;
   const unusable = facts.disabled;
   const notRoutable = modelNotRoutablePresentation(model);
@@ -278,6 +278,7 @@ export function ModelRow({
           name={facts.name}
           model={model}
           accountKind={accountKind}
+          harness={facts.harness}
           onMoreDetails={onMoreDetails}
         />
       )}
@@ -297,15 +298,17 @@ function ModelDetails({
   name,
   model,
   accountKind,
+  harness,
   onMoreDetails,
 }: {
   id: string;
   name: string;
   model: ModelChoice;
   accountKind: AccountKind | undefined;
+  harness: boolean;
   onMoreDetails: () => void;
 }) {
-  const lines = modelDetailLines(model, accountKind);
+  const lines = modelDetailLines(model, accountKind, undefined, { harness });
   const docs = modelDocsLink(model);
   return (
     <div

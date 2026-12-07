@@ -300,6 +300,96 @@ describe("T-1207: models.list and models.get name the serving account from the #
     expect(listed.servedBy?.label).not.toContain("5eed0002");
   });
 
+  it("refuses fallback when placed sign-in is disabled or cooling beside an only-when-picked key", async () => {
+    upsertProvider({ id: "xai", type: "xai", enabled: true, discovery: false }, "operator");
+    const baseStore: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "xai:default": {
+          type: "oauth",
+          provider: "xai",
+          access: "tok-sub", // secret-scan-ok
+          refresh: "ref-sub", // secret-scan-ok
+          expires: Date.now() + HOUR,
+          email: "me@example.com",
+        },
+        "xai:api-key": {
+          type: "api_key",
+          provider: "xai",
+          key: "xai-pay-per-use-key", // secret-scan-ok
+        },
+      },
+      accountPlace: {
+        "xai:default": "automatically",
+        "xai:api-key": "only-when-picked",
+      },
+      usageStats: {},
+    };
+
+    // Case 1: operator-disabled placed sign-in beside an only-when-picked key.
+    saveAuthProfileStore(
+      {
+        ...baseStore,
+        operatorDisabled: {
+          "xai:default": { disabledAt: AT, by: "operator" },
+        },
+      },
+      tempDir,
+    );
+    clearModelsListCacheForTests();
+    const [disabledRow] = await listModels(GROK_CATALOG);
+    expect(disabledRow.servedBy).toBeUndefined();
+    expect(disabledRow.servingRefusal).toEqual({
+      code: "only_when_picked",
+      message: "xAI (me@example.com) can't serve this right now. xAI (API key) is used for chat only when you pick it.",
+      placedLabel: "xAI (me@example.com)",
+      keptOutLabel: "xAI (API key)",
+    });
+    expect(disabledRow.verdict?.pickable).toBe(false);
+    expect(disabledRow.verdict?.automatic).toBe(false);
+
+    // Case 2: cooling placed sign-in beside an only-when-picked key.
+    saveAuthProfileStore(
+      {
+        ...baseStore,
+        usageStats: {
+          "xai:default": { cooldownUntil: Date.now() + HOUR },
+        },
+      },
+      tempDir,
+    );
+    clearModelsListCacheForTests();
+    const [coolingRow] = await listModels(GROK_CATALOG);
+    expect(coolingRow.servedBy).toBeUndefined();
+    expect(coolingRow.servingRefusal).toEqual({
+      code: "only_when_picked",
+      message: "xAI (me@example.com) can't serve this right now. xAI (API key) is used for chat only when you pick it.",
+      placedLabel: "xAI (me@example.com)",
+      keptOutLabel: "xAI (API key)",
+    });
+    expect(coolingRow.verdict?.pickable).toBe(false);
+
+    // Case 3: operator-disabled lone sign-in (no kept-out sibling) never emits servedBy for the disabled account.
+    saveAuthProfileStore(
+      {
+        version: 1,
+        profiles: {
+          "xai:default": baseStore.profiles["xai:default"],
+        },
+        operatorDisabled: {
+          "xai:default": { disabledAt: AT, by: "operator" },
+        },
+        usageStats: {},
+      },
+      tempDir,
+    );
+    clearModelsListCacheForTests();
+    const [loneDisabledRow] = await listModels(GROK_CATALOG);
+    expect(loneDisabledRow.servedBy).toBeUndefined();
+    expect(loneDisabledRow.servingRefusal).toBeUndefined();
+    expect(loneDisabledRow.verdict?.pickable).toBe(false);
+  });
+
   it("omits servedBy and servingRefusal when all accounts are off in Arc or the model is switched off", async () => {
     upsertProvider({ id: "xai", type: "xai", enabled: true, discovery: false }, "operator");
     const store: AuthProfileStore = {
