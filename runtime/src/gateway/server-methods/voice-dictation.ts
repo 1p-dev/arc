@@ -6,9 +6,15 @@
  * goes ONLY to the owning `connId` via `context.broadcastToConnIds`.
  */
 
+import { resolveAgentLocalResourcePrincipal } from "../../agents/policy/local-resource-principal.js";
+import { connectionCarriesOwnerAuthority } from "../../agents/session-owner-authority.js";
+import { withSessionPassOnMark } from "../../agents/tools/policy/inside-session.js";
+import { appSenderFields } from "../../apps/permissions/index.js";
 import { loadConfig } from "../../config/config.js";
+import { type TurnUseContext, UNKNOWN_TURN_USE_CONTEXT, turnUseContext } from "../../sessions/turn-use-context.js";
 import {
   cancelDictationSession,
+  DictationAccountUseError,
   pushDictationAudio,
   startDictationSession,
   stopDictationSession,
@@ -20,7 +26,7 @@ import {
   VOICE_DICTATION_EVENT,
 } from "../../voice/dictation/types.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
-import type { GatewayRequestHandlers } from "./types.js";
+import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 
 function readTrimmedString(value: unknown): string | undefined {
   if (typeof value !== "string") {
@@ -28,6 +34,42 @@ function readTrimmedString(value: unknown): string | undefined {
   }
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : undefined;
+}
+
+/**
+ * Resolve the turn's account-use context for `voice.dictation.start` the same way the chat path does:
+ * - Non-owner connections (missing `operator.admin` / owner app authority, or API key callers) are
+ *   judged as outside (`UNKNOWN_TURN_USE_CONTEXT`), enforcing "Other people's use".
+ * - Owner connections targeting a session that cannot pass an inside origin on (group/channel chat,
+ *   contact's chat, hosted chat, or public/sandboxed agent) are also judged as outside via
+ *   `withSessionPassOnMark` -> `turnUseContext`.
+ */
+export function resolveDictationTurnUseContext(params: {
+  client: GatewayRequestHandlerOptions["client"];
+  sessionKey?: string;
+  agentId?: string;
+}): TurnUseContext {
+  const { client, sessionKey, agentId } = params;
+  if (!client || client.internal?.apiKeyCaller) {
+    return UNKNOWN_TURN_USE_CONTEXT;
+  }
+  const scopes = Array.isArray(client.connect?.scopes) ? client.connect.scopes : [];
+  const isOwnerConnection = connectionCarriesOwnerAuthority({
+    scopes,
+    ...appSenderFields(client).ownerConnection,
+  });
+  if (!isOwnerConnection) {
+    return UNKNOWN_TURN_USE_CONTEXT;
+  }
+  const trimmedKey = sessionKey?.trim();
+  if (trimmedKey) {
+    return turnUseContext(withSessionPassOnMark({ origin: "operator", passedOn: true }, trimmedKey));
+  }
+  const trimmedAgent = agentId?.trim();
+  if (trimmedAgent && resolveAgentLocalResourcePrincipal(trimmedAgent) !== "local") {
+    return UNKNOWN_TURN_USE_CONTEXT;
+  }
+  return turnUseContext({ origin: "operator", passedOn: true });
 }
 
 export function createVoiceDictationHandlers(deps: DictationManagerDeps = {}): GatewayRequestHandlers {
@@ -48,6 +90,7 @@ export function createVoiceDictationHandlers(deps: DictationManagerDeps = {}): G
       // trigger paid keyterm add-ons (e.g. ElevenLabs ~20% surcharge) or inject prompts.
       // The typed `DictationContext` seam remains ready in `sessions.ts` & adapters.
 
+      const turnContext = resolveDictationTurnUseContext({ client, sessionKey, agentId });
       try {
         const result = await startDictationSession(
           {
@@ -56,6 +99,7 @@ export function createVoiceDictationHandlers(deps: DictationManagerDeps = {}): G
             sessionKey,
             agentId,
             sampleRate,
+            turnContext,
             emit: (payload) => {
               context.broadcastToConnIds(VOICE_DICTATION_EVENT, payload, new Set([connId]));
             },
@@ -67,10 +111,18 @@ export function createVoiceDictationHandlers(deps: DictationManagerDeps = {}): G
         respond(
           false,
           undefined,
-          errorShape(
-            ErrorCodes.UNAVAILABLE,
-            error instanceof Error ? error.message : "Could not start live dictation.",
-          ),
+          error instanceof DictationAccountUseError
+            ? errorShape(ErrorCodes.UNAVAILABLE, error.message, {
+                details: {
+                  reason: error.reason,
+                  provider: error.provider,
+                  ...(error.profileId ? { profileId: error.profileId } : {}),
+                },
+              })
+            : errorShape(
+                ErrorCodes.UNAVAILABLE,
+                error instanceof Error ? error.message : "Could not start live dictation.",
+              ),
         );
       }
     },
