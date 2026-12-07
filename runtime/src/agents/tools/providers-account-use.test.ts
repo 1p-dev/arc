@@ -174,13 +174,17 @@ describe("providers account_use", () => {
   it("a no on the card writes nothing, even with a valid token of the old confirm step", async () => {
     const d = deps();
     const { issueConfirmToken } = await import("../confirm/tokens.js");
-    const { token } = issueConfirmToken({
-      kind: "account:use",
-      sessionKey: "agent:main:main",
-      runId: "run-1",
-      parts: { tool: "providers", call: { action: "account_use", profileId: "vendor-off:plan", allowed: true } },
-      fingerprint: JSON.stringify(["vendor-off:plan", "arc", true]),
-    } as never);
+    const { callTextOf } = await import("../confirm/call.js");
+    const { token } = issueConfirmToken(
+      {
+        kind: "account:use",
+        sessionKey: "agent:main:main",
+        runId: "run-1",
+        parts: { tool: "providers", call: callTextOf(ON) },
+        fingerprint: JSON.stringify(["vendor-off:plan", "arc", true]),
+      },
+      Date.now(),
+    );
     const answer = await executeAccountUse({ ...ON, confirm: token, reason: "I confirm it myself." }, CTX, {
       ...d,
       askOperator: async () => false,

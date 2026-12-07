@@ -141,13 +141,17 @@ describe("providers agent_use", () => {
   it("a no on the card writes nothing, even with a token the old confirm step issued for turning on", async () => {
     const d = deps();
     const { issueConfirmToken } = await import("../confirm/tokens.js");
-    const { token } = issueConfirmToken({
-      kind: "harness:agent-use",
-      sessionKey: "agent:main:main",
-      runId: "run-1",
-      parts: { tool: "providers", call: ON },
-      fingerprint: JSON.stringify(["google-antigravity:node-1", true]),
-    } as never);
+    const { callTextOf } = await import("../confirm/call.js");
+    const { token } = issueConfirmToken(
+      {
+        kind: "harness:agent-use",
+        sessionKey: "agent:main:main",
+        runId: "run-1",
+        parts: { tool: "providers", call: callTextOf(ON) },
+        fingerprint: JSON.stringify(["google-antigravity:node-1", true]),
+      },
+      Date.now(),
+    );
     const answer = await executeAgentUse({ ...ON, confirm: token, reason: "I confirm it myself." }, CTX, d as never, {
       askOperator: async () => false,
     });
