@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCliProxyVirtualAccountAdapter } from "../../extensions/cliproxy/src/virtual-account-adapter.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../agents/auth-profiles/store.js";
 import { getKnownProvider } from "../agents/providers/known-providers.js";
+import { runInTurnUseScope } from "../agents/turn-use-scope.js";
 import {
   clearVirtualAccountAdaptersForTests,
   registerVirtualAccountAdapter,
@@ -49,8 +50,12 @@ describe("image generation on the provider's connection, with the real seam", ()
   let seen: ImageGenerationRequest[];
   const savedEnv: Record<string, string | undefined> = {};
 
-  function writeAuthStore(profiles: Record<string, unknown>): void {
-    fs.writeFileSync(path.join(agentDir, "auth-profiles.json"), JSON.stringify({ version: 1, profiles }), "utf8");
+  function writeAuthStore(profiles: Record<string, unknown>, extra: Record<string, unknown> = {}): void {
+    fs.writeFileSync(
+      path.join(agentDir, "auth-profiles.json"),
+      JSON.stringify({ version: 1, profiles, ...extra }),
+      "utf8",
+    );
     clearRuntimeAuthProfileStoreSnapshots();
   }
 
@@ -135,6 +140,50 @@ describe("image generation on the provider's connection, with the real seam", ()
       "fal is switched off on the Accounts page",
     );
     expect(seen).toHaveLength(0);
+  });
+
+  // T-1207: the "Work" key's "Other people's use" is off; "Spare" is on.
+  const WORK_KEY = "fixture-fal-work-key"; // secret-scan-ok: inert fixture
+  const SPARE_KEY = "fixture-fal-spare-key"; // secret-scan-ok: inert fixture
+  const WORK_ACCOUNT = { type: "api_key", provider: "fal", key: WORK_KEY, metadata: { displayName: "Studio key" } };
+  const OTHERS_OFF = {
+    othersUse: { "fal:work": { allowed: false, by: "operator", at: "2026-12-07T10:00:00.000Z" } },
+  };
+  const OUTSIDE = { unattended: false, outside: true };
+  const INSIDE = { unattended: false, outside: false };
+
+  it("serves an outsider's turn on the next account that is on, never the one off for others (T-1207)", async () => {
+    writeAuthStore(
+      {
+        "fal:work": WORK_ACCOUNT,
+        "fal:spare": { type: "api_key", provider: "fal", key: SPARE_KEY },
+      },
+      OTHERS_OFF,
+    );
+
+    const result = await runInTurnUseScope(OUTSIDE, () =>
+      generateImage({ cfg: OLD_CONFIG, prompt: "a lighthouse", agentDir }),
+    );
+
+    expect(result.provider).toBe("fal");
+    expect(seen.map((req) => req.connection?.apiKey)).toEqual([SPARE_KEY]);
+  });
+
+  it("refuses an outsider's turn, naming the account and its switch, when no account that is on can serve (T-1207)", async () => {
+    writeAuthStore({ "fal:work": WORK_ACCOUNT }, OTHERS_OFF);
+
+    await expect(
+      runInTurnUseScope(OUTSIDE, () => generateImage({ cfg: OLD_CONFIG, prompt: "a lighthouse", agentDir })),
+    ).rejects.toThrow(/Studio key.*is not used for other people's work/);
+    expect(seen).toHaveLength(0);
+  });
+
+  it("serves the operator's own turn on that account (T-1207)", async () => {
+    writeAuthStore({ "fal:work": WORK_ACCOUNT }, OTHERS_OFF);
+
+    await runInTurnUseScope(INSIDE, () => generateImage({ cfg: OLD_CONFIG, prompt: "a lighthouse", agentDir }));
+
+    expect(seen.map((req) => req.connection?.apiKey)).toEqual([WORK_KEY]);
   });
 
   it("asks no connection for a sign-in adapter, which reads its own sign-in, nor for a keyless one", async () => {

@@ -12,6 +12,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../agents/auth-profiles/store.js";
 import { getKnownProvider } from "../agents/providers/known-providers.js";
+import { runInTurnUseScope } from "../agents/turn-use-scope.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveMediaConnection } from "./provider-connection.js";
 import { buildProviderRegistry, runCapability as runCapabilityRaw } from "./runner.js";
@@ -193,6 +194,51 @@ describe("transcription on the provider's connection, with the real seam", () =>
 
     expect(seen).toHaveLength(0);
     expect(result.decision.attachments[0]?.attempts[0]?.reason).toMatch(/openai:pinned this entry names cannot serve/);
+  });
+
+  describe("an outsider's turn (T-1207)", () => {
+    const WORK_KEY = "fixture-openai-work-key"; // secret-scan-ok: inert fixture
+    const work = { type: "api_key", provider: "openai", key: WORK_KEY, metadata: { displayName: "Studio key" } };
+    const spare = { type: "api_key", provider: "openai", key: CONNECTION_KEY }; // secret-scan-ok: inert fixture
+    const OUTSIDE = { unattended: false, outside: true };
+    const INSIDE = { unattended: false, outside: false };
+
+    function writeStore(profiles: Record<string, unknown>): void {
+      fs.writeFileSync(
+        path.join(agentDir, "auth-profiles.json"),
+        JSON.stringify({
+          version: 1,
+          profiles,
+          othersUse: { "openai:work": { allowed: false, by: "operator", at: "2026-12-07T10:00:00.000Z" } },
+        }),
+        "utf8",
+      );
+      clearRuntimeAuthProfileStoreSnapshots();
+    }
+    const connect = () =>
+      resolveMediaConnection({
+        providerId: "openai",
+        cfg: {} as PlayerOneConfig,
+        entry: { provider: "openai", model: "whisper-1" },
+        agentDir,
+        kind: "transcription",
+        onPurpose: true,
+      });
+
+    it("is served by the next account that is on, never the one off for others", async () => {
+      writeStore({ "openai:work": work, "openai:spare": spare });
+      await expect(runInTurnUseScope(OUTSIDE, connect)).resolves.toMatchObject({ apiKey: CONNECTION_KEY });
+    });
+
+    it("is refused, naming the account and its switch, when no account that is on can serve", async () => {
+      writeStore({ "openai:work": work });
+      await expect(runInTurnUseScope(OUTSIDE, connect)).rejects.toThrow(/Studio key.*is not used for other people's work/);
+    });
+
+    it("leaves the operator's own turn served on that account", async () => {
+      writeStore({ "openai:work": work });
+      await expect(runInTurnUseScope(INSIDE, connect)).resolves.toMatchObject({ apiKey: WORK_KEY });
+    });
   });
 
   it("transcribes on ElevenLabs' connection, at its host root, and on no key in the environment", async () => {

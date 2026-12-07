@@ -11,9 +11,11 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../agents/auth-profiles/store.js";
+import { runInTurnUseScope } from "../agents/turn-use-scope.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { createEmbeddingProvider } from "./provider.js";
 import { mockPublicPinnedHostname } from "./test-helpers/ssrf.js";
+import { describeEmbeddingUnavailable } from "./unavailable.js";
 
 // Inert fixture values, never real keys.
 const CONNECTION_KEY = "fixture-google-connection-key"; // secret-scan-ok: inert fixture
@@ -133,5 +135,61 @@ describe("embeddings on the provider's connection, with the real seam", () => {
     expect(result.provider).toBeNull();
     expect(result.unavailable).toEqual({ reason: "needs-api-key", provider: "google" });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  describe("an outsider's turn (T-1207)", () => {
+    const WORK_KEY = "fixture-google-work-key"; // secret-scan-ok: inert fixture
+    const work = { type: "api_key", provider: "google", key: WORK_KEY, metadata: { displayName: "Studio key" } };
+    const spare = { type: "api_key", provider: "google", key: CONNECTION_KEY }; // secret-scan-ok: inert fixture
+    function writeStore(profiles: Record<string, unknown>): void {
+      fs.writeFileSync(
+        path.join(agentDir, "auth-profiles.json"),
+        JSON.stringify({
+          version: 1,
+          profiles,
+          othersUse: { "google:work": { allowed: false, by: "operator", at: "2026-12-07T10:00:00.000Z" } },
+        }),
+        "utf8",
+      );
+      clearRuntimeAuthProfileStoreSnapshots();
+    }
+    const embedIn = async (turn: { unattended: boolean; outside: boolean }) => {
+      const fetchMock = vi.fn(async (_input?: unknown, _init?: unknown) => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ embedding: { values: [1, 2, 3] } }),
+      }));
+      vi.stubGlobal("fetch", fetchMock);
+      const result = await runInTurnUseScope(turn, async () => {
+        const made = await createEmbeddingProvider({ config: OLD_CONFIG, agentDir, provider: "gemini", model: "" });
+        await made.provider?.embedQuery("hello");
+        return made;
+      });
+      const headers = ((fetchMock.mock.calls[0]?.[1] as RequestInit | undefined)?.headers ?? {}) as Record<string, string>;
+      return { result, sentKey: headers["x-goog-api-key"], calls: fetchMock.mock.calls.length };
+    };
+
+    it("embeds on the next account that is on, never the one off for others", async () => {
+      writeStore({ "google:work": work, "google:spare": spare });
+      const { sentKey } = await embedIn({ unattended: false, outside: true });
+      expect(sentKey).toBe(CONNECTION_KEY);
+    });
+
+    it("is refused, naming the account and its switch, and calls nothing, when no account that is on can serve", async () => {
+      writeStore({ "google:work": work });
+      const { result, calls } = await embedIn({ unattended: false, outside: true });
+      expect(result.provider).toBeNull();
+      expect(result.unavailable).toMatchObject({ reason: "not-for-others", provider: "google" });
+      expect(describeEmbeddingUnavailable(result.unavailable!)).toMatch(
+        /Studio key.*is not used for other people's work.*Keyword search keeps working\.$/,
+      );
+      expect(calls).toBe(0);
+    });
+
+    it("embeds the operator's own turn on that account", async () => {
+      writeStore({ "google:work": work });
+      const { sentKey } = await embedIn({ unattended: false, outside: false });
+      expect(sentKey).toBe(WORK_KEY);
+    });
   });
 });

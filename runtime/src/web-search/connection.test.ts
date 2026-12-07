@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import type { ProviderAccessDeps } from "../agents/providers/provider-access.js";
 import type { ProviderRecord } from "../agents/providers/store.js";
+import { runInTurnUseScope } from "../agents/turn-use-scope.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { connectionEndpoint, connectionUnavailableResult, resolveWebToolConnection } from "./connection.js";
 
@@ -27,6 +28,8 @@ function depsFor(params: {
   resolveKey?: ProviderAccessDeps["resolveKey"];
   /** Accounts the operator kept out of web search. */
   keptOutOfWebSearch?: string[];
+  /** Accounts whose "Other people's use" is off (T-1207). */
+  offForOthers?: string[];
 }) {
   const profiles = params.profiles ?? {};
   const resolveKey = vi.fn<ProviderAccessDeps["resolveKey"]>(
@@ -44,6 +47,12 @@ function depsFor(params: {
         (params.keptOutOfWebSearch ?? []).map((profileId) => [
           profileId,
           { places: { "web-search": "not_routable" as const } },
+        ]),
+      ),
+      othersUse: Object.fromEntries(
+        (params.offForOthers ?? []).map((profileId) => [
+          profileId,
+          { allowed: false, by: "operator" as const, at: "2026-12-07T10:00:00.000Z" },
         ]),
       ),
     }),
@@ -223,6 +232,41 @@ describe("a named web tool asks for a web search account on purpose", () => {
     await expect(
       resolveWebToolConnection({ tool, provider, use: { kind: "web-search", automatic: true } }, deps),
     ).resolves.toMatchObject({ ok: false, reason: "kept-out" });
+  });
+});
+
+describe("a web tool in an outsider's turn (T-1207)", () => {
+  const WORK_KEY = "fixture-brave-work-key"; // secret-scan-ok: inert fixture
+  const accounts: AuthProfileStore["profiles"] = {
+    "brave:work": { type: "api_key", provider: "brave", key: WORK_KEY, metadata: { displayName: "Studio key" } },
+    "brave:spare": { type: "api_key", provider: "brave", key: CONNECTION_KEY },
+  };
+  const onlyWork: AuthProfileStore["profiles"] = { "brave:work": accounts["brave:work"]! };
+  const OUTSIDE = { unattended: false, outside: true };
+  const INSIDE = { unattended: false, outside: false };
+  const resolve = (profiles: AuthProfileStore["profiles"]) =>
+    resolveWebToolConnection(
+      { tool: "web_search (brave)", provider: "brave" },
+      depsFor({ profiles, offForOthers: ["brave:work"] }),
+    );
+
+  it("runs on the next account that is on, never the one off for others", async () => {
+    const resolved = await runInTurnUseScope(OUTSIDE, () => resolve(accounts));
+    expect(resolved).toMatchObject({ ok: true, connection: { apiKey: CONNECTION_KEY } });
+  });
+
+  it("is refused, naming the account and its switch, when no account that is on can serve", async () => {
+    const resolved = await runInTurnUseScope(OUTSIDE, () => resolve(onlyWork));
+    expect(resolved.ok).toBe(false);
+    expect(resolved.ok ? undefined : resolved.result).toMatchObject({ error: "provider_not_for_others" });
+    expect(String(resolved.ok ? "" : resolved.result.message)).toMatch(
+      /^web_search \(brave\) cannot run: .*Studio key.* is not used for other people's work/,
+    );
+  });
+
+  it("runs the operator's own turn on that account", async () => {
+    const resolved = await runInTurnUseScope(INSIDE, () => resolve(onlyWork));
+    expect(resolved).toMatchObject({ ok: true, connection: { apiKey: WORK_KEY } });
   });
 });
 

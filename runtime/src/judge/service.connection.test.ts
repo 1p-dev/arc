@@ -10,7 +10,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../agents/auth-profiles/store.js";
-import { judgementCandidates } from "./service.js";
+import { runInTurnUseScope } from "../agents/turn-use-scope.js";
+import { judgementAccountFor, judgementCandidates } from "./service.js";
 
 const ENV_KEYS = ["PLAYER_ONE_AUTH_SINGLE_STORE", "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"] as const;
 const ENVIRONMENT_KEY = "fixture-environment-key"; // secret-scan-ok: inert fixture
@@ -66,5 +67,47 @@ describe("the judge on the provider's connection", () => {
   it("does not take a decision provider connected only by a sign-in", () => {
     writeAuthStore({ "google:signin": { type: "token", provider: "google", token: CONNECTION_KEY } }); // secret-scan-ok: inert fixture
     expect(providers()).not.toContain("google");
+  });
+
+  describe("in an outsider's turn (T-1207)", () => {
+    const work = { type: "api_key", provider: "google", key: CONNECTION_KEY, metadata: { displayName: "Studio key" } }; // secret-scan-ok: inert fixture
+    const spare = { type: "api_key", provider: "google", key: "fixture-spare-key" }; // secret-scan-ok: inert fixture
+    function writeStore(profiles: Record<string, unknown>): void {
+      fs.writeFileSync(
+        path.join(agentDir, "auth-profiles.json"),
+        JSON.stringify({
+          version: 1,
+          profiles,
+          othersUse: { "google:work": { allowed: false, by: "operator", at: "2026-12-07T10:00:00.000Z" } },
+        }),
+        "utf8",
+      );
+      clearRuntimeAuthProfileStoreSnapshots();
+    }
+    const OUTSIDE = { unattended: false, outside: true };
+    const INSIDE = { unattended: false, outside: false };
+
+    it("decides on the next account that is on, never the one off for others", () => {
+      writeStore({ "google:work": work, "google:spare": spare });
+      expect(runInTurnUseScope(OUTSIDE, () => judgementAccountFor("google", { agentDir }))).toEqual({
+        usable: true,
+        profileId: "google:spare",
+      });
+    });
+
+    it("passes the provider over, naming the account and its switch, when no account that is on can serve", () => {
+      writeStore({ "google:work": work });
+      expect(runInTurnUseScope(OUTSIDE, providers)).not.toContain("google");
+      const account = runInTurnUseScope(OUTSIDE, () => judgementAccountFor("google", { agentDir }));
+      expect(account).toMatchObject({ usable: false, reason: "accounts-refused-for-turn" });
+      expect(account.usable ? "" : "message" in account ? account.message : "").toMatch(
+        /Studio key.*is not used for other people's work/,
+      );
+    });
+
+    it("decides the operator's own turn on that account", () => {
+      writeStore({ "google:work": work });
+      expect(runInTurnUseScope(INSIDE, providers)).toContain("google");
+    });
   });
 });
