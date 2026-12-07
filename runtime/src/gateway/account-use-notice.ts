@@ -38,6 +38,7 @@ export type AccountUseNoticeRecord = {
   pending?: {
     turnedOff: AccountTurnedOff[];
     othersOff?: AccountOthersOff[];
+    unattendedBilling?: AccountOthersOff[];
     rulesNamingThem: number;
     defaultNamingThem?: boolean;
     cleaned?: CleanedRules;
@@ -123,7 +124,10 @@ export async function runAccountUseUpgrade(
   const d = deps ?? productionDeps(opts.signal);
   try {
     const recorded = await d.record({ log: log.child("record") });
-    if (recorded && (recorded.turnedOff.length > 0 || recorded.othersOff.length > 0)) {
+    if (
+      recorded &&
+      (recorded.turnedOff.length > 0 || recorded.othersOff.length > 0 || recorded.unattendedBilling.length > 0)
+    ) {
       let naming = { rules: 0, defaultChain: false };
       try {
         naming = d.naming(new Set(recorded.turnedOff.map((account) => account.profileId)));
@@ -137,6 +141,7 @@ export async function runAccountUseUpgrade(
           ...record.pending,
           turnedOff: recorded.turnedOff,
           ...(recorded.othersOff.length > 0 ? { othersOff: recorded.othersOff } : {}),
+          ...(recorded.unattendedBilling.length > 0 ? { unattendedBilling: recorded.unattendedBilling } : {}),
           rulesNamingThem: naming.rules,
           ...(naming.defaultChain ? { defaultNamingThem: true } : {}),
         },

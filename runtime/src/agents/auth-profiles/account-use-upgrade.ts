@@ -61,6 +61,11 @@ export type AccountUseUpgrade = {
   turnedOff: AccountTurnedOff[];
   /** Pay-per-use accounts whose "Other people's use" it recorded off (Frank, 7 Dec 2026, 00:14). */
   othersOff: AccountOthersOff[];
+  /**
+   * Accounts that can add to a bill whose "Unattended work" it recorded on, of a provider whose default is off:
+   * they could already do that work, so running jobs don't stop. The notice names them.
+   */
+  unattendedBilling: AccountOthersOff[];
   /** How many accounts had "Unattended work" recorded on. */
   unattendedRecorded: number;
   /** How many accounts had "Other people's use" recorded on. */
@@ -95,6 +100,7 @@ export function recordAccountUsesInStore(store: AuthProfileStore, now: number): 
   const record = (allowed: boolean): AccountUseSetting => ({ allowed, by: ACCOUNT_USE_BY_UPGRADE, at });
   const turnedOff: AccountTurnedOff[] = [];
   const othersOff: AccountOthersOff[] = [];
+  const unattendedBilling: AccountOthersOff[] = [];
   let unattendedRecorded = 0;
   let othersRecorded = 0;
   for (const profileId of Object.keys(store.profiles ?? {})) {
@@ -110,7 +116,9 @@ export function recordAccountUsesInStore(store: AuthProfileStore, now: number): 
     }
     // Only where the provider's default is off: left unset, work running today would stop. An upgrade-written yes is
     // never stored where the default is on (an audit would read it as the operator's consent); unset reads as today.
-    // Recorded for an account now off too: should it be turned back on, the work it did before still runs.
+    // Accounts that could already do unattended work keep it, billing ones included, so running
+    // jobs don't stop; the notice names the billing ones. Recorded for an account
+    // now off too: should it be turned back on, the work it did before still runs.
     const unattended = accountUse(store, profileId, "unattended");
     if (
       unattended &&
@@ -119,6 +127,10 @@ export function recordAccountUsesInStore(store: AuthProfileStore, now: number): 
       setAccountUse(store, profileId, "unattended", record(true)).ok
     ) {
       unattendedRecorded += 1;
+      if (storedProfileCanBill(store, profileId)) {
+        const { name, provider } = accountName(store, profileId);
+        unattendedBilling.push({ profileId, name, provider });
+      }
     }
     const others = accountUse(store, profileId, "others");
     if (others && !others.setting) {
@@ -136,7 +148,7 @@ export function recordAccountUsesInStore(store: AuthProfileStore, now: number): 
     }
   }
   store.accountUseSince = now;
-  return { turnedOff, othersOff, unattendedRecorded, othersRecorded, since: now };
+  return { turnedOff, othersOff, unattendedBilling, unattendedRecorded, othersRecorded, since: now };
 }
 
 function joinNames(names: readonly string[]): string {
@@ -176,6 +188,7 @@ function routingWords(rules: number, defaultChain: boolean): string | undefined 
 export function accountUseUpgradeNotice(params: {
   turnedOff: readonly AccountTurnedOff[];
   othersOff?: readonly AccountOthersOff[];
+  unattendedBilling?: readonly AccountOthersOff[];
   rulesNamingThem: number;
   defaultNamingThem?: boolean;
   cleaned?: CleanedRules;
@@ -209,6 +222,12 @@ export function accountUseUpgradeNotice(params: {
   if (othersOff.length > 0) {
     parts.push(
       `Contacts, callers and public agents can no longer use ${joinNames(othersOff.map((account) => account.name))}, which can add to your bill. Turn it back on in each account's window.`,
+    );
+  }
+  const unattendedBilling = params.unattendedBilling ?? [];
+  if (unattendedBilling.length > 0) {
+    parts.push(
+      `Scheduled and overnight work still runs on ${joinNames(unattendedBilling.map((account) => account.name))}, which can add to your bill. Turn it off in each account's window if you don't want that.`,
     );
   }
   const cleaned = params.cleaned;
@@ -259,7 +278,7 @@ export async function recordAccountUsesAtUpgrade(
     }
     if (recorded) {
       params.log?.info(
-        `evt=${ACCOUNT_USE_RECORDED_EVENT} turnedOff=${recorded.turnedOff.length} othersOff=${recorded.othersOff.length} unattendedRecorded=${recorded.unattendedRecorded} othersRecorded=${recorded.othersRecorded}`,
+        `evt=${ACCOUNT_USE_RECORDED_EVENT} turnedOff=${recorded.turnedOff.length} othersOff=${recorded.othersOff.length} unattendedBilling=${recorded.unattendedBilling.length} unattendedRecorded=${recorded.unattendedRecorded} othersRecorded=${recorded.othersRecorded}`,
       );
     }
     return recorded;
@@ -277,7 +296,9 @@ const agentStoresPersisting = new Set<string>();
  * The upgrade for an agent's own credential store (per-agent stores only, `PLAYER_ONE_AUTH_SINGLE_STORE` off), run
  * lazily when a read first finds it unmarked: never a walk over agents (no full scans, Frank 1 Dec). The read's copy is
  * recorded at once, so the turn that read it already sees an existing Kimi account keep unattended work, and the store
- * itself is recorded once through the locked writer. Its results are not in the notice, which speaks for the main store.
+ * itself is recorded once through the locked writer. Its results are not in the notice, which speaks for the main store:
+ * an agent store's changed accounts (others' use off, billing accounts kept on for unattended work) are not named there (plan 05: agent stores
+ * upgrade quietly; follow-up on T-1207).
  */
 export function upgradeAgentStoreOnFirstRead(
   params: { agentDir: string; store: AuthProfileStore },
