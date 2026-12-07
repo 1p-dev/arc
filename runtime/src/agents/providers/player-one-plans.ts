@@ -96,6 +96,9 @@ export function playerOnePlanIntegration(provider: string): string {
   return `provider:${provider}`;
 }
 
+/** Where every plan account lived before Player One Trial had its own provider. */
+const LEGACY_TRIAL_PREFIX = playerOnePlanProfilePrefix(PLAYER_ONE_PLAN_MARKER_PROVIDER_ID);
+
 /** Both plan account ids a plan may have (trial or paid): a tier change moves it between them. */
 function planProfileIdsOf(planId: string): string[] {
   return [playerOnePlanProfileId(planId, "free-trial"), playerOnePlanProfileId(planId, "paid")];
@@ -198,6 +201,12 @@ export type PlayerOnePlanDeps = {
   notifyTimeoutMs: number;
   /** The providers the operator switched off: their accounts are not the operator's AI for chat. */
   switchedOffProviders: () => ReadonlySet<string>;
+  /**
+   * Moves (or finishes moving) trial plan accounts still under Player One Provider to Player One Trial, with their
+   * settings and references (`player-one-trial-move.ts`). Run by a check, on the plan lane, before it reads the
+   * accounts, so the check never writes a trial account fresh beside, or in place of, an unmoved one.
+   */
+  moveLegacyTrialAccounts: () => Promise<unknown>;
 };
 
 const defaultDeps: PlayerOnePlanDeps = {
@@ -214,6 +223,8 @@ const defaultDeps: PlayerOnePlanDeps = {
   timeoutMs: PLAYER_ONE_PLAN_CHECK_TIMEOUT_MS,
   notifyTimeoutMs: PLAYER_ONE_PLAN_NOTIFY_TIMEOUT_MS,
   switchedOffProviders: readSwitchedOffProviderIds,
+  // Imported when needed: the move imports this module.
+  moveLegacyTrialAccounts: async () => (await import("./player-one-trial-move.js")).runPlayerOneTrialMove(),
 };
 
 /** The plan code's effects, with a test's overrides. */
@@ -848,6 +859,12 @@ async function checkOnce(
   const answer = await askSource(source, d.timeoutMs);
   if (answer.status === "ok" && input.usePlanId) {
     clearRemovedPlayerOnePlan(input.usePlanId, overrides);
+  }
+  // A trial plan account still under Player One Provider (an install the boot's move has not reached yet) moves first,
+  // whole, so this check finds it where it now belongs (review of #T-1207 steps 1-3, P2).
+  const legacy = d.loadAuthProfileStore({ mode: "canonical-no-external-sync" });
+  if (Object.keys(legacy.profiles).some((profileId) => profileId.startsWith(LEGACY_TRIAL_PREFIX))) {
+    await d.moveLegacyTrialAccounts();
   }
   const previous = readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_MARKER_PROVIDER_ID));
   const removedAtStart = new Set(previous?.removedPlanIds ?? []);
