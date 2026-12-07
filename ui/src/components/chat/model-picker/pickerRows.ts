@@ -12,6 +12,7 @@ import {
 } from "@/components/modelProviders";
 import { formatContextWindow, getModelFitStatus, isModelFresh } from "@/components/ModelPickerModal";
 import {
+  isModelNotUsedInArc,
   isModelSwitchedOff,
   modelAvailabilityPresentation,
   type AvailabilityPresentation,
@@ -55,7 +56,12 @@ export function buildPickerFamilies(params: {
 }): PickerFamily[] {
   const fresh = params.everyModel
     ? params.models
-    : params.models.filter((m) => isModelFresh(m) && m.capabilities?.chat !== "unsupported");
+    : params.models.filter(
+        (m) =>
+          isModelFresh(m) &&
+          m.capabilities?.chat !== "unsupported" &&
+          !isModelNotUsedInArc(m),
+      );
   return groupModelsByFamily(
     fresh,
     {
@@ -244,8 +250,14 @@ export function modelRowFacts(
   // An account's cooldown or switch-off is about Arc's own use of the model; a harness reaches it through its own.
   const availability = params.harness ? null : modelAvailabilityPresentation(m, params.now);
   const switchedOff = !params.harness && isModelSwitchedOff(m);
+  const isIgnored =
+    m.verdict?.reason === "model_ignored" ||
+    Boolean(m.verdict?.reason?.includes("ignored")) ||
+    m.availability?.reason === "model_ignored";
   const switchedOffReason = switchedOff
-    ? sanitizeUiModelLabel(m.verdict?.explanation || availability?.chip?.title || "Switched off for chat.")
+    ? isIgnored
+      ? `You've ignored ${name}`
+      : sanitizeUiModelLabel(m.verdict?.explanation || availability?.chip?.title || "Switched off for chat.")
     : null;
   const disabled = (!!availability?.unusable || switchedOff) && !tooSmall;
   const effectiveTokens =

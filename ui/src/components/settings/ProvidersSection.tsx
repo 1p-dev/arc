@@ -48,6 +48,7 @@ import type { RoutingMove, RoutingRow } from "@/components/routing-list/types";
 import { ProvidersBillLine } from "@/components/settings/used-for/ProvidersBillLine";
 import { kindsWithNothingAutomatic } from "@/components/settings/used-for/quietKinds";
 import { type AccountPlace, readUsedFor, setUsedForPlace, type UsedForAnswer } from "@/gateway/accountUsedFor";
+import { pauseAccountInRouter, setAccountUse } from "@/gateway/accountUseApi";
 import { useModelPurposes } from "@/gateway/modelPurposesApi";
 import {
   useRegisterAccountCount,
@@ -115,13 +116,24 @@ import { ACCOUNT_KINDS, type AccountKind } from "@/lib/accountKind";
 import { accountKindFor, type AccountKindEvidence } from "@/lib/providerAccountKind";
 import { parseProviderLinks, type ProviderPageLinks } from "@/lib/provider-links";
 import { accountDisplayName } from "@/lib/accountName";
+import { disambiguateAccountNames } from "@/lib/accountNameDisambiguate";
+import {
+  isAccountNotUsedInArc,
+  machineOverlapLine as buildMachineOverlapLine,
+  matchingMachineComputers,
+  parseAccountTraining,
+  parseAccountUses,
+  type AccountTrainingInfo,
+  type AccountUseSwitch,
+  type AccountUsesView,
+} from "@/lib/accountUse";
 import { configEntryRunsWithoutKey, keylessProviderIdsFromAvailable } from "@/lib/keyless-config-provider";
 import { parseProviderOfferKinds, ROUTING_KIND_LABELS, type ProviderOfferKind, type RoutingKind } from "@/lib/provider-kinds";
 import { accountCooldownDescription } from "@/lib/cooldown-copy";
 import { formatLocalInstant, formatTimeUntil } from "@/lib/duration";
 import { signInNoAnswerMessage } from "@/lib/signInErrors";
 import { useMinuteNow } from "@/hooks/useMinuteNow";
-import { computerOf, machineSignInUsage, machineWeekWindow, parseMachineSignInRow, type MachineSignInRow } from "@/lib/machineSignIn";
+import { computerOf, machineSignInUsage, machineWeekWindow, onlyHarnessLabel, parseMachineSignInRow, type MachineSignInRow } from "@/lib/machineSignIn";
 import { accountRowUsageWindow } from "@/lib/accountRowUsageWindow";
 import {
   MachineSignInIdentity,
@@ -133,7 +145,14 @@ import { parseAgentUse, type AgentUseView } from "@/lib/agentUse";
 import type { OwnerBillingModelItem } from "@/components/settings/owner-billing/ModelBillingOverrides";
 import { setConnectionOwnerBilling, setModelOwnerBilling } from "@/gateway/ownerBillingApi";
 import { parseOwnerBillingView, type OwnerBillingMode, type OwnerBillingView } from "@/lib/ownerBilling";
-import { isCliProxyRouterProviderId, syncRouterPanel } from "@/gateway/routerPanelApi";
+import {
+  getRouterPanelStatus,
+  isCliProxyRouterProviderId,
+  isRouterManagementLink,
+  ROUTER_INSTANCE_ID_RE,
+  routerPanelLaunchPath,
+  syncRouterPanel,
+} from "@/gateway/routerPanelApi";
 import { PlayerOnePlanRemoveDialog } from "@/components/settings/PlayerOnePlanRemoveDialog";
 import { playerOnePlanRemoveAskOf, type PlayerOnePlanRemoveAsk } from "@/gateway/playerOnePlanRemove";
 
@@ -215,6 +234,12 @@ type ProviderInfo = {
   machineSignIn?: MachineSignInRow;
   /** Its "Let my agents use it" switch, on a row a coding harness can use (onboard.status); absent elsewhere. */
   agentUse?: AgentUseView;
+  /** Unified account-use switches (`uses: { arc, agents, unattended, others }`) from onboard.status. */
+  uses?: AccountUsesView;
+  /** The account is paused in its upstream router (`routerPaused`). */
+  routerPaused?: boolean;
+  /** Vendor data-training facts from the catalogue (`training`). */
+  training?: AccountTrainingInfo;
   /** Operator-only billing setting on a router or custom connection (onboard.status); absent elsewhere. */
   ownerBilling?: OwnerBillingView;
   /** A router saved without its address (CLIProxyAPI with no base URL): nothing can reach it (onboard.status). */
@@ -625,6 +650,8 @@ export function ProvidersSection({
           lastSignIn: rawLastSignIn,
           machineSignIn: rawMachine,
           agentUse: rawAgentUse,
+          uses: rawUses,
+          training: rawTraining,
           ownerBilling: rawOwnerBilling,
           via: rawVia,
           billing: rawBilling,
@@ -639,6 +666,8 @@ export function ProvidersSection({
         const billingPhrase = billingPhraseFromWire(rawBillingPhrase ?? rawBilling);
         const machineSignIn = parseMachineSignInRow(rawMachine);
         const agentUse = parseAgentUse(rawAgentUse);
+        const uses = parseAccountUses(rawUses, rawAgentUse);
+        const training = parseAccountTraining(rawTraining);
         const ownerBilling = parseOwnerBillingView(rawOwnerBilling);
         const notes = parseAccountNotes(catalogueAccount);
         const links = parseProviderLinks(catalogueLinks);
@@ -663,6 +692,8 @@ export function ProvidersSection({
           ...(lastSignIn ? { lastSignIn } : {}),
           ...(machineSignIn ? { machineSignIn } : {}),
           ...(agentUse ? { agentUse } : {}),
+          ...(uses ? { uses } : {}),
+          ...(training ? { training } : {}),
           ...(ownerBilling ? { ownerBilling } : {}),
           ...(via ? { via } : {}),
           ...(billingPhrase ? { billingPhrase } : {}),
@@ -857,6 +888,23 @@ export function ProvidersSection({
     [availableProviders],
   );
 
+  // Disambiguated names for lines that name accounts ("D1 (Claude)" when two accounts share "D1").
+  const disambiguatedAccountNames = useMemo(
+    () =>
+      disambiguateAccountNames(
+        providers.map((entry) => ({
+          id: entry.id,
+          name: accountName(entry),
+          serviceLabel: entry.providerDisplay?.displayName ?? providerDisplayName(entry.provider),
+        })),
+      ),
+    [providers],
+  );
+  const nameOfAccount = useCallback(
+    (profileId: string): string | undefined => disambiguatedAccountNames[profileId],
+    [disambiguatedAccountNames],
+  );
+
   const accountRows: RoutingRow[] = visibleProviders.map((row) => {
     const machine = row.machineSignIn;
     const machineUsage = machine
@@ -871,13 +919,13 @@ export function ProvidersSection({
     });
     const surfaceClassName = row.providerSwitchedOff
       ? GROUP_SWITCHED_OFF_ROW_CLASSES
-      : row.extensionStatus === "extension_not_installed"
+      : row.extensionStatus === "extension_not_installed" || isAccountNotUsedInArc(row.uses)
         ? UNAVAILABLE_CONFIG_ROW_CLASSES
         : undefined;
     return {
       id: row.id,
       place: "routable" as const,
-      name: accountName(row),
+      name: disambiguatedAccountNames[row.id] ?? accountName(row),
       provider: accountServiceLogoId(row),
       account: tag,
       ...(row.accountKind ? { accountKind: row.accountKind } : {}),
@@ -1061,21 +1109,12 @@ export function ProvidersSection({
     [gw],
   );
 
-  // A plan account the runtime names as covering a kind, as the list names it.
-  const nameOfAccount = useCallback(
-    (profileId: string): string | undefined => {
-      const row = providers.find((entry) => entry.id === profileId);
-      return row ? accountName(row) : undefined;
-    },
-    [providers],
-  );
-
   // The top line reads every account's rows; the kinds nothing is used for
   // automatically are the runtime's lists (models.purposes), and chat's is the
   // accounts' own answer for chat.
   const billLineAccounts = orderedProviders.flatMap((row) => {
     const answer = usedFor[row.id];
-    return answer ? [{ profileId: row.id, name: accountName(row), rows: answer.rows }] : [];
+    return answer ? [{ profileId: row.id, name: disambiguatedAccountNames[row.id] ?? accountName(row), rows: answer.rows }] : [];
   });
   // Every account on the page has the runtime's answer: a legacy key or a
   // failed read is no evidence that nothing bills, nor that chat has nothing.
@@ -1618,10 +1657,80 @@ export function ProvidersSection({
     [],
   );
 
+  // An account's use switches ("Use in Arc", "Let my agents use it", "Unattended work", "Other people's use")
+  // and router-level pause/resume.
+  const [settingAccountUse, setSettingAccountUse] = useState<{ id: string; kind: AccountUseSwitch } | null>(null);
+  const [pausingRouterAccount, setPausingRouterAccount] = useState<string | null>(null);
+  const [routerManagementHrefs, setRouterManagementHrefs] = useState<Record<string, string>>({});
+
+  const handleSetAccountUse = useCallback(
+    async (p: ProviderInfo, kind: AccountUseSwitch, allowed: boolean) => {
+      setSettingAccountUse({ id: p.id, kind });
+      try {
+        const { setting } = await setAccountUse(gw, { profileId: p.id, kind, allowed });
+        setProviders((current) =>
+          current.map((row) => {
+            if (row.id !== p.id) return row;
+            const prevUses = row.uses ?? {};
+            const prevKind = prevUses[kind] ?? (kind === "agents" ? row.agentUse : undefined);
+            if (!prevKind) return row;
+            const nextKind = {
+              ...prevKind,
+              allowed,
+              ...(setting ? { setting, setterName: undefined } : {}),
+            };
+            return {
+              ...row,
+              uses: { ...prevUses, [kind]: nextKind },
+              ...(kind === "agents" ? { agentUse: nextKind } : {}),
+            };
+          }),
+        );
+        invalidateProviderUsage();
+      } catch (err) {
+        toast.error(`Couldn't save that: ${err instanceof Error ? err.message : String(err)}`);
+      } finally {
+        setSettingAccountUse(null);
+      }
+    },
+    [gw],
+  );
+
+  const handleSetRouterPaused = useCallback(
+    async (p: ProviderInfo, paused: boolean, routerLabel: string) => {
+      setPausingRouterAccount(p.id);
+      try {
+        const res = await pauseAccountInRouter(gw, { profileId: p.id, paused });
+        setProviders((current) =>
+          current.map((row) =>
+            row.id === p.id
+              ? { ...row, routerPaused: res.paused, disabledInRouter: res.paused }
+              : row,
+          ),
+        );
+        toast.success(
+          res.paused
+            ? `${accountName(p)} is paused in ${routerLabel}.`
+            : `${accountName(p)} is resumed in ${routerLabel}.`,
+        );
+        invalidateProviderUsage();
+      } catch (err) {
+        toast.error(`Couldn't update ${routerLabel}: ${err instanceof Error ? err.message : String(err)}`);
+      } finally {
+        setPausingRouterAccount(null);
+      }
+    },
+    [gw],
+  );
+
   // An account's "Let my agents use it" switch (A-1127-11): the operator's own call, recorded as theirs.
   const [settingAgentUse, setSettingAgentUse] = useState<string | null>(null);
   const handleSetAgentUse = useCallback(
     async (p: ProviderInfo, allowed: boolean) => {
+      if (p.uses?.agents) {
+        await handleSetAccountUse(p, "agents", allowed);
+        return;
+      }
       setSettingAgentUse(p.id);
       try {
         const res = await gw.request("providers.setAgentUse", { profileId: p.id, allowed });
@@ -1641,7 +1750,7 @@ export function ProvidersSection({
         setSettingAgentUse(null);
       }
     },
-    [gw],
+    [gw, handleSetAccountUse],
   );
 
   // Operator-only billing setting on router and custom connections (A-1129-01).
@@ -1824,9 +1933,11 @@ export function ProvidersSection({
   });
 
   const accountStatusOf = (p: ProviderInfo) => {
+    const notUsedInArc = isAccountNotUsedInArc(p.uses);
     const operatorDisabled = standingOperatorDisable(p);
     const extensionNotInstalled = p.extensionStatus === "extension_not_installed";
-    const routerSwitchedOff = !operatorDisabled && !extensionNotInstalled && p.disabledInRouter === true;
+    const routerPaused = p.routerPaused === true;
+    const routerSwitchedOff = !operatorDisabled && !extensionNotInstalled && (routerPaused || p.disabledInRouter === true);
     const suspendedByProvider = !operatorDisabled && !extensionNotInstalled ? (p.suspendedByProvider ?? null) : null;
     const routerNotServing = !operatorDisabled && !extensionNotInstalled && !routerSwitchedOff && p.notServing === true;
     const providerSwitchedOff = p.providerSwitchedOff === true;
@@ -1838,7 +1949,7 @@ export function ProvidersSection({
             until: usageSnap.externalCooldown.until,
           }
         : null;
-    const effectiveCooldown = extensionNotInstalled ? null : (cooldowns[p.id] ?? externalCooldown);
+    const effectiveCooldown = extensionNotInstalled || notUsedInArc ? null : (cooldowns[p.id] ?? externalCooldown);
     const usageErrorIssue =
       usageSnap?.status === "error"
         ? {
@@ -1849,6 +1960,7 @@ export function ProvidersSection({
         : undefined;
     const rawAccountIssue = accountIssues[p.id] ?? usageErrorIssue;
     const accountIssue =
+      notUsedInArc ||
       extensionNotInstalled ||
       signedOutAccounts[p.id] ||
       operatorDisabled ||
@@ -1864,11 +1976,30 @@ export function ProvidersSection({
       (accountIssue?.reason === "rate_limit" || accountIssue?.reason === "overloaded");
     const answer = usedFor[p.id];
     const stepOffered =
-      !extensionNotInstalled && p.source === "profile" && (p.placeStepOpen === true || answer?.stepOpen === true);
+      !notUsedInArc &&
+      !extensionNotInstalled &&
+      p.source === "profile" &&
+      (p.placeStepOpen === true || answer?.stepOpen === true);
+    const onlyWhenPicked =
+      !notUsedInArc &&
+      !operatorDisabled &&
+      !extensionNotInstalled &&
+      !suspendedByProvider &&
+      !routerSwitchedOff &&
+      !routerNotServing &&
+      !providerSwitchedOff &&
+      !signedOutAccounts[p.id] &&
+      !stepOffered &&
+      !effectiveCooldown &&
+      (p.routable === false ||
+        p.place === "not_routable" ||
+        (answer !== undefined && answer.rows.length > 0 && answer.rows.every((r) => !r.routable)));
     return {
+      notUsedInArc,
       operatorDisabled,
       extensionNotInstalled,
       suspendedByProvider,
+      routerPaused,
       routerSwitchedOff,
       routerNotServing,
       providerSwitchedOff,
@@ -1876,6 +2007,7 @@ export function ProvidersSection({
       routerSignInFailed: undefined,
       accountIssue: cooldownSaysIt ? undefined : accountIssue,
       stepOffered,
+      onlyWhenPicked,
     };
   };
 
@@ -1888,9 +2020,11 @@ export function ProvidersSection({
   const accountRowParts = (p: ProviderInfo) => {
     const providerName = providerDisplayName(p.provider);
     const {
+      notUsedInArc,
       operatorDisabled,
       extensionNotInstalled,
       suspendedByProvider,
+      routerPaused,
       routerSwitchedOff,
       routerNotServing,
       providerSwitchedOff,
@@ -1907,9 +2041,10 @@ export function ProvidersSection({
       : undefined;
     const machineComputer = machine ? computerOf(machine, machineUsage) : "";
     const machineWeek = machineUsage ? machineWeekWindow(machineUsage.windows ?? []) : undefined;
-    const weekWindow = machine
-      ? undefined
-      : accountRowUsageWindow(providerUsage?.providers?.find((snap) => snap.profileId === p.id)?.windows);
+    const weekWindow =
+      machine || notUsedInArc
+        ? undefined
+        : accountRowUsageWindow(providerUsage?.providers?.find((snap) => snap.profileId === p.id)?.windows);
 
     const lastSignInText =
       p.lastSignIn && dismissedSignIns[p.id] !== p.lastSignIn.at ? describeLastSignIn(p.lastSignIn) : undefined;
@@ -1920,11 +2055,13 @@ export function ProvidersSection({
       ) : (
         <AccountStatusBadge
           profileId={p.id}
+          notUsedInArc={notUsedInArc}
           operatorDisabled={operatorDisabled}
           extensionNotInstalled={extensionNotInstalled}
           missingExtensionHint={p.missingExtensionHint}
           suspendedByProvider={suspendedByProvider}
           providerName={providerName}
+          routerPaused={routerPaused}
           routerSwitchedOff={routerSwitchedOff}
           routerNotServing={routerNotServing}
           routerUnreachable={p.routerDown === true}
@@ -2009,15 +2146,36 @@ export function ProvidersSection({
     () =>
       accountEntries.map((row) => {
         const usagePlan = usagePlanForVirtualRow(row, providerUsage?.providers);
+        const st = accountStatusOf(row);
         return {
           id: row.id,
-          name: accountName(row),
+          name: disambiguatedAccountNames[row.id] ?? accountName(row),
           logoId: accountServiceLogoId(row),
           tag: accountRowTag(row, { routerLabel: routerNameFor(row), usagePlan }),
           billing: billingPhraseForAccount(row),
+          status: {
+            notUsedInArc: st.notUsedInArc,
+            operatorDisabled: st.operatorDisabled,
+            extensionNotInstalled: st.extensionNotInstalled,
+            missingExtensionHint: row.missingExtensionHint,
+            suspendedByProvider: st.suspendedByProvider,
+            providerName: providerDisplayName(row.provider),
+            routerPaused: st.routerPaused,
+            routerSwitchedOff: st.routerSwitchedOff,
+            routerNotServing: st.routerNotServing,
+            routerUnreachable: row.routerDown === true,
+            providerSwitchedOff: st.providerSwitchedOff,
+            needsAddress: !isViaAccount(row) && row.needsAddress,
+            signedOut: !st.extensionNotInstalled && Boolean(signedOutAccounts[row.id]),
+            stepOffered: st.stepOffered,
+            onlyWhenPicked: st.onlyWhenPicked,
+            cooldown: st.effectiveCooldown,
+            accountIssue: st.accountIssue,
+          },
         };
       }),
-    [accountEntries, providerUsage?.providers, routerNameFor, billingPhraseForAccount],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- accountStatusOf reads current render state
+    [accountEntries, providerUsage?.providers, routerNameFor, billingPhraseForAccount, cooldowns, accountIssues, signedOutAccounts, usedFor, nowMs],
   );
   const routerConnectionCards: RouterConnectionCardItem[] = useMemo(
     () =>
@@ -2035,6 +2193,7 @@ export function ProvidersSection({
           baseUrl: router.baseUrl,
           syncedCount,
           needsAddress: router.needsAddress === true,
+          notUsedInArc: isAccountNotUsedInArc(router.uses),
           providerSwitchedOff: router.providerSwitchedOff === true,
           operatorDisabled: Boolean(standingOperatorDisable(router)),
           unreachable: router.routerDown === true || accountIssues[router.id]?.reason === "unknown",
@@ -2045,6 +2204,45 @@ export function ProvidersSection({
     [routerConnections, accountEntries, usedFor, accountIssues, syncingRouter],
   );
   const detailProvider = detailProviderId ? (providers.find((row) => row.id === detailProviderId) ?? null) : null;
+  const detailRouterInstanceId = detailProvider?.via?.connectionProfileId?.split(":")[0];
+
+  useEffect(() => {
+    let active = true;
+    if (!detailRouterInstanceId || !ROUTER_INSTANCE_ID_RE.test(detailRouterInstanceId)) return undefined;
+    if (routerManagementHrefs[detailRouterInstanceId]) return undefined;
+    void getRouterPanelStatus(gw, detailRouterInstanceId)
+      .then((panel) => {
+        if (!active) return;
+        const direct = isRouterManagementLink(panel.links?.management, "") ? panel.links?.management : undefined;
+        const href = panel.ready ? routerPanelLaunchPath(detailRouterInstanceId) : direct;
+        if (href) {
+          setRouterManagementHrefs((prev) => ({ ...prev, [detailRouterInstanceId]: href }));
+        }
+      })
+      .catch(() => {
+        /* management link stays omitted when panel status cannot be read */
+      });
+    return () => {
+      active = false;
+    };
+  }, [gw, detailRouterInstanceId, routerManagementHrefs]);
+
+  const machineOverlapEntries = useMemo(
+    () =>
+      providers
+        .filter((row) => Boolean(row.machineSignIn))
+        .map((row) => {
+          const machineUsage = row.machineSignIn
+            ? machineSignInUsage(providerUsage?.providers, { profileId: row.id, nodeId: row.machineSignIn.nodeId })
+            : undefined;
+          return {
+            provider: row.provider,
+            email: row.machineSignIn?.email ?? row.account?.email,
+            computerName: row.machineSignIn ? computerOf(row.machineSignIn, machineUsage) : undefined,
+          };
+        }),
+    [providers, providerUsage?.providers],
+  );
 
   const detailModalProps = (() => {
     if (!detailProvider) return null;
@@ -2056,9 +2254,11 @@ export function ProvidersSection({
     const routerOwner = routerOwnerId ? providers.find((row) => row.id === routerOwnerId) : undefined;
     const routerName = p.via?.label ?? (routerOwner ? accountName(routerOwner) : providerName);
     const {
+      notUsedInArc,
       operatorDisabled,
       extensionNotInstalled,
       suspendedByProvider,
+      routerPaused,
       routerSwitchedOff,
       routerNotServing,
       providerSwitchedOff,
@@ -2097,11 +2297,13 @@ export function ProvidersSection({
       ) : (
         <AccountStatusBadge
           profileId={p.id}
+          notUsedInArc={notUsedInArc}
           operatorDisabled={operatorDisabled}
           extensionNotInstalled={extensionNotInstalled}
           missingExtensionHint={p.missingExtensionHint}
           suspendedByProvider={suspendedByProvider}
           providerName={providerName}
+          routerPaused={routerPaused}
           routerSwitchedOff={routerSwitchedOff}
           routerNotServing={routerNotServing}
           routerUnreachable={p.routerDown === true}
@@ -2132,6 +2334,7 @@ export function ProvidersSection({
       accountName: name,
       isMachine: Boolean(machine),
       isOAuth: p.type === "oauth",
+      notUsedInArc,
       extensionNotInstalled,
       missingExtensionHint: p.missingExtensionHint,
       managedInLabel: p.via?.label,
@@ -2229,7 +2432,39 @@ export function ProvidersSection({
       : providerUsage?.providers?.find((snap) => snap.profileId === p.id && !snap.stale && !snap.error)?.plan;
     const planTier = p.account?.planLabel ?? usagePlan;
 
-    return { p, providerName, routerName, planTier, statusBadge, actions, usedForProp };
+    const overlapComputers = matchingMachineComputers({
+      provider: p.provider,
+      email: p.account?.email,
+      arcUseDefault: p.uses?.arc?.default,
+      machineRows: machineOverlapEntries,
+    });
+    const appNameForMachine = answer?.onlyHarness ? onlyHarnessLabel(answer.onlyHarness) : providerName;
+    const machineOverlapLine = buildMachineOverlapLine(appNameForMachine, overlapComputers);
+    const machineOnlyLine = machine
+      ? `Used only by ${appNameForMachine}${machineComputer ? ` on ${machineComputer}` : ""}`
+      : undefined;
+    const routerCopy = isVia
+      ? {
+          routerLabel: routerName,
+          managementHref: detailRouterInstanceId ? routerManagementHrefs[detailRouterInstanceId] : undefined,
+          routerPaused: routerPaused || p.disabledInRouter === true,
+          pausing: pausingRouterAccount === p.id,
+          onSetRouterPaused: (paused: boolean) => void handleSetRouterPaused(p, paused, routerName),
+        }
+      : undefined;
+
+    return {
+      p,
+      providerName,
+      routerName,
+      planTier,
+      statusBadge,
+      actions,
+      usedForProp,
+      machineOnlyLine,
+      machineOverlapLine,
+      routerCopy,
+    };
   })();
 
   return (
@@ -2536,6 +2771,19 @@ export function ProvidersSection({
           focusSection={detailFocusSection}
           statusBadge={detailModalProps.statusBadge}
           actions={detailModalProps.actions}
+          accountUses={detailModalProps.p.uses}
+          onSetAccountUse={
+            detailModalProps.p.uses
+              ? (kind, allowed) => void handleSetAccountUse(detailModalProps.p, kind, allowed)
+              : undefined
+          }
+          settingAccountUseKind={
+            settingAccountUse?.id === detailModalProps.p.id ? settingAccountUse.kind : null
+          }
+          machineOnlyLine={detailModalProps.machineOnlyLine}
+          machineOverlapLine={detailModalProps.machineOverlapLine}
+          routerCopy={detailModalProps.routerCopy}
+          training={detailModalProps.p.training}
           agentUse={detailModalProps.p.agentUse}
           onSetAgentUse={(allowed) => void handleSetAgentUse(detailModalProps.p, allowed)}
           settingAgentUse={settingAgentUse === detailModalProps.p.id}

@@ -15,6 +15,9 @@ export function choiceKey(provider: string, id: string): string {
 /** What each reason tells the operator. Every use runs on the provider's one connection, so the fix is on the Accounts page. */
 export function unusableText(reason: PurposeUnusableReason | undefined): string {
   switch (reason) {
+    case "not-used-in-arc":
+    case "not_used_in_arc":
+      return "Not used in Arc.";
     case "switched-off":
       return "Switched off.";
     case "unavailable":

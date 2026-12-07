@@ -8,9 +8,13 @@ import type {
 } from "@/gateway/routing";
 import { isAutoPick, listRefModels } from "@/gateway/routing";
 import { displayModelName } from "@/components/modelProviders";
-import { parseChainEntryRef, resolveChainEntryModel } from "@/lib/chainEntryDisplay";
+import {
+  formatPinnedAccountLabel,
+  parseChainEntryRef,
+  resolveChainEntryModel,
+} from "@/lib/chainEntryDisplay";
 import { resolveChainEntryState } from "@/lib/modelAvailability";
-import type { ModelChoice } from "@/monitors/hooks";
+import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
 
 /**
  * Pure derivation for the "What decides?" explainer trace on Admin > Routing & Models > Chat & Rules.
@@ -73,7 +77,7 @@ const DROPPED_REASONS: Record<RouteDroppedModel["reason"], { text: string; tone:
   provider_not_connected: { text: "No connected account for this service", tone: "automatic" },
   provider_disabled: { text: "Switched off by you", tone: "intent" },
   account_not_routable: { text: "Accounts set to only when you pick them", tone: "intent" },
-  model_not_routable: { text: "Switched off for chat by you", tone: "intent" },
+  model_not_routable: { text: "Only when you pick it (set by you)", tone: "intent" },
   account_removed: { text: "Its account was removed", tone: "automatic" },
   not_used_in_arc: { text: "Not used in Arc (switched off in its account window)", tone: "intent" },
 };
@@ -228,17 +232,39 @@ function stepDetail(params: {
   }
 }
 
+function formatNotUsedInArcSkipReason(
+  ref: string,
+  models: readonly ModelChoice[],
+  providers?: readonly ProviderMeta[],
+): string {
+  const { modelRef, profile } = parseChainEntryRef(ref);
+  const model = resolveChainEntryModel(ref, models);
+  const provider = model?.provider ?? (modelRef.includes("/") ? modelRef.split("/")[0] : undefined);
+  const account = profile
+    ? formatPinnedAccountLabel(profile, {
+        provider,
+        providers,
+        includeProviderWhenUnnamed: true,
+      })
+    : undefined;
+  const label = account ? sanitizeTraceText(account) : formatModelLabel(ref, models);
+  // The same words as the not_used_in_arc reason, so the skip line and the dropped label never drift apart.
+  const reason = DROPPED_REASONS.not_used_in_arc.text;
+  return `skipped: ${label}: ${reason.charAt(0).toLowerCase()}${reason.slice(1)}`;
+}
+
 export function buildWhatDecidesTrace(params: {
   route: ResolvedRoute | null;
   table: RoutingTable;
   pools: readonly AccountPool[];
   activePoolId?: string;
   connectedModels: readonly ModelChoice[];
+  connectedProviders?: readonly ProviderMeta[];
   unavailable: readonly RoutingUnavailableModel[];
   sessionPinModel?: string;
   now?: number;
 }): WhatDecidesTraceModel {
-  const { route, table, pools, activePoolId, connectedModels, unavailable, sessionPinModel } = params;
+  const { route, table, pools, activePoolId, connectedModels, connectedProviders, unavailable, sessionPinModel } = params;
   const now = params.now ?? Date.now();
   const { pool, name: activePoolName } = safePoolName(pools, activePoolId, route);
   const poolChatDisabled = pool?.disabledKinds?.chat === true;
@@ -291,7 +317,14 @@ export function buildWhatDecidesTrace(params: {
 
   for (const item of route?.passedOver ?? []) {
     const fallbackMeta = DROPPED_REASONS[item.reason as RouteDroppedModel["reason"]];
-    const reasonText = item.why ? sanitizeTraceText(item.why) : fallbackMeta?.text ?? sanitizeTraceText(item.reason);
+    const reasonText =
+      item.reason === "not_used_in_arc"
+        ? item.why && /not used in Arc/i.test(item.why)
+          ? sanitizeTraceText(item.why.startsWith("skipped:") ? item.why : `skipped: ${item.why}`)
+          : formatNotUsedInArcSkipReason(item.ref, connectedModels, connectedProviders)
+        : item.why
+          ? sanitizeTraceText(item.why)
+          : fallbackMeta?.text ?? sanitizeTraceText(item.reason);
     skippedMap.set(item.ref, {
       key: item.ref,
       modelLabel: formatModelLabel(item.ref, connectedModels),
@@ -303,15 +336,19 @@ export function buildWhatDecidesTrace(params: {
   for (const dropped of route?.dropped ?? []) {
     if (skippedMap.has(dropped.ref)) continue;
     const meta = DROPPED_REASONS[dropped.reason];
+    const reason =
+      dropped.reason === "not_used_in_arc"
+        ? formatNotUsedInArcSkipReason(dropped.ref, connectedModels, connectedProviders)
+        : meta?.text ?? sanitizeTraceText(dropped.reason);
     skippedMap.set(dropped.ref, {
       key: dropped.ref,
       modelLabel: formatModelLabel(dropped.ref, connectedModels),
-      reason: meta?.text ?? sanitizeTraceText(dropped.reason),
+      reason,
       tone: meta?.tone ?? "automatic",
     });
   }
 
-  // Also check live chain entries for cooling/off/ignored states from evaluateAvailability / models.list.
+  // Also check live chain entries for cooling/off/ignored/not-used-in-arc states from evaluateAvailability / models.list.
   const chainToInspect = [
     ...(route?.primary ? [`${route.primary.provider}/${route.primary.model}`] : []),
     ...(route?.fallbacks ?? []),
@@ -322,10 +359,13 @@ export function buildWhatDecidesTrace(params: {
     const state = resolveChainEntryState({ ref, models: connectedModels, flags: unavailable, now });
     if (state.blocked || state.cooling) {
       const chip = state.chips[0];
+      const reason = state.notUsedInArc
+        ? formatNotUsedInArcSkipReason(ref, connectedModels, connectedProviders)
+        : sanitizeTraceText(chip?.title ?? chip?.text ?? state.summary ?? "Unavailable right now");
       skippedMap.set(ref, {
         key: ref,
         modelLabel: formatModelLabel(ref, connectedModels),
-        reason: sanitizeTraceText(chip?.title ?? chip?.text ?? state.summary ?? "Unavailable right now"),
+        reason,
         tone: chip?.tone ?? (state.cooling ? "automatic" : "intent"),
       });
     }

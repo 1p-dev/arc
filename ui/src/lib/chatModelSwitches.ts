@@ -11,6 +11,7 @@
  * without waiting for the catalogue to be read again.
  */
 import { billingCanCost, billingPhraseFromWire, type BillingPhrase } from "@/lib/billingPhrase";
+import { isModelNotUsedInArc } from "@/lib/modelAvailability";
 import { modelKey } from "@/lib/modelKey";
 import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
 
@@ -74,8 +75,9 @@ export function withProviderChat(
   return (accounts ?? []).map((row) => (row.provider === provider ? ({ ...row, routable: on } as AccountRow) : row));
 }
 
-/** Switched off or ignored: it serves nothing, picked or not, so its switch cannot change it. */
+/** Switched off, not used in Arc, or ignored: it serves nothing, picked or not, so its switch cannot change it. */
 export function chatModelOff(model: ChatModelRow, ignored?: ReadonlySet<string>): boolean {
+  if (isModelNotUsedInArc(model)) return true;
   if (model.decidedBy === "off") return true;
   if (ignored?.has(chatModelKey(model))) return true;
   const availability = model.availability;
@@ -168,6 +170,8 @@ export interface ChatModelEntry {
 export interface ChatModelGroup {
   provider: string;
   keptOut: boolean;
+  /** True when every account behind this provider has Use in Arc turned off. */
+  notUsedInArc?: boolean;
   /** Shared billing phrase when every model in the group has the same phrase; undefined when mixed or absent. */
   billing?: BillingPhrase;
   /** True when models in the group have more than one distinct billing phrase (e.g. per-model overrides). */
@@ -202,10 +206,16 @@ export function chatModelGroups(
   }
   const groups: ChatModelGroup[] = [];
   for (const [provider, list] of byProvider) {
-    const keptOut = providerKeptOut(provider, models, context.accounts);
+    const providerAccounts = (context.accounts ?? []).filter((row) => row.provider === provider);
+    const notUsedInArc =
+      (list.length > 0 && list.every((m) => isModelNotUsedInArc(m))) ||
+      (providerAccounts.length > 0 && providerAccounts.every((row) => row.uses?.arc?.allowed === false));
+    const keptOut = notUsedInArc || providerKeptOut(provider, models, context.accounts);
     const entries = list.map((model) => {
-      const level = chatModelLevel(model, { keptOut, switches: context.switches, ignored: context.ignored });
-      const needsOk = chatModelNeedsOk(model, { switches: context.switches, ignored: context.ignored });
+      const level = notUsedInArc
+        ? "off"
+        : chatModelLevel(model, { keptOut, switches: context.switches, ignored: context.ignored });
+      const needsOk = notUsedInArc ? false : chatModelNeedsOk(model, { switches: context.switches, ignored: context.ignored });
       return { model, key: chatModelKey(model), level, on: usedAutomatically(level), needsOk };
     });
     const phrases = new Set<BillingPhrase>();
@@ -220,6 +230,7 @@ export function chatModelGroups(
     groups.push({
       provider,
       keptOut,
+      ...(notUsedInArc ? { notUsedInArc: true } : {}),
       billing,
       mixedBilling,
       canBill,

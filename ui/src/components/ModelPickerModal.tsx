@@ -1,6 +1,7 @@
 /* eslint-disable react-refresh/only-export-components */
 import { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
+import { Link, useInRouterContext } from "react-router-dom";
 import { X, Search, Check, Brain, Shield, Globe, Key, AlertTriangle, Info, ChevronRight } from "lucide-react";
 import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
 import { groupModelsByFamily, isCataloguedModel, splitUnclassified, UNCLASSIFIED_MODELS, resolveProviderFamily, displayModelName, compareOllamaModels, compareModelsByRelease, isSubscriptionServed, collapseProviderRows, providerRow, formatReleaseDate, NON_REASONING_AGENTIC_WARNING } from "@/components/modelProviders";
@@ -17,6 +18,7 @@ import { allAccountsOperatorDisabled } from "@/gateway/providerAccounts";
 import {
   availabilityPresentation,
   availabilityToneClasses,
+  isModelNotUsedInArc,
   nearestAvailabilityDeadline,
   UNAVAILABLE_CONFIG_ROW_CLASSES,
 } from "@/lib/modelAvailability";
@@ -340,15 +342,17 @@ export function ModelPickerModal({
   // columns line up and the two pickers label providers identically. A chip is
   // keyed on its group's id, never its label: a router's "Antigravity" group
   // and Arc's own direct Antigravity provider are different accounts.
+  const inRouter = useInRouterContext();
+  const visibleModels = useMemo(() => models.filter((m) => isModelFresh(m) && !isModelNotUsedInArc(m)), [models]);
   const allProviders = useMemo(() => {
-    return groupModelsByFamily(models.filter(isModelFresh), ranking).map((g) => g.family);
-  }, [models, ranking]);
+    return groupModelsByFamily(visibleModels, ranking).map((g) => g.family);
+  }, [visibleModels, ranking]);
   const activeFilter = providerFilter && allProviders.some((f) => f.id === providerFilter) ? providerFilter : null;
 
   // Filtered models (provider filter + search only). No client-side curation --
   // the runtime is the sole curator.
   const filtered = useMemo(() => {
-    let list = models.filter(isModelFresh);
+    let list = visibleModels;
     if (activeFilter) {
       list = list.filter((m) => resolveProviderFamily(m.provider).id === activeFilter);
     }
@@ -373,7 +377,14 @@ export function ModelPickerModal({
     }
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- matchesCapabilityFilters reads only the filter sets + providerMetaMap below
-  }, [models, search, activeFilter, capabilityFilters, providerMetaMap, excludeNonChat]);
+  }, [visibleModels, search, activeFilter, capabilityFilters, providerMetaMap, excludeNonChat]);
+  const allOffInArc =
+    !search.trim() &&
+    !activeFilter &&
+    capabilityFilters.size === 0 &&
+    models.length > 0 &&
+    visibleModels.length === 0 &&
+    models.every((m) => isModelNotUsedInArc(m));
 
   // The currently-active model -- used as the cap for `currentSessionTokens`
   // in getModelFitStatus. See the comment on that function for why this
@@ -575,9 +586,32 @@ export function ModelPickerModal({
       <div className="relative flex-1 min-h-0">
         <div className="h-full overflow-y-auto px-3 sm:px-6 py-4 sm:py-6">
         {filtered.length === 0 ? (
-          <div className="text-sm text-muted-foreground text-center py-12">
-            No models match your search.
-          </div>
+          allOffInArc ? (
+            <div className="flex flex-col items-center justify-center gap-3 py-12 text-center" data-empty-all-off-in-arc>
+              <p className="text-sm text-muted-foreground">No models you can pick: every account is off in Arc</p>
+              {inRouter ? (
+                <Link
+                  to="/admin/accounts"
+                  onClick={onClose}
+                  className="inline-flex items-center rounded-md border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-accent"
+                >
+                  Open Accounts
+                </Link>
+              ) : (
+                <a
+                  href="/admin/accounts"
+                  onClick={onClose}
+                  className="inline-flex items-center rounded-md border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-accent"
+                >
+                  Open Accounts
+                </a>
+              )}
+            </div>
+          ) : (
+            <div className="text-sm text-muted-foreground text-center py-12">
+              No models match your search.
+            </div>
+          )
         ) : (
           /* Each provider is a full-width SECTION stacked top-to-bottom; its
              models flow left-to-right in a responsive grid (1 card per row on

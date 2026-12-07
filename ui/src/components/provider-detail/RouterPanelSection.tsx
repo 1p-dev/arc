@@ -170,6 +170,26 @@ export function RouterPanelSection({ instanceId }: { instanceId: string }) {
           Opens CLIProxyAPI&apos;s Management Center in a new tab. The router decides which account serves each
           request, in the order set in its priority list. The management key stays in your Vault.
         </p>
+        <p className="text-xs text-muted-foreground" data-router-off-accounts-note>
+          Accounts you&apos;ve turned off in Arc can still be chosen by the router for plain requests from other apps.{" "}
+          {managementHref ? (
+            <>
+              Remove them in{" "}
+              <a
+                href={managementHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-router-off-accounts-link
+                className="font-medium text-foreground underline underline-offset-2 hover:text-primary"
+              >
+                CLIProxyAPI
+              </a>{" "}
+              to stop that.
+            </>
+          ) : (
+            "Remove them in CLIProxyAPI to stop that."
+          )}
+        </p>
 
         {status.managementKeyLinked ? (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-background/60 px-3 py-2 text-xs">

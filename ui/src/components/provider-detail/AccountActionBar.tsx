@@ -67,6 +67,8 @@ export interface AccountDetailActions {
   migratable?: boolean;
   migrating?: boolean;
   onMigrate?: () => void;
+  /** "Use in Arc" master switch is off: Test is disabled with "Turn on Use in Arc to test" and cooldown/refresh actions pause. */
+  notUsedInArc?: boolean;
   /** Operator disable / re-enable. */
   canDisable?: boolean;
   operatorDisabled?: boolean;
@@ -136,22 +138,30 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
   const extMissingTooltip =
     actions.missingExtensionHint?.trim() || `${actions.providerName} extension is not installed.`;
 
+  const notInArc = actions.notUsedInArc === true;
   const hasLeftAction = extMissing
     ? !actions.isMachine
     : Boolean(actions.migratable && actions.onMigrate) ||
-      Boolean(actions.operatorDisabled && !actions.providerSwitchedOff && actions.onTurnBackOn) ||
-      Boolean(!actions.operatorDisabled && !actions.suspendedByProvider && actions.signedOut && actions.onSignInAgain) ||
+      Boolean(!notInArc && actions.operatorDisabled && !actions.providerSwitchedOff && actions.onTurnBackOn) ||
       Boolean(
-        !actions.isMachine &&
+        !notInArc &&
+          !actions.operatorDisabled &&
+          !actions.suspendedByProvider &&
+          actions.signedOut &&
+          actions.onSignInAgain,
+      ) ||
+      Boolean(
+        !notInArc &&
+          !actions.isMachine &&
           !actions.operatorDisabled &&
           !actions.signedOut &&
           !actions.suspendedByProvider &&
           actions.cooldownDescription &&
           actions.onClearCooldown,
       ) ||
-      Boolean(!actions.isMachine && actions.onTest) ||
-      Boolean(actions.onRefresh) ||
-      Boolean(!actions.operatorDisabled && !actions.providerSwitchedOff && actions.canDisable && actions.onTurnOff);
+      Boolean(!actions.isMachine && (actions.onTest || notInArc)) ||
+      Boolean((!notInArc || actions.managedInLabel) && actions.onRefresh) ||
+      Boolean(!notInArc && !actions.operatorDisabled && !actions.providerSwitchedOff && actions.canDisable && actions.onTurnOff);
   const hasRightAction = Boolean(actions.managedInLabel || actions.onRemoveClick);
 
   const suspended = Boolean(actions.suspendedByProvider) && !actions.providerSwitchedOff;
@@ -222,7 +232,7 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
                   </button>
                 ) : null}
 
-                {actions.operatorDisabled && !actions.providerSwitchedOff && actions.onTurnBackOn ? (
+                {!notInArc && actions.operatorDisabled && !actions.providerSwitchedOff && actions.onTurnBackOn ? (
                   <button
                     type="button"
                     onClick={actions.onTurnBackOn}
@@ -234,7 +244,11 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
                   </button>
                 ) : null}
 
-                {!actions.operatorDisabled && !actions.suspendedByProvider && actions.signedOut && actions.onSignInAgain ? (
+                {!notInArc &&
+                !actions.operatorDisabled &&
+                !actions.suspendedByProvider &&
+                actions.signedOut &&
+                actions.onSignInAgain ? (
                   <button
                     type="button"
                     onClick={actions.onSignInAgain}
@@ -245,7 +259,8 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
                   </button>
                 ) : null}
 
-                {!actions.isMachine &&
+                {!notInArc &&
+                !actions.isMachine &&
                 !actions.operatorDisabled &&
                 !actions.signedOut &&
                 !actions.suspendedByProvider &&
@@ -263,7 +278,18 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
                   </button>
                 ) : null}
 
-                {!actions.isMachine && actions.onTest ? (
+                {!actions.isMachine && notInArc ? (
+                  <button
+                    type="button"
+                    disabled
+                    data-test-disabled-not-in-arc
+                    title="Turn on Use in Arc to test this account."
+                    className={cn(PILL_BASE, PILL_SECONDARY)}
+                  >
+                    <Zap className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    Turn on Use in Arc to test
+                  </button>
+                ) : !actions.isMachine && actions.onTest ? (
                   <button
                     type="button"
                     onClick={() => {
@@ -287,7 +313,7 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
                   </button>
                 ) : null}
 
-                {actions.onRefresh ? (
+                {(!notInArc || actions.managedInLabel) && actions.onRefresh ? (
                   <button
                     type="button"
                     onClick={actions.onRefresh}
@@ -303,7 +329,7 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
                   </button>
                 ) : null}
 
-                {!actions.operatorDisabled && !actions.providerSwitchedOff && actions.canDisable && actions.onTurnOff ? (
+                {!notInArc && !actions.operatorDisabled && !actions.providerSwitchedOff && actions.canDisable && actions.onTurnOff ? (
                   <Popover open={turnOffOpen} onOpenChange={setTurnOffOpen}>
                     <PopoverTrigger asChild>
                       <button
@@ -432,7 +458,7 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
           {actions.stepOffered && actions.onChooseUsedFor ? (
             <Notice tone="warning" compact data-step-offered={actions.profileId}>
               <NoticeText>
-                Not finished: anything it can bill for stays off until you choose what it is used for.
+                Waiting for your OK: only when you pick it until then.
               </NoticeText>
               <NoticeText>
                 <button type="button" onClick={actions.onChooseUsedFor} className={NOTICE_ACTION_BTN}>
