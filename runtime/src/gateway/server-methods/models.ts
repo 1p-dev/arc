@@ -1,4 +1,7 @@
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
+import { accountUseRefusal } from "../../agents/auth-profiles/account-use-refusal.js";
+import { resolveAuthProfileOrderForUse } from "../../agents/auth-profiles/order.js";
+import { billingPhraseOfStoredProfile } from "../../agents/auth-profiles/routability.js";
 import {
   routerConnectionsOffInArc,
   routerRowsServedByAccounts,
@@ -9,6 +12,8 @@ import {
   getAuthProfileStoreGeneration,
   withAuthProfileStoreReadScope,
 } from "../../agents/auth-profiles/store.js";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-account-fields.js";
 import { collectModelAvailabilityAnnotations } from "../../agents/availability-annotation.js";
 import { createBatchAvailabilityEvaluator, evaluateAvailability } from "../../agents/availability/evaluate.js";
 import { hasStaticProviderAuth } from "../../agents/model-auth.js";
@@ -22,8 +27,11 @@ import { getCatalogChangeGeneration } from "../../agents/providers/events.js";
 import { providersStoreRevision } from "../../agents/providers/store.js";
 import { collectRoutedModelKeys } from "../../agents/routing/router.js";
 import { routingStoreRevision } from "../../agents/routing/store.js";
+import { authProfileDisplayName } from "../../canon/account-name.js";
 import type { AvailabilityVerdict } from "../../canon/availability-verdict.js";
+import type { BillingPhrase } from "../../canon/billing-phrase.js";
 import { withoutPlanModelIdentity } from "../../canon/player-one-plans.js";
+import { describeProviderAccount } from "../../canon/provider-account-subject.js";
 import { selectProviderTestModel } from "../../canon/test-model.js";
 import {
   curatedCatalogueNews,
@@ -74,6 +82,119 @@ type WireModelVerdict = Pick<
   AvailabilityVerdict,
   "automatic" | "pickable" | "enabled" | "canBill" | "billingPhrase" | "reason" | "explanation" | "retryAt"
 >;
+
+export type WireModelServedBy = {
+  profileId: string;
+  label: string;
+  billing: BillingPhrase;
+};
+
+export type WireModelServingRefusal = {
+  code: "only_when_picked";
+  message: string;
+  placedLabel?: string;
+  keptOutLabel?: string;
+};
+
+/**
+ * Operator-facing label for an account in the model picker: operator name first, then sign-in email, then plain
+ * credential kind ("sign-in" or "API key"), with ` · via <router>` for virtual accounts. Never falls back to a raw
+ * profile id suffix (such as a UUID or `:default`).
+ */
+function servingAccountLabel(store: AuthProfileStore, profileId: string): string {
+  const credential = store.profiles?.[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
+  const explicitName = authProfileDisplayName(credential);
+  const directEmail =
+    typeof (credential as { email?: unknown } | undefined)?.email === "string"
+      ? (credential as { email: string }).email.trim() || undefined
+      : undefined;
+  const virtualEmail = isVirtualAccountCredential(credential) ? credential.display?.email : undefined;
+  const email = directEmail ?? virtualEmail;
+  const viaLabel = isVirtualAccountCredential(credential) ? credential.via.label : undefined;
+  const fallbackKind =
+    !explicitName && !email && credential
+      ? isVirtualAccountCredential(credential)
+        ? credential.accountKind === "subscription"
+          ? "sign-in"
+          : credential.accountKind === "included"
+            ? "included"
+            : "API key"
+        : credential.type === "oauth" || credential.type === "token"
+          ? "sign-in"
+          : credential.type === "api_key"
+            ? "API key"
+            : undefined
+      : undefined;
+  return describeProviderAccount({
+    profileId,
+    ...(credential ? { provider: credential.provider } : {}),
+    ...(explicitName ? { accountName: explicitName } : fallbackKind ? { accountName: fallbackKind } : {}),
+    ...(email ? { email } : {}),
+    ...(viaLabel ? { viaLabel } : {}),
+  }).subject;
+}
+
+/**
+ * Which account will answer `(provider, modelId)` in a chat using `poolId`, asked of the exact same #1049 order and
+ * partition (`resolveAuthProfileOrderForUse` + `partitionRoutableProfiles` + `onlyWhenPickedRefusal`) that chat turns
+ * run (T-1207). No second decider.
+ */
+function resolveChatServingAccount(params: {
+  store: AuthProfileStore | undefined;
+  cfg: PlayerOneConfig;
+  provider: string;
+  modelId: string;
+  poolId?: string;
+  verdictEnabled: boolean;
+  now: number;
+}): { servedBy?: WireModelServedBy; servingRefusal?: WireModelServingRefusal } {
+  if (!params.verdictEnabled || !params.store) {
+    return {};
+  }
+  try {
+    const accountOrder = resolveAuthProfileOrderForUse({
+      cfg: params.cfg,
+      store: params.store,
+      provider: params.provider,
+      modelId: params.modelId,
+      routableFor: "chat",
+      ...(params.poolId ? { poolId: params.poolId } : {}),
+      now: params.now,
+    });
+    if (accountOrder.order.length === 0 && accountOrder.onlyWhenPicked) {
+      const placedId = accountOrder.onlyWhenPicked.placed[0];
+      const keptOutId = accountOrder.onlyWhenPicked.keptOut[0];
+      const placedLabel = placedId ? servingAccountLabel(params.store, placedId) : undefined;
+      const keptOutLabel = keptOutId ? servingAccountLabel(params.store, keptOutId) : undefined;
+      const why =
+        placedId && accountUseRefusal(params.store, placedId)
+          ? `${placedLabel ?? "Your default account"} is switched off in Arc.`
+          : `${placedLabel ?? "Your default account"} can't serve this right now.`;
+      const message = `${why} ${keptOutLabel ?? "The remaining account"} is used for chat only when you pick it.`;
+      return {
+        servingRefusal: {
+          code: "only_when_picked",
+          message,
+          ...(placedLabel ? { placedLabel } : {}),
+          ...(keptOutLabel ? { keptOutLabel } : {}),
+        },
+      };
+    }
+    const profileId = accountOrder.order[0];
+    if (!profileId || !params.store.profiles?.[profileId]) {
+      return {};
+    }
+    return {
+      servedBy: {
+        profileId,
+        label: servingAccountLabel(params.store, profileId),
+        billing: billingPhraseOfStoredProfile(params.store, profileId, params.modelId),
+      },
+    };
+  } catch {
+    return {};
+  }
+}
 
 function toWireModelVerdict(verdict: AvailabilityVerdict): WireModelVerdict {
   return {
@@ -155,12 +276,20 @@ function listModels(catalog: ModelCatalogEntry[], cfg: PlayerOneConfig, agentDir
   // A router connection's own row that a synced account in a real service serves is left out: that account lists
   // the model from its service (Option A, D-1203). Rows no such account serves stay. Fail-open: hides nothing.
   // A connection whose plain pool reaches an account off in Arc lists none of its own rows (Use in Arc 03 row 7).
-  const { servedByAccounts, connectionsOff } = (() => {
+  const { authStore, servedByAccounts, connectionsOff } = (() => {
     try {
       const store = ensureAuthProfileStore(agentDir);
-      return { servedByAccounts: routerRowsServedByAccounts(store), connectionsOff: routerConnectionsOffInArc(store) };
+      return {
+        authStore: store,
+        servedByAccounts: routerRowsServedByAccounts(store),
+        connectionsOff: routerConnectionsOffInArc(store),
+      };
     } catch {
-      return { servedByAccounts: new Map<string, Set<string>>(), connectionsOff: new Set<string>() };
+      return {
+        authStore: undefined as AuthProfileStore | undefined,
+        servedByAccounts: new Map<string, Set<string>>(),
+        connectionsOff: new Set<string>(),
+      };
     }
   })();
   const allowed = allowedCatalog.length > 0 ? allowedCatalog : catalog;
@@ -225,10 +354,12 @@ function listModels(catalog: ModelCatalogEntry[], cfg: PlayerOneConfig, agentDir
       return null;
     }
   })();
+  const now = Date.now();
   const evaluateVerdict = createBatchAvailabilityEvaluator({
     kind: "chat",
     ...(poolId ? { poolId } : {}),
     caller: "operator",
+    now,
     deps: { agentDir },
   });
   const annotated = base.map((entry) => {
@@ -239,7 +370,24 @@ function listModels(catalog: ModelCatalogEntry[], cfg: PlayerOneConfig, agentDir
     });
     const cleanEntryName = stripEffortFromModelName(entry.name);
     const fullVerdict = evaluateVerdict({ provider: entry.provider, model: entry.id }, cleanEntryName);
-    const verdict = toWireModelVerdict(fullVerdict);
+    const { servedBy, servingRefusal } = resolveChatServingAccount({
+      store: authStore,
+      cfg,
+      provider: entry.provider,
+      modelId: entry.id,
+      poolId,
+      verdictEnabled: fullVerdict.enabled,
+      now,
+    });
+    const rawVerdict = toWireModelVerdict(fullVerdict);
+    const verdict: WireModelVerdict = servingRefusal
+      ? {
+          ...rawVerdict,
+          automatic: false,
+          pickable: false,
+          explanation: servingRefusal.message,
+        }
+      : rawVerdict;
     return {
       // A Player One AI plan row shows nothing that names or prices its real model (trust review of #782, P1-1).
       ...withoutPlanModelIdentity(withConfiguredEffort({ entry: { ...entry, name: cleanEntryName }, cfg, catalog })),
@@ -247,10 +395,12 @@ function listModels(catalog: ModelCatalogEntry[], cfg: PlayerOneConfig, agentDir
       ...(routedKeys ? { routed: routedKeys.has(modelKey(entry.provider, entry.id)) } : {}),
       ...(availability ? { availability } : {}),
       ...(notRoutable ? { notRoutable } : {}),
-      billing: decision.billing,
+      billing: servedBy?.billing ?? decision.billing,
       decidedBy: decision.decidedBy,
       verdict,
       off: !verdict.enabled,
+      ...(servedBy ? { servedBy } : {}),
+      ...(servingRefusal ? { servingRefusal } : {}),
       // Whether the row is a chat model: an image generator, a decision model or another specialist the catalogue
       // grades out of chat (`capabilities.chat: "unsupported"`) is not, and no page lists it as one.
       chatCapable: entry.capabilities?.chat !== "unsupported" && !isCuratedChatUnsupported(entry.provider, entry.id),
@@ -373,9 +523,10 @@ export const modelsHandlers: GatewayRequestHandlers = {
   // -- a hit never rebuilds it. Responds `{ model: null }` for an unknown id
   // (never an error) so a stale/renamed id degrades gracefully.
   "models.get": async ({ params, respond, context }) => {
-    const p = (params ?? {}) as { provider?: unknown; id?: unknown };
+    const p = (params ?? {}) as { provider?: unknown; id?: unknown; poolId?: unknown };
     const provider = typeof p.provider === "string" ? p.provider.trim() : "";
     const id = typeof p.id === "string" ? p.id.trim() : "";
+    const poolId = typeof p.poolId === "string" ? p.poolId.trim() || undefined : undefined;
     if (!provider || !id) {
       respond(
         false,
@@ -387,18 +538,50 @@ export const modelsHandlers: GatewayRequestHandlers = {
     try {
       const catalog = await context.loadGatewayModelCatalog();
       const cfg = loadConfig();
+      const agentDir = resolvePlayerOneCodingAgentDir();
       const entry = catalog.find((e) => e.provider === provider && e.id === id);
       const model = entry
         ? withAuthProfileStoreReadScope(() => {
+            const now = Date.now();
+            const authStore = (() => {
+              try {
+                return ensureAuthProfileStore(agentDir);
+              } catch {
+                return undefined;
+              }
+            })();
             const sameProvider = catalog.filter((e) => e.provider === provider);
             const { groupByMemberKey } = foldEffortVariantEntries(sameProvider);
             const foldedGroup = groupByMemberKey.get(`${provider.toLowerCase()}::${id.toLowerCase()}`);
             const cleanName = foldedGroup?.name ?? stripEffortFromModelName(entry.name);
             const fullVerdict = evaluateAvailability(
-              { kind: "chat", modelRef: { provider, model: id }, caller: "operator" },
-              { modelLabel: cleanName },
+              {
+                kind: "chat",
+                modelRef: { provider, model: id },
+                ...(poolId ? { poolId } : {}),
+                caller: "operator",
+                now,
+              },
+              { modelLabel: cleanName, agentDir },
             );
-            const verdict = toWireModelVerdict(fullVerdict);
+            const { servedBy, servingRefusal } = resolveChatServingAccount({
+              store: authStore,
+              cfg,
+              provider,
+              modelId: id,
+              poolId,
+              verdictEnabled: fullVerdict.enabled,
+              now,
+            });
+            const rawVerdict = toWireModelVerdict(fullVerdict);
+            const verdict: WireModelVerdict = servingRefusal
+              ? {
+                  ...rawVerdict,
+                  automatic: false,
+                  pickable: false,
+                  explanation: servingRefusal.message,
+                }
+              : rawVerdict;
             const baseEntry: ModelCatalogEntry = {
               ...entry,
               name: cleanName,
@@ -406,11 +589,14 @@ export const modelsHandlers: GatewayRequestHandlers = {
               ...(foldedGroup?.effortVariants ? { effortVariants: foldedGroup.effortVariants } : {}),
               ...(foldedGroup?.foldedIds ? { foldedIds: foldedGroup.foldedIds } : {}),
             };
+            const fallbackBilling = billingOf(provider, id);
             return {
               ...withoutPlanModelIdentity(withConfiguredEffort({ entry: baseEntry, cfg, catalog })),
-              ...billingOf(provider, id),
+              ...(servedBy ? { billing: servedBy.billing } : fallbackBilling),
               verdict,
               off: !verdict.enabled,
+              ...(servedBy ? { servedBy } : {}),
+              ...(servingRefusal ? { servingRefusal } : {}),
             };
           })
         : null;

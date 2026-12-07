@@ -242,6 +242,7 @@ export function resolveAuthProfileOrderForUse(params: AuthProfileOrderParams): {
     store: params.store,
     provider: params.provider,
     kind: params.routableFor,
+    ...(params.modelId ? { modelId: params.modelId } : {}),
     order,
     named: params.named,
     outside:
@@ -254,6 +255,7 @@ export function resolveAuthProfileOrderForUse(params: AuthProfileOrderParams): {
         : usableAccountsOutside(params, full),
     ...(params.use ? { use: params.use } : {}),
     ...(params.apiKeyOnly ? { only: isKey } : {}),
+    ...(params.now !== undefined ? { now: params.now } : {}),
   });
   return {
     order: partition.routable,

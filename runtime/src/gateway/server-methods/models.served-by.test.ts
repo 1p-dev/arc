@@ -1,0 +1,332 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { clearRuntimeAuthProfileStoreSnapshots, saveAuthProfileStore } from "../../agents/auth-profiles/store.js";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
+import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "../../agents/providers/store.js";
+import { createAccountPool } from "../../agents/routing/pools-store.js";
+import { closeRoutingStore, setModelSwitch, setRoutingDbPathForTests } from "../../agents/routing/store.js";
+import { clearConfigCache } from "../../config/config.js";
+import { clearModelsListCacheForTests, modelsHandlers } from "./models.js";
+import type { GatewayRequestContext } from "./types.js";
+
+const HOUR = 60 * 60 * 1000;
+const AT = "2026-12-07T11:51:40.000Z";
+
+type ListedRow = {
+  provider: string;
+  id: string;
+  billing?: string;
+  off?: boolean;
+  servedBy?: { profileId: string; label: string; billing: string };
+  servingRefusal?: { code: string; message: string; placedLabel?: string; keptOutLabel?: string };
+  verdict?: {
+    automatic: boolean;
+    pickable: boolean;
+    enabled: boolean;
+    canBill: boolean;
+    billingPhrase: string;
+    reason: string;
+    explanation: string;
+  };
+};
+
+let tempDir: string;
+let prevAgentDir: string | undefined;
+
+beforeEach(() => {
+  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "t1207-models-served-by-"));
+  prevAgentDir = process.env.PLAYER_ONE_AGENT_DIR;
+  process.env.PLAYER_ONE_AGENT_DIR = tempDir;
+  clearConfigCache();
+  clearRuntimeAuthProfileStoreSnapshots();
+  setRoutingDbPathForTests(path.join(tempDir, "routing.db"));
+  setProvidersDbPathForTests(path.join(tempDir, "providers.db"));
+  clearModelsListCacheForTests();
+});
+
+afterEach(() => {
+  clearModelsListCacheForTests();
+  clearRuntimeAuthProfileStoreSnapshots();
+  closeRoutingStore();
+  setRoutingDbPathForTests(null);
+  closeProvidersStore();
+  setProvidersDbPathForTests(null);
+  clearConfigCache();
+  if (prevAgentDir === undefined) {
+    delete process.env.PLAYER_ONE_AGENT_DIR;
+  } else {
+    process.env.PLAYER_ONE_AGENT_DIR = prevAgentDir;
+  }
+  fs.rmSync(tempDir, { recursive: true, force: true });
+});
+
+async function listModels(catalog: ModelCatalogEntry[], params: Record<string, unknown> = {}): Promise<ListedRow[]> {
+  let rows: ListedRow[] = [];
+  await modelsHandlers["models.list"]({
+    params,
+    context: { loadGatewayModelCatalog: async () => catalog } as unknown as GatewayRequestContext,
+    respond: (ok, payload) => {
+      expect(ok).toBe(true);
+      rows = ((payload as { models?: ListedRow[] } | undefined)?.models ?? []) as ListedRow[];
+    },
+  } as Parameters<(typeof modelsHandlers)["models.list"]>[0]);
+  return rows;
+}
+
+async function getModel(
+  catalog: ModelCatalogEntry[],
+  params: { provider: string; id: string; poolId?: string },
+): Promise<ListedRow | null> {
+  let model: ListedRow | null = null;
+  await modelsHandlers["models.get"]({
+    params,
+    context: { loadGatewayModelCatalog: async () => catalog } as unknown as GatewayRequestContext,
+    respond: (ok, payload) => {
+      expect(ok).toBe(true);
+      model = ((payload as { model?: ListedRow | null } | undefined)?.model ?? null) as ListedRow | null;
+    },
+  } as Parameters<(typeof modelsHandlers)["models.get"]>[0]);
+  return model;
+}
+
+describe("T-1207: models.list and models.get name the serving account from the #1049 decider", () => {
+  const GROK_CATALOG: ModelCatalogEntry[] = [{ id: "grok-4.7", name: "Grok 4.7", provider: "xai" }];
+
+  it("Frank's case: sign-in off in Arc beside an only-when-picked key names no key, carries the refusal, and stops pooling the off sign-in for billing", async () => {
+    upsertProvider({ id: "xai", type: "xai", enabled: true, discovery: false }, "operator");
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "xai:default": {
+          type: "oauth",
+          provider: "xai",
+          access: "tok-sub", // secret-scan-ok
+          refresh: "ref-sub", // secret-scan-ok
+          expires: Date.now() + HOUR,
+          metadata: { displayName: "me@" },
+        },
+        "xai:api-key": {
+          type: "api_key",
+          provider: "xai",
+          key: "xai-test-key", // secret-scan-ok
+        },
+      },
+      accountPlace: {
+        "xai:default": "routable",
+        "xai:api-key": "not_routable",
+      },
+      arcUse: {
+        "xai:default": { allowed: false, by: "operator", at: AT },
+      },
+      usageStats: {},
+    };
+    saveAuthProfileStore(store, tempDir);
+
+    const [listed] = await listModels(GROK_CATALOG);
+    expect(listed).toBeDefined();
+    expect(listed.servedBy).toBeUndefined();
+    expect(listed.servingRefusal).toEqual({
+      code: "only_when_picked",
+      placedLabel: "xAI (me@)",
+      keptOutLabel: "xAI (API key)",
+      message: "xAI (me@) is switched off in Arc. xAI (API key) is used for chat only when you pick it.",
+    });
+    expect(listed.billing).toBe("pay_per_use");
+    expect(listed.off).toBe(false);
+    expect(listed.verdict).toMatchObject({
+      automatic: false,
+      pickable: false,
+      enabled: true,
+      explanation: listed.servingRefusal?.message,
+    });
+
+    const single = await getModel(GROK_CATALOG, { provider: "xai", id: "grok-4.7" });
+    expect(single?.servedBy).toBeUndefined();
+    expect(single?.servingRefusal).toEqual(listed.servingRefusal);
+    expect(single?.billing).toBe("pay_per_use");
+  });
+
+  it("plain case: sign-in on in Arc beside an only-when-picked key names the sign-in with in_your_plan billing and no refusal", async () => {
+    upsertProvider({ id: "xai", type: "xai", enabled: true, discovery: false }, "operator");
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "xai:default": {
+          type: "oauth",
+          provider: "xai",
+          access: "tok-sub", // secret-scan-ok
+          refresh: "ref-sub", // secret-scan-ok
+          expires: Date.now() + HOUR,
+          metadata: { displayName: "me@" },
+        },
+        "xai:api-key": {
+          type: "api_key",
+          provider: "xai",
+          key: "xai-test-key", // secret-scan-ok
+        },
+      },
+      accountPlace: {
+        "xai:default": "routable",
+        "xai:api-key": "not_routable",
+      },
+      usageStats: {},
+    };
+    saveAuthProfileStore(store, tempDir);
+
+    const [listed] = await listModels(GROK_CATALOG);
+    expect(listed.servedBy).toEqual({
+      profileId: "xai:default",
+      label: "xAI (me@)",
+      billing: "in_your_plan",
+    });
+    expect(listed.servingRefusal).toBeUndefined();
+    expect(listed.billing).toBe("in_your_plan");
+    expect(listed.verdict).toMatchObject({ automatic: true, pickable: true, enabled: true });
+
+    const single = await getModel(GROK_CATALOG, { provider: "xai", id: "grok-4.7" });
+    expect(single?.servedBy).toEqual(listed.servedBy);
+    expect(single?.servingRefusal).toBeUndefined();
+  });
+
+  it("Mai's edge rule: an only-when-picked pay-per-use key with no placed sibling names the key tagged pay_per_use", async () => {
+    upsertProvider({ id: "openrouter", type: "openrouter", enabled: true, discovery: false }, "operator");
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "openrouter:api": {
+          type: "api_key",
+          provider: "openrouter",
+          key: "or-test-key", // secret-scan-ok
+          metadata: { displayName: "Work key" },
+        },
+      },
+      accountPlace: {
+        "openrouter:api": "not_routable",
+      },
+      usageStats: {},
+    };
+    saveAuthProfileStore(store, tempDir);
+
+    const [listed] = await listModels([{ id: "deepseek-v3", name: "DeepSeek V3", provider: "openrouter" }]);
+    expect(listed.servedBy).toEqual({
+      profileId: "openrouter:api",
+      label: "OpenRouter (Work key)",
+      billing: "pay_per_use",
+    });
+    expect(listed.servingRefusal).toBeUndefined();
+    expect(listed.billing).toBe("pay_per_use");
+    expect(listed.verdict?.pickable).toBe(true);
+  });
+
+  it("follows the chat's pool order when choosing servedBy", async () => {
+    upsertProvider({ id: "xai", type: "xai", enabled: true, discovery: false }, "operator");
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "xai:default": {
+          type: "oauth",
+          provider: "xai",
+          access: "tok-sub", // secret-scan-ok
+          refresh: "ref-sub", // secret-scan-ok
+          expires: Date.now() + HOUR,
+          metadata: { displayName: "SuperGrok" },
+        },
+        "xai:api-key": {
+          type: "api_key",
+          provider: "xai",
+          key: "xai-test-key", // secret-scan-ok
+          metadata: { displayName: "Billing key" },
+        },
+      },
+      accountPlace: {
+        "xai:default": "routable",
+        "xai:api-key": "routable",
+      },
+      usageStats: {},
+    };
+    saveAuthProfileStore(store, tempDir);
+    const keyPool = createAccountPool({ name: "Key Pool", accountOrder: ["xai:api-key"] }, "operator");
+
+    const [inDefault] = await listModels(GROK_CATALOG);
+    expect(inDefault.servedBy).toEqual({
+      profileId: "xai:default",
+      label: "xAI (SuperGrok)",
+      billing: "in_your_plan",
+    });
+
+    const [inKeyPool] = await listModels(GROK_CATALOG, { poolId: keyPool.id });
+    expect(inKeyPool.servedBy).toEqual({
+      profileId: "xai:api-key",
+      label: "xAI (Billing key)",
+      billing: "pay_per_use",
+    });
+    expect(inKeyPool.billing).toBe("pay_per_use");
+  });
+
+  it("never falls back to a raw UUID profile id in servedBy.label for unlabelled accounts", async () => {
+    upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
+    const uuidId = "anthropic:5eed0002-7e57-4a22-8b0b-c0ffee000002";
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        [uuidId]: {
+          type: "oauth",
+          provider: "anthropic",
+          access: "tok-claude", // secret-scan-ok
+          refresh: "ref-claude", // secret-scan-ok
+          expires: Date.now() + HOUR,
+        },
+      },
+      accountPlace: { [uuidId]: "routable" },
+      usageStats: {},
+    };
+    saveAuthProfileStore(store, tempDir);
+
+    const [listed] = await listModels([{ id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", provider: "anthropic" }]);
+    expect(listed.servedBy).toEqual({
+      profileId: uuidId,
+      label: "Claude (sign-in)",
+      billing: "in_your_plan",
+    });
+    expect(listed.servedBy?.label).not.toContain("5eed0002");
+  });
+
+  it("omits servedBy and servingRefusal when all accounts are off in Arc or the model is switched off", async () => {
+    upsertProvider({ id: "xai", type: "xai", enabled: true, discovery: false }, "operator");
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "xai:default": {
+          type: "oauth",
+          provider: "xai",
+          access: "tok-sub", // secret-scan-ok
+          refresh: "ref-sub", // secret-scan-ok
+          expires: Date.now() + HOUR,
+        },
+      },
+      arcUse: {
+        "xai:default": { allowed: false, by: "operator", at: AT },
+      },
+      usageStats: {},
+    };
+    saveAuthProfileStore(store, tempDir);
+
+    const [allOff] = await listModels(GROK_CATALOG);
+    expect(allOff.servedBy).toBeUndefined();
+    expect(allOff.servingRefusal).toBeUndefined();
+    expect(allOff.off).toBe(true);
+    expect(allOff.verdict?.reason).toBe("not_used_in_arc");
+
+    // Turn account back on, switch model off for chat: servedBy stays omitted.
+    saveAuthProfileStore({ ...store, arcUse: { "xai:default": { allowed: true, by: "operator", at: AT } } }, tempDir);
+    setModelSwitch("chat", "xai/grok-4.7", "off");
+    clearModelsListCacheForTests();
+    const [modelOff] = await listModels(GROK_CATALOG);
+    expect(modelOff.servedBy).toBeUndefined();
+    expect(modelOff.servingRefusal).toBeUndefined();
+    expect(modelOff.off).toBe(true);
+  });
+});
