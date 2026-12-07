@@ -6,6 +6,7 @@ import { saveAuthProfileStore } from "./auth-profiles.js";
 import { accountUsedFor, onlyWhenPickedRefusal, partitionRoutableProfiles } from "./auth-profiles/routability.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { chooseActiveCliProfile } from "./claude-cli-provision.js";
+import { runInTurnUseScope } from "./turn-use-scope.js";
 import { FailoverError } from "./failover-error.js";
 import { resolveApiKeyForProvider } from "./model-auth.js";
 import { presentTerminalModelFailure } from "./model-fallback-failure.js";
@@ -81,6 +82,8 @@ async function walk(
       agentDir,
       pickedModel: true,
       ...(namedProfileId ? { namedProfileId } : {}),
+      // Frank's own chat: the refusal names his accounts and where to pick (an outsider is told the reason only, T-1207).
+      turnContext: { outside: false, unattended: false },
       run,
     });
   });
@@ -173,9 +176,16 @@ describe("a model pick never falls back to an account that is only when picked (
       },
       accountPlace: { "anthropic:me": "not_routable", "anthropic:work": "routable" },
     };
-    const choice = chooseActiveCliProfile({ harness: "claude", provider: "anthropic", store });
+    // The operator's own harness turn: the refusal names the accounts and where to pick (T-1207).
+    const choice = runInTurnUseScope({ outside: false, unattended: false }, () =>
+      chooseActiveCliProfile({ harness: "claude", provider: "anthropic", store }),
+    );
     expect(choice.profileId).toBeUndefined();
     expect(choice.refusal).toContain("only when you pick it");
+    // With no turn at all (unknown, judged outside), the reason only: no labels, picker or Used for panel.
+    expect(chooseActiveCliProfile({ harness: "claude", provider: "anthropic", store }).refusal).toBe(
+      "This model isn't used automatically in this chat.",
+    );
     expect(choice.refusal).not.toContain("anthropic:");
     // With the sign-in placed, it serves the harness as before.
     const placed = chooseActiveCliProfile({
