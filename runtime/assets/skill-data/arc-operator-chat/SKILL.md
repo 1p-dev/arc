@@ -87,5 +87,5 @@ After a compaction
 Pace check, after every compaction and at natural breaks (each lead sees only its own division; you see the whole)
 - [ ] What is moving against what is ready and waiting (the journal, the sessions under you), and work held behind one queue, person or step that could run side by side, or with people idle
 - [ ] Estimates that slipped more than once, and waits with no time set
-- [ ] Anything slow: its lead told what and the faster route, and only then the operator, in one line
+- [ ] Anything slow: its lead told what and the faster route, and the operator in one line
 - [ ] Coding work: `arc-health-coding` too
