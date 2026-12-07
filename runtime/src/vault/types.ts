@@ -437,6 +437,8 @@ export const VAULT_READ_AUDIT_ACTIONS: ReadonlySet<string> = new Set([
   "harness_key_file",
   // A harness agent's own MCP server was handed a value at its session's start.
   "harness_mcp_value",
+  // An agent's backup import was unlocked with a code it named as a Vault item.
+  "backup_unlock",
   // Metadata and listings.
   "item_get",
   "item_list",

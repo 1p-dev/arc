@@ -157,6 +157,15 @@ export async function unlockImport(params: {
   ageHeaderBase64?: unknown;
   /** Who unlocked, for the audit. */
   actor: string;
+  /** Where the passphrase came from, for the audit: a Vault item (by id) or typed. Never the value. */
+  source?: UnlockSource;
+  /**
+   * Check only against the import's own header (a staged part's, or the pull
+   * listing's), never one the caller or an earlier unlock supplied: an agent's
+   * unlock, so a code from the Vault cannot be tested against a header the
+   * agent made (`agent-tools/import-unlock-run.ts`).
+   */
+  ownHeaderOnly?: boolean;
 }): Promise<{ ok: true } | { ok: false; refusal: UnlockRefusalCode }> {
   const { importId, actor } = params;
   if (!IMPORT_ID_RE.test(importId)) {
@@ -184,12 +193,26 @@ export async function unlockImport(params: {
   if ("refusal" in header) {
     return { ok: false, refusal: header.refusal };
   }
-  // Counted now, in the same step as the limit check and before the check is
-  // awaited, so attempts sent in parallel cannot pass the limit together.
-  if (!limiter().check(subject).allowed) {
+  if (params.ownHeaderOnly && !header.own) {
+    return { ok: false, refusal: "no_part" };
+  }
+  // Every try counts against the import, against the header it is checked
+  // on (the same parts staged again as a new import share it, so re-staging
+  // gives no fresh tries) and against a Vault item's code (one item cannot be
+  // tried on many headers). Counted now, in the same step as the limit check
+  // and before the check is awaited, so tries sent in parallel cannot pass
+  // the limit together.
+  const subjects = [
+    subject,
+    { identity: `header:${createHash("sha256").update(header.bytes).digest("hex")}` },
+    ...(params.source?.kind === "vault" ? [{ identity: `vault:${params.source.itemId}` }] : []),
+  ];
+  if (subjects.some((entry) => !limiter().check(entry).allowed)) {
     return { ok: false, refusal: "too_many_attempts" };
   }
-  limiter().recordFailure(subject);
+  for (const entry of subjects) {
+    limiter().recordFailure(entry);
+  }
 
   const passphrase = BackupPassphrase.from(params.passphrase);
   let check: Awaited<ReturnType<typeof checkPassphraseAgainstHeader>>;
@@ -201,11 +224,13 @@ export async function unlockImport(params: {
   }
   if (check.result !== "ok") {
     passphrase.dispose();
-    writeAudit(actor, "import.unlock", importId, { outcome: check.result });
+    writeAudit(actor, "import.unlock", importId, { outcome: check.result, ...sourceDetail(params.source) });
     return { ok: false, refusal: check.result === "not_age" ? "not_encrypted" : check.result };
   }
   if (header.own) {
-    limiter().reset(subject);
+    for (const entry of subjects) {
+      limiter().reset(entry);
+    }
   }
   const digest = headerDigest(check.header);
   const held = unlocks().get(importId);
@@ -225,7 +250,7 @@ export async function unlockImport(params: {
       timer,
     });
   }
-  writeAudit(actor, "import.unlock", importId, { outcome: "unlocked" });
+  writeAudit(actor, "import.unlock", importId, { outcome: "unlocked", ...sourceDetail(params.source) });
   try {
     noteImportUnlocked(importId);
   } catch (error) {
@@ -245,6 +270,16 @@ export async function unlockImport(params: {
     );
   }
   return { ok: true };
+}
+
+/** Where an unlock's passphrase came from: the page's field, a code an agent was given, or a Vault item. */
+export type UnlockSource = { kind: "typed" } | { kind: "vault"; itemId: string };
+
+function sourceDetail(source: UnlockSource | undefined): Record<string, string> {
+  if (!source) {
+    return {};
+  }
+  return source.kind === "vault" ? { source: "vault", vaultItemId: source.itemId } : { source: "typed" };
 }
 
 function headerDigest(header: AgeHeader): string {
