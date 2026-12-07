@@ -78,8 +78,13 @@ export function remedyFor(cause: unknown): string {
   switch (code) {
     case "instance_not_applied":
       return "Call import_plan again without naming the instance part in select or the id maps; everything else in the backup merges.";
-    case "not_previewed":
-      return "The preview has not finished: follow the import with backup_status, then call import_plan again.";
+    case "not_previewed": {
+      // "import not previewed: <status>": a discarded, applied or failed import is past planning.
+      const status = cause instanceof Error ? /not previewed: (\w+)/.exec(cause.message)?.[1] : undefined;
+      return status && status !== "staged" && status !== "uploading" && status !== "previewing"
+        ? `The import is ${status}, not previewed, so it cannot be planned: stage the backup again with import_archive if it is still wanted.`
+        : "The preview has not finished: follow the import with backup_status, then call import_plan again.";
+    }
     case "not_found":
       return "No import has this id: find the importId with backup_status.";
     case "busy":
@@ -382,6 +387,13 @@ export function createImportApplyTool(ctx: ImportToolContext): AnyAgentTool {
   };
 }
 
+/** The refusal in the tool's own words: the gateway's names a page button for some. */
+function cancelMessage(outcome: { refusal: string; message: string }): string {
+  return outcome.refusal === "hold_unreleased"
+    ? "This restore is not finished: it still holds items switched off, so it cannot be discarded."
+    : outcome.message;
+}
+
 /** What the agent does about a discard that was refused, by its refusal. */
 function cancelRemedy(refusal: string): string {
   switch (refusal) {
@@ -403,7 +415,7 @@ export function createImportCancelTool(ctx: ImportToolContext): AnyAgentTool {
     label: "Discard an import",
     ownerOnly: true,
     description:
-      "Discards a staged import that will not be applied: deletes its uploaded parts and extracted copy and keeps its record as cancelled. Refused while a pull still feeds it, while it is checked or applied, and once applied. " +
+      "Discards a staged import that will not be applied: deletes its uploaded parts and extracted copy and keeps its record as cancelled. Refused while a pull still feeds it, while it is checked or applied, and once applied. Never call it while your own import_archive for the import is still running. " +
       SKILL_HINT,
     parameters: {
       type: "object",
@@ -427,7 +439,7 @@ export function createImportCancelTool(ctx: ImportToolContext): AnyAgentTool {
         return errorResult({
           tool: "import_cancel",
           kind: "unsupported",
-          message: outcome.message,
+          message: cancelMessage(outcome),
           remedy: cancelRemedy(outcome.refusal),
         });
       }
