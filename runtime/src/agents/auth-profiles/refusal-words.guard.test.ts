@@ -76,7 +76,9 @@ describe("refusal words name their reader", () => {
   it("finds the callers (the scan is not blind)", () => {
     expect(found.some((call) => call.key === "src/agents/model-fallback.ts#accountUseRefusalMessage")).toBe(true);
     expect(found.some((call) => call.key === "src/canon/availability-verdict.ts#accountUseRefusalSentence")).toBe(true);
-    expect(found.some((call) => call.key === "src/agents/providers/provider-access.ts#onlyWhenPickedMessage")).toBe(true);
+    expect(found.some((call) => call.key === "src/agents/providers/provider-access.ts#onlyWhenPickedMessage")).toBe(
+      true,
+    );
   });
 
   it("every call passes the reader, or is named with why its scope is enough", () => {
