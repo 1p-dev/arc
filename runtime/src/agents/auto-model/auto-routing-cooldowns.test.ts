@@ -27,6 +27,7 @@ const A2_ID = "google-antigravity:via:cliproxy:a2";
 const CODEX_DEFAULT_ID = "openai-codex:default";
 const CODEX_A6_ID = "openai-codex:via:cliproxy:a6";
 const CLIPROXY_CONN_ID = "cliproxy:default";
+const ARC_USE_ON = { allowed: true, by: "operator", at: "2026-12-06T00:00:00Z" } as const;
 
 const FUTURE_5D = () => Date.now() + 5 * 24 * 60 * 60 * 1000;
 
@@ -176,6 +177,7 @@ describe("T-1205: Auto mode unified routing, virtual accounts, cooldowns, @profi
         [CODEX_DEFAULT_ID]: "routable",
         [CODEX_A6_ID]: "routable",
       },
+      arcUse: { [A8_ID]: ARC_USE_ON, [A2_ID]: ARC_USE_ON },
       usageStats: {
         [CODEX_DEFAULT_ID]: { usageCooldownUntil: until, usageCooldownReason: "weekly-limit" },
         [CODEX_A6_ID]: { usageCooldownUntil: until, usageCooldownReason: "weekly-limit" },
@@ -250,6 +252,7 @@ describe("T-1205: Auto mode unified routing, virtual accounts, cooldowns, @profi
         }),
       },
       accountPlace: { [A2_ID]: "routable", [A8_ID]: "routable" },
+      arcUse: { [A2_ID]: ARC_USE_ON, [A8_ID]: ARC_USE_ON },
       usageStats: {
         [A2_ID]: { usageCooldownUntil: until, usageCooldownReason: "5h-limit" },
       },
@@ -313,6 +316,7 @@ describe("T-1205: Auto mode unified routing, virtual accounts, cooldowns, @profi
         }),
       },
       accountPlace: { [A2_ID]: "routable", [A8_ID]: "routable" },
+      arcUse: { [A2_ID]: ARC_USE_ON, [A8_ID]: ARC_USE_ON },
       usageStats: {
         [A2_ID]: { usageCooldownUntil: until, usageCooldownReason: "5h-limit" },
       },
@@ -424,6 +428,7 @@ describe("T-1205: Auto mode unified routing, virtual accounts, cooldowns, @profi
         }),
       },
       accountPlace: { [A8_ID]: "routable" },
+      arcUse: { [A8_ID]: ARC_USE_ON },
       usageStats: {
         [A8_ID]: {
           modelCooldowns: {
@@ -548,6 +553,7 @@ describe("T-1205: Auto mode unified routing, virtual accounts, cooldowns, @profi
           servedModels: ["gemini-4-neon-xhigh"],
         }),
       },
+      arcUse: { [A8_ID]: ARC_USE_ON },
     });
     upsertProvider(
       { id: "google-antigravity", type: "google-antigravity", enabled: true, discovery: false },
@@ -593,5 +599,51 @@ describe("T-1205: Auto mode unified routing, virtual accounts, cooldowns, @profi
     });
     expect(direct).toContain("Active pool: Work Pool");
     expect(direct).toContain("Provider order: google, anthropic");
+  });
+
+  it("does not offer a google-antigravity router account with no arcUse setting (rev 231 default off)", () => {
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        [CLIPROXY_CONN_ID]: { type: "api_key", provider: "cliproxy", key: "router-key" }, // secret-scan-ok
+        [A8_ID]: makeVirtualAccount({
+          provider: "google-antigravity",
+          remoteId: "a8",
+          servedModels: ["gemini-4-neon-xhigh", "gemini-4-carbon"],
+        }),
+      },
+      accountPlace: { [A8_ID]: "routable" },
+    };
+    saveAuthProfileStore(store);
+    upsertProvider(
+      { id: "google-antigravity", type: "google-antigravity", enabled: true, discovery: false },
+      "operator",
+    );
+    writeAccountPool({
+      id: "default",
+      name: "Default Pool",
+      isDefault: true,
+      accountOrder: [A8_ID],
+      strategy: { kind: "inherit" },
+    });
+    flushRouterCaches();
+
+    const inputs = autoModelInputs({
+      cfg: {},
+      narrowTo: [`google-antigravity/gemini-4-neon-xhigh@${A8_ID}`, "google-antigravity/gemini-4-carbon"],
+    });
+    expect(inputs.choices).toEqual([]);
+    expect(autoHasRoutableChoice({})).toBe(false);
+
+    // The same store with Use in Arc switched on is offered, so arcUse alone decides the empty list above.
+    saveAuthProfileStore({ ...store, arcUse: { [A8_ID]: ARC_USE_ON } });
+    flushRouterCaches();
+    const optedIn = autoModelInputs({
+      cfg: {},
+      narrowTo: [`google-antigravity/gemini-4-neon-xhigh@${A8_ID}`, "google-antigravity/gemini-4-carbon"],
+    });
+    const optedInModels = optedIn.choices.flatMap((c) => c.rows.map((r) => `${r.provider}/${r.id}`));
+    expect(optedInModels).toContain("google-antigravity/gemini-4-neon-xhigh");
+    expect(autoHasRoutableChoice({})).toBe(true);
   });
 });

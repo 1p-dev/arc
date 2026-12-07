@@ -38,6 +38,24 @@
     "dataUse": "https://platform.kimi.ai/docs/agreement/userprivacy",
     "modelsEndpoint": { "url": "https://api.moonshot.ai/v1/models", "auth": "key" },
   },
+  // Read 2026-12-06: https://platform.kimi.ai/docs/agreement/modeluse (§4, updated 2026-07-30). Unless otherwise
+  // expressly agreed in writing, Customer Content may be used to develop and improve the Services (including training).
+  // `billingNote` keeps the block readable by older lenient runtimes (checkAccountReadableByLenientRuntimes).
+  "account": {
+    "billingNote": "Billed per token on Kimi Open Platform (pay-as-you-go balance).",
+    "termsCheckedAt": "2026-12",
+    "training": {
+      "apiKey": {
+        "trains": "yes",
+        "setting": "Separate written or enterprise agreement with Moonshot AI",
+        "steps": [
+          "No self-service opt-out toggle is offered for pay-as-you-go Kimi Open Platform API keys.",
+          "Contact Moonshot AI (governance@moonshot.ai) to request an enterprise arrangement or separate written agreement restricting model training on Customer Content.",
+        ],
+        "link": "https://platform.kimi.ai/docs/agreement/modeluse",
+      },
+    },
+  },
   // How this provider bills: per token, by plan, or both, as its `account` block says (the publish gate holds the two
   // together).
   "billing": { "perToken": true, "plan": false },

@@ -41,6 +41,34 @@
     "plan": "oauth",
     // Whether its harness agents may use an account nobody switched (canon agent-use.ts; A-1127-11, 27 Nov 2026).
     "agentUseDefault": "on",
+    // Warning without an off default (T-1206, 2026-12-06): https://spacexsi.com/legal/acceptable-use-policy and
+    // https://spacexsi.com/legal/terms-of-service (redirects from x.ai/legal/*). Applies to subscription sign-ins only.
+    "arcUseWarning": "xAI's (SpaceXSI) Acceptable Use Policy forbids unauthorized automated or non-human access to Grok.",
+    "arcUseWarningLinks": {
+      "label": "xAI's terms",
+      "urls": ["https://spacexsi.com/legal/acceptable-use-policy", "https://spacexsi.com/legal/terms-of-service"],
+    },
+    "arcUseWarningAppliesTo": "subscription",
+    // Read 2026-12-06: https://spacexsi.com/legal/faq (redirect from x.ai/legal/faq) and
+    // https://docs.grok.com/developers/faq/security (redirect from docs.x.ai/developers/faq/security).
+    "termsCheckedAt": "2026-12",
+    "training": {
+      "subscription": {
+        "trains": "if_on",
+        "setting": "grok.com › Settings › Data › Improve the Model",
+        "steps": [
+          "Open https://grok.com and sign in.",
+          "Go to Settings, then Data.",
+          "Turn off Improve the Model (on the Grok mobile app: Settings › Data Controls › Improve the model).",
+          "If you access Grok through X, also turn off Grok data sharing in X's privacy settings.",
+        ],
+        "link": "https://spacexsi.com/legal/faq",
+      },
+      "apiKey": {
+        "trains": "no",
+        "link": "https://docs.grok.com/developers/faq/security",
+      },
+    },
   },
   // How this provider bills: per token, by plan, or both, as its `account` block says (the publish gate holds the two
   // together).
