@@ -353,7 +353,9 @@ function paidPlanIds(): ReadonlySet<string> {
     marker && typeof marker === "object" && Array.isArray((marker as { plans?: unknown }).plans)
       ? ((marker as { plans: unknown[] }).plans as Array<{ id?: unknown; tier?: unknown }>)
       : [];
-  return new Set(plans.filter((plan) => plan?.tier === "paid" && typeof plan.id === "string").map((plan) => plan.id as string));
+  return new Set(
+    plans.filter((plan) => plan?.tier === "paid" && typeof plan.id === "string").map((plan) => plan.id as string),
+  );
 }
 
 /**
