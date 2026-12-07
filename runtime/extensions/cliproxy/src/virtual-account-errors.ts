@@ -513,7 +513,12 @@ export function classifyCliProxyWireError(
   // No HTTP status and no cooldown/quota text code: hold the connection ONLY on an explicit network/transport
   // failure or router client-key rejection — never merely because status is undefined.
   if (ROUTER_CLIENT_KEY_RE.test(combinedText)) {
-    const holdUntil = recordCliProxyConnectionUnreachable(conn.connectionProfileId, now, "router_client_key_rejected", {});
+    const holdUntil = recordCliProxyConnectionUnreachable(
+      conn.connectionProfileId,
+      now,
+      "router_client_key_rejected",
+      {},
+    );
     return { kind: "connection_unreachable", holdUntil, reason: "router_client_key_rejected", trace };
   }
   if (UPSTREAM_AUTH_RE.test(combinedText)) {

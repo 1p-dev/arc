@@ -58,12 +58,12 @@ import { attemptOAuthRefreshRescue } from "../auth-profiles/oauth-refresh-rescue
 import { isProfileUnavailableForModel } from "../auth-profiles/order.js";
 import { placeMovingSession } from "../auth-profiles/place-moving-session.js";
 import { placedAccountMovedAtLimit } from "../auth-profiles/place-session-account.js";
-import { describeUnavailableAccounts } from "../auth-profiles/unavailable-accounts.js";
 import {
   subscribeToAuthProfileCredentialUpdates,
   type AuthProfileCredentialUpdate,
 } from "../auth-profiles/runtime-credential-updates.js";
 import { loadAuthProfileStoreForRuntime, resolveAuthProfileStoreIdentityForProfile } from "../auth-profiles/store.js";
+import { describeUnavailableAccounts } from "../auth-profiles/unavailable-accounts.js";
 import { isVirtualAccountCredential, virtualProfilesNotServingModel } from "../auth-profiles/virtual-account-fields.js";
 import { MINIMUM_COMPACTION_SAVINGS_TOKENS } from "../compaction-boundaries.js";
 import { noteIdleTurnEnded, noteIdleTurnQueued } from "../compaction-idle-turns.js";

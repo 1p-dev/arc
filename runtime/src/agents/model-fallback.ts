@@ -39,7 +39,6 @@ import {
   resolveAuthProfileOrderForUse,
 } from "./auth-profiles.js";
 import { accountUseRefusalMessage, everyAccountOffInArc } from "./auth-profiles/account-use-refusal.js";
-import { describeUnavailableAccounts } from "./auth-profiles/unavailable-accounts.js";
 import {
   evaluateStoredCredentialEligibility,
   isManagedInfrastructureCredential,
@@ -54,6 +53,7 @@ import {
 import { AccountKeptOutError } from "./auth-profiles/routability.js";
 import { withAuthProfileStoreReadScope } from "./auth-profiles/store.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
+import { describeUnavailableAccounts } from "./auth-profiles/unavailable-accounts.js";
 import { resolveContextTokensForModel } from "./context.js";
 import { createProviderAccountFailureReporter } from "./cooldown/provider-account-failure.js";
 import {

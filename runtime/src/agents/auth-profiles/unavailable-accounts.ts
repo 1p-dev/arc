@@ -53,7 +53,11 @@ function isActive(until: number | undefined, now: number): until is number {
   return typeof until === "number" && Number.isFinite(until) && until > now;
 }
 
-function routerHoldOf(store: AuthProfileStore, profileId: string, now: number): Omit<RouterHeldAccount, "accountLabel"> | undefined {
+function routerHoldOf(
+  store: AuthProfileStore,
+  profileId: string,
+  now: number,
+): Omit<RouterHeldAccount, "accountLabel"> | undefined {
   const cred = store.profiles?.[profileId];
   if (!cred || !isVirtualAccountCredential(cred)) {
     return undefined;
@@ -146,7 +150,9 @@ export function describeUnavailableAccounts(params: {
       continue;
     }
     const stats = store.usageStats?.[profileId];
-    const modelUntil = params.modelId ? getActiveModelCooldown(store, profileId, params.modelId, now)?.until : undefined;
+    const modelUntil = params.modelId
+      ? getActiveModelCooldown(store, profileId, params.modelId, now)?.until
+      : undefined;
     const until = [stats?.cooldownUntil, modelUntil].filter((value) => isActive(value, now));
     if (until.length > 0) {
       cooling.push({ accountLabel: usageAccountLabel(store, profileId, accounts), until: Math.max(...until) });

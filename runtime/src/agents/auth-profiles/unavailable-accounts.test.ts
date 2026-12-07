@@ -28,7 +28,13 @@ function routerAccount(prefix: string, name: string): VirtualAccountCredential {
     servedModels: ["claude-opus-5-5"],
     servedKinds: ["chat"],
     metadata: { displayName: name },
-    via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix, ref: `idx-${prefix}`, label: "CLIProxyAPI" },
+    via: {
+      adapter: "cliproxy",
+      connectionProfileId: "cliproxy:default",
+      prefix,
+      ref: `idx-${prefix}`,
+      label: "CLIProxyAPI",
+    },
   };
 }
 
@@ -134,8 +140,12 @@ describe("describeUnavailableAccounts", () => {
 
   it("returns null when no account holds a state it can name", () => {
     expect(
-      describeUnavailableAccounts({ store: outageStore(), profileIds: ["anthropic:via:cliproxy:a5"], providerLabel: "Claude", now: NOW })
-        .message,
+      describeUnavailableAccounts({
+        store: outageStore(),
+        profileIds: ["anthropic:via:cliproxy:a5"],
+        providerLabel: "Claude",
+        now: NOW,
+      }).message,
     ).toBeNull();
   });
 });
