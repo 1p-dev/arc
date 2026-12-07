@@ -52,7 +52,13 @@ beforeEach(() => {
     accountOrder: ["anthropic:default-one"],
     strategy: { kind: "inherit" },
   });
-  writeAccountPool({ id: "g1", name: "G1", isDefault: false, accountOrder: ["openai:g1-only"], strategy: { kind: "inherit" } });
+  writeAccountPool({
+    id: "g1",
+    name: "G1",
+    isDefault: false,
+    accountOrder: ["openai:g1-only"],
+    strategy: { kind: "inherit" },
+  });
 });
 
 afterEach(() => {
