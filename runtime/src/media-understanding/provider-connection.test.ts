@@ -232,7 +232,9 @@ describe("transcription on the provider's connection, with the real seam", () =>
 
     it("is refused, naming the account and its switch, when no account that is on can serve", async () => {
       writeStore({ "openai:work": work });
-      await expect(runInTurnUseScope(OUTSIDE, connect)).rejects.toThrow(/Studio key.*is not used for other people's work/);
+      await expect(runInTurnUseScope(OUTSIDE, connect)).rejects.toThrow(
+        /Studio key.*is not used for other people's work/,
+      );
     });
 
     it("leaves the operator's own turn served on that account", async () => {

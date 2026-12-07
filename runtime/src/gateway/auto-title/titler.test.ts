@@ -38,8 +38,8 @@ import { saveAuthProfileStore } from "../../agents/auth-profiles.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../../agents/providers/store.js";
 import { writeAccountPool } from "../../agents/routing/pools-store.js";
 import { flushRouterCaches } from "../../agents/routing/router.js";
-import { currentTurnUseScope } from "../../agents/turn-use-scope.js";
 import { setRoutingDbPathForTests, writeRoutingTable } from "../../agents/routing/store.js";
+import { currentTurnUseScope } from "../../agents/turn-use-scope.js";
 import { MIN_WORDS_BEFORE_TITLE } from "./conversation.js";
 import { readAutoTitleStateForTest, resetAutoTitleStateForTest, scheduleAutoTitle } from "./titler.js";
 

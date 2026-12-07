@@ -289,7 +289,12 @@ describe("runMcpTool and the turn a key's call is for (T-1207)", () => {
   });
 
   async function scopeFor(keyId: string): Promise<unknown> {
-    const result = await runMcpTool({ tool: seesTurn, caller: { ...CALLER, keyId }, args: {}, dispatch: async () => ({}) });
+    const result = await runMcpTool({
+      tool: seesTurn,
+      caller: { ...CALLER, keyId },
+      args: {},
+      dispatch: async () => ({}),
+    });
     const first = result.content[0];
     return JSON.parse(first && "text" in first ? String(first.text) : "null");
   }

@@ -165,7 +165,10 @@ describe("embeddings on the provider's connection, with the real seam", () => {
         await made.provider?.embedQuery("hello");
         return made;
       });
-      const headers = ((fetchMock.mock.calls[0]?.[1] as RequestInit | undefined)?.headers ?? {}) as Record<string, string>;
+      const headers = ((fetchMock.mock.calls[0]?.[1] as RequestInit | undefined)?.headers ?? {}) as Record<
+        string,
+        string
+      >;
       return { result, sentKey: headers["x-goog-api-key"], calls: fetchMock.mock.calls.length };
     };
 
