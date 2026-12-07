@@ -1308,7 +1308,10 @@ describe("account failure fall-through (T-1207)", () => {
     await pushDictationAudio({ connId: "conn-t1207-move", dictationId: started.dictationId, audio: third });
     expect(eleven.sent).toEqual([first, second, third]);
 
-    await stopDictationSession({ connId: "conn-t1207-move", dictationId: started.dictationId }, { stopFlushTimeoutMs: 5 });
+    await stopDictationSession(
+      { connId: "conn-t1207-move", dictationId: started.dictationId },
+      { stopFlushTimeoutMs: 5 },
+    );
     expect(activeDictationSessionCount()).toBe(0);
   });
 
