@@ -241,6 +241,7 @@ describe("backup_status: never a passphrase, code, token or secret", () => {
       "hold",
       "importId",
       "link",
+      "mergeStillPossible",
       "phase",
       "pullRefusal",
       "pullState",
