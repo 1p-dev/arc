@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 
 // providers action=account_use for the "Unattended work" and "Other people's use" switches (Use in Arc, T-1206, step 7):
-// the same account:use confirm card as "Use in Arc" to turn one on, and nothing to turn one off.
+// the same operator card as "Use in Arc" to turn one on, and nothing to turn one off.
 
 const recorded = vi.hoisted(() => ({ calls: [] as Array<Record<string, unknown>>, logs: [] as string[] }));
 vi.mock("../../logging/subsystem.js", () => ({
@@ -29,6 +29,7 @@ vi.mock("../../catalog/curated-models.js", async (importOriginal) => {
 });
 
 const { clearConfirmTokensForTest } = await import("../confirm/tokens.js");
+const { clearTakeOnCardsForTest } = await import("./policy/take-on-card.js");
 const { executeAccountUse } = await import("./providers-account-use.js");
 
 const STORE: AuthProfileStore = {
@@ -57,6 +58,7 @@ function deps() {
 describe("providers account_use: unattended and others", () => {
   beforeEach(() => {
     clearConfirmTokensForTest();
+    clearTakeOnCardsForTest();
     recorded.calls = [];
     recorded.logs = [];
   });
@@ -73,26 +75,26 @@ describe("providers account_use: unattended and others", () => {
     expect(recorded.calls).toEqual([]);
   });
 
-  it.each(["unattended", "others"] as const)(
-    "turns %s on only through the account:use card, recording it",
-    async (use) => {
-      const d = deps();
-      const call = { action: "account_use", profileId: "vendor-off:plan", allowed: true, use };
-      const first = (await executeAccountUse(call, CTX, d as never)) as unknown as { error: string; message: string };
-      expect(first.error).toBe("confirm_required");
-      expect(d.write).not.toHaveBeenCalled();
-      const token = /confirm: "([^"]+)"/.exec(first.message)?.[1];
-      expect(token).toBeDefined();
-      const second = await executeAccountUse(
-        { ...call, confirm: token, reason: "The operator asked." },
-        CTX,
-        d as never,
-      );
-      expect(second).toMatchObject({ status: "ok", use });
-      expect(d.write).toHaveBeenCalledWith(expect.objectContaining({ kind: use, allowed: true }));
-      expect(recorded.calls).toEqual([expect.objectContaining({ kind: "account:use" })]);
-    },
-  );
+  it.each(["unattended", "others"] as const)("turns %s on only with the operator's yes on the card", async (use) => {
+    const d = deps();
+    const call = { action: "account_use", profileId: "vendor-off:plan", allowed: true, use };
+    const no = await executeAccountUse(call, CTX, { ...d, askOperator: async () => false } as never);
+    expect(no).toMatchObject({ status: "error", error: "operator_declined" });
+    expect(d.write).not.toHaveBeenCalled();
+    const askOperator = vi.fn(async () => true);
+    const yes = await executeAccountUse(call, CTX, { ...d, askOperator } as never);
+    expect(yes).toMatchObject({ status: "ok", use });
+    expect(askOperator).toHaveBeenCalledWith(
+      expect.objectContaining({ line: expect.stringMatching(/^Turn on "(Unattended work|Other people's use)" for /) }),
+    );
+    expect(d.write).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: use,
+        allowed: true,
+        by: "agent:main:main: approved by the operator on the card",
+      }),
+    );
+  });
 
   it("a sign-in held on a computer has neither switch", async () => {
     for (const use of ["unattended", "others"] as const) {

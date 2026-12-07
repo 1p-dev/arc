@@ -1,0 +1,96 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+// An agent turns an account's use switch ON ("Use in Arc", "Unattended work", "Other people's use", "Let my agents use
+// it") only with the operator's yes on an approval card (Mai, 7 Dec 2026 04:56): never with its own confirm token. This
+// pins the writers' callers, so a new tool, route or extension that writes a switch must be named here, and the two
+// agent tools must ask the card before any write that can turn one on.
+
+const RUNTIME = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+
+const WRITES_A_SWITCH = /\b(writeAccountUse|setAccountUse|setAccountAgentUse)\b/;
+
+/** Every file that names a switch writer, with who it is and whether it can turn a switch on. */
+const WRITERS: Record<string, string> = {
+  "src/agents/auth-profiles/account-use.ts": "the writer itself (setAccountUse, writeAccountUse)",
+  "src/agents/auth-profiles/agent-use.ts": "the agents switch's writer itself (setAccountAgentUse)",
+  "src/agents/auth-profiles/account-use-upgrade.ts":
+    "the one-time upgrade at boot, by: upgrade: records the defaults; turns on only Unattended work or Other people's use where the default was off, never Use in Arc or agent use",
+  "src/agents/tools/providers-account-use.ts": "the agent tool: on only after askOperatorToTurnOn says yes",
+  "src/agents/tools/providers-agent-use.ts": "the agent tool: on only after askOperatorToTurnOn says yes",
+  "src/gateway/method-scopes.ts": "names the operator RPCs' scopes; writes nothing",
+  "src/gateway/server-methods/providers-account-use.ts": "the operator's RPC: refuses any caller but the operator",
+  "src/gateway/server-methods/providers-agent-use.ts": "the operator's RPC: refuses any caller but the operator",
+};
+
+function sourceFiles(): string[] {
+  const out = execFileSync("git", ["ls-files", "src", "extensions"], { cwd: RUNTIME, encoding: "utf8" });
+  return out
+    .split("\n")
+    .filter((file) => /\.(ts|mts)$/.test(file) && !/\.test(-helpers)?\.ts$|\.test-helpers\.ts$|\.d\.ts$/.test(file));
+}
+
+function read(file: string): string {
+  return fs.readFileSync(path.join(RUNTIME, file), "utf8");
+}
+
+/** The body of the first `if (allowed) {` block, by brace count. */
+function allowedBlock(text: string): string {
+  const start = text.indexOf("if (allowed) {");
+  expect(start).toBeGreaterThan(-1);
+  let depth = 0;
+  for (let i = text.indexOf("{", start); i < text.length; i += 1) {
+    if (text[i] === "{") depth += 1;
+    if (text[i] === "}") depth -= 1;
+    if (depth === 0) return text.slice(start, i + 1);
+  }
+  throw new Error("unbalanced block");
+}
+
+describe("an agent turns a use switch on only through the operator's card", () => {
+  it("names every file that writes a switch, with whether it can turn one on", () => {
+    const named = sourceFiles().filter((file) => WRITES_A_SWITCH.test(read(file)));
+    expect(named.sort()).toEqual(Object.keys(WRITERS).sort());
+  });
+
+  it("the operator RPCs refuse any caller but the operator before they write", () => {
+    for (const file of [
+      "src/gateway/server-methods/providers-account-use.ts",
+      "src/gateway/server-methods/providers-agent-use.ts",
+    ]) {
+      const text = read(file);
+      const refuse = text.indexOf("if (!isOperatorCaller(client))");
+      const write = text.search(/await (writeAccountUse|setAccountAgentUse)\(/);
+      expect({ file, refuse: refuse > -1, before: refuse < write }).toEqual({ file, refuse: true, before: true });
+    }
+  });
+
+  it("each agent tool asks the card first when turning on, and writes on only with its by", () => {
+    for (const file of ["src/agents/tools/providers-account-use.ts", "src/agents/tools/providers-agent-use.ts"]) {
+      const text = read(file);
+      const block = allowedBlock(text);
+      expect({ file, asks: /await askOperatorToTurnOn\(/.test(block) }).toEqual({ file, asks: true });
+      // No agent-held token turns a switch on.
+      const selfConfirms = /accountUseOnConfirm|consumeConfirmToken|issueConfirmToken/.test(text);
+      expect({ file, selfConfirms }).toEqual({ file, selfConfirms: false });
+    }
+    // account_use: one write, after the if/else, its by from the card's yes or from turning off.
+    const accountUse = read("src/agents/tools/providers-account-use.ts");
+    expect(accountUse.indexOf("askOperatorToTurnOn(")).toBeLessThan(accountUse.indexOf("await deps.write("));
+    // agent_use: its confirm step comes only after the turning-on block has returned.
+    const agentUse = read("src/agents/tools/providers-agent-use.ts");
+    expect(agentUse.indexOf(allowedBlock(agentUse)) + allowedBlock(agentUse).length).toBeLessThan(
+      agentUse.indexOf("harnessAgentUseConfirmRefusal({"),
+    );
+    expect(allowedBlock(agentUse)).toMatch(/by: asked\.by/);
+  });
+
+  it("the card's yes is the only by an agent tool writes for turning on", () => {
+    const card = read("src/agents/tools/account-use-card.ts");
+    expect(card).toMatch(/if \(answer === "yes"\) \{\s*return \{ ok: true, by: /);
+    expect(card.match(/ok: true,/g)?.length).toBe(1);
+  });
+});
