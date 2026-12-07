@@ -46,9 +46,9 @@ const OUTSIDE: Class = {
   kind: "outside",
   why: "the operator's own, for no turn: a screen, Test, a probe, discovery, a CLI, the skills store, the proxy's model listing (OUTSIDE_ANY_TURN or runOutsideAnyTurn; joined with a run's turn when one asks)",
 };
-const PROBE_HANDLER: Class = {
-  kind: "carried",
-  why: "Test on the Decision Models page: its probe (judge/probe.ts) runs for no turn",
+const OUTSIDE_PENDING: Class = {
+  kind: "pending",
+  why: "the decision model's probe, the operator's: judged unknown until step 4 marks it outside any turn",
 };
 const NO_SWITCH: Class = {
   kind: "no-switch",
@@ -61,18 +61,6 @@ const RUN: Class = {
 const PRE_RUN: Class = {
   kind: "pending",
   why: "the reply pipeline before, beside or after the run (inbound pictures and voice notes, /btw, auto-title, Auto's choice, the MCP door's searches): judged unknown (outside) until step 4 passes the turn",
-};
-const SCOPED: Class = {
-  kind: "scoped",
-  why: "enters the turn it is for, by that turn's own reader, before it calls (T-1207 step 4): a message's (inbound-turn-use.ts), a title's chat's last turn, a recording's by the dictation door's rule, a queued delivery's, the ACP turn's own",
-};
-const CARRIED: Class = {
-  kind: "carried",
-  why: "called inside a scope a caller entered for its turn: the reply pipeline's (get-reply.ts), Telegram's message (bot-message-dispatch.ts), a recording's (chat-append.ts, session-input/gateway.ts), the MCP doors' (mcp-server/tool-runner.ts), a title's, or a run's",
-};
-const MCP_OR_SCREEN: Class = {
-  kind: "carried",
-  why: "the operator-key MCP door's search, dispatched inside that door's scope (unheldKeyTurnContext); from a screen it is judged unknown (outside): it can refuse too much, never too little",
 };
 const VOICE: Class = {
   kind: "pending",
@@ -102,8 +90,8 @@ const CALLERS: Record<string, Class> = {
   "src/gateway/server-methods/account-test.ts": OUTSIDE,
   "src/gateway/server-methods/model-purposes.ts": OUTSIDE,
   "src/infra/clawhub.ts": OUTSIDE,
-  "src/gateway/server-methods/judge-probe.ts": PROBE_HANDLER,
-  "src/judge/probe.ts": OUTSIDE,
+  "src/gateway/server-methods/judge-probe.ts": OUTSIDE_PENDING,
+  "src/judge/probe.ts": OUTSIDE_PENDING,
   "src/agents/cooldown/usage-provider.ts": NO_SWITCH,
   "src/commands/onboard-non-interactive/api-keys.ts": NO_SWITCH,
   "src/infra/provider-usage.auth.ts": NO_SWITCH,
@@ -170,56 +158,65 @@ const CALLERS: Record<string, Class> = {
   "src/web-search/connection.ts": RUN,
   "src/web-search/runtime.ts": RUN,
   "src/web-search/search-kind.ts": RUN,
-  "extensions/telegram/src/sticker-cache.ts": CARRIED,
-  "src/agents/auto-model/available.ts": OUTSIDE,
-  "src/agents/btw.ts": CARRIED,
-  "src/agents/routing/helper-chat.runtime.ts": CARRIED,
-  "src/agents/session-input/gateway.ts": SCOPED,
-  "src/agents/simple-completion.ts": CARRIED,
-  "src/auto-reply/dispatch.ts": VOICE,
-  "src/auto-reply/reply/auto-topic-label.ts": CARRIED,
-  "src/auto-reply/reply/commands-btw.ts": CARRIED,
-  "src/auto-reply/reply/commands-context-report.ts": CARRIED,
-  "src/auto-reply/reply/commands-export-session.ts": CARRIED,
-  "src/auto-reply/reply/commands-handlers.runtime.ts": CARRIED,
-  "src/auto-reply/reply/commands-info.ts": CARRIED,
-  "src/auto-reply/reply/commands-system-prompt.ts": CARRIED,
-  "src/auto-reply/reply/commands-tts.ts": CARRIED,
-  "src/auto-reply/reply/dispatch-acp-delivery.ts": VOICE,
-  "src/auto-reply/reply/dispatch-acp.ts": VOICE,
-  "src/auto-reply/reply/dispatch-from-config.ts": VOICE,
-  "src/auto-reply/reply/get-reply-inline-actions.ts": CARRIED,
-  "src/auto-reply/reply/get-reply.ts": SCOPED,
-  "src/auto-reply/reply/provider-dispatcher.ts": VOICE,
-  "src/gateway/auto-title/titler.ts": SCOPED,
-  "src/gateway/server-maintenance.ts": OUTSIDE,
-  "src/gateway/server-methods/agent-audio-transcription.ts": SCOPED,
-  "src/gateway/server-methods/agent.ts": VOICE,
-  "src/gateway/server-methods/chat-append.ts": SCOPED,
-  "src/gateway/server-methods/chat-meaning.ts": OUTSIDE,
-  "src/gateway/server-methods/chat.ts": VOICE,
-  "src/gateway/server-methods/memory-search.ts": MCP_OR_SCREEN,
-  "src/gateway/server-methods/sessions.ts": VOICE,
-  "src/gateway/sessions-patch.ts": CARRIED,
-  "src/mcp-server/tools/index.ts": CARRIED,
-  "src/mcp-server/tools/memory.ts": CARRIED,
-  "src/mcp-server/tools/search-shape.ts": CARRIED,
-  "src/mcp-server/tools/session-search.ts": CARRIED,
-  "src/mcp-server/tools/session-tools.ts": CARRIED,
-  "src/media-understanding/apply.ts": CARRIED,
+  "extensions/telegram/src/sticker-cache.ts": PRE_RUN,
+  "src/a2a/conversation/ingress.ts": PRE_RUN,
+  "src/a2a/conversation/outbound.ts": PRE_RUN,
+  "src/a2a/conversation/projection-append.ts": PRE_RUN,
+  "src/a2a/conversation/reconcile.ts": PRE_RUN,
+  "src/a2a/open/request-handler.ts": PRE_RUN,
+  "src/a2a/transport/server-handler.ts": PRE_RUN,
+  "src/agents/auto-model/available.ts": PRE_RUN,
+  "src/agents/btw.ts": PRE_RUN,
+  "src/agents/routing/helper-chat.runtime.ts": PRE_RUN,
+  "src/agents/session-input/gateway.ts": PRE_RUN,
+  "src/agents/simple-completion.ts": PRE_RUN,
+  "src/auto-reply/dispatch.ts": PRE_RUN,
+  "src/auto-reply/reply.directive.directive-behavior.model-directive-test-utils.ts": PRE_RUN,
+  "src/auto-reply/reply/auto-topic-label.ts": PRE_RUN,
+  "src/auto-reply/reply/commands-btw.ts": PRE_RUN,
+  "src/auto-reply/reply/commands-context-report.ts": PRE_RUN,
+  "src/auto-reply/reply/commands-export-session.ts": PRE_RUN,
+  "src/auto-reply/reply/commands-handlers.runtime.ts": PRE_RUN,
+  "src/auto-reply/reply/commands-info.ts": PRE_RUN,
+  "src/auto-reply/reply/commands-system-prompt.ts": PRE_RUN,
+  "src/auto-reply/reply/commands-tts.ts": PRE_RUN,
+  "src/auto-reply/reply/dispatch-acp-delivery.ts": PRE_RUN,
+  "src/auto-reply/reply/dispatch-acp.ts": PRE_RUN,
+  "src/auto-reply/reply/dispatch-from-config.ts": PRE_RUN,
+  "src/auto-reply/reply/get-reply-inline-actions.ts": PRE_RUN,
+  "src/auto-reply/reply/get-reply.ts": PRE_RUN,
+  "src/auto-reply/reply/provider-dispatcher.ts": PRE_RUN,
+  "src/gateway/auto-title/titler.ts": PRE_RUN,
+  "src/gateway/server-chat.ts": PRE_RUN,
+  "src/gateway/server-maintenance.ts": PRE_RUN,
+  "src/gateway/server-methods/agent-audio-transcription.ts": PRE_RUN,
+  "src/gateway/server-methods/agent.ts": PRE_RUN,
+  "src/gateway/server-methods/chat-append.ts": PRE_RUN,
+  "src/gateway/server-methods/chat-meaning.ts": PRE_RUN,
+  "src/gateway/server-methods/chat.ts": PRE_RUN,
+  "src/gateway/server-methods/memory-search.ts": PRE_RUN,
+  "src/gateway/server-methods/sessions.ts": PRE_RUN,
+  "src/gateway/sessions-patch.ts": PRE_RUN,
+  "src/infra/sentry-runner.ts": PRE_RUN,
+  "src/mcp-server/tools/index.ts": PRE_RUN,
+  "src/mcp-server/tools/memory.ts": PRE_RUN,
+  "src/mcp-server/tools/search-shape.ts": PRE_RUN,
+  "src/mcp-server/tools/session-search.ts": PRE_RUN,
+  "src/mcp-server/tools/session-tools.ts": PRE_RUN,
+  "src/media-understanding/apply.ts": PRE_RUN,
   "src/media-understanding/audio-preflight.ts": PRE_RUN,
-  "src/media-understanding/audio-transcription-runner.ts": CARRIED,
-  "src/media-understanding/workspace-attachment-preprocessor.ts": CARRIED,
-  "src/plugin-sdk/inbound-reply-dispatch.ts": VOICE,
-  "src/search/chat-meaning/deps.ts": CARRIED,
-  "src/search/context-search-hydrated.runtime.ts": CARRIED,
-  "src/search/context-search-providers.ts": CARRIED,
-  "src/search/context-search-ranker.runtime.ts": CARRIED,
-  "src/search/context-search.ts": CARRIED,
-  "src/search/harness-search.ts": CARRIED,
-  "src/search/hydrate/judge.runtime.ts": CARRIED,
-  "src/search/space-fit.runtime.ts": CARRIED,
-  "src/sessions/chat-attachment-manifest.ts": CARRIED,
+  "src/media-understanding/audio-transcription-runner.ts": PRE_RUN,
+  "src/media-understanding/workspace-attachment-preprocessor.ts": PRE_RUN,
+  "src/plugin-sdk/inbound-reply-dispatch.ts": PRE_RUN,
+  "src/search/chat-meaning/deps.ts": PRE_RUN,
+  "src/search/context-search-hydrated.runtime.ts": PRE_RUN,
+  "src/search/context-search-providers.ts": PRE_RUN,
+  "src/search/context-search-ranker.runtime.ts": PRE_RUN,
+  "src/search/context-search.ts": PRE_RUN,
+  "src/search/harness-search.ts": PRE_RUN,
+  "src/search/hydrate/judge.runtime.ts": PRE_RUN,
+  "src/search/space-fit.runtime.ts": PRE_RUN,
+  "src/sessions/chat-attachment-manifest.ts": PRE_RUN,
   "extensions/discord/src/voice/manager.ts": VOICE,
   "extensions/voice-call/src/runtime.ts": VOICE,
   "extensions/voice-call/src/webhook.ts": VOICE,
@@ -275,6 +272,7 @@ const CALLERS: Record<string, Class> = {
   "extensions/whatsapp/src/auto-reply/monitor.ts": CHANNEL,
   "extensions/whatsapp/src/auto-reply/monitor/on-message.ts": CHANNEL,
   "extensions/whatsapp/src/auto-reply/monitor/process-message.ts": CHANNEL,
+  "extensions/whatsapp/src/auto-reply/sentry-runner.ts": CHANNEL,
   "extensions/whatsapp/src/channel.runtime.ts": CHANNEL,
   "extensions/discord/index.ts": REGISTRY,
   "extensions/firecrawl/index.ts": REGISTRY,
@@ -286,8 +284,20 @@ const CALLERS: Record<string, Class> = {
   "extensions/telegram/index.ts": REGISTRY,
   "src/bundled-web-search-registry.ts": REGISTRY,
   "src/channels/plugins/bundled.ts": REGISTRY,
+  "src/cli/completion-cli.ts": REGISTRY,
+  "src/cli/gateway-cli/register.ts": REGISTRY,
+  "src/cli/gateway-cli/run.ts": REGISTRY,
+  "src/cli/program/build-program.ts": REGISTRY,
+  "src/cli/program/command-registry.ts": REGISTRY,
+  "src/cli/program/register.subclis.ts": REGISTRY,
+  "src/cli/run-main.ts": REGISTRY,
+  "src/entry.ts": REGISTRY,
+  "src/gateway/server-cron.ts": REGISTRY,
   "src/gateway/server-methods.ts": REGISTRY,
+  "src/gateway/server-reload-handlers.ts": REGISTRY,
+  "src/gateway/server.impl.ts": REGISTRY,
   "src/image-generation/bundled-providers.ts": REGISTRY,
+  "src/index.ts": REGISTRY,
   "src/plugins/contracts/registry.ts": REGISTRY,
   "src/plugins/runtime/index.ts": REGISTRY,
   "src/plugins/runtime/runtime-channel.ts": REGISTRY,
@@ -331,32 +341,6 @@ const WIDENERS: Record<string, string> = {
   "src/infra/clawhub.ts": "OUTSIDE_ANY_TURN: the skills store's own token",
   "src/gateway/protocol-proxy-inference.ts":
     "OUTSIDE_ANY_TURN: the proxy's model listing (a request runs on its own turn)",
-  // Step 4 (osc-side): each enters the turn it is for by that turn's own reader, or for no turn with its reason.
-  "src/auto-reply/reply/inbound-turn-use.ts":
-    "enters an inbound message's turn: readTurnUseContextOfRun over the run's own facts (messageOriginFacts, buildCommandContext's owner authority)",
-  "src/auto-reply/reply/get-reply.ts":
-    "enters its message's turn (inbound-turn-use.ts) for media, voice notes, Auto's ask and the message's commands",
-  "src/auto-reply/reply/dispatch-acp.ts": "enters the ACP turn's own useContext (turnUseContext of its read origin) for media",
-  "src/commands/agent.ts": "enters the run's turn (readTurnUseContextOfRun over the run's facts) for Auto's ask before the run",
-  "src/gateway/auto-title/titler.ts":
-    "leaves the scheduling run's scope (runOutsideAnyTurn), then enters the title's chat's last turn (readSessionLastTurnUseContext)",
-  "src/mcp-server/tool-runner.ts":
-    "enters a harness session's turn (its held run, else actor.turn()) or an MCP key's (unheldKeyTurnContext)",
-  "src/gateway/server-methods/agent-audio-transcription.ts":
-    "enters the recording's turn its caller read by the dictation door's rule (resolveDictationTurnUseContext)",
-  "src/gateway/server-methods/chat-append.ts":
-    "enters the recording's turn by the dictation door's rule (resolveDictationTurnUseContext)",
-  "src/agents/session-input/gateway.ts":
-    "enters a queued delivery's turn (readTurnUseContextOfRun over the facts its steer is judged by) for its attachments",
-  "src/gateway/server-methods/chat-meaning.ts": "runOutsideAnyTurn: the operator's own index of the install's chats",
-  "src/judge/probe.ts": "runOutsideAnyTurn: Test of one decision model on the Decision Models page",
-  "src/gateway/server-maintenance.ts": "runOutsideAnyTurn: the chat index's back-fill, the operator's own",
-  "src/agents/auto-model/available.ts":
-    "runOutsideAnyTurn: whether the install has a decision model at all, a status read with no key; each turn's Auto ask is its own",
-  "src/plugin-sdk/reply-runtime.ts":
-    "re-exports withInboundTurnUseScope, the core's read of a message's turn, for the extensions EXTENSION_WIDENERS names",
-  "extensions/telegram/src/bot-message-dispatch.ts":
-    "enters its message's turn by the core's reader (withInboundTurnUseScope) for the sticker description and the topic label",
 };
 
 const WIDENER_NAMES = [
@@ -456,10 +440,7 @@ const WIDENER_SEEDS: readonly DoorSeed[] = [
  * Extensions that may set a turn, each through a helper that reads the turn from its message (none yet). Any other
  * extension that does fails.
  */
-const EXTENSION_WIDENERS: Record<string, string> = {
-  "extensions/telegram/src/bot-message-dispatch.ts":
-    "its message's turn, read by the core (withInboundTurnUseScope over the message's own context), before its run",
-};
+const EXTENSION_WIDENERS: Record<string, string> = {};
 
 const TREE = readTree();
 const WALK = walkDoorCallers({ files: TREE, seeds: SEEDS });
