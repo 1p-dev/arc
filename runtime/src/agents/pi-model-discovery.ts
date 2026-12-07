@@ -33,6 +33,7 @@ import {
 import {
   getDiscoveredModels,
   getDiscoveredRawModels,
+  hasDiscoveredModelList,
   isDiscoverableProvider,
   maybeRefreshProviderDiscovery,
 } from "./providers/discovery-cache.js";
@@ -40,6 +41,7 @@ import { stripEffortFromModelName } from "./providers/effort-variant-folding.js"
 import { isGitHubCopilotProvider } from "./providers/github-copilot-api.js";
 import { copilotServedModels } from "./providers/github-copilot-models.js";
 import { KNOWN_PROVIDERS } from "./providers/known-providers.js";
+import { providerListsModelsPerKey } from "./providers/router-discovery.js";
 import { getCachedRouterCapabilities } from "./providers/router-capabilities.js";
 import {
   filterSameOriginWireBaseUrls,
@@ -624,7 +626,8 @@ function registerEachDiscoveredProvider(
       continue;
     }
     const discovered = getDiscoveredModels(rec.id);
-    if (discovered.length === 0) {
+    // A per-key router whose keys all list nothing registers that empty list over its catalogue rows.
+    if (discovered.length === 0 && !(providerListsModelsPerKey(rec) && hasDiscoveredModelList(rec.id))) {
       continue;
     }
     const defaultApi: ModelApi = isSupportedModelApi(rec.api) ? rec.api : "openai-completions";

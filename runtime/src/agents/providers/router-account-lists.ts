@@ -175,8 +175,8 @@ export function forgetAccountModelLists(providerId: string): Promise<void> | und
 }
 
 /**
- * The provider's rows as the union of its accounts' last good lists, first listing first, or undefined when no
- * account has one yet (the catalogue's rows stand in until then).
+ * The provider's rows as the union of its accounts' last good lists, first listing first (empty when every list is),
+ * or undefined when no account has a list yet (the catalogue's rows stand in until then).
  */
 export function unionAccountModelLists(
   providerId: string,
@@ -206,9 +206,7 @@ export function unionAccountModelLists(
       }
     }
   }
-  if (models.size === 0) {
-    return undefined;
-  }
+  // Lists that exist but carry nothing are still the router's answer: nothing is offered, not the catalogue's rows.
   return { models: [...models.values()], ...(anyRaw ? { rawModels: [...rawModels.values()] } : {}), fetchedAt };
 }
 

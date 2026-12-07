@@ -372,15 +372,18 @@ async function realResolveApiKeys(providers: ProviderRecord[]): Promise<Record<s
   }
 }
 
-/** One account of a per-key router and its own key. */
-export type AccountKey = { profileId: string; apiKey: string };
+/**
+ * One account of a per-key router and its own key. An account whose key did not resolve this pass has none: it is not
+ * asked, and keeps its last good list.
+ */
+export type AccountKey = { profileId: string; apiKey?: string };
 
 /**
- * Every account's own key for each per-key router, Player One AI plan accounts left out (their list would show the
- * plan's real model ids, as `resolveStoredProviderApiKey` says). An account whose key does not resolve is left out and
- * keeps its last good list.
+ * Every account of each per-key router with its own key, Player One AI plan accounts left out (their list would show
+ * the plan's real model ids, as `resolveStoredProviderApiKey` says). Undefined when the store or config could not be
+ * read at all: the pass then leaves every kept list as it is.
  */
-async function realResolveAccountKeys(providers: ProviderRecord[]): Promise<Record<string, AccountKey[]>> {
+async function realResolveAccountKeys(providers: ProviderRecord[]): Promise<Record<string, AccountKey[]> | undefined> {
   if (process.env.VITEST || process.env.NODE_ENV === "test") {
     return {};
   }
@@ -394,18 +397,18 @@ async function realResolveAccountKeys(providers: ProviderRecord[]): Promise<Reco
       for (const profileId of accountsOfProvider(store, provider)) {
         try {
           const resolved = await resolveApiKeyForProvider({ provider, cfg, store, agentDir, profileId });
-          if (resolved.apiKey) {
-            accounts.push({ profileId, apiKey: resolved.apiKey }); // secret-scan-ok: a typed runtime value, not a literal
-          }
+          accounts.push(resolved.apiKey ? { profileId, apiKey: resolved.apiKey } : { profileId }); // secret-scan-ok: a typed runtime value, not a literal
         } catch (error) {
+          accounts.push({ profileId });
           log.warn(`credential resolution failed for ${profileId}: ${String(error)}`);
         }
       }
       keys[provider] = accounts;
     }
     return keys;
-  } catch {
-    return {};
+  } catch (error) {
+    log.warn(`account keys for per-key routers could not be read: ${String(error)}`);
+    return undefined;
   }
 }
 
@@ -426,7 +429,8 @@ function accountBackoffKey(providerId: string, profileId: string): string {
 /**
  * One pass over a per-key router: each account's `/v1/models` with its own key, kept per account, and the provider's
  * rows set to the union of the accounts' last good lists. Each account backs off and is reported on its own, so one
- * key's refusal never stops the others. An account that has gone loses its list.
+ * key's refusal never stops the others. An account that has gone from the store loses its list; one whose key did not
+ * resolve keeps it and is not asked.
  */
 async function discoverPerKeyRouter(params: {
   rec: ProviderRecord;
@@ -441,6 +445,9 @@ async function discoverPerKeyRouter(params: {
     retainAccountModelLists(rec.id, new Set(accounts.map((account) => account.profileId))),
   ];
   for (const account of accounts) {
+    if (!account.apiKey) {
+      continue;
+    }
     const backoffKey = accountBackoffKey(rec.id, account.profileId);
     if (isBackedOff(backoffKey, now)) {
       failed = true;
@@ -504,6 +511,14 @@ async function discoverPerKeyRouter(params: {
 /** The discovered models for a provider, or [] if none are cached yet. Sync. */
 export function getDiscoveredModels(providerId: string): ModelDefinitionConfig[] {
   return cachedEntry(providerId)?.models ?? [];
+}
+
+/**
+ * Whether the provider has a live list at all, empty or not: a per-key router whose every key lists nothing offers
+ * nothing, rather than its catalogue rows.
+ */
+export function hasDiscoveredModelList(providerId: string): boolean {
+  return cachedEntry(providerId) !== undefined;
 }
 
 /**
@@ -720,7 +735,10 @@ export function refreshProviderDiscovery(opts?: {
   providers?: ProviderRecord[];
   resolveApiKeys?: () => Record<string, ResolvedProviderKey> | Promise<Record<string, ResolvedProviderKey>>;
   /** For a per-key router: every account's own key (tests inject it). */
-  resolveAccountKeys?: () => Record<string, AccountKey[]> | Promise<Record<string, AccountKey[]>>;
+  resolveAccountKeys?: () =>
+    | Record<string, AccountKey[]>
+    | undefined
+    | Promise<Record<string, AccountKey[]> | undefined>;
   readManagement?: (providerId: string, opts?: { force?: boolean }) => Promise<RouterManagementView | undefined>;
   /** Bypass the 5-minute router management read floor via `forceRouterManagementRead` (keeps 401/403 holds). */
   forceManagementRead?: boolean;
@@ -746,19 +764,24 @@ export function refreshProviderDiscovery(opts?: {
     const perKey = providers.filter((rec) => providerListsModelsPerKey(rec));
     const shared = providers.filter((rec) => !perKey.includes(rec));
     const apiKeys = await (opts?.resolveApiKeys ? opts.resolveApiKeys() : realResolveApiKeys(shared));
-    const accountKeys =
-      perKey.length === 0
-        ? {}
-        : await (opts?.resolveAccountKeys ? opts.resolveAccountKeys() : realResolveAccountKeys(perKey));
+    let accountKeys: Record<string, AccountKey[]> | undefined = {};
+    if (perKey.length > 0) {
+      try {
+        accountKeys = await (opts?.resolveAccountKeys ? opts.resolveAccountKeys() : realResolveAccountKeys(perKey));
+      } catch {
+        accountKeys = undefined;
+      }
+    }
     let changed = false;
     for (const rec of providers) {
       if (perKey.includes(rec)) {
-        const result = await discoverPerKeyRouter({
-          rec,
-          discover,
-          accounts: accountKeys[normalizeProviderId(rec.id)] ?? [],
-          now: stamp,
-        });
+        const accounts = accountKeys?.[normalizeProviderId(rec.id)];
+        if (!accounts) {
+          // The accounts could not be read this pass: every kept list stays as it is.
+          outcomes.set(rec.id, "failed");
+          continue;
+        }
+        const result = await discoverPerKeyRouter({ rec, discover, accounts, now: stamp });
         outcomes.set(rec.id, result.ok ? "ok" : "failed");
         changed ||= result.changed;
         continue;
@@ -902,7 +925,7 @@ export function maybeRefreshProviderDiscovery(now: number = Date.now()): void {
     // not going to be asked, so holding the whole refresh on the short window
     // for its sake would re-run the auth-store read and every OTHER provider's
     // fetch every thirty seconds for as long as the refusal lasts.
-    uncached = discoverableProviders().some((p) => getDiscoveredModels(p.id).length === 0 && !isBackedOff(p.id, now));
+    uncached = discoverableProviders().some((p) => !hasDiscoveredModelList(p.id) && !isBackedOff(p.id, now));
   } catch {
     uncached = false;
   }

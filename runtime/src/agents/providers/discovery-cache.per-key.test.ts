@@ -20,6 +20,7 @@ import {
   type DiscoverFns,
   getDiscoveredModels,
   getDiscoveredRawModels,
+  hasDiscoveredModelList,
   isDiscoverableProvider,
   refreshProviderDiscovery,
   resetDiscoveryCacheForTests,
@@ -288,6 +289,89 @@ describe("kept across restarts", () => {
       now: 2,
     });
     expect(getDiscoveredModels(PER_KEY).map((m) => m.id)).toEqual(["claude-opus-5-5"]);
+  });
+});
+
+describe("a pass that can't read the accounts or their keys", () => {
+  let dir: string;
+  const file = () => path.join(dir, "router-model-lists.json");
+
+  beforeEach(async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "router-model-lists-"));
+    resetAccountModelListsForTests(file());
+    await refreshProviderDiscovery({
+      discover: perKeyRouter({ [KEY_A]: WITHOUT_GROK }).discover,
+      providers: [rec({ id: PER_KEY })],
+      resolveAccountKeys: accounts({ profileId: `${PER_KEY}:default`, apiKey: KEY_A }),
+      now: 1,
+    });
+    // A restart: memory gone, the file kept.
+    resetDiscoveryCacheForTests();
+    resetAccountModelListsForTests(file());
+  });
+
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const noGrok = () => {
+    const ids = getDiscoveredModels(PER_KEY).map((m) => m.id);
+    expect(ids).toHaveLength(WITHOUT_GROK.length);
+    expect(ids.some((id) => id.startsWith("grok-"))).toBe(false);
+  };
+
+  it("keeps every list when the store can't be read (no catalogue rows, so no Grok, now or after a restart)", async () => {
+    const router = perKeyRouter({ [KEY_A]: ["claude-opus-5-5"] });
+    await refreshProviderDiscovery({
+      discover: router.discover,
+      providers: [rec({ id: PER_KEY })],
+      resolveAccountKeys: () => undefined,
+      now: 2,
+    });
+    expect(router.calls).toEqual([]);
+    noGrok();
+    resetDiscoveryCacheForTests();
+    resetAccountModelListsForTests(file());
+    noGrok();
+  });
+
+  it("keeps the list when the account resolver throws", async () => {
+    await refreshProviderDiscovery({
+      discover: perKeyRouter({}).discover,
+      providers: [rec({ id: PER_KEY })],
+      resolveAccountKeys: () => {
+        throw new Error("vault not ready");
+      },
+      now: 2,
+    });
+    noGrok();
+  });
+
+  it("keeps an account's list, and doesn't ask, when only its key didn't resolve", async () => {
+    const router = perKeyRouter({});
+    await refreshProviderDiscovery({
+      discover: router.discover,
+      providers: [rec({ id: PER_KEY })],
+      resolveAccountKeys: accounts({ profileId: `${PER_KEY}:default` }),
+      now: 2,
+    });
+    expect(router.calls).toEqual([]);
+    noGrok();
+    expect(accountListsModel(`${PER_KEY}:default`, "claude-opus-5-5")).toBe(true);
+  });
+});
+
+describe("keys whose plans list nothing", () => {
+  it("offer nothing, not the catalogue's rows", async () => {
+    await refreshProviderDiscovery({
+      discover: perKeyRouter({ [KEY_A]: [] }).discover,
+      providers: [rec({ id: PER_KEY })],
+      resolveAccountKeys: accounts({ profileId: `${PER_KEY}:default`, apiKey: KEY_A }),
+      now: 1,
+    });
+    expect(getDiscoveredModels(PER_KEY)).toEqual([]);
+    expect(hasDiscoveredModelList(PER_KEY)).toBe(true);
+    expect(accountListsModel(`${PER_KEY}:default`, "claude-opus-5-5")).toBe(false);
   });
 });
 

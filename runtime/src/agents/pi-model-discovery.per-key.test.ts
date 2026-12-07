@@ -17,6 +17,7 @@ vi.mock("./providers/store.js", async (importOriginal) => ({
 vi.mock("./providers/discovery-cache.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./providers/discovery-cache.js")>()),
   getDiscoveredModels: (providerId: string) => inputs.discovered.get(providerId) ?? [],
+  hasDiscoveredModelList: (providerId: string) => inputs.discovered.has(providerId),
 }));
 
 import { registerDiscoveredProviders } from "./pi-model-discovery.js";
@@ -66,6 +67,12 @@ describe("a per-key router's registration", () => {
     inputs.records = [record({ id: PER_KEY })];
     inputs.discovered = new Map([[PER_KEY, [live("claude-opus-5-5"), live("gemini-4-neon-xhigh")]]]);
     expect(registrations().get(PER_KEY)).toEqual(["claude-opus-5-5", "gemini-4-neon-xhigh"]);
+  });
+
+  it("registers an empty list over the catalogue rows when every key lists nothing", () => {
+    inputs.records = [record({ id: PER_KEY })];
+    inputs.discovered = new Map([[PER_KEY, []]]);
+    expect(registrations().get(PER_KEY)).toEqual([]);
   });
 
   it("registers nothing over the catalogue rows until an account has a list", () => {
