@@ -22,30 +22,36 @@ import { cooldownToastCopy } from "@/lib/cooldown-copy";
  * - Player One Provider's window and key-account reconnect stay as today.
  */
 
-const mocks = vi.hoisted(() => ({
-  request: vi.fn(),
-  usage: { data: null as unknown, loading: false, refreshing: false, error: null, refetch: () => {} },
-}));
+const mocks = vi.hoisted(() => {
+  const request = vi.fn();
+  return {
+    request,
+    gateway: { request, httpBaseUrl: "https://gateway.invalid", token: "test-token" },
+    gatewayStatus: { status: "connected" },
+    usage: { data: null as unknown, loading: false, refreshing: false, error: null, refetch: () => {} },
+    project: {
+      enabled: true,
+      ready: true,
+      allProjects: false,
+      scope: { kind: "project", projectId: "test-project" },
+      scopeProjectId: "test-project",
+      requireProjectId: () => "test-project",
+      lastProjectId: "test-project",
+      selectedProjectId: "test-project",
+    },
+  };
+});
 
 vi.mock("@/gateway/hooks", () => ({
-  useGateway: () => ({ request: mocks.request, httpBaseUrl: "https://gateway.invalid", token: "test-token" }),
-  useGatewayStatus: () => ({ status: "connected" }),
+  useGateway: () => mocks.gateway,
+  useGatewayStatus: () => mocks.gatewayStatus,
 }));
 vi.mock("@/gateway/jobsApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/gateway/jobsApi")>()),
   useProviderUsage: () => mocks.usage,
 }));
 vi.mock("@/contexts/ProjectContext", () => ({
-  useProject: () => ({
-    enabled: true,
-    ready: true,
-    allProjects: false,
-    scope: { kind: "project", projectId: "test-project" },
-    scopeProjectId: "test-project",
-    requireProjectId: () => "test-project",
-    lastProjectId: "test-project",
-    selectedProjectId: "test-project",
-  }),
+  useProject: () => mocks.project,
 }));
 
 const ROWS = [
