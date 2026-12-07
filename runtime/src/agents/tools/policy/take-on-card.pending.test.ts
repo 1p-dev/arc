@@ -262,6 +262,21 @@ describe("a take-on card that does not hold the turn", () => {
     expect(inputs[0]?.origin).not.toBe("operator");
   });
 
+  it("records the note, and wakes nothing, when the asking turn's origin could not be read", async () => {
+    const r = rig();
+    const raised = await raiseTakeOnCardPending(
+      { line: "Turn on X?", turn: { ...turn, origin: undefined } },
+      async () => said("completed", "x"),
+      { ...r.deps, askingOrigin: () => undefined },
+    );
+    if (!raised.ok) {
+      throw new Error("not raised");
+    }
+    await r.answer(raised.approvalId, true);
+    expect(r.woken).toEqual([]);
+    expect(r.recorded).toHaveLength(1);
+  });
+
   it("raises nothing for a turn with no session", async () => {
     const r = rig();
     const raised = await raiseTakeOnCardPending({ line: "x", turn: {} }, async () => said("completed", ""), r.deps);
