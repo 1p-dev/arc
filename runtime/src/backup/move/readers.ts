@@ -18,6 +18,15 @@ export function isPullImport(importId: string): boolean {
   return getPull(importId) !== null;
 }
 
+/** Pull states in which parts may still arrive for the import. */
+const FEEDING_PULL_STATES: ReadonlySet<string> = new Set(["claiming", "awaitingConfirmation", "waitingForParts", "pulling"]);
+
+/** True while a pull may still feed the import: claiming, confirming, waiting for parts or moving them. */
+export function isPullFeedingImport(importId: string): boolean {
+  const state = getPull(importId)?.state;
+  return state !== undefined && FEEDING_PULL_STATES.has(state);
+}
+
 /** The old instance's host (`new URL(origin).host`) from the code's origin kept on the pull's row, or null when the import is not a pull. */
 export function pullSourceHost(importId: string): string | null {
   const origin = getPull(importId)?.origin;

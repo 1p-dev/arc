@@ -518,6 +518,11 @@ export function planImportV7WithOperations(
 /** Work still running in this process, so a second request for the same import is refused rather than doubled. */
 const running = new Map<string, Promise<void>>();
 
+/** True while this process runs a preview or an apply for the import. */
+export function hasBackgroundWork(importId: string): boolean {
+  return running.has(importId);
+}
+
 /** Awaits an import's background work, if any: for tests and the restart path. */
 export async function settledBackgroundWork(importId: string): Promise<void> {
   await running.get(importId);

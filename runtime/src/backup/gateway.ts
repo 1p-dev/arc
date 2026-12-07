@@ -29,7 +29,6 @@ import type {
 import { holdsAdmin, registerBackupPagingMethods } from "./gateway-paging.js";
 import type { ExportFlags, ExportScope, Selection } from "./manifest.js";
 import { registerBackupMoveGatewayMethods } from "./move/gateway.js";
-import { endPullOfCancelledImport } from "./move/readers.js";
 import { DEFAULT_PART_BYTES, discardPreparedSet, preparedSetStatus } from "./prepared-set.js";
 import { REAUTH_REFUSAL_MESSAGES, signedInUserId, verifyReauthProof, type ReauthClient } from "./reauth.js";
 import { deleteExport, getExport, getImport } from "./registry.js";
@@ -63,13 +62,19 @@ const loadBackupRuntime = createLazyRuntimeModule(() => import("./gateway.runtim
 /**
  * Who asked, for the audit log: the user signed in on the requesting browser
  * device. Core handlers receive the connection as `client` and never as
- * `connection`, which only a plugin-registered handler is given.
+ * `connection`, which only a plugin-registered handler is given. A connection
+ * with no signed-in user (a token or CLI caller) is named by the client id it
+ * declared, labelled `client:` so the row never reads as a user's id.
  */
-function actorOf(
-  client: ReauthClient | null | undefined,
+export function actorOf(
+  client: (ReauthClient & { connect?: { client?: { id?: unknown } | null } | null }) | null | undefined,
   connection: { principal?: { id?: string } } | undefined,
 ): string {
-  return signedInUserId(client) ?? connection?.principal?.id ?? "unknown";
+  const declared = client?.connect?.client?.id;
+  const clientId = typeof declared === "string" ? declared.trim() : "";
+  return (
+    signedInUserId(client) ?? connection?.principal?.id ?? (clientId ? `client:${clientId.slice(0, 128)}` : "unknown")
+  );
 }
 
 /** A backup that carries secrets, or the whole instance, asks for the password again (`ExportStartRequest.reauth`). */
@@ -467,52 +472,15 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   });
 
   api.registerGatewayMethod("backup.import.cancel", async ({ params, respond, connection, client }) => {
-    const id = textFromUnknown(params?.importId ?? "");
-    const rec = getImport(id);
-    if (!rec) {
-      respond(false, undefined, { code: "not_found", message: "import not found" });
+    const { discardImport } = await loadBackupRuntime();
+    const outcome = await discardImport({
+      importId: textFromUnknown(params?.importId ?? ""),
+      actor: actorOf(client, connection),
+    });
+    if (!outcome.ok) {
+      respond(false, undefined, { code: outcome.refusal, message: outcome.message });
       return;
     }
-    if (rec.status === "applying") {
-      respond(false, undefined, {
-        code: "import_busy",
-        message: "the restore is being applied; wait for it to finish",
-      });
-      return;
-    }
-    // A restore that still holds things down is released only by Go live:
-    // cancelled, nothing could ever release its hold.
-    const { unreleasedHold } = await import("./restore-state.js");
-    if (rec.status === "awaiting_restart" || unreleasedHold(rec)) {
-      respond(false, undefined, {
-        code: "hold_unreleased",
-        message:
-          rec.status === "awaiting_restart"
-            ? "The restore finishes when Player One restarts; wait for it, then press Go live."
-            : "This restore keeps channels, schedules and other items switched off until Go live. Press Go live first.",
-      });
-      return;
-    }
-    // An applied restore is in place: cancelling it undoes nothing, so it is
-    // refused, and the record keeps saying what happened.
-    if (rec.status === "applied") {
-      respond(false, undefined, {
-        code: "already_applied",
-        message: "This restore is already applied, so there is nothing to cancel.",
-      });
-      return;
-    }
-    const { updateImportStatus } = await import("./registry.js");
-    updateImportStatus(id, "cancelled");
-    // A pull feeding it ends too, awaiting confirmation or moving, and forgets the code's key.
-    await endPullOfCancelledImport(id);
-    // A cancelled restore's parts are gigabytes nobody will read.
-    const { discardImportStaging } = await loadBackupRuntime();
-    discardImportStaging(id);
-    // A cancelled import no longer needs its passphrase.
-    (await import("./import-unlock.js")).forgetImportUnlock(id);
-    const actor = actorOf(client, connection);
-    writeAudit(actor, "import.cancel", id);
     respond(true, { ok: true });
   });
 
