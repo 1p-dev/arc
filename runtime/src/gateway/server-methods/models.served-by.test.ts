@@ -331,7 +331,7 @@ describe("T-1207: models.list and models.get name the serving account from the #
       {
         ...baseStore,
         operatorDisabled: {
-          "xai:default": { setAt: AT },
+          "xai:default": { setAt: Date.now() },
         },
       },
       tempDir,
@@ -377,7 +377,7 @@ describe("T-1207: models.list and models.get name the serving account from the #
           "xai:default": baseStore.profiles["xai:default"],
         },
         operatorDisabled: {
-          "xai:default": { setAt: AT },
+          "xai:default": { setAt: Date.now() },
         },
         usageStats: {},
       },
