@@ -513,6 +513,11 @@ type PrimedCatalog = {
   /** Keys marked `manualOnly` in the catalogue (explicit selection only; excluded from implicit defaults). */
   manualOnlyKeys?: Set<string>;
   signature: string;
+  /**
+   * The catalogue array this prime was built from. `loadModelCatalog` hands back the same memoised array until the
+   * catalogue is reset, so the same array means nothing a prime reads has changed. Absent on a fixture's prime.
+   */
+  source?: readonly unknown[];
 };
 
 /**
@@ -563,6 +568,8 @@ function isNonAgentic(caps: Record<string, ModelCapabilityGrade> | undefined): b
 }
 
 let primedCatalog: PrimedCatalog | null = null;
+/** The change handling (purge, superseded-chain migration) of the latest prime, which a caller that skips awaits. */
+let primeSettled: Promise<void> = Promise.resolve();
 
 /**
  * Load the model catalogue and remember the known-model set for sync
@@ -579,6 +586,12 @@ export async function primeRouterCatalog(cfg?: PlayerOneConfig): Promise<void> {
     // INEFFECTIVE_DYNAMIC_IMPORT guard rejects exactly that).
     const { loadModelCatalog } = await import("../model-catalog.runtime.js");
     const catalog = await loadModelCatalog({ config: cfg });
+    // Already primed from this catalogue: nothing to rebuild. Every open UI's routing.test primes, and after a
+    // catalogue reset they all arrive together; only the first rebuilds the maps (T-1207).
+    if (primedCatalog?.source === catalog) {
+      await primeSettled;
+      return;
+    }
     const known = new Set<string>();
     const capabilities = new Map<string, Record<string, ModelCapabilityGrade>>();
     const contextWindows = new Map<string, number>();
@@ -652,6 +665,7 @@ export async function primeRouterCatalog(cfg?: PlayerOneConfig): Promise<void> {
       costUnknownKeys,
       manualOnlyKeys,
       signature,
+      source: catalog,
     };
     if (changed) {
       const purged = purgeStaleUnavailable(signature);
@@ -660,12 +674,16 @@ export async function primeRouterCatalog(cfg?: PlayerOneConfig): Promise<void> {
       }
       // A catalogue change is also when a row may have been superseded: move
       // every stored chain naming it onto its successor before recompiling.
-      try {
-        await migrateSupersededRoutingChains();
-      } catch (err) {
-        log.warn(`superseded-model migration failed: ${err instanceof Error ? err.message : String(err)}`);
-      }
-      compiledCache = null;
+      const settled = (async () => {
+        try {
+          await migrateSupersededRoutingChains();
+        } catch (err) {
+          log.warn(`superseded-model migration failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+        compiledCache = null;
+      })();
+      primeSettled = settled;
+      await settled;
     }
   } catch (err) {
     // Keep whatever prime we had; resolution stays lenient without one.
