@@ -454,6 +454,10 @@ describe("useLiveDictation lifecycle, Auto send editing pause & spend safety", (
       await result.current.start();
     });
     expect(result.current.state.session?.providerName).toBe("xAI");
+    act(() => {
+      fake.emitDictation({ dictationId: "dict-1", kind: "interim", text: "draft from xai" });
+    });
+    expect(text).toBe("draft from xai");
 
     act(() => {
       fake.emitDictation({
@@ -466,6 +470,9 @@ describe("useLiveDictation lifecycle, Auto send editing pause & spend safety", (
       });
     });
     expect(result.current.state.phase).toBe("listening");
+    // The failed transcriber's draft leaves the box; the replayed audio brings the words back.
+    expect(text).toBe("");
+    expect(result.current.state.interimRange).toBeNull();
     expect(result.current.state.session).toMatchObject({
       dictationId: "dict-1",
       provider: "elevenlabs",

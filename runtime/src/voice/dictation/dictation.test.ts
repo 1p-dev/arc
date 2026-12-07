@@ -1315,6 +1315,38 @@ describe("account failure fall-through (T-1207)", () => {
     expect(activeDictationSessionCount()).toBe(0);
   });
 
+  it("never moves to a candidate the account-use gate refused for the take", async () => {
+    const opened: FakeLive[] = [];
+    const events: DictationEventPayload[] = [];
+    const started = await startDictationSession(
+      { connId: "conn-t1207-refused", cfg: {}, emit: (e) => events.push(e) },
+      {
+        resolveLanguage: () => "en",
+        createLiveSession: (p) => {
+          const live = fakeLive(p);
+          opened.push(live);
+          return live;
+        },
+        routing: {
+          ...routingFor([
+            { provider: "openai", model: "gpt-transcribe" },
+            { provider: "xai", model: "grok-voice-transcribe-2.0" },
+            { provider: "elevenlabs", model: "scribe_v2_realtime" },
+          ]),
+          accountUseRefusal: (target) => (target.provider === "xai" ? "xAI is switched off in Arc." : undefined),
+        },
+      },
+    );
+    expect(started.provider).toBe("openai");
+    opened[0].params.callbacks.onError({ code: "credit_balance_exhausted", message: "broke", fatal: false });
+    await vi.waitFor(() => expect(events.some((e) => e.kind === "provider_changed")).toBe(true));
+
+    expect(opened.map((live) => live.params.provider)).toEqual(["openai", "elevenlabs"]);
+    expect(events.find((e) => e.kind === "provider_changed")).toMatchObject({ provider: "elevenlabs" });
+    cancelDictationSession({ connId: "conn-t1207-refused", dictationId: started.dictationId });
+    expect(activeDictationSessionCount()).toBe(0);
+  });
+
   it("ends the take with a plain fatal error when no other live provider is left", async () => {
     const sockOai = new FakeSocket();
     const events: DictationEventPayload[] = [];

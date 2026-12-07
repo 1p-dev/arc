@@ -465,6 +465,8 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
             model: event.model,
           };
           if (sessionRef.current?.dictationId === info.dictationId) sessionRef.current = moved;
+          // The failed transcriber's draft words will be heard again from the replayed audio: drop them now.
+          applyEventToBuffer("interim", "");
           setState((prev) =>
             prev.session?.dictationId === info.dictationId ? { ...prev, session: moved } : prev,
           );
