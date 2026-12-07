@@ -79,6 +79,8 @@ export type ExecApprovalRequest = {
   host?: string | null;
   agentId?: string | null;
   sessionKey?: string | null;
+  /** The chat the card is asked in when it is not the run's own: the operator's lead chat for a helper. */
+  askSessionKey?: string | null;
   /** The exec policy the request was raised under; see describeAlwaysAllow. */
   security?: string | null;
   /** The program the command runs, which an allow-always adds to the allowed list. */
@@ -165,6 +167,9 @@ function optionalApprovalFacts(record: Record<string, unknown>): Partial<ExecApp
     ...(record.recursiveForceDelete === true ? { recursiveForceDelete: true } : {}),
     ...(deleteTargets ? { deleteTargets } : {}),
     ...(record.openCommand === true ? { openCommand: true } : {}),
+    ...(typeof record.askSessionKey === "string" && record.askSessionKey.trim()
+      ? { askSessionKey: record.askSessionKey }
+      : {}),
   };
 }
 
