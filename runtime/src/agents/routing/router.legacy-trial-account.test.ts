@@ -38,7 +38,6 @@ const ROWS = [
   { provider: "vendor-on", id: "model-y", contextWindow: 200_000, input: ["text"], recommended: true },
 ];
 
-
 async function freshStores(): Promise<void> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "router-removed-account-"));
   setRoutingDbPathForTests(path.join(dir, "routing.db"));
