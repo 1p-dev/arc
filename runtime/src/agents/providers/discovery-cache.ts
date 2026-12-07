@@ -1,4 +1,4 @@
-import { isPlayerOnePlanAccount } from "../../canon/player-one-plans.js";
+import { isPlayerOneTrialAccount } from "../../canon/player-one-plans.js";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import type { ModelDefinitionConfig } from "../../config/types.models.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -297,7 +297,7 @@ export async function resolveStoredProviderApiKey(params: {
     cfg: params.cfg,
     store: params.store,
     provider: params.provider,
-  }).filter((profileId) => !isPlayerOnePlanAccount(profileId));
+  }).filter((profileId) => !isPlayerOneTrialAccount(profileId));
   let lastError: unknown;
   for (const profileId of order) {
     try {
@@ -316,21 +316,25 @@ export async function resolveStoredProviderApiKey(params: {
       lastError = error;
     }
   }
-  if (hasVaultCutoverForProvider(withoutPlanAccounts(params.store), params.provider)) {
+  if (hasVaultCutoverForProvider(withoutTrialAccounts(params.store), params.provider)) {
     throw lastError ?? new Error(`Vault-backed credentials for provider "${params.provider}" are unavailable.`);
   }
   return undefined;
 }
 
-/** The store without its Player One AI plan accounts, which a discovery never uses. */
-function withoutPlanAccounts(store: AuthProfileStore): AuthProfileStore {
+/**
+ * The store without its Player One Trial accounts, which a discovery never uses: the trial's one model is the plan's,
+ * and a live list on its key would show the real model's ids. A paid plan's account (Player One Provider's, real names)
+ * lists its models like any key (T-1207 two extensions, step 3).
+ */
+function withoutTrialAccounts(store: AuthProfileStore): AuthProfileStore {
   const ids = Object.keys(store.profiles);
-  if (!ids.some((profileId) => isPlayerOnePlanAccount(profileId))) {
+  if (!ids.some((profileId) => isPlayerOneTrialAccount(profileId))) {
     return store;
   }
   return {
     ...store,
-    profiles: Object.fromEntries(Object.entries(store.profiles).filter(([id]) => !isPlayerOnePlanAccount(id))),
+    profiles: Object.fromEntries(Object.entries(store.profiles).filter(([id]) => !isPlayerOneTrialAccount(id))),
   };
 }
 
@@ -412,12 +416,12 @@ async function realResolveAccountKeys(providers: ProviderRecord[]): Promise<Reco
   }
 }
 
-/** A provider's own accounts in the store, plan accounts left out. */
-function accountsOfProvider(store: AuthProfileStore, provider: string): string[] {
+/** A provider's own accounts in the store, trial plan accounts left out (a paid plan's lists its own models). */
+export function accountsOfProvider(store: AuthProfileStore, provider: string): string[] {
   return Object.entries(store.profiles)
     .filter(
       ([profileId, credential]) =>
-        normalizeProviderId(credential.provider) === provider && !isPlayerOnePlanAccount(profileId),
+        normalizeProviderId(credential.provider) === provider && !isPlayerOneTrialAccount(profileId),
     )
     .map(([profileId]) => profileId);
 }
