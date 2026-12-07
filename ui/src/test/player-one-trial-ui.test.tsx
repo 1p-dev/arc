@@ -406,9 +406,16 @@ describe("Player One Trial managed window vs Player One Provider window", () => 
         healthIssue={{
           profileId: "player-one-trial:plan-free-trial",
           provider: "player-one-trial",
-          kind: "auth_failed",
+          label: "Free trial",
+          credentialType: "oauth",
+          source: "oauth_refresh",
+          reason: "auth_permanent",
+          severity: "error",
           title: "Sign in expired",
-          at: Date.now(),
+          message: "This account can no longer refresh its sign-in.",
+          action: "reconnect",
+          actionLabel: "Sign in again",
+          attention: true,
         }}
       />,
     );
