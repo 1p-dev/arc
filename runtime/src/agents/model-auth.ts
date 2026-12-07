@@ -31,7 +31,6 @@ import {
   resolveAuthProfileOrderForUse,
   resolveAuthStorePathForDisplay,
 } from "./auth-profiles.js";
-import { type TurnContextInput, effectiveTurnUseContext } from "./turn-use-scope.js";
 import { accountUseRefusal, accountUseRefusalMessage } from "./auth-profiles/account-use-refusal.js";
 import { isManagedInfrastructureCredential } from "./auth-profiles/credential-state.js";
 import {
@@ -55,6 +54,7 @@ import {
   TEST_HARNESS_PROVIDER_ID,
   isTestHarnessProviderEnabled,
 } from "./test-harness/catalog.js";
+import { type TurnContextInput, effectiveTurnUseContext } from "./turn-use-scope.js";
 
 export { ensureAuthProfileStore, resolveAuthProfileOrder } from "./auth-profiles.js";
 export { AccountKeptOutError } from "./auth-profiles/routability.js";

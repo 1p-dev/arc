@@ -62,7 +62,10 @@ export function currentTurnUseScope(): TurnUseContext | undefined {
 
 /** Pure. Each flag the stricter of the two. */
 function joinTurnUseContexts(a: Partial<TurnUseContext>, b: Partial<TurnUseContext>): TurnUseContext {
-  return { unattended: a.unattended === true || b.unattended === true, outside: a.outside === true || b.outside === true };
+  return {
+    unattended: a.unattended === true || b.unattended === true,
+    outside: a.outside === true || b.outside === true,
+  };
 }
 
 /**

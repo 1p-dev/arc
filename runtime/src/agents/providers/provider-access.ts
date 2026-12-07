@@ -1,10 +1,10 @@
 import { type RoutableKind, resolveAccountRoutability } from "../../canon/account-routability.js";
+import type { AccountUseRefusal } from "../../canon/availability-verdict.js";
 import { isOperatorDisableActive } from "../../canon/availability.js";
 import { accountUseOf } from "../../canon/routing-kinds.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import type { AccountUseRefusal } from "../../canon/availability-verdict.js";
 import { accountUseRefusal } from "../auth-profiles/account-use-refusal.js";
 import { listProfilesForProvider } from "../auth-profiles/profiles.js";
 import { readAccountPlace, storedProfileCanBill } from "../auth-profiles/routability.js";
@@ -79,7 +79,11 @@ export function providerAccessReasonOfRefusal(
 export function accountUseRefusalOfReason(
   reason: ProviderAccessReason,
 ): Exclude<AccountUseRefusal, "not_used_in_arc"> | undefined {
-  return reason === "not-for-others" ? "not_for_others" : reason === "not-for-unattended" ? "not_for_unattended" : undefined;
+  return reason === "not-for-others"
+    ? "not_for_others"
+    : reason === "not-for-unattended"
+      ? "not_for_unattended"
+      : undefined;
 }
 
 /** The reasons a call that names no automatic kind is answered with: `kept-out` is only an automatic call's. */
