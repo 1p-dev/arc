@@ -9,7 +9,12 @@ import { useBundledProviderPlugins } from "../../test/helpers/bundled-provider-p
 import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
 import * as routerModule from "../agents/routing/router.js";
 import { flushRouterCaches } from "../agents/routing/router.js";
-import { closeRoutingStore, setModelSwitch, setRoutingDbPathForTests, writeRoutingTable } from "../agents/routing/store.js";
+import {
+  closeRoutingStore,
+  setModelSwitch,
+  setRoutingDbPathForTests,
+  writeRoutingTable,
+} from "../agents/routing/store.js";
 import { resolveStoredSubagentCapabilities } from "../agents/subagent-capabilities.js";
 import { addSubagentRunForTests, resetSubagentRegistryForTests } from "../agents/subagent-registry.js";
 import { clearConfigCache } from "../config/config.js";
@@ -300,13 +305,15 @@ function normalise(result: Awaited<ReturnType<typeof legacyList>>) {
   };
 }
 
-
 /**
  * The router keeps only connected providers' rows (#1000), and a fixture provider never routes on its own: connect
  * player-one-dev-fake with a providers.db row and switch each named model on for chat, after the table is written.
  */
 function connectFakeModels(models: string[]): void {
-  upsertProvider({ id: "player-one-dev-fake", type: "player-one-dev-fake", enabled: true, discovery: false }, "operator");
+  upsertProvider(
+    { id: "player-one-dev-fake", type: "player-one-dev-fake", enabled: true, discovery: false },
+    "operator",
+  );
   for (const ref of models) {
     setModelSwitch("chat", ref, "always");
   }
