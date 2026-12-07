@@ -1,4 +1,5 @@
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { runOutsideAnyTurn } from "../../agents/turn-use-scope.js";
 import { runChatMeaningRoundOnce } from "../../search/chat-meaning/backfill.js";
 import {
   type ChatMeaningAnswer,
@@ -38,9 +39,11 @@ function startRound(deps: ChatMeaningDeps): void {
 
 async function answer(respond: RespondFn, work: () => Promise<ChatMeaningAnswer>, deps: ChatMeaningDeps) {
   try {
-    const result = await work();
+    // The operator's own index of the install's chats, for no turn (T-1207): its embedding account is judged as the
+    // operator's, and the round it starts keeps no request's scope.
+    const result = await runOutsideAnyTurn(work);
     if (result.ok && result.status.on) {
-      startRound(deps);
+      runOutsideAnyTurn(() => startRound(deps));
     }
     respond(true, result, undefined);
   } catch (error) {
@@ -56,7 +59,7 @@ export function createChatMeaningHandlers(deps: ChatMeaningDeps = productionChat
   return {
     "chatMeaning.status": async ({ respond }) => {
       try {
-        respond(true, { status: await chatMeaningStatus(deps) }, undefined);
+        respond(true, { status: await runOutsideAnyTurn(() => chatMeaningStatus(deps)) }, undefined);
       } catch (error) {
         respond(
           false,

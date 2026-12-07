@@ -1,4 +1,5 @@
 import path from "node:path";
+import { runOutsideAnyTurn } from "../agents/turn-use-scope.js";
 import { maintainRoutingStoreAsync } from "../agents/routing/store.js";
 import { resolveAgentSessionDirs } from "../agents/session-dirs.js";
 import type { HealthSummary, SlimHealthSummary } from "../commands/health.js";
@@ -380,7 +381,8 @@ export function startGatewayMaintenanceTimers(params: {
     description:
       "While Search chats by meaning is on, embeds the titles and summaries of chats that are not embedded yet, newest first.",
     intervalMs: CHAT_MEANING_BACKFILL_INTERVAL_MS,
-    run: () => runScheduledChatMeaningRound(productionChatMeaningDeps),
+    // The operator's own index of the install's chats, for no turn (T-1207).
+    run: () => runOutsideAnyTurn(() => runScheduledChatMeaningRound(productionChatMeaningDeps)),
   });
 
   // A coding harness that died without anyone knowing, or waited for an account
