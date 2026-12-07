@@ -23,10 +23,14 @@ const CHOOSES: Record<string, string> = {
   "src/agents/auth-profiles/place-moving-session.ts": "the move off an account at its limit: routableFor chat",
   "src/agents/claude-cli-provision.ts": "a CLI harness's sign-in: partitionRoutableProfiles with only sign-ins",
   "src/agents/compaction-account.ts": "compaction's account: routableFor chat",
-  "src/agents/model-auth.ts": "the key hand-out (side calls, the run's key-only path): routableFor, refuses before a key",
-  "src/agents/model-fallback.ts": "the fallback walk, chat pins and agent defaults: routableFor chat, skips the candidate",
-  "src/agents/pi-auth-credentials.ts": "pi's per-provider credential (compaction's fallback key): partitionRoutableProfiles",
-  "src/agents/pi-embedded-runner/run.ts": "the run's account candidates (cron, btw, scheduled payloads): routableFor chat",
+  "src/agents/model-auth.ts":
+    "the key hand-out (side calls, the run's key-only path): routableFor, refuses before a key",
+  "src/agents/model-fallback.ts":
+    "the fallback walk, chat pins and agent defaults: routableFor chat, skips the candidate",
+  "src/agents/pi-auth-credentials.ts":
+    "pi's per-provider credential (compaction's fallback key): partitionRoutableProfiles",
+  "src/agents/pi-embedded-runner/run.ts":
+    "the run's account candidates (cron, btw, scheduled payloads): routableFor chat",
   "src/auto-reply/reply/model-selection.ts": "a session's account for a picked model: routableFor chat",
   "src/commands/agent.ts": "the agent command's account for a model: routableFor chat",
   "src/gateway/harness-pool/seed.ts": "a harness pool's first accounts: routableFor chat",

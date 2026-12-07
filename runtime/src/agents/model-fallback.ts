@@ -57,11 +57,7 @@ import {
   payerAffinityGroupKey,
   resolvePayerAffinityProfilesForSet,
 } from "./auth-profiles/payer-affinity.js";
-import {
-  AccountKeptOutError,
-  type OnlyWhenPickedRefusal,
-  onlyWhenPickedMessage,
-} from "./auth-profiles/routability.js";
+import { AccountKeptOutError, type OnlyWhenPickedRefusal, onlyWhenPickedMessage } from "./auth-profiles/routability.js";
 import { withAuthProfileStoreReadScope } from "./auth-profiles/store.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { resolveContextTokensForModel } from "./context.js";
@@ -1737,12 +1733,12 @@ export async function runWithModelFallback<T>(params: {
       const orderWithoutTurn =
         profileIds.length === 0 && params.turnContext !== undefined
           ? resolveAuthProfileOrder({
-          cfg: params.cfg,
-          store: authStore,
-          provider: candidate.provider,
-          modelId: candidate.model,
-          ...(params.poolId ? { poolId: params.poolId } : {}),
-          ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
+              cfg: params.cfg,
+              store: authStore,
+              provider: candidate.provider,
+              modelId: candidate.model,
+              ...(params.poolId ? { poolId: params.poolId } : {}),
+              ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
               routableFor: "chat",
               ...(namedProfile ? { named: namedProfile } : {}),
             })

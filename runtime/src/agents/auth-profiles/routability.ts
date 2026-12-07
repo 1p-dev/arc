@@ -925,7 +925,8 @@ export function accountUsedFor(params: {
   return servedKindsOfStoredProfile(store, profileId).map((kind) => {
     const place = readAccountPlace(store, profileId, kind) ?? "routable";
     const placeVerdict = resolveAccountRoutability({ kind, place });
-    const verdict: AccountRoutability = offInArc && placeVerdict.routable ? { routable: false, reason: "placed_not_routable" } : placeVerdict;
+    const verdict: AccountRoutability =
+      offInArc && placeVerdict.routable ? { routable: false, reason: "placed_not_routable" } : placeVerdict;
     const proposed = proposals?.get(kind);
     const held = stepOpen && canBill && proposed === "routable" && place === "not_routable";
     // Off only for want of the operator's yes: nothing stored keeps it out, and it can bill.
@@ -951,12 +952,12 @@ export function accountUsedFor(params: {
       : offInArc
         ? "not_used_in_arc"
         : held
-        ? "held"
-        : needsOk
-          ? "needs_ok"
-          : coveredBy.length > 0
-            ? "plan_covers"
-            : "placed_off";
+          ? "held"
+          : needsOk
+            ? "needs_ok"
+            : coveredBy.length > 0
+              ? "plan_covers"
+              : "placed_off";
     return {
       kind,
       place,

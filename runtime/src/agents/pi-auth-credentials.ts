@@ -121,8 +121,13 @@ export function resolvePiCredentialMapFromStore(store: AuthProfileStore, now: nu
     seen.add(provider);
     // A provider's only-when-picked accounts are never the fallback of the one placed for chat (T-1207).
     const order = resolveAuthProfileOrder({ store, provider: credential.provider, now });
-    for (const profileId of partitionRoutableProfiles({ store, provider: credential.provider, kind: "chat", order, now })
-      .routable) {
+    for (const profileId of partitionRoutableProfiles({
+      store,
+      provider: credential.provider,
+      kind: "chat",
+      order,
+      now,
+    }).routable) {
       const candidate = store.profiles[profileId];
       if (!candidate || piCredentialLeftOut(store, profileId, now)) {
         continue;

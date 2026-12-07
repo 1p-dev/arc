@@ -153,7 +153,7 @@ describe("a model pick never falls back to an account that is only when picked (
     expect((refused as FailoverError).code).toBe("only_when_picked");
   });
 
-  it("Used for reads an account off in Arc as used for nothing, never \"used automatically\"", () => {
+  it('Used for reads an account off in Arc as used for nothing, never "used automatically"', () => {
     const rows = accountUsedFor({ store: franksStore(), profileId: SIGN_IN }) ?? [];
     expect(rows.length).toBeGreaterThan(0);
     for (const row of rows) {
