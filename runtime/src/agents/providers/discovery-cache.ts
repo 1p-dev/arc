@@ -258,7 +258,7 @@ export function clearProviderDiscoveryBackoff(providerId?: string): void {
   backoff.delete(providerId);
   // A per-key router's accounts back off one by one (`accountBackoffKey`); a change to the provider clears them all.
   const accountPrefix = accountBackoffKey(providerId, "");
-  for (const key of [...backoff.keys()]) {
+  for (const key of backoff.keys()) {
     if (key.startsWith(accountPrefix)) {
       backoff.delete(key);
     }

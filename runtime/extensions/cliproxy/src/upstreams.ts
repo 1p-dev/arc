@@ -1,3 +1,9 @@
+import {
+  ANTIGRAVITY_UPSTREAM as ANTIGRAVITY,
+  readRouterUpstreamChannel as readCliProxyUpstreamChannel,
+  ROUTER_CHANNEL_MAKER_BY_PREFIX as MAKER_BY_PREFIX,
+  type RouterChannelReading as CliProxyChannelReading,
+} from "player-one/plugin-sdk/router-model-map";
 import type {
   EnrichedRouterModel,
   ProviderDescribeUpstreamsContext,
@@ -8,12 +14,6 @@ import type {
   RouterUpstreamAccount,
   RouterUpstreamKind,
 } from "player-one/plugin-sdk/router-provider";
-import {
-  ANTIGRAVITY_UPSTREAM as ANTIGRAVITY,
-  readRouterUpstreamChannel as readCliProxyUpstreamChannel,
-  ROUTER_CHANNEL_MAKER_BY_PREFIX as MAKER_BY_PREFIX,
-  type RouterChannelReading as CliProxyChannelReading,
-} from "player-one/plugin-sdk/router-model-map";
 import { cliProxyAccountStatus } from "./account-status.js";
 
 export { readCliProxyUpstreamChannel, type CliProxyChannelReading };

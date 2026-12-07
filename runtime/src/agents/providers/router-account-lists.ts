@@ -156,7 +156,7 @@ export function retainAccountModelLists(providerId: string, keep: ReadonlySet<st
     return undefined;
   }
   let changed = false;
-  for (const profileId of [...byAccount.keys()]) {
+  for (const profileId of byAccount.keys()) {
     if (!keep.has(profileId)) {
       byAccount.delete(profileId);
       changed = true;

@@ -1,9 +1,3 @@
-import type {
-  EnrichedRouterModel,
-  ProviderEnrichDiscoveredModelsContext,
-  RouterModelMapConfig,
-  RouterModelMapEntry,
-} from "player-one/plugin-sdk/router-provider";
 import {
   enrichRouterDiscoveredModels,
   loadRouterOperatorModelMap,
@@ -17,6 +11,12 @@ import {
   type RouterOperatorModelMap,
   type RouterPluginConfig,
 } from "player-one/plugin-sdk/router-model-map";
+import type {
+  EnrichedRouterModel,
+  ProviderEnrichDiscoveredModelsContext,
+  RouterModelMapConfig,
+  RouterModelMapEntry,
+} from "player-one/plugin-sdk/router-provider";
 import defaultModelMapJson from "../model-map.json" with { type: "json" };
 import { exportCliProxyModelAliases } from "./router-model-map.js";
 

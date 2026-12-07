@@ -1,5 +1,6 @@
 import type { ModelApi } from "player-one/plugin-sdk/provider-models";
 import type { ProviderUsageSnapshot } from "player-one/plugin-sdk/provider-usage";
+import { dropRouterPrefixedCopies } from "player-one/plugin-sdk/router-model-map";
 import { parseCliProxyTraceId } from "player-one/plugin-sdk/router-provider";
 import {
   guardRouterManagementFetch,
@@ -23,7 +24,6 @@ import {
 import { isLocalCliProxyRoot, requestCliProxyManagement, resolveCliProxyManagementRoot } from "./management-api.js";
 import { readCliProxyManagement } from "./management-read.js";
 import { assignCliProxyAccountPrefixes } from "./management-write.js";
-import { dropRouterPrefixedCopies } from "player-one/plugin-sdk/router-model-map";
 import { fetchCliProxyAccountUsageSnapshot, fetchCliProxyRouterObservedAccountUsageSnapshot } from "./vendor-usage.js";
 import {
   classifyCliProxyWireError,

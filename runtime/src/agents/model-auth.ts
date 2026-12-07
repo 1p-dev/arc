@@ -42,13 +42,13 @@ import {
 } from "./auth-profiles/extension-ready.js";
 import { AccountKeptOutError, type AccountUse } from "./auth-profiles/routability.js";
 import { virtualAccountServesModel, virtualProfilesNotServingModel } from "./auth-profiles/virtual-account-fields.js";
-import { accountListsModel } from "./providers/router-account-lists.js";
 import { bedrockHostCredentialsEnabled, detectAwsCredentialSource } from "./aws-credentials.js";
 import { FailoverError } from "./failover-error.js";
 import { resolveHostCloudCredential } from "./host-cloud-credentials.js";
 import { CUSTOM_LOCAL_AUTH_MARKER, isNonSecretApiKeyMarker, OLLAMA_LOCAL_AUTH_MARKER } from "./model-auth-markers.js";
 import { normalizeProviderId, normalizeProviderIdForAuth } from "./model-selection.js";
 import { mayServePlanRow } from "./providers/player-one-plan-in-use.js";
+import { accountListsModel } from "./providers/router-account-lists.js";
 import { assertSignInDestination } from "./providers/sign-in-destination.js";
 import { isHardPoolFenceId } from "./routing/pools-store.js";
 import {

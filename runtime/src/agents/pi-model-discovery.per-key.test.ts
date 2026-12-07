@@ -47,7 +47,10 @@ function registrations(): Map<string, string[]> {
   const out = new Map<string, string[]>();
   registerDiscoveredProviders({
     registerProvider: (id: string, config: { models?: Array<{ id: string }> }) => {
-      out.set(id, (config.models ?? []).map((model) => model.id));
+      out.set(
+        id,
+        (config.models ?? []).map((model) => model.id),
+      );
     },
   } as never);
   return out;

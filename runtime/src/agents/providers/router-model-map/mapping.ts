@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { resolveStateDir } from "../../../config/paths.js";
 import type { ModelApi, ModelDefinitionConfig } from "../../../config/types.models.js";
 import type {
   DiscoveredRouterModelRaw,
@@ -11,7 +12,6 @@ import type {
   RouterModelMapMatchers,
   RouterModelMappingStatus,
 } from "../router-provider.types.js";
-import { resolveStateDir } from "../../../config/paths.js";
 
 type ModelCapabilityGrade = NonNullable<NonNullable<ModelDefinitionConfig["capabilities"]>[string]>;
 

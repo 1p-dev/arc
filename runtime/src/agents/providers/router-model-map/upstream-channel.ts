@@ -84,4 +84,3 @@ export function readRouterUpstreamChannel(raw: { id: string; ownedBy?: string })
     ...(maker === "google" ? { withoutOff: true } : {}),
   };
 }
-

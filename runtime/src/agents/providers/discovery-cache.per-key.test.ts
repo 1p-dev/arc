@@ -86,7 +86,9 @@ function perKeyRouter(lists: Record<string, string[]>, refused: readonly string[
 const ALL_IDS = LIVE_LIST.data.map((row) => row.id);
 const WITHOUT_GROK = ALL_IDS.filter((id) => !id.startsWith("grok-"));
 
-const accounts = (...entries: AccountKey[]) => () => ({ [PER_KEY]: entries });
+const accounts =
+  (...entries: AccountKey[]) =>
+  () => ({ [PER_KEY]: entries });
 
 let refusals: ProviderCredentialRefusedEvent[] = [];
 
@@ -124,7 +126,10 @@ describe("which routers are discovered", () => {
 
 describe("a per-key router's live list", () => {
   it("is read at the router's root with each account's own key, and offers the union of what they list", async () => {
-    const router = perKeyRouter({ [KEY_A]: ["claude-opus-5-5", "gpt-6.2-sol"], [KEY_B]: ["claude-opus-5-5", "gemini-4-neon-xhigh"] });
+    const router = perKeyRouter({
+      [KEY_A]: ["claude-opus-5-5", "gpt-6.2-sol"],
+      [KEY_B]: ["claude-opus-5-5", "gemini-4-neon-xhigh"],
+    });
     await refreshProviderDiscovery({
       discover: router.discover,
       providers: [rec({ id: PER_KEY })],
@@ -138,8 +143,14 @@ describe("a per-key router's live list", () => {
       { baseUrl: "https://providers.1p.dev/v1", apiKey: KEY_A },
       { baseUrl: "https://providers.1p.dev/v1", apiKey: KEY_B },
     ]);
-    expect(getDiscoveredModels(PER_KEY).map((m) => m.id)).toEqual(["claude-opus-5-5", "gpt-6.2-sol", "gemini-4-neon-xhigh"]);
-    expect(getDiscoveredRawModels(PER_KEY).find((raw) => raw.id === "gemini-4-neon-xhigh")?.ownedBy).toBe("antigravity");
+    expect(getDiscoveredModels(PER_KEY).map((m) => m.id)).toEqual([
+      "claude-opus-5-5",
+      "gpt-6.2-sol",
+      "gemini-4-neon-xhigh",
+    ]);
+    expect(getDiscoveredRawModels(PER_KEY).find((raw) => raw.id === "gemini-4-neon-xhigh")?.ownedBy).toBe(
+      "antigravity",
+    );
     expect(accountListsModel(`${PER_KEY}:default`, "gpt-6.2-sol")).toBe(true);
     expect(accountListsModel(`${PER_KEY}:team`, "gpt-6.2-sol")).toBe(false);
     expect(accountListsModel(`${PER_KEY}:other`, "gpt-6.2-sol")).toBeUndefined();
@@ -182,8 +193,16 @@ describe("a per-key router's live list", () => {
 
   it("an account that has gone loses its list", async () => {
     const router = perKeyRouter({ [KEY_A]: ["claude-opus-5-5"], [KEY_B]: ["gpt-6-luna"] });
-    const both = accounts({ profileId: `${PER_KEY}:default`, apiKey: KEY_A }, { profileId: `${PER_KEY}:team`, apiKey: KEY_B });
-    await refreshProviderDiscovery({ discover: router.discover, providers: [rec({ id: PER_KEY })], resolveAccountKeys: both, now: 1 });
+    const both = accounts(
+      { profileId: `${PER_KEY}:default`, apiKey: KEY_A },
+      { profileId: `${PER_KEY}:team`, apiKey: KEY_B },
+    );
+    await refreshProviderDiscovery({
+      discover: router.discover,
+      providers: [rec({ id: PER_KEY })],
+      resolveAccountKeys: both,
+      now: 1,
+    });
     await refreshProviderDiscovery({
       discover: router.discover,
       providers: [rec({ id: PER_KEY })],
@@ -310,11 +329,28 @@ describe("a CLIProxyAPI router's discovery is as before", () => {
     };
     await refreshProviderDiscovery({
       discover,
-      providers: [rec({ id: "office-router", type: "cliproxy", baseUrl: "https://router.example/cpa/v1", discovery: true })],
+      providers: [
+        rec({ id: "office-router", type: "cliproxy", baseUrl: "https://router.example/cpa/v1", discovery: true }),
+      ],
       resolveApiKeys: () => ({}),
       readManagement: async () => undefined,
       now: 1,
     });
     expect(calls).toEqual(["https://router.example/cpa/v1"]);
+  });
+});
+
+describe("what the manifest says each router is", () => {
+  it("a named second router stands for its stored type; a claimed provider with a forged router type never does", async () => {
+    const { providerReadsRouterManagement, providerDeclaresRouterDiscovery, providerListsModelsPerKey } =
+      await import("./router-discovery.js");
+    expect(providerReadsRouterManagement({ id: "router-b", type: "cliproxy" })).toBe(true);
+    expect(providerDeclaresRouterDiscovery({ id: "router-b", type: "cliproxy" })).toBe(true);
+    expect(providerListsModelsPerKey({ id: "router-b", type: "cliproxy" })).toBe(false);
+    // The hosted router's autostart and untick pick rows by the cliproxy type: Player One Provider never is one.
+    expect(providerReadsRouterManagement({ id: PER_KEY, type: "cliproxy" })).toBe(false);
+    expect(providerReadsRouterManagement({ id: PER_KEY, type: PER_KEY })).toBe(false);
+    expect(providerListsModelsPerKey({ id: PER_KEY, type: PER_KEY })).toBe(true);
+    expect(providerListsModelsPerKey({ id: "cliproxy", type: "cliproxy" })).toBe(false);
   });
 });

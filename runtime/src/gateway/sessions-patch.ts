@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
 import { virtualAccountServesModel } from "../agents/auth-profiles/virtual-account-fields.js";
-import { accountListsModel } from "../agents/providers/router-account-lists.js";
 import { autoModelUnavailable } from "../agents/auto-model/available.js";
 import { evaluateAvailability } from "../agents/availability/evaluate.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
@@ -20,6 +19,7 @@ import {
   resolveSubagentConfiguredModelSelection,
 } from "../agents/model-selection.js";
 import { normalizeProviderIdForAuth } from "../agents/provider-id.js";
+import { accountListsModel } from "../agents/providers/router-account-lists.js";
 import {
   checkCrossPayerPoolAccess,
   resolveActivePoolForContext,

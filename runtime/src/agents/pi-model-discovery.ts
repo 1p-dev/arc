@@ -620,7 +620,7 @@ function registerEachDiscoveredProvider(
     // its stored flag says. A per-key router is the one exception
     // (`isDiscoverableProvider`): its live list replaces its catalogue rows once
     // an account has one, which is the point.
-    if (!isDiscoverableProvider(rec)) {
+    if (!isDiscoverableProvider(rec) || !rec.baseUrl) {
       continue;
     }
     const discovered = getDiscoveredModels(rec.id);

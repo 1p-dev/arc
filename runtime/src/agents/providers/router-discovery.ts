@@ -1,3 +1,5 @@
+import { curatedProviderFileId } from "../../catalog/curated-models.js";
+import { BUNDLED_PLUGIN_METADATA } from "../../plugins/bundled-plugin-metadata.js";
 import {
   type ProviderRouterCapability,
   resolveRouterManagementOwner,
@@ -27,12 +29,29 @@ function declares(provider: string | undefined, capability: ProviderRouterCapabi
   }
 }
 
+/**
+ * The stored type a record may stand for, as the scope rule allows it: only for an id no catalogue file and no bundled
+ * manifest claims (a named instance), so a claimed provider stored with a forged router type never takes that
+ * router's hooks.
+ */
+function namedInstanceType(rec: RouterRecord): string | undefined {
+  const id = rec.id.trim().toLowerCase();
+  const type = rec.type?.trim().toLowerCase();
+  if (!type || type === id || curatedProviderFileId(id) !== undefined) {
+    return undefined;
+  }
+  const claimed = BUNDLED_PLUGIN_METADATA.some((entry) =>
+    (entry.manifest.providers ?? []).some((providerId) => providerId.trim().toLowerCase() === id),
+  );
+  return claimed ? undefined : type;
+}
+
 function declaresForRecord(rec: RouterRecord, capability: ProviderRouterCapability): boolean {
   if (declares(rec.id, capability)) {
     return true;
   }
-  const type = rec.type?.trim();
-  return Boolean(type) && type?.toLowerCase() !== rec.id.trim().toLowerCase() && declares(type, capability);
+  const type = namedInstanceType(rec);
+  return type !== undefined && declares(type, capability);
 }
 
 /**
@@ -57,8 +76,12 @@ export function providerListsModelsPerKey(rec: RouterRecord): boolean {
  * usage reader decides it): discovery runs its adapter sync after each good list.
  */
 export function providerReadsRouterManagement(rec: RouterRecord): boolean {
+  const type = namedInstanceType(rec);
   try {
-    return resolveRouterManagementOwner({ provider: rec.id }) !== undefined;
+    return (
+      resolveRouterManagementOwner({ provider: rec.id }) !== undefined ||
+      (type !== undefined && resolveRouterManagementOwner({ provider: type }) !== undefined)
+    );
   } catch {
     return false;
   }

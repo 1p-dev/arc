@@ -1,5 +1,6 @@
 import { lstatSync, readFileSync } from "node:fs";
 import type { ModelApi, ModelDefinitionConfig } from "../../../config/types.models.js";
+import { buildCliProxyWireBaseUrls } from "../cliproxy-wire.js";
 import type {
   EnrichedRouterModel,
   ProviderEnrichDiscoveredModelsContext,
@@ -20,7 +21,6 @@ import {
   type RouterCatalogueLookup,
 } from "./mapping.js";
 import { dropRouterPrefixedCopies } from "./prefixed-ids.js";
-import { buildCliProxyWireBaseUrls } from "../cliproxy-wire.js";
 import { readRouterUpstreamChannel } from "./upstream-channel.js";
 
 export type RouterCostModeInput = RouterCostMode | "plan";
@@ -236,10 +236,7 @@ const MAX_OPERATOR_MODEL_MAP_BYTES = 256 * 1024;
  * Reads `$PLAYER_ONE_STATE_DIR/router-model-maps/<providerId>.json`, refusing
  * unsafe provider ids (path traversal), symlinks, and oversized files.
  */
-export function loadRouterOperatorModelMap(
-  providerId: string,
-  stateDir?: string,
-): RouterOperatorModelMap | undefined {
+export function loadRouterOperatorModelMap(providerId: string, stateDir?: string): RouterOperatorModelMap | undefined {
   const filePath = operatorRouterModelMapPath(providerId, stateDir);
   if (!filePath) {
     return undefined;
@@ -334,7 +331,7 @@ function resolveInstanceConfig(
 }
 
 function resolveEffectiveWire(params: {
-  chosenApi: ModelApi | string;
+  chosenApi: string;
   operatorPinnedWire?: ModelApi;
   wireBaseUrls: Partial<Record<ModelApi, string>>;
   routerCapabilities?: RouterCapabilityReport;

@@ -1,5 +1,5 @@
-import type { RouterModelMapEntry } from "player-one/plugin-sdk/router-provider";
 import { splitCanonicalRef } from "player-one/plugin-sdk/router-model-map";
+import type { RouterModelMapEntry } from "player-one/plugin-sdk/router-provider";
 
 // The mapping engine lives behind `player-one/plugin-sdk/router-model-map`, shared with every router provider; this
 // file keeps the CLIProxyAPI-only alias export and the names this extension's callers already use.

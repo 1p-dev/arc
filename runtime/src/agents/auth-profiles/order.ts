@@ -4,6 +4,7 @@ import { isOperatorDisableActive } from "../../canon/availability.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { findNormalizedProviderValue, normalizeProviderId, normalizeProviderIdForAuth } from "../model-selection.js";
 import { planRowAccounts } from "../providers/player-one-plan-in-use.js";
+import { accountListsModel } from "../providers/router-account-lists.js";
 import { getVirtualAccountAdapter } from "../providers/virtual-account-adapter.js";
 import {
   type AccountPool,
@@ -23,7 +24,6 @@ import { dedupeProfileIds, listProfilesForProvider } from "./profiles.js";
 import { type AccountUse, partitionRoutableProfiles } from "./routability.js";
 import type { AuthProfileStore } from "./types.js";
 import { clearExpiredCooldowns, isProfileInCooldown, resolveProfileUnusableUntil } from "./usage.js";
-import { accountListsModel } from "../providers/router-account-lists.js";
 import { isVirtualAccountCredential, virtualAccountServesModel } from "./virtual-account-fields.js";
 
 export type AuthProfileEligibilityReasonCode =
@@ -194,7 +194,9 @@ function resolveProfileModelUnusableUntil(
  * router by its own last good list (`router-account-lists.ts`); an account with no list lets the model through.
  */
 function virtualProfileServesModel(store: AuthProfileStore, profileId: string, modelId: string | undefined): boolean {
-  return virtualAccountServesModel(store.profiles?.[profileId], modelId) && accountListsModel(profileId, modelId) !== false;
+  return (
+    virtualAccountServesModel(store.profiles?.[profileId], modelId) && accountListsModel(profileId, modelId) !== false
+  );
 }
 
 export function resolveAuthProfileOrder(params: AuthProfileOrderParams): string[] {
