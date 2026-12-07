@@ -1117,6 +1117,28 @@ describe("an agent's import of a full backup", () => {
     expect(planned.plan.counts.create).toBe(1);
   });
 
+  it("keeps the instance part out when a chosen item names it as a dependency", async () => {
+    const id = await previewed({ inUse: true, instanceId: "x", taskDeps: ["instance:x"] });
+    const planned = planFor(id, { select: ["scheduledTask:task-1"] });
+    expect(planned.plan.counts.create).toBe(1);
+  });
+
+  it("refuses a plan that would still apply an instance entity the choices did not leave out", async () => {
+    const id = await previewed({ inUse: true });
+    // The diff the choices are read from loses the instance entity; the plan, read
+    // from the staged archive, still holds it. The check after the plan stops it.
+    const rec = getImport(id)!;
+    const diff = (JSON.parse(rec.diffJson!) as Array<{ type: string }>).filter((entity) => entity.type !== "instance");
+    updateImportStatus(id, "previewed", { diffJson: JSON.stringify(diff) });
+    let refusal: unknown;
+    try {
+      planFor(id);
+    } catch (error) {
+      refusal = error;
+    }
+    expect(refusal).toBeInstanceOf(AgentImportRefusal);
+  });
+
   it("gives every refusal a remedy naming a tool, never a page, a path or a link", () => {
     const codes = [
       "instance_not_applied",
@@ -1143,7 +1165,11 @@ describe("an agent's import of a full backup", () => {
     expect(remedyFor(Object.assign(new Error("the restore is blocked: too_new"), { code: "too_new" }))).toContain(
       "too_new",
     );
-    expect(remedyFor(new Error("import_not_previewed"))).toMatch(/preview has not finished/);
+    expect(remedyFor(new Error("import_not_previewed"))).toMatch(/not previewed/);
+    // A discarded or applied import is not told to wait for a preview.
+    const cancelled = Object.assign(new Error("import not previewed: cancelled"), { code: "not_previewed" });
+    expect(remedyFor(cancelled)).toMatch(/cancelled/);
+    expect(remedyFor(cancelled)).not.toMatch(/preview has not finished/);
   });
 });
 
@@ -1206,6 +1232,23 @@ describe("discarding an import", () => {
     const result = await runCancel(pulled);
     expect(result).toMatchObject({ status: "error" });
     expect(String((result.errorContext as { remedy?: string }).remedy)).toMatch(/backup_status/);
+  });
+
+  it("words a held restore's refusal for the agent with no page button in it", async () => {
+    const rec = createImportRecord("operator");
+    updateImportStatus(rec.id, "needs_attention");
+    patchRestoreState(rec.id, {
+      hold: {
+        importId: rec.id,
+        createdAt: "2026-09-30T12:00:00.000Z",
+        releasedAt: null,
+        items: [{ kind: "scheduledTask", id: "task-1" }],
+      },
+    });
+    const result = await runCancel(rec.id);
+    expect(result).toMatchObject({ status: "error" });
+    expect(JSON.stringify(result)).not.toMatch(/Go live|page/);
+    expect(getImport(rec.id)?.status).toBe("needs_attention");
   });
 
   it("refuses an id that is no import, a path above all, and touches nothing", async () => {
