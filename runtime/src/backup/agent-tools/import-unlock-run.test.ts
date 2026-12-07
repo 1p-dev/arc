@@ -10,12 +10,14 @@ import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import archiver from "archiver";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createVaultAgentContext } from "../../vault/access.js";
 import { formatPartFileName } from "../full-contracts.js";
+import { discardImport } from "../import-discard.js";
 import { forgetImportUnlock, isImportUnlocked } from "../import-unlock.js";
 import { BackupPassphrase, createAgeEncryptStream } from "../part-encryption.js";
 import { createImportArchiveTool, createImportUnlockTool } from "./import-tools.js";
 import { parseAgentUnlock } from "./import-unlock-input.js";
-import { unlockForAgent } from "./import-unlock-run.js";
+import { unlockForAgent, vaultCallerFor } from "./import-unlock-run.js";
 
 const writeAudit = vi.hoisted(() => vi.fn());
 vi.mock("../audit.js", () => ({ writeAudit, listAudit: () => [] }));
@@ -41,12 +43,34 @@ vi.mock("../import-staging.js", async () => {
         : [];
     },
     refreshStagedImport: staged.refreshStagedImport,
+    discardImportStaging: vi.fn(),
   };
 });
-vi.mock("../move/readers.js", () => ({ pullAgeHeaderBase64: () => null }));
+vi.mock("../move/readers.js", () => ({
+  pullAgeHeaderBase64: () => null,
+  isPullFeedingImport: () => false,
+  endPullOfCancelledImport: async () => undefined,
+}));
 vi.mock("../registry.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../registry.js")>()),
-  getImport: (id: string) => (id.startsWith("import") ? { id } : undefined),
+  getImport: (id: string) => (id.startsWith("import") ? { id, status: "staged" } : undefined),
+  updateImportStatus: vi.fn(),
+}));
+vi.mock("../import-background.js", () => ({ hasBackgroundWork: () => false }));
+vi.mock("../restore-state.js", () => ({ noteImportUnlocked: () => undefined, unreleasedHold: () => false }));
+// Every line any subsystem logs, to grep a secret out of.
+const logged = vi.hoisted(() => [] as string[]);
+vi.mock("../../logging/subsystem.js", () => ({
+  createSubsystemLogger: () =>
+    new Proxy(
+      {},
+      {
+        get: (_target, key) =>
+          key === "child"
+            ? () => ({ warn: () => undefined })
+            : (...args: unknown[]) => logged.push(JSON.stringify(args)),
+      },
+    ),
 }));
 
 const PASSPHRASE = "agent unlock canary 41"; // secret-scan-ok: test passphrase
@@ -69,7 +93,7 @@ async function writeEncryptedPart(dir: string, partNumber = 1, passphrase = PASS
 
 /** Everything the agent or the audit saw, as one string, to grep a secret out of. */
 function seen(...values: unknown[]): string {
-  return JSON.stringify([values, writeAudit.mock.calls]);
+  return JSON.stringify([values, writeAudit.mock.calls, logged]);
 }
 
 describe("an agent's unlock", () => {
@@ -92,6 +116,7 @@ describe("an agent's unlock", () => {
     root = mkdtempSync(path.join(tmpdir(), "agent-unlock-"));
     writeAudit.mockClear();
     staged.refreshStagedImport.mockClear();
+    logged.length = 0;
   });
 
   afterEach(() => {
@@ -222,6 +247,39 @@ describe("an agent's unlock", () => {
         { resolveVaultItem },
       ),
     ).resolves.toMatchObject({ ok: false, refusal: "too_many_attempts" });
+  });
+
+  it("forgets the code when the import is discarded", async () => {
+    const { importId, dir } = newImport();
+    await writeEncryptedPart(dir);
+    await expect(
+      unlockForAgent({ importId, unlock: { code: PASSPHRASE }, vault, actor: "agent:main" }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(isImportUnlocked(importId)).toBe(true);
+    await expect(discardImport({ importId, actor: "agent:main", onlyWhenIdle: true })).resolves.toEqual({ ok: true });
+    expect(isImportUnlocked(importId)).toBe(false);
+  });
+
+  it("resolves a harness agent's Vault item as the harness, and any other agent as itself", () => {
+    const harnessOf = (id: string) => (id === "builder" ? "claude" : id);
+    expect(vaultCallerFor({ agentId: "claude", sessionKey: "agent:claude:acp:1" }).harness).toEqual({
+      recipientId: "claude",
+    });
+    expect(vaultCallerFor({ agentId: "builder", sessionKey: "agent:builder:acp:1" }, harnessOf).harness).toEqual({
+      recipientId: "builder",
+    });
+    expect(vaultCallerFor({ agentId: "main", sessionKey: "agent:main:main" }, harnessOf).harness).toBeUndefined();
+    // A harness the operator does not allow stays the harness, and the Vault context refuses it:
+    // it never falls back to an agent principal that project shares would reach.
+    const disallowed = vaultCallerFor({
+      agentId: "claude",
+      sessionKey: "agent:claude:acp:1",
+      config: { acp: { allowedAgents: ["codex"] } } as never,
+    });
+    expect(disallowed.harness).toEqual({ recipientId: "claude" });
+    expect(() => createVaultAgentContext(disallowed, { consumer: "backup-unlock", purpose: "test" })).toThrow(
+      /vault_surface_unavailable/,
+    );
   });
 
   it("refuses an import that does not exist before touching the Vault", async () => {

@@ -10,7 +10,7 @@
 // import's audit, which records only where the code came from.
 
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { createVaultAgentContext, type VaultToolContext } from "../../vault/access.js";
+import { createVaultAgentContext, resolveVaultHarnessId, type VaultToolContext } from "../../vault/access.js";
 import { getVaultService } from "../../vault/runtime.js";
 import type { UnlockRefusalCode } from "../full-contracts.js";
 import { unlockImport, UNLOCK_REFUSAL_MESSAGES, type UnlockSource } from "../import-unlock.js";
@@ -36,8 +36,23 @@ export type AgentUnlockDeps = {
   resolveVaultItem?: (vault: VaultToolContext, itemId: string) => Promise<Buffer>;
 };
 
+/**
+ * The caller as the Vault must see it. A harness agent (a coding harness,
+ * whichever door its call came through) is the harness, as itself, holding
+ * only grants made to it: never an agent principal, which project and
+ * trusted-agent shares would reach (vault/access.ts, harnessSessionVaultTool).
+ */
+export function vaultCallerFor(vault: VaultToolContext, harnessOf?: (agentId: string) => string): VaultToolContext {
+  const agentId = typeof vault.agentId === "string" ? vault.agentId.trim() : "";
+  // Whether the agent is a harness agent at all, allowed or not: a harness the
+  // operator does not allow is still the harness, and createVaultAgentContext
+  // then refuses it, rather than letting it fall back to an agent principal.
+  const recipientId = agentId ? resolveVaultHarnessId(undefined, agentId, harnessOf) : undefined;
+  return recipientId ? { ...vault, harness: { recipientId } } : vault;
+}
+
 async function resolveVaultItem(vault: VaultToolContext, itemId: string): Promise<Buffer> {
-  const context = createVaultAgentContext(vault, {
+  const context = createVaultAgentContext(vaultCallerFor(vault), {
     consumer: "backup-unlock",
     purpose: "unlock an encrypted backup import",
   });
