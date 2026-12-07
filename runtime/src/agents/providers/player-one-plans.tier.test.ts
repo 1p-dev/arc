@@ -12,7 +12,7 @@ import { VaultService } from "../../vault/service.js";
 import { VaultStore } from "../../vault/store.js";
 import type { VaultAuthorizationContext } from "../../vault/types.js";
 import type { AuthProfileStore } from "../auth-profiles.js";
-import { accountKindOfStoredProfile } from "../account-plan-predicate.js";
+import { accountKindForCredential, accountPlanZeroesCost } from "../account-plan-predicate.js";
 import { playerOnePlanModelInUseOf, readPlayerOnePlanMarker, runPlayerOnePlanCheck, type PlayerOnePlanDeps } from "./player-one-plans.js";
 import type { ProviderRecord } from "./store.js";
 
@@ -153,9 +153,11 @@ describe("plans sorted by tier", () => {
   it("a paid plan's account bills as Included, as the trial's does", async () => {
     answer = async () => ({ status: "ok", plans: [plan("pro", "paid"), plan("trial", "free-trial")] });
     await runPlayerOnePlanCheck({ trigger: "request" }, deps);
-    expect(accountKindOfStoredProfile(authStore, "player-one-provider:plan-pro")).toBe(
-      accountKindOfStoredProfile(authStore, "player-one-trial:plan-trial"),
-    );
+    const pro = authStore.profiles["player-one-provider:plan-pro"];
+    const trialAccount = authStore.profiles["player-one-trial:plan-trial"];
+    expect(accountKindForCredential("player-one-provider", pro)).toBe("included");
+    expect(accountKindForCredential("player-one-trial", trialAccount)).toBe("included");
+    expect(accountPlanZeroesCost("player-one-provider", pro)).toBe(true);
   });
 
   it("runs the move (or finishes a cut-short one) before it reads the accounts, on every check", async () => {

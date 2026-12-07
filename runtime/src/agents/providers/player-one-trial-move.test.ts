@@ -111,7 +111,9 @@ function fakeVault() {
       metadata.set(itemId, next);
     },
   } as unknown as VaultService;
-  const users = (itemId: string) => (grants.get(itemId) ?? []).map((grant) => grant.principalId).toSorted();
+  const users = (itemId: string) => (grants.get(itemId) ?? [])
+      .map((grant) => grant.principalId)
+      .toSorted((a, b) => a.localeCompare(b));
   return { service, users, log, metadata };
 }
 

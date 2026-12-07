@@ -48,7 +48,7 @@ describe("Player One Trial's rows and accounts, by hand", () => {
   });
 
   afterEach(() => {
-    setProvidersDbPathForTests(undefined);
+    setProvidersDbPathForTests(null);
     fs.rmSync(root, { recursive: true, force: true });
   });
 
@@ -74,7 +74,10 @@ describe("Player One Trial's rows and accounts, by hand", () => {
     expect(createError?.message).toMatch(MANAGED);
     expect(getProvider("player-one-trial")).toBeUndefined();
 
-    upsertProvider({ id: "custom-x", type: "openai", baseUrl: "https://example.test/v1", enabled: true }, "operator");
+    upsertProvider(
+      { id: "custom-x", type: "openai", baseUrl: "https://example.test/v1", enabled: true, discovery: false },
+      "operator",
+    );
     const [flipped, , flipError] = await call("providers.set", {
       provider: { id: "custom-x", type: "player-one-trial", baseUrl: "https://example.test/v1" },
     });
