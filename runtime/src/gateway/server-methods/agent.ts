@@ -122,6 +122,7 @@ import { applySessionsPatchToStore, type SessionPatchModelRefusal } from "../ses
 import { appendModelFitRefusalSystemEntry } from "../system-entry.js";
 import { formatForLog } from "../ws-log.js";
 import { transcribeAudioAttachments, webchatTranscribableAttachments } from "./agent-audio-transcription.js";
+import { resolveDictationTurnUseContext } from "./voice-dictation.js";
 import { waitForAgentJob } from "./agent-job.js";
 import { agentRequestJoinsRunningTurn } from "./agent-joins-running-turn.js";
 import { injectTimestamp, timestampOptsFromConfig } from "./agent-timestamp.js";
@@ -1165,6 +1166,12 @@ export const agentHandlers: GatewayRequestHandlers = {
         sessionKey: requestedSessionKey,
         workspaceRoot: transcriptionWorkspaceRoot,
         log: context.logGateway,
+        // The recording's turn, by the dictation door's rule: the connection's owner authority and the chat (T-1207).
+        turnContext: resolveDictationTurnUseContext({
+          client,
+          sessionKey: requestedSessionKey,
+          agentId: transcriptionAgentId,
+        }),
       });
       if (audioResult.voiceTranscriptionFailed) {
         respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, RECORDING_TRANSCRIPTION_FAILED));

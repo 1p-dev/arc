@@ -17,6 +17,8 @@
  * override bag and its validation; `chat-append/inline-user-turn.ts` holds the
  * 30 KiB rejection envelope and its reader.
  */
+import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
+import { resolveDictationTurnUseContext } from "./voice-dictation.js";
 import { isA2aHostedChat } from "../../a2a/conversation/admission.js";
 import {
   A2A_CAPTURE_CHAT_OWNER_REFUSAL,
@@ -301,12 +303,17 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
             const hasAudioAttachment = extracted.attachments.some((attachment) =>
               attachment.mimeType.startsWith("audio/"),
             );
-            const transcripts = await transcribeAudioAttachmentRefs(extracted.attachments, {
-              config: loadConfig(),
-              agentId,
-              sessionKey,
-              logger: context.logGateway,
-            });
+            // The recording's turn, by the dictation door's rule: the connection's owner authority and the chat (T-1207).
+            const transcripts = await runInTurnUseScope(
+              resolveDictationTurnUseContext({ client, sessionKey, agentId }),
+              () =>
+                transcribeAudioAttachmentRefs(extracted.attachments, {
+                  config: loadConfig(),
+                  agentId,
+                  sessionKey,
+                  logger: context.logGateway,
+                }),
+            );
             if (hasAudioAttachment && transcripts.length === 0) {
               respond(false, {
                 error: "transcription_failed",

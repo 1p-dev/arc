@@ -137,6 +137,7 @@ import {
 } from "../session-utils.js";
 import { formatForLog } from "../ws-log.js";
 import { transcribeAudioAttachments, webchatTranscribableAttachments } from "./agent-audio-transcription.js";
+import { resolveDictationTurnUseContext } from "./voice-dictation.js";
 import { ensureAgentRunTracking, readAgentRunTerminalOutcome } from "./agent-job.js";
 import { injectTimestamp, timestampOptsFromConfig } from "./agent-timestamp.js";
 import { setGatewayDedupeEntry } from "./agent-wait-dedupe.js";
@@ -1816,6 +1817,8 @@ export const chatHandlers: GatewayRequestHandlers = {
         sessionKey,
         workspaceRoot: voiceWorkspaceRoot,
         log: context.logGateway,
+        // The recording's turn, by the dictation door's rule: the connection's owner authority and the chat (T-1207).
+        turnContext: resolveDictationTurnUseContext({ client, sessionKey, agentId: sessionAgentId }),
       });
       // A recording's transcript IS the message, so there is nothing useful to
       // deliver without it. Keeping the untranscribed text delivered a silent
