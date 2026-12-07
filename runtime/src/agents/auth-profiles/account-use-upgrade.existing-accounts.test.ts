@@ -64,6 +64,7 @@ const { accountUseRefusal, accountUsableInArc } = await import("./account-use-re
 const { resolveAuthProfileOrder } = await import("./order.js");
 const { clearRuntimeAuthProfileStoreSnapshots } = await import("./store.js");
 const { getApiKeyForModel } = await import("../model-auth.js");
+const { runInTurnUseScope } = await import("../turn-use-scope.js");
 const { __testing: rotationTesting, runWithAuthProfileRotation } = await import("../auth-profile-rotation.js");
 const { providerAccountFailureTesting } = await import("../cooldown/provider-account-failure.js");
 const { resolveProviderAuths } = await import("../../infra/provider-usage.auth.js");
@@ -187,7 +188,18 @@ function use(store: AuthProfileStore): void {
   flushRouterCaches();
 }
 
-async function keyFor(profileId: (typeof WORKING)[number]): Promise<unknown> {
+/** The operator's own turn: what "as at base" means for a key, since a call that names no turn is judged outside (T-1207). */
+const OPERATORS_TURN = { outside: false, unattended: false };
+const OUTSIDERS_TURN = { outside: true, unattended: false };
+
+async function keyFor(
+  profileId: (typeof WORKING)[number],
+  turn: typeof OPERATORS_TURN = OPERATORS_TURN,
+): Promise<unknown> {
+  return runInTurnUseScope(turn, () => keyForTurn(profileId));
+}
+
+async function keyForTurn(profileId: (typeof WORKING)[number]): Promise<unknown> {
   try {
     const resolved = await getApiKeyForModel({
       model: MODELS[profileId],
@@ -197,7 +209,7 @@ async function keyFor(profileId: (typeof WORKING)[number]): Promise<unknown> {
     });
     return { profileId: resolved.profileId, apiKey: resolved.apiKey, mode: resolved.mode };
   } catch (err) {
-    return { refused: String(err) };
+    return { refused: String(err), code: (err as { code?: unknown }).code };
   }
 }
 
@@ -205,7 +217,7 @@ async function keyFor(profileId: (typeof WORKING)[number]): Promise<unknown> {
 async function failover(): Promise<{ seen: (string | undefined)[]; keys: (string | undefined)[]; result: string }> {
   const seen: (string | undefined)[] = [];
   const keys: (string | undefined)[] = [];
-  const result = await runWithAuthProfileRotation({
+  const result = await runInTurnUseScope(OPERATORS_TURN, () => runWithAuthProfileRotation({
     model: MODELS[KEY],
     preferredProfileId: KEY,
     fallback: { apiKey: "inherited" },
@@ -218,7 +230,7 @@ async function failover(): Promise<{ seen: (string | undefined)[]; keys: (string
       }
       return "answered";
     },
-  });
+  }));
   return { seen, keys, result };
 }
 
@@ -351,6 +363,14 @@ describe("existing accounts with no Use in Arc setting, after the upgrade", () =
       [CODEX]: expect.objectContaining({ profileId: CODEX, apiKey: "test-codex-access" }), // secret-scan-ok -- test fixture
       [CLAUDE_COPY]: expect.objectContaining({ profileId: CLAUDE_COPY, apiKey: "test-router-client-a1" }), // secret-scan-ok -- test fixture
     });
+  });
+
+  it("an outsider's turn is refused the pay-per-use key the upgrade turned off for others, naming that one switch", async () => {
+    use(upgraded());
+    expect(await keyFor(KEY, OUTSIDERS_TURN)).toMatchObject({ code: "not_for_others" });
+    expect(await keyFor(CLAUDE_COPY, OUTSIDERS_TURN)).toEqual(
+      expect.objectContaining({ profileId: CLAUDE_COPY, apiKey: "test-router-client-a1" }), // secret-scan-ok -- test fixture
+    );
   });
 
   it("the usage meter reads the same accounts as at base", async () => {
