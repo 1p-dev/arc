@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  addRotatedRouterClientKey,
   addRouterClientKey,
   removeRouterClientKey,
   removeRouterMintedClientKeysOnDisconnect,
-  replaceRouterClientKey,
   routerManagementWriteRoot,
   verifyRouterClientKey,
 } from "./client-key.js";
@@ -210,13 +210,13 @@ describe("router client key live verification", () => {
 describe("router client key rotation and disconnect cleanup", () => {
   afterEach(() => resetRouterManagementHoldsForTests());
 
-  it("replaces an existing client key after GETting the list, with PATCH {old, new} in exact order and redirect: manual", async () => {
+  it("adds the new key beside the old one after GETting the list, leaving the old key on the router (T-1206)", async () => {
     const NEW_KEY = "new-rotated-client-key"; // secret-scan-ok: test fake
     const { calls, fetchFn } = stubRouter([
       { status: 200, body: { "api-keys": [FAKE_CLIENT] } },
       { status: 200, body: { status: "ok" } },
     ]);
-    const result = await replaceRouterClientKey({
+    const result = await addRotatedRouterClientKey({
       provider: "cliproxy",
       routerRoot: "https://router.example.test",
       managementKeyItemId: "mgmt-1",
@@ -237,7 +237,7 @@ describe("router client key rotation and disconnect cleanup", () => {
       {
         url: "https://router.example.test/v0/management/api-keys",
         method: "PATCH",
-        body: JSON.stringify({ old: FAKE_CLIENT, new: NEW_KEY }),
+        body: JSON.stringify({ old: NEW_KEY, new: NEW_KEY }),
         auth: `Bearer ${FAKE_MGMT}`,
         redirect: "manual",
       },
@@ -248,7 +248,7 @@ describe("router client key rotation and disconnect cleanup", () => {
       { status: 200, body: { "api-keys": ["other-app-key"] } },
       { status: 200, body: { status: "ok" } },
     ]);
-    const absentResult = await replaceRouterClientKey({
+    const absentResult = await addRotatedRouterClientKey({
       provider: "cliproxy",
       routerRoot: "https://router.example.test",
       managementKeyItemId: "mgmt-1",
@@ -258,12 +258,26 @@ describe("router client key rotation and disconnect cleanup", () => {
       fetchFn: absent.fetchFn,
     });
     expect(absentResult).toEqual({ ok: true, oldKeyPresent: false });
+
+    // The same key twice is refused before anything is sent.
+    const same = stubRouter([]);
+    const sameResult = await addRotatedRouterClientKey({
+      provider: "cliproxy",
+      routerRoot: "https://router.example.test",
+      managementKeyItemId: "mgmt-1",
+      readManagementKey: async () => ({ ok: true as const, secret: FAKE_MGMT }),
+      oldClientKey: FAKE_CLIENT,
+      newClientKey: FAKE_CLIENT,
+      fetchFn: same.fetchFn,
+    });
+    expect(sameResult.ok).toBe(false);
+    expect(same.calls).toEqual([]);
   });
 
-  it("holds management key on 401 with zero retries during replaceRouterClientKey and never leaks keys", async () => {
+  it("holds management key on 401 with zero retries during addRotatedRouterClientKey and never leaks keys", async () => {
     const NEW_KEY = "new-rotated-client-key"; // secret-scan-ok: test fake
     const { calls, fetchFn } = stubRouter([{ status: 401 }, { status: 200 }]);
-    const first = await replaceRouterClientKey({
+    const first = await addRotatedRouterClientKey({
       provider: "cliproxy",
       routerRoot: "https://router.example.test",
       managementKeyItemId: "mgmt-1",
@@ -277,7 +291,7 @@ describe("router client key rotation and disconnect cleanup", () => {
     expect(JSON.stringify(first)).not.toContain(NEW_KEY);
     expect(JSON.stringify(first)).not.toContain(FAKE_MGMT);
     expect(calls).toHaveLength(1);
-    const second = await replaceRouterClientKey({
+    const second = await addRotatedRouterClientKey({
       provider: "cliproxy",
       routerRoot: "https://router.example.test",
       managementKeyItemId: "mgmt-1",

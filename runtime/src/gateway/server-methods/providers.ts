@@ -50,6 +50,7 @@ import {
 } from "../../agents/providers/player-one-plans.js";
 import { probeProviderConnection } from "../../agents/providers/probe.js";
 import { providerListsModelsPerKey } from "../../agents/providers/router-discovery.js";
+import { forgetRouterKeyRotation } from "../../agents/providers/router-key-rotation.js";
 import { assertNoCredentialFields, ProviderWriteSchema } from "../../agents/providers/schema.js";
 import { fixedOriginUrlKey } from "../../agents/providers/sign-in-destination.js";
 import {
@@ -955,6 +956,8 @@ export const providersHandlers: GatewayRequestHandlers = {
       });
       // Notify any registered VirtualAccountAdapter of connection disconnect (never blocks local disconnect).
       for (const connectionProfileId of ownProfiles) {
+        // Nothing the connection rotated is swapped any more, and its current key leaves this process's memory (T-1206).
+        forgetRouterKeyRotation(connectionProfileId);
         await notifyAdapterOnDisconnect({
           provider: id,
           connectionProfileId,

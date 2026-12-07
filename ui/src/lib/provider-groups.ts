@@ -61,9 +61,9 @@ const GROUPS = [
   },
   {
     id: "embeddings",
-    label: "Embeddings",
+    label: "Memory search",
     noun: "an embedding provider",
-    blurb: "The models that turn text into vectors, for searching by meaning.",
+    blurb: "Turns text into numbers so memory can find things by meaning.",
     kinds: ["embedding"],
     opens: [],
   },

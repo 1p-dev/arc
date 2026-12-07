@@ -299,6 +299,14 @@ function appendHint(message: string, hint: string | undefined): string {
 
 const LIMIT_CARD_REASONS = new Set<FailoverReason>(["billing", "rate_limit", "overloaded", "no_usable_account"]);
 
+/** Refusals by the operator's own settings: their attempt's words are the card's (T-1207). */
+const REFUSED_BY_CHOICE: ReadonlySet<string> = new Set([
+  "only_when_picked",
+  "not_used_in_arc",
+  "not_for_unattended",
+  "not_for_others",
+]);
+
 /**
  * The sentence a limit card adds when a key could have answered: it names the
  * key, says why it was not used, and gives both ways on, in the pages' words
@@ -332,7 +340,7 @@ export function formatKeyThatCouldServeSentence(keys: readonly KeyThatCouldServe
 export function presentTerminalModelFailure(
   params: Parameters<typeof presentTerminalModelFailureBase>[0],
 ): TerminalModelFailurePresentation {
-  const presented = presentTerminalModelFailureBase(params);
+  const presented = withRouterKeyRejection(presentTerminalModelFailureBase(params), params.attempts);
   if (!LIMIT_CARD_REASONS.has(presented.reason)) {
     return presented;
   }
@@ -340,6 +348,34 @@ export function presentTerminalModelFailure(
   return sentence
     ? { ...presented, message: `${presented.message} ${sentence}`, why: `${presented.why} ${sentence}` }
     : presented;
+}
+
+/**
+ * A router that refused Arc's own key is a fault to fix, not a limit to wait out (T-1206): on 6 Dec 2026 a router
+ * answered 401 for two accounts while two others were on a usage limit, and the card said "Every configured provider
+ * is rate-limited". When any candidate's router refused the key, the card says the connection needs attention and
+ * names the router first; the rest of its message (a reset to wait for, another provider) still holds for the others.
+ * The reason is unchanged, so nothing that routes on it moves.
+ */
+function withRouterKeyRejection(
+  presented: TerminalModelFailurePresentation,
+  attempts: readonly FallbackAttempt[],
+): TerminalModelFailurePresentation {
+  const routers = Array.from(new Set(attempts.flatMap((attempt) => attempt.keyRejectedBy ?? [])));
+  if (routers.length === 0 || AUTH_REASONS.has(presented.reason)) {
+    return presented;
+  }
+  const names = routers.length === 1 ? routers[0] : `${routers.slice(0, -1).join(", ")} and ${routers.at(-1)}`;
+  const sentence =
+    `${names} rejected Arc's key, so the accounts behind ${routers.length === 1 ? "it" : "them"} fail auth until ` +
+    `the key is fixed under Admin → Accounts.`;
+  return {
+    ...presented,
+    title: "Provider connections need attention",
+    message: `${sentence} ${presented.message}`,
+    why: `${sentence} ${presented.why}`,
+    action: { label: "Review accounts", path: "/admin/accounts" },
+  };
 }
 
 function presentTerminalModelFailureBase(params: {
@@ -532,6 +568,24 @@ function presentTerminalModelFailureBase(params: {
   }
 
   if (reason === "no_usable_account") {
+    // Refused by the operator's own settings (Use in Arc, its turn switches, "only when you pick it"): the refusal's own
+    // plain words, never a credentials fault or "reconnect" (T-1207; Dev check step 08, 7 Dec).
+    const byChoice = attempts.find((attempt) => attempt.code !== undefined && REFUSED_BY_CHOICE.has(attempt.code));
+    if (byChoice) {
+      return {
+        reason,
+        provider,
+        title: "Not used by your account settings",
+        message: byChoice.error,
+        action: { label: "Review accounts", path: "/admin/accounts" },
+        attempts,
+        availableProviders,
+        trace,
+        why,
+        errors,
+        remedy,
+      };
+    }
     return {
       reason,
       provider,

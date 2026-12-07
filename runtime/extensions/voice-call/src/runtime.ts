@@ -1,3 +1,4 @@
+import { phoneLineVoiceRefusal } from "player-one/plugin-sdk/speech-runtime";
 import type { VoiceCallConfig } from "./config.js";
 import { resolveVoiceCallConfig, validateProviderConfig } from "./config.js";
 import type { CoreAgentDeps, CoreConfig } from "./core-bridge.js";
@@ -163,6 +164,16 @@ export async function createVoiceCallRuntime(params: {
 
   const provider = resolveProvider(config);
   const manager = new CallManager(config);
+  // Every call's start asks whether a voice account callers may use can listen and speak on it (T-1207; Mai, D-1206):
+  // a streaming line listens on OpenAI's Realtime transcription and, on Twilio, speaks through core's telephony speech.
+  // A line that does not stream uses the carrier's own voice, which no Arc account switch reaches.
+  if (config.streaming?.enabled) {
+    const speaks = provider.name === "twilio" && Boolean(ttsRuntime?.textToSpeechTelephony);
+    manager.setVoiceRefusal(() => {
+      const answer = phoneLineVoiceRefusal({ cfg: coreConfig, listeningProvider: "openai", speaking: speaks });
+      return answer.refused ? answer.notice : undefined;
+    });
+  }
   const webhookServer = new VoiceCallWebhookServer(config, manager, provider, coreConfig, agentRuntime);
   const lifecycle = createRuntimeResourceLifecycle({ config, webhookServer });
 

@@ -17,7 +17,11 @@ import { clearHistoryEntriesIfEnabled } from "player-one/plugin-sdk/reply-histor
 import { resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-payload";
 import { resolveChunkMode } from "player-one/plugin-sdk/reply-runtime";
 import type { ReplyPayload } from "player-one/plugin-sdk/reply-runtime";
-import { resolveAutoTopicLabelConfig, generateTopicLabel } from "player-one/plugin-sdk/reply-runtime";
+import {
+  resolveAutoTopicLabelConfig,
+  generateTopicLabel,
+  withInboundTurnUseScope,
+} from "player-one/plugin-sdk/reply-runtime";
 import { danger, logVerbose } from "player-one/plugin-sdk/runtime-env";
 import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
 import { defaultTelegramBotDeps, type TelegramBotDeps } from "./bot-deps.js";
@@ -377,12 +381,16 @@ export const dispatchTelegramMessage = async ({
     const stickerSupportsVision = await resolveStickerVisionSupport(cfg, route.agentId);
     let description = sticker.cachedDescription ?? null;
     if (!description) {
-      description = await describeStickerImage({
-        imagePath: ctxPayload.MediaPath,
-        cfg,
-        agentDir,
-        agentId: route.agentId,
-      });
+      // Before the turn's run: the message's own turn judges the account that describes it (T-1207).
+      const imagePath = ctxPayload.MediaPath;
+      description = await withInboundTurnUseScope({ ctx: ctxPayload, cfg }, () =>
+        describeStickerImage({
+          imagePath,
+          cfg,
+          agentDir,
+          agentId: route.agentId,
+        }),
+      );
     }
     if (description) {
       // Format the description with sticker context
@@ -876,14 +884,17 @@ export const dispatchTelegramMessage = async ({
             } catch {
               // No session entry: the agent's own account.
             }
-            const label = await generateTopicLabel({
-              userMessage,
-              prompt: autoTopicConfig.prompt,
-              cfg,
-              agentId: route.agentId,
-              agentDir,
-              ...(session ? { session } : {}),
-            });
+            // After the turn, for it: judged as the turn it labels (T-1207, the Plan Owner's ruling of 7 Dec).
+            const label = await withInboundTurnUseScope({ ctx: ctxPayload, cfg }, () =>
+              generateTopicLabel({
+                userMessage,
+                prompt: autoTopicConfig.prompt,
+                cfg,
+                agentId: route.agentId,
+                agentDir,
+                ...(session ? { session } : {}),
+              }),
+            );
             if (!label) {
               logVerbose("auto-topic-label: LLM returned empty label");
               return;

@@ -394,6 +394,13 @@ type ActionLabel = string | ((args: Record<string, unknown>) => string);
  */
 type ToolActionLabels = { default?: string; actions: Record<string, ActionLabel> };
 
+/** `providers` account_use and agent_use: on waits for the operator's answer on a card, off is done at once. */
+function accountSwitchLabel(args: Record<string, unknown>): string {
+  if (args.allowed === true) return "Waiting for your answer on the card";
+  if (args.allowed === false) return "Turning an account off";
+  return "Checking providers";
+}
+
 /**
  * The step says what the call did rather than what the tool is for
  * (operator, 2026-11-08: a model switch read "Checking models"). An action
@@ -423,6 +430,10 @@ const TOOL_ACTION_LABELS: Record<string, ToolActionLabels> = {
       disconnect: "Disconnecting provider",
       cooldowns: "Checking cooldowns",
       clear_cooldown: "Clearing cooldown",
+      // Turning a use switch on waits in the turn on the operator's card, for up to five minutes
+      // (T-1207): the step says so, so the wait never reads as "Checking providers".
+      account_use: accountSwitchLabel,
+      agent_use: accountSwitchLabel,
     },
   },
   cron: {

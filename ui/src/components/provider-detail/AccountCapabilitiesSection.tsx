@@ -7,17 +7,9 @@
 
 import { useId } from "react";
 import { Switch } from "@/components/ui/switch";
-import { capabilityStatusLine, type AccountUseState, type AccountUseSwitch } from "@/lib/accountUse";
+import { capabilityStatusLine, othersCaption, type AccountUseState, type AccountUseSwitch } from "@/lib/accountUse";
 import { cn } from "@/lib/utils";
 import { DETAIL_CARD, DetailSection } from "./DetailSection";
-
-/**
- * The switch stops only the chat model on someone else's turn. Spoken replies,
- * web search and decisions take their account without the turn, so a billing
- * account says so under the switch.
- */
-export const OTHERS_CAPTION =
-  "Applies to their chat replies. Spoken replies, web search and decisions in their chats can still use this account.";
 
 interface CapabilityRowProps {
   kind: Extract<AccountUseSwitch, "unattended" | "others">;
@@ -82,6 +74,7 @@ export function AccountCapabilitiesSection({
   unattended,
   others,
   othersCanBill,
+  othersKinds,
   busyKind,
   disabled,
   onSetUse,
@@ -92,9 +85,11 @@ export function AccountCapabilitiesSection({
   others?: AccountUseState;
   /**
    * The account can add to a bill, from the same Used for phrases the billing
-   * lines show. Only then does "Other people's use" say what it does not cover.
+   * lines show. Only then does "Other people's use" say what it takes away.
    */
   othersCanBill?: boolean;
+  /** The kinds the account serves (its Used for rows), named in that caption. */
+  othersKinds?: readonly string[];
   busyKind?: AccountUseSwitch | null;
   disabled?: boolean;
   onSetUse?: (kind: Extract<AccountUseSwitch, "unattended" | "others">, allowed: boolean) => void;
@@ -121,7 +116,7 @@ export function AccountCapabilitiesSection({
             kind="others"
             label="Other people's use"
             description="Contacts, callers and public agents may use it."
-            caption={othersCanBill ? OTHERS_CAPTION : undefined}
+            caption={othersCanBill ? othersCaption(othersKinds ?? []) : undefined}
             accountName={accountName}
             state={others}
             busy={busyKind === "others"}

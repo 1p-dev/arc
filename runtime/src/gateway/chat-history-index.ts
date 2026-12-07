@@ -2725,6 +2725,7 @@ const TURN_OPENING_SYSTEM_ENTRY_TYPES: ReadonlySet<string> = new Set([
   "place-event",
   "acp-progress",
   "session-end",
+  "team-chat-undelivered",
   "prepared-agent-task",
   "prepared-agent-result",
   "engram-session-context",

@@ -4,6 +4,7 @@ import { getKnownProvider } from "../agents/providers/known-providers.js";
 import { providerAccessStatus, type ProviderAccessReason } from "../agents/providers/provider-access.js";
 import { resolveKindOrder, type KindDrop, type KindOrder, type KindRow } from "../agents/routing/kind-resolver.js";
 import { kindAccountFacts, productionKindSources, type KindSources } from "../agents/routing/kind-sources.js";
+import type { TurnContextInput } from "../agents/turn-use-scope.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SpeechProviderPlugin } from "../plugins/types.js";
 import { defaultVoiceModelFor } from "../voice/voice-models.js";
@@ -48,6 +49,11 @@ export type SpeechKindDeps = {
   blockOf?: (provider: SpeechProviderPlugin) => SpeechBlock | undefined;
   /** The credential store an account's place is read from. Absent: the agent's own. */
   authStore?: AuthProfileStore;
+  /**
+   * The turn the list is read for (T-1207): a row whose accounts are all refused for it by their own switch is passed
+   * over with the seam's reason (`not-for-others`, `not-for-unattended`), so the next row speaks and the notice says why.
+   */
+  turnContext?: TurnContextInput;
 };
 
 /** The row key for a speech provider: its canonical id. */
@@ -81,7 +87,11 @@ export function speechKindOrder(
     params.blockOf ??
     ((provider: SpeechProviderPlugin): SpeechBlock | undefined => {
       if (provider.connection) {
-        const status = providerAccessStatus({ provider: provider.connection, cfg });
+        const status = providerAccessStatus({
+          provider: provider.connection,
+          cfg,
+          ...(params.turnContext ? { turnContext: params.turnContext } : {}),
+        });
         return status.ok ? undefined : status.reason;
       }
       // A voice that needs no key is set up, or switched off in the speech settings.
@@ -132,6 +142,9 @@ const BLOCK_WORDS: Readonly<Record<ProviderAccessReason, string>> = {
   unavailable: "no account that can serve right now",
   "needs-api-key": "connected by a sign-in, and speech needs an API key",
   "kept-out": "its account is not used automatically for spoken replies",
+  "not-for-others": "its account is not used for other people's work",
+  "not-for-unattended": "its account is not used for unattended work",
+  "only-when-picked": "its account for spoken replies can't serve, and the others are used only when picked",
 };
 
 /** Why a row was passed over, in the few words a notice carries. */

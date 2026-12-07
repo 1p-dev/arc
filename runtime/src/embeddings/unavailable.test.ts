@@ -16,7 +16,7 @@ describe("embedding unavailable sentences", () => {
       "OpenAI is connected by a sign-in, and embeddings need an API key. Add an API key to OpenAI on the Accounts page.",
     );
     expect(describeEmbeddingUnavailable({ reason: "kept-out", provider: "openai" })).toBe(
-      "OpenAI's account is not used automatically for embeddings. Choose another embedding model, or switch Embeddings on in the account's Used for panel on the Accounts page.",
+      "OpenAI's account is not used automatically for embeddings. Choose another embedding model, or switch Memory search on in the account's Used for panel on the Accounts page.",
     );
     expect(describeEmbeddingUnavailable({ reason: "does-not-embed", provider: "anthropic" })).toBe(
       "Anthropic offers no embedding models. Choose a provider that embeds on Admin > Embedding Models.",
