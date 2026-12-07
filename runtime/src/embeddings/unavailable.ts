@@ -55,6 +55,9 @@ function unavailableParts(unavailable: EmbeddingUnavailable): { cause: string; f
       unavailable: `${name} has no account that can serve right now`,
       "needs-api-key": `${name} is connected by a sign-in, and embeddings need an API key`,
       "kept-out": `${name}'s account is not used automatically for embeddings`,
+      "not-for-others": `${name}'s account is not used for other people's work`,
+      "not-for-unattended": `${name}'s account is not used for unattended work`,
+      "only-when-picked": `${name}'s account for embeddings can't serve, and its others are used only when picked`,
       "does-not-embed": `${name} offers no embedding models`,
       "model-changed": `${name} now serves it under another id`,
       "needs-ok": `${name}'s account bills and is not allowed for embeddings, so searching by meaning waits for your OK`,
@@ -98,6 +101,21 @@ function unavailableParts(unavailable: EmbeddingUnavailable): { cause: string; f
       return {
         cause: `${name}'s account is not used automatically for embeddings`,
         fix: "Choose another embedding model, or switch Embeddings on in the account's Used for panel on the Accounts page.",
+      };
+    case "not-for-others":
+      return {
+        cause: `${name}'s account is not used for other people's work`,
+        fix: "Turn it on in its account window. Keyword search keeps working.",
+      };
+    case "not-for-unattended":
+      return {
+        cause: `${name}'s account is not used for unattended work`,
+        fix: "Turn it on in its account window. Keyword search keeps working.",
+      };
+    case "only-when-picked":
+      return {
+        cause: `${name}'s account for embeddings can't serve, and its others are used only when picked`,
+        fix: "Turn that account back on, or switch Embeddings on in another account's Used for panel on the Accounts page. Keyword search keeps working.",
       };
   }
 }

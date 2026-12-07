@@ -42,9 +42,9 @@ import {
   resolveAuthProfileOrderForUse,
 } from "./auth-profiles.js";
 import {
-  accountUseRefusal,
   accountUseRefusalMessage,
   everyAccountOffInArc,
+  firstTurnRefusalOf,
 } from "./auth-profiles/account-use-refusal.js";
 import {
   evaluateStoredCredentialEligibility,
@@ -1730,44 +1730,40 @@ export async function runWithModelFallback<T>(params: {
       }
       // Every account that could take it is switched off for this kind of turn (unattended, from outside): the run
       // would find none, so the walk passes it over and says why (T-1206).
-      const orderWithoutTurn =
-        profileIds.length === 0 && params.turnContext !== undefined
-          ? resolveAuthProfileOrder({
-              cfg: params.cfg,
-              store: authStore,
-              provider: candidate.provider,
-              modelId: candidate.model,
-              ...(params.poolId ? { poolId: params.poolId } : {}),
-              ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
-              routableFor: "chat",
-              ...(namedProfile ? { named: namedProfile } : {}),
-            })
-          : [];
-      const offForTurn = orderWithoutTurn.length > 0;
-      // Which switch keeps the first of them from this turn, named in plain words: a refusal by the operator's choice,
-      // never a credentials fault (Dev check step 08, 7 Dec: it went out as 401 "credentials rejected").
-      const turnRefusal = offForTurn
-        ? orderWithoutTurn
-            .map((profileId) => ({ profileId, refusal: accountUseRefusal(authStore, profileId, params.turnContext) }))
-            .find((entry) => entry.refusal !== undefined)
-        : undefined;
+      const offForTurn =
+        profileIds.length === 0 &&
+        params.turnContext !== undefined &&
+        resolveAuthProfileOrder({
+          cfg: params.cfg,
+          store: authStore,
+          provider: candidate.provider,
+          modelId: candidate.model,
+          ...(params.poolId ? { poolId: params.poolId } : {}),
+          ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
+          routableFor: "chat",
+          ...(namedProfile ? { named: namedProfile } : {}),
+        }).length > 0;
       if (
         (candidateAllowedProfiles !== undefined || hasHardPoolFence || poolFenced || offForTurn) &&
         profileIds.length === 0
       ) {
-        const error = offForTurn
-          ? turnRefusal?.refusal
-            ? accountUseRefusalMessage(authStore, turnRefusal.profileId, turnRefusal.refusal)
-            : `Every account for ${candidate.provider}/${candidate.model} is switched off for this kind of turn (unattended work or other people's use)`
+        // Refused for this kind of turn (T-1207): one switch named, on the account it refuses, and classed as no account
+        // can serve (as Use in Arc off is), never as an auth failure.
+        const turnRefusal = offForTurn
+          ? firstTurnRefusalOf(authStore, listProfilesForProvider(authStore, candidate.provider), params.turnContext)
+          : undefined;
+        const error = turnRefusal
+          ? accountUseRefusalMessage(authStore, turnRefusal.profileId, turnRefusal.refusal)
           : hasHardPoolFence || poolFenced
             ? `No eligible account in pool "${params.poolId ?? "default"}" for ${candidate.provider}/${candidate.model}`
             : `No eligible account in the allowed payer set for ${candidate.provider}/${candidate.model}`;
+        const skipReason = turnRefusal ? ("no_usable_account" as const) : ("auth" as const);
         attempts.push({
           provider: candidate.provider,
           model: candidate.model,
           error,
-          reason: offForTurn ? "no_usable_account" : "auth",
-          ...(offForTurn && turnRefusal?.refusal ? { code: turnRefusal.refusal } : {}),
+          reason: skipReason,
+          ...(turnRefusal ? { code: turnRefusal.refusal } : {}),
         });
         logModelFallbackDecision({
           decision: "skip_candidate",
@@ -1777,7 +1773,7 @@ export async function runWithModelFallback<T>(params: {
           candidate,
           attempt: i + 1,
           total: candidates.length,
-          reason: offForTurn ? "no_usable_account" : "auth",
+          reason: skipReason,
           error,
           nextCandidate: candidates[i + 1],
           isPrimary,

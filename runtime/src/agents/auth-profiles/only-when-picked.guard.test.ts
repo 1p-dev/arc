@@ -12,7 +12,8 @@ import { describe, expect, it } from "vitest";
 
 const RUNTIME = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
-const BUILDS_AN_ORDER = /\b(resolveAuthProfileOrder(ForUse)?|partitionRoutableProfiles)\s*\(/;
+const BUILDS_AN_ORDER = /\b(resolveAuthProfileOrder(ForUse)?|partitionRoutableProfiles|selectAuthProfile)\s*\(/;
+const CALL = /\b(resolveAuthProfileOrder(?:ForUse)?|partitionRoutableProfiles|selectAuthProfile)\s*\(/g;
 
 /** Paths that choose an account for a model call: every one of them partitions, so the decider answers it. */
 const CHOOSES: Record<string, string> = {
@@ -37,6 +38,27 @@ const CHOOSES: Record<string, string> = {
   "src/gateway/harness-pool/standing.ts": "a harness pool's standing: routableFor chat (listed pools name theirs)",
   "src/gateway/protocol-proxy-account-walk.ts": "the endpoint's account walk for harness requests: routableFor chat",
   "src/agents/auth-profiles/routability.ts": "partitionRoutableProfiles itself, the decider's one caller",
+  "src/agents/auth-profile-rotation.ts": "the run's rotation to the next account: routableFor chat",
+  "src/agents/providers/provider-access.ts":
+    "the side-call seam (web search, image and media tools, embeddings, speech): asks onlyWhenPickedRefusal itself before it lifts a kept-out account",
+};
+
+/**
+ * Calls in a choosing file that pass neither `routableFor` nor `listed`, by file, with why each is still answered by
+ * the decider. A new kind-less call in a choosing file turns the count red until it is named here.
+ */
+const KINDLESS_CALLS: Record<string, { count: number; why: string }> = {
+  "src/agents/auth-profiles/order.ts": { count: 1, why: "resolveAuthProfileOrder hands its params on to ...ForUse" },
+  "src/agents/claude-cli-provision.ts": { count: 1, why: "the sign-ins' order, then partitionRoutableProfiles" },
+  "src/agents/pi-auth-credentials.ts": { count: 1, why: "the provider's order, then partitionRoutableProfiles" },
+  "src/agents/model-auth.ts": {
+    count: 1,
+    why: "hasAvailableAuthForProvider: whether any key resolves at all; hands no key to a call",
+  },
+  "src/agents/providers/provider-access.ts": {
+    count: 1,
+    why: "accountFromStore's selector: its kind is judged by keptOutOfKind and onlyWhenPickedRefusal beside it",
+  },
 };
 
 /** Paths that build an order without choosing an account for a model call, with what they do instead. */
@@ -70,11 +92,38 @@ describe("only when you pick it is never a fallback: every account order asks th
     expect(named.toSorted()).toEqual([...Object.keys(CHOOSES), ...Object.keys(READS_ONLY)].toSorted());
   });
 
-  it("every path that chooses an account partitions, so the decider answers it", () => {
+  it("every call in a path that chooses an account names its kind, or is named here with why", () => {
+    const kindless: Record<string, number> = {};
     for (const file of Object.keys(CHOOSES)) {
       const text = read(file);
-      expect(/routableFor|partitionRoutableProfiles\(/.test(text), file).toBe(true);
+      for (const match of text.matchAll(CALL)) {
+        const start = match.index ?? 0;
+        if (/function\s*$/.test(text.slice(Math.max(0, start - 30), start))) {
+          continue;
+        }
+        // The call's own argument list, by paren count.
+        let depth = 1;
+        let end = start + match[0].length;
+        while (depth > 0 && end < text.length) {
+          depth += text[end] === "(" ? 1 : text[end] === ")" ? -1 : 0;
+          end += 1;
+        }
+        const args = text.slice(start + match[0].length, end);
+        if (match[1] !== "partitionRoutableProfiles" && !/routableFor|\blisted\b/.test(args)) {
+          kindless[file] = (kindless[file] ?? 0) + 1;
+        }
+      }
     }
+    expect(kindless).toEqual(Object.fromEntries(Object.entries(KINDLESS_CALLS).map(([file, { count }]) => [file, count])));
+  });
+
+  it("the side-call seam asks the decider before it lifts a kept-out account", () => {
+    const text = read("src/agents/providers/provider-access.ts");
+    const asks = text.indexOf("onlyWhenPickedRefusal({");
+    expect(asks).toBeGreaterThan(-1);
+    expect(text.indexOf("// Chosen on purpose: an account kept out of the kind serves it when no other can.")).toBeGreaterThan(
+      asks,
+    );
   });
 
   it("the partition asks the decider before it hands a kept-out account to anyone", () => {

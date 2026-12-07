@@ -1,3 +1,4 @@
+import { accountUseRefusalSentence } from "../../canon/account-use.js";
 import { getKnownProvider } from "./known-providers.js";
 import type { ProviderAccessReason } from "./provider-access.js";
 
@@ -29,5 +30,11 @@ export function describeConnectionUnavailable(provider: string, reason: Provider
       return `${name} is connected by a sign-in, and this needs an API key. Add an API key to ${name} on the Accounts page (Admin → Accounts).`;
     case "kept-out":
       return `${name} is used for this only when it is picked: its accounts are not used automatically for it. Switch the use on in the account's Used for panel on the Accounts page (Admin → Accounts), or pick ${name} on purpose.`;
+    case "not-for-others":
+      return accountUseRefusalSentence("not_for_others", name);
+    case "not-for-unattended":
+      return accountUseRefusalSentence("not_for_unattended", name);
+    case "only-when-picked":
+      return `${name}'s account for this can't serve, and its other accounts are used only when you pick them, so Arc won't fall back to them. Pick one of them, or switch the use on in its Used for panel on the Accounts page (Admin → Accounts).`;
   }
 }

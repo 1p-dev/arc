@@ -3,6 +3,7 @@ import type { Api, Model, Usage } from "@earendil-works/pi-ai";
 import { calculateCost } from "@earendil-works/pi-ai";
 import { normalizeProviderId } from "../agents/provider-id.js";
 import { providerNeedsDispatchSeam } from "../agents/providers/provider-dispatch.js";
+import type { TurnContextInput } from "../agents/turn-use-scope.js";
 import { isPlayerOneAiModel } from "../canon/player-one-plans.js";
 import { PROXY_UNSUPPORTED_HEADER } from "../canon/wire-headers.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -14,6 +15,7 @@ import { type HarnessEndpointModels, harnessSessionModelOfKey } from "../seat-ke
 import { anthropicErrorBody } from "./anthropic-wire.js";
 import { poolLimitAnswer, type PoolLimit } from "./harness-pool/answer.js";
 import { resolveHarnessCaller } from "./harness-pool/caller.js";
+import { proxyRequestTurnUseContext } from "./harness-pool/key-turn-context.js";
 import type { Refusal } from "./harness-pool/limit-signal.js";
 import { logHarnessModelMapped } from "./harness-pool/model-id.js";
 import { openHarnessPool } from "./harness-pool/pool.js";
@@ -230,6 +232,8 @@ export async function resolveStrictAnthropicModel(params: {
    * Anthropic default, and an id the endpoint does not serve is served as `main` (`harness-pool/model-id.ts`).
    */
   harness?: { main?: { provider?: string; id: string }; session?: HarnessEndpointModels };
+  /** The turn the request is for (`proxyRequestTurnUseContext`): the model it sends with is resolved for it (T-1207). */
+  turnContext?: TurnContextInput;
 }): Promise<StrictAnthropicTarget> {
   const qualified = parseProtocolProxyModel(params.requested);
   const main = params.harness?.main;
@@ -249,7 +253,7 @@ export async function resolveStrictAnthropicModel(params: {
       : (
           await listProtocolProxyModels(
             params.cfg,
-            { harness: false },
+            { harness: false, ...(params.turnContext ? { turnContext: params.turnContext } : {}) },
             {
               api: "anthropic-messages",
               ...(qualified ? { provider: qualified.provider } : {}),
@@ -266,7 +270,7 @@ export async function resolveStrictAnthropicModel(params: {
     const anyAnthropic = (
       await listProtocolProxyModels(
         params.cfg,
-        { harness: false },
+        { harness: false, ...(params.turnContext ? { turnContext: params.turnContext } : {}) },
         {
           api: "anthropic-messages",
           excludeProvider: providerNeedsDispatchSeam,
@@ -788,6 +792,7 @@ async function forwardToUpstream(
       requested: requiredString(parsed.model, "model"),
       cfg: opts.cfg,
       ...harnessOf(opts.apiKey?.id),
+      turnContext: proxyRequestTurnUseContext(opts.apiKey?.id, resolveHarnessCaller(opts.apiKey?.id)),
     });
     // A session's key is held to its routing profile: the body is forwarded as it came, so a model outside it is
     // refused rather than served as another (`harness-pool/session-serving.ts`).
