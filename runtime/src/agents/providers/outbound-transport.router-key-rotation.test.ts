@@ -68,11 +68,17 @@ describe("router key rotation at the send paths", () => {
   });
 
   it("a router account's call sends the current key in place of a retired one, from its token or its store", () => {
-    const before = resolveOutboundTransport(store, A5, "anthropic/claude-opus-5-5", "chat", { clientToken: OLD, baseUrl: ROUTER });
+    const before = resolveOutboundTransport(store, A5, "anthropic/claude-opus-5-5", "chat", {
+      clientToken: OLD,
+      baseUrl: ROUTER,
+    });
     expect(before.ok && before.mode === "virtual" ? before.token : undefined).toBe(OLD);
 
     recordRouterKeyRotation({ connectionProfileId: "cliproxy:default", retiredKey: OLD, currentKey: NEW });
-    const fromToken = resolveOutboundTransport(store, A5, "anthropic/claude-opus-5-5", "chat", { clientToken: OLD, baseUrl: ROUTER });
+    const fromToken = resolveOutboundTransport(store, A5, "anthropic/claude-opus-5-5", "chat", {
+      clientToken: OLD,
+      baseUrl: ROUTER,
+    });
     expect(fromToken.ok && fromToken.mode === "virtual" ? fromToken.token : undefined).toBe(NEW);
     const fromStore = resolveOutboundTransport(store, A5, "anthropic/claude-opus-5-5", "chat", { baseUrl: ROUTER });
     expect(fromStore.ok && fromStore.mode === "virtual" ? fromStore.token : undefined).toBe(NEW);
@@ -80,7 +86,10 @@ describe("router key rotation at the send paths", () => {
 
   it("another connection's retirement never changes this connection's key", () => {
     recordRouterKeyRotation({ connectionProfileId: "cliproxy:other", retiredKey: OLD, currentKey: NEW });
-    const resolved = resolveOutboundTransport(store, A5, "anthropic/claude-opus-5-5", "chat", { clientToken: OLD, baseUrl: ROUTER });
+    const resolved = resolveOutboundTransport(store, A5, "anthropic/claude-opus-5-5", "chat", {
+      clientToken: OLD,
+      baseUrl: ROUTER,
+    });
     expect(resolved.ok && resolved.mode === "virtual" ? resolved.token : undefined).toBe(OLD);
   });
 
