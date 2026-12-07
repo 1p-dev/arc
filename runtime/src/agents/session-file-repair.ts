@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { resolveStateDir } from "../config/paths.js";
@@ -362,7 +362,7 @@ async function persistRepairWatermark(resolvedPath: string, watermark: RepairWat
   };
 
   const cacheDir = path.dirname(cacheFile);
-  const tmpPath = `${cacheFile}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const tmpPath = `${cacheFile}.tmp-${process.pid}-${randomUUID()}`;
   try {
     await fs.mkdir(cacheDir, { recursive: true, mode: 0o700 });
     await fs.writeFile(tmpPath, JSON.stringify(payload), { encoding: "utf-8", mode: 0o600 });
