@@ -6,12 +6,12 @@
 // (`infra/timeout.ts`).
 
 import { TimeoutError, withTimeout } from "../infra/timeout.js";
-import type { ExportPhase, ExportStatus, ImportPhase, ImportStatusV7 } from "./full-contracts.js";
+import type { ExportPhase, ImportPhase, ImportStatusV7 } from "./full-contracts.js";
 import { hasBackgroundWork, settledBackgroundWork } from "./import-background.js";
 import { subscribeImportEvents, type ImportJobEvent } from "./job-events.js";
 import { preparedSetProgressSnapshot, subscribePreparedSet, type PreparedSetEvent } from "./prepared-set.js";
 import { isExportEnded, isImportEnded } from "./progress.js";
-import { getExport, getImport } from "./registry.js";
+import { getExport, getImport, type ExportStatus } from "./registry.js";
 import { readRestoreState } from "./restore-state.js";
 
 export type BackupWaitMode = "next" | "done";

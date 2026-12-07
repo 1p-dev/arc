@@ -517,23 +517,35 @@ describe("backup-job system entry policy and census isolation", () => {
     expect(
       resolveSystemEntryToolDisable({
         agentId: "main",
-        inputSystemEntry: { type: BACKUP_JOB_SYSTEM_ENTRY_TYPE },
+        lane: undefined,
+        inputType: BACKUP_JOB_SYSTEM_ENTRY_TYPE,
+        inputDataKind: undefined,
+        admission: undefined,
       }),
-    ).toBe(false);
+    ).toBeUndefined();
     expect(
       resolveSystemEntryToolDisable({
         agentId: ENGRAM_AGENT_ID,
-        inputSystemEntry: { type: BACKUP_JOB_SYSTEM_ENTRY_TYPE },
+        lane: undefined,
+        inputType: BACKUP_JOB_SYSTEM_ENTRY_TYPE,
+        inputDataKind: undefined,
+        admission: undefined,
       }),
     ).toBe(true);
   });
 
   it("keeps backup_exports and backup_imports out of exports so startedBySessionKey never travels", () => {
     const exportsEntry = CENSUS.find(
-      (entry) => entry.kind === "table" && entry.database === "orchestration.db" && entry.table === "backup_exports",
+      (entry) =>
+        entry.store.kind === "table" &&
+        entry.store.database === "orchestration.db" &&
+        entry.store.table === "backup_exports",
     );
     const importsEntry = CENSUS.find(
-      (entry) => entry.kind === "table" && entry.database === "orchestration.db" && entry.table === "backup_imports",
+      (entry) =>
+        entry.store.kind === "table" &&
+        entry.store.database === "orchestration.db" &&
+        entry.store.table === "backup_imports",
     );
     expect(exportsEntry?.owner).toBe("leave");
     expect(importsEntry?.owner).toBe("leave");

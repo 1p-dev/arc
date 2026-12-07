@@ -7,7 +7,6 @@ import { escapeRegExp } from "../utils.js";
 import {
   MOVE_CODE_PREFIXES,
   type ExportPhase,
-  type ExportStatus,
   type ImportPhase,
   type ImportStatusErrorCode,
   type ImportStatusV7,
@@ -17,6 +16,7 @@ import {
   type PullState,
 } from "./full-contracts.js";
 import { SECRET_SENTINEL } from "./redact.js";
+import type { ExportStatus } from "./registry.js";
 
 /** A move code under any prefix it is read under: one from an older instance carries a live secret too. */
 const MOVE_CODE_RE = new RegExp(`(?:${MOVE_CODE_PREFIXES.map(escapeRegExp).join("|")})[A-Za-z0-9_-]*`, "g");
@@ -212,11 +212,10 @@ export function formatImportProgressLine(input: ImportProgressInput): string {
     return `${phaseLabel} — ${parts}, ${bytes}; blocked: ${scrubBackupStatusText(blocker)}`;
   }
   const showError =
-    input.error &&
-    (input.status === "failed" ||
-      input.status === "needs_attention" ||
-      input.status === "staged" ||
-      input.status === "uploading");
-  const detail = showError ? `; ${scrubBackupStatusText(input.error).trim()}` : "";
+    input.status === "failed" ||
+    input.status === "needs_attention" ||
+    input.status === "staged" ||
+    input.status === "uploading";
+  const detail = showError && input.error ? `; ${scrubBackupStatusText(input.error).trim()}` : "";
   return `${phaseLabel} — ${parts}, ${bytes}${detail}`;
 }
