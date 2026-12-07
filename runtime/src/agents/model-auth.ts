@@ -31,8 +31,7 @@ import {
   resolveAuthProfileOrderForUse,
   resolveAuthStorePathForDisplay,
 } from "./auth-profiles.js";
-import { type TurnContextInput, effectiveTurnUseContext } from "./turn-use-scope.js";
-import { accountUseRefusal, accountUseRefusalMessage } from "./auth-profiles/account-use-refusal.js";
+import { accountUseRefusal, accountUseRefusalMessage, firstTurnRefusalOf } from "./auth-profiles/account-use-refusal.js";
 import { isManagedInfrastructureCredential } from "./auth-profiles/credential-state.js";
 import {
   formatMissingExtensionError,
@@ -55,6 +54,7 @@ import {
   TEST_HARNESS_PROVIDER_ID,
   isTestHarnessProviderEnabled,
 } from "./test-harness/catalog.js";
+import { type TurnContextInput, effectiveTurnUseContext } from "./turn-use-scope.js";
 
 export { ensureAuthProfileStore, resolveAuthProfileOrder } from "./auth-profiles.js";
 export { AccountKeptOutError } from "./auth-profiles/routability.js";
@@ -335,7 +335,9 @@ export async function resolveApiKeyForProvider(params: {
   excludeManagedInfrastructure?: boolean;
 }): Promise<ResolvedProviderAuth> {
   const { provider, cfg, profileId, preferredProfile } = params;
-  const turnContext = params.turnContext === undefined ? undefined : effectiveTurnUseContext(params.turnContext);
+  // The turn the key is for, on every path (T-1207): what the caller passed joined with the run's scope, else an
+  // unknown turn. No context is never no check.
+  const turnContext = effectiveTurnUseContext(params.turnContext);
   const excludeManagedInfrastructure = params.excludeManagedInfrastructure === true || params.routableFor === "chat";
   if (provider === TEST_HARNESS_PROVIDER_ID && isTestHarnessProviderEnabled()) {
     return {
@@ -427,7 +429,7 @@ export async function resolveApiKeyForProvider(params: {
       poolId: params.poolId,
       ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
       ...(params.routableFor ? { routableFor: params.routableFor, named: [profileId] } : {}),
-      ...(turnContext ? { turnContext } : {}),
+      turnContext,
       ...(excludeManagedInfrastructure ? { excludeManagedInfrastructure: true } : {}),
     });
     return poolOrder.includes(profileId);
@@ -477,11 +479,25 @@ export async function resolveApiKeyForProvider(params: {
     ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
     ...(params.routableFor ? { routableFor: params.routableFor, ...(use ? { use } : {}) } : {}),
     ...(params.apiKeyOnly ? { apiKeyOnly: true } : {}),
-    ...(turnContext ? { turnContext } : {}),
+    turnContext,
     ...(excludeManagedInfrastructure ? { excludeManagedInfrastructure: true } : {}),
   });
   if (refused && params.routableFor) {
     throw new AccountKeptOutError(provider, params.routableFor);
+  }
+  if (order.length === 0) {
+    // Every account the call could take is refused for this turn by its own switch (T-1207): refused, naming the
+    // account and the one switch, never the keyless answer that follows (a host's cloud identity, a local marker).
+    const turnRefused = firstTurnRefusalOf(store, params.allowedProfiles ?? listProfilesForProvider(store, provider), turnContext);
+    if (turnRefused) {
+      throw new FailoverError(accountUseRefusalMessage(store, turnRefused.profileId, turnRefused.refusal), {
+        reason: "no_usable_account",
+        code: turnRefused.refusal,
+        provider,
+        profileId: turnRefused.profileId,
+        ...(params.modelId ? { model: params.modelId } : {}),
+      });
+    }
   }
   const nonServing =
     params.modelId && order.length > 0

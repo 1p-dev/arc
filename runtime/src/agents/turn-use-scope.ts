@@ -13,7 +13,8 @@
  *
  * NOTHING WIDENS A RUN'S TURN: inside a run, what a caller passes is joined with the run's own context, each flag the
  * stricter of the two, so a context read from a stale row (or `OUTSIDE_ANY_TURN`) never lets an outsider's run use an
- * account its turn may not. Outside a run, what the caller passes is the turn.
+ * account its turn may not. Outside a run, what the caller passes is the turn; a flag it leaves out reads as an unknown
+ * turn's (outside, not unattended), and only the one `OUTSIDE_ANY_TURN` value, by identity, reads as no turn.
  *
  * A leaf: the turn context's canon and the global-singleton helper only, so both doors can import it.
  */
@@ -25,15 +26,23 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 /** A caller's word that the key is for no turn: the operator's own screen, boot, discovery, a probe, a sign-in. */
 export type OutsideAnyTurn = { readonly outsideAnyTurn: true };
 
-/** The one value a caller outside any turn passes. Frozen, so no caller can turn it into a context. */
-export const OUTSIDE_ANY_TURN: OutsideAnyTurn = Object.freeze({ outsideAnyTurn: true as const });
+/**
+ * The one value a caller outside any turn passes. Frozen, so no caller can turn it into a context, and one per process
+ * (a global singleton), so a copy of this module in another bundle chunk still hands out the same value.
+ */
+export const OUTSIDE_ANY_TURN: OutsideAnyTurn = resolveGlobalSingleton(Symbol.for("player-one.outsideAnyTurn"), () =>
+  Object.freeze({ outsideAnyTurn: true as const }),
+);
 
 /** What a caller may pass as the turn a key is for: its context (or part of one), or that it is for no turn. */
 export type TurnContextInput = Partial<TurnUseContext> | OutsideAnyTurn;
 
-/** Pure. Whether the input is the "for no turn" word rather than a context. */
+/**
+ * Pure. Whether the input is the "for no turn" word: the one frozen value by identity, never an object that only looks
+ * like it. A look-alike (`{ outsideAnyTurn: true }` written out) is read as a context that says nothing: an unknown turn.
+ */
 export function isOutsideAnyTurn(input: TurnContextInput | undefined): input is OutsideAnyTurn {
-  return (input as OutsideAnyTurn | undefined)?.outsideAnyTurn === true;
+  return input === OUTSIDE_ANY_TURN;
 }
 
 /** No turn: nothing outside, nothing unattended (the operator's own call). */
@@ -54,6 +63,16 @@ export function runInTurnUseScope<T>(context: TurnUseContext, fn: () => T): T {
   return turnUseScope.run(Object.freeze(scoped), fn);
 }
 
+/**
+ * Runs `fn` for no turn, leaving any run's scope: for work whose result describes the operator's own install and is
+ * kept beyond one turn (a shared cache's fill, a screen's payload), so a run that happens to start it never shapes what
+ * the operator later sees. Nothing it reads may serve a turn: a key handed out in it is for the listing alone. Only the
+ * files the guard names as outside any turn call it (`side-call-turn-context.guard.test.ts`).
+ */
+export function runOutsideAnyTurn<T>(fn: () => T): T {
+  return turnUseScope.run(NO_TURN_CONTEXT, fn);
+}
+
 /** The turn context of the run this call is made in, or undefined outside any run. */
 export function currentTurnUseScope(): TurnUseContext | undefined {
   const scoped = turnUseScope.getStore();
@@ -61,8 +80,20 @@ export function currentTurnUseScope(): TurnUseContext | undefined {
 }
 
 /** Pure. Each flag the stricter of the two. */
-function joinTurnUseContexts(a: Partial<TurnUseContext>, b: Partial<TurnUseContext>): TurnUseContext {
-  return { unattended: a.unattended === true || b.unattended === true, outside: a.outside === true || b.outside === true };
+function joinTurnUseContexts(a: TurnUseContext, b: TurnUseContext): TurnUseContext {
+  return { unattended: a.unattended || b.unattended, outside: a.outside || b.outside };
+}
+
+/**
+ * Pure. A context a caller passed, with what it leaves out read as an unknown turn does: outside unless it says
+ * `outside: false`, and unattended only when it says so (that takes a positive fact, `UNKNOWN_TURN_USE_CONTEXT`).
+ */
+function passedTurnUseContext(input: TurnContextInput): TurnUseContext {
+  if (isOutsideAnyTurn(input)) {
+    return NO_TURN_CONTEXT;
+  }
+  const passed = input as Partial<TurnUseContext>;
+  return { unattended: passed.unattended === true, outside: passed.outside !== false };
 }
 
 /**
@@ -71,7 +102,7 @@ function joinTurnUseContexts(a: Partial<TurnUseContext>, b: Partial<TurnUseConte
  */
 export function effectiveTurnUseContext(input: TurnContextInput | undefined): TurnUseContext {
   const scoped = turnUseScope.getStore();
-  const passed = input === undefined ? undefined : isOutsideAnyTurn(input) ? NO_TURN_CONTEXT : input;
+  const passed = input === undefined ? undefined : passedTurnUseContext(input);
   if (scoped && passed) {
     return joinTurnUseContexts(scoped, passed);
   }
@@ -79,7 +110,7 @@ export function effectiveTurnUseContext(input: TurnContextInput | undefined): Tu
     return { ...scoped };
   }
   if (passed) {
-    return joinTurnUseContexts(NO_TURN_CONTEXT, passed);
+    return passed;
   }
   return { ...UNKNOWN_TURN_USE_CONTEXT };
 }

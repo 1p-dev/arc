@@ -1,3 +1,4 @@
+import { OUTSIDE_ANY_TURN } from "../../agents/turn-use-scope.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { listProfilesForProvider } from "../../agents/auth-profiles/profiles.js";
 import { loadAuthProfileStoreForRuntime } from "../../agents/auth-profiles/store.js";
@@ -210,7 +211,8 @@ export const accountTestHandlers: GatewayRequestHandlers = {
       // account the provider access seam would hand a call now, else the provider's first stored account (a sign-in,
       // one switched off), so a test is always pinned to one account whose secrets it strikes out. Only a provider
       // with no stored account at all (a local endpoint that runs with no key) is tested unpinned.
-      const serving = account ? undefined : providerAccessStatus({ provider, cfg, agentDir });
+      // Test is the operator's, for no turn (T-1207).
+      const serving = account ? undefined : providerAccessStatus({ provider, cfg, agentDir, turnContext: OUTSIDE_ANY_TURN });
       const tested = account ?? (serving?.ok ? serving.profileId : listProfilesForProvider(store, provider).at(0));
       const credential = tested ? store.profiles[tested] : undefined;
       const catalog = await context.loadGatewayModelCatalog();

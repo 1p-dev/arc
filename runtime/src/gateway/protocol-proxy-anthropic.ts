@@ -15,6 +15,7 @@ import {
 } from "./anthropic-wire.js";
 import { resolveHarnessCaller } from "./harness-pool/caller.js";
 import { qualifyHarnessModel } from "./harness-pool/model-id.js";
+import { proxyRequestTurnUseContext } from "./harness-pool/key-turn-context.js";
 import type { HarnessPool } from "./harness-pool/pool.js";
 import { resolveHarnessRequestModel } from "./harness-pool/request-model.js";
 import { servedFromHarnessList } from "./harness-pool/translated.js";
@@ -248,7 +249,10 @@ export async function handleProtocolProxyAnthropicMessagesRequest(
     // (`harness-pool/model-id.ts`, `harness-pool/request-model.ts`). Claude Code on a model it does not describe still
     // names its own release's models now and then.
     const caller = resolveHarnessCaller(opts.apiKey?.id);
-    const harness = { harness: caller?.harness !== undefined };
+    const harness = {
+      harness: caller?.harness !== undefined,
+      turnContext: proxyRequestTurnUseContext(opts.apiKey?.id, caller),
+    };
     if (isObject(body) && typeof body.model === "string") {
       body.model = qualifyHarnessModel(body.model, caller, opts.cfg);
     }

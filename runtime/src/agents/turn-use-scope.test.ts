@@ -23,6 +23,19 @@ describe("effectiveTurnUseContext", () => {
     expect(effectiveTurnUseContext({ unattended: true })).toEqual(UNATTENDED);
   });
 
+  it("reads a flag the caller leaves out as an unknown turn's: outside, not unattended", () => {
+    expect(effectiveTurnUseContext({})).toEqual(OUTSIDER);
+    expect(effectiveTurnUseContext({ unattended: false })).toEqual(OUTSIDER);
+    expect(effectiveTurnUseContext({ outside: undefined })).toEqual(OUTSIDER);
+    expect(effectiveTurnUseContext({ outside: false })).toEqual(INSIDE);
+  });
+
+  it("takes only the one OUTSIDE_ANY_TURN value as no turn: a look-alike is an unknown turn", () => {
+    const lookAlike = { outsideAnyTurn: true } as unknown as typeof OUTSIDE_ANY_TURN;
+    expect(isOutsideAnyTurn(lookAlike)).toBe(false);
+    expect(effectiveTurnUseContext(lookAlike)).toEqual(OUTSIDER);
+  });
+
   it("reads OUTSIDE_ANY_TURN as the operator's own call outside a run", () => {
     expect(isOutsideAnyTurn(OUTSIDE_ANY_TURN)).toBe(true);
     expect(isOutsideAnyTurn(INSIDE)).toBe(false);

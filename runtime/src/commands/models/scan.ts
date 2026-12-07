@@ -1,3 +1,4 @@
+import { OUTSIDE_ANY_TURN } from "../../agents/turn-use-scope.js";
 import { cancel, multiselect as clackMultiselect, isCancel } from "@clack/prompts";
 import { resolveApiKeyForProvider } from "../../agents/model-auth.js";
 import { type ModelScanResult, scanOpenRouterModels } from "../../agents/model-scan.js";
@@ -166,9 +167,11 @@ export async function modelsScanCommand(
   let storedKey: string | undefined;
   if (probe) {
     try {
+      // The `models scan` command, the operator's, for no turn (T-1207).
       const resolved = await resolveApiKeyForProvider({
         provider: "openrouter",
         cfg,
+        turnContext: OUTSIDE_ANY_TURN,
       });
       storedKey = resolved.apiKey;
     } catch {
