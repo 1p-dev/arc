@@ -106,10 +106,18 @@ export type ProviderAccess =
   | ProviderAccessRefused;
 
 /**
- * Why a provider gives a part no key. A turn refusal (`not-for-others`, `not-for-unattended`) also carries the sentence
- * naming the account and where to turn it back on (`accountUseRefusalMessage`), which a caller shows as it is.
+ * Why a provider gives a part no key. A turn refusal (`not-for-others`, `not-for-unattended`) also carries the refused
+ * account (`profileId`), its switch's refusal (`refusal`) and the sentence naming that account and where to turn it
+ * back on (`message`, worded by `accountUseRefusalMessage`), which a caller shows as it is.
  */
-export type ProviderAccessRefused = { ok: false; provider: string; reason: ProviderAccessReason; message?: string };
+export type ProviderAccessRefused = {
+  ok: false;
+  provider: string;
+  reason: ProviderAccessReason;
+  profileId?: string;
+  refusal?: Exclude<AccountUseRefusal, "not_used_in_arc">;
+  message?: string;
+};
 
 /**
  * Whether a provider's stored accounts can serve a call, and which one would.
