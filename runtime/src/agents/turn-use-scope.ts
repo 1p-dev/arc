@@ -73,6 +73,18 @@ export function runOutsideAnyTurn<T>(fn: () => T): T {
   return turnUseScope.run(NO_TURN_CONTEXT, fn);
 }
 
+/**
+ * Leaves any ambient turn-use scope while scheduling or draining detached work (such as another session's queued
+ * wake in `session-input/service.ts`, T-1208), so a sender's AsyncLocalStorage never bleeds into a woken run. Unlike
+ * `runOutsideAnyTurn`, this clears the store to `undefined` rather than `NO_TURN_CONTEXT`: any unscoped key call
+ * still fails closed as `UNKNOWN_TURN_USE_CONTEXT` (outside), while a woken run that enters `runInTurnUseScope` for
+ * its own durable turn is judged by that turn alone. Only files listed in `WIDENERS` call it
+ * (`side-call-turn-context.guard.test.ts`).
+ */
+export function withoutTurnUseScope<T>(fn: () => T): T {
+  return turnUseScope.exit(fn);
+}
+
 /** The turn context of the run this call is made in, or undefined outside any run. */
 export function currentTurnUseScope(): TurnUseContext | undefined {
   const scoped = turnUseScope.getStore();

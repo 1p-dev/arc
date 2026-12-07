@@ -6,6 +6,7 @@ import {
   effectiveTurnUseContext,
   isOutsideAnyTurn,
   runInTurnUseScope,
+  withoutTurnUseScope,
 } from "./turn-use-scope.js";
 
 const INSIDE = { unattended: false, outside: false };
@@ -64,6 +65,22 @@ describe("effectiveTurnUseContext", () => {
       runInTurnUseScope(INSIDE, () => {
         expect(currentTurnUseScope()).toEqual(UNATTENDED);
       });
+    });
+  });
+
+  // T-1208: detaching from an ambient scope clears it to undefined (never NO_TURN_CONTEXT), so unscoped key calls
+  // still fail closed as unknown (outside), while a woken run entering its own scope is judged by that run alone.
+  it("withoutTurnUseScope leaves an unscoped key call as unknown (outside) and detaches nested runs", () => {
+    runInTurnUseScope(OUTSIDER, () => {
+      withoutTurnUseScope(() => {
+        expect(currentTurnUseScope()).toBeUndefined();
+        expect(effectiveTurnUseContext(undefined)).toEqual(UNKNOWN_TURN_USE_CONTEXT);
+        runInTurnUseScope(INSIDE, () => {
+          expect(currentTurnUseScope()).toEqual(INSIDE);
+          expect(effectiveTurnUseContext(undefined)).toEqual(INSIDE);
+        });
+      });
+      expect(currentTurnUseScope()).toEqual(OUTSIDER);
     });
   });
 });

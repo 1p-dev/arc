@@ -20,6 +20,13 @@ vi.mock("../gateway/api-keys-store.js", async (importOriginal) => ({
   },
 }));
 
+// Session row origins for between-turns harness MCP calls (T-1208).
+const sessionOrigins = vi.hoisted(() => new Map<string, "operator" | "contact" | undefined>());
+vi.mock("../sessions/session-origin.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../sessions/session-origin.js")>()),
+  readSessionOrigin: (sessionKey: string) => sessionOrigins.get(sessionKey),
+}));
+
 const CALLER: ApiKeyCaller = {
   keyId: "ak_test",
   contactId: "contact_test",
@@ -246,19 +253,20 @@ describe("runMcpSessionTool and the turn it is for (T-1207)", () => {
     },
   };
 
-  function actorIn(origin: TurnOrigin): McpSessionActor {
+  function actorIn(origin: TurnOrigin, opts: { sessionKey?: string; runId?: string } = {}): McpSessionActor {
+    const sessionKey = opts.sessionKey ?? "agent:main:harness-test";
     return {
       logId: "credential=hs_test",
-      sessionKey: "agent:main:harness-test",
+      sessionKey,
       agentId: "main",
-      speakerKey: "agent:main:harness-test",
+      speakerKey: sessionKey,
       requireStanding: () => "test",
-      turn: () => ({ origin }),
+      turn: () => ({ ...(opts.runId ? { runId: opts.runId } : {}), origin }),
     };
   }
 
-  async function scopeOf(origin: TurnOrigin): Promise<unknown> {
-    const result = await runMcpSessionTool({ tool: seesTurn, actor: actorIn(origin), args: {} });
+  async function scopeOf(origin: TurnOrigin, opts: { sessionKey?: string; runId?: string } = {}): Promise<unknown> {
+    const result = await runMcpSessionTool({ tool: seesTurn, actor: actorIn(origin, opts), args: {} });
     const first = result.content[0];
     return JSON.parse(first && "text" in first ? String(first.text) : "null");
   }
@@ -272,7 +280,48 @@ describe("runMcpSessionTool and the turn it is for (T-1207)", () => {
   });
 
   it("runs a call made between turns (no origin recorded) as outside, as an unstamped turn is", async () => {
+    sessionOrigins.delete("agent:main:harness-test");
     expect(await scopeOf({ passedOn: false })).toEqual({ unattended: false, outside: true });
+  });
+
+  it("between turns, reads sessionTurnUseContext: operator session stays inside, contact and unknown stay outside (T-1208)", async () => {
+    const opSession = "agent:claude:acp:op-session";
+    const contactSession = "agent:claude:acp:contact-session";
+    const unknownSession = "agent:claude:acp:unknown-session";
+    sessionOrigins.set(opSession, "operator");
+    sessionOrigins.set(contactSession, "contact");
+    sessionOrigins.delete(unknownSession);
+
+    try {
+      expect(await scopeOf({ passedOn: true }, { sessionKey: opSession })).toEqual({
+        unattended: false,
+        outside: false,
+      });
+      expect(await scopeOf({ passedOn: true }, { sessionKey: contactSession })).toEqual({
+        unattended: false,
+        outside: true,
+      });
+      expect(await scopeOf({ passedOn: true }, { sessionKey: unknownSession })).toEqual({
+        unattended: false,
+        outside: true,
+      });
+      // An active contact turn, refused turn, or unstamped active run on an operator session stays outside.
+      expect(await scopeOf({ origin: "contact", passedOn: false }, { sessionKey: opSession })).toEqual({
+        unattended: false,
+        outside: true,
+      });
+      expect(await scopeOf({ sessionRefused: true, passedOn: false }, { sessionKey: opSession })).toEqual({
+        unattended: false,
+        outside: true,
+      });
+      expect(await scopeOf({ passedOn: true }, { sessionKey: opSession, runId: "active-unstamped-run" })).toEqual({
+        unattended: false,
+        outside: true,
+      });
+    } finally {
+      sessionOrigins.delete(opSession);
+      sessionOrigins.delete(contactSession);
+    }
   });
 });
 
