@@ -381,6 +381,8 @@ const WIDENERS: Record<string, string> = {
   "src/gateway/server-methods/account-test.ts": "OUTSIDE_ANY_TURN: Test on the Accounts page",
   "src/gateway/server-methods/model-purposes.ts": "runOutsideAnyTurn: the model pages' shared payload",
   "src/infra/clawhub.ts": "OUTSIDE_ANY_TURN: the skills store's own token",
+  "src/gateway/server-methods/providers.ts":
+    "resolveProviderApiKeyFromAuthStore: the operator's discover RPC, a router's key to list its models",
   "src/gateway/protocol-proxy-inference.ts":
     "OUTSIDE_ANY_TURN: the proxy's model listing (a request runs on its own turn)",
 };
@@ -493,6 +495,11 @@ const TREE = readTree();
 const WALK = walkDoorCallers({ files: TREE, seeds: SEEDS });
 // A named widener sets the turn from its own reader (or for no turn, for the operator's own listing): what calls it is
 // judged by that. An unnamed helper around one hands it on, so its callers are wideners too.
+/** The ways of setting a turn by a scope or a context (the keys with no switch have their own extension check). */
+const SCOPE_SEEDS = WIDENER_SEEDS.filter(
+  (seed) => seed.file !== "src/agents/auth-profiles/oauth.ts" && !seed.file.startsWith("src/agents/providers/"),
+);
+const EXTENSION_WIDENER_WALK = walkDoorCallers({ files: TREE, seeds: SCOPE_SEEDS, stopAtTurn: false, maxDepth: 1 });
 const WIDENER_WALK = walkDoorCallers({
   files: TREE,
   seeds: WIDENER_SEEDS,
@@ -537,6 +544,12 @@ describe("every key a part takes is judged by the turn it is for (T-1207)", { ti
     expect(
       Object.keys(WIDENERS).filter((file) => file.startsWith("extensions/") && !(file in EXTENSION_WIDENERS)),
     ).toEqual([]);
+    // An extension reaching a way of setting a turn, or a helper that calls one directly (an sdk scope helper), is
+    // named in EXTENSION_WIDENERS whatever names stop the walk above: its own check, one helper deep.
+    const reachingExtensions = [...EXTENSION_WIDENER_WALK.callers.keys()].filter(
+      (file) => file.startsWith("extensions/") && !(file in EXTENSION_WIDENERS),
+    );
+    expect(reachingExtensions, "an extension that can set a turn: name it in EXTENSION_WIDENERS").toEqual([]);
   });
 
   it("makes every declaration that takes a key for no turn a seed, or says why it returns none", () => {
@@ -708,6 +721,16 @@ describe("the widener scan", () => {
     ]);
     const walk = walkDoorCallers({ files, seeds: WIDENER_SEEDS, stopAtTurn: false });
     expect(walk.callers.has("extensions/foo/src/dispatch.ts")).toBe(true);
+    // Named as a widener, the helper's file stops the main widener walk, and the extension check still finds the caller.
+    const named = walkDoorCallers({
+      files,
+      seeds: WIDENER_SEEDS,
+      stopAtTurn: false,
+      stopFiles: new Set(["src/plugin-sdk/reply-runtime.ts"]),
+    });
+    expect(named.callers.has("extensions/foo/src/dispatch.ts")).toBe(false);
+    const oneDeep = walkDoorCallers({ files, seeds: SCOPE_SEEDS, stopAtTurn: false, maxDepth: 1 });
+    expect(oneDeep.callers.has("extensions/foo/src/dispatch.ts")).toBe(true);
   });
 
   it("catches an extension that passes an inside context by hand, outside any run", () => {

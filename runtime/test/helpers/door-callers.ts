@@ -40,6 +40,11 @@ export type DoorWalkInput = {
    * the ways of setting a turn: a helper around `runInTurnUseScope` is a widener, and so are its callers.
    */
   stopAtTurn?: boolean;
+  /**
+   * How many helpers deep a door is handed on (unbounded by default). 1 finds the seeds' callers and the callers of a
+   * helper that calls a seed directly: the extension check of the widener walk, where deeper is the reply pipeline.
+   */
+  maxDepth?: number;
 };
 
 export type DoorWalk = {
@@ -363,7 +368,13 @@ export function walkDoorCallers(input: DoorWalkInput): DoorWalk {
     );
   }
   const doors = new Map<string, Set<string>>();
-  const addDoor = (file: string, name: string): boolean => {
+  const maxDepth = input.maxDepth ?? Number.POSITIVE_INFINITY;
+  const depthOf = new Map<string, number>();
+  const addDoor = (file: string, name: string, depth = 0): boolean => {
+    if (depth > maxDepth) {
+      return false;
+    }
+    depthOf.set(`${file}#${name}`, Math.min(depth, depthOf.get(`${file}#${name}`) ?? depth));
     const set = doors.get(file) ?? new Set<string>();
     if (set.has(name)) {
       return false;
@@ -586,8 +597,9 @@ export function walkDoorCallers(input: DoorWalkInput): DoorWalk {
           ...decl.names.flatMap((name) => file.localExports.get(name) ?? []),
           ...(decl.isDefault ? ["default"] : []),
         ];
+        const depth = 1 + Math.min(...[...calls[index]].map((origin) => depthOf.get(origin) ?? 0));
         for (const exported of exportedNames) {
-          if (addDoor(path, exported)) {
+          if (addDoor(path, exported, depth)) {
             changed = true;
           }
         }
@@ -596,8 +608,9 @@ export function walkDoorCallers(input: DoorWalkInput): DoorWalk {
       if (!stopFiles.has(path)) {
         for (const [local, exportedNames] of file.localExports) {
           if (byIdentifier.has(local) && !file.decls.some((decl) => decl.names.includes(local))) {
+            const origin = byIdentifier.get(local);
             for (const exported of exportedNames) {
-              if (addDoor(path, exported)) {
+              if (addDoor(path, exported, origin ? (depthOf.get(origin) ?? 0) : 0)) {
                 changed = true;
               }
             }
