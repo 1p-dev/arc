@@ -1,7 +1,12 @@
 // Planning and applying an import for an agent, through the page's own planner
 // and background apply.
 //
-// Two things differ from the page:
+// Three things differ from the page:
+//   - an agent's import always merges: this instance's own settings (the
+//     `instance` part) are left out of every resolution and refused when asked
+//     for, so a full backup merges into an instance in use. A later step may
+//     let an agent restore a fresh instance whole: `agentAppliesInstance` is
+//     the one place that decides it;
 //   - an `agent` dependency the archive does not carry but this instance has
 //     under the same id (the owning agent of every imported chat, `main` above
 //     all) is mapped to the live one, the mapping the merge review asks the
@@ -13,8 +18,9 @@
 //     credentials of its author's choosing into live rows.
 
 import { getApplier } from "../apply.js";
-import type { EntityTypeV7, ImportPlanResponse, ImportResolutionV7 } from "../full-contracts.js";
+import { INSTANCE_ENTITY_TYPE, type EntityTypeV7, type ImportPlanResponse, type ImportResolutionV7 } from "../full-contracts.js";
 import { planImportV7WithOperations, startApply } from "../import-background.js";
+import type { EntityDiff } from "../import-types.js";
 import { importStagingDir, isImportEncrypted, readMasterManifest } from "../import-staging.js";
 import { getImport } from "../registry.js";
 import { countsByKind, type KindCounts } from "./import-confirm-card.js";
@@ -36,13 +42,62 @@ export type AgentPlan = {
   autoMapped: Record<string, string>;
 };
 
-export function resolutionFrom(input: AgentResolutionInput): ImportResolutionV7 {
+/** Why an agent's import was refused before any plan: the `instance` part asked for. */
+export class AgentImportRefusal extends Error {
+  readonly code = "instance_not_applied";
+  constructor(message: string) {
+    super(message);
+    this.name = "AgentImportRefusal";
+  }
+}
+
+export const INSTANCE_REFUSAL =
+  "An agent's import merges: this instance's own settings (the instance part) are never applied. Plan again without naming the instance part, and everything else in the backup merges.";
+
+/**
+ * Whether an agent may apply the `instance` part of this import, a full
+ * restore. Never for now: an agent's import always merges. The wider agent
+ * backup plan may allow it for a fresh instance here, and nowhere else.
+ */
+export function agentAppliesInstance(_importId: string): boolean {
+  return false;
+}
+
+/** True for a `<type>:<id>` key of the `instance` type, however it is spaced or cased. */
+function isInstanceKey(key: string): boolean {
+  const type = key.split(":", 1)[0] ?? "";
+  return type.trim().toLowerCase() === INSTANCE_ENTITY_TYPE;
+}
+
+/** The archive's `instance` entities, as `<type>:<id>`, from the previewed diff. */
+function instanceKeysOf(importId: string): string[] {
+  const diffJson = getImport(importId)?.diffJson;
+  const diff = diffJson ? (JSON.parse(diffJson) as EntityDiff[]) : [];
+  return diff.filter((entity) => isInstanceKey(entity.type)).map((entity) => `${entity.type}:${entity.id}`);
+}
+
+/**
+ * The page's resolution for an agent's choices. Unless the instance part may
+ * be applied, every `instance` entity the archive holds is left out, and a
+ * choice naming one (a selection, or either side of a mapping) is refused.
+ */
+export function resolutionFrom(
+  input: AgentResolutionInput,
+  merge: { instanceKeys: readonly string[] } | null = { instanceKeys: [] },
+): ImportResolutionV7 {
+  const named = [
+    ...(input.select ?? []),
+    ...Object.entries(input.entityIdMap ?? {}).flat(),
+    ...Object.entries(input.projectIdMap ?? {}).flat(),
+  ];
+  if (merge && named.some(isInstanceKey)) {
+    throw new AgentImportRefusal(INSTANCE_REFUSAL);
+  }
+  const instanceKeys = merge?.instanceKeys ?? [];
+  const except = [...new Set([...(input.except ?? []), ...instanceKeys])];
   return {
     defaultCollision: input.collisions ?? "skip",
-    selection:
-      input.select && input.select.length > 0
-        ? { mode: "some", ids: input.select }
-        : { mode: "all", except: input.except ?? [] },
+    selection: input.select && input.select.length > 0 ? { mode: "some", ids: input.select } : { mode: "all", except },
     missingDeps: "abort",
     ...(input.projectIdMap ? { projectIdMap: input.projectIdMap } : {}),
     ...(input.entityIdMap ? { entityIdMap: input.entityIdMap } : {}),
@@ -77,7 +132,9 @@ export function secretsRefusal(facts: { includesSecrets: boolean; encrypted: boo
  * plan was built from: apply needs it again, with the digest.
  */
 export function planWithLiveDependencies(importId: string, input: AgentResolutionInput): AgentPlan {
-  let resolution = resolutionFrom(input);
+  const mergeOnly = agentAppliesInstance(importId) ? null : { instanceKeys: instanceKeysOf(importId) };
+  const merge = (choices: AgentResolutionInput): ImportResolutionV7 => resolutionFrom(choices, mergeOnly);
+  let resolution = merge(input);
   let planned = planImportV7WithOperations(importId, resolution);
   const autoMapped: Record<string, string> = {};
   for (const warning of planned.response.warnings) {
@@ -88,8 +145,18 @@ export function planWithLiveDependencies(importId: string, input: AgentResolutio
     }
   }
   if (Object.keys(autoMapped).length > 0) {
-    resolution = resolutionFrom({ ...input, entityIdMap: { ...autoMapped, ...input.entityIdMap } });
+    resolution = merge({ ...input, entityIdMap: { ...autoMapped, ...input.entityIdMap } });
     planned = planImportV7WithOperations(importId, resolution);
+  }
+  // Whatever the choices, a plan that would still apply an `instance` entity
+  // (a dependency, or a hand-made archive's) is refused before any card.
+  if (
+    mergeOnly &&
+    planned.operations.some(
+      (entity) => isInstanceKey(entity.sourceKey) && entity.operation !== "skip" && entity.operation !== "keep",
+    )
+  ) {
+    throw new AgentImportRefusal(INSTANCE_REFUSAL);
   }
   // The flag apply hands the appliers, read where apply reads it: the staged
   // master manifest, not the summary beside it, which an archive could word differently.
