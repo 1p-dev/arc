@@ -1397,7 +1397,8 @@ export async function ensureOperatorHostApp(
   ownerPluginId: string,
   spec: HostAppEnsureSpec,
 ): Promise<
-  { id: string; created: boolean; changed: boolean } | OperatorHostAppDeclined<"unavailable" | "invalid_params" | "id_taken">
+  | { id: string; created: boolean; changed: boolean }
+  | OperatorHostAppDeclined<"unavailable" | "invalid_params" | "id_taken">
 > {
   const stateDir = g().__hostSiteStateDir;
   if (!stateDir) {
@@ -1458,7 +1459,9 @@ export async function ensureOperatorHostApp(
 export async function removeOperatorHostApp(
   ownerPluginId: string,
   id: string,
-): Promise<{ removed: boolean } | OperatorHostAppDeclined<"unavailable" | "invalid_params" | "not_owner" | "stop_failed">> {
+): Promise<
+  { removed: boolean } | OperatorHostAppDeclined<"unavailable" | "invalid_params" | "not_owner" | "stop_failed">
+> {
   if (!g().__hostSiteStateDir) {
     return { declined: "unavailable", message: "host-site is not initialised yet" };
   }
