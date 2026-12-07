@@ -51,8 +51,21 @@ const order = (id: string) => readAccountPool(id)?.accountOrder;
 const candidates = (...ids: string[]) => ids.map((id) => ({ id }));
 
 describe("the one-time seed", () => {
-  it("ships with (a): every connected account joins Default once (the switch Frank decides)", () => {
-    expect(SEED_EVERY_ACCOUNT).toBe(true);
+  it("ships with (b): only accounts in no pool join Default (Frank, 7 Dec 2026, 22:37)", () => {
+    expect(SEED_EVERY_ACCOUNT).toBe(false);
+  });
+
+  it("seeds with (b) when no choice is passed: a named pool's member stays out of Default", () => {
+    pool(DEFAULT_ACCOUNT_POOL_ID, ["anthropic:a"]);
+    pool("g1", ["anthropic:g1"]);
+    const result = reconcilePoolMembership({
+      candidates: candidates("anthropic:a", "anthropic:g1", "openai:b"),
+      now: NOW,
+    });
+    expect(result.seeded).toBe(true);
+    expect(order(DEFAULT_ACCOUNT_POOL_ID)).toEqual(["anthropic:a", "openai:b"]);
+    expect(order("g1")).toEqual(["anthropic:g1"]);
+    expect(readPoolMembershipMarker()).toMatchObject({ version: 1, seedMode: "no-pool-only", seedAdded: 1 });
   });
 
   it("(a) puts every eligible account not in Default's list into it, a named pool's members included", () => {
@@ -208,7 +221,7 @@ describe("review fixes (D-1207 review, 7 Dec 2026)", () => {
   beforeEach(() => {
     pool(DEFAULT_ACCOUNT_POOL_ID, ["openai:b"]);
     pool("g1", ["anthropic:dead-g1"]);
-    // Seeded with (b), so the G1 account stays out of Default (with (a) it would join Default too, by design).
+    // Seeded with (b), as shipped, so the G1 account stays out of Default.
     reconcilePoolMembership({
       candidates: candidates("openai:b", "anthropic:dead-g1"),
       now: NOW,

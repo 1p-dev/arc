@@ -4,9 +4,9 @@
  *
  * One reconcile does all automatic placement, so every way an account can appear (the Add dialog, chat onboarding,
  * the CLI, an agent tool, a machine sign-in, a router sync, a config entry) lands in exactly one pool:
- * - **First run (the one-time seed, behind `accountPoolMembershipSeedV1`):** with `SEED_EVERY_ACCOUNT` (a), every
- *   eligible account that is not in Default's list joins it, which keeps the routing an install had when Default
- *   meant "every account"; with (b), only eligible accounts in no pool join it. A re-run changes nothing.
+ * - **First run (the one-time seed, behind `accountPoolMembershipSeedV1`):** only eligible accounts found in no pool
+ *   join Default (Frank's (b), 22:37). An account already in a named pool stays out of Default unless its list names
+ *   it. A re-run changes nothing.
  * - **Every later run:** an eligible account in no pool (a new one: by design no connected account is ever left in no
  *   pool, since removing it from its last pool disconnects it) goes to the add target (the pool open in the Add
  *   dialog, consumed by the first account that uses it) or else to Default. A router copy always goes to Default (a
@@ -26,10 +26,10 @@ import {
 import { openRoutingStoreHandle } from "./store.js";
 
 /**
- * The seed's choice, open with Frank (T-1207, 19:19): `true` is (a), every connected account joins Default once;
- * `false` is (b), only accounts found in no pool join it. On mai both add nothing.
+ * The seed's choice, Frank's (b) (T-1207, 7 Dec 2026, 22:37): `false`, only accounts found in no pool join Default.
+ * `true` would be (a), every connected account joining Default once; it's kept for tests only.
  */
-export const SEED_EVERY_ACCOUNT = true;
+export const SEED_EVERY_ACCOUNT = false;
 
 export const POOL_MEMBERSHIP_SEED_KEY = "accountPoolMembershipSeedV1";
 export const ACCOUNT_ADD_TARGET_KEY = "accountAddTarget";
