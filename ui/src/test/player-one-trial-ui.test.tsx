@@ -146,7 +146,7 @@ beforeEach(() => {
   onboardProviders = [];
   mocks.usage = { data: null, loading: false, refreshing: false, error: null, refetch: () => {} };
   mocks.request.mockReset();
-  mocks.request.mockImplementation(async (method: string) => {
+  mocks.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
     switch (method) {
       case "providers.available":
         return { ok: true, payload: { providers: ROWS } };
@@ -154,8 +154,25 @@ beforeEach(() => {
         return { ok: true, payload: { providers: onboardProviders } };
       case "providers.plans.check":
         return plansAnswer();
-      case "providers.usedFor":
-        return { ok: true, payload: { ok: true, rows: [{ kind: "chat", place: "routable", routable: true, phrase: "pay_per_use" }] } };
+      case "providers.usedFor": {
+        const profileId = String(params?.profileId ?? "");
+        const isTrial = profileId.startsWith("player-one-trial:");
+        return {
+          ok: true,
+          payload: {
+            ok: true,
+            rows: [
+              {
+                kind: "chat",
+                place: "routable",
+                routable: true,
+                phrase: isTrial ? "included" : "pay_per_use",
+                canBill: !isTrial,
+              },
+            ],
+          },
+        };
+      }
       default:
         return { ok: true, payload: {} };
     }
@@ -311,6 +328,45 @@ describe("Player One Trial managed window vs Player One Provider window", () => 
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(dialog).toHaveTextContent("Player One bills its use, under your Player One plan.");
     expect(dialog).not.toHaveTextContent("client key");
+  });
+
+  it("renders Included / In your plan chips on Billing and Used-for for a real trial account, never Pay per use", () => {
+    for (const [phrase, expectedLabel] of [
+      ["included", "Included"],
+      ["in_your_plan", "In your plan"],
+    ] as const) {
+      render(
+        <ProviderDetailModal
+          open
+          onOpenChange={() => {}}
+          providerId="player-one-trial"
+          profileId="player-one-trial:plan-free-trial"
+          title="Player One AI"
+          accountKind="included"
+          usedFor={{
+            answer: {
+              profileId: "player-one-trial:plan-free-trial",
+              stepOpen: false,
+              rows: [{ kind: "chat", place: "routable", routable: true, phrase, canBill: false }],
+            },
+            accountName: "Player One AI",
+            biller: "Player One AI",
+            nameOf: () => undefined,
+            onSwitch: async () => {},
+          }}
+        />,
+      );
+      const dialog = screen.getByRole("dialog");
+      const billing = dialog.querySelector("[data-provider-billing]") as HTMLElement;
+      const usedFor = dialog.querySelector("[data-provider-detail-used-for]") as HTMLElement;
+      expect(within(billing).getByText(expectedLabel)).toBeInTheDocument();
+      expect(within(billing).queryByText("Pay per use")).toBeNull();
+      expect(within(billing).getByText("Player One bills its use, under your Player One plan.")).toBeInTheDocument();
+      expect(within(usedFor).getByText(expectedLabel)).toBeInTheDocument();
+      expect(within(usedFor).queryByText("Pay per use")).toBeNull();
+      expect(dialog.querySelector('[data-account-kind="api"]')).toBeNull();
+      cleanup();
+    }
   });
 
   it("keeps Player One Provider's window as today with credential, address, plan switch and API chip", () => {

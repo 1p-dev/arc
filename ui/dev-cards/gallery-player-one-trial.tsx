@@ -109,7 +109,8 @@ const ACCOUNTS = [
     baseUrl: "https://providers.1p.dev",
     providerSwitchedOff: false,
     routable: true,
-    accountKind: "api",
+    accountKind: "included",
+    catalogueIncluded: true,
     accountPlan: false,
   },
   {
@@ -167,10 +168,19 @@ function answer(method: string, request?: Record<string, unknown>): unknown | un
       return plansMode === "no-source" ? { status: "no-source" } : PLANS_FOUND;
     case "providers.usedFor": {
       const profileId = String(request?.profileId ?? "");
+      const isTrial = profileId.startsWith("player-one-trial:");
       return {
         ok: true,
         profileId,
-        rows: [{ kind: "chat", place: "routable", routable: true, phrase: "pay_per_use" }],
+        rows: [
+          {
+            kind: "chat",
+            place: "routable",
+            routable: true,
+            phrase: isTrial ? "included" : "pay_per_use",
+            canBill: !isTrial,
+          },
+        ],
       };
     }
     case "usage.status":

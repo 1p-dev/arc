@@ -56,6 +56,7 @@ async function runView({ name, query, width, height, touch, theme = "light", act
       cards: [...document.querySelectorAll("[data-provider-card]")].map((el) => el.getAttribute("data-provider-card")),
       plansState: document.querySelector("[data-player-one-plans]")?.getAttribute("data-player-one-plans") ?? null,
       hasApiChip: Boolean(document.querySelector('[role="dialog"] [data-account-kind="api"]')),
+      hasPayPerUse: document.querySelector('[role="dialog"]')?.textContent?.includes("Pay per use") ?? false,
       showsCredSection: document.querySelector('[role="dialog"]')?.textContent?.includes("Credential") ?? false,
       hasManaged: document.querySelector('[role="dialog"]')?.textContent?.includes("Player One manages this connection") ?? false,
       overflow: document.documentElement.scrollWidth - window.innerWidth,
