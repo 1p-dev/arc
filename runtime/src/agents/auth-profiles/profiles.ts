@@ -1277,6 +1277,7 @@ export async function deleteAuthProfile(params: {
 }): Promise<DeleteAuthProfileResult> {
   let deleted: DeletedAuthProfile | null = null;
   let unconfirmed: string[] | undefined;
+  let derivedRemoved: string[] = [];
   const updated = await updateAuthProfileStoreWithLock({
     agentDir: params.agentDir,
     updater: (store) => {
@@ -1293,6 +1294,7 @@ export async function deleteAuthProfile(params: {
       for (const profileId of derived) {
         delete store.profiles[profileId];
       }
+      derivedRemoved = derived;
       if (credential.type === "oauth") {
         const account = readStoredAccounts(store)[params.profileId];
         const rawAccountId = (credential as { accountId?: unknown }).accountId;
@@ -1334,7 +1336,22 @@ export async function deleteAuthProfile(params: {
   if (!deleted) {
     return { status: "not_found" };
   }
+  // Outside the store's lock: routing entries naming the removed accounts go too (Use in Arc, T-1206). Never throws.
+  await cleanRoutingAfterRemoval([params.profileId, ...derivedRemoved]);
   return { status: "deleted", profile: deleted };
+}
+
+/** Routing rules, lists and the default chain lose their `@profile` entries for removed accounts (T-1206). */
+async function cleanRoutingAfterRemoval(profileIds: readonly string[]): Promise<void> {
+  if (profileIds.length === 0) {
+    return;
+  }
+  try {
+    const { cleanRoutingAfterAccountsRemoved } = await import("../routing/removed-account-entries.js");
+    await cleanRoutingAfterAccountsRemoved(profileIds);
+  } catch {
+    // The cleanup logs its own failures; compile already drops the dead entries as `account_removed`.
+  }
 }
 
 /**
@@ -1462,6 +1479,7 @@ export async function deleteAuthProfilesForProvider(params: {
   if (!updated) {
     return { status: "store_unavailable" };
   }
+  await cleanRoutingAfterRemoval(removed);
   return { status: "updated", removedProfiles: removed, derivedProfiles: derived };
 }
 

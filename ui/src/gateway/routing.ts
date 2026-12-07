@@ -77,6 +77,7 @@ export type RouteDroppedModel = {
     | "provider_disabled"
     | "account_not_routable"
     | "model_not_routable"
+    | "account_removed"
     | "not_used_in_arc";
 };
 

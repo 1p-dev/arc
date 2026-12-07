@@ -317,7 +317,8 @@ export type AuthProfileStore = {
   othersUse?: Record<string, AccountUseSetting>;
   /**
    * When the upgrade to the account-use switches ran (ms): it recorded, once, "Use in Arc" off for every account whose
-   * provider's default is off and "Unattended work" on for the rest (`account-use-upgrade.ts`). Absent: not yet run.
+   * provider's default is off, and "Unattended work" and "Other people's use" on for every account that carries them
+   * (`account-use-upgrade.ts`). Absent: not yet run.
    */
   accountUseSince?: number;
   /**

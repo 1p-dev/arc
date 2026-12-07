@@ -118,6 +118,7 @@ const DROPPED_REASON_LABELS: Record<RouteDroppedModel["reason"], string> = {
   provider_disabled: "Switched off by you",
   account_not_routable: "Accounts used only when you pick them",
   model_not_routable: "Switched off for chat by you",
+  account_removed: "Its account was removed",
   not_used_in_arc: "Not used in Arc (switched off in its account window)",
 };
 

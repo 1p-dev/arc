@@ -1210,6 +1210,9 @@ export async function syncAdapterAccounts(
     await retargetRoutingReferences(rewrite, { apply: true }).catch((err) => {
       log.warn(`evt=adapter_sync_harness_pool_cleanup_failed provider=${providerId} err=${String(err)}`);
     });
+    // Rules naming a vanished account are NOT edited here (Use in Arc, T-1206, plan 05): a router may stop listing an
+    // account for a moment. Compile skips the entry as `account_removed` meanwhile, and the boot pass cleans what is
+    // still gone (`gateway/account-use-notice.ts`).
   }
 
   // Keep `migrated_model_refs` current when virtual accounts are added or unpinned default-off

@@ -202,6 +202,8 @@ export function describeTraceReason(
       return NOT_USED_IN_ARC_PHRASE;
     case "model_not_routable":
       return "switched off for chat by you";
+    case "account_removed":
+      return "its account was removed";
     case "flagged_unavailable":
     case "model_not_found":
       return "model not found";
@@ -292,6 +294,8 @@ function describeSelectedModelReason(
       return "Selected model's accounts are not used in Arc (switched off in their account window)";
     case "model_not_routable":
       return "Selected model switched off for chat by you";
+    case "account_removed":
+      return "Selected model's account was removed";
     case "flagged_unavailable":
     case "model_not_found":
       return "Selected model not found";
@@ -468,6 +472,8 @@ function remedyFor(reason: TraceReason | undefined): RemedyKey | undefined {
       return "account";
     case "model_not_routable":
       return "make_model_routable";
+    case "account_removed":
+      return "fix_routing";
     case "gateway_restarting":
       return "retry_shortly";
     case "invalid_config":
