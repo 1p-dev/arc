@@ -449,7 +449,6 @@ async function discoverForProvider(
   };
 }
 
-/** Sync virtual accounts (and auto-name if consented) through the generic VirtualAccountAdapter seam. Never throws. */
 /** What an adapter sync came to: whether it read, and whether it changed the accounts the pickers list. */
 type AdapterSyncOutcome = { status: "ok" | "cached" | "failed"; accountsChanged: boolean };
 
@@ -475,6 +474,7 @@ function discoveredListChanged(
   );
 }
 
+/** Sync virtual accounts (and auto-name if consented) through the generic VirtualAccountAdapter seam. Never throws. */
 async function syncViaVirtualAccountAdapter(params: {
   providerId: string;
   force: boolean;
