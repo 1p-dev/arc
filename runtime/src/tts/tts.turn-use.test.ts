@@ -29,46 +29,13 @@ vi.mock("../agents/model-auth.js", () => ({
 }));
 
 const seam = vi.hoisted(() => ({
-  /** Providers whose every account has "Other people's use" off. */
   othersOff: new Set<string>(),
-  /** Providers not connected at all. */
   notConnected: new Set<string>(),
-  /** The turn each key request was judged by, in order. */
   judged: [] as Array<{ provider: string; outside: boolean }>,
 }));
-vi.mock("../agents/providers/provider-access.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../agents/providers/provider-access.js")>();
-  const { effectiveTurnUseContext } = await import("../agents/turn-use-scope.js");
-  const answer = (params: { provider: string; turnContext?: import("../agents/turn-use-scope.js").TurnContextInput }) => {
-    const id = params.provider.trim().toLowerCase();
-    const outside = effectiveTurnUseContext(params.turnContext).outside;
-    seam.judged.push({ provider: id, outside });
-    if (seam.notConnected.has(id)) {
-      return { ok: false as const, provider: id, reason: "not-connected" as const };
-    }
-    if (outside && seam.othersOff.has(id)) {
-      return {
-        ok: false as const,
-        provider: id,
-        reason: "not-for-others" as const,
-        profileId: `${id}:main`,
-        refusal: "not_for_others" as const,
-        message: `${id} (main) is not used for other people's work. Turn it on in its account window.`,
-      };
-    }
-    return { ok: true as const, provider: id, profileId: `${id}:main` };
-  };
-  return {
-    ...actual,
-    providerAccessStatus: answer,
-    resolveProviderAccess: async (params: Parameters<typeof answer>[0]) => {
-      const status = answer(params);
-      return status.ok
-        ? { ...status, apiKey: `${status.provider}-connection-key` } // secret-scan-ok: inert fixture
-        : status;
-    },
-  };
-});
+vi.mock("../agents/providers/provider-access.js", async (importOriginal) =>
+  (await import("../test-utils/provider-access-fake.js")).turnAwareProviderAccessModule(await importOriginal(), seam),
+);
 
 const agentVoices = vi.hoisted(() => ({
   byAgent: {} as Record<string, import("../voice/config.js").AgentVoiceConfig | null>,

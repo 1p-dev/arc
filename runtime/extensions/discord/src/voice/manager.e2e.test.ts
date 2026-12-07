@@ -9,6 +9,7 @@ const {
   resolveAgentRouteMock,
   agentCommandMock,
   transcribeAudioFileMock,
+  textToSpeechMock,
 } = vi.hoisted(() => {
   type EventHandler = (...args: unknown[]) => unknown;
   type MockConnection = {
@@ -66,8 +67,14 @@ const {
     resolveAgentRouteMock: vi.fn(() => ({ agentId: "agent-1", sessionKey: "discord:g1:c1" })),
     agentCommandMock: vi.fn(async (_opts?: unknown, _runtime?: unknown) => ({ payloads: [] })),
     transcribeAudioFileMock: vi.fn(async () => ({ text: "hello from voice" })),
+    textToSpeechMock: vi.fn(async (_params?: unknown) => ({ success: false, error: "not spoken in this test" })),
   };
 });
+
+vi.mock("player-one/plugin-sdk/speech-runtime", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("player-one/plugin-sdk/speech-runtime")>()),
+  textToSpeech: textToSpeechMock,
+}));
 
 vi.mock("./sdk-runtime.js", () => ({
   loadDiscordVoiceSdk: () => ({
@@ -327,6 +334,34 @@ describe("DiscordVoiceManager", () => {
 
     const commandArgs = agentCommandMock.mock.calls.at(-1)?.[0] as { senderIsOwner?: boolean } | undefined;
     expect(commandArgs?.senderIsOwner).toBe(false);
+  });
+
+  // T-1207: the reply is spoken by the turn the run read (`onTurnUseContext`), never a second read: an outside turn's
+  // voice account off for other people never speaks it, and an inside one is served as before.
+  it.each([
+    ["inside", { outside: false, unattended: false }],
+    ["outside", { outside: true, unattended: false }],
+  ])("speaks the reply by the turn the run read (%s)", async (_label, turn) => {
+    textToSpeechMock.mockClear();
+    agentCommandMock.mockImplementation(async (opts?: unknown) => {
+      (opts as { onTurnUseContext?: (context: unknown) => void }).onTurnUseContext?.(turn);
+      return { payloads: [{ text: "a reply to speak" }] };
+    });
+    const manager = createManager({ allowFrom: ["discord:u-owner"] });
+    await processVoiceSegment(manager, "u-owner");
+
+    expect(textToSpeechMock).toHaveBeenCalledTimes(1);
+    expect((textToSpeechMock.mock.calls[0]?.[0] as { turnContext?: unknown }).turnContext).toEqual(turn);
+  });
+
+  it("speaks a reply whose run never read its turn as an unknown turn (no context: outside at the seam)", async () => {
+    textToSpeechMock.mockClear();
+    agentCommandMock.mockResolvedValue({ payloads: [{ text: "a reply to speak" }] });
+    const manager = createManager({ allowFrom: ["discord:u-owner"] });
+    await processVoiceSegment(manager, "u-owner");
+
+    expect(textToSpeechMock).toHaveBeenCalledTimes(1);
+    expect((textToSpeechMock.mock.calls[0]?.[0] as { turnContext?: unknown }).turnContext).toBeUndefined();
   });
 
   it("reuses speaker context cache for repeated segments from the same speaker", async () => {
