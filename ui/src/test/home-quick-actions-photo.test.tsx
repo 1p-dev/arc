@@ -295,7 +295,7 @@ describe("mobile landing quick-action placement", () => {
     expect(row).toHaveClass("pb-2");
     // All three targets travel with it.
     expect(screen.getByRole("button", { name: "Take a photo" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Record a voice message" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Dictate a message" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start voice call" })).toBeInTheDocument();
   });
 

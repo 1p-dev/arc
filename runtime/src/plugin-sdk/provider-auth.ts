@@ -39,6 +39,8 @@ export {
   upsertOAuthAccountProfileVaultBacked,
 } from "../agents/auth-profiles/profiles.js";
 export { evaluateStoredCredentialEligibility } from "../agents/auth-profiles/credential-state.js";
+// Use in Arc (T-1206): whether Arc may use an account at all, yes or no; never the store or its use maps.
+export { accountUsableInArc } from "../agents/auth-profiles/account-use-refusal.js";
 export {
   writeOAuthDiagnosticEvent,
   type OAuthDiagnosticEventName,

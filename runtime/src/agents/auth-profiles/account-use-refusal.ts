@@ -85,13 +85,28 @@ export function accountUseProviderFacts(
  * One switch other than agent use on one account as the store holds it, or undefined for an account that carries no
  * such switch (or is not there): a sign-in held on a computer has no "Use in Arc".
  */
+/**
+ * Whether this account is a router connection: the account a router copy's `via.connectionProfileId` names. It carries
+ * no use switch (T-1206, the lead's call): Arc's calls go out on its copies, each with its own switch, so a switch on the
+ * connection would say "off" while its copies kept serving. Switch its accounts instead.
+ */
+export function isRouterConnectionAccount(store: AccountUseStore, profileId: string): boolean {
+  return Object.values(store.profiles).some(
+    (credential) => isVirtualAccountCredential(credential) && credential.via.connectionProfileId === profileId,
+  );
+}
+
+/** The plain reason a router connection gives when asked to set a switch. */
+export const ROUTER_CONNECTION_NO_SWITCH = "a router connection has no Use in Arc switch; switch its accounts";
+
 export function accountUseOfSwitch(
   store: AccountUseStore,
   profileId: string,
   kind: Exclude<AccountUseSwitch, "agents">,
 ): AccountUseState | undefined {
   const entry = store.profiles[profileId];
-  if (!entry || entry.type === "machine") {
+  // A sign-in held on a computer, and a router connection, carry no such switch: a stored setting on one is ignored.
+  if (!entry || entry.type === "machine" || isRouterConnectionAccount(store, profileId)) {
     return undefined;
   }
   const setting = store[ACCOUNT_USE_STORE_KEYS[kind]]?.[profileId];
@@ -137,6 +152,14 @@ export function accountUseRefusal(
     return "not_for_others";
   }
   return undefined;
+}
+
+/**
+ * Whether these accounts (a provider's, say) are there and every one of them is off in Arc: then nothing may be tried
+ * and no key resolved for them, and the refusal is `not_used_in_arc` (T-1206, Roll 84 review gap 2).
+ */
+export function everyAccountOffInArc(store: AccountUseStore | undefined, profileIds: readonly string[]): boolean {
+  return profileIds.length > 0 && profileIds.every((id) => accountUseRefusal(store, id) === "not_used_in_arc");
 }
 
 /** The account as a refusal names it ("<provider> (<name>) · via <router>"), never its id alone. */
