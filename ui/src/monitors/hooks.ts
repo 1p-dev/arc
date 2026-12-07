@@ -19,6 +19,7 @@ import {
 import type { AccountKind } from "../lib/accountKind";
 import type { AccountUsesView } from "../lib/accountUse";
 import type { ModelAvailabilityInfo, ModelAvailabilityVerdict } from "../lib/modelAvailability";
+import type { ModelServedByInfo, ModelServingRefusalInfo } from "../lib/modelServedBy";
 import type { ModelNotRoutable } from "../lib/notRoutable";
 
 // ---------------------------------------------------------------------------
@@ -686,6 +687,10 @@ export interface ModelChoice {
   verdict?: ModelAvailabilityVerdict;
   /** True when the model is switched off for chat (folds under "Switched off"). */
   off?: boolean;
+  /** Which account will answer this model in this chat, from the #1049 order and partition (T-1207). */
+  servedBy?: ModelServedByInfo;
+  /** Refusal when the placed account cannot serve and only kept-out accounts remain (T-1207). */
+  servingRefusal?: ModelServingRefusalInfo;
   /** Optional human summary of what decided this row's eligibility/routing. */
   decidedBy?: string;
   /** Option A effort-to-id dispatch map when effort-suffixed variants fold into this row. */

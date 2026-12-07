@@ -452,7 +452,9 @@ export function ModelPickerPanel({
     );
   const onBarChoose = (kind: PickerChoice["kind"]) => {
     if (kind === "model") {
-      const firstLive = shownFamily ? splitSwitchedOff(shownFamily.models).live[0] : undefined;
+      const firstLive = shownFamily
+        ? splitSwitchedOff(shownFamily.models).live.find((m) => !m.servingRefusal)
+        : undefined;
       const ref =
         highlight.lastModel ??
         (current.kind === "model" ? current.ref : null) ??

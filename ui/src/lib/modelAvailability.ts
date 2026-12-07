@@ -27,6 +27,7 @@
  */
 
 import type { BillingPhrase } from "@/lib/billingPhrase";
+import { SERVING_REFUSAL_CHIP, type ModelServingRefusalInfo } from "@/lib/modelServedBy";
 import { splitTrailingThinkingLevel } from "@/lib/chainEntry";
 import { splitEntryProfile } from "@/lib/providerAccountKind";
 
@@ -466,6 +467,7 @@ export function modelAvailabilityPresentation(
     off?: boolean;
     verdict?: ModelAvailabilityVerdict;
     availability?: ModelAvailabilityInfo;
+    servingRefusal?: ModelServingRefusalInfo;
   },
   now: number,
 ): AvailabilityPresentation | null {
@@ -511,6 +513,16 @@ export function modelAvailabilityPresentation(
         unusable: !verdict.pickable,
       };
     }
+    if (model.servingRefusal) {
+      return {
+        chip: {
+          text: SERVING_REFUSAL_CHIP,
+          tone: "intent",
+          title: model.servingRefusal.message,
+        },
+        unusable: true,
+      };
+    }
     if (COOLING_VERDICT_REASONS.has(verdict.reason)) {
       const retryAt = verdict.retryAt;
       if (typeof retryAt === "number" && retryAt <= now) return null;
@@ -547,6 +559,16 @@ export function modelAvailabilityPresentation(
       };
     }
     return null;
+  }
+  if (model.servingRefusal) {
+    return {
+      chip: {
+        text: SERVING_REFUSAL_CHIP,
+        tone: "intent",
+        title: model.servingRefusal.message,
+      },
+      unusable: true,
+    };
   }
   const legacy = availabilityPresentation(model.availability, now);
   if (legacy) return legacy;

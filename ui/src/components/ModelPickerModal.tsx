@@ -11,15 +11,17 @@ import { accountKindFor, sharedAccountKind } from "@/lib/providerAccountKind";
 import { ModelCapabilityBadges } from "@/components/ModelCapabilityBadges";
 import { ModelInfoModal } from "@/components/ModelInfoModal";
 import { ProviderLogo } from "@/components/ProviderLogo";
-import { notRoutablePresentation } from "@/lib/notRoutable";
+import { modelNotRoutablePresentation } from "@/lib/notRoutable";
+import { modelServedByPresentation } from "@/lib/modelServedBy";
 import { modelUpstreamTag } from "@/lib/modelUpstream";
 import { useProviderAccounts } from "@/gateway/jobsApi";
 import { allAccountsOperatorDisabled } from "@/gateway/providerAccounts";
 import {
-  availabilityPresentation,
   availabilityToneClasses,
   isModelNotUsedInArc,
-  nearestAvailabilityDeadline,
+  isModelSwitchedOff,
+  modelAvailabilityPresentation,
+  nearestModelAvailabilityDeadline,
   UNAVAILABLE_CONFIG_ROW_CLASSES,
 } from "@/lib/modelAvailability";
 
@@ -258,10 +260,7 @@ export function ModelPickerModal({
   const { data: providerAccounts } = useProviderAccounts();
   const [, setAvailabilityTick] = useState(0);
   useEffect(() => {
-    const deadline = nearestAvailabilityDeadline(
-      models.map((m) => m.availability),
-      Date.now(),
-    );
+    const deadline = nearestModelAvailabilityDeadline(models, Date.now());
     if (deadline === null) return;
     const timer = window.setTimeout(
       () => setAvailabilityTick((t) => t + 1),
@@ -284,7 +283,13 @@ export function ModelPickerModal({
 
   const matchesCapabilityFilters = (m: ModelChoice): boolean => {
     for (const key of capabilityFilters) {
-      if (key === "subscription" && !isSubscriptionServed(providerRow(providerMetaMap, m.provider))) return false;
+      if (key === "subscription") {
+        const servedBilling = m.servedBy?.billing;
+        const isSub = servedBilling
+          ? servedBilling === "in_your_plan" || servedBilling === "plan_can_cost_extra"
+          : isSubscriptionServed(providerRow(providerMetaMap, m.provider));
+        if (!isSub) return false;
+      }
       if (key === "agentic" && m.capabilities?.agentic !== "native") return false;
       if (key === "coding" && m.capabilities?.coding !== "native") return false;
       if (key === "vision" && m.capabilities?.vision !== "native" && !(m.input ?? []).includes("image")) return false;
@@ -364,6 +369,7 @@ export function ModelPickerModal({
           m.name.toLowerCase().includes(q) ||
           m.id.toLowerCase().includes(q) ||
           m.provider.toLowerCase().includes(q) ||
+          Boolean(m.servedBy?.label?.toLowerCase().includes(q)) ||
           resolveProviderFamily(m.provider).label.toLowerCase().includes(q),
       );
     }
@@ -689,24 +695,30 @@ export function ModelPickerModal({
                   // "+" column is disabled -- row click (info) still works.
                   const notChat = m.capabilities?.chat === "unsupported";
                   const accountKind = accountKindFor(providerRow(providerMetaMap, m.provider));
+                  const served = modelServedByPresentation(m);
+                  const cardAccountKind =
+                    served?.kind === "served"
+                      ? served.billing === "pay_per_use"
+                        ? "api"
+                        : served.billing === "in_your_plan" || served.billing === "plan_can_cost_extra"
+                          ? "subscription"
+                          : served.billing === "included"
+                            ? "included"
+                            : accountKind
+                      : accountKind;
                   const meta = m;
-                  // Ruling 23: this picker NAMES an off state but never
-                  // enforces it. It configures routing chains and admin
-                  // choices, where picking a model whose accounts are
-                  // currently off is legitimate (turning them back on, or
-                  // configuring ahead of time) -- so `unusable` is
-                  // deliberately not consulted here. The chat composer
-                  // picker, which starts a run right now, is the surface
-                  // that blocks.
-                  const avail = availabilityPresentation(m.availability, Date.now());
-                  // Something is standing in the way NOW (off, ignored or
-                  // cooling). The provider intent-off flag alone does not
-                  // count -- that model still serves, and greying it would
-                  // claim otherwise.
+                  // Ruling 23: this picker NAMES an off or refused state
+                  // without blocking admin chain configuration, where picking
+                  // a model whose accounts are currently off is legitimate
+                  // (turning them back on, or configuring ahead of time).
+                  const avail = modelAvailabilityPresentation(m, Date.now());
+                  const switchedOff = isModelSwitchedOff(m);
+                  // Something is standing in the way NOW (off, ignored,
+                  // refused or cooling).
                   const unavailable = !!avail?.chip;
                   // Marked, never blocked: a model kept out of automatic
                   // use still serves when it is picked here.
-                  const notRoutable = notRoutablePresentation(m.notRoutable);
+                  const notRoutable = modelNotRoutablePresentation(m);
                   return (
                     <div
                       key={m.id}
@@ -828,7 +840,7 @@ export function ModelPickerModal({
                               )}
                               <ModelCapabilityBadges
                                 capabilities={m.capabilities}
-                                accountKind={accountKind}
+                                accountKind={served?.kind === "refused" ? undefined : cardAccountKind}
                                 onBadgeClick={() => setInfoModel(m)}
                               />
                             </div>
@@ -857,6 +869,32 @@ export function ModelPickerModal({
                                 </span>
                               )}
                             </div>
+                            {served?.kind === "served" && (
+                              <div data-served-by className="flex items-center gap-1.5 flex-wrap mt-1.5">
+                                <span data-served-by-label className="text-[11px] text-muted-foreground truncate">
+                                  Account: <span className="font-medium text-foreground/80">{served.label}</span>
+                                </span>
+                                {served.payPerUseTag && (
+                                  <span
+                                    data-served-by-billing
+                                    title="This account bills per use."
+                                    className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md shrink-0 bg-[#fdf3e2] text-[hsl(var(--tone-warning-fg))] dark:bg-[#3a2f1c] dark:text-[#f0b45a]"
+                                  >
+                                    {served.payPerUseTag}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                            {served?.kind === "refused" && (
+                              <p data-serving-refusal className="mt-1.5 text-[11px] leading-[1.4] text-muted-foreground">
+                                {served.message}
+                              </p>
+                            )}
+                            {!served && switchedOff && m.verdict?.explanation && (
+                              <p data-switched-off-reason className="mt-1.5 text-[11px] leading-[1.4] text-muted-foreground">
+                                {m.verdict.explanation}
+                              </p>
+                            )}
                           </div>
                         </div>
                       </button>

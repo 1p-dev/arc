@@ -218,6 +218,16 @@ export function ModelRow({
             </span>
           )}
         </span>
+        {facts.servedBy && !facts.switchedOffReason && (
+          <span
+            data-served-by
+            className={cn("flex flex-wrap items-center gap-1.5 text-muted-foreground", TEXT_11)}
+          >
+            <span data-served-by-label className="truncate">
+              Account: <span className="font-medium text-foreground/80">{facts.servedBy.label}</span>
+            </span>
+          </span>
+        )}
         {facts.switchedOffReason && (
           <span
             data-switched-off-reason
@@ -226,7 +236,17 @@ export function ModelRow({
             {facts.switchedOffReason}
           </span>
         )}
-        {model.tagline && !facts.switchedOffReason && <span className={MODEL_DESCRIPTION}>{model.tagline}</span>}
+        {facts.servingRefusal && !facts.switchedOffReason && (
+          <span
+            data-serving-refusal
+            className="text-xs leading-[1.4] text-muted-foreground"
+          >
+            {facts.servingRefusal}
+          </span>
+        )}
+        {model.tagline && !facts.switchedOffReason && !facts.servingRefusal && (
+          <span className={MODEL_DESCRIPTION}>{model.tagline}</span>
+        )}
       </button>
       <button
         type="button"
