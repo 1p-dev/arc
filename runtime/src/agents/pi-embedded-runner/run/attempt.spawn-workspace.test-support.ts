@@ -27,9 +27,7 @@ const hoisted = vi.hoisted(() => {
   const subscribeEmbeddedPiSessionMock = vi.fn();
   const acquireSessionWriteLockMock = vi.fn();
   const repairSessionFileIfNeededMock = vi.fn<(params: unknown) => Promise<void>>(async () => {});
-  const refreshAndPersistSessionFileRepairWatermarkMock = vi.fn<(sessionFile: string) => Promise<void>>(
-    async () => {},
-  );
+  const refreshAndPersistSessionFileRepairWatermarkMock = vi.fn<(sessionFile: string) => Promise<void>>(async () => {});
   const resolveBootstrapContextForRunMock = vi.fn<() => Promise<BootstrapContext>>(async () => ({
     bootstrapFiles: [],
     contextFiles: [],
