@@ -51,6 +51,7 @@ import {
 import { probeProviderConnection } from "../../agents/providers/probe.js";
 import { assertNoCredentialFields, ProviderWriteSchema } from "../../agents/providers/schema.js";
 import { fixedOriginUrlKey } from "../../agents/providers/sign-in-destination.js";
+import { providerListsModelsPerKey } from "../../agents/providers/router-discovery.js";
 import {
   deleteProvider,
   getProvider,
@@ -1643,7 +1644,8 @@ export const providersHandlers: GatewayRequestHandlers = {
         forgetProviderDiscovery(parsed.value.id);
       }
       pruneDiscoveredRowsToLiveRouters();
-      if (discovery) {
+      // A per-key router is listed whatever its stored flag: fetch the new account's own list now.
+      if (discovery || providerListsModelsPerKey({ id: parsed.value.id, type: parsed.value.type })) {
         // A connect writes the credential, which is exactly the event a refused
         // key was backed off waiting for. Clear the back-off so the new key is
         // tried at once instead of on the old ladder.

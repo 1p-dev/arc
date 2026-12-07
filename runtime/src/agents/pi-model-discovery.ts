@@ -33,12 +33,13 @@ import {
 import {
   getDiscoveredModels,
   getDiscoveredRawModels,
+  isDiscoverableProvider,
   maybeRefreshProviderDiscovery,
 } from "./providers/discovery-cache.js";
 import { stripEffortFromModelName } from "./providers/effort-variant-folding.js";
 import { isGitHubCopilotProvider } from "./providers/github-copilot-api.js";
 import { copilotServedModels } from "./providers/github-copilot-models.js";
-import { isCuratedKnownProvider, KNOWN_PROVIDERS } from "./providers/known-providers.js";
+import { KNOWN_PROVIDERS } from "./providers/known-providers.js";
 import { getCachedRouterCapabilities } from "./providers/router-capabilities.js";
 import {
   filterSameOriginWireBaseUrls,
@@ -612,15 +613,14 @@ function registerEachDiscoveredProvider(
   recorded: Set<string>,
 ): void {
   for (const rec of providers) {
-    if (!rec.discovery || !rec.enabled || !rec.baseUrl) {
-      continue;
-    }
     // A curated built-in's models are its catalogue rows, registered above by
     // registerCuratedProviders. This runs after it and would REPLACE them with
     // whatever the live /models returns, so a store record connected with
     // discovery on before the provider was curated is skipped here, whatever
-    // its stored flag says.
-    if (isCuratedKnownProvider(rec.id)) {
+    // its stored flag says. A per-key router is the one exception
+    // (`isDiscoverableProvider`): its live list replaces its catalogue rows once
+    // an account has one, which is the point.
+    if (!isDiscoverableProvider(rec)) {
       continue;
     }
     const discovered = getDiscoveredModels(rec.id);

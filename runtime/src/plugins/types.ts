@@ -1637,6 +1637,11 @@ export type ProviderPlugin = {
    */
   describeUpstreams?: (ctx: ProviderDescribeUpstreamsContext) => RouterUpstream[] | null | undefined;
   /**
+   * The router answers `/v1/models` per client key, so core discovers once per account with that account's own key
+   * and routes a model only to the accounts whose list carries it (`ProviderRouterCapabilities.perKeyModels`).
+   */
+  perKeyModels?: true;
+  /**
    * Reads what a router's management API reports about the accounts behind it (plan-v2 B-2), with the management key
    * core resolved from the router panel's link. Called only on the bundled plugin that owns the provider's
    * `"router-management"` usage, never through an operator attachment. Return the answers raw: core strips them

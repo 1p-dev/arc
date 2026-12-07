@@ -23,6 +23,7 @@ import { dedupeProfileIds, listProfilesForProvider } from "./profiles.js";
 import { type AccountUse, partitionRoutableProfiles } from "./routability.js";
 import type { AuthProfileStore } from "./types.js";
 import { clearExpiredCooldowns, isProfileInCooldown, resolveProfileUnusableUntil } from "./usage.js";
+import { accountListsModel } from "../providers/router-account-lists.js";
 import { isVirtualAccountCredential, virtualAccountServesModel } from "./virtual-account-fields.js";
 
 export type AuthProfileEligibilityReasonCode =
@@ -188,8 +189,12 @@ function resolveProfileModelUnusableUntil(
   return candidates.length > 0 ? Math.max(...candidates) : undefined;
 }
 
+/**
+ * Whether an account can serve `modelId`: a router's synced account by what it serves, and an account of a per-key
+ * router by its own last good list (`router-account-lists.ts`); an account with no list lets the model through.
+ */
 function virtualProfileServesModel(store: AuthProfileStore, profileId: string, modelId: string | undefined): boolean {
-  return virtualAccountServesModel(store.profiles?.[profileId], modelId);
+  return virtualAccountServesModel(store.profiles?.[profileId], modelId) && accountListsModel(profileId, modelId) !== false;
 }
 
 export function resolveAuthProfileOrder(params: AuthProfileOrderParams): string[] {
