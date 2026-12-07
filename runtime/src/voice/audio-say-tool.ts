@@ -63,7 +63,8 @@ import {
 import { classifyElevenLabsFailure, type ElevenLabsFailure, readElevenLabsFailure } from "./elevenlabs-api.js";
 import {
   type AudioSayProvider,
-  audioSayConnectionRefusal,
+  AUDIO_SAY_TURN_REFUSAL_CODE,
+  audioSayConnectionRefusalCode,
   audioSayVoiceModel,
   resolveAudioSay,
 } from "./resolver/audio-say.js";
@@ -527,13 +528,14 @@ export function createAudioSayTool(
           baseUrl = connection.baseUrl;
         } catch (error) {
           if (error instanceof VoiceConnectionError) {
-            const refusal = audioSayConnectionRefusal(error.reason, error.message);
-            if (refusal.forTurn) {
-              // The answer names no account (the reader may be the outsider); the operator's log does.
-              log.info(`audio_say refused for the turn: ${error.message}`);
-              return refuse(refusal.code, refusal.message, undefined, "its account is not used for this turn");
+            const code = audioSayConnectionRefusalCode(error.reason);
+            if (code === AUDIO_SAY_TURN_REFUSAL_CODE) {
+              // The seam's sentence is worded for the turn (an outsider gets the reason only); the log names the
+              // provider for the operator.
+              log.info(`audio_say refused for the turn: ${provider}: ${error.reason}`);
+              return refuse(code, error.message, undefined, "its account is not used for this turn");
             }
-            return refuse(refusal.code, refusal.message, { provider, reason: error.reason }, "its connection cannot serve");
+            return refuse(code, error.message, { provider, reason: error.reason }, "its connection cannot serve");
           }
           return refuse("connection_failed", (error as Error).message, undefined, "its connection failed");
         }
