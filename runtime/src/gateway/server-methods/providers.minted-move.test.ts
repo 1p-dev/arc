@@ -45,6 +45,8 @@ vi.mock("../../vault/provider-credentials.js", () => ({
 }));
 vi.mock("../../agents/providers/connect-checks.js", () => ({
   credentialCheckFailure: () => undefined,
+  managedAccountsConnectionProblem: () => undefined,
+  managedRowEditProblem: () => undefined,
   providerConnectionProblem: () => undefined,
   providerCredentialCheck: () => undefined,
 }));
