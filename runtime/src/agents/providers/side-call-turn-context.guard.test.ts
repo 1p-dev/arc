@@ -345,6 +345,10 @@ const WIDENERS: Record<string, string> = {
     "proxyRequestTurnUseContext: a request on Arc's endpoint, by its key's own seat session or owner switch",
   "src/gateway/server-methods/voice-dictation.ts":
     "proxyRequestTurnUseContext: a harness key's voice RPC, by the server-resolved key's seat session (resolveHarnessCaller)",
+  "src/agents/pi-embedded-runner/compact.ts":
+    "runInTurnUseScope inside its lane task: the compaction's turn (its caller's, its held run's, else the caller's scope)",
+  "src/gateway/server-methods/chat-compact.ts":
+    "an inside context for the operator's own Compact now, gated on owner authority (isOperatorCompactClient), else unknown",
   "src/mcp-server/tools/session-agent-tools.ts":
     "sessionTurnUseContext: the MCP door's tools, by the credential-bound actor's own session, never the request's",
 };

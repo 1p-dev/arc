@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { runInTurnUseScope } from "./turn-use-scope.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { AuthProfileStore, VirtualAccountCredential } from "./auth-profiles/types.js";
 
@@ -387,13 +388,20 @@ describe.each(ALL_OFF)("every account of a provider off in Arc: $name", (c) => {
     const store = c.store();
     rotationTesting.setDepsForTest({ loadAuthProfileStoreForRuntime: () => store });
     const attempt = vi.fn(async () => "sent");
-    const refused = await runWithAuthProfileRotation({
-      model: ANTHROPIC_MODEL as never,
-      fallback: { apiKey: "test-fallback-binding-key" }, // secret-scan-ok: the caller's own binding, never used
-      attempt,
-    }).catch((err: unknown) => err);
+    const rotate = () =>
+      runWithAuthProfileRotation({
+        model: ANTHROPIC_MODEL as never,
+        fallback: { apiKey: "test-fallback-binding-key" }, // secret-scan-ok: the caller's own binding, never used
+        attempt,
+      }).catch((err: unknown) => err);
+    // The operator's own run (the compaction runs in its scope): the refusal names the account (T-1207).
+    const refused = await runInTurnUseScope({ outside: false, unattended: false }, rotate);
     expect(refused).toMatchObject({ reason: "no_usable_account", code: "not_used_in_arc", provider: "anthropic" });
     expect(String((refused as Error).message)).toMatch(/is not used in Arc/u);
+    // No turn at all (unknown, judged outside): refused the same, told the reason only.
+    const unknown = await rotate();
+    expect(unknown).toMatchObject({ reason: "no_usable_account", code: "not_used_in_arc" });
+    expect(String((unknown as Error).message)).toBe("This isn't available.");
     expect(attempt).not.toHaveBeenCalled();
     expect(keysHandedOut()).toEqual([]);
   });
