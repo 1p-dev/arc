@@ -7,8 +7,8 @@
 
 import { writeAudit } from "./audit.js";
 import { hasBackgroundWork } from "./import-background.js";
-import { forgetImportUnlock } from "./import-unlock.js";
 import { discardImportStaging } from "./import-staging.js";
+import { forgetImportUnlock } from "./import-unlock.js";
 import { endPullOfCancelledImport, isPullFeedingImport } from "./move/readers.js";
 import { getImport, updateImportStatus } from "./registry.js";
 import { unreleasedHold } from "./restore-state.js";
@@ -40,7 +40,11 @@ export async function discardImport(params: {
     return { ok: false, refusal: "import_busy", message: "the restore is being applied; wait for it to finish" };
   }
   if (params.onlyWhenIdle && (rec.status === "previewing" || hasBackgroundWork(importId))) {
-    return { ok: false, refusal: "import_busy", message: "the import is being checked or applied; wait for it to finish" };
+    return {
+      ok: false,
+      refusal: "import_busy",
+      message: "the import is being checked or applied; wait for it to finish",
+    };
   }
   if (params.onlyWhenIdle && isPullFeedingImport(importId)) {
     return { ok: false, refusal: "pull_running", message: "a pull is still bringing this import's parts" };
