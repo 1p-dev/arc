@@ -64,6 +64,7 @@ export { requireApiKey, resolveApiKeyForProvider } from "../agents/model-auth.js
 // from its connection only, or a reason (plan one-provider-connection).
 export {
   PROVIDER_ACCESS_REASONS,
+  accountUseRefusalOfReason,
   providerAccessStatus,
   providerEndpoint,
   resolveProviderAccess,
