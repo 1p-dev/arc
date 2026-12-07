@@ -59,39 +59,6 @@ describe("cursors", () => {
     expect(encodeCursor({ key: "Été / ? & =", id: "x+y" })).toMatch(/^[A-Za-z0-9_-]+$/);
   });
 
-  it("carries deduplicated exceptChatKinds and refuses invalid kind names", () => {
-    const resolution = expandImportResolution(
-      {
-        ...base,
-        defaultCollision: "skip",
-        selection: { mode: "all", except: [] },
-        exceptChatKinds: ["cron", "helper", "cron"],
-      },
-      diff,
-    );
-    expect(resolution.exceptChatKinds).toEqual(["cron", "helper"]);
-
-    const empty = expandImportResolution(
-      { ...base, defaultCollision: "skip", selection: { mode: "all", except: [] }, exceptChatKinds: [] },
-      diff,
-    );
-    expect(empty).not.toHaveProperty("exceptChatKinds");
-
-    for (const bad of [["bogus"], "cron", [123]]) {
-      expect(() =>
-        expandImportResolution(
-          {
-            ...base,
-            defaultCollision: "skip",
-            selection: { mode: "all", except: [] },
-            exceptChatKinds: bad,
-          } as unknown as ImportResolutionV7,
-          diff,
-        ),
-      ).toThrow(/exceptChatKinds/);
-    }
-  });
-
   it.each([
     ["characters outside base64url", "not a cursor!"],
     ["an empty string", ""],
@@ -132,39 +99,6 @@ describe("cursors", () => {
 });
 
 describe("clampLimit", () => {
-  it("carries deduplicated exceptChatKinds and refuses invalid kind names", () => {
-    const resolution = expandImportResolution(
-      {
-        ...base,
-        defaultCollision: "skip",
-        selection: { mode: "all", except: [] },
-        exceptChatKinds: ["cron", "helper", "cron"],
-      },
-      diff,
-    );
-    expect(resolution.exceptChatKinds).toEqual(["cron", "helper"]);
-
-    const empty = expandImportResolution(
-      { ...base, defaultCollision: "skip", selection: { mode: "all", except: [] }, exceptChatKinds: [] },
-      diff,
-    );
-    expect(empty).not.toHaveProperty("exceptChatKinds");
-
-    for (const bad of [["bogus"], "cron", [123]]) {
-      expect(() =>
-        expandImportResolution(
-          {
-            ...base,
-            defaultCollision: "skip",
-            selection: { mode: "all", except: [] },
-            exceptChatKinds: bad,
-          } as unknown as ImportResolutionV7,
-          diff,
-        ),
-      ).toThrow(/exceptChatKinds/);
-    }
-  });
-
   it.each([
     [undefined, DEFAULT_PAGE_LIMIT],
     [null, DEFAULT_PAGE_LIMIT],

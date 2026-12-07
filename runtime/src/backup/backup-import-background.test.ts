@@ -1336,7 +1336,7 @@ describe("leaving out chats by kind", () => {
 
   it("fills chatKind on preview diff rows and exposes chatKindCounts and excludeChatKinds filtering", async () => {
     const id = await previewed({ withInstance: false, chats: CHATS });
-    const status = buildImportStatusResponse(getImport(id)!);
+    const status = await buildImportStatusResponse(getImport(id)!);
     expect(status.preview?.chatKindCounts).toEqual({ cron: 2, helper: 4, user: 1 });
 
     const handlers = new Map<string, (ctx: Record<string, unknown>) => Promise<void>>();
