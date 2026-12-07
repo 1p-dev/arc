@@ -1760,10 +1760,16 @@ export interface BackupStatusToolOutput {
     phase: ImportPhase;
     /** Upload or pull. */
     source: ImportSource;
-    /** True for a full restore. */
+    /** True when the backup carries this instance's own settings (the `instance` part): a full backup. */
     fullRestore: boolean;
     /** Blockers from the preview. */
     blockers: PreviewBlocker[];
+    /**
+     * True for a previewed import whose every blocker stops only the `instance`
+     * part (an instance in use, say): a merge of everything else still works,
+     * and an agent's import_plan makes one.
+     */
+    mergeStillPossible: boolean;
     /** Pull state for an import that is a pull, so "waiting for parts" and "claiming" are visible; null for a dropped backup. */
     pullState: PullState | null;
     /** Pull refusal, when a pull stopped. */
