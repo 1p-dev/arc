@@ -172,9 +172,9 @@ export type RouteDroppedModel = {
      * removed (router sync, account removal). Checked before the catalogue, never recorded as unavailable (T-1206). */
     | "account_removed"
     /** Off in Arc, switched off in its account window (Use in Arc, T-1206): every account that could serve the model
-     * is off, so it serves nothing, picked or not; or the entry names such an account by `@profile`, and stays in the
+     * is off, so it serves nothing, picked or not. Or the entry names such an account by `@profile`, and stays in the
      * rule, so turning the account back on restores it as written. Never worded as `account_not_routable`, whose
-     * accounts still serve when picked. */
+     * accounts still serve when picked. No semicolon here: dropped-reason-mirror.test.ts reads the union up to one. */
     | "not_used_in_arc";
   /** This was the chain's requested primary, so dropping it changed the model used. */
   wasPrimary?: true;
