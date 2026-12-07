@@ -55,6 +55,10 @@ const KINDLESS_CALLS: Record<string, { count: number; why: string }> = {
     count: 1,
     why: "hasAvailableAuthForProvider: whether any key resolves at all; hands no key to a call",
   },
+  "src/gateway/harness-pool/standing.ts": {
+    count: 1,
+    why: "a pool the operator listed: its accounts are named one by one, each its own pick, the same as model@profile",
+  },
   "src/agents/providers/provider-access.ts": {
     count: 1,
     why: "accountFromStore's selector: its kind is judged by keptOutOfKind and onlyWhenPickedRefusal beside it",
@@ -92,6 +96,7 @@ describe("only when you pick it is never a fallback: every account order asks th
     expect(named.toSorted()).toEqual([...Object.keys(CHOOSES), ...Object.keys(READS_ONLY)].toSorted());
   });
 
+  // The literal `routableFor` only: a call that names `listed` alone on one branch has no kind there (review, M3/MB/MC).
   it("every call in a path that chooses an account names its kind, or is named here with why", () => {
     const kindless: Record<string, number> = {};
     for (const file of Object.keys(CHOOSES)) {
@@ -109,7 +114,7 @@ describe("only when you pick it is never a fallback: every account order asks th
           end += 1;
         }
         const args = text.slice(start + match[0].length, end);
-        if (match[1] !== "partitionRoutableProfiles" && !/routableFor|\blisted\b/.test(args)) {
+        if (match[1] !== "partitionRoutableProfiles" && !/routableFor/.test(args)) {
           kindless[file] = (kindless[file] ?? 0) + 1;
         }
       }
