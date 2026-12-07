@@ -43,7 +43,9 @@ const elevenOnlyOff = () =>
   );
 
 describe("live voice accounts and Other people's use, on the real seam (T-1207)", () => {
-  it("refuses a call from outside on the account that is off for others, naming the account and the switch", async () => {
+  // The caller may be the outsider, so the sentence gives the reason only (T-1207 Done Gate); `profileId` names the
+  // account for the operator's log.
+  it("refuses a call from outside on the account that is off for others, with the reason only", async () => {
     const call = resolveVoiceCallConnections(
       {
         sttProvider: "openai",
@@ -55,7 +57,8 @@ describe("live voice accounts and Other people's use, on the real seam (T-1207)"
       elevenOnlyOff(),
     );
     await expect(call).rejects.toMatchObject({ provider: "elevenlabs", reason: "not-for-others" });
-    await expect(call).rejects.toThrow(/not used for other people's work/);
+    await expect(call).rejects.toThrow("This isn't used for other people's chats.");
+    await expect(call).rejects.toThrow(/^(?![\s\S]*(elevenlabs|turn it on))/i);
   });
 
   it("serves the operator's own call on the same account", async () => {

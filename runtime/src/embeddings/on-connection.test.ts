@@ -178,13 +178,13 @@ describe("embeddings on the provider's connection, with the real seam", () => {
       expect(sentKey).toBe(CONNECTION_KEY);
     });
 
-    it("is refused, naming the account and its switch, and calls nothing, when no account that is on can serve", async () => {
+    it("is refused with the reason only, naming no account, and calls nothing, when no account that is on can serve", async () => {
       writeStore({ "google:work": work });
       const { result, calls } = await embedIn({ unattended: false, outside: true });
       expect(result.provider).toBeNull();
       expect(result.unavailable).toMatchObject({ reason: "not-for-others", provider: "google" });
-      expect(describeEmbeddingUnavailable(result.unavailable!)).toMatch(
-        /Studio key.*is not used for other people's work.*Keyword search keeps working\.$/,
+      expect(describeEmbeddingUnavailable(result.unavailable!)).toBe(
+        "This isn't used for other people's chats. Keyword search keeps working.",
       );
       expect(calls).toBe(0);
     });

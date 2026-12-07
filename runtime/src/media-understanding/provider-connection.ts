@@ -1,5 +1,6 @@
 import { describeAccessRefusal } from "../agents/providers/provider-access-message.js";
 import { resolveProviderAccess } from "../agents/providers/provider-access.js";
+import { currentTurnUseScope, effectiveTurnUseContext } from "../agents/turn-use-scope.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { MediaUnderstandingModelConfig } from "../config/types.tools.js";
 import { MediaUnderstandingSkipError } from "./errors.js";
@@ -60,9 +61,13 @@ export async function resolveMediaConnection(params: {
   });
   if (access.ok && pinned && access.profileId !== pinned) {
     // A pinned account that cannot serve is the entry's failure, never a sibling account billed in its place.
+    // The pin is the operator's account id (it can hold an email): an outsider's turn, or an unknown one, is told the
+    // reason only (T-1207 Done Gate).
     throw new MediaUnderstandingSkipError(
       "no-connection",
-      `The account ${pinned} this entry names cannot serve now. Check it on the Accounts page (Admin → Accounts).`,
+      currentTurnUseScope() !== undefined && effectiveTurnUseContext(undefined).outside
+        ? "The account this entry names cannot serve now."
+        : `The account ${pinned} this entry names cannot serve now. Check it on the Accounts page (Admin → Accounts).`,
       "unavailable",
     );
   }

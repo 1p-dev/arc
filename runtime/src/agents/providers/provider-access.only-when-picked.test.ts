@@ -64,6 +64,27 @@ describe("a side call named on purpose never falls back to an only-when-picked a
     expect(providerAccessStatus(ON_PURPOSE, access)).toMatchObject({ ok: false, reason: "only-when-picked" });
   });
 
+  // osc-review's P2 at 48635b28c1 (T-1207 Done Gate): read by an outsider, the refusal is the reason only, never the
+  // operator's account labels, the model picker or the Used for panel; the operator's own turn keeps today's words.
+  it("an outsider's web search is told the reason only; the operator's keeps the accounts and where to pick", async () => {
+    for (const placed of ["off", "cooling"] as const) {
+      const { access, resolveKey } = deps(store(placed));
+      const outsiders = await resolveProviderAccess(
+        { ...ON_PURPOSE, turnContext: { outside: true, unattended: false } },
+        access,
+      );
+      expect(outsiders).toMatchObject({
+        ok: false,
+        reason: "only-when-picked",
+        message: "This isn't used automatically in this chat.",
+      });
+      expect((outsiders as { message?: string }).message).not.toMatch(/Brave|placed|picked|picker|Used for|Admin/);
+      expect(resolveKey).not.toHaveBeenCalled();
+      const operators = await resolveProviderAccess(ON_PURPOSE, access);
+      expect((operators as { message?: string }).message).toMatch(/only when you pick it.*Used for panel/);
+    }
+  });
+
   it("the placed account cooling: refused the same way", async () => {
     const { access, resolveKey } = deps(store("cooling"));
     await expect(resolveProviderAccess(ON_PURPOSE, access)).resolves.toMatchObject({

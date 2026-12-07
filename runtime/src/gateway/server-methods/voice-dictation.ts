@@ -25,6 +25,8 @@ import {
   DICTATION_MAX_LIVE_FRAME_BYTES,
   VOICE_DICTATION_EVENT,
 } from "../../voice/dictation/types.js";
+import { resolveHarnessCaller } from "../harness-pool/caller.js";
+import { proxyRequestTurnUseContext } from "../harness-pool/key-turn-context.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 
@@ -52,8 +54,14 @@ export function resolveDictationTurnUseContext(params: {
   agentId?: string;
 }): TurnUseContext {
   const { client, sessionKey, agentId } = params;
-  if (!client || client.internal?.apiKeyCaller) {
+  if (!client) {
     return UNKNOWN_TURN_USE_CONTEXT;
+  }
+  // A harness calling through `/mcp` with its key (T-1207): its turn is read as the endpoint reads it, from its seat
+  // key's own session (held turn, else the row's origin), else the key's own fact (`mcp.owner`), else outside.
+  const apiKeyCaller = client.internal?.apiKeyCaller;
+  if (apiKeyCaller) {
+    return proxyRequestTurnUseContext(apiKeyCaller.keyId, resolveHarnessCaller(apiKeyCaller.keyId));
   }
   const scopes = Array.isArray(client.connect?.scopes) ? client.connect.scopes : [];
   const isOwnerConnection = connectionCarriesOwnerAuthority({

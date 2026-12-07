@@ -20,7 +20,7 @@ import {
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { readSessionProjectId } from "../../projects/pool-read.js";
-import { UNKNOWN_TURN_USE_CONTEXT } from "../../sessions/turn-use-context.js";
+import { type TurnUseContext, UNKNOWN_TURN_USE_CONTEXT } from "../../sessions/turn-use-context.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { loadSessionEntry, resolveSessionModelRef } from "../session-utils.js";
 import { resolveSessionStoreAgentId } from "../session-utils.lookup.js";
@@ -59,6 +59,9 @@ function answeredOutcome(outcome: SessionCompactionOutcome): AnsweredOutcome {
   const { usage: _usage, ...rest } = outcome;
   return rest;
 }
+
+/** The operator's own "Compact now", on a connection carrying owner authority (`isOperatorCompactClient`). */
+const OPERATORS_OWN_COMPACT: TurnUseContext = Object.freeze({ unattended: false, outside: false });
 
 export type ChatCompactAnswer =
   | ({ ok: true; key: string } & AnsweredOutcome)
@@ -132,6 +135,9 @@ async function compactWithSeparateCompactor(params: {
     poolId: activePoolId,
     thinkLevel: normalizeThinkLevel(entry.thinkingLevel),
     trigger: "manual",
+    // The turn its keys are judged by (T-1207), as its account pick above is: the operator's own ask on their verified
+    // connection is inside and attended; any other caller is an unknown turn (outside, fail closed).
+    turnContext: params.personsOwnChat ? OPERATORS_OWN_COMPACT : UNKNOWN_TURN_USE_CONTEXT,
     // The operator's own request, on a connection the method's scope admitted.
     senderIsOwner: true,
     operationId: params.episodeId,

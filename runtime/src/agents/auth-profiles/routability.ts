@@ -44,6 +44,7 @@ import { accountKindForCredential } from "../account-plan-predicate.js";
 import { isNonSecretApiKeyMarker } from "../model-auth-markers.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { describeConnectionUnavailable } from "../providers/provider-access-message.js";
+import { type TurnContextInput, effectiveTurnUseContext } from "../turn-use-scope.js";
 import { accountUseRefusal, accountUseSubject } from "./account-use-refusal.js";
 import { writeYesInStore, yesRecord, type YesSource } from "./account-yes.js";
 import { evaluateStoredCredentialEligibility, isManagedInfrastructureCredential } from "./credential-state.js";
@@ -467,7 +468,21 @@ export function onlyWhenPickedRefusal(params: {
  * The refusal in plain words, by the accounts' labels: why the placed account can't serve, and that the other is used
  * only when picked. "xAI (me@) is switched off in Arc. xAI (API key) is used for chat only when you pick it, …"
  */
-export function onlyWhenPickedMessage(store: AuthProfileStore, refusal: OnlyWhenPickedRefusal): string {
+/** What an outsider is told when "only when you pick it" leaves nothing to fall back on: the reason alone. */
+const ONLY_WHEN_PICKED_FOR_OUTSIDER = "This isn't used automatically in this chat.";
+const ONLY_WHEN_PICKED_FOR_OUTSIDER_CHAT = "This model isn't used automatically in this chat.";
+
+export function onlyWhenPickedMessage(
+  store: AuthProfileStore,
+  refusal: OnlyWhenPickedRefusal,
+  turn?: TurnContextInput,
+): string {
+  // Worded for whoever reads it (T-1207 Done Gate), the turn joined with the run's scope as the doors judge it: an
+  // outsider's turn, or an unknown one, is told the reason only, never the operator's account labels, the picker or the
+  // Used for panel, which only the operator can use.
+  if (effectiveTurnUseContext(turn).outside) {
+    return refusal.kind === "chat" ? ONLY_WHEN_PICKED_FOR_OUTSIDER_CHAT : ONLY_WHEN_PICKED_FOR_OUTSIDER;
+  }
   const placedName = accountUseSubject(store, refusal.placed[0] ?? "");
   const otherName = accountUseSubject(store, refusal.keptOut[0] ?? "");
   const why = accountUseRefusal(store, refusal.placed[0] ?? "")
