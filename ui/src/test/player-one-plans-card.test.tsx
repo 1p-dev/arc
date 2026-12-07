@@ -78,7 +78,8 @@ const FOUND = {
   rotated: [],
 };
 
-const RESET_AT = Date.UTC(2026, 11, 7, 9, 0);
+// A week from whenever the test runs: a fixed date goes stale once it passes (main went red at 7 Dec 09:00 UTC).
+const RESET_AT = Date.now() + 7 * 24 * 60 * 60 * 1000;
 
 type Answer = { ok: boolean; payload?: unknown; error?: unknown } | Promise<never>;
 let checkAnswers: Array<() => Answer>;
@@ -386,7 +387,7 @@ describe("reading the answers", () => {
   });
 
   it("writes the usage line from the tightest account-wide window, without a reset when none is reported", () => {
-    const at = new Date(2026, 11, 7, 9, 0).getTime();
+    const at = new Date(2026, 11, 7, 9, 0).getTime(); // Mon 09:00, read a day before it, so it never goes stale
     expect(
       planUsageLine(
         {
@@ -398,6 +399,7 @@ describe("reading the answers", () => {
           ],
         },
         "en-GB",
+        at - 24 * 60 * 60 * 1000,
       ),
     ).toBe("37% of this week used · resets Mon 09:00");
     expect(planUsageLine({ provider: "p", displayName: "p", windows: [{ label: "5h", usedPercent: 4 }] })).toBe(
