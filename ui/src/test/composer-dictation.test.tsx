@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DictationMicButton, DictationVuPill } from "@/components/chat/DictationControls";
 import { VoiceOptionsBody } from "@/components/chat/VoiceOptionsBody";
@@ -427,6 +428,73 @@ describe("useLiveDictation lifecycle, Auto send editing pause & spend safety", (
     });
     expect(onSubmitText).not.toHaveBeenCalled();
     expect(result.current.state.phase).toBe("listening");
+  });
+
+  it("names the new transcriber when the server moves a take after an account failure (T-1207)", async () => {
+    const fake = createFakeGateway();
+    let text = "";
+    let selection = { start: 0, end: 0 };
+    const { result } = renderHook(() =>
+      useLiveDictation({
+        gateway: fake.gateway,
+        gatewayConnected: true,
+        inputDeviceId: "",
+        autoSubmitEnabled: false,
+        autoSubmitSensitivity: "quick",
+        speakBackPending: false,
+        getTextAndSelection: () => ({ text, selection }),
+        setTextAndSelection: (next, sel) => {
+          text = next;
+          selection = sel;
+        },
+        onSubmitText: vi.fn(),
+      }),
+    );
+    await act(async () => {
+      await result.current.start();
+    });
+    expect(result.current.state.session?.providerName).toBe("xAI");
+    act(() => {
+      fake.emitDictation({ dictationId: "dict-1", kind: "interim", text: "draft from xai" });
+    });
+    expect(text).toBe("draft from xai");
+
+    act(() => {
+      fake.emitDictation({
+        dictationId: "dict-1",
+        kind: "provider_changed",
+        provider: "elevenlabs",
+        providerName: "ElevenLabs",
+        model: "scribe_v2_realtime",
+        message: "xAI is out of credit or quota. Now listening via ElevenLabs.",
+      });
+    });
+    expect(result.current.state.phase).toBe("listening");
+    // The failed transcriber's draft leaves the box; the replayed audio brings the words back.
+    expect(text).toBe("");
+    expect(result.current.state.interimRange).toBeNull();
+    expect(result.current.state.session).toMatchObject({
+      dictationId: "dict-1",
+      provider: "elevenlabs",
+      providerName: "ElevenLabs",
+      model: "scribe_v2_realtime",
+    });
+    expect(toast.info).toHaveBeenCalledWith("xAI is out of credit or quota. Now listening via ElevenLabs.");
+
+    render(
+      <DictationVuPill
+        phase="listening"
+        session={result.current.state.session}
+        phone={false}
+        continueListeningActive={false}
+        sampleLevels={() => 0}
+        onCancel={() => {}}
+        onStop={() => {}}
+      />,
+    );
+    expect(screen.getByRole("status").getAttribute("aria-label")).toContain(
+      "Listening via ElevenLabs · scribe_v2_realtime",
+    );
   });
 
   it("auto-sends after sustained silence when Auto send is on and user did not edit", async () => {
