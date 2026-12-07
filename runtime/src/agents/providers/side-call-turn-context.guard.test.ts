@@ -680,6 +680,24 @@ describe("the walk finds a caller however it reaches a door", () => {
     expect(walk.callers.has("src/agents/tools/planted-search-tool.ts")).toBe(true);
     expect("src/agents/tools/planted-search-tool.ts" in CALLERS).toBe(false);
   });
+
+  it(
+    "on the real tree: a new caller asking chat's key lookup for a named account with no turn is unlisted",
+    {
+      timeout: 120_000,
+    },
+    () => {
+      const files = new Map(TREE);
+      files.set(
+        "src/gateway/planted-named-key.ts",
+        'import { getApiKeyForModel } from "../agents/model-auth.js";\nexport const go = (model: never, store: never) => getApiKeyForModel({ model, store, profileId: "anthropic:key" });\n',
+      );
+      const walk = walkDoorCallers({ files, seeds: SEEDS });
+      expect(walk.callers.has("src/gateway/planted-named-key.ts")).toBe(true);
+      expect(walk.turnSetters.has("src/gateway/planted-named-key.ts#go")).toBe(false);
+      expect("src/gateway/planted-named-key.ts" in CALLERS).toBe(false);
+    },
+  );
 });
 
 describe("the widener scan", () => {
