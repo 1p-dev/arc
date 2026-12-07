@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import type * as LanceDB from "@lancedb/lancedb";
 import { Type } from "@sinclair/typebox";
 import OpenAI from "openai";
-import { describeConnectionUnavailable, resolveProviderAccess } from "player-one/plugin-sdk/provider-auth";
+import { describeAccessRefusal, resolveProviderAccess } from "player-one/plugin-sdk/provider-auth";
 import { definePluginEntry, type PlayerOnePluginApi } from "./api.js";
 import {
   DEFAULT_CAPTURE_MAX_CHARS,
@@ -185,11 +185,7 @@ class Embeddings {
       automatic: true,
     });
     if (!access.ok) {
-      throw new Error(
-        access.reason === "kept-out"
-          ? MEMORY_EMBEDDING_NEEDS_OK
-          : describeConnectionUnavailable("openai", access.reason),
-      );
+      throw new Error(access.reason === "kept-out" ? MEMORY_EMBEDDING_NEEDS_OK : describeAccessRefusal(access));
     }
     // The connection's endpoint, never the SDK's own OPENAI_BASE_URL fallback: the key goes only where the connection says.
     const client = new OpenAI({ apiKey: access.apiKey, baseURL: access.baseUrl ?? OPENAI_API_BASE }); // secret-scan-ok: variable, not a literal

@@ -32,6 +32,8 @@ import { resolveActivePoolForContext } from "../../agents/routing/active-pool.js
 import { AUTO_TITLE_ROUTING_SCOPE } from "../../agents/routing/needs.js";
 import { resolveRoute } from "../../agents/routing/router.js";
 import { completeSimpleText } from "../../agents/simple-completion.js";
+import { readSessionLastTurnUseContext } from "../../agents/turn-use-context-of-run.js";
+import { runInTurnUseScope, runOutsideAnyTurn } from "../../agents/turn-use-scope.js";
 import { loadConfig } from "../../config/config.js";
 import { logVerbose } from "../../globals.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -228,7 +230,15 @@ function pump(): void {
     // synchronous SQLite -- runs inside the run-end pass that scheduled it.
     // `scheduleAutoTitle` really does return after a map lookup.
     void Promise.resolve()
-      .then(() => titleSession(sessionKey, state))
+      // After the turn, for it: the title is judged as the turn it follows, so an outsider's chat is titled only on an
+      // account that is on for other people's use (T-1207, the Plan Owner's ruling of 7 Dec).
+      // The pump may title another chat than the run whose end called it, so it first leaves that run's scope: the
+      // title's turn is its own chat's alone, never joined with whichever run kicked the queue (review P3-1).
+      .then(() =>
+        runOutsideAnyTurn(() =>
+          runInTurnUseScope(readSessionLastTurnUseContext(sessionKey), () => titleSession(sessionKey, state)),
+        ),
+      )
       .catch((error) => {
         // Never throws into a run end. A chat keeps its old name, and says so
         // where an operator reads: bounded by the attempt ceiling, so at most

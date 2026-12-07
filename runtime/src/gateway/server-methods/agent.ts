@@ -134,6 +134,7 @@ import {
 import { normalizeRpcAttachmentsToChatAttachments } from "./attachment-normalize.js";
 import { chatHandlers } from "./chat.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
+import { resolveDictationTurnUseContext } from "./voice-dictation.js";
 
 function resolveSenderIsOwnerFromClient(client: GatewayRequestHandlerOptions["client"]): boolean {
   const scopes = Array.isArray(client?.connect?.scopes) ? client.connect.scopes : [];
@@ -1165,6 +1166,12 @@ export const agentHandlers: GatewayRequestHandlers = {
         sessionKey: requestedSessionKey,
         workspaceRoot: transcriptionWorkspaceRoot,
         log: context.logGateway,
+        // The recording's turn, by the dictation door's rule: the connection's owner authority and the chat (T-1207).
+        turnContext: resolveDictationTurnUseContext({
+          client,
+          sessionKey: requestedSessionKey,
+          agentId: transcriptionAgentId,
+        }),
       });
       if (audioResult.voiceTranscriptionFailed) {
         respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, RECORDING_TRANSCRIPTION_FAILED));

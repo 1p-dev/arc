@@ -13,7 +13,11 @@ export type EmbeddingUnavailable =
   | { reason: "no-provider" }
   /** The caller names a built-in provider with no embedding models (a chat-only provider, Player One Voice). */
   | { reason: "does-not-embed"; provider: string }
-  | { reason: ProviderAccessReason; provider: string }
+  /**
+   * The seam's reason; for a turn refusal (T-1207) also its own sentence (`message`), which names the refused account
+   * and its switch rather than the provider alone.
+   */
+  | { reason: ProviderAccessReason; provider: string; message?: string }
   /**
    * The index is built on `model` and that model cannot serve now (`cause`, in the
    * words of the other reasons). The index is never moved to another model by
@@ -122,6 +126,9 @@ function unavailableParts(unavailable: EmbeddingUnavailable): { cause: string; f
 
 /** The plain sentence for an operator or an agent: what is missing, then where to fix it. */
 export function describeEmbeddingUnavailable(unavailable: EmbeddingUnavailable): string {
+  if ("message" in unavailable && unavailable.message) {
+    return `${unavailable.message} Keyword search keeps working.`;
+  }
   const { cause, fix } = unavailableParts(unavailable);
   return `${cause}. ${fix}`;
 }

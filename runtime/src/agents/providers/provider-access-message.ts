@@ -38,3 +38,15 @@ export function describeConnectionUnavailable(provider: string, reason: Provider
       return `${name}'s account for this can't serve, and its other accounts are used only when you pick them, so Arc won't fall back to them. Pick one of them, or switch the use on in its Used for panel on the Accounts page (Admin → Accounts).`;
   }
 }
+
+/**
+ * The sentence for a refusal the seam gave, as a part shows it: the seam's own when it has one (a turn refusal names
+ * the refused account and its switch, T-1207), else the reason's sentence for the provider.
+ */
+export function describeAccessRefusal(refused: {
+  provider: string;
+  reason: ProviderAccessReason;
+  message?: string;
+}): string {
+  return refused.message ?? describeConnectionUnavailable(refused.provider, refused.reason);
+}
