@@ -20,11 +20,13 @@ describe("an agent.wait answer for the plugin runtime", () => {
   });
 
   it("keeps why every model failed on an error, as a code the session-input queue reads (T-1206)", () => {
-    expect(toSubagentWaitResult({ status: "error", error: "All models failed", failoverReason: "rate_limit" })).toEqual({
-      status: "error",
-      error: "All models failed",
-      failoverReason: "rate_limit",
-    });
+    expect(toSubagentWaitResult({ status: "error", error: "All models failed", failoverReason: "rate_limit" })).toEqual(
+      {
+        status: "error",
+        error: "All models failed",
+        failoverReason: "rate_limit",
+      },
+    );
     expect(toSubagentWaitResult({ status: "ok", failoverReason: "rate_limit" })).toEqual({ status: "ok" });
   });
 

@@ -49,12 +49,12 @@ import { checkQueuedSteerUserPromptAnswer } from "../tools/user-prompt-answer-ch
 import { SessionInputTurnFailedError } from "./outage-retry.js";
 import { createGatewayPreHaltGuard } from "./pre-halt.js";
 import { applyQueuedMessageLateness, logQueuedMessageLate, queuedMessageSenderKey } from "./queued-message-lateness.js";
+import { senderNoticeFor } from "./sender-notice.js";
 import {
   createSessionInputDeliveryService,
   SessionInputPersistenceRepairError,
   type SessionInputSteerCallbacks,
 } from "./service.js";
-import { senderNoticeFor } from "./sender-notice.js";
 import { createSessionInputQueueStore, type SessionInputQueueStore } from "./store.js";
 import { systemInputProvenance } from "./system-input-provenance.js";
 import { applyTimerCallbackLateness, logTimerCallbackLate } from "./timer-callback-lateness.js";
@@ -943,7 +943,10 @@ export function createGatewaySessionInputDeliveryService(params: {
           }
           if (result.status === "error") {
             // The reason every model failed, when that ended the turn, decides how long the row waits (T-1206).
-            throw new SessionInputTurnFailedError(result.error || "queued session input turn failed", result.failoverReason);
+            throw new SessionInputTurnFailedError(
+              result.error || "queued session input turn failed",
+              result.failoverReason,
+            );
           }
           return;
         }

@@ -7,11 +7,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { requireNodeSqlite } from "../../infra/node-sqlite.js";
 import { migratePlayerOneDb } from "../../player-one-db/schema.js";
-import {
-  OUTAGE_MAX_ATTEMPTS,
-  OUTAGE_RETRY_WINDOW_MS,
-  SessionInputTurnFailedError,
-} from "./outage-retry.js";
+import { OUTAGE_MAX_ATTEMPTS, OUTAGE_RETRY_WINDOW_MS, SessionInputTurnFailedError } from "./outage-retry.js";
 import { createSessionInputDeliveryService } from "./service.js";
 import { createSessionInputQueueStore } from "./store.js";
 import type { QueuedSessionInput } from "./types.js";
@@ -25,7 +21,16 @@ function outageError(reason = "rate_limit"): SessionInputTurnFailedError {
   return new SessionInputTurnFailedError("ModelFallbackFailureError: All models failed (2)", reason);
 }
 
-function createHarness(runTurn: Deps["runTurn"]) {
+type Harness = {
+  db: InstanceType<ReturnType<typeof requireNodeSqlite>["DatabaseSync"]>;
+  store: ReturnType<typeof createSessionInputQueueStore>;
+  deps: Deps;
+  service: ReturnType<typeof createSessionInputDeliveryService>;
+  clock: number;
+  drain: () => Promise<void>;
+};
+
+function createHarness(runTurn: Deps["runTurn"]): Harness {
   const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
   migratePlayerOneDb(db);
   const store = createSessionInputQueueStore(db);
@@ -66,7 +71,7 @@ function createHarness(runTurn: Deps["runTurn"]) {
   return harness;
 }
 
-const harnesses: Array<ReturnType<typeof createHarness>> = [];
+const harnesses: Harness[] = [];
 
 afterEach(() => {
   for (const harness of harnesses.splice(0)) {
@@ -76,7 +81,7 @@ afterEach(() => {
 });
 
 /** Drive the queue to its end: run whatever is due, then jump the clock to the next retry, until nothing is queued. */
-async function runToEnd(harness: ReturnType<typeof createHarness>, deliveryId: string, maxSteps = 40) {
+async function runToEnd(harness: Harness, deliveryId: string, maxSteps = 40) {
   const retryGaps: number[] = [];
   for (let step = 0; step < maxSteps; step++) {
     await harness.drain();
@@ -136,7 +141,9 @@ describe("session input outage retry (T-1206)", () => {
 
     await runToEnd(harness, deliveryId);
 
-    expect(harness.service.deliveryStatus({ sessionKey: SESSION, idempotencyKey: "tc-endless" }).status).toBe("dropped");
+    expect(harness.service.deliveryStatus({ sessionKey: SESSION, idempotencyKey: "tc-endless" }).status).toBe(
+      "dropped",
+    );
     expect(attemptsAt.length).toBeLessThanOrEqual(OUTAGE_MAX_ATTEMPTS);
     expect(attemptsAt.at(-1)).toBe(T0 + OUTAGE_RETRY_WINDOW_MS);
     // Bounded, never a flood: no two attempts closer than the first backoff step.
@@ -239,9 +246,11 @@ describe("session input outage retry (T-1206)", () => {
   });
 
   it("spends one early attempt for a burst of arrivals, not one each", async () => {
-    const harness = createHarness(vi.fn(async () => {
-      throw outageError();
-    }));
+    const harness = createHarness(
+      vi.fn(async () => {
+        throw outageError();
+      }),
+    );
     const head = harness.service.deliver(teammateMessage("tc-burst-head"));
     await harness.drain();
     expect(harness.store.get(head.deliveryId)!.attempts).toBe(1);
@@ -254,9 +263,8 @@ describe("session input outage retry (T-1206)", () => {
     expect(harness.store.get(head.deliveryId)!.attempts).toBe(2);
     expect(harness.deps.runTurn).toHaveBeenCalledTimes(2);
 
-    const pulls = vi
-      .mocked(harness.deps.logger.info!)
-      .mock.calls.filter(([line]) => line.startsWith("evt=session-input-outage-pull-forward"));
+    const info = vi.mocked(harness.deps.logger.info) as unknown as { mock: { calls: string[][] } };
+    const pulls = info.mock.calls.filter(([line]) => line.startsWith("evt=session-input-outage-pull-forward"));
     expect(pulls).toHaveLength(1);
     expect(pulls[0][0]).toContain("pulled=true");
   });

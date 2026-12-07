@@ -60,18 +60,29 @@ describe("the word a teammate's sender gets when its message was dropped (T-1206
   });
 
   it("names the message by its reply id when it had no headline", () => {
-    expect(senderNoticeFor(droppedTeammateMessage(), 3)?.input.text).toContain("Your message reply id r-1 to arc-manager");
+    expect(senderNoticeFor(droppedTeammateMessage(), 3)?.input.text).toContain(
+      "Your message reply id r-1 to arc-manager",
+    );
   });
 
   it("tells nobody for input with no teammate sender, or a session's message to itself", () => {
-    const timer = { ...droppedTeammateMessage(), inputKind: "system", payload: { input: { kind: "system", type: "timer-callback", text: "tick" } } } as QueuedSessionInput;
+    const timer = {
+      ...droppedTeammateMessage(),
+      inputKind: "system",
+      payload: { input: { kind: "system", type: "timer-callback", text: "tick" } },
+    } as QueuedSessionInput;
     expect(senderNoticeFor(timer, 3)).toBeNull();
     expect(senderNoticeFor(droppedTeammateMessage({ fromSessionKey: LEAD }), 3)).toBeNull();
   });
 
   it("is a type a caller may send in, starting a turn with the sender's tools so it can resend", () => {
     expect(INBOUND_SYSTEM_ENTRY_TYPE_VALUES).toContain(SENDER_NOTICE_ENTRY_TYPE);
-    const policy = { lane: undefined, inputType: SENDER_NOTICE_ENTRY_TYPE, inputDataKind: undefined, admission: undefined };
+    const policy = {
+      lane: undefined,
+      inputType: SENDER_NOTICE_ENTRY_TYPE,
+      inputDataKind: undefined,
+      admission: undefined,
+    };
     expect(resolveSystemEntryToolDisable({ ...policy, agentId: "arc-coder" })).toBeUndefined();
     // Engram's memory runs stay tool-free, as for every other type.
     expect(resolveSystemEntryToolDisable({ ...policy, agentId: "engram" })).toBe(true);

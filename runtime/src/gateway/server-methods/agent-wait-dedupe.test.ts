@@ -369,7 +369,12 @@ describe("agent wait dedupe helper", () => {
     const entry: DedupeEntry = {
       ts: 50,
       ok: false,
-      payload: { runId: "r", status: "error", summary: "ModelFallbackFailureError: All models failed (2)", failoverReason: "overloaded" },
+      payload: {
+        runId: "r",
+        status: "error",
+        summary: "ModelFallbackFailureError: All models failed (2)",
+        failoverReason: "overloaded",
+      },
     };
     expect(readTerminalSnapshotFromDedupeEntry(entry)).toMatchObject({ status: "error", failoverReason: "overloaded" });
     const plain: DedupeEntry = { ts: 50, ok: false, payload: { runId: "r", status: "error", summary: "boom" } };

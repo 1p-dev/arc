@@ -92,7 +92,8 @@ function createSnapshotFromLifecycleEvent(params: {
   const endedAt = typeof data?.endedAt === "number" ? data.endedAt : undefined;
   const error = typeof data?.error === "string" ? data.error : undefined;
   const modelFailure = data?.modelFailure as { reason?: unknown } | undefined;
-  const failoverReason = phase === "error" && typeof modelFailure?.reason === "string" ? modelFailure.reason : undefined;
+  const failoverReason =
+    phase === "error" && typeof modelFailure?.reason === "string" ? modelFailure.reason : undefined;
   return {
     runId,
     status: phase === "error" ? "error" : data?.aborted ? "timeout" : "ok",
