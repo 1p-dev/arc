@@ -489,7 +489,7 @@ describe("a row an agent names that waits for the operator's OK", () => {
     expect(LISTED_KIND_PAGES.transcription).toBe("Routing & Models → Other Uses → Voice & Audio → Transcription");
     expect(LISTED_KIND_PAGES.judgement).toBe("Routing & Models → Other Uses → Decisions");
     expect(LISTED_KIND_PAGES["web-search"]).toBe("Routing & Models → Other Uses → Web Search");
-    expect(LISTED_KIND_PAGES.embedding).toBe("Routing & Models → Other Uses → Embeddings");
+    expect(LISTED_KIND_PAGES.embedding).toBe("Routing & Models → Other Uses → Memory search");
   });
 
   it("says a row never allowed is not allowed for the kind, and names its provider when no account is known", () => {

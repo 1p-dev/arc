@@ -85,14 +85,35 @@ describe("the account-use upgrade notice", () => {
     const { d, notify } = deps({
       turnedOff: [],
       othersOff: [
-        { profileId: "openai:billing", name: "Work key (OpenAI)", provider: "OpenAI" },
+        {
+          profileId: "openai:billing",
+          name: "Work key (OpenAI)",
+          provider: "OpenAI",
+          kinds: ["spoken-replies", "chat", "embedding"],
+        },
+        { profileId: "openrouter:default", name: "OpenRouter", provider: "OpenRouter", kinds: ["chat", "web-search"] },
+      ],
+    });
+    await runAccountUseUpgrade(d);
+    await announceAccountUse(d);
+    // Every kind those accounts serve, once each, in the canon's order (Frank, 7 Dec 2026 08:43: side calls too).
+    expect(notify).toHaveBeenCalledWith(
+      "Contacts, callers and public agents can no longer use Work key (OpenAI) and OpenRouter, which can add to your bill: no chat, web search, spoken replies or memory search in their chats. Turn it back on in each account's window.",
+    );
+  });
+
+  it("gives no list for a record kept from before the notice named kinds, and drops kinds it does not know", async () => {
+    const { d, notify } = deps({
+      turnedOff: [],
+      othersOff: [
         { profileId: "openrouter:default", name: "OpenRouter", provider: "OpenRouter" },
+        { profileId: "brave:default", name: "Brave Search", provider: "Brave Search", kinds: ["not-a-kind"] },
       ],
     });
     await runAccountUseUpgrade(d);
     await announceAccountUse(d);
     expect(notify).toHaveBeenCalledWith(
-      "Contacts, callers and public agents can no longer chat on Work key (OpenAI) and OpenRouter, which can add to your bill. Spoken replies, web search and decisions in their chats can still use them. Turn it back on in each account's window.",
+      "Contacts, callers and public agents can no longer use OpenRouter and Brave Search, which can add to your bill. Turn it back on in each account's window.",
     );
   });
 

@@ -103,7 +103,7 @@ export function MemoryModelsSection() {
         error={error}
         refresh={refresh}
           what="the embedding models"
-          use="Embeddings"
+          use="Memory search"
           label="Embedding models"
           automaticHint="The first that can serve is the one used."
           pickedHint="Never used by itself."

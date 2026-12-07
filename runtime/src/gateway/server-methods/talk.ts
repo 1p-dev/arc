@@ -15,6 +15,7 @@ import {
 } from "../protocol/index.js";
 import { formatForLog } from "../ws-log.js";
 import type { GatewayRequestHandlers } from "./types.js";
+import { resolveDictationTurnUseContext } from "./voice-dictation.js";
 
 const ADMIN_SCOPE = "operator.admin";
 const TALK_SECRETS_SCOPE = "operator.talk.secrets";
@@ -296,7 +297,7 @@ export const talkHandlers: GatewayRequestHandlers = {
 
     respond(true, { config: configPayload }, undefined);
   },
-  "talk.speak": async ({ params, respond }) => {
+  "talk.speak": async ({ params, respond, client }) => {
     if (!validateTalkSpeakParams(params)) {
       respond(
         false,
@@ -329,6 +330,8 @@ export const talkHandlers: GatewayRequestHandlers = {
         cfg: setup.cfg,
         overrides,
         disableFallback: true,
+        // Spoken for this connection's turn (T-1207): Talk is the operator's own app; any other client is outside.
+        turnContext: resolveDictationTurnUseContext({ client }),
       });
       if (!result.success || !result.audioBuffer) {
         respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, result.error ?? "talk synthesis failed"));

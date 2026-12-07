@@ -38,7 +38,11 @@ import {
   resolveAuthProfileOrder,
   resolveAuthProfileOrderForUse,
 } from "./auth-profiles.js";
-import { accountUseRefusalMessage, everyAccountOffInArc } from "./auth-profiles/account-use-refusal.js";
+import {
+  accountUseRefusalMessage,
+  everyAccountOffInArc,
+  firstTurnRefusalOf,
+} from "./auth-profiles/account-use-refusal.js";
 import {
   evaluateStoredCredentialEligibility,
   isManagedInfrastructureCredential,
@@ -50,7 +54,7 @@ import {
   payerAffinityGroupKey,
   resolvePayerAffinityProfilesForSet,
 } from "./auth-profiles/payer-affinity.js";
-import { AccountKeptOutError } from "./auth-profiles/routability.js";
+import { AccountKeptOutError, type OnlyWhenPickedRefusal, onlyWhenPickedMessage } from "./auth-profiles/routability.js";
 import { withAuthProfileStoreReadScope } from "./auth-profiles/store.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { describeUnavailableAccounts } from "./auth-profiles/unavailable-accounts.js";
@@ -1627,6 +1631,7 @@ export async function runWithModelFallback<T>(params: {
           : undefined;
       let profileIds: string[];
       let poolFenced = false;
+      let onlyWhenPicked: OnlyWhenPickedRefusal | undefined;
       if (hasHardPoolFence) {
         const fenced = resolveAuthProfileOrderForUse({
           cfg: params.cfg,
@@ -1641,6 +1646,7 @@ export async function runWithModelFallback<T>(params: {
         });
         profileIds = fenced.order;
         poolFenced = fenced.poolFenced === true;
+        onlyWhenPicked = fenced.onlyWhenPicked;
       } else {
         profileIds = resolveAuthProfileOrder({
           cfg: params.cfg,
@@ -1654,19 +1660,50 @@ export async function runWithModelFallback<T>(params: {
           ...(params.turnContext ? { turnContext: params.turnContext } : {}),
         });
         if (profileIds.length === 0 && authStore.profiles && Object.keys(authStore.profiles).length > 0) {
-          poolFenced =
-            resolveAuthProfileOrderForUse({
-              cfg: params.cfg,
-              store: authStore,
-              provider: candidate.provider,
-              modelId: candidate.model,
-              ...(params.poolId ? { poolId: params.poolId } : {}),
-              ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
-              routableFor: "chat",
-              ...(namedProfile ? { named: namedProfile } : {}),
-              ...(params.turnContext ? { turnContext: params.turnContext } : {}),
-            }).poolFenced === true;
+          // Why the order is empty: a pool's fence, or "only when you pick it" (T-1207), asked once.
+          const why = resolveAuthProfileOrderForUse({
+            cfg: params.cfg,
+            store: authStore,
+            provider: candidate.provider,
+            modelId: candidate.model,
+            ...(params.poolId ? { poolId: params.poolId } : {}),
+            ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
+            routableFor: "chat",
+            ...(namedProfile ? { named: namedProfile } : {}),
+            ...(params.turnContext ? { turnContext: params.turnContext } : {}),
+          });
+          poolFenced = why.poolFenced === true;
+          onlyWhenPicked = why.onlyWhenPicked;
         }
+      }
+      // "Only when you pick it" is never a fallback (T-1207): the account placed for chat can't serve, and the ones left
+      // serve only their own pick. Passed over before any attempt and before any key is resolved, saying why.
+      if (profileIds.length === 0 && onlyWhenPicked) {
+        const error = onlyWhenPickedMessage(authStore, onlyWhenPicked);
+        attempts.push({
+          provider: candidate.provider,
+          model: candidate.model,
+          error,
+          reason: "no_usable_account",
+          code: onlyWhenPicked.code,
+        });
+        logModelFallbackDecision({
+          decision: "skip_candidate",
+          runId: params.runId,
+          requestedProvider: params.provider,
+          requestedModel: params.model,
+          candidate,
+          attempt: i + 1,
+          total: candidates.length,
+          reason: "no_usable_account",
+          error,
+          nextCandidate: candidates[i + 1],
+          isPrimary,
+          requestedModelMatched: requestedModel,
+          fallbackConfigured: hasFallbackCandidates,
+          profileCount: 0,
+        });
+        continue;
       }
       // Use in Arc (T-1206): a provider whose every account is off in Arc is passed over before any attempt and before
       // any key is resolved, whatever fence or payer set applies, with its own reason.
@@ -1720,16 +1757,23 @@ export async function runWithModelFallback<T>(params: {
         (candidateAllowedProfiles !== undefined || hasHardPoolFence || poolFenced || offForTurn) &&
         profileIds.length === 0
       ) {
-        const error = offForTurn
-          ? `Every account for ${candidate.provider}/${candidate.model} is switched off for this kind of turn (unattended work or other people's use)`
+        // Refused for this kind of turn (T-1207): one switch named, on the account it refuses, and classed as no account
+        // can serve (as Use in Arc off is), never as an auth failure.
+        const turnRefusal = offForTurn
+          ? firstTurnRefusalOf(authStore, listProfilesForProvider(authStore, candidate.provider), params.turnContext)
+          : undefined;
+        const error = turnRefusal
+          ? accountUseRefusalMessage(authStore, turnRefusal.profileId, turnRefusal.refusal)
           : hasHardPoolFence || poolFenced
             ? `No eligible account in pool "${params.poolId ?? "default"}" for ${candidate.provider}/${candidate.model}`
             : `No eligible account in the allowed payer set for ${candidate.provider}/${candidate.model}`;
+        const skipReason = turnRefusal ? ("no_usable_account" as const) : ("auth" as const);
         attempts.push({
           provider: candidate.provider,
           model: candidate.model,
           error,
-          reason: "auth",
+          reason: skipReason,
+          ...(turnRefusal ? { code: turnRefusal.refusal } : {}),
         });
         logModelFallbackDecision({
           decision: "skip_candidate",
@@ -1739,7 +1783,7 @@ export async function runWithModelFallback<T>(params: {
           candidate,
           attempt: i + 1,
           total: candidates.length,
-          reason: "auth",
+          reason: skipReason,
           error,
           nextCandidate: candidates[i + 1],
           isPrimary,

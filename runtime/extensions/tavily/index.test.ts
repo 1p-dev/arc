@@ -60,4 +60,15 @@ describe("tavily plugin", () => {
     providerAccessStatus.mockReturnValue({ ok: true, provider: "tavily", profileId: "tavily:default" });
     expect(factory?.({ config })?.map((tool) => tool.name)).toEqual(["tavily_search", "tavily_extract"]);
   });
+
+  it("keeps the tools listed while its accounts are only refused for this turn, so a call names the account (T-1207)", async () => {
+    const { registrations } = await register();
+    const factory = registrations.tools[0]?.factory;
+    for (const reason of ["not-for-others", "not-for-unattended"] as const) {
+      providerAccessStatus.mockReturnValue({ ok: false, provider: "tavily", reason, profileId: "tavily:work" });
+      expect(factory?.({ config: {} })?.map((tool) => tool.name)).toEqual(["tavily_search", "tavily_extract"]);
+    }
+    providerAccessStatus.mockReturnValue({ ok: false, provider: "tavily", reason: "switched-off" });
+    expect(factory?.({ config: {} })).toBeNull();
+  });
 });

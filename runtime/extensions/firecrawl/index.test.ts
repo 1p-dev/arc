@@ -119,4 +119,22 @@ describe("firecrawl plugin", () => {
       },
     ]);
   });
+
+  it("keeps the tools listed while its accounts are only refused for this turn, so a call names the account (T-1207)", () => {
+    const tools: Array<{ factory: ToolFactory }> = [];
+    plugin.register({
+      registerWebSearchProvider() {},
+      registerTool(factory: ToolFactory) {
+        tools.push({ factory });
+      },
+      config: {},
+    } as never);
+    const factory = tools[0]?.factory;
+    for (const reason of ["not-for-others", "not-for-unattended"] as const) {
+      providerAccessStatus.mockReturnValue({ ok: false, provider: "firecrawl", reason, profileId: "firecrawl:work" });
+      expect(factory?.({ config: {} })?.map((tool) => tool.name)).toEqual(["firecrawl_search", "firecrawl_scrape"]);
+    }
+    providerAccessStatus.mockReturnValue({ ok: false, provider: "firecrawl", reason: "switched-off" });
+    expect(factory?.({ config: {} })).toBeNull();
+  });
 });

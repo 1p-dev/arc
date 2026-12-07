@@ -12,6 +12,7 @@ import {
   discoverOpenAICompatibleLocalModels,
   type ProviderDiscoveryFailure,
 } from "../models-config.providers.discovery.js";
+import { OUTSIDE_ANY_TURN, runOutsideAnyTurn } from "../turn-use-scope.js";
 import { normalizeCliProxyBaseUrl } from "./cliproxy-wire.js";
 import {
   clearDiscoveredModelMetadata,
@@ -269,13 +270,18 @@ export async function resolveStoredProviderApiKey(params: {
   let lastError: unknown;
   for (const profileId of order) {
     try {
-      const resolved = await resolveApiKeyForProvider({
-        provider: params.provider,
-        cfg: params.cfg,
-        store: params.store,
-        agentDir: params.agentDir,
-        profileId,
-      });
+      // Discovery reads the provider's model list for the shared cache, for no turn (T-1207): a run that starts a
+      // refresh never shapes what the operator later sees, and the key serves the listing alone.
+      const resolved = await runOutsideAnyTurn(() =>
+        resolveApiKeyForProvider({
+          provider: params.provider,
+          cfg: params.cfg,
+          store: params.store,
+          agentDir: params.agentDir,
+          profileId,
+          turnContext: OUTSIDE_ANY_TURN,
+        }),
+      );
       if (resolved.apiKey) {
         params.onResolved?.(profileId);
         return resolved.apiKey;

@@ -49,6 +49,7 @@ import { AssistantMessage } from "./AssistantMessage";
 import { TeamChatFold, TeamChatRunsProvider } from "@/components/chat/TeamChatRuns";
 import { InlineSystemTimeline, SystemMessage } from "./SystemMessage";
 import { ThreadMessageList, type ThreadRowComponents } from "./ThreadMessageList";
+import { WaitingApprovalCards } from "@/components/chat/WaitingApprovalCards";
 import {
   attachThreadNavigationGestureForwarding,
   captureThreadReaderAnchor,
@@ -1833,6 +1834,8 @@ const Thread = ({
         {!readOnly && runtimeSessionKey ? <CacheNoticeLine sessionKey={runtimeSessionKey} /> : null}
         {/* A share member's arrivals waiting for the person's choice (private-repo/1p/plans/shared-documents/ D27): here on a desktop, inside the observed content so the end stays pinned; in the composer on a phone. */}
         {!readOnly ? <WakeCardSlot sessionKey={runtimeSessionKey} placement="transcript" /> : null}
+        {/* The operator's card for a turn blocked on it, here while the turn waits: its transcript entry lands only after (T-1207). */}
+        {!readOnly && runtimeSessionKey ? <WaitingApprovalCards sessionKey={runtimeSessionKey} /> : null}
         {/* The free-floating compaction banner lived here until 2026-09-16.
             It was the last of the three loose chips: it owned the "a compaction
             is running" moment on its own, could not say who asked or what came

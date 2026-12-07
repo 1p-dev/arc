@@ -1,5 +1,6 @@
 import { turnedOffRefusal } from "../../agents/routing/kind-resolver.js";
 import { isTurnedOffForKind } from "../../agents/routing/kind-sources.js";
+import type { TurnContextInput } from "../../agents/turn-use-scope.js";
 import { FAST_VOICE_PROVIDER } from "../../canon/voice-speech-models.js";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import type { RecordingTranscriberDeps } from "../../media-understanding/recording-transcriber.js";
@@ -63,14 +64,20 @@ export type ExplainDeps = {
   transcriberDeps?: RecordingTranscriberDeps;
   /** Why a reply bound to a provider cannot speak on this instance (tts.ts `cannotSpeakWords`). */
   cannotSpeak?: (provider: string) => string | undefined;
+  /**
+   * The turn the answer is read for (T-1207): a page passes its connection's, a tool in a run reads its run's. An
+   * account the turn may not use is not connected for it.
+   */
+  turnContext?: TurnContextInput;
 };
 
 export function explainAgentVoice(agentId: string, deps: ExplainDeps = {}): AgentVoiceExplanation {
   const cfg = deps.cfg ?? loadConfig();
   const agentVoice = deps.agentVoice !== undefined ? deps.agentVoice : getAgentVoiceConfig(agentId);
-  const connected = deps.connected ?? connectedVoiceProviders();
-  const status = deps.status ?? ((provider: string) => voiceConnectionStatus(provider));
-  const speechOrder = deps.speechOrder ?? ((blockOf) => readSpeechOrder(cfg, blockOf ? { blockOf } : {}));
+  const turn = deps.turnContext ? { turnContext: deps.turnContext } : {};
+  const connected = deps.connected ?? connectedVoiceProviders(turn);
+  const status = deps.status ?? ((provider: string) => voiceConnectionStatus(provider, turn));
+  const speechOrder = deps.speechOrder ?? ((blockOf) => readSpeechOrder(cfg, blockOf ? { blockOf, ...turn } : turn));
   const turnedOff = (provider: string) => isTurnedOffForKind("spoken-replies", provider);
   const turnedOffMessage = (provider: string) => turnedOffRefusal("spoken-replies", provider);
   const ownProvider = () => normalizeSpeechProviderId(agentVoice?.ttsProvider);

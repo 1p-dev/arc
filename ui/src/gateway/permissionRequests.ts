@@ -76,7 +76,7 @@ export const MODEL_DEFAULT_SETTING_LABELS: Readonly<Record<string, string>> = {
   "video-description": "Video understanding",
   transcription: "Transcription",
   "web-search": "Web search",
-  embedding: "Embeddings",
+  embedding: "Memory search",
   speech: "Speech",
   narration: "Narration",
   "realtime-transcription": "Live-call transcription",
