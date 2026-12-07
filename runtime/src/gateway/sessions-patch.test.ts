@@ -23,6 +23,7 @@ const autoMock = vi.hoisted(() => ({ unavailable: undefined as string | undefine
 vi.mock("../agents/auto-model/available.js", () => ({
   autoModelUnavailable: () => autoMock.unavailable,
 }));
+import { recordAccountModelList, resetAccountModelListsForTests } from "../agents/providers/router-account-lists.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
 import { flushRouterCaches } from "../agents/routing/router.js";
 import { flagModelUnavailable, setRoutingDbPathForTests, writeRoutingTable } from "../agents/routing/store.js";
@@ -38,7 +39,6 @@ import {
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { applySessionsPatchToStore } from "./sessions-patch.js";
-import { recordAccountModelList, resetAccountModelListsForTests } from "../agents/providers/router-account-lists.js";
 
 const SUBAGENT_MODEL = "synthetic/hf:moonshotai/Kimi-K2.5";
 const KIMI_SUBAGENT_KEY = "agent:kimi:subagent:child";
@@ -1091,7 +1091,17 @@ describe("an account named with the model (model@account)", () => {
   test("is refused when the account's own model list (a per-key router) lacks the model (T-1207 step 4)", async () => {
     authStoreMock.store = accounts();
     await recordAccountModelList("anthropic", "anthropic:d1", {
-      models: [{ id: "claude-opus-5-5", name: "opus", reasoning: false, input: ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 8192, maxTokens: 4096 }],
+      models: [
+        {
+          id: "claude-opus-5-5",
+          name: "opus",
+          reasoning: false,
+          input: ["text"],
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+          contextWindow: 8192,
+          maxTokens: 4096,
+        },
+      ],
       fetchedAt: 1,
     });
     try {
