@@ -171,7 +171,7 @@ export function ModelPickerPanel({
   modelsRef: RefObject<HTMLDivElement>;
 }) {
   const stacked = layout === "stacked";
-  const connected = useConnectedModels();
+  const connected = useConnectedModels(state.poolId ? { poolId: state.poolId } : undefined);
   const { providers, loading, error } = connected;
   const harnessName = harness ? acpHarnessDisplayName(harness.harness) : null;
   // A harness chat lists its own models, from every catalogue row: a harness reaches them through its own account.
