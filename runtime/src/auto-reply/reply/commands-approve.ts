@@ -4,8 +4,8 @@ import {
 } from "../../../extensions/telegram/api.js";
 import { callGateway } from "../../gateway/call.js";
 import { logVerbose } from "../../globals.js";
-import { resolveChannelExecApprovalsEnabled } from "../../infra/exec-approval-chat.js";
 import { isOperatorChannelConfigSender } from "../../infra/exec-approval-chat-approver.js";
+import { resolveChannelExecApprovalsEnabled } from "../../infra/exec-approval-chat.js";
 import { EXEC_APPROVAL_ALWAYS_NOT_KEPT_MESSAGE } from "../../infra/exec-approval-reply.js";
 import { GATEWAY_CLIENT_MODES, GATEWAY_CLIENT_NAMES, isInternalMessageChannel } from "../../utils/message-channel.js";
 import { requireGatewayClientScopeForInternalChannel } from "./command-gates.js";
