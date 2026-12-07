@@ -173,4 +173,26 @@ describe("removing one account", () => {
     ]);
     expect(profiles()).toEqual(["cliproxy:hand"]);
   });
+
+  // T-1206 review: a removed connection's rotations go with it, even when there is no linked router to clean up.
+  it("forgets the connection's key rotations when it is removed with no linked management key", async () => {
+    const OLD = "fake-old-router-client-key-0002"; // secret-scan-ok: test fake
+    const NEW = "fake-new-router-client-key-0002"; // secret-scan-ok: test fake
+    const { currentRouterKeyFor, recordRouterKeyRotation, resetRouterKeyRotationsForTests } =
+      await import("../providers/router-key-rotation.js");
+    resetRouterKeyRotationsForTests();
+    recordRouterKeyRotation({ connectionProfileId: "cliproxy:default", retiredKey: OLD, currentKey: NEW });
+    expect(currentRouterKeyFor(OLD)).toBe(NEW);
+
+    const result = await handleOnboardAuthRemove({
+      profileId: "cliproxy:default",
+      removeDerivedCount: 1,
+      stateDir,
+      log: log as never,
+    });
+    expect(result).toMatchObject({ ok: true });
+    expect(routerRemoveSpy.calls).toEqual([]);
+    expect(currentRouterKeyFor(OLD)).toBeUndefined();
+    resetRouterKeyRotationsForTests();
+  });
 });

@@ -16,7 +16,6 @@
  *   adds the new key beside the old one and removes the old one last; the list holds both in between.
  */
 
-import { forgetRouterKeyRotation } from "../../agents/providers/router-key-rotation.js";
 import { sleepWithAbort } from "../../infra/backoff.js";
 import { readRouterMintedClientKey } from "../../vault/provider-credentials.js";
 import { isLoopbackHost } from "../net.js";
@@ -242,10 +241,6 @@ export async function removeRouterMintedClientKeysOnDisconnect(
   } = {},
 ): Promise<RouterClientKeyLeftover[]> {
   const provider = params.provider.trim().toLowerCase();
-  // The connection goes: nothing it rotated is swapped any more, and its current key leaves this process's memory.
-  for (const raw of params.labels) {
-    forgetRouterKeyRotation(`${provider}:${raw.trim().toLowerCase() || "default"}`);
-  }
   const routerRoot = normalizeRouterUpstreamRootUrl(params.routerRoot);
   const managementKeyItemId = params.managementKeyItemId?.trim();
   if (!provider || !routerRoot || !managementKeyItemId || params.labels.length === 0) {

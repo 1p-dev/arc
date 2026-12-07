@@ -34,6 +34,7 @@ import {
   resolveProviderApiKeyFromAuthStore,
 } from "../../agents/providers/discovery-cache.js";
 import { emitCatalogChanged } from "../../agents/providers/events.js";
+import { forgetRouterKeyRotation } from "../../agents/providers/router-key-rotation.js";
 import {
   getKnownProvider,
   getUserAddressProviderCard,
@@ -954,6 +955,8 @@ export const providersHandlers: GatewayRequestHandlers = {
       });
       // Notify any registered VirtualAccountAdapter of connection disconnect (never blocks local disconnect).
       for (const connectionProfileId of ownProfiles) {
+        // Nothing the connection rotated is swapped any more, and its current key leaves this process's memory (T-1206).
+        forgetRouterKeyRotation(connectionProfileId);
         await notifyAdapterOnDisconnect({
           provider: id,
           connectionProfileId,

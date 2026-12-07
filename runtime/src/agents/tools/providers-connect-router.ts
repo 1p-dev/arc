@@ -40,6 +40,7 @@ import {
 } from "../../gateway/router-panel/vault-key.js";
 import { getSessionProjectId } from "../../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
+import { bindCredential } from "../../infra/net/bound-credential-guard.js";
 import { generateVaultSecretValue } from "../../vault/generate.js";
 import {
   discardProviderVaultCredential,
@@ -618,6 +619,15 @@ async function rotateExistingRouterClientKey(params: {
       `Rotation failed while updating the Vault item (${error instanceof Error ? error.message : String(error)}). ${removedLine}`,
     );
   }
+  // Bound to the router before any send path can be handed it in place of the old key: the Vault binds it only when
+  // it hands it out, and until then a call carrying the old key to another host would leave with the live new key.
+  bindCredential({
+    value: newClientKey,
+    label: `Vault item ${updated.ref.id}`,
+    source: "vault-binding",
+    scope: `vault:${updated.ref.id}`,
+    origins: () => [endpoint],
+  });
   recordRotation({ connectionProfileId: profileId, retiredKey: oldClientKey, currentKey: newClientKey });
   await flushCaches();
   // 3. Check the turn path end to end with the new key.

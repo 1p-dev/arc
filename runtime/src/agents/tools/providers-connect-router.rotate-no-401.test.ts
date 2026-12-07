@@ -23,6 +23,8 @@ const { resolveOutboundTransport } = await import("../providers/outbound-transpo
 const { clearVirtualAccountAdaptersForTests, registerVirtualAccountAdapter } =
   await import("../providers/virtual-account-adapter.js");
 const rotation = await import("../providers/router-key-rotation.js");
+const { findBoundCredentialViolation, resetBoundCredentialsForTests } =
+  await import("../../infra/net/bound-credential-guard.js");
 
 const CTX = { sessionKey: "agent:main:main", runId: "run-1", agentId: "main" };
 const CALL = {
@@ -194,6 +196,18 @@ function rotationHarness(over: { verifyOk?: boolean; initialKeys?: string[] } = 
       clientKeys.verifyRouterClientKey({ ...withFetch(params), retryDelaysMs: [], sleep: async () => {} }),
     flushCaches: async () => {
       probe("after cache flush");
+      // Review P2: once a run under way is handed the new key, that key is already held to the router alone, so a path
+      // that sends a router key elsewhere is refused with it as it was with the old one.
+      const handed = rotation.swapRetiredRouterKey({ apiKey: OLD }).apiKey ?? "";
+      if (handed !== OLD) {
+        const headers = { Authorization: `Bearer ${handed}` };
+        if (!findBoundCredentialViolation("https://api.anthropic.com/v1/messages", headers)) {
+          refused.push("after cache flush: the new key could leave for another host");
+        }
+        if (findBoundCredentialViolation(`${ENDPOINT}/messages`, headers)) {
+          refused.push("after cache flush: the new key was refused at its own router");
+        }
+      }
     },
     verifyLive: async () => {
       probe("during live check");
@@ -217,11 +231,13 @@ describe("router key rotation without a 401 window (T-1206)", () => {
     clearCliProxyConnectionHealth();
     registerVirtualAccountAdapter(createCliProxyVirtualAccountAdapter());
     rotation.resetRouterKeyRotationsForTests();
+    resetBoundCredentialsForTests();
   });
   afterEach(() => {
     clearVirtualAccountAdaptersForTests();
     clearCliProxyConnectionHealth();
     rotation.resetRouterKeyRotationsForTests();
+    resetBoundCredentialsForTests();
   });
 
   it("never sends a key the router no longer holds, from a run under way or a new one, at any step", async () => {
