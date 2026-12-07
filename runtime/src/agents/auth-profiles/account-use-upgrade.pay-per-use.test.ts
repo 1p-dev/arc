@@ -129,6 +129,11 @@ describe("pay-per-use keys with no automatic place, after the upgrade", () => {
     expect(othersUse).toEqual({ [NVIDIA]: OFF_BY_UPGRADE, [KIMI_COPY]: OFF_BY_UPGRADE });
     expect(rest).toEqual(fresh());
     expect(recorded?.unattendedBilling.map((account) => account.profileId)).toEqual([NVIDIA, KIMI_COPY]);
+    // A router copy stored without its served kinds still records; its notice entry just names no kinds.
+    expect(recorded?.othersOff.map((account) => [account.profileId, account.kinds === undefined])).toEqual([
+      [NVIDIA, false],
+      [KIMI_COPY, true],
+    ]);
     for (const kind of ROUTING_KINDS) {
       for (const profileId of [NVIDIA, KIMI_COPY]) {
         expect(profileRoutabilityOfKind({ store: after, profileId, kind })).toEqual(

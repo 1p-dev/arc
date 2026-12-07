@@ -111,6 +111,18 @@ export function accountNoticeName(store: AuthProfileStore, profileId: string): {
 }
 
 /**
+ * The kinds an account serves, for the notice's words only. The upgrade runs on the boot path and must never fail for
+ * its wording: a router copy stored without its `servedKinds` makes the reader throw, and the notice then gives no list.
+ */
+function noticeKinds(store: AuthProfileStore, profileId: string): string[] | undefined {
+  try {
+    return servedKindsOfStoredProfile(store, profileId);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Record, in the store in hand, what the switches start as, and mark the store. Undefined when it ran before. Pure over
  * the store: the boot step below holds the lock.
  */
@@ -162,7 +174,8 @@ export function recordAccountUsesInStore(store: AuthProfileStore, now: number): 
       if (storedProfileCanBill(store, profileId)) {
         if (setAccountUse(store, profileId, "others", record(false)).ok) {
           const { name, provider } = accountNoticeName(store, profileId);
-          othersOff.push({ profileId, name, provider, kinds: servedKindsOfStoredProfile(store, profileId) });
+          const kinds = noticeKinds(store, profileId);
+          othersOff.push({ profileId, name, provider, ...(kinds ? { kinds } : {}) });
         }
       } else if (others.default === "off" && setAccountUse(store, profileId, "others", record(true)).ok) {
         othersRecorded += 1;

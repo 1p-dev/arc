@@ -7,21 +7,9 @@
 
 import { useId } from "react";
 import { Switch } from "@/components/ui/switch";
-import { capabilityStatusLine, type AccountUseState, type AccountUseSwitch } from "@/lib/accountUse";
-import { outsideLossWords } from "@/lib/provider-kinds";
+import { capabilityStatusLine, othersCaption, type AccountUseState, type AccountUseSwitch } from "@/lib/accountUse";
 import { cn } from "@/lib/utils";
 import { DETAIL_CARD, DetailSection } from "./DetailSection";
-
-/**
- * What "Other people's use" off takes away, under the switch of an account
- * that can bill: nothing at all in an outsider's chat, side calls included
- * (Frank, 7 Dec 2026 08:43, "enforce it fully"), listing the kinds the account
- * serves (its Used for kinds, from the catalogue), never a fixed list.
- */
-export function othersCaption(kinds: readonly string[]): string {
-  const lost = outsideLossWords(kinds);
-  return `When off, this account does nothing in contacts', callers' and public agents' chats${lost ? `: no ${lost}` : ""}.`;
-}
 
 interface CapabilityRowProps {
   kind: Extract<AccountUseSwitch, "unattended" | "others">;
