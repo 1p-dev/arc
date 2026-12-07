@@ -345,7 +345,8 @@ export function resolveImageGenerationSelectionPlan(params: {
 
 /**
  * The sentence for a provider the list passed over: for one whose accounts this turn may not use (T-1207), the seam's
- * own, which names the account and its switch; else the reason's.
+ * own, worded for the turn (the reason only for an outsider, the account and its switch for the operator); else the
+ * reason's.
  */
 function passedOverSentence(provider: string, reason: ProviderAccessReason, store: PassedOverStore): string {
   if (accountUseRefusalOfReason(reason) === undefined) {

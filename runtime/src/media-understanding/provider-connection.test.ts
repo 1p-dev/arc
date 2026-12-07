@@ -230,11 +230,11 @@ describe("transcription on the provider's connection, with the real seam", () =>
       await expect(runInTurnUseScope(OUTSIDE, connect)).resolves.toMatchObject({ apiKey: CONNECTION_KEY });
     });
 
-    it("is refused, naming the account and its switch, when no account that is on can serve", async () => {
+    it("is refused with the reason only, naming no account, when no account that is on can serve", async () => {
       writeStore({ "openai:work": work });
-      await expect(runInTurnUseScope(OUTSIDE, connect)).rejects.toThrow(
-        /Studio key.*is not used for other people's work/,
-      );
+      const error = await runInTurnUseScope(OUTSIDE, connect).catch((e: unknown) => e);
+      expect(String(error)).toContain("This isn't used for other people's chats.");
+      expect(String(error)).not.toMatch(/Studio key|turn it on|Turn it on|account window/);
     });
 
     it("leaves the operator's own turn served on that account", async () => {

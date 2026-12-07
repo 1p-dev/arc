@@ -175,8 +175,8 @@ function noConnectedSearchProviderNotice(providers: PluginWebSearchProviderEntry
 
 /**
  * The note an answer carries when an earlier provider in the list failed and a later one answered. A provider whose
- * accounts this turn may not use (T-1207) is named by the seam's own sentence, which names the account and its switch,
- * never as "not connected".
+ * accounts this turn may not use (T-1207) is told by the seam's own sentence, worded for the turn (the reason only for
+ * an outsider, the account and its switch for the operator), never as "not connected".
  */
 function failoverNotice(failed: readonly SearchFailure[], used: string): string {
   const refused = failed.flatMap((entry) => (entry.sentence ? [entry.sentence] : []));
