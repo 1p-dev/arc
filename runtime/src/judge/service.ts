@@ -263,7 +263,8 @@ function blockedBy(provider: string, deps: JudgeServiceDeps): string | undefined
   const account = deps.account?.(provider);
   if (account && !account.usable) {
     if (account.reason === "accounts-refused-for-turn") {
-      return `is refused for this turn: ${account.message}`;
+      // One clause of the list `notUsableMessage` joins with semicolons: the sentence without its closing stop.
+      return `is refused for this turn: ${account.message.replace(/\.$/, "")}`;
     }
     return account.reason === "accounts-off" ? "has every account switched off" : "has no account that can serve now";
   }
