@@ -15,6 +15,7 @@
  *   the column), and a store that will not read, stamp nothing: the message is outside.
  */
 
+import type { DatabaseSync } from "node:sqlite";
 import { getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import {
@@ -165,4 +166,64 @@ export function flowRunInputProvenance(run: { id: string; flowName: string }, pr
     flowName: run.flowName,
     ...flowMakerOriginStamp(readFlowRunMakerOrigin(run.id), provedRun),
   });
+}
+
+export type FlowBuildOwnerUpgradeSummary = {
+  total: number;
+  promoted: number;
+  alreadyOperator: number;
+  outsideMaker: number;
+  triggersTotal: number;
+};
+
+function countScalar(db: DatabaseSync, sql: string): number {
+  const row = db.prepare(sql).get() as { n?: unknown } | undefined;
+  return typeof row?.n === "number" ? row.n : Number(row?.n ?? 0);
+}
+
+function tableExists(db: DatabaseSync, tableName: string): boolean {
+  const row = db.prepare("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = ?").get(tableName) as
+    | { ok?: unknown }
+    | undefined;
+  return row?.ok === 1;
+}
+
+/**
+ * Read-only dry-run count for the one-time flow build owner-origin upgrade migration (Design Gate item 14).
+ * Triggers (webhook, schedule, app) inherit their run's maker origin from their build (`readFlowRunMakerOrigin`),
+ * so flagging `flow_builds.makerOrigin` covers every trigger attached to those builds.
+ */
+export function countFlowBuildsForOwnerUpgrade(db: DatabaseSync = getOrchestrationDb()): FlowBuildOwnerUpgradeSummary {
+  if (!tableExists(db, "flow_builds")) {
+    return { total: 0, promoted: 0, alreadyOperator: 0, outsideMaker: 0, triggersTotal: 0 };
+  }
+  const total = countScalar(db, "SELECT COUNT(*) AS n FROM flow_builds");
+  const promoted = countScalar(
+    db,
+    "SELECT COUNT(*) AS n FROM flow_builds WHERE makerOrigin IS NULL OR TRIM(makerOrigin) = ''",
+  );
+  const alreadyOperator = countScalar(db, "SELECT COUNT(*) AS n FROM flow_builds WHERE makerOrigin = 'operator'");
+  const outsideMaker = countScalar(
+    db,
+    "SELECT COUNT(*) AS n FROM flow_builds WHERE makerOrigin IS NOT NULL AND TRIM(makerOrigin) != '' AND makerOrigin != 'operator'",
+  );
+  const triggersTotal = tableExists(db, "flow_trigger_state")
+    ? countScalar(db, "SELECT COUNT(*) AS n FROM flow_trigger_state")
+    : 0;
+  return { total, promoted, alreadyOperator, outsideMaker, triggersTotal };
+}
+
+/**
+ * One-time upgrade backfill for existing flow builds (Design Gate item 14):
+ * sets ONLY `makerOrigin = 'operator'` on rows where `makerOrigin` is NULL or empty.
+ * Every row with a recorded outside maker stays untouched and is counted in `outsideMaker`.
+ */
+export function applyFlowBuildsOwnerUpgrade(db: DatabaseSync = getOrchestrationDb()): FlowBuildOwnerUpgradeSummary {
+  const before = countFlowBuildsForOwnerUpgrade(db);
+  if (before.promoted > 0) {
+    db.prepare(
+      "UPDATE flow_builds SET makerOrigin = 'operator' WHERE makerOrigin IS NULL OR TRIM(makerOrigin) = ''",
+    ).run();
+  }
+  return before;
 }
