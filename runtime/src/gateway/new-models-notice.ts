@@ -37,8 +37,9 @@ import { type CatalogueModel, catalogueModelsByProvider } from "./new-models-cat
  * again. The first check on an instance records what is there and names
  * nothing, and so does a check of the revision already seen: a model that
  * shows up without a new revision (a code change in how rows are read) is
- * recorded quietly, so the next revision, whatever it brings, never names it. It runs after the boot settles and after each catalogue refresh
- * that changes the catalogue, one at a time, and never throws.
+ * recorded quietly, so the next revision, whatever it brings, never names it.
+ * It runs after the boot settles and after each catalogue refresh that
+ * changes the catalogue, one at a time, and never throws.
  */
 
 export const NEW_MODELS_DEDUPE_KEY = "models:new-on-automatic-accounts";
