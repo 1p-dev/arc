@@ -61,9 +61,15 @@ function allowedBlock(text: string): string {
   expect(start).toBeGreaterThan(-1);
   let depth = 0;
   for (let i = text.indexOf("{", start); i < text.length; i += 1) {
-    if (text[i] === "{") depth += 1;
-    if (text[i] === "}") depth -= 1;
-    if (depth === 0) return text.slice(start, i + 1);
+    if (text[i] === "{") {
+      depth += 1;
+    }
+    if (text[i] === "}") {
+      depth -= 1;
+    }
+    if (depth === 0) {
+      return text.slice(start, i + 1);
+    }
   }
   throw new Error("unbalanced block");
 }
@@ -71,12 +77,12 @@ function allowedBlock(text: string): string {
 describe("an agent turns a use switch on only through the operator's card", () => {
   it("names every file that writes a switch, with whether it can turn one on", () => {
     const named = sourceFiles().filter((file) => WRITES_A_SWITCH.test(read(file)));
-    expect(named.sort()).toEqual(Object.keys(WRITERS).sort());
+    expect(named.toSorted()).toEqual(Object.keys(WRITERS).toSorted());
   });
 
   it("names every file that writes a switch map directly, none of them an agent tool or extension", () => {
     const named = sourceFiles().filter((file) => WRITES_A_MAP.test(read(file)));
-    expect(named.sort()).toEqual(Object.keys(MAP_WRITERS).sort());
+    expect(named.toSorted()).toEqual(Object.keys(MAP_WRITERS).toSorted());
   });
 
   it("the operator RPCs refuse any caller but the operator before they write", () => {

@@ -8,12 +8,7 @@
  * `evt=account-use-set-by-agent`.
  */
 
-import {
-  ACCOUNT_USE_LABELS,
-  type AccountUseSwitch,
-  accountUseCheckedLine,
-  isAccountUseSwitch,
-} from "../../canon/account-use.js";
+import { ACCOUNT_USE_LABELS, accountUseCheckedLine, isAccountUseSwitch } from "../../canon/account-use.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { TurnOrigin } from "../../sessions/message-origin.js";
 import { isRouterConnectionAccount, ROUTER_CONNECTION_NO_SWITCH } from "../auth-profiles/account-use-refusal.js";
