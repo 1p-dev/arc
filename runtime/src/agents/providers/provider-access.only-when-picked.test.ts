@@ -93,4 +93,16 @@ describe("a side call named on purpose never falls back to an only-when-picked a
       profileId: PICKED,
     });
   });
+
+  it("a kept-out account this turn may not use at all is named by the turn's refusal, not offered as a pick", async () => {
+    const held = store("off");
+    held.othersUse = { [PICKED]: { allowed: false, by: "operator", at: new Date().toISOString() } };
+    const { access, resolveKey } = deps(held);
+    const answer = await resolveProviderAccess(
+      { ...ON_PURPOSE, turnContext: { outside: true, unattended: false } },
+      access,
+    );
+    expect(answer).toMatchObject({ ok: false, reason: "not-for-others", refusal: "not_for_others" });
+    expect(resolveKey).not.toHaveBeenCalled();
+  });
 });

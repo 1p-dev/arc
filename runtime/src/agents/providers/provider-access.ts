@@ -358,7 +358,8 @@ function accountFromStore(
           provider,
           kind: params.kind,
           ...(params.modelId ? { modelId: params.modelId } : {}),
-          keptOut: [...keptOut],
+          // Only accounts this turn may use at all: one its switches refuse is named by the turn's own answer below.
+          keptOut: [...keptOut].filter((profileId) => !refusals.has(profileId)),
         })
       : undefined;
     if (onlyWhenPicked) {
