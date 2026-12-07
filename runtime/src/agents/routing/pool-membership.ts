@@ -226,9 +226,9 @@ export function reconcilePoolMembership(params: {
       }
     };
 
-    const markerRow = handle.db.prepare(`SELECT value_json FROM routing_settings WHERE key = ?`).get(
-      POOL_MEMBERSHIP_SEED_KEY,
-    ) as { value_json: string } | undefined;
+    const markerRow = handle.db
+      .prepare(`SELECT value_json FROM routing_settings WHERE key = ?`)
+      .get(POOL_MEMBERSHIP_SEED_KEY) as { value_json: string } | undefined;
     let marker: PoolMembershipMarker | undefined;
     try {
       marker = markerRow ? parseMarker(JSON.parse(markerRow.value_json)) : undefined;
@@ -246,9 +246,9 @@ export function reconcilePoolMembership(params: {
       }
       seeded = true;
     } else {
-      const targetRow = handle.db.prepare(`SELECT value_json FROM routing_settings WHERE key = ?`).get(
-        ACCOUNT_ADD_TARGET_KEY,
-      ) as { value_json: string } | undefined;
+      const targetRow = handle.db
+        .prepare(`SELECT value_json FROM routing_settings WHERE key = ?`)
+        .get(ACCOUNT_ADD_TARGET_KEY) as { value_json: string } | undefined;
       let target: AccountAddTarget | undefined;
       try {
         target = targetRow ? parseAddTarget(JSON.parse(targetRow.value_json)) : undefined;

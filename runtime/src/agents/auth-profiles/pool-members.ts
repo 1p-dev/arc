@@ -35,7 +35,10 @@ export function isPoolMembershipCandidate(store: AuthProfileStore, profileId: st
 }
 
 /** Every account that belongs in some pool, from the same rows the Accounts page lists. */
-export function listPoolMemberCandidates(params?: { stateDir?: string; store?: AuthProfileStore }): PoolMemberCandidate[] {
+export function listPoolMemberCandidates(params?: {
+  stateDir?: string;
+  store?: AuthProfileStore;
+}): PoolMemberCandidate[] {
   const store = params?.store ?? ensureAuthProfileStore();
   const rows = checkOnboardStatus(params?.stateDir ?? resolvePlayerOneStateDir()).providers;
   const out: PoolMemberCandidate[] = [];

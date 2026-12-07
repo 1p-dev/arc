@@ -79,14 +79,19 @@ describe("Default Pool reads its own list (D-1207)", () => {
   it("offers a Default chat only Default's accounts, and the G1 chat only G1's", () => {
     pools(["anthropic:default-one"]);
     expect(
-      resolveAuthProfileOrder({ store: store(), provider: "anthropic", poolId: DEFAULT_ACCOUNT_POOL_ID, routableFor: "chat" }),
+      resolveAuthProfileOrder({
+        store: store(),
+        provider: "anthropic",
+        poolId: DEFAULT_ACCOUNT_POOL_ID,
+        routableFor: "chat",
+      }),
     ).toEqual(["anthropic:default-one"]);
     expect(resolveAuthProfileOrder({ store: store(), provider: "anthropic", routableFor: "chat" })).toEqual([
       "anthropic:default-one",
     ]);
-    expect(resolveAuthProfileOrder({ store: store(), provider: "anthropic", poolId: "g1", routableFor: "chat" })).toEqual([
-      "anthropic:g1-only",
-    ]);
+    expect(
+      resolveAuthProfileOrder({ store: store(), provider: "anthropic", poolId: "g1", routableFor: "chat" }),
+    ).toEqual(["anthropic:g1-only"]);
   });
 
   it("ignores a stale pick of the G1 account in a Default chat", () => {
@@ -119,7 +124,12 @@ describe("Default Pool reads its own list (D-1207)", () => {
     pools([]);
     process.env.ANTHROPIC_API_KEY = "test-env-key"; // secret-scan-ok -- inert test fixture
     expect(
-      resolveAuthProfileOrder({ store: store(), provider: "anthropic", poolId: DEFAULT_ACCOUNT_POOL_ID, routableFor: "chat" }),
+      resolveAuthProfileOrder({
+        store: store(),
+        provider: "anthropic",
+        poolId: DEFAULT_ACCOUNT_POOL_ID,
+        routableFor: "chat",
+      }),
     ).toEqual([]);
     const key = await getApiKeyForModel({
       model: model as never,

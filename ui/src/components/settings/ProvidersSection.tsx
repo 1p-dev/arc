@@ -847,8 +847,8 @@ export function ProvidersSection({
   // Flat draggable priority list for the active pool: direct and `via CLIProxyAPI`
   // accounts freely interleaved, with zero forced provider/router group locks.
   const orderedProviders = useMemo(
-    // A runtime without `pools.*` has no pools: every account shows, in the legacy order.
-    () => orderAccountsForPool(accountEntries, poolsSupported ? activePool : null, providerOrder, accountOrder),
+    // A runtime without `pools.*` has no pools: every account shows, as before pools existed.
+    () => orderAccountsForPool(accountEntries, activePool, providerOrder, accountOrder, { onlyListed: poolsSupported }),
     [accountEntries, activePool, poolsSupported, providerOrder, accountOrder],
   );
 

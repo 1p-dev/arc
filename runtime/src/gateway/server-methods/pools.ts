@@ -23,6 +23,7 @@ import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { isProfileInCooldown } from "../../agents/auth-profiles/usage.js";
 import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-account-fields.js";
+import { clearAccountAddTargetForPool, writeAccountAddTarget } from "../../agents/routing/pool-membership.js";
 import {
   type AccountPool,
   type AccountPoolStrategy,
@@ -42,7 +43,6 @@ import {
   writeAccountPool,
   writeAgentPool,
 } from "../../agents/routing/pools-store.js";
-import { clearAccountAddTargetForPool, writeAccountAddTarget } from "../../agents/routing/pool-membership.js";
 import { readRoutingTable } from "../../agents/routing/store.js";
 import { hasTerminalOAuthRefreshEvidence, isOperatorDisableActive } from "../../canon/availability.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";

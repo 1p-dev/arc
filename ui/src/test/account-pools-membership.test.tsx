@@ -22,8 +22,9 @@ describe("Default shows only its own list", () => {
     expect(ordered.map((r) => r.id)).toEqual(["openai:b", "anthropic:a"]);
   });
 
-  it("shows every account where there are no pools yet (an older runtime)", () => {
-    expect(orderAccountsForPool(rows, null).map((r) => r.id).sort()).toEqual(["anthropic:a", "anthropic:g1", "openai:b"]);
+  it("shows every account on a runtime without pools, its stand-in Default's list first", () => {
+    const ordered = orderAccountsForPool(rows, { isDefault: true, accountOrder: ["openai:b"] }, [], {}, { onlyListed: false });
+    expect(ordered.map((r) => r.id)).toEqual(["openai:b", "anthropic:a", "anthropic:g1"]);
   });
 });
 

@@ -192,7 +192,7 @@ describe("removeProfileFromNamedAccountPools", () => {
     pool(DEFAULT_ACCOUNT_POOL_ID, ["anthropic:a", "anthropic:b"]);
     pool("g1", ["anthropic:a"]);
     pool("studio", ["anthropic:a"]);
-    expect([...removeProfileFromNamedAccountPools("anthropic:a", ["g1", DEFAULT_ACCOUNT_POOL_ID])].sort()).toEqual([
+    expect(removeProfileFromNamedAccountPools("anthropic:a", ["g1", DEFAULT_ACCOUNT_POOL_ID]).toSorted()).toEqual([
       "default",
       "g1",
     ]);

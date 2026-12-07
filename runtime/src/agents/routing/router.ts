@@ -2024,10 +2024,9 @@ function implicitDefaultChain(params: {
   // with no stored profile at all (keyless) also counts, as `providerServesChatInPool` says.
   const poolProviderSet = activePool
     ? new Set(
-        deriveProviderOrderFromPool(
-          activePool.accountOrder,
-          (profileId) => store?.profiles?.[profileId]?.provider,
-        ).map((id) => normalizeProviderIdForAuth(id)),
+        deriveProviderOrderFromPool(activePool.accountOrder, (profileId) => store?.profiles?.[profileId]?.provider).map(
+          (id) => normalizeProviderIdForAuth(id),
+        ),
       )
     : undefined;
   const storedProviders = new Set(
