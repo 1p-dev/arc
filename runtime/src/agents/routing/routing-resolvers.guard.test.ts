@@ -113,6 +113,10 @@ const PICKING: Allowed = new Map([
   ["src/agents/model-auth.ts", "not a choice: whether a provider has any usable credential at all"],
   ["src/agents/claude-cli-provision.ts", "resolver: Claude Code's sign-in, judged for chat on the order it reads"],
   ["src/agents/model-auth-label.ts", "not a choice: the label of the account a model would use, for display"],
+  [
+    "src/agents/pi-auth-credentials.ts",
+    "resolver: pi's one key per provider, in the account order with every unusable account left out (T-1207); a turn's chosen key is set over it",
+  ],
   ["src/agents/session-model-authority.ts", "not a choice: whether a provider has any account at all"],
   ["src/auto-reply/reply/directive-handling.auth.ts", "not a choice: /model's status lists a provider's accounts"],
   ["src/commands/auth-choice.apply.api-key-providers.ts", "not a choice: the CLI's setup finds the account it set up"],
