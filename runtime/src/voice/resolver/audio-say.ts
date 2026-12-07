@@ -30,31 +30,16 @@ function isAudioSayProvider(value: string): value is AudioSayProvider {
 
 /**
  * A voice account refused for this turn's use ("Other people's use", or unattended use, is off for it; T-1207): the
- * account is connected, so never `provider_not_connected`. Whoever reads the answer may be the outsider, so the
- * sentence gives only the reason and names no account or key; the operator's log names them.
+ * account is connected, so never `provider_not_connected`. Its message is the seam's own, worded for the turn
+ * (`accountUseRefusalMessage`): an outsider is told the reason only, with no account, key or "turn it on".
  */
 export const AUDIO_SAY_TURN_REFUSAL_CODE = "provider_refused_for_turn";
 
 type VoiceConnectionReason = Extract<VoiceConnectionStatus, { connected: false }>["reason"];
 
-/** The sentence for a turn refusal, by the switch that refused it: no account, provider or key named. */
-export function audioSayTurnRefusalMessage(reason: VoiceConnectionReason): string {
-  return accountUseRefusalOfReason(reason) === "not_for_unattended"
-    ? "Spoken replies aren't available in this run: the voice accounts are not used for unattended work."
-    : "Spoken replies aren't available in this chat: the voice accounts are not used for other people's chats.";
-}
-
-/**
- * The tool's answer for a voice connection that cannot serve: a turn refusal gets its own code and the sentence that
- * names nothing; anything else is not connected, with the connection's own message for the operator's agent.
- */
-export function audioSayConnectionRefusal(
-  reason: VoiceConnectionReason,
-  message: string,
-): { code: string; message: string; forTurn: boolean } {
-  return accountUseRefusalOfReason(reason)
-    ? { code: AUDIO_SAY_TURN_REFUSAL_CODE, message: audioSayTurnRefusalMessage(reason), forTurn: true }
-    : { code: "provider_not_connected", message, forTurn: false };
+/** The tool's code for a voice connection that cannot serve: a turn refusal keeps its own, anything else is not connected. */
+export function audioSayConnectionRefusalCode(reason: VoiceConnectionReason): string {
+  return accountUseRefusalOfReason(reason) ? AUDIO_SAY_TURN_REFUSAL_CODE : "provider_not_connected";
 }
 
 export type AudioSayRequest = { provider?: string; voiceId?: string; model?: string };
@@ -80,7 +65,7 @@ export type AudioSayRefusal = {
   code: string;
   message: string;
   details?: Record<string, unknown>;
-  /** For the operator's log only, never the answer: the accounts a turn refusal refused, by their sentence. */
+  /** For the operator's log only, never the answer: the providers a turn refusal refused, and why. */
   operatorNote?: string;
 };
 
@@ -132,15 +117,11 @@ export function resolveAudioSay(
   const explicit = request.provider?.trim().toLowerCase() ?? "";
   const explicitStatus = explicit && isAudioSayProvider(explicit) ? deps.status(explicit) : undefined;
   if (explicitStatus && !explicitStatus.connected) {
-    const refusal = audioSayConnectionRefusal(explicitStatus.reason, explicitStatus.message);
+    const code = audioSayConnectionRefusalCode(explicitStatus.reason);
     return refuse(
-      refusal.forTurn
-        ? { code: refusal.code, message: refusal.message, operatorNote: explicitStatus.message }
-        : {
-            code: refusal.code,
-            message: refusal.message,
-            details: { provider: explicit, reason: explicitStatus.reason },
-          },
+      code === AUDIO_SAY_TURN_REFUSAL_CODE
+        ? { code, message: explicitStatus.message, operatorNote: `${explicit}: ${explicitStatus.reason}` }
+        : { code, message: explicitStatus.message, details: { provider: explicit, reason: explicitStatus.reason } },
       { provider: explicit, decidedBy: "request" },
     );
   }
@@ -153,8 +134,8 @@ export function resolveAudioSay(
     if (refusedForTurn.length > 0) {
       return refuse({
         code: AUDIO_SAY_TURN_REFUSAL_CODE,
-        message: audioSayTurnRefusalMessage(refusedForTurn[0].reason),
-        operatorNote: refusedForTurn.map((status) => status.message).join(" "),
+        message: refusedForTurn[0].message,
+        operatorNote: refusedForTurn.map((status) => `${status.provider}: ${status.reason}`).join(", "),
       });
     }
     return refuse({

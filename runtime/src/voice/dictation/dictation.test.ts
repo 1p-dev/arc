@@ -1194,3 +1194,36 @@ describe("Use in Arc & outsider turn wiring (T-1206)", () => {
     expect(activeDictationSessionCount()).toBe(0);
   });
 });
+
+// T-1207 Done Gate: dictation refused for the turn words its refusal for that turn. An outsider is told the reason
+// only, with no account name or "turn it on"; the operator's own check keeps the account's name.
+describe("dictation refusal words for the turn", () => {
+  const SETTING_AT = "2026-12-07T08:00:00.000Z";
+  const store: AccountUseStore = {
+    profiles: {
+      "xai:personal": { type: "api_key", provider: "xai", key: "test-key-1" }, // secret-scan-ok: unit-test dummy
+    },
+    othersUse: { "xai:personal": { allowed: false, by: "operator", at: SETTING_AT } },
+    unattendedUse: { "xai:personal": { allowed: false, by: "operator", at: SETTING_AT } },
+  };
+  const NAMES = /xai|personal|turn it on|account window|key/i;
+
+  it.each([
+    ["a pinned account", { provider: "xai", profileId: "xai:personal" }],
+    ["the provider's accounts", { provider: "xai" }],
+  ])("tells an outside turn the reason only, for %s", (_label, target) => {
+    const refusal = checkDictationAccountUse(target, { store, turnContext: { outside: true, unattended: false } });
+    expect(refusal).toMatchObject({ reason: "not_for_others" });
+    expect(refusal?.message).toBe("This isn't used for other people's chats.");
+    expect(refusal?.message).not.toMatch(NAMES);
+  });
+
+  it("tells an unattended run of the operator's the account to turn on", () => {
+    const refusal = checkDictationAccountUse(
+      { provider: "xai", profileId: "xai:personal" },
+      { store, turnContext: { outside: false, unattended: true } },
+    );
+    expect(refusal).toMatchObject({ reason: "not_for_unattended" });
+    expect(refusal?.message).toMatch(/turn it on/i);
+  });
+});

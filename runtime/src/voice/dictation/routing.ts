@@ -26,6 +26,7 @@ import {
 import { listProfilesForProvider } from "../../agents/auth-profiles/profiles.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import { connectionProviderName } from "../../agents/providers/provider-access-message.js";
+import { OUTSIDE_ANY_TURN, type TurnContextInput } from "../../agents/turn-use-scope.js";
 import type { AccountUseRefusal, AvailabilityContext } from "../../canon/availability-verdict.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import {
@@ -163,6 +164,11 @@ export function checkDictationAccountUse(
   if (!store) {
     return undefined;
   }
+  // The refusal is worded for the turn it was judged for (T-1207 Done Gate): an outsider's turn is told the reason
+  // only, with no account name or "turn it on"; a check with no turn keeps the operator's sentence.
+  const messageTurn: TurnContextInput = turnContext
+    ? { outside: turnContext.outside === true, unattended: turnContext.unattended === true }
+    : OUTSIDE_ANY_TURN;
 
   if (target.profileId) {
     const reason = accountUseRefusal(store, target.profileId, turnContext);
@@ -173,7 +179,7 @@ export function checkDictationAccountUse(
       provider: target.provider,
       profileId: target.profileId,
       reason,
-      message: accountUseRefusalMessage(store, target.profileId, reason),
+      message: accountUseRefusalMessage(store, target.profileId, reason, messageTurn),
     };
   }
 
@@ -207,7 +213,7 @@ export function checkDictationAccountUse(
         provider: target.provider,
         profileId: firstTurnRefusal.profileId,
         reason: firstTurnRefusal.reason,
-        message: accountUseRefusalMessage(store, firstTurnRefusal.profileId, firstTurnRefusal.reason),
+        message: accountUseRefusalMessage(store, firstTurnRefusal.profileId, firstTurnRefusal.reason, messageTurn),
       };
     }
     return undefined;
@@ -225,7 +231,7 @@ export function checkDictationAccountUse(
     provider: target.provider,
     profileId: refusedProfileId,
     reason,
-    message: accountUseRefusalMessage(store, refusedProfileId, reason),
+    message: accountUseRefusalMessage(store, refusedProfileId, reason, messageTurn),
   };
 }
 
