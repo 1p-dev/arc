@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { PoolMembershipDialog, type PoolMembershipAsk } from "@/components/settings/pools/PoolMembershipDialog";
 import { orderAccountsForPool } from "@/lib/accountPoolDisplay";
 import { disconnectStopNote, disconnectThenApply, type RemoveResponse } from "@/lib/poolMembershipDisconnect";
+import { CUSTOM_CHOICE_ID, storedProviderOfChoice } from "@/components/add-account/catalogue";
 
 /** D-1207 (Frank, 7 Dec 2026): an account joins only the pools it's added to; Default is an ordinary pool. */
 
@@ -142,5 +143,14 @@ describe("disconnecting in turn before a pool change", () => {
     const result = await disconnectThenApply({ ids: ["a:1", "a:2", "a:3"], nameOf, remove, asksOwnQuestion, handOver: vi.fn(), apply });
     expect(result).toEqual({ done: 3, total: 3, applied: true });
     expect(apply).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the pool noted for a new account (review R2-1)", () => {
+  it("is scoped to the card's provider, and unscoped for a custom endpoint, whose provider the form names", () => {
+    expect(storedProviderOfChoice("anthropic")).toBe("anthropic");
+    expect(storedProviderOfChoice("google-antigravity")).toBe("google-antigravity");
+    // The custom endpoint is the Done Gate's test account: added with G1 open, it must land in G1.
+    expect(storedProviderOfChoice(CUSTOM_CHOICE_ID)).toBeUndefined();
   });
 });

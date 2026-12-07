@@ -29,6 +29,15 @@ export type ConnectMethod = "sign-in" | "key" | "endpoint" | "assistant";
 /** The custom endpoint's card id, which the connect step opens on its address form. */
 export const CUSTOM_CHOICE_ID = "custom";
 
+/**
+ * The provider an account added from this card is stored under, when the card alone says so (D-1207 review R2-1):
+ * every card's id is its provider's, except the custom endpoint's, whose provider the person names in its form. The
+ * Accounts page scopes the pool it notes for the new account to this provider; unknown means any new account.
+ */
+export function storedProviderOfChoice(cardId: string): string | undefined {
+  return cardId === CUSTOM_CHOICE_ID ? undefined : cardId;
+}
+
 export interface ProviderChoice {
   /** The card's id, which the connect step opens (`ProviderSetupScreen`'s `initialProviderId`). */
   id: string;

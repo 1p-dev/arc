@@ -16,6 +16,7 @@ import {
   type PoolOrphan,
 } from "@/gateway/accountPools";
 import { disconnectStopNote, disconnectThenApply } from "@/lib/poolMembershipDisconnect";
+import { storedProviderOfChoice } from "@/components/add-account/catalogue";
 import {
   PoolMembershipDialog,
   type PoolMembershipAccount,
@@ -2891,7 +2892,7 @@ export function ProvidersSection({
         onConnectStart={(providerId) => {
           if (!poolsSupported || !activePool) return;
           const pool = activePool;
-          void setAccountAddTarget(gw, pool.id, providerId).then((error) => {
+          void setAccountAddTarget(gw, pool.id, storedProviderOfChoice(providerId)).then((error) => {
             if (error) toast.error(`The new account may land in Default Pool, not ${pool.name}: ${error}`);
           });
         }}
