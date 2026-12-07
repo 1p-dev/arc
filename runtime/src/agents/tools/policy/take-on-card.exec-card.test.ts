@@ -1,6 +1,7 @@
 /**
  * The pending take-on card on the real exec card's answer (T-1207): the decision words the gateway gives map to yes,
- * no and no answer in time, and the card is raised as a take-on card (owner-only, Always off, open, 30 minutes).
+ * no and no answer in time, and the card is raised as the blocking take-on card is (Always off, open, the same
+ * window; Mai's simple cut, 21:33).
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -15,7 +16,8 @@ vi.mock("../../bash-tools.exec-approval-request.js", () => ({
   },
 }));
 
-const { clearTakeOnCardsForTest, raiseTakeOnCardPending, TAKE_ON_CARD_WINDOW_MS } = await import("./take-on-card.js");
+const { clearTakeOnCardsForTest, raiseTakeOnCardPending } = await import("./take-on-card.js");
+const { DEFAULT_APPROVAL_TIMEOUT_MS } = await import("../../bash-tools.exec-runtime.js");
 
 afterEach(() => {
   clearTakeOnCardsForTest();
@@ -25,8 +27,7 @@ afterEach(() => {
 const notes = {
   deliverNote: async () => undefined,
   recordNote: async () => undefined,
-  chatIsOutside: () => false,
-  waiting: { keep: async () => undefined, markAnswered: async () => undefined, forget: async () => undefined },
+  askingOrigin: () => ({ origin: "operator" as const, passedOn: false }),
 };
 
 async function answerFor(decision: string | null): Promise<string> {
@@ -53,13 +54,12 @@ describe("a pending take-on card on the exec card", () => {
     expect(await answerFor(decision)).toBe(answer);
   });
 
-  it("raises it as a take-on card: Always off, open, owner-only, for the card's window", async () => {
+  it("raises it as the take-on card: Always off, open, for today's window", async () => {
     await answerFor("deny");
     expect(gateway.requests[0]).toMatchObject({
       alwaysAllowPersists: false,
       openCommand: true,
-      takeOn: true,
-      timeoutMs: TAKE_ON_CARD_WINDOW_MS,
+      timeoutMs: DEFAULT_APPROVAL_TIMEOUT_MS,
       sessionKey: "agent:main:main",
     });
   });
