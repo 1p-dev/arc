@@ -292,6 +292,10 @@ describe("a move", () => {
       // Never usable by neither: the provider the account now sits under may use its key.
       const account = h.store.profiles["player-one-trial:plan-free-trial"] ? "player-one-trial" : "player-one-provider";
       expect(h.vault.users("item-free-trial")).toContain(`provider:${account}`);
+      if (cut === "store-write-1") {
+        // Step 0 ran before the rename: both providers may use the key, so a turn either side of the rename resolves it.
+        expect(h.vault.users("item-free-trial")).toEqual(["provider:player-one-provider", "provider:player-one-trial"]);
+      }
       const before = { rewrites: h.rewrites.length, pools: h.pools.length, redirects: h.redirects.length };
       await runPlayerOneTrialMove(h.deps());
       // The replay does phase 2 whole: the same routing rewrite, pools and redirects an uncut run does.

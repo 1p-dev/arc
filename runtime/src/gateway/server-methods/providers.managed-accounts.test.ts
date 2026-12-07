@@ -58,7 +58,12 @@ describe("Player One Trial's rows and accounts, by hand", () => {
       { id: " Player-One-Trial ", type: "player-one-trial" },
       { id: "my-endpoint", type: "player-one-trial", baseUrl: "https://providers.1p.dev" },
     ]) {
-      const [ok, , error] = await call("providers.connect", { provider, apiKey: "sk-test" }); // secret-scan-ok: fake
+      // The Vault-reference form the key form sends: the managed refusal answers before the reference is even read.
+      const [ok, , error] = await call("providers.connect", {
+        provider,
+        credentialRef: { source: "vault", provider: "player-one", id: "item-x" },
+        projectId: "project-a",
+      });
       expect(ok).toBe(false);
       expect(error?.code).toBe(ErrorCodes.INVALID_REQUEST);
       expect(error?.message).toMatch(MANAGED);
@@ -115,7 +120,8 @@ describe("Player One Trial's rows and accounts, by hand", () => {
   it("leaves Player One Provider's own key form open", async () => {
     const [, , error] = await call("providers.connect", {
       provider: { id: "player-one-provider", type: "player-one-provider" },
-      apiKey: "sk-test", // secret-scan-ok: fake
+      credentialRef: { source: "vault", provider: "player-one", id: "item-x" },
+      projectId: "project-a",
     });
     expect(error?.message ?? "").not.toMatch(MANAGED);
   });

@@ -150,6 +150,23 @@ describe("own account connected: Player One AI removed", () => {
     expect(await planItems()).toHaveLength(0);
   });
 
+  // T-1207 two extensions: only the trial gives way to the operator's own AI; a paid plan's account is theirs to keep.
+  it("removes the trial plan's account and keeps a paid plan's when the operator's own AI connects", async () => {
+    answer = async () => ({
+      status: "ok",
+      plans: [
+        { id: "trial", name: "Free trial", key: TRIAL_KEY },
+        { id: "pro", name: "Pro", key: PRO_KEY, tier: "paid" },
+      ],
+    });
+    await runPlayerOnePlanCheck({ trigger: "claim" }, deps);
+    expect(planProfiles().toSorted()).toEqual(["player-one-provider:plan-pro", "player-one-trial:plan-trial"]);
+    const result = await connect("openai:default", keyAccount("openai"));
+    expect(result).toMatchObject({ status: "removed", planIds: ["trial"] });
+    expect(Object.keys(authStore.profiles).toSorted()).toEqual(["openai:default", "player-one-provider:plan-pro"]);
+    expect(marker()?.removedPlanIds).toEqual(["trial"]);
+  });
+
   it("counts a Player One Provider key the operator pasted by hand, a sign-in and a router's own account", async () => {
     for (const [profileId, credential] of [
       ["player-one-provider:default", keyAccount(PLAYER_ONE_PROVIDER_ID)],

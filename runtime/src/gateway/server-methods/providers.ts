@@ -1411,6 +1411,20 @@ export const providersHandlers: GatewayRequestHandlers = {
   // provider defaults discovery:TRUE so its live /models populate the picker. An
   // explicit caller value always wins.
   "providers.connect": async ({ params, respond, client }) => {
+    // A provider whose accounts only its own service makes (Player One Trial) is refused before anything else is read,
+    // whatever credential form the call carries.
+    const named = (params as { provider?: unknown }).provider;
+    const managed =
+      named && typeof named === "object"
+        ? managedAccountsConnectionProblem({
+            id: typeof (named as { id?: unknown }).id === "string" ? (named as { id: string }).id : "",
+            ...(typeof (named as { type?: unknown }).type === "string" ? { type: (named as { type: string }).type } : {}),
+          })
+        : undefined;
+    if (managed) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, managed));
+      return;
+    }
     const credentialInput = parseConnectParams(params);
     if (!credentialInput.ok) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, credentialInput.message));
