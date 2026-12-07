@@ -23,7 +23,7 @@ import { authProfileDisplayName } from "../../canon/account-name.js";
 import { ACCOUNT_USE_BY_UPGRADE, type AccountUseSetting } from "../../canon/account-use.js";
 import { isMachineSignInProvider } from "../../canon/machine-sign-in.js";
 import {
-  describeProviderAccount,
+  parseVirtualAccountProfileId,
   providerConsumerLabel,
   providerFromProfileId,
 } from "../../canon/provider-account-subject.js";
@@ -73,19 +73,31 @@ export type AccountUseUpgrade = {
   since: number;
 };
 
-function accountName(store: AuthProfileStore, profileId: string): { name: string; provider: string } {
+/**
+ * How the notice names an account: its own name with its provider ("G1 (OpenAI)"), else the provider alone ("Brave
+ * Search"), with its kind only when another account of the same provider would read the same ("xAI (API key)" beside
+ * an xAI sign-in). Never a bare profile id ("default", "api-key"): Mai, 7 Dec 2026, from the first notice on mai.
+ */
+export function accountNoticeName(store: AuthProfileStore, profileId: string): { name: string; provider: string } {
   const credential = store.profiles[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
   const email = (credential as { email?: unknown } | undefined)?.email;
-  const described = describeProviderAccount({
-    profileId,
-    ...(credential ? { provider: credential.provider } : {}),
-    ...(authProfileDisplayName(credential) ? { accountName: authProfileDisplayName(credential) } : {}),
-    ...(typeof email === "string" ? { email } : {}),
-  });
-  return {
-    name: described.account ? `${described.account} (${described.provider})` : described.provider,
-    provider: described.provider,
-  };
+  const own = authProfileDisplayName(credential) ?? (typeof email === "string" ? email.trim() || undefined : undefined);
+  const providerId = credential?.provider ?? providerFromProfileId(profileId);
+  const provider = providerConsumerLabel(providerId);
+  if (own && own.toLowerCase() !== provider.toLowerCase()) {
+    return { name: `${own} (${provider})`, provider };
+  }
+  const via = parseVirtualAccountProfileId(profileId);
+  if (via) {
+    return { name: `${provider} via ${providerConsumerLabel(via.adapter)}`, provider };
+  }
+  const kindOf = (type: string | undefined) => (type === "api_key" ? "API key" : "sign-in");
+  const kind = kindOf(credential?.type);
+  const sameProvider = Object.entries(store.profiles).filter(
+    ([id, other]) =>
+      id !== profileId && providerConsumerLabel(other.provider ?? providerFromProfileId(id)) === provider,
+  );
+  return { name: sameProvider.length > 0 ? `${provider} (${kind})` : provider, provider };
 }
 
 /**
@@ -109,7 +121,7 @@ export function recordAccountUsesInStore(store: AuthProfileStore, now: number): 
       const credentialProvider = store.profiles[profileId]?.provider ?? providerFromProfileId(profileId) ?? "";
       turnedOff.push({
         profileId,
-        ...accountName(store, profileId),
+        ...accountNoticeName(store, profileId),
         ...(arc.warning ? { reason: arc.warning } : {}),
         ...(isMachineSignInProvider(credentialProvider) ? { machineSignIns: true as const } : {}),
       });
@@ -128,7 +140,7 @@ export function recordAccountUsesInStore(store: AuthProfileStore, now: number): 
     ) {
       unattendedRecorded += 1;
       if (storedProfileCanBill(store, profileId)) {
-        const { name, provider } = accountName(store, profileId);
+        const { name, provider } = accountNoticeName(store, profileId);
         unattendedBilling.push({ profileId, name, provider });
       }
     }
@@ -139,7 +151,7 @@ export function recordAccountUsesInStore(store: AuthProfileStore, now: number): 
       // account's billing uses (`storedProfileCanBill`), so subscriptions and included accounts are left alone.
       if (storedProfileCanBill(store, profileId)) {
         if (setAccountUse(store, profileId, "others", record(false)).ok) {
-          const { name, provider } = accountName(store, profileId);
+          const { name, provider } = accountNoticeName(store, profileId);
           othersOff.push({ profileId, name, provider });
         }
       } else if (others.default === "off" && setAccountUse(store, profileId, "others", record(true)).ok) {
