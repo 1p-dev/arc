@@ -43,19 +43,34 @@ for (const theme of ["light", "dark"]) {
       await page.goto(`${base}/dev-cards/gallery-pool-membership.html?theme=${theme}&case=${scenario}`, { waitUntil: "networkidle" });
       await page.waitForSelector("[data-pool-membership-dialog]");
       await page.addStyleTag({ content: SANS });
-      if (scenario === "remove-others") {
-        for (const box of await page.getByRole("checkbox").all()) await box.click();
-      }
       await page.waitForTimeout(500);
-      const text = await page.locator("[data-pool-membership-dialog]").innerText();
+      const dialog = page.locator("[data-pool-membership-dialog]");
+      const check = async (shotTag) => {
+        const box = await dialog.boundingBox();
+        if (!box || box.x < 0 || box.x + box.width > width + 0.5) fail(shotTag, "dialog outside the screen");
+        for (const button of await dialog.getByRole("button").all()) {
+          const b = await button.boundingBox();
+          if (box && b && (b.x < box.x - 0.5 || b.x + b.width > box.x + box.width + 0.5 || b.y + b.height > box.y + box.height + 0.5)) {
+            fail(shotTag, `button "${(await button.innerText()).trim()}" outside the dialog`);
+          }
+        }
+        await page.screenshot({ path: `${out}/${shotTag}.png` });
+      };
+      const text = await dialog.innerText();
       for (const words of EXPECT[scenario]) {
         if (!text.includes(words)) fail(tag, `missing "${words}"`);
       }
-      if (scenario === "remove-others" && !text.includes("This is its last pool")) fail(tag, "ticking every pool shows no last-pool line");
-      const box = await page.locator("[data-pool-membership-dialog]").boundingBox();
-      if (!box || box.x < 0 || box.x + box.width > width + 0.5) fail(tag, "dialog outside the screen");
+      await check(tag);
+      if (scenario === "remove-others") {
+        // Ticking every other pool turns the same dialog into the last-pool disconnect (one ask, D-1207).
+        for (const box of await page.getByRole("checkbox").all()) await box.click();
+        await page.waitForTimeout(200);
+        const ticked = await dialog.innerText();
+        if (!ticked.includes("This is its last pool, so this disconnects the account.")) fail(tag, "ticking every pool shows no last-pool line");
+        if (!/\bDisconnect\b/u.test(ticked)) fail(tag, "ticking every pool shows no Disconnect");
+        await check(`remove-all-ticked-${size}-${theme}`);
+      }
       if (errors.length > 0) fail(tag, `page errors ${errors.length}: ${errors[0]}`);
-      await page.screenshot({ path: `${out}/${tag}.png` });
       console.log(JSON.stringify({ shot: tag, errors: errors.length }));
       await context.close();
     }

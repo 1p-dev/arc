@@ -144,7 +144,8 @@ export function PoolMembershipDialog({
             </div>
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <AlertDialogFooter>
+        {/* Three buttons on a delete: wrap rather than run past the dialog's edge. */}
+        <AlertDialogFooter className="flex-wrap gap-y-2">
           <AlertDialogCancel disabled={busy}>{primary || secondary ? "Cancel" : "Close"}</AlertDialogCancel>
           {secondary ? (
             <Button type="button" variant="secondary" disabled={busy} onClick={secondary.run}>
