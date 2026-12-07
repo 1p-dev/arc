@@ -1,5 +1,6 @@
 import { resolveOllamaApiBase } from "../agents/ollama-models.js";
-import { resolveProviderAccess } from "../agents/providers/provider-access.js";
+import { describeConnectionUnavailable } from "../agents/providers/provider-access-message.js";
+import { accountUseRefusalOfReason, resolveProviderAccess } from "../agents/providers/provider-access.js";
 import { formatErrorMessage } from "../infra/errors.js";
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
 import { resolveEmbeddingModel } from "./catalogue.js";
@@ -32,7 +33,15 @@ function normalizeOllamaModel(model: string): string {
  */
 async function resolveOllamaApiKey(options: EmbeddingProviderOptions): Promise<string | undefined> {
   const access = await resolveProviderAccess({ provider: "ollama", cfg: options.config, agentDir: options.agentDir });
-  return access.ok ? access.apiKey : undefined;
+  if (access.ok) {
+    return access.apiKey;
+  }
+  // An Ollama account this turn may not use refuses the embedding: called without its key, a keyed Ollama would still
+  // be reached for the turn its switch keeps it from (T-1207).
+  if (accountUseRefusalOfReason(access.reason) !== undefined) {
+    throw new Error(access.message ?? describeConnectionUnavailable("ollama", access.reason));
+  }
+  return undefined;
 }
 
 async function resolveOllamaEmbeddingClient(options: EmbeddingProviderOptions): Promise<OllamaEmbeddingClientConfig> {
