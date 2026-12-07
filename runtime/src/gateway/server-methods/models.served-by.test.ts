@@ -6,7 +6,7 @@ import { clearRuntimeAuthProfileStoreSnapshots, saveAuthProfileStore } from "../
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
 import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "../../agents/providers/store.js";
-import { createAccountPool } from "../../agents/routing/pools-store.js";
+import { writeAccountPool } from "../../agents/routing/pools-store.js";
 import { closeRoutingStore, setModelSwitch, setRoutingDbPathForTests } from "../../agents/routing/store.js";
 import { clearConfigCache } from "../../config/config.js";
 import { clearModelsListCacheForTests, modelsHandlers } from "./models.js";
@@ -70,9 +70,9 @@ async function listModels(catalog: ModelCatalogEntry[], params: Record<string, u
     context: { loadGatewayModelCatalog: async () => catalog } as unknown as GatewayRequestContext,
     respond: (ok, payload) => {
       expect(ok).toBe(true);
-      rows = ((payload as { models?: ListedRow[] } | undefined)?.models ?? []) as ListedRow[];
+      rows = (payload as { models?: ListedRow[] } | undefined)?.models ?? [];
     },
-  } as Parameters<(typeof modelsHandlers)["models.list"]>[0]);
+  } as unknown as Parameters<(typeof modelsHandlers)["models.list"]>[0]);
   return rows;
 }
 
@@ -86,9 +86,9 @@ async function getModel(
     context: { loadGatewayModelCatalog: async () => catalog } as unknown as GatewayRequestContext,
     respond: (ok, payload) => {
       expect(ok).toBe(true);
-      model = ((payload as { model?: ListedRow | null } | undefined)?.model ?? null) as ListedRow | null;
+      model = (payload as { model?: ListedRow | null } | undefined)?.model ?? null;
     },
-  } as Parameters<(typeof modelsHandlers)["models.get"]>[0]);
+  } as unknown as Parameters<(typeof modelsHandlers)["models.get"]>[0]);
   return model;
 }
 
@@ -248,7 +248,13 @@ describe("T-1207: models.list and models.get name the serving account from the #
       usageStats: {},
     };
     saveAuthProfileStore(store, tempDir);
-    const keyPool = createAccountPool({ name: "Key Pool", accountOrder: ["xai:api-key"] }, "operator");
+    const keyPool = writeAccountPool({
+      id: "key-pool",
+      name: "Key Pool",
+      isDefault: false,
+      accountOrder: ["xai:api-key"],
+      strategy: { kind: "inherit" },
+    });
 
     const [inDefault] = await listModels(GROK_CATALOG);
     expect(inDefault.servedBy).toEqual({
