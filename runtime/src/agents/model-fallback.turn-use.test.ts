@@ -27,8 +27,11 @@ const PRIMARY = { provider: "openai", model: "gpt-4.1-mini" };
 const FALLBACK = { provider: "anthropic", model: "claude-haiku-3-5" };
 const OFF = { allowed: false, by: "operator", at: "2026-12-06T17:00:00.000Z" };
 
-/** The primary's provider has one account, switched off for unattended work; the fallback's has none (an env key). */
-function store(): AuthProfileStore {
+/**
+ * The primary's provider has one account, switched off for unattended work (and, with `offInArc`, off in Arc too); the
+ * fallback's has none (an env key).
+ */
+function store(offInArc = false): AuthProfileStore {
   return {
     version: 1,
     profiles: {
@@ -39,6 +42,7 @@ function store(): AuthProfileStore {
       },
     },
     unattendedUse: { "openai:only": OFF },
+    ...(offInArc ? { arcUse: { "openai:only": OFF } } : {}),
   } as AuthProfileStore;
 }
 
@@ -55,8 +59,8 @@ function chainCfg(): PlayerOneConfig {
   } as unknown as Partial<PlayerOneConfig>);
 }
 
-async function walk(turnContext?: { unattended?: boolean; outside?: boolean }) {
-  mockedEnsureAuthProfileStore.mockReturnValue(store());
+async function walk(turnContext?: { unattended?: boolean; outside?: boolean }, offInArc = false) {
+  mockedEnsureAuthProfileStore.mockReturnValue(store(offInArc));
   const run = vi.fn(async (_provider: string, _model: string) => "ok");
   const result = await runWithModelFallback({
     cfg: chainCfg(),
@@ -94,6 +98,19 @@ describe("runWithModelFallback for a turn its accounts are switched off for", ()
       (attempt) => attempt.provider === PRIMARY.provider && attempt.model === PRIMARY.model,
     );
     expect(skipped?.error).toContain("switched off for this kind of turn");
+  });
+
+  // #1020's all-off skip meets this one: an account off in Arc says so first, on an unattended turn too, never "off for
+  // this kind of turn" (the decider answers not_used_in_arc before not_for_unattended).
+  it("says not_used_in_arc for an account off in Arc on an unattended turn", async () => {
+    const { result, dispatched } = await walk({ unattended: true }, true);
+
+    expect(dispatched).toEqual([`${FALLBACK.provider}/${FALLBACK.model}`]);
+    const skipped = result.attempts.find(
+      (attempt) => attempt.provider === PRIMARY.provider && attempt.model === PRIMARY.model,
+    );
+    expect(skipped).toMatchObject({ reason: "no_usable_account", code: "not_used_in_arc" });
+    expect(skipped?.error).not.toContain("switched off for this kind of turn");
   });
 
   // CONTROL: a turn somebody watches keeps the primary, as before.
