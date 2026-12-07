@@ -107,6 +107,7 @@ const UNUSABLE: Readonly<Record<PurposeUnusableReason, string>> = {
   "needs-api-key": "is connected only by a sign-in, and this job needs an API key added to the same provider",
   "not-for-others": "has its accounts not used for other people's work (each account's window can turn it on)",
   "not-for-unattended": "has its accounts not used for unattended work (each account's window can turn it on)",
+  "only-when-picked": "has its account for this job unable to serve, and its other accounts are used only when picked",
 };
 
 /**
