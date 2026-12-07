@@ -9,7 +9,11 @@ import {
 } from "../../agents/auth-profiles/oauth-connect-last-attempt.js";
 import { recordOAuthConnectResult } from "../../agents/auth-profiles/oauth-connect-trail.js";
 import { handleOnboardOAuthStart } from "../../agents/auth-profiles/oauth-start.js";
-import { checkOnboardStatus, type OnboardStatus } from "../../agents/auth-profiles/onboard-status.js";
+import {
+  checkOnboardStatus,
+  type OnboardAccountTraining,
+  type OnboardStatus,
+} from "../../agents/auth-profiles/onboard-status.js";
 import { listProfilesForProvider } from "../../agents/auth-profiles/profiles.js";
 import { getAuthStoreLoadError, loadAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import { formatVirtualAccountPlanLabel } from "../../agents/auth-profiles/virtual-account-fields.js";
@@ -51,6 +55,37 @@ import type { GatewayRequestHandlers } from "./types.js";
 
 /** Above this, a status read is worth telling the operator about. */
 const SLOW_STATUS_MS = 500;
+
+/**
+ * The row's training facts (`training`), from its catalogue file's `account.training`, chosen by the account's kind
+ * (Use in Arc plan 02, "Training is chosen by account kind"): an API key reads `apiKey`, a subscription or sign-in
+ * `subscription`. A router copy is a row of its upstream provider, so it reads the upstream's entry for its own kind
+ * (a Pro/Max copy: `subscription`). A sign-in held on a computer, an included account and a kind the file has no entry
+ * for get none, so the window says "Not known": never a guess.
+ */
+export function trainingOfRow(
+  row: OnboardStatus["providers"][number],
+  account: ReturnType<typeof curatedProviderAccount>,
+): OnboardAccountTraining | undefined {
+  if (row.source !== "profile" || row.type === "machine" || !account?.training) {
+    return undefined;
+  }
+  const kind =
+    row.accountKind ??
+    (row.type === "api_key" ? "api" : row.type === "oauth" || row.type === "token" ? "subscription" : undefined);
+  const entry =
+    kind === "api" ? account.training.apiKey : kind === "subscription" ? account.training.subscription : undefined;
+  if (!entry) {
+    return undefined;
+  }
+  return {
+    trains: entry.trains,
+    ...(entry.setting ? { setting: entry.setting } : {}),
+    ...(entry.steps && entry.steps.length > 0 ? { steps: [...entry.steps] } : {}),
+    ...(entry.link ? { link: entry.link } : {}),
+    ...(account.termsCheckedAt ? { checkedAt: account.termsCheckedAt } : {}),
+  };
+}
 
 /**
  * Each row with the account notes, the page links, the kinds of model and the
@@ -112,9 +147,11 @@ export function withCatalogueAccounts(status: OnboardStatus): OnboardStatus {
       // never answered is on it, so the panel says so as it does for an "on".
       const onPlanUnlessDeclined =
         account?.planUnlessDeclined === true && row.source === "profile" && row.accountPlanDeclined !== true;
+      const training = trainingOfRow(row, account);
       return {
         ...row,
         ...(account ? { catalogueAccount: account } : {}),
+        ...(training ? { training } : {}),
         ...(links ? { catalogueLinks: links } : {}),
         ...(kinds.length > 0 ? { catalogueKinds: kinds } : {}),
         ...(facts ? { catalogueBilling: facts.billing ?? impliedBilling(facts.account) } : {}),

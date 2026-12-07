@@ -17,14 +17,14 @@ import type { GatewayRequestHandlers } from "./types.js";
 /**
  * An account's use switches on Accounts (Use in Arc, T-1206, canon `account-use.ts`), and pausing a router account in
  * its router. Admin-scoped, and the operator's own connection alone (`isOperatorCaller`): an agent's tool reaches the
- * gateway over the loopback with the same scope, and an agent uses the `providers` tool's account_use, which asks it to
- * confirm. Pausing in the router is the operator's account-window action alone: no agent tool reaches it. The
+ * gateway over the loopback with the same scope, and an agent uses the `providers` tool's account_use, whose turning
+ * on asks the operator on a card. Pausing in the router is the operator's account-window action alone: no agent tool reaches it. The
  * operator's own switch never asks: the confirm for turning a switch on with a vendor's warning is shown by the page
  * before it calls this.
  */
 
 const OPERATOR_ONLY =
-  "an account's use switches are the operator's on Accounts; an agent uses the providers tool's account_use, which asks it to confirm turning one on";
+  "an account's use switches are the operator's on Accounts; an agent uses the providers tool's account_use, which asks the operator on a card to turn one on";
 
 export const providerAccountUseHandlers: GatewayRequestHandlers = {
   /** Sets one of an account's use switches, recorded as set by the operator now. */

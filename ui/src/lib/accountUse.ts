@@ -257,9 +257,12 @@ export function capabilityStatusLine(view: AccountUseState, defaultOnText: strin
     month: "short",
     year: "numeric",
   });
+  const state = view.setting.allowed ? "On" : "Off";
+  // The upgrade to the switches recorded it (canon ACCOUNT_USE_BY_UPGRADE): nobody to name, so never "an agent".
+  if (view.setting.by === "upgrade") return `${state} since ${date}, set by the upgrade.`;
   const by =
     view.setting.by === "operator"
       ? "you"
       : view.setterName || (/^agent:([^:\s]+):/u.exec(view.setting.by)?.[1] ?? "an agent");
-  return `${view.setting.allowed ? "On" : "Off"} since ${date}, by ${by}.`;
+  return `${state} since ${date}, by ${by}.`;
 }
