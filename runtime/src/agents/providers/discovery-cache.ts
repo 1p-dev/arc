@@ -443,7 +443,10 @@ async function realResolveAccountKeys(providers: ProviderRecord[]): Promise<Reco
       const accounts: AccountKey[] = [];
       for (const profileId of accountsOfProvider(store, provider)) {
         try {
-          const resolved = await resolveApiKeyForProvider({ provider, cfg, store, agentDir, profileId });
+          // For no turn, as `resolveStoredProviderApiKey`: the key serves the shared listing alone (T-1207).
+          const resolved = await runOutsideAnyTurn(() =>
+            resolveApiKeyForProvider({ provider, cfg, store, agentDir, profileId, turnContext: OUTSIDE_ANY_TURN }),
+          );
           accounts.push(resolved.apiKey ? { profileId, apiKey: resolved.apiKey } : { profileId }); // secret-scan-ok: a typed runtime value, not a literal
         } catch (error) {
           accounts.push({ profileId });
@@ -543,16 +546,19 @@ async function discoverPerKeyRouter(params: {
   }
   await Promise.all(writes);
   const union = unionAccountModelLists(rec.id);
+  const previous = cache.get(rec.id);
   if (!union) {
     cache.delete(rec.id);
-    return { ok: !failed, changed: listed };
+    return { ok: !failed, changed: previous !== undefined };
   }
+  // A pass that lands the same union is no catalogue change (main's rule for every discovered list).
+  const changed = discoveredListChanged(previous, union.models, union.rawModels);
   cache.set(rec.id, { ...union, fetchedAt: now });
   retainDiscoveredModelIds(
     rec.id,
     [...union.models, ...(union.rawModels ?? [])].map((model) => model.id),
   );
-  return { ok: listed || !failed, changed: listed };
+  return { ok: listed || !failed, changed };
 }
 
 /** The discovered models for a provider, or [] if none are cached yet. Sync. */
