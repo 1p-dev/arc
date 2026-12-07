@@ -25,7 +25,11 @@ import {
   refreshProviderDiscovery,
   resetDiscoveryCacheForTests,
 } from "./discovery-cache.js";
-import { setProviderCredentialRefusedSink, type ProviderCredentialRefusedEvent } from "./events.js";
+import {
+  setCatalogChangedSink,
+  setProviderCredentialRefusedSink,
+  type ProviderCredentialRefusedEvent,
+} from "./events.js";
 import { accountListsModel, resetAccountModelListsForTests } from "./router-account-lists.js";
 import type { RouterManagementView } from "./router-provider.types.js";
 import type { ProviderRecord } from "./store.js";
@@ -236,6 +240,40 @@ describe("a per-key router's live list", () => {
       now: 1,
     });
     expect(readManagement).not.toHaveBeenCalled();
+  });
+});
+
+describe("a per-key pass reports a catalogue change only when the union changed", () => {
+  it("emits for the first landing, not for the same lists again, and again when one key's list changes", async () => {
+    const events: string[] = [];
+    setCatalogChangedSink((reason) => events.push(reason));
+    try {
+      const keys = accounts(
+        { profileId: `${PER_KEY}:default`, apiKey: KEY_A },
+        { profileId: `${PER_KEY}:team`, apiKey: KEY_B },
+      );
+      const same = perKeyRouter({ [KEY_A]: ["claude-opus-5-5"], [KEY_B]: ["gpt-6.2-sol"] });
+      for (const now of [1_000, 400_000, 800_000]) {
+        await refreshProviderDiscovery({
+          discover: same.discover,
+          providers: [rec({ id: PER_KEY })],
+          resolveAccountKeys: keys,
+          now,
+        });
+      }
+      expect(events).toEqual(["discovery"]);
+
+      const grown = perKeyRouter({ [KEY_A]: ["claude-opus-5-5"], [KEY_B]: ["gpt-6.2-sol", "claude-sonnet-5-5"] });
+      await refreshProviderDiscovery({
+        discover: grown.discover,
+        providers: [rec({ id: PER_KEY })],
+        resolveAccountKeys: keys,
+        now: 1_200_000,
+      });
+      expect(events).toEqual(["discovery", "discovery"]);
+    } finally {
+      setCatalogChangedSink(null);
+    }
   });
 });
 
