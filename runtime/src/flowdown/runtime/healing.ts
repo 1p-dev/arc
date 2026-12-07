@@ -1,3 +1,4 @@
+import { flowRunInputProvenance } from "../builds/maker-origin.js";
 import { type FlowBuild, getFlowBuild } from "../builds/registry.js";
 import type { FlowEvent, FlowRun } from "../lib/types.js";
 import { appendRuntimeEvent, getRun, listEvents, newId } from "../store/runs.js";
@@ -168,6 +169,10 @@ export async function requestFlowRunHealing(params: RequestFlowRunHealingParams)
       // channel plugin (e.g. mai with telegram + email).
       deliver: false,
       idempotencyKey: `flow-healing:${run.id}:${event.id}:${newId()}`,
+      // The flow's own message, as its steps are (`flowRunInputProvenance`): the runtime's entry, so nobody watches the
+      // turn (unattended, Use in Arc T-1206), with the maker's origin the runtime records for the run, which the
+      // plugin door narrows to again (`narrowPluginStatedProvenance`).
+      inputProvenance: flowRunInputProvenance(run, true),
     };
     // The last-resort backend, read from the slot rather than imported: the
     // loopback runtime client and its ~300-module tail are the runtime's, and

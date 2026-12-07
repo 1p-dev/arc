@@ -24,11 +24,24 @@ import {
   type ProviderAccountIssue,
 } from "@/gateway/providerUsage";
 import { readUsedFor, setUsedForPlace, type AccountPlace, type UsedForAnswer, type UsedForRow } from "@/gateway/accountUsedFor";
+import { pauseAccountInRouter, setAccountUse } from "@/gateway/accountUseApi";
 import { accountTestFailureTitle, accountTestPassLine, testAccount } from "@/gateway/accountTest";
 import { setConnectionOwnerBilling, setModelOwnerBilling } from "@/gateway/ownerBillingApi";
 import type { AccountKind } from "@/lib/accountKind";
+import { disambiguateAccountNames } from "@/lib/accountNameDisambiguate";
 import { parseVirtualVia, type VirtualAccountVia } from "@/lib/accountPoolDisplay";
+import {
+  isAccountNotUsedInArc,
+  machineOverlapLine as buildMachineOverlapLine,
+  matchingMachineComputers,
+  parseAccountTraining,
+  parseAccountUses,
+  type AccountTrainingInfo,
+  type AccountUseSwitch,
+  type AccountUsesView,
+} from "@/lib/accountUse";
 import type { AgentUseView } from "@/lib/agentUse";
+import { onlyHarnessLabel } from "@/lib/machineSignIn";
 import type { OwnerBillingMode, OwnerBillingView } from "@/lib/ownerBilling";
 import { accountCooldownDescription } from "@/lib/cooldown-copy";
 import { formatAvailabilityUntil } from "@/lib/modelAvailability";
@@ -44,7 +57,14 @@ import {
 import { ROUTING_KIND_LABELS, type RoutingKind } from "@/lib/provider-kinds";
 import type { ProviderPageLinks } from "@/lib/provider-links";
 import { signInNoAnswerMessage } from "@/lib/signInErrors";
-import { isCliProxyRouterProviderId, syncRouterPanel } from "@/gateway/routerPanelApi";
+import {
+  getRouterPanelStatus,
+  isCliProxyRouterProviderId,
+  isRouterManagementLink,
+  ROUTER_INSTANCE_ID_RE,
+  routerPanelLaunchPath,
+  syncRouterPanel,
+} from "@/gateway/routerPanelApi";
 import type { AccountDetailActions, AccountDetailRefreshState, AccountDetailTestState } from "./AccountActionBar";
 import { AccountStatusBadge } from "./account-status-badge";
 
@@ -67,11 +87,14 @@ interface StatusAccountRow {
   via?: VirtualAccountVia;
   routerDown?: boolean;
   disabledInRouter?: boolean;
+  routerPaused?: boolean;
   suspendedByProvider?: { appealUrl?: string };
   notServing?: boolean;
+  uses?: AccountUsesView;
+  training?: AccountTrainingInfo;
   agentUse?: AgentUseView;
   ownerBilling?: OwnerBillingView;
-  machineSignIn?: { nodeId: string; status: string };
+  machineSignIn?: { nodeId: string; status: string; computer?: string; email?: string };
   extensionStatus?: ProviderExtensionStatus;
   missingExtensionHint?: string;
   providerDisplay?: ProviderUiMeta;
@@ -140,8 +163,10 @@ export function ConnectedProviderDetailModal({
 }) {
   const gw = useGateway();
   const [row, setRow] = useState<StatusAccountRow | null>(null);
+  const [machineRows, setMachineRows] = useState<Array<{ provider: string; email?: string; computerName?: string }>>([]);
   const [accountNames, setAccountNames] = useState<Record<string, string>>({});
   const [usedForAnswer, setUsedForAnswer] = useState<UsedForAnswer | null>(null);
+  const [routerManagementHref, setRouterManagementHref] = useState<string | undefined>(undefined);
   const [testState, setTestState] = useState<AccountDetailTestState>({ status: "idle" });
   const [refreshing, setRefreshing] = useState(false);
   const [refreshMsg, setRefreshMsg] = useState<AccountDetailRefreshState | undefined>(undefined);
@@ -149,6 +174,8 @@ export function ConnectedProviderDetailModal({
   const [routerHold, setRouterHold] = useState<CooldownRouterHold | null>(null);
   const [disabling, setDisabling] = useState(false);
   const [switchingProvider, setSwitchingProvider] = useState(false);
+  const [settingAccountUseKind, setSettingAccountUseKind] = useState<AccountUseSwitch | null>(null);
+  const [pausingRouter, setPausingRouter] = useState(false);
   const [settingAgentUse, setSettingAgentUse] = useState(false);
   const [settingOwnerBilling, setSettingOwnerBilling] = useState(false);
   const [settingOwnerBillingModel, setSettingOwnerBillingModel] = useState<string | null>(null);
@@ -194,17 +221,21 @@ export function ConnectedProviderDetailModal({
             via?: unknown;
             routerDown?: boolean;
             disabledInRouter?: boolean;
+            routerPaused?: boolean;
             suspendedByProvider?: { appealUrl?: string };
             notServing?: boolean;
+            uses?: unknown;
+            training?: unknown;
             agentUse?: AgentUseView;
             ownerBilling?: OwnerBillingView;
-            machineSignIn?: { nodeId: string; status: string };
+            machineSignIn?: { nodeId: string; status: string; computer?: string; email?: string };
             extensionStatus?: unknown;
             missingExtensionHint?: unknown;
             providerDisplay?: unknown;
           }>;
         };
-        const names: Record<string, string> = {};
+        const namedEntries: Array<{ id: string; name: string; serviceLabel: string }> = [];
+        const collectedMachines: Array<{ provider: string; email?: string; computerName?: string }> = [];
         for (const entry of payload.providers ?? []) {
           const id = (entry as { id?: string }).id ?? entry.profileId ?? `${entry.provider}:default`;
           const parsedVia = parseVirtualVia(entry.via);
@@ -215,14 +246,26 @@ export function ConnectedProviderDetailModal({
               : undefined;
           const providerDisplay = parseProviderUiMeta(entry.providerDisplay);
           const providerLabel = providerDisplay?.displayName ?? providerDisplayName(entry.provider);
-          names[id] =
+          const baseName =
             entry.customName?.trim() ||
             entry.account?.email ||
             providerLabel;
+          namedEntries.push({ id, name: baseName, serviceLabel: providerLabel });
+          if (entry.machineSignIn) {
+            collectedMachines.push({
+              provider: entry.provider,
+              email: entry.machineSignIn.email ?? entry.account?.email,
+              computerName: entry.machineSignIn.computer,
+            });
+          }
           if (id === profileId) {
+            const parsedUses = parseAccountUses(entry.uses, entry.agentUse);
+            const parsedTraining = parseAccountTraining(entry.training);
             setRow({
               ...entry,
               profileId: id,
+              ...(parsedUses ? { uses: parsedUses } : { uses: undefined }),
+              ...(parsedTraining ? { training: parsedTraining } : { training: undefined }),
               ...(parsedVia ? { via: parsedVia } : { via: undefined }),
               ...(extensionStatus ? { extensionStatus } : { extensionStatus: undefined }),
               ...(missingExtensionHint ? { missingExtensionHint } : { missingExtensionHint: undefined }),
@@ -230,7 +273,8 @@ export function ConnectedProviderDetailModal({
             });
           }
         }
-        setAccountNames(names);
+        setMachineRows(collectedMachines);
+        setAccountNames(disambiguateAccountNames(namedEntries));
       }
     } catch {
       // Keep fallback chip data when gateway status cannot be read.
@@ -265,8 +309,10 @@ export function ConnectedProviderDetailModal({
     row?.providerDisplay?.displayName ?? providerDisplayName(row?.provider ?? providerId) ?? title;
   const displayName = effectiveCustomName || effectiveAccount?.email || displayTitle;
   const operatorDisabled = activeDisable(row);
+  const notUsedInArc = isAccountNotUsedInArc(row?.uses);
   const providerSwitchedOff = row?.providerSwitchedOff === true;
-  const routerSwitchedOff = !operatorDisabled && row?.disabledInRouter === true;
+  const routerPaused = row?.routerPaused === true;
+  const routerSwitchedOff = !operatorDisabled && (routerPaused || row?.disabledInRouter === true);
   const routerNotServing = !operatorDisabled && !routerSwitchedOff && row?.notServing === true;
   const suspendedByProvider =
     !operatorDisabled && (row?.suspendedByProvider || healthIssue?.reason === "suspended")
@@ -283,6 +329,38 @@ export function ConnectedProviderDetailModal({
   const canRouterSync =
     !providerSwitchedOff && (isVia || (isRouterOwn && isProfile && !row?.needsAddress));
   const routerName = effectiveVia?.label ?? displayTitle;
+
+  useEffect(() => {
+    let active = true;
+    if (!open || !isVia || !gw?.request || !ROUTER_INSTANCE_ID_RE.test(routerInstanceId)) {
+      setRouterManagementHref(undefined);
+      return undefined;
+    }
+    void getRouterPanelStatus(gw, routerInstanceId)
+      .then((status) => {
+        if (!active) return;
+        const direct = isRouterManagementLink(status.links?.management, "") ? status.links?.management : undefined;
+        setRouterManagementHref(status.ready ? routerPanelLaunchPath(routerInstanceId) : direct);
+      })
+      .catch(() => {
+        if (active) setRouterManagementHref(undefined);
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, isVia, gw, routerInstanceId]);
+
+  const overlapComputers = matchingMachineComputers({
+    provider: row?.provider ?? providerId,
+    email: effectiveAccount?.email,
+    arcUseDefault: row?.uses?.arc?.default,
+    machineRows,
+  });
+  const machineAppName = usedForAnswer?.onlyHarness ? onlyHarnessLabel(usedForAnswer.onlyHarness) : displayTitle;
+  const overlapLine = buildMachineOverlapLine(machineAppName, overlapComputers);
+  const machineOnlyLine = isMachine
+    ? `Used only by ${machineAppName}${row?.machineSignIn?.computer ? ` on ${row.machineSignIn.computer}` : ""}`
+    : undefined;
 
   const notifyAfterChange = useCallback(() => {
     invalidateProviderUsage();
@@ -480,8 +558,68 @@ export function ConnectedProviderDetailModal({
     [gw, profileId, displayTitle, notifyAfterChange],
   );
 
+  const handleSetAccountUse = useCallback(
+    async (kind: AccountUseSwitch, allowed: boolean) => {
+      setSettingAccountUseKind(kind);
+      try {
+        const { setting } = await setAccountUse(gw, { profileId, kind, allowed });
+        setRow((prev) => {
+          if (!prev) return prev;
+          const prevUses = prev.uses ?? {};
+          const prevKind = prevUses[kind] ?? (kind === "agents" ? prev.agentUse : undefined);
+          if (!prevKind) return prev;
+          const nextKind = {
+            ...prevKind,
+            allowed,
+            ...(setting ? { setting, setterName: undefined } : {}),
+          };
+          return {
+            ...prev,
+            uses: { ...prevUses, [kind]: nextKind },
+            ...(kind === "agents" ? { agentUse: nextKind } : {}),
+          };
+        });
+        notifyAfterChange();
+      } catch (err) {
+        toast.error(`Couldn't save that: ${err instanceof Error ? err.message : String(err)}`);
+      } finally {
+        setSettingAccountUseKind(null);
+      }
+    },
+    [gw, profileId, notifyAfterChange],
+  );
+
+  const handleSetRouterPaused = useCallback(
+    async (paused: boolean) => {
+      setPausingRouter(true);
+      try {
+        const res = await pauseAccountInRouter(gw, { profileId, paused });
+        setRow((prev) =>
+          prev
+            ? { ...prev, routerPaused: res.paused, disabledInRouter: res.paused }
+            : prev,
+        );
+        toast.success(
+          res.paused
+            ? `${displayName} is paused in ${routerName}.`
+            : `${displayName} is resumed in ${routerName}.`,
+        );
+        notifyAfterChange();
+      } catch (err) {
+        toast.error(`Couldn't update ${routerName}: ${err instanceof Error ? err.message : String(err)}`);
+      } finally {
+        setPausingRouter(false);
+      }
+    },
+    [gw, profileId, displayName, routerName, notifyAfterChange],
+  );
+
   const handleSetAgentUse = useCallback(
     async (allowed: boolean) => {
+      if (row?.uses?.agents) {
+        await handleSetAccountUse("agents", allowed);
+        return;
+      }
       setSettingAgentUse(true);
       try {
         const res = await gw.request("providers.setAgentUse", { profileId, allowed });
@@ -499,7 +637,7 @@ export function ConnectedProviderDetailModal({
         setSettingAgentUse(false);
       }
     },
-    [gw, profileId, notifyAfterChange],
+    [gw, profileId, notifyAfterChange, row?.uses?.agents, handleSetAccountUse],
   );
 
   const handleSetOwnerBilling = useCallback(
@@ -605,11 +743,13 @@ export function ConnectedProviderDetailModal({
   const statusBadge = (
     <AccountStatusBadge
       profileId={profileId}
+      notUsedInArc={notUsedInArc}
       operatorDisabled={operatorDisabled}
       extensionNotInstalled={extensionNotInstalled}
       missingExtensionHint={missingExtensionHint}
       suspendedByProvider={suspendedByProvider}
       providerName={displayTitle}
+      routerPaused={routerPaused}
       routerSwitchedOff={routerSwitchedOff}
       routerNotServing={routerNotServing}
       routerUnreachable={row?.routerDown === true}
@@ -632,6 +772,7 @@ export function ConnectedProviderDetailModal({
         accountName: displayName,
         isMachine,
         isOAuth,
+        notUsedInArc,
         extensionNotInstalled,
         missingExtensionHint,
         managedInLabel: effectiveVia?.label,
@@ -699,6 +840,23 @@ export function ConnectedProviderDetailModal({
               }
             : undefined
         }
+        accountUses={row?.uses}
+        onSetAccountUse={row?.uses ? (kind, allowed) => void handleSetAccountUse(kind, allowed) : undefined}
+        settingAccountUseKind={settingAccountUseKind}
+        machineOnlyLine={machineOnlyLine}
+        machineOverlapLine={overlapLine}
+        routerCopy={
+          isVia
+            ? {
+                routerLabel: routerName,
+                managementHref: routerManagementHref,
+                routerPaused: routerPaused || row?.disabledInRouter === true,
+                pausing: pausingRouter,
+                onSetRouterPaused: (paused) => void handleSetRouterPaused(paused),
+              }
+            : undefined
+        }
+        training={row?.training}
         agentUse={row?.agentUse}
         onSetAgentUse={row?.agentUse ? (allowed) => void handleSetAgentUse(allowed) : undefined}
         settingAgentUse={settingAgentUse}

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import type { OAuthCredentials } from "@earendil-works/pi-ai";
 import { type AccountYes, isAccountPlace, isAccountYesVia } from "../../canon/account-routability.js";
-import { parseAgentUseSetting } from "../../canon/agent-use.js";
+import { ACCOUNT_USE_STORE_KEY_LIST, type AccountUseSetting, parseAccountUseSetting } from "../../canon/account-use.js";
 import { isBillingPhrase, PAID_EXTRA_METADATA_KEY } from "../../canon/billing-phrase.js";
 import { normalizeLegacyAuthProfileStore } from "../../canon/legacy-names.js";
 import { parseOwnerBillingSetting } from "../../canon/owner-billing.js";
@@ -77,6 +77,10 @@ const GATEWAY_STORE_KEYS = new Set([
   "accountYes",
   "accountYesSince",
   "agentUse",
+  "arcUse",
+  "unattendedUse",
+  "othersUse",
+  "accountUseSince",
   "ownerBilling",
 ]);
 
@@ -589,6 +593,10 @@ function coerceAuthStore(raw: unknown): AuthProfileStore | null {
     accountYes: coerceAccountYes(record.accountYes),
     accountYesSince: coerceAccountYesSince(record.accountYesSince),
     agentUse: coerceAgentUse(record.agentUse),
+    arcUse: coerceAccountUse(record.arcUse),
+    unattendedUse: coerceAccountUse(record.unattendedUse),
+    othersUse: coerceAccountUse(record.othersUse),
+    accountUseSince: coerceAccountYesSince(record.accountUseSince),
     ownerBilling: coerceOwnerBilling(record.ownerBilling),
   };
 }
@@ -666,12 +674,23 @@ export function coerceAccountYesSince(raw: unknown): number | undefined {
 
 /** Keep only well-formed agent-use settings; a malformed one degrades to "never set" (the default), never a failed load. */
 export function coerceAgentUse(raw: unknown): AuthProfileStore["agentUse"] {
+  return coerceAccountUse(raw);
+}
+
+/**
+ * Keep only well-formed settings of one account-use switch (canon `account-use.ts`); a malformed one degrades to "never
+ * set" (the provider's default), never a failed load.
+ */
+export function coerceAccountUse(raw: unknown): Record<string, AccountUseSetting> | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return undefined;
   }
-  const entries: NonNullable<AuthProfileStore["agentUse"]> = {};
+  const entries: Record<string, AccountUseSetting> = {};
   for (const [profileId, value] of Object.entries(raw as Record<string, unknown>)) {
-    const setting = parseAgentUseSetting(value);
+    if (profileId === "__proto__" || profileId === "constructor" || profileId === "prototype") {
+      continue;
+    }
+    const setting = parseAccountUseSetting(value);
     if (setting) {
       entries[profileId] = setting;
     }
@@ -799,8 +818,12 @@ function mergeAuthProfileStores(base: AuthProfileStore, override: AuthProfileSto
     !override.accountKindPlaces &&
     !override.accountYes &&
     !override.agentUse &&
+    !override.arcUse &&
+    !override.unattendedUse &&
+    !override.othersUse &&
     !override.ownerBilling &&
-    override.accountYesSince === undefined
+    override.accountYesSince === undefined &&
+    override.accountUseSince === undefined
   ) {
     reconcileAuthProfileStoreReferences(base);
     return base;
@@ -818,11 +841,16 @@ function mergeAuthProfileStores(base: AuthProfileStore, override: AuthProfileSto
     accountKindPlaces: mergeRecord(base.accountKindPlaces, override.accountKindPlaces),
     accountYes: mergeRecord(base.accountYes, override.accountYes),
     agentUse: mergeRecord(base.agentUse, override.agentUse),
+    arcUse: mergeRecord(base.arcUse, override.arcUse),
+    unattendedUse: mergeRecord(base.unattendedUse, override.unattendedUse),
+    othersUse: mergeRecord(base.othersUse, override.othersUse),
     ownerBilling: mergeRecord(base.ownerBilling, override.ownerBilling),
     // The upgrade records the main store's uses. An agent's own store (the single store switched off) that holds
     // accounts of its own is kept by its own mark: one the upgrade never recorded keeps the places' answer, as
     // before, rather than holding its keys for want of a yes nobody was asked for.
     accountYesSince: mergedAccountYesSince(base, override),
+    // The switches' upgrade mark goes with the store whose switches it recorded, as the yes mark does.
+    accountUseSince: Object.keys(override.profiles ?? {}).length > 0 ? override.accountUseSince : base.accountUseSince,
   };
   reconcileAuthProfileStoreReferences(merged);
   return merged;
@@ -1328,6 +1356,9 @@ function loadEnsuredAuthProfileStore(agentDir?: string, options?: { allowKeychai
     // reader tracks live availability state; credentials still come from the
     // resolved snapshot. Neither key carries secrets, so this is safe.
     overlayFreshAvailabilityState(runtimeStore, agentDir, options);
+    // After the overlay, which takes the account-use maps from disk: an agent's own store not yet marked by the
+    // account-use upgrade answers this read with the upgrade's records, as a read from disk does.
+    overlayAgentStoreUpgrade(runtimeStore, agentDir, options);
     return runtimeStore;
   }
 
@@ -1338,10 +1369,73 @@ function loadEnsuredAuthProfileStore(agentDir?: string, options?: { allowKeychai
     return store;
   }
 
+  withAgentStoreUpgrade(agentDir, store);
   const mainStore = loadAuthProfileStoreForAgent(undefined, options);
   const merged = mergeAuthProfileStores(mainStore, store);
 
   return merged;
+}
+
+/**
+ * Called with an agent's own credential store (never the main one) when a read finds it without the account-use
+ * upgrade's mark (`accountUseSince`). Set once at boot by the gateway; absent, nothing is done. The hook may record in
+ * the store in hand, which is this read's copy, and persists through the locked writer itself.
+ */
+export type UnmarkedAgentStoreHook = (params: { agentDir: string; store: AuthProfileStore }) => void;
+
+let unmarkedAgentStoreHook: UnmarkedAgentStoreHook | undefined;
+
+export function setUnmarkedAgentStoreHook(hook?: UnmarkedAgentStoreHook): void {
+  unmarkedAgentStoreHook = hook;
+}
+
+/**
+ * On a store served from the secrets runtime's snapshot for an agent (per-agent stores only): when that agent's own file
+ * is not yet marked by the account-use upgrade, the hook records a copy of it and its records for the agent's own
+ * accounts are laid over the served store where nothing is set. A no-op without the hook or for the main store.
+ */
+function overlayAgentStoreUpgrade(
+  target: AuthProfileStore,
+  agentDir: string | undefined,
+  options?: { allowKeychainPrompt?: boolean },
+): void {
+  if (!agentDir || !unmarkedAgentStoreHook || resolveAuthStorePath(agentDir) === resolveAuthStorePath()) {
+    return;
+  }
+  try {
+    const own = loadAuthProfileStoreForAgent(agentDir, options);
+    if (own.accountUseSince !== undefined) {
+      return;
+    }
+    const copy = structuredClone(own);
+    withAgentStoreUpgrade(agentDir, copy);
+    for (const key of ACCOUNT_USE_STORE_KEY_LIST) {
+      for (const profileId of Object.keys(copy.profiles ?? {})) {
+        const setting = copy[key]?.[profileId];
+        if (setting && !target[key]?.[profileId]) {
+          target[key] = { ...target[key], [profileId]: setting };
+        }
+      }
+    }
+  } catch (err) {
+    log.warn("account-use upgrade of an agent store failed on read", { error: String(err) });
+  }
+}
+
+/**
+ * An agent's own store (per-agent stores only) the account-use upgrade has not marked yet, read from disk or from the
+ * secrets runtime's frozen snapshot: the hook answers for this read's copy and records the file once
+ * (`account-use-upgrade.ts` `upgradeAgentStoreOnFirstRead`). Returns the store it was given.
+ */
+function withAgentStoreUpgrade(agentDir: string, store: AuthProfileStore): AuthProfileStore {
+  if (store.accountUseSince === undefined && unmarkedAgentStoreHook) {
+    try {
+      unmarkedAgentStoreHook({ agentDir, store });
+    } catch (err) {
+      log.warn("account-use upgrade of an agent store failed on read", { error: String(err) });
+    }
+  }
+  return store;
 }
 
 /**
@@ -1459,6 +1553,11 @@ function overlayFreshAvailabilityState(
     target.accountYesSince = fresh.accountYesSince;
     // The agent-use switch is changed from a page and a tool while the runtime runs, as the place is.
     target.agentUse = structuredClone(fresh.agentUse);
+    // "Use in Arc" and the other account-use switches, likewise: turning one off must stop the next turn.
+    target.arcUse = structuredClone(fresh.arcUse);
+    target.unattendedUse = structuredClone(fresh.unattendedUse);
+    target.othersUse = structuredClone(fresh.othersUse);
+    target.accountUseSince = fresh.accountUseSince;
     // Owner-set router/custom billing changes from Admin -> Accounts while the runtime runs.
     target.ownerBilling = structuredClone(fresh.ownerBilling);
     // An account's facts its provider's reads refresh while the runtime runs (GitHub Copilot's paid extra and the
@@ -1534,6 +1633,10 @@ export function saveAuthProfileStore(store: AuthProfileStore, agentDir?: string)
     accountYes: store.accountYes ?? undefined,
     accountYesSince: store.accountYesSince ?? undefined,
     agentUse: store.agentUse ?? undefined,
+    arcUse: store.arcUse ?? undefined,
+    unattendedUse: store.unattendedUse ?? undefined,
+    othersUse: store.othersUse ?? undefined,
+    accountUseSince: store.accountUseSince ?? undefined,
     ownerBilling: store.ownerBilling ?? undefined,
   } satisfies AuthProfileStore;
   saveJsonFileAtomic(authPath, payload);

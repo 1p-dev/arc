@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearRuntimeAuthProfileStoreSnapshots,
@@ -5,6 +7,7 @@ import {
   type AuthProfileStore,
   type VirtualAccountCredential,
 } from "../agents/auth-profiles.js";
+import { resolveAuthStorePath } from "../agents/auth-profiles/paths.js";
 import {
   clearVirtualAccountAdaptersForTests,
   registerVirtualAccountAdapter,
@@ -39,7 +42,7 @@ vi.mock("../plugins/provider-runtime.js", async (importOriginal) => ({
   resolveRouterManagementUsageSnapshotWithPlugin: mocks.routerSnapshotWithPlugin,
 }));
 
-import { resolveProviderAuths } from "./provider-usage.auth.js";
+import { resolveProviderAuths, resolveVirtualAccountUsageAuthForProfile } from "./provider-usage.auth.js";
 import { loadProviderUsageSummary, resetProviderUsageSummaryCacheForTests } from "./provider-usage.load.js";
 import { ProviderUsageOrchestrator } from "./provider-usage.orchestrator.js";
 
@@ -66,6 +69,18 @@ function makeVirtualProfile(overrides: Partial<VirtualAccountCredential> = {}): 
     },
     ...overrides,
   };
+}
+
+/**
+ * The runtime snapshot, and the same store on disk: the account-use switches (`arcUse`) are read from disk over the
+ * snapshot, as a switch changed on Accounts must stop the next turn, so a test that sets one writes it there too.
+ * The store file sits in the test's own temporary home.
+ */
+function useStoreOnDiskToo(entries: Parameters<typeof replaceRuntimeAuthProfileStoreSnapshots>[0]): void {
+  replaceRuntimeAuthProfileStoreSnapshots(entries);
+  const file = resolveAuthStorePath();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(entries[0]?.store ?? { version: 1, profiles: {} }));
 }
 
 function makeStubAdapter(fetchAccountUsage: VirtualAccountAdapter["fetchAccountUsage"]): VirtualAccountAdapter {
@@ -98,6 +113,7 @@ describe("provider-usage via virtual account delegation", () => {
   });
 
   afterEach(() => {
+    fs.rmSync(resolveAuthStorePath(), { force: true });
     clearRuntimeAuthProfileStoreSnapshots();
     clearVirtualAccountAdaptersForTests();
     resetProviderUsageSummaryCacheForTests();
@@ -111,7 +127,7 @@ describe("provider-usage via virtual account delegation", () => {
       routerRoot: "https://router.example.test",
     });
 
-    replaceRuntimeAuthProfileStoreSnapshots([
+    useStoreOnDiskToo([
       {
         store: {
           version: 1,
@@ -138,6 +154,11 @@ describe("provider-usage via virtual account delegation", () => {
                 label: "CLIProxyAPI",
               },
             }),
+          },
+          // Antigravity is off in Arc unless the operator turns it on (catalogue rev 231): on here, as the test is about
+          // delegation.
+          arcUse: {
+            "google-antigravity:via:cliproxy:a8": { allowed: true, by: "operator", at: "2026-12-06T15:00:00.000Z" },
           },
         } as AuthProfileStore,
       },
@@ -448,7 +469,7 @@ describe("provider-usage via virtual account delegation", () => {
       secret: MANAGEMENT_KEY, // secret-scan-ok: inert fixture
       routerRoot: "https://router.example.test",
     });
-    replaceRuntimeAuthProfileStoreSnapshots([
+    useStoreOnDiskToo([
       {
         store: {
           version: 1,
@@ -471,6 +492,10 @@ describe("provider-usage via virtual account delegation", () => {
               status: "signed-in",
               statusAt: Date.parse("2026-12-04T09:16:00Z"),
             },
+          },
+          // On in Arc explicitly (Antigravity is off unless turned on, catalogue rev 231): this test is about loading it.
+          arcUse: {
+            "google-antigravity:via:cliproxy:a8": { allowed: true, by: "operator", at: "2026-12-06T15:00:00.000Z" },
           },
         } as AuthProfileStore,
       },
@@ -521,7 +546,7 @@ describe("provider-usage via virtual account delegation", () => {
       ref: `ref-${prefix}`,
       label: "CLIProxyAPI",
     });
-    replaceRuntimeAuthProfileStoreSnapshots([
+    useStoreOnDiskToo([
       {
         store: {
           version: 1,
@@ -538,6 +563,13 @@ describe("provider-usage via virtual account delegation", () => {
               via: via("a6"),
             }),
             "anthropic:via:cliproxy:a1": makeVirtualProfile({ via: via("a1") }),
+            "anthropic:via:cliproxy:a3": makeVirtualProfile({ via: via("a3") }),
+          },
+          // a2 on in Arc explicitly (Antigravity is off unless turned on, catalogue rev 231), so its skip is the router's;
+          // a3 off in Arc: no read, and its meter says why (Use in Arc 03 row 5).
+          arcUse: {
+            "google-antigravity:via:cliproxy:a2": { allowed: true, by: "operator", at: "2026-12-06T15:00:00.000Z" },
+            "anthropic:via:cliproxy:a3": { allowed: false, by: "operator", at: "2026-12-06T15:00:00.000Z" },
           },
         } as AuthProfileStore,
       },
@@ -570,6 +602,51 @@ describe("provider-usage via virtual account delegation", () => {
       });
     }
     expect(byProfile.get("anthropic:via:cliproxy:a1")?.windows).toEqual([{ label: "Week", usedPercent: 12 }]);
+    expect(byProfile.get("anthropic:via:cliproxy:a3")).toMatchObject({
+      status: "disabled",
+      error: "Usage not read: not used in Arc",
+      windows: [],
+    });
+  });
+
+  it("marks a router account's usage auth with why it may not be read (Use in Arc 03 row 5)", async () => {
+    const via = (prefix: string) => ({
+      adapter: "cliproxy",
+      connectionProfileId: "cliproxy:default",
+      prefix,
+      ref: `ref-${prefix}`,
+      label: "CLIProxyAPI",
+    });
+    // The live store's operatorDisabled and arcUse come from disk over the runtime snapshot, so the builder is given
+    // the store directly here.
+    const store = {
+      version: 1,
+      profiles: {
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", key: ROUTER_CLIENT_KEY },
+        "anthropic:via:cliproxy:a1": makeVirtualProfile({ via: via("a1") }),
+        "anthropic:via:cliproxy:a3": makeVirtualProfile({ via: via("a3") }),
+        "anthropic:via:cliproxy:a4": makeVirtualProfile({ via: via("a4") }),
+      },
+      operatorDisabled: { "anthropic:via:cliproxy:a1": { setAt: Date.parse("2026-12-06T15:00:00Z") } },
+      arcUse: { "anthropic:via:cliproxy:a4": { allowed: false, by: "operator", at: "2026-12-06T15:00:00.000Z" } },
+    } as AuthProfileStore;
+    const resolveManagementKey = async () => ({
+      ok: true as const,
+      secret: MANAGEMENT_KEY, // secret-scan-ok: inert fixture
+      routerRoot: "https://router.example.test",
+    });
+    const skipOf = async (profileId: string) =>
+      (
+        await resolveVirtualAccountUsageAuthForProfile({
+          store,
+          profileId,
+          resolveManagementKey: resolveManagementKey as never,
+        })
+      )?.readSkip;
+
+    expect(await skipOf("anthropic:via:cliproxy:a1")).toBe("turned_off");
+    expect(await skipOf("anthropic:via:cliproxy:a3")).toBeUndefined();
+    expect(await skipOf("anthropic:via:cliproxy:a4")).toBe("not_used_in_arc");
   });
 
   it("stamps viaRef onto virtual snapshots and clears cached plan/windows when viaRef changes on the same profileId (P1-1)", async () => {

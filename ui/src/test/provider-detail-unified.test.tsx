@@ -146,7 +146,7 @@ describe("ProviderDetailModal unified layout", () => {
 
     // Left column has Used for + Agent access, and omits duplicate What it can do chips.
     const left = dialog.querySelector('[data-provider-detail-column="use"]') as HTMLElement;
-    expect(within(left).getByText("Used for")).toBeInTheDocument();
+    expect(within(left).getByText("Used automatically for")).toBeInTheDocument();
     expect(within(left).getByText("Agent access")).toBeInTheDocument();
     expect(within(left).queryByText("What it can do")).toBeNull();
 
@@ -279,7 +279,7 @@ describe("ConnectedProviderDetailModal (header status panel entry point)", () =>
     );
 
     const dialog = await screen.findByRole("dialog");
-    await waitFor(() => expect(within(dialog).getByText("Used for")).toBeInTheDocument());
+    await waitFor(() => expect(within(dialog).getByText("Used automatically for")).toBeInTheDocument());
     await waitFor(() => expect(within(dialog).getByText("Agent access")).toBeInTheDocument());
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Clear cooldown" }));

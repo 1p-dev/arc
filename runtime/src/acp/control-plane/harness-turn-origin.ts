@@ -23,6 +23,7 @@
 
 import { holdRunTurnOrigin, reportTurnFor } from "../../agents/turn-origin.js";
 import { type TurnOrigin, turnProvenanceStamp } from "../../sessions/message-origin.js";
+import type { TurnUseContext } from "../../sessions/turn-use-context.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import type { AcpRunTurnInput } from "./manager.types.js";
 
@@ -31,10 +32,22 @@ import type { AcpRunTurnInput } from "./manager.types.js";
  * a person's own message in this chat (`isPersonsOwnChatTurn`), which the harness's pool reads (A-1127-11). Never true
  * between turns or for a turn nobody recorded.
  */
-export type HarnessTurn = { runId?: string; origin: TurnOrigin; personsOwnChat?: true };
+export type HarnessTurn = {
+  runId?: string;
+  origin: TurnOrigin;
+  personsOwnChat?: true;
+  /**
+   * What the turn is for the accounts it may use (`sessions/turn-use-context.ts`), read by its door with the origin.
+   * Absent between turns and for a turn nobody recorded: the pool then judges it unknown (from outside, fail closed).
+   */
+  useContext?: TurnUseContext;
+};
 
 const currentRunOfSession = resolveGlobalSingleton(Symbol.for("player-one.acp.harnessTurnRuns"), () => ({
-  bySession: new Map<string, { runId: string; origin: TurnOrigin; personsOwnChat: boolean }>(),
+  bySession: new Map<
+    string,
+    { runId: string; origin: TurnOrigin; personsOwnChat: boolean; useContext?: TurnUseContext }
+  >(),
 })).bySession;
 
 const slotOf = (sessionKey: string): string => sessionKey.trim().toLowerCase();
@@ -49,6 +62,7 @@ export function holdHarnessTurnOrigin(params: {
   runId: string;
   origin: TurnOrigin;
   personsOwnChat?: boolean;
+  useContext?: TurnUseContext;
 }): () => void {
   const runId = params.runId.trim();
   const slot = slotOf(params.sessionKey);
@@ -58,8 +72,13 @@ export function holdHarnessTurnOrigin(params: {
   // The turn's origin alone: a reader's `messageOrigin` is the message's, not the turn's.
   // With the scheduled jobs it descends from, so what the harness sends on its session MCP carries them too.
   const origin: TurnOrigin = { ...turnProvenanceStamp(params.origin), passedOn: params.origin.passedOn };
-  const releaseRun = holdRunTurnOrigin(runId, origin, params.sessionKey);
-  const held = { runId, origin, personsOwnChat: params.personsOwnChat === true };
+  const releaseRun = holdRunTurnOrigin(runId, origin, params.sessionKey, params.useContext);
+  const held = {
+    runId,
+    origin,
+    personsOwnChat: params.personsOwnChat === true,
+    ...(params.useContext ? { useContext: { ...params.useContext } } : {}),
+  };
   currentRunOfSession.set(slot, held);
   return () => {
     releaseRun();
@@ -77,6 +96,7 @@ export function readHarnessTurnOrigin(sessionKey: string): HarnessTurn {
         runId: held.runId,
         origin: { ...held.origin },
         ...(held.personsOwnChat ? { personsOwnChat: true as const } : {}),
+        ...(held.useContext ? { useContext: { ...held.useContext } } : {}),
       }
     : { origin: { passedOn: true } };
 }
@@ -104,7 +124,7 @@ export function readHarnessReportTurn(sessionKey: string): HarnessTurn {
 export function withHarnessTurnOrigin(
   input: AcpRunTurnInput,
   origin: TurnOrigin,
-  facts: { personsOwnChat?: boolean } = {},
+  facts: { personsOwnChat?: boolean; useContext?: TurnUseContext } = {},
 ): AcpRunTurnInput {
   let release: (() => void) | undefined;
   return {
@@ -117,6 +137,7 @@ export function withHarnessTurnOrigin(
         runId: input.requestId,
         origin,
         ...(facts.personsOwnChat ? { personsOwnChat: true } : {}),
+        ...(facts.useContext ? { useContext: facts.useContext } : {}),
       });
       await input.onTurnStart?.();
     },

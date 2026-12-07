@@ -17,6 +17,7 @@ import {
 import { didAgentRunAnswerSuccessfully } from "../../agents/pi-embedded-helpers.js";
 import { compactEmbeddedPiSession } from "../../agents/pi-embedded-runner/compact.js";
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
+import { readTurnUseContextOfRun } from "../../agents/turn-use-context-of-run.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import type { TypingMode } from "../../config/types.js";
 import { logVerbose } from "../../globals.js";
@@ -279,6 +280,15 @@ export function createFollowupRunner(params: {
             ? { primaryAllowedProfileIds: queued.run.primaryAllowedProfileIds }
             : {}),
           ...(queued.run.poolId ? { poolId: queued.run.poolId } : {}),
+          // What the turn is for the accounts it may use (T-1206), from the facts its run reads.
+          turnContext: readTurnUseContextOfRun({
+            sessionKey: queued.run.sessionKey,
+            trigger: "user",
+            messageChannel: queued.originatingChannel ?? undefined,
+            messageProvider: queued.run.messageProvider,
+            senderIsOwner: queued.run.senderIsOwner,
+            ownerAuthoritySource: queued.run.ownerAuthoritySource,
+          }),
           runId,
           agentDir: queued.run.agentDir,
           includeFallbackTransition: true,

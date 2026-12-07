@@ -736,6 +736,32 @@ export const ProvidersSetAgentUseParamsSchema = Type.Object(
 );
 
 /**
+ * Sets one of an account's use switches from Accounts (Use in Arc, T-1206, canon `account-use.ts`): "Use in Arc"
+ * (`arc`), "Let my agents use it" (`agents`), "Unattended work" (`unattended`) or "Other people's use" (`others`). The
+ * operator's own connection alone, recorded as set by the operator.
+ */
+export const ProvidersSetAccountUseParamsSchema = Type.Object(
+  {
+    profileId: NonEmptyString,
+    kind: Type.Union([Type.Literal("arc"), Type.Literal("agents"), Type.Literal("unattended"), Type.Literal("others")]),
+    allowed: Type.Boolean(),
+  },
+  { additionalProperties: false },
+);
+
+/**
+ * Pauses or resumes one router account in its router, for every app on that router (Use in Arc, T-1206, step 4). The
+ * operator's own connection alone, after a confirm.
+ */
+export const ProvidersPauseInRouterParamsSchema = Type.Object(
+  {
+    profileId: NonEmptyString,
+    paused: Type.Boolean(),
+  },
+  { additionalProperties: false },
+);
+
+/**
  * Moves every place that names one provider connection onto another (router plan B-7, `agents/providers/retarget/`).
  * Without `fingerprint` it is the dry run and changes nothing; with the fingerprint a dry run returned it applies
  * exactly that plan. `from` may name a connection that is already removed.

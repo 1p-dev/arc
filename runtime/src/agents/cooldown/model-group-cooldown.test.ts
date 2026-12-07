@@ -17,6 +17,7 @@ import type { RateLimitEvent } from "./types.js";
  */
 
 const D1 = "google-antigravity:via:cliproxy:a2";
+const ARC_USE_ON = { allowed: true, by: "operator", at: "2026-12-06T00:00:00Z" } as const;
 
 // A sample stored record. Every hold came from the provider's own 429s,
 // when both groups were spent: Gemini "Resets in 90h2m15s", Claude "Resets in 160h4m9s".
@@ -67,7 +68,10 @@ function d1Snapshot(windows: UsageWindow[], status: ProviderUsageSnapshot["statu
   };
 }
 
-function d1Store(stats: ProfileUsageStats): AuthProfileStore {
+function d1Store(
+  stats: ProfileUsageStats,
+  options: { arcUse?: AuthProfileStore["arcUse"] } = { arcUse: { [D1]: ARC_USE_ON } },
+): AuthProfileStore {
   const store: AuthProfileStore = {
     version: 1,
     profiles: {
@@ -87,6 +91,7 @@ function d1Store(stats: ProfileUsageStats): AuthProfileStore {
         },
       },
     },
+    ...(options.arcUse ? { arcUse: options.arcUse } : {}),
     usageStats: { [D1]: structuredClone(stats) },
   };
   usageTesting.setDepsForTest({
@@ -333,6 +338,17 @@ describe("why routing takes or skips D1 (the shared availability verdict, Defaul
       expect(gemini.retryAt).toBe(suspendedUntil);
       expect(gemini.automatic).toBe(false);
       expect(gemini.readyProfiles).not.toContain(D1);
+    }
+  });
+
+  it("returns not_used_in_arc for an unset google-antigravity account (catalogue rev 231 default off)", () => {
+    const store = d1Store({}, {});
+    for (const pool of pools) {
+      const gemini = verdictFor(store, pool, "gemini-4-neon-xhigh");
+      expect(gemini.reason).toBe("not_used_in_arc");
+      expect(gemini.automatic).toBe(false);
+      expect(gemini.pickable).toBe(false);
+      expect(gemini.readyProfiles).toEqual([]);
     }
   });
 });

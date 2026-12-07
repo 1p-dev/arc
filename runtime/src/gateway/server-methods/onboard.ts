@@ -44,6 +44,7 @@ import { isAuthoritativeRouterOperator } from "../router-panel/rpc.js";
 import { forgetRouterPanelSessions } from "../router-panel/signin.js";
 import { invalidateHelloOnboardingCache } from "../server/ws-connection/hello-onboarding-cache.js";
 import { disconnectGate, lastAccountProvider } from "./disconnect-references.js";
+import { withAccountUses } from "./onboard-account-use.js";
 import { withAgentUse } from "./onboard-agent-use.js";
 import { deviceSignInStarter, readProviderDeviceSignIn, startProviderDeviceSignIn } from "./onboard-device-sign-in.js";
 import type { GatewayRequestHandlers } from "./types.js";
@@ -570,7 +571,9 @@ export const onboardHandlers: GatewayRequestHandlers = {
       }
       respond(
         true,
-        withUsageMetadata(withAgentUse(withLastSignInAttempts(withCatalogueAccounts(withVirtualUsagePlans(result))))),
+        withUsageMetadata(
+          withAccountUses(withAgentUse(withLastSignInAttempts(withCatalogueAccounts(withVirtualUsagePlans(result))))),
+        ),
       );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

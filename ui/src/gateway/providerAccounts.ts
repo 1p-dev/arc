@@ -1,6 +1,7 @@
 import type { GatewayClient } from "./client";
 import type { AccountKind } from "@/lib/accountKind";
 import { parseVirtualVia, type VirtualAccountVia } from "@/lib/accountPoolDisplay";
+import { parseAccountTraining, parseAccountUses, type AccountTrainingInfo, type AccountUsesView } from "@/lib/accountUse";
 import { billingPhraseFromWire, type BillingPhrase } from "@/lib/billingPhrase";
 import { parseProviderLinks, type ProviderPageLinks } from "@/lib/provider-links";
 import {
@@ -56,6 +57,24 @@ export type ProviderAccount = {
   headerChipMode?: ProviderHeaderChipMode;
   /** Manifest display name / logo / familyId for this account's provider. */
   providerDisplay?: ProviderUiMeta;
+  /** Unified account-use switches (`uses: { arc, agents, unattended, others }`). */
+  uses?: AccountUsesView;
+  /** True when the account is paused in its upstream router (`routerPaused`). */
+  routerPaused?: boolean;
+  /** True when the account is disabled in its upstream router (`disabledInRouter`). */
+  disabledInRouter?: boolean;
+  /** True when the upstream router lists zero models for this account (`notServing`). */
+  notServing?: boolean;
+  /** True when the upstream router is unreachable (`routerDown`). */
+  routerDown?: boolean;
+  /** Vendor suspension info (`suspendedByProvider`). */
+  suspendedByProvider?: { appealUrl?: string };
+  /** Whether the account is routable for chat (`routable`). */
+  routable?: boolean;
+  /** Whether the billing hold step is still open (`placeStepOpen`). */
+  placeStepOpen?: boolean;
+  /** Vendor data-training policy from the catalogue (`training`). */
+  training?: AccountTrainingInfo;
 };
 
 /** Durable operator intent on one account: not to be used, for a time or
@@ -160,6 +179,15 @@ export type ProviderProfileRow = {
   missingExtensionHint?: string;
   headerChipMode?: ProviderHeaderChipMode;
   providerDisplay?: ProviderUiMeta;
+  uses?: AccountUsesView;
+  routerPaused?: boolean;
+  disabledInRouter?: boolean;
+  notServing?: boolean;
+  routerDown?: boolean;
+  suspendedByProvider?: { appealUrl?: string };
+  routable?: boolean;
+  placeStepOpen?: boolean;
+  training?: AccountTrainingInfo;
 };
 
 /** Static usage kind declared by a provider's plugin manifest (`providerUsage[id].usageKind`) on `onboard.status`. */
@@ -251,6 +279,16 @@ type OnboardProvider = {
   missingExtensionHint?: unknown;
   headerChipMode?: unknown;
   providerDisplay?: unknown;
+  uses?: unknown;
+  agentUse?: unknown;
+  routerPaused?: boolean;
+  disabledInRouter?: boolean;
+  notServing?: boolean;
+  routerDown?: boolean;
+  suspendedByProvider?: { appealUrl?: string };
+  routable?: boolean;
+  placeStepOpen?: boolean;
+  training?: unknown;
 };
 
 // onboard.status reads from disk (plus a cooldown-guarded backfill), so it's
@@ -345,6 +383,8 @@ export async function loadProviderAccounts(
               : undefined;
           const headerChipMode = headerChipModeFromWire(p.headerChipMode);
           const providerDisplay = parseProviderUiMeta(p.providerDisplay);
+          const uses = parseAccountUses(p.uses, p.agentUse);
+          const training = parseAccountTraining(p.training);
           if (p.catalogueAccount !== undefined) {
             for (const id of [p.provider, p.canonicalProvider]) {
               if (id) catalogueAccounts[id.toLowerCase()] = p.catalogueAccount;
@@ -399,6 +439,15 @@ export async function loadProviderAccounts(
               ...(missingExtensionHint ? { missingExtensionHint } : {}),
               ...(headerChipMode ? { headerChipMode } : {}),
               ...(providerDisplay ? { providerDisplay } : {}),
+              ...(uses ? { uses } : {}),
+              ...(p.routerPaused === true ? { routerPaused: true } : {}),
+              ...(p.disabledInRouter === true ? { disabledInRouter: true } : {}),
+              ...(p.notServing === true ? { notServing: true } : {}),
+              ...(p.routerDown === true ? { routerDown: true } : {}),
+              ...(p.suspendedByProvider ? { suspendedByProvider: p.suspendedByProvider } : {}),
+              ...(typeof p.routable === "boolean" ? { routable: p.routable } : {}),
+              ...(p.placeStepOpen === true ? { placeStepOpen: true } : {}),
+              ...(training ? { training } : {}),
             };
           }
           if (p.provider && p.usageKind === "cpa-key-billing" && extensionStatus !== "extension_not_installed") {
@@ -427,6 +476,15 @@ export async function loadProviderAccounts(
             ...(missingExtensionHint ? { missingExtensionHint } : {}),
             ...(headerChipMode ? { headerChipMode } : {}),
             ...(providerDisplay ? { providerDisplay } : {}),
+            ...(uses ? { uses } : {}),
+            ...(p.routerPaused === true ? { routerPaused: true } : {}),
+            ...(p.disabledInRouter === true ? { disabledInRouter: true } : {}),
+            ...(p.notServing === true ? { notServing: true } : {}),
+            ...(p.routerDown === true ? { routerDown: true } : {}),
+            ...(p.suspendedByProvider ? { suspendedByProvider: p.suspendedByProvider } : {}),
+            ...(typeof p.routable === "boolean" ? { routable: p.routable } : {}),
+            ...(p.placeStepOpen === true ? { placeStepOpen: true } : {}),
+            ...(training ? { training } : {}),
           };
           // byProfile keeps EVERY account (the per-chip join source).
           byProfile[p.id] = account;

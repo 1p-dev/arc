@@ -16,6 +16,7 @@ import { RecentPlacements } from "../auth-profiles/placement-recent.js";
 import { selectAuthProfile } from "../auth-profiles/select.js";
 import { saveAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
+import { evaluateAvailability } from "../availability/evaluate.js";
 import {
   clearVirtualAccountFailureTracesForTests,
   createOutboundTransportStreamWrapper,
@@ -32,8 +33,9 @@ import { setRoutingDbPathForTests } from "../routing/store.js";
 import { createProviderAccountFailureReporter } from "./provider-account-failure.js";
 
 const ROUTER_CLIENT_KEY = "router-client-test-value"; // secret-scan-ok
+const ARC_USE_ON = { allowed: true, by: "operator", at: "2026-12-06T00:00:00Z" } as const;
 
-function makeGeminiRouterStore(): AuthProfileStore {
+function makeGeminiRouterStore(opts: { optInArcUse?: boolean } = { optInArcUse: true }): AuthProfileStore {
   return {
     version: 1,
     profiles: {
@@ -73,6 +75,14 @@ function makeGeminiRouterStore(): AuthProfileStore {
         },
       },
     },
+    ...(opts.optInArcUse !== false
+      ? {
+          arcUse: {
+            "google-antigravity:via:cliproxy:a2": ARC_USE_ON,
+            "google-antigravity:via:cliproxy:a8": ARC_USE_ON,
+          },
+        }
+      : {}),
     usageStats: {},
   };
 }
@@ -478,6 +488,10 @@ describe("runWithModelFallback — model-level cooldown skipping vs sibling rota
             },
           },
         },
+        arcUse: {
+          "google-antigravity:via:cliproxy:a2": ARC_USE_ON,
+          "google-antigravity:via:cliproxy:a8": ARC_USE_ON,
+        },
       };
       saveAuthProfileStore(store, tempDir);
       writeAccountPool({
@@ -522,5 +536,40 @@ describe("runWithModelFallback — model-level cooldown skipping vs sibling rota
     } finally {
       Date.now = realDateNow;
     }
+  });
+
+  it("verdict is not_used_in_arc when both google-antigravity siblings have no arcUse setting", () => {
+    const store = makeGeminiRouterStore({ optInArcUse: false });
+    const now = 1_765_000_000_000;
+    const pool = {
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: DEFAULT_ACCOUNT_POOL_NAME,
+      isDefault: true,
+      accountOrder: ["google-antigravity:via:cliproxy:a2", "google-antigravity:via:cliproxy:a8"],
+      strategy: { kind: "inherit" as const },
+    };
+    const verdict = evaluateAvailability(
+      {
+        kind: "chat",
+        modelRef: { provider: "google-antigravity", model: "gemini-4-neon-high" },
+        poolId: pool.id,
+        caller: "automatic",
+        now,
+      },
+      {
+        store,
+        providers: [],
+        readPool: (id) => (id === pool.id ? pool : undefined),
+        readLegacyProviderOrder: () => [],
+        ignoredModelKeys: new Set(),
+        modelSwitches: { allowed: [], blocked: [], off: [] },
+        getAdapter: () => ({ connectionHealth: () => ({ healthy: true }) }),
+        now: () => now,
+      },
+    );
+    expect(verdict.reason).toBe("not_used_in_arc");
+    expect(verdict.automatic).toBe(false);
+    expect(verdict.pickable).toBe(false);
+    expect(verdict.readyProfiles).toEqual([]);
   });
 });

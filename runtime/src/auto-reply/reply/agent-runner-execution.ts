@@ -39,6 +39,7 @@ import {
 } from "../../agents/pi-embedded-runner/run/images.js";
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
 import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
+import { readTurnUseContextOfRun } from "../../agents/turn-use-context-of-run.js";
 import { CONTEXT_RECOVERY_PRESERVED_NOTICE } from "../../canon/displacement.js";
 import {
   deleteSessionStoreEntries,
@@ -339,8 +340,24 @@ async function runAgentTurnWithFallbackUnchecked(
       // Non-primary attempts must not re-apply hook model overrides
       // (before_model_resolve) -- see isFallbackRetry in the runner.
       let fallbackAttemptIndex = 0;
+      // What the turn is for the accounts it may use (T-1206), read from the facts each attempt's run reads, so the
+      // walk passes over a model whose accounts are all switched off for it.
+      const turnFacts = buildEmbeddedRunExecutionParams({
+        run: params.followupRun.run,
+        sessionCtx: params.sessionCtx,
+        hasRepliedRef: params.opts?.hasRepliedRef,
+        provider: params.followupRun.run.provider,
+        model: params.followupRun.run.model,
+        runId,
+      });
       const fallbackResult = await runWithModelFallback({
         ...resolveModelFallbackOptions(params.followupRun.run),
+        turnContext: readTurnUseContextOfRun({
+          ...turnFacts.embeddedContext,
+          ...turnFacts.senderContext,
+          ...turnFacts.runBaseParams,
+          trigger: params.isSentry ? "heartbeat" : "user",
+        }),
         runId,
         includeFallbackTransition: true,
         // The image travels with the persisted user turn, so a continuation

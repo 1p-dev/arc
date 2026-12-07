@@ -56,6 +56,8 @@ import {
 } from "@/gateway/providerAccounts";
 import { useRoutingProfiles } from "@/gateway/routingProfiles";
 import { accountDisplayName } from "@/lib/accountName";
+import { disambiguateAccountNames } from "@/lib/accountNameDisambiguate";
+import { isAccountNotUsedInArc } from "@/lib/accountUse";
 import {
   accountRowTag,
   accountServiceLabel,
@@ -101,6 +103,17 @@ function ReadyAccountStatusBadge({
         >
           <Snowflake className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           {coolingChipText(account.restingUntil ?? now, now)}
+        </span>
+      );
+    case "not-used-in-arc":
+      return (
+        <span
+          className={cn(STATUS_CHIP, availabilityToneClasses("intent"))}
+          title="Use in Arc is off for this account."
+          data-not-used-in-arc={account.profileId}
+        >
+          <Ban className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          Not used in Arc
         </span>
       );
     case "parked":
@@ -169,12 +182,18 @@ function ReadyAccountStatusBadge({
  * falling back cleanly to `view.list` or the selected pool's accounts so the
  * screen stays truthful whether P3-1 is live or running in parallel.
  */
-function annotateMissingExtension(
+function annotateAccountStates(
   entries: readonly HarnessReadyAccount[],
   byProfile: Readonly<Record<string, ProviderAccount>>,
 ): HarnessReadyAccount[] {
   return entries.map((entry) => {
     const info = byProfile[entry.profileId];
+    if (entry.state === "not-used-in-arc" || entry.reason === "not_used_in_arc" || isAccountNotUsedInArc(info?.uses)) {
+      return {
+        ...entry,
+        state: "not-used-in-arc" as const,
+      };
+    }
     if (entry.state !== "parked" && info?.extensionStatus === "extension_not_installed") {
       return {
         ...entry,
@@ -192,10 +211,10 @@ function resolvePreviewAccounts(
   byProfile: Readonly<Record<string, ProviderAccount>>,
 ): HarnessReadyAccount[] {
   if (Array.isArray(view.readyAccounts) && view.readyAccounts.length > 0) {
-    return annotateMissingExtension(view.readyAccounts, byProfile);
+    return annotateAccountStates(view.readyAccounts, byProfile);
   }
   if (view.list.length > 0) {
-    return annotateMissingExtension(
+    return annotateAccountStates(
       view.list.map((entry) => {
         const viaLabel = entry.via?.label ?? entry.routerAccount?.routerLabel;
         const standing = standingOf(entry, view.now);
@@ -221,6 +240,7 @@ function resolvePreviewAccounts(
     return selectedPool.accountOrder.map((profileId) => {
       const info = byProfile[profileId];
       const provider = info?.provider ?? profileId.split(":")[0] ?? "provider";
+      const notUsed = isAccountNotUsedInArc(info?.uses);
       const missing = info?.extensionStatus === "extension_not_installed";
       return {
         profileId,
@@ -230,8 +250,12 @@ function resolvePreviewAccounts(
         via: info?.via?.adapter,
         viaLabel: info?.via?.label,
         viaRef: info?.via?.ref,
-        state: missing ? ("extension-not-installed" as const) : ("ready" as const),
-        ...(missing && info?.missingExtensionHint ? { missingExtensionHint: info.missingExtensionHint } : {}),
+        state: notUsed
+          ? ("not-used-in-arc" as const)
+          : missing
+            ? ("extension-not-installed" as const)
+            : ("ready" as const),
+        ...(missing && !notUsed && info?.missingExtensionHint ? { missingExtensionHint: info.missingExtensionHint } : {}),
       };
     });
   }
@@ -366,34 +390,76 @@ export function HarnessPoolBindingSection({
     () => (isDanglingPool ? [] : resolvePreviewAccounts(view, assignedPool, byProfile)),
     [isDanglingPool, view, assignedPool, byProfile],
   );
+  const previewDisplays = useMemo(() => {
+    const items = previewAccounts.map((entry) => ({
+      entry,
+      display: previewLogoAndTag(entry, byProfile, usageByProfile.get(entry.profileId)),
+    }));
+    const disambiguated = disambiguateAccountNames(
+      items.map(({ entry, display }) => ({
+        id: entry.profileId,
+        name: display.name,
+        serviceLabel: accountServiceLabel({ provider: entry.provider }),
+      })),
+    );
+    return new Map(
+      items.map(({ entry, display }) => [
+        entry.profileId,
+        { ...display, name: disambiguated[entry.profileId] ?? display.name },
+      ]),
+    );
+  }, [previewAccounts, byProfile, usageByProfile]);
   const readyCount = previewAccounts.filter((item) => standingOf(item, now) === "ready").length;
   const coolingCount = previewAccounts.filter((item) => standingOf(item, now) === "cooling").length;
 
-  const selectableAccounts: PoolSelectableAccount[] = useMemo(
-    () =>
-      Object.entries(byProfile)
-        .filter(([, row]) => row.provider.toLowerCase() !== "cliproxy" || Boolean(row.via))
-        .map(([id, row]) => ({
+  const selectableAccounts: PoolSelectableAccount[] = useMemo(() => {
+    const raw = Object.entries(byProfile)
+      .filter(([, row]) => row.provider.toLowerCase() !== "cliproxy" || Boolean(row.via))
+      .map(([id, row]) => {
+        const serviceLabel = accountServiceLabel({ provider: row.provider });
+        return {
           id,
-          name: accountDisplayName({
+          row,
+          serviceLabel,
+          baseName: accountDisplayName({
             accountName: row.customName,
             email: row.email,
             providerName: providerDisplayName(row.provider),
           }),
-          logoId: accountServiceLogoId({ provider: row.provider }),
-          tag: accountRowTag(
-            {
-              id,
-              provider: row.provider,
-              customName: row.customName,
-              account: { email: row.email, planLabel: row.accountKind === "api" ? undefined : row.planLabel },
-              via: row.via,
-            },
-            { usagePlan: matchingVirtualUsagePlan(usageByProfile.get(id), row.via?.ref, row.accountKind) },
-          ),
-        })),
-    [byProfile, usageByProfile],
-  );
+        };
+      });
+    const disambiguated = disambiguateAccountNames(
+      raw.map((item) => ({ id: item.id, name: item.baseName, serviceLabel: item.serviceLabel })),
+    );
+    return raw.map(({ id, row, baseName }) => ({
+      id,
+      name: disambiguated[id] ?? baseName,
+      logoId: accountServiceLogoId({ provider: row.provider }),
+      tag: accountRowTag(
+        {
+          id,
+          provider: row.provider,
+          customName: row.customName,
+          account: { email: row.email, planLabel: row.accountKind === "api" ? undefined : row.planLabel },
+          via: row.via,
+        },
+        { usagePlan: matchingVirtualUsagePlan(usageByProfile.get(id), row.via?.ref, row.accountKind) },
+      ),
+      status: {
+        notUsedInArc: isAccountNotUsedInArc(row.uses),
+        routerPaused: row.routerPaused === true,
+        routerSwitchedOff: row.disabledInRouter === true,
+        notServing: row.notServing === true,
+        routerDown: row.routerDown === true,
+        suspendedByProvider: row.suspendedByProvider,
+        onlyWhenPicked: row.routable === false && row.placeStepOpen !== true,
+        stepOffered: row.placeStepOpen === true,
+        extensionNotInstalled: row.extensionStatus === "extension_not_installed",
+        missingExtensionHint: row.missingExtensionHint,
+        nowMs: now,
+      },
+    }));
+  }, [byProfile, usageByProfile, now]);
 
   const handlePoolChange = async (nextValue: string) => {
     if (nextValue === CREATE_POOL_SENTINEL) {
@@ -616,15 +682,18 @@ export function HarnessPoolBindingSection({
             className={cn(SECTION_LIST_CLASS, "divide-y divide-border")}
           >
             {previewAccounts.map((entry, idx) => {
-              const display = previewLogoAndTag(entry, byProfile, usageByProfile.get(entry.profileId));
-              const extensionMissing = standingOf(entry, now) === "extension-not-installed";
+              const display =
+                previewDisplays.get(entry.profileId) ??
+                previewLogoAndTag(entry, byProfile, usageByProfile.get(entry.profileId));
+              const standing = standingOf(entry, now);
+              const mutedRow = standing === "extension-not-installed" || standing === "not-used-in-arc";
               return (
                 <li
                   key={entry.profileId}
                   data-harness-preview-account={entry.profileId}
                   className={cn(
                     "flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5",
-                    extensionMissing && UNAVAILABLE_CONFIG_ROW_CLASSES,
+                    mutedRow && UNAVAILABLE_CONFIG_ROW_CLASSES,
                   )}
                 >
                   <div className="flex min-w-0 items-center gap-3">

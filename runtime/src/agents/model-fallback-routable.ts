@@ -18,6 +18,7 @@
 import { authProfileDisplayName } from "../canon/account-name.js";
 import { isOperatorDisableActive } from "../canon/availability.js";
 import type { TraceStep } from "../canon/displacement.js";
+import { rowDropReason } from "../canon/model-routability.js";
 import { describeProviderAccount } from "../canon/provider-account-subject.js";
 import { curatedBareModelCandidates } from "../catalog/curated-models.js";
 import { resolveProviderAccountRoutability } from "./auth-profiles/routability.js";
@@ -62,7 +63,7 @@ export function passOverNotRoutableFallbacks(params: {
           passedOver.push({
             ref: `${candidate.provider}/${candidate.model}`,
             outcome: "skipped",
-            reason: firstNonRoutable.drop,
+            reason: rowDropReason(firstNonRoutable),
             ...(firstNonRoutable.level === "account" && firstNonRoutable.needsOk ? { needsOk: true as const } : {}),
           });
           passedOverCandidates.push(candidate);
@@ -81,7 +82,7 @@ export function passOverNotRoutableFallbacks(params: {
         passedOver.push({
           ref: `${candidate.provider}/${candidate.model}`,
           outcome: "skipped",
-          reason: verdict.drop,
+          reason: rowDropReason(verdict),
           // A row the operator allowed on an account never allowed for chat: the trace says it needs their OK.
           ...(verdict.level === "account" && verdict.needsOk ? { needsOk: true as const } : {}),
         });

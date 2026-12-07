@@ -21,6 +21,7 @@ import {
   MODEL_FIT_ESTIMATE_ERROR_BAND,
 } from "../sessions/model-fit-check.js";
 import { resolveThreadSize, type ThreadMeasurement } from "../sessions/thread-size.js";
+import type { TurnUseContext } from "../sessions/turn-use-context.js";
 import { formatRawAssistantErrorForUi } from "../shared/assistant-error-format.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { sanitizeForLog } from "../terminal/ansi.js";
@@ -34,11 +35,13 @@ import {
   getSoonestProbeFloor,
   isProfileInCooldown,
   listActiveUsageCooldowns,
+  listProfilesForProvider,
   listReconnectNeededAccounts,
   resolveProfilesUnavailableReason,
   resolveAuthProfileOrder,
   resolveAuthProfileOrderForUse,
 } from "./auth-profiles.js";
+import { accountUseRefusalMessage, everyAccountOffInArc } from "./auth-profiles/account-use-refusal.js";
 import {
   evaluateStoredCredentialEligibility,
   isManagedInfrastructureCredential,
@@ -1335,6 +1338,11 @@ export async function runWithModelFallback<T>(params: {
   primaryAllowedProfileIds?: readonly string[];
   /** Active account pool id for pool-ordered same-model failover (D-1203). */
   poolId?: string;
+  /**
+   * The turn the walk runs (`agents/turn-use-context-of-run.ts`): a candidate's accounts its switches keep from such a
+   * turn are not counted, as the run itself leaves them out (T-1206).
+   */
+  turnContext?: TurnUseContext;
   run: ModelFallbackRunFn<T>;
   onError?: ModelFallbackErrorHandler;
 }): Promise<ModelFallbackRunResult<T>> {
@@ -1619,6 +1627,7 @@ export async function runWithModelFallback<T>(params: {
           ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
           routableFor: "chat",
           ...(namedProfile ? { named: namedProfile } : {}),
+          ...(params.turnContext ? { turnContext: params.turnContext } : {}),
         });
         profileIds = fenced.order;
         poolFenced = fenced.poolFenced === true;
@@ -1632,6 +1641,7 @@ export async function runWithModelFallback<T>(params: {
           ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
           routableFor: "chat",
           ...(namedProfile ? { named: namedProfile } : {}),
+          ...(params.turnContext ? { turnContext: params.turnContext } : {}),
         });
         if (profileIds.length === 0 && authStore.profiles && Object.keys(authStore.profiles).length > 0) {
           poolFenced =
@@ -1644,12 +1654,65 @@ export async function runWithModelFallback<T>(params: {
               ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
               routableFor: "chat",
               ...(namedProfile ? { named: namedProfile } : {}),
+              ...(params.turnContext ? { turnContext: params.turnContext } : {}),
             }).poolFenced === true;
         }
       }
-      if ((candidateAllowedProfiles !== undefined || hasHardPoolFence || poolFenced) && profileIds.length === 0) {
-        const error =
-          hasHardPoolFence || poolFenced
+      // Use in Arc (T-1206): a provider whose every account is off in Arc is passed over before any attempt and before
+      // any key is resolved, whatever fence or payer set applies, with its own reason.
+      if (
+        profileIds.length === 0 &&
+        everyAccountOffInArc(authStore, listProfilesForProvider(authStore, candidate.provider))
+      ) {
+        const offAccount = listProfilesForProvider(authStore, candidate.provider)[0] ?? candidate.provider;
+        const error = accountUseRefusalMessage(authStore, offAccount, "not_used_in_arc");
+        attempts.push({
+          provider: candidate.provider,
+          model: candidate.model,
+          error,
+          reason: "no_usable_account",
+          code: "not_used_in_arc",
+        });
+        logModelFallbackDecision({
+          decision: "skip_candidate",
+          runId: params.runId,
+          requestedProvider: params.provider,
+          requestedModel: params.model,
+          candidate,
+          attempt: i + 1,
+          total: candidates.length,
+          reason: "no_usable_account",
+          error,
+          nextCandidate: candidates[i + 1],
+          isPrimary,
+          requestedModelMatched: requestedModel,
+          fallbackConfigured: hasFallbackCandidates,
+          profileCount: 0,
+        });
+        continue;
+      }
+      // Every account that could take it is switched off for this kind of turn (unattended, from outside): the run
+      // would find none, so the walk passes it over and says why (T-1206).
+      const offForTurn =
+        profileIds.length === 0 &&
+        params.turnContext !== undefined &&
+        resolveAuthProfileOrder({
+          cfg: params.cfg,
+          store: authStore,
+          provider: candidate.provider,
+          modelId: candidate.model,
+          ...(params.poolId ? { poolId: params.poolId } : {}),
+          ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
+          routableFor: "chat",
+          ...(namedProfile ? { named: namedProfile } : {}),
+        }).length > 0;
+      if (
+        (candidateAllowedProfiles !== undefined || hasHardPoolFence || poolFenced || offForTurn) &&
+        profileIds.length === 0
+      ) {
+        const error = offForTurn
+          ? `Every account for ${candidate.provider}/${candidate.model} is switched off for this kind of turn (unattended work or other people's use)`
+          : hasHardPoolFence || poolFenced
             ? `No eligible account in pool "${params.poolId ?? "default"}" for ${candidate.provider}/${candidate.model}`
             : `No eligible account in the allowed payer set for ${candidate.provider}/${candidate.model}`;
         attempts.push({

@@ -27,6 +27,7 @@
 
 import type { AccountKind } from "./account-kind.js";
 import { type AccountPlace, resolveAccountRoutability } from "./account-routability.js";
+import { type AccountUseRefusalReason, accountUseRefusalSentence } from "./account-use.js";
 import {
   type AccountAvailability,
   type AgentDisable,
@@ -62,8 +63,21 @@ export type AvailabilityQuery = {
   /** Active pool id (defaults to `"default"`). */
   poolId?: string;
   caller: AvailabilityCaller;
+  /**
+   * What the turn asking is (Use in Arc, T-1206): `unattended` when nobody is watching it (a scheduled job, a flow, a
+   * timer, a job's children), `outside` when the work came from outside (a contact, a caller, a peer, a public agent).
+   * An account whose "Unattended work" or "Other people's use" switch is off answers `not_for_unattended` or
+   * `not_for_others` for such a turn only. Absent: neither.
+   */
+  context?: AvailabilityContext;
   now?: number;
 };
+
+/** The turn facts the account-use switches read (`AvailabilityQuery.context`). */
+export type AvailabilityContext = { unattended?: boolean; outside?: boolean };
+
+/** The verdict reasons an account's use switches give (`AvailabilityAccountInput.useRefusal`). */
+export type AccountUseRefusal = AccountUseRefusalReason;
 
 export const AVAILABILITY_REASON_CODES = [
   "ready",
@@ -83,6 +97,9 @@ export const AVAILABILITY_REASON_CODES = [
   "auth_expired",
   "extension_not_installed",
   "not_connected",
+  "not_used_in_arc",
+  "not_for_unattended",
+  "not_for_others",
 ] as const;
 
 export type AvailabilityReasonCode = (typeof AVAILABILITY_REASON_CODES)[number];
@@ -134,6 +151,14 @@ export type AvailabilityAccountInput = {
   operatorDisable?: OperatorDisable;
   agentDisable?: AgentDisable;
   credentialExpiresAt?: number;
+  /**
+   * What the account's use switches refuse for this query (canon `account-use.ts`; decided by
+   * `agents/auth-profiles/account-use.ts` `accountUseRefusal`, the one decider, from the query's `context`):
+   * `not_used_in_arc` for every caller, kind and pool, checked before every other account reason. Absent: none.
+   */
+  useRefusal?: AccountUseRefusal;
+  /** The account's name as the operator sees it, for the sentence that names it. */
+  accountName?: string;
   /** Active per-account, per-model cooldown expiry (`ProfileUsageStats.modelCooldowns[modelId].until`). */
   modelCooldownUntil?: number;
   /** Resolved account place for `accountUseOf(kind)` (`"routable" | "not_routable" | undefined`). */
@@ -169,6 +194,7 @@ export type AvailabilityEvaluationInput = {
 type EvaluatedAccount = AvailabilityAccountVerdict & {
   billingPhrase: BillingPhrase;
   extensionHint?: string;
+  accountName?: string;
 };
 
 const EMPTY_SET: ReadonlySet<string> = new Set();
@@ -208,8 +234,19 @@ function evaluateSingleAccount(
   input: AvailabilityEvaluationInput,
 ): EvaluatedAccount {
   const { billingPhrase, canBill } = deriveAccountBilling(account);
-  const base = { profileId: account.profileId, canBill, billingPhrase };
+  const base = {
+    profileId: account.profileId,
+    canBill,
+    billingPhrase,
+    ...(account.accountName ? { accountName: account.accountName } : {}),
+  };
   const now = input.now;
+
+  // Step 0 (the account's use switches, T-1206): "Use in Arc" off is the operator's last word on the account, before
+  // every other reason, for every caller, kind and pool; the unattended and others switches only for such a turn.
+  if (account.useRefusal) {
+    return { ...base, status: account.useRefusal };
+  }
 
   if (!account.inPool) {
     return { ...base, status: "not_in_pool" };
@@ -349,6 +386,9 @@ function pickPrimaryUnready(evaluated: readonly EvaluatedAccount[]): EvaluatedAc
   }
   return (
     firstOf(["auth_expired"]) ??
+    firstOf(["not_used_in_arc"]) ??
+    firstOf(["not_for_unattended"]) ??
+    firstOf(["not_for_others"]) ??
     firstOf(["disabled_account"]) ??
     firstOf(["disabled_upstream"]) ??
     firstOf(["model_not_served_by_account"]) ??
@@ -358,7 +398,7 @@ function pickPrimaryUnready(evaluated: readonly EvaluatedAccount[]): EvaluatedAc
   );
 }
 
-/** Human-readable truthful explanation for any of the 17 reason codes. Never mentions billing unless `billing_hold`. */
+/** Human-readable truthful explanation for any of the 20 reason codes. Never mentions billing unless `billing_hold`. */
 export function formatAvailabilityExplanation(params: {
   reason: AvailabilityReasonCode;
   kind: RoutingKind;
@@ -367,6 +407,8 @@ export function formatAvailabilityExplanation(params: {
   poolName: string;
   billingPhrase?: BillingPhrase;
   extensionHint?: string;
+  /** The account a use switch names; "This account" when unknown. */
+  accountName?: string;
 }): string {
   const kindLabel = ROUTING_KIND_LABELS[params.kind];
   switch (params.reason) {
@@ -408,6 +450,10 @@ export function formatAvailabilityExplanation(params: {
         : `The extension required for ${params.modelLabel} (${params.provider}) is not installed.`;
     case "not_connected":
       return `No account is connected for ${params.provider}.`;
+    case "not_used_in_arc":
+    case "not_for_unattended":
+    case "not_for_others":
+      return accountUseRefusalSentence(params.reason, params.accountName);
   }
 }
 
@@ -566,6 +612,7 @@ export function decideAvailabilityVerdict(input: AvailabilityEvaluationInput): A
       poolName,
       billingPhrase: primary.billingPhrase,
       ...(primary.extensionHint ? { extensionHint: primary.extensionHint } : {}),
+      ...(primary.accountName ? { accountName: primary.accountName } : {}),
     }),
     ...(retryAt !== undefined ? { retryAt } : {}),
     readyProfiles,

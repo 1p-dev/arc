@@ -90,11 +90,11 @@ export function UsedForSection({
   return (
     <div data-provider-detail-used-for data-used-for={answer.profileId}>
       <DetailSection
-        title="Used for"
+        title="Used automatically for"
         description={
           machineContent && rows.length === 0
             ? "Where this sign-in can run."
-            : "Choose which jobs use this account automatically."
+            : "Arc picks this account by itself for these. You can still pick it for anything."
         }
       >
         <div

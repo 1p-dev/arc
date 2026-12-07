@@ -22,6 +22,10 @@ const ALLOWED_READERS = [
   "src/agents/agent-scope.ts",
   "src/agents/pi-embedded-runner/model.ts",
   "src/agents/routing/migrate.ts",
+  // --- Joined 2026-12-06 (Use in Arc, T-1206, section 05): the boot pass that removes `model@<account>` entries
+  // naming a removed account from the legacy field (and each agent's `model`), through `mutateConfigFile`, as
+  // cleanup-legacy-model-keys below shrinks it. A writer of the field, not a new reader of the order.
+  "src/agents/routing/removed-account-agent-chains.ts",
   "src/agents/test-helpers/model-fallback-config-fixture.ts",
   "src/auto-reply/reply.directive.directive-behavior.e2e-harness.ts",
   // --- Joined 2026-09-24 when DEFAULT_MODEL went ({L2} C5): with no model

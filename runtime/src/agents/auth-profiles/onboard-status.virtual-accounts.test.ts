@@ -180,12 +180,15 @@ describe("onboard.status: virtual account via binding, status flags, and plan ti
     expect(viaClaude?.paidExtra).toBe(true);
     expect(viaClaude?.routerDown).toBe(true);
     expect(viaClaude?.disabledInRouter).toBeUndefined();
+    // The router's own disabled field, which "Pause in the router too" sets (Use in Arc 03 row 15).
+    expect(viaClaude?.routerPaused).toBeUndefined();
     expect(viaClaude?.notServing).toBeUndefined();
 
     const viaCodex = byId.get("openai-codex:via:cliproxy:a6");
     expect(viaCodex?.via?.label).toBe("CLIProxyAPI");
     expect(viaCodex?.account?.planLabel).toBe("ChatGPT Plus");
     expect(viaCodex?.disabledInRouter).toBe(true);
+    expect(viaCodex?.routerPaused).toBe(true);
     expect(viaCodex?.notServing).toBeUndefined();
     expect(viaCodex?.routerDown).toBe(true);
 
