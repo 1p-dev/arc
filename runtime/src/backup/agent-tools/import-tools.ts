@@ -443,7 +443,11 @@ export function createImportCancelTool(ctx: ImportToolContext): AnyAgentTool {
           remedy: cancelRemedy(outcome.refusal),
         });
       }
-      return jsonResult({ status: "cancelled", importId, next: "Its parts are deleted; backup_status lists it as cancelled." });
+      return jsonResult({
+        status: "cancelled",
+        importId,
+        next: "Its parts are deleted; backup_status lists it as cancelled.",
+      });
     },
   };
 }
