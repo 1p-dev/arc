@@ -340,6 +340,9 @@ async function replyToAcceptedMessage(
     sessionCtx,
     trigger: opts?.isSentry ? "heartbeat" : "user",
   });
+  // The same turn for a reply that has no run (a command's, an inline action's): what the dispatch speaks it by. A run
+  // that starts later reports its own read over this one.
+  opts?.onTurnUseContext?.(preRunTurn);
   await runInTurnUseScope(preRunTurn, () =>
     askAutoForChannelTurn({
       cfg,
@@ -360,7 +363,7 @@ async function replyToAcceptedMessage(
     }),
   );
 
-  const directiveResult = await resolveReplyDirectives({
+  const directiveResult = await runInTurnUseScope(preRunTurn, () => resolveReplyDirectives({
     ctx: finalized,
     cfg,
     agentId,
@@ -387,7 +390,7 @@ async function replyToAcceptedMessage(
     typing,
     opts: resolvedOpts,
     skillFilter: mergedSkillFilter,
-  });
+  }));
   if (directiveResult.kind === "reply") {
     return directiveResult.reply;
   }

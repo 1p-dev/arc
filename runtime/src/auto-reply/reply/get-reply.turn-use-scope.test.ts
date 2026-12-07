@@ -93,7 +93,10 @@ describe("getReplyFromConfig judges what runs before the run by the message's ow
       isGroup: false,
       triggerBodyNormalized: "",
     });
-    mocks.resolveReplyDirectives.mockResolvedValue({ kind: "reply", reply: { text: "ok" } });
+    mocks.resolveReplyDirectives.mockImplementation(async () => {
+      mocks.seen.directives = currentTurnUseScope() ?? null;
+      return { kind: "reply", reply: { text: "ok" } };
+    });
   });
 
   it("reads the message's media and voice notes in the turn the run will read: a contact's is outside", async () => {
@@ -115,5 +118,17 @@ describe("getReplyFromConfig judges what runs before the run by the message's ow
     await getReplyFromConfig(contactMessage(), undefined, {});
 
     expect(mocks.seen.auto).toEqual(OUTSIDE);
+  });
+
+  it("hands a reply with no run (a command's, a directive's) the same turn to be spoken by, and reads its directives in it", async () => {
+    const INSIDE: TurnUseContext = { unattended: false, outside: false };
+    for (const turn of [OUTSIDE, INSIDE]) {
+      mocks.read.mockReturnValue(turn);
+      const told: TurnUseContext[] = [];
+      await getReplyFromConfig(contactMessage(), { onTurnUseContext: (context) => told.push(context) }, {});
+      // The contact's message is outside, the operator's inside: the dispatch speaks a reply that has no run by it.
+      expect(told).toEqual([turn]);
+      expect(mocks.seen.directives).toEqual(turn);
+    }
   });
 });
