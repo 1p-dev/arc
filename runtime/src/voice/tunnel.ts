@@ -417,8 +417,9 @@ export class VoiceTunnelClient {
         // live calls, a key kept out of them only when no other key of the provider can serve.
         sttUse: liveCallUse(false),
         ttsUse: liveCallUse(false),
-        // The turn the call is (T-1207): the registered call's, as the gateway door recorded who started it; never
-        // the peer's word. A start with no registered call is an unknown turn (outside).
+        // The turn the call is (T-1207): the registered call's, as the gateway door recorded who started it. The peer
+        // (Arc's own voice bot) only names which call; who started it is never taken from its body. A start with no
+        // registered call is an unknown turn (outside).
         turnContext: voiceCallTurnContext(preexistingCall),
       });
       const runtime = voiceCallKeys(connections);

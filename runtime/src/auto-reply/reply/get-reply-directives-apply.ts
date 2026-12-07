@@ -8,7 +8,6 @@ import type { CommandContext } from "./commands-types.js";
 import type { ApplyInlineDirectivesFastLaneParams } from "./directive-handling.params.js";
 import { isDirectiveOnly, type InlineDirectives } from "./directive-handling.parse.js";
 import { clearInlineDirectives } from "./get-reply-directives-utils.js";
-import { readMessageTurnUseContext } from "./message-turn-origin.js";
 import type { createModelSelectionState } from "./model-selection.js";
 import type { TypingController } from "./typing.js";
 
@@ -238,7 +237,6 @@ export async function applyInlineDirectiveOverrides(params: {
     if (directives.hasStatusDirective && allowTextCommands && command.isAuthorizedSender) {
       const { buildStatusReply } = await loadCommandsStatus();
       statusReply = await buildStatusReply({
-        turnContext: readMessageTurnUseContext({ sessionKey, ctx, sender: command }),
         cfg,
         command,
         sessionEntry,

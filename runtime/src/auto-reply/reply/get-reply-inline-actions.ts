@@ -22,7 +22,6 @@ import { getAbortMemory, isAbortRequestText } from "./abort-primitives.js";
 import type { buildStatusReply, handleCommands } from "./commands.runtime.js";
 import type { InlineDirectives } from "./directive-handling.parse.js";
 import { isDirectiveOnly } from "./directive-handling.parse.js";
-import { readMessageTurnUseContext } from "./message-turn-origin.js";
 import type { createModelSelectionState } from "./model-selection.js";
 import { extractInlineSimpleCommand } from "./reply-inline.js";
 import type { TypingController } from "./typing.js";
@@ -349,7 +348,6 @@ export async function handleInlineActions(params: {
   if (handleInlineStatus) {
     const { buildStatusReply } = await import("./commands.runtime.js");
     const inlineStatusReply = await buildStatusReply({
-      turnContext: readMessageTurnUseContext({ sessionKey, ctx, sender: command }),
       cfg,
       command,
       sessionEntry,

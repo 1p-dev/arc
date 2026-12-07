@@ -598,7 +598,7 @@ export class DiscordVoiceManager {
 
     // The turn the run reads for the accounts it may use: its reply is spoken by the same turn (T-1207), so a voice
     // whose account is off for other people never speaks a speaker's reply, and the owner's stays served.
-    let turnContext: { unattended: boolean; outside: boolean } | undefined;
+    let turnContext: Parameters<typeof textToSpeech>[0]["turnContext"];
     const result = await agentCommandFromIngress(
       {
         message: prompt,

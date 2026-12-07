@@ -5,7 +5,6 @@ import { buildContextReply } from "./commands-context-report.js";
 import { buildExportSessionReply } from "./commands-export-session.js";
 import { buildStatusReply } from "./commands-status.js";
 import type { CommandHandler } from "./commands-types.js";
-import { readMessageTurnUseContext } from "./message-turn-origin.js";
 
 export const handleHelpCommand: CommandHandler = async (params, allowTextCommands) => {
   if (!allowTextCommands) {
@@ -118,7 +117,6 @@ export const handleStatusCommand: CommandHandler = async (params, allowTextComma
     return { shouldContinue: false };
   }
   const reply = await buildStatusReply({
-    turnContext: readMessageTurnUseContext({ sessionKey: params.sessionKey, ctx: params.ctx, sender: params.command }),
     cfg: params.cfg,
     command: params.command,
     sessionEntry: params.sessionEntry,
