@@ -5,7 +5,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 
 /**
- * T-1207: a channel contact's DM reached `providers`, `site_admin`, `voice_setup` and `cli_mirror` on main, none of
+ * T-1207: a channel contact's DM reached `providers`, `site_admin`, `voice_setup`, `operator_channel_config` and
+ * `cli_mirror` on main, none of
  * them owner-only and none checking the turn. They now refuse a turn from outside, by its origin, where they are
  * registered (`core-tools-install.ts`, `refuseOutsideTurns` in `inside-turn.ts`), and keep working for main's own
  * work: the operator's web chat, a teammate's message into a fresh main chat, a job the operator made, and a
@@ -25,7 +26,7 @@ vi.mock("../../sessions/session-origin.js", async (importOriginal) => ({
   readSessionOrigin: () => undefined,
 }));
 
-const TOOLS = ["providers", "site_admin", "voice_setup", "cli_mirror"] as const;
+const TOOLS = ["providers", "site_admin", "voice_setup", "cli_mirror", "operator_channel_config"] as const;
 
 let directory = "";
 const previous: Record<string, string | undefined> = {};
@@ -57,6 +58,11 @@ const { coreToolFactories } = await import("../../plugins/core-registrations.js"
 const { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest, scheduledEventProvenance } =
   await import("../turn-origin.js");
 const { OUTSIDE_TURN_WHO } = await import("./inside-turn.js");
+const { registerChannelChatOwnerCheck, withSessionPassOnMark } = await import("./policy/inside-session.js");
+
+// The gateway registers the channels' owner lists as it starts: here the one channel chat the operator writes from.
+const OPERATOR_DM = "agent:main:telegram:default:direct:1001";
+registerChannelChatOwnerCheck((chat) => chat.peerId === "1001");
 
 afterEach(() => {
   resetRunTurnOriginsForTest();
@@ -71,7 +77,8 @@ let runs = 0;
 function registered(name: string, facts: Facts | null): Built {
   const runId = facts ? `run-outside-${(runs += 1)}` : undefined;
   if (facts && runId) {
-    holdRunTurnOrigin(runId, readTurnOrigin(facts), facts.sessionKey);
+    // As the runner holds it (`pi-embedded-runner/run.ts:476`): the origin, marked when its chat may not pass it on.
+    holdRunTurnOrigin(runId, withSessionPassOnMark(readTurnOrigin(facts), facts.sessionKey), facts.sessionKey);
   }
   const ctx = {
     agentId: "main",
@@ -156,6 +163,12 @@ const REFUSED: Record<string, Facts | null> = {
 };
 
 const KEPT: Record<string, Facts> = {
+  "the operator's own channel DM (on the channel's owner list)": {
+    sessionKey: OPERATOR_DM,
+    messageProvider: "telegram",
+    senderIsOwner: true,
+    ownerAuthoritySource: "connection",
+  },
   "the operator's web chat": {
     sessionKey: "agent:main:main",
     messageProvider: "webchat",
@@ -192,7 +205,7 @@ const KEPT: Record<string, Facts> = {
   },
 };
 
-describe("the operator's setup tools and cli_mirror refuse a turn from outside", () => {
+describe("the operator's setup tools, operator_channel_config and cli_mirror refuse a turn from outside", () => {
   for (const [label, facts] of Object.entries(REFUSED)) {
     for (const name of TOOLS) {
       it(`${name}: refused for ${label}`, async () => {
@@ -210,7 +223,8 @@ describe("the operator's setup tools and cli_mirror refuse a turn from outside",
     holdRunTurnOrigin(runId, { origin: "operator", passedOn: false, sessionRefused: true });
     const { refuseOutsideTurns } = await import("./inside-turn.js");
     const inner = vi.fn(async () => ({ content: [], details: { status: "ok" } }));
-    const tool = refuseOutsideTurns({ name: "providers", execute: inner }, runId);
+    const execute = inner as (id: string, params: Record<string, unknown>) => Promise<unknown>;
+    const tool = refuseOutsideTurns({ name: "providers", execute }, runId);
     const result = (await tool.execute("c", {})) as { details?: { error?: unknown } };
     expect(result.details?.error).toBe("outside_turn");
     expect(inner).not.toHaveBeenCalled();

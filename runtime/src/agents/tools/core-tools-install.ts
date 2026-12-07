@@ -467,7 +467,11 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx: any) => createQuestionsTool(ctx.agentId, ctx.sessionKey, workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createOperatorNotifyTool(ctx.agentId, ctx.sessionKey, workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createOperatorOpenChatTool(ctx.agentId, ctx.sessionKey));
-  api.registerTool((ctx: any) => createOperatorChannelConfigTool(ctx.agentId, ctx.sessionKey));
+  // It writes the operator's verified channel rows (exec approvers, where alerts go): refused to a turn from outside
+  // (T-1207, `inside-turn.ts`).
+  api.registerTool((ctx: any) =>
+    refuseOutsideTurns(createOperatorChannelConfigTool(ctx.agentId, ctx.sessionKey), ctx?.runId),
+  );
   api.registerTool((ctx: any) =>
     createNotificationModesTool({ agentId: ctx.agentId, sessionKey: ctx.sessionKey, runId: ctx.runId }),
   );

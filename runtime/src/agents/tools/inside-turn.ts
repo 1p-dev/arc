@@ -57,8 +57,8 @@ export function readInsideTurnRefusal(caller: InsideTurnCaller): InsideTurnRefus
 
 /**
  * The tools a turn from outside may not run: the operator's setup tools, `providers` (accounts, keys, billing),
- * `site_admin` (the config, agents, restart) and `voice_setup` (voices and the voice account), and `cli_mirror`, a
- * shell on the host. None of them is
+ * `site_admin` (the config, agents, restart) and `voice_setup` (voices and the voice account) and `operator_channel_config`
+ * (the operator's verified channel rows: exec approvers, where alerts go), and `cli_mirror`, a shell on the host. None of them is
  * owner-only, since main's own work (a teammate's message, a timer, a job the operator made) runs them without the
  * owner's authority; what they must not take is a contact's, a group's, a hook's or an app's turn, which reached them
  * on main through a channel DM (T-1207). So the verdict is the turn's origin (`turnOriginIsOperator`), as for pins,
