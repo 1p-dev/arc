@@ -568,6 +568,7 @@ function isNonAgentic(caps: Record<string, ModelCapabilityGrade> | undefined): b
 }
 
 let primedCatalog: PrimedCatalog | null = null;
+let modelCatalogRuntime: Promise<typeof import("../model-catalog.runtime.js")> | null = null;
 /** The change handling (purge, superseded-chain migration) of the latest prime, which a caller that skips awaits. */
 let primeSettled: Promise<void> = Promise.resolve();
 
@@ -584,7 +585,12 @@ export async function primeRouterCatalog(cfg?: PlayerOneConfig): Promise<void> {
     // module; a static edge to model-catalog would drag the provider-plugin
     // runtime into the core chunk graph (the build's
     // INEFFECTIVE_DYNAMIC_IMPORT guard rejects exactly that).
-    const { loadModelCatalog } = await import("../model-catalog.runtime.js");
+    // One import for the process, shared by concurrent primes rather than one per caller.
+    modelCatalogRuntime ??= import("../model-catalog.runtime.js").catch((err: unknown) => {
+      modelCatalogRuntime = null;
+      throw err;
+    });
+    const { loadModelCatalog } = await modelCatalogRuntime;
     const catalog = await loadModelCatalog({ config: cfg });
     // Already primed from this catalogue: nothing to rebuild. Every open UI's routing.test primes, and after a
     // catalogue reset they all arrive together; only the first rebuilds the maps (T-1207).
