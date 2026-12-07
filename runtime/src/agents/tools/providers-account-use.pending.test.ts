@@ -102,7 +102,7 @@ describe("providers account_use on, without holding the turn", () => {
       kind: "arc",
       allowed: true,
       by: "agent:main:main: approved by the operator on the card",
-      asAsked: { allowed: false, warning: "Its terms limit other apps.", checkedAt: "2026-12" },
+      asAsked: { allowed: false, row: null, warning: "Its terms limit other apps.", checkedAt: "2026-12" },
     });
     expect(r.notes).toEqual([{ text: expect.stringMatching(/turned on/i), event: "completed" }]);
     expect(recorded.logs.some((line) => line.includes("evt=account-use-set-by-agent") && line.includes("allowed=true")))
@@ -145,6 +145,19 @@ describe("providers account_use on, without holding the turn", () => {
     const again = (await executeAccountUse(ON, CTX, r.deps as never)) as Pending;
     expect(again).toMatchObject({ pending: true, approvalId: first.approvalId, alreadyAsked: true });
     expect(r.lines).toHaveLength(1);
+    // One yes: one write, one note, however many times the agent asked.
+    await r.answer(first.approvalId!, true);
+    expect(r.write).toHaveBeenCalledTimes(1);
+    expect(r.notes).toHaveLength(1);
+  });
+
+  it("captures where the turn came from when it asks, for the log line written on the yes", async () => {
+    const r = rig();
+    const turnOrigin = vi.fn(() => ({ origin: "operator" as const, passedOn: false }));
+    const answer = (await executeAccountUse(ON, CTX, { ...r.deps, turnOrigin } as never)) as Pending;
+    expect(turnOrigin).toHaveBeenCalledTimes(1);
+    await r.answer(answer.approvalId!, true);
+    expect(turnOrigin).toHaveBeenCalledTimes(1);
   });
 
   it("the agent's own confirm token never turns it on: it gets the same card", async () => {

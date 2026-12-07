@@ -449,6 +449,35 @@ describe("/approve command", () => {
   });
 
   /**
+   * A take-on card (an agent's "turn this on?", T-1207) is answered only by the owner (Plan Owner ruling 1, 7 Dec 2026
+   * 15:46): /approve says the sender is the owner only when the channel checked it, and the gateway refuses a take-on
+   * card without it (`exec-approval.take-on.test.ts`). An authorised contact on a channel with `allowFrom: ["*"]` is
+   * not the owner, however short an id prefix they guess.
+   */
+  it("marks an approval owner-checked only when the sender is the owner", async () => {
+    const cfg = {
+      commands: { text: true },
+      channels: { whatsapp: { allowFrom: ["*"] } },
+    } as PlayerOneConfig;
+    callGatewayMock.mockResolvedValue({ ok: true });
+
+    await handleCommands(buildParams("/approve a allow-once", cfg, { SenderId: "555" }));
+    expect(callGatewayMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ method: "exec.approval.resolve", params: { id: "a", decision: "allow-once" } }),
+    );
+
+    const owner = buildParams("/approve abc allow-once", cfg, { SenderId: "123" });
+    owner.command.senderIsOwner = true;
+    await handleCommands(owner);
+    expect(callGatewayMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        method: "exec.approval.resolve",
+        params: { id: "abc", decision: "allow-once", ownerChecked: true },
+      }),
+    );
+  });
+
+  /**
    * The card's words (private-repo/1p/plans/exec-approvals/sections/01-the-modes.md):
    * Once, Always and No, and each reply says what the answer did. The older
    * spellings keep working.

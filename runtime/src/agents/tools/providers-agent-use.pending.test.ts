@@ -67,7 +67,7 @@ describe("providers agent_use on, without holding the turn", () => {
       profileId: "google-antigravity:node-1",
       allowed: true,
       by: "agent:main:main: approved by the operator on the card",
-      asAsked: { allowed: false },
+      asAsked: { allowed: false, row: null },
     });
     expect(r.notes).toEqual([{ text: expect.stringMatching(/turned on/i), event: "completed" }]);
   });
