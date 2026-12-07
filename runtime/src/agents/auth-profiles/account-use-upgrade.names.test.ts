@@ -63,10 +63,30 @@ describe("how the upgrade notice names an account", () => {
       })),
       rulesNamingThem: 0,
     });
-    expect(message).toBe("PROBE");
+    // Together they serve every kind, so the notice names them all (the lead, 11:51: exactly what an outsider loses).
+    expect(message).toBe(
+      "Contacts, callers and public agents can no longer use G1 (OpenAI), OpenRouter, Google, Brave Search, ElevenLabs, xAI (API key), Player One and TypeSafe, which can add to your bill: no chat replies, decisions, web search, image making, describing images, describing video, reading PDFs, transcription, spoken replies, live calls or memory lookup in their chats. Turn it back on in each account's window.",
+    );
     for (const raw of ["default", "api-key", "brave", "elevenlabs"]) {
       expect(message).not.toMatch(new RegExp(`\\b${raw} \\(|\\(${raw}\\)`));
     }
+  });
+
+  it("a search-only account's notice names only web search", () => {
+    const message = accountUseUpgradeNotice({
+      turnedOff: [],
+      othersOff: [
+        {
+          profileId: "brave:default",
+          ...accountNoticeName(SAMPLE, "brave:default"),
+          kinds: servedKindsOfStoredProfile(SAMPLE, "brave:default"),
+        },
+      ],
+      rulesNamingThem: 0,
+    });
+    expect(message).toBe(
+      "Contacts, callers and public agents can no longer use Brave Search, which can add to your bill: no web search in their chats. Turn it back on in each account's window.",
+    );
   });
 
   it("an account with its own name uses that name, with its provider", () => {
