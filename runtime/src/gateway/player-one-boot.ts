@@ -26,7 +26,6 @@
  * `registerTool` wrap.
  */
 
-import { startPlayerOneTrialMove } from "../agents/providers/player-one-trial-move.js";
 import * as fs from "fs/promises";
 import fsSync from "node:fs";
 import * as nodePath from "path";
@@ -37,6 +36,7 @@ import { startAuthHealthCheck } from "../agents/auth-profiles/auth-health.js";
 import { prepareAuthProfilesForBoot } from "../agents/auth-profiles/boot-prepare.js";
 import { reconcileAuthProfileRegistrations } from "../agents/auth-profiles/registration-reconcile.js";
 import { installPlayerOnePlanModels } from "../agents/providers/player-one-plans.js";
+import { startPlayerOneTrialMove } from "../agents/providers/player-one-trial-move.js";
 import { resolveDefaultAgentId, resolveDefaultAgentWorkspaceDirSync } from "../agents/registry/agent-workspace.js";
 import type { AgentProfile } from "../agents/registry/builtin-profiles.js";
 import { loadPreloadSkillsFromConfig, profilesForRegisteredAgents } from "../agents/registry/profiles.js";

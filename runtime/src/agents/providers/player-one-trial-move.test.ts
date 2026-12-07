@@ -72,7 +72,11 @@ function fakeVault() {
     ]);
     metadata.set(`item-${planId}`, {
       tags: ["managed", "player-one-ai", "provider", "player-one-provider"],
-      provenance: { sourceType: "player-one-plan", sourceId: `player-one-plan:${planId}`, provider: "player-one-provider" },
+      provenance: {
+        sourceType: "player-one-plan",
+        sourceId: `player-one-plan:${planId}`,
+        provider: "player-one-provider",
+      },
     });
   }
   const service = {
@@ -187,7 +191,9 @@ describe("what the move takes along", () => {
     });
     expect(store.profiles["player-one-provider:plan-free-trial"]).toBeUndefined();
     expect(store.profiles["player-one-provider:plan-pro"]?.provider).toBe("player-one-provider");
-    expect(store.profiles["player-one-provider:default"]).toEqual(legacyStore().profiles["player-one-provider:default"]);
+    expect(store.profiles["player-one-provider:default"]).toEqual(
+      legacyStore().profiles["player-one-provider:default"],
+    );
     expect(store.accountPlace).toEqual({
       "player-one-trial:plan-free-trial": "routable",
       "player-one-provider:default": "routable",

@@ -209,7 +209,11 @@ describe("Player One Trial while a trial plan holds a model", () => {
 
   it("lets the plan's own facts override the catalogue's", () => {
     applyPlayerOnePlanModel(inUse({ ref: HAIKU, contextWindow: 64_000, maxOutput: 8_000, input: ["text"] }));
-    expect(curatedRowsForProvider(TRIAL)[0]).toMatchObject({ contextWindow: 64_000, maxTokens: 8_000, input: ["text"] });
+    expect(curatedRowsForProvider(TRIAL)[0]).toMatchObject({
+      contextWindow: 64_000,
+      maxTokens: 8_000,
+      input: ["text"],
+    });
   });
 
   it("runs a model the catalogue does not know on safe defaults: 128k, text only, no reasoning, Chat Completions", () => {
@@ -249,7 +253,9 @@ describe("Player One Trial while a trial plan holds a model", () => {
   // and drop supportsDeferredToolUniverse even when the underlying maker row sets it.
   it("resolves a gateway-only canonical ref without putting inheritsFrom or supportsDeferredToolUniverse on the row", () => {
     applyPlayerOnePlanModel(inUse({ ref: "anthropic/claude-sonnet-5-5" }));
-    expect(playerOnePlanCanonicalRef({ provider: TRIAL, id: PLAYER_ONE_AI_MODEL_ID })).toBe("anthropic/claude-sonnet-5-5");
+    expect(playerOnePlanCanonicalRef({ provider: TRIAL, id: PLAYER_ONE_AI_MODEL_ID })).toBe(
+      "anthropic/claude-sonnet-5-5",
+    );
     expect(playerOnePlanCanonicalRef({ provider: PROVIDER, id: "claude-sonnet-5-5" })).toBeUndefined();
     expect(playerOnePlanCanonicalRef({ provider: "cliproxy", id: PLAYER_ONE_AI_MODEL_ID })).toBeUndefined();
     const row = curatedRowsForProvider(TRIAL)[0];
@@ -260,7 +266,9 @@ describe("Player One Trial while a trial plan holds a model", () => {
 
     // Direct maker row not listed in player-one-provider.jsonc (e.g. claude-opus-4-6) also strips supportsDeferredToolUniverse.
     applyPlayerOnePlanModel(inUse({ ref: "anthropic/claude-opus-4-6" }));
-    expect(playerOnePlanCanonicalRef({ provider: TRIAL, id: PLAYER_ONE_AI_MODEL_ID })).toBe("anthropic/claude-opus-4-6");
+    expect(playerOnePlanCanonicalRef({ provider: TRIAL, id: PLAYER_ONE_AI_MODEL_ID })).toBe(
+      "anthropic/claude-opus-4-6",
+    );
     const opus46Row = curatedRowsForProvider(TRIAL)[0];
     expect(opus46Row?.inheritsFrom).toBeUndefined();
     expect(opus46Row?.compat?.supportsDeferredToolUniverse).toBeUndefined();
@@ -477,7 +485,9 @@ describe("the wire, on the one seam every provider stream passes", () => {
 
   it("sends any other model as it is, and the plan row as it is without a plan model", () => {
     const send = vi.fn((dispatched: { provider: string; id: string }) => dispatched.id);
-    expect(streamAsPlayerOnePlanModel({ provider: TRIAL, id: PLAYER_ONE_AI_MODEL_ID }, send)).toBe(PLAYER_ONE_AI_MODEL_ID);
+    expect(streamAsPlayerOnePlanModel({ provider: TRIAL, id: PLAYER_ONE_AI_MODEL_ID }, send)).toBe(
+      PLAYER_ONE_AI_MODEL_ID,
+    );
     applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
     expect(streamAsPlayerOnePlanModel({ provider: PROVIDER, id: "claude-haiku-5-5" }, send)).toBe("claude-haiku-5-5");
     expect(streamAsPlayerOnePlanModel({ provider: "cliproxy", id: PLAYER_ONE_AI_MODEL_ID }, send)).toBe(

@@ -8,7 +8,11 @@ import * as nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resolveRunPrimaryRefusal } from "../agents/model-selection.js";
 import { applyPlayerOnePlanModel } from "../agents/providers/player-one-plan-models.js";
-import { PLAYER_ONE_AI_MODEL_ID, PLAYER_ONE_PROVIDER_ID, PLAYER_ONE_TRIAL_PROVIDER_ID } from "../canon/player-one-plans.js";
+import {
+  PLAYER_ONE_AI_MODEL_ID,
+  PLAYER_ONE_PROVIDER_ID,
+  PLAYER_ONE_TRIAL_PROVIDER_ID,
+} from "../canon/player-one-plans.js";
 import { isCuratedModel, recommendedModelForProvider } from "./curated-models.js";
 import { checkAndFixModelRouting } from "./model-routing-check.js";
 

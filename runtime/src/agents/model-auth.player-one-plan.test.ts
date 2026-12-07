@@ -5,7 +5,11 @@
 // And whenever that key does serve (no plan model on offer), it bills at list price. Against the bundled catalogue.
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { afterEach, describe, expect, it } from "vitest";
-import { PLAYER_ONE_AI_MODEL_ID, PLAYER_ONE_PROVIDER_ID, PLAYER_ONE_TRIAL_PROVIDER_ID } from "../canon/player-one-plans.js";
+import {
+  PLAYER_ONE_AI_MODEL_ID,
+  PLAYER_ONE_PROVIDER_ID,
+  PLAYER_ONE_TRIAL_PROVIDER_ID,
+} from "../canon/player-one-plans.js";
 import { curatedRowsForProvider } from "../catalog/curated-models.js";
 import { applyAccountPlanCost } from "./account-plan-cost.js";
 import type { AuthProfileStore } from "./auth-profiles.js";

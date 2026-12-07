@@ -88,7 +88,9 @@ const LEGACY_OAUTH = {
 };
 const PROFILE_ID = playerOnePlanProfileId("free-trial");
 
-const CATALOG: ModelCatalogEntry[] = [{ id: "player-one-ai", name: "Player One AI", provider: PLAYER_ONE_TRIAL_PROVIDER_ID }];
+const CATALOG: ModelCatalogEntry[] = [
+  { id: "player-one-ai", name: "Player One AI", provider: PLAYER_ONE_TRIAL_PROVIDER_ID },
+];
 
 type Respond = [boolean, unknown?, { code: string | number; message: string }?];
 

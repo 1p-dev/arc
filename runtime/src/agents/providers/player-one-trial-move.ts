@@ -39,15 +39,15 @@ import { loadAuthProfileStore, updateAuthProfileStoreWithLock } from "../auth-pr
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { writeMigratedProfiles } from "../routing/migration-redirects.js";
-import { type RoutingReferenceRewrite, retargetRoutingReferences } from "../routing/store.js";
 import { rewriteProfilesInAccountPools } from "../routing/pools-store.js";
+import { type RoutingReferenceRewrite, retargetRoutingReferences } from "../routing/store.js";
+import { getKnownProvider } from "./known-providers.js";
 import {
   grantPlanItemTo,
   movePlanItemToProvider,
   readPlayerOnePlanMarker,
   withPlayerOnePlanLock,
 } from "./player-one-plans.js";
-import { getKnownProvider } from "./known-providers.js";
 import { getProvider, upsertProvider } from "./store.js";
 
 const log = createSubsystemLogger("player-one-trial-move");

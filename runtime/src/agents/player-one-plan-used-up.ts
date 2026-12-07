@@ -44,7 +44,8 @@ export class PlayerOnePlanUsedUpError extends FailoverError {
     const title = tier === "paid" ? PLAYER_ONE_PLAN_PAID_USED_UP_TITLE : PLAYER_ONE_PLAN_USED_UP_TITLE;
     super(`${title}.`, {
       reason: "rate_limit",
-      provider: (params.profileId && playerOnePlanProviderOfProfile(params.profileId)) || playerOnePlanProviderForTier(tier),
+      provider:
+        (params.profileId && playerOnePlanProviderOfProfile(params.profileId)) || playerOnePlanProviderForTier(tier),
       ...(params.model ? { model: params.model } : {}),
       ...(params.profileId ? { profileId: params.profileId } : {}),
       status: 429,

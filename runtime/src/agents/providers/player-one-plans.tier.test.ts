@@ -11,9 +11,14 @@ import { StaticVaultKeyProvider } from "../../vault/key-provider.js";
 import { VaultService } from "../../vault/service.js";
 import { VaultStore } from "../../vault/store.js";
 import type { VaultAuthorizationContext } from "../../vault/types.js";
-import type { AuthProfileStore } from "../auth-profiles.js";
 import { accountKindForCredential, accountPlanZeroesCost } from "../account-plan-predicate.js";
-import { playerOnePlanModelInUseOf, readPlayerOnePlanMarker, runPlayerOnePlanCheck, type PlayerOnePlanDeps } from "./player-one-plans.js";
+import type { AuthProfileStore } from "../auth-profiles.js";
+import {
+  playerOnePlanModelInUseOf,
+  readPlayerOnePlanMarker,
+  runPlayerOnePlanCheck,
+  type PlayerOnePlanDeps,
+} from "./player-one-plans.js";
 import type { ProviderRecord } from "./store.js";
 
 const operator: VaultAuthorizationContext = {

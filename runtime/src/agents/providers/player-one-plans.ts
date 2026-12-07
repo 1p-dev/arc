@@ -651,7 +651,11 @@ export async function grantPlanItemTo(service: VaultService, planId: string, pro
   return true;
 }
 
-export async function movePlanItemToProvider(service: VaultService, planId: string, provider: string): Promise<boolean> {
+export async function movePlanItemToProvider(
+  service: VaultService,
+  planId: string,
+  provider: string,
+): Promise<boolean> {
   const item = await service.findImportedItem(managementContext, planSourceId(planId));
   if (!item) {
     return false;
@@ -1105,7 +1109,8 @@ export async function runClaimPlayerOnePlanCheck(
  */
 async function enforceRemovedPlans(overrides?: Partial<PlayerOnePlanDeps>): Promise<void> {
   const d = playerOnePlanDeps(overrides);
-  const removedPlanIds = readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_MARKER_PROVIDER_ID))?.removedPlanIds ?? [];
+  const removedPlanIds =
+    readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_MARKER_PROVIDER_ID))?.removedPlanIds ?? [];
   if (removedPlanIds.length === 0) {
     return;
   }
@@ -1170,7 +1175,11 @@ export function recordRemovedPlayerOnePlan(profileId: string, overrides?: Partia
     return;
   }
   const d = playerOnePlanDeps(overrides);
-  keepPlayerOnePlanMarker(readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_MARKER_PROVIDER_ID)), [profileId], overrides);
+  keepPlayerOnePlanMarker(
+    readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_MARKER_PROVIDER_ID)),
+    [profileId],
+    overrides,
+  );
 }
 
 /**
