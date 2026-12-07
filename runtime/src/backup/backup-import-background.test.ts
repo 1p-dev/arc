@@ -40,6 +40,8 @@ import {
   INSTANCE_ENTITY_KEY,
   buildFinishChecklist,
   planImportV7,
+  planImportV7WithOperations,
+  resolveV7Resolution,
   settledBackgroundWork,
   startApply,
   startPreview,
@@ -1117,18 +1119,10 @@ describe("an agent's import of a full backup", () => {
     expect(planned.plan.counts.create).toBe(1);
   });
 
-  it("refuses a plan that pulls a hand-made instance entity in as a chosen item's dependency", async () => {
-    // The planner keeps only `instance:instance` out of a selection's dependencies;
-    // any other instance entity arrives as an ordinary one. The check after the plan stops it.
+  it("never plans a hand-made instance entity a chosen item names as a dependency", async () => {
     const id = await previewed({ inUse: true, instanceId: "x", taskDeps: ["instance:x"] });
-    let refusal: unknown;
-    try {
-      planFor(id, { select: ["scheduledTask:task-1"] });
-    } catch (error) {
-      refusal = error;
-    }
-    expect(refusal).toBeInstanceOf(AgentImportRefusal);
-    expect(getImport(id)?.status).toBe("previewed");
+    const planned = planFor(id, { select: ["scheduledTask:task-1"] });
+    expect(planned.plan.counts.create).toBe(1);
   });
 
   it("gives every refusal a remedy naming a tool, never a page, a path or a link", () => {
@@ -1162,6 +1156,37 @@ describe("an agent's import of a full backup", () => {
     const cancelled = Object.assign(new Error("import not previewed: cancelled"), { code: "not_previewed" });
     expect(remedyFor(cancelled)).toMatch(/cancelled/);
     expect(remedyFor(cancelled)).not.toMatch(/preview has not finished/);
+  });
+});
+
+describe("Import chosen items on the page leaves out every instance entity", () => {
+  it("plans a hand-made instance:x as nothing, chosen whole or named as a dependency", async () => {
+    const id = await previewed({ inUse: true, instanceId: "x", taskDeps: ["instance:x"] });
+    for (const selection of [
+      { mode: "all" as const, except: [INSTANCE_ENTITY_KEY] },
+      { mode: "all" as const, except: [] },
+      { mode: "some" as const, ids: ["scheduledTask:task-1"] },
+      { mode: "some" as const, ids: ["scheduledTask:task-1", "instance:x"] },
+    ]) {
+      const { response, operations } = planImportV7WithOperations(id, { ...everything, selection });
+      expect(response.counts.create, JSON.stringify(selection)).toBe(1);
+      expect(operations.filter((entity) => entity.sourceKey.startsWith("instance:"))).toEqual([]);
+    }
+  });
+
+  it("keeps the instance part itself in a full restore's selection and leaves any other instance entity out", () => {
+    const diff = [
+      { type: "instance", id: "instance", name: "This instance", action: "new" },
+      { type: "instance", id: "x", name: "Other", action: "new" },
+      { type: "scheduledTask", id: "task-1", name: "Morning summary", action: "new" },
+    ] as Parameters<typeof resolveV7Resolution>[1];
+    const resolved = resolveV7Resolution(everything, diff);
+    expect(resolved.selectedEntityKeys).toEqual([INSTANCE_ENTITY_KEY, "scheduledTask:task-1"]);
+    const chosen = resolveV7Resolution(
+      { ...everything, selection: { mode: "some", ids: ["instance:x", "scheduledTask:task-1"] } },
+      diff,
+    );
+    expect(chosen.selectedEntityKeys).toEqual(["scheduledTask:task-1"]);
   });
 });
 

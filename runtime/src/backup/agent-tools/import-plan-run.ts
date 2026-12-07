@@ -154,7 +154,9 @@ export function planWithLiveDependencies(importId: string, input: AgentResolutio
     planned = planImportV7WithOperations(importId, resolution);
   }
   // Whatever the choices, a plan that would still apply an `instance` entity
-  // (a dependency, or a hand-made archive's) is refused before any card.
+  // is refused before any card. A guard: the selection (resolveV7Resolution)
+  // and the planner's dependency rule already leave every one out, so only a
+  // change there could reach it.
   if (
     mergeOnly &&
     planned.operations.some(

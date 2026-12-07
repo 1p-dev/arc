@@ -183,6 +183,11 @@ export function proposeProjectMappings(
 /** The key of the `instance` singleton in a selection or a plan. */
 const INSTANCE_KEY = `${INSTANCE_ENTITY_TYPE}:${INSTANCE_ENTITY_ID}`;
 
+/** True for a key of the `instance` type, whatever its id. */
+function isInstanceTypeKey(key: string): boolean {
+  return key.startsWith(`${INSTANCE_ENTITY_TYPE}:`);
+}
+
 function entityKey(entity: Pick<ManifestEntity, "type" | "id">): string {
   return `${entity.type}:${entity.id}`;
 }
@@ -231,8 +236,9 @@ export function buildImportPlan(input: {
       return;
     }
     // The `instance` part makes an import a full restore, which only the
-    // operator's own selection may ask for; a dependency never brings it in.
-    if (requiredBy !== undefined && key === INSTANCE_KEY && !selected.includes(key)) {
+    // operator's own selection may ask for; a dependency never brings it in,
+    // nor any other entity of its type a hand-made archive may carry.
+    if (requiredBy !== undefined && isInstanceTypeKey(key) && !selected.includes(key)) {
       return;
     }
     const entity = entityByKey.get(key);

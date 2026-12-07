@@ -410,6 +410,15 @@ export function resolveV7Resolution(resolution: ImportResolutionV7, diff: readon
       throw new RestoreRequestError("invalid_resolution", `selected entity not in the archive: ${unknown}`);
     }
   }
+  // Only `instance:instance` is the instance part. Any other entity of its
+  // type (a hand-made archive's `instance:<other id>`) is left out of every
+  // selection, a merge's or a full restore's, never planned as an ordinary
+  // item for its applier to fail on mid-apply.
+  if (expanded.selectedEntityKeys) {
+    expanded.selectedEntityKeys = expanded.selectedEntityKeys.filter(
+      (key) => key === INSTANCE_ENTITY_KEY || !key.startsWith(`${INSTANCE_ENTITY_TYPE}:`),
+    );
+  }
   return expanded;
 }
 
