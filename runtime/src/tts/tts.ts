@@ -1076,7 +1076,7 @@ export async function synthesizeSpeech(params: {
         const detail = errors.at(-1)?.slice(provider.length + 2);
         const refusedReason = ready ? ready.reason : undefined;
         failed.push({ provider, why: "it cannot serve now", detail });
-        // Mai's ruling 1 (D-1206, 7 Dec 2026 11:50): a bound voice (the agent's own, or one the reply names) whose
+        // D-1206, 7 Dec 11:50, ruling 2 (Mai): a bound voice (the agent's own, or one the reply names) whose
         // account is off for this turn ("Other people's use" off in a contact's turn, say) falls to the next voice of
         // the Spoken replies list that may speak, and the reply names the voice that spoke. This is NOT the silent swap
         // phase 6 forbids (one-provider-connection): that rule is about a provider that cannot serve at all, which
@@ -1187,8 +1187,8 @@ function speechNameOf(provider: TtsProvider, cfg: PlayerOneConfig): string {
 }
 
 /**
- * What a reply carries when its bound voice was refused for this turn and the list's next voice spoke it (Mai's ruling
- * 1, D-1206): which voice spoke, and the refusal naming the account and its switch.
+ * What a reply carries when its bound voice was refused for this turn and the list's next voice spoke it (D-1206, 7 Dec
+ * 11:50, ruling 2): which voice spoke, and the refusal naming the account and its switch.
  */
 function boundVoiceFallbackNotice(
   refused: { provider: TtsProvider; message: string },

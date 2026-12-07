@@ -7,6 +7,7 @@
  */
 
 import { type ReadTurnOrigin, readTurnOrigin } from "../../agents/turn-origin.js";
+import { type TurnUseContext, turnUseContext } from "../../sessions/turn-use-context.js";
 import type { MsgContext } from "../templating.js";
 
 type MessageTurnContext = Pick<MsgContext, "InputProvenance" | "OriginatingChannel" | "Surface" | "Provider">;
@@ -29,4 +30,20 @@ export function readMessageTurnOrigin(params: {
     ownerAuthoritySource: params.sender.ownerAuthoritySource,
     messageChannel: messageTurnChannel(params.ctx),
   });
+}
+
+/**
+ * The turn's context for the accounts it may use (T-1207), for a message with this context sent into `sessionKey` by
+ * this sender: what a command's side calls are judged by (`/tts`, the `/status` voice line), as `/compact` judges its
+ * compactor. The one turn reader, `readMessageTurnOrigin`, read through `turnUseContext`.
+ */
+export function readMessageTurnUseContext(params: {
+  sessionKey: string;
+  ctx: MessageTurnContext;
+  sender: { senderIsOwner?: boolean; ownerAuthoritySource?: string };
+}): TurnUseContext {
+  return turnUseContext(
+    readMessageTurnOrigin(params),
+    params.ctx.InputProvenance ? { inputProvenance: params.ctx.InputProvenance } : {},
+  );
 }

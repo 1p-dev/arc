@@ -1,4 +1,5 @@
 import { logVerbose } from "../../globals.js";
+import { readMessageTurnUseContext } from "./message-turn-origin.js";
 import { listSkillCommandsForAgents } from "../skill-commands.js";
 import { buildCommandsMessage, buildCommandsMessagePaginated, buildHelpMessage } from "../status.js";
 import { buildContextReply } from "./commands-context-report.js";
@@ -117,6 +118,7 @@ export const handleStatusCommand: CommandHandler = async (params, allowTextComma
     return { shouldContinue: false };
   }
   const reply = await buildStatusReply({
+    turnContext: readMessageTurnUseContext({ sessionKey: params.sessionKey, ctx: params.ctx, sender: params.command }),
     cfg: params.cfg,
     command: params.command,
     sessionEntry: params.sessionEntry,

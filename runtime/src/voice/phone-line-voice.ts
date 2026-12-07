@@ -1,7 +1,7 @@
 /**
  * Whether a self-hosted phone line (the voice-call plugin: Twilio, Telnyx, Plivo) may take a call, by the voice
  * accounts its callers may use (T-1207, "Other people's use covers side calls"). A caller's turn is outside, whatever
- * number calls (Mai, D-1206, 7 Dec 2026 11:50): `CALLER_TURN_CONTEXT`. When the line streams, it listens on OpenAI's
+ * number calls (Mai, D-1206, 7 Dec 11:50, ruling 1): `CALLER_TURN_CONTEXT`. When the line streams, it listens on OpenAI's
  * Realtime transcription and speaks on a speech provider that can speak on a call; when every account one direction
  * needs is off for other people, the call is refused at its start with the carrier's own declined-call message, and
  * the operator gets one notice naming the accounts to turn on for each direction.

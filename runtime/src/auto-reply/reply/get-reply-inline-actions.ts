@@ -1,4 +1,5 @@
 import { collectTextContentBlocks } from "../../agents/content-blocks.js";
+import { readMessageTurnUseContext } from "./message-turn-origin.js";
 import type { BlockReplyChunking } from "../../agents/pi-embedded-block-chunker.js";
 import type { SkillCommandSpec } from "../../agents/skills.js";
 import { applyOwnerOnlyToolPolicy } from "../../agents/tool-policy.js";
@@ -348,6 +349,7 @@ export async function handleInlineActions(params: {
   if (handleInlineStatus) {
     const { buildStatusReply } = await import("./commands.runtime.js");
     const inlineStatusReply = await buildStatusReply({
+      turnContext: readMessageTurnUseContext({ sessionKey, ctx, sender: command }),
       cfg,
       command,
       sessionEntry,

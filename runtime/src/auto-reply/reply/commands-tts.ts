@@ -1,5 +1,4 @@
 import { logVerbose } from "../../globals.js";
-import { turnUseContext } from "../../sessions/turn-use-context.js";
 import { getSpeechProvider, normalizeSpeechProviderId } from "../../tts/provider-registry.js";
 import {
   getLastTtsAttempt,
@@ -20,7 +19,7 @@ import {
 } from "../../tts/tts.js";
 import type { ReplyPayload } from "../types.js";
 import type { CommandHandler } from "./commands-types.js";
-import { readMessageTurnOrigin } from "./message-turn-origin.js";
+import { readMessageTurnUseContext } from "./message-turn-origin.js";
 
 type ParsedTtsCommand = {
   action: string;
@@ -89,10 +88,11 @@ export const handleTtsCommands: CommandHandler = async (params, allowTextCommand
   const prefsPath = resolveTtsPrefsPath(config);
   // The turn the command is (T-1207): what it speaks, and what its status says can speak, is judged by it, as /compact
   // judges its compactor (commands-compact.ts).
-  const turnContext = turnUseContext(
-    readMessageTurnOrigin({ sessionKey: params.sessionKey, ctx: params.ctx, sender: params.command }),
-    params.ctx.InputProvenance ? { inputProvenance: params.ctx.InputProvenance } : {},
-  );
+  const turnContext = readMessageTurnUseContext({
+    sessionKey: params.sessionKey,
+    ctx: params.ctx,
+    sender: params.command,
+  });
   const action = parsed.action;
   const args = parsed.args;
 

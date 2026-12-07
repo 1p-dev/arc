@@ -1,4 +1,5 @@
 import { resolveAgentDir, resolveDefaultAgentId, resolveSessionAgentId } from "../../agents/agent-scope.js";
+import type { TurnUseContext } from "../../sessions/turn-use-context.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
 import { resolveFastModeState } from "../../agents/fast-mode.js";
 import { resolveModelAuthLabel } from "../../agents/model-auth-label.js";
@@ -42,6 +43,8 @@ function shouldLoadUsageSummary(params: { provider?: string; selectedModelAuth?:
 
 export async function buildStatusReply(params: {
   cfg: PlayerOneConfig;
+  /** The turn the command is (T-1207): the voice line names the voice that turn would speak with. */
+  turnContext?: TurnUseContext;
   command: CommandContext;
   sessionEntry?: SessionEntry;
   sessionKey: string;
@@ -223,6 +226,7 @@ export async function buildStatusReply(params: {
     }).enabled;
   const statusText = buildStatusMessage({
     config: cfg,
+    ...(params.turnContext ? { turnContext: params.turnContext } : {}),
     agent: {
       ...agentDefaults,
       model: {

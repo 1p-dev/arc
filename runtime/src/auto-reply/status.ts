@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import type { TurnContextInput } from "../agents/turn-use-scope.js";
 import { resolveContextTokensForModel } from "../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../agents/defaults.js";
 import { resolveModelAuthMode } from "../agents/model-auth.js";
@@ -68,6 +69,12 @@ type QueueStatus = {
 };
 
 type StatusArgs = {
+  /**
+   * The turn the status is asked in (T-1207): the voice line names the voice that turn would speak with, so an
+   * operator's own /status never reads their voice as refused for others. Absent (the `session_status` tool), the run's
+   * scope judges it.
+   */
+  turnContext?: TurnContextInput;
   config?: PlayerOneConfig;
   agent: AgentConfig;
   agentId?: string;
@@ -373,7 +380,11 @@ const formatMediaUnderstandingLine = (decisions?: ReadonlyArray<MediaUnderstandi
   return `📎 Media: ${parts.join(" · ")}`;
 };
 
-const formatVoiceModeLine = (config?: PlayerOneConfig, sessionEntry?: SessionEntry): string | null => {
+const formatVoiceModeLine = (
+  config?: PlayerOneConfig,
+  sessionEntry?: SessionEntry,
+  turnContext?: TurnContextInput,
+): string | null => {
   if (!config) {
     return null;
   }
@@ -387,7 +398,7 @@ const formatVoiceModeLine = (config?: PlayerOneConfig, sessionEntry?: SessionEnt
   if (autoMode === "off") {
     return null;
   }
-  const provider = getTtsProvider(config);
+  const provider = getTtsProvider(config, turnContext);
   const maxLength = getTtsMaxLength(prefsPath);
   const summarize = isSummarizationEnabled(prefsPath) ? "on" : "off";
   return `🔊 Voice: ${autoMode} · provider=${provider} · limit=${maxLength} · summary=${summarize}`;
@@ -737,7 +748,7 @@ export function buildStatusMessage(args: StatusArgs): string {
   const costLine = costLabel ? `💵 Cost: ${costLabel}` : null;
   const usageCostLine = usagePair && costLine ? `${usagePair} · ${costLine}` : (usagePair ?? costLine);
   const mediaLine = formatMediaUnderstandingLine(args.mediaDecisions);
-  const voiceLine = formatVoiceModeLine(args.config, args.sessionEntry);
+  const voiceLine = formatVoiceModeLine(args.config, args.sessionEntry, args.turnContext);
 
   return [
     versionLine,

@@ -1,7 +1,7 @@
 /**
  * Spoken replies and "Other people's use" (T-1207): a voice whose account is off for other people never speaks in an
- * outside turn, and the next voice of the Spoken replies list that may does, naming the voice that spoke (Mai's ruling
- * 1, D-1206, 7 Dec 2026 11:50). The agent's own voice falls to the list too, for that refusal alone. An inside turn
+ * outside turn, and the next voice of the Spoken replies list that may does, naming the voice that spoke (D-1206, 7 Dec
+ * 11:50, ruling 2). The agent's own voice falls to the list too, for that refusal alone. An inside turn
  * is served as before.
  *
  * The seam is faked by turn: a provider in `othersOff` answers `not-for-others` exactly when the turn the seam is given
@@ -174,6 +174,12 @@ describe("spoken replies in a turn from outside (T-1207)", () => {
     });
     expect(seam.judged.length).toBeGreaterThan(0);
     expect(seam.judged.filter((entry) => entry.outside)).toEqual([]);
+  });
+
+  it("names, in a status line, the voice the asking turn would speak with (an operator's own /status, T-1207)", () => {
+    seam.othersOff.add("elevenlabs");
+    expect(tts.getTtsProvider(cfg, INSIDE)).toBe("elevenlabs");
+    expect(tts.getTtsProvider(cfg, OUTSIDE)).toBe("microsoft");
   });
 
   describe("an agent with a voice of its own", () => {

@@ -1,4 +1,5 @@
 import type { PlayerOneConfig } from "../../config/config.js";
+import { readMessageTurnUseContext } from "./message-turn-origin.js";
 import type { SessionEntry, SessionScope } from "../../config/sessions/types.js";
 import { enqueueSystemEvent } from "../../infra/system-events.js";
 import type { MsgContext } from "../templating.js";
@@ -237,6 +238,7 @@ export async function applyInlineDirectiveOverrides(params: {
     if (directives.hasStatusDirective && allowTextCommands && command.isAuthorizedSender) {
       const { buildStatusReply } = await loadCommandsStatus();
       statusReply = await buildStatusReply({
+        turnContext: readMessageTurnUseContext({ sessionKey, ctx, sender: command }),
         cfg,
         command,
         sessionEntry,
