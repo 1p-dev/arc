@@ -204,10 +204,7 @@ describe("providers.* and Player One AI plans", () => {
       "player-one-trial:plan-trial": { type: "api_key", provider: "player-one-trial" },
       "player-one-provider:default": { type: "api_key", provider: "player-one-provider" },
     };
-    upsertProvider(
-      { id: "player-one-trial", type: "player-one-trial", enabled: true, discovery: false },
-      "plan-check",
-    );
+    upsertProvider({ id: "player-one-trial", type: "player-one-trial", enabled: true, discovery: false }, "plan-check");
     const asked = await call("providers.delete", { id: "player-one-trial" });
     expect(asked?.[2]).toMatchObject({
       code: "player_one_plan_remove_confirm",

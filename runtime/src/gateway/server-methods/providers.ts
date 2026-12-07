@@ -1418,7 +1418,9 @@ export const providersHandlers: GatewayRequestHandlers = {
       named && typeof named === "object"
         ? managedAccountsConnectionProblem({
             id: typeof (named as { id?: unknown }).id === "string" ? (named as { id: string }).id : "",
-            ...(typeof (named as { type?: unknown }).type === "string" ? { type: (named as { type: string }).type } : {}),
+            ...(typeof (named as { type?: unknown }).type === "string"
+              ? { type: (named as { type: string }).type }
+              : {}),
           })
         : undefined;
     if (managed) {

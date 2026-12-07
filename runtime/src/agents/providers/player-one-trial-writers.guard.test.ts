@@ -18,6 +18,7 @@ const NAMES_THE_TRIAL = /["'`]player-one-trial["'`]|\bPLAYER_ONE_TRIAL_PROVIDER_
 /** Files outside canon that name Player One Trial, each with why. */
 const MAY_NAME_THE_TRIAL: Record<string, string> = {
   "src/agents/providers/known-providers.ts": "the known-providers table: Player One Trial's connection facts entry",
+  "src/plugins/bundled-plugin-metadata.generated.ts": "generated from the bundled manifests, Player One Trial's included",
   "src/agents/providers/player-one-plans.ts": "the plan check: the one writer of plan accounts and their provider row",
   "src/agents/providers/player-one-trial-move.ts": "the once-only move of trial plan accounts off Player One Provider",
   "src/agents/providers/player-one-plan-models.ts": "the catalogue overlay: the trial's one Player One AI row",
@@ -41,7 +42,7 @@ function sourceFiles(dir = "src"): string[] {
     const rel = `${dir}/${entry.name}`;
     if (entry.isDirectory()) {
       out.push(...sourceFiles(rel));
-    } else if (/\.ts$/.test(entry.name) && !/\.test(-helpers)?\.ts$|\.test-helpers\.ts$|\.d\.ts$/.test(entry.name)) {
+    } else if (entry.name.endsWith(".ts") && !/\.test(-helpers)?\.ts$|\.test-helpers\.ts$|\.d\.ts$/.test(entry.name)) {
       out.push(rel);
     }
   }
@@ -78,6 +79,6 @@ describe("only the plan check and the move write plan accounts", () => {
       const text = read(file);
       return WRITES_THE_AUTH_STORE.test(text) && PICKS_A_PLAN_PROVIDER.test(text);
     });
-    expect([...writers].sort()).toEqual([...PLAN_ACCOUNT_WRITERS].sort());
+    expect([...writers].toSorted()).toEqual([...PLAN_ACCOUNT_WRITERS].toSorted());
   });
 });
