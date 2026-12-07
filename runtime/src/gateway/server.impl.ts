@@ -29,6 +29,7 @@ import { registerChannelChatOwnerCheck } from "../agents/tools/policy/operator-d
 import { getAppCredentialStore } from "../apps/app-credential.js";
 import { isArcConfigPath } from "../arc-live/pretend.js";
 import { getTotalPendingReplies } from "../auto-reply/reply/dispatcher-registry.js";
+import { deliverPendingBackupEndNotices, installBackupJobNoticeDeliver } from "../backup/job-notice.js";
 import { isMinimalTestGateway, isVitestRun } from "../canon/test-gateway-mode.js";
 import type { CanvasHostServer } from "../canvas-host/server.js";
 import {
@@ -2714,7 +2715,14 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       );
     }
     sessionInputService.start();
+    // Agent-started backups and imports deliver their one end-of-job notice
+    // through this door (`backup/job-notice.ts`); installed after the queue is
+    // bound so early boot never races an unbound delivery runtime.
+    installBackupJobNoticeDeliver((params) => deliverSystemSessionInput(params));
     if (!minimalTestGateway) {
+      bootJobs.start("backup:end-notices", async () => {
+        await deliverPendingBackupEndNotices();
+      });
       // A coding harness the restart caught between turns lost the background work it had started: it is told which,
       // once (`gateway/harness-work-lost.ts`). After the queue started, so the notice is delivered at once.
       void tellHarnessesOfLostWork({

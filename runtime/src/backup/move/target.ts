@@ -72,6 +72,8 @@ import {
   type PullState,
   type PullStatusResponse,
 } from "../full-contracts.js";
+import { emitImportEvent } from "../job-events.js";
+import { notifyBackupJobEnded } from "../job-notice.js";
 import { MAX_BACKUP_PARTS, isManifestSummary } from "../manifest.js";
 import { getImport, updateImportStatus } from "../registry.js";
 import { moveKeyId, moveSigningKey, newMoveToken, signMoveRequest } from "./auth.js";
@@ -812,9 +814,10 @@ export class MovePuller {
     }
     const record = getImport(pull.importId);
     if (record?.status === "uploading") {
-      updateImportStatus(pull.importId, "failed", {
-        error: outcome.state === "refused" ? `pull refused: ${outcome.refusal}` : "pull failed",
-      });
+      const error = outcome.state === "refused" ? `pull refused: ${outcome.refusal}` : "pull failed";
+      updateImportStatus(pull.importId, "failed", { error });
+      emitImportEvent({ kind: "settled", importId: pull.importId, status: "failed", phase: "done" });
+      void notifyBackupJobEnded({ kind: "import", id: pull.importId, outcome: "failed", error });
       // A failed import needs its passphrase no longer. Loaded on use: the
       // unlock reads staged parts through the zip reader, which the gateway's
       // eager graph must not carry (gateway/gateway-eager-graph.test.ts).

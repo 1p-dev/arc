@@ -75,6 +75,8 @@ export function isHiddenFromOperator(system: EntryFacts | undefined): boolean {
  */
 export const ENTRY_TYPES_WITH_NO_CARD: ReadonlySet<string> = new Set([
   "acp-progress",
+  // An agent-started backup or import ended: the agent's reply is the report.
+  "backup-job",
   "cli-watchdog",
   "compaction-warning",
   "connection-setup",

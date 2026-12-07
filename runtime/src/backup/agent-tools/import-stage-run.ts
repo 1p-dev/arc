@@ -106,6 +106,7 @@ export async function stageConversations(params: {
   folder: string;
   actor: string;
   platformVersion: string;
+  sessionKey?: string;
 }): Promise<{ ok: true; pack: Omit<ConversationPackResult, "parts">; staged: StagedImport | null } | ToolFailure> {
   const located = await workspaceRoot(params.workspaceId);
   if (!located.ok) {
@@ -138,7 +139,7 @@ export async function stageConversations(params: {
     if (pack.packed.length === 0) {
       return { ok: true, pack, staged: null };
     }
-    const record = createImportRecord(params.actor);
+    const record = createImportRecord(params.actor, undefined, { startedBySessionKey: params.sessionKey });
     const refusals: StagedImport["refusals"] = [];
     for (const part of parts) {
       const staged = await stageReceivedPart(record.id, part.path, part.filename);
@@ -162,6 +163,7 @@ export async function stageArchive(params: {
   workspaceId: string;
   paths: string[];
   actor: string;
+  sessionKey?: string;
   /** Unlocks the staged parts before the preview, when the user gave the code. */
   unlock?: StageUnlock;
 }): Promise<{ ok: true; staged: StagedImport; unlock?: AgentUnlockOutcome } | ToolFailure> {

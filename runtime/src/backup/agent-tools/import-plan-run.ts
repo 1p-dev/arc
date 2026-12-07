@@ -181,6 +181,7 @@ export async function applyPlanned(params: {
   planDigest: string;
   includesSecrets: boolean;
   actor: string;
+  sessionKey?: string;
 }): Promise<void> {
   // The page's apply door refuses anything but a previewed import; so does this one.
   if (getImport(params.importId)?.status !== "previewed") {
@@ -197,5 +198,6 @@ export async function applyPlanned(params: {
     resolution: params.resolution,
     planDigest: params.planDigest,
     actor: params.actor,
+    ...(params.sessionKey ? { startedBySessionKey: params.sessionKey } : {}),
   });
 }

@@ -20,6 +20,7 @@ import type {
   PreviewItemProblem,
   RestoreHold,
 } from "./full-contracts.js";
+import { emitImportEvent } from "./job-events.js";
 import { isPullImport, pullPreview, pullSourceHost } from "./move/readers.js";
 import { getImport, updateImportRestoreJson, type ImportRecord } from "./registry.js";
 
@@ -45,6 +46,8 @@ export interface ImportRestoreState {
   checklist: FinishChecklistItem[];
   /** When the import was first unlocked: a later ask for its passphrase is asking again (a restart forgot it). */
   unlockedAt?: string;
+  /** Total staged part bytes recorded as parts arrive, so status reads never stat disk. */
+  bytesReceived?: number;
 }
 
 function derivedPhase(status: ImportRecord["status"]): ImportPhase {
@@ -114,6 +117,9 @@ export function patchRestoreState(
   const current = readRestoreState(rec);
   const next = typeof patch === "function" ? patch(current) : { ...current, ...patch, v: 1 as const };
   updateImportRestoreJson(importId, JSON.stringify(next));
+  if (next.phase !== current.phase) {
+    emitImportEvent({ kind: "phaseChanged", importId, status: rec.status, phase: next.phase });
+  }
   return next;
 }
 

@@ -27,6 +27,7 @@ import type {
   ImportUnlockResponse,
 } from "./full-contracts.js";
 import { holdsAdmin, registerBackupPagingMethods } from "./gateway-paging.js";
+import { notifyBackupJobEnded } from "./job-notice.js";
 import type { ExportFlags, ExportScope, Selection } from "./manifest.js";
 import { registerBackupMoveGatewayMethods } from "./move/gateway.js";
 import { DEFAULT_PART_BYTES, discardPreparedSet, preparedSetStatus } from "./prepared-set.js";
@@ -266,10 +267,14 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
     // downloadable, nor leave its parts on the volume, nor start afterwards.
     const { cancelBackupStart } = await import("./full-backup.js");
     cancelBackupStart(id);
+    const notifySessionKey = rec.endNoticeSentAt == null ? (rec.startedBySessionKey ?? null) : null;
     discardPreparedSet(id);
     deleteExport(id);
     const actor = actorOf(client, connection);
     writeAudit(actor, "export.delete", id);
+    if (notifySessionKey) {
+      void notifyBackupJobEnded({ kind: "export", id, outcome: "discarded", sessionKey: notifySessionKey });
+    }
     respond(true, { ok: true });
   });
 
