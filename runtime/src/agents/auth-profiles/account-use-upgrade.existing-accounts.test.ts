@@ -217,20 +217,22 @@ async function keyForTurn(profileId: (typeof WORKING)[number]): Promise<unknown>
 async function failover(): Promise<{ seen: (string | undefined)[]; keys: (string | undefined)[]; result: string }> {
   const seen: (string | undefined)[] = [];
   const keys: (string | undefined)[] = [];
-  const result = await runInTurnUseScope(OPERATORS_TURN, () => runWithAuthProfileRotation({
-    model: MODELS[KEY],
-    preferredProfileId: KEY,
-    fallback: { apiKey: "inherited" },
-    now: () => NOW,
-    attempt: async (binding) => {
-      seen.push(binding.profileId);
-      keys.push(binding.apiKey);
-      if (binding.profileId === KEY) {
-        throw new Error("403 terminated");
-      }
-      return "answered";
-    },
-  }));
+  const result = await runInTurnUseScope(OPERATORS_TURN, () =>
+    runWithAuthProfileRotation({
+      model: MODELS[KEY],
+      preferredProfileId: KEY,
+      fallback: { apiKey: "inherited" },
+      now: () => NOW,
+      attempt: async (binding) => {
+        seen.push(binding.profileId);
+        keys.push(binding.apiKey);
+        if (binding.profileId === KEY) {
+          throw new Error("403 terminated");
+        }
+        return "answered";
+      },
+    }),
+  );
   return { seen, keys, result };
 }
 
