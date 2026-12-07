@@ -1,0 +1,206 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import type { InputProvenance } from "../../sessions/input-provenance.js";
+
+/**
+ * T-1207: a channel contact's DM reached `providers`, `site_admin`, `voice_setup` and `cli_mirror` on main, none of
+ * them owner-only and none checking the turn. They now refuse a turn from outside, by its origin, where they are
+ * registered (`core-tools-install.ts`, `refuseOutsideTurns` in `inside-turn.ts`), and keep working for main's own
+ * work: the operator's web chat, a teammate's message into a fresh main chat, a job the operator made, and a
+ * heartbeat such a job woke.
+ *
+ * This drives the real registration list, and each turn's origin is read from its facts as `runEmbeddedPiAgent`
+ * reads it (`readTurnOrigin`), then held for the run as the runner holds it. The refused cases are red at main 75e3a94913,
+ * where every call went through; the kept cases pin that the gate leaves main's own turns alone.
+ */
+
+vi.mock("../../jobs/store/job-origin.js", () => ({
+  readJobOriginForSession: () => undefined,
+  readJobScheduledJobsForSession: () => undefined,
+}));
+vi.mock("../../sessions/session-origin.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  readSessionOrigin: () => undefined,
+}));
+
+const TOOLS = ["providers", "site_admin", "voice_setup", "cli_mirror"] as const;
+
+let directory = "";
+const previous: Record<string, string | undefined> = {};
+
+beforeAll(() => {
+  directory = fs.mkdtempSync(path.join(os.tmpdir(), "outside-tools-"));
+  for (const key of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH"]) {
+    previous[key] = process.env[key];
+  }
+  process.env.PLAYER_ONE_STATE_DIR = directory;
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(directory, "1p.json");
+  fs.writeFileSync(process.env.PLAYER_ONE_CONFIG_PATH, JSON.stringify({}));
+});
+
+afterAll(() => {
+  for (const key of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH"]) {
+    if (previous[key] === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = previous[key];
+    }
+  }
+  fs.rmSync(directory, { recursive: true, force: true });
+});
+
+// The runtime's own install: the module registers every core tool when it loads.
+await import("./core-tools-install.js");
+const { coreToolFactories } = await import("../../plugins/core-registrations.js");
+const { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest, scheduledEventProvenance } = await import(
+  "../turn-origin.js"
+);
+const { OUTSIDE_TURN_WHO } = await import("./inside-turn.js");
+
+afterEach(() => {
+  resetRunTurnOriginsForTest();
+});
+
+type Facts = Parameters<typeof readTurnOrigin>[0];
+type Built = { name: string; execute: (id: string, params: Record<string, unknown>) => Promise<unknown> };
+
+let runs = 0;
+
+/** The tool `name` as registered, built for a run whose turn has these facts. */
+function registered(name: string, facts: Facts | null): Built {
+  const runId = facts ? `run-outside-${(runs += 1)}` : undefined;
+  if (facts && runId) {
+    holdRunTurnOrigin(runId, readTurnOrigin(facts), facts.sessionKey);
+  }
+  const ctx = {
+    agentId: "main",
+    sessionKey: facts?.sessionKey ?? "agent:main:main",
+    workspaceDir: directory,
+    sandboxed: false,
+    ...(runId ? { runId } : {}),
+  };
+  for (const factory of coreToolFactories()) {
+    let built: unknown;
+    try {
+      built = (factory as (c: unknown) => unknown)(ctx);
+    } catch {
+      continue;
+    }
+    if (built && typeof built === "object" && (built as Built).name === name) {
+      return built as Built;
+    }
+  }
+  throw new Error(`${name} is not registered as a core tool`);
+}
+
+/** Whether the gate refused the call. A call it let through is not run to the end: its action is one no tool has. */
+async function refused(name: string, facts: Facts | null): Promise<string | undefined> {
+  const tool = registered(name, facts);
+  let result: unknown;
+  try {
+    result = await tool.execute("call-1", { action: "zz-no-such-action" });
+  } catch {
+    return undefined;
+  }
+  const details = (result as { details?: { error?: unknown; message?: unknown } })?.details;
+  return details?.error === "outside_turn" ? String(details.message) : undefined;
+}
+
+const OPERATOR_STAMP = { origin: "operator" } as const;
+
+const REFUSED: Record<string, Facts | null> = {
+  "a channel contact's DM in its own chat": {
+    sessionKey: "agent:main:telegram:default:direct:4455",
+    messageProvider: "telegram",
+    senderIsOwner: false,
+  },
+  "a channel contact's DM on a main whose DMs share the main chat (dmScope main)": {
+    sessionKey: "agent:main:main",
+    messageProvider: "telegram",
+    senderIsOwner: false,
+  },
+  "a group member's message": {
+    sessionKey: "agent:main:telegram:default:group:-1004455",
+    messageProvider: "telegram",
+    senderIsOwner: false,
+  },
+  "a scheduled job whose maker is unknown": {
+    sessionKey: "agent:main:cron:job-unknown",
+    trigger: "cron",
+    senderIsOwner: true,
+    inputProvenance: { kind: "internal_system" } as InputProvenance,
+  },
+  "a call with no run (the HTTP /tools/invoke route)": null,
+};
+
+const KEPT: Record<string, Facts> = {
+  "the operator's web chat": {
+    sessionKey: "agent:main:main",
+    messageProvider: "webchat",
+    senderIsOwner: true,
+    ownerAuthoritySource: "connection",
+  },
+  "a teammate's message into a fresh main chat, sent from an operator turn": {
+    sessionKey: "agent:main:fresh-from-teammate",
+    senderIsOwner: false,
+    inputProvenance: {
+      kind: "inter_session",
+      sourceSessionKey: "agent:arc-manager:main",
+      sourceTool: "teammate",
+      ...OPERATOR_STAMP,
+    } as InputProvenance,
+  },
+  "a scheduled job the operator made": {
+    sessionKey: "agent:main:cron:job-operator",
+    trigger: "cron",
+    senderIsOwner: true,
+    messageOrigin: "operator",
+    inputProvenance: { kind: "internal_system", ...OPERATOR_STAMP } as InputProvenance,
+  },
+  "a heartbeat an operator-made job's event woke": {
+    sessionKey: "agent:main:main",
+    trigger: "heartbeat",
+    senderIsOwner: false,
+    inputProvenance: scheduledEventProvenance([{ origin: "operator" }]),
+  },
+};
+
+describe("the operator's setup tools and cli_mirror refuse a turn from outside", () => {
+  for (const [label, facts] of Object.entries(REFUSED)) {
+    for (const name of TOOLS) {
+      it(`${name}: refused for ${label}`, async () => {
+        const message = await refused(name, facts);
+        expect(message).toBeDefined();
+        expect(message).toContain(OUTSIDE_TURN_WHO);
+        expect(message).toContain(`so it cannot use ${name}`);
+        expect(message).toContain("Nothing was done.");
+      });
+    }
+  }
+
+  it("refuses the operator's own message in a contact's chat, whose turn holds the contact's words", async () => {
+    const runId = "run-outside-operator-in-contact-chat";
+    holdRunTurnOrigin(runId, { origin: "operator", passedOn: false, sessionRefused: true });
+    const { refuseOutsideTurns } = await import("./inside-turn.js");
+    const inner = vi.fn(async () => ({ content: [], details: { status: "ok" } }));
+    const tool = refuseOutsideTurns(
+      { name: "providers", description: "", parameters: { type: "object", properties: {} }, execute: inner } as never,
+      runId,
+    );
+    const result = (await tool.execute("c", {})) as { details?: { error?: unknown } };
+    expect(result.details?.error).toBe("outside_turn");
+    expect(inner).not.toHaveBeenCalled();
+  });
+});
+
+describe("main's own work keeps them", () => {
+  for (const [label, facts] of Object.entries(KEPT)) {
+    for (const name of TOOLS) {
+      it(`${name}: kept for ${label}`, async () => {
+        expect(await refused(name, facts)).toBeUndefined();
+      });
+    }
+  }
+});
