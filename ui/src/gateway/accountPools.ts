@@ -182,6 +182,35 @@ export async function createAccountPool(gw: PoolsGateway, input: CreateAccountPo
   return pool;
 }
 
+/** An account a pool change would leave in no pool (`pool_remove_last_pool`, D-1207). */
+export type PoolOrphan = { id: string; routerCopy?: true };
+
+/**
+ * The runtime refused a pool change because it would leave these accounts in no pool. Removing an account from its
+ * last pool disconnects it, so the page asks once and disconnects them first (or, on a delete, moves them to Default).
+ */
+export class PoolOrphansError extends Error {
+  readonly accounts: PoolOrphan[];
+  constructor(message: string, accounts: PoolOrphan[]) {
+    super(message);
+    this.name = "PoolOrphansError";
+    this.accounts = accounts;
+  }
+}
+
+/** Throw `PoolOrphansError` for a `pool_remove_last_pool` refusal; otherwise return. */
+function throwIfOrphans(res: { ok?: boolean; error?: unknown } | undefined): void {
+  const error = res?.error as { code?: string; message?: string; details?: { accounts?: unknown } } | undefined;
+  if (res?.ok || error?.code !== "pool_remove_last_pool") return;
+  const accounts = (Array.isArray(error.details?.accounts) ? error.details.accounts : [])
+    .map((a: unknown) => {
+      const rec = (a ?? {}) as { id?: unknown; routerCopy?: unknown };
+      return typeof rec.id === "string" ? { id: rec.id, ...(rec.routerCopy === true ? { routerCopy: true as const } : {}) } : null;
+    })
+    .filter((a): a is PoolOrphan => a !== null);
+  throw new PoolOrphansError(error.message ?? "That would leave accounts in no pool.", accounts);
+}
+
 export async function updateAccountPool(gw: PoolsGateway, input: UpdateAccountPoolInput): Promise<AccountPool> {
   const res = await gw.request("pools.update", {
     id: input.id,
@@ -190,6 +219,7 @@ export async function updateAccountPool(gw: PoolsGateway, input: UpdateAccountPo
     ...(input.disabledKinds !== undefined ? { disabledKinds: input.disabledKinds } : {}),
     ...(input.strategy !== undefined ? { strategy: input.strategy } : {}),
   });
+  throwIfOrphans(res);
   if (!res?.ok) {
     throw new Error((res?.error as { message?: string } | undefined)?.message ?? "Could not update pool.");
   }
@@ -200,10 +230,42 @@ export async function updateAccountPool(gw: PoolsGateway, input: UpdateAccountPo
   return pool;
 }
 
-export async function deleteAccountPool(gw: PoolsGateway, id: string): Promise<void> {
-  const res = await gw.request("pools.delete", { id });
+export async function deleteAccountPool(
+  gw: PoolsGateway,
+  id: string,
+  opts: { moveOrphansToDefault?: boolean } = {},
+): Promise<void> {
+  const res = await gw.request("pools.delete", { id, ...(opts.moveOrphansToDefault ? { moveOrphansTo: DEFAULT_POOL_ID } : {}) });
+  throwIfOrphans(res);
   if (!res?.ok) {
     throw new Error((res?.error as { message?: string } | undefined)?.message ?? "Could not delete pool.");
+  }
+}
+
+/** Take an account out of one pool (and optionally others); refuses its last pool with `PoolOrphansError`. */
+export async function removeAccountFromPool(
+  gw: PoolsGateway,
+  input: { profileId: string; poolId: string; alsoFromPoolIds?: readonly string[] },
+): Promise<string[]> {
+  const res = await gw.request("pools.removeAccount", {
+    profileId: input.profileId,
+    poolId: input.poolId,
+    ...(input.alsoFromPoolIds && input.alsoFromPoolIds.length > 0 ? { alsoFromPoolIds: [...input.alsoFromPoolIds] } : {}),
+  });
+  throwIfOrphans(res);
+  if (!res?.ok) {
+    throw new Error((res?.error as { message?: string } | undefined)?.message ?? "Could not remove it from the pool.");
+  }
+  const removedFrom = (res.payload as { removedFrom?: unknown } | undefined)?.removedFrom;
+  return Array.isArray(removedFrom) ? removedFrom.filter((p): p is string => typeof p === "string") : [];
+}
+
+/** The pool the next new account joins (the pool open when a connect starts in Add an account). Best effort. */
+export async function setAccountAddTarget(gw: PoolsGateway, poolId: string | null): Promise<void> {
+  try {
+    await gw.request("pools.setAddTarget", { poolId });
+  } catch {
+    // An older runtime without the method: the account lands in Default, as it did there.
   }
 }
 

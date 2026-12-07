@@ -8,9 +8,17 @@
  * - `pools.delete` (WRITE): `{ id }` -> `{ ok: true }` (refuses `id === "default"`)
  * - `pools.assignProject` (WRITE): `{ projectId, allowedPools?, defaultPoolId? }` -> `{ ok: true }`
  * - `pools.assignAgent` (WRITE): `{ agentId, poolId }` -> `{ ok: true }`
+ * - `pools.removeAccount` (WRITE): `{ profileId, poolId, alsoFromPoolIds? }` -> `{ removedFrom: string[] }`
+ * - `pools.setAddTarget` (WRITE): `{ poolId: string | null }` -> `{ target: { poolId, expiresAt } | null }`
+ *
+ * No pool method leaves an account in no pool (D-1207: removing it from its last pool disconnects it). An update,
+ * delete or remove that would refuses with `pool_remove_last_pool` and `details.accounts` naming them, and changes
+ * nothing; the UI then disconnects them through `onboard.auth.remove`, which asks its own questions, or a delete moves
+ * them to Default with `moveOrphansTo: "default"`.
  */
 
 import { isCredentialExtensionInstalled } from "../../agents/auth-profiles/extension-ready.js";
+import { listPoolMemberCandidates } from "../../agents/auth-profiles/pool-members.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { isProfileInCooldown } from "../../agents/auth-profiles/usage.js";
@@ -29,10 +37,12 @@ import {
   normalizeAccountPoolOrder,
   normalizeAccountPoolStrategy,
   readAccountPool,
+  removeProfileFromNamedAccountPools,
   seedDefaultAccountPoolFromLegacy,
   writeAccountPool,
   writeAgentPool,
 } from "../../agents/routing/pools-store.js";
+import { clearAccountAddTargetForPool, writeAccountAddTarget } from "../../agents/routing/pool-membership.js";
 import { readRoutingTable } from "../../agents/routing/store.js";
 import { hasTerminalOAuthRefreshEvidence, isOperatorDisableActive } from "../../canon/availability.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -62,6 +72,45 @@ function nonMachineProfileIds(store: AuthProfileStore | null): string[] {
   return Object.entries(store.profiles)
     .filter(([, cred]) => cred.type !== "machine")
     .map(([id]) => id);
+}
+
+export const POOL_REMOVE_LAST_POOL = "pool_remove_last_pool";
+
+export type PoolOrphan = { id: string; routerCopy?: true };
+
+/**
+ * The accounts a change would leave in no pool: eligible accounts (`listPoolMemberCandidates`) that sit in some pool
+ * now and in none after. `next` maps each changed pool to its new list, or to `null` when it is deleted.
+ */
+export function orphansOfPoolChange(next: ReadonlyMap<string, readonly string[] | null>): PoolOrphan[] {
+  const pools = listAccountPools();
+  const after = new Map<string, readonly string[]>();
+  for (const pool of pools) {
+    const changed = next.get(pool.id);
+    if (changed === null) {
+      continue;
+    }
+    after.set(pool.id, changed ?? pool.accountOrder);
+  }
+  const before = new Set(pools.flatMap((pool) => pool.accountOrder));
+  const stillPooled = new Set([...after.values()].flat());
+  const orphans: PoolOrphan[] = [];
+  for (const candidate of listPoolMemberCandidates()) {
+    if (before.has(candidate.id) && !stillPooled.has(candidate.id)) {
+      orphans.push({ id: candidate.id, ...(candidate.routerCopy ? { routerCopy: true as const } : {}) });
+    }
+  }
+  return orphans;
+}
+
+function refuseOrphans(respond: Parameters<GatewayRequestHandler>[0]["respond"], orphans: PoolOrphan[]): void {
+  respond(false, undefined, {
+    code: POOL_REMOVE_LAST_POOL,
+    message:
+      `${orphans.map((o) => o.id).join(", ")} would be in no pool. Removing an account from its last pool ` +
+      "disconnects it, which the operator confirms on Accounts.",
+    details: { accounts: orphans },
+  });
 }
 
 function countReadyAccounts(accountOrder: readonly string[], store: AuthProfileStore | null, now: number): number {
@@ -300,6 +349,12 @@ const updatePool: GatewayRequestHandler = ({ params, respond }) => {
       }
     }
 
+    const orphans = orphansOfPoolChange(new Map([[existing.id, accountOrder]]));
+    if (orphans.length > 0) {
+      refuseOrphans(respond, orphans);
+      return;
+    }
+
     const pool = writeAccountPool({
       id: existing.id,
       name,
@@ -329,6 +384,22 @@ const deletePool: GatewayRequestHandler = ({ params, respond }) => {
   }
 
   try {
+    const orphans = readAccountPool(id) ? orphansOfPoolChange(new Map([[id, null]])) : [];
+    if (orphans.length > 0) {
+      if (params.moveOrphansTo !== DEFAULT_ACCOUNT_POOL_ID) {
+        refuseOrphans(respond, orphans);
+        return;
+      }
+      // Moving them to Default disconnects nothing, so it needs no other confirm.
+      const defaultPool = ensureDefaultPoolSeeded(safeReadAuthStore());
+      const have = new Set(defaultPool.accountOrder);
+      writeAccountPool({
+        ...defaultPool,
+        accountOrder: [...defaultPool.accountOrder, ...orphans.map((o) => o.id).filter((o) => !have.has(o))],
+      });
+      log.info(`evt=pool-orphans-moved from=${id} to=default count=${orphans.length}`);
+    }
+    clearAccountAddTargetForPool(id);
     const deleted = deleteAccountPool(id);
     if (!deleted) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `Account pool "${id}" does not exist.`));
@@ -485,6 +556,70 @@ const assignAgentPool: GatewayRequestHandler = ({ params, respond }) => {
   }
 };
 
+const removeAccountFromPool: GatewayRequestHandler = ({ params, respond }) => {
+  const profileId = typeof params.profileId === "string" ? params.profileId.trim() : "";
+  let poolIds: string[];
+  try {
+    poolIds = [
+      normalizeAccountPoolId(params.poolId),
+      ...(Array.isArray(params.alsoFromPoolIds) ? params.alsoFromPoolIds.map((p) => normalizeAccountPoolId(p)) : []),
+    ];
+  } catch {
+    respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "pools.removeAccount needs valid pool ids."));
+    return;
+  }
+  if (!profileId) {
+    respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "pools.removeAccount needs a profileId."));
+    return;
+  }
+  try {
+    const pools = listAccountPools();
+    const next = new Map<string, readonly string[]>();
+    for (const pool of pools) {
+      if (poolIds.includes(pool.id) && pool.accountOrder.includes(profileId)) {
+        next.set(
+          pool.id,
+          pool.accountOrder.filter((id) => id !== profileId),
+        );
+      }
+    }
+    if (next.size === 0) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `${profileId} is not in those pools.`));
+      return;
+    }
+    const orphans = orphansOfPoolChange(next).filter((o) => o.id === profileId);
+    if (orphans.length > 0) {
+      refuseOrphans(respond, orphans);
+      return;
+    }
+    const removedFrom = removeProfileFromNamedAccountPools(profileId, [...next.keys()]);
+    log.info(`evt=pool-account-removed profile=${profileId} from=${removedFrom.join(",")}`);
+    respond(true, { removedFrom }, undefined);
+  } catch (err) {
+    respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+  }
+};
+
+/** The pool the next new account joins: set when a connect starts in the Add dialog (see `pool-membership.ts`). */
+const setAddTarget: GatewayRequestHandler = ({ params, respond }) => {
+  try {
+    if (params.poolId === null) {
+      writeAccountAddTarget(null);
+      respond(true, { target: null }, undefined);
+      return;
+    }
+    const poolId = normalizeAccountPoolId(params.poolId);
+    if (poolId !== DEFAULT_ACCOUNT_POOL_ID && !readAccountPool(poolId)) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `Account pool "${poolId}" does not exist.`));
+      return;
+    }
+    const target = writeAccountAddTarget(poolId);
+    respond(true, { target: target ?? null }, undefined);
+  } catch (err) {
+    respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, String(err)));
+  }
+};
+
 export const poolsHandlers: GatewayRequestHandlers = {
   "pools.list": listPools,
   "pools.create": createPool,
@@ -492,4 +627,6 @@ export const poolsHandlers: GatewayRequestHandlers = {
   "pools.delete": deletePool,
   "pools.assignProject": assignProjectPool,
   "pools.assignAgent": assignAgentPool,
+  "pools.removeAccount": removeAccountFromPool,
+  "pools.setAddTarget": setAddTarget,
 };

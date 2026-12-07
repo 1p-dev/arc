@@ -36,7 +36,7 @@ export type AccountPool = {
   id: string;
   /** Default display name ("Default Pool", "Pool #2", ...) — optionally renamed by the user. */
   name: string;
-  /** Built-in Default Pool cannot be deleted; all accounts belong to it automatically on add/sync. */
+  /** Built-in Default Pool cannot be deleted. It is an ordinary pool: an account belongs to it only when added to it (D-1207). */
   isDefault: boolean;
   /** Flat ordered list of account profileIds (direct and via-adapter accounts freely interleaved). */
   accountOrder: string[];
@@ -593,6 +593,52 @@ export function removeProfilesFromAccountPools(profileIds: readonly string[], no
     handle.bump();
   }
   return updatedPools;
+}
+
+/**
+ * Take one account out of the named pools only (D-1207 "Remove" inside a pool), atomically. Returns the pools it
+ * left. Callers check first that it stays in some pool; removing it from its last pool is a disconnect.
+ */
+export function removeProfileFromNamedAccountPools(
+  profileId: string,
+  poolIds: readonly string[],
+  now: number = Date.now(),
+): string[] {
+  const id = profileId.trim();
+  const targets = new Set(poolIds.map((p) => normalizeAccountPoolId(p)));
+  const handle = openRoutingStoreHandle();
+  if (!handle || !id || targets.size === 0) {
+    return [];
+  }
+  const removedFrom: string[] = [];
+  handle.db.exec("BEGIN IMMEDIATE");
+  try {
+    const rows = handle.db.prepare(`SELECT id, account_order_json FROM account_pools`).all() as Array<{
+      id: string;
+      account_order_json: string;
+    }>;
+    const updateStmt = handle.db.prepare(
+      `UPDATE account_pools SET account_order_json = ?, updated_at = ? WHERE id = ?`,
+    );
+    for (const row of rows) {
+      if (!targets.has(row.id)) {
+        continue;
+      }
+      const current = parseStoredAccountOrder(row.account_order_json);
+      if (current.includes(id)) {
+        updateStmt.run(JSON.stringify(current.filter((x) => x !== id)), now, row.id);
+        removedFrom.push(row.id);
+      }
+    }
+    handle.db.exec("COMMIT");
+  } catch (err) {
+    handle.db.exec("ROLLBACK");
+    throw err;
+  }
+  if (removedFrom.length > 0) {
+    handle.bump();
+  }
+  return removedFrom;
 }
 
 /**

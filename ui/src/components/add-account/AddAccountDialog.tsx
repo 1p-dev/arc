@@ -75,6 +75,11 @@ export interface AddAccountDialogProps {
   firstKinds?: readonly RoutingKind[];
   /** Names an account the runtime says covers a kind ("Claude"), in the last step. */
   nameOf?: (profileId: string) => string | undefined;
+  /**
+   * A connect for a new account started (a card picked, or the dialog opened on one): the Accounts page sets the pool
+   * open there as the pool the new account joins (D-1207). Not called for a sign in again.
+   */
+  onConnectStart?: (providerId: string) => void;
 }
 
 /** The frame's close: the band's 32px round button, with the floating row's touch reach on a touch screen. */
@@ -120,7 +125,16 @@ function isMemoryOpening(opensOn: AddAccountOpening): boolean {
   return opensOn.step === "memory-used-for" || (opensOn.step === "choose" && opensOn.group === "memory");
 }
 
-export function AddAccountDialog({ open, opensOn, onClose, onConnected, onAdded, firstKinds, nameOf }: AddAccountDialogProps) {
+export function AddAccountDialog({
+  open,
+  opensOn,
+  onClose,
+  onConnected,
+  onAdded,
+  firstKinds,
+  nameOf,
+  onConnectStart,
+}: AddAccountDialogProps) {
   const wide = useSurface().desktop;
   const memoryOnly = isMemoryOpening(opensOn);
   // A sign-in's finishing call is in flight: the dialog refuses to close, or its answer would reach nobody.
@@ -194,6 +208,7 @@ export function AddAccountDialog({ open, opensOn, onClose, onConnected, onAdded,
         <AddAccountSteps
           wide={wide}
           opensOn={opensOn}
+          onConnectStart={onConnectStart}
           firstKinds={firstKinds}
           nameOf={nameOf}
           searchRef={searchRef}
@@ -248,6 +263,7 @@ function firstStep(opensOn: AddAccountOpening): Step {
 function AddAccountSteps({
   wide,
   opensOn,
+  onConnectStart,
   firstKinds,
   nameOf,
   searchRef,
@@ -258,6 +274,7 @@ function AddAccountSteps({
 }: {
   wide: boolean;
   opensOn: AddAccountOpening;
+  onConnectStart?: (providerId: string) => void;
   firstKinds?: readonly RoutingKind[];
   nameOf?: (profileId: string) => string | undefined;
   searchRef: RefObject<HTMLInputElement | null>;
@@ -270,6 +287,13 @@ function AddAccountSteps({
   const gateway = useGateway();
   const memoryOnly = isMemoryOpening(opensOn);
   const [step, setStep] = useState<Step>(() => firstStep(opensOn));
+  const connectStartRef = useRef(onConnectStart);
+  connectStartRef.current = onConnectStart;
+  // Mounted only while open (see above), so a connect step here is a live one.
+  const connectingTo = step.step === "connect" && !step.profileId ? step.providerId : undefined;
+  useEffect(() => {
+    if (connectingTo) connectStartRef.current?.(connectingTo);
+  }, [connectingTo]);
   const [group, setGroup] = useState<ProviderGroupView>(opensOn.step === "choose" ? (opensOn.group ?? ALL_PROVIDERS) : ALL_PROVIDERS);
   const [query, setQuery] = useState("");
   const { rows, loaded: aiLoaded } = useConnectableProviders(!memoryOnly);

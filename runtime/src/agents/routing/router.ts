@@ -61,6 +61,7 @@ import {
   type AccountPool,
   DEFAULT_ACCOUNT_POOL_ID,
   deriveProviderOrderFromPool,
+  isHardPoolFenceId,
   readAccountPool,
   readDefaultAccountPool,
 } from "./pools-store.js";
@@ -1421,12 +1422,7 @@ function notRoutableDrop(params: {
       once: params.profileId ? `account:${params.ref.provider}:${params.profileId}` : `account:${params.ref.provider}`,
     };
   }
-  if (
-    params.profileId &&
-    params.activePool &&
-    !params.activePool.isDefault &&
-    !params.activePool.accountOrder.includes(params.profileId)
-  ) {
+  if (params.profileId && params.activePool && !params.activePool.accountOrder.includes(params.profileId)) {
     return {
       reason: "account_not_routable",
       once: `account:${params.ref.provider}:${params.profileId}`,
@@ -1488,7 +1484,8 @@ function restrictToConnectedProviders(params: {
       const noConnectionData =
         params.connected.size === 0 &&
         !params.hadConnectionData &&
-        !(params.activePool && !params.activePool.isDefault);
+        // Knowing no connections at all fails open only outside a payer fence (`isHardPoolFenceId`), as before.
+        !(params.activePool && isHardPoolFenceId(params.activePool.id));
       if (noConnectionData || params.connected.has(ref.provider)) {
         if (noConnectionData && params.checkAvailability?.(ref, profileId) === "managed_only") {
           return { reason: "provider_not_connected" };
@@ -1913,10 +1910,11 @@ function formatPoolRefusalReason(resolved: ResolvedActivePool): string | undefin
     }
     return "Could not read the active account pool from the routing store, so chat paused instead of falling back to another payer's accounts. Retry once the routing store is readable or flush routing caches.";
   }
-  if (!pool.isDefault && !resolved.exists) {
+  if (isHardPoolFenceId(pool.id) && !resolved.exists) {
     return `Account pool "${pool.name}" could not be found, so chat paused instead of falling back to another payer's accounts. Choose an active pool or restore it.`;
   }
-  if (!pool.isDefault && pool.accountOrder.length === 0) {
+  // Default's empty list may still serve a keyless provider (no stored profile) through its payer policy.
+  if (isHardPoolFenceId(pool.id) && pool.accountOrder.length === 0) {
     return `Account pool "${pool.name}" has no accounts configured for chat. Add an account to that pool or choose another pool.`;
   }
   return undefined;
@@ -1930,11 +1928,15 @@ function providerServesChatInPool(
   if (pool?.disabledKinds?.chat === true) {
     return false;
   }
-  if (pool && !pool.isDefault && pool.accountOrder.length === 0) {
+  // Payer policy, not membership (D-1207): outside a hard fence a provider with no stored profile at all (keyless,
+  // fixture, custom endpoint) may serve, as env keys and managed infrastructure may. A stored profile is reached only
+  // through the active pool's own list, Default's included.
+  const payerFallback = !isHardPoolFenceId(pool?.id);
+  if (pool && !payerFallback && pool.accountOrder.length === 0) {
     return false;
   }
   if (!store?.profiles) {
-    return (!pool || pool.isDefault) && isProviderExtensionAvailableForRouter(providerId);
+    return payerFallback && isProviderExtensionAvailableForRouter(providerId);
   }
   const normalizedTarget = normalizeProviderIdForAuth(providerId);
   const matchingIds: string[] = [];
@@ -1947,7 +1949,7 @@ function providerServesChatInPool(
     if (cred.type === "machine" || isManagedInfrastructureCredential(cred)) {
       continue;
     }
-    if (!pool || pool.isDefault || pool.accountOrder.includes(id)) {
+    if (!pool || pool.accountOrder.includes(id)) {
       matchingIds.push(id);
     }
   }
@@ -1962,7 +1964,7 @@ function providerServesChatInPool(
     if (!isProviderExtensionAvailableForRouter(providerId)) {
       return false;
     }
-    return !pool || pool.isDefault;
+    return payerFallback;
   }
   return matchingIds.some((id) => {
     const cred = store.profiles[id];
@@ -2018,17 +2020,25 @@ function implicitDefaultChain(params: {
   }
   const unavailable = params.unavailable ?? NO_MODELS;
   const effectiveOrder = effectiveProviderOrderForPool(activePool, params.providerOrder, store);
-  const poolProviderSet =
-    activePool && !activePool.isDefault
-      ? new Set(
-          deriveProviderOrderFromPool(
-            activePool.accountOrder,
-            (profileId) => store?.profiles?.[profileId]?.provider,
-          ).map((id) => normalizeProviderIdForAuth(id)),
-        )
-      : undefined;
+  // Providers the active pool's own list holds, Default's included (D-1207). Outside a hard payer fence a provider
+  // with no stored profile at all (keyless) also counts, as `providerServesChatInPool` says.
+  const poolProviderSet = activePool
+    ? new Set(
+        deriveProviderOrderFromPool(
+          activePool.accountOrder,
+          (profileId) => store?.profiles?.[profileId]?.provider,
+        ).map((id) => normalizeProviderIdForAuth(id)),
+      )
+    : undefined;
+  const storedProviders = new Set(
+    Object.values(store?.profiles ?? {}).map((cred) => normalizeProviderIdForAuth(cred.provider)),
+  );
+  const keylessCounts = !isHardPoolFenceId(activePool?.id);
   const candidateIds = poolProviderSet
-    ? params.connectedIds.filter((id) => poolProviderSet.has(normalizeProviderIdForAuth(id)))
+    ? params.connectedIds.filter((id) => {
+        const key = normalizeProviderIdForAuth(id);
+        return poolProviderSet.has(key) || (keylessCounts && !storedProviders.has(key));
+      })
     : params.connectedIds;
   const orderedIds = orderConnectedProviders(candidateIds, effectiveOrder);
   const refs: ModelRef[] = [];

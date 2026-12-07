@@ -139,6 +139,7 @@ export function RoutingRowView(props: RoutingRowViewProps) {
               onEarlier={props.onEarlier}
               onLater={props.onLater}
               onAcross={props.onAcrossFromMenu}
+              {...(row.menuItems ? { items: row.menuItems } : {})}
             />
           </div>
         )}
