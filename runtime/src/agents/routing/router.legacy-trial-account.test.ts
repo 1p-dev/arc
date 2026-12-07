@@ -81,7 +81,7 @@ describe("a chain entry naming a moved trial account by its old id", () => {
 
     const route = resolveRoute({ cfg: {}, context: {} });
     expect(route.primary?.provider).toBe("openai");
-    expect(route.dropped ?? []).toContainEqual({ ref: OLD_ENTRY, reason: "account_removed" });
+    expect(route.dropped ?? []).toContainEqual({ ref: OLD_ENTRY, reason: "account_removed", wasPrimary: true });
     expect(readUnavailableModelKeys().has("anthropic/claude-test-opus")).toBe(false);
     // Routing never rewrites the stored entry: the pin stays as written.
     expect(readRoutingTable().default).toEqual({ models: [OLD_ENTRY, "openai/gpt-test-4"] });
