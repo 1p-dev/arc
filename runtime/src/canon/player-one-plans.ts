@@ -244,7 +244,7 @@ export const PLAYER_ONE_PLAN_MODEL_REFUSED_CODE = "player_one_plan_model_refused
 export const PLAYER_ONE_PLAN_USED_UP_TITLE = "Your free Player One AI is used up";
 
 /** The used-up card's title for an explicit paid plan (`tier: "paid"`). */
-export const PLAYER_ONE_PLAN_PAID_USED_UP_TITLE = "Your Player One AI allowance is used up";
+export const PLAYER_ONE_PLAN_PAID_USED_UP_TITLE = "Your Player One plan allowance is used up";
 
 /** The used-up card's line under the title (free trial, or a paid plan with no buy page). */
 export const PLAYER_ONE_PLAN_USED_UP_MESSAGE = "Connect your own AI to carry on now, or buy a plan.";
