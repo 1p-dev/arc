@@ -25,9 +25,9 @@ import { handleInlineActions } from "./get-reply-inline-actions.js";
 import { runPreparedReply } from "./get-reply-run.js";
 import { finalizeInboundContext } from "./inbound-context.js";
 import { importInboundMedia } from "./inbound-media-attachments.js";
+import { inboundTurnUseContext, withInboundTurnUseScope } from "./inbound-turn-use.js";
 import { transcribeInboundVoiceNotes } from "./inbound-voice-notes.js";
 import { emitPreAgentMessageHooks } from "./message-preprocess-hooks.js";
-import { inboundTurnUseContext, withInboundTurnUseScope } from "./inbound-turn-use.js";
 import { initSessionState, resolveSessionStateKey } from "./session.js";
 import { stageSandboxMedia } from "./stage-sandbox-media.js";
 import { createTypingController } from "./typing.js";
@@ -339,23 +339,25 @@ async function replyToAcceptedMessage(
     sessionKey,
     trigger: opts?.isSentry ? "heartbeat" : "user",
   });
-  await runInTurnUseScope(preRunTurn, () => askAutoForChannelTurn({
-    cfg,
-    agentId,
-    agentDir,
-    sessionEntry,
-    sessionStore,
-    sessionKey,
-    storePath,
-    route,
-    routingContext,
-    prompt: triggerBodyNormalized,
-    arrivedOn: finalized.Provider,
-    provenanceKind: finalized.InputProvenance?.kind,
-    ...(opts?.abortSignal ? { signal: opts.abortSignal } : {}),
-    runNamesModel: hasResolvedSentryModelOverride || channelModelApplied,
-    automated: opts?.isSentry === true,
-  }));
+  await runInTurnUseScope(preRunTurn, () =>
+    askAutoForChannelTurn({
+      cfg,
+      agentId,
+      agentDir,
+      sessionEntry,
+      sessionStore,
+      sessionKey,
+      storePath,
+      route,
+      routingContext,
+      prompt: triggerBodyNormalized,
+      arrivedOn: finalized.Provider,
+      provenanceKind: finalized.InputProvenance?.kind,
+      ...(opts?.abortSignal ? { signal: opts.abortSignal } : {}),
+      runNamesModel: hasResolvedSentryModelOverride || channelModelApplied,
+      automated: opts?.isSentry === true,
+    }),
+  );
 
   const directiveResult = await resolveReplyDirectives({
     ctx: finalized,
@@ -420,46 +422,48 @@ async function replyToAcceptedMessage(
   provider = resolvedProvider;
   model = resolvedModel;
 
-  const inlineActionResult = await runInTurnUseScope(preRunTurn, () => handleInlineActions({
-    ctx,
-    sessionCtx,
-    cfg,
-    agentId,
-    agentDir,
-    sessionEntry,
-    previousSessionEntry,
-    sessionStore,
-    sessionKey,
-    storePath,
-    sessionScope,
-    workspaceDir,
-    isGroup,
-    opts: resolvedOpts,
-    typing,
-    allowTextCommands,
-    inlineStatusRequested,
-    command,
-    skillCommands,
-    directives,
-    cleanedBody,
-    elevatedEnabled,
-    elevatedAllowed,
-    elevatedFailures,
-    defaultActivation: () => defaultActivation,
-    resolvedThinkLevel,
-    resolvedVerboseLevel,
-    resolvedReasoningLevel,
-    resolvedElevatedLevel,
-    blockReplyChunking,
-    resolvedBlockStreamingBreak,
-    resolveDefaultThinkingLevel: modelState.resolveDefaultThinkingLevel,
-    provider,
-    model,
-    contextTokens,
-    directiveAck,
-    abortedLastRun,
-    skillFilter: mergedSkillFilter,
-  }));
+  const inlineActionResult = await runInTurnUseScope(preRunTurn, () =>
+    handleInlineActions({
+      ctx,
+      sessionCtx,
+      cfg,
+      agentId,
+      agentDir,
+      sessionEntry,
+      previousSessionEntry,
+      sessionStore,
+      sessionKey,
+      storePath,
+      sessionScope,
+      workspaceDir,
+      isGroup,
+      opts: resolvedOpts,
+      typing,
+      allowTextCommands,
+      inlineStatusRequested,
+      command,
+      skillCommands,
+      directives,
+      cleanedBody,
+      elevatedEnabled,
+      elevatedAllowed,
+      elevatedFailures,
+      defaultActivation: () => defaultActivation,
+      resolvedThinkLevel,
+      resolvedVerboseLevel,
+      resolvedReasoningLevel,
+      resolvedElevatedLevel,
+      blockReplyChunking,
+      resolvedBlockStreamingBreak,
+      resolveDefaultThinkingLevel: modelState.resolveDefaultThinkingLevel,
+      provider,
+      model,
+      contextTokens,
+      directiveAck,
+      abortedLastRun,
+      skillFilter: mergedSkillFilter,
+    }),
+  );
   if (inlineActionResult.kind === "reply") {
     return inlineActionResult.reply;
   }

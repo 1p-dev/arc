@@ -398,7 +398,9 @@ describe("the query's vector", () => {
     };
     const inside = { unattended: false, outside: false };
     const outside = { unattended: false, outside: true };
-    expect(await runInTurnUseScope(inside, () => chatMeaningQueryVector("trip", turnAware))).toMatchObject({ ok: true });
+    expect(await runInTurnUseScope(inside, () => chatMeaningQueryVector("trip", turnAware))).toMatchObject({
+      ok: true,
+    });
     // Within the reuse window: the outsider's search opens for its own turn, and is refused.
     expect(await runInTurnUseScope(outside, () => chatMeaningQueryVector("trip", turnAware))).toEqual({
       ok: false,
@@ -406,7 +408,9 @@ describe("the query's vector", () => {
     });
     expect(opens).toEqual([{ outside: false }, { outside: true }]);
     // And the operator's next search does not take the outsider's refusal either.
-    expect(await runInTurnUseScope(inside, () => chatMeaningQueryVector("trip", turnAware))).toMatchObject({ ok: true });
+    expect(await runInTurnUseScope(inside, () => chatMeaningQueryVector("trip", turnAware))).toMatchObject({
+      ok: true,
+    });
   });
 });
 

@@ -236,7 +236,8 @@ function passedOverAhead(
     }
     const provider = providers.find((entry) => entry.id === state.row.key);
     const reason = kept.drop === "provider_unavailable" ? kept.detail : describeKindDrop(kept);
-    const sentence = kept.drop === "provider_unavailable" ? turnRefusalSentence(provider, kept.detail, config) : undefined;
+    const sentence =
+      kept.drop === "provider_unavailable" ? turnRefusalSentence(provider, kept.detail, config) : undefined;
     ahead.push({ label: provider?.label ?? state.row.key, reason, ...(sentence ? { sentence } : {}) });
   }
   return ahead;

@@ -885,14 +885,16 @@ export const dispatchTelegramMessage = async ({
               // No session entry: the agent's own account.
             }
             // After the turn, for it: judged as the turn it labels (T-1207, the Plan Owner's ruling of 7 Dec).
-            const label = await withInboundTurnUseScope({ ctx: ctxPayload, cfg }, () => generateTopicLabel({
-              userMessage,
-              prompt: autoTopicConfig.prompt,
-              cfg,
-              agentId: route.agentId,
-              agentDir,
-              ...(session ? { session } : {}),
-            }));
+            const label = await withInboundTurnUseScope({ ctx: ctxPayload, cfg }, () =>
+              generateTopicLabel({
+                userMessage,
+                prompt: autoTopicConfig.prompt,
+                cfg,
+                agentId: route.agentId,
+                agentDir,
+                ...(session ? { session } : {}),
+              }),
+            );
             if (!label) {
               logVerbose("auto-topic-label: LLM returned empty label");
               return;

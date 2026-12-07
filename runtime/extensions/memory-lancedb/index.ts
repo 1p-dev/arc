@@ -185,11 +185,7 @@ class Embeddings {
       automatic: true,
     });
     if (!access.ok) {
-      throw new Error(
-        access.reason === "kept-out"
-          ? MEMORY_EMBEDDING_NEEDS_OK
-          : describeAccessRefusal(access),
-      );
+      throw new Error(access.reason === "kept-out" ? MEMORY_EMBEDDING_NEEDS_OK : describeAccessRefusal(access));
     }
     // The connection's endpoint, never the SDK's own OPENAI_BASE_URL fallback: the key goes only where the connection says.
     const client = new OpenAI({ apiKey: access.apiKey, baseURL: access.baseUrl ?? OPENAI_API_BASE }); // secret-scan-ok: variable, not a literal

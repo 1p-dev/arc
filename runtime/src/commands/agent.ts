@@ -2011,32 +2011,34 @@ async function agentCommandInternalAdmitted(
       ...(isTelephonyRoutingScope(runContext.routing?.scope) ? { telephonyTurn: true } : {}),
     });
     const { thinking: autoThinking } = autoMayAsk(sessionEntry, route)
-      ? await runInTurnUseScope(autoTurnContext, () => askAutoBeforeTurn({
-          cfg,
-          agentDir,
-          agentId: sessionAgentId,
-          entry: sessionEntry,
-          sessionKey,
-          canPersist: Boolean(sessionStore && sessionKey),
-          route,
-          routingContext,
-          prompt: body,
-          callerNamedModel: typeof opts.model === "string" || typeof opts.provider === "string",
-          ...(opts.abortSignal ? { signal: opts.abortSignal } : {}),
-          persist: async (entry) => {
-            if (sessionStore && sessionKey) {
-              await persistSessionEntry({
-                sessionStore,
-                sessionKey,
-                storePath,
-                entry,
-                generationGuard: sessionGenerationWriteGuard,
-              });
-            }
-          },
-          log,
-          autoLog,
-        }))
+      ? await runInTurnUseScope(autoTurnContext, () =>
+          askAutoBeforeTurn({
+            cfg,
+            agentDir,
+            agentId: sessionAgentId,
+            entry: sessionEntry,
+            sessionKey,
+            canPersist: Boolean(sessionStore && sessionKey),
+            route,
+            routingContext,
+            prompt: body,
+            callerNamedModel: typeof opts.model === "string" || typeof opts.provider === "string",
+            ...(opts.abortSignal ? { signal: opts.abortSignal } : {}),
+            persist: async (entry) => {
+              if (sessionStore && sessionKey) {
+                await persistSessionEntry({
+                  sessionStore,
+                  sessionKey,
+                  storePath,
+                  entry,
+                  generationGuard: sessionGenerationWriteGuard,
+                });
+              }
+            },
+            log,
+            autoLog,
+          }),
+        )
       : {};
     // A chat pinned to a superseded model moves to its successor before the pin
     // is read (this entry in memory now, the stored entry off the turn's path).

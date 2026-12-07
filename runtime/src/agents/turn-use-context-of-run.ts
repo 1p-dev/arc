@@ -32,7 +32,10 @@ export function readTurnUseContextOfRun(run: TurnOriginRun): TurnUseContext {
  * turn does. Not unattended by itself: only that turn's own facts (its origin, its jobs' marks) make it so.
  */
 export function readSessionLastTurnUseContext(sessionKey: string): TurnUseContext {
-  const origin = withSessionPassOnMark(readTurnOrigin({ sessionKey, inputSystemEntry: LAST_TURN_CONTINUATION }), sessionKey);
+  const origin = withSessionPassOnMark(
+    readTurnOrigin({ sessionKey, inputSystemEntry: LAST_TURN_CONTINUATION }),
+    sessionKey,
+  );
   return turnUseContext(origin);
 }
 

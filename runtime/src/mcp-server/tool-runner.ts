@@ -233,7 +233,5 @@ export async function runMcpSessionTool(params: {
  */
 export function mcpSessionTurnUseContext(actor: Pick<McpSessionActor, "turn" | "sessionKey">): TurnUseContext {
   const turn = actor.turn();
-  return (
-    readHeldRunTurnUseContext(turn.runId) ?? turnUseContext(withSessionPassOnMark(turn.origin, actor.sessionKey))
-  );
+  return readHeldRunTurnUseContext(turn.runId) ?? turnUseContext(withSessionPassOnMark(turn.origin, actor.sessionKey));
 }

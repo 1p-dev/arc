@@ -74,9 +74,5 @@ export async function resolveMediaConnection(params: {
       ...(access.fetch ? { fetch: access.fetch } : {}),
     };
   }
-  throw new MediaUnderstandingSkipError(
-    "no-connection",
-    describeAccessRefusal(access),
-    access.reason,
-  );
+  throw new MediaUnderstandingSkipError("no-connection", describeAccessRefusal(access), access.reason);
 }
