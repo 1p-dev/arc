@@ -1,6 +1,10 @@
+import { withSessionPassOnMark } from "../agents/tools/policy/inside-session.js";
+import { readHeldRunTurnUseContext } from "../agents/turn-origin.js";
+import { runInTurnUseScope } from "../agents/turn-use-scope.js";
 import type { ApiKeyCaller } from "../gateway/api-key-caller.js";
 import { ErrorCodes } from "../gateway/protocol/schema/error-codes.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { type TurnUseContext, turnUseContext } from "../sessions/turn-use-context.js";
 import type { McpSessionActor } from "./session-actor.js";
 import {
   type McpConnection,
@@ -211,5 +215,20 @@ export async function runMcpSessionTool(params: {
   args: Record<string, unknown>;
 }): Promise<McpCallToolResult> {
   const { tool, actor, args } = params;
-  return await answerToolCall(tool.name, actor.logId, async () => await tool.run({ actor }, args));
+  // A harness session's call runs in no run of this process: its door says whose turn it is for (T-1207), so every key
+  // the tool asks for (a search's ranking, a decision, an image, a web search) is judged by that turn.
+  return await runInTurnUseScope(mcpSessionTurnUseContext(actor), () =>
+    answerToolCall(tool.name, actor.logId, async () => await tool.run({ actor }, args)),
+  );
+}
+
+/**
+ * The turn a harness session's tool call is for: the run its current turn holds in this process, else the origin that
+ * turn recorded (`actor.turn()`), read as a run reads its own. Between turns that origin is unstamped, so outside.
+ */
+export function mcpSessionTurnUseContext(actor: Pick<McpSessionActor, "turn" | "sessionKey">): TurnUseContext {
+  const turn = actor.turn();
+  return (
+    readHeldRunTurnUseContext(turn.runId) ?? turnUseContext(withSessionPassOnMark(turn.origin, actor.sessionKey))
+  );
 }
