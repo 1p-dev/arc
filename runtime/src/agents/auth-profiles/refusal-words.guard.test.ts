@@ -24,10 +24,6 @@ const WORDERS = [
 const READER_FROM_SCOPE: Readonly<Record<string, string>> = {
   "src/agents/auth-profile-rotation.ts#accountUseRefusalMessage":
     "mid-run rotation: inside the run, so accountUseRefusalMessage reads the run's turn from its scope",
-  "src/agents/providers/provider-access.ts#accountUseRefusalMessage":
-    "the seam's refusal message: osc-side passes the request's turn in this branch (row goes with that change)",
-  "src/agents/providers/provider-access-message.ts#accountUseRefusalSentence":
-    "the provider-named sentence: osc-side words it for the reader in this branch (row goes with that change)",
 };
 
 type Call = { key: string; line: number; args: number };
