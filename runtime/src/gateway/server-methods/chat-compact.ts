@@ -20,6 +20,7 @@ import {
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { readSessionProjectId } from "../../projects/pool-read.js";
+import { UNKNOWN_TURN_USE_CONTEXT } from "../../sessions/turn-use-context.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { loadSessionEntry, resolveSessionModelRef } from "../session-utils.js";
 import { resolveSessionStoreAgentId } from "../session-utils.lookup.js";
@@ -104,6 +105,9 @@ async function compactWithSeparateCompactor(params: {
     agentDir,
     personsOwnChat: params.personsOwnChat,
     poolId: activePoolId,
+    // The operator's own ask is attended and inside; any other caller names no turn, so it is judged as an unknown one
+    // (from outside, fail closed; T-1206).
+    ...(params.personsOwnChat ? {} : { turnContext: UNKNOWN_TURN_USE_CONTEXT }),
   });
   if ("skip" in account) {
     log.info(`evt=chat_compact_skipped reason=${account.skip} episode=${params.episodeId}`);

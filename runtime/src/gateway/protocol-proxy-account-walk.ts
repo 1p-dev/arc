@@ -1,5 +1,6 @@
 import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
+import { accountUseRefusal } from "../agents/auth-profiles/account-use-refusal.js";
 import { isProfileModelInCooldown } from "../agents/auth-profiles/model-cooldowns.js";
 import { isVirtualConnectionUnreachable, resolveAuthProfileOrder } from "../agents/auth-profiles/order.js";
 import { selectAuthProfile } from "../agents/auth-profiles/select.js";
@@ -20,6 +21,7 @@ import { isProviderStatedUsageCooldownActive } from "../canon/availability.js";
 import { REASON_POLICY } from "../canon/reason-policy.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelApi } from "../config/types.models.js";
+import type { TurnUseContext } from "../sessions/turn-use-context.js";
 
 /**
  * Which account serves a forwarded model request, one account at a time: the walk every model endpoint that forwards
@@ -85,6 +87,11 @@ export type AccountWalkPreferences = {
   poolId?: string;
   /** Caller authority for `evaluateAvailability` (defaults to `"automatic"`). */
   caller?: AvailabilityCaller;
+  /**
+   * The turn the walk serves (`sessions/turn-use-context.ts`): an account its switches keep from such a turn
+   * (`accountUseRefusal`) is never offered (Use in Arc, T-1206).
+   */
+  turnContext?: Partial<TurnUseContext>;
 };
 
 export function createAccountWalk(
@@ -118,6 +125,10 @@ export function createAccountWalk(
       if (keysOnly && cred?.type !== "api_key") {
         return true;
       }
+      // An account switched off for this kind of turn (unattended, from outside) is never offered (T-1206).
+      if (params.turnContext && accountUseRefusal(store, id, params.turnContext) !== undefined) {
+        return true;
+      }
       // Legacy router-derived accounts (pre-D-1203 `metadata.routerDerivedFrom`) are never walked as
       // plain router connection accounts.
       const meta = (cred as { metadata?: { routerDerivedFrom?: unknown } } | undefined)?.metadata;
@@ -133,6 +144,7 @@ export function createAccountWalk(
         modelRef: { provider: normalizeProviderId(params.provider), model: requestedModelId },
         poolId: normalizedBoundPoolId,
         caller: params.caller ?? "automatic",
+        ...(params.turnContext ? { context: params.turnContext } : {}),
         ...(params.now ? { now: params.now() } : {}),
       },
       { store, agentDir },
@@ -160,6 +172,7 @@ export function createAccountWalk(
             store,
             provider: params.provider,
             routableFor: "chat",
+            ...(params.turnContext ? { turnContext: params.turnContext } : {}),
           }),
         );
         poolDerivedListed = inPoolOrder.filter((id) => routableSet.has(id));
@@ -182,6 +195,7 @@ export function createAccountWalk(
           store,
           provider: params.provider,
           routableFor: "chat",
+          ...(params.turnContext ? { turnContext: params.turnContext } : {}),
         }),
       );
       poolDerivedListed = boundPool.accountOrder.filter((id) => routableSet.has(id));
@@ -213,6 +227,7 @@ export function createAccountWalk(
       store,
       provider: params.provider,
       ...(effectiveListed ? { listed: effectiveListed } : { routableFor: "chat" as const }),
+      ...(params.turnContext ? { turnContext: params.turnContext } : {}),
     });
     if (!order.includes(params.restrictTo)) {
       return;
@@ -423,6 +438,7 @@ export function createAccountWalk(
         allowProviderPlugins: false,
         routableFor: "chat",
         ...(keysOnly ? { apiKeyOnly: true } : {}),
+        ...(params.turnContext ? { turnContext: params.turnContext } : {}),
       });
       // The ladder sends direct, with no account id, so it never hands out a router's key: the walk above already
       // offered every router account through its router, and a router it skipped (unreachable, cooled, not serving)

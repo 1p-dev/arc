@@ -154,6 +154,10 @@ export function createHelperModelChooser(ctx: HelperModelContext, job: HelperJob
       refusedReason = `the account this agent runs on (${found.account.provider}) has terms that don't allow background use, so ${job.label} has no model. Add a routing rule for ${job.label} to choose one`;
       return null;
     }
+    if (!accountAllowsJob(found.account.provider, found.attended, found.account.profileId)) {
+      refusedReason = `the account this agent runs on (${found.account.provider}) has its "Unattended work" switch off, so ${job.label} has no model. Add a routing rule for ${job.label} to choose one`;
+      return null;
+    }
     return { provider: found.account.provider, model: found.account.model };
   };
   return {

@@ -10,6 +10,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveSessionFilePath, resolveSessionFilePathOptions } from "../../config/sessions.js";
 import { logVerbose } from "../../globals.js";
 import { readSessionProjectId } from "../../projects/pool-read.js";
+import { turnUseContext } from "../../sessions/turn-use-context.js";
 import type { CommandHandler } from "./commands-types.js";
 import { stripMentions, stripStructuralPrefixes } from "./mentions.js";
 import { readMessageTurnOrigin } from "./message-turn-origin.js";
@@ -107,10 +108,8 @@ export const handleCompactCommand: CommandHandler = async (params) => {
           ctx: params.ctx,
           sender: params.command,
         });
-        const personsOwnChat = isPersonsOwnChatTurn(
-          turnOrigin,
-          params.ctx.InputProvenance ? { inputProvenance: params.ctx.InputProvenance } : {},
-        );
+        const turnEntry = params.ctx.InputProvenance ? { inputProvenance: params.ctx.InputProvenance } : {};
+        const personsOwnChat = isPersonsOwnChatTurn(turnOrigin, turnEntry);
         const activePoolId = resolveActivePoolForContext({
           sessionPoolId: sessionEntry.poolId,
           sessionPoolAssignedBy: sessionEntry.poolAssignedBy,
@@ -124,6 +123,8 @@ export const handleCompactCommand: CommandHandler = async (params) => {
           agentDir,
           personsOwnChat,
           poolId: activePoolId,
+          // What the turn asking is, for the accounts it may use (T-1206).
+          turnContext: turnUseContext(turnOrigin, turnEntry),
         });
         if ("skip" in account) {
           logVerbose(`Skipping /compact separate compactor: reason=${account.skip} episode=${episodeId}`);

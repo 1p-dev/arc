@@ -19,6 +19,7 @@ import {
 } from "../../agents/harness-permissions/index.js";
 import { createHarnessEventScrub } from "../../agents/tool-result-mask/harness-event-scrub.js";
 import { harnessSecretValues } from "../../agents/tool-result-mask/harness-secrets.js";
+import { withSessionPassOnMark } from "../../agents/tools/policy/inside-session.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { TtsAutoMode } from "../../config/types.tts.js";
 import { logVerbose } from "../../globals.js";
@@ -28,6 +29,7 @@ import { prefixSystemMessage } from "../../infra/system-message.js";
 import { applyMediaUnderstanding } from "../../media-understanding/apply.js";
 import { normalizeAttachmentPath, normalizeAttachments } from "../../media-understanding/attachments.normalize.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { turnUseContext } from "../../sessions/turn-use-context.js";
 import type { TtsSummarySession } from "../../tts/tts-core.js";
 import { maybeApplyTtsToPayload, resolveTtsConfig } from "../../tts/tts.js";
 import { resolveCommandAuthorization } from "../command-auth.js";
@@ -194,6 +196,8 @@ export async function tryDispatchAcpReply(params: {
   onTurnWritten?: () => void;
   recordProcessed: DispatchProcessedRecorder;
   markIdle: (reason: string) => void;
+  /** The turn is a heartbeat's (`GetReplyOptions.isSentry`): the runtime's own, which nobody watches (T-1206). */
+  isHeartbeat?: boolean;
 }): Promise<AcpDispatchAttemptResult | null> {
   const sessionKey = params.sessionKey?.trim();
   if (!sessionKey || params.bypassForCommand) {
@@ -302,6 +306,11 @@ export async function tryDispatchAcpReply(params: {
     // An account whose "Let my agents use it" switch is off takes only a person's own chat (A-1127-11).
     const turnEntry = params.ctx.InputProvenance ? { inputProvenance: params.ctx.InputProvenance } : {};
     const personsOwnChat = isPersonsOwnChatTurn(turnOrigin, turnEntry);
+    // What the turn is for the accounts its harness's pool may use (unattended, from outside; T-1206).
+    const useContext = turnUseContext(withSessionPassOnMark(turnOrigin, sessionKey), {
+      ...turnEntry,
+      ...(params.isHeartbeat ? { trigger: "heartbeat" } : {}),
+    });
     const agentUseRefusal = await harnessAgentUseRefusal({ sessionKey, origin: turnOrigin, ...turnEntry });
     if (agentUseRefusal) {
       throw new Error(agentUseRefusal);
@@ -414,7 +423,7 @@ export async function tryDispatchAcpReply(params: {
               : {}),
           },
           turnOrigin,
-          { personsOwnChat },
+          { personsOwnChat, useContext },
         ),
       );
     } finally {

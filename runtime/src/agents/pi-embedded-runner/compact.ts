@@ -130,6 +130,7 @@ import {
 import { finalizeSystemMessagesForModel } from "../system-message-context.js";
 import { createTestHarnessContextWrapper } from "../test-harness/stream-wrapper.js";
 import { resolveTranscriptPolicy } from "../transcript-policy.js";
+import { readHeldRunTurnUseContext } from "../turn-origin.js";
 import { resolveCompactionRuntimeTarget } from "./compaction-runtime-target.js";
 import { compactWithSafetyTimeout, resolveCompactionTimeoutMs } from "./compaction-safety-timeout.js";
 import { runContextEngineMaintenance } from "./context-engine-maintenance.js";
@@ -1032,6 +1033,9 @@ export async function compactEmbeddedPiSessionDirect(
           : {}),
       agentDir,
       routableFor: "chat",
+      // The run this compaction is part of: its account is chosen for that turn, unattended or from outside
+      // (T-1206). None held (a manual compaction, whose run id is the session's): today's choice.
+      turnContext: readHeldRunTurnUseContext(params.runId),
     });
 
     if (!apiKeyInfo.apiKey) {
