@@ -129,6 +129,9 @@ for (const theme of ["light", "dark"]) {
         fail(tag, "a chat row is not one line, linked, with its full title on hover");
       }
       if (routing.length === 0) fail(tag, "no routing place named");
+      const raw = facts.places.filter((p) => /^(?:1p\.json |harness agent |cron job |routing setting )/u.test(p.text));
+      if (raw.length > 0) fail(tag, `raw names shown: ${raw.map((p) => p.text).join(" | ")}`);
+      if (facts.places.some((p) => p.group && !p.href)) fail(tag, "a named place has no link");
       if (routing.some((p) => /routing setting|harnessPool/u.test(p.text) || !p.href.startsWith("/admin/"))) {
         fail(tag, "a routing place is raw or unlinked");
       }

@@ -10,7 +10,13 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { pickNamedReferences, routingPlaceOf } from "@/components/settings/disconnectReferencePlace";
+import {
+  agentOrJobPlaceOf,
+  pickNamedReferences,
+  referencePlaceOf,
+  routingPlaceOf,
+  settingPlaceOf,
+} from "@/components/settings/disconnectReferencePlace";
 import type { DisconnectReference, ReferencesLeft } from "@/gateway/disconnectReferences";
 
 const LONG = "hey, can you make a picture of a top down laptop on a wooden desk with a coffee cup and a notebook beside it";
@@ -106,6 +112,57 @@ describe("routingPlaceOf", () => {
     expect(routingPlaceOf("routing setting harnessPool:../../x")).toEqual({ label: "routing setting harnessPool:../../x" });
     expect(routingPlaceOf("routing setting harnessPool:a b")).toEqual({ label: "routing setting harnessPool:a b" });
     expect(routingPlaceOf("routing setting kindSeed:chat")).toEqual({ label: "routing setting kindSeed:chat" });
+  });
+});
+
+describe("settingPlaceOf", () => {
+  it("names each 1p.json setting by what it does, linked to Routing & Models' own tab", () => {
+    expect(settingPlaceOf("1p.json agents.defaults.model.primary")).toEqual({ label: "Default chat model", href: "/admin/routing" });
+    expect(settingPlaceOf("1p.json agents.defaults.model.fallbacks")).toEqual({ label: "Default chat model", href: "/admin/routing" });
+    expect(settingPlaceOf("1p.json agents.defaults.imageModel")).toEqual({
+      label: "Vision & PDFs model",
+      href: "/admin/routing/other/vision",
+    });
+    expect(settingPlaceOf("1p.json agents.defaults.imageGenerationModel.primary")).toEqual({
+      label: "Images model",
+      href: "/admin/routing/other/images",
+    });
+    expect(settingPlaceOf("1p.json tools.web.search.provider")).toEqual({
+      label: "Web Search provider",
+      href: "/admin/routing/other/web-search",
+    });
+    expect(settingPlaceOf("1p.json talk.provider")).toEqual({ label: "Voice & Audio setting", href: "/admin/routing/other/voice" });
+    expect(settingPlaceOf("1p.json agents.defaults.memorySearch.model")).toEqual({
+      label: "Embeddings model",
+      href: "/admin/routing/other/embeddings",
+    });
+  });
+
+  it("gives any other path a short name from its own words, never 1p.json", () => {
+    expect(settingPlaceOf("1p.json agents.list[3].model")).toEqual({ label: "An agent's own model" });
+    expect(settingPlaceOf("1p.json agents.defaults.heartbeat.model")).toEqual({ label: "Heartbeat model setting" });
+    expect(settingPlaceOf("1p.json agents.defaults.subagents.model.fallbacks[0]")).toEqual({ label: "Subagents model setting" });
+    expect(settingPlaceOf("1p.json channels.someChannel.provider")).toEqual({ label: "Channels some channel provider setting" });
+    expect(settingPlaceOf("1p.json agents.defaults.models")).toEqual({ label: "A model setting" });
+  });
+});
+
+describe("agentOrJobPlaceOf", () => {
+  it("links a harness agent to its page and a cron job to Scheduled Jobs, without the model list", () => {
+    expect(agentOrJobPlaceOf({ group: "harnessAgents", where: "harness agent robin (codex/gpt-5.5, codex/o4)" })).toEqual({
+      label: "Harness agent robin",
+      href: "/agents/robin",
+    });
+    expect(agentOrJobPlaceOf({ group: "cronJobs", where: "cron job Morning summary (a, b) (codex/gpt-5.5)" })).toEqual({
+      label: "Scheduled job “Morning summary (a, b)”",
+      href: "/cron",
+    });
+    // An id that is not a plain name gets no link.
+    expect(agentOrJobPlaceOf({ group: "harnessAgents", where: "harness agent ../x (codex/m)" })).toEqual({
+      label: "harness agent ../x (codex/m)",
+    });
+    expect(referencePlaceOf({ group: "settings", where: "1p.json agents.defaults.imageModel" }).label).toBe("Vision & PDFs model");
+    expect(referencePlaceOf({ group: "routing", where: "routing setting default" }).label).toBe("Default model order");
   });
 });
 

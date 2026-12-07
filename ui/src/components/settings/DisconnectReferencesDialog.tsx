@@ -13,7 +13,7 @@ import { useChatDeliveryTitle } from "@/components/cron/useChatDeliveryTitle";
 import { NEW_CHAT_TITLE } from "@/components/session-helpers";
 import { referencesCountLines, type ReferencesLeft } from "@/gateway/disconnectReferences";
 import { chatPathForSessionKey } from "@/lib/chat-routes";
-import { pickNamedReferences, routingPlaceOf } from "@/components/settings/disconnectReferencePlace";
+import { pickNamedReferences, referencePlaceOf } from "@/components/settings/disconnectReferencePlace";
 
 /**
  * The most places named one by one, taken across groups; the counts above them always cover every one, and "and N
@@ -107,10 +107,8 @@ export function DisconnectReferencesDialog({
                         ) : (
                           NEW_CHAT_TITLE
                         )
-                      ) : ref.group === "routing" ? (
-                        <PlaceLink {...routingPlaceOf(ref.where)} onNavigate={onCancel} />
                       ) : (
-                        <span title={ref.where}>{ref.where}</span>
+                        <PlaceLink {...referencePlaceOf(ref)} onNavigate={onCancel} />
                       )}
                     </li>
                   ))}

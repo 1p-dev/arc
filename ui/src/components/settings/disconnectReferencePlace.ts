@@ -1,6 +1,6 @@
 import { HARNESS_NAME } from "@/gateway/harnessPool";
 import { DISCONNECT_GROUPS, type DisconnectReference } from "@/gateway/disconnectReferences";
-import { ROUTING_BASE_PATH } from "@/components/settings/routing-tabs";
+import { OTHER_USES_TABS, ROUTING_BASE_PATH, type OtherUsesTab } from "@/components/settings/routing-tabs";
 import { harnessLabel, harnessPath } from "@/pages/admin/harnesses/model";
 
 /**
@@ -32,6 +32,60 @@ export function routingPlaceOf(where: string): ReferencePlace {
     return { label: `${listOrRule[1] === "list" ? "Model list" : "Routing rule"} “${listOrRule[2]}”`, href: RULES_PATH };
   }
   return { label: text };
+}
+
+const otherUse = (key: OtherUsesTab, noun: string): ReferencePlace => {
+  const tab = OTHER_USES_TABS.find((t) => t.key === key);
+  return tab ? { label: `${tab.label} ${noun}`, href: tab.path } : { label: `A ${noun} setting` };
+};
+
+/**
+ * A 1p.json setting (`1p.json <path>`, `runtime/src/agents/providers/retarget/config.ts`) by what it does. The model
+ * kinds use Routing & Models' own tab names and paths (`OTHER_USES_TABS`); the default model is on Chat & Rules. Any
+ * other path reads as a short name built from its own words, never as "1p.json …".
+ */
+export function settingPlaceOf(where: string): ReferencePlace {
+  const path = where.trim().replace(/^1p\.json\s+/u, "");
+  if (/^agents\.defaults\.model(?:[.[]|$)/u.test(path)) return { label: "Default chat model", href: ROUTING_BASE_PATH };
+  if (/^agents\.defaults\.imageGenerationModel(?:[.[]|$)/u.test(path)) return otherUse("images", "model");
+  if (/^agents\.defaults\.imageModel(?:[.[]|$)/u.test(path)) return otherUse("vision", "model");
+  if (/^tools\.web\.search\./u.test(path)) return otherUse("web-search", "provider");
+  if (/^talk\.|(?:^|\.)(?:tts|voice)(?:[.[]|$)/iu.test(path)) return otherUse("voice", "setting");
+  if (/memorySearch|embedding/iu.test(path)) return otherUse("embeddings", "model");
+  if (/^agents\.list\[\d+\]/u.test(path)) return { label: "An agent's own model" };
+  const words = path
+    .split(/[.[\]]+/u)
+    .filter((part) => part && !/^\d+$/u.test(part))
+    .filter((part) => !["agents", "defaults", "list", "primary", "fallbacks", "model", "models", "provider"].includes(part))
+    .map((part) => part.replace(/([a-z0-9])([A-Z])/gu, "$1 $2").toLowerCase());
+  const noun = /provider$/u.test(path) ? "provider" : "model";
+  if (words.length === 0) return { label: `A ${noun} setting` };
+  const name = words.join(" ");
+  return { label: `${name.charAt(0).toUpperCase()}${name.slice(1)} ${noun} setting` };
+}
+
+const AGENT_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/iu;
+
+/**
+ * A harness agent (`harness agent <id> (<models>)`) linked to its page (`/agents/<name>`), and a cron job (`cron job
+ * <name> (<models>)`) linked to Scheduled Jobs (`/cron`): the reference names the job, not its id, so its own page
+ * can't be addressed.
+ */
+export function agentOrJobPlaceOf(ref: Pick<DisconnectReference, "group" | "where">): ReferencePlace {
+  const text = ref.where.trim();
+  if (ref.group === "harnessAgents") {
+    const id = /^harness agent (\S+)/u.exec(text)?.[1];
+    return id && AGENT_ID.test(id) ? { label: `Harness agent ${id}`, href: `/agents/${id}` } : { label: text };
+  }
+  const name = /^cron job (.+?)(?: \([^()]*\))?$/u.exec(text)?.[1];
+  return name ? { label: `Scheduled job “${name}”`, href: "/cron" } : { label: text };
+}
+
+/** Any non-chat place in plain words, linked where its page is known. */
+export function referencePlaceOf(ref: Pick<DisconnectReference, "group" | "where">): ReferencePlace {
+  if (ref.group === "routing") return routingPlaceOf(ref.where);
+  if (ref.group === "settings") return settingPlaceOf(ref.where);
+  return agentOrJobPlaceOf(ref);
 }
 
 /**
