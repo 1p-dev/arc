@@ -110,7 +110,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  await Promise.allSettled([...inFlightTurns]);
+  await Promise.allSettled(inFlightTurns);
   globalThis.fetch = originalFetch;
   warnSpy?.mockRestore();
   warnSpy = undefined;
