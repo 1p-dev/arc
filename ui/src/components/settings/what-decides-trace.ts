@@ -248,7 +248,9 @@ function formatNotUsedInArcSkipReason(
       })
     : undefined;
   const label = account ? sanitizeTraceText(account) : formatModelLabel(ref, models);
-  return `skipped: ${label} is not used in Arc`;
+  // The same words as the not_used_in_arc reason, so the skip line and the dropped label never drift apart.
+  const reason = DROPPED_REASONS.not_used_in_arc.text;
+  return `skipped: ${label}: ${reason.charAt(0).toLowerCase()}${reason.slice(1)}`;
 }
 
 export function buildWhatDecidesTrace(params: {

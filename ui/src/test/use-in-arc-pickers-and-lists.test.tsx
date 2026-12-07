@@ -188,7 +188,7 @@ describe("Use in Arc across pickers, routing, lists, pools, tiles, and harnesses
     });
 
     expect(trace.skipped).toHaveLength(1);
-    expect(trace.skipped[0].reason).toBe("skipped: D1 · via CLIProxyAPI is not used in Arc");
+    expect(trace.skipped[0].reason).toBe("skipped: D1 · via CLIProxyAPI: not used in Arc (switched off in its account window)");
   });
 
   it("drops not-used-in-arc rows from Other Uses lists and reports not-used-in-arc on header tiles and harnesses", () => {
