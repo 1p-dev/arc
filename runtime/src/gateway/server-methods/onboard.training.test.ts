@@ -6,7 +6,8 @@ import { withCatalogueAccounts } from "./onboard.js";
 /**
  * "Trains on your data" on each Accounts row (Use in Arc plan 02, "Training is chosen by account kind"): the row's
  * `training` is its catalogue file's `account.training` entry for the account's kind, with the file's
- * `termsCheckedAt`. Each pair is on the same provider, so only the kind picks the entry.
+ * `termsCheckedAt`. Each pair is on the same provider, so only the kind picks the entry. Included accounts and sign-ins
+ * held on a computer are covered too (Mai, 7 Dec 2026 06:53).
  */
 
 const SUBSCRIPTION = {
@@ -29,6 +30,18 @@ const CATALOGUE: Record<string, ProviderAccount> = {
   openai: { termsCheckedAt: "2026-11", training: { apiKey: { ...API_KEY } } } as ProviderAccount,
   // A file with no training facts at all.
   plainvendor: { termsNote: "Some terms." } as ProviderAccount,
+  // As the real file: a subscription entry only (the PC's agy sign-in).
+  "google-antigravity": {
+    termsCheckedAt: "2026-12",
+    training: { subscription: { ...SUBSCRIPTION, steps: [...SUBSCRIPTION.steps] } },
+  } as ProviderAccount,
+  // An included provider given both entries, so only the credential picks one.
+  "player-one-voice": {
+    termsCheckedAt: "2026-12",
+    training: { subscription: { ...SUBSCRIPTION, steps: [...SUBSCRIPTION.steps] }, apiKey: { ...API_KEY } },
+  } as ProviderAccount,
+  // As the real file: an included plan provider with no training facts.
+  "player-one-provider": { termsNote: "Included with your plan." } as ProviderAccount,
 };
 
 vi.mock("../../catalog/curated-models.js", async (importOriginal) => ({
@@ -110,20 +123,39 @@ describe("onboard.status training, chosen by account kind", () => {
       row("openai:sub", "openai", "oauth", "subscription"),
       row("plainvendor:default", "plainvendor", "api_key", "api"),
       row("nofile:default", "nofile", "api_key", "api"),
-      // An included account has no entry of its own.
-      row("anthropic:included", "anthropic", "api_key", "included"),
+      // A Player One plan account: included, and its file has no training facts.
+      row("player-one-provider:default", "player-one-provider", "api_key", "included"),
+      // A sign-in held on a computer whose file has no subscription entry.
+      row("openai:machine:laptop", "openai", "machine", undefined),
     ]);
     expect(training).toEqual({
       "openai-codex:key": undefined,
       "openai:sub": undefined,
       "plainvendor:default": undefined,
       "nofile:default": undefined,
-      "anthropic:included": undefined,
+      "player-one-provider:default": undefined,
+      "openai:machine:laptop": undefined,
     });
   });
 
-  it("skips a sign-in held on a computer", () => {
-    const training = trainingOf([row("anthropic:machine:laptop", "anthropic", "machine", "subscription")]);
-    expect(training["anthropic:machine:laptop"]).toBeUndefined();
+  it("an included account reads the entry for its credential: a key apiKey, a sign-in subscription", () => {
+    const training = trainingOf([
+      // An included voice account (a platform key).
+      row("player-one-voice:platform", "player-one-voice", "api_key", "included"),
+      row("player-one-voice:signin", "player-one-voice", "oauth", "included"),
+    ]);
+    expect(training["player-one-voice:platform"]).toEqual(API_KEY_WIRE("2026-12"));
+    expect(training["player-one-voice:signin"]).toEqual(SUBSCRIPTION_WIRE("2026-12"));
+  });
+
+  it("a sign-in held on a computer reads its provider's subscription entry, whatever kind the row carries", () => {
+    // An Antigravity sign-in on a computer, by its id shape.
+    const id = "google-antigravity:5aee3d7f336bdf22a49b0f149ea0a545d36c4f32a593b7f0e7f94149dad729bf";
+    const training = trainingOf([
+      row(id, "google-antigravity", "machine", undefined),
+      row("google-antigravity:other-pc", "google-antigravity", "machine", "api"),
+    ]);
+    expect(training[id]).toEqual(SUBSCRIPTION_WIRE("2026-12"));
+    expect(training["google-antigravity:other-pc"]).toEqual(SUBSCRIPTION_WIRE("2026-12"));
   });
 });
