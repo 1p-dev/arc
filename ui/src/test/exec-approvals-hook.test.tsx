@@ -267,6 +267,35 @@ describe("useExecApprovals: the quiet two minutes and the 30-minute window", () 
     expect(result.current.overdue.map((entry) => entry.id)).toEqual(["approval-new"]);
   });
 
+  it("takes up a take-on card at once, since it holds its turn, while an ordinary card still waits", async () => {
+    vi.useFakeTimers();
+    const { eventHandlers, wrapper } = harness();
+    const { result } = renderHook(() => useExecApprovals(), { wrapper });
+    await act(async () => {});
+
+    const takeOn = approval("approval-take-on", 5 * 60 * 1000);
+    act(() => {
+      eventHandlers.get("exec.approval.requested")?.({
+        ...takeOn,
+        request: { ...takeOn.request, openCommand: true },
+      });
+      eventHandlers.get("exec.approval.requested")?.(approval("approval-command", WINDOW_MS));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    expect(result.current.approvals).toHaveLength(2);
+    expect(result.current.overdue.map((entry) => entry.id)).toEqual(["approval-take-on"]);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(APPROVAL_QUIET_MS);
+    });
+    expect([...result.current.overdue.map((entry) => entry.id)].sort()).toEqual([
+      "approval-command",
+      "approval-take-on",
+    ]);
+  });
+
   it("takes up at once a card that has already waited, as a reload finds it", async () => {
     const { wrapper } = harness([
       {

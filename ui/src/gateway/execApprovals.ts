@@ -323,9 +323,14 @@ export function useExecApprovals() {
     [records, nowMs, isExpired],
   );
   // Still answerable and past the quiet window: what the bell, the sound and
-  // the notifications panel show. Younger cards are in their chat only.
+  // the notifications panel show. Younger cards are in their chat only, except
+  // a take-on card (`openCommand`): it holds the turn that raised it, so the
+  // bell shows it at once (T-1207, the Arc lead, 7 Dec 2026 14:24).
   const overdue = useMemo(
-    () => approvals.filter((record) => nowMs - record.createdAtMs >= APPROVAL_QUIET_MS),
+    () =>
+      approvals.filter(
+        (record) => record.request.openCommand === true || nowMs - record.createdAtMs >= APPROVAL_QUIET_MS,
+      ),
     [approvals, nowMs],
   );
 
