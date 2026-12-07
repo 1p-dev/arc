@@ -14,7 +14,11 @@
  */
 
 import { getProvider } from "../agents/providers/store.js";
-import { ensureOperatorHostApp, type OperatorHostAppDeclined, removeOperatorHostApp } from "../agents/tools/host-site.js";
+import {
+  ensureOperatorHostApp,
+  type OperatorHostAppDeclined,
+  removeOperatorHostApp,
+} from "../agents/tools/host-site.js";
 import { executeConnectRouterAsOperator } from "../agents/tools/providers-connect-router.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type {
@@ -65,7 +69,7 @@ function hostAppResult<T extends object, Code extends string>(
   if (isDeclined<Code>(outcome)) {
     return { ok: false, code: outcome.declined, message: outcome.message };
   }
-  return { ...(outcome as T), ok: true };
+  return { ...outcome, ok: true };
 }
 
 /**

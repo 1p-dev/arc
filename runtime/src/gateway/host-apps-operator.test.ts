@@ -8,7 +8,10 @@ import type { PlayerOneConfig } from "../config/config.js";
 
 const calls = vi.hoisted(() => ({ list: [] as string[] }));
 // host-site's registry answers in its own terms; a test sets what it answers next (default: done).
-const hostSite = vi.hoisted(() => ({ ensure: undefined as object | undefined, remove: undefined as object | undefined }));
+const hostSite = vi.hoisted(() => ({
+  ensure: undefined as object | undefined,
+  remove: undefined as object | undefined,
+}));
 
 vi.mock("../agents/tools/host-site.js", () => ({
   ensureOperatorHostApp: async (pluginId: string, spec: { id: string }) => {
@@ -214,7 +217,12 @@ describe("ensureHostApp and removeHostApp results", () => {
   // message }` is built in the bridge: the codes and shapes the extension depends on are the interface's.
   it("passes a done answer on as ok, and a declined one as its code and message", async () => {
     const { operator } = apis();
-    expect(await sdk.ensureHostApp(operator, SPEC)).toEqual({ ok: true, id: "cliproxyapi", created: true, changed: false });
+    expect(await sdk.ensureHostApp(operator, SPEC)).toEqual({
+      ok: true,
+      id: "cliproxyapi",
+      created: true,
+      changed: false,
+    });
     expect(await sdk.removeHostApp(operator, "cliproxyapi")).toEqual({ ok: true, removed: true });
 
     hostSite.ensure = { declined: "id_taken", message: "taken" };
