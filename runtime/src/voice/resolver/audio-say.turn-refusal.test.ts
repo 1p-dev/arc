@@ -68,7 +68,12 @@ describe("audio_say refused for the turn", () => {
   it("keeps not connected for a voice that is not connected", () => {
     const route = resolveAudioSay(
       { agentId: "main", request: {} },
-      deps((provider) => ({ provider, connected: false, reason: "not-connected", message: `${provider} is not connected` })),
+      deps((provider) => ({
+        provider,
+        connected: false,
+        reason: "not-connected",
+        message: `${provider} is not connected`,
+      })),
     );
     expect(route).toMatchObject({ refusal: { code: "provider_not_connected" } });
     expect(audioSayConnectionRefusalCode("not-connected")).toBe("provider_not_connected");
