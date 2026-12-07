@@ -14,7 +14,15 @@ import { createSessionInputQueueStore } from "./store.js";
 vi.mock("../../gateway/session-utils.js", () => ({
   loadSessionEntry: (sessionKey: string) => ({
     cfg: { agents: { list: [{ id: "main", default: true }, { id: "arc-manager" }] } },
-    entry: { sessionId: `session-${sessionKey}`, spawnedBy: "agent:main:main" },
+    // The row has a channel route, as a lead that answered a contact last does: the note's turn must not use it.
+    entry: {
+      sessionId: `session-${sessionKey}`,
+      spawnedBy: "agent:main:main",
+      lastChannel: "telegram",
+      lastTo: "555",
+      lastAccountId: "default",
+      deliveryContext: { channel: "telegram", to: "555", accountId: "default" },
+    },
     canonicalKey: sessionKey,
     storePath: "missing-sessions.db",
   }),
@@ -85,5 +93,6 @@ describe("a take-on card's note", () => {
     expect(params.deliver).toBe(false);
     expect(params.channel).toBeUndefined();
     expect(params.to).toBeUndefined();
+    expect((params as Record<string, unknown>).accountId).toBeUndefined();
   });
 });

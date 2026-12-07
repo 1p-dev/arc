@@ -65,7 +65,7 @@ function rig(options: { outside?: () => boolean; keepFails?: boolean } = {}) {
     answers.get(id)?.(yes);
     await vi.waitFor(() => expect(woken.length + recorded.length).toBeGreaterThan(0));
   };
-  return { deps, asked, steps, woken, recorded, answer };
+  return { deps, asked, steps, woken, recorded, answer, answers };
 }
 
 const said = (event: "completed" | "denied" | "expired", text: string): TakeOnCardAnswerNote => ({ event, text });
@@ -230,6 +230,36 @@ describe("a take-on card that does not hold the turn", () => {
     await r.answer(raised.approvalId, true);
     expect(r.woken).toEqual([]);
     expect(r.recorded).toHaveLength(1);
+  });
+
+  it("stamps the note with the asking turn's origin and jobs, caught at the ask, never the operator's from the yes", async () => {
+    const inputs: Array<Record<string, unknown>> = [];
+    const r = rig();
+    const deps: TakeOnCardPendingDeps = {
+      ...r.deps,
+      deliverNote: async (params) => {
+        inputs.push(params.input as unknown as Record<string, unknown>);
+      },
+    };
+    // A lead working a contact's ticket, in a turn a scheduled job started.
+    const ticketTurn = {
+      sessionKey: "agent:arc-manager:subagent:a2a-lead",
+      agentId: "arc-manager",
+      origin: { origin: "direct" as const, passedOn: true, scheduledJobs: ["job-1"] },
+    };
+    const raised = await raiseTakeOnCardPending(
+      { line: "Change the browser?", turn: ticketTurn },
+      async () => said("completed", "Send the same call again."),
+      deps,
+    );
+    if (!raised.ok) {
+      throw new Error("not raised");
+    }
+    // The operator answers; another turn may have landed in that chat meanwhile.
+    r.answers.get(raised.approvalId)?.(true);
+    await vi.waitFor(() => expect(inputs).toHaveLength(1));
+    expect(inputs[0]).toMatchObject({ kind: "system", origin: "direct", scheduledJobs: ["job-1"] });
+    expect(inputs[0]?.origin).not.toBe("operator");
   });
 
   it("raises nothing for a turn with no session", async () => {
