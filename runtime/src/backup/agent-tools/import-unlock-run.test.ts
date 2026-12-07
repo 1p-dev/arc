@@ -298,11 +298,17 @@ describe("the import tools' unlock argument", () => {
   const ctx = { agentId: "main", sessionKey: "agent:main:main", platformVersion: "test" };
 
   it("refuses a malformed unlock before anything runs, without repeating the code", async () => {
-    for (const unlock of [{ code: PASSPHRASE, vaultRef: "vault:{x}" }, { code: PASSPHRASE, other: 1 }, { code: 5 }]) {
+    const cases: Array<[unknown, RegExp]> = [
+      [{ code: PASSPHRASE, vaultRef: "vault:{x}" }, /exactly one of vaultRef/],
+      [{ code: PASSPHRASE, other: 1 }, /exactly one of vaultRef/],
+      [{ code: 5 }, /code must be the backup's unlock code/],
+      [{ vaultRef: PASSPHRASE }, /vaultRef must be a Vault item's reference/],
+    ];
+    for (const [unlock, refusal] of cases) {
       for (const tool of [createImportUnlockTool(ctx), createImportArchiveTool(ctx)]) {
         const result = await tool.execute("call", { importId: "import1", workspaceId: "w", paths: ["p"], unlock });
         const text = JSON.stringify(result);
-        expect(text, tool.name).toMatch(/exactly one of vaultRef/);
+        expect(text, tool.name).toMatch(refusal);
         expect(text, tool.name).not.toContain(PASSPHRASE);
       }
     }
