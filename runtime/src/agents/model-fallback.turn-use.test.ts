@@ -97,7 +97,9 @@ describe("runWithModelFallback for a turn its accounts are switched off for", ()
     const skipped = result.attempts.find(
       (attempt) => attempt.provider === PRIMARY.provider && attempt.model === PRIMARY.model,
     );
-    expect(skipped?.error).toContain("switched off for this kind of turn");
+    // The switch that refuses it, by name, and a refusal by choice rather than a credentials fault (T-1207).
+    expect(skipped?.error).toContain("is not used for unattended work");
+    expect(skipped).toMatchObject({ reason: "no_usable_account", code: "not_for_unattended" });
   });
 
   // #1020's all-off skip meets this one: an account off in Arc says so first, on an unattended turn too, never "off for
