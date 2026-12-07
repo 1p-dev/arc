@@ -190,10 +190,20 @@ describe("transcription on the provider's connection, with the real seam", () =>
     } as unknown as PlayerOneConfig;
     const { provider, seen } = capturingOpenAi();
 
-    const result = await transcribe(provider, pinnedConfig);
+    // The operator's own turn: the reason names the pinned account and where to check it.
+    const result = await runInTurnUseScope({ outside: false, unattended: false }, () =>
+      transcribe(provider, pinnedConfig),
+    );
 
     expect(seen).toHaveLength(0);
     expect(result.decision.attachments[0]?.attempts[0]?.reason).toMatch(/openai:pinned this entry names cannot serve/);
+
+    // An outsider's turn is told the reason only: never the account id (it can hold an email) (T-1207 Done Gate).
+    const outsiders = await runInTurnUseScope({ outside: true, unattended: false }, () =>
+      transcribe(provider, pinnedConfig),
+    );
+    const reason = outsiders.decision.attachments[0]?.attempts[0]?.reason ?? "";
+    expect(reason).not.toMatch(/openai:pinned|Admin|Accounts page/);
   });
 
   describe("an outsider's turn (T-1207)", () => {

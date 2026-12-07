@@ -1111,6 +1111,8 @@ function resolveCooldownDecision(params: {
   probeThrottleKey: string;
   authStore: ReturnType<typeof ensureAuthProfileStore>;
   profileIds: string[];
+  /** The walk's turn: the account sentences are the operator's only (T-1207). */
+  turnContext?: TurnUseContext;
 }): CooldownDecision {
   // The provider's own floor, ahead of every other consideration that could
   // authorise a live request while all accounts are cooled.
@@ -1142,6 +1144,7 @@ function resolveCooldownDecision(params: {
       providerLabel: providerDisplayName(params.candidate.provider),
       modelId: params.candidate.model,
       now: params.now,
+      turn: params.turnContext,
     });
     const usageDetail = unavailable.message;
     const floorPhrase =
@@ -1244,6 +1247,7 @@ function resolveCooldownDecision(params: {
       providerLabel: providerDisplayName(params.candidate.provider),
       modelId: params.candidate.model,
       now: params.now,
+      turn: params.turnContext,
     });
     const usageDetail = unavailable.message;
     return {
@@ -1819,6 +1823,7 @@ export async function runWithModelFallback<T>(params: {
           probeThrottleKey,
           authStore,
           profileIds,
+          ...(params.turnContext ? { turnContext: params.turnContext } : {}),
         });
 
         if (decision.type === "skip") {

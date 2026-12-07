@@ -39,6 +39,7 @@ import {
 import { billingWords } from "./routing-row-words.js";
 import { getResolvedSessionEffort } from "./session-effort.js";
 import { readWhoamiServedBy } from "./whoami-served-by.js";
+import { currentTurnUseScope, effectiveTurnUseContext } from "../turn-use-scope.js";
 
 const NOOP_LOG = { info: () => {}, warn: () => {}, error: () => {} };
 
@@ -138,7 +139,11 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
           sessionKey ? loadSessionMeta(sessionKey).catch(() => undefined) : Promise.resolve(undefined),
         ]);
         // Started beside the provider read: a bounded transcript tail plus an in-memory lookup, never throws.
-        const sandboxed = ctx?.sandboxed === true || registrationCtx?.sandboxed === true;
+        // An outsider's turn (or an unknown one, judged outside) reads no account of the operator's either (T-1207 Done
+        // Gate): no email, router label or ref, no custom name and no profile id, as a sandboxed session reads none.
+        // A bare call with no run around it (a test, the operator's own HTTP call) keeps today's answer.
+        const outsideTurn = currentTurnUseScope() !== undefined && effectiveTurnUseContext(undefined).outside;
+        const sandboxed = ctx?.sandboxed === true || registrationCtx?.sandboxed === true || outsideTurn;
         const servedByRead = readWhoamiServedBy({ sessionKey, meta, sandboxed });
         const status = await loadProviderStatus();
         const servedBy = await servedByRead;
@@ -355,14 +360,14 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
           // unambiguous: the profile id (e.g. "anthropic:default"), its label, and
           // how it was resolved ("session" = this session's account, "last-served"
           // = the provider's last successful account, "first-match" = a guess).
-          accountId: match?.id ?? null,
+          accountId: outsideTurn ? null : (match?.id ?? null),
           // The account's name the one way every surface says it: the operator's name, else the email, else the provider's.
           accountLabel: match
-            ? match.routerAccount && !match.customName
+            ? match.routerAccount && (outsideTurn || !match.customName)
               ? // An account derived from one behind a router (cliproxy:a1) is named as the router names it.
                 `${(sandboxed ? undefined : match.routerAccount.label) ?? `${providerConsumerLabel(match.provider)} ${match.routerAccount.prefix}`} (via ${providerConsumerLabel(match.provider)})`
               : accountDisplayName({
-                  accountName: match.customName,
+                  accountName: outsideTurn ? undefined : match.customName,
                   email: account?.email,
                   providerName: providerConsumerLabel(match.provider),
                 })

@@ -10,6 +10,7 @@ import {
   registerVirtualAccountAdapter,
 } from "../providers/virtual-account-adapter.js";
 import type { AuthProfileStore, VirtualAccountCredential } from "./types.js";
+import { runInTurnUseScope } from "../turn-use-scope.js";
 import { describeUnavailableAccounts } from "./unavailable-accounts.js";
 
 // 2023-11-14 22:13:20 UTC. Every reader below is given this clock, so the fixture cannot expire.
@@ -104,6 +105,34 @@ describe("describeUnavailableAccounts", () => {
     expect(result.keyRejectedRouters).toEqual(["CLIProxyAPI"]);
     // No ids reach the person, and the limited account is not "All" of them.
     expect(result.message).not.toMatch(/anthropic:|\ba[357]\b|All /);
+  });
+
+  // T-1207 Done Gate: these sentences name the operator's accounts, routers and Admin → Accounts, so an outsider's turn
+  // gets none of them (the caller keeps its generic copy); the operator's own turn keeps every word.
+  it("gives an outsider's turn no sentence and no router, passed or held by the run; the operator's turn keeps them", async () => {
+    health = {
+      healthy: false,
+      reason: "connection_unreachable",
+      until: NOW + 20_000,
+      detail: "router_client_key_rejected",
+      clientKeyRejected: { status: 401 },
+    };
+    const ask = (turn?: { outside: boolean; unattended: boolean }) =>
+      describeUnavailableAccounts({
+        store: outageStore(),
+        profileIds: ALL,
+        providerLabel: "Claude",
+        modelId: "claude-opus-5-5",
+        now: NOW,
+        ...(turn ? { turn } : {}),
+      });
+    expect(ask({ outside: true, unattended: false })).toEqual({ message: null, keyRejectedRouters: [] });
+    await runInTurnUseScope({ outside: true, unattended: false }, async () => {
+      expect(ask()).toEqual({ message: null, keyRejectedRouters: [] });
+    });
+    const operators = ask({ outside: false, unattended: false });
+    expect(operators.message).toMatch(/Your Claude account \(Work\)/);
+    expect(operators.keyRejectedRouters).toEqual(["CLIProxyAPI"]);
   });
 
   it("says the router could not be reached, and when Arc tries again, when it did not answer at all", () => {

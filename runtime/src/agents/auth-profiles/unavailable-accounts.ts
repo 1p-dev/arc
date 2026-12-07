@@ -18,6 +18,7 @@
 
 import { getVirtualAccountAdapter } from "../providers/virtual-account-adapter.js";
 import { readStoredAccounts } from "./accounts.js";
+import { type TurnContextInput, currentTurnUseScope, effectiveTurnUseContext } from "../turn-use-scope.js";
 import { getActiveModelCooldown } from "./model-cooldowns.js";
 import type { AuthProfileStore } from "./types.js";
 import {
@@ -128,7 +129,19 @@ export function describeUnavailableAccounts(params: {
   /** The model asked for, so a per-model cooldown counts as cooling. */
   modelId?: string;
   now?: number;
+  /**
+   * The turn the sentences answer (T-1207 Done Gate), joined with the run's scope: they name the operator's accounts
+   * (labels, emails), routers and Admin → Accounts, so an outsider's turn (or an unknown one) gets none of them and the
+   * caller keeps its generic copy.
+   */
+  turn?: TurnContextInput;
 }): UnavailableAccounts {
+  // Every production caller names its turn (the fallback walk, the run); a bare call with no run around it (a test, a
+  // status read) keeps the operator's words rather than being judged an unknown turn.
+  const judged = params.turn !== undefined || currentTurnUseScope() !== undefined;
+  if (judged && effectiveTurnUseContext(params.turn).outside) {
+    return { message: null, keyRejectedRouters: [] };
+  }
   const { store, profileIds, providerLabel } = params;
   const now = params.now ?? Date.now();
   const cooldowns = listActiveUsageCooldowns(store, profileIds, now);

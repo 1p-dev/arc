@@ -1157,6 +1157,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   profileIds: candidateIds,
                   providerLabel: providerDisplayName(provider),
                   modelId,
+                  turn: turnContext,
                 }).message;
                 if (!usageMessage) {
                   return generic;
