@@ -253,9 +253,21 @@ describe.each(CASES)("$name with no Use in Arc setting, in a store no upgrade to
   });
 
   it("4. is metered: its usage read is made", async () => {
-    replaceRuntimeAuthProfileStoreSnapshots([{ store: rawStore(c) }]);
+    // The meters read the store through the same reader the chat does (`ensureAuthProfileStore`), mocked here.
+    const store = rawStore(c);
+    vi.mocked(ensureAuthProfileStore).mockReturnValue(store);
+    replaceRuntimeAuthProfileStoreSnapshots([{ store }]);
     const auths = await resolveProviderAuths({ providers: [c.provider as never], config: {} });
     const read = auths.map((auth) => auth.profileId);
+    for (const id of [c.account, c.sibling]) {
+      const auth = auths.find((entry) => entry.profileId === id);
+      const skip = (auth as { readSkip?: string } | undefined)?.readSkip;
+      const path = auth ? (auth.virtualAccount ? "router-management" : (auth.credentialType ?? "plugin")) : "none";
+      const held = auth?.token ? "present" : "none"; // secret-scan-ok: whether a credential was found, never its value
+      process.stdout.write(
+        `METER account=${id} attempted=${Boolean(auth && !skip)} path=${path} credential=${held} skip=${skip ?? "none"}\n`,
+      );
+    }
     if (c.account.includes(":via:") || store0(c).profiles[c.account]?.type === "oauth") {
       expect(read).toEqual(expect.arrayContaining([c.account, c.sibling]));
     } else {
