@@ -147,11 +147,9 @@ describe("resolveGatewayStartupPluginIds with an operator extension", () => {
     expect(ids).not.toContain("custom-sidecar");
     expect(ids).not.toContain("diagnostics-otel");
     // With no allow list, the ordinary non-bundled sidecars load as before and the bundled one stays lazy.
-    expect(resolveGatewayStartupPluginIds({ config: {} as PlayerOneConfig, workspaceDir: "/tmp", env: process.env })).toEqual([
-      "player-one-cloud",
-      "custom-sidecar",
-      "allowed-sidecar",
-    ]);
+    expect(
+      resolveGatewayStartupPluginIds({ config: {} as PlayerOneConfig, workspaceDir: "/tmp", env: process.env }),
+    ).toEqual(["player-one-cloud", "custom-sidecar", "allowed-sidecar"]);
   });
 });
 
