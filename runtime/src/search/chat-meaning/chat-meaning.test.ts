@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { currentTurnUseScope, runInTurnUseScope } from "../../agents/turn-use-scope.js";
 import type { EmbeddingBinding } from "../../embeddings/binding.js";
 import type { KindEmbedder, KindEmbedderResult } from "../../embeddings/kind-embedder.js";
 import { embeddingModelKey } from "../../embeddings/model-key.js";
@@ -378,6 +379,34 @@ describe("the query's vector", () => {
     resetChatMeaningQueryCacheForTests();
     w.down.add("openai/text-embedding-3-small");
     expect(await chatMeaningQueryVector("trip", deps)).toEqual({ ok: false, why: "cannot-serve" });
+  });
+
+  it("never reuses one turn's opened embedder for another turn (T-1207)", async () => {
+    const { deps } = world();
+    await setChatMeaning(true, deps);
+    // The connection opens for the operator's own turn, and is refused for an outsider's (Other people's use off).
+    const opens: Array<{ outside: boolean }> = [];
+    const turnAware: ChatMeaningDeps = {
+      ...deps,
+      open: async (binding) => {
+        const turn = currentTurnUseScope();
+        opens.push({ outside: turn?.outside === true });
+        return turn?.outside === true
+          ? { ok: false, reason: "OpenAI (API) is not used for other people's work." }
+          : await deps.open(binding);
+      },
+    };
+    const inside = { unattended: false, outside: false };
+    const outside = { unattended: false, outside: true };
+    expect(await runInTurnUseScope(inside, () => chatMeaningQueryVector("trip", turnAware))).toMatchObject({ ok: true });
+    // Within the reuse window: the outsider's search opens for its own turn, and is refused.
+    expect(await runInTurnUseScope(outside, () => chatMeaningQueryVector("trip", turnAware))).toEqual({
+      ok: false,
+      why: "cannot-serve",
+    });
+    expect(opens).toEqual([{ outside: false }, { outside: true }]);
+    // And the operator's next search does not take the outsider's refusal either.
+    expect(await runInTurnUseScope(inside, () => chatMeaningQueryVector("trip", turnAware))).toMatchObject({ ok: true });
   });
 });
 
