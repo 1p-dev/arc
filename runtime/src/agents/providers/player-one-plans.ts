@@ -96,9 +96,6 @@ export function playerOnePlanIntegration(provider: string): string {
   return `provider:${provider}`;
 }
 
-/** Where every plan account lived before Player One Trial had its own provider. */
-const LEGACY_TRIAL_PREFIX = playerOnePlanProfilePrefix(PLAYER_ONE_PLAN_MARKER_PROVIDER_ID);
-
 /** Both plan account ids a plan may have (trial or paid): a tier change moves it between them. */
 function planProfileIdsOf(planId: string): string[] {
   return [playerOnePlanProfileId(planId, "free-trial"), playerOnePlanProfileId(planId, "paid")];
@@ -860,12 +857,10 @@ async function checkOnce(
   if (answer.status === "ok" && input.usePlanId) {
     clearRemovedPlayerOnePlan(input.usePlanId, overrides);
   }
-  // A trial plan account still under Player One Provider (an install the boot's move has not reached yet) moves first,
-  // whole, so this check finds it where it now belongs (review of #T-1207 steps 1-3, P2).
-  const legacy = d.loadAuthProfileStore({ mode: "canonical-no-external-sync" });
-  if (Object.keys(legacy.profiles).some((profileId) => profileId.startsWith(LEGACY_TRIAL_PREFIX))) {
-    await d.moveLegacyTrialAccounts();
-  }
+  // A trial plan account still under Player One Provider (an install the boot's move has not reached yet), or one a
+  // cut-short move left marked, is moved or finished first, whole, so this check finds it where it now belongs and
+  // never rewrites a marked credential over the mark (review of T-1207 steps 1-3, P2). Idle, the move writes nothing.
+  await d.moveLegacyTrialAccounts();
   const previous = readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_MARKER_PROVIDER_ID));
   const removedAtStart = new Set(previous?.removedPlanIds ?? []);
   const removedPlanIds = new Set(removedAtStart);

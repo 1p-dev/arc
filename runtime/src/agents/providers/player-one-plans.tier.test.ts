@@ -158,17 +158,16 @@ describe("plans sorted by tier", () => {
     );
   });
 
-  it("moves legacy trial accounts first, before it reads the accounts, and only when there are any", async () => {
+  it("runs the move (or finishes a cut-short one) before it reads the accounts, on every check", async () => {
+    let movedBeforeRead = false;
+    deps.moveLegacyTrialAccounts = async () => {
+      moves += 1;
+      movedBeforeRead = vi.mocked(deps.upsertAuthProfileWithLock!).mock.calls.length === 0;
+    };
     answer = async () => ({ status: "ok", plans: [plan("trial", "free-trial")] });
     await runPlayerOnePlanCheck({ trigger: "request" }, deps);
-    expect(moves).toBe(0);
-    authStore.profiles["player-one-provider:plan-old"] = {
-      type: "api_key",
-      provider: "player-one-provider",
-      keyRef: { source: "vault", provider: "player-one", id: "x" },
-    } as never;
-    await runPlayerOnePlanCheck({ trigger: "request" }, deps);
     expect(moves).toBe(1);
+    expect(movedBeforeRead).toBe(true);
   });
 
   it("keys the hidden model on the trial alone", () => {

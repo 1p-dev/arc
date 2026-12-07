@@ -284,7 +284,21 @@ describe("a move", () => {
       // Never usable by neither: the provider the account now sits under may use its key.
       const account = h.store.profiles["player-one-trial:plan-free-trial"] ? "player-one-trial" : "player-one-provider";
       expect(h.vault.users("item-free-trial")).toContain(`provider:${account}`);
+      const before = { rewrites: h.rewrites.length, pools: h.pools.length, redirects: h.redirects.length };
       await runPlayerOneTrialMove(h.deps());
+      // The replay does phase 2 whole: the same routing rewrite, pools and redirects an uncut run does.
+      const replay = {
+        rewrites: h.rewrites.slice(before.rewrites),
+        pools: h.pools.slice(before.pools),
+        redirects: h.redirects.slice(before.redirects),
+      };
+      expect(replay.pools).toEqual(whole.pools);
+      expect(replay.redirects).toEqual(whole.redirects);
+      expect(replay.rewrites).toHaveLength(whole.rewrites.length);
+      expect(replay.rewrites[0]?.rowKey("player-one-provider/player-one-ai")).toBe("player-one-trial/player-one-ai");
+      expect(replay.rewrites[0]?.chain(["anthropic/x@player-one-provider:plan-free-trial"])).toEqual([
+        "anthropic/x@player-one-trial:plan-free-trial",
+      ]);
       expect(h.store).toEqual(whole.store);
       expect(h.vault.users("item-free-trial")).toEqual(whole.vault.users("item-free-trial"));
       expect(h.store.profiles["player-one-trial:plan-free-trial"]?.metadata).not.toHaveProperty(
@@ -292,6 +306,23 @@ describe("a move", () => {
       );
     });
   }
+
+  it("finishes a move a cut-short run left marked, as a plan check's call does: phase 2 runs and the move clears the mark", async () => {
+    const h = harness();
+    await expect(runPlayerOneTrialMove(h.deps("routing"))).rejects.toThrow("cut at routing");
+    expect(h.store.profiles["player-one-trial:plan-free-trial"]?.metadata).toHaveProperty(
+      PLAYER_ONE_TRIAL_MOVE_PENDING_KEY,
+      "1",
+    );
+    // No legacy account is left: only the mark says phase 2 is still to do.
+    expect(Object.keys(h.store.profiles).filter((id) => id.startsWith("player-one-provider:plan-free"))).toEqual([]);
+    expect(await runPlayerOneTrialMove(h.deps())).toEqual(["player-one-trial:plan-free-trial"]);
+    expect(h.pools).toEqual([{ "player-one-provider:plan-free-trial": "player-one-trial:plan-free-trial" }]);
+    expect(h.redirects).toEqual([{ "player-one-provider:plan-free-trial": "player-one-trial:plan-free-trial" }]);
+    expect(h.store.profiles["player-one-trial:plan-free-trial"]?.metadata).not.toHaveProperty(
+      PLAYER_ONE_TRIAL_MOVE_PENDING_KEY,
+    );
+  });
 
   it("writes nothing and revokes nothing when the store cannot be written", async () => {
     const h = harness();
