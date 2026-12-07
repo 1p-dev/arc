@@ -18,6 +18,7 @@ const setAuthoritativeSessionTitle = vi.hoisted(() => vi.fn());
 const readAutoTitleSessionRow = vi.hoisted(() => vi.fn());
 const readAutoTitleMessages = vi.hoisted(() => vi.fn());
 const resolveAgentDir = vi.hoisted(() => vi.fn());
+const readSessionLastTurnUseContext = vi.hoisted(() => vi.fn());
 
 vi.mock("../../config/config.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../config/config.js")>()),
@@ -31,11 +32,13 @@ vi.mock("../../agents/agent-scope.js", async (importOriginal) => ({
 vi.mock("../../sessions/session-title-authority.js", () => ({ setAuthoritativeSessionTitle }));
 vi.mock("./session-row.js", () => ({ readAutoTitleSessionRow }));
 vi.mock("./transcript.js", () => ({ readAutoTitleMessages }));
+vi.mock("../../agents/turn-use-context-of-run.js", () => ({ readSessionLastTurnUseContext }));
 
 import { saveAuthProfileStore } from "../../agents/auth-profiles.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../../agents/providers/store.js";
 import { writeAccountPool } from "../../agents/routing/pools-store.js";
 import { flushRouterCaches } from "../../agents/routing/router.js";
+import { currentTurnUseScope } from "../../agents/turn-use-scope.js";
 import { setRoutingDbPathForTests, writeRoutingTable } from "../../agents/routing/store.js";
 import { MIN_WORDS_BEFORE_TITLE } from "./conversation.js";
 import { readAutoTitleStateForTest, resetAutoTitleStateForTest, scheduleAutoTitle } from "./titler.js";
@@ -82,6 +85,7 @@ describe("scheduleAutoTitle", () => {
     loadConfig.mockReset().mockReturnValue({});
     resolveAgentDir.mockReset().mockReturnValue("/state/agents/main/agent");
     completeSimpleText.mockReset().mockResolvedValue("Exporting invoices");
+    readSessionLastTurnUseContext.mockReset().mockReturnValue({ unattended: false, outside: false });
     setAuthoritativeSessionTitle.mockReset().mockResolvedValue({ state: "changed", current: null });
     readAutoTitleSessionRow
       .mockReset()
@@ -95,6 +99,20 @@ describe("scheduleAutoTitle", () => {
     setRoutingDbPathForTests(null);
     setProvidersDbPathForTests(null);
     flushRouterCaches();
+  });
+
+  it("titles a chat in the turn it follows: an outsider's chat is titled as outside (T-1207)", async () => {
+    readSessionLastTurnUseContext.mockReturnValue({ unattended: false, outside: true });
+    let seen: unknown = "not called";
+    completeSimpleText.mockImplementation(async () => {
+      seen = currentTurnUseScope() ?? null;
+      return "Exporting invoices";
+    });
+    scheduleAutoTitle({ sessionKey: CHAT });
+    await flush();
+
+    expect(readSessionLastTurnUseContext).toHaveBeenCalledWith(CHAT);
+    expect(seen).toEqual({ unattended: false, outside: true });
   });
 
   it("titles an eligible chat and saves it through the authority as 'auto'", async () => {
