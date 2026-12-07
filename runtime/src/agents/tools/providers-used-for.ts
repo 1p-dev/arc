@@ -17,7 +17,7 @@ export type UsedForRow = {
   reason?: string;
   /** The models of this provider the operator turned off for the kind, on the kind's page: they serve nothing there. */
   turnedOff?: string[];
-  /** Why a use is off: held by the last step, needs_ok (it bills and waits for the operator's yes), plan_covers, placed_off. */
+  /** Why a use is off: held by the last step, needs_ok (it bills and waits for the operator's yes), plan_covers, placed_off, not_used_in_arc (the account is off in Arc: used for nothing). */
   why?: string;
   /** The operator's yes to this use, when recorded: who, when (ms), from where and how it billed then. */
   allowed?: { by: string; at: number; via: string; phrase: string };

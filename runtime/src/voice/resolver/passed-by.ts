@@ -10,6 +10,8 @@ const BLOCK_WORDS: Readonly<Record<string, string>> = {
   // A row refused for this turn's use (T-1207, "Other people's use covers side calls").
   "not-for-others": "not used for other people's work (its account window can turn it on)",
   "not-for-unattended": "not used for unattended work (its account window can turn it on)",
+  // Its account for this use can't serve, and the others are used only when picked (T-1207).
+  "only-when-picked": "its account for this can't serve, and the others are used only when picked",
 };
 
 /**

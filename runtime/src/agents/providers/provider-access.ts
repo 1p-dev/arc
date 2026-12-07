@@ -8,7 +8,12 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { TurnUseContext } from "../../sessions/turn-use-context.js";
 import { accountUseRefusal, accountUseRefusalMessage } from "../auth-profiles/account-use-refusal.js";
 import { listProfilesForProvider } from "../auth-profiles/profiles.js";
-import { readAccountPlace, storedProfileCanBill } from "../auth-profiles/routability.js";
+import {
+  onlyWhenPickedMessage,
+  onlyWhenPickedRefusal,
+  readAccountPlace,
+  storedProfileCanBill,
+} from "../auth-profiles/routability.js";
 import { selectAuthProfile } from "../auth-profiles/select.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileCredential, AuthProfileStore } from "../auth-profiles/types.js";
@@ -63,6 +68,7 @@ export const PROVIDER_ACCESS_REASONS = [
   "kept-out",
   "not-for-others",
   "not-for-unattended",
+  "only-when-picked",
 ] as const;
 export type ProviderAccessReason = (typeof PROVIDER_ACCESS_REASONS)[number];
 
@@ -140,7 +146,9 @@ export type ProviderAccount =
       /** The first account the turn refused, and its switch's refusal: what the answer names. */
       profileId: string;
       refusal: Exclude<AccountUseRefusal, "not_used_in_arc">;
-    };
+    }
+  /** "Only when you pick it" is never a fallback (T-1207): `message` says why, by the accounts' labels. */
+  | { usable: false; reason: "accounts-only-when-picked"; message: string };
 
 /** What a call asks the seam for, beside the provider: the kind it serves and whether it chose by itself. */
 export type ProviderAccessUse = {
@@ -342,6 +350,25 @@ function accountFromStore(
     if (params.automatic && liftable === 0) {
       return { usable: false, reason: "accounts-kept-out" };
     }
+    // The one decider (T-1207): a provider or model named on purpose, or allowed, is not the pick of a kept-out
+    // account. While another account of the provider is placed for the kind, usable or not, none is lifted.
+    const onlyWhenPicked = params.kind
+      ? onlyWhenPickedRefusal({
+          store,
+          provider,
+          kind: params.kind,
+          ...(params.modelId ? { modelId: params.modelId } : {}),
+          // Only accounts this turn may use at all: one its switches refuse is named by the turn's own answer below.
+          keptOut: [...keptOut].filter((profileId) => !refusals.has(profileId)),
+        })
+      : undefined;
+    if (onlyWhenPicked) {
+      return {
+        usable: false,
+        reason: "accounts-only-when-picked",
+        message: onlyWhenPickedMessage(store, onlyWhenPicked),
+      };
+    }
     // Chosen on purpose: an account kept out of the kind serves it when no other can.
     selection = select(billing.length > 0 ? new Set([...(params.exclude ?? []), ...billing]) : params.exclude);
   }
@@ -509,6 +536,10 @@ function accessStatusForTurn(
         // told the reason only, never the account, its key or where to turn it on.
         message: accountUseRefusalMessage(store, account.profileId, account.refusal, turn),
       };
+    }
+    if (account.reason === "accounts-only-when-picked") {
+      log.debug(`evt=provider_access_only_when_picked provider=${provider} kind=${params.kind}`);
+      return { ok: false, provider, reason: "only-when-picked", message: account.message };
     }
     if (account.reason === "accounts-kept-out") {
       log.debug(`evt=provider_access_kept_out provider=${provider} kind=${params.kind}`);

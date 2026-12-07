@@ -170,7 +170,9 @@ export type PurposeUnusableReason =
   /** Every account that could serve is off for other people's use, and the turn came from outside (T-1207). */
   | "not-for-others"
   /** Every account that could serve is off for unattended work, and nobody is watching the turn (T-1207). */
-  | "not-for-unattended";
+  | "not-for-unattended"
+  /** The account placed for this use can't serve, and the others are only used when picked (T-1207). */
+  | "only-when-picked";
 
 /**
  * The instance's saved choice for a purpose on one provider, as the runtime
