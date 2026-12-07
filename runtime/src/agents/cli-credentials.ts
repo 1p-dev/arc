@@ -472,7 +472,10 @@ export type ClaudeCliProvisionResult =
         | "missing_tokens"
         | "legacy_scope"
         | "vault_unavailable"
-        | "write_failed";
+        | "write_failed"
+        | "only_when_picked";
+      /** The plain refusal, for `only_when_picked` (T-1207). */
+      message?: string;
       scopeSource?: "stored" | "jwt" | "fallback";
     };
 
@@ -497,7 +500,10 @@ export type CliProvisionResult =
         | "missing_tokens"
         | "legacy_scope"
         | "vault_unavailable"
-        | "write_failed";
+        | "write_failed"
+        | "only_when_picked";
+      /** The plain refusal, for `only_when_picked` (T-1207). */
+      message?: string;
       scopeSource?: "stored" | "jwt" | "fallback";
     };
 

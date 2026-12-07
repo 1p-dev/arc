@@ -43,7 +43,7 @@ import {
   isCredentialExtensionInstalled,
   signInModeOfCredential,
 } from "./auth-profiles/extension-ready.js";
-import { AccountKeptOutError, type AccountUse } from "./auth-profiles/routability.js";
+import { AccountKeptOutError, type AccountUse, onlyWhenPickedMessage } from "./auth-profiles/routability.js";
 import { virtualAccountServesModel, virtualProfilesNotServingModel } from "./auth-profiles/virtual-account-fields.js";
 import { bedrockHostCredentialsEnabled, detectAwsCredentialSource } from "./aws-credentials.js";
 import { FailoverError } from "./failover-error.js";
@@ -470,7 +470,7 @@ export async function resolveApiKeyForProvider(params: {
   // With keys only, the order is narrowed to keys before the kind leaves out the kept-out accounts, so a call that
   // may use a kept-out key still finds it where the provider's routable account is a sign-in it cannot carry.
   const use = params.use ?? (params.routableFor && params.routableFor !== "chat" ? "automatic" : undefined);
-  const { order, refused, poolFenced } = resolveAuthProfileOrderForUse({
+  const { order, refused, onlyWhenPicked, poolFenced } = resolveAuthProfileOrderForUse({
     cfg,
     store,
     provider,
@@ -486,6 +486,15 @@ export async function resolveApiKeyForProvider(params: {
     turnContext,
     ...(excludeManagedInfrastructure ? { excludeManagedInfrastructure: true } : {}),
   });
+  // "Only when you pick it" is never a fallback (T-1207): refused before any key, with the plain reason.
+  if (onlyWhenPicked) {
+    throw new FailoverError(onlyWhenPickedMessage(store, onlyWhenPicked), {
+      reason: "no_usable_account",
+      code: onlyWhenPicked.code,
+      provider,
+      ...(params.modelId ? { model: params.modelId } : {}),
+    });
+  }
   if (refused && params.routableFor) {
     throw new AccountKeptOutError(provider, params.routableFor);
   }

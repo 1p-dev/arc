@@ -41,7 +41,7 @@ export interface UsedForRow {
 }
 
 /** Why a use is off: the last step holds it, it bills and waits for the operator's OK, a plan covers it, or placed off. */
-export type UsedForWhy = "held" | "needs_ok" | "plan_covers" | "placed_off";
+export type UsedForWhy = "held" | "needs_ok" | "plan_covers" | "placed_off" | "not_used_in_arc";
 
 /** The operator's yes as the runtime records it: their own, or the upgrade's for a use already on before it. */
 export interface UsedForAllowed {
@@ -98,7 +98,11 @@ function parseRow(value: unknown): UsedForRow | undefined {
     ...(isPlace(row.proposed) ? { proposed: row.proposed } : {}),
     ...(row.held === true ? { held: true as const } : {}),
     ...(row.decidedBy === "account" || row.decidedBy === "nothing" ? { decidedBy: row.decidedBy } : {}),
-    ...(row.why === "held" || row.why === "needs_ok" || row.why === "plan_covers" || row.why === "placed_off"
+    ...(row.why === "held" ||
+    row.why === "needs_ok" ||
+    row.why === "plan_covers" ||
+    row.why === "placed_off" ||
+    row.why === "not_used_in_arc"
       ? { why: row.why }
       : {}),
     ...(Array.isArray(row.coveredBy)

@@ -10,6 +10,8 @@ describe("the words for a voice row passed by", () => {
   it.each([
     ["not-for-others", "not used for other people's work (its account window can turn it on)"],
     ["not-for-unattended", "not used for unattended work (its account window can turn it on)"],
+    // Only when you pick it is never a fallback (T-1207): never the raw word.
+    ["only-when-picked", "its account for this can't serve, and the others are used only when picked"],
   ])("says a row refused for the turn (%s) in words", (detail, words) => {
     expect(dropWords({ drop: "provider_unavailable", detail }, "spoken replies")).toBe(words);
   });
