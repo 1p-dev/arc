@@ -1,7 +1,8 @@
 import { type MessageOrigin, moreOutsideOrigin } from "../sessions/message-origin.js";
-import { deriveSessionChatType } from "../sessions/session-key-utils.js";
+import { deriveSessionChatType, isA2aSessionKeyShape } from "../sessions/session-key-utils.js";
 import { INTERNAL_MESSAGE_CHANNEL, isChatUiClient, isDeliverableMessageChannel } from "../utils/message-channel.js";
 import type { CronJob } from "./types.js";
+import { CRON_JOB_WRITTEN_BY_OPERATOR } from "./written-by.js";
 
 /**
  * The session a job names: its `sessionKey`, else the chat its callback goes
@@ -100,34 +101,186 @@ export function originOfCronCreator(
   return answer.decided ? answer.origin : "contact";
 }
 
+export type CronJobOriginOptions = {
+  sourceOrigin: (sessionKey: string) => MessageOrigin | undefined;
+  isChannelOwner?: CronCreatorOptions["isChannelOwner"];
+  /**
+   * Whether a recorded `makerSessionKey` with no row origin is an inside session
+   * (local, non-shared, non-hosted, non-sandboxed). When provided, a `makerSessionKey`
+   * whose row has no origin resolves to `"operator"` when true and `"contact"` when false.
+   */
+  makerSessionIsInside?: (sessionKey: string) => boolean;
+};
+
+function originOfMakerSessionKey(
+  makerSessionKey: string | undefined,
+  options: CronJobOriginOptions,
+): MessageOrigin | undefined {
+  const key = makerSessionKey?.trim();
+  if (!key) {
+    return undefined;
+  }
+  const recorded = options.sourceOrigin(key);
+  if (recorded !== undefined) {
+    return recorded;
+  }
+  if (options.makerSessionIsInside) {
+    return options.makerSessionIsInside(key) ? "operator" : "contact";
+  }
+  if (isA2aSessionKeyShape(key)) {
+    return "remote";
+  }
+  const chatType = deriveSessionChatType(key);
+  if (chatType === "group" || chatType === "channel") {
+    return "group";
+  }
+  return undefined;
+}
+
+function originOfParentJobMakers(
+  parentJobMakers: CronJob["parentJobMakers"],
+  options: CronJobOriginOptions,
+): MessageOrigin | undefined {
+  if (!parentJobMakers) {
+    return undefined;
+  }
+  let narrowed: MessageOrigin | undefined;
+  for (const stamp of Object.values(parentJobMakers)) {
+    let parentOrigin: MessageOrigin | undefined;
+    if (stamp?.writtenBy === CRON_JOB_WRITTEN_BY_OPERATOR) {
+      parentOrigin = "operator";
+    } else if (stamp?.makerSessionKey?.trim()) {
+      parentOrigin = originOfMakerSessionKey(stamp.makerSessionKey, options) ?? "cron";
+    } else {
+      parentOrigin = "cron";
+    }
+    narrowed = narrowed ? moreOutsideOrigin(narrowed, parentOrigin) : parentOrigin;
+  }
+  return narrowed;
+}
+
 /**
- * The origin a job's runs act as, where the job carries no stamp: the one its
- * creating session shows (`sourceOrigin`) and the one its recorded creator
- * names, the more outside of the two when both show one. Undecided for a
- * channel creator when no owner check is given (`isChannelOwner`), so a boot
- * migration, which runs before the channel plugins load, leaves the job for
- * the run instead of answering without them. The run and every migration ask
- * this one function.
+ * The origin a job's runs act as, where the job carries no stamp: the most outside of
+ * its recorded `writtenBy`, `makerSessionKey`, creating session (`sourceOrigin`),
+ * recorded creator (`createdBy`), and `parentJobMakers`. Undecided for a channel creator
+ * when no owner check is given (`isChannelOwner`), so a boot migration, which runs before
+ * the channel plugins load, leaves the job for the run instead of answering without them.
+ * The run and every migration ask this one function.
  */
 export function cronJobOrigin(
   job: CronJob,
-  options: {
-    sourceOrigin: (sessionKey: string) => MessageOrigin | undefined;
-    isChannelOwner?: CronCreatorOptions["isChannelOwner"];
-  },
+  options: CronJobOriginOptions,
 ): { decided: true; origin?: MessageOrigin } | { decided: false } {
   const session = cronJobNamedSession(job);
-  const creator = creatorAnswer(job.createdBy, { isChannelOwner: options.isChannelOwner, creatingSession: session });
+  const creator = creatorAnswer(job.createdBy, {
+    isChannelOwner: options.isChannelOwner,
+    creatingSession: session,
+  });
   if (!creator.decided) {
     return { decided: false };
   }
   const fromSession = session ? options.sourceOrigin(session) : undefined;
   const fromCreator = creator.origin;
-  // Both known: the more outside of the two, so neither can widen the other.
-  return {
-    decided: true,
-    origin: fromSession && fromCreator ? moreOutsideOrigin(fromSession, fromCreator) : (fromSession ?? fromCreator),
-  };
+  const fromWrittenBy: MessageOrigin | undefined =
+    job.writtenBy === CRON_JOB_WRITTEN_BY_OPERATOR ? "operator" : undefined;
+  const fromMakerSession = originOfMakerSessionKey(job.makerSessionKey, options);
+  const fromParents = originOfParentJobMakers(job.parentJobMakers, options);
+  const signals = [fromWrittenBy, fromMakerSession, fromSession, fromCreator, fromParents].filter(
+    (value): value is MessageOrigin => value !== undefined,
+  );
+  // Every known signal combined via moreOutsideOrigin, so no signal can widen an outside maker.
+  let origin: MessageOrigin | undefined;
+  for (const signal of signals) {
+    origin = origin === undefined ? signal : moreOutsideOrigin(origin, signal);
+  }
+  return { decided: true, origin };
+}
+
+export type CronUpgradeClassification =
+  | { action: "already-operator" }
+  | { action: "promote" }
+  | {
+      action: "outside-maker";
+      origin?: MessageOrigin;
+      reason: "payload.origin" | "maker" | "undecided-creator";
+    };
+
+/**
+ * Pure. Classify one existing cron job (isolated `agentTurn`, `sessionInput` timer, or
+ * `systemEvent` job) for the one-time upgrade migration (Design Gate item 14):
+ * - already `payload.origin === "operator"` -> untouched (`already-operator`);
+ * - recorded outside `payload.origin` or recorded outside maker -> untouched and counted (`outside-maker`);
+ * - operator maker or no maker recorded -> promote by setting `payload.origin = "operator"` only (`promote`).
+ */
+export function classifyCronJobForOwnerUpgrade(job: CronJob, options: CronJobOriginOptions): CronUpgradeClassification {
+  const existing = job.payload.origin;
+  if (existing === "operator") {
+    return { action: "already-operator" };
+  }
+  if (existing !== undefined && existing !== null) {
+    return { action: "outside-maker", origin: existing, reason: "payload.origin" };
+  }
+  const answer = cronJobOrigin(job, options);
+  if (!answer.decided) {
+    return { action: "outside-maker", reason: "undecided-creator" };
+  }
+  if (answer.origin !== undefined && answer.origin !== "operator") {
+    return { action: "outside-maker", origin: answer.origin, reason: "maker" };
+  }
+  return { action: "promote" };
+}
+
+export type CronOwnerUpgradeSummary = {
+  total: number;
+  promoted: number;
+  alreadyOperator: number;
+  outsideMaker: number;
+};
+
+/** Read-only dry-run count for the one-time cron owner-origin upgrade migration (Design Gate item 14). */
+export function countCronJobsForOwnerUpgrade(
+  jobs: readonly CronJob[],
+  options: CronJobOriginOptions,
+): CronOwnerUpgradeSummary {
+  let promoted = 0;
+  let alreadyOperator = 0;
+  let outsideMaker = 0;
+  for (const job of jobs) {
+    const verdict = classifyCronJobForOwnerUpgrade(job, options);
+    if (verdict.action === "promote") {
+      promoted += 1;
+    } else if (verdict.action === "already-operator") {
+      alreadyOperator += 1;
+    } else {
+      outsideMaker += 1;
+    }
+  }
+  return { total: jobs.length, promoted, alreadyOperator, outsideMaker };
+}
+
+/**
+ * Apply the one-time cron owner-origin upgrade in place: ONLY sets `job.payload.origin = "operator"`
+ * on jobs classified `"promote"`, leaving every other field and every outside-maker job untouched.
+ */
+export function applyCronJobsOwnerUpgrade(
+  jobs: readonly CronJob[],
+  options: CronJobOriginOptions,
+): CronOwnerUpgradeSummary {
+  let promoted = 0;
+  let alreadyOperator = 0;
+  let outsideMaker = 0;
+  for (const job of jobs) {
+    const verdict = classifyCronJobForOwnerUpgrade(job, options);
+    if (verdict.action === "promote") {
+      job.payload.origin = "operator";
+      promoted += 1;
+    } else if (verdict.action === "already-operator") {
+      alreadyOperator += 1;
+    } else {
+      outsideMaker += 1;
+    }
+  }
+  return { total: jobs.length, promoted, alreadyOperator, outsideMaker };
 }
 
 /**

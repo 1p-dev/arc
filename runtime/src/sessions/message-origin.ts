@@ -199,6 +199,13 @@ export type TurnOriginFacts = {
    * callback), which carries that turn's origin. One without it is outside.
    */
   scheduledEntry?: boolean;
+  /**
+   * A turnless step on the session (heartbeat, exec-event, maintenance, or
+   * internal_system with no turn of its own): takes the session's own origin
+   * (`sessionOrigin`, already narrowed by `jobOrigin`), never `lastTurnOrigin`
+   * and never `doorDefault` (Design Gate item 2).
+   */
+  turnlessSessionStep?: boolean;
   /** The origin of the session's last turn, for a system entry that carries none. */
   lastTurnOrigin?: MessageOrigin;
   /**
@@ -317,6 +324,12 @@ export function resolveTurnOrigin(facts: TurnOriginFacts): TurnOrigin {
     return { origin: facts.messageOrigin, passedOn: facts.fromAnotherSession };
   }
   if (facts.fromAnotherSession) {
+    return { passedOn: true };
+  }
+  if (facts.turnlessSessionStep) {
+    if (facts.sessionOrigin !== undefined) {
+      return { origin: facts.sessionOrigin, passedOn: false };
+    }
     return { passedOn: true };
   }
   if (facts.systemEntry) {
@@ -449,7 +462,13 @@ export function isSelfOriginatingSystemEntry(entry: unknown): boolean {
     return false;
   }
   const type = (entry as { type?: unknown }).type;
-  if (type === "timer-callback" || type === "session-end") {
+  if (
+    type === "timer-callback" ||
+    type === "session-end" ||
+    type === "job-completion" ||
+    type === "job-cancelled" ||
+    type === "job-cancelled-stop"
+  ) {
     return true;
   }
   if (type === "run-result" || type === "wait-ended") {

@@ -1,3 +1,5 @@
+import { resolveA2aHostedTurn } from "../a2a/conversation/hosted-turn.js";
+import { loadConfig } from "../config/config.js";
 import {
   readJobOrigin,
   readJobOriginForSession,
@@ -55,6 +57,7 @@ import type { TurnUseContext } from "../sessions/turn-use-context.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { isDeliverableMessageChannel, normalizeMessageChannel } from "../utils/message-channel.js";
 import { readSessionLastTurn } from "./pi-embedded-runner/run/session-last-turn.js";
+import { resolveAgentLocalResourcePrincipal } from "./policy/local-resource-principal.js";
 
 /**
  * A turn's origin (`sessions/message-origin.ts`), read once when its run
@@ -122,8 +125,28 @@ export function readTurnOrigin(run: TurnOriginRun): ReadTurnOrigin {
   // A system entry with no stamp: a callback an earlier turn scheduled is
   // outside; any other continues the session's last turn.
   const scheduledEntry = systemEntry && stamped === undefined && isScheduledEntry(run);
+  const hasExplicitInputSystemEntry = run.inputSystemEntry !== undefined || (run.inputSystemEntries?.length ?? 0) > 0;
+  // Turnless steps (heartbeat, exec-event, maintenance, internal_system with no turn of their own) take the session's
+  // own origin (narrowed by jobOrigin), not lastTurnOrigin and never doorDefault (Design Gate items 2 & 13).
+  const turnlessSessionStep =
+    !scheduledEntry &&
+    stamped === undefined &&
+    !fromAnotherSession &&
+    (run.trigger === "heartbeat" ||
+      run.messageProvider === "exec-event" ||
+      (provenance?.kind === "internal_system" && !hasExplicitInputSystemEntry));
+  let effectiveSessionOrigin = sessionOrigin;
+  if (turnlessSessionStep && effectiveSessionOrigin === undefined && sessionKey && !unreadable) {
+    try {
+      if (isUnrecordedOperatorDashboardSession(sessionKey)) {
+        effectiveSessionOrigin = "operator";
+      }
+    } catch {
+      unreadable = true;
+    }
+  }
   const lastTurn =
-    systemEntry && stamped === undefined && !scheduledEntry && sessionKey && !unreadable
+    systemEntry && !turnlessSessionStep && stamped === undefined && !scheduledEntry && sessionKey && !unreadable
       ? readLastTurnStamp(sessionKey)
       : undefined;
   const lastTurnOrigin = lastTurn?.origin;
@@ -142,13 +165,14 @@ export function readTurnOrigin(run: TurnOriginRun): ReadTurnOrigin {
     ...(sessionKey ? { chatType: deriveSessionChatType(sessionKey) } : {}),
   };
   const turn = resolveTurnOrigin({
-    sessionOrigin,
+    sessionOrigin: effectiveSessionOrigin,
     jobOrigin,
     unreadable,
     messageOrigin: stamped,
     fromAnotherSession,
     systemEntry,
     scheduledEntry,
+    turnlessSessionStep,
     lastTurnOrigin,
     lastTurnRecorded,
     agentStartedSession,
@@ -162,11 +186,12 @@ export function readTurnOrigin(run: TurnOriginRun): ReadTurnOrigin {
     stamped !== undefined || fromAnotherSession || unreadable
       ? undefined
       : resolveTurnOrigin({
-          sessionOrigin: sessionOrigin === "operator" ? sessionOrigin : undefined,
+          sessionOrigin: effectiveSessionOrigin === "operator" ? effectiveSessionOrigin : undefined,
           messageOrigin: undefined,
           fromAnotherSession,
           systemEntry,
           scheduledEntry,
+          turnlessSessionStep,
           lastTurnOrigin,
           lastTurnRecorded,
           agentStartedSession,
@@ -202,14 +227,43 @@ export function readTurnOrigin(run: TurnOriginRun): ReadTurnOrigin {
     turn.origin === undefined && !unreadable && lastTurn?.unverifiedReason
       ? { unverifiedReason: lastTurn.unverifiedReason }
       : {};
+  // Narrow by recorded scheduledJobMakers: an explicitly outside makerSessionKey on any carried scheduled job
+  // keeps the turn outside even if an earlier stamp carried operator (Design Gate item 4).
+  const narrowedTurn = narrowTurnByScheduledJobMakers(turn, scheduledJobs.scheduledJobMakers);
   return {
-    ...turn,
+    ...narrowedTurn,
     ...scheduledJobs,
     ...(receivedOnly.length > 0 ? { receivedScheduledJobs: receivedOnly } : {}),
     ...unreadableMark,
     ...unverifiedMark,
     ...(messageOrigin ? { messageOrigin } : {}),
   };
+}
+
+function narrowTurnByScheduledJobMakers(turn: TurnOrigin, makers: ScheduledJobMakers | undefined): TurnOrigin {
+  if (!makers || turn.origin !== "operator") {
+    return turn;
+  }
+  for (const stamp of Object.values(makers)) {
+    const makerSession = stamp?.makerSessionKey?.trim();
+    if (!makerSession) {
+      continue;
+    }
+    const makerOrigin = readSourceSessionOrigin(makerSession);
+    if (makerOrigin !== undefined && makerOrigin !== "operator") {
+      return {
+        ...turn,
+        origin: moreOutsideOrigin(turn.origin, makerOrigin) ?? "cron",
+        passedOn: true,
+      };
+    }
+    const chatType = deriveSessionChatType(makerSession);
+    if (isA2aSessionKeyShape(makerSession) || chatType === "group" || chatType === "channel") {
+      const outside: MessageOrigin = isA2aSessionKeyShape(makerSession) ? "remote" : "group";
+      return { ...turn, origin: moreOutsideOrigin(turn.origin, outside) ?? "cron", passedOn: true };
+    }
+  }
+  return turn;
 }
 
 /**
@@ -237,7 +291,10 @@ export const SCHEDULED_EVENT_SOURCE_TOOL = "scheduled-event";
  * events' origins, and none when any event has none (so it is outside).
  */
 export function scheduledEventProvenance(
-  events: readonly ({ origin?: MessageOrigin; contextKey?: string | null } & ScheduledJobsCarrier)[],
+  events: readonly ({
+    origin?: MessageOrigin;
+    contextKey?: string | null;
+  } & ScheduledJobsCarrier)[],
 ): InputProvenance {
   let origin: MessageOrigin | undefined = events[0]?.origin;
   for (const event of events) {
@@ -349,9 +406,11 @@ function unverifiedReasonForCheck(
  * all, with an origin or without one. A row that will not read counts as a
  * turn on record with no origin, so the entry after it is outside.
  */
-function readLastTurnStamp(
-  sessionKey: string,
-): { origin?: MessageOrigin; recorded: boolean; unverifiedReason?: TurnOriginUnverifiedReason } & ScheduledJobsStamp {
+function readLastTurnStamp(sessionKey: string): {
+  origin?: MessageOrigin;
+  recorded: boolean;
+  unverifiedReason?: TurnOriginUnverifiedReason;
+} & ScheduledJobsStamp {
   const last = readSessionLastTurn([sessionKey]);
   // The turn this process last ran is the session's latest, and its origin is final: none when it had none. The row
   // is never read then, since it may still hold an earlier turn (PR #205 round 2).
@@ -391,7 +450,11 @@ function readLastTurnStamp(
       }
     }
     return {
-      ...turnProvenanceStamp({ origin, passedOn: false, ...readSessionLastTurnScheduledJobs(sessionKey) }),
+      ...turnProvenanceStamp({
+        origin,
+        passedOn: false,
+        ...readSessionLastTurnScheduledJobs(sessionKey),
+      }),
       recorded,
     };
   } catch {
@@ -411,7 +474,12 @@ function readAgentCreated(sessionKey: string): boolean {
   }
 }
 
-type HeldTurnOrigin = { origin: TurnOrigin; holds: number; sessionKey?: string; useContext?: TurnUseContext };
+type HeldTurnOrigin = {
+  origin: TurnOrigin;
+  holds: number;
+  sessionKey?: string;
+  useContext?: TurnUseContext;
+};
 
 const heldTurnOrigins = resolveGlobalSingleton(Symbol.for("player-one.turnOrigins"), () => ({
   byRunId: new Map<string, HeldTurnOrigin>(),
@@ -681,6 +749,31 @@ function isOperatorDashboardWebchatKey(sessionKey: string): boolean {
 }
 
 /**
+ * Whether an unrecorded session row belongs to the operator's own dashboard webchat (`main`, `aa:*`, `webchat:*`)
+ * of a local, non-hosted, non-shared, non-agent-created session (Design Gate item 13).
+ * On an install with `session.dmScope === "main"`, contacts share `agent:<id>:main`, so unrecorded `main` is outside.
+ */
+export function isUnrecordedOperatorDashboardSession(sessionKey: string): boolean {
+  if (!isOperatorDashboardWebchatKey(sessionKey)) {
+    return false;
+  }
+  if (isA2aSessionKeyShape(sessionKey) || resolveA2aHostedTurn(sessionKey)) {
+    return false;
+  }
+  const parsed = parseAgentSessionKey(sessionKey);
+  if (!parsed?.agentId) {
+    return false;
+  }
+  if (resolveAgentLocalResourcePrincipal(parsed.agentId) !== "local") {
+    return false;
+  }
+  if (parsed.rest.toLowerCase() === "main" && loadConfig().session?.dmScope === "main") {
+    return false;
+  }
+  return !readAgentCreated(sessionKey);
+}
+
+/**
  * The widest origin a runtime notice delivered to `sessionKey` may carry based on that session's own immutable record
  * (row origin, job origin, hosted/group/voice/cron/external-channel key, and whether an agent created it without
  * recording an origin), without reading its mutable `lastTurn`. Throws are caught and fail closed (`unreadable`).
@@ -707,11 +800,10 @@ function receiverSessionCeiling(sessionKey: string): ReceiverSessionCeiling {
       readSessionScheduledJobs(key),
       isSubagentSessionKey(key) ? readJobScheduledJobsForSession(key) : undefined,
     );
-    const agentCreated = readAgentCreated(key);
     if (rowOrigin === undefined && jobOrigin === undefined) {
-      // Only a non-agent operator dashboard webchat (`main`, `aa:*`, `webchat:*`) may have no row `messageOrigin`.
-      // Any agent-created session or unrecorded external-channel chat fails closed as outside.
-      if (agentCreated || !isOperatorDashboardWebchatKey(key)) {
+      // Only a non-agent, non-shared, local, non-hosted operator dashboard webchat (`main`, `aa:*`, `webchat:*`)
+      // may have no row `messageOrigin`. Any other unrecorded chat fails closed as outside.
+      if (!isUnrecordedOperatorDashboardSession(key)) {
         return { kind: "outside", jobs };
       }
     }
@@ -723,6 +815,22 @@ function receiverSessionCeiling(sessionKey: string): ReceiverSessionCeiling {
   } catch {
     return { kind: "unreadable", jobs: {} };
   }
+}
+
+/**
+ * The origin stamped onto a job's completion or cancellation callback (`job-completion`, `job-cancelled`,
+ * `job-cancelled-stop`): the job's own recorded origin narrowed by the receiving session's immutable ceiling.
+ * Fails closed (`undefined`, outside) when either side is absent or unreadable (Design Gate item 3).
+ */
+export function jobCallbackTurnOrigin(jobId: string, targetSessionKey: string): MessageOrigin | undefined {
+  let jobOrigin: MessageOrigin | undefined;
+  try {
+    jobOrigin = readJobOrigin(jobId);
+  } catch {
+    return undefined;
+  }
+  const receiver = receiverSessionCeiling(targetSessionKey);
+  return narrowOriginWithReceiver(jobOrigin, receiver);
 }
 
 function narrowOriginWithReceiver(
