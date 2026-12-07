@@ -23,7 +23,7 @@ vi.mock("../../catalog/curated-models.js", async (importOriginal) => {
   };
 });
 
-const { writeAccountUse } = await import("./account-use.js");
+const { accountUse, writeAccountUse } = await import("./account-use.js");
 import type { AccountUseSetting } from "../../canon/account-use.js";
 import type { AuthProfileStore } from "./types.js";
 
@@ -136,8 +136,16 @@ describe("turning a switch on as the card asked it", () => {
       await writeAccountUse({ ...YES, asAsked: DEFAULT_OFF }, { update: updateOn(gone) as never }),
     ).toEqual({ ok: false, error: "unknown_account" });
 
-    // A router connection carries no use switch (the card was raised on an account that became one).
+    // A router connection carries no use switch (the card was raised on an account that became one: a router copy now
+    // names it).
     const held = store();
+    held.profiles["cliproxy:claude-a"] = {
+      type: "api_key",
+      provider: "anthropic",
+      key: "test-router-client-key", // secret-scan-ok: inert fixture
+      accountKind: "subscription",
+      via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix: "a", ref: "a", label: "CLIProxyAPI" },
+    } as never;
     expect(
       await writeAccountUse(
         { ...YES, profileId: "cliproxy:default", asAsked: DEFAULT_OFF },
@@ -149,10 +157,18 @@ describe("turning a switch on as the card asked it", () => {
 
   it.each(["unattended", "others"] as const)("holds for the %s switch too", async (kind) => {
     const key = kind === "unattended" ? "unattendedUse" : "othersUse";
-    // As asked: off by default.
+    // As asked: off by default, with whatever warning the card quoted, read as the tool reads it.
     const held = store();
+    const shown = accountUse(held, "vendor-off:plan", kind)!;
+    expect(shown.allowed).toBe(false);
+    const asAsked = {
+      allowed: false,
+      row: null,
+      ...(shown.warning ? { warning: shown.warning } : {}),
+      ...(shown.checkedAt ? { checkedAt: shown.checkedAt } : {}),
+    };
     expect(
-      await writeAccountUse({ ...YES, kind, asAsked: { allowed: false, row: null } }, { update: updateOn(held) as never }),
+      await writeAccountUse({ ...YES, kind, asAsked }, { update: updateOn(held) as never }),
     ).toMatchObject({ ok: true });
     expect(held[key]?.["vendor-off:plan"]?.allowed).toBe(true);
 

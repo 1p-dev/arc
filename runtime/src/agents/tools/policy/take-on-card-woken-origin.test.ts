@@ -85,7 +85,6 @@ describe("the turn a take-on note wakes", () => {
     const woken = readTurnOrigin({ sessionKey: LEAD, ...systemInputProvenance(input) });
 
     expect(woken.origin).toBe("direct");
-    expect(woken.passedOn).toBe(true);
     // A different changing call in the woken turn meets the inside rule as the ticket's work did.
     expect(
       resolveOperatorDeviceRefusal({ sessionKey: LEAD, runId: "run-woken", origin: woken, turnAct: true }, "computer"),

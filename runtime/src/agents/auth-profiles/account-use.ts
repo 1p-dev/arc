@@ -72,8 +72,10 @@ export function accountUse(
 
 export type AccountUseWrite =
   | { ok: true; setting: AccountUseSetting }
-  | { ok: false; error: "unknown_account" | "no_switch" | "unwritten"; routerConnection?: true }
-  | { ok: false; error: "changed"; what: TurnOnChange };
+  | { ok: false; error: "unknown_account" | "no_switch" | "unwritten"; routerConnection?: true };
+
+/** What `writeAccountUse` answers: a write, or why nothing was, a yes the switch moved since included. */
+export type AccountUseTurnOnWrite = AccountUseWrite | { ok: false; error: "changed"; what: TurnOnChange };
 
 /**
  * Sets one switch on one account in the store given (the caller holds the store's lock and saves it). Refused for an
@@ -117,7 +119,7 @@ export async function writeAccountUse(
     asAsked?: TurnOnAsAsked;
   },
   deps: { update: typeof updateAuthProfileStoreWithLock } = { update: updateAuthProfileStoreWithLock },
-): Promise<AccountUseWrite> {
+): Promise<AccountUseTurnOnWrite> {
   const setting: AccountUseSetting = {
     allowed: params.allowed,
     by: params.by,
