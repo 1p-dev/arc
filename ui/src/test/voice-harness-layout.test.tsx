@@ -46,10 +46,7 @@ vi.mock("@/contexts/VoiceSettingsContext", () => ({
       ttsVoiceId: "voice-1",
       ttsInstructions: "",
       ttsSpeed: 1,
-      streamingEnabled: true,
-      streamingChunkSec: 5,
-      vadEnabled: true,
-      vadThreshold: 0.05,
+      composerMicMode: "dictate",
     },
     update: vi.fn(),
   }),
@@ -164,8 +161,9 @@ describe("the voice harness page", () => {
     expect(within(debug).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Call phases", "Raw payloads"]);
     expect(within(debug).getByRole("heading", { level: 3, name: "Call phases" }).parentElement).toHaveTextContent("Call phases0 events");
     expect(within(screen.getByTestId("voice-call-setup")).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(
-      expect.arrayContaining(["Speech to text", "Text to speech", "Advanced", "Connection"]),
+      expect.arrayContaining(["Speech to text", "Text to speech", "Connection"]),
     );
+    expect(within(screen.getByTestId("voice-call-setup")).queryByRole("heading", { level: 3, name: "Advanced" })).toBeNull();
   });
 
   it("has no card, panel or tinted box inside another, and no section is one", () => {
@@ -212,7 +210,7 @@ describe("the voice harness page", () => {
     }
     expect(screen.getByRole("link", { name: /Voice Models/ })).toHaveAttribute("href", "/admin/voice");
     expect(screen.getByLabelText("Provider", { selector: "#stt-provider" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Stream mic in chunks")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Stream mic in chunks")).not.toBeInTheDocument();
   });
 
   it("shows transcript entries as flat rows on one surface, with hairlines between them", async () => {

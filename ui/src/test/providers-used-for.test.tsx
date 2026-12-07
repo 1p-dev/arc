@@ -302,9 +302,9 @@ describe("why a use is where it is", () => {
     const keyPanel = await openAccount("openai:default");
     const note = (kind: string) =>
       keyPanel.querySelector(`[data-used-for-kind="${kind}"] [data-used-for-note]`)?.textContent;
-    expect(note("chat")).toBe("Off: Claude and ChatGPT cover Chat.");
-    expect(note("image-generation")).toBe("Off: ChatGPT covers Making images.");
-    expect(note("transcription")).toBe("Off: only when you pick it.");
+    expect(note("chat")).toBe("Only when you pick it. Claude and ChatGPT cover Chat automatically.");
+    expect(note("image-generation")).toBe("Only when you pick it. ChatGPT covers Making images automatically.");
+    expect(note("transcription")).toBe("Only when you pick it.");
     expect(note("spoken-replies")).toBe("First choice.");
     expect(note("judgement")).toBe("Second choice.");
     expect(note("embedding")).toBe("First choice.");

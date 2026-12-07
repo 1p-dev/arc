@@ -1379,7 +1379,11 @@ export function buildSessionGroupMember(params: {
  */
 function* traverseSessionGroup(
   sessionKey: string,
-  options: SessionGroupOptions = {},
+  options: SessionGroupOptions & {
+    preloadedRunIndex?: ReturnType<typeof getSubagentRunRelationshipIndex>;
+    preloadedStore?: Record<string, SessionEntry>;
+    preloadedMisses?: Set<string>;
+  } = {},
 ): Generator<SessionGroupTraversalProgress, SessionGroupResult | null, void> {
   const initStart = Date.now();
   const cfg = loadConfig();
@@ -1389,9 +1393,9 @@ function* traverseSessionGroup(
   // listSubagentRunsForController and getSubagentRunByChildSessionKey each take
   // a fresh snapshot of runs.json and scan it, turning a 500-member group into
   // 1,000+ full scans (T-f9d4bc7479f0).
-  const runIndex = getSubagentRunRelationshipIndex();
-  const store: Record<string, SessionEntry> = {};
-  const misses = new Set<string>();
+  const runIndex = options.preloadedRunIndex ?? getSubagentRunRelationshipIndex();
+  const store: Record<string, SessionEntry> = options.preloadedStore ?? {};
+  const misses = options.preloadedMisses ?? new Set<string>();
   const dbChildrenByParent = new Map<string, string[]>();
   const childKeysByParent = new Map<string, string[]>();
   const getEntry = (key: string) => loadSessionGroupEntry({ cfg, key, store, misses });
@@ -1592,12 +1596,17 @@ export function loadSessionGroup(sessionKey: string, options: SessionGroupOption
 }
 
 const SESSION_GROUP_CACHE_TTL_MS = 2_000;
-const SESSION_GROUP_CACHE_MAX_ENTRIES = 64;
+const SESSION_GROUP_CACHE_MAX_ENTRIES = 16;
 
 type SessionGroupCacheEntry = {
   mutationStamp: string;
   cachedAtMs: number;
   result: SessionGroupResult | null;
+  memberKeys: ReadonlySet<string> | null;
+  scopeKey: string;
+  rootKey: string;
+  includeTrashed: boolean;
+  isolated: boolean;
 };
 
 type SessionGroupInFlightEntry = {
@@ -1607,22 +1616,42 @@ type SessionGroupInFlightEntry = {
 
 type SessionGroupCacheState = {
   entries: Map<string, SessionGroupCacheEntry>;
+  /**
+   * Reverse index from `${scopeKey}\0${memberKey}\0${includeTrashed}` -> shared root cacheKey
+   * for the current `mutationStamp`, so sequential queries for any sibling/descendant in a
+   * cached group hit in O(1) with zero SQLite queries.
+   */
+  memberToCacheKey: Map<string, string>;
+  memberIndexStamp: string;
   inFlight: Map<string, SessionGroupInFlightEntry>;
   traversalCount: number;
 };
 
 function sessionGroupCache(): SessionGroupCacheState {
-  return resolveGlobalSingleton<SessionGroupCacheState>(Symbol.for("player-one.gateway.session-group-cache"), () => ({
-    entries: new Map<string, SessionGroupCacheEntry>(),
-    inFlight: new Map<string, SessionGroupInFlightEntry>(),
-    traversalCount: 0,
-  }));
+  const cache = resolveGlobalSingleton<SessionGroupCacheState>(
+    Symbol.for("player-one.gateway.session-group-cache"),
+    () => ({
+      entries: new Map<string, SessionGroupCacheEntry>(),
+      memberToCacheKey: new Map<string, string>(),
+      memberIndexStamp: "",
+      inFlight: new Map<string, SessionGroupInFlightEntry>(),
+      traversalCount: 0,
+    }),
+  );
+  // Guard against a pre-existing singleton shape in tests or hot reload.
+  if (!(cache.memberToCacheKey instanceof Map)) {
+    cache.memberToCacheKey = new Map<string, string>();
+    cache.memberIndexStamp = "";
+  }
+  return cache;
 }
 
 /** Test helper: clear the cooperative `session_group.get` cache and traversal counter. */
 export function clearSessionGroupCacheForTests(): void {
   const cache = sessionGroupCache();
   cache.entries.clear();
+  cache.memberToCacheKey.clear();
+  cache.memberIndexStamp = "";
   cache.inFlight.clear();
   cache.traversalCount = 0;
 }
@@ -1645,16 +1674,141 @@ function sessionGroupMutationStamp(): string {
   return `${getSessionsDbWriteRevision()}:${getSubagentRegistryStateRevision()}:${trashStoreRevision()}`;
 }
 
+function sessionGroupRootCacheKey(scopeKey: string, rootKey: string, includeTrashed: boolean): string {
+  return `${scopeKey}\0root:${rootKey}\0${includeTrashed ? "1" : "0"}`;
+}
+
+function sessionGroupIsolatedCacheKey(scopeKey: string, activeKey: string, includeTrashed: boolean): string {
+  return `${scopeKey}\0active:${activeKey}\0${includeTrashed ? "1" : "0"}`;
+}
+
+function sessionGroupMemberIndexKey(scopeKey: string, memberKey: string, includeTrashed: boolean): string {
+  return `${scopeKey}\0${memberKey}\0${includeTrashed ? "1" : "0"}`;
+}
+
+function unindexCacheEntryMembers(
+  cache: SessionGroupCacheState,
+  cacheKey: string,
+  entry: SessionGroupCacheEntry,
+): void {
+  if (entry.isolated || !entry.memberKeys) {
+    return;
+  }
+  for (const memberKey of entry.memberKeys) {
+    const idxKey = sessionGroupMemberIndexKey(entry.scopeKey, memberKey, entry.includeTrashed);
+    if (cache.memberToCacheKey.get(idxKey) === cacheKey) {
+      cache.memberToCacheKey.delete(idxKey);
+    }
+  }
+}
+
+function indexCacheEntryMembers(cache: SessionGroupCacheState, cacheKey: string, entry: SessionGroupCacheEntry): void {
+  if (entry.isolated || !entry.memberKeys) {
+    return;
+  }
+  cache.memberIndexStamp = entry.mutationStamp;
+  for (const memberKey of entry.memberKeys) {
+    cache.memberToCacheKey.set(sessionGroupMemberIndexKey(entry.scopeKey, memberKey, entry.includeTrashed), cacheKey);
+  }
+}
+
+/**
+ * Drop every cache entry that has expired past the TTL or been superseded by a
+ * newer mutation stamp so large session-group graphs are never pinned in heap
+ * after they stop being reusable.
+ */
+function pruneSessionGroupCache(cache: SessionGroupCacheState, now: number, mutationStamp: string): void {
+  if (cache.memberIndexStamp !== mutationStamp) {
+    cache.memberToCacheKey.clear();
+    cache.memberIndexStamp = mutationStamp;
+  }
+  for (const [key, entry] of cache.entries) {
+    if (entry.mutationStamp !== mutationStamp || now - entry.cachedAtMs >= SESSION_GROUP_CACHE_TTL_MS) {
+      unindexCacheEntryMembers(cache, key, entry);
+      cache.entries.delete(key);
+    }
+  }
+  if (cache.entries.size === 0 && cache.memberToCacheKey.size > 0) {
+    cache.memberToCacheKey.clear();
+  }
+}
+
+function storeSessionGroupCacheEntry(
+  cache: SessionGroupCacheState,
+  cacheKey: string,
+  entry: SessionGroupCacheEntry,
+  now: number,
+): void {
+  pruneSessionGroupCache(cache, now, entry.mutationStamp);
+  const existing = cache.entries.get(cacheKey);
+  if (existing) {
+    unindexCacheEntryMembers(cache, cacheKey, existing);
+    cache.entries.delete(cacheKey);
+  }
+  while (cache.entries.size >= SESSION_GROUP_CACHE_MAX_ENTRIES) {
+    const oldest = cache.entries.entries().next().value;
+    if (!oldest) {
+      break;
+    }
+    unindexCacheEntryMembers(cache, oldest[0], oldest[1]);
+    cache.entries.delete(oldest[0]);
+  }
+  cache.entries.set(cacheKey, entry);
+  indexCacheEntryMembers(cache, cacheKey, entry);
+}
+
+function projectSessionGroupForActiveKey(
+  result: SessionGroupResult | null,
+  canonicalActiveKey: string,
+): SessionGroupResult | null {
+  if (!result || result.activeKey === canonicalActiveKey) {
+    return result;
+  }
+  return { ...result, activeKey: canonicalActiveKey };
+}
+
+/**
+ * Walk only the ancestor chain (`O(depth)` point lookups, zero BFS) to find the
+ * group's `rootKey` before cache lookup and in-flight coalescing. Reuses the
+ * loaded `store`, `misses`, and `runIndex` when a cold walk follows so the
+ * subagent run index is still built at most once per walk.
+ */
+function resolveSessionGroupRootForCache(params: { cfg: PlayerOneConfig; canonicalActiveKey: string }): {
+  rootKey: string;
+  runIndex: ReturnType<typeof getSubagentRunRelationshipIndex>;
+  store: Record<string, SessionEntry>;
+  misses: Set<string>;
+} {
+  const { cfg, canonicalActiveKey } = params;
+  const runIndex = getSubagentRunRelationshipIndex();
+  const store: Record<string, SessionEntry> = {};
+  const misses = new Set<string>();
+  const getEntry = (key: string) => loadSessionGroupEntry({ cfg, key, store, misses });
+
+  getEntry(canonicalActiveKey);
+  let rootKey = canonicalActiveKey;
+  let parentOf = resolveGroupParentKey(canonicalActiveKey, store, runIndex.runByChildSessionKey);
+  const ancestorSeen = new Set<string>([canonicalActiveKey]);
+  while (parentOf && !ancestorSeen.has(parentOf)) {
+    ancestorSeen.add(parentOf);
+    rootKey = parentOf;
+    getEntry(parentOf);
+    parentOf = resolveGroupParentKey(parentOf, store, runIndex.runByChildSessionKey);
+  }
+  return { rootKey, runIndex, store, misses };
+}
+
 /**
  * Resolve a group without monopolising the runtime event loop. This is the RPC
  * path: each BFS depth level runs batched indexed lookups, and control returns
  * to HTTP and websocket handling once the turn budget has passed.
  *
- * Results are cached per `(scopeKey, canonicalActiveKey, includeTrashed)` and
- * invalidated on any `sessions.db` write, subagent-registry state mutation, or
- * `trash_index` mutation (plus a 2 s safety TTL). Concurrent requests for the
- * same key and mutation revision coalesce onto one in-flight traversal so
- * multi-tab bursts pay one walk instead of N.
+ * Results are cached per `(scopeKey, rootKey, includeTrashed)` so every tab
+ * viewing any live member of the same tree shares one traversal and one cached
+ * object graph (projecting `activeKey` per caller), while trashed-`activeKey`
+ * queries stay isolated and never poison the shared root entry. Expired and
+ * superseded entries are actively evicted on access, and the cache is capped
+ * at `SESSION_GROUP_CACHE_MAX_ENTRIES` trees.
  */
 export async function loadSessionGroupCooperatively(
   sessionKey: string,
@@ -1667,84 +1821,153 @@ export async function loadSessionGroupCooperatively(
   const includeTrashed = options.includeTrashed === true;
   const cfg = loadConfig();
   const canonicalActiveKey = resolveSessionStoreKey({ cfg, sessionKey });
-  const cacheKey = `${sessionGroupScopeKey(cfg)}\0${canonicalActiveKey}\0${includeTrashed ? "1" : "0"}`;
+  const scopeKey = sessionGroupScopeKey(cfg);
   const mutationStamp = sessionGroupMutationStamp();
   const cache = sessionGroupCache();
   const now = Date.now();
-  const cached = cache.entries.get(cacheKey);
-  if (cached && cached.mutationStamp === mutationStamp && now - cached.cachedAtMs < SESSION_GROUP_CACHE_TTL_MS) {
-    return cached.result;
+  pruneSessionGroupCache(cache, now, mutationStamp);
+
+  // Fast path: member already indexed in a live cached root entry (0 SQLite queries).
+  const indexedCacheKey = cache.memberToCacheKey.get(
+    sessionGroupMemberIndexKey(scopeKey, canonicalActiveKey, includeTrashed),
+  );
+  if (indexedCacheKey) {
+    const cached = cache.entries.get(indexedCacheKey);
+    if (cached && cached.memberKeys?.has(canonicalActiveKey)) {
+      return projectSessionGroupForActiveKey(cached.result, canonicalActiveKey);
+    }
   }
 
-  const inFlightKey = `${cacheKey}\0${mutationStamp}`;
-  const existing = cache.inFlight.get(inFlightKey);
-  if (existing) {
-    if (options.onProgress) {
-      existing.progressListeners.add(options.onProgress);
-    }
-    try {
-      return await withTimeout(() => existing.promise, {
-        timeoutMs: timeoutMs > 0 ? timeoutMs : undefined,
-        label: "session group traversal",
-      });
-    } finally {
+  // Check isolated cache slot (for trashed activeKey requests with includeTrashed=false).
+  const isolatedCacheKey = sessionGroupIsolatedCacheKey(scopeKey, canonicalActiveKey, includeTrashed);
+  const isolatedCached = cache.entries.get(isolatedCacheKey);
+  if (isolatedCached) {
+    return isolatedCached.result;
+  }
+
+  // O(depth) ancestor walk to identify the shared rootKey for cache + in-flight coalescing.
+  const { rootKey, runIndex, store, misses } = resolveSessionGroupRootForCache({
+    cfg,
+    canonicalActiveKey,
+  });
+  const rootCacheKey = sessionGroupRootCacheKey(scopeKey, rootKey, includeTrashed);
+
+  const runCooperativeWalk = async (
+    targetKey: string,
+    targetCacheKey: string,
+    isolated: boolean,
+    reusePreloaded: boolean,
+  ): Promise<SessionGroupResult | null> => {
+    const inFlightKey = `${targetCacheKey}\0${mutationStamp}`;
+    const existing = cache.inFlight.get(inFlightKey);
+    if (existing) {
       if (options.onProgress) {
-        existing.progressListeners.delete(options.onProgress);
+        existing.progressListeners.add(options.onProgress);
       }
-    }
-  }
-
-  const progressListeners = new Set<(progress: SessionGroupTraversalProgress) => void>();
-  if (options.onProgress) {
-    progressListeners.add(options.onProgress);
-  }
-  const runTraversal = async (): Promise<SessionGroupResult | null> => {
-    cache.traversalCount += 1;
-    const startedAt = Date.now();
-    const traversal = traverseSessionGroup(sessionKey, { includeTrashed });
-    let step = traversal.next();
-    while (!step.done) {
-      for (const listener of progressListeners) {
-        listener(step.value);
-      }
-      await yieldTurnIfDue();
-      if (timeoutMs > 0 && Date.now() - startedAt >= timeoutMs) {
-        throw new Error(`session group traversal timed out after ${timeoutMs}ms`);
-      }
-      step = traversal.next();
-    }
-    const result = step.value;
-    // Cache only if no sessions.db, subagent-registry, or trash mutation landed
-    // while the cooperative walk was yielding between turns.
-    if (sessionGroupMutationStamp() === mutationStamp) {
-      if (cache.entries.size >= SESSION_GROUP_CACHE_MAX_ENTRIES && !cache.entries.has(cacheKey)) {
-        const oldestKey = cache.entries.keys().next().value;
-        if (oldestKey !== undefined) {
-          cache.entries.delete(oldestKey);
+      try {
+        return await withTimeout(() => existing.promise, {
+          timeoutMs: timeoutMs > 0 ? timeoutMs : undefined,
+          label: "session group traversal",
+        });
+      } finally {
+        if (options.onProgress) {
+          existing.progressListeners.delete(options.onProgress);
         }
       }
-      cache.entries.set(cacheKey, {
-        mutationStamp,
-        cachedAtMs: Date.now(),
-        result,
-      });
     }
-    return result;
+
+    const progressListeners = new Set<(progress: SessionGroupTraversalProgress) => void>();
+    if (options.onProgress) {
+      progressListeners.add(options.onProgress);
+    }
+    const runTraversal = async (): Promise<SessionGroupResult | null> => {
+      cache.traversalCount += 1;
+      const startedAt = Date.now();
+      const traversal = traverseSessionGroup(targetKey, {
+        includeTrashed,
+        ...(reusePreloaded
+          ? {
+              preloadedRunIndex: runIndex,
+              preloadedStore: store,
+              preloadedMisses: misses,
+            }
+          : {}),
+      });
+      let step = traversal.next();
+      while (!step.done) {
+        for (const listener of progressListeners) {
+          listener(step.value);
+        }
+        await yieldTurnIfDue();
+        if (timeoutMs > 0 && Date.now() - startedAt >= timeoutMs) {
+          throw new Error(`session group traversal timed out after ${timeoutMs}ms`);
+        }
+        step = traversal.next();
+      }
+      const result = step.value;
+      // Cache only if no sessions.db, subagent-registry, or trash mutation landed
+      // while the cooperative walk was yielding between turns.
+      if (sessionGroupMutationStamp() === mutationStamp) {
+        const completedAt = Date.now();
+        const memberKeys = result ? new Set(result.members.map((member) => member.key)) : null;
+        storeSessionGroupCacheEntry(
+          cache,
+          targetCacheKey,
+          {
+            mutationStamp,
+            cachedAtMs: completedAt,
+            result,
+            memberKeys,
+            scopeKey,
+            rootKey: result?.rootKey ?? rootKey,
+            includeTrashed,
+            isolated,
+          },
+          completedAt,
+        );
+      }
+      return result;
+    };
+
+    const promise = runTraversal().finally(() => {
+      if (cache.inFlight.get(inFlightKey)?.promise === promise) {
+        cache.inFlight.delete(inFlightKey);
+      }
+    });
+    cache.inFlight.set(inFlightKey, { promise, progressListeners });
+    try {
+      return await promise;
+    } finally {
+      if (options.onProgress) {
+        progressListeners.delete(options.onProgress);
+      }
+    }
   };
 
-  const promise = runTraversal().finally(() => {
-    if (cache.inFlight.get(inFlightKey)?.promise === promise) {
-      cache.inFlight.delete(inFlightKey);
+  // Look up or populate the shared rootKey entry first.
+  const cachedRoot = cache.entries.get(rootCacheKey);
+  if (cachedRoot) {
+    if (canonicalActiveKey === rootKey || cachedRoot.memberKeys?.has(canonicalActiveKey)) {
+      return projectSessionGroupForActiveKey(cachedRoot.result, canonicalActiveKey);
     }
-  });
-  cache.inFlight.set(inFlightKey, { promise, progressListeners });
-  try {
-    return await promise;
-  } finally {
-    if (options.onProgress) {
-      progressListeners.delete(options.onProgress);
-    }
+    // Requested child is not in the clean root tree (e.g. it is trashed with includeTrashed=false):
+    // run an isolated walk for its own activePath without touching the shared root entry.
+    return await runCooperativeWalk(sessionKey, isolatedCacheKey, true, true);
   }
+
+  const sharedResult = await runCooperativeWalk(rootKey, rootCacheKey, false, true);
+  if (!sharedResult) {
+    if (canonicalActiveKey === rootKey) {
+      return null;
+    }
+    return await runCooperativeWalk(sessionKey, isolatedCacheKey, true, false);
+  }
+  if (canonicalActiveKey === rootKey || sharedResult.members.some((member) => member.key === canonicalActiveKey)) {
+    return projectSessionGroupForActiveKey(sharedResult, canonicalActiveKey);
+  }
+  // Trashed activeKey queried on a cold cache: the shared root entry stays clean,
+  // and this caller receives its own activePath-preserving view.
+  return await runCooperativeWalk(sessionKey, isolatedCacheKey, true, false);
 }
 
 type ListSessionsFromStoreParams = {

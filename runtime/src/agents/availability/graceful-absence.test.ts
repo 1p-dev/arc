@@ -173,7 +173,7 @@ describe("T-1205 Step 9: graceful absence, spillover protection, and VirtualAcco
 
   it("exposes extension_not_installed as the 17th canon AvailabilityReasonCode and evaluates it identically on Default Pool and named pools (Red-Alert 1)", () => {
     expect(AVAILABILITY_REASON_CODES).toContain("extension_not_installed");
-    expect(AVAILABILITY_REASON_CODES).toHaveLength(17);
+    expect(AVAILABILITY_REASON_CODES).toHaveLength(20); // 17 plus the account-use switches' three (T-1206)
 
     // Unmount anthropic-subscription (oauth/token absent) while keeping bundled anthropic api_key installed.
     setProviderExtensionInstalledResolver((provider, credType) => {

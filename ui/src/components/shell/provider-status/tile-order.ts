@@ -34,6 +34,7 @@ const ACTIVE_BY_TILE_STATE: Record<HeaderTileState["kind"], boolean> = {
   idle: false,
   "signed-out": false,
   problem: false,
+  "not-used-in-arc": false,
 };
 
 export function tileStateIsActive(state: HeaderTileState): boolean {

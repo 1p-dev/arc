@@ -17,6 +17,7 @@ import { readStampedTurnNo } from "../../sessions/external-user-input.js";
 import { applyAccountPlanCost } from "../account-plan-cost.js";
 import { runWithAuthProfileRotation } from "../auth-profile-rotation.js";
 import { placeMovingSession } from "../auth-profiles/place-moving-session.js";
+import { loadAuthProfileStoreForRuntime } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import {
   PLAYER_ONE_COMPACTION_CHECKPOINT_HEADINGS,
@@ -48,6 +49,7 @@ import {
 import { collectTextContentBlocks } from "../content-blocks.js";
 import { isProviderKeyFromEnvironment } from "../model-auth-env.js";
 import { resolveApiKeyForProvider } from "../model-auth.js";
+import { describePiCredentialsLeftOut } from "../pi-auth-credentials.js";
 import { persistSessionAccountMove } from "../pi-embedded-runner/run/session-last-turn-store.js";
 import { signInDestinationRefusal } from "../providers/sign-in-destination.js";
 import { isVirtualAccountProfileId } from "../providers/virtual-account-adapter.js";
@@ -59,11 +61,26 @@ import {
 } from "../session-transcript-repair.js";
 import { isRedeliveredContextMessage } from "../system-message-context.js";
 import { testHarnessContextHeaders } from "../test-harness/stream-wrapper.js";
+import { readHeldRunTurnUseContext } from "../turn-origin.js";
 import { resolveCompactionInstructions } from "./compaction-instructions.js";
 import { recordCompactionRefusal } from "./compaction-refusal.js";
 import { getCompactionSafeguardRuntime, type CompactionSafeguardRuntimeValue } from "./compaction-safeguard-runtime.js";
 
 const log = createSubsystemLogger("compaction-safeguard");
+
+/** Each of `provider`'s accounts and why pi holds no key for it, or undefined (no account, or the store unreadable). */
+function describeCompactionAccountsLeftOut(provider: string, agentDir: string | undefined): string | undefined {
+  try {
+    const store = loadAuthProfileStoreForRuntime(agentDir, {
+      readOnly: true,
+      allowKeychainPrompt: false,
+      mode: "canonical-no-external-sync",
+    });
+    return describePiCredentialsLeftOut(store, provider);
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * The compactor's request headers, plus the test harness correlation headers
@@ -1232,9 +1249,18 @@ async function resolveConnectionAuth(
   provider: string,
   cfg: Parameters<typeof resolveApiKeyForProvider>[0]["cfg"],
   agentDir: string | undefined,
+  runId: string | undefined,
 ): Promise<Awaited<ReturnType<typeof resolveApiKeyForProvider>> | undefined> {
   try {
-    return await resolveApiKeyForProvider({ provider, cfg, agentDir, routableFor: "chat" });
+    // The account is chosen for the turn this compaction is part of, unattended or from outside (T-1206).
+    const turnContext = readHeldRunTurnUseContext(runId);
+    return await resolveApiKeyForProvider({
+      provider,
+      cfg,
+      agentDir,
+      routableFor: "chat",
+      ...(turnContext ? { turnContext } : {}),
+    });
   } catch {
     return undefined;
   }
@@ -1354,11 +1380,17 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
     const auth = await ctx.modelRegistry.getApiKeyAndHeaders(model);
     const registryKey = auth.ok ? auth.apiKey : undefined;
     if (!registryKey) {
-      log.warn("Compaction safeguard: no API key available; cancelling compaction to preserve history.");
+      // pi holds no key for a provider whose every account is off in Arc, turned off, suspended or cooling down
+      // (pi-auth-credentials.ts, T-1207): say which accounts and why, and keep the history.
+      const leftOut = describeCompactionAccountsLeftOut(model.provider, runtime?.agentDir);
+      log.warn(
+        `Compaction safeguard: no API key available; cancelling compaction to preserve history.` +
+          (leftOut ? ` provider=${model.provider} accounts=${leftOut}` : ""),
+      );
       recordCompactionRefusal({
         operationId: runtime?.activeOperationId,
         outcome: "skipped",
-        reason: "no API key for the compaction model",
+        reason: leftOut ? `no usable account for ${model.provider}: ${leftOut}` : "no API key for the compaction model",
       });
       return { cancel: true };
     }
@@ -1375,7 +1407,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
       registryAuthSource(ctx.modelRegistry, model.provider) === "environment" ||
       isProviderKeyFromEnvironment(registryKey)
     ) {
-      const connection = await resolveConnectionAuth(model.provider, runtime?.cfg, runtime?.agentDir);
+      const connection = await resolveConnectionAuth(model.provider, runtime?.cfg, runtime?.agentDir, runtime?.runId);
       if (!connection) {
         log.warn("Compaction safeguard: the compaction model's provider is not connected; cancelling compaction.");
         recordCompactionRefusal({

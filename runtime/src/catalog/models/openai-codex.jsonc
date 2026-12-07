@@ -84,6 +84,23 @@
     "plan": "always",
     // Whether its harness agents may use an account nobody switched (canon agent-use.ts; A-1127-11, 27 Nov 2026).
     "agentUseDefault": "on",
+    // Read 2026-12-06: https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance and
+    // https://help.openai.com/en/articles/7730893-data-controls-in-chatgpt. Personal plans (Free, Plus, Pro) train by
+    // default across ChatGPT and Codex unless opted out; Business, Enterprise and Edu are off by default.
+    "termsCheckedAt": "2026-12",
+    "training": {
+      "subscription": {
+        "trains": "if_on",
+        "setting": "chatgpt.com › Settings › Data controls › Improve the model for everyone",
+        "steps": [
+          "Open chatgpt.com and open your profile menu.",
+          "Select Settings, then Data controls.",
+          "Turn off Improve the model for everyone (or select Do not train on my content at https://privacy.openai.com/). One choice covers both ChatGPT and Codex.",
+          "Avoid thumbs up/down feedback on sensitive chats: feedback conversations may still be used for model training on individual plans.",
+        ],
+        "link": "https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance",
+      },
+    },
   },
   // How this provider bills: per token, by plan, or both, as its `account` block says (the publish gate holds the two
   // together).

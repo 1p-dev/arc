@@ -2,6 +2,7 @@ import type { AvailabilityReasonCode, AvailabilityVerdict } from "../../canon/av
 import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../../canon/availability.js";
 import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { isFixtureProvider } from "../../canon/fixture-providers.js";
+import { rowDropReason } from "../../canon/model-routability.js";
 import { isProviderExtensionInstalled } from "../../canon/provider-extension-installed.js";
 import { isLiveDiscoveredChatProvider } from "../../canon/routing-kinds.js";
 import { curatedModelsForRole, isCuratedChatUnsupported, isCuratedManualOnly } from "../../catalog/curated-models.js";
@@ -14,7 +15,11 @@ import {
   isCredentialExtensionInstalled,
   isProviderExtensionAvailableForRouter,
 } from "../auth-profiles/extension-ready.js";
-import { readAccountPlace, servedKindsOfStoredProfile } from "../auth-profiles/routability.js";
+import {
+  providerAccountsAllOffInArc,
+  readAccountPlace,
+  servedKindsOfStoredProfile,
+} from "../auth-profiles/routability.js";
 import { ensureAuthProfileStore, withAuthProfileStoreReadScope } from "../auth-profiles/store.js";
 import { providersWithStoredAccounts } from "../auth-profiles/stored-providers.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
@@ -41,6 +46,7 @@ import {
   resolveActivePoolForContext,
   UNREADABLE_ACTIVE_POOL_ID,
 } from "./active-pool.js";
+import { type ChainAccountFacts, readChainAccountFacts, resetChainAccountFacts } from "./chain-accounts.js";
 import { type ChatRowJudge, chatRowJudge, noteChatNeedsOk, readChatAccountFacts } from "./chat-row-routability.js";
 import { emitRouteEvent } from "./events.js";
 import {
@@ -161,7 +167,15 @@ export type RouteDroppedModel = {
     /** The model is in the Not routable list on Agent Models (canon/model-routability.ts): the default, a
      * role, a need, Auto and a fallback never pick it, and a choice on purpose (a pin, the first model of a
      * rule the operator wrote) still serves on it. */
-    | "model_not_routable";
+    | "model_not_routable"
+    /** The entry names its account by `@profile`, and that account is no longer in the credential store: it was
+     * removed (router sync, account removal). Checked before the catalogue, never recorded as unavailable (T-1206). */
+    | "account_removed"
+    /** Off in Arc, switched off in its account window (Use in Arc, T-1206): every account that could serve the model
+     * is off, so it serves nothing, picked or not. Or the entry names such an account by `@profile`, and stays in the
+     * rule, so turning the account back on restores it as written. Never worded as `account_not_routable`, whose
+     * accounts still serve when picked. No semicolon here: dropped-reason-mirror.test.ts reads the union up to one. */
+    | "not_used_in_arc";
   /** This was the chain's requested primary, so dropping it changed the model used. */
   wasPrimary?: true;
   /**
@@ -420,6 +434,8 @@ type CompiledRule = {
 
 type CompiledRoutes = {
   cacheKey: string;
+  /** What `@profile` entries meet in the credential store (chain-accounts.ts), its key part of `cacheKey`. */
+  chainAccounts: ChainAccountFacts;
   rules: CompiledRule[];
   lists: Map<string, CompiledChain>;
   defaultChain: CompiledChain | null;
@@ -721,6 +737,7 @@ const announcedQuarantineFailOpen = new Set<string>();
 
 export function flushRouterCaches(): void {
   resetKeptOutProviderCache();
+  resetChainAccountFacts();
   compiledCache = null;
   primedCatalog = null;
   announcedProblems.clear();
@@ -758,6 +775,8 @@ function compileChain(params: {
   /** The operator-off set, so a flagged ref whose provider is switched off
    * reports provider_disabled over operator_ignored (ladder: provider > model). */
   disabledProviders?: ReadonlySet<string>;
+  /** An entry naming a removed account, or one off in Arc, leaves with that reason, before the catalogue test. */
+  chainAccounts?: ChainAccountFacts;
 }): CompiledChain {
   const refs: ModelRef[] = [];
   const raw: string[] = [];
@@ -808,6 +827,17 @@ function compileChain(params: {
     seen.add(entryRaw);
     if (entry.thinking && !thinking.has(key)) {
       thinking.set(key, entry.thinking);
+    }
+    // The entry's own account first (Use in Arc, T-1206): a removed account is the true reason, whatever the
+    // catalogue says of a model only that account served, and it never marks the model unavailable.
+    const accountRefusal = profileId ? params.chainAccounts?.refusal(profileId) : undefined;
+    if (accountRefusal) {
+      dropped.push({
+        ref: entryRaw,
+        reason: accountRefusal,
+        ...(index === 0 ? { wasPrimary: true as const } : {}),
+      });
+      continue;
     }
     if (primedCatalog && !primedCatalog.known.has(key)) {
       const cause = skippedModelCause(resolved.ref.provider, params.connectedProviders);
@@ -931,6 +961,7 @@ function resolveListRef(params: {
         operatorIgnored: params.compiled.operatorIgnored,
         connectedProviders: params.compiled.connectedProviders,
         disabledProviders: params.compiled.disabledProviders,
+        chainAccounts: params.compiled.chainAccounts,
       }),
       auto: true,
     };
@@ -964,6 +995,7 @@ function resolveListRef(params: {
       operatorIgnored: params.compiled.operatorIgnored,
       connectedProviders: params.compiled.connectedProviders,
       disabledProviders: params.compiled.disabledProviders,
+      chainAccounts: params.compiled.chainAccounts,
     });
     // A role ref is catalogue-derived: curated models the operator doesn't
     // have are EXPECTED filtering, not a configured chain shrinking. Reporting
@@ -979,6 +1011,7 @@ function resolveListRef(params: {
     operatorIgnored: params.compiled.operatorIgnored,
     connectedProviders: params.compiled.connectedProviders,
     disabledProviders: params.compiled.disabledProviders,
+    chainAccounts: params.compiled.chainAccounts,
   });
 }
 
@@ -1023,7 +1056,8 @@ function liveVoiceRouteHasPriority(context: RoutingContext): boolean {
 }
 
 function compileRoutes(cfg: PlayerOneConfig): CompiledRoutes {
-  const cacheKey = `${routingStoreRevision()}|${primedCatalog?.signature ?? ""}`;
+  const chainAccounts = readChainAccountFacts();
+  const cacheKey = `${routingStoreRevision()}|${primedCatalog?.signature ?? ""}|${chainAccounts.key}`;
   if (compiledCache?.cacheKey === cacheKey) {
     return compiledCache;
   }
@@ -1032,6 +1066,7 @@ function compileRoutes(cfg: PlayerOneConfig): CompiledRoutes {
   const unavailable = readUnavailableModelKeys();
   const compiled: CompiledRoutes = {
     cacheKey,
+    chainAccounts,
     rules: [],
     lists: new Map(),
     defaultChain: null,
@@ -1062,6 +1097,7 @@ function compileRoutes(cfg: PlayerOneConfig): CompiledRoutes {
         operatorIgnored: compiled.operatorIgnored,
         connectedProviders: compiled.connectedProviders,
         disabledProviders: compiled.disabledProviders,
+        chainAccounts: compiled.chainAccounts,
       }),
     );
   }
@@ -1392,7 +1428,7 @@ function notRoutableDrop(params: {
     return undefined;
   }
   return {
-    reason: verdict.drop,
+    reason: rowDropReason(verdict),
     // A held row is its own line: the card names the model that waits for the operator's OK.
     once:
       verdict.level === "account"
@@ -1570,10 +1606,37 @@ function routerChatJudge(compiled: CompiledRoutes, keptOut: () => KeptOutProvide
     }
     return keptOut().get(row.provider);
   };
+  // Every account of the provider is off in Arc, by the one decider (`accountUseRefusal`), whatever places the store
+  // holds: such a row serves nothing, so it is never the route's choice, also on a store with no place and no yes kept,
+  // where the kept-out providers keep nothing out (Use in Arc, T-1206). The kept-out reading itself is unchanged.
+  const offInArc = new Map<string, boolean>();
+  const allOffInArc = (provider: string): boolean => {
+    let off = offInArc.get(provider);
+    if (off === undefined) {
+      try {
+        store ??= ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+        off = providerAccountsAllOffInArc(store, provider);
+      } catch {
+        // A store that cannot be read keeps nothing out here, as the kept-out reading fails open.
+        off = false;
+      }
+      offInArc.set(provider, off);
+    }
+    return off;
+  };
   return chatRowJudge({
-    accountReason: (row) => (named.hasNamedAccount?.(row) ? named.accountReason(row) : keptOutFor(row)?.reason),
+    accountReason: (row) =>
+      named.hasNamedAccount?.(row)
+        ? named.accountReason(row)
+        : (keptOutFor(row)?.reason ?? (allOffInArc(row.provider) ? "placed_not_routable" : undefined)),
+    accountNotUsedInArc: (row) =>
+      named.hasNamedAccount?.(row)
+        ? named.accountNotUsedInArc?.(row) === true
+        : keptOutFor(row)?.notUsedInArc === true || allOffInArc(row.provider),
     accountCanBill: (row) =>
-      named.hasNamedAccount?.(row) ? named.accountCanBill(row) : (keptOutFor(row)?.canBill ?? true),
+      named.hasNamedAccount?.(row)
+        ? named.accountCanBill(row)
+        : allOffInArc(row.provider) || (keptOutFor(row)?.canBill ?? true),
     allowed: compiled.allowedModels,
     blocked: compiled.notRoutableModels,
     noteNeedsOk: noteChatNeedsOk,
@@ -1955,7 +2018,7 @@ function implicitDefaultChain(params: {
     if (top && topVerdict && !topVerdict.routable) {
       dropped.push({
         ref: modelKey(providerId, top),
-        reason: topVerdict.drop,
+        reason: rowDropReason(topVerdict),
         ...(topVerdict.level === "account" && topVerdict.needsOk ? { needsOk: true as const } : {}),
       });
     }
@@ -2282,6 +2345,7 @@ function resolveNeedChain(params: {
     operatorIgnored: params.compiled.operatorIgnored,
     connectedProviders: params.compiled.connectedProviders,
     disabledProviders: params.compiled.disabledProviders,
+    chainAccounts: params.compiled.chainAccounts,
   });
   const chain = restrictToConnectedProviders({
     chain: { ...compiled, dropped: [] },

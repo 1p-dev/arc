@@ -25,6 +25,7 @@ import { createRequire } from "node:module";
 import * as path from "node:path";
 import type { AccountKind } from "../../canon/account-kind.js";
 import { authProfileDeclinedPlan, authProfileOnPlan } from "../../canon/account-plan.js";
+import type { AccountUseState } from "../../canon/account-use.js";
 import type { AgentUseState } from "../../canon/agent-use.js";
 import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../../canon/availability.js";
 import { credentialDrawsPaidExtra, type BillingPhrase } from "../../canon/billing-phrase.js";
@@ -507,6 +508,16 @@ export type ProviderInfo = {
    * added by `onboard.status` (`gateway/server-methods/onboard-agent-use.ts`), absent on every other row.
    */
   agentUse?: AgentUseState;
+  /**
+   * The account's use switches (canon `account-use.ts`, Use in Arc, T-1206), each where the account carries it: "Use in
+   * Arc", "Let my agents use it", "Unattended work", "Other people's use". Added by `onboard.status`
+   * (`gateway/server-methods/onboard-account-use.ts`). `agentUse` above is kept one release as an alias of `uses.agents`.
+   */
+  uses?: OnboardAccountUses;
+  /** The account is paused in its router (the router's own `disabled` field), for every app on that router. */
+  routerPaused?: boolean;
+  /** Whether the provider trains on what this account sends, from its catalogue file, by account kind. */
+  training?: OnboardAccountTraining;
   /**
    * Operator-set billing configuration on a router or custom connection (A-1129-01, canon `owner-billing.ts`).
    * Present only when the account supports owner-set billing.
@@ -1546,6 +1557,8 @@ export function checkOnboardStatus(stateDir: string, options?: CheckOnboardStatu
         ...(virtualCred ? { via: virtualCred.via } : {}),
         ...(routerDown ? { routerDown } : {}),
         ...(disabledInRouter ? { disabledInRouter } : {}),
+        // The router's own `disabled` field, which "Pause in the router too" sets (Use in Arc 03 row 15).
+        ...(disabledInRouter ? { routerPaused: true } : {}),
         ...(suspendedByProvider ? { suspendedByProvider } : {}),
         ...(notServing ? { notServing } : {}),
         ...(paidExtra ? { paidExtra } : {}),
@@ -1700,3 +1713,20 @@ export function checkOnboardStatus(stateDir: string, options?: CheckOnboardStatu
 
   return { hasCredentials: sources.length > 0, sources, providers, accountOrder, lastGood };
 }
+
+/** One account's use switches on its Accounts row (`uses`); a switch the account does not carry is absent. */
+export type OnboardAccountUses = {
+  arc?: AccountUseState & { setterName?: string };
+  agents?: AgentUseState;
+  unattended?: AccountUseState & { setterName?: string };
+  others?: AccountUseState & { setterName?: string };
+};
+
+/** One account's training facts on its Accounts row (`training`), from its catalogue file's `account.training`. */
+export type OnboardAccountTraining = {
+  trains: "yes" | "no" | "if_on" | "unknown";
+  setting?: string;
+  steps?: string[];
+  link?: string;
+  checkedAt?: string;
+};

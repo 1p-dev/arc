@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { clearOperatorToolClaimsForTest, operatorToolClaim } from "../agents/tools/policy/operator-tool-claims.js";
 import { getTool } from "../agents/tools/registry/catalog.js";
 import { clearPluginLoaderCache, loadPlayerOnePlugins } from "./loader.js";
@@ -73,6 +73,15 @@ function loaded(registry: ReturnType<typeof loadPlayerOnePlugins>) {
   return registry.plugins.filter((plugin) => plugin.id === "acme-cloud");
 }
 
+// No bundled plugins: every case here is about an operator package and a
+// tenant copy, and a load the config leaves open would otherwise hand all ~40
+// bundled extensions to jiti from source, 110-128 s cold on a busy runner
+// (T-1207). An empty folder keeps the loader's real path with nothing bundled.
+const bundledDirBefore = process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR;
+beforeAll(() => {
+  process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR = path.join(fixtureRoot, "no-bundled-extensions");
+});
+
 afterEach(() => {
   setOperatorExtensionsForTest({ dirs: [], packages: [], refused: [] });
   clearPluginLoaderCache();
@@ -81,6 +90,11 @@ afterEach(() => {
 });
 
 afterAll(() => {
+  if (bundledDirBefore === undefined) {
+    delete process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR;
+  } else {
+    process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR = bundledDirBefore;
+  }
   fs.rmSync(fixtureRoot, { recursive: true, force: true });
 });
 

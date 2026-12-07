@@ -1,12 +1,3 @@
-// THIS is the live agent-run handler, and now the only one. The runtime
-// `agent` RPC (gateway/server-methods/agent.ts -> agentCommandFromIngress),
-// the CLI (cli/program/register.agent.ts), HTTP ingress (openai-http /
-// openresponses-http) and the plugin SDK (plugin-sdk/agent-command.runtime.ts)
-// all run through here. Post-run behaviour for the UI / homepage chat (model
-// fallback promotion, dev toggles, etc.) belongs HERE.
-// The orphaned near-duplicate that used to sit at src/agents/agent-command.ts
-// is gone; its history is under that path if you need it.
-// See engram: 2026-06-01-two-agent-command-implementations.
 import { withHarnessTurnOrigin } from "../acp/control-plane/harness-turn-origin.js";
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { harnessResumeOf, harnessResumeStillDue, type HarnessResumeOf } from "../acp/harness-heartbeat.js";
@@ -24,6 +15,17 @@ import {
   resolveAcpDispatchPolicyError,
   scheduledHarnessTurnRefusal,
 } from "../agents/harness-permissions/index.js";
+import { withSessionPassOnMark } from "../agents/tools/policy/inside-session.js";
+// THIS is the live agent-run handler, and now the only one. The runtime
+// `agent` RPC (gateway/server-methods/agent.ts -> agentCommandFromIngress),
+// the CLI (cli/program/register.agent.ts), HTTP ingress (openai-http /
+// openresponses-http) and the plugin SDK (plugin-sdk/agent-command.runtime.ts)
+// all run through here. Post-run behaviour for the UI / homepage chat (model
+// fallback promotion, dev toggles, etc.) belongs HERE.
+// The orphaned near-duplicate that used to sit at src/agents/agent-command.ts
+// is gone; its history is under that path if you need it.
+// See engram: 2026-06-01-two-agent-command-implementations.
+import { readTurnUseContextOfRun } from "../agents/turn-use-context-of-run.js";
 import { withEngramRunAdmission } from "../engram/admission.js";
 import {
   assertEngramEmbeddedRuntime,
@@ -33,6 +35,7 @@ import {
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { createTaggedLogger } from "../logging/tagged-log.js";
 import { getSessionProjectId } from "../projects/store.js";
+import { turnUseContext } from "../sessions/turn-use-context.js";
 
 const log = createSubsystemLogger("commands/agent");
 const autoLog = createTaggedLogger(log, "auto-model");
@@ -1536,6 +1539,11 @@ async function agentCommandInternalAdmitted(
           ...(resumesOwnChatTurn ? { resumesOwnChatTurn } : {}),
         };
         const personsOwnChat = isPersonsOwnChatTurn(turnOrigin, turnEntry);
+        // What the turn is for the accounts its harness's pool may use (unattended, from outside; T-1206).
+        const useContext = turnUseContext(withSessionPassOnMark(turnOrigin, sessionKey), {
+          ...turnEntry,
+          trigger: "user",
+        });
         const agentUseRefusal = await harnessAgentUseRefusal({ sessionKey, origin: turnOrigin, ...turnEntry });
         if (agentUseRefusal) {
           throw new Error(agentUseRefusal);
@@ -1636,7 +1644,7 @@ async function agentCommandInternalAdmitted(
               },
             },
             turnOrigin,
-            { personsOwnChat },
+            { personsOwnChat, useContext },
           ),
         );
         sessionEntry = turnTranscript.sessionEntry;
@@ -2781,6 +2789,19 @@ async function agentCommandInternalAdmitted(
         // skipped (ignored by you, switched off by you, flagged) leads the
         // runtime walk's own skips and failures.
         priorTrace: routeDroppedTraceSteps(route.dropped),
+        // What the turn is for the accounts it may use (T-1206), read as the run reads it, so the walk passes over a
+        // model whose accounts are all switched off for it.
+        turnContext: readTurnUseContextOfRun({
+          sessionKey,
+          inputProvenance: opts.inputProvenance,
+          inputSystemEntry: opts.inputSystemEntry,
+          inputSystemEntries: opts.inputSystemEntries,
+          trigger: "user",
+          senderIsOwner: opts.senderIsOwner,
+          ownerAuthoritySource: opts.ownerAuthoritySource,
+          messageChannel,
+          ...(isTelephonyRoutingScope(runContext.routing?.scope) ? { telephonyTurn: true } : {}),
+        }),
         // Same decision runAgentAttempt makes per attempt, asked once up front
         // so the chain can drop a candidate that cannot carry this run's tools.
         // Pure function of opts, so the two can never disagree.

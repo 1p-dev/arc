@@ -31,6 +31,8 @@ export * from "../agents/vllm-defaults.js";
 export { agentCommand, agentCommandFromIngress } from "./agent-command.runtime.js";
 export * from "../tts/tts.js";
 
+// Use in Arc (T-1206): whether Arc may use an account at all, yes or no; never the store or its use maps.
+export { accountUsableInArc } from "../agents/auth-profiles/account-use-refusal.js";
 export {
   CLAUDE_CLI_PROFILE_ID,
   CODEX_CLI_PROFILE_ID,

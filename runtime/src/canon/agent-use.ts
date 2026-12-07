@@ -14,89 +14,71 @@
  * - It binds coding-harness agents only (`agents/harness-permissions/agent-use.ts`): a person's own chat with the agent
  *   may always use the account.
  *
- * The UI cannot import this; its copies are pinned by `agent-use.ui-parity.test.ts`. This module imports nothing.
+ * The rule for every switch is `account-use.ts`; this is its `agents` switch under its first names. The UI cannot import
+ * this; its copies are pinned by `agent-use.ui-parity.test.ts`.
  */
+
+import {
+  ACCOUNT_USE_BY_OPERATOR,
+  ACCOUNT_USE_DEFAULT,
+  ACCOUNT_USE_DEFAULTS,
+  type AccountUseDefault,
+  type AccountUseLinks,
+  type AccountUseProviderFacts,
+  type AccountUseSetting,
+  type AccountUseState,
+  isAccountUseDefault,
+  parseAccountUseSetting,
+  resolveAccountUse,
+} from "./account-use.js";
 
 /** What the switch is called, on Accounts and in the refusal that names it. */
 export const AGENT_USE_SWITCH_LABEL = "Let my agents use it";
 
-export const AGENT_USE_DEFAULTS = ["on", "off"] as const;
-export type AgentUseDefault = (typeof AGENT_USE_DEFAULTS)[number];
-
-export function isAgentUseDefault(value: unknown): value is AgentUseDefault {
-  return typeof value === "string" && (AGENT_USE_DEFAULTS as readonly string[]).includes(value);
-}
+/** The agent-use names below are the `agents` switch of `account-use.ts`, kept as aliases for their callers. */
+export const AGENT_USE_DEFAULTS = ACCOUNT_USE_DEFAULTS;
+export type AgentUseDefault = AccountUseDefault;
+export const isAgentUseDefault = isAccountUseDefault;
 
 /** Who set the switch, when the operator set it from Accounts. A confirmed agent's is its session and its why. */
-export const AGENT_USE_BY_OPERATOR = "operator";
+export const AGENT_USE_BY_OPERATOR = ACCOUNT_USE_BY_OPERATOR;
 
 /** One account's switch as somebody set it: whether agents may use it, who set it, and when (ISO 8601). */
-export type AgentUseSetting = { allowed: boolean; by: string; at: string };
-
-/** The longest `by` kept: a session key and one line of why. */
-const MAX_BY = 600;
+export type AgentUseSetting = AccountUseSetting;
 
 /** A stored setting as one, or undefined for anything malformed, which reads as no setting (the default). */
-export function parseAgentUseSetting(value: unknown): AgentUseSetting | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return undefined;
-  }
-  const { allowed, by, at } = value as Record<string, unknown>;
-  if (typeof allowed !== "boolean" || typeof by !== "string" || !by.trim() || typeof at !== "string") {
-    return undefined;
-  }
-  if (!Number.isFinite(Date.parse(at))) {
-    return undefined;
-  }
-  return { allowed, by: by.trim().slice(0, MAX_BY), at };
-}
+export const parseAgentUseSetting = parseAccountUseSetting;
 
 /** Links shown after a note, under one label. */
-export type AgentUseNoteLinks = { label: string; urls: readonly string[] };
+export type AgentUseNoteLinks = AccountUseLinks;
 
 /**
  * What a provider's own source says of its accounts' switch: its catalogue file (`account.agentUseDefault`,
  * `account.agentUseNote`), or, for a provider with no file, the sign-in hook of the harness whose accounts they are
  * (`HarnessSignIn.agentUseSwitch`). Absent: the default is on.
  */
-export type AgentUseProviderFacts = { default?: AgentUseDefault; note?: string; noteLinks?: AgentUseNoteLinks };
+export type AgentUseProviderFacts = Pick<AccountUseProviderFacts, "default" | "note" | "noteLinks">;
 
 /** The default when neither the catalogue nor a sign-in hook says: agents may use the account, as before the switch. */
-export const AGENT_USE_DEFAULT: AgentUseDefault = "on";
+export const AGENT_USE_DEFAULT: AgentUseDefault = ACCOUNT_USE_DEFAULT;
 
 /** An account's switch as it stands: whether agents may use it now, and what that comes from. */
-export type AgentUseState = {
-  allowed: boolean;
-  /** The provider's default, which applies while nobody has set the switch. */
-  default: AgentUseDefault;
-  /** The switch as somebody set it; absent while the default applies. */
-  setting?: AgentUseSetting;
+export type AgentUseState = AccountUseState & {
   /**
    * Who set it, as the Accounts row names them: the agent's name (else its id) when an agent set it, never its session
    * key or its why (Frank, 27 Nov 2026: no ids in what he sees). Absent when the operator set it (the row says "you")
    * and while the default applies. Added where the row is built (`gateway/server-methods/onboard-agent-use.ts`).
    */
   setterName?: string;
-  note?: string;
-  noteLinks?: AgentUseNoteLinks;
 };
 
 /**
  * Pure. An account's switch: its own setting when somebody set it, else its provider's default, as its catalogue file or
- * its harness's sign-in hook gives it, else on.
+ * its harness's sign-in hook gives it, else on. `resolveAccountUse("agents", …)`.
  */
 export function resolveAgentUse(params: {
   setting?: AgentUseSetting;
   provider?: AgentUseProviderFacts;
 }): AgentUseState {
-  const byDefault = params.provider?.default ?? AGENT_USE_DEFAULT;
-  const note = params.provider?.note;
-  const noteLinks = note ? params.provider?.noteLinks : undefined;
-  return {
-    allowed: params.setting ? params.setting.allowed : byDefault === "on",
-    default: byDefault,
-    ...(params.setting ? { setting: params.setting } : {}),
-    ...(note ? { note } : {}),
-    ...(noteLinks ? { noteLinks } : {}),
-  };
+  return resolveAccountUse("agents", params);
 }

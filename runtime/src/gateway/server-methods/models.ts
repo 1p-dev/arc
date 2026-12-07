@@ -1,5 +1,8 @@
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
-import { routerRowsServedByAccounts } from "../../agents/auth-profiles/router-connection-rows.js";
+import {
+  routerConnectionsOffInArc,
+  routerRowsServedByAccounts,
+} from "../../agents/auth-profiles/router-connection-rows.js";
 import {
   ensureAuthProfileStore,
   getAuthProfileStoreFileStamp,
@@ -151,19 +154,22 @@ function listModels(catalog: ModelCatalogEntry[], cfg: PlayerOneConfig, agentDir
   });
   // A router connection's own row that a synced account in a real service serves is left out: that account lists
   // the model from its service (Option A, D-1203). Rows no such account serves stay. Fail-open: hides nothing.
-  const servedByAccounts = (() => {
+  // A connection whose plain pool reaches an account off in Arc lists none of its own rows (Use in Arc 03 row 7).
+  const { servedByAccounts, connectionsOff } = (() => {
     try {
-      return routerRowsServedByAccounts(ensureAuthProfileStore(agentDir));
+      const store = ensureAuthProfileStore(agentDir);
+      return { servedByAccounts: routerRowsServedByAccounts(store), connectionsOff: routerConnectionsOffInArc(store) };
     } catch {
-      return new Map<string, Set<string>>();
+      return { servedByAccounts: new Map<string, Set<string>>(), connectionsOff: new Set<string>() };
     }
   })();
   const allowed = allowedCatalog.length > 0 ? allowedCatalog : catalog;
   const base =
-    servedByAccounts.size > 0
-      ? allowed.filter(
-          (entry) => !servedByAccounts.get(normalizeProviderIdForAuth(entry.provider))?.has(entry.id.toLowerCase()),
-        )
+    servedByAccounts.size > 0 || connectionsOff.size > 0
+      ? allowed.filter((entry) => {
+          const provider = normalizeProviderIdForAuth(entry.provider);
+          return !connectionsOff.has(provider) && !servedByAccounts.get(provider)?.has(entry.id.toLowerCase());
+        })
       : allowed;
   // Annotate reachability-by-routing so pickers can show "manual only" on
   // models excluded from every chain (#181). Fail-open: if the routing

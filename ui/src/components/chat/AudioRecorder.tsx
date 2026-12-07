@@ -8,6 +8,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { useFreshHoverDelay } from "@/components/ui/fresh-hover-intent";
 import { ComposerActionTooltipPanel } from "@/components/chat/ComposerActionTooltip";
 import { VoiceRecordingOptions } from "@/components/chat/VoiceRecordingOptions";
+import type { ComposerMicMode } from "@/contexts/VoiceSettingsContext";
 import type { AutoSubmitSensitivity } from "@/lib/audio-auto-submit";
 import { formatVoiceShortcut, type VoiceShortcut } from "@/lib/voice-shortcut";
 import {
@@ -39,6 +40,8 @@ interface AudioRecorderProps {
   onCancel: () => void;
   sendDisabled: boolean;
   hideSpeakBack?: boolean;
+  composerMicMode?: ComposerMicMode;
+  onComposerMicModeChange?: (mode: ComposerMicMode) => void;
   speakBackEnabled: boolean;
   speakBackPending: boolean;
   onSpeakBackChange: (enabled: boolean) => void;
@@ -249,6 +252,8 @@ export function AudioRecorder({
   onCancel,
   sendDisabled,
   hideSpeakBack = false,
+  composerMicMode = "dictate",
+  onComposerMicModeChange,
   speakBackEnabled,
   speakBackPending,
   onSpeakBackChange,
@@ -582,6 +587,8 @@ export function AudioRecorder({
           aria-label="Voice recording options"
         >
           <VoiceRecordingOptions
+            composerMicMode={composerMicMode}
+            onComposerMicModeChange={onComposerMicModeChange}
             hideSpeakBack={hideSpeakBack}
             speakBackEnabled={speakBackEnabled}
             speakBackPending={speakBackPending}

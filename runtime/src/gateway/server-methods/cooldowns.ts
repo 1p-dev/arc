@@ -7,14 +7,11 @@ import { clearAuthProfileCooldown } from "../../agents/auth-profiles/usage.js";
 import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-account-fields.js";
 import { emitCooldownEvent } from "../../agents/cooldown/events.js";
 import { normalizeProviderId } from "../../agents/model-selection.js";
-import {
-  getVirtualAccountAdapter,
-  type AdapterConnectionContext,
-} from "../../agents/providers/virtual-account-adapter.js";
+import { getVirtualAccountAdapter } from "../../agents/providers/virtual-account-adapter.js";
 import { resolveVirtualAccountUsageAuthForProfile } from "../../infra/provider-usage.auth.js";
 import { invalidateProviderUsageSummaryCache, loadProviderUsageSummary } from "../../infra/provider-usage.load.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
-import { guardRouterManagementFetch } from "../router-panel/management-hold.js";
+import { routerAccountManagementConnection } from "../router-panel/account-pause.js";
 import { isAuthoritativeRouterOperator } from "../router-panel/rpc.js";
 import { consumeSharedRouterClearApproval } from "./shared-router-clear-approval.js";
 import type { GatewayRequestHandlers } from "./types.js";
@@ -222,8 +219,8 @@ export const cooldownsHandlers: GatewayRequestHandlers = {
         }
         try {
           const auth = await resolveVirtualAccountUsageAuthForProfile({ store, profileId: id });
-          const virtual = auth?.virtualAccount;
-          if (!virtual || !auth?.token) {
+          const conn = routerAccountManagementConnection(auth);
+          if (!conn) {
             routerHolds.push({
               profileId: id,
               routerStillHolding: true,
@@ -233,24 +230,6 @@ export const cooldownsHandlers: GatewayRequestHandlers = {
             });
             continue;
           }
-          const guarded = guardRouterManagementFetch({
-            provider: virtual.connectionProviderId,
-            managementKey: auth.token,
-            fetchFn: fetch,
-          });
-          const conn: AdapterConnectionContext = {
-            providerId: virtual.connectionProviderId,
-            connectionProfileId: virtual.via.connectionProfileId,
-            baseUrl: virtual.baseUrl,
-            managementToken: auth.token, // secret-scan-ok: parent router management key
-            managementRoot: virtual.routerRoot,
-            upstreamProvider: virtual.upstreamProvider,
-            accountKind: virtual.accountKind,
-            ...(virtual.planHint ? { planHint: virtual.planHint } : {}),
-            fetchFn: fetch,
-            managementFetch: guarded.fetchFn,
-            managementHeldUntil: guarded.heldUntil,
-          };
           const allowSharedRouterClear = operatorConfirmedSharedRouter || tokenApproved;
           const clearedRouter = await adapter.clearCooldown(
             conn,

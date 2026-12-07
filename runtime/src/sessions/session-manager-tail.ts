@@ -55,6 +55,24 @@ export type PreTailIdSet = {
   otherIds: Set<string>;
 };
 
+export type SerializedPreTailIdSet = {
+  sortedHexIdsBase64: string;
+  otherIds: string[];
+};
+
+export type SerializedTranscriptPreCompactionMetadata = {
+  hasCompaction: boolean;
+  hasThinkingLevelChange: boolean;
+  lastModelSnapshot?: TailModelSnapshot;
+  lastThinkingSnapshotLevel?: string;
+  hasGoogleTurnOrderingMarker: boolean;
+  compactionGeneration: CompactionGenerationPreTailSeed;
+  currentGenHighestMarkByModel: Record<string, number>;
+  knownEntryIds: SerializedPreTailIdSet;
+  nonLinearBranchCount: number;
+  lastObservedEntryId: string | null;
+};
+
 export type TranscriptPreCompactionMetadata = {
   /** True when at least one `compaction` entry sits on the active branch. */
   hasCompaction: boolean;
@@ -231,6 +249,213 @@ function clonePreTailIdSet(source: PreTailIdSet): PreTailIdSet {
   };
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function deserializeStringRecord(raw: unknown): Record<string, string> | undefined {
+  if (!isPlainRecord(raw)) {
+    return undefined;
+  }
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (typeof value !== "string") {
+      return undefined;
+    }
+    out[key] = value;
+  }
+  return out;
+}
+
+function deserializeNumberRecord(raw: unknown): Record<string, number> | undefined {
+  if (!isPlainRecord(raw)) {
+    return undefined;
+  }
+  const out: Record<string, number> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      return undefined;
+    }
+    out[key] = value;
+  }
+  return out;
+}
+
+function deserializeTailModelSnapshot(raw: unknown): TailModelSnapshot | undefined {
+  if (!isPlainRecord(raw)) {
+    return undefined;
+  }
+  if (typeof raw.timestamp !== "number" || !Number.isFinite(raw.timestamp)) {
+    return undefined;
+  }
+  if (raw.provider !== undefined && typeof raw.provider !== "string") {
+    return undefined;
+  }
+  if (raw.modelApi !== undefined && raw.modelApi !== null && typeof raw.modelApi !== "string") {
+    return undefined;
+  }
+  if (raw.modelId !== undefined && typeof raw.modelId !== "string") {
+    return undefined;
+  }
+  if (raw.credentialType !== undefined && typeof raw.credentialType !== "string") {
+    return undefined;
+  }
+  if (raw.initiatedBy !== undefined && typeof raw.initiatedBy !== "string") {
+    return undefined;
+  }
+  return {
+    timestamp: raw.timestamp,
+    ...(raw.provider !== undefined ? { provider: raw.provider } : {}),
+    ...(raw.modelApi !== undefined ? { modelApi: raw.modelApi } : {}),
+    ...(raw.modelId !== undefined ? { modelId: raw.modelId } : {}),
+    ...(raw.credentialType !== undefined ? { credentialType: raw.credentialType } : {}),
+    ...(raw.initiatedBy !== undefined ? { initiatedBy: raw.initiatedBy } : {}),
+  };
+}
+
+export function serializeTranscriptPreCompactionMetadata(
+  meta: TranscriptPreCompactionMetadata,
+): SerializedTranscriptPreCompactionMetadata {
+  let sorted = meta.knownEntryIds.sortedHexIds;
+  if (meta.knownEntryIds.extraHexIds.length > 0) {
+    const merged = new Uint32Array(sorted.length + meta.knownEntryIds.extraHexIds.length);
+    merged.set(sorted, 0);
+    merged.set(meta.knownEntryIds.extraHexIds, sorted.length);
+    sorted = buildSortedUniqueUint32(merged);
+  }
+  const bytes = Buffer.allocUnsafe(sorted.length * 4);
+  for (let i = 0; i < sorted.length; i += 1) {
+    bytes.writeUInt32LE(sorted[i], i * 4);
+  }
+  return {
+    hasCompaction: meta.hasCompaction,
+    hasThinkingLevelChange: meta.hasThinkingLevelChange,
+    ...(meta.lastModelSnapshot ? { lastModelSnapshot: { ...meta.lastModelSnapshot } } : {}),
+    ...(meta.lastThinkingSnapshotLevel !== undefined
+      ? { lastThinkingSnapshotLevel: meta.lastThinkingSnapshotLevel }
+      : {}),
+    hasGoogleTurnOrderingMarker: meta.hasGoogleTurnOrderingMarker,
+    compactionGeneration: {
+      ...(meta.compactionGeneration.latestWarning
+        ? { latestWarning: { ...meta.compactionGeneration.latestWarning } }
+        : {}),
+      ...(meta.compactionGeneration.lastAssistantModel !== undefined
+        ? { lastAssistantModel: meta.compactionGeneration.lastAssistantModel }
+        : {}),
+      requestSourceByOperationId: { ...meta.compactionGeneration.requestSourceByOperationId },
+      previousGenHighestMarkByModel: { ...meta.compactionGeneration.previousGenHighestMarkByModel },
+    },
+    currentGenHighestMarkByModel: { ...meta.currentGenHighestMarkByModel },
+    knownEntryIds: {
+      sortedHexIdsBase64: bytes.toString("base64"),
+      otherIds: Array.from(meta.knownEntryIds.otherIds),
+    },
+    nonLinearBranchCount: meta.nonLinearBranchCount,
+    lastObservedEntryId: meta.lastObservedEntryId,
+  };
+}
+
+export function deserializeTranscriptPreCompactionMetadata(raw: unknown): TranscriptPreCompactionMetadata | undefined {
+  if (!isPlainRecord(raw)) {
+    return undefined;
+  }
+  if (
+    typeof raw.hasCompaction !== "boolean" ||
+    typeof raw.hasThinkingLevelChange !== "boolean" ||
+    typeof raw.hasGoogleTurnOrderingMarker !== "boolean" ||
+    typeof raw.nonLinearBranchCount !== "number" ||
+    !Number.isInteger(raw.nonLinearBranchCount) ||
+    raw.nonLinearBranchCount < 0 ||
+    (raw.lastObservedEntryId !== null && typeof raw.lastObservedEntryId !== "string")
+  ) {
+    return undefined;
+  }
+  if (raw.lastThinkingSnapshotLevel !== undefined && typeof raw.lastThinkingSnapshotLevel !== "string") {
+    return undefined;
+  }
+  let lastModelSnapshot: TailModelSnapshot | undefined;
+  if (raw.lastModelSnapshot !== undefined) {
+    lastModelSnapshot = deserializeTailModelSnapshot(raw.lastModelSnapshot);
+    if (!lastModelSnapshot) {
+      return undefined;
+    }
+  }
+  if (!isPlainRecord(raw.compactionGeneration)) {
+    return undefined;
+  }
+  const cg = raw.compactionGeneration;
+  let latestWarning: { generation: string; model: string } | undefined;
+  if (cg.latestWarning !== undefined) {
+    if (
+      !isPlainRecord(cg.latestWarning) ||
+      typeof cg.latestWarning.generation !== "string" ||
+      typeof cg.latestWarning.model !== "string"
+    ) {
+      return undefined;
+    }
+    latestWarning = { generation: cg.latestWarning.generation, model: cg.latestWarning.model };
+  }
+  if (cg.lastAssistantModel !== undefined && typeof cg.lastAssistantModel !== "string") {
+    return undefined;
+  }
+  const requestSourceByOperationId = deserializeStringRecord(cg.requestSourceByOperationId);
+  const previousGenHighestMarkByModel = deserializeNumberRecord(cg.previousGenHighestMarkByModel);
+  const currentGenHighestMarkByModel = deserializeNumberRecord(raw.currentGenHighestMarkByModel);
+  if (!requestSourceByOperationId || !previousGenHighestMarkByModel || !currentGenHighestMarkByModel) {
+    return undefined;
+  }
+  if (!isPlainRecord(raw.knownEntryIds)) {
+    return undefined;
+  }
+  const rawKnown = raw.knownEntryIds;
+  if (typeof rawKnown.sortedHexIdsBase64 !== "string" || !Array.isArray(rawKnown.otherIds)) {
+    return undefined;
+  }
+  const otherIds = new Set<string>();
+  for (const id of rawKnown.otherIds) {
+    if (typeof id !== "string") {
+      return undefined;
+    }
+    otherIds.add(id);
+  }
+  const decoded = Buffer.from(rawKnown.sortedHexIdsBase64, "base64");
+  if (decoded.length % 4 !== 0 || decoded.toString("base64") !== rawKnown.sortedHexIdsBase64) {
+    return undefined;
+  }
+  const count = decoded.length / 4;
+  const sortedHexIds = new Uint32Array(count);
+  for (let i = 0; i < count; i += 1) {
+    const value = decoded.readUInt32LE(i * 4);
+    if (i > 0 && value <= sortedHexIds[i - 1]) {
+      return undefined;
+    }
+    sortedHexIds[i] = value;
+  }
+  return {
+    hasCompaction: raw.hasCompaction,
+    hasThinkingLevelChange: raw.hasThinkingLevelChange,
+    ...(lastModelSnapshot ? { lastModelSnapshot } : {}),
+    ...(raw.lastThinkingSnapshotLevel !== undefined
+      ? { lastThinkingSnapshotLevel: raw.lastThinkingSnapshotLevel }
+      : {}),
+    hasGoogleTurnOrderingMarker: raw.hasGoogleTurnOrderingMarker,
+    compactionGeneration: {
+      ...(latestWarning ? { latestWarning } : {}),
+      ...(cg.lastAssistantModel !== undefined ? { lastAssistantModel: cg.lastAssistantModel } : {}),
+      requestSourceByOperationId,
+      previousGenHighestMarkByModel,
+    },
+    currentGenHighestMarkByModel,
+    knownEntryIds: {
+      sortedHexIds,
+      extraHexIds: [],
+      otherIds,
+    },
+    nonLinearBranchCount: raw.nonLinearBranchCount,
+    lastObservedEntryId: raw.lastObservedEntryId,
+  };
+}
+
 function mintNonCollidingEntryId(knownEntryIds: PreTailIdSet, byId: Map<string, PiFileEntryLike> | undefined): string {
   for (let i = 0; i < MAX_ID_MINT_ATTEMPTS; i++) {
     const candidate = crypto.randomUUID().slice(0, 8);
@@ -365,11 +590,22 @@ export type PreCompactionMetadataScanBuilder = {
 };
 
 /**
+ * Semantics version for `createPreCompactionMetadataScanBuilder` and the fields
+ * derived into `TranscriptPreCompactionMetadata`. Bump whenever the scan builder
+ * or metadata derivation changes so persisted repair watermarks
+ * (`session-file-repair.ts`) re-scan after a roll instead of reusing an older
+ * build's metadata.
+ */
+export const PRE_COMPACTION_META_SEMANTICS_VERSION = 1;
+
+/**
  * Build exact active-branch pre-compaction metadata and compact pre-tail ID set
  * during a single full streaming scan. Temporary tree indices (`indexById`,
  * `parentIndex`, sparse `branchEvents`) are discarded on `finalize()`, leaving
  * only the sorted `Uint32Array` of 8-hex IDs (~180 KB for 45k entries) plus
  * small summary metadata in the watermark cache.
+ *
+ * Bump `PRE_COMPACTION_META_SEMANTICS_VERSION` above when changing this builder.
  */
 export function createPreCompactionMetadataScanBuilder(): PreCompactionMetadataScanBuilder {
   const fileOrderSnapshots: {

@@ -14,6 +14,7 @@ import {
 import type { createSubsystemLogger } from "../../logging/subsystem.js";
 import { truncateUtf16Safe } from "../../utils.js";
 import { isWebchatClient } from "../../utils/message-channel.js";
+import { closeDictationSessionsForConn } from "../../voice/dictation/sessions.js";
 import type { AuthRateLimiter } from "../auth-rate-limit.js";
 import type { ResolvedGatewayAuth } from "../auth.js";
 import { isLoopbackAddress } from "../net.js";
@@ -298,6 +299,7 @@ export function attachGatewayWsConnectionHandler(params: AttachGatewayWsConnecti
       }
       const context = buildRequestContext();
       context.unsubscribeAllSessionEvents(connId);
+      closeDictationSessionsForConn(connId);
       if (client?.connect?.role === "node") {
         teardownNodeConnection({
           connId,

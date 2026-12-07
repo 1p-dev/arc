@@ -4,6 +4,8 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import { redactSensitiveText } from "../../logging/redact.js";
 import { prepareProviderRuntimeAuth } from "../../plugins/provider-runtime.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
+import { accountUsableInArc } from "../auth-profiles/account-use-refusal.js";
+import { loadAuthProfileStoreForRuntime } from "../auth-profiles/store.js";
 import { describeFailoverError } from "../failover-error.js";
 import { getApiKeyForModel } from "../model-auth.js";
 import { completeSimple } from "../pi-api-registry.js";
@@ -77,6 +79,8 @@ function resolveGoogleProbeReasoning(model: Model<Api>): ThinkingLevel | undefin
 
 /** Injectable seams so tests drive the probe without models on disk. */
 export const accountProbeDeps = {
+  /** Whether Arc may use this account at all (its "Use in Arc" switch): read before anything resolves or is sent. */
+  usableInArc: (profileId: string): boolean => accountUsableInArc(loadAuthProfileStoreForRuntime(), profileId),
   discoverAuthStorage,
   discoverModels,
   resolveModelWithRegistry,
@@ -147,6 +151,16 @@ export async function probeProviderAccount(params: {
       redactSensitiveText(described.message, { mode: "tools" }),
     );
   };
+
+  // An account off in Arc is never tested: a test is a real call to its vendor with its sign-in (Use in Arc 03 row 6).
+  // Checked first, before its credential resolves, so nothing about the account leaves Arc.
+  if (params.profileId && !accountProbeDeps.usableInArc(params.profileId)) {
+    return buildResult(
+      "unknown",
+      "no_usable_account",
+      `${params.profileId} is not used in Arc. Turn on Use in Arc to test it.`,
+    );
+  }
 
   const signal = AbortSignal.timeout(params.timeoutMs);
   let assessment: ProviderResultAssessment | undefined;

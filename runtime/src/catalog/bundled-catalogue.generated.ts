@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 230,
+  "revision": 231,
   "news": null,
   "newsHistory": [
     {
@@ -39,28 +39,28 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "anthropic",
-      "sha256": "8d03e66b8c66fc9bb076342ac3694e12e14e5a9eb6e6f0970134f584787f2fd1",
-      "url": "anthropic.8d03e66b8c66fc9b.json"
+      "sha256": "ed0c014c6421424af186d55066dc50057512cd923afeacd1cc168ace56c95fb4",
+      "url": "anthropic.ed0c014c6421424a.json"
     },
     {
       "id": "openai",
-      "sha256": "2cd4b2000aa00c44761b0a33f5d1b933563ca3cb68cb33c851b72a3f0594ed6e",
-      "url": "openai.2cd4b2000aa00c44.json"
+      "sha256": "f1dcc77b216cb6056093d59e872631ec409815de60dea8fae9af65f4c99049cc",
+      "url": "openai.f1dcc77b216cb605.json"
     },
     {
       "id": "openai-codex",
-      "sha256": "3b4c23a973cedfbe028ece86f8e54342eff72b6277f31675bdae2577d9ec4695",
-      "url": "openai-codex.3b4c23a973cedfbe.json"
+      "sha256": "3aa25e9b8f60dc116689e888d3a877ea285a55400e11ffc68dbb73a4aca35f4e",
+      "url": "openai-codex.3aa25e9b8f60dc11.json"
     },
     {
       "id": "xai",
-      "sha256": "190fd1d5f1783073f5e0a9721cb9f3aa5a329bbda75e6f06532841f5535e249b",
-      "url": "xai.190fd1d5f1783073.json"
+      "sha256": "aaa81b1c54b7ef0fd99149be08c478384e576b516fc13bb212ce20fc0234ae33",
+      "url": "xai.aaa81b1c54b7ef0f.json"
     },
     {
       "id": "google",
-      "sha256": "ea8b88fe75523bd40d0b7177c682a99ea4c3dc82aaacb34456aa42a7e2becd16",
-      "url": "google.ea8b88fe75523bd4.json"
+      "sha256": "5235bbb5066444dd0f98e3247734d8e25b84e431e5b00de14ede4f8fcf47897f",
+      "url": "google.5235bbb5066444dd.json"
     },
     {
       "id": "cloud-ollama",
@@ -74,13 +74,13 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "moonshot",
-      "sha256": "d805d9eb9d14f572b1da140d978bd81d371ed6b987323a24e291ff2e9332fdfb",
-      "url": "moonshot.d805d9eb9d14f572.json"
+      "sha256": "f3ef4d726b1c74b97653ecceba04c39403796c7bfd102e61895b86561b643292",
+      "url": "moonshot.f3ef4d726b1c74b9.json"
     },
     {
       "id": "kimi",
-      "sha256": "76b1329e0aeca3d94845de465564efbd2fa0d2148b9c91e8e688aaff33c6ffb9",
-      "url": "kimi.76b1329e0aeca3d9.json"
+      "sha256": "0d181b69c97f6bc87a99282104cab5e8a13a1f79f2afab6b2ae7d19b491faa41",
+      "url": "kimi.0d181b69c97f6bc8.json"
     },
     {
       "id": "fal",
@@ -144,8 +144,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openrouter",
-      "sha256": "c0f11cb4d82a6cfecad8cc1d31b0c9074b84422ea132eb3eda6b1485c0360939",
-      "url": "openrouter.c0f11cb4d82a6cfe.json"
+      "sha256": "bc73c30e16f2b7e671ad99241dc37ea61d9695359627ca0d34a4e09fb6b9d612",
+      "url": "openrouter.bc73c30e16f2b7e6.json"
     },
     {
       "id": "anthropic-vertex",
@@ -194,8 +194,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "github-copilot",
-      "sha256": "d20988b6128c8fccece73eee921d605139c7c8d7cada0b5d3d0fb19e054db907",
-      "url": "github-copilot.d20988b6128c8fcc.json"
+      "sha256": "6810d783a0be526ee091695cfc929c60465ee668843290b5e01b3208c137a34c",
+      "url": "github-copilot.6810d783a0be526e.json"
     },
     {
       "id": "amazon-bedrock",
@@ -259,8 +259,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "google-antigravity",
-      "sha256": "313272073094cc37d43bce69b963b36088c961ae2bd6b6f037627007d096812d",
-      "url": "google-antigravity.313272073094cc37.json"
+      "sha256": "1e9d476f4f7050830b35076a2498ed50dd2324e8276967d33974c1b302365ab3",
+      "url": "google-antigravity.1e9d476f4f705083.json"
     }
   ],
   "rankingSources": [
@@ -1072,7 +1072,34 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   "account": {
     "billingNote": "A Claude Pro or Max sign-in uses your plan's usage limits, shared with Claude. An API key is billed per token at standard API rates.",
     "plan": "oauth",
-    "agentUseDefault": "on"
+    "agentUseDefault": "on",
+    "arcUseWarning": "Anthropic's terms don't permit third-party apps to route requests through Pro or Max plan credentials or to intermediate Claude.ai sign-ins. Running Claude Code itself on your own plan is allowed.",
+    "arcUseWarningLinks": {
+      "label": "Anthropic's terms",
+      "urls": [
+        "https://code.claude.com/docs/en/legal-and-compliance",
+        "https://www.anthropic.com/legal/consumer-terms"
+      ]
+    },
+    "arcUseWarningAppliesTo": "subscription",
+    "termsCheckedAt": "2026-12",
+    "training": {
+      "subscription": {
+        "trains": "if_on",
+        "setting": "claude.ai › Settings › Privacy › Help Improve our AI models",
+        "steps": [
+          "Open claude.ai and select your name from the settings menu.",
+          "Select Settings, then Privacy (or go to https://claude.ai/settings/data-privacy-controls).",
+          "Under Help Improve our AI models, toggle the setting off.",
+          "Avoid thumbs up/down feedback on sensitive chats: feedback stores the conversation for up to 5 years and may be used for training."
+        ],
+        "link": "https://privacy.claude.com/en/articles/12109829-how-do-i-change-my-model-improvement-privacy-settings"
+      },
+      "apiKey": {
+        "trains": "no",
+        "link": "https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training"
+      }
+    }
   },
   "billing": {
     "perToken": true,
@@ -1626,6 +1653,16 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "modelsEndpoint": {
       "url": "https://api.openai.com/v1/models",
       "auth": "key"
+    }
+  },
+  "account": {
+    "billingNote": "Billed per token at OpenAI API rates.",
+    "termsCheckedAt": "2026-12",
+    "training": {
+      "apiKey": {
+        "trains": "no",
+        "link": "https://developers.openai.com/api/docs/guides/your-data"
+      }
     }
   },
   "billing": {
@@ -2269,7 +2306,21 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   "account": {
     "billingNote": "Usage draws on your ChatGPT plan's Codex usage limits. Past them, Plus and Pro can buy credits to keep working.",
     "plan": "always",
-    "agentUseDefault": "on"
+    "agentUseDefault": "on",
+    "termsCheckedAt": "2026-12",
+    "training": {
+      "subscription": {
+        "trains": "if_on",
+        "setting": "chatgpt.com › Settings › Data controls › Improve the model for everyone",
+        "steps": [
+          "Open chatgpt.com and open your profile menu.",
+          "Select Settings, then Data controls.",
+          "Turn off Improve the model for everyone (or select Do not train on my content at https://privacy.openai.com/). One choice covers both ChatGPT and Codex.",
+          "Avoid thumbs up/down feedback on sensitive chats: feedback conversations may still be used for model training on individual plans."
+        ],
+        "link": "https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance"
+      }
+    }
   },
   "billing": {
     "perToken": false,
@@ -2623,7 +2674,34 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   "account": {
     "billingNote": "A SuperGrok or X Premium+ sign-in uses your subscription. An API key is billed per token against your xAI API credits.",
     "plan": "oauth",
-    "agentUseDefault": "on"
+    "agentUseDefault": "on",
+    "arcUseWarning": "xAI's (SpaceXSI) Acceptable Use Policy forbids unauthorized automated or non-human access to Grok.",
+    "arcUseWarningLinks": {
+      "label": "xAI's terms",
+      "urls": [
+        "https://spacexsi.com/legal/acceptable-use-policy",
+        "https://spacexsi.com/legal/terms-of-service"
+      ]
+    },
+    "arcUseWarningAppliesTo": "subscription",
+    "termsCheckedAt": "2026-12",
+    "training": {
+      "subscription": {
+        "trains": "if_on",
+        "setting": "grok.com › Settings › Data › Improve the Model",
+        "steps": [
+          "Open https://grok.com and sign in.",
+          "Go to Settings, then Data.",
+          "Turn off Improve the Model (on the Grok mobile app: Settings › Data Controls › Improve the model).",
+          "If you access Grok through X, also turn off Grok data sharing in X's privacy settings."
+        ],
+        "link": "https://spacexsi.com/legal/faq"
+      },
+      "apiKey": {
+        "trains": "no",
+        "link": "https://docs.grok.com/developers/faq/security"
+      }
+    }
   },
   "billing": {
     "perToken": true,
@@ -3400,6 +3478,22 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "modelsEndpoint": {
       "url": "https://generativelanguage.googleapis.com/v1beta/models",
       "auth": "key"
+    }
+  },
+  "account": {
+    "billingNote": "Billed per token on Paid Services (active Google Cloud Billing account), or free under Unpaid Services quota.",
+    "termsCheckedAt": "2026-12",
+    "training": {
+      "apiKey": {
+        "trains": "if_on",
+        "setting": "Google AI Studio › API keys › Cloud Billing (Paid Services)",
+        "steps": [
+          "Open https://aistudio.google.com/apikey and find the Google Cloud project for your API key.",
+          "Link an active Google Cloud Billing account to that project so requests run under Paid Services terms (Google does not train on Paid Services prompts or responses).",
+          "Note: accounts in the EEA, Switzerland and the UK receive Paid Services data-use terms even on unpaid quota."
+        ],
+        "link": "https://aistudio.google.com/docs/terms#data-use-paid"
+      }
     }
   },
   "billing": {
@@ -4860,6 +4954,21 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "auth": "key"
     }
   },
+  "account": {
+    "billingNote": "Billed per token on Kimi Open Platform (pay-as-you-go balance).",
+    "termsCheckedAt": "2026-12",
+    "training": {
+      "apiKey": {
+        "trains": "yes",
+        "setting": "Separate written or enterprise agreement with Moonshot AI",
+        "steps": [
+          "No self-service opt-out toggle is offered for pay-as-you-go Kimi Open Platform API keys.",
+          "Contact Moonshot AI (governance@moonshot.ai) to request an enterprise arrangement or separate written agreement restricting model training on Customer Content."
+        ],
+        "link": "https://platform.kimi.ai/docs/agreement/modeluse"
+      }
+    }
+  },
   "billing": {
     "perToken": true,
     "plan": false
@@ -5078,7 +5187,20 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "billingNote": "Usage draws on your Kimi Code plan's quota, which refreshes on a rolling window across all your keys and devices. Extra Usage, if you turn it on, is billed per use.",
     "plan": "always",
     "agentUseDefault": "off",
-    "agentUseNote": "Kimi's plan is for your own interactive use. If your agents hand it work, Kimi may limit or close access on this account."
+    "agentUseNote": "Kimi's plan is for your own interactive use. If your agents hand it work, Kimi may limit or close access on this account.",
+    "termsCheckedAt": "2026-12",
+    "training": {
+      "subscription": {
+        "trains": "if_on",
+        "setting": "Email opt-out (membership@moonshot.ai)",
+        "steps": [
+          "Email membership@moonshot.ai (or the Data Protection Officer at governance@moonshot.ai) from your Kimi account email address.",
+          "Request to opt out of allowing your Content to be used to train Kimi's models (applies prospectively).",
+          "When submitting feedback in Kimi Code, do not attach session content."
+        ],
+        "link": "https://www.kimi.ai/user/agreement/modelUse?version=v2"
+      }
+    }
   },
   "billing": {
     "perToken": false,
@@ -8480,6 +8602,23 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "modelsEndpoint": {
       "url": "https://openrouter.ai/api/v1/models",
       "auth": "none"
+    }
+  },
+  "account": {
+    "billingNote": "Billed per token against your OpenRouter credits at each upstream provider's rate.",
+    "termsCheckedAt": "2026-12",
+    "training": {
+      "apiKey": {
+        "trains": "if_on",
+        "setting": "openrouter.ai/settings/privacy",
+        "steps": [
+          "Open https://openrouter.ai/settings/privacy.",
+          "Keep OpenRouter Use of Inputs/Outputs off (off by default).",
+          "Turn off routing to upstream providers that may train on your data (separate toggles for paid and free models).",
+          "Optionally enable Zero Data Retention (ZDR) globally or per model group (choose ZDR only to also exclude Safety Retention endpoints)."
+        ],
+        "link": "https://openrouter.ai/docs/guides/privacy/provider-logging"
+      }
     }
   },
   "billing": {
@@ -13610,7 +13749,20 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "termsNote": "Since 24 April 2026, GitHub may train AI models on your Copilot Free, Pro, Pro+ and Max interactions (inputs, outputs and code context) unless you opt out in your GitHub Copilot settings. It doesn't train on Copilot Business or Enterprise data.",
     "billingNote": "Usage draws on your Copilot plan's allowance. Past it, usage is billed per token only within a budget you set, or that your admins allow; otherwise Copilot pauses until the next cycle.",
     "plan": "always",
-    "agentUseDefault": "on"
+    "agentUseDefault": "on",
+    "termsCheckedAt": "2026-12",
+    "training": {
+      "subscription": {
+        "trains": "if_on",
+        "setting": "github.com › Profile picture › Copilot settings › Allow GitHub to use my data for AI model training",
+        "steps": [
+          "On GitHub, click your profile picture in the upper-right corner and select Copilot settings (or go to https://github.com/settings/copilot).",
+          "Open the Allow GitHub to use my data for AI model training dropdown menu.",
+          "Select Disabled (this setting is hidden on Copilot Business and Copilot Enterprise seats, where training is off under GitHub's Data Protection Agreement)."
+        ],
+        "link": "https://docs.github.com/en/copilot/how-tos/manage-your-account/manage-policies#model-training-and-improvements"
+      }
+    }
   },
   "billing": {
     "perToken": false,
@@ -16275,6 +16427,29 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "https://discuss.ai.google.dev/t/197826",
         "https://discuss.ai.google.dev/t/200697"
       ]
+    },
+    "arcUseDefault": "off",
+    "arcUseWarning": "Google's terms forbid using Antigravity's sign-in inside third-party software outside Antigravity itself, and doing so may suspend Antigravity access on this account (not the whole Google account).",
+    "arcUseWarningLinks": {
+      "label": "Google's terms",
+      "urls": [
+        "https://antigravity.google/terms",
+        "https://antigravity.google/docs/faq"
+      ]
+    },
+    "noAccountRotation": true,
+    "termsCheckedAt": "2026-12",
+    "training": {
+      "subscription": {
+        "trains": "if_on",
+        "setting": "Settings › Account › Enable Telemetry (CLI: /config › Enable Telemetry)",
+        "steps": [
+          "On first run of agy, untick the pre-ticked data-sharing checkbox on the Terms of Service & Data Use screen.",
+          "In the Antigravity App: open Settings (left sidebar or Cmd+,), go to Account, and turn Enable Telemetry off.",
+          "In the Antigravity CLI (agy): run /config (or /settings), select Enable Telemetry, and set it to off (saved on your Google account; always off for business accounts)."
+        ],
+        "link": "https://antigravity.google/docs/settings"
+      }
     }
   },
   "models": [],

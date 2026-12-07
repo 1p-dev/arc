@@ -25,6 +25,7 @@ import type { NotRoutableReason } from "../../canon/account-routability.js";
 import { resolveRowRoutability, type RowRoutability } from "../../canon/model-routability.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { accountUseRefusal } from "../auth-profiles/account-use-refusal.js";
 import { profileRoutabilityOfKind, providerRoutability, storedProfileCanBill } from "../auth-profiles/routability.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
@@ -49,10 +50,15 @@ export type ChatAccountReason = (row: ChatRow) => NotRoutableReason | undefined;
 /** Whether the accounts that keep a row out of chat can add to a bill. */
 export type ChatAccountCanBill = (row: ChatRow) => boolean;
 
+/** Whether the accounts that keep a row out of chat are all off in Arc (Use in Arc, T-1206). */
+export type ChatAccountNotUsedInArc = (row: ChatRow) => boolean;
+
 /** The account level of a chat row, as the judge takes it. */
 export type ChatAccountFacts = {
   accountReason: ChatAccountReason;
   accountCanBill: ChatAccountCanBill;
+  /** Absent: no account is read as off in Arc, and a kept-out row says only that it is kept out. */
+  accountNotUsedInArc?: ChatAccountNotUsedInArc;
   /** True when the row names a specific account that this store must judge directly (not fall through to provider level). */
   hasNamedAccount?: (row: ChatRow) => boolean;
 };
@@ -68,6 +74,7 @@ const NONE: ReadonlySet<string> = new Set();
 export function chatRowJudge(facts: {
   accountReason: ChatAccountReason;
   accountCanBill?: ChatAccountCanBill;
+  accountNotUsedInArc?: ChatAccountNotUsedInArc;
   allowed?: ReadonlySet<string>;
   blocked?: ReadonlySet<string>;
   noteNeedsOk?: (row: ChatRow) => void;
@@ -79,6 +86,7 @@ export function chatRowJudge(facts: {
       modelKey: modelKey(row.provider, row.model),
       accountReason,
       ...(accountReason && facts.accountCanBill ? { accountCanBill: facts.accountCanBill(row) } : {}),
+      ...(accountReason && facts.accountNotUsedInArc?.(row) ? { accountNotUsedInArc: true } : {}),
       allowedModels: facts.allowed ?? NONE,
       blockedModels: facts.blocked ?? NONE,
     });
@@ -98,7 +106,12 @@ export function chatRowJudge(facts: {
  */
 export function chatAccountFactsFromStore(store: AuthProfileStore | null, now?: number): ChatAccountFacts {
   if (!store) {
-    return { accountReason: () => undefined, accountCanBill: () => true, hasNamedAccount: () => false };
+    return {
+      accountReason: () => undefined,
+      accountCanBill: () => true,
+      accountNotUsedInArc: () => false,
+      hasNamedAccount: () => false,
+    };
   }
   const providerHasStoredProfiles = (provider: string): boolean => {
     const want = normalizeProviderIdForAuth(provider);
@@ -163,10 +176,24 @@ export function chatAccountFactsFromStore(store: AuthProfileStore | null, now?: 
         if (!target.profileId) {
           return true;
         }
+        // An account off in Arc fails closed as able to bill, so no allowed model lifts it (Use in Arc, T-1206).
+        if (accountUseRefusal(store, target.profileId)) {
+          return true;
+        }
         return storedProfileCanBill(store, target.profileId, row.model);
       }
       const answer = providerAnswer(row.provider, row.model);
       return answer.routable ? true : answer.canBill;
+    },
+    // The account named, or every account of the provider that could serve, is off in Arc: the reason the row is out
+    // is that switch, which the surfaces say as such (`not_used_in_arc`), never "used only when you pick them".
+    accountNotUsedInArc: (row) => {
+      const target = named(row);
+      if (target.specified) {
+        return target.profileId !== undefined && accountUseRefusal(store, target.profileId) === "not_used_in_arc";
+      }
+      const answer = providerAnswer(row.provider, row.model);
+      return !answer.routable && answer.notUsedInArc === true;
     },
     hasNamedAccount: (row) => named(row).specified,
   };
@@ -200,6 +227,7 @@ export function readChatAccountFacts(now?: number): ChatAccountFacts {
   return {
     accountReason: (row) => read().accountReason(row),
     accountCanBill: (row) => read().accountCanBill(row),
+    accountNotUsedInArc: (row) => read().accountNotUsedInArc?.(row) ?? false,
     hasNamedAccount: (row) => read().hasNamedAccount?.(row) ?? false,
   };
 }

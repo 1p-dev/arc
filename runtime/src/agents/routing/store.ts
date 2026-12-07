@@ -1213,6 +1213,29 @@ export function flagModelUnavailable(row: RoutingUnavailableRow): boolean {
 }
 
 /**
+ * Clear the automatic "not in the catalogue" flags of these models, and only those: an operator's ignore and a
+ * "model not found" from a provider stay. For the models a removed account's `@profile` entries alone named, which
+ * compile once flagged as missing from the catalogue (Use in Arc, T-1206). Returns the keys cleared.
+ */
+export function clearCatalogueMissFlags(modelKeys: Iterable<string>): string[] {
+  const s = open();
+  if (!s) {
+    return [];
+  }
+  const cleared: string[] = [];
+  const del = s.db.prepare(`DELETE FROM routing_unavailable WHERE model_key = ? AND reason = 'not_in_catalog'`);
+  for (const key of new Set(modelKeys)) {
+    if (Number(del.run(key).changes) > 0) {
+      cleared.push(key);
+    }
+  }
+  if (cleared.length > 0) {
+    bump(s);
+  }
+  return cleared;
+}
+
+/**
  * Set or clear an operator-owned routing ignore. Unlike automatic availability
  * flags, an operator ignore survives catalogue changes until it is explicitly
  * removed. Setting it over an automatic flag promotes that row to operator

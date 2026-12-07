@@ -11,6 +11,7 @@ import {
   resolveAuthProfileOrder,
   type StoredProviderAccount,
 } from "../agents/auth-profiles.js";
+import { accountUsableInArc } from "../agents/auth-profiles/account-use-refusal.js";
 import { terminalOAuthRefreshError } from "../agents/auth-profiles/oauth.js";
 import { listAgentDirs } from "../agents/auth-profiles/onboard-status.js";
 import { loadAuthProfileStoreForAgent } from "../agents/auth-profiles/store.js";
@@ -27,7 +28,7 @@ import {
   type VirtualAccountVia,
 } from "../agents/providers/virtual-account-adapter.js";
 import type { AccountKind } from "../canon/account-kind.js";
-import { hasTerminalOAuthRefreshEvidence } from "../canon/availability.js";
+import { hasTerminalOAuthRefreshEvidence, isOperatorDisableActive } from "../canon/availability.js";
 import { resolvePlayerOneStateDir } from "../canon/paths.js";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 import { resolveRouterManagementUsageKey, type RouterManagementUsageKey } from "../gateway/router-panel/usage-key.js";
@@ -95,13 +96,46 @@ export type ProviderAuth = {
     upstreamProvider: string;
     accountKind: AccountKind;
     planHint?: string;
-    /**
-     * The router reports this account switched off (`display.status: "disabled_upstream"`, any account type): the
-     * orchestrator makes no read, since one would still have the router call the vendor with the account's sign-in.
-     */
-    pausedInRouter?: true;
   };
+  /**
+   * Why no usage read may be made for this account now (`usageReadSkipOf`): the orchestrator makes none and shows the
+   * reason in place of figures. A read is a call about the account to its vendor, which each of these is meant to stop.
+   */
+  readSkip?: UsageReadSkip;
 };
+
+/**
+ * Why an account's usage is not read (Use in Arc 03 row 5), most decisive first:
+ * - `not_used_in_arc`: its "Use in Arc" switch is off (`accountUsableInArc`).
+ * - `turned_off`: the operator turned it off in Arc (`operatorDisabled`, while it holds).
+ * - `paused_in_router`: the router reports it switched off (`display.status: "disabled_upstream"`). CLIProxyAPI still
+ *   runs a management `api-call` with a disabled account's sign-in, so the pause alone would not stop the read.
+ */
+export type UsageReadSkip = "not_used_in_arc" | "turned_off" | "paused_in_router";
+
+/** Why `profileId`'s usage may not be read now, or undefined when it may. The one reader every usage path asks. */
+export function usageReadSkipOf(
+  store: AuthStore,
+  profileId: string,
+  now: number = Date.now(),
+): UsageReadSkip | undefined {
+  if (!accountUsableInArc(store, profileId)) {
+    return "not_used_in_arc";
+  }
+  if (isOperatorDisableActive(store.operatorDisabled?.[profileId], now)) {
+    return "turned_off";
+  }
+  const cred = store.profiles?.[profileId];
+  if (isVirtualAccountCredential(cred) && cred.display?.status === "disabled_upstream") {
+    return "paused_in_router";
+  }
+  return undefined;
+}
+
+function withReadSkip(store: AuthStore, auth: ProviderAuth): ProviderAuth {
+  const readSkip = auth.profileId ? usageReadSkipOf(store, auth.profileId) : undefined;
+  return readSkip ? { ...auth, readSkip } : auth;
+}
 
 type AuthStore = ReturnType<typeof ensureAuthProfileStore>;
 
@@ -161,7 +195,11 @@ function resolveProviderApiKeyFromConfigAndStore(params: {
     .flatMap((providerId) => listProfilesForProvider(params.state.store, providerId))
     .filter((id) => params.onlyProfileId === undefined || id === params.onlyProfileId)
     .map((id) => ({ id, cred: params.state.store.profiles[id] }))
-    .find((entry) => isDirectApiKeyOrTokenCredential(entry.id, entry.cred));
+    // An account Arc may not read lends no key to any usage read, a plugin's included (Use in Arc 03 row 5).
+    .find(
+      (entry) =>
+        isDirectApiKeyOrTokenCredential(entry.id, entry.cred) && !usageReadSkipOf(params.state.store, entry.id),
+    );
   const cred = match && isDirectApiKeyOrTokenCredential(match.id, match.cred) ? match.cred : undefined;
   if (!cred) {
     return undefined;
@@ -205,7 +243,8 @@ async function resolveProviderApiKeyIncludingRefs(params: {
     .filter((id) => params.onlyProfileId === undefined || id === params.onlyProfileId);
   for (const profileId of profileIds) {
     const profile = params.state.store.profiles[profileId];
-    if (!isDirectApiKeyOrTokenCredential(profileId, profile)) {
+    // An account Arc may not read lends no key to a usage read (Use in Arc 03 row 5).
+    if (!isDirectApiKeyOrTokenCredential(profileId, profile) || usageReadSkipOf(params.state.store, profileId)) {
       continue;
     }
     try {
@@ -270,6 +309,23 @@ async function resolveOAuthTokens(params: {
     const displayName = authProfileDisplayName(cred);
     const headerAccountId =
       cred.type === "oauth" && "accountId" in cred ? (cred as { accountId?: string }).accountId : undefined;
+
+    // Use in Arc 03 row 5: an account Arc may not read is not asked for its token either, since resolving one may
+    // refresh the sign-in at the vendor. It stays listed, and the orchestrator shows why it is not read.
+    const readSkip = usageReadSkipOf(params.state.store, profileId);
+    if (readSkip) {
+      auths.push({
+        provider: params.provider,
+        token: "",
+        accountId: headerAccountId,
+        profileId,
+        account,
+        displayName,
+        credentialType: cred.type,
+        readSkip,
+      });
+      continue;
+    }
 
     let token: string | undefined;
     let resolutionIssue: ProviderIssue | undefined;
@@ -401,11 +457,14 @@ async function resolveProviderUsageAuthViaPlugin(params: {
           onlyProfileId: params.onlyProfileId,
         }),
       resolveOAuthToken: async () => {
-        // The plugin SDK contract is single-token; hand it the primary account.
-        const [auth] = await resolveOAuthTokens({
-          state: params.state,
-          provider: params.provider,
-        });
+        // The plugin SDK contract is single-token; hand it the first account Arc may read (none if every one is
+        // skipped, Use in Arc 03 row 5).
+        const auth = (
+          await resolveOAuthTokens({
+            state: params.state,
+            provider: params.provider,
+          })
+        ).find((candidate) => !candidate.readSkip);
         return auth?.token
           ? {
               token: auth.token,
@@ -470,6 +529,7 @@ export async function resolveVirtualAccountUsageAuthForProfile(params: {
   // `viaLabel` carries the adapter label separately for popup detail.
   const fallbackLabel = cred.via.prefix;
   const viaLabel = cred.via.label.trim() || cred.via.adapter;
+  const readSkip = usageReadSkipOf(params.store, params.profileId);
 
   if (key.ok) {
     return {
@@ -492,8 +552,8 @@ export async function resolveVirtualAccountUsageAuthForProfile(params: {
         upstreamProvider: cred.provider,
         accountKind: cred.accountKind,
         ...(planLabel ? { planHint: planLabel } : {}),
-        ...(cred.display?.status === "disabled_upstream" ? { pausedInRouter: true as const } : {}),
       },
+      ...(readSkip ? { readSkip } : {}),
     };
   }
   if (key.linked) {
@@ -541,6 +601,20 @@ async function resolveApiKeyProfileAuths(params: {
       !isDirectApiKeyOrTokenCredential(profileId, cred) ||
       params.skipScopedKeys?.has(`${params.provider}\u0000${profileId}`)
     ) {
+      continue;
+    }
+    const readSkip = usageReadSkipOf(params.state.store, profileId);
+    if (readSkip) {
+      // Not read, so its key is not resolved either (Use in Arc 03 row 5).
+      const skippedName = authProfileDisplayName(cred);
+      auths.push({
+        provider: params.provider,
+        token: "",
+        profileId,
+        ...(skippedName ? { displayName: skippedName } : {}),
+        credentialType: "api_key",
+        readSkip,
+      });
       continue;
     }
     const auth = await resolveProviderUsageAuthViaPlugin({
@@ -804,7 +878,7 @@ async function resolveProviderAuthsForState(params: {
     );
   }
 
-  return auths;
+  return auths.map((auth) => withReadSkip(params.state.store, auth));
 }
 
 export async function resolveProviderAuths(params: {

@@ -14,6 +14,7 @@ import type { ProviderAuth } from "./provider-usage.auth.js";
 import {
   PAUSED_IN_ROUTER_USAGE_ERROR,
   ProviderUsageOrchestrator,
+  USAGE_READ_SKIPPED_ERRORS,
   USAGE_READ_SKIPPED_EVENT,
 } from "./provider-usage.orchestrator.js";
 import type { ProviderUsageSnapshot } from "./provider-usage.types.js";
@@ -41,8 +42,8 @@ function routerAccount(profileId: string, provider: string, paused: boolean): Pr
       routerRoot: "https://router.example.test",
       upstreamProvider: provider,
       accountKind: "subscription",
-      ...(paused ? { pausedInRouter: true as const } : {}),
     },
+    ...(paused ? { readSkip: "paused_in_router" as const } : {}),
   };
 }
 
@@ -136,5 +137,55 @@ describe("ProviderUsageOrchestrator: accounts the router has switched off", () =
     expect(summary.providers[0]?.status).toBeUndefined();
     expect(summary.providers[0]?.error).toBeUndefined();
     expect(skipLines()).toHaveLength(1);
+  });
+});
+
+describe("ProviderUsageOrchestrator: accounts turned off in Arc (Use in Arc 03 row 5)", () => {
+  beforeEach(() => {
+    logged.lines.length = 0;
+  });
+
+  it("makes no read for a turned-off account, direct or routed, and says why on its meter", async () => {
+    const orchestrator = new ProviderUsageOrchestrator();
+    const direct: ProviderAuth = {
+      provider: "anthropic",
+      profileId: "anthropic:work",
+      token: "",
+      readSkip: "turned_off",
+    };
+    const routed: ProviderAuth = {
+      ...routerAccount("anthropic:via:cliproxy:a1", "anthropic", false),
+      readSkip: "turned_off",
+    };
+    const read = vi.fn(async (auth: ProviderAuth) => meter(auth, 40));
+
+    const summary = await orchestrator.load({ auths: [direct, routed], now: start, read, force: true });
+
+    expect(read).not.toHaveBeenCalled();
+    for (const profileId of [direct.profileId, routed.profileId]) {
+      expect(summary.providers.find((p) => p.profileId === profileId)).toMatchObject({
+        status: "disabled",
+        error: USAGE_READ_SKIPPED_ERRORS.turned_off,
+        windows: [],
+        stale: false,
+      });
+    }
+    expect(skipLines()).toEqual([
+      `evt=${USAGE_READ_SKIPPED_EVENT} profile=anthropic:work reason=turned_off`,
+      `evt=${USAGE_READ_SKIPPED_EVENT} profile=anthropic:via:cliproxy:a1 reason=turned_off`,
+    ]);
+  });
+
+  it("reads again once it is turned back on", async () => {
+    const orchestrator = new ProviderUsageOrchestrator();
+    const read = vi.fn(async (auth: ProviderAuth) => meter(auth, 9));
+    const off: ProviderAuth = { provider: "anthropic", profileId: "anthropic:work", token: "", readSkip: "turned_off" };
+    await orchestrator.load({ auths: [off], now: start, read });
+    expect(read).not.toHaveBeenCalled();
+
+    const on: ProviderAuth = { provider: "anthropic", profileId: "anthropic:work", token: "t" };
+    const summary = await orchestrator.load({ auths: [on], now: start + minute, read });
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(summary.providers[0]).toMatchObject({ windows: [{ label: "Week", usedPercent: 9 }] });
   });
 });

@@ -1,5 +1,10 @@
+import { isOperatorDisableActive } from "../canon/availability.js";
 import { coerceSecretRef } from "../config/types.secrets.js";
 import type { AuthProfileCredential, AuthProfileStore } from "./auth-profiles.js";
+import { accountUseRefusal } from "./auth-profiles/account-use-refusal.js";
+import { resolveAuthProfileOrder } from "./auth-profiles/order.js";
+import { listProfilesForProvider } from "./auth-profiles/provider-profiles.js";
+import { isProfileInCooldown } from "./auth-profiles/usage.js";
 import { normalizeProviderId } from "./model-selection.js";
 
 const VAULT_AUTH_MARKER = "player-one-vault-auth"; // pragma: allowlist secret
@@ -56,19 +61,98 @@ export function convertAuthProfileCredentialToPi(cred: AuthProfileCredential): P
   return null;
 }
 
-export function resolvePiCredentialMapFromStore(store: AuthProfileStore): PiCredentialMap {
+/** Why an account's key is kept out of pi's credentials: the account may not be used now. */
+export type PiCredentialLeftOut = "not_used_in_arc" | "turned_off" | "suspended" | "cooling_down" | "not_eligible";
+
+const LEFT_OUT_WORDS: Record<PiCredentialLeftOut, string> = {
+  not_used_in_arc: "not used in Arc",
+  turned_off: "turned off",
+  suspended: "suspended",
+  cooling_down: "cooling down",
+  not_eligible: "cannot be used",
+};
+
+/**
+ * Why this account may not lend its key to pi now, or undefined when it may. An account cooling on one model only
+ * (`modelCooldowns`) still may: the account-wide verdict (`isProfileInCooldown`) never reads per-model windows, and the
+ * call that names its model applies those itself.
+ */
+export function piCredentialLeftOut(
+  store: AuthProfileStore,
+  profileId: string,
+  now: number = Date.now(),
+): Exclude<PiCredentialLeftOut, "not_eligible"> | undefined {
+  if (accountUseRefusal(store, profileId) === "not_used_in_arc") {
+    return "not_used_in_arc";
+  }
+  if (isOperatorDisableActive(store.operatorDisabled?.[profileId], now)) {
+    return "turned_off";
+  }
+  const stats = store.usageStats?.[profileId];
+  if (
+    stats?.disabledReason === "suspended" &&
+    typeof stats.disabledUntil === "number" &&
+    Number.isFinite(stats.disabledUntil) &&
+    now < stats.disabledUntil
+  ) {
+    return "suspended";
+  }
+  if (isProfileInCooldown(store, profileId, now)) {
+    return "cooling_down";
+  }
+  return undefined;
+}
+
+/**
+ * pi's credential for each provider: the key of the first account in the provider's account order that may be used
+ * now, never simply the first stored. An account off in Arc, turned off by the operator, suspended or cooling down is
+ * left out (T-1206, T-1207: compaction's fallback key came from here and could be such an account's), so a provider
+ * with no such account has no credential here at all.
+ */
+export function resolvePiCredentialMapFromStore(store: AuthProfileStore, now: number = Date.now()): PiCredentialMap {
   const credentials: PiCredentialMap = {};
+  const seen = new Set<string>();
   for (const credential of Object.values(store.profiles)) {
     const provider = normalizeProviderId(credential.provider ?? "").trim();
-    if (!provider || credentials[provider]) {
+    if (!provider || seen.has(provider)) {
       continue;
     }
-    const converted = convertAuthProfileCredentialToPi(credential);
-    if (converted) {
-      credentials[provider] = converted;
+    seen.add(provider);
+    for (const profileId of resolveAuthProfileOrder({ store, provider: credential.provider, now })) {
+      const candidate = store.profiles[profileId];
+      if (!candidate || piCredentialLeftOut(store, profileId, now)) {
+        continue;
+      }
+      const converted = convertAuthProfileCredentialToPi(candidate);
+      if (converted) {
+        credentials[provider] = converted;
+        break;
+      }
     }
   }
   return credentials;
+}
+
+/**
+ * Why `provider` has no credential in pi's map: each of its accounts, and why it was left out ("a (not used in Arc), b
+ * (suspended)"), or undefined when it has no account at all.
+ */
+export function describePiCredentialsLeftOut(
+  store: AuthProfileStore,
+  provider: string,
+  now: number = Date.now(),
+): string | undefined {
+  const accounts = listProfilesForProvider(store, provider);
+  if (accounts.length === 0) {
+    return undefined;
+  }
+  return accounts
+    .map((profileId) => {
+      // An account with no reason here was left out by the order itself (an expired or unusable credential).
+      const why: PiCredentialLeftOut = piCredentialLeftOut(store, profileId, now) ?? "not_eligible";
+      return `${profileId} (${LEFT_OUT_WORDS[why]})`;
+    })
+    .join(", ");
 }
 
 export function piCredentialsEqual(a: PiCredential | undefined, b: PiCredential): boolean {

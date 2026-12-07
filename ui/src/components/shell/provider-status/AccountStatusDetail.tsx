@@ -297,6 +297,13 @@ export function AccountStatusDetail({
       />
 
       {(() => {
+        if (state.kind === "not-used-in-arc") {
+          return (
+            <div className="border-t border-border" data-tile-usage-not-in-arc>
+              <p className="px-4 py-3 text-[13px] text-muted-foreground">Usage not read: not used in Arc</p>
+            </div>
+          );
+        }
         if (!chip.provider) {
           return (
             <div className="border-t border-border">

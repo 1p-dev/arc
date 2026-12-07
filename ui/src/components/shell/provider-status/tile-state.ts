@@ -12,6 +12,7 @@ import {
   type ProviderAccountIssue,
   type ProviderUsageWindow,
 } from "@/gateway/providerUsage";
+import { isAccountNotUsedInArc } from "@/lib/accountUse";
 import { isModelScopedCooldown } from "@/lib/cooldown-copy";
 import {
   formatRemaining,
@@ -43,7 +44,9 @@ export type HeaderTileState =
   /** A subscription whose usage has not been read yet. */
   | { kind: "waiting" }
   /** A sign-in held on a computer, whose provider shares no usage reading: its plan, when a session named one. */
-  | { kind: "unshared"; plan?: string };
+  | { kind: "unshared"; plan?: string }
+  /** Account has Use in Arc switched off: usage is not read. */
+  | { kind: "not-used-in-arc" };
 
 /** The providers counted from the local session index rather than a provider's own limits: those with no usage reader. */
 function isTokenChip(chip: HeaderChip): boolean {
@@ -88,6 +91,9 @@ export function headerChipTileState(
   cooled: ProviderAccountCooldown | null,
   healthIssue: ProviderAccountIssue | null = null,
 ): HeaderTileState {
+  if (isAccountNotUsedInArc(chip.account?.uses)) {
+    return { kind: "not-used-in-arc" };
+  }
   const alert = resolveHeaderProviderAlert(chip, cooled, healthIssue);
   if (alert?.kind === "issue") return { kind: "problem", title: alert.issue.title };
   if (alert?.kind === "error") return alert.error === "Signed out" ? { kind: "signed-out" } : { kind: "problem", title: "Error" };
@@ -159,6 +165,8 @@ export function tileValueText(state: HeaderTileState): string {
       return "Not read yet";
     case "unshared":
       return state.plan ?? "Signed in";
+    case "not-used-in-arc":
+      return "Not used in Arc";
   }
 }
 
@@ -173,7 +181,13 @@ export function tileCaptionText(state: HeaderTileState, now: number): string | n
 
 /** A value that says nothing is wrong and nothing is happening, drawn quiet. */
 export function tileValueIsQuiet(state: HeaderTileState): boolean {
-  return state.kind === "idle" || state.kind === "no-limits" || state.kind === "waiting" || state.kind === "unshared";
+  return (
+    state.kind === "idle" ||
+    state.kind === "no-limits" ||
+    state.kind === "waiting" ||
+    state.kind === "unshared" ||
+    state.kind === "not-used-in-arc"
+  );
 }
 
 /** The whole state in words, for the tile's accessible name and the hidden tiles' menu. */

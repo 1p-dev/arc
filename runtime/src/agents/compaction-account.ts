@@ -1,3 +1,4 @@
+import type { AvailabilityContext } from "../canon/availability-verdict.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -46,6 +47,11 @@ export function resolveCompactionAccount(params: {
   personsOwnChat?: boolean;
   /** Active account pool ID (D-1203) to fence manual compaction strictly to the chat's pool. */
   poolId?: string;
+  /**
+   * What the turn asking for the compaction is (`sessions/turn-use-context.ts`, T-1206): an account its switches keep
+   * from such a turn leaves every order here, the session's own included, so the compaction skips rather than use it.
+   */
+  turnContext?: AvailabilityContext;
 }): CompactionAccountDecision {
   const provider = params.provider?.trim() || undefined;
   const personsOwnChat = params.personsOwnChat === true;
@@ -68,6 +74,7 @@ export function resolveCompactionAccount(params: {
         provider,
         ...(activePoolId ? { poolId: activePoolId } : {}),
         routableFor: "chat",
+        ...(params.turnContext ? { turnContext: params.turnContext } : {}),
       });
       const candidate = order.find(
         (profileId) =>
@@ -103,6 +110,7 @@ export function resolveCompactionAccount(params: {
         provider,
         ...(activePoolId ? { poolId: activePoolId } : {}),
         routableFor: "chat",
+        ...(params.turnContext ? { turnContext: params.turnContext } : {}),
         ...(account.source === "override-user" ? { named: [account.profileId] } : {}),
       });
       const inOrder = order.includes(account.profileId);
@@ -137,6 +145,7 @@ export function resolveCompactionAccount(params: {
       provider,
       ...(activePoolId ? { poolId: activePoolId } : {}),
       routableFor: "chat",
+      ...(params.turnContext ? { turnContext: params.turnContext } : {}),
     });
     const allowed = personsOwnChat || agentsMayUseAccount(store, account.profileId);
     return allowed && order.includes(account.profileId) && !isProfileInCooldown(store, account.profileId)

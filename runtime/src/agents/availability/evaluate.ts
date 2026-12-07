@@ -36,6 +36,7 @@ import {
 } from "../../canon/provider-extension-installed.js";
 import { accountUseOf, type RoutingKind } from "../../canon/routing-kinds.js";
 import { curatedProviderBillingFacts } from "../../catalog/curated-models.js";
+import { accountUseRefusal, accountUseSubject } from "../auth-profiles/account-use-refusal.js";
 import {
   evaluateStoredCredentialEligibility,
   isManagedInfrastructureCredential,
@@ -418,6 +419,8 @@ function buildAccountInput(params: {
     resolvedPlace === "not_routable" &&
     (isPlaceStepOpen(params.store, params.profileId) || storedPlace !== "not_routable");
 
+  // The account's use switches (Use in Arc, T-1206): the one decider, for this query's turn.
+  const useRefusal = accountUseRefusal(params.store, params.profileId, params.query.context);
   const modelCooldown = getActiveModelCooldown(params.store, params.profileId, modelId, params.now);
   const credentialExpiresAt = cred.type === "oauth" || cred.type === "token" ? cred.expires : undefined;
 
@@ -432,6 +435,7 @@ function buildAccountInput(params: {
     ...(upstreamStatus ? { upstreamStatus } : {}),
     stats: params.store.usageStats?.[params.profileId],
     operatorDisable: params.store.operatorDisabled?.[params.profileId],
+    ...(useRefusal ? { useRefusal, accountName: accountUseSubject(params.store, params.profileId) } : {}),
     ...(params.agentDisable ? { agentDisable: params.agentDisable } : {}),
     ...(credentialExpiresAt !== undefined ? { credentialExpiresAt } : {}),
     ...(modelCooldown ? { modelCooldownUntil: modelCooldown.until } : {}),

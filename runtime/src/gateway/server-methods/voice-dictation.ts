@@ -1,0 +1,191 @@
+/**
+ * Gateway RPC handlers for live composer dictation (`voice.dictation.*`).
+ *
+ * Kept separate from `voice.ts` so the dictation billing/streaming slice is
+ * self-contained and easy to audit on its own. Every pushed transcript event
+ * goes ONLY to the owning `connId` via `context.broadcastToConnIds`.
+ */
+
+import { resolveAgentLocalResourcePrincipal } from "../../agents/policy/local-resource-principal.js";
+import { connectionCarriesOwnerAuthority } from "../../agents/session-owner-authority.js";
+import { withSessionPassOnMark } from "../../agents/tools/policy/inside-session.js";
+import { appSenderFields } from "../../apps/permissions/index.js";
+import { loadConfig } from "../../config/config.js";
+import { type TurnUseContext, UNKNOWN_TURN_USE_CONTEXT, turnUseContext } from "../../sessions/turn-use-context.js";
+import {
+  cancelDictationSession,
+  DictationAccountUseError,
+  pushDictationAudio,
+  startDictationSession,
+  stopDictationSession,
+  type DictationManagerDeps,
+} from "../../voice/dictation/sessions.js";
+import {
+  DICTATION_MAX_CHUNK_BYTES,
+  DICTATION_MAX_LIVE_FRAME_BYTES,
+  VOICE_DICTATION_EVENT,
+} from "../../voice/dictation/types.js";
+import { ErrorCodes, errorShape } from "../protocol/index.js";
+import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
+
+function readTrimmedString(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+/**
+ * Resolve the turn's account-use context for `voice.dictation.start`:
+ * - Connection half follows `chat-compact.ts`'s `isOperatorCompactClient` rule
+ *   (`connectionCarriesOwnerAuthority` + `appSenderFields(client).ownerConnection`, excluding API
+ *   key callers). Unlike `chat.send`'s `resolveSessionOwnerAuthority`, this intentionally omits the
+ *   `session-stamp` arm (fail-closed; the composer UI connects with `operator.admin`).
+ * - Session half follows the chat turn's `withSessionPassOnMark` read through the shared
+ *   `turnUseContext`, so group/channel, contact, hosted, or public/sandboxed sessions are judged
+ *   as outside (`not_for_others`).
+ */
+export function resolveDictationTurnUseContext(params: {
+  client: GatewayRequestHandlerOptions["client"];
+  sessionKey?: string;
+  agentId?: string;
+}): TurnUseContext {
+  const { client, sessionKey, agentId } = params;
+  if (!client || client.internal?.apiKeyCaller) {
+    return UNKNOWN_TURN_USE_CONTEXT;
+  }
+  const scopes = Array.isArray(client.connect?.scopes) ? client.connect.scopes : [];
+  const isOwnerConnection = connectionCarriesOwnerAuthority({
+    scopes,
+    ...appSenderFields(client).ownerConnection,
+  });
+  if (!isOwnerConnection) {
+    return UNKNOWN_TURN_USE_CONTEXT;
+  }
+  const trimmedKey = sessionKey?.trim();
+  if (trimmedKey) {
+    return turnUseContext(withSessionPassOnMark({ origin: "operator", passedOn: true }, trimmedKey));
+  }
+  const trimmedAgent = agentId?.trim();
+  if (trimmedAgent && resolveAgentLocalResourcePrincipal(trimmedAgent) !== "local") {
+    return UNKNOWN_TURN_USE_CONTEXT;
+  }
+  return turnUseContext({ origin: "operator", passedOn: true });
+}
+
+export function createVoiceDictationHandlers(deps: DictationManagerDeps = {}): GatewayRequestHandlers {
+  return {
+    "voice.dictation.start": async ({ params, respond, client, context }) => {
+      const connId = client?.connId?.trim();
+      if (!connId) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "A live WebSocket connection is required."));
+        return;
+      }
+      const sessionKey = readTrimmedString(params?.sessionKey);
+      const agentId = readTrimmedString(params?.agentId);
+      const rawRate = typeof params?.sampleRate === "number" ? Math.round(params.sampleRate) : 16_000;
+      const sampleRate =
+        rawRate === 8_000 || rawRate === 16_000 || rawRate === 24_000 || rawRate === 48_000 ? rawRate : 16_000;
+      // Transcriber context seeding (prompts / keyterms) is intentionally NOT wired
+      // from client requests in this round (D-1206, Frank 19:38) so no client can
+      // trigger paid keyterm add-ons (e.g. ElevenLabs ~20% surcharge) or inject prompts.
+      // The typed `DictationContext` seam remains ready in `sessions.ts` & adapters.
+
+      const turnContext = resolveDictationTurnUseContext({ client, sessionKey, agentId });
+      try {
+        const result = await startDictationSession(
+          {
+            connId,
+            cfg: loadConfig(),
+            sessionKey,
+            agentId,
+            sampleRate,
+            turnContext,
+            emit: (payload) => {
+              context.broadcastToConnIds(VOICE_DICTATION_EVENT, payload, new Set([connId]));
+            },
+          },
+          deps,
+        );
+        respond(true, result);
+      } catch (error) {
+        respond(
+          false,
+          undefined,
+          error instanceof DictationAccountUseError
+            ? errorShape(ErrorCodes.UNAVAILABLE, error.message, {
+                details: {
+                  reason: error.reason,
+                  provider: error.provider,
+                  ...(error.profileId ? { profileId: error.profileId } : {}),
+                },
+              })
+            : errorShape(
+                ErrorCodes.UNAVAILABLE,
+                error instanceof Error ? error.message : "Could not start live dictation.",
+              ),
+        );
+      }
+    },
+
+    "voice.dictation.audio": async ({ params, respond, client }) => {
+      const connId = client?.connId?.trim();
+      const dictationId = readTrimmedString(params?.dictationId);
+      const audioBase64 = typeof params?.audioBase64 === "string" ? params.audioBase64 : "";
+      const mimeType = readTrimmedString(params?.mimeType);
+      if (!connId || !dictationId || !audioBase64) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "Provide dictationId and audioBase64."));
+        return;
+      }
+      const maxBytes = mimeType ? DICTATION_MAX_CHUNK_BYTES : DICTATION_MAX_LIVE_FRAME_BYTES;
+      const estimatedBytes = Math.floor((audioBase64.length * 3) / 4);
+      if (estimatedBytes > maxBytes) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "Audio payload exceeds dictation limit."));
+        return;
+      }
+      const audio = Buffer.from(audioBase64, "base64");
+      if (audio.length > maxBytes) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "Audio payload exceeds dictation limit."));
+        return;
+      }
+      try {
+        await pushDictationAudio({ connId, dictationId, audio, mimeType }, deps);
+        respond(true, { ok: true });
+      } catch (error) {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            error instanceof Error ? error.message : "Could not process dictation audio.",
+          ),
+        );
+      }
+    },
+
+    "voice.dictation.stop": async ({ params, respond, client }) => {
+      const connId = client?.connId?.trim();
+      const dictationId = readTrimmedString(params?.dictationId);
+      if (!connId || !dictationId) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "Provide dictationId."));
+        return;
+      }
+      await stopDictationSession({ connId, dictationId }, deps);
+      respond(true, { ok: true });
+    },
+
+    "voice.dictation.cancel": async ({ params, respond, client }) => {
+      const connId = client?.connId?.trim();
+      const dictationId = readTrimmedString(params?.dictationId);
+      if (!connId || !dictationId) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "Provide dictationId."));
+        return;
+      }
+      cancelDictationSession({ connId, dictationId });
+      respond(true, { ok: true });
+    },
+  };
+}
+
+export const voiceDictationHandlers: GatewayRequestHandlers = createVoiceDictationHandlers();

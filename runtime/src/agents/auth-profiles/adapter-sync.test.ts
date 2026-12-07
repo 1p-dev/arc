@@ -23,7 +23,13 @@ import {
 } from "../providers/virtual-account-models.js";
 import { clearVirtualAccountMigrationMarkerForTests, lookupMigratedProfile } from "../routing/migration-redirects.js";
 import { readDefaultAccountPool, writeAccountPool } from "../routing/pools-store.js";
-import { closeRoutingStore, openRoutingStoreHandle, setRoutingDbPathForTests } from "../routing/store.js";
+import {
+  closeRoutingStore,
+  openRoutingStoreHandle,
+  readRoutingTable,
+  setRoutingDbPathForTests,
+  writeRoutingTable,
+} from "../routing/store.js";
 import {
   autoNameAdapterAccountsAfterRead,
   nameAdapterAccounts,
@@ -46,6 +52,22 @@ import { deleteAuthProfilesForProvider } from "./profiles.js";
 import { readAccountPlace } from "./routability.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "./store.js";
 import type { AuthProfileStore, VirtualAccountCredential } from "./types.js";
+
+// A router sync never edits routing rules (Use in Arc, T-1206, plan 05): the operator's removal does, and the boot pass.
+const routingCleanup = vi.hoisted(() => ({ calls: [] as string[][] }));
+vi.mock("../routing/removed-account-entries.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../routing/removed-account-entries.js")>();
+  return {
+    ...actual,
+    cleanRoutingAfterAccountsRemoved: async (
+      ids: readonly string[],
+      deps?: Parameters<typeof actual.cleanRoutingAfterAccountsRemoved>[1],
+    ) => {
+      routingCleanup.calls.push([...ids]);
+      return actual.cleanRoutingAfterAccountsRemoved(ids, deps);
+    },
+  };
+});
 
 const KEY_REF = { source: "vault" as const, provider: "player-one" as const, id: "item-cliproxy-client" };
 const NOW = Date.parse("2026-12-04T02:00:00Z");
@@ -391,6 +413,51 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
     expect(removedRes?.removed).toEqual(["openai-codex:via:cliproxy:a6"]);
     expect(readStore().profiles["openai-codex:via:cliproxy:a6"]).toBeUndefined();
     expect(readDefaultAccountPool()?.accountOrder).not.toContain("openai-codex:via:cliproxy:a6");
+  });
+
+  it("leaves routing rules as written when a sync drops an account for a moment and the next one brings it back", async () => {
+    const conn: AdapterConnectionContext = {
+      connectionProfileId: "cliproxy:default",
+      providerId: "cliproxy",
+      baseUrl: "http://127.0.0.1:8317/v1",
+    };
+    await syncAdapterAccounts({
+      provider: "cliproxy",
+      agentDir,
+      adapter: makeAdapter({ listAccounts: async () => [claudeSnapshot(), codexSnapshot()] }),
+      conn,
+      now: () => NOW,
+    });
+    const named = "openai-codex/gpt-6.2-astra@openai-codex:via:cliproxy:a6[high]";
+    const table = {
+      rules: [{ id: "coding", when: [{ provider: "agent" as const, value: "planner" }], use: { models: [named] } }],
+      default: { models: ["anthropic/claude-opus-5-5", named] },
+    };
+    writeRoutingTable(table);
+    routingCleanup.calls = [];
+
+    const dropped = await syncAdapterAccounts({
+      provider: "cliproxy",
+      agentDir,
+      adapter: makeAdapter({ listAccounts: async () => [claudeSnapshot()] }),
+      conn,
+      now: () => NOW + 10_000,
+    });
+    expect(dropped?.removed).toEqual(["openai-codex:via:cliproxy:a6"]);
+    expect(readRoutingTable().rules?.[0]?.use).toEqual(table.rules[0]?.use);
+    expect(readRoutingTable().default).toEqual(table.default);
+
+    await syncAdapterAccounts({
+      provider: "cliproxy",
+      agentDir,
+      adapter: makeAdapter({ listAccounts: async () => [claudeSnapshot(), codexSnapshot()] }),
+      conn,
+      now: () => NOW + 20_000,
+    });
+    expect(readStore().profiles["openai-codex:via:cliproxy:a6"]).toBeDefined();
+    expect(readRoutingTable().rules?.[0]?.use).toEqual(table.rules[0]?.use);
+    expect(readRoutingTable().default).toEqual(table.default);
+    expect(routingCleanup.calls).toEqual([]);
   });
 
   it("enforces disconnect confirm, invokes adapter.onDisconnect, and removes synced virtual accounts with parent connection", async () => {
