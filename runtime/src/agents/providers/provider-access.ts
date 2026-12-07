@@ -4,6 +4,7 @@ import { accountUseOf } from "../../canon/routing-kinds.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import type { AccountUseRefusal } from "../../canon/availability-verdict.js";
 import { accountUseRefusal } from "../auth-profiles/account-use-refusal.js";
 import { listProfilesForProvider } from "../auth-profiles/profiles.js";
 import { readAccountPlace, storedProfileCanBill } from "../auth-profiles/routability.js";
@@ -12,6 +13,7 @@ import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileCredential, AuthProfileStore } from "../auth-profiles/types.js";
 import { isVirtualAccountCredential, virtualAccountServesModel } from "../auth-profiles/virtual-account-fields.js";
 import { resolveApiKeyForProvider } from "../model-auth.js";
+import type { TurnContextInput } from "../turn-use-scope.js";
 import { getKnownProvider } from "./known-providers.js";
 import { resolveOutboundTransport } from "./outbound-transport.js";
 import { getProvider, type ProviderRecord } from "./store.js";
@@ -58,8 +60,27 @@ export const PROVIDER_ACCESS_REASONS = [
   "unavailable",
   "needs-api-key",
   "kept-out",
+  "not-for-others",
+  "not-for-unattended",
 ] as const;
 export type ProviderAccessReason = (typeof PROVIDER_ACCESS_REASONS)[number];
+
+/**
+ * The reason a provider gives when every account that could serve is refused for this turn by its own switch (T-1207):
+ * one reason, never the two joined. `not_used_in_arc` stays `switched-off`, as before.
+ */
+export function providerAccessReasonOfRefusal(
+  refusal: Exclude<AccountUseRefusal, "not_used_in_arc">,
+): Extract<ProviderAccessReason, "not-for-others" | "not-for-unattended"> {
+  return refusal === "not_for_others" ? "not-for-others" : "not-for-unattended";
+}
+
+/** The account switch a turn refusal names, or undefined for any other reason. */
+export function accountUseRefusalOfReason(
+  reason: ProviderAccessReason,
+): Exclude<AccountUseRefusal, "not_used_in_arc"> | undefined {
+  return reason === "not-for-others" ? "not_for_others" : reason === "not-for-unattended" ? "not_for_unattended" : undefined;
+}
 
 /** The reasons a call that names no automatic kind is answered with: `kept-out` is only an automatic call's. */
 export type ProviderConnectionReason = Exclude<ProviderAccessReason, "kept-out">;
@@ -82,7 +103,13 @@ export type ProviderAccess =
       wireModelId?: string;
       fetch?: typeof fetch;
     }
-  | { ok: false; provider: string; reason: ProviderAccessReason };
+  | ProviderAccessRefused;
+
+/**
+ * Why a provider gives a part no key. A turn refusal (`not-for-others`, `not-for-unattended`) also carries the sentence
+ * naming the account and where to turn it back on (`accountUseRefusalMessage`), which a caller shows as it is.
+ */
+export type ProviderAccessRefused = { ok: false; provider: string; reason: ProviderAccessReason; message?: string };
 
 /**
  * Whether a provider's stored accounts can serve a call, and which one would.
@@ -111,6 +138,12 @@ export type ProviderAccessUse = {
   allowed?: boolean;
   /** Optional model id on `provider` so per-model owner billing overrides are resolved accurately. */
   modelId?: string;
+  /**
+   * The turn the key is for (`agents/turn-use-scope.ts`): an account its switches keep from the turn is passed over.
+   * Joined with the run's own scope when there is one, never wider; with neither, the turn is judged unknown (outside).
+   * A caller outside any turn passes `OUTSIDE_ANY_TURN` and is named in `side-call-turn-context.guard.test.ts`.
+   */
+  turnContext?: TurnContextInput;
 };
 
 /**
@@ -283,9 +316,7 @@ function keptOutOfKind(
 }
 
 /** Which account would serve, or why none can: the access decision without reading a key. */
-export type ProviderAccessStatus =
-  | { ok: true; provider: string; profileId: string }
-  | { ok: false; provider: string; reason: ProviderAccessReason };
+export type ProviderAccessStatus = { ok: true; provider: string; profileId: string } | ProviderAccessRefused;
 
 /**
  * Whether `provider`'s connection can serve a part other than chat, and which

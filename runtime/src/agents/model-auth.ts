@@ -12,7 +12,6 @@ import {
   isProviderCatalogWithoutAuthFromManifests,
   resolveMissingAuthMessagePluginScope,
 } from "../plugins/providers.js";
-import type { TurnUseContext } from "../sessions/turn-use-context.js";
 import { normalizeSecretInput } from "../utils/normalize-secret-input.js";
 import { isVaultNativeInstallation } from "../vault/installation-profile.js";
 import { isVaultCutoverCredential } from "../vault/migration/cutover-marker.js";
@@ -32,6 +31,7 @@ import {
   resolveAuthProfileOrderForUse,
   resolveAuthStorePathForDisplay,
 } from "./auth-profiles.js";
+import { type TurnContextInput, effectiveTurnUseContext } from "./turn-use-scope.js";
 import { accountUseRefusal, accountUseRefusalMessage } from "./auth-profiles/account-use-refusal.js";
 import { isManagedInfrastructureCredential } from "./auth-profiles/credential-state.js";
 import {
@@ -326,12 +326,16 @@ export async function resolveApiKeyForProvider(params: {
    * a kept-out account must still find its key there.
    */
   use?: AccountUse;
-  /** The turn the key is for (`sessions/turn-use-context.ts`): an account its switches keep from it is not used. */
-  turnContext?: Partial<TurnUseContext>;
+  /**
+   * The turn the key is for (`agents/turn-use-scope.ts`): an account its switches keep from it is not used. Joined with
+   * the run's own scope, never wider. `OUTSIDE_ANY_TURN` for a caller outside any turn, named in the guard.
+   */
+  turnContext?: TurnContextInput;
   /** Refuse platform-managed infrastructure credentials (always on for chat and `getApiKeyForModel`). */
   excludeManagedInfrastructure?: boolean;
 }): Promise<ResolvedProviderAuth> {
   const { provider, cfg, profileId, preferredProfile } = params;
+  const turnContext = params.turnContext === undefined ? undefined : effectiveTurnUseContext(params.turnContext);
   const excludeManagedInfrastructure = params.excludeManagedInfrastructure === true || params.routableFor === "chat";
   if (provider === TEST_HARNESS_PROVIDER_ID && isTestHarnessProviderEnabled()) {
     return {
@@ -366,7 +370,7 @@ export async function resolveApiKeyForProvider(params: {
     // not in resolveApiKeyForProfile, so the router's own discovery and management reads keep the router connection's
     // key while that connection reads off because an account behind it is.
     // With the turn's context, the switches for unattended work and other people's use answer too (step 7).
-    const useRefusal = explicitCred ? accountUseRefusal(store, profileId, params.turnContext) : undefined;
+    const useRefusal = explicitCred ? accountUseRefusal(store, profileId, turnContext) : undefined;
     if (useRefusal) {
       throw new FailoverError(accountUseRefusalMessage(store, profileId, useRefusal), {
         reason: "no_usable_account",
@@ -423,7 +427,7 @@ export async function resolveApiKeyForProvider(params: {
       poolId: params.poolId,
       ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
       ...(params.routableFor ? { routableFor: params.routableFor, named: [profileId] } : {}),
-      ...(params.turnContext ? { turnContext: params.turnContext } : {}),
+      ...(turnContext ? { turnContext } : {}),
       ...(excludeManagedInfrastructure ? { excludeManagedInfrastructure: true } : {}),
     });
     return poolOrder.includes(profileId);
@@ -473,7 +477,7 @@ export async function resolveApiKeyForProvider(params: {
     ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
     ...(params.routableFor ? { routableFor: params.routableFor, ...(use ? { use } : {}) } : {}),
     ...(params.apiKeyOnly ? { apiKeyOnly: true } : {}),
-    ...(params.turnContext ? { turnContext: params.turnContext } : {}),
+    ...(turnContext ? { turnContext } : {}),
     ...(excludeManagedInfrastructure ? { excludeManagedInfrastructure: true } : {}),
   });
   if (refused && params.routableFor) {
@@ -751,7 +755,7 @@ export async function getApiKeyForModel(params: {
   routableFor?: RoutableKind;
   use?: AccountUse;
   /** The turn the key is for: an account its switches keep from it is not used (`resolveApiKeyForProvider`). */
-  turnContext?: Partial<TurnUseContext>;
+  turnContext?: TurnContextInput;
 }): Promise<ResolvedProviderAuth> {
   // The Player One AI row runs on its plan's account alone, even when a caller names another (a pin, a probe): it is
   // priced at $0, and an operator's own key of the provider bills per use. Without the plan's account, the row fails.
