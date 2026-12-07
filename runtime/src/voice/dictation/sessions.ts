@@ -15,6 +15,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import { resolveAgentDir } from "../../agents/agent-scope.js";
 import { operatorLanguageForTurn } from "../../agents/prompt/operator-section.js";
+import type { AccountUseRefusal } from "../../canon/availability-verdict.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
@@ -24,8 +25,14 @@ import {
 } from "../../media-understanding/recording-transcriber.js";
 import { transcribeAudioFileWithProvider } from "../../media-understanding/runtime.js";
 import { withTempDownloadPath } from "../../plugin-sdk/temp-path.js";
+import type { TurnUseContext } from "../../sessions/turn-use-context.js";
 import { createLiveSttSession, type LiveSttSessionFactory } from "./providers.js";
-import { formatDictationProviderName, resolveDictationRoutePlan, type DictationRoutingDeps } from "./routing.js";
+import {
+  formatDictationProviderName,
+  resolveDictationRoutePlan,
+  type DictationAccountUseRefusal,
+  type DictationRoutingDeps,
+} from "./routing.js";
 import {
   DICTATION_CHUNK_FALLBACK_MS,
   DICTATION_IDLE_TIMEOUT_MS,
@@ -40,6 +47,21 @@ import {
 } from "./types.js";
 
 const logVoice = createSubsystemLogger("voice");
+
+/** Thrown when every candidate transcriber is refused by Use in Arc / Other people's use. */
+export class DictationAccountUseError extends Error {
+  readonly reason: AccountUseRefusal;
+  readonly provider: string;
+  readonly profileId?: string;
+
+  constructor(refusal: DictationAccountUseRefusal) {
+    super(refusal.message);
+    this.name = "DictationAccountUseError";
+    this.reason = refusal.reason;
+    this.provider = refusal.provider;
+    this.profileId = refusal.profileId;
+  }
+}
 
 const SESSIONS_SLOT = Symbol.for("player-one.voice.dictation-sessions");
 
@@ -198,6 +220,7 @@ export async function startDictationSession(
     agentId?: string;
     sampleRate?: number;
     context?: DictationContext;
+    turnContext?: TurnUseContext;
     emit: EmitFn;
   },
   deps: DictationManagerDeps = {},
@@ -220,14 +243,25 @@ export async function startDictationSession(
   const resolveLanguage = deps.resolveLanguage ?? operatorLanguageForTurn;
   const language = resolveLanguage({ agentId: params.agentId, sessionKey: params.sessionKey });
   const sampleRate = params.sampleRate ?? 16_000;
-  const routePlan = await resolveDictationRoutePlan({ cfg: params.cfg, agentId: params.agentId }, deps.routing);
+  const agentDir = params.agentId ? resolveAgentDir(params.cfg, params.agentId) : undefined;
+  let routePlan;
+  try {
+    routePlan = await resolveDictationRoutePlan(
+      { cfg: params.cfg, agentId: params.agentId, agentDir, turnContext: params.turnContext },
+      deps.routing,
+    );
+  } catch (error) {
+    if (isStartCurrent()) {
+      store.pendingByConn.delete(params.connId);
+    }
+    throw error;
+  }
   if (!isStartCurrent()) {
     throw new Error("Dictation cancelled.");
   }
   const idleTimeoutMs = deps.idleTimeoutMs ?? DICTATION_IDLE_TIMEOUT_MS;
   const maxDurationMs = deps.maxDurationMs ?? DICTATION_MAX_DURATION_MS;
   const createLive = deps.createLiveSession ?? ((p) => createLiveSttSession(p));
-  const agentDir = params.agentId ? resolveAgentDir(params.cfg, params.agentId) : undefined;
   const dictationId = randomUUID();
 
   // 1) Try live Listening on calls candidates in order.
@@ -398,6 +432,11 @@ export async function startDictationSession(
 
   if (isStartCurrent()) {
     store.pendingByConn.delete(params.connId);
+  }
+  if (routePlan.accountRefusals.length > 0) {
+    const refusal =
+      routePlan.accountRefusals.find((r) => r.reason === "not_used_in_arc") ?? routePlan.accountRefusals[0];
+    throw new DictationAccountUseError(refusal);
   }
   throw new Error(RECORDING_TRANSCRIBER_REFUSAL);
 }

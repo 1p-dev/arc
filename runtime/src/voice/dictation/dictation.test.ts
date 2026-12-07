@@ -1,16 +1,21 @@
 import { EventEmitter } from "node:events";
 import { describe, expect, it, vi } from "vitest";
 import type WebSocket from "ws";
+import type { AccountUseStore } from "../../agents/auth-profiles/account-use-refusal.js";
 import type { GatewayRequestHandlerOptions } from "../../gateway/server-methods/types.js";
-import { createVoiceDictationHandlers } from "../../gateway/server-methods/voice-dictation.js";
+import {
+  createVoiceDictationHandlers,
+  resolveDictationTurnUseContext,
+} from "../../gateway/server-methods/voice-dictation.js";
 import { buildElevenLabsSttUrl, ElevenLabsLiveSttSession } from "./providers-elevenlabs.js";
 import { buildOpenAiDictationSessionUpdate, OpenAiLiveSttSession, resamplePcm16Mono } from "./providers-openai.js";
 import { buildXaiSttUrl, parseXaiSttMessage, XaiLiveSttSession } from "./providers-xai.js";
-import { resolveDictationRoutePlan } from "./routing.js";
+import { checkDictationAccountUse, resolveDictationRoutePlan } from "./routing.js";
 import {
   activeDictationSessionCount,
   cancelDictationSession,
   closeDictationSessionsForConn,
+  DictationAccountUseError,
   pushDictationAudio,
   startDictationSession,
   stopDictationSession,
@@ -643,6 +648,7 @@ describe("dictation session lifecycle & spend safety", () => {
         resolveCallConnections: async () => ({
           stt: { provider: "elevenlabs", apiKey: "k", profileId: "elevenlabs:default" }, // secret-scan-ok: unit-test dummy
         }),
+        authStore: { profiles: {} },
         resolveTranscriptionChain: () => [],
       },
     });
@@ -874,6 +880,317 @@ describe("dictation session lifecycle & spend safety", () => {
     expect(eventsOai.filter((e) => e.kind === "final").map((e) => (e.kind === "final" ? e.text : ""))).toEqual([
       "OpenAI held draft",
     ]);
+    expect(activeDictationSessionCount()).toBe(0);
+  });
+});
+
+describe("Use in Arc & outsider turn wiring (T-1206)", () => {
+  const SETTING_AT = "2026-12-07T08:00:00.000Z";
+
+  function makeStore(overrides: Partial<AccountUseStore> = {}): AccountUseStore {
+    return {
+      profiles: {
+        "xai:default": { type: "api_key", provider: "xai", key: "test-xai-key" }, // secret-scan-ok: unit-test dummy
+        "openai:default": { type: "api_key", provider: "openai", key: "test-openai-key" }, // secret-scan-ok: unit-test dummy
+      },
+      ...overrides,
+    };
+  }
+
+  it("refuses an account switched off in Arc with not_used_in_arc and canon wording, serves on, and treats unset as before", async () => {
+    const storeOff = makeStore({
+      arcUse: {
+        "xai:default": { allowed: false, by: "operator", at: SETTING_AT },
+        "openai:default": { allowed: true, by: "operator", at: SETTING_AT },
+      },
+    });
+
+    // Direct checkDictationAccountUse: off -> not_used_in_arc; on -> undefined; unset -> undefined.
+    const xaiRefusal = checkDictationAccountUse({ provider: "xai", profileId: "xai:default" }, { store: storeOff });
+    expect(xaiRefusal).toMatchObject({
+      provider: "xai",
+      profileId: "xai:default",
+      reason: "not_used_in_arc",
+    });
+    expect(xaiRefusal?.message).toContain("is not used in Arc. Turn it on in its account window.");
+    expect(
+      checkDictationAccountUse({ provider: "openai", profileId: "openai:default" }, { store: storeOff }),
+    ).toBeUndefined();
+    expect(checkDictationAccountUse({ provider: "player-one-voice" }, { store: storeOff })).toBeUndefined();
+
+    // Unset store (no arcUse entry): behaves as before (both served).
+    const unsetStore = makeStore();
+    expect(
+      checkDictationAccountUse({ provider: "xai", profileId: "xai:default" }, { store: unsetStore }),
+    ).toBeUndefined();
+    expect(checkDictationAccountUse({ provider: "xai" }, { store: unsetStore })).toBeUndefined();
+
+    // Route plan: skips off-in-Arc live & chunked providers without calling resolveCallConnections for the off provider.
+    const resolveCallConnections = vi.fn(async ({ sttProvider }: { sttProvider?: string }) => ({
+      stt: {
+        provider: sttProvider!,
+        apiKey: "test-key", // secret-scan-ok: unit-test dummy
+        profileId: `${sttProvider}:default`,
+      },
+    }));
+    const plan = await resolveDictationRoutePlan(
+      { cfg: {} },
+      {
+        authStore: storeOff,
+        connectedProviders: () => ["xai", "openai"],
+        resolveListeningCandidates: () => [
+          { provider: "xai", model: "grok-voice-transcribe-2.0", allowed: true },
+          { provider: "openai", model: "gpt-transcribe", allowed: true },
+        ],
+        resolveCallConnections,
+        resolveTranscriptionChain: () => [
+          { provider: "xai", model: "grok-voice-transcribe-2.0" },
+          { provider: "player-one-voice", model: "whisper-large-v3-turbo" },
+        ],
+      },
+    );
+
+    expect(resolveCallConnections).toHaveBeenCalledTimes(1);
+    expect(resolveCallConnections).toHaveBeenCalledWith(expect.objectContaining({ sttProvider: "openai" }));
+    expect(plan.liveCandidates.map((c) => c.provider)).toEqual(["openai"]);
+    expect(plan.chunkedChain).toEqual([{ provider: "player-one-voice", model: "whisper-large-v3-turbo" }]);
+    expect(plan.accountRefusals).toHaveLength(2);
+    expect(plan.accountRefusals.every((r) => r.reason === "not_used_in_arc")).toBe(true);
+  });
+
+  it("returns UNAVAILABLE with reason=not_used_in_arc and plain composer wording when every transcriber is off in Arc", async () => {
+    const storeAllOff = makeStore({
+      arcUse: {
+        "xai:default": { allowed: false, by: "operator", at: SETTING_AT },
+      },
+    });
+    const resolveCallConnections = vi.fn();
+    const handlers = createVoiceDictationHandlers({
+      resolveLanguage: () => "en",
+      routing: {
+        authStore: storeAllOff,
+        connectedProviders: () => ["xai"],
+        resolveListeningCandidates: () => [{ provider: "xai", model: "grok-voice-transcribe-2.0", allowed: true }],
+        resolveCallConnections,
+        resolveTranscriptionChain: () => [],
+      },
+    });
+
+    const respond = vi.fn();
+    await handlers["voice.dictation.start"]({
+      params: { sampleRate: 16_000 },
+      respond,
+      client: { connId: "conn-arc-off", connect: { scopes: ["operator.admin"] } },
+      context: { broadcastToConnIds: vi.fn() },
+    } as unknown as GatewayRequestHandlerOptions);
+
+    expect(resolveCallConnections).not.toHaveBeenCalled();
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({
+        code: "UNAVAILABLE",
+        message: expect.stringContaining("is not used in Arc. Turn it on in its account window."),
+        details: expect.objectContaining({
+          reason: "not_used_in_arc",
+          provider: "xai",
+          profileId: "xai:default",
+        }),
+      }),
+    );
+    expect(activeDictationSessionCount()).toBe(0);
+  });
+
+  it("applies the others check on an outsider's turn while serving the operator's own turn", async () => {
+    const storeNoOthers = makeStore({
+      arcUse: {
+        "xai:default": { allowed: true, by: "operator", at: SETTING_AT },
+      },
+      othersUse: {
+        "xai:default": { allowed: false, by: "operator", at: SETTING_AT },
+      },
+    });
+
+    // Turn-context resolution matches the chat path:
+    // - operator.admin on own chat -> outside: false
+    // - non-admin / API key / shared group chat -> outside: true
+    expect(
+      resolveDictationTurnUseContext({
+        client: { connId: "c1", connect: { scopes: ["operator.admin"] } } as GatewayRequestHandlerOptions["client"],
+      }),
+    ).toEqual({ unattended: false, outside: false });
+    expect(
+      resolveDictationTurnUseContext({
+        client: { connId: "c2", connect: { scopes: ["operator.write"] } } as GatewayRequestHandlerOptions["client"],
+      }),
+    ).toEqual({ unattended: false, outside: true });
+    expect(
+      resolveDictationTurnUseContext({
+        client: {
+          connId: "c3",
+          connect: { scopes: ["operator.admin"] },
+          internal: { apiKeyCaller: { keyId: "ak_1" } },
+        } as unknown as GatewayRequestHandlerOptions["client"],
+      }),
+    ).toEqual({ unattended: false, outside: true });
+    expect(
+      resolveDictationTurnUseContext({
+        client: { connId: "c4", connect: { scopes: ["operator.admin"] } } as GatewayRequestHandlerOptions["client"],
+        sessionKey: "agent:main:telegram:group:12345",
+      }),
+    ).toEqual({ unattended: false, outside: true });
+
+    const createLiveSession = vi.fn(() => ({
+      connect: async () => {},
+      sendPcm16: () => {},
+      commit: () => {},
+      close: () => {},
+    }));
+    const handlers = createVoiceDictationHandlers({
+      resolveLanguage: () => "en",
+      createLiveSession,
+      routing: {
+        authStore: storeNoOthers,
+        connectedProviders: () => ["xai"],
+        resolveListeningCandidates: () => [{ provider: "xai", model: "grok-voice-transcribe-2.0", allowed: true }],
+        resolveCallConnections: async () => ({
+          stt: { provider: "xai", apiKey: "test-key", profileId: "xai:default" }, // secret-scan-ok: unit-test dummy
+        }),
+        resolveTranscriptionChain: () => [],
+      },
+    });
+
+    // 1) Outsider turn (group sessionKey) -> refused with not_for_others; live session never opened.
+    const respondOutside = vi.fn();
+    await handlers["voice.dictation.start"]({
+      params: { sampleRate: 16_000, sessionKey: "agent:main:telegram:group:12345" },
+      respond: respondOutside,
+      client: { connId: "conn-outside", connect: { scopes: ["operator.admin"] } },
+      context: { broadcastToConnIds: vi.fn() },
+    } as unknown as GatewayRequestHandlerOptions);
+    expect(createLiveSession).not.toHaveBeenCalled();
+    expect(respondOutside).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({
+        code: "UNAVAILABLE",
+        message: expect.stringContaining("is not used for other people's work. Turn it on in its account window."),
+        details: expect.objectContaining({
+          reason: "not_for_others",
+          provider: "xai",
+          profileId: "xai:default",
+        }),
+      }),
+    );
+
+    // 2) Operator's own turn -> served on the same account.
+    const respondOwner = vi.fn();
+    await handlers["voice.dictation.start"]({
+      params: { sampleRate: 16_000 },
+      respond: respondOwner,
+      client: { connId: "conn-owner", connect: { scopes: ["operator.admin"] } },
+      context: { broadcastToConnIds: vi.fn() },
+    } as unknown as GatewayRequestHandlerOptions);
+    expect(createLiveSession).toHaveBeenCalledTimes(1);
+    expect(respondOwner).toHaveBeenCalledWith(true, expect.objectContaining({ provider: "xai", mode: "live" }));
+    closeDictationSessionsForConn("conn-owner");
+    expect(activeDictationSessionCount()).toBe(0);
+  });
+
+  it("prefers an allowed sibling account on an outsider's turn and throws DictationAccountUseError when all accounts are refused", async () => {
+    const multiStore: AccountUseStore = {
+      profiles: {
+        "xai:personal": { type: "api_key", provider: "xai", key: "test-key-1" }, // secret-scan-ok: unit-test dummy
+        "xai:shared": { type: "api_key", provider: "xai", key: "test-key-2" }, // secret-scan-ok: unit-test dummy
+      },
+      othersUse: {
+        "xai:personal": { allowed: false, by: "operator", at: SETTING_AT },
+        "xai:shared": { allowed: true, by: "operator", at: SETTING_AT },
+      },
+    };
+    const resolveCallConnections = vi.fn(async ({ sttCredentialId }: { sttCredentialId?: string }) => ({
+      stt: {
+        provider: "xai",
+        apiKey: "test-key-2", // secret-scan-ok: unit-test dummy
+        profileId: sttCredentialId ?? "xai:personal",
+      },
+    }));
+
+    const plan = await resolveDictationRoutePlan(
+      { cfg: {}, turnContext: { unattended: false, outside: true } },
+      {
+        authStore: multiStore,
+        connectedProviders: () => ["xai"],
+        resolveListeningCandidates: () => [{ provider: "xai", model: "grok-voice-transcribe-2.0", allowed: true }],
+        resolveCallConnections,
+        resolveTranscriptionChain: () => [],
+      },
+    );
+    expect(resolveCallConnections).toHaveBeenCalledWith(expect.objectContaining({ sttCredentialId: "xai:shared" }));
+    expect(plan.liveCandidates).toHaveLength(1);
+    expect(plan.liveCandidates[0].connection.profileId).toBe("xai:shared");
+
+    // Chunked fallback with the same mixed store on an outsider's turn fails closed (skips xai)
+    // because provider-access.ts does not receive turnContext and could otherwise pick xai:personal.
+    const chunkedOutsidePlan = await resolveDictationRoutePlan(
+      { cfg: {}, turnContext: { unattended: false, outside: true } },
+      {
+        authStore: multiStore,
+        connectedProviders: () => [],
+        resolveListeningCandidates: () => [],
+        resolveTranscriptionChain: () => [
+          { provider: "xai", model: "grok-voice-transcribe-2.0" },
+          { provider: "player-one-voice", model: "whisper-large-v3-turbo" },
+        ],
+      },
+    );
+    expect(chunkedOutsidePlan.chunkedChain).toEqual([
+      { provider: "player-one-voice", model: "whisper-large-v3-turbo" },
+    ]);
+    expect(chunkedOutsidePlan.accountRefusals).toEqual([
+      expect.objectContaining({
+        provider: "xai",
+        profileId: "xai:personal",
+        reason: "not_for_others",
+      }),
+    ]);
+
+    // Same mixed store on the operator's own turn still serves xai in chunked fallback.
+    const chunkedOwnerPlan = await resolveDictationRoutePlan(
+      { cfg: {}, turnContext: { unattended: false, outside: false } },
+      {
+        authStore: multiStore,
+        connectedProviders: () => [],
+        resolveListeningCandidates: () => [],
+        resolveTranscriptionChain: () => [{ provider: "xai", model: "grok-voice-transcribe-2.0" }],
+      },
+    );
+    expect(chunkedOwnerPlan.chunkedChain).toEqual([{ provider: "xai", model: "grok-voice-transcribe-2.0" }]);
+    expect(chunkedOwnerPlan.accountRefusals).toEqual([]);
+
+    // And when startDictationSession has only refused accounts, it throws DictationAccountUseError with reason=not_for_others.
+    await expect(
+      startDictationSession(
+        {
+          connId: "conn-err-type",
+          cfg: {},
+          turnContext: { unattended: false, outside: true },
+          emit: () => {},
+        },
+        {
+          resolveLanguage: () => "en",
+          routing: {
+            authStore: makeStore({
+              othersUse: { "xai:default": { allowed: false, by: "operator", at: SETTING_AT } },
+            }),
+            connectedProviders: () => ["xai"],
+            resolveListeningCandidates: () => [{ provider: "xai", model: "grok-voice-transcribe-2.0", allowed: true }],
+            resolveCallConnections: vi.fn(),
+            resolveTranscriptionChain: () => [],
+          },
+        },
+      ),
+    ).rejects.toBeInstanceOf(DictationAccountUseError);
     expect(activeDictationSessionCount()).toBe(0);
   });
 });
