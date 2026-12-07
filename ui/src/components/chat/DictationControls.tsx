@@ -7,7 +7,9 @@
  * - `DictationMicButton`: desktop split mic+chevron (and right-click) and
  *   phone tap/long-press mic button that opens the unified Voice options panel.
  *
- * Corners: the mic, its arrow, the pill and its buttons take the app's global squircle (`index.css`), as the
+ * - `DictationNotice`: the composer's text button after a hands-free pause or the 5-minute cap; a tap listens again.
+ *
+ * Corners: the mic, its arrow, the pill, its buttons and the notices take the app's global squircle (`index.css`), as the
  * composer's other buttons do (Frank, 7 Dec 2026: "the rounded borders are not squirkles.. they're round"). Only the
  * dots and the loop badge set `[corner-shape:round]`, since a dot or badge stays a circle (dev-skills/ui-surfaces).
  */
@@ -237,6 +239,26 @@ export function DictationVuPill({
         <Square className="h-2.5 w-2.5 fill-current" />
       </button>
     </div>
+  );
+}
+
+const NOTICE_TEXT = {
+  paused: { testId: "dictation-loop-paused", text: "Paused · tap the mic to keep listening" },
+  "max-duration": { testId: "dictation-max-duration-notice", text: "Stopped at 5-min limit · text kept" },
+} as const;
+
+/** The notice in the mic's place after Continue listening paused at its cap, or a take stopped at the 5-minute limit. */
+export function DictationNotice({ kind, onClick }: { kind: keyof typeof NOTICE_TEXT; onClick: () => void }) {
+  const { testId, text } = NOTICE_TEXT[kind];
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      onClick={onClick}
+      className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-muted px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-sidebar-primary hover:text-foreground dark:bg-sidebar-primary dark:text-foreground"
+    >
+      <span>{text}</span>
+    </button>
   );
 }
 

@@ -2,7 +2,7 @@
  * The composer's voice controls in each of their states (Frank, 7 Dec 2026 16:07: "the voice button on the chat input -
  * the rounded borders are not squirkles.. they're round"): the real `DictationMicButton` (desktop split mic and arrow,
  * off, Continue listening on, its menu open; the phone mic, off and on) and the real `DictationVuPill` while listening
- * and during the "Sending…" countdown, each beside the real attach and send buttons so their corners can be compared.
+ * during the "Sending…" countdown, and the `DictationNotice` after a hands-free pause or the 5-minute cap, each beside the real attach and send buttons so their corners can be compared.
  * The full composer is in `gallery-chat-settings.html`. Served by `vite` from `ui/` at
  * `/dev-cards/gallery-composer-voice.html`; `gallery-composer-voice.shoot.mjs` shoots both. Nothing here ships.
  */
@@ -12,7 +12,7 @@ import { createRoot } from "react-dom/client";
 import { ArrowUp, Paperclip } from "lucide-react";
 import "../src/index.css";
 import { TooltipProvider } from "../src/components/ui/tooltip";
-import { DictationMicButton, DictationVuPill } from "../src/components/chat/DictationControls";
+import { DictationMicButton, DictationNotice, DictationVuPill } from "../src/components/chat/DictationControls";
 
 const params = new URLSearchParams(window.location.search);
 document.documentElement.classList.toggle("dark", params.get("theme") === "dark");
@@ -76,6 +76,12 @@ function Gallery() {
       </Row>
       <Row label="Sending countdown">
         <DictationVuPill phase="listening" session={session} phone={false} continueListeningActive autoSendCountdownActive sampleLevels={levels} onCancel={noop} onStop={noop} />
+      </Row>
+      <Row label="Paused at the hands-free cap">
+        <DictationNotice kind="paused" onClick={noop} />
+      </Row>
+      <Row label="Stopped at the 5-minute limit">
+        <DictationNotice kind="max-duration" onClick={noop} />
       </Row>
     </div>
   );

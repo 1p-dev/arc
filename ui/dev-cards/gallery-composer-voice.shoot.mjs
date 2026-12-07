@@ -3,7 +3,7 @@
  * "the voice button on the chat input - the rounded borders are not squirkles.. they're round"). Shoots, light and dark:
  * the full composer of the real chat page (`gallery-chat-settings.html`) at Frank's laptop window (946×530) and a phone
  * (390×844), with a close crop of its action row; and every voice state (`gallery-composer-voice.html`). Reads each
- * control's computed corner shape and fails when a mic, its arrow, the listening pill or its buttons are not squircles,
+ * control's computed corner shape and fails when a mic, its arrow, the listening pill, its buttons or the notices are not squircles,
  * when a dot or the loop badge is not round, or on a page error. A failed load fails the states page; on the borrowed
  * chat page it is listed (by status and path) but not failed, as that gallery's own stand-ins answer some with 500s on
  * main too. Meant for a runner (`RUN_ON_IMAGE=browser`):
@@ -123,7 +123,7 @@ for (const theme of ["light", "dark"]) {
 
   // Every voice state beside a squircle neighbour, at 3× so the corners read.
   const tag = `states-${theme}`;
-  const context = await browser.newContext({ viewport: { width: 640, height: 420 }, colorScheme: theme, deviceScaleFactor: 3 });
+  const context = await browser.newContext({ viewport: { width: 640, height: 540 }, colorScheme: theme, deviceScaleFactor: 3 });
   const { page, errors, failedLoads } = await openPage(
     context,
     `${base}/dev-cards/gallery-composer-voice.html?theme=${theme}`,
@@ -131,7 +131,7 @@ for (const theme of ["light", "dark"]) {
   );
   const facts = await page.evaluate(() => ({
     controls: window.__readShapes(
-      "[data-testid=composer-mic-split], [data-testid=composer-mic-button], [data-testid=composer-mic-options-trigger], [data-testid=dictation-vu-pill], [data-testid=dictation-vu-pill] button, [data-neighbour]",
+      "[data-testid=composer-mic-split], [data-testid=composer-mic-button], [data-testid=composer-mic-options-trigger], [data-testid=dictation-vu-pill], [data-testid=dictation-vu-pill] button, [data-testid=dictation-loop-paused], [data-testid=dictation-max-duration-notice], [data-neighbour]",
     ),
     dots: window.__readShapes(
       // The phone mic's loop badge is a span; the desktop split's loop mark is a bare icon with no shape of its own.
@@ -140,6 +140,9 @@ for (const theme of ["light", "dark"]) {
   }));
   await page.screenshot({ path: `${out}/${tag}.png`, fullPage: true });
   console.log(JSON.stringify({ shot: tag, ...facts, errors, failedLoads: [...failedLoads] }));
+  for (const id of ["dictation-loop-paused", "dictation-max-duration-notice"]) {
+    if (!facts.controls.some((c) => c.id === id)) fail(tag, `no ${id} shown`);
+  }
   if (failedLoads.size > 0) fail(tag, `failed loads ${[...failedLoads].join(", ")}`);
   for (const c of facts.controls) if (c.shape !== "squircle") fail(tag, `${c.id} is ${c.shape}, not a squircle`);
   if (facts.dots.length < 3) fail(tag, `only ${facts.dots.length} dots and badges found`);
