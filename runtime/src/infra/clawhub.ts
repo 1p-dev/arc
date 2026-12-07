@@ -1,3 +1,4 @@
+import { OUTSIDE_ANY_TURN } from "../agents/turn-use-scope.js";
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -263,9 +264,11 @@ export async function resolveClawHubAuthToken(): Promise<string | undefined> {
   const vaultCutover = hasVaultCutoverForProvider(authStore, "clawhub");
   try {
     return (
+      // The skills store's own token, for no turn (T-1207).
       await resolveApiKeyForProvider({
         provider: "clawhub",
         store: authStore,
+        turnContext: OUTSIDE_ANY_TURN,
       })
     ).apiKey;
   } catch (error) {
