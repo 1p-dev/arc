@@ -34,6 +34,8 @@ export function describeConnectionUnavailable(provider: string, reason: Provider
       return accountUseRefusalSentence("not_for_others", name);
     case "not-for-unattended":
       return accountUseRefusalSentence("not_for_unattended", name);
+    case "only-when-picked":
+      return `${name}'s account for this can't serve, and its other accounts are used only when you pick them, so Arc won't fall back to them. Pick one of them, or switch the use on in its Used for panel on the Accounts page (Admin → Accounts).`;
   }
 }
 

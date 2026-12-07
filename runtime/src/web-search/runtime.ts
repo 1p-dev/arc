@@ -351,7 +351,9 @@ function withFailover(params: {
         first ??= attempt;
         const sentence =
           typeof attempt.result?.message === "string" &&
-          (attempt.reason === "not-for-others" || attempt.reason === "not-for-unattended")
+          (attempt.reason === "not-for-others" ||
+            attempt.reason === "not-for-unattended" ||
+            attempt.reason === "only-when-picked")
             ? attempt.result.message
             : undefined;
         failed.push({ label: entry.provider.label, reason: attempt.reason, ...(sentence ? { sentence } : {}) });

@@ -79,6 +79,8 @@ export type ExecApprovalRequest = {
   host?: string | null;
   agentId?: string | null;
   sessionKey?: string | null;
+  /** The chat the card is asked in when it is not the run's own: the operator's lead chat for a helper. */
+  askSessionKey?: string | null;
   /** The exec policy the request was raised under; see describeAlwaysAllow. */
   security?: string | null;
   /** The program the command runs, which an allow-always adds to the allowed list. */
@@ -165,6 +167,9 @@ function optionalApprovalFacts(record: Record<string, unknown>): Partial<ExecApp
     ...(record.recursiveForceDelete === true ? { recursiveForceDelete: true } : {}),
     ...(deleteTargets ? { deleteTargets } : {}),
     ...(record.openCommand === true ? { openCommand: true } : {}),
+    ...(typeof record.askSessionKey === "string" && record.askSessionKey.trim()
+      ? { askSessionKey: record.askSessionKey }
+      : {}),
   };
 }
 
@@ -323,9 +328,14 @@ export function useExecApprovals() {
     [records, nowMs, isExpired],
   );
   // Still answerable and past the quiet window: what the bell, the sound and
-  // the notifications panel show. Younger cards are in their chat only.
+  // the notifications panel show. Younger cards are in their chat only, except
+  // a take-on card (`openCommand`): it holds the turn that raised it, so the
+  // bell shows it at once (T-1207, the Arc lead, 7 Dec 2026 14:24).
   const overdue = useMemo(
-    () => approvals.filter((record) => nowMs - record.createdAtMs >= APPROVAL_QUIET_MS),
+    () =>
+      approvals.filter(
+        (record) => record.request.openCommand === true || nowMs - record.createdAtMs >= APPROVAL_QUIET_MS,
+      ),
     [approvals, nowMs],
   );
 

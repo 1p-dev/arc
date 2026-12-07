@@ -133,6 +133,8 @@ const UNUSABLE_TEXT: Readonly<Record<PurposeUnusableReason, string>> = {
     "the provider's accounts are not used for other people's work (each account's window can turn it on)",
   "not-for-unattended":
     "the provider's accounts are not used for unattended work (each account's window can turn it on)",
+  "only-when-picked":
+    "the provider's account for this use can't serve, and its other accounts are used only when picked",
 };
 
 /** A `models.list` row, as far as the image-generation list reads it. */
