@@ -38,12 +38,11 @@ function rig(written: { ok: true } | { ok: false; error: string; what?: string }
   );
   const card = {
     askOperator: (ask: { id: string }) => new Promise<boolean | null>((resolve) => answers.set(ask.id, resolve)),
-    chatIsOutside: () => false,
     deliverNote: async (params: { input: { text: string; data?: Record<string, unknown> } }) => {
       notes.push({ text: params.input.text, event: params.input.data?.event });
     },
     recordNote: async () => undefined,
-    waiting: { keep: async () => undefined, markAnswered: async () => undefined, forget: async () => undefined },
+    askingOrigin: () => ({ origin: "operator" as const, passedOn: false }),
   };
   const deps = { read: () => STORE, write, turnOrigin: () => ({ origin: "operator" as const, passedOn: false }) };
   const answer = async (id: string, yes: boolean | null) => {

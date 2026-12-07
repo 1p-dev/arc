@@ -56,8 +56,6 @@ const HARNESS = "agent:claude:subagent:harness-chat";
 const BRIEF = "Fix the billing export 500 for long invoices.";
 
 let tempDir = "";
-/** Sessions that ended after the card was raised (T-1207: a yes up to 30 minutes later finds them gone). */
-const ended = new Set<string>();
 
 beforeEach(() => {
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "team-chat-take-on-card-"));
@@ -75,7 +73,6 @@ afterEach(() => {
   __testing.setAgentProjectScopeResolver();
   resolutionTesting.setDepsForTest();
   clearTakeOnCardsForTest();
-  ended.clear();
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
 
@@ -88,7 +85,7 @@ const loadSessionEntry = (key: string) => ({
   cfg: {},
   storePath: "",
   store: {},
-  entry: [MAIN, HARNESS].includes(key) && !ended.has(key) ? { sessionId: `s-${key}`, updatedAt: 1 } : undefined,
+  entry: [MAIN, HARNESS].includes(key) ? { sessionId: `s-${key}`, updatedAt: 1 } : undefined,
   canonicalKey: key,
 });
 
@@ -194,41 +191,16 @@ describe("a take-on to a harness agent that can change things", () => {
     }
   });
 
-  // T-1207 (turn-on cards don't block): the "one card per session" refusal (`take_on_card_waiting`) is gone. A
-  // different send gets a card of its own; the same send again points at the card that waits, so one yes sends once.
-  it("raises a card of its own for a different take-on from the same session while one waits", async () => {
+  it("refuses a second take-on from the same session while its card waits", async () => {
     const rt = runtime();
     await rt.send();
 
     const second = await rt.send("Another fix.");
 
-    expect(second.details).toMatchObject({ status: "pending", error: "take_on_card_pending" });
-    expect(rt.asks).toHaveLength(2);
-  });
-
-  it("points the same send, sent again while its card waits, at that card, and one yes sends it once", async () => {
-    const rt = runtime();
-    const first = await rt.send();
-    const again = await rt.send();
-
-    expect(again.details).toMatchObject({ status: "pending", approvalId: first.details?.approvalId });
+    expect(second.details).toMatchObject({ status: "forbidden", error: "take_on_card_waiting" });
     expect(rt.asks).toHaveLength(1);
-    rt.answer(true);
+    rt.answer(false);
     await vi.waitFor(() => expect(rt.toAgent()).toHaveLength(1));
-    expect(rt.toHarness()).toHaveLength(1);
-  });
-
-  it("on a yes after the harness's session ended, sends nothing and tells the agent", async () => {
-    const rt = runtime();
-    await rt.send();
-    ended.add(HARNESS);
-
-    rt.answer(true);
-    await vi.waitFor(() => expect(rt.toAgent()).toHaveLength(1));
-
-    expect(rt.toHarness()).toHaveLength(0);
-    expect(rt.toAgent()[0].input.text).toContain("could not be sent");
-    expect(rt.toAgent()[0].input.text).toContain("Nothing was sent");
   });
 
   it("goes to the card for a harness whose reach the records do not show", async () => {

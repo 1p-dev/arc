@@ -18,7 +18,7 @@ import { loadAuthProfileStore } from "../auth-profiles/store.js";
 import { readRunTurnOrigin } from "../turn-origin.js";
 import { askOperatorToTurnOn } from "./account-use-card.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
-import type { TakeOnCardDeps } from "./policy/take-on-card.js";
+import type { TakeOnCardPendingDeps } from "./policy/take-on-card.js";
 import { executeAgentUse } from "./providers-agent-use.js";
 
 const log = createSubsystemLogger("agents/providers-account-use");
@@ -45,7 +45,8 @@ export async function executeAccountUse(
     read: typeof loadAuthProfileStore;
     write: typeof writeAccountUse;
     turnOrigin?: (runId: string) => TurnOrigin;
-    askOperator?: TakeOnCardDeps["askOperator"];
+    /** The operator's card and the note to the chat (`policy/take-on-card.ts`), for tests. */
+    card?: TakeOnCardPendingDeps;
   } = { read: loadAuthProfileStore, write: writeAccountUse },
 ) {
   const profileId = typeof params.profileId === "string" ? params.profileId.trim() : "";
@@ -58,7 +59,7 @@ export async function executeAccountUse(
   }
   if (use === "agents") {
     // "Let my agents use it": on asks the operator on a card, off keeps its own confirm step.
-    return await executeAgentUse(params, ctx, undefined, deps.askOperator ? { askOperator: deps.askOperator } : {});
+    return await executeAgentUse(params, ctx, undefined, deps.card ?? {});
   }
   const allowed = params.allowed;
   const store = deps.read();
@@ -72,11 +73,17 @@ export async function executeAccountUse(
   if (!state) {
     return err("no_switch", `${profileId} has no "${ACCOUNT_USE_LABELS[use]}" switch: Arc never sends a call with it.`);
   }
-  let by: string;
+  // Read once, at the call: the log line written on a later yes names the turn that asked.
+  const turn = (deps.turnOrigin ?? readRunTurnOrigin)(ctx.runId);
+  const logSet = (on: boolean) =>
+    log.info(
+      `evt=account-use-set-by-agent agent=${ctx.agentId} session=${ctx.sessionKey} origin=${turn.origin ?? "none"} passedOn=${turn.passedOn} scheduledJobs=${turn.scheduledJobs?.length ?? 0} profile=${profileId} use=${use} allowed=${on}`,
+    );
   if (allowed) {
-    // Turning a switch on is the operator's yes on a card, never the agent's own token (Mai, 7 Dec 2026 04:56).
+    // Turning a switch on is the operator's yes on a card, never the agent's own token (Mai, 7 Dec 2026 04:56). The
+    // turn does not wait for it (T-1207): the card writes the switch on the yes, as it stands now, and tells the chat.
     const checked = accountUseCheckedLine(state.checkedAt);
-    const verdict = await askOperatorToTurnOn(
+    const asked = await askOperatorToTurnOn(
       {
         label: ACCOUNT_USE_LABELS[use],
         accountName: accountNoticeName(store, profileId).name,
@@ -84,25 +91,30 @@ export async function executeAccountUse(
         sessionKey: ctx.sessionKey,
         agentId: ctx.agentId,
         ...(ctx.operatorDeviceTurn ? { operatorDeviceTurn: ctx.operatorDeviceTurn } : {}),
+        target: { profileId, kind: use },
+        asAsked: {
+          allowed: state.allowed,
+          row: state.setting ?? null,
+          ...(state.warning ? { warning: state.warning } : {}),
+          ...(state.checkedAt ? { checkedAt: state.checkedAt } : {}),
+        },
+        write: deps.write,
+        onWritten: () => logSet(true),
       },
-      deps.askOperator ? { askOperator: deps.askOperator } : {},
+      deps.card ?? {},
     );
-    if (!verdict.ok) {
-      return err(verdict.error, verdict.message);
+    if (!asked.ok) {
+      return err(asked.error, asked.message);
     }
-    by = verdict.by;
-  } else {
-    // Turning a switch off never asks (Frank's "confirm, don't lock down").
-    const why = typeof params.reason === "string" ? params.reason.trim().slice(0, 300) : "";
-    by = `${ctx.sessionKey.trim() || "an agent"}: ${why || "turned off by an agent"}`;
+    return ok({ profileId, use, pending: true, approvalId: asked.approvalId, message: asked.message });
   }
+  // Turning a switch off never asks (Frank's "confirm, don't lock down").
+  const why = typeof params.reason === "string" ? params.reason.trim().slice(0, 300) : "";
+  const by = `${ctx.sessionKey.trim() || "an agent"}: ${why || "turned off by an agent"}`;
   const written = await deps.write({ profileId, kind: use, allowed, by });
   if (!written.ok) {
     return err(written.error, `${profileId}'s "${ACCOUNT_USE_LABELS[use]}" switch was not changed (${written.error}).`);
   }
-  const turn = (deps.turnOrigin ?? readRunTurnOrigin)(ctx.runId);
-  log.info(
-    `evt=account-use-set-by-agent agent=${ctx.agentId} session=${ctx.sessionKey} origin=${turn.origin ?? "none"} passedOn=${turn.passedOn} scheduledJobs=${turn.scheduledJobs?.length ?? 0} profile=${profileId} use=${use} allowed=${allowed}`,
-  );
+  logSet(allowed);
   return ok({ profileId, use, setting: written.setting });
 }

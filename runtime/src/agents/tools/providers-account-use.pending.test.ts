@@ -57,12 +57,11 @@ function rig(written: { ok: true } | { ok: false; error: string; what?: string }
       lines.push(ask.line);
       return new Promise<boolean | null>((resolve) => answers.set(ask.id, resolve));
     },
-    chatIsOutside: () => false,
     deliverNote: async (params: { input: { text: string; data?: Record<string, unknown> } }) => {
       notes.push({ text: params.input.text, event: params.input.data?.event });
     },
     recordNote: async () => undefined,
-    waiting: { keep: async () => undefined, markAnswered: async () => undefined, forget: async () => undefined },
+    askingOrigin: () => ({ origin: "operator" as const, passedOn: false }),
   };
   const deps = { read: () => STORE, write, turnOrigin: () => ({ origin: "operator" as const, passedOn: false }), card };
   const answer = async (id: string, yes: boolean | null) => {
@@ -72,7 +71,7 @@ function rig(written: { ok: true } | { ok: false; error: string; what?: string }
   return { deps, write, lines, notes, answer };
 }
 
-type Pending = { status: string; pending?: boolean; approvalId?: string; message?: string; alreadyAsked?: boolean };
+type Pending = { status: string; pending?: boolean; approvalId?: string; message?: string; error?: string };
 
 describe("providers account_use on, without holding the turn", () => {
   beforeEach(() => {
@@ -131,22 +130,12 @@ describe("providers account_use on, without holding the turn", () => {
     expect(recorded.logs.filter((line) => line.includes("evt=account-use-set-by-agent"))).toEqual([]);
   });
 
-  it("asks for two accounts at once, each on its own card", async () => {
+  it("keeps one card per chat, as before: asking again while it waits is refused, and one yes writes once", async () => {
     const r = rig();
     const first = (await executeAccountUse(ON, CTX, r.deps as never)) as Pending;
-    const second = (await executeAccountUse({ ...ON, profileId: "vendor-off:team" }, CTX, r.deps as never)) as Pending;
-    expect(first.pending && second.pending).toBe(true);
-    expect(first.approvalId).not.toBe(second.approvalId);
-    expect(r.lines).toHaveLength(2);
-  });
-
-  it("asking again for the same switch while its card waits points at the same card", async () => {
-    const r = rig();
-    const first = (await executeAccountUse(ON, CTX, r.deps as never)) as Pending;
-    const again = (await executeAccountUse(ON, CTX, r.deps as never)) as Pending;
-    expect(again).toMatchObject({ pending: true, approvalId: first.approvalId, alreadyAsked: true });
+    const again = (await executeAccountUse({ ...ON, profileId: "vendor-off:team" }, CTX, r.deps as never)) as Pending;
+    expect(again).toMatchObject({ status: "error", error: "operator_busy" });
     expect(r.lines).toHaveLength(1);
-    // One yes: one write, one note, however many times the agent asked.
     await r.answer(first.approvalId!, true);
     expect(r.write).toHaveBeenCalledTimes(1);
     expect(r.notes).toHaveLength(1);

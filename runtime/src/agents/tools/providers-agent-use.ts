@@ -10,14 +10,14 @@
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { TurnOrigin } from "../../sessions/message-origin.js";
 import { accountNoticeName } from "../auth-profiles/account-use-upgrade.js";
-import { carriesAgentUseSwitch, setAccountAgentUse } from "../auth-profiles/agent-use.js";
+import { accountAgentUse, carriesAgentUseSwitch, setAccountAgentUse } from "../auth-profiles/agent-use.js";
 import { loadAuthProfileStore } from "../auth-profiles/store.js";
 import { toolCallConfirmOf } from "../confirm/call.js";
 import { harnessAgentUseConfirmRefusal } from "../harness-permissions/index.js";
 import { readRunTurnOrigin } from "../turn-origin.js";
 import { askOperatorToTurnOn } from "./account-use-card.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
-import type { TakeOnCardDeps } from "./policy/take-on-card.js";
+import type { TakeOnCardPendingDeps } from "./policy/take-on-card.js";
 
 const log = createSubsystemLogger("agents/providers-agent-use");
 
@@ -39,7 +39,7 @@ export async function executeAgentUse(
     read: loadAuthProfileStore,
     write: setAccountAgentUse,
   },
-  card: TakeOnCardDeps = {},
+  card: TakeOnCardPendingDeps = {},
 ) {
   const profileId = typeof params.profileId === "string" ? params.profileId.trim() : "";
   if (!profileId || typeof params.allowed !== "boolean") {
@@ -58,7 +58,10 @@ export async function executeAgentUse(
     return err("no_switch", `${profileId} is a key, not a sign-in, so it has no agent-use switch: agents may use it.`);
   }
   if (allowed) {
-    // Turning it on is the operator's yes on a card, never the agent's own token (Mai, 7 Dec 2026 04:56).
+    // Turning it on is the operator's yes on a card, never the agent's own token (Mai, 7 Dec 2026 04:56). The turn
+    // does not wait for it (T-1207): the card writes the switch on the yes, as it stands now, and tells the chat.
+    const state = accountAgentUse(store, profileId);
+    const turn = (deps.turnOrigin ?? readRunTurnOrigin)(ctx.runId);
     const asked = await askOperatorToTurnOn(
       {
         label: "Let my agents use it",
@@ -66,18 +69,17 @@ export async function executeAgentUse(
         sessionKey: ctx.sessionKey,
         agentId: ctx.agentId,
         ...(ctx.operatorDeviceTurn ? { operatorDeviceTurn: ctx.operatorDeviceTurn } : {}),
+        target: { profileId },
+        asAsked: { allowed: state?.allowed ?? false, row: state?.setting ?? null },
+        write: deps.write,
+        onWritten: () => logAgentUse(ctx, { turnOrigin: () => turn }, profileId, true),
       },
       card,
     );
     if (!asked.ok) {
       return err(asked.error, asked.message);
     }
-    const written = await deps.write({ profileId, allowed, by: asked.by });
-    if (!written.ok) {
-      return err(written.error, `${profileId}'s agent-use switch was not changed (${written.error}).`);
-    }
-    logAgentUse(ctx, deps, profileId, allowed);
-    return ok({ profileId, agentUse: written.setting });
+    return ok({ profileId, pending: true, approvalId: asked.approvalId, message: asked.message });
   }
   const verdict = harnessAgentUseConfirmRefusal({
     confirm: toolCallConfirmOf("providers", params),
