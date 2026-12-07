@@ -458,9 +458,34 @@ describe("plan accounts and per-key discovery", () => {
     },
   } as never;
 
+  const marker = (plans: Array<{ id: string; tier?: string }>) => {
+    storeMocks.records = [rec({ id: PER_KEY, meta: { planCheck: { at: 1, outcome: "ok", trigger: "claim", plans } } })];
+  };
+
   it("asks a paid plan's account beside the operator's key, and never the trial's", () => {
+    marker([
+      { id: "pro", tier: "paid" },
+      { id: "trial", tier: "free-trial" },
+    ]);
     expect(accountsOfProvider(store, PER_KEY)).toEqual([`${PER_KEY}:default`, `${PER_KEY}:plan-pro`]);
     expect(accountsOfProvider(store, "player-one-trial")).toEqual([]);
+  });
+
+  it("never asks a trial plan's account still under Player One Provider (not yet moved), nor a plan with no tier", () => {
+    const legacy = {
+      version: 1,
+      profiles: {
+        [`${PER_KEY}:default`]: { type: "api_key" as const, provider: PER_KEY, key: KEY_A }, // secret-scan-ok: fixture
+        [`${PER_KEY}:plan-free-trial`]: planCredential(PER_KEY, "free-trial"),
+        [`${PER_KEY}:plan-bare`]: planCredential(PER_KEY, "bare"),
+        [`${PER_KEY}:plan-pro`]: planCredential(PER_KEY, "pro"),
+      },
+    } as never;
+    marker([{ id: "free-trial", tier: "free-trial" }, { id: "bare" }, { id: "pro", tier: "paid" }]);
+    expect(accountsOfProvider(legacy, PER_KEY)).toEqual([`${PER_KEY}:default`, `${PER_KEY}:plan-pro`]);
+    // With no marker at all, no plan account is asked.
+    storeMocks.records = [];
+    expect(accountsOfProvider(legacy, PER_KEY)).toEqual([`${PER_KEY}:default`]);
   });
 
   it("lists a paid plan's models with its own key, and keeps them when that key later doesn't resolve", async () => {
