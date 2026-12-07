@@ -28,7 +28,6 @@ import { OUTSIDE_ANY_TURN, type TurnContextInput } from "../agents/turn-use-scop
 import { isVoiceOnlyProvider } from "../canon/player-one-voice.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import type { TurnUseContext } from "../sessions/turn-use-context.js";
 import { carriesNonApiKeyCredential, usesCodexWire } from "./protocol-proxy-carried-credentials.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
 import { ProtocolRequestError } from "./protocol-proxy-errors.js";
@@ -141,7 +140,7 @@ async function resolveForwardableAuth(params: {
  * turn its request is for (`harness-pool/pool.ts` `proxyRequestTurnUseContext`). With none, the request is judged an
  * unknown turn: from outside (T-1207).
  */
-export type ProtocolProxyCaller = { harness: boolean; turnContext?: TurnUseContext };
+export type ProtocolProxyCaller = { harness: boolean; turnContext?: TurnContextInput };
 
 /**
  * The account's provider readies what its requests need before one is sent (GitHub Copilot's API host for the
@@ -286,9 +285,16 @@ export async function listProtocolProxyModels(
     let pendingAuth = authByWire.get(wireKey);
     let freshWire = false;
     if (!pendingAuth) {
-      // The listing says what the endpoint serves, for no turn; the request that runs one is judged by its own turn.
-      pendingAuth = resolveForwardableAuth({ model, cfg, agentDir, turnContext: OUTSIDE_ANY_TURN }).then(
-        async (found) => (found?.apiKey && (await preparedForDispatch(model, found, agentDir)) ? found : undefined),
+      // The listing's keys are for the caller's turn: a request that sends with a listed model (the strict Anthropic
+      // route) passes its own and is judged as the request is. A caller naming none (a pool's served ids, the API keys
+      // page) gets the listing for no turn, and sends nothing with it (T-1207; the guard lists every caller).
+      pendingAuth = resolveForwardableAuth({
+        model,
+        cfg,
+        agentDir,
+        turnContext: caller.turnContext ?? OUTSIDE_ANY_TURN,
+      }).then(async (found) =>
+        found?.apiKey && (await preparedForDispatch(model, found, agentDir)) ? found : undefined,
       );
       authByWire.set(wireKey, pendingAuth);
       freshWire = true;

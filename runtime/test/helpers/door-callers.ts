@@ -47,6 +47,12 @@ export type DoorWalk = {
   callers: Map<string, Set<string>>;
   /** Every door symbol, seeds and derived helpers, by file. */
   doors: Map<string, Set<string>>;
+  /**
+   * Exported declarations (`file#name`) that call a door for NO turn (`OUTSIDE_ANY_TURN`, `runOutsideAnyTurn`), or call
+   * such a declaration of their own file: each hands its caller what it took for no turn, leaving the caller's run behind,
+   * so the guard requires it to be a seed (its callers listed, no extension) or says why what it returns is no key.
+   */
+  turnSetters: Set<string>;
 };
 
 type ImportBinding =
@@ -74,6 +80,9 @@ const SDK_PREFIX = "player-one/plugin-sdk/";
  * a run's scope, leaving every turn for the operator's own listing, or saying a call is for no turn.
  */
 const SCOPE_ENTRIES = ["runInTurnUseScope", "runOutsideAnyTurn", "OUTSIDE_ANY_TURN"] as const;
+
+/** What says a call is for no turn: a door's key taken under one is the operator's, whoever asked. */
+const NO_TURN_ENTRIES = ["runOutsideAnyTurn", "OUTSIDE_ANY_TURN"] as const;
 
 /** The property both doors read the turn from: a declaration that sets it says whose turn the key is for. */
 const TURN_PROPERTY = "turnContext";
@@ -371,6 +380,7 @@ export function walkDoorCallers(input: DoorWalkInput): DoorWalk {
     }
   }
   const callers = new Map<string, Set<string>>();
+  const turnSetters = new Set<string>();
 
   /** The door names a module exports, its own and its re-exports' followed, each with the door it ends at. */
   const exportedDoors = (file: string, seen = new Set<string>()): Map<string, string> => {
@@ -491,6 +501,70 @@ export function walkDoorCallers(input: DoorWalkInput): DoorWalk {
           }
         });
       }
+      // A declaration that sets the turn and calls a door, and any of the file's declarations that uses one: each is a
+      // turn setter, whatever it returns.
+      if (stopAtTurn) {
+        const setterNames = new Set<string>();
+        // Whether a declaration calls a door at all, through the file's own declarations too, whatever turn they set.
+        const callsDoor = file.decls.map((_, index) => calls[index].size > 0);
+        const callerNames = new Set<string>();
+        let spread = true;
+        while (spread) {
+          spread = false;
+          file.decls.forEach((decl, index) => {
+            if (!callsDoor[index] && [...uses[index].called].some((name) => callerNames.has(name))) {
+              callsDoor[index] = true;
+            }
+            if (callsDoor[index]) {
+              for (const name of decl.names) {
+                if (!callerNames.has(name)) {
+                  callerNames.add(name);
+                  spread = true;
+                }
+              }
+            }
+          });
+        }
+        const isSetter = file.decls.map(
+          (_, index) => callsDoor[index] && NO_TURN_ENTRIES.some((entry) => uses[index].identifiers.has(entry)),
+        );
+        let more = true;
+        while (more) {
+          more = false;
+          file.decls.forEach((decl, index) => {
+            if (isSetter[index]) {
+              for (const name of decl.names) {
+                if (!setterNames.has(name)) {
+                  setterNames.add(name);
+                  more = true;
+                }
+              }
+              return;
+            }
+            if (
+              [...uses[index].identifiers].some(
+                (identifier) => setterNames.has(identifier) && !decl.names.includes(identifier),
+              )
+            ) {
+              isSetter[index] = true;
+              more = true;
+            }
+          });
+        }
+        file.decls.forEach((decl, index) => {
+          if (!isSetter[index]) {
+            return;
+          }
+          for (const name of decl.names) {
+            for (const exported of file.localExports.get(name) ?? []) {
+              turnSetters.add(`${path}#${exported}`);
+            }
+          }
+          if (decl.isDefault) {
+            turnSetters.add(`${path}#default`);
+          }
+        });
+      }
       const reachedHere = new Set<string>();
       file.decls.forEach((decl, index) => {
         const reached = tainted[index];
@@ -536,5 +610,5 @@ export function walkDoorCallers(input: DoorWalkInput): DoorWalk {
       }
     }
   }
-  return { callers, doors };
+  return { callers, doors, turnSetters };
 }
