@@ -69,7 +69,7 @@ function unavailableParts(unavailable: EmbeddingUnavailable): { cause: string; f
       cause: `The index is built on ${unavailable.model}, and ${why[unavailable.cause]}`,
       fix:
         unavailable.cause === "needs-ok"
-          ? "Allow Embeddings in the account's Used for panel on the Accounts page. Keyword search keeps working, and nothing is re-embedded."
+          ? "Allow Memory search in the account's Used for panel on the Accounts page. Keyword search keeps working, and nothing is re-embedded."
           : "Fix that on the Accounts page. An index is never moved to another model by itself.",
     };
   }
@@ -103,7 +103,7 @@ function unavailableParts(unavailable: EmbeddingUnavailable): { cause: string; f
     case "kept-out":
       return {
         cause: `${name}'s account is not used automatically for embeddings`,
-        fix: "Choose another embedding model, or switch Embeddings on in the account's Used for panel on the Accounts page.",
+        fix: "Choose another embedding model, or switch Memory search on in the account's Used for panel on the Accounts page.",
       };
     case "not-for-others":
       return {
