@@ -18,7 +18,11 @@ describe("the words for a voice row passed by", () => {
     expect(
       passedByOf(
         [
-          { row: { key: "elevenlabs", provider: "elevenlabs" }, drop: "provider_unavailable", detail: "not-for-others" },
+          {
+            row: { key: "elevenlabs", provider: "elevenlabs" },
+            drop: "provider_unavailable",
+            detail: "not-for-others",
+          },
           { row: { key: "openai", provider: "openai" }, drop: "provider_unavailable", detail: "not-connected" },
         ],
         "live calls",
