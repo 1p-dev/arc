@@ -60,6 +60,7 @@ import { recordSessionCompactionPolicy } from "../../sessions/context-usage.js";
 import { openSessionManagerOffLoop } from "../../sessions/session-manager-open.js";
 import { readTriggeredPins, type SessionPin } from "../../sessions/session-pins.js";
 import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
+import type { TurnUseContext } from "../../sessions/turn-use-context.js";
 import { buildTtsSystemPromptHint } from "../../tts/tts.js";
 import { resolveUserPath } from "../../utils.js";
 import { normalizeMessageChannel } from "../../utils/message-channel.js";
@@ -132,7 +133,6 @@ import { createTestHarnessContextWrapper } from "../test-harness/stream-wrapper.
 import { resolveTranscriptPolicy } from "../transcript-policy.js";
 import { readHeldRunTurnUseContext } from "../turn-origin.js";
 import { currentTurnUseScope, runInTurnUseScope } from "../turn-use-scope.js";
-import type { TurnUseContext } from "../../sessions/turn-use-context.js";
 import { resolveCompactionRuntimeTarget } from "./compaction-runtime-target.js";
 import { compactWithSafetyTimeout, resolveCompactionTimeoutMs } from "./compaction-safety-timeout.js";
 import { runContextEngineMaintenance } from "./context-engine-maintenance.js";

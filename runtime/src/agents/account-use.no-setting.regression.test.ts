@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { runInTurnUseScope } from "./turn-use-scope.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { AuthProfileStore, VirtualAccountCredential } from "./auth-profiles/types.js";
+import { runInTurnUseScope } from "./turn-use-scope.js";
 
 // Use in Arc (T-1206), no regression for an account nobody has set: Roll 84's gate. An `anthropic` API key, an
 // `openai-codex` sign-in and a router Claude copy, in a raw per-agent store that no upgrade has touched (no use maps,
