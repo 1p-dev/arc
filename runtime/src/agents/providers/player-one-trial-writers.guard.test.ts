@@ -18,7 +18,8 @@ const NAMES_THE_TRIAL = /["'`]player-one-trial["'`]|\bPLAYER_ONE_TRIAL_PROVIDER_
 /** Files outside canon that name Player One Trial, each with why. */
 const MAY_NAME_THE_TRIAL: Record<string, string> = {
   "src/agents/providers/known-providers.ts": "the known-providers table: Player One Trial's connection facts entry",
-  "src/plugins/bundled-plugin-metadata.generated.ts": "generated from the bundled manifests, Player One Trial's included",
+  "src/plugins/bundled-plugin-metadata.generated.ts":
+    "generated from the bundled manifests, Player One Trial's included",
   "src/agents/providers/player-one-plans.ts": "the plan check: the one writer of plan accounts and their provider row",
   "src/agents/providers/player-one-trial-move.ts": "the once-only move of trial plan accounts off Player One Provider",
   "src/agents/providers/player-one-plan-models.ts": "the catalogue overlay: the trial's one Player One AI row",
