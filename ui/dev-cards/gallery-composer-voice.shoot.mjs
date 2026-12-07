@@ -4,7 +4,9 @@
  * the full composer of the real chat page (`gallery-chat-settings.html`) at Frank's laptop window (946×530) and a phone
  * (390×844), with a close crop of its action row; and every voice state (`gallery-composer-voice.html`). Reads each
  * control's computed corner shape and fails when a mic, its arrow, the listening pill or its buttons are not squircles,
- * when a dot or the loop badge is not round, or on a page error. Meant for a runner (`RUN_ON_IMAGE=browser`):
+ * when a dot or the loop badge is not round, or on a page error. A failed load fails the states page; on the borrowed
+ * chat page it is listed (by status and path) but not failed, as that gallery's own stand-ins answer some with 500s on
+ * main too. Meant for a runner (`RUN_ON_IMAGE=browser`):
  *
  *   node dev-cards/gallery-composer-voice.shoot.mjs http://127.0.0.1:3434 /path/to/out
  *
@@ -50,8 +52,15 @@ function readShapes(selector) {
 async function openPage(context, url, ready) {
   const page = await context.newPage();
   const errors = [];
+  const failedLoads = new Set();
   page.on("pageerror", (error) => errors.push(String(error).slice(0, 300)));
-  page.on("console", (message) => message.type() === "error" && errors.push(message.text().slice(0, 300)));
+  // A resource that fails to load is logged once by its response below (with its address), not by its console line.
+  page.on("console", (message) => {
+    if (message.type() === "error" && !message.text().startsWith("Failed to load resource")) errors.push(message.text().slice(0, 300));
+  });
+  page.on("response", (response) => {
+    if (response.status() >= 400) failedLoads.add(`${response.status()} ${new URL(response.url()).pathname}`);
+  });
   for (let attempt = 0; attempt < 30; attempt += 1) {
     try {
       await page.goto(url, { waitUntil: "load", timeout: 60_000 });
@@ -65,7 +74,7 @@ async function openPage(context, url, ready) {
   await page.addStyleTag({ content: SANS });
   await page.addScriptTag({ content: `window.__readShapes = ${readShapes.toString()};` });
   await sleep(600);
-  return { page, errors };
+  return { page, errors, failedLoads };
 }
 
 for (const theme of ["light", "dark"]) {
@@ -82,7 +91,7 @@ for (const theme of ["light", "dark"]) {
       colorScheme: theme,
       deviceScaleFactor: 2,
     });
-    const { page, errors } = await openPage(
+    const { page, errors, failedLoads } = await openPage(
       context,
       `${base}/dev-cards/gallery-chat-settings.html?theme=${theme}`,
       '[data-testid="composer-mic-button"]',
@@ -92,6 +101,9 @@ for (const theme of ["light", "dark"]) {
       actions: window.__readShapes("[data-composer-actions] button, [data-testid=composer-mic-split]"),
     }));
     await page.screenshot({ path: `${out}/${tag}.png` });
+    // At rest the mic has no fill, so its corners show only under the pointer: hover it for the close crop.
+    await page.locator('[data-composer-actions] [data-testid="composer-mic-button"]').hover({ timeout: 3000 }).catch(() => {});
+    await sleep(300);
     const row = await page.locator("[data-composer-actions]").boundingBox();
     if (row) {
       const x = Math.max(0, row.x - 12);
@@ -101,7 +113,7 @@ for (const theme of ["light", "dark"]) {
         clip: { x, y, width: Math.min(width - x, row.width + 24), height: Math.min(height - y, row.height + 20) },
       });
     }
-    console.log(JSON.stringify({ shot: tag, ...facts, errors }));
+    console.log(JSON.stringify({ shot: tag, ...facts, errors, failedLoads: [...failedLoads].slice(0, 12) }));
     if (!facts.supported) fail(tag, "this Chromium has no corner-shape: the shot cannot show the difference");
     if (!facts.actions.some((a) => /^composer-mic/u.test(a.id))) fail(tag, "no mic in the composer");
     for (const a of facts.actions) if (a.shape !== "squircle") fail(tag, `${a.id} is ${a.shape}, not a squircle`);
@@ -112,7 +124,7 @@ for (const theme of ["light", "dark"]) {
   // Every voice state beside a squircle neighbour, at 3× so the corners read.
   const tag = `states-${theme}`;
   const context = await browser.newContext({ viewport: { width: 640, height: 420 }, colorScheme: theme, deviceScaleFactor: 3 });
-  const { page, errors } = await openPage(
+  const { page, errors, failedLoads } = await openPage(
     context,
     `${base}/dev-cards/gallery-composer-voice.html?theme=${theme}`,
     "body[data-gallery-ready] [data-testid=dictation-vu-pill]",
@@ -127,7 +139,8 @@ for (const theme of ["light", "dark"]) {
     ),
   }));
   await page.screenshot({ path: `${out}/${tag}.png`, fullPage: true });
-  console.log(JSON.stringify({ shot: tag, ...facts, errors }));
+  console.log(JSON.stringify({ shot: tag, ...facts, errors, failedLoads: [...failedLoads] }));
+  if (failedLoads.size > 0) fail(tag, `failed loads ${[...failedLoads].join(", ")}`);
   for (const c of facts.controls) if (c.shape !== "squircle") fail(tag, `${c.id} is ${c.shape}, not a squircle`);
   if (facts.dots.length < 3) fail(tag, `only ${facts.dots.length} dots and badges found`);
   for (const d of facts.dots) if (d.shape !== "round") fail(tag, `dot ${d.id} is ${d.shape}, not round`);
