@@ -13,17 +13,26 @@ import {
 } from "@/components/ui/dialog";
 import { useAudioInputDevices } from "@/hooks/useAudioInputDevices";
 import { useVoiceShortcutSupported } from "@/hooks/useVoiceShortcut";
+import type { ComposerMicMode } from "@/contexts/VoiceSettingsContext";
 import type { AutoSubmitSensitivity } from "@/lib/audio-auto-submit";
 import { cn } from "@/lib/utils";
 import type { VoiceShortcut } from "@/lib/voice-shortcut";
 
 interface VoiceRecordingOptionsProps {
+  /** Optional controlled open state (used when opened from the composer mic chevron / long-press). */
+  open?: boolean;
+  /** Omit the built-in gear trigger button when controlled externally by the composer mic. */
+  hideTrigger?: boolean;
+  composerMicMode?: ComposerMicMode;
+  onComposerMicModeChange?: (mode: ComposerMicMode) => void;
   hideSpeakBack?: boolean;
   speakBackEnabled: boolean;
   speakBackPending: boolean;
   onSpeakBackChange: (enabled: boolean) => void;
   continueListeningEnabled: boolean;
   onContinueListeningChange: (enabled: boolean) => void;
+  pauseAfterHandsFreeTurns?: boolean;
+  onPauseAfterHandsFreeTurnsChange?: (enabled: boolean) => void;
   autoSubmitEnabled: boolean;
   onAutoSubmitChange: (enabled: boolean) => void;
   autoSubmitSensitivity: AutoSubmitSensitivity;
@@ -44,12 +53,18 @@ interface VoiceRecordingOptionsProps {
  * column on a small screen.
  */
 export function VoiceRecordingOptions({
+  open: controlledOpen,
+  hideTrigger = false,
+  composerMicMode = "dictate",
+  onComposerMicModeChange,
   hideSpeakBack = false,
   speakBackEnabled,
   speakBackPending,
   onSpeakBackChange,
   continueListeningEnabled,
   onContinueListeningChange,
+  pauseAfterHandsFreeTurns = false,
+  onPauseAfterHandsFreeTurnsChange,
   autoSubmitEnabled,
   onAutoSubmitChange,
   autoSubmitSensitivity,
@@ -60,7 +75,8 @@ export function VoiceRecordingOptions({
   onVoiceShortcutChange,
   onOpenChange,
 }: VoiceRecordingOptionsProps) {
-  const [open, setOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const open = controlledOpen ?? uncontrolledOpen;
   // Only subscribed while the panel is open -- a closed panel holds no
   // enumeration or devicechange listener.
   const inputDevices = useAudioInputDevices(open);
@@ -72,36 +88,40 @@ export function VoiceRecordingOptions({
   const twoColumn = showShortcut || showMicrophone;
 
   const handleOpenChange = useCallback((next: boolean) => {
-    setOpen(next);
+    if (controlledOpen === undefined) {
+      setUncontrolledOpen(next);
+    }
     onOpenChange?.(next);
-  }, [onOpenChange]);
+  }, [controlledOpen, onOpenChange]);
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <ComposerActionTooltip
-        icon={<Settings2 className="h-4 w-4" />}
-        title="Voice options"
-        description={hideSpeakBack
-          ? "Choose how voice messages behave."
-          : "Choose how voice messages and spoken replies behave."}
-      >
-        <DialogTrigger asChild>
-          <button
-            type="button"
-            aria-label="Voice options"
-            aria-haspopup="dialog"
-            aria-expanded={open}
-            className={cn(
-              "flex h-8 w-8 min-h-[36px] min-w-[36px] shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors sm:min-h-0 sm:min-w-0",
-              open
-                ? "bg-accent text-foreground"
-                : "hover:bg-accent hover:text-foreground",
-            )}
-          >
-            <Settings2 className="h-4 w-4" />
-          </button>
-        </DialogTrigger>
-      </ComposerActionTooltip>
+      {!hideTrigger ? (
+        <ComposerActionTooltip
+          icon={<Settings2 className="h-4 w-4" />}
+          title="Voice options"
+          description={hideSpeakBack
+            ? "Choose how voice input behaves."
+            : "Choose how voice input and spoken replies behave."}
+        >
+          <DialogTrigger asChild>
+            <button
+              type="button"
+              aria-label="Voice options"
+              aria-haspopup="dialog"
+              aria-expanded={open}
+              className={cn(
+                "flex h-8 w-8 min-h-[36px] min-w-[36px] shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors sm:min-h-0 sm:min-w-0",
+                open
+                  ? "bg-accent text-foreground"
+                  : "hover:bg-accent hover:text-foreground",
+              )}
+            >
+              <Settings2 className="h-4 w-4" />
+            </button>
+          </DialogTrigger>
+        </ComposerActionTooltip>
+      ) : null}
 
       <DialogContent
         data-testid="voice-options-dialog"
@@ -117,13 +137,15 @@ export function VoiceRecordingOptions({
             <DialogTitle className="text-sm font-semibold leading-5 text-foreground">Voice options</DialogTitle>
             <DialogDescription className="mt-0.5 text-xs leading-4 text-muted-foreground">
               {hideSpeakBack
-                ? "Choose how voice messages behave."
-                : "Choose how voice messages and replies behave."}
+                ? "Choose how voice input behaves."
+                : "Choose how voice input and spoken replies behave."}
             </DialogDescription>
           </div>
         </DialogHeader>
 
         <VoiceOptionsBody
+          composerMicMode={composerMicMode}
+          onComposerMicModeChange={onComposerMicModeChange}
           inputDevices={inputDevices}
           hideSpeakBack={hideSpeakBack}
           speakBackEnabled={speakBackEnabled}
@@ -131,6 +153,8 @@ export function VoiceRecordingOptions({
           onSpeakBackChange={onSpeakBackChange}
           continueListeningEnabled={continueListeningEnabled}
           onContinueListeningChange={onContinueListeningChange}
+          pauseAfterHandsFreeTurns={pauseAfterHandsFreeTurns}
+          onPauseAfterHandsFreeTurnsChange={onPauseAfterHandsFreeTurnsChange}
           autoSubmitEnabled={autoSubmitEnabled}
           onAutoSubmitChange={onAutoSubmitChange}
           autoSubmitSensitivity={autoSubmitSensitivity}

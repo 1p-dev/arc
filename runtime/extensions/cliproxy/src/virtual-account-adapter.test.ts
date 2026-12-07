@@ -346,6 +346,26 @@ describe("CLIProxyAPI VirtualAccountAdapter — prepareRequest, fetchAccountUsag
     expect(
       adapter.prepareRequest(conn, sampleVia, { provider: "brave", modelId: "brave-search", kind: "web-search" }),
     ).toBeNull();
+
+    // The adapter knows stock wires only: a Claude call is served on anthropic-messages at the router
+    // root, and a private api name (a one-shot shaper's) is refused, so core must ask by the real wire
+    // (custom-api-wire.ts, T-1206).
+    const claudePrep = adapter.prepareRequest(conn, sampleVia, {
+      provider: "anthropic",
+      modelId: "claude-haiku-5-5",
+      kind: "chat",
+      api: "anthropic-messages",
+    });
+    expect(claudePrep?.api).toBe("anthropic-messages");
+    expect(claudePrep?.wireModelId).toBe(`${sampleVia.prefix}/claude-haiku-5-5`);
+    expect(
+      adapter.prepareRequest(conn, sampleVia, {
+        provider: "anthropic",
+        modelId: "claude-haiku-5-5",
+        kind: "chat",
+        api: "player-one-anthropic-shaped:anthropic:default:off:direct" as never,
+      }),
+    ).toBeNull();
   });
 
   it("serializes fetchAccountUsage at concurrency 1 per connection through allow-listed vendor usage endpoint", async () => {

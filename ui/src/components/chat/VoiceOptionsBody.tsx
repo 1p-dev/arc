@@ -1,10 +1,11 @@
 import { useId, type ReactNode } from "react";
-import { Gauge, Loader2, Mic, Repeat2, Speech } from "lucide-react";
+import { AudioLines, Gauge, Loader2, Mic, Repeat2, Speech } from "lucide-react";
 
 import { SECTION_LIST_CLASS } from "@/components/SectionHeader";
 import { Checkbox } from "@/components/ui/checkbox";
 import { MicrophoneSelect } from "@/components/voice/MicrophoneSelect";
 import { VoiceShortcutOption } from "@/components/chat/VoiceShortcutOption";
+import type { ComposerMicMode } from "@/contexts/VoiceSettingsContext";
 import type { useAudioInputDevices } from "@/hooks/useAudioInputDevices";
 import { useVoiceShortcutSupported } from "@/hooks/useVoiceShortcut";
 import { AUTO_SUBMIT_SENSITIVITY_OPTIONS, type AutoSubmitSensitivity } from "@/lib/audio-auto-submit";
@@ -172,7 +173,7 @@ function MicrophoneOption({
             <p id={titleId} className={ROW_TITLE_CLASS}>
               Microphone
             </p>
-            <p className={ROW_HELP_CLASS}>Applies straight away, even mid-recording.</p>
+            <p className={ROW_HELP_CLASS}>Applies straight away to dictation and voice notes.</p>
           </div>
           <MicrophoneSelect devices={devices} value={value} onChange={onChange} className="w-60 max-w-full" />
         </div>
@@ -192,7 +193,7 @@ function MicrophoneOption({
           <p id={titleId} className="text-sm font-medium text-foreground">
             Microphone
           </p>
-          <p className="text-xs leading-4 text-muted-foreground">Applies straight away, even mid-recording.</p>
+          <p className="text-xs leading-4 text-muted-foreground">Applies straight away to dictation and voice notes.</p>
         </div>
       </div>
       <MicrophoneSelect devices={devices} value={value} onChange={onChange} />
@@ -200,13 +201,113 @@ function MicrophoneOption({
   );
 }
 
+/** First row of unified Voice options: chooses what tapping the mic (or pressing the shortcut) does. */
+function ComposerMicModeRow({
+  id,
+  mode,
+  onChange,
+  layout,
+}: {
+  id: string;
+  mode: ComposerMicMode;
+  onChange: (mode: ComposerMicMode) => void;
+  layout: VoiceOptionsLayout;
+}) {
+  const titleId = `${id}-mic-mode-title`;
+  const options: {
+    id: ComposerMicMode;
+    label: string;
+    description: string;
+    icon: ReactNode;
+  }[] = [
+    {
+      id: "dictate",
+      label: "Dictate",
+      description: "Type live into the box, no audio kept",
+      icon: <Mic className="h-4 w-4 shrink-0" />,
+    },
+    {
+      id: "voice-note",
+      label: "Send as a voice note",
+      description: "Record and attach an audio file",
+      icon: <AudioLines className="h-4 w-4 shrink-0" />,
+    },
+  ];
+
+  const segmented = (
+    <div
+      data-testid="voice-mic-mode-switch"
+      className="grid grid-cols-1 gap-1 rounded-xl bg-muted/70 p-1 sm:grid-cols-2"
+      role="radiogroup"
+      aria-labelledby={titleId}
+    >
+      {options.map((opt) => {
+        const selected = mode === opt.id;
+        return (
+          <button
+            key={opt.id}
+            type="button"
+            role="radio"
+            aria-checked={selected}
+            data-testid={`voice-mic-mode-${opt.id}`}
+            onClick={() => onChange(opt.id)}
+            className={cn(
+              "flex items-center gap-2.5 rounded-lg px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              selected
+                ? "bg-background text-foreground shadow-sm"
+                : "text-muted-foreground hover:bg-background/60 hover:text-foreground",
+            )}
+          >
+            <span className={selected ? "text-foreground" : "text-muted-foreground"}>{opt.icon}</span>
+            <span className="min-w-0 flex-1">
+              <span className={cn("block text-xs leading-4", selected ? "font-semibold text-foreground" : "font-medium")}>
+                {opt.label}
+              </span>
+              <span className="block text-[11px] leading-4 text-muted-foreground">{opt.description}</span>
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  if (layout === "rows") {
+    return (
+      <section aria-labelledby={titleId} data-voice-option-row className="min-w-0 px-5 py-4">
+        <div className="mb-2.5">
+          <p id={titleId} className={ROW_TITLE_CLASS}>When you tap the mic</p>
+          <p className={ROW_HELP_CLASS}>Applies to the composer mic, shortcut, and options below.</p>
+        </div>
+        <div className="max-w-xl">{segmented}</div>
+      </section>
+    );
+  }
+
+  return (
+    <section aria-labelledby={titleId} className="mt-3 border-t pt-3">
+      <div className="px-1">
+        <div className="mb-1.5 flex flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+          <span id={titleId} className="text-xs font-medium text-foreground">When you tap the mic</span>
+          <span className="text-xs text-muted-foreground">Applies to shortcut &amp; options below</span>
+        </div>
+        {segmented}
+      </div>
+    </section>
+  );
+}
+
 export interface VoiceOptionsBodyProps {
+  /** Selected composer mic mode (`dictate` vs `voice-note`). Row 1 renders when setter is provided. */
+  composerMicMode?: ComposerMicMode;
+  onComposerMicModeChange?: (mode: ComposerMicMode) => void;
   hideSpeakBack?: boolean;
   speakBackEnabled: boolean;
   speakBackPending: boolean;
   onSpeakBackChange: (enabled: boolean) => void;
   continueListeningEnabled: boolean;
   onContinueListeningChange: (enabled: boolean) => void;
+  pauseAfterHandsFreeTurns?: boolean;
+  onPauseAfterHandsFreeTurnsChange?: (enabled: boolean) => void;
   autoSubmitEnabled: boolean;
   onAutoSubmitChange: (enabled: boolean) => void;
   autoSubmitSensitivity: AutoSubmitSensitivity;
@@ -232,12 +333,16 @@ export interface VoiceOptionsBodyProps {
  * toggles left, the shortcut and the microphone right), one column on a small screen.
  */
 export function VoiceOptionsBody({
+  composerMicMode = "dictate",
+  onComposerMicModeChange,
   hideSpeakBack = false,
   speakBackEnabled,
   speakBackPending,
   onSpeakBackChange,
   continueListeningEnabled,
   onContinueListeningChange,
+  pauseAfterHandsFreeTurns = false,
+  onPauseAfterHandsFreeTurnsChange,
   autoSubmitEnabled,
   onAutoSubmitChange,
   autoSubmitSensitivity,
@@ -281,12 +386,51 @@ export function VoiceOptionsBody({
         checked={continueListeningEnabled}
         onCheckedChange={onContinueListeningChange}
         layout={layout}
-      />
+      >
+        {rows && continueListeningEnabled && typeof onPauseAfterHandsFreeTurnsChange === "function" ? (
+          <label
+            htmlFor={`${id}-pause-after-turns`}
+            className="mt-3 flex max-w-sm cursor-pointer items-center justify-between gap-3 rounded-lg border border-border/70 bg-muted/30 px-3 py-2 text-xs transition-colors hover:bg-muted/60"
+          >
+            <span className="min-w-0">
+              <span className="block font-medium text-foreground">Pause after a few hands-free turns</span>
+              <span className="mt-0.5 block text-muted-foreground">
+                Pause after 3 hands-free turns until you tap the mic.
+              </span>
+            </span>
+            <Checkbox
+              id={`${id}-pause-after-turns`}
+              checked={pauseAfterHandsFreeTurns}
+              onCheckedChange={(next) => onPauseAfterHandsFreeTurnsChange(next === true)}
+              className="shrink-0"
+            />
+          </label>
+        ) : null}
+      </VoiceOptionRow>
+      {!rows && continueListeningEnabled && typeof onPauseAfterHandsFreeTurnsChange === "function" ? (
+        <label
+          htmlFor={`${id}-pause-after-turns`}
+          className="ml-10 mr-2 flex cursor-pointer items-center justify-between gap-3 rounded-lg px-2 py-1.5 text-xs transition-colors hover:bg-muted/60"
+        >
+          <span className="min-w-0">
+            <span className="block font-medium text-foreground">Pause after a few hands-free turns</span>
+            <span className="mt-0.5 block text-muted-foreground">
+              Pause after 3 turns until you tap the mic.
+            </span>
+          </span>
+          <Checkbox
+            id={`${id}-pause-after-turns`}
+            checked={pauseAfterHandsFreeTurns}
+            onCheckedChange={(next) => onPauseAfterHandsFreeTurnsChange(next === true)}
+            className="shrink-0"
+          />
+        </label>
+      ) : null}
       <VoiceOptionRow
         id={`${id}-auto-send`}
         icon={<Gauge className="h-4 w-4" />}
         title="Auto send"
-        description="Send the recording after you pause."
+        description="Send after you pause (pauses if you edit)."
         checked={autoSubmitEnabled}
         onCheckedChange={onAutoSubmitChange}
         layout={layout}
@@ -321,9 +465,19 @@ export function VoiceOptionsBody({
     />
   ) : null;
 
+  const modeRow = typeof onComposerMicModeChange === "function" ? (
+    <ComposerMicModeRow
+      id={id}
+      mode={composerMicMode}
+      onChange={onComposerMicModeChange}
+      layout={layout}
+    />
+  ) : null;
+
   if (rows) {
     return (
       <div data-testid="voice-options-body" data-layout="rows" className={SECTION_LIST_CLASS}>
+        {modeRow}
         {toggles}
         {shortcut}
         {microphone}
@@ -333,18 +487,21 @@ export function VoiceOptionsBody({
   }
 
   return (
-    <div
-      data-testid="voice-options-body"
-      data-layout={twoColumn ? "two-column" : "single"}
-      className={cn("mt-3 border-t pt-2", twoColumn && "md:grid md:grid-cols-2 md:gap-x-6")}
-    >
-      <div className="space-y-1">{toggles}</div>
-      {twoColumn ? (
-        <div className="mt-2 space-y-1 border-t pt-2 md:mt-0 md:border-t-0 md:pt-0">
-          {shortcut}
-          {microphone}
-        </div>
-      ) : null}
-    </div>
+    <>
+      {modeRow}
+      <div
+        data-testid="voice-options-body"
+        data-layout={twoColumn ? "two-column" : "single"}
+        className={cn("mt-3 border-t pt-2", twoColumn && "md:grid md:grid-cols-2 md:gap-x-6")}
+      >
+        <div className="space-y-1">{toggles}</div>
+        {twoColumn ? (
+          <div className="mt-2 space-y-1 border-t pt-2 md:mt-0 md:border-t-0 md:pt-0">
+            {shortcut}
+            {microphone}
+          </div>
+        ) : null}
+      </div>
+    </>
   );
 }

@@ -32,6 +32,9 @@ const EVENT_SCOPE_GUARDS: Record<string, string[]> = {
   // An agent's voice changed; its id only. What it is now is `voice.config.get`,
   // which asks the write scope, so the event asks the same.
   "voice.config.changed": [WRITE_SCOPE],
+  // Live dictation transcript events: sent only to the connection that started
+  // the take (`broadcastToConnIds`), guarded at WRITE_SCOPE like `voice.dictation.*`.
+  "voice.dictation.event": [WRITE_SCOPE],
   // A card moved; its numbers only, to the chat's own subscribers. What it
   // shows now is `ui.cards.get`, which is READ, so the event asks the same.
   "ui.cards.changed": [READ_SCOPE],

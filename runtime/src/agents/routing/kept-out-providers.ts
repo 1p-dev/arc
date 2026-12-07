@@ -33,7 +33,12 @@ export function resetKeptOutProviderCache(): void {
 }
 
 /** Why every account of a provider is kept out, and whether any of those accounts can add to a bill. */
-export type KeptOutProvider = { reason: NotRoutableReason; canBill: boolean };
+export type KeptOutProvider = {
+  reason: NotRoutableReason;
+  canBill: boolean;
+  /** Every account of it that could serve is off in Arc (Use in Arc, T-1206). */
+  notUsedInArc?: true;
+};
 
 /** Provider id to why every account of it is kept out. */
 export type KeptOutProviders = ReadonlyMap<string, KeptOutProvider>;
@@ -104,7 +109,14 @@ export function resolveKeptOutForModel(params: {
     });
     return answer.routable
       ? { hasModelOverride: true, keptOut: undefined }
-      : { hasModelOverride: true, keptOut: { reason: answer.reason, canBill: answer.canBill } };
+      : {
+          hasModelOverride: true,
+          keptOut: {
+            reason: answer.reason,
+            canBill: answer.canBill,
+            ...(answer.notUsedInArc ? { notUsedInArc: true as const } : {}),
+          },
+        };
   } catch {
     return { hasModelOverride: false };
   }
@@ -142,7 +154,11 @@ function readKeptOutProviders(
         now,
       });
       if (!answer.routable) {
-        keptOut.set(provider, { reason: answer.reason, canBill: answer.canBill });
+        keptOut.set(provider, {
+          reason: answer.reason,
+          canBill: answer.canBill,
+          ...(answer.notUsedInArc ? { notUsedInArc: true as const } : {}),
+        });
       }
     }
     return keptOut;

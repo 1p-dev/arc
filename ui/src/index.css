@@ -2779,7 +2779,8 @@ html[data-presentation="sidebar"] {
    8 px so the text starts where the messages do, and the bottom row pulls in
    to 8 px so the avatar's face (a 4 px padded button) and the action icons
    land on the same line. */
-[data-presentation="sidebar"] [data-sidekick-chat] .composer-root textarea {
+[data-presentation="sidebar"] [data-sidekick-chat] .composer-root textarea,
+[data-presentation="sidebar"] [data-sidekick-chat] .composer-root [data-dictation-mirror] {
   padding-left: 0;
   padding-right: 0;
 }
@@ -3014,7 +3015,8 @@ html[data-presentation="sidebar"] {
 /* The chat input: its text, with a leading that moves with it (text-base pins
    24px), so a line of Large text is not cramped and Small sits as low as it
    did. Its frame, buttons and the controls beside it keep their sizes. */
-:root[data-chat-text]:not([data-presentation="sidebar"]) [data-thread-composer-area] textarea {
+:root[data-chat-text]:not([data-presentation="sidebar"]) [data-thread-composer-area] textarea,
+:root[data-chat-text]:not([data-presentation="sidebar"]) [data-thread-composer-area] [data-dictation-mirror] {
   font-size: var(--chat-text-reply);
   line-height: 1.5;
 }

@@ -1,8 +1,6 @@
 import { useId, useMemo, type ReactNode } from "react";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { SubsectionHeader } from "@/components/SectionHeader";
 import { CallLanguagePicker } from "@/components/voice/CallLanguagePicker";
@@ -214,89 +212,6 @@ export function VoiceConfigurationForm({
             <span>1.2× fast</span>
           </div>
         </div>
-      </FormGroup>
-
-      {/* Advanced */}
-      <FormGroup
-        title="Advanced"
-        description="Experimental composer behaviour. The agent must be configured to handle bursty input."
-      >
-        <div className="flex items-center justify-between gap-3 py-1">
-          <div className="space-y-0.5 min-w-0 flex-1">
-            <Label htmlFor="streaming-enabled" className="cursor-pointer text-sm font-medium">
-              Stream mic in chunks
-            </Label>
-            <p className="text-[11px] text-muted-foreground leading-snug">
-              Streams audio in fixed-size chunks instead of one recording on stop.
-            </p>
-          </div>
-          <Switch
-            id="streaming-enabled"
-            checked={value.streamingEnabled}
-            onCheckedChange={(streamingEnabled) => onChange({ streamingEnabled })}
-          />
-        </div>
-        {value.streamingEnabled && (
-          <>
-            <div className="space-y-1.5">
-              <Label htmlFor="streaming-chunk-sec" className="text-xs">Chunk duration (s)</Label>
-              <Input
-                id="streaming-chunk-sec"
-                type="number"
-                min={1}
-                max={60}
-                step={1}
-                value={value.streamingChunkSec}
-                onChange={(event) => {
-                  const parsed = Number.parseInt(event.target.value, 10);
-                  if (Number.isFinite(parsed) && parsed >= 1) {
-                    onChange({ streamingChunkSec: parsed });
-                  }
-                }}
-                className="rounded-xl h-9"
-              />
-              <p className="text-[10px] text-muted-foreground">Smaller = lower latency, more requests.</p>
-            </div>
-            <div className="flex items-center justify-between gap-3 py-1">
-              <div className="space-y-0.5 min-w-0 flex-1">
-                <Label htmlFor="vad-enabled" className="cursor-pointer text-sm font-medium">
-                  Drop silent chunks (VAD)
-                </Label>
-                <p className="text-[11px] text-muted-foreground leading-snug">
-                  Skip uploading chunks whose peak amplitude never crosses the threshold.
-                </p>
-              </div>
-              <Switch
-                id="vad-enabled"
-                checked={value.vadEnabled}
-                onCheckedChange={(vadEnabled) => onChange({ vadEnabled })}
-              />
-            </div>
-            {value.vadEnabled && (
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="vad-threshold" className="text-xs">Silence threshold</Label>
-                  <span className="text-xs font-semibold tabular-nums text-foreground">{value.vadThreshold.toFixed(3)}</span>
-                </div>
-                <input
-                  id="vad-threshold"
-                  type="range"
-                  min={0.01}
-                  max={0.2}
-                  step={0.005}
-                  value={value.vadThreshold}
-                  onChange={(event) => onChange({ vadThreshold: parseFloat(event.target.value) })}
-                  className="w-full accent-primary"
-                />
-                <div className="flex justify-between text-[10px] text-muted-foreground">
-                  <span>0.01 sensitive</span>
-                  <span>0.05 default</span>
-                  <span>0.2 strict</span>
-                </div>
-              </div>
-            )}
-          </>
-        )}
       </FormGroup>
     </div>
   );

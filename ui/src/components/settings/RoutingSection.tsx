@@ -119,7 +119,7 @@ const DROPPED_REASON_LABELS: Record<RouteDroppedModel["reason"], string> = {
   account_not_routable: "Accounts used only when you pick them",
   model_not_routable: "Switched off for chat by you",
   account_removed: "Its account was removed",
-  not_used_in_arc: "Not used in Arc",
+  not_used_in_arc: "Not used in Arc (switched off in its account window)",
 };
 
 // Named lists are HIDDEN for now (operator call, 2026-06-12): the runtime
