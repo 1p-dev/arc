@@ -4,6 +4,7 @@ import type { ModelDefinitionConfig } from "../../config/types.models.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
 import { ensureAuthProfileStore, resolveAuthProfileOrder, type AuthProfileStore } from "../auth-profiles.js";
+import type { AdapterAccountsSyncResult } from "../auth-profiles/adapter-sync.js";
 import { hasVaultCutoverForProvider, resolveApiKeyForProvider } from "../model-auth.js";
 import { normalizeProviderId } from "../model-selection.js";
 import {
@@ -448,6 +449,31 @@ async function discoverForProvider(
   };
 }
 
+/** What an adapter sync came to: whether it read, and whether it changed the accounts the pickers list. */
+type AdapterSyncOutcome = { status: "ok" | "cached" | "failed"; accountsChanged: boolean };
+
+function adapterSyncChangedAccounts(result: AdapterAccountsSyncResult): boolean {
+  return result.added.length > 0 || result.updated.length > 0 || result.removed.length > 0 || result.unpinnedDefaultOff;
+}
+
+/**
+ * Whether a fetched list differs from what the cache holds. A refresh that lands the same list is not a catalogue
+ * change: calling it one reset the catalogue and made every open UI refetch at once, every five minutes (T-1207).
+ */
+function discoveredListChanged(
+  previous: CacheEntry | undefined,
+  models: ModelDefinitionConfig[],
+  rawModels: DiscoveredRouterModelRaw[] | undefined,
+): boolean {
+  if (!previous) {
+    return true;
+  }
+  return (
+    JSON.stringify(previous.models) !== JSON.stringify(models) ||
+    JSON.stringify(previous.rawModels ?? null) !== JSON.stringify(rawModels ?? null)
+  );
+}
+
 /** Sync virtual accounts (and auto-name if consented) through the generic VirtualAccountAdapter seam. Never throws. */
 async function syncViaVirtualAccountAdapter(params: {
   providerId: string;
@@ -456,7 +482,7 @@ async function syncViaVirtualAccountAdapter(params: {
   readManagement?: (providerId: string, opts?: { force?: boolean }) => Promise<RouterManagementView | undefined>;
   autoName?: (providerId: string, view: RouterManagementView | undefined) => Promise<RouterManagementView | undefined>;
   syncDerived?: (providerId: string, view: RouterManagementView | undefined) => Promise<void>;
-}): Promise<"ok" | "cached" | "failed"> {
+}): Promise<AdapterSyncOutcome> {
   const key = params.providerId.trim().toLowerCase();
   if (params.readManagement) {
     try {
@@ -464,7 +490,7 @@ async function syncViaVirtualAccountAdapter(params: {
         ? await params.readManagement(params.providerId, { force: true })
         : await params.readManagement(params.providerId);
       if (!view) {
-        return "failed";
+        return { status: "failed", accountsChanged: false };
       }
       lastAdapterSyncAt.set(key, params.now);
       let namedView: RouterManagementView | undefined = view;
@@ -489,27 +515,29 @@ async function syncViaVirtualAccountAdapter(params: {
         const { syncAdapterAccounts } = await import("../auth-profiles/adapter-sync.js");
         await syncAdapterAccounts({ provider: params.providerId, fallbackView: namedView });
       }
-      return "ok";
+      // A caller's own read and sync say nothing about what they changed, so this path counts as a change.
+      return { status: "ok", accountsChanged: true };
     } catch (err) {
       log.warn(
         `adapter management read failed for ${params.providerId}: ${err instanceof Error ? err.message : String(err)}`,
       );
-      return "failed";
+      return { status: "failed", accountsChanged: false };
     }
   }
   const lastAt = lastAdapterSyncAt.get(key);
   if (!params.force && lastAt !== undefined && params.now - lastAt < ADAPTER_SYNC_FLOOR_MS) {
-    return "cached";
+    return { status: "cached", accountsChanged: false };
   }
   if (process.env.VITEST || process.env.NODE_ENV === "test") {
-    return "ok";
+    return { status: "ok", accountsChanged: true };
   }
   try {
     const { syncAdapterAccounts } = await import("../auth-profiles/adapter-sync.js");
     const result = await syncAdapterAccounts({ provider: params.providerId });
     if (!result) {
-      return "failed";
+      return { status: "failed", accountsChanged: false };
     }
+    let accountsChanged = adapterSyncChangedAccounts(result);
     lastAdapterSyncAt.set(key, params.now);
     const { getAdapterSnapshots } = await import("./virtual-account-adapter.js");
     const snapshots = getAdapterSnapshots(params.providerId);
@@ -519,16 +547,17 @@ async function syncViaVirtualAccountAdapter(params: {
       if (unnamedSnapshotAccountRefs(snapshots).length > 0) {
         const named = await autoNameAdapterAccountsAfterRead(params.providerId, undefined, undefined, snapshots);
         if (named.snapshots) {
-          await syncAdapterAccounts({ provider: params.providerId, snapshots: named.snapshots });
+          const renamed = await syncAdapterAccounts({ provider: params.providerId, snapshots: named.snapshots });
+          accountsChanged ||= renamed !== undefined && adapterSyncChangedAccounts(renamed);
         }
       }
     }
-    return "ok";
+    return { status: "ok", accountsChanged };
   } catch (err) {
     log.warn(
       `adapter accounts sync failed for ${params.providerId}: ${err instanceof Error ? err.message : String(err)}`,
     );
-    return "failed";
+    return { status: "failed", accountsChanged: false };
   }
 }
 
@@ -590,6 +619,7 @@ export function refreshProviderDiscovery(opts?: {
             ? adapter.filterDiscoveredModels(discovered.rawModels)
             : discovered.rawModels;
         if (models.length > 0) {
+          const listChanged = discoveredListChanged(cache.get(rec.id), models, rawModels);
           cache.set(rec.id, { models, ...(rawModels ? { rawModels } : {}), fetchedAt: stamp });
           // A model the router stopped listing loses its recorded row now, not at the next registry pass (P1-4).
           retainDiscoveredModelIds(
@@ -597,9 +627,9 @@ export function refreshProviderDiscovery(opts?: {
             [...models, ...(rawModels ?? [])].map((model) => model.id),
           );
           backoff.delete(rec.id);
-          changed = true;
+          changed ||= listChanged;
           if (isAdapterConnection) {
-            const syncStatus = await syncViaVirtualAccountAdapter({
+            const sync = await syncViaVirtualAccountAdapter({
               providerId: rec.id,
               force: forceManagementRead,
               now: stamp,
@@ -607,7 +637,8 @@ export function refreshProviderDiscovery(opts?: {
               autoName: opts?.autoName,
               syncDerived: opts?.syncDerived,
             });
-            outcomes.set(rec.id, syncStatus === "failed" && preserveManagementView ? "failed" : "ok");
+            changed ||= sync.accountsChanged;
+            outcomes.set(rec.id, sync.status === "failed" && preserveManagementView ? "failed" : "ok");
           }
         } else if (failure) {
           outcomes.set(rec.id, "failed");
@@ -619,7 +650,7 @@ export function refreshProviderDiscovery(opts?: {
             now: stamp,
           });
         } else if (isAdapterConnection && preserveManagementView) {
-          const syncStatus = await syncViaVirtualAccountAdapter({
+          const sync = await syncViaVirtualAccountAdapter({
             providerId: rec.id,
             force: forceManagementRead,
             now: stamp,
@@ -627,10 +658,10 @@ export function refreshProviderDiscovery(opts?: {
             autoName: opts?.autoName,
             syncDerived: opts?.syncDerived,
           });
-          if (syncStatus === "ok") {
+          if (sync.status === "ok") {
             outcomes.set(rec.id, "ok");
-            changed = true;
-          } else if (syncStatus === "cached") {
+            changed ||= sync.accountsChanged;
+          } else if (sync.status === "cached") {
             outcomes.set(rec.id, "ok");
           } else {
             outcomes.set(rec.id, "failed");
@@ -653,7 +684,7 @@ export function refreshProviderDiscovery(opts?: {
       }
     }
     lastRefreshAt = stamp;
-    // Invalidate the DISPLAY catalogue when discovery lands new models. The
+    // Invalidate the DISPLAY catalogue when discovery lands a changed list (or changed accounts). The
     // per-run dispatch registry rebuilds every call so it picks the cache up on
     // its own, but loadModelCatalog (models.list / the picker) memoises its
     // result -- so a models.list that ran while this cache was still cold (the
