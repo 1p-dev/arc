@@ -15,6 +15,7 @@ import {
   type AccountPool,
   type PoolOrphan,
 } from "@/gateway/accountPools";
+import { disconnectStopNote, disconnectThenApply } from "@/lib/poolMembershipDisconnect";
 import {
   PoolMembershipDialog,
   type PoolMembershipAccount,
@@ -846,8 +847,9 @@ export function ProvidersSection({
   // Flat draggable priority list for the active pool: direct and `via CLIProxyAPI`
   // accounts freely interleaved, with zero forced provider/router group locks.
   const orderedProviders = useMemo(
-    () => orderAccountsForPool(accountEntries, activePool, providerOrder, accountOrder),
-    [accountEntries, activePool, providerOrder, accountOrder],
+    // A runtime without `pools.*` has no pools: every account shows, in the legacy order.
+    () => orderAccountsForPool(accountEntries, poolsSupported ? activePool : null, providerOrder, accountOrder),
+    [accountEntries, activePool, poolsSupported, providerOrder, accountOrder],
   );
 
   // Filtered view for display only — underlying flat priority order stays intact.
@@ -1400,41 +1402,6 @@ export function ProvidersSection({
     })();
   }, [gw, providers, loadProviders]);
 
-  /**
-   * Disconnect accounts one at a time, as Disconnect does, stopping at the first that asks its own question (chats
-   * that use it, its plan, a router's accounts) or fails. The one that asks is handed to its ask; nothing after it is
-   * touched, and the caller saves nothing (D-1207, Plan Owner 19:33).
-   */
-  const disconnectInTurn = useCallback(
-    async (ids: readonly string[]): Promise<{ done: number; stopped?: { name: string; asks: boolean; message?: string } }> => {
-      let done = 0;
-      for (const id of ids) {
-        const name = membershipAccount(id).name;
-        if (id.endsWith(":config")) {
-          removeAccount(id);
-          return { done, stopped: { name, asks: true } };
-        }
-        let res: { ok: boolean; payload?: unknown; error?: { code?: string; message?: string; details?: unknown } };
-        try {
-          res = await gw.request("onboard.auth.remove", { profileId: id });
-        } catch (err) {
-          return { done, stopped: { name, asks: false, message: err instanceof Error ? err.message : String(err) } };
-        }
-        if (res.ok) {
-          done += 1;
-          continue;
-        }
-        if (referencesLeftOf(res) || playerOnePlanRemoveAskOf(res) || connectionDisconnectCountOf(res) !== undefined) {
-          removeAccount(id);
-          return { done, stopped: { name, asks: true } };
-        }
-        return { done, stopped: { name, asks: false, ...(res.error?.message ? { message: res.error.message } : {}) } };
-      }
-      return { done };
-    },
-    [gw, membershipAccount, removeAccount],
-  );
-
   const closeMembership = useCallback(() => {
     setMembershipAsk(null);
     setMembershipNote(null);
@@ -1478,17 +1445,48 @@ export function ProvidersSection({
     if (!ask) return;
     const ids = ask.kind === "remove" ? [ask.account.id] : ask.accounts.map((a) => a.id);
     setMembershipBusy(true);
+    // The change that waits on the disconnects; it may refuse again if more accounts became pool-less meanwhile.
+    let refusedAgain: PoolOrphansError | undefined;
+    const apply = async () => {
+      if (ask.kind === "edit") {
+        const payload = pendingPoolSaveRef.current;
+        if (!payload) return;
+        try {
+          const updated = await updateAccountPool(gw, { id: ask.pool.id, ...payload });
+          setPools((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+          setPoolModal(null);
+          toast.success(`Saved ${updated.name}.`);
+        } catch (err) {
+          if (err instanceof PoolOrphansError) refusedAgain = err;
+          else throw err;
+        }
+      } else if (ask.kind === "delete") {
+        try {
+          await deleteAccountPool(gw, ask.pool.id);
+          afterPoolDeleted(ask.pool.id, ask.pool.name);
+        } catch (err) {
+          if (err instanceof PoolOrphansError) refusedAgain = err;
+          else throw err;
+        }
+      } else {
+        toast.success(`Disconnected ${ask.account.name}.`);
+      }
+    };
     try {
-      const result = await disconnectInTurn(ids);
-      if (result.stopped) {
+      const result = await disconnectThenApply({
+        ids,
+        nameOf: (id) => membershipAccount(id).name,
+        remove: (id) => gw.request("onboard.auth.remove", { profileId: id }),
+        asksOwnQuestion: (res) =>
+          Boolean(referencesLeftOf(res) || playerOnePlanRemoveAskOf(res) || connectionDisconnectCountOf(res) !== undefined),
+        handledElsewhere: (id) => id.endsWith(":config"),
+        handOver: (id) => removeAccount(id),
+        apply,
+      });
+      if (!result.applied) {
         await reloadPools();
-        void loadProviders();
-        const what = ask.kind === "remove" ? "" : `, so ${ask.pool.name} wasn't changed`;
-        const why = result.stopped.asks
-          ? `${result.stopped.name} asks first${what}. Answer it, then try again.`
-          : `${result.stopped.name} couldn't be disconnected${result.stopped.message ? ` (${result.stopped.message})` : ""}${what}.`;
-        const note = `${result.done} of ${ids.length} disconnected; ${why}`;
-        if (result.stopped.asks) {
+        const note = disconnectStopNote(result, ask.kind === "remove" ? undefined : ask.pool.name);
+        if (result.stopped?.asks) {
           // Its own ask is on screen now: this dialog steps aside and the page says what happened.
           closeMembership();
           toast.info(note);
@@ -1497,47 +1495,30 @@ export function ProvidersSection({
         }
         return;
       }
-      if (ask.kind === "remove") {
-        closeMembership();
-        toast.success(`Disconnected ${ask.account.name}.`);
-      } else if (ask.kind === "edit") {
-        const payload = pendingPoolSaveRef.current;
-        if (payload) {
-          try {
-            const updated = await updateAccountPool(gw, { id: ask.pool.id, ...payload });
-            setPools((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
-            setPoolModal(null);
-            closeMembership();
-            toast.success(`Saved ${updated.name}.`);
-          } catch (err) {
-            if (err instanceof PoolOrphansError) {
-              askAboutOrphans("edit", ask.pool, err.accounts);
-            } else {
-              setMembershipNote(err instanceof Error ? err.message : "Could not save pool.");
-            }
-          }
-        } else {
-          closeMembership();
-        }
-      } else {
-        try {
-          await deleteAccountPool(gw, ask.pool.id);
-          closeMembership();
-          afterPoolDeleted(ask.pool.id, ask.pool.name);
-        } catch (err) {
-          if (err instanceof PoolOrphansError) {
-            askAboutOrphans("delete", ask.pool, err.accounts);
-          } else {
-            setMembershipNote(err instanceof Error ? err.message : "Could not delete pool.");
-          }
-        }
+      if (refusedAgain && ask.kind !== "remove") {
+        askAboutOrphans(ask.kind, ask.pool, refusedAgain.accounts);
+        return;
       }
+      closeMembership();
+    } catch (err) {
+      setMembershipNote(err instanceof Error ? err.message : "Could not finish that.");
     } finally {
       setMembershipBusy(false);
       void reloadPools();
       void loadProviders();
     }
-  }, [membershipAsk, disconnectInTurn, reloadPools, loadProviders, closeMembership, gw, setPools, askAboutOrphans, afterPoolDeleted]);
+  }, [
+    membershipAsk,
+    gw,
+    setPools,
+    afterPoolDeleted,
+    membershipAccount,
+    removeAccount,
+    reloadPools,
+    closeMembership,
+    askAboutOrphans,
+    loadProviders,
+  ]);
 
   const handleMembershipMoveToDefault = useCallback(async () => {
     if (membershipAsk?.kind !== "delete") return;
@@ -2787,7 +2768,7 @@ export function ProvidersSection({
             </>
           )}
         </div>
-      ) : activePool && orderedProviders.length === 0 ? (
+      ) : poolsSupported && activePool && orderedProviders.length === 0 ? (
         <div
           className="rounded-2xl border border-dashed border-border bg-card/50 px-6 py-8 text-center"
           data-empty-custom-pool={activePool.id}
