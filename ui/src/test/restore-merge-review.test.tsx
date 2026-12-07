@@ -8,7 +8,7 @@
  */
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ImportItem, ImportItemsRequest, ImportPlanRequest, ImportPlanResponse, ImportPreviewSummary } from "@/gateway/backupApi";
 import { fakeGateway } from "./backup-fixtures";
 
@@ -155,6 +155,19 @@ describe("the merge review's items that can't be restored", () => {
 });
 
 describe("the merge review's chat kind filter", () => {
+  const originalHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
+  const originalWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
+
+  beforeAll(() => {
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 320 });
+    Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 600 });
+  });
+
+  afterAll(() => {
+    if (originalHeight) Object.defineProperty(HTMLElement.prototype, "offsetHeight", originalHeight);
+    if (originalWidth) Object.defineProperty(HTMLElement.prototype, "offsetWidth", originalWidth);
+  });
+
   const MIXED_ITEMS: ImportItem[] = [
     { type: "agent", id: "a1", name: "Alpha", action: "new", missing: [], addedBy: "selection", dependencyReason: null },
     {
