@@ -182,57 +182,89 @@ describe("DictationMicButton & DictationVuPill", () => {
     expect(screen.getByTestId("composer-mic-button")).toHaveAttribute("title", "Dictate");
     expect(screen.queryByTestId("composer-mic-loop-mark")).not.toBeInTheDocument();
 
-    // 2) Continue listening ON at rest (desktop & phone)
-    rerender(
-      <DictationMicButton
-        mode="dictate"
-        phone={false}
-        continueListeningEnabled
-        optionsOpen={false}
-        onStart={vi.fn()}
-        onOpenOptions={vi.fn()}
-      />,
-    );
-    expect(screen.getByTestId("composer-mic-button")).toHaveAttribute("data-continue-listening", "on");
-    expect(screen.getByTestId("composer-mic-button")).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByTestId("composer-mic-button")).toHaveAttribute("title", "Continue listening is on");
-    expect(screen.getByTestId("composer-mic-loop-mark")).toBeInTheDocument();
+    // Load Tailwind Preflight's exact border reset so jsdom's default 2px UA <button> border
+    // does not mask whether our components add a border, outline, or ring shadow.
+    const preflight = document.createElement("style");
+    preflight.textContent = "*, ::before, ::after { border: 0 solid transparent; }";
+    document.head.appendChild(preflight);
+    try {
+      const expectBorderless = (el: HTMLElement) => {
+        expect(el.className).not.toMatch(/\bborder\b|\bborder-|\bring-/);
+        const cs = window.getComputedStyle(el);
+        expect(cs.borderTopWidth).toBe("0px");
+        expect(cs.borderRightWidth).toBe("0px");
+        expect(cs.borderBottomWidth).toBe("0px");
+        expect(cs.borderLeftWidth).toBe("0px");
+        expect(["", "none"]).toContain(cs.outlineStyle);
+        expect(["", "none"]).toContain(cs.boxShadow);
+      };
 
-    rerender(
-      <DictationMicButton
-        mode="dictate"
-        phone
-        continueListeningEnabled
-        optionsOpen={false}
-        onStart={vi.fn()}
-        onOpenOptions={vi.fn()}
-      />,
-    );
-    expect(screen.getByTestId("composer-mic-button")).toHaveAttribute("data-continue-listening", "on");
-    expect(screen.getByTestId("composer-mic-button")).toHaveAttribute("title", "Continue listening is on");
-    expect(screen.getByTestId("composer-mic-loop-mark")).toBeInTheDocument();
+      // 2) Continue listening ON at rest (desktop & phone) -> borderless shaded active chip + loop mark
+      rerender(
+        <DictationMicButton
+          mode="dictate"
+          phone={false}
+          continueListeningEnabled
+          optionsOpen={false}
+          onStart={vi.fn()}
+          onOpenOptions={vi.fn()}
+        />,
+      );
+      const desktopSplit = screen.getByTestId("composer-mic-split");
+      expect(desktopSplit.className).toContain("bg-sidebar-primary");
+      expectBorderless(desktopSplit);
+      expectBorderless(screen.getByTestId("composer-mic-button"));
+      expect(screen.getByTestId("composer-mic-button")).toHaveAttribute("data-continue-listening", "on");
+      expect(screen.getByTestId("composer-mic-button")).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByTestId("composer-mic-button")).toHaveAttribute("title", "Continue listening is on");
+      expect(screen.getByTestId("composer-mic-loop-mark")).toBeInTheDocument();
 
-    // 3) While actually listening with Continue listening ON -> red pill with loop mark + "Listening"
-    rerender(
-      <DictationVuPill
-        phase="listening"
-        session={{
-          dictationId: "dict-1",
-          mode: "live",
-          provider: "xai",
-          providerName: "xAI",
-          model: "grok-voice-transcribe-2.0",
-        }}
-        phone={false}
-        continueListeningActive
-        sampleLevels={() => 0.3}
-        onCancel={vi.fn()}
-        onStop={vi.fn()}
-      />,
-    );
-    expect(screen.getByTestId("dictation-vu-pill").className).toContain("border-destructive");
-    expect(screen.getByTestId("dictation-loop-indicator")).toBeInTheDocument();
-    expect(screen.getByTestId("dictation-listening-label")).toHaveTextContent("Listening");
+      rerender(
+        <DictationMicButton
+          mode="dictate"
+          phone
+          continueListeningEnabled
+          optionsOpen={false}
+          onStart={vi.fn()}
+          onOpenOptions={vi.fn()}
+        />,
+      );
+      const phoneMic = screen.getByTestId("composer-mic-button");
+      expect(phoneMic.className).toContain("bg-sidebar-primary");
+      expectBorderless(phoneMic);
+      expect(phoneMic).toHaveAttribute("data-continue-listening", "on");
+      expect(phoneMic).toHaveAttribute("title", "Continue listening is on");
+      expect(screen.getByTestId("composer-mic-loop-mark")).toBeInTheDocument();
+
+      // 3) While actually listening with Continue listening ON -> borderless shaded pill; red on live dot, waveform, and stop
+      rerender(
+        <DictationVuPill
+          phase="listening"
+          session={{
+            dictationId: "dict-1",
+            mode: "live",
+            provider: "xai",
+            providerName: "xAI",
+            model: "grok-voice-transcribe-2.0",
+          }}
+          phone={false}
+          continueListeningActive
+          sampleLevels={() => 0.3}
+          onCancel={vi.fn()}
+          onStop={vi.fn()}
+        />,
+      );
+      const pill = screen.getByTestId("dictation-vu-pill");
+      expect(pill.className).toContain("bg-muted");
+      expectBorderless(pill);
+      expect(screen.getByTestId("dictation-live-dot").className).toContain("bg-destructive");
+      expect(screen.getByTestId("dictation-vu-canvas").className).toContain("text-destructive");
+      expect(screen.getByRole("button", { name: "Stop dictating" }).className).toContain("text-destructive");
+      expect(screen.getByTestId("dictation-loop-indicator")).toBeInTheDocument();
+      expect(screen.getByTestId("dictation-listening-label")).toHaveTextContent("Listening");
+    } finally {
+      preflight.remove();
+    }
   });
   it("opens unified Voice options from desktop chevron and right-click, and starts on mic click", () => {
     const onStart = vi.fn();

@@ -48,7 +48,7 @@ export function DictationVuPill({
   onStop,
   onCancelAutoSend,
 }: DictationVuPillProps) {
-  const barCount = phone ? 13 : 16;
+  const barCount = phone ? 9 : 16;
   const maxBarPx = phone ? 18 : 16;
   const barWidth = 2.5;
   const barGap = 2.5;
@@ -142,11 +142,8 @@ export function DictationVuPill({
       data-testid="dictation-vu-pill"
       data-dictation-phase={phase}
       className={cn(
-        "inline-flex shrink-0 items-center rounded-full border text-foreground animate-in fade-in-0 slide-in-from-right-2 duration-200 ease-out motion-reduce:animate-none",
-        continueListeningActive
-          ? "border-destructive/40 bg-destructive/[0.08] dark:border-destructive/50 dark:bg-destructive/15"
-          : "border-border bg-muted",
-        phone ? "h-10 gap-1.5 px-1.5" : "h-8 gap-1.5 px-1",
+        "inline-flex shrink-0 items-center rounded-full bg-muted text-foreground [corner-shape:round] animate-in fade-in-0 slide-in-from-right-2 duration-200 ease-out motion-reduce:animate-none dark:bg-background",
+        phone ? "h-10 gap-1 px-1" : "h-8 gap-1.5 px-1",
       )}
     >
       <button
@@ -155,11 +152,11 @@ export function DictationVuPill({
         aria-label="Cancel dictation"
         title="Cancel dictation"
         className={cn(
-          "flex shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-background hover:text-foreground",
+          "flex shrink-0 items-center justify-center rounded-full text-muted-foreground [corner-shape:round] transition-colors hover:bg-card hover:text-foreground dark:hover:bg-sidebar-primary",
           phone ? "h-7 w-7" : "h-6 w-6",
         )}
       >
-        <X className={phone ? "h-3.5 w-3.5" : "h-3.5 w-3.5"} />
+        <X className="h-3.5 w-3.5" />
       </button>
 
       {autoSendCountdownActive ? (
@@ -169,11 +166,11 @@ export function DictationVuPill({
           onClick={onCancelAutoSend ?? onStop}
           aria-label="Cancel auto send"
           title="Tap to cancel auto send and keep your text"
-          className="flex items-center gap-1.5 rounded-full bg-primary/15 px-2.5 py-0.5 text-xs font-medium text-primary transition-colors hover:bg-primary/25"
+          className="flex items-center gap-1.5 rounded-full bg-sidebar-primary px-2.5 py-0.5 text-xs font-medium text-foreground [corner-shape:round] transition-colors hover:bg-sidebar-primary/80"
         >
-          <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-primary motion-reduce:animate-none" aria-hidden="true" />
+          <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-primary [corner-shape:round] motion-reduce:animate-none" aria-hidden="true" />
           <span>Sending…</span>
-          <span className="text-[11px] opacity-80">Tap to cancel</span>
+          <span className="text-[11px] text-muted-foreground">Tap to cancel</span>
         </button>
       ) : (
         <ComposerActionTooltip
@@ -189,8 +186,9 @@ export function DictationVuPill({
             title={tooltipDescription}
           >
             <span
+              data-testid="dictation-live-dot"
               className={cn(
-                "h-1.5 w-1.5 shrink-0 rounded-full bg-destructive",
+                "h-1.5 w-1.5 shrink-0 rounded-full bg-destructive [corner-shape:round]",
                 phase === "connecting" && "animate-pulse motion-reduce:animate-none",
               )}
               aria-hidden="true"
@@ -199,12 +197,12 @@ export function DictationVuPill({
               <>
                 <Repeat2
                   data-testid="dictation-loop-indicator"
-                  className="h-3 w-3 shrink-0 text-destructive"
+                  className="h-3 w-3 shrink-0 text-muted-foreground"
                   aria-label="Continue listening active"
                 />
                 <span
                   data-testid="dictation-listening-label"
-                  className="text-xs font-medium leading-none text-destructive"
+                  className="text-xs font-medium leading-none text-foreground"
                 >
                   Listening
                 </span>
@@ -214,7 +212,7 @@ export function DictationVuPill({
               ref={canvasRef}
               data-testid="dictation-vu-canvas"
               style={{ width: canvasWidth, height: maxBarPx }}
-              className="block shrink-0 text-foreground"
+              className="block shrink-0 text-destructive"
               aria-hidden="true"
             />
           </div>
@@ -228,11 +226,11 @@ export function DictationVuPill({
         aria-label="Stop dictating"
         title="Stop dictating (keeps text)"
         className={cn(
-          "flex shrink-0 items-center justify-center rounded-full bg-destructive/15 text-destructive transition-colors hover:bg-destructive/25 disabled:opacity-50",
+          "flex shrink-0 items-center justify-center rounded-full bg-destructive/15 text-destructive [corner-shape:round] transition-colors hover:bg-destructive/25 disabled:opacity-50",
           phone ? "h-7 w-7" : "h-6 w-6",
         )}
       >
-        <Square className={cn("fill-current", phone ? "h-2.5 w-2.5" : "h-2.5 w-2.5")} />
+        <Square className="h-2.5 w-2.5 fill-current" />
       </button>
     </div>
   );
@@ -336,9 +334,9 @@ export function DictationMicButton({
         aria-pressed={continueListeningEnabled}
         title={tooltipTitle}
         className={cn(
-          "relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-40",
+          "relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full [corner-shape:round] transition-colors disabled:opacity-40",
           continueListeningEnabled
-            ? "bg-primary/15 text-primary ring-1 ring-inset ring-primary/35 hover:bg-primary/20 dark:bg-primary/20 dark:ring-primary/45"
+            ? "bg-sidebar-primary text-foreground hover:bg-sidebar-primary/80"
             : "text-muted-foreground hover:bg-accent hover:text-foreground",
         )}
       >
@@ -347,7 +345,7 @@ export function DictationMicButton({
           <span
             data-testid="composer-mic-loop-mark"
             aria-hidden="true"
-            className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm"
+            className="absolute right-0.5 top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-primary text-primary-foreground [corner-shape:round]"
           >
             <Repeat2 className="h-2.5 w-2.5" strokeWidth={2.5} />
           </span>
@@ -361,9 +359,9 @@ export function DictationMicButton({
       data-testid="composer-mic-split"
       data-continue-listening={continueListeningEnabled ? "on" : "off"}
       className={cn(
-        "inline-flex h-8 shrink-0 items-center rounded-full transition-colors",
+        "inline-flex h-8 shrink-0 items-center rounded-full [corner-shape:round] transition-colors",
         continueListeningEnabled
-          ? "bg-primary/15 text-primary ring-1 ring-inset ring-primary/35 hover:bg-primary/20 dark:bg-primary/20 dark:ring-primary/45"
+          ? "bg-sidebar-primary text-foreground"
           : optionsOpen
             ? "bg-accent text-foreground"
             : "text-muted-foreground hover:bg-accent/60",
@@ -386,9 +384,9 @@ export function DictationMicButton({
           aria-pressed={continueListeningEnabled}
           title={tooltipTitle}
           className={cn(
-            "flex h-8 items-center justify-center gap-1 rounded-l-full pl-2 pr-1.5 transition-colors disabled:opacity-40",
+            "flex h-8 items-center justify-center gap-1 rounded-l-full [corner-shape:round] pl-2 pr-1.5 transition-colors disabled:opacity-40",
             continueListeningEnabled
-              ? "text-primary hover:bg-primary/15"
+              ? "text-foreground hover:bg-foreground/[0.06]"
               : "pr-1 text-muted-foreground hover:bg-accent hover:text-foreground",
           )}
         >
@@ -396,17 +394,16 @@ export function DictationMicButton({
           {continueListeningEnabled ? (
             <Repeat2
               data-testid="composer-mic-loop-mark"
-              className="h-3 w-3 shrink-0"
+              className="h-3 w-3 shrink-0 text-muted-foreground"
               strokeWidth={2.25}
               aria-hidden="true"
             />
           ) : null}
         </button>
       </ComposerActionTooltip>
-      <span
-        className={cn("h-3.5 w-px", continueListeningEnabled ? "bg-primary/30" : "bg-border")}
-        aria-hidden="true"
-      />
+      {!continueListeningEnabled ? (
+        <span className="h-3.5 w-px bg-border" aria-hidden="true" />
+      ) : null}
       <ComposerActionTooltip
         icon={<ChevronDown className="h-4 w-4" />}
         title="Voice options"
@@ -423,9 +420,9 @@ export function DictationMicButton({
           aria-haspopup="dialog"
           aria-expanded={optionsOpen}
           className={cn(
-            "flex h-8 items-center justify-center rounded-r-full pl-0.5 pr-1.5 transition-colors disabled:opacity-40",
+            "flex h-8 items-center justify-center rounded-r-full [corner-shape:round] pl-0.5 pr-1.5 transition-colors disabled:opacity-40",
             continueListeningEnabled
-              ? "text-primary hover:bg-primary/15"
+              ? "text-foreground hover:bg-foreground/[0.06]"
               : "text-muted-foreground hover:bg-accent hover:text-foreground",
           )}
         >
