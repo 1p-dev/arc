@@ -24,6 +24,7 @@ import { getApplier } from "../apply.js";
 import {
   INSTANCE_ENTITY_TYPE,
   type EntityTypeV7,
+  type ImportChatKind,
   type ImportPlanResponse,
   type ImportResolutionV7,
 } from "../full-contracts.js";
@@ -38,6 +39,7 @@ export type AgentResolutionInput = {
   collisions?: "skip" | "overwrite";
   select?: string[];
   except?: string[];
+  exceptKinds?: ImportChatKind[];
   projectIdMap?: Record<string, string>;
   entityIdMap?: Record<string, string>;
   /** A source project to the name of the new project it becomes here. */
@@ -222,9 +224,18 @@ export function resolutionFrom(
   }
   const instanceKeys = merge?.instanceKeys ?? [];
   const except = [...new Set([...(input.except ?? []), ...instanceKeys])];
+  const exceptChatKinds =
+    input.exceptKinds === undefined
+      ? undefined
+      : Array.isArray(input.exceptKinds)
+        ? input.exceptKinds.length > 0
+          ? [...new Set(input.exceptKinds)]
+          : undefined
+        : input.exceptKinds;
   return {
     defaultCollision: input.collisions ?? "skip",
     selection: input.select && input.select.length > 0 ? { mode: "some", ids: input.select } : { mode: "all", except },
+    ...(exceptChatKinds ? { exceptChatKinds } : {}),
     missingDeps: "abort",
     ...(input.projectIdMap ? { projectIdMap: input.projectIdMap } : {}),
     ...(input.entityIdMap ? { entityIdMap: input.entityIdMap } : {}),
@@ -381,7 +392,10 @@ export function organisationOf(params: {
         const live = liveNameOf(entity.kind, entity.targetId) ?? incoming;
         return { kind: entity.kind, name: live, ...(nameKey(live) !== nameKey(incoming) ? { incoming } : {}) };
       }),
-    kindsLeftOut: [...new Set(diff.map((entity) => entity.type as string))].filter((kind) => !plannedKinds.has(kind)),
+    // Chats left out by kind have their own card line (exceptKinds); not named twice.
+    kindsLeftOut: [...new Set(diff.map((entity) => entity.type as string))].filter(
+      (kind) => !plannedKinds.has(kind) && !(kind === "chat" && resolution.exceptChatKinds !== undefined),
+    ),
   };
 }
 

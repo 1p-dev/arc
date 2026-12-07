@@ -28,7 +28,12 @@ import {
   organisationOf,
   planWithLiveDependencies,
 } from "./agent-tools/import-plan-run.js";
-import { createImportCancelTool, remedyFor } from "./agent-tools/import-tools.js";
+import {
+  createImportApplyTool,
+  createImportCancelTool,
+  createImportPlanTool,
+  remedyFor,
+} from "./agent-tools/import-tools.js";
 import { runAppliedStagingSweep } from "./applied-staging-sweep.js";
 import { listAudit } from "./audit.js";
 import { RESTORE_OUTCOME_PATH, applyPendingRestore } from "./boot-restore.js";
@@ -117,6 +122,8 @@ interface ArchiveOptions {
   config?: Record<string, unknown>;
   /** Extra carried files: archive path and content, listed in the bundle by `entry`. */
   extraFiles?: Array<{ entry: InstanceBundle["files"][number]; content: string }>;
+  /** Extra chat entities for kind-filter tests (`chatKind`, `exceptKinds`, child chats). */
+  chats?: Array<{ sessionKey: string; name: string; deps?: string[] }>;
   /** Last word on the bundle before it is written. */
   editBundle?: (bundle: InstanceBundle) => void;
 }
@@ -142,6 +149,33 @@ async function stageArchive(importId: string, options: ArchiveOptions = {}): Pro
       partNumber: 1,
     },
   ];
+  for (const chat of options.chats ?? []) {
+    const segment = flowArchiveSegment(chat.sessionKey);
+    const transcriptPath = `chats/${segment}/transcript.jsonl`;
+    const transcript = `${JSON.stringify({ version: 1, timestamp: "2026-09-30T09:00:00.000Z" })}\n`;
+    const chatPath = `chats/${segment}/chat.json`;
+    const chatJson = JSON.stringify({
+      bundleVersion: 2,
+      sessionKey: chat.sessionKey,
+      sessionId: `sess-${segment}`,
+      agentId: "main",
+      projectId: DEFAULT_PROJECT_ID,
+      title: chat.name,
+      transcript: { path: transcriptPath },
+    });
+    files.push([transcriptPath, transcript], [chatPath, chatJson]);
+    entities.push({
+      type: "chat",
+      id: chat.sessionKey,
+      name: chat.name,
+      path: chatPath,
+      sha256: sha(chatJson),
+      bytes: chatJson.length,
+      deps: chat.deps ?? [],
+      partNumber: 1,
+      logicalKey: chat.sessionKey,
+    });
+  }
   if (options.withInstance !== false) {
     const logo = "restored logo";
     const configObject = options.config ?? {
@@ -1440,5 +1474,111 @@ describe("discarding an import", () => {
     expect(respond.mock.calls[0]?.[0]).toBe(true);
     const [row] = listAudit(10, 0, { action: "import.cancel", targetId: id });
     expect(row?.actor).toBe("client:player-one-control-ui");
+  });
+});
+
+describe("leaving out chats by kind", () => {
+  const USER = "agent:main:aa:user-1";
+  const USER_CHILD = "agent:main:subagent:user-child-1";
+  const USER_GRANDCHILD = "agent:main:subagent:user-child-1:subagent:grandchild-2";
+  const CRON_RUN = "agent:main:cron:nightly:run:r1";
+  const CRON_CHILD = "agent:main:subagent:cron-child-1";
+  const CRON_JOB = "agent:main:cron:hourly";
+  const SOLO_HELPER = "agent:main:subagent:solo-helper";
+
+  const CHATS = [
+    { sessionKey: USER, name: "Launch notes", deps: [`chat:${USER_CHILD}`] },
+    { sessionKey: USER_CHILD, name: "Research worker", deps: [`chat:${USER_GRANDCHILD}`] },
+    { sessionKey: USER_GRANDCHILD, name: "Nested helper" },
+    { sessionKey: CRON_RUN, name: "Nightly run", deps: [`chat:${CRON_CHILD}`] },
+    { sessionKey: CRON_CHILD, name: "Nightly helper" },
+    { sessionKey: CRON_JOB, name: "Hourly cron" },
+    { sessionKey: SOLO_HELPER, name: "Solo helper" },
+  ];
+
+  const planTool = () => createImportPlanTool();
+  const applyTool = () =>
+    createImportApplyTool({ agentId: "main", sessionKey: "agent:main:main", platformVersion: VERSION });
+
+  it("fills chatKind on preview diff rows and exposes chatKindCounts and excludeChatKinds filtering", async () => {
+    const id = await previewed({ withInstance: false, chats: CHATS });
+    const status = await buildImportStatusResponse(getImport(id)!);
+    expect(status.preview?.chatKindCounts).toEqual({ cron: 2, helper: 4, user: 1 });
+
+    const handlers = new Map<string, (ctx: Record<string, unknown>) => Promise<void>>();
+    registerBackupGatewayMethods(
+      { registerGatewayMethod: (name, handler) => handlers.set(name, handler as never) },
+      { platformVersion: VERSION },
+    );
+    const callItems = async (filter?: Record<string, unknown>) => {
+      const respond = vi.fn();
+      await handlers.get("backup.import.items")!({ params: { importId: id, ...(filter ? { filter } : {}) }, respond });
+      expect(respond.mock.calls[0]?.[0]).toBe(true);
+      return respond.mock.calls[0]?.[1] as {
+        items: Array<{ type: string; id: string; chatKind?: string }>;
+        total: number;
+      };
+    };
+
+    const all = await callItems();
+    expect(all.items.find((item) => item.type === "scheduledTask")?.chatKind).toBeUndefined();
+    expect(all.items.find((item) => item.id === USER)?.chatKind).toBe("user");
+    expect(all.items.find((item) => item.id === USER_GRANDCHILD)?.chatKind).toBe("helper");
+    expect(all.items.find((item) => item.id === CRON_RUN)?.chatKind).toBe("cron");
+
+    const withoutCron = await callItems({ excludeChatKinds: ["cron"] });
+    expect(withoutCron.total).toBe(6);
+    expect(withoutCron.items.some((item) => item.chatKind === "cron")).toBe(false);
+    expect(withoutCron.items.some((item) => item.type === "scheduledTask")).toBe(true);
+  });
+
+  it("drops left-out cron chats together with their child chats and reports counts by kind", async () => {
+    const id = await previewed({ withInstance: false, chats: CHATS });
+    const planned = planWithLiveDependencies(id, { exceptKinds: ["cron"] });
+    expect(planned.plan.counts.create).toBe(5);
+    expect(planned.plan.excludedChatKinds).toEqual({ cron: 2, helper: 1 });
+    expect(planned.plan.warnings).toEqual([]);
+
+    const result = (await planTool().execute("call-1", { importId: id, exceptKinds: ["cron"] })).details as Record<
+      string,
+      unknown
+    >;
+    expect(result.excludedChatKinds).toEqual({ cron: 2, helper: 1 });
+    expect(result.leftOutSummary).toBe("Leaves out 2 cron runs and 1 helper chat.");
+  });
+
+  it("drops helper chats without pulling them back in through a kept user parent's deps", async () => {
+    const id = await previewed({ withInstance: false, chats: CHATS });
+    const planned = planWithLiveDependencies(id, { exceptKinds: ["helper"] });
+    // Kept: task-1, USER, CRON_RUN, CRON_JOB (4). All 4 helper chats left out cleanly.
+    expect(planned.plan.counts.create).toBe(4);
+    expect(planned.plan.excludedChatKinds).toEqual({ helper: 4 });
+    expect(planned.plan.warnings).toEqual([]);
+  });
+
+  it("drops a left-out user chat's nested child chats (subagent of a subagent)", async () => {
+    const id = await previewed({ withInstance: false, chats: CHATS });
+    const planned = planWithLiveDependencies(id, { exceptKinds: ["user"] });
+    // Kept: task-1, CRON_RUN, CRON_CHILD, CRON_JOB, SOLO_HELPER (5).
+    // Left out: USER + USER_CHILD + USER_GRANDCHILD.
+    expect(planned.plan.counts.create).toBe(5);
+    expect(planned.plan.excludedChatKinds).toEqual({ helper: 2, user: 1 });
+    expect(planned.plan.warnings).toEqual([]);
+  });
+
+  it("writes the left-out chat counts into the confirm card summary and refuses unknown kinds cleanly", async () => {
+    const id = await previewed({ withInstance: false, chats: CHATS });
+    const applyResult = (await applyTool().execute("call-2", { importId: id, exceptKinds: ["cron", "helper"] }))
+      .details as { status?: string; card?: { summary?: string } };
+    expect(applyResult.status).toBe("needs_confirmation");
+    expect(applyResult.card?.summary).toContain("Leaves out 2 cron runs and 4 helper chats.");
+
+    const bad = (await planTool().execute("call-3", { importId: id, exceptKinds: ["bogus"] })).details as {
+      status?: string;
+      errorContext?: { remedy?: string };
+    };
+    expect(bad.status).toBe("error");
+    expect(bad.errorContext?.remedy).toContain("exceptKinds");
+    expect(bad.errorContext?.remedy).not.toMatch(/page|\/|http/i);
   });
 });

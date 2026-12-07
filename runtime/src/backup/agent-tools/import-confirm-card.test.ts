@@ -4,6 +4,7 @@ import type { CardRecord } from "../../ui-cards/types.js";
 import {
   checkImportConfirmation,
   countsByKind,
+  formatLeftOutChatKinds,
   importConfirmCard,
   IMPORT_CONFIRM_ACTION,
   quoted,
@@ -91,6 +92,31 @@ describe("importConfirmCard", () => {
     expect(card.summary).toBe(
       "Adds **1 agent, 3 chats, 2 shared skills**. Replaces **1 shared skill** already here. **Includes secrets**: connected accounts, keys and vault items are written too.",
     );
+  });
+
+  it("counts left-out chats by kind in the card summary", () => {
+    const twoKinds = importConfirmCard({
+      importId: "imp-3",
+      planDigest: "d3",
+      kinds: { chat: { create: 5, overwrite: 0 } },
+      untouched: 0,
+      leftOutChatKinds: { cron: 214, helper: 40 },
+      includesSecrets: false,
+    });
+    expect(twoKinds.summary).toBe("Adds **5 chats**. Leaves out 214 cron runs and 40 helper chats.");
+
+    const allThree = importConfirmCard({
+      importId: "imp-4",
+      planDigest: "d4",
+      kinds: { agent: { create: 1, overwrite: 0 } },
+      untouched: 0,
+      leftOutChatKinds: { cron: 1, helper: 2, user: 1 },
+      includesSecrets: false,
+    });
+    expect(allThree.summary).toBe("Adds **1 agent**. Leaves out 1 cron run, 2 helper chats and 1 user chat.");
+
+    expect(formatLeftOutChatKinds({ cron: 0, helper: 0, user: 0 })).toBeNull();
+    expect(formatLeftOutChatKinds({ helper: 1 })).toBe("1 helper chat");
   });
 });
 
@@ -253,7 +279,7 @@ describe("the card names where things go and the clash rules", () => {
     expect(summary).toContain(
       "Replaced with the backup's: Memory Space \u201CNotes\u201D (the backup's \u201COld notes\u201D).",
     );
-    expect(summary).toContain("Left out: the backup's own instance settings; scheduled tasks.");
+    expect(summary).toContain("Not brought, by choice: the backup's own instance settings; scheduled tasks.");
     expect(summary.endsWith("**Includes secrets**: connected accounts, keys and vault items are written too.")).toBe(
       true,
     );

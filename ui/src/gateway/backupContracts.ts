@@ -147,6 +147,7 @@ export interface ImportResolution {
   perEntity: Record<string, CollisionResolution>;
   missingDeps: "abort" | "skip";
   selectedEntityKeys?: string[];
+  exceptChatKinds?: ImportChatKind[];
   projectIdMap?: Record<string, string>;
   projectCreateNames?: Record<string, string>;
   entityIdMap?: Record<string, string>;
@@ -671,6 +672,7 @@ export interface ImportPreviewSummary {
   itemProblemCount?: number;
   /** This instance's built-in items a full restore replaces with the backup's; null for a merge. */
   replacesBuiltIns?: ReplacedBuiltIns | null;
+  chatKindCounts?: Record<ImportChatKind, number>;
 }
 
 /** This instance's built-in items a full restore replaces, by group and by their names here. Never Engram's. */
@@ -734,6 +736,8 @@ export interface ImportPreviewResponse {
   started: true;
 }
 
+export type ImportChatKind = "cron" | "helper" | "user";
+
 export interface ImportItem {
   type: EntityTypeV7;
   id: string;
@@ -742,11 +746,17 @@ export interface ImportItem {
   missing: string[];
   addedBy: "selection" | "dependency" | null;
   dependencyReason: string | null;
+  chatKind?: ImportChatKind;
 }
 
 export interface ImportItemsRequest extends PageRequest {
   importId: string;
-  filter?: { action?: ImportItem["action"]; type?: EntityTypeV7; query?: string };
+  filter?: {
+    action?: ImportItem["action"];
+    type?: EntityTypeV7;
+    query?: string;
+    excludeChatKinds?: ImportChatKind[];
+  };
 }
 
 export type ImportItemsResponse = Page<ImportItem>;
@@ -774,6 +784,7 @@ export interface ImportPlanResponse {
   };
   warnings: ImportWarning[];
   createdProjects: string[];
+  excludedChatKinds?: Partial<Record<ImportChatKind, number>>;
 }
 
 export interface ImportApplyRequest {

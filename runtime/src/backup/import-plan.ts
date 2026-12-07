@@ -321,6 +321,7 @@ export function buildPlanForApply(
   return buildImportPlan({
     manifest: master,
     selectedEntityKeys: resolution.selectedEntityKeys,
+    ...(resolution.exceptChatKinds ? { exceptChatKinds: resolution.exceptChatKinds } : {}),
     projectIdMap,
     resolutions,
     existingEntityIdByKey,

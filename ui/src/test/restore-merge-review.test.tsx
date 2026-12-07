@@ -8,8 +8,8 @@
  */
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
-import type { ImportPlanResponse, ImportPreviewSummary } from "@/gateway/backupApi";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { ImportItem, ImportItemsRequest, ImportPlanRequest, ImportPlanResponse, ImportPreviewSummary } from "@/gateway/backupApi";
 import { fakeGateway } from "./backup-fixtures";
 
 const state = vi.hoisted(() => ({
@@ -151,5 +151,169 @@ describe("the merge review's items that can't be restored", () => {
     renderReview(preview(), plan([]));
     expect(await screen.findByText("Will be created")).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Can't be restored" })).not.toBeInTheDocument();
+  });
+});
+
+describe("the merge review's chat kind filter", () => {
+  const originalHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
+  const originalWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
+
+  beforeAll(() => {
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 320 });
+    Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 600 });
+  });
+
+  afterAll(() => {
+    if (originalHeight) Object.defineProperty(HTMLElement.prototype, "offsetHeight", originalHeight);
+    if (originalWidth) Object.defineProperty(HTMLElement.prototype, "offsetWidth", originalWidth);
+  });
+
+  const MIXED_ITEMS: ImportItem[] = [
+    { type: "agent", id: "a1", name: "Alpha", action: "new", missing: [], addedBy: "selection", dependencyReason: null },
+    {
+      type: "chat",
+      id: "agent:main:aa:user-1",
+      name: "Launch notes",
+      action: "new",
+      missing: [],
+      addedBy: "selection",
+      dependencyReason: null,
+      chatKind: "user",
+    },
+    {
+      type: "chat",
+      id: "agent:main:subagent:h1",
+      name: "Research worker",
+      action: "new",
+      missing: [],
+      addedBy: "selection",
+      dependencyReason: null,
+      chatKind: "helper",
+    },
+    {
+      type: "chat",
+      id: "agent:main:cron:nightly:run:r1",
+      name: "Nightly summary",
+      action: "new",
+      missing: [],
+      addedBy: "selection",
+      dependencyReason: null,
+      chatKind: "cron",
+    },
+  ];
+
+  function renderWithItems(summary: ImportPreviewSummary, items: ImportItem[], planned?: ImportPlanResponse) {
+    const itemRequests: ImportItemsRequest[] = [];
+    const planRequests: ImportPlanRequest[] = [];
+    state.gateway = fakeGateway({
+      "backup.import.items": (params) => {
+        const req = params as unknown as ImportItemsRequest;
+        itemRequests.push(req);
+        const excluded = new Set(req.filter?.excludeChatKinds ?? []);
+        const filtered = items.filter((item) => {
+          if (req.filter?.type && item.type !== req.filter.type) return false;
+          if (item.type === "chat" && item.chatKind && excluded.has(item.chatKind)) return false;
+          return true;
+        });
+        return { items: filtered, nextCursor: null, total: filtered.length };
+      },
+      "backup.import.plan": (params) => {
+        const req = params as unknown as ImportPlanRequest;
+        planRequests.push(req);
+        return (
+          planned ?? {
+            planDigest: "d-kinds",
+            counts: { create: 2, overwrite: 0, keep: 0, skip: 0, memberships: 0, foldSourceConnections: 0 },
+            warnings: [],
+            createdProjects: [],
+            excludedChatKinds: { cron: 1 },
+          }
+        );
+      },
+    });
+    render(
+      <MemoryRouter>
+        <ImportsPanel importId="imp-kinds" preview={summary} askReauth={async () => ({ password: "pw" })} onApplied={() => undefined} />
+      </MemoryRouter>,
+    );
+    return { itemRequests, planRequests };
+  }
+
+  it("omits the three chat kind checkboxes when the backup holds no chats", async () => {
+    renderReview(preview(), plan([]));
+    expect(await screen.findByText("Alpha")).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Chats" })).not.toBeInTheDocument();
+  });
+
+  it("shows the three kind checkboxes, filters the list, labels chat rows and sends exceptChatKinds to the plan", async () => {
+    const { itemRequests, planRequests } = renderWithItems(
+      preview({
+        summary: {
+          sourceRuntimeVersion: "0.3.280",
+          sourceInstanceLabel: null,
+          counts: { agent: 1, chat: 3 },
+          restoredBytes: 1,
+          hasInstanceEntity: false,
+          includesSecrets: false,
+          encrypted: false,
+        },
+        counts: { new: 4, collision: 0, missingDep: 0 },
+        projectMappings: [],
+        projects: [],
+        chatKindCounts: { user: 1, helper: 1, cron: 1 },
+      }),
+      MIXED_ITEMS,
+    );
+
+    expect(await screen.findByText("Nightly summary")).toBeInTheDocument();
+    expect(screen.getByText("User chat")).toBeInTheDocument();
+    expect(screen.getByText("Helper chat")).toBeInTheDocument();
+    expect(screen.getByText("Cron run")).toBeInTheDocument();
+
+    const group = screen.getByRole("group", { name: "Chats" });
+    const cronBox = within(group).getByRole("checkbox", { name: /Cron runs/ });
+    expect(cronBox).toHaveAttribute("aria-checked", "true");
+
+    fireEvent.click(cronBox);
+    await waitFor(() => expect(screen.queryByText("Nightly summary")).not.toBeInTheDocument());
+    expect(screen.getByText("Launch notes")).toBeInTheDocument();
+    expect(screen.getByText("Research worker")).toBeInTheDocument();
+    expect(itemRequests.at(-1)?.filter?.excludeChatKinds).toEqual(["cron"]);
+    expect(screen.getByText(/3 of 4 selected · leaving out 1 cron run/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Review exact plan" }));
+    expect(await screen.findByText("Leaves out 1 cron run.")).toBeInTheDocument();
+    expect(planRequests.at(-1)?.resolution.exceptChatKinds).toEqual(["cron"]);
+  });
+
+  it("shows all chats left out and disables planning when every chat kind is unticked in a chat-only backup", async () => {
+    const onlyChats = MIXED_ITEMS.filter((item) => item.type === "chat");
+    renderWithItems(
+      preview({
+        summary: {
+          sourceRuntimeVersion: "0.3.280",
+          sourceInstanceLabel: null,
+          counts: { chat: 3 },
+          restoredBytes: 1,
+          hasInstanceEntity: false,
+          includesSecrets: false,
+          encrypted: false,
+        },
+        counts: { new: 3, collision: 0, missingDep: 0 },
+        projectMappings: [],
+        projects: [],
+        chatKindCounts: { user: 1, helper: 1, cron: 1 },
+      }),
+      onlyChats,
+    );
+
+    expect(await screen.findByText("Launch notes")).toBeInTheDocument();
+    const group = screen.getByRole("group", { name: "Chats" });
+    fireEvent.click(within(group).getByRole("checkbox", { name: /User chats/ }));
+    fireEvent.click(within(group).getByRole("checkbox", { name: /Helper chats/ }));
+    fireEvent.click(within(group).getByRole("checkbox", { name: /Cron runs/ }));
+
+    expect(await screen.findByText("All chats are left out.")).toBeInTheDocument();
+    expect((screen.getByRole("button", { name: "Review exact plan" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

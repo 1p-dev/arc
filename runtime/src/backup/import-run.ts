@@ -27,6 +27,7 @@ import {
   restoreProjectsBackupState,
   setProjectDefaultWorkspace,
 } from "../projects/store.js";
+import { chatKindOf } from "../sessions/session-key-utils.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import {
   commitPreparedInstanceRestore,
@@ -164,6 +165,7 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
         id: entity.id,
         name: entity.name,
         action: "new",
+        ...(entity.type === "chat" ? { chatKind: chatKindOf(entity.id) } : {}),
         ...provenance,
       });
       continue;
@@ -202,6 +204,7 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
       name: entity.name,
       action: missing.length > 0 ? "missing_dep" : action,
       ...(missing.length > 0 ? { missing } : {}),
+      ...(entity.type === "chat" ? { chatKind: chatKindOf(entity.id) } : {}),
       ...provenance,
     });
   }
