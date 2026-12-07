@@ -1,0 +1,172 @@
+/**
+ * Why each account of a provider cannot serve right now, in one sentence set, for the message a person reads when
+ * none of them can (T-1206).
+ *
+ * The message used to be built from the usage-limited accounts alone. On 6 Dec 2026 a router refused Arc's own key
+ * (401) for two accounts while two others were on a usage limit, and the chat said "All 2 Claude accounts (…) hit
+ * their usage limit": the two accounts that needed a fix went unnamed, and the operator was told to wait for a reset
+ * that would not fix anything. Every account in the walk is now named once, under the state that holds it:
+ *
+ * - its router refused Arc's key (a fault to fix, named first, with the status the router gave)
+ * - usage-limited, until when (`listActiveUsageCooldowns`, as before)
+ * - its sign-in needs reconnecting (`listReconnectNeededAccounts`, as before)
+ * - its router could not be reached, until when Arc tries it again
+ * - cooling down after failed requests, until when
+ *
+ * Wording only: nothing here decides routing, and every state is read, never written.
+ */
+
+import { getVirtualAccountAdapter } from "../providers/virtual-account-adapter.js";
+import { readStoredAccounts } from "./accounts.js";
+import { getActiveModelCooldown } from "./model-cooldowns.js";
+import type { AuthProfileStore } from "./types.js";
+import {
+  formatUsageCooldownMessage,
+  listActiveUsageCooldowns,
+  listReconnectNeededAccounts,
+  usageAccountLabel,
+} from "./usage.js";
+import { isVirtualAccountCredential } from "./virtual-account-fields.js";
+
+type RouterHeldAccount = {
+  accountLabel: string;
+  routerLabel: string;
+  until: number;
+  /** Set when the router refused Arc's own key; `status` is what it answered, when known. */
+  keyRejected?: { status?: number };
+};
+
+type CoolingAccount = { accountLabel: string; until: number };
+
+export type UnavailableAccounts = {
+  /** The sentences, or null when no account holds a state worth naming (callers keep their generic copy). */
+  message: string | null;
+  /** The routers that refused Arc's key, by their label: the failure card names them in its title line. */
+  keyRejectedRouters: string[];
+};
+
+function utcClock(at: number): string {
+  return `${new Date(at).toISOString().slice(11, 16)} UTC`;
+}
+
+function isActive(until: number | undefined, now: number): until is number {
+  return typeof until === "number" && Number.isFinite(until) && until > now;
+}
+
+function routerHoldOf(store: AuthProfileStore, profileId: string, now: number): Omit<RouterHeldAccount, "accountLabel"> | undefined {
+  const cred = store.profiles?.[profileId];
+  if (!cred || !isVirtualAccountCredential(cred)) {
+    return undefined;
+  }
+  const health = getVirtualAccountAdapter(cred.via.adapter)?.connectionHealth(cred.via.connectionProfileId, now);
+  if (!health || health.healthy || health.reason !== "connection_unreachable" || !isActive(health.until, now)) {
+    return undefined;
+  }
+  return {
+    routerLabel: cred.via.label.trim() || cred.via.adapter,
+    until: health.until,
+    ...(health.clientKeyRejected ? { keyRejected: health.clientKeyRejected } : {}),
+  };
+}
+
+function groupByRouter(rows: RouterHeldAccount[]): Map<string, RouterHeldAccount[]> {
+  const groups = new Map<string, RouterHeldAccount[]>();
+  for (const row of rows) {
+    groups.set(row.routerLabel, [...(groups.get(row.routerLabel) ?? []), row]);
+  }
+  return groups;
+}
+
+function accountsPhrase(providerLabel: string, rows: ReadonlyArray<{ accountLabel: string }>): string {
+  const labels = rows.map((row) => row.accountLabel).join(", ");
+  return rows.length === 1
+    ? `your ${providerLabel} account (${labels})`
+    : `${rows.length} ${providerLabel} accounts (${labels})`;
+}
+
+function keyRejectedSentence(providerLabel: string, router: string, rows: RouterHeldAccount[]): string {
+  const status = rows.map((row) => row.keyRejected?.status).find((value) => typeof value === "number");
+  const verb = rows.length === 1 ? "fails" : "fail";
+  return (
+    `${router} rejected Arc's key${status !== undefined ? ` (${status})` : ""}, so ` +
+    `${accountsPhrase(providerLabel, rows)} ${verb} auth through it until the key is fixed under Admin → Accounts; ` +
+    `waiting will not help.`
+  );
+}
+
+function unreachableSentence(providerLabel: string, router: string, rows: RouterHeldAccount[]): string {
+  const soonest = Math.min(...rows.map((row) => row.until));
+  return `${router} could not be reached for ${accountsPhrase(providerLabel, rows)}; Arc tries again after ${utcClock(soonest)}.`;
+}
+
+function coolingSentence(providerLabel: string, rows: CoolingAccount[]): string | null {
+  if (rows.length === 0) {
+    return null;
+  }
+  const soonest = Math.min(...rows.map((row) => row.until));
+  const phrase = accountsPhrase(providerLabel, rows);
+  const subject = phrase.charAt(0).toUpperCase() + phrase.slice(1);
+  return rows.length === 1
+    ? `${subject} is cooling down after failed requests until ${utcClock(soonest)}.`
+    : `${subject} are cooling down after failed requests; the first until ${utcClock(soonest)}.`;
+}
+
+/**
+ * Name every one of these accounts under the state that keeps it from serving (see the header). An account is named
+ * once: a usage limit or a reconnect outranks a router hold, which is shared by every account behind that router, and
+ * a router hold outranks a short cooldown.
+ */
+export function describeUnavailableAccounts(params: {
+  store: AuthProfileStore;
+  profileIds: string[];
+  /** Display label for the provider, e.g. "Claude" (pass providerDisplayName). */
+  providerLabel: string;
+  /** The model asked for, so a per-model cooldown counts as cooling. */
+  modelId?: string;
+  now?: number;
+}): UnavailableAccounts {
+  const { store, profileIds, providerLabel } = params;
+  const now = params.now ?? Date.now();
+  const cooldowns = listActiveUsageCooldowns(store, profileIds, now);
+  const reconnectNeeded = listReconnectNeededAccounts(store, profileIds);
+  const named = new Set([...cooldowns, ...reconnectNeeded].map((row) => row.profileId));
+  const accounts = readStoredAccounts(store);
+  const keyRejected: RouterHeldAccount[] = [];
+  const unreachable: RouterHeldAccount[] = [];
+  const cooling: CoolingAccount[] = [];
+  for (const profileId of profileIds) {
+    if (named.has(profileId)) {
+      continue;
+    }
+    named.add(profileId);
+    const hold = routerHoldOf(store, profileId, now);
+    if (hold) {
+      const row = { ...hold, accountLabel: usageAccountLabel(store, profileId, accounts) };
+      (hold.keyRejected ? keyRejected : unreachable).push(row);
+      continue;
+    }
+    const stats = store.usageStats?.[profileId];
+    const modelUntil = params.modelId ? getActiveModelCooldown(store, profileId, params.modelId, now)?.until : undefined;
+    const until = [stats?.cooldownUntil, modelUntil].filter((value) => isActive(value, now));
+    if (until.length > 0) {
+      cooling.push({ accountLabel: usageAccountLabel(store, profileId, accounts), until: Math.max(...until) });
+    }
+  }
+  const keyRejectedGroups = groupByRouter(keyRejected);
+  const leading = [...keyRejectedGroups].map(([router, rows]) => keyRejectedSentence(providerLabel, router, rows));
+  const trailing = [
+    ...[...groupByRouter(unreachable)].map(([router, rows]) => unreachableSentence(providerLabel, router, rows)),
+    coolingSentence(providerLabel, cooling),
+  ].filter((sentence): sentence is string => Boolean(sentence));
+  return {
+    message: formatUsageCooldownMessage({
+      providerLabel,
+      cooldowns,
+      reconnectNeeded,
+      leading: leading.join(" ") || null,
+      trailing: trailing.join(" ") || null,
+      now,
+    }),
+    keyRejectedRouters: [...keyRejectedGroups.keys()],
+  };
+}

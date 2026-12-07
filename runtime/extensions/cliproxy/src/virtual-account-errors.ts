@@ -23,6 +23,8 @@ type ConnectionHold = {
   reason: "connection_unreachable" | "management_held";
   until: number;
   detail?: string;
+  /** The router refused Arc's own key (`AdapterConnectionHealth.clientKeyRejected`). */
+  clientKeyRejected?: { status?: number };
 };
 
 const connectionHolds = new Map<string, ConnectionHold>();
@@ -52,11 +54,21 @@ function storeConnectionHold(connectionProfileId: string, hold: ConnectionHold, 
 }
 
 /** Record a 20-second unreachable hold on a router connection so sibling accounts fail fast without cooling. */
-export function recordCliProxyConnectionUnreachable(connectionProfileId: string, now: number, detail?: string): number {
+export function recordCliProxyConnectionUnreachable(
+  connectionProfileId: string,
+  now: number,
+  detail?: string,
+  clientKeyRejected?: { status?: number },
+): number {
   const until = now + CLIPROXY_CONNECTION_UNREACHABLE_HOLD_MS;
   return storeConnectionHold(
     connectionProfileId,
-    { reason: "connection_unreachable", until, ...(detail ? { detail } : {}) },
+    {
+      reason: "connection_unreachable",
+      until,
+      ...(detail ? { detail } : {}),
+      ...(clientKeyRejected ? { clientKeyRejected } : {}),
+    },
     now,
   );
 }
@@ -99,6 +111,7 @@ export function getCliProxyConnectionHealth(
     reason: hold.reason,
     until: hold.until,
     ...(hold.detail ? { detail: hold.detail } : {}),
+    ...(hold.clientKeyRejected ? { clientKeyRejected: hold.clientKeyRejected } : {}),
   };
 }
 
@@ -460,6 +473,7 @@ export function classifyCliProxyWireError(
         conn.connectionProfileId,
         now,
         "router_client_key_rejected",
+        { status: effectiveStatus },
       );
       return { kind: "connection_unreachable", holdUntil, reason: "router_client_key_rejected", trace };
     }
@@ -499,7 +513,7 @@ export function classifyCliProxyWireError(
   // No HTTP status and no cooldown/quota text code: hold the connection ONLY on an explicit network/transport
   // failure or router client-key rejection — never merely because status is undefined.
   if (ROUTER_CLIENT_KEY_RE.test(combinedText)) {
-    const holdUntil = recordCliProxyConnectionUnreachable(conn.connectionProfileId, now, "router_client_key_rejected");
+    const holdUntil = recordCliProxyConnectionUnreachable(conn.connectionProfileId, now, "router_client_key_rejected", {});
     return { kind: "connection_unreachable", holdUntil, reason: "router_client_key_rejected", trace };
   }
   if (UPSTREAM_AUTH_RE.test(combinedText)) {
