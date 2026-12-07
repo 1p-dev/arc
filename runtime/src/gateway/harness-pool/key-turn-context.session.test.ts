@@ -31,7 +31,7 @@ vi.mock("./caller.js", async (importOriginal) => ({
 }));
 
 const { sessionTurnUseContext } = await import("./key-turn-context.js");
-const { resolveDictationTurnUseContext } = await import("../server-methods/voice-dictation.js");
+const { resolveCallerTurnUseContext, resolveDictationTurnUseContext } = await import("../server-methods/voice-dictation.js");
 
 const INSIDE = { unattended: false, outside: false };
 const OUTSIDE = { unattended: false, outside: true };
@@ -85,5 +85,47 @@ describe("a voice RPC from a harness key reads the turn as the endpoint does", (
     expect(resolveDictationTurnUseContext({ client: keyClient("ak_tool") })).toEqual(OUTSIDE);
     expect(resolveDictationTurnUseContext({ client: keyClient("ak_gone") })).toEqual(OUTSIDE);
     expect(resolveDictationTurnUseContext({ client: keyClient("ak_owner") })).toEqual(INSIDE);
+  });
+});
+
+function connection(scopes: string[]): GatewayRequestHandlerOptions["client"] {
+  return { connId: "loopback", connect: { scopes } } as unknown as GatewayRequestHandlerOptions["client"];
+}
+
+// Roll 91 (T-1207): the `models` tool's `voice` read reaches `voice.config.get` over the loopback, a connection of its
+// own, so the run's scope never reaches the handler. It names its calling session; only an owner connection may.
+describe("an in-process call names its calling session (resolveCallerTurnUseContext)", () => {
+  const OWNER = connection(["operator.admin", "operator.read", "operator.write"]);
+
+  it("the operator's own session, named by an owner connection, is inside, with its held turn first", () => {
+    expect(resolveCallerTurnUseContext({ client: OWNER, callerSessionKey: OPERATORS, agentId: "main" })).toEqual(
+      INSIDE,
+    );
+    held.set(OPERATORS, { useContext: { unattended: true, outside: false } });
+    expect(resolveCallerTurnUseContext({ client: OWNER, callerSessionKey: ` ${OPERATORS} ` })).toEqual({
+      unattended: true,
+      outside: false,
+    });
+  });
+
+  it("a contact's session, or one with no row, is outside even from an owner connection", () => {
+    expect(resolveCallerTurnUseContext({ client: OWNER, callerSessionKey: CONTACTS })).toEqual(OUTSIDE);
+    expect(resolveCallerTurnUseContext({ client: OWNER, callerSessionKey: UNKNOWN })).toEqual(OUTSIDE);
+  });
+
+  it("a connection without owner authority cannot name a session: it is judged as itself", () => {
+    expect(resolveCallerTurnUseContext({ client: connection(["operator.write"]), callerSessionKey: OPERATORS })).toEqual(
+      OUTSIDE,
+    );
+    expect(resolveCallerTurnUseContext({ client: undefined, callerSessionKey: OPERATORS })).toEqual(OUTSIDE);
+    // A harness key naming the operator's session keeps its own key's turn: a tool key without the owner switch is out.
+    keyScopes.set("ak_tool", ["mcp.read"]);
+    expect(resolveCallerTurnUseContext({ client: keyClient("ak_tool"), callerSessionKey: OPERATORS })).toEqual(OUTSIDE);
+  });
+
+  it("names nothing: the connection's own turn, as before", () => {
+    expect(resolveCallerTurnUseContext({ client: OWNER, agentId: "main" })).toEqual(INSIDE);
+    expect(resolveCallerTurnUseContext({ client: OWNER, callerSessionKey: 42, agentId: "main" })).toEqual(INSIDE);
+    expect(resolveCallerTurnUseContext({ client: connection(["operator.write"]) })).toEqual(OUTSIDE);
   });
 });

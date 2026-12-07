@@ -26,7 +26,7 @@ import {
   VOICE_DICTATION_EVENT,
 } from "../../voice/dictation/types.js";
 import { resolveHarnessCaller } from "../harness-pool/caller.js";
-import { proxyRequestTurnUseContext } from "../harness-pool/key-turn-context.js";
+import { proxyRequestTurnUseContext, sessionTurnUseContext } from "../harness-pool/key-turn-context.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 
@@ -36,6 +36,34 @@ function readTrimmedString(value: unknown): string | undefined {
   }
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : undefined;
+}
+
+/** The connection itself carries owner authority, and is no harness key's (`connectionCarriesOwnerAuthority`). */
+function isOwnerConnection(client: NonNullable<GatewayRequestHandlerOptions["client"]>): boolean {
+  if (client.internal?.apiKeyCaller) {
+    return false;
+  }
+  const scopes = Array.isArray(client.connect?.scopes) ? client.connect.scopes : [];
+  return connectionCarriesOwnerAuthority({ scopes, ...appSenderFields(client).ownerConnection });
+}
+
+/**
+ * The turn an in-process call answers (T-1207, Roll 91). A tool in a run calls back over the loopback, a connection of
+ * its own, so the run's scope never reaches the handler; the tool names its calling session (`callerSessionKey`, from
+ * its runner context, never the model's arguments). Only a connection that carries owner authority may name one, and
+ * that session is judged as the MCP door judges its own (`sessionTurnUseContext`: its held turn, else its row's origin;
+ * a contact's or unknown session is outside). Any other connection, or none named, is judged as itself.
+ */
+export function resolveCallerTurnUseContext(params: {
+  client: GatewayRequestHandlerOptions["client"];
+  callerSessionKey?: unknown;
+  agentId?: string;
+}): TurnUseContext {
+  const callerSessionKey = readTrimmedString(params.callerSessionKey);
+  if (callerSessionKey && params.client && isOwnerConnection(params.client)) {
+    return sessionTurnUseContext(callerSessionKey);
+  }
+  return resolveDictationTurnUseContext({ client: params.client, agentId: params.agentId });
 }
 
 /**
@@ -63,12 +91,7 @@ export function resolveDictationTurnUseContext(params: {
   if (apiKeyCaller) {
     return proxyRequestTurnUseContext(apiKeyCaller.keyId, resolveHarnessCaller(apiKeyCaller.keyId));
   }
-  const scopes = Array.isArray(client.connect?.scopes) ? client.connect.scopes : [];
-  const isOwnerConnection = connectionCarriesOwnerAuthority({
-    scopes,
-    ...appSenderFields(client).ownerConnection,
-  });
-  if (!isOwnerConnection) {
+  if (!isOwnerConnection(client)) {
     return UNKNOWN_TURN_USE_CONTEXT;
   }
   const trimmedKey = sessionKey?.trim();
