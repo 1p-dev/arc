@@ -540,6 +540,8 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "not_authorised",
   "not_direct_callable",
   "not_pending",
+  // `hosting` on an app an operator extension owns (`host-site.ts`, `ensureOperatorHostApp`): that extension's alone.
+  "operator_owned",
   "placeholder_id",
   "plan_required",
   "provider_capacity",
