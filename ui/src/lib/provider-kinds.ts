@@ -68,6 +68,31 @@ export const ROUTING_KIND_LABELS: Readonly<Record<RoutingKind, string>> = {
 };
 
 /**
+ * What an outsider loses on an account whose "Other people's use" is off, as one phrase ("chat, decisions or web
+ * search"): the kinds given, in the canon's order, each in its own label (`ROUTING_KIND_LABELS`) lowercased at the
+ * start, so the caption and the notice say exactly what the Used for rows show. Frank, 7 Dec 2026 08:43, "enforce it
+ * fully", and the lead's 11:51 rule: name the kinds the account serves, never a fixed list.
+ * The Used for rows name account uses only, so a call's listening and realtime never come here (the runtime's
+ * `accountUseOf` folds them into Live calls); a copy of the runtime's, pinned by account-routability.ui-parity.test.ts.
+ * Unknown kinds are dropped (the list may come from a stored record). Undefined when none is left.
+ */
+export function outsideLossWords(kinds: readonly string[]): string | undefined {
+  const given = new Set(kinds);
+  const words: string[] = [];
+  for (const kind of ROUTING_KINDS) {
+    const label = ROUTING_KIND_LABELS[kind];
+    const word = label.charAt(0).toLowerCase() + label.slice(1);
+    if (given.has(kind) && !words.includes(word)) {
+      words.push(word);
+    }
+  }
+  if (words.length <= 1) {
+    return words[0];
+  }
+  return `${words.slice(0, -1).join(", ")} or ${words[words.length - 1]}`;
+}
+
+/**
  * Where each kind's order is set: its page (the site map of section 05). The
  * Accounts page links a kind's row there; it edits neither the order nor a
  * single model itself.
