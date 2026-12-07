@@ -27,6 +27,7 @@ import type { OperatorDeviceTurn } from "../agents/tools/policy/operator-devices
 import { operatorToolsGrantedInRun } from "../agents/tools/policy/operator-tool-grant.js";
 import { readHeldRunTurnUseContext } from "../agents/turn-origin.js";
 import { runInTurnUseScope } from "../agents/turn-use-scope.js";
+import type { TurnUseContext } from "../sessions/turn-use-context.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { logWarn } from "../logger.js";
 import { dropToolsTakingOperatorNames } from "../plugins/operator-extensions/tool-names.js";
@@ -97,6 +98,11 @@ export type AgentToolDoorInput = {
     senderIsOwner?: boolean;
     /** The exchange the turn answers, so a send it makes is the next hop of it. */
     teamChatChain?: TeamChatCausalChain;
+    /**
+     * The turn the session holds when no run is held here, for the accounts a key may be handed (T-1207): the MCP
+     * door's own harness session (`sessionTurnUseContext`), never a claim from the request.
+     */
+    useContext?: TurnUseContext;
   };
 };
 
@@ -169,7 +175,7 @@ function sandboxRefusal(toolName: string): AgentToolDoorRefusal {
  * (firecrawl, tavily) asks it for the turn the door's run holds (T-1207), else for an unknown turn.
  */
 export function openAgentToolDoor(input: AgentToolDoorInput): AgentToolDoor {
-  const turn = readHeldRunTurnUseContext(input.turn?.runId);
+  const turn = readHeldRunTurnUseContext(input.turn?.runId) ?? input.turn?.useContext;
   return turn ? runInTurnUseScope(turn, () => openDoorInTurn(input)) : openDoorInTurn(input);
 }
 

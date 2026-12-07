@@ -22,6 +22,11 @@ import { McpToolError } from "../tool-definition.js";
 import { runMcpSessionTool } from "../tool-runner.js";
 import { buildSessionAgentTools, type SessionAgentToolDeps } from "./session-agent-tools.js";
 
+// The session's own turn for the accounts its tools' keys may use (T-1207): read from the harness session, never the call.
+const sessionTurn = vi.hoisted(() => ({ value: { unattended: false, outside: false } }));
+const sessionTurnUseContext = vi.hoisted(() => vi.fn((_sessionKey: string) => sessionTurn.value));
+vi.mock("../../gateway/harness-pool/key-turn-context.js", () => ({ sessionTurnUseContext }));
+
 const HARNESS = "agent:claude:acp:11111111-1111-4111-8111-111111111111";
 const cfg = { agents: { list: [{ id: "claude", tools: { allow: ["*"] } }] } } as unknown as PlayerOneConfig;
 
@@ -77,6 +82,22 @@ function depsWith(tools: AnyAgentTool[], overrides: Partial<SessionAgentToolDeps
 
 const RESERVED = new Set(["manager_respond", "journal", "lock", "context_search"]);
 
+async function callTool(
+  tools: ReturnType<typeof buildSessionAgentTools>,
+  name: string,
+  args: Record<string, unknown>,
+  actor: McpSessionActor,
+) {
+  const tool = tools.find((entry) => entry.name === name);
+  if (!tool) {
+    throw new Error(`${name} is not served`);
+  }
+  const parsed = z.object(tool.inputSchema).safeParse(args);
+  if (!parsed.success) {
+    return { refusedArguments: parsed.error.message };
+  }
+  return await runMcpSessionTool({ tool, actor, args: parsed.data });
+}
 describe("the agent tools a harness session is served", () => {
   it("come through the agent tool door for its own session, with the fixed deny list and its session tools' names held back", () => {
     const { deps, doors } = depsWith([agentTool("agents_list")]);
@@ -110,7 +131,34 @@ describe("the agent tools a harness session is served", () => {
       sandboxed: false,
       senderIsOwner: false,
       teamChatChain: { id: "chain-1", hop: 3 },
+      useContext: { unattended: false, outside: false },
     });
+  });
+
+  // T-1207 (Roll 89): a tool a harness calls between turns acts in its session's own turn, read from the session the
+  // actor is (held turn, else the row's origin), so a key it asks for is judged by that turn, not as an unknown one.
+  it("open the door and run each tool in the session's own turn, read from the actor's session", async () => {
+    for (const turn of [
+      { unattended: false, outside: false },
+      { unattended: false, outside: true },
+    ]) {
+      sessionTurn.value = turn;
+      sessionTurnUseContext.mockClear();
+      const calls: unknown[] = [];
+      const actor = actorFor({ origin: { origin: undefined } } as unknown as ReturnType<McpSessionActor["turn"]>);
+      const { deps, doors } = depsWith([agentTool("agents_list")], {
+        invoke: async (call) => {
+          calls.push(call.useContext);
+          return { ok: true, result: await call.tool.execute(call.toolCallId, call.args) };
+        },
+      });
+      const tools = buildSessionAgentTools(actor, RESERVED, deps);
+      await callTool(tools, "agents_list", { note: "hi" }, actor);
+      expect(sessionTurnUseContext).toHaveBeenCalledWith(HARNESS);
+      expect(doors.every((door) => door.turn?.useContext === turn)).toBe(true);
+      expect(calls).toEqual([turn]);
+    }
+    sessionTurn.value = { unattended: false, outside: false };
   });
 
   // The review of lane G (eddd3a0a5b), G3: with lane J's auto reply gone, a harness answers a teammate with `teammate`
@@ -224,22 +272,7 @@ describe("the policy and the read-only setting a harness session is served by", 
 });
 
 describe("a call to one of them", () => {
-  async function callTool(
-    tools: ReturnType<typeof buildSessionAgentTools>,
-    name: string,
-    args: Record<string, unknown>,
-    actor: McpSessionActor,
-  ) {
-    const tool = tools.find((entry) => entry.name === name);
-    if (!tool) {
-      throw new Error(`${name} is not served`);
-    }
-    const parsed = z.object(tool.inputSchema).safeParse(args);
-    if (!parsed.success) {
-      return { refusedArguments: parsed.error.message };
-    }
-    return await runMcpSessionTool({ tool, actor, args: parsed.data });
-  }
+
 
   it("runs the agent tool itself and answers with its text and details", async () => {
     const actor = actorFor(operatorTurn);
