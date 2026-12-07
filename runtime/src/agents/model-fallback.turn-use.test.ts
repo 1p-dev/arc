@@ -48,6 +48,9 @@ function store(offInArc = false): AuthProfileStore {
 
 function chainCfg(): PlayerOneConfig {
   return makeCfg({
+    // The router keeps a chain row only for a connected provider (#1000). The fallback's provider has no stored
+    // account here, so a declared profile is what connects it; the primary's is connected by its stored account.
+    auth: { profiles: { [`${FALLBACK.provider}:default`]: { provider: FALLBACK.provider, mode: "api_key" } } },
     agents: {
       defaults: {
         model: {
