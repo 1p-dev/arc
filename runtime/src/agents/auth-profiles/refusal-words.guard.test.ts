@@ -18,12 +18,15 @@ const RUNTIME = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..",
 const WORDERS = [
   { name: "accountUseRefusalSentence", readerArgs: 3, home: "src/canon/account-use.ts" },
   { name: "accountUseRefusalMessage", readerArgs: 4, home: "src/agents/auth-profiles/account-use-refusal.ts" },
+  { name: "onlyWhenPickedMessage", readerArgs: 3, home: "src/agents/auth-profiles/routability.ts" },
 ] as const;
 
 /** `file#helper` → why a call that leaves the reader out is still worded for its reader. */
 const READER_FROM_SCOPE: Readonly<Record<string, string>> = {
   "src/agents/auth-profile-rotation.ts#accountUseRefusalMessage":
     "mid-run rotation: inside the run, so accountUseRefusalMessage reads the run's turn from its scope",
+  "src/agents/claude-cli-provision.ts#onlyWhenPickedMessage":
+    "a harness's CLI sign-in pick, which holds no turn: the run's scope if any, else unknown, so the reason only",
 };
 
 type Call = { key: string; line: number; args: number };
@@ -73,6 +76,7 @@ describe("refusal words name their reader", () => {
   it("finds the callers (the scan is not blind)", () => {
     expect(found.some((call) => call.key === "src/agents/model-fallback.ts#accountUseRefusalMessage")).toBe(true);
     expect(found.some((call) => call.key === "src/canon/availability-verdict.ts#accountUseRefusalSentence")).toBe(true);
+    expect(found.some((call) => call.key === "src/agents/providers/provider-access.ts#onlyWhenPickedMessage")).toBe(true);
   });
 
   it("every call passes the reader, or is named with why its scope is enough", () => {

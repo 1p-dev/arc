@@ -488,7 +488,7 @@ export async function resolveApiKeyForProvider(params: {
   });
   // "Only when you pick it" is never a fallback (T-1207): refused before any key, with the plain reason.
   if (onlyWhenPicked) {
-    throw new FailoverError(onlyWhenPickedMessage(store, onlyWhenPicked), {
+    throw new FailoverError(onlyWhenPickedMessage(store, onlyWhenPicked, turnContext), {
       reason: "no_usable_account",
       code: onlyWhenPicked.code,
       provider,

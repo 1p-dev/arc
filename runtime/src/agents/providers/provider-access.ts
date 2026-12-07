@@ -366,7 +366,7 @@ function accountFromStore(
       return {
         usable: false,
         reason: "accounts-only-when-picked",
-        message: onlyWhenPickedMessage(store, onlyWhenPicked),
+        message: onlyWhenPickedMessage(store, onlyWhenPicked, params.turn),
       };
     }
     // Chosen on purpose: an account kept out of the kind serves it when no other can.

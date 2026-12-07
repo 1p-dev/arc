@@ -1679,7 +1679,7 @@ export async function runWithModelFallback<T>(params: {
       // "Only when you pick it" is never a fallback (T-1207): the account placed for chat can't serve, and the ones left
       // serve only their own pick. Passed over before any attempt and before any key is resolved, saying why.
       if (profileIds.length === 0 && onlyWhenPicked) {
-        const error = onlyWhenPickedMessage(authStore, onlyWhenPicked);
+        const error = onlyWhenPickedMessage(authStore, onlyWhenPicked, params.turnContext);
         attempts.push({
           provider: candidate.provider,
           model: candidate.model,
