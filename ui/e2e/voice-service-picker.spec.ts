@@ -204,6 +204,22 @@ test.describe("Service for voice notes and dictation", () => {
       await capture(page, `picked-${provider}`);
     }
 
+    // The picker and both lists it sets, light then dark, as the operator sees them.
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.waitForTimeout(700);
+      for (const [name, locator] of [
+        ["picker", page.locator("[data-voice-service]")],
+        ["voice-notes-list", page.locator('[data-kind-lists="transcription"]')],
+        ["dictation-list", page.locator('[data-kind-lists="call-listening"]')],
+      ] as const) {
+        await locator.scrollIntoViewIfNeeded();
+        shot += 1;
+        await locator.screenshot({ path: path.join(SHOT_DIR, `${String(shot).padStart(2, "0")}-${name}-${scheme}.png`) });
+      }
+    }
+    await page.emulateMedia({ colorScheme: "light" });
+
     // The choice survives a reload: it is the lists' own order, kept by the runtime.
     await page.reload({ waitUntil: "domcontentloaded" });
     await expect(page.locator("[data-voice-service]").getByRole("radio", { name: "ElevenLabs" })).toHaveAttribute(
