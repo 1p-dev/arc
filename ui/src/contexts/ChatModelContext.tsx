@@ -80,6 +80,8 @@ export interface SessionOverridesDraft {
 export interface PoolDraft {
   poolId: string;
   coversChildren: boolean;
+  /** The first message carrying it has gone out: the chat's own route then says whether it was stored. */
+  sent?: boolean;
 }
 
 interface SessionsPatchEntry {
@@ -560,11 +562,19 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   const [routedPoolId, setRoutedPoolId] = useState<string | null>(null);
   // What the chat's own route says about its pool, with the chat it was asked for (null: no chat yet), so a read
   // that was asked before the chat existed is never taken for the chat's own answer.
-  const [routedPoolContext, setRoutedPoolContext] = useState<{ forKey: string | null; ctx: PoolContext }>({
+  const [routedPoolContext, setRoutedPoolContext] = useState<{ forKey: string | null; ctx: PoolContext; seq: number }>({
     forKey: null,
     ctx: NO_POOL_CONTEXT,
+    seq: 0,
   });
+  // Counts the route answers, so "the route answered after the first send" is a comparison and not a guess.
+  const poolRouteSeqRef = useRef(0);
   const [poolDraft, setPoolDraft] = useState<PoolDraft | null>(null);
+  // Set when the chat's first run has started with a sent draft: the next route answer for the chat's key, newer than
+  // this count, is the truth about whether the pool was stored.
+  const [poolVerifyAfterSeq, setPoolVerifyAfterSeq] = useState<number | null>(null);
+  // The draft's pool went out with the first message (a ref: notifyRunState reads it without re-rendering).
+  const poolSentRef = useRef(false);
   // A chat that has not started is filed under the project the composer is scoped to, which the runtime cannot know
   // yet. The rule is the one that files it (`stampNewChatProject` in AgentRuntimeProvider): a concrete project other
   // than the Default Project, with Projects on and not in All projects; otherwise it has none, and the runtime reads
@@ -633,16 +643,25 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
         // runtime derives it from the chat's key): a rule on the web chat's
         // channel or scope, or a worker's kind of work, serves it as it will
         // serve the turn. Before the chat's key is known, the agent alone.
-        const context = chatSessionKey
-          ? { agentId, chatSessionKey }
-          : { agentId, ...(blankChatProjectId ? { projectId: blankChatProjectId } : {}) };
+        // A blank chat already has its key but no row, so the runtime reads its project from the one named here; a chat
+        // with a row keeps its own project, whatever is named.
+        const context = {
+          agentId,
+          ...(chatSessionKey ? { chatSessionKey } : {}),
+          ...(blankChatProjectId ? { projectId: blankChatProjectId } : {}),
+        };
         gw.request("routing.test", { context }).then((res) => {
           if (myAgentSeq !== agentSeq) return;
           if (res.ok) {
             setRoutedChosenBy(readModelChosenBy((res.payload as { chosenBy?: unknown } | undefined)?.chosenBy));
             setRoutedModel(routePrimary(res.payload));
             setRoutedPoolId(routePoolId(res.payload));
-            setRoutedPoolContext({ forKey: chatSessionKey, ctx: parsePoolContext(res.payload) });
+            poolRouteSeqRef.current += 1;
+            setRoutedPoolContext({
+              forKey: chatSessionKey,
+              ctx: parsePoolContext(res.payload),
+              seq: poolRouteSeqRef.current,
+            });
             setRoutedNoRoutable(routeHasNoRoutableModel(res.payload));
             setRoutedAutoPick(routeIsAutoPick(res.payload));
             setRoutedAgentEffort(routePrimaryEffort(res.payload));
@@ -656,7 +675,8 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
       } else {
         setRoutedModel(null);
         setRoutedPoolId(null);
-        setRoutedPoolContext({ forKey: null, ctx: NO_POOL_CONTEXT });
+        poolRouteSeqRef.current += 1;
+        setRoutedPoolContext({ forKey: null, ctx: NO_POOL_CONTEXT, seq: poolRouteSeqRef.current });
         setRoutedChosenBy(null);
         setRoutedNoRoutable(false);
         setRoutedAutoPick(null);
@@ -692,13 +712,21 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   const routedEffort = (agentId ? routedAgentEffort : null) ?? defaultEffort;
   const routedEntryEfforts = (agentId ? agentEntryEfforts : null) ?? defaultEntryEfforts;
   const routedChatPoolId = (agentId ? routedPoolId : null) ?? defaultPoolId;
-  // A pool picked before the first message counts at once (the model picker re-scopes to it) until the chat's own
-  // route answers for its key. That answer is the truth, whatever it says: with the pool, the draft has landed; without
-  // it (the first send was refused, the pool was deleted meanwhile, the connection may not set one), the draft never
-  // took, and the chip and the model picker must fall back to what the chat really runs on. Settled at render time, so
-  // no frame shows the old pool.
-  if (poolDraft && chatSessionKey && routedPoolContext.forKey === chatSessionKey) {
+  // A pool picked before the first message counts at once (the model picker re-scopes to it) and stays until the chat's
+  // own route can say what was stored. A blank chat has its key from the start, and its route answers for that key
+  // before any pick, so an answer for the key proves nothing by itself. Once the first message has gone out and its
+  // run has started, the next answer for the key is the truth, whatever it says: with the pool, the draft has landed;
+  // without it (the connection may not set one, the pool was deleted meanwhile), the draft never took, and the chip and
+  // the model picker fall back to what the chat really runs on. Settled at render time, so no frame shows the old pool.
+  if (
+    poolDraft?.sent &&
+    poolVerifyAfterSeq !== null &&
+    chatSessionKey &&
+    routedPoolContext.forKey === chatSessionKey &&
+    routedPoolContext.seq > poolVerifyAfterSeq
+  ) {
     setPoolDraft(null);
+    setPoolVerifyAfterSeq(null);
   }
   const chatPoolId = poolDraft?.poolId ?? routedChatPoolId;
 
@@ -1094,7 +1122,9 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
           return false;
         }
         // A live write is the truth now: any draft from before the chat started is superseded.
+        poolSentRef.current = false;
         setPoolDraft(null);
+        setPoolVerifyAfterSeq(null);
         markModelCatalogChanged();
         return true;
       }
@@ -1102,13 +1132,15 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
       if (poolId === null) {
         delete pendingRef.current.poolId;
         delete pendingRef.current.poolCoversChildren;
+        poolSentRef.current = false;
         setPoolDraft(null);
         return true;
       }
       const coversChildren = opts?.coversChildren ?? pendingRef.current.poolCoversChildren ?? true;
       pendingRef.current.poolId = poolId;
       pendingRef.current.poolCoversChildren = coversChildren;
-      setPoolDraft({ poolId, coversChildren });
+      poolSentRef.current = false;
+      setPoolDraft({ poolId, coversChildren, sent: false });
       return true;
     },
     [gw],
@@ -1117,6 +1149,11 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   const consumePendingSessionSettings = useCallback((): SessionOverridesDraft => {
     const drained = pendingRef.current;
     pendingRef.current = {};
+    // A pool in the bag goes out with this message: from here the chat's own route is what says whether it landed.
+    if (typeof drained.poolId === "string") {
+      poolSentRef.current = true;
+      setPoolDraft((current) => (current ? { ...current, sent: true } : current));
+    }
     // The draft rides the first message, which has no patch reply: the
     // picks in it are sent, and the session's read-back is their answer. A
     // sticky fallback promotion during that first run must then land on the
@@ -1297,6 +1334,13 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
     runActiveRef.current = running;
     // A new run picked up the patched session entry — the change is live.
     if (running && !wasRunning) {
+      // The first run of a chat whose draft pool went out: the pool is stored (or refused) by now, so ask the chat's own
+      // route again and let its next answer settle the draft.
+      if (poolSentRef.current) {
+        poolSentRef.current = false;
+        setPoolVerifyAfterSeq(poolRouteSeqRef.current);
+        markModelCatalogChanged();
+      }
       setPendingApply(false);
       // The queued change has gone into a turn; there is no longer a prior
       // state to revert to, and keeping one would let a later retraction undo

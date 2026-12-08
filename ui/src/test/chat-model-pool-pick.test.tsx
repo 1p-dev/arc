@@ -103,7 +103,7 @@ describe("ChatModelContext: the chat's account pool", () => {
     expect(took).toBe(true);
     // Nothing is written yet: a chat with no session has nothing to patch.
     expect(state.gateway.request.mock.calls.some(([method]) => method === "sessions.patch")).toBe(false);
-    expect(latest.chat.poolDraft).toEqual({ poolId: "g1", coversChildren: true });
+    expect(latest.chat.poolDraft).toEqual({ poolId: "g1", coversChildren: true, sent: false });
     // The model picker re-scopes to the pick before any answer from the runtime.
     expect(latest.chat.poolId).toBe("g1");
     let drained: Record<string, unknown> = {};
@@ -119,7 +119,7 @@ describe("ChatModelContext: the chat's account pool", () => {
     await act(async () => {
       await latest.chat.selectPool("g1", { coversChildren: false });
     });
-    expect(latest.chat.poolDraft).toEqual({ poolId: "g1", coversChildren: false });
+    expect(latest.chat.poolDraft).toEqual({ poolId: "g1", coversChildren: false, sent: false });
     await act(async () => {
       await latest.chat.selectPool(null);
     });
@@ -145,48 +145,110 @@ describe("ChatModelContext: the chat's account pool", () => {
     expect(latest.chat.poolDraft).toBeNull();
   });
 
-  it("drops a pool draft the chat's own route does not carry, so a send that did not store it never reads as stored", async () => {
+  // A blank chat has its key from the start (AgentRuntimeProvider restores it on mount), so its route is asked and
+  // answered for that key before any pick. These cases run in that order.
+  const BLANK_KEY = "agent:main:aa:blank-1";
+  let stored = false;
+
+  function routeFor(params?: Record<string, unknown>) {
+    const context = (params?.context ?? {}) as { chatSessionKey?: string };
+    return context.chatSessionKey && stored
+      ? {
+          ok: true,
+          payload: {
+            ...GENERIC_ROUTE,
+            route: { ...GENERIC_ROUTE.route, poolId: "g1" },
+            sessionPool: { poolId: "g1", assignedBy: "operator", coversChildren: true },
+          },
+        }
+      : { ok: true, payload: GENERIC_ROUTE };
+  }
+
+  async function mountBlankChat() {
+    stored = false;
+    state.gateway.request.mockImplementation(async (method: string, params?: Record<string, unknown>) =>
+      method === "routing.test" ? routeFor(params) : { ok: true, payload: {} },
+    );
     mount();
-    await waitFor(() => expect(latest.chat.poolContext.activePool).not.toBeNull());
+    act(() => {
+      latest.chat.restoreChatChoice({ sessionKey: BLANK_KEY, pin: null, chosenBy: null });
+    });
+    // Its route has answered for its key, with no pool: that is the state a pick is made in.
+    await waitFor(() =>
+      expect(
+        state.gateway.request.mock.calls.some(
+          ([method, params]) =>
+            method === "routing.test" && (params as { context: { chatSessionKey?: string } }).context.chatSessionKey === BLANK_KEY,
+        ),
+      ).toBe(true),
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+  }
+
+  it("keeps a pool picked on a blank chat although its route has already answered for its key", async () => {
+    await mountBlankChat();
     await act(async () => {
       await latest.chat.selectPool("g1");
     });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(latest.chat.poolDraft).toMatchObject({ poolId: "g1", sent: false });
     expect(latest.chat.poolId).toBe("g1");
+  });
+
+  it("keeps it once the first message has gone out, until its first run has started", async () => {
+    await mountBlankChat();
+    await act(async () => {
+      await latest.chat.selectPool("g1");
+    });
     act(() => {
       latest.chat.consumePendingSessionSettings();
     });
-    // The first send went out, and the chat now has a key; its own route says it has no pool of its own.
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(latest.chat.poolDraft).toMatchObject({ poolId: "g1", sent: true });
+    expect(latest.chat.poolId).toBe("g1");
+  });
+
+  it("drops a draft the chat's own route does not carry once its first run has started, so a send that did not store it never reads as stored", async () => {
+    await mountBlankChat();
+    await act(async () => {
+      await latest.chat.selectPool("g1");
+    });
     act(() => {
-      latest.chat.restoreChatChoice({ sessionKey: "agent:main:aa:chat-1", pin: null, chosenBy: null });
+      latest.chat.consumePendingSessionSettings();
+    });
+    // The first run starts, and the chat's route (asked again) says it has no pool of its own.
+    act(() => {
+      latest.chat.notifyRunState(true);
     });
     await waitFor(() => expect(latest.chat.poolDraft).toBeNull());
     expect(latest.chat.poolId).toBe("default");
     expect(latest.chat.poolContext.sessionPool).toBeNull();
+    // A second pick of the same pool is then a real pick, written live.
+    latest.started.current = true;
+    latest.key.current = BLANK_KEY;
+    await act(async () => {
+      await latest.chat.selectPool("g1");
+    });
+    expect(state.gateway.request).toHaveBeenCalledWith("sessions.patch", { key: BLANK_KEY, poolId: "g1" });
   });
 
-  it("drops the draft once the chat's own route carries it, with the chat's own pool in its place", async () => {
-    state.gateway.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
-      const context = (params?.context ?? {}) as { chatSessionKey?: string };
-      if (method !== "routing.test") return { ok: true, payload: {} };
-      return context.chatSessionKey
-        ? {
-            ok: true,
-            payload: {
-              ...GENERIC_ROUTE,
-              route: { ...GENERIC_ROUTE.route, poolId: "g1" },
-              sessionPool: { poolId: "g1", assignedBy: "operator", coversChildren: true },
-            },
-          }
-        : { ok: true, payload: GENERIC_ROUTE };
-    });
-    mount();
-    await waitFor(() => expect(latest.chat.poolContext.activePool).not.toBeNull());
+  it("drops it too when the chat's own route carries it, with the chat's own pool in its place", async () => {
+    await mountBlankChat();
     await act(async () => {
       await latest.chat.selectPool("g1");
     });
     act(() => {
       latest.chat.consumePendingSessionSettings();
-      latest.chat.restoreChatChoice({ sessionKey: "agent:main:aa:chat-1", pin: null, chosenBy: null });
+    });
+    stored = true;
+    act(() => {
+      latest.chat.notifyRunState(true);
     });
     await waitFor(() => expect(latest.chat.poolDraft).toBeNull());
     expect(latest.chat.poolContext.sessionPool).toMatchObject({ poolId: "g1" });
@@ -208,16 +270,26 @@ describe("ChatModelContext: the chat's account pool", () => {
     expect(latest.chat.poolDraft).toBeNull();
   });
 
-  it("asks a blank chat about the project it will be filed under, by the rule that files it", async () => {
+  it("asks a blank chat about the project it will be filed under, by the rule that files it, key or no key", async () => {
     const asked = () =>
       state.gateway.request.mock.calls
         .filter(([method]) => method === "routing.test")
         .map(([, params]) => (params as { context: Record<string, unknown> }).context)
-        .filter((context) => context.agentId === "main" && !("chatSessionKey" in context));
+        .filter((context) => context.agentId === "main");
     // A concrete project, Projects on, not All projects: the chat is filed under it.
     state.project = { enabled: true, allProjects: false, scopeProjectId: "p-local-one" };
     const first = mount();
     await waitFor(() => expect(asked().some((context) => context.projectId === "p-local-one")).toBe(true));
+    // A blank chat has its key from the start: the project rides with it, as the runtime reads a chat with no row
+    // from the project named, and a chat with a row from its own.
+    act(() => {
+      latest.chat.restoreChatChoice({ sessionKey: "agent:main:aa:blank-1", pin: null, chosenBy: null });
+    });
+    await waitFor(() =>
+      expect(
+        asked().some((context) => context.chatSessionKey === "agent:main:aa:blank-1" && context.projectId === "p-local-one"),
+      ).toBe(true),
+    );
     first.unmount();
     // Anywhere else the chat has no project of its own, so the runtime is not told one.
     for (const project of [

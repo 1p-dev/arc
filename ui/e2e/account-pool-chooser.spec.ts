@@ -380,6 +380,53 @@ test.describe("unified account pool chooser (T-1208)", () => {
     }
   });
 
+  test("a pool picked on a blank chat stays on the chip, rides the first message and is stored for the chat", async ({ browser }) => {
+    test.setTimeout(4 * 60 * 1000);
+    const project = await createTestProject("Pool Chooser Blank");
+    // The project lets agents use the Default Pool without asking, so G1 asks first, on a chat that does not exist yet.
+    await rpc("pools.assignProject", { projectId: project.id, allowedPools: ["default"] });
+    const context = await browser.newContext();
+    try {
+      await seedBrowserSession(context, project.id);
+      const page = await context.newPage();
+      await page.goto(`/chat/${AGENT_ID}`, { waitUntil: "domcontentloaded" });
+      const chip = page.locator("[data-composer-pool-trigger]");
+      await expect(chip).toBeVisible({ timeout: 60_000 });
+      await expect(chip.locator("[data-composer-pool-label]")).toHaveText("Default");
+
+      await chip.click();
+      const list = page.getByRole("listbox", { name: "Account pool for this chat" });
+      await list.locator(`[data-pool-option="${envInfo.g1PoolId}"]`).click();
+      const dialog = page.getByRole("alertdialog");
+      await expect(dialog).toContainText("Use G1 outside");
+      await dialog.getByRole("button", { name: /^Use G1$/ }).click();
+      // Nothing is written yet, and the chat already has its key, with its route answered: the pick stays on the chip.
+      await expect(chip.locator("[data-composer-pool-label]")).toHaveText("G1", { timeout: 15_000 });
+      await expect(chip.locator("[data-composer-pool-tag]")).toHaveText("Chat");
+      await page.waitForTimeout(1500);
+      await expect(chip.locator("[data-composer-pool-label]")).toHaveText("G1");
+      await capture(page, "blank-chat-g1-before-send");
+
+      // The first message carries it. No model answers in this harness, but the chat's row is stored before the turn.
+      const box = page.getByPlaceholder(/^Write to /);
+      await box.fill("Which pool is this chat on?");
+      await box.press("Enter");
+      await expect(page).toHaveURL(/\/chat\/agent\/general\//, { timeout: 60_000 });
+      const sessionKey = new URL(page.url()).pathname.replace(/^\/chat\//, "").split("/").join(":");
+      await expect
+        .poll(async () => (await readSessionRow(sessionKey).catch(() => ({}) as SessionRow)).poolId, { timeout: 60_000 })
+        .toBe(envInfo.g1PoolId);
+      expect(await readSessionRow(sessionKey)).toMatchObject({ poolAssignedBy: "operator" });
+      const route = await readRoute({ chatSessionKey: sessionKey });
+      expect(route.activePool).toMatchObject({ id: envInfo.g1PoolId, source: "session_explicit" });
+      // The chat's own route now says so, and the chip still reads G1.
+      await expect(chip.locator("[data-composer-pool-label]")).toHaveText("G1", { timeout: 30_000 });
+      await capture(page, "blank-chat-g1-after-send");
+    } finally {
+      await context.close();
+    }
+  });
+
   // Pictures for the look check against the approved mock shots, light and dark on a desktop and dark on a phone. It
   // asserts only that each surface is there; the first test has put the fake account in G1 by now.
   for (const look of [
