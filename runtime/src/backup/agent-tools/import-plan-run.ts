@@ -576,7 +576,7 @@ export function checkExceptKeys(except: readonly string[] | undefined, archiveKe
     if (!archiveKeys.has(key)) {
       const shown = JSON.stringify(String(key).slice(0, 80));
       throw new AgentImportRefusal(
-        `except names ${shown}, which is not an item in this backup: each except key is one item's exact <type>:<id>, as the plan lists it. A kind or a pattern leaves nothing out.`,
+        `except names ${shown}, which is not an item in this backup: each except key is one item's exact \`<type>:<id>\`, as the plan lists it. A kind or a pattern leaves nothing out.`,
         "invalid_choice",
       );
     }

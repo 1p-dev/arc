@@ -31,7 +31,13 @@ function boundedInput(text: string): string {
   return `${text.slice(0, half)}\n${text.slice(-half)}`;
 }
 
+// A session key (`agent:<id>:<kind>:<uuid>`, `agent:<id>:subagent:a2a-<uuid>`) is an address, not a credential.
+const SESSION_KEY = /^agent:[A-Za-z0-9._-]+(?::[A-Za-z0-9._-]+){1,4}$/u;
+
 function looksLikeOpaqueToken(candidate: string): boolean {
+  if (SESSION_KEY.test(candidate)) {
+    return false;
+  }
   if (/^[a-z][a-z0-9+.-]*:\/\//iu.test(candidate) || /^www\./iu.test(candidate)) {
     return false;
   }
