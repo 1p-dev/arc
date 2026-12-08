@@ -1040,8 +1040,13 @@ export const voiceHandlers: GatewayRequestHandlers = {
     const agentId = (params?.agentId ?? params?.agent_id ?? "main") as string;
     const config = getAgentVoiceConfig(agentId, stateDir) || {};
     // What this connection's turn may use (T-1207).
-    // An in-process call (the `models` tool's `voice` read) names its calling session; only an owner connection may.
-    const pageTurn = resolveCallerTurnUseContext({ client, callerSessionKey: params?.callerSessionKey, agentId });
+    // An in-process call (the `models` tool's `voice` read) names its calling session and live run; only an owner connection may.
+    const pageTurn = resolveCallerTurnUseContext({
+      client,
+      callerSessionKey: params?.callerSessionKey,
+      callerRunId: params?.callerRunId,
+      agentId,
+    });
     // The Voice pages ask (`checkPlan`) whether the account's plan lets this
     // voice speak; nothing else pays for the two provider reads.
     const voicePlan = params?.checkPlan === true ? await readAgentVoicePlan(config, pageTurn) : undefined;

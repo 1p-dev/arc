@@ -344,7 +344,17 @@ const WIDENERS: Record<string, string> = {
   "src/gateway/protocol-proxy-openai.ts":
     "proxyRequestTurnUseContext: a request on Arc's endpoint, by its key's own seat session or owner switch",
   "src/gateway/server-methods/voice-dictation.ts":
-    "proxyRequestTurnUseContext: a harness key's voice RPC, by the server-resolved key's seat session (resolveHarnessCaller); sessionTurnUseContext: an in-process call's calling session, named only by an owner connection",
+    "proxyRequestTurnUseContext: a harness key's voice RPC, by the server-resolved key's seat session (resolveHarnessCaller); resolveCallerTurnUseContext: an in-process call's held run (isHeldRunOfSession + readHeldRunTurnUseContext) or sessionTurnUseContext, named only by an owner connection; resolveDictationTurnUseContext: a gateway connection's owner authority and chat",
+  "src/gateway/server-methods/voice.ts":
+    "resolveCallerTurnUseContext (voice.config.get, live run or session named only by an owner connection) and resolveDictationTurnUseContext (voice RPCs, by the connection's owner authority and chat)",
+  "src/gateway/server-methods/agent.ts":
+    "resolveDictationTurnUseContext: inbound recording transcription, by the connection's owner authority and chat",
+  "src/gateway/server-methods/chat.ts":
+    "resolveDictationTurnUseContext: inbound recording transcription on chat.send, by the connection's owner authority and chat",
+  "src/gateway/server-methods/talk.ts":
+    "resolveDictationTurnUseContext: Talk speech synthesis, by the connection's owner authority",
+  "src/gateway/server-methods/tts.ts":
+    "resolveDictationTurnUseContext: TTS status, conversion and provider listing, by the connection's owner authority",
   "src/agents/pi-embedded-runner/compact.ts":
     "runInTurnUseScope inside its lane task: the compaction's turn (its caller's, its held run's, else the caller's scope)",
   "src/gateway/server-methods/chat-compact.ts":
@@ -366,6 +376,10 @@ const WIDENER_NAMES = [
   "sessionTurnUseContext",
   "proxyRequestTurnUseContext",
   "unheldKeyTurnContext",
+  // Voice RPC turn readers exported from a listed widener file (T-1207, osc-review P3): a new file calling either can
+  // read an inside turn, so both are named and seeded rather than hidden behind voice-dictation.ts in stopFiles.
+  "resolveCallerTurnUseContext",
+  "resolveDictationTurnUseContext",
 ] as const;
 
 /** Doors an extension may never reach: a key with no switch, or a named account's for no turn. */
@@ -453,6 +467,8 @@ const WIDENER_SEEDS: readonly DoorSeed[] = [
   { file: "src/gateway/harness-pool/key-turn-context.ts", name: "sessionTurnUseContext" },
   { file: "src/gateway/harness-pool/key-turn-context.ts", name: "proxyRequestTurnUseContext" },
   { file: "src/gateway/harness-pool/key-turn-context.ts", name: "unheldKeyTurnContext" },
+  { file: "src/gateway/server-methods/voice-dictation.ts", name: "resolveCallerTurnUseContext" },
+  { file: "src/gateway/server-methods/voice-dictation.ts", name: "resolveDictationTurnUseContext" },
   { file: "src/agents/auth-profiles/oauth.ts", name: "resolveApiKeyForProfile" },
   { file: "src/agents/providers/provider-access.ts", name: "resolveAccountConnection" },
   { file: "src/agents/providers/discovery-cache.ts", name: "resolveStoredProviderApiKey" },
@@ -770,6 +786,28 @@ describe("the widener scan", () => {
       stopFiles: new Set(Object.keys(WIDENERS)),
     });
     expect(walk.callers.has(plant)).toBe(true);
+  });
+
+  // osc-review's P3 (#1084): voice-dictation.ts is in WIDENERS (stopFiles), so its exported voice turn readers must be
+  // in WIDENER_NAMES and WIDENER_SEEDS or a new caller slips past the walk.
+  it("on the real tree: a new file calling resolveCallerTurnUseContext or resolveDictationTurnUseContext is an unnamed widener", () => {
+    for (const [plant, helper] of [
+      ["src/gateway/zz-plant-caller-turn.ts", "resolveCallerTurnUseContext"],
+      ["src/gateway/zz-plant-dictation-turn.ts", "resolveDictationTurnUseContext"],
+    ] as const) {
+      const source = `import { ${helper} } from "./server-methods/voice-dictation.js";\nexport const go = (client: never) => ${helper}({ client });\n`;
+      expect(widenersIn(plant, source)).toContain(helper);
+      expect(plant in WIDENERS).toBe(false);
+      const files = new Map(TREE);
+      files.set(plant, source);
+      const walk = walkDoorCallers({
+        files,
+        seeds: WIDENER_SEEDS,
+        stopAtTurn: false,
+        stopFiles: new Set(Object.keys(WIDENERS)),
+      });
+      expect(walk.callers.has(plant)).toBe(true);
+    }
   });
 
   it("catches an extension that passes an inside context by hand, outside any run", () => {
