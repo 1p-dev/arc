@@ -35,6 +35,7 @@ import { getInlineUserTurnRejection } from "./inline-user-turn-limit.js";
 import { authorizeLocalRuntimeGatewayCapabilityMethod } from "./local-runtime-capability.js";
 import { projectScopeOf } from "./method-project-scope.js";
 import { ADMIN_SCOPE, authorizeOperatorScopesForMethod } from "./method-scopes.js";
+import { platformCallerParamsRefusal } from "./platform-caller.js";
 import { ErrorCodes, errorShape } from "./protocol/index.js";
 import { isRoleAuthorizedForMethod, parseGatewayRole } from "./role-policy.js";
 import { createRouterPanelRpcHandlers } from "./router-panel/rpc.js";
@@ -368,6 +369,17 @@ export async function handleGatewayRequest(
   opts: GatewayRequestOptions & { extraHandlers?: GatewayRequestHandlers },
 ): Promise<void> {
   const { respond: respondRaw, client, isWebchatConnect, context } = opts;
+  // Software authenticated with an exchanged platform token (`gateway/platform-caller.ts`): re-check every
+  // method frame at its tier, refusing Manage (admin, approvals, pairing) and unclassified methods before the
+  // registered checker is ever called.
+  const platformCaller = client?.internal?.platformCaller;
+  if (platformCaller) {
+    const callerCheck = await platformCaller.checkMethod(opts.req.method);
+    if (!callerCheck.ok) {
+      respondRaw(false, undefined, callerCheck.error);
+      return;
+    }
+  }
   const authError = authorizeGatewayMethod(opts.req.method, client);
   if (authError) {
     respondRaw(false, undefined, authError);
@@ -378,6 +390,13 @@ export async function handleGatewayRequest(
   const appRefusal = appParamsRefusal(opts.req.method, opts.req.params, client);
   if (appRefusal) {
     respondRaw(false, appRefusal.payload, appRefusal.error);
+    return;
+  }
+  // Parameter gate for software platform callers (`gateway/platform-caller.ts`): applies APP_STAMPED_PARAMS and
+  // APP_REFUSED_PARAMS, refuses non-user chat.appendMessage roles, and refuses outbound delivery/target params.
+  const platformCallerParamRefusal = platformCallerParamsRefusal(opts.req.method, opts.req.params, client);
+  if (platformCallerParamRefusal) {
+    respondRaw(false, platformCallerParamRefusal.payload, platformCallerParamRefusal.error);
     return;
   }
   // Project scope: an app reaches its own project only, and a read that would cover every project is pinned to it,

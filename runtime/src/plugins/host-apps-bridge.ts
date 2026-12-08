@@ -213,6 +213,74 @@ export type HostAppSecretDeleteResult =
   | { ok: true; removed: boolean }
   | HostAppOperatorRefusal<HostAppOperatorCommonCode | "vault_unavailable" | "not_owner" | "in_use">;
 
+/**
+ * The only access tiers that ever reach a registered platform caller checker:
+ * `"read"` (`operator.read` -> `view`) and `"write"` (`operator.write` -> `login`).
+ * Admin, approvals, pairing, and unclassified methods/routes are refused by the
+ * gateway (`manage-is-a-persons`) before the checker is called.
+ */
+export type PlatformCallerTier = "read" | "write";
+
+/** Input passed to the registered platform caller checker on each HTTP call, WS connect, or WS method frame. */
+export type PlatformCallerCheckInput =
+  | {
+      /** Raw bearer token from the HTTP Authorization header. Never log or echo. */
+      token: string;
+      transport: "http";
+      /** Normalized HTTP route identifier, e.g. `"GET /v1/models"` or `"POST /v1/chat/completions"`. */
+      route: string;
+      tier: PlatformCallerTier;
+    }
+  | {
+      /** Raw platform token from the WebSocket connect frame. Never log or echo. */
+      token: string;
+      transport: "ws";
+      /** `"connect"` during the WebSocket handshake, or the RPC method name (e.g. `"chat.history"`). */
+      method: string;
+      tier: PlatformCallerTier;
+    };
+
+/** Refusal codes a platform caller checker may return on `{ outcome: "refuse" }`. */
+export type PlatformCallerRefusalCode =
+  | "invalid_token"
+  | "manage-is-a-persons"
+  | "no-access"
+  | "view-only"
+  | "check-failed";
+
+/** Answer returned by the registered platform caller checker for one call. */
+export type PlatformCallerCheckResult =
+  | {
+      outcome: "allow";
+      /** Verified software actor subject (`act.sub` / `credential.rightsSubject`, e.g. `product:fold` or `instance:<id>`). */
+      actor: string;
+      /** Token expiry in epoch milliseconds (`exp * 1000`), used to close WS connections on expiry. */
+      expiresAtMs: number;
+    }
+  | {
+      outcome: "refuse";
+      code: PlatformCallerRefusalCode;
+      message: string;
+    }
+  | {
+      outcome: "unavailable";
+      /** Retry delay in milliseconds; rounded up to whole seconds (>= 1) for HTTP `Retry-After`. */
+      retryAfterMs: number;
+      /** Optional caller-facing message; defaults to a standard retry message when omitted. */
+      message?: string;
+    };
+
+/** Checker registered by the hosting operator extension to verify and authorize software platform tokens. */
+export type PlatformCallerChecker = {
+  check: (input: PlatformCallerCheckInput) => Promise<PlatformCallerCheckResult>;
+};
+
+export type PlatformCallerCheckerRegisterCode = HostAppOperatorCommonCode | "already_registered";
+
+export type PlatformCallerCheckerRegisterResult =
+  | { ok: true; unregister: () => void }
+  | HostAppOperatorRefusal<PlatformCallerCheckerRegisterCode>;
+
 /** The gateway's side of the operator-only calls. `caller` is the extension's own `api`, checked at call time. */
 export type HostAppsOperatorBridge = {
   ensureHostApp: (caller: unknown, spec: HostAppEnsureSpec) => Promise<HostAppEnsureResult>;
@@ -224,6 +292,10 @@ export type HostAppsOperatorBridge = {
     params: HostAppSecretGenerateParams,
   ) => Promise<HostAppSecretGenerateResult>;
   deleteOperatorSecret: (caller: unknown, ref: HostAppVaultRef | string) => Promise<HostAppSecretDeleteResult>;
+  registerPlatformCallerChecker: (
+    caller: unknown,
+    checker: PlatformCallerChecker,
+  ) => PlatformCallerCheckerRegisterResult;
 };
 
 const OPERATOR_BRIDGE_KEY = Symbol.for("player-one.plugins.host-apps-operator-bridge");

@@ -29,6 +29,7 @@ import {
 import { formatDiscordReactionEmoji, formatDiscordUserTag } from "./format.js";
 import { resolveDiscordChannelInfo } from "./message-utils.js";
 import { setPresence } from "./presence-cache.js";
+import { resolveDiscordSystemEventOrigin } from "./system-event-origin.js";
 import { isThreadArchived } from "./thread-bindings.discord-api.js";
 import { closeDiscordThreadSessions } from "./thread-session-close.js";
 import { normalizeDiscordListenerTimeoutMs, runDiscordTaskWithTimeout } from "./timeouts.js";
@@ -515,6 +516,13 @@ async function handleDiscordReactionEvent(
       enqueueSystemEvent(text, {
         sessionKey: route.sessionKey,
         contextKey,
+        origin: resolveDiscordSystemEventOrigin({
+          cfg: params.cfg,
+          accountId: params.accountId,
+          isDirectMessage,
+          senderId: user.id,
+          sessionKey: route.sessionKey,
+        }),
       });
     };
     const shouldNotifyReaction = (options: {

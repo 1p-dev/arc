@@ -111,6 +111,7 @@ import {
   getInlineUserTurnRejection,
 } from "../inline-user-turn-limit.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
+import { platformCallerSenderFields } from "../platform-caller.js";
 import {
   GATEWAY_CLIENT_CAPS,
   GATEWAY_CLIENT_MODES,
@@ -1499,11 +1500,13 @@ export const chatHandlers: GatewayRequestHandlers = {
     // before anything below reads the entry, so it runs on its harness like any
     // harness chat. Only a send with no declared provenance, on an operator-
     // authenticated connection that is not the runtime's own, is a person's own.
+    const platformSender = platformCallerSenderFields(client);
     const operatorDashboardConnection =
       client?.internal === undefined &&
       connectionCarriesOwnerAuthority({
         scopes: client?.connect?.scopes,
         ...appSenderFields(client).ownerConnection,
+        ...platformSender.ownerConnection,
       });
     const harnessChat = await openHarnessAgentChat({
       cfg: authorityCfg,
@@ -1594,7 +1597,8 @@ export const chatHandlers: GatewayRequestHandlers = {
         // rule as the local turn below, so the person's row is acknowledged
         // here the way it is there.
         ...(isChatUiClient(client?.connect?.client) ? { clientMessageId: p.idempotencyKey } : {}),
-        provenance: appSenderFields(client).turnProvenance ??
+        provenance: platformSender.turnProvenance ??
+          appSenderFields(client).turnProvenance ??
           normalizeInputProvenance(p.systemInputProvenance) ?? {
             kind: "external_user",
             sourceChannel: "webchat",
@@ -1784,8 +1788,9 @@ export const chatHandlers: GatewayRequestHandlers = {
     // does, and only the declaration suppresses the session's owner-authority
     // stamp (planning/oc-cron-owner-only-flip.md, mechanism B).
     const declaredInputProvenance = normalizeInputProvenance(p.systemInputProvenance);
-    // An Arc app's turn is outside, by its connection's server-side mark (`apps/permissions/sender.ts`).
+    // An Arc app's or software caller's turn is outside, by its connection's server-side mark.
     const inputProvenance =
+      platformSender.turnProvenance ??
       appSenderFields(client).turnProvenance ??
       declaredInputProvenance ??
       ({
@@ -2094,7 +2099,11 @@ export const chatHandlers: GatewayRequestHandlers = {
       const turnOwnerAuthority = resolveSessionOwnerAuthority({
         sessionOwnerAuthority: sessionOwnerAuthorityStamp,
         senderIsExternalUser,
-        connection: { scopes: client?.connect?.scopes, ...appSender.ownerConnection },
+        connection: {
+          scopes: client?.connect?.scopes,
+          ...appSender.ownerConnection,
+          ...platformSender.ownerConnection,
+        },
         // A peer on another instance is never the owner. This ingress cannot
         // carry one today -- a hosted chat is refused above -- but the rule
         // belongs to the resolver, not to whichever door happens to be shut.
@@ -2160,7 +2169,11 @@ export const chatHandlers: GatewayRequestHandlers = {
         // A card press carries the operator's answer, never a command or an
         // inline directive: a `/model x` typed into a field is words.
         // Nor non-external_user turns or non-owner Arc apps (`appSender.messageContext` below).
-        CommandAuthorized: !uiPress && inputProvenanceAllowsCommands(inputProvenance) && appSender.textMayCommand,
+        CommandAuthorized:
+          !uiPress &&
+          inputProvenanceAllowsCommands(inputProvenance) &&
+          appSender.textMayCommand &&
+          platformSender.textMayCommand,
         MessageSid: clientRunId,
         ClientMessageId: clientMessageId,
         // The press, as the user entry records it (`__playerOne.uiResponse`).
@@ -2182,10 +2195,11 @@ export const chatHandlers: GatewayRequestHandlers = {
         ...(!uiPress && turnOwnerAuthority.source === "connection" && p.extraSystemPrompt?.trim()
           ? { RequestSystemPrompt: p.extraSystemPrompt.trim() }
           : {}),
-        // Last, so it overrides: an Arc app's message never inherits the stamp, is never a command, and carries
-        // `SenderIsApp`, because the reply pipeline's command check resolves owner authority again from these fields
-        // and the runner never steers it into a running turn (`apps/permissions/`, `appSenderFields`).
+        // Last, so it overrides: an Arc app's or software caller's message never inherits the stamp, is never a
+        // command, and carries `SenderIsApp` / `SenderIsSoftware`, because the reply pipeline's command check
+        // resolves owner authority again from these fields and the runner never steers it into a running turn.
         ...appSender.messageContext,
+        ...platformSender.messageContext,
       };
 
       const agentId = resolveSessionAgentId({

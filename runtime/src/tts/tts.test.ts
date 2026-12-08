@@ -451,8 +451,11 @@ describe("tts", () => {
     // The summary model is the router's default (no model is written in code),
     // so each case routes one; the fresh module graph gets a fresh store.
     const routed = realCatalogue.recommended("openai");
+    // The routed model's provider is connected through an auth profile: the router
+    // keeps only connected providers' rows, and a curated id has no config row that counts.
     const baseCfg: PlayerOneConfig = {
       messages: { tts: {} },
+      auth: { profiles: { [`${routed.provider}:default`]: { provider: routed.provider, mode: "api_key" } } },
     };
     let seedRoute: (models: string[]) => void;
 

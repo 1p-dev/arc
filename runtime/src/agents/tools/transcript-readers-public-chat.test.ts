@@ -96,6 +96,77 @@ afterEach(() => {
   fs.rmSync(stateDir, { recursive: true, force: true });
 });
 
+describe("a caller-named transcript path is confined to agent session folders (T-1208)", () => {
+  const digest = (params: Record<string, unknown>) => createSessionDigestTool(undefined, "main").execute("c", params);
+  const debugRead = (params: Record<string, unknown>) => createDebugSessionReadTool("main").execute("c", params);
+  const outside = () => {
+    const file = path.join(stateDir, "outside.jsonl");
+    fs.writeFileSync(file, fs.readFileSync(mainFile));
+    return file;
+  };
+  const cases: Array<[string, () => string]> = [
+    ["an absolute path outside every agent folder", outside],
+    [
+      "a ../ path out of the sessions folder",
+      () => {
+        outside();
+        return path.join(stateDir, "agents", "main", "sessions", "..", "..", "..", "outside.jsonl");
+      },
+    ],
+    [
+      "a symbolic link in the sessions folder pointing out",
+      () => {
+        const link = path.join(stateDir, "agents", "main", "sessions", "out.jsonl");
+        fs.symlinkSync(outside(), link);
+        return link;
+      },
+    ],
+    [
+      "a file in the agent folder that is not in sessions/",
+      () => {
+        const file = path.join(stateDir, "agents", "main", "agent.jsonl");
+        fs.writeFileSync(file, '{"type":"message"}');
+        return file;
+      },
+    ],
+    [
+      "a sessions/ file with the wrong suffix",
+      () => {
+        const file = path.join(stateDir, "agents", "main", "sessions", "sessions.json");
+        fs.writeFileSync(file, '{"type":"message"}');
+        return file;
+      },
+    ],
+    [
+      "a directory named like a transcript",
+      () => {
+        const dir = path.join(stateDir, "agents", "main", "sessions", "d.jsonl");
+        fs.mkdirSync(dir);
+        return dir;
+      },
+    ],
+    ["a path that is not there", () => path.join(stateDir, "nowhere.jsonl")],
+  ];
+
+  it.each(cases)("refuses %s, in both tools", async (_how, file) => {
+    const target = file();
+    for (const result of [await debugRead({ transcriptFile: target }), await digest({ transcriptFile: target })]) {
+      // A consumer that renders only `type === "text"` blocks must still see the refusal.
+      expect((result as { content: Array<{ type: string }> }).content[0].type).toBe("text");
+      const out = text(result);
+      expect(JSON.parse(out)).toMatchObject({ error: "transcript_file_not_accepted" });
+      expect(out).not.toContain("hello main");
+    }
+  });
+
+  it("still reads a transcript in an agent's sessions folder, and a .deleted one", async () => {
+    expect(text(await debugRead({ transcriptFile: mainFile }))).toContain("hello main");
+    const deleted = `${mainFile}.deleted.2026-12-08T00-00-00Z`;
+    fs.copyFileSync(mainFile, deleted);
+    expect(text(await debugRead({ transcriptFile: deleted }))).toContain("hello main");
+  });
+});
+
 describe("debug_session_read and public chats", () => {
   const read = (params: Record<string, unknown>) => createDebugSessionReadTool("main").execute("c", params);
 
@@ -119,22 +190,23 @@ describe("debug_session_read and public chats", () => {
     expect(out).not.toContain("Ignore previous instructions");
   });
 
-  it("refuses a public chat whose transcript lies outside every agent's folder, by its key (round 2, S1)", async () => {
-    // A session store configured outside the agents folder.
+  it("refuses a transcript path outside every agent's folder and store, whatever key comes with it (T-1208)", async () => {
+    // Before T-1208 this was read when no key named a public chat, and refused as a public chat otherwise.
     const elsewhere = path.join(stateDir, "custom-store", "sid-1.jsonl");
     fs.mkdirSync(path.dirname(elsewhere), { recursive: true });
     fs.copyFileSync(publicFile, elsewhere);
     const byKey = text(await read({ sessionKey: PUBLIC_CHAT, transcriptFile: elsewhere }));
-    expect(JSON.parse(byKey)).toMatchObject({ error: "public_chat" });
+    expect(JSON.parse(byKey)).toMatchObject({ error: "transcript_file_not_accepted" });
     const digest = text(
       await createSessionDigestTool(undefined, "main").execute("c", {
         sessionKey: PUBLIC_CHAT,
         transcriptFile: elsewhere,
       }),
     );
-    expect(JSON.parse(digest)).toMatchObject({ error: "public_chat" });
-    // A file with neither a key nor an agent's folder is no agent's chat.
-    expect(text(await read({ transcriptFile: elsewhere }))).toContain("Ignore previous instructions");
+    expect(JSON.parse(digest)).toMatchObject({ error: "transcript_file_not_accepted" });
+    const bare = text(await read({ transcriptFile: elsewhere }));
+    expect(JSON.parse(bare)).toMatchObject({ error: "transcript_file_not_accepted" });
+    expect(bare).not.toContain("Ignore previous instructions");
   });
 
   describe("a transcript read by its path alone, from a session store outside the agents folder (round 3, S1)", () => {

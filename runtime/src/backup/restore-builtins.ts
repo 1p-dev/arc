@@ -40,16 +40,28 @@ export function replacedBuiltIns(written?: ReadonlySet<string>): ReplacedBuiltIn
     }
   }
   const rows = getOrchestrationDb()
-    .prepare("SELECT id, slug, name, agentId, kind FROM workspaces ORDER BY createdAt ASC, id ASC")
+    .prepare(
+      "SELECT id, slug, name, description, isManual, agentId, kind FROM workspaces ORDER BY createdAt ASC, id ASC",
+    )
     .all() as Array<{
     id: string;
     slug: string | null;
     name: string | null;
+    description: string | null;
+    isManual: number | null;
     agentId: string | null;
     kind: string | null;
   }>;
   for (const row of rows) {
-    const key = listed("workspace", row.id) ? bootDefaultKey("workspace", row.id, row) : null;
+    const key = listed("workspace", row.id)
+      ? bootDefaultKey("workspace", row.id, {
+          slug: row.slug,
+          agentId: row.agentId,
+          kind: row.kind,
+          description: row.description,
+          isManual: Boolean(row.isManual),
+        })
+      : null;
     if (key === null) {
       continue;
     }

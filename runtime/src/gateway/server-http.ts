@@ -237,6 +237,7 @@ async function canRevealReadinessDetails(params: {
     req: params.req,
     trustedProxies: params.trustedProxies,
     allowRealIpFallback: params.allowRealIpFallback,
+    allowPlatformCaller: false,
   });
   return authResult.ok;
 }

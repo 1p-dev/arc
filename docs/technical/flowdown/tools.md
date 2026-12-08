@@ -7,7 +7,7 @@ Setting a flow up is a conversation. The assistant drives the same tools and run
 ## Four surfaces, and which one is for what
 
 | Surface | Who calls it | Defined in |
-|---|---|---|
+| --- | --- | --- |
 | Agent tools (`flow_*`, `flowdown_*`, `list_flows`) | an agent in a session, subject to tool policy | `runtime/src/agents/tools/flowdown/` and `runtime/src/gateway/player-one-registrations/runtime/` |
 | Management methods (`flow.build`, `flow.runs.*`, `flow.providers.*`, `flow.events.*`, `flow.providerState.*`, `flowdown.*`) | the build chat, the compile job, the web UI and tests | `runtime/src/gateway/player-one-registrations/` and `runtime/src/flowdown/rpc.ts` |
 | Runtime verbs (`flow.runtime.*`, `webhook.*`) | a running artefact, through the SDK, the CLI or the method directly | `runtime/src/gateway/player-one-registrations/runtime/` and `runtime/src/gateway/player-one-registrations/webhooks/` |
@@ -24,7 +24,7 @@ Tools are registered in two places: `runtime/src/agents/tools/core-tools-install
 ### Running and inspecting a flow
 
 | Tool | What it does | Key parameters | Granted to |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `flow_describe` | Discover before calling. Returns `{flow: {name, description, longDescription, requirements, setup, triggers, entryPoint?, directCallable, howToInvoke}}`. Read `directCallable` first; when true, `entryPoint.inputSchema` is the input contract. A non-empty `setup` names steps to do before the first run. | `workspaceId`, `flowName` | main, coordinator, worker |
 | `flow_runs_start` | Start a compiled flow with typed input. Returns `{run: {id, flowName, status}}`. Refusal codes: `no_artifact` (nothing built and no explicit artefact), `artifact_unavailable` (the build's files are gone), `not_direct_callable` (the source has no `## Entry Point`), `use_flow_step` (an llm-stepped flow). A hand-written artefact skips the entry-point gate by passing `artifact`. | `workspaceId`, `flowName`, `input`, `artifact` (`{command, args, cwd}`), `agentId`, `backbone` | main, coordinator, worker |
 | `flow_runs_get` | One run's record: status, `terminalReason`, output and wait state. The id comes from `flow_runs_start`, `flow_runs_list` or `flow_build.acceptance.smokeRunId`, never a `flow_build_*` id. | `runId` | main, coordinator, worker |
@@ -41,7 +41,7 @@ An llm-stepped flow has a second way in that is switched off by default. Passing
 ### Building, patching and forking
 
 | Tool | What it does | Key parameters | Granted to |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `flow_build` | The acceptance gate. Runs every declared smoke case independently under the acceptance environment, writes a `flow_builds` row and registers the manifest's trigger subscriptions atomically. Returns `{build, acceptance, triggers}`. Omit `artifact` for an `agent`-shape flow: the build instantiates the shared backbone. | `workspaceId`, `flowName`, `flowPath` (absolute; a relative path breaks trigger registration), `artifact`, `smokeRuns`, `sourceText`, `triggerSubscriptions`, `bindings` | main, coordinator, worker, then narrowed by the admission gate below |
 | `flow_patch` | Change bindings values and re-accept the existing artefact without a recompile, recording the correction in the flow's `REVIEW.md`. Rejects any key not in the flow's bindings schema. Returns `{patched, build, acceptance}`. | `workspaceId`, `flowName`, `set`, `note`, `smokeTimeoutMs` | nobody |
 | `flow_instantiate` | Fork a built flow to a new name with binding overrides. The variant is a first-class flow with its own directory, build row and scenarios; the source is untouched. Returns `{flowName, flowPath, flowDir, build, acceptance, inheritedFiles, overridesApplied}`. | `workspaceId`, `sourceFlowName`, `newFlowName` (kebab-case), `bindings`, `note`, `smokeTimeoutMs` | nobody |
@@ -53,7 +53,7 @@ Three roles hold `flow_build`, and the admission gate inside it narrows that to 
 ### Authoring and pre-flight checks
 
 | Tool | What it does | Key parameters | Granted to |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `flowdown_lint` | Validate a `FLOW.md` and its sibling `REVIEW.md`. Pass 1 returns immediately; when it finds no structural errors, two independent semantic reviews run in parallel through hidden tool-less sessions and the stricter combined result returns. A `PENDING`, `INCOMPLETE` or skipped semantic pass is not a pass and cannot authorise compilation. | `path`, `workspaceId`, `flowsDir` | main, coordinator, worker |
 | `flowdown_check_capabilities` | Verify the tools, skills and channels a flow needs are available, from the `## Requires` section plus the needs implied by `RUN SKILL`, `ASK OPERATOR` and `RUN JOB`. Also validates the operator pre-flight marker, the completed semantic lint, the ingress contract and the current source hash. Only a result with `readyForJobDispatch=true` carries the permit `job_create` requires. | `path`, `workspaceId`, `available` | main, coordinator, worker |
 | `flowdown_check_readiness` | Non-mutating external readiness pre-flight in two phases. `prebuild` checks the ingress provider, account and adapter admission plus every declared outbound route; `activation` rechecks those and requires a compatible active or safely disabled ingress. `readyForActivation` means it is safe to enable; only `readyForLive` confirms attributable natural ingress, and trigger counters and test fires never satisfy it. Sends nothing, enables nothing, widens no policy. | `path`, `ingress` (both required), `workspaceId`, `phase`, `probe`, `requireRecentEvidence`, `evidenceSince` | main, coordinator, worker |
@@ -64,7 +64,7 @@ Three roles hold `flow_build`, and the admission gate inside it narrows that to 
 ### Triggers
 
 | Tool | What it does | Key parameters | Granted to |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `flow_triggers_list` | Enumerate registered trigger subscriptions. Call it first to find the id the other three need. | `workspaceId`, `flowName` | main |
 | `flow_triggers_set_state` | Pause (`disabled`) or resume (`active`) one trigger without deleting it. An external channel or webhook row also needs the report id and exact ingress contract from a ready `flowdown_check_readiness` at `phase=activation`. | `id`, `state`, `readinessReportId` | main |
 | `flow_triggers_unregister_flow` | Unregister every live trigger for a flow without deleting `FLOW.md` or build history. Idempotent: a repeat returns `removed: 0` and `alreadyUnregistered: true`. Not needed before a recompile, because an accepted build registers the current declarations again. | `flowName`, `workspaceId` | main |
@@ -77,7 +77,7 @@ There is no re-register tool. Re-registering from current source is what an acce
 Toolsets are the units an agent loads with `tools_load`, defined in `runtime/src/agents/tools/registry/toolsets.ts`.
 
 | Toolset | Tools |
-|---|---|
+| --- | --- |
 | `flow-runs` | `flow_runs_list`, `flow_runs_get`, `flow_runs_events`, `flow_runs_tree`, `flow_runs_start`, `flow_runs_clear`, `flow_describe`, `flow_step`, `flow_response` |
 | `flow-triggers` | `flow_triggers_list`, `flow_triggers_unregister_flow`, `flow_triggers_set_state`, `flow_triggers_fire` |
 | `flowdown-coordinator` | `contacts_manage`, `contact_lists_manage`, the six authoring tools, `flow_describe`, `flow_runs_get`, `flow_runs_events`, `flow_runs_tree`, `flow_runs_start`, `flow_triggers_list`, `list_flows` |
@@ -87,7 +87,7 @@ Toolsets are the units an agent loads with `tools_load`, defined in `runtime/src
 ## Management methods: builds
 
 | Method | What it does | Key parameters |
-|---|---|---|
+| --- | --- | --- |
 | `flow.build` | Registered, and always refuses with `flowdown_preflight_required`. Registering a compiled artefact goes through the `flow_build` tool from a verified compiler job, and there is no other door. | none |
 | `flow.builds.get` | One build row. Throws when the id is unknown. | `buildId` |
 | `flow.builds.list` | Build rows, each with `sourceDeclaresEntryPoint` derived from the `FLOW.md` on disk rather than from the row, so a build compiled before entry points existed is distinguishable from a trigger-only one. | `workspaceId`, `flowName`, `status` (`built` or `failed`), `artifactAvailable`, `limit`, `offset` |
@@ -96,8 +96,8 @@ Toolsets are the units an agent loads with `tools_load`, defined in `runtime/src
 ## Management methods: runs
 
 | Method | What it does | Key parameters |
-|---|---|---|
-| `flow.runs.start` | Start a run from the latest accepted build, a named build, or an explicit artefact spec. It derives the invocation reason by the same rule the `flow_runs_start` tool uses and refuses loudly rather than starting a run that would silently do nothing. Returns `{run, build}`. | `workspaceId`, `flowName`, `input`, `artifact`, `buildId`, `projectId`, `agentId`, `flowPath`, `parentRunId`, `callerStep`, `invocationReason`, `triggeredBy` |
+| --- | --- | --- |
+| `flow.runs.start` | Start a run from the latest accepted build or a named accepted build. An explicit artefact spec is the owner's own connection only (`artifact_requires_owner` for any other caller: an outside app, a non-owner key, software). It derives the invocation reason by the same rule the `flow_runs_start` tool uses and refuses loudly rather than starting a run that would silently do nothing. Returns `{run, build}`. | `workspaceId`, `flowName`, `input`, `artifact`, `buildId`, `projectId`, `agentId`, `flowPath`, `parentRunId`, `callerStep`, `invocationReason`, `triggeredBy` |
 | `flow.runs.stop` | Terminate a run. | `runId`, `reason` (default `stopped_by_request`) |
 | `flow.runs.get` | One run record. | `runId` |
 | `flow.runs.list` | Run rows, filterable and project-scoped. | `workspaceId`, `flowName`, `status`, `projectId`, `limit`, `offset` |
@@ -109,7 +109,7 @@ Toolsets are the units an agent loads with `tools_load`, defined in `runtime/src
 A provider here is a trigger provider, a configured connection to one outside event source, never an AI provider. The behaviour behind these methods is on [Triggers and providers](triggers.md).
 
 | Method | What it does | Key parameters |
-|---|---|---|
+| --- | --- | --- |
 | `flow.providers.list` | Every provider row, including channel adapters reconciled in as `channel-message` rows. Reconciles and rediscovers before answering. | `workspaceId`, `state` |
 | `flow.providers.get` | One provider row. | `providerId` |
 | `flow.providers.register` | Discover providers from workspace files and upsert their rows. | `workspaceId` |
@@ -124,7 +124,7 @@ A provider here is a trigger provider, a configured connection to one outside ev
 ## Management methods: events and provider state
 
 | Method | What it does | Key parameters |
-|---|---|---|
+| --- | --- | --- |
 | `flow.events.emit` | Push one event into the dispatcher. Provider-only: it validates the type against the manifest, strips anything key-shaped from the payload, applies the declared rate limit and records the event before matching it against active subscriptions. | `providerId`, `type`, `payload`, `dedupeKey`, `occurredAt`, `agentId` |
 | `flow.events.list` | List recorded provider events. | `providerId`, `workspaceId`, `limit`, `offset` |
 | `flow.providerState.get` / `.set` / `.delete` | Provider-scoped durable key and value store, the cursor a poller keeps between runs. | `providerId`, `key`, `value` |
@@ -134,7 +134,7 @@ A provider here is a trigger provider, a configured connection to one outside ev
 ## Management methods: triggers
 
 | Method | What it does | Key parameters |
-|---|---|---|
+| --- | --- | --- |
 | `flowdown.triggers.list` | Every registered subscription across every workspace. | none |
 | `flowdown.triggers.setState` | Pause or resume one subscription, through the same activation-readiness assertion the agent tool goes through. | `id`, `state`, `readinessReportId` |
 | `flowdown.triggers.testFire` | Fire one subscription immediately. For a channel trigger pass `message` as raw inbound; for cron and webhook rows pass `payload`. | `id`, `message`, `payload` |
@@ -154,7 +154,7 @@ Inside a run, a human approval is an ask. The artefact calls `rt.ask_human` and 
 ## Diagnostics
 
 | Method | What it does | Key parameters |
-|---|---|---|
+| --- | --- | --- |
 | `flow.runtime.doctor` | Runtime health for a caller: the CLI commands and runtime methods it knows about, the tool descriptors it exposes, and whether a named run exists. | `runId` |
 | `flow.runtime.capabilities` | The feature-availability snapshot. One entry today, `webhooks`, which reports unavailable with a reason when `PLAYER_ONE_PUBLIC_URL` is unset or when `hooks.enabled` is false (`runtime/src/flowdown/runtime/capabilities.ts`). | none |
 | `flow.conversation-locks.list` | Every held conversation lock. | none |
@@ -175,7 +175,7 @@ The bridge answers 404 for an unknown method, 403 for a method or agent the gran
 ### What the artefact is given
 
 | Variable | What it carries |
-|---|---|
+| --- | --- |
 | `PLAYER_ONE_RUN_ID`, `PLAYER_ONE_WORKSPACE_ID`, `PLAYER_ONE_FLOW_NAME`, `PLAYER_ONE_AGENT_ID` | run identity |
 | `PLAYER_ONE_INVOCATION_REASON` | `trigger` on the first spawn, `resume` on every later one |
 | `PLAYER_ONE_FLOW_INPUT_JSON` | the start envelope. Past a size threshold the runtime writes it to a file under the app data directory and sets `PLAYER_ONE_FLOW_INPUT_PATH` instead, which the SDK reads transparently |
@@ -192,7 +192,7 @@ The bridge answers 404 for an unknown method, 403 for a method or agent the gran
 The SDK is `flowdown/runtime/js/flowdown-runtime.mjs`, imported as the bare specifier `flowdown-runtime`. The build copies it into the flow's `node_modules/flowdown-runtime` rather than linking a shared one, so an accepted build keeps running against exactly the runtime it was smoke-tested with until the flow is recompiled. The SDK's own method names are camel case; the snake case names are aliases so a template reads the same in any language. Both forms work.
 
 | SDK | CLI | Runtime method | What it does |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `rt.askAgent` / `ask_agent` | `flowdown ask-agent` | `flow.runtime.askAgent` | Fire a model call. Returns `{correlationId}`. It has no idle timer and ends only at its hard deadline, five minutes by default. |
 | `rt.askHuman` / `ask_human` | `flowdown ask-human` | `flow.runtime.askHuman` | Ask a person. Returns `{correlationId}`. |
 | `rt.askFlow` / `ask_flow` | `flowdown ask-flow` | `flow.runtime.askFlow` | Run a child flow, resolving when it terminates. Returns `{correlationId}`. It has no idle timer and ends only at its hard deadline, 24 hours by default. |
@@ -222,12 +222,12 @@ The two webhook verbs are registered on the bridge but are not in the default ru
 
 The artefact never signals "suspended" with a code. The runtime infers the outcome from what is open when the process exits.
 
-| Exit code | Open waits | Result saved | Outcome |
-|---|---|---|---|
-| 0 | yes | either | suspended, and the dispatcher respawns it on a match |
-| 0 | no | yes | completed with a result |
-| 0 | no | no | completed with nothing to do |
-| non-zero | either | either | failed, and healing analysis may run |
+| Exit code | Open waits | Result saved | Outcome                                              |
+| --------- | ---------- | ------------ | ---------------------------------------------------- |
+| 0         | yes        | either       | suspended, and the dispatcher respawns it on a match |
+| 0         | no         | yes          | completed with a result                              |
+| 0         | no         | no           | completed with nothing to do                         |
+| non-zero  | either     | either       | failed, and healing analysis may run                 |
 
 Resume delivery is at least once, so an artefact must be idempotent about the events it sees. An ask can settle before its parent has registered the wait for it, since the wait can be registered only after the ask call returns. Since 0.3.275 (#891) that outcome is not dropped: the dispatcher keeps the first such event on the ask's row (`retainedEvent` in `pending_asks`, `runtime/src/flowdown/runtime/pending-asks.ts`), and `flow.runtime.awaitRegister` takes it when the wait is created and replays it to that wait once, recording `settledBeforeWait` on the run's trail. Nothing is held in memory between invocations: per-run state lives in `rt.state.*` and anything longer-lived under `FLOWDOWN_APP_DATA_DIR`.
 
@@ -238,7 +238,7 @@ Resume delivery is at least once, so an artefact must be idempotent about the ev
 `flowdown commands` prints the catalogue. Four commands need no runtime at all and are safe from any developer shell or an agent's `exec`.
 
 | Command | What it does |
-|---|---|
+| --- | --- |
 | `flowdown lint <FLOW.md>` | Pure static lint: parser, Pass 1 and formatting. No transport, no environment variables. |
 | `flowdown bindings check --requirements-file F --bindings-file F` | Validate a bindings file against `binding-requirements.json`. `--bindings-json` takes the object inline instead. |
 | `flowdown commands` | Print the local command catalogue. |
@@ -250,21 +250,21 @@ Two v3 commands remain for artefacts built before the v4 surface: `operator-noti
 
 The CLI has its own exit codes, separate from the artefact exit contract above.
 
-| Code | Meaning |
-|---|---|
-| 0 | success |
-| 2 | invalid CLI input, which is an artefact bug |
-| 3 | runtime failure |
-| 4 | agent call timed out |
-| 5 | the response failed schema validation |
-| 6 | a stop was requested |
+| Code | Meaning                                     |
+| ---- | ------------------------------------------- |
+| 0    | success                                     |
+| 2    | invalid CLI input, which is an artefact bug |
+| 3    | runtime failure                             |
+| 4    | agent call timed out                        |
+| 5    | the response failed schema validation       |
+| 6    | a stop was requested                        |
 
 ## Repository scripts
 
 Three scripts under `flowdown/` run the same libraries outside a running installation, for development. They are run with `npx tsx`, not installed.
 
 | Script | What it does |
-|---|---|
+| --- | --- |
 | `flowdown/lint.ts` | The linter as a standalone command over a file or a directory. `--structural-only` skips the semantic pass, `--json`, `--quiet` and `--fix` shape the output, `--flows-dir` sets where `RUN FLOW` references resolve, and `--gateway-url` points the semantic pass at a running installation. |
 | `flowdown/check-capabilities.ts` | Verify a flow's required tools, skills and channels against a supplied `--available` list. `--json` for machine output. |
 | `flowdown/dump-visual-graph.ts` | Print the visualiser's graph decomposition for a flow as text or `--json`. A development aid; the UI builds its own graph. |

@@ -45,6 +45,7 @@ import { appendTranscriptMessage, type TranscriptAppendableMessage } from "../..
 import { findIdempotentEntryInTranscriptTail } from "../../sessions/transcript-idempotency.js";
 import { previewTextWithoutForgedMarkers } from "../../ui-cards/compose.js";
 import { isChatUiClient } from "../../utils/message-channel.js";
+import { isPlatformCallerClient, platformCallerSenderFields } from "../platform-caller.js";
 import { A2A_HOSTED_OWNER_PROVENANCE, deliverA2aHostedOwnerSessionInput } from "../session-input-runtime.js";
 import { appendSystemEntryInSessionLane } from "../system-entry.js";
 import {
@@ -349,7 +350,8 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
         // The owner's block is what the hosted-chat guard in the `agent` method
         // admits the turn on, so it is written through its own door and never
         // by a caller's say-so.
-        const hostedOwner = isA2aHostedChat(sessionKey);
+        const isSoftwareCaller = isPlatformCallerClient(client);
+        const hostedOwner = !isSoftwareCaller && isA2aHostedChat(sessionKey);
         if (hostedOwner && a2aHostedCrossing(sessionKey) === "capture") {
           // THE DOOR IS SHUT WHERE THE ANSWER WOULD CROSS. A jailed agent's chat
           // still reaches the other side by the agent's reply, so its answer to
@@ -367,6 +369,7 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
             inlineTextBytes: Buffer.byteLength(inlineUserText ?? message, "utf8"),
             ...(hostedOwner ? { inputProvenance: A2A_HOSTED_OWNER_PROVENANCE } : {}),
             ...appSenderFields(client).queuedInput,
+            ...platformCallerSenderFields(client).queuedInput,
             ...(parsedSessionOverrides.value ? { sessionOverrides: parsedSessionOverrides.value } : {}),
             ...(forwardedAttachments ? { attachments: forwardedAttachments } : {}),
             ...(extraSystemPrompt ? { extraSystemPrompt } : {}),

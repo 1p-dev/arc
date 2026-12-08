@@ -893,6 +893,7 @@ describe("matrix monitor handler pairing account scope", () => {
     expect(enqueueSystemEvent).toHaveBeenCalledWith("Matrix reaction added: 👍 by sender on msg $msg1", {
       sessionKey: "agent:ops:main",
       contextKey: "matrix:reaction:add:!room:example.org:$msg1:@user:example.org:👍",
+      origin: "contact",
     });
   });
 
@@ -952,6 +953,7 @@ describe("matrix monitor handler pairing account scope", () => {
     expect(enqueueSystemEvent).toHaveBeenCalledWith("Matrix reaction added: 🎯 by sender on msg $reply1", {
       sessionKey: "agent:bound:session-1",
       contextKey: "matrix:reaction:add:!room:example.org:$reply1:@user:example.org:🎯",
+      origin: "group",
     });
   });
 

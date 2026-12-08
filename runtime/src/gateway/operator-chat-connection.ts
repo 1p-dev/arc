@@ -17,7 +17,7 @@ export function isOperatorChatConnection(client: GatewayClient | null | undefine
   if (appAsOperator !== undefined) {
     return appAsOperator && client?.connect?.role === "operator";
   }
-  if (client?.internal?.apiKeyCaller || client?.internal?.localRuntimeCapability) {
+  if (client?.internal?.apiKeyCaller || client?.internal?.localRuntimeCapability || client?.internal?.platformCaller) {
     return false;
   }
   return client?.connect?.role === "operator" && isChatUiClient(client.connect.client);

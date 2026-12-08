@@ -132,6 +132,7 @@ export function createBackupApi(gw: RequestClient) {
     countCandidates: (req: ExportCountsRequest) => call<ExportCountsResponse>(gw, "backup.export.counts", req),
     deleteExport: (exportId: string) => call<unknown>(gw, "backup.export.delete", { exportId }),
     rerunExport: (exportId: string) => call<{ exportId: string }>(gw, "backup.export.rerun", { exportId }),
+    revealBackupCode: (itemId: string) => call<{ value: string }>(gw, "backup.export.revealCode", { itemId }),
 
     // Import ---------------------------------------------------------------
     createImport: (req: ImportCreateRequest = {}) => call<ImportCreateResponse>(gw, "backup.import.create", req),
