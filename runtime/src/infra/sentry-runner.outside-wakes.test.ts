@@ -235,9 +235,11 @@ describe("sentry-runner outside-events isolation", () => {
       provider: capturedCtx?.Provider,
       inputProvenance: capturedCtx?.InputProvenance,
     });
-    expect(dispatch.verdict.blocked).toBe(true);
-    expect(dispatch.verdict.details?.code).toBe(OUTSIDE_TURN_ERROR_CODE);
-    expect(dispatch.verdict.details?.error).toBe(OUTSIDE_TURN_REFUSAL_MESSAGE);
+    expect(dispatch.verdict).toEqual({
+      blocked: true,
+      code: OUTSIDE_TURN_ERROR_CODE,
+      reason: OUTSIDE_TURN_REFUSAL_MESSAGE,
+    });
   });
 
   it("keeps the operator's own exec completion inside with owner tools even when a software wake is pending", async () => {
@@ -330,8 +332,11 @@ describe("sentry-runner outside-events isolation", () => {
       inputProvenance: capturedCtx?.InputProvenance,
     });
     expect(dispatch.origin.origin).toBe("api");
-    expect(dispatch.verdict.blocked).toBe(true);
-    expect(dispatch.verdict.details?.code).toBe(OUTSIDE_TURN_ERROR_CODE);
+    expect(dispatch.verdict).toEqual({
+      blocked: true,
+      code: OUTSIDE_TURN_ERROR_CODE,
+      reason: OUTSIDE_TURN_REFUSAL_MESSAGE,
+    });
   });
 
   it("drains a rate-limited next-sentry outside wake on interval even when SENTRY.md is missing", async () => {

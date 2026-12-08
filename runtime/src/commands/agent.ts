@@ -2654,7 +2654,7 @@ async function agentCommandInternalAdmitted(
     // none. Turns typed in the web chat come through here, and until now
     // they never drained the queue: the model did not hear of the change and
     // the chat drew no line for it.
-    const turnOriginClass = resolveSystemEventOriginClass(opts.inputProvenance?.origin ?? opts.messageOrigin);
+    const turnOriginClass = resolveSystemEventOriginClass(opts.inputProvenance?.origin);
     const systemEventsEntry = sessionKey
       ? await drainSystemEventsEntry({
           cfg,

@@ -23,7 +23,7 @@ import { runBeforeToolCallHook } from "./pi-tools.before-tool-call.js";
 import { systemInputProvenance } from "./session-input/system-input-provenance.js";
 import type { SessionSystemInput } from "./session-input/types.js";
 import { withSessionPassOnMark } from "./tools/policy/inside-session.js";
-import { OUTSIDE_TURN_ERROR_CODE } from "./tools/policy/outside-turn-gate.js";
+import { OUTSIDE_TURN_ERROR_CODE, OUTSIDE_TURN_REFUSAL_MESSAGE } from "./tools/policy/outside-turn-gate.js";
 import { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest } from "./turn-origin.js";
 const deliverSystemSessionInputMock = vi.fn(async (_params: unknown) => ({
   deliveryId: "delivery-1",
@@ -347,8 +347,11 @@ describe("registerExecCompletionCallback", () => {
           },
         });
         expect(opVerdict.blocked).toBe(false);
-        expect(apiVerdict.blocked).toBe(true);
-        expect(apiVerdict.details?.code).toBe(OUTSIDE_TURN_ERROR_CODE);
+        expect(apiVerdict).toEqual({
+          blocked: true,
+          code: OUTSIDE_TURN_ERROR_CODE,
+          reason: OUTSIDE_TURN_REFUSAL_MESSAGE,
+        });
       } finally {
         releaseOpCompletion();
         releaseApiCompletion();
