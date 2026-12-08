@@ -14,6 +14,7 @@ import { resetLogger, setLoggerOverride } from "../../logging/logger.js";
 import { resetModelPicksForTests } from "../model-picks.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
 import { diagnoseRoutingTable, hasRoutingDiagnosticErrors } from "./diagnostics.js";
+import { writeAccountPool } from "./pools-store.js";
 import { _routerInternals, collectRoutedModelKeys, flushRouterCaches, resolveRoute } from "./router.js";
 import { setModelIgnored, setRoutingDbPathForTests, setSessionRoute, writeRoutingTable } from "./store.js";
 
@@ -107,6 +108,36 @@ describe("the need tier", () => {
     // l7-small has no effort control and power 3: under fast's floor.
     expect(chainOf(fast)).toEqual([`${API}/l7-mini`, `${API}/l7-flagship`]);
     expect(chainOf(fast).some((ref) => !ref.startsWith(`${API}/`))).toBe(false);
+  });
+
+  it("says a job's account is not connected, with others connected and with none (one path, every pool)", () => {
+    for (const connected of [[API], []]) {
+      setup();
+      if (connected.length > 0) {
+        connect(...connected);
+      }
+      const route = resolveRoute({ cfg: {}, context: { need: "cheap", account: { provider: PLAN } } });
+      expect(route.primary, String(connected)).toBeUndefined();
+      expect(route.refused?.reason, String(connected)).toBe(`${PLAN} is not connected`);
+      expect(route.refused?.provider, String(connected)).toBe(PLAN);
+    }
+  });
+
+  it("says a connected account has no account in a named pool that leaves it out, not that it is not connected", () => {
+    connect(API, PLAN);
+    writeAccountPool({
+      id: "client-b",
+      name: "Client B",
+      isDefault: false,
+      accountOrder: [`${API}:work`],
+      strategy: { kind: "inherit" },
+    });
+    const route = resolveRoute({
+      cfg: {},
+      context: { need: "cheap", account: { provider: PLAN }, poolId: "client-b" },
+    });
+    expect(route.primary).toBeUndefined();
+    expect(route.refused?.reason).toBe(`${PLAN} has no account in Client B`);
   });
 
   it("carries the account's auth profile, so the job runs on the chat's own credential", () => {

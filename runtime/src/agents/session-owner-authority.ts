@@ -143,6 +143,12 @@ export type SessionOwnerAuthorityConnection = {
    * authority as the UI connection does. Set only from the connection's server-side mark (`appSenderFields`).
    */
   ownerApp?: boolean;
+  /**
+   * The connection is an external software caller authenticated through the platform-caller seam
+   * (`client.internal.platformCaller`, D-1126). Software is never the owner: not by the connection, not by
+   * `ownerTurnAuthorized`, and not by the session's stamp (`platformCallerSenderFields`).
+   */
+  fromSoftware?: boolean;
 };
 
 /**
@@ -150,7 +156,7 @@ export type SessionOwnerAuthorityConnection = {
  * deliberately absent: it is the scope every internal re-entry holds.
  */
 export function connectionCarriesOwnerAuthority(connection?: SessionOwnerAuthorityConnection): boolean {
-  if (!connection || connection.fromApp === true) {
+  if (!connection || connection.fromApp === true || connection.fromSoftware === true) {
     return false;
   }
   const scopes = Array.isArray(connection.scopes) ? connection.scopes : [];
@@ -214,8 +220,9 @@ export function resolveSessionOwnerAuthority(params: {
     }
     return { isOwner: false, source: "none" };
   }
-  // An app's turn, before the session's stamp can lend it the owner's authority.
-  if (params.connection?.fromApp === true) {
+  // An app's or software caller's turn, before `ownerTurnAuthorized`, connection scopes, or the session's stamp
+  // can lend it the owner's authority.
+  if (params.connection?.fromApp === true || params.connection?.fromSoftware === true) {
     return { isOwner: false, source: "none" };
   }
   // Before the connection arm, so this turn can never be the one that mints

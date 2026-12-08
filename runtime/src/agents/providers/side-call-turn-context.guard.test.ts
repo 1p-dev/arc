@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-import { type DoorSeed, walkDoorCallers } from "../../../test/helpers/door-callers.js";
+import { createDoorTreeIndex, type DoorSeed, walkDoorCallers } from "../../../test/helpers/door-callers.js";
 import { codeOf, RUNTIME_ROOT, sourceFilesIn } from "../../../test/helpers/source-tree.js";
 
 /**
@@ -33,9 +33,21 @@ const SEEDS: readonly DoorSeed[] = [
   // A named account's key with no switch at all (the router's own discovery needs it so): listed, never from an extension.
   { file: "src/agents/auth-profiles/oauth.ts", name: "resolveApiKeyForProfile", handsOn: false },
   // Keys taken for no turn, handed to whoever asks (discovery's readers, the proxy's listing): callers listed.
-  { file: "src/agents/providers/discovery-cache.ts", name: "resolveStoredProviderApiKey", handsOn: false },
-  { file: "src/agents/providers/discovery-cache.ts", name: "resolveProviderApiKeyFromAuthStore", handsOn: false },
-  { file: "src/gateway/protocol-proxy-inference.ts", name: "listProtocolProxyModels", handsOn: false },
+  {
+    file: "src/agents/providers/discovery-cache.ts",
+    name: "resolveStoredProviderApiKey",
+    handsOn: false,
+  },
+  {
+    file: "src/agents/providers/discovery-cache.ts",
+    name: "resolveProviderApiKeyFromAuthStore",
+    handsOn: false,
+  },
+  {
+    file: "src/gateway/protocol-proxy-inference.ts",
+    name: "listProtocolProxyModels",
+    handsOn: false,
+  },
 ];
 
 /**
@@ -74,7 +86,10 @@ const NO_KEY_TURN_SETTERS: Record<string, string> = {
 /** How a caller's turn reaches the door. */
 type Class = { kind: string; why: string };
 
-const DOOR: Class = { kind: "door", why: "a key door itself: it judges the turn (effectiveTurnUseContext)" };
+const DOOR: Class = {
+  kind: "door",
+  why: "a key door itself: it judges the turn (effectiveTurnUseContext)",
+};
 const EXPLICIT: Class = {
   kind: "explicit",
   why: "passes or enters the turn it reads (the run's own context, readHeldRunTurnUseContext, the request's or the message's turn, a call's CALLER_TURN_CONTEXT, a dictation connection's turn)",
@@ -272,6 +287,7 @@ const CALLERS: Record<string, Class> = {
   "src/image-generation/bundled-providers.ts": REGISTRY,
   "src/plugins/contracts/registry.ts": REGISTRY,
   "src/plugins/runtime/index.ts": REGISTRY,
+  "src/plugins/runtime/runtime-discord-ops.runtime.ts": REGISTRY,
   "src/plugins/runtime/runtime-telegram-ops.runtime.ts": REGISTRY,
 };
 
@@ -443,11 +459,31 @@ function buildsInsideLiteral(file: string, source: string): boolean {
   return found;
 }
 
+const WIDENER_NAME_PATTERNS: ReadonlyArray<readonly [string, RegExp]> = WIDENER_NAMES.map(
+  (name) => [name, new RegExp(`\\b${name}\\b`)] as const,
+);
+const ANY_WIDENER_NAME_RE = new RegExp(`\\b(?:${WIDENER_NAMES.join("|")})\\b`);
+const INSIDE_LITERAL_OUTSIDE_HINT_RE = /outside|\\u|\\x/;
+const INSIDE_LITERAL_CONTEXT_HINT_RE = /unattended|turnContext|useContext|runInTurnUseScope|\\u|\\x/;
+
+function mightBuildInsideLiteral(text: string): boolean {
+  return (
+    /\bfalse\b/.test(text) && INSIDE_LITERAL_OUTSIDE_HINT_RE.test(text) && INSIDE_LITERAL_CONTEXT_HINT_RE.test(text)
+  );
+}
+
 /** Every widener a source names, in code (comments are not code). */
 function widenersIn(file: string, source: string): string[] {
+  const mayHaveName = ANY_WIDENER_NAME_RE.test(source);
+  const mayBuildInside = mightBuildInsideLiteral(source);
+  if (!mayHaveName && !mayBuildInside) {
+    return [];
+  }
   const code = codeOf(source);
-  const named: string[] = WIDENER_NAMES.filter((name) => new RegExp(`\\b${name}\\b`).test(code));
-  if (buildsInsideLiteral(file, source)) {
+  const named: string[] = mayHaveName
+    ? WIDENER_NAME_PATTERNS.filter(([, pattern]) => pattern.test(code)).map(([name]) => name)
+    : [];
+  if (mayBuildInside && mightBuildInsideLiteral(code) && buildsInsideLiteral(file, source)) {
     named.push("an inside context literal");
   }
   return named;
@@ -495,16 +531,22 @@ const EXTENSION_WIDENERS: Record<string, string> = {
 };
 
 const TREE = readTree();
-const WALK = walkDoorCallers({ files: TREE, seeds: SEEDS });
+const TREE_INDEX = createDoorTreeIndex(TREE);
+const WALK = walkDoorCallers({ index: TREE_INDEX, seeds: SEEDS });
 // A named widener sets the turn from its own reader (or for no turn, for the operator's own listing): what calls it is
 // judged by that. An unnamed helper around one hands it on, so its callers are wideners too.
 /** The ways of setting a turn by a scope or a context (the keys with no switch have their own extension check). */
 const SCOPE_SEEDS = WIDENER_SEEDS.filter(
   (seed) => seed.file !== "src/agents/auth-profiles/oauth.ts" && !seed.file.startsWith("src/agents/providers/"),
 );
-const EXTENSION_WIDENER_WALK = walkDoorCallers({ files: TREE, seeds: SCOPE_SEEDS, stopAtTurn: false, maxDepth: 1 });
+const EXTENSION_WIDENER_WALK = walkDoorCallers({
+  index: TREE_INDEX,
+  seeds: SCOPE_SEEDS,
+  stopAtTurn: false,
+  maxDepth: 1,
+});
 const WIDENER_WALK = walkDoorCallers({
-  files: TREE,
+  index: TREE_INDEX,
   seeds: WIDENER_SEEDS,
   stopAtTurn: false,
   stopFiles: new Set(Object.keys(WIDENERS)),
@@ -643,6 +685,18 @@ describe("the walk finds a caller however it reaches a door", () => {
     expect(walk.callers.has("src/user.ts")).toBe(true);
   });
 
+  it("multiple re-export blocks from the same module in one barrel", () => {
+    const walk = plantedWalk({
+      "src/agents/providers/provider-access.ts":
+        "export const unrelated = 1;\nexport async function resolveProviderAccess() { return 1; }\n",
+      "src/barrel.ts":
+        'export { unrelated } from "./agents/providers/provider-access.js";\nexport { resolveProviderAccess } from "./agents/providers/provider-access.js";\n',
+      "src/user.ts":
+        'import { resolveProviderAccess } from "./barrel.js";\nexport const go = () => resolveProviderAccess();\n',
+    });
+    expect(walk.callers.has("src/user.ts")).toBe(true);
+  });
+
   it("a namespace import", () => {
     const walk = plantedWalk({
       "src/ns.ts":
@@ -717,12 +771,16 @@ describe("the walk finds a caller however it reaches a door", () => {
   });
 
   it("on the real tree: a new tool behind web search's helper is an unlisted caller", { timeout: 120_000 }, () => {
-    const files = new Map(TREE);
-    files.set(
-      "src/agents/tools/planted-search-tool.ts",
-      'import { resolveWebToolConnection } from "../../web-search/connection.js";\nexport const go = (p: never) => resolveWebToolConnection(p);\n',
-    );
-    const walk = walkDoorCallers({ files, seeds: SEEDS });
+    const walk = walkDoorCallers({
+      index: TREE_INDEX,
+      overlay: new Map([
+        [
+          "src/agents/tools/planted-search-tool.ts",
+          'import { resolveWebToolConnection } from "../../web-search/connection.js";\nexport const go = (p: never) => resolveWebToolConnection(p);\n',
+        ],
+      ]),
+      seeds: SEEDS,
+    });
     expect(walk.callers.has("src/agents/tools/planted-search-tool.ts")).toBe(true);
     expect("src/agents/tools/planted-search-tool.ts" in CALLERS).toBe(false);
   });
@@ -733,12 +791,16 @@ describe("the walk finds a caller however it reaches a door", () => {
       timeout: 120_000,
     },
     () => {
-      const files = new Map(TREE);
-      files.set(
-        "src/gateway/planted-named-key.ts",
-        'import { getApiKeyForModel } from "../agents/model-auth.js";\nexport const go = (model: never, store: never) => getApiKeyForModel({ model, store, profileId: "anthropic:key" });\n',
-      );
-      const walk = walkDoorCallers({ files, seeds: SEEDS });
+      const walk = walkDoorCallers({
+        index: TREE_INDEX,
+        overlay: new Map([
+          [
+            "src/gateway/planted-named-key.ts",
+            'import { getApiKeyForModel } from "../agents/model-auth.js";\nexport const go = (model: never, store: never) => getApiKeyForModel({ model, store, profileId: "anthropic:key" });\n',
+          ],
+        ]),
+        seeds: SEEDS,
+      });
       expect(walk.callers.has("src/gateway/planted-named-key.ts")).toBe(true);
       expect(walk.turnSetters.has("src/gateway/planted-named-key.ts#go")).toBe(false);
       expect("src/gateway/planted-named-key.ts" in CALLERS).toBe(false);
@@ -781,10 +843,9 @@ describe("the widener scan", () => {
       'import { openAgentToolDoor } from "./agent-tool-door.js";\nimport { sessionTurnUseContext } from "./harness-pool/key-turn-context.js";\nexport const go = (input: never, requested: string) => openAgentToolDoor({ ...(input as object), turn: { useContext: sessionTurnUseContext(requested) } } as never);\n';
     expect(widenersIn(plant, source)).toContain("sessionTurnUseContext");
     expect(plant in WIDENERS).toBe(false);
-    const files = new Map(TREE);
-    files.set(plant, source);
     const walk = walkDoorCallers({
-      files,
+      index: TREE_INDEX,
+      overlay: new Map([[plant, source]]),
       seeds: WIDENER_SEEDS,
       stopAtTurn: false,
       stopFiles: new Set(Object.keys(WIDENERS)),
@@ -800,10 +861,9 @@ describe("the widener scan", () => {
       'import { withoutTurnUseScope } from "../agents/turn-use-scope.js";\nexport const go = <T>(fn: () => T) => withoutTurnUseScope(fn);\n';
     expect(widenersIn(plant, source)).toContain("withoutTurnUseScope");
     expect(plant in WIDENERS).toBe(false);
-    const files = new Map(TREE);
-    files.set(plant, source);
     const walk = walkDoorCallers({
-      files,
+      index: TREE_INDEX,
+      overlay: new Map([[plant, source]]),
       seeds: WIDENER_SEEDS,
       stopAtTurn: false,
       stopFiles: new Set(Object.keys(WIDENERS)),
@@ -821,10 +881,9 @@ describe("the widener scan", () => {
       const source = `import { ${helper} } from "./server-methods/voice-dictation.js";\nexport const go = (client: never) => ${helper}({ client });\n`;
       expect(widenersIn(plant, source)).toContain(helper);
       expect(plant in WIDENERS).toBe(false);
-      const files = new Map(TREE);
-      files.set(plant, source);
       const walk = walkDoorCallers({
-        files,
+        index: TREE_INDEX,
+        overlay: new Map([[plant, source]]),
         seeds: WIDENER_SEEDS,
         stopAtTurn: false,
         stopFiles: new Set(Object.keys(WIDENERS)),
@@ -850,5 +909,43 @@ describe("the widener scan", () => {
 
   it("reads no comment and no unrelated `outside: false`", () => {
     expect(widenersIn("src/x.ts", "// OUTSIDE_ANY_TURN\nexport const s = { id: 'a', outside: false };\n")).toEqual([]);
+  });
+
+  it("catches escaped specifiers, string-keyed inside literals, and overlays without mutating the base index", () => {
+    const baseFiles = new Map<string, string>([
+      ["src/agents/turn-use-scope.ts", "export function runInTurnUseScope(c, f) { return f(); }\n"],
+      ["src/caller.ts", 'import { wrap } from "./added-later.js";\nexport const go = () => wrap();\n'],
+      [
+        "src/escaped.ts",
+        'import { runInTurnUseScope } from "\\x2e/agents/turn-use-scope.js";\nexport const go = () => runInTurnUseScope({}, () => 1);\n',
+      ],
+    ]);
+    const index = createDoorTreeIndex(baseFiles);
+    const baseWalk = walkDoorCallers({ index, seeds: WIDENER_SEEDS, stopAtTurn: false });
+    expect(baseWalk.callers.has("src/escaped.ts")).toBe(true);
+    expect(baseWalk.callers.has("src/caller.ts")).toBe(false);
+
+    const overlayWalk = walkDoorCallers({
+      index,
+      overlay: new Map([
+        [
+          "src/added-later.ts",
+          'import { runInTurnUseScope } from "./agents/turn-use-scope.js";\nexport const wrap = () => runInTurnUseScope({}, () => 1);\n',
+        ],
+      ]),
+      seeds: WIDENER_SEEDS,
+      stopAtTurn: false,
+    });
+    expect(overlayWalk.callers.has("src/added-later.ts")).toBe(true);
+    expect(overlayWalk.callers.has("src/caller.ts")).toBe(true);
+
+    // Base index remains clean after the overlay walk.
+    const afterWalk = walkDoorCallers({ index, seeds: WIDENER_SEEDS, stopAtTurn: false });
+    expect(afterWalk.callers.has("src/caller.ts")).toBe(false);
+    expect(afterWalk.callers.has("src/added-later.ts")).toBe(false);
+
+    expect(widenersIn("src/lit.ts", 'export const c = { "outside": false, unattended: false };\n')).toEqual([
+      "an inside context literal",
+    ]);
   });
 });

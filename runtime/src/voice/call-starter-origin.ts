@@ -10,9 +10,11 @@
 
 import { connectionCarriesOwnerAuthority } from "../agents/session-owner-authority.js";
 import { type AppMarkedClient, appSenderFields } from "../apps/permissions/index.js";
+import { type PlatformCallerMarkedClient, platformCallerSenderFields } from "../gateway/platform-caller.js";
 import type { MessageOrigin } from "../sessions/message-origin.js";
 
-type StartingClient = NonNullable<AppMarkedClient> & { connect?: { scopes?: readonly string[] } };
+type StartingClient = NonNullable<AppMarkedClient> &
+  NonNullable<PlatformCallerMarkedClient> & { connect?: { scopes?: readonly string[] } };
 
 /** Pure. The origin a call this client starts records (`VoiceSessionRecord.startedByOrigin`). */
 export function voiceCallStarterOrigin(client: StartingClient | null | undefined): MessageOrigin {
@@ -20,5 +22,11 @@ export function voiceCallStarterOrigin(client: StartingClient | null | undefined
     return "api";
   }
   const scopes = Array.isArray(client.connect?.scopes) ? client.connect.scopes : [];
-  return connectionCarriesOwnerAuthority({ scopes, ...appSenderFields(client).ownerConnection }) ? "operator" : "api";
+  return connectionCarriesOwnerAuthority({
+    scopes,
+    ...appSenderFields(client).ownerConnection,
+    ...platformCallerSenderFields(client).ownerConnection,
+  })
+    ? "operator"
+    : "api";
 }
