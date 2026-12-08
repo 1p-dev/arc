@@ -24,7 +24,7 @@ import { kindListsOf, LIVE_CALLS_RETIRED } from "./models-kinds.js";
  * choice, "Service for voice notes and dictation", puts a provider first on this list and on Transcription models.
  */
 export const CALL_LISTENING_SERVICE_NOTE =
-  "Live dictation in the chat box listens with this list too, and a call does; voice notes and recordings follow the Transcription models list (kind=transcription) instead. The operator sets one service for both on Admin > Voice > Transcription, \"Service for voice notes and dictation\".";
+  'Live dictation in the chat box listens with this list too, and a call does; voice notes and recordings follow the Transcription models list (kind=transcription) instead. The operator sets one service for both on Admin > Voice > Transcription, "Service for voice notes and dictation".';
 
 /**
  * The lists `reorder` writes: the voice lists, Speech and Live calls, whose rows are providers, and Realtime, a call's
