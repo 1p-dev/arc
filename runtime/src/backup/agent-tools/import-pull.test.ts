@@ -540,11 +540,10 @@ describe("step 5 agent import_pull", () => {
       purpose: "test",
     };
     const item = await vaultService.createItem(operatorCtx, {
-      title: "Test secret",
-      category: "secret",
-      value: secret,
+      metadata: { kind: "api-key", title: "Test secret", tags: [], aliases: [] },
+      material: Buffer.from(secret, "utf8"),
       accessMode: "operator-managed",
-      exposure: "secure-only",
+      initialAccess: "none",
     });
     if (grantAgentId) {
       await vaultService.grantItem(operatorCtx, {
