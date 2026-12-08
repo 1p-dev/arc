@@ -36,8 +36,8 @@
  * homes as note sources only and keep resolving SKILL.md the normal way.
  */
 
-import { createHash } from "node:crypto";
 import * as fs from "fs/promises";
+import { createHash } from "node:crypto";
 import { StringDecoder } from "node:string_decoder";
 import * as path from "path";
 import {
