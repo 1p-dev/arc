@@ -3,6 +3,13 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProcessSession } from "./bash-process-registry.js";
+import { resolveExecStartingOrigin } from "./bash-tools.exec.js";
+import { runBeforeToolCallHook } from "./pi-tools.before-tool-call.js";
+import { systemInputProvenance } from "./session-input/system-input-provenance.js";
+import type { SessionSystemInput } from "./session-input/types.js";
+import { withSessionPassOnMark } from "./tools/policy/inside-session.js";
+import { OUTSIDE_TURN_ERROR_CODE } from "./tools/policy/outside-turn-gate.js";
+import { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest } from "./turn-origin.js";
 import {
   buildExecExitOutcome,
   emitExecSystemEvent,
@@ -232,6 +239,121 @@ describe("registerExecCompletionCallback", () => {
         },
       },
     });
+  });
+
+  it("carries the starting turn's origin onto the delivered exec-event so operator completions stay inside and outside completions come back outside", async () => {
+    const operatorSession = createBackgroundSession({
+      id: "exec-op-origin",
+      sessionKey: "agent:main:main",
+      origin: "operator",
+    });
+    const outsideSession = createBackgroundSession({
+      id: "exec-api-origin",
+      sessionKey: "agent:main:main",
+      origin: "api",
+    });
+    const okOutcome = {
+      status: "completed" as const,
+      exitCode: 0,
+      exitSignal: null,
+      durationMs: 10,
+      aggregated: "done",
+      timedOut: false as const,
+    };
+
+    expect(
+      registerExecCompletionCallback({
+        session: operatorSession,
+        completion: Promise.resolve(okOutcome),
+        deliver: deliverSystemSessionInputMock,
+      }),
+    ).toBe(true);
+    expect(
+      registerExecCompletionCallback({
+        session: outsideSession,
+        completion: Promise.resolve(okOutcome),
+        deliver: deliverSystemSessionInputMock,
+      }),
+    ).toBe(true);
+
+    await vi.waitFor(() => expect(deliverSystemSessionInputMock).toHaveBeenCalledTimes(2));
+
+    const calls = deliverSystemSessionInputMock.mock.calls as Array<[{ input: SessionSystemInput }]>;
+    const opInput = calls[0][0].input;
+    const apiInput = calls[1][0].input;
+    expect(opInput.origin).toBe("operator");
+    expect(apiInput.origin).toBe("api");
+
+    const opProv = systemInputProvenance(opInput);
+    const apiProv = systemInputProvenance(apiInput);
+    expect(opProv.inputProvenance?.origin).toBe("operator");
+    expect(apiProv.inputProvenance?.origin).toBe("api");
+
+    const opOrigin = readTurnOrigin({
+      sessionKey: "agent:main:main",
+      inputProvenance: opProv.inputProvenance,
+    });
+    const apiOrigin = readTurnOrigin({
+      sessionKey: "agent:main:main",
+      inputProvenance: apiProv.inputProvenance,
+    });
+    expect(opOrigin.origin).toBe("operator");
+    expect(apiOrigin.origin).toBe("api");
+
+    // Verify resolveExecStartingOrigin reads the held run turn origin and #1081's dispatch gate enforces it.
+    resetRunTurnOriginsForTest();
+    const releaseOp = holdRunTurnOrigin("run-exec-op", { origin: "operator", passedOn: false }, "agent:main:main");
+    const releaseApi = holdRunTurnOrigin("run-exec-api", { origin: "api", passedOn: false }, "agent:main:main");
+    const releaseUnproven = holdRunTurnOrigin(
+      "run-exec-unproven",
+      { origin: "operator", passedOn: false, doorDefault: true },
+      "agent:main:main",
+    );
+    try {
+      expect(resolveExecStartingOrigin({ runId: "run-exec-op" })).toBe("operator");
+      expect(resolveExecStartingOrigin({ runId: "run-exec-api" })).toBe("api");
+      expect(resolveExecStartingOrigin({ runId: "run-exec-unproven" })).toBe("api");
+      expect(resolveExecStartingOrigin(undefined)).toBeUndefined();
+
+      const releaseOpCompletion = holdRunTurnOrigin(
+        "run-exec-op-done",
+        withSessionPassOnMark(opOrigin, "agent:main:main"),
+        "agent:main:main",
+      );
+      const releaseApiCompletion = holdRunTurnOrigin(
+        "run-exec-api-done",
+        withSessionPassOnMark(apiOrigin, "agent:main:main"),
+        "agent:main:main",
+      );
+      try {
+        const opVerdict = await runBeforeToolCallHook({
+          toolName: "providers",
+          params: {},
+          ctx: { agentId: "main", sessionKey: "agent:main:main", runId: "run-exec-op-done", enforceOutsideTurnGate: true },
+        });
+        const apiVerdict = await runBeforeToolCallHook({
+          toolName: "providers",
+          params: {},
+          ctx: {
+            agentId: "main",
+            sessionKey: "agent:main:main",
+            runId: "run-exec-api-done",
+            enforceOutsideTurnGate: true,
+          },
+        });
+        expect(opVerdict.blocked).toBe(false);
+        expect(apiVerdict.blocked).toBe(true);
+        expect(apiVerdict.details?.code).toBe(OUTSIDE_TURN_ERROR_CODE);
+      } finally {
+        releaseOpCompletion();
+        releaseApiCompletion();
+      }
+    } finally {
+      releaseOp();
+      releaseApi();
+      releaseUnproven();
+      resetRunTurnOriginsForTest();
+    }
   });
 });
 

@@ -1,5 +1,6 @@
 import type { PlayerOneConfig } from "../../config/config.js";
 import { buildChannelSummary } from "../../infra/channel-summary.js";
+import type { SystemEventOriginClass } from "../../infra/system-event-origin.js";
 import { drainSystemEventEntries, type SystemEventRunAuthority } from "../../infra/system-events.js";
 import { sessionSettingsSlot } from "../../sessions/settings-change.js";
 import type { InboundSystemEntry } from "../../sessions/system-entry.js";
@@ -34,6 +35,7 @@ export async function drainSystemEventsEntry(params: {
   isMainSession: boolean;
   isNewSession: boolean;
   runAuthority?: SystemEventRunAuthority;
+  originClass?: SystemEventOriginClass;
 }): Promise<InboundSystemEntry | undefined> {
   const compactSystemEvent = (line: string): string | null => {
     const trimmed = line.trim();
@@ -73,6 +75,7 @@ export async function drainSystemEventsEntry(params: {
   const shown: SystemEventsEntryEvent[] = [];
   const queued = drainSystemEventEntries(params.sessionKey, {
     runAuthority: params.runAuthority,
+    originClass: params.originClass,
   });
   // A setting changed several times before this turn: the model reads only its
   // newest change, the chat shows each. Earlier turns' notices stay in the
@@ -101,7 +104,7 @@ export async function drainSystemEventsEntry(params: {
       });
     }
   });
-  if (params.isMainSession && params.isNewSession) {
+  if (params.isMainSession && params.isNewSession && params.originClass !== "outside") {
     const summary = await buildChannelSummary(params.cfg);
     if (summary.length > 0) {
       systemLines.unshift(...summary.map((line) => ({ text: line, untrusted: false })));
@@ -133,6 +136,7 @@ export async function drainFormattedSystemEvents(params: {
   isMainSession: boolean;
   isNewSession: boolean;
   runAuthority?: SystemEventRunAuthority;
+  originClass?: SystemEventOriginClass;
 }): Promise<string | undefined> {
   return (await drainSystemEventsEntry(params))?.text;
 }

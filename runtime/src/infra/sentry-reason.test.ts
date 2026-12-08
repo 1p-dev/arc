@@ -21,6 +21,7 @@ describe("heartbeat-reason", () => {
     { value: "manual", expected: "manual" },
     { value: "exec-event", expected: "exec-event" },
     { value: "wake", expected: "wake" },
+    { value: "outside-events", expected: "outside-events" },
     { value: "acp:spawn:stream", expected: "wake" },
     { value: "acp:spawn:", expected: "wake" },
     { value: "cron:job-1", expected: "cron" },
@@ -38,6 +39,7 @@ describe("heartbeat-reason", () => {
     { value: "exec-event", expected: true },
     { value: "cron:job-1", expected: true },
     { value: "wake", expected: true },
+    { value: "outside-events", expected: true },
     { value: "acp:spawn:stream", expected: true },
     { value: "hook:gmail:sync", expected: true },
     { value: "interval", expected: false },
@@ -53,6 +55,7 @@ describe("heartbeat-reason", () => {
     { value: "hook:wake", expected: true },
     { value: "interval", expected: false },
     { value: "cron:job-1", expected: false },
+    { value: "outside-events", expected: false },
     { value: "retry", expected: false },
   ])("matches action-priority wake behavior for %j", ({ value, expected }) => {
     expect(isSentryActionWakeReason(value)).toBe(expected);
