@@ -34,6 +34,7 @@ import { closePlayerOneDb, getPlayerOneDb } from "../player-one-db/database.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
+  resolveOrchestrationDbPath,
   setOrchestrationDbPathForTests,
 } from "../player-one-db/orchestration-store.js";
 import { runtimeNoticeInputProvenance } from "../sessions/input-provenance.js";
@@ -169,7 +170,7 @@ beforeEach(() => {
   claimGatewayProcessOwnership();
   cronPath = path.join(tempDir, "cron", "jobs.json");
   closePlayerOneDb();
-  setOrchestrationDbPathForTests(path.join(tempDir, "orchestration.db"));
+  setOrchestrationDbPathForTests(resolveOrchestrationDbPath({ stateDir: tempDir }));
   sessionOrigins.clear();
   resetPendingAutomationOwnerUpgradeNoticeForTests();
 });
@@ -338,7 +339,11 @@ describe("2026-12-07-automation-owner-origin migration", () => {
     const orphanTmp = path.join(tempDir, "cron", "jobs.json.orphan.tmp");
     fs.writeFileSync(orphanTmp, "orphan");
     const cronStatBefore = fs.statSync(cronPath);
-    const orchStatBefore = fs.statSync(path.join(tempDir, "orchestration.db"));
+    // Plant a 0-byte root stub like mai's `<stateDir>/orchestration.db` so the dry-run
+    // proves it opens the canonical `<stateDir>/jobs/orchestration.db`.
+    fs.writeFileSync(path.join(tempDir, "orchestration.db"), "");
+    const orchDbPath = resolveOrchestrationDbPath({ stateDir: tempDir });
+    const orchStatBefore = fs.statSync(orchDbPath);
     const scriptPath = path.resolve(import.meta.dirname, "../../scripts/dry-run-automation-owner-upgrade.ts");
     const tsxBin = path.resolve(import.meta.dirname, "../../node_modules/.bin/tsx");
     const stdout = execFileSync(tsxBin, [scriptPath], {
@@ -367,7 +372,7 @@ describe("2026-12-07-automation-owner-origin migration", () => {
     expect(fs.existsSync(orphanTmp)).toBe(true);
     expect(fs.existsSync(path.join(tempDir, "1p.db"))).toBe(false);
     expect(fs.statSync(cronPath).mtimeMs).toBe(cronStatBefore.mtimeMs);
-    expect(fs.statSync(path.join(tempDir, "orchestration.db")).mtimeMs).toBe(orchStatBefore.mtimeMs);
+    expect(fs.statSync(orchDbPath).mtimeMs).toBe(orchStatBefore.mtimeMs);
     fs.rmSync(orphanTmp);
 
     // S1: verify `prepare` alone writes NOTHING to cron/jobs.json.
@@ -716,7 +721,8 @@ describe("2026-12-07-automation-owner-origin migration", () => {
 
   it("stamps pre-origin jobs only for positively operator creators (allowlist), excludes contact-root subagents and openai-user, reports dry-run jobs line, and lets resumed old jobs spawn and exec", async () => {
     const orchDb = getOrchestrationDb();
-    const orchDbPath = path.join(tempDir, "orchestration.db");
+    const orchDbPath = resolveOrchestrationDbPath({ stateDir: tempDir });
+    fs.writeFileSync(path.join(tempDir, "orchestration.db"), "");
     const sessionsDbPath = path.join(tempDir, "sessions.db");
     setSessionsDbPathForTests(sessionsDbPath);
     const cfgPath = path.join(tempDir, "1p.json");

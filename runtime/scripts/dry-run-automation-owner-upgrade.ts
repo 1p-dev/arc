@@ -26,6 +26,7 @@ import { countFlowBuildsForOwnerUpgrade, PRE_MAKER_ORIGIN_CUTOFF_ISO } from "../
 import { countJobsForOwnerUpgrade } from "../src/jobs/store/job-origin-migration.js";
 import { AUTOMATION_OWNER_ORIGIN_MIGRATION_ID } from "../src/migrations/2026-12-07-automation-owner-origin.js";
 import { playerOneMigrationMarkerKey } from "../src/migrations/index.js";
+import { resolveOrchestrationDbPath } from "../src/player-one-db/orchestration-store-path.js";
 import type { MessageOrigin } from "../src/sessions/message-origin.js";
 import {
   deriveSessionChatType,
@@ -205,7 +206,7 @@ async function main(): Promise<void> {
   const cfgPath = process.env.PLAYER_ONE_CONFIG_PATH?.trim() || path.join(stateDir, "1p.json");
   const cfg = readJsonReadOnly<ReadOnlyConfigShape>(cfgPath) ?? {};
   const cronPath = cfg.cron?.store?.trim() || path.join(stateDir, "cron", "jobs.json");
-  const orchestrationDbPath = path.join(stateDir, "orchestration.db");
+  const orchestrationDbPath = resolveOrchestrationDbPath({ stateDir });
   const sessionsDbPath = path.join(stateDir, "sessions.db");
   const playerOneDbPath = path.join(stateDir, "1p.db");
 
