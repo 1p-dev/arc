@@ -26,7 +26,6 @@ import { settledBackgroundWork, startPreview } from "../import-background.js";
 import { createImportRecord, incomingPartPath, stageReceivedPart } from "../import-staging.js";
 import { backupTempDir } from "../pack-chats.js";
 import { getImport } from "../registry.js";
-import { agentOwnTraces } from "./import-plan-run.js";
 import type { AgentUnlockOutcome } from "./import-unlock-run.js";
 
 /** How long a tool waits for a preview before it hands back the import to follow with backup_status. */
@@ -57,16 +56,14 @@ async function workspaceRoot(workspaceId: string): Promise<{ ok: true; root: str
   return { ok: true, root: workspace.localPath };
 }
 
-async function previewWhenStaged(
-  importId: string,
-  sessionKey?: string,
-): Promise<{ status: string; previewSettled: boolean }> {
+async function previewWhenStaged(importId: string): Promise<{ status: string; previewSettled: boolean }> {
   const staged = getImport(importId);
   if (staged?.status !== "staged") {
     return { status: staged?.status ?? "missing", previewSettled: false };
   }
-  const ownTraces = agentOwnTraces(importId, sessionKey);
-  startPreview(importId, ownTraces ? { ownTraces } : {});
+  // Preview always runs without ownTraces so the cached preview stays strict
+  // for the Backups page; agent plan and apply enforce live checkFresh with ownTraces.
+  startPreview(importId);
   let previewSettled = true;
   try {
     await withTimeout(() => settledBackgroundWork(importId), { timeoutMs: PREVIEW_WAIT_MS, label: "import preview" });
@@ -222,7 +219,7 @@ export async function stageArchive(params: {
     }
   }
   const unlock = params.unlock ? await params.unlock(record.id) : undefined;
-  const preview = await previewWhenStaged(record.id, params.sessionKey);
+  const preview = await previewWhenStaged(record.id);
   return { ok: true, staged: { importId: record.id, refusals, ...preview }, ...(unlock ? { unlock } : {}) };
 }
 
@@ -233,12 +230,11 @@ export async function stageArchive(params: {
 export async function unlockStaged(
   importId: string,
   unlock: StageUnlock,
-  sessionKey?: string,
 ): Promise<{ unlock: AgentUnlockOutcome; staged?: StagedImport }> {
   const outcome = await unlock(importId);
   if (!outcome.ok) {
     return { unlock: outcome };
   }
-  const preview = await previewWhenStaged(importId, sessionKey);
+  const preview = await previewWhenStaged(importId);
   return { unlock: outcome, staged: { importId, refusals: [], ...preview } };
 }

@@ -20,20 +20,32 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { getTaggedLogger } from "../logging/tagged-log.js";
 import { getOrchestrationDb } from "../player-one-db/orchestration-store.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { writeAudit } from "./audit.js";
 import { RESTORE_OUTCOME_PATH, type PendingRestoreOutcome } from "./boot-restore.js";
-import { PENDING_RESTORE_JOURNAL_PATH } from "./full-contracts.js";
+import { PENDING_RESTORE_JOURNAL_PATH, type ImportGoLiveResponse } from "./full-contracts.js";
 import type { ImportPlan } from "./planner.js";
 import { getImport, listImportsByStatus, updateImportStatus } from "./registry.js";
+import { goLive, type GoLiveDeps } from "./restore-golive.js";
 import {
   RESTORE_HOLD_MARKER_PATH,
   resolveRestoreRoots,
   resolveUnderRoot,
   type RestoreRootDirs,
 } from "./restore-roots.js";
-import { patchRestoreState, unreleasedHold } from "./restore-state.js";
+import { patchRestoreState, readRestoreState, unreleasedHold } from "./restore-state.js";
 
 const log = getTaggedLogger("backup-restore");
+
+const RECONCILE_SINGLETON_KEY = Symbol.for("player-one.backup.restore-reconcile");
+const reconcileState = resolveGlobalSingleton(RECONCILE_SINGLETON_KEY, () => ({
+  pending: null as Promise<void> | null,
+}));
+
+/** Awaits the in-flight boot reconcile pass, if any, so post-sidecar auto Go live sees the reconciled status. */
+export async function whenRestoreReconcileSettled(): Promise<void> {
+  await reconcileState.pending;
+}
 
 /** What the reconcile starts after a restore; each has a live default, and tests pass their own. */
 export interface ReconcileDeps {
@@ -202,16 +214,65 @@ export async function reconcileRestoreAfterBoot(
   deps: Partial<ReconcileDeps> = {},
   roots: RestoreRootDirs = resolveRestoreRoots(),
 ): Promise<{ importId: string; rebuilds: Promise<void> } | null> {
-  settleInterruptedImports();
+  let resolvePending!: () => void;
+  const current = new Promise<void>((resolve) => {
+    resolvePending = resolve;
+  });
+  reconcileState.pending = current;
   try {
-    return await reconcileOutcome(deps, roots);
-  } finally {
+    settleInterruptedImports();
     try {
-      settleHoldMarker(roots);
-    } catch (error) {
-      log.warn({ evt: "restore-hold-marker-settle-failed", error: String(error) }, "could not settle the hold marker");
+      return await reconcileOutcome(deps, roots);
+    } finally {
+      try {
+        settleHoldMarker(roots);
+      } catch (error) {
+        log.warn(
+          { evt: "restore-hold-marker-settle-failed", error: String(error) },
+          "could not settle the hold marker",
+        );
+      }
+    }
+  } finally {
+    resolvePending();
+    if (reconcileState.pending === current) {
+      reconcileState.pending = null;
     }
   }
+}
+
+/**
+ * Runs Go live once for any cleanly applied full restore whose `autoGoLive`
+ * marker was set by an agent's verified one-yes `import_apply`. Invoked after
+ * `startGatewaySidecars` with the gateway's own `startChannels` so it uses the
+ * exact same Go live path as `backup.import.golive`. Never runs on
+ * `needs_attention`, failed, merged, or page-applied imports.
+ */
+export async function runPendingAutoGoLive(
+  deps: Partial<GoLiveDeps> = {},
+  options: { goLiveFn?: typeof goLive; now?: () => Date } = {},
+): Promise<Array<{ importId: string; result: ImportGoLiveResponse }>> {
+  const runGoLive = options.goLiveFn ?? goLive;
+  const ran: Array<{ importId: string; result: ImportGoLiveResponse }> = [];
+  for (const rec of listImportsByStatus(["applied"])) {
+    const state = readRestoreState(rec);
+    if (!state.autoGoLive || !state.hold || state.hold.releasedAt) {
+      continue;
+    }
+    const { actor } = state.autoGoLive;
+    // Clear one-shot before calling goLive so a restart or error cannot fire it twice.
+    patchRestoreState(rec.id, { autoGoLive: null });
+    try {
+      const result = await runGoLive(rec.id, actor, deps, options.now);
+      ran.push({ importId: rec.id, result });
+    } catch (error) {
+      log.warn(
+        { evt: "restore-auto-golive-failed", importId: rec.id, error: String(error) },
+        "auto go-live after full restore failed",
+      );
+    }
+  }
+  return ran;
 }
 
 async function reconcileOutcome(

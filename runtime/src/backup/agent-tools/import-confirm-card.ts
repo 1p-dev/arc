@@ -285,8 +285,26 @@ function switchedOffMergeLine(facts: ImportConfirmFacts): string | null {
   return `${joinAnd(parts)} ${verb} in switched off; turn on the ones you want.`;
 }
 
+/**
+ * A proven pull host (`new URL(origin).host`, e.g. `www.example.com:8443`),
+ * safe for card markdown without stripping a `www.` hostname prefix.
+ */
+function quotedPullHost(host: string): string {
+  const plain = host
+    .normalize("NFKC")
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "")
+    .replace(/[^A-Za-z0-9._:-]/gu, "")
+    .trim();
+  const points = codePointsOf(plain);
+  return points.length > CARD_NAME_LIMIT ? `${points.slice(0, CARD_NAME_LIMIT - 1).join("")}…` : plain;
+}
+
 function fullRestoreOpeningLines(facts: ImportConfirmFacts): string[] {
-  const cleanSource = facts.source ? quoted(facts.source) : "";
+  const cleanSource = facts.source
+    ? facts.sourceKind === "pull"
+      ? quotedPullHost(facts.source)
+      : quoted(facts.source)
+    : "";
   const copyOf = !cleanSource
     ? "this backup"
     : facts.sourceKind === "pull"

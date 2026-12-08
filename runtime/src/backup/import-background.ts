@@ -476,8 +476,15 @@ export function requirePreviewed(importId: string): ImportRecord {
   return rec;
 }
 
-function throwIfBlocked(blockers: readonly PreviewBlocker[], fullRestore: boolean): void {
-  const blocking = effectiveBlockers(blockers, fullRestore);
+function throwIfBlocked(
+  blockers: readonly PreviewBlocker[],
+  fullRestore: boolean,
+  options: { skipCachedNotFresh?: boolean } = {},
+): void {
+  const filtered = options.skipCachedNotFresh
+    ? blockers.filter((blocker) => !(blocker.code === "not_fresh" && instanceOnly(blocker)))
+    : blockers;
+  const blocking = effectiveBlockers(filtered, fullRestore);
   if (blocking.length > 0) {
     throw new RestoreRequestError(
       blocking[0].code,
@@ -508,6 +515,7 @@ export function planImportV7(importId: string, resolutionV7: ImportResolutionV7)
 export function planImportV7WithOperations(
   importId: string,
   resolutionV7: ImportResolutionV7,
+  options: { skipCachedNotFresh?: boolean } = {},
 ): {
   response: ImportPlanResponse;
   operations: Array<{ sourceKey: string; operation: string; targetId: string }>;
@@ -522,7 +530,7 @@ export function planImportV7WithOperations(
   const resolution = resolveV7Resolution(resolutionV7, diff);
   const plan = planImport(importId, resolution);
   const fullRestore = planAppliesInstance(plan, diff);
-  throwIfBlocked(preview.blockers, fullRestore);
+  throwIfBlocked(preview.blockers, fullRestore, options);
   const planDigest = planDigestOf(plan, resolution);
   patchRestoreState(importId, { plan: { digest: planDigest, resolution: resolutionV7 } });
   const counts = { create: 0, overwrite: 0, keep: 0, skip: 0 };
@@ -839,7 +847,14 @@ export interface StartApplyOptions {
  */
 export async function startApply(
   importId: string,
-  request: { resolution: ImportResolutionV7; planDigest: string; actor?: string; approvingTurn?: TurnOrigin },
+  request: {
+    resolution: ImportResolutionV7;
+    planDigest: string;
+    actor?: string;
+    approvingTurn?: TurnOrigin;
+    /** Set only by an agent's verified full-restore apply; ignored on merge and never set by the page. */
+    autoGoLive?: boolean;
+  },
   options: StartApplyOptions = {},
 ): Promise<void> {
   if (running.has(importId)) {
@@ -851,7 +866,10 @@ export async function startApply(
   const resolution = resolveV7Resolution(request.resolution, diff);
   const plan = planImport(importId, resolution);
   const fullRestore = planAppliesInstance(plan, diff);
-  throwIfBlocked(preview.blockers, fullRestore);
+  // When the agent path supplies trusted `ownTraces`, cached preview `not_fresh`
+  // (computed without `ownTraces` so the page's view stays strict) is skipped here
+  // and live `freshInstanceBlockers(..., ownTraces)` enforces freshness right below.
+  throwIfBlocked(preview.blockers, fullRestore, { skipCachedNotFresh: Boolean(options.checks?.ownTraces) });
   if (planDigestOf(plan, resolution) !== request.planDigest) {
     throw new RestoreRequestError("plan_changed", "the import target changed after review; rebuild the import plan");
   }
@@ -876,6 +894,7 @@ export async function startApply(
     const held = [...(hold?.items ?? []), ...staged.held];
     patchRestoreState(importId, {
       hold: { importId, createdAt: now().toISOString(), items: held, releasedAt: null },
+      ...(fullRestore && request.autoGoLive ? { autoGoLive: { actor: request.actor ?? rec.createdBy } } : {}),
       checklist: buildFinishChecklist({
         importId,
         held,

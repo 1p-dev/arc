@@ -1862,13 +1862,24 @@ describe("agentAppliesInstance and fresh-Arc full restore choices", () => {
         },
       ],
     };
-    // Without ownTraces (e.g. Backups page or no sessionKey): not fresh.
-    expect(await agentAppliesInstance(id, { freshSources: freshWithOwnTraces, ownTraces: {} })).toBe(false);
-    // With ownTraces from trusted sessionKey + recorded unlockVaultItemId: fresh.
-    expect(await agentAppliesInstance(id, { freshSources: freshWithOwnTraces, sessionKey: "agent:main:main" })).toBe(
-      true,
-    );
-    // A second Vault item or second chat immediately flips it to false.
+    // Without ownTraces (e.g. Backups page or no sessionKey): not fresh -> plan merges.
+    expect(
+      (await planWithLiveDependencies(id, {}, { freshSources: freshWithOwnTraces, ownTraces: {} })).fullRestore,
+    ).toBe(false);
+    // With ownTraces from trusted sessionKey + recorded unlockVaultItemId: fresh -> full restore
+    // even when the cached preview recorded not_fresh without ownTraces for the page.
+    const previewedStrict = await previewed({ inUse: true });
+    patchRestoreState(previewedStrict, { unlockVaultItemId: "v-unlock-own" });
+    expect(
+      (
+        await planWithLiveDependencies(
+          previewedStrict,
+          {},
+          { freshSources: freshWithOwnTraces, sessionKey: "agent:main:main" },
+        )
+      ).fullRestore,
+    ).toBe(true);
+    // A second Vault item or second chat immediately flips planWithLiveDependencies to merge.
     const withExtraVault: Partial<FreshCheckSources> = {
       ...freshWithOwnTraces,
       vaultItems: async () => [
@@ -1884,11 +1895,34 @@ describe("agentAppliesInstance and fresh-Arc full restore choices", () => {
         },
       ],
     };
-    expect(await agentAppliesInstance(id, { freshSources: withExtraVault, sessionKey: "agent:main:main" })).toBe(false);
-    // Page unlock (no unlockVaultItemId recorded) exempts no Vault item.
+    expect(
+      (await planWithLiveDependencies(id, {}, { freshSources: withExtraVault, sessionKey: "agent:main:main" }))
+        .fullRestore,
+    ).toBe(false);
+    const withSecondChat: Partial<FreshCheckSources> = {
+      ...freshWithOwnTraces,
+      listCandidates: async (type) =>
+        type === "chat"
+          ? [
+              { id: "agent:main:main", name: "Asking chat" },
+              { id: "agent:main:aa:other", name: "Second chat" },
+            ]
+          : [],
+    };
+    expect(
+      (await planWithLiveDependencies(id, {}, { freshSources: withSecondChat, sessionKey: "agent:main:main" }))
+        .fullRestore,
+    ).toBe(false);
+    // Page unlock (no unlockVaultItemId recorded) exempts no Vault item -> plan merges.
     const pageUnlocked = await previewed({ inUse: false });
     expect(
-      await agentAppliesInstance(pageUnlocked, { freshSources: freshWithOwnTraces, sessionKey: "agent:main:main" }),
+      (
+        await planWithLiveDependencies(
+          pageUnlocked,
+          {},
+          { freshSources: freshWithOwnTraces, sessionKey: "agent:main:main" },
+        )
+      ).fullRestore,
     ).toBe(false);
   });
 

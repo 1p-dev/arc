@@ -197,7 +197,7 @@ export async function checkFresh(
   let exemptChatKey: string | null = null;
   if (rawExemptChat) {
     const { canonicalSessionKey } = await import("../ui-cards/index.js");
-    canonicalizeChat = (key: string) => canonicalSessionKey(key).trim().toLowerCase();
+    canonicalizeChat = (key: string) => canonicalSessionKey(key);
     exemptChatKey = canonicalizeChat(rawExemptChat);
   }
   const exemptVaultItemId = ownTraces?.unlockVaultItemId?.trim() || null;

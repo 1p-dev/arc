@@ -248,26 +248,39 @@ function archiveHasInstanceSingleton(importId: string): boolean {
   return Boolean(master?.entities.some(isInstanceSingleton)) && diffOfImport(importId).some(isInstanceSingleton);
 }
 
+export interface AgentInstanceDecision {
+  applies: boolean;
+  fresh: FreshCheckResult | null;
+  ownTraces: FreshCheckOwnTraces | undefined;
+}
+
+/**
+ * Single decision gate for whether an agent's plan applies `instance:instance`
+ * (a full restore). Used by both `planWithLiveDependencies` and
+ * `agentAppliesInstance` so there is never a second copy of the rule.
+ */
+export async function evaluateAgentInstanceRestore(
+  importId: string,
+  options: AgentPlanOptions & { except?: readonly string[] } = {},
+): Promise<AgentInstanceDecision> {
+  const ownTraces = options.ownTraces ?? agentOwnTraces(importId, options.sessionKey);
+  if (!archiveHasInstanceSingleton(importId)) {
+    return { applies: false, fresh: null, ownTraces };
+  }
+  const fresh = await checkFresh(options.freshSources, undefined, ownTraces);
+  const explicitMerge = options.except?.includes(INSTANCE_ENTITY_KEY) === true;
+  return { applies: !explicitMerge && fresh.fresh === true, fresh, ownTraces };
+}
+
 /**
  * Whether an agent may apply the `instance` part of this import (a full
- * restore): true only when the archive holds `instance:instance`, `except` did
- * not explicitly exclude it for a merge, and live `checkFresh()` says this Arc
- * is fresh (with only this import's trusted own traces exempted). Never reads
- * cached `preview.fresh`.
+ * restore): thin wrapper over `evaluateAgentInstanceRestore`.
  */
 export async function agentAppliesInstance(
   importId: string,
   options: AgentPlanOptions & { except?: readonly string[] } = {},
 ): Promise<boolean> {
-  if (options.except?.includes(INSTANCE_ENTITY_KEY)) {
-    return false;
-  }
-  if (!archiveHasInstanceSingleton(importId)) {
-    return false;
-  }
-  const ownTraces = options.ownTraces ?? agentOwnTraces(importId, options.sessionKey);
-  const fresh = await checkFresh(options.freshSources, undefined, ownTraces);
-  return fresh.fresh === true;
+  return (await evaluateAgentInstanceRestore(importId, options)).applies;
 }
 
 /** True when any choice narrows or reorganises the backup instead of restoring it whole. */
@@ -410,11 +423,8 @@ export async function planWithLiveDependencies(
   requirePreviewed(importId);
   const archiveKeys = archiveKeysOf(importId);
   checkExceptKeys(input.except, new Set(archiveKeys));
-  const ownTraces = options.ownTraces ?? agentOwnTraces(importId, options.sessionKey);
-  const hasInstance = archiveHasInstanceSingleton(importId);
-  const fresh = hasInstance ? await checkFresh(options.freshSources, undefined, ownTraces) : null;
-  const explicitMerge = input.except?.includes(INSTANCE_ENTITY_KEY) === true;
-  const appliesInstance = hasInstance && !explicitMerge && fresh?.fresh === true;
+  const decision = await evaluateAgentInstanceRestore(importId, { ...options, except: input.except });
+  const { applies: appliesInstance, fresh, ownTraces } = decision;
   if (appliesInstance && hasPartialOrMergeChoices(input)) {
     if (namesInstanceChoice(input)) {
       throw new AgentImportRefusal(INSTANCE_REFUSAL);
@@ -432,7 +442,10 @@ export async function planWithLiveDependencies(
     ...(Object.keys(clash.exceptions).length > 0 ? { collisionExceptions: clash.exceptions } : {}),
   });
   let resolution = merge(input);
-  let planned = planImportV7WithOperations(importId, resolution);
+  // Live `checkFresh(..., ownTraces)` already decided freshness above, so skip
+  // only a cached preview `not_fresh` blocker (computed without ownTraces for the page).
+  const planOpts = { skipCachedNotFresh: Boolean(appliesInstance && ownTraces) };
+  let planned = planImportV7WithOperations(importId, resolution, planOpts);
   const autoMapped: Record<string, string> = {};
   for (const warning of planned.response.warnings) {
     const key = warning.code === "missing_dependency" ? warning.dependencyKey : undefined;
@@ -443,7 +456,7 @@ export async function planWithLiveDependencies(
   }
   if (Object.keys(autoMapped).length > 0) {
     resolution = merge({ ...input, entityIdMap: { ...autoMapped, ...input.entityIdMap } });
-    planned = planImportV7WithOperations(importId, resolution);
+    planned = planImportV7WithOperations(importId, resolution, planOpts);
   }
   // Whatever the choices, a plan that would still apply an `instance` entity
   // is refused before any card. A guard: the selection (resolveV7Resolution)
@@ -587,6 +600,7 @@ export async function applyPlanned(params: {
   actor: string;
   approvingTurn?: TurnOrigin;
   ownTraces?: FreshCheckOwnTraces;
+  autoGoLive?: boolean;
   applyOptions?: StartApplyOptions;
 }): Promise<void> {
   // The page's apply door refuses anything but a previewed import; so does this one.
@@ -614,6 +628,7 @@ export async function applyPlanned(params: {
       planDigest: params.planDigest,
       actor: params.actor,
       ...(params.approvingTurn ? { approvingTurn: params.approvingTurn } : {}),
+      ...(params.autoGoLive ? { autoGoLive: true } : {}),
     },
     {
       ...params.applyOptions,

@@ -448,20 +448,20 @@ describe("importConfirmCard full restore wording and cross-mode refusal", () => 
       archiveCard.summary.endsWith("**Includes secrets**: connected accounts, keys and vault items are written too."),
     ).toBe(true);
 
-    // Pull uses the proven host directly ("becomes a copy of “host”", not "the backup from").
+    // Pull uses the proven host directly ("becomes a copy of “host”", not "the backup from"), keeping www. hosts.
     const pullCard = importConfirmCard({
       importId: "imp-full-2",
       planDigest: "digest-pull",
       kinds: { instance: { create: 1, overwrite: 0 } },
       untouched: 0,
       fullRestore: true,
-      source: "old.example.com:8443",
+      source: "www.example.com:8443",
       sourceKind: "pull",
       replacesBuiltIns: false,
       hasUnlockVaultItem: false,
       includesSecrets: false,
     });
-    expect(pullCard.summary).toContain("Full restore: this Arc becomes a copy of \u201Cold.example.com:8443\u201D.");
+    expect(pullCard.summary).toContain("Full restore: this Arc becomes a copy of \u201Cwww.example.com:8443\u201D.");
     expect(pullCard.summary).toContain("Its settings are replaced; this chat stays.");
     expect(pullCard.summary).not.toContain("unlock Vault item");
 

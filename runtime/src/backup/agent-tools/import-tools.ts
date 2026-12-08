@@ -46,9 +46,11 @@ export type ImportToolContext = {
   platformVersion: string;
   /** The calling agent as the Vault knows it, for an unlock code given as a Vault item. Built from the tool context, never from params. */
   vault?: VaultToolContext;
-  /** Test seam for live freshness reads in unit tests; omitted in production. */
+};
+
+/** Test-only seams kept off the production ImportToolContext. */
+export type ImportToolTestDeps = {
   freshSources?: Partial<FreshCheckSources>;
-  /** Test seam for apply side effects in unit tests; omitted in production. */
   applyOptions?: StartApplyOptions;
 };
 
@@ -109,6 +111,9 @@ export function remedyFor(cause: unknown): string {
     case "not_previewed": {
       // "import not previewed: <status>": a discarded, applied or failed import is past planning.
       const status = cause instanceof Error ? /not previewed: (\w+)/.exec(cause.message)?.[1] : undefined;
+      if (status === "needs_attention") {
+        return "The restore finished with items needing attention and still holds automations off: inspect its error and checklist with backup_status and report them to the operator.";
+      }
       return status && status !== "staged" && status !== "uploading" && status !== "previewing"
         ? `The import is ${status}, not previewed, so it cannot be planned: stage the backup again with import_archive if it is still wanted.`
         : "The preview has not finished: follow the import with backup_status, then call import_plan again.";
@@ -398,10 +403,8 @@ export function createImportUnlockTool(ctx: ImportToolContext): AnyAgentTool {
       }
       const importId = text(params, "importId");
       const runtime = await loadRuntime();
-      const result = await runtime.unlockStaged(
-        importId,
-        (id) => runtime.unlockForAgent({ importId: id, unlock, vault: ctx.vault ?? {}, actor: actorOf(ctx) }),
-        ctx.sessionKey,
+      const result = await runtime.unlockStaged(importId, (id) =>
+        runtime.unlockForAgent({ importId: id, unlock, vault: ctx.vault ?? {}, actor: actorOf(ctx) }),
       );
       if (!result.unlock.ok) {
         return errorResult({
@@ -430,7 +433,10 @@ function describeFreshFindings(findings: readonly FreshCheckFinding[]): string {
     .join("; ");
 }
 
-export function createImportPlanTool(ctx: Pick<ImportToolContext, "sessionKey" | "freshSources"> = {}): AnyAgentTool {
+export function createImportPlanTool(
+  ctx: Pick<ImportToolContext, "sessionKey"> = {},
+  testDeps?: Pick<ImportToolTestDeps, "freshSources">,
+): AnyAgentTool {
   return {
     name: "import_plan",
     label: "Plan an import",
@@ -450,7 +456,7 @@ export function createImportPlanTool(ctx: Pick<ImportToolContext, "sessionKey" |
       try {
         const planned = await runtime.planWithLiveDependencies(text(params, "importId"), resolutionInput(params), {
           ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}),
-          ...(ctx.freshSources ? { freshSources: ctx.freshSources } : {}),
+          ...(testDeps?.freshSources ? { freshSources: testDeps.freshSources } : {}),
         });
         const leftOut = formatLeftOutChatKinds(planned.plan.excludedChatKinds);
         return jsonResult({
@@ -478,7 +484,7 @@ export function createImportPlanTool(ctx: Pick<ImportToolContext, "sessionKey" |
   };
 }
 
-export function createImportApplyTool(ctx: ImportToolContext): AnyAgentTool {
+export function createImportApplyTool(ctx: ImportToolContext, testDeps?: ImportToolTestDeps): AnyAgentTool {
   return {
     name: "import_apply",
     label: "Apply an import",
@@ -503,7 +509,7 @@ export function createImportApplyTool(ctx: ImportToolContext): AnyAgentTool {
       try {
         planned = await runtime.planWithLiveDependencies(importId, resolutionInput(params), {
           ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}),
-          ...(ctx.freshSources ? { freshSources: ctx.freshSources } : {}),
+          ...(testDeps?.freshSources ? { freshSources: testDeps.freshSources } : {}),
         });
       } catch (cause) {
         return errorResult({
@@ -650,10 +656,10 @@ export function createImportApplyTool(ctx: ImportToolContext): AnyAgentTool {
         });
       }
       const applyChecks =
-        ctx.freshSources || ctx.applyOptions?.checks
+        testDeps?.freshSources || testDeps?.applyOptions?.checks
           ? {
-              ...ctx.applyOptions?.checks,
-              ...(ctx.freshSources ? { freshSources: ctx.freshSources } : {}),
+              ...testDeps.applyOptions?.checks,
+              ...(testDeps.freshSources ? { freshSources: testDeps.freshSources } : {}),
             }
           : undefined;
       try {
@@ -665,10 +671,11 @@ export function createImportApplyTool(ctx: ImportToolContext): AnyAgentTool {
           actor: actorOf(ctx),
           ...(approvingTurn ? { approvingTurn } : {}),
           ...(planned.ownTraces ? { ownTraces: planned.ownTraces } : {}),
-          ...(ctx.applyOptions || applyChecks
+          ...(planned.fullRestore ? { autoGoLive: true } : {}),
+          ...(testDeps?.applyOptions || applyChecks
             ? {
                 applyOptions: {
-                  ...ctx.applyOptions,
+                  ...testDeps?.applyOptions,
                   ...(applyChecks ? { checks: applyChecks } : {}),
                 },
               }
