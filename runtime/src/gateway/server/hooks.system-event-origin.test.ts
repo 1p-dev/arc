@@ -9,6 +9,7 @@ import { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest } from ".
 import { drainSystemEventsEntry } from "../../auto-reply/reply/session-system-events.js";
 import type { CliDeps } from "../../cli/deps.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { OUTSIDE_WAKE_NOW_WINDOW_MS, resetOutsideWakeLimitForTests } from "../../infra/outside-wake-limit.js";
 import { enqueueSystemEvent, peekSystemEventEntries, resetSystemEventsForTest } from "../../infra/system-events.js";
 import type { createSubsystemLogger } from "../../logging/subsystem.js";
 import { setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
@@ -94,6 +95,7 @@ describe("gateway hooks system-event origin stamping (T-1208)", () => {
   beforeEach(() => {
     setOrchestrationDbPathForTests(":memory:");
     resetSystemEventsForTest();
+    resetOutsideWakeLimitForTests();
     resetRunTurnOriginsForTest();
     runCronIsolatedAgentTurnMock.mockReset();
     requestSentryNowMock.mockReset();
@@ -101,6 +103,7 @@ describe("gateway hooks system-event origin stamping (T-1208)", () => {
 
   afterEach(() => {
     resetSystemEventsForTest();
+    resetOutsideWakeLimitForTests();
     resetRunTurnOriginsForTest();
     setOrchestrationDbPathForTests(null);
   });
@@ -293,5 +296,61 @@ describe("gateway hooks system-event origin stamping (T-1208)", () => {
 
     expect(spy).toHaveBeenCalledTimes(1);
     expect(result.details).toEqual({ status: "ok" });
+  });
+
+  it("rate-limits hook mode=now wakes to one immediate run per 5 minutes while still queueing", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const start = new Date("2026-12-08T15:00:00Z");
+      vi.setSystemTime(start);
+      const handler = createHandler();
+
+      const firstReq = makeHookPostRequest("/hooks/wake", { text: "First hook wake", mode: "now" });
+      const first = createResponse();
+      expect(await handler(firstReq, first.res)).toBe(true);
+      expect(first.res.statusCode).toBe(200);
+      expect(requestSentryNowMock).toHaveBeenCalledTimes(1);
+      expect(requestSentryNowMock).toHaveBeenLastCalledWith({ reason: "hook:wake" });
+
+      // Second immediate hook wake within 5 minutes still queues with origin=hook but does not wake now.
+      vi.setSystemTime(new Date(start.getTime() + 60_000));
+      const secondReq = makeHookPostRequest("/hooks/wake", { text: "Second hook wake", mode: "now" });
+      const second = createResponse();
+      expect(await handler(secondReq, second.res)).toBe(true);
+      expect(second.res.statusCode).toBe(200);
+      expect(requestSentryNowMock).toHaveBeenCalledTimes(1);
+
+      // Undelivered /hooks/agent wakeMode=now within the same window shares the hook limiter and still queues.
+      runCronIsolatedAgentTurnMock.mockResolvedValue({
+        status: "ok",
+        summary: "Hook agent summary",
+        delivered: false,
+      });
+      const agentReq = makeHookPostRequest("/hooks/agent", {
+        name: "AlertHook",
+        message: "Incoming payload",
+        deliver: false,
+        wakeMode: "now",
+      });
+      const agentRes = createResponse();
+      expect(await handler(agentReq, agentRes.res)).toBe(true);
+      expect(agentRes.res.statusCode).toBe(200);
+      await vi.waitFor(() => {
+        expect(peekSystemEventEntries(MAIN_SESSION_KEY)).toHaveLength(3);
+      });
+      expect(requestSentryNowMock).toHaveBeenCalledTimes(1);
+      expect(peekSystemEventEntries(MAIN_SESSION_KEY).every((entry) => entry.origin === "hook")).toBe(true);
+
+      // Once the 5-minute window passes, the next mode=now hook wake triggers requestSentryNow again.
+      vi.setSystemTime(new Date(start.getTime() + OUTSIDE_WAKE_NOW_WINDOW_MS));
+      const thirdReq = makeHookPostRequest("/hooks/wake", { text: "After window wake", mode: "now" });
+      const third = createResponse();
+      expect(await handler(thirdReq, third.res)).toBe(true);
+      expect(third.res.statusCode).toBe(200);
+      expect(requestSentryNowMock).toHaveBeenCalledTimes(2);
+      expect(peekSystemEventEntries(MAIN_SESSION_KEY)).toHaveLength(4);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
