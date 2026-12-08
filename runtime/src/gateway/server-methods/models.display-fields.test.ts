@@ -8,8 +8,8 @@ import { closeProvidersStore, setProvidersDbPathForTests } from "../../agents/pr
 import { closeRoutingStore, setRoutingDbPathForTests } from "../../agents/routing/store.js";
 import { clearConfigCache } from "../../config/config.js";
 import { createTempHomeEnv } from "../../test-utils/temp-home.js";
-import { modelsHandlers } from "./models.js";
 import { ModelChoiceSchema } from "../protocol/schema/agents-models-skills.js";
+import { modelsHandlers } from "./models.js";
 
 // The chat picker's details card reads the output limit, knowledge cutoff,
 // retirement date and docs link off both models.list and models.get. The

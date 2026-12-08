@@ -228,13 +228,7 @@ describe("display-only maker sanitization on unmapped router rows", () => {
       ],
     ]);
     inputs.enriched = new Map([
-      [
-        "router-a",
-        [
-          baseRow("claude-opus-4-8", { maker: "anthropic" }),
-          baseRow("local-custom"),
-        ],
-      ],
+      ["router-a", [baseRow("claude-opus-4-8", { maker: "anthropic" }), baseRow("local-custom")]],
     ]);
 
     try {
