@@ -270,12 +270,8 @@ function PoolList({
           >
             <RowText
               name={row.name}
-              chips={
-                <>
-                  {row.inForce ? <Chip tone="ok" testId="in-force">{IN_FORCE_LABEL}</Chip> : null}
-                  {row.outsideProject && !row.chatOff ? <Chip tone="warn">Outside project</Chip> : null}
-                </>
-              }
+              // The row's own line says "Outside project"; the amber badge is the summary's, for the pool in force.
+              chips={row.inForce ? <Chip tone="ok" testId="in-force">{IN_FORCE_LABEL}</Chip> : null}
               detail={row.detail}
               detailWarn={row.chatOff || row.empty}
             />
