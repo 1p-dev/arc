@@ -96,6 +96,7 @@ describe("method scope resolution", () => {
     // Every backup and restore write is admin: a backup can carry every secret,
     // a restore replaces the stores.
     ["backup.export.start", ["operator.admin"]],
+    ["backup.export.hostStart", ["operator.admin"]],
     ["backup.export.delete", ["operator.admin"]],
     ["backup.export.rerun", ["operator.admin"]],
     ["backup.import.create", ["operator.admin"]],
@@ -104,6 +105,7 @@ describe("method scope resolution", () => {
     ["backup.import.golive", ["operator.admin"]],
     ["backup.import.cancel", ["operator.admin"]],
     ["backup.import.unlock", ["operator.admin"]],
+    ["backup.move.issueToVault", ["operator.admin"]],
   ])("classifies backup method %s", (method, expected) => {
     expect(resolveLeastPrivilegeOperatorScopesForMethod(method)).toEqual(expected);
   });
@@ -207,12 +209,14 @@ describe("method scope resolution", () => {
   it("keeps every backup and restore write from a write-scoped operator", () => {
     for (const method of [
       "backup.export.start",
+      "backup.export.hostStart",
       "backup.export.delete",
       "backup.export.rerun",
       "backup.import.create",
       "backup.import.preview",
       "backup.import.apply",
       "backup.import.cancel",
+      "backup.move.issueToVault",
     ]) {
       expect(authorizeOperatorScopesForMethod(method, ["operator.read", "operator.write"])).toEqual({
         allowed: false,

@@ -1038,6 +1038,9 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // neither table travels in an export (census: leave).
   migrateAddColumn(db, "backup_exports", "startedBySessionKey", "TEXT");
   migrateAddColumn(db, "backup_exports", "endNoticeSentAt", "INTEGER");
+  // Non-secret delivery metadata (Vault refs and workspace paths; never secret values)
+  // for agent- and host-started exports (backup/agent-tools/export-run.ts).
+  migrateAddColumn(db, "backup_exports", "agentDeliveryJson", "TEXT");
   migrateAddColumn(db, "backup_imports", "startedBySessionKey", "TEXT");
   migrateAddColumn(db, "backup_imports", "endNoticeSentAt", "INTEGER");
   db.exec(`

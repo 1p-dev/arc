@@ -37,7 +37,15 @@ import { getMove } from "./move/store.js";
 import { formatExportProgressLine, formatImportProgressLine, scrubBackupStatusText } from "./progress.js";
 import { readerAuditDetails } from "./reader-view.js";
 import { isSecretKey, SECRET_SENTINEL } from "./redact.js";
-import { getExport, getImport, listExports, listImports, type ExportRecord, type ImportRecord } from "./registry.js";
+import {
+  getExport,
+  getImport,
+  listExports,
+  listImports,
+  type ExportAgentDelivery,
+  type ExportRecord,
+  type ImportRecord,
+} from "./registry.js";
 import { readRestoreState } from "./restore-state.js";
 import { waitForBackupJob, type BackupWaitMode, type BackupWaitOutcome, type BackupWaitRequest } from "./wait-job.js";
 
@@ -107,6 +115,8 @@ export interface BackupStatusBackupSource {
   warningCount: number;
   /** The move by code, when one was issued. */
   move: Pick<MoveStatusResponse, "state" | "expiresAt"> | null;
+  /** Non-secret agent/host delivery metadata (Vault refs / written files), when present. */
+  delivery?: ExportAgentDelivery | null;
 }
 
 /** One import as read, in the contracts' shapes. */
@@ -378,6 +388,7 @@ async function backupSource(record: ExportRecord, paths: BackupStatusReadPaths):
     entitiesTotal: prepared?.entitiesTotal,
     warningCount: prepared?.warningCount ?? 0,
     move: move ? { state: move.state, expiresAt: move.expiresAt } : null,
+    ...(record.agentDelivery ? { delivery: record.agentDelivery } : {}),
   };
 }
 
@@ -702,6 +713,7 @@ export function buildBackupStatusOutput(snapshot: BackupStatusSnapshot): BackupS
         entitiesTotal,
         warningCount,
         move,
+        delivery,
       }) => {
         const phase = rawPhase ?? derivedExportPhase(item.status);
         const bytes = rawBytes ?? item.totalBytes ?? null;
@@ -727,6 +739,27 @@ export function buildBackupStatusOutput(snapshot: BackupStatusSnapshot): BackupS
           warningCount,
           includesSecrets: item.includesSecrets, // secret-scan-ok: a flag, not a secret
           move: move ? { state: move.state, expiresAt: move.expiresAt } : null,
+          ...(delivery
+            ? {
+                delivery: {
+                  target: delivery.target,
+                  state: delivery.state,
+                  ...(delivery.unlockCodeRef ? { unlockCodeRef: scrubBackupStatusText(delivery.unlockCodeRef) } : {}),
+                  ...(delivery.unlockCodeTitle
+                    ? { unlockCodeTitle: scrubBackupStatusText(delivery.unlockCodeTitle) }
+                    : {}),
+                  ...(delivery.moveCodeRef ? { moveCodeRef: scrubBackupStatusText(delivery.moveCodeRef) } : {}),
+                  ...(delivery.moveCodeTitle ? { moveCodeTitle: scrubBackupStatusText(delivery.moveCodeTitle) } : {}),
+                  ...(delivery.moveCodeExpiresAt ? { moveCodeExpiresAt: delivery.moveCodeExpiresAt } : {}),
+                  ...(delivery.workspaceId ? { workspaceId: delivery.workspaceId } : {}),
+                  ...(delivery.folder !== undefined ? { folder: scrubBackupStatusText(delivery.folder) } : {}),
+                  ...(delivery.writtenFiles
+                    ? { writtenFiles: delivery.writtenFiles.map((file) => scrubBackupStatusText(file)) }
+                    : {}),
+                  ...(delivery.error ? { error: scrubNullableText(delivery.error) } : {}),
+                },
+              }
+            : {}),
           link: BACKUP_TAB_LINK,
         };
       },

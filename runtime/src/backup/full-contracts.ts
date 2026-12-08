@@ -1793,6 +1793,20 @@ export interface BackupStatusToolOutput {
     includesSecrets: boolean;
     /** Move state, when a code was issued. */
     move: { state: MoveSourceState; expiresAt: string } | null;
+    /** Non-secret agent/host delivery metadata (Vault refs, item titles, written files), when started by an agent or CLI. */
+    delivery?: {
+      target: "move" | "file";
+      state: "pending" | "ready" | "failed";
+      unlockCodeRef?: string;
+      unlockCodeTitle?: string;
+      moveCodeRef?: string;
+      moveCodeTitle?: string;
+      moveCodeExpiresAt?: string;
+      workspaceId?: string;
+      folder?: string;
+      writtenFiles?: string[];
+      error?: string | null;
+    };
     /** Deep link, e.g. `/admin/backups`. */
     link: string;
   }>;

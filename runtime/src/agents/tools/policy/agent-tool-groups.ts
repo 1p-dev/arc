@@ -186,6 +186,8 @@ export const TOOLS_IMPORT_EXPORT = [
   "import_apply",
   "import_cancel",
   "import_unlock",
+  "backup_export",
+  "backup_export_discard",
 ];
 
 export const TOOLS_MANAGEMENT = [
