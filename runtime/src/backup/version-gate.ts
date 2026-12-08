@@ -45,14 +45,21 @@ export async function archiveVersionProblems(params: {
   return problems;
 }
 
+/** A Dev build's hash: the last prerelease part, 7 or more hex digits, after the channel tag. */
+function isBuildHash(prerelease: string[]): boolean {
+  return prerelease.length > 1 && /^[0-9a-f]{7,}$/i.test(prerelease[prerelease.length - 1] ?? "");
+}
+
 /**
  * Whether a backup made by `source` is newer than the build `running`.
  *
  * Two Dev builds of one base version carry a hash after the channel tag
  * (`0.0.0-a2a.b42ba742a`, `0.0.0-a2a.95e62ba04`); a hash has no order, so the
  * general comparator's string order would call one of them "newer" by chance.
- * Same base and same channel (first prerelease part) is therefore equal, both
- * ways. Anything else, releases included, keeps `comparePlayerOneVersions`.
+ * Same base, same channel (first prerelease part) and a build hash at the end
+ * of both is therefore equal, both ways. Anything else keeps
+ * `comparePlayerOneVersions`: releases, and numbered prereleases such as
+ * `-beta.2` against `-beta.1`.
  */
 export function isBackupSourceNewer(source: string, running: string): boolean {
   const a = parsePlayerOneVersion(source);
@@ -63,7 +70,9 @@ export function isBackupSourceNewer(source: string, running: string): boolean {
     a.major === b.major &&
     a.minor === b.minor &&
     a.patch === b.patch &&
-    a.prerelease[0] === b.prerelease[0]
+    a.prerelease[0] === b.prerelease[0] &&
+    isBuildHash(a.prerelease) &&
+    isBuildHash(b.prerelease)
   ) {
     return false;
   }

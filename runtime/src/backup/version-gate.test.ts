@@ -23,5 +23,7 @@ describe("isBackupSourceNewer", () => {
     expect(isBackupSourceNewer("1.2.3-beta.2", "1.2.3-beta.1")).toBe(true);
     expect(isBackupSourceNewer("1.2.3-beta.1", "1.2.3-beta.2")).toBe(false);
     expect(isBackupSourceNewer("1.2.3-b2", "1.2.3-a1")).toBe(true);
+    // A different channel with build hashes is still ordered by the general rule.
+    expect(isBackupSourceNewer("1.2.3-dev.b42ba742a", "1.2.3-a2a.95e62ba04")).toBe(true);
   });
 });
