@@ -1096,6 +1096,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // validates it, and flips import state; import.unlock takes an encrypted
     // backup's passphrase (backup/import-unlock.ts), the first step of a restore.
     "backup.export.start",
+    "backup.export.hostStart",
     "backup.export.delete",
     "backup.export.rerun",
     "backup.import.create",
@@ -1107,6 +1108,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // The backup move: a code is a key to the whole backup, and a pull ends in a
     // restore, so issuing, revoking and pulling are admin, with the password asked again.
     "backup.move.issue",
+    "backup.move.issueToVault",
     "backup.move.revoke",
     "backup.pull.start",
     "backup.pull.confirm",

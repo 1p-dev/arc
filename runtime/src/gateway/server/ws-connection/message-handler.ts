@@ -1499,6 +1499,17 @@ export function attachGatewayWsMessageHandler(params: {
           !hasBrowserOriginHeader &&
           connectParams.client.id === GATEWAY_CLIENT_IDS.GATEWAY_CLIENT &&
           connectParams.client.mode === GATEWAY_CLIENT_MODES.BACKEND;
+        const localHostOperator =
+          isLocalClient &&
+          isLoopbackAddress(remoteAddr) &&
+          !hasProxyHeaders &&
+          !hasBrowserOriginHeader &&
+          isGatewayCliClient(connectParams.client) &&
+          role === "operator" &&
+          scopes.includes(ADMIN_SCOPE) &&
+          !appSession &&
+          !platformToken &&
+          !localRuntimeCapability;
         // The clock this connection's instance token runs on: `auth.renew` moves it, and when it runs out the
         // connection is closed with 4401 for the phone to exchange again and reconnect.
         const platformToken: PlatformTokenConnection | undefined = platformSignIn // secret-scan-ok: a clock, no credential
@@ -1529,9 +1540,14 @@ export function attachGatewayWsMessageHandler(params: {
           canvasCapability,
           canvasCapabilityExpiresAtMs,
           internal:
-            localRuntimeCapability || allowGatewayRuntimeSessionMutation || appSession || platformToken
+            localRuntimeCapability ||
+            allowGatewayRuntimeSessionMutation ||
+            localHostOperator ||
+            appSession ||
+            platformToken
               ? {
                   ...(localRuntimeCapability ? { localRuntimeCapability } : {}),
+                  ...(localHostOperator ? { localHostOperator: true } : {}),
                   ...(appSession ? { app: appConnectionMark(appSession) } : {}),
                   ...(platformToken ? { platformToken } : {}),
                   ...(allowGatewayRuntimeSessionMutation

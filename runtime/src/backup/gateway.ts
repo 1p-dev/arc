@@ -43,7 +43,12 @@ export interface GatewayApi {
       respond: (ok: boolean, payload?: unknown, error?: { code: string; message: string }) => void;
       connection?: { principal?: { id?: string } };
       /** The requesting gateway connection: what core handlers actually receive (`connection` is never set there). */
-      client?: (ReauthClient & { connect?: { scopes?: unknown } | null }) | null;
+      client?:
+        | (ReauthClient & {
+            connect?: { scopes?: unknown } | null;
+            internal?: { localHostOperator?: boolean } | null;
+          })
+        | null;
       context?: {
         /** Starts one channel's accounts, as the boot does; Go live starts what the restore's hold kept down. */
         startChannel?: (channel: string) => Promise<void>;
@@ -233,7 +238,9 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
     const id = textFromUnknown(params?.exportId ?? "");
     const rec = getExport(id);
     const admin = holdsAdmin(client);
-    const status = rec ? await preparedSetStatus(id, { links: admin, paths: admin }) : null;
+    // Keep serve links off the host-CLI stand-in connection; CLI reads only non-secret status and Vault refs.
+    const includeLinks = admin && client?.internal?.localHostOperator !== true;
+    const status = rec ? await preparedSetStatus(id, { links: includeLinks, paths: includeLinks }) : null;
     if (!rec || !status) {
       // A backup refused while it was sized is gone; the page waiting on it hears why.
       const refused = rec ? null : (await import("./full-backup.js")).startRefusal(id);
@@ -309,6 +316,49 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
         message: err instanceof Error ? err.message : String(err),
       });
     }
+  });
+
+  // Host-CLI Vault-only export start (`1p backup export`, D-1207):
+  // Accepts ONLY a verified direct loopback host-CLI operator connection with admin
+  // scope (never browser, remote, token-only or app connections). Never returns any
+  // passphrase, move code or serve link over WS: secrets go straight into the
+  // operator's Vault, and `--for file` always encrypts with a Vault-minted passphrase.
+  api.registerGatewayMethod("backup.export.hostStart", async ({ params, respond, connection, client }) => {
+    if (!holdsAdmin(client) || client?.internal?.localHostOperator !== true) {
+      respond(false, undefined, {
+        code: "reauth_unavailable",
+        message: "backup.export.hostStart requires a local host CLI operator connection with admin scope.",
+      });
+      return;
+    }
+    const forTarget = params?.for;
+    if (forTarget !== "move" && forTarget !== "file") {
+      respond(false, undefined, { code: "invalid_for", message: 'for must be "move" or "file".' });
+      return;
+    }
+    const { hostStartExport } = await import("./agent-tools/export-run.js");
+    const outcome = await hostStartExport({
+      actor: actorOf(client, connection),
+      for: forTarget,
+      includeSecrets: params?.includeSecrets === true, // secret-scan-ok: a boolean flag name
+      ...(typeof params?.outDir === "string" ? { outDir: params.outDir } : {}),
+      platformVersion,
+    });
+    if (!outcome.ok) {
+      respond(false, undefined, { code: outcome.code, message: outcome.message });
+      return;
+    }
+    respond(true, {
+      exportId: outcome.exportId,
+      status: outcome.status,
+      for: outcome.for,
+      mode: outcome.mode,
+      includesSecrets: outcome.includesSecrets, // secret-scan-ok: a flag name, not a credential
+      encrypted: outcome.encrypted,
+      delivery: outcome.delivery,
+      ...(outcome.unlockCode ? { unlockCode: outcome.unlockCode } : {}),
+      ...(outcome.folder !== undefined ? { folder: outcome.folder } : {}),
+    });
   });
 
   // -------------------------------------------------------------------------
