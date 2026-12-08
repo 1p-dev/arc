@@ -110,14 +110,38 @@ describe("AccountPoolChooser, inline", () => {
     expect(document.activeElement).toBe(rows[3]);
   });
 
-  it("shows a pool with chat switched off without offering it", () => {
+  it("does not list a pool with Chat switched off at all", () => {
     const off = pool("voice", "Voice only", { disabledKinds: { chat: true } });
-    const { container, onChange } = renderChooser({ pools: [...POOLS, off] });
+    const { container } = renderChooser({ pools: [...POOLS, off] });
+    expect(container.querySelector('[data-pool-option="voice"]')).toBeNull();
+    expect(container.textContent).not.toContain("Voice only");
+    expect(container.querySelectorAll('[role="option"]').length).toBe(4);
+  });
+
+  it("keeps a Chat-off pool the chat is on, with the reason, and will not pick it again", () => {
+    const off = pool("voice", "Voice only", { disabledKinds: { chat: true } });
+    const { container, onChange } = renderChooser({
+      pools: [...POOLS, off],
+      value: "voice",
+      active: { ...G1_IN_FORCE, id: "voice", name: "Voice only" },
+    });
     const row = container.querySelector('[data-pool-option="voice"]')!;
     expect(row.textContent).toContain("Chat is off in this pool");
     expect(row.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(row);
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("says so plainly when the Default Pool is the only one on offer", () => {
+    const off = pool("voice", "Voice only", { disabledKinds: { chat: true } });
+    const { container } = renderChooser({ pools: [POOLS[0], off], value: null, active: undefined, policy: undefined });
+    expect(container.querySelectorAll('[role="option"]').length).toBe(2);
+    const note = container.querySelector("[data-pool-only-default]")!;
+    expect(note.textContent).toContain("Only the Default Pool is available for chat");
+    expect(within(note as HTMLElement).getByRole("link", { name: "Accounts & Pools" }).getAttribute("href")).toBe("/admin/accounts");
+    cleanup();
+    const more = renderChooser();
+    expect(more.container.querySelector("[data-pool-only-default]")).toBeNull();
   });
 
   it("says plainly when the pool set here no longer exists, and never reads it as the Default Pool", () => {

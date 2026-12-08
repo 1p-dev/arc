@@ -223,6 +223,7 @@ function PoolList({
   disabled,
   onChange,
   onCreatePool,
+  onlyDefault,
   label,
 }: {
   rows: PoolRow[];
@@ -232,6 +233,8 @@ function PoolList({
   disabled: boolean;
   onChange: (poolId: string | null) => void;
   onCreatePool?: () => void;
+  /** The Default Pool is the only one on offer. */
+  onlyDefault: boolean;
   label: string;
 }) {
   // One row is the tab stop (the chosen one, else the first), the arrows move within the list.
@@ -239,46 +242,55 @@ function PoolList({
   const tabStop = chosenId ?? rows[0]?.id ?? null;
   return (
     <div className="px-1.5 py-1">
-    <div role="listbox" aria-label={label} data-pool-list className="flex flex-col gap-px" onKeyDown={moveFocus}>
-      {allowInherit ? (
-        <OptionRow
-          selected={value === null}
-          disabled={disabled}
-          tabbable={tabStop === "__inherit__"}
-          testId="inherit"
-          onPick={() => onChange(null)}
-        >
-          <RowText
-            name="Inherit"
-            chips={<Chip tone="neutral">{inheritTargetName(inheritTarget)}</Chip>}
-            detail={`Follow the agent's and project's default · ${inheritTargetName(inheritTarget)}`}
-          />
-        </OptionRow>
+      <div role="listbox" aria-label={label} data-pool-list className="flex flex-col gap-px" onKeyDown={moveFocus}>
+        {allowInherit ? (
+          <OptionRow
+            selected={value === null}
+            disabled={disabled}
+            tabbable={tabStop === "__inherit__"}
+            testId="inherit"
+            onPick={() => onChange(null)}
+          >
+            <RowText
+              name="Inherit"
+              chips={<Chip tone="neutral">{inheritTargetName(inheritTarget)}</Chip>}
+              detail={`Follow the agent's and project's default · ${inheritTargetName(inheritTarget)}`}
+            />
+          </OptionRow>
+        ) : null}
+        {rows.map((row) => (
+          <OptionRow
+            key={row.id}
+            selected={value === row.id}
+            disabled={disabled}
+            dim={row.chatOff}
+            tabbable={tabStop === row.id}
+            testId={row.id}
+            onPick={() => onChange(row.id)}
+          >
+            <RowText
+              name={row.name}
+              chips={
+                <>
+                  {row.inForce ? <Chip tone="ok" testId="in-force">{IN_FORCE_LABEL}</Chip> : null}
+                  {row.outsideProject && !row.chatOff ? <Chip tone="warn">Outside project</Chip> : null}
+                </>
+              }
+              detail={row.detail}
+              detailWarn={row.chatOff || row.empty}
+            />
+          </OptionRow>
+        ))}
+      </div>
+      {onlyDefault ? (
+        <p data-pool-only-default className="px-2 pb-1 pt-2 text-xs leading-[1.45] text-muted-foreground">
+          Only the Default Pool is available for chat. Another pool is offered here once it has Chat switched on, in{" "}
+          <Link to={MANAGE_POOLS_PATH} className="font-medium text-foreground underline underline-offset-2">
+            Accounts &amp; Pools
+          </Link>
+          .
+        </p>
       ) : null}
-      {rows.map((row) => (
-        <OptionRow
-          key={row.id}
-          selected={value === row.id}
-          disabled={disabled}
-          dim={row.chatOff}
-          tabbable={tabStop === row.id}
-          testId={row.id}
-          onPick={() => onChange(row.id)}
-        >
-          <RowText
-            name={row.name}
-            chips={
-              <>
-                {row.inForce ? <Chip tone="ok" testId="in-force">{IN_FORCE_LABEL}</Chip> : null}
-                {row.outsideProject && !row.chatOff ? <Chip tone="warn">Outside project</Chip> : null}
-              </>
-            }
-            detail={row.detail}
-            detailWarn={row.chatOff || row.empty}
-          />
-        </OptionRow>
-      ))}
-    </div>
       {onCreatePool ? (
         <button
           type="button"
@@ -365,7 +377,15 @@ export function AccountPoolChooser(props: AccountPoolChooserProps) {
     triggerData,
     className,
   } = props;
-  const rows = buildPoolRows({ pools, inForceId: active?.id ?? null, policy });
+  // A pool with Chat off is not offered, unless this setting holds it or runs on it (see `buildPoolRows`).
+  const rows = buildPoolRows({
+    pools,
+    inForceId: active?.id ?? null,
+    policy,
+    keepIds: [value, active?.id, danglingPoolId],
+  });
+  // Nothing but the Default Pool to choose: say so, so a short list is not mistaken for a broken one.
+  const onlyDefault = rows.length === 1 && rows[0].isDefault;
   const activePool = active ? pools.find((pool) => pool.id === active.id) : undefined;
   const activeOutside = active ? (rows.find((row) => row.id === active.id)?.outsideProject ?? false) : false;
   const dangling = danglingPoolId ?? (active && !active.exists ? active.id : null);
@@ -400,6 +420,7 @@ export function AccountPoolChooser(props: AccountPoolChooserProps) {
       disabled={disabled}
       onChange={onChange}
       onCreatePool={onCreatePool}
+      onlyDefault={onlyDefault}
       label={label}
     />
   );
@@ -436,6 +457,7 @@ export function AccountPoolChooser(props: AccountPoolChooserProps) {
                   }
                 : undefined
             }
+            onlyDefault={onlyDefault}
             label={label}
           />
         )}

@@ -132,10 +132,21 @@ describe("the rows", () => {
     expect(rows.map((row) => row.detail)).toEqual(["19 ready", "1 ready", "5 ready"]);
   });
 
-  it("shows a pool with chat switched off, but not as a choice", () => {
+  it("does not offer a pool with Chat switched off", () => {
     const off = pool("tts", "Voice only", { disabledKinds: { chat: true } });
-    const [row] = buildPoolRows({ pools: [off], inForceId: null, policy: ONLY_DEFAULT });
-    expect(row).toMatchObject({ chatOff: true, detail: "Chat is off in this pool" });
+    expect(buildPoolRows({ pools: [...POOLS, off], policy: ONLY_DEFAULT }).map((row) => row.id)).toEqual([
+      "default",
+      "g1",
+      "claude-code",
+    ]);
+  });
+
+  it("lists a Chat-off pool only while the setting holds it or runs on it, with the reason", () => {
+    const off = pool("tts", "Voice only", { disabledKinds: { chat: true } });
+    const held = buildPoolRows({ pools: [...POOLS, off], policy: ONLY_DEFAULT, keepIds: ["tts"] });
+    expect(held.find((row) => row.id === "tts")).toMatchObject({ chatOff: true, detail: "Chat is off in this pool" });
+    expect(held.map((row) => row.id)).toEqual(["default", "g1", "claude-code", "tts"]);
+    expect(buildPoolRows({ pools: [...POOLS, off], keepIds: [null, undefined] }).map((row) => row.id)).not.toContain("tts");
   });
 
   it("flags an empty pool", () => {

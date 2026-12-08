@@ -123,14 +123,25 @@ export function poolCountWords(pool: Pick<AccountPool, "accountCount" | "readyCo
   return plural(pool.accountCount, "account", "accounts");
 }
 
-/** The pool rows of a chooser, Default first as `useAccountPools` sorts them, each with what to say about it. */
+/**
+ * The pool rows of a chooser, Default first as `useAccountPools` sorts them, each with what to say about it.
+ *
+ * A pool with Chat switched off is not offered: every place a pool is chosen here covers chat (a chat, an agent's
+ * default, a project's default, a harness), so a pool that cannot run chat is left out of the list, not shown greyed
+ * (Frank, 6 Dec 2026: off must mean not offered). The one exception is a pool the setting holds or runs on now
+ * (`keepIds`), which stays listed with a plain warning so the person can see why the chat cannot run and move off it.
+ */
 export function buildPoolRows(params: {
   pools: readonly AccountPool[];
   /** The pool id this setting runs on now, if known. */
   inForceId?: string | null;
   policy?: ProjectPoolPolicy | null;
+  /** Pool ids to list even with Chat off: the one the setting holds and the one in force. */
+  keepIds?: ReadonlyArray<string | null | undefined>;
 }): PoolRow[] {
-  return params.pools.map((pool) => {
+  const keep = new Set((params.keepIds ?? []).filter((id): id is string => typeof id === "string"));
+  const offered = params.pools.filter((pool) => pool.disabledKinds?.chat !== true || keep.has(pool.id));
+  return offered.map((pool) => {
     const outsideProject = isOutsideProject(params.policy, pool.id);
     const chatOff = pool.disabledKinds?.chat === true;
     const empty = pool.accountCount === 0;
