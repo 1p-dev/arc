@@ -416,14 +416,14 @@ describe("step 4 agent backup export", () => {
   });
 
   it("refuses rollingWindow fallback when allowRollingWindow is false", async () => {
-    // 2 GiB archive on a filesystem with only 1.1 GiB free fits a 2-part rolling window
-    // (when partBytes = 256 MiB => 512 MiB window) but NOT the 2 GiB whole set.
+    // 3 GiB archive on a filesystem with 2.5 GiB free fits a 2-part rolling window
+    // (2 x 128 MiB = 256 MiB plus storage headroom) but NOT the 3 GiB whole set.
     const fakeStatfs = async () => ({
-      totalBytes: 4_000 * 1024 * 1024,
-      freeBytes: 1_100 * 1024 * 1024,
+      totalBytes: 10 * 1024 * 1024 * 1024,
+      freeBytes: 2_500 * 1024 * 1024,
     });
     const rollingAllowed = await planPreparedSet({
-      archiveBytes: 2 * 1024 * 1024 * 1024,
+      archiveBytes: 3 * 1024 * 1024 * 1024,
       partBytes: 128 * 1024 * 1024,
       statfs: fakeStatfs,
       allowRollingWindow: true,
@@ -435,7 +435,7 @@ describe("step 4 agent backup export", () => {
     }
 
     const wholeOnly = await planPreparedSet({
-      archiveBytes: 2 * 1024 * 1024 * 1024,
+      archiveBytes: 3 * 1024 * 1024 * 1024,
       partBytes: 128 * 1024 * 1024,
       statfs: fakeStatfs,
       allowRollingWindow: false,

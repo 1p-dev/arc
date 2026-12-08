@@ -22,7 +22,6 @@
 import * as fsSync from "node:fs";
 import { open as openFile, unlink } from "node:fs/promises";
 import path from "node:path";
-import { pipeline } from "node:stream/promises";
 import { createAgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
 import { reserveStorage } from "../../infra/storage-admission.js";
 import { workspaceGet } from "../../workspaces/manager.js";
@@ -315,10 +314,20 @@ async function copyHandleExclusive(
     throw new ExportFileWriteError("write_failed", `Could not create destination file '${filename}'.`);
   }
   try {
-    await pipeline(
-      source.createReadStream({ autoClose: false, start: 0 }),
-      out.createWriteStream({ autoClose: false }),
-    );
+    const chunk = Buffer.allocUnsafe(64 * 1024);
+    let offset = 0;
+    while (true) {
+      const { bytesRead } = await source.read(chunk, 0, chunk.length, offset);
+      if (bytesRead === 0) {
+        break;
+      }
+      let written = 0;
+      while (written < bytesRead) {
+        const res = await out.write(chunk, written, bytesRead - written, offset + written);
+        written += res.bytesWritten;
+      }
+      offset += bytesRead;
+    }
     const writtenStat = await out.stat();
     if (!writtenStat.isFile() || writtenStat.nlink !== 1) {
       throw new ExportFileWriteError("unsafe_path", `Destination file '${filename}' is not an unshared regular file.`);

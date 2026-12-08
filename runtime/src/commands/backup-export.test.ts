@@ -455,7 +455,7 @@ describe("host CLI backup export and Vault-only gateway RPCs", () => {
           },
         },
       ),
-    ).rejects.toThrow(/\[REDACTED\]/u);
+    ).rejects.toThrow(/__REDACTED__/u);
     try {
       await backupMoveCodeCommand(
         runtime,
