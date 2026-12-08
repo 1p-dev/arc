@@ -63,6 +63,11 @@ _gv.__g1_tokenUsageCache = tokenUsageCache;
  * The capture slot lives on a global singleton in `infra/cpu-profile-capture.ts`,
  * so a start/stop pair survives a module evaluated twice.
  */
+/** An agent folder name from a session key, or null when it could leave the agents folder. */
+function safeAgentDir(agentDir: string | null | undefined): string | null {
+  return agentDir && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(agentDir) && !agentDir.includes("..") ? agentDir : null;
+}
+
 export const debugHandlers: GatewayRequestHandlers = {
   // --- Event loop health probe ---
 
@@ -334,13 +339,15 @@ export const debugHandlers: GatewayRequestHandlers = {
       let meta: Record<string, unknown> | null = null;
       let resolvedSessionId = paramSessionId;
 
-      if (paramTranscriptFile) {
-        try {
-          await fs.access(paramTranscriptFile);
-          filePath = paramTranscriptFile;
-        } catch {
-          /* not found */
-        }
+      // A caller-supplied path is never read: this method is READ scope, so a
+      // path would let any read caller open any jsonl the gateway user can
+      // reach. The transcript is found from the session key only.
+      if (paramTranscriptFile !== undefined) {
+        respond(false, {
+          error: "transcript_file_not_accepted",
+          message: "transcriptFile is not accepted. Pass sessionKey (and sessionId for a deleted session).",
+        });
+        return;
       }
 
       if (!filePath && sessionKey) {
@@ -350,7 +357,7 @@ export const debugHandlers: GatewayRequestHandlers = {
           resolvedSessionId = (storeMeta as any).sessionId;
           filePath = await resolveSessionFile(storeMeta as any, sessionKey);
         } else {
-          const agentDir = parseAgentIdFromKey(sessionKey);
+          const agentDir = safeAgentDir(parseAgentIdFromKey(sessionKey));
           if (agentDir && paramSessionId) {
             filePath = await findDeletedTranscriptById(agentDir, paramSessionId);
           }
@@ -358,7 +365,7 @@ export const debugHandlers: GatewayRequestHandlers = {
       }
 
       if (!filePath && resolvedSessionId && sessionKey) {
-        const agentDir = parseAgentIdFromKey(sessionKey);
+        const agentDir = safeAgentDir(parseAgentIdFromKey(sessionKey));
         if (agentDir) {
           filePath = await findDeletedTranscriptById(agentDir, resolvedSessionId);
         }
