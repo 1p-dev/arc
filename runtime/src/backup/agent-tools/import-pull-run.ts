@@ -137,8 +137,12 @@ async function defaultResolveMoveCode(vault: VaultToolContext, itemId: string): 
   return await (await getVaultService()).resolveForBackupMoveCode(context, itemId);
 }
 
+const NEW_MOVE_CODE_STEP =
+  "ask the user for a new move code from the old Arc (run backup_export with for: 'move' there), then call import_pull again.";
+
 /** Tool-only remedy for a pull refusal (never names a page). */
-export function pullRemedy(code: string): string {
+export function pullRemedy(code: string, options?: { discarded?: boolean }): string {
+  const discarded = options?.discarded === true;
   switch (code) {
     case "move_code_invalid":
     case "vault_ref_invalid":
@@ -150,23 +154,29 @@ export function pullRemedy(code: string): string {
     case "expired":
     case "revoked":
     case "already_claimed":
-      return "Ask the user for a fresh move code from the old Arc (run backup_export with for: 'move' there), then call import_pull again.";
+      return "Ask the user for a new move code from the old Arc (run backup_export with for: 'move' there), then call import_pull again.";
     case "own_code":
       return "That move code belongs to this Arc: run import_pull on the destination Arc instead.";
     case "unreachable":
-      return "Check that the old Arc is running and reachable at its public address, then call import_pull again.";
+      return discarded
+        ? `Check that the old Arc is running and reachable at its public address, ${NEW_MOVE_CODE_STEP}`
+        : "Check that the old Arc is running and reachable at its public address, then call import_pull again.";
     case "part_too_large":
       return "A part is larger than move transfer allows: export the backup with for: 'file' on the old Arc and stage it with import_archive.";
     case "too_new":
-      return "Update this Arc to at least the old Arc's version, then call import_pull again with a fresh move code.";
+      return `Update this Arc to at least the old Arc's version, ${NEW_MOVE_CODE_STEP}`;
     case "wont_fit":
-      return "Free disk space on this Arc or export a smaller selection on the old Arc, then call import_pull again.";
+      return `Free disk space on this Arc or export a smaller selection on the old Arc, ${NEW_MOVE_CODE_STEP}`;
+    case "check_failed":
+      return `Resolve the reported preflight issue on this Arc, ${NEW_MOVE_CODE_STEP}`;
     case "not_fresh":
       return "This archive holds only instance settings with nothing to merge into an Arc in use; restore it on a fresh Arc instead.";
     case "passphrase_required":
       return "Ask the user for the backup's unlock code (best saved as a Vault item) and call import_unlock with this importId. If you give up and call import_cancel, the old Arc will need a new move code because this code's claim stays spent there.";
     default:
-      return "Check backup_status and resolve the reported issue before trying again.";
+      return discarded
+        ? `Resolve the reported issue (check backup_status), ${NEW_MOVE_CODE_STEP}`
+        : "Check backup_status and resolve the reported issue before trying again.";
   }
 }
 
@@ -291,7 +301,7 @@ export async function runAgentPull(
         message: hardBlockerMessage(first.code),
         blockers: hardBlockers,
         discarded: true,
-        remedy: pullRemedy(first.code),
+        remedy: pullRemedy(first.code, { discarded: true }),
       };
     }
 
@@ -352,7 +362,7 @@ export async function runAgentPull(
           detail: error.detail,
           blockers: error.blockers,
           discarded: true,
-          remedy: pullRemedy(error.code),
+          remedy: pullRemedy(error.code, { discarded: true }),
         };
       }
       return {
@@ -361,7 +371,7 @@ export async function runAgentPull(
         code: "pull_failed",
         message: "The backup pull could not be confirmed and was discarded.",
         discarded: true,
-        remedy: pullRemedy("pull_failed"),
+        remedy: pullRemedy("pull_failed", { discarded: true }),
       };
     }
 
@@ -384,7 +394,7 @@ export async function runAgentPull(
       code: "pull_failed",
       message: "The backup pull failed unexpectedly and was discarded.",
       discarded: true,
-      remedy: pullRemedy("pull_failed"),
+      remedy: pullRemedy("pull_failed", { discarded: true }),
     };
   }
 }

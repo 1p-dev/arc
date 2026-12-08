@@ -1001,6 +1001,8 @@ describe("step 5 agent import_pull", () => {
     });
     expect(JSON.stringify(wontFit)).toContain("wont_fit");
     expect(JSON.stringify(wontFit)).toContain('"discarded":true');
+    expect(JSON.stringify(wontFit)).toContain("new move code");
+    expect(JSON.stringify(wontFit)).toContain("backup_export");
     const fitRec = listImports().find(
       (r) => r.id !== importId && r.id !== limitImportId && r.id !== startedPage.importId,
     );
@@ -1022,6 +1024,7 @@ describe("step 5 agent import_pull", () => {
       "part_too_large",
       "too_new",
       "wont_fit",
+      "check_failed",
       "not_fresh",
       "passphrase_required",
       "pull_failed",
@@ -1030,6 +1033,13 @@ describe("step 5 agent import_pull", () => {
       const remedy = pullRemedy(code);
       expect(remedy, code).not.toMatch(/page|\/|http/i);
       expect(remedy, code).toMatch(/import_pull|import_unlock|import_archive|backup_export|backup_status|fresh Arc/);
+    }
+    // Any post-claim discarded refusal tells the agent the single-claim move code is spent and to get a new one.
+    for (const code of ["wont_fit", "check_failed", "too_new", "unreachable", "pull_failed", "failed"]) {
+      const remedy = pullRemedy(code, { discarded: true });
+      expect(remedy, `${code} (discarded)`).not.toMatch(/page|\/|http/i);
+      expect(remedy, `${code} (discarded)`).toContain("new move code");
+      expect(remedy, `${code} (discarded)`).toMatch(/backup_export.*for: 'move'/);
     }
     const tool = createImportPullTool({ agentId: "main", sessionKey: "agent:main:main", platformVersion: VERSION });
     const meta = JSON.stringify([tool.description, tool.parameters]);

@@ -599,7 +599,9 @@ export function createImportUnlockTool(ctx: ImportToolContext): AnyAgentTool {
           tool: "import_unlock",
           kind: "unsupported",
           message: result.pullConfirmFailure.message,
-          remedy: runtime.pullRemedy(result.pullConfirmFailure.code),
+          remedy: runtime.pullRemedy(result.pullConfirmFailure.code, {
+            discarded: result.pullConfirmFailure.discarded,
+          }),
           details: {
             code: result.pullConfirmFailure.code,
             ...(result.pullConfirmFailure.blockers ? { blockers: result.pullConfirmFailure.blockers } : {}),
