@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,6 +6,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveHarnessBoundPool } from "../../gateway/harness-pool/pool-binding.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { applyProjectGraph, createProject, deleteProject, updateProject } from "../../projects/store.js";
+import { clearRuntimeAuthProfileStoreSnapshots } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { evaluateAvailability } from "../availability/evaluate.js";
 import { getApiKeyForModel } from "../model-auth.js";
@@ -39,11 +40,15 @@ import {
 import { _routerInternals, resolveRoute } from "./router.js";
 import { setRoutingDbPathForTests } from "./store.js";
 
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+
 describe("routing.poolFenceSeen flag and routing.db fail-closed policy (T-1207 / T-1204)", () => {
   let tempDir = "";
+  let prevAgentDir: string | undefined;
 
   beforeEach(() => {
     tempDir = mkdtempSync(path.join(os.tmpdir(), "p1-pool-fence-seen-"));
+    prevAgentDir = process.env.PLAYER_ONE_AGENT_DIR;
     setPlayerOneDbPathForTests(null);
     resetRoutingDbDegradedWarnForTests();
     setRoutingDbPathForTests(path.join(tempDir, "routing.db"));
@@ -51,6 +56,12 @@ describe("routing.poolFenceSeen flag and routing.db fail-closed policy (T-1207 /
 
   afterEach(() => {
     vi.restoreAllMocks();
+    if (prevAgentDir === undefined) {
+      delete process.env.PLAYER_ONE_AGENT_DIR;
+    } else {
+      process.env.PLAYER_ONE_AGENT_DIR = prevAgentDir;
+    }
+    clearRuntimeAuthProfileStoreSnapshots();
     setRoutingDbPathForTests(null);
     setPlayerOneDbPathForTests(null);
     closePlayerOneDb();
@@ -280,7 +291,18 @@ describe("routing.poolFenceSeen flag and routing.db fail-closed policy (T-1207 /
       }
     }
 
-    // 3. resolveRoute refusals under fenced unavailable routing.db and explicit named pool.
+    // 3. resolveRoute refusals under fenced unavailable routing.db and explicit named pool (real auth-profiles.json on disk).
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "anthropic:acct-a": { type: "api_key", provider: "anthropic", key: "test-a" },
+      },
+    };
+    const authDir = mkdtempSync(path.join(tempDir, "auth-grep-"));
+    writeFileSync(path.join(authDir, "auth-profiles.json"), JSON.stringify(store));
+    process.env.PLAYER_ONE_AGENT_DIR = authDir;
+    clearRuntimeAuthProfileStoreSnapshots();
+
     writeAccountPool({
       id: "g1",
       name: "G1",
@@ -292,7 +314,6 @@ describe("routing.poolFenceSeen flag and routing.db fail-closed policy (T-1207 /
     setRoutingDbPathForTests(unwritableRoutingDir);
 
     const cfg = {
-      auth: { profiles: { "anthropic:acct-a": { provider: "anthropic", mode: "api_key" } } },
       models: { providers: { anthropic: { models: [{ id: "claude-sonnet-4-6" }] } } },
     } as unknown as PlayerOneConfig;
 
@@ -312,33 +333,29 @@ describe("routing.poolFenceSeen flag and routing.db fail-closed policy (T-1207 /
       }
     }
 
-    // 4. model-auth refusal when handed UNREADABLE_ACCOUNT_POOL_ID.
-    const store: AuthProfileStore = {
-      version: 1,
-      profiles: {
-        "anthropic:acct-a": { type: "api_key", provider: "anthropic", key: "test-a" },
-      },
-    };
-    try {
-      await getApiKeyForModel({
-        model: {
-          id: "claude-sonnet-4-6",
-          name: "claude-sonnet-4-6",
-          api: "anthropic-messages",
-          provider: "anthropic",
-          baseUrl: "https://api.anthropic.com",
-          reasoning: false,
-          input: ["text"],
-          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-          contextWindow: 16_000,
-          maxTokens: 2048,
-        } as never,
-        store,
-        poolId: UNREADABLE_ACCOUNT_POOL_ID,
-        routableFor: "chat",
-      });
-    } catch (err) {
-      surfaces.push(err instanceof Error ? err.message : String(err));
+    // 4. model-auth refusals (UNREADABLE_ACCOUNT_POOL_ID, fenced Default, and explicit profileId with no poolId).
+    const model = {
+      id: "claude-sonnet-4-6",
+      name: "claude-sonnet-4-6",
+      api: "anthropic-messages",
+      provider: "anthropic",
+      baseUrl: "https://api.anthropic.com",
+      reasoning: false,
+      input: ["text"],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 16_000,
+      maxTokens: 2048,
+    } as const;
+    for (const opts of [
+      { poolId: UNREADABLE_ACCOUNT_POOL_ID, routableFor: "chat" as const },
+      { poolId: DEFAULT_ACCOUNT_POOL_ID, routableFor: "chat" as const },
+      { profileId: "anthropic:acct-a" },
+    ]) {
+      try {
+        await getApiKeyForModel({ model: model as never, store, ...opts });
+      } catch (err) {
+        surfaces.push(err instanceof Error ? err.message : String(err));
+      }
     }
 
     // 5. evaluateAvailability explanation when handed UNREADABLE_ACCOUNT_POOL_ID.

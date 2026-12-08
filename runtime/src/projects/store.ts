@@ -2693,6 +2693,7 @@ export function restoreProjectsBackupState(state: ProjectsBackupState): void {
     db.exec("ROLLBACK");
     throw error;
   }
+  observePoolFence();
   emitProjectsChanged({ action: "restore" });
 }
 

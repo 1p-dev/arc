@@ -53,8 +53,12 @@ import { normalizeProviderId, normalizeProviderIdForAuth } from "./model-selecti
 import { mayServePlanRow } from "./providers/player-one-plan-in-use.js";
 import { accountListsModel } from "./providers/router-account-lists.js";
 import { assertSignInDestination } from "./providers/sign-in-destination.js";
-import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "./routing/pool-fence-seen.js";
-import { isHardPoolFenceId, UNREADABLE_ACCOUNT_POOL_ID } from "./routing/pools-store.js";
+import {
+  isPoolFenceSeen,
+  isRoutingStoreAvailable,
+  ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL,
+} from "./routing/pool-fence-seen.js";
+import { DEFAULT_ACCOUNT_POOL_ID, isHardPoolFenceId, UNREADABLE_ACCOUNT_POOL_ID } from "./routing/pools-store.js";
 import {
   TEST_HARNESS_API_KEY,
   TEST_HARNESS_PROVIDER_ID,
@@ -424,7 +428,11 @@ export async function resolveApiKeyForProvider(params: {
   const explicitProfileAllowed =
     !params.allowedProfiles || (profileId ? params.allowedProfiles.includes(profileId) : false);
   const explicitProfileInPool = (() => {
-    if (!profileId || !params.poolId) {
+    if (!profileId) {
+      return true;
+    }
+    const effectivePoolId = params.poolId?.trim();
+    if (!effectivePoolId && (isRoutingStoreAvailable() || !isPoolFenceSeen())) {
       return true;
     }
     const poolOrder = resolveAuthProfileOrder({
@@ -432,7 +440,7 @@ export async function resolveApiKeyForProvider(params: {
       store,
       provider,
       ...(params.modelId ? { modelId: params.modelId } : {}),
-      poolId: params.poolId,
+      poolId: effectivePoolId || DEFAULT_ACCOUNT_POOL_ID,
       ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
       ...(params.routableFor ? { routableFor: params.routableFor, named: [profileId] } : {}),
       turnContext,
@@ -475,7 +483,7 @@ export async function resolveApiKeyForProvider(params: {
   // With keys only, the order is narrowed to keys before the kind leaves out the kept-out accounts, so a call that
   // may use a kept-out key still finds it where the provider's routable account is a sign-in it cannot carry.
   const use = params.use ?? (params.routableFor && params.routableFor !== "chat" ? "automatic" : undefined);
-  const { order, refused, onlyWhenPicked, poolFenced } = resolveAuthProfileOrderForUse({
+  const { order, refused, onlyWhenPicked, poolFenced, storeUnavailableFenced } = resolveAuthProfileOrderForUse({
     cfg,
     store,
     provider,
@@ -625,6 +633,14 @@ export async function resolveApiKeyForProvider(params: {
     if (authOverride === undefined && hasBedrockHostAuth(provider, cfg)) {
       return resolveAwsSdkAuthInfo();
     }
+  }
+
+  if (storeUnavailableFenced) {
+    throw new FailoverError(ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL, {
+      reason: "auth",
+      provider,
+      ...(params.modelId ? { model: params.modelId } : {}),
+    });
   }
 
   // Nothing resolved from the auth store or a keyless source. If the canonical

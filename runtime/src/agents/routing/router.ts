@@ -1772,7 +1772,7 @@ function autoProvidersInRoutingOrderInScope(
       return null;
     }
   })();
-  const scopedIds = ids.filter((id) => providerServesChatInPool(id, activePool, store, cfg));
+  const scopedIds = ids.filter((id) => providerServesChatInPool(id, activePool, store));
   const poolProviderOrder = effectiveProviderOrderForPool(activePool, compiled.providerOrder, store);
   const providersWithProfiles = new Set<string>();
   if (store?.profiles) {
@@ -1796,7 +1796,7 @@ function autoProvidersInRoutingOrderInScope(
   const verdictFor = (row: AutoRowQuery): AvailabilityVerdict | null => {
     const normProvider = normalizeProviderIdForAuth(row.provider);
     if (!providersWithProfiles.has(normProvider) && row.allowedProfileIds === undefined) {
-      if (!providerServesChatInPool(row.provider, activePool, store, cfg)) {
+      if (!providerServesChatInPool(row.provider, activePool, store)) {
         return evaluateRow({ provider: row.provider, model: row.model });
       }
       return null;
@@ -1959,7 +1959,6 @@ function providerServesChatInPool(
   providerId: string,
   pool: AccountPool | undefined,
   store: AuthProfileStore | null,
-  cfg?: PlayerOneConfig,
 ): boolean {
   if (pool?.disabledKinds?.chat === true) {
     return false;
@@ -1968,45 +1967,28 @@ function providerServesChatInPool(
   // fixture, custom endpoint) may serve, as env keys and managed infrastructure may. A stored profile is reached only
   // through the active pool's own list, Default's included.
   const payerFallback = !isHardPoolFenceId(pool?.id);
-  const normalizedTarget = normalizeProviderIdForAuth(providerId);
-  const matchingIds: string[] = [];
-  const matchingConfigIds: string[] = [];
-  let sawProviderProfile = false;
-  if (store?.profiles) {
-    for (const [id, cred] of Object.entries(store.profiles)) {
-      if (normalizeProviderIdForAuth(cred.provider) !== normalizedTarget) {
-        continue;
-      }
-      sawProviderProfile = true;
-      if (cred.type === "machine" || isManagedInfrastructureCredential(cred)) {
-        continue;
-      }
-      if (!pool || pool.accountOrder.includes(id)) {
-        matchingIds.push(id);
-      }
-    }
-  }
-  if (cfg?.auth?.profiles) {
-    for (const [id, profile] of Object.entries(cfg.auth.profiles)) {
-      if (store?.profiles?.[id]) {
-        continue;
-      }
-      if (normalizeProviderIdForAuth(profile.provider) !== normalizedTarget) {
-        continue;
-      }
-      sawProviderProfile = true;
-      if (!pool || pool.accountOrder.includes(id)) {
-        matchingConfigIds.push(id);
-      }
-    }
-  }
-  if (!store?.profiles && !sawProviderProfile) {
+  if (!store?.profiles) {
     return payerFallback && isProviderExtensionAvailableForRouter(providerId);
   }
-  if (matchingIds.length === 0 && matchingConfigIds.length === 0) {
+  const normalizedTarget = normalizeProviderIdForAuth(providerId);
+  const matchingIds: string[] = [];
+  let sawProviderProfile = false;
+  for (const [id, cred] of Object.entries(store.profiles)) {
+    if (normalizeProviderIdForAuth(cred.provider) !== normalizedTarget) {
+      continue;
+    }
+    sawProviderProfile = true;
+    if (cred.type === "machine" || isManagedInfrastructureCredential(cred)) {
+      continue;
+    }
+    if (!pool || pool.accountOrder.includes(id)) {
+      matchingIds.push(id);
+    }
+  }
+  if (matchingIds.length === 0) {
     if (sawProviderProfile) {
-      // Stored or config-registered profiles exist for this provider, but none are eligible operator chat accounts
-      // (e.g. machine-only, platform-managed infrastructure, or outside the active pool).
+      // Stored profiles exist for this provider, but none are eligible operator chat accounts
+      // (e.g. machine-only, platform-managed infrastructure, or outside a named pool).
       return false;
     }
     // Keyless, fixture, or custom operator-defined provider without stored credentials:
@@ -2016,13 +1998,10 @@ function providerServesChatInPool(
     }
     return keylessProviderInPool(providerId, pool);
   }
-  if (matchingConfigIds.length > 0 && isProviderExtensionAvailableForRouter(providerId)) {
-    return true;
-  }
   return matchingIds.some((id) => {
-    const cred = store?.profiles?.[id];
+    const cred = store.profiles[id];
     return (
-      Boolean(cred) && isCredentialExtensionInstalled(cred) && servedKindsOfStoredProfile(store!, id).includes("chat")
+      Boolean(cred) && isCredentialExtensionInstalled(cred) && servedKindsOfStoredProfile(store, id).includes("chat")
     );
   });
 }
@@ -2077,16 +2056,14 @@ function implicitDefaultChain(params: {
   // with no stored profile at all (keyless) also counts, as `providerServesChatInPool` says.
   const poolProviderSet = activePool
     ? new Set(
-        deriveProviderOrderFromPool(
-          activePool.accountOrder,
-          (profileId) => store?.profiles?.[profileId]?.provider ?? cfg.auth?.profiles?.[profileId]?.provider,
-        ).map((id) => normalizeProviderIdForAuth(id)),
+        deriveProviderOrderFromPool(activePool.accountOrder, (profileId) => store?.profiles?.[profileId]?.provider).map(
+          (id) => normalizeProviderIdForAuth(id),
+        ),
       )
     : undefined;
-  const storedProviders = new Set([
-    ...Object.values(store?.profiles ?? {}).map((cred) => normalizeProviderIdForAuth(cred.provider)),
-    ...Object.values(cfg.auth?.profiles ?? {}).map((profile) => normalizeProviderIdForAuth(profile.provider)),
-  ]);
+  const storedProviders = new Set(
+    Object.values(store?.profiles ?? {}).map((cred) => normalizeProviderIdForAuth(cred.provider)),
+  );
   const candidateIds = poolProviderSet
     ? params.connectedIds.filter((id) => {
         const key = normalizeProviderIdForAuth(id);
@@ -2101,7 +2078,7 @@ function implicitDefaultChain(params: {
       break;
     }
     // Skip non-chat providers/accounts (e.g. ElevenLabs, Voyage, Brave) so they never break chat routing.
-    if (!providerServesChatInPool(providerId, activePool, store, cfg)) {
+    if (!providerServesChatInPool(providerId, activePool, store)) {
       continue;
     }
     const top = flagshipForProvider(cfg, providerId);
@@ -2662,7 +2639,7 @@ function resolutionFacts(cfg: PlayerOneConfig, compiled: CompiledRoutes, activeP
       const connectivity = resolveProviderConnectivity(cfg);
       const hadConnectionData = connectivity.ids.length > 0;
       const store = readStoreOnce();
-      const ids = connectivity.ids.filter((id) => providerServesChatInPool(id, activePool, store, cfg));
+      const ids = connectivity.ids.filter((id) => providerServesChatInPool(id, activePool, store));
       connections = { ids, set: new Set(ids), disabled: connectivity.disabled, hadConnectionData };
     }
     return connections;
