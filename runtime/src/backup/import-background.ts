@@ -31,6 +31,7 @@ import { readFileSync } from "node:fs";
 import { A2A_CONNECTIONS_PATHS } from "../a2a/contract.js";
 import { resolveA2aExpectedOrigin } from "../a2a/http/request-url.js";
 import { getTaggedLogger } from "../logging/tagged-log.js";
+import type { TurnOrigin } from "../sessions/message-origin.js";
 import { chatKindOf } from "../sessions/session-key-utils.js";
 import { resolveGlobalMap } from "../shared/global-singleton.js";
 import { VERSION } from "../version.js";
@@ -504,13 +505,17 @@ export function planImportV7WithOperations(
   response: ImportPlanResponse;
   operations: Array<{ sourceKey: string; operation: string; targetId: string }>;
   projects: Array<{ sourceProjectId: string; targetProjectId: string; create: boolean }>;
+  fullRestore: boolean;
+  flowScheduleCount: number;
+  activeJobCount: number;
 } {
   const rec = requirePreviewed(importId);
   const preview = requirePreviewSummary(rec);
   const diff = diffOf(rec);
   const resolution = resolveV7Resolution(resolutionV7, diff);
   const plan = planImport(importId, resolution);
-  throwIfBlocked(preview.blockers, planAppliesInstance(plan, diff));
+  const fullRestore = planAppliesInstance(plan, diff);
+  throwIfBlocked(preview.blockers, fullRestore);
   const planDigest = planDigestOf(plan, resolution);
   patchRestoreState(importId, { plan: { digest: planDigest, resolution: resolutionV7 } });
   const counts = { create: 0, overwrite: 0, keep: 0, skip: 0 };
@@ -540,7 +545,14 @@ export function planImportV7WithOperations(
     targetProjectId: project.targetProjectId,
     create: project.create,
   }));
-  return { response, operations, projects };
+  return {
+    response,
+    operations,
+    projects,
+    fullRestore,
+    flowScheduleCount: plan?.flowScheduleCount ?? 0,
+    activeJobCount: plan?.activeJobCount ?? 0,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -824,7 +836,13 @@ export interface StartApplyOptions {
  */
 export async function startApply(
   importId: string,
-  request: { resolution: ImportResolutionV7; planDigest: string; actor?: string; startedBySessionKey?: string },
+  request: {
+    resolution: ImportResolutionV7;
+    planDigest: string;
+    actor?: string;
+    startedBySessionKey?: string;
+    approvingTurn?: TurnOrigin;
+  },
   options: StartApplyOptions = {},
 ): Promise<void> {
   if (runningMap().has(importId)) {
@@ -886,6 +904,7 @@ export async function startApply(
           hold,
           recordHold,
           ...(request.actor ? { actor: request.actor } : {}),
+          ...(request.approvingTurn ? { approvingTurn: request.approvingTurn } : {}),
           onProgress: (entitiesDone) => {
             patchRestoreState(importId, { progress: { entitiesDone, entitiesTotal: total } });
           },

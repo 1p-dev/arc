@@ -20,6 +20,7 @@
 import { getMemorySystem } from "../../knowledge/memory-systems.js";
 import { getOrchestrationDb, sqlParams } from "../../player-one-db/orchestration-store.js";
 import { getProject, listProjects } from "../../projects/store.js";
+import type { TurnOrigin } from "../../sessions/message-origin.js";
 import { getApplier } from "../apply.js";
 import {
   INSTANCE_ENTITY_TYPE,
@@ -52,6 +53,9 @@ export type AgentPlan = {
   plan: ImportPlanResponse;
   resolution: ImportResolutionV7;
   kinds: KindCounts;
+  fullRestore: boolean;
+  flowScheduleCount: number;
+  activeJobCount: number;
   includesSecrets: boolean;
   /** The dependencies mapped to live agents for the caller. */
   autoMapped: Record<string, string>;
@@ -336,6 +340,9 @@ export function planWithLiveDependencies(importId: string, input: AgentResolutio
     plan: planned.response,
     resolution,
     kinds: countsByKind(planned.operations),
+    fullRestore: planned.fullRestore,
+    flowScheduleCount: planned.flowScheduleCount,
+    activeJobCount: planned.activeJobCount,
     includesSecrets,
     autoMapped,
     organisation: organisationOf({ planned, resolution, diff, projects, byKind: clash.byKind }),
@@ -439,6 +446,7 @@ export async function applyPlanned(params: {
   includesSecrets: boolean;
   actor: string;
   sessionKey?: string;
+  approvingTurn?: TurnOrigin;
 }): Promise<void> {
   // The page's apply door refuses anything but a previewed import; so does this one.
   if (getImport(params.importId)?.status !== "previewed") {
@@ -456,5 +464,6 @@ export async function applyPlanned(params: {
     planDigest: params.planDigest,
     actor: params.actor,
     ...(params.sessionKey ? { startedBySessionKey: params.sessionKey } : {}),
+    ...(params.approvingTurn ? { approvingTurn: params.approvingTurn } : {}),
   });
 }
