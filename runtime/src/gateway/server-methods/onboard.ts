@@ -371,7 +371,9 @@ export const onboardHandlers: GatewayRequestHandlers = {
           recordRemovedPlayerOnePlan(planProfileId);
         }
         // Removing a provider's last account disconnects its providers.db row too so no leftover `<provider>:config`
-        // row comes back on the next status read or pool reconcile (D-1207 done-gate gap B). Re-check synchronously
+        // row comes back on the next status read or pool reconcile (D-1207 done-gate gap B). For curated providers
+        // this also clears any `enabled=0` switch-off and custom `base_url`, which is harmless unless a `1p.json`
+        // `models.providers` entry or host credentials still keep the provider keyless-routable. Re-check synchronously
         // right before deleting: a connect that landed during the awaits keeps its row (P3-2), a linked router's row
         // is dropped only for an authoritative operator so account removal matches main (P3-1), Player One plan rows
         // keep their removal marker (`player-one-plans.ts`), and a row cleanup error never fails an already-completed

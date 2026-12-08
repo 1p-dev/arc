@@ -59,8 +59,6 @@ export type AccountAddTarget = { poolId: string; expiresAt: number; providerId?:
 export type PoolMembershipReconcileResult = {
   seeded: boolean;
   placed: Array<{ id: string; poolId: string }>;
-  /** Dead account ids pruned from stored pool lists because no matching account exists. */
-  pruned?: Array<{ id: string; poolId: string }>;
 };
 
 type PoolRow = { id: string; account_order_json: string };
@@ -188,11 +186,6 @@ export function reconcilePoolMembership(params: {
   now?: number;
   /** Tests only: the seed choice; production reads `SEED_EVERY_ACCOUNT`. */
   seedEveryAccount?: boolean;
-  /**
-   * Drop stored pool ids that are not in `candidates` (default `true`). Callers pass `false` when the account store
-   * could not be read, so a transient read error never wipes pool memberships.
-   */
-  pruneStale?: boolean;
 }): PoolMembershipReconcileResult {
   const handle = openRoutingStoreHandle();
   if (!handle) {
@@ -200,7 +193,6 @@ export function reconcilePoolMembership(params: {
   }
   const now = params.now ?? Date.now();
   const seedEveryAccount = params.seedEveryAccount ?? SEED_EVERY_ACCOUNT;
-  const pruneStale = params.pruneStale ?? true;
   const candidates = new Map<string, PoolMemberCandidate>();
   for (const c of params.candidates) {
     const id = c.id.trim();
@@ -208,8 +200,7 @@ export function reconcilePoolMembership(params: {
       candidates.set(id, { ...c, id });
     }
   }
-  // Read-only first: after the seed, a run where every account already sits in a pool and no stale id lingers
-  // takes no write lock.
+  // Read-only first: after the seed, a run where every account already sits in a pool takes no write lock.
   if (readPoolMembershipMarker()) {
     const pooled = new Set<string>();
     for (const row of handle.stmt(`SELECT account_order_json FROM account_pools`).all() as Array<{
@@ -220,13 +211,11 @@ export function reconcilePoolMembership(params: {
       }
     }
     const hasDefault = Boolean(handle.stmt(`SELECT 1 FROM account_pools WHERE id = ?`).get(DEFAULT_ACCOUNT_POOL_ID));
-    const hasStale = pruneStale && [...pooled].some((id) => !candidates.has(id));
-    if (hasDefault && !hasStale && [...candidates.keys()].every((id) => pooled.has(id))) {
+    if (hasDefault && [...candidates.keys()].every((id) => pooled.has(id))) {
       return { seeded: false, placed: [] };
     }
   }
   const placed: Array<{ id: string; poolId: string }> = [];
-  const pruned: Array<{ id: string; poolId: string }> = [];
   let seeded = false;
   let changed = false;
   handle.db.exec("BEGIN IMMEDIATE");
@@ -245,22 +234,6 @@ export function reconcilePoolMembership(params: {
       changed = true;
     }
     const touched = new Set<string>();
-    if (pruneStale) {
-      for (const [poolId, order] of orders) {
-        const kept: string[] = [];
-        for (const id of order) {
-          if (candidates.has(id)) {
-            kept.push(id);
-          } else {
-            pruned.push({ id, poolId });
-          }
-        }
-        if (kept.length !== order.length) {
-          orders.set(poolId, kept);
-          touched.add(poolId);
-        }
-      }
-    }
     const inAnyPool = (id: string) => [...orders.values()].some((order) => order.includes(id));
     const append = (poolId: string, id: string) => {
       const order = orders.get(poolId);
@@ -349,5 +322,5 @@ export function reconcilePoolMembership(params: {
   if (changed) {
     handle.bump();
   }
-  return { seeded, placed, ...(pruned.length > 0 ? { pruned } : {}) };
+  return { seeded, placed };
 }

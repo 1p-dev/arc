@@ -15,7 +15,7 @@ import {
 import { isRouterConnectionAccount } from "./account-use-refusal.js";
 import { isManagedInfrastructureCredential, isPlatformOwnedProfile } from "./credential-state.js";
 import { checkOnboardStatus } from "./onboard-status.js";
-import { ensureAuthProfileStore, getAuthStoreLoadError, onAuthProfileStoreSnapshotsCleared } from "./store.js";
+import { ensureAuthProfileStore, onAuthProfileStoreSnapshotsCleared } from "./store.js";
 import type { AuthProfileStore } from "./types.js";
 import { isVirtualAccountCredential } from "./virtual-account-fields.js";
 
@@ -75,17 +75,12 @@ const log = createSubsystemLogger("account-pools");
  */
 export function reconcileAccountPoolMembership(params?: { stateDir?: string }): PoolMembershipReconcileResult {
   try {
-    const candidates = listPoolMemberCandidates(params);
-    const pruneStale = !getAuthStoreLoadError();
-    const result = reconcilePoolMembership({ candidates, pruneStale });
-    const pruned = result.pruned ?? [];
-    if (result.seeded || result.placed.length > 0 || pruned.length > 0) {
-      const action = result.seeded ? "seed" : result.placed.length > 0 ? "placed" : "pruned";
-      const placedSummary =
-        result.placed.length > 0 ? ` ${result.placed.map((p) => `${p.id}->${p.poolId}`).join(",")}` : "";
-      const prunedSummary =
-        pruned.length > 0 ? ` pruned=${pruned.length} ${pruned.map((p) => `${p.id}@${p.poolId}`).join(",")}` : "";
-      log.info(`[account-pools] ${action} added=${result.placed.length}${placedSummary}${prunedSummary}`);
+    const result = reconcilePoolMembership({ candidates: listPoolMemberCandidates(params) });
+    if (result.seeded || result.placed.length > 0) {
+      log.info(
+        `[account-pools] ${result.seeded ? "seed" : "placed"} added=${result.placed.length}` +
+          (result.placed.length > 0 ? ` ${result.placed.map((p) => `${p.id}->${p.poolId}`).join(",")}` : ""),
+      );
     }
     return result;
   } catch (err) {
