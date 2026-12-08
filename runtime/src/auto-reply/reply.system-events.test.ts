@@ -27,11 +27,7 @@ type SeenRun = { prompt?: string; inboundSystemEntries?: InboundSystemEntry[] };
 
 const SESSION_KEY = "agent:main:whatsapp:direct:+1001";
 
-async function captureRun(
-  body: string,
-  beforeRun: () => void,
-  ctxOverrides?: Partial<MsgContext>,
-): Promise<SeenRun> {
+async function captureRun(body: string, beforeRun: () => void, ctxOverrides?: Partial<MsgContext>): Promise<SeenRun> {
   return withTempHomeBase(
     async (home) => {
       runEmbeddedPiAgentMock.mockReset();
