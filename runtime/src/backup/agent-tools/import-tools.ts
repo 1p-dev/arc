@@ -2,11 +2,12 @@
 // for an agent (plan: private-repo/1p/plans/backup-restore/sections/04-agent-import-export.md).
 //
 //   import_conversations  conversation files from another assistant -> a staged, previewed import
-//   import_archive        archive parts the Backups page exported   -> a staged, previewed import
+//   import_archive        archive parts (paths or folder) in a workspace -> a staged, previewed import
+//   import_pull           pulls a backup from another Arc by move code or Vault ref -> staged import
 //   import_plan           the plan an apply would carry out, with its counts and warnings
 //   import_apply          the operator's confirm card, then the apply
 //   import_cancel         discards a staged import: its parts and extracted copy go, its record stays
-//   import_unlock         unlocks an encrypted import with the code the user gave, or a Vault item
+//   import_unlock         unlocks an encrypted import (or confirms a waiting pull) with code or Vault ref
 //
 // An agent's import always merges: this instance's own settings (the
 // `instance` part) are never applied (import-plan-run.ts), so a full backup
@@ -19,12 +20,17 @@
 
 import type { AnyAgentTool } from "../../agents/tools/common.js";
 import { errorResult, jsonResult } from "../../agents/tools/common.js";
+import type { OperatorDeviceTurn } from "../../agents/tools/policy/operator-devices.js";
 import { createLazyRuntimeModule } from "../../shared/lazy-runtime.js";
 import type { VaultToolContext } from "../../vault/access.js";
+import type { WorkspaceCallerContext } from "../../workspaces/access.js";
 import type { ImportChatKind } from "../full-contracts.js";
 import { restoreImportLink } from "../status-tool.js";
+import { pullTurnRefusal, type BackupTurnGateDeps } from "./backup-turn-gate.js";
 import { checkImportConfirmation, formatLeftOutChatKinds, importConfirmCard } from "./import-confirm-card.js";
 import type { AgentResolutionInput } from "./import-plan-run.js";
+import type { AgentPullDeps } from "./import-pull-run.js";
+import type { StageArchiveDeps, StagedImport, UnlockStagedDeps } from "./import-stage-run.js";
 import { parseAgentUnlock, type AgentUnlockInput } from "./import-unlock-input.js";
 import type { AgentUnlockOutcome } from "./import-unlock-run.js";
 
@@ -35,10 +41,19 @@ const SKILL_HINT = "Load the import-export skill before the first call.";
 export type ImportToolContext = {
   sessionKey?: string;
   agentId?: string;
+  senderIsOwner?: boolean;
+  operatorDeviceTurn?: OperatorDeviceTurn;
   runId?: string;
   platformVersion: string;
-  /** The calling agent as the Vault knows it, for an unlock code given as a Vault item. Built from the tool context, never from params. */
+  /** The calling agent as the Vault knows it, for codes given as Vault items. Built from the tool context, never from params. */
   vault?: VaultToolContext;
+  /** Caller identity for workspace read access checks in `import_archive`. Built from the tool context, never from params. */
+  workspaceCaller?: WorkspaceCallerContext;
+  /** Test seams. */
+  turnGateDeps?: BackupTurnGateDeps;
+  pullDeps?: AgentPullDeps;
+  stageArchiveDeps?: StageArchiveDeps;
+  unlockStagedDeps?: UnlockStagedDeps;
 };
 
 function actorOf(ctx: ImportToolContext): string {
@@ -167,19 +182,33 @@ const RESOLUTION_PROPERTIES = {
   },
 } as const;
 
-function stagedResult(staged: { importId: string; status: string; previewSettled: boolean; refusals: unknown[] }) {
+function stagedResult(staged: StagedImport) {
+  const missing = staged.missingParts ?? [];
+  const hasMissing = missing.length > 0 || staged.partCountUnknown === true;
+  let next: string;
+  if (staged.status === "previewed") {
+    next = "Read the preview with backup_status, then call import_plan.";
+  } else if (hasMissing && staged.status === "uploading") {
+    next =
+      missing.length > 0
+        ? `Backup is incomplete (missing part(s): ${missing.join(", ")}); add the remaining parts or check refusals, then follow it with backup_status.`
+        : "Backup is incomplete (last part with master manifest not yet staged, or encrypted parts still locked); add the remaining parts or call import_unlock, then follow it with backup_status.";
+  } else if (staged.status === "uploading" || staged.status === "staged") {
+    next =
+      "If the backup is encrypted, ask the user for its unlock code (best saved as a Vault item) and call import_unlock; otherwise follow it with backup_status.";
+  } else {
+    next = "Follow it with backup_status.";
+  }
   return {
     importId: staged.importId,
     status: staged.status,
     previewSettled: staged.previewSettled,
     refusals: staged.refusals,
+    ...(staged.stagedParts ? { stagedParts: staged.stagedParts } : {}),
+    ...(missing.length > 0 ? { missingParts: missing } : {}),
+    ...(staged.partCountUnknown ? { partCountUnknown: true } : {}),
     link: restoreImportLink(staged.importId),
-    next:
-      staged.status === "previewed"
-        ? "Read the preview with backup_status, then call import_plan."
-        : staged.status === "uploading" || staged.status === "staged"
-          ? "If the backup is encrypted, ask the user for its unlock code (best saved as a Vault item) and call import_unlock; otherwise follow it with backup_status."
-          : "Follow it with backup_status.",
+    next,
   };
 }
 
@@ -271,6 +300,7 @@ export function createImportConversationsTool(ctx: ImportToolContext): AnyAgentT
         workspaceId: text(params, "workspaceId"),
         folder: text(params, "folder"),
         actor: actorOf(ctx),
+        ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}),
         platformVersion: ctx.platformVersion,
         ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}),
       });
@@ -301,19 +331,24 @@ export function createImportArchiveTool(ctx: ImportToolContext): AnyAgentTool {
     label: "Import a backup archive",
     ownerOnly: true,
     description:
-      "Stages a backup archive the Backups page exported (its export-...-part-NNN.zip parts, and the manifest if there is one), dropped into a workspace, and previews it. Every part of the backup must be given. " +
+      "Stages a backup archive the Backups page exported (its export-...-part-NNN.zip or .zip.age parts, and the manifest if given) from explicit workspace paths or a workspace folder, ordered and checked by each part.json, reporting any missing, duplicate or foreign parts, and previews it. " +
       SKILL_HINT,
     parameters: {
       type: "object",
       additionalProperties: false,
-      required: ["workspaceId", "paths"],
+      required: ["workspaceId"],
       properties: {
         workspaceId: { type: "string", description: "The workspace holding the parts (its UUID)." },
         paths: {
           type: "array",
           minItems: 1,
           items: { type: "string" },
-          description: "Each part's path, relative to the workspace.",
+          description: "Each part's path, relative to the workspace. Pass either paths or folder, not both.",
+        },
+        folder: {
+          type: "string",
+          description:
+            "A workspace folder holding *.zip or *.zip.age parts (non-recursive; '' or '/' for the workspace root), ordered and checked by each part.json. Pass either folder or paths, not both.",
         },
         unlock: UNLOCK_PROPERTY,
       },
@@ -324,30 +359,169 @@ export function createImportArchiveTool(ctx: ImportToolContext): AnyAgentTool {
       if (unlock && "error" in unlock) {
         return unlock.error;
       }
-      const runtime = await loadRuntime();
-      const result = await runtime.stageArchive({
-        workspaceId: text(params, "workspaceId"),
-        paths: texts(params, "paths") ?? [],
-        actor: actorOf(ctx),
-        ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}),
-        ...(unlock
-          ? {
-              unlock: (importId: string) =>
-                runtime.unlockForAgent({ importId, unlock, vault: ctx.vault ?? {}, actor: actorOf(ctx) }),
-            }
-          : {}),
-      });
-      if (!result.ok) {
+      const hasPaths = params.paths !== undefined;
+      const hasFolder = params.folder !== undefined;
+      if (hasPaths === hasFolder) {
         return errorResult({
           tool: "import_archive",
           kind: "unsupported",
+          message: "Provide either paths or folder, not both.",
+          remedy:
+            "Call import_archive with workspaceId and either paths (a list of part paths) or folder (a workspace folder).",
+        });
+      }
+      if (hasFolder && typeof params.folder !== "string") {
+        return errorResult({
+          tool: "import_archive",
+          kind: "unsupported",
+          message: "folder must be a relative workspace path string.",
+          remedy: "Call import_archive with folder set to a relative path inside the workspace.",
+        });
+      }
+      const runtime = await loadRuntime();
+      const result = await runtime.stageArchive(
+        {
+          workspaceId: text(params, "workspaceId"),
+          ...(hasPaths ? { paths: texts(params, "paths") ?? [] } : {}),
+          ...(hasFolder ? { folder: params.folder as string } : {}),
+          actor: actorOf(ctx),
+          ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}),
+          ...(ctx.workspaceCaller ? { workspaceCaller: ctx.workspaceCaller } : {}),
+          ...(unlock
+            ? {
+                unlock: (importId: string) =>
+                  runtime.unlockForAgent({ importId, unlock, vault: ctx.vault ?? {}, actor: actorOf(ctx) }),
+              }
+            : {}),
+        },
+        ctx.stageArchiveDeps,
+      );
+      if (!result.ok) {
+        return errorResult({
+          tool: "import_archive",
+          kind: result.code === "workspace_inaccessible" ? "policy" : "unsupported",
           message: result.message,
-          details: { code: result.code },
+          details: { code: result.code, ...(result.refusals ? { refusals: result.refusals } : {}) },
         });
       }
       return jsonResult({
         ...stagedResult(result.staged),
         ...(result.unlock ? { unlock: unlockReport(result.unlock) } : {}),
+      });
+    },
+  };
+}
+
+export function createImportPullTool(ctx: ImportToolContext): AnyAgentTool {
+  return {
+    name: "import_pull",
+    label: "Pull a backup from another Arc",
+    ownerOnly: true,
+    description:
+      "Pulls a backup from another Arc using a single-claim move code (pasted as code, or better as a Vault ref codeRef) and stages its parts here with no confirm card (staging changes nothing until import_apply). For encrypted backups, pass unlock (Vault ref or code) to unlock before parts move. Neither code nor unlock is ever echoed, logged or stored. Operator's own chat turn only. " +
+      SKILL_HINT,
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        code: {
+          type: "string",
+          description:
+            "The move code pasted by the user (player-one-move-1...). Pass either code or codeRef, not both. Never echoed.",
+        },
+        codeRef: {
+          type: "string",
+          description:
+            'A Vault item reference holding the move code, as "vault:{id}" (preferred; oc_vault gives it as commandRef). Pass either codeRef or code, not both. Never echoed.',
+        },
+        unlock: UNLOCK_PROPERTY,
+      },
+    },
+    async execute(_toolCallId, rawParams) {
+      const gateRefusal = pullTurnRefusal(
+        {
+          agentId: ctx.agentId,
+          sessionKey: ctx.sessionKey,
+          senderIsOwner: ctx.senderIsOwner,
+          operatorDeviceTurn: ctx.operatorDeviceTurn,
+          vault: ctx.vault,
+        },
+        ctx.turnGateDeps,
+      );
+      if (gateRefusal) {
+        return errorResult({
+          tool: "import_pull",
+          kind: "policy",
+          message: gateRefusal.message,
+          details: { code: gateRefusal.code },
+          remedy: "Ask the operator to run the backup pull from their own chat on this Arc.",
+        });
+      }
+      const params = (rawParams ?? {}) as Record<string, unknown>;
+      const unlock = unlockFrom(params, "import_pull");
+      if (unlock && "error" in unlock) {
+        return unlock.error;
+      }
+      const runtime = await loadRuntime();
+      const parsedCode = runtime.parseAgentMoveCode(params);
+      if ("refusal" in parsedCode) {
+        return errorResult({
+          tool: "import_pull",
+          kind: "unsupported",
+          message: parsedCode.message,
+          details: { code: parsedCode.refusal },
+          remedy: runtime.pullRemedy(parsedCode.refusal),
+        });
+      }
+      const result = await runtime.runAgentPull(
+        {
+          codeInput: parsedCode,
+          ...(unlock ? { unlock } : {}),
+          actor: actorOf(ctx),
+          ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}),
+          vault: ctx.vault ?? {},
+        },
+        ctx.pullDeps,
+      );
+      if (!result.ok) {
+        return errorResult({
+          tool: "import_pull",
+          kind: result.kind,
+          message: result.message,
+          remedy: result.remedy,
+          details: {
+            code: result.code,
+            ...(result.detail ? { refusalDetail: result.detail } : {}),
+            ...(result.blockers && result.blockers.length > 0 ? { blockers: result.blockers } : {}),
+            ...(result.discarded ? { discarded: true } : {}),
+          },
+        });
+      }
+      if (result.awaitingUnlock) {
+        return jsonResult({
+          importId: result.importId,
+          status: "passphrase_required",
+          pullState: "awaitingConfirmation",
+          sourceHost: result.sourceHost,
+          encrypted: true,
+          summary: result.summary,
+          codeWith: result.codeSource === "vault" ? "the Vault item" : "the code given",
+          ...(result.unlock ? { unlock: unlockReport(result.unlock) } : {}),
+          link: restoreImportLink(result.importId),
+          next: "The move code is claimed and no parts have moved yet, because this backup is encrypted. Ask the user for its unlock code (best saved as a Vault item) and call import_unlock with this importId to unlock and start pulling. If the user gives up, call import_cancel — note that the old Arc will need a new move code because this code's single claim stays spent there.",
+        });
+      }
+      return jsonResult({
+        importId: result.importId,
+        status: "uploading",
+        pullState: result.pullState,
+        sourceHost: result.sourceHost,
+        encrypted: result.encrypted,
+        summary: result.summary,
+        codeWith: result.codeSource === "vault" ? "the Vault item" : "the code given",
+        ...(result.unlock ? { unlock: unlockReport(result.unlock) } : {}),
+        link: restoreImportLink(result.importId),
+        next: "Pull confirmed and parts are arriving. Follow progress with backup_status until previewed, then call import_plan.",
       });
     },
   };
@@ -386,8 +560,33 @@ export function createImportUnlockTool(ctx: ImportToolContext): AnyAgentTool {
       }
       const importId = text(params, "importId");
       const runtime = await loadRuntime();
-      const result = await runtime.unlockStaged(importId, (id) =>
-        runtime.unlockForAgent({ importId: id, unlock, vault: ctx.vault ?? {}, actor: actorOf(ctx) }),
+      const awaitingPull = (ctx.unlockStagedDeps?.isPullWaiting ?? runtime.isPullAwaitingConfirmation)(importId);
+      if (awaitingPull) {
+        const gateRefusal = pullTurnRefusal(
+          {
+            agentId: ctx.agentId,
+            sessionKey: ctx.sessionKey,
+            senderIsOwner: ctx.senderIsOwner,
+            operatorDeviceTurn: ctx.operatorDeviceTurn,
+            vault: ctx.vault,
+          },
+          ctx.turnGateDeps,
+        );
+        if (gateRefusal) {
+          return errorResult({
+            tool: "import_unlock",
+            kind: "policy",
+            message: gateRefusal.message,
+            details: { code: gateRefusal.code },
+            remedy: "Ask the operator to unlock and confirm the backup pull from their own chat on this Arc.",
+          });
+        }
+      }
+      const result = await runtime.unlockStaged(
+        importId,
+        (id) => runtime.unlockForAgent({ importId: id, unlock, vault: ctx.vault ?? {}, actor: actorOf(ctx) }),
+        { actor: actorOf(ctx), ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}) },
+        ctx.unlockStagedDeps,
       );
       if (!result.unlock.ok) {
         return errorResult({
@@ -395,6 +594,31 @@ export function createImportUnlockTool(ctx: ImportToolContext): AnyAgentTool {
           kind: result.unlock.refusal === "vault_ref_refused" ? "policy" : "unsupported",
           message: result.unlock.message,
           remedy: unlockRemedy(result.unlock.refusal),
+        });
+      }
+      if (result.pullConfirmFailure) {
+        return errorResult({
+          tool: "import_unlock",
+          kind: "unsupported",
+          message: result.pullConfirmFailure.message,
+          remedy: runtime.pullRemedy(result.pullConfirmFailure.code, {
+            discarded: result.pullConfirmFailure.discarded,
+          }),
+          details: {
+            code: result.pullConfirmFailure.code,
+            ...(result.pullConfirmFailure.blockers ? { blockers: result.pullConfirmFailure.blockers } : {}),
+            discarded: result.pullConfirmFailure.discarded,
+          },
+        });
+      }
+      if (result.pullConfirmed) {
+        return jsonResult({
+          importId: result.pullConfirmed.importId,
+          status: "uploading",
+          pullState: result.pullConfirmed.pullState,
+          unlock: unlockReport(result.unlock),
+          link: restoreImportLink(result.pullConfirmed.importId),
+          next: "Unlocked and pull confirmed. Follow progress with backup_status until previewed, then call import_plan.",
         });
       }
       return jsonResult({
@@ -648,6 +872,7 @@ export function createImportTools(ctx: ImportToolContext): AnyAgentTool[] {
   return [
     createImportConversationsTool(ctx),
     createImportArchiveTool(ctx),
+    createImportPullTool(ctx),
     createImportPlanTool(),
     createImportApplyTool(ctx),
     createImportCancelTool(ctx),

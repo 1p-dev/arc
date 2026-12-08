@@ -2,10 +2,12 @@
 // the tools does not pull the import engine into every agent's load.
 
 export { stageArchive, stageConversations, unlockStaged } from "./import-stage-run.js";
+export { parseAgentMoveCode, pullRemedy, runAgentPull } from "./import-pull-run.js";
 export { unlockForAgent } from "./import-unlock-run.js";
 export { applyPlanned, planWithLiveDependencies, secretsRefusal } from "./import-plan-run.js";
 export { isImportEncrypted } from "../import-staging.js";
 export { discardImport } from "../import-discard.js";
+export { isPullAwaitingConfirmation } from "../move/readers.js";
 export { resolveCardApprovingTurn } from "../import-origin.js";
 export { readBackupStatusSnapshot } from "../status-tool.js";
 export { readRunTurnOrigin } from "../../agents/turn-origin.js";
