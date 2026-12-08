@@ -993,7 +993,7 @@ describe("step 5 agent import_pull", () => {
       await until(
         "discarded end-of-job notice delivered",
         () => notices.length === 1,
-        () => undefined,
+        async () => undefined,
       );
       expect(notices[0].sessionKey).toBe("agent:main:main");
       expect(notices[0].text).toContain(limitImportId);
