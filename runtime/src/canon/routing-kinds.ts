@@ -14,7 +14,7 @@ import { isProviderExtensionInstalled } from "./provider-extension-installed.js"
  * The ids are the ones the kind resolver and its stores already use:
  *
  *   - `chat` is the one resolver of its own (`resolveRoute`);
- *   - `judgement` is Decisions, `embedding` is Embeddings, `live-voice` is
+ *   - `judgement` is Decisions, `embedding` is Memory search, `live-voice` is
  *     Live calls;
  *   - `spoken-replies` is named for the use, since `speech` is the voice model
  *     each provider speaks with;
@@ -65,8 +65,32 @@ export const ROUTING_KIND_LABELS: Readonly<Record<RoutingKind, string>> = {
   "live-voice": "Live calls",
   "call-listening": "Listening on calls",
   realtime: "Realtime",
-  embedding: "Embeddings",
+  embedding: "Memory search",
 };
+
+/**
+ * What an outsider loses on an account whose "Other people's use" is off, as one phrase ("chat, decisions or web
+ * search"): the kinds given, in the canon's order, each in its own label (`ROUTING_KIND_LABELS`) lowercased at the
+ * start, so the caption and the notice say exactly what the Used for rows show. Frank, 7 Dec 2026 08:43, "enforce it
+ * fully", and the lead's 11:51 rule: name the kinds the account serves, never a fixed list.
+ * A call's listening and realtime are its Live calls use (`accountUseOf`), so they read as Live calls.
+ * Unknown kinds are dropped (the list may come from a stored record). Undefined when none is left.
+ */
+export function outsideLossWords(kinds: readonly string[]): string | undefined {
+  const given = new Set(kinds.map((kind) => (isRoutingKind(kind) ? accountUseOf(kind) : kind)));
+  const words: string[] = [];
+  for (const kind of ROUTING_KINDS) {
+    const label = ROUTING_KIND_LABELS[kind];
+    const word = label.charAt(0).toLowerCase() + label.slice(1);
+    if (given.has(kind) && !words.includes(word)) {
+      words.push(word);
+    }
+  }
+  if (words.length <= 1) {
+    return words[0];
+  }
+  return `${words.slice(0, -1).join(", ")} or ${words[words.length - 1]}`;
+}
 
 /**
  * The kind whose use an account keeps for a kind's rows: its own, or, for a call's lists, Live calls. An account has

@@ -17,6 +17,7 @@
 // skills, and the operator's press would mean nothing. Pure.
 
 import type { CardRecord } from "../../ui-cards/types.js";
+import type { ImportChatKind } from "../full-contracts.js";
 
 export const IMPORT_CONFIRM_ACTION = "import";
 const IMPORT_CONFIRM_LABEL = "Import";
@@ -24,14 +25,126 @@ const IMPORT_CONFIRM_LABEL = "Import";
 /** Per kind of item (`chat`, `agent`, `skill`, ...): how many the plan adds and replaces. */
 export type KindCounts = Record<string, { create: number; overwrite: number }>;
 
+/** Where the incoming items go and what happens on a clash: the choices the one yes covers. */
+export type ImportOrganisation = {
+  /** Each planned project: its name in the backup, and the project here it lands in, or the new one it becomes. */
+  projects: Array<{ from: string; to: string; isNew: boolean }>;
+  /** The rule for an item already here, and any rule of its own a kind has. */
+  clash: { byDefault: "skip" | "overwrite"; byKind: Record<string, "skip" | "overwrite"> };
+  /** Memory Spaces and workspaces the plan replaces: the name here, and the backup's when it differs. */
+  replaced: Array<{ kind: string; name: string; incoming?: string }>;
+  /** Kinds the backup holds that the plan brings none of. */
+  kindsLeftOut: string[];
+};
+
 export type ImportConfirmFacts = {
   importId: string;
   planDigest: string;
   kinds: KindCounts;
   /** Items the plan leaves as they are (already here, or not selected). */
   untouched: number;
+  /** Chats left out by `exceptKinds` (including their child chats), counted by chat kind. */
+  leftOutChatKinds?: Partial<Record<ImportChatKind, number>>;
+  /** True when the plan applies the `instance` part (a full restore, not a merge). */
+  fullRestore?: boolean;
+  /** Additional automations switched off on a merge (flow schedules and active jobs). */
+  switchedOff?: { flowSchedules?: number; activeJobs?: number };
   includesSecrets: boolean;
+  organisation?: ImportOrganisation;
 };
+
+/** The most entries a card names in one list; the rest are counted. */
+export const CARD_LIST_LIMIT = 5;
+/** The longest name a card shows, in characters, before it is cut with an ellipsis. */
+const CARD_NAME_LIMIT = 40;
+
+/**
+ * A name someone else chose (the backup's, another chat's, the agent's), made
+ * safe to show inside the card's markdown: no control, format or bidi
+ * characters, no markdown or link syntax, no quotes of its own to close the
+ * card's, whitespace collapsed and its length capped. Empty when nothing
+ * printable is left.
+ */
+export function quoted(name: string): string {
+  const plain = name
+    .normalize("NFKC")
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ")
+    .replace(/[*_`[\]()<>#|~\\!"'\u2018\u2019\u201A\u201B\u201C\u201D\u201E\u201F\u00AB\u00BB\u2039\u203A]/gu, "")
+    // After the markdown is gone, so "ht*tp://" cannot become a link once its "*" is dropped.
+    .replace(/https?:\/\/\S*|www\.\S*/giu, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+  const points = codePointsOf(plain);
+  return points.length > CARD_NAME_LIMIT
+    ? `${points
+        .slice(0, CARD_NAME_LIMIT - 1)
+        .join("")
+        .trimEnd()}…`
+    : plain;
+}
+
+/** A text's code points, so a cut never splits a character in two. */
+export function codePointsOf(text: string): string[] {
+  const points: string[] = [];
+  for (const point of text) {
+    points.push(point);
+  }
+  return points;
+}
+
+function q(name: string): string {
+  return `\u201C${quoted(name) || "unnamed"}\u201D`;
+}
+
+/** A list of at most CARD_LIST_LIMIT entries, the rest counted. */
+function capped(entries: readonly string[]): string {
+  const shown = entries.slice(0, CARD_LIST_LIMIT);
+  const more = entries.length - shown.length;
+  return more > 0 ? `${shown.join("; ")}; and ${more} more` : shown.join("; ");
+}
+
+function kindPlural(kind: string): string {
+  return (KIND_NAMES[kind] ?? [kind, kind])[1];
+}
+
+function ruleWords(rule: "skip" | "overwrite"): string {
+  return rule === "overwrite" ? "replaced" : "kept";
+}
+
+/** The card's lines on where things go and what happens on a clash, in a fixed order. */
+function organisationLines(organisation: ImportOrganisation): string[] {
+  const lines: string[] = [];
+  if (organisation.projects.length > 0) {
+    const entries = organisation.projects.map((project) =>
+      project.isNew
+        ? `${q(project.from)} as a new project ${q(project.to)}`
+        : `${q(project.from)} into ${q(project.to)}`,
+    );
+    lines.push(`Projects: ${capped(entries)}.`);
+  }
+  const { byDefault, byKind } = organisation.clash;
+  const exceptions = Object.keys(byKind)
+    .toSorted()
+    .filter((kind) => kind !== "chat")
+    .map((kind) => `${kindPlural(kind)} ${ruleWords(byKind[kind])}`);
+  lines.push(
+    `Items already here: ${ruleWords(byDefault)}${exceptions.length > 0 ? `, except ${capped(exceptions)}` : ""}; chats already here are always kept.`,
+  );
+  if (organisation.replaced.length > 0) {
+    const entries = organisation.replaced.map(
+      (item) =>
+        `${(KIND_NAMES[item.kind] ?? [item.kind])[0]} ${q(item.name)}${item.incoming === undefined ? "" : ` (the backup's ${q(item.incoming)})`}`,
+    );
+    lines.push(`Replaced with the backup's: ${capped(entries)}.`);
+  }
+  if (organisation.kindsLeftOut.length > 0) {
+    const leftOut = organisation.kindsLeftOut
+      .toSorted()
+      .map((kind) => (kind === "instance" ? "the backup's own instance settings" : kindPlural(kind)));
+    lines.push(`Not brought, by choice: ${capped(leftOut)}.`);
+  }
+  return lines;
+}
 
 export type ImportConfirmCard = {
   title: string;
@@ -83,13 +196,97 @@ function listed(kinds: KindCounts, operation: "create" | "overwrite"): string {
     .join(", ");
 }
 
+const CHAT_KIND_NAMES: Record<ImportChatKind, [string, string]> = {
+  cron: ["cron run", "cron runs"],
+  helper: ["helper chat", "helper chats"],
+  user: ["user chat", "user chats"],
+};
+
+const CHAT_KIND_ORDER: readonly ImportChatKind[] = ["cron", "helper", "user"];
+
+/** Human-readable count of chats left out by kind, e.g. "214 cron runs and 40 helper chats", or null when none. */
+export function formatLeftOutChatKinds(counts: Partial<Record<ImportChatKind, number>> | undefined): string | null {
+  if (!counts) {
+    return null;
+  }
+  const parts: string[] = [];
+  for (const kind of CHAT_KIND_ORDER) {
+    const count = counts[kind] ?? 0;
+    if (count > 0) {
+      const [one, many] = CHAT_KIND_NAMES[kind];
+      parts.push(`${count} ${count === 1 ? one : many}`);
+    }
+  }
+  if (parts.length === 0) {
+    return null;
+  }
+  if (parts.length === 1) {
+    return parts[0];
+  }
+  if (parts.length === 2) {
+    return `${parts[0]} and ${parts[1]}`;
+  }
+  return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+}
+
+function joinAnd(parts: readonly string[]): string {
+  if (parts.length <= 1) {
+    return parts[0] ?? "";
+  }
+  if (parts.length === 2) {
+    return `${parts[0]} and ${parts[1]}`;
+  }
+  return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+}
+
+/**
+ * One sentence on a merge when the plan brings automations that arrive switched
+ * off (scheduled tasks, declared flow schedules, and active jobs). Absent on a
+ * full restore (which restores states via Go live) or when none come in.
+ */
+function switchedOffMergeLine(facts: ImportConfirmFacts): string | null {
+  const isFullRestore =
+    facts.fullRestore === true || (facts.kinds.instance?.create ?? 0) + (facts.kinds.instance?.overwrite ?? 0) > 0;
+  if (isFullRestore) {
+    return null;
+  }
+  const scheduledTasks = (facts.kinds.scheduledTask?.create ?? 0) + (facts.kinds.scheduledTask?.overwrite ?? 0);
+  const flowSchedules = facts.switchedOff?.flowSchedules ?? 0;
+  const activeJobs = facts.switchedOff?.activeJobs ?? 0;
+  const parts: string[] = [];
+  let total = 0;
+  if (scheduledTasks > 0) {
+    parts.push(`${scheduledTasks} ${scheduledTasks === 1 ? "scheduled task" : "scheduled tasks"}`);
+    total += scheduledTasks;
+  }
+  if (flowSchedules > 0) {
+    parts.push(`${flowSchedules} ${flowSchedules === 1 ? "flow schedule" : "flow schedules"}`);
+    total += flowSchedules;
+  }
+  if (activeJobs > 0) {
+    parts.push(`${activeJobs} ${activeJobs === 1 ? "job" : "jobs"}`);
+    total += activeJobs;
+  }
+  if (parts.length === 0) {
+    return null;
+  }
+  const verb = parts.length === 1 && total === 1 ? "comes" : "come";
+  return `${joinAnd(parts)} ${verb} in switched off; turn on the ones you want.`;
+}
+
 export function importConfirmCard(facts: ImportConfirmFacts): ImportConfirmCard {
   const added = listed(facts.kinds, "create");
   const replaced = listed(facts.kinds, "overwrite");
+  const leftOut = formatLeftOutChatKinds(facts.leftOutChatKinds);
+  const switchedOffLine = switchedOffMergeLine(facts);
   const lines = [
     added ? `Adds **${added}**.` : "Adds nothing.",
     ...(replaced ? [`Replaces **${replaced}** already here.`] : []),
     ...(facts.untouched > 0 ? [`Leaves ${facts.untouched} item${facts.untouched === 1 ? "" : "s"} as they are.`] : []),
+    ...(leftOut ? [`Leaves out ${leftOut}.`] : []),
+    ...(facts.organisation ? organisationLines(facts.organisation) : []),
+    ...(switchedOffLine ? [switchedOffLine] : []),
+    // Last, so no list above can push it out of sight.
     ...(facts.includesSecrets
       ? ["**Includes secrets**: connected accounts, keys and vault items are written too."]
       : []),

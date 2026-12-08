@@ -350,14 +350,17 @@ async function runAgentTurnWithFallbackUnchecked(
         model: params.followupRun.run.model,
         runId,
       });
+      const turnContext = readTurnUseContextOfRun({
+        ...turnFacts.embeddedContext,
+        ...turnFacts.senderContext,
+        ...turnFacts.runBaseParams,
+        trigger: params.isSentry ? "heartbeat" : "user",
+      });
+      // The dispatch speaks the reply after the run returns, by this same turn (T-1207).
+      params.opts?.onTurnUseContext?.(turnContext);
       const fallbackResult = await runWithModelFallback({
         ...resolveModelFallbackOptions(params.followupRun.run),
-        turnContext: readTurnUseContextOfRun({
-          ...turnFacts.embeddedContext,
-          ...turnFacts.senderContext,
-          ...turnFacts.runBaseParams,
-          trigger: params.isSentry ? "heartbeat" : "user",
-        }),
+        turnContext,
         runId,
         includeFallbackTransition: true,
         // The image travels with the persisted user turn, so a continuation
@@ -539,6 +542,9 @@ async function runAgentTurnWithFallbackUnchecked(
                 // the clean turn and stays out of the visible prompt body.
                 inboundSystemContext: params.followupRun.inboundSystemContext,
                 inboundSystemEntries: params.followupRun.inboundSystemEntries,
+                ...(params.followupRun.inboundAttachmentPaths?.length
+                  ? { inboundAttachmentPaths: params.followupRun.inboundAttachmentPaths }
+                  : {}),
                 extraSystemPrompt: params.followupRun.run.extraSystemPrompt,
                 toolResultFormat: (() => {
                   const channel = resolveMessageChannel(params.sessionCtx.Surface, params.sessionCtx.Provider);

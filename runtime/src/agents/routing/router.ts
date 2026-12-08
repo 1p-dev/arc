@@ -41,6 +41,7 @@ import { normalizeProviderId } from "../provider-id.js";
 import { readProviders } from "../providers/store.js";
 import { isTestHarnessProviderEnabled, TEST_HARNESS_PROVIDER_ID } from "../test-harness/catalog.js";
 import {
+  emptyDefaultFailClosedPool,
   emptyFailClosedPool,
   type ResolvedActivePool,
   resolveActivePoolForContext,
@@ -58,9 +59,17 @@ import {
 import { migrateLegacyRoutingIntoStore } from "./migrate.js";
 import { builtInJob } from "./needs.js";
 import {
+  isPoolFenceSeen,
+  isRoutingStoreAvailable,
+  ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL,
+  warnRoutingDbDegraded,
+} from "./pool-fence-seen.js";
+import {
   type AccountPool,
   DEFAULT_ACCOUNT_POOL_ID,
   deriveProviderOrderFromPool,
+  isHardPoolFenceId,
+  listAccountPools,
   readAccountPool,
   readDefaultAccountPool,
 } from "./pools-store.js";
@@ -513,6 +522,11 @@ type PrimedCatalog = {
   /** Keys marked `manualOnly` in the catalogue (explicit selection only; excluded from implicit defaults). */
   manualOnlyKeys?: Set<string>;
   signature: string;
+  /**
+   * The catalogue array this prime was built from. `loadModelCatalog` hands back the same memoised array until the
+   * catalogue is reset, so the same array means nothing a prime reads has changed. Absent on a fixture's prime.
+   */
+  source?: readonly unknown[];
 };
 
 /**
@@ -563,6 +577,9 @@ function isNonAgentic(caps: Record<string, ModelCapabilityGrade> | undefined): b
 }
 
 let primedCatalog: PrimedCatalog | null = null;
+let modelCatalogRuntime: Promise<typeof import("../model-catalog.runtime.js")> | null = null;
+/** The change handling (purge, superseded-chain migration) of the latest prime, which a caller that skips awaits. */
+let primeSettled: Promise<void> = Promise.resolve();
 
 /**
  * Load the model catalogue and remember the known-model set for sync
@@ -577,8 +594,19 @@ export async function primeRouterCatalog(cfg?: PlayerOneConfig): Promise<void> {
     // module; a static edge to model-catalog would drag the provider-plugin
     // runtime into the core chunk graph (the build's
     // INEFFECTIVE_DYNAMIC_IMPORT guard rejects exactly that).
-    const { loadModelCatalog } = await import("../model-catalog.runtime.js");
+    // One import for the process, shared by concurrent primes rather than one per caller.
+    modelCatalogRuntime ??= import("../model-catalog.runtime.js").catch((err: unknown) => {
+      modelCatalogRuntime = null;
+      throw err;
+    });
+    const { loadModelCatalog } = await modelCatalogRuntime;
     const catalog = await loadModelCatalog({ config: cfg });
+    // Already primed from this catalogue: nothing to rebuild. Every open UI's routing.test primes, and after a
+    // catalogue reset they all arrive together; only the first rebuilds the maps (T-1207).
+    if (primedCatalog?.source === catalog) {
+      await primeSettled;
+      return;
+    }
     const known = new Set<string>();
     const capabilities = new Map<string, Record<string, ModelCapabilityGrade>>();
     const contextWindows = new Map<string, number>();
@@ -652,6 +680,7 @@ export async function primeRouterCatalog(cfg?: PlayerOneConfig): Promise<void> {
       costUnknownKeys,
       manualOnlyKeys,
       signature,
+      source: catalog,
     };
     if (changed) {
       const purged = purgeStaleUnavailable(signature);
@@ -660,12 +689,16 @@ export async function primeRouterCatalog(cfg?: PlayerOneConfig): Promise<void> {
       }
       // A catalogue change is also when a row may have been superseded: move
       // every stored chain naming it onto its successor before recompiling.
-      try {
-        await migrateSupersededRoutingChains();
-      } catch (err) {
-        log.warn(`superseded-model migration failed: ${err instanceof Error ? err.message : String(err)}`);
-      }
-      compiledCache = null;
+      const settled = (async () => {
+        try {
+          await migrateSupersededRoutingChains();
+        } catch (err) {
+          log.warn(`superseded-model migration failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+        compiledCache = null;
+      })();
+      primeSettled = settled;
+      await settled;
     }
   } catch (err) {
     // Keep whatever prime we had; resolution stays lenient without one.
@@ -1402,12 +1435,7 @@ function notRoutableDrop(params: {
       once: params.profileId ? `account:${params.ref.provider}:${params.profileId}` : `account:${params.ref.provider}`,
     };
   }
-  if (
-    params.profileId &&
-    params.activePool &&
-    !params.activePool.isDefault &&
-    !params.activePool.accountOrder.includes(params.profileId)
-  ) {
+  if (params.profileId && params.activePool && !params.activePool.accountOrder.includes(params.profileId)) {
     return {
       reason: "account_not_routable",
       once: `account:${params.ref.provider}:${params.profileId}`,
@@ -1700,9 +1728,22 @@ function autoProvidersInRoutingOrderInScope(
       ? resolveEffectivePoolWithMeta(opts).pool
       : (() => {
           try {
-            return readDefaultAccountPool();
+            const def = readDefaultAccountPool();
+            if (def) {
+              return def;
+            }
+            if (!isRoutingStoreAvailable()) {
+              if (isPoolFenceSeen()) {
+                return emptyDefaultFailClosedPool();
+              }
+              warnRoutingDbDegraded();
+            }
+            return undefined;
           } catch {
-            // No pool context -> Default Pool is in play: degrade to default provider order (store.ts:404).
+            if (isPoolFenceSeen()) {
+              return emptyDefaultFailClosedPool();
+            }
+            warnRoutingDbDegraded();
             return undefined;
           }
         })();
@@ -1822,7 +1863,7 @@ function resolveEffectivePoolWithMeta(
 ): ResolvedActivePool {
   const explicitPoolId = ctx.poolId?.trim().toLowerCase();
   try {
-    const resolved = resolveActivePoolForContext(
+    return resolveActivePoolForContext(
       {
         sessionPoolId: ctx.poolId,
         agentId: ctx.agentId,
@@ -1833,37 +1874,31 @@ function resolveEffectivePoolWithMeta(
         readDefaultPool: readDefaultAccountPool,
       },
     );
-    // Degrade to Default Pool ONLY when Default Pool is in play (store.ts:404).
-    // Any named pool or unreadable agent/project pool binding fails closed.
-    if (
-      resolved.poolId === UNREADABLE_ACTIVE_POOL_ID &&
-      (explicitPoolId === DEFAULT_ACCOUNT_POOL_ID || resolved.source === "default")
-    ) {
-      return {
-        poolId: DEFAULT_ACCOUNT_POOL_ID,
-        pool: undefined,
-        source: explicitPoolId === DEFAULT_ACCOUNT_POOL_ID ? "session_explicit" : "default",
-        exists: true,
-      };
-    }
-    return resolved;
   } catch {
-    if (
-      explicitPoolId === DEFAULT_ACCOUNT_POOL_ID ||
-      (!explicitPoolId && !ctx.agentId?.trim() && !ctx.projectId?.trim())
-    ) {
+    const poolSource: ResolvedActivePool["source"] = explicitPoolId ? "session_explicit" : "default";
+    if (explicitPoolId && explicitPoolId !== DEFAULT_ACCOUNT_POOL_ID) {
       return {
-        poolId: DEFAULT_ACCOUNT_POOL_ID,
-        pool: undefined,
-        source: explicitPoolId === DEFAULT_ACCOUNT_POOL_ID ? "session_explicit" : "default",
-        exists: true,
+        poolId: UNREADABLE_ACTIVE_POOL_ID,
+        pool: emptyFailClosedPool(UNREADABLE_ACTIVE_POOL_ID),
+        source: poolSource,
+        exists: false,
       };
     }
+    if (isPoolFenceSeen()) {
+      return {
+        poolId: DEFAULT_ACCOUNT_POOL_ID,
+        pool: emptyDefaultFailClosedPool(),
+        source: poolSource,
+        exists: true,
+        storeUnavailableFenced: true,
+      };
+    }
+    warnRoutingDbDegraded();
     return {
-      poolId: UNREADABLE_ACTIVE_POOL_ID,
-      pool: emptyFailClosedPool(UNREADABLE_ACTIVE_POOL_ID),
-      source: explicitPoolId ? "session_explicit" : ctx.agentId?.trim() ? "agent" : "project",
-      exists: false,
+      poolId: DEFAULT_ACCOUNT_POOL_ID,
+      pool: undefined,
+      source: poolSource,
+      exists: true,
     };
   }
 }
@@ -1877,21 +1912,42 @@ function formatPoolRefusalReason(resolved: ResolvedActivePool): string | undefin
     return `Chat is turned off for ${pool.name}. Turn chat back on for that pool or choose another pool.`;
   }
   if (pool.id === UNREADABLE_ACTIVE_POOL_ID) {
-    if (resolved.source === "agent") {
-      return "Could not read this agent's account pool binding from the routing store, so chat paused instead of falling back to another payer's accounts. Retry once the routing store is readable or flush routing caches.";
-    }
-    if (resolved.source === "project") {
-      return "Could not read this project's account pool binding, so chat paused instead of falling back to another payer's accounts. Retry once the store is readable.";
-    }
-    return "Could not read the active account pool from the routing store, so chat paused instead of falling back to another payer's accounts. Retry once the routing store is readable or flush routing caches.";
+    return ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL;
   }
-  if (!pool.isDefault && !resolved.exists) {
+  if (isHardPoolFenceId(pool.id) && !resolved.exists) {
+    if (!isRoutingStoreAvailable()) {
+      return ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL;
+    }
     return `Account pool "${pool.name}" could not be found, so chat paused instead of falling back to another payer's accounts. Choose an active pool or restore it.`;
   }
-  if (!pool.isDefault && pool.accountOrder.length === 0) {
+  // Default's empty list may still serve a keyless provider (no stored profile) through its payer policy.
+  if (isHardPoolFenceId(pool.id) && pool.accountOrder.length === 0) {
     return `Account pool "${pool.name}" has no accounts configured for chat. Add an account to that pool or choose another pool.`;
   }
   return undefined;
+}
+
+/**
+ * Whether a provider with no stored account serves in `pool` (D-1207 review P2-6). Its config-defined account
+ * (`<provider>:config`, an Accounts row) is a real member: once that row sits in some pool, the provider serves only
+ * the pools that list it. A keyless provider with no such row anywhere (a fixture, the test harness) keeps the payer
+ * policy: outside a hard fence only.
+ */
+export function keylessProviderInPool(providerId: string, pool: AccountPool | undefined): boolean {
+  if (!pool) {
+    return true;
+  }
+  const configIds = new Set([`${providerId}:config`, `${normalizeProviderIdForAuth(providerId)}:config`]);
+  if (pool.accountOrder.some((id) => configIds.has(id))) {
+    return true;
+  }
+  let listedElsewhere = false;
+  try {
+    listedElsewhere = listAccountPools().some((other) => other.accountOrder.some((id) => configIds.has(id)));
+  } catch {
+    listedElsewhere = true;
+  }
+  return !listedElsewhere && !isHardPoolFenceId(pool.id);
 }
 
 function providerServesChatInPool(
@@ -1902,11 +1958,12 @@ function providerServesChatInPool(
   if (pool?.disabledKinds?.chat === true) {
     return false;
   }
-  if (pool && !pool.isDefault && pool.accountOrder.length === 0) {
-    return false;
-  }
+  // Payer policy, not membership (D-1207): outside a hard fence a provider with no stored profile at all (keyless,
+  // fixture, custom endpoint) may serve, as env keys and managed infrastructure may. A stored profile is reached only
+  // through the active pool's own list, Default's included.
+  const payerFallback = !isHardPoolFenceId(pool?.id);
   if (!store?.profiles) {
-    return (!pool || pool.isDefault) && isProviderExtensionAvailableForRouter(providerId);
+    return payerFallback && isProviderExtensionAvailableForRouter(providerId);
   }
   const normalizedTarget = normalizeProviderIdForAuth(providerId);
   const matchingIds: string[] = [];
@@ -1919,7 +1976,7 @@ function providerServesChatInPool(
     if (cred.type === "machine" || isManagedInfrastructureCredential(cred)) {
       continue;
     }
-    if (!pool || pool.isDefault || pool.accountOrder.includes(id)) {
+    if (!pool || pool.accountOrder.includes(id)) {
       matchingIds.push(id);
     }
   }
@@ -1934,7 +1991,7 @@ function providerServesChatInPool(
     if (!isProviderExtensionAvailableForRouter(providerId)) {
       return false;
     }
-    return !pool || pool.isDefault;
+    return keylessProviderInPool(providerId, pool);
   }
   return matchingIds.some((id) => {
     const cred = store.profiles[id];
@@ -1990,17 +2047,23 @@ function implicitDefaultChain(params: {
   }
   const unavailable = params.unavailable ?? NO_MODELS;
   const effectiveOrder = effectiveProviderOrderForPool(activePool, params.providerOrder, store);
-  const poolProviderSet =
-    activePool && !activePool.isDefault
-      ? new Set(
-          deriveProviderOrderFromPool(
-            activePool.accountOrder,
-            (profileId) => store?.profiles?.[profileId]?.provider,
-          ).map((id) => normalizeProviderIdForAuth(id)),
-        )
-      : undefined;
+  // Providers the active pool's own list holds, Default's included (D-1207). Outside a hard payer fence a provider
+  // with no stored profile at all (keyless) also counts, as `providerServesChatInPool` says.
+  const poolProviderSet = activePool
+    ? new Set(
+        deriveProviderOrderFromPool(activePool.accountOrder, (profileId) => store?.profiles?.[profileId]?.provider).map(
+          (id) => normalizeProviderIdForAuth(id),
+        ),
+      )
+    : undefined;
+  const storedProviders = new Set(
+    Object.values(store?.profiles ?? {}).map((cred) => normalizeProviderIdForAuth(cred.provider)),
+  );
   const candidateIds = poolProviderSet
-    ? params.connectedIds.filter((id) => poolProviderSet.has(normalizeProviderIdForAuth(id)))
+    ? params.connectedIds.filter((id) => {
+        const key = normalizeProviderIdForAuth(id);
+        return poolProviderSet.has(key) || (!storedProviders.has(key) && keylessProviderInPool(id, activePool));
+      })
     : params.connectedIds;
   const orderedIds = orderConnectedProviders(candidateIds, effectiveOrder);
   const refs: ModelRef[] = [];
@@ -3037,7 +3100,7 @@ function resolveRouteTier(params: {
     }
   }
 
-  return resolveBelowNeedTiers({
+  const below = resolveBelowNeedTiers({
     cfg,
     ctx,
     compiled,
@@ -3049,6 +3112,10 @@ function resolveRouteTier(params: {
     liveNeedDefault: (chain) => liveChain(chain),
     activePool,
   });
+  if (below.source === "none" && resolvedPool.storeUnavailableFenced) {
+    return { ...noRoute(below.dropped ?? [], ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL), poolRefused: true as const };
+  }
+  return below;
 }
 
 /**
@@ -3216,6 +3283,7 @@ function resolveBelowNeedTiers(params: {
 /** @internal -- unit tests only */
 export const _routerInternals = {
   compileRoutes,
+  formatPoolRefusalReason,
   get compiledCache() {
     return compiledCache;
   },

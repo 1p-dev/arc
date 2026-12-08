@@ -18,16 +18,19 @@ import { listProfilesForProvider } from "../../agents/auth-profiles/profiles.js"
 import { getAuthStoreLoadError, loadAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import { formatVirtualAccountPlanLabel } from "../../agents/auth-profiles/virtual-account-fields.js";
 import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
+import { normalizeProviderIdForAuth } from "../../agents/provider-id.js";
+import { managedAccountsConnectionProblem } from "../../agents/providers/connect-checks.js";
 import { forgetProviderDiscovery, maybeRefreshProviderDiscovery } from "../../agents/providers/discovery-cache.js";
 import { emitCatalogChanged } from "../../agents/providers/events.js";
 import { recordRemovedPlayerOnePlan } from "../../agents/providers/player-one-plans.js";
 import type { RouterUpstream } from "../../agents/providers/router-provider.types.js";
 import { deleteProvider, getProvider } from "../../agents/providers/store.js";
+import { removeProfilesFromAccountPools } from "../../agents/routing/pools-store.js";
 import { impliedBilling } from "../../canon/account-kind.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import {
   isPlayerOnePlanAccount,
-  PLAYER_ONE_PLAN_PROVIDER_ID,
+  isPlayerOnePlanProvider,
   PLAYER_ONE_PLAN_REMOVE_CONFIRM_CODE,
   PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT,
 } from "../../canon/player-one-plans.js";
@@ -138,15 +141,14 @@ export function withCatalogueAccounts(status: OnboardStatus): OnboardStatus {
       const facts = curatedProviderBillingFacts(provider);
       // What the provider offers, from its catalogue file: the card lists it.
       const kinds = curatedProviderOffers(provider);
-      if (!account && !links && !facts && kinds.length === 0) {
-        return row;
-      }
       // A Player One AI plan account comes with the plan: its row says Included, as the runtime's own kind for it
       // does (`account-plan-predicate.ts`), while an operator's own key of the provider keeps the file's answer.
+      // Asked before the early return: Player One Trial has no catalogue file of its own while no plan holds a model.
       const isPlanAccountRow =
-        row.source === "profile" &&
-        provider.trim().toLowerCase() === PLAYER_ONE_PLAN_PROVIDER_ID &&
-        isPlayerOnePlanAccount(row.id);
+        row.source === "profile" && isPlayerOnePlanProvider(provider) && isPlayerOnePlanAccount(row.id);
+      if (!account && !links && !facts && kinds.length === 0) {
+        return isPlanAccountRow ? { ...row, catalogueIncluded: true as const } : row;
+      }
       // On a provider whose accounts are on a plan unless declined, an account
       // never answered is on it, so the panel says so as it does for an "on".
       const onPlanUnlessDeclined =
@@ -368,30 +370,44 @@ export const onboardHandlers: GatewayRequestHandlers = {
           // The removal holds: no later check adds the plan back by itself (the card offers it again).
           recordRemovedPlayerOnePlan(planProfileId);
         }
-        // Removing a router's own last account disconnects the whole router row too (no leftover empty
-        // `<provider>:config` row still pointing at the old address). Re-check synchronously right before
-        // deleting: a connect that landed during the awaits keeps its row (P3-2), a linked router's row is
-        // dropped only for an authoritative operator so account removal matches main (P3-1), and a row
-        // cleanup error never fails an already-completed account removal or skips the broadcast (P3-3).
+        // Removing a provider's last account disconnects its providers.db row too so no leftover `<provider>:config`
+        // row comes back on the next status read or pool reconcile (D-1207 done-gate gap B). For curated providers
+        // this also clears any `enabled=0` switch-off and custom `base_url`, which is harmless unless a `1p.json`
+        // `models.providers` entry or host credentials still keep the provider keyless-routable. Re-check synchronously
+        // right before deleting: a connect that landed during the awaits keeps its row (P3-2), a linked router's row
+        // is dropped only for an authoritative operator so account removal matches main (P3-1), Player One plan rows
+        // keep their removal marker (`player-one-plans.ts`), and a row cleanup error never fails an already-completed
+        // account removal or skips the broadcast (P3-3).
         if (last) {
           try {
             const authStore = loadAuthProfileStore({ mode: "canonical-no-external-sync" });
-            const currentRouter = getProvider(last);
-            const canDropRouterRow =
+            const normalizedLast = normalizeProviderIdForAuth(last);
+            const currentProvider =
+              getProvider(last) ?? (normalizedLast !== last ? getProvider(normalizedLast) : undefined);
+            const canDropProviderRow =
               !getAuthStoreLoadError() &&
-              isCliProxyProviderRecord(currentRouter) &&
-              (!isLinkedRouterProvider(currentRouter) || isAuthoritativeRouterOperator(client)) &&
+              currentProvider !== undefined &&
+              !isPlayerOnePlanProvider(normalizedLast) &&
+              (!isLinkedRouterProvider(currentProvider) || isAuthoritativeRouterOperator(client)) &&
               listProfilesForProvider(authStore, last).length === 0;
-            if (canDropRouterRow) {
-              deleteProvider(last);
-              forgetProviderDiscovery(last);
-              forgetRouterPanelSessions(last);
+            if (canDropProviderRow) {
+              const targetId = currentProvider.id;
+              deleteProvider(targetId);
+              forgetProviderDiscovery(targetId);
+              if (isCliProxyProviderRecord(currentProvider)) {
+                forgetRouterPanelSessions(targetId);
+              }
+              try {
+                removeProfilesFromAccountPools([`${targetId}:config`, `${normalizedLast}:config`]);
+              } catch {
+                // best-effort pool cleanup; routing.db may be unavailable in unit tests
+              }
               flushModelProviderCaches();
               emitCatalogChanged("providers.delete");
             }
           } catch (rowError) {
             context.logGateway.warn(
-              `onboard.auth.remove: router row cleanup failed for ${last}: ${
+              `onboard.auth.remove: provider row cleanup failed for ${last}: ${
                 rowError instanceof Error ? rowError.message : String(rowError)
               }`,
             );
@@ -521,6 +537,12 @@ export const onboardHandlers: GatewayRequestHandlers = {
     try {
       const input = params as { provider?: unknown; profileId?: unknown } | undefined;
       const provider = typeof input?.provider === "string" ? input.provider.trim() : "";
+      // No sign-in makes an account of a provider whose accounts only its own service makes (Player One Trial).
+      const managed = provider ? managedAccountsConnectionProblem({ id: provider }) : undefined;
+      if (managed) {
+        respond(false, undefined, { code: "managed_provider", message: managed });
+        return;
+      }
       let deviceSignIn: Awaited<ReturnType<typeof resolveProviderDeviceSignInWithPlugin>>;
       try {
         deviceSignIn = provider ? await resolveProviderDeviceSignInWithPlugin({ provider }) : undefined;

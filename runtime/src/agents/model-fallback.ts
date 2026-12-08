@@ -30,18 +30,19 @@ import {
   ensureAuthProfileStore,
   everyProfileInsideProbeFloor,
   everyProfileUnderProviderStatedUsageWindow,
-  formatUsageCooldownMessage,
   getSoonestCooldownExpiry,
   getSoonestProbeFloor,
   isProfileInCooldown,
-  listActiveUsageCooldowns,
   listProfilesForProvider,
-  listReconnectNeededAccounts,
   resolveProfilesUnavailableReason,
   resolveAuthProfileOrder,
   resolveAuthProfileOrderForUse,
 } from "./auth-profiles.js";
-import { accountUseRefusalMessage, everyAccountOffInArc } from "./auth-profiles/account-use-refusal.js";
+import {
+  accountUseRefusalMessage,
+  everyAccountOffInArc,
+  firstTurnRefusalOf,
+} from "./auth-profiles/account-use-refusal.js";
 import {
   evaluateStoredCredentialEligibility,
   isManagedInfrastructureCredential,
@@ -53,9 +54,10 @@ import {
   payerAffinityGroupKey,
   resolvePayerAffinityProfilesForSet,
 } from "./auth-profiles/payer-affinity.js";
-import { AccountKeptOutError } from "./auth-profiles/routability.js";
+import { AccountKeptOutError, type OnlyWhenPickedRefusal, onlyWhenPickedMessage } from "./auth-profiles/routability.js";
 import { withAuthProfileStoreReadScope } from "./auth-profiles/store.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
+import { describeUnavailableAccounts } from "./auth-profiles/unavailable-accounts.js";
 import { resolveContextTokensForModel } from "./context.js";
 import { createProviderAccountFailureReporter } from "./cooldown/provider-account-failure.js";
 import {
@@ -98,7 +100,8 @@ import { providerDisplayName } from "./providers/provider-issue.js";
 import { type ChatRowJudge, readChatRowJudge } from "./routing/chat-row-routability.js";
 import { turnedOffRefusal } from "./routing/kind-resolver.js";
 import { isTurnedOffForKind } from "./routing/kind-sources.js";
-import { isHardPoolFenceId } from "./routing/pools-store.js";
+import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "./routing/pool-fence-seen.js";
+import { isHardPoolFenceId, UNREADABLE_ACCOUNT_POOL_ID } from "./routing/pools-store.js";
 import {
   getPrimedCapabilities,
   getPrimedContextWindow,
@@ -106,6 +109,7 @@ import {
   markRouteModelUnavailable,
   resolveRoute,
 } from "./routing/router.js";
+import { effectiveTurnUseContext } from "./turn-use-scope.js";
 
 const log = createSubsystemLogger("model-fallback");
 
@@ -1086,12 +1090,18 @@ type CooldownDecision =
       type: "skip";
       reason: FailoverReason;
       error: string;
+      /** Routers that refused Arc's own key for these accounts (`FallbackAttempt.keyRejectedBy`). */
+      keyRejectedBy?: string[];
     }
   | {
       type: "attempt";
       reason: FailoverReason;
       markProbe: boolean;
     };
+
+function keyRejectedField(routers: string[]): { keyRejectedBy?: string[] } {
+  return routers.length > 0 ? { keyRejectedBy: routers } : {};
+}
 
 function resolveCooldownDecision(params: {
   candidate: ModelCandidate;
@@ -1102,6 +1112,8 @@ function resolveCooldownDecision(params: {
   probeThrottleKey: string;
   authStore: ReturnType<typeof ensureAuthProfileStore>;
   profileIds: string[];
+  /** The walk's turn: the account sentences are the operator's only (T-1207). */
+  turnContext?: TurnUseContext;
 }): CooldownDecision {
   // The provider's own floor, ahead of every other consideration that could
   // authorise a live request while all accounts are cooled.
@@ -1127,12 +1139,15 @@ function resolveCooldownDecision(params: {
     // leaves must name WHO is limited and WHEN they return -- otherwise a walk
     // where every candidate declined would aggregate into a terminal error that
     // mentions no account at all, which is worse copy than the one we replaced.
-    const usageDetail = formatUsageCooldownMessage({
+    const unavailable = describeUnavailableAccounts({
+      store: params.authStore,
+      profileIds: params.profileIds,
       providerLabel: providerDisplayName(params.candidate.provider),
-      cooldowns: listActiveUsageCooldowns(params.authStore, params.profileIds, params.now),
-      reconnectNeeded: listReconnectNeededAccounts(params.authStore, params.profileIds),
+      modelId: params.candidate.model,
       now: params.now,
+      turn: params.turnContext,
     });
+    const usageDetail = unavailable.message;
     const floorPhrase =
       `Provider ${params.candidate.provider} asked us not to retry before ` +
       (until !== null ? new Date(until).toISOString() : "its stated retry time");
@@ -1140,6 +1155,7 @@ function resolveCooldownDecision(params: {
       type: "skip",
       reason,
       error: usageDetail ? `${floorPhrase}: ${usageDetail}` : floorPhrase,
+      ...keyRejectedField(unavailable.keyRejectedRouters),
     };
   };
 
@@ -1226,18 +1242,22 @@ function resolveCooldownDecision(params: {
     // Name the usage-limited account(s) and the reset time in the attempt
     // record -- "in cooldown (all profiles unavailable)" told a user with one
     // subscription account nothing about what happened or when it recovers.
-    const usageDetail = formatUsageCooldownMessage({
+    const unavailable = describeUnavailableAccounts({
+      store: params.authStore,
+      profileIds: params.profileIds,
       providerLabel: providerDisplayName(params.candidate.provider),
-      cooldowns: listActiveUsageCooldowns(params.authStore, params.profileIds, params.now),
-      reconnectNeeded: listReconnectNeededAccounts(params.authStore, params.profileIds),
+      modelId: params.candidate.model,
       now: params.now,
+      turn: params.turnContext,
     });
+    const usageDetail = unavailable.message;
     return {
       type: "skip",
       reason: inferredReason,
       error: usageDetail
         ? `Provider ${params.candidate.provider} is in cooldown: ${usageDetail}`
         : `Provider ${params.candidate.provider} is in cooldown (all profiles unavailable)`,
+      ...keyRejectedField(unavailable.keyRejectedRouters),
     };
   }
 
@@ -1617,6 +1637,7 @@ export async function runWithModelFallback<T>(params: {
           : undefined;
       let profileIds: string[];
       let poolFenced = false;
+      let onlyWhenPicked: OnlyWhenPickedRefusal | undefined;
       if (hasHardPoolFence) {
         const fenced = resolveAuthProfileOrderForUse({
           cfg: params.cfg,
@@ -1631,6 +1652,7 @@ export async function runWithModelFallback<T>(params: {
         });
         profileIds = fenced.order;
         poolFenced = fenced.poolFenced === true;
+        onlyWhenPicked = fenced.onlyWhenPicked;
       } else {
         profileIds = resolveAuthProfileOrder({
           cfg: params.cfg,
@@ -1644,19 +1666,50 @@ export async function runWithModelFallback<T>(params: {
           ...(params.turnContext ? { turnContext: params.turnContext } : {}),
         });
         if (profileIds.length === 0 && authStore.profiles && Object.keys(authStore.profiles).length > 0) {
-          poolFenced =
-            resolveAuthProfileOrderForUse({
-              cfg: params.cfg,
-              store: authStore,
-              provider: candidate.provider,
-              modelId: candidate.model,
-              ...(params.poolId ? { poolId: params.poolId } : {}),
-              ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
-              routableFor: "chat",
-              ...(namedProfile ? { named: namedProfile } : {}),
-              ...(params.turnContext ? { turnContext: params.turnContext } : {}),
-            }).poolFenced === true;
+          // Why the order is empty: a pool's fence, or "only when you pick it" (T-1207), asked once.
+          const why = resolveAuthProfileOrderForUse({
+            cfg: params.cfg,
+            store: authStore,
+            provider: candidate.provider,
+            modelId: candidate.model,
+            ...(params.poolId ? { poolId: params.poolId } : {}),
+            ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
+            routableFor: "chat",
+            ...(namedProfile ? { named: namedProfile } : {}),
+            ...(params.turnContext ? { turnContext: params.turnContext } : {}),
+          });
+          poolFenced = why.poolFenced === true;
+          onlyWhenPicked = why.onlyWhenPicked;
         }
+      }
+      // "Only when you pick it" is never a fallback (T-1207): the account placed for chat can't serve, and the ones left
+      // serve only their own pick. Passed over before any attempt and before any key is resolved, saying why.
+      if (profileIds.length === 0 && onlyWhenPicked) {
+        const error = onlyWhenPickedMessage(authStore, onlyWhenPicked, params.turnContext);
+        attempts.push({
+          provider: candidate.provider,
+          model: candidate.model,
+          error,
+          reason: "no_usable_account",
+          code: onlyWhenPicked.code,
+        });
+        logModelFallbackDecision({
+          decision: "skip_candidate",
+          runId: params.runId,
+          requestedProvider: params.provider,
+          requestedModel: params.model,
+          candidate,
+          attempt: i + 1,
+          total: candidates.length,
+          reason: "no_usable_account",
+          error,
+          nextCandidate: candidates[i + 1],
+          isPrimary,
+          requestedModelMatched: requestedModel,
+          fallbackConfigured: hasFallbackCandidates,
+          profileCount: 0,
+        });
+        continue;
       }
       // Use in Arc (T-1206): a provider whose every account is off in Arc is passed over before any attempt and before
       // any key is resolved, whatever fence or payer set applies, with its own reason.
@@ -1665,7 +1718,8 @@ export async function runWithModelFallback<T>(params: {
         everyAccountOffInArc(authStore, listProfilesForProvider(authStore, candidate.provider))
       ) {
         const offAccount = listProfilesForProvider(authStore, candidate.provider)[0] ?? candidate.provider;
-        const error = accountUseRefusalMessage(authStore, offAccount, "not_used_in_arc");
+        // Worded for whoever reads it: an outsider's turn (or one with no context) is told the reason only (T-1207).
+        const error = accountUseRefusalMessage(authStore, offAccount, "not_used_in_arc", params.turnContext);
         attempts.push({
           provider: candidate.provider,
           model: candidate.model,
@@ -1710,16 +1764,25 @@ export async function runWithModelFallback<T>(params: {
         (candidateAllowedProfiles !== undefined || hasHardPoolFence || poolFenced || offForTurn) &&
         profileIds.length === 0
       ) {
-        const error = offForTurn
-          ? `Every account for ${candidate.provider}/${candidate.model} is switched off for this kind of turn (unattended work or other people's use)`
-          : hasHardPoolFence || poolFenced
-            ? `No eligible account in pool "${params.poolId ?? "default"}" for ${candidate.provider}/${candidate.model}`
-            : `No eligible account in the allowed payer set for ${candidate.provider}/${candidate.model}`;
+        // Refused for this kind of turn (T-1207): one switch named, on the account it refuses, and classed as no account
+        // can serve (as Use in Arc off is), never as an auth failure.
+        const turnRefusal = offForTurn
+          ? firstTurnRefusalOf(authStore, listProfilesForProvider(authStore, candidate.provider), params.turnContext)
+          : undefined;
+        const error = turnRefusal
+          ? accountUseRefusalMessage(authStore, turnRefusal.profileId, turnRefusal.refusal, params.turnContext)
+          : params.poolId === UNREADABLE_ACCOUNT_POOL_ID
+            ? ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL
+            : hasHardPoolFence || poolFenced
+              ? `No eligible account in pool "${params.poolId ?? "default"}" for ${candidate.provider}/${candidate.model}`
+              : `No eligible account in the allowed payer set for ${candidate.provider}/${candidate.model}`;
+        const skipReason = turnRefusal ? ("no_usable_account" as const) : ("auth" as const);
         attempts.push({
           provider: candidate.provider,
           model: candidate.model,
           error,
-          reason: "auth",
+          reason: skipReason,
+          ...(turnRefusal ? { code: turnRefusal.refusal } : {}),
         });
         logModelFallbackDecision({
           decision: "skip_candidate",
@@ -1729,7 +1792,7 @@ export async function runWithModelFallback<T>(params: {
           candidate,
           attempt: i + 1,
           total: candidates.length,
-          reason: "auth",
+          reason: skipReason,
           error,
           nextCandidate: candidates[i + 1],
           isPrimary,
@@ -1763,6 +1826,7 @@ export async function runWithModelFallback<T>(params: {
           probeThrottleKey,
           authStore,
           profileIds,
+          ...(params.turnContext ? { turnContext: params.turnContext } : {}),
         });
 
         if (decision.type === "skip") {
@@ -1790,6 +1854,7 @@ export async function runWithModelFallback<T>(params: {
             reason: decision.reason,
             ...(planUsedUp?.code ? { code: planUsedUp.code } : {}),
             ...(attemptUntil !== undefined ? { until: attemptUntil } : {}),
+            ...(decision.keyRejectedBy ? { keyRejectedBy: decision.keyRejectedBy } : {}),
           });
           logModelFallbackDecision({
             decision: "skip_candidate",
@@ -2292,7 +2357,11 @@ export async function runWithModelFallback<T>(params: {
     fallbackConfigured: hasFallbackCandidates || notRoutableCandidates.length > 0,
     requestedRef: `${params.provider}/${params.model}`,
     priorTrace: [...priorTrace, ...deferredTraceRows()],
-    keysThatCouldServe: resolveKeysThatCouldServe({ store: authStore, attempts }),
+    // Keys kept out of automatic use name the operator's accounts, a /model pick and the Used for panel: the operator's
+    // to act on. An outsider's turn (or an unknown one) gets the plain failure only (T-1207 Done Gate).
+    ...(effectiveTurnUseContext(params.turnContext).outside
+      ? {}
+      : { keysThatCouldServe: resolveKeysThatCouldServe({ store: authStore, attempts }) }),
     // A provider passed over as not routable is named by the key sentence, not offered as "outside the chain".
     availableProviderIds: resolveAvailableProvidersOutsideChain({
       authStore,
@@ -2344,12 +2413,13 @@ function describeUnavailableMediaProvider(params: {
   if (isPersistentProviderAuthReason(reason)) {
     return { reason, error: `Provider ${params.provider} has ${reason} issue (skipping all models)`, ...until };
   }
-  const usageDetail = formatUsageCooldownMessage({
+  const usageDetail = describeUnavailableAccounts({
+    store: params.authStore,
+    profileIds: params.profileIds,
     providerLabel: providerDisplayName(params.provider),
-    cooldowns: listActiveUsageCooldowns(params.authStore, params.profileIds, params.now),
-    reconnectNeeded: listReconnectNeededAccounts(params.authStore, params.profileIds),
+    ...(params.modelId ? { modelId: params.modelId } : {}),
     now: params.now,
-  });
+  }).message;
   return {
     reason,
     error: usageDetail

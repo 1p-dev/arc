@@ -10,7 +10,7 @@ import {
   buildSystemRunApprovalEnvBinding,
 } from "../../infra/system-run-approval-binding.js";
 import { resetLogger, setLoggerOverride } from "../../logging.js";
-import { ExecApprovalManager } from "../exec-approval-manager.js";
+import { EXEC_APPROVAL_MIN_PREFIX_LENGTH, ExecApprovalManager } from "../exec-approval-manager.js";
 import { validateExecApprovalRequestParams } from "../protocol/index.js";
 import { waitForAgentJob } from "./agent-job.js";
 import { injectTimestamp, timestampOptsFromConfig } from "./agent-timestamp.js";
@@ -829,6 +829,34 @@ describe("exec approval handlers", () => {
 
     expect(respond).toHaveBeenCalledWith(true, { ok: true }, undefined);
     expect(manager.getSnapshot(record.id)?.decision).toBe("allow-once");
+  });
+
+  // T-1207: `/approve 0` to `/approve f` found a lone card in 16 tries.
+  it("takes no id prefix shorter than the 8-character slug the card shows", async () => {
+    const manager = new ExecApprovalManager();
+    const id = "3f2a9c1e-7b44-4d0e-9a51-2c8e6b0d4f17";
+    void manager.register(manager.create({ command: "echo ok" }, 60_000, id), 60_000);
+    void manager.register(manager.create({ command: "echo short" }, 60_000, "ab12"), 60_000);
+
+    for (let length = 1; length < EXEC_APPROVAL_MIN_PREFIX_LENGTH; length += 1) {
+      expect(manager.lookupPendingId(id.slice(0, length)), `prefix of ${length}`).toEqual({ kind: "none" });
+      expect(manager.lookupPendingId(id.slice(0, length).toUpperCase()), `upper ${length}`).toEqual({ kind: "none" });
+    }
+    expect(manager.lookupPendingId(id.slice(0, 8))).toEqual({ kind: "prefix", id });
+    expect(manager.lookupPendingId(id)).toEqual({ kind: "exact", id });
+    // A whole id shorter than the minimum is still the operator's to name.
+    expect(manager.lookupPendingId("ab12")).toEqual({ kind: "exact", id: "ab12" });
+    expect(manager.lookupPendingId("ab1")).toEqual({ kind: "none" });
+
+    const handlers = createExecApprovalHandlers(manager, { appendSystemEntry: appendSystemEntryNoop });
+    const respond = vi.fn();
+    await resolveExecApproval({ handlers, id: "3", respond, context: { broadcast: () => {} } });
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({ message: "unknown or expired approval id" }),
+    );
+    expect(manager.getSnapshot(id)?.decision).toBeUndefined();
   });
 
   it("rejects ambiguous short approval id prefixes", async () => {

@@ -9,7 +9,7 @@ tags: [arc, plan, planning, cover-page, sections, steps, scope, left-out, check,
 
 > **Experimental: arcs are not in production use yet.**
 
-A plan is the first step of any medium or big piece of work, written before anything else starts. Each worker sees only its own item, so without one page they all read, good pieces add up to something nobody asked for. The plan is that page, with the detail under it. A pack adds what one kind of work needs, such as `arc-coding-plan` for code.
+No medium or big work starts until its plan is created, confirmed or updated, and agreed. Each worker sees only its own item, so without one page they all read, good pieces add up to something nobody asked for. The plan is that page, with the detail under it. A pack adds what one kind of work needs, such as `arc-coding-plan` for code.
 
 - **When:** work for more than one worker or more than one sitting, several items that shape one thing the asker will use, or anything costly to undo. A small job needs none: its item's file is its plan.
 - **One plan for each thing the asker will use, and one owner.** A small plan (one or two steps in one area) is owned by its worker until seen in use. A big plan (more than two steps, or spanning several parts) gets a temporary **Plan Owner** under the division lead (`arc-lead` beside `arc-plan`, or the session that shaped it with the asker): it does none of the step work, holds the whole until seen in use, and closes after. Either way, the owner keeps the plan true and answers what it means; a later ask on the same thing joins it, since two plans for one thing drift apart.

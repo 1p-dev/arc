@@ -76,7 +76,6 @@ const CONNECTABLE = [
         placeholder: "https://router.example.com",
         hint: "Your CLIProxyAPI router URL (with or without /v1).",
       },
-      hiddenFromAdd: true,
     },
     newAccount: { key: { serves: ["chat", "image-generation"], phrase: "pay_per_use" } },
   },

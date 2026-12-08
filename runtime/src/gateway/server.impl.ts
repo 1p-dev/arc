@@ -1790,6 +1790,12 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       await sleepWithAbort(CALL_ANSWERS_NOTICE_DELAY_MS, signal);
       await announceCallAnswers();
     });
+    bootJobs.start("migrations:automation-owner-upgrade-notice", async (signal) => {
+      const { CALL_ANSWERS_NOTICE_DELAY_MS } = await import("./call-answers-notice.js");
+      const { announceAutomationOwnerUpgrade } = await import("../migrations/2026-12-07-automation-owner-origin.js");
+      await sleepWithAbort(CALL_ANSWERS_NOTICE_DELAY_MS, signal);
+      await announceAutomationOwnerUpgrade();
+    });
   }
   // The new-models notice: one bell notice for each catalogue change that
   // brings models to an account used automatically (new-models-notice.ts).
@@ -2077,7 +2083,9 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // Something in an arc changed, and what: to every operator page that may read (see the module).
   const arcUnsub = minimalTestGateway
     ? null
-    : wireArcChangedEvents({ broadcast: (event, payload, opts) => broadcast(event, payload, opts) });
+    : wireArcChangedEvents({
+        broadcast: (event, payload, opts) => broadcast(event, payload, opts),
+      });
 
   // A card moved: its numbers, to the chat's own subscribers (see the module).
   const uiCardsUnsub = minimalTestGateway
@@ -2228,7 +2236,12 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         onDropped: (row) => dropped.push(row),
       });
       const inputs = haltedInputsOf(dropped);
-      return { wakes, removed, queuedInputs: queued.dropped, ...(inputs.length > 0 ? { inputs } : {}) };
+      return {
+        wakes,
+        removed,
+        queuedInputs: queued.dropped,
+        ...(inputs.length > 0 ? { inputs } : {}),
+      };
     },
     // The same wakes, left in place. Read per call: no halt shares its list.
     wakesOf: async (sessionKey) => sessionWakeIds(await cron.list(), sessionKey),

@@ -4,9 +4,9 @@ import {
   curatedRowsForProvider,
   curatedSuccessor,
   type CuratedModel,
-} from "player-one/plugin-sdk/curated-models";
-import type { ModelApi } from "player-one/plugin-sdk/provider-models";
-import type { RouterCanonicalModelRow, RouterCatalogueLookup } from "./router-model-map.js";
+} from "../../../catalog/curated-models.js";
+import type { ModelApi } from "../../../config/types.models.js";
+import type { RouterCanonicalModelRow, RouterCatalogueLookup } from "./mapping.js";
 
 /**
  * Canonical maker providers searched for unique bare-id matches (plan.md §3.3).

@@ -11,11 +11,17 @@
  */
 
 import type { ImportPreviewSummary, MoveStatusResponse, PullStatusResponse } from "../full-contracts.js";
-import { getPull } from "./store.js";
+import { OPEN_PULL_STATES, getPull } from "./store.js";
 
 /** True when the import's parts arrive by pull (`ImportSource` "pull"). */
 export function isPullImport(importId: string): boolean {
   return getPull(importId) !== null;
+}
+
+/** True while a pull may still feed the import: claiming, confirming, waiting for parts or moving them. */
+export function isPullFeedingImport(importId: string): boolean {
+  const state = getPull(importId)?.state;
+  return state !== undefined && OPEN_PULL_STATES.includes(state);
 }
 
 /** The old instance's host (`new URL(origin).host`) from the code's origin kept on the pull's row, or null when the import is not a pull. */

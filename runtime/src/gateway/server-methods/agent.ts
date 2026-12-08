@@ -6,10 +6,12 @@ import { openHarnessAgentChat } from "../../agents/agent-harness/open-chat.js";
 import { isRegisteredAgentId } from "../../agents/agent-scope.js";
 import { isAuthorizedAcpSession } from "../../agents/harness-permissions/index.js";
 import type { AgentInternalEvent } from "../../agents/internal-events.js";
+import { isModelFallbackFailureError } from "../../agents/model-fallback-failure.js";
 import { readQueuedRun } from "../../agents/pi-embedded-runner/queued-runs.js";
 import { isEmbeddedPiRunActive } from "../../agents/pi-embedded-runner/runs.js";
 import { markGatewayEntry } from "../../agents/pi-embedded-runner/turn-timing.js";
 import {
+  connectionCarriesOwnerAuthority,
   resolveSessionOwnerAuthority,
   senderIsMcpHarness,
   shouldStampSessionOwnerAuthority,
@@ -134,6 +136,7 @@ import {
 import { normalizeRpcAttachmentsToChatAttachments } from "./attachment-normalize.js";
 import { chatHandlers } from "./chat.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
+import { resolveDictationTurnUseContext } from "./voice-dictation.js";
 
 function resolveSenderIsOwnerFromClient(client: GatewayRequestHandlerOptions["client"]): boolean {
   const scopes = Array.isArray(client?.connect?.scopes) ? client.connect.scopes : [];
@@ -364,6 +367,8 @@ function dispatchAgentRunFromGateway(params: {
         runId: params.runId,
         status: "error" as const,
         summary: String(err),
+        // Why every model failed, as a code a waiter can act on (`AgentRunSnapshot.failoverReason`, T-1206).
+        ...(isModelFallbackFailureError(err) ? { failoverReason: err.presentation.reason } : {}),
       };
       setGatewayDedupeEntry({
         dedupe: params.context.dedupe,
@@ -873,15 +878,22 @@ export const agentHandlers: GatewayRequestHandlers = {
     }
     // A HARNESS AGENT'S NEW CHAT (agents/agent-harness/open-chat.ts), opened
     // before the ACP session below is read; only a request with no provenance,
-    // on a connection that is not the runtime's own, is a person's own words,
-    // and anything relayed is refused rather than start a harness.
+    // on an operator-authenticated connection that is not the runtime's own,
+    // is a person's own words, and anything relayed or unprivileged is refused
+    // rather than start a harness or stamp operator origin.
     if (requestedSessionKeyRaw) {
+      const operatorDashboardConnection =
+        client?.internal === undefined &&
+        connectionCarriesOwnerAuthority({
+          scopes: client?.connect?.scopes,
+          ...appSenderFields(client).ownerConnection,
+        });
       const harnessChat = await openHarnessAgentChat({
         cfg,
         sessionKey: requestedSessionKeyRaw,
         readEntry: () => loadSessionEntry(requestedSessionKeyRaw).entry,
-        // The runtime's own connection (hooks, jobs, the queue) is never a person.
-        byPerson: request.inputProvenance === undefined && client?.internal === undefined,
+        // The runtime's own connection (hooks, jobs, the queue) and non-operator connections are never a person.
+        byPerson: request.inputProvenance === undefined && operatorDashboardConnection,
         // The new chat's first session runs the model picked for it, as its route is decided at that start.
         ...(typeof sessionOverridesPatch?.model === "string" ? { model: sessionOverridesPatch.model } : {}),
         ...(typeof sessionOverridesPatch?.thinkingLevel === "string"
@@ -1165,6 +1177,12 @@ export const agentHandlers: GatewayRequestHandlers = {
         sessionKey: requestedSessionKey,
         workspaceRoot: transcriptionWorkspaceRoot,
         log: context.logGateway,
+        // The recording's turn, by the dictation door's rule: the connection's owner authority and the chat (T-1207).
+        turnContext: resolveDictationTurnUseContext({
+          client,
+          sessionKey: requestedSessionKey,
+          agentId: transcriptionAgentId,
+        }),
       });
       if (audioResult.voiceTranscriptionFailed) {
         respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, RECORDING_TRANSCRIPTION_FAILED));
@@ -2078,6 +2096,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         startedAt: cachedGatewaySnapshot.startedAt,
         endedAt: cachedGatewaySnapshot.endedAt,
         error: cachedGatewaySnapshot.error,
+        ...(cachedGatewaySnapshot.failoverReason ? { failoverReason: cachedGatewaySnapshot.failoverReason } : {}),
       });
       return;
     }
@@ -2147,6 +2166,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       startedAt: snapshot.startedAt,
       endedAt: snapshot.endedAt,
       error: snapshot.error,
+      ...(snapshot.failoverReason ? { failoverReason: snapshot.failoverReason } : {}),
     });
   },
 };

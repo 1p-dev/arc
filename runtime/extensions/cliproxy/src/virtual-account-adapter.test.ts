@@ -584,6 +584,8 @@ describe("CLIProxyAPI VirtualAccountAdapter — prepareRequest, fetchAccountUsag
       reason: "connection_unreachable",
       until: now + CLIPROXY_CONNECTION_UNREACHABLE_HOLD_MS,
       detail: "router_client_key_rejected",
+      // The router refused Arc's own key: the outage message names it (T-1206).
+      clientKeyRejected: { status: 401 },
     });
     // Expires cleanly after 20s.
     expect(adapter.connectionHealth("cliproxy:default", now + CLIPROXY_CONNECTION_UNREACHABLE_HOLD_MS + 1)).toEqual({

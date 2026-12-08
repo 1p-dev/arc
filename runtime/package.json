@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "description": "Player One platform gateway and CLI runtime",
   "keywords": [],
-  "license": "MIT",
+  "license": "Apache-2.0",
   "author": "",
   "bin": {
     "1p": "1p.mjs"
@@ -475,6 +475,10 @@
     "./plugin-sdk/resource-monitor": {
       "types": "./dist/plugin-sdk/resource-monitor.d.ts",
       "default": "./dist/plugin-sdk/resource-monitor.js"
+    },
+    "./plugin-sdk/router-model-map": {
+      "types": "./dist/plugin-sdk/router-model-map.d.ts",
+      "default": "./dist/plugin-sdk/router-model-map.js"
     },
     "./plugin-sdk/router-provider": {
       "types": "./dist/plugin-sdk/router-provider.d.ts",

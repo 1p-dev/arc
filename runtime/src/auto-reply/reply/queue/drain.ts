@@ -130,11 +130,13 @@ export function scheduleFollowupDrain(key: string, runFollowup: (run: FollowupRu
               idempotencyKey: `${entry.idempotencyKey}:${idx + 1}`,
             })),
           );
+          const inboundAttachmentPaths = [...new Set(items.flatMap((item) => item.inboundAttachmentPaths ?? []))];
           await effectiveRunFollowup({
             prompt,
             run,
             enqueuedAt: Date.now(),
             ...(inboundSystemEntries.length > 0 ? { inboundSystemEntries } : {}),
+            ...(inboundAttachmentPaths.length > 0 ? { inboundAttachmentPaths } : {}),
             ...routing,
           });
           queue.items.splice(0, items.length);

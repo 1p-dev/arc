@@ -34,6 +34,11 @@ export type CallManagerTransientState = {
 export type CallManagerHooks = {
   /** Optional runtime hook invoked after an event transitions a call into answered state. */
   onCallAnswered?: (call: CallRecord) => void;
+  /**
+   * Why a call may not start now because no voice account may serve callers (T-1207): the operator's notice, rung by
+   * core; undefined when it may. A caller's turn is outside whatever number calls, so it is asked for every call.
+   */
+  voiceRefusal?: () => string | undefined;
 };
 
 export type CallManagerContext = CallManagerRuntimeState &

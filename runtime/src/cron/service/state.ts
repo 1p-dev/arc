@@ -1,3 +1,4 @@
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { CronConfig } from "../../config/types.cron.js";
 import type { SentryRunResult } from "../../infra/sentry-wake.js";
 import type { MessageOrigin } from "../../sessions/message-origin.js";
@@ -72,6 +73,8 @@ export type CronServiceDeps = {
    * Additional missed jobs will be rescheduled to fire gradually.
    */
   maxMissedJobsPerRestart?: number;
+  /** Optional config loader for runtime channel-owner evaluation on timer/systemEvent fires (B2/S3). */
+  loadConfig?: () => PlayerOneConfig;
   enqueueSystemEvent: (
     text: string,
     opts?: {

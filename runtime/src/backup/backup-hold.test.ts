@@ -501,7 +501,7 @@ describe("the scheduled-task applier under a full restore", () => {
     expect(hold.items).toEqual([{ kind: "scheduledTask", id: "t-on" }]);
   });
 
-  it("leaves a merge (Import chosen items) as it is today: no hold, the task keeps its state", async () => {
+  it("writes a task disabled on a merge with no hold (switched off until the operator turns it on)", async () => {
     const written = adapter();
     stageTask(tmp, "t-on", true);
     await scheduledTaskApplier.apply(entity("t-on"), {
@@ -509,7 +509,7 @@ describe("the scheduled-task applier under a full restore", () => {
       resolution: "overwrite",
       includeSecrets: false,
     });
-    expect(written[0].enabled).toBe(true);
+    expect(written[0].enabled).toBe(false);
   });
 });
 
@@ -591,6 +591,36 @@ describe("flow triggers under a full restore", () => {
     });
     expect(held).toEqual([]);
     expect(setFlowTriggerState.mock.calls[0][0].state).toBe("active");
+  });
+
+  it("disables schedule triggers via staged activation on a merge, both with and without triggerStates", async () => {
+    listFlows.mockResolvedValue([{ name: "f", path: "/ws/flows/f/FLOW.md", triggers }]);
+    const held = await restoreFlowTriggerStates({
+      payload,
+      workspaceId: "ws",
+      flowName: "f",
+      flowPath: "/ws/flows/f/FLOW.md",
+      disableSchedules: true,
+    });
+    expect(held).toEqual([]);
+    expect(setFlowTriggerState.mock.calls.map(([call]) => [call.subscription.id, call.state])).toEqual([
+      ["sched", "disabled"],
+      ["hook", "disabled"],
+      ["manual", "disabled"],
+    ]);
+
+    setFlowTriggerState.mockClear();
+    const heldLegacy = await restoreFlowTriggerStates({
+      payload: undefined,
+      workspaceId: "ws",
+      flowName: "f",
+      flowPath: "/ws/flows/f/FLOW.md",
+      disableSchedules: true,
+    });
+    expect(heldLegacy).toEqual([]);
+    expect(setFlowTriggerState.mock.calls.map(([call]) => [call.subscription.id, call.state])).toEqual([
+      ["sched", "disabled"],
+    ]);
   });
 });
 

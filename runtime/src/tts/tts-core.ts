@@ -25,6 +25,7 @@ import { withStreamRoutingKind } from "../agents/providers/outbound-transport.js
 import { withStreamAuthProfileId } from "../agents/providers/served-model-capture.js";
 import { resolveActivePoolForContext } from "../agents/routing/active-pool.js";
 import { prepareModelForSimpleCompletion } from "../agents/simple-completion-transport.js";
+import type { TurnContextInput } from "../agents/turn-use-scope.js";
 import { speechVoiceSettingsToSend } from "../canon/voice-speech-models.js";
 import { curatedKindDispatchId, curatedKindModel, curatedKindModels } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -564,6 +565,8 @@ export async function summarizeText(params: {
   timeoutMs: number;
   /** The chat the spoken reply answers: its summary stays on that chat's account. */
   session?: TtsSummarySession;
+  /** The turn the reply answers (T-1207): an account its switches keep from the turn never summarises it. */
+  turnContext?: TurnContextInput;
 }): Promise<SummarizeResult> {
   const { text, targetLength, cfg, config, timeoutMs } = params;
   if (targetLength < 100 || targetLength > 10_000) {
@@ -599,6 +602,7 @@ export async function summarizeText(params: {
       : selection.profileId && selection.allowedProfileIds?.includes(selection.profileId)
         ? { preferredProfile: selection.profileId, routableFor: "chat" as const }
         : { routableFor: "chat" as const }),
+    ...(params.turnContext ? { turnContext: params.turnContext } : {}),
   });
   // Undefined only where the host's AWS credentials sign the call (Amazon Bedrock).
   const apiKey = requireApiKeyUnlessAwsSdk(auth, ref.provider); // secret-scan-ok: resolved credential

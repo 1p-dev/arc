@@ -97,7 +97,7 @@ describe("a plan resting on its used-up window", () => {
       profileId: PLAN,
       buyUrl: "https://1p.dev/upgrade",
       tier: "paid",
-      message: "Your Player One AI allowance is used up.",
+      message: "Your Player One plan allowance is used up.",
     });
   });
 });

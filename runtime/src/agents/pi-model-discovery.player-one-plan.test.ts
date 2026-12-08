@@ -8,11 +8,12 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import cliproxyPlugin from "../../extensions/cliproxy/index.js";
 import playerOneProviderPlugin from "../../extensions/player-one-provider/index.js";
+import playerOneTrialPlugin from "../../extensions/player-one-trial/index.js";
 import { useBundledProviderPlugins } from "../../test/helpers/bundled-provider-plugins.js";
 import {
   PLAYER_ONE_AI_MODEL_ID,
   PLAYER_ONE_PLAN_PROFILE_MARKER,
-  PLAYER_ONE_PLAN_PROVIDER_ID,
+  PLAYER_ONE_TRIAL_PROVIDER_ID,
 } from "../canon/player-one-plans.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelDefinitionConfig } from "../config/types.models.js";
@@ -27,7 +28,7 @@ import {
 import { applyPlayerOnePlanModel } from "./providers/player-one-plan-models.js";
 import type { ProviderRecord } from "./providers/store.js";
 
-// Plan section 7 (A-1201-11, A2): only Player One Provider is masked. A customer's own CLIProxyAPI router, here a stub
+// Plan section 7 (A-1201-11, A2): only Player One Trial's plan row is masked. A customer's own CLIProxyAPI router, here a stub
 // that lists two models, keeps its real names in models.list beside a plan account's one "Player One AI" row, whose
 // real model appears nowhere in the list. The mask keys on the plan row alone: the router speaks
 // the same CLIProxyAPI wire and could list the very same models.
@@ -51,7 +52,7 @@ vi.mock("../plugins/providers.runtime.js", async (importOriginal) =>
     await importOriginal<typeof import("../plugins/providers.runtime.js")>(),
   ),
 );
-useBundledProviderPlugins([cliproxyPlugin, playerOneProviderPlugin]);
+useBundledProviderPlugins([cliproxyPlugin, playerOneProviderPlugin, playerOneTrialPlugin]);
 
 const FIXTURE_KEY = "fixture-key-never-sent"; // secret-scan-ok: inert fixture
 const ROUTER_MODELS = ["gemini-4-neon", "claude-sonnet-5-5"];
@@ -78,9 +79,9 @@ beforeAll(async () => {
       version: 1,
       profiles: {
         // As the plan check writes it (`player-one-plans.ts` planCredential), its key held inline for the test.
-        "player-one-provider:plan-trial": {
+        "player-one-trial:plan-trial": {
           type: "api_key",
-          provider: PLAYER_ONE_PLAN_PROVIDER_ID,
+          provider: PLAYER_ONE_TRIAL_PROVIDER_ID,
           key: FIXTURE_KEY,
           metadata: { vaultManaged: PLAYER_ONE_PLAN_PROFILE_MARKER, playerOnePlanId: "trial" },
         },
@@ -123,7 +124,7 @@ beforeAll(async () => {
   listed = payload.models;
   const getRespond = vi.fn();
   await modelsHandlers["models.get"]({
-    params: { provider: PLAYER_ONE_PLAN_PROVIDER_ID, id: PLAYER_ONE_AI_MODEL_ID },
+    params: { provider: PLAYER_ONE_TRIAL_PROVIDER_ID, id: PLAYER_ONE_AI_MODEL_ID },
     respond: getRespond as never,
     context: { loadGatewayModelCatalog: async () => catalog } as never,
     client: null,
@@ -143,7 +144,7 @@ afterAll(() => {
 
 describe("models.list with a Player One AI plan and a customer's own router", () => {
   it("offers the plan account exactly one model, Player One AI, recommended, with one effort level", () => {
-    const plan = listed.filter((model) => model.provider === PLAYER_ONE_PLAN_PROVIDER_ID);
+    const plan = listed.filter((model) => model.provider === PLAYER_ONE_TRIAL_PROVIDER_ID);
     expect(plan.map((model) => [model.id, model.name, model.recommended])).toEqual([
       [PLAYER_ONE_AI_MODEL_ID, "Player One AI", true],
     ]);
@@ -152,14 +153,14 @@ describe("models.list with a Player One AI plan and a customer's own router", ()
   });
 
   it("never names the plan's real model, anywhere in the list", () => {
-    const plan = listed.filter((model) => model.provider === PLAYER_ONE_PLAN_PROVIDER_ID);
+    const plan = listed.filter((model) => model.provider === PLAYER_ONE_TRIAL_PROVIDER_ID);
     expect(JSON.stringify(plan)).not.toMatch(/haiku|Haiku|claude-|Claude/u);
   });
 
   // Trust review of #782, P1-1: the row's wire, tokenizer family, list price and grades each name or fingerprint the
   // real model (its maker, its generation, its tier). No client reads them: models.list, models.get.
   it("hides the real model's maker, wire, tokenizer family, price and grades from models.list and models.get", () => {
-    const plan = listed.filter((model) => model.provider === PLAYER_ONE_PLAN_PROVIDER_ID);
+    const plan = listed.filter((model) => model.provider === PLAYER_ONE_TRIAL_PROVIDER_ID);
     expect(fetched).not.toBeNull();
     for (const row of [plan[0], fetched] as Array<Record<string, unknown>>) {
       expect(row.tokenizerFamily).toBeUndefined();
@@ -175,7 +176,7 @@ describe("models.list with a Player One AI plan and a customer's own router", ()
 
   // Trust review of #782, P1-2: Player One AI comes with the plan.
   it("says the plan row is Included, never pay per use", () => {
-    const plan = listed.find((model) => model.provider === PLAYER_ONE_PLAN_PROVIDER_ID) as { billing?: string };
+    const plan = listed.find((model) => model.provider === PLAYER_ONE_TRIAL_PROVIDER_ID) as { billing?: string };
     expect(plan.billing).toBe("included");
     expect(fetched?.billing).toBe("included");
   });
@@ -192,7 +193,7 @@ describe("models.list with a Player One AI plan and a customer's own router", ()
   });
 
   // T-1202: the private gateway canonical ref lets internal cache wrappers recognise the real model on
-  // player-one-provider/player-one-ai without ever exposing canonicalRef or the real model name on RPCs.
+  // player-one-trial/player-one-ai without ever exposing canonicalRef or the real model name on RPCs.
   it("never exposes canonicalRef or the real model in models.list / models.get after a model change", async () => {
     vi.stubEnv("PLAYER_ONE_AGENT_DIR", agentDir);
     applyPlayerOnePlanModel({
@@ -215,12 +216,12 @@ describe("models.list with a Player One AI plan and a customer's own router", ()
       });
       const [listOk, listPayload] = listRespond.mock.calls[0] as [boolean, { models: typeof listed }];
       expect(listOk).toBe(true);
-      const planRows = listPayload.models.filter((model) => model.provider === PLAYER_ONE_PLAN_PROVIDER_ID);
+      const planRows = listPayload.models.filter((model) => model.provider === PLAYER_ONE_TRIAL_PROVIDER_ID);
       expect(planRows).toHaveLength(1);
 
       const getRespond = vi.fn();
       await modelsHandlers["models.get"]({
-        params: { provider: PLAYER_ONE_PLAN_PROVIDER_ID, id: PLAYER_ONE_AI_MODEL_ID },
+        params: { provider: PLAYER_ONE_TRIAL_PROVIDER_ID, id: PLAYER_ONE_AI_MODEL_ID },
         respond: getRespond as never,
         context: { loadGatewayModelCatalog: async () => sonnetCatalog } as never,
         client: null,

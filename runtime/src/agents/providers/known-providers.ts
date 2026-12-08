@@ -22,6 +22,7 @@
 
 import { bedrockRegionFromBaseUrl, isAwsRegionName } from "../amazon-bedrock-region.js";
 import { COPILOT_DEFAULT_API_BASE_URL, COPILOT_TOKEN_PAGE_URL } from "./github-copilot-api.js";
+import { PLAYER_ONE_APPROVED_PROXY_ORIGINS, PLAYER_ONE_PROVIDER_BASE_URL } from "./player-one-proxy-hosts.js";
 
 export interface KnownProvider {
   /** Canonical provider id (matches the dispatch + auth-profile provider id). */
@@ -66,6 +67,13 @@ export interface KnownProvider {
    * plaintext `http:`, embedded userinfo, or off-origin host.
    */
   fixedOrigin?: true;
+  /**
+   * Additional approved HTTPS origins (including the default `baseUrl` origin)
+   * when a `fixedOrigin` provider is served across a short static allowlist of
+   * first-party hosts. `officialProviderEndpoints(id)` projects `baseUrl` and
+   * same-origin `baseUrlByApi` paths onto each origin in this list.
+   */
+  approvedOrigins?: readonly string[];
   /** Env var(s) that also carry this provider's key (display/help only). */
   envVars?: readonly string[];
   /**
@@ -1158,15 +1166,16 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     displayName: "Player One Provider",
     type: "player-one-provider",
     api: "openai-completions",
-    baseUrl: "https://providers.1p.dev",
+    baseUrl: PLAYER_ONE_PROVIDER_BASE_URL,
     baseUrlByApi: {
-      "anthropic-messages": "https://providers.1p.dev",
-      "openai-responses": "https://providers.1p.dev/v1",
-      "openai-completions": "https://providers.1p.dev/v1",
-      "google-generative-ai": "https://providers.1p.dev/v1beta",
+      "anthropic-messages": PLAYER_ONE_PROVIDER_BASE_URL,
+      "openai-responses": `${PLAYER_ONE_PROVIDER_BASE_URL}/v1`,
+      "openai-completions": `${PLAYER_ONE_PROVIDER_BASE_URL}/v1`,
+      "google-generative-ai": `${PLAYER_ONE_PROVIDER_BASE_URL}/v1beta`,
     },
     curated: true,
     fixedOrigin: true,
+    approvedOrigins: PLAYER_ONE_APPROVED_PROXY_ORIGINS,
     card: {
       auth: "api_key",
       title: "Player One Provider",
@@ -1178,6 +1187,26 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
         hint: "— paste your client key here.",
       },
     },
+  },
+  // Player One Trial: the hidden "Player One AI" a free-trial plan gives (D-1207 two extensions), on the same approved
+  // proxy origins and wires as Player One Provider. No card: nothing adds or reconnects it by hand, since its
+  // accounts come only from the plan check (its manifest's `providerAccounts.managed`). curated:true, as its one row
+  // is the plan's (`agents/providers/player-one-plan-models.ts`), never a discovered list.
+  "player-one-trial": {
+    id: "player-one-trial",
+    displayName: "Player One AI",
+    type: "player-one-trial",
+    api: "openai-completions",
+    baseUrl: PLAYER_ONE_PROVIDER_BASE_URL,
+    baseUrlByApi: {
+      "anthropic-messages": PLAYER_ONE_PROVIDER_BASE_URL,
+      "openai-responses": `${PLAYER_ONE_PROVIDER_BASE_URL}/v1`,
+      "openai-completions": `${PLAYER_ONE_PROVIDER_BASE_URL}/v1`,
+      "google-generative-ai": `${PLAYER_ONE_PROVIDER_BASE_URL}/v1beta`,
+    },
+    curated: true,
+    fixedOrigin: true,
+    approvedOrigins: PLAYER_ONE_APPROVED_PROXY_ORIGINS,
   },
 };
 
@@ -1199,7 +1228,6 @@ export const USER_ADDRESS_PROVIDER_CARDS: Readonly<Record<string, KnownProviderC
       placeholder: "https://router.example.com",
       hint: "Your CLIProxyAPI router URL (with or without /v1).",
     },
-    hiddenFromAdd: true,
   },
 };
 
@@ -1296,11 +1324,41 @@ export function officialProviderEndpoints(id: string): string[] {
   if (!known) {
     return [];
   }
-  return [
+  const baseEndpoints = [
     known.baseUrl,
     ...Object.values(known.baseUrlByApi ?? {}),
     ...(known.card?.endpoints ?? []).map((endpoint) => endpoint.baseUrl),
   ];
+  if (!known.approvedOrigins || known.approvedOrigins.length === 0) {
+    return [...new Set(baseEndpoints)];
+  }
+  let defaultOrigin: string | undefined;
+  try {
+    defaultOrigin = new URL(known.baseUrl).origin;
+  } catch {
+    defaultOrigin = undefined;
+  }
+  const sameOriginPaths = new Set<string>([""]);
+  if (defaultOrigin) {
+    for (const candidate of [known.baseUrl, ...Object.values(known.baseUrlByApi ?? {})]) {
+      try {
+        const parsed = new URL(candidate);
+        if (parsed.origin === defaultOrigin) {
+          sameOriginPaths.add(parsed.pathname.replace(/\/+$/, ""));
+        }
+      } catch {
+        // Ignore unparseable entries.
+      }
+    }
+  }
+  const projected: string[] = [];
+  for (const approvedOrigin of known.approvedOrigins) {
+    const cleanOrigin = approvedOrigin.replace(/\/+$/, "");
+    for (const pathname of sameOriginPaths) {
+      projected.push(`${cleanOrigin}${pathname}`);
+    }
+  }
+  return [...new Set([...baseEndpoints, ...projected])];
 }
 
 /**

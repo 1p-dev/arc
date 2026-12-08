@@ -9,9 +9,9 @@ metadata:
 disable-model-invocation: true
 ---
 
-# Admin → Routing & Models → Other Uses: Embeddings
+# Admin → Routing & Models → Other Uses: Memory search
 
-Embeddings lives under **Admin → Routing & Models → Other Uses → Embeddings** (`/admin/routing/other/embeddings`; `/admin/embedding-models` and `/admin/memory-models` redirect here). It orders the **embedding models** that turn text into vectors so text can be compared by meaning. Talk to the operator about "the model that turns text into embeddings", not config keys.
+Memory search lives under **Admin → Routing & Models → Other Uses → Memory search** (`/admin/routing/other/embeddings`; `/admin/embedding-models` and `/admin/memory-models` redirect here). It orders the **embedding models** that turn text into vectors so text can be compared by meaning. Talk to the operator about "the model that turns text into embeddings", not config keys.
 
 It uses the shared three-tier model list (**Right now**, **Used automatically**, **Only when you pick it**, collapsed **Switched off (N)**, drag/switch controls, **Allow** for **Needs your OK**, **Reset the order**, and **Add an embedding provider**): the `ui-models` skill owns those list mechanics. A row is one embedding model on its account (OpenAI, Google, Voyage AI, Mistral, Perplexity, or a placed Ollama/custom model), and a provider's secondary models start below the line until moved up. A new index is never built on a switched-off model; an index already built on one keeps its model.
 
@@ -23,7 +23,7 @@ Two things use this order: the agents' `embeddings` tool, which compares texts b
 
 It has its own page, Admin → Memory → Search chats by meaning (the `ui-chat-meaning` skill): the switch, its progress, the model it is built on and the rebuild onto another. This page keeps one line about it under the intro, "Search chats by meaning starts on the first model here.", with **Manage it →** to that page. It starts on the first model here that can serve when it is switched on, then stays on that model: reordering this list never moves it, and its own page offers the rebuild when the first model differs. Do not suggest changing the embedding model to improve Fold or Memory Space search.
 
-Embeddings use the provider's own connection on the Accounts page, the same key chat uses: there is no separate embedding key, endpoint or setting to fill in. A provider connected only by a sign-in is greyed: embeddings need an API key, added to that provider on the Accounts page. Voyage AI embeds only, and is connected from its own card on the Accounts page. Each account's Used for panel calls this kind **Embeddings**.
+Embeddings use the provider's own connection on the Accounts page, the same key chat uses: there is no separate embedding key, endpoint or setting to fill in. A provider connected only by a sign-in is greyed: embeddings need an API key, added to that provider on the Accounts page. Voyage AI embeds only, and is connected from its own card on the Accounts page. Each account's Used for panel calls this kind **Memory search**.
 
 ## Acting on this page
 

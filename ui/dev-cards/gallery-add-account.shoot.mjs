@@ -111,6 +111,11 @@ for (const theme of ["light", "dark"]) {
       await page.getByRole("searchbox", { name: "Search providers" }).fill("voice");
       await shoot("search");
 
+      // A router whose address the operator enters: CLIProxyAPI is offered like any other card.
+      await page.getByRole("searchbox", { name: "Search providers" }).fill("cliproxy");
+      await page.locator('[data-provider-card="cliproxy"]').waitFor();
+      await shoot("search-router");
+
       // An API-key provider's form, beside what it brings.
       await page.getByRole("searchbox", { name: "Search providers" }).fill("");
       await page.locator('[data-provider-card="openai-api"]').click();

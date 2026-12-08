@@ -1,93 +1,78 @@
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import {
-  getApiKeyForModelMock,
-  loadCompactHooksHarness,
-  resetCompactHooksHarnessMocks,
-  resolveModelMock,
-  sessionCompactImpl,
-  sessionMessages,
-} from "./compact.hooks.harness.js";
-
 /**
- * A compaction that is part of a run picks its account for that run's turn (Use in Arc step 7, T-1206): the key call
- * gets the context the run holds (`readHeldRunTurnUseContext`), so an account switched off for unattended work or for
- * other people's use never compacts such a turn. A compaction no run holds (a manual one) chooses as before.
+ * A compaction's keys are judged by the turn it is for (T-1207): "Compact now" queues its work on lanes that drain from
+ * their own context, so the turn is entered inside the lane task. A scope around the enqueue alone is lost when the lane
+ * is busy; the key read inside the task still sees the caller's turn, and so do the safeguard's rotation and the
+ * compaction's own key read, which read the scope.
  */
+import { describe, expect, it } from "vitest";
+import type { AccountUseStore } from "../auth-profiles/account-use-refusal.js";
+import { accountUseRefusal } from "../auth-profiles/account-use-refusal.js";
+import { effectiveTurnUseContext, runInTurnUseScope } from "../turn-use-scope.js";
+import { inCompactionTurn } from "./compact.js";
 
-let compactEmbeddedPiSessionDirect: Awaited<
-  ReturnType<typeof loadCompactHooksHarness>
->["compactEmbeddedPiSessionDirect"];
-let holdRunTurnOrigin: typeof import("../turn-origin.js").holdRunTurnOrigin;
+const OPERATOR = { outside: false, unattended: false };
+const OUTSIDER = { outside: true, unattended: false };
 
-beforeAll(async () => {
-  const loaded = await loadCompactHooksHarness();
-  compactEmbeddedPiSessionDirect = loaded.compactEmbeddedPiSessionDirect;
-  ({ holdRunTurnOrigin } = await import("../turn-origin.js"));
-});
-
-beforeEach(() => {
-  resetCompactHooksHarnessMocks();
-  sessionCompactImpl.mockResolvedValue({
-    summary: "summary",
-    firstKeptEntryId: "entry-1",
-    tokensBefore: 120,
-    details: { ok: true },
+/** A lane already busy: queued tasks run later, from the context the lane started draining in (no turn). */
+function busyLane() {
+  const queue: Array<() => Promise<unknown>> = [];
+  let release!: () => void;
+  const started = new Promise<void>((resolve) => {
+    release = resolve;
   });
-  sessionMessages.splice(
-    0,
-    sessionMessages.length,
-    { role: "user", content: "hello", timestamp: 1 },
-    { role: "assistant", content: [{ type: "text", text: "hi" }], timestamp: 2 },
-  );
-  resolveModelMock.mockReturnValue({
-    model: {
-      provider: "openai",
-      api: "openai-completions",
-      id: "fake",
-      input: ["text"],
-      contextWindow: 128_000,
-      maxTokens: 8_000,
-    },
-    error: null,
-    authStorage: { setRuntimeApiKey: () => undefined },
-    modelRegistry: {},
-  } as never);
-  getApiKeyForModelMock.mockResolvedValue({
-    apiKey: "fixture-key", // secret-scan-ok: test fixture
-    mode: "api-key",
-    profileId: "openai:default",
-    source: "profile:openai:default",
-  });
-});
-
-async function compact(runId: string) {
-  await compactEmbeddedPiSessionDirect({
-    sessionId: "session-1",
-    sessionKey: "agent:main:session-1",
-    sessionFile: "/tmp/session.jsonl",
-    workspaceDir: "/tmp",
-    agentDir: "/tmp/agent",
-    provider: "openai",
-    model: "fake",
-    runId,
-  } as never);
-  return getApiKeyForModelMock.mock.calls.at(-1)?.[0] as { turnContext?: unknown } | undefined;
-}
-
-describe("a compaction picks its account for the turn of the run it is part of", () => {
-  it("hands the key call the context the run holds", async () => {
-    const release = holdRunTurnOrigin("run-outside", { origin: "direct", passedOn: false }, "agent:main:session-1", {
-      unattended: false,
-      outside: true,
-    });
-    try {
-      expect((await compact("run-outside"))?.turnContext).toEqual({ unattended: false, outside: true });
-    } finally {
-      release();
+  // The drain loop starts here, outside any turn, as a lane's first task does.
+  const drained = started.then(async () => {
+    for (const task of queue) {
+      await task();
     }
   });
+  return {
+    enqueue<T>(task: () => Promise<T>): Promise<T> {
+      return new Promise<T>((resolve, reject) => {
+        queue.push(() => task().then(resolve, reject));
+      });
+    },
+    drain: async () => {
+      release();
+      await drained;
+    },
+  };
+}
 
-  it("hands it none for a run nobody holds", async () => {
-    expect((await compact("run-nobody-holds"))?.turnContext).toBeUndefined();
+const store: AccountUseStore = {
+  profiles: { "openai:default": { type: "api_key", provider: "openai", key: "fixture" } }, // secret-scan-ok: inert fixture
+  othersUse: { "openai:default": { allowed: false, by: "operator", at: "2026-12-07T08:00:00.000Z" } },
+} as unknown as AccountUseStore;
+
+describe("a compaction's key read on a busy lane", () => {
+  it("a scope around the enqueue is lost: the task reads an unknown turn, refusing the operator's account", async () => {
+    const lane = busyLane();
+    const seen = runInTurnUseScope(OPERATOR, () =>
+      lane.enqueue(async () => accountUseRefusal(store, "openai:default", effectiveTurnUseContext(undefined))),
+    );
+    await lane.drain();
+    expect(await seen).toBe("not_for_others");
+  });
+
+  it("the turn entered inside the task reaches the key read: the operator's Compact now is served", async () => {
+    const lane = busyLane();
+    const seen = lane.enqueue(
+      inCompactionTurn(OPERATOR, async () =>
+        accountUseRefusal(store, "openai:default", effectiveTurnUseContext(undefined)),
+      ),
+    );
+    await lane.drain();
+    expect(await seen).toBeUndefined();
+  });
+
+  it("an outsider's (or unknown) compaction is refused the account off for others", async () => {
+    const lane = busyLane();
+    const seen = lane.enqueue(
+      inCompactionTurn(OUTSIDER, async () =>
+        accountUseRefusal(store, "openai:default", effectiveTurnUseContext(undefined)),
+      ),
+    );
+    await lane.drain();
+    expect(await seen).toBe("not_for_others");
   });
 });

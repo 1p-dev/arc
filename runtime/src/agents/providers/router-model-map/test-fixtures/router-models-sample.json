@@ -1,0 +1,432 @@
+{
+  "_source": "Sample CLIProxyAPI model list. Static test fixture.",
+  "object": "list",
+  "data": [
+    {
+      "id": "claude-fable-5",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "anthropic"
+    },
+    {
+      "id": "claude-fable-5-1",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "anthropic"
+    },
+    {
+      "id": "claude-fable-5-2",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "anthropic"
+    },
+    {
+      "id": "claude-haiku-4-5-20251001",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "anthropic"
+    },
+    {
+      "id": "claude-haiku-5-5",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "anthropic"
+    },
+    {
+      "id": "claude-opus-4-1-20250805",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "anthropic"
+    },
+    {
+      "id": "claude-opus-4-20250514",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "anthropic"
+    },
+    {
+      "id": "claude-opus-5",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "anthropic"
+    },
+    {
+      "id": "claude-opus-4-7",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "anthropic"
+    },
+    {
+      "id": "claude-opus-5-5",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "anthropic"
+    },
+    {
+      "id": "claude-opus-4-8",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "anthropic"
+    },
+    {
+      "id": "claude-opus-4-5-20251101",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "anthropic"
+    },
+    {
+      "id": "claude-sonnet-5",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "anthropic"
+    },
+    {
+      "id": "claude-sonnet-5-5",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "anthropic"
+    },
+    {
+      "id": "claude-sonnet-4-6",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "anthropic"
+    },
+    {
+      "id": "claude-sonnet-4-5-20250929",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "anthropic"
+    },
+    {
+      "id": "claude-sonnet-4-20250514",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "anthropic"
+    },
+    {
+      "id": "claude-3-5-haiku-20241022",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "anthropic"
+    },
+    {
+      "id": "claude-3-7-sonnet-20250219",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "anthropic"
+    },
+    {
+      "id": "claude-opus-4-6",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "anthropic"
+    },
+    {
+      "id": "claude-opus-5-5-high",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "antigravity"
+    },
+    {
+      "id": "claude-sonnet-5-5-high",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "antigravity"
+    },
+    {
+      "id": "codex-auto-review",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "openai"
+    },
+    {
+      "id": "gemini-3-flash",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "antigravity"
+    },
+    {
+      "id": "gemini-3.1-flash-image",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "antigravity"
+    },
+    {
+      "id": "gemini-3.1-flash-lite",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "antigravity"
+    },
+    {
+      "id": "gemini-3.5-flash-lite",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "antigravity"
+    },
+    {
+      "id": "gemini-3.8-flash-high",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "antigravity"
+    },
+    {
+      "id": "gemini-3.8-flash-tiered",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "antigravity"
+    },
+    {
+      "id": "gemini-4-argon-high",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "antigravity"
+    },
+    {
+      "id": "gemini-4-carbon-high",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "antigravity"
+    },
+    {
+      "id": "gemini-4-hydrogen-xhigh",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "antigravity"
+    },
+    {
+      "id": "gemini-4-neon-xhigh",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "antigravity"
+    },
+    {
+      "id": "gpt-image-2",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "openai"
+    },
+    {
+      "id": "gpt-6-luna",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "openai"
+    },
+    {
+      "id": "gpt-5.6-luna",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "openai"
+    },
+    {
+      "id": "gpt-6-sol",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "openai"
+    },
+    {
+      "id": "gpt-5.6-sol",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "openai"
+    },
+    {
+      "id": "gpt-6-chat-thinking",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "openai"
+    },
+    {
+      "id": "gpt-5.6-terra",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "openai"
+    },
+    {
+      "id": "gpt-6.1-terra",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "openai"
+    },
+    {
+      "id": "gpt-6-astra",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "openai"
+    },
+    {
+      "id": "gpt-6.2-astra",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "openai"
+    },
+    {
+      "id": "gpt-6.2-sol",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "openai"
+    },
+    {
+      "id": "gpt-6.1-sol",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "openai"
+    },
+    {
+      "id": "gpt-image-1.5",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "openai"
+    },
+    {
+      "id": "gpt-image-2.5",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "openai"
+    },
+    {
+      "id": "gpt-image-2.5-flare",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "openai"
+    },
+    {
+      "id": "gpt-image-2.5-sunburst",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "openai"
+    },
+    {
+      "id": "gpt-oss-120b-medium",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "antigravity"
+    },
+    {
+      "id": "grok-4.20-0309-non-reasoning",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "xai"
+    },
+    {
+      "id": "grok-4.20-0309-reasoning",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "xai"
+    },
+    {
+      "id": "grok-4.5",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "xai"
+    },
+    {
+      "id": "grok-4.6",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "xai"
+    },
+    {
+      "id": "grok-4.7",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "xai"
+    },
+    {
+      "id": "grok-build-0.1",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "xai"
+    },
+    {
+      "id": "grok-imagine-image",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "xai"
+    },
+    {
+      "id": "grok-imagine-image-2.0",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "xai"
+    },
+    {
+      "id": "grok-3-mini",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "xai"
+    },
+    {
+      "id": "grok-3-mini-fast",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "xai"
+    },
+    {
+      "id": "grok-4.20-multi-agent-0309",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "xai"
+    },
+    {
+      "id": "grok-4.3",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "xai"
+    },
+    {
+      "id": "grok-4.7-build-fast",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "xai"
+    },
+    {
+      "id": "grok-composer-2.5-fast",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "xai"
+    },
+    {
+      "id": "grok-imagine-image-quality",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "xai"
+    },
+    {
+      "id": "grok-imagine-video",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "xai"
+    },
+    {
+      "id": "grok-imagine-video-1.5",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "xai"
+    },
+    {
+      "id": "grok-imagine-video-1.5-lite",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "xai"
+    },
+    {
+      "id": "grok-imagine-video-1.5-preview",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "xai"
+    },
+    {
+      "id": "grok-tts",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "xai"
+    },
+    {
+      "id": "grok-voice-tts-1.0",
+      "object": "model",
+      "created": 1764460800,
+      "owned_by": "xai"
+    }
+  ]
+}

@@ -19,8 +19,10 @@ const WRITERS: Record<string, string> = {
   "src/agents/auth-profiles/agent-use.ts": "the agents switch's writer itself (setAccountAgentUse)",
   "src/agents/auth-profiles/account-use-upgrade.ts":
     "the one-time upgrade at boot, by: upgrade: records the defaults; turns on only Unattended work or Other people's use where the default was off, never Use in Arc or agent use",
-  "src/agents/tools/providers-account-use.ts": "the agent tool: on only after askOperatorToTurnOn says yes",
-  "src/agents/tools/providers-agent-use.ts": "the agent tool: on only after askOperatorToTurnOn says yes",
+  "src/agents/tools/providers-account-use.ts":
+    "the agent tool: turning on hands its writer to askOperatorToTurnOn, which calls it only on the card's yes",
+  "src/agents/tools/providers-agent-use.ts":
+    "the agent tool: turning on hands its writer to askOperatorToTurnOn, which calls it only on the card's yes",
   "src/gateway/method-scopes.ts": "names the operator RPCs' scopes; writes nothing",
   "src/gateway/server-methods/providers-account-use.ts": "the operator's RPC: refuses any caller but the operator",
   "src/gateway/server-methods/providers-agent-use.ts": "the operator's RPC: refuses any caller but the operator",
@@ -42,6 +44,8 @@ const MAP_WRITERS: Record<string, string> = {
   "src/agents/auth-profiles/migrate-virtual-accounts.ts":
     "store plumbing: carries an account's own values to its new id",
   "src/agents/auth-profiles/store.ts": "store plumbing: load, merge and save carry the maps as they are",
+  "src/agents/providers/player-one-trial-move.ts":
+    "store plumbing: the trial move renames an account and carries its own values to the new id, never new ones",
 };
 
 function sourceFiles(): string[] {
@@ -97,29 +101,43 @@ describe("an agent turns a use switch on only through the operator's card", () =
     }
   });
 
-  it("each agent tool asks the card first when turning on, and writes on only with its by", () => {
+  // T-1207 (turn-on cards don't block): the turn no longer waits on the card. The tool hands its writer to the card
+  // helper, by reference, and returns "asked on a card"; the helper calls it only in the branch the operator's yes
+  // takes, with the card's `by` and the switch's state as the card showed it (a stale yes writes nothing).
+  it("each agent tool, turning on, hands its writer to the card and calls no writer itself", () => {
     for (const file of ["src/agents/tools/providers-account-use.ts", "src/agents/tools/providers-agent-use.ts"]) {
       const text = read(file);
       const block = allowedBlock(text);
-      expect({ file, asks: /await askOperatorToTurnOn\(/.test(block) }).toEqual({ file, asks: true });
+      expect({ file, asks: /askOperatorToTurnOn\(/.test(block) }).toEqual({ file, asks: true });
+      expect({ file, handsWriter: /\bwrite:\s*deps\.write\b/.test(block) }).toEqual({ file, handsWriter: true });
+      // No writer is CALLED while turning on: not deps.write(, not a writer by name.
+      expect({ file, calls: /\bwrite\s*\(|\b(writeAccountUse|setAccountAgentUse)\s*\(/.test(block) }).toEqual({
+        file,
+        calls: false,
+      });
       // No agent-held token turns a switch on.
       const selfConfirms = /accountUseOnConfirm|consumeConfirmToken|issueConfirmToken/.test(text);
       expect({ file, selfConfirms }).toEqual({ file, selfConfirms: false });
     }
-    // account_use: one write, after the if/else, its by from the card's yes or from turning off.
-    const accountUse = read("src/agents/tools/providers-account-use.ts");
-    expect(accountUse.indexOf("askOperatorToTurnOn(")).toBeLessThan(accountUse.indexOf("await deps.write("));
-    // agent_use: its confirm step comes only after the turning-on block has returned.
+    // agent_use: its confirm step (turning off) comes only after the turning-on block has returned.
     const agentUse = read("src/agents/tools/providers-agent-use.ts");
     expect(agentUse.indexOf(allowedBlock(agentUse)) + allowedBlock(agentUse).length).toBeLessThan(
       agentUse.indexOf("harnessAgentUseConfirmRefusal({"),
     );
-    expect(allowedBlock(agentUse)).toMatch(/by: asked\.by/);
   });
 
-  it("the card's yes is the only by an agent tool writes for turning on", () => {
+  it("the card calls the writer once, only in the operator's yes branch, with the card's by and the state as asked", () => {
     const card = read("src/agents/tools/account-use-card.ts");
-    expect(card).toMatch(/if \(answer === "yes"\) \{\s*return \{ ok: true, by: /);
-    expect(card.match(/ok: true,/g)?.length).toBe(1);
+    const calls = [...card.matchAll(/\bwrite\s*\(/g)];
+    expect(calls).toHaveLength(1);
+    const yes = card.indexOf('if (answer === "yes")');
+    expect(yes).toBeGreaterThan(-1);
+    // The one call sits inside the yes branch.
+    const branch = card.slice(yes, yes + card.slice(yes).indexOf("\n  }\n") + 4);
+    expect(branch).toMatch(/\bwrite\s*\(/);
+    expect(branch).toMatch(/by:\s*`\$\{[^}]+\}: \$\{APPROVED_ON_CARD\}`/);
+    expect(branch).toMatch(/asAsked/);
+    // APPROVED_ON_CARD is written nowhere else.
+    expect(card.match(/\$\{APPROVED_ON_CARD\}/g)?.length).toBe(1);
   });
 });

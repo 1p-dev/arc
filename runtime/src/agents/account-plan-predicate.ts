@@ -17,7 +17,7 @@ import {
   ownerBillingZeroesCost,
   resolveOwnerBilling,
 } from "../canon/owner-billing.js";
-import { isPlayerOnePlanCredential, PLAYER_ONE_PLAN_PROVIDER_ID } from "../canon/player-one-plans.js";
+import { isPlayerOnePlanCredential, isPlayerOnePlanProvider } from "../canon/player-one-plans.js";
 import { curatedProviderBillingFacts } from "../catalog/curated-models.js";
 
 /** Minimal credential shape inspected by the leaf account-plan predicates. */
@@ -100,7 +100,7 @@ export function accountKindForCredential(
   return base;
 }
 
-/** True when `provider` names Player One Provider, the plan accounts' provider. */
+/** True when `provider` names a provider plan accounts belong to (Player One Trial, or Player One Provider for paid). */
 function isPlanProvider(provider: string): boolean {
-  return provider.trim().toLowerCase() === PLAYER_ONE_PLAN_PROVIDER_ID;
+  return isPlayerOnePlanProvider(provider);
 }
