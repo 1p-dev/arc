@@ -267,7 +267,7 @@ describe("imported scheduled task missing delivery channel", () => {
     // Only Slack is set up on this Arc: Telegram and Mattermost are missing (2 tasks).
     const plannedOps = planImportV7WithOperations(impId, {
       defaultCollision: "skip",
-      selection: { mode: "all" },
+      selection: { mode: "all", except: [] },
       missingDeps: "abort",
     });
     expect(plannedOps.scheduledTaskDeliveryChannels).toEqual({
