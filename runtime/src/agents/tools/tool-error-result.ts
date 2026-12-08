@@ -22,7 +22,12 @@ import { logDebug, logError, logWarn } from "../../logger.js";
 import { jsonResult } from "./common.js";
 import { ToolArgumentRefusalError } from "./tool-arguments.js";
 import { classifyToolError } from "./tool-error-context.js";
-import { isGatewayInvalidRequestRefusal, isThrownPlatformRefusal, TOOL_REFUSAL_RESULT_FIELD } from "./tool-refusal.js";
+import {
+  isGatewayInvalidRequestRefusal,
+  isThrownPlatformRefusal,
+  readThrownPlatformRefusalCode,
+  TOOL_REFUSAL_RESULT_FIELD,
+} from "./tool-refusal.js";
 
 function describeThrown(err: unknown): { message: string; stack?: string } {
   if (err instanceof Error) {
@@ -56,6 +61,7 @@ export function toolErrorResultFromThrown(params: { toolName: string; error: unk
   // every one of them reached the boundary as a bare Error and was recorded as a
   // fault (0.3.212 shakedown, abnormality 2).
   const refusal = isGatewayInvalidRequestRefusal(error) || isThrownPlatformRefusal(error);
+  const refusalCode = readThrownPlatformRefusalCode(error);
   // "tools: ..." and not "[tools] ...": logger.ts routes a subsystem-PREFIXED
   // message to the subsystem logger, which writes each sink once at the level it
   // was given; a bracketed message went down the console arm AND the root file
@@ -74,6 +80,7 @@ export function toolErrorResultFromThrown(params: { toolName: string; error: unk
     status: "error",
     tool: toolName,
     error: described.message,
+    ...(refusalCode ? { code: refusalCode } : {}),
     // Carried on the envelope because `gatewayCode` does not survive the
     // flattening to a sentence, and the save_memory nudge reads the envelope.
     ...(refusal ? { [TOOL_REFUSAL_RESULT_FIELD]: true } : {}),
