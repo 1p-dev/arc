@@ -274,7 +274,7 @@ export const apiKeysHandlers: GatewayRequestHandlers = {
     respond(true, { ok: true }, undefined);
   },
 
-  "apikeys.reissue": async ({ params, respond, context }) => {
+  "apikeys.reissue": async ({ params, respond, context, client }) => {
     // A new secret for a live key the operator issued, returned once: the key
     // keeps its id, name, scopes, contact and history, and the old secret stops
     // working at once. A service key the runtime minted for itself
@@ -308,6 +308,10 @@ export const apiKeysHandlers: GatewayRequestHandlers = {
             `API key ${id} belongs to a Player One service and cannot be reissued`,
           ),
         );
+        return;
+      }
+      if (current && hasOwnerApiKeyScope(current.scopes) && !isOperatorOwnerSwitchCaller(client)) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, OWNER_SWITCH_OPERATOR_ONLY));
         return;
       }
       reissued = current ? reissueApiKey(id) : null;

@@ -439,6 +439,37 @@ describe("apikeys.reissue", () => {
     expect(resolveApiKeyByToken(token)).toBeNull();
   });
 
+  it("refuses reissuing an owner key (completions.owner or mcp.owner) from a non-operator caller, and allows the operator", async () => {
+    const plain = await createKey(
+      { name: "owner script", scopes: ["completions", "completions.owner"] },
+      operatorClient(),
+    );
+    const plainAnswer = ok(plain.respond)![1] as Answer;
+
+    const mcp = await createKey({ name: "owner harness", scopes: ["mcp.chat", "mcp.owner"] }, operatorClient());
+    const mcpAnswer = ok(mcp.respond)![1] as Answer;
+
+    for (const target of [plainAnswer, mcpAnswer]) {
+      for (const badClient of [null, loopbackAgentClient(), capabilityClient(), apiKeyCallerClient()]) {
+        const attempt = call("apikeys.reissue", { id: target.record.id }, badClient);
+        await attempt.run();
+        expect(ok(attempt.respond)?.[0]).toBe(false);
+        expect(ok(attempt.respond)?.[2]?.code).toBe(ErrorCodes.INVALID_REQUEST);
+        expect(attempt.broadcast).not.toHaveBeenCalled();
+        // Existing token stays valid because reissue was refused.
+        expect(resolveApiKeyByToken(target.token)?.id).toBe(target.record.id);
+      }
+
+      const rotated = call("apikeys.reissue", { id: target.record.id }, operatorClient());
+      await rotated.run();
+      expect(ok(rotated.respond)?.[0]).toBe(true);
+      const next = ok(rotated.respond)![1] as Answer;
+      expect(next.token).not.toBe(target.token);
+      expect(resolveApiKeyByToken(target.token)).toBeNull();
+      expect(resolveApiKeyByToken(next.token)?.id).toBe(target.record.id);
+    }
+  });
+
   it("will not reissue a key a Player One service holds", async () => {
     const service = createApiKey({ name: "search-indexer history reader", scopes: ["history.read"] });
     const { respond, broadcast, run } = call("apikeys.reissue", { id: service.record.id });
