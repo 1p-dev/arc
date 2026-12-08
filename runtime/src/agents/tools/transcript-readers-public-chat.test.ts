@@ -150,10 +150,10 @@ describe("a caller-named transcript path is confined to agent session folders (T
 
   it.each(cases)("refuses %s, in both tools", async (_how, file) => {
     const target = file();
-    for (const out of [
-      text(await debugRead({ transcriptFile: target })),
-      text(await digest({ transcriptFile: target })),
-    ]) {
+    for (const result of [await debugRead({ transcriptFile: target }), await digest({ transcriptFile: target })]) {
+      // A consumer that renders only `type === "text"` blocks must still see the refusal.
+      expect((result as { content: Array<{ type: string }> }).content[0].type).toBe("text");
+      const out = text(result);
       expect(JSON.parse(out)).toMatchObject({ error: "transcript_file_not_accepted" });
       expect(out).not.toContain("hello main");
     }

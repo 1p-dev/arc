@@ -212,7 +212,7 @@ export function createSessionDigestTool(callerSessionKey: string | undefined, re
         return {
           content: [
             {
-              type: "text as const",
+              type: "text" as const,
               text: JSON.stringify({
                 error: "transcript_file_not_accepted",
                 message:
