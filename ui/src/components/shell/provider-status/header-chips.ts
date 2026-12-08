@@ -133,6 +133,16 @@ function headerFamilyLabel(
   return providerDisplayName(memberIds[0] ?? providerId);
 }
 
+function safeChipFamily(
+  chip: Pick<HeaderChip, "family" | "providerId" | "provider" | "account">,
+): string {
+  const direct = typeof chip.family === "string" ? chip.family.trim() : "";
+  if (direct) return direct;
+  const providerId = chip.provider?.provider ?? chip.account?.provider ?? chip.providerId;
+  const fromProvider = providerId?.trim() ? providerDisplayName(providerId.trim()) : "";
+  return fromProvider || "Provider";
+}
+
 /**
  * Does this tile's provider supply usage: a usage reader in the runtime (`UsageProviderId`,
  * runtime/src/infra/provider-usage.types.ts) reporting its limits or balance? Driven by
@@ -157,7 +167,8 @@ export function headerChipSuppliesUsage(
   ) {
     return true;
   }
-  const knownProvider = FALLBACK_FAMILY_TO_PROVIDER[chip.family.trim().toLowerCase()];
+  const familyKey = typeof chip.family === "string" ? chip.family.trim().toLowerCase() : "";
+  const knownProvider = familyKey ? FALLBACK_FAMILY_TO_PROVIDER[familyKey] : undefined;
   return knownProvider !== undefined && knownProvider !== "ollama";
 }
 
@@ -203,7 +214,7 @@ export function chipCooldown(
     return {
       profileId: chip.profileId ?? "",
       provider: chip.providerId ?? chip.account?.provider ?? chip.provider?.provider ?? "",
-      label: chip.name ?? chip.family,
+      label: chip.name ?? safeChipFamily(chip),
       until: external.until,
       reason: external.reason ?? "rate_limit",
     };
@@ -213,7 +224,7 @@ export function chipCooldown(
     return {
       profileId: "",
       provider: chip.provider!.provider,
-      label: chip.name ?? chip.family,
+      label: chip.name ?? safeChipFamily(chip),
       until: resting.until,
       reason: resting.reason,
     };
@@ -400,6 +411,10 @@ export function buildHeaderChips(args: {
     headerChipMode: ProviderHeaderChipMode = "usage",
   ): HeaderChip[] => {
     const single = snaps.length === 1;
+    const resolvedFamily =
+      (typeof family === "string" ? family.trim() : "") ||
+      (snaps[0]?.provider ? providerDisplayName(snaps[0].provider) : "") ||
+      "Provider";
     return snaps.map((snap, index): HeaderChip => {
       const percents = snap.windows.length ? pickHeaderWindows(servingWindows(snap.windows)) : [];
       const account = snap.profileId ? (accounts?.byProfile[snap.profileId] ?? null) : null;
@@ -407,8 +422,8 @@ export function buildHeaderChips(args: {
       const customName = account?.customName?.trim();
       const fallbackName = customName ? undefined : sanitizeTileAccountLabel(snap.accountLabel);
       return {
-        key: single && !viaLabel ? family : (snap.profileId ?? `${snap.provider}:${index}`),
-        family,
+        key: single && !viaLabel ? resolvedFamily : (snap.profileId ?? `${snap.provider}:${index}`),
+        family: resolvedFamily,
         providerId: snap.provider,
         headerChipMode,
         ...(snap.usageKind ? { usageKind: snap.usageKind } : {}),
@@ -476,7 +491,11 @@ export function buildHeaderChips(args: {
       if (visible.length === 0) continue;
       emittedProviders.add(providerId);
       cpaProvidersHandled.add(canonicalHeaderGroup(providerId, accounts));
-      chips.push(...makeKeyChips(visible[0].displayName, visible, "usage"));
+      const family =
+        visible.find((snap) => typeof snap.displayName === "string" && snap.displayName.trim())?.displayName.trim() ||
+        accounts?.usageKinds?.[providerId]?.displayName?.trim() ||
+        headerFamilyLabel(providerId, accounts);
+      chips.push(...makeKeyChips(family, visible, "usage"));
     }
     for (const [providerId, meta] of Object.entries(accounts?.usageKinds ?? {})) {
       if (meta.usageKind !== "cpa-key-billing" || emittedProviders.has(providerId)) continue;
@@ -486,6 +505,7 @@ export function buildHeaderChips(args: {
       if (providerFamilySwitchedOff(accounts, own)) continue;
       if (allAccountsOperatorDisabled(accounts, own, now)) continue;
       cpaProvidersHandled.add(canonicalHeaderGroup(providerId, accounts));
+      const family = meta.displayName?.trim() || headerFamilyLabel(providerId, accounts);
       const liveProfiles = Object.entries(profileMap).filter(
         ([, entry]) =>
           own(entry.provider) &&
@@ -496,7 +516,7 @@ export function buildHeaderChips(args: {
         for (const [profileId] of liveProfiles) {
           chips.push({
             key: profileId,
-            family: meta.displayName,
+            family,
             providerId,
             usageKind: "cpa-key-billing",
             headerChipMode: "usage",
@@ -511,8 +531,8 @@ export function buildHeaderChips(args: {
       } else {
         const singleProfileId = liveProfiles.length === 1 ? liveProfiles[0][0] : undefined;
         chips.push({
-          key: meta.displayName,
-          family: meta.displayName,
+          key: family,
+          family,
           providerId,
           usageKind: "cpa-key-billing",
           headerChipMode: "usage",
@@ -790,7 +810,8 @@ export function buildHeaderChips(args: {
 export function headerChipProviderId(chip: HeaderChip): string | undefined {
   const direct = chip.provider?.provider ?? chip.account?.provider ?? chip.providerId;
   if (direct) return direct.toLowerCase();
-  return FALLBACK_FAMILY_TO_PROVIDER[chip.family.trim().toLowerCase()];
+  const familyKey = typeof chip.family === "string" ? chip.family.trim().toLowerCase() : "";
+  return familyKey ? FALLBACK_FAMILY_TO_PROVIDER[familyKey] : undefined;
 }
 
 /**
@@ -870,13 +891,17 @@ export const STATUS_TAB_GAP_PX = 2;
  * suffix so no account disappears into an aggregate. */
 export function buildHeaderStatusTabs(chips: HeaderChip[]): HeaderStatusTab[] {
   const totals = new Map<HeaderChip["family"], number>();
-  for (const chip of chips) totals.set(chip.family, (totals.get(chip.family) ?? 0) + 1);
+  for (const chip of chips) {
+    const family = safeChipFamily(chip);
+    totals.set(family, (totals.get(family) ?? 0) + 1);
+  }
 
   const seen = new Map<HeaderChip["family"], number>();
   return chips.map((chip): HeaderStatusTab => {
-    const index = (seen.get(chip.family) ?? 0) + 1;
-    seen.set(chip.family, index);
-    const repeated = (totals.get(chip.family) ?? 0) > 1;
+    const family = safeChipFamily(chip);
+    const index = (seen.get(family) ?? 0) + 1;
+    seen.set(family, index);
+    const repeated = (totals.get(family) ?? 0) > 1;
     const customName = sanitizeTileAccountLabel(chip.account?.customName);
     const cleanName = sanitizeTileAccountLabel(chip.name);
     const cleanEmail = sanitizeTileAccountLabel(chip.account?.email);
@@ -885,7 +910,7 @@ export function buildHeaderStatusTabs(chips: HeaderChip[]): HeaderStatusTab[] {
     const label = accountDisplayName({
       accountName: customName || cleanName,
       email: cleanEmail,
-      providerName: repeated ? `${chip.family} ${index}` : chip.family,
+      providerName: repeated ? `${family} ${index}` : family,
     });
     const identity =
       customName ?? cleanEmail ?? chip.account?.planLabel ?? cleanName;
@@ -898,8 +923,8 @@ export function buildHeaderStatusTabs(chips: HeaderChip[]): HeaderStatusTab[] {
         ? "Direct"
         : undefined;
     const title = [
-      identity && identity.toLowerCase() !== chip.family.toLowerCase() ? identity : undefined,
-      chip.family,
+      identity && identity.toLowerCase() !== family.toLowerCase() ? identity : undefined,
+      family,
       transport,
     ]
       .filter((part): part is string => Boolean(part))
